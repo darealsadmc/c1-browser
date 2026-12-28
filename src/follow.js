@@ -21,7 +21,14 @@ export function pageAt(opened, number) {
   return page;
 }
 export const itemLine = (opened, item, more) =>
-  line(item, { event: opened.eventOf(item), page: pageNumber(opened, item.page), ...more });
+  line(item, {
+    event: opened.eventOf(item),
+    ms: Math.round(item.at - opened.started),
+    page: pageNumber(opened, item.page),
+    ...(item.worker && { worker: item.worker }),
+    ...(item.world && { extension: item.world }),
+    ...more,
+  });
 
 // What a reader has to know before trusting that something is missing.
 export function gapsOf(opened) {

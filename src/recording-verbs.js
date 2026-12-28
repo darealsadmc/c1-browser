@@ -1,4 +1,5 @@
 // The questions that need the whole recording and not only the saved events. Part of the harness in verbs.js.
+import { ask, QUESTIONS } from './ask.js';
 import { find } from './find.js';
 import { followAll, followEvent } from './follow.js';
 import { GROUPS } from './occurrences.js';
@@ -41,6 +42,25 @@ export function recordingVerbs(store, { str, int, flag, secret }) {
         limit: int('Maximum rows of each kind, default 10', 1, 200),
       },
       run: ({ recording: source, ...o }) => find(open(source), o, secret),
+    },
+    ask: {
+      about:
+        'Ask one recording. first: the earliest record that holds a text, whether it came from an API, a server, a message or a WASM module, and why. readers: which functions used an API, and which code only names it. between: everything that happened from one event or millisecond to another.',
+      args: ['recording', 'question', 'text'],
+      need: ['recording', 'question'],
+      props: {
+        recording,
+        question: { type: 'string', enum: Object.keys(QUESTIONS), description: 'first, readers or between' },
+        text: str('For first a value or part of one, for readers the name of an API or part of it'),
+        exact: flag('Tell upper and lower case apart'),
+        from: int('For between: an event'),
+        to: int('For between: the other event'),
+        from_ms: int('Instead of from: milliseconds since the start', 0),
+        to_ms: int('Instead of to: milliseconds since the start', 0),
+        page: int('Only this page, by its number'),
+        limit: int('Maximum rows of each list, default 10, for between 50', 1, 500),
+      },
+      run: ({ recording: source, ...o }) => ask(open(source), o, secret),
     },
   };
 }

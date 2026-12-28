@@ -80,12 +80,13 @@ export function openRecording(store, source) {
   const session = readInto(new Session({ room: ROOM }), files);
   const numbers = instance === undefined ? null : new EventNumbers(store, instance, session);
   const first = session.items.reduce((n, i) => Math.min(n, i.at), Infinity);
+  const begun = instance === undefined ? first : Date.parse(store.instance(instance).started);
   return {
     name: String(source),
     session,
     instance,
     older,
-    started: Number.isFinite(first) ? first : 0,
+    started: Number.isFinite(begun) ? begun : 0, // Times are told from here, for a saved session as "events" does it
     pages: [...session.pages.values()],
     // A saved session has numbers for its events that every other command understands. A file has only its own.
     eventOf: (item) => (numbers ? numbers.of(item) : item.id),
