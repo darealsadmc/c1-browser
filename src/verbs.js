@@ -128,7 +128,7 @@ export function harness(store, { mask = false, typed = false } = {}) {
       props: { id: int('Instance id') },
       run: ({ id }) => sensors(store, id),
     },
-    ...recordingVerbs(store, { str, int, flag }),
+    ...recordingVerbs(store, { str, int, flag, secret }),
     show: {
       about: 'List the requests, scripts and known gaps of one instance.',
       args: ['id'], need: ['id'], props: { id: int('Instance id') },
@@ -160,7 +160,7 @@ export function harness(store, { mask = false, typed = false } = {}) {
       },
     },
     search: {
-      about: 'Find text in URLs, headers, bodies, scripts, WebSocket frames and watched events of every instance. Long values in events are searched only in their first 200 characters.',
+      about: 'Find text in URLs, headers, bodies, scripts, WebSocket frames and watched events of every instance; to look closely at one, use find. Long values in events are searched only in their first 200 characters.',
       args: ['text'], need: ['text'], props: { text: { ...str('Exact text'), minLength: 1 }, limit: int('Maximum hits, default 50', 1, 500) },
       run: ({ text, limit = 50 }) => { const hits = store.search(text); return { total: hits.length, hits: hits.slice(0, limit) }; },
     },

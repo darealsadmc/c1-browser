@@ -1,10 +1,12 @@
 // The questions that need the whole recording and not only the saved events. Part of the harness in verbs.js.
+import { find } from './find.js';
 import { followAll, followEvent } from './follow.js';
+import { GROUPS } from './occurrences.js';
 import { opener } from './opened.js';
 
 const WHERE = 'Number of a watched session, name of a browsing recording, or path of a .c1rec file or a folder of them';
 
-export function recordingVerbs(store, { str, int }) {
+export function recordingVerbs(store, { str, int, flag, secret }) {
   const open = opener(store);
   const recording = str(WHERE);
   return {
@@ -24,6 +26,21 @@ export function recordingVerbs(store, { str, int }) {
         const opened = open(source);
         return event === undefined ? followAll(store, open, opened, o) : followEvent(opened, { event, ...o });
       },
+    },
+    find: {
+      about:
+        'Every place of one recording that touched a value or name: code with line and column, API readings by name and value, requests (address, headers, bodies sent and received), messages, cookies and WASM calls, each in order of time. Base64, percent signs, JSON, gzip and digests of the text are seen through in what was sent. A number is only found as a whole number. To look through all sessions use search.',
+      args: ['recording', 'text'],
+      need: ['recording', 'text'],
+      props: {
+        recording,
+        text: str('A value, part of one, or a name such as toDataURL'),
+        kind: { type: 'string', enum: GROUPS, description: 'Only this kind of place' },
+        exact: flag('Tell upper and lower case apart'),
+        page: int('Only this page, by its number'),
+        limit: int('Maximum rows of each kind, default 10', 1, 200),
+      },
+      run: ({ recording: source, ...o }) => find(open(source), o, secret),
     },
   };
 }

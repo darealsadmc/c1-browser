@@ -37,6 +37,8 @@ const HELP = `c1 - web reverse-engineering harness
   sensors <id>             which mouse, touch, key and motion data the pages sample
   follow <recording> [event] [--page 1] [--against <recording>]
                            where the things a page read went, what a request holds and what packed it, and what is new since the last visit
+  find <recording> <text> [--kind code|readings|requests|messages|cookies|wasm_calls] [--exact]
+                           every place that touched a value or a name
   show <id>                requests, scripts and gaps of one instance
   cat <hash>               write a stored body to stdout
   search <text>            find text in URLs, headers, bodies, scripts, frames and events
@@ -55,8 +57,8 @@ const HELP = `c1 - web reverse-engineering harness
   --data <dir>             store location (default: data beside this tool)`;
 const { values: o, positionals: [verb, ...rest] } = parseArgs({ allowPositionals: true, options: {
   n: { type: 'string', default: '1' }, label: { type: 'string' }, manual: { type: 'boolean' }, quiet: { type: 'boolean' }, 'no-open': { type: 'boolean' }, headless: { type: 'boolean' },
-  shields: { type: 'boolean' }, page: { type: 'string' }, against: { type: 'string' }, limit: { type: 'string' }, plain: { type: 'boolean' }, all: { type: 'boolean' }, seconds: { type: 'string', default: '15' }, ref: { type: 'string', multiple: true }, arg: { type: 'string', multiple: true }, data: { type: 'string' }, timeout: { type: 'string', default: '30000' } } });
-const verbs = { browse: 0, recordings: 0, import: 1, live: 0, open: 1, value: 1, source: 1, scripts: 1, page: 1, sensors: 1, follow: 1, watch: 1, overview: 1, events: 1, why: 1, capture: 1, ls: 0, show: 1, cat: 1, search: 1, diff: 1, replay: 1, note: 2, notebook: 0, repl: 0, mcp: 0 };
+  shields: { type: 'boolean' }, page: { type: 'string' }, against: { type: 'string' }, limit: { type: 'string' }, kind: { type: 'string' }, exact: { type: 'boolean' }, plain: { type: 'boolean' }, all: { type: 'boolean' }, seconds: { type: 'string', default: '15' }, ref: { type: 'string', multiple: true }, arg: { type: 'string', multiple: true }, data: { type: 'string' }, timeout: { type: 'string', default: '30000' } } });
+const verbs = { browse: 0, recordings: 0, import: 1, live: 0, open: 1, value: 1, source: 1, scripts: 1, page: 1, sensors: 1, follow: 1, find: 2, watch: 1, overview: 1, events: 1, why: 1, capture: 1, ls: 0, show: 1, cat: 1, search: 1, diff: 1, replay: 1, note: 2, notebook: 0, repl: 0, mcp: 0 };
 if (!Object.hasOwn(verbs, verb ?? '') || rest.length < verbs[verb]) { console.log(HELP); process.exit(verb ? 1 : 0); }
 
 const store = new Store(o.data ?? path.join(import.meta.dirname, '../data'));
@@ -94,6 +96,7 @@ try {
   if (verb === 'sensors') await say('sensors', { id: Number(rest[0]) });
   const numbered = (n) => (n === undefined ? undefined : Number(n));
   if (verb === 'follow') await say('follow', { recording: rest[0], event: numbered(rest[1]), page: numbered(o.page), against: o.against, limit: numbered(o.limit) });
+  if (verb === 'find') await say('find', { recording: rest[0], text: rest[1], kind: o.kind, exact: o.exact, page: numbered(o.page), limit: numbered(o.limit) });
   if (verb === 'open') {
     const screen = await openSaved(store, Number(rest[0]));
     console.log(`Saved session #${rest[0]}: ${screen.address}\nPress Ctrl+C to stop showing it.`);

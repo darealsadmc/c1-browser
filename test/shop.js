@@ -107,7 +107,6 @@ export function shop({ words = 'nothing special', width = 1920, extra } = {}) {
   const session = 'q8c1-77aa-visitor';
   site.request(at(4), 'https://shop.example/session', {
     answer: JSON.stringify({ session }),
-    headers: `cookie: sid=${session}\n`,
   });
   const picture = crypto.createHash('md5').update(PICTURE).digest('hex');
   const body = JSON.stringify({ ua: AGENT, w: width, img: picture, session, words });
@@ -116,7 +115,7 @@ export function shop({ words = 'nothing special', width = 1920, extra } = {}) {
     method: 'POST',
     body: JSON.stringify({ d: Buffer.from(body).toString('base64') }),
     answer: 'ok',
-    headers: `content-type: text/plain\nx-note: ${words}\n`,
+    headers: `content-type: text/plain\ncookie: sid=${session}\nx-note: ${words}\n`,
   });
   site.cookie(at(4), `sid=${session}; path=/`);
   site.message(at(4), `ready ${words}`);

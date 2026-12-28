@@ -89,6 +89,7 @@ export function openRecording(store, source) {
     pages: [...session.pages.values()],
     // A saved session has numbers for its events that every other command understands. A file has only its own.
     eventOf: (item) => (numbers ? numbers.of(item) : item.id),
+    scriptOf: (script) => (numbers ? numbers.script(script) : { script: script.id + 1 }),
     itemOf(event) {
       const item = numbers ? numbers.item(event) : session.items[event - 1];
       if (!item) throw new Error(`${numbers ? `Instance ${instance}` : 'This recording'} has no event ${event}`);

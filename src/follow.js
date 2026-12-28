@@ -42,7 +42,7 @@ export function heading(opened) {
   };
 }
 
-const limited = (list, limit, total = list.length) => ({
+export const limited = (list, limit, total = list.length) => ({
   total,
   items: list.slice(0, limit),
   ...(total > limit && { left_out: total - Math.min(limit, list.length) }),

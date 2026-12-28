@@ -21,10 +21,13 @@ export class EventNumbers {
   #instance;
   #items;
   #events; // Read when the first number is asked for
+  #scripts;
+  #session;
   constructor(store, instance, session) {
     this.#store = store;
     this.#instance = instance;
     this.#items = session.items;
+    this.#session = session;
   }
 
   #read() {
@@ -44,6 +47,13 @@ export class EventNumbers {
   of(item) {
     const { marked, looks } = this.#read();
     return item.mark ? marked.get(markOf(item)) : nearest(looks.get(looksOf(item)), item.at)?.event;
+  }
+
+  // Both sides keep scripts in the order the engine told of them.
+  script(script) {
+    this.#scripts ??= this.#store.all('SELECT id, url, hash FROM scripts WHERE instance=? ORDER BY id', this.#instance);
+    const row = this.#scripts.length === this.#session.scripts.length ? this.#scripts[script.id] : undefined;
+    return row?.url === script.url ? { script: row.id, hash: row.hash } : {};
   }
 
   item(event) {
