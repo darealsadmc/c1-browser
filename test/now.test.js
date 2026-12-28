@@ -88,6 +88,32 @@ test('a request that was still running last time is told when it has ended', asy
   );
 });
 
+test('a page that stands still shows where, with the process it takes to let it go on', async (t) => {
+  const { call, browser } = open(t);
+  const site = new Site();
+  const at = site.script('https://cdn.example/a.js', 'function look(){ return navigator.userAgent }');
+  const locals = Buffer.from(JSON.stringify([{ fn: 'look', vars: [['local', 'secret', '"word"']] }]));
+  site.add('Pause', { type: 1, task: 1, api: 'Navigator', name: 'get userAgent', locals, stack: at(1) });
+  const stopped = site.written;
+  browser.write(stopped);
+  const live = { recording: 'live' };
+  const [here] = (await call('browser', {})).stops.items;
+  assert.equal(here.process, 7);
+  assert.match(here.what, /^stands still at Navigator\.userAgent/);
+  assert.match(here.who, /^look /);
+  assert.equal((await call('news', {})).stops.items[0].process, 7);
+  const [listed] = (await call('events', { ...live, kind: 'pause' })).events;
+  assert.equal(listed.event, here.event);
+  assert.match(listed.what, /process 7/);
+  const why = await call('why', { ...live, event: here.event });
+  assert.deepEqual([why.process, why.variables.functions[0].fn], [7, 'look']);
+
+  site.add('Pause', { type: 2, task: 1 });
+  browser.write(site.end().subarray(stopped.length));
+  assert.equal((await call('browser', {})).stops, undefined);
+  assert.match((await call('why', { ...live, event: here.event })).what, /^stood still/);
+});
+
 test('news works on a saved recording too', async (t) => {
   const { call, file, save } = desk(t);
   save(file('other.c1rec', shop()));
@@ -108,11 +134,17 @@ test('words of the page stay inside their marks', async (t) => {
         site.request(at(1), `https://x.example/${encodeURIComponent(CANARY)}?${CANARY}`, { status: 500 });
         site.cookie(at(1), `${CANARY}=1`);
         site.wasm(at(1), CANARY, []);
+        const locals = Buffer.from(JSON.stringify([{ fn: CANARY, vars: [['local', CANARY, CANARY]] }]));
+        site.add('Pause', { type: 1, task: 1, api: 'Navigator', name: 'get userAgent', locals, stack: at(1) });
         site.add('RealmBegin', { url: `https://x.example/${CANARY}`, frame: 'F2', top: 'F2' });
       },
     }),
   );
-  for (const answer of [await call('browser', {}), await call('news', {}), await call('news', { since: 1, page: 1 })]) {
+  const [now, news] = [await call('browser', {}), await call('news', {})];
+  const stop = await call('why', { recording: 'live', event: now.stops.items[0].event });
+  assert.equal(now.stops.items[0].process, 7);
+  assert.equal(now.stops.items[0].did, 'stands still');
+  for (const answer of [now, news, stop, await call('news', { since: 1, page: 1 })]) {
     assert.ok(JSON.stringify(answer).includes(CANARY));
     assert.deepEqual(
       outside(answer).filter((s) => s.includes(CANARY)),

@@ -108,7 +108,7 @@ export function harness(store, { mask = false, typed = false } = {}) {
     events: {
       about: 'List single events of a watched session in order.',
       args: ['id', 'kind', 'text'],
-      props: { id: int('Instance id'), recording: RECORDING, kind: { type: 'string', enum: ['run', 'take', 'send', 'store', 'message', 'wasm'], description: 'run, take, send (to a server), store, message (between windows, frames and workers), or wasm (calls between JavaScript and WASM)' }, text: { ...str('Text in the event, its script or its address'), minLength: 1 }, page: int('Page number from overview'), after: int('Continue after this event', 0), limit: int('Maximum events, default 50', 1, 500) },
+      props: { id: int('Instance id'), recording: RECORDING, kind: { type: 'string', enum: ['run', 'take', 'send', 'store', 'message', 'wasm', 'pause'], description: 'run, take, send (to a server), store, message (between windows, frames and workers), wasm (calls between JavaScript and WASM), or pause (the page was asked to stop there; only in recordings that are not saved)' }, text: { ...str('Text in the event, its script or its address'), minLength: 1 }, page: int('Page number from overview'), after: int('Continue after this event', 0), limit: int('Maximum events, default 50', 1, 500) },
       run: either('id', o => events(store, o), unsaved.events),
     },
     why: {
