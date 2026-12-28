@@ -7,13 +7,14 @@ the code that did it. There is nothing to switch on.
 
 1. The recorder writes every session into `C1 session` in the profile folder ([RECORDING.md](RECORDING.md)).
 2. `engine/brave/browser/c1/interface.cc` serves the page. It answers `state` (which parts exist, and their size),
-   `data/<part>/<offset>` (the next bytes, at most 4 MB) and `keep`. `rules/<text>`, `continue/<process>` and `notice/<text>` are the
-   only orders it takes, and only from the browser's own page.
+   `data/<part>/<offset>` (the next bytes, at most 4 MB) and `keep`. It takes a few orders, and only from the browser's own page:
+   `rules/<text>`, `notice/<text>`, `agents/<text>` and `connect/<what>` ([AGENTS.md](AGENTS.md)), and `continue/<process>`,
+   `next/<process>`, `look/<json>` and `replay/<place>` ([STEPPING.md](STEPPING.md)).
 3. `interface/reader.js` asks for new bytes and gives them to `src/session.js`, which turns them into one list of events. The same
    reading code runs in Node; only `platform.js` differs.
 4. `interface/app.js` holds the filters and draws one of the views in `views.js`.
 
-There is no debugging connection, no second browser and no Node.
+There is no debugging connection and no Node. A second browser is only opened for a replay.
 
 ## Views
 

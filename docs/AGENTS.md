@@ -40,8 +40,8 @@ hidden site that a person copied and an agent pastes, and what a site's own code
 
 `AgentDid` is written for the commands that change something: `Page.navigate`, `Page.reload`, `Page.navigateToHistoryEntry`, `Page.close`,
 `Page.bringToFront`, `Page.handleJavaScriptDialog`, `Input.*`, `Runtime.evaluate`, `Runtime.callFunctionOn`, `Target.createTarget`,
-`Target.closeTarget`, for the orders `rules`, `continue` and `keep`, and for steps. A mouse that only moves is left out, and so is what was
-not allowed. The details of `rules` are the rules, those of `continue` are `{"process": "..."}`. Long texts in the details are cut and end in "…".
+`Target.closeTarget`, for the orders `rules`, `continue`, `next` and `keep`, and for steps. `look` is left out, as it changes nothing. A mouse that only moves is left out, and so is what was
+not allowed. The details of `rules` are the rules, those of `continue` and `next` are `{"process": "..."}`. Long texts in the details are cut and end in "…".
 
 A step is what the agent's tool was asked, so that a person can follow along: `C1.order` with `step/{"tool": "why", "note": "event 812"}`
 becomes `AgentDid` with the name `step`. Pages can write neither record.
@@ -54,3 +54,4 @@ asks for `connect/check`, `connect/on` or `connect/off`; the browser runs the pr
 
 `program` needs its whole path. `ok` is whether the program ended with 0, `text` is what it wrote, at most 4,000 bytes. It has 60 seconds.
 While one is running, another is not begun. `claude` is there from the first question on, and not in the `state` an agent gets.
+The order `replay/...` runs the same program; see [STEPPING.md](STEPPING.md).

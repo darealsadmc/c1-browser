@@ -133,8 +133,10 @@ class Recording::Files {
     stops_ = std::move(stops);
     for (auto& [process, source] : sources_) if (source->control) source->control->SetStops(mojo::Clone(stops_));
   }
-  void Continue(uint32_t process) {
-    if (auto it = sources_.find(process); it != sources_.end() && it->second->control) it->second->control->Continue();
+  // Null when it is gone or does not listen yet.
+  mojom::PageControl* ControlOf(uint32_t process) {
+    auto it = sources_.find(process);
+    return it != sources_.end() && it->second->control ? it->second->control.get() : nullptr;
   }
 
  private:
@@ -154,11 +156,14 @@ class Recording::Files {
       control.Bind(std::move(page));
       if (!files->stops_.empty()) control->SetStops(mojo::Clone(files->stops_));
     }
-    void TakeTape(const std::string& address, bool worker, TakeTapeCallback callback) override {
-      std::optional<Tapes::Taken> taken = files->tapes_.Take(worker, address);
-      if (!taken) std::move(callback).Run(std::nullopt, 0, false);
-      else std::move(callback).Run(mojo_base::BigBuffer(taken->answers), taken->number, taken->similar);
+    void TakeTape(const std::string& address, bool worker, const std::string& path, TakeTapeCallback callback) override {
+      std::optional<Tapes::Taken> taken = files->tapes_.Take(worker, address, path);
+      if (!taken) return std::move(callback).Run(std::nullopt, std::nullopt, 0, false);
+      std::optional<mojo_base::BigBuffer> order;
+      if (!taken->order.empty()) order.emplace(taken->order);
+      std::move(callback).Run(mojo_base::BigBuffer(taken->answers), std::move(order), taken->number, taken->similar);
     }
+    void GetStops(GetStopsCallback callback) override { std::move(callback).Run(mojo::Clone(files->stops_)); }
     const raw_ptr<Files> files;
     const uint32_t process;
     mojo::Receiver<mojom::RecorderHost> receiver;
@@ -315,7 +320,7 @@ Recording* Recording::Get() {
   return recording->get();
 }
 
-Recording::Recording(base::FilePath path, bool folder, base::FilePath session_folder) : session_folder_(std::move(session_folder)), replaying_(base::CommandLine::ForCurrentProcess()->HasSwitch(kReplaySwitch)) {
+Recording::Recording(base::FilePath path, bool folder, base::FilePath session_folder) : path_(path), session_folder_(std::move(session_folder)), replaying_(base::CommandLine::ForCurrentProcess()->HasSwitch(kReplaySwitch)) {
   auto megabytes = [&](const char* name, uint64_t usual) {
     uint64_t n;
     const std::string text = base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(name);
@@ -381,13 +386,22 @@ void Recording::SetStops(std::vector<mojom::StopPtr> stops) {
       base::Unretained(&files_), std::move(stops)));
 }
 
-void Recording::Continue(uint32_t process) {
+void Recording::Continue(uint32_t process, bool step) {
   if (!thread_.IsRunning()) return;
   thread_.task_runner()->PostTask(FROM_HERE, base::BindOnce(
-      [](std::unique_ptr<Files>* files, uint32_t process) {
-        if (*files) (*files)->Continue(process);
+      [](std::unique_ptr<Files>* files, uint32_t process, bool step) {
+        if (mojom::PageControl* control = *files ? (*files)->ControlOf(process) : nullptr) control->Continue(step);
       },
-      base::Unretained(&files_), process));
+      base::Unretained(&files_), process, step));
+}
+
+void Recording::Look(uint32_t process, uint32_t id, uint32_t frame, const std::string& name, const std::vector<std::string>& path) {
+  if (!thread_.IsRunning()) return;
+  thread_.task_runner()->PostTask(FROM_HERE, base::BindOnce(
+      [](std::unique_ptr<Files>* files, uint32_t process, uint32_t id, uint32_t frame, const std::string& name, const std::vector<std::string>& path) {
+        if (mojom::PageControl* control = *files ? (*files)->ControlOf(process) : nullptr) control->Look(id, frame, name, path);
+      },
+      base::Unretained(&files_), process, id, frame, name, path));
 }
 
 void Recording::Keep() {

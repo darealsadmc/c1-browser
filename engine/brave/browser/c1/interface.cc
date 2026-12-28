@@ -1,6 +1,7 @@
 #include "brave/browser/c1/interface.h"
 
 #include <algorithm>
+#include <array>
 #include <memory>
 #include <optional>
 #include <string>
@@ -13,6 +14,7 @@
 #include "base/files/file.h"
 #include "base/files/file_util.h"
 #include "base/functional/bind.h"
+#include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
 #include "base/memory/ref_counted_memory.h"
 #include "base/no_destructor.h"
@@ -70,6 +72,7 @@ base::DictValue StateOf() {
 Answer State() {
   base::DictValue state = StateOf();
   if (Connect::Get().state()) state.Set("claude", Connect::Get().state()->Clone());
+  if (Connect::Get().replay()) state.Set("replay", Connect::Get().replay()->Clone());
   return Text(base::WriteJson(state).value_or("{}"));
 }
 
@@ -103,6 +106,24 @@ Answer ReadInterfaceFile(base::FilePath folder, std::string name) {
   return base::ReadFileToString(folder.AppendASCII(name), &text) ? Text(std::move(text)) : nullptr;
 }
 
+// {"pid": 7, "id": 1, "path": [0, "options", "key"]}: the function, counted from the innermost, its variable, and then properties.
+bool Look(Recording& recording, const std::string& json) {
+  constexpr size_t kLongest = 16 * 1024, kDeepest = 100;
+  const std::optional<base::DictValue> asked = json.size() <= kLongest ? base::JSONReader::ReadDict(json, base::JSON_PARSE_RFC) : std::nullopt;
+  const std::optional<int> process = asked ? asked->FindInt("pid") : std::nullopt, id = asked ? asked->FindInt("id") : std::nullopt;
+  const base::ListValue* path = asked ? asked->FindList("path") : nullptr;
+  if (!process || !id || *process < 0 || *id < 0 || !path || path->size() < 2 || path->size() > kDeepest || !(*path)[0].is_int() || (*path)[0].GetInt() < 0) return false;
+  std::vector<std::string> names;
+  for (size_t i = 1; i < path->size(); i++) {
+    if (!(*path)[i].is_string()) return false;
+    names.push_back((*path)[i].GetString());
+  }
+  const std::string name = names.front();
+  names.erase(names.begin());
+  recording.Look(static_cast<uint32_t>(*process), static_cast<uint32_t>(*id), static_cast<uint32_t>((*path)[0].GetInt()), name, names);
+  return true;
+}
+
 // Small orders of the page. They come as an address, because that is all a page of the browser can send this way.
 bool Obey(content::BrowserContext* context, std::string_view order, const std::string& what) {
   if (order == "rules") {
@@ -118,8 +139,10 @@ bool Obey(content::BrowserContext* context, std::string_view order, const std::s
   }
   uint32_t process;
   Recording* recording = Recording::Get();
-  if (order != "continue" || !recording || !base::StringToUint(what, &process)) return false;
-  recording->Continue(process);
+  if (order == "replay") return recording && Connect::Get().Replay(what, recording->path(), InterfaceFolder());
+  if (order == "look") return recording && Look(*recording, what);
+  if ((order != "continue" && order != "next") || !recording || !base::StringToUint(what, &process)) return false;
+  recording->Continue(process, /*step=*/order == "next");
   return true;
 }
 
@@ -138,7 +161,8 @@ void Serve(content::BrowserContext* context, const std::string& request, content
     base::ThreadPool::PostTaskAndReplyWithResult(FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE}, std::move(read), std::move(reply));
   };
   const std::vector<std::string> words = base::SplitString(path, "/", base::KEEP_WHITESPACE, base::SPLIT_WANT_ALL);
-  if (words.size() == 2 && (words[0] == "rules" || words[0] == "agents" || words[0] == "notice" || words[0] == "continue" || words[0] == "connect")) {
+  static constexpr auto kOrders = std::to_array<std::string_view>({"rules", "agents", "notice", "continue", "next", "look", "connect", "replay"});
+  if (words.size() == 2 && std::ranges::contains(kOrders, words[0])) {
     const std::string what = base::UnescapeBinaryURLComponent(words[1]);
     return std::move(reply).Run(Obey(context, words[0], what) ? State() : nullptr);
   }
@@ -189,7 +213,7 @@ std::optional<std::string> OrderOfAgent(const std::string& order) {
   } else {
     const size_t slash = order.find('/');
     const std::string name = order.substr(0, slash);
-    if (slash == order.npos || (name != "rules" && name != "continue") || !Obey(nullptr, name, order.substr(slash + 1))) return std::nullopt;
+    if (slash == order.npos || (name != "rules" && name != "continue" && name != "next" && name != "look") || !Obey(nullptr, name, order.substr(slash + 1))) return std::nullopt;
   }
   return base::WriteJson(StateOf()).value_or("{}");
 }

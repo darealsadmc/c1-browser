@@ -38,7 +38,10 @@ class Recording {
   void Add(uint32_t process, uint32_t kind, std::vector<uint8_t> record);
   // Where page processes stop script, until Continue(). Also holds for processes that start later.
   void SetStops(std::vector<mojom::StopPtr> stops);
-  void Continue(uint32_t process);
+  // With `step` it stops again at the next recorded call.
+  void Continue(uint32_t process, bool step);
+  // Asks stopped threads for a variable. See PageControl::Look() in c1.mojom.
+  void Look(uint32_t process, uint32_t id, uint32_t frame, const std::string& name, const std::vector<std::string>& path);
   // Whether pages are told what an earlier recording says.
   bool replaying() const { return replaying_; }
   // What has been written so far, for the page that shows it. A part's `size` only grows. Any thread.
@@ -48,6 +51,8 @@ class Recording {
     uint64_t size;
   };
   std::vector<Part> parts() const;
+  // The file it is written to, or the folder with its parts.
+  const base::FilePath& path() const { return path_; }
 
   // Whether this recording goes away when the browser closes, and a way to prevent that. UI thread.
   bool temporary() const { return !session_folder_.empty() && !kept_; }
@@ -63,7 +68,7 @@ class Recording {
 
   static Recording* started_;
 
-  const base::FilePath session_folder_;
+  const base::FilePath path_, session_folder_;
   const bool replaying_;
   bool kept_ = false;
   mutable base::Lock parts_lock_;
