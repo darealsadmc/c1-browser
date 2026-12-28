@@ -154,6 +154,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] What goes in and out of WASM | M4 | 3 | C++ | Every call between JavaScript and a WASM module with arguments, results, the caller and the text it points at; 100,000 optimised calls each way were counted exactly. Not covered: calls between modules, suspending imports
 - [ ] Readings followed into WASM | M5 | 2 | JavaScript | The same search for values, but in the arguments and memory a WASM module gets: "this module was given the canvas"
 - [ ] Tracer panel | M4 | 4 | TypeScript | Live view inside the browser
+- [ ] vm command | M4 | 2 | JavaScript | Opcode table, disassembly and test results of a VM in a recording
 
 ## Deobfuscation
 
@@ -253,7 +254,6 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [ ] Extension file | M5 | 2 | JavaScript | One file to double-click that adds C1 to the Claude desktop app, made together with the installer
 - [ ] Agent watches with you | M4 | 2 | JavaScript | A short frame around what an agent is about to press, only in the C1 panel's picture of the page, never in the page itself
 - [ ] code command | M4 | 2 | JavaScript | Which functions ran, which never did, and the readable source of one of them
-- [ ] vm command | M4 | 2 | JavaScript | Opcode table, disassembly and test results of a VM in a recording
 - [ ] test command | M4 | 3 | JavaScript | Change an input in replay, state the expected result first, and get pass or fail
 - [ ] Checked claims | M4 | 4 | JavaScript | An agent's finding enters the notebook as a fact only after a replay test; until then it is marked as a suggestion
 - [ ] Shared session with an agent | M4 | 4 | TypeScript, JavaScript | You and the agent look at the same recording, and you see each step it takes
@@ -400,3 +400,4 @@ Each is one line: `- [state] Topic | the contradiction | the outcome`. State: `x
 - [x] Our server on this computer or in the cloud | Services such as Higgsfield are connected by an address and a sign-in, which also works on a phone, but then everything somebody browses would pass through a server of ours | On this computer. What makes them good to use is taken over: panels, a start, recipes, one step to connect
 - [x] A panel that talks to the model for the person | One press should ask about an event, but the names in it were chosen by the site, and a site could put its own words into the question | The question holds only the number of the event
 - [?] A sidebar of our own or Brave's with our buttons | Writing the whole strip again would mean keeping up with every Brave update, but one C1 button among Brave's does not feel like a tool of its own | Proposed: Brave's strip stays as the frame, with our buttons in it, one for each panel, and without wallet, chat, news and talk. Open: whether bookmarks and history stay
+- [x] Many categories at once or one after the other | Work jumped between agents, replay, interface and builds, and each category stayed half done | One category is finished and tested before the next. Bugs and speed come after the features. First: Agents and deep work. The vm command moved to VM tracing, because it needs the tracer inside the browser
