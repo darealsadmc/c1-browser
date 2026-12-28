@@ -1,5 +1,8 @@
 source_set("c1") {
   sources = [
+    "agent_pipe.h",
+    "agents.cc",
+    "agents.h",
     "ending.cc",
     "ending.h",
     "interface.cc",
@@ -9,6 +12,11 @@ source_set("c1") {
     "rules.cc",
     "rules.h",
   ]
+  if (is_win) {
+    sources += [ "agent_pipe_win.cc" ]
+  } else {
+    sources += [ "agent_pipe_none.cc" ]
+  }
   public_deps = [ "//brave/components/c1:mojom" ]
   deps = [
     "//base",
@@ -19,5 +27,6 @@ source_set("c1") {
     "//mojo/public/cpp/bindings",
     "//net",
     "//services/network/public/mojom",
+    "//url",
   ]
 }

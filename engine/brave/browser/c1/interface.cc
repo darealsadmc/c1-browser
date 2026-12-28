@@ -23,6 +23,7 @@
 #include "base/strings/string_util.h"
 #include "base/task/thread_pool.h"
 #include "base/values.h"
+#include "brave/browser/c1/agents.h"
 #include "brave/browser/c1/recording.h"
 #include "brave/browser/c1/rules.h"
 #include "brave/components/c1/switches.h"
@@ -61,6 +62,7 @@ Answer State() {
   state.Set("parts", std::move(parts));
   state.Set("front", Around().front.Run());
   state.Set("rules", Rules::Get().json());
+  state.Set("agents", Agents::Get().State());
   return Text(base::WriteJson(state).value_or("{}"));
 }
 
@@ -96,6 +98,7 @@ bool Obey(content::BrowserContext* context, std::string_view order, const std::s
     Around().rules_changed.Run(context);
     return true;
   }
+  if (order == "agents") return Agents::Get().Set(what);
   if (order == "notice") {
     Around().notify.Run(context, what.substr(0, 400));
     return true;
@@ -122,7 +125,7 @@ void Serve(content::BrowserContext* context, const std::string& request, content
     base::ThreadPool::PostTaskAndReplyWithResult(FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE}, std::move(read), std::move(reply));
   };
   const std::vector<std::string> words = base::SplitString(path, "/", base::KEEP_WHITESPACE, base::SPLIT_WANT_ALL);
-  if (words.size() == 2 && (words[0] == "rules" || words[0] == "notice" || words[0] == "continue")) {
+  if (words.size() == 2 && (words[0] == "rules" || words[0] == "agents" || words[0] == "notice" || words[0] == "continue")) {
     const std::string what = base::UnescapeBinaryURLComponent(words[1]);
     return std::move(reply).Run(Obey(context, words[0], what) ? State() : nullptr);
   }
@@ -169,6 +172,7 @@ Interface::~Interface() = default;
 void RegisterInterface(Surroundings surroundings) {
   Around() = std::move(surroundings);
   Rules::Get().Load();
+  Agents::Get().Load();
   content::WebUIConfigMap::GetInstance().AddWebUIConfig(std::make_unique<InterfaceConfig>());
 }
 
