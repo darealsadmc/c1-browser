@@ -1,0 +1,292 @@
+// Drives the tabs of a running browser: what a person could do with mouse and keyboard, and running script on top.
+//
+// Reading a page this way asks the browser, not the page: no script of ours runs for `look`. As soon as a tab is acted in, it says that it
+// is automated (navigator.webdriver), so that a site is not made to believe that a person did it.
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const WAIT = 15000; // For a page to load
+const MOST = 400; // Lines of an outline
+const SHOWN = 200; // Characters of one line
+
+// What somebody can press or fill in.
+const USABLE = new Set([
+  'button', 'link', 'textbox', 'searchbox', 'combobox', 'checkbox', 'radio', 'switch', 'slider', 'spinbutton', 'tab', 'menuitem',
+  'menuitemcheckbox', 'menuitemradio', 'option', 'listbox', 'treeitem', 'Iframe',
+]);
+const SAID = new Set(['heading', 'StaticText', 'image', 'alert', 'dialog', 'status', 'LabelText', 'cell', 'paragraph']);
+
+const KEYS = {
+  Enter: { code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' },
+  Tab: { code: 'Tab', windowsVirtualKeyCode: 9 },
+  Escape: { code: 'Escape', windowsVirtualKeyCode: 27 },
+  Backspace: { code: 'Backspace', windowsVirtualKeyCode: 8 },
+  Delete: { code: 'Delete', windowsVirtualKeyCode: 46 },
+  ArrowUp: { code: 'ArrowUp', windowsVirtualKeyCode: 38 },
+  ArrowDown: { code: 'ArrowDown', windowsVirtualKeyCode: 40 },
+  ArrowLeft: { code: 'ArrowLeft', windowsVirtualKeyCode: 37 },
+  ArrowRight: { code: 'ArrowRight', windowsVirtualKeyCode: 39 },
+  PageUp: { code: 'PageUp', windowsVirtualKeyCode: 33 },
+  PageDown: { code: 'PageDown', windowsVirtualKeyCode: 34 },
+  Home: { code: 'Home', windowsVirtualKeyCode: 36 },
+  End: { code: 'End', windowsVirtualKeyCode: 35 },
+  Space: { code: 'Space', windowsVirtualKeyCode: 32, text: ' ' },
+};
+export const KEY_NAMES = Object.keys(KEYS);
+
+const hostOf = (url) => (URL.canParse(url) ? new URL(url).host : '');
+
+export class Control {
+  #cdp;
+  #may;
+  #opened;
+  #tabs = new Map(); // Target id -> { number, session, elements, acted, dialog }
+  #numbers = 0;
+
+  // `may(host, what)` throws when an agent has no right to act on this site.
+  // `opened(host)` is told about tabs that were there already or that somebody else opened.
+  constructor(cdp, { may = () => {}, opened } = {}) {
+    this.#cdp = cdp;
+    this.#may = may;
+    this.#opened = opened;
+    cdp.onEvent((method, params, session) => this.#happened(method, params, session));
+  }
+
+  #happened(method, params, session) {
+    const tab = [...this.#tabs.values()].find((t) => t.session === session);
+    if (!tab) return;
+    if (method === 'Page.javascriptDialogOpening') tab.dialog = { kind: params.type, text: params.message };
+    if (method === 'Page.javascriptDialogClosed') tab.dialog = null;
+    if (method === 'Page.lifecycleEvent' && params.name === 'load') tab.loads++;
+    // The numbers of the last look belong to the page that was there then.
+    if (method === 'Page.frameNavigated' && !params.frame.parentId) {
+      tab.elements = [];
+      // Such a page was kept as it was, so it does not load again.
+      if (params.type === 'BackForwardCacheRestore') tab.loads++;
+    }
+  }
+
+  async #targets() {
+    const { targetInfos } = await this.#cdp.send('Target.getTargets');
+    // C1's own pages and Brave's settings are not the agent's to use.
+    return targetInfos.filter((t) => t.type === 'page' && !/^(devtools|chrome-extension|chrome:\/\/c1|brave:\/\/c1)/.test(t.url));
+  }
+  #known(id) {
+    if (!this.#tabs.has(id)) this.#tabs.set(id, { number: ++this.#numbers, session: null, elements: [], acted: false, dialog: null, loads: 0 });
+    return this.#tabs.get(id);
+  }
+
+  async tabs() {
+    const open = await this.#targets();
+    for (const t of open) if (!this.#tabs.has(t.targetId)) this.#opened?.(hostOf(t.url));
+    for (const id of this.#tabs.keys()) if (!open.some((t) => t.targetId === id)) this.#tabs.delete(id);
+    return open.map((t) => {
+      const { number, dialog } = this.#known(t.targetId);
+      return { tab: number, url: t.url, title: t.title, ...(dialog && { dialog }) };
+    });
+  }
+
+  // The tab with this number, ready to be asked. Without a number it has to be the only one.
+  async #tab(number) {
+    const open = await this.#targets();
+    const target = number === undefined && open.length === 1 ? open[0] : open.find((t) => this.#known(t.targetId).number === number);
+    if (!target) throw new Error(number === undefined ? `${open.length} tabs are open; say which one, see tabs` : `There is no tab ${number}; see tabs`);
+    const tab = this.#known(target.targetId);
+    if (!tab.session) {
+      const { sessionId } = await this.#cdp.send('Target.attachToTarget', { targetId: target.targetId, flatten: true });
+      tab.session = sessionId;
+      await this.#cdp.send('Page.enable', {}, sessionId);
+      await this.#cdp.send('Page.setLifecycleEventsEnabled', { enabled: true }, sessionId);
+    }
+    const send = (method, params) => this.#cdp.send(method, params, tab.session);
+    return { ...target, tab, send };
+  }
+  async #acting(number, what) {
+    const open = await this.#tab(number);
+    this.#may(hostOf(open.url), what);
+    if (!open.tab.acted) await open.send('Emulation.setAutomationOverride', { enabled: true });
+    open.tab.acted = true;
+    return open;
+  }
+
+  async open(url) {
+    this.#may(hostOf(url), 'open');
+    const { targetId } = await this.#cdp.send('Target.createTarget', { url: 'about:blank' });
+    const { number } = this.#known(targetId);
+    return this.go(number, url);
+  }
+  async go(number, url) {
+    this.#may(hostOf(url), 'open');
+    const { tab, send } = await this.#tab(number);
+    const { loads } = tab;
+    const { errorText } = await send('Page.navigate', { url });
+    if (errorText) return { tab: tab.number, failed: errorText };
+    return this.#settled(tab, loads);
+  }
+  async #settled(tab, loads) {
+    const end = Date.now() + WAIT;
+    while (tab.loads === loads && !tab.dialog && Date.now() < end) await sleep(50);
+    const now = (await this.tabs()).find((t) => t.tab === tab.number);
+    return { ...now, loaded: tab.loads > loads };
+  }
+  async history(number, step) {
+    const { tab, url, send } = await this.#tab(number);
+    this.#may(hostOf(url), 'move');
+    const { loads } = tab;
+    if (step === 0) await send('Page.reload');
+    else {
+      const { currentIndex, entries } = await send('Page.getNavigationHistory');
+      const entry = entries[currentIndex + step];
+      if (!entry) throw new Error(step < 0 ? 'There is no earlier page' : 'There is no later page');
+      this.#may(hostOf(entry.url), 'open');
+      await send('Page.navigateToHistoryEntry', { entryId: entry.id });
+    }
+    return this.#settled(tab, loads);
+  }
+  async front(number) {
+    const { targetId, tab } = await this.#tab(number);
+    await this.#cdp.send('Target.activateTarget', { targetId });
+    return { tab: tab.number };
+  }
+  async close(number) {
+    const { targetId, url, tab } = await this.#tab(number);
+    this.#may(hostOf(url), 'close');
+    await this.#cdp.send('Target.closeTarget', { targetId });
+    this.#tabs.delete(targetId);
+    return { closed: tab.number };
+  }
+
+  // The page as an outline. What can be used gets a number, which stays valid until the next look or the next page.
+  async look(number, { all = false } = {}) {
+    const { tab, url, title, send } = await this.#tab(number);
+    if (tab.dialog) return { tab: tab.number, url, title, dialog: tab.dialog };
+    const { nodes } = await send('Accessibility.getFullAXTree');
+    const byId = new Map(nodes.map((n) => [n.nodeId, n]));
+    tab.elements = [];
+    const lines = [];
+    let left = 0;
+    const add = (line) => (lines.length < MOST || all ? lines.push(line) : left++);
+    const visit = (node, depth) => {
+      const role = node.role?.value;
+      const name = String(node.name?.value ?? '').trim();
+      let below = depth;
+      if (!node.ignored && (USABLE.has(role) || (SAID.has(role) && name))) {
+        const line = { role, depth, text: name.slice(0, SHOWN) };
+        const value = node.value?.value;
+        if (value !== undefined && value !== '') line.value = String(value).slice(0, SHOWN);
+        for (const p of node.properties ?? []) if (['checked', 'disabled', 'expanded', 'selected'].includes(p.name) && p.value.value !== false && p.value.value !== 'false') line[p.name] = true;
+        if (USABLE.has(role)) line.element = tab.elements.push(node.backendDOMNodeId);
+        add(line);
+        below++;
+        // The text inside a link or button is its name again.
+        if (name && (USABLE.has(role) || role === 'heading')) return node.childIds?.forEach((id) => byId.has(id) && onlyUsable(byId.get(id), below));
+      }
+      node.childIds?.forEach((id) => byId.has(id) && visit(byId.get(id), below));
+    };
+    const onlyUsable = (node, depth) => {
+      if (!node.ignored && USABLE.has(node.role?.value)) return visit(node, depth);
+      node.childIds?.forEach((id) => byId.has(id) && onlyUsable(byId.get(id), depth));
+    };
+    if (nodes[0]) visit(nodes[0], 0);
+    return { tab: tab.number, url, title, lines, left };
+  }
+
+  #element(tab, element) {
+    const id = tab.elements[element - 1];
+    if (id === undefined) throw new Error(`There is no element ${element}; look at the page first, numbers end with the page they belong to`);
+    return id;
+  }
+  async #middle(tab, send, element) {
+    const backendNodeId = this.#element(tab, element);
+    await send('DOM.scrollIntoViewIfNeeded', { backendNodeId }).catch(() => {});
+    const { quads } = await send('DOM.getContentQuads', { backendNodeId }).catch(() => ({ quads: [] }));
+    const quad = quads.find((q) => Math.abs((q[2] - q[0]) * (q[5] - q[1])) > 1);
+    if (!quad) throw new Error(`Element ${element} cannot be seen, so it cannot be pressed`);
+    return { x: (quad[0] + quad[4]) / 2, y: (quad[1] + quad[5]) / 2 };
+  }
+  async click(number, { element, x, y, button = 'left', count = 1 }) {
+    const { tab, send } = await this.#acting(number, 'click');
+    if (element === undefined && (x === undefined || y === undefined)) throw new Error('Say an element of look, or x and y');
+    const at = element === undefined ? { x, y } : await this.#middle(tab, send, element);
+    const { loads } = tab;
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
+    for (let i = 1; i <= count; i++) {
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at, button, clickCount: i });
+      // A dialog holds the answer back until somebody closes it.
+      await Promise.race([send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at, button, clickCount: i }), sleep(2000)]);
+    }
+    return this.#after(tab, loads);
+  }
+  // What came of it: often nothing, sometimes another page or a dialog.
+  async #after(tab, loads) {
+    await sleep(300);
+    const now = (await this.tabs()).find((t) => t.tab === tab.number);
+    return now ? { ...now, loaded: tab.loads > loads } : { closed: tab.number };
+  }
+  async type(number, { element, text, clear = false, enter = false }) {
+    const { tab, send } = await this.#acting(number, 'type');
+    if (element !== undefined) await send('DOM.focus', { backendNodeId: this.#element(tab, element) });
+    if (clear) {
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: 2, commands: ['selectAll'] });
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: 2 });
+      if (!text) await this.#key(send, 'Delete');
+    }
+    const { loads } = tab;
+    if (text) await send('Input.insertText', { text });
+    if (enter) await this.#key(send, 'Enter');
+    return this.#after(tab, loads);
+  }
+  async #key(send, key) {
+    const { text, ...rest } = KEYS[key];
+    await send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', key, text, ...rest });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key, ...rest });
+  }
+  async press(number, key) {
+    const { tab, send } = await this.#acting(number, 'type');
+    const { loads } = tab;
+    await this.#key(send, key);
+    return this.#after(tab, loads);
+  }
+  async scroll(number, { by, element }) {
+    const { tab, send } = await this.#acting(number, 'scroll');
+    if (element !== undefined) await this.#middle(tab, send, element);
+    else {
+      const { cssVisualViewport: v } = await send('Page.getLayoutMetrics');
+      await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: v.clientWidth / 2, y: v.clientHeight / 2, deltaX: 0, deltaY: by });
+    }
+    await sleep(200);
+    const { cssVisualViewport: v, cssContentSize: size } = await send('Page.getLayoutMetrics');
+    return { tab: tab.number, top: Math.round(v.pageY), seen: Math.round(v.clientHeight), height: Math.round(size.height) };
+  }
+  async dialog(number, { accept, text }) {
+    const { tab, send } = await this.#acting(number, 'answer');
+    if (!tab.dialog) throw new Error('No dialog is open');
+    await send('Page.handleJavaScriptDialog', { accept, promptText: text });
+    tab.dialog = null;
+    return { tab: tab.number };
+  }
+  async picture(number, { whole = false } = {}) {
+    const { send } = await this.#tab(number);
+    const { cssContentSize: size } = await send('Page.getLayoutMetrics');
+    // A model cannot read a picture that is longer than this, and it would be very large.
+    const clip = whole && { x: 0, y: 0, width: size.width, height: Math.min(size.height, 6000), scale: 1 };
+    const { data } = await send('Page.captureScreenshot', { format: 'jpeg', quality: 75, ...(clip && { clip, captureBeyondViewport: true }) });
+    return { picture: data, mime: 'image/jpeg' };
+  }
+  // Runs as if the page had it in its own script.
+  async run(number, code) {
+    const { tab, send } = await this.#acting(number, 'run');
+    const { result, exceptionDetails: e } = await send('Runtime.evaluate', { expression: code, awaitPromise: true, returnByValue: true, userGesture: true, timeout: 10000 });
+    if (e) return { tab: tab.number, threw: e.exception?.description ?? e.text };
+    return { tab: tab.number, type: result.type, value: result.value === undefined ? result.unserializableValue ?? result.description : JSON.stringify(result.value) };
+  }
+  // Until a text can be read on the page, or gone.
+  async wait(number, { text, gone = false, seconds = 10 }) {
+    const end = Date.now() + seconds * 1000;
+    for (;;) {
+      const { lines = [], tab } = await this.look(number, { all: true });
+      const found = lines.some((l) => l.text.includes(text));
+      if (found !== gone) return { tab, found: true };
+      if (Date.now() > end) return { tab, found: false };
+      await sleep(300);
+    }
+  }
+}

@@ -4,6 +4,7 @@ import { diff as compare, pick } from './diff.js';
 import { live } from './live.js';
 import { separate } from './comments.js';
 import { events, inPart, overview, pageOf, scripts, sensors, source, value, why } from './overview.js';
+import { controlVerbs } from './control-verbs.js';
 import { recordingVerbs } from './recording-verbs.js';
 import { fromPage, render } from './untrusted.js';
 
@@ -136,6 +137,7 @@ export function harness(store, { mask = false, typed = false } = {}) {
       run: ({ id }) => sensors(store, id),
     },
     ...recordingVerbs(store, { str, int, flag, secret }),
+    ...controlVerbs({ str, int, flag }),
     show: {
       about: 'List the requests, scripts and known gaps of one instance.',
       args: ['id'], need: ['id'], props: { id: int('Instance id') },
