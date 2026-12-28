@@ -93,7 +93,11 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] Offline replay | M1 | 3 | JavaScript | A recorded page runs again with the server gone
 - [x] Fixed Math.random | M1 | 1 | JavaScript | The same sequence in every replay
 - [~] Frozen clock | M3 | 4 | C++, Torque | Date replays exactly in the test program without changing V8; performance.now and timers need Blink
-- [ ] Recorded values handed back | M3 | 5 | C++ | A replay gives every call the value it had when it was recorded: clocks, random numbers, canvas, screen. Measured: Chromium's own virtual clock repeats Date and Math.random, but not performance.now, timer and network order, crypto or canvas
+- [~] Recorded values handed back | M3 | 5 | C++ | A replay gives every call the value it had when it was recorded: clocks, random numbers, canvas, screen. Measured: Chromium's own virtual clock repeats Date and Math.random, but not performance.now, timer and network order, crypto or canvas
+- [ ] Promise results handed back | M3 | 4 | C++ | Answers that come later, such as high entropy client hints or the battery, by numbering promises where they are made and kept
+- [ ] Lists and plain objects handed back | M3 | 2 | C++ | navigator.languages and the like are only compared so far; they can be rebuilt from their recorded JSON
+- [ ] Recorded blob addresses | M3 | 2 | C++ | A replay makes new ones, so they always differ and are counted apart; the browser process can give out the recorded ones
+- [ ] Storage read as a property | M2 | 2 | C++ | localStorage.name goes past the API hook and is neither recorded nor handed back
 - [~] Recorded crypto randomness | M3 | 2 | C++, Torque | Math.random replays exactly from its seed; crypto.getRandomValues needs Blink
 - [ ] Event and worker order | M3 | 7 | C++ | Blink tasks, V8 microtasks, worker messages and input arrive in the recorded order
 - [ ] Repeatable canvas, WebGL and audio | M3 | 4 | C++ | Replay returns the recorded readbacks
@@ -228,14 +232,17 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] Compared with the last visit | M5 | 2 | JavaScript | New, changed and missing scripts, hosts, readings and cookies of the same page; only names are remembered, with a button to forget them
 - [x] Watch rules | M5 | 2 | C++, JavaScript | "Tell me when any site reads the canvas", also while the sidebar is closed, as a notification of the system
 - [x] Function that packs the payload | M5 | 3 | JavaScript, C++ | From the request back over btoa, encryption and TextEncoder to the JSON.stringify that began it, each step checked by its value. Code that packs in its own way is only guessed at
-- [ ] follow command | M5 | 1 | JavaScript | Agents get the same answers as the sidebar: where a reading went, what a request holds, what packed it and what changed since the last visit
+- [x] follow command | M5 | 1 | JavaScript | Agents get the same answers as the sidebar: where a reading went, what a request holds, what packed it and what changed since the last visit
 - [ ] Compare two watched sessions | M4 | 3 | JavaScript | What one site reads, sends and stores that another does not, or the same site on two days
 - [ ] Agent watches while you browse | M4 | 3 | JavaScript | An agent can read a session that is still running and ask only for what is new
 - [ ] Agent sees the browser you use | M4 | 2 | JavaScript | The MCP server finds the C1 that is open and reads its session while it is written: every tab, request, reading, script, message and cookie
-- [ ] Agent controls the browser | M4 | 4 | C++, JavaScript | Tabs, navigation, reload, back, clicking, typing, scrolling, pictures, reading the page and running script in it, over a channel of C1's own instead of an open debugging port
-- [ ] Agent uses every tool of C1 | M4 | 2 | JavaScript | Watch rules, stops, continue, keeping and opening recordings, notes, replay: whatever a person can press in the sidebar
-- [ ] Rights for agents | M4 | 3 | C++, JavaScript | Off, read only, ask before acting, or act freely; set in C1, shown while an agent is connected, with one button that ends it
-- [ ] Connect Claude with one press | M4 | 2 | C++, JavaScript | C1 registers its MCP server with Claude Code by itself and shows whether it is connected
+- [~] Agent controls the browser | M4 | 4 | C++, JavaScript | Tabs, navigation, reload, back, clicking, typing, scrolling, pictures, reading the page and running script in it, over a channel of C1's own instead of an open debugging port
+- [~] Agent uses every tool of C1 | M4 | 2 | JavaScript | Watch rules, stops, continue, keeping and opening recordings, notes, replay: whatever a person can press in the sidebar
+- [~] Rights for agents | M4 | 3 | C++, JavaScript | Off, read only, ask before acting, or act freely; set in C1, shown while an agent is connected, with one button that ends it
+- [ ] Rights held by the browser itself | M4 | 3 | C++ | Today the browser refuses its own pages and files, but the list of allowed sites is checked by our MCP server. Another program of the same user could skip it, so the browser should check it too
+- [ ] What the agent did | M4 | 2 | JavaScript, C++ | Every click, text and script of an agent as events in the recording, marked as the agent's, so they are never mistaken for the site's or the person's
+- [~] Connect Claude with one press | M4 | 2 | C++, JavaScript | C1 registers its MCP server with Claude Code by itself and shows whether it is connected
+- [ ] Agent watches with you | M4 | 2 | JavaScript | A short frame around what an agent is about to press, only in the C1 panel's picture of the page, never in the page itself
 - [ ] code command | M4 | 2 | JavaScript | Which functions ran, which never did, and the readable source of one of them
 - [ ] vm command | M4 | 2 | JavaScript | Opcode table, disassembly and test results of a VM in a recording
 - [ ] test command | M4 | 3 | JavaScript | Change an input in replay, state the expected result first, and get pass or fail
@@ -259,7 +266,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] One script, everything about it | M2 | 2 | JavaScript | Clicking a script shows what it cost, read and sent, and its code
 - [~] Quick first look at long sessions | M2 | 2 | JavaScript | A 68 MB session opened in 7.3 seconds, now 5.0, both while a build kept the computer busy, with progress shown meanwhile. Next: read the newest part first
 - [ ] Full-size research page | M2 | 4 | JavaScript | The same data with room for deep work
-- [ ] Open a recording file | M2 | 2 | JavaScript | Choose or drop a .c1rec file on the C1 page and see it with the same views as a live site; several parts together are one session
+- [x] Open a recording file | M2 | 2 | JavaScript | Choose or drop a .c1rec file on the C1 page and see it with the same views as a live site; several parts together are one session
 - [ ] List of kept recordings | M2 | 2 | C++, JavaScript | What "Keep it" saved, with site, date and size, opened with one press
 - [ ] Double-click on a recording | M5 | 2 | C++ | Windows opens .c1rec files in C1; comes with the installer
 - [ ] C1's own sidebar | M5 | 5 | C++, JavaScript | Takes the place of Brave's sidebar, with a panel for each job: Live, Requests, Code, Recordings, Replay, Agents, Notebook. Comes after the agent work, which decides what the Agents panel has to show
@@ -373,3 +380,8 @@ Each is one line: `- [state] Topic | the contradiction | the outcome`. State: `x
 - [x] Agents over a debugging port or a channel of our own | A debugging port gives an agent everything at once, but every program on the computer can use it, and C1 promised to work without one | Reading comes from the recorder, which a page cannot notice. Control goes over a private channel inside C1 that only exists while the person allows it
 - [x] An agent in control and a page that asks | A page can ask whether code drives the browser, and the earlier decision is that C1 then says so | Reading along stays invisible. A tab that an agent clicks, types or runs script in says that it is automated
 - [?] Control everything or ask first | An agent that reads a hostile page may be talked into acting in tabs where the person is logged in | Four levels from off to act freely, the person chooses. Proposed start: ask before acting on a site the person has not opened or allowed
+- [x] Finish the release build or stop it | It had run for 44 minutes, but V8 and the page engine, which the new work changes, had not begun | Stopped. The engine batch goes in first and the release build continues after it, so nothing large is compiled twice
+- [x] Give agents the debugging language or only our own words | Chromium's language can do everything and is well tested, but it also reaches settings, other extensions and C1's own page, where an agent could raise its own rights | Its language, limited in the browser to pages of the web, plus one word for C1's own tools that cannot change rights
+- [x] Read a page by script or by its outline | A script in the page is flexible but can be noticed and fooled, and it also reads text that nobody sees | The accessibility outline: no script runs, hidden text is left out, and everything that can be used gets a number
+- [x] Hold replay answers in the page's own way or ours | Replacing V8's calls would be exact but slow for every page | The value is replaced after the call and before the page sees it; what does not fit gets the real value and is reported as a divergence
+- [?] Record every answer | Replay needs every answer, not the 1st, 2nd and 4th, which costs time and space on every page | Packed: about 30 ns for a repeated answer and 10 bytes for a new one, measured outside the browser. The cost on real pages decides whether it stays on by default
