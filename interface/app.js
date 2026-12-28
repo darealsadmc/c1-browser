@@ -1,9 +1,9 @@
 // The C1 page: one state and its views. The worker sends what happened; the views show the part that passes the filters.
 import { agents } from './agents.js';
-import { Lanes } from './charts.js';
+import { Lanes, Strip } from './charts.js';
 import { apiDetail, detail, scriptDetail } from './detail.js';
 import { filterOf } from './filter.js';
-import { bytes, clock, el, host, plural } from './format.js';
+import { bytes, clock, el, host, plural, since } from './format.js';
 import { ROW, tsv } from './grid.js';
 import { morphChildren } from './morph.js';
 import { request } from './platform.js';
@@ -25,11 +25,12 @@ let sourced = { page: undefined, count: -1, at: 0 }; // The same for the list of
 const visits = new Visits(localStorage);
 let opened = null; // The names of the files that are shown instead of this browser's session.
 let trouble = '';
+let seen = null; // The moment the trace was last scrolled to
 let removing = false;
 let checked = false; // Whether Claude is connected; that takes a second, so only when somebody looks.
 
 const app = {
-  state: { tab: decodeURIComponent(location.hash.slice(1)) || 'Overview', page: null, span: 0, range: null, query: '', kind: '', show: 'all', part: 'scripts', sort: {}, dismissed: [], chosen: null, paused: false, picked: false },
+  state: { tab: decodeURIComponent(location.hash.slice(1)) || 'Overview', page: null, span: 0, range: null, head: null, query: '', kind: '', show: 'all', part: 'scripts', sort: {}, dismissed: [], chosen: null, paused: false, picked: false },
   set(more) {
     Object.assign(app.state, more);
     draw();
@@ -105,10 +106,14 @@ function aside(name, fill) {
 }
 if (![...TABS, 'Open'].includes(app.state.tab)) app.state.tab = 'Overview';
 
-const lanes = new Lanes((from, to) => {
+function pickTime(from, to) {
   $('span').value = 'drag';
-  app.set({ span: 'drag', range: [from, to] });
-});
+  app.set({ span: 'drag', range: [from, to], head: null });
+}
+const goTo = at => app.set({ head: at });
+const lanes = new Lanes(pickTime, goTo);
+const strip = new Strip(pickTime, goTo);
+$('strip').append(strip.node);
 
 const policy = window.trustedTypes?.createPolicy('c1-worker', { createScriptURL: () => 'worker.js' });
 const waiting = new Map();
@@ -160,7 +165,7 @@ function read(files) {
   worker.onerror = e => { $('state').textContent = `C1 could not start: ${e.message}`; };
   worker.postMessage({ begin: true, files: files && [...files] });
   choose(null);
-  app.set({ tab: files || app.state.tab === 'Open' ? 'Overview' : app.state.tab, page: null, span: 0, range: null, query: '', dismissed: [] });
+  app.set({ tab: files || app.state.tab === 'Open' ? 'Overview' : app.state.tab, page: null, span: 0, range: null, head: null, query: '', dismissed: [] });
   $('span').value = '0';
   $('find').value = '';
 }
@@ -168,7 +173,7 @@ function read(files) {
 const current = () => pages.find(p => p.id === app.state.page) ?? pages.find(p => p.id === front) ?? pages.findLast(p => /^https?:/.test(p.url)) ?? pages.at(-1);
 
 function chosenItems() {
-  const { page, span, range, query, tab } = app.state;
+  const { page, span, range, head, query, tab } = app.state;
   const only = current()?.id;
   const mine = items.filter(i => i && !i.own && (page === 'all' || (only ? i.page === only : opened))); // A file can begin after its page did.
   const start = mine.reduce((n, i) => Math.min(n, i.at), Infinity);
@@ -177,11 +182,37 @@ function chosenItems() {
   const fits = filterOf(query);
   // Brave runs scripts of its own in pages, such as its blocker. They are not the site's; `world:` shows them.
   const worlds = /\bworld:/.test(query);
-  const list = mine.filter(i => (!i.world || worlds) && i.at >= from && i.at <= to && (!query || fits(i, start)));
+  const fitting = mine.filter(i => (!i.world || worlds) && (!query || fits(i, start)));
+  // At a chosen moment the views show what had happened by then. The trace also shows what came after, paler.
+  const until = head !== null && tab !== 'Trace' ? Math.min(head, to) : to;
+  const list = fitting.filter(i => i.at >= from && i.at <= until);
   // The network and the page are recorded apart, so their records do not arrive in order.
   if (tab === 'Trace' || tab === 'Network') list.sort((a, b) => a.at - b.at);
   app.start = start === Infinity ? 0 : start;
-  return { list, from, to: Math.max(to, from + 1), start };
+  drawStrip(fitting, start, end, span === 0 || span === '0' ? null : [from, to]);
+  return { list, fitting, from, to: Math.max(to, from + 1), start };
+}
+
+function drawStrip(all, start, end, range) {
+  const { head, tab } = app.state;
+  // The overview has the same in more detail, as long as it shows everything.
+  $('strip').hidden = !all.length || (tab === 'Overview' && !range && head === null);
+  $('head').hidden = head === null;
+  if (head !== null) $('head').textContent = `t ${since(head, start)} ×`;
+  strip.set({ items: all, from: start, to: Math.max(end, start + 1), range, head });
+}
+
+// One event back or on, among those that pass the filter.
+function stepEvent(way) {
+  const { fitting } = chosenItems();
+  if (!fitting.length) return;
+  const all = fitting.toSorted((a, b) => a.at - b.at || a.id - b.id);
+  const chosen = all.findIndex(i => i.id === app.state.chosen);
+  const now = chosen >= 0 ? chosen : app.state.head === null ? all.length : all.findLastIndex(i => i.at <= app.state.head) + (way < 0 ? 1 : 0);
+  const next = all[Math.max(0, Math.min(all.length - 1, now + way))];
+  app.state.head = next.at;
+  choose(next.id);
+  draw();
 }
 
 function drawSites() {
@@ -300,6 +331,7 @@ function drawView() {
   const view = $('view');
   app.room = view.clientWidth;
   app.grids.clear();
+  $('strip').hidden = true; // Until a view shows events
   const { tab, query, span, page } = app.state;
   if (tab === 'Open') {
     show(message('Open a recording', '.c1rec, one or more parts of a session. Drop them here or choose them. Kept recordings are in "C1 recordings" in the profile folder.',
@@ -336,10 +368,12 @@ function drawView() {
   show({ Overview: overview, Network: network, API: apis, Scripts: scripts, Trace: trace }[tab](app, list));
   // Somebody at the end of a list follows it.
   if (atEnd && ['Trace', 'Network'].includes(tab)) view.scrollTop = view.scrollHeight;
+  if (tab === 'Trace' && app.state.head !== seen) reveal('trace', Math.max(0, app.grids.get('trace').rows.findLastIndex(r => r.at <= app.state.head)));
+  seen = app.state.head;
   if (tab === 'Overview') {
     const box = view.querySelector('.lanes');
     if (lanes.node.parentNode !== box) box.append(lanes.node);
-    lanes.set({ items: list, from, to, start });
+    lanes.set({ items: list, from, to, start, head: app.state.head });
     look(only, items.length);
   }
 }
@@ -359,6 +393,13 @@ function openRow({ id, script, api, query }) {
   else if (api) app.api(api);
   else if (query) app.open(query.slice(0, query.indexOf(' ')), query.slice(query.indexOf(' ') + 1));
 }
+// Scrolls just so far that this row of a table is in sight.
+function reveal(name, row) {
+  const view = $('view');
+  const top = view.querySelector(`[data-grid="${name}"]`).getBoundingClientRect().top - view.getBoundingClientRect().top + row * ROW;
+  if (top < 60) view.scrollTop += top - 60;
+  else if (top > view.clientHeight - 2 * ROW) view.scrollTop += top - view.clientHeight / 2;
+}
 // Up and down go through the table the chosen row is in.
 function step(by) {
   for (const [name, { rows, attributes }] of app.grids) {
@@ -369,10 +410,7 @@ function step(by) {
     if (!all.length || next === at) return;
     const { chosen, ...data } = all[next];
     openRow(Object.fromEntries(Object.entries(data).map(([k, v]) => [k.replace('data-', ''), String(v)])));
-    const view = $('view');
-    const top = view.querySelector(`[data-grid="${name}"]`).getBoundingClientRect().top - view.getBoundingClientRect().top + next * ROW;
-    if (top < 60) view.scrollTop += top - 60;
-    else if (top > view.clientHeight - 2 * ROW) view.scrollTop += top - view.clientHeight + 2 * ROW;
+    reveal(name, next);
     return;
   }
 }
@@ -394,7 +432,7 @@ const release = () => setTimeout(() => {
 onpointerup = release;
 onpointercancel = release;
 $('site').onchange = e => app.set({ page: e.target.value || null });
-$('span').onchange = e => app.set({ span: e.target.value });
+$('span').onchange = e => app.set({ span: e.target.value, head: null });
 $('find').oninput = e => app.set({ query: e.target.value, picked: false });
 $('pause').onclick = () => {
   app.state.paused = !app.state.paused;
@@ -403,6 +441,7 @@ $('pause').onclick = () => {
   $('pause').setAttribute('aria-label', app.state.paused ? 'Resume' : 'Pause');
   if (!app.state.paused) draw();
 };
+$('head').onclick = () => app.set({ head: null });
 $('keep').onclick = async () => {
   await request('keep');
   status.temporary = false;
@@ -425,12 +464,14 @@ $('full').hidden = innerWidth >= 900;
 onkeydown = e => {
   if (e.key === 'Escape') {
     if (document.activeElement === $('find')) $('find').blur();
+    else if ($('detail').hidden && app.state.head !== null) app.set({ head: null });
     else choose(null);
     return;
   }
   if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName)) return;
   const way = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[e.key];
   if (way) step(way);
+  else if (e.key === '.' || e.key === ',') stepEvent(e.key === '.' ? 1 : -1);
   else if (e.key === '/') $('find').focus();
   else if (TABS[e.key - 1]) app.open(TABS[e.key - 1]);
   else return;

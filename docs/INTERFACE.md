@@ -33,6 +33,8 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   narrow. `Copy TSV` copies all rows.
 - `interface/filter.js` is the filter field: `canvas`, `host:cloudflare`, `status:4xx`, `down:>10k`, `api:getParameter`, `script:54`,
   `-type:font`, `/regular expression/`. All terms must fit.
+- The strip under the tabs is the whole visit. Dragging picks a range. A click goes to a moment: every view then shows what had happened by
+  then, and the trace shows the rest paler. `,` and `.` go one event back and on, among those that pass the filter.
 - Keys: `/` filter, up and down or `j` and `k` rows, `Esc` close, `1` to `7` views.
 - Requests copy as cURL or `fetch` with their cookies, bytes are shown as a hex dump.
 - Code without an address is named like in DevTools, `VM70:2:5`. Scripts Brave itself runs in a page are left out; `world:` shows them.

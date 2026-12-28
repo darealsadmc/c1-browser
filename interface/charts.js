@@ -24,6 +24,103 @@ const colour = name => {
 const STEPS = [100, 200, 500, 1000, 2000, 5000, 10000, 15000, 30000, 60000, 120000, 300000, 600000, 1800000, 3600000];
 const since = ms => (ms < 60000 ? `${ms / 1000} s` : `${Math.floor(ms / 60000)}:${String(Math.round(ms % 60000 / 1000)).padStart(2, '0')}`);
 
+// The moment the views stand at, when somebody chose one.
+function playhead(g, { from, to, head }, width, height) {
+  if (head === undefined || head === null || head < from || head > to) return;
+  g.fillStyle = colour('brand');
+  g.fillRect(Math.round((head - from) / (to - from) * width) - 1, 0, 2, height);
+}
+
+// The whole visit in one low row, on every view. Dragging picks a time, a click goes to a moment.
+export class Strip {
+  node = el('canvas', { id: 'strip-chart', role: 'img', 'aria-label': 'The whole visit' });
+  #data = { items: [], from: 0, to: 1 };
+  #drag = null;
+  #hover = null;
+
+  constructor(picked, put) {
+    const { node } = this;
+    const time = x => this.#data.from + Math.max(0, Math.min(1, x / node.clientWidth)) * (this.#data.to - this.#data.from);
+    node.onpointerdown = e => {
+      this.#drag = e.offsetX;
+      node.setPointerCapture(e.pointerId);
+    };
+    node.onpointermove = e => {
+      this.#hover = e.offsetX;
+      this.#draw();
+      const at = time(e.offsetX);
+      showTip(e, el('b', {}, `${((at - this.#data.from) / 1000).toFixed(3)} s`), el('span', { class: 'soft' }, clock(at)));
+    };
+    node.onpointerleave = () => {
+      this.#hover = null;
+      this.#draw();
+      hideTip();
+    };
+    node.onpointerup = e => {
+      const [a, b] = [this.#drag, e.offsetX].sort((x, y) => x - y);
+      this.#drag = null;
+      if (b - a > 4) picked(time(a), time(b));
+      else put(time(b));
+    };
+    new ResizeObserver(() => this.#draw()).observe(node);
+  }
+
+  // `range` is what the views show of it, `head` the moment they stand at.
+  set(data) {
+    this.#data = data;
+    this.#draw();
+  }
+
+  #draw() {
+    const { node } = this;
+    const [width, height] = [node.clientWidth, node.clientHeight];
+    if (!width) return;
+    const { items, from, to, range, head } = this.#data;
+    const kinds = Object.keys(KINDS);
+    const n = Math.max(20, Math.floor(width / 3));
+    const bins = kinds.map(() => new Float64Array(n));
+    for (const i of items) {
+      const kind = kinds.indexOf(i.kind);
+      if (kind >= 0) bins[kind][Math.min(n - 1, Math.max(0, Math.floor((i.at - from) / (to - from) * n)))]++;
+    }
+    node.width = width * devicePixelRatio;
+    node.height = height * devicePixelRatio;
+    const g = node.getContext('2d');
+    g.scale(devicePixelRatio, devicePixelRatio);
+    const total = Array.from({ length: n }, (_, k) => bins.reduce((sum, b) => sum + b[k], 0));
+    // Few events have to be seen beside many, so the height is the root of the number.
+    const most = Math.sqrt(Math.max(...total, 1));
+    kinds.forEach((kind, row) => {
+      g.fillStyle = colour(kind);
+      for (let k = 0; k < n; k++) {
+        if (!bins[row][k]) continue;
+        const whole = Math.max(2, Math.sqrt(total[k]) / most * (height - 2));
+        const below = bins.slice(0, row).reduce((sum, b) => sum + b[k], 0);
+        g.fillRect(k * width / n, height - whole * (below + bins[row][k]) / total[k], Math.max(1, width / n - 1), whole * bins[row][k] / total[k]);
+      }
+    });
+    const x = at => (at - from) / (to - from) * width;
+    const shown = head === null || head === undefined ? range : [from, head];
+    if (shown) {
+      g.fillStyle = colour('card');
+      g.globalAlpha = 0.72;
+      g.fillRect(0, 0, x(shown[0]), height);
+      g.fillRect(x(shown[1]), 0, width, height);
+      g.globalAlpha = 1;
+    }
+    if (this.#hover !== null) {
+      g.fillStyle = colour('soft');
+      g.fillRect(this.#hover, 0, 1, height);
+      if (this.#drag !== null) {
+        g.globalAlpha = 0.25;
+        g.fillRect(Math.min(this.#drag, this.#hover), 0, Math.abs(this.#hover - this.#drag), height);
+        g.globalAlpha = 1;
+      }
+    }
+    playhead(g, this.#data, width, height);
+  }
+}
+
 // Five rows of columns over one clock: what happened when. Dragging picks a time.
 export class Lanes {
   node = el('canvas', { id: 'lanes', tabindex: 0, role: 'img' });
@@ -33,7 +130,8 @@ export class Lanes {
   #drag = null;
   #picked;
 
-  constructor(picked) {
+  // `picked` gets a time that was dragged over, `put` one that was clicked.
+  constructor(picked, put = () => {}) {
     this.#picked = picked;
     this.node.onpointermove = e => {
       this.#hover = e.offsetX;
@@ -53,6 +151,7 @@ export class Lanes {
       const [a, b] = [this.#drag, e.offsetX].sort((x, y) => x - y);
       this.#drag = null;
       if (b - a > 4) this.#picked(this.#time(a), this.#time(b));
+      else put(this.#time(b));
       this.#draw();
     };
     new ResizeObserver(() => this.set(this.#data)).observe(this.node);
@@ -122,6 +221,7 @@ export class Lanes {
       }
     });
     this.#axis(g, width, height, soft);
+    playhead(g, this.#data, width, height - bottom);
     if (this.#hover !== null) {
       if (this.#drag !== null) {
         g.fillStyle = colour('brand');

@@ -183,7 +183,7 @@ export function trace(app, items) {
   const counts = Object.groupBy(items, i => i.kind);
   const choices = [['', 'Default'], ...Object.entries({ ...KINDS, ...OTHER_KINDS }).filter(([k]) => counts[k] || k === wanted), ['all', 'All']].map(([k, title]) => [title, k === wanted, () => app.set({ kind: k }), counts[k]?.length]);
   return el('div', { class: 'whole' }, toolbar(app, 'trace', choices, `${count(rows.length)} rows`), grid(app, 'trace', {
-    rows, empty: 'No events of this kind', attributes: r => ({ ...itemRow(app)(r.i), 'data-kind': r.i.kind }),
+    rows, empty: 'No events of this kind', attributes: r => ({ ...itemRow(app)(r.i), 'data-kind': r.i.kind, 'data-later': app.state.head !== null && r.at > app.state.head }),
     columns: [
       { key: 'id', title: '#', width: '56px', num: true, soft: true, from: 700, value: r => r.i.id }, { ...T(app), value: r => r.at, text: r => since(r.at, app.start, narrow(app) ? 2 : 4) },
       { key: 'pid', title: 'Pid', width: '44px', num: true, soft: true, from: 1000, value: r => r.i.pid },

@@ -52,6 +52,10 @@ header { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding
 .bar { display: flex; gap: 6px; }
 #site { flex: 1; font-weight: 600; }
 #find { flex: 1; }
+#strip { position: relative; display: flex; align-items: center; gap: 6px; grid-column: 1 / -1; margin: 0 -8px; padding: 0 8px; border-top: 1px solid var(--rule); }
+#strip canvas { flex: 1; min-width: 0; height: 24px; cursor: crosshair; }
+#head { order: 1; font: var(--code); }
+.row[data-later] { opacity: 0.4; }
 #tabs { display: flex; overflow-x: auto; scrollbar-width: none; }
 #tabs button { padding: 3px 9px 5px; color: var(--soft); font-weight: 600; white-space: nowrap; border-bottom: 2px solid transparent; }
 #tabs button:hover { color: var(--ink); }

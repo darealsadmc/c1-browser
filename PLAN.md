@@ -110,7 +110,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] Stop where it happens | M5 | 4 | C++ | A page stands still the moment it used a chosen API, with the variables of the running functions and a Continue button. No debugger is involved; only the clock goes on. It goes on by itself when nobody is looking
 - [x] Stop only when | M5 | 2 | C++, JavaScript | Conditions for a stop: a certain site, script or function, and how many uses to skip
 - [ ] Look deeper while stopped | M5 | 3 | C++ | Open objects and arrays among the variables, and step to the next watched call
-- [ ] Timeline scrubber | M3 | 3 | TypeScript | Panel for moving through a recording
+- [x] Timeline scrubber | M3 | 3 | JavaScript | A strip on every view: drag for a range, click for a moment, and all views show the state by then; , and . go one event back and on
 - [ ] Replay on a busy computer | M4 | 2 | C++, JavaScript | With three browsers replaying at once, a frame or worker gets values of its own instead of the recorded ones; alone it is exact. test/replay-frames.test.js shows it
 
 ## Live view and search
