@@ -9,14 +9,49 @@
 #include "base/functional/bind.h"
 #include "base/logging.h"
 #include "base/memory/unsafe_shared_memory_region.h"
+#include "base/strings/utf_string_conversions.h"
 #include "base/time/time.h"
 #include "base/timer/timer.h"
 #include "brave/components/c1/record_format.h"
 #include "brave/components/c1/switches.h"
 #include "brave/components/c1/telemetry_ring.h"
+#include "brave/content/browser/c1_cookie_hook.h"
+#include "content/public/browser/render_frame_host.h"
+#include "content/public/browser/render_process_host.h"
 #include "mojo/public/cpp/bindings/receiver.h"
+#include "net/cookies/canonical_cookie.h"
+#include "net/cookies/cookie_access_result.h"
+#include "services/network/public/mojom/cookie_access_observer.mojom.h"
 
 namespace c1 {
+namespace {
+
+// What the network service decided about each cookie, by script or by server. Reading is left out: it happens with every request.
+void OnCookies(content::RenderFrameHost& frame, const network::mojom::CookieAccessDetails& details) {
+  constexpr size_t kLongestLine = 8192;  // More than a browser stores. A page can hand in a line of any length.
+  Recording* recording = Recording::Get();
+  if (!recording || details.type != network::mojom::CookieAccessDetails::Type::kChange) return;
+  for (const auto& item : details.cookie_list) {
+    const net::CookieInclusionStatus& status = item->access_result.status;
+    BrowserRecord record((base::TimeTicks::Now() - base::TimeTicks()).InNanoseconds());
+    record.U64(Id::kResult, status.IsInclude()).Latin1(Id::kReason, status.GetDebugString());
+    if (item->cookie_or_line->is_cookie()) {
+      const net::CanonicalCookie& cookie = item->cookie_or_line->get_cookie();
+      record.Utf16(Id::kName, base::UTF8ToUTF16(cookie.Name())).Utf16(Id::kValue, base::UTF8ToUTF16(cookie.Value()))
+          .Utf16(Id::kDomain, base::UTF8ToUTF16(cookie.Domain())).Utf16(Id::kPath, base::UTF8ToUTF16(cookie.Path()))
+          .U64(Id::kFlags, (cookie.SecureAttribute() ? 1 : 0) | (cookie.IsHttpOnly() ? 2 : 0) | (cookie.IsPartitioned() ? 4 : 0));
+      if (cookie.IsPersistent()) record.F64(Id::kExpires, cookie.ExpiryDate().InMillisecondsFSinceUnixEpoch());
+    } else {
+      const std::string& line = item->cookie_or_line->get_cookie_string();
+      record.Utf16(Id::kSource, base::UTF8ToUTF16(std::string_view(line).substr(0, kLongestLine))).U64(Id::kTotal, line.size());
+    }
+    record.Utf16(Id::kUrl, base::UTF8ToUTF16(details.url.possibly_invalid_spec()));
+    if (details.devtools_request_id) record.Latin1(Id::kRequest, *details.devtools_request_id);
+    recording->Add(static_cast<uint32_t>(frame.GetProcess()->GetDeprecatedID()), static_cast<uint32_t>(Kind::kCookieOutcome), record.Take());
+  }
+}
+
+}  // namespace
 
 class Recording::Files {
  public:
@@ -35,6 +70,8 @@ class Recording::Files {
     auto [it, added] = sources_.try_emplace(process);
     if (added) it->second = std::make_unique<Source>(this, process, std::move(receiver));
   }
+
+  void Add(uint32_t process, uint32_t kind, const std::vector<uint8_t>& record) { AppendToFile(out_, process, kind, record); }
 
  private:
   struct Source : mojom::RecorderHost {
@@ -127,6 +164,7 @@ Recording::Recording(base::FilePath path) {
         else *files = std::make_unique<Files>(std::move(file));
       },
       base::Unretained(&files_), std::move(path)));
+  g_cookie_hook = &OnCookies;
 }
 
 Recording::~Recording() = default;
@@ -138,6 +176,15 @@ void Recording::Bind(uint32_t process, mojo::PendingReceiver<mojom::RecorderHost
         if (*files) (*files)->Bind(process, std::move(receiver));
       },
       base::Unretained(&files_), process, std::move(receiver)));
+}
+
+void Recording::Add(uint32_t process, uint32_t kind, std::vector<uint8_t> record) {
+  if (!thread_.IsRunning()) return;
+  thread_.task_runner()->PostTask(FROM_HERE, base::BindOnce(
+      [](std::unique_ptr<Files>* files, uint32_t process, uint32_t kind, std::vector<uint8_t> record) {
+        if (*files) (*files)->Add(process, kind, record);
+      },
+      base::Unretained(&files_), process, kind, std::move(record)));
 }
 
 void Recording::Finish() {

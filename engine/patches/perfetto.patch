@@ -1,0 +1,16 @@
+diff --git a/src/tracing/internal/tracing_muxer_impl.cc b/src/tracing/internal/tracing_muxer_impl.cc
+index b7d1474e..5002fd85 100644
+--- a/src/tracing/internal/tracing_muxer_impl.cc
++++ b/src/tracing/internal/tracing_muxer_impl.cc
+@@ -1263,6 +1263,11 @@ static bool MaybeAdoptStartupTracingInDataSource(
+         internal_state->buffer_exhausted_policy =
+             ComputeBufferExhaustedPolicy(cfg, rds.params);
+         internal_state->config.reset(new DataSourceConfig(cfg));
++        // C1: a startup instance is set up before the connection to the service
++        // sets this flag. With the early value the service was never told that
++        // the instance stopped and waited five seconds for every new process.
++        internal_state->will_notify_on_stop =
++            rds.descriptor.will_notify_on_stop();
+ 
+         // TODO(eseckler): Should the data source config provided by the service
+         // be allowed to specify additional interceptors / additional data

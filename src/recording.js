@@ -2,8 +2,8 @@ import { crc32 } from 'node:zlib';
 
 // Reader for engine/record_format.h. It never guesses: whatever is missing or damaged is listed in `problems`.
 // A file can be read while the browser is still writing it: give `feed` each new piece.
-export const KINDS = { 1: 'StreamBegin', 2: 'StreamEnd', 3: 'RealmBegin', 4: 'RealmEnd', 5: 'BlobPart', 6: 'RingEnd', 10: 'ClockRead', 11: 'RandomRead', 12: 'HostRead', 13: 'TaskBegin', 14: 'TaskEnd', 15: 'MessageSend', 16: 'MessageReceive', 17: 'TaskSchedule', 20: 'ScriptCompiled', 21: 'CookieWrite', 22: 'CookieRead', 23: 'ScriptSeen', 24: 'ApiCall', 25: 'FunctionSeen', 26: 'ApiAnswer', 27: 'RequestStart', 30: 'PropertyLoad', 31: 'PropertyStore', 32: 'Call', 33: 'Branch', 34: 'Coverage' };
-export const IDS = { 1: 'Version', 2: 'Type', 3: 'ParentStream', 4: 'ParentRealm', 5: 'Url', 6: 'Origin', 7: 'Source', 8: 'Value', 9: 'Api', 10: 'Name', 11: 'Stack', 12: 'Script', 13: 'Task', 14: 'Edge', 15: 'Blob', 16: 'Offset', 17: 'Total', 18: 'Count', 19: 'Domain', 20: 'Path', 21: 'Expires', 22: 'Result', 23: 'Function', 24: 'Site', 25: 'Object', 26: 'Key', 27: 'ValueObject', 28: 'End', 29: 'Native', 30: 'Ran', 31: 'Frame', 32: 'Argument', 33: 'ValueKind', 34: 'Line', 35: 'Column', 36: 'World' };
+export const KINDS = { 1: 'StreamBegin', 2: 'StreamEnd', 3: 'RealmBegin', 4: 'RealmEnd', 5: 'BlobPart', 6: 'RingEnd', 10: 'ClockRead', 11: 'RandomRead', 12: 'HostRead', 13: 'TaskBegin', 14: 'TaskEnd', 15: 'MessageSend', 16: 'MessageReceive', 17: 'TaskSchedule', 20: 'ScriptCompiled', 21: 'CookieWrite', 22: 'CookieRead', 23: 'ScriptSeen', 24: 'ApiCall', 25: 'FunctionSeen', 26: 'ApiAnswer', 27: 'RequestStart', 28: 'CookieOutcome', 30: 'PropertyLoad', 31: 'PropertyStore', 32: 'Call', 33: 'Branch', 34: 'Coverage' };
+export const IDS = { 1: 'Version', 2: 'Type', 3: 'ParentStream', 4: 'ParentRealm', 5: 'Url', 6: 'Origin', 7: 'Source', 8: 'Value', 9: 'Api', 10: 'Name', 11: 'Stack', 12: 'Script', 13: 'Task', 14: 'Edge', 15: 'Blob', 16: 'Offset', 17: 'Total', 18: 'Count', 19: 'Domain', 20: 'Path', 21: 'Expires', 22: 'Result', 23: 'Function', 24: 'Site', 25: 'Object', 26: 'Key', 27: 'ValueObject', 28: 'End', 29: 'Native', 30: 'Ran', 31: 'Frame', 32: 'Argument', 33: 'ValueKind', 34: 'Line', 35: 'Column', 36: 'World', 37: 'Reason', 38: 'Request', 39: 'Flags' };
 const MAGIC = Buffer.from([0x43, 0x31, 0x52, 0x45, 0x43, 0, 0, 1]);
 const number = v => v <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(v) : v;
 const lower = s => s[0].toLowerCase() + s.slice(1);
@@ -57,6 +57,7 @@ export class RecordingReader {
       for (const [k, s] of this.#streams) if (k.startsWith(`${process}:`)) s.ended = true;
       return r;
     }
+    if (r.stream === 0) return r; // The browser process does not number its records: it writes them straight to the file.
     let s = this.#streams.get(key); if (!s) this.#streams.set(key, s = { next: 0, ended: false });
     if (r.sequence !== s.next) { this.#lost.set(process, (this.#lost.get(process) ?? 0) + r.sequence - s.next); this.problems.push(`stream ${key} lost ${r.sequence - s.next} records before ${r.sequence}`); }
     s.next = r.sequence + 1; if (r.kind === 'StreamEnd') s.ended = true;

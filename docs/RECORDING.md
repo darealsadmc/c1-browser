@@ -33,7 +33,7 @@ What the C++ hooks write and every tool reads. Defined in `engine/record_format.
 | Structure | StreamBegin, StreamEnd, RealmBegin, RealmEnd, BlobPart, RingEnd (written by the browser process: the page process is gone, and this many records were lost) |
 | Replay inputs | ClockRead, RandomRead, HostRead, TaskBegin, TaskEnd, MessageSend, MessageReceive |
 | Cause | TaskSchedule, joined to TaskBegin by an edge number |
-| Evidence | ScriptCompiled, ScriptSeen (the address of a script on a stack that was not recorded itself), FunctionSeen (the function around a position, the first time it is on a stack; `Offset` and `End` are where it starts and ends in the script's text, absent for code outside a function), CookieWrite, CookieRead, ApiCall, ApiAnswer (what a promise from an ApiCall became; both have the same `Edge`), RequestStart (who asked for something from the network: `Name` is the DevTools request id, `Stack` is empty when the HTML or the browser asked; a redirect is not a new start) |
+| Evidence | ScriptCompiled, ScriptSeen (the address of a script on a stack that was not recorded itself), FunctionSeen (the function around a position, the first time it is on a stack; `Offset` and `End` are where it starts and ends in the script's text, absent for code outside a function), CookieWrite, CookieRead, ApiCall, ApiAnswer (what a promise from an ApiCall became; both have the same `Edge`), RequestStart (who asked for something from the network: `Name` is the DevTools request id, `Stack` is empty when the HTML or the browser asked; a redirect is not a new start), CookieOutcome (written by the browser process: whether a cookie was stored, and the rule that refused it) |
 | V8 trace | PropertyLoad, PropertyStore, Call, Branch, Coverage |
 
 Network records get their own kinds when that hook is designed.
@@ -47,11 +47,27 @@ Network records get their own kinds when that hook is designed.
 | `document.cookie = x` | `CookieJar::SetCookie` in `core/loader/cookie_jar.cc` (Brave already overrides this file) | the whole assigned string, and whether Blink sent it on |
 | `cookieStore.set`, `cookieStore.delete` | start of each, in `modules/cookie_store/cookie_store.cc` | name, value, domain, path, expiry |
 
-- `Result` 1 means Blink passed the cookie on, not that it was stored. The cookie store can still refuse it, so the final
-  outcome needs a hook in the network service.
+- `Result` 1 means Blink passed the cookie on, not that it was stored. What became of it is in a `CookieOutcome`.
 - Stacks hold up to 64 frames, innermost first. `Count` is how many there really were.
 - To check in the browser: taking a stack with `v8::StackTrace` allocates on V8's heap, which rule 2 in DESIGN.md limits. If the
   integrity test sees it, walk the frames inside V8 instead.
+
+## What became of a cookie
+
+The network service decides. It reports to the browser process, where a hook in `content/browser/renderer_host/cookie_utils.cc` writes a
+`CookieOutcome` for every cookie that a script or a server tried to set. Chromium reports only some refusals, so two small edits in
+`services/network` make it report all.
+
+- `Process` is the page process, `Stream` and `Sequence` are 0: the browser does not number its own records, and a page cannot write this kind.
+- `Request` is there when a server set the cookie. Otherwise a script did, and the reader joins the outcome to the `CookieWrite` of the
+  same process with the same name and value. The outcome comes about 100 ms later; after 3 seconds a write is shown as "outcome not seen".
+- `Source` replaces name, value, domain and path when the cookie could not even be read.
+
+## Messages
+
+`MessageSend` and `MessageReceive` share an `Edge`. Covered: windows and frames, also in other processes, dedicated workers, message ports
+(and so shared workers), BroadcastChannel, and messages to and from service workers. One broadcast has one `MessageSend` and a
+`MessageReceive` for every channel that listens.
 
 ## From the page to the file
 

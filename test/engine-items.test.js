@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { EngineItems, groupOf, parseCookie, show } from '../src/engine.js';
 
 test('a cookie string is read the way a browser reads it', () => {
-  assert.deepEqual(parseCookie(' sid = a=b ; Path=/x; Domain=.t.example; Secure'), { name: 'sid', size: 3, domain: '.t.example', path: '/x', removes: false });
+  assert.deepEqual(parseCookie(' sid = a=b ; Path=/x; Domain=.t.example; Secure'), { name: 'sid', value: 'a=b', size: 3, domain: '.t.example', path: '/x', removes: false });
   assert.equal(parseCookie('noname').name, ''); assert.equal(parseCookie('noname').size, 6);
   assert.ok(parseCookie('a=; max-age=0').removes); assert.ok(parseCookie('a=; expires=Thu, 01 Jan 1970 00:00:00 GMT').removes);
   assert.ok(!parseCookie('a=1; max-age=60; expires=Thu, 01 Jan 1970 00:00:00 GMT').removes, 'max-age wins over expires');
@@ -23,4 +23,16 @@ test('one record that makes no sense is reported and the others still come throu
   const items = new EngineItems(undefined, { problems: [], feed: () => [good(1), { ...at, sequence: 2, kind: 'ApiCall', fields: null }, good(3)] });
   assert.deepEqual(items.feed(Buffer.alloc(0)).map(i => i.request), ['7.1', '7.3']);
   assert.equal(items.problems.length, 1); assert.match(items.problems[0], /^ApiCall 7:1:2 was not understood: /);
+});
+
+test('a verdict finds the write it belongs to, and a write without one is not lost', () => {
+  const page = (n, value) => ({ process: 7, stream: 1, realm: 1, time: n * 1e6, sequence: n, kind: 'CookieWrite', fields: { api: 'document.cookie', value, count: 0, stack: [] } });
+  const verdict = (fields, process = 7) => ({ process, stream: 0, realm: 0, time: 9e6, sequence: 0, kind: 'CookieOutcome', fields: { url: 'https://a.example/', ...fields } });
+  let next = []; const items = new EngineItems(undefined, { problems: [], feed: () => next }), feed = (...r) => { next = r; return items.feed(Buffer.alloc(0)); };
+  assert.deepEqual(feed(page(1, 'a=1'), page(2, 'a=2'), page(3, 'b=1')), [], 'nothing is said before the verdict is in');
+  const [two] = feed(verdict({ name: 'a', value: '2', result: 0, reason: 'EXCLUDE_OVERWRITE_HTTP_ONLY, DO_NOT_WARN, ' })); assert.deepEqual([two.mark[2], two.stored, two.because], [2, false, 'the server has an HttpOnly cookie of that name']);
+  assert.deepEqual(feed(verdict({ name: 'a', value: '1', result: 1, reason: 'INCLUDE' }, 8)), [], 'another process is another page');
+  assert.equal(feed(verdict({ name: 'a', value: '1', result: 1, reason: 'INCLUDE' }))[0].stored, true);
+  const [server] = feed(verdict({ source: 's=1; Domain=.b.example', result: 0, reason: 'EXCLUDE_INVALID_DOMAIN, EXCLUDE_NEW_RULE', request: 'R1' })); assert.deepEqual([server.by, server.name, server.domain], ['server', 's', '.b.example']); assert.match(server.because, /for that domain; the browser's rule NEW_RULE/);
+  const [left] = items.rest(); assert.deepEqual([left.name, left.stored, left.refused], ['b', false, undefined]); assert.deepEqual(items.problems, []);
 });

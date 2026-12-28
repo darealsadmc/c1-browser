@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 #include "base/files/file_path.h"
 #include "base/no_destructor.h"
@@ -23,6 +24,8 @@ class Recording {
 
   // `process` is what the browser knows the sender as, never what the sender says.
   void Bind(uint32_t process, mojo::PendingReceiver<mojom::RecorderHost> receiver);
+  // Adds a record the browser process made itself about a page of `process`. Any thread.
+  void Add(uint32_t process, uint32_t kind, std::vector<uint8_t> record);
   // Writes what is left and closes the file. Call once page processes are gone.
   void Finish();
 

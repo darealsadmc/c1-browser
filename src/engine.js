@@ -6,9 +6,20 @@ import { RecordingReader } from './recording.js';
 // What `document.cookie = text` asks for, read the way browsers do: name before the first "=", attributes after ";".
 export function parseCookie(text, now = Date.now()) {
   const [pair, ...rest] = text.split(';'), eq = pair.indexOf('='), attr = Object.fromEntries(rest.map(a => { const i = a.indexOf('='); return i < 0 ? [a.trim().toLowerCase(), ''] : [a.slice(0, i).trim().toLowerCase(), a.slice(i + 1).trim()]; }));
-  const age = attr['max-age'] !== undefined && /^-?\d+$/.test(attr['max-age']) ? Number(attr['max-age']) : null, expires = attr.expires === undefined ? NaN : Date.parse(attr.expires);
-  return { name: eq < 0 ? '' : pair.slice(0, eq).trim(), size: (eq < 0 ? pair : pair.slice(eq + 1)).trim().length, domain: attr.domain, path: attr.path, removes: age !== null ? age <= 0 : expires <= now };
+  const value = (eq < 0 ? pair : pair.slice(eq + 1)).trim(), age = attr['max-age'] !== undefined && /^-?\d+$/.test(attr['max-age']) ? Number(attr['max-age']) : null, expires = attr.expires === undefined ? NaN : Date.parse(attr.expires);
+  return { name: eq < 0 ? '' : pair.slice(0, eq).trim(), value, size: value.length, domain: attr.domain, path: attr.path, removes: age !== null ? age <= 0 : expires <= now };
 }
+
+// Why the network service refused a cookie, from net/cookies/cookie_inclusion_status.cc, in words.
+const REFUSED = {
+  HTTP_ONLY: 'a script may not set an HttpOnly cookie', SECURE_ONLY: 'a Secure cookie needs https', DOMAIN_MISMATCH: 'this site may not set cookies for that domain', INVALID_DOMAIN: 'this site may not set cookies for that domain',
+  SAMESITE_STRICT: 'SameSite forbids it inside another site', SAMESITE_LAX: 'SameSite forbids it inside another site', SAMESITE_UNSPECIFIED_TREATED_AS_LAX: 'without SameSite=None it is forbidden inside another site', SAMESITE_NONE_INSECURE: 'SameSite=None needs Secure',
+  USER_PREFERENCES: 'the settings of the browser block it', THIRD_PARTY_PHASEOUT: 'cookies of other sites are blocked', FAILURE_TO_STORE: 'the browser could not store it', NONCOOKIEABLE_SCHEME: 'this kind of address has no cookies',
+  OVERWRITE_SECURE: 'it would replace a Secure cookie without https', OVERWRITE_HTTP_ONLY: 'the server has an HttpOnly cookie of that name', INVALID_PREFIX: 'the rules for names with __Secure- or __Host- are not met', INVALID_PARTITIONED: 'Partitioned needs Secure',
+  NAME_VALUE_PAIR_EXCEEDS_MAX_SIZE: 'name and value are longer than 4096 bytes', ATTRIBUTE_VALUE_EXCEEDS_MAX_SIZE: 'an attribute is too long', DISALLOWED_CHARACTER: 'it holds a character that is not allowed', NO_COOKIE_CONTENT: 'it has no name and no value',
+};
+export const refusal = text => [...new Set([...text.matchAll(/\bEXCLUDE_([A-Z_]+)/g)].map(m => REFUSED[m[1]] ?? `the browser's rule ${m[1]}`))].join('; ');
+const PATIENCE = 3000; // The verdict comes from another process, some 100 ms after the write.
 
 // What the watched interfaces in engine/api_calls.h tell a page about its visitor. The first match wins.
 const GROUPS = [
@@ -46,7 +57,7 @@ export function recordAt(file, [process, stream, sequence]) {
 const worldName = r => r.name || `${r.world <= 11 ? "Brave itself" : "an extension"} (world ${r.world})`;
 
 export class EngineItems {
-  #reader; #bad = []; #scripts = new Map(); #realms = new Map(); #functions = new Map(); #outside = new Map(); #asked = new Map(); #sampled = new Set(); #sent = new Map(); #early = new Map(); #keep;
+  #reader; #bad = []; #scripts = new Map(); #realms = new Map(); #functions = new Map(); #outside = new Map(); #asked = new Map(); #sampled = new Set(); #sent = new Map(); #early = new Map(); #undecided = []; #keep;
   // `keep` stores a script and returns its number in the store.
   constructor(keep = () => undefined, reader = new RecordingReader()) { this.#keep = keep; this.#reader = reader; }
   cookies = new Set(); // Every cookie name a script has written so far.
@@ -57,13 +68,18 @@ export class EngineItems {
     const out = new Map();
     // One record that cannot be understood must not take the others down with it.
     for (const r of this.#reader.feed(bytes)) try { this.#one(r, out); } catch (e) { if (this.#bad.length < 100) this.#bad.push(`${r.kind} ${r.process}:${r.stream}:${r.sequence} was not understood: ${e.message}`); }
+    this.#release(out, performance.now() - PATIENCE);
     return [...out.values()];
   }
+  // What was still waiting for a verdict when the recording ended.
+  rest() { const out = new Map(); this.#release(out, Infinity); return [...out.values()]; }
+  #release(out, before) { while (this.#undecided[0]?.since < before) { const { item } = this.#undecided.shift(); this.#cookie(out, { ...item, stored: false }); } }
   #one(r, out) {
     const at = `${r.process}:${r.stream}`, f = r.fields;
     if (r.kind === 'ScriptSeen') this.#scripts.set(`${at}:${f.script}`, { url: f.url ?? '' });
     if (r.kind === 'FunctionSeen') this.#functions.set(`${at}:${f.script}:${f.line}:${f.column}`, { fn: f.name, ...(f.end && { range: [f.offset, f.end] }) });
     if (r.kind === 'RealmBegin') this.#realms.set(`${at}:${r.realm}`, f);
+    if (r.kind === 'CookieOutcome') { this.#verdict(r, out); return; }
     if (r.kind === 'ApiAnswer') {
       const q = this.#asked.get(`${at}:${f.edge}`); this.#asked.delete(`${at}:${f.edge}`); if (!q) return;
       out.set(`${at}:answer:${f.edge}`, { ...q, how: f.result ? 'was answered' : 'was refused', count: 1, time: r.time / 1e6, mark: [r.process, r.stream, r.sequence], ...(q.group !== 'Storage' && { value: show(f.value, f.valueKind) }) });
@@ -78,9 +94,10 @@ export class EngineItems {
     if (r.kind === 'MessageSend' || r.kind === 'MessageReceive') {
       const mine = { kind: 'message', name: f.api, ...where }, arrived = (m, from) => out.set(`message:${f.edge}:${m.mark}`, { ...m, how: 'received', from: { ...(from.who && { who: from.who }), url: from.url, mark: from.mark }, value: from.value });
       // Sender and receiver write into different streams, so the arrival can be read first.
-      if (r.kind === 'MessageReceive') { const from = this.#sent.get(f.edge); if (from) arrived(mine, from); else this.#early.set(f.edge, mine); return; }
+      if (r.kind === 'MessageReceive') { const from = this.#sent.get(f.edge); if (from) arrived(mine, from); else this.#early.set(f.edge, [...this.#early.get(f.edge) ?? [], mine]); return; }
       mine.value = show(f.value, f.valueKind); this.#sent.set(f.edge, mine); out.set(`message:${f.edge}`, { ...mine, how: 'sent' });
-      const waiting = this.#early.get(f.edge); if (waiting) { this.#early.delete(f.edge); arrived(waiting, mine); }
+      for (const waiting of this.#early.get(f.edge) ?? []) arrived(waiting, mine); // A broadcast has many receivers.
+      this.#early.delete(f.edge);
       return;
     }
     if (r.kind === 'ScriptCompiled') {
@@ -107,10 +124,26 @@ export class EngineItems {
         ...(group !== 'Storage' && { value: show(f.value, f.valueKind), args: (f.arguments ?? []).map(a => show(a.value, a.kind)) }) });
       return;
     }
-    const c = f.api === 'document.cookie' ? parseCookie(f.value) : { name: f.name, size: f.value?.length ?? 0, domain: f.domain, path: f.path, removes: f.api === 'cookieStore.delete' };
+    const c = f.api === 'document.cookie' ? parseCookie(f.value) : { name: f.name, value: f.value, size: f.value?.length ?? 0, domain: f.domain, path: f.path, removes: f.api === 'cookieStore.delete' };
     this.cookies.add(c.name);
-    const key = JSON.stringify([at, r.realm, 'cookie', c.name, c.removes, stack[0]]), same = out.get(key);
-    if (same) { same.count++; same.size = c.size; same.mark = where.mark; return; }
-    out.set(key, { kind: 'store', by: 'script', api: f.api, name: c.name, size: c.size, domain: c.domain || new URL(realm.url ?? 'about:blank').hostname, removes: c.removes, refused: f.result === 0, count: 1, deeper: f.count > f.stack.length, ...where });
+    const item = { kind: 'store', by: 'script', api: f.api, name: c.name, size: c.size, domain: c.domain || new URL(realm.url ?? 'about:blank').hostname, removes: c.removes, count: 1, deeper: f.count > f.stack.length, ...where };
+    if (f.result === 0) this.#cookie(out, { ...item, stored: false, refused: true, because: 'this page may not use cookies' });
+    else this.#undecided.push({ process: r.process, name: c.name, value: c.value, item, since: performance.now() });
+  }
+  // The same line writing the same cookie again in one piece becomes a count.
+  #cookie(out, item) {
+    const key = JSON.stringify(['cookie', item.mark?.slice(0, 2), item.url, item.request, item.name, item.domain, item.removes, item.stored, item.because, item.stack?.[0]]), same = out.get(key);
+    if (same) { same.count++; same.size = item.size; same.mark = item.mark; } else out.set(key, item);
+  }
+  // The browser process tells what became of a cookie, but not which line wrote it. The page told that.
+  #verdict(r, out) {
+    const f = r.fields, line = f.source !== undefined && parseCookie(f.source), name = line ? line.name : f.name, value = line ? line.value : f.value, verdict = { stored: !!f.result, ...(!f.result && { refused: true, because: refusal(f.reason) }) };
+    if (f.request) {
+      this.cookies.add(name);
+      this.#cookie(out, { kind: 'store', by: 'server', request: f.request, name, size: value.length, domain: (line ? line.domain : f.domain) || new URL(f.url).hostname, httpOnly: !!(f.flags & 2), removes: line ? line.removes : f.expires <= Date.now(), count: 1, time: r.time / 1e6, stack: [], url: f.url, ...verdict });
+      return;
+    }
+    const mine = this.#undecided.filter(w => w.process === r.process && w.name === name), w = mine.find(w => w.value === value) ?? mine[0]; if (!w) return; // Told once for every page of a service worker's site.
+    this.#undecided.splice(this.#undecided.indexOf(w), 1); this.#cookie(out, { ...w.item, ...verdict });
   }
 }

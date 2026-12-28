@@ -7,6 +7,9 @@ source_set("c1") {
   deps = [
     "//base",
     "//brave/components/c1",
+    "//content/public/browser",
     "//mojo/public/cpp/bindings",
+    "//net",
+    "//services/network/public/mojom",
   ]
 }

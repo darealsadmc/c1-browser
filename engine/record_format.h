@@ -33,14 +33,14 @@ inline constexpr char kFileMagic[8] = {'C', '1', 'R', 'E', 'C', 0, 0, 1};
 enum class Kind : uint32_t {
   kStreamBegin = 1, kStreamEnd = 2, kRealmBegin = 3, kRealmEnd = 4, kBlobPart = 5, kRingEnd = 6,
   kClockRead = 10, kRandomRead = 11, kHostRead = 12, kTaskBegin = 13, kTaskEnd = 14, kMessageSend = 15, kMessageReceive = 16, kTaskSchedule = 17,
-  kScriptCompiled = 20, kCookieWrite = 21, kCookieRead = 22, kScriptSeen = 23, kApiCall = 24, kFunctionSeen = 25, kApiAnswer = 26, kRequestStart = 27,
+  kScriptCompiled = 20, kCookieWrite = 21, kCookieRead = 22, kScriptSeen = 23, kApiCall = 24, kFunctionSeen = 25, kApiAnswer = 26, kRequestStart = 27, kCookieOutcome = 28,
   kPropertyLoad = 30, kPropertyStore = 31, kCall = 32, kBranch = 33, kCoverage = 34,
 };
 enum class Id : uint8_t {
   kVersion = 1, kType = 2, kParentStream = 3, kParentRealm = 4, kUrl = 5, kOrigin = 6, kSource = 7, kValue = 8, kApi = 9, kName = 10,
   kStack = 11, kScript = 12, kTask = 13, kEdge = 14, kBlob = 15, kOffset = 16, kTotal = 17, kCount = 18,
   kDomain = 19, kPath = 20, kExpires = 21, kResult = 22,
-  kFunction = 23, kSite = 24, kObject = 25, kKey = 26, kValueObject = 27, kEnd = 28, kNative = 29, kRan = 30, kFrame = 31, kArgument = 32, kValueKind = 33, kLine = 34, kColumn = 35, kWorld = 36,
+  kFunction = 23, kSite = 24, kObject = 25, kKey = 26, kValueObject = 27, kEnd = 28, kNative = 29, kRan = 30, kFrame = 31, kArgument = 32, kValueKind = 33, kLine = 34, kColumn = 35, kWorld = 36, kReason = 37, kRequest = 38, kFlags = 39,
 };
 // JavaScript strings are Latin-1 or UTF-16 and may hold lone surrogates, so they are never converted to UTF-8 here.
 enum class Type : uint8_t { kU64 = 1, kF64 = 2, kBytes = 3, kLatin1 = 4, kUtf16 = 5, kBlobRef = 6 };
@@ -165,19 +165,30 @@ inline bool ParseRecord(std::span<const uint8_t> record, Envelope& envelope, std
   return true;
 }
 
-// Stream 0 belongs to the browser process: only it can know that a page process is gone and what the ring lost.
-inline bool PageMayWrite(Kind kind, const Envelope& e) { return e.stream != 0 && kind != Kind::kRingEnd; }
+// Stream 0 belongs to the browser process: only it can know that a page process is gone, what the ring lost, and what became of a cookie.
+inline bool PageMayWrite(Kind kind, const Envelope& e) { return e.stream != 0 && kind != Kind::kRingEnd && kind != Kind::kCookieOutcome; }
+
+// A record of the browser process. It goes straight to the file, so it needs no ring, no blob parts and no sequence number.
+class BrowserRecord {
+ public:
+  explicit BrowserRecord(uint64_t time_ns);
+  ~BrowserRecord();
+  BrowserRecord& U64(Id id, uint64_t v) { Tag(id, Type::kU64); Put(&v, 8); return *this; }
+  BrowserRecord& F64(Id id, double v) { Tag(id, Type::kF64); Put(&v, 8); return *this; }
+  BrowserRecord& Latin1(Id id, std::string_view v) { return Text(id, Type::kLatin1, v.data(), v.size()); }
+  BrowserRecord& Utf16(Id id, std::u16string_view v) { return Text(id, Type::kUtf16, v.data(), v.size() * 2); }
+  std::vector<uint8_t> Take() { return std::move(out_); }
+
+ private:
+  void Put(const void* p, size_t n) { const size_t at = out_.size(); out_.resize(at + n); if (n) std::memcpy(out_.data() + at, p, n); }
+  void Tag(Id id, Type type) { out_.push_back(static_cast<uint8_t>(id)); out_.push_back(static_cast<uint8_t>(type)); }
+  BrowserRecord& Text(Id id, Type type, const void* p, size_t bytes) { const uint32_t n = static_cast<uint32_t>(bytes); Tag(id, type); Put(&n, 4); Put(p, n); return *this; }
+  std::vector<uint8_t> out_;
+};
+inline BrowserRecord::BrowserRecord(uint64_t time_ns) { const Envelope e{0, time_ns, 0, 0}; Put(&e, sizeof(e)); }
+inline BrowserRecord::~BrowserRecord() = default;
 inline std::vector<uint8_t> RingEndRecord(uint64_t time_ns, uint64_t dropped, bool intact) {
-  const Envelope e{0, time_ns, 0, 0};
-  std::vector<uint8_t> out(sizeof(e) + 20);
-  std::memcpy(out.data(), &e, sizeof(e));
-  size_t at = sizeof(e);
-  for (const auto& [id, number] : {std::pair{Id::kCount, dropped}, std::pair{Id::kResult, uint64_t{intact}}}) {
-    out[at] = static_cast<uint8_t>(id); out[at + 1] = static_cast<uint8_t>(Type::kU64);
-    std::memcpy(out.data() + at + 2, &number, 8);
-    at += 10;
-  }
-  return out;
+  return BrowserRecord(time_ns).U64(Id::kCount, dropped).U64(Id::kResult, intact).Take();
 }
 
 inline uint32_t Crc32(std::span<const uint8_t> data) {

@@ -111,10 +111,11 @@ export async function live(url, { headless = false, shields = true, every = 1000
     const fd = fs.openSync(record), size = fs.fstatSync(fd).size, piece = Buffer.alloc(size - readTo);
     try { fs.readSync(fd, piece, 0, piece.length, readTo); } finally { fs.closeSync(fd); }
     readTo = size;
-    for (const { frame, deeper, refused, stack, time, ...i } of engine.feed(piece)) {
+    for (const { frame, deeper, stack, time, ...i } of [...engine.feed(piece), ...(stopped ? engine.rest() : [])]) {
       if (i.kind === 'request') { asked(i.request, stack); continue; }
+      if (i.by === 'server') { const r = requests.get(i.request); add({ at: clock === null ? Date.now() : wall(time), ...i, page: r?.page, worker: r?.worker, request: r?.request, why: [] }); continue; }
       const did = i.kind === 'message' ? (i.how === 'sent' ? `a script sent a message with ${i.name}` : 'a message arrived') : i.kind === 'store' ? `a script used ${i.api}` : i.how.startsWith('was') ? `${i.name} ${i.how}; a script had asked` : `a script ${i.how} ${i.name}`, page = frame ? activity.pageOf(frame) : activity.pageOfWorker(i.worker);
-      add({ at: clock === null ? Date.now() : wall(time), page, ...i, ...(refused && { refused }), why: [{ what: did, who: i.who }, ...(i.from ? [{ what: 'sent by', who: i.from.who ?? { url: i.from.url } }] : []), ...stack.slice(1).map(who => ({ what: 'called from', who })), ...(deeper ? [{ gap: 'more callers than are kept' }] : []),
+      add({ at: clock === null ? Date.now() : wall(time), page, ...i, why: [{ what: did, who: i.who }, ...(i.from ? [{ what: 'sent by', who: i.from.who ?? { url: i.from.url } }] : []), ...stack.slice(1).map(who => ({ what: 'called from', who })), ...(deeper ? [{ gap: 'more callers than are kept' }] : []),
         ...activity.whyAt(time, page, i.worker) ?? [{ gap: 'what started this code was not seen: the trace was not watching, or the code was still running' }]] });
     }
   }
@@ -123,11 +124,11 @@ export async function live(url, { headless = false, shields = true, every = 1000
     if (engine) { readRecorder(); for (const [k, i] of unexplained) { unexplained.delete(k); if (!engine.cookies.has(i.name)) add(i); } }
     for (const c of (await cdp.send('Storage.getCookies')).cookies) {
       const k = cookieKey(c); if (cookies.get(k) === c.value) continue;
-      const known = cookies.has(k), from = setByServer.get(c.name), server = from && (requests.get(from)?.url ?? 'a server'), scripted = engine?.cookies.has(c.name); cookies.set(k, c.value); setByServer.delete(c.name);
+      const known = cookies.has(k), from = setByServer.get(c.name), server = from && (requests.get(from)?.url ?? 'a server'), seen = engine?.cookies.has(c.name); cookies.set(k, c.value); setByServer.delete(c.name);
       // Values stay out of the screen. Which script wrote it needs our own cookie hook.
-      if (!server && scripted) continue; // Already listed, with the script that wrote it.
+      if (seen) continue; // Already listed, with the script or the request that set it.
       const item = { kind: 'store', at: Date.now(), name: c.name, domain: c.domain, size: c.value.length, changed: known, httpOnly: c.httpOnly, by: server ? 'server' : 'script', url: server, why: server ? [] : [{ gap: 'no server set it, so a script did; ' + (engine ? 'the recorder did not see it' : 'naming the script needs our own browser build') }] };
-      if (server || !engine) add(item); else unexplained.set(k, item);
+      if (!engine) add(item); else unexplained.set(k, item);
     }
   }
   async function readProcesses(seconds) {

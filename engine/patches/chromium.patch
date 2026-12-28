@@ -1,3 +1,84 @@
+diff --git a/content/browser/renderer_host/cookie_utils.cc b/content/browser/renderer_host/cookie_utils.cc
+index abbf28815f..54bffb1021 100644
+--- a/content/browser/renderer_host/cookie_utils.cc
++++ b/content/browser/renderer_host/cookie_utils.cc
+@@ -14,6 +14,7 @@
+ #include "base/strings/strcat.h"
+ #include "base/strings/string_util.h"
+ #include "base/unguessable_token.h"
++#include "brave/content/browser/c1_cookie_hook.h"
+ #include "content/browser/devtools/devtools_instrumentation.h"
+ #include "content/browser/navigation_or_document_handle.h"
+ #include "content/browser/renderer_host/navigation_request.h"
+@@ -33,6 +34,10 @@
+ #include "third_party/blink/public/mojom/use_counter/metrics/webdx_feature.mojom-shared.h"
+ #include "url/gurl.h"
+ 
++namespace c1 {
++CookieHook g_cookie_hook = nullptr;
++}
++
+ namespace content {
+ 
+ namespace {
+@@ -263,6 +268,9 @@ void SplitCookiesIntoAllowedAndBlocked(
+ void EmitCookieWarningsAndMetrics(
+     RenderFrameHostImpl* rfh,
+     const network::mojom::CookieAccessDetailsPtr& cookie_details) {
++  if (c1::g_cookie_hook) {
++    c1::g_cookie_hook(*rfh, *cookie_details);
++  }
+   RenderFrameHostImpl* root_frame_host = rfh->GetMainFrame();
+ 
+   if (!root_frame_host->IsActive())
+diff --git a/services/network/restricted_cookie_manager.cc b/services/network/restricted_cookie_manager.cc
+index 071489be83..b180313910 100644
+--- a/services/network/restricted_cookie_manager.cc
++++ b/services/network/restricted_cookie_manager.cc
+@@ -873,9 +873,9 @@ void RestrictedCookieManager::SetCanonicalCookieResult(
+              net::CookieInclusionStatus::ExclusionReason::
+                  EXCLUDE_THIRD_PARTY_PHASEOUT));
+ 
+-  if (access_result.status.IsInclude() || access_result.status.ShouldWarn() ||
+-      access_result.status.HasExclusionReason(
+-          net::CookieInclusionStatus::ExclusionReason::EXCLUDE_INVALID_HOST)) {
++  // C1: cookies the store refused are reported too. The browser process sorts
++  // out what it shows to the user by itself.
++  {
+     if (cookie_observer_) {
+       std::vector<mojom::CookieOrLineWithAccessResultPtr> notify;
+       notify.push_back(mojom::CookieOrLineWithAccessResult::New(
+diff --git a/services/network/url_loader.cc b/services/network/url_loader.cc
+index a03063d075..210b140f20 100644
+--- a/services/network/url_loader.cc
++++ b/services/network/url_loader.cc
+@@ -2569,8 +2569,8 @@ void URLLoader::ReportFlaggedResponseCookies(bool call_cookie_observer) {
+   std::vector<mojom::CookieOrLineWithAccessResultPtr> reported_cookies;
+   for (const auto& cookie_line_and_access_result :
+        url_request_->maybe_stored_cookies()) {
+-    if (ShouldNotifyAboutCookie(
+-            cookie_line_and_access_result.access_result.status)) {
++    // C1: refused cookies are reported as well.
++    {
+       mojom::CookieOrLinePtr cookie_or_line;
+       if (cookie_line_and_access_result.cookie.has_value()) {
+         cookie_or_line = mojom::CookieOrLine::NewCookie(
+diff --git a/third_party/blink/common/messaging/cloneable_message.cc b/third_party/blink/common/messaging/cloneable_message.cc
+index cbdfff6dfd..91fe92050f 100644
+--- a/third_party/blink/common/messaging/cloneable_message.cc
++++ b/third_party/blink/common/messaging/cloneable_message.cc
+@@ -68,6 +68,11 @@ CloneableMessage CloneableMessage::ShallowClone() const {
+     token = source_token.Unbind();
+   }
+   clone.sender_agent_cluster_id = sender_agent_cluster_id;
++  // C1: the number of a message travels in here. Without it a broadcast could
++  // not be followed to those who receive it.
++  clone.stack_trace_id = stack_trace_id;
++  clone.stack_trace_debugger_id_first = stack_trace_debugger_id_first;
++  clone.stack_trace_debugger_id_second = stack_trace_debugger_id_second;
+   return clone;
+ }
+ 
 diff --git a/third_party/blink/renderer/bindings/core/v8/v8_initializer.cc b/third_party/blink/renderer/bindings/core/v8/v8_initializer.cc
 index a112ce527f..c17e227d11 100644
 --- a/third_party/blink/renderer/bindings/core/v8/v8_initializer.cc
@@ -436,6 +517,85 @@ index 604734634f..9b9c274816 100644
      TRACE_EVENT(
          "devtools.timeline", "HandlePostMessage", "data",
          [&](perfetto::TracedValue context) {
+diff --git a/third_party/blink/renderer/modules/broadcastchannel/broadcast_channel.cc b/third_party/blink/renderer/modules/broadcastchannel/broadcast_channel.cc
+index f99574125d..57dc56c8e9 100644
+--- a/third_party/blink/renderer/modules/broadcastchannel/broadcast_channel.cc
++++ b/third_party/blink/renderer/modules/broadcastchannel/broadcast_channel.cc
+@@ -6,6 +6,7 @@
+ 
+ #include "base/metrics/histogram_functions.h"
+ #include "base/notreached.h"
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
+ #include "mojo/public/cpp/bindings/pending_associated_receiver.h"
+ #include "mojo/public/cpp/bindings/pending_associated_remote.h"
+ #include "mojo/public/cpp/bindings/remote.h"
+@@ -107,6 +108,12 @@ void BroadcastChannel::postMessage(const ScriptValue& message,
+   if (exception_state.HadException())
+     return;
+ 
++  v8_inspector::V8StackTraceId c1_id;
++  if (C1Recording()) {
++    C1Sending sending(message.V8Value());
++    C1Sent(execution_context, "BroadcastChannel.postMessage", C1PutNumber(c1_id));
++  }
++
+   // Defer postMessage() from a prerendered page until page activation.
+   // https://wicg.github.io/nav-speculation/prerendering.html#patch-broadcast-channel
+   if (execution_context->IsWindow()) {
+@@ -116,23 +123,25 @@ void BroadcastChannel::postMessage(const ScriptValue& message,
+           &BroadcastChannel::PostMessageInternal, WrapWeakPersistent(this),
+           std::move(value),
+           execution_context->GetSecurityOrigin()->IsolatedCopy(),
+-          execution_context->GetAgentClusterID()));
++          execution_context->GetAgentClusterID(), c1_id));
+       return;
+     }
+   }
+ 
+   PostMessageInternal(std::move(value),
+                       execution_context->GetSecurityOrigin()->IsolatedCopy(),
+-                      execution_context->GetAgentClusterID());
++                      execution_context->GetAgentClusterID(), c1_id);
+ }
+ 
+ void BroadcastChannel::PostMessageInternal(
+     scoped_refptr<SerializedScriptValue> value,
+     scoped_refptr<SecurityOrigin> sender_origin,
+-    const base::UnguessableToken sender_agent_cluster_id) {
++    const base::UnguessableToken sender_agent_cluster_id,
++    v8_inspector::V8StackTraceId c1_id) {
+   if (!receiver_.is_bound())
+     return;
+   BlinkCloneableMessage msg;
++  msg.sender_stack_trace_id = c1_id;
+   msg.message = std::move(value);
+   msg.sender_origin = std::move(sender_origin);
+   msg.sender_agent_cluster_id = sender_agent_cluster_id;
+@@ -176,6 +185,10 @@ void BroadcastChannel::Trace(Visitor* visitor) const {
+ 
+ void BroadcastChannel::OnMessage(BlinkCloneableMessage message) {
+   auto* context = GetExecutionContext();
++  if (const uint64_t number = C1TakeNumber(message.sender_stack_trace_id);
++      number && HasEventListeners(event_type_names::kMessage)) {
++    C1Received(context, "BroadcastChannel.onmessage", number);
++  }
+ 
+   // Queue a task to dispatch the event.
+   MessageEvent* event;
+diff --git a/third_party/blink/renderer/modules/broadcastchannel/broadcast_channel.h b/third_party/blink/renderer/modules/broadcastchannel/broadcast_channel.h
+index 5ec59dd232..1f7327f921 100644
+--- a/third_party/blink/renderer/modules/broadcastchannel/broadcast_channel.h
++++ b/third_party/blink/renderer/modules/broadcastchannel/broadcast_channel.h
+@@ -89,7 +89,8 @@ class MODULES_EXPORT BroadcastChannel final
+   void PostMessageInternal(
+       scoped_refptr<SerializedScriptValue> value,
+       scoped_refptr<SecurityOrigin> sender_origin,
+-      const base::UnguessableToken sender_agent_cluster_id);
++      const base::UnguessableToken sender_agent_cluster_id,
++                           v8_inspector::V8StackTraceId c1_id);
+ 
+   // mojom::blink::BroadcastChannelClient:
+   void OnMessage(BlinkCloneableMessage) override;
 diff --git a/third_party/blink/renderer/modules/cookie_store/cookie_store.cc b/third_party/blink/renderer/modules/cookie_store/cookie_store.cc
 index 4ebdbfa717..b42bf70405 100644
 --- a/third_party/blink/renderer/modules/cookie_store/cookie_store.cc
@@ -472,6 +632,103 @@ index 4ebdbfa717..b42bf70405 100644
    const String stripped_name = StripHttpWhitespace(options->name());
    CookieInit* set_options = CookieInit::Create();
    set_options->setName(stripped_name);
+diff --git a/third_party/blink/renderer/modules/service_worker/service_worker.cc b/third_party/blink/renderer/modules/service_worker/service_worker.cc
+index 6c3a70010c..3d4a1d090c 100644
+--- a/third_party/blink/renderer/modules/service_worker/service_worker.cc
++++ b/third_party/blink/renderer/modules/service_worker/service_worker.cc
+@@ -30,6 +30,8 @@
+ 
+ #include "third_party/blink/renderer/modules/service_worker/service_worker.h"
+ 
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
++
+ #include <memory>
+ #include <utility>
+ 
+@@ -101,6 +103,11 @@ void ServiceWorker::postMessage(ScriptState* script_state,
+ 
+   msg.sender_agent_cluster_id = GetExecutionContext()->GetAgentClusterID();
+   msg.locked_to_sender_agent_cluster = msg.message->IsLockedToAgentCluster();
++  if (C1Recording()) {
++    C1Sending sending(message.V8Value());
++    C1Sent(GetExecutionContext(), "ServiceWorker.postMessage",
++           C1PutNumber(msg.sender_stack_trace_id));
++  }
+ 
+   // Defer postMessage() from a prerendered page until page activation.
+   // https://wicg.github.io/nav-speculation/prerendering.html#patch-service-workers
+diff --git a/third_party/blink/renderer/modules/service_worker/service_worker_client.cc b/third_party/blink/renderer/modules/service_worker/service_worker_client.cc
+index e6f71e272f..216239034e 100644
+--- a/third_party/blink/renderer/modules/service_worker/service_worker_client.cc
++++ b/third_party/blink/renderer/modules/service_worker/service_worker_client.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "third_party/blink/renderer/modules/service_worker/service_worker_client.h"
+ 
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
++
+ #include <memory>
+ 
+ #include "base/memory/scoped_refptr.h"
+@@ -149,6 +151,11 @@ void ServiceWorkerClient::postMessage(ScriptState* script_state,
+ 
+   msg.sender_agent_cluster_id = context->GetAgentClusterID();
+   msg.locked_to_sender_agent_cluster = msg.message->IsLockedToAgentCluster();
++  if (C1Recording()) {
++    C1Sending sending(message.V8Value());
++    C1Sent(context, "Client.postMessage",
++           C1PutNumber(msg.sender_stack_trace_id));
++  }
+ 
+   To<ServiceWorkerGlobalScope>(context)
+       ->GetServiceWorkerHost()
+diff --git a/third_party/blink/renderer/modules/service_worker/service_worker_container.cc b/third_party/blink/renderer/modules/service_worker/service_worker_container.cc
+index d033e82ca7..1ca0a9214b 100644
+--- a/third_party/blink/renderer/modules/service_worker/service_worker_container.cc
++++ b/third_party/blink/renderer/modules/service_worker/service_worker_container.cc
+@@ -29,6 +29,8 @@
+  */
+ #include "third_party/blink/renderer/modules/service_worker/service_worker_container.h"
+ 
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
++
+ #include <memory>
+ #include <optional>
+ #include <utility>
+@@ -811,6 +813,10 @@ void ServiceWorkerContainer::DispatchMessageEvent(
+ 
+   auto msg =
+       BlinkTransferableMessage::FromTransferableMessage(std::move(message));
++  if (const uint64_t number = C1TakeNumber(msg.sender_stack_trace_id)) {
++    C1Received(GetExecutionContext(), "ServiceWorkerContainer.onmessage",
++               number);
++  }
+   GCedMessagePortArray* ports =
+       MessagePort::EntanglePorts(*GetExecutionContext(), std::move(msg.ports));
+   ServiceWorker* service_worker =
+diff --git a/third_party/blink/renderer/modules/service_worker/service_worker_global_scope.cc b/third_party/blink/renderer/modules/service_worker/service_worker_global_scope.cc
+index 5458b70b56..fa72f6b497 100644
+--- a/third_party/blink/renderer/modules/service_worker/service_worker_global_scope.cc
++++ b/third_party/blink/renderer/modules/service_worker/service_worker_global_scope.cc
+@@ -30,6 +30,8 @@
+ 
+ #include "third_party/blink/renderer/modules/service_worker/service_worker_global_scope.h"
+ 
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
++
+ #include <stdint.h>
+ 
+ #include <algorithm>
+@@ -1411,6 +1413,9 @@ void ServiceWorkerGlobalScope::DispatchExtendableMessageEventInternal(
+     int event_id,
+     mojom::blink::ExtendableMessageEventPtr event) {
+   BlinkTransferableMessage msg = std::move(event->message);
++  if (const uint64_t number = C1TakeNumber(msg.sender_stack_trace_id)) {
++    C1Received(this, "ServiceWorkerGlobalScope.onmessage", number);
++  }
+   GCedMessagePortArray* ports =
+       MessagePort::EntanglePorts(*this, std::move(msg.ports));
+   scoped_refptr<const SecurityOrigin> origin = std::move(event->source_origin);
 diff --git a/third_party/blink/renderer/modules/websockets/websocket_channel_impl.cc b/third_party/blink/renderer/modules/websockets/websocket_channel_impl.cc
 index ff3dd99e98..2454ab7de9 100644
 --- a/third_party/blink/renderer/modules/websockets/websocket_channel_impl.cc
