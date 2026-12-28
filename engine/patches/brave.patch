@@ -1,5 +1,5 @@
 diff --git a/browser/brave_browser_main_extra_parts.cc b/browser/brave_browser_main_extra_parts.cc
-index 29c83f5f3e..8121a2863b 100644
+index 29c83f5f3e..787ce6b979 100644
 --- a/browser/brave_browser_main_extra_parts.cc
 +++ b/browser/brave_browser_main_extra_parts.cc
 @@ -5,14 +5,22 @@
@@ -63,7 +63,7 @@ index 29c83f5f3e..8121a2863b 100644
  }  // namespace
  
  BraveBrowserMainExtraParts::BraveBrowserMainExtraParts() = default;
-@@ -61,6 +93,21 @@ BraveBrowserMainExtraParts::BraveBrowserMainExtraParts() = default;
+@@ -61,6 +93,27 @@ BraveBrowserMainExtraParts::BraveBrowserMainExtraParts() = default;
  BraveBrowserMainExtraParts::~BraveBrowserMainExtraParts() = default;
  
  void BraveBrowserMainExtraParts::PreProfileInit() {
@@ -72,7 +72,13 @@ index 29c83f5f3e..8121a2863b 100644
 +  surroundings.rules_changed =
 +      base::BindRepeating([](content::BrowserContext* context) {
 +#if !BUILDFLAG(IS_ANDROID)
-+        c1::Watcher::Get().Update(context);
++        // An agent has no page of its own whose profile could be meant.
++        if (!context) {
++          context = ProfileManager::GetLastUsedProfile();
++        }
++        if (context) {
++          c1::Watcher::Get().Update(context);
++        }
 +#endif
 +      });
 +  surroundings.notify = base::BindRepeating(
@@ -85,7 +91,7 @@ index 29c83f5f3e..8121a2863b 100644
    // Early initialize referrals
    g_brave_browser_process->brave_referrals_service();
  
-@@ -75,7 +122,18 @@ void BraveBrowserMainExtraParts::PreProfileInit() {
+@@ -75,7 +128,18 @@ void BraveBrowserMainExtraParts::PreProfileInit() {
  #endif
  }
  
@@ -104,7 +110,7 @@ index 29c83f5f3e..8121a2863b 100644
    g_brave_browser_process->StartBraveServices();
  }
  
-@@ -98,6 +156,7 @@ void BraveBrowserMainExtraParts::PreMainMessageLoopRun() {
+@@ -98,6 +162,7 @@ void BraveBrowserMainExtraParts::PreMainMessageLoopRun() {
  }
  
  void BraveBrowserMainExtraParts::PostDestroyThreads() {
