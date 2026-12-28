@@ -112,6 +112,23 @@ detector scores changed input is for detectors the researcher runs or has permis
 own. MCP is optional. Because a model may send what it reads to its provider, the MCP adapter masks cookie and
 authorization headers unless `C1_SECRETS=1` is set. URLs, bodies and scripts are not masked.
 
+## An agent and the browser that is open
+
+`live` stands for the C1 that is running, wherever a command takes a recording. `src/running.js` reads the parts in `C1 session` of its
+profile while the browser writes them. There is no connection to the browser, so nothing can be steered from here and a page notices nothing.
+
+- **Is it running?** Chromium holds `lockfile` in the profile as long as it runs, and Windows removes it with the process. Parts alone say
+  nothing: a crash leaves them behind. Parts older than the lock file belong to an earlier browser.
+- **Event numbers** are the same for everybody who reads a recording, also while it grows. `src/batches.js` cuts it by its own clock for that,
+  so the last quarter of a second is told a moment later.
+- **What it costs.** The first question reads the whole recording, about 80 MB a second; after that only what is new. `opened` recordings stay
+  in memory as long as the MCP server runs.
+- **Limits.** Private windows are not recorded. The recording does not say when a tab is closed. Values and bodies that had to make room in
+  memory are counted under `gaps`.
+
+What somebody does in an open browser is private in a way a test page is not. Cookies and authorization headers are masked over MCP, but
+addresses, form fields and answers are not.
+
 ## Pages must not talk to agents
 
 A page can write text meant for the model that studies it. Three measures, in the order an answer is made:

@@ -1,11 +1,14 @@
-// Where the things a site read end up: in a request, a cookie or a message, as they are, inside something longer, or as a digest.
+// Where the things a site read end up: in a request, a cookie, a message or a WASM module, as they are, inside something longer, or as
+// a digest.
 // This compares values, it does not follow them through the code. The same value in both places is a strong hint, not a proof, so values
 // that turn up everywhere, such as 8 or "true", only count when the field has the name of what was read.
 import { digests, looksLikeDigest } from './digests.js';
 import { fieldsOf, spelled, uploadOf } from './sent.js';
+import { Beginnings, mayBeAddress, wasmFields } from './wasm-fields.js';
 import { fromBase64, leaves, plainBase64, textOf } from './unwrap.js';
 
 export const PACKING = 'Packing';
+const BEGINNING = 'its beginning';
 const MOST_VALUES = 20000; // Of one page
 const LONGEST_DIGESTED = 1 << 20;
 const SOON = 3000; // Milliseconds between packing and sending.
@@ -17,7 +20,8 @@ const digits = text => /^-?\d+(\.\d+)?$/.test(text) && text.replace(/\D/g, '').l
 // Would two places hold this by accident?
 export const isTelling = text => !EMPTY.has(text) && (digits(text) ? digits(text) >= 3 : text.length >= 5);
 // Too long to be the same by accident. A digest always is. Anything else is only probable, however well it fits.
-export const isSure = (text, how) => !!how?.startsWith('as ') || (digits(text) ? digits(text) >= 8 : text.length >= 12);
+// The beginning of a text is not the text: two pictures of one size begin alike.
+export const isSure = (text, how) => how !== BEGINNING && (!!how?.startsWith('as ') || (digits(text) ? digits(text) >= 8 : text.length >= 12));
 const sameName = (field, api) => {
   const [a, b] = [letters(field.split('.').at(-1)), letters(api.split('.').at(-1))];
   return a.length > 3 && (b.includes(a) || a.includes(b));
@@ -38,6 +42,7 @@ function partsOf({ value, kind }) {
 class Known {
   #values = new Map();
   #long = [];
+  #beginnings = new Beginnings();
   #digests = new Map();
   #undigested = [];
   #address;
@@ -62,7 +67,9 @@ class Known {
         continue;
       }
       this.#values.set(text, [from]);
-      if (text.length >= 12) this.#long.push(text);
+      if (text.length < 12) continue;
+      this.#long.push(text);
+      this.#beginnings.add(text);
     }
     if ((isText || typeof raw.value === 'object') && raw.value.length >= 5 && raw.value.length <= LONGEST_DIGESTED) this.#undigested.push({ bytes: bytesOf(raw.value), text: parts[0]?.text });
   }
@@ -73,14 +80,17 @@ class Known {
       for (const from of this.#values.get(text) ?? []) {
         if (from.at > before || (!how && !isTelling(text) && !sameName(field.at, from.part || from.name))) continue;
         const key = `${from.id} ${field.at}`;
-        if (!out.has(key)) out.set(key, { from: from.id, name: from.name, field: field.at, how: how ?? 'as it is', sure: isSure(text, how), text });
+        if (!out.has(key)) out.set(key, { from: from.id, name: from.name, field: field.at, how: how ?? 'as it is', sure: isSure(text, how) && !(field.number && mayBeAddress(text)), text, recorded: field.recorded });
       }
     };
-    const all = fields.map(f => f.text).join('\n');
-    const long = this.#long.filter(text => all.includes(text));
+    const all = fields.filter(f => !f.opened && !f.number && !f.memory).map(f => f.text).join('\n');
+    const long = all ? this.#long.filter(text => all.includes(text)) : [];
     for (const field of fields) {
-      hit(field.text, field);
-      if (!field.opened) for (const text of long) if (field.text.length > text.length && field.text.includes(text)) hit(text, field, 'inside a longer text');
+      // Of memory that was cut nobody knows that it is all there was, so it is never "as it is".
+      if (!field.recorded) hit(field.text, field);
+      if (field.number) continue;
+      this.#inMemory(field, hit);
+      if (!field.opened && !field.memory) for (const text of long) if (field.text.length > text.length && field.text.includes(text)) hit(text, field, 'inside a longer text');
       // "1920x1080x24"
       if (field.text.length < 60) for (const number of field.text.match(/\d{3,}/g) ?? []) if (number !== field.text && number.length < 7) hit(number, field, 'inside a longer text');
       if (looksLikeDigest(field.text)) {
@@ -90,6 +100,12 @@ class Known {
       }
     }
     return [...out.values()];
+  }
+  #inMemory(field, hit) {
+    if (!field.memory || field.opened) return;
+    for (const { text, whole } of this.#beginnings.in(field)) {
+      if (field.recorded || text !== field.text) hit(text, field, whole ? 'inside a longer text' : BEGINNING);
+    }
   }
   async #digest() {
     for (const { bytes, text } of this.#undigested.splice(0)) {
@@ -114,15 +130,21 @@ export class Flows {
       for (; this.#next < items.length; this.#next++) {
         const item = items[this.#next];
         if (item.kind === 'take') this.#read(item);
+        if (item.kind === 'wasm') await this.#search(item, wasmFields(item));
         if (item.kind === 'send' ? !item.own : item.kind === 'store' || item.kind === 'message' || item.group === PACKING) this.#open.add(item);
       }
       for (const item of this.#open) {
         if (item.kind === 'send' && !item.done) continue;
         this.#open.delete(item);
-        this.#hits.set(item.id, await this.#knownTo(item.page).find(await fieldsOf(this.#session, item), item.at + (item.took ?? 0)));
+        await this.#search(item, await fieldsOf(this.#session, item));
       }
     });
     return this.#busy;
+  }
+  async #search(item, fields) {
+    if (item.kind === 'wasm' && !fields.length) return; // Only counted
+    const hits = await this.#knownTo(item.page).find(fields, item.at + (item.took ?? 0));
+    if (hits.length || item.kind !== 'wasm') this.#hits.set(item.id, hits);
   }
   #knownTo(page) {
     const known = this.#known.get(page) ?? new Known(this.#session.pages.get(page)?.url ?? '');
@@ -149,11 +171,23 @@ export class Flows {
   #into(item) {
     const raw = this.#session.raws.get(item.id);
     const texts = new Set(raw && item.how !== 'set' ? partsOf(raw).map(p => p.text) : []);
-    const into = [];
+    const into = [], calls = new Map();
     for (const [to, hits] of this.#hits) {
       const target = this.#session.items[to - 1];
       if (to === item.id || target.page !== item.page || target.at + (target.took ?? 0) < item.at) continue;
-      for (const h of hits) if (h.name === item.name && texts.has(h.text)) into.push({ to, field: h.field, how: h.how, sure: h.sure });
+      for (const h of hits) {
+        if (h.name !== item.name || !texts.has(h.text)) continue;
+        const row = { to, field: h.field, how: h.how, sure: h.sure, ...(h.recorded && { recorded: h.recorded }) };
+        // A module is called over and over with the same thing. One row for all of it, or requests would have no room.
+        const key = target.kind === 'wasm' && [target.module, target.name, h.field, h.how, h.recorded].join('|');
+        const same = calls.get(key);
+        if (same) {
+          same.calls++;
+          continue;
+        }
+        if (key) calls.set(key, Object.assign(row, { calls: 1 }));
+        into.push(row);
+      }
     }
     return into;
   }

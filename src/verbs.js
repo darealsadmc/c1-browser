@@ -2,13 +2,14 @@ import { blame } from './blame.js';
 import { capture as run } from './capture.js';
 import { diff as compare, pick } from './diff.js';
 import { live } from './live.js';
-import { separate } from './comments.js';
-import { events, inPart, overview, pageOf, scripts, sensors, source, value, why } from './overview.js';
-import path from 'node:path';
 import { channel, readRights } from './channel.js';
 import { controlVerbs } from './control-verbs.js';
 import { toolVerbs } from './tool-verbs.js';
+import { opener } from './opened.js';
+import * as unsaved from './opened-answers.js';
+import { events, overview, pageOf, scripts, sensors, source, value, why } from './overview.js';
 import { recordingVerbs } from './recording-verbs.js';
+import { profileOf } from './running.js';
 import { fromPage, render } from './untrusted.js';
 
 const J = JSON.stringify;
@@ -73,7 +74,17 @@ export function harness(store, { mask = false, typed = false } = {}) {
   };
   const note = n => ({ ...n, refs: JSON.parse(n.refs), data: n.data ? JSON.parse(store.get(n.data)) : undefined });
 
-  const browser = channel({ rights: () => readRights(process.env.C1_PROFILE ?? path.join(store.dir, 'profile')) });
+  const browser = channel({ rights: () => readRights(profileOf(store)) });
+  const open = opener(store);
+  // These answer from a saved session by its number, or from any recording, also the one that is being written now.
+  const RECORDING = str('Instead of a saved session: live for the C1 browser that is open now, or any other recording');
+  const either = (name, fromStore, fromRecording) => ({ recording, ...o }) => {
+    if ((recording === undefined) === (o[name] === undefined)) throw new Error(`Give either ${name} or recording`);
+    return recording === undefined ? fromStore(o) : fromRecording(open(recording), o);
+  };
+  // An event of a saved session needs no more than its number.
+  const eventIn = (fromStore, fromRecording) => ({ recording, ...o }) => recording === undefined ? fromStore(o) : fromRecording(open(recording), o);
+
   const verbs = {
     capture: {
       about: 'Open a page in a fresh browser profile and record it n times. Each run is stored as an instance.',
@@ -107,35 +118,35 @@ export function harness(store, { mask = false, typed = false } = {}) {
       props: { url: str('http or https URL'), runs: int('Runs of each browser, default 2', 2, 5), seconds: int('How long to look at least, default 5', 1, 120), timeout: int('Limit per run in ms, default 30000', 1000, 180000), headless: flag('Run without windows. Otherwise they open outside the screen') },
       run: ({ url, ...o }) => alone(() => blame(webUrl(url).href, o)),
     },
-    overview: { about: 'Summary of a watched session, page by page. Start here, then use events and why.', args: ['id'], need: ['id'], props: { id: int('Instance id') }, run: ({ id }) => overview(store, id) },
+    overview: { about: 'Summary of a watched session, page by page. Start here, then use events and why.', args: ['id'], props: { id: int('Instance id'), recording: RECORDING }, run: either('id', ({ id }) => overview(store, id), unsaved.overview) },
     events: {
       about: 'List single events of a watched session in order.',
-      args: ['id', 'kind', 'text'], need: ['id'],
-      props: { id: int('Instance id'), kind: { type: 'string', enum: ['run', 'take', 'send', 'store', 'message', 'wasm'], description: 'run, take, send (to a server), store, message (between windows, frames and workers), or wasm (calls between JavaScript and WASM)' }, text: { ...str('Text in the event, its script or its address'), minLength: 1 }, page: int('Page number from overview'), after: int('Continue after this event', 0), limit: int('Maximum events, default 50', 1, 500) },
-      run: o => events(store, o),
+      args: ['id', 'kind', 'text'],
+      props: { id: int('Instance id'), recording: RECORDING, kind: { type: 'string', enum: ['run', 'take', 'send', 'store', 'message', 'wasm'], description: 'run, take, send (to a server), store, message (between windows, frames and workers), or wasm (calls between JavaScript and WASM)' }, text: { ...str('Text in the event, its script or its address'), minLength: 1 }, page: int('Page number from overview'), after: int('Continue after this event', 0), limit: int('Maximum events, default 50', 1, 500) },
+      run: either('id', o => events(store, o), unsaved.events),
     },
     why: {
       about: 'Explain one event: who did it and the chain of causes behind it. "unknown" marks where the recording cannot say.',
-      args: ['event'], need: ['event'], props: { event: int('Event number') },
-      run: ({ event }) => why(store, event, secret),
+      args: ['event'], need: ['event'], props: { event: int('Event number'), recording: RECORDING },
+      run: eventIn(({ event }) => why(store, event, secret), (opened, o) => unsaved.why(opened, o, secret)),
     },
     value: {
       about: 'Read the exact value of a read or script cookie, or one argument of the call. Events show only the first 200 characters.',
       args: ['event', 'argument'], need: ['event'],
-      props: { event: int('Event number'), argument: int('Which argument, from 1; default is the value the page got', 1, 8), offset: int('First character or byte', 0), length: int('How much to read, default 8000', 1, 50000) },
-      run: o => value(store, o, secret),
+      props: { event: int('Event number'), recording: RECORDING, argument: int('Which argument, from 1; default is the value the page got', 1, 8), offset: int('First character or byte', 0), length: int('How much to read, default 8000', 1, 50000) },
+      run: eventIn(o => value(store, o, secret), (opened, o) => unsaved.value(opened, o, secret)),
     },
     source: {
       about: 'Show the code at the place an event came from: the text before it, and from there on.',
       args: ['event', 'caller'], need: ['event'],
-      props: { event: int('Event number'), caller: int('1 is the calling function, 2 the one that called it, and so on', 1, 100), around: int('Characters before and after, default 400', 20, 20000), raw: flag('Leave the comments in the code') },
-      run: ({ raw, ...o }) => source(store, o, typed && !raw),
+      props: { event: int('Event number'), recording: RECORDING, caller: int('1 is the calling function, 2 the one that called it, and so on', 1, 100), around: int('Characters before and after, default 400', 20, 20000), raw: flag('Leave the comments in the code') },
+      run: ({ raw, ...input }) => eventIn(o => source(store, o, typed && !raw), (opened, o) => unsaved.source(opened, o, typed && !raw))(input),
     },
     scripts: {
       about: 'List every script and WASM module of a watched session, including code made while running and who made it. Read one with body.',
-      args: ['id', 'kind'], need: ['id'],
-      props: { id: int('Instance id'), kind: { type: 'string', enum: ['url', 'eval', 'anonymous', 'blob', 'data', 'wasm'], description: 'eval also covers new Function; anonymous is code without an address' }, after: int('Continue after this script', 0), limit: int('Maximum scripts, default 50', 1, 500) },
-      run: o => scripts(store, o),
+      args: ['id', 'kind'],
+      props: { id: int('Instance id'), recording: RECORDING, kind: { type: 'string', enum: ['url', 'eval', 'anonymous', 'blob', 'data', 'wasm'], description: 'eval also covers new Function; anonymous is code without an address' }, after: int('Continue after this script', 0), limit: int('Maximum scripts, default 50', 1, 500) },
+      run: either('id', o => scripts(store, o), unsaved.scripts),
     },
     page: {
       about: 'Read the text of a page as a person sees it. Text that nobody can see, comments and attributes are listed apart, with the reason.',
@@ -145,11 +156,11 @@ export function harness(store, { mask = false, typed = false } = {}) {
     },
     sensors: {
       about: 'Show which mouse, touch, key, scroll and motion data each page of a watched session samples: what it listens for, which fields it reads, how often and from which line.',
-      args: ['id'], need: ['id'],
-      props: { id: int('Instance id') },
-      run: ({ id }) => sensors(store, id),
+      args: ['id'],
+      props: { id: int('Instance id'), recording: RECORDING },
+      run: either('id', ({ id }) => sensors(store, id), unsaved.sensors),
     },
-    ...recordingVerbs(store, { str, int, flag, secret }),
+    ...recordingVerbs(store, { str, int, flag, secret, open }),
     ...controlVerbs({ str, int, flag }, browser),
     ...toolVerbs({ str, int }, browser),
     show: {
@@ -163,24 +174,21 @@ export function harness(store, { mask = false, typed = false } = {}) {
       }),
     },
     request: {
-      about: 'Show one request with its headers and the call stack that started it.',
-      args: ['id'], need: ['id'], props: { id: int('Request id') },
-      run: ({ id }) => { const r = row('requests', id); return { ...r, req_headers: headers(r.req_headers), resp_headers: headers(r.resp_headers), initiator: r.initiator ? fromPage('script', JSON.parse(r.initiator)) : null }; },
+      about: 'Show one request with its headers and the call stack that started it. For a recording that is not saved, such as the open browser, give recording and event.',
+      args: ['id'], props: { id: int('Request id'), recording: RECORDING, event: int('With recording: the event of the request') },
+      run: ({ recording, event, id }) => {
+        if ((recording === undefined) !== (event === undefined) || (id === undefined) === (event === undefined)) throw new Error('Give either id, or recording and event');
+        if (recording !== undefined) return unsaved.request(open(recording), { event }, secret);
+         const r = row('requests', id); return { ...r, req_headers: headers(r.req_headers), resp_headers: headers(r.resp_headers), initiator: r.initiator ? fromPage('script', JSON.parse(r.initiator)) : null }; },
     },
     body: {
-      about: 'Read part of a stored body or script by hash. Binary data comes back as hex. Comments in code are listed apart from it; for the text of a page use page.',
-      args: ['hash', 'offset', 'length'], need: ['hash'],
-      props: { hash: { ...str('SHA-256 from show or request'), pattern: '^[0-9a-f]{64}$' }, offset: int('First byte', 0), length: int('Bytes to read, default 8000', 1, 50000), raw: flag('Leave the comments in the code') },
-      run: ({ hash, offset = 0, length = 8000, raw }) => {
-        let all = store.get(hash), comments = {}; const kind = typed && !raw && !all.includes(0) && written(hash);
-        if (kind) {
-          // Positions here are bytes, so a blanked character must stay as long as it was.
-          const text = all.toString('utf8'), found = separate(text, kind).comments; let done = 0, bytes = 0;
-          if (Buffer.byteLength(text) === all.length) { all = Buffer.from(all); for (const c of found) { bytes += Buffer.byteLength(text.slice(done, c.offset)); done = c.offset; c.offset = bytes; const size = Buffer.byteLength(c.text); for (let i = bytes; i < bytes + size; i++) if (all[i] !== 10 && all[i] !== 13) all[i] = 32; } comments = inPart(found, offset, offset + length); }
-        }
-        const part = all.subarray(offset, offset + length), binary = all.includes(0);
-        return { size: all.length, offset, encoding: binary ? 'hex' : 'utf8', data: part.toString(binary ? 'hex' : 'utf8'), more: offset + part.length < all.length, ...comments };
-      },
+      about: 'Read part of a stored body or script by hash. For a recording that is not saved, such as the open browser, give recording and the event of the request or the number of the script. Binary data comes back as hex. Comments in code are listed apart from it; for the text of a page use page.',
+      args: ['hash', 'offset', 'length'],
+      props: { hash: { ...str('SHA-256 from show or request'), pattern: '^[0-9a-f]{64}$' }, recording: RECORDING, event: int('With recording: the event of a request'), script: int('With recording: a script, from scripts'), part: { type: 'string', enum: ['answer', 'sent'], description: 'With event: the answer, or what was sent. Default answer' }, offset: int('First byte', 0), length: int('Bytes to read, default 8000', 1, 50000), raw: flag('Leave the comments in the code') },
+      run: ({ raw, ...input }) => either('hash', ({ hash, offset = 0, length = 8000 }) => {
+        const all = store.get(hash);
+        return unsaved.bodyPart(all, { language: typed && !raw ? written(hash) : undefined, offset, length });
+      }, (opened, o) => unsaved.body(opened, o, typed && !raw))(input),
     },
     search: {
       about: 'Find text in URLs, headers, bodies, scripts, WebSocket frames and watched events of every instance; to look closely at one, use find. Long values in events are searched only in their first 200 characters.',

@@ -27,6 +27,10 @@ export class Site {
     this.#recording.add(kind, fields, where);
     return this;
   }
+  wait(ms) {
+    this.#recording.wait(ms);
+    return this;
+  }
   // Returns a way to say "on this line of the script". Every line is a function of its own.
   script(url, source, fields = {}) {
     const script = ++this.#scripts;
@@ -53,7 +57,11 @@ export class Site {
       ...more,
     });
   }
-  request(stack, url, { method = 'GET', body = '', answer = '', headers = '', got = '', status = 200, frame } = {}) {
+  request(
+    stack,
+    url,
+    { method = 'GET', body = '', answer = '', headers = '', got = '', status = 200, frame, packed } = {},
+  ) {
     const task = ++this.#requests;
     const [sent, received] = [Buffer.from(body), Buffer.from(answer)];
     if (stack) this.add('RequestStart', { name: `R.${task}`, url, frame: frame ?? this.frame, stack });
@@ -61,6 +69,7 @@ export class Site {
     this.add('NetworkRequest', { task, method, headers }, NETWORK);
     if (sent.length) this.add('NetworkData', { task, flags: 1, offset: 0, value: sent }, NETWORK);
     this.add('NetworkResponse', { task, result: status, headers: got }, NETWORK);
+    if (packed) this.add('NetworkResponse', { task, encoding: packed }, NETWORK);
     if (received.length) this.add('NetworkData', { task, offset: 0, value: received }, NETWORK);
     return this.add('NetworkEnd', { task, result: 0, total: received.length, count: sent.length }, NETWORK);
   }

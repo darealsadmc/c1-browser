@@ -1,7 +1,9 @@
 // Opens a recording to ask questions about it: a file, a folder of parts, or the one that belongs to a saved session.
 import fs from 'node:fs';
 import path from 'node:path';
+import { Batches } from './batches.js';
 import { EventNumbers } from './event-numbers.js';
+import { LIVE, Running } from './running.js';
 import { Session } from './session.js';
 
 const PIECE = 8 << 20;
@@ -57,6 +59,7 @@ export function findRecording(store, source) {
 }
 
 function readInto(session, files) {
+  const batches = new Batches();
   for (const [n, file] of files.entries()) {
     if (n) session.nextPart();
     const fd = fs.openSync(file);
@@ -65,8 +68,9 @@ function readInto(session, files) {
         const piece = Buffer.alloc(PIECE);
         const size = fs.readSync(fd, piece, 0, PIECE, null);
         if (!size) break;
-        session.feed(piece.subarray(0, size));
+        for (const batch of batches.add(piece.subarray(0, size))) session.feed(batch);
       }
+      session.feed(batches.end());
     } finally {
       fs.closeSync(fd);
     }
@@ -78,14 +82,21 @@ function readInto(session, files) {
 export function openRecording(store, source) {
   const { files, instance, older } = findRecording(store, source);
   const session = readInto(new Session({ room: ROOM }), files);
-  const numbers = instance === undefined ? null : new EventNumbers(store, instance, session);
   const first = session.items.reduce((n, i) => Math.min(n, i.at), Infinity);
   const begun = instance === undefined ? first : Date.parse(store.instance(instance).started);
+  return answersOf({ store, name: String(source), session, files, instance, older, begun });
+}
+
+// What the questions need of a recording, wherever it is. `live` is set for one that is still being written.
+function answersOf({ store, name, session, files, instance, older, begun, live }) {
+  const numbers = instance === undefined ? null : new EventNumbers(store, instance, session);
   return {
-    name: String(source),
+    name,
     session,
+    files,
     instance,
     older,
+    live,
     started: Number.isFinite(begun) ? begun : 0, // Times are told from here, for a saved session as "events" does it
     pages: [...session.pages.values()],
     // A saved session has numbers for its events that every other command understands. A file has only its own.
@@ -99,10 +110,13 @@ export function openRecording(store, source) {
   };
 }
 
-// Opening takes a second or more, and questions come in rows.
+// Opening takes a second or more, and questions come in rows. `open.running` tells about the open browser without
+// failing when there is none.
 export function opener(store) {
   const kept = new Map();
-  return (source) => {
+  const running = new Running(store, () => new Session({ room: ROOM }));
+  const open = (source) => {
+    if (String(source) === LIVE) return answersOf({ store, name: LIVE, ...running.look() });
     const { files, instance } = findRecording(store, source);
     const sizes = files.map((f) => [f, fs.statSync(f).size, fs.statSync(f).mtimeMs]);
     const key = JSON.stringify([instance, sizes]);
@@ -112,4 +126,6 @@ export function opener(store) {
     if (kept.size > KEPT) kept.delete(kept.keys().next().value);
     return opened;
   };
+  open.running = () => running.state();
+  return open;
 }

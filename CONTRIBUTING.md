@@ -24,7 +24,9 @@ Tests that need our own browser build skip themselves when it is missing. Most o
 | The C1 page and sidebar | `interface/`, then [docs/INTERFACE.md](docs/INTERFACE.md). `src/session.js` gives it its events |
 | What a person or agent can ask | `src/verbs.js`, used by `src/cli.js` and `src/mcp.js` |
 | Questions about a whole recording | `src/recording-verbs.js`; `src/opened.js` opens the recording |
-| Recordings for tests, without a browser | `test/shop.js` and `test/write-recording.js` |
+| Questions to the browser that is open | `src/running.js` follows its recording, `src/opened-answers.js` answers the verbs of saved sessions from it |
+| "Is it the site or is it us?" | `src/visit.js` looks at a page once, `src/blame.js` compares |
+| Recordings for tests, without a browser | `test/shop.js` and `test/write-recording.js`; `test/open-browser.js` plays an open browser |
 | What is planned, and why a decision was made | [PLAN.md](PLAN.md), then `node tools/progress.js` |
 
 ## Change the engine

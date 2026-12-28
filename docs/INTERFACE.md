@@ -21,6 +21,8 @@ There is no debugging connection, no second browser and no Node.
   messages: as it is, inside something longer, or as an MD5, SHA, CRC-32 or FNV-1a digest. JSON, form fields, percent signs, base64 and
   gzip are opened first. This compares values, it does not follow them through the code, so it says "the same value". Values that turn
   up everywhere, such as `8` or `true`, only count when the field has the name of what was read. The page's own address never counts.
+  Arguments, results and memory of WASM calls are searched too (`src/wasm-fields.js`). The recorder keeps 256 bytes of memory at a guessed
+  place, so a longer value is matched by "its beginning", which is never more than probable.
 - **Packed by.** From the request back to the call that first put the payload together: `JSON.stringify`, `TextEncoder`, `encrypt`,
   `btoa`, `CompressionStream`. Each step must have been given what the one before it made. Otherwise the page says "probably", or that
   it does not know. A site that packs with code of its own is only found by what ran longest just before.

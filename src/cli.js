@@ -36,9 +36,14 @@ const HELP = `c1 - web reverse-engineering harness
   value <event> [argument] the exact value a script got or gave
   source <event> [caller]  the code that did it
   scripts <id> [kind]      all code of a watched session, also code made while running
+  request <recording> <event>           one request with its headers
+  body <recording> <event> [answer|sent]   what it got or sent
+                           overview, events, why, value, source, scripts and sensors take a recording too: c1 why live 12
   page <id> [page]         the text of a page as a person sees it, and apart from it what is hidden
   ls                       list captures and watched sessions
   sensors <id>             which mouse, touch, key and motion data the pages sample
+  browser                  the C1 browser that is open now: is it recording, which pages, what failed
+  news [recording] [--since <event>]    what is new, by default in the open browser
   follow <recording> [event] [--page 1] [--against <recording>]
                            where the things a page read went, what a request holds and what packed it, and what is new since the last visit
   find <recording> <text> [--kind code|readings|requests|messages|cookies|wasm_calls] [--exact]
@@ -59,14 +64,15 @@ const HELP = `c1 - web reverse-engineering harness
   mcp                      serve the same verbs to a model over stdio
   connect                  give Claude Code this server, in every folder; disconnect takes it away again
 
-  <recording> is the number of a saved session, a name from "recordings", or a path to a .c1rec file or a folder of them.
+  <recording> is "live" for the C1 browser that is open now, the number of a saved session, a name from "recordings", or a
+  path to a .c1rec file or a folder of them. C1_PROFILE names the profile of the open browser, if it is not data\\profile.
 
   --plain                  short sentences for a person; by default everything a page wrote is marked, so a model can tell it apart
   --data <dir>             store location (default: data beside this tool)`;
 const { values: o, positionals: [verb, ...rest] } = parseArgs({ allowPositionals: true, options: {
   n: { type: 'string', default: '1' }, label: { type: 'string' }, manual: { type: 'boolean' }, quiet: { type: 'boolean' }, 'no-open': { type: 'boolean' }, headless: { type: 'boolean' },
-  shields: { type: 'boolean' }, page: { type: 'string' }, against: { type: 'string' }, limit: { type: 'string' }, kind: { type: 'string' }, exact: { type: 'boolean' }, plain: { type: 'boolean' }, all: { type: 'boolean' }, seconds: { type: 'string' }, runs: { type: 'string' }, ref: { type: 'string', multiple: true }, arg: { type: 'string', multiple: true }, data: { type: 'string' }, timeout: { type: 'string' } } });
-const verbs = { connect: 0, disconnect: 0, browse: 0, recordings: 0, import: 1, live: 0, open: 1, blame: 1, value: 1, source: 1, scripts: 1, page: 1, sensors: 1, follow: 1, find: 2, ask: 3, watch: 1, overview: 1, events: 1, why: 1, capture: 1, ls: 0, show: 1, cat: 1, search: 1, diff: 1, replay: 1, note: 2, notebook: 0, repl: 0, mcp: 0 };
+  shields: { type: 'boolean' }, page: { type: 'string' }, against: { type: 'string' }, since: { type: 'string' }, limit: { type: 'string' }, kind: { type: 'string' }, exact: { type: 'boolean' }, plain: { type: 'boolean' }, all: { type: 'boolean' }, seconds: { type: 'string' }, runs: { type: 'string' }, ref: { type: 'string', multiple: true }, arg: { type: 'string', multiple: true }, data: { type: 'string' }, timeout: { type: 'string' } } });
+const verbs = { connect: 0, disconnect: 0, browse: 0, recordings: 0, import: 1, live: 0, open: 1, blame: 1, value: 1, source: 1, scripts: 1, page: 1, sensors: 1, request: 2, body: 2, browser: 0, news: 0, follow: 1, find: 2, ask: 3, watch: 1, overview: 1, events: 1, why: 1, capture: 1, ls: 0, show: 1, cat: 1, search: 1, diff: 1, replay: 1, note: 2, notebook: 0, repl: 0, mcp: 0 };
 if (!Object.hasOwn(verbs, verb ?? '') || rest.length < verbs[verb]) { console.log(HELP); process.exit(verb ? 1 : 0); }
 
 const store = new Store(o.data ?? path.join(import.meta.dirname, '../data'));
@@ -99,16 +105,23 @@ try {
   if (verb === 'disconnect') console.log(disconnect());
   if (verb === 'mcp') await serveMcp(store);
   const say = async (name, input) => { const result = await harness(store, { typed: !o.plain }).call(name, input); console.log(json(o.plain ? result : { about: RULE, result }, 2)); };
-  if (verb === 'watch') await say('watch', { url: rest[0], seconds: Number(o.seconds ?? 15), headless: o.headless });
-  if (verb === 'overview') await say('overview', { id: Number(rest[0]) });
-  if (verb === 'events') await say('events', { id: Number(rest[0]), kind: rest[1], text: rest[2] });
-  if (verb === 'why') await say('why', { event: Number(rest[0]) });
-  if (verb === 'value') await say('value', { event: Number(rest[0]), argument: rest[1] === undefined ? undefined : Number(rest[1]) });
-  if (verb === 'source') await say('source', { event: Number(rest[0]), caller: rest[1] === undefined ? undefined : Number(rest[1]) });
-  if (verb === 'scripts') await say('scripts', { id: Number(rest[0]), kind: rest[1] });
-  if (verb === 'page') await say('page', { id: Number(rest[0]), page: rest[1] === undefined ? undefined : Number(rest[1]) });
-  if (verb === 'sensors') await say('sensors', { id: Number(rest[0]) });
   const numbered = (n) => (n === undefined ? undefined : Number(n));
+  // A number is a saved session or one of its events. Anything else names a recording, and then the event comes after it.
+  const isSaved = /^\d+$/.test(rest[0] ?? '');
+  const session = isSaved ? { id: Number(rest[0]) } : { recording: rest[0] };
+  const [single, after] = isSaved ? [{ event: Number(rest[0]) }, rest[1]] : [{ recording: rest[0], event: numbered(rest[1]) }, rest[2]];
+  if (verb === 'request' || verb === 'body') await say(verb, { ...single, ...(verb === 'body' && { part: after }) });
+  if (verb === 'watch') await say('watch', { url: rest[0], seconds: Number(o.seconds ?? 15), headless: o.headless });
+  if (verb === 'overview') await say('overview', session);
+  if (verb === 'events') await say('events', { ...session, kind: rest[1], text: rest[2] });
+  if (verb === 'why') await say('why', single);
+  if (verb === 'value') await say('value', { ...single, argument: numbered(after) });
+  if (verb === 'source') await say('source', { ...single, caller: numbered(after) });
+  if (verb === 'scripts') await say('scripts', { ...session, kind: rest[1] });
+  if (verb === 'page') await say('page', { id: Number(rest[0]), page: rest[1] === undefined ? undefined : Number(rest[1]) });
+  if (verb === 'sensors') await say('sensors', session);
+  if (verb === 'browser') await say('browser', { limit: numbered(o.limit) });
+  if (verb === 'news') await say('news', { recording: rest[0], since: numbered(o.since), page: numbered(o.page), limit: numbered(o.limit) });
   if (verb === 'follow') await say('follow', { recording: rest[0], event: numbered(rest[1]), page: numbered(o.page), against: o.against, limit: numbered(o.limit) });
   if (verb === 'blame') await say('blame', { url: new URL(rest[0]).href, runs: numbered(o.runs), seconds: numbered(o.seconds), timeout: numbered(o.timeout), headless: o.headless });
   if (verb === 'find') await say('find', { recording: rest[0], text: rest[1], kind: o.kind, exact: o.exact, page: numbered(o.page), limit: numbered(o.limit) });

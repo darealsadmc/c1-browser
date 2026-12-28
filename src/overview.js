@@ -28,7 +28,7 @@ const aboutWasm = i => ({
 });
 const about = i => {
   if (i.kind === 'wasm') return aboutWasm(i);
-  if (i.kind === 'pause') return { did: 'stood still', api: i.name, note: 'Somebody asked the page to stop here' };
+  if (i.kind === 'pause') return { did: 'stood still', api: i.name, process: i.pid, note: 'Somebody asked the page to stop here' };
   const did = i.kind === 'run' ? 'ran' : i.kind === 'message' ? i.how === 'sent' ? 'sent a message' : 'received a message' : i.kind === 'send' ? 'sent a request' : i.kind === 'store' ? `cookie ${i.removes ? 'removed' : i.changed ? 'changed' : 'set'}` : i.how ?? 'read', listens = i.kind === 'take' && i.name.startsWith('listener for ');
   const data = i.kind === 'message' ? { value: i.value } : i.kind === 'send' ? { url: i.url } : i.kind === 'store' ? { name: i.name, domain: i.domain } : i.kind === 'take' ? { ...(listens && { event: i.name.slice(13) }), ...(i.args?.length && { arguments: i.args }), ...(i.value !== undefined && { value: i.value }) } : {};
   return { did, ...(i.kind === 'take' && { api: listens ? 'listener' : i.name, group: i.group }), ...(i.kind === 'message' && { api: i.name, ...(i.how !== 'sent' && { from: by(i.from.who ?? { url: i.from.url }) }) }), ...(i.kind === 'send' && { method: i.method, status: i.status, error: i.error, sent: i.sent ?? 0 }), ...(i.kind === 'store' && { by: i.by, ...((i.refused || i.stored !== undefined) && { outcome: i.refused ? 'refused' : i.stored ? 'stored' : 'not seen' }), ...(i.because && { refused_because: i.because }) }), ...(i.count > 1 && { count: i.count }), ...(i.ms !== undefined && { ms: Math.round(i.ms * 10) / 10 }), ...(Object.keys(data).length && { data: fromPage(i.kind === 'send' ? 'url' : 'value', data) }) };
@@ -52,6 +52,15 @@ const session = (store, id) => {
   if (!config.live) throw new Error(`Instance ${id} is not a live session; use show`);
   return { i, pages: config.pages, started: Date.parse(i.started) };
 };
+// What an overview needs of a session. opened-answers.js makes the same from a recording that is not saved, such as the open browser.
+const saved = (store, id) => {
+  const { i, pages, started } = session(store, id);
+  const made = store.all('SELECT kind, count(*) n FROM scripts WHERE instance=? GROUP BY kind', id);
+  return {
+    about: { id: i.id, complete: !!i.ended }, pages, started, items: all(store, id),
+    scripts: Object.fromEntries(made.map(m => [m.kind, m.n])), gaps: store.all('SELECT what, detail FROM gaps WHERE instance=?', id),
+  };
+};
 const pageNumber = (pages, id) => { const n = pages.findIndex(p => p.id === id); return n < 0 ? null : n + 1; };
 
 // Everything the page compiled, with who made the code that was made while running.
@@ -62,8 +71,9 @@ export function scripts(store, { id, kind, after = 0, limit = 50 }) {
 
 const SENSORS = [['mouse', /mouse|click|contextmenu|drag/i], ['pointer', /pointer/i], ['touch', /touch/i], ['keyboard', /key|input/i], ['scrolling', /scroll|wheel|page[XY]Offset/i], ['motion', /device|motion|orientation|acceleration/i], ['gamepad', /gamepad/i], ['focus', /focus|blur/i]];
 // What a page samples of its visitor's movements: what it listens for, which fields it reads, and which line does it.
-export function sensors(store, id) {
-  const { pages } = session(store, id), of = all(store, id).filter(x => x.kind === 'take' && x.group === 'Movement and input' && !x.world);
+export const sensors = (store, id) => sensorsOf(saved(store, id));
+export function sensorsOf({ pages, items }) {
+  const of = items.filter(x => x.kind === 'take' && x.group === 'Movement and input' && !x.world);
   return {
     pages: [...Map.groupBy(of, x => pageNumber(pages, x.page) ?? x.site ?? null)].map(([page, list]) => ({
       page, ...(typeof page === 'number' && { url: pages[page - 1].url }),
@@ -109,6 +119,9 @@ export function source(store, { event, caller = 1, around = 400 }, apart = false
   const callers = callersOf(JSON.parse(r.data)), w = callers[caller - 1];
   if (!w) throw new Error(`Event ${event} has ${callers.length} known callers`);
   const { s, text, at } = locate(store, r.instance, w);
+  return sourceAt({ event, w, s, text, at }, around, apart);
+}
+export function sourceAt({ event, w, s, text, at }, around = 400, apart = false) {
   if (s.kind === 'wasm') return { event, script: s.id, where: by(w), note: 'WASM: the column is a byte offset in the module; read it with body', hash: s.hash };
   const from = Math.max(0, at - around), to = Math.min(text.length, at + around), { code, comments } = apart ? separate(text) : { code: text, comments: [] };
   return { event, script: s.id, where: by(w), size: text.length, ...(w.range && { function: { name: w.fn || '(no name)', from: w.range[0], to: w.range[1] } }), offset: from, before: code.slice(from, at), here: code.slice(at, to), ...inPart(comments, from, to), hash: s.hash };
@@ -132,10 +145,10 @@ export function offsetOf(text, { line, column }, { line: skip = 0, col = 0 } = {
   return at >= 0 && start + at <= text.length ? start + at : null;
 }
 
-export function overview(store, id) {
-  const { i, pages, started } = session(store, id), everything = all(store, id), items = everything.filter(x => !x.world), added = everything.filter(x => x.world), end = Math.max(started, ...items.map(x => x.at));
+export const overview = (store, id) => overviewOf(saved(store, id));
+export function overviewOf({ about: which, pages, started, items: everything, scripts: made, gaps }) {
+  const items = everything.filter(x => !x.world), added = everything.filter(x => x.world), end = Math.max(started, ...items.map(x => x.at));
   const byPage = Map.groupBy(items, x => pageNumber(pages, x.page) ?? x.site ?? null), sites = [...byPage.keys()].filter(k => typeof k === 'string');
-  const made = store.all('SELECT kind, count(*) n FROM scripts WHERE instance=? GROUP BY kind', id);
   const describe = list => {
     const of = k => list.filter(x => x.kind === k), scripts = new Map(), hosts = new Map(), takes = {};
     for (const r of of('run')) { const k = place(r.who), s = scripts.get(k) ?? { what: r.who, times: 0, ms: 0, event: r.event }; s.times += r.count; s.ms += r.ms; scripts.set(k, s); }
@@ -152,19 +165,20 @@ export function overview(store, id) {
     };
   };
   return {
-    id: i.id, complete: !!i.ended, seconds: Math.round((end - started) / 100) / 10, events: everything.length, scripts: Object.fromEntries(made.map(m => [m.kind, m.n])),
+    ...which, seconds: Math.round((end - started) / 100) / 10, events: everything.length, scripts: made,
     pages: pages.map((p, n) => ({ page: n + 1, url: p.url, title: p.title, ...describe(byPage.get(n + 1) ?? []) })),
     ...(sites.length && { site_workers: sites.map(site => ({ site, note: 'service or shared workers, which serve the whole site', ...describe(byPage.get(site)) })) }),
     ...(byPage.has(null) && { unknown_page: describe(byPage.get(null)) }),
     ...(added.length && { not_the_page: { note: 'code Brave or an extension ran on these pages', by: [...new Set(added.map(x => x.world))], ...describe(added) } }),
-    gaps: store.all('SELECT what, detail FROM gaps WHERE instance=?', id),
+    gaps,
     next: 'events(id, kind, text) lists single events; why(event) explains one; value(event) reads a long value in full; source(event) shows the code; scripts(id) lists all code; page(id) reads the text of a page.',
   };
 }
 
-export function events(store, { id, kind, text, page, after = 0, limit = 50 }) {
-  const { pages, started } = session(store, id), low = text?.toLowerCase();
-  const hits = all(store, id).filter(x => x.event > after && (!kind || x.kind === kind) && (!page || pageNumber(pages, x.page) === page) && (!low || `${said(x)} ${place(x.who)} ${x.worker ?? ''}`.toLowerCase().includes(low)));
+export const events = (store, { id, ...o }) => eventsOf(saved(store, id), o);
+export function eventsOf({ pages, started, items }, { kind, text, page, after = 0, limit = 50 }) {
+  const low = text?.toLowerCase();
+  const hits = items.filter(x => x.event > after && (!kind || x.kind === kind) && (!page || pageNumber(pages, x.page) === page) && (!low || `${said(x)} ${place(x.who)} ${x.worker ?? ''}`.toLowerCase().includes(low)));
   return { total: hits.length, events: hits.slice(0, limit).map(x => line(x, { event: x.event, ms: x.at - started, page: pageNumber(pages, x.page), ...(x.worker && { worker: x.worker }), ...(x.world && { extension: x.world }) })), ...(hits.length > limit && { more: `after: ${hits[limit - 1].event}` }) };
 }
 
@@ -172,8 +186,10 @@ export function events(store, { id, kind, text, page, after = 0, limit = 50 }) {
 export function why(store, id, secret = v => v) {
   const r = store.all('SELECT id, instance, data FROM events WHERE id=?', id)[0];
   if (!r) throw new Error(`No event ${id}`);
-  const x = load(r), { pages, started } = session(store, r.instance);
-  return line(x, { event: id, instance: r.instance, ms: x.at - started, page: pageNumber(pages, x.page), process: x.pid ?? null, ...(x.worker && { worker: x.worker }), ...(x.stack && { stack: x.stack.map(by) }),
+  return whyOf(load(r), { instance: r.instance, ...session(store, r.instance) }, secret);
+}
+export function whyOf(x, { instance, pages, started }, secret) {
+  return line(x, { event: x.event, instance, ms: x.at - started, page: pageNumber(pages, x.page), process: x.pid ?? null, ...(x.worker && { worker: x.worker }), ...(x.stack && { stack: x.stack.map(by) }),
     ...(x.site && { site: x.site }), ...(x.request && { request: x.request }), ...(x.body && { body: secret(x.body) }), because: x.why.map(step) });
 }
 
@@ -187,6 +203,10 @@ export function value(store, { event, argument, offset = 0, length = 8000 }, sec
   if (!files.length) throw new Error(`The recording of instance ${r.instance} is not there; it is saved when the session ends`);
   const f = recordAt(files, x.mark)?.fields;
   if (!f) throw new Error(`Event ${event} was not found in the recording`);
+  return valueOf({ event, x, f }, { argument, offset, length }, secret);
+}
+// `f` holds what the recorder wrote down: value, valueKind and arguments.
+export function valueOf({ event, x, f }, { argument, offset = 0, length = 8000 }, secret) {
   if (x.kind === 'wasm') { const { name, module, args, value: result, threw, memory } = readCall(f); return { event, module, ...(threw && { threw }), data: fromPage('value', { name, arguments: args, value: result, memory }) }; }
   const given = f.arguments ?? [], a = argument === undefined ? { value: f.value, kind: f.valueKind } : given[argument - 1];
   if (!a) throw new Error(`Event ${event} has ${given.length} arguments`);
