@@ -1,0 +1,1 @@
+{"code":"function f(x) {\n let out = \"\";\n for (let i = 0; i < x.length; i++) {\n if (x[i] > 10) { out = out + \"big,\"; } else if (x[i] === 3) { out = out + \"three,\"; } else { out = out + x[i]; }\n }\n return out;\n}","inputs":[[[1,3,50,7]],[[11]],[[]]]}

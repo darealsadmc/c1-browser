@@ -120,6 +120,11 @@ recorded input and on inputs the VM never got. Where a way was never taken, the 
 named with its arguments, but its answer is only known for the recorded run. One dispatcher for each recording, and no nested VMs yet.
 All test VMs are our own and small.
 
+**A VM that somebody else wrote.** `bench/others/` has functions virtualized by js-virtualizer, a public tool. Its design is not ours: one
+object holds registers, program counter and handlers, the handlers are bound functions, and texts and numbers are read from the program
+byte by byte in loops. Every opcode of three programs is explained on every step, and the formulas agree with the names the tool gives
+its opcodes (`test/others-vm.test.js`). Its decompiled code is not right yet.
+
 ## 6. Lifted program
 
 `src/decompile.js` fills the operands of each instruction into its formulas, which gives a listing, and turns the listing into code:
@@ -155,7 +160,7 @@ meanings, objects and texts in registers. For those:
 - **Caught errors.** At an address where a call threw, the code has `try` and both ways. Where none ever threw, it is a plain call, so an error
   there leaves the code instead of reaching a handler of the VM.
 
-A program that takes 252 steps of that VM comes out in 28 lines. `test/hard-vm.test.js` runs them for three shuffles of the opcodes,
+A program that takes 252 steps of that VM comes out in 29 lines. `test/hard-vm.test.js` runs them for three shuffles of the opcodes,
 also on inputs that were not recorded.
 
 Still missing: parameters and results of the VM's functions (they share its registers), code that never

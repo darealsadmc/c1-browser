@@ -8,9 +8,10 @@
 // ['var', name] a variable of the interpreter  ['cell', object, key]  ['char', text, index]  ['object', name]
 // ['opcode']  ['result', n] what the n-th call gave
 // ['given', what] came from outside  ['call', name, this, ...]  ['invoke', function, this, ...]
+// ['here', n], ['at', n] the same as pc and op, but counted from where a loop inside the handler is now
 // ['threw'] whether an error was caught, or [operator, ...].
 import { walk } from './formula.js';
-import { OTHER, Ref, Shadow, stepsOf } from './shadow.js';
+import { isCode, OTHER, Ref, Shadow, stepsOf } from './shadow.js';
 
 const isNumber = (v) => typeof v === 'number';
 const isIndex = (v) => Number.isInteger(v) && v >= 0;
@@ -35,11 +36,18 @@ const follow = (node, path) =>
 const placeName = (node, names) => {
   if (node.op === 'reg') return `f${node.code}.${node.name}`;
   if (node.op === 'cell' && isScope(node.args[0].v)) return `${names.of(node.args[0].v)}.${node.args[1].v}`;
+  // Interpreters that keep everything in one list have their program counter there too.
+  if (node.op === 'cell' && isMemory(...node.args) && node.args[0].v instanceof Ref)
+    return `${names.of(node.args[0].v)}[${node.args[1].v}]`;
   return null;
 };
+// What an address was counted from, also when it was written to memory and read again on the way.
 const base = (node) => {
-  while ((node.op === '+' || node.op === '-') && node.args[1].op === 'const') [node] = node.args;
-  return node;
+  for (;;) {
+    if ((node.op === '+' || node.op === '-') && node.args[1].op === 'const') [node] = node.args;
+    else if (node.op === 'cell' && node.from) node = node.from;
+    else return node;
+  }
 };
 const place = (f, i) => `${f.code.number}:${i.offset}`;
 
@@ -58,7 +66,7 @@ class Selections {
         this.#now = [f, i];
       },
       load: (node, object, key) => {
-        if (node.v instanceof Ref && node.v.what === 'function' && isNumber(key.v)) this.#offer('table', key);
+        if (isCode(node.v) && node.v.what !== 'native' && isNumber(key.v)) this.#offer('table', key);
       },
       pick: (node) => this.#offer('switch', node),
       branch: (node) => {
@@ -171,8 +179,9 @@ class Stretch {
   aside = []; // What functions of others wrote: [place, value]
   known = new Map(); // What functions gave whose result depends on nothing else, by their formula
   reads = new Map(); // What was in the places that were read
-  constructor(at) {
+  constructor(at, here) {
     this.at = at; // 'start', or the beginning of a loop inside the handler
+    this.here = here; // The program counter when this began, for loops
   }
 }
 
@@ -203,6 +212,12 @@ function cut(records, dispatch, { names, first, counters }, most) {
   let stretch = null;
   let now;
   let opcodeNode = null;
+  let counter; // What the program counter holds now
+  const counted = (name, v) => {
+    if (isNumber(v) && name === (run ? run.pc : counters[runs.length])) counter = v;
+  };
+  // An address, counted from the instruction, or in a loop from where the counter was when this round began.
+  const address = (v, [own, inLoop]) => (stretch.here === undefined ? [own, v - step.pc] : [inLoop, v - stretch.here]);
 
   const shadowEyes = {};
   const shadow = new Shadow(records, shadowEyes);
@@ -226,6 +241,7 @@ function cut(records, dispatch, { names, first, counters }, most) {
       case 'cell': {
         const [object, key] = node.args;
         if (isScope(object.v)) return variable(placeName(node, names), v);
+        if (relative(node)) return address(v, ['pc', 'here']);
         const id = object.v instanceof Ref ? object.v.id : object.v;
         if (id === run.program && isIndex(key.v)) {
           if (next && contains(node, next)) {
@@ -234,19 +250,21 @@ function cut(records, dispatch, { names, first, counters }, most) {
           }
           if (relative(key) || node === step.read) {
             stretch.reads.set(node.cell, v);
-            return ['op', key.v - step.pc];
+            return node === step.read ? ['op', 0] : address(key.v, ['op', 'at']);
           }
         }
         if (node.from) return of(node.from);
         stretch.reads.set(node.cell, v);
-        return [node.as ?? 'cell', of(object), of(key)];
+        const f = [node.as ?? 'cell', of(object), of(key)];
+        if (typeof object.v === 'string' && typeof key.v === 'string') stretch.known.set(JSON.stringify(f), v);
+        return f;
       }
       case 'call':
         return node.pure ? called(node, of, true) : ['result', stretch.calls.indexOf(node)];
       case '+': {
         const [a, b] = node.args;
         // pc + 1 + 1 is one address.
-        if (relative(node)) return ['pc', v - step.pc];
+        if (relative(node)) return address(v, ['pc', 'here']);
         const [x, y] = [of(a), of(b)];
         if (y[0] !== 'num' || !isNumber(y[1])) return ['+', x, y];
         if (x[0] === 'num' && isNumber(x[1])) return ['num', x[1] + y[1]];
@@ -272,7 +290,7 @@ function cut(records, dispatch, { names, first, counters }, most) {
     return ['object', name];
   };
   const variable = (name, v) => {
-    if (run.pc === name) return ['pc', v - step.pc];
+    if (run.pc === name) return address(v, ['pc', 'here']);
     stretch.reads.set(name, v);
     return ['var', name];
   };
@@ -295,6 +313,7 @@ function cut(records, dispatch, { names, first, counters }, most) {
     const effects = [];
     for (const [name, { node, target, v }] of stretch.writes) {
       if (name === run.pc) continue;
+      if (target && placeName({ op: 'cell', args: target }, names) === run.pc) continue;
       const f = formula(node, next);
       effects.push({ place: name, target: target ? [formula(target[0], next), formula(target[1], next)] : null, f, v });
     }
@@ -312,6 +331,8 @@ function cut(records, dispatch, { names, first, counters }, most) {
       calls,
       next: to,
       ends,
+      here: next || typeof ends !== 'string' || counter === undefined ? null : address(counter, ['pc', 'here']),
+      counter: { from: stretch.here, to: counter },
       reads: stretch.reads,
       known: stretch.known,
       aside: stretch.aside,
@@ -373,7 +394,7 @@ function cut(records, dispatch, { names, first, counters }, most) {
   shadowEyes.outside = ({ callee, receiver, args, name }) => {
     if (!step) return false;
     let called = callee;
-    if (name === 'apply' || name === 'call') called = receiver?.v?.what === 'function' ? receiver : args[0];
+    if (name === 'apply' || name === 'call') called = isCode(receiver?.v) ? receiver : args[0];
     if (called?.op !== 'cell' || called.v === handler) return false;
     return isMemory(...called.args) || called.args[1].op !== 'const';
   };
@@ -418,6 +439,7 @@ function cut(records, dispatch, { names, first, counters }, most) {
     if (stretch && step === was) stretch.conditions.push({ node, outcome, key: `${place(f, i)}` });
   };
   shadowEyes.write = (cell, node, object, key) => {
+    if (counters.length) counted(placeName({ op: 'cell', args: [object, key] }, names), node.v);
     if (!stretch || !cell) return;
     if (away()) {
       stretch.aside.push([cell, node.v]);
@@ -429,6 +451,7 @@ function cut(records, dispatch, { names, first, counters }, most) {
     } else stretch.writes.set(cell, { node, target: [object, key], v: node.v });
   };
   shadowEyes.put = (f, name, node) => {
+    if (counters.length) counted(`f${f.code.number}.${name}`, node.v);
     if (stretch && node.v !== OTHER && !f.outside) stretch.writes.set(`f${f.code.number}.${name}`, { node, v: node.v });
   };
   shadowEyes.call = (node, f) => {
@@ -440,7 +463,7 @@ function cut(records, dispatch, { names, first, counters }, most) {
     if (dispatch.heads.has(head) && step) return;
     if (step) {
       close(null, head);
-      stretch = new Stretch(head);
+      stretch = new Stretch(head, counter);
     }
     shadow.cut((node) => node === opcodeNode); // Which instruction this is does not change while it runs.
   };
@@ -452,5 +475,5 @@ function cut(records, dispatch, { names, first, counters }, most) {
   return { dispatch, steps, runs, codes: shadow.codes };
 }
 const THREW = { op: 'threw', args: [], v: true };
-const ATOMS = new Set(['threw', 'to', 'var', 'cell', 'char', 'call', 'result', 'given', 'object', 'op']);
+const ATOMS = new Set(['threw', 'to', 'var', 'cell', 'char', 'call', 'result', 'given', 'object', 'op', 'at']);
 const hasAtom = (f) => [...walk(f)].some(([op]) => ATOMS.has(op));

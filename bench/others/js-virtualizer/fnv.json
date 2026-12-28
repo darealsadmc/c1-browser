@@ -1,0 +1,1 @@
+{"code":"function f(s) {\n let h = -2128831035;\n for (let i = 0; i < s.length; i++) {\n h = Math.imul(h ^ s.charCodeAt(i), 16777619);\n }\n return h;\n}","inputs":[["hello world"],["c1"],[""]]}

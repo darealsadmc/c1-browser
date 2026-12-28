@@ -1,0 +1,1 @@
+{"code":"function f(a, b) {\n while (b !== 0) {\n const t = a % b;\n a = b;\n b = t;\n }\n return a;\n}","inputs":[[1071,462],[17,5],[100,75]]}

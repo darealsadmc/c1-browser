@@ -127,6 +127,10 @@ export function codesOf(records) {
 }
 export const stepsOf = (records) => Buffer.concat(records.filter((r) => r.kind === 'Steps').map((r) => r.fields.value));
 
+const isPure = (v) => v instanceof Ref && v.what === 'native' && PURE.test(v.about);
+// Whether a value can be called.
+export const isCode = (v) => v instanceof Ref && /^(function|native|bound)$/.test(v.what);
+
 // Watches nothing by itself. `eyes` may have:
 //   at(step, frame, instruction)             every bytecode
 //   touch(object, key)                       an object is about to be read or written
@@ -267,6 +271,11 @@ export class Shadow {
     const is = (node) =>
       node?.v instanceof Ref && node.v.what === 'function' && node.v.about === `${code.script}:${code.start}`;
     if (is(call.callee)) return [call.receiver, ...call.args];
+    if (call.callee.v instanceof Ref && call.callee.v.what === 'bound') {
+      const [target, bound = 0] = call.callee.v.about.split('+');
+      // What was bound, `this` first, is not known here.
+      if (target === `${code.script}:${code.start}`) return [...Array(1 + Number(bound)), ...call.args];
+    }
     // Through a built-in that passes a list or its own arguments on.
     const { name } = call;
     const listed = (list, self) => {
@@ -620,7 +629,7 @@ export class Shadow {
           ? typeof v
           : v.what === 'text'
             ? 'string'
-            : /^(function|native)$/.test(v.what)
+            : isCode(v)
               ? 'function'
               : 'object';
     return { op: 'typeof', args: [node], v: type };
@@ -646,7 +655,9 @@ export class Shadow {
     const name = native ? callee.v.about : '';
     f.call = { callee, receiver, args, name };
     const called = (v) => {
-      const pure = native && !lookedUp && PURE.test(name);
+      const passes = /^(apply|call)$/.test(name); // It is as pure as the function it runs
+      const pure =
+        native && !lookedUp && PURE.test(name) && (!passes || (receiver.op === 'const' && isPure(receiver.v)));
       const node = {
         op: 'call',
         args: [receiver, ...args],

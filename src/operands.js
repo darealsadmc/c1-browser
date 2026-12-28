@@ -5,7 +5,7 @@
 // address, and the key itself is no part of the program.
 import { walk } from './formula.js';
 
-const FROM_PROGRAM = new Set(['op', 'next', 'to', 'pc', 'opcode', 'num']);
+const FROM_PROGRAM = new Set(['op', 'next', 'to', 'pc', 'here', 'at', 'opcode', 'num']);
 
 export class Operands {
   // `shapes` are all ways of all opcodes.

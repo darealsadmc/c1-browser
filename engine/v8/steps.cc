@@ -163,6 +163,22 @@ struct StepRecorder::Impl {
         what = "native";
         for (const char16_t c : TextOf(shared->Name(), 100)) about += static_cast<char>(c);
       }
+    } else if (i::IsJSBoundFunction(o)) {
+      // f.bind(x, ...): the function that runs in the end, and how many arguments were bound on the way.
+      what = "bound";
+      int bound = 0;
+      Tagged<i::Object> target = o;
+      while (i::IsJSBoundFunction(target)) {
+        bound += static_cast<int>(i::Cast<i::JSBoundFunction>(target)->bound_arguments()->length().value());
+        target = i::Cast<i::JSBoundFunction>(target)->bound_target_function();
+      }
+      if (i::IsJSFunction(target)) {
+        Tagged<i::SharedFunctionInfo> shared = i::Cast<i::JSFunction>(target)->shared();
+        if (i::IsScript(shared->script())) {
+          about = std::to_string(i::Cast<i::Script>(shared->script())->id()) + ":" + std::to_string(shared->StartPosition());
+          if (bound) about += "+" + std::to_string(bound);
+        }
+      }
     } else if (i::IsJSArray(o)) {
       what = "Array";
       about = std::to_string(static_cast<uint64_t>(i::Object::NumberValue(i::Cast<i::JSArray>(o)->length())));

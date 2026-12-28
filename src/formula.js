@@ -1,5 +1,5 @@
 // Formulas of a lifted VM, see src/lift.js: what they are made of, what they give, and how they read.
-import { CALC, OTHER, Ref } from './shadow.js';
+import { CALC, isCode, OTHER, Ref } from './shadow.js';
 
 export const UNKNOWN = Symbol('cannot be worked out');
 const isFormula = Array.isArray;
@@ -47,6 +47,10 @@ export function evaluate(f, at) {
       return at.next === undefined ? UNKNOWN : at.read(at.program, at.next + f[1]);
     case 'pc':
       return at.pc + f[1];
+    case 'here':
+      return at.here === undefined ? UNKNOWN : at.here + f[1];
+    case 'at':
+      return at.here === undefined ? UNKNOWN : at.read(at.program, at.here + f[1]);
     case 'to':
       return at.next ?? UNKNOWN;
     case 'opcode':
@@ -65,18 +69,14 @@ export function evaluate(f, at) {
       if (!values) return UNKNOWN;
       const [object, key] = values;
       if (typeof object !== 'string') return at.read(object, key);
-      return f[0] === 'char' ? object.charCodeAt(key) : object[key];
+      if (f[0] === 'char') return object.charCodeAt(key);
+      // A method of a text is one of the browser's functions, which only the recording knows.
+      return typeof key === 'number' || key === 'length' ? object[key] : (at.known?.get(JSON.stringify(f)) ?? UNKNOWN);
     }
     case 'typeof': {
       const v = evaluate(f[1], at);
       if (v === UNKNOWN || v === OTHER) return UNKNOWN;
-      return !(v instanceof Ref)
-        ? typeof v
-        : v.what === 'text'
-          ? 'string'
-          : /^(function|native)$/.test(v.what)
-            ? 'function'
-            : 'object';
+      return !(v instanceof Ref) ? typeof v : v.what === 'text' ? 'string' : isCode(v) ? 'function' : 'object';
     }
     case 'isObject': {
       const v = evaluate(f[1], at);
@@ -158,6 +158,10 @@ export function text(f, names = {}, outer = 0) {
       return `result${f[1]}`;
     case 'to':
       return 'to';
+    case 'here':
+      return f[1] ? `here+${f[1]}` : 'here';
+    case 'at':
+      return `at${f[1]}`;
     case 'operand':
       return f[1];
     case 'threw':

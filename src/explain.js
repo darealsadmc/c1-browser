@@ -117,6 +117,7 @@ export function explain(lifted) {
         s.effects.map((e) => [e.target ? e.target : e.place, e.f]),
         s.calls.map((c) => c.f),
         s.next,
+        s.here,
         s.ends,
       ]);
       let shape = shapes.get(key);
@@ -132,6 +133,7 @@ export function explain(lifted) {
             calls: s.calls,
             next: s.next,
             ends: s.ends,
+            here: s.here,
             count: 0,
           }),
         );
@@ -170,6 +172,7 @@ export function explain(lifted) {
         program: lifted.runs[run].memory,
         results: s.calls.map((c) => c.v),
         known: s.known,
+        here: s.counter.from,
         threw: s.conditions.some(([f]) => f[0] === 'threw'),
       });
       for (const shape of s.way.candidates.keys()) {
@@ -190,12 +193,13 @@ export function explain(lifted) {
     const op = opcodes.get(way.opcode);
     if (!op.blocks.has(way.at)) op.blocks.set(way.at, []);
     const [best] = [...way.candidates].sort((a, b) => a[1] - b[1] || b[0].count - a[0].count);
-    const { conditions, effects, calls, next, ends } = best?.[0] ?? {
+    const { conditions, effects, calls, next, ends, here } = best?.[0] ?? {
       conditions: [],
       effects: [],
       calls: [],
       next: null,
       ends: null,
+      here: null,
     };
     // `open`: how many steps held something that cannot be predicted, such as what the browser answered.
     op.blocks.get(way.at).push({
@@ -205,6 +209,7 @@ export function explain(lifted) {
       calls,
       next,
       ends,
+      here,
       count: way.count,
       proven: !!best,
       open: best?.[1] ?? way.count,
@@ -251,6 +256,7 @@ function predicts(shape, at, s, real, step) {
     const v = evaluate(shape.next, at);
     if (v !== UNKNOWN && v !== step.next) return false;
   }
+  if (shape.here && evaluate(shape.here, at) !== s.counter.to) return false;
   const writes = writesOf(shape, at);
   if (!writes) return null;
   const said = new Map(writes);
@@ -302,8 +308,9 @@ export class Machine {
       const stop = (stopped) => ({ stopped, steps, pc: this.pc });
       if (opcode === undefined) return stop('nothing ran at this address');
       let at = 'start';
+      let here;
       for (;;) {
-        const now = this.memory.at({ pc: this.pc, opcode, program: this.run_.memory });
+        const now = this.memory.at({ pc: this.pc, opcode, program: this.run_.memory, here });
         const ways = this.opcodes.get(opcode).blocks.get(at) ?? [];
         const way = ways.find((w) =>
           w.conditions.every(([f, answer]) => {
@@ -325,6 +332,7 @@ export class Machine {
         }
         if (!way.ends) return stop('the recording ends here');
         at = way.ends;
+        here = way.here ? evaluate(way.here, now) : undefined;
       }
     }
     return { stopped: 'too long', steps: most, pc: this.pc };

@@ -3,7 +3,7 @@ import globals from 'globals';
 
 export default [
   { files: ['interface/**', 'src/panel/**'], languageOptions: { globals: { ...globals.browser, ...globals.worker } } },
-  { ignores: ['data/', 'node_modules/', 'engine/'] },
+  { ignores: ['data/', 'node_modules/', 'engine/', 'bench/others/'] },
   js.configs.recommended,
   {
     languageOptions: { ecmaVersion: 'latest', sourceType: 'module', globals: globals.node },
