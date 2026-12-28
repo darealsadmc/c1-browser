@@ -234,8 +234,8 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] Function that packs the payload | M5 | 3 | JavaScript, C++ | From the request back over btoa, encryption and TextEncoder to the JSON.stringify that began it, each step checked by its value. Code that packs in its own way is only guessed at
 - [x] follow command | M5 | 1 | JavaScript | Agents get the same answers as the sidebar: where a reading went, what a request holds, what packed it and what changed since the last visit
 - [ ] Compare two watched sessions | M4 | 3 | JavaScript | What one site reads, sends and stores that another does not, or the same site on two days
-- [ ] Agent watches while you browse | M4 | 3 | JavaScript | An agent can read a session that is still running and ask only for what is new
-- [ ] Agent sees the browser you use | M4 | 2 | JavaScript | The MCP server finds the C1 that is open and reads its session while it is written: every tab, request, reading, script, message and cookie
+- [x] Agent watches while you browse | M4 | 3 | JavaScript | An agent can read a session that is still running and ask only for what is new
+- [x] Agent sees the browser you use | M4 | 2 | JavaScript | The MCP server finds the C1 that is open and reads its session while it is written: every tab, request, reading, script, message and cookie
 - [~] Agent controls the browser | M4 | 4 | C++, JavaScript | Tabs, navigation, reload, back, clicking, typing, scrolling, pictures, reading the page and running script in it, over a channel of C1's own instead of an open debugging port
 - [~] Agent uses every tool of C1 | M4 | 2 | JavaScript | Watch rules, stops, continue, keeping and opening recordings, notes, replay: whatever a person can press in the sidebar
 - [~] Rights for agents | M4 | 3 | C++, JavaScript | Off, read only, ask before acting, or act freely; set in C1, shown while an agent is connected, with one button that ends it
@@ -248,7 +248,9 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [ ] test command | M4 | 3 | JavaScript | Change an input in replay, state the expected result first, and get pass or fail
 - [ ] Checked claims | M4 | 4 | JavaScript | An agent's finding enters the notebook as a fact only after a replay test; until then it is marked as a suggestion
 - [ ] Shared session with an agent | M4 | 4 | TypeScript, JavaScript | You and the agent look at the same recording, and you see each step it takes
-- [ ] Secrets hidden in bodies and URLs | M2 | 3 | JavaScript | Today only cookie and login headers are hidden from an agent
+- [~] Secrets hidden in bodies and URLs | M2 | 3 | JavaScript | Cookies, login headers, passwords and card numbers are hidden from an agent, found by the names of their fields and then wherever the same value turns up. Not found: what a page encrypts, packs or names strangely
+- [ ] Sites an agent may read | M4 | 2 | JavaScript, C++ | Reading live shows every site that is open, also private ones; a list of sites to leave out, or to read only, set under Agents
+- [ ] Closed tabs in the recording | M2 | 1 | C++ | A record when a page is closed; today only the end of its whole process is known
 
 ## C1 interface
 
@@ -385,3 +387,4 @@ Each is one line: `- [state] Topic | the contradiction | the outcome`. State: `x
 - [x] Read a page by script or by its outline | A script in the page is flexible but can be noticed and fooled, and it also reads text that nobody sees | The accessibility outline: no script runs, hidden text is left out, and everything that can be used gets a number
 - [x] Hold replay answers in the page's own way or ours | Replacing V8's calls would be exact but slow for every page | The value is replaced after the call and before the page sees it; what does not fit gets the real value and is reported as a divergence
 - [?] Record every answer | Replay needs every answer, not the 1st, 2nd and 4th, which costs time and space on every page | Packed: about 30 ns for a repeated answer and 10 bytes for a new one, measured outside the browser. The cost on real pages decides whether it stays on by default
+- [x] Read everything or hide secrets | An agent should be able to read everything, but a login form in the open browser holds the person's password, and a model sends what it reads to its provider | Everything can be read, except passwords, card numbers, cookies and login headers. C1_SECRETS=1 shows those too, chosen by the person and not by the agent

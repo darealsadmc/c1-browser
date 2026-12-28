@@ -90,6 +90,10 @@ export class Site {
     const values = { end: args.length, arguments: [...args, ...results] };
     return this.add('WasmCall', { ...fields, name: Buffer.from(name), ...values, stack, ...more });
   }
+  // What a browser that is still open would have written by now.
+  get written() {
+    return this.#recording.bytes;
+  }
   end() {
     this.add('StreamEnd', {});
     if (this.#requests) this.add('StreamEnd', {}, NETWORK);

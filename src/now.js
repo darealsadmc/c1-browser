@@ -26,6 +26,13 @@ function pageRow(opened, page, items) {
   };
 }
 
+// Pages that somebody asked to stop. `process` is what it takes to let one go on.
+const stopsOf = (opened, items, limit) =>
+  limited(
+    items.map((i) => itemLine(opened, i, { process: i.pid })),
+    limit,
+  );
+
 export function browserNow(open, { limit = 20 }) {
   const { since, name, parts } = open.running();
   if (since === undefined) {
@@ -38,6 +45,7 @@ export function browserNow(open, { limit = 20 }) {
   if (!name) return { running: true, started, recording: false, note: 'It was started without its recorder.' };
   const opened = open(LIVE);
   const { session, live } = opened;
+  const still = session.items.filter((i) => i.kind === 'pause' && !i.over);
   const byPage = Map.groupBy(session.items.filter(isTheirs), (i) => i.page);
   const pages = opened.pages.toSorted((a, b) => b.since - a.since);
   return {
@@ -52,6 +60,7 @@ export function browserNow(open, { limit = 20 }) {
       limit,
       pages.length,
     ),
+    ...(still.length && { stops: stopsOf(opened, still, limit) }),
     note: 'Newest page first. A recording does not tell when a tab is closed; ended means that the process of the page is gone. Private windows are not recorded.',
     gaps: gapsOf(opened),
   };
@@ -143,6 +152,7 @@ function newsSince(opened, start, { page, limit = SHOWN }) {
       of('wasm').map((i) => itemLine(opened, i)),
       limit,
     ),
+    stops: stopsOf(opened, of('pause'), limit),
     ended_later: limited(
       later.map((i) => itemLine(opened, i)),
       limit,

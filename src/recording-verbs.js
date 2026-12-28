@@ -16,14 +16,14 @@ export function recordingVerbs(store, { str, int, flag, secret, open = opener(st
   return {
     browser: {
       about:
-        'The C1 browser that is open now: whether it runs and records, which pages were opened, how much each did, what failed, and what is missing. Start here when somebody is browsing.',
+        'The C1 browser that is open now: whether it runs and records, which pages were opened, how much each did, what failed, which stand still at a stop, and what is missing. Start here when somebody is browsing.',
       args: [],
       props: { limit: int('Maximum pages, default 20', 1, 200) },
       run: (o) => browserNow(open, o),
     },
     news: {
       about:
-        'What is new in the open browser since you asked last, or since an event: pages, code, requests by host, readings by kind, cookies, messages, and requests that ended meanwhile. Short; the event numbers lead on.',
+        'What is new in the open browser since you asked last, or since an event: pages, code, requests by host, readings by kind, cookies, messages, stops, and requests that ended meanwhile. Short; the event numbers lead on.',
       args: ['recording', 'since'],
       props: {
         recording: str(`${WHERE}. Default is live`),

@@ -10,6 +10,7 @@ import * as unsaved from './opened-answers.js';
 import { events, overview, pageOf, scripts, sensors, source, value, why } from './overview.js';
 import { recordingVerbs } from './recording-verbs.js';
 import { profileOf } from './running.js';
+import { Secrets } from './secrets.js';
 import { fromPage, render } from './untrusted.js';
 
 const J = JSON.stringify;
@@ -24,6 +25,7 @@ const refs = { type: 'array', items: { type: 'string' }, description: 'Evidence:
 // The harness itself. The REPL, the MCP server and later the browser's own panels all call these and add no behaviour.
 // `args` lists the positional order used by the REPL; `props` is a JSON Schema checked on every call.
 // `typed` is for models: everything a page wrote comes in marked objects, apart from our own words (untrusted.js).
+const CODE = new Set(['source', 'scripts', 'picture']); // Code is full of words such as "password" that hold no secret.
 export function harness(store, { mask = false, typed = false } = {}) {
   const secret = v => mask ? `<masked: ${String(v).length} chars; set C1_SECRETS=1 to show>` : v;
   const headers = json => fromPage('header', { ...Object.fromEntries(Object.entries(JSON.parse(json ?? '{}')).map(([k, v]) => [k, SECRET.test(k) ? secret(v) : v])) });
@@ -122,7 +124,7 @@ export function harness(store, { mask = false, typed = false } = {}) {
     events: {
       about: 'List single events of a watched session in order.',
       args: ['id', 'kind', 'text'],
-      props: { id: int('Instance id'), recording: RECORDING, kind: { type: 'string', enum: ['run', 'take', 'send', 'store', 'message', 'wasm'], description: 'run, take, send (to a server), store, message (between windows, frames and workers), or wasm (calls between JavaScript and WASM)' }, text: { ...str('Text in the event, its script or its address'), minLength: 1 }, page: int('Page number from overview'), after: int('Continue after this event', 0), limit: int('Maximum events, default 50', 1, 500) },
+      props: { id: int('Instance id'), recording: RECORDING, kind: { type: 'string', enum: ['run', 'take', 'send', 'store', 'message', 'wasm', 'pause'], description: 'run, take, send (to a server), store, message (between windows, frames and workers), wasm (calls between JavaScript and WASM), or pause (the page was asked to stop there; only in recordings that are not saved)' }, text: { ...str('Text in the event, its script or its address'), minLength: 1 }, page: int('Page number from overview'), after: int('Continue after this event', 0), limit: int('Maximum events, default 50', 1, 500) },
       run: either('id', o => events(store, o), unsaved.events),
     },
     why: {
@@ -236,10 +238,12 @@ export function harness(store, { mask = false, typed = false } = {}) {
         : store.all('SELECT * FROM notes WHERE target=? ORDER BY id', targetOf(target)).map(note),
     },
   };
+  const secrets = new Secrets();
   const call = async (name, input = {}) => {
     if (!Object.hasOwn(verbs, name)) throw new Error(`Unknown verb ${name}`);
     check(verbs[name], input);
-    return render(await verbs[name].run(input), typed);
+    const result = render(await verbs[name].run(input), typed);
+    return mask && !CODE.has(name) ? secrets.hide(result) : result;
   };
   return { verbs, call };
 }

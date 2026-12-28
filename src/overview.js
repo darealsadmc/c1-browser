@@ -13,7 +13,7 @@ const top = (list, n) => list.length > n ? [...list.slice(0, n), both(`${list.le
 
 export function said(i) {
   if (i.kind === 'wasm') return saidOf(i);
-  if (i.kind === 'pause') return `stood still at ${i.name}, because somebody asked for it`;
+  if (i.kind === 'pause') return `${i.over ? 'stood' : 'stands'} still at ${i.name}, because somebody asked for it (process ${i.pid})`;
   if (i.kind === 'run') return `ran ${i.count} ${i.count === 1 ? 'time' : 'times'}, ${i.ms.toFixed(1)} ms`;
   if (i.kind === 'take') return i.how?.startsWith('was') ? `${i.name} ${i.how}: ${i.value ?? '(value kept in the recording)'}` : i.how ? `${i.how} ${i.name}${i.args?.length ? `(${i.args.join(', ')})` : ''}${i.value !== undefined ? ` ${i.how === 'set' ? '' : '-> '}${i.value}` : ''}${i.count > 1 ? `, at least ${i.count} times` : ''}` : `read ${i.group}: ${i.name}`;
   if (i.kind === 'message') return i.how === 'sent' ? `sent a message with ${i.name}: ${i.value}` : `received a message from ${place(i.from.who) ?? i.from.url}: ${i.value}`;
@@ -28,7 +28,7 @@ const aboutWasm = i => ({
 });
 const about = i => {
   if (i.kind === 'wasm') return aboutWasm(i);
-  if (i.kind === 'pause') return { did: 'stood still', api: i.name, process: i.pid, note: 'Somebody asked the page to stop here' };
+  if (i.kind === 'pause') return { did: i.over ? 'stood still' : 'stands still', api: i.name, process: i.pid, note: 'Somebody asked the page to stop here' };
   const did = i.kind === 'run' ? 'ran' : i.kind === 'message' ? i.how === 'sent' ? 'sent a message' : 'received a message' : i.kind === 'send' ? 'sent a request' : i.kind === 'store' ? `cookie ${i.removes ? 'removed' : i.changed ? 'changed' : 'set'}` : i.how ?? 'read', listens = i.kind === 'take' && i.name.startsWith('listener for ');
   const data = i.kind === 'message' ? { value: i.value } : i.kind === 'send' ? { url: i.url } : i.kind === 'store' ? { name: i.name, domain: i.domain } : i.kind === 'take' ? { ...(listens && { event: i.name.slice(13) }), ...(i.args?.length && { arguments: i.args }), ...(i.value !== undefined && { value: i.value }) } : {};
   return { did, ...(i.kind === 'take' && { api: listens ? 'listener' : i.name, group: i.group }), ...(i.kind === 'message' && { api: i.name, ...(i.how !== 'sent' && { from: by(i.from.who ?? { url: i.from.url }) }) }), ...(i.kind === 'send' && { method: i.method, status: i.status, error: i.error, sent: i.sent ?? 0 }), ...(i.kind === 'store' && { by: i.by, ...((i.refused || i.stored !== undefined) && { outcome: i.refused ? 'refused' : i.stored ? 'stored' : 'not seen' }), ...(i.because && { refused_because: i.because }) }), ...(i.count > 1 && { count: i.count }), ...(i.ms !== undefined && { ms: Math.round(i.ms * 10) / 10 }), ...(Object.keys(data).length && { data: fromPage(i.kind === 'send' ? 'url' : 'value', data) }) };
@@ -190,7 +190,7 @@ export function why(store, id, secret = v => v) {
 }
 export function whyOf(x, { instance, pages, started }, secret) {
   return line(x, { event: x.event, instance, ms: x.at - started, page: pageNumber(pages, x.page), process: x.pid ?? null, ...(x.worker && { worker: x.worker }), ...(x.stack && { stack: x.stack.map(by) }),
-    ...(x.site && { site: x.site }), ...(x.request && { request: x.request }), ...(x.body && { body: secret(x.body) }), because: x.why.map(step) });
+    ...(x.site && { site: x.site }), ...(x.request && { request: x.request }), ...(x.vars && { variables: fromPage('value', { functions: x.vars }) }), ...(x.body && { body: secret(x.body) }), because: x.why.map(step) });
 }
 
 const isPrivate = x => x.kind === 'store' || x.group === 'Storage';
