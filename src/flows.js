@@ -16,6 +16,8 @@ const letters = text => text.toLowerCase().replace(/[^a-z]/g, '');
 const digits = text => /^-?\d+(\.\d+)?$/.test(text) && text.replace(/\D/g, '').length;
 // Would two places hold this by accident?
 export const isTelling = text => !EMPTY.has(text) && (digits(text) ? digits(text) >= 3 : text.length >= 5);
+// Too long to be the same by accident. A digest always is. Anything else is only probable, however well it fits.
+const isSure = (text, how) => !!how?.startsWith('as ') || (digits(text) ? digits(text) >= 8 : text.length >= 12);
 const sameName = (field, api) => {
   const [a, b] = [letters(field.split('.').at(-1)), letters(api.split('.').at(-1))];
   return a.length > 3 && (b.includes(a) || a.includes(b));
@@ -33,6 +35,13 @@ export function spelled(value) {
   return value;
 }
 
+// The single values in what was read. A flag says nothing about anybody.
+function partsOf({ value, kind }) {
+  if (value === undefined || value === null || value === '' || typeof value === 'boolean' || kind === 'boolean') return [];
+  if (kind === 'json') return leaves(value);
+  return [{ at: '', text: typeof value === 'object' ? spelled(value) : String(value) }];
+}
+
 // What one page has read so far.
 class Known {
   #values = new Map();
@@ -40,14 +49,18 @@ class Known {
   #digests = new Map();
   #undigested = [];
   #address;
+  full = false; // Later values were not kept.
   constructor(address) { this.#address = address; }
 
   add(item, raw) {
-    if (raw.value === undefined || raw.value === '' || typeof raw.value === 'boolean' || raw.kind === 'boolean') return;
+    const parts = partsOf(raw);
+    if (!parts.length) return;
     const isText = typeof raw.value === 'string';
-    const parts = raw.kind === 'json' ? leaves(raw.value) : [{ at: '', text: typeof raw.value === 'object' ? spelled(raw.value) : String(raw.value) }];
     for (const { at, text } of parts) {
-      if (this.#values.size > MOST_VALUES) return;
+      if (this.#values.size > MOST_VALUES) {
+        this.full = true;
+        return;
+      }
       // The page's own address is in nearly every request, whoever read it.
       if (this.#address.includes(text) || (text.includes('%') && leaves(text).some(l => this.#address.includes(l.text)))) continue;
       const from = { id: item.id, at: item.at, name: item.name, part: at };
@@ -68,7 +81,7 @@ class Known {
       for (const from of this.#values.get(text) ?? []) {
         if (from.at > before || (!how && !isTelling(text) && !sameName(field.at, from.part || from.name))) continue;
         const key = `${from.id} ${field.at}`;
-        if (!out.has(key)) out.set(key, { from: from.id, name: from.name, field: field.at, how: how ?? 'as it is' });
+        if (!out.has(key)) out.set(key, { from: from.id, name: from.name, field: field.at, how: how ?? 'as it is', sure: isSure(text, how), text });
       }
     };
     const all = fields.map(f => f.text).join('\n');
@@ -158,19 +171,33 @@ export class Flows {
   async of(id) {
     await this.#catchUp();
     const item = this.#session.items[id - 1];
+    const into = item.kind === 'take' ? this.#into(item) : [];
+    const holds = (this.#hits.get(id) ?? []).filter(h => h.from !== id && this.#session.items[h.from - 1].group !== PACKING);
+    return {
+      into: into.slice(0, 100), holds: holds.slice(0, 200).map(({ text, ...h }) => h), total: { into: into.length, holds: holds.length },
+      ...(this.#known.get(item.page)?.full && { full: true }), ...(item.kind === 'send' && item.sent && { packed: await this.#packed(item) }),
+    };
+  }
+  // A value read several times is remembered once, so what counts is the name and the value, not which of the readings it was.
+  #into(item) {
+    const raw = this.#session.raws.get(item.id);
+    const texts = new Set(raw && item.how !== 'set' ? partsOf(raw).map(p => p.text) : []);
     const into = [];
-    if (item.kind === 'take') for (const [to, hits] of this.#hits) for (const h of hits) if (h.from === id && to !== id) into.push({ to, field: h.field, how: h.how });
-    const holds = this.#hits.get(id) ?? [];
-    return { into: into.slice(0, 100), holds: holds.filter(h => h.from !== id && this.#session.items[h.from - 1].group !== PACKING).slice(0, 200), ...(item.kind === 'send' && item.sent && { packed: await this.#packed(item) }) };
+    for (const [to, hits] of this.#hits) {
+      const target = this.#session.items[to - 1];
+      if (to === item.id || target.page !== item.page || target.at + (target.took ?? 0) < item.at) continue;
+      for (const h of hits) if (h.name === item.name && texts.has(h.text)) into.push({ to, field: h.field, how: h.how, sure: h.sure });
+    }
+    return into;
   }
 
-  // What left the computer, by host.
-  async left(page) {
+  // What left the computer, by host. With `lonely` only what no page is known for.
+  async left(page, lonely = false) {
     await this.#catchUp();
     const hosts = new Map();
     for (const [id, hits] of this.#hits) {
       const item = this.#session.items[id - 1];
-      if (item.kind !== 'send' || (page && item.page !== page)) continue;
+      if (item.kind !== 'send' || (page && item.page !== page) || (lonely && item.page)) continue;
       const host = new URL(item.url, 'http://x').host;
       const row = hosts.get(host) ?? { host, names: new Set(), requests: new Set() };
       for (const h of hits) {
