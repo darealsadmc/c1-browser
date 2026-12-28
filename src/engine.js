@@ -60,6 +60,9 @@ export class EngineItems {
   #reader; #bad = []; #scripts = new Map(); #realms = new Map(); #functions = new Map(); #outside = new Map(); #asked = new Map(); #sampled = new Set(); #sent = new Map(); #early = new Map(); #undecided = []; #keep;
   // `keep` stores a script and returns its number in the store.
   constructor(keep = () => undefined, reader = new RecordingReader()) { this.#keep = keep; this.#reader = reader; }
+  seen = () => {}; // Hears every record before it is understood.
+  nextPart() { this.#reader.nextPart(); }
+  finish() { return [...this.#reader.finish(), ...this.#bad]; }
   cookies = new Set(); // Every cookie name a script has written so far.
   get problems() { return [...this.#reader.problems, ...this.#bad]; }
 
@@ -67,7 +70,7 @@ export class EngineItems {
   feed(bytes) {
     const out = new Map();
     // One record that cannot be understood must not take the others down with it.
-    for (const r of this.#reader.feed(bytes)) try { this.#one(r, out); } catch (e) { if (this.#bad.length < 100) this.#bad.push(`${r.kind} ${r.process}:${r.stream}:${r.sequence} was not understood: ${e.message}`); }
+    for (const r of this.#reader.feed(bytes)) try { this.seen(r); this.#one(r, out); } catch (e) { if (this.#bad.length < 100) this.#bad.push(`${r.kind} ${r.process}:${r.stream}:${r.sequence} was not understood: ${e.message}`); }
     this.#release(out, performance.now() - PATIENCE);
     return [...out.values()];
   }

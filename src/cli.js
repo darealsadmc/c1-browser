@@ -3,7 +3,10 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { Store } from './store.js';
-import { capture } from './capture.js';
+import fs from 'node:fs';
+import { capture, captureQuiet } from './capture.js';
+import { launchQuiet } from './browser.js';
+import { importRecording } from './import.js';
 import { diff, pick } from './diff.js';
 import { harness } from './verbs.js';
 import { startRepl } from './repl.js';
@@ -15,6 +18,10 @@ import { openSaved } from './screen.js';
 const HELP = `c1 - web reverse-engineering harness
 
   capture <url> [--n 3] [--label name] [--manual] [--headless] [--shields] [--arg=--flag ...]
+  capture <url> --quiet    the same without a debugging interface, so a page has nothing to notice
+  browse [url]             everyday browsing with its own profile; everything is recorded, the oldest goes first
+  recordings               what everyday browsing has recorded
+  import <recording>       turn one of them into a saved session
   live [url] [--no-open]   browse, and watch what every site runs, takes, sends and stores (saved)
   open <id>                a saved session on the same screen
   watch <url> [--seconds 15]   the same without a screen; prints an overview
@@ -42,9 +49,9 @@ const HELP = `c1 - web reverse-engineering harness
   --plain                  short sentences for a person; by default everything a page wrote is marked, so a model can tell it apart
   --data <dir>             store location (default: data beside this tool)`;
 const { values: o, positionals: [verb, ...rest] } = parseArgs({ allowPositionals: true, options: {
-  n: { type: 'string', default: '1' }, label: { type: 'string' }, manual: { type: 'boolean' }, 'no-open': { type: 'boolean' }, headless: { type: 'boolean' },
+  n: { type: 'string', default: '1' }, label: { type: 'string' }, manual: { type: 'boolean' }, quiet: { type: 'boolean' }, 'no-open': { type: 'boolean' }, headless: { type: 'boolean' },
   shields: { type: 'boolean' }, plain: { type: 'boolean' }, all: { type: 'boolean' }, seconds: { type: 'string', default: '15' }, ref: { type: 'string', multiple: true }, arg: { type: 'string', multiple: true }, data: { type: 'string' }, timeout: { type: 'string', default: '30000' } } });
-const verbs = { live: 0, open: 1, value: 1, source: 1, scripts: 1, page: 1, sensors: 1, watch: 1, overview: 1, events: 1, why: 1, capture: 1, ls: 0, show: 1, cat: 1, search: 1, diff: 1, replay: 1, note: 2, notebook: 0, repl: 0, mcp: 0 };
+const verbs = { browse: 0, recordings: 0, import: 1, live: 0, open: 1, value: 1, source: 1, scripts: 1, page: 1, sensors: 1, watch: 1, overview: 1, events: 1, why: 1, capture: 1, ls: 0, show: 1, cat: 1, search: 1, diff: 1, replay: 1, note: 2, notebook: 0, repl: 0, mcp: 0 };
 if (!Object.hasOwn(verbs, verb ?? '') || rest.length < verbs[verb]) { console.log(HELP); process.exit(verb ? 1 : 0); }
 
 const store = new Store(o.data ?? path.join(import.meta.dirname, '../data'));
@@ -59,7 +66,11 @@ async function repeat(run) {
   for (let i = 0; i < n; i++) console.log(line(store.instance(await run())));
 }
 try {
-  if (verb === 'capture') await repeat(() => capture(store, new URL(rest[0]).href, { ...opts, label: o.label ?? new URL(rest[0]).host }));
+  const folder = path.join(store.dir, 'recordings'), parts = () => { const all = new Map(); for (const f of fs.existsSync(folder) ? fs.readdirSync(folder).sort() : []) { const m = /^c1-(\d{8}-\d{6}-\d{3})-\d{5}\.c1rec$/.exec(f); if (m) all.set(m[1], [...all.get(m[1]) ?? [], path.join(folder, f)]); } return all; };
+  if (verb === 'browse') { const b = launchQuiet(rest[0] && new URL(rest[0]).href, { folder, profile: path.join(store.dir, 'profile'), args: o.arg }); console.log(`Recording to ${folder}\nClose the browser to stop.`); await b.closed; }
+  if (verb === 'recordings') for (const [name, files] of parts()) console.log(`${name}  ${Math.ceil(files.reduce((n, f) => n + fs.statSync(f).size, 0) / 1048576)} MB in ${files.length} part${files.length > 1 ? 's' : ''}`);
+  if (verb === 'import') { const files = parts().get(rest[0]) ?? (fs.existsSync(rest[0]) ? [rest[0]] : null); if (!files) throw new Error('No such recording'); console.log(line(store.instance(importRecording(store, files, { label: o.label ?? 'browsing' })))); }
+  if (verb === 'capture') await repeat(() => (o.quiet ? captureQuiet : capture)(store, new URL(rest[0]).href, { ...opts, label: o.label ?? new URL(rest[0]).host }));
   if (verb === 'replay') { const src = store.instance(Number(rest[0])); await repeat(() => capture(store, src.url, { ...opts, label: o.label ?? `replay-${src.id}`, replay: src })); }
   if (verb === 'note') { const n = await harness(store).call('note', { target: rest[0], text: rest[1], refs: o.ref ?? [] }); console.log(`note ${n.id} saved to ${n.target}`); }
   if (verb === 'notebook') for (const n of await harness(store).call('notebook', { target: rest[0] }))

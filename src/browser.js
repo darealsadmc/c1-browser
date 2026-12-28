@@ -18,6 +18,27 @@ export function findBrave() {
 
 const freePort = () => new Promise((ok, no) => { const s = net.createServer().once('error', no).listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)); }); });
 
+// A browser with no debugging interface at all: nothing can steer it, and there is nothing for a page to notice. All that is known comes
+// from the recorder. `folder` keeps recording into parts; `profile` is kept afterwards when it is named. It ends when its window is closed.
+export function launchQuiet(url, { record, folder, profile, shields = true, args = [] } = {}) {
+  const dir = profile ?? fs.mkdtempSync(path.join(os.tmpdir(), 'c1-profile-')), settings = path.join(dir, 'Default/Preferences');
+  if (!shields && !fs.existsSync(settings)) { fs.mkdirSync(path.join(dir, 'Default'), { recursive: true }); fs.writeFileSync(settings, JSON.stringify({ profile: { default_content_setting_values: { braveShields: 2, fingerprintingV2: 1 } } })); }
+  const proc = spawn(findBrave(), [`--user-data-dir=${dir}`, '--no-first-run', '--no-default-browser-check', ...(profile ? [] : ['--disable-background-networking', '--disable-component-update', '--disable-sync']),
+    ...(record ? [`--c1-record=${record}`] : []), ...(folder ? [`--c1-record-folder=${folder}`] : []), ...args, ...(url ? [url] : [])], { stdio: 'ignore' });
+  const closed = new Promise((ok, no) => { proc.once('error', no); proc.once('exit', ok); }).finally(async () => {
+    if (!profile) for (let i = 0; i < 20; i++) try { fs.rmSync(dir, { recursive: true, force: true }); return; } catch { await sleep(150); }
+  });
+  closed.catch(() => {});
+  return { closed, pid: proc.pid,
+    // Asks the window to close, as its cross does, so that the recording gets a proper end. Returns false if it had to be forced.
+    async close() {
+      if (proc.exitCode !== null) return true;
+      spawn('taskkill', ['/PID', String(proc.pid)], { stdio: 'ignore', windowsHide: true });
+      const polite = await Promise.race([closed.then(() => true), sleep(8000).then(() => false)]);
+      if (!polite) { proc.kill(); await closed; } return polite;
+    } };
+}
+
 // Always a throwaway profile: runs must not share state, and must never touch the user's own Brave profile.
 // `person`: somebody uses this browser by hand. Chromium sets navigator.webdriver when it is asked for any free debugging port, because
 // ChromeDriver does that; with a port that is named it does not. A browser that code drives keeps saying that it is automated.

@@ -1,4 +1,7 @@
-import { launch } from './browser.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { launch, launchQuiet } from './browser.js';
+import { importRecording } from './import.js';
 import { NETWORK, networkRecorder } from './network.js';
 import { pageText } from './pagetext.js';
 
@@ -93,6 +96,20 @@ export async function capture(store, url, opts = {}) {
     store.update('instances', instance, { ended: new Date().toISOString() });
   }
   return instance;
+}
+
+// The same without the debugging interface. The page is taken to be done when the recorder has had nothing new to write for a while.
+export async function captureQuiet(store, url, { label = '', idle = 2500, timeout = 30000, args = [], shields = false } = {}) {
+  const dir = fs.mkdtempSync(path.join(store.dir, 'quiet-')), record = path.join(dir, 'engine.c1rec'), size = () => { try { return fs.statSync(record).size; } catch { return 0; } };
+  try {
+    const browser = launchQuiet(url, { record, args, shields }), end = Date.now() + timeout; let last = 0, since = Date.now(), gone = false; browser.closed.then(() => { gone = true; }, () => { gone = true; });
+    while (!gone && Date.now() < end && !(last > 0 && Date.now() - since > idle)) { await sleep(100); const now = size(); if (now !== last) { last = now; since = Date.now(); } }
+    const late = Date.now() >= end, polite = await browser.close(); if (!size()) throw new Error('This browser has no recorder. Set C1_BROWSER to the C1 build.');
+    const id = importRecording(store, record, { label, url, config: { quiet: true, shields, args } });
+    if (late) store.insert('gaps', { instance: id, what: 'timeout', detail: `page still active after ${timeout}ms` });
+    if (!polite) store.insert('gaps', { instance: id, what: 'recording', detail: 'the browser had to be stopped, so the end may be cut' });
+    return id;
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
 function replayer(store, id) {
