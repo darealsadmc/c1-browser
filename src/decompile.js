@@ -37,8 +37,22 @@ function asBlocks(b, helper, places) {
     const calls = w.calls.map((f, n) => ({ to: names[done.length + n], f: named(f), kept: true }));
     const written = w.effects.map((e) => ({ to: named(e.to), f: named(e.f) }));
     const effects = inOrder(written, helper, places);
-    const { call, ...end } = w.end;
-    const body = [...calls, ...effects];
+    const { call, ...asked } = w.end;
+    // Where it goes and what it gives was worked out before the effects, so what they change is kept aside.
+    const early = [];
+    const keep = (f) => {
+      if (!effects.some((e) => places.mentions(f, e.to))) return f;
+      const known = early.find((s) => same(s.f, f));
+      if (known) return known.to;
+      early.push({ to: helper(), f });
+      return early.at(-1).to;
+    };
+    const kept = (e) => {
+      if (e.test) return { test: [e.test[0], keep(e.test[1]), e.test[2]], yes: kept(e.yes), no: kept(e.no) };
+      return e.returns ? { returns: e.isLeft ? e.returns : keep(named(e.returns)) } : e;
+    };
+    const end = kept(asked);
+    const body = [...calls, ...early, ...effects];
     if (call !== undefined) body.push({ to: ['unused'], f: ['run', call], fn: call, kept: true });
     return { ...end, body };
   };

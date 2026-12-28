@@ -329,8 +329,8 @@ function endOf(n, w, fill, functions, operands, outputs) {
   if (w.ends?.returns) {
     const f = fill(w.ends.returns);
     if (f[0] !== 'num' || f[1] !== undefined || !outputs.length) return { returns: f };
-    // It gives nothing back, but something it wrote was read afterwards.
-    return { returns: outputs.length === 1 ? outputs[0] : ['list', ...outputs] };
+    // It gives nothing back, but something it left in its memory was read afterwards.
+    return { returns: outputs.length === 1 ? outputs[0] : ['list', ...outputs], isLeft: true };
   }
   if (typeof w.ends === 'string') return { go: `${n.base}@${w.ends}` };
   if (!w.next) return { stop: 'the recording ends here' };
