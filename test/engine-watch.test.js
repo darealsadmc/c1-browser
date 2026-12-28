@@ -78,7 +78,7 @@ test('requests that start after the script is gone still name everybody who aske
   }, 1.5);
   const of = p => { const l = items.filter(i => i.kind === 'send' && new URL(i.url).pathname === p); assert.equal(l.length, 1, `${p}: ${JSON.stringify(l.map(i => i.url))}`); return l[0]; };
   assert.deepEqual(Object.fromEntries(Object.keys(WAYS).map(k => [k, (of(`/r/${k}`).stack ?? []).map(f => f.fn)])), Object.fromEntries(Object.keys(WAYS).map(k => [k, [`ask_${k}`, 'later']])));
-  const inner = of('/r/inner'); assert.match(inner.who.url, /\/r\/module$/); assert.equal(inner.who.line, 1); assert.ok(!of('/r/face').why.some(w => /HTML/.test(w.what ?? '')), 'a script asked, not the HTML');
+  const inner = of('/r/inner'); assert.match(inner.who.url, /\/r\/module$/); assert.equal(inner.who.line, 1); assert.doesNotMatch(of('/r/face').why[0].what, /HTML/, 'a script asked, not the HTML');
   for (const p of ['/h/frame', '/h/image', '/']) assert.ok(!of(p).stack?.length, `no script asked for ${p}`);
 });
 

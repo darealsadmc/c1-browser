@@ -32,3 +32,29 @@ test('a redirect is a hop of the same request, and an upload is kept apart from 
     rec('Request', 1, { url: 'http://a/b', process: 0 }), rec('Response', 1, { result: 200, flags: 1, headers: '' }), rec('Data', 1, { flags: 0, offset: 0, value: Buffer.from('down') }), rec('End', 1, { result: 0, total: 4, count: 2 })]);
   assert.deepEqual(r.hops.map(h => [h.url, h.status, h.cached]), [['http://a/', 302, false], ['http://a/b', 200, true]]); assert.equal(r.upload.bytes.toString(), 'up'); assert.equal(r.body.bytes.toString(), 'down');
 });
+
+const socket = (offset, type, flags, text) => ({ kind: 'SocketData', time: 1, fields: { task: 1, type, flags, offset, value: Buffer.from(text) } });
+const talk = middle => new Wire().feed([rec('Request', 1, { url: 'ws://a/', process: 5 }), ...middle, rec('End', 1, { result: 0, total: 6, count: 2, flags: 1000, reason: Buffer.from('bye') })])[0];
+
+test('a WebSocket is one request with whole messages in both directions', () => {
+  const r = talk([socket(0, 1, 3, 'hi'), socket(0, 1, 0, 'he'), socket(2, 0, 2, 'llo'), socket(5, 2, 2, 'x')]);
+  assert.deepEqual(r.socket.messages.map(m => [m.sent, m.opcode, m.bytes.toString(), m.whole]), [[true, 1, 'hi', true], [false, 1, 'hello', true], [false, 2, 'x', true]]);
+  assert.deepEqual([r.socket.whole, r.socket.closed], [true, { code: 1000, reason: 'bye' }]);
+});
+
+test('a lost piece of a WebSocket message is never passed off as a whole message', () => {
+  const cut = talk([socket(0, 1, 3, 'hi'), socket(2, 0, 2, 'llo'), socket(5, 2, 2, 'x')]);
+  assert.equal(cut.socket.whole, false);
+  assert.deepEqual(cut.socket.messages.map(m => m.whole), [true, false, true]);
+  assert.equal(talk([socket(0, 1, 3, 'hi')]).socket.whole, false, 'the end says that more was received');
+});
+
+test('WebTransport streams that run side by side are told apart, and one may stay open until the end', () => {
+  const on = (channel, offset, flags, text) => ({ ...socket(offset, 2, flags, text), fields: { ...socket(offset, 2, flags, text).fields, channel } });
+  const [r] = new Wire().feed([
+    rec('Request', 1, { url: 'https://a/', method: 'WebTransport' }), on(0, 0, 1, 'he'), on(4, 2, 1, 'x'), on(0, 3, 1, 'llo'), on(0, 6, 3, ''), socket(6, 2, 3, 'datagram'),
+    rec('End', 1, { result: 0, total: 0, count: 14, flags: 0, reason: Buffer.from('') })]);
+  assert.equal(r.method, 'WebTransport');
+  assert.deepEqual(r.socket.messages.map(m => [m.stream, m.bytes.toString(), m.whole]), [[0, 'hello', true], [undefined, 'datagram', true], [4, 'x', true]]);
+  assert.equal(r.socket.whole, true);
+});

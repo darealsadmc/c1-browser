@@ -1,4 +1,4 @@
-// Turns the browser's own trace into "who did what, and why". No page code is touched and the script debugger stays off.
+// For browsers without our recorder: turns Chromium's own trace into "who did what, and why". No page code is touched and the script debugger stays off.
 import fs from 'node:fs';
 import path from 'node:path';
 const NAMES = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'web-features.json'), 'utf8'));
@@ -18,19 +18,12 @@ const short = f => f && { url: f.url ?? '', line: f.lineNumber ?? 0, column: f.c
 const DEEPEST = 24;
 
 export class Activity {
-  #frames = new Map(); #threads = new Map(); #timers = new Map(); #messages = new Map(); #spans = [[], []];
+  #frames = new Map(); #threads = new Map(); #timers = new Map(); #messages = new Map();
   frame(id, page, pid) { this.#frames.set(id, { page, pid }); }
   pageOf(frame) { return this.#frames.get(frame)?.page; }
-  pageOfWorker(url) { for (const t of this.#threads.values()) if (t.worker === url) return t.page; }
-  // What was running on a page or worker at one moment, and why. The C++ recorder and the trace use the same clock.
-  whyAt(ms, page, worker) {
-    let best; for (const s of this.#spans.flat()) if (s.page === page && s.worker === worker && s.n.e.ts <= ms * 1000 && ms * 1000 <= s.n.end && !(best?.n.e.ts > s.n.e.ts)) best = s;
-    return best && this.#why({ parent: best.n });
-  }
 
   // One batch of trace events in, a list of activity out, in time order.
   read(events) {
-    const spans = []; this.#spans = [this.#spans[1], spans];
     const out = [], runs = new Map(), threads = Map.groupBy(events.filter(e => e.ts > 0), e => `${e.pid}:${e.tid}`);
     for (const e of events) {
       const d = e.args?.data;
@@ -52,7 +45,6 @@ export class Activity {
       const { e, thread } = n, d = e.args?.data ?? {}, state = this.#threads.get(thread) ?? {};
       const page = this.pageOf(d.frame) ?? this.#up(n, x => this.pageOf(x.e.args?.data?.frame)) ?? state.page, base = { at: e.ts / 1000, pid: e.pid, page, worker: state.worker };
       if (page && !state.worker) this.#threads.set(thread, { page });
-      if (e.ph === 'X' && AROUND.has(e.name)) spans.push({ n, page, worker: state.worker });
       if (e.name === 'TimerInstall') this.#timers.set(`${thread}:${d.timerId}`, [{ what: d.timeout ? `set a ${d.timeout} ms timer` : 'set a timer', who: short(d.stackTrace?.[0]) }, ...this.#why(n)].slice(0, DEEPEST));
       else if (e.name === 'SchedulePostMessage' && e.ph === 's') this.#messages.set(e.id, [{ what: state.worker ? 'the worker sent a message' : 'the page sent a message', who: this.#who(n) }, ...this.#why(n)].slice(0, DEEPEST));
       else if (e.name === 'SchedulePostMessage' && e.ph === 'f') { const h = this.#up(n, x => x.e.name === 'HandlePostMessage' && x); if (h) h.sender = this.#messages.get(e.id); }

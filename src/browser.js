@@ -18,13 +18,16 @@ export function findBrave() {
 
 const freePort = () => new Promise((ok, no) => { const s = net.createServer().once('error', no).listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)); }); });
 
+// C1 records every session for its sidebar unless told not to. A browser driven from here records what was asked for, or nothing.
+const quietly = (wanted, args) => (wanted.some(Boolean) || args.some(a => a.startsWith('--c1-')) ? [] : ['--c1-no-record']);
+
 // A browser with no debugging interface at all: nothing can steer it, and there is nothing for a page to notice. All that is known comes
 // from the recorder. `folder` keeps recording into parts; `profile` is kept afterwards when it is named. It ends when its window is closed.
 export function launchQuiet(url, { record, folder, profile, shields = true, args = [] } = {}) {
   const dir = profile ?? fs.mkdtempSync(path.join(os.tmpdir(), 'c1-profile-')), settings = path.join(dir, 'Default/Preferences');
   if (!shields && !fs.existsSync(settings)) { fs.mkdirSync(path.join(dir, 'Default'), { recursive: true }); fs.writeFileSync(settings, JSON.stringify({ profile: { default_content_setting_values: { braveShields: 2, fingerprintingV2: 1 } } })); }
   const proc = spawn(findBrave(), [`--user-data-dir=${dir}`, '--no-first-run', '--no-default-browser-check', ...(profile ? [] : ['--disable-background-networking', '--disable-component-update', '--disable-sync']),
-    ...(record ? [`--c1-record=${record}`] : []), ...(folder ? [`--c1-record-folder=${folder}`] : []), ...args, ...(url ? [url] : [])], { stdio: 'ignore' });
+    ...(record ? [`--c1-record=${record}`] : []), ...(folder ? [`--c1-record-folder=${folder}`] : []), ...quietly([record, folder], args), ...args, ...(url ? [url] : [])], { stdio: 'ignore' });
   const closed = new Promise((ok, no) => { proc.once('error', no); proc.once('exit', ok); }).finally(async () => {
     if (!profile) for (let i = 0; i < 20; i++) try { fs.rmSync(dir, { recursive: true, force: true }); return; } catch { await sleep(150); }
   });
@@ -56,7 +59,7 @@ export async function launch({ headless = false, args = [], shields = false, rec
   const proc = spawn(findBrave(), [
     `--user-data-dir=${dir}`, `--remote-debugging-port=${port}`, '--no-first-run', '--no-default-browser-check',
     '--disable-background-networking', '--disable-component-update', '--disable-sync',
-    ...(headless ? ['--headless=new'] : []), ...(record ? [`--c1-record=${record}`] : []), ...args, 'about:blank',
+    ...(headless ? ['--headless=new'] : []), ...(record ? [`--c1-record=${record}`] : []), ...quietly([record], args), ...args, 'about:blank',
   ], { stdio: 'ignore' });
   let spawnError;
   proc.on('error', e => { spawnError = e; });

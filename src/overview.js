@@ -1,8 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { separate } from './comments.js';
-import { recordAt, show } from './engine.js';
+import { isOurs } from './cause.js';
+import { show } from './engine.js';
+import { recordAt } from './record-at.js';
 import { both, fromPage } from './untrusted.js';
+import { DID, parted, readCall, saidOf } from './wasm.js';
 
 // Reads a saved live session back for an agent: short first, then one event at a time. Whatever is left out is counted.
 const place = w => w ? `${w.fn ? `${w.fn} ` : ''}${w.url || '(no address)'}:${w.line ?? 0}:${w.column ?? 0}` : null;
@@ -10,6 +13,7 @@ const host = u => { try { return new URL(u).host || u.slice(0, 60); } catch { re
 const top = (list, n) => list.length > n ? [...list.slice(0, n), both(`${list.length - n} more`, { more: `${list.length - n} more` })] : list;
 
 export function said(i) {
+  if (i.kind === 'wasm') return saidOf(i);
   if (i.kind === 'run') return `ran ${i.count} ${i.count === 1 ? 'time' : 'times'}, ${i.ms.toFixed(1)} ms`;
   if (i.kind === 'take') return i.how?.startsWith('was') ? `${i.name} ${i.how}: ${i.value ?? '(value kept in the recording)'}` : i.how ? `${i.how} ${i.name}${i.args?.length ? `(${i.args.join(', ')})` : ''}${i.value !== undefined ? ` ${i.how === 'set' ? '' : '-> '}${i.value}` : ''}${i.count > 1 ? `, at least ${i.count} times` : ''}` : `read ${i.group}: ${i.name}`;
   if (i.kind === 'message') return i.how === 'sent' ? `sent a message with ${i.name}: ${i.value}` : `received a message from ${place(i.from.who) ?? i.from.url}: ${i.value}`;
@@ -18,7 +22,12 @@ export function said(i) {
 }
 // For an agent: our words, and apart from them everything the page chose, such as names, addresses and values.
 const by = w => both(place(w), w ? fromPage('script', { ...(w.fn && { fn: w.fn }), url: w.url || '(no address)', line: w.line ?? 0, column: w.column ?? 0 }) : null);
+const aboutWasm = i => ({
+  did: DID[i.how], module: i.module, function: i.function, count: i.count, total: i.total, ...(i.threw && { threw: true }), ...(i.cut && { note: 'There were more arguments or results than are kept' }),
+  data: fromPage('value', { name: i.name, ...(i.args?.length && { arguments: i.args }), ...(i.value !== undefined && { value: i.value }), ...(i.memory && { memory: i.memory }) }),
+});
 const about = i => {
+  if (i.kind === 'wasm') return aboutWasm(i);
   const did = i.kind === 'run' ? 'ran' : i.kind === 'message' ? i.how === 'sent' ? 'sent a message' : 'received a message' : i.kind === 'send' ? 'sent a request' : i.kind === 'store' ? `cookie ${i.removes ? 'removed' : i.changed ? 'changed' : 'set'}` : i.how ?? 'read', listens = i.kind === 'take' && i.name.startsWith('listener for ');
   const data = i.kind === 'message' ? { value: i.value } : i.kind === 'send' ? { url: i.url } : i.kind === 'store' ? { name: i.name, domain: i.domain } : i.kind === 'take' ? { ...(listens && { event: i.name.slice(13) }), ...(i.args?.length && { arguments: i.args }), ...(i.value !== undefined && { value: i.value }) } : {};
   return { did, ...(i.kind === 'take' && { api: listens ? 'listener' : i.name, group: i.group }), ...(i.kind === 'message' && { api: i.name, ...(i.how !== 'sent' && { from: by(i.from.who ?? { url: i.from.url }) }) }), ...(i.kind === 'send' && { method: i.method, status: i.status, error: i.error, sent: i.sent ?? 0 }), ...(i.kind === 'store' && { by: i.by, ...((i.refused || i.stored !== undefined) && { outcome: i.refused ? 'refused' : i.stored ? 'stored' : 'not seen' }), ...(i.because && { refused_because: i.because }) }), ...(i.count > 1 && { count: i.count }), ...(i.ms !== undefined && { ms: Math.round(i.ms * 10) / 10 }), ...(Object.keys(data).length && { data: fromPage(i.kind === 'send' ? 'url' : 'value', data) }) };
@@ -29,7 +38,10 @@ const API = String.raw`(?:new )?[A-Z]\w*(?:\.[\w$]+)*(?: constructor)?`, OUR_STE
 const step = w => {
   if (w.gap) return { unknown: w.gap };
   const event = /^the "([^]*)" event fired$/.exec(w.what)?.[1], heard = /^a script added a listener for ([^]*)$/.exec(w.what)?.[1], ran = w.who && w.what === `${w.who.fn} ran`;
-  const [what, data] = event !== undefined ? ['an event fired', { event }] : heard !== undefined ? ['a script added a listener', { event: heard }] : ran ? ['this function ran'] : OUR_STEPS.test(w.what) ? [w.what] : ['something else', { text: w.what }];
+  // The browser's own names for these, but console.createTask() lets a page add one.
+  const task = /^the browser (called the page back|got to it) \(([^]*)\)$/.exec(w.what);
+  const wasm = !ran && parted(w.what);
+  const [what, data] = wasm ? [wasm.did, { name: wasm.name }] : task ? [`the browser ${task[1]}`, { for: task[2] }] : event !== undefined ? ['an event fired', { event }] : heard !== undefined ? ['a script added a listener', { event: heard }] : ran ? ['this function ran'] : isOurs(w.what) || OUR_STEPS.test(w.what) ? [w.what] : ['something else', { text: w.what }];
   return both({ what: w.what, who: place(w.who) }, { what, ...(data && { data: fromPage('value', data) }), ...(w.who && { who: by(w.who) }) });
 };
 const load = r => ({ event: r.id, ...JSON.parse(r.data) });
@@ -134,6 +146,8 @@ export function overview(store, id) {
       sends: top([...hosts.values()].sort((a, b) => b.sent - a.sent || b.requests - a.requests), 12),
       messages: top([...Map.groupBy(of('message'), m => m.how === 'sent' ? `sent by ${place(m.who)}` : `received in ${m.worker ?? m.url} from ${place(m.from.who) ?? m.from.url}`)].map(([k, l]) => both(`${l.length} ${k} (event ${l[0].event})`, { count: l.length, did: l[0].how === 'sent' ? 'sent' : 'received', who: l[0].how === 'sent' ? by(l[0].who) : by(l[0].from.who ?? { url: l[0].from.url }), event: l[0].event })), 12),
       stores: top([...Map.groupBy(of('store'), c => `${c.name}|${c.by}|${place(c.who)}`).values()].map(([c, ...more]) => both(`${c.name} by a ${c.by}${c.who ? `, ${place(c.who)}` : ''} (event ${c.event}${more.length ? ` and ${more.length} later` : ''})`, { data: fromPage('value', { name: c.name }), by: c.by, ...(c.who && { who: by(c.who) }), event: c.event, ...(more.length && { later: more.length }) })), 12),
+      // Totals only grow, so the last event of a function has the right one.
+      ...(of('wasm').length && { wasm_calls: top([...Map.groupBy(of('wasm'), c => `${c.mark?.slice(0, 2)}|${c.module}|${c.function}|${c.how}`).values()].map(l => ({ first: l[0], total: Math.max(...l.map(c => c.total)), later: l.length - 1 })).sort((a, b) => b.total - a.total).map(({ first: c, total, later }) => both(`${DID[c.how]}: ${c.name}, ${total} ${total === 1 ? 'time' : 'times'} (event ${c.event}${later ? ` and ${later} later` : ''})`, { did: DID[c.how], module: c.module, function: c.function, total, data: fromPage('value', { name: c.name }), event: c.event, ...(later && { later }) })), 12) }),
     };
   };
   return {
@@ -172,6 +186,7 @@ export function value(store, { event, argument, offset = 0, length = 8000 }, sec
   if (!fs.existsSync(file)) throw new Error(`The recording of instance ${r.instance} is not there; it is saved when the session ends`);
   const f = recordAt(file, x.mark)?.fields;
   if (!f) throw new Error(`Event ${event} was not found in the recording`);
+  if (x.kind === 'wasm') { const { name, module, args, value: result, threw, memory } = readCall(f); return { event, module, ...(threw && { threw }), data: fromPage('value', { name, arguments: args, value: result, memory }) }; }
   const given = f.arguments ?? [], a = argument === undefined ? { value: f.value, kind: f.valueKind } : given[argument - 1];
   if (!a) throw new Error(`Event ${event} has ${given.length} arguments`);
   const out = { event, what: both(x.api ?? x.name, x.api ?? (x.name.startsWith('listener for ') ? 'listener' : x.name)), of: argument === undefined ? 'value' : `argument ${argument}`, ...(a.kind && { type: a.kind }) }, hide = isPrivate(x) ? secret : v => v;

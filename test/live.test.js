@@ -28,11 +28,13 @@ test('the live view shows what a page takes, sends, stores and runs, and why', a
     const [read, collect, reply, mine, theirs, framed] = all(), said = i => i.why.map(w => w.what ?? `GAP ${w.gap}`);
     assert.equal(read.group, 'Browser and device');
     if (view.recorder) { assert.match(read.value, /^\d+$/); assert.deepEqual([read.who.url, read.who.line, read.page], [`${home}/a.js`, 1, collect.page]); } else assert.equal(read.who.fn, 'later');
-    assert.deepEqual(said(read), [...(view.recorder ? ['a script read Navigator.hardwareConcurrency', 'called from'] : []), 'later ran', 'a timer went off', 'set a 300 ms timer', 'onLoad ran', 'the "load" event fired']);
+    if (view.recorder) assert.deepEqual(said(read), ['a script read Navigator.hardwareConcurrency', 'called from', 'a timer went off', 'set the timer, first for 300 ms', 'the "load" event fired']);
+    else assert.deepEqual(said(read), ['later ran', 'a timer went off', 'set a 300 ms timer', 'onLoad ran', 'the "load" event fired']);
     assert.ok(find(i => i.kind === 'take' && i.group === 'Canvas'));
     assert.equal(collect.method, 'POST'); assert.match(collect.body, /^device=\d+$/); assert.equal(collect.who.line, 2); assert.equal(collect.status, 200);
     // The chain crosses from the page into the worker and back.
-    assert.deepEqual(said(reply), ['gotReply ran', 'a message arrived', 'the worker sent a message', 'work ran', 'a message arrived', 'the page sent a message', 'later ran', 'a timer went off', 'set a 300 ms timer', 'onLoad ran', 'the "load" event fired']);
+    if (view.recorder) assert.deepEqual(said(reply), ['the "message" event fired', 'a message arrived', 'sent the message', 'the "message" event fired', 'a message arrived', 'sent the message', 'a timer went off', 'set the timer, first for 300 ms', 'the "load" event fired']);
+    else assert.deepEqual(said(reply), ['gotReply ran', 'a message arrived', 'the worker sent a message', 'work ran', 'a message arrived', 'the page sent a message', 'later ran', 'a timer went off', 'set a 300 ms timer', 'onLoad ran', 'the "load" event fired']);
     assert.equal(mine.by, 'script'); assert.equal(theirs.by, 'server'); assert.equal(theirs.url, `${home}/collect`);
     assert.ok(find(i => i.kind === 'run' && i.worker === `${home}/w.js`)); const [p] = [...view.pages.values()].filter(x => x.url === `${home}/`);
     if (view.recorder) { assert.equal(mine.page, p.id); assert.deepEqual([mine.who.url, mine.who.line], [`${home}/a.js`, 2]); assert.equal(view.items.filter(i => i.kind === 'store' && i.name === 'mine').length, 1); }
@@ -46,7 +48,7 @@ test('the live view shows what a page takes, sends, stores and runs, and why', a
     const { call } = harness(store, { mask: true }), o = await call('overview', { id: view.instance }), shop = o.pages.find(x => x.url === `${home}/`);
     assert.ok(o.complete); assert.equal(o.events, view.items.length); assert.ok(/^Navigator\.?[hH]ardwareConcurrency/.test(shop.takes['Browser and device'][0]));
     assert.ok(shop.runs.some(r => r.what?.startsWith('later '))); assert.ok(shop.sends.some(h => h.host === new URL(home).host && h.sent > 0)); assert.ok((view.recorder ? shop : o.unknown_page).stores.some(s => s.startsWith('mine by a script'))); // without our recorder the page is unknown
-    assert.ok(o.gaps.some(g => g.what === 'blind time'));
+    assert.equal(o.gaps.some(g => g.what === 'blind time'), !view.recorder, 'our recorder has no blind time');
     const { events: [sent], total } = await call('events', { id: view.instance, kind: 'send', text: '/collect' }), w = await call('why', { event: sent.event });
     assert.equal(total, 1); assert.match(sent.who, /^later http/); assert.match(w.what, /-> 200/); assert.match(w.body, /^<masked/);
     assert.deepEqual(w.because.map(b => b.what ?? b.unknown), said(collect));

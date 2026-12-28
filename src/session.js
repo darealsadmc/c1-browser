@@ -1,0 +1,323 @@
+// Everything a recording says, as one growing list of what each page did. Feed it the bytes as they are written; it returns what is new
+// or changed. The C1 page inside the browser runs on this, without Node and without a debugging connection.
+import { Buffer } from './platform.js';
+import { EngineItems } from './engine.js';
+import { Flows } from './flows.js';
+import { Peers } from './peers.js';
+import { md5 } from './digests.js';
+import { summary } from './visits.js';
+import { Wire } from './wire.js';
+
+const MOVE_TIME = 5000; // Between a script asking for a new document and the network hearing of it, in milliseconds.
+const BODY_ROOM = 200 << 20;
+const RAW_ROOM = 60 << 20;
+const TYPES = {
+  document: 'page', iframe: 'page', frame: 'page', script: 'script', worker: 'script', sharedworker: 'script', serviceworker: 'script',
+  style: 'style', image: 'image', font: 'font', audio: 'media', video: 'media', empty: 'data',
+};
+
+const header = (list, name) => list?.find(([k]) => k.toLowerCase() === name)?.[1];
+const headerLines = text => (text ?? '').split('\n').filter(Boolean).map(l => {
+  const i = l.indexOf(': ');
+  return [l.slice(0, i), l.slice(i + 2)];
+});
+const plain = url => (url ?? '').split('#')[0];
+const named = f => ({ ...f, fn: f.fn || (f.range ? '(no name)' : '(top level)') });
+const isOwn = url => /^(chrome|devtools|brave):/.test(url ?? '');
+
+export class Session {
+  items = [];
+  pages = new Map(); // By frame number of the outermost frame
+  scripts = [];
+  bodies = new Map(); // By item id
+  raws = new Map(); // What was read, whole, by item id
+  #rawSize = 0;
+  #light;
+  #pauses = new Map();
+  #flows = new Flows(this);
+  #engine = new EngineItems(s => this.#keepScript(s));
+  #wire = new Wire();
+  #peers = new Peers();
+  #peerItems = new Map();
+  #changed = new Set();
+  #sends = new Map(); // By request number of the network service
+  #byRequest = new Map();
+  #askers = new Map();
+  #moves = [];
+  #lonely = []; // Requests of the browser process that no page is known for yet
+  #tops = new Map();
+  #processPages = new Map();
+  #workerPages = new Map();
+  #doubts = [];
+  #clock = null;
+  #bodySize = 0;
+
+  // `light` keeps no bodies, values or code: enough to notice that something happened.
+  constructor({ light = false } = {}) {
+    this.#light = light;
+    this.#engine.seen = r => this.#record(r);
+  }
+
+  get problems() { return this.#engine.problems; }
+  nextPart() { this.#engine.nextPart(); }
+
+  // Returns the items that are new or changed, oldest first.
+  feed(bytes) {
+    const doubts = this.#doubts.splice(0);
+    for (const i of this.#engine.feed(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length))) this.#item(i);
+    for (const [item, i] of doubts) this.#change(item, { why: item.kind === 'send' ? this.#whyAsked(i, item.stack) : this.#engine.told(i).why });
+    const out = [...this.#changed].sort((a, b) => a.id - b.id);
+    this.#changed.clear();
+    return out;
+  }
+
+  #at(ms) { return Math.round((ms + (this.#clock ?? 0)) * 10) / 10; }
+  #add(item) {
+    item.id = this.items.push(item);
+    this.#changed.add(item);
+    return item;
+  }
+  #change(item, more) {
+    Object.assign(item, more);
+    this.#changed.add(item);
+  }
+  #pageOf(frame, process) {
+    if (frame) return this.#tops.get(frame) ?? frame;
+    const all = this.#processPages.get(process);
+    return all?.size === 1 ? [...all][0] : undefined;
+  }
+
+  #record(r) {
+    const f = r.fields;
+    if (r.kind === 'PartBegin') this.#clock ??= f.value - r.time / 1e6;
+    else if (r.kind === 'RealmBegin' && f.frame) this.#realm(r.process, f, r.time / 1e6);
+    else if (r.kind === 'RingEnd') this.#gone(r.process);
+    else if (r.kind.startsWith('Network') || r.kind === 'SocketData') this.#network(r);
+  }
+
+  #realm(process, f, at) {
+    const top = f.top ?? f.frame;
+    this.#tops.set(f.frame, top);
+    if (isOwn(f.url)) return;
+    this.#processPages.set(process, (this.#processPages.get(process) ?? new Set()).add(top));
+    if (f.frame === top && /^(https?|file):/.test(f.url)) {
+      // Isolated worlds of extensions come later and are not a new visit.
+      const known = this.pages.get(top);
+      this.pages.set(top, { id: top, url: f.url, process, since: f.world && known ? known.since : this.#at(at) });
+    }
+    // The document of a frame is asked for before the frame can say anything.
+    const born = this.#lonely.findIndex(({ item, begun }) => plain(item.url) === plain(f.url) && at >= begun && at < begun + 30000);
+    if (born >= 0) this.#change(this.#lonely.splice(born, 1)[0].item, { page: top, own: undefined });
+  }
+
+  #network(r) {
+    const f = r.fields;
+    const ms = r.time / 1e6;
+    let item = this.#sends.get(f.task);
+    if (r.kind === 'NetworkRequest' && f.url !== undefined) {
+      const before = item;
+      if (before) this.#change(before, { redirected: f.url });
+      const socket = /^wss?:/.test(f.url) || f.method === 'WebTransport';
+      item = this.#add({
+        kind: 'send', at: this.#at(ms), method: f.method ?? (socket ? 'WebSocket' : 'GET'), url: f.url, sent: 0, received: 0, stack: [], page: before?.page,
+        ...(f.process && { pid: f.process }),
+        why: before ? [{ what: 'the server redirected here', who: { url: before.url } }] : [{ gap: 'no script asked: the HTML, the browser or the person did' }],
+      });
+      this.#sends.set(f.task, item);
+      if (f.request !== undefined) this.#byRequest.set(f.request, item);
+      if (!before) this.#findAsker(item, f, ms, socket);
+    } else if (item && r.kind === 'NetworkRequest') {
+      const sentHeaders = headerLines(f.headers);
+      const type = TYPES[header(sentHeaders, 'sec-fetch-dest')];
+      this.#change(item, { ...(!item.wanted && !['WebSocket', 'WebTransport'].includes(item.method) && { method: f.method }), sentHeaders, type, own: type || item.page || item.stack.length ? undefined : item.own });
+    } else if (item && r.kind === 'NetworkResponse' && f.encoding === undefined) {
+      this.#change(item, { status: f.result, cached: !!f.flags || undefined, headers: headerLines(f.headers) });
+    } else if (item && r.kind === 'NetworkData' && f.flags) item.sent += f.value.length;
+    else if (item && r.kind === 'SocketData') {
+      this.#change(item, f.flags & 1 ? { sent: item.sent + f.value.length } : { received: item.received + f.value.length });
+    }
+    for (const done of this.#wire.feed([r])) this.#finished(done, this.#at(ms));
+  }
+
+  #findAsker(item, f, ms, socket) {
+    const key = `${f.process}:${f.request}`;
+    let asker = this.#askers.get(key);
+    this.#askers.delete(key);
+    if (!asker) {
+      const near = m => plain(m.address) === plain(f.url) && Math.abs(m.time - ms) < MOVE_TIME;
+      if (socket) {
+        // The network service does not know which page process a WebTransport connection is for.
+        const from = f.method === 'WebTransport' ? ':webtransport ' : `${f.process}:`;
+        const found = [...this.#askers].find(([k, m]) => k.includes(from) && near(m));
+        if (found) { this.#askers.delete(found[0]); asker = found[1]; }
+      } else if (!f.process) {
+        const n = this.#moves.findIndex(near);
+        if (n >= 0) asker = this.#moves.splice(n, 1)[0];
+      }
+    }
+    if (asker) { this.#asked(item, asker); return; }
+    if (f.process || socket) { item.page = this.#pageOf(undefined, f.process); item.wanted = socket ? plain(f.url) : undefined; return; }
+    // The browser asks for documents, but also for itself: updates, lists, its start page.
+    item.own = true;
+    this.#lonely.push({ item, begun: ms });
+    if (this.#lonely.length > 200) this.#lonely.shift();
+  }
+
+  #asked(item, i) {
+    const stack = i.stack.map(named);
+    this.#change(item, {
+      own: undefined, wanted: undefined, page: this.#pageOf(i.target ?? i.frame, i.mark[0]) ?? this.#workerPages.get(i.worker), pid: i.mark[0], ...(i.worker && { worker: i.worker }), ...(i.world && { world: i.world }),
+      ...(stack.length && { stack, who: stack[0], why: this.#whyAsked(i, stack) }),
+    });
+    this.#doubt(item, i);
+  }
+  #whyAsked(i, stack) {
+    return [...stack.map((who, n) => ({ what: n ? 'called from' : 'a script asked for it', who })), ...this.#engine.why(i)];
+  }
+  // The sender of a message can be a process whose records arrive a moment later. Such a chain is looked at once more.
+  #doubt(item, i) { if (item.why.some(w => /^who sent/.test(w.gap ?? ''))) this.#doubts.push([item, i]); }
+
+  #finished({ task, id, body, upload, error, socket }, at) {
+    const item = this.#sends.get(task);
+    this.#sends.delete(task);
+    if (!item) return;
+    this.#change(item, {
+      done: true, took: Math.max(0, at - item.at), received: socket ? item.received : body.bytes.length,
+      ...(error && { error: `net error ${error}` }), ...(socket && { closed: socket.closed, messages: socket.messages.length }),
+      ...(!socket && !body.whole && { cut: true }),
+    });
+    if (id !== undefined) setTimeout(() => this.#byRequest.delete(id), 60000).unref?.();
+    this.#keepBody(item.id, { body: body.bytes, packed: body.packed, upload: upload.bytes, messages: socket?.messages });
+  }
+  // The oldest bodies go first. The recording still has them.
+  #keepBody(id, all) {
+    if (this.#light) return;
+    const size = all.body.length + all.upload.length + (all.messages ?? []).reduce((n, m) => n + m.bytes.length, 0);
+    if (!size) return;
+    this.#bodySize += size - (this.bodies.get(id)?.size ?? 0);
+    this.bodies.set(id, { ...all, size });
+    for (const [old, b] of this.bodies) {
+      if (this.#bodySize <= BODY_ROOM || old === id) break;
+      this.bodies.delete(old);
+      this.#bodySize -= b.size;
+    }
+  }
+
+  #keepScript(s) {
+    this.scripts.push({ id: this.scripts.length, url: s.url, kind: s.kind, source: this.#light ? undefined : s.source, line: s.line, column: s.column, page: this.#pageOf(s.frame, s.mark[0]), at: this.#at(s.time) });
+    return this.scripts.length - 1;
+  }
+
+  #item(i) {
+    if (isOwn(i.url) && i.kind !== 'send') return;
+    if (i.kind === 'request') { this.#request(i); return; }
+    if (i.kind === 'peer') { this.#peer(i); return; }
+    if (i.kind === 'pause') { this.#pause(i); return; }
+    const { frame, time } = i;
+    if (i.by === 'server') {
+      const r = this.#byRequest.get(i.request);
+      const { name, domain, size, removes, count, stored, refused, because, httpOnly } = i;
+      this.#add({ kind: 'store', by: 'server', at: this.#at(time), page: r?.page, from: r?.url, name, domain, size, removes, count, stored, refused, because, httpOnly, stack: [], why: r ? [{ what: 'a server sent it with its answer', who: { url: r.url } }] : [] });
+      return;
+    }
+    const stack = i.kind === 'run' ? [i.who] : i.stack.map(named);
+    const told = this.#engine.told(i);
+    const item = this.#add({ at: this.#at(time), page: this.#pageOf(frame, i.mark[0]) ?? this.#workerPages.get(i.worker), pid: i.mark[0], ...told, stack });
+    this.#keepRaw(item.id, i.raw);
+    this.#doubt(item, i);
+  }
+
+  // The oldest values go first, like bodies.
+  #keepRaw(id, raw) {
+    if (this.#light || !raw) return;
+    const sizeOf = r => [r.value, ...(r.args ?? [])].reduce((n, v) => n + (v?.length ?? 8), 0);
+    this.raws.set(id, raw);
+    this.#rawSize += sizeOf(raw);
+    for (const [old, r] of this.raws) {
+      if (this.#rawSize <= RAW_ROOM || old === id) break;
+      this.raws.delete(old);
+      this.#rawSize -= sizeOf(r);
+    }
+  }
+
+  // A page that stands still because somebody asked for it.
+  #pause(i) {
+    if (i.over) {
+      const item = this.#pauses.get(i.key);
+      this.#pauses.delete(i.key);
+      if (item) this.#change(item, { over: true });
+      return;
+    }
+    const stack = i.stack.map(named);
+    this.#pauses.set(i.key, this.#add({
+      kind: 'pause', at: this.#at(i.time), page: this.#pageOf(i.frame, i.mark[0]) ?? this.#workerPages.get(i.worker), pid: i.mark[0], name: i.name, vars: i.vars, stack, who: stack[0], why: this.#whyAsked(i, stack),
+    }));
+  }
+  #gone(process) {
+    for (const [key, item] of this.#pauses) {
+      if (item.pid !== process) continue;
+      this.#pauses.delete(key);
+      this.#change(item, { over: true });
+    }
+  }
+
+  // Where a value went, or what a request holds; see flows.js.
+  flows(id) { return this.#flows.of(id); }
+  left(page) { return this.#flows.left(page); }
+  // What this visit to a page did, to compare it with another one.
+  visit(page) {
+    const { since, url } = this.pages.get(page);
+    // The request for the page itself begins a little before the page does.
+    const mine = this.items.filter(i => i.page === page && i.at >= since - MOVE_TIME && !i.own);
+    const scripts = this.scripts.filter(s => s.page === page && s.at >= since && s.kind === 'url' && typeof s.source === 'string');
+    return { url, since, summary: summary(mine.filter(i => i.at >= since || i.kind === 'send'), scripts.map(s => [s.url, s.digest ??= md5(new TextEncoder().encode(s.source)).slice(0, 12)]), since) };
+  }
+
+  #peer(i) {
+    const { item, messages, key, isNew } = this.#peers.add(i);
+    if (isNew) {
+      const stack = i.stack.map(named);
+      const page = this.#pageOf(i.frame, i.mark[0]) ?? this.#workerPages.get(i.worker);
+      this.#peerItems.set(key, this.#add({ at: this.#at(i.time), page, pid: i.mark[0], ...item, stack, ...(stack.length && { who: stack[0] }), why: this.#whyAsked(i, stack) }));
+    }
+    const shown = this.#peerItems.get(key);
+    this.#change(shown, item);
+    this.#keepBody(shown.id, { body: Buffer.alloc(0), upload: Buffer.alloc(0), messages });
+  }
+
+  #request(i) {
+    if (i.request === undefined) {
+      const lonely = this.#lonely.findIndex(l => plain(l.item.url) === plain(i.address) && Math.abs(l.begun - i.time) < MOVE_TIME);
+      this.#workerPages.set(i.address, this.#pageOf(i.frame, i.mark[0]));
+      if (lonely >= 0) this.#asked(this.#lonely.splice(lonely, 1)[0].item, i);
+      else if (this.#moves.push(i) > 200) this.#moves.shift();
+      return;
+    }
+    const known = this.#byRequest.get(i.request);
+    if (known) { this.#asked(known, i); return; }
+    const socket = /^(wss?:|webtransport )/.test(`${i.request?.startsWith?.('webtransport ') ? i.request : i.address}`) && this.items.slice(-500).find(x => x.wanted === plain(i.address) && (x.pid === i.mark[0] || x.method === 'WebTransport'));
+    if (socket) { this.#asked(socket, i); return; }
+    this.#askers.set(`${i.mark[0]}:${i.request}`, i);
+    // Answers from a page's own memory never reach the network, so their askers wait for nothing.
+    if (this.#askers.size > 2000) this.#askers.delete(this.#askers.keys().next().value);
+  }
+
+  // The code around one caller: the function it is in when that is known, and the exact place.
+  code({ script, line, column, range }) {
+    const s = this.scripts[script];
+    if (!s) return { error: 'This script was not recorded: it was loaded before the recording began.' };
+    if (typeof s.source !== 'string') return { error: 'This is WebAssembly; it has no text.' };
+    let at = 0;
+    for (let n = line - (s.line ?? 0); n > 1; n--) {
+      const next = s.source.indexOf('\n', at);
+      if (next < 0) break;
+      at = next + 1;
+    }
+    const place = Math.min(s.source.length, at + Math.max(0, column - 1));
+    const around = 1500;
+    const [from, to] = range ?? [Math.max(0, place - around), Math.min(s.source.length, place + around)];
+    const start = Math.max(from, place - 20000);
+    const end = Math.min(to, place + 20000);
+    return { url: s.url, kind: s.kind, exact: !!range, whole: start === from && end === to, before: s.source.slice(Math.max(0, start - 200), start), text: s.source.slice(start, end), after: s.source.slice(end, end + 200), at: place - start };
+  }
+}

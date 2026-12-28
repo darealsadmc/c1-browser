@@ -1,7 +1,7 @@
 // The live activity map: what each site runs, takes, sends and stores, as it happens.
 //
-// What scripts read and which cookies they write comes from the C++ recorder in our own build. Until more hooks are in, the rest is fed by Chromium's own trace log and its network and process reports. The trace
-// can only be read by stopping it for a moment, so there are short blind spots; how long they are is measured and shown.
+// What scripts do, and why, comes from the C++ recorder in our own build, which misses nothing in between. Another browser has only
+// Chromium's own trace log, which can only be read by stopping it for a moment: its short blind spots are measured and shown.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,6 +12,8 @@ import { NETWORK, networkRecorder } from './network.js';
 import { codeOf } from './overview.js';
 import { pageText } from './pagetext.js';
 import { serveScreen } from './screen.js';
+import { Peers } from './peers.js';
+import { Wire } from './wire.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms)), KEEP = 20000, BODY = 4000;
 const HTML = 'the HTML asked for it';
@@ -20,7 +22,7 @@ const cookieKey = c => `${c.domain}|${c.path}|${c.name}`;
 export async function live(url, { headless = false, shields = true, every = 1000, args = [], store, label, person = false } = {}) {
   const scratch = fs.mkdtempSync(path.join(store?.dir ?? os.tmpdir(), 'live-')), record = path.join(scratch, 'engine.c1rec');
   const browser = await launch({ headless, shields, args, record, person }).catch(e => { fs.rmSync(scratch, { recursive: true, force: true }); throw e; }), { cdp } = browser, activity = new Activity(), items = [], watchers = new Set();
-  const pages = new Map(), sessions = new Map(), workers = new Map(), requests = new Map(), setByServer = new Map(), cookies = new Map(), problems = new Map();
+  const pages = new Map(), sessions = new Map(), workers = new Map(), requests = new Map(), setByServer = new Map(), cookies = new Map(), problems = new Map(), workerPages = new Map();
   let next = 1, stopped = false, processes = [], lastCpu = new Map(), blind = 0, watched = 0, clock = null;
   const tell = (type, data) => { for (const w of watchers) w(type, data); };
   const problem = (what, e) => { const text = `${what}: ${e?.message ?? e}`; if (stopped) return; problems.set(text, (problems.get(text) ?? 0) + 1); tell('problems', [...problems]); };
@@ -42,6 +44,7 @@ export async function live(url, { headless = false, shields = true, every = 1000
     if (t.type === 'service_worker' || t.type === 'shared_worker') workers.set(s, t.url);
     if (t.type === 'iframe') inner.set(s, { frame: t.targetId, parent: from, page: inner.get(from)?.page ?? from });
     sessions.set(s, t.type === 'page' ? t.targetId : activity.pageOf(t.parentFrameId ?? t.targetId) ?? t.parentFrameId);
+    if (t.type === 'worker') workerPages.set(t.url, sessions.get(s));
     if (t.type === 'page') { activity.frame(t.targetId, t.targetId); page(t.targetId, { url: t.url, title: t.title }); }
     const send = (m, p) => cdp.send(m, p, s);
     // The order is kept, so everything is on before the target starts. Waiting for the answers first would hang a service worker:
@@ -52,8 +55,19 @@ export async function live(url, { headless = false, shields = true, every = 1000
     if (t.type === 'page') { ready.set(t.targetId, s); opened.get(t.targetId)?.(s); }
   }
   const pending = new Set(), track = (what, p) => { const q = p.catch(e => problem(what, String(e.message).replace(/^request \d+: /, ''))).finally(() => pending.delete(q)); pending.add(q); };
-  const network = store && networkRecorder({ store, instance, cdp, targetOf: s => sessions.get(s) ?? null, track, lost: (id, why) => { const r = requests.get(id); if (r) change(r, { lost: why }); } });
+  const network = store && networkRecorder({ store, instance, cdp, recorded: id => !!browser.recording && !elsewhere.has(id) && /^https?:/.test(requests.get(id)?.url), targetOf: s => sessions.get(s) ?? null, track, lost: (id, why) => { const r = requests.get(id); if (r) change(r, { lost: why }); } });
   const opened = new Map(), ready = new Map();
+  // Answers from the memory of a page process or from a service worker never pass the network service, where our recorder sits.
+  const elsewhere = new Set(), wire = new Wire(), peers = new Peers(), channels = new Map(), answers = new Map();
+  function keepAnswers(finished) {
+    for (const r of finished) if (r.id !== undefined && !r.socket) answers.set(r.id, r);
+    for (const [id, { body, ended }] of answers) {
+      const row = requests.get(id)?.request; if (row === undefined) continue;
+      answers.delete(id); if (body.bytes.length) store.update('requests', row, { resp_body: store.put(body.bytes) });
+      if (!body.whole) store.insert('gaps', { instance, what: 'response-body', detail: `request ${row}: ${ended ? 'part of the answer was lost' : 'still running when the session ended'}` });
+      if (body.packed) store.insert('gaps', { instance, what: 'response-body', detail: `request ${row}: still packed as ${body.packed}` });
+    }
+  }
   // The text of a page is read at the end, when nothing is measured any more: on a large page it is a pause the page could notice. A
   // person ends a session by closing the window, which is too late, so there it is also read once after loading.
   const inner = new Map();
@@ -81,14 +95,15 @@ export async function live(url, { headless = false, shields = true, every = 1000
         sent: body?.length ?? 0, body: body?.subarray(0, BODY).toString('utf8'), who: top && { url: top.url, line: top.lineNumber + 1, column: top.columnNumber + 1, fn: top.functionName || '(top level)' },
         why: old ? [{ what: 'the server redirected here', who: { url: old.url } }] : p.initiator.type === 'parser' ? [{ what: HTML, who: { url: p.initiator.url ?? p.documentURL, line: (p.initiator.lineNumber ?? 0) + 1, fn: '' } }] : [] }));
       if (!old) { starts.push({ id: p.requestId, key: placeKey(p.frameId, q.url), at: p.timestamp * 1000 }); if (starts.length > 500) starts.shift(); pair(); }
-      if (!old && askers.has(p.requestId)) asked(p.requestId, askers.get(p.requestId));
+      if (!old && askers.has(p.requestId)) asked(p.requestId, ...askers.get(p.requestId));
       const early = causes.get(p.requestId); if (early) explain(early);
     },
-    'Network.responseReceived': p => { const r = requests.get(p.requestId); if (r) change(r, { status: p.response.status, address: p.response.remoteIPAddress }); },
+    'Network.requestServedFromCache': p => { elsewhere.add(p.requestId); },
+    'Network.responseReceived': p => { if (p.response.fromServiceWorker) elsewhere.add(p.requestId); const r = requests.get(p.requestId); if (r) change(r, { status: p.response.status, address: p.response.remoteIPAddress }); },
     'Network.responseReceivedExtraInfo': p => { for (const [k, v] of Object.entries(p.headers)) if (k.toLowerCase() === 'set-cookie') for (const line of v.split('\n')) setByServer.set(line.split('=')[0].trim(), p.requestId); },
     'Network.loadingFinished': p => { const r = requests.get(p.requestId); if (r) change(r, { received: p.encodedDataLength }); },
     'Network.loadingFailed': p => { const r = requests.get(p.requestId); if (r) change(r, { error: p.blockedReason ?? p.errorText }); },
-    'Network.webSocketCreated': (p, s) => { requests.set(p.requestId, add({ kind: 'send', at: Date.now(), page: sessions.get(s), method: 'WebSocket', url: p.url, sent: 0, received: 0, why: [] })); if (askers.has(p.requestId)) asked(p.requestId, askers.get(p.requestId)); },
+    'Network.webSocketCreated': (p, s) => { requests.set(p.requestId, add({ kind: 'send', at: Date.now(), page: sessions.get(s), method: 'WebSocket', url: p.url, sent: 0, received: 0, why: [] })); if (askers.has(p.requestId)) asked(p.requestId, ...askers.get(p.requestId)); },
     'Network.webSocketFrameSent': p => { const r = requests.get(p.requestId); if (r) change(r, { sent: r.sent + p.response.payloadData.length, body: p.response.payloadData.slice(0, BODY) }); },
     'Network.webSocketFrameReceived': p => { const r = requests.get(p.requestId); if (r) change(r, { received: r.received + p.response.payloadData.length }); },
     'Tracing.dataCollected': p => { for (const e of p.value) batch.push(e); },
@@ -100,36 +115,52 @@ export async function live(url, { headless = false, shields = true, every = 1000
   const causes = new Map();
   // Our recorder sees every request start, with all callers; the network report knows only the last function. Both use the same id.
   const askers = new Map();
-  function asked(id, stack) {
-    const r = requests.get(id); if (!r) { askers.set(id, stack); return; }
-    askers.delete(id); if (stack.length) change(r, { who: named(stack[0]), stack: stack.map(named), exact: true, ...(!r.redirected && { why: r.why.filter(w => w.what !== HTML) }) });
+  function asked(id, i) {
+    const r = requests.get(id); if (!r) { askers.set(id, [i]); return; }
+    const { stack } = i, pid = i.mark[0]; askers.delete(id); 
+    change(r, stack.length ? { pid, who: named(stack[0]), stack: stack.map(named), exact: true, ...(!r.redirected && { why: engine.why(i) }) } : { pid });
+    if (stack.length && !r.redirected) doubt(r, i);
   }
+  // The sender of a message can be a process whose records arrive a moment later. Such a chain is looked at once more.
+  const doubts = [], doubt = (item, i) => { if (item.why.some(w => /^who sent/.test(w.gap ?? ''))) doubts.push([item, i]); };
   // New documents and worker scripts are asked for by the browser process under an id the page process does not know. They are joined by
   // frame and address, and by time when the same address is opened again.
   const placeKey = (frame, url) => `${frame ?? ''}|${url.split('#')[0]}`, starts = [], unpaired = [];
-  function sentTo(i, stack, at) { unpaired.push({ key: placeKey(i.target, i.address), stack, at }); if (unpaired.length > 500) unpaired.shift(); pair(); }
+  function sentTo(i, at) { unpaired.push({ key: placeKey(i.target, i.address), i, at }); if (unpaired.length > 500) unpaired.shift(); pair(); }
   function pair() {
     for (const u of [...unpaired]) {
       const s = starts.filter(s => s.key === u.key && s.at > u.at - 50 && s.at < u.at + 5000).sort((a, b) => a.at - b.at)[0]; if (!s) continue;
-      unpaired.splice(unpaired.indexOf(u), 1); starts.splice(starts.indexOf(s), 1); asked(s.id, u.stack);
+      unpaired.splice(unpaired.indexOf(u), 1); starts.splice(starts.indexOf(s), 1); asked(s.id, u.i);
     }
   }
   const named = f => ({ ...f, fn: f.fn || (f.range ? '(no name)' : '(top level)') });
   function explain(c) { const r = requests.get(c.request); if (!r) { causes.set(c.request, c); return; } causes.delete(c.request); change(r, { ...(!r.exact && { who: c.who ?? r.who, stack: c.stack }), why: c.why.length ? c.why : r.why, worker: c.worker ?? r.worker, pid: c.pid, page: r.page ?? c.page }); }
 
-  const engine = browser.recording ? new EngineItems(store && (s => store.insert('scripts', { instance, target: (s.frame ? activity.pageOf(s.frame) : activity.pageOfWorker(s.worker)) ?? null, url: s.url, kind: s.kind,
+  const engine = browser.recording ? new EngineItems(store && (s => store.insert('scripts', { instance, target: (s.frame ? activity.pageOf(s.frame) : workerPages.get(s.worker)) ?? null, url: s.url, kind: s.kind,
     hash: store.put(Buffer.isBuffer(s.source) ? s.source : Buffer.from(s.source)), stack: s.stack.length ? JSON.stringify(s.stack) : null, line: s.line, col: s.column, world: s.world, failed: s.failed ? 1 : null }))) : null, unexplained = new Map(); let readTo = 0;
+  if (engine) engine.seen = r => { const { kind, process, fields: f } = r; if (store) finished.push(...wire.feed([r])); if (kind === 'RealmBegin' && f.frame && !activity.pageOf(f.frame)) activity.frame(f.frame, f.top ?? f.frame, process); };
+  const finished = [];
   function readRecorder() {
     const fd = fs.openSync(record), size = fs.fstatSync(fd).size, piece = Buffer.alloc(size - readTo);
     try { fs.readSync(fd, piece, 0, piece.length, readTo); } finally { fs.closeSync(fd); }
-    readTo = size;
-    for (const { frame, deeper, stack, time, ...i } of [...engine.feed(piece), ...(stopped ? engine.rest() : [])]) {
-      if (i.kind === 'request') { if (i.request !== undefined) asked(i.request, stack); else sentTo(i, stack, time); continue; }
-      if (i.by === 'server') { const r = requests.get(i.request); add({ at: clock === null ? Date.now() : wall(time), ...i, page: r?.page, worker: r?.worker, request: r?.request, why: [] }); continue; }
-      const did = i.kind === 'message' ? (i.how === 'sent' ? `a script sent a message with ${i.name}` : 'a message arrived') : i.kind === 'store' ? `a script used ${i.api}` : i.how.startsWith('was') ? `${i.name} ${i.how}; a script had asked` : `a script ${i.how} ${i.name}`, page = frame ? activity.pageOf(frame) : activity.pageOfWorker(i.worker);
-      add({ at: clock === null ? Date.now() : wall(time), page, ...i, why: [{ what: did, who: i.who }, ...(i.from ? [{ what: 'sent by', who: i.from.who ?? { url: i.from.url } }] : []), ...stack.slice(1).map(who => ({ what: 'called from', who })), ...(deeper ? [{ gap: 'more callers than are kept' }] : []),
-        ...activity.whyAt(time, page, i.worker) ?? [{ gap: 'what started this code was not seen: the trace was not watching, or the code was still running' }]] });
+    readTo = size; const again = doubts.splice(0);
+    for (const i of [...engine.feed(piece), ...(stopped ? engine.rest() : [])]) {
+      const { frame, time } = i;
+      if (i.kind === 'request') { if (i.request !== undefined) asked(i.request, i); else sentTo(i, time); continue; }
+      if (i.kind === 'peer') { talked(i); continue; }
+      if (i.kind === 'pause') continue; // Only the C1 page can stop a page, and shows it itself.
+      if (i.by === 'server') { delete i.time; delete i.stack; delete i.deeper; const r = requests.get(i.request); add({ at: clock === null ? Date.now() : wall(time), ...i, page: r?.page, worker: r?.worker, request: r?.request, why: [] }); continue; }
+      const item = add({ at: clock === null ? Date.now() : wall(time), page: frame ? activity.pageOf(frame) : workerPages.get(i.worker), pid: i.mark[0], ...engine.told(i) }); doubt(item, i);
     }
+    if (store) keepAnswers([...finished.splice(0), ...(stopped ? wire.rest() : [])]);
+    for (const [item, i] of again) change(item, { why: item.kind === 'send' ? engine.why(i) : engine.told(i).why });
+  }
+  // WebRTC is only in our own recording; the debugging interface has no word for it.
+  function talked(i) {
+    const { item, messages, key, isNew } = peers.add(i), stack = i.stack.map(named), m = messages.at(-1);
+    if (isNew) channels.set(key, add({ at: clock === null ? Date.now() : wall(i.time), page: i.frame ? activity.pageOf(i.frame) : workerPages.get(i.worker), pid: i.mark[0], ...item, stack, ...(stack.length && { who: stack[0], exact: true }), why: engine.why(i) }));
+    else change(channels.get(key), item);
+    store?.insert('frames', { instance, url: item.url, direction: m.sent ? 'sent' : 'received', opcode: m.opcode, body: store.put(m.bytes) });
   }
   async function readCookies() {
     // The recorder's file runs up to 50 ms behind, so a change nobody has explained gets one more round before it is shown.
@@ -150,6 +181,15 @@ export async function live(url, { headless = false, shields = true, every = 1000
   }
   const start = () => cdp.send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { recordMode: 'recordAsMuchAsPossible', includedCategories: CATEGORIES, excludedCategories: ['*'] } });
   let closing = false, hurry = () => {}, unread = 0;
+  // With our own recorder there is nothing to stop: its file is read while it grows.
+  async function follow() {
+    while (!stopped) {
+      if (!closing) await Promise.race([sleep(every), new Promise(r => { hurry = r; }), cdp.closed]);
+      const last = closing; if (stopped) break;
+      try { await Promise.all([readCookies(), readProcesses(every / 1000)]); save(); if (!store) unsaved.clear(); } catch (e) { if (stopped || last) break; problem('live reading', e); await sleep(500); }
+      if (last) break;
+    }
+  }
   async function loop() {
     // Stopping to read takes longer on a busy computer. Watching at least four times as long as that keeps the blind share small.
     let began = performance.now(), took = 0;
@@ -161,7 +201,7 @@ export async function live(url, { headless = false, shields = true, every = 1000
         await cdp.send('Tracing.end'); await Promise.race([done, cdp.closed]); if (stopped) break;
         const events = batch.splice(0); if (!last) await start();
         const again = performance.now(); took = again - ended; watched += ended - began; if (!last) blind += took; began = again; unread = 0;
-        for (const i of activity.read(events)) { i.at = wall(i.at); if (i.kind === 'cause') explain(i); else if (i.kind !== 'take' || !engine) add(i); }
+        for (const i of activity.read(events)) { i.at = wall(i.at); if (i.kind === 'cause') explain(i); else add(i); }
         await Promise.all([readCookies(), readProcesses((again - ended + every) / 1000)]);
         tell('blind', blind / (blind + watched)); if (store) save(); else unsaved.clear();
         if (last) break;
@@ -169,7 +209,7 @@ export async function live(url, { headless = false, shields = true, every = 1000
     }
   }
   try {
-    await start();
+    if (!engine) await start();
     await cdp.send('Target.setDiscoverTargets', { discover: true });
     await cdp.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
     if (url) {
@@ -179,7 +219,7 @@ export async function live(url, { headless = false, shields = true, every = 1000
       cdp.send('Page.navigate', { url }, s).then(r => { if (r.errorText) problem('the page did not load', r.errorText); }, e => problem('the page did not load', e));
     }
   } catch (e) { stopped = true; await browser.close(); throw e; }
-  const looping = loop();
+  const looping = engine ? follow() : loop();
 
   const screen = await serveScreen(() => ({ product: browser.product, pages: [...pages.values()], items, processes, problems: [...problems], blind: blind / (blind + watched || 1) }), watchers, store && ((id, n) => codeOf(store, instance, items.find(i => i.id === id), n)));
   let ending;
@@ -196,7 +236,7 @@ export async function live(url, { headless = false, shields = true, every = 1000
     if (engine) { fs.mkdirSync(path.join(store.dir, 'recordings'), { recursive: true }); fs.renameSync(record, path.join(store.dir, 'recordings', `${instance}.c1rec`)); }
     fs.rmSync(scratch, { recursive: true, force: true });
     save();
-    if (blind) store.insert('gaps', { instance, what: 'blind time', detail: `${(blind / (blind + watched) * 100).toFixed(1)}% of the time was not watched, in short breaks${engine ? '. This only affects what ran and why: reads and script cookies were recorded throughout' : ''}` });
+    if (blind) store.insert('gaps', { instance, what: 'blind time', detail: `${(blind / (blind + watched) * 100).toFixed(1)}% of the time was not watched, in short breaks` });
     for (const [what, n] of problems) store.insert('gaps', { instance, what: 'problem', detail: n > 1 ? `${what} (${n} times)` : what });
     store.update('instances', instance, { ended: new Date().toISOString() });
   };

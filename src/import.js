@@ -1,6 +1,7 @@
 // Turns files of the C++ recorder into a saved session, the same kind `live` saves, without any help from the debugging interface.
 import fs from 'node:fs';
 import { EngineItems } from './engine.js';
+import { Peers } from './peers.js';
 import { Wire } from './wire.js';
 
 const J = JSON.stringify, PIECE = 8 << 20, BODY = 4000;
@@ -9,6 +10,12 @@ const header = (list, name) => list?.find(([k]) => k.toLowerCase() === name)?.[1
 const headers = list => { const o = {}; for (const [k, v] of list ?? []) o[k] = k in o ? `${o[k]}\n${v}` : v; return o; };
 const plain = url => url.split('#')[0];
 const named = f => ({ ...f, fn: f.fn || (f.range ? '(no name)' : '(top level)') });
+
+// What went through a WebSocket, in the shape of a request.
+function talk({ messages, closed }) {
+  const of = sent => messages.filter(m => m.sent === sent), size = l => l.reduce((n, m) => n + m.bytes.length, 0), last = of(true).at(-1);
+  return { sent: size(of(true)), received: size(of(false)), messages: messages.length, ...(last?.opcode === 1 && { body: last.bytes.subarray(0, BODY).toString('utf8') }), ...(closed && { closed }) };
+}
 
 export function importRecording(store, files, { label = 'recorded', url, config = {} } = {}) {
   files = [files].flat();
@@ -45,28 +52,44 @@ export function importRecording(store, files, { label = 'recorded', url, config 
     if (!r.hops.length) continue;
     const begun = r.hops[0].at / 1e6, last = r.hops.at(-1), dest = header(r.hops.find(h => h.sent)?.sent, 'sec-fetch-dest');
     let asker = r.id !== undefined ? askers.get(`${r.process}:${r.id}`) : undefined;
+    const socket = r.socket ?? (/^wss?:/.test(last.url) || r.method === 'WebTransport' ? { messages: [], whole: true } : undefined);
+    // A socket's number in the page is not known to the network service, so it is found by its address.
+    if (socket) { const found = [...askers].find(([k, a]) => (r.method ? k.includes(':webtransport ') : k.startsWith(`${r.process}:`)) && a.address === r.hops[0].url && Math.abs(a.time - begun) < 5000); if (found) { asker = found[1]; askers.delete(found[0]); } }
     if (!asker) { const k = moves.findIndex(m => plain(m.address) === plain(r.hops[0].url) && Math.abs(m.time - begun) < 5000); if (k >= 0) asker = moves.splice(k, 1)[0]; }
     const born = documents.find(d => d.url === plain(last.url) && d.at >= begun && d.at < begun + 30000);
     const page = asker ? pageOf(asker.target ?? asker.frame, asker.mark[0]) : r.process ? only(r.process) : born?.page, stack = (asker?.stack ?? []).map(named), own = !r.process && !asker && !born && !TYPES[dest];
     r.hops.forEach((h, n) => {
-      const end = n === r.hops.length - 1, got = headers(h.got), method = h.method ?? 'GET', type = header(h.sent, 'access-control-request-method') ? 'Preflight' : TYPES[dest] ?? (own ? 'Browser' : 'Other');
+      const end = n === r.hops.length - 1, got = headers(h.got), method = r.method ?? (socket ? 'WebSocket' : h.method ?? 'GET'), type = socket ? r.method ?? 'WebSocket' : header(h.sent, 'access-control-request-method') ? 'Preflight' : TYPES[dest] ?? (own ? 'Browser' : 'Other');
       const row = store.insert('requests', { instance, target: own ? 'browser' : page ?? null, url: h.url, method, type, req_headers: J(headers(h.sent)), initiator: J({ type: stack.length ? 'script' : 'other' }), status: h.status ?? null, mime: header(h.got, 'content-type')?.split(';')[0] ?? null, resp_headers: J(got),
         ...(!n && r.upload.bytes.length && { req_body: store.put(r.upload.bytes) }), ...(end && r.body.bytes.length && { resp_body: store.put(r.body.bytes) }), ...(end && r.error && { error: `net error ${r.error}` }) });
       if (!n && !r.upload.whole) store.insert('gaps', { instance, what: 'upload', detail: `request ${row}: part of what was sent was lost` });
-      if (end && !r.body.whole) store.insert('gaps', { instance, what: 'response-body', detail: `request ${row}: ${r.ended ? 'part of the answer was lost' : 'still running when the recording ended'}` });
+      if (end && socket) {
+        for (const m of socket.messages) store.insert('frames', { instance, url: h.url, direction: m.sent ? 'sent' : 'received', opcode: m.opcode, body: store.put(m.bytes) });
+        if (!socket.whole) store.insert('gaps', { instance, what: 'socket', detail: `request ${row}: part of its messages was lost` });
+      } else if (end && !r.body.whole) store.insert('gaps', { instance, what: 'response-body', detail: `request ${row}: ${r.ended ? 'part of the answer was lost' : 'still running when the recording ended'}` });
       if (end && r.body.packed) store.insert('gaps', { instance, what: 'response-body', detail: `request ${row}: still packed as ${r.body.packed}` });
       if (own) return; // The browser asked for itself. Kept as a request, but no page did it.
       const item = { kind: 'send', at: wall(h.at / 1e6), page, request: row, method, url: h.url, type, status: h.status, cached: h.cached || undefined, sent: n ? 0 : r.upload.bytes.length, ...(!n && r.upload.bytes.length && { body: r.upload.bytes.subarray(0, BODY).toString('utf8') }), received: end ? r.body.bytes.length : 0, ...(end && r.error && { error: `net error ${r.error}` }),
-        ...(stack.length && { who: stack[0], stack, exact: true }), why: n ? [{ what: 'the server redirected here', who: { url: r.hops[n - 1].url } }] : stack.length ? [] : [{ gap: 'no script asked: the HTML, the browser or the person did' }] };
+        ...(socket && talk(socket)), ...(stack.length && { who: stack[0], stack, exact: true }), why: n ? [{ what: 'the server redirected here', who: { url: r.hops[n - 1].url } }] : stack.length ? engine.why(asker) : [{ gap: 'no script asked: the HTML, the browser or the person did' }] };
       if (!page) item.why.push({ gap: 'the page is not known: nothing ran in this frame' });
       events.push(item); if (!n && r.id !== undefined) byRequest.set(`${r.id}`, item);
     });
   }
-  for (const { frame, deeper, stack, time, ...i } of items) {
-    if (i.kind === 'request') continue;
-    if (i.by === 'server') { const r = byRequest.get(`${i.request}`); events.push({ at: wall(time), ...i, page: r?.page, request: r?.request, why: [] }); continue; }
-    const did = i.kind === 'message' ? (i.how === 'sent' ? `a script sent a message with ${i.name}` : 'a message arrived') : i.kind === 'store' ? `a script used ${i.api}` : i.how.startsWith('was') ? `${i.name} ${i.how}; a script had asked` : `a script ${i.how} ${i.name}`;
-    events.push({ at: wall(time), page: pageOf(frame, i.mark[0]), ...i, why: [{ what: did, who: i.who }, ...(i.from ? [{ what: 'sent by', who: i.from.who ?? { url: i.from.url } }] : []), ...stack.slice(1).map(who => ({ what: 'called from', who })), ...(deeper ? [{ gap: 'more callers than are kept' }] : []), { gap: 'what started this code is only known to a watched session' }] });
+  const peers = new Peers(), channels = new Map();
+  for (const i of items) if (i.kind === 'peer') {
+    const { item, messages, key, isNew } = peers.add(i), stack = i.stack.map(named);
+    if (isNew) channels.set(key, { at: wall(i.time), page: pageOf(i.frame, i.mark[0]), stack, ...(stack.length && { who: stack[0] }), why: engine.why(i) });
+    Object.assign(channels.get(key), { item });
+    const m = messages.at(-1);
+    store.insert('frames', { instance, url: item.url, direction: m.sent ? 'sent' : 'received', opcode: m.opcode, body: store.put(m.bytes) });
+    if (!m.whole) store.insert('gaps', { instance, what: 'socket', detail: `${item.url}: only the first ${m.bytes.length} of ${m.size} bytes of a message were kept` });
+  }
+  for (const { item, ...rest } of channels.values()) events.push({ ...rest, ...item });
+  for (const i of items) {
+    if (['request', 'peer', 'pause'].includes(i.kind)) continue;
+    const { frame, time } = i;
+    if (i.by === 'server') { const r = byRequest.get(`${i.request}`); const { stack, deeper, ...rest } = i; delete rest.time; events.push({ at: wall(time), ...rest, page: r?.page, request: r?.request, why: [] }); continue; }
+    events.push({ at: wall(time), page: pageOf(frame, i.mark[0]), ...engine.told(i) });
   }
   events.sort((a, b) => a.at - b.at).forEach((e, n) => { e.id = n + 1; });
   store.saveEvents(instance, events);

@@ -89,7 +89,7 @@ export function harness(store, { mask = false, typed = false } = {}) {
     events: {
       about: 'List single events of a watched session in order.',
       args: ['id', 'kind', 'text'], need: ['id'],
-      props: { id: int('Instance id'), kind: { type: 'string', enum: ['run', 'take', 'send', 'store', 'message'], description: 'run, take, send (to a server), store, or message (between windows, frames and workers)' }, text: { ...str('Text in the event, its script or its address'), minLength: 1 }, page: int('Page number from overview'), after: int('Continue after this event', 0), limit: int('Maximum events, default 50', 1, 500) },
+      props: { id: int('Instance id'), kind: { type: 'string', enum: ['run', 'take', 'send', 'store', 'message', 'wasm'], description: 'run, take, send (to a server), store, message (between windows, frames and workers), or wasm (calls between JavaScript and WASM)' }, text: { ...str('Text in the event, its script or its address'), minLength: 1 }, page: int('Page number from overview'), after: int('Continue after this event', 0), limit: int('Maximum events, default 50', 1, 500) },
       run: o => events(store, o),
     },
     why: {
