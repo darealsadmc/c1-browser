@@ -43,7 +43,8 @@ Every one of these is a `Divergence` record with the place in the replay's code,
 **Clocks.** When a clock has no recorded reading, it goes on from the last one it gave, by as much as real time went on. Real time can lie
 before that reading, and code that waits for a moment would then never see it come.
 
-**Several pages with one address** get their tapes in the order in which they first asked something.
+**Several pages with one address**, such as workers made from text, are told apart by which frame or worker they are among the others: `Path` in
+[RECORDING.md](RECORDING.md). Where the recording does not say that, they get their tapes in the order in which they first asked something.
 
 ## What is handed back
 
@@ -54,18 +55,21 @@ before that reading, and code that waits for a moment would then never see it co
 | `Math.random` | its seed, one for each realm |
 | clock and time zone from V8: `Date`, `getTimezoneOffset`, `toLocaleString` | put in place |
 | `Temporal.Now`, the time given to `requestAnimationFrame` | put in place |
-| plain objects and lists: `navigator.languages`, `resolvedOptions()` | compared only |
-| `URL.createObjectURL` | compared only: the browser process keeps the blob under the address it made. Counted apart, as it always differs |
+| plain objects and lists: `navigator.languages`, `resolvedOptions()` | made again from their JSON when they differ. Compared only when something in them could not be written down. `undefined` in them comes back as `null` |
+| what a promise becomes, for the APIs in `kPromised`: `getHighEntropyValues`, `storage.estimate`, `decodingInfo`, `crypto.subtle.encrypt` and more | put in place. Kept under names such as `StorageManager.estimate result 3`, the fourth promise of this API. One that was broken is not turned into a kept one, or the other way round |
+| `localStorage.name` and `getItem` | put in place, both as `Storage.getItem` |
+| the address of a blob | the browser process keeps the blob under the recorded address. A new one is made when that is taken; for a `MediaSource` always |
 | other objects | the real one. What is read from it has answers of its own |
 
-Not covered: what a promise becomes (`getHighEntropyValues`, `getBattery`, `storage.estimate`; encryption with random padding), storage
-read as a property (`localStorage.foo` instead of `getItem`), input by a person, WebRTC, memory that threads share, and the code of
+Not covered: promises of other APIs, or with objects of the browser in them (`enumerateDevices`: what is read from those has answers of its own),
+which names storage has (`'x' in localStorage`, `Object.keys(localStorage)`), input by a person, WebRTC, memory that threads share, and the code of
 extensions, which runs beside the page. A clock read inside a browser function that is not in `kAnswered` is not noticed by any of this.
 
 ## Records
 
 `Answers` (60) belongs to a realm and holds packed entries in `Value`. The first of a realm has its address in `Url` and, in a replay, the
-number of its tape in `Task` (from 1; 0 for none). They are written when the page's code has run, so a process that is ended loses little.
+number of its tape in `Task` (from 1; 0 for none). They are written when the page's code has run, and at least every 100 ms while code runs,
+so a process or worker that is ended loses little.
 
 All numbers are varints: 7 bits a byte, the lowest first, the top bit set when more follow.
 
@@ -88,7 +92,8 @@ asked, and after the first 2,000 runs of an API for all but every 16th.
 `AnswerText` (61) holds a text or buffer of more than 256 bytes: `Object` is its number, `Type` its kind. It is always written before the
 entry that uses it. Together these may take 8 MB a second for each thread; beyond that an answer is "not kept".
 
-`Tape` (62) is `Type` ("page" or "worker"), `Url` and `Value`, packed the same way with all texts inside. Page processes may not write it.
+`Tape` (62) is `Type` ("page" or "worker"), `Url`, `Path` and `Value`, packed the same way with all texts inside. `Order` holds the turns of the
+thread for the first page of it: how many in a row, length of the reason, the reason; or length 0 and the number of one that came before. Page processes may not write it.
 
 `Divergence` (63) is `Type`, `Api`, `Offset` (number of the call), `Count`, `Stack` (the replay's code), `Script`, `Line` and `Column` (what
 the recording has there) and `Value` (what the page was given). One with a `Reason` says why nothing is replayed at all.
@@ -112,22 +117,21 @@ of which only the seed is kept.
 
 ## Order
 
-Today the order is recorded and compared, not enforced. `c1 replay` names the first turn that came in another order. Most of the order
-follows by itself, because network answers come from the same machine at once and timers see the recorded clock. Two things still move:
-timers that are due at nearly the same time, and anything between two threads.
+`Turns` say in which order the browser started code: timers, events, messages, answers. `c1 replay` names the first turn that came in another
+order. Most of it follows by itself, because network answers come from the same machine at once and timers see the recorded clock. Two things
+would still move, and a replay holds them until it is their turn: **timers** that are due at nearly the same time, and **messages between a page
+and its dedicated workers**. `core/c1/turn_order.cc` does it, and only in a replay.
 
-The design for enforcing it, not built:
+- The tape of the first page of a thread carries the turns of the thread, with reasons as text, because their numbers differ between runs.
+  `OrderBook` in `src/order.js` and `Describe()` in `recorder.cc` must make the same text. The event that hands over a message goes by the
+  text of the message.
+- `DOMTimer::Fired`, `PostMessageToWorkerObject` and `WorkerGlobalScope::ReceiveMessage` ask whether they are next. If not, they are put on a
+  list and leave. The list is looked at after every turn. No thread is blocked, so nothing can lock up.
+- What the recording does not have among the next 256 entries is not held. Two that read the same keep their own order.
+- When nothing moves for a second, what waits longest goes first. After five of those in a row this is another run, and nothing is held any more.
+- Between threads nothing else is needed: a message cannot come before it was sent.
 
-- **What a turn is.** One call of the browser into JavaScript that is not inside another. `Turns` says which cause each had, and `Cause`
-  says what that was: type, name and the line that asked. That is enough to know the next one, except between two that read the same; those
-  are interchangeable in order of asking.
-- **Where to hold.** Before the turn begins, not in it: `DOMTimer::Fired`, `MessagePort::Accept` and the message event of windows and
-  workers, the delivery of a kept promise, `FrameRequestCallbackCollection`. Each asks "is this the next turn of this thread?". If not, the
-  task goes to the end of a waiting list of the thread, which is looked at after every turn. No thread is blocked, so nothing can lock up.
-- **Network answers** are held in `src/capture.js`: the turn that uses the answer names its request.
-- **Between threads** nothing extra is needed. A message is a turn of the thread that gets it, and it cannot come before it was sent.
-- **When the next turn does not come** within 500 ms of an idle thread, the oldest waiting task goes first. That is a `Divergence`, and from
-  there the thread looks for the recorded turn that fits the one it had, as `AnswerTape` does with lines.
-- **What is missing in the format:** the tape needs the turns of its thread, with causes as text instead of numbers, because numbers differ
-  between runs. `OrderBook` in `src/order.js` already makes that text.
-- **Why it waits:** it changes when tasks run, in files that every page depends on. It should be built when a real page shows that it is needed.
+Not held: redraws, events, promises, messages between windows and over ports, and network answers.
+
+**No waiting.** With `--c1-replay-fast`, which `src/replay.js` gives, a timer that is next in the order and already set goes off at once. The
+clocks say what they said in the recording, so the page cannot tell.

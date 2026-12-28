@@ -1,0 +1,96 @@
+// Only in a replay: lets timers and the messages of workers come in the recorded order. The browser starts them whenever it happens to be
+// ready, and a page can tell the difference. What the recording does not have comes when it comes. engine/turn_tape.h reads the order.
+#ifndef BRAVE_THIRD_PARTY_BLINK_RENDERER_CORE_C1_TURN_ORDER_H_
+#define BRAVE_THIRD_PARTY_BLINK_RENDERER_CORE_C1_TURN_ORDER_H_
+
+#include <list>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "base/functional/callback.h"
+#include "base/memory/weak_ptr.h"
+#include "base/time/time.h"
+#include "brave/components/c1/turn_tape.h"
+#include "mojo/public/cpp/base/big_buffer.h"
+#include "third_party/blink/renderer/core/core_export.h"
+#include "third_party/blink/renderer/platform/allow_discouraged_type.h"
+#include "third_party/blink/renderer/platform/heap/persistent.h"
+#include "third_party/blink/renderer/platform/wtf/functional.h"
+
+namespace base {
+class UnguessableToken;
+}
+
+namespace blink {
+
+class ExecutionContext;
+
+// Says how long a timer still waits, or makes it go off at once. Nothing when it is gone.
+using C1Hurry = base::RepeatingCallback<std::optional<base::TimeDelta>(bool now)>;
+
+// One per thread.
+class C1TurnOrder {
+ public:
+  C1TurnOrder();
+  ~C1TurnOrder();
+
+  // The recorded order. Turns that came before it was there are remembered and ticked off now.
+  void Load(const mojo_base::BigBuffer& tape);
+  // A turn begins, or has ended.
+  void Began(const std::string& what);
+  void Ended();
+  // Whether something has to wait although it could begin. Then say with WhenItsTurn() how to begin later. `task` is only an address, or 0.
+  bool MustWait(ExecutionContext*, const std::string& what, uintptr_t task);
+  void WhenItsTurn(base::OnceClosure again);
+  void SetTimer(uintptr_t task, const std::string& what, C1Hurry hurry);
+  void Forget(uintptr_t task);
+  // While the page stands still for somebody, nothing is waited for.
+  void StandStill(bool still);
+
+ private:
+  struct Waiting {
+    WeakPersistent<ExecutionContext> context;
+    std::string what;
+    uintptr_t task;  // 0 once it is gone
+    base::OnceClosure again;
+    bool released = false;
+  };
+  struct Timer { uintptr_t task; std::string what; C1Hurry hurry; };
+
+  void LookLater(base::TimeDelta delay);
+  void Look(uint64_t look);
+  void Release(Waiting&);
+  void Run(uint64_t number);
+  void Hurry();
+  void GiveUp();
+
+  std::optional<c1::TurnTape> tape_;
+  std::vector<std::string> early_ ALLOW_DISCOURAGED_TYPE("texts that go to turn_tape.h");
+  std::list<std::pair<uint64_t, Waiting>> waiting_ ALLOW_DISCOURAGED_TYPE("few, and they must not move while they run");
+  std::vector<Timer> timers_ ALLOW_DISCOURAGED_TYPE("cleaned with std::erase_if");
+  uint64_t numbers_ = 0;
+  base::TimeTicks progress_;
+  int forced_ = 0;  // In a row
+  std::optional<base::TimeTicks> look_at_;  // When the next look is planned.
+  uint64_t looks_ = 0;
+  bool passing_ = false, still_ = false;
+  base::WeakPtrFactory<C1TurnOrder> weak_{this};
+};
+
+// For the places in Blink where timers and messages begin. Ask only when C1Replaying(). When one of the first two says true, give the way to
+// begin later to C1WhenItsTurn() and leave.
+CORE_EXPORT bool C1Replaying();  // In replay.cc
+CORE_EXPORT bool C1TimerMustWait(ExecutionContext*, const void* task);
+CORE_EXPORT bool C1MessageMustWait(ExecutionContext*, const char* api, const std::string& from);
+CORE_EXPORT void C1WhenItsTurn(base::OnceClosure again);
+CORE_EXPORT void C1TimerSet(const void* task, C1Hurry hurry);
+
+// Which frame or worker something is among the others: "0/2" is the third frame of the page, "0/2/w1" the first worker that one made. Empty
+// for shared workers and service workers.
+CORE_EXPORT void C1WorkerMade(ExecutionContext* maker, const base::UnguessableToken& worker);
+CORE_EXPORT std::string C1WorkerPath(const base::UnguessableToken& worker);
+
+}  // namespace blink
+
+#endif  // BRAVE_THIRD_PARTY_BLINK_RENDERER_CORE_C1_TURN_ORDER_H_

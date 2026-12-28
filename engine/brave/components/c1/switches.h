@@ -20,6 +20,8 @@ inline constexpr char kRecordPrivateSwitch[] = "c1-record-private";
 // Browser process: a file made by src/tape.js. Pages are told what it says. Page processes get the switch with no value. It only works while
 // recording, and only in a browser that can reach no server: what was recorded must not be given to one as if it were new.
 inline constexpr char kReplaySwitch[] = "c1-replay";
+// Browser and page processes: do not wait for a timer that comes next in the recording.
+inline constexpr char kReplayFastSwitch[] = "c1-replay-fast";
 inline constexpr char kResolverSwitch[] = "host-resolver-rules";  // Chromium's
 inline constexpr char kNoServers[] = "MAP * ~NOTFOUND";
 inline constexpr uint64_t kRingCapacity = 16 << 20;

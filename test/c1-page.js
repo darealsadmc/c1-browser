@@ -29,9 +29,9 @@ export async function serve(t, site) {
 }
 
 // Started the way a person starts it: without a word about recording.
-export async function start(t, { profile: given, args = [] } = {}) {
+export async function start(t, { profile: given, args = [], url = 'about:blank' } = {}) {
   const profile = given ?? fs.mkdtempSync(path.join(os.tmpdir(), 'c1-interface-'));
-  const proc = spawn(findBrave(), ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--disable-background-networking', '--disable-component-update', `--c1-interface=${path.join(files, 'c1-interface')}`, ...args, 'about:blank'], { stdio: 'ignore' });
+  const proc = spawn(findBrave(), ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--disable-background-networking', '--disable-component-update', `--c1-interface=${path.join(files, 'c1-interface')}`, ...args, url], { stdio: 'ignore' });
   const exited = new Promise(r => { proc.once('exit', r); });
   t.after(async () => {
     proc.kill();

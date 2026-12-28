@@ -702,6 +702,61 @@ index 87bfb101e8..54d7c93f6b 100644
  }
  
  net::URLRequestContext* WebSocketFactory::GetURLRequestContext() {
+diff --git a/storage/browser/blob/blob_url_store_impl.cc b/storage/browser/blob/blob_url_store_impl.cc
+index 4667022210..099c6e45a4 100644
+--- a/storage/browser/blob/blob_url_store_impl.cc
++++ b/storage/browser/blob/blob_url_store_impl.cc
+@@ -6,11 +6,13 @@
+ 
+ #include <algorithm>
+ 
++#include "base/command_line.h"
+ #include "base/feature_list.h"
+ #include "base/functional/bind.h"
+ #include "base/functional/callback.h"
+ #include "base/memory/safety_checks.h"
+ #include "base/strings/strcat.h"
++#include "brave/components/c1/switches.h"
+ #include "components/crash/core/common/crash_key.h"
+ #include "mojo/public/cpp/bindings/receiver_set.h"
+ #include "net/base/features.h"
+@@ -118,9 +120,22 @@ BlobURLStoreImpl::~BlobURLStoreImpl() {
+ 
+ void BlobURLStoreImpl::Register(mojo::PendingRemote<blink::mojom::Blob> blob,
+                                 bool security_origin_serializes_as_null,
++                                const std::optional<GURL>& wanted,
+                                 RegisterCallback callback) {
+-  const GURL url = blink::CreateBlobUrl(renderer_origin_,
+-                                        security_origin_serializes_as_null);
++  GURL url = blink::CreateBlobUrl(renderer_origin_,
++                                  security_origin_serializes_as_null);
++  // They may only differ in their last part, the random one.
++  static const bool replaying =
++      base::CommandLine::ForCurrentProcess()->HasSwitch(c1::kReplaySwitch);
++  if (replaying && wanted && wanted->is_valid() && !wanted->has_ref() &&
++      wanted->spec().size() == url.spec().size() &&
++      wanted->spec().substr(0, wanted->spec().rfind('/')) ==
++          url.spec().substr(0, url.spec().rfind('/')) &&
++      registry_ &&
++      registry_->IsUrlMapped(*wanted, storage_key_) !=
++          BlobUrlRegistry::MappingStatus::kIsMapped) {
++    url = *wanted;
++  }
+   if (!BlobUrlIsValid(url, "Register")) {
+     std::move(callback).Run(GURL());
+     return;
+diff --git a/storage/browser/blob/blob_url_store_impl.h b/storage/browser/blob/blob_url_store_impl.h
+index 5e341b30c5..46d53d64eb 100644
+--- a/storage/browser/blob/blob_url_store_impl.h
++++ b/storage/browser/blob/blob_url_store_impl.h
+@@ -54,6 +54,7 @@ class COMPONENT_EXPORT(STORAGE_BROWSER) BlobURLStoreImpl
+ 
+   void Register(mojo::PendingRemote<blink::mojom::Blob> blob,
+                 bool security_origin_serializes_as_null,
++                const std::optional<GURL>& wanted,
+                 RegisterCallback callback) override;
+   void Revoke(const GURL& url) override;
+   void ResolveAsURLLoaderFactory(
 diff --git a/third_party/blink/common/messaging/cloneable_message.cc b/third_party/blink/common/messaging/cloneable_message.cc
 index cbdfff6dfd..91fe92050f 100644
 --- a/third_party/blink/common/messaging/cloneable_message.cc
@@ -718,6 +773,22 @@ index cbdfff6dfd..91fe92050f 100644
    return clone;
  }
  
+diff --git a/third_party/blink/public/mojom/blob/blob_url_store.mojom b/third_party/blink/public/mojom/blob/blob_url_store.mojom
+index f9ae50996b..33ca035a95 100644
+--- a/third_party/blink/public/mojom/blob/blob_url_store.mojom
++++ b/third_party/blink/public/mojom/blob/blob_url_store.mojom
+@@ -22,7 +22,10 @@ interface BlobURLStore {
+   // TODO(crbug.com/568014518): remove `security_origin_serializes_as_null`.
+   [Sync] Register(
+       pending_remote<blink.mojom.Blob> blob,
+-      bool security_origin_serializes_as_null) => (url.mojom.Url url);
++      bool security_origin_serializes_as_null,
++      // C1: the address it had in a recording. Only used by a browser that
++      // replays one, and only when it fits this origin and is free.
++      url.mojom.Url? wanted) => (url.mojom.Url url);
+ 
+   // Revokes a public Blob URL.
+   Revoke(url.mojom.Url url);
 diff --git a/third_party/blink/renderer/bindings/core/v8/callback_invoke_helper.cc b/third_party/blink/renderer/bindings/core/v8/callback_invoke_helper.cc
 index edab94c589..74c3b43d95 100644
 --- a/third_party/blink/renderer/bindings/core/v8/callback_invoke_helper.cc
@@ -762,7 +833,7 @@ index fb937b65e4..4f6f4abf51 100644
  
    // Step 6: Let |global| be listener callback’s associated Realm’s global
 diff --git a/third_party/blink/renderer/bindings/core/v8/script_promise_resolver.cc b/third_party/blink/renderer/bindings/core/v8/script_promise_resolver.cc
-index c0890e2417..db4869102c 100644
+index c0890e2417..0bb8478a05 100644
 --- a/third_party/blink/renderer/bindings/core/v8/script_promise_resolver.cc
 +++ b/third_party/blink/renderer/bindings/core/v8/script_promise_resolver.cc
 @@ -4,6 +4,8 @@
@@ -782,14 +853,30 @@ index c0890e2417..db4869102c 100644
  }
  
  ScriptPromiseResolverBase::~ScriptPromiseResolverBase() = default;
-@@ -182,6 +185,7 @@ void ScriptPromiseResolverBase::ResolveOrRejectImmediately() {
+@@ -182,17 +185,19 @@ void ScriptPromiseResolverBase::ResolveOrRejectImmediately() {
        exception_context_.GetClassName(), exception_context_.GetPropertyName(),
        lazy_source_location_.Get());
  
 +  C1PromiseKept(script_state_, this);
    V8DoNotRunMicrotasksScope microtasks_scope(script_state_);
    auto resolver = resolver_.Get(script_state_->GetIsolate());
++  const v8::Local<v8::Value> value =
++      C1PromiseResult(script_state_, this, value_.Get(script_state_->GetIsolate()),
++                      state_ == kResolving);
    if (state_ == kResolving) {
+     // TODO(462010740): clean up call sites with pending exceptions.
+     ExceptionState::AssertNoPendingException(script_state_->GetIsolate());
+-    std::ignore = resolver->Resolve(script_state_->GetContext(),
+-                                    value_.Get(script_state_->GetIsolate()));
++    std::ignore = resolver->Resolve(script_state_->GetContext(), value);
+   } else {
+     DCHECK_EQ(state_, kRejecting);
+-    std::ignore = resolver->Reject(script_state_->GetContext(),
+-                                   value_.Get(script_state_->GetIsolate()));
++    std::ignore = resolver->Reject(script_state_->GetContext(), value);
+   }
+ 
+   // Don't reset `resolver_`, so that Promise() still works.
 diff --git a/third_party/blink/renderer/bindings/core/v8/v8_initializer.cc b/third_party/blink/renderer/bindings/core/v8/v8_initializer.cc
 index a112ce527f..75940d7ae7 100644
 --- a/third_party/blink/renderer/bindings/core/v8/v8_initializer.cc
@@ -1041,6 +1128,42 @@ index 1b6f23026c..02ebdf88cb 100644
      }
    }
  
+diff --git a/third_party/blink/renderer/core/fileapi/public_url_manager.cc b/third_party/blink/renderer/core/fileapi/public_url_manager.cc
+index 98a5951750..0357d7c2cc 100644
+--- a/third_party/blink/renderer/core/fileapi/public_url_manager.cc
++++ b/third_party/blink/renderer/core/fileapi/public_url_manager.cc
+@@ -28,6 +28,8 @@
+ 
+ #include "base/check.h"
+ #include "base/notreached.h"
++#include "brave/components/c1/answers.h"
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
+ #include "mojo/public/cpp/bindings/pending_remote.h"
+ #include "third_party/blink/public/common/associated_interfaces/associated_interface_provider.h"
+ #include "third_party/blink/public/common/features.h"
+@@ -187,9 +189,12 @@ String PublicURLManager::RegisterUrl(Blob* blob) {
+       blob_remote.InitWithNewPipeAndPassReceiver();
+ 
+   KURL url;
++  const String c1_wanted = C1NextText(GetExecutionContext(), c1::kBlobAddress);
+   if (!GetBlobURLStore().Register(
+           std::move(blob_remote),
+           GetExecutionContext()->GetSecurityOrigin()->SerializesAsNull(),
++          c1_wanted.empty() ? std::optional<KURL>()
++                            : std::optional<KURL>(KURL(c1_wanted)),
+           &url)) {
+     return String();
+   }
+@@ -206,7 +211,8 @@ String PublicURLManager::CompleteRegistration(const KURL& url) {
+   if (mutable_origin->SerializesAsNull()) {
+     BlobURLNullOriginMap::GetInstance()->Add(url, mutable_origin);
+   }
+-  return url.GetString();
++  return C1AnsweredText(GetExecutionContext(), c1::kBlobAddress,
++                        url.GetString());
+ }
+ 
+ void PublicURLManager::Revoke(const KURL& url) {
 diff --git a/third_party/blink/renderer/core/frame/dom_window.cc b/third_party/blink/renderer/core/frame/dom_window.cc
 index fe5581a402..dad29fc7d0 100644
 --- a/third_party/blink/renderer/core/frame/dom_window.cc
@@ -1629,19 +1752,20 @@ index 9b2ef78304..88c04f01ab 100644
      debugger_->AsyncTaskFinished(task_context_->Id());
      if (!recurring_)
 diff --git a/third_party/blink/renderer/core/scheduler/dom_timer.cc b/third_party/blink/renderer/core/scheduler/dom_timer.cc
-index dde2659b44..6deef2c4d8 100644
+index dde2659b44..bba3870491 100644
 --- a/third_party/blink/renderer/core/scheduler/dom_timer.cc
 +++ b/third_party/blink/renderer/core/scheduler/dom_timer.cc
-@@ -25,6 +25,8 @@
+@@ -25,6 +25,9 @@
   */
  #include "third_party/blink/renderer/core/scheduler/dom_timer.h"
  
 +#include "brave/third_party/blink/renderer/core/c1/cause_scopes.h"
++#include "brave/third_party/blink/renderer/core/c1/turn_order.h"
 +
  #include <limits>
  
  #include "base/check_deref.h"
-@@ -380,7 +382,10 @@ DOMTimer::DOMTimer(ExecutionContext& context,
+@@ -380,7 +383,25 @@ DOMTimer::DOMTimer(ExecutionContext& context,
        "TimerInstall", inspector_timer_install_event::Data, &context,
        timeout_id_, timeout, single_shot);
    const char* name = single_shot ? "setTimeout" : "setInterval";
@@ -1650,22 +1774,55 @@ index dde2659b44..6deef2c4d8 100644
 +    C1TimerDelay delay(timeout.InMillisecondsF());
 +    async_task_context_.Schedule(&context, name, stack_options);
 +  }
++  if (C1Replaying()) {
++    C1TimerSet(&async_task_context_,
++               BindRepeating(
++                   [](DOMTimer* timer, bool now) -> std::optional<base::TimeDelta> {
++                     if (!timer || !timer->IsActive()) {
++                       return std::nullopt;
++                     }
++                     if (now) {
++                       timer->Start(base::TimeDelta(), timer->RepeatInterval(),
++                                    FROM_HERE);
++                     }
++                     return timer->NextFireInterval();
++                   },
++                   WrapWeakPersistent(this)));
++  }
    probe::BreakableLocation(&context, name);
  }
  
+@@ -427,6 +448,16 @@ void DOMTimer::Fired() {
+   DCHECK(context);
+   DOMTimerCoordinator::From(*context).SetTimerNestingLevel(nesting_level_);
+   DCHECK(!context->IsContextPaused());
++  if (C1Replaying() && C1TimerMustWait(context, &async_task_context_)) {
++    C1WhenItsTurn(BindOnce(
++        [](DOMTimer* timer) {
++          if (timer && timer->action_) {
++            timer->Fired();
++          }
++        },
++        WrapWeakPersistent(this)));
++    return;
++  }
+   // Only the first execution of a multi-shot timer should get an affirmative
+   // user gesture indicator.
+ 
 diff --git a/third_party/blink/renderer/core/workers/dedicated_worker.cc b/third_party/blink/renderer/core/workers/dedicated_worker.cc
-index 93b6fbf7a8..d06edfcc7a 100644
+index 93b6fbf7a8..107aad3eee 100644
 --- a/third_party/blink/renderer/core/workers/dedicated_worker.cc
 +++ b/third_party/blink/renderer/core/workers/dedicated_worker.cc
-@@ -7,6 +7,7 @@
+@@ -7,6 +7,8 @@
  #include <optional>
  #include <utility>
  
 +#include "brave/third_party/blink/renderer/core/c1/recorder.h"
++#include "brave/third_party/blink/renderer/core/c1/turn_order.h"
  #include "base/feature_list.h"
  #include "base/metrics/histogram_functions.h"
  #include "base/metrics/histogram_macros.h"
-@@ -183,6 +184,7 @@ void DedicatedWorker::postMessage(ScriptState* script_state,
+@@ -183,6 +185,7 @@ void DedicatedWorker::postMessage(ScriptState* script_state,
  
    BlinkTransferableMessage transferable_message;
    Transferables transferables;
@@ -1673,7 +1830,7 @@ index 93b6fbf7a8..d06edfcc7a 100644
    scoped_refptr<SerializedScriptValue> serialized_message =
        PostMessageHelper::SerializeMessageByMove(script_state->GetIsolate(),
                                                  message, options, transferables,
-@@ -211,6 +213,7 @@ void DedicatedWorker::postMessage(ScriptState* script_state,
+@@ -211,6 +214,7 @@ void DedicatedWorker::postMessage(ScriptState* script_state,
            ->StoreCurrentStackTrace("Worker.postMessage");
    uint64_t trace_id = base::trace_event::GetNextGlobalTraceId();
    transferable_message.trace_id = trace_id;
@@ -1681,7 +1838,15 @@ index 93b6fbf7a8..d06edfcc7a 100644
    context_proxy_->PostMessageToWorkerGlobalScope(
        std::move(transferable_message));
    TRACE_EVENT_INSTANT(
-@@ -333,6 +336,13 @@ void DedicatedWorker::Start() {
+@@ -294,6 +298,7 @@ void DedicatedWorker::Start() {
+   }
+ 
+   start_time_ = base::TimeTicks::Now();
++  C1WorkerMade(GetExecutionContext(), token_.value());
+ 
+   // Capture the initiator URL and propagate it to DedicatedWorkerGlobalScope
+   // via GlobalScopeCreationParams. Link to the initiator URL feature:
+@@ -333,6 +338,13 @@ void DedicatedWorker::Start() {
      GetExecutionContext()->CountUse(WebFeature::kDataUrlDedicatedWorker);
    }
  
@@ -1724,38 +1889,68 @@ index 229d1470ea..c10e18bf78 100644
        WorkerThreadDebugger::From(script_state->GetIsolate());
    transferable_message.sender_stack_trace_id =
 diff --git a/third_party/blink/renderer/core/workers/dedicated_worker_messaging_proxy.cc b/third_party/blink/renderer/core/workers/dedicated_worker_messaging_proxy.cc
-index 9ceaed0067..c14c6ca906 100644
+index 9ceaed0067..cc2b638a66 100644
 --- a/third_party/blink/renderer/core/workers/dedicated_worker_messaging_proxy.cc
 +++ b/third_party/blink/renderer/core/workers/dedicated_worker_messaging_proxy.cc
-@@ -6,6 +6,7 @@
+@@ -6,6 +6,8 @@
  
  #include <memory>
  
 +#include "brave/third_party/blink/renderer/core/c1/recorder.h"
++#include "brave/third_party/blink/renderer/core/c1/turn_order.h"
  #include "base/trace_event/typed_macros.h"
  #include "services/network/public/mojom/fetch_api.mojom-blink.h"
  #include "third_party/blink/public/common/features.h"
-@@ -324,6 +325,7 @@ void DedicatedWorkerMessagingProxy::PostMessageToWorkerObject(
+@@ -312,6 +314,15 @@ void DedicatedWorkerMessagingProxy::PostMessageToWorkerObject(
+   DCHECK(IsParentContextThread());
+   if (!worker_object_ || AskedToTerminate())
+     return;
++  const std::string c1_sender =
++      C1WorkerPath(worker_object_->GetToken().value());
++  if (C1Replaying() && C1MessageMustWait(GetExecutionContext(),
++                                         "Worker.onmessage", c1_sender)) {
++    C1WhenItsTurn(
++        BindOnce(&DedicatedWorkerMessagingProxy::PostMessageToWorkerObject,
++                 WrapWeakPersistent(this), std::move(message)));
++    return;
++  }
+ 
+   ThreadDebugger* debugger =
+       ThreadDebugger::From(GetExecutionContext()->GetIsolate());
+@@ -324,6 +335,7 @@ void DedicatedWorkerMessagingProxy::PostMessageToWorkerObject(
          MessageEvent::kMessageIsSameOrigin,
          /* last_event_id=*/{}, /* source=*/nullptr);
      event->SetTraceId(message.trace_id);
-+    const C1Received received(GetExecutionContext(), "Worker.onmessage", message.trace_id);
++    const C1Received received(GetExecutionContext(), "Worker.onmessage", message.trace_id, c1_sender);
      TRACE_EVENT(
          "devtools.timeline", "HandlePostMessage", "data",
          [&](perfetto::TracedValue context) {
 diff --git a/third_party/blink/renderer/core/workers/worker_global_scope.cc b/third_party/blink/renderer/core/workers/worker_global_scope.cc
-index 604734634f..31f87d28c6 100644
+index 604734634f..30cdca7844 100644
 --- a/third_party/blink/renderer/core/workers/worker_global_scope.cc
 +++ b/third_party/blink/renderer/core/workers/worker_global_scope.cc
-@@ -27,6 +27,7 @@
+@@ -27,6 +27,8 @@
  
  #include "third_party/blink/renderer/core/workers/worker_global_scope.h"
  
 +#include "brave/third_party/blink/renderer/core/c1/recorder.h"
++#include "brave/third_party/blink/renderer/core/c1/turn_order.h"
  #include "base/feature_list.h"
  #include "base/memory/scoped_refptr.h"
  #include "base/metrics/histogram_functions.h"
-@@ -838,6 +839,7 @@ void WorkerGlobalScope::ReceiveMessage(BlinkTransferableMessage message) {
+@@ -821,6 +823,11 @@ void WorkerGlobalScope::RunWorkerScript() {
+ 
+ void WorkerGlobalScope::ReceiveMessage(BlinkTransferableMessage message) {
+   DCHECK(!IsContextPaused());
++  if (C1Replaying() && C1MessageMustWait(this, "Worker.onmessage", {})) {
++    C1WhenItsTurn(BindOnce(&WorkerGlobalScope::ReceiveMessage,
++                           WrapWeakPersistent(this), std::move(message)));
++    return;
++  }
+   GCedMessagePortArray* ports =
+       MessagePort::EntanglePorts(*this, std::move(message.ports));
+   WorkerThreadDebugger* debugger =
+@@ -838,6 +845,7 @@ void WorkerGlobalScope::ReceiveMessage(BlinkTransferableMessage message) {
      MessageEvent* message_event = MessageEvent::Create(
          ports, std::move(message.message), user_activation);
      message_event->SetTraceId(message.trace_id);
@@ -1878,6 +2073,73 @@ index 4ebdbfa717..b42bf70405 100644
    const String stripped_name = StripHttpWhitespace(options->name());
    CookieInit* set_options = CookieInit::Create();
    set_options->setName(stripped_name);
+diff --git a/third_party/blink/renderer/modules/crypto/subtle_crypto.cc b/third_party/blink/renderer/modules/crypto/subtle_crypto.cc
+index c58f5ca706..c59e3bf5e4 100644
+--- a/third_party/blink/renderer/modules/crypto/subtle_crypto.cc
++++ b/third_party/blink/renderer/modules/crypto/subtle_crypto.cc
+@@ -268,7 +268,7 @@ ScriptPromise<DOMArrayBuffer> SubtleCrypto::encrypt(
+       base::ToVector(AsSpan<SharedBufferPolicy::kDisallow>(*raw_data));
+ 
+   auto* resolver =
+-      MakeGarbageCollected<ScriptPromiseResolver<DOMArrayBuffer>>(script_state);
++      MakeGarbageCollected<ScriptPromiseResolver<DOMArrayBuffer>>(script_state, exception_state.GetContext());
+   auto* result = MakeGarbageCollected<CryptoResultImpl>(script_state, resolver);
+   auto promise = resolver->Promise();
+ 
+@@ -319,7 +319,7 @@ ScriptPromise<DOMArrayBuffer> SubtleCrypto::decrypt(
+       base::ToVector(AsSpan<SharedBufferPolicy::kDisallow>(*raw_data));
+ 
+   auto* resolver =
+-      MakeGarbageCollected<ScriptPromiseResolver<DOMArrayBuffer>>(script_state);
++      MakeGarbageCollected<ScriptPromiseResolver<DOMArrayBuffer>>(script_state, exception_state.GetContext());
+   auto* result = MakeGarbageCollected<CryptoResultImpl>(script_state, resolver);
+   auto promise = resolver->Promise();
+ 
+@@ -370,7 +370,7 @@ ScriptPromise<DOMArrayBuffer> SubtleCrypto::sign(
+       base::ToVector(AsSpan<SharedBufferPolicy::kDisallow>(*raw_data));
+ 
+   auto* resolver =
+-      MakeGarbageCollected<ScriptPromiseResolver<DOMArrayBuffer>>(script_state);
++      MakeGarbageCollected<ScriptPromiseResolver<DOMArrayBuffer>>(script_state, exception_state.GetContext());
+   auto* result = MakeGarbageCollected<CryptoResultImpl>(script_state, resolver);
+   auto promise = resolver->Promise();
+ 
+@@ -428,7 +428,7 @@ ScriptPromise<IDLBoolean> SubtleCrypto::verifySignature(
+       base::ToVector(AsSpan<SharedBufferPolicy::kDisallow>(*raw_data));
+ 
+   auto* resolver =
+-      MakeGarbageCollected<ScriptPromiseResolver<IDLBoolean>>(script_state);
++      MakeGarbageCollected<ScriptPromiseResolver<IDLBoolean>>(script_state, exception_state.GetContext());
+   auto* result = MakeGarbageCollected<CryptoResultImpl>(script_state, resolver);
+   auto promise = resolver->Promise();
+ 
+@@ -676,7 +676,7 @@ ScriptPromise<V8UnionArrayBufferOrJsonWebKey> SubtleCrypto::exportKey(
+   }
+ 
+   auto* resolver = MakeGarbageCollected<
+-      ScriptPromiseResolver<V8UnionArrayBufferOrJsonWebKey>>(script_state);
++      ScriptPromiseResolver<V8UnionArrayBufferOrJsonWebKey>>(script_state, exception_state.GetContext());
+   auto* result = MakeGarbageCollected<CryptoResultImpl>(script_state, resolver);
+   auto promise = resolver->Promise();
+ 
+@@ -718,7 +718,7 @@ ScriptPromise<DOMArrayBuffer> SubtleCrypto::wrapKey(
+   }
+ 
+   auto* resolver =
+-      MakeGarbageCollected<ScriptPromiseResolver<DOMArrayBuffer>>(script_state);
++      MakeGarbageCollected<ScriptPromiseResolver<DOMArrayBuffer>>(script_state, exception_state.GetContext());
+   auto* result = MakeGarbageCollected<CryptoResultImpl>(script_state, resolver);
+   auto promise = resolver->Promise();
+ 
+@@ -880,7 +880,7 @@ ScriptPromise<DOMArrayBuffer> SubtleCrypto::deriveBits(
+   // 14.3.8.8: If the [[usages]] internal slot of baseKey does not contain an
+   //           entry that is "deriveBits", then throw an InvalidAccessError.
+   auto* resolver =
+-      MakeGarbageCollected<ScriptPromiseResolver<DOMArrayBuffer>>(script_state);
++      MakeGarbageCollected<ScriptPromiseResolver<DOMArrayBuffer>>(script_state, exception_state.GetContext());
+   auto* result = MakeGarbageCollected<CryptoResultImpl>(script_state, resolver);
+   auto promise = resolver->Promise();
+ 
 diff --git a/third_party/blink/renderer/modules/eventsource/event_source.cc b/third_party/blink/renderer/modules/eventsource/event_source.cc
 index fe222ed538..63d73c40c5 100644
 --- a/third_party/blink/renderer/modules/eventsource/event_source.cc
@@ -2148,6 +2410,29 @@ index 5458b70b56..4f0ff34207 100644
    GCedMessagePortArray* ports =
        MessagePort::EntanglePorts(*this, std::move(msg.ports));
    scoped_refptr<const SecurityOrigin> origin = std::move(event->source_origin);
+diff --git a/third_party/blink/renderer/modules/storage/storage_area.cc b/third_party/blink/renderer/modules/storage/storage_area.cc
+index 131a62a60d..9521ef4137 100644
+--- a/third_party/blink/renderer/modules/storage/storage_area.cc
++++ b/third_party/blink/renderer/modules/storage/storage_area.cc
+@@ -28,6 +28,8 @@
+ #include "base/feature_list.h"
+ #include "base/memory/scoped_refptr.h"
+ #include "base/trace_event/trace_event.h"
++#include "brave/components/c1/answers.h"
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
+ #include "third_party/blink/public/common/features.h"
+ #include "third_party/blink/public/platform/task_type.h"
+ #include "third_party/blink/renderer/core/dom/document.h"
+@@ -116,7 +118,8 @@ String StorageArea::getItem(const String& key,
+     exception_state.ThrowSecurityError(StorageArea::kAccessDeniedMessage);
+     return String();
+   }
+-  return cached_area_->GetItem(key);
++  return C1AnsweredText(DomWindow(), c1::kStorageItem,
++                        cached_area_->GetItem(key));
+ }
+ 
+ NamedPropertySetterResult StorageArea::setItem(
 diff --git a/third_party/blink/renderer/modules/websockets/websocket_channel_impl.cc b/third_party/blink/renderer/modules/websockets/websocket_channel_impl.cc
 index ff3dd99e98..2454ab7de9 100644
 --- a/third_party/blink/renderer/modules/websockets/websocket_channel_impl.cc

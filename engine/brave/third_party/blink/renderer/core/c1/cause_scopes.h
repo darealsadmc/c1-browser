@@ -36,6 +36,8 @@ class CORE_EXPORT C1TimerDelay {
 // A promise the browser makes when a script asks for something, and the moment it is kept.
 CORE_EXPORT void C1PromiseMade(ScriptState*, const ExceptionContext&, const void* resolver);
 CORE_EXPORT void C1PromiseKept(ScriptState*, const void* resolver);
+// What it is kept with, or broken when `kept` is false. Gives back what to tell the page, which is `value` except in a replay.
+CORE_EXPORT v8::Local<v8::Value> C1PromiseResult(ScriptState*, const void* resolver, v8::Local<v8::Value> value, bool kept);
 
 // Around the listener of an event, or a function the page handed over. Does nothing while a script is running: then its stack tells.
 class CORE_EXPORT C1Because {

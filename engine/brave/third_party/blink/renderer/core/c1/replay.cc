@@ -73,6 +73,28 @@ v8::Local<v8::Value> Value(v8::Isolate* isolate, const c1::Answer& answer) {
   }
 }
 
+// A list or plain object from its JSON. Empty when that is damaged.
+v8::Local<v8::Value> Made(v8::Isolate* isolate, const std::string& json) {
+  v8::Local<v8::Value> text = Value(isolate, {AnswerKind::kUtf16, 0, json}), made;
+  v8::TryCatch quiet(isolate);
+  if (text.IsEmpty() || !v8::JSON::Parse(isolate->GetCurrentContext(), text.As<v8::String>()).ToLocal(&made) || !made->IsObject()) return {};
+  return made;
+}
+
+c1::Answer Text(const String& s) {
+  if (s.IsNull()) return {AnswerKind::kNull, 0, {}};
+  if (s.length() > kLongest / 2) return {AnswerKind::kNotKept, 0, {}};
+  if (s.ContainsOnlyLatin1OrEmpty()) return {AnswerKind::kLatin1, 0, s.Latin1()};
+  return {AnswerKind::kUtf16, 0, std::string(base::as_string_view(base::as_bytes(s.Span16())))};
+}
+// Of a recorded text.
+String AsString(const c1::Answer& answer) {
+  if (answer.kind == AnswerKind::kLatin1) return String(base::as_byte_span(answer.text));
+  std::u16string wide(answer.text.size() / 2, 0);
+  base::as_writable_byte_span(wide).copy_from(base::as_byte_span(answer.text).first(wide.size() * 2));
+  return String(base::span(wide));
+}
+
 // The memory a call put its answer into: a buffer it was given, one it returns, or the pixels of an image.
 std::optional<base::span<uint8_t>> Filled(v8::Isolate* isolate, const v8::FunctionCallbackInfo<v8::Value>& info, int argument, bool image) {
   v8::Local<v8::Value> value = info.GetReturnValue().Get();
@@ -99,21 +121,21 @@ bool C1Replaying() {
 // One page, frame or worker.
 class C1Answers::Realm : public c1::AnswerSink {
  public:
-  Realm(C1Answers& owner, const Asked& asked) : owner_(owner), number_(asked.realm), url_(asked.context->Url().GetString()), log_(*this, owner.allowance_) {
+  Realm(C1Answers& owner, const Asked& asked) : owner_(owner), number_(asked.realm), url_(asked.context->Url().GetString()), path_(owner.recorder_->PathOf(asked.context)), log_(*this, owner.allowance_) {
     if (C1Replaying()) Load(asked);
   }
 
   // The recorded answer in place of `answer`, where there is one that fits. Otherwise the browser's own stays, or what a clock goes on with.
   // Says whether the page is given the recorded one.
   template <typename Place, typename Put>
-  bool Replay(const Asked& asked, const Api& api, c1::Answer& answer, Place place, Put put) {
+  bool Replay(const Asked& asked, const Api& api, c1::Answer& answer, Place place, Put put, bool anything) {
     if (!tape_) return false;
     auto [match, run] = tape_->Next(api.name, place);
     const double real = answer.number;
     if (c1::HandedBack(match)) {
       c1::Answer recorded{run->kind, c1::AnswerTape::NumberOf(*run), {}};
       if (c1::HasText(run->kind)) recorded.text = tape_->TextOf(*run);
-      switch (c1::Weigh(recorded.kind, recorded.number, recorded.text, answer, api.only_compared)) {
+      switch (c1::Weigh(recorded.kind, recorded.number, recorded.text, answer, api.only_compared, anything)) {
         case c1::Use::kNothing: break;
         case c1::Use::kPutInPlace:
           if (put(recorded)) answer = std::move(recorded);
@@ -129,10 +151,32 @@ class C1Answers::Realm : public c1::AnswerSink {
   }
 
   template <typename Place>
-  void Keep(const Asked& asked, const Api& api, c1::Answer answer, bool real, Place place) {
-    log_.Add(asked.key, std::move(answer), real, Now(), [&] { return std::string_view(api.name); }, place);
+  uint64_t Keep(const Asked& asked, const Api& api, c1::Answer answer, bool real, Place place) {
+    return log_.Add(asked.key, std::move(answer), real, Now(), [&] { return std::string_view(api.name); }, place);
   }
   void Flush() { log_.Flush(); changed = false; }
+
+  template <typename Place>
+  String Next(const Api& api, Place place) {
+    if (!tape_) return {};
+    const auto [match, run] = tape_->Peek(api.name, place);
+    if (!c1::HandedBack(match) || (run->kind != AnswerKind::kLatin1 && run->kind != AnswerKind::kUtf16)) return {};
+    return AsString({run->kind, 0, std::string(tape_->TextOf(*run))});
+  }
+  // A page gets the same object each time it reads the same property, and compares them: navigator.languages === navigator.languages.
+  v8::Local<v8::Value> Object(const Asked& asked, const Api& api, const std::string& json) {
+    if (api.name.find(".get ") == std::string::npos) return Made(asked.isolate, json);
+    auto& [known, object] = objects_[asked.key];
+    if (known == json && !object.IsEmpty()) return object.Get(asked.isolate);
+    v8::Local<v8::Value> made = Made(asked.isolate, json);
+    if (made.IsEmpty()) return made;
+    // Lists that are properties are frozen.
+    if (made->IsArray()) std::ignore = made.As<v8::Object>()->SetIntegrityLevel(asked.isolate->GetCurrentContext(), v8::IntegrityLevel::kFrozen);
+    known = json;
+    object.Reset(asked.isolate, made);
+    return made;
+  }
+  uint32_t taken() const { return taken_; }
 
   bool changed = false;  // Asked since the last Flush().
 
@@ -140,7 +184,8 @@ class C1Answers::Realm : public c1::AnswerSink {
   struct Clock { double given, real; };
 
   void Load(const Asked& asked) {
-    C1Tape taken = owner_->recorder_->TakeTape(url_, !IsMainThread());
+    C1Tape taken = owner_->recorder_->TakeTape(url_, !IsMainThread(), path_);
+    if (taken.order) owner_->recorder_->TakeOrder(*taken.order);
     taken_ = taken.number;
     if (taken.answers) {
       bytes_ = std::move(taken.answers);
@@ -187,6 +232,7 @@ class C1Answers::Realm : public c1::AnswerSink {
     auto r = owner_->recorder_->writer().Begin(Kind::kAnswers, number_, Now());
     if (!std::exchange(introduced_, true)) {
       r.Latin1(Id::kUrl, url_.Utf8());
+      if (!path_.empty()) r.Latin1(Id::kPath, path_);
       if (C1Replaying()) r.U64(Id::kTask, taken_);
     }
     r.Bytes(Id::kValue, packed).Commit();
@@ -199,10 +245,13 @@ class C1Answers::Realm : public c1::AnswerSink {
   const raw_ref<C1Answers> owner_;
   const uint32_t number_;
   const String url_;
+  const std::string path_;
   bool introduced_ = false, tape_damaged_ = false;
   uint32_t taken_ = 0;
   std::optional<mojo_base::BigBuffer> bytes_;  // The tape reads from here.
   std::optional<c1::AnswerTape> tape_;
+  // By property: the JSON and what was made of it. Not reset by a destructor: a worker's engine is gone before this is.
+  std::map<uint64_t, std::pair<std::string, v8::Persistent<v8::Value>>> objects_ ALLOW_DISCOURAGED_TYPE("a handful");
   std::map<uint64_t, Clock> clocks_ ALLOW_DISCOURAGED_TYPE("a handful");
   std::map<std::pair<uint64_t, Match>, uint64_t> differences_ ALLOW_DISCOURAGED_TYPE("keys use all 64 bits, and there are few");
   c1::AnswerLog log_;
@@ -235,12 +284,8 @@ C1Answers::Realm& C1Answers::RealmOf(const Asked& asked) {
   return realm;
 }
 
-template <typename Put>
-void C1Answers::Answer(const Asked& asked, const Api& api, c1::Answer answer, Put put) {
-  Realm& realm = RealmOf(asked);
-  // Both the tape and the log may want to know the line; V8 is asked at most once.
-  std::optional<std::optional<c1::StackFrame>> known;
-  auto place = [&] {
+auto C1Answers::PlaceOf(const Asked& asked) {
+  return [this, &asked, known = std::optional<std::optional<c1::StackFrame>>()]() mutable {
     if (!known) {
       std::array<c1::StackFrame, 1> top;
       known.emplace();
@@ -248,8 +293,23 @@ void C1Answers::Answer(const Asked& asked, const Api& api, c1::Answer answer, Pu
     }
     return *known;
   };
-  const bool taken = C1Replaying() && realm.Replay(asked, api, answer, place, put);
-  realm.Keep(asked, api, std::move(answer), C1Replaying() && !taken, place);
+}
+
+template <typename Put>
+void C1Answers::Answer(const Asked& asked, const Api& api, c1::Answer answer, Put put, bool anything) {
+  Realm& realm = RealmOf(asked);
+  auto known = PlaceOf(asked);  // Both the tape and the log may want to know it.
+  auto place = [&] { return known(); };
+  const bool taken = C1Replaying() && realm.Replay(asked, api, answer, place, put, anything);
+  const uint64_t call = realm.Keep(asked, api, std::move(answer), C1Replaying() && !taken, place);
+  current_ = C1Place{.tape = realm.taken(), .api = api.name, .call = call};
+  current_stops_ = asked.can_look_around;
+  if (current_stops_) before_ = std::exchange(latest_, current_);
+}
+
+const C1Place* C1Answers::before() const {
+  const std::optional<C1Place>& found = current_ && current_stops_ ? before_ : latest_;
+  return found ? &*found : nullptr;
 }
 
 c1::Answer C1Answers::Read(v8::Isolate* isolate, v8::Local<v8::Value> v) {
@@ -285,7 +345,7 @@ void C1Answers::OnCall(const Asked& asked, const v8::c1::ApiCall& call) {
       filled->copy_from(base::as_byte_span(recorded.text));
       return true;
     }
-    v8::Local<v8::Value> value = Value(isolate, recorded);
+    v8::Local<v8::Value> value = recorded.kind == AnswerKind::kJson ? RealmOf(asked).Object(asked, api, recorded.text) : Value(isolate, recorded);
     if (value.IsEmpty()) return false;
     info.GetReturnValue().Set(value);
     return true;
@@ -304,6 +364,12 @@ void C1Answers::OnBuiltin(const Asked& asked, std::string_view name, v8::c1::Bui
   }
   Answer(asked, api, Read(asked.isolate, read.value), [&](const c1::Answer& recorded) {
     // These functions give text or an object. V8 may count on that, so nothing else is put there.
+    if (recorded.kind == AnswerKind::kJson) {
+      v8::Local<v8::Value> made = Made(asked.isolate, recorded.text);
+      if (made.IsEmpty() || made->IsArray() != read.value->IsArray()) return false;
+      read.value = made;
+      return true;
+    }
     if (!read.value->IsString() || (recorded.kind != AnswerKind::kLatin1 && recorded.kind != AnswerKind::kUtf16)) return false;
     v8::Local<v8::Value> value = Value(asked.isolate, recorded);
     if (value.IsEmpty()) return false;
@@ -320,6 +386,50 @@ double C1Answers::OnNumber(const Asked& asked, std::string_view name, double rea
     return true;
   });
   return given;
+}
+
+String C1Answers::OnText(const Asked& asked, std::string_view name, const String& real) {
+  String given = real;
+  Answer(asked, ApiOf(asked.key, "", name), Text(real), [&](const c1::Answer& recorded) {
+    if (recorded.kind == AnswerKind::kNull) given = String();
+    else if (recorded.kind == AnswerKind::kLatin1 || recorded.kind == AnswerKind::kUtf16) given = AsString(recorded);
+    else return false;
+    return true;
+  });
+  return given;
+}
+
+v8::Local<v8::Value> C1Answers::OnResult(const Asked& asked, std::string_view name, v8::Local<v8::Value> real, bool kept) {
+  v8::Isolate* isolate = asked.isolate;
+  v8::Local<v8::Value> given;
+  c1::Answer answer = Read(isolate, real);
+  if (!kept) answer = {AnswerKind::kThrew, 0, {}};
+  else if (!real.IsEmpty() && real->IsArrayBuffer()) {
+    auto buffer = real.As<v8::ArrayBuffer>();
+    // SAFETY: V8 owns `ByteLength()` bytes there, and no script runs until they are copied.
+    answer = buffer->ByteLength() ? Bytes(UNSAFE_BUFFERS(base::span(static_cast<const uint8_t*>(buffer->Data()), buffer->ByteLength()))) : c1::Answer{AnswerKind::kBytes, 0, {}};
+  }
+  Answer(asked, ApiOf(asked.key, "", name), std::move(answer), [&](const c1::Answer& recorded) {
+    if (!kept) return false;  // A promise is not turned from broken into kept.
+    if (recorded.kind == AnswerKind::kJson) {
+      given = Made(isolate, recorded.text);
+    } else if (recorded.kind == AnswerKind::kBytes) {
+      if (!real->IsArrayBuffer()) return false;
+      auto buffer = v8::ArrayBuffer::New(isolate, recorded.text.size());
+      // SAFETY: Made with this size a moment ago.
+      if (!recorded.text.empty()) UNSAFE_BUFFERS(base::span(static_cast<uint8_t*>(buffer->Data()), recorded.text.size())).copy_from(base::as_byte_span(recorded.text));
+      given = buffer;
+    } else {
+      given = Value(isolate, recorded);
+    }
+    return !given.IsEmpty();
+  }, /*anything=*/kept);
+  return given;
+}
+
+String C1Answers::Next(const Asked& asked, std::string_view name) {
+  auto known = PlaceOf(asked);
+  return RealmOf(asked).Next(ApiOf(asked.key, "", name), [&] { return known(); });
 }
 
 uint64_t C1Answers::OnSeed(const Asked& asked, uint64_t real) {
