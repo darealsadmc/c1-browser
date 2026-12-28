@@ -1,5 +1,5 @@
 // One item, completely: its facts, what brought it about, the code that did it, and what was sent and answered.
-import { ON, inWords, stopNames, subject } from './rules.js';
+import { ON, inWords, stopNames, stopRule, subject } from './rules.js';
 import { bytes, clock, count, el, failure, file, host, millis, nameAndPlace, place, plural, reading, say, valueOf } from './format.js';
 
 const facts = item => ({
@@ -58,8 +58,11 @@ function orders(item, app) {
     const buttons = [];
     const names = stopNames(item);
     if (names.length) {
-      const on = names.every(n => stop.includes(n));
-      buttons.push([on, on ? 'Do not stop here any more' : 'Stop when this is used again', { watch, stop: on ? stop.filter(n => !names.includes(n)) : [...stop, ...names] }]);
+      const on = names.every(n => stop.some(s => s.name === n));
+      const others = stop.filter(s => !names.includes(s.name));
+      buttons.push([on, on ? 'Do not stop here any more' : 'Stop when this is used again', { watch, stop: on ? others : [...others, ...names.map(name => stopRule({ name }))] }]);
+      const here = { site: host(app.siteOf(item)), script: item.who?.url?.split('?')[0] };
+      if (!on && here.site) buttons.push([false, 'Only for this site and script', { watch, stop: [...others, ...names.map(name => stopRule({ name, ...here }))] }]);
     }
     if (subject(item) && item.kind in ON) {
       const rule = { on: item.kind, what: subject(item), site: host(app.siteOf(item)) };

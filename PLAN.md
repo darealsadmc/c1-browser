@@ -81,7 +81,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] Private windows are not recorded | M2 | 2 | C++ | Private, guest and Tor windows leave nothing in a recording unless --c1-record-private is given. The network service only writes requests it was told to let in
 - [x] What recording costs | M2 | 1 | JavaScript | Measured with scripts/speed.js, same browser with and without: building pages, layout, calculation and text 0 to 3 percent, requests 15, reading browser data 20, a storm of messages 46, and about 80 ns for each WASM call
 - [x] Pages survive recording | M2 | 2 | C++ | WASM compiled in the background ended the page, found on a Turnstile page that then hung for 48 seconds; such cases are now tests
-- [ ] Crash notice | M2 | 2 | C++, JavaScript | When a page process dies, C1 says so with the last thing it did. Today a crash looks like a site that hangs or refuses
+- [~] Crash notice | M2 | 2 | C++, JavaScript | When a page process dies, C1 says so with the last thing it did. Written; waits for the next engine build to be tested in the browser. Today a crash looks like a site that hangs or refuses
 - [ ] Same page in plain Brave | M2 | 2 | JavaScript | One command opens a page in unmodified Brave and in C1 and says what differs, to answer "is it the site or is it us?"
 - [ ] Build for daily use | M2 | 2 | C++ | Without Chromium's debug checks, which stop a page or the browser where a normal release goes on. Needs one full build
 - [x] Why C1 feels slower than Brave | M2 | 1 | JavaScript | Measured: our unmodified developer build is as slow as C1, up to 30 times slower than the released Brave at building pages. The build type is the cause, not the recording, which only shows in message storms
@@ -102,7 +102,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [ ] Checkpoints | M3 | 4 | C++ | Makes stepping backward fast
 - [ ] Breakpoint in the past | M3 | 4 | C++ | Reruns to an earlier point and stops there
 - [x] Stop where it happens | M5 | 4 | C++ | A page stands still the moment it used a chosen API, with the variables of the running functions and a Continue button. No debugger is involved; only the clock goes on. It goes on by itself when nobody is looking
-- [ ] Stop only when | M5 | 2 | C++, JavaScript | Conditions for a stop: a certain site, script, function or value, and the n-th time; a site that reads something 500 times is no use to stop at each one
+- [~] Stop only when | M5 | 2 | C++, JavaScript | Conditions for a stop: a certain site, script or function, and how many uses to skip; a site that reads something 500 times is no use to stop at each one. Written; waits for the next engine build. A certain value as a condition is still missing
 - [ ] Look deeper while stopped | M5 | 3 | C++ | Open objects and arrays among the variables, and step to the next watched call
 - [ ] Timeline scrubber | M3 | 3 | TypeScript | Panel for moving through a recording
 

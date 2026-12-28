@@ -1,6 +1,8 @@
 #include "brave/browser/c1/rules.h"
 
+#include <algorithm>
 #include <optional>
+#include <string_view>
 #include <utility>
 
 #include "base/files/file_util.h"
@@ -12,12 +14,35 @@
 #include "base/values.h"
 #include "brave/browser/c1/recording.h"
 #include "chrome/common/chrome_paths.h"
+#include "mojo/public/cpp/bindings/clone_traits.h"
 
 namespace c1 {
 namespace {
 
 constexpr size_t kLongest = 64 * 1024;
 constexpr base::TimeDelta kPatience = base::Seconds(6);
+
+// Rules used to be names only, and such files still exist.
+std::optional<mojom::StopPtr> ReadStop(const base::Value& rule) {
+  auto stop = mojom::Stop::New();
+  if (rule.is_string()) {
+    stop->name = rule.GetString();
+    return stop;
+  }
+  const base::DictValue* dict = rule.GetIfDict();
+  const std::string* name = dict ? dict->FindString("name") : nullptr;
+  if (!name) return std::nullopt;
+  auto text = [&](std::string_view key) {
+    const std::string* value = dict->FindString(key);
+    return value ? *value : std::string();
+  };
+  stop->name = *name;
+  stop->site = text("site");
+  stop->script = text("script");
+  stop->function = text("function");
+  stop->skip = static_cast<uint32_t>(std::max(0, dict->FindInt("skip").value_or(0)));
+  return stop;
+}
 
 }  // namespace
 
@@ -57,7 +82,9 @@ bool Rules::Take(const std::string& json) {
   watching_ = watch && !watch->empty();
   stops_.clear();
   if (const base::ListValue* stop = rules->FindList("stop")) {
-    for (const base::Value& name : *stop) if (name.is_string()) stops_.push_back(name.GetString());
+    for (const base::Value& rule : *stop) {
+      if (std::optional<mojom::StopPtr> one = ReadStop(rule)) stops_.push_back(*std::move(one));
+    }
   }
   return true;
 }
@@ -69,7 +96,7 @@ void Rules::SomebodyIsLooking() {
 
 void Rules::Send(bool on) {
   sent_ = on;
-  if (Recording* recording = Recording::Get()) recording->SetStops(on ? stops_ : std::vector<std::string>());
+  if (Recording* recording = Recording::Get()) recording->SetStops(on ? mojo::Clone(stops_) : std::vector<mojom::StopPtr>());
 }
 
 }  // namespace c1

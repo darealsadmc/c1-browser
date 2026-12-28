@@ -139,3 +139,33 @@ test('a rule is watched while no C1 page is open', { skip, timeout: 60000 }, asy
   await back(press('Remove'));
   await until('the watcher to go', hidden, x => !x);
 });
+
+test('a page only stops where the conditions fit, and after the uses to skip', { skip, timeout: 60000 }, async t => {
+  const site = { ...SITE, '/c': page('c.js'), '/c.js': ['text/javascript', `
+window.used=0;
+function boring(){for(let i=0;i<50;i++)navigator.maxTouchPoints;used='boring'}
+function wanted(){for(let i=0;i<3;i++){navigator.maxTouchPoints;used=i}}`] };
+  const home = await serve(t, site);
+  const browser = await start(t);
+  const visited = await browser.open(`${home}/c`);
+  const c1 = await browser.open('chrome://c1/#Watch');
+  const rule = more => c1(`import('./platform.js').then(p => p.request('rules/' + encodeURIComponent(JSON.stringify({ stop: [${JSON.stringify({ name: 'Navigator.maxTouchPoints', ...more })}] }))))`);
+  const stopped = () => c1("!document.getElementById('stopped').hidden");
+  const go = () => c1("[...document.querySelectorAll('#stopped button')].at(-1).click()");
+
+  await rule({ site: 'another.test' });
+  await visited('wanted()');
+  await rule({ script: '/other.js' });
+  await visited('wanted()');
+  assert.equal(await visited('used'), 2, 'nothing stopped it');
+
+  await rule({ site: '127.0.0.1', script: '/c.js', function: 'wanted', skip: 2 });
+  await visited('boring()');
+  assert.equal(await visited('used'), 'boring');
+  await visited('setTimeout(wanted, 0); 1');
+  await until('the page to stand still', stopped, x => x === true);
+  await go();
+  await until('the end', () => visited('used'), n => n === 2);
+  const list = await c1("import('./platform.js').then(p => p.request('state')).then(s => s.rules)");
+  assert.match(list, /"skip":2/);
+});

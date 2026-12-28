@@ -4,7 +4,6 @@
 
 #include <atomic>
 #include <map>
-#include <set>
 #include <string>
 #include <string_view>
 
@@ -27,25 +26,30 @@ class C1Stops : public c1::mojom::blink::PageControl {
   void Listen(mojo::PendingReceiver<c1::mojom::blink::PageControl> receiver);
 
   bool any() const { return any_.load(std::memory_order_relaxed); }
-  // `name` as V8 has it, such as "get userAgent".
-  bool Has(std::string_view interface_name, std::string_view name);
+  // Whether script has to stop here, right after it used this. `name` as V8 has it, such as "get userAgent". Runs no script.
+  bool Wants(v8::Isolate* isolate, ExecutionContext* context, std::string_view interface_name, std::string_view name);
   // Returns when the browser says so. Other pages of this process stand still as well when it is the main thread.
   void Wait(ExecutionContext* context);
 
   // The variables of the running functions as JSON: [{"fn", "vars": [[scope, name, value], ...]}, ...]
   static std::string Locals(v8::Isolate* isolate);
 
-  void SetStops(const Vector<String>& names) override;
+  void SetStops(Vector<c1::mojom::blink::StopPtr> stops) override;
   void Continue() override;
 
  private:
+  struct Rule {
+    std::string site, script, function;
+    uint32_t skip = 0;
+    uint32_t seen = 0;
+  };
   friend class base::NoDestructor<C1Stops>;
   C1Stops() = default;
   ~C1Stops() override = default;
 
   std::atomic<bool> any_{false};
   base::Lock lock_;
-  std::set<std::string, std::less<>> names_ ALLOW_DISCOURAGED_TYPE("looked up with a string_view from any thread") GUARDED_BY(lock_);
+  std::multimap<std::string, Rule, std::less<>> rules_ ALLOW_DISCOURAGED_TYPE("used from any thread") GUARDED_BY(lock_);  // By name
   std::map<uint64_t, base::RepeatingClosure> waiting_ ALLOW_DISCOURAGED_TYPE("used from any thread") GUARDED_BY(lock_);
   uint64_t waits_ GUARDED_BY(lock_) = 0;
 };

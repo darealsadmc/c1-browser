@@ -31,6 +31,7 @@
 #include "content/public/browser/child_process_security_policy.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/render_process_host.h"
+#include "mojo/public/cpp/bindings/clone_traits.h"
 #include "mojo/public/cpp/bindings/receiver.h"
 #include "mojo/public/cpp/bindings/remote.h"
 #include "net/cookies/canonical_cookie.h"
@@ -104,9 +105,9 @@ class Recording::Files {
 
   void Add(uint32_t process, uint32_t kind, const std::vector<uint8_t>& record) { AppendToFile(out_, process, kind, record); }
 
-  void SetStops(std::vector<std::string> names) {
-    stops_ = std::move(names);
-    for (auto& [process, source] : sources_) if (source->control) source->control->SetStops(stops_);
+  void SetStops(std::vector<mojom::StopPtr> stops) {
+    stops_ = std::move(stops);
+    for (auto& [process, source] : sources_) if (source->control) source->control->SetStops(mojo::Clone(stops_));
   }
   void Continue(uint32_t process) {
     if (auto it = sources_.find(process); it != sources_.end() && it->second->control) it->second->control->Continue();
@@ -127,7 +128,7 @@ class Recording::Files {
     void SetControl(mojo::PendingRemote<mojom::PageControl> page) override {
       if (control || !page) return;
       control.Bind(std::move(page));
-      if (!files->stops_.empty()) control->SetStops(files->stops_);
+      if (!files->stops_.empty()) control->SetStops(mojo::Clone(files->stops_));
     }
     const raw_ptr<Files> files;
     const uint32_t process;
@@ -241,7 +242,7 @@ class Recording::Files {
   uint32_t number_ = 0;
   uint64_t written_ = 0;
   base::File file_;
-  std::vector<std::string> stops_;
+  std::vector<mojom::StopPtr> stops_;
   std::map<uint32_t, std::unique_ptr<Source>> sources_;
   std::vector<uint8_t> out_, record_;
   std::vector<Field> fields_;
@@ -329,13 +330,13 @@ void Recording::Add(uint32_t process, uint32_t kind, std::vector<uint8_t> record
       base::Unretained(&files_), process, kind, std::move(record)));
 }
 
-void Recording::SetStops(std::vector<std::string> names) {
+void Recording::SetStops(std::vector<mojom::StopPtr> stops) {
   if (!thread_.IsRunning()) return;
   thread_.task_runner()->PostTask(FROM_HERE, base::BindOnce(
-      [](std::unique_ptr<Files>* files, std::vector<std::string> names) {
-        if (*files) (*files)->SetStops(std::move(names));
+      [](std::unique_ptr<Files>* files, std::vector<mojom::StopPtr> stops) {
+        if (*files) (*files)->SetStops(std::move(stops));
       },
-      base::Unretained(&files_), std::move(names)));
+      base::Unretained(&files_), std::move(stops)));
 }
 
 void Recording::Continue(uint32_t process) {

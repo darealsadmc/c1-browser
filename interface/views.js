@@ -1,7 +1,7 @@
 // The five views. Each gets the items that pass the filters and gives back elements.
 import { bars } from './charts.js';
 import { morphChildren } from './morph.js';
-import { ON, inWords, matches } from './rules.js';
+import { ON, inWords, matches, stopRule } from './rules.js';
 import { KINDS, OTHER_KINDS, bytes, clock, count, el, host, millis, nameAndPlace, place, plural, reading, say, shortFile, under, valueOf } from './format.js';
 
 const times = n => `${count(n)}×`;
@@ -100,6 +100,17 @@ export function overview(app, items) {
     changeCard(app));
 }
 
+// One place to stop at, and what else has to fit.
+function stopForm(app, rule, n) {
+  const { rules } = app;
+  const change = more => app.setRules({ ...rules, stop: rules.stop.flatMap((s, i) => (i === n ? (more ? [stopRule({ ...s, ...more })] : []) : [s])) });
+  const field = (name, words, type = 'text') => el('label', {}, el('span', { class: 'soft' }, words),
+    el('input', { name, type, value: rule[name] || '', min: type === 'number' ? 0 : undefined, placeholder: type === 'number' ? 'none' : 'any', autocomplete: 'off', spellcheck: 'false', onchange: e => change({ [name]: e.target.value }) }));
+  return el('div', { class: 'stop', 'data-key': `stop ${rule.name}` },
+    el('div', { class: 'bar' }, el('b', { class: 'cut' }, rule.name), el('button', { class: 'plain', type: 'button', onclick: () => change(null) }, 'Remove')),
+    el('div', { class: 'fields' }, field('site', 'Site'), field('function', 'Function'), field('script', 'Script address has'), field('skip', 'Skip the first', 'number')));
+}
+
 export function watching(app, items) {
   const { rules } = app;
   const remove = (list, n) => el('button', { class: 'plain', type: 'button', onclick: () => app.setRules({ ...rules, [list]: rules[list].filter((_, i) => i !== n) }) }, 'Remove');
@@ -119,7 +130,7 @@ export function watching(app, items) {
         el('select', { name: 'on', 'aria-label': 'What it does' }, ...Object.entries(ON).map(([v, t]) => el('option', { value: v }, t))),
         el('input', { name: 'what', placeholder: 'canvas, a host or a name', 'aria-label': 'What', autocomplete: 'off' }),
         el('button', { class: 'plain', type: 'submit' }, 'Add'))),
-    card('Stop the page after', 'while this panel is open', rules.stop.length ? rows('stop', n => n) : none('Open a reading and press "Stop when this is used again". The page then stands still at that line, with its variables, until you press Continue.')),
+    card('Stop the page after', 'while this panel is open', rules.stop.length ? el('div', {}, ...rules.stop.map((rule, n) => stopForm(app, rule, n)), el('p', { class: 'soft' }, 'Empty fields fit everything. The page only stops where all of them fit.')) : none('Open a reading and press "Stop when this is used again". The page then stands still at that line, with its variables, until you press Continue.')),
     card('Noticed', plural(hits.length, 'event'), hits.length ? el('table', {}, el('tbody', {}, ...hits.slice(-30).reverse().map(i => el('tr', { 'data-id': i.id }, el('td', {}, el('div', { class: 'cut' }, say(i)), el('div', { class: 'cut soft' }, `${host(app.siteOf(i))} · ${place(i.who)}`)), el('td', { class: 'num' }, clock(i.at)))))) : none('Nothing matched yet.')));
 }
 

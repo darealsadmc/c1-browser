@@ -10,10 +10,23 @@ interface RecorderHost {
   SetControl(pending_remote<PageControl> control);
 };
 
+// Where script stops, and only when what is not empty fits as well.
+struct Stop {
+  // "Navigator.hardwareConcurrency", or "CanvasRenderingContext2D.*" for all of an interface.
+  string name;
+  // The host of the page, or of the frame the script runs in.
+  string site;
+  // A part of the script's address.
+  string script;
+  // The whole name of the function that uses it.
+  string function;
+  // How many times it goes on before it stops for the first time, counted in each page process.
+  uint32 skip;
+};
+
 // Implemented in page processes, away from the threads that run script, so it is heard while a page is busy or stopped.
 interface PageControl {
-  // Script stops right after it used one of these: "Navigator.hardwareConcurrency", or "CanvasRenderingContext2D.*" for all of an
-  // interface. An empty list also lets go of a page that is stopped.
-  SetStops(array<string> names);
+  // Script stops right after it used one of these. An empty list also lets go of a page that is stopped.
+  SetStops(array<Stop> stops);
   Continue();
 };

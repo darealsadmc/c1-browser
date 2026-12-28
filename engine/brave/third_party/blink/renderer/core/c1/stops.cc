@@ -17,10 +17,13 @@
 #include "base/values.h"
 #include "brave/v8/include/v8-c1-locals.h"
 #include "mojo/public/cpp/bindings/receiver.h"
+#include "third_party/blink/renderer/core/execution_context/security_context.h"
 #include "third_party/blink/renderer/core/frame/local_dom_window.h"
+#include "third_party/blink/renderer/core/frame/local_frame.h"
 #include "third_party/blink/renderer/core/frame/web_frame_widget_impl.h"
 #include "third_party/blink/renderer/core/page/page.h"
 #include "third_party/blink/renderer/core/page/scoped_page_pauser.h"
+#include "third_party/blink/renderer/platform/weborigin/security_origin.h"
 #include "third_party/blink/renderer/platform/wtf/threading.h"
 #include "v8/include/v8.h"
 
@@ -72,6 +75,49 @@ void Collect(void* data, const v8::c1::LocalVariable& v) {
   if (all.size() < kVariables) all.Append(base::ListValue().Append(v.scope).Append(text(v.name)).Append(Short(isolate, v.value)));
 }
 
+std::string HostOf(const SecurityContext* context) {
+  const SecurityOrigin* origin = context ? context->GetSecurityOrigin() : nullptr;
+  return origin ? origin->Host().Utf8() : std::string();
+}
+
+// Who uses it and where, which is only looked up when a rule asks for it.
+class Place {
+ public:
+  Place(v8::Isolate* isolate, ExecutionContext* context) : isolate_(isolate), context_(context) {}
+
+  bool OnSite(const std::string& site) const {
+    if (site == HostOf(&context_->GetSecurityContext())) return true;
+    // The page around this frame can live in another process, which still knows its origin.
+    const LocalDOMWindow* window = DynamicTo<LocalDOMWindow>(context_);
+    return window && window->GetFrame() && site == HostOf(window->GetFrame()->Tree().Top().GetSecurityContext());
+  }
+  bool InScript(const std::string& part) { return Look() && script_.find(part) != std::string::npos; }
+  bool InFunction(const std::string& name) { return Look() && function_ == name; }
+
+ private:
+  bool Look() {
+    if (looked_) return found_;
+    looked_ = true;
+    v8::Local<v8::StackTrace> stack = v8::StackTrace::CurrentStackTrace(isolate_, 1, v8::StackTrace::kDetailed);
+    if (stack.IsEmpty() || !stack->GetFrameCount()) return false;
+    v8::Local<v8::StackFrame> frame = stack->GetFrame(isolate_, 0);
+    auto text = [&](v8::Local<v8::String> s) {
+      if (s.IsEmpty()) return std::string();
+      const v8::String::Utf8Value utf8(isolate_, s);
+      return *utf8 ? std::string(*utf8, utf8.length()) : std::string();
+    };
+    script_ = text(frame->GetScriptNameOrSourceURL());
+    function_ = text(frame->GetFunctionName());
+    return found_ = true;
+  }
+
+  STACK_ALLOCATED();
+  v8::Isolate* const isolate_;
+  ExecutionContext* const context_;
+  bool looked_ = false, found_ = false;
+  std::string script_, function_;
+};
+
 // A stopped page must not handle clicks and keys, or its script would run while it is stopped.
 class NoInput {
  public:
@@ -97,21 +143,37 @@ void C1Stops::Listen(mojo::PendingReceiver<c1::mojom::blink::PageControl> receiv
       }, std::move(receiver)));
 }
 
-bool C1Stops::Has(std::string_view interface_name, std::string_view name) {
+bool C1Stops::Wants(v8::Isolate* isolate, ExecutionContext* context, std::string_view interface_name, std::string_view name) {
   if (name.starts_with("get ") || name.starts_with("set ")) name.remove_prefix(4);
   const std::string owner = std::string(interface_name) + ".";
+  v8::HandleScope scope(isolate);
+  Place place(isolate, context);
+  bool wanted = false;
   base::AutoLock lock(lock_);
-  return names_.contains(owner + std::string(name)) || names_.contains(owner + "*");
+  for (const std::string& key : {owner + std::string(name), owner + "*"}) {
+    for (auto [it, end] = rules_.equal_range(key); it != end; ++it) {
+      Rule& rule = it->second;
+      if (!rule.site.empty() && !place.OnSite(rule.site)) continue;
+      if (!rule.script.empty() && !place.InScript(rule.script)) continue;
+      if (!rule.function.empty() && !place.InFunction(rule.function)) continue;
+      // Every rule counts, also when another one already decided.
+      if (rule.seen < rule.skip) rule.seen++;
+      else wanted = true;
+    }
+  }
+  return wanted;
 }
 
-void C1Stops::SetStops(const Vector<String>& names) {
+void C1Stops::SetStops(Vector<c1::mojom::blink::StopPtr> stops) {
   {
     base::AutoLock lock(lock_);
-    names_.clear();
-    for (const String& name : names) names_.insert(name.Utf8());
-    any_.store(!names_.empty(), std::memory_order_relaxed);
+    rules_.clear();
+    for (const auto& s : stops) {
+      rules_.emplace(s->name.Utf8(), Rule{.site = s->site.Utf8(), .script = s->script.Utf8(), .function = s->function.Utf8(), .skip = s->skip});
+    }
+    any_.store(!rules_.empty(), std::memory_order_relaxed);
   }
-  if (names.empty()) Continue();
+  if (stops.empty()) Continue();
 }
 
 void C1Stops::Continue() {
@@ -124,7 +186,7 @@ void C1Stops::Wait(ExecutionContext* context) {
     uint64_t number;
     {
       base::AutoLock lock(lock_);
-      if (names_.empty()) return;  // The browser lost interest a moment ago and will not say so again.
+      if (rules_.empty()) return;  // The browser lost interest a moment ago and will not say so again.
       number = ++waits_;
       waiting_.emplace(number, std::move(go_on));
     }

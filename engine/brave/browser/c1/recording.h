@@ -36,8 +36,8 @@ class Recording {
   void Bind(uint32_t process, mojo::PendingReceiver<mojom::RecorderHost> receiver);
   // Adds a record the browser process made itself about a page of `process`. Any thread.
   void Add(uint32_t process, uint32_t kind, std::vector<uint8_t> record);
-  // Page processes stop script right after it used one of these APIs, until Continue(). Also holds for processes that start later.
-  void SetStops(std::vector<std::string> names);
+  // Where page processes stop script, until Continue(). Also holds for processes that start later.
+  void SetStops(std::vector<mojom::StopPtr> stops);
   void Continue(uint32_t process);
   // What has been written so far, for the page that shows it. A part's `size` only grows. Any thread.
   struct Part {

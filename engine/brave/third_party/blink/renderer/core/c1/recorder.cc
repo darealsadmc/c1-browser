@@ -704,9 +704,10 @@ class Stream {
 
   // Stops here when somebody asked for that. Called after the use itself was recorded, and never while V8 cannot be looked at.
   void MaybeStop(v8::Isolate* isolate, std::string_view owner, std::string_view name) {
-    if (inside_ || stopped_ || !isolate->InContext() || !C1Stops::Get().Has(owner, name)) return;
+    if (inside_ || stopped_ || !isolate->InContext()) return;
     v8::HandleScope scope(isolate);
     ExecutionContext* context = CurrentExecutionContext(isolate);
+    if (!context || !C1Stops::Get().Wants(isolate, context, owner, name)) return;
     const uint64_t number = ++stops_;
     {
       base::AutoReset<bool> guard(&inside_, true);

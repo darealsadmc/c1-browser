@@ -1,4 +1,4 @@
-// What somebody wants to be told about, and where a page should stop. The browser keeps the text and only understands the names to stop at.
+// What somebody wants to be told about, and where a page should stop. The browser keeps the text and only understands the stops.
 const MOST = 100;
 export const ON = { take: 'reads', send: 'sends to', store: 'writes the cookie', message: 'sends a message with', wasm: 'calls the WASM function' };
 
@@ -8,7 +8,14 @@ export function parseRules(text) {
     all = JSON.parse(text) ?? {};
   } catch {}
   const watch = (Array.isArray(all.watch) ? all.watch : []).filter(r => r && r.on in ON && typeof r.what === 'string').slice(0, MOST).map(({ on, what, site }) => ({ on, what, site: String(site ?? '') }));
-  return { watch, stop: (Array.isArray(all.stop) ? all.stop : []).filter(n => typeof n === 'string').slice(0, MOST) };
+  return { watch, stop: (Array.isArray(all.stop) ? all.stop : []).map(stopRule).filter(Boolean).slice(0, MOST) };
+}
+// Older files hold only names. Empty conditions fit everything; the engine compares the site without its port.
+export function stopRule(rule) {
+  if (typeof rule === 'string') return stopRule({ name: rule });
+  if (typeof rule?.name !== 'string') return null;
+  const text = key => String(rule[key] ?? '').trim().slice(0, 500);
+  return { name: rule.name, site: text('site').replace(/^\w+:\/\//, '').replace(/[:/].*$/, ''), script: text('script'), function: text('function'), skip: Math.min(1e9, Math.max(0, Math.floor(Number(rule.skip)) || 0)) };
 }
 
 const hostOf = url => (URL.canParse(url) ? new URL(url).host : '');
