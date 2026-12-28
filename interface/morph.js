@@ -47,5 +47,8 @@ export function morph(old, next) {
   attributes(old, next);
   if (old.dataset.own !== undefined) return;
   morphChildren(old, next);
-  if (old.nodeName === 'SELECT' && old.value !== next.value) old.value = next.value;
+  // A menu that says nothing about its choice is part of a form somebody fills in.
+  if (old.nodeName === 'SELECT' && next.querySelector('[selected]') && old.value !== next.value) old.value = next.value;
+  // What was typed is not an attribute. It only gives way to a rule that changed.
+  if (old.nodeName === 'INPUT' && next.hasAttribute('value') && old.defaultValue === next.defaultValue && old.value !== next.value) old.value = next.value;
 }

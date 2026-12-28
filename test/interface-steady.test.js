@@ -65,3 +65,17 @@ test('the same call again and again is one row among the events', { skip, timeou
   await until('events', () => c1("document.querySelectorAll('.event').length"), n => n > 3);
   assert.equal(await c1("[...document.querySelectorAll('.event')].some(e => / ran( |$)/.test(e.innerText.split('\\n')[0]))"), false, 'script runs are only shown when asked for');
 });
+
+test('a half filled in rule survives the news of a busy site', { skip, timeout: 60000 }, async t => {
+  const home = await serve(t, SITE);
+  const browser = await start(t);
+  await browser.open(`${home}/`);
+  const c1 = await browser.open('chrome://c1/#Watch');
+  await until('the form', () => c1("!!document.querySelector('form.rule')"), x => x);
+  await c1("document.querySelector('[name=on]').value = 'send'; document.querySelector('[name=what]').value = 'canv'");
+  const read = () => c1("document.getElementById('state').textContent");
+  const before = await read();
+  await until('more to be recorded', read, s => s !== before);
+  await new Promise(r => setTimeout(r, 1000));
+  assert.equal(await c1("document.querySelector('[name=on]').value + document.querySelector('[name=what]').value"), 'sendcanv');
+});
