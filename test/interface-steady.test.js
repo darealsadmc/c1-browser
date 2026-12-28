@@ -1,0 +1,67 @@
+// The C1 page while a site is busy: nothing jumps, a click arrives, and an empty browser shows no zeros.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { serve, skip, start, until } from './c1-page.js';
+
+const SITE = {
+  '/': ['text/html', '<!doctype html><title>t</title><link rel=icon href="data:,"><script src="/busy.js"></script>'],
+  '/busy.js': ['text/javascript', `
+function tick(){navigator.language;navigator.hardwareConcurrency;for(let i=0;i<3;i++)screen.width}
+function ask(){fetch('/more')}
+setInterval(tick,50);setInterval(ask,400);`],
+  '/more': ['text/plain', 'ok'],
+};
+const textOf = id => `document.getElementById('${id}').innerText`;
+
+test('a browser without a site says so instead of showing zeros', { skip, timeout: 60000 }, async t => {
+  const browser = await start(t);
+  const c1 = await browser.open('chrome://c1/#Overview');
+  const text = await until('the first view', () => c1(textOf('view')), s => s && !/Reading what was recorded/.test(s));
+  assert.match(text, /Open a site/);
+  assert.equal(await c1("document.querySelectorAll('.tile').length"), 0);
+});
+
+test('rows stay the same elements while a site goes on', { skip, timeout: 60000 }, async t => {
+  const home = await serve(t, SITE);
+  const browser = await start(t);
+  await browser.open(`${home}/`);
+  const c1 = await browser.open('chrome://c1/#Requests');
+  await until('some requests', () => c1("document.querySelectorAll('tr[data-id]').length"), n => n > 3);
+  await c1("window.row = document.querySelector('tr[data-id]'); window.drawn = document.querySelectorAll('tr[data-id]').length");
+  await until('more requests', () => c1("document.querySelectorAll('tr[data-id]').length - window.drawn"), n => n > 2);
+  assert.equal(await c1("window.row === document.querySelector('tr[data-id]')"), true);
+
+  // Between pressing and letting go nothing may move, or the click goes to another row.
+  await c1("window.row.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); window.drawn = document.querySelectorAll('tr[data-id]').length");
+  await new Promise(r => setTimeout(r, 1500));
+  assert.equal(await c1("document.querySelectorAll('tr[data-id]').length - window.drawn"), 0);
+  await c1("window.dispatchEvent(new PointerEvent('pointerup'))");
+  await until('the list to go on', () => c1("document.querySelectorAll('tr[data-id]').length - window.drawn"), n => n > 0);
+});
+
+test('a script opens with what it did and its code, and a host opens its requests', { skip, timeout: 60000 }, async t => {
+  const home = await serve(t, SITE);
+  const browser = await start(t);
+  await browser.open(`${home}/`);
+  const c1 = await browser.open('chrome://c1/#Scripts');
+  await until('the script', () => c1("!!document.querySelector('tr[data-script$=\"busy.js\"]')"), x => x);
+  await c1("document.querySelector('tr[data-script$=\"busy.js\"]').click()");
+  const detail = await until('its code', () => c1(textOf('detail')), s => /function tick/.test(s));
+  assert.match(detail, /Navigator\.language/);
+
+  await c1("document.querySelector('#detail .back').click(); [...document.querySelectorAll('#tabs button')].find(b => b.textContent === 'Overview').click()");
+  await until('the hosts', () => c1("document.querySelectorAll('.bars[data-kind=send] button').length"), n => n > 0);
+  await c1("document.querySelector('.bars[data-kind=send] button').click()");
+  assert.match(await until('the filter', () => c1(textOf('view')), s => /Only what fits/.test(s)), /busy\.js/);
+  await c1("[...document.querySelectorAll('.filter button')].at(-1).click()");
+  assert.equal(await c1("document.querySelector('.filter')"), null);
+});
+
+test('the same call again and again is one row among the events', { skip, timeout: 60000 }, async t => {
+  const home = await serve(t, SITE);
+  const browser = await start(t);
+  await browser.open(`${home}/`);
+  const c1 = await browser.open('chrome://c1/#Events');
+  await until('events', () => c1("document.querySelectorAll('.event').length"), n => n > 3);
+  assert.equal(await c1("[...document.querySelectorAll('.event')].some(e => / ran( |$)/.test(e.innerText.split('\\n')[0]))"), false, 'script runs are only shown when asked for');
+});

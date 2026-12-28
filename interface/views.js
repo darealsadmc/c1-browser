@@ -1,12 +1,19 @@
 // The five views. Each gets the items that pass the filters and gives back elements.
 import { bars } from './charts.js';
+import { morphChildren } from './morph.js';
 import { ON, inWords, matches } from './rules.js';
-import { KINDS, OTHER_KINDS, bytes, clock, count, el, file, host, millis, nameAndPlace, place, plural, reading, say, shortFile, under, valueOf } from './format.js';
+import { KINDS, OTHER_KINDS, bytes, clock, count, el, host, millis, nameAndPlace, place, plural, reading, say, shortFile, under, valueOf } from './format.js';
 
+const times = n => `${count(n)}×`;
 const sum = (list, of) => list.reduce((n, i) => n + of(i), 0);
-const card = (title, note, ...children) => el('section', { class: 'card' }, el('header', {}, el('h2', {}, title), note instanceof Node ? note : el('span', { class: 'soft' }, note ?? '')), ...children);
+const card = (title, note, ...children) => el('section', { class: 'card', 'data-key': title }, el('header', {}, el('h2', {}, title), note instanceof Node ? note : el('span', { class: 'soft' }, note ?? '')), ...children);
 const more = (app, tab, text) => el('button', { class: 'more', type: 'button', onclick: () => app.open(tab) }, text);
 const none = text => el('p', { class: 'soft' }, text);
+// A list that begins short. What was opened stays open.
+const folded = (app, name, rows, few = 8) => {
+  const open = app.state.open.includes(name) || rows.length <= few + 2;
+  return [open ? rows : rows.slice(0, few), !open && el('button', { class: 'more', type: 'button', onclick: () => app.set({ open: [...app.state.open, name] }) }, `Show all ${count(rows.length)}`)];
+};
 const by = (items, kind) => items.filter(i => i.kind === kind);
 
 function scriptRows(items) {
@@ -49,13 +56,14 @@ function leftCard(app) {
   if (!app.left?.length) return null;
   return card('What it read and sent', 'the same value in both', bars('take', app.left.slice(0, 8).map(r => ({
     key: r.host, name: r.host, value: r.names.length, said: plural(r.names.length, 'reading'), under: r.names.slice(0, 6).join(', '), title: r.names.join('\n'),
-  })), { pick: name => { app.open('Requests'); app.find(name); } }));
+  })), { pick: name => app.open('Requests', name) }));
 }
 
-export function overview(app, items, lanes) {
+export function overview(app, items) {
   const [runs, takes, sends, stores] = ['run', 'take', 'send', 'store'].map(k => by(items, k));
   const tile = (kind, tab, value, name) => el('button', { class: 'tile', type: 'button', 'data-kind': kind, onclick: () => app.open(tab) }, el('span', { class: 'name' }, el('span', { class: 'dot' }), name), el('b', {}, value));
   const hosts = hostRows(sends);
+  const cookies = [...Map.groupBy(stores, i => `${i.name} ${i.domain}`).values()];
   const personal = takes.filter(i => !ABOUT_THE_PAGE.includes(i.group));
   const measure = app.state.measure;
   const pickMeasure = el('select', { 'aria-label': 'Measure', onchange: e => app.set({ measure: e.target.value }) }, ...[['sent', 'Sent'], ['received', 'Received'], ['requests', 'Requests']].map(([v, t]) => el('option', { value: v, selected: v === measure }, t)));
@@ -63,16 +71,15 @@ export function overview(app, items, lanes) {
   hosts.sort((a, b) => size(b) - size(a) || b.list.length - a.list.length);
   const scripts = scriptRows(items);
   const cost = scripts.some(s => s.ms > 0);
-  const pick = q => app.find(q);
-  const timeline = el('section', { class: 'card wide' }, el('header', {}, el('h2', {}, 'Activity'), el('span', { class: 'soft' }, 'drag to pick a time')), lanes.node);
+  const timeline = el('section', { class: 'card wide', 'data-key': 'Activity' }, el('header', {}, el('h2', {}, 'Activity'), el('span', { class: 'soft' }, 'drag to pick a time')), el('div', { class: 'lanes', 'data-own': true }));
   return el('div', { class: 'cards' },
     el('div', { class: 'tiles' },
       tile('run', 'Scripts', millis(sum(runs, i => i.ms)), 'Script time'),
       tile('take', 'Readings', count(new Set(personal.map(reading)).size), 'Things read'),
       tile('send', 'Requests', count(sends.length), 'Requests'),
-      tile('send', 'Requests', count(hosts.length), 'Hosts contacted'),
+      tile('send', 'Requests', count(hosts.length), 'Hosts'),
       tile('send', 'Requests', bytes(sum(sends, i => i.sent)), 'Data sent'),
-      tile('store', 'Events', count(stores.length), 'Cookie writes')),
+      tile('store', 'Events', count(cookies.length), 'Cookies')),
     timeline,
     card('What it reads about you', plural(personal.length, 'reading'), personal.length ? bars('take', groupRows(personal).map(g => ({
       key: g.group, name: g.group, value: g.names.length, said: count(g.names.length), under: g.names.slice(0, 5).map(([n]) => n).join(', '), title: g.names.map(([n]) => n).join('\n'),
@@ -80,13 +87,16 @@ export function overview(app, items, lanes) {
     leftCard(app),
     card('Where data goes', pickMeasure, hosts.length ? bars('send', hosts.map(h => ({
       key: h.name, name: h.name, value: size(h), said: measure === 'requests' ? count(h.list.length) : bytes(h[measure]), under: measure === 'requests' ? `${bytes(h.sent)} sent` : plural(h.list.length, 'request'),
-    })), { pick }) : none('No requests yet.')),
+    })), { pick: name => app.open('Requests', name) }) : none('No requests yet.')),
     card(cost ? 'Which scripts cost time' : 'Which scripts read most', plural(scripts.length, 'script'), scripts.length ? bars(cost ? 'run' : 'take', (cost ? scripts : scripts.toSorted((a, b) => b.takes.size - a.takes.size)).map(s => ({
       key: s.url, name: shortFile(s.url), value: cost ? s.ms : s.takes.size, said: cost ? millis(s.ms) : count(s.takes.size), title: s.url,
       under: [cost && s.takes.size && plural(s.takes.size, 'reading'), s.sends && plural(s.sends, 'request'), s.writes && plural(s.writes, 'cookie')].filter(Boolean).join(', '),
-    })), { pick: url => pick(file(url)) }) : none('No scripts yet.')),
-    card('Cookies written', plural(stores.length, 'write'), stores.length ? el('table', {}, el('tbody', {}, ...stores.slice(-7).reverse().map(i => el('tr', { 'data-id': i.id }, el('td', {}, el('div', { class: 'cut' }, i.name || '(no name)'), el('div', { class: 'cut soft' }, i.by === 'server' ? `server, ${i.domain ?? ''}` : place(i.who))))))) : none('No cookies written.'),
-      stores.length > 7 && more(app, 'Events', 'See all in events')),
+    })), { pick: url => app.script(url) }) : none('No scripts yet.')),
+    card('Cookies written', plural(stores.length, 'write'), cookies.length ? el('table', {}, el('tbody', {}, ...cookies.slice(-7).reverse().map(list => {
+      const i = list.at(-1);
+      return el('tr', { 'data-id': i.id }, el('td', {}, el('div', { class: 'cut' }, i.name || '(no name)'), el('div', { class: 'cut soft' }, i.by === 'server' ? `by a server, for ${i.domain ?? ''}` : place(i.who))), el('td', { class: 'num' }, list.length > 1 && times(list.length)));
+    }))) : none('No cookies written.'),
+      cookies.length > 7 && more(app, 'Events', 'See all in events')),
     changeCard(app));
 }
 
@@ -114,31 +124,38 @@ export function watching(app, items) {
 }
 
 export function requests(app, items) {
-  const list = by(items, 'send');
-  if (!list.length) return none('No requests in this selection.');
+  const all = by(items, 'send');
+  const SHOW = { all: ['All requests', () => true], script: ['Asked by scripts', i => i.who], sent: ['Sent something', i => i.sent > 0], bad: ['Failed', i => i.error || i.status >= 400] };
+  const list = all.filter(SHOW[app.state.show][1]);
+  const show = el('select', { 'aria-label': 'Which requests', onchange: e => app.set({ show: e.target.value }) }, ...Object.entries(SHOW).map(([v, [t]]) => el('option', { value: v, selected: v === app.state.show }, t)));
+  if (!list.length) return el('div', { class: 'cards' }, card(all.length ? 'None of these' : 'No requests', show, none(all.length ? `There are ${count(all.length)} others.` : 'Nothing was requested in this selection.')));
   const from = Math.min(...list.map(i => i.at));
   const to = Math.max(...list.map(i => i.at + (i.took ?? 0)), from + 1);
   const rows = list.slice(-app.state.rows);
   const fall = i => el('i', { class: i.error ? 'failed' : '', left: `${(i.at - from) / (to - from) * 100}%`, width: `${(i.took ?? to - i.at) / (to - from) * 100}%`, title: i.took === undefined ? 'still open' : millis(i.took) });
   return el('div', { class: 'cards' }, el('section', { class: 'card wide' },
-    el('header', {}, el('h2', {}, plural(list.length, 'request')), el('span', { class: 'soft' }, `${bytes(sum(list, i => i.sent))} sent, ${bytes(sum(list, i => i.received))} received`)),
-    el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, 'Request and who made it'), el('th', { class: 'num narrow-off' }, 'Status'), el('th', { class: 'num' }, 'Size'), el('th', { class: 'fall' }, `Over ${millis(to - from)}`))),
+    el('header', {}, el('h2', {}, plural(list.length, 'request')), show),
+    el('p', { class: 'soft' }, `${bytes(sum(list, i => i.sent))} sent, ${bytes(sum(list, i => i.received))} received in ${millis(to - from)}`),
+    el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, 'Request and who made it'), el('th', { class: 'num small' }, 'Status'), el('th', { class: 'num' }, 'Size'), el('th', { class: 'num when' }, 'Began'), el('th', { class: 'fall' }, `Over ${millis(to - from)}`))),
       el('tbody', {}, ...rows.map(i => el('tr', { 'data-id': i.id },
-        el('td', {}, el('div', { class: 'cut' }, `${i.method === 'GET' ? '' : `${i.method} `}${nameAndPlace(i.url)[0]}`), el('div', { class: 'cut soft' }, `${host(i.url)} · `, i.who ? place(i.who) : i.type ?? (i.own ? 'the browser itself' : '')), el('div', { class: 'fall under' }, fall(i))),
-        el('td', { class: `num narrow-off${i.error || i.status >= 400 ? ' bad' : ''}` }, i.error ? 'failed' : i.status ?? '…'),
+        el('td', {}, el('div', { class: 'cut' }, `${i.method === 'GET' ? '' : `${i.method} `}${nameAndPlace(i.url)[0]}`), el('div', { class: 'cut soft' }, [host(i.url), i.holds, i.who && place(i.who)].filter(Boolean).join(' · '))),
+        el('td', { class: `num small${i.error || i.status >= 400 ? ' bad' : ''}` }, i.error ? 'failed' : i.status ?? '…'),
         el('td', { class: 'num' }, bytes(i.received), i.sent ? el('div', { class: 'soft' }, `${bytes(i.sent)} up`) : null),
-        el('td', { class: 'fall' }, fall(i)))))),
+        el('td', { class: 'num when soft' }, millis(i.at - from)), el('td', { class: 'fall' }, fall(i)))))),
     list.length > rows.length && el('button', { class: 'more', type: 'button', onclick: () => app.set({ rows: app.state.rows + 300 }) }, `Show earlier requests (${count(list.length - rows.length)})`)));
 }
 
 export function readings(app, items) {
   const takes = by(items, 'take');
   if (!takes.length) return none('Nothing was read in this selection.');
-  return el('div', { class: 'cards' }, ...groupRows(takes).map(g => card(g.group, plural(g.names.length, 'thing'), el('table', {}, el('tbody', {}, ...g.names.slice(0, 40).map(([name, list]) => {
+  return el('div', { class: 'cards' }, ...groupRows(takes).map(g => {
+    const [names, rest] = folded(app, g.group, g.names);
+    return card(g.group, plural(g.names.length, 'thing'), el('table', {}, el('tbody', {}, ...names.map(([name, list]) => {
     const last = list.at(-1);
     const readers = new Set(list.map(i => i.who?.url));
-    return el('tr', { 'data-id': last.id }, el('td', {}, el('div', { class: 'cut' }, name), el('div', { class: 'cut soft' }, valueOf(last).slice(0, 120)), el('div', { class: 'cut soft' }, `${shortFile(last.who?.url)}${readers.size > 1 ? ` and ${readers.size - 1} more` : ''}`)), el('td', { class: 'num' }, count(sum(list, i => i.count ?? 1))));
-  }))))));
+    return el('tr', { 'data-id': last.id }, el('td', {}, el('div', { class: 'cut' }, name), el('div', { class: 'cut soft' }, valueOf(last).slice(0, 120)), el('div', { class: 'cut soft' }, `${shortFile(last.who?.url)}${readers.size > 1 ? ` and ${readers.size - 1} more` : ''}`)), el('td', { class: 'num' }, times(sum(list, i => i.count ?? 1))));
+    }))), rest);
+  }));
 }
 
 // Totals only grow, so the last event of a function has the right one.
@@ -159,31 +176,49 @@ export function scripts(app, items) {
   const functions = [...Map.groupBy(items.filter(i => i.who), i => `${i.who.fn}|${i.who.url}|${i.who.range?.[0] ?? i.who.line}`).values()]
     .map(list => ({ who: list[0].who, last: list.at(-1), ms: sum(by(list, 'run'), i => i.ms), takes: new Set(by(list, 'take').map(reading)).size, sends: by(list, 'send').length }))
     .sort((a, b) => b.takes + b.sends * 5 - a.takes - a.sends * 5 || b.ms - a.ms).slice(0, 60);
+  const [few, rest] = folded(app, 'Scripts', rows, 15);
   const table = (first, body) => el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, first), el('th', { class: 'num' }, 'Time'), el('th', { class: 'num' }, 'Reads'), el('th', { class: 'num' }, 'Sends'))), el('tbody', {}, ...body));
   const cells = r => [el('td', { class: 'num' }, r.ms ? millis(r.ms) : ''), el('td', { class: 'num' }, r.takes.size ?? r.takes ? count(r.takes.size ?? r.takes) : ''), el('td', { class: 'num' }, r.sends || '')];
   return el('div', { class: 'cards' },
-    card('Scripts', plural(rows.length, 'script'), table('Script', rows.slice(0, 80).map(r => el('tr', { 'data-pick': file(r.url), title: r.url }, el('td', {}, ...nameAndPlace(r.url).map((t, n) => el('div', { class: n ? 'cut soft' : 'cut' }, t))), ...cells(r))))),
+    card('Scripts', plural(rows.length, 'script'), table('Script', few.map(r => el('tr', { 'data-script': r.url, title: r.url }, el('td', {}, ...nameAndPlace(r.url).map((t, n) => el('div', { class: n ? 'cut soft' : 'cut' }, t))), ...cells(r)))), rest),
     wasm,
     card('Functions that read or send most', '', table('Function', functions.map(f => el('tr', { 'data-id': f.last.id }, el('td', {}, el('div', { class: 'cut' }, f.who.fn || '(no name)'), el('div', { class: 'cut soft' }, `${nameAndPlace(f.who.url)[0]}:${f.who.line ?? ''}`)), ...cells(f))))));
 }
 
 const ROW = 44;
-// Only the rows in sight exist, so a hundred thousand events scroll as easily as ten.
+// The same thing again and again, such as a script that asks for the time, is one row.
+const again = (a, b) => a.kind === b.kind && !['send', 'store', 'pause'].includes(a.kind) && a.name === b.name && a.how === b.how && a.who?.url === b.who?.url && a.who?.fn === b.who?.fn;
+function fold(list) {
+  const rows = [];
+  for (const i of list) {
+    const row = rows.at(-1);
+    if (row && again(row.last, i)) {
+      row.last = i;
+      row.times++;
+    } else rows.push({ last: i, times: 1 });
+  }
+  return rows;
+}
+// Only the rows in sight exist, so a hundred thousand events scroll as easily as ten. Gives back the view, and what fills its box.
 export function events(app, items, scroller) {
   const wanted = app.state.kind;
-  const list = wanted ? by(items, wanted) : items;
-  const box = el('div', { class: 'events' });
+  const list = fold(wanted === 'all' ? items : items.filter(i => (wanted ? i.kind === wanted : i.kind !== 'run')));
+  const box = el('div', { class: 'events', 'data-own': true });
   box.style.height = `${list.length * ROW}px`;
-  const draw = () => {
-    const first = Math.max(0, Math.floor((scroller.scrollTop - box.offsetTop) / ROW) - 5);
+  const fill = live => {
+    const first = Math.max(0, Math.floor((scroller.scrollTop - live.offsetTop) / ROW) - 5);
     const last = Math.min(list.length, first + Math.ceil(scroller.clientHeight / ROW) + 12);
-    box.replaceChildren(...list.slice(first, last).map((_, k) => {
-      const i = list[list.length - 1 - first - k];
-      const row = el('button', { class: 'event', type: 'button', 'data-id': i.id, 'data-kind': i.kind, 'aria-current': String(app.state.chosen === i.id) }, el('span', { class: 'dot' }), el('span', { class: 'two' }, el('span', { class: 'cut' }, say(i)), el('span', { class: 'cut soft' }, under(i))), el('time', {}, clock(i.at)));
+    const rows = list.slice(first, last).map((_, k) => {
+      const { last: i, times: n } = list[list.length - 1 - first - k];
+      const row = el('button', { class: 'event', type: 'button', 'data-id': i.id, 'data-kind': i.kind, 'aria-current': String(app.state.chosen === i.id) }, el('span', { class: 'dot' }),
+        el('span', { class: 'two' }, el('span', { class: 'cut' }, say(i), n > 1 && el('span', { class: 'soft' }, ` ${times(n)}`)), el('span', { class: 'cut soft' }, under(i))), el('time', {}, clock(i.at)));
       row.style.top = `${(first + k) * ROW}px`;
       return row;
-    }));
+    });
+    morphChildren(live, el('div', {}, ...rows));
   };
-  const kinds = el('select', { 'aria-label': 'Kind', onchange: e => app.set({ kind: e.target.value }) }, el('option', { value: '' }, 'Everything'), ...Object.entries({ ...KINDS, ...OTHER_KINDS }).map(([k, t]) => el('option', { value: k, selected: k === wanted }, t)));
-  return [el('div', { class: 'cards' }, el('section', { class: 'card wide' }, el('header', {}, el('h2', {}, `${plural(list.length, 'event')}, newest first`), kinds), box)), draw];
+  const { run, ...rest } = { ...KINDS, ...OTHER_KINDS };
+  const option = ([k, t]) => el('option', { value: k, selected: k === wanted }, t);
+  const kinds = el('select', { 'aria-label': 'Kind', onchange: e => app.set({ kind: e.target.value }) }, ...[['', 'What it did'], ...Object.entries(rest), ['run', 'Script runs'], ['all', 'Everything']].map(option));
+  return [el('div', { class: 'cards' }, el('section', { class: 'card wide', 'data-key': 'Events' }, el('header', {}, el('h2', {}, 'Newest first'), kinds), list.length ? box : none('Nothing of this kind.'))), fill, list.length];
 }

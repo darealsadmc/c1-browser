@@ -151,7 +151,7 @@ export function bars(kind, rows, { most = 6, picked, pick }) {
   const longest = Math.max(...rows.map(r => r.value), 0);
   const list = el('ul', { class: 'bars', 'data-kind': kind }, ...rows.slice(0, most).map(r => el('li', {}, el('button', {
     type: 'button', 'aria-pressed': String(picked === r.key), onclick: () => pick(r.key), title: r.title,
-  }, el('span', { class: 'cut' }, r.name), el('span', { class: 'value' }, r.said), el('span', { class: 'track' }, el('span', { class: 'fill', width: `${longest ? r.value / longest * 100 : 0}%` })),
+  }, el('span', { class: 'cut' }, r.name), el('span', { class: 'value' }, r.said), el('span', { class: 'track' }, r.value > 0 && el('span', { class: 'fill', width: `${r.value / longest * 100}%` })),
   r.under && el('span', { class: 'under cut' }, r.under)))));
   return list;
 }

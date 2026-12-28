@@ -1,7 +1,8 @@
 // The C1 page: one state, five views. The worker sends what happened; the views show the part that passes the filters.
 import { Lanes } from './charts.js';
-import { detail } from './detail.js';
+import { detail, scriptDetail } from './detail.js';
 import { bytes, clock, el, host, plural, say, under } from './format.js';
+import { morphChildren } from './morph.js';
 import { request } from './platform.js';
 import { parseRules } from './rules.js';
 import { events, overview, readings, requests, scripts, watching } from './views.js';
@@ -13,21 +14,28 @@ const items = [];
 let pages = [];
 let status = null;
 let scrolled = null;
+let ready = false; // Once what was recorded before this page was opened has been read.
+let held = false; // While a button is down, nothing may move under it.
+let rowsBefore = 0;
 let front = null; // The page in the tab in front, which this page follows until somebody chooses a site.
 let due = 0;
 let looked = { page: null, count: -1, at: 0 }; // What the two slow questions of the overview were last asked about.
 const visits = new Visits(localStorage);
 
 const app = {
-  state: { tab: decodeURIComponent(location.hash.slice(1)) || 'Overview', page: null, span: 0, range: null, query: '', kind: '', measure: 'sent', rows: 200, chosen: null, paused: false },
+  state: { tab: decodeURIComponent(location.hash.slice(1)) || 'Overview', page: null, span: 0, range: null, query: '', kind: '', measure: 'sent', show: 'all', open: [], rows: 200, chosen: null, paused: false, picked: false },
   set(more) {
     Object.assign(app.state, more);
     draw();
   },
-  open(tab) {
+  // With `query`, only what fits it is shown. Such a filter was not typed, so it ends with the view it was made for.
+  open(tab, query) {
     history.replaceState(null, '', `#${tab}`);
     $('view').scrollTop = 0;
-    app.set({ tab, chosen: null });
+    if (innerWidth < 900) choose(null);
+    const next = query ?? (app.state.picked ? '' : app.state.query);
+    $('find').value = next;
+    app.set({ tab, query: next, picked: !!query, ...(query && { show: 'all' }) });
   },
   rules: { watch: [], stop: [] },
   left: null,
@@ -44,9 +52,10 @@ const app = {
     draw();
   },
   siteOf: item => pages.find(p => p.id === item.page)?.url ?? '',
-  find(query) {
-    $('find').value = query;
-    app.set({ query });
+  script(url) {
+    app.state.chosen = `script ${url}`;
+    $('detail').hidden = false;
+    scriptDetail($('detail'), url, { items: items.filter(i => i && (app.state.page === 'all' || i.page === current()?.id)), ask, choose, close: () => choose(null) });
   },
 };
 if (!TABS.includes(app.state.tab)) app.state.tab = 'Overview';
@@ -78,16 +87,21 @@ worker.onmessage = ({ data }) => {
   }
   if (pages.some(p => p.id === status?.front)) front = status.front;
   if (data.trouble) $('state').textContent = `The recording cannot be read: ${data.trouble}`;
-  if (!app.state.paused) due ||= setTimeout(draw, 300);
+  if (status && status.behind < 1e6) ready = true;
+  if (!app.state.paused) later(300);
 };
 worker.onerror = e => { $('state').textContent = `C1 could not start: ${e.message}`; };
+
+// Not more often than drawing is quick, so that a busy site cannot make the page slow.
+let cost = 0;
+function later(ms) { due ||= setTimeout(draw, Math.max(ms, cost * 5)); }
 
 const current = () => pages.find(p => p.id === app.state.page) ?? pages.find(p => p.id === front) ?? pages.findLast(p => /^https?:/.test(p.url)) ?? pages.at(-1);
 
 function chosenItems() {
   const { page, span, range, query, tab } = app.state;
-  const only = page === 'all' ? null : current()?.id;
-  const mine = items.filter(i => i && !i.own && (!only || i.page === only));
+  const only = current()?.id;
+  const mine = items.filter(i => i && !i.own && (page === 'all' || (only && i.page === only)));
   const start = mine.reduce((n, i) => Math.min(n, i.at), Infinity);
   const end = mine.reduce((n, i) => Math.max(n, i.at + (i.took ?? 0)), 0);
   const [from, to] = span === 'drag' ? range : [Number(span) ? Math.max(start, end - span) : start, end];
@@ -112,7 +126,7 @@ async function look(page, count) {
   const early = looked.page === page ? looked.at + 2500 - Date.now() : 0;
   if (early > 0) {
     // Nothing else may happen that would draw the page again.
-    due ||= setTimeout(draw, early);
+    later(early);
     return;
   }
   if (looked.page !== page) app.left = app.change = null;
@@ -121,15 +135,15 @@ async function look(page, count) {
   if (looked.page !== page) return;
   app.left = Array.isArray(left) ? left : null;
   app.change = visit?.summary ? visits.note(visit.url, visit.since, visit.summary) : null;
-  due ||= setTimeout(draw, 300);
+  later(300);
 }
 
 function drawStops() {
   const now = items.filter(i => i?.kind === 'pause' && !i.over);
   $('stopped').hidden = !now.length;
-  $('stopped').replaceChildren(...now.slice(-3).map(i => el('div', { class: 'bar' },
+  morphChildren($('stopped'), el('div', {}, ...now.slice(-3).map(i => el('div', { class: 'bar' },
     el('button', { type: 'button', class: 'cut', onclick: () => choose(i.id) }, el('b', {}, `${host(app.siteOf(i))} stands still`), ` after ${i.name}`),
-    el('button', { type: 'button', class: 'plain', onclick: () => app.goOn(i.pid) }, 'Continue'))));
+    el('button', { type: 'button', class: 'plain', onclick: () => app.goOn(i.pid) }, 'Continue')))));
 }
 
 function drawState() {
@@ -147,41 +161,65 @@ function drawState() {
   if (status.front === 'private') $('state').textContent = 'The tab in front is private, so it is not recorded. This is another site.';
 }
 
+// Puts a view on the page. What did not change stays the very same element.
+const show = (...nodes) => morphChildren($('view'), el('div', {}, ...nodes));
+const message = (title, text, ...more) => el('div', { class: 'empty', 'data-key': 'empty' }, el('h2', {}, title), el('p', {}, text), ...more);
+
 function draw() {
   clearTimeout(due);
   due = 0;
+  if (held) return;
+  const began = performance.now();
   drawSites();
   drawState();
   drawStops();
   for (const b of $('tabs').children) b.setAttribute('aria-selected', String(b.textContent === app.state.tab));
-  const { list, from, to, start } = chosenItems();
+  drawView();
+  cost = performance.now() - began;
+}
+
+function drawView() {
   const view = $('view');
-  const top = view.scrollTop;
-  const focus = document.activeElement?.closest?.('[data-id]')?.dataset.id;
+  const { tab, query, span, page } = app.state;
   scrolled = null;
-  if (app.state.tab === 'Watch') {
-    // Typing a rule must not be interrupted by news.
-    if (!view.querySelector('form')?.contains(document.activeElement)) view.replaceChildren(watching(app, items.filter(Boolean)));
+  if (tab === 'Watch') {
+    show(watching(app, items.filter(Boolean)));
     return;
   }
-  if (!items.length || (!list.length && !app.state.query && app.state.span !== 'drag')) {
-    view.replaceChildren(el('div', { class: 'empty' }, el('h2', {}, 'Open a site'), el('p', {}, 'Everything it runs, reads, sends and stores appears here while it happens.')));
+  if (!ready) {
+    const read = status?.read ?? 0;
+    const whole = read + (status?.behind ?? 0);
+    show(message('Reading what was recorded', whole ? `${bytes(read)} of ${bytes(whole)}` : 'One moment', el('div', { class: 'progress' }, el('i', { width: `${whole ? read / whole * 100 : 0}%` }))));
     return;
   }
-  if (app.state.tab === 'Events') {
-    const [node, move] = events(app, list, view);
-    view.replaceChildren(node);
-    scrolled = move;
-  } else {
-    view.replaceChildren({ Overview: overview, Requests: requests, Readings: readings, Scripts: scripts }[app.state.tab](app, list, lanes));
-    if (app.state.tab === 'Overview') {
-      lanes.set({ items: list, from, to, start });
-      look(app.state.page === 'all' ? null : current()?.id, items.length);
+  const { list, from, to, start } = chosenItems();
+  const filter = query && el('div', { class: 'filter', 'data-key': 'filter' }, el('span', { class: 'cut' }, 'Only what fits ', el('b', {}, query)), el('button', { class: 'plain', type: 'button', onclick: () => app.open(tab, '') }, 'Clear'));
+  if (!list.length) {
+    if (!pages.length) show(message('Open a site', 'Everything it runs, reads, sends and stores appears here while it happens.'));
+    else show(filter, message('Nothing here', query || span !== '0' && span ? 'Nothing fits the filter or the time you chose.' : 'This site has done nothing yet.'));
+    return;
+  }
+  if (tab === 'Events') {
+    const [node, fill, rows] = events(app, list, view);
+    show(filter, node);
+    // Newest first: what somebody is reading further down must not slide away.
+    if (view.scrollTop > 60 && rows > rowsBefore && rowsBefore) view.scrollTop += (rows - rowsBefore) * 44;
+    rowsBefore = rows;
+    const box = view.querySelector('.events');
+    if (box) {
+      box.style.height = node.querySelector('.events')?.style.height ?? box.style.height;
+      scrolled = () => fill(box);
+      fill(box);
     }
+    return;
   }
-  view.scrollTop = top;
-  scrolled?.();
-  if (focus) view.querySelector(`[data-id="${focus}"]`)?.focus({ preventScroll: true });
+  show(filter, { Overview: overview, Requests: requests, Readings: readings, Scripts: scripts }[tab](app, list));
+  if (tab === 'Overview') {
+    const box = view.querySelector('.lanes');
+    if (lanes.node.parentNode !== box) box.append(lanes.node);
+    lanes.set({ items: list, from, to, start });
+    look(page === 'all' ? null : current()?.id, items.length);
+  }
 }
 
 function choose(id) {
@@ -193,18 +231,27 @@ function choose(id) {
 
 $('tabs').append(...TABS.map(t => el('button', { type: 'button', role: 'tab', onclick: () => app.open(t) }, t)));
 $('view').onclick = e => {
-  const row = e.target.closest('[data-id], [data-pick]');
+  const row = e.target.closest('[data-id], [data-script]');
   if (row?.dataset.id) choose(Number(row.dataset.id));
-  else if (row) app.find(row.dataset.pick);
+  else if (row) app.script(row.dataset.script);
 };
 $('view').onscroll = () => scrolled?.();
+$('view').onpointerdown = () => { held = true; };
+// The click comes right after the button is let go, and has to find what was pressed.
+const release = () => setTimeout(() => {
+  held = false;
+  if (!app.state.paused) later(0);
+}, 30);
+onpointerup = release;
+onpointercancel = release;
 $('site').onchange = e => app.set({ page: e.target.value || null });
 $('span').onchange = e => app.set({ span: e.target.value });
-$('find').oninput = e => app.set({ query: e.target.value });
+$('find').oninput = e => app.set({ query: e.target.value, picked: false });
 $('pause').onclick = () => {
   app.state.paused = !app.state.paused;
   $('pause').setAttribute('aria-pressed', String(app.state.paused));
-  $('pause').textContent = app.state.paused ? 'Resume' : 'Pause';
+  $('pause').title = app.state.paused ? 'Go on showing what happens' : 'Hold this view still. Recording goes on';
+  $('pause').setAttribute('aria-label', app.state.paused ? 'Resume' : 'Pause');
   if (!app.state.paused) draw();
 };
 $('keep').onclick = async () => {

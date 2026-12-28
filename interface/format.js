@@ -9,7 +9,7 @@ export function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
   for (const [name, value] of Object.entries(props)) {
     if (value === undefined || value === null || value === false) continue;
-    if (name.startsWith('on')) node.addEventListener(name.slice(2), value);
+    if (name.startsWith('on')) node[name] = value; // A property, so that morph.js can hand it on
     else if (name === 'width') node.style.width = value;
     else if (name === 'left') node.style.marginLeft = value;
     else node.setAttribute(name, value === true ? '' : value);
@@ -32,6 +32,7 @@ export const plural = (n, word) => `${count(n)} ${word}${n === 1 ? '' : 's'}`;
 export const clock = ms => new Date(ms).toLocaleTimeString([], { hour12: false });
 
 export function host(url) {
+  if (url?.startsWith('webrtc:')) return 'WebRTC, straight to another computer';
   try {
     return new URL(url).host || url.slice(0, 40);
   } catch {
@@ -42,6 +43,7 @@ export function file(url) {
   if (!url) return 'code made while running';
   try {
     const u = new URL(url);
+    if (u.protocol === 'blob:') return `${new URL(u.pathname).host}/blob ${u.pathname.split('/').at(-1).slice(0, 8)}`;
     if (!u.protocol.startsWith('http')) return url.slice(0, 60);
     return u.pathname === '/' ? u.host : `${u.host}${u.pathname}`;
   } catch {

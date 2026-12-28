@@ -1,6 +1,6 @@
 // One item, completely: its facts, what brought it about, the code that did it, and what was sent and answered.
 import { ON, inWords, stopNames, subject } from './rules.js';
-import { bytes, clock, count, el, failure, file, host, millis, place, say, valueOf } from './format.js';
+import { bytes, clock, count, el, failure, file, host, millis, nameAndPlace, place, plural, reading, say, valueOf } from './format.js';
 
 const facts = item => ({
   Address: item.url && item.kind === 'send' ? item.url.split('?')[0].slice(0, 500) : undefined,
@@ -39,8 +39,8 @@ function fieldsOf(url) {
 }
 const shown = part => el('pre', {}, part.text ?? (part.packed ? `Packed with ${part.packed}; this browser cannot unpack it here.` : part.hex));
 
-function chainOf(item, showCode) {
-  const steps = item.why?.length ? item.why : (item.stack ?? []).map((who, i) => ({ what: i ? 'called from' : 'done by', who }));
+function chainOf({ why, stack }, showCode) {
+  const steps = why?.length ? why : (stack ?? []).map((who, i) => ({ what: i ? 'called from' : 'done by', who }));
   return el('ol', { class: 'chain' }, ...steps.map(s => (s.gap
     ? el('li', { class: 'gap soft' }, s.gap)
     : el('li', {}, el('span', { class: 'soft' }, s.what), s.who && (s.who.script === undefined
@@ -90,6 +90,29 @@ function flows({ into, holds, packed }, { item, choose }) {
   return out;
 }
 
+const back = close => el('button', { class: 'plain back', type: 'button', onclick: close }, 'Back');
+
+// One script: what it cost, read and sent, and its text.
+export function scriptDetail(box, url, { items, ask, choose, close }) {
+  const mine = items.filter(i => i?.who && (i.who.url ?? '') === url);
+  const of = kind => mine.filter(i => i.kind === kind);
+  const [name, from] = nameAndPlace(url);
+  const names = [...Map.groupBy(of('take'), reading)].sort((a, b) => b[1].length - a[1].length);
+  const link = (i, text, note) => el('li', {}, el('button', { type: 'button', onclick: () => choose(i.id) }, text, el('span', { class: 'soft' }, ` ${note}`)));
+  const list = rows => el('ol', { class: 'chain plainlist' }, ...rows);
+  const source = el('div', {}, el('p', { class: 'soft' }, 'Reading the code'));
+  box.replaceChildren(back(close), el('h2', {}, name), el('p', { class: 'soft cut', title: url }, from),
+    el('dl', {}, ...Object.entries({
+      'Script time': millis(of('run').reduce((n, i) => n + i.ms, 0)), Reads: plural(names.length, 'thing'), Sends: plural(of('send').length, 'request'), Cookies: of('store').length || undefined,
+    }).filter(([, v]) => v !== undefined).flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])),
+    ...(of('send').length ? section('Sends', list(of('send').slice(-20).map(i => link(i, `${i.method} ${nameAndPlace(i.url)[0].slice(0, 60)}`, `${host(i.url)} ${i.status ?? ''}`)))) : []),
+    ...(names.length ? section('Reads', list(names.slice(0, 30).map(([n, all]) => link(all.at(-1), n, valueOf(all.at(-1)).slice(0, 60))))) : []),
+    source);
+  box.scrollTop = 0;
+  ask({ ask: 'script', url }).then(s => source.replaceChildren(...section(s.pieces > 1 ? `Code, the longest of ${count(s.pieces)} pieces` : `Code, ${bytes(s.size ?? 0)}${s.cut ? ', first part' : ''}`,
+    s.text === undefined ? el('p', { class: 'soft' }, s.pieces ? 'This is WebAssembly; it has no text.' : 'This script was not recorded: it was loaded before the recording began.') : el('pre', {}, s.text))));
+}
+
 export function detail(box, item, { app, ask, choose, item: byId, close }) {
   const code = el('div');
   const showCode = async who => {
@@ -106,17 +129,21 @@ export function detail(box, item, { app, ask, choose, item: byId, close }) {
   };
   const rest = el('div');
   const went = el('div');
+  const chain = el('div');
   box.replaceChildren(
-    el('button', { class: 'plain back', type: 'button', onclick: close }, 'Back'),
+    back(close),
     el('h2', {}, say(item)),
     el('dl', {}, ...Object.entries(facts(item)).filter(([, v]) => v !== undefined && v !== false && v !== '').flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])),
     orders(item, app),
     ...(item.kind === 'pause' ? [!item.over && el('button', { class: 'plain', type: 'button', onclick: e => { app.goOn(item.pid); e.target.remove(); } }, 'Continue'), ...variables(item)].filter(Boolean) : []),
-    went, ...section('Why it happened', chainOf(item, showCode)), code, rest,
+    went, chain, code, rest,
   );
   box.scrollTop = 0;
-  const first = item.who ?? item.stack?.[0];
-  if (first?.script !== undefined) showCode(first);
+  if (item.who?.script !== undefined) showCode(item.who);
+  ask({ ask: 'why', id: item.id }).then(w => {
+    chain.replaceChildren(...section('Why it happened', chainOf(w, showCode)));
+    if (!item.who && w.stack?.[0]?.script !== undefined) showCode(w.stack[0]);
+  });
   if (!['run', 'pause', 'wasm'].includes(item.kind)) ask({ ask: 'flows', id: item.id }).then(f => f.error || went.replaceChildren(...flows(f, { item: byId, choose })));
   if (item.kind === 'send') {
     const fields = fieldsOf(item.url);

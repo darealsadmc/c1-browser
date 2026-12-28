@@ -7,8 +7,17 @@ const { session } = reader;
 let told = '';
 let pages = '';
 
-// Only what a list needs; the rest is asked for when somebody looks at one item.
-function brief({ sentHeaders, headers, ...item }) { return item; }
+// What an answer holds, in one word.
+const WORDS = [[/javascript|ecmascript/, 'script'], [/css/, 'style'], [/^image/, 'image'], [/font/, 'font'], [/^(audio|video)/, 'media'], [/html/, 'page'], [/json/, 'JSON'], [/wasm/, 'WASM'], [/^text/, 'text']];
+function kindOf(item) {
+  const type = item.headers?.find(([k]) => k.toLowerCase() === 'content-type')?.[1];
+  return type && (WORDS.find(([r]) => r.test(type))?.[1] ?? 'data');
+}
+// Only what a list needs. The reasons and callers of all events are twenty times as much as everything else together, so they are asked
+// for when somebody looks at one item.
+function brief({ sentHeaders, headers, why, stack, ...item }) {
+  return item.kind === 'send' ? { ...item, holds: kindOf({ headers }) ?? item.type } : item;
+}
 
 function tell({ state, items }) {
   for (let i = 0; i < items.length; i += 2000) postMessage({ items: items.slice(i, i + 2000).map(brief) });
@@ -33,6 +42,14 @@ const SHOWN = 200_000;
 const shown = bytes => ({ size: bytes.length, text: text(bytes.subarray(0, SHOWN)) ?? undefined, hex: [...bytes.subarray(0, 512)].map(b => b.toString(16).padStart(2, '0')).join(' '), cut: bytes.length > SHOWN });
 
 const answers = {
+  why: ({ id }) => ({ why: session.items[id - 1].why, stack: session.items[id - 1].stack }),
+  // All pieces of code with this address. Code made while running has none, so that can be many.
+  script({ url }) {
+    const all = session.scripts.filter(s => (s.url ?? '') === (url ?? ''));
+    const texts = all.filter(s => typeof s.source === 'string');
+    const longest = texts.reduce((a, b) => (b.source.length > (a?.source.length ?? -1) ? b : a), null);
+    return { pieces: all.length, size: texts.reduce((n, s) => n + s.source.length, 0), text: longest?.source.slice(0, SHOWN), cut: (longest?.source.length ?? 0) > SHOWN };
+  },
   code: ({ frame }) => session.code(frame),
   flows: ({ id }) => session.flows(id),
   left: ({ page }) => session.left(page),

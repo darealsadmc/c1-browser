@@ -31,6 +31,13 @@ button, select, input { font: inherit; color: inherit; }
 select, input { min-width: 0; height: 32px; padding: 0 10px; background: var(--card); border: 1px solid var(--rule); border-radius: 8px; }
 button { cursor: pointer; border: 0; background: none; padding: 0; text-align: left; }
 .plain { height: 32px; padding: 0 10px; border-radius: 8px; color: var(--brand); font-weight: 600; white-space: nowrap; }
+.icon { flex: none; width: 32px; height: 32px; border-radius: 8px; color: var(--soft); }
+.icon::before { content: ""; display: block; width: 16px; height: 16px; margin: auto; background: currentColor; }
+.icon:hover { background: var(--hover); color: var(--ink); }
+.icon[aria-pressed="true"] { background: var(--brand-wash); color: var(--brand); }
+#pause::before { clip-path: polygon(15% 5%, 40% 5%, 40% 95%, 15% 95%, 15% 5%, 60% 5%, 85% 5%, 85% 95%, 60% 95%, 60% 5%); }
+#pause[aria-pressed="true"]::before { clip-path: polygon(18% 5%, 92% 50%, 18% 95%); }
+#full::before { clip-path: polygon(50% 5%, 95% 5%, 95% 50%, 81% 50%, 81% 29%, 45% 65%, 35% 55%, 71% 19%, 50% 19%, 50% 5%, 40% 14%, 5% 14%, 5% 95%, 86% 95%, 86% 60%, 72% 60%, 72% 81%, 19% 81%, 19% 28%, 40% 28%, 40% 14%); }
 .plain:hover { background: var(--hover); }
 .plain[aria-pressed="true"] { background: var(--brand-wash); }
 :focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
@@ -58,7 +65,7 @@ main { overflow: auto; overflow-anchor: none; padding: 12px; }
 .card > header select { height: 26px; padding: 0 6px; font-size: 12px; }
 .more { margin-top: 8px; color: var(--brand); font-weight: 600; }
 
-.tiles { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: 8px; }
+.tiles { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .tile { padding: 10px 12px; background: var(--card); border: 1px solid var(--rule); border-radius: 12px; }
 .tile:hover { background: var(--hover); }
 .tile b { display: block; font: 600 20px/26px Poppins, "Segoe UI", sans-serif; }
@@ -81,8 +88,12 @@ canvas { display: block; width: 100%; touch-action: none; }
 .bars .fill { display: block; height: 8px; min-width: 2px; border-radius: 0 4px 4px 0; background: var(--kind); }
 .bars .under { grid-column: 1 / -1; color: var(--soft); font-size: 12px; line-height: 17px; }
 
-.rule { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-.rule input, .rule select { flex: 1 1 110px; }
+.rule { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 6px; margin-top: 10px; }
+.rule input[name="what"] { grid-column: 1 / -1; }
+.rule button { grid-column: 2; justify-self: end; }
+.filter { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; padding: 2px 2px 2px 12px; background: var(--brand-wash); border-radius: 8px; }
+.progress { height: 6px; margin-top: 16px; overflow: hidden; background: var(--rule); border-radius: 3px; }
+.progress i { display: block; height: 100%; background: var(--brand); }
 td.act { width: 82px; padding: 2px 0; text-align: right; }
 td.cut { max-width: 0; }
 #stopped { padding: 8px 10px; background: var(--brand-wash); border-radius: 8px; }
@@ -91,13 +102,16 @@ td.cut { max-width: 0; }
 
 table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 th { padding: 4px 6px; color: var(--soft); font-weight: 400; font-size: 12px; text-align: left; border-bottom: 1px solid var(--rule); }
+tbody tr:last-child td { border-bottom: 0; }
 td { padding: 5px 6px; border-bottom: 1px solid var(--rule); vertical-align: top; }
-td.num, th.num { width: 66px; text-align: right; font-variant-numeric: tabular-nums; }
-tr[data-id], tr[data-pick] { cursor: pointer; }
-tr[data-id]:hover, tr[data-pick]:hover { background: var(--hover); }
+
+td.num, th.num { width: 72px; text-align: right; font-variant-numeric: tabular-nums; }
+td.num.small, th.num.small { width: 52px; }
+tr[data-id], tr[data-script] { cursor: pointer; }
+tr[data-id]:hover, tr[data-script]:hover { background: var(--hover); }
 footer .plain { height: 24px; }
 .fall { width: 34%; }
-.fall.under { display: none; width: auto; }
+.when { display: none; }
 .fall i { display: block; height: 8px; margin-top: 6px; border-radius: 4px; background: var(--send); min-width: 3px; }
 .fall i.failed { background: var(--bad); }
 
@@ -109,7 +123,7 @@ footer .plain { height: 24px; }
 .event time { color: var(--soft); font-size: 12px; font-variant-numeric: tabular-nums; }
 
 #detail { overflow: auto; padding: 14px; background: var(--card); }
-#detail h2 { overflow-wrap: anywhere; }
+#detail h2 { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
 #detail h3 { margin: 18px 0 6px; font: 600 13px/18px Poppins, "Segoe UI", sans-serif; }
 #detail dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 14px; margin-top: 8px; }
 #detail dt { color: var(--soft); }
@@ -145,6 +159,7 @@ pre mark { background: var(--brand); color: var(--card); border-radius: 3px; pad
   #tabs, #stopped { grid-column: 1 / -1; }
   #detail { width: min(460px, 40vw); border-left: 1px solid var(--rule); }
   #detail .back { display: none; }
+  .tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .tile b { font-size: 24px; line-height: 32px; }
 }
 @media (max-width: 899px) {
@@ -152,9 +167,8 @@ pre mark { background: var(--brand); color: var(--card); border-radius: 3px; pad
   #detail { z-index: 2; }
   footer { grid-area: 3 / 1; }
 }
-@media (max-width: 460px) {
-  .fall, .narrow-off { display: none; }
-  .fall.under { display: block; }
-  .fall.under i { height: 4px; }
-  #site { flex: 1 1 0; }
+/* In the sidebar there is no room for a time line in each row; a number says more there. */
+@media (max-width: 760px) {
+  .fall { display: none; }
+  .when { display: table-cell; }
 }
