@@ -32,6 +32,7 @@ class Tapes {
     uint32_t number;  // Counted from 1, in the order of the recording
     bool similar;     // The address is not quite the same.
     std::span<const uint8_t> answers;
+    std::span<const uint8_t> order;  // Of its whole thread, see turn_tape.h. Only one page of a thread has it.
   };
 
   Tapes();
@@ -59,18 +60,23 @@ class Tapes {
     return true;
   }
 
-  // Each tape is given once: the second frame with an address gets the second tape with it.
-  std::optional<Taken> Take(bool worker, std::string_view address) {
-    if (auto exact = Find(worker, address, false)) return exact;
-    return Find(worker, address, true);
+  // Each tape is given once. `path` is the place of a frame or worker among the others, such as "0/2/w1", or empty when nobody knows. It
+  // tells apart those with the same address, such as workers made from text. Without it the one that asks first gets the first tape.
+  std::optional<Taken> Take(bool worker, std::string_view address, std::string_view path = {}) {
+    if (!path.empty()) {
+      for (const bool similar : {false, true}) if (auto found = Find(worker, address, similar, &path)) return found;
+    }
+    for (const bool similar : {false, true}) if (auto found = Find(worker, address, similar, nullptr)) return found;
+    return std::nullopt;
   }
   size_t size() const { return tapes_.size(); }
 
  private:
   struct Tape {
     std::string address;  // As JavaScript has it, Latin-1; addresses are never anything else.
+    std::string path;
     bool worker = false, taken = false;
-    std::span<const uint8_t> answers = {};
+    std::span<const uint8_t> answers = {}, order = {};
   };
   void Add(const std::vector<Field>& fields) {
     Tape tape;
@@ -79,16 +85,18 @@ class Tapes {
       if (f.id == Id::kUrl) tape.address = text;
       else if (f.id == Id::kType) tape.worker = text == "worker";
       else if (f.id == Id::kValue) tape.answers = f.bytes;
+      else if (f.id == Id::kPath) tape.path = text;
+      else if (f.id == Id::kOrder) tape.order = f.bytes;
     }
     tapes_.push_back(std::move(tape));
   }
-  std::optional<Taken> Find(bool worker, std::string_view address, bool similar) {
+  std::optional<Taken> Find(bool worker, std::string_view address, bool similar, const std::string_view* path) {
     for (size_t i = 0; i < tapes_.size(); i++) {
       Tape& t = tapes_[i];
-      if (t.taken || t.worker != worker) continue;
+      if (t.taken || t.worker != worker || (path && t.path != *path)) continue;
       if (similar ? WithoutNonce(t.address) != WithoutNonce(address) : t.address != address) continue;
       t.taken = true;
-      return Taken{static_cast<uint32_t>(i + 1), similar, t.answers};
+      return Taken{static_cast<uint32_t>(i + 1), similar, t.answers, t.order};
     }
     return std::nullopt;
   }

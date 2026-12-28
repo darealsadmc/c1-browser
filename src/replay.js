@@ -28,7 +28,7 @@ export function keepTape(store, realms, threads = []) {
   const order = threads.length ? { order: store.put(Buffer.from(JSON.stringify(threads))) } : {};
   // Which page each tape belongs to, as records name it: so an event leads to its place in the tape.
   const pages = realms.map((r) => [r.process, r.stream, r.realm]);
-  return { tape: store.put(makeTapes(realms)), exact: realms.every((r) => !!r.exact), realms: pages, ...order };
+  return { tape: store.put(makeTapes(realms, undefined, threads)), exact: realms.every((r) => !!r.exact), realms: pages, ...order };
 }
 export function readRun(files) {
   const order = new OrderBook();
@@ -63,7 +63,8 @@ export function replaySwitches(tapeFile, exact) {
     '--host-resolver-rules=MAP * ~NOTFOUND',
     '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
     ...(exact ? [] : [`--js-flags=${FLAGS.join(' ')}`]),
-    ...(tapeFile ? [`--c1-replay=${tapeFile}`] : []),
+    // Nobody has to wait for a timer again: the clocks say what they said then.
+    ...(tapeFile ? [`--c1-replay=${tapeFile}`, '--c1-replay-fast'] : []),
   ];
 }
 

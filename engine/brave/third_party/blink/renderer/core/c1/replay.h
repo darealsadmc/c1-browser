@@ -15,8 +15,10 @@
 #include "base/memory/raw_ref.h"
 #include "brave/components/c1/answers.h"
 #include "brave/components/c1/record_format.h"
+#include "brave/third_party/blink/renderer/core/c1/stops.h"
 #include "brave/v8/include/v8-c1.h"
 #include "mojo/public/cpp/base/big_buffer.h"
+#include "third_party/blink/renderer/core/core_export.h"
 #include "third_party/blink/renderer/platform/allow_discouraged_type.h"
 #include "third_party/blink/renderer/platform/wtf/allocator/allocator.h"
 #include "third_party/blink/renderer/platform/wtf/text/wtf_string.h"
@@ -27,10 +29,11 @@ namespace blink {
 class ExecutionContext;
 
 // Whether this process replays a recording.
-bool C1Replaying();
+CORE_EXPORT bool C1Replaying();
 
 struct C1Tape {
   std::optional<mojo_base::BigBuffer> answers;
+  std::optional<mojo_base::BigBuffer> order;  // Of its whole thread, for turn_order.h
   uint32_t number = 0;   // Counted from 1; 0 when the recording has none for this address.
   bool similar = false;  // It was recorded at a slightly different address.
 };
@@ -48,7 +51,10 @@ class C1Answers {
     virtual bool Contents(v8::Isolate*, v8::Local<v8::Value>, std::u16string& out) = 0;
     // Makes Flush() be called when the page's code has run.
     virtual void WatchTasks(ExecutionContext*) = 0;
-    virtual C1Tape TakeTape(const String& address, bool worker) = 0;
+    // Which frame or worker this is among the others, see turn_order.h.
+    virtual std::string PathOf(ExecutionContext*) = 0;
+    virtual C1Tape TakeTape(const String& address, bool worker, const std::string& path) = 0;
+    virtual void TakeOrder(const mojo_base::BigBuffer& order) = 0;
   };
   // Who is asked. No script runs while one of these exists.
   struct Asked {
@@ -68,8 +74,18 @@ class C1Answers {
   void OnCall(const Asked&, const v8::c1::ApiCall&);
   void OnBuiltin(const Asked&, std::string_view api, v8::c1::BuiltinRead&);
   double OnNumber(const Asked&, std::string_view api, double real);
+  String OnText(const Asked&, std::string_view api, const String& real);
+  // What a promise is about to be kept or broken with. Gives what the page is told, or nothing when that stays as it is.
+  v8::Local<v8::Value> OnResult(const Asked&, std::string_view api, v8::Local<v8::Value> real, bool kept);
+  // The recorded text that the next call from here will be given, without using it up. Null when there is none.
+  String Next(const Asked&, std::string_view api);
   uint64_t OnSeed(const Asked&, uint64_t real);
   void Flush();
+
+  // The call that was answered last, until Forget(), and the one before it that script could stop at. Null when there is none.
+  const C1Place* current() const { return current_ ? &*current_ : nullptr; }
+  const C1Place* before() const;
+  void Forget() { current_.reset(); }
 
  private:
   class Realm;
@@ -82,13 +98,18 @@ class C1Answers {
   Realm& RealmOf(const Asked&);
   // Takes the browser's own answer and gives back what the page is told. `put` puts a recorded answer in place, or says that it cannot.
   template <typename Put>
-  void Answer(const Asked&, const Api&, c1::Answer real, Put put);
+  void Answer(const Asked&, const Api&, c1::Answer real, Put put, bool anything = false);
+  // The calling line. V8 is asked at most once, and only when somebody wants to know.
+  auto PlaceOf(const Asked&);
   c1::Answer Read(v8::Isolate*, v8::Local<v8::Value>);
 
   const raw_ref<Recorder> recorder_;
   c1::Allowance allowance_;
   std::map<uint64_t, Api> apis_ ALLOW_DISCOURAGED_TYPE("keys use all 64 bits, and there are few");
   std::map<uint32_t, std::unique_ptr<Realm>> realms_ ALLOW_DISCOURAGED_TYPE("few, and 0 is a valid key");
+  // Both can be stopped at, except `current_` when `current_stops_` is false.
+  std::optional<C1Place> current_, latest_, before_;
+  bool current_stops_ = false;
   std::vector<raw_ptr<Realm>> changed_ ALLOW_DISCOURAGED_TYPE("in the order they were asked, which becomes the order in the file");
 };
 

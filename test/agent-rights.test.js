@@ -486,6 +486,23 @@ setTimeout(() => { console.log('said ' + words.join(' ')); process.exitCode = wo
   assert.equal(fs.readFileSync(log, 'utf8').trim().split('\n').length, 3);
   assert.equal(JSON.parse((await agent.ask('C1.order', { order: 'state' })).result.state).claude, undefined);
 
+  // A replay in a second browser. It has a state of its own and only one can be open.
+  const place = '7:2:120';
+  assert.ok((await agent.ask('C1.order', { order: `replay/${place}` })).error);
+  for (const wrong of ['', '1:2', '1:2:3:4', '1:2:+3', '1:2: 3', '1:-2:3', '1:2:0x3', '1::3', '1:2:99999999999999999999'])
+    assert.equal(await browser.order(`replay/${encodeURIComponent(wrong)}`), null, wrong);
+  assert.equal((await browser.order('state')).replay, undefined);
+  assert.equal((await browser.order(`replay/${place}`)).replay.doing, true);
+  assert.equal(await browser.order(`replay/${place}`), null);
+  const { replay } = await until(
+    'the replay to end',
+    () => browser.order('state'),
+    (s) => !s.replay.doing,
+  );
+  assert.equal(replay.ok, true);
+  assert.match(replay.text, /^said a "b" c go .+ --at 7:2:120$/);
+  assert.equal(JSON.parse((await agent.ask('C1.order', { order: 'state' })).result.state).replay, undefined);
+
   fs.writeFileSync(instructions, JSON.stringify({ program: 'node.exe', arguments: [] }));
   await browser.order('connect/check');
   assert.deepEqual(await outcome(), { doing: false, ok: false, text: 'connect.json names no program' });

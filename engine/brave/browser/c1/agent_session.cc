@@ -119,10 +119,10 @@ void AgentSession::Order(const Call& call, const base::DictValue& params) {
     if (name != "step" && !Agents::Get().control()) return Refuse(call, NotAllowed("agents may only read"));
     // Steps and rules are JSON already.
     std::optional<base::DictValue> details = base::JSONReader::ReadDict(what, base::JSON_PARSE_RFC);
-    if (name == "continue") details = base::DictValue().Set("process", what);
+    if (name == "continue" || name == "next") details = base::DictValue().Set("process", what);
     if (order == "keep") details.emplace();
-    if (!details || (name != "step" && name != "rules" && name != "continue" && order != "keep")) return Refuse(call, "C1 does not take this order");
-    Tell(name, *details, nullptr);
+    if (!details || (name != "step" && name != "rules" && name != "continue" && name != "next" && name != "look" && order != "keep")) return Refuse(call, "C1 does not take this order");
+    if (name != "look") Tell(name, *details, nullptr);  // Looking changes nothing, and there can be very many.
   }
   const std::optional<std::string> state = OrderOfAgent(name == "step" ? "state" : order);
   if (!state) return Refuse(call, "C1 does not take this order");

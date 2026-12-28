@@ -12,6 +12,7 @@ source_set("c1") {
     "switches.h",
     "tapes.h",
     "telemetry_ring.h",
+    "turn_tape.h",
     "turns.h",
     "wasm_calls.h",
   ]

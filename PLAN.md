@@ -92,18 +92,18 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 
 - [x] Offline replay | M1 | 3 | JavaScript | A recorded page runs again with the server gone
 - [x] Fixed Math.random | M1 | 1 | JavaScript | The same sequence in every replay
-- [x] Frozen clock | M3 | 4 | C++, Torque | A replay hands back every recorded clock reading, Date, performance.now and animation frames alike. The order of timers is compared but not enforced
+- [x] Frozen clock | M3 | 4 | C++, Torque | A replay hands back every recorded clock reading, Date, performance.now and animation frames alike
 - [x] Recorded values handed back | M3 | 5 | C++ | A replay gives every call the value it had when it was recorded: clocks, random numbers, canvas, screen. A page built like Turnstile, with frames, workers and WASM, got all 405,410 answers from the recording and computed the same to the last bit. Not tried on a live site
-- [ ] Cheaper recording of readings | M2 | 3 | C++ | Reading browser data in a loop costs 45% more with recording on, 20% before replay needed every answer: 0.6 millionths of a second more for each userAgent. Pages are built 7% slower, layout and calculation not at all
-- [ ] Last moments of a worker | M3 | 2 | C++ | What a worker asked just before it was ended is lost, so a replay gives it real values there
-- [ ] Promise results handed back | M3 | 4 | C++ | Answers that come later, such as high entropy client hints or the battery, by numbering promises where they are made and kept
-- [ ] Lists and plain objects handed back | M3 | 2 | C++ | navigator.languages and the like are only compared so far; they can be rebuilt from their recorded JSON
-- [ ] Recorded blob addresses | M3 | 2 | C++ | A replay makes new ones, so they always differ and are counted apart; the browser process can give out the recorded ones
-- [ ] Storage read as a property | M2 | 2 | C++ | localStorage.name goes past the API hook and is neither recorded nor handed back
+- [ ] Cheaper recording of readings | M2 | 3 | C++ | Reading browser data in a loop costs 1.6 times as much with recording on, about 0.8 millionths of a second for each reading in the developer build. The code was read without finding a clear win; it needs a profile. Moved to the work on speed after the features
+- [~] Last moments of a worker | M3 | 2 | C++ | Answers are written every tenth of a second, so a worker that is ended loses little. No test of its own yet
+- [x] Promise results handed back | M3 | 4 | C++ | High entropy client hints, storage.estimate, decodingInfo and crypto.subtle results come back from the recording. Not covered: other APIs, results that hold browser objects such as enumerateDevices, and more than 2,000 promises per API
+- [x] Lists and plain objects handed back | M3 | 2 | C++ | navigator.languages and the like are rebuilt from the recording, also when their values were changed there. undefined inside an object comes back as null
+- [x] Recorded blob addresses | M3 | 2 | C++ | A replay gives out the recorded ones. Not covered: MediaSource
+- [x] Storage read as a property | M2 | 2 | C++ | localStorage.name is recorded, handed back, and can be a breakpoint like getItem. Not covered: 'x' in localStorage and Object.keys(localStorage)
 - [x] Recorded crypto randomness | M3 | 2 | C++, Torque | Math.random from its seed and crypto.getRandomValues from the recording
-- [ ] Event and worker order | M3 | 7 | C++ | Blink tasks, V8 microtasks, worker messages and input arrive in the recorded order
+- [~] Event and worker order | M3 | 7 | C++ | Timers and worker messages come in exactly the recorded order: 40 timers and two chatty workers, 3 of 3 replays, also with three browsers at once. Still free: redraws, input events, promises, window and port messages, network answers
 - [x] Repeatable canvas, WebGL and audio | M3 | 4 | C++ | A replay gives back the recorded image data, toDataURL, WebGL pixels and audio samples, shown by changing them in the recording. Pictures asked for as a blob (toBlob, convertToBlob) are drawn again
-- [ ] Fast-forward replay | M3 | 2 | C++ | Waits are skipped with every clock kept consistent
+- [x] Fast-forward replay | M3 | 2 | C++ | Waits are skipped and the page cannot tell: one that took 11.7 seconds replays in 6.8 with the same values. On in every replay
 - [x] What-if replay | M3 | 4 | C++, JavaScript | what_if changes one answer, or one call of it, in an offline replay and lists what comes out differently: fields the page sends, APIs it asks more or less often, and the line where it first took another way; test checks a claim that was stated first
 - [ ] Checkpoints | M3 | 4 | C++ | Makes stepping backward fast. Snapshots of a page process are not possible on Windows, so going back runs the page again; a second replay kept ready costs a whole browser and is only worth it for pages that take long
 - [ ] Replay to here | M3 | 2 | C++, JavaScript | A button on every recorded call in the C1 page: a window opens with the page run again and standing at that call
@@ -112,7 +112,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] Stop only when | M5 | 2 | C++, JavaScript | Conditions for a stop: a certain site, script or function, and how many uses to skip
 - [ ] Look deeper while stopped | M5 | 3 | C++ | Open objects and arrays among the variables, and step to the next watched call
 - [x] Timeline scrubber | M3 | 3 | JavaScript | A strip on every view: drag for a range, click for a moment, and all views show the state by then; , and . go one event back and on
-- [ ] Replay on a busy computer | M4 | 2 | C++, JavaScript | With three browsers replaying at once, a frame or worker gets values of its own instead of the recorded ones; alone it is exact. test/replay-frames.test.js shows it
+- [x] Replay on a busy computer | M4 | 2 | C++, JavaScript | Workers made from text share one address and got each other's values. They are now told apart by their place among the page's frames and workers: 9 of 9 with three browsers replaying at once
 
 ## Live view and search
 
@@ -299,7 +299,13 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [ ] Columns to choose | M5 | 1 | JavaScript | Hide, widen and add columns, remembered per view
 - [ ] Double-click on a recording | M5 | 2 | C++ | Windows opens .c1rec files in C1; comes with the installer
 - [ ] C1's own sidebar | M5 | 5 | C++, JavaScript | Takes the place of Brave's sidebar, with a panel for each job: Live, Requests, Code, Recordings, Replay, Agents, Notebook. Comes after the agent work, which decides what the Agents panel has to show
-- [ ] Activity tree | M2 | 3 | TypeScript | Process, page, iframe or worker, script and function as a tree instead of lists
+- [ ] Execution tree of a script | M2 | 4 | JavaScript | What a script really did, as in a decompiler: numbered steps 1, 2, 3 in exact order, a tree of task, function and call with counts and time, and jumps to the code. Today it is a flat list. Built from recorded call stacks, so it holds every function that led to a recorded event
+- [ ] Function graph | M3 | 3 | JavaScript | Functions as boxes and calls as arrows with counts, like the graph view of Ghidra or IDA, for one script or one request; a click opens the code
+- [ ] Every function call, exactly | M4 | 5 | C++, JavaScript | Functions that ask the browser for nothing leave no trace in a recording. In a replay the V8 hook can record every call and return, and later every bytecode, so tree and graph are complete. A targeted trace: choose a script or function, run it again
+- [ ] Numbers that say what they count | M2 | 1 | JavaScript | "Things read 137" next to "4,649 readings" and "Cookie writes 225" next to "Storage 14" were different APIs next to calls. Every number names its unit, in the interface and in what an agent gets, and says that counts of repeated calls are lower bounds
+- [ ] Pivot by call stack | M2 | 3 | JavaScript | From the 126 readings and 64 requests of a script straight to the exact stacks behind them, each with its calls, requests and the SHA-256 of what was sent. Totals in milliseconds do not say who did it
+- [ ] Kinds of hosts | M2 | 2 | JavaScript | First party, ads and analytics, challenge and login, content delivery, as a tag and a filter (party:challenge) in every view. The list is short and written down with its reason; what it does not know is called third party, never guessed
+- [ ] Slices and differences as JSON Lines | M2 | 3 | JavaScript | Every view gives out what it shows for a time window, and the difference between two windows, in a fixed order with fixed names, so that the same recording always gives the same bytes. From the page, the command line and for agents
 - [ ] Event timeline | M2 | 3 | TypeScript | Everything a page did, in order, on one time axis
 - [ ] Code beside each event | M2 | 3 | TypeScript | From "this function read the canvas" straight to that function
 
@@ -333,6 +339,8 @@ Each is one line: `- [state] Topic | the contradiction | the outcome`. State: `x
 - [x] Our own engine or REB's | Porting would save work; our own code can fit our goal better | Our own. REB is for ideas and pitfalls only
 - [x] Our own cause chain or Brave's PageGraph | PageGraph already exists but records only selected APIs | Our own
 - [x] Replay is a small part | It is a small share of the features, but the oracle, what-if, sweep and past breakpoints all need it | Built early and kept narrow: VM-style scripts first, ordinary pages after
+- [x] Exact tracing or cheap recording | A researcher wants every function a script ran, in order; recording every call on a live page would slow it down enough to be noticed | The live recording has every function that led to a browser call. The complete trace is made afterwards, in the replay, for the script that was chosen
+- [x] Tagging hosts or guessing | A tag for ads, analytics and challenges saves half the triage, but a wrong tag hides what one is looking for | A short written list with exact names. Everything else is third party, and a tag never removes a row unless the filter is set
 - [x] Every VM is custom, yet it should be automatic | No two protections share opcodes, encoding or registers, so nothing can be known in advance | What they share is V8: the meaning is read from the recorded steps and values of each VM, never from a list of known ones. What did not run, original names and a wrongly picked dispatcher still need a person
 - [x] Automatic or by hand | Full automation was the wish; hard VMs have parts no tool can settle | The Ghidra and JADX standard: a useful automatic first version, with your corrections kept
 - [x] Proven or tested | Proven sounds stronger, but an untested case can always differ | Results say passed N cases, refuted or untested

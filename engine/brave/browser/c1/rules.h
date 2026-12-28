@@ -13,7 +13,7 @@
 namespace c1 {
 
 // What somebody asked C1 to look out for: {"watch": [...], "stop": [{"name": "Navigator.hardwareConcurrency", "site", "script",
-// "function", "skip"}, ...]}. The page chrome://c1 writes and
+// "function", "skip", "tape", "call"}, ...]}. The page chrome://c1 writes and
 // understands it; only what is under "stop", and whether there is anything under "watch", matter here. UI thread.
 class Rules {
  public:
@@ -25,7 +25,7 @@ class Rules {
   const std::string& json() const { return json_; }
   bool watching() const { return watching_; }
   // A page may only stand still while somebody can see it and let it go on. Call each time the C1 page asks for news; when it has not
-  // for a few seconds, everything goes on.
+  // for a few seconds, everything goes on. In a replay it stands still until somebody says so.
   void SomebodyIsLooking();
 
  private:

@@ -2,6 +2,8 @@
 #ifndef BRAVE_THIRD_PARTY_BLINK_RENDERER_CORE_C1_RECORDER_H_
 #define BRAVE_THIRD_PARTY_BLINK_RENDERER_CORE_C1_RECORDER_H_
 
+#include <string>
+
 #include "base/containers/span.h"
 #include "brave/components/c1/cookie_recorder.h"
 #include "brave/components/c1/record_format.h"
@@ -26,6 +28,11 @@ CORE_EXPORT void C1StartApiRecording(v8::Isolate*);
 // For something the browser tells a page without being called: the time a frame begins, or V8's clock for Temporal. Gives back what to say,
 // which is `real` except in a replay. `api` names it in the recording; see engine/answers.h.
 CORE_EXPORT double C1Answered(ExecutionContext*, const char* api, double real);
+
+// The same for a text that a script asks for, where Blink works it out. A null text is JavaScript's null.
+CORE_EXPORT String C1AnsweredText(ExecutionContext*, const char* api, const String& real);
+// In a replay the text that C1AnsweredText() is going to give for the call that is running. Null when there is none.
+CORE_EXPORT String C1NextText(ExecutionContext*, const char* api);
 
 CORE_EXPORT c1::ScriptString C1String(const String&);
 
@@ -102,7 +109,8 @@ class CORE_EXPORT C1Received {
   STACK_ALLOCATED();
 
  public:
-  C1Received(ExecutionContext* receiver, const char* api, uint64_t number);
+  // `sender` is the path of a worker, see turn_order.h, where several send to the same place.
+  C1Received(ExecutionContext* receiver, const char* api, uint64_t number, const std::string& sender = {});
   C1Received(const C1Received&) = delete;
   C1Received& operator=(const C1Received&) = delete;
   ~C1Received();

@@ -43,12 +43,12 @@ export function placeIn(tapes, { page, api, call = 1 }) {
 export function placeOfMark(store, id, tapes, mark) {
   const files = filesOf(store, id);
   const record = files.length ? recordAt(files, mark) : null;
-  const { api, name, offset } = record?.fields ?? {};
-  if (record?.kind !== 'ApiCall' || offset === undefined) throw new Error('This event has no numbered call; choose one from calls');
+  const { api, name, call } = record?.fields ?? {};
+  if (record?.kind !== 'ApiCall' || call === undefined) throw new Error('This event has no numbered call; choose one from calls');
   const { realms = readRun(files).realms.map((r) => [r.process, r.stream, r.realm]) } = tapeOf(store, store.instance(id));
   const page = realms.findIndex((r) => r.join() === [record.process, record.stream, record.realm].join()) + 1;
   if (!page) throw new Error('The page of this event asked for nothing that a replay can give back');
-  return placeIn(tapes, { page, api: api && api !== name ? `${api}.${name}` : name, call: offset + 1 });
+  return placeIn(tapes, { page, api: api && api !== name ? `${api}.${name}` : name, call: call + 1 });
 }
 
 // A recording that is not saved, such as the one of the open browser, in a store of its own: { store, id }.

@@ -9,6 +9,7 @@
 #include "base/files/important_file_writer.h"
 #include "base/functional/bind.h"
 #include "base/json/json_reader.h"
+#include "base/numerics/safe_conversions.h"
 #include "base/path_service.h"
 #include "base/task/thread_pool.h"
 #include "base/values.h"
@@ -41,6 +42,9 @@ std::optional<mojom::StopPtr> ReadStop(const base::Value& rule) {
   stop->script = text("script");
   stop->function = text("function");
   stop->skip = static_cast<uint32_t>(std::max(0, dict->FindInt("skip").value_or(0)));
+  stop->tape = static_cast<uint32_t>(std::max(0, dict->FindInt("tape").value_or(0)));
+  // A page can make more calls than an int holds.
+  if (stop->tape) stop->call = base::saturated_cast<uint64_t>(dict->FindDouble("call").value_or(0));
   return stop;
 }
 
@@ -61,6 +65,8 @@ void Rules::Load() {
   file_ = folder.AppendASCII("C1 rules.json");
   std::string text;
   if (base::ReadFileToStringWithMaxSize(file_, &text, kLongest)) Take(text);
+  // A replay is there to be stopped, by tools that open no page of C1. Its stops hold from the first script on.
+  if (const Recording* recording = Recording::Get(); recording && recording->replaying()) Send(true);
 }
 
 bool Rules::Set(const std::string& json) {
@@ -91,7 +97,7 @@ bool Rules::Take(const std::string& json) {
 
 void Rules::SomebodyIsLooking() {
   if (!sent_) Send(true);
-  alone_.Reset();
+  if (const Recording* recording = Recording::Get(); !recording || !recording->replaying()) alone_.Reset();
 }
 
 void Rules::Send(bool on) {

@@ -40,8 +40,9 @@ struct Surroundings {
 // Call once, before the first page opens.
 void RegisterInterface(Surroundings surroundings);
 
-// What an agent may ask of C1 itself: "state", "keep", "rules/<json>" and "continue/<process>", as the C1 page asks for them. Gives the state as
-// JSON, or nothing when the order is refused. An agent cannot change what agents may do, nor connect Claude.
+// What an agent may ask of C1 itself: "state", "keep", "rules/<json>", "continue/<process>", "next/<process>" and "look/<json>", as the C1 page asks for them. Gives the state as
+// JSON, or nothing when the order is refused. An agent cannot change what agents may do, nor connect Claude, nor open a replay in
+// a second browser.
 std::optional<std::string> OrderOfAgent(const std::string& order);
 
 }  // namespace c1

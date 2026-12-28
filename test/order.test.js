@@ -34,7 +34,9 @@ test('reads turns and says in words what each was', () => {
   const timer = 'task setTimeout from https://t.example/a.js:3:9';
   assert.deepEqual(book.threads(), [
     {
+      thread: '1:1',
       url: 'https://t.example/?n=1',
+      path: '',
       worker: false,
       turns: [
         ['script https://t.example/a.js', 1],
