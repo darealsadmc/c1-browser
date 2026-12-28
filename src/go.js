@@ -1,4 +1,5 @@
 // Opens a window with a recorded page run again up to one of its calls. The C1 page starts this for "Replay to here".
+import { spokenName } from './answers.js';
 import { findRecording } from './opened.js';
 import { borrow, placeOfMark, replayRun, Stepper, tapesOf } from './stepper.js';
 
@@ -13,7 +14,8 @@ export async function go(store, recording, at, say = console.log) {
   try {
     const place = placeOfMark(own, id, tapesOf(own, id), mark);
     const stood = await stepper.go(place, { visible: true, seconds: LONGEST });
-    say(stood ? `Stands at ${place.api}, call ${place.call + 1}` : `The replay did not come to ${place.api}, call ${place.call + 1}`);
+    const name = `${spokenName(place.api)}, call ${place.call + 1}`;
+    say(stood ? `Stands at ${name}` : `The replay did not come to ${name}`);
     await stepper.closed;
   } finally {
     await stepper.close();

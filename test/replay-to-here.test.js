@@ -31,7 +31,14 @@ child.once('exit', () => clearInterval(timer));`;
 
 test('Replay to here opens a window that stands at the call', { skip, timeout: 90000 }, async (t) => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-here-'));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }));
+  // Whatever went wrong, the second browser has to end before its folder goes.
+  t.after(async () => {
+    fs.writeFileSync(end, '');
+    await new Promise((r) => {
+      setTimeout(r, 1500);
+    });
+    fs.rmSync(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  });
   copyInterface(folder);
   const [program, log, end] = ['between.mjs', 'log.txt', 'end'].map((name) => path.join(folder, name));
   fs.writeFileSync(program, between(path.join(import.meta.dirname, '../src/cli.js'), log, end));
@@ -54,7 +61,6 @@ test('Replay to here opens a window that stands at the call', { skip, timeout: 9
   const pressed = Date.now();
   await c1(`${button}.click()`);
   const said = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '');
-  t.after(() => fs.writeFileSync(end, ''));
   await until('the replay to stand', async () => said(), (s) => /Stands at|did not come|Error/.test(s)); // prettier-ignore
   assert.match(said(), /Stands at Screen\.width, call 1/);
   t.diagnostic(`stands after ${Date.now() - pressed} ms`);

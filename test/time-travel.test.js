@@ -127,7 +127,7 @@ test('a replay stops at an exact call, goes on call by call and can be looked in
     assert.equal((await browser.look(pid, 0, 'map', 'entries', '0', 'value', 'deep')).text, '7');
     assert.equal((await browser.look(pid, 0, 'set', 'entries', '0')).text, '5');
     const bytes = await browser.look(pid, 0, 'bytes');
-    assert.deepEqual([bytes.text, bytes.hex], ['Uint8Array(3)', '0102FF']);
+    assert.deepEqual([bytes.text, bytes.hex], ['Uint8Array(3)', '0102ff']);
     assert.deepEqual(await browser.look(pid, 0, 'proxy'), { kind: 'proxy', text: 'Proxy', properties: [], more: 0 });
     assert.equal((await browser.look(pid, 0, 'kept', 'result')).text, '5');
     const many = await browser.look(pid, 0, 'many');

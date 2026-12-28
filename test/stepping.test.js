@@ -88,7 +88,8 @@ test('the C1 page opens variables and goes on to the next call', { skip, timeout
   const c1 = await browser.open('chrome://c1/#Breakpoints');
   await c1("import('./platform.js').then(p => p.request('rules/' + encodeURIComponent('{\"stop\":[{\"name\":\"Navigator.hardwareConcurrency\"}]}')))");
   await new Promise((r) => { setTimeout(r, 500); });
-  await browser.open(`${home}/`).catch(() => {});
+  // It stops while it loads, so nobody can wait for it.
+  browser.open(`${home}/`).catch(() => {});
   const detail = () => c1("document.getElementById('detail').innerText");
   await until('the stop', detail, (s) => /state: /.test(s));
   await c1("[...document.querySelectorAll('.tree summary')].find(s => s.textContent.startsWith('state')).click()");

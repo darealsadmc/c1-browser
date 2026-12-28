@@ -173,12 +173,12 @@ class Reader {
 
   std::optional<std::string> Bytes(v8::Local<v8::Value> v) {
     std::array<uint8_t, kMostBytes> bytes;
-    if (v->IsArrayBufferView()) return base::HexEncode(base::span(bytes).first(v.As<v8::ArrayBufferView>()->CopyContents(bytes.data(), bytes.size())));
+    if (v->IsArrayBufferView()) return base::HexEncodeLower(base::span(bytes).first(v.As<v8::ArrayBufferView>()->CopyContents(bytes.data(), bytes.size())));
     if (!v->IsArrayBuffer()) return std::nullopt;
     auto buffer = v.As<v8::ArrayBuffer>();
     const size_t n = std::min(buffer->ByteLength(), kMostBytes);
     // SAFETY: V8 owns `ByteLength()` bytes there, and no script runs until they are copied.
-    return n ? base::HexEncode(UNSAFE_BUFFERS(base::span(static_cast<const uint8_t*>(buffer->Data()), n))) : std::string();
+    return n ? base::HexEncodeLower(UNSAFE_BUFFERS(base::span(static_cast<const uint8_t*>(buffer->Data()), n))) : std::string();
   }
 
   static std::string_view KindOf(v8::Local<v8::Value> v) {
@@ -254,7 +254,7 @@ std::string C1Short(v8::Isolate* isolate, v8::Local<v8::Value> v) {
   if (v->IsArrayBufferView()) {
     std::array<uint8_t, 48> bytes;
     const size_t n = v.As<v8::ArrayBufferView>()->CopyContents(bytes.data(), bytes.size());
-    return base::NumberToString(v.As<v8::ArrayBufferView>()->ByteLength()) + " bytes: " + base::HexEncode(base::span(bytes).first(n));
+    return base::NumberToString(v.As<v8::ArrayBufferView>()->ByteLength()) + " bytes: " + base::HexEncodeLower(base::span(bytes).first(n));
   }
   if (v->IsProxy()) return "proxy";
   return v->IsObject() ? "object" : "something else";
