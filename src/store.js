@@ -16,13 +16,27 @@ CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, instance INTEGER REFER
 CREATE TABLE IF NOT EXISTS texts(id INTEGER PRIMARY KEY, instance INTEGER REFERENCES instances(id), target TEXT, url TEXT, title TEXT, taken TEXT, moment TEXT, hash TEXT);
 CREATE INDEX IF NOT EXISTS req_inst ON requests(instance); CREATE INDEX IF NOT EXISTS scr_inst ON scripts(instance);`;
 
+const LOCKED = 5; // SQLITE_BUSY
+// SQLite waits for other programs by itself, except while a new store gets its journal.
+function patiently(run) {
+  for (let tries = 100; ; tries--) {
+    try {
+      return run();
+    } catch (e) {
+      if (e.errcode !== LOCKED || !tries) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    }
+  }
+}
+
 // SQLite holds metadata; bodies are files named by SHA-256, so identical bytes are stored once.
 export class Store {
   constructor(dir) {
     this.dir = dir;
     fs.mkdirSync(path.join(dir, 'blobs'), { recursive: true });
     this.db = new DatabaseSync(path.join(dir, 'c1.sqlite'));
-    this.db.exec(SCHEMA);
+    this.db.exec('PRAGMA busy_timeout = 10000'); // A model's server and a command can use the same store.
+    patiently(() => this.db.exec(SCHEMA));
     // Stores made before scripts had a starting place.
     const has = new Set(this.all('PRAGMA table_info(scripts)').map(c => c.name));
     for (const [c, type] of [['line', 'INTEGER'], ['col', 'INTEGER'], ['world', 'TEXT'], ['failed', 'INTEGER']]) if (!has.has(c)) this.db.exec(`ALTER TABLE scripts ADD COLUMN ${c} ${type}`);
