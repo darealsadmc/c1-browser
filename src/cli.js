@@ -101,7 +101,7 @@ try {
   const isSaved = /^\d+$/.test(rest[0] ?? '');
   const session = isSaved ? { id: Number(rest[0]) } : { recording: rest[0] };
   const [single, after] = isSaved ? [{ event: Number(rest[0]) }, rest[1]] : [{ recording: rest[0], event: numbered(rest[1]) }, rest[2]];
-  if (verb === 'request' || verb === 'body') await say(verb, { ...single, part: verb === 'body' ? after : undefined });
+  if (verb === 'request' || verb === 'body') await say(verb, { ...single, ...(verb === 'body' && { part: after }) });
   if (verb === 'watch') await say('watch', { url: rest[0], seconds: Number(o.seconds ?? 15), headless: o.headless });
   if (verb === 'overview') await say('overview', session);
   if (verb === 'events') await say('events', { ...session, kind: rest[1], text: rest[2] });
