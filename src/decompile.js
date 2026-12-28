@@ -1,7 +1,19 @@
 // From the formulas of a VM (src/explain.js) to its program: a listing of its instructions, and code that a person
 // can read.
 // The code is JavaScript and runs, which is how the tests prove it.
-import { condition, endsOf, gatherArguments, inOrder, interfaces, isNum, join, num, Places, shorten } from './flow.js';
+import {
+  condition,
+  endsOf,
+  gatherArguments,
+  gatherChoices,
+  inOrder,
+  interfaces,
+  isNum,
+  join,
+  num,
+  Places,
+  shorten,
+} from './flow.js';
 import { change, evaluate, same, text, UNKNOWN, walk } from './formula.js';
 import { Beginning, Guests } from './guests.js';
 import { addressLists, blockOf, functionsOf, instructionsOf } from './instructions.js';
@@ -307,7 +319,8 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
       if (fn !== undefined && !bodies.has(fn)) bodies.set(fn, reachable(all, fn));
   }
   for (const [id, blocks] of bodies) bodies.set(id, join(blocks, id === 'main' ? entry : id));
-  const live = shortest(bodies, places, entry);
+  let live = shortest(bodies, places, entry);
+  if (nameGlobals(bodies, live, (f) => globalOf(f, starts, lifted.globals))) live = shortest(bodies, places, entry);
   const formulas = [...bodies.values()].flatMap(formulasOf);
   const names = namesFor(formulas, places, run.memory, initial, fixed, naming);
   return {
@@ -470,10 +483,55 @@ function joinedListing(listings) {
   return [...rows.values()].sort((a, b) => a.pc - b.pc || (a.id < b.id ? -1 : 1));
 }
 
+// What every page finds, and nothing a script made.
+const STANDARD = new Set([
+  ...Object.getOwnPropertyNames(globalThis).filter((name) => /^[A-Z]/.test(name)),
+  ...['window', 'self', 'document', 'navigator', 'location', 'screen', 'history', 'localStorage', 'sessionStorage'],
+  ...['performance', 'crypto', 'parseInt', 'parseFloat', 'isNaN', 'isFinite', 'encodeURIComponent', 'atob', 'btoa'],
+]);
+// The name of an object of the browser, such as Math, that every run found in this place.
+function globalOf(f, starts, globals) {
+  const names = starts.map(({ run, initial }) => evaluate(f, initial.at({ program: run.memory })));
+  const known = new Set(
+    names.filter((v) => v !== UNKNOWN).map((v) => (v instanceof Ref ? globals.get(v.id) : undefined)),
+  );
+  const [name] = known;
+  return known.size === 1 ? name : undefined;
+}
+// Such an object stands in the code by its name, unless its place gets another value later.
+function nameGlobals(bodies, live, nameFor) {
+  const blocks = [...bodies.values()].flat();
+  const written = new Set(blocks.flatMap((b) => b.body.map((s) => str(s.to))));
+  const names = new Map();
+  for (const [key, f] of live) {
+    const name = written.has(key) ? undefined : nameFor(f);
+    if (STANDARD.has(name)) names.set(key, ['global', name]);
+  }
+  if (!names.size) return false;
+  const swap = (f) => change(f, (g) => names.get(str(g)) ?? g);
+  const inEnd = (end) => {
+    if (end.test) return { test: swap(end.test), yes: inEnd(end.yes), no: inEnd(end.no) };
+    return end.returns ? { ...end, returns: swap(end.returns) } : end;
+  };
+  for (const b of blocks) {
+    b.body = b.body.map((s) => ({ ...s, f: swap(s.f), to: swap(s.to) }));
+    b.end = inEnd(b.end);
+  }
+  return true;
+}
+
 function shortest(bodies, places, entry) {
   let live = shorten(bodies, places, entry);
-  while ([...bodies.values()].map((blocks) => gatherArguments(blocks, places)).includes(true))
-    live = shorten(bodies, places, entry);
+  for (let changed = true; changed;) {
+    changed = [...bodies.values()].map((blocks) => gatherArguments(blocks, places)).includes(true);
+    for (const [id, blocks] of bodies) {
+      const from = id === 'main' ? entry : id;
+      if (!gatherChoices(blocks, from)) continue;
+      bodies.set(id, join(reachable(new Map(blocks.map((b) => [b.id, b])), from), from));
+      changed = true;
+    }
+    if (changed) live = shorten(bodies, places, entry);
+  }
   return live;
 }
 

@@ -243,6 +243,7 @@ function cut(records, dispatch, { names, first, counters, codes: like }, most) {
   // An address, counted from the instruction, or in a loop from where the counter was when this round began.
   const address = (v, [own, inLoop]) => (stretch.here === undefined ? [own, v - step.pc] : [inLoop, v - stretch.here]);
 
+  const globals = new Map(); // Number of an object -> its name, if the script found it by that name
   const shadowEyes = {};
   const shadow = new Shadow(records, shadowEyes, like);
 
@@ -506,6 +507,7 @@ function cut(records, dispatch, { names, first, counters, codes: like }, most) {
     if (first && object.v instanceof Ref) names.see(object.v, place(...now), run && !away() ? run.index : runs.length);
   };
   shadowEyes.load = (node, object, key) => {
+    if (object.v?.about === 'global' && node.v instanceof Ref && !globals.has(node.v.id)) globals.set(node.v.id, key.v);
     // What the VM leaves in its memory for whoever started it.
     if (!step && ended?.written.has(node.cell) && !ended.outputs.has(node.cell)) {
       const holder = names.of(object.v);
@@ -592,7 +594,7 @@ function cut(records, dispatch, { names, first, counters, codes: like }, most) {
   };
   shadow.run(stepsOf(records), most);
   finish(null);
-  return { dispatch, steps, runs, codes: shadow.codes, names: names.given };
+  return { dispatch, steps, runs, globals, codes: shadow.codes, names: names.given };
 }
 // Whether two keys are the same in every step, or in none: a number and another one, or places at a fixed distance.
 function alwaysApart(a, b) {

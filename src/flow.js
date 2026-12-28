@@ -271,6 +271,7 @@ function livenessOf(blocks, { needs, leaves, atEnd, everything }) {
 // which
 // places main finds when it starts.
 export function shorten(functions, places, entry) {
+  dropUseless(functions, places);
   for (let round = 0; round < 300; round++) {
     const about = summaries(functions);
     const { all, needs } = liveness(functions, entry);
@@ -284,6 +285,59 @@ export function shorten(functions, places, entry) {
   return liveness(functions, entry).needs.get('main');
 }
 
+// Drops what is only calculated for itself, such as a counter that nothing asks: junk code looks like that.
+function dropUseless(functions, places) {
+  const blocks = [...functions.values()].flat();
+  const statements = blocks.flatMap((b) => b.body);
+  if (statements.some((s) => s.wild)) return;
+  const canGo = (s) => !s.kept && !s.flag && s.fn === undefined && isFixed(s.to) && places.isOwn(s.to);
+  const wanted = new Map();
+  const want = (f) => inputsOf(f).forEach((g) => wanted.set(str(g), g));
+  const ending = (end) => {
+    if (end.test) [want(end.test), ending(end.yes), ending(end.no)];
+    if (end.returns) want(end.returns);
+  };
+  for (const b of blocks) ending(b.end);
+  let left = statements;
+  for (let before = -1; before !== left.length;) {
+    before = left.length;
+    left = left.filter((s) => {
+      if (canGo(s) && ![...wanted.values()].some((g) => places.mayBe(g, s.to))) return true;
+      want(s.f);
+      if (s.to[0] === 'cell') s.to.slice(1).forEach(want);
+      return false;
+    });
+  }
+  const useless = new Set(left);
+  if (useless.size) for (const b of blocks) b.body = b.body.filter((s) => !useless.has(s));
+}
+// `if (a) x = b; else x = c;` is one statement, whatever instructions it was made of. Gives whether it found any.
+export function gatherChoices(blocks, entry) {
+  const all = new Map(blocks.map((b) => [b.id, b]));
+  const into = new Map([[entry, 1]]);
+  for (const e of blocks.flatMap((b) => endsOf(b.end)))
+    if (e.go !== undefined) into.set(e.go, (into.get(e.go) ?? 0) + 1);
+  // What a side does besides going on: one value for one place.
+  const sideOf = (end) => {
+    const b = into.get(end.go) === 1 && end.go !== entry ? all.get(end.go) : null;
+    const [s, ...more] = b?.body ?? [];
+    const isPlain = s && !more.length && !s.kept && !s.flag && s.fn === undefined && s.to[0] === 'var';
+    const isRegister = s && !more.length && !s.kept && !s.flag && s.fn === undefined && isFixed(s.to);
+    return (isPlain || isRegister) && b.end.go !== undefined && b.end.go !== b.id ? { ...s, goes: b.end.go } : null;
+  };
+  let changed = false;
+  for (const b of blocks) {
+    const { test, yes, no } = b.end;
+    if (!test || yes.go === undefined || no.go === undefined || yes.go === no.go) continue;
+    const [a, c] = [sideOf(yes), sideOf(no)];
+    if (!a || !c || a.goes !== c.goes || !same(a.to, c.to) || size(a.f) + size(c.f) > 40) continue;
+    const f = same(c.f, test) ? ['&&', test, a.f] : same(a.f, test) ? ['||', test, c.f] : ['?', test, a.f, c.f];
+    b.body.push({ to: a.to, f, pc: a.pc });
+    b.end = { go: a.goes };
+    changed = true;
+  }
+  return changed;
+}
 function shortenBlock(b, after, about, places) {
   const live = after(b.end);
   const wanted = (set, p) => [...set.values()].some((q) => places.mayBe(q, p));
@@ -356,7 +410,8 @@ function canHold(o, place, places, isNew) {
   if (isNew && count(o.to, place)) return false;
   if (!o.kept) return true;
   if (o.fn !== undefined || o.flag || !/^(call|invoke)$/.test(o.f[0])) return false;
-  const inner = parts(o.f).flatMap((f) => [...walk(f)]);
+  const isStandard = (f) => f[0] === 'cell' && f[1][0] === 'global'; // Math.imul is always the same
+  const inner = parts(o.f).flatMap((f) => [...walk(f)]).filter((f) => !isStandard(f)); // prettier-ignore
   return !inner.some(
     (g) => /^(call|invoke)$/.test(g[0]) || (inputsOf(g).some((x) => !places.isOwn(x)) && !same(g, place)),
   );

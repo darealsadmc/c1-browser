@@ -366,7 +366,7 @@ function endOf(n, w, fill, functions, operands, outputs) {
   const to = fill(w.next);
   const went = [...(n.next.get(w) ?? [])];
   if (to[0] === 'num') return { go: went.find((id) => id.split("'")[0] === `${to[1]}`) ?? `${to[1]}` };
-  if (!went.length) return { stop: `goes to ${text(to)}` };
+  if (!went.length) return { stop: `never ran: goes to ${text(to)}` };
   // To one of several places, chosen by a value.
   return went
     .slice(1)

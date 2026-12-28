@@ -107,6 +107,8 @@ export function evaluate(f, at) {
 }
 
 const RANK = {
+  '&&': 4,
+  '||': 3,
   '**': 13,
   '*': 12,
   '/': 12,
