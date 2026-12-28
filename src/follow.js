@@ -5,7 +5,7 @@ import { both } from './untrusted.js';
 import { compare, MOST_NAMES, Visits } from './visits.js';
 
 const SHOWN = 20;
-const KINDS = new Set(['take', 'send', 'store', 'message']);
+const KINDS = new Set(['take', 'send', 'store', 'message', 'wasm']);
 const SAME_VALUE =
   'This compares values, it does not follow them through the code. sure: true means the value is too long to be the same by accident; false means it may be. Neither proves the way it took.';
 const PACKED = {
@@ -70,6 +70,12 @@ function packedBy(opened, { sure, steps, busy }) {
   };
 }
 
+function holeOfCall({ args, memory, cut }) {
+  if (!args) return 'This call was only counted: what it was given was not recorded';
+  if (cut) return 'The call has more arguments or results than were recorded';
+  if (!memory) return 'No memory was recorded with this call, so a text that it was given would not show';
+  return 'Memory is recorded for one pair of arguments that looks like address and length, and only its first 256 bytes';
+}
 // What stood in the way of a full answer about this one event.
 function holesOf(opened, item) {
   const { raws, bodies } = opened.session;
@@ -78,6 +84,7 @@ function holesOf(opened, item) {
     if (item.sentCut) return 'Part of what was sent was lost, so more can be in it';
     return item.sent && !bodies.has(item.id) ? 'What was sent is no longer in memory' : undefined;
   }
+  if (item.kind === 'wasm') return holeOfCall(item);
   return raws.has(item.id) ? undefined : 'The value of this event was not recorded or is no longer in memory';
 }
 
@@ -85,10 +92,12 @@ function holesOf(opened, item) {
 export async function followEvent(opened, { event, limit = SHOWN }) {
   const { session } = opened;
   const item = opened.itemOf(event);
-  if (!KINDS.has(item.kind)) throw new Error('Only readings, requests, cookies and messages can be followed');
+  if (!KINDS.has(item.kind))
+    throw new Error('Only readings, requests, cookies, messages and WASM calls can be followed');
   const { into, holds, total, packed, full } = await session.flows(item.id);
-  const target = ({ to, field, how, sure }) => itemLine(opened, session.items[to - 1], { field, how, sure });
-  const reading = ({ from, field, how, sure }) => itemLine(opened, session.items[from - 1], { field, how, sure });
+  const target = ({ to, ...hit }) => itemLine(opened, session.items[to - 1], hit);
+  const reading = ({ from, field, how, sure, recorded }) =>
+    itemLine(opened, session.items[from - 1], { field, how, sure, recorded });
   const hole = holesOf(opened, item);
   return {
     ...heading(opened),
