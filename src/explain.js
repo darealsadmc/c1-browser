@@ -2,7 +2,7 @@
 // step that went that
 // way. And a machine that runs those formulas, so that the whole explanation can be tried on the recorded run and on
 // other inputs.
-import { change, evaluate, UNKNOWN, walk } from './formula.js';
+import { change, evaluate, text as written, UNKNOWN, walk } from './formula.js';
 import { Operands } from './operands.js';
 import { Ref } from './shadow.js';
 
@@ -142,50 +142,8 @@ export function explain(lifted) {
     }
   }
   const state = stateOf([...shapes.values()]);
-  const kept = (opcode) => (e) => e.target || state.has(opcode, e.place);
-  for (const shape of shapes.values()) shape.effects = shape.effects.filter(kept(shape.opcode));
-
-  // Shapes that went the same way through the same handler are candidates for one another.
-  const ways = new Map();
-  for (const step of lifted.steps) {
-    for (const s of step.stretches) {
-      const key = text([step.opcode, s.at, s.path, s.ends && typeof s.ends === 'object' ? 'end' : s.ends]);
-      if (!ways.has(key))
-        ways.set(key, { opcode: step.opcode, at: s.at, path: s.path, count: 0, open: 0, candidates: new Map() });
-      const way = ways.get(key);
-      way.count++;
-      if (!way.candidates.has(s.shape)) way.candidates.set(s.shape, 0);
-      s.way = way;
-    }
-  }
-  // One pass over the run, in which each candidate has to predict every step of its way.
-  let memory = null;
-  let run = -1;
-  for (const step of lifted.steps) {
-    if (step.run !== run) memory = new Memory(lifted.runs[(run = step.run)].things);
-    for (const s of step.stretches) {
-      memory.found(s.reads);
-      const real = new Map(s.effects.filter(kept(step.opcode)).map((e) => [e.place, e.v]));
-      const at = memory.at({
-        pc: step.pc,
-        opcode: step.opcode,
-        program: lifted.runs[run].memory,
-        results: s.calls.map((c) => c.v),
-        known: s.known,
-        here: s.counter.from,
-        threw: s.conditions.some(([f]) => f[0] === 'threw'),
-      });
-      for (const shape of s.way.candidates.keys()) {
-        const verdict = predicts(shape, at, s, real, step);
-        if (verdict === false) s.way.candidates.delete(shape);
-        else if (verdict === null) s.way.candidates.set(shape, s.way.candidates.get(shape) + 1);
-      }
-      for (const e of s.effects) if (kept(step.opcode)(e)) memory.set(e.place, e.v, !!e.target);
-      for (const [cell, v] of s.aside) memory.set(cell, v, !cell.startsWith('c'));
-      const { pc } = lifted.runs[run];
-      if (pc) memory.variables.delete(pc);
-    }
-  }
+  for (const shape of shapes.values()) shape.effects = shape.effects.filter(isKept(state, shape.opcode));
+  const ways = settle(lifted, state);
   const opcodes = new Map();
   for (const way of ways.values()) {
     if (!opcodes.has(way.opcode))
@@ -193,18 +151,14 @@ export function explain(lifted) {
     const op = opcodes.get(way.opcode);
     if (!op.blocks.has(way.at)) op.blocks.set(way.at, []);
     const [best] = [...way.candidates].sort((a, b) => a[1] - b[1] || b[0].count - a[0].count);
-    const { conditions, effects, calls, next, ends, here } = best?.[0] ?? {
-      conditions: [],
-      effects: [],
-      calls: [],
-      next: null,
-      ends: null,
-      here: null,
-    };
+    const shape = best?.[0] ?? NOTHING;
+    const { effects, calls, next, ends, here } = shape;
     // `open`: how many steps held something that cannot be predicted, such as what the browser answered.
     op.blocks.get(way.at).push({
       path: way.path,
-      conditions,
+      shape,
+      conditions: [...shape.conditions, ...way.split],
+      assumes: assumptions(way, shape),
       effects: effects.filter((e) => !leaves(e)),
       calls,
       next,
@@ -233,6 +187,7 @@ export function explain(lifted) {
     opcodes,
     operands,
     state: state.lasting,
+    has: state.has,
     score: {
       opcodes: opcodes.size,
       explained: explained.length,
@@ -242,11 +197,119 @@ export function explain(lifted) {
   };
 }
 
+const NOTHING = { conditions: [], effects: [], calls: [], next: null, ends: null, here: null };
+const endKey = (ends) => (ends && typeof ends === 'object' ? 'end' : ends);
+
+// Sorts the stretches into ways, and finds the shapes that predict every step of their way. Shapes that went the same
+// way through the same handler are candidates for one another.
+function settle(lifted, state) {
+  const ways = new Map();
+  const wayOf = (step, s, split) => {
+    const key = text([step.opcode, s.at, s.path, endKey(s.ends), split]);
+    if (!ways.has(key))
+      ways.set(key, {
+        opcode: step.opcode,
+        at: s.at,
+        path: s.path,
+        split,
+        count: 0,
+        aliases: new Map(),
+        candidates: new Map(),
+      });
+    const way = ways.get(key);
+    way.count++;
+    way.candidates.set(s.shape, 0);
+    for (const [f, answer] of s.aliases) {
+      const k = text(f);
+      if (!way.aliases.has(k)) way.aliases.set(k, { f, answers: new Set() });
+      way.aliases.get(k).answers.add(answer);
+    }
+    return way;
+  };
+  for (const step of lifted.steps) for (const s of step.stretches) s.way = wayOf(step, s, []);
+  predictAll(lifted, state, () => true);
+  // Where nothing predicts every step, it can matter whether two operands name the same place: then these are two ways.
+  const failed = new Set([...ways].filter(([, w]) => !w.candidates.size && doubts(w).length).map(([key]) => key));
+  if (!failed.size) return ways;
+  const again = new Map([...failed].map((key) => [ways.get(key), doubts(ways.get(key))]));
+  for (const key of failed) ways.delete(key);
+  for (const step of lifted.steps) {
+    for (const s of step.stretches) {
+      if (!again.has(s.way)) continue;
+      const doubted = again.get(s.way);
+      const answers = new Map(s.aliases.map(([f, answer]) => [text(f), answer]));
+      const split = doubted.filter(({ f }) => answers.has(text(f))).map(({ f }) => [f, answers.get(text(f))]);
+      s.way = wayOf(step, s, split);
+      s.split = true;
+    }
+  }
+  predictAll(lifted, state, (s) => s.split);
+  return ways;
+}
+const doubts = (way) => [...way.aliases.values()].filter(({ answers }) => answers.size > 1);
+// Whether operands named the same place was the same in all steps of the way, so nobody saw what happens otherwise.
+function assumptions(way, shape) {
+  const formulas = [
+    ...shape.conditions.map(([f]) => f),
+    ...shape.effects.flatMap((e) => [e.f, ...(e.target ?? [])]),
+    ...shape.calls.map((c) => c.f),
+    ...[shape.next, shape.ends?.returns].filter(Boolean),
+  ];
+  const keys = new Set(formulas.flatMap((f) => [...walk(f)]).flatMap((g) => (g[0] === 'cell' ? [text(g[2])] : [])));
+  return [...way.aliases.values()]
+    .filter(({ f, answers }) => answers.size === 1 && (answers.has(true) || keys.has(text(f[1]))))
+    .map(({ f, answers }) => [f, ...answers]);
+}
+
+// One pass over the run, in which each candidate has to predict every step of its way.
+function predictAll(lifted, state, isAsked) {
+  let memory = null;
+  let run = -1;
+  for (const step of lifted.steps) {
+    if (step.run !== run) memory = new Memory(lifted.runs[(run = step.run)].things);
+    for (const s of step.stretches) {
+      memory.found(s.reads);
+      if (isAsked(s)) {
+        const now = momentOf(lifted, step, s, memory, state);
+        for (const shape of s.way.candidates.keys()) {
+          const verdict = predicts(shape, now, s, step);
+          if (verdict === false) s.way.candidates.delete(shape);
+          else if (verdict === null) s.way.candidates.set(shape, s.way.candidates.get(shape) + 1);
+        }
+      }
+      after(lifted, step, s, memory, state);
+    }
+  }
+}
+const isKept = (state, opcode) => (e) => e.target || state.has(opcode, e.place);
+// What a formula needs to know at one stretch, and what that stretch really wrote.
+function momentOf(lifted, step, s, memory, state) {
+  return {
+    real: new Map(s.effects.filter(isKept(state, step.opcode)).map((e) => [e.place, e.v])),
+    at: memory.at({
+      pc: step.pc,
+      opcode: step.opcode,
+      program: lifted.runs[step.run].memory,
+      results: s.calls.map((c) => c.v),
+      known: s.known,
+      here: s.counter.from,
+      threw: s.conditions.some(([f]) => f[0] === 'threw'),
+    }),
+  };
+}
+function after(lifted, step, s, memory, state) {
+  for (const e of s.effects.filter(isKept(state, step.opcode))) memory.set(e.place, e.v, !!e.target);
+  for (const [cell, v] of s.aside) memory.set(cell, v, !cell.startsWith('c'));
+  const { pc } = lifted.runs[step.run];
+  if (pc) memory.variables.delete(pc);
+}
+
 // What it was before: push and pop in one handler leave the length alone.
 const leaves = (e) => text(e.f) === text(e.target ? ['cell', ...e.target] : ['var', e.place]);
 
-function predicts(shape, at, s, real, step) {
-  at = { ...at, next: step.next };
+// true, false, or null when something in it cannot be worked out.
+function predicts(shape, { at: before, real }, s, step) {
+  const at = { ...before, next: step.next };
   for (const [f, answer] of shape.conditions) {
     const v = evaluate(f, at);
     if (v === UNKNOWN) return null;
@@ -276,6 +339,12 @@ function dropGuards(opcodes) {
   for (const o of opcodes.values())
     for (const ways of o.blocks.values())
       for (const w of ways) w.conditions = w.conditions.filter((c) => !guards.includes(text(c)));
+}
+
+// A condition with its answer, as text.
+export function spoken([f, answer]) {
+  if (answer) return written(f);
+  return f[0] === '===' ? written(['!==', f[1], f[2]]) : written(['!', f]);
 }
 
 // Runs the formulas instead of the VM. It begins with what the recorded run found; `memory` may be changed before
@@ -312,13 +381,14 @@ export class Machine {
       for (;;) {
         const now = this.memory.at({ pc: this.pc, opcode, program: this.run_.memory, here });
         const ways = this.opcodes.get(opcode).blocks.get(at) ?? [];
-        const way = ways.find((w) =>
-          w.conditions.every(([f, answer]) => {
-            const v = evaluate(f, now);
-            return v !== UNKNOWN && (v instanceof Ref || !!v) === answer;
-          }),
-        );
+        const holds = ([f, answer]) => {
+          const v = evaluate(f, now);
+          return v !== UNKNOWN && (v instanceof Ref || !!v) === answer;
+        };
+        const way = ways.find((w) => w.conditions.every(holds));
         if (!way) return stop(`opcode ${opcode} never went this way`);
+        const other = way.assumes.find((a) => !holds(a));
+        if (other) return stop(`opcode ${opcode} was never seen without ${spoken(other)}`);
         const next = way.next && evaluate(way.next, now);
         const returns = way.ends?.returns && evaluate(way.ends.returns, now);
         const writes = writesOf(way, { ...now, next });

@@ -175,6 +175,7 @@ class Stretch {
   path = [];
   conditions = [];
   writes = new Map(); // Place -> { to: formula parts, node }
+  meetings = []; // Reads of a list that was written before in this stretch: did they read what was written?
   calls = [];
   aside = []; // What functions of others wrote: [place, value]
   known = new Map(); // What functions gave whose result depends on nothing else, by their formula
@@ -319,6 +320,12 @@ function cut(records, dispatch, { names, first, counters }, most) {
       const f = formula(node, next);
       effects.push({ place: name, target: target ? [formula(target[0], next), formula(target[1], next)] : null, f, v });
     }
+    const aliases = new Map(); // Text of "is it the same place" -> [formula, answer]
+    for (const { read, written } of stretch.meetings) {
+      const keys = [formula(read, next), formula(written, next)];
+      if (dependsOnNext(read) || dependsOnNext(written) || alwaysApart(...keys)) continue;
+      aliases.set(JSON.stringify(keys), [['===', ...keys], read.v === written.v]);
+    }
     const calls = stretch.calls.map((node) => ({
       f: called(node, (a) => formula(a, next), false),
       v: node.v,
@@ -330,6 +337,7 @@ function cut(records, dispatch, { names, first, counters }, most) {
       path: taken.map((t) => `${t.key}${t.outcome}`).join(' '),
       conditions: taken.map(({ f, outcome }) => [f, outcome]),
       effects,
+      aliases: [...aliases.values()],
       calls,
       next: to,
       ends,
@@ -429,6 +437,7 @@ function cut(records, dispatch, { names, first, counters }, most) {
       ended.outputs.set(node.cell, ['cell', ['object', holder], ['num', key.v]]);
     }
     if (away()) return;
+    if (stretch && isMemory(object, key)) meet(object, key);
     // Also what no formula names in the end: another step may need it to try its formula here.
     if (
       stretch &&
@@ -442,6 +451,13 @@ function cut(records, dispatch, { names, first, counters }, most) {
     const was = step;
     load(node, object, key);
     if (step !== was) handler = node.v;
+  };
+  // Whether a read finds what this stretch wrote depends on operands that can differ in another step.
+  const meet = (object, key) => {
+    for (const { target } of stretch.writes.values()) {
+      if (!target || target[0].v !== object.v || !isIndex(target[1].v) || target[1] === key) continue;
+      if (stretch.meetings.length < 100) stretch.meetings.push({ read: key, written: target[1] });
+    }
   };
   shadowEyes.branch = (node, outcome, f, i) => {
     if (away()) return;
@@ -459,7 +475,11 @@ function cut(records, dispatch, { names, first, counters }, most) {
     if (isScope(object.v)) {
       const name = `${names.of(object.v)}.${key.v}`;
       stretch.writes.set(name, { node, v: node.v });
-    } else stretch.writes.set(cell, { node, target: [object, key], v: node.v });
+      return;
+    }
+    // Two writes can meet in one place in another step, and then the later one has to win.
+    stretch.writes.delete(cell);
+    stretch.writes.set(cell, { node, target: [object, key], v: node.v });
   };
   shadowEyes.put = (f, name, node) => {
     if (counters.length) counted(`f${f.code.number}.${name}`, node.v);
@@ -484,6 +504,12 @@ function cut(records, dispatch, { names, first, counters }, most) {
   shadow.run(stepsOf(records), most);
   finish(null);
   return { dispatch, steps, runs, codes: shadow.codes };
+}
+// Whether two keys are the same in every step, or in none: a number and another one, or places at a fixed distance.
+function alwaysApart(a, b) {
+  const parted = (f) => (f[0] === '+' && f[2][0] === 'num' ? [f[1], f[2][1]] : [f, 0]);
+  const [[x], [y]] = [parted(a), parted(b)];
+  return (a[0] === 'num' && b[0] === 'num') || JSON.stringify(x) === JSON.stringify(y);
 }
 const THREW = { op: 'threw', args: [], v: true };
 const ATOMS = new Set(['threw', 'to', 'var', 'cell', 'char', 'call', 'result', 'given', 'object', 'op', 'at']);

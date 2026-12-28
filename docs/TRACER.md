@@ -109,6 +109,9 @@ This replaces guessing from a fixed list of explanations (section 4) by reading 
 3. **Same opcode, same formula.** Formulas of one opcode are compared over all its steps. Where they differ, for example because two
    operands named the same register, the one that predicts every step is kept. If none does, the opcode is shown as not explained.
 4. **State or scratch.** A variable of the interpreter that no later stretch reads is scratch and disappears.
+5. **Operands that meet.** In a merged opcode such as `r[a] = k; r[c] = r[b] + 1` it matters whether b names a. Where no formula holds for
+   every step, the opcode gets one way for each case. Where only one case was seen, the way keeps it as `assumes`, and the machine
+   stops with that reason when the other one comes up.
 
 The oracle stays for what watching cannot settle: a formula is proven for the paths that ran, not for those that never did.
 

@@ -285,6 +285,9 @@ export function blockOf(n, { fixed, operands, functions, lists, tables, assumed,
       if (functions && e.target && lists.has(str(e.target[0]))) continue;
       const to = e.target ? ['cell', ...e.target.map(fill)] : ['var', e.place];
       const f = fill(e.f);
+      // Two operands that name the same place here: what was written last stays.
+      const earlier = effects.findIndex((o) => same(o.to, to));
+      if (earlier >= 0) effects.splice(earlier, 1);
       if (!same(to, f)) effects.push({ to, f });
     }
     const way = {

@@ -15,7 +15,8 @@ export class Operands {
     for (const s of shapes) {
       for (const e of s.effects) if (!e.target) written.set(e.place, [...(written.get(e.place) ?? []), e.f]);
     }
-    this.fixed = (name) => !written.has(name);
+    const changing = listsThatChange(shapes);
+    this.fixed = (name) => !written.has(name) && !changing.has(name);
     this.keys = new Set([...written.keys()].filter((name) => lasting.has(name)));
     for (let changed = true; changed;) {
       changed = false;
@@ -51,6 +52,16 @@ export class Operands {
     });
     yield* found;
   }
+}
+
+// Variables whose list or object an instruction writes into, or hands to something that could.
+function listsThatChange(shapes) {
+  const names = new Set();
+  for (const s of shapes) {
+    for (const { target } of s.effects) if (target?.[0][0] === 'var') names.add(target[0][1]);
+    for (const { f } of s.calls) for (const [op, name] of walk(f)) if (op === 'var') names.add(name);
+  }
+  return names;
 }
 
 // The opcodes as a person wants to see them: operands are called a, b, c, the key is gone, and ways that only differ
