@@ -109,13 +109,14 @@ detector scores changed input is for detectors the researcher runs or has permis
 ## The browser is the product
 
 `src/verbs.js` is the harness. The browser's panels, the REPL and MCP are all ways into it and add no behaviour of their
-own. MCP is optional. Because a model may send what it reads to its provider, the MCP adapter masks cookie and
-authorization headers unless `C1_SECRETS=1` is set. URLs, bodies and scripts are not masked.
+own. MCP is optional. Because a model may send what it reads to its provider, the MCP adapter masks cookies,
+authorization headers, and passwords and card numbers in fields whose names say so (`src/secrets.js`), unless `C1_SECRETS=1` is set.
 
 ## An agent and the browser that is open
 
 `live` stands for the C1 that is running, wherever a command takes a recording. `src/running.js` reads the parts in `C1 session` of its
-profile while the browser writes them. There is no connection to the browser, so nothing can be steered from here and a page notices nothing.
+profile while the browser writes them. This needs no connection to the browser, and a page notices nothing. Control is a separate way in, see
+below.
 
 - **Is it running?** Chromium holds `lockfile` in the profile as long as it runs, and Windows removes it with the process. Parts alone say
   nothing: a crash leaves them behind. Parts older than the lock file belong to an earlier browser.
@@ -126,8 +127,29 @@ profile while the browser writes them. There is no connection to the browser, so
 - **Limits.** Private windows are not recorded. The recording does not say when a tab is closed. Values and bodies that had to make room in
   memory are counted under `gaps`.
 
-What somebody does in an open browser is private in a way a test page is not. Cookies and authorization headers are masked over MCP, but
-addresses, form fields and answers are not.
+What somebody does in an open browser is private in a way a test page is not. Apart from the secrets above, an agent sees addresses, form
+fields and answers of every open site. "Off" under Agents ends that.
+
+### Acting in it
+
+Whatever acts goes over a named pipe (`engine/brave/browser/c1/agent_pipe_win.cc`) that only programs of the same user can open and that
+exists only while the person allows agents to act. It speaks the DevTools protocol, so no debugging port is open. `C1 agents.json` in the
+profile says what is allowed and where the pipe is.
+
+| Level | Reading what is recorded | Acting |
+|---|---|---|
+| `off` | no | no |
+| `read`, at first | yes | no, and there is no pipe |
+| `ask` | yes | on sites that were open already or are on the list |
+| `act` | yes | everywhere |
+
+- **What the browser refuses** (`agents.cc`), whatever the level: its own pages such as settings, passwords, wallet and C1, other extensions,
+  and files. An agent can therefore not raise its own rights.
+- **What our server refuses** (`src/channel.js`): sites outside the list on `ask`. The browser does not check that itself yet, so another
+  program of the same user that opens the pipe is not held by the list.
+- **Looking** uses the accessibility outline (`src/control.js`): no script runs in the page and text that nobody sees is left out.
+- **Acting** makes the tab say that it is automated (`navigator.webdriver`). Reading does not.
+- **C1's own tools** (`src/tool-verbs.js`): one word on the pipe, `C1.order`, takes the orders the C1 page gives, except changing rights.
 
 ## Pages must not talk to agents
 
