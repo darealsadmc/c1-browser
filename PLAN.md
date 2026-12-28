@@ -43,7 +43,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 
 - [x] Network bodies in capture runs | M1 | 3 | JavaScript | Requests, responses, wire headers and redirects, decoded
 - [x] Scripts in capture runs | M1 | 3 | JavaScript | Files, eval, Function, Blob, worker and WASM
-- [~] WebSocket frames | M1 | 1 | JavaScript | Written, not tested yet
+- [x] WebSocket frames | M1 | 1 | JavaScript | Text and binary, both directions, in captures and live sessions
 - [x] Searchable store on disk | M1 | 3 | JavaScript | SQLite plus bodies named by SHA-256
 - [x] Shared-memory telemetry | M2 | 5 | C++ | Out-of-band ring from each page process to the browser process; keeps its records even when the page process is killed
 - [~] Native recorder | M2 | 4 | C++ | Runs in our browser and feeds the live view; API calls, script cookies and all scripts are in, network to come
@@ -53,7 +53,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [ ] Cookie stored or refused | M2 | 2 | C++ | A second hook in the network service, because Blink only knows that it sent the cookie
 - [x] API reads with values | M2 | 5 | C++ | Every browser API call in pages, iframes and workers, with arguments, result and calling line; one hook in V8, 70 to 140 ns per call
 - [ ] Answers that arrive later | M2 | 3 | C++ | Battery, detailed browser version and permissions answer through a promise; the recorder sees the question but not yet the answer
-- [ ] Service workers under their site | M2 | 1 | JavaScript | Their reads are recorded but listed as "unknown page", because they belong to a site and not to one page
+- [x] Service workers under their site | M2 | 1 | JavaScript | Listed per site with everything they read and send
 - [ ] Reads that are not browser APIs | M2 | 3 | C++ | Date, Intl, Math and error stacks live inside V8 and also reveal the machine; they need their own hook
 - [x] Extension scripts kept apart | M2 | 2 | C++ | Code run by Brave or an extension is listed separately, also when Shields puts it into the page itself
 - [ ] Extensions running as the page | M2 | 2 | C++ | An extension can ask the browser to run code directly in the page's world; that needs a mark where the browser starts it
@@ -61,7 +61,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [ ] Scripts that fail to compile | M2 | 1 | C++ | A script with a syntax error never runs and is not recorded; sometimes it is a deliberate test of the browser
 - [~] Sensor-collection map | M2 | 3 | C++ | Reads of mouse, touch, scroll and key events are recorded by the API hook; the map of what is sampled and how often is not built
 - [ ] Native network recording | M2 | 4 | C++ | Bodies taken in the network service
-- [ ] Server answers in live sessions | M2 | 2 | JavaScript, C++ | A VM's program often arrives in an answer; the live view keeps the scripts but not that, so a session cannot be run again yet
+- [x] Server answers in live sessions | M2 | 2 | JavaScript | Full requests, answers and headers are kept, so a live session can be run again offline
 - [x] Native script recording | M2 | 4 | C++ | Every script and WASM module that runs, also eval, new Function, blobs and workers, with full text and who made it; captured BotGuard's hidden 69 KB script on YouTube
 - [ ] Always-on recording | M2 | 2 | C++ | Normal browsing is recorded without starting a capture
 - [ ] Capture without CDP | M2 | 3 | C++ | Removes the debugging interface pages may detect
@@ -267,3 +267,4 @@ Each is one line: `- [state] Topic | the contradiction | the outcome`. State: `x
 - [x] Function names a page can choose | A page can rename its functions and give eval code a made-up address, so names can mislead | Names are shown as a help; the script number, line and column come from V8 and are what the tools rely on
 - [x] main or stage | Fast progress needs unfinished work saved, but others should always find a version that works | Work goes to stage; main only gets what passed every test on our own build
 - [x] Guess who injected code, or record it | Code from Shields has no address and no caller, but a page can get the same look with setTimeout("code") | V8 is asked whose code is running at that moment, which a page cannot change
+- [x] Start listening before the page starts | Opening an address directly is quickest, but the first request leaves before anybody listens; waiting for a worker's answer first makes it hang | Pages open empty and are then sent to the address; workers get their orders and the start signal together

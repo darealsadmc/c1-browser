@@ -1,0 +1,56 @@
+// Saves requests, answers and WebSocket frames of a browser session. Captures and live sessions both use it.
+const J = JSON.stringify;
+export const NETWORK = { maxTotalBufferSize: 5e8, maxResourceBufferSize: 2e8, maxPostDataSize: 5e7 };
+
+// `track(what, promise)` waits for work that is still going on, `targetOf(session)` names the page or worker.
+export function networkRecorder({ store, instance, cdp, targetOf, track, inflight = new Set() }) {
+  const live = new Map(), sockets = new Map();
+  const entry = key => { let r = live.get(key); if (!r) live.set(key, r = { hops: [], reqX: [], resX: [] }); return r; };
+  function finishHead(r, i, res) {
+    store.update('requests', r.hops[i], { status: res.status, mime: res.mimeType, resp_headers: J(r.resX[i] ?? res.headers) });
+  }
+  function extraInfo(p, s, list, column) {
+    const r = entry(`${s}:${p.requestId}`), i = r[list].push(p.headers) - 1;
+    if (r.hops[i]) store.update('requests', r.hops[i], { [column]: J(p.headers) });
+  }
+  function frame(p, s, direction) {
+    const { opcode, payloadData } = p.response;
+    store.insert('frames', { instance, url: sockets.get(`${s}:${p.requestId}`), direction, opcode, body: store.put(Buffer.from(payloadData, opcode === 1 ? 'utf8' : 'base64')) });
+  }
+  const on = {
+    'Network.requestWillBeSent': (p, s) => {
+      const key = `${s}:${p.requestId}`, r = entry(key), q = p.request;
+      if (p.redirectResponse) finishHead(r, r.hops.length - 1, p.redirectResponse);
+      const id = store.insert('requests', { instance, target: targetOf(s), url: q.url + (q.urlFragment ?? ''), method: q.method, type: p.type, req_headers: J(r.reqX[r.hops.length] ?? q.headers), initiator: J(p.initiator) });
+      r.hops.push(id);
+      // Worker blob: loads never report completion on the page session; their source is saved as a script instead.
+      if (/^https?:/.test(q.url)) inflight.add(key);
+      if (q.hasPostData) {
+        const parts = q.postDataEntries;
+        if (parts?.length && parts.every(e => e.bytes)) store.update('requests', id, { req_body: store.put(Buffer.concat(parts.map(e => Buffer.from(e.bytes, 'base64')))) });
+        else track('request-body', cdp.send('Network.getRequestPostData', { requestId: p.requestId }, s)
+          .then(x => store.update('requests', id, { req_body: store.put(Buffer.from(x.postData, x.base64Encoded ? 'base64' : 'utf8')) })));
+      }
+    },
+    // ExtraInfo carries the real wire headers (cookies included) and may arrive before or after the main event.
+    'Network.requestWillBeSentExtraInfo': (p, s) => extraInfo(p, s, 'reqX', 'req_headers'),
+    'Network.responseReceivedExtraInfo': (p, s) => extraInfo(p, s, 'resX', 'resp_headers'),
+    'Network.responseReceived': (p, s) => { const r = live.get(`${s}:${p.requestId}`); if (r?.hops.length) finishHead(r, r.hops.length - 1, p.response); },
+    'Network.loadingFinished': (p, s) => {
+      const key = `${s}:${p.requestId}`, id = live.get(key)?.hops.at(-1);
+      inflight.delete(key);
+      if (id) track('response-body', cdp.send('Network.getResponseBody', { requestId: p.requestId }, s)
+        .then(b => store.update('requests', id, { resp_body: store.put(Buffer.from(b.body, b.base64Encoded ? 'base64' : 'utf8')) }),
+          e => { throw new Error(`request ${id}: ${e.message}`); }));
+    },
+    'Network.loadingFailed': (p, s) => {
+      const key = `${s}:${p.requestId}`, id = live.get(key)?.hops.at(-1);
+      inflight.delete(key);
+      if (id) store.update('requests', id, { error: p.blockedReason ?? p.errorText });
+    },
+    'Network.webSocketCreated': (p, s) => sockets.set(`${s}:${p.requestId}`, p.url),
+    'Network.webSocketFrameSent': (p, s) => frame(p, s, 'sent'),
+    'Network.webSocketFrameReceived': (p, s) => frame(p, s, 'received'),
+  };
+  return { on, idOf: (s, requestId) => live.get(`${s}:${requestId}`)?.hops.at(-1) };
+}

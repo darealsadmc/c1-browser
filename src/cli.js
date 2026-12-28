@@ -87,8 +87,7 @@ try {
   if (verb === 'cat') process.stdout.write(store.get(rest[0]));
   if (verb === 'search') for (const h of store.search(rest[0])) console.log(`#${h.instance} ${h.in} ${h.id}  ${clip(h.url)}`);
   if (verb === 'show') {
-    const { id, config } = store.instance(Number(rest[0]));
-    if (JSON.parse(config ?? '{}').live) throw new Error(`#${id} is a watched session; use overview or open`);
+    const { id } = store.instance(Number(rest[0]));
     for (const r of store.all('SELECT * FROM requests WHERE instance=?', id)) console.log(`${r.id} ${r.target} ${r.method} ${r.status ?? r.error} ${clip(r.url)}\n    req=${r.req_body ?? '-'} resp=${r.resp_body ?? '-'}`);
     for (const s of store.all('SELECT * FROM scripts WHERE instance=?', id)) console.log(`script ${s.id} ${s.target} ${s.kind} ${clip(s.url)}\n    ${s.hash}`);
     for (const g of store.all('SELECT * FROM gaps WHERE instance=?', id)) console.log(`GAP ${g.what}: ${g.detail}`);

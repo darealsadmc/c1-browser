@@ -24,7 +24,7 @@ export function harness(store, { mask = false } = {}) {
     return r;
   };
   const isLive = i => !!JSON.parse(i.config ?? '{}').live;
-  const summary = i => ({ id: i.id, label: i.label, url: i.url, started: i.started, complete: !!i.ended, browser: i.browser, ...(isLive(i) ? { kind: 'watched', events: count('events', i.id), scripts: count('scripts', i.id) } : { kind: 'capture', requests: count('requests', i.id), scripts: count('scripts', i.id) }), gaps: count('gaps', i.id) });
+  const summary = i => ({ id: i.id, label: i.label, url: i.url, started: i.started, complete: !!i.ended, browser: i.browser, ...(isLive(i) ? { kind: 'watched', events: count('events', i.id), requests: count('requests', i.id), scripts: count('scripts', i.id) } : { kind: 'capture', requests: count('requests', i.id), scripts: count('scripts', i.id) }), gaps: count('gaps', i.id) });
   const webUrl = s => {
     const u = new URL(s);
     if (!/^https?:$/.test(u.protocol)) throw new Error('Only http and https URLs can be captured');
@@ -63,9 +63,9 @@ export function harness(store, { mask = false } = {}) {
       about: 'Run a recorded instance again offline, answering every request from the recording.',
       args: ['id', 'n'], need: ['id'],
       props: { id: int('Instance id'), n: int('Number of runs', 1, 20), label: str('Group name; default is replay-<id>'), headless: flag('Run without a window') },
-      run: ({ id, n, ...o }) => { const src = store.instance(id); if (isLive(src)) throw new Error(`Instance ${id} is a live session: what servers answered was not kept, so it cannot be replayed. Use capture.`); return repeat(n, () => run(store, src.url, { ...o, label: o.label ?? `replay-${id}`, replay: src })); },
+      run: ({ id, n, ...o }) => { const src = store.instance(id); if (isLive(src) && !(src.url && count('requests', id))) throw new Error(`Instance ${id} is a watched session without a starting address or saved answers, so it cannot be replayed`); return repeat(n, () => run(store, src.url, { ...o, label: o.label ?? `replay-${id}`, replay: src })); },
     },
-    instances: { about: 'List recorded instances. kind is capture (use show) or watched (use overview).', args: [], props: {}, run: () => store.all('SELECT * FROM instances ORDER BY id').map(summary) },
+    instances: { about: 'List recorded instances. kind is capture (start with show) or watched (start with overview).', args: [], props: {}, run: () => store.all('SELECT * FROM instances ORDER BY id').map(summary) },
     watch: {
       about: 'Open a page and watch it for some seconds: what it runs, takes, sends and stores, and why. Returns an overview.',
       args: ['url', 'seconds'], need: ['url'],
@@ -111,9 +111,9 @@ export function harness(store, { mask = false } = {}) {
       run: o => scripts(store, o),
     },
     show: {
-      about: 'List the requests, scripts and known gaps of one capture.',
+      about: 'List the requests, scripts and known gaps of one instance.',
       args: ['id'], need: ['id'], props: { id: int('Instance id') },
-      run: ({ id }) => isLive(store.instance(id)) ? (() => { throw new Error(`Instance ${id} is a watched session; use overview`); })() : ({
+      run: ({ id }) => ({
         ...summary(store.instance(id)),
         requests: store.all('SELECT id,target,method,url,type,status,error,mime,req_body,resp_body FROM requests WHERE instance=? ORDER BY id', id),
         scripts: store.all('SELECT id,target,kind,url,hash FROM scripts WHERE instance=? ORDER BY id', id),

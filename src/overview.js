@@ -55,7 +55,7 @@ export function offsetOf(text, { line, column }, { line: skip = 0, col = 0 } = {
 
 export function overview(store, id) {
   const { i, pages, started } = session(store, id), everything = all(store, id), items = everything.filter(x => !x.world), added = everything.filter(x => x.world), end = Math.max(started, ...items.map(x => x.at));
-  const byPage = Map.groupBy(items, x => pageNumber(pages, x.page));
+  const byPage = Map.groupBy(items, x => pageNumber(pages, x.page) ?? x.site ?? null), sites = [...byPage.keys()].filter(k => typeof k === 'string');
   const made = store.all('SELECT kind, count(*) n FROM scripts WHERE instance=? GROUP BY kind', id);
   const describe = list => {
     const of = k => list.filter(x => x.kind === k), scripts = new Map(), hosts = new Map(), takes = {};
@@ -72,6 +72,7 @@ export function overview(store, id) {
   return {
     id: i.id, complete: !!i.ended, seconds: Math.round((end - started) / 100) / 10, events: everything.length, scripts: Object.fromEntries(made.map(m => [m.kind, m.n])),
     pages: pages.map((p, n) => ({ page: n + 1, url: p.url, title: p.title, ...describe(byPage.get(n + 1) ?? []) })),
+    ...(sites.length && { site_workers: sites.map(site => ({ site, note: 'service or shared workers, which serve the whole site', ...describe(byPage.get(site)) })) }),
     ...(byPage.has(null) && { unknown_page: describe(byPage.get(null)) }),
     ...(added.length && { not_the_page: { note: 'code Brave or an extension ran on these pages', by: [...new Set(added.map(x => x.world))], ...describe(added) } }),
     gaps: store.all('SELECT what, detail FROM gaps WHERE instance=?', id),
@@ -91,7 +92,7 @@ export function why(store, id) {
   if (!r) throw new Error(`No event ${id}`);
   const x = load(r), { pages, started } = session(store, r.instance);
   return { event: id, instance: r.instance, ms: x.at - started, page: pageNumber(pages, x.page), what: said(x), who: place(x.who), process: x.pid ?? null, ...(x.worker && { worker: x.worker }), ...(x.stack && { stack: x.stack.map(place) }),
-    ...(x.body && { body: x.body }), because: x.why.map(w => w.gap ? { unknown: w.gap } : { what: w.what, who: place(w.who) }) };
+    ...(x.site && { site: x.site }), ...(x.request && { request: x.request }), ...(x.body && { body: x.body }), because: x.why.map(w => w.gap ? { unknown: w.gap } : { what: w.what, who: place(w.who) }) };
 }
 
 const isPrivate = x => x.kind === 'store' || x.group === 'Storage';

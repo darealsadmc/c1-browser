@@ -51,10 +51,10 @@ test('the live view shows what a page takes, sends, stores and runs, and why', a
     assert.equal(total, 1); assert.match(sent.who, /^later http/); assert.match(w.what, /-> 200/); assert.match(w.body, /^<masked/);
     assert.deepEqual(w.because.map(b => b.what ?? b.unknown), said(collect));
     assert.equal((await call('note', { target: 'shop', text: 'sends the device', refs: [`event:${sent.event}`] })).refs[0], `event:${sent.event}`);
-    const [entry] = await call('instances'); assert.equal(entry.kind, 'watched'); assert.equal(entry.events, view.items.length); assert.equal(entry.requests, undefined);
-    assert.deepEqual((await call('search', { text: '/collect' })).hits.filter(h => h.id === sent.event).map(h => h.in), ['event:send']);
+    const [entry] = await call('instances'); assert.equal(entry.kind, 'watched'); assert.equal(entry.events, view.items.length); assert.ok(entry.requests > 3);
+    assert.deepEqual((await call('search', { text: '/collect' })).hits.filter(h => h.in.startsWith('event:send')).map(h => h.id), [sent.event]);
     assert.equal((await call('search', { text: 'Browser and device' })).total, 0, 'our own words are not search hits');
-    await assert.rejects(call('show', { id: view.instance }), /use overview/); await assert.rejects(call('diff', { a: String(view.instance) }), /watched session/); await assert.rejects(call('diff', { a: 'live' }), /No captures/);
+    await assert.rejects(call('diff', { a: String(view.instance) }), /watched session/); await assert.rejects(call('diff', { a: 'live' }), /No captures/);
     if (view.recorder) {
       const only = async text => (await call('events', { id: view.instance, kind: 'take', text })).events[0].event;
       const image = await only('toDataURL'), full = await call('value', { event: image, length: 50000 }), cut = await call('value', { event: image, offset: 5, length: 10 });
@@ -70,6 +70,6 @@ test('the live view shows what a page takes, sends, stores and runs, and why', a
       const start = JSON.parse(Buffer.from(text.slice(text.indexOf('data: ') + 6, text.indexOf('\n\n')), 'latin1').toString('utf8'));
       assert.equal(start.saved.id, view.instance); assert.deepEqual(start.items.map(({ event, ...i }) => i), JSON.parse(JSON.stringify(view.items))); assert.ok(start.items.some(i => i.event === sent.event));
     } finally { again.close(); }
-    await assert.rejects(call('replay', { id: view.instance }), /live session/); await assert.rejects(call('why', { event: 999999 }), /No event/);
+    await assert.rejects(call('why', { event: 999999 }), /No event/);
   } finally { await view.close(); site.close(); store.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
