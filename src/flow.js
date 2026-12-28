@@ -1,0 +1,325 @@
+// Fewer statements: what a decompiler does between the instructions of a machine and code that a person reads.
+//
+// A statement is { to: place, f: formula }. `kept` ones do something besides, such as calling into the browser; `fn`
+// runs a function of
+// the VM; `flag` is a variable that says whether the statement threw. Blocks are those of src/structure.js.
+import { change, evaluate, parts, pure, same, UNKNOWN, walk } from './formula.js';
+import { CALC } from './shadow.js';
+
+const str = JSON.stringify;
+export const num = (v) => ['num', v];
+export const isNum = (f) => f[0] === 'num' && typeof f[1] === 'number';
+const isWord = (f) => f[0] === 'num' && typeof f[1] === 'string';
+
+// Calculates what is known.
+export const fold = (f) =>
+  change(f, (g) => {
+    const [op, a, b] = g;
+    if (op === '+' && a[0] === '+') {
+      if (isNum(b) && isNum(a[2])) {
+        const sum = a[2][1] + b[1];
+        return sum ? ['+', a[1], num(sum)] : a[1];
+      }
+      if (isWord(b) && isWord(a[2])) return ['+', a[1], num(a[2][1] + b[1])];
+    }
+    if (op === 'call') {
+      const values = g.slice(3);
+      if (!values.every((x) => x[0] === 'num') || (g[2][0] !== 'num' && op !== 'fromCharCode' && a !== 'fromCharCode'))
+        return g;
+      const v = pure(a, g[2][0] === 'num' ? g[2][1] : undefined, values.map((x) => x[1])); // prettier-ignore
+      return v === UNKNOWN ? g : num(v);
+    }
+    if (op === 'typeof' && a[0] === 'num') return num(evaluate(g, {}));
+    if (!CALC[op] || !parts(g).every((x) => x[0] === 'num')) return g;
+    return num(CALC[op](...parts(g).map((x) => x[1])));
+  });
+
+// Which places can be the same one. `own`: the lists that only the interpreter itself can reach, such as its
+// registers;
+// what the program does with objects never touches those.
+export class Places {
+  constructor(own = new Set()) {
+    this.own = own;
+  }
+  isOwn(p) {
+    return p[0] !== 'cell' || this.own.has(str(p[1]));
+  }
+  mayBe(a, b) {
+    if (a[0] !== b[0]) return false;
+    if (a[0] === 'var') return a[1] === b[1];
+    if (a[0] !== 'cell') return false;
+    if (a[2][0] === 'num' && b[2][0] === 'num' && a[2][1] !== b[2][1]) return false;
+    if (!same(a[1], b[1])) {
+      if (this.isOwn(a) || this.isOwn(b)) return false;
+      if (a[1][0] === 'var' && b[1][0] === 'var') return false;
+    }
+    // An index is not the word "length", and a calculated name can be anything.
+    const index = (key) => key[0] === '+' || isNum(key) || (key[0] === 'cell' && same(key[2], num('length')));
+    return !(isWord(a[2]) && index(b[2])) && !(isWord(b[2]) && index(a[2]));
+  }
+  mentions(f, to) {
+    return [...walk(f)].some((g) => this.mayBe(g, to));
+  }
+  // Whether a statement reads a place that `to` may be.
+  reads(s, to) {
+    return this.mentions(s.f, to) || (s.to[0] === 'cell' && (this.mentions(s.to[1], to) || this.mentions(s.to[2], to)));
+  }
+}
+
+// `what` becomes `by`. With `onlyInside` the formula itself stays: the target of a statement is no reading.
+export const swap = (f, what, by, onlyInside) =>
+  onlyInside
+    ? [f[0], ...f.slice(1).map((a) => (Array.isArray(a) ? swap(a, what, by) : a))]
+    : change(f, (g) => (same(g, what) ? by : g));
+
+// Puts effects that all happen at once into an order. What would read a place that was just changed goes through a
+// helper variable.
+export function inOrder(effects, helper, places) {
+  const out = [];
+  let left = [...effects];
+  while (left.length) {
+    const free = left.find((e) => !left.some((o) => o !== e && places.reads(o, e.to)));
+    if (free) {
+      out.push(free);
+      left = left.filter((e) => e !== free);
+      continue;
+    }
+    const [e] = left;
+    const saved = helper();
+    const swapped = left.map((o) => (o === e ? o : { to: swap(o.to, e.to, saved, true), f: swap(o.f, e.to, saved) }));
+    if (!swapped.some((o) => o !== e && places.reads(o, e.to))) {
+      out.push({ to: saved, f: e.to });
+      left = swapped;
+      continue;
+    }
+    // One that only may read the place has no part to replace, so what it reads is calculated before.
+    const early = (f) => {
+      if (!places.mentions(f, e.to)) return f;
+      const name = helper();
+      out.push({ to: name, f });
+      return name;
+    };
+    left = left.map((o) => {
+      if (o === e || !places.reads(o, e.to)) return o;
+      return { to: o.to[0] === 'cell' ? ['cell', early(o.to[1]), early(o.to[2])] : o.to, f: early(o.f) };
+    });
+  }
+  return out;
+}
+
+export const endsOf = (end) => (end.test ? [...endsOf(end.yes), ...endsOf(end.no)] : [end]);
+
+// Joins blocks that always follow each other.
+export function join(blocks, entry) {
+  const all = new Map(blocks.map((b) => [b.id, b]));
+  const into = new Map([[entry, 1]]);
+  for (const e of blocks.flatMap((b) => endsOf(b.end)))
+    if (e.go !== undefined) into.set(e.go, (into.get(e.go) ?? 0) + 1);
+  for (const id of [...all.keys()]) {
+    const b = all.get(id);
+    while (b && b.end.go !== undefined && b.end.go !== b.id && into.get(b.end.go) === 1) {
+      const next = all.get(b.end.go);
+      if (!next) break;
+      all.delete(next.id);
+      b.body.push(...next.body);
+      b.end = next.end;
+    }
+  }
+  return [...all.values()];
+}
+
+const isFixed = (p) => p[0] === 'var' || (p[0] === 'cell' && p[2][0] === 'num');
+const inputsOf = (f) => [...walk(f)].filter((g) => g[0] === 'var' || g[0] === 'cell');
+const size = (f) => [...walk(f)].length;
+const count = (f, p) => [...walk(f)].filter((g) => same(g, p)).length;
+const countEnd = (end, p) =>
+  end.test ? count(end.test, p) + countEnd(end.yes, p) + countEnd(end.no, p) : end.returns ? count(end.returns, p) : 0;
+const isHelper = (f) => f[0] === 'var' && /^t\d+$/.test(f[1]);
+const isTiny = (f) => f[0] === 'num' || isHelper(f);
+
+// What each function reads and writes, with everything it runs.
+function summaries(functions) {
+  const all = new Map();
+  for (const [id, blocks] of functions) {
+    const s = { reads: new Map(), writes: new Map(), runs: new Set() };
+    const read = (f) => inputsOf(f).forEach((g) => s.reads.set(str(g), g));
+    for (const b of blocks) {
+      for (const o of b.body) {
+        if (o.fn !== undefined) s.runs.add(o.fn);
+        read(o.f);
+        if (o.to[0] === 'cell') [o.to[1], o.to[2]].forEach(read);
+        s.writes.set(str(o.to), o.to);
+      }
+      const ending = (end) => {
+        if (end.test) [read(end.test), ending(end.yes), ending(end.no)];
+        if (end.returns) read(end.returns);
+      };
+      ending(b.end);
+    }
+    all.set(id, s);
+  }
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const s of all.values()) {
+      const before = s.reads.size + s.writes.size;
+      for (const id of s.runs) {
+        for (const [k, g] of all.get(id)?.reads ?? []) s.reads.set(k, g);
+        for (const [k, g] of all.get(id)?.writes ?? []) s.writes.set(k, g);
+      }
+      if (s.reads.size + s.writes.size !== before) changed = true;
+    }
+  }
+  return all;
+}
+
+// Which places are read before they are written, from the beginning of each block on. A function of the VM needs what
+// it
+// reads itself and what is read after any of its calls. Gives Map id -> { live, after }.
+function liveness(functions, entry) {
+  const needs = new Map([...functions.keys()].map((id) => [id, new Map()])); // What it finds has to be right
+  const leaves = new Map([...functions.keys()].map((id) => [id, new Map()])); // What is read after it ended
+  const all = new Map();
+  const total = () => [...needs.values(), ...leaves.values()].reduce((sum, m) => sum + m.size, 0);
+  for (let before = -1; before !== total();) {
+    before = total();
+    for (const [id, blocks] of functions) {
+      all.set(id, livenessOf(blocks, needs, leaves, leaves.get(id)));
+      for (const [k, g] of all.get(id).live.get(id === 'main' ? entry : id)) needs.get(id).set(k, g);
+    }
+  }
+  return { all, needs };
+}
+function livenessOf(blocks, needs, leaves, atEnd) {
+  const live = new Map(blocks.map((b) => [b.id, new Map()]));
+  const reading = (f, out) => inputsOf(f).forEach((g) => out.set(str(g), g));
+  const after = (end) => {
+    if (end.test) {
+      const out = new Map([...after(end.yes), ...after(end.no)]);
+      reading(end.test, out);
+      return out;
+    }
+    if (end.back) return new Map(atEnd);
+    const out = new Map(live.get(end.go) ?? []);
+    if (end.returns) reading(end.returns, out);
+    return out;
+  };
+  const over = (s, out) => {
+    if (s.fn !== undefined) {
+      for (const [k, g] of out) leaves.get(s.fn)?.set(k, g);
+      out.clear();
+      for (const [k, g] of needs.get(s.fn) ?? []) out.set(k, g);
+      return;
+    }
+    if (isFixed(s.to)) out.delete(str(s.to));
+    if (s.flag) out.delete(str(s.flag));
+    reading(s.f, out);
+    if (s.to[0] === 'cell') [s.to[1], s.to[2]].forEach((f) => reading(f, out));
+  };
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const b of [...blocks].reverse()) {
+      const out = after(b.end);
+      for (const s of [...b.body].reverse()) over(s, out);
+      if (out.size === live.get(b.id).size) continue;
+      live.set(b.id, out);
+      changed = true;
+    }
+  }
+  return { after, live };
+}
+
+// Writes a value where it is used, if that is once and nothing it was made of changes in between, and drops what
+// nobody
+// reads. `functions`: Map id -> blocks, with the one called main beginning at `entry`. Changes the blocks and gives
+// which
+// places main finds when it starts.
+export function shorten(functions, places, entry) {
+  for (let round = 0; round < 300; round++) {
+    const about = summaries(functions);
+    const { all, needs } = liveness(functions, entry);
+    for (const [id, s] of about) for (const k of s.reads.keys()) if (!needs.get(id).has(k)) s.reads.delete(k);
+    let changed = false;
+    for (const [id, blocks] of functions) {
+      for (const b of blocks) if (shortenBlock(b, all.get(id).after, about, places)) changed = true;
+    }
+    if (!changed) break;
+  }
+  return liveness(functions, entry).needs.get('main');
+}
+
+function shortenBlock(b, after, about, places) {
+  const live = after(b.end);
+  const wanted = (set, p) => [...set.values()].some((q) => places.mayBe(q, p));
+  let changed = false;
+  for (let n = b.body.length - 1; n >= 0; n--) {
+    const s = b.body[n];
+    if (!isFixed(s.to) || !places.isOwn(s.to)) continue;
+    const seen = usesOf(b, n, about, places);
+    const inEnd = seen.ended ? 0 : countEnd(b.end, s.to);
+    const later = seen.hidden || (!seen.ended && (wanted(live, s.to) || inEnd > 0));
+    const total = seen.uses.reduce((t, u) => t + u.times, 0);
+    if (!total && !later) {
+      if (s.kept) b.body[n] = { ...s, to: ['unused'] };
+      else b.body.splice(n, 1);
+      changed = true;
+      continue;
+    }
+    if (s.flag) continue;
+    const here = !later && total === 1;
+    const fits = seen.uses.length > 0 && seen.uses.every((u) => u.clear) && size(s.f) < 60;
+    // A call has to stay where it is, so it can only move into the very next statement.
+    const next = s.kept && here && seen.uses[0]?.k === n + 1 && !b.body[n + 1].kept && s.fn === undefined;
+    if (fits && (next || (!s.kept && (isTiny(s.f) || here)))) {
+      for (const { k } of seen.uses) {
+        const o = b.body[k];
+        b.body[k] = {
+          ...o,
+          to: swap(o.to, s.to, s.f, true),
+          f: fold(swap(o.f, s.to, s.f)),
+          ...(s.kept && { kept: true }),
+        };
+      }
+      if (!later) b.body.splice(n, 1);
+      changed = true;
+      continue;
+    }
+    if (seen.ended || !seen.clear || total || s.kept || !inEnd) continue;
+    if (b.end.test && inEnd === count(b.end.test, s.to) && (inEnd === 1 || isTiny(s.f))) {
+      const still = [b.end.yes, b.end.no].some((e) => wanted(after(e), s.to));
+      if (still && !isTiny(s.f)) continue;
+      b.end.test = condition(fold(swap(b.end.test, s.to, s.f)));
+      if (!still) b.body.splice(n, 1);
+      changed = true;
+    } else if (b.end.returns && inEnd === 1) {
+      b.end.returns = fold(swap(b.end.returns, s.to, s.f));
+      b.body.splice(n, 1);
+      changed = true;
+    }
+  }
+  return changed;
+}
+// Where the value of statement n is used until its place gets another one. `clear`: nothing it was made of has
+// changed
+// up to there. `hidden`: it is used in a way that cannot be replaced.
+function usesOf(b, n, about, places) {
+  const s = b.body[n];
+  const inputs = inputsOf(s.f);
+  const shared = inputs.some((g) => !places.isOwn(g));
+  const out = { uses: [], ended: false, clear: true, hidden: false };
+  for (let k = n + 1; k < b.body.length && !out.ended; k++) {
+    const o = b.body[k];
+    const times = count(o.f, s.to) + (o.to[0] === 'cell' ? count(o.to[1], s.to) + count(o.to[2], s.to) : 0);
+    const run = o.fn !== undefined ? about.get(o.fn) : null;
+    if (run && [...run.reads.values()].some((g) => places.mayBe(g, s.to))) out.hidden = true;
+    if (!times && places.reads(o, s.to)) out.hidden = true;
+    if (times) out.uses.push({ k, times, clear: out.clear });
+    const writes = [o.to, ...(o.flag ? [o.flag] : []), ...(run?.writes.values() ?? [])];
+    if (writes.some((w) => inputs.some((g) => places.mayBe(w, g)))) out.clear = false;
+    if (o.kept && shared) out.clear = false;
+    if (same(o.to, s.to)) out.ended = true;
+    else if (writes.some((w) => places.mayBe(w, s.to))) out.clear = false;
+  }
+  return out;
+}
+// Only whether it is true matters.
+export const condition = (f) => (f[0] === 'number' || f[0] === 'bool' ? condition(f[1]) : f);

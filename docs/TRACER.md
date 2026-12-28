@@ -144,7 +144,21 @@ test VM comes out like this, from shuffled bytecode with a hidden fetch:
       r2 = r2 + r5 >>> 0;
     } while (r2 < r3);
 
-Still missing: functions of the VM's own (a call and return through the VM's stack is followed, not shown as a function), code that never
+A protection adds more, and `bench/hard-vm.js` has it: a key that changes with every byte read, functions, caught errors, handlers with two
+meanings, objects and texts in registers. For those:
+
+- **Operands** (`src/operands.js`). What is made only of program bytes, addresses and a key that itself is made of nothing else is one
+  operand with one value at each address. The key disappears, and ways that differ only in how they decode become one.
+- **Functions.** An instruction that stores the address behind itself is a call if a later one goes back there. Calls and returns have to
+  fit together over the whole recorded run, otherwise nothing is shown as a function.
+- **Calls out of the VM.** A function that the VM looked up in its own memory is not part of the instruction: the call stays in the code.
+- **Caught errors.** At an address where a call threw, the code has `try` and both ways. Where none ever threw, it is a plain call, so an error
+  there leaves the code instead of reaching a handler of the VM.
+
+A program that takes 252 steps of that VM comes out in 28 lines. `test/hard-vm.test.js` runs them for three shuffles of the opcodes,
+also on inputs that were not recorded.
+
+Still missing: parameters and results of the VM's functions (they share its registers), code that never
 ran (its bytes are not in the recording), raw opcodes for what is not explained, and names. Names and corrections will be stored by
 behaviour, not by opcode number, so they survive a reshuffle.
 
@@ -172,7 +186,7 @@ VMs. Objects seen while tracing are kept alive, so memory grows and `WeakRef` an
 ## Build order
 
 1. Start the hook in a renderer, for replay only, and give workers one each.
-2. A harder test VM that merges, splits and pads its handlers.
+2. VMs written by others: public obfuscators, then a recorded protection.
 3. Level B and data-flow expressions.
 4. Oracle on recorded pages, with checkpoints.
 5. Lifting, then alignment between versions. The analysis moves to Rust when the algorithms settle.

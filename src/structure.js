@@ -3,11 +3,12 @@
 // (N. Ramsey, "Beyond Relooper", 2022); the rest becomes one loop around a switch, which is ugly but never wrong.
 //
 // A block is { id, body: [statement], end }. `end` is one of
-//   { go: id }   { test: formula, yes: end, no: end }   { returns: formula }   { stop: text }
+//   { go: id }   { test: formula, yes: end, no: end }   { returns: formula }   { back: true }   { stop: text }
 // The result is a list of: { plain: statement }  { test, yes, no }  { loop: list, label, while?, until? }  { block:
 // list, label }
 // { leave: label }  { again: label }  { returns }  { stop }  { choose: id } with { cases } for the fallback.
 
+const leaving = ({ returns, back, stop }) => (returns ? { returns } : back ? { back } : { stop });
 const targets = (end) => (end.test ? [...targets(end.yes), ...targets(end.no)] : end.go !== undefined ? [end.go] : []);
 
 export function structure(blocks, entry) {
@@ -49,7 +50,7 @@ export function structure(blocks, entry) {
   };
   const ending = (id, end) => {
     if (end.test) return [{ test: end.test, yes: ending(id, end.yes), no: ending(id, end.no) }];
-    if (end.go === undefined) return [end.returns ? { returns: end.returns } : { stop: end.stop }];
+    if (end.go === undefined) return [leaving(end)];
     if (back(id, end.go)) return [{ again: end.go }];
     return merges.has(end.go) ? [{ leave: `to ${end.go}` }] : tree(end.go);
   };
@@ -101,7 +102,7 @@ function asSwitch(order, all, entry) {
   const ending = (end) => {
     if (end.test) return [{ test: end.test, yes: ending(end.yes), no: ending(end.no) }];
     if (end.go !== undefined) return [{ choose: end.go }];
-    return [end.returns ? { returns: end.returns } : { stop: end.stop }];
+    return [leaving(end)];
   };
   const cases = order.map((id) => ({
     id,
@@ -118,7 +119,7 @@ const last = (list) => list.at(-1);
 function leaves(list) {
   const s = last(list);
   if (!s) return false;
-  if (s.returns || s.stop !== undefined || s.leave !== undefined || s.again !== undefined) return true;
+  if (s.returns || s.back || s.stop !== undefined || s.leave !== undefined || s.again !== undefined) return true;
   if (s.test) return leaves(s.yes) && leaves(s.no);
   if (s.block) return leaves(s.block) && !uses(s.block, 'leave', s.label);
   return !!s.loop && !s.while && !s.until && !uses(s.loop, 'leave', s.label);
@@ -201,4 +202,4 @@ function loop(s) {
 // Whether the loop only ends at its n-th statement, so that what is there can as well stand behind it.
 const endless = (body, n) => !body.some((x, k) => k !== n && ends(x));
 const ends = (x) =>
-  !!x.returns || x.stop !== undefined || [x.yes, x.no, x.loop, x.block].some((inner) => inner?.some(ends));
+  !!x.returns || !!x.back || x.stop !== undefined || [x.yes, x.no, x.loop, x.block].some((inner) => inner?.some(ends));

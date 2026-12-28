@@ -4,6 +4,26 @@ import { CALC, OTHER, Ref } from './shadow.js';
 export const UNKNOWN = Symbol('cannot be worked out');
 const isFormula = Array.isArray;
 
+// Functions of the language that depend on nothing but what they are given.
+const TEXT = new Set([
+  'charAt',
+  'charCodeAt',
+  'codePointAt',
+  'at',
+  'slice',
+  'substring',
+  'substr',
+  'indexOf',
+  'concat',
+  'toString',
+]);
+export function pure(name, self, values) {
+  if (values.some((v) => v instanceof Ref || typeof v === 'symbol')) return UNKNOWN;
+  if (typeof Math[name] === 'function' && values.every((v) => typeof v === 'number')) return Math[name](...values);
+  if (name === 'fromCharCode') return String.fromCharCode(...values);
+  return typeof self === 'string' && TEXT.has(name) ? self[name](...values) : UNKNOWN;
+}
+
 export const parts = (f) => f.slice(1).filter(isFormula);
 export function* walk(f) {
   yield f;
@@ -27,6 +47,8 @@ export function evaluate(f, at) {
       return at.next === undefined ? UNKNOWN : at.read(at.program, at.next + f[1]);
     case 'pc':
       return at.pc + f[1];
+    case 'to':
+      return at.next ?? UNKNOWN;
     case 'opcode':
       return at.opcode;
     case 'var':
@@ -60,11 +82,16 @@ export function evaluate(f, at) {
       const v = evaluate(f[1], at);
       return v === UNKNOWN ? v : v instanceof Ref;
     }
+    case 'threw':
+      return at.threw ?? UNKNOWN;
+    case 'invoke':
+      return at.known?.get(JSON.stringify(f)) ?? UNKNOWN;
     case 'call': {
+      const key = JSON.stringify(f);
+      if (at.known?.has(key)) return at.known.get(key);
+      const self = f[2] ? evaluate(f[2], at) : undefined;
       const values = all(f.slice(3));
-      return values && typeof Math[f[1]] === 'function' && values.every((v) => typeof v === 'number')
-        ? Math[f[1]](...values)
-        : UNKNOWN;
+      return values ? pure(f[1], self, values) : UNKNOWN;
     }
     default: {
       const values = all(f.slice(1));
@@ -129,6 +156,19 @@ export function text(f, names = {}, outer = 0) {
       return names.object?.(f[1]) ?? f[1];
     case 'result':
       return `result${f[1]}`;
+    case 'to':
+      return 'to';
+    case 'operand':
+      return f[1];
+    case 'threw':
+      return 'it threw';
+    case 'invoke': {
+      const [, callee, self, ...args] = f;
+      const list = args.map((a) => t(a)).join(', ');
+      const method = callee[0] === 'cell' && same(callee[1], self);
+      if (method || (self[0] === 'num' && self[1] === undefined)) return `${t(callee, 20)}(${list})`;
+      return `${t(callee, 20)}.call(${[t(self), ...(args.length ? [list] : [])].join(', ')})`;
+    }
     case 'given':
       return `<${f[1]}>`;
     case 'char':

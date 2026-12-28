@@ -135,7 +135,11 @@ export const stepsOf = (records) => Buffer.concat(records.filter((r) => r.kind =
 //   put(frame, name, node)                   a variable of a function
 //   branch(node, answer, frame, instruction)
 //   pick(node, frame, instruction)           a switch with a jump table
-//   call(node)                               a function whose code is not in the recording
+//   call(node, frame                         a function whose code is not in the recording, or one that counts as
+//   outside
+//   outside(call)                            asked when a function of the script begins: is it something the VM
+//   calls, and no part of it?
+//   caught(frame)                            an error arrived in this function
 //   head(frame, offset)                      the beginning of a round of a loop
 //   leave(frame)
 export class Shadow {
@@ -233,8 +237,10 @@ export class Shadow {
     const code = this.#codes.get(in_.varint());
     const values = Array.from({ length: in_.varint() }, () => this.#value(in_));
     const passed = this.#passed(this.#frames.at(-1), code);
+    const caller = this.#frames.at(-1);
     const frame = {
       code,
+      outside: !!caller?.outside || !!(caller?.call && this.#eyes.outside?.(caller.call)),
       regs: new Map(),
       acc: constant(undefined),
       next: 0,
@@ -242,6 +248,7 @@ export class Shadow {
       pending: null,
       id: ++this.#serial,
     };
+    if (caller) caller.entered = true;
     this.#frames.push(frame);
     values.forEach((v, n) => {
       const node =
@@ -283,10 +290,12 @@ export class Shadow {
     let gone;
     for (let n = 0; n < count && this.#frames.length; n++) {
       gone = this.#frames.pop();
+      // It ended in the middle of a call: that call threw.
+      if (gone.failed && gone.last?.name !== 'Return' && !gone.entered) gone.failed();
       this.#eyes.leave?.(gone);
     }
     const top = this.#frames.at(-1);
-    if (top) top.returned = gone?.last?.name === 'Return' ? gone.acc : undefined;
+    if (top) top.returned = gone?.last?.name === 'Return' && gone.outside === top.outside ? gone.acc : undefined;
   }
 
   #step(in_, moved, hasValue) {
@@ -308,29 +317,37 @@ export class Shadow {
   #finish(f, hasValue, v, offset) {
     const { pending } = f;
     f.pending = null;
-    if (pending) {
+    if (f.last && this.#isCaught(f, offset)) {
+      if (f.failed && !f.entered) f.failed();
+      f.call = null;
+      f.acc = this.#given(v, 'error');
+      this.#eyes.caught?.(f);
+    } else if (pending) {
       f.acc = pending(hasValue ? v : undefined);
       f.call = null;
     } else if (hasValue) {
-      // An error that was caught is no result of the bytecode before it.
       const same = Object.is(f.acc.v, v);
-      if (f.last && offset === f.last.next && v !== OTHER && f.acc.v !== OTHER) {
+      if (f.last && v !== OTHER && f.acc.v !== OTHER) {
         this.compared++;
         if (!same) this.odd++;
       }
       if (!same) f.acc = this.#given(v, f.last?.name);
     }
     f.returned = undefined;
+    f.failed = null;
+    f.entered = false;
     // V8 ran a short store itself, right after the bytecode before it.
-    const between = f.code.at.get(f.next);
-    if (
-      between &&
-      offset !== f.next &&
-      between.next === offset &&
-      /^Star\d+$/.test(between.name) &&
-      !/^Jump|^Switch/.test(f.last?.name)
-    )
-      this.#put(f, `r${between.name.slice(4)}`, f.acc);
+    const between = this.#between(f, offset);
+    if (between) this.#put(f, `r${between.name.slice(4)}`, f.acc);
+  }
+  #between(f, offset) {
+    const i = f.code.at.get(f.next);
+    const ran = i && offset !== f.next && i.next === offset && /^Star\d+$/.test(i.name);
+    return ran && !/^Jump|^Switch/.test(f.last?.name) ? i : null;
+  }
+  // The function goes on somewhere else, and no jump took it there.
+  #isCaught(f, offset) {
+    return offset !== f.next && !/^Jump|^Switch/.test(f.last.name) && !this.#between(f, offset);
   }
 
   #put(f, name, node) {
@@ -623,17 +640,35 @@ export class Shadow {
   #call(f, target, receiver, names) {
     const callee = this.#get(f, target);
     const args = names.map((r) => this.#get(f, r));
+    // A function that was looked up by a name from somewhere is not known by what it was this time.
+    const lookedUp = callee.op === 'cell' && callee.args[1].op !== 'const';
     const native = callee.v instanceof Ref && callee.v.what === 'native';
     const name = native ? callee.v.about : '';
     f.call = { callee, receiver, args, name };
+    const called = (v) => {
+      const pure = native && !lookedUp && PURE.test(name);
+      const node = {
+        op: 'call',
+        args: [receiver, ...args],
+        callee,
+        v,
+        name: name || 'a function',
+        pure,
+        serial: ++this.#serial,
+      };
+      this.#eyes.call?.(node, f);
+      return node;
+    };
+    f.failed = () => called(OTHER);
     f.pending = (v) => {
       if (f.returned && Object.is(f.returned.v, v)) return f.returned;
-      const list = receiver.v instanceof Ref && this.#lengths.has(receiver.v.id) ? receiver.v.id : undefined;
+      const list =
+        !lookedUp && receiver.v instanceof Ref && this.#lengths.has(receiver.v.id) ? receiver.v.id : undefined;
       if (native && list !== undefined && name === 'push') return this.#push(receiver, args, v);
       if (native && list !== undefined && name === 'pop') return this.#pop(receiver, v);
-      if (native && name === 'imul') return { op: 'imul', args, v };
+      if (native && !lookedUp && name === 'imul') return { op: 'imul', args, v };
       // A program can be kept in a text.
-      if (native && name === 'charCodeAt' && typeof receiver.v === 'string') {
+      if (native && !lookedUp && name === 'charCodeAt' && typeof receiver.v === 'string') {
         const node = {
           op: 'cell',
           as: 'char',
@@ -645,16 +680,7 @@ export class Shadow {
         this.#eyes.load?.(node, receiver, node.args[1]);
         return node;
       }
-      const node = {
-        op: 'call',
-        args: [receiver, ...args],
-        v,
-        name: name || 'a function',
-        pure: native && PURE.test(name),
-        serial: ++this.#serial,
-      };
-      this.#eyes.call?.(node);
-      return v instanceof Ref ? { ...node, op: 'call' } : node;
+      return called(v);
     };
   }
   #push(list, args, v) {

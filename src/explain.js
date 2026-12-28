@@ -2,7 +2,8 @@
 // step that went that
 // way. And a machine that runs those formulas, so that the whole explanation can be tried on the recorded run and on
 // other inputs.
-import { evaluate, UNKNOWN, walk } from './formula.js';
+import { change, evaluate, UNKNOWN, walk } from './formula.js';
+import { Operands } from './operands.js';
 import { Ref } from './shadow.js';
 
 const text = JSON.stringify;
@@ -71,12 +72,14 @@ export class Memory {
   set(place, v, isCell) {
     (isCell ? this.cells : this.variables).set(place, v);
   }
-  // What the recorded run found in a place that nothing wrote before.
-  found(reads) {
+  // What the recorded run found. `first`: only in places that nothing is known of. Otherwise what is known gives way,
+  // since functions
+  // that the VM calls can change its memory too.
+  found(reads, { first = false } = {}) {
     for (const [place, v] of reads) {
       if (!place) continue;
       const map = /^\d/.test(place) || place.startsWith('global.') ? this.cells : this.variables;
-      if (!map.has(place)) map.set(place, v);
+      if (!first || !map.has(place)) map.set(place, v);
     }
   }
 }
@@ -166,6 +169,8 @@ export function explain(lifted) {
         opcode: step.opcode,
         program: lifted.runs[run].memory,
         results: s.calls.map((c) => c.v),
+        known: s.known,
+        threw: s.conditions.some(([f]) => f[0] === 'threw'),
       });
       for (const shape of s.way.candidates.keys()) {
         const verdict = predicts(shape, at, s, real, step);
@@ -173,6 +178,7 @@ export function explain(lifted) {
         else if (verdict === null) s.way.candidates.set(shape, s.way.candidates.get(shape) + 1);
       }
       for (const e of s.effects) if (kept(step.opcode)(e)) memory.set(e.place, e.v, !!e.target);
+      for (const [cell, v] of s.aside) memory.set(cell, v, !cell.startsWith('c'));
       const { pc } = lifted.runs[run];
       if (pc) memory.variables.delete(pc);
     }
@@ -208,8 +214,19 @@ export function explain(lifted) {
   for (const step of lifted.steps) opcodes.get(step.opcode).count++;
   const explained = [...opcodes.values()].filter((o) => o.explained);
   dropGuards(opcodes);
+  const all = [...opcodes.values()].flatMap((o) => [...o.blocks.values()].flat());
+  const operands = new Operands(all, state.lasting);
+  // "Where it goes next" has a name of its own only for the key. Everywhere else the formula for it says more.
+  for (const w of all) {
+    const spell = (f) => (w.next ? change(f, (g) => (g[0] === 'to' ? w.next : g)) : f);
+    w.conditions = w.conditions.map(([f, answer]) => [operands.is(f) ? f : spell(f), answer]);
+    w.effects = w.effects.map((e) =>
+      operands.keys.has(e.place) ? e : { ...e, target: e.target?.map(spell), f: spell(e.f) },
+    );
+  }
   return {
     opcodes,
+    operands,
     state: state.lasting,
     score: {
       opcodes: opcodes.size,
@@ -224,6 +241,7 @@ export function explain(lifted) {
 const leaves = (e) => text(e.f) === text(e.target ? ['cell', ...e.target] : ['var', e.place]);
 
 function predicts(shape, at, s, real, step) {
+  at = { ...at, next: step.next };
   for (const [f, answer] of shape.conditions) {
     const v = evaluate(f, at);
     if (v === UNKNOWN) return null;
@@ -233,7 +251,7 @@ function predicts(shape, at, s, real, step) {
     const v = evaluate(shape.next, at);
     if (v !== UNKNOWN && v !== step.next) return false;
   }
-  const writes = writesOf(shape, { ...at, next: step.next });
+  const writes = writesOf(shape, at);
   if (!writes) return null;
   const said = new Map(writes);
   if (said.size !== real.size) return false;
@@ -269,7 +287,10 @@ export class Machine {
     for (const step of steps) {
       if (!this.opcodeAt.has(step.pc)) this.opcodeAt.set(step.pc, step.opcode);
       for (const s of step.stretches) {
-        this.memory.found([...s.reads].filter(([place]) => !written.has(place)));
+        this.memory.found(
+          [...s.reads].filter(([place]) => !written.has(place)),
+          { first: true },
+        );
         for (const e of s.effects) written.add(e.place);
       }
     }

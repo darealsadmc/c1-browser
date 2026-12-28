@@ -7,7 +7,8 @@
 // program at the next pc + n
 // ['var', name] a variable of the interpreter  ['cell', object, key]  ['char', text, index]  ['object', name]
 // ['opcode']  ['result', n] what the n-th call gave
-// ['given', what] came from outside  ['call', name, ...]  or [operator, ...].
+// ['given', what] came from outside  ['call', name, this, ...]  ['invoke', function, this, ...]
+// ['threw'] whether an error was caught, or [operator, ...].
 import { walk } from './formula.js';
 import { OTHER, Ref, Shadow, stepsOf } from './shadow.js';
 
@@ -167,6 +168,8 @@ class Stretch {
   conditions = [];
   writes = new Map(); // Place -> { to: formula parts, node }
   calls = [];
+  aside = []; // What functions of others wrote: [place, value]
+  known = new Map(); // What functions gave whose result depends on nothing else, by their formula
   reads = new Map(); // What was in the places that were read
   constructor(at) {
     this.at = at; // 'start', or the beginning of a loop inside the handler
@@ -210,6 +213,7 @@ function cut(records, dispatch, { names, first, counters }, most) {
   const formula = (node, next, depth = 0) => {
     if (depth > 60) return ['given', 'too long'];
     if (node === opcodeNode) return ['opcode'];
+    if (next && node === next.args[1] && node.op !== 'const' && !relative(node)) return ['to'];
     const of = (n) => formula(n, next, depth + 1);
     const { v } = node;
     switch (node.op) {
@@ -238,7 +242,7 @@ function cut(records, dispatch, { names, first, counters }, most) {
         return [node.as ?? 'cell', of(object), of(key)];
       }
       case 'call':
-        return node.pure ? ['call', node.name, ...node.args.map(of)] : ['result', stretch.calls.indexOf(node)];
+        return node.pure ? called(node, of, true) : ['result', stretch.calls.indexOf(node)];
       case '+': {
         const [a, b] = node.args;
         // pc + 1 + 1 is one address.
@@ -251,6 +255,16 @@ function cut(records, dispatch, { names, first, counters }, most) {
       default:
         return [node.op, ...node.args.map(of)];
     }
+  };
+  // A function is called by its name, unless the VM found it through its own memory: then how it found it is what
+  // matters.
+  const called = (node, of, pure) => {
+    const { callee, args, v } = node;
+    const byName = callee.op !== 'cell' || (callee.args[1].op === 'const' && typeof callee.args[1].v === 'string');
+    const known = byName && typeof callee.args?.[1]?.v === 'string' ? callee.args[1].v : node.name;
+    const f = byName ? ['call', known, ...args.map(of)] : ['invoke', of(callee), ...args.map(of)];
+    if (pure) stretch.known.set(JSON.stringify(f), v);
+    return f;
   };
   const thing = (v) => {
     const name = names.of(v);
@@ -285,10 +299,10 @@ function cut(records, dispatch, { names, first, counters }, most) {
       effects.push({ place: name, target: target ? [formula(target[0], next), formula(target[1], next)] : null, f, v });
     }
     const calls = stretch.calls.map((node) => ({
-      f: ['call', node.name, ...node.args.map((a) => formula(a, next))],
+      f: called(node, (a) => formula(a, next), false),
       v: node.v,
     }));
-    const to = next ? formula(next.args[1], next) : null;
+    const to = next ? formula(next.args[1], null) : null;
     if (ends?.returned) ends = { returns: formula(ends.returned, null) };
     step.stretches.push({
       at: stretch.at,
@@ -299,6 +313,8 @@ function cut(records, dispatch, { names, first, counters }, most) {
       next: to,
       ends,
       reads: stretch.reads,
+      known: stretch.known,
+      aside: stretch.aside,
     });
   };
   const contains = (node, what, seen = new Set()) => {
@@ -350,7 +366,28 @@ function cut(records, dispatch, { names, first, counters }, most) {
     shadow.cut(own);
   });
   Object.assign(shadowEyes, selections.eyes());
-  const { at, branch, load } = shadowEyes;
+  const { at, branch, load, pick } = shadowEyes;
+  // Inside a function that the VM calls but that is no part of it, nothing belongs to the VM's instruction.
+  const away = () => now?.[0].outside;
+  let handler = null; // The function that the last selection picked
+  shadowEyes.outside = ({ callee, receiver, args, name }) => {
+    if (!step) return false;
+    let called = callee;
+    if (name === 'apply' || name === 'call') called = receiver?.v?.what === 'function' ? receiver : args[0];
+    if (called?.op !== 'cell' || called.v === handler) return false;
+    return isMemory(...called.args) || called.args[1].op !== 'const';
+  };
+  shadowEyes.caught = () => {
+    if (stretch && !away()) stretch.conditions.push({ node: THREW, outcome: true, key: `${place(...now)}!` });
+  };
+  shadowEyes.pick = (node, f, i) => {
+    if (away()) return;
+    const was = step;
+    pick(node, f, i);
+    if (!stretch || step !== was) return;
+    const is = { op: '===', args: [node, { op: 'const', args: [], v: node.v }], v: true };
+    stretch.conditions.push({ node: is, outcome: true, key: `${place(f, i)}=${node.v} ` });
+  };
   shadowEyes.at = (n, f, i) => {
     now = [f, i];
     at(n, f, i);
@@ -359,6 +396,7 @@ function cut(records, dispatch, { names, first, counters }, most) {
     if (first && object.v instanceof Ref) names.see(object.v, place(...now));
   };
   shadowEyes.load = (node, object, key) => {
+    if (away()) return;
     // Also what no formula names in the end: another step may need it to try its formula here.
     if (
       stretch &&
@@ -369,27 +407,35 @@ function cut(records, dispatch, { names, first, counters }, most) {
       !stretch.writes.has(node.cell)
     )
       stretch.reads.set(node.cell, node.v);
+    const was = step;
     load(node, object, key);
+    if (step !== was) handler = node.v;
   };
   shadowEyes.branch = (node, outcome, f, i) => {
+    if (away()) return;
     const was = step;
     branch(node, outcome, f, i);
     if (stretch && step === was) stretch.conditions.push({ node, outcome, key: `${place(f, i)}` });
   };
   shadowEyes.write = (cell, node, object, key) => {
     if (!stretch || !cell) return;
+    if (away()) {
+      stretch.aside.push([cell, node.v]);
+      return;
+    }
     if (isScope(object.v)) {
       const name = `${names.of(object.v)}.${key.v}`;
       stretch.writes.set(name, { node, v: node.v });
     } else stretch.writes.set(cell, { node, target: [object, key], v: node.v });
   };
   shadowEyes.put = (f, name, node) => {
-    if (stretch && node.v !== OTHER) stretch.writes.set(`f${f.code.number}.${name}`, { node, v: node.v });
+    if (stretch && node.v !== OTHER && !f.outside) stretch.writes.set(`f${f.code.number}.${name}`, { node, v: node.v });
   };
-  shadowEyes.call = (node) => {
-    if (stretch && !node.pure) stretch.calls.push(node);
+  shadowEyes.call = (node, f) => {
+    if (stretch && !node.pure && !f.outside) stretch.calls.push(node);
   };
   shadowEyes.head = (f, offset) => {
+    if (f.outside && step) return;
     const head = `${f.code.number}:${offset}`;
     if (dispatch.heads.has(head) && step) return;
     if (step) {
@@ -405,5 +451,6 @@ function cut(records, dispatch, { names, first, counters }, most) {
   finish(null);
   return { dispatch, steps, runs, codes: shadow.codes };
 }
-const ATOMS = new Set(['var', 'cell', 'char', 'call', 'result', 'given', 'object', 'op']);
+const THREW = { op: 'threw', args: [], v: true };
+const ATOMS = new Set(['threw', 'to', 'var', 'cell', 'char', 'call', 'result', 'given', 'object', 'op']);
 const hasAtom = (f) => [...walk(f)].some(([op]) => ATOMS.has(op));
