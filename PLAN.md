@@ -102,12 +102,11 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [ ] Storage read as a property | M2 | 2 | C++ | localStorage.name goes past the API hook and is neither recorded nor handed back
 - [x] Recorded crypto randomness | M3 | 2 | C++, Torque | Math.random from its seed and crypto.getRandomValues from the recording
 - [ ] Event and worker order | M3 | 7 | C++ | Blink tasks, V8 microtasks, worker messages and input arrive in the recorded order
-- [ ] Repeatable canvas, WebGL and audio | M3 | 4 | C++ | Replay returns the recorded readbacks
+- [x] Repeatable canvas, WebGL and audio | M3 | 4 | C++ | A replay gives back the recorded image data, toDataURL, WebGL pixels and audio samples, shown by changing them in the recording. Pictures asked for as a blob (toBlob, convertToBlob) are drawn again
 - [ ] Fast-forward replay | M3 | 2 | C++ | Waits are skipped with every clock kept consistent
 - [x] What-if replay | M3 | 4 | C++, JavaScript | what_if changes one answer, or one call of it, in an offline replay and lists what comes out differently: fields the page sends, APIs it asks more or less often, and the line where it first took another way; test checks a claim that was stated first
 - [ ] Checkpoints | M3 | 4 | C++ | Makes stepping backward fast. Snapshots of a page process are not possible on Windows, so going back runs the page again; a second replay kept ready costs a whole browser and is only worth it for pages that take long
 - [ ] Replay to here | M3 | 2 | C++, JavaScript | A button on every recorded call in the C1 page: a window opens with the page run again and standing at that call
-- [ ] Look into variables | M3 | 3 | C++, JavaScript | While a page stands still, its variables open like in DevTools, without running the page's code; agents can too
 - [ ] Breakpoint in the past | M3 | 4 | C++ | Reruns to an earlier point and stops there
 - [x] Stop where it happens | M5 | 4 | C++ | A page stands still the moment it used a chosen API, with the variables of the running functions and a Continue button. No debugger is involved; only the clock goes on. It goes on by itself when nobody is looking
 - [x] Stop only when | M5 | 2 | C++, JavaScript | Conditions for a stop: a certain site, script or function, and how many uses to skip
