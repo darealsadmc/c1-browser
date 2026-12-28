@@ -290,8 +290,8 @@ struct Plain {
 std::atomic<bool> g_every_call{true};
 
 // One per thread. A worker's ends with its thread; the main thread's ends with the process.
-const C1Callers*& Behalf() {
-  thread_local const C1Callers* callers = nullptr;
+const Vector<c1::StackFrame>*& Behalf() {
+  thread_local const Vector<c1::StackFrame>* callers = nullptr;
   return callers;
 }
 
@@ -487,8 +487,43 @@ class Stream {
     const size_t depth = Stack(context->GetIsolate(), realm, frames);  // Empty when the HTML or the browser asked for it.
     auto r = writer_.Begin(Kind::kRequestStart, realm, Now());
     std::span<const c1::StackFrame> callers = std::span(frames).first(depth);
-    if (!depth && Behalf()) callers = Behalf()->frames();
+    if (!depth && Behalf()) callers = *Behalf();
     r.Latin1(Id::kName, id.Latin1()).Latin1(Id::kUrl, url.Utf8()).Stack(callers).Commit();
+  }
+
+  void OnNavigation(ExecutionContext* context, const String& frame, const String& url) {
+    if (inside_ || !context) return;
+    base::AutoReset<bool> guard(&inside_, true);
+    const uint32_t realm = Realm(context);
+    std::array<c1::StackFrame, 32> frames;
+    std::span<const c1::StackFrame> callers = std::span(frames).first(Stack(context->GetIsolate(), realm, frames));
+    if (callers.empty() && Behalf()) callers = *Behalf();
+    if (callers.empty()) return;
+    auto r = writer_.Begin(Kind::kRequestStart, realm, Now());
+    r.Latin1(Id::kUrl, url.Utf8());
+    if (!frame.empty()) r.Latin1(Id::kFrame, frame.Latin1());
+    r.Stack(callers).Commit();
+  }
+
+  void Introduce(ExecutionContext* context, uint32_t script, const String& url) {
+    if (inside_ || compiled_.contains(static_cast<int>(script)) || !scripts_.insert(script).second) return;
+    base::AutoReset<bool> guard(&inside_, true);
+    const uint32_t realm = Realm(context);
+    auto r = writer_.Begin(Kind::kScriptSeen, realm, Now());
+    r.U64(Id::kScript, script).U64(Id::kType, 0);
+    PutText(r, Id::kUrl, url);
+    r.Commit();
+  }
+
+  uint32_t Keep(Vector<c1::StackFrame> callers) {
+    if (callers.empty()) return 0;
+    if (++kept_count_ == 0) ++kept_count_;
+    kept_[kept_count_ % kKept] = {kept_count_, std::move(callers)};
+    return kept_count_;
+  }
+  const Vector<c1::StackFrame>* Kept(uint32_t number) const {
+    const auto& [found, callers] = kept_[number % kKept];
+    return number && found == number ? &callers : nullptr;
   }
 
   Vector<c1::StackFrame> Callers(ExecutionContext* context) {
@@ -539,6 +574,9 @@ class Stream {
   }
 
  private:
+  static constexpr uint32_t kKept = 2048;
+  std::vector<std::pair<uint32_t, Vector<c1::StackFrame>>> kept_ ALLOW_DISCOURAGED_TYPE("fixed size") = std::vector<std::pair<uint32_t, Vector<c1::StackFrame>>>(kKept);
+  uint32_t kept_count_ = 0;
   struct Waiting {
     // Not reset by its destructor: a worker's engine is gone before this is.
     v8::Persistent<v8::Promise> promise;
@@ -599,6 +637,10 @@ C1OutsideCode::C1OutsideCode() { g_outside++; }
 C1OutsideCode::~C1OutsideCode() { g_outside--; }
 bool C1OutsideCode::Running() { return g_outside > 0; }
 
+void C1RecordNavigation(ExecutionContext* asker, const String& frame, const KURL& url) {
+  if (C1Recording() && url.ProtocolIsInHttpFamily()) Stream::Current().OnNavigation(asker, frame, url.GetString());
+}
+
 void C1RecordRequest(ExecutionContext* context, const String& id, const String& url) {
   if (C1Recording()) Stream::Current().OnRequest(context, id, url);
 }
@@ -607,7 +649,25 @@ C1Callers::C1Callers(ExecutionContext* context) {
   if (C1Recording()) frames_ = Stream::Current().Callers(context);
 }
 C1Callers::~C1Callers() = default;
-C1OnBehalfOf::C1OnBehalfOf(const C1Callers& callers) : before_(Behalf()) { Behalf() = &callers; }
+C1OnBehalfOf::C1OnBehalfOf(const C1Callers& callers) : before_(Behalf()) { Behalf() = &callers.frames(); }
+C1OnBehalfOf::C1OnBehalfOf(uint32_t kept) : before_(Behalf()) {
+  if (!kept || !C1Recording()) return;
+  if (const auto* callers = Stream::Current().Kept(kept)) Behalf() = callers;
+}
+uint32_t C1KeepCallers() {
+  if (!C1Recording()) return 0;
+  // Styles are also parsed on threads that have no JavaScript.
+  v8::Isolate* isolate = v8::Isolate::TryGetCurrent();
+  if (!isolate || !isolate->InContext()) return 0;
+  v8::HandleScope scope(isolate);
+  ExecutionContext* context = ToExecutionContext(isolate->GetCurrentContext());
+  return context ? Stream::Current().Keep(Stream::Current().Callers(context)) : 0;
+}
+uint32_t C1KeepPlace(ExecutionContext* context, int script, const KURL& url, int line, int column) {
+  if (!C1Recording() || !context) return 0;
+  Stream::Current().Introduce(context, static_cast<uint32_t>(script), url.GetString());
+  return Stream::Current().Keep({c1::StackFrame{static_cast<uint32_t>(script), static_cast<uint32_t>(line), static_cast<uint32_t>(column)}});
+}
 C1OnBehalfOf::~C1OnBehalfOf() { Behalf() = before_; }
 
 C1Sending::C1Sending(v8::Local<v8::Value> message) { Outgoing() = message; }

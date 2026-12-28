@@ -1,4 +1,4 @@
-// What becomes of a cookie, messages that take the long way round, and no pause in the trace. Skipped where there is no build of ours.
+// What becomes of a cookie, messages that take the long way round, requests that start later, and no pause in the trace. Skipped where there is no build of ours.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -62,6 +62,24 @@ setTimeout(()=>note('time'),1500);
   for (const c of casts) { assert.equal(c.from.who.fn, 'shout'); assert.match(c.value, /to all/); } assert.equal(casts.filter(c => c.worker).length, 1);
   const [ping] = got('ServiceWorkerGlobalScope.onmessage'); assert.equal(ping.from.who.fn, 'ask'); assert.match(ping.value, /ping/); assert.match(ping.worker, /sw\.js$/);
   const [pong] = got('ServiceWorkerContainer.onmessage'); assert.equal(pong.from.who.fn, 'inService'); assert.match(pong.value, /pong ping/);
+});
+
+test('requests that start after the script is gone still name everybody who asked', { skip, timeout: 60000 }, async t => {
+  const WAYS = {
+    frame: "document.body.append(Object.assign(document.createElement('iframe'),{src:'/r/frame'}))", worker: "new Worker('/r/worker')", events: "new EventSource('/r/events')", module: "import('/r/module')",
+    image: "document.body.style.backgroundImage='url(/r/image)'", sheet: "document.head.append(Object.assign(document.createElement('style'),{textContent:'html{background:url(/r/sheet)}'}))",
+    font: "document.head.append(Object.assign(document.createElement('style'),{textContent:'@font-face{font-family:z;src:url(/r/font)}p{font-family:z}'}));document.body.append(Object.assign(document.createElement('p'),{textContent:'x'}))",
+    face: "new FontFace('q','url(/r/face)').load().catch(()=>{})", form: "const f=document.createElement('form');f.method='post';f.action='/r/form';f.target='t';document.body.append(f);f.submit()", move: "document.querySelector('iframe[name=u]').contentWindow.location.href='/r/move#part'", away: "location.href='/r/away'",
+  };
+  const code = Object.entries(WAYS).map(([k, c], i) => `function ask_${k}(){${c}}\nsetTimeout(function later(){ask_${k}()},${300 + i * 80});`).join('\n');
+  const { items } = await visit(t, {
+    '/': ['text/html', '<!doctype html><style>b{background:url(/h/image)}</style><body><b>x</b><iframe name=t></iframe><iframe name=u src="/h/frame"></iframe><script src="/a.js"></script>'],
+    '/a.js': ['text/javascript', code], '/r/module': ['text/javascript', "import '/r/inner'"], '/r/inner': ['text/javascript', ''], '/r/worker': ['text/javascript', ''], '/h/frame': ['text/html', 'x'], '/r/away': ['text/html', "<script>fetch('/done')</script>"],
+  }, 1.5);
+  const of = p => { const l = items.filter(i => i.kind === 'send' && new URL(i.url).pathname === p); assert.equal(l.length, 1, `${p}: ${JSON.stringify(l.map(i => i.url))}`); return l[0]; };
+  assert.deepEqual(Object.fromEntries(Object.keys(WAYS).map(k => [k, (of(`/r/${k}`).stack ?? []).map(f => f.fn)])), Object.fromEntries(Object.keys(WAYS).map(k => [k, [`ask_${k}`, 'later']])));
+  const inner = of('/r/inner'); assert.match(inner.who.url, /\/r\/module$/); assert.equal(inner.who.line, 1); assert.ok(!of('/r/face').why.some(w => /HTML/.test(w.what ?? '')), 'a script asked, not the HTML');
+  for (const p of ['/h/frame', '/h/image', '/']) assert.ok(!of(p).stack?.length, `no script asked for ${p}`);
 });
 
 test('a new page process does not hold up the trace', { skip, timeout: 40000 }, async t => {

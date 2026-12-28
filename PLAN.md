@@ -53,14 +53,15 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] The script and function behind each request | M2 | 3 | C++, JavaScript | Every caller with the exact start and end of its function, the code highlighted on the live screen, and a hint when the sender is only a wrapper
 - [x] No blind seconds after a new page process | M2 | 2 | C++ | Ending the trace took 5 seconds once for every new page process; a one-line repair in Chromium's trace library brought it to under 0.1 seconds
 - [x] Broadcast and service worker messages | M2 | 1 | C++ | BroadcastChannel to every channel that listens, and both ways between a page and its service worker
-- [ ] Callers of delayed requests | M2 | 2 | C++ | Page changes, dynamic imports and images or fonts from styles start after the script is gone; its callers have to be carried along, as for new Image()
+- [x] Callers of delayed requests | M2 | 2 | C++ | Frames, workers, forms, page moves, EventSource, style images, fonts and nested modules name every function that asked, even when the request starts later. Not covered: video, and a class change that activates an existing style rule names whoever wrote the rule
 - [x] Cookie writes with stacks | M2 | 3 | C++ | document.cookie and CookieStore: exact value, calling lines and frame, tested in the real browser
 - [x] Cookie stored or refused | M2 | 2 | C++ | Every cookie of a script or server says whether it was stored, or which rule refused it
 - [x] API reads with values | M2 | 5 | C++ | Every browser API call in pages, iframes and workers, with arguments, result and calling line; one hook in V8, 70 to 140 ns per call
 - [x] Answers that arrive later | M2 | 3 | C++ | Battery, detailed browser version, permissions and every other watched promise, without touching the page's promise
 - [x] Service workers under their site | M2 | 1 | JavaScript | Listed per site with everything they read and send
 - [x] Reads that are not browser APIs | M2 | 3 | C++ | Clock, time zone, language settings and error stacks, with values and calling line, straight from V8
-- [ ] Math and optimised clock reads | M4 | 3 | C++ | V8 puts Math and some Date.now calls straight into machine code; the VM tracer can see them, a hook cannot
+- [~] Optimised clock reads | M2 | 1 | C++ | V8's top compiler turns Date.now into a direct clock read; while recording it must keep calling the function
+- [ ] Math functions | M4 | 3 | C++ | V8 computes Math in machine code and recording every call would flood the file; the VM tracer can see them
 - [x] Extension scripts kept apart | M2 | 2 | C++ | Code run by Brave or an extension is listed separately, also when Shields puts it into the page itself
 - [x] Extensions running as the page | M2 | 2 | C++ | Code that an extension or the browser starts in the page's own world is marked; which extension it was is not known
 - [x] Function names in stacks | M2 | 2 | C++ | V8 names each function the first time it is on a stack
@@ -296,3 +297,8 @@ Each is one line: `- [state] Topic | the contradiction | the outcome`. State: `x
 - [?] Marks make answers longer | Marked answers are 1.2 to 1.7 times as long, which costs an agent money and room | Kept for safety; shorter marks are worth testing once agents use it daily
 - [x] The browser already knows every cookie verdict | The plan said so, but Chromium keeps quiet when the cookie store itself refuses, for example when a script writes over an HttpOnly cookie | Two small edits in the network service make it report every refusal
 - [x] Show a cookie at once or wait for its verdict | The verdict comes from another process about 0.1 seconds after the write | The write waits for it; after 3 seconds it is shown as "outcome not seen", never as stored
+- [x] Where bodies are recorded | In the page process, in the browser process, or in the network service | In the network service, where every byte passes once before anybody gets it. It gets its own ring, and page processes may not write network records
+- [x] Network recording needs a request id | Chromium only gives a request an id while a debugger is attached, so recording without the debugging interface would have nothing to join a body to its caller | The recorder sets the same kind of id itself when none is there
+- [x] Wait for the recorder or lose part of a body | A download can be faster than the file is written; waiting would change the timing a page can measure | Never wait. A lost part is counted and the body is marked incomplete, never shown as whole
+- [?] Compressed bodies | Newer Chromium can leave decompression to the page process, so the network service may only see compressed bytes | Record the bytes with their encoding and unpack them when reading; to be proven with gzip, br and zstd
+- [x] Rebuild after every change or once per batch | Every rebuild costs minutes of waiting, but one huge untested build hides which part broke | All engine work of a batch, ideally a whole category, goes into one build; changed files are compiled on their own first to catch typos. A batch is only split when a failure cannot be traced

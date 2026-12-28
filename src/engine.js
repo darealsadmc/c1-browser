@@ -90,7 +90,7 @@ export class EngineItems {
     const maker = f.parentRealm && this.#realms.get(`${at}:${f.parentRealm}`), outside = maker ? `${worldName(maker)}, inside the page` : f.native ? 'the browser or an extension, running as the page' : this.#outside.get(`${at}:${f.stack?.[0]?.script}`);
     const stack = (f.stack ?? []).map(s => ({ url: '', ...this.#scripts.get(`${at}:${s.script}`), line: s.line, column: s.column, fn: '', ...this.#functions.get(`${at}:${s.script}:${s.line}:${s.column}`) })), realm = this.#realms.get(`${at}:${r.realm}`) ?? {};
     const where = { who: stack[0], stack, frame: realm.frame, url: realm.url, time: r.time / 1e6, mark: [r.process, r.stream, r.sequence], ...(realm.url && !realm.frame && { worker: realm.url }), ...(realm.world !== undefined ? { world: worldName(realm) } : outside && { world: outside }) };
-    if (r.kind === 'RequestStart') { out.set(`request:${f.name}`, { kind: 'request', request: f.name, ...where }); return; }
+    if (r.kind === 'RequestStart') { out.set(`request:${f.name ?? r.sequence}:${at}`, { kind: 'request', request: f.name, address: f.url, target: f.frame, ...where }); return; }
     if (r.kind === 'MessageSend' || r.kind === 'MessageReceive') {
       const mine = { kind: 'message', name: f.api, ...where }, arrived = (m, from) => out.set(`message:${f.edge}:${m.mark}`, { ...m, how: 'received', from: { ...(from.who && { who: from.who }), url: from.url, mark: from.mark }, value: from.value });
       // Sender and receiver write into different streams, so the arrival can be read first.

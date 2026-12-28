@@ -14,6 +14,7 @@ import { pageText } from './pagetext.js';
 import { serveScreen } from './screen.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms)), KEEP = 20000, BODY = 4000;
+const HTML = 'the HTML asked for it';
 const cookieKey = c => `${c.domain}|${c.path}|${c.name}`;
 
 export async function live(url, { headless = false, shields = true, every = 1000, args = [], store, label, person = false } = {}) {
@@ -78,7 +79,8 @@ export async function live(url, { headless = false, shields = true, every = 1000
       const top = p.initiator.stack?.callFrames?.[0];
       requests.set(p.requestId, add({ kind: 'send', at: Math.round(p.wallTime * 1000), page: activity.pageOf(p.frameId) ?? sessions.get(s), ...(workers.has(s) && { worker: workers.get(s) }), ...(network && { request: network.idOf(s, p.requestId) }), method: q.method, url: q.url, type: p.type,
         sent: body?.length ?? 0, body: body?.subarray(0, BODY).toString('utf8'), who: top && { url: top.url, line: top.lineNumber + 1, column: top.columnNumber + 1, fn: top.functionName || '(top level)' },
-        why: old ? [{ what: 'the server redirected here', who: { url: old.url } }] : p.initiator.type === 'parser' ? [{ what: 'the HTML asked for it', who: { url: p.initiator.url ?? p.documentURL, line: (p.initiator.lineNumber ?? 0) + 1, fn: '' } }] : [] }));
+        why: old ? [{ what: 'the server redirected here', who: { url: old.url } }] : p.initiator.type === 'parser' ? [{ what: HTML, who: { url: p.initiator.url ?? p.documentURL, line: (p.initiator.lineNumber ?? 0) + 1, fn: '' } }] : [] }));
+      if (!old) { starts.push({ id: p.requestId, key: placeKey(p.frameId, q.url), at: p.timestamp * 1000 }); if (starts.length > 500) starts.shift(); pair(); }
       if (!old && askers.has(p.requestId)) asked(p.requestId, askers.get(p.requestId));
       const early = causes.get(p.requestId); if (early) explain(early);
     },
@@ -100,7 +102,17 @@ export async function live(url, { headless = false, shields = true, every = 1000
   const askers = new Map();
   function asked(id, stack) {
     const r = requests.get(id); if (!r) { askers.set(id, stack); return; }
-    askers.delete(id); if (stack.length) change(r, { who: named(stack[0]), stack: stack.map(named), exact: true });
+    askers.delete(id); if (stack.length) change(r, { who: named(stack[0]), stack: stack.map(named), exact: true, ...(!r.redirected && { why: r.why.filter(w => w.what !== HTML) }) });
+  }
+  // New documents and worker scripts are asked for by the browser process under an id the page process does not know. They are joined by
+  // frame and address, and by time when the same address is opened again.
+  const placeKey = (frame, url) => `${frame ?? ''}|${url.split('#')[0]}`, starts = [], unpaired = [];
+  function sentTo(i, stack, at) { unpaired.push({ key: placeKey(i.target, i.address), stack, at }); if (unpaired.length > 500) unpaired.shift(); pair(); }
+  function pair() {
+    for (const u of [...unpaired]) {
+      const s = starts.filter(s => s.key === u.key && s.at > u.at - 50 && s.at < u.at + 5000).sort((a, b) => a.at - b.at)[0]; if (!s) continue;
+      unpaired.splice(unpaired.indexOf(u), 1); starts.splice(starts.indexOf(s), 1); asked(s.id, u.stack);
+    }
   }
   const named = f => ({ ...f, fn: f.fn || (f.range ? '(no name)' : '(top level)') });
   function explain(c) { const r = requests.get(c.request); if (!r) { causes.set(c.request, c); return; } causes.delete(c.request); change(r, { ...(!r.exact && { who: c.who ?? r.who, stack: c.stack }), why: c.why.length ? c.why : r.why, worker: c.worker ?? r.worker, pid: c.pid, page: r.page ?? c.page }); }
@@ -112,7 +124,7 @@ export async function live(url, { headless = false, shields = true, every = 1000
     try { fs.readSync(fd, piece, 0, piece.length, readTo); } finally { fs.closeSync(fd); }
     readTo = size;
     for (const { frame, deeper, stack, time, ...i } of [...engine.feed(piece), ...(stopped ? engine.rest() : [])]) {
-      if (i.kind === 'request') { asked(i.request, stack); continue; }
+      if (i.kind === 'request') { if (i.request !== undefined) asked(i.request, stack); else sentTo(i, stack, time); continue; }
       if (i.by === 'server') { const r = requests.get(i.request); add({ at: clock === null ? Date.now() : wall(time), ...i, page: r?.page, worker: r?.worker, request: r?.request, why: [] }); continue; }
       const did = i.kind === 'message' ? (i.how === 'sent' ? `a script sent a message with ${i.name}` : 'a message arrived') : i.kind === 'store' ? `a script used ${i.api}` : i.how.startsWith('was') ? `${i.name} ${i.how}; a script had asked` : `a script ${i.how} ${i.name}`, page = frame ? activity.pageOf(frame) : activity.pageOfWorker(i.worker);
       add({ at: clock === null ? Date.now() : wall(time), page, ...i, why: [{ what: did, who: i.who }, ...(i.from ? [{ what: 'sent by', who: i.from.who ?? { url: i.from.url } }] : []), ...stack.slice(1).map(who => ({ what: 'called from', who })), ...(deeper ? [{ gap: 'more callers than are kept' }] : []),

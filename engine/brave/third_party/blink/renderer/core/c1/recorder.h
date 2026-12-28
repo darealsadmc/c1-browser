@@ -14,6 +14,7 @@
 namespace blink {
 
 class ExecutionContext;
+class KURL;
 
 // False in ordinary browsing. Every hook checks this first.
 CORE_EXPORT bool C1Recording();
@@ -33,6 +34,10 @@ inline void C1RecordDocumentCookie(ExecutionContext* context, const String& valu
 // A page, frame or worker asks for something from the network. `id` is what the debugging interface calls the same request.
 CORE_EXPORT void C1RecordRequest(ExecutionContext*, const String& id, const String& url);
 
+// The browser process makes the request itself, for a new document or the script of a worker, so its id is not known here. Recorded with the
+// frame it is for, and only when a script asked.
+CORE_EXPORT void C1RecordNavigation(ExecutionContext* asker, const String& frame, const KURL& url);
+
 // Some requests start a moment after the script asked, such as `new Image().src = ...`. This keeps the callers until then.
 class CORE_EXPORT C1Callers {
   DISALLOW_NEW();
@@ -51,11 +56,16 @@ class CORE_EXPORT C1OnBehalfOf {
 
  public:
   explicit C1OnBehalfOf(const C1Callers&);
+  explicit C1OnBehalfOf(uint32_t kept);
   ~C1OnBehalfOf();
 
  private:
-  const C1Callers* before_;
+  const Vector<c1::StackFrame>* before_;
 };
+// The same for objects that may only hold a number, such as parsed styles. 0 when no script is running. Only the last 2048 are kept.
+CORE_EXPORT uint32_t C1KeepCallers();
+// An import statement asks before its script has run, so the script is introduced here.
+CORE_EXPORT uint32_t C1KeepPlace(ExecutionContext*, int script, const KURL& url, int line, int column);
 
 // The two ends of a message between windows, frames, workers and ports. Both have the same number.
 class CORE_EXPORT C1Sending {

@@ -99,6 +99,124 @@ index a112ce527f..c17e227d11 100644
    // Set up garbage collection before setting up anything else as V8 may trigger
    // GCs during Blink setup.
    ThreadState::Current()->AttachToIsolate(isolate, &EmitDevToolsEvent);
+diff --git a/third_party/blink/renderer/core/css/css_font_face_src_value.h b/third_party/blink/renderer/core/css/css_font_face_src_value.h
+index 05c40ed337..6e796b3615 100644
+--- a/third_party/blink/renderer/core/css/css_font_face_src_value.h
++++ b/third_party/blink/renderer/core/css/css_font_face_src_value.h
+@@ -27,6 +27,7 @@
+ #define THIRD_PARTY_BLINK_RENDERER_CORE_CSS_CSS_FONT_FACE_SRC_VALUE_H_
+ 
+ #include "base/task/single_thread_task_runner.h"
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
+ #include "third_party/blink/renderer/core/core_export.h"
+ #include "third_party/blink/renderer/core/css/css_value.h"
+ #include "third_party/blink/renderer/core/loader/resource/font_resource.h"
+@@ -100,8 +101,10 @@ class CORE_EXPORT CSSFontFaceSrcValue : public CSSValue {
+   bool Equals(const CSSFontFaceSrcValue&) const;
+ 
+   void TraceAfterDispatch(Visitor* visitor) const;
++  uint32_t C1CallersKept() const { return c1_callers_; }
+ 
+  private:
++  const uint32_t c1_callers_ = C1KeepCallers();
+   void RestoreCachedResourceIfNeeded(ExecutionContext*, FontResource*) const;
+ 
+   Vector<FontTechnology> technologies_;
+diff --git a/third_party/blink/renderer/core/css/css_image_value.cc b/third_party/blink/renderer/core/css/css_image_value.cc
+index 0a01818632..fe1f07ab2d 100644
+--- a/third_party/blink/renderer/core/css/css_image_value.cc
++++ b/third_party/blink/renderer/core/css/css_image_value.cc
+@@ -55,6 +55,9 @@ CSSImageValue* CSSImageValue::Copy(const CSSImageValue& other,
+                                    const CSSUrlData& url_data) {
+   auto* result = MakeGarbageCollected<CSSImageValue>(url_data);
+   result->fetcher_agnostic_image_ = other.fetcher_agnostic_image_;
++  if (other.c1_callers_) {
++    result->c1_callers_ = other.c1_callers_;
++  }
+   result->cached_image_ = other.cached_image_;
+   result->cached_images_ = other.cached_images_;
+   result->svg_resource_ = other.svg_resource_;
+@@ -175,6 +178,7 @@ StyleImage* CSSImageValue::CacheImage(Document& document,
+     url_data.ReResolveUrl(document);
+   }
+ 
++  C1OnBehalfOf c1_scope(c1_callers_);
+   FetchParameters params = PrepareFetch(document, cross_origin);
+   ImageResourceContent* image_content =
+       document.GetStyleEngine().CacheImageContent(params);
+diff --git a/third_party/blink/renderer/core/css/css_image_value.h b/third_party/blink/renderer/core/css/css_image_value.h
+index b1a5791fab..a6ab167714 100644
+--- a/third_party/blink/renderer/core/css/css_image_value.h
++++ b/third_party/blink/renderer/core/css/css_image_value.h
+@@ -21,6 +21,7 @@
+ #ifndef THIRD_PARTY_BLINK_RENDERER_CORE_CSS_CSS_IMAGE_VALUE_H_
+ #define THIRD_PARTY_BLINK_RENDERER_CORE_CSS_CSS_IMAGE_VALUE_H_
+ 
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
+ #include "third_party/blink/renderer/core/core_export.h"
+ #include "third_party/blink/renderer/core/css/css_url_data.h"
+ #include "third_party/blink/renderer/core/css/css_value.h"
+@@ -91,6 +92,8 @@ class CORE_EXPORT CSSImageValue : public CSSValue {
+                              const CSSUrlData& url_data);
+ 
+   AtomicString initiator_name_;
++  // Who wrote this value, if a script did. Styles ask for it much later.
++  uint32_t c1_callers_ = C1KeepCallers();
+   const Member<const CSSUrlData> url_data_;
+ 
+   // Cached image data.
+diff --git a/third_party/blink/renderer/core/css/font_face.cc b/third_party/blink/renderer/core/css/font_face.cc
+index 88ea9ba2af..a8f6c29423 100644
+--- a/third_party/blink/renderer/core/css/font_face.cc
++++ b/third_party/blink/renderer/core/css/font_face.cc
+@@ -1049,6 +1049,7 @@ void FontFace::InitCSSFontFace(ExecutionContext* context, const CSSValue& src) {
+                 css_font_face_, font_selector,
+                 CSSValueToFontDisplay(display_.Get()),
+                 context->GetTaskRunner(TaskType::kFontLoading));
++        source->SetC1Callers(item.C1CallersKept());
+         item.Fetch(context, source);
+         css_font_face_->AddSource(source);
+       }
+diff --git a/third_party/blink/renderer/core/css/remote_font_face_source.cc b/third_party/blink/renderer/core/css/remote_font_face_source.cc
+index daeff6ade5..1a37d3ee21 100644
+--- a/third_party/blink/renderer/core/css/remote_font_face_source.cc
++++ b/third_party/blink/renderer/core/css/remote_font_face_source.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "third_party/blink/renderer/core/css/remote_font_face_source.h"
+ 
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
+ #include "base/debug/crash_logging.h"
+ #include "base/metrics/histogram_functions.h"
+ #include "base/task/single_thread_task_runner.h"
+@@ -415,6 +416,7 @@ void RemoteFontFaceSource::BeginLoadIfNeeded() {
+   }
+ 
+   DCHECK(GetResource());
++  C1OnBehalfOf c1_scope(c1_callers_);
+ 
+   SetDisplay(face_->GetFontFace()->GetFontDisplay());
+ 
+diff --git a/third_party/blink/renderer/core/css/remote_font_face_source.h b/third_party/blink/renderer/core/css/remote_font_face_source.h
+index eea250ffc2..a904945ecd 100644
+--- a/third_party/blink/renderer/core/css/remote_font_face_source.h
++++ b/third_party/blink/renderer/core/css/remote_font_face_source.h
+@@ -47,6 +47,7 @@ class RemoteFontFaceSource final : public CSSFontFaceSource,
+     return custom_font_data_.Get();
+   }
+ 
++  void SetC1Callers(uint32_t kept) { c1_callers_ = kept; }
+   void BeginLoadIfNeeded() override;
+   void SetDisplay(FontDisplay) override;
+ 
+@@ -159,6 +160,7 @@ class RemoteFontFaceSource final : public CSSFontFaceSource,
+   bool IsLowPriorityLoadingAllowedForRemoteFont() const override;
+ 
+   // Our owning font face.
++  uint32_t c1_callers_ = 0;
+   Member<CSSFontFace> face_;
+   Member<FontSelector> font_selector_;
+ 
 diff --git a/third_party/blink/renderer/core/frame/dom_window.cc b/third_party/blink/renderer/core/frame/dom_window.cc
 index fe5581a402..dad29fc7d0 100644
 --- a/third_party/blink/renderer/core/frame/dom_window.cc
@@ -263,6 +381,26 @@ index a544358bf5..363cf48a79 100644
  };
  
  template <>
+diff --git a/third_party/blink/renderer/core/frame/remote_frame.cc b/third_party/blink/renderer/core/frame/remote_frame.cc
+index cf6c833633..9ea4e2b455 100644
+--- a/third_party/blink/renderer/core/frame/remote_frame.cc
++++ b/third_party/blink/renderer/core/frame/remote_frame.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "third_party/blink/renderer/core/frame/remote_frame.h"
+ 
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
+ #include "base/timer/elapsed_timer.h"
+ #include "base/types/optional_util.h"
+ #include "cc/layers/surface_layer.h"
+@@ -261,6 +262,7 @@ void RemoteFrame::Navigate(FrameLoadRequest& frame_request,
+   ResourceRequest& request = frame_request.GetResourceRequest();
+   DCHECK(request.RequestorOrigin().get());
+ 
++  C1RecordNavigation(window, GetDevToolsFrameToken().ToString().c_str(), url);
+   auto params = mojom::blink::OpenURLParams::New();
+   params->url = url;
+   params->initiator_origin = request.RequestorOrigin();
 diff --git a/third_party/blink/renderer/core/frame/web_local_frame_impl.cc b/third_party/blink/renderer/core/frame/web_local_frame_impl.cc
 index 4ea4814e6e..5839fc3136 100644
 --- a/third_party/blink/renderer/core/frame/web_local_frame_impl.cc
@@ -303,6 +441,60 @@ index 05b8b76ed0..d7f0c794a8 100644
    if (cookie_url.IsEmpty()) {
      return false;
    }
+diff --git a/third_party/blink/renderer/core/loader/form_submission.cc b/third_party/blink/renderer/core/loader/form_submission.cc
+index 9a61b8e3be..be661ed250 100644
+--- a/third_party/blink/renderer/core/loader/form_submission.cc
++++ b/third_party/blink/renderer/core/loader/form_submission.cc
+@@ -489,6 +489,7 @@ void FormSubmission::NotifyInspector() {
+ 
+ void FormSubmission::Navigate() {
+   probe::AsyncTask async_task(origin_window_.Get(), &async_task_context_);
++  C1OnBehalfOf c1_scope(c1_callers_);
+ 
+   FrameLoadRequest frame_request(origin_window_.Get(), *resource_request_);
+   frame_request.SetNavigationPolicy(navigation_policy_);
+diff --git a/third_party/blink/renderer/core/loader/form_submission.h b/third_party/blink/renderer/core/loader/form_submission.h
+index bf60c1ec16..82fe83df60 100644
+--- a/third_party/blink/renderer/core/loader/form_submission.h
++++ b/third_party/blink/renderer/core/loader/form_submission.h
+@@ -33,6 +33,7 @@
+ 
+ #include "base/time/time.h"
+ #include "mojo/public/cpp/bindings/pending_remote.h"
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
+ #include "third_party/blink/public/common/tokens/tokens.h"
+ #include "third_party/blink/public/mojom/frame/remote_frame.mojom-blink-forward.h"
+ #include "third_party/blink/public/mojom/frame/triggering_event_info.mojom-blink-forward.h"
+@@ -187,6 +188,7 @@ class FormSubmission final : public GarbageCollected<FormSubmission> {
+       initiator_navigation_state_keep_alive_handle_;
+ 
+   probe::AsyncTaskContext async_task_context_;
++  const uint32_t c1_callers_ = C1KeepCallers();
+ };
+ 
+ }  // namespace blink
+diff --git a/third_party/blink/renderer/core/loader/frame_loader.cc b/third_party/blink/renderer/core/loader/frame_loader.cc
+index d8b221b7f9..312b5c1a5f 100644
+--- a/third_party/blink/renderer/core/loader/frame_loader.cc
++++ b/third_party/blink/renderer/core/loader/frame_loader.cc
+@@ -36,6 +36,8 @@
+ 
+ #include "third_party/blink/renderer/core/loader/frame_loader.h"
+ 
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
++
+ #include <memory>
+ #include <optional>
+ #include <utility>
+@@ -1017,6 +1019,8 @@ void FrameLoader::StartNavigation(FrameLoadRequest& request,
+           ? CSPDisposition::DO_NOT_CHECK
+           : CSPDisposition::CHECK;
+ 
++  C1RecordNavigation(origin_window ? origin_window : frame_->DomWindow(),
++                     frame_->GetDevToolsFrameToken().ToString().c_str(), url);
+   Client()->BeginNavigation(
+       resource_request, request.GetRequestorBaseURL(), request.GetFrameType(),
+       origin_window, nullptr /* document_loader */, navigation_type,
 diff --git a/third_party/blink/renderer/core/loader/image_loader.cc b/third_party/blink/renderer/core/loader/image_loader.cc
 index eb658059d4..1734a81271 100644
 --- a/third_party/blink/renderer/core/loader/image_loader.cc
@@ -342,6 +534,51 @@ index eb658059d4..1734a81271 100644
  
    probe::AsyncTaskContext async_task_context_;
    base::WeakPtrFactory<Task> weak_factory_{this};
+diff --git a/third_party/blink/renderer/core/loader/modulescript/module_tree_linker.cc b/third_party/blink/renderer/core/loader/modulescript/module_tree_linker.cc
+index 3178416c44..c80541b1e4 100644
+--- a/third_party/blink/renderer/core/loader/modulescript/module_tree_linker.cc
++++ b/third_party/blink/renderer/core/loader/modulescript/module_tree_linker.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "third_party/blink/renderer/core/loader/modulescript/module_tree_linker.h"
+ 
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
+ #include "third_party/blink/public/mojom/fetch/fetch_api_request.mojom-blink.h"
+ #include "third_party/blink/renderer/bindings/core/v8/module_record.h"
+ #include "third_party/blink/renderer/bindings/core/v8/module_request.h"
+@@ -449,7 +450,24 @@ void ModuleTreeLinker::FetchDescendants(ModuleScript* module_script) {
+   probe::AsyncTask async_task(
+       ExecutionContext::From(modulator_->GetScriptState()),
+       module_script->AsyncTaskContext(), "FetchDescendants");
++  int c1_script = 0;
++  if (C1Recording()) {
++    v8::HandleScope scope(modulator_->GetScriptState()->GetIsolate());
++    v8::Local<v8::Module> record = module_script->V8Module();
++    if (!record.IsEmpty() && record->IsSourceTextModule() &&
++        record->GetStatus() != v8::Module::kErrored) {
++      c1_script = record->ScriptId();
++    }
++  }
+   for (const auto& module_request : module_requests) {
++    // C1: nobody is running here, but it was an import statement that asked.
++    C1OnBehalfOf c1_scope(
++        c1_script ? C1KeepPlace(ExecutionContext::From(
++                                    modulator_->GetScriptState()),
++                                c1_script, module_script->SourceUrl(),
++                                module_request.position.line_.OneBasedInt(),
++                                module_request.position.column_.OneBasedInt())
++                  : 0);
+     // <spec
+     // href="https://html.spec.whatwg.org/C/#descendant-script-fetch-options">
+     // For any given script fetch options options, the descendant script fetch
+@@ -470,6 +488,7 @@ void ModuleTreeLinker::FetchDescendants(ModuleScript* module_script) {
+         module_script->FetchOptions().GetReferrerPolicy(),
+         mojom::blink::FetchPriorityHint::kAuto,
+         RenderBlockingBehavior::kNonBlocking);
++    BRAVE_MODULE_TREE_LINKER_FETCH_DESCENDANTS
+     // <spec step="8">... perform the internal module script graph fetching
+     // procedure given moduleRequest, fetch client settings object, destination,
+     // options, module script's settings object, visited set, and module
 diff --git a/third_party/blink/renderer/core/loader/resource_load_observer_for_frame.cc b/third_party/blink/renderer/core/loader/resource_load_observer_for_frame.cc
 index c3dacd069a..cfa0f12e8a 100644
 --- a/third_party/blink/renderer/core/loader/resource_load_observer_for_frame.cc
@@ -422,7 +659,7 @@ index 747ee273eb..6918ed08cb 100644
    std::optional<scheduler::TaskAttributionTracker::TaskScope>
        task_attribution_scope;
 diff --git a/third_party/blink/renderer/core/workers/dedicated_worker.cc b/third_party/blink/renderer/core/workers/dedicated_worker.cc
-index 93b6fbf7a8..7c9f44746e 100644
+index 93b6fbf7a8..d06edfcc7a 100644
 --- a/third_party/blink/renderer/core/workers/dedicated_worker.cc
 +++ b/third_party/blink/renderer/core/workers/dedicated_worker.cc
 @@ -7,6 +7,7 @@
@@ -449,6 +686,20 @@ index 93b6fbf7a8..7c9f44746e 100644
    context_proxy_->PostMessageToWorkerGlobalScope(
        std::move(transferable_message));
    TRACE_EVENT_INSTANT(
+@@ -333,6 +336,13 @@ void DedicatedWorker::Start() {
+     GetExecutionContext()->CountUse(WebFeature::kDataUrlDedicatedWorker);
+   }
+ 
++  auto* c1_window = DynamicTo<LocalDOMWindow>(GetExecutionContext());
++  C1RecordNavigation(
++      GetExecutionContext(),
++      c1_window && c1_window->GetFrame()
++          ? String(c1_window->GetFrame()->GetDevToolsFrameToken().ToString().c_str())
++          : String(),
++      script_request_url_);
+   factory_client_->CreateWorkerHost(
+       token_, script_request_url_, credentials_mode,
+       WebFetchClientSettingsObject(*outside_fetch_client_settings_object_),
 diff --git a/third_party/blink/renderer/core/workers/dedicated_worker_global_scope.cc b/third_party/blink/renderer/core/workers/dedicated_worker_global_scope.cc
 index 229d1470ea..c10e18bf78 100644
 --- a/third_party/blink/renderer/core/workers/dedicated_worker_global_scope.cc
@@ -632,6 +883,38 @@ index 4ebdbfa717..b42bf70405 100644
    const String stripped_name = StripHttpWhitespace(options->name());
    CookieInit* set_options = CookieInit::Create();
    set_options->setName(stripped_name);
+diff --git a/third_party/blink/renderer/modules/eventsource/event_source.cc b/third_party/blink/renderer/modules/eventsource/event_source.cc
+index fe222ed538..63d73c40c5 100644
+--- a/third_party/blink/renderer/modules/eventsource/event_source.cc
++++ b/third_party/blink/renderer/modules/eventsource/event_source.cc
+@@ -147,6 +147,7 @@ void EventSource::Connect() {
+   DCHECK(!loader_);
+   DCHECK(GetExecutionContext());
+ 
++  C1OnBehalfOf c1_scope(c1_callers_);
+   ExecutionContext& execution_context = *GetExecutionContext();
+   ResourceRequest request(current_url_);
+   request.SetHttpMethod(http_names::kGET);
+diff --git a/third_party/blink/renderer/modules/eventsource/event_source.h b/third_party/blink/renderer/modules/eventsource/event_source.h
+index 7cc2c1ff4a..ad519b60d9 100644
+--- a/third_party/blink/renderer/modules/eventsource/event_source.h
++++ b/third_party/blink/renderer/modules/eventsource/event_source.h
+@@ -33,6 +33,7 @@
+ #define THIRD_PARTY_BLINK_RENDERER_MODULES_EVENTSOURCE_EVENT_SOURCE_H_
+ 
+ #include "base/memory/scoped_refptr.h"
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
+ #include "third_party/blink/renderer/bindings/core/v8/active_script_wrappable.h"
+ #include "third_party/blink/renderer/core/dom/events/event_target.h"
+ #include "third_party/blink/renderer/core/execution_context/execution_context_lifecycle_observer.h"
+@@ -132,6 +133,7 @@ class MODULES_EXPORT EventSource final
+   Member<EventSourceParser> parser_;
+   Member<ThreadableLoader> loader_;
+   HeapTaskRunnerTimer<EventSource> connect_timer_;
++  const uint32_t c1_callers_ = C1KeepCallers();
+ 
+   uint64_t reconnect_delay_;
+   scoped_refptr<const SecurityOrigin> event_stream_origin_;
 diff --git a/third_party/blink/renderer/modules/service_worker/service_worker.cc b/third_party/blink/renderer/modules/service_worker/service_worker.cc
 index 6c3a70010c..3d4a1d090c 100644
 --- a/third_party/blink/renderer/modules/service_worker/service_worker.cc
