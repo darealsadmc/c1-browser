@@ -34,3 +34,4 @@ Desktop.ini
 # Personal settings of AI tools
 .claude/settings.local.json
 CLAUDE.local.md
+*.mcpb

@@ -50,6 +50,16 @@ export function connect({ data }) {
   if (!apps.length) throw new Error('No Claude app was found. Install Claude Code, or give another MCP client this command: node src/cli.js mcp');
   return [...apps, 'What it may do is set in C1 under Agents. Begin with: "start with C1".'].join('\n');
 }
+// Which apps have it now. `ok` is false when none has.
+export function connected() {
+  const file = path.join(desktopFolder() ?? '', 'claude_desktop_config.json');
+  let desktop = false;
+  try {
+    desktop = !!JSON.parse(fs.readFileSync(file, 'utf8')).mcpServers?.[NAME];
+  } catch {}
+  const apps = [claude(['mcp', 'get', NAME]).status === 0 && 'Claude Code', desktop && 'the Claude desktop app'].filter(Boolean);
+  return { ok: apps.length > 0, text: apps.length ? `Connected to ${apps.join(' and ')}.` : 'Not connected to a Claude app.' };
+}
 export function disconnect() {
   const there = [claude(['mcp', 'remove', '--scope', 'user', NAME]).status === 0, changeDesktop(desktopFolder(), null)].some(Boolean);
   return there ? 'C1 was removed from your Claude apps.' : 'No Claude app had C1.';

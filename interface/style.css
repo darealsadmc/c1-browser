@@ -78,7 +78,7 @@ main { overflow: auto; overflow-anchor: none; padding: 12px; }
 [data-kind="send"] { --kind: var(--send); }
 [data-kind="store"] { --kind: var(--store); }
 [data-kind="message"] { --kind: var(--message); }
-[data-kind="pause"], [data-kind="wasm"] { --kind: var(--ink); }
+[data-kind="pause"], [data-kind="wasm"], [data-kind="agent"] { --kind: var(--ink); }
 [data-kind="crash"] { --kind: var(--bad); }
 
 canvas { display: block; width: 100%; touch-action: none; }
@@ -95,6 +95,8 @@ canvas { display: block; width: 100%; touch-action: none; }
 .rule input[name="what"] { grid-column: 1 / -1; }
 .rule button { grid-column: 2; justify-self: end; }
 #agent:not([hidden]) { display: flex; grid-column: 1 / -1; align-items: center; justify-content: space-between; padding: 6px 10px; background: var(--page); border: 1px solid var(--rule); border-radius: 8px; }
+.deeds { margin: 0; padding: 0; list-style: none; max-height: 340px; overflow-y: auto; }
+.deeds li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; padding: 3px 0; }
 .levels { display: grid; gap: 6px; margin-bottom: 10px; }
 .levels button { display: grid; gap: 2px; padding: 9px 12px; text-align: left; border: 1px solid var(--rule); border-radius: 10px; }
 .levels button[aria-checked="true"] { border-color: currentcolor; background: var(--page); }

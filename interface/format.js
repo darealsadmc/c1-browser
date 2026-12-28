@@ -3,7 +3,7 @@
 // Each has a lane in the timeline.
 export const KINDS = { run: 'Script time', take: 'Readings', send: 'Requests', store: 'Cookies', message: 'Messages' };
 // These are only events.
-export const OTHER_KINDS = { wasm: 'WASM calls', pause: 'Stops', crash: 'Crashes' };
+export const OTHER_KINDS = { wasm: 'WASM calls', pause: 'Stops', crash: 'Crashes', agent: 'What agents did' };
 
 export function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
@@ -80,6 +80,7 @@ const SAY = {
   wasm: i => `${i.how === 'called into' ? 'Called into WASM' : 'WASM called out'}: ${i.name}${i.args ? `(${i.args.join(', ')})` : ''}`,
   pause: i => `Stopped after ${i.name}`,
   crash: i => `${i.part ? 'A frame of the page' : 'The page'} ${i.name}`,
+  agent: i => `An agent ${i.name}`,
 };
 export const say = item => SAY[item.kind](item);
 
@@ -92,5 +93,6 @@ const UNDER = {
   wasm: i => [i.threw ? 'threw' : valueOf(i) && `gave ${valueOf(i)}`, i.memory?.text && JSON.stringify(i.memory.text).slice(0, 80), `${count(i.total)} so far`, place(i.who)].filter(Boolean).join(' · '),
   pause: i => `${i.over ? 'went on again' : 'stands still'} · ${place(i.who)}`,
   crash: i => [i.because, i.code, i.who && `last seen in ${place(i.who)}`].filter(Boolean).join(' · '),
+  agent: i => i.value ?? '',
 };
 export const under = item => UNDER[item.kind](item);

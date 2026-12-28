@@ -24,6 +24,7 @@ let looked = { page: null, count: -1, at: 0 }; // What the two slow questions of
 const visits = new Visits(localStorage);
 let opened = null; // The names of the files that are shown instead of this browser's session.
 let trouble = '';
+let checked = false; // Whether Claude is connected; that takes a second, so only when somebody looks.
 
 const app = {
   state: { tab: decodeURIComponent(location.hash.slice(1)) || 'Overview', page: null, span: 0, range: null, query: '', kind: '', measure: 'sent', show: 'all', open: [], dismissed: [], rows: 200, chosen: null, paused: false, picked: false },
@@ -53,6 +54,13 @@ const app = {
     await request(`agents/${encodeURIComponent(JSON.stringify(next))}`);
     if (status?.agents) status.agents = { ...status.agents, ...next };
     draw();
+  },
+  rights: () => ({ level: 'read', sites: [], hidden: [], ...status?.agents, connected: undefined }),
+  // check, on or off. The browser says in its state how it went.
+  async connect(what) {
+    if (status?.claude) status.claude = { ...status.claude, doing: true };
+    draw();
+    await request(`connect/${what}`).catch(() => {}); // Without an answer the page shows the command instead.
   },
   siteNow: () => current()?.url ?? '',
   goOn: pid => request(`continue/${pid}`),
@@ -222,9 +230,10 @@ function draw() {
 
 // Whoever is at the screen always sees that an agent has a hand on the browser, and can end it from every view.
 function drawAgent() {
-  const { connected, sites } = status?.agents ?? {};
+  const { connected, level } = status?.agents ?? {};
+  const acts = level === 'ask' || level === 'act';
   $('agent').hidden = !connected;
-  if (connected) morphChildren($('agent'), el('div', {}, el('b', { class: 'cut' }, 'An agent can act in this browser'), el('button', { class: 'plain', type: 'button', onclick: () => app.setAgents({ level: 'read', sites }) }, 'End it')));
+  if (connected) morphChildren($('agent'), el('div', {}, el('b', { class: 'cut' }, acts ? 'An agent can act in this browser' : 'An agent is reading along'), el('button', { class: 'plain', type: 'button', onclick: () => app.setAgents({ ...app.rights(), level: acts ? 'read' : 'off' }) }, 'End it')));
 }
 
 function drawView() {
@@ -237,7 +246,9 @@ function drawView() {
     return;
   }
   if (tab === 'Agents') {
-    show(status?.agents ? agents(app, status.agents) : message('Agents', opened ? 'Go back to the live session to change what agents may do.' : 'One moment'));
+    if (!checked && status?.agents && !status.claude) app.connect('check');
+    checked ||= !!status?.agents;
+    show(status?.agents ? agents(app, status.agents, { claude: status.claude, did: items.filter(i => i?.kind === 'agent') }) : message('Agents', opened ? 'Go back to the live session to change what agents may do.' : 'One moment'));
     return;
   }
   if (tab === 'Watch') {

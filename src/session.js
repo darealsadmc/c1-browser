@@ -1,10 +1,12 @@
 // Everything a recording says, as one growing list of what each page did. Feed it the bytes as they are written; it returns what is new
 // or changed. The C1 page inside the browser runs on this, without Node and without a debugging connection.
 import { Buffer } from './platform.js';
+import { deedOf } from './deeds.js';
 import { howItEnded } from './endings.js';
 import { EngineItems } from './engine.js';
 import { Flows } from './flows.js';
 import { Peers } from './peers.js';
+import { covers, siteOf } from './sites.js';
 import { md5 } from './digests.js';
 import { summary } from './visits.js';
 import { Wire } from './wire.js';
@@ -37,6 +39,8 @@ export class Session {
   dropped = { bodies: 0, values: 0 }; // How many of these had to make room
   #rawSize = 0;
   #light;
+  #hidden; // Sites whose doings are not to be told
+  #veiled = new Set(); // Pages that show such a site now
   #pauses = new Map();
   #crashes = new Map(); // By page, until it is loaded again
   #flows = new Flows(this);
@@ -61,7 +65,9 @@ export class Session {
   #ending; // Everything wrong with a recording that is over
 
   // `light` keeps no bodies, values or code: enough to notice that something happened. `room` is how many bytes of each may be kept.
-  constructor({ light = false, room = {} } = {}) {
+  // Of `hidden` sites only the places in the list remain, empty, so that the numbers of events stay the same for everybody.
+  constructor({ light = false, room = {}, hidden = [] } = {}) {
+    this.#hidden = hidden;
     this.#light = light;
     this.#room = { bodies: BODY_ROOM, values: RAW_ROOM, ...room };
     this.#engine.seen = r => this.#record(r);
@@ -96,11 +102,23 @@ export class Session {
   #add(item) {
     item.id = this.items.push(item);
     this.#changed.add(item);
+    this.#veil(item);
     return item;
   }
   #change(item, more) {
+    if (item.veiled) return;
     Object.assign(item, more);
     this.#changed.add(item);
+    this.#veil(item);
+  }
+  #isHidden(url) { return !!this.#hidden.length && covers(this.#hidden, siteOf(url)); }
+  #veil(item) {
+    if (item.veiled || !(this.#veiled.has(item.page) || this.#isHidden(item.url))) return;
+    const { id, at, kind } = item;
+    for (const key of Object.keys(item)) delete item[key];
+    Object.assign(item, { id, at, kind, name: '', own: true, veiled: true, stack: [], why: [] });
+    this.bodies.delete(id);
+    this.raws.delete(id);
   }
   #pageOf(frame, process) {
     if (frame) return this.#tops.get(frame) ?? frame;
@@ -114,13 +132,28 @@ export class Session {
     if (r.kind === 'PartBegin') this.#clock ??= f.value - r.time / 1e6;
     else if (r.kind === 'RealmBegin' && f.frame) this.#realm(r.process, f, r.time / 1e6);
     else if (r.kind === 'RingEnd') this.#gone(r.process);
+    else if (r.kind === 'AgentDid') {
+      const deed = deedOf(f.name ?? '', f.value);
+      if (deed) this.#add({ kind: 'agent', at: this.#at(r.time / 1e6), page: this.#pageOf(f.frame), ...deed, stack: [], why: [] });
+    } else if (r.kind === 'PageClosed') this.#closed(this.#pageOf(f.frame), this.#at(r.time / 1e6));
     else if (r.kind === 'ProcessGone') this.#crash(r.process, f, this.#at(r.time / 1e6));
     else if (r.kind.startsWith('Network') || r.kind === 'SocketData') this.#network(r);
   }
 
+  #closed(id, at) {
+    const page = this.pages.get(id);
+    if (page) this.pages.set(id, { ...page, closed: at });
+  }
   #realm(process, f, at) {
     const top = f.top ?? f.frame;
     this.#tops.set(f.frame, top);
+    if (f.frame === top && !f.world && /^(https?|file):/.test(f.url)) {
+      if (this.#isHidden(f.url)) {
+        this.#veiled.add(top);
+        this.pages.delete(top);
+      } else this.#veiled.delete(top);
+    }
+    if (this.#veiled.has(top)) return;
     if (isOwn(f.url)) return;
     this.#processPages.set(process, (this.#processPages.get(process) ?? new Set()).add(top));
     if (f.frame === top && /^(https?|file):/.test(f.url)) {
@@ -216,7 +249,7 @@ export class Session {
   }
   // The oldest bodies go first. The recording still has them.
   #keepBody(id, all) {
-    if (this.#light) return;
+    if (this.#light || this.items[id - 1]?.veiled) return;
     const size = all.body.length + all.upload.length + (all.messages ?? []).reduce((n, m) => n + m.bytes.length, 0);
     if (!size) return;
     this.#bodySize += size - (this.bodies.get(id)?.size ?? 0);
@@ -230,6 +263,11 @@ export class Session {
   }
 
   #keepScript(s) {
+    // It keeps its number.
+    if (this.#isHidden(s.url) || this.#veiled.has(this.#pageOf(s.frame, s.mark[0]))) {
+      this.scripts.push({ id: this.scripts.length, url: '', kind: s.kind, at: this.#at(s.time), veiled: true });
+      return this.scripts.length - 1;
+    }
     this.scripts.push({ id: this.scripts.length, url: s.url, kind: s.kind, source: this.#light ? undefined : s.source, line: s.line, column: s.column, page: this.#pageOf(s.frame, s.mark[0]), at: this.#at(s.time), maker: s.stack?.[0], ...(s.failed && { failed: true }), ...(s.world && { world: s.world }) });
     return this.scripts.length - 1;
   }
@@ -255,7 +293,7 @@ export class Session {
 
   // The oldest values go first, like bodies.
   #keepRaw(id, raw) {
-    if (this.#light || !raw) return;
+    if (this.#light || !raw || this.items[id - 1]?.veiled) return;
     const sizeOf = r => [r.value, ...(r.args ?? [])].reduce((n, v) => n + (v?.length ?? 8), 0);
     this.raws.set(id, raw);
     this.#rawSize += sizeOf(raw);

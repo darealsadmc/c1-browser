@@ -10,7 +10,7 @@ import { importRecording } from './import.js';
 import { diff, pick } from './diff.js';
 import { harness } from './verbs.js';
 import { startRepl } from './repl.js';
-import { connect, disconnect } from './connect.js';
+import { connect, connected, disconnect } from './connect.js';
 import { serveMcp } from './mcp.js';
 import { json, printable, RULE } from './untrusted.js';
 import { live } from './live.js';
@@ -77,7 +77,7 @@ const HELP = `c1 - web reverse-engineering harness
   --plain                  short sentences for a person; by default everything a page wrote is marked, so a model can tell it apart
   --data <dir>             store location (default: data beside this tool)`;
 const { values: o, positionals: [verb, ...rest] } = parseArgs({ allowPositionals: true, options: {
-  n: { type: 'string', default: '1' }, label: { type: 'string' }, manual: { type: 'boolean' }, functions: { type: 'boolean' }, show: { type: 'string' }, text: { type: 'string' }, note: { type: 'string' }, not: { type: 'boolean' }, quiet: { type: 'boolean' }, 'no-open': { type: 'boolean' }, headless: { type: 'boolean' },
+  n: { type: 'string', default: '1' }, label: { type: 'string' }, manual: { type: 'boolean' }, functions: { type: 'boolean' }, show: { type: 'string' }, text: { type: 'string' }, note: { type: 'string' }, not: { type: 'boolean' }, check: { type: 'boolean' }, quiet: { type: 'boolean' }, 'no-open': { type: 'boolean' }, headless: { type: 'boolean' },
   shields: { type: 'boolean' }, page: { type: 'string' }, against: { type: 'string' }, since: { type: 'string' }, limit: { type: 'string' }, kind: { type: 'string' }, exact: { type: 'boolean' }, plain: { type: 'boolean' }, all: { type: 'boolean' }, seconds: { type: 'string' }, runs: { type: 'string' }, ref: { type: 'string', multiple: true }, arg: { type: 'string', multiple: true }, data: { type: 'string' }, timeout: { type: 'string' } } });
 const verbs = { compare: 2, code: 1, test: 4, confirm: 1, connect: 0, disconnect: 0, browse: 0, recordings: 0, import: 1, live: 0, open: 1, blame: 1, value: 1, source: 1, scripts: 1, page: 1, sensors: 1, request: 2, body: 2, browser: 0, news: 0, follow: 1, find: 2, ask: 3, watch: 1, overview: 1, events: 1, why: 1, capture: 1, ls: 0, show: 1, cat: 1, search: 1, diff: 1, replay: 1, note: 2, notebook: 0, repl: 0, mcp: 0 };
 if (!Object.hasOwn(verbs, verb ?? '') || rest.length < verbs[verb]) { console.log(HELP); process.exit(verb ? 1 : 0); }
@@ -109,7 +109,11 @@ try {
     console.log(rest[0] ? `${n.id} [${n.kind}] ${n.updated.slice(0, 16)}  ${n.state ? `(${n.state}) ` : ''}${printable(n.text)}${n.refs.length ? `\n    ${n.refs.join(' ')}` : ''}` : `${n.target}  notes=${n.notes}`);
   if (verb === 'confirm') { const n = await harness(store).call('confirm', { id: Number(rest[0]), not: o.not }); console.log(`note ${n.id}: ${n.state}`); }
   if (verb === 'repl') await startRepl(store);
-  if (verb === 'connect') console.log(connect({ data: o.data }));
+  if (verb === 'connect' && o.check) {
+    const { ok, text } = connected();
+    console.log(text);
+    process.exitCode = ok ? 0 : 1;
+  } else if (verb === 'connect') console.log(connect({ data: o.data }));
   if (verb === 'disconnect') console.log(disconnect());
   if (verb === 'mcp') await serveMcp(store);
   const say = async (name, input) => { const result = await harness(store, { typed: !o.plain }).call(name, input); console.log(json(o.plain ? result : { about: RULE, result }, 2)); };

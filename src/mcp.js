@@ -59,7 +59,7 @@ function answerOf(result) {
 }
 
 export async function serveMcp(store, { input = process.stdin, output = process.stdout } = {}) {
-  const { verbs, call } = harness(store, { mask: process.env.C1_SECRETS !== '1', typed: true });
+  const { verbs, call, step } = harness(store, { mask: process.env.C1_SECRETS !== '1', typed: true });
   const send = (m) => output.write(`${JSON.stringify({ jsonrpc: '2.0', ...m })}\n`);
   const tools = Object.entries(verbs).map(toolOf);
   // Tells a client that asked for it how far a long task is.
@@ -71,7 +71,10 @@ export async function serveMcp(store, { input = process.stdin, output = process.
     }),
     ping: () => ({}),
     'tools/list': () => ({ tools }),
-    'tools/call': ({ name, arguments: args, _meta: meta }) => call(name, args, stepper(meta?.progressToken)).then(answerOf, (e) => ({ content: [{ type: 'text', text: json({ error: e.message }) }], isError: true })),
+    'tools/call': ({ name, arguments: args, _meta: meta }) => {
+      if (Object.hasOwn(verbs, name)) step(name, args);
+      return call(name, args, stepper(meta?.progressToken)).then(answerOf, (e) => ({ content: [{ type: 'text', text: json({ error: e.message }) }], isError: true }));
+    },
     'prompts/list': () => ({ prompts: RECIPES.map(promptOf) }),
     'prompts/get'({ name, arguments: args = {} }) {
       const recipe = recipeOf(name);

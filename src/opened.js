@@ -79,9 +79,9 @@ function readInto(session, files) {
   return session;
 }
 
-export function openRecording(store, source) {
+export function openRecording(store, source, hidden = []) {
   const { files, instance, older } = findRecording(store, source);
-  const session = readInto(new Session({ room: ROOM }), files);
+  const session = readInto(new Session({ room: ROOM, hidden }), files);
   const first = session.items.reduce((n, i) => Math.min(n, i.at), Infinity);
   const begun = instance === undefined ? first : Date.parse(store.instance(instance).started);
   return answersOf({ store, name: String(source), session, files, instance, older, begun });
@@ -112,15 +112,26 @@ function answersOf({ store, name, session, files, instance, older, begun, live }
 
 // Opening takes a second or more, and questions come in rows. `open.running` tells about the open browser without
 // failing when there is none.
-export function opener(store) {
+//
+// `hidden()` are the sites whose doings are left out.
+export function opener(store, hidden = () => []) {
   const kept = new Map();
-  const running = new Running(store, () => new Session({ room: ROOM }));
+  let without = [];
+  let running;
+  const begin = (sites) => {
+    without = sites;
+    kept.clear();
+    running = new Running(store, () => new Session({ room: ROOM, hidden: sites }));
+  };
+  begin(hidden());
   const open = (source) => {
+    const sites = hidden();
+    if (sites.join() !== without.join()) begin(sites);
     if (String(source) === LIVE) return answersOf({ store, name: LIVE, ...running.look() });
     const { files, instance } = findRecording(store, source);
     const sizes = files.map((f) => [f, fs.statSync(f).size, fs.statSync(f).mtimeMs]);
     const key = JSON.stringify([instance, sizes]);
-    const opened = kept.get(key) ?? openRecording(store, source);
+    const opened = kept.get(key) ?? openRecording(store, source, without);
     kept.delete(key);
     kept.set(key, opened);
     if (kept.size > KEPT) kept.delete(kept.keys().next().value);

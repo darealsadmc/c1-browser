@@ -22,6 +22,7 @@ function pageRow(opened, page, items) {
     events: items.length,
     requests: sends.length,
     ...(failed && { failed_requests: failed }),
+    ...(page.closed && { closed: new Date(page.closed).toISOString() }),
     ...(ended.has(page.process) && { ended: true }),
   };
 }
@@ -61,7 +62,7 @@ export function browserNow(open, { limit = 20 }) {
       pages.length,
     ),
     ...(still.length && { stops: stopsOf(opened, still, limit) }),
-    note: 'Newest page first. A recording does not tell when a tab is closed; ended means that the process of the page is gone. Private windows are not recorded.',
+    note: 'Newest page first. closed is when its tab was closed; ended means that the process of the page is gone. Private windows are not recorded.',
     gaps: gapsOf(opened),
   };
 }

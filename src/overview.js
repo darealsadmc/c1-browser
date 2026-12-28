@@ -13,6 +13,7 @@ const top = (list, n) => list.length > n ? [...list.slice(0, n), both(`${list.le
 
 export function said(i) {
   if (i.kind === 'wasm') return saidOf(i);
+  if (i.kind === 'agent') return `an agent ${i.name}${i.value ? `: ${i.value}` : ''}`;
   if (i.kind === 'pause') return `${i.over ? 'stood' : 'stands'} still at ${i.name}, because somebody asked for it (process ${i.pid})`;
   if (i.kind === 'run') return `ran ${i.count} ${i.count === 1 ? 'time' : 'times'}, ${i.ms.toFixed(1)} ms`;
   if (i.kind === 'take') return i.how?.startsWith('was') ? `${i.name} ${i.how}: ${i.value ?? '(value kept in the recording)'}` : i.how ? `${i.how} ${i.name}${i.args?.length ? `(${i.args.join(', ')})` : ''}${i.value !== undefined ? ` ${i.how === 'set' ? '' : '-> '}${i.value}` : ''}${i.count > 1 ? `, at least ${i.count} times` : ''}` : `read ${i.group}: ${i.name}`;
@@ -28,6 +29,7 @@ const aboutWasm = i => ({
 });
 const about = i => {
   if (i.kind === 'wasm') return aboutWasm(i);
+  if (i.kind === 'agent') return { did: `an agent ${i.name}`, note: 'Not the site and not the person', ...(i.value && { data: fromPage('value', { value: i.value }) }) };
   if (i.kind === 'pause') return { did: i.over ? 'stood still' : 'stands still', api: i.name, process: i.pid, note: 'Somebody asked the page to stop here' };
   const did = i.kind === 'run' ? 'ran' : i.kind === 'message' ? i.how === 'sent' ? 'sent a message' : 'received a message' : i.kind === 'send' ? 'sent a request' : i.kind === 'store' ? `cookie ${i.removes ? 'removed' : i.changed ? 'changed' : 'set'}` : i.how ?? 'read', listens = i.kind === 'take' && i.name.startsWith('listener for ');
   const data = i.kind === 'message' ? { value: i.value } : i.kind === 'send' ? { url: i.url } : i.kind === 'store' ? { name: i.name, domain: i.domain } : i.kind === 'take' ? { ...(listens && { event: i.name.slice(13) }), ...(i.args?.length && { arguments: i.args }), ...(i.value !== undefined && { value: i.value }) } : {};

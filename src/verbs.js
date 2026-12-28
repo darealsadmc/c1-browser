@@ -72,7 +72,8 @@ export function harness(store, { mask = false, typed = false } = {}) {
   });
 
   const browser = channel({ rights: () => readRights(profileOf(store)) });
-  const open = opener(store);
+  // Commands for a person leave nothing out.
+  const open = opener(store, () => (typed ? readRights(profileOf(store)).hidden : []));
   // These answer from a saved session by its number, or from any recording, also the one that is being written now.
   const RECORDING = str('Instead of a saved session: live for the C1 browser that is open now, or any other recording');
   const either = (name, fromStore, fromRecording) => ({ recording, ...o }) => {
@@ -126,7 +127,7 @@ export function harness(store, { mask = false, typed = false } = {}) {
     events: {
       about: 'List single events of a watched session in order.',
       args: ['id', 'kind', 'text'],
-      props: { id: int('Instance id'), recording: RECORDING, kind: { type: 'string', enum: ['run', 'take', 'send', 'store', 'message', 'wasm', 'pause'], description: 'run, take, send (to a server), store, message (between windows, frames and workers), wasm (calls between JavaScript and WASM), or pause (the page was asked to stop there; only in recordings that are not saved)' }, text: { ...str('Text in the event, its script or its address'), minLength: 1 }, page: int('Page number from overview'), after: int('Continue after this event', 0), limit: int('Maximum events, default 50', 1, 500) },
+      props: { id: int('Instance id'), recording: RECORDING, kind: { type: 'string', enum: ['run', 'take', 'send', 'store', 'message', 'wasm', 'pause', 'crash', 'agent'], description: 'agent (what an agent did), run, take, send (to a server), store, message (between windows, frames and workers), wasm (calls between JavaScript and WASM), or pause (the page was asked to stop there; only in recordings that are not saved)' }, text: { ...str('Text in the event, its script or its address'), minLength: 1 }, page: int('Page number from overview'), after: int('Continue after this event', 0), limit: int('Maximum events, default 50', 1, 500) },
       run: either('id', o => events(store, o), unsaved.events),
     },
     why: {
@@ -227,7 +228,8 @@ export function harness(store, { mask = false, typed = false } = {}) {
     const result = evidence && !Array.isArray(told) ? { ...told, evidence } : told;
     return mask && !CODE.has(name) ? secrets.hide(result) : result;
   };
-  return { verbs, call };
+  const step = (name, { text, code, ...input } = {}) => browser.step(name, J(input).slice(1, 160));
+  return { verbs, call, step };
 }
 
 function check({ props, need = [] }, input) {

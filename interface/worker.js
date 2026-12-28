@@ -34,7 +34,7 @@ function tell({ state, items, more }) {
   if (text !== pages) postMessage({ pages: list });
   pages = text;
   const { read, behind } = reader;
-  const news = [read, behind, state.recording, state.temporary, state.front, state.rules, JSON.stringify(state.agents)].join(' ');
+  const news = [read, behind, state.recording, state.temporary, state.front, state.rules, JSON.stringify([state.agents, state.claude])].join(' ');
   if (news !== told) postMessage({ state: { ...state, read, behind, problems: session.problems.slice(0, 50) } });
   told = news;
 }

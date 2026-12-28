@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Cdp } from './cdp.js';
 import { Control } from './control.js';
+import { covers } from './sites.js';
 
 const FILE = 'C1 agents.json';
 export const LEVELS = ['off', 'read', 'ask', 'act'];
@@ -13,10 +14,10 @@ export function readRights(profile) {
   try {
     all = JSON.parse(fs.readFileSync(path.join(profile, FILE), 'utf8'));
   } catch {
-    return { level: 'read', sites: [] }; // Nobody chose anything yet, or C1 is closed.
+    return { level: 'read', sites: [], hidden: [] }; // Nobody chose anything yet, or C1 is closed.
   }
-  const sites = Array.isArray(all.sites) ? all.sites.filter((s) => typeof s === 'string') : [];
-  return { level: LEVELS.includes(all.level) ? all.level : 'off', sites, pipe: all.pipe };
+  const names = (list) => (Array.isArray(list) ? list.filter((s) => typeof s === 'string') : []);
+  return { level: LEVELS.includes(all.level) ? all.level : 'off', sites: names(all.sites), hidden: names(all.hidden), pipe: all.pipe };
 }
 
 // What an agent may do on a site. On "ask" that is where the person already is or what they allowed by name. A page that talks an agent into
@@ -26,25 +27,41 @@ export function rightsOf(read) {
   return {
     opened: (host) => host && visited.add(host),
     may(host, what) {
-      const { level, sites } = read();
+      const { level, sites, hidden } = read();
+      if (covers(hidden ?? [], host)) throw new Error(`Not allowed: the person has hidden ${host} from agents`);
       if (level === 'act') return;
       if (level !== 'ask') throw new Error('C1 does not allow agents to control it. The person can change that in C1 under Agents');
-      if (visited.has(host) || sites.includes(host)) return;
+      if (visited.has(host) || covers(sites, host)) return;
       throw new Error(`Not allowed: ${what} on ${host || 'this page'}. Ask the person to allow this site in C1 under Agents, or to open it`);
     },
   };
 }
 
-// Connects when it is first needed and again after C1 was closed.
+// Connects when it is first needed and again after C1 was closed or the rights changed.
 export function channel({ rights, connect = (r) => Cdp.overPipe(r.pipe) } = {}) {
+  let line = null; // A promise of the connection
   let control = null;
-  return async () => {
-    const now = rights();
-    if (now.level === 'off' || now.level === 'read') rightsOf(rights).may('', 'control');
-    if (control) return control;
-    const cdp = await connect(now);
-    control = new Control(cdp, rightsOf(rights));
-    cdp.closed.then(() => { control = null; });
+  const linked = () => {
+    line ??= connect(rights()).then((cdp) => {
+      cdp.closed.then(() => { line = control = null; });
+      return cdp;
+    }, (e) => {
+      line = null;
+      throw e;
+    });
+    return line;
+  };
+  const open = async () => {
+    const { level } = rights();
+    if (level === 'off' || level === 'read') rightsOf(rights).may('', 'control');
+    const cdp = await linked();
+    control ??= new Control(cdp, rightsOf(rights));
     return control;
   };
+  // Tells the browser what the agent is looking at, so that the person can follow along. Never in the way of the work itself.
+  open.step = (tool, note) => {
+    if (!rights().pipe) return;
+    linked().then((cdp) => cdp.send('C1.order', { order: `step/${JSON.stringify({ tool, note })}` })).catch(() => {});
+  };
+  return open;
 }
