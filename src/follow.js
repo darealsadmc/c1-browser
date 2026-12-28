@@ -1,6 +1,7 @@
 // Where the things a page read went, what a request holds and what packed it, and what is new since the last visit: the
 // answers of the C1 page (flows.js and visits.js), in words for the command line and for agents.
 import { by, line, place } from './overview.js';
+import { LIVE } from './running.js';
 import { both } from './untrusted.js';
 import { compare, MOST_NAMES, Visits } from './visits.js';
 
@@ -33,18 +34,18 @@ export const itemLine = (opened, item, more) =>
 // What a reader has to know before trusting that something is missing.
 export function gapsOf(opened) {
   const { problems, dropped } = opened.session;
-  const gaps = problems.slice(0, SHOWN).map((detail) => ({ what: 'recording', detail }));
+  const gaps = (opened.live?.gaps ?? []).map((detail) => ({ what: 'recording', detail }));
+  gaps.push(...problems.slice(0, SHOWN).map((detail) => ({ what: 'recording', detail })));
   if (problems.length > SHOWN) gaps.push({ what: 'recording', detail: `${problems.length - SHOWN} more problems` });
   if (dropped.values) gaps.push({ what: 'memory', detail: `${dropped.values} old values had to make room` });
   if (dropped.bodies) gaps.push({ what: 'memory', detail: `${dropped.bodies} old request bodies had to make room` });
   return gaps;
 }
 export function heading(opened) {
-  const { instance, older } = opened;
+  const { instance, older, live } = opened;
+  if (live) return { recording: LIVE, about: 'The browser that is open now. Its event numbers count until it closes.' };
   return {
-    ...(instance === undefined
-      ? { about: 'Event numbers only count inside this recording. Import it to use them with why, value and source.' }
-      : { instance }),
+    ...(instance === undefined ? { about: 'Event numbers only count inside this recording.' } : { instance }),
     ...(older?.length && { note: `The folder has ${older.length} older recordings; this is the newest` }),
   };
 }
@@ -80,6 +81,7 @@ function holeOfCall({ args, memory, cut }) {
 function holesOf(opened, item) {
   const { raws, bodies } = opened.session;
   if (item.kind === 'send') {
+    if (!item.done) return 'The request has not ended yet, so what it holds is not compared; ask again';
     if (item.unfinished) return 'The request had not ended when the recording did, so its body can be cut';
     if (item.sentCut) return 'Part of what was sent was lost, so more can be in it';
     return item.sent && !bodies.has(item.id) ? 'What was sent is no longer in memory' : undefined;

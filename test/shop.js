@@ -27,6 +27,10 @@ export class Site {
     this.#recording.add(kind, fields, where);
     return this;
   }
+  wait(ms) {
+    this.#recording.wait(ms);
+    return this;
+  }
   // Returns a way to say "on this line of the script". Every line is a function of its own.
   script(url, source, fields = {}) {
     const script = ++this.#scripts;

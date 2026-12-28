@@ -5,7 +5,8 @@ import { followAll, followEvent } from './follow.js';
 import { GROUPS } from './occurrences.js';
 import { opener } from './opened.js';
 
-const WHERE = 'Number of a watched session, name of a browsing recording, or path of a .c1rec file or a folder of them';
+const WHERE =
+  'live for the C1 browser that is open now, the number of a watched session, the name of a browsing recording, or the path of a .c1rec file or a folder of them';
 
 export function recordingVerbs(store, { str, int, flag, secret }) {
   const open = opener(store);

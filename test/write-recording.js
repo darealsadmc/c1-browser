@@ -74,6 +74,11 @@ export class Recording {
     return this;
   }
 
+  // Nothing happens for a while.
+  wait(ms) {
+    this.#ms += ms;
+  }
+
   get bytes() {
     return Buffer.concat(this.#parts);
   }

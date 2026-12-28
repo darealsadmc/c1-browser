@@ -56,7 +56,8 @@ const HELP = `c1 - web reverse-engineering harness
   repl                     interactive console: capture(url, 20), diff(a, b), replay(id)
   mcp                      serve the same verbs to a model over stdio
 
-  <recording> is the number of a saved session, a name from "recordings", or a path to a .c1rec file or a folder of them.
+  <recording> is "live" for the C1 browser that is open now, the number of a saved session, a name from "recordings", or a
+  path to a .c1rec file or a folder of them. C1_PROFILE names the profile of the open browser, if it is not data\profile.
 
   --plain                  short sentences for a person; by default everything a page wrote is marked, so a model can tell it apart
   --data <dir>             store location (default: data beside this tool)`;

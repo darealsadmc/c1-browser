@@ -28,6 +28,8 @@ const isOwn = url => /^(chrome|devtools|brave):/.test(url ?? '');
 export class Session {
   items = [];
   pages = new Map(); // By frame number of the outermost frame
+  visits = []; // Every document that was opened in a tab: { page, url, since, process }
+  ended = new Set(); // Page processes that are gone
   scripts = [];
   bodies = new Map(); // By item id
   raws = new Map(); // What was read, whole, by item id
@@ -84,6 +86,8 @@ export class Session {
     return this.feed(new Uint8Array(0));
   }
 
+  // The date of a moment on the recorder's clock, once a record has told it.
+  dateAt(ms) { return this.#clock === null ? undefined : this.#at(ms); }
   #at(ms) { return Math.round((ms + (this.#clock ?? 0)) * 10) / 10; }
   #add(item) {
     item.id = this.items.push(item);
@@ -117,6 +121,7 @@ export class Session {
     if (f.frame === top && /^(https?|file):/.test(f.url)) {
       // Isolated worlds of extensions come later and are not a new visit.
       const known = this.pages.get(top);
+      if (!f.world) this.visits.push({ page: top, url: f.url, since: this.#at(at), process });
       this.pages.set(top, { id: top, url: f.url, process, since: f.world && known ? known.since : this.#at(at) });
     }
     // The document of a frame is asked for before the frame can say anything.
@@ -270,6 +275,7 @@ export class Session {
     }));
   }
   #gone(process) {
+    this.ended.add(process);
     for (const [key, item] of this.#pauses) {
       if (item.pid !== process) continue;
       this.#pauses.delete(key);
