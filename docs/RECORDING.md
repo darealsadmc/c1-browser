@@ -31,6 +31,7 @@ What the C++ hooks write and every tool reads. Defined in `engine/record_format.
 | Group | Kinds |
 |---|---|
 | Structure | StreamBegin, StreamEnd, RealmBegin, RealmEnd, BlobPart, RingEnd (written by the browser process: the page process is gone, and this many records were lost), ProcessGone (also by the browser process, only when a page process ended unplanned: `Result` is Chromium's termination status, `Value` the exit code) |
+| Agents | AgentDid (what an agent did: `Name`, `Value` its details as JSON, `Frame` the outermost frame of the tab, if there is one), PageClosed (`Frame`: the outermost frame of a tab that was closed). Written by the browser process, see [AGENTS.md](AGENTS.md) |
 | Messages | MessageSend, MessageReceive |
 | Test program | ClockRead, RandomRead, HostRead: only the small V8 program in `engine/v8` writes these. The browser writes Answers |
 | Cause | Cause, Run (see below). TaskSchedule, TaskBegin and TaskEnd are reserved for replay and not written |
