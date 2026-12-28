@@ -18,10 +18,11 @@ void C1TellBuiltinNumber(Isolate* isolate, const char* name, double value, bool 
 
 inline bool C1WatchingBuiltins() { return V8_UNLIKELY(g_c1_builtin_hook.load(std::memory_order_relaxed)); }
 
-// Time zone and language, as V8's own names for the functions that show them.
+// Time zone and language, as V8's own names for the functions that show them. And JSON.stringify: what a page sends is often still readable
+// there for the last time.
 constexpr bool C1Reveals(std::string_view name) {
   return name.find("PrototypeResolvedOptions") != name.npos || name.starts_with("DatePrototypeToLocale") || name == "DatePrototypeToString" ||
-         name == "DatePrototypeToTimeString" || name == "DateTimeFormatInternalFormat" || name == "IntlSupportedValuesOf";
+         name == "DatePrototypeToTimeString" || name == "DateTimeFormatInternalFormat" || name == "IntlSupportedValuesOf" || name == "JsonStringify";
 }
 }  // namespace v8::internal
 

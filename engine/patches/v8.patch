@@ -220,6 +220,247 @@ index 00efa7ab..1dda04b8 100644
  #include "src/logging/counters.h"
  #include "src/objects/elements.h"
  #include "src/objects/intl-objects.h"
+diff --git a/src/builtins/builtins-json.cc b/src/builtins/builtins-json.cc
+index 1ed282fb..12c4be80 100644
+--- a/src/builtins/builtins-json.cc
++++ b/src/builtins/builtins-json.cc
+@@ -10,6 +10,8 @@
+ #include "src/objects/js-raw-json.h"
+ #include "src/objects/objects-inl.h"
+ 
++#include "src/api/c1-builtin-hook.h"  // Redefines BUILTIN
++
+ namespace v8 {
+ namespace internal {
+ 
+diff --git a/src/builtins/js-to-wasm.tq b/src/builtins/js-to-wasm.tq
+index fb4ab5de..7f69ebad 100644
+--- a/src/builtins/js-to-wasm.tq
++++ b/src/builtins/js-to-wasm.tq
+@@ -13,7 +13,21 @@ extern runtime WasmAllocateSuspender(Context): JSAny;
+ extern runtime ClearWasmSuspenderResumeField(Context, JSAny): JSAny;
+ }  // namespace runtime
+ 
++// C1: with more arguments, these tell the recorder about a call. The first
++// time says whether the second is wanted. See src/api/c1-wasm-calls.h.
++namespace runtime_c1 {
++extern runtime TierUpJSToWasmWrapper(
++    Context, WasmExportedFunctionData, Smi, Smi, Object): JSAny;
++extern runtime TierUpWasmToJSWrapper(
++    Context, WasmImportData, Smi, Smi, Object): JSAny;
++}  // namespace runtime_c1
++
+ namespace wasm {
++macro C1Frame(): Smi {
++  const frame: RawPtr = LoadFramePointer();
++  return BitcastWordToTaggedSigned(Convert<intptr>(frame));
++}
++
+ extern builtin JSToWasmWrapperAsm(
+     RawPtr<intptr>, WasmImportData|WasmTrustedInstanceData, JSAny): JSAny;
+ extern builtin WasmReturnPromiseOnSuspendAsm(
+@@ -515,13 +529,16 @@ macro JSToWasmWrapperHelper(
+   // Trigger a wrapper tier-up when this function got called often enough.
+   const switchStack =
+       promise == Promise::kPromise || promise == Promise::kStressSwitch;
++  let budget: Smi = UnsafeCast<Smi>(functionData.wrapper_budget.value);
++  const c1Recorded = budget < 0;
+   if constexpr (!switchStack) {
+-    let budget: Smi = UnsafeCast<Smi>(functionData.wrapper_budget.value);
+-    dcheck(budget > 0);
+-    budget -= 1;
+-    functionData.wrapper_budget.value = budget;
+-    if (budget == 0) {
+-      runtime::TierUpJSToWasmWrapper(kNoContext, functionData);
++    if (!c1Recorded) {
++      dcheck(budget > 0);
++      budget -= 1;
++      functionData.wrapper_budget.value = budget;
++      if (budget == 0) {
++        runtime::TierUpJSToWasmWrapper(kNoContext, functionData);
++      }
+     }
+   }
+ 
+@@ -777,6 +794,14 @@ macro JSToWasmWrapperHelper(
+       runtime::ClearWasmSuspenderResumeField(context, suspender);
+     }
+   }
++  let c1TellEnd: bool = false;
++  if (c1Recorded) deferred {
++      const params: RawPtr = paramBuffer.GCUnsafeRawPtr();
++      c1TellEnd = runtime_c1::TierUpJSToWasmWrapper(
++                      context, functionData, C1Frame(),
++                      BitcastWordToTaggedSigned(Convert<intptr>(params)),
++                      convertedTagged) == True;
++    }
+   // TODO(ahaas): Ideally we would enter a `DisallowGarbageCollection` scope
+   // here and leave it in the assembly builtin just before we call to wasm.
+   if (hasRefParam) {
+@@ -833,6 +858,10 @@ macro JSToWasmWrapperHelper(
+   } else {
+     unreachable;
+   }
++  if (c1TellEnd) deferred {
++      runtime_c1::TierUpJSToWasmWrapper(
++          context, functionData, C1Frame(), 0, result);
++    }
+   return result;
+ }
+ 
+diff --git a/src/builtins/wasm-to-js.tq b/src/builtins/wasm-to-js.tq
+index c1938e93..308ee1dd 100644
+--- a/src/builtins/wasm-to-js.tq
++++ b/src/builtins/wasm-to-js.tq
+@@ -69,11 +69,14 @@ transitioning macro WasmToJSWrapper(data: WasmImportData): WasmToJSResult {
+ 
+   // Trigger a wrapper tier-up when this function got called often enough.
+   let budget: Smi = UnsafeCast<Smi>(data.wrapper_budget.value);
+-  dcheck(budget > 0);
+-  budget -= 1;
+-  data.wrapper_budget.value = budget;
+-  if (budget == 0) {
+-    runtime::TierUpWasmToJSWrapper(kNoContext, data);
++  const c1Recorded = budget < 0;
++  if (!c1Recorded) {
++    dcheck(budget > 0);
++    budget -= 1;
++    data.wrapper_budget.value = budget;
++    if (budget == 0) {
++      runtime::TierUpWasmToJSWrapper(kNoContext, data);
++    }
+   }
+ 
+   const returnCount = *torque_internal::unsafe::NewOffHeapReference(
+@@ -190,9 +193,19 @@ transitioning macro WasmToJSWrapper(data: WasmImportData): WasmToJSResult {
+   // scanned anymore.
+   *GetRefAt<intptr>(sigSlot, 0) = 0;
+ 
++  let c1TellEnd: bool = false;
++  if (c1Recorded) deferred {
++      c1TellEnd = runtime_c1::TierUpWasmToJSWrapper(
++                      context, data, C1Frame(), 1, outParams) == True;
++    }
++
+   const result = CallVarargs(
+       context, target, 0, Convert<int32>(numStackParams), outParams);
+ 
++  if (c1TellEnd) deferred {
++      runtime_c1::TierUpWasmToJSWrapper(context, data, C1Frame(), 0, result);
++    }
++
+   let resultFixedArray: FixedArray;
+   if (returnCount > 1) {
+     resultFixedArray =
+diff --git a/src/compiler/js-call-reducer.cc b/src/compiler/js-call-reducer.cc
+index 2769d862..20f415ab 100644
+--- a/src/compiler/js-call-reducer.cc
++++ b/src/compiler/js-call-reducer.cc
+@@ -8,6 +8,7 @@
+ #include <optional>
+ 
+ #include "src/api/api.h"
++#include "src/api/c1-builtin-hook.h"
+ #include "src/base/container-utils.h"
+ #include "src/base/small-vector.h"
+ #include "src/builtins/builtins-promise.h"
+@@ -9699,6 +9700,8 @@ Reduction JSCallReducer::ReduceDatePrototypeGetField(Node* node,
+ 
+ // ES6 section 20.3.3.1 Date.now ( )
+ Reduction JSCallReducer::ReduceDateNow(Node* node) {
++  // C1: optimised code would read the clock without the recorder seeing it.
++  if (C1WatchingBuiltins()) return NoChange();
+   Node* effect = NodeProperties::GetEffectInput(node);
+   Node* control = NodeProperties::GetControlInput(node);
+   Node* value = effect =
+diff --git a/src/debug/debug-stack-trace-iterator.cc b/src/debug/debug-stack-trace-iterator.cc
+index dc3ddac1..28e2c667 100644
+--- a/src/debug/debug-stack-trace-iterator.cc
++++ b/src/debug/debug-stack-trace-iterator.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "src/debug/debug-stack-trace-iterator.h"
+ 
++#include "brave/v8/include/v8-c1-locals.h"
++#include "include/v8-exception.h"
+ #include "include/v8-function.h"
+ #include "src/api/api-inl.h"
+ #include "src/debug/debug-evaluate.h"
+@@ -284,4 +286,74 @@ void DebugStackTraceIterator::PrepareRestart() {
+ }
+ 
+ }  // namespace internal
++
++namespace c1 {
++namespace {
++
++const char* ScopeName(debug::ScopeIterator::ScopeType type) {
++  using Scope = debug::ScopeIterator;
++  switch (type) {
++    case Scope::ScopeTypeLocal:
++      return "local";
++    case Scope::ScopeTypeBlock:
++      return "block";
++    case Scope::ScopeTypeCatch:
++      return "catch";
++    case Scope::ScopeTypeClosure:
++      return "closure";
++    case Scope::ScopeTypeModule:
++      return "module";
++    default:
++      return nullptr;  // Globals, and `with` objects, which can run script.
++  }
++}
++
++void VisitFrame(Isolate* isolate, i::FrameInspector* inspector, int frame,
++                LocalVisitor visit, void* data) {
++  Local<Context> context = isolate->GetCurrentContext();
++  Local<String> function = Utils::ToLocal(inspector->GetFunctionName());
++  i::DebugScopeIterator scopes(reinterpret_cast<i::Isolate*>(isolate),
++                               inspector);
++  for (; !scopes.Done(); scopes.Advance()) {
++    const char* scope = ScopeName(scopes.GetType());
++    if (!scope) continue;
++    Local<Object> all = scopes.GetObject();
++    Local<Array> names;
++    if (all.IsEmpty() || !all->GetOwnPropertyNames(context).ToLocal(&names)) {
++      continue;
++    }
++    for (uint32_t n = 0; n < names->Length(); n++) {
++      Local<Value> name, value;
++      if (names->Get(context, n).ToLocal(&name) && name->IsString() &&
++          all->GetRealNamedProperty(context, name.As<String>())
++              .ToLocal(&value)) {
++        visit(data, {frame, function, scope, name.As<String>(), value});
++      }
++    }
++  }
++}
++
++}  // namespace
++
++void VisitLocals(Isolate* v8_isolate, int frames, LocalVisitor visit,
++                 void* data) {
++  i::Isolate* isolate = reinterpret_cast<i::Isolate*>(v8_isolate);
++  HandleScope handles(v8_isolate);
++  TryCatch quiet(v8_isolate);
++  int frame = 0;
++  for (i::DebuggableStackFrameIterator it(isolate); !it.done(); it.Advance()) {
++    if (!it.is_javascript()) continue;
++    // Optimised code can hold several functions in one frame.
++    for (int n = it.FrameFunctionCount() - 1; n >= 0; n--) {
++      if (frame == frames) return;
++      if (!i::FrameSummary::Get(it.frame(), n).is_subject_to_debugging()) {
++        continue;
++      }
++      i::FrameInspector inspector(it.frame(), n, isolate);
++      VisitFrame(v8_isolate, &inspector, frame++, visit, data);
++    }
++  }
++}
++
++}  // namespace c1
+ }  // namespace v8
 diff --git a/src/debug/debug.cc b/src/debug/debug.cc
 index a9ae6985..4d7923bf 100644
 --- a/src/debug/debug.cc
@@ -240,6 +481,49 @@ index a9ae6985..4d7923bf 100644
    ProcessCompileEvent(false, script);
  }
  
+diff --git a/src/execution/isolate.cc b/src/execution/isolate.cc
+index 7067971e..d92a7ba8 100644
+--- a/src/execution/isolate.cc
++++ b/src/execution/isolate.cc
+@@ -26,6 +26,7 @@
+ #include "include/v8-template.h"
+ #include "src/api/api-arguments-inl.h"
+ #include "src/api/api-inl.h"
++#include "src/api/c1-wasm-hook.h"
+ #include "src/ast/ast-value-factory.h"
+ #include "src/ast/scopes.h"
+ #include "src/base/iterator.h"
+@@ -3042,6 +3043,9 @@ Tagged<Object> Isolate::UnwindAndFindHandler() {
+     DCHECK(!iter.done());
+ 
+     StackFrame* frame = iter.frame();
++#if V8_ENABLE_WEBASSEMBLY
++    C1FrameLeft(this, frame->fp());
++#endif
+ 
+     // The debugger implements the "restart frame" feature by throwing a
+     // terminate exception. Check and if we need to restart `frame`,
+diff --git a/src/heap/factory.cc b/src/heap/factory.cc
+index 4c8f1e52..5c67a56a 100644
+--- a/src/heap/factory.cc
++++ b/src/heap/factory.cc
+@@ -11,6 +11,7 @@
+ #include <string>
+ #include <utility>  // For move
+ 
++#include "src/api/c1-wasm-hook.h"
+ #include "src/ast/ast-source-ranges.h"
+ #include "src/base/bits.h"
+ #include "src/base/strong-alias.h"
+@@ -2114,7 +2115,7 @@ DirectHandle<WasmImportData> Factory::NewWasmImportData(
+     MaybeDirectHandle<WasmTrustedInstanceData> importing_instance_data,
+     const wasm::CanonicalSig* sig) {
+   DirectHandle<Cell> wrapper_budget_cell =
+-      NewCell(Smi::FromInt(v8_flags.wasm_wrapper_tiering_budget));
++      NewCell(Smi::FromInt(C1WrapperBudget(v8_flags.wasm_wrapper_tiering_budget)));
+   Tagged<Map> map = *wasm_import_data_map();
+   auto result = TrustedCast<WasmImportData>(AllocateRawWithImmortalMap(
+       map->instance_size(), AllocationType::kTrusted, map));
 diff --git a/src/objects/js-objects.cc b/src/objects/js-objects.cc
 index 456606d2..d7f41497 100644
 --- a/src/objects/js-objects.cc
@@ -312,3 +596,114 @@ index 5a4277e3..2e2c1ef9 100644
    DCHECK_EQ(0, args.length());
    return *isolate->factory()->NewNumberFromInt64(
        JSDate::CurrentTimeValue(isolate));
+diff --git a/src/runtime/runtime-wasm.cc b/src/runtime/runtime-wasm.cc
+index 867fe75f..64f8bc56 100644
+--- a/src/runtime/runtime-wasm.cc
++++ b/src/runtime/runtime-wasm.cc
+@@ -4,6 +4,7 @@
+ 
+ #include <optional>
+ 
++#include "src/api/c1-wasm-calls.h"
+ #include "src/base/bits.h"
+ #include "src/base/unique-array.h"
+ #include "src/builtins/builtins-inl.h"
+@@ -503,6 +504,7 @@ void ReplaceJSToWasmWrapper(
+ }  // namespace
+ 
+ RUNTIME_FUNCTION(Runtime_TierUpJSToWasmWrapper) {
++  if (args.length() != 1) return C1JSToWasmCall(isolate, args);
+   DCHECK_EQ(1, args.length());
+ 
+   // Avoid allocating a HandleScope and handles on the fast path.
+@@ -572,6 +574,7 @@ RUNTIME_FUNCTION(Runtime_IsWasmExternalFunction) {
+ }
+ 
+ RUNTIME_FUNCTION(Runtime_TierUpWasmToJSWrapper) {
++  if (args.length() != 1) return C1WasmToJSCall(isolate, args);
+   HandleScope scope(isolate);
+   DCHECK_EQ(1, args.length());
+   DirectHandle<WasmImportData> import_data(
+diff --git a/src/wasm/module-instantiate.cc b/src/wasm/module-instantiate.cc
+index f0a4e021..85ef29a4 100644
+--- a/src/wasm/module-instantiate.cc
++++ b/src/wasm/module-instantiate.cc
+@@ -9,6 +9,7 @@
+ 
+ #include <optional>
+ 
++#include "src/api/c1-wasm-hook.h"
+ #include "src/codegen/compiler.h"
+ #include "src/compiler/fast-api-calls.h"
+ #include "src/compiler/wasm-compiler.h"
+@@ -840,6 +841,8 @@ ImportCallKind ResolvedWasmImport::ComputeKind(
+   if (well_known_status_ == WellKnownImport::kLinkError) {
+     return ImportCallKind::kLinkError;
+   }
++  // C1: compiled code would do these itself, without a call that can be recorded.
++  if (C1WatchingWasm()) well_known_status_ = WellKnownImport::kGeneric;
+   // TODO(jkummerow): It would be nice to return {kJSFunction} here
+   // whenever {well_known_status_ != kGeneric}, so that the generic wrapper
+   // can be used instead of a compiled wrapper; but that requires adding
+diff --git a/src/wasm/wasm-import-wrapper-cache.cc b/src/wasm/wasm-import-wrapper-cache.cc
+index f3c85dad..ae48420c 100644
+--- a/src/wasm/wasm-import-wrapper-cache.cc
++++ b/src/wasm/wasm-import-wrapper-cache.cc
+@@ -6,6 +6,7 @@
+ 
+ #include <vector>
+ 
++#include "src/api/c1-wasm-hook.h"
+ #include "src/codegen/assembler-inl.h"
+ #include "src/codegen/flush-instruction-cache.h"
+ #include "src/common/code-memory-access-inl.h"
+@@ -46,7 +47,8 @@ WasmWrapperHandle::~WasmWrapperHandle() {
+ 
+ std::optional<Builtin> WasmImportWrapperCache::BuiltinForWrapper(
+     const CacheKey& key) {
+-  if (key.kind != ImportCallKind::kJSFunction) return {};
++  const bool c1_recorded = C1WatchingWasm() && key.kind == ImportCallKind::kUseCallBuiltin;
++  if (key.kind != ImportCallKind::kJSFunction && !c1_recorded) return {};
+ 
+   if (!IsJSCompatibleSignature(key.sig)) {
+     return Builtin::kWasmToJsWrapperInvalidSig;
+diff --git a/src/wasm/wasm-objects.cc b/src/wasm/wasm-objects.cc
+index ce27abf5..48ad6ce1 100644
+--- a/src/wasm/wasm-objects.cc
++++ b/src/wasm/wasm-objects.cc
+@@ -16,6 +16,7 @@
+ #include <bit>
+ #include <optional>
+ 
++#include "src/api/c1-wasm-hook.h"
+ #include "src/base/iterator.h"
+ #include "src/base/unique-array.h"
+ #include "src/base/vector.h"
+@@ -1286,6 +1287,7 @@ void ImportedFunctionEntry::SetWasmToWrapper(
+   DirectHandle<WasmImportData> import_data =
+       isolate->factory()->NewWasmImportData(callable, suspend,
+                                             importing_instance_data_, sig);
++  if (C1WatchingWasm()) import_data->set_bit_field(C1ImportNumber::update(import_data->bit_field(), index_));
+ 
+   DisallowGarbageCollection no_gc;
+   Tagged<WasmDispatchTableForImports> dispatch_table =
+@@ -2751,7 +2753,9 @@ void DecodeI64ExceptionValue(DirectHandle<FixedArray> encoded_values,
+ bool UseGenericWasmToJSWrapper(wasm::ImportCallKind kind,
+                                const wasm::CanonicalSig* sig,
+                                wasm::Suspend suspend) {
+-  if (kind != wasm::ImportCallKind::kJSFunction) {
++  // C1: the shared wrapper can call anything, not only plain functions. It is only slower.
++  const bool c1_recorded = C1WatchingWasm() && kind == wasm::ImportCallKind::kUseCallBuiltin;
++  if (kind != wasm::ImportCallKind::kJSFunction && !c1_recorded) {
+     return false;
+   }
+   DCHECK(wasm::IsJSCompatibleSignature(sig));
+@@ -2909,7 +2913,7 @@ DirectHandle<JSFunction> CreateJSFunctionForWasmWrapper(
+   DirectHandle<WasmExportedFunctionData> function_data =
+       factory->NewWasmExportedFunctionData(
+           instance_data, func_ref, internal_function,
+-          v8_flags.wasm_wrapper_tiering_budget, promise);
++          C1WrapperBudget(v8_flags.wasm_wrapper_tiering_budget), promise);
+ 
+ #if V8_ENABLE_DRUMBRAKE
+   if (v8_flags.wasm_jitless) {

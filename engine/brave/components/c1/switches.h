@@ -7,10 +7,16 @@ namespace c1 {
 
 // Browser process: the file to write. Page processes get it with no value, so they never learn the path.
 inline constexpr char kRecordSwitch[] = "c1-record";
+// Browser process: record nothing. Without any of these switches C1 records into a folder of its profile and removes that on closing.
+inline constexpr char kNoRecordSwitch[] = "c1-no-record";
 // Browser process: a folder. Everything is recorded into numbered parts; the oldest are removed when all of them are too large.
 inline constexpr char kRecordFolderSwitch[] = "c1-record-folder";
 inline constexpr char kPartMegabytesSwitch[] = "c1-record-part-mb";
 inline constexpr char kKeepMegabytesSwitch[] = "c1-record-keep-mb";
+// Browser process: where the files of chrome://c1 are, when that is not the folder "c1-interface" beside the program.
+inline constexpr char kInterfaceFolderSwitch[] = "c1-interface";
+// Browser process: also record private windows, which are left out otherwise.
+inline constexpr char kRecordPrivateSwitch[] = "c1-record-private";
 inline constexpr uint64_t kRingCapacity = 16 << 20;
 
 }  // namespace c1

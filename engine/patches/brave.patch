@@ -1,27 +1,131 @@
 diff --git a/browser/brave_browser_main_extra_parts.cc b/browser/brave_browser_main_extra_parts.cc
-index 29c83f5f3e..c727ec65a4 100644
+index 29c83f5f3e..8121a2863b 100644
 --- a/browser/brave_browser_main_extra_parts.cc
 +++ b/browser/brave_browser_main_extra_parts.cc
-@@ -7,6 +7,7 @@
+@@ -5,14 +5,22 @@
  
+ #include "brave/browser/brave_browser_main_extra_parts.h"
+ 
++#include <string>
++
++#include "base/functional/bind.h"
  #include "base/metrics/histogram_macros.h"
  #include "brave/browser/brave_browser_process_impl.h"
++#include "brave/browser/c1/interface.h"
 +#include "brave/browser/c1/recording.h"
++#include "brave/browser/ui/c1/watcher.h"
  #include "brave/browser/misc_metrics/process_misc_metrics.h"
  #include "brave/browser/misc_metrics/uptime_monitor_impl.h"
  #include "brave/components/brave_shields/core/browser/brave_shields_p3a.h"
-@@ -98,6 +99,9 @@ void BraveBrowserMainExtraParts::PreMainMessageLoopRun() {
+ #include "brave/components/p3a/p3a_service.h"
+ #include "components/metrics/metrics_pref_names.h"
+ #include "components/prefs/pref_service.h"
++#include "content/public/browser/render_frame_host.h"
++#include "content/public/browser/web_contents.h"
+ #include "services/network/public/cpp/shared_url_loader_factory.h"
+ 
+ #if !BUILDFLAG(IS_ANDROID)
+@@ -20,6 +28,10 @@
+ #include "brave/browser/p3a/p3a_core_metrics.h"
+ #include "brave/browser/ui/webui/new_tab_page/brave_new_tab_message_handler.h"
+ #include "chrome/browser/first_run/first_run.h"
++#include "chrome/browser/profiles/profile_manager.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
++#include "components/tabs/public/tab_interface.h"
+ #endif  // !BUILDFLAG(IS_ANDROID)
+ 
+ #if BUILDFLAG(ENABLE_BRAVE_ADS)
+@@ -54,6 +66,26 @@ void RecordInitialP3AValues() {
+                         crash_reports_enabled);
+ }
+ 
++// Names the page C1's sidebar is about.
++std::string PageInFront() {
++#if !BUILDFLAG(IS_ANDROID)
++  BrowserWindowInterface* browser =
++      GetLastActiveBrowserWindowInterfaceWithAnyProfile();
++  tabs::TabInterface* tab = browser ? browser->GetActiveTabInterface() : nullptr;
++  if (tab && tab->GetContents() &&
++      !c1::Recording::May(tab->GetContents()->GetBrowserContext())) {
++    return "private";
++  }
++  if (tab && tab->GetContents()) {
++    return tab->GetContents()
++        ->GetPrimaryMainFrame()
++        ->GetDevToolsFrameToken()
++        .ToString();
++  }
++#endif
++  return std::string();
++}
++
+ }  // namespace
+ 
+ BraveBrowserMainExtraParts::BraveBrowserMainExtraParts() = default;
+@@ -61,6 +93,21 @@ BraveBrowserMainExtraParts::BraveBrowserMainExtraParts() = default;
+ BraveBrowserMainExtraParts::~BraveBrowserMainExtraParts() = default;
+ 
+ void BraveBrowserMainExtraParts::PreProfileInit() {
++  c1::Surroundings surroundings;
++  surroundings.front = base::BindRepeating(&PageInFront);
++  surroundings.rules_changed =
++      base::BindRepeating([](content::BrowserContext* context) {
++#if !BUILDFLAG(IS_ANDROID)
++        c1::Watcher::Get().Update(context);
++#endif
++      });
++  surroundings.notify = base::BindRepeating(
++      [](content::BrowserContext* context, const std::string& text) {
++#if !BUILDFLAG(IS_ANDROID)
++        c1::Watcher::Notify(context, text);
++#endif
++      });
++  c1::RegisterInterface(std::move(surroundings));
+   // Early initialize referrals
+   g_brave_browser_process->brave_referrals_service();
+ 
+@@ -75,7 +122,18 @@ void BraveBrowserMainExtraParts::PreProfileInit() {
+ #endif
+ }
+ 
++void BraveBrowserMainExtraParts::PostMainMessageLoopRun() {
++#if !BUILDFLAG(IS_ANDROID)
++  c1::Watcher::Get().Stop();
++#endif
++}
++
+ void BraveBrowserMainExtraParts::PostBrowserStart() {
++#if !BUILDFLAG(IS_ANDROID)
++  if (Profile* profile = ProfileManager::GetLastUsedProfileIfLoaded()) {
++    c1::Watcher::Get().Update(profile);
++  }
++#endif
+   g_brave_browser_process->StartBraveServices();
+ }
+ 
+@@ -98,6 +156,7 @@ void BraveBrowserMainExtraParts::PreMainMessageLoopRun() {
  }
  
  void BraveBrowserMainExtraParts::PostDestroyThreads() {
-+  if (c1::Recording* recording = c1::Recording::Get()) {
-+    recording->Finish();
-+  }
++  c1::Recording::Finish();
  #if !BUILDFLAG(IS_ANDROID)
    // Based on chrome/browser/metrics/chrome_browser_main_extra_parts_metrics.cc
    // The instance needs to delete itself as it uses BrowserCollection observer
+diff --git a/browser/brave_browser_main_extra_parts.h b/browser/brave_browser_main_extra_parts.h
+index b4555c64f1..c049b61d4f 100644
+--- a/browser/brave_browser_main_extra_parts.h
++++ b/browser/brave_browser_main_extra_parts.h
+@@ -22,6 +22,7 @@ class BraveBrowserMainExtraParts : public ChromeBrowserMainExtraParts {
+   void PostBrowserStart() override;
+   void PreMainMessageLoopRun() override;
+   void PreProfileInit() override;
++  void PostMainMessageLoopRun() override;
+   void PostDestroyThreads() override;
+ };
+ 
 diff --git a/browser/brave_content_browser_client.cc b/browser/brave_content_browser_client.cc
-index c2510a7cf8..981532275b 100644
+index c2510a7cf8..17dd32f92d 100644
 --- a/browser/brave_content_browser_client.cc
 +++ b/browser/brave_content_browser_client.cc
 @@ -3,7 +3,11 @@
@@ -36,7 +140,7 @@ index c2510a7cf8..981532275b 100644
  
  #include <algorithm>
  #include <optional>
-@@ -623,6 +627,34 @@ void BraveContentBrowserClient::RenderProcessWillLaunch(
+@@ -623,6 +627,35 @@ void BraveContentBrowserClient::RenderProcessWillLaunch(
    ChromeContentBrowserClient::RenderProcessWillLaunch(host);
  }
  
@@ -61,7 +165,8 @@ index c2510a7cf8..981532275b 100644
 +    content::RenderProcessHost* render_process_host) {
 +  ChromeContentBrowserClient::ExposeInterfacesToRenderer(
 +      registry, associated_registry, render_process_host);
-+  if (c1::Recording* recording = c1::Recording::Get()) {
++  if (c1::Recording* recording = c1::Recording::Get();
++      recording && c1::Recording::May(render_process_host->GetBrowserContext())) {
 +    registry->AddInterface<c1::mojom::RecorderHost>(base::BindRepeating(
 +        &c1::Recording::Bind, base::Unretained(recording),
 +        static_cast<uint32_t>(render_process_host->GetDeprecatedID())));
@@ -71,7 +176,7 @@ index c2510a7cf8..981532275b 100644
  void BraveContentBrowserClient::
      RegisterAssociatedInterfaceBindersForRenderFrameHost(
          content::RenderFrameHost& render_frame_host,                // NOLINT
-@@ -1186,6 +1218,11 @@ void BraveContentBrowserClient::AppendExtraCommandLineSwitches(
+@@ -1186,6 +1219,15 @@ void BraveContentBrowserClient::AppendExtraCommandLineSwitches(
  
    std::string process_type =
        command_line->GetSwitchValueASCII(switches::kProcessType);
@@ -79,19 +184,32 @@ index c2510a7cf8..981532275b 100644
 +      command_line->GetSwitchValueASCII(switches::kUtilitySubType) ==
 +          network::mojom::NetworkService::Name_) {
 +    command_line->AppendSwitch(c1::kRecordSwitch);
++    if (base::CommandLine::ForCurrentProcess()->HasSwitch(
++            c1::kRecordPrivateSwitch)) {
++      command_line->AppendSwitch(c1::kRecordPrivateSwitch);
++    }
 +  }
    if (process_type == switches::kRendererProcess) {
  #if BUILDFLAG(BRAVE_V8_ENABLE_DRUMBRAKE)
      if (base::FeatureList::IsEnabled(features::kBraveWebAssemblyJitless)) {
-@@ -1215,6 +1252,12 @@ void BraveContentBrowserClient::AppendExtraCommandLineSwitches(
+@@ -1215,6 +1257,21 @@ void BraveContentBrowserClient::AppendExtraCommandLineSwitches(
          translate::switches::kBraveTranslateUseGoogleEndpoint,
      };
      command_line->CopySwitchesFrom(browser_command_line, kSwitchNames);
-+    if (c1::Recording::Get()) {
++    content::RenderProcessHost* const recorded =
++        content::RenderProcessHost::FromID(child_process_id);
++    if (c1::Recording::Get() && recorded &&
++        c1::Recording::May(recorded->GetBrowserContext())) {
 +      command_line->AppendSwitch(c1::kRecordSwitch);
-+      // Optimised code would otherwise call some APIs without the recorder.
-+      command_line->AppendSwitchASCII(blink::switches::kJavaScriptFlags,
-+                                      "--no-turbo-fast-api-calls");
++      // Optimised code would otherwise make some calls without the recorder.
++      command_line->AppendSwitchASCII(
++          blink::switches::kJavaScriptFlags,
++          base::StrCat(
++              {command_line->GetSwitchValueASCII(
++                   blink::switches::kJavaScriptFlags),
++               " --no-turbo-fast-api-calls --no-turbo-inline-js-wasm-calls "
++               "--no-wasm-in-js-inlining-body "
++               "--no-wasm-in-js-inlining-wrapper"}));
 +    }
    }
  }
@@ -133,6 +251,126 @@ index e19abfffe2..d187bc5be0 100644
    "//brave/app:brave_generated_resources_grit",
    "//brave/browser:brave_global_features_impl",
    "//brave/browser:browser_process",
+diff --git a/browser/ui/BUILD.gn b/browser/ui/BUILD.gn
+index 38e8c7f6be..998d5aeab0 100644
+--- a/browser/ui/BUILD.gn
++++ b/browser/ui/BUILD.gn
+@@ -772,6 +772,10 @@ source_set("ui") {
+       "views/side_panel/brave_side_panel_coordinator.cc",
+       "views/side_panel/brave_side_panel_coordinator.h",
+       "views/side_panel/brave_side_panel_utils.cc",
++      "views/side_panel/c1_side_panel_view.cc",
++      "views/side_panel/c1_side_panel_view.h",
++      "c1/watcher.cc",
++      "c1/watcher.h",
+       "views/side_panel/side_panel_web_ui_view_utils.cc",
+       "views/side_panel/side_panel_web_ui_view_utils.h",
+       "views/tabs/brave_browser_tab_strip_controller.cc",
+diff --git a/browser/ui/brave_browser_actions.cc b/browser/ui/brave_browser_actions.cc
+index 315cda1ba4..c887e55083 100644
+--- a/browser/ui/brave_browser_actions.cc
++++ b/browser/ui/brave_browser_actions.cc
+@@ -124,6 +124,18 @@ void BraveBrowserActions::InitializeBrowserActions() {
+ 
+   BrowserWindowInterface* const bwi = base::to_address(bwi_);
+ 
++  root_action_item_->AddChild(
++      actions::ActionItem::Builder(
++          CreateToggleSidePanelActionCallback(
++              SidePanelEntryKey(SidePanelEntryId::kC1), bwi))
++          .SetActionId(kActionSidePanelShowC1)
++          .SetText(u"C1")
++          .SetTooltipText(u"C1")
++          .SetImage(
++              ui::ImageModel::FromVectorIcon(kLeoCodeIcon, ui::kColorIcon))
++          .SetProperty(actions::kActionItemPinnableKey, true)
++          .Build());
++
+ #if BUILDFLAG(ENABLE_PLAYLIST)
+   if (playlist::IsPlaylistAllowed(profile_->GetPrefs())) {
+     root_action_item_->AddChild(
+diff --git a/browser/ui/sidebar/sidebar_service_factory.h b/browser/ui/sidebar/sidebar_service_factory.h
+index a9a8917343..c7da835d3d 100644
+--- a/browser/ui/sidebar/sidebar_service_factory.h
++++ b/browser/ui/sidebar/sidebar_service_factory.h
+@@ -42,6 +42,7 @@ class SidebarServiceFactory : public BrowserContextKeyedServiceFactory {
+   // This is the default display order
+   static constexpr auto kDefaultBuiltInItemTypes =
+       std::to_array<SidebarItem::BuiltInItemType>({
++          SidebarItem::BuiltInItemType::kC1,
+ #if BUILDFLAG(ENABLE_AI_CHAT)
+           SidebarItem::BuiltInItemType::kChatUI,
+ #endif
+diff --git a/browser/ui/sidebar/sidebar_utils.cc b/browser/ui/sidebar/sidebar_utils.cc
+index 141ce8b728..f4cafd2fec 100644
+--- a/browser/ui/sidebar/sidebar_utils.cc
++++ b/browser/ui/sidebar/sidebar_utils.cc
+@@ -204,6 +204,8 @@ SidePanelEntryId SidePanelIdFromSideBarItemType(BuiltInItemType type) {
+     case BuiltInItemType::kBraveTalk:
+       break;
+ #endif
++    case BuiltInItemType::kC1:
++      return SidePanelEntryId::kC1;
+     case BuiltInItemType::kHistory:
+       break;
+     case BuiltInItemType::kNone:
+@@ -237,6 +239,8 @@ std::optional<BuiltInItemType> BuiltInItemTypeFromSidePanelId(
+     case SidePanelEntryId::kBraveNews:
+       return BuiltInItemType::kBraveNews;
+ #endif
++    case SidePanelEntryId::kC1:
++      return BuiltInItemType::kC1;
+     default:
+       break;
+   }
+@@ -300,6 +304,9 @@ void SetLastUsedSidePanel(PrefService* prefs,
+         type = BuiltInItemType::kBraveNews;
+         break;
+ #endif
++      case SidePanelEntryId::kC1:
++        type = BuiltInItemType::kC1;
++        break;
+       default:
+         break;
+     }
+diff --git a/browser/ui/views/side_panel/brave_side_panel_coordinator.cc b/browser/ui/views/side_panel/brave_side_panel_coordinator.cc
+index ddc4299503..6d7a35b695 100644
+--- a/browser/ui/views/side_panel/brave_side_panel_coordinator.cc
++++ b/browser/ui/views/side_panel/brave_side_panel_coordinator.cc
+@@ -23,6 +23,7 @@
+ #include "brave/browser/ui/views/frame/brave_browser_view.h"
+ #include "brave/browser/ui/views/side_panel/brave_side_panel_header.h"
+ #include "brave/browser/ui/views/side_panel/brave_side_panel_header_controller.h"
++#include "brave/browser/ui/views/side_panel/c1_side_panel_view.h"
+ #include "brave/browser/ui/views/side_panel/side_panel_utils.h"
+ #include "brave/components/ai_chat/core/common/buildflags/buildflags.h"
+ #include "brave/components/brave_news/common/buildflags/buildflags.h"
+@@ -72,6 +73,12 @@ BraveSidePanelCoordinator::BraveSidePanelCoordinator(
+   [[maybe_unused]] SidePanelRegistry* global_registry =
+       SidePanelRegistry::From(browser);
+ 
++  global_registry->Register(std::make_unique<SidePanelEntry>(
++      SidePanelEntry::Key(SidePanelEntry::Id::kC1),
++      base::BindRepeating(&c1::SidePanelView::Create,
++                          base::Unretained(browser)),
++      base::NullCallback()));
++
+ #if BUILDFLAG(ENABLE_PLAYLIST)
+   // The playlist coordinator is not created for popup windows, or for
+   // desktop PWAs.
+diff --git a/browser/ui/views/sidebar/sidebar_items_contents_view.cc b/browser/ui/views/sidebar/sidebar_items_contents_view.cc
+index 509ffd230d..a622af1842 100644
+--- a/browser/ui/views/sidebar/sidebar_items_contents_view.cc
++++ b/browser/ui/views/sidebar/sidebar_items_contents_view.cc
+@@ -588,6 +588,8 @@ ui::ImageModel SidebarItemsContentsView::GetImageForBuiltInItems(
+     case sidebar::SidebarItem::BuiltInItemType::kBraveNews:
+       return get_image_model(kLeoProductBraveNewsIcon, state);
+ #endif
++    case sidebar::SidebarItem::BuiltInItemType::kC1:
++      return get_image_model(kLeoCodeIcon, state);
+     default:
+       break;
+   }
 diff --git a/chromium_src/third_party/blink/renderer/core/loader/cookie_jar.cc b/chromium_src/third_party/blink/renderer/core/loader/cookie_jar.cc
 index 0b87388c2e..d5af7ef188 100644
 --- a/chromium_src/third_party/blink/renderer/core/loader/cookie_jar.cc
@@ -145,8 +383,41 @@ index 0b87388c2e..d5af7ef188 100644
  #include "mojo/public/cpp/base/shared_memory_version.h"
  
  // CookieJar::IPCNeeded() calls SharedVersionGreaterThan(last_version_) to
+diff --git a/components/sidebar/browser/sidebar_item.h b/components/sidebar/browser/sidebar_item.h
+index ead1282077..04a55f70c2 100644
+--- a/components/sidebar/browser/sidebar_item.h
++++ b/components/sidebar/browser/sidebar_item.h
+@@ -56,11 +56,12 @@ struct SidebarItem {
+ #if BUILDFLAG(ENABLE_BRAVE_NEWS)
+     kBraveNews = 8,
+ #endif
++    kC1 = 100,  // Far from Brave's numbers, which grow.
+   };
+ 
+   // Count of built-in items based on enabled features.
+   static constexpr size_t kBuiltInItemsCount =
+-      3  // kBookmarks, kReadingList, kHistory
++      4  // kBookmarks, kReadingList, kHistory, kC1
+ #if BUILDFLAG(ENABLE_BRAVE_WALLET)
+       + 1  // kWallet
+ #endif
+diff --git a/components/sidebar/browser/sidebar_service.cc b/components/sidebar/browser/sidebar_service.cc
+index cff20abde2..2210022f41 100644
+--- a/components/sidebar/browser/sidebar_service.cc
++++ b/components/sidebar/browser/sidebar_service.cc
+@@ -766,6 +766,10 @@ SidebarItem SidebarService::GetBuiltInItemForType(
+       return SidebarItem();
+     }
+ #endif  // BUILDFLAG(ENABLE_BRAVE_NEWS)
++    case SidebarItem::BuiltInItemType::kC1:
++      return SidebarItem::CreateBuiltInItem(
++          SidebarItem::BuiltInItemType::kC1, u"C1",
++          SidebarItem::PanelType::kSidePanel);
+     case SidebarItem::BuiltInItemType::kNone:
+       break;
+   }
 diff --git a/third_party/blink/renderer/includes.gni b/third_party/blink/renderer/includes.gni
-index bcff68b059..be0d190a95 100644
+index bcff68b059..a98fa84cbf 100644
 --- a/third_party/blink/renderer/includes.gni
 +++ b/third_party/blink/renderer/includes.gni
 @@ -24,6 +24,7 @@ brave_blink_renderer_core_visibility =
@@ -157,16 +428,18 @@ index bcff68b059..be0d190a95 100644
    "//brave/components/brave_page_graph/common:buildflags",
    "//brave/third_party/blink/renderer",
  ]
-@@ -31,6 +32,8 @@ brave_blink_renderer_core_public_deps = [
+@@ -31,6 +32,10 @@ brave_blink_renderer_core_public_deps = [
  brave_blink_renderer_core_sources = [
    "//brave/third_party/blink/renderer/bindings/core/webgl/webgl_farbled_extension_handler.cc",
    "//brave/third_party/blink/renderer/bindings/core/webgl/webgl_farbled_extension_handler.h",
 +  "//brave/third_party/blink/renderer/core/c1/recorder.cc",
 +  "//brave/third_party/blink/renderer/core/c1/recorder.h",
++  "//brave/third_party/blink/renderer/core/c1/stops.cc",
++  "//brave/third_party/blink/renderer/core/c1/stops.h",
    "//brave/third_party/blink/renderer/core/farbling/brave_session_cache.cc",
    "//brave/third_party/blink/renderer/core/farbling/brave_session_cache.h",
    "//brave/third_party/blink/renderer/core/resource_pool_limiter/resource_pool_limiter.cc",
-@@ -38,6 +41,7 @@ brave_blink_renderer_core_sources = [
+@@ -38,6 +43,7 @@ brave_blink_renderer_core_sources = [
  ]
  
  brave_blink_renderer_core_deps = [

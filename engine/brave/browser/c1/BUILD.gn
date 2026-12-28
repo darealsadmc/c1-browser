@@ -1,13 +1,19 @@
 source_set("c1") {
   sources = [
+    "interface.cc",
+    "interface.h",
     "recording.cc",
     "recording.h",
+    "rules.cc",
+    "rules.h",
   ]
   public_deps = [ "//brave/components/c1:mojom" ]
   deps = [
     "//base",
     "//brave/components/c1",
+    "//chrome/common:constants",
     "//content/public/browser",
+    "//content/public/common",
     "//mojo/public/cpp/bindings",
     "//net",
     "//services/network/public/mojom",

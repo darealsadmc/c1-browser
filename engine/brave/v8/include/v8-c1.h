@@ -6,6 +6,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
+#include <string_view>
 
 #include "v8/include/v8-function-callback.h"
 #include "v8/include/v8-isolate.h"
@@ -64,6 +66,44 @@ using BuiltinHook = void (*)(const BuiltinRead&);
 // Called when script reads something about the machine from V8 itself: clock, time zone, language settings, error stacks. The hook
 // must not run script. Math functions are not covered, and code V8 has optimised can leave out clock reads.
 V8_EXPORT void SetBuiltinHook(BuiltinHook hook);
+
+struct WasmValue {
+  enum Type : uint8_t {
+    kI32, kI64,  // `bits` is the number, with its sign
+    kF32, kF64,  // `bits` is a double
+    kReference,
+    kUnread,     // Not a number yet, such as an object. Turning it into one can run script, so that is left to V8.
+  };
+  Type type = kUnread;
+  uint64_t bits = 0;
+  bool is_null = false;
+};
+struct WasmCall {
+  enum Phase { kBegin, kReturned, kThrew };
+  Isolate* isolate;
+  Phase phase;
+  uintptr_t frame;    // The same at the beginning and the end of a call, and no other running call has it.
+  // Not known when it threw:
+  bool into;          // JavaScript called WASM. Otherwise WASM called JavaScript.
+  int script;         // The module, as the number stack frames carry
+  uint32_t function;  // Its number in the module. Imports come first.
+  const void* inside;
+};
+using WasmHook = bool (*)(const WasmCall&);
+
+// Called on the isolate's thread for each call between JavaScript and WASM. At the beginning the hook says whether it wants to hear the
+// end too. It may ask for a stack then, but not at the end, and it must never run script. Set it before the isolate has WASM. Returns
+// false if optimised code may skip it: V8 needs --no-turbo-inline-js-wasm-calls, --no-wasm-in-js-inlining-body and
+// --no-wasm-in-js-inlining-wrapper. Not covered: imports that suspend WASM (JSPI) and the interpreter used without a compiler.
+V8_EXPORT bool SetWasmHook(WasmHook hook);
+
+// These answer during the hook, not after a throw. The first gives the arguments or the results, and returns how many there are.
+V8_EXPORT size_t WasmValues(const WasmCall& call, std::span<WasmValue> out);
+struct WasmNames { std::string_view module, name; };  // From the module's bytes, so the page chose them. Empty when it has none.
+V8_EXPORT WasmNames NamesOf(const WasmCall& call);
+V8_EXPORT std::span<const uint8_t> WasmBytes(const WasmCall& call);
+// Copies the start of `length` bytes in the module's first memory. Returns how many, or 0 when not all of `length` lies in that memory.
+V8_EXPORT size_t CopyWasmMemory(const WasmCall& call, uint64_t address, uint64_t length, std::span<uint8_t> out);
 
 }  // namespace v8::c1
 

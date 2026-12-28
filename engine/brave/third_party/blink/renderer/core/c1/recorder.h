@@ -2,6 +2,7 @@
 #ifndef BRAVE_THIRD_PARTY_BLINK_RENDERER_CORE_C1_RECORDER_H_
 #define BRAVE_THIRD_PARTY_BLINK_RENDERER_CORE_C1_RECORDER_H_
 
+#include "base/containers/span.h"
 #include "brave/components/c1/cookie_recorder.h"
 #include "brave/components/c1/record_format.h"
 #include "third_party/blink/renderer/core/core_export.h"
@@ -38,6 +39,21 @@ CORE_EXPORT void C1RecordRequest(ExecutionContext*, const String& id, const Stri
 // frame it is for, and only when a script asked.
 CORE_EXPORT void C1RecordNavigation(ExecutionContext* asker, const String& frame, const KURL& url);
 
+// WebRTC goes from this page straight to another computer, encrypted, so the network service never sees anything readable of it.
+enum class C1PeerData { kText = 1, kBinary = 2, kDescription = 3, kCandidate = 4 };
+// Tells data channels and connections apart. Not used twice in a process.
+CORE_EXPORT uint64_t C1PeerNumber();
+CORE_EXPORT void C1RecordPeerData(ExecutionContext*, uint64_t channel, C1PeerData type, bool sent, const String& label, base::span<const uint8_t> bytes);
+
+struct CORE_EXPORT C1Asker {
+  DISALLOW_NEW();
+  C1Asker();
+  C1Asker(const C1Asker&);
+  C1Asker& operator=(const C1Asker&);
+  ~C1Asker();
+  Vector<c1::StackFrame> callers;
+  uint64_t cause = 0;  // See engine/causes.h.
+};
 // Some requests start a moment after the script asked, such as `new Image().src = ...`. This keeps the callers until then.
 class CORE_EXPORT C1Callers {
   DISALLOW_NEW();
@@ -45,10 +61,10 @@ class CORE_EXPORT C1Callers {
  public:
   explicit C1Callers(ExecutionContext*);
   ~C1Callers();
-  const Vector<c1::StackFrame>& frames() const { return frames_; }
+  const C1Asker& asker() const { return asker_; }
 
  private:
-  Vector<c1::StackFrame> frames_;
+  C1Asker asker_;
 };
 // While this exists, a request that has no callers of its own on this thread belongs to these.
 class CORE_EXPORT C1OnBehalfOf {
@@ -60,7 +76,7 @@ class CORE_EXPORT C1OnBehalfOf {
   ~C1OnBehalfOf();
 
  private:
-  const Vector<c1::StackFrame>* before_;
+  const C1Asker* before_;
 };
 // The same for objects that may only hold a number, such as parsed styles. 0 when no script is running. Only the last 2048 are kept.
 CORE_EXPORT uint32_t C1KeepCallers();
@@ -77,7 +93,19 @@ class CORE_EXPORT C1Sending {
   ~C1Sending();
 };
 CORE_EXPORT void C1Sent(ExecutionContext* sender, const char* api, uint64_t number);
-CORE_EXPORT void C1Received(ExecutionContext* receiver, const char* api, uint64_t number);
+// Exists while the message is handed over: what happens then, happens because of the message. Does nothing when `number` is 0.
+class CORE_EXPORT C1Received {
+  STACK_ALLOCATED();
+
+ public:
+  C1Received(ExecutionContext* receiver, const char* api, uint64_t number);
+  C1Received(const C1Received&) = delete;
+  C1Received& operator=(const C1Received&) = delete;
+  ~C1Received();
+
+ private:
+  const bool began_;
+};
 // Where a message has no number of its own, it travels as the stack id that Chromium sends along for its debugger. An id the debugger
 // did set is used as it is.
 CORE_EXPORT uint64_t C1PutNumber(v8_inspector::V8StackTraceId&);

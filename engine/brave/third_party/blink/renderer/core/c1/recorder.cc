@@ -5,6 +5,7 @@
 #include <cmath>
 #include <list>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <tuple>
@@ -13,34 +14,43 @@
 #include <vector>
 
 #include "base/auto_reset.h"
+#include "base/containers/lru_cache.h"
 #include "base/command_line.h"
 #include "base/compiler_specific.h"
+#include "base/memory/raw_ptr.h"
 #include "base/memory/unsafe_shared_memory_region.h"
 #include "base/hash/hash.h"
 #include "base/no_destructor.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
+#include "base/task/sequenced_task_runner.h"
 #include "base/trace_event/trace_id_helper.h"
 #include "base/task/thread_pool.h"
 #include "base/time/time.h"
 #include "base/unguessable_token.h"
 #include "brave/components/c1/api_calls.h"
 #include "brave/components/c1/c1.mojom-blink.h"
+#include "brave/components/c1/causes.h"
 #include "brave/components/c1/record_format.h"
 #include "brave/components/c1/switches.h"
 #include "brave/components/c1/telemetry_ring.h"
+#include "brave/components/c1/wasm_calls.h"
+#include "brave/third_party/blink/renderer/core/c1/cause_scopes.h"
+#include "brave/third_party/blink/renderer/core/c1/stops.h"
 #include "brave/v8/include/v8-c1.h"
 #include "mojo/public/cpp/bindings/shared_remote.h"
 #include "third_party/blink/public/common/thread_safe_browser_interface_broker_proxy.h"
 #include "third_party/blink/public/platform/platform.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_binding_for_core.h"
 #include "third_party/blink/renderer/core/execution_context/execution_context.h"
+#include "third_party/blink/renderer/core/workers/worker_global_scope.h"
 #include "third_party/blink/renderer/core/frame/local_dom_window.h"
 #include "third_party/blink/renderer/core/frame/frame.h"
 #include "third_party/blink/renderer/core/frame/local_frame.h"
 #include "third_party/blink/renderer/core/page/frame_tree.h"
 #include "third_party/blink/renderer/platform/allow_discouraged_type.h"
 #include "third_party/blink/renderer/platform/bindings/dom_wrapper_world.h"
+#include "third_party/blink/renderer/platform/bindings/exception_context.h"
 #include "third_party/blink/renderer/platform/bindings/script_state.h"
 #include "third_party/blink/renderer/platform/bindings/v8_per_isolate_data.h"
 #include "third_party/blink/renderer/platform/weborigin/kurl.h"
@@ -82,6 +92,9 @@ class Ring {
     // Not bound to the current thread: that may be a worker's, and the browser takes a closed pipe for a dead process.
     host_ = mojo::SharedRemote<c1::mojom::blink::RecorderHost>(std::move(host), base::ThreadPool::CreateSequencedTaskRunner({}));
     host_->AddRing(std::move(region));
+    mojo::PendingRemote<c1::mojom::blink::PageControl> control;
+    C1Stops::Get().Listen(control.InitWithNewPipeAndPassReceiver());
+    host_->SetControl(std::move(control));
   }
   base::WritableSharedMemoryMapping mapping_;
   mojo::SharedRemote<c1::mojom::blink::RecorderHost> host_;
@@ -195,6 +208,7 @@ std::pair<std::string, std::string> PageName(std::string_view v8_name) {
   auto lower = [](std::string_view s) { std::string out(s); out[0] = base::ToLowerASCII(out[0]); return out; };
   if (v8_name == "DateNow") return {"Date", "now"};
   if (v8_name == "ErrorStack") return {"Error", "stack"};
+  if (v8_name == "JsonStringify") return {"JSON", "stringify"};
   if (v8_name == "IntlSupportedValuesOf") return {"Intl", "supportedValuesOf"};
   if (v8_name == "DateTimeFormatInternalFormat") return {"Intl.DateTimeFormat", "format"};
   const size_t at = v8_name.find("Prototype");
@@ -247,6 +261,15 @@ struct Plain {
       bytes.resize(view->CopyContents(bytes.data(), bytes.size()));
       if (view->ByteLength() > bytes.size()) out.kind += ", first part of " + base::NumberToString(view->ByteLength()) + " bytes";
       out.value = std::move(bytes);
+    } else if (v->IsArrayBuffer()) {  // What encrypting and hashing give back
+      auto buffer = v.As<v8::ArrayBuffer>();
+      const size_t whole = buffer->ByteLength(), n = std::min(whole, kMaxBytes);
+      if (n) {
+        // SAFETY: V8 owns `ByteLength()` bytes there, and no script runs until they are copied.
+        const auto bytes = UNSAFE_BUFFERS(base::span(static_cast<const uint8_t*>(buffer->Data()), n));
+        out.value = std::vector<uint8_t>(bytes.begin(), bytes.end());
+      }
+      if (whole > n) out.kind += ", first part of " + base::NumberToString(whole) + " bytes";
     }
     return out;
   }
@@ -291,25 +314,53 @@ struct Plain {
 // True unless V8 was started in a way that lets optimised code skip the API hook.
 std::atomic<bool> g_every_call{true};
 
-// One per thread. A worker's ends with its thread; the main thread's ends with the process.
-const Vector<c1::StackFrame>*& Behalf() {
-  thread_local const Vector<c1::StackFrame>* callers = nullptr;
-  return callers;
+// How long the timer that is being set will wait, in milliseconds.
+std::optional<double>& TimerDelay() {
+  thread_local std::optional<double> delay;
+  return delay;
 }
 
+const C1Asker*& Behalf() {
+  thread_local const C1Asker* asker = nullptr;
+  return asker;
+}
+
+// A script or function the browser started, and why.
+struct RunPlace {
+  uint32_t realm = 0;
+  uint64_t cause = 0, script = 0, line = 0, column = 0;
+  bool first = false;    // The script itself, not one of its functions
+  bool outside = false;  // Started by the browser or an extension, not by the page
+  std::string name;
+};
+
+// One per thread. A worker's ends with its thread; the main thread's ends with the process.
 class Stream {
  public:
   Stream() : writer_(Ring::Get().writer(), Ring::Get().NextStream()) {
     writer_.Begin(Kind::kStreamBegin, 0, Now()).U64(Id::kVersion, c1::kFormatVersion).Latin1(Id::kType, IsMainThread() ? "page" : "worker").U64(Id::kResult, g_every_call).Commit();
+    Existing() = this;
   }
-  ~Stream() { writer_.Begin(Kind::kStreamEnd, 0, Now()).Commit(); }
+  ~Stream() {
+    Existing() = nullptr;
+    runs_.Flush([this](const RunPlace& place, uint64_t count, uint64_t ns) { WriteRun(place, count, ns); });
+    WriteWasmTotals();
+    writer_.Begin(Kind::kStreamEnd, 0, Now()).Commit();
+  }
 
   static Stream& Current() {
     static ThreadSpecific<Stream>& streams = *new ThreadSpecific<Stream>;
     return *streams;
   }
 
+  // Null when nothing was recorded on this thread yet, or when the thread is on its way out.
+  static Stream*& Existing() {
+    thread_local Stream* stream = nullptr;
+    return stream;
+  }
+
   c1::StreamWriter& writer() { return writer_; }
+  c1::Causes& causes() { return causes_; }
 
   uint32_t Realm(ExecutionContext* context) {
     if (!context) return 0;
@@ -324,22 +375,152 @@ class Stream {
     return state && !state->World().IsMainWorld() && !state->World().IsWorkerOrWorkletWorld() ? &state->World() : nullptr;
   }
   uint32_t Realm(ExecutionContext* context, const DOMWrapperWorld* world) {
+    // A worker made from a module has no address until its script arrives, and asking for one then ends the process.
+    if (auto* worker = DynamicTo<WorkerGlobalScope>(context); worker && !worker->IsUrlValid()) return 0;
     const auto key = std::pair(context->GetExecutionContextToken().value(), world ? world->GetWorldId() : 0);
     auto [it, added] = realms_.try_emplace(key, static_cast<uint32_t>(realms_.size() + 1));
-    if (added) {
-      auto r = writer_.Begin(Kind::kRealmBegin, it->second, Now());
-      PutText(r, Id::kUrl, context->Url().GetString());
-      if (const SecurityOrigin* origin = context->GetSecurityOrigin()) PutText(r, Id::kOrigin, origin->ToString());
-      // The same frame number the debugging interface uses, so records and pages can be matched.
-      if (auto* window = DynamicTo<LocalDOMWindow>(context); window && window->GetFrame())
-        r.Latin1(Id::kFrame, window->GetFrame()->GetDevToolsFrameToken().ToString()).Latin1(Id::kTop, window->GetFrame()->Tree().Top().GetDevToolsFrameToken().ToString());
-      if (world) {
-        r.U64(Id::kWorld, static_cast<uint64_t>(world->GetWorldId()));
-        PutText(r, Id::kName, world->IsIsolatedWorld() ? world->NonMainWorldHumanReadableName() : String());
-      }
-      r.Commit();
-    }
+    if (added) WriteRealm(context, world, it->second);
     return it->second;
+  }
+  void WriteRealm(ExecutionContext* context, const DOMWrapperWorld* world, uint32_t realm) {
+    auto r = writer_.Begin(Kind::kRealmBegin, realm, Now());
+    PutText(r, Id::kUrl, context->Url().GetString());
+    if (const SecurityOrigin* origin = context->GetSecurityOrigin()) PutText(r, Id::kOrigin, origin->ToString());
+    // The same frame number the debugging interface uses, so records and pages can be matched.
+    if (auto* window = DynamicTo<LocalDOMWindow>(context); window && window->GetFrame())
+      r.Latin1(Id::kFrame, window->GetFrame()->GetDevToolsFrameToken().ToString()).Latin1(Id::kTop, window->GetFrame()->Tree().Top().GetDevToolsFrameToken().ToString());
+    if (world) {
+      r.U64(Id::kWorld, static_cast<uint64_t>(world->GetWorldId()));
+      PutText(r, Id::kName, world->IsIsolatedWorld() ? world->NonMainWorldHumanReadableName() : String());
+    }
+    r.Commit();
+  }
+  // The first document of a frame and the one after it can share one window. The realm then says its new address under its old number.
+  void OnDocument(LocalDOMWindow* window) {
+    if (inside_) return;
+    base::AutoReset<bool> guard(&inside_, true);
+    const size_t known = realms_.size();
+    const uint32_t realm = Realm(window, nullptr);
+    if (realms_.size() == known) WriteRealm(window, nullptr, realm);
+  }
+
+  // Gives a reason its number and writes it down when it is new. Call it before a record is begun, never in between.
+  uint64_t Cause(c1::CauseType type, uint32_t realm, std::string_view name, std::span<const c1::StackFrame> callers, uint64_t because, uint64_t message = 0, uint32_t script = 0) {
+    uint64_t what = c1::ApiCalls::Mix(static_cast<uint64_t>(type) << 32 | realm, std::hash<std::string_view>()(name));
+    what = c1::ApiCalls::Mix(c1::ApiCalls::Mix(what, message), script);
+    for (const auto& f : callers) what = c1::ApiCalls::Mix(c1::ApiCalls::Mix(what, static_cast<uint64_t>(f.script) << 32 | f.line), f.column);
+    const auto [number, fresh] = causes_.Add(what, because);
+    if (!fresh) return number;
+    auto r = writer_.Begin(Kind::kCause, realm, Now());
+    r.U64(Id::kTask, number).U64(Id::kType, static_cast<uint64_t>(type)).Latin1(Id::kName, name);
+    if (message) r.U64(Id::kEdge, message);
+    if (script) r.U64(Id::kScript, script);
+    // Of the first time only. It does not tell reasons apart, or a page that waits a random time would never repeat itself.
+    if (type == c1::CauseType::kTask && TimerDelay()) r.F64(Id::kValue, *TimerDelay());
+    PutCause(r, because);
+    if (!callers.empty()) r.Stack(callers);
+    r.Commit();
+    return number;
+  }
+  static void PutCause(c1::StreamWriter::Record& r, uint64_t cause) {
+    if (cause) r.U64(Id::kCause, cause);
+  }
+
+  void OnSchedule(ExecutionContext* context, const StringView& name, const void* task) {
+    if (inside_) return;
+    base::AutoReset<bool> guard(&inside_, true);
+    const uint32_t realm = Realm(context);
+    std::array<c1::StackFrame, 32> frames;
+    const size_t depth = Stack(context->GetIsolate(), realm, frames);
+    asked_.Put(task, Cause(c1::CauseType::kTask, realm, name.ToString().Utf8(), std::span(frames).first(depth), causes_.Now()));
+  }
+  void OnTaskBegin(const void* task) {
+    auto it = asked_.Get(task);
+    causes_.Begin(it == asked_.end() ? causes_.Now() : it->second);
+  }
+  void Forget(const void* task) {
+    if (auto it = asked_.Peek(task); it != asked_.end()) asked_.Erase(it);
+  }
+
+  // An address can be used again, so a promise nobody can be named for must not inherit the one before it.
+  void OnPromise(ScriptState* state, const ExceptionContext& api, const void* resolver) {
+    ExecutionContext* context = ExecutionContext::From(state);
+    if (inside_ || !context) return;
+    base::AutoReset<bool> guard(&inside_, true);
+    const uint32_t realm = Realm(context);
+    std::array<c1::StackFrame, 32> frames;
+    const size_t depth = Stack(state->GetIsolate(), realm, frames);
+    if (!depth) { Forget(resolver); return; }
+    std::string name = api.GetClassName() ? api.GetClassName() : "";
+    if (api.GetPropertyName()) name += (name.empty() ? "" : ".") + std::string(api.GetPropertyName());
+    asked_.Put(resolver, Cause(c1::CauseType::kAnswer, realm, name, std::span(frames).first(depth), causes_.Now()));
+  }
+  void OnPromiseKept(ScriptState* state, const void* resolver) {
+    auto it = asked_.Peek(resolver);
+    if (it == asked_.end()) return;
+    const uint64_t cause = it->second;
+    asked_.Erase(it);
+    if (ScriptRunning(state->GetIsolate())) return;  // What waited runs after that script and because of it.
+    const uint64_t before = causes_.answer();
+    causes_.Answer(before && before != cause ? Cause(c1::CauseType::kSeveral, 0, "", {}, 0) : cause);
+    WatchTasks(state->GetIsolate(), state->GetContext());
+  }
+
+  static bool ScriptRunning(v8::Isolate* isolate) {
+    if (!isolate || !isolate->InContext()) return false;
+    v8::HandleScope scope(isolate);
+    return v8::StackTrace::CurrentStackTrace(isolate, 1)->GetFrameCount() > 0;
+  }
+  bool BeginCause(c1::CauseType type, ExecutionContext* context, std::string_view name) {
+    if (inside_ || !context || ScriptRunning(context->GetIsolate())) return false;
+    // A task already says more than the kind of function it calls.
+    if (type == c1::CauseType::kCallback && causes_.Now()) return false;
+    base::AutoReset<bool> guard(&inside_, true);
+    causes_.Begin(Cause(type, Realm(context), name, {}, causes_.Now()));
+    return true;
+  }
+
+  // The time a run began, or 0 when it is inside another.
+  uint64_t BeginRun(ExecutionContext* context, int script) {
+    uint64_t cause = causes_.Now();
+    if (script && !running_ && !inside_ && context) {
+      base::AutoReset<bool> guard(&inside_, true);
+      cause = Cause(c1::CauseType::kScript, Realm(context), "", {}, cause, 0, static_cast<uint32_t>(script));
+    }
+    causes_.Begin(cause);
+    return running_++ ? 0 : Now();
+  }
+  void EndRun(ExecutionContext* context, v8::Local<v8::Function> function, int script, uint64_t began) {
+    causes_.End();
+    running_--;
+    if (!began || inside_ || !context) return;
+    base::AutoReset<bool> guard(&inside_, true);
+    v8::Isolate* isolate = context->GetIsolate();
+    v8::HandleScope scope(isolate);
+    RunPlace place{.realm = Realm(context), .cause = causes_.Now(), .script = static_cast<uint64_t>(script), .line = 1, .column = 1, .first = function.IsEmpty(), .outside = C1OutsideCode::Running()};
+    if (!place.first) {
+      for (int i = 0; i < 8 && function->GetBoundFunction()->IsFunction(); i++) function = function->GetBoundFunction().As<v8::Function>();
+      if (function->ScriptId() == v8::UnboundScript::kNoScriptId) return;  // One of the browser's own functions
+      place.script = static_cast<uint64_t>(function->ScriptId());
+      place.line = static_cast<uint64_t>(function->GetScriptLineNumber() + 1);
+      place.column = static_cast<uint64_t>(function->GetScriptColumnNumber() + 1);
+    }
+    uint64_t key = c1::ApiCalls::Mix(place.cause, static_cast<uint64_t>(place.realm) << 32 | place.script);
+    key = c1::ApiCalls::Mix(c1::ApiCalls::Mix(key, place.line << 32 | place.column), place.first);
+    const uint64_t now = Now();
+    runs_.Add(key, now - began, now, [&] {
+      if (v8::Local<v8::Value> name; !place.first && (name = function->GetDebugName())->IsString()) place.name = *v8::String::Utf8Value(isolate, name);
+      place.name.resize(std::min<size_t>(place.name.size(), 200));
+      return place;
+    }, [this](const RunPlace& p, uint64_t count, uint64_t ns) { WriteRun(p, count, ns); });
+  }
+  void WriteRun(const RunPlace& place, uint64_t count, uint64_t ns) {
+    auto r = writer_.Begin(Kind::kRun, place.realm, Now());
+    r.U64(Id::kScript, place.script).U64(Id::kLine, place.line).U64(Id::kColumn, place.column).U64(Id::kType, place.first).U64(Id::kCount, count).U64(Id::kTotal, ns);
+    if (!place.name.empty()) r.Bytes(Id::kName, base::as_byte_span(place.name));
+    if (place.outside) r.U64(Id::kNative, 1);
+    PutCause(r, place.cause);
+    r.Commit();
   }
 
   // Innermost first. Scripts and functions seen for the first time are named here, because a frame only carries numbers.
@@ -400,6 +581,7 @@ class Stream {
     if (maker) r.U64(Id::kParentRealm, maker);
     else if (!depth && C1OutsideCode::Running()) r.U64(Id::kNative, 1);
     if (script.failed) r.U64(Id::kResult, 0);
+    PutCause(r, causes_.Now());
     r.Stack(std::span(frames).first(depth));
     if (script.kind == v8::c1::ReadyScript::kWasm) r.Bytes(Id::kSource, {script.wasm, script.wasm_size});
     else if (!script.source.IsEmpty()) PutV8(r, Id::kSource, isolate, script.source);
@@ -442,6 +624,7 @@ class Stream {
     r.Latin1(Id::kApi, Latin1(isolate, call.interface_name)).Latin1(Id::kName, name).U64(Id::kTotal, api->calls);
     if (count) r.U64(Id::kCount, count);
     if (question) r.U64(Id::kEdge, question);
+    PutCause(r, causes_.Now());
     r.Stack(std::span(frames).first(depth));
     result.Put(r, Id::kValue);
     // After the call, so that a buffer the call filled is seen filled.
@@ -465,7 +648,7 @@ class Stream {
     const bool close = c1::ApiCalls::LookClosely(*api);
     if (!close && !c1::ApiCalls::Write(api->calls)) return;
     v8::HandleScope scope(isolate);
-    const Plain result = read.value.IsEmpty() ? Plain{"", read.number} : Plain::Read(isolate, read.value, true);
+    Plain result = read.value.IsEmpty() ? Plain{"", read.number} : Plain::Read(isolate, read.value, true);
     uint64_t count = 0;
     if (!Due(isolate, *api, key, close, read.can_look_around, result.Hash(), count)) return;
     const uint32_t realm = Realm(CurrentExecutionContext(isolate));
@@ -473,12 +656,70 @@ class Stream {
     const size_t depth = read.can_look_around ? Stack(isolate, realm, frames) : 0;
     if (read.can_look_around && !depth) return;  // The browser asked, not a script.
     const auto [owner, name] = PageName(read.name);
+    result.Fit(*api);
     auto r = writer_.Begin(Kind::kApiCall, realm, Now());
     r.Latin1(Id::kApi, owner).Latin1(Id::kName, name).U64(Id::kTotal, api->calls);
     if (count) r.U64(Id::kCount, count);
+    PutCause(r, causes_.Now());
     r.Stack(std::span(frames).first(depth));
     result.Put(r, Id::kValue);
     r.Commit();
+  }
+
+  // Calls between JavaScript and WASM. Says whether to tell the end of this call too.
+  bool OnWasmCall(const v8::c1::WasmCall& call) {
+    if (call.phase != v8::c1::WasmCall::kBegin) { EndWasmCall(call); return false; }
+    v8::Isolate* isolate = call.isolate;
+    if (inside_ || !isolate->InContext()) return false;
+    base::AutoReset<bool> guard(&inside_, true);
+    v8::HandleScope scope(isolate);
+    c1::WasmCalls::Function* function = wasm_.Count(static_cast<uint32_t>(call.script), call.function, call.into, [&](auto& f) {
+      f.realm = Realm(CurrentExecutionContext(isolate));
+      f.module = WasmModule(call);
+      const v8::c1::WasmNames names = v8::c1::NamesOf(call);
+      f.from = c1::WasmCalls::Short(names.module);
+      f.name = c1::WasmCalls::Short(names.name);
+    });
+    if (!function) return false;
+    WriteWasmTotalsLater();
+    if (!function->Wanted()) return false;
+
+    // A call that suspends WASM and never comes back stays here.
+    if (wasm_open_.size() >= kMostOpen) wasm_open_.erase(wasm_open_.begin(), wasm_open_.begin() + kMostOpen / 2);
+    WasmOpen& open = wasm_open_.emplace_back(WasmOpen{.frame = call.frame, .function = function, .close = function->Close(), .cause = causes_.Now()});
+    open.realm = Realm(CurrentExecutionContext(isolate));
+    open.depth = Stack(isolate, open.realm, open.frames);
+    open.arguments = AddWasmValues(call, open);
+    open.memory_at = c1::WasmCalls::FindMemory(std::span<const v8::c1::WasmValue>(open.values), [&](uint32_t address, uint32_t length) {
+      std::array<uint8_t, 256> bytes;
+      const size_t n = v8::c1::CopyWasmMemory(call, address, length, bytes);
+      open.memory.append_range(std::span(bytes).first(n));
+      return n > 0;
+    });
+    return true;
+  }
+
+  // Stops here when somebody asked for that. Called after the use itself was recorded, and never while V8 cannot be looked at.
+  void MaybeStop(v8::Isolate* isolate, std::string_view owner, std::string_view name) {
+    if (inside_ || stopped_ || !isolate->InContext() || !C1Stops::Get().Has(owner, name)) return;
+    v8::HandleScope scope(isolate);
+    ExecutionContext* context = CurrentExecutionContext(isolate);
+    const uint64_t number = ++stops_;
+    {
+      base::AutoReset<bool> guard(&inside_, true);
+      const uint32_t realm = Realm(context);
+      std::array<c1::StackFrame, 32> frames;
+      const size_t depth = Stack(isolate, realm, frames);
+      if (!depth) return;
+      const std::string locals = C1Stops::Locals(isolate);
+      auto r = writer_.Begin(Kind::kPause, realm, Now());
+      r.U64(Id::kType, 1).U64(Id::kTask, number).Latin1(Id::kApi, owner).Latin1(Id::kName, name);
+      PutCause(r, causes_.Now());
+      r.Stack(std::span(frames).first(depth)).Bytes(Id::kLocals, base::as_byte_span(locals)).Commit();
+    }
+    base::AutoReset<bool> once(&stopped_, true);
+    C1Stops::Get().Wait(context);
+    writer_.Begin(Kind::kPause, 0, Now()).U64(Id::kType, 2).U64(Id::kTask, number).Commit();
   }
 
   void OnRequest(ExecutionContext* context, const String& id, const String& url) {
@@ -488,9 +729,25 @@ class Stream {
     std::array<c1::StackFrame, 32> frames;
     const size_t depth = Stack(context->GetIsolate(), realm, frames);  // Empty when the HTML or the browser asked for it.
     auto r = writer_.Begin(Kind::kRequestStart, realm, Now());
-    std::span<const c1::StackFrame> callers = std::span(frames).first(depth);
-    if (!depth && Behalf()) callers = *Behalf();
-    r.Latin1(Id::kName, id.Latin1()).Latin1(Id::kUrl, url.Utf8()).Stack(callers).Commit();
+    const bool later = !depth && Behalf();
+    r.Latin1(Id::kName, id.Latin1()).Latin1(Id::kUrl, url.Utf8()).Stack(later ? std::span<const c1::StackFrame>(Behalf()->callers) : std::span(frames).first(depth));
+    PutCause(r, later ? Behalf()->cause : causes_.Now());
+    r.Commit();
+  }
+
+  void OnPeerData(ExecutionContext* context, uint64_t channel, C1PeerData type, bool sent, const String& label, base::span<const uint8_t> bytes) {
+    // A page can send whole files this way. The size is always recorded, the content up to here.
+    constexpr size_t kLongest = 64 * 1024;
+    if (inside_ || !context) return;
+    base::AutoReset<bool> guard(&inside_, true);
+    const uint32_t realm = Realm(context);
+    std::array<c1::StackFrame, 32> frames;
+    const size_t depth = Stack(context->GetIsolate(), realm, frames);
+    auto r = writer_.Begin(Kind::kPeerData, realm, Now());
+    r.U64(Id::kChannel, channel).U64(Id::kType, static_cast<uint64_t>(type)).U64(Id::kFlags, sent).U64(Id::kTotal, bytes.size());
+    PutText(r, Id::kName, label);
+    PutCause(r, causes_.Now());
+    r.Stack(std::span(frames).first(depth)).Bytes(Id::kValue, bytes.first(std::min(kLongest, bytes.size()))).Commit();
   }
 
   void OnNavigation(ExecutionContext* context, const String& frame, const String& url) {
@@ -499,11 +756,13 @@ class Stream {
     const uint32_t realm = Realm(context);
     std::array<c1::StackFrame, 32> frames;
     std::span<const c1::StackFrame> callers = std::span(frames).first(Stack(context->GetIsolate(), realm, frames));
-    if (callers.empty() && Behalf()) callers = *Behalf();
+    uint64_t cause = causes_.Now();
+    if (callers.empty() && Behalf()) { callers = Behalf()->callers; cause = Behalf()->cause; }
     if (callers.empty()) return;
     auto r = writer_.Begin(Kind::kRequestStart, realm, Now());
     r.Latin1(Id::kUrl, url.Utf8());
     if (!frame.empty()) r.Latin1(Id::kFrame, frame.Latin1());
+    PutCause(r, cause);
     r.Stack(callers).Commit();
   }
 
@@ -517,23 +776,24 @@ class Stream {
     r.Commit();
   }
 
-  uint32_t Keep(Vector<c1::StackFrame> callers) {
-    if (callers.empty()) return 0;
+  uint32_t Keep(C1Asker asker) {
+    if (asker.callers.empty()) return 0;
     if (++kept_count_ == 0) ++kept_count_;
-    kept_[kept_count_ % kKept] = {kept_count_, std::move(callers)};
+    kept_[kept_count_ % kKept] = {kept_count_, std::move(asker)};
     return kept_count_;
   }
-  const Vector<c1::StackFrame>* Kept(uint32_t number) const {
-    const auto& [found, callers] = kept_[number % kKept];
-    return number && found == number ? &callers : nullptr;
+  const C1Asker* Kept(uint32_t number) const {
+    const auto& [found, asker] = kept_[number % kKept];
+    return number && found == number ? &asker : nullptr;
   }
 
-  Vector<c1::StackFrame> Callers(ExecutionContext* context) {
-    Vector<c1::StackFrame> out;
+  C1Asker Callers(ExecutionContext* context) {
+    C1Asker out;
     if (inside_ || !context) return out;
     base::AutoReset<bool> guard(&inside_, true);
     std::array<c1::StackFrame, 32> frames;
-    out.append_range(std::span(frames).first(Stack(context->GetIsolate(), Realm(context), frames)));
+    out.callers.append_range(std::span(frames).first(Stack(context->GetIsolate(), Realm(context), frames)));
+    out.cause = causes_.Now();
     return out;
   }
 
@@ -549,12 +809,17 @@ class Stream {
     auto r = writer_.Begin(message ? Kind::kMessageSend : Kind::kMessageReceive, realm, Now());
     // 53 bits, which is what a JavaScript number can hold.
     r.Latin1(Id::kApi, api).U64(Id::kEdge, number & ((uint64_t{1} << 53) - 1)).Stack(std::span(frames).first(depth));
+    if (message) PutCause(r, causes_.Now());
     if (message && !message->IsEmpty()) Plain::Read(isolate, *message, true).Put(r, Id::kValue);
     r.Commit();
+  }
+  void BeginDelivery(ExecutionContext* context, const char* api, uint64_t number) {
+    causes_.Begin(context ? Cause(c1::CauseType::kMessage, Realm(context), api, {}, 0, number & ((uint64_t{1} << 53) - 1)) : 0);
   }
 
   // Looks at the promises whose answers are awaited. Runs between tasks, after the page's own code; the page's promise is not touched.
   void OnTasksDone(v8::Isolate* isolate) {
+    causes_.AnswersDone();
     if (inside_ || waiting_.empty()) return;
     base::AutoReset<bool> guard(&inside_, true);
     for (auto it = waiting_.begin(); it != waiting_.end();) {
@@ -576,8 +841,100 @@ class Stream {
   }
 
  private:
+  static constexpr size_t kMostOpen = 1000, kMostWasmValues = 16;
+  // A call that has begun. What it was given is copied now, because the call can change it and no stack can be had after a throw.
+  struct WasmOpen {
+    uintptr_t frame;
+    raw_ptr<c1::WasmCalls::Function> function;
+    bool close;
+    uint64_t cause;
+    uint32_t realm = 0;
+    size_t depth = 0, arguments = 0, memory_at = SIZE_MAX;
+    bool cut = false;  // It has more values than are kept.
+    std::array<c1::StackFrame, 32> frames = {};
+    // The arguments, then the results.
+    std::vector<v8::c1::WasmValue> values ALLOW_DISCOURAGED_TYPE("short, and handed on as a std::span") = {};
+    std::vector<uint8_t> memory ALLOW_DISCOURAGED_TYPE("short, and handed on as a std::span") = {};
+  };
+  static size_t AddWasmValues(const v8::c1::WasmCall& call, WasmOpen& open) {
+    std::array<v8::c1::WasmValue, kMostWasmValues> values;
+    const size_t whole = v8::c1::WasmValues(call, values), n = std::min(whole, values.size());
+    open.values.append_range(std::span(values).first(n));
+    open.cut |= n < whole;
+    return n;
+  }
+  // The same bytes have the same number on every page and every visit.
+  uint32_t WasmModule(const v8::c1::WasmCall& call) {
+    auto [it, added] = wasm_modules_.try_emplace(call.script, 0);
+    if (added) it->second = base::PersistentHash(v8::c1::WasmBytes(call));
+    return it->second;
+  }
+  void EndWasmCall(const v8::c1::WasmCall& call) {
+    auto it = std::ranges::find(wasm_open_.rbegin(), wasm_open_.rend(), call.frame, &WasmOpen::frame);
+    if (it == wasm_open_.rend()) return;
+    WasmOpen open = std::move(*it);
+    wasm_open_.erase(std::next(it).base());
+    const bool threw = call.phase == v8::c1::WasmCall::kThrew;
+    if (!threw) AddWasmValues(call, open);
+
+    c1::WasmCalls::Function& function = *open.function;
+    uint64_t count = 0;
+    if (open.close) {
+      const c1::StackFrame top = open.depth ? open.frames[0] : c1::StackFrame{};
+      uint64_t values = threw;
+      for (const auto& v : open.values) values = c1::ApiCalls::Mix(c1::ApiCalls::Mix(values, v.type), v.is_null ? 1 : v.bits);
+      const auto [same, due] = wasm_.Same(function, c1::ApiCalls::Mix(static_cast<uint64_t>(top.script) << 32 | top.line, top.column), values);
+      if (!due) return;
+      count = same;
+    }
+    const uint64_t now = Now();
+    if (!wasm_.Afford(200 + open.depth * sizeof(c1::StackFrame) + open.values.size() * 20 + open.memory.size(), now)) return;
+    auto r = BeginWasmRecord(function, open.realm, now);
+    if (count) r.U64(Id::kCount, count);
+    if (threw) r.U64(Id::kResult, 0);
+    if (open.cut) r.U64(Id::kFlags, 1);
+    PutCause(r, open.cause);
+    r.Stack(std::span(open.frames).first(open.depth)).U64(Id::kEnd, open.arguments);
+    for (const auto& v : open.values) PutWasmValue(r, v);
+    if (!open.memory.empty()) r.U64(Id::kOffset, open.memory_at).Bytes(Id::kMemory, open.memory);
+    r.Commit();
+  }
+  static void PutWasmValue(c1::StreamWriter::Record& r, const v8::c1::WasmValue& v) {
+    using Value = v8::c1::WasmValue;
+    static constexpr auto kNames = std::to_array<std::string_view>({"i32", "i64", "f32", "f64", "reference", "other"});
+    if (v.type == Value::kI32) r.F64(Id::kArgument, static_cast<int32_t>(v.bits));
+    else if (v.type == Value::kI64) r.U64(Id::kArgument, v.bits);
+    else if (v.type == Value::kF32 || v.type == Value::kF64) r.F64(Id::kArgument, std::bit_cast<double>(v.bits));
+    else r.Bytes(Id::kArgument, {});
+    r.Latin1(Id::kValueKind, v.is_null ? "null" : kNames[v.type]);
+  }
+  // Every record of a function says how often it was called so far.
+  c1::StreamWriter::Record BeginWasmRecord(c1::WasmCalls::Function& f, uint32_t realm, uint64_t now) {
+    auto r = writer_.Begin(Kind::kWasmCall, realm, now);
+    r.U64(Id::kType, f.into ? 1 : 2).U64(Id::kModule, f.module).U64(Id::kScript, f.script).U64(Id::kFunction, f.number).U64(Id::kTotal, f.calls);
+    if (!f.into) r.Bytes(Id::kApi, base::as_byte_span(f.from));
+    if (!f.name.empty()) r.Bytes(Id::kName, base::as_byte_span(f.name));
+    f.written = f.calls;
+    return r;
+  }
+  void WriteWasmTotals() {
+    wasm_later_ = false;
+    wasm_.Totals([this](c1::WasmCalls::Function& f) { BeginWasmRecord(f, f.realm, Now()).Commit(); });
+  }
+  void WriteWasmTotalsLater() {
+    if (wasm_later_ || !base::SequencedTaskRunner::HasCurrentDefault()) return;
+    wasm_later_ = true;
+    base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(FROM_HERE, base::BindOnce([] {
+      if (Stream* stream = Existing()) stream->WriteWasmTotals();
+    }), base::Seconds(1));
+  }
+  c1::WasmCalls wasm_;
+  std::vector<WasmOpen> wasm_open_ ALLOW_DISCOURAGED_TYPE("innermost last; used while V8 must not collect garbage");
+  std::map<int, uint32_t> wasm_modules_ ALLOW_DISCOURAGED_TYPE("few, and 0 is a valid key");
+  bool wasm_later_ = false;
+
   static constexpr uint32_t kKept = 2048;
-  std::vector<std::pair<uint32_t, Vector<c1::StackFrame>>> kept_ ALLOW_DISCOURAGED_TYPE("fixed size") = std::vector<std::pair<uint32_t, Vector<c1::StackFrame>>>(kKept);
+  std::vector<std::pair<uint32_t, C1Asker>> kept_ ALLOW_DISCOURAGED_TYPE("fixed size") = std::vector<std::pair<uint32_t, C1Asker>>(kKept);
   uint32_t kept_count_ = 0;
   struct Waiting {
     // Not reset by its destructor: a worker's engine is gone before this is.
@@ -592,9 +949,12 @@ class Stream {
     w.promise.Reset(isolate, promise);
     w.question = ++questions_;
     w.realm = realm;
-    // Adding it again does nothing.
-    isolate->GetCurrentContext()->GetMicrotaskQueue()->AddMicrotasksCompletedCallback([](v8::Isolate* i, void*) { Current().OnTasksDone(i); }, nullptr);
+    WatchTasks(isolate, isolate->GetCurrentContext());
     return w.question;
+  }
+  // Adding it again does nothing.
+  static void WatchTasks(v8::Isolate* isolate, v8::Local<v8::Context> context) {
+    context->GetMicrotaskQueue()->AddMicrotasksCompletedCallback([](v8::Isolate* i, void*) { Current().OnTasksDone(i); }, nullptr);
   }
 
   // Counts a call by its line and result, and says whether to write it down.
@@ -617,7 +977,14 @@ class Stream {
   std::list<Waiting> waiting_ ALLOW_DISCOURAGED_TYPE("handles that must not move, and there are few");
   uint64_t questions_ = 0;
   c1::ApiCalls calls_;
+  c1::Causes causes_;
+  c1::Runs<RunPlace> runs_;
+  // What was asked for, by the address of the task or promise. The oldest are forgotten first; what they start then has no reason.
+  base::LRUCache<const void*, uint64_t> asked_ ALLOW_DISCOURAGED_TYPE("needs a limit and is never traced"){20000};
+  int running_ = 0;
   bool inside_ = false;
+  bool stopped_ = false;
+  uint64_t stops_ = 0;
   c1::StreamWriter writer_;
   static constexpr size_t kMaxPlaces = 100000;
   std::map<std::pair<base::UnguessableToken, int32_t>, uint32_t> realms_ ALLOW_DISCOURAGED_TYPE("tokens have no blink hash traits, and there are few");
@@ -640,21 +1007,36 @@ C1OutsideCode::~C1OutsideCode() { g_outside--; }
 bool C1OutsideCode::Running() { return g_outside > 0; }
 
 void C1RecordNavigation(ExecutionContext* asker, const String& frame, const KURL& url) {
-  if (C1Recording() && url.ProtocolIsInHttpFamily()) Stream::Current().OnNavigation(asker, frame, url.GetString());
+  // A blob is made by the page itself; workers often come from one.
+  if (C1Recording() && (url.ProtocolIsInHttpFamily() || url.ProtocolIs("blob"))) Stream::Current().OnNavigation(asker, frame, url.GetString());
 }
 
 void C1RecordRequest(ExecutionContext* context, const String& id, const String& url) {
   if (C1Recording()) Stream::Current().OnRequest(context, id, url);
 }
 
+uint64_t C1PeerNumber() {
+  static std::atomic<uint64_t> last{0};
+  return ++last;
+}
+
+void C1RecordPeerData(ExecutionContext* context, uint64_t channel, C1PeerData type, bool sent, const String& label, base::span<const uint8_t> bytes) {
+  if (C1Recording()) Stream::Current().OnPeerData(context, channel, type, sent, label, bytes);
+}
+
+C1Asker::C1Asker() = default;
+C1Asker::C1Asker(const C1Asker&) = default;
+C1Asker& C1Asker::operator=(const C1Asker&) = default;
+C1Asker::~C1Asker() = default;
+
 C1Callers::C1Callers(ExecutionContext* context) {
-  if (C1Recording()) frames_ = Stream::Current().Callers(context);
+  if (C1Recording()) asker_ = Stream::Current().Callers(context);
 }
 C1Callers::~C1Callers() = default;
-C1OnBehalfOf::C1OnBehalfOf(const C1Callers& callers) : before_(Behalf()) { Behalf() = &callers.frames(); }
+C1OnBehalfOf::C1OnBehalfOf(const C1Callers& callers) : before_(Behalf()) { Behalf() = &callers.asker(); }
 C1OnBehalfOf::C1OnBehalfOf(uint32_t kept) : before_(Behalf()) {
   if (!kept || !C1Recording()) return;
-  if (const auto* callers = Stream::Current().Kept(kept)) Behalf() = callers;
+  if (const auto* asker = Stream::Current().Kept(kept)) Behalf() = asker;
 }
 uint32_t C1KeepCallers() {
   if (!C1Recording()) return 0;
@@ -668,7 +1050,9 @@ uint32_t C1KeepCallers() {
 uint32_t C1KeepPlace(ExecutionContext* context, int script, const KURL& url, int line, int column) {
   if (!C1Recording() || !context) return 0;
   Stream::Current().Introduce(context, static_cast<uint32_t>(script), url.GetString());
-  return Stream::Current().Keep({c1::StackFrame{static_cast<uint32_t>(script), static_cast<uint32_t>(line), static_cast<uint32_t>(column)}});
+  C1Asker asker;
+  asker.callers.push_back(c1::StackFrame{static_cast<uint32_t>(script), static_cast<uint32_t>(line), static_cast<uint32_t>(column)});
+  return Stream::Current().Keep(std::move(asker));
 }
 C1OnBehalfOf::~C1OnBehalfOf() { Behalf() = before_; }
 
@@ -677,8 +1061,58 @@ C1Sending::~C1Sending() { Outgoing() = {}; }
 void C1Sent(ExecutionContext* sender, const char* api, uint64_t number) {
   if (C1Recording()) Stream::Current().OnMessage(sender, api, number, &Outgoing());
 }
-void C1Received(ExecutionContext* receiver, const char* api, uint64_t number) {
-  if (C1Recording()) Stream::Current().OnMessage(receiver, api, number, nullptr);
+C1Received::C1Received(ExecutionContext* receiver, const char* api, uint64_t number) : began_(number && C1Recording()) {
+  if (!began_) return;
+  Stream::Current().OnMessage(receiver, api, number, nullptr);
+  Stream::Current().BeginDelivery(receiver, api, number);
+}
+C1Received::~C1Received() {
+  if (Stream* stream = Stream::Existing(); began_ && stream) stream->causes().End();
+}
+
+void C1TaskScheduled(ExecutionContext* context, const StringView& name, const void* task) {
+  if (C1Recording() && context) Stream::Current().OnSchedule(context, name, task);
+}
+C1TimerDelay::C1TimerDelay(double milliseconds) { TimerDelay() = milliseconds; }
+C1TimerDelay::~C1TimerDelay() { TimerDelay().reset(); }
+// Tasks also run on threads and at times where nothing is recorded, so these must not start a recording of their own.
+void C1TaskBegin(const void* task) {
+  if (Stream* stream = Stream::Existing()) stream->OnTaskBegin(task);
+}
+void C1TaskEnd() {
+  if (Stream* stream = Stream::Existing()) stream->causes().End();
+}
+void C1TaskCanceled(const void* task) {
+  if (Stream* stream = Stream::Existing()) stream->Forget(task);
+}
+void C1PromiseMade(ScriptState* state, const ExceptionContext& api, const void* resolver) {
+  if (C1Recording()) Stream::Current().OnPromise(state, api, resolver);
+}
+void C1PromiseKept(ScriptState* state, const void* resolver) {
+  if (Stream* stream = Stream::Existing()) stream->OnPromiseKept(state, resolver);
+}
+
+C1Because::C1Because(ExecutionContext* context, const AtomicString& event) {
+  if (C1Recording()) began_ = Stream::Current().BeginCause(c1::CauseType::kEvent, context, event.GetString().Utf8());
+}
+C1Because::C1Because(ExecutionContext* context, const char* callback) {
+  if (C1Recording()) began_ = Stream::Current().BeginCause(c1::CauseType::kCallback, context, callback);
+}
+C1Because::~C1Because() {
+  if (Stream* stream = Stream::Existing(); began_ && stream) stream->causes().End();
+}
+
+C1Run::C1Run(ExecutionContext* context, v8::Local<v8::Function> function) : context_(context), function_(function) { Begin(); }
+C1Run::C1Run(ExecutionContext* context, int script) : context_(context), script_(script) { Begin(); }
+void C1Run::Begin() {
+  if (C1Recording()) began_ = Stream::Current().BeginRun(context_, script_);
+}
+C1Run::~C1Run() {
+  if (Stream* stream = Stream::Existing()) stream->EndRun(context_, function_, script_, began_);
+}
+
+void C1DocumentOpened(LocalDOMWindow* window) {
+  if (C1Recording() && window) Stream::Current().OnDocument(window);
 }
 uint64_t C1PutNumber(v8_inspector::V8StackTraceId& id) {
   if (!C1Recording()) return 0;
@@ -700,8 +1134,17 @@ bool C1Recording() {
 void C1StartApiRecording(v8::Isolate* isolate) {
   if (!C1Recording()) return;
   v8::c1::SetScriptHook([](const v8::c1::ReadyScript& script) { Stream::Current().OnScript(script); });
-  v8::c1::SetBuiltinHook([](const v8::c1::BuiltinRead& read) { Stream::Current().OnBuiltin(read); });
-  if (!v8::c1::SetApiHook(isolate, [](const v8::c1::ApiCall& call) { Stream::Current().OnApiCall(call); })) g_every_call = false;
+  v8::c1::SetBuiltinHook([](const v8::c1::BuiltinRead& read) {
+    Stream::Current().OnBuiltin(read);
+    if (!C1Stops::Get().any() || !read.can_look_around) return;
+    const auto [owner, name] = PageName(read.name);
+    Stream::Current().MaybeStop(read.isolate, owner, name);
+  });
+  if (!v8::c1::SetApiHook(isolate, [](const v8::c1::ApiCall& call) {
+        Stream::Current().OnApiCall(call);
+        if (C1Stops::Get().any() && !call.threw) Stream::Current().MaybeStop(call.isolate, Latin1(call.isolate, call.interface_name), Latin1(call.isolate, call.name));
+      })) g_every_call = false;
+  if (!v8::c1::SetWasmHook([](const v8::c1::WasmCall& call) { return Stream::Current().OnWasmCall(call); })) g_every_call = false;
 }
 
 c1::ScriptString C1String(const String& s) {
@@ -719,6 +1162,7 @@ void C1RecordCookieWrite(ExecutionContext* context, c1::CookieWrite write) {
   std::array<c1::StackFrame, c1::kMaxCookieFrames + 1> frames;  // One over the limit, to see that there were more.
   write.stack_depth = stream.Stack(context->GetIsolate(), realm, frames);
   write.stack = std::span(frames).first(write.stack_depth);
+  write.cause = stream.causes().Now();
   c1::RecordCookieWrite(stream.writer(), realm, Now(), write);
 }
 

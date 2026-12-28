@@ -11,7 +11,9 @@
 #include "base/files/file_util.h"
 #include "base/functional/bind.h"
 #include "base/logging.h"
+#include "base/memory/raw_ptr.h"
 #include "base/memory/unsafe_shared_memory_region.h"
+#include "base/path_service.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/stringprintf.h"
 #include "base/strings/utf_string_conversions.h"
@@ -21,9 +23,13 @@
 #include "brave/components/c1/switches.h"
 #include "brave/components/c1/telemetry_ring.h"
 #include "brave/content/browser/c1_cookie_hook.h"
+#include "chrome/common/chrome_paths.h"
+#include "content/public/browser/browser_context.h"
+#include "content/public/browser/child_process_security_policy.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/render_process_host.h"
 #include "mojo/public/cpp/bindings/receiver.h"
+#include "mojo/public/cpp/bindings/remote.h"
 #include "net/cookies/canonical_cookie.h"
 #include "net/cookies/cookie_access_result.h"
 #include "services/network/public/mojom/cookie_access_observer.mojom.h"
@@ -31,11 +37,27 @@
 namespace c1 {
 namespace {
 
+constexpr char kKeepMark[] = "keep";
+constexpr base::FilePath::CharType kPartNames[] = FILE_PATH_LITERAL("c1-????????-??????-???-?????.c1rec");
+
+// The end of a temporary recording: its parts are removed, or moved to "C1 recordings" when somebody asked to keep them. Touches only
+// files with our own name pattern.
+void Settle(const base::FilePath& session) {
+  const base::FilePath mark = session.AppendASCII(kKeepMark), kept = session.DirName().AppendASCII("C1 recordings");
+  const bool keep = base::PathExists(mark) && base::CreateDirectory(kept);
+  bool all = true;
+  base::FileEnumerator files(session, false, base::FileEnumerator::FILES, kPartNames);
+  for (base::FilePath f = files.Next(); !f.empty(); f = files.Next()) {
+    all &= keep ? base::Move(f, kept.Append(f.BaseName())) : base::DeleteFile(f);
+  }
+  if (all) base::DeleteFile(mark);
+}
+
 // What the network service decided about each cookie, by script or by server. Reading is left out: it happens with every request.
 void OnCookies(content::RenderFrameHost& frame, const network::mojom::CookieAccessDetails& details) {
   constexpr size_t kLongestLine = 8192;  // More than a browser stores. A page can hand in a line of any length.
   Recording* recording = Recording::Get();
-  if (!recording || details.type != network::mojom::CookieAccessDetails::Type::kChange) return;
+  if (!recording || details.type != network::mojom::CookieAccessDetails::Type::kChange || !Recording::May(frame.GetBrowserContext())) return;
   for (const auto& item : details.cookie_list) {
     const net::CookieInclusionStatus& status = item->access_result.status;
     BrowserRecord record((base::TimeTicks::Now() - base::TimeTicks()).InNanoseconds());
@@ -61,7 +83,8 @@ void OnCookies(content::RenderFrameHost& frame, const network::mojom::CookieAcce
 class Recording::Files {
  public:
   // One file, or with a `part` size a folder of parts, of which about `keep` bytes stay.
-  Files(base::FilePath path, uint64_t part, uint64_t keep) : path_(std::move(path)), part_(part), keep_(keep) {
+  Files(Recording* owner, base::FilePath path, uint64_t part, uint64_t keep)
+      : owner_(owner), path_(std::move(path)), part_(part), keep_(keep) {
     Open();
     timer_.Start(FROM_HERE, base::Milliseconds(50), this, &Files::Drain);
   }
@@ -78,10 +101,18 @@ class Recording::Files {
 
   void Add(uint32_t process, uint32_t kind, const std::vector<uint8_t>& record) { AppendToFile(out_, process, kind, record); }
 
+  void SetStops(std::vector<std::string> names) {
+    stops_ = std::move(names);
+    for (auto& [process, source] : sources_) if (source->control) source->control->SetStops(stops_);
+  }
+  void Continue(uint32_t process) {
+    if (auto it = sources_.find(process); it != sources_.end() && it->second->control) it->second->control->Continue();
+  }
+
  private:
   struct Source : mojom::RecorderHost {
     Source(Files* files, uint32_t process, mojo::PendingReceiver<mojom::RecorderHost> receiver)
-        : process(process), receiver(this, std::move(receiver)) {
+        : files(files), process(process), receiver(this, std::move(receiver)) {
       this->receiver.set_disconnect_handler(base::BindOnce(&Files::End, base::Unretained(files), process));
     }
     void AddRing(base::UnsafeSharedMemoryRegion ring) override {
@@ -90,8 +121,15 @@ class Recording::Files {
       mapping = ring.Map();
       if (mapping.IsValid()) reader.emplace(mapping.data(), kRingCapacity);
     }
+    void SetControl(mojo::PendingRemote<mojom::PageControl> page) override {
+      if (control || !page) return;
+      control.Bind(std::move(page));
+      if (!files->stops_.empty()) control->SetStops(files->stops_);
+    }
+    const raw_ptr<Files> files;
     const uint32_t process;
     mojo::Receiver<mojom::RecorderHost> receiver;
+    mojo::Remote<mojom::PageControl> control;
     base::WritableSharedMemoryMapping mapping;
     std::optional<RingReader> reader;
     bool corrupt = false;
@@ -141,6 +179,10 @@ class Recording::Files {
     }
     written_ += out_.size();
     out_.clear();
+    if (file_.IsValid()) {
+      base::AutoLock lock(owner_->parts_lock_);
+      owner_->parts_.back().size = written_;
+    }
     // `out_` only ever holds whole records, so a part never ends inside one.
     if (part_ && file_.IsValid() && written_ >= part_) Open();
   }
@@ -165,8 +207,12 @@ class Recording::Files {
     AppendToFile(out_, 0, static_cast<uint32_t>(Kind::kPartBegin), BrowserRecord((now - base::TimeTicks()).InNanoseconds())
         .F64(Id::kValue, base::Time::Now().InMillisecondsFSinceUnixEpoch()).U64(Id::kCount, number_).Take());
     if (file_.IsValid() && !file_.WriteAtCurrentPosAndCheck(out_)) file_.Close();
+    written_ = out_.size();
     out_.clear();
-    written_ = 0;
+    if (file_.IsValid()) {
+      base::AutoLock lock(owner_->parts_lock_);
+      owner_->parts_.push_back({part_ ? number_ : 1, name, written_});
+    }
     if (part_) Trim(name);
   }
 
@@ -174,20 +220,25 @@ class Recording::Files {
   void Trim(const base::FilePath& current) {
     std::map<base::FilePath, uint64_t> parts;
     uint64_t total = 0;
-    base::FileEnumerator files(path_, false, base::FileEnumerator::FILES, FILE_PATH_LITERAL("c1-????????-??????-???-?????.c1rec"));
+    base::FileEnumerator files(path_, false, base::FileEnumerator::FILES, kPartNames);
     for (base::FilePath f = files.Next(); !f.empty(); f = files.Next()) total += parts[f] = static_cast<uint64_t>(files.GetInfo().GetSize());
     for (const auto& [file, size] : parts) {
       if (total + part_ <= keep_ || file == current) break;
-      if (base::DeleteFile(file)) total -= size;
+      if (!base::DeleteFile(file)) continue;
+      total -= size;
+      base::AutoLock lock(owner_->parts_lock_);
+      std::erase_if(owner_->parts_, [&](const Part& p) { return p.path == file; });
     }
   }
 
+  const raw_ptr<Recording> owner_;
   const base::FilePath path_;
   const uint64_t part_, keep_;
   std::string started_;
   uint32_t number_ = 0;
   uint64_t written_ = 0;
   base::File file_;
+  std::vector<std::string> stops_;
   std::map<uint32_t, std::unique_ptr<Source>> sources_;
   std::vector<uint8_t> out_, record_;
   std::vector<Field> fields_;
@@ -195,35 +246,64 @@ class Recording::Files {
 };
 
 // static
+Recording* Recording::started_ = nullptr;
+
+// static
 Recording* Recording::Get() {
   static base::NoDestructor<std::unique_ptr<Recording, void (*)(Recording*)>> recording([] {
     const base::CommandLine& command = *base::CommandLine::ForCurrentProcess();
     const base::FilePath file = command.GetSwitchValuePath(kRecordSwitch), folder = command.GetSwitchValuePath(kRecordFolderSwitch);
-    Recording* made = !file.empty() ? new Recording(file, false) : !folder.empty() ? new Recording(folder, true) : nullptr;
+    Recording* made = nullptr;
+    base::FilePath profile;
+    if (!file.empty()) {
+      made = new Recording(file, false);
+    } else if (!folder.empty()) {
+      made = new Recording(folder, true);
+    } else if (!command.HasSwitch(kNoRecordSwitch) && base::PathService::Get(chrome::DIR_USER_DATA, &profile)) {
+      const base::FilePath session = profile.AppendASCII("C1 session");
+      made = new Recording(session, true, session);
+    }
+    started_ = made;
     return std::unique_ptr<Recording, void (*)(Recording*)>(made, [](Recording* r) { delete r; });
   }());
   return recording->get();
 }
 
-Recording::Recording(base::FilePath path, bool folder) {
+Recording::Recording(base::FilePath path, bool folder, base::FilePath session_folder) : session_folder_(std::move(session_folder)) {
   auto megabytes = [&](const char* name, uint64_t usual) {
     uint64_t n;
     const std::string text = base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(name);
     return (base::StringToUint64(text, &n) && n && n < (1 << 20) ? n : usual) << 20;
   };
-  const uint64_t part = folder ? megabytes(kPartMegabytesSwitch, 128) : 0, keep = megabytes(kKeepMegabytesSwitch, 4096);
+  const bool session = !session_folder_.empty();
+  const uint64_t part = folder ? megabytes(kPartMegabytesSwitch, session ? 64 : 128) : 0, keep = megabytes(kKeepMegabytesSwitch, session ? 1024 : 4096);
   // Without a task environment for timers and pipes the thread would be useless, so ask for an IO-capable one.
   thread_.StartWithOptions(base::Thread::Options(base::MessagePumpType::IO, 0));
   thread_.task_runner()->PostTask(FROM_HERE, base::BindOnce(
-      [](std::unique_ptr<Files>* files, base::FilePath path, uint64_t part, uint64_t keep) { *files = std::make_unique<Files>(std::move(path), part, keep); },
-      base::Unretained(&files_), std::move(path), part, keep));
+      [](Recording* owner, base::FilePath path, uint64_t part, uint64_t keep) {
+        if (!owner->session_folder_.empty()) Settle(owner->session_folder_);  // Left by a browser that did not close normally.
+        owner->files_ = std::make_unique<Files>(owner, std::move(path), part, keep);
+      },
+      base::Unretained(this), std::move(path), part, keep));
   g_cookie_hook = &OnCookies;
 }
 
 Recording::~Recording() = default;
 
+bool Recording::May(content::BrowserContext* context) {
+  static const bool everything = base::CommandLine::ForCurrentProcess()->HasSwitch(kRecordPrivateSwitch);
+  return everything || (context && !context->IsOffTheRecord());
+}
+
+std::vector<Recording::Part> Recording::parts() const {
+  base::AutoLock lock(parts_lock_);
+  return parts_;
+}
+
 void Recording::Bind(uint32_t process, mojo::PendingReceiver<mojom::RecorderHost> receiver) {
   if (!thread_.IsRunning()) return;
+  // The browser's own pages, above all the one that shows this recording, would fill it with themselves.
+  if (process != kNetworkProcess && content::ChildProcessSecurityPolicy::GetInstance()->HasWebUIBindings(content::ChildProcessId(static_cast<int32_t>(process)))) return;
   thread_.task_runner()->PostTask(FROM_HERE, base::BindOnce(
       [](std::unique_ptr<Files>* files, uint32_t process, mojo::PendingReceiver<mojom::RecorderHost> receiver) {
         if (*files) (*files)->Bind(process, std::move(receiver));
@@ -240,9 +320,45 @@ void Recording::Add(uint32_t process, uint32_t kind, std::vector<uint8_t> record
       base::Unretained(&files_), process, kind, std::move(record)));
 }
 
-void Recording::Finish() {
+void Recording::SetStops(std::vector<std::string> names) {
   if (!thread_.IsRunning()) return;
-  thread_.task_runner()->PostTask(FROM_HERE, base::BindOnce([](std::unique_ptr<Files>* files) { files->reset(); }, base::Unretained(&files_)));
+  thread_.task_runner()->PostTask(FROM_HERE, base::BindOnce(
+      [](std::unique_ptr<Files>* files, std::vector<std::string> names) {
+        if (*files) (*files)->SetStops(std::move(names));
+      },
+      base::Unretained(&files_), std::move(names)));
+}
+
+void Recording::Continue(uint32_t process) {
+  if (!thread_.IsRunning()) return;
+  thread_.task_runner()->PostTask(FROM_HERE, base::BindOnce(
+      [](std::unique_ptr<Files>* files, uint32_t process) {
+        if (*files) (*files)->Continue(process);
+      },
+      base::Unretained(&files_), process));
+}
+
+void Recording::Keep() {
+  if (!temporary() || !thread_.IsRunning()) return;
+  kept_ = true;
+  // On disk, so that it also holds when the browser crashes.
+  thread_.task_runner()->PostTask(FROM_HERE, base::BindOnce(
+      [](base::FilePath mark) { base::WriteFile(mark, std::string_view()); }, session_folder_.AppendASCII(kKeepMark)));
+}
+
+// static
+void Recording::Finish() {
+  if (started_) started_->Close();
+}
+
+void Recording::Close() {
+  if (!thread_.IsRunning()) return;
+  thread_.task_runner()->PostTask(FROM_HERE, base::BindOnce(
+      [](Recording* owner) {
+        owner->files_.reset();
+        if (!owner->session_folder_.empty()) Settle(owner->session_folder_);
+      },
+      base::Unretained(this)));
   thread_.Stop();
 }
 

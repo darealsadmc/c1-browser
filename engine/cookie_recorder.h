@@ -26,6 +26,7 @@ struct CookieWrite {
   std::optional<bool> accepted;        // document.cookie only: Blink sent it on. The cookie store can still refuse it.
   std::span<const StackFrame> stack;   // Innermost first
   size_t stack_depth = 0;              // Frames there really were, so a shortened stack is visible
+  uint64_t cause = 0;                  // See causes.h
 };
 
 inline void PutString(StreamWriter::Record& r, Id id, const ScriptString& s) {
@@ -45,6 +46,7 @@ inline bool RecordCookieWrite(StreamWriter& writer, uint32_t realm, uint64_t tim
   if (w.accepted) r.U64(Id::kResult, *w.accepted);
   r.Stack(w.stack.first(std::min(w.stack.size(), kMaxCookieFrames)));
   r.U64(Id::kCount, std::max(w.stack_depth, w.stack.size()));
+  if (w.cause) r.U64(Id::kCause, w.cause);
   return r.Commit();
 }
 

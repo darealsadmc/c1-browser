@@ -3,21 +3,31 @@
 
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "base/files/file_path.h"
 #include "base/no_destructor.h"
+#include "base/synchronization/lock.h"
 #include "base/threading/thread.h"
 #include "brave/components/c1/c1.mojom.h"
 #include "mojo/public/cpp/bindings/pending_receiver.h"
+
+namespace content {
+class BrowserContext;
+}
 
 namespace c1 {
 
 // Collects the rings of every page process into one file. Lives in the browser process, works on its own thread.
 class Recording {
  public:
-  // Null unless the browser was started with --c1-record=FILE or --c1-record-folder=FOLDER.
+  // Starts with the first call. Null when the browser was started with --c1-no-record.
   static Recording* Get();
+  // Whether windows of this profile are recorded. Private ones, guests and Tor are not, unless --c1-record-private says so.
+  static bool May(content::BrowserContext* context);
+  // Closes the recording if there is one. Call once page processes are gone.
+  static void Finish();
 
   Recording(const Recording&) = delete;
   Recording& operator=(const Recording&) = delete;
@@ -26,15 +36,35 @@ class Recording {
   void Bind(uint32_t process, mojo::PendingReceiver<mojom::RecorderHost> receiver);
   // Adds a record the browser process made itself about a page of `process`. Any thread.
   void Add(uint32_t process, uint32_t kind, std::vector<uint8_t> record);
-  // Writes what is left and closes the file. Call once page processes are gone.
-  void Finish();
+  // Page processes stop script right after it used one of these APIs, until Continue(). Also holds for processes that start later.
+  void SetStops(std::vector<std::string> names);
+  void Continue(uint32_t process);
+  // What has been written so far, for the page that shows it. A part's `size` only grows. Any thread.
+  struct Part {
+    uint32_t number;
+    base::FilePath path;
+    uint64_t size;
+  };
+  std::vector<Part> parts() const;
+
+  // Whether this recording goes away when the browser closes, and a way to prevent that. UI thread.
+  bool temporary() const { return !session_folder_.empty() && !kept_; }
+  void Keep();
 
  private:
   class Files;
   friend class base::NoDestructor<Recording>;
-  Recording(base::FilePath path, bool folder);
+  // A `session_folder` is a temporary one: see Settle().
+  Recording(base::FilePath path, bool folder, base::FilePath session_folder = {});
+  void Close();
   ~Recording();
 
+  static Recording* started_;
+
+  const base::FilePath session_folder_;
+  bool kept_ = false;
+  mutable base::Lock parts_lock_;
+  std::vector<Part> parts_ GUARDED_BY(parts_lock_);
   base::Thread thread_{"C1Recording"};
   std::unique_ptr<Files> files_;  // Used and destroyed on `thread_`.
 };

@@ -1,3 +1,56 @@
+diff --git a/chrome/browser/ui/actions/chrome_action_id.h b/chrome/browser/ui/actions/chrome_action_id.h
+index 04e31117fc..80167049e6 100644
+--- a/chrome/browser/ui/actions/chrome_action_id.h
++++ b/chrome/browser/ui/actions/chrome_action_id.h
+@@ -18,6 +18,10 @@
+ 
+ // clang-format off
+ #define CHROME_COMMON_ACTION_IDS \
++  E(kActionToggleTabMute, IDC_TOGGLE_TAB_MUTE) \
++  E(kActionToggleSidebar, IDC_TOGGLE_SIDEBAR) \
++  E(kActionNewOffTheRecordWindowTor, IDC_NEW_OFFTHERECORD_WINDOW_TOR) \
++  E(kActionCommander, IDC_COMMANDER) \
+   /* Navigation commands */ \
+   E(kActionCut, IDC_CUT, actions) \
+   E(kActionCopy, IDC_COPY, actions) \
+@@ -331,6 +335,11 @@
+ // Should be reinserted into CHROME_COMMON_ACTION_IDS when general solution to
+ // add action id mappings is implemented.
+ #define SIDE_PANEL_ACTION_IDS \
++  E(kActionSidePanelShowPlaylist) \
++  E(kActionSidePanelShowChatUI) \
++  E(kActionSidePanelShowBraveNews) \
++  E(kActionSidePanelShowWallet) \
++  E(kActionSidePanelShowC1) \
+   /* Side Panel items */ \
+   E(kActionSidePanelShowAboutThisSite) \
+   E(kActionSidePanelShowAssistant) \
+@@ -360,6 +369,13 @@
+     IDC_SHOW_TABS_FROM_OTHER_DEVICES_SIDE_PANEL)
+ 
+ #define TOOLBAR_PINNABLE_ACTION_IDS \
++  E(kActionShowPartitionedStorage) \
++  E(kActionShowPsstIcon) \
++  E(kActionShowSpeedreader) \
++  E(kActionShowWaybackMachine) \
++  E(kActionShowPlaylistPageAction) \
++  E(kActionShowOnionLocation) \
++  E(kActionShowBraveNews) \
+   E(kActionHome, IDC_HOME) \
+   E(kActionForward, IDC_FORWARD) \
+   E(kActionNewIncognitoWindow, IDC_NEW_INCOGNITO_WINDOW) \
+diff --git a/chrome/browser/ui/side_panel/side_panel_entry_id.h b/chrome/browser/ui/side_panel/side_panel_entry_id.h
+index 3e9dc27c0b..87d1dd2603 100644
+--- a/chrome/browser/ui/side_panel/side_panel_entry_id.h
++++ b/chrome/browser/ui/side_panel/side_panel_entry_id.h
+@@ -30,6 +30,7 @@
+   V(kSideSearch, kActionSidePanelShowSideSearch, "SideSearch")                \
+   V(kLens, kActionSidePanelShowLens, "Lens")                                  \
+   V(kAssistant, kActionSidePanelShowAssistant, "Assistant")                   \
++  V(kPlaylist, kActionSidePanelShowPlaylist, "Playlist") V(kChatUI, kActionSidePanelShowChatUI, "ChatUI") V(kBraveNews, kActionSidePanelShowBraveNews, "BraveNews") V(kWallet, kActionSidePanelShowWallet, "Wallet") V(kC1, kActionSidePanelShowC1, "C1") \
+   V(kAboutThisSite, kActionSidePanelShowAboutThisSite, "AboutThisSite")       \
+   V(kCustomizeChrome, kActionSidePanelShowCustomizeChrome, "CustomizeChrome") \
+   V(kSearchCompanion, kActionSidePanelShowSearchCompanion, "Companion")       \
 diff --git a/content/browser/renderer_host/cookie_utils.cc b/content/browser/renderer_host/cookie_utils.cc
 index abbf28815f..54bffb1021 100644
 --- a/content/browser/renderer_host/cookie_utils.cc
@@ -31,6 +84,70 @@ index abbf28815f..54bffb1021 100644
    RenderFrameHostImpl* root_frame_host = rfh->GetMainFrame();
  
    if (!root_frame_host->IsActive())
+diff --git a/net/base/upload_data_stream.cc b/net/base/upload_data_stream.cc
+index 9549dfb294..02ba0f551e 100644
+--- a/net/base/upload_data_stream.cc
++++ b/net/base/upload_data_stream.cc
+@@ -4,7 +4,10 @@
+ 
+ #include "net/base/upload_data_stream.h"
+ 
++#include "brave/net/c1_upload_hook.h"
++
+ #include "base/check_op.h"
++#include "base/functional/bind.h"
+ #include "base/values.h"
+ #include "net/base/io_buffer.h"
+ #include "net/base/net_errors.h"
+@@ -14,6 +17,8 @@ namespace net {
+ 
+ namespace {
+ 
++C1UploadHook g_c1_upload_hook = nullptr;
++
+ base::DictValue NetLogInitEndInfoParams(int result,
+                                         int total_size,
+                                         bool is_chunked) {
+@@ -34,6 +39,10 @@ base::DictValue CreateReadInfoParams(int current_position) {
+ 
+ }  // namespace
+ 
++void C1SetUploadHook(C1UploadHook hook) {
++  g_c1_upload_hook = hook;
++}
++
+ UploadDataStream::UploadDataStream(bool is_chunked, int64_t identifier)
+     : UploadDataStream(is_chunked, /*has_null_source=*/false, identifier) {}
+ UploadDataStream::UploadDataStream(bool is_chunked,
+@@ -80,9 +89,28 @@ int UploadDataStream::Read(IOBuffer* buf,
+   if (!is_eof_)
+     result = ReadInternal(buf, buf_len);
+ 
++  if (g_c1_upload_hook && result > 0) {
++    g_c1_upload_hook(this, current_position_,
++                     buf->first(static_cast<size_t>(result)));
++  }
+   if (result == ERR_IO_PENDING) {
+     DCHECK(!IsInMemory());
+     callback_ = std::move(callback);
++    if (g_c1_upload_hook) {
++      // Runs from OnReadCompleted(), so `this` is alive.
++      callback_ = base::BindOnce(
++          [](UploadDataStream* stream, scoped_refptr<IOBuffer> read,
++             CompletionOnceCallback done, int bytes) {
++            if (bytes > 0) {
++              g_c1_upload_hook(stream,
++                               stream->position() - static_cast<uint64_t>(bytes),
++                               read->first(static_cast<size_t>(bytes)));
++            }
++            std::move(done).Run(bytes);
++          },
++          base::Unretained(this), base::WrapRefCounted(buf),
++          std::move(callback_));
++    }
+   } else {
+     if (result < ERR_IO_PENDING) {
+       LOG(ERROR) << "ReadInternal failed with Error: " << result;
 diff --git a/services/network/BUILD.gn b/services/network/BUILD.gn
 index ebc6e1788b..a95dcc9c95 100644
 --- a/services/network/BUILD.gn
@@ -69,6 +186,38 @@ index ebc6e1788b..a95dcc9c95 100644
  
    if (is_linux || is_chromeos) {
      deps += [
+diff --git a/services/network/network_context.cc b/services/network/network_context.cc
+index 512fd635fa..e90048bb38 100644
+--- a/services/network/network_context.cc
++++ b/services/network/network_context.cc
+@@ -50,6 +50,7 @@
+ #include "base/time/time.h"
+ #include "base/trace_event/trace_event.h"
+ #include "base/types/optional_util.h"
++#include "brave/services/network/c1_network_recorder.h"
+ #include "build/build_config.h"
+ #include "build/chromecast_buildflags.h"
+ #include "components/cookie_config/cookie_store_util.h"
+@@ -884,6 +885,11 @@ NetworkContext::NetworkContext(
+       session_cleanup_cookie_store,
+       std::move(on_url_request_context_builder_configured));
+   url_request_context_ = url_request_context_owner_.url_request_context.get();
++  if (!params_->file_paths) {
++    C1LeaveOut(url_request_context_, true);
++  }
++  url_request_context_->set_tor_mode(
++      ToURLRequestContextTorMode(params_->tor_mode));
+ 
+   cookie_manager_ = std::make_unique<CookieManager>(
+       url_request_context_, std::move(session_cleanup_cookie_store),
+@@ -1052,6 +1058,7 @@ void NetworkContext::CreateNetLogEntriesForActiveWebSockets(
+ #endif  // BUILDFLAG(ENABLE_WEBSOCKETS)
+ 
+ NetworkContext::~NetworkContext() {
++  C1LeaveOut(url_request_context_, false);
+   is_destructing_ = true;
+ 
+   // Clear pending HttpCacheDataRemovers and counters explicitly to cancel
 diff --git a/services/network/restricted_cookie_manager.cc b/services/network/restricted_cookie_manager.cc
 index 071489be83..b180313910 100644
 --- a/services/network/restricted_cookie_manager.cc
@@ -87,7 +236,7 @@ index 071489be83..b180313910 100644
        std::vector<mojom::CookieOrLineWithAccessResultPtr> notify;
        notify.push_back(mojom::CookieOrLineWithAccessResult::New(
 diff --git a/services/network/url_loader.cc b/services/network/url_loader.cc
-index a03063d075..d569970eb8 100644
+index a03063d075..0a824719e6 100644
 --- a/services/network/url_loader.cc
 +++ b/services/network/url_loader.cc
 @@ -4,6 +4,8 @@
@@ -99,7 +248,21 @@ index a03063d075..d569970eb8 100644
  #include <algorithm>
  #include <limits>
  #include <map>
-@@ -567,8 +569,20 @@ URLLoader::URLLoader(
+@@ -142,6 +144,13 @@ namespace network {
+ 
+ namespace {
+ 
++// False when there are files or streams in it.
++bool C1InMemory(const ResourceRequestBody& body) {
++  return std::ranges::all_of(*body.elements(), [](const DataElement& element) {
++    return element.type() == mojom::DataElementDataView::Tag::kBytes;
++  });
++}
++
+ BASE_FEATURE(kDelayedCookieNotification, base::FEATURE_DISABLED_BY_DEFAULT);
+ 
+ // Cannot use 0, because this means "default" in
+@@ -567,8 +576,20 @@ URLLoader::URLLoader(
          request.net_log_reference_info.value());
    }
  
@@ -111,8 +274,8 @@ index a03063d075..d569970eb8 100644
 +                   c1_process);
    // Resolve elements from request_body and prepare upload data.
    if (request.request_body.get()) {
-+    for (const auto& element : *request.request_body->elements()) {
-+      if (element.type() == mojom::DataElementDataView::Tag::kBytes) {
++    if (C1InMemory(*request.request_body)) {
++      for (const auto& element : *request.request_body->elements()) {
 +        C1NetworkUpload(*url_request_,
 +                        element.As<network::DataElementBytes>().bytes());
 +      }
@@ -120,7 +283,22 @@ index a03063d075..d569970eb8 100644
      OpenFilesForUpload(request);
      return;
    }
-@@ -839,6 +853,13 @@ void URLLoader::FollowRedirect(
+@@ -665,8 +686,12 @@ void URLLoader::SetUpUpload(
+   scoped_refptr<base::SequencedTaskRunner> task_runner =
+       base::ThreadPool::CreateSequencedTaskRunner(
+           {base::MayBlock(), base::TaskPriority::USER_VISIBLE});
+-  url_request_->set_upload(url_loader_util::CreateUploadDataStream(
+-      request.request_body.get(), file_open_result.value(), task_runner.get()));
++  auto upload = url_loader_util::CreateUploadDataStream(
++      request.request_body.get(), file_open_result.value(), task_runner.get());
++  if (!C1InMemory(*request.request_body)) {
++    C1NetworkFollowUpload(*url_request_, upload.get());
++  }
++  url_request_->set_upload(std::move(upload));
+ 
+   if (request.enable_upload_progress) {
+     upload_progress_tracker_ = std::make_unique<UploadProgressTracker>(
+@@ -839,6 +864,13 @@ void URLLoader::FollowRedirect(
    // requests by the same client.
    local_network_access_interceptor_.ResetForRedirect(
        new_url ? *new_url : *deferred_redirect_url_);
@@ -134,7 +312,7 @@ index a03063d075..d569970eb8 100644
  
    deferred_redirect_url_.reset();
    new_redirect_url_ = new_url;
-@@ -992,6 +1013,9 @@ void URLLoader::OnReceivedRedirect(net::URLRequest* url_request,
+@@ -992,6 +1024,9 @@ void URLLoader::OnReceivedRedirect(net::URLRequest* url_request,
    *defer_redirect = true;
  
    mojom::URLResponseHeadPtr response = BuildResponseHead();
@@ -144,7 +322,7 @@ index a03063d075..d569970eb8 100644
    DispatchOnRawResponse();
    ReportFlaggedResponseCookies(false);
  
-@@ -1200,6 +1224,22 @@ void URLLoader::OnResponseStarted(net::URLRequest* url_request, int net_error) {
+@@ -1200,6 +1235,22 @@ void URLLoader::OnResponseStarted(net::URLRequest* url_request, int net_error) {
    }
  
    response_ = BuildResponseHead();
@@ -167,7 +345,7 @@ index a03063d075..d569970eb8 100644
    DispatchOnRawResponse();
  
    if (expected_response_headers_for_synthetic_response &&
-@@ -2001,6 +2041,7 @@ void URLLoader::MaybeNotifyHeaderClientOfFailure(int net_error) {
+@@ -2001,6 +2052,7 @@ void URLLoader::MaybeNotifyHeaderClientOfFailure(int net_error) {
  }
  
  void URLLoader::NotifyCompleted(int error_code) {
@@ -175,7 +353,7 @@ index a03063d075..d569970eb8 100644
    // Ensure sending the final upload progress message here, since
    // OnResponseCompleted can be called without OnResponseStarted on cancellation
    // or error cases.
-@@ -2216,6 +2257,7 @@ void URLLoader::SetRawRequestHeadersAndNotify(
+@@ -2216,6 +2268,7 @@ void URLLoader::SetRawRequestHeadersAndNotify(
      DispatchOnRawRequest(std::move(header_array));
    }
  
@@ -183,7 +361,7 @@ index a03063d075..d569970eb8 100644
    raw_request_line_size_ = headers.request_line().size();
    // Each header's format is "{key}: {value}\r\n" so add 4 bytes for each
    // header.
-@@ -2569,8 +2611,8 @@ void URLLoader::ReportFlaggedResponseCookies(bool call_cookie_observer) {
+@@ -2569,8 +2622,8 @@ void URLLoader::ReportFlaggedResponseCookies(bool call_cookie_observer) {
    std::vector<mojom::CookieOrLineWithAccessResultPtr> reported_cookies;
    for (const auto& cookie_line_and_access_result :
         url_request_->maybe_stored_cookies()) {
@@ -194,7 +372,7 @@ index a03063d075..d569970eb8 100644
        mojom::CookieOrLinePtr cookie_or_line;
        if (cookie_line_and_access_result.cookie.has_value()) {
          cookie_or_line = mojom::CookieOrLine::NewCookie(
-@@ -2672,6 +2714,13 @@ void URLLoader::ResetRawHeadersForRedirect() {
+@@ -2672,6 +2725,13 @@ void URLLoader::ResetRawHeadersForRedirect() {
  
  void URLLoader::MaybeCollectDurableMessage(size_t new_data_offset,
                                             int num_bytes) {
@@ -208,6 +386,301 @@ index a03063d075..d569970eb8 100644
    if (!pending_write_ || !durable_message_writer_) {
      return;
    }
+diff --git a/services/network/web_transport.cc b/services/network/web_transport.cc
+index 3a7f0e104b..d01a03fab0 100644
+--- a/services/network/web_transport.cc
++++ b/services/network/web_transport.cc
+@@ -19,6 +19,7 @@
+ #include "base/task/sequenced_task_runner.h"
+ #include "base/time/time.h"
+ #include "mojo/public/cpp/system/data_pipe.h"
++#include "brave/services/network/c1_network_recorder.h"
+ #include "net/base/io_buffer.h"
+ #include "net/base/net_errors.h"
+ #include "net/base/network_handle.h"
+@@ -351,6 +352,8 @@ class WebTransport::Stream final {
+         readable_->EndReadData(0);
+         return;
+       }
++      C1SocketData(transport_->c1_number_, /*sent=*/true, /*opcode=*/2,
++                   /*last=*/false, data, id_);
+       readable_->EndReadData(data.size());
+     }
+   }
+@@ -367,6 +370,8 @@ class WebTransport::Stream final {
+       return;
+     }
+     if (outgoing_->SendFin()) {
++      C1SocketData(transport_->c1_number_, /*sent=*/true, /*opcode=*/2,
++                   /*last=*/true, {}, id_);
+       // We don't reset `outgoing_` as we want to wait for the ACK signal.
+       readable_watcher_.Cancel();
+       readable_.reset();
+@@ -400,6 +405,9 @@ class WebTransport::Stream final {
+         base::span<char> chars = base::as_writable_chars(buffer);
+         read_result = incoming_->Read(absl::MakeSpan(chars));
+         bytes_forwarded_to_data_pipe_ += read_result.bytes_read;
++        C1SocketData(transport_->c1_number_, /*sent=*/false, /*opcode=*/2,
++                     /*last=*/false, buffer.first(read_result.bytes_read),
++                     id_);
+         writable_->EndWriteData(read_result.bytes_read);
+       } else {
+         // Even if ReadableBytes() == 0, we may need to read the FIN at the end
+@@ -410,6 +418,8 @@ class WebTransport::Stream final {
+         }
+       }
+       if (read_result.fin) {
++        C1SocketData(transport_->c1_number_, /*sent=*/false, /*opcode=*/2,
++                     /*last=*/true, {}, id_);
+         const uint64_t bytes_received = FinalizeReceiveStats();
+         if (transport_->client_) {
+           transport_->client_->OnIncomingStreamClosed(
+@@ -641,7 +651,9 @@ WebTransport::WebTransport(
+       receiver_(this),
+       handshake_client_(std::move(handshake_client)),
+       url_loader_network_observer_(std::move(url_loader_network_observer)),
+-      client_security_state_(std::move(client_security_state)) {
++      client_security_state_(std::move(client_security_state)),
++      c1_number_(
++          C1TransportStart(context->url_request_context(), url.spec())) {
+   handshake_client_.set_disconnect_handler(
+       base::BindOnce(&WebTransport::Dispose, base::Unretained(this)));
+ 
+@@ -649,6 +661,7 @@ WebTransport::WebTransport(
+ }
+ 
+ WebTransport::~WebTransport() {
++  C1SocketEnd(c1_number_, net::ERR_ABORTED, 0, "");
+   // Ensure that we ignore all callbacks while mid-destruction.
+   torn_down_ = true;
+ }
+@@ -831,6 +844,8 @@ void WebTransport::MaybeSendDatagrams() {
+     }
+     RescheduleDatagramGroup(send_group_id);
+ 
++    C1SocketData(c1_number_, /*sent=*/true, /*opcode=*/2, /*last=*/true,
++                 datagram.data);
+     datagram_callbacks_.push(std::move(datagram.callback));
+     in_flight_datagram_writable_ = writable;
+     // QUIC's queue observer runs synchronously for final results. The fallback
+@@ -1304,6 +1319,7 @@ void WebTransport::OnConnected(
+ 
+   DCHECK(handshake_client_);
+   CHECK(response_headers);
++  C1SocketResponse(c1_number_, response_headers.get());
+ 
+   // https://fetch.spec.whatwg.org/#forbidden-response-header-name
+   auto filtered_response_headers =
+@@ -1347,6 +1363,8 @@ void WebTransport::OnConnectionFailed(const net::WebTransportError& error) {
+ 
+   DCHECK(handshake_client_);
+ 
++  C1SocketEnd(c1_number_, error.net_error, 0, error.details);
++
+   // Here we assume that the error is not going to handed to the
+   // initiator renderer.
+   handshake_client_->OnHandshakeFailed(error);
+@@ -1361,6 +1379,8 @@ void WebTransport::OnClosed(
+   }
+ 
+   DCHECK(!handshake_client_);
++  C1SocketEnd(c1_number_, net::OK, close_info ? close_info->code : 0,
++              close_info ? close_info->reason : "");
+   if (closing_) {
+     closing_ = false;
+   } else {
+@@ -1381,6 +1401,7 @@ void WebTransport::OnClosed(
+ }
+ 
+ void WebTransport::OnError(const net::WebTransportError& error) {
++  C1SocketEnd(c1_number_, error.net_error, 0, error.details);
+   if (torn_down_) {
+     return;
+   }
+@@ -1497,6 +1518,8 @@ void WebTransport::OnDatagramReceived(std::string_view datagram) {
+     return;
+   }
+ 
++  C1SocketData(c1_number_, /*sent=*/false, /*opcode=*/2, /*last=*/true,
++               base::as_byte_span(datagram));
+   client_->OnDatagramReceived(base::as_byte_span(datagram));
+ }
+ 
+diff --git a/services/network/web_transport.h b/services/network/web_transport.h
+index d634afa4e9..8bd2c35a7d 100644
+--- a/services/network/web_transport.h
++++ b/services/network/web_transport.h
+@@ -257,6 +257,7 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) WebTransport final
+   bool datagram_processed_during_send_ = false;
+   bool datagram_blocked_ = false;
+   bool datagram_pump_scheduled_ = false;
++  const uint32_t c1_number_;
+ 
+   // This must be the last member.
+   base::WeakPtrFactory<WebTransport> weak_factory_{this};
+diff --git a/services/network/websocket.cc b/services/network/websocket.cc
+index 016192d3ec..71d3ace600 100644
+--- a/services/network/websocket.cc
++++ b/services/network/websocket.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "services/network/websocket.h"
+ 
++#include "brave/services/network/c1_network_recorder.h"
++
+ #include <inttypes.h>
+ #include <string.h>
+ 
+@@ -205,6 +207,8 @@ void WebSocket::WebSocketEventHandler::OnCreateURLRequest(
+   url_request->SetUserData(WebSocket::kUserDataKey,
+                            std::make_unique<UnownedPointer>(impl_));
+   impl_->net_log_source_id_ = url_request->net_log().source().id;
++  C1NetworkRequest(*url_request, impl_->url_.spec(), std::nullopt,
++                   impl_->c1_process_);
+   if (impl_->throttling_profile_id_) {
+     impl_->frame_interceptor_ = std::make_unique<WebSocketInterceptor>(
+         url_request->net_log().source().id, url_request->url(),
+@@ -369,6 +373,7 @@ void WebSocket::WebSocketEventHandler::OnAddChannelResponse(
+            << " extensions=\"" << extensions << "\"";
+ 
+   impl_->handshake_succeeded_ = true;
++  C1SocketResponse(impl_->net_log_source_id_, response->headers.get());
+   if (impl_->pending_connection_tracker_) {
+     impl_->pending_connection_tracker_->OnCompleteHandshake();
+   }
+@@ -428,6 +433,8 @@ void WebSocket::WebSocketEventHandler::OnDataFrame(
+   DVLOG(3) << "WebSocketEventHandler::OnDataFrame @"
+            << reinterpret_cast<void*>(this) << " fin=" << fin
+            << " type=" << type << " data is " << payload.size() << " bytes";
++  C1SocketData(impl_->net_log_source_id_, /*sent=*/false, type, fin,
++               base::as_bytes(payload));
+   impl_->client_->OnDataFrame(fin, OpCodeToMessageType(type), payload.size());
+   if (payload.size() > 0) {
+     impl_->pending_data_frames_.push(payload);
+@@ -459,6 +466,7 @@ void WebSocket::WebSocketEventHandler::OnDropChannel(
+            << reinterpret_cast<void*>(this) << " was_clean=" << was_clean
+            << " code=" << code << " reason=\"" << reason << "\"";
+ 
++  C1SocketEnd(impl_->net_log_source_id_, net::OK, code, reason);
+   impl_->client_->OnDropChannel(was_clean, code, reason);
+   impl_->Reset();
+ }
+@@ -472,6 +480,7 @@ void WebSocket::WebSocketEventHandler::OnFailChannel(
+            << " error=" << net_error
+            << " response_code=" << response_code.value_or(-1);
+ 
++  C1SocketEnd(impl_->net_log_source_id_, net_error, 0, message);
+   // OnAddChannelResponse may have already reset |impl_->handshake_client_| if
+   // the failure happened after a successful connection.
+   if (impl_->handshake_client_.is_bound()) {
+@@ -490,6 +499,12 @@ void WebSocket::WebSocketEventHandler::OnStartOpeningHandshake(
+            << reinterpret_cast<void*>(this)
+            << " can_read_raw_cookies =" << impl_->has_raw_headers_access_;
+ 
++  std::vector<std::pair<std::string, std::string>> c1_headers;
++  for (net::HttpRequestHeaders::Iterator h(request->headers); h.GetNext();) {
++    c1_headers.emplace_back(h.name(), h.value());
++  }
++  C1SocketHeaders(impl_->net_log_source_id_, c1_headers);
++
+   mojom::WebSocketHandshakeRequestPtr request_to_pass(
+       mojom::WebSocketHandshakeRequest::New());
+   request_to_pass->url.Swap(&request->url);
+@@ -592,7 +607,8 @@ WebSocket::WebSocket(
+     base::TimeDelta delay,
+     const std::optional<base::UnguessableToken>& throttling_profile_id,
+     mojom::IPAddressSpace required_ip_address_space,
+-    net::handles::NetworkHandle target_network)
++    net::handles::NetworkHandle target_network,
++    uint32_t c1_process)
+     : factory_(factory),
+       url_loader_network_observer_(std::move(url_loader_network_observer)),
+       handshake_client_(std::move(handshake_client)),
+@@ -615,7 +631,8 @@ WebSocket::WebSocket(
+       readable_watcher_(FROM_HERE,
+                         mojo::SimpleWatcher::ArmingPolicy::MANUAL,
+                         base::SingleThreadTaskRunner::GetCurrentDefault()),
+-      throttling_profile_id_(throttling_profile_id) {
++      throttling_profile_id_(throttling_profile_id),
++      c1_process_(c1_process) {
+   DCHECK(handshake_client_);
+   // Resolve the isolated throttling session now rather than in
+   // OnCreateURLRequest(), so this connection uses the session that was
+@@ -660,6 +677,7 @@ WebSocket::WebSocket(
+ }
+ 
+ WebSocket::~WebSocket() {
++  C1SocketEnd(net_log_source_id_, net::ERR_ABORTED, 0, "");
+   if (channel_ && handshake_succeeded_) {
+     StartClosingHandshake(static_cast<uint16_t>(net::kWebSocketErrorGoingAway),
+                           "");
+@@ -965,6 +983,8 @@ bool WebSocket::ReadAndSendFrameFromDataPipe(DataFrame* data_frame) {
+   while (true) {
+     if (data_frame->data_length == 0) {
+       auto data_to_pass = base::MakeRefCounted<net::IOBufferWithSize>();
++      C1SocketData(net_log_source_id_, /*sent=*/true,
++                   MessageTypeToOpCode(data_frame->type), /*last=*/true, {});
+       if (channel_->SendFrame(true, MessageTypeToOpCode(data_frame->type),
+                               std::move(data_to_pass),
+                               0) == net::WebSocketChannel::CHANNEL_DELETED) {
+@@ -1016,6 +1036,9 @@ bool WebSocket::ReadAndSendFrameFromDataPipe(DataFrame* data_frame) {
+       if (bytes_reassembled_ == data_frame->data_length) {
+         bytes_reassembled_ = 0;
+         blocked_on_websocket_channel_ = true;
++        C1SocketData(net_log_source_id_, /*sent=*/true,
++                     MessageTypeToOpCode(data_frame->type), /*last=*/true,
++                     message_under_reassembly_->span());
+         if (channel_->SendFrame(
+                 /*fin=*/true, MessageTypeToOpCode(data_frame->type),
+                 std::move(message_under_reassembly_),
+@@ -1038,6 +1061,9 @@ bool WebSocket::ReadAndSendFrameFromDataPipe(DataFrame* data_frame) {
+ 
+     const bool is_final = (size_to_send == data_frame->data_length);
+     blocked_on_websocket_channel_ = true;
++    C1SocketData(net_log_source_id_, /*sent=*/true,
++                 MessageTypeToOpCode(data_frame->type), is_final,
++                 data_to_pass->span());
+     if (channel_->SendFrame(is_final, MessageTypeToOpCode(data_frame->type),
+                             std::move(data_to_pass), size_to_send) ==
+         net::WebSocketChannel::CHANNEL_DELETED) {
+diff --git a/services/network/websocket.h b/services/network/websocket.h
+index dc15bf76e4..89e3321887 100644
+--- a/services/network/websocket.h
++++ b/services/network/websocket.h
+@@ -84,7 +84,8 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) WebSocket : public mojom::WebSocket {
+       base::TimeDelta delay,
+       const std::optional<base::UnguessableToken>& throttling_profile_id,
+       mojom::IPAddressSpace required_ip_address_space,
+-      net::handles::NetworkHandle target_network);
++      net::handles::NetworkHandle target_network,
++      uint32_t c1_process);
+ 
+   WebSocket(const WebSocket&) = delete;
+   WebSocket& operator=(const WebSocket&) = delete;
+@@ -309,6 +310,7 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) WebSocket : public mojom::WebSocket {
+ 
+   const std::optional<base::UnguessableToken> throttling_profile_id_;
+   uint32_t net_log_source_id_ = net::NetLogSource::kInvalidId;
++  const uint32_t c1_process_;
+   std::unique_ptr<WebSocketInterceptor> frame_interceptor_;
+ 
+   base::WeakPtrFactory<WebSocket> weak_ptr_factory_{this};
+diff --git a/services/network/websocket_factory.cc b/services/network/websocket_factory.cc
+index 87bfb101e8..54d7c93f6b 100644
+--- a/services/network/websocket_factory.cc
++++ b/services/network/websocket_factory.cc
+@@ -98,7 +98,10 @@ void WebSocketFactory::CreateWebSocket(
+       std::move(auth_handler), std::move(header_client),
+       throttler_.IssuePendingConnectionTracker(process_id),
+       throttler_.CalculateDelay(process_id), throttling_profile_id,
+-      target_address_space, target_network));
++      target_address_space, target_network,
++      process_id.is_browser()
++          ? 0
++          : static_cast<uint32_t>(process_id.GetUnsafeValue())));
+ }
+ 
+ net::URLRequestContext* WebSocketFactory::GetURLRequestContext() {
 diff --git a/third_party/blink/common/messaging/cloneable_message.cc b/third_party/blink/common/messaging/cloneable_message.cc
 index cbdfff6dfd..91fe92050f 100644
 --- a/third_party/blink/common/messaging/cloneable_message.cc
@@ -224,6 +697,78 @@ index cbdfff6dfd..91fe92050f 100644
    return clone;
  }
  
+diff --git a/third_party/blink/renderer/bindings/core/v8/callback_invoke_helper.cc b/third_party/blink/renderer/bindings/core/v8/callback_invoke_helper.cc
+index edab94c589..74c3b43d95 100644
+--- a/third_party/blink/renderer/bindings/core/v8/callback_invoke_helper.cc
++++ b/third_party/blink/renderer/bindings/core/v8/callback_invoke_helper.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "third_party/blink/renderer/bindings/core/v8/callback_invoke_helper.h"
+ 
++#include "brave/third_party/blink/renderer/core/c1/cause_scopes.h"
++
+ #include "base/trace_event/trace_event.h"
+ #include "third_party/blink/renderer/bindings/core/v8/v8_script_runner.h"
+ #include "third_party/blink/renderer/core/core_export.h"
+@@ -110,6 +112,7 @@ bool CallbackInvokeHelper<CallbackBase, mode, return_type_is_promise>::
+   ExecutionContext* execution_context = ExecutionContext::From(script_state);
+   probe::InvokeCallback probe_scope(*script_state, class_like_name_,
+                                     /*callback=*/nullptr, function_);
++  C1Because because(execution_context, class_like_name_);
+ 
+   if constexpr (mode == CallbackInvokeHelperMode::kConstructorCall) {
+     // step 10. Let callResult be Construct(F, esArgs).
+diff --git a/third_party/blink/renderer/bindings/core/v8/js_based_event_listener.cc b/third_party/blink/renderer/bindings/core/v8/js_based_event_listener.cc
+index fb937b65e4..4f6f4abf51 100644
+--- a/third_party/blink/renderer/bindings/core/v8/js_based_event_listener.cc
++++ b/third_party/blink/renderer/bindings/core/v8/js_based_event_listener.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "third_party/blink/renderer/bindings/core/v8/js_based_event_listener.h"
+ 
++#include "brave/third_party/blink/renderer/core/c1/cause_scopes.h"
++
+ #include "third_party/blink/renderer/bindings/core/v8/binding_security.h"
+ #include "third_party/blink/renderer/bindings/core/v8/to_v8_traits.h"
+ #include "third_party/blink/renderer/bindings/core/v8/v8_binding_for_core.h"
+@@ -112,6 +114,8 @@ void JSBasedEventListener::Invoke(
+     return;  // Silently fail.
+ 
+   probe::InvokeEventHandler probe_scope(*script_state_of_listener, event, this);
++  C1Because because(ToExecutionContext(script_state_of_listener),
++                    event->type());
+   ScriptState::Scope listener_script_state_scope(script_state_of_listener);
+ 
+   // Step 6: Let |global| be listener callback’s associated Realm’s global
+diff --git a/third_party/blink/renderer/bindings/core/v8/script_promise_resolver.cc b/third_party/blink/renderer/bindings/core/v8/script_promise_resolver.cc
+index c0890e2417..db4869102c 100644
+--- a/third_party/blink/renderer/bindings/core/v8/script_promise_resolver.cc
++++ b/third_party/blink/renderer/bindings/core/v8/script_promise_resolver.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "third_party/blink/renderer/bindings/core/v8/script_promise_resolver.h"
+ 
++#include "brave/third_party/blink/renderer/core/c1/cause_scopes.h"
++
+ #include "third_party/blink/public/platform/task_type.h"
+ #include "third_party/blink/renderer/bindings/core/v8/capture_source_location.h"
+ #include "third_party/blink/renderer/bindings/core/v8/v8_binding_for_core.h"
+@@ -43,6 +45,7 @@ ScriptPromiseResolverBase::ScriptPromiseResolverBase(
+     lazy_source_location_ = MakeGarbageCollected<LazySourceLocation>(
+         CaptureCurrentScriptUrl(isolate));
+   }
++  C1PromiseMade(script_state, exception_context, this);
+ }
+ 
+ ScriptPromiseResolverBase::~ScriptPromiseResolverBase() = default;
+@@ -182,6 +185,7 @@ void ScriptPromiseResolverBase::ResolveOrRejectImmediately() {
+       exception_context_.GetClassName(), exception_context_.GetPropertyName(),
+       lazy_source_location_.Get());
+ 
++  C1PromiseKept(script_state_, this);
+   V8DoNotRunMicrotasksScope microtasks_scope(script_state_);
+   auto resolver = resolver_.Get(script_state_->GetIsolate());
+   if (state_ == kResolving) {
 diff --git a/third_party/blink/renderer/bindings/core/v8/v8_initializer.cc b/third_party/blink/renderer/bindings/core/v8/v8_initializer.cc
 index a112ce527f..c17e227d11 100644
 --- a/third_party/blink/renderer/bindings/core/v8/v8_initializer.cc
@@ -244,6 +789,69 @@ index a112ce527f..c17e227d11 100644
    // Set up garbage collection before setting up anything else as V8 may trigger
    // GCs during Blink setup.
    ThreadState::Current()->AttachToIsolate(isolate, &EmitDevToolsEvent);
+diff --git a/third_party/blink/renderer/bindings/core/v8/v8_script_runner.cc b/third_party/blink/renderer/bindings/core/v8/v8_script_runner.cc
+index 4b3652b680..0617639d03 100644
+--- a/third_party/blink/renderer/bindings/core/v8/v8_script_runner.cc
++++ b/third_party/blink/renderer/bindings/core/v8/v8_script_runner.cc
+@@ -25,6 +25,8 @@
+ 
+ #include "third_party/blink/renderer/bindings/core/v8/v8_script_runner.h"
+ 
++#include "brave/third_party/blink/renderer/core/c1/cause_scopes.h"
++
+ #include "base/feature_list.h"
+ #include "base/metrics/histogram_functions.h"
+ #include "build/build_config.h"
+@@ -341,7 +343,7 @@ int GetMicrotasksScopeDepth(v8::Isolate* isolate,
+ 
+ }  // namespace
+ 
+-v8::MaybeLocal<v8::Script> V8ScriptRunner::CompileScript(
++v8::MaybeLocal<v8::Script> V8ScriptRunner::CompileScript_ChromiumImpl(
+     ScriptState* script_state,
+     const ClassicScript& classic_script,
+     v8::ScriptOrigin origin,
+@@ -389,7 +391,7 @@ v8::MaybeLocal<v8::Script> V8ScriptRunner::CompileScript(
+   return script;
+ }
+ 
+-v8::MaybeLocal<v8::Module> V8ScriptRunner::CompileModule(
++v8::MaybeLocal<v8::Module> V8ScriptRunner::CompileModule_ChromiumImpl(
+     v8::Isolate* isolate,
+     const ModuleScriptCreationParams& params,
+     const TextPosition& start_position,
+@@ -535,6 +537,7 @@ v8::MaybeLocal<v8::Value> V8ScriptRunner::RunCompiledScript(
+     // unpacked.
+     String url = ToCoreString(isolate, script_url);
+     probe::ExecuteScript probe(context, url, script->ScriptId());
++    C1Run run(context, script->ScriptId());
+     result = script->Run(isolate->GetCurrentContext(), host_defined_options);
+   }
+ 
+@@ -817,6 +820,7 @@ v8::MaybeLocal<v8::Value> V8ScriptRunner::CallAsConstructor(
+   V8RunMicrotasksScope microtasks_scope(context);
+   probe::CallFunction probe(context, isolate->GetCurrentContext(), function,
+                             depth);
++  C1Run run(context, function);
+ 
+   if (!depth) {
+     TRACE_EVENT_BEGIN("devtools.timeline", "FunctionCall", "data",
+@@ -882,6 +886,7 @@ v8::MaybeLocal<v8::Value> V8ScriptRunner::CallFunction(
+ 
+   probe::CallFunction probe(context, isolate->GetCurrentContext(), function,
+                             depth);
++  C1Run run(context, function);
+   v8::MaybeLocal<v8::Value> result = function->Call(
+       isolate, isolate->GetCurrentContext(), receiver, argc, argv);
+   CHECK(!isolate->IsDead());
+@@ -968,6 +973,7 @@ ScriptEvaluationResult V8ScriptRunner::EvaluateModule(
+                         : v8::UnboundScript::kNoScriptId;
+     probe::ExecuteScript probe(execution_context, module_script->SourceUrl(),
+                                script_id);
++    C1Run run(execution_context, script_id);
+ 
+     LocalDOMWindow* window = DynamicTo<LocalDOMWindow>(execution_context);
+     LocalFrame* frame = window ? window->GetFrame() : nullptr;
 diff --git a/third_party/blink/renderer/core/css/css_font_face_src_value.h b/third_party/blink/renderer/core/css/css_font_face_src_value.h
 index 05c40ed337..6e796b3615 100644
 --- a/third_party/blink/renderer/core/css/css_font_face_src_value.h
@@ -383,7 +991,7 @@ index fe5581a402..dad29fc7d0 100644
    scoped_refptr<SerializedScriptValue> serialized_message =
        PostMessageHelper::SerializeMessageByMove(isolate, message, options,
 diff --git a/third_party/blink/renderer/core/frame/local_dom_window.cc b/third_party/blink/renderer/core/frame/local_dom_window.cc
-index 89ce52fd86..933d0cad57 100644
+index 89ce52fd86..b9f82c4445 100644
 --- a/third_party/blink/renderer/core/frame/local_dom_window.cc
 +++ b/third_party/blink/renderer/core/frame/local_dom_window.cc
 @@ -30,6 +30,7 @@
@@ -414,12 +1022,12 @@ index 89ce52fd86..933d0cad57 100644
    }
  
    event->EntangleMessagePorts(this);
-+  C1Received(this, "Window.onmessage", event->GetTraceId());
++  const C1Received received(this, "Window.onmessage", event->GetTraceId());
  
    TRACE_EVENT(
        "devtools.timeline", "HandlePostMessage", "data",
 diff --git a/third_party/blink/renderer/core/frame/local_frame.cc b/third_party/blink/renderer/core/frame/local_frame.cc
-index 9804aa2011..1f2ef05358 100644
+index 9804aa2011..c73a8413e7 100644
 --- a/third_party/blink/renderer/core/frame/local_frame.cc
 +++ b/third_party/blink/renderer/core/frame/local_frame.cc
 @@ -37,6 +37,7 @@
@@ -430,11 +1038,12 @@ index 9804aa2011..1f2ef05358 100644
  #include "base/check_deref.h"
  #include "base/debug/crash_logging.h"
  #include "base/debug/dump_without_crashing.h"
-@@ -4110,6 +4111,7 @@ void LocalFrame::PostMessageEvent(
+@@ -4110,6 +4111,8 @@ void LocalFrame::PostMessageEvent(
      BlinkTransferableMessage message) {
    probe::FrameRelatedTask probe(DomWindow());
    TRACE_EVENT0("blink", "LocalFrame::PostMessageEvent");
-+  if (const uint64_t number = C1TakeNumber(message.sender_stack_trace_id)) C1Received(DomWindow(), "Window.onmessage", number);
++  const C1Received received(DomWindow(), "Window.onmessage",
++                            C1TakeNumber(message.sender_stack_trace_id));
    RemoteFrame* source_frame = SourceFrameForOptionalToken(source_frame_token);
  
    // Preparation of the MessageEvent.
@@ -586,6 +1195,29 @@ index 05b8b76ed0..d7f0c794a8 100644
    if (cookie_url.IsEmpty()) {
      return false;
    }
+diff --git a/third_party/blink/renderer/core/loader/document_loader.cc b/third_party/blink/renderer/core/loader/document_loader.cc
+index 0a33c4075f..ccf2ef0603 100644
+--- a/third_party/blink/renderer/core/loader/document_loader.cc
++++ b/third_party/blink/renderer/core/loader/document_loader.cc
+@@ -29,6 +29,8 @@
+ 
+ #include "third_party/blink/renderer/core/loader/document_loader.h"
+ 
++#include "brave/third_party/blink/renderer/core/c1/cause_scopes.h"
++
+ #include <algorithm>
+ #include <memory>
+ #include <optional>
+@@ -3460,6 +3462,9 @@ void DocumentLoader::CommitNavigation() {
+   // metrics to be correctly sent to the browser process.
+   if (commit_reason_ != CommitReason::kInitialization)
+     use_counter_.DidCommitLoad(frame_);
++  if (commit_reason_ != CommitReason::kInitialization) {
++    C1DocumentOpened(frame_->DomWindow());
++  }
+   if (IsBackForwardOrRestore(load_type_)) {
+     if (Page* page = frame_->GetPage())
+       page->HistoryNavigationVirtualTimePauser().UnpauseVirtualTime();
 diff --git a/third_party/blink/renderer/core/loader/form_submission.cc b/third_party/blink/renderer/core/loader/form_submission.cc
 index 9a61b8e3be..be661ed250 100644
 --- a/third_party/blink/renderer/core/loader/form_submission.cc
@@ -831,7 +1463,7 @@ index 0c6724a03d..d569236c5d 100644
    SetFirstPartyCookie(out_request);
  }
 diff --git a/third_party/blink/renderer/core/messaging/message_port.cc b/third_party/blink/renderer/core/messaging/message_port.cc
-index 747ee273eb..6918ed08cb 100644
+index 747ee273eb..85c7971c42 100644
 --- a/third_party/blink/renderer/core/messaging/message_port.cc
 +++ b/third_party/blink/renderer/core/messaging/message_port.cc
 @@ -29,6 +29,7 @@
@@ -858,14 +1490,98 @@ index 747ee273eb..6918ed08cb 100644
  
    msg.sender_agent_cluster_id = GetExecutionContext()->GetAgentClusterID();
    msg.locked_to_sender_agent_cluster = msg.message->IsLockedToAgentCluster();
-@@ -419,6 +422,7 @@ void MessagePort::DispatchMessageEvent(BlinkTransferableMessage message) {
+@@ -419,6 +422,8 @@ void MessagePort::DispatchMessageEvent(BlinkTransferableMessage message) {
        return;
    }
  
-+  if (const uint64_t number = C1TakeNumber(message.sender_stack_trace_id)) C1Received(context, "MessagePort.onmessage", number);
++  const C1Received received(context, "MessagePort.onmessage",
++                            C1TakeNumber(message.sender_stack_trace_id));
    Event* evt = CreateMessageEvent(message);
    std::optional<scheduler::TaskAttributionTracker::TaskScope>
        task_attribution_scope;
+diff --git a/third_party/blink/renderer/core/probe/async_task_context.cc b/third_party/blink/renderer/core/probe/async_task_context.cc
+index 3da440c652..3b4e567536 100644
+--- a/third_party/blink/renderer/core/probe/async_task_context.cc
++++ b/third_party/blink/renderer/core/probe/async_task_context.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "third_party/blink/renderer/core/probe/async_task_context.h"
+ 
++#include "brave/third_party/blink/renderer/core/c1/cause_scopes.h"
++
+ #include "base/check.h"
+ #include "base/trace_event/trace_id_helper.h"
+ #include "base/trace_event/typed_macros.h"
+@@ -33,6 +35,7 @@ void AsyncTaskContext::Schedule(ExecutionContext* context,
+   if (!context)
+     return;
+ 
++  C1TaskScheduled(context, name, this);
+   if (ThreadDebugger* debugger = ThreadDebugger::From(context->GetIsolate()))
+     debugger->AsyncTaskScheduled(name, Id(), true);
+ 
+@@ -46,6 +49,7 @@ void AsyncTaskContext::Schedule(ExecutionContext* context,
+ }
+ 
+ void AsyncTaskContext::Cancel() {
++  C1TaskCanceled(this);
+   if (ThreadDebugger* debugger = ThreadDebugger::From(isolate_))
+     debugger->AsyncTaskCanceled(Id());
+   isolate_ = nullptr;  // No need to cancel the task a second time.
+diff --git a/third_party/blink/renderer/core/probe/core_probes.cc b/third_party/blink/renderer/core/probe/core_probes.cc
+index 9b2ef78304..88c04f01ab 100644
+--- a/third_party/blink/renderer/core/probe/core_probes.cc
++++ b/third_party/blink/renderer/core/probe/core_probes.cc
+@@ -30,6 +30,8 @@
+ 
+ #include "third_party/blink/renderer/core/probe/core_probes.h"
+ 
++#include "brave/third_party/blink/renderer/core/c1/cause_scopes.h"
++
+ #include "base/trace_event/typed_macros.h"
+ #include "third_party/blink/renderer/bindings/core/v8/v8_binding_for_core.h"
+ #include "third_party/blink/renderer/core/core_probes_inl.h"
+@@ -76,6 +78,7 @@ AsyncTask::AsyncTask(ExecutionContext* context,
+ 
+   TRACE_EVENT_BEGIN("blink", "AsyncTask Run",
+                     perfetto::Flow::FromPointer(task_context));
++  C1TaskBegin(task_context);
+   if (debugger_)
+     debugger_->AsyncTaskStarted(task_context->Id());
+ 
+@@ -85,6 +88,7 @@ AsyncTask::AsyncTask(ExecutionContext* context,
+ }
+ 
+ AsyncTask::~AsyncTask() {
++  C1TaskEnd();
+   if (debugger_) {
+     debugger_->AsyncTaskFinished(task_context_->Id());
+     if (!recurring_)
+diff --git a/third_party/blink/renderer/core/scheduler/dom_timer.cc b/third_party/blink/renderer/core/scheduler/dom_timer.cc
+index dde2659b44..6deef2c4d8 100644
+--- a/third_party/blink/renderer/core/scheduler/dom_timer.cc
++++ b/third_party/blink/renderer/core/scheduler/dom_timer.cc
+@@ -25,6 +25,8 @@
+  */
+ #include "third_party/blink/renderer/core/scheduler/dom_timer.h"
+ 
++#include "brave/third_party/blink/renderer/core/c1/cause_scopes.h"
++
+ #include <limits>
+ 
+ #include "base/check_deref.h"
+@@ -380,7 +382,10 @@ DOMTimer::DOMTimer(ExecutionContext& context,
+       "TimerInstall", inspector_timer_install_event::Data, &context,
+       timeout_id_, timeout, single_shot);
+   const char* name = single_shot ? "setTimeout" : "setInterval";
+-  async_task_context_.Schedule(&context, name, stack_options);
++  {
++    C1TimerDelay delay(timeout.InMillisecondsF());
++    async_task_context_.Schedule(&context, name, stack_options);
++  }
+   probe::BreakableLocation(&context, name);
+ }
+ 
 diff --git a/third_party/blink/renderer/core/workers/dedicated_worker.cc b/third_party/blink/renderer/core/workers/dedicated_worker.cc
 index 93b6fbf7a8..d06edfcc7a 100644
 --- a/third_party/blink/renderer/core/workers/dedicated_worker.cc
@@ -937,7 +1653,7 @@ index 229d1470ea..c10e18bf78 100644
        WorkerThreadDebugger::From(script_state->GetIsolate());
    transferable_message.sender_stack_trace_id =
 diff --git a/third_party/blink/renderer/core/workers/dedicated_worker_messaging_proxy.cc b/third_party/blink/renderer/core/workers/dedicated_worker_messaging_proxy.cc
-index 9ceaed0067..7c5483069d 100644
+index 9ceaed0067..c14c6ca906 100644
 --- a/third_party/blink/renderer/core/workers/dedicated_worker_messaging_proxy.cc
 +++ b/third_party/blink/renderer/core/workers/dedicated_worker_messaging_proxy.cc
 @@ -6,6 +6,7 @@
@@ -952,12 +1668,12 @@ index 9ceaed0067..7c5483069d 100644
          MessageEvent::kMessageIsSameOrigin,
          /* last_event_id=*/{}, /* source=*/nullptr);
      event->SetTraceId(message.trace_id);
-+    C1Received(GetExecutionContext(), "Worker.onmessage", message.trace_id);
++    const C1Received received(GetExecutionContext(), "Worker.onmessage", message.trace_id);
      TRACE_EVENT(
          "devtools.timeline", "HandlePostMessage", "data",
          [&](perfetto::TracedValue context) {
 diff --git a/third_party/blink/renderer/core/workers/worker_global_scope.cc b/third_party/blink/renderer/core/workers/worker_global_scope.cc
-index 604734634f..9b9c274816 100644
+index 604734634f..31f87d28c6 100644
 --- a/third_party/blink/renderer/core/workers/worker_global_scope.cc
 +++ b/third_party/blink/renderer/core/workers/worker_global_scope.cc
 @@ -27,6 +27,7 @@
@@ -972,12 +1688,12 @@ index 604734634f..9b9c274816 100644
      MessageEvent* message_event = MessageEvent::Create(
          ports, std::move(message.message), user_activation);
      message_event->SetTraceId(message.trace_id);
-+    C1Received(this, "Worker.onmessage", message.trace_id);
++    const C1Received received(this, "Worker.onmessage", message.trace_id);
      TRACE_EVENT(
          "devtools.timeline", "HandlePostMessage", "data",
          [&](perfetto::TracedValue context) {
 diff --git a/third_party/blink/renderer/modules/broadcastchannel/broadcast_channel.cc b/third_party/blink/renderer/modules/broadcastchannel/broadcast_channel.cc
-index f99574125d..57dc56c8e9 100644
+index f99574125d..5dcf42e3f2 100644
 --- a/third_party/blink/renderer/modules/broadcastchannel/broadcast_channel.cc
 +++ b/third_party/blink/renderer/modules/broadcastchannel/broadcast_channel.cc
 @@ -6,6 +6,7 @@
@@ -1034,10 +1750,10 @@ index f99574125d..57dc56c8e9 100644
  
  void BroadcastChannel::OnMessage(BlinkCloneableMessage message) {
    auto* context = GetExecutionContext();
-+  if (const uint64_t number = C1TakeNumber(message.sender_stack_trace_id);
-+      number && HasEventListeners(event_type_names::kMessage)) {
-+    C1Received(context, "BroadcastChannel.onmessage", number);
-+  }
++  const uint64_t number = C1TakeNumber(message.sender_stack_trace_id);
++  const C1Received received(
++      context, "BroadcastChannel.onmessage",
++      HasEventListeners(event_type_names::kMessage) ? number : 0);
  
    // Queue a task to dispatch the event.
    MessageEvent* event;
@@ -1123,6 +1839,149 @@ index 7cc2c1ff4a..ad519b60d9 100644
  
    uint64_t reconnect_delay_;
    scoped_refptr<const SecurityOrigin> event_stream_origin_;
+diff --git a/third_party/blink/renderer/modules/peerconnection/rtc_data_channel.cc b/third_party/blink/renderer/modules/peerconnection/rtc_data_channel.cc
+index 5006b3e77c..7d3887c675 100644
+--- a/third_party/blink/renderer/modules/peerconnection/rtc_data_channel.cc
++++ b/third_party/blink/renderer/modules/peerconnection/rtc_data_channel.cc
+@@ -47,6 +47,7 @@
+ #include "components/webrtc/thread_wrapper.h"
+ #include "third_party/blink/public/mojom/devtools/console_message.mojom-blink.h"
+ #include "third_party/blink/public/platform/task_type.h"
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
+ #include "third_party/blink/renderer/bindings/core/v8/active_script_wrappable.h"
+ #include "third_party/blink/renderer/bindings/modules/v8/v8_binary_type.h"
+ #include "third_party/blink/renderer/bindings/modules/v8/v8_rtc_data_channel_state.h"
+@@ -339,7 +340,8 @@ RTCDataChannel::RTCDataChannel(
+       observer_(base::MakeRefCounted<Observer>(
+           context->GetTaskRunner(TaskType::kNetworking),
+           this,
+-          std::move(data_channel))) {
++          std::move(data_channel))),
++      c1_number_(C1PeerNumber()) {
+   if (RuntimeEnabledFeatures::TransferableRTCDataChannelEnabled()) {
+     // Delay connecting to the observer to give a chance for this RTCDataChannel
+     // to be transferred. See:
+@@ -792,6 +794,9 @@ void RTCDataChannel::OnMaxMessageSizeChange(int max_message_size) {
+ 
+ void RTCDataChannel::OnMessage(webrtc::DataBuffer buffer) {
+   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++  C1RecordPeerData(GetExecutionContext(), c1_number_,
++                   buffer.binary ? C1PeerData::kBinary : C1PeerData::kText,
++                   /*sent=*/false, label(), base::span(buffer.data));
+ 
+   if (buffer.binary) {
+     switch (binary_type_) {
+@@ -860,6 +865,11 @@ void RTCDataChannel::SendDataBuffer(webrtc::DataBuffer data_buffer) {
+   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+   CHECK(!was_transferred_);
+ 
++  C1RecordPeerData(
++      GetExecutionContext(), c1_number_,
++      data_buffer.binary ? C1PeerData::kBinary : C1PeerData::kText,
++      /*sent=*/true, label(), base::span(data_buffer.data));
++
+   // SCTP data channels queue the packet on failure and always return true, so
+   // Send can be called asynchronously for them.
+   // The possible failures per the spec are:
+diff --git a/third_party/blink/renderer/modules/peerconnection/rtc_data_channel.h b/third_party/blink/renderer/modules/peerconnection/rtc_data_channel.h
+index b2576719d5..917b6140af 100644
+--- a/third_party/blink/renderer/modules/peerconnection/rtc_data_channel.h
++++ b/third_party/blink/renderer/modules/peerconnection/rtc_data_channel.h
+@@ -315,6 +315,7 @@ class MODULES_EXPORT RTCDataChannel final
+   // `RTCDataChannel` instance goes away. This allows properties to be queried
+   // after the state reaches `kClosed`.
+   const scoped_refptr<Observer> observer_;
++  const uint64_t c1_number_;
+   SEQUENCE_CHECKER(sequence_checker_);
+ };
+ 
+diff --git a/third_party/blink/renderer/modules/peerconnection/rtc_peer_connection.cc b/third_party/blink/renderer/modules/peerconnection/rtc_peer_connection.cc
+index 5003edf3f9..13e1deb281 100644
+--- a/third_party/blink/renderer/modules/peerconnection/rtc_peer_connection.cc
++++ b/third_party/blink/renderer/modules/peerconnection/rtc_peer_connection.cc
+@@ -1355,6 +1355,8 @@ ScriptPromise<IDLUndefined> RTCPeerConnection::setRemoteDescription(
+   auto promise = resolver->Promise();
+   auto* request =
+       MakeGarbageCollected<RTCVoidRequestPromiseImpl>(this, resolver);
++  C1Record(C1PeerData::kDescription, /*own=*/false,
++           session_description_init->sdp());
+   peer_handler_->SetRemoteDescription(request, std::move(parsed_sdp));
+   return promise;
+ }
+@@ -1773,6 +1775,8 @@ ScriptPromise<IDLUndefined> RTCPeerConnection::addIceCandidate(
+   auto promise = resolver->Promise();
+   auto* request =
+       MakeGarbageCollected<RTCVoidRequestPromiseImpl>(this, resolver);
++  C1Record(C1PeerData::kCandidate, /*own=*/false,
++           platform_candidate->Candidate());
+   peer_handler_->AddIceCandidate(request, std::move(platform_candidate));
+   return promise;
+ }
+@@ -2620,11 +2624,24 @@ void RTCPeerConnection::NegotiationNeeded() {
+   MaybeDispatchEvent(Event::Create(event_type_names::kNegotiationneeded));
+ }
+ 
++void RTCPeerConnection::C1Record(C1PeerData type,
++                                 bool own,
++                                 const String& text) {
++  if (!C1Recording() || text.empty()) {
++    return;
++  }
++  const std::string bytes = text.Utf8();
++  C1RecordPeerData(GetExecutionContext(), c1_number_, type, own, String(),
++                   base::as_byte_span(bytes));
++}
++
+ void RTCPeerConnection::DidGenerateICECandidate(
+     RTCIceCandidatePlatform* platform_candidate) {
+   DCHECK(!closed_);
+   DCHECK(GetExecutionContext()->IsContextThread());
+   DCHECK(platform_candidate);
++  C1Record(C1PeerData::kCandidate, /*own=*/true,
++           platform_candidate->Candidate());
+   RTCIceCandidate* ice_candidate = RTCIceCandidate::Create(platform_candidate);
+   MaybeDispatchEvent(RTCPeerConnectionIceEvent::Create(ice_candidate));
+ }
+@@ -2648,6 +2665,16 @@ void RTCPeerConnection::DidChangeSessionDescriptions(
+     RTCSessionDescriptionPlatform* current_remote_description) {
+   DCHECK(!closed_);
+   DCHECK(GetExecutionContext()->IsContextThread());
++  // Candidates are added to the description one by one. What comes before "t="
++  // only changes when a new one is made.
++  if (const auto* own = pending_local_description ? pending_local_description
++                                                  : current_local_description) {
++    const String session = own->Sdp().substr(0, own->Sdp().find("\nt="));
++    if (session != c1_own_session_) {
++      c1_own_session_ = session;
++      C1Record(C1PeerData::kDescription, /*own=*/true, own->Sdp());
++    }
++  }
+   pending_local_description_ =
+       pending_local_description
+           ? RTCSessionDescription::Create(pending_local_description)
+diff --git a/third_party/blink/renderer/modules/peerconnection/rtc_peer_connection.h b/third_party/blink/renderer/modules/peerconnection/rtc_peer_connection.h
+index 12d08682af..1af03264d6 100644
+--- a/third_party/blink/renderer/modules/peerconnection/rtc_peer_connection.h
++++ b/third_party/blink/renderer/modules/peerconnection/rtc_peer_connection.h
+@@ -39,6 +39,7 @@
+ #include "base/functional/callback.h"
+ #include "base/functional/callback_forward.h"
+ #include "base/gtest_prod_util.h"
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
+ #include "third_party/blink/renderer/bindings/core/v8/active_script_wrappable.h"
+ #include "third_party/blink/renderer/bindings/core/v8/idl_types.h"
+ #include "third_party/blink/renderer/bindings/core/v8/script_promise.h"
+@@ -590,6 +591,10 @@ class MODULES_EXPORT RTCPeerConnection final
+   // globally. See https://w3c.github.io/webappsec-csp/#directive-webrtc
+   // and https://w3c.github.io/webrtc-extensions/#ice-csp-modifications.
+   bool are_ice_candidates_administratively_prohibited_ = false;
++
++  void C1Record(C1PeerData type, bool own, const String& text);
++  const uint64_t c1_number_ = C1PeerNumber();
++  String c1_own_session_;
+ };
+ 
+ }  // namespace blink
 diff --git a/third_party/blink/renderer/modules/service_worker/service_worker.cc b/third_party/blink/renderer/modules/service_worker/service_worker.cc
 index 6c3a70010c..3d4a1d090c 100644
 --- a/third_party/blink/renderer/modules/service_worker/service_worker.cc
@@ -1174,7 +2033,7 @@ index e6f71e272f..216239034e 100644
    To<ServiceWorkerGlobalScope>(context)
        ->GetServiceWorkerHost()
 diff --git a/third_party/blink/renderer/modules/service_worker/service_worker_container.cc b/third_party/blink/renderer/modules/service_worker/service_worker_container.cc
-index d033e82ca7..1ca0a9214b 100644
+index d033e82ca7..f4ee83cde8 100644
 --- a/third_party/blink/renderer/modules/service_worker/service_worker_container.cc
 +++ b/third_party/blink/renderer/modules/service_worker/service_worker_container.cc
 @@ -29,6 +29,8 @@
@@ -1186,19 +2045,18 @@ index d033e82ca7..1ca0a9214b 100644
  #include <memory>
  #include <optional>
  #include <utility>
-@@ -811,6 +813,10 @@ void ServiceWorkerContainer::DispatchMessageEvent(
+@@ -811,6 +813,9 @@ void ServiceWorkerContainer::DispatchMessageEvent(
  
    auto msg =
        BlinkTransferableMessage::FromTransferableMessage(std::move(message));
-+  if (const uint64_t number = C1TakeNumber(msg.sender_stack_trace_id)) {
-+    C1Received(GetExecutionContext(), "ServiceWorkerContainer.onmessage",
-+               number);
-+  }
++  const C1Received received(GetExecutionContext(),
++                            "ServiceWorkerContainer.onmessage",
++                            C1TakeNumber(msg.sender_stack_trace_id));
    GCedMessagePortArray* ports =
        MessagePort::EntanglePorts(*GetExecutionContext(), std::move(msg.ports));
    ServiceWorker* service_worker =
 diff --git a/third_party/blink/renderer/modules/service_worker/service_worker_global_scope.cc b/third_party/blink/renderer/modules/service_worker/service_worker_global_scope.cc
-index 5458b70b56..fa72f6b497 100644
+index 5458b70b56..4f0ff34207 100644
 --- a/third_party/blink/renderer/modules/service_worker/service_worker_global_scope.cc
 +++ b/third_party/blink/renderer/modules/service_worker/service_worker_global_scope.cc
 @@ -30,6 +30,8 @@
@@ -1210,13 +2068,12 @@ index 5458b70b56..fa72f6b497 100644
  #include <stdint.h>
  
  #include <algorithm>
-@@ -1411,6 +1413,9 @@ void ServiceWorkerGlobalScope::DispatchExtendableMessageEventInternal(
+@@ -1411,6 +1413,8 @@ void ServiceWorkerGlobalScope::DispatchExtendableMessageEventInternal(
      int event_id,
      mojom::blink::ExtendableMessageEventPtr event) {
    BlinkTransferableMessage msg = std::move(event->message);
-+  if (const uint64_t number = C1TakeNumber(msg.sender_stack_trace_id)) {
-+    C1Received(this, "ServiceWorkerGlobalScope.onmessage", number);
-+  }
++  const C1Received received(this, "ServiceWorkerGlobalScope.onmessage",
++                            C1TakeNumber(msg.sender_stack_trace_id));
    GCedMessagePortArray* ports =
        MessagePort::EntanglePorts(*this, std::move(msg.ports));
    scoped_refptr<const SecurityOrigin> origin = std::move(event->source_origin);
@@ -1241,3 +2098,26 @@ index ff3dd99e98..2454ab7de9 100644
    probe::WillCreateWebSocket(execution_context_, identifier_, url, protocol,
                               &devtools_throttling_token);
  
+diff --git a/third_party/blink/renderer/modules/webtransport/web_transport.cc b/third_party/blink/renderer/modules/webtransport/web_transport.cc
+index 17ab1df726..1de8f46fcb 100644
+--- a/third_party/blink/renderer/modules/webtransport/web_transport.cc
++++ b/third_party/blink/renderer/modules/webtransport/web_transport.cc
+@@ -26,6 +26,7 @@
+ #include "third_party/blink/public/platform/browser_interface_broker_proxy.h"
+ #include "third_party/blink/public/platform/task_type.h"
+ #include "third_party/blink/public/platform/web_string.h"
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
+ #include "third_party/blink/renderer/bindings/core/v8/native_value_traits_impl.h"
+ #include "third_party/blink/renderer/bindings/core/v8/script_promise_resolver.h"
+ #include "third_party/blink/renderer/bindings/core/v8/to_v8_traits.h"
+@@ -2404,6 +2405,10 @@ void WebTransport::Init(const String& url_for_diagnostics,
+   }
+ 
+   probe::WebTransportCreated(execution_context, inspector_transport_id_, url_);
++  C1RecordRequest(execution_context,
++                  StrCat({"webtransport ",
++                          String::Number(inspector_transport_id_)}),
++                  url_.GetString());
+ 
+   uint32_t outgoing_max_buffered_datagrams = 1;
+   datagrams_ = MakeGarbageCollected<DatagramDuplexStream>(

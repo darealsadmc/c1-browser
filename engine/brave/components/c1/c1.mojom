@@ -6,4 +6,14 @@ import "mojo/public/mojom/base/shared_memory.mojom";
 interface RecorderHost {
   // `ring` is laid out as telemetry_ring.h says, with kRingCapacity data bytes. Only the first one is accepted.
   AddRing(mojo_base.mojom.UnsafeSharedMemoryRegion ring);
+  // How the browser reaches this process. Only the first one is accepted.
+  SetControl(pending_remote<PageControl> control);
+};
+
+// Implemented in page processes, away from the threads that run script, so it is heard while a page is busy or stopped.
+interface PageControl {
+  // Script stops right after it used one of these: "Navigator.hardwareConcurrency", or "CanvasRenderingContext2D.*" for all of an
+  // interface. An empty list also lets go of a page that is stopped.
+  SetStops(array<string> names);
+  Continue();
 };
