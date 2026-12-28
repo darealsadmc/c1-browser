@@ -1,6 +1,10 @@
 // The browser's version of src/platform.js. The reading code only needs a small part of what Node's Buffer can do.
 const utf8 = new TextDecoder('utf-8', { ignoreBOM: true });
+const utf16 = new TextDecoder('utf-16le', { ignoreBOM: true });
+// Text from character codes. The decoder is far quicker than String.fromCharCode, but replaces halves of character pairs.
 const join = units => {
+  const quick = utf16.decode(units);
+  if (!quick.includes('\ufffd')) return quick;
   let out = '';
   for (let i = 0; i < units.length; i += 8192) out += String.fromCharCode(...units.subarray(i, i + 8192));
   return out;
@@ -40,7 +44,7 @@ export class Buffer extends Uint8Array {
     if (encoding === 'hex') return this.toHex();
     if (encoding === 'base64') return this.toBase64();
     // TextDecoder calls Windows-1252 "latin1", which changes 27 characters.
-    if (encoding === 'latin1') return join(new Uint8Array(this.buffer, this.byteOffset, this.length));
+    if (encoding === 'latin1') return join(Uint16Array.from(new Uint8Array(this.buffer, this.byteOffset, this.length)));
     // It also replaces halves of character pairs, and protected scripts keep bytecode in exactly such strings.
     if (encoding === 'utf16le') return join(new Uint16Array(this.slice(0, this.length & ~1).buffer));
     return utf8.decode(this);
