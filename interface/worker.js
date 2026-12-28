@@ -1,12 +1,17 @@
 // Reads the recording while the browser writes it, and answers questions about it. The page stays quick, whatever a site does.
+import { callGraph, executionTree, functionKey, isStep, stackGroups } from './execution.js';
 import { fromFiles } from './files.js';
+import { filterOf } from './filter.js';
+import { partyOf } from './parties.js';
 import { unpackLater } from './platform.js';
 import { Reader } from './reader.js';
+import { difference, jsonLines, slice } from './slice.js';
 
 let reader;
 let session;
 let told = '';
 let pages = '';
+let counted = 0; // Of session.totals, how many the page has
 
 // What an answer holds, in one word.
 const WORDS = [[/javascript|ecmascript/, 'script'], [/css/, 'style'], [/^image/, 'image'], [/font/, 'font'], [/^(audio|video)/, 'media'], [/html/, 'page'], [/json/, 'JSON'], [/wasm/, 'WASM'], [/^text/, 'text']];
@@ -16,7 +21,10 @@ function kindOf(item) {
 }
 // Only what a list needs. The reasons and callers of all events are twenty times as much as everything else together, so they are asked
 // for when somebody looks at one item.
-function brief({ sentHeaders, headers, why, stack, ...item }) {
+function brief(whole) {
+  // Whose code or host it is, which only makes sense together with the site it is on.
+  whole.party = partyOf(whole.kind === 'send' ? whole.url : whole.who?.url, session.pages.get(whole.page)?.url);
+  const { sentHeaders, headers, why, stack, ...item } = whole;
   return item.kind === 'send' ? { ...item, holds: kindOf({ headers }) ?? item.type } : item;
 }
 
@@ -29,12 +37,14 @@ function tell({ state, items, more }) {
     return;
   }
   for (let i = 0; i < items.length; i += 2000) postMessage({ items: items.slice(i, i + 2000).map(brief) });
+  if (session.totals.length > counted) postMessage({ totals: session.totals.slice(counted) });
+  counted = session.totals.length;
   const list = [...session.pages.values()];
   const text = JSON.stringify(list);
   if (text !== pages) postMessage({ pages: list });
   pages = text;
   const { read, behind } = reader;
-  const news = [read, behind, state.recording, state.temporary, state.front, state.rules, JSON.stringify([state.agents, state.claude])].join(' ');
+  const news = [read, behind, state.recording, state.temporary, state.front, state.rules, JSON.stringify([state.agents, state.claude, state.replay])].join(' ');
   if (news !== told) postMessage({ state: { ...state, read, behind, problems: session.problems.slice(0, 50) } });
   told = news;
 }
@@ -51,10 +61,64 @@ const DUMPED = 16384; // Of what is not text
 const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
 const shown = bytes => ({ size: bytes.length, text: text(bytes.subarray(0, SHOWN)) ?? undefined, hex: hex(bytes.subarray(0, DUMPED)), cut: bytes.length > SHOWN });
 
+// The events a view is about, with their stacks, which the page does not have.
+const WORLD = /\bworld:/;
+function chosen({ page, query = '', from = -Infinity, until = Infinity }) {
+  const mine = session.items.filter(i => !i.own && !i.veiled && (page === undefined || i.page === page));
+  const start = mine.reduce((n, i) => Math.min(n, i.at), Infinity);
+  const fits = filterOf(query);
+  return mine.filter(i => i.at >= from && i.at <= until && (!i.world || WORLD.test(query)) && (!query || fits(i, start)));
+}
+const GRAPH = 160; // Functions that still make a picture
+const sha256 = async bytes => hex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
+// What was sent, as a digest, so that two requests with the same content are seen at once.
+const digests = new Map();
+async function uploadOf(id) {
+  const { upload } = session.bodies.get(id) ?? {};
+  if (!upload?.length || !globalThis.crypto?.subtle) return undefined;
+  const known = digests.get(id);
+  if (known?.size === upload.length) return known;
+  const made = { size: upload.length, sha256: await sha256(upload), ...(session.items[id - 1].sentCut && { cut: true }) };
+  digests.set(id, made);
+  return made;
+}
+const withUploads = groups => Promise.all(groups.map(async g => ({ ...g, uploads: (await Promise.all(g.sends.map(async id => ({ id, ...await uploadOf(id) })))).filter(u => u.sha256) })));
+
+// What slice.js reads. The counter of the engine knows nothing of callers or hosts, so with a filter it has to stay out.
+async function sliceSource(o) {
+  const items = chosen({ ...o, from: undefined, until: undefined });
+  const uploads = new Map();
+  for (const { id, kind } of items) {
+    const sent = kind === 'send' && await uploadOf(id);
+    if (sent) uploads.set(id, sent.sha256);
+  }
+  const totals = o.query ? [] : session.totals.filter(t => !t.world && (o.page === undefined || t.page === o.page));
+  return { items, totals, uploads, site: session.pages.get(o.page)?.url, zero: items.reduce((n, i) => Math.min(n, i.at), Infinity) };
+}
+
 const answers = {
+  // One stretch of time, or what differs between two. Each is [from, to] as dates.
+  async slice({ view, stretches, ...o }) {
+    const source = await sliceSource(o);
+    const { zero } = source;
+    const [a, b] = stretches.map(([from, to]) => slice(source, view, { from: from === undefined ? 0 : from - zero, to: to === undefined ? undefined : to - zero }));
+    return { text: jsonLines({ ...(b ? difference(a, b) : a), ...(o.query && { filter: o.query }) }) };
+  },
+  tree: o => executionTree(chosen(o), o),
+  graph: o => callGraph(chosen(o), { ...o, most: GRAPH }),
+  stacks: async o => withUploads(stackGroups(chosen(o), o)),
+  // One function: who called it, what it called, and every stack it was on.
+  async function({ key, ...o }) {
+    const items = chosen(o).filter(i => i.stack?.some(who => functionKey(who) === key));
+    const { nodes, edges } = callGraph(items);
+    const byKey = new Map(nodes.map(n => [n.key, n]));
+    const side = (mine, other) => edges.filter(e => e[mine] === key).map(e => ({ ...byKey.get(e[other]), n: e.n, sites: e.sites })).sort((a, b) => b.n - a.n);
+    const own = items.filter(i => isStep(i) && functionKey(i.stack[0]) === key).map(i => i.id);
+    return { node: byKey.get(key), callers: side('to', 'from'), callees: side('from', 'to'), own, ms: items.reduce((n, i) => n + (i.kind === 'run' ? i.ms : 0), 0) };
+  },
   why: ({ id }) => ({ why: session.items[id - 1].why, stack: session.items[id - 1].stack }),
   // Everything the engine compiled for a page, without the texts. Brave's own scripts are not the site's.
-  scripts: ({ page }) => session.scripts.filter(s => !s.world && !s.veiled && (!page || s.page === page)).map(({ id, url, kind, source, at, maker, failed }) => ({ id, url, kind: failed ? 'failed' : kind, size: source?.length, at, maker })),
+  scripts: ({ page }) => session.scripts.filter(s => !s.world && !s.veiled && (!page || s.page === page)).map(({ id, url, kind, source, at, maker, failed }) => ({ id, url, kind: failed ? 'failed' : kind, size: source?.length, at, maker, party: partyOf(url, session.pages.get(page)?.url) })),
   async script({ id }) {
     const { url, kind, source, line, column, at, maker, page } = session.scripts[id];
     const text = typeof source === 'string';

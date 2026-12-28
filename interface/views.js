@@ -1,6 +1,8 @@
 // The views. Each gets the items that pass the filters and gives back elements; the rows are all made by grid.js.
+import { callsIn, callsOf } from './counts.js';
 import { only } from './filter.js';
 import { barred, grid } from './grid.js';
+import { mostTelling, PARTIES } from './parties.js';
 import { ON, matches, stopRule } from './rules.js';
 import { KINDS, OTHER_KINDS, bytes, count, el, failure, file, fnOf, host, millis, opOf, reading, nameAndPlace, resultOf, since, spot, targetOf, valueOf } from './format.js';
 
@@ -16,11 +18,15 @@ const narrow = app => app.room < 500;
 const button = (text, onclick, more = {}) => el('button', { class: 'plain', type: 'button', onclick, ...more }, text);
 const itemRow = app => i => ({ 'data-id': i.id, chosen: app.state.chosen === i.id });
 
+// The tables that can be written as exact rows, see src/slice.js.
+const SLICES = { api: 'apis', network: 'requests', scripts: 'scripts', functions: 'functions', trace: 'events', tree: 'events', stacks: 'stacks' };
 // One line above a table: a choice, numbers, and what can be done with all rows.
-function toolbar(app, name, choices, facts) {
+export function toolbar(app, name, choices, facts, ...more) {
   return el('div', { class: 'toolbar', 'data-key': 'toolbar' },
     choices && el('div', { class: 'chips', role: 'group' }, ...choices.map(([title, on, choose, n]) => el('button', { type: 'button', 'aria-pressed': String(on), onclick: choose }, title, n !== undefined && el('span', { class: 'soft' }, ` ${count(n)}`)))),
-    el('span', { class: 'facts cut soft' }, facts), name && button('Copy TSV', e => app.copy(app.tsv(name), e.target)));
+    el('span', { class: 'facts cut soft', title: facts }, facts), ...more.filter(Boolean),
+    SLICES[name] && button('JSONL', async e => app.copy(await app.slice(SLICES[name]), e.target), { title: 'Copy the rows of the chosen time as JSON Lines: fixed order and fields, units in the first line' }),
+    name && button('TSV', e => app.copy(app.tsv(name), e.target)));
 }
 const block = (title, note, ...children) => el('section', { class: 'block', 'data-key': title }, el('header', {}, el('h2', {}, title), el('span', { class: 'soft' }, note)), ...children);
 
@@ -29,26 +35,44 @@ const T = app => ({ key: 't', title: 't (s)', width: narrow(app) ? '52px' : '76p
 const CALLER = { key: 'fn', title: 'Function', width: 'minmax(0, 110px)', from: 900, value: i => fnOf(i.who) };
 const AT = { key: 'src', title: 'Location', width: 'minmax(0, 190px)', from: 700, soft: true, value: i => spot(i.who) };
 const N = { key: 'n', title: 'Calls', width: '58px', num: true, value: r => r.calls, text: r => count(r.calls) };
+// The engine counts every call of an API, but looks at the caller only so often. What is known of single callers is therefore a least number.
+const ATLEAST = 'Recorded calls with their caller. A repeat is written the 1st, 2nd, 4th, 8th time, and after 2,000 calls of an API on a thread only its total goes on';
+const atLeast = r => `≥${count(r.calls)}`;
+const EVERY = { ...N, about: 'The counter of the engine when it was last written: at the 1st, 2nd, 4th, 8th call, so the true number is less than twice this', width: '70px', text: atLeast };
+const total = rows => ({ calls: sum(rows, r => r.calls) });
 
 // Listening for the page's own events and packing say nothing about the visitor, so they come last.
 const LAST = ['Page events', 'Packing'];
-function apiRows(items) {
+function apiRows(app, items) {
   return [...Map.groupBy(by(items, 'take'), reading)].map(([name, list]) => {
     const last = list.at(-1);
+    const seen = callsIn(list);
+    const known = app.counts?.get(name)?.n;
     return {
-      name, list, last, first: list[0], calls: sum(list, i => i.count ?? 1), op: [...new Set(list.map(opOf))].join(' '), values: new Set(list.map(valueOf)).size,
+      name, list, last, first: list[0], seen, calls: Math.max(seen, known ?? 0), op: [...new Set(list.map(opOf))].join(' '), values: new Set(list.map(valueOf)).size,
       sites: new Set(list.map(i => `${i.who?.script} ${i.who?.line}:${i.who?.column}`)).size, scripts: new Set(list.map(i => i.who?.script ?? i.who?.url)).size, group: last.group,
     };
   });
 }
 export const apis = (app, items) => {
-  const rows = apiRows(items);
-  return el('div', { class: 'whole' }, toolbar(app, 'api', null, `${count(rows.length)} APIs  ${count(sum(rows, r => r.calls))} calls  ${count(new Set(rows.map(r => r.group)).size)} categories`), grid(app, 'api', {
+  const rows = apiRows(app, items);
+  const names = new Set(rows.map(r => r.name));
+  const others = [...app.counts ?? []].filter(([name]) => !names.has(name)).map(([name, { n, group }]) => ({ name, calls: n, group }));
+  const { counted } = app.state;
+  const choices = [['With caller', !counted, () => app.set({ counted: false }), rows.length], ['Counted only', counted, () => app.set({ counted: true }), others.length]];
+  if (counted) {
+    return el('div', { class: 'whole' }, toolbar(app, 'counted', choices, `${count(others.length)} APIs  ${count(sum(others, r => r.calls))} calls`), grid(app, 'counted', {
+      rows: others, sort: ['n', true], empty: app.counts ? 'No API without a recorded caller' : 'The filter asks for a caller, which these have not',
+      columns: [{ key: 'name', title: 'API', value: r => r.name }, { ...N, about: 'The counter of the engine when it was last written, at the 1st, 2nd, 4th, 8th call', width: '90px' }],
+    }));
+  }
+  return el('div', { class: 'whole' }, toolbar(app, 'api', choices, `${count(rows.length)} APIs  ${atLeast(total(rows))} calls, ${count(sum(rows, r => r.seen))} with caller`), grid(app, 'api', {
     rows, sort: ['n', true], attributes: r => ({ 'data-api': r.name, chosen: app.state.chosen === `api ${r.name}` }),
     columns: [
       { key: 'name', title: 'API', width: 'minmax(0, 1.3fr)', value: r => r.name },
       { key: 'op', title: 'Op', width: '62px', from: 700, soft: true, value: r => r.op },
-      N,
+      EVERY,
+      { key: 'seen', title: 'With caller', about: ATLEAST, width: '72px', num: true, soft: true, from: 800, value: r => r.seen, text: r => count(r.seen) },
       { key: 'values', title: 'Distinct', about: 'Different values it gave', width: '62px', num: true, from: 700, value: r => r.values, text: r => count(r.values) },
       { key: 'value', title: 'Last value', width: 'minmax(0, 1.4fr)', value: r => resultOf(r.last) },
       { key: 'sites', title: 'Sites', about: 'Call sites', width: '48px', num: true, value: r => r.sites },
@@ -80,6 +104,7 @@ export function network(app, items) {
       { key: 'status', title: 'Status', width: '52px', num: true, value: i => i.status, text: i => failure(i) ?? i.status ?? '…', bad: i => i.error || i.status >= 400 },
       { key: 'host', title: 'Host', width: 'minmax(0, 0.8fr)', from: 700, value: i => host(i.url) },
       { key: 'path', title: 'Path', width: 'minmax(0, 2fr)', value: pathOf, text: i => (app.room < 700 ? file(i.url) : pathOf(i)), cell: i => (app.room < 700 ? named(i.url) : pathOf(i)) },
+      { key: 'party', title: 'Party', width: '96px', from: 1000, soft: true, value: i => PARTIES[i.party] ?? '' },
       { key: 'type', title: 'Type', width: '52px', from: 700, soft: true, value: i => i.holds ?? i.type },
       { key: 'up', title: 'Up', width: '64px', num: true, from: 450, value: i => i.sent || null, text: i => (i.sent ? bytes(i.sent) : '') },
       { key: 'down', title: 'Down', width: '66px', num: true, value: i => i.received, text: i => bytes(i.received) },
@@ -101,7 +126,7 @@ function scriptRows(app, items) {
     if (!all.has(key)) all.set(key, { id: key, url: i.who.url, kind: 'not recorded', ms: 0, apis: new Set(), calls: 0, sends: 0, writes: 0 });
     const row = all.get(key);
     if (i.kind === 'run') row.ms += i.ms;
-    else if (i.kind === 'take') { row.apis.add(i.name); row.calls += i.count ?? 1; } else if (i.kind === 'send') row.sends++;
+    else if (i.kind === 'take') { row.apis.add(i.name); row.calls += callsOf(i); } else if (i.kind === 'send') row.sends++;
     else if (i.kind === 'store') row.writes++;
   }
   return [...all.values()];
@@ -117,7 +142,8 @@ const SCRIPT_COLUMNS = app => {
     { key: 'size', title: 'Size', width: '62px', num: true, value: s => s.size, text: s => (s.size === undefined ? '' : bytes(s.size)) },
     { key: 'ms', title: 'CPU', width: narrow(app) ? '60px' : '96px', num: true, value: s => s.ms || null, text: s => (s.ms ? millis(s.ms) : ''), cell: s => barred('run', s.ms / most, s.ms ? millis(s.ms) : '') },
     { key: 'apis', title: 'APIs', width: '38px', num: true, value: s => s.apis.size || null, text: s => blank(s.apis.size) },
-    { key: 'calls', title: 'Calls', width: '58px', num: true, from: 700, value: s => s.calls || null, text: s => blank(s.calls) },
+    { key: 'party', title: 'Party', width: '92px', soft: true, from: 1000, value: s => PARTIES[s.party] ?? '' },
+    { key: 'calls', title: 'Calls ≥', about: ATLEAST, width: '58px', num: true, from: 700, value: s => s.calls || null, text: s => blank(s.calls) },
     { key: 'sends', title: 'Req', width: '30px', num: true, value: s => s.sends || null, text: s => blank(s.sends) },
     { key: 'writes', title: 'Cookies', width: '56px', num: true, from: 700, value: s => s.writes || null, text: s => blank(s.writes) },
     { key: 't', title: 'Compiled t', width: '76px', num: true, soft: true, from: 900, value: s => s.at, text: s => (s.at === undefined ? '' : since(s.at, app.start)) },
@@ -125,14 +151,14 @@ const SCRIPT_COLUMNS = app => {
   ];
 };
 const functionRows = items => [...Map.groupBy(items.filter(i => i.who), i => `${keyOf(i.who)}|${i.who.fn}|${i.who.range?.[0] ?? i.who.line}`).values()].map(list => ({
-  who: list[0].who, last: list.at(-1), ms: sum(by(list, 'run'), i => i.ms), runs: sum(by(list, 'run'), i => i.count ?? 1), apis: new Set(by(list, 'take').map(reading)).size, calls: sum(by(list, 'take'), i => i.count ?? 1), sends: by(list, 'send').length,
+  who: list[0].who, last: list.at(-1), ms: sum(by(list, 'run'), i => i.ms), runs: sum(by(list, 'run'), i => i.count ?? 1), apis: new Set(by(list, 'take').map(reading)).size, calls: callsIn(by(list, 'take')), sends: by(list, 'send').length,
 }));
 // Totals only grow, so the last event of a function has the right one.
 const wasmRows = items => [...Map.groupBy(by(items, 'wasm'), i => `${i.pid} ${i.worker} ${i.module} ${i.how} ${i.function}`).values()].map(list => ({ last: list.findLast(i => i.args) ?? list.at(-1), calls: maximum(list, i => i.total) }));
 
 export function scripts(app, items) {
   const { part, query } = app.state;
-  const [all, functions, wasm] = [scriptRows(app, items).filter(s => !query || s.ms || s.apis.size || s.sends || s.writes), functionRows(items), wasmRows(items)];
+  const [all, functions, wasm] = [scriptRows(app, items).filter(s => !(query || app.state.party) || s.ms || s.apis.size || s.sends || s.writes), functionRows(items), wasmRows(items)];
   const choices = [['Scripts', 'scripts', all], ['Functions', 'functions', functions], ['WASM boundary', 'wasm', wasm]].map(([title, key, rows]) => [title, part === key, () => app.set({ part: key }), rows.length]);
   const whole = (facts, table) => el('div', { class: 'whole' }, toolbar(app, part, choices, facts), table);
   app.most = maximum(part === 'functions' ? functions : all, r => r.ms);
@@ -154,7 +180,7 @@ export function scripts(app, items) {
         { key: 'range', title: 'Offsets', about: 'Where its text begins and ends in the script', width: '120px', from: 900, soft: true, value: f => f.who.range?.[0], text: f => f.who.range?.join('–') ?? '' },
         { key: 'ms', title: 'CPU', width: '96px', num: true, value: f => f.ms || null, text: f => (f.ms ? millis(f.ms) : ''), cell: f => barred('run', f.ms / app.most, f.ms ? millis(f.ms) : '') },
         { key: 'runs', title: 'Entries', about: 'How often the browser called it', width: '58px', num: true, from: 700, value: f => f.runs || null, text: f => blank(f.runs) },
-        { key: 'apis', title: 'APIs', width: '48px', num: true, value: f => f.apis || null, text: f => blank(f.apis) }, { key: 'calls', title: 'Calls', width: '58px', num: true, value: f => f.calls || null, text: f => blank(f.calls) },
+        { key: 'apis', title: 'APIs', width: '48px', num: true, value: f => f.apis || null, text: f => blank(f.apis) }, { key: 'calls', title: 'Calls ≥', about: ATLEAST, width: '58px', num: true, value: f => f.calls || null, text: f => blank(f.calls) },
         { key: 'sends', title: 'Req', width: '40px', num: true, value: f => f.sends || null, text: f => blank(f.sends) },
       ],
     }));
@@ -172,8 +198,8 @@ function fold(list) {
     const row = rows.at(-1);
     if (row && again(row.i, i)) {
       row.i = i;
-      row.calls += i.count ?? 1;
-    } else rows.push({ i, at: i.at, calls: i.count ?? 1 });
+      row.calls += callsOf(i);
+    } else rows.push({ i, at: i.at, calls: callsOf(i) });
   }
   return rows;
 }
@@ -211,36 +237,37 @@ function changes(app) {
 
 export function overview(app, items) {
   const [runs, takes, sends, stores] = ['run', 'take', 'send', 'store'].map(k => by(items, k));
-  const api = apiRows(items);
-  const groups = [...Map.groupBy(api, r => r.group)].map(([name, rows]) => ({ name, apis: rows.length, calls: sum(rows, r => r.calls), names: rows.toSorted((a, b) => b.calls - a.calls).map(r => r.name).join(', ') }))
+  const api = apiRows(app, items);
+  const every = total(api);
+  const groups = [...Map.groupBy(api, r => r.group)].map(([name, rows]) => ({ name, apis: rows.length, ...total(rows), names: rows.toSorted((a, b) => b.calls - a.calls).map(r => r.name).join(', ') }))
     .sort((a, b) => LAST.indexOf(a.name) - LAST.indexOf(b.name) || b.apis - a.apis);
-  const hosts = [...Map.groupBy(sends, i => host(i.url))].map(([name, list]) => ({ name, n: list.length, up: sum(list, i => i.sent), down: sum(list, i => i.received), bad: list.filter(SHOW.bad[1]).length }));
+  const hosts = [...Map.groupBy(sends, i => host(i.url))].map(([name, list]) => ({ name, party: PARTIES[mostTelling(list.map(i => i.party))] ?? '', n: list.length, up: sum(list, i => i.sent), down: sum(list, i => i.received), bad: list.filter(SHOW.bad[1]).length }));
   const list = scriptRows(app, items);
   app.most = maximum(list, s => s.ms);
   const [wideGroup, wideHost] = [maximum(groups, g => g.apis), maximum(hosts, h => h.up)];
   const cookies = [...Map.groupBy(stores, i => `${i.name} ${i.domain}`).values()].map(l => ({ last: l.at(-1), calls: sum(l, i => i.count ?? 1) }));
   const fact = (name, value, tab) => el('button', { type: 'button', onclick: () => app.open(tab) }, el('span', { class: 'soft' }, name), ' ', el('b', {}, value));
   return el('div', {},
-    el('div', { class: 'strip', 'data-key': 'strip' }, fact('cpu', millis(sum(runs, i => i.ms)), 'Scripts'), fact('api', `${count(api.length)}/${count(sum(api, r => r.calls))}`, 'API'), fact('req', count(sends.length), 'Network'), fact('hosts', count(hosts.length), 'Network'),
-      fact('up', bytes(sum(sends, i => i.sent)), 'Network'), fact('down', bytes(sum(sends, i => i.received)), 'Network'), fact('cookies', count(cookies.length), 'Trace'), fact('scripts', count(list.length), 'Scripts'),
-      fact('eval', count(list.filter(s => ['eval', 'anonymous', 'blob', 'data'].includes(s.kind)).length), 'Scripts'), fact('wasm', count(list.filter(s => s.kind === 'wasm').length), 'Scripts'),
-      fact('procs', count(new Set(items.map(i => i.pid).filter(Boolean)).size), 'Trace'), fact('workers', count(new Set(items.map(i => i.worker).filter(Boolean)).size), 'Trace')),
+    el('div', { class: 'strip', 'data-key': 'strip' }, fact('cpu', millis(sum(runs, i => i.ms)), 'Scripts'), fact('APIs', count(api.length), 'API'), fact('API calls', atLeast(every), 'API'), fact('requests', count(sends.length), 'Network'), fact('hosts', count(hosts.length), 'Network'),
+      fact('up', bytes(sum(sends, i => i.sent)), 'Network'), fact('down', bytes(sum(sends, i => i.received)), 'Network'), fact('cookies', count(cookies.length), 'Trace'), fact('cookie writes', count(callsIn(stores)), 'Trace'), fact('scripts', count(list.length), 'Scripts'),
+      fact('made at run time', count(list.filter(s => ['eval', 'anonymous', 'blob', 'data'].includes(s.kind)).length), 'Scripts'), fact('WASM modules', count(list.filter(s => s.kind === 'wasm').length), 'Scripts'),
+      fact('processes', count(new Set(items.map(i => i.pid).filter(Boolean)).size), 'Trace'), fact('workers', count(new Set(items.map(i => i.worker).filter(Boolean)).size), 'Trace')),
     el('section', { class: 'lanes', 'data-key': 'Activity', 'data-own': true }),
     el('div', { class: 'blocks' },
-      block('Scripts by CPU', count(list.length), grid(app, 'top scripts', { rows: list, most: 12, sort: ['ms', true], attributes: scriptAttributes(app), columns: SCRIPT_COLUMNS(app).filter(c => ['url', 'size', 'ms', 'apis', 'sends'].includes(c.key)) })),
-      block('API surface', `${count(api.length)} APIs`, grid(app, 'groups', {
+      block('Scripts by CPU', `${count(list.length)} scripts`, grid(app, 'top scripts', { rows: list, most: 12, sort: ['ms', true], attributes: scriptAttributes(app), columns: SCRIPT_COLUMNS(app).filter(c => ['url', 'size', 'ms', 'apis', 'sends'].includes(c.key)) })),
+      block('API surface', `${count(api.length)} APIs  ${atLeast(every)} calls`, grid(app, 'groups', {
         rows: groups, most: 14, attributes: g => ({ 'data-query': `API ${only('cat', g.name)}` }),
-        columns: [{ key: 'name', title: 'Category', width: narrow(app) ? undefined : 'minmax(0, 130px)', value: g => g.name }, { key: 'apis', title: 'APIs', width: '80px', num: true, value: g => g.apis, cell: g => barred('take', g.apis / wideGroup, count(g.apis)) }, { ...N }, { key: 'names', title: 'Most used', soft: true, from: 450, value: g => g.names }],
+        columns: [{ key: 'name', title: 'Category', width: narrow(app) ? undefined : 'minmax(0, 130px)', value: g => g.name }, { key: 'apis', title: 'APIs', width: '80px', num: true, value: g => g.apis, cell: g => barred('take', g.apis / wideGroup, count(g.apis)) }, EVERY, { key: 'names', title: 'Most used', soft: true, from: 450, value: g => g.names }],
       })),
-      block('Hosts', count(hosts.length), grid(app, 'hosts', {
+      block('Hosts', `${count(hosts.length)} hosts  ${count(sends.length)} requests`, grid(app, 'hosts', {
         rows: hosts, most: 14, sort: ['up', true], attributes: h => ({ 'data-query': `Network ${only('host', h.name)}` }),
-        columns: [{ key: 'name', title: 'Host', value: h => h.name }, { key: 'n', title: 'Req', width: '44px', num: true, value: h => h.n }, { key: 'up', title: 'Up', width: '90px', num: true, value: h => h.up, text: h => bytes(h.up), cell: h => barred('send', h.up / wideHost, bytes(h.up)) }, { key: 'down', title: 'Down', width: '70px', num: true, value: h => h.down, text: h => bytes(h.down) }, { key: 'bad', title: 'Err', width: '34px', num: true, value: h => h.bad || null, bad: () => true }],
+        columns: [{ key: 'name', title: 'Host', value: h => h.name }, { key: 'party', title: 'Party', width: '96px', soft: true, from: 450, value: h => h.party }, { key: 'n', title: 'Req', width: '44px', num: true, value: h => h.n }, { key: 'up', title: 'Up', width: '90px', num: true, value: h => h.up, text: h => bytes(h.up), cell: h => barred('send', h.up / wideHost, bytes(h.up)) }, { key: 'down', title: 'Down', width: '70px', num: true, value: h => h.down, text: h => bytes(h.down) }, { key: 'bad', title: 'Err', width: '34px', num: true, value: h => h.bad || null, bad: () => true }],
       })),
-      app.left?.length > 0 && block('API values found in uploads', count(app.left.length), grid(app, 'left', {
+      app.left?.length > 0 && block('API values found in uploads', `${count(app.left.length)} hosts`, grid(app, 'left', {
         rows: app.left, most: 12, attributes: r => ({ 'data-query': `Network ${only('host', r.host)}` }),
         columns: [{ key: 'host', title: 'Host', width: 'minmax(0, 170px)', value: r => r.host }, { key: 'n', title: 'APIs', width: '44px', num: true, value: r => r.names.length }, { key: 'names', title: 'Names', soft: true, value: r => r.names.join(', ') }],
       })),
-      cookies.length > 0 && block('Cookies', count(cookies.length), grid(app, 'cookies', {
+      cookies.length > 0 && block('Cookies', `${count(cookies.length)} cookies  ${count(callsIn(stores))} writes`, grid(app, 'cookies', {
         rows: cookies, most: 14, attributes: r => itemRow(app)(r.last),
         columns: [{ key: 'name', title: 'Name', value: r => targetOf(r.last) }, { key: 'domain', title: 'Domain', width: 'minmax(0, 130px)', soft: true, value: r => r.last.domain }, { key: 'size', title: 'Size', width: '46px', num: true, value: r => r.last.size }, { ...N, title: 'Writes' }, { key: 'by', title: 'Set by', width: 'minmax(0, 1fr)', soft: true, value: r => (r.last.by === 'server' ? 'Set-Cookie' : `${fnOf(r.last.who)} ${spot(r.last.who)}`) }],
       })),

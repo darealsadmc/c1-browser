@@ -52,9 +52,13 @@ header { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding
 .bar { display: flex; gap: 6px; }
 #site { flex: 1; font-weight: 600; }
 #find { flex: 1; }
+#party { max-width: 130px; }
 #strip { position: relative; display: flex; align-items: center; gap: 6px; grid-column: 1 / -1; margin: 0 -8px; padding: 0 8px; border-top: 1px solid var(--rule); }
 #strip canvas { flex: 1; min-width: 0; height: 24px; cursor: crosshair; }
 #head { order: 1; font: var(--code); }
+#stretches { order: 2; }
+#stretches .plain { font: var(--code); font-weight: 600; }
+.is-gone { color: var(--bad); }
 .row[data-later] { opacity: 0.4; }
 #tabs { display: flex; overflow-x: auto; scrollbar-width: none; }
 #tabs button { padding: 3px 9px 5px; color: var(--soft); font-weight: 600; white-space: nowrap; border-bottom: 2px solid transparent; }
@@ -103,6 +107,30 @@ main { position: relative; overflow: auto; overflow-anchor: none; }
 .block .head { position: static; }
 
 .dot { display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 1px; vertical-align: 1px; background: var(--kind); }
+/* What code did, as a tree. */
+.node { display: block; overflow: hidden; text-overflow: ellipsis; }
+.turn { display: inline-block; width: 14px; height: 14px; vertical-align: -2px; color: var(--soft); }
+button.turn::before { content: ""; display: block; width: 0; height: 0; margin: 4px 0 0 3px; border: 4px solid transparent; border-left-color: currentColor; }
+button.turn[aria-expanded="true"]::before { margin: 5px 0 0 1px; border-color: currentColor transparent transparent; }
+.row[data-type="task"] { background: var(--page); }
+.row[data-same] .fn { color: var(--brand); }
+.graphs { display: flex; flex-direction: column; height: 100%; }
+.graph-box { flex: 1; min-height: 0; }
+.graph { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; user-select: none; font: var(--code); }
+.graph:active { cursor: grabbing; }
+.graph .edge { fill: none; stroke: var(--axis); }
+.graph .edge.back { stroke-dasharray: 4 3; }
+.graph .edge:hover { stroke: var(--brand); }
+.graph marker { fill: var(--axis); }
+.graph .box { cursor: default; }
+.graph .box rect { fill: var(--card); stroke: var(--rule); }
+.graph .box .mark { fill: var(--kind); stroke: none; }
+.graph .box:hover rect:first-child { fill: var(--hover); }
+.graph .box[aria-selected="true"] rect:first-child { fill: var(--brand-wash); stroke: var(--brand); }
+.graph text { fill: var(--ink); }
+.graph text.soft { fill: var(--soft); }
+.graph .end { text-anchor: end; }
+
 [data-kind="run"] { --kind: var(--run); }
 [data-kind="take"] { --kind: var(--take); }
 [data-kind="send"] { --kind: var(--send); }
@@ -193,3 +221,6 @@ pre.dump { white-space: pre; }
 }
 .fall { display: block; height: 6px; margin-top: 8px; min-width: 2px; border-radius: 1px; background: var(--send); }
 .fall.failed { background: var(--bad); }
+#detail .stretch th:first-child { width: 20px; }
+#detail .stretch th:last-child { width: 46%; }
+#detail .chips { margin: 6px 0; }

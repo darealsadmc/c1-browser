@@ -1,4 +1,5 @@
 // The charts. Every value in a tooltip is also in a list or table on the page.
+import { callsOf } from './counts.js';
 import { KINDS, clock, count, el, millis } from './format.js';
 
 const tip = document.getElementById('tip');
@@ -11,8 +12,9 @@ export function showTip(at, ...lines) {
 }
 export const hideTip = () => { tip.hidden = true; };
 
-const weigh = { run: i => i.ms, take: i => i.count ?? 1, send: () => 1, store: i => i.count ?? 1, message: () => 1 };
+const weigh = { run: i => i.ms, take: callsOf, send: () => 1, store: i => i.count ?? 1, message: () => 1 };
 const sayWeight = { run: millis, take: count, send: count, store: count, message: count };
+const UNITS = { run: '', take: ' calls', send: ' requests', store: ' writes', message: ' messages' };
 const colour = name => {
   const probe = el('span');
   probe.style.color = `var(--${name})`;
@@ -22,7 +24,7 @@ const colour = name => {
   return out;
 };
 const STEPS = [100, 200, 500, 1000, 2000, 5000, 10000, 15000, 30000, 60000, 120000, 300000, 600000, 1800000, 3600000];
-const since = ms => (ms < 60000 ? `${ms / 1000} s` : `${Math.floor(ms / 60000)}:${String(Math.round(ms % 60000 / 1000)).padStart(2, '0')}`);
+const since = ms => (ms < 60000 ? `${Number((ms / 1000).toPrecision(2))} s` : `${Math.floor(ms / 60000)}:${String(Math.round(ms % 60000 / 1000)).padStart(2, '0')}`);
 
 // The moment the views stand at, when somebody chose one.
 function playhead(g, { from, to, head }, width, height) {
@@ -217,7 +219,7 @@ export class Lanes {
       g.fillText(KINDS[kind], 0, top + 12);
       if (most) {
         g.textAlign = 'right';
-        g.fillText(`max ${sayWeight[kind](most)}`, width, top + 12);
+        g.fillText(`peak ${sayWeight[kind](most)}${UNITS[kind]} / ${since((this.#data.to - this.#data.from) / bins.length)}`, width, top + 12);
       }
     });
     this.#axis(g, width, height, soft);

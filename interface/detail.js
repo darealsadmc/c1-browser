@@ -1,5 +1,6 @@
 // One item, one API or one script, completely: its facts, what brought it about, its code, and what was sent and answered.
 import { asCurl, asFetch, dump } from './copy.js';
+import { callsIn, callsOf } from './counts.js';
 import { ON, inWords, stopNames, stopRule, subject } from './rules.js';
 import { bytes, clock, count, el, failure, file, fnOf, host, millis, opOf, place, reading, resultOf, say, since, spot, targetOf, valueOf } from './format.js';
 
@@ -36,7 +37,7 @@ const facts = (item, start) => ({
   event: item.id,
 });
 
-const section = (title, ...children) => [el('h3', {}, title), ...children.filter(Boolean)];
+export const section = (title, ...children) => [el('h3', {}, title), ...children.filter(Boolean)];
 const headers = list => el('dl', {}, ...list.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]));
 function fieldsOf(url) {
   try {
@@ -70,6 +71,7 @@ function orders(item, app) {
       const here = { site: host(app.siteOf(item)), script: item.who?.url?.split('?')[0] };
       if (!on && here.site) buttons.push([false, 'Break here only', { watch, stop: [...others, ...names.map(name => stopRule({ name, ...here }))] }]);
     }
+    if (item.who?.script !== undefined) buttons.push([undefined, 'Show in execution', () => app.execute(item.who.script)]);
     if (app.canReplay?.(item)) buttons.push([undefined, 'Replay to here', () => app.replayTo(item.id)]);
     if (subject(item) && item.kind in ON) {
       const rule = { on: item.kind, what: subject(item), site: host(app.siteOf(item)) };
@@ -124,11 +126,11 @@ function flows({ into, holds, packed }, { item, choose }) {
   return out;
 }
 
-const back = close => el('button', { class: 'plain back', type: 'button', onclick: close }, 'Back');
-const pairs = all => el('dl', {}, ...Object.entries(all).filter(([, v]) => v !== undefined && v !== false && v !== '' && v !== null).flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]));
+export const back = close => el('button', { class: 'plain back', type: 'button', onclick: close }, 'Back');
+export const pairs = all => el('dl', {}, ...Object.entries(all).filter(([, v]) => v !== undefined && v !== false && v !== '' && v !== null).flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]));
 const MOST = 200; // Rows of a list in here
 // rows: [cells, id of the event it opens]
-const list = (heads, rows, choose) => [el('table', {}, el('thead', {}, el('tr', {}, ...heads.map(h => el('th', {}, h)))), el('tbody', {}, ...rows.slice(0, MOST).map(([cells, id]) => el('tr', { 'data-item': id, onclick: id && (() => choose(id)) }, ...cells.map(c => el('td', { class: 'cut', title: String(c ?? '') }, c ?? '')))))),
+export const list = (heads, rows, choose) => [el('table', {}, el('thead', {}, el('tr', {}, ...heads.map(h => el('th', {}, h)))), el('tbody', {}, ...rows.slice(0, MOST).map(([cells, id]) => el('tr', { 'data-item': id, onclick: id && (() => choose(id)) }, ...cells.map(c => el('td', { class: 'cut', title: String(c ?? '') }, c ?? '')))))),
   rows.length > MOST && el('p', { class: 'soft' }, `${count(rows.length - MOST)} more`)];
 const most = map => [...map].sort((a, b) => b[1].n - a[1].n);
 function tally(items, key) {
@@ -136,7 +138,7 @@ function tally(items, key) {
   for (const i of items) {
     const k = key(i);
     const row = all.get(k) ?? { n: 0, last: i };
-    row.n += i.count ?? 1;
+    row.n += callsOf(i);
     row.last = i;
     all.set(k, row);
   }
@@ -150,9 +152,9 @@ export function apiDetail(box, name, { items, app, choose, close }) {
   if (!last) return;
   const values = tally(mine, i => resultOf(i));
   const sites = tally(mine, i => `${opOf(i)}\n${fnOf(i.who)}\n${spot(i.who)}\n${i.who?.script}`);
-  box.replaceChildren(back(close), el('h2', {}, name), pairs({ category: last.group, calls: count(mine.reduce((n, i) => n + (i.count ?? 1), 0)), events: count(mine.length), first: `${since(mine[0].at, app.start)} s`, last: `${since(last.at, app.start)} s` }), orders(last, app),
-    ...section(`Values (${count(values.length)})`, ...list(['Result', 'Calls'], values.map(([v, { n, last: i }]) => [[v, count(n)], i.id]), choose)),
-    ...section(`Call sites (${count(sites.length)})`, ...list(['Function', 'Location', 'Calls'], sites.map(([k, { n, last: i }]) => [[k.split('\n')[1], k.split('\n')[2], count(n)], i.id]), choose)));
+  box.replaceChildren(back(close), el('h2', {}, name), pairs({ category: last.group, calls: app.counts?.has(name) ? `≥${count(app.counts.get(name).n)}` : undefined, 'calls with caller': `≥${count(callsIn(mine))}`, events: count(mine.length), first: `${since(mine[0].at, app.start)} s`, last: `${since(last.at, app.start)} s` }), orders(last, app),
+    ...section(`Values (${count(values.length)})`, ...list(['Result', 'Calls ≥'], values.map(([v, { n, last: i }]) => [[v, count(n)], i.id]), choose)),
+    ...section(`Call sites (${count(sites.length)})`, ...list(['Function', 'Location', 'Calls ≥'], sites.map(([k, { n, last: i }]) => [[k.split('\n')[1], k.split('\n')[2], count(n)], i.id]), choose)));
   box.scrollTop = 0;
 }
 
@@ -169,9 +171,10 @@ export function scriptDetail(box, id, { items, app, ask, choose, close }) {
   const functions = tally(mine, i => `${fnOf(i.who)}\n${i.who.line}:${i.who.column}`);
   box.replaceChildren(back(close), el('h2', { title: url }, file(url, id)), meta,
     pairs({ cpu: millis(of('run').reduce((n, i) => n + i.ms, 0)), apis: used.length || undefined, requests: of('send').length || undefined, cookies: of('store').length || undefined }),
-    el('div', { class: 'orders' }, el('button', { class: 'plain', type: 'button', onclick: () => app.open('Trace', `script:${typeof id === 'number' ? id : url}`) }, 'Show in trace')),
+    el('div', { class: 'orders' }, el('button', { class: 'plain', type: 'button', onclick: () => app.open('Trace', `script:${typeof id === 'number' ? id : url}`) }, 'Show in trace'),
+      ...[['Execution tree', 'tree'], ['Call graph', 'graph'], ['Stacks', 'stacks']].map(([title, how]) => el('button', { class: 'plain', type: 'button', onclick: () => app.execute(typeof id === 'number' ? id : url, how) }, title))),
     ...(of('send').length ? section('Requests', ...list(['URL', 'Status'], of('send').map(i => [[`${i.method} ${file(i.url)}`, i.status], i.id]), choose)) : []),
-    ...(used.length ? section(`APIs (${count(used.length)})`, ...list(['API', 'Last result', 'Calls'], used.map(([n, { n: calls, last }]) => [[n, resultOf(last), count(calls)], last.id]), choose)) : []),
+    ...(used.length ? section(`APIs (${count(used.length)})`, ...list(['API', 'Last result', 'Calls ≥'], used.map(([n, { n: calls, last }]) => [[n, resultOf(last), count(calls)], last.id]), choose)) : []),
     ...(functions.length ? section(`Active functions (${count(functions.length)})`, ...list(['Function', 'Line:column', 'Events'], functions.slice(0, 60).map(([k, { n, last }]) => [[...k.split('\n'), count(n)], last.id]), choose)) : []),
     source);
   box.scrollTop = 0;

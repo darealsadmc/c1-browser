@@ -25,14 +25,15 @@
         <option value="10000">Last 10 s</option>
         <option value="drag" hidden>Selection</option>
       </select>
-      <input id="find" type="search" placeholder="Filter: canvas  host:cloudflare  status:4xx  -type:font  /re/" title="Words must all match; - excludes; /regular expression/. Fields: op api value args fn script src host url path method type cat error status up down took ms n pid id t. Numbers take > < >= <= and k, m. Press / to get here." aria-label="Filter" autocomplete="off" spellcheck="false">
+      <select id="party" aria-label="Whose host or code" title="Whose host or code: a short list of known names, everything else is third party"></select>
+      <input id="find" type="search" placeholder="Filter: canvas  host:cloudflare  status:4xx  -type:font  /re/" title="Words must all match; - excludes; /regular expression/. Fields: op api value args fn script src host party url path method type cat error status up down took ms n pid id t. Numbers take > < >= <= and k, m. Press / to get here." aria-label="Filter" autocomplete="off" spellcheck="false">
     </div>
     <button id="back" class="plain cut" type="button" hidden></button>
     <input id="files" type="file" accept=".c1rec" multiple hidden>
     <div id="stopped" role="alert" hidden></div>
     <div id="agent" class="bar" role="status" hidden></div>
     <div id="tabs" role="tablist"></div>
-    <div id="strip" hidden><button id="head" class="plain" type="button" title="The views show what had happened by then. , and . go one event back and on. Press to go back to the end" hidden></button></div>
+    <div id="strip" hidden><span id="stretches" class="bar" hidden></span><button id="head" class="plain" type="button" title="The views show what had happened by then. , and . go one event back and on. Press to go back to the end" hidden></button></div>
   </header>
   <main id="view"></main>
   <div id="split" role="separator" aria-orientation="vertical"></div>

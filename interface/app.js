@@ -1,19 +1,25 @@
 // The C1 page: one state and its views. The worker sends what happened; the views show the part that passes the filters.
 import { agents } from './agents.js';
 import { Lanes, Strip } from './charts.js';
+import { functionDetail, stackDetail } from './calls-detail.js';
 import { apiDetail, detail, scriptDetail } from './detail.js';
-import { filterOf } from './filter.js';
+import { execution } from './execution-view.js';
+import { filterOf, only as term } from './filter.js';
+import { hangGraph } from './graph.js';
 import { bytes, clock, el, host, plural, since } from './format.js';
 import { ROW, tsv } from './grid.js';
 import { morphChildren } from './morph.js';
+import { PARTIES } from './parties.js';
 import { request } from './platform.js';
 import { parseRules } from './rules.js';
 import { apis, breakpoints, network, overview, scripts, trace } from './views.js';
+import { stretchBar, stretchDiff } from './stretches.js';
 import { Visits } from './visits.js';
 
 const $ = id => document.getElementById(id);
-const TABS = ['Overview', 'Network', 'API', 'Scripts', 'Trace', 'Breakpoints', 'Agents'];
+const TABS = ['Overview', 'Network', 'API', 'Scripts', 'Execution', 'Trace', 'Breakpoints', 'Agents'];
 const items = [];
+let totals = []; // The engine's own numbers of calls, without who made them
 let pages = [];
 let status = null;
 let ready = false; // Once what was recorded before this page was opened has been read.
@@ -33,7 +39,7 @@ let removing = false;
 let checked = false; // Whether Claude is connected; that takes a second, so only when somebody looks.
 
 const app = {
-  state: { tab: decodeURIComponent(location.hash.slice(1)) || 'Overview', page: null, span: 0, range: null, head: null, query: '', kind: '', show: 'all', part: 'scripts', sort: {}, dismissed: [], chosen: null, paused: false, picked: false },
+  state: { tab: decodeURIComponent(location.hash.slice(1)) || 'Overview', page: null, span: 0, range: null, head: null, query: '', kind: '', show: 'all', part: 'scripts', party: '', counted: false, how: 'tree', focus: null, closed: new Set(), row: null, a: null, sort: {}, dismissed: [], chosen: null, paused: false, picked: false },
   set(more) {
     Object.assign(app.state, more);
     draw();
@@ -47,6 +53,22 @@ const app = {
     $('find').value = next;
     app.set({ tab, query: next, picked: !!query, ...(query && { show: 'all' }) });
   },
+  item: id => items[id - 1],
+  // What code did, for one script or for all: the tree, the graph or the stacks.
+  execute(script, how = 'tree') {
+    Object.assign(app.state, { focus: script, how, closed: new Set() });
+    app.open('Execution');
+  },
+  // The rows of a view as JSON Lines: what is shown now, or with a second stretch what differs.
+  async slice(view, stretches) {
+    const { from, until, ...what } = about();
+    const { text, error } = await ask({ ask: 'slice', view, stretches: stretches ?? [[from, until]], ...what });
+    if (error) throw new Error(error);
+    return text;
+  },
+  compare: view => aside('diff', box => stretchDiff(box, view, { app, close: () => choose(null) })),
+  traced: null, // The last answer of the worker for that view
+  counts: null, // API -> the engine's number of calls in what is shown, or null when the filter asks for more than the recorder counts
   rules: { watch: [], stop: [] },
   start: 0, // When the chosen page began; all times count from there.
   room: 0, // The width of the view
@@ -94,9 +116,15 @@ const app = {
   // A second window with this visit run again up to this call. The browser starts the harness for it.
   async replayTo(id) {
     const { mark } = await ask({ ask: 'mark', id });
-    return request(`replay/${mark.join(':')}`);
+    try {
+      app.replay = (await request(`replay/${mark.join(':')}`))?.replay ?? null;
+    } catch {
+      app.replay = { doing: false, ok: false, text: 'the browser did not take the order; one replay can be open at a time' };
+    }
+    draw();
   },
-  canReplay: item => !opened && !!status && 'replay' in status && item.kind === 'take' && !item.world,
+  replay: null, // The last replay that was asked for here, as the browser tells it
+  canReplay: item => !opened && !!status && item.kind === 'take' && !item.world,
   // To the next recorded call of the same thread. The view goes along.
   stepOn(pid) {
     stepping = pid;
@@ -115,6 +143,11 @@ const app = {
   },
   siteOf: item => pages.find(p => p.id === item.page)?.url ?? '',
   script: id => aside(`script ${id}`, box => scriptDetail(box, id, { items: ofPage(), app, ask, choose, close: () => choose(null) })),
+  function(name, row) {
+    app.state.row = row;
+    aside(`function ${name}`, box => functionDetail(box, name, { app, ask, about: about(), choose, close: () => choose(null) }));
+  },
+  stack: key => aside(`stack ${key}`, box => stackDetail(box, app.traced.data.find(g => g.key === key), { app, ask, choose, close: () => choose(null) })),
   api: name => aside(`api ${name}`, box => apiDetail(box, name, { items: ofPage(), app, choose, close: () => choose(null) })),
 };
 const ofPage = () => items.filter(i => i && (app.state.page === 'all' || i.page === current()?.id));
@@ -155,10 +188,12 @@ function hear({ data }) {
     return;
   }
   for (const i of data.items ?? []) items[i.id - 1] = i;
+  if (data.totals) totals = totals.concat(data.totals);
   if (data.pages) pages = data.pages;
   if (data.state) {
     status = data.state;
     app.rules = parseRules(status.rules);
+    if (status.replay) app.replay = status.replay;
     if (removing && status.claude && !status.claude.doing) app.connect('check');
   }
   if (pages.some(p => p.id === status?.front)) front = status.front;
@@ -171,6 +206,8 @@ function hear({ data }) {
 function read(files) {
   worker?.terminate();
   items.length = 0;
+  totals = [];
+  app.traced = null;
   pages = [];
   status = front = null;
   ready = false;
@@ -185,17 +222,34 @@ function read(files) {
   worker.onerror = e => { $('state').textContent = `C1 could not start: ${e.message}`; };
   worker.postMessage({ begin: true, files: files && [...files] });
   choose(null);
-  app.set({ tab: files || app.state.tab === 'Open' ? 'Overview' : app.state.tab, page: null, span: 0, range: null, head: null, query: '', dismissed: [] });
+  app.set({ tab: files || app.state.tab === 'Open' ? 'Overview' : app.state.tab, page: null, span: 0, range: null, head: null, query: '', party: '', focus: null, a: null, closed: new Set(), dismissed: [] });
+  $('party').value = '';
   $('span').value = '0';
   $('find').value = '';
 }
 
 const current = () => pages.find(p => p.id === app.state.page) ?? pages.find(p => p.id === front) ?? pages.findLast(p => /^https?:/.test(p.url)) ?? pages.at(-1);
 
+// What was typed and what was picked beside it are one filter.
+const wanted = () => [app.state.query, app.state.party && term('party', app.state.party)].filter(Boolean).join(' ');
+// The recorder's own counter knows the API, thread and world of a call, but not who made it.
+const COUNTED = /^\s*(-?(api|cat|pid|worker|world):("[^"]*"|\S+)\s*)*$/;
+function countCalls(query, fits, mine, [from, to]) {
+  if (!COUNTED.test(query)) return null;
+  const out = new Map();
+  for (const t of totals) {
+    if (!mine(t) || t.at < from - 100 || t.at > to || (query && !fits({ ...t, kind: 'take', how: 'counted' }, 0))) continue;
+    out.set(t.name, { n: (out.get(t.name)?.n ?? 0) + t.n, group: t.group });
+  }
+  return out;
+}
+
 function chosenItems() {
-  const { page, span, range, head, query, tab } = app.state;
+  const { page, span, range, head, tab } = app.state;
+  const query = wanted();
   const only = current()?.id;
-  const mine = items.filter(i => i && !i.own && (page === 'all' || (only ? i.page === only : opened))); // A file can begin after its page did.
+  const here = i => page === 'all' || (only ? i.page === only : !!opened); // A file can begin after its page did.
+  const mine = items.filter(i => i && !i.own && here(i));
   const start = mine.reduce((n, i) => Math.min(n, i.at), Infinity);
   const end = mine.reduce((n, i) => Math.max(n, i.at + (i.took ?? 0)), 0);
   const [from, to] = span === 'drag' ? range : [Number(span) ? Math.max(start, end - span) : start, end];
@@ -209,6 +263,8 @@ function chosenItems() {
   // The network and the page are recorded apart, so their records do not arrive in order.
   if (tab === 'Trace' || tab === 'Network') list.sort((a, b) => a.at - b.at);
   app.start = start === Infinity ? 0 : start;
+  const whole = span === 0 || span === '0';
+  app.counts = countCalls(query, fits, i => here(i) && (!i.world || worlds), [whole ? 0 : from, whole && until === to ? Infinity : until]);
   drawStrip(fitting, start, end, span === 0 || span === '0' ? null : [from, to]);
   return { list, fitting, from, to: Math.max(to, from + 1), start };
 }
@@ -219,6 +275,8 @@ function drawStrip(all, start, end, range) {
   $('strip').hidden = !all.length || (tab === 'Overview' && !range && head === null);
   $('head').hidden = head === null;
   if (head !== null) $('head').textContent = `t ${since(head, start)} ×`;
+  morphChildren($('stretches'), stretchBar(app, start));
+  $('stretches').hidden = !$('stretches').childElementCount;
   strip.set({ items: all, from: start, to: Math.max(end, start + 1), range, head });
 }
 
@@ -277,6 +335,29 @@ async function findScripts(page, count) {
   later(0);
 }
 
+// What the Execution view is about, the way the worker is asked for it.
+function about() {
+  const { page, span, range, focus } = app.state;
+  const [from, until] = span === 'drag' ? range : []; // Not `to`, which is the number of a question
+  return { page: page === 'all' ? undefined : current()?.id, query: wanted(), from, until, ...(focus !== null && { script: focus }) };
+}
+async function findTrace(count) {
+  const { how } = app.state;
+  const question = JSON.stringify([how, about()]);
+  if (app.traced?.question === question && app.traced.count === count) return;
+  if (app.traced?.asking === question) return;
+  const early = app.traced?.question === question ? app.traced.at + 1500 - Date.now() : 0;
+  if (early > 0) {
+    later(early);
+    return;
+  }
+  app.traced = { ...app.traced, asking: question };
+  const data = await ask({ ask: how, ...about() });
+  if (app.traced?.asking !== question) return;
+  app.traced = data.error ? null : { how, question, count, data, at: Date.now() };
+  later(0);
+}
+
 const standing = () => items.filter(i => i?.kind === 'pause' && !i.over);
 function drawStops() {
   const crashed = items.filter(i => i?.kind === 'crash' && !i.over && !app.state.dismissed.includes(i.id));
@@ -289,13 +370,16 @@ function drawStops() {
     stepping = null;
     choose((next ?? fresh).id);
   }
-  $('stopped').hidden = !now.length && !crashed.length;
+  const replay = app.replay && (app.replay.doing || !app.replay.ok) && app.replay.text !== app.state.unreplayed ? app.replay : null;
+  $('stopped').hidden = !now.length && !crashed.length && !replay;
   morphChildren($('stopped'), el('div', {}, ...now.slice(-3).map(i => el('div', { class: 'bar' },
     el('button', { type: 'button', class: 'cut', onclick: () => choose(i.id) }, el('b', {}, `${host(app.siteOf(i))} paused`), ` at ${i.name}`),
     el('button', { type: 'button', class: 'plain', onclick: () => app.goOn(i.pid), title: 'F8' }, 'Resume'),
     el('button', { type: 'button', class: 'plain', onclick: () => app.stepOn(i.pid), title: 'F10. Runs to the next recorded API call of this thread' }, 'Next call'))), ...crashed.slice(-2).map(i => el('div', { class: 'bar' },
     el('button', { type: 'button', class: 'cut', onclick: () => choose(i.id) }, el('b', { class: 'bad' }, `${host(app.siteOf(i))}${i.part ? ' (subframe)' : ''} ${i.name}`), i.because && ` ${i.because}`),
-    el('button', { type: 'button', class: 'plain', onclick: () => app.set({ dismissed: [...app.state.dismissed, i.id] }) }, 'Dismiss')))));
+    el('button', { type: 'button', class: 'plain', onclick: () => app.set({ dismissed: [...app.state.dismissed, i.id] }) }, 'Dismiss'))),
+    ...(replay ? [el('div', { class: 'bar', 'data-key': 'replay' }, el('span', { class: 'cut', title: replay.text }, el('b', {}, replay.doing ? 'Replay open in a second window' : 'Replay failed'), !replay.doing && ` ${replay.text}`),
+      !replay.doing && el('button', { type: 'button', class: 'plain', onclick: () => app.set({ unreplayed: replay.text }) }, 'Dismiss'))] : [])));
 }
 
 function drawState() {
@@ -362,7 +446,7 @@ function drawView() {
   app.room = view.clientWidth;
   app.grids.clear();
   $('strip').hidden = true; // Until a view shows events
-  const { tab, query, span, page } = app.state;
+  const { tab, span, page } = app.state;
   if (tab === 'Open') {
     show(message('Open a recording', '.c1rec, one or more parts of a session. Drop them here or choose them. Kept recordings are in "C1 recordings" in the profile folder.',
       el('p', {}, el('button', { class: 'plain', type: 'button', onclick: () => $('files').click() }, 'Choose files'))));
@@ -388,14 +472,16 @@ function drawView() {
   }
   const { list, from, to, start } = chosenItems();
   if (!list.length) {
-    show(message('No events', opened || pages.length ? (query || span !== '0' && span ? 'Nothing matches the filter or time range.' : 'This page has none yet.') : 'Open a site to record it.'));
+    show(message('No events', opened || pages.length ? (wanted() || span !== '0' && span ? 'Nothing matches the filter or time range.' : 'This page has none yet.') : 'Open a site to record it.'));
     return;
   }
   const only = page === 'all' ? null : current()?.id;
-  if (tab === 'Overview' || tab === 'Scripts') findScripts(only, items.length);
+  if (['Overview', 'Scripts', 'Execution'].includes(tab)) findScripts(only, items.length);
+  if (tab === 'Execution') findTrace(items.length);
   const { scrollTop, scrollHeight, clientHeight } = view;
   const atEnd = scrollTop > 0 && scrollTop + clientHeight > scrollHeight - ROW;
-  show({ Overview: overview, Network: network, API: apis, Scripts: scripts, Trace: trace }[tab](app, list));
+  show({ Overview: overview, Network: network, API: apis, Scripts: scripts, Execution: execution, Trace: trace }[tab](app, list));
+  if (tab === 'Execution') hangGraph(app, view.querySelector('.graph-box'));
   // Somebody at the end of a list follows it.
   if (atEnd && ['Trace', 'Network'].includes(tab)) view.scrollTop = view.scrollHeight;
   if (tab === 'Trace' && app.state.head !== seen) reveal('trace', Math.max(0, app.grids.get('trace').rows.findLastIndex(r => r.at <= app.state.head)));
@@ -417,10 +503,12 @@ function choose(id) {
 }
 
 // What a row leads to: an event, a script, an API, or a view with a filter.
-function openRow({ id, script, api, query }) {
+function openRow({ id, script, api, query, function: name, row, stack }) {
   if (id) choose(Number(id));
   else if (script) app.script(/^\d+$/.test(script) ? Number(script) : script);
   else if (api) app.api(api);
+  else if (name) app.function(name, row);
+  else if (stack) app.stack(stack);
   else if (query) app.open(query.slice(0, query.indexOf(' ')), query.slice(query.indexOf(' ') + 1));
 }
 // Scrolls just so far that this row of a table is in sight.
@@ -463,6 +551,8 @@ onpointerup = release;
 onpointercancel = release;
 $('site').onchange = e => app.set({ page: e.target.value || null });
 $('span').onchange = e => app.set({ span: e.target.value, head: null });
+$('party').append(el('option', { value: '' }, 'All parties'), ...Object.entries(PARTIES).map(([k, name]) => el('option', { value: k }, name)));
+$('party').onchange = e => app.set({ party: e.target.value });
 $('find').oninput = e => app.set({ query: e.target.value, picked: false });
 $('pause').onclick = () => {
   app.state.paused = !app.state.paused;

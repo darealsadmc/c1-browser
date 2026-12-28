@@ -27,8 +27,9 @@ function turn([key, down] = [], column) {
 
 export const tsv = ({ columns, rows }) => [columns.map(c => c.title), ...rows.map(r => columns.map(c => text(c, r).replaceAll(/[\t\r\n]+/g, ' ')))].map(line => line.join('\t')).join('\n');
 
-export function grid(app, name, { columns, rows, attributes, most = Infinity, sort: first, empty = 'No rows' }) {
-  const sort = name in app.state.sort ? app.state.sort[name] : first;
+// `fixed` rows have an order that is part of what they say, so nobody can sort them.
+export function grid(app, name, { columns, rows, attributes, most = Infinity, sort: first, fixed, empty = 'No rows' }) {
+  const sort = !fixed && name in app.state.sort ? app.state.sort[name] : first;
   const list = sorted(rows, columns, sort).slice(0, most);
   const shown = columns.filter(c => !c.from || app.room >= c.from);
   const tracks = shown.map(c => c.width ?? 'minmax(0, 1fr)').join(' ');
@@ -39,7 +40,7 @@ export function grid(app, name, { columns, rows, attributes, most = Infinity, so
   };
   const head = line({ class: 'head' }, ...shown.map(c => el('button', {
     type: 'button', role: 'columnheader', class: c.num && 'num', title: c.about ?? c.title, 'aria-sort': sort?.[0] === c.key ? (sort[1] ? 'descending' : 'ascending') : undefined,
-    onclick: () => app.set({ sort: { ...app.state.sort, [name]: turn(sort, c) } }),
+    onclick: !fixed && (() => app.set({ sort: { ...app.state.sort, [name]: turn(sort, c) } })),
   }, c.title)));
   const cell = (c, row) => {
     const words = text(c, row);

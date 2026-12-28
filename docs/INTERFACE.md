@@ -26,19 +26,25 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 | Network | a request: time, status, host, path, type, sizes, duration, the function that asked, waterfall |
 | API | a browser API: calls, different values, last value, call sites. Opens every value and every call site |
 | Scripts | a compiled script (also `eval`, blob, WASM), a function, or a call between JavaScript and WASM. Opens source, SHA-256, what it used |
+| Execution | what a script did: numbered steps inside the functions and tasks that led to them, the same as a call graph, or grouped by exact stack with the SHA-256 of what was sent |
 | Trace | an event in order. The same call from the same place again is one row with a number |
 | Breakpoints | where pages stop, what to be notified of, and what was hit |
 | Agents | what agents may do, sites they do not see, and every step they took |
 
 - `interface/grid.js` makes every table: rows of 22 px, only those in sight exist, a click on a head sorts, columns leave when the view is
-  narrow. `Copy TSV` copies all rows.
+  narrow. `TSV` copies all rows. `JSONL` copies the exact rows of `src/slice.js` for the chosen time: fixed fields and order, with the
+  units and the window in the first line. The command `slice` gives the same.
+- Drag a stretch of time and press `Set A`, drag another one, and `Diff A → selection` lists what came, went and changed.
+- `src/parties.js` says whose host it is: first party, challenge, ads, analytics, delivery, or only third party. `party:ads` filters.
+- Numbers of calls are least numbers and carry `≥`: the engine writes its counter at the 1st, 2nd, 4th, 8th call.
+- The tree holds functions that led to a recorded event. A function that asks the browser for nothing leaves no trace in a recording.
 - `interface/filter.js` is the filter field: `canvas`, `host:cloudflare`, `status:4xx`, `down:>10k`, `api:getParameter`, `script:54`,
   `-type:font`, `/regular expression/`. All terms must fit.
 - The strip under the tabs is the whole visit. Dragging picks a range. A click goes to a moment: every view then shows what had happened by
   then, and the trace shows the rest paler. `,` and `.` go one event back and on, among those that pass the filter.
 - A page that stops is shown with its variables. They open like in DevTools, without running the page's code. F8 goes on, F10 goes to the
   next recorded call. `Replay to here` on an API call opens a window that stands at that call, see [STEPPING.md](STEPPING.md).
-- Keys: `/` filter, up and down or `j` and `k` rows, `Esc` close, `1` to `7` views.
+- Keys: `/` filter, up and down or `j` and `k` rows, `Esc` close, `1` to `8` views.
 - Requests copy as cURL or `fetch` with their cookies, bytes are shown as a hex dump.
 - Code without an address is named like in DevTools, `VM70:2:5`. Scripts Brave itself runs in a page are left out; `world:` shows them.
 
