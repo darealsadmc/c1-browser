@@ -62,6 +62,9 @@ export function evaluate(f, at) {
     case 'result':
       return f[1] in at.results ? at.results[f[1]] : UNKNOWN;
     case 'given':
+    case 'new':
+    case 'fresh':
+    case 'global':
       return UNKNOWN;
     case 'cell':
     case 'char': {
@@ -180,6 +183,15 @@ export function text(f, names = {}, outer = 0) {
     }
     case 'given':
       return `<${f[1]}>`;
+    case 'global':
+      return f[1];
+    case 'fresh':
+      return { array: '[]', object: '{}' }[f[1]] ?? '<a new object>';
+    case 'new':
+      return `new ${t(f[1], 20)}(${f
+        .slice(2)
+        .map((a) => t(a))
+        .join(', ')})`;
     case 'char':
       return `${t(f[1], 20)}.charCodeAt(${t(f[2])})`;
     case 'cell':

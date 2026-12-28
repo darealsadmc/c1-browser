@@ -6,6 +6,7 @@
 import { walk } from './formula.js';
 import { isPureName } from './shadow.js';
 
+const NO_OPERANDS = new Set(['cell', 'char', 'object', 'result', 'given', 'invoke', 'threw', 'new', 'fresh', 'global']);
 const FROM_PROGRAM = new Set(['op', 'next', 'to', 'pc', 'here', 'at', 'opcode', 'num']);
 
 export class Operands {
@@ -33,7 +34,7 @@ export class Operands {
   is(f) {
     if (FROM_PROGRAM.has(f[0])) return true;
     if (f[0] === 'var') return this.keys.has(f[1]);
-    if (['cell', 'char', 'object', 'result', 'given', 'invoke', 'threw'].includes(f[0])) return false;
+    if (NO_OPERANDS.has(f[0])) return false;
     // A look into a list that never changes, such as "does a new key begin here".
     if (f[0] === 'call' && f[2]?.[0] === 'var') return this.fixed(f[2][1]) && f.slice(3).every((a) => this.is(a));
     if (f[0] === 'call' && !isPureName(f[1])) return false;

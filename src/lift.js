@@ -287,11 +287,22 @@ function cut(records, dispatch, { names, first, counters, codes: like }, most) {
   // matters.
   const called = (node, of, pure) => {
     const { callee, args, v } = node;
+    if (node.name === 'fresh') return ['fresh', isComplete(node) ? node.kind : 'unknown'];
+    if (node.name === 'new') {
+      const isGlobal = callee.op === 'cell' && callee.args[0].v.about === 'global';
+      return ['new', isGlobal ? ['global', callee.args[1].v] : of(callee), ...args.map(of)];
+    }
     const byName = callee.op !== 'cell' || (callee.args[1].op === 'const' && typeof callee.args[1].v === 'string');
     const known = byName && typeof callee.args?.[1]?.v === 'string' ? callee.args[1].v : node.name;
     const f = byName ? ['call', known, ...args.map(of)] : ['invoke', of(callee), ...args.map(of)];
     if (pure) stretch.known.set(JSON.stringify(f), v);
     return f;
+  };
+  // The recording does not say what a literal such as [1, 2] holds, only what was put into it afterwards.
+  const isComplete = ({ kind, length, v }) => {
+    if (kind === 'filled object') return false;
+    const isEntry = ({ target }) => target?.[0].v === v && isIndex(target[1].v);
+    return [...stretch.writes.values()].filter(isEntry).length >= length;
   };
   const thing = (v) => {
     const name = names.of(v);

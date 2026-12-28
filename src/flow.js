@@ -1,8 +1,8 @@
 // Fewer statements: what a decompiler does between the instructions of a machine and code that a person reads.
 //
 // A statement is { to: place, f: formula }. `kept` ones do something besides, such as calling into the browser; `fn`
-// runs a function of
-// the VM; `flag` is a variable that says whether the statement threw. Blocks are those of src/structure.js.
+// runs a function of the VM; `flag` is a variable that says whether the statement threw; `wild` ones are not explained
+// and may read and change everything. Blocks are those of src/structure.js.
 import { change, evaluate, parts, pure, same, UNKNOWN, walk } from './formula.js';
 import { CALC } from './shadow.js';
 
@@ -137,15 +137,32 @@ const countEnd = (end, p) =>
 const isHelper = (f) => f[0] === 'var' && /^t\d+$/.test(f[1]);
 const isTiny = (f) => f[0] === 'num' || isHelper(f);
 
+// Every place that any statement names. One that is not explained may use and change all of them.
+function placesIn(functions) {
+  const all = new Map();
+  const see = (f) => inputsOf(f).forEach((g) => all.set(str(g), g));
+  const ending = (end) => {
+    if (end.test) [see(end.test), ending(end.yes), ending(end.no)];
+    if (end.returns) see(end.returns);
+  };
+  for (const b of [...functions.values()].flat()) {
+    for (const s of b.body) [see(s.f), see(s.to)];
+    ending(b.end);
+  }
+  return all;
+}
+
 // What each function reads and writes, with everything it runs.
 function summaries(functions) {
   const all = new Map();
+  const everything = placesIn(functions);
   for (const [id, blocks] of functions) {
     const s = { reads: new Map(), writes: new Map(), runs: new Set() };
     const read = (f) => inputsOf(f).forEach((g) => s.reads.set(str(g), g));
     for (const b of blocks) {
       for (const o of b.body) {
         if (o.fn !== undefined) s.runs.add(o.fn);
+        if (o.wild) for (const [k, g] of everything) [s.reads.set(k, g), s.writes.set(k, g)];
         read(o.f);
         if (o.to[0] === 'cell') [o.to[1], o.to[2]].forEach(read);
         s.writes.set(str(o.to), o.to);
@@ -179,17 +196,18 @@ function liveness(functions, entry) {
   const needs = new Map([...functions.keys()].map((id) => [id, new Map()])); // What it finds has to be right
   const leaves = new Map([...functions.keys()].map((id) => [id, new Map()])); // What is read after it ended
   const all = new Map();
+  const everything = placesIn(functions);
   const total = () => [...needs.values(), ...leaves.values()].reduce((sum, m) => sum + m.size, 0);
   for (let before = -1; before !== total();) {
     before = total();
     for (const [id, blocks] of functions) {
-      all.set(id, livenessOf(blocks, needs, leaves, leaves.get(id)));
+      all.set(id, livenessOf(blocks, { needs, leaves, atEnd: leaves.get(id), everything }));
       for (const [k, g] of all.get(id).live.get(id === 'main' ? entry : id)) needs.get(id).set(k, g);
     }
   }
   return { all, needs };
 }
-function livenessOf(blocks, needs, leaves, atEnd) {
+function livenessOf(blocks, { needs, leaves, atEnd, everything }) {
   const live = new Map(blocks.map((b) => [b.id, new Map()]));
   const reading = (f, out) => inputsOf(f).forEach((g) => out.set(str(g), g));
   const after = (end) => {
@@ -212,6 +230,7 @@ function livenessOf(blocks, needs, leaves, atEnd) {
     }
     if (isFixed(s.to)) out.delete(str(s.to));
     if (s.flag) out.delete(str(s.flag));
+    if (s.wild) for (const [k, g] of everything) out.set(k, g);
     reading(s.f, out);
     if (s.to[0] === 'cell') [s.to[1], s.to[2]].forEach((f) => reading(f, out));
   };
@@ -269,7 +288,12 @@ function shortenBlock(b, after, about, places) {
     const fits = seen.uses.length > 0 && seen.uses.every((u) => u.clear) && size(s.f) < 60;
     // A call has to stay where it is, so it can only move into the very next statement.
     const next =
-      s.kept && here && seen.uses[0]?.k === n + 1 && s.fn === undefined && canHold(b.body[n + 1], s.to, places);
+      s.kept &&
+      !s.wild &&
+      here &&
+      seen.uses[0]?.k === n + 1 &&
+      s.fn === undefined &&
+      canHold(b.body[n + 1], s.to, places, s.f[0] === 'fresh');
     if (fits && (next || (!s.kept && (isTiny(s.f) || here)))) {
       for (const { k } of seen.uses) {
         const o = b.body[k];
@@ -301,7 +325,9 @@ function shortenBlock(b, after, about, places) {
 }
 // Whether a call can move into the next statement: nothing there may be done or looked up before it that it could
 // change.
-function canHold(o, place, places) {
+function canHold(o, place, places, isNew) {
+  // `{}.x = 1` is no JavaScript, and the object would be lost.
+  if (isNew && count(o.to, place)) return false;
   if (!o.kept) return true;
   if (o.fn !== undefined || o.flag || !/^(call|invoke)$/.test(o.f[0])) return false;
   const inner = parts(o.f).flatMap((f) => [...walk(f)]);
@@ -322,11 +348,11 @@ function usesOf(b, n, about, places) {
     const times = count(o.f, s.to) + (o.to[0] === 'cell' ? count(o.to[1], s.to) + count(o.to[2], s.to) : 0);
     const run = o.fn !== undefined ? about.get(o.fn) : null;
     if (run && [...run.reads.values()].some((g) => places.mayBe(g, s.to))) out.hidden = true;
-    if (!times && places.reads(o, s.to)) out.hidden = true;
+    if (o.wild || (!times && places.reads(o, s.to))) out.hidden = true;
     if (times) out.uses.push({ k, times, clear: out.clear });
     const writes = [o.to, ...(o.flag ? [o.flag] : []), ...(run?.writes.values() ?? [])];
     if (writes.some((w) => inputs.some((g) => places.mayBe(w, g)))) out.clear = false;
-    if (o.kept && shared) out.clear = false;
+    if (o.wild || (o.kept && shared)) out.clear = false;
     if (same(o.to, s.to)) out.ended = true;
     else if (writes.some((w) => places.mayBe(w, s.to))) out.clear = false;
   }

@@ -12,6 +12,7 @@ class CannotUnroll extends Error {}
 // `blocks`: beginning of a loop -> its ways. `lasting`: variables that outlive an instruction.
 export function unroll({ ways, pc, opcode, bytes }, blocks, lasting, tables) {
   if (!ways.some((w) => typeof w.ends === 'string')) return null;
+  if (ways.some((w) => !w.proven)) return null;
   try {
     const out = [];
     for (const way of ways) {
@@ -22,7 +23,7 @@ export function unroll({ ways, pc, opcode, bytes }, blocks, lasting, tables) {
       for (let n = 0; typeof now.ends === 'string'; n++) {
         if (n > MOST) throw new CannotUnroll();
         const fits = (blocks.get(now.ends) ?? []).filter((w) => run.goes(w));
-        if (fits.length !== 1) throw new CannotUnroll();
+        if (fits.length !== 1 || !fits[0].proven) throw new CannotUnroll();
         [now] = fits;
         run.does(now);
       }

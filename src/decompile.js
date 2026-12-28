@@ -12,6 +12,7 @@ const str = JSON.stringify;
 // Blocks with statements and an end, from the ways of an instruction: one, and one more for each side that does
 // something of its own.
 function asBlocks(b, helper, places) {
+  if (b.unexplained) return [unexplainedBlock(b, helper)];
   // A call that may throw comes first, and what follows asks whether it did.
   const before = [];
   let ways = b.ways;
@@ -71,6 +72,22 @@ function asBlocks(b, helper, places) {
   };
   block(b.id, end);
   return blocks;
+}
+// An instruction that is not explained stands in the code by its number and address. What it did to registers and
+// memory is not known, so nothing before it may be left out. Where it went next is known from the recording.
+function unexplainedBlock({ id, pc, unexplained: { opcode, next } }, helper) {
+  const to = helper();
+  const f = ['call', 'unexplained', num(undefined), num(opcode), num(pc)];
+  const goes = (n) => ({ go: n });
+  const end = next
+    .slice(1)
+    .reduce((no, n) => ({ test: ['===', to, num(Number.parseInt(n, 10))], yes: goes(n), no }), goes(next[0]));
+  return {
+    id,
+    pc,
+    body: [{ to: next.length > 1 ? to : ['unused'], f, kept: true, wild: true, pc }],
+    end: next.length ? end : { stop: 'the recording ends here' },
+  };
 }
 // `c ? a : b` instead of two sides, when all they do is give one place another value.
 function choice(test, yes, no) {
@@ -398,6 +415,8 @@ function listing(instructions, found, names) {
       opcode: n.opcode,
       operands: [...n.operands.values()],
       count: n.count,
+      explained: !b.unexplained,
+      goes: b.unexplained?.next,
       ways,
     });
   }

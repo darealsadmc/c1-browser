@@ -61,3 +61,31 @@ for (const dispatch of ['table', 'switch', 'jump']) {
     assert.equal(runs[1].listing.filter((r) => r.at === 'start').length > 10, true);
   });
 }
+
+// Registers in a list; opcodes 3 to 9 make and use objects. Opcode 7 makes [7, 8], whose content no recording holds.
+const objects = (program) =>
+  `var C=[${program}];function go(q){var r=[q,3,2,8],p=0,on=1,a;var H=[0,function(){a=C[p++];r[a]=C[p++]},function(){a=C[p++];r[a]=r[C[p++]]+r[C[p++]]},function(){a=C[p++];r[a]=[r[0],r[1]]},function(){on=0},function(){r[C[p++]]=new Date(r[C[p++]])},function(){a=C[p++];r[a]=r[C[p++]].getTime()},function(){r[C[p++]]=[7,8]},function(){a=C[p++];r[a]=r[C[p++]][C[p++]]},function(){a=C[p++];r[a]={};r[a].x=r[C[p++]]}];while(on)H[C[p++]]();return r[0]*100+r[1]*10+r[2]}`;
+
+test('objects that a program makes are made in the code as well', { skip }, async () => {
+  const program = objects([1, 1, 3, 2, 0, 0, 1, 5, 3, 0, 6, 1, 3, 3, 2, 8, 2, 2, 1, 9, 3, 0, 2, 2, 1, 0, 4]);
+  const { runs, result } = await decompiled(`${program}go(4)`);
+  const [{ code }] = runs;
+  assert.match(code, /new Date\(r0\)/);
+  assert.match(code, /= \[\];/);
+  assert.match(code, /\.x = r0;/);
+  const vm = new Function(`return ${code}`)();
+  assert.equal(String(vm(4)), result);
+  for (const input of [0, 17, 1e6]) assert.equal(vm(input), new Function(`${program}return go(${input})`)());
+});
+
+test('an instruction that is not explained stands in the code, and nothing around it is lost', { skip }, async () => {
+  const { runs } = await decompiled(`${objects([1, 1, 3, 2, 0, 0, 1, 7, 3, 2, 2, 1, 0, 1, 3, 9, 2, 2, 2, 3, 4])}go(4)`);
+  const [{ code, listing }] = runs;
+  const lines = code.split('\n').map((l) => l.trim());
+  const at = lines.indexOf('unexplained(7, 7);');
+  assert.ok(at > 0, code);
+  // It could read or change every register, so what was in them is written down before and read again after.
+  assert.ok(lines.slice(0, at).includes('r1 = 3;') && lines.slice(0, at).includes('r0 += 3;'), code);
+  assert.match(lines.slice(at).join(' '), /r1 \+ r0/);
+  assert.equal(listing.find((r) => r.pc === 7).explained, false);
+});

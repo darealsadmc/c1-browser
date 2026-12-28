@@ -162,6 +162,8 @@ never change are left out if they never failed; `decompile()` lists them as `ass
 - **Loops and ifs.** `src/structure.js` nests the graph without jumps (N. Ramsey, "Beyond Relooper", 2022). A graph that cannot be nested
   becomes a loop around a switch.
 - **Code that was changed** between two visits of an address counts as two instructions.
+- **Not explained** is said as well: such an instruction stands in the code as `unexplained(opcode, address)`. What it read and changed is not
+  known, so every register is written down before it and read again after it.
 - **Never ran** is said where it is true: a way that no step took ends in `stopped("never went another way at 4")`.
 
 The output is JavaScript. `test/decompile.test.js` runs it and compares with the real V8, for the recorded input and for others. The hash of the
@@ -190,7 +192,7 @@ A program that takes 252 steps of that VM comes out in 29 lines. `test/hard-vm.t
 also on inputs that were not recorded.
 
 Still missing: parameters and results of the VM's functions (they share its registers), code that never
-ran (its bytes are not in the recording), raw opcodes for what is not explained, and names. Names and corrections will be stored by
+ran (its bytes are not in the recording), and names. Names and corrections will be stored by
 behaviour, not by opcode number, so they survive a reshuffle.
 
 ## What works today

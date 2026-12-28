@@ -618,10 +618,27 @@ export class Shadow {
       const args = row(o[1], o[2]).map((r) => this.#get(f, r));
       const callee = this.#get(f, o[0]);
       f.call = { callee, receiver: undefined, args, name: 'new' };
-      wait((v) => this.#given(v, `new ${callee.v instanceof Ref ? callee.v.about : ''}`));
+      const native = name === 'Construct' && callee.v instanceof Ref && callee.v.what === 'native';
+      wait((v) =>
+        native
+          ? this.#made(f, { name: 'new', callee, args }, v)
+          : this.#given(v, `new ${callee.v instanceof Ref ? callee.v.about : ''}`),
+      );
+      return;
+    }
+    if (/^Create(Empty)?(Array|Object)Literal$/.test(name)) {
+      const kind = name.includes('Array') ? 'array' : name === 'CreateEmptyObjectLiteral' ? 'object' : 'filled object';
+      wait((v) => this.#made(f, { name: 'fresh', kind, args: [] }, v));
       return;
     }
     wait((v) => (v === undefined ? constant(undefined) : v instanceof Ref ? constant(v) : this.#given(v, name)));
+  }
+  // A new object. Like a call, it stays where it is: made twice, it is two objects.
+  #made(f, about, v) {
+    const length = about.kind === 'array' ? (this.#lengths.get(v?.id) ?? 0) : 0;
+    const node = { op: 'call', receiver: undefined, pure: false, v, length, serial: ++this.#serial, ...about };
+    this.#eyes.call?.(node, f);
+    return node;
   }
   #typeOf(node) {
     const { v } = node;
