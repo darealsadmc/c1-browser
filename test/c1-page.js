@@ -6,9 +6,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { Cdp } from '../src/cdp.js';
 import { findBrave } from '../src/browser.js';
+import { copyInterface } from '../scripts/interface.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 export const skip = !fs.existsSync(path.join(path.dirname(findBrave()), 'c1-interface')) && 'this browser has no C1 page';
+
+// The page as it is in this folder, not as it was when somebody last copied it to the browser.
+const files = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-files-'));
+if (!skip) copyInterface(files);
+process.once('exit', () => fs.rmSync(files, { recursive: true, force: true }));
 
 // `site` is address -> [type, text].
 export async function serve(t, site) {
@@ -25,7 +31,7 @@ export async function serve(t, site) {
 // Started the way a person starts it: without a word about recording.
 export async function start(t, { profile: given, args = [] } = {}) {
   const profile = given ?? fs.mkdtempSync(path.join(os.tmpdir(), 'c1-interface-'));
-  const proc = spawn(findBrave(), ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--disable-background-networking', '--disable-component-update', ...args, 'about:blank'], { stdio: 'ignore' });
+  const proc = spawn(findBrave(), ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--disable-background-networking', '--disable-component-update', `--c1-interface=${path.join(files, 'c1-interface')}`, ...args, 'about:blank'], { stdio: 'ignore' });
   const exited = new Promise(r => { proc.once('exit', r); });
   t.after(async () => {
     proc.kill();
