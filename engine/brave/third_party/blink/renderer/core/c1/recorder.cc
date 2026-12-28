@@ -129,6 +129,8 @@ class Inside {
     return v->IsArray() || Latin1(isolate, v.As<v8::Object>()->GetConstructorName()) == "Object";
   }
   static std::u16string Read(v8::Isolate* isolate, v8::Local<v8::Value> v) {
+    // Looking at properties counts as a call into V8, which wants to know what to do with waiting promises: leave them.
+    v8::MicrotasksScope leave(isolate->GetCurrentContext(), v8::MicrotasksScope::kDoNotRunMicrotasks);
     Inside in(isolate);
     in.Add(v, 0);
     return std::move(in.out_);
@@ -567,7 +569,8 @@ class Stream {
       realm = Realm(context);
       // Shields and extensions can put a script into the page's own world. V8 leaves them off the page's stack, but knows whose
       // code is running, and a page cannot change that.
-      const DOMWrapperWorld* world = SeparateWorld(isolate, isolate->GetIncumbentContext());
+      // Nobody's code is running when WASM was compiled in the background, and V8 must not be asked for it then.
+      const DOMWrapperWorld* world = isolate->GetEnteredOrMicrotaskContext().IsEmpty() ? nullptr : SeparateWorld(isolate, isolate->GetIncumbentContext());
       if (world && context && !SeparateWorld(isolate, isolate->GetCurrentContext())) maker = Realm(context, world);
     }
     std::array<c1::StackFrame, 32> frames;

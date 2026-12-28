@@ -148,6 +148,27 @@ index 9549dfb294..02ba0f551e 100644
    } else {
      if (result < ERR_IO_PENDING) {
        LOG(ERROR) << "ReadInternal failed with Error: " << result;
+diff --git a/sandbox/policy/win/sandbox_win.cc b/sandbox/policy/win/sandbox_win.cc
+index 04ef0a43c0..e2f47e6ab2 100644
+--- a/sandbox/policy/win/sandbox_win.cc
++++ b/sandbox/policy/win/sandbox_win.cc
+@@ -589,7 +589,7 @@ ResultCode GenerateConfigForSandboxedProcess(const base::CommandLine& cmd_line,
+     if (const auto result = SandboxWin::AddAppContainerProfileToConfig(
+             cmd_line, sandbox_type, appcontainer_id, config);
+         result != SBOX_ALL_OK) {
+-      DCHECK(false);
++      // C1: no DCHECK here. The caller handles this, and it must not end the whole browser in a build with checks.
+       return result;
+     }
+   }
+@@ -638,6 +638,7 @@ ResultCode LaunchWithoutSandbox(
+   base::LaunchOptions options;
+   options.handles_to_inherit = handles_to_inherit;
+   options.feedback_cursor_off = true;
++  BRAVE_START_SANDBOXED_PROCESS
+   // Network process runs in a job even when unsandboxed. This is to ensure it
+   // does not outlive the browser, which could happen if there is a lot of I/O
+   // on process shutdown, in which case TerminateProcess can fail. See
 diff --git a/services/network/BUILD.gn b/services/network/BUILD.gn
 index ebc6e1788b..a95dcc9c95 100644
 --- a/services/network/BUILD.gn
