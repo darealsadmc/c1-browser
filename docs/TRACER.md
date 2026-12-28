@@ -122,8 +122,31 @@ All test VMs are our own and small.
 
 ## 6. Lifted program
 
-Guest steps become a control-flow graph, then readable code, with the raw opcode wherever there is no passed explanation. Names and
-corrections are stored by behaviour, not by opcode number, so they survive a reshuffle.
+`src/decompile.js` fills the operands of each instruction into its formulas, which gives a listing, and turns the listing into code:
+
+- **Stacks become variables** when their height is the same each time an instruction runs. Registers that are only named by operands
+  become variables too; an array that is used with a calculated index stays an array.
+- **Fewer statements.** A value that is used once is written where it is used, unless something it was made of changes in between.
+  Values nobody reads disappear, and with them the flags and helpers of the interpreter.
+- **Loops and ifs.** `src/structure.js` nests the graph without jumps (N. Ramsey, "Beyond Relooper", 2022). A graph that cannot be nested
+  becomes a loop around a switch.
+- **Code that was changed** between two visits of an address counts as two instructions.
+- **Never ran** is said where it is true: a way that no step took ends in `stopped("never went another way at 4")`.
+
+The output is JavaScript. `test/decompile.test.js` runs it and compares with the real V8, for the recorded input and for others. The hash of the
+test VM comes out like this, from shuffled bytecode with a hidden fetch:
+
+    r0 = 0x811c9dc5;
+    ...
+    do {
+      r0 = Math.imul((r0 ^ mem[r2]) >>> 0, r1) >>> 0;
+      r0 = (r0 << 5 | r0 >>> 27) >>> 0;
+      r2 = r2 + r5 >>> 0;
+    } while (r2 < r3);
+
+Still missing: functions of the VM's own (a call and return through the VM's stack is followed, not shown as a function), code that never
+ran (its bytes are not in the recording), raw opcodes for what is not explained, and names. Names and corrections will be stored by
+behaviour, not by opcode number, so they survive a reshuffle.
 
 ## What works today
 

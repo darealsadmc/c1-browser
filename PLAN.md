@@ -147,9 +147,12 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] Lifted VM model | M4 | 8 | JavaScript, Rust | The formulas run without the VM: same result as the real V8 on the recorded input and on inputs the VM never got, and it stops with a reason where no step was ever seen. Loops inside a handler and code that unlocks itself included
 - [ ] Names from the script | M4 | 2 | C++ | V8 still knows the names of variables that closures share; the decompiler can use them where the script is not minified
 - [ ] Copy of the VM's program | M4 | 2 | C++ | A recording only holds the program bytes that were read. A copy of the whole program at the end of the run lets the decompiler show code that never ran
-- [ ] VM decompiler | M4 | 8 | Rust | Turns the VM's bytecode into readable code automatically; unexplained parts are shown raw and marked, and your corrections stay
-- [ ] VM disassembler and flow graph | M4 | 4 | Rust | The VM's own instructions and branches, showing which ran and which never did
-- [ ] VM score | M4 | 2 | Rust | Share of opcodes, and of executed steps, that are explained and passed their tests
+- [~] VM decompiler | M4 | 8 | JavaScript, Rust | Works by itself on all nine test VMs: loops, ifs and variables instead of bytecode, as JavaScript that gives the same results as the real V8 when it runs. Missing: the VM's own functions, unexplained opcodes shown raw, your corrections, VMs of others
+- [ ] Harder test VM | M4 | 4 | JavaScript | Our test VMs are small and clean. One with a rolling opcode key, merged and padded handlers, functions, exceptions and objects in registers shows where the lifter breaks before a real target does
+- [ ] Known algorithms named | M4 | 2 | JavaScript | Constants and shapes of known hashes and ciphers, such as FNV-1a, Murmur, TEA, AES tables or CRC, are marked in the decompiled code
+- [ ] Functions of the VM | M4 | 4 | JavaScript, Rust | A VM that calls and returns through its own stack shows as functions with parameters instead of one long flow
+- [~] VM disassembler and flow graph | M4 | 4 | JavaScript, Rust | Every instruction with address, opcode, operands, effect and next address, and which ways never ran; code changed while running is listed in versions. Shown nowhere yet
+- [x] VM score | M4 | 2 | JavaScript | Share of opcodes, and of executed steps, whose formulas passed on every recorded step
 - [ ] Nested VM tracing | M4 | 5 | Rust | Spots a handler that is itself an interpreter and traces inside it
 - [ ] VM alignment across loads | M4 | 7 | Rust | Separates real changes from re-encoding and carries names and notes over
 - [ ] Pipeline regression check | M4 | 3 | JavaScript | Reruns every step on saved and new captures and reports what broke

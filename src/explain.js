@@ -145,7 +145,8 @@ export function explain(lifted) {
   for (const step of lifted.steps) {
     for (const s of step.stretches) {
       const key = text([step.opcode, s.at, s.path, s.ends && typeof s.ends === 'object' ? 'end' : s.ends]);
-      if (!ways.has(key)) ways.set(key, { opcode: step.opcode, at: s.at, count: 0, open: 0, candidates: new Map() });
+      if (!ways.has(key))
+        ways.set(key, { opcode: step.opcode, at: s.at, path: s.path, count: 0, open: 0, candidates: new Map() });
       const way = ways.get(key);
       way.count++;
       if (!way.candidates.has(s.shape)) way.candidates.set(s.shape, 0);
@@ -191,18 +192,17 @@ export function explain(lifted) {
       ends: null,
     };
     // `open`: how many steps held something that cannot be predicted, such as what the browser answered.
-    op.blocks
-      .get(way.at)
-      .push({
-        conditions,
-        effects: effects.filter((e) => !leaves(e)),
-        calls,
-        next,
-        ends,
-        count: way.count,
-        proven: !!best,
-        open: best?.[1] ?? way.count,
-      });
+    op.blocks.get(way.at).push({
+      path: way.path,
+      conditions,
+      effects: effects.filter((e) => !leaves(e)),
+      calls,
+      next,
+      ends,
+      count: way.count,
+      proven: !!best,
+      open: best?.[1] ?? way.count,
+    });
     if (!best || best[1]) op.explained = false;
   }
   for (const step of lifted.steps) opcodes.get(step.opcode).count++;
