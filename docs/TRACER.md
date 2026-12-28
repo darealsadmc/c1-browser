@@ -210,6 +210,20 @@ A program calls its own functions in one of two ways.
 Limits: a number that a function object keeps from where it was made is not found. A list that a function finds empty is taken for a new one if it
 was never seen before the call. A function that never ran is not in the code.
 
+### A VM inside a VM
+
+If the program of a VM is an interpreter itself, the decompiled code is that interpreter, and the summary says `is_a_vm_itself`. `src/peel.js`
+writes this code down as a script, with the values that the recording found at its beginning. The V8 test program runs and records it, and
+the lifter takes the next VM out: `c1 vm a.js code --layer 2`. It has no browser, so a value that is an object of the page stops it with the
+name of that value.
+
+### Known algorithms
+
+`src/algorithms.js` names hashes, ciphers and generators by their constants, by what is done with them, and by tables that were read. The
+name stands behind the line where the first constant is used. `strong`: everything is there. `likely`: the constants are, a part of the use
+is not. `possible`: a sign that other code has too. A copy that somebody changed in one more place can still be called strong; only its
+results prove that it is the original.
+
 ## The `vm` command
 
 `c1 vm <trace> [summary|opcodes|listing|code|tests]`, and the verb `vm` for agents, show all of the above (`src/vm-verbs.js`). A trace is a

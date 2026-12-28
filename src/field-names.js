@@ -10,6 +10,8 @@ added
 address
 after
 agent
+algorithm
+algorithms
 allowed
 anonymous
 answer
@@ -44,6 +46,7 @@ column
 columns
 comments
 complete
+confidence
 constant
 control
 cookies
@@ -99,6 +102,7 @@ initiator
 instance
 instructions
 invisible_characters
+is_a_vm_itself
 items
 kept
 last_event
@@ -200,6 +204,7 @@ sensors
 sent
 shown
 signal
+signs
 since
 since_last_visit
 site

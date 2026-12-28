@@ -5,7 +5,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
+import { compile } from '../bench/compile.js';
 import { hard } from '../bench/hard-vm.js';
+import { programs } from '../bench/programs.js';
 import { harness } from '../src/verbs.js';
 import { desk } from './desk.js';
 import { outside } from './hostile.js';
@@ -75,6 +77,26 @@ test('what an opcode without a formula did is shown as it was', { skip }, async 
   assert.deepEqual(opcodes[0].data.ways, ['1x not explained']);
   assert.match(opcodes[0].data.seen[0], /^at 7: read program\[8\] = 2.*; wrote \w+\[2\] = <Array 2>; -> 8$/);
   assert.match((await call('vm', { recording, show: 'code' })).code.text, /unexplained\(3, 7\);/);
+});
+
+test('a VM inside a VM is one layer further in', { skip }, async (t) => {
+  const { store, file } = desk(t);
+  const vm = compile(programs.fnv1a.code, { nested: 1 });
+  const recording = file('a.js', vm.source(['hello']));
+  const { call } = harness(store);
+  const outer = await call('vm', { recording });
+  assert.deepEqual([outer.run.is_a_vm_itself, outer.run.algorithms], [true, []]);
+  const inner = await call('vm', { recording, layer: 2 });
+  assert.equal(inner.run.is_a_vm_itself, false);
+  assert.deepEqual(inner.run.algorithms, [
+    { algorithm: 'FNV-1a, 32 bit', confidence: 'strong', address: 0, signs: ['0x811c9dc5', '* 0x1000193'], missing: 0 },
+  ]);
+  const { code } = await call('vm', { recording, layer: 2, show: 'code' });
+  assert.equal(new Function(`return ${code.text}`)()('c1'), vm.expected(['c1']));
+  await assert.rejects(call('vm', { recording, layer: 3 }), /is no VM itself/);
+  // For an agent, too, these are our own words.
+  const typed = await harness(store, { typed: true, mask: true }).call('vm', { recording, layer: 2 });
+  assert.equal(JSON.parse(JSON.stringify(typed)).run.algorithms[0].signs[1], '* 0x1000193');
 });
 
 test('text of the page stays marked, and a recording without steps says so', { skip }, async (t) => {

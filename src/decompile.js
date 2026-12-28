@@ -15,6 +15,7 @@ import {
   shorten,
 } from './flow.js';
 import { change, evaluate, same, text, UNKNOWN, walk } from './formula.js';
+import { algorithmsIn } from './algorithms.js';
 import { Beginning, Guests } from './guests.js';
 import { addressLists, blockOf, functionsOf, instructionsOf } from './instructions.js';
 import { Ref } from './shadow.js';
@@ -328,6 +329,7 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
     starts,
     initial,
     names,
+    blocks: [...bodies.values()].flat(),
     // Only when all names are settled.
     lines: () => linesOf(bodies, entry, names),
     missing,
@@ -384,19 +386,27 @@ export function decompile(lifted, explained, { run: index = 0 } = {}) {
   for (const f of all.values()) if (f !== main) f.text = guestText(f, { all, guests, main, start, naming });
   for (const name of naming.common.values()) if (!start.names.has(name)) start.starts.push(name);
   const { params, given, starts } = start;
+  const isInterpreter = [...all.values()].some((f) => isDispatcher(f.blocks));
   const takes = [...params, ...given];
   const heading = takes.map((p) => (p.value instanceof Ref ? p.name : `${p.name} = ${text(num(p.value))}`)).join(', ');
-  const code = [
+  const found = algorithmsIn(
+    [...all.values()].map((f) => ({ name: f.guest.name, blocks: f.blocks })),
+    main.initial,
+  );
+  const lines = [
     { text: `function vm(${heading}) {` },
     ...declared(starts),
     ...main.inner.flatMap((f) => f.text()),
     ...main.lines(),
     { text: '}' },
   ];
+  const code = marked(lines, found);
   const parts = [...all.values()];
   return {
     code: code.map((l) => l.text).join('\n'),
     lines: code,
+    isInterpreter,
+    algorithms: found,
     params: takes,
     initial: main.initial,
     names: new Map(parts.reverse().flatMap((f) => [...f.names])),
@@ -471,6 +481,40 @@ function guestText(f, { all, guests, main, start, naming }) {
     ].map((l) => ({ ...l, text: `  ${l.text}` })),
     { text: '  };' },
   ];
+}
+// The names of known algorithms, behind the line where the first of their constants is used.
+function marked(lines, found) {
+  const notes = new Map();
+  for (const { name, sure, pc } of found) {
+    const at = Math.max(0, lines.findIndex((l) => pc !== undefined && l.pc === pc)); // prettier-ignore
+    notes.set(at, [...(notes.get(at) ?? []), `${name} (${sure})`]);
+  }
+  return lines.map((l, n) => (notes.has(n) ? { ...l, text: `${l.text} // ${notes.get(n).join('; ')}` } : l));
+}
+// Whether code is an interpreter itself: it reads a value from a list at a place, compares it with several numbers, and
+// the place moves on in several ways.
+function isDispatcher(blocks) {
+  const statements = blocks.flatMap((b) => b.body);
+  const compared = new Map(); // Text of a place -> the numbers it is compared with
+  const see = (end) => {
+    if (!end.test) return;
+    for (const [op, a, b] of walk(end.test)) {
+      if (!/^[=!]==?$/.test(op) || !isNum(b)) continue;
+      if (!compared.has(str(a))) compared.set(str(a), new Set());
+      compared.get(str(a)).add(b[1]);
+    }
+    [end.yes, end.no].forEach(see);
+  };
+  for (const b of blocks) see(b.end);
+  return [...compared].some(([key, numbers]) => {
+    if (numbers.size < 4) return false;
+    const read = statements.filter((s) => str(s.to) === key).map((s) => s.f);
+    const sources = [...read, JSON.parse(key)].flatMap((f) => [...walk(f)]).filter((g) => g[0] === 'cell');
+    return sources.some((g) => {
+      const places = [...walk(g[2])].filter((k) => k[0] === 'var' || k[0] === 'cell');
+      return places.some((p) => statements.filter((s) => same(s.to, p)).length >= 3);
+    });
+  });
 }
 // The same instruction can belong to two functions.
 function joinedListing(listings) {

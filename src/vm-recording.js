@@ -8,6 +8,7 @@ import { decompile } from './decompile.js';
 import { explain } from './explain.js';
 import { findDispatch, lift } from './lift.js';
 import { findRecording } from './opened.js';
+import { scriptOf } from './peel.js';
 import { RecordingReader } from './recording.js';
 import { covers, siteOf } from './sites.js';
 import { test } from './verdicts.js';
@@ -17,14 +18,16 @@ const NEEDED = new Set(['FunctionCode', 'Steps']);
 const HOOK = () => process.env.C1_HOOK ?? 'C:/src/c1/hook-test';
 const PATIENCE = 60_000;
 
-// Runs a script file in the V8 test program, which writes down every step. It has no browser around it.
-async function traceOf(script) {
+// Runs a script in the V8 test program, which writes down every step. It has no browser around it and no files.
+async function traceOf(source) {
   const program = path.join(HOOK(), 'run.exe');
   if (!fs.existsSync(program)) throw new Error('The V8 test program is not here; scripts/build-v8-hook.js makes it');
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-vm-'));
   const out = path.join(folder, 'trace.c1rec');
+  const script = path.join(folder, 'script.js');
   try {
-    const args = [path.join(HOOK(), 'snapshot_blob.bin'), path.resolve(script), `--trace=${out}`, '--steps'];
+    fs.writeFileSync(script, source);
+    const args = [path.join(HOOK(), 'snapshot_blob.bin'), script, `--trace=${out}`, '--steps'];
     // A script that throws has a trace all the same.
     await promisify(execFile)(program, args, { cwd: HOOK(), timeout: PATIENCE }).catch((e) => {
       if (!fs.existsSync(out))
@@ -91,6 +94,14 @@ class TracedVm {
     if (!this.#codes.has(run)) this.#codes.set(run, decompile(this.lifted, this.explained, { run: run - 1 }));
     return this.#codes.get(run);
   }
+  // The code of a run as a script, if that code is an interpreter with a program of its own.
+  inner(run) {
+    const made = this.code(run);
+    if (!made.isInterpreter) throw new Error('The program of this VM is no VM itself');
+    const { source, unknown } = scriptOf(made, this.lifted.globals);
+    if (unknown.length) throw new Error(`Not in the recording, so the inner VM cannot run: ${unknown.slice(0, 5).join('; ')}`); // prettier-ignore
+    return source;
+  }
   testOn(other) {
     return test(this.explained, this.lifted, [lift(other, { like: this.lifted })]);
   }
@@ -101,19 +112,27 @@ export function vmOpener(store, hidden = () => []) {
   let last = null;
   const recordsOf = async (source, thread) => {
     const isScript = /\.[cm]?js$/.test(source) && fs.existsSync(source);
-    const threads = isScript ? await traceOf(source) : threadsOf(findRecording(store, source).files, hidden());
+    const threads = isScript
+      ? await traceOf(fs.readFileSync(source))
+      : threadsOf(findRecording(store, source).files, hidden());
     if (!threads[thread - 1]) throw new Error(`Only ${threads.length} threads have steps`);
     return { records: threads[thread - 1], threads: threads.length };
   };
   const stamp = (source) => (fs.existsSync(source) ? fs.statSync(source).mtimeMs : 0);
-  const open = async (source, { dispatcher = 1, thread = 1 } = {}) => {
-    const key = JSON.stringify([source, stamp(source), dispatcher, thread, hidden()]);
+  // `layer` 2 is the VM that the program of the first one is, and so on; `run` says which run of it.
+  const open = async (source, { dispatcher = 1, thread = 1, layer = 1, run = 1 } = {}) => {
+    const outer = layer > 1 ? run : 0;
+    const key = JSON.stringify([source, stamp(source), dispatcher, thread, layer, outer, hidden()]);
     if (last?.key !== key) {
       const { records, threads } = await recordsOf(source, thread);
-      last = { key, vm: Object.assign(new TracedVm(records, dispatcher), { threads }) };
+      let vm = new TracedVm(records, dispatcher);
+      for (let n = 1; n < layer; n++) {
+        const [inner] = await traceOf(vm.inner(n === 1 ? run : 1));
+        vm = new TracedVm(inner);
+      }
+      last = { key, vm: Object.assign(vm, { threads }) };
     }
     return last.vm;
   };
-  open.records = async (source) => (await recordsOf(source, 1)).records;
   return open;
 }

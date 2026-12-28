@@ -100,6 +100,14 @@ const testedRow = ({ opcode, verdict, cases, repeated, examples }) => ({
   ...(examples.length && { examples: examples.map((e) => ({ address: e.pc, verdict: e.verdict, why: e.why })) }),
 });
 
+const algorithmRow = (a) => ({
+  algorithm: a.name,
+  confidence: a.sure,
+  address: a.pc,
+  signs: a.found,
+  missing: a.missing,
+});
+
 const verbs = {
   summary(vm, { run }) {
     const { dispatch, runs, steps, codes } = vm.lifted;
@@ -114,7 +122,7 @@ const verbs = {
         function: code && fromPage('script', { name: code.name || '(no name)', from: code.start, to: code.end }),
       };
     };
-    const { code, functions, missing, assumed, params, listing } = vm.code(run);
+    const { code, functions, missing, assumed, params, listing, isInterpreter, algorithms } = vm.code(run);
     return {
       dispatcher: place(dispatch),
       other_dispatchers: dispatch.others.slice(0, 5).map(place),
@@ -132,6 +140,8 @@ const verbs = {
         functions,
         lines: code.split('\n').length,
         never_ran: missing.length,
+        is_a_vm_itself: isInterpreter,
+        algorithms: algorithms.map(algorithmRow),
         takes: fromPage('script', { values: params.map((p) => `${p.name} = ${valueText(p.value)}`) }),
         assumed: fromPage('script', { values: assumed }),
       },
@@ -214,14 +224,20 @@ export function vmVerbs(store, { str, int, hidden }) {
         run: int('Which run of the VM, from 1. Default 1'),
         opcode: int('Only this opcode', 0),
         dispatcher: int('Which dispatcher when there are several, from 1, the most used first. Default 1', 1, 100),
+        layer: int(
+          '2 for the VM inside the VM, when is_a_vm_itself is true: its code is run and recorded in the V8 test program. Default 1',
+          1,
+          10,
+        ),
         thread: int('Which thread, the one with the most steps first. Default 1', 1, 1000),
         after: int('Leave out this many rows, to read on', 0),
         limit: int('Maximum rows', 1, 5000),
       },
-      async run({ recording, show = 'summary', against, run = 1, dispatcher, thread, ...o }) {
-        const vm = await open(recording, { dispatcher, thread });
-        const tested = against === undefined ? null : vm.testOn(await open.records(against));
-        return verbs[show](vm, { run, tested, ...o });
+      async run({ recording, show = 'summary', against, run = 1, dispatcher, thread, layer = 1, ...o }) {
+        const vm = await open(recording, { dispatcher, thread, layer, run });
+        const tested = against === undefined ? null : vm.testOn((await open(against, { layer })).records);
+        // Inside, the code of one run was run once.
+        return verbs[show](vm, { run: layer > 1 ? 1 : run, tested, ...o });
       },
     },
   };

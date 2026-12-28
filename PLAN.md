@@ -150,11 +150,11 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [~] VM decompiler | M4 | 8 | JavaScript, Rust | Works by itself on ten test VMs of ours and one of somebody else: loops, ifs, functions, variables and new objects instead of bytecode, as JavaScript that gives the same results as the real V8 when it runs. An instruction that is not explained stands in the code as unexplained(opcode, address), and nothing around it is left out. Missing: your corrections; what a literal such as [7, 8] or {a: 1} in a handler holds, which the hook would have to write into the constants of FunctionCode
 - [x] Harder test VM | M4 | 4 | JavaScript | A rolling key on every program byte, functions, caught errors, merged and padded handlers, texts and objects in registers. All its opcodes are explained and 252 steps become 29 lines, right for three shuffles and for inputs that were not recorded
 - [~] VMs written by others | M4 | 4 | JavaScript | First one done: three functions virtualized by the public tool js-virtualizer are explained on every step and come back as the original code, right for inputs that were not recorded, with nothing set up for it. Not tried: its second stage that also obfuscates the VM, larger programs, and other tools
-- [ ] Known algorithms named | M4 | 2 | JavaScript | Constants and shapes of known hashes and ciphers, such as FNV-1a, Murmur, TEA, AES tables or CRC, are marked in the decompiled code
+- [x] Known algorithms named | M4 | 2 | JavaScript | 24 hashes, ciphers and generators and 6 tables, named behind the line where their first constant is used, with how sure it is and the signs that were found. Tested on eight of them: right name each time; two other programs get none, and a changed copy is not called strong unless every constant stayed
 - [x] Functions of the VM | M4 | 4 | JavaScript | Functions that jump and come back, and functions that run the interpreter again, also when they call themselves or use what the function around them holds. Arguments, results and shared places are read off the runs; what no rule explains is said in the code. Tested on five VMs with inputs the trace never saw
 - [~] VM disassembler and flow graph | M4 | 4 | JavaScript, Rust | Every instruction with address, opcode, operands, effect and next address, and which ways never ran; code changed while running is listed in versions. Shown by the vm command as a listing; missing is a drawn graph
 - [x] VM score | M4 | 2 | JavaScript | Share of opcodes, and of executed steps, whose formulas passed on every recorded step
-- [ ] Nested VM tracing | M4 | 5 | Rust | Spots a handler that is itself an interpreter and traces inside it
+- [x] Nested VM tracing | M4 | 5 | JavaScript | A program that is an interpreter itself is said to be one, and its decompiled code runs and is recorded in the V8 test program, which takes the next VM out: `c1 vm --layer 2`. Right through two more layers with merged opcodes and junk code; only programs that need no browser. 160,000 guest steps take 23 s
 - [ ] VM alignment across loads | M4 | 7 | Rust | Separates real changes from re-encoding and carries names and notes over
 - [ ] Pipeline regression check | M4 | 3 | JavaScript | Reruns every step on saved and new captures and reports what broke
 - [ ] Cross-realm trace | M4 | 5 | C++ | One trace across iframes and workers, each step tagged with its realm
@@ -312,7 +312,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 
 ## Proof
 
-- [ ] Hard test VM | M4 | 4 | JavaScript | Merged opcodes, junk code and a VM inside a VM, to find where our approach breaks
+- [x] Hard test VM | M4 | 4 | JavaScript | `bench/compile.js` puts any small function into a VM: merged opcodes, two instructions in one, junk code with conditions that always hold, more VMs around it. Ten functions come back and are right for arguments that were never recorded
 - [ ] Other people's obfuscators | M8 | 4 | JavaScript | Programs we wrote, protected by tools we did not design
 - [ ] Blind test VM | M8 | 2 | JavaScript | Built or picked by you, with no hints given
 - [ ] Recorded real VM | M8 | 8 | C++, Rust | A BotGuard-class VM explained offline from a saved recording
