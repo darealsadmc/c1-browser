@@ -158,7 +158,9 @@ export function explain(lifted) {
       path: way.path,
       shape,
       conditions: [...shape.conditions, ...way.split],
+      split: way.split,
       assumes: assumptions(way, shape),
+      ending: endKey(shape.ends),
       effects: effects.filter((e) => !leaves(e)),
       calls,
       next,
@@ -187,7 +189,7 @@ export function explain(lifted) {
     opcodes,
     operands,
     state: state.lasting,
-    has: state.has,
+    has: state.has, // Whether a variable outlives a stretch of an opcode
     score: {
       opcodes: opcodes.size,
       explained: explained.length,
@@ -198,7 +200,7 @@ export function explain(lifted) {
 }
 
 const NOTHING = { conditions: [], effects: [], calls: [], next: null, ends: null, here: null };
-const endKey = (ends) => (ends && typeof ends === 'object' ? 'end' : ends);
+export const endKey = (ends) => (ends && typeof ends === 'object' ? 'end' : ends);
 
 // Sorts the stretches into ways, and finds the shapes that predict every step of their way. Shapes that went the same
 // way through the same handler are candidates for one another.
@@ -281,9 +283,13 @@ function predictAll(lifted, state, isAsked) {
     }
   }
 }
+export function isMet([f, answer], at) {
+  const v = evaluate(f, at);
+  return v !== UNKNOWN && (v instanceof Ref || !!v) === answer;
+}
 const isKept = (state, opcode) => (e) => e.target || state.has(opcode, e.place);
 // What a formula needs to know at one stretch, and what that stretch really wrote.
-function momentOf(lifted, step, s, memory, state) {
+export function momentOf(lifted, step, s, memory, state) {
   return {
     real: new Map(s.effects.filter(isKept(state, step.opcode)).map((e) => [e.place, e.v])),
     at: memory.at({
@@ -297,7 +303,7 @@ function momentOf(lifted, step, s, memory, state) {
     }),
   };
 }
-function after(lifted, step, s, memory, state) {
+export function after(lifted, step, s, memory, state) {
   for (const e of s.effects.filter(isKept(state, step.opcode))) memory.set(e.place, e.v, !!e.target);
   for (const [cell, v] of s.aside) memory.set(cell, v, !cell.startsWith('c'));
   const { pc } = lifted.runs[step.run];
@@ -308,7 +314,7 @@ function after(lifted, step, s, memory, state) {
 const leaves = (e) => text(e.f) === text(e.target ? ['cell', ...e.target] : ['var', e.place]);
 
 // true, false, or null when something in it cannot be worked out.
-function predicts(shape, { at: before, real }, s, step) {
+export function predicts(shape, { at: before, real }, s, step) {
   const at = { ...before, next: step.next };
   for (const [f, answer] of shape.conditions) {
     const v = evaluate(f, at);
@@ -381,10 +387,7 @@ export class Machine {
       for (;;) {
         const now = this.memory.at({ pc: this.pc, opcode, program: this.run_.memory, here });
         const ways = this.opcodes.get(opcode).blocks.get(at) ?? [];
-        const holds = ([f, answer]) => {
-          const v = evaluate(f, now);
-          return v !== UNKNOWN && (v instanceof Ref || !!v) === answer;
-        };
+        const holds = (condition) => isMet(condition, now);
         const way = ways.find((w) => w.conditions.every(holds));
         if (!way) return stop(`opcode ${opcode} never went this way`);
         const other = way.assumes.find((a) => !holds(a));

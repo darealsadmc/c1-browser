@@ -144,8 +144,11 @@ export function findDispatch(records, { most = 3e6 } = {}) {
 class Names {
   #uses = new Map(); // Object -> { site, first, last }
   #names = new Map();
-  #objects = new Map();
+  #given; // Place of the code and a number -> name, for every name ever given. Shared by recordings of the same VM.
   #time = 0;
+  constructor(given = new Map()) {
+    this.#given = given;
+  }
   see(v, site) {
     const use = this.#uses.get(v.id);
     this.#time++;
@@ -154,16 +157,21 @@ class Names {
   }
   settle() {
     const ends = new Map(); // Place of the code -> the names given there, with the last use of the newest object
-    let count = 0;
     for (const { v, site, first, last } of this.#uses.values()) {
       if (!ends.has(site)) ends.set(site, []);
-      let free = ends.get(site).find((e) => e.last < first);
-      if (!free) ends.get(site).push((free = { name: `${isScope(v) ? 's' : 'o'}${count++}` }));
+      const those = ends.get(site);
+      let free = those.find((e) => e.last < first);
+      if (!free) those.push((free = { name: this.#name(`${site}#${those.length}`, isScope(v) ? 's' : 'o') }));
       free.last = last;
       this.#names.set(v.id, free.name);
-      if (!this.#objects.has(free.name)) this.#objects.set(free.name, []);
-      this.#objects.get(free.name).push(v);
     }
+  }
+  #name(key, letter) {
+    if (!this.#given.has(key)) this.#given.set(key, `${letter}${this.#given.size}`);
+    return this.#given.get(key);
+  }
+  get given() {
+    return this.#given;
   }
   of(v) {
     return this.#names.get(v.id) ?? `${v.what}:${v.about}`;
@@ -188,24 +196,23 @@ class Stretch {
 
 // Goes through the recording twice: which variable is the program counter shows only after some steps, but the first
 // step needs it too.
-export function lift(records, { dispatch = findDispatch(records), most = Infinity } = {}) {
+// `like` is another recording of the same VM that is lifted already: functions and variables get the names they have
+// there, so that what was explained there can be tried here.
+export function lift(records, { like, dispatch = like?.dispatch ?? findDispatch(records), most = Infinity } = {}) {
   if (!dispatch) return null;
-  const names = new Names();
-  const { runs } = cut(records, dispatch, { names, first: true, counters: [] }, most);
+  const names = new Names(like?.names);
+  const codes = like?.codes;
+  const { runs } = cut(records, dispatch, { names, first: true, counters: [], codes }, most);
   names.settle();
-  return cut(
-    records,
-    dispatch,
-    { names, counters: runs.map((r) => mostOften(r.counters.map((node) => placeName(node, names)))) },
-    most,
-  );
+  const counters = runs.map((r) => mostOften(r.counters.map((node) => placeName(node, names))));
+  return cut(records, dispatch, { names, counters, codes }, most);
 }
 const mostOften = (list) => {
   const counts = new Map();
   for (const x of list) if (x) counts.set(x, (counts.get(x) ?? 0) + 1);
   return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
 };
-function cut(records, dispatch, { names, first, counters }, most) {
+function cut(records, dispatch, { names, first, counters, codes: like }, most) {
   const steps = [];
   const runs = [];
   let run = null;
@@ -222,7 +229,7 @@ function cut(records, dispatch, { names, first, counters }, most) {
   const address = (v, [own, inLoop]) => (stretch.here === undefined ? [own, v - step.pc] : [inLoop, v - stretch.here]);
 
   const shadowEyes = {};
-  const shadow = new Shadow(records, shadowEyes);
+  const shadow = new Shadow(records, shadowEyes, like);
 
   // ---- Formulas
   // -----------------------------------------------------------------------------------------------------------------
@@ -503,7 +510,7 @@ function cut(records, dispatch, { names, first, counters }, most) {
   };
   shadow.run(stepsOf(records), most);
   finish(null);
-  return { dispatch, steps, runs, codes: shadow.codes };
+  return { dispatch, steps, runs, codes: shadow.codes, names: names.given };
 }
 // Whether two keys are the same in every step, or in none: a number and another one, or places at a fixed distance.
 function alwaysApart(a, b) {

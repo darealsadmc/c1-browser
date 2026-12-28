@@ -12,6 +12,7 @@
 // back than that. It may
 // be given a function that picks nodes which keep their history all the same.
 import { Unpacker } from './answers.js';
+import { numberLike } from './same-code.js';
 
 export class Ref {
   constructor(id, what, about) {
@@ -162,8 +163,9 @@ export class Shadow {
   #serial = 0;
   #keep = null;
 
-  constructor(records, eyes = {}) {
-    this.#codes = codesOf(records);
+  // `like`: functions of another recording of the same code, whose numbers these get.
+  constructor(records, eyes = {}, like = null) {
+    this.#codes = like ? numberLike(codesOf(records), like) : codesOf(records);
     this.#eyes = eyes;
   }
   get codes() {

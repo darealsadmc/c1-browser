@@ -92,6 +92,13 @@ longer the recorded run.
 - Replacements are integers up to 2^30, so behaviour that depends on the top two bits of a word is only seen in recorded steps.
 - Rerunning from the start is fine for a small VM. Large ones need checkpoints.
 
+`src/verdicts.js` tests the exact formulas of level B on other recordings of the same VM, such as one with other input. V8 numbers functions
+and objects anew in every run, so `src/same-code.js` first finds which function is which, and variables get the same names. Then every step
+is predicted. For each opcode it says `passed N cases`, `refuted in N steps`, `untested`, or how many steps went a way nobody saw before.
+A step counts as a case only when what it read was not in the first recording, since the formulas were made from that one: an instruction that
+only depends on the program stays `untested`, however often it held. What is missing is the first kind of experiment for these formulas: the
+hook ignores `--change` while it records every bytecode.
+
 ## Level B: every bytecode, and where each value came from
 
 `engine/v8/steps.h` records each bytecode that runs as its offset, about 3 bytes a step. A value is written only when it cannot be
