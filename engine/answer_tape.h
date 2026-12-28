@@ -54,6 +54,8 @@ inline Use Weigh(AnswerKind kind, double number, std::string_view recorded, cons
 
 class AnswerTape {
  public:
+  AnswerTape();
+  ~AnswerTape();
   static constexpr size_t kLookAhead = 256;  // So many unused runs are searched for one from the right line.
 
   struct Run {
@@ -64,7 +66,7 @@ class AnswerTape {
     AnswerKind kind;
     bool has_place, used;
   };
-  struct Found { Match match; const Run* run; };  // `run` is what the recording has here, also when it was not used. Null if nothing.
+  struct Found { Match match; C1_RAW const Run* run; };  // `run` is what the recording has here, also when it was not used. Null if nothing.
 
   // `tape` has to stay where it is. False when it is damaged; what came before the damage is kept.
   bool Load(std::span<const uint8_t> tape) {
@@ -199,6 +201,8 @@ class AnswerTape {
   std::unordered_map<std::string, Track, NameHash, std::equal_to<>> tracks_;
   std::unordered_map<uint32_t, uint32_t> scripts_;
 };
+inline AnswerTape::AnswerTape() = default;
+inline AnswerTape::~AnswerTape() = default;
 
 }  // namespace c1
 

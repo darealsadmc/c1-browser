@@ -19,6 +19,9 @@ class Turns {
  public:
   static constexpr size_t kFull = 900;
 
+  Turns();
+  ~Turns();
+
   // `cause` is the number of a Cause record. True when enough has come together to be written.
   bool Add(uint64_t cause, uint64_t now_ns) {
     const uint64_t now = now_ns / 1000;
@@ -58,6 +61,8 @@ class Turns {
   uint64_t cause_ = 0, count_ = 0, begin_ = 0, last_ = 0, before_ = 0;
   uint64_t turns_ = 0, written_ = 0;
 };
+inline Turns::Turns() = default;
+inline Turns::~Turns() = default;
 
 }  // namespace c1
 
