@@ -30,13 +30,13 @@ What the C++ hooks write and every tool reads. Defined in `engine/record_format.
 
 | Group | Kinds |
 |---|---|
-| Structure | StreamBegin, StreamEnd, RealmBegin, RealmEnd, BlobPart, RingEnd (written by the browser process: the page process is gone, and this many records were lost), ProcessGone (also by the browser process, only when a page process ended unplanned: `Result` is Chromium's termination status, `Value` the exit code) |
+| Structure | StreamBegin, StreamEnd, RealmBegin, RealmEnd, BlobPart, RingEnd (written by the browser process: the page process is gone, `Count` records were lost, and `Total` threads had numbers of calls they could not write any more), ProcessGone (also by the browser process, only when a page process ended unplanned: `Result` is Chromium's termination status, `Value` the exit code) |
 | Agents | AgentDid (what an agent did: `Name`, `Value` its details as JSON, `Frame` the outermost frame of the tab, if there is one), PageClosed (`Frame`: the outermost frame of a tab that was closed). Written by the browser process, see [AGENTS.md](AGENTS.md) |
 | Messages | MessageSend, MessageReceive |
 | Test program | ClockRead, RandomRead, HostRead: only the small V8 program in `engine/v8` writes these. The browser writes Answers |
 | Cause | Cause, Run (see below). TaskSchedule, TaskBegin and TaskEnd are reserved for replay and not written |
 | Replay | Answers, AnswerText, Tape, Divergence, Turns: see [REPLAY.md](REPLAY.md). Looked: a variable somebody opened while script stood still, see [STEPPING.md](STEPPING.md) |
-| Evidence | ScriptCompiled, ScriptSeen (the address of a script on a stack that was not recorded itself), FunctionSeen (the function around a position, the first time it is on a stack; `Offset` and `End` are where it starts and ends in the script's text, absent for code outside a function), CookieWrite, CookieRead, WasmCall (see below), ApiCall, ApiAnswer (what a promise from an ApiCall became; both have the same `Edge`), RequestStart (who asked for something from the network: `Name` is the DevTools request id, `Stack` is empty when the HTML or the browser asked; a redirect is not a new start. Without a `Name` the browser process makes the request, for a new document or a worker's script; `Frame` says for which frame), CookieOutcome (written by the browser process: whether a cookie was stored, and the rule that refused it) |
+| Evidence | ScriptCompiled, ScriptSeen (the address of a script on a stack that was not recorded itself), FunctionSeen (the function around a position, the first time it is on a stack; `Offset` and `End` are where it starts and ends in the script's text, absent for code outside a function), CookieWrite, CookieRead, WasmCall (see below), ApiCall, Counts (how often things were called by now, see below), ApiAnswer (what a promise from an ApiCall became; both have the same `Edge`), RequestStart (who asked for something from the network: `Name` is the DevTools request id, `Stack` is empty when the HTML or the browser asked; a redirect is not a new start. Without a `Name` the browser process makes the request, for a new document or a worker's script; `Frame` says for which frame), CookieOutcome (written by the browser process: whether a cookie was stored, and the rule that refused it) |
 | V8 trace | PropertyLoad, PropertyStore, Call, Branch, Coverage |
 | Network | NetworkRequest, NetworkResponse, NetworkData, SocketData, NetworkEnd (written by the network service, see below) |
 | File | PartBegin (written by the browser process: what the date was at this moment of the recorder's clock) |
@@ -100,7 +100,7 @@ Why did this code run? `engine/causes.h` keeps the numbers, `recorder.cc` fills 
 - The same reason in the same place, brought about by the same thing, is written once and keeps its number. A timer that sets itself again is the same reason, not a longer chain, so `Value` is that of the first time.
 - Events and callbacks only count when the browser started them. When a script runs already, its stack tells who did.
 - Memory is limited: after 50000 reasons in one thread old ones are forgotten and get new numbers, and at most 20000 waiting tasks and promises are remembered.
-- A `Run` says that the browser started a function or script: where it is (`Script`, `Line`, `Column`, `Name`), how often since the last such record (`Count`) and how many nanoseconds that took (`Total`). `Type` 1 is a script's first run. The first run is written at once, the rest about once a second; when a page process is killed, its last second is missing.
+- A `Run` says that the browser started a function or script: where it is (`Script`, `Line`, `Column`, `Name`), how often since the last such record (`Count`) and how many nanoseconds that took (`Total`). `Type` 1 is a script's first run. The first run is written at once, the rest within a second; when a page process is killed, its last second can be missing (`ended`, see API calls).
 - The first script of a worker has no `Cause`; `src/cause.js` joins it to the `RequestStart` of the page by its address.
 - After an `await` the reason is what let the code go on. Promises of the page's own in between are not listed.
 
@@ -147,9 +147,28 @@ covers functions, getters, setters and constructors in pages, iframes and worker
 - **Values** are copied without running script. Buffers are read after the call, so a buffer the call filled is seen filled.
 - **Which calls are written** is decided in `engine/api_calls.h`. APIs that reveal the visitor: each calling line and result, for the
   first 2,000 calls of an API on a thread. All others are counted. Both are written the 1st, 2nd, 4th, 8th... time.
-- `Count` is how often this line got this result, `Total` how often the API was called on this thread. Without `Count` the call was
-  only counted. No last number is written, so after 100 calls the file says 64: every number of calls is a least number.
+- `Count` is how often this line got this result in this realm, `Total` how often the API was called on this thread. Without `Count` the
+  call was only counted. `Before` is how many of the `Count` were told already, so `Count - Before` calls are new.
 - Measured twice: 68 and 136 ns more per call in a loop of a million calls that V8 had optimised.
+
+**Last numbers.** After 100 calls these records say 64. The rest comes in a `Counts` record for each realm, about a second after a number
+changed, when a frame goes and when a thread ends. `src/last-counts.js` reads them.
+
+| Field | Meaning |
+|---|---|
+| Total | Pairs of varints: the number (`Sequence`) of an `ApiCall` of this thread that names the API, and how often it was called in this realm |
+| Count | The same for one line with one result: the number of its last `ApiCall`, and what its `Count` is now |
+| Offset | Nanoseconds since the first of these calls |
+
+- `Flags` 1 in `StreamBegin` says that a thread writes them. Then all numbers are exact, except in these cases, and `Session.least` names the
+  process and the reason: `old` (no such flag), `lost` (records did not fit into the ring), `ended`.
+- `ended`: the ring counts the threads that have not written their numbers yet, and `Total` in `RingEnd` is that count when the process was
+  gone. More than 0 means that up to a second of calls is missing. A page that was quiet for a second before it closed is complete.
+- While a page is open its numbers are at most a second old, or as old as its longest script run.
+- Calls that code of another world makes (Brave, an extension) have a realm, and so a number, of their own.
+- After 2,000 calls of a watched API on a thread, only the API is counted and no longer the line.
+
+What else is recorded:
 
 - **Plain objects and lists** in results are copied as JSON (kind `json`), up to 64K characters. Properties that would call a function are left
   out, because calling it could be noticed.

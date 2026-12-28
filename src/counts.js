@@ -8,9 +8,17 @@ export const newCalls = (count) => (count > 1 && (count & (count - 1)) === 0 ? c
 export const callsOf = (item) => (item.how === 'kept reading' ? 0 : (item.count ?? 1));
 export const callsIn = (items) => items.reduce((n, i) => n + callsOf(i), 0);
 
-// The recorder also counts every call of every API on a thread, whoever called. It writes that number at the 1st, 2nd, 4th,
-// 8th... call and not at the end, so what is known here is a least number too, and more than half of the true one. These
-// become short notes: how many calls of an API a page made in a tenth of a second.
+// In newer recordings the engine says afterwards how often the line did the same once more: { n, until }. Those calls
+// lie between the
+// event and `until`, so in a stretch of time they only count when it ends later.
+export const againOf = (item, end = Infinity) => (item.again && item.again.until < end ? item.again.n : 0);
+export const allCallsIn = (items, end) => callsIn(items) + items.reduce((n, i) => n + againOf(i, end), 0);
+
+// The recorder also counts every call of every API on a thread, whoever called. It writes that number at the 1st,
+// 2nd, 4th,
+// 8th... call. Older recordings have nothing more, so what is known is a least number too, and more than half of the
+// true one. These
+// become short notes: how many calls of an API a page made in a tenth of a second. For newer ones see last-counts.js.
 const STEP = 100;
 export class Totals {
   #last = new Map();

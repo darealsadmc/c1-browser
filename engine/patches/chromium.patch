@@ -1221,18 +1221,28 @@ index 89ce52fd86..b9f82c4445 100644
    TRACE_EVENT(
        "devtools.timeline", "HandlePostMessage", "data",
 diff --git a/third_party/blink/renderer/core/frame/local_frame.cc b/third_party/blink/renderer/core/frame/local_frame.cc
-index 9804aa2011..c73a8413e7 100644
+index 9804aa2011..1d3b70c593 100644
 --- a/third_party/blink/renderer/core/frame/local_frame.cc
 +++ b/third_party/blink/renderer/core/frame/local_frame.cc
-@@ -37,6 +37,7 @@
+@@ -37,6 +37,8 @@
  #include <utility>
  #include <vector>
  
++#include "brave/third_party/blink/renderer/core/c1/cause_scopes.h"
 +#include "brave/third_party/blink/renderer/core/c1/recorder.h"
  #include "base/check_deref.h"
  #include "base/debug/crash_logging.h"
  #include "base/debug/dump_without_crashing.h"
-@@ -4110,6 +4111,8 @@ void LocalFrame::PostMessageEvent(
+@@ -812,6 +814,8 @@ bool LocalFrame::DetachImpl(FrameDetachType type) {
+   // !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+   DCHECK(!IsDetached());
+ 
++  C1FrameGone();
++
+   if (frame_color_overlay_) {
+     frame_color_overlay_.Release()->Destroy();
+   }
+@@ -4110,6 +4114,8 @@ void LocalFrame::PostMessageEvent(
      BlinkTransferableMessage message) {
    probe::FrameRelatedTask probe(DomWindow());
    TRACE_EVENT0("blink", "LocalFrame::PostMessageEvent");
