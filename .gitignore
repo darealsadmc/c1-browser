@@ -1,2 +1,36 @@
-data/
+# Your own recordings, profiles and page contents. They hold cookies and private data. Never commit them.
+/data/
+*.c1rec
+# Except the small files the C++ tests write and the JavaScript tests read.
+!/test/data/*.c1rec
+
+# Dependencies
 node_modules/
+
+# Build output
+*.exe
+*.dll
+*.obj
+*.pdb
+*.ilk
+
+# Logs and temporary files
+*.log
+*.tmp
+.eslintcache
+
+# Secrets
+.env
+.env.*
+
+# Editors and operating systems
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Personal settings of AI tools
+.claude/settings.local.json
+CLAUDE.local.md
