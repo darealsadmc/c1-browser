@@ -33,7 +33,7 @@ What the C++ hooks write and every tool reads. Defined in `engine/record_format.
 | Structure | StreamBegin, StreamEnd, RealmBegin, RealmEnd, BlobPart, RingEnd (written by the browser process: the page process is gone, and this many records were lost) |
 | Replay inputs | ClockRead, RandomRead, HostRead, TaskBegin, TaskEnd, MessageSend, MessageReceive |
 | Cause | TaskSchedule, joined to TaskBegin by an edge number |
-| Evidence | ScriptCompiled, ScriptSeen (the address of a script on a stack that was not recorded itself), FunctionSeen (the function around a position, the first time it is on a stack), CookieWrite, CookieRead, ApiCall |
+| Evidence | ScriptCompiled, ScriptSeen (the address of a script on a stack that was not recorded itself), FunctionSeen (the function around a position, the first time it is on a stack), CookieWrite, CookieRead, ApiCall, ApiAnswer (what a promise from an ApiCall became; both have the same `Edge`) |
 | V8 trace | PropertyLoad, PropertyStore, Call, Branch, Coverage |
 
 Network records get their own kinds when that hook is designed.
@@ -76,8 +76,17 @@ covers functions, getters, setters and constructors in pages, iframes and worker
   only counted.
 - Measured twice: 68 and 136 ns more per call in a loop of a million calls that V8 had optimised.
 
-Not covered: answers that arrive later through a promise, V8's own built-ins (`Date`, `Intl`, `Math`), and properties inside a
-returned object that are not APIs. V8 must run with `--no-turbo-fast-api-calls`, which the browser process adds; if it is missing
+- **Plain objects and lists** in results are copied as JSON (kind `json`), up to 64K characters. Properties that would call a function are left
+  out, because calling it could be noticed.
+- **Answers that arrive later:** the recorder keeps the promise and looks at its state after the page's own code has run. It never adds
+  a reaction to it. At most 1,000 promises per thread are waited for.
+- **What V8 itself tells a page** is written as an ApiCall too: `Date.now` and `new Date()`, the time zone offset, dates as text, every
+  `Intl` `resolvedOptions`, `Intl.supportedValuesOf` and error stacks.
+- **Listening for input** (`addEventListener`, `onmousemove = ...`) counts per kind of event. `sensors` builds its map from this.
+
+Not covered: `Math`, whose last digits differ between machines, clock reads that V8 has optimised into the page's own code, single date fields
+such as `getHours`, and answers inside answers (a promise's result that is itself an API object).
+V8 must run with `--no-turbo-fast-api-calls`, which the browser process adds; if it is missing
 the recording says so. Timing can still show that something is slower. The integrity gate has to measure that.
 
 ## Scripts
@@ -90,13 +99,23 @@ a debugger is attached: files, scripts in HTML, `eval`, `new Function`, blobs, w
 - `Name` is what the code calls itself in a `sourceURL` comment. The page chooses it, so it is not evidence.
 - `Line` and `Column` say where the script starts in its file. Positions on a stack count from the start of the file, not the script.
 - `eval` of the same text at the same place gives one record: V8 reuses the script.
+- `Result` 0 marks a script with a syntax error. It never ran, and has no stack, because an exception is on its way out at that moment.
 
-Not covered: scripts that fail to compile, and the text of functions that were never part of a script.
+Not covered: the text of functions that were never part of a script.
 
 ## Whose code it was
 
 A realm with a `World` belongs to Brave or an extension: code that shares the page's document but has its own globals. `Name` says
 which one, when it has a name. Brave Shields also puts code into the page's own world.
 V8 hides that caller from the page's stack, so `ScriptCompiled` names it in `ParentRealm`. Having no address and no caller proves
-nothing by itself: `setTimeout("code")` looks the same. An extension that asks the browser to run code in the page's world
-(`world: MAIN`) is not told apart yet.
+nothing by itself: `setTimeout("code")` looks the same. When an extension asks the browser to run code in the page's world
+(`world: MAIN`), `Native` 1 marks the script. The recorder knows that it came from outside, but not from which extension.
+
+## Messages
+
+`MessageSend` has what was sent (`Value`), the sending line (`Stack`) and an `Edge` number; `MessageReceive` has the same number, written just before
+the receiving code runs. That is the order between threads and processes. Covered: `postMessage` between windows and frames, also in another
+process, dedicated workers, and message ports, which shared workers use too. Chromium numbers most messages itself. For ports and frames in
+another process the number travels in a field that Chromium sends along for its debugger, so the message a page sees does not change.
+
+Not covered: BroadcastChannel, messages to and from service workers, and memory shared between threads.

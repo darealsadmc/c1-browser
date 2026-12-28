@@ -9,7 +9,8 @@ const top = (list, n) => list.length > n ? [...list.slice(0, n), `${list.length 
 
 export function said(i) {
   if (i.kind === 'run') return `ran ${i.count} ${i.count === 1 ? 'time' : 'times'}, ${i.ms.toFixed(1)} ms`;
-  if (i.kind === 'take') return i.how ? `${i.how} ${i.name}${i.args?.length ? `(${i.args.join(', ')})` : ''}${i.value !== undefined ? ` ${i.how === 'set' ? '' : '-> '}${i.value}` : ''}${i.count > 1 ? `, at least ${i.count} times` : ''}` : `read ${i.group}: ${i.name}`;
+  if (i.kind === 'take') return i.how?.startsWith('was') ? `${i.name} ${i.how}: ${i.value ?? '(value kept in the recording)'}` : i.how ? `${i.how} ${i.name}${i.args?.length ? `(${i.args.join(', ')})` : ''}${i.value !== undefined ? ` ${i.how === 'set' ? '' : '-> '}${i.value}` : ''}${i.count > 1 ? `, at least ${i.count} times` : ''}` : `read ${i.group}: ${i.name}`;
+  if (i.kind === 'message') return i.how === 'sent' ? `sent a message with ${i.name}: ${i.value}` : `received a message from ${place(i.from.who) ?? i.from.url}: ${i.value}`;
   if (i.kind === 'send') return `${i.method} ${i.url} -> ${i.error ?? i.status ?? 'no answer yet'}, sent ${i.sent ?? 0} bytes`;
   return `cookie ${i.name || '(no name)'} for ${i.domain} ${i.removes ? 'removed' : i.changed ? 'changed' : 'set'} by a ${i.by}${i.count > 1 ? `, ${i.count} times` : ''}${i.refused ? ', refused' : ''}`;
 }
@@ -25,7 +26,34 @@ const pageNumber = (pages, id) => { const n = pages.findIndex(p => p.id === id);
 // Everything the page compiled, with who made the code that was made while running.
 export function scripts(store, { id, kind, after = 0, limit = 50 }) {
   const { pages } = session(store, id), list = store.all('SELECT * FROM scripts WHERE instance=? AND id>? ORDER BY id', id, after).filter(s => !kind || s.kind === kind);
-  return { total: list.length, scripts: list.slice(0, limit).map(s => ({ script: s.id, page: pageNumber(pages, s.target), kind: s.kind, url: s.url, size: store.get(s.hash).length, hash: s.hash, ...(s.stack && { made_by: place(JSON.parse(s.stack)[0]) }), ...(s.world && { extension: s.world }) })), ...(list.length > limit && { more: `after: ${list[limit - 1].id}` }) };
+  return { total: list.length, scripts: list.slice(0, limit).map(s => ({ script: s.id, page: pageNumber(pages, s.target), kind: s.kind, url: s.url, size: store.get(s.hash).length, hash: s.hash, ...(s.stack && { made_by: place(JSON.parse(s.stack)[0]) }), ...(s.failed && { failed: 'syntax error; it never ran' }), ...(s.world && { extension: s.world }) })), ...(list.length > limit && { more: `after: ${list[limit - 1].id}` }) };
+}
+
+const SENSORS = [['mouse', /mouse|click|contextmenu|drag/i], ['pointer', /pointer/i], ['touch', /touch/i], ['keyboard', /key|input/i], ['scrolling', /scroll|wheel|page[XY]Offset/i], ['motion', /device|motion|orientation|acceleration/i], ['gamepad', /gamepad/i], ['focus', /focus|blur/i]];
+// What a page samples of its visitor's movements: what it listens for, which fields it reads, and which line does it.
+export function sensors(store, id) {
+  const { pages } = session(store, id), of = all(store, id).filter(x => x.kind === 'take' && x.group === 'Movement and input' && !x.world);
+  return {
+    pages: [...Map.groupBy(of, x => pageNumber(pages, x.page) ?? x.site ?? null)].map(([page, list]) => ({
+      page, ...(typeof page === 'number' && { url: pages[page - 1].url }),
+      sensors: [...Map.groupBy(list, x => SENSORS.find(([, r]) => r.test(x.name))?.[0] ?? 'any event')].map(([sensor, takes]) => {
+        const reads = Map.groupBy(takes.filter(x => !x.name.startsWith('listener for ')), x => x.name);
+        return {
+          sensor,
+          listens: [...Map.groupBy(takes.filter(x => x.name.startsWith('listener for ')), x => `${x.name.slice(13)}|${place(x.who)}`).values()].map(([x]) => ({ for: x.name.slice(13), by: place(x.who), event: x.event })),
+          reads: [...reads].map(([field, l]) => {
+            // Counts grow while the same line keeps getting the same value, so only the last one of each counts.
+            const last = new Map(), lines = new Map(); let total = 0;
+            for (const x of l) if (x.how === 'kept reading') total = Math.max(total, x.count); else last.set(`${x.mark?.slice(0, 2)}|${place(x.who)}|${x.value}`, x);
+            for (const x of last.values()) lines.set(place(x.who), (lines.get(place(x.who)) ?? 0) + x.count);
+            const seen = [...lines.values()].reduce((a, b) => a + b, 0);
+            return { field, at_least: Math.max(seen, total), values: new Set([...last.values()].map(x => x.value)).size, by: top([...lines].sort((a, b) => b[1] - a[1]).map(([w, n]) => `${w} (${n})`), 5), event: l[0].event };
+          }).sort((a, b) => b.at_least - a.at_least),
+        };
+      }),
+    })),
+    note: 'Counts are lower bounds. Reading a field does not prove it is sent anywhere.',
+  };
 }
 
 // The code at the place an event came from. `caller` 1 is the function itself, 2 the one that called it, and so on.
@@ -66,6 +94,7 @@ export function overview(store, id) {
       runs: top([...scripts.values()].sort((a, b) => b.ms - a.ms).map(s => ({ ...s, ms: Math.round(s.ms * 10) / 10 })), 8),
       takes: Object.fromEntries(Object.entries(takes).map(([k, v]) => [k, top([...v].map(([name, l]) => `${name}${l[0].value !== undefined ? ` = ${l[0].value.slice(0, 80)}` : ''} (event ${l[0].event}${l.length > 1 ? ` and ${l.length - 1} later` : ''})`), 12)])),
       sends: top([...hosts.values()].sort((a, b) => b.sent - a.sent || b.requests - a.requests), 12),
+      messages: top([...Map.groupBy(of('message'), m => m.how === 'sent' ? `sent by ${place(m.who)}` : `received in ${m.worker ?? m.url} from ${place(m.from.who) ?? m.from.url}`)].map(([k, l]) => `${l.length} ${k} (event ${l[0].event})`), 12),
       stores: top([...Map.groupBy(of('store'), c => `${c.name}|${c.by}|${place(c.who)}`).values()].map(([c, ...more]) => `${c.name} by a ${c.by}${c.who ? `, ${place(c.who)}` : ''} (event ${c.event}${more.length ? ` and ${more.length} later` : ''})`), 12),
     };
   };

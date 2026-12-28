@@ -48,18 +48,22 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] Shared-memory telemetry | M2 | 5 | C++ | Out-of-band ring from each page process to the browser process; keeps its records even when the page process is killed
 - [~] Native recorder | M2 | 4 | C++ | Runs in our browser and feeds the live view; API calls, script cookies and all scripts are in, network to come
 - [~] Recording format | M2 | 3 | C++, JavaScript | In use by the browser, and readable while it is still being written; network records have no kinds yet
-- [~] Realm and worker tags | M2 | 3 | C++ | Every record says which process, thread, frame or worker it came from; one shared order across threads needs message records
+- [x] Realm and worker tags | M2 | 3 | C++ | Every record says which process, thread, frame or worker it came from, and messages link the threads into one order
+- [x] Messages followed end to end | M2 | 3 | C++ | What was sent, by which line, and where it arrived: windows, frames in other processes, workers and message ports
+- [ ] Broadcast and service worker messages | M2 | 1 | C++ | BroadcastChannel and messages to and from service workers take other ways through the browser
 - [x] Cookie writes with stacks | M2 | 3 | C++ | document.cookie and CookieStore: exact value, calling lines and frame, tested in the real browser
-- [ ] Cookie stored or refused | M2 | 2 | C++ | A second hook in the network service, because Blink only knows that it sent the cookie
+- [ ] Cookie stored or refused | M2 | 2 | C++ | The browser process already gets the verdict and the reason for each cookie; a small hook there records it
 - [x] API reads with values | M2 | 5 | C++ | Every browser API call in pages, iframes and workers, with arguments, result and calling line; one hook in V8, 70 to 140 ns per call
-- [ ] Answers that arrive later | M2 | 3 | C++ | Battery, detailed browser version and permissions answer through a promise; the recorder sees the question but not yet the answer
+- [x] Answers that arrive later | M2 | 3 | C++ | Battery, detailed browser version, permissions and every other watched promise, without touching the page's promise
 - [x] Service workers under their site | M2 | 1 | JavaScript | Listed per site with everything they read and send
-- [ ] Reads that are not browser APIs | M2 | 3 | C++ | Date, Intl, Math and error stacks live inside V8 and also reveal the machine; they need their own hook
+- [x] Reads that are not browser APIs | M2 | 3 | C++ | Clock, time zone, language settings and error stacks, with values and calling line, straight from V8
+- [ ] Math and optimised clock reads | M4 | 3 | C++ | V8 puts Math and some Date.now calls straight into machine code; the VM tracer can see them, a hook cannot
 - [x] Extension scripts kept apart | M2 | 2 | C++ | Code run by Brave or an extension is listed separately, also when Shields puts it into the page itself
-- [ ] Extensions running as the page | M2 | 2 | C++ | An extension can ask the browser to run code directly in the page's world; that needs a mark where the browser starts it
+- [x] Extensions running as the page | M2 | 2 | C++ | Code that an extension or the browser starts in the page's own world is marked; which extension it was is not known
 - [x] Function names in stacks | M2 | 2 | C++ | V8 names each function the first time it is on a stack
-- [ ] Scripts that fail to compile | M2 | 1 | C++ | A script with a syntax error never runs and is not recorded; sometimes it is a deliberate test of the browser
-- [~] Sensor-collection map | M2 | 3 | C++ | Reads of mouse, touch, scroll and key events are recorded by the API hook; the map of what is sampled and how often is not built
+- [x] Scripts that fail to compile | M2 | 1 | C++ | Kept with their full text and marked as never run
+- [x] Sensor-collection map | M2 | 3 | C++, JavaScript | Which mouse, touch, key, scroll and motion data a page listens for and reads, how often and by which line
+- [~] Budget for long values | M2 | 1 | C++ | One noisy API must not push other records out of the buffer; found with a page that reads 64 KB of audio hundreds of times
 - [ ] Native network recording | M2 | 4 | C++ | Bodies taken in the network service
 - [x] Server answers in live sessions | M2 | 2 | JavaScript | Full requests, answers and headers are kept, so a live session can be run again offline
 - [x] Native script recording | M2 | 4 | C++ | Every script and WASM module that runs, also eval, new Function, blobs and workers, with full text and who made it; captured BotGuard's hidden 69 KB script on YouTube
@@ -268,3 +272,8 @@ Each is one line: `- [state] Topic | the contradiction | the outcome`. State: `x
 - [x] main or stage | Fast progress needs unfinished work saved, but others should always find a version that works | Work goes to stage; main only gets what passed every test on our own build
 - [x] Guess who injected code, or record it | Code from Shields has no address and no caller, but a page can get the same look with setTimeout("code") | V8 is asked whose code is running at that moment, which a page cannot change
 - [x] Start listening before the page starts | Opening an address directly is quickest, but the first request leaves before anybody listens; waiting for a worker's answer first makes it hang | Pages open empty and are then sent to the address; workers get their orders and the start signal together
+- [x] navigator.webdriver while a person browses | Chromium says "automated" when it is asked for any free debugging port, so C1 looked like a bot although a person was using it; a bot test page showed it | A browser used by hand gets a port with a number, which Chromium does not call automated. A browser that code drives keeps saying that it is
+- [x] Test pages for bots: a goal or a measuring tool | They show what our tools change, but working until every detector is content is a different project | Used to compare C1 with plain Brave. A difference is a bug in C1; what plain Brave also shows is left alone
+- [x] Change V8's list of functions or work around it | A clean new builtin marked 11,800 files for rebuilding, because nearly all of V8 includes that list | An existing runtime function got a second use, with a note that says why
+- [x] A number on every message | Linking sender and receiver needs a number, but a page must not see one | Chromium's own trace number is used; where there is none, it travels in a field meant for the debugger
+- [?] Whole values or no lost records | Long buffers are evidence, but hundreds of them fill the shared memory before it is saved | Planned: a budget per API, then only the start and the size

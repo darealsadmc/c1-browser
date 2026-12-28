@@ -1,7 +1,7 @@
 import { capture as run } from './capture.js';
 import { diff as compare, pick } from './diff.js';
 import { live } from './live.js';
-import { events, overview, scripts, source, value, why } from './overview.js';
+import { events, overview, scripts, sensors, source, value, why } from './overview.js';
 
 const J = JSON.stringify;
 const SECRET = /^(cookie|set-cookie|authorization|proxy-authorization)$/i;
@@ -84,7 +84,7 @@ export function harness(store, { mask = false } = {}) {
     events: {
       about: 'List single events of a watched session in order.',
       args: ['id', 'kind', 'text'], need: ['id'],
-      props: { id: int('Instance id'), kind: { type: 'string', enum: ['run', 'take', 'send', 'store'], description: 'run, take, send or store' }, text: { ...str('Text in the event, its script or its address'), minLength: 1 }, page: int('Page number from overview'), after: int('Continue after this event', 0), limit: int('Maximum events, default 50', 1, 500) },
+      props: { id: int('Instance id'), kind: { type: 'string', enum: ['run', 'take', 'send', 'store', 'message'], description: 'run, take, send (to a server), store, or message (between windows, frames and workers)' }, text: { ...str('Text in the event, its script or its address'), minLength: 1 }, page: int('Page number from overview'), after: int('Continue after this event', 0), limit: int('Maximum events, default 50', 1, 500) },
       run: o => events(store, o),
     },
     why: {
@@ -109,6 +109,12 @@ export function harness(store, { mask = false } = {}) {
       args: ['id', 'kind'], need: ['id'],
       props: { id: int('Instance id'), kind: { type: 'string', enum: ['url', 'eval', 'anonymous', 'blob', 'data', 'wasm'], description: 'eval also covers new Function; anonymous is code without an address' }, after: int('Continue after this script', 0), limit: int('Maximum scripts, default 50', 1, 500) },
       run: o => scripts(store, o),
+    },
+    sensors: {
+      about: 'Show which mouse, touch, key, scroll and motion data each page of a watched session samples: what it listens for, which fields it reads, how often and from which line.',
+      args: ['id'], need: ['id'],
+      props: { id: int('Instance id') },
+      run: ({ id }) => sensors(store, id),
     },
     show: {
       about: 'List the requests, scripts and known gaps of one instance.',

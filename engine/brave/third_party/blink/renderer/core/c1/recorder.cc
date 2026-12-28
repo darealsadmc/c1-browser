@@ -2,10 +2,13 @@
 
 #include <array>
 #include <atomic>
+#include <cmath>
+#include <list>
 #include <map>
 #include <set>
 #include <string>
 #include <tuple>
+#include <type_traits>
 #include <variant>
 #include <vector>
 
@@ -16,6 +19,8 @@
 #include "base/hash/hash.h"
 #include "base/no_destructor.h"
 #include "base/strings/string_number_conversions.h"
+#include "base/strings/string_util.h"
+#include "base/trace_event/trace_id_helper.h"
 #include "base/task/thread_pool.h"
 #include "base/time/time.h"
 #include "base/unguessable_token.h"
@@ -40,6 +45,7 @@
 #include "third_party/blink/renderer/platform/weborigin/security_origin.h"
 #include "third_party/blink/renderer/platform/wtf/thread_specific.h"
 #include "third_party/blink/renderer/platform/wtf/threading.h"
+#include "v8/include/v8-microtask-queue.h"
 #include "v8/include/v8.h"
 
 namespace blink {
@@ -99,6 +105,102 @@ void PutV8(c1::StreamWriter::Record& r, Id id, v8::Isolate* isolate, v8::Local<v
   else r.Utf16(id, {reinterpret_cast<const char16_t*>(view.data16()), n});
 }
 
+// A plain object or list as JSON text, without running script: properties that would call a function are left out.
+class Inside {
+ public:
+  static constexpr size_t kMax = 64 * 1024;
+  static bool Can(v8::Isolate* isolate, v8::Local<v8::Value> v) {
+    if (!v->IsObject() || v->IsProxy() || v->IsFunction() || !isolate->InContext()) return false;
+    return v->IsArray() || Latin1(isolate, v.As<v8::Object>()->GetConstructorName()) == "Object";
+  }
+  static std::u16string Read(v8::Isolate* isolate, v8::Local<v8::Value> v) {
+    Inside in(isolate);
+    in.Add(v, 0);
+    return std::move(in.out_);
+  }
+
+ private:
+  explicit Inside(v8::Isolate* isolate) : isolate_(isolate), context_(isolate->GetCurrentContext()) {}
+  void Quote(v8::Local<v8::String> s) {
+    v8::String::ValueView view(isolate_, s);
+    const size_t n = std::min<size_t>(static_cast<size_t>(view.length()), kMax);
+    out_ += u'"';
+    if (view.is_one_byte()) Escape(std::string_view(reinterpret_cast<const char*>(view.data8()), n));
+    else Escape(std::u16string_view(reinterpret_cast<const char16_t*>(view.data16()), n));
+    out_ += u'"';
+  }
+  template <typename Text>
+  void Escape(Text text) {
+    static constexpr std::u16string_view kHex = u"0123456789abcdef";
+    for (const auto unit : text) {
+      const char16_t c = static_cast<std::make_unsigned_t<std::conditional_t<sizeof(unit) == 1, char, uint16_t>>>(unit);
+      if (c == u'"' || c == u'\\') { out_ += u'\\'; out_ += c; }
+      else if (c < 32) { out_ += u"\\u00"; out_ += kHex[c >> 4]; out_ += kHex[c & 15]; }
+      else out_ += c;
+    }
+  }
+  void Text(std::string_view s) { out_.append(s.begin(), s.end()); }
+  void Property(v8::Local<v8::Object> o, v8::Local<v8::Name> key, bool name, int depth) {
+    v8::Local<v8::Value> found, value;
+    auto word = v8::String::NewFromUtf8Literal(isolate_, "value");
+    if (!o->GetOwnPropertyDescriptor(context_, key).ToLocal(&found) || !found->IsObject() || !found.As<v8::Object>()->HasOwnProperty(context_, word).FromMaybe(false) ||
+        !found.As<v8::Object>()->Get(context_, word).ToLocal(&value)) {
+      if (!name) Text("null");
+      return;
+    }
+    if (name) { if (out_.back() != u'{') out_ += u','; Quote(key.As<v8::String>()); out_ += u':'; }
+    Add(value, depth + 1);
+  }
+  void Add(v8::Local<v8::Value> v, int depth) {
+    if (out_.size() > kMax || depth > 6) { Text("\"...\""); return; }
+    if (v->IsString()) { Quote(v.As<v8::String>()); return; }
+    if (v->IsNumber()) { const double n = v.As<v8::Number>()->Value(); Text(std::isfinite(n) ? base::NumberToString(n) : "null"); return; }
+    if (v->IsBoolean()) { Text(v.As<v8::Boolean>()->Value() ? "true" : "false"); return; }
+    if (v->IsNullOrUndefined()) { Text("null"); return; }
+    if (!Can(isolate_, v)) {
+      Text("\"[");
+      Text(v->IsObject() && !v->IsProxy() ? "object" : "other");
+      Text("]\"");
+      return;
+    }
+    auto o = v.As<v8::Object>();
+    if (v->IsArray()) {
+      const uint32_t n = v.As<v8::Array>()->Length();
+      out_ += u'[';
+      for (uint32_t i = 0; i < std::min(n, 200u); i++) {
+        if (i) out_ += u',';
+        Property(o, v8::String::NewFromUtf8(isolate_, base::NumberToString(i).c_str()).ToLocalChecked(), false, depth);
+      }
+      if (n > 200) Text(",\"...\"");
+      out_ += u']';
+      return;
+    }
+    out_ += u'{';
+    v8::Local<v8::Array> names;
+    if (o->GetOwnPropertyNames(context_, static_cast<v8::PropertyFilter>(v8::ONLY_ENUMERABLE | v8::SKIP_SYMBOLS), v8::KeyConversionMode::kConvertToString).ToLocal(&names))
+      for (uint32_t i = 0; i < std::min(names->Length(), 200u); i++)
+        if (v8::Local<v8::Value> key; names->Get(context_, i).ToLocal(&key) && key->IsString()) Property(o, key.As<v8::Name>(), true, depth);
+    out_ += u'}';
+  }
+  v8::Isolate* const isolate_;
+  const v8::Local<v8::Context> context_;
+  std::u16string out_;
+  STACK_ALLOCATED();
+};
+
+// V8's names for its functions, as a page knows them.
+std::pair<std::string, std::string> PageName(std::string_view v8_name) {
+  auto lower = [](std::string_view s) { std::string out(s); out[0] = base::ToLowerASCII(out[0]); return out; };
+  if (v8_name == "DateNow") return {"Date", "now"};
+  if (v8_name == "ErrorStack") return {"Error", "stack"};
+  if (v8_name == "IntlSupportedValuesOf") return {"Intl", "supportedValuesOf"};
+  if (v8_name == "DateTimeFormatInternalFormat") return {"Intl.DateTimeFormat", "format"};
+  const size_t at = v8_name.find("Prototype");
+  if (at == v8_name.npos) return {"", std::string(v8_name)};
+  const std::string owner(v8_name.substr(0, at));
+  return {owner == "Date" ? owner : "Intl." + owner, lower(v8_name.substr(at + 9))};
+}
+
 // A JavaScript value copied out without running any script: no getters, no conversions, no toString.
 struct Plain {
   static constexpr uint32_t kMaxText = 256 * 1024;
@@ -107,7 +209,8 @@ struct Plain {
   std::string kind;  // Empty for numbers and strings, which speak for themselves
   std::variant<std::monostate, double, std::string, std::u16string, std::vector<uint8_t>> value ALLOW_DISCOURAGED_TYPE("copied straight into a record");
 
-  static Plain Read(v8::Isolate* isolate, v8::Local<v8::Value> v) {
+  // `inside` also copies the contents of plain objects and lists.
+  static Plain Read(v8::Isolate* isolate, v8::Local<v8::Value> v, bool inside = false) {
     if (v.IsEmpty() || v->IsUndefined()) return {"undefined", {}};
     if (v->IsNull()) return {"null", {}};
     if (v->IsBoolean()) return {"boolean", v.As<v8::Boolean>()->Value() ? 1.0 : 0.0};
@@ -133,6 +236,7 @@ struct Plain {
     if (v->IsBigInt()) return {"bigint", {}};
     if (!v->IsObject()) return {"unknown", {}};
     if (v->IsProxy()) return {"object Proxy", {}};
+    if (inside && Inside::Can(isolate, v)) return {"json", Inside::Read(isolate, v)};
     // The name is only a hint: a page can rename its own objects.
     Plain out{"object " + Latin1(isolate, v.As<v8::Object>()->GetConstructorName()), {}};
     if (v->IsArrayBufferView()) {
@@ -267,6 +371,8 @@ class Stream {
     if (!script.source_url.IsEmpty()) PutV8(r, Id::kName, isolate, script.source_url);
     r.U64(Id::kLine, static_cast<uint64_t>(script.line)).U64(Id::kColumn, static_cast<uint64_t>(script.column));
     if (maker) r.U64(Id::kParentRealm, maker);
+    else if (!depth && C1OutsideCode::Running()) r.U64(Id::kNative, 1);
+    if (script.failed) r.U64(Id::kResult, 0);
     r.Stack(std::span(frames).first(depth));
     if (script.kind == v8::c1::ReadyScript::kWasm) r.Bytes(Id::kSource, {script.wasm, script.wasm_size});
     else if (!script.source.IsEmpty()) PutV8(r, Id::kSource, isolate, script.source);
@@ -290,28 +396,24 @@ class Stream {
     v8::HandleScope scope(isolate);
     const auto& info = *call.info;
     const std::string name = Latin1(isolate, call.name);
-    const Plain result = call.threw ? Plain{"threw", {}} : info.IsConstructCall() ? Plain{"object " + name, {}} : Plain::Read(isolate, info.GetReturnValue().Get());
+    if (name.empty()) return;  // V8's own getter for error stacks; OnBuiltin has it under its real name.
+    const Plain result = call.threw ? Plain{"threw", {}} : info.IsConstructCall() ? Plain{"object " + name, {}} : Plain::Read(isolate, info.GetReturnValue().Get(), true);
+    uint64_t what = result.Hash();
+    // One line often listens for many kinds of events; each kind counts by itself.
+    if (close && name == "addEventListener" && info.Length()) what = c1::ApiCalls::Mix(what, Plain::Read(isolate, info[0]).Hash());
     uint64_t count = 0;
-    if (close) {
-      uint64_t place = 0;
-      if (!call.threw) {
-        auto top = v8::StackTrace::CurrentStackTrace(isolate, 1);
-        if (top->GetFrameCount()) {
-          auto f = top->GetFrame(isolate, 0);
-          place = c1::ApiCalls::Mix(static_cast<uint64_t>(f->GetScriptId()) << 32 | static_cast<uint32_t>(f->GetLineNumber()), static_cast<uint64_t>(f->GetColumn()));
-        }
-      }
-      count = calls_.Count(call.key, place, result.Hash());
-      if (!(count ? c1::ApiCalls::Write(count) : c1::ApiCalls::Write(api->calls))) return;
-    }
+    if (!Due(isolate, *api, call.key, close, !call.threw, what, count)) return;
 
     const uint32_t realm = Realm(CurrentExecutionContext(isolate));
     std::array<c1::StackFrame, 32> frames;
     // V8 must not be asked for a stack while an exception is on its way out.
     const size_t depth = call.threw ? 0 : Stack(isolate, realm, frames);
+    // The answer of a promise comes later; the number links it to this call.
+    const uint64_t question = close && !call.threw && info.GetReturnValue().Get()->IsPromise() ? Await(isolate, info.GetReturnValue().Get().As<v8::Promise>(), realm) : 0;
     auto r = writer_.Begin(Kind::kApiCall, realm, Now());
     r.Latin1(Id::kApi, Latin1(isolate, call.interface_name)).Latin1(Id::kName, name).U64(Id::kTotal, api->calls);
     if (count) r.U64(Id::kCount, count);
+    if (question) r.U64(Id::kEdge, question);
     r.Stack(std::span(frames).first(depth));
     result.Put(r, Id::kValue);
     // After the call, so that a buffer the call filled is seen filled.
@@ -320,7 +422,109 @@ class Stream {
     r.Commit();
   }
 
+  // What V8 itself told the page, recorded like an API call.
+  void OnBuiltin(const v8::c1::BuiltinRead& read) {
+    v8::Isolate* isolate = read.isolate;
+    if (inside_ || !isolate->InContext()) return;
+    base::AutoReset<bool> guard(&inside_, true);
+    const uint64_t key = c1::ApiCalls::Mix(1, reinterpret_cast<uintptr_t>(read.name));
+    c1::ApiCalls::Api* api = calls_.Find(key);
+    if (!api) api = calls_.Add(key, true);
+    const bool close = c1::ApiCalls::LookClosely(*api);
+    if (!close && !c1::ApiCalls::Write(api->calls)) return;
+    v8::HandleScope scope(isolate);
+    const Plain result = read.value.IsEmpty() ? Plain{"", read.number} : Plain::Read(isolate, read.value, true);
+    uint64_t count = 0;
+    if (!Due(isolate, *api, key, close, read.can_look_around, result.Hash(), count)) return;
+    const uint32_t realm = Realm(CurrentExecutionContext(isolate));
+    std::array<c1::StackFrame, 32> frames;
+    const size_t depth = read.can_look_around ? Stack(isolate, realm, frames) : 0;
+    if (read.can_look_around && !depth) return;  // The browser asked, not a script.
+    const auto [owner, name] = PageName(read.name);
+    auto r = writer_.Begin(Kind::kApiCall, realm, Now());
+    r.Latin1(Id::kApi, owner).Latin1(Id::kName, name).U64(Id::kTotal, api->calls);
+    if (count) r.U64(Id::kCount, count);
+    r.Stack(std::span(frames).first(depth));
+    result.Put(r, Id::kValue);
+    r.Commit();
+  }
+
+  // Every message is recorded, with its contents.
+  void OnMessage(ExecutionContext* context, const char* api, uint64_t number, const v8::Local<v8::Value>* message) {
+    if (inside_ || !context) return;
+    base::AutoReset<bool> guard(&inside_, true);
+    v8::Isolate* isolate = context->GetIsolate();
+    v8::HandleScope scope(isolate);
+    const uint32_t realm = Realm(context);
+    std::array<c1::StackFrame, 32> frames;
+    const size_t depth = message ? Stack(isolate, realm, frames) : 0;
+    auto r = writer_.Begin(message ? Kind::kMessageSend : Kind::kMessageReceive, realm, Now());
+    // 53 bits, which is what a JavaScript number can hold.
+    r.Latin1(Id::kApi, api).U64(Id::kEdge, number & ((uint64_t{1} << 53) - 1)).Stack(std::span(frames).first(depth));
+    if (message && !message->IsEmpty()) Plain::Read(isolate, *message, true).Put(r, Id::kValue);
+    r.Commit();
+  }
+
+  // Looks at the promises whose answers are awaited. Runs between tasks, after the page's own code; the page's promise is not touched.
+  void OnTasksDone(v8::Isolate* isolate) {
+    if (inside_ || waiting_.empty()) return;
+    base::AutoReset<bool> guard(&inside_, true);
+    for (auto it = waiting_.begin(); it != waiting_.end();) {
+      v8::HandleScope scope(isolate);
+      auto promise = it->promise.Get(isolate);
+      if (promise->State() == v8::Promise::kPending) { ++it; continue; }
+      v8::Local<v8::Context> context;
+      if (promise->GetCreationContext(isolate).ToLocal(&context)) {
+        v8::Context::Scope in(context);
+        const Plain answer = Plain::Read(isolate, promise->Result(), true);
+        auto r = writer_.Begin(Kind::kApiAnswer, it->realm, Now());
+        r.U64(Id::kEdge, it->question).U64(Id::kResult, promise->State() == v8::Promise::kFulfilled);
+        answer.Put(r, Id::kValue);
+        r.Commit();
+      }
+      it->promise.Reset();
+      it = waiting_.erase(it);
+    }
+  }
+
  private:
+  struct Waiting {
+    // Not reset by its destructor: a worker's engine is gone before this is.
+    v8::Persistent<v8::Promise> promise;
+    uint64_t question;
+    uint32_t realm;
+  };
+  uint64_t Await(v8::Isolate* isolate, v8::Local<v8::Promise> promise, uint32_t realm) {
+    static constexpr size_t kMost = 1000;  // Some promises never end; they must not pile up.
+    if (waiting_.size() >= kMost) return 0;
+    auto& w = waiting_.emplace_back();
+    w.promise.Reset(isolate, promise);
+    w.question = ++questions_;
+    w.realm = realm;
+    // Adding it again does nothing.
+    isolate->GetCurrentContext()->GetMicrotaskQueue()->AddMicrotasksCompletedCallback([](v8::Isolate* i, void*) { Current().OnTasksDone(i); }, nullptr);
+    return w.question;
+  }
+
+  // Counts a call by its line and result, and says whether to write it down.
+  bool Due(v8::Isolate* isolate, const c1::ApiCalls::Api& api, uint64_t key, bool close, bool can_look_around, uint64_t what, uint64_t& count) {
+    if (close) {
+      uint64_t place = 0;
+      if (can_look_around) {
+        auto top = v8::StackTrace::CurrentStackTrace(isolate, 1);
+        if (top->GetFrameCount()) {
+          auto f = top->GetFrame(isolate, 0);
+          place = c1::ApiCalls::Mix(static_cast<uint64_t>(f->GetScriptId()) << 32 | static_cast<uint32_t>(f->GetLineNumber()), static_cast<uint64_t>(f->GetColumn()));
+        }
+      }
+      count = calls_.Count(key, place, what);
+      return count ? c1::ApiCalls::Write(count) : c1::ApiCalls::Write(api.calls);
+    }
+    return true;
+  }
+
+  std::list<Waiting> waiting_ ALLOW_DISCOURAGED_TYPE("handles that must not move, and there are few");
+  uint64_t questions_ = 0;
   c1::ApiCalls calls_;
   bool inside_ = false;
   c1::StreamWriter writer_;
@@ -331,7 +535,38 @@ class Stream {
   std::set<std::tuple<uint32_t, uint32_t, uint32_t>> places_ ALLOW_DISCOURAGED_TYPE("three plain numbers, used like the sets above");
 };
 
+thread_local int g_outside = 0;
+constexpr int64_t kOurNumber = 0x4331;  // In the debugger's half of a stack id: this is a message number and no stack.
+v8::Local<v8::Value>& Outgoing() {
+  static thread_local v8::Local<v8::Value> message;
+  return message;
+}
+
 }  // namespace
+
+C1OutsideCode::C1OutsideCode() { g_outside++; }
+C1OutsideCode::~C1OutsideCode() { g_outside--; }
+bool C1OutsideCode::Running() { return g_outside > 0; }
+
+C1Sending::C1Sending(v8::Local<v8::Value> message) { Outgoing() = message; }
+C1Sending::~C1Sending() { Outgoing() = {}; }
+void C1Sent(ExecutionContext* sender, const char* api, uint64_t number) {
+  if (C1Recording()) Stream::Current().OnMessage(sender, api, number, &Outgoing());
+}
+void C1Received(ExecutionContext* receiver, const char* api, uint64_t number) {
+  if (C1Recording()) Stream::Current().OnMessage(receiver, api, number, nullptr);
+}
+uint64_t C1PutNumber(v8_inspector::V8StackTraceId& id) {
+  if (!C1Recording()) return 0;
+  if (id.IsInvalid()) id = v8_inspector::V8StackTraceId(static_cast<uintptr_t>(base::trace_event::GetNextGlobalTraceId()), {kOurNumber, 0});
+  return c1::ApiCalls::Mix(c1::ApiCalls::Mix(id.id, id.debugger_id.first), id.debugger_id.second);
+}
+uint64_t C1TakeNumber(v8_inspector::V8StackTraceId& id) {
+  if (!C1Recording() || id.IsInvalid()) return 0;
+  const uint64_t number = C1PutNumber(id);
+  if (id.debugger_id.first == kOurNumber) id = v8_inspector::V8StackTraceId();
+  return number;
+}
 
 bool C1Recording() {
   static const bool on = base::CommandLine::ForCurrentProcess()->HasSwitch(c1::kRecordSwitch);
@@ -341,6 +576,7 @@ bool C1Recording() {
 void C1StartApiRecording(v8::Isolate* isolate) {
   if (!C1Recording()) return;
   v8::c1::SetScriptHook([](const v8::c1::ReadyScript& script) { Stream::Current().OnScript(script); });
+  v8::c1::SetBuiltinHook([](const v8::c1::BuiltinRead& read) { Stream::Current().OnBuiltin(read); });
   if (!v8::c1::SetApiHook(isolate, [](const v8::c1::ApiCall& call) { Stream::Current().OnApiCall(call); })) g_every_call = false;
 }
 

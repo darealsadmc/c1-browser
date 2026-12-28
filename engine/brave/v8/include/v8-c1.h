@@ -39,12 +39,26 @@ struct ReadyScript {
   const uint8_t* wasm;       // The module's bytes, valid during the call.
   size_t wasm_size;
   int line, column;          // Where it starts in its file; not 0 for a script inside HTML.
+  bool failed;               // It has a syntax error and will not run.
 };
 using ScriptHook = void (*)(const ReadyScript&);
 
 // Called on the isolate's thread when a script or WASM module is about to run, fresh or from the code cache. The same script can
 // be reported more than once. The hook must not run script.
 V8_EXPORT void SetScriptHook(ScriptHook hook);
+
+struct BuiltinRead {
+  Isolate* isolate;
+  const char* name;       // V8's name, such as "DateTimeFormatPrototypeResolvedOptions". The same pointer for the same function.
+  Local<Value> value;     // Empty when `number` is the answer.
+  double number;
+  bool can_look_around;   // False where V8 cannot be asked for a stack or make objects.
+};
+using BuiltinHook = void (*)(const BuiltinRead&);
+
+// Called when script reads something about the machine from V8 itself: clock, time zone, language settings, error stacks. The hook
+// must not run script. Math functions are not covered, and code V8 has optimised can leave out clock reads.
+V8_EXPORT void SetBuiltinHook(BuiltinHook hook);
 
 }  // namespace v8::c1
 

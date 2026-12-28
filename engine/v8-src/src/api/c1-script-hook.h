@@ -11,11 +11,11 @@ namespace v8::internal {
 
 class Script;
 extern std::atomic<v8::c1::ScriptHook> g_c1_script_hook;
-void C1TellScript(Isolate* isolate, DirectHandle<Script> script);
+void C1TellScript(Isolate* isolate, DirectHandle<Script> script, bool failed);
 
 // Costs one load when nothing is recorded.
-inline void C1ScriptReady(Isolate* isolate, DirectHandle<Script> script) {
-  if (V8_UNLIKELY(g_c1_script_hook.load(std::memory_order_relaxed))) C1TellScript(isolate, script);
+inline void C1ScriptReady(Isolate* isolate, DirectHandle<Script> script, bool failed = false) {
+  if (V8_UNLIKELY(g_c1_script_hook.load(std::memory_order_relaxed))) C1TellScript(isolate, script, failed);
 }
 
 }  // namespace v8::internal

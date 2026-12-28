@@ -9,6 +9,7 @@ static_assert(Watched("Navigator", "get userAgent") && Watched("Navigator", "sen
 static_assert(Watched("Document", "get cookie") && Watched("Document", "set cookie") && !Watched("Document", "createElement"));
 static_assert(!Watched("Document", "get cook") && !Watched("Document", "get") && !Watched("Element", "get id"));
 static_assert(Watched("", "OfflineAudioContext") && !Watched("", "URL") && Watched("Window", "get devicePixelRatio") && !Watched("Window", "setTimeout"));
+static_assert(Watched("EventTarget", "addEventListener") && Watched("HTMLElement", "set onmousemove") && !Watched("HTMLElement", "get onmousemove") && !Watched("XMLHttpRequest", "set onload"));
 
 int main() {
   ApiCalls calls;

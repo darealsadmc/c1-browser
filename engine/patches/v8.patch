@@ -27,19 +27,20 @@ index bc44e0ae..0c4a35de 100644
    Tagged<Object> result = *slot_at(T::kReturnValueIndex);
    DCHECK(Is<JSAny>(result));
 diff --git a/src/api/api.cc b/src/api/api.cc
-index 63f61bcb..b6ffadd3 100644
+index 63f61bcb..e5e80bf3 100644
 --- a/src/api/api.cc
 +++ b/src/api/api.cc
-@@ -37,6 +37,8 @@
+@@ -37,6 +37,9 @@
  #include "src/api/api-arguments.h"
  #include "src/api/api-inl.h"
  #include "src/api/api-natives.h"
 +#include "src/api/c1-api-hook.h"
++#include "src/api/c1-builtin-hook.h"
 +#include "src/api/c1-script-hook.h"
  #include "src/base/bit-field.h"
  #include "src/base/hashing.h"
  #include "src/base/logging.h"
-@@ -12484,6 +12486,7 @@ inline void InvokeFunctionCallback(
+@@ -12484,6 +12487,7 @@ inline void InvokeFunctionCallback(
    Tagged<FunctionTemplateInfo> fti = GetTargetFunctionTemplateInfo(info);
    v8::FunctionCallback callback =
        reinterpret_cast<v8::FunctionCallback>(fti->callback(i_isolate));
@@ -47,7 +48,7 @@ index 63f61bcb..b6ffadd3 100644
    switch (mode) {
      case CallApiCallbackMode::kGeneric: {
        if (V8_UNLIKELY(i_isolate->should_check_side_effects())) {
-@@ -12517,9 +12520,63 @@ inline void InvokeFunctionCallback(
+@@ -12517,9 +12521,73 @@ inline void InvokeFunctionCallback(
                                         : v8::ExceptionContext::kOperation,
                                     &info);
    callback(info);
@@ -81,7 +82,17 @@ index 63f61bcb..b6ffadd3 100644
 +
 +std::atomic<v8::c1::ScriptHook> g_c1_script_hook{nullptr};
 +
-+void C1TellScript(Isolate* isolate, DirectHandle<Script> script) {
++std::atomic<v8::c1::BuiltinHook> g_c1_builtin_hook{nullptr};
++
++void C1TellBuiltin(Isolate* isolate, const char* name, DirectHandle<Object> value) {
++  g_c1_builtin_hook.load(std::memory_order_relaxed)({reinterpret_cast<v8::Isolate*>(isolate), name, Utils::ToLocal(value), 0, true});
++}
++
++void C1TellBuiltinNumber(Isolate* isolate, const char* name, double value, bool can_look_around) {
++  g_c1_builtin_hook.load(std::memory_order_relaxed)({reinterpret_cast<v8::Isolate*>(isolate), name, {}, value, can_look_around});
++}
++
++void C1TellScript(Isolate* isolate, DirectHandle<Script> script, bool failed) {
 +  if (script->id() == Script::kTemporaryScriptId || !script->IsSubjectToDebugging()) return;
 +  HandleScope scope(isolate);
 +  auto text = [&](Tagged<Object> s) {
@@ -92,7 +103,7 @@ index 63f61bcb..b6ffadd3 100644
 +  Ready ready{reinterpret_cast<v8::Isolate*>(isolate), script->id(),
 +              script->has_eval_origin() ? Ready::kEval : Ready::kFile,
 +              text(script->name()), text(script->source_url()), {}, nullptr, 0,
-+              script->line_offset(), script->column_offset()};
++              script->line_offset(), script->column_offset(), failed};
 +#if V8_ENABLE_WEBASSEMBLY
 +  // Declared out here so that it keeps the bytes alive during the call.
 +  decltype(script->wasm_native_module()) module{};
@@ -111,7 +122,7 @@ index 63f61bcb..b6ffadd3 100644
  void InvokeFunctionCallbackGeneric(
      const v8::FunctionCallbackInfo<v8::Value>& info) {
    InvokeFunctionCallback(info, CallApiCallbackMode::kGeneric);
-@@ -12800,3 +12857,25 @@ std::string SourceLocation::ToString() const {
+@@ -12800,3 +12868,29 @@ std::string SourceLocation::ToString() const {
  #ifdef ENABLE_SLOW_DCHECKS
  EXPORT_CONTEXTUAL_VARIABLE(i::StackAllocatedCheck)
  #endif
@@ -132,11 +143,74 @@ index 63f61bcb..b6ffadd3 100644
 +  return !i::v8_flags.turbo_fast_api_calls;
 +}
 +
++void SetBuiltinHook(BuiltinHook hook) {
++  v8::internal::g_c1_builtin_hook.store(hook, std::memory_order_relaxed);
++}
++
 +void SetScriptHook(ScriptHook hook) {
 +  v8::internal::g_c1_script_hook.store(hook, std::memory_order_relaxed);
 +}
 +
 +}  // namespace v8::c1
+diff --git a/src/builtins/accessors.cc b/src/builtins/accessors.cc
+index 34005cb7..00569e58 100644
+--- a/src/builtins/accessors.cc
++++ b/src/builtins/accessors.cc
+@@ -6,6 +6,7 @@
+ 
+ #include "include/v8-function.h"
+ #include "src/api/api-inl.h"
++#include "src/api/c1-builtin-hook.h"
+ #include "src/debug/debug.h"
+ #include "src/deoptimizer/deoptimizer.h"
+ #include "src/execution/execution.h"
+@@ -891,6 +892,7 @@ void Accessors::ErrorStackGetter(
+       return;
+     }
+   }
++  if (C1WatchingBuiltins()) C1TellBuiltin(isolate, "ErrorStack", formatted_stack);
+   v8::Local<v8::Value> result = Utils::ToLocal(formatted_stack);
+   CHECK(result->IsValue());
+   info.GetReturnValue().Set(result);
+diff --git a/src/builtins/builtins-date-gen.cc b/src/builtins/builtins-date-gen.cc
+index 2c15fa47..49c08aa2 100644
+--- a/src/builtins/builtins-date-gen.cc
++++ b/src/builtins/builtins-date-gen.cc
+@@ -160,7 +160,9 @@ TF_BUILTIN(DatePrototypeGetTime, DateBuiltinsAssembler) {
+ TF_BUILTIN(DatePrototypeGetTimezoneOffset, DateBuiltinsAssembler) {
+   auto context = Parameter<Context>(Descriptor::kContext);
+   auto receiver = Parameter<Object>(Descriptor::kReceiver);
+-  Generate_DatePrototype_GetField(context, receiver, JSDate::kTimezoneOffset);
++  // C1: through the runtime, where the recorder can see who asks. See Runtime_DateCurrentTime.
++  Generate_IsDateCheck(context, receiver);
++  Return(CallRuntime(Runtime::kDateCurrentTime, context, receiver));
+ }
+ 
+ // https://tc39.es/ecma262/#sec-date.prototype.getutcdate
+diff --git a/src/builtins/builtins-date.cc b/src/builtins/builtins-date.cc
+index f2b28d1c..99c715dc 100644
+--- a/src/builtins/builtins-date.cc
++++ b/src/builtins/builtins-date.cc
+@@ -7,6 +7,7 @@
+ #include "src/codegen/code-factory.h"
+ #include "src/date/date.h"
+ #include "src/date/dateparser-inl.h"
++#include "src/api/c1-builtin-hook.h"  // Redefines BUILTIN
+ #include "src/logging/counters.h"
+ #include "src/numbers/conversions.h"
+ #include "src/objects/bigint.h"
+diff --git a/src/builtins/builtins-intl.cc b/src/builtins/builtins-intl.cc
+index 00efa7ab..1dda04b8 100644
+--- a/src/builtins/builtins-intl.cc
++++ b/src/builtins/builtins-intl.cc
+@@ -13,6 +13,7 @@
+ #include "src/builtins/builtins-utils-inl.h"
+ #include "src/builtins/builtins.h"
+ #include "src/date/date.h"
++#include "src/api/c1-builtin-hook.h"  // Redefines BUILTIN
+ #include "src/logging/counters.h"
+ #include "src/objects/elements.h"
+ #include "src/objects/intl-objects.h"
 diff --git a/src/debug/debug.cc b/src/debug/debug.cc
 index a9ae6985..4d7923bf 100644
 --- a/src/debug/debug.cc
@@ -157,3 +231,75 @@ index a9ae6985..4d7923bf 100644
    ProcessCompileEvent(false, script);
  }
  
+diff --git a/src/objects/js-objects.cc b/src/objects/js-objects.cc
+index 456606d2..d7f41497 100644
+--- a/src/objects/js-objects.cc
++++ b/src/objects/js-objects.cc
+@@ -9,6 +9,7 @@
+ 
+ #include "src/api/api-arguments-inl.h"
+ #include "src/api/api-natives.h"
++#include "src/api/c1-builtin-hook.h"
+ #include "src/base/strong-alias.h"
+ #include "src/common/assert-scope.h"
+ #include "src/common/globals.h"
+@@ -6025,7 +6026,9 @@ int64_t JSDate::CurrentTimeValue(Isolate* isolate) {
+   // the number in a Date object representing a particular instant in
+   // time is milliseconds. Therefore, we floor the result of getting
+   // the OS time.
+-  return V8::GetCurrentPlatform()->CurrentClockTimeMilliseconds();
++  const int64_t now = V8::GetCurrentPlatform()->CurrentClockTimeMilliseconds();
++  if (C1WatchingBuiltins()) C1TellBuiltinNumber(isolate, "DateNow", static_cast<double>(now), true);
++  return now;
+ }
+ 
+ // static
+diff --git a/src/parsing/pending-compilation-error-handler.cc b/src/parsing/pending-compilation-error-handler.cc
+index 5dc16bf3..8d4e72c4 100644
+--- a/src/parsing/pending-compilation-error-handler.cc
++++ b/src/parsing/pending-compilation-error-handler.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "src/parsing/pending-compilation-error-handler.h"
+ 
++#include "src/api/c1-script-hook.h"
+ #include "src/ast/ast-value-factory.h"
+ #include "src/base/export-template.h"
+ #include "src/base/logging.h"
+@@ -202,6 +203,7 @@ void PendingCompilationErrorHandler::ThrowPendingError(
+     args[num_args] = error_details_.ArgString(isolate, num_args);
+     if (args[num_args].is_null()) break;
+   }
++  C1ScriptReady(isolate, script, /*failed=*/true);
+   isolate->debug()->OnCompileError(script);
+ 
+   Factory* factory = isolate->factory();
+diff --git a/src/runtime/runtime-date.cc b/src/runtime/runtime-date.cc
+index 5a4277e3..2e2c1ef9 100644
+--- a/src/runtime/runtime-date.cc
++++ b/src/runtime/runtime-date.cc
+@@ -2,6 +2,8 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++#include "src/api/c1-builtin-hook.h"
++#include "src/date/date.h"
+ #include "src/execution/arguments.h"
+ #include "src/execution/isolate-inl.h"
+ #include "src/heap/factory.h"
+@@ -11,6 +13,15 @@ namespace internal {
+ 
+ RUNTIME_FUNCTION(Runtime_DateCurrentTime) {
+   HandleScope scope(isolate);
++  // C1: with a date it gives that date's time zone offset in minutes. A runtime function of its own would mean compiling nearly all of V8
++  // again, because every file includes the list of them.
++  if (args.length() == 1) {
++    Tagged<Object> ms(JSDate::GetField(isolate, args[0].ptr(), Smi::FromInt(JSDate::kTimezoneOffset).ptr()));
++    DirectHandle<Object> minutes(ms, isolate);  // NaN stays NaN.
++    if (IsSmi(ms)) minutes = isolate->factory()->NewNumber(static_cast<double>(Smi::ToInt(ms)) / DateCache::kMsPerMin);
++    if (C1WatchingBuiltins()) C1TellBuiltinNumber(isolate, "DatePrototypeGetTimezoneOffset", Object::NumberValue(Cast<Number>(*minutes)), true);
++    return *minutes;
++  }
+   DCHECK_EQ(0, args.length());
+   return *isolate->factory()->NewNumberFromInt64(
+       JSDate::CurrentTimeValue(isolate));

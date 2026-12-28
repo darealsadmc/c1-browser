@@ -18,12 +18,13 @@ const HELP = `c1 - web reverse-engineering harness
   open <id>                a saved session on the same screen
   watch <url> [--seconds 15]   the same without a screen; prints an overview
   overview <id>            what a watched session did, page by page
-  events <id> [run|take|send|store] [text]
+  events <id> [run|take|send|store|message] [text]
   why <event>              the chain of causes behind one event
   value <event> [argument] the exact value a script got or gave
   source <event> [caller]  the code that did it
   scripts <id> [kind]      all code of a watched session, also code made while running
   ls                       list captures and watched sessions
+  sensors <id>             which mouse, touch, key and motion data the pages sample
   show <id>                requests, scripts and gaps of one instance
   cat <hash>               write a stored body to stdout
   search <text>            find text in URLs, headers, bodies, scripts, frames and events
@@ -40,7 +41,7 @@ const HELP = `c1 - web reverse-engineering harness
 const { values: o, positionals: [verb, ...rest] } = parseArgs({ allowPositionals: true, options: {
   n: { type: 'string', default: '1' }, label: { type: 'string' }, manual: { type: 'boolean' }, 'no-open': { type: 'boolean' }, headless: { type: 'boolean' },
   shields: { type: 'boolean' }, all: { type: 'boolean' }, seconds: { type: 'string', default: '15' }, ref: { type: 'string', multiple: true }, arg: { type: 'string', multiple: true }, data: { type: 'string' }, timeout: { type: 'string', default: '30000' } } });
-const verbs = { live: 0, open: 1, value: 1, source: 1, scripts: 1, watch: 1, overview: 1, events: 1, why: 1, capture: 1, ls: 0, show: 1, cat: 1, search: 1, diff: 1, replay: 1, note: 2, notebook: 0, repl: 0, mcp: 0 };
+const verbs = { live: 0, open: 1, value: 1, source: 1, scripts: 1, sensors: 1, watch: 1, overview: 1, events: 1, why: 1, capture: 1, ls: 0, show: 1, cat: 1, search: 1, diff: 1, replay: 1, note: 2, notebook: 0, repl: 0, mcp: 0 };
 if (!Object.hasOwn(verbs, verb ?? '') || rest.length < verbs[verb]) { console.log(HELP); process.exit(verb ? 1 : 0); }
 
 const store = new Store(o.data ?? path.join(import.meta.dirname, '../data'));
@@ -70,6 +71,7 @@ try {
   if (verb === 'value') await say('value', { event: Number(rest[0]), argument: rest[1] === undefined ? undefined : Number(rest[1]) });
   if (verb === 'source') await say('source', { event: Number(rest[0]), caller: rest[1] === undefined ? undefined : Number(rest[1]) });
   if (verb === 'scripts') await say('scripts', { id: Number(rest[0]), kind: rest[1] });
+  if (verb === 'sensors') await say('sensors', { id: Number(rest[0]) });
   if (verb === 'open') {
     const screen = await openSaved(store, Number(rest[0]));
     console.log(`Saved session #${rest[0]}: ${screen.address}\nPress Ctrl+C to stop showing it.`);
@@ -77,7 +79,7 @@ try {
     await new Promise(r => process.once('SIGINT', r)); screen.close();
   }
   if (verb === 'live') {
-    const view = await live(rest[0] && new URL(rest[0]).href, { headless: o.headless, args: o.arg, store, label: o.label });
+    const view = await live(rest[0] && new URL(rest[0]).href, { headless: o.headless, args: o.arg, store, label: o.label, person: !o.headless });
     console.log(`Live view: ${view.address}\nBrowse in the C1 browser window. Close it to stop. Saved as #${view.instance}.`);
     process.once('SIGINT', () => view.close());
     if (!o['no-open'] && !o.headless) show(view.address);

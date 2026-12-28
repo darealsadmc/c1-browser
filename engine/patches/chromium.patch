@@ -18,6 +18,198 @@ index a112ce527f..c17e227d11 100644
    // Set up garbage collection before setting up anything else as V8 may trigger
    // GCs during Blink setup.
    ThreadState::Current()->AttachToIsolate(isolate, &EmitDevToolsEvent);
+diff --git a/third_party/blink/renderer/core/frame/dom_window.cc b/third_party/blink/renderer/core/frame/dom_window.cc
+index fe5581a402..dad29fc7d0 100644
+--- a/third_party/blink/renderer/core/frame/dom_window.cc
++++ b/third_party/blink/renderer/core/frame/dom_window.cc
+@@ -7,6 +7,7 @@
+ #include <algorithm>
+ #include <memory>
+ 
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
+ #include "base/containers/fixed_flat_map.h"
+ #include "base/feature_list.h"
+ #include "base/metrics/histogram_macros.h"
+@@ -448,6 +449,7 @@ void DOMWindow::postMessage(v8::Isolate* isolate,
+   UseCounter::Count(incumbent_window->document(),
+                     WebFeature::kWindowPostMessage);
+ 
++  C1Sending sending(message.V8Value());
+   Transferables transferables;
+   scoped_refptr<SerializedScriptValue> serialized_message =
+       PostMessageHelper::SerializeMessageByMove(isolate, message, options,
+diff --git a/third_party/blink/renderer/core/frame/local_dom_window.cc b/third_party/blink/renderer/core/frame/local_dom_window.cc
+index 89ce52fd86..933d0cad57 100644
+--- a/third_party/blink/renderer/core/frame/local_dom_window.cc
++++ b/third_party/blink/renderer/core/frame/local_dom_window.cc
+@@ -30,6 +30,7 @@
+ #include <optional>
+ #include <utility>
+ 
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
+ #include "base/command_line.h"
+ #include "base/metrics/histogram_macros.h"
+ #include "base/task/single_thread_task_runner.h"
+@@ -499,6 +500,7 @@ bool LocalDOMWindow::CanExecuteScripts(
+     return false;
+   }
+   bool script_enabled = GetFrame()->ScriptEnabled();
++  BRAVE_LOCAL_DOM_WINDOW_CAN_EXECUTE_SCRIPTS
+   if (!script_enabled && reason == kAboutToExecuteScript) {
+     WebContentSettingsClient* settings_client =
+         GetFrame()->GetContentSettingsClient();
+@@ -1326,6 +1328,7 @@ void LocalDOMWindow::SchedulePostMessage(PostedMessage* posted_message) {
+   event->async_task_context()->Schedule(this, "postMessage");
+   uint64_t trace_id = base::trace_event::GetNextGlobalTraceId();
+   event->SetTraceId(trace_id);
++  C1Sent(source, "Window.postMessage", trace_id);
+   TRACE_EVENT_INSTANT(
+       "devtools.timeline", "SchedulePostMessage", "data",
+       [&](perfetto::TracedValue context) {
+@@ -1347,6 +1350,7 @@ void LocalDOMWindow::DispatchPostMessage(
+   }
+ 
+   event->EntangleMessagePorts(this);
++  C1Received(this, "Window.onmessage", event->GetTraceId());
+ 
+   TRACE_EVENT(
+       "devtools.timeline", "HandlePostMessage", "data",
+diff --git a/third_party/blink/renderer/core/frame/local_frame.cc b/third_party/blink/renderer/core/frame/local_frame.cc
+index 9804aa2011..1f2ef05358 100644
+--- a/third_party/blink/renderer/core/frame/local_frame.cc
++++ b/third_party/blink/renderer/core/frame/local_frame.cc
+@@ -37,6 +37,7 @@
+ #include <utility>
+ #include <vector>
+ 
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
+ #include "base/check_deref.h"
+ #include "base/debug/crash_logging.h"
+ #include "base/debug/dump_without_crashing.h"
+@@ -4110,6 +4111,7 @@ void LocalFrame::PostMessageEvent(
+     BlinkTransferableMessage message) {
+   probe::FrameRelatedTask probe(DomWindow());
+   TRACE_EVENT0("blink", "LocalFrame::PostMessageEvent");
++  if (const uint64_t number = C1TakeNumber(message.sender_stack_trace_id)) C1Received(DomWindow(), "Window.onmessage", number);
+   RemoteFrame* source_frame = SourceFrameForOptionalToken(source_frame_token);
+ 
+   // Preparation of the MessageEvent.
+diff --git a/third_party/blink/renderer/core/frame/pausable_script_executor.cc b/third_party/blink/renderer/core/frame/pausable_script_executor.cc
+index b47588db64..0f24f34f12 100644
+--- a/third_party/blink/renderer/core/frame/pausable_script_executor.cc
++++ b/third_party/blink/renderer/core/frame/pausable_script_executor.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "third_party/blink/renderer/core/frame/pausable_script_executor.h"
+ 
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
+ #include <memory>
+ #include <utility>
+ #include <vector>
+@@ -142,6 +143,7 @@ class WebScriptExecutor : public PausableScriptExecutor::Executor {
+         execute_script_policy_(execute_script_policy) {}
+ 
+   v8::LocalVector<v8::Value> Execute(ScriptState* script_state) override {
++    C1OutsideCode outside;
+     v8::LocalVector<v8::Value> results(script_state->GetIsolate());
+     for (const auto& source : sources_) {
+       // Note: An error event in an isolated world will never be dispatched to
+diff --git a/third_party/blink/renderer/core/frame/remote_dom_window.cc b/third_party/blink/renderer/core/frame/remote_dom_window.cc
+index 5773253f01..071c0102f7 100644
+--- a/third_party/blink/renderer/core/frame/remote_dom_window.cc
++++ b/third_party/blink/renderer/core/frame/remote_dom_window.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "third_party/blink/renderer/core/frame/remote_dom_window.h"
+ 
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
+ #include "third_party/blink/public/platform/task_type.h"
+ #include "third_party/blink/renderer/core/events/message_event.h"
+ #include "third_party/blink/renderer/core/frame/local_dom_window.h"
+@@ -28,6 +29,8 @@ void RemoteDOMWindow::FrameDetached() {
+ }
+ 
+ void RemoteDOMWindow::SchedulePostMessage(PostedMessage* posted_message) {
++  v8_inspector::V8StackTraceId number;
++  if (C1Recording()) C1Sent(posted_message->source, "Window.postMessage", C1PutNumber(number));
+   // To match same-process behavior, the IPC to forward postMessage
+   // cross-process should only be sent after the current script finishes
+   // running, to preserve relative ordering of IPCs.  See
+@@ -42,10 +45,10 @@ void RemoteDOMWindow::SchedulePostMessage(PostedMessage* posted_message) {
+       ->GetTaskRunner(TaskType::kInternalPostMessageForwarding)
+       ->PostTask(FROM_HERE, BindOnce(&RemoteDOMWindow::ForwardPostMessage,
+                                      WrapPersistent(this),
+-                                     WrapPersistent(posted_message)));
++                                     WrapPersistent(posted_message), number));
+ }
+ 
+-void RemoteDOMWindow::ForwardPostMessage(PostedMessage* posted_message) {
++void RemoteDOMWindow::ForwardPostMessage(PostedMessage* posted_message, v8_inspector::V8StackTraceId number) {
+   // If the target frame was detached after the message was scheduled,
+   // don't deliver the message.
+   if (!GetFrame())
+@@ -56,8 +59,10 @@ void RemoteDOMWindow::ForwardPostMessage(PostedMessage* posted_message) {
+       posted_message->source_origin;
+   scoped_refptr<const SecurityOrigin> target_origin =
+       posted_message->target_origin;
++  auto message = std::move(*posted_message).ToBlinkTransferableMessage();
++  message.sender_stack_trace_id = number;
+   GetFrame()->ForwardPostMessage(
+-      std::move(*posted_message).ToBlinkTransferableMessage(), source_frame,
++      std::move(message), source_frame,
+       std::move(source_origin), std::move(target_origin));
+ }
+ 
+diff --git a/third_party/blink/renderer/core/frame/remote_dom_window.h b/third_party/blink/renderer/core/frame/remote_dom_window.h
+index a544358bf5..363cf48a79 100644
+--- a/third_party/blink/renderer/core/frame/remote_dom_window.h
++++ b/third_party/blink/renderer/core/frame/remote_dom_window.h
+@@ -8,6 +8,7 @@
+ #include "third_party/blink/renderer/core/frame/dom_window.h"
+ #include "third_party/blink/renderer/core/frame/remote_frame.h"
+ #include "third_party/blink/renderer/platform/wtf/casting.h"
++#include "v8/include/v8-inspector.h"
+ 
+ namespace blink {
+ 
+@@ -35,7 +36,8 @@ class RemoteDOMWindow final : public DOMWindow {
+   // Intentionally private to prevent redundant checks.
+   bool IsLocalDOMWindow() const override { return false; }
+ 
+-  void ForwardPostMessage(PostedMessage*);
++  // C1: the id carries the message's number.
++  void ForwardPostMessage(PostedMessage*, v8_inspector::V8StackTraceId);
+ };
+ 
+ template <>
+diff --git a/third_party/blink/renderer/core/frame/web_local_frame_impl.cc b/third_party/blink/renderer/core/frame/web_local_frame_impl.cc
+index 4ea4814e6e..5839fc3136 100644
+--- a/third_party/blink/renderer/core/frame/web_local_frame_impl.cc
++++ b/third_party/blink/renderer/core/frame/web_local_frame_impl.cc
+@@ -163,6 +163,7 @@
+ #include "third_party/blink/renderer/bindings/core/v8/v8_binding_for_core.h"
+ #include "third_party/blink/renderer/bindings/core/v8/v8_gc_controller.h"
+ #include "third_party/blink/renderer/core/ad_tracker/extension_script_tracker.h"
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
+ #include "third_party/blink/renderer/core/clipboard/clipboard_utilities.h"
+ #include "third_party/blink/renderer/core/clipboard/system_clipboard.h"
+ #include "third_party/blink/renderer/core/core_initializer.h"
+@@ -1071,6 +1072,7 @@ bool WebLocalFrameImpl::IsFrameCreatedByAdScript() {
+ 
+ void WebLocalFrameImpl::ExecuteScript(const WebScriptSource& source) {
+   DCHECK(GetFrame());
++  C1OutsideCode outside;
+   ClassicScript::CreateUnspecifiedScript(source)->RunScript(
+       GetFrame()->DomWindow());
+ }
+@@ -1185,6 +1187,7 @@ v8::MaybeLocal<v8::Value> WebLocalFrameImpl::ExecuteMethodAndReturnValue(
+ v8::Local<v8::Value> WebLocalFrameImpl::ExecuteScriptAndReturnValue(
+     const WebScriptSource& source) {
+   DCHECK(GetFrame());
++  C1OutsideCode outside;
+   return ClassicScript::CreateUnspecifiedScript(source)
+       ->RunScriptAndReturnValue(GetFrame()->DomWindow())
+       .GetSuccessValueOrEmpty();
 diff --git a/third_party/blink/renderer/core/loader/cookie_jar.cc b/third_party/blink/renderer/core/loader/cookie_jar.cc
 index 05b8b76ed0..d7f0c794a8 100644
 --- a/third_party/blink/renderer/core/loader/cookie_jar.cc
@@ -30,6 +222,138 @@ index 05b8b76ed0..d7f0c794a8 100644
    if (cookie_url.IsEmpty()) {
      return false;
    }
+diff --git a/third_party/blink/renderer/core/messaging/message_port.cc b/third_party/blink/renderer/core/messaging/message_port.cc
+index 747ee273eb..6918ed08cb 100644
+--- a/third_party/blink/renderer/core/messaging/message_port.cc
++++ b/third_party/blink/renderer/core/messaging/message_port.cc
+@@ -29,6 +29,7 @@
+ #include <memory>
+ #include <optional>
+ 
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
+ #include "base/feature_list.h"
+ #include "base/trace_event/trace_event.h"
+ #include "mojo/public/cpp/base/big_buffer_mojom_traits.h"
+@@ -141,6 +142,7 @@ void MessagePort::postMessage(ScriptState* script_state,
+   DCHECK(GetExecutionContext());
+   DCHECK(!IsNeutered());
+ 
++  C1Sending sending(message.V8Value());
+   BlinkTransferableMessage msg;
+   Transferables transferables;
+   msg.message = PostMessageHelper::SerializeMessageByMove(
+@@ -174,6 +176,7 @@ void MessagePort::postMessage(ScriptState* script_state,
+   ThreadDebugger* debugger = ThreadDebugger::From(script_state->GetIsolate());
+   if (debugger)
+     msg.sender_stack_trace_id = debugger->StoreCurrentStackTrace("postMessage");
++  if (C1Recording()) C1Sent(GetExecutionContext(), "MessagePort.postMessage", C1PutNumber(msg.sender_stack_trace_id));
+ 
+   msg.sender_agent_cluster_id = GetExecutionContext()->GetAgentClusterID();
+   msg.locked_to_sender_agent_cluster = msg.message->IsLockedToAgentCluster();
+@@ -419,6 +422,7 @@ void MessagePort::DispatchMessageEvent(BlinkTransferableMessage message) {
+       return;
+   }
+ 
++  if (const uint64_t number = C1TakeNumber(message.sender_stack_trace_id)) C1Received(context, "MessagePort.onmessage", number);
+   Event* evt = CreateMessageEvent(message);
+   std::optional<scheduler::TaskAttributionTracker::TaskScope>
+       task_attribution_scope;
+diff --git a/third_party/blink/renderer/core/workers/dedicated_worker.cc b/third_party/blink/renderer/core/workers/dedicated_worker.cc
+index 93b6fbf7a8..7c9f44746e 100644
+--- a/third_party/blink/renderer/core/workers/dedicated_worker.cc
++++ b/third_party/blink/renderer/core/workers/dedicated_worker.cc
+@@ -7,6 +7,7 @@
+ #include <optional>
+ #include <utility>
+ 
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
+ #include "base/feature_list.h"
+ #include "base/metrics/histogram_functions.h"
+ #include "base/metrics/histogram_macros.h"
+@@ -183,6 +184,7 @@ void DedicatedWorker::postMessage(ScriptState* script_state,
+ 
+   BlinkTransferableMessage transferable_message;
+   Transferables transferables;
++  C1Sending sending(message.V8Value());
+   scoped_refptr<SerializedScriptValue> serialized_message =
+       PostMessageHelper::SerializeMessageByMove(script_state->GetIsolate(),
+                                                 message, options, transferables,
+@@ -211,6 +213,7 @@ void DedicatedWorker::postMessage(ScriptState* script_state,
+           ->StoreCurrentStackTrace("Worker.postMessage");
+   uint64_t trace_id = base::trace_event::GetNextGlobalTraceId();
+   transferable_message.trace_id = trace_id;
++  C1Sent(GetExecutionContext(), "Worker.postMessage", trace_id);
+   context_proxy_->PostMessageToWorkerGlobalScope(
+       std::move(transferable_message));
+   TRACE_EVENT_INSTANT(
+diff --git a/third_party/blink/renderer/core/workers/dedicated_worker_global_scope.cc b/third_party/blink/renderer/core/workers/dedicated_worker_global_scope.cc
+index 229d1470ea..c10e18bf78 100644
+--- a/third_party/blink/renderer/core/workers/dedicated_worker_global_scope.cc
++++ b/third_party/blink/renderer/core/workers/dedicated_worker_global_scope.cc
+@@ -33,6 +33,7 @@
+ #include <limits>
+ #include <memory>
+ 
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
+ #include "base/check.h"
+ #include "base/check_is_test.h"
+ #include "base/feature_list.h"
+@@ -414,6 +415,7 @@ void DedicatedWorkerGlobalScope::postMessage(ScriptState* script_state,
+                                              ExceptionState& exception_state) {
+   TRACE_EVENT("blink.worker", "DedicatedWorkerGlobalScope::postMessage");
+   Transferables transferables;
++  C1Sending sending(message.V8Value());
+   scoped_refptr<SerializedScriptValue> serialized_message =
+       PostMessageHelper::SerializeMessageByMove(script_state->GetIsolate(),
+                                                 message, options, transferables,
+@@ -435,6 +437,7 @@ void DedicatedWorkerGlobalScope::postMessage(ScriptState* script_state,
+   }
+   uint64_t trace_id = base::trace_event::GetNextGlobalTraceId();
+   transferable_message.trace_id = trace_id;
++  C1Sent(this, "DedicatedWorkerGlobalScope.postMessage", trace_id);
+   WorkerThreadDebugger* debugger =
+       WorkerThreadDebugger::From(script_state->GetIsolate());
+   transferable_message.sender_stack_trace_id =
+diff --git a/third_party/blink/renderer/core/workers/dedicated_worker_messaging_proxy.cc b/third_party/blink/renderer/core/workers/dedicated_worker_messaging_proxy.cc
+index 9ceaed0067..7c5483069d 100644
+--- a/third_party/blink/renderer/core/workers/dedicated_worker_messaging_proxy.cc
++++ b/third_party/blink/renderer/core/workers/dedicated_worker_messaging_proxy.cc
+@@ -6,6 +6,7 @@
+ 
+ #include <memory>
+ 
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
+ #include "base/trace_event/typed_macros.h"
+ #include "services/network/public/mojom/fetch_api.mojom-blink.h"
+ #include "third_party/blink/public/common/features.h"
+@@ -324,6 +325,7 @@ void DedicatedWorkerMessagingProxy::PostMessageToWorkerObject(
+         MessageEvent::kMessageIsSameOrigin,
+         /* last_event_id=*/{}, /* source=*/nullptr);
+     event->SetTraceId(message.trace_id);
++    C1Received(GetExecutionContext(), "Worker.onmessage", message.trace_id);
+     TRACE_EVENT(
+         "devtools.timeline", "HandlePostMessage", "data",
+         [&](perfetto::TracedValue context) {
+diff --git a/third_party/blink/renderer/core/workers/worker_global_scope.cc b/third_party/blink/renderer/core/workers/worker_global_scope.cc
+index 604734634f..9b9c274816 100644
+--- a/third_party/blink/renderer/core/workers/worker_global_scope.cc
++++ b/third_party/blink/renderer/core/workers/worker_global_scope.cc
+@@ -27,6 +27,7 @@
+ 
+ #include "third_party/blink/renderer/core/workers/worker_global_scope.h"
+ 
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
+ #include "base/feature_list.h"
+ #include "base/memory/scoped_refptr.h"
+ #include "base/metrics/histogram_functions.h"
+@@ -838,6 +839,7 @@ void WorkerGlobalScope::ReceiveMessage(BlinkTransferableMessage message) {
+     MessageEvent* message_event = MessageEvent::Create(
+         ports, std::move(message.message), user_activation);
+     message_event->SetTraceId(message.trace_id);
++    C1Received(this, "Worker.onmessage", message.trace_id);
+     TRACE_EVENT(
+         "devtools.timeline", "HandlePostMessage", "data",
+         [&](perfetto::TracedValue context) {
 diff --git a/third_party/blink/renderer/modules/cookie_store/cookie_store.cc b/third_party/blink/renderer/modules/cookie_store/cookie_store.cc
 index 4ebdbfa717..b42bf70405 100644
 --- a/third_party/blink/renderer/modules/cookie_store/cookie_store.cc

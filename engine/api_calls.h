@@ -17,7 +17,7 @@ struct Watch { std::string_view interface_name, names; };  // Names separated by
 inline constexpr Watch kWatched[] = {
     {"Navigator", ""}, {"WorkerNavigator", ""}, {"NavigatorUAData", ""}, {"PluginArray", ""}, {"Plugin", ""}, {"MimeTypeArray", ""}, {"MimeType", ""}, {"GPU", ""}, {"GPUAdapter", ""}, {"GPUAdapterInfo", ""}, {"GPUSupportedLimits", ""},
     {"Screen", ""}, {"ScreenOrientation", ""}, {"VisualViewport", ""}, {"MediaQueryList", ""}, {"NetworkInformation", ""}, {"BatteryManager", ""},
-    {"Window", "innerWidth innerHeight outerWidth outerHeight screenX screenY screenLeft screenTop devicePixelRatio matchMedia getComputedStyle localStorage sessionStorage indexedDB caches cookieStore name crossOriginIsolated isSecureContext openDatabase queryLocalFonts"},
+    {"Window", "innerWidth innerHeight outerWidth outerHeight screenX screenY screenLeft screenTop devicePixelRatio matchMedia getComputedStyle localStorage sessionStorage indexedDB caches cookieStore name crossOriginIsolated isSecureContext openDatabase queryLocalFonts scrollX scrollY pageXOffset pageYOffset"},
     {"Document", "cookie referrer hidden visibilityState hasFocus fonts featurePolicy lastModified"},
     {"HTMLCanvasElement", "getContext toDataURL toBlob"}, {"OffscreenCanvas", "getContext convertToBlob"}, {"CanvasRenderingContext2D", "measureText getImageData isPointInPath fillText"}, {"OffscreenCanvasRenderingContext2D", "measureText getImageData isPointInPath fillText"}, {"TextMetrics", ""},
     {"WebGLRenderingContext", "getParameter getExtension getSupportedExtensions getShaderPrecisionFormat getContextAttributes readPixels"}, {"WebGL2RenderingContext", "getParameter getExtension getSupportedExtensions getShaderPrecisionFormat getContextAttributes readPixels getInternalformatParameter"}, {"WebGLShaderPrecisionFormat", ""},
@@ -26,12 +26,17 @@ inline constexpr Watch kWatched[] = {
     {"RTCPeerConnection", ""}, {"RTCIceCandidate", ""}, {"RTCSessionDescription", ""}, {"Geolocation", ""}, {"GeolocationCoordinates", ""}, {"Gamepad", ""}, {"Keyboard", ""}, {"Notification", ""},
     {"Storage", ""}, {"StorageManager", ""}, {"CookieStore", ""}, {"IDBFactory", ""}, {"CacheStorage", ""}, {"FontFaceSet", ""}, {"FontFace", ""},
     {"Performance", ""}, {"PerformanceTiming", ""}, {"PerformanceNavigation", ""}, {"PerformanceObserver", ""}, {"MemoryInfo", ""}, {"Crypto", "getRandomValues randomUUID"},
-    {"Event", "isTrusted timeStamp"}, {"UIEvent", ""}, {"MouseEvent", ""}, {"PointerEvent", ""}, {"WheelEvent", ""}, {"KeyboardEvent", ""}, {"InputEvent", ""}, {"TouchEvent", ""}, {"Touch", ""}, {"DeviceMotionEvent", ""}, {"DeviceMotionEventAcceleration", ""}, {"DeviceOrientationEvent", ""},
+    {"EventTarget", "addEventListener"}, {"Event", "isTrusted timeStamp"}, {"UIEvent", ""}, {"MouseEvent", ""}, {"PointerEvent", ""}, {"WheelEvent", ""}, {"KeyboardEvent", ""}, {"InputEvent", ""}, {"TouchEvent", ""}, {"Touch", ""}, {"DeviceMotionEvent", ""}, {"DeviceMotionEventAcceleration", ""}, {"DeviceOrientationEvent", ""},
     {"Element", "getBoundingClientRect getClientRects clientWidth clientHeight scrollWidth scrollHeight"}, {"HTMLElement", "offsetWidth offsetHeight offsetTop offsetLeft"}, {"Range", "getBoundingClientRect getClientRects"}, {"SVGTextContentElement", "getComputedTextLength getSubStringLength getExtentOfChar"},
 };
 
 // `name` as V8 has it: "get userAgent", "set cookie", "toDataURL". Writing to an API is watched like reading it.
 constexpr bool Watched(std::string_view interface_name, std::string_view name) {
+  // Listening for input with `onmousemove = ...`, which every element, the document and the window have.
+  if (name.starts_with("set on")) {
+    for (std::string_view input : {"mouse", "pointer", "touch", "key", "wheel", "scroll", "click", "device"})
+      if (name.substr(6).starts_with(input)) return true;
+  }
   if (name.starts_with("get ") || name.starts_with("set ")) name.remove_prefix(4);
   // A constructor carries only its own name.
   if (interface_name.empty()) interface_name = name;

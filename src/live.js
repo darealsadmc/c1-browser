@@ -14,9 +14,9 @@ import { serveScreen } from './screen.js';
 const sleep = ms => new Promise(r => setTimeout(r, ms)), KEEP = 20000, BODY = 4000;
 const cookieKey = c => `${c.domain}|${c.path}|${c.name}`;
 
-export async function live(url, { headless = false, shields = true, every = 1000, args = [], store, label } = {}) {
+export async function live(url, { headless = false, shields = true, every = 1000, args = [], store, label, person = false } = {}) {
   const scratch = fs.mkdtempSync(path.join(store?.dir ?? os.tmpdir(), 'live-')), record = path.join(scratch, 'engine.c1rec');
-  const browser = await launch({ headless, shields, args, record }).catch(e => { fs.rmSync(scratch, { recursive: true, force: true }); throw e; }), { cdp } = browser, activity = new Activity(), items = [], watchers = new Set();
+  const browser = await launch({ headless, shields, args, record, person }).catch(e => { fs.rmSync(scratch, { recursive: true, force: true }); throw e; }), { cdp } = browser, activity = new Activity(), items = [], watchers = new Set();
   const pages = new Map(), sessions = new Map(), workers = new Map(), requests = new Map(), setByServer = new Map(), cookies = new Map(), problems = new Map();
   let next = 1, stopped = false, processes = [], lastCpu = new Map(), blind = 0, watched = 0, clock = null;
   const tell = (type, data) => { for (const w of watchers) w(type, data); };
@@ -84,14 +84,14 @@ export async function live(url, { headless = false, shields = true, every = 1000
   function explain(c) { const r = requests.get(c.request); if (!r) { causes.set(c.request, c); return; } causes.delete(c.request); change(r, { who: c.who ?? r.who, stack: c.stack, why: c.why.length ? c.why : r.why, worker: c.worker ?? r.worker, pid: c.pid, page: r.page ?? c.page }); }
 
   const engine = browser.recording ? new EngineItems(store && (s => store.insert('scripts', { instance, target: (s.frame ? activity.pageOf(s.frame) : activity.pageOfWorker(s.worker)) ?? null, url: s.url, kind: s.kind,
-    hash: store.put(Buffer.isBuffer(s.source) ? s.source : Buffer.from(s.source)), stack: s.stack.length ? JSON.stringify(s.stack) : null, line: s.line, col: s.column, world: s.world }))) : null, unexplained = new Map(); let readTo = 0;
+    hash: store.put(Buffer.isBuffer(s.source) ? s.source : Buffer.from(s.source)), stack: s.stack.length ? JSON.stringify(s.stack) : null, line: s.line, col: s.column, world: s.world, failed: s.failed ? 1 : null }))) : null, unexplained = new Map(); let readTo = 0;
   function readRecorder() {
     const fd = fs.openSync(record), size = fs.fstatSync(fd).size, piece = Buffer.alloc(size - readTo);
     try { fs.readSync(fd, piece, 0, piece.length, readTo); } finally { fs.closeSync(fd); }
     readTo = size;
     for (const { frame, deeper, refused, stack, time, ...i } of engine.feed(piece)) {
-      const did = i.kind === 'store' ? `a script used ${i.api}` : `a script ${i.how === 'called' ? 'called' : i.how} ${i.name}`, page = frame ? activity.pageOf(frame) : activity.pageOfWorker(i.worker);
-      add({ at: clock === null ? Date.now() : wall(time), page, ...i, ...(refused && { refused }), why: [{ what: did, who: i.who }, ...stack.slice(1).map(who => ({ what: 'called from', who })), ...(deeper ? [{ gap: 'more callers than are kept' }] : []),
+      const did = i.kind === 'message' ? (i.how === 'sent' ? `a script sent a message with ${i.name}` : 'a message arrived') : i.kind === 'store' ? `a script used ${i.api}` : i.how.startsWith('was') ? `${i.name} ${i.how}; a script had asked` : `a script ${i.how} ${i.name}`, page = frame ? activity.pageOf(frame) : activity.pageOfWorker(i.worker);
+      add({ at: clock === null ? Date.now() : wall(time), page, ...i, ...(refused && { refused }), why: [{ what: did, who: i.who }, ...(i.from ? [{ what: 'sent by', who: i.from.who ?? { url: i.from.url } }] : []), ...stack.slice(1).map(who => ({ what: 'called from', who })), ...(deeper ? [{ gap: 'more callers than are kept' }] : []),
         ...activity.whyAt(time, page, i.worker) ?? [{ gap: 'what started this code was not seen: the trace was not watching, or the code was still running' }]] });
     }
   }
