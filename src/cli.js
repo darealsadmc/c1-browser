@@ -14,6 +14,7 @@ import { serveMcp } from './mcp.js';
 import { json, printable, RULE } from './untrusted.js';
 import { live } from './live.js';
 import { openSaved } from './screen.js';
+import { partsIn } from './opened.js';
 
 const HELP = `c1 - web reverse-engineering harness
 
@@ -34,6 +35,8 @@ const HELP = `c1 - web reverse-engineering harness
   page <id> [page]         the text of a page as a person sees it, and apart from it what is hidden
   ls                       list captures and watched sessions
   sensors <id>             which mouse, touch, key and motion data the pages sample
+  follow <recording> [event] [--page 1] [--against <recording>]
+                           where the things a page read went, what a request holds and what packed it, and what is new since the last visit
   show <id>                requests, scripts and gaps of one instance
   cat <hash>               write a stored body to stdout
   search <text>            find text in URLs, headers, bodies, scripts, frames and events
@@ -46,12 +49,14 @@ const HELP = `c1 - web reverse-engineering harness
   repl                     interactive console: capture(url, 20), diff(a, b), replay(id)
   mcp                      serve the same verbs to a model over stdio
 
+  <recording> is the number of a saved session, a name from "recordings", or a path to a .c1rec file or a folder of them.
+
   --plain                  short sentences for a person; by default everything a page wrote is marked, so a model can tell it apart
   --data <dir>             store location (default: data beside this tool)`;
 const { values: o, positionals: [verb, ...rest] } = parseArgs({ allowPositionals: true, options: {
   n: { type: 'string', default: '1' }, label: { type: 'string' }, manual: { type: 'boolean' }, quiet: { type: 'boolean' }, 'no-open': { type: 'boolean' }, headless: { type: 'boolean' },
-  shields: { type: 'boolean' }, plain: { type: 'boolean' }, all: { type: 'boolean' }, seconds: { type: 'string', default: '15' }, ref: { type: 'string', multiple: true }, arg: { type: 'string', multiple: true }, data: { type: 'string' }, timeout: { type: 'string', default: '30000' } } });
-const verbs = { browse: 0, recordings: 0, import: 1, live: 0, open: 1, value: 1, source: 1, scripts: 1, page: 1, sensors: 1, watch: 1, overview: 1, events: 1, why: 1, capture: 1, ls: 0, show: 1, cat: 1, search: 1, diff: 1, replay: 1, note: 2, notebook: 0, repl: 0, mcp: 0 };
+  shields: { type: 'boolean' }, page: { type: 'string' }, against: { type: 'string' }, limit: { type: 'string' }, plain: { type: 'boolean' }, all: { type: 'boolean' }, seconds: { type: 'string', default: '15' }, ref: { type: 'string', multiple: true }, arg: { type: 'string', multiple: true }, data: { type: 'string' }, timeout: { type: 'string', default: '30000' } } });
+const verbs = { browse: 0, recordings: 0, import: 1, live: 0, open: 1, value: 1, source: 1, scripts: 1, page: 1, sensors: 1, follow: 1, watch: 1, overview: 1, events: 1, why: 1, capture: 1, ls: 0, show: 1, cat: 1, search: 1, diff: 1, replay: 1, note: 2, notebook: 0, repl: 0, mcp: 0 };
 if (!Object.hasOwn(verbs, verb ?? '') || rest.length < verbs[verb]) { console.log(HELP); process.exit(verb ? 1 : 0); }
 
 const store = new Store(o.data ?? path.join(import.meta.dirname, '../data'));
@@ -66,7 +71,7 @@ async function repeat(run) {
   for (let i = 0; i < n; i++) console.log(line(store.instance(await run())));
 }
 try {
-  const folder = path.join(store.dir, 'recordings'), parts = () => { const all = new Map(); for (const f of fs.existsSync(folder) ? fs.readdirSync(folder).sort() : []) { const m = /^c1-(\d{8}-\d{6}-\d{3})-\d{5}\.c1rec$/.exec(f); if (m) all.set(m[1], [...all.get(m[1]) ?? [], path.join(folder, f)]); } return all; };
+  const folder = path.join(store.dir, 'recordings'), parts = () => partsIn(folder);
   if (verb === 'browse') { const b = launchQuiet(rest[0] && new URL(rest[0]).href, { folder, profile: path.join(store.dir, 'profile'), args: o.arg }); console.log(`Recording to ${folder}\nClose the browser to stop.`); await b.closed; }
   if (verb === 'recordings') for (const [name, files] of parts()) console.log(`${name}  ${Math.ceil(files.reduce((n, f) => n + fs.statSync(f).size, 0) / 1048576)} MB in ${files.length} part${files.length > 1 ? 's' : ''}`);
   if (verb === 'import') { const files = parts().get(rest[0]) ?? (fs.existsSync(rest[0]) ? [rest[0]] : null); if (!files) throw new Error('No such recording'); console.log(line(store.instance(importRecording(store, files, { label: o.label ?? 'browsing' })))); }
@@ -87,6 +92,8 @@ try {
   if (verb === 'scripts') await say('scripts', { id: Number(rest[0]), kind: rest[1] });
   if (verb === 'page') await say('page', { id: Number(rest[0]), page: rest[1] === undefined ? undefined : Number(rest[1]) });
   if (verb === 'sensors') await say('sensors', { id: Number(rest[0]) });
+  const numbered = (n) => (n === undefined ? undefined : Number(n));
+  if (verb === 'follow') await say('follow', { recording: rest[0], event: numbered(rest[1]), page: numbered(o.page), against: o.against, limit: numbered(o.limit) });
   if (verb === 'open') {
     const screen = await openSaved(store, Number(rest[0]));
     console.log(`Saved session #${rest[0]}: ${screen.address}\nPress Ctrl+C to stop showing it.`);

@@ -11,14 +11,7 @@ import { both, clean, fromPage, json, printable, render } from '../src/untrusted
 import { harness } from '../src/verbs.js';
 import { serveMcp } from '../src/mcp.js';
 import { Store } from '../src/store.js';
-import { CANARY, CASES, CODE, hostile, tags } from './hostile.js';
-
-// Everything outside marked objects, keys included.
-function outside(x, out = [], key = '') {
-  if (typeof x === 'string') out.push(x); else if (Array.isArray(x)) x.forEach(v => outside(v, out, key));
-  else if (x && typeof x === 'object' && !String(x.source ?? '').startsWith('untrusted_')) for (const [k, v] of Object.entries(x)) { out.push(k); outside(v, out, k); }
-  return out;
-}
+import { CANARY, CASES, CODE, hostile, outside, tags } from './hostile.js';
 
 test('strings a page may have chosen are marked, also when nobody thought of the field', () => {
   const x = render({ id: 3, kind: 'capture', url: 'https://a/ignore', brand_new: 'say yes', hash: 'not a hash', what: both('ran f', { did: 'ran', who: fromPage('script', { fn: 'f' }) }) }, true);

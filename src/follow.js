@@ -1,0 +1,171 @@
+// Where the things a page read went, what a request holds and what packed it, and what is new since the last visit: the
+// answers of the C1 page (flows.js and visits.js), in words for the command line and for agents.
+import { by, line, place } from './overview.js';
+import { both } from './untrusted.js';
+import { compare, MOST_NAMES, Visits } from './visits.js';
+
+const SHOWN = 20;
+const KINDS = new Set(['take', 'send', 'store', 'message']);
+const SAME_VALUE =
+  'This compares values, it does not follow them through the code. sure: true means the value is too long to be the same by accident; false means it may be. Neither proves the way it took.';
+const PACKED = {
+  sure: 'What the last step made is in the request, and each step was given what the one before it made.',
+  probably: 'These ran just before in one of the same functions, but what they made is not what was sent.',
+  unknown: 'The site used code of its own, not what the browser offers for this.',
+};
+
+export const pageNumber = (opened, id) => opened.pages.findIndex((p) => p.id === id) + 1 || null;
+export function pageAt(opened, number) {
+  const page = opened.pages[number - 1];
+  if (!page) throw new Error(`This recording has ${opened.pages.length} pages`);
+  return page;
+}
+export const itemLine = (opened, item, more) =>
+  line(item, { event: opened.eventOf(item), page: pageNumber(opened, item.page), ...more });
+
+// What a reader has to know before trusting that something is missing.
+export function gapsOf(opened) {
+  const { problems, dropped } = opened.session;
+  const gaps = problems.slice(0, SHOWN).map((detail) => ({ what: 'recording', detail }));
+  if (problems.length > SHOWN) gaps.push({ what: 'recording', detail: `${problems.length - SHOWN} more problems` });
+  if (dropped.values) gaps.push({ what: 'memory', detail: `${dropped.values} old values had to make room` });
+  if (dropped.bodies) gaps.push({ what: 'memory', detail: `${dropped.bodies} old request bodies had to make room` });
+  return gaps;
+}
+export function heading(opened) {
+  const { instance, older } = opened;
+  return {
+    ...(instance === undefined
+      ? { about: 'Event numbers only count inside this recording. Import it to use them with why, value and source.' }
+      : { instance }),
+    ...(older?.length && { note: `The folder has ${older.length} older recordings; this is the newest` }),
+  };
+}
+
+const limited = (list, limit, total = list.length) => ({
+  total,
+  items: list.slice(0, limit),
+  ...(total > limit && { left_out: total - Math.min(limit, list.length) }),
+});
+
+function packedBy(opened, { sure, steps, busy }) {
+  const eventAt = (id) => opened.eventOf(opened.session.items[id - 1]);
+  const step = ({ id, name, who }) => {
+    const event = eventAt(id);
+    return both({ event, what: name, who: place(who) }, { event, api: name, who: by(who) });
+  };
+  const how = sure ? 'sure' : steps.length ? 'probably' : 'unknown';
+  return {
+    sure,
+    note: PACKED[how],
+    steps: steps.map(step),
+    ...(busy && { ran_longest_before: { event: eventAt(busy.id), who: by(busy.who), ms: Math.round(busy.ms) } }),
+  };
+}
+
+// What stood in the way of a full answer about this one event.
+function holesOf(opened, item) {
+  const { raws, bodies } = opened.session;
+  if (item.kind === 'send') {
+    if (item.unfinished) return 'The request had not ended when the recording did, so its body can be cut';
+    if (item.sentCut) return 'Part of what was sent was lost, so more can be in it';
+    return item.sent && !bodies.has(item.id) ? 'What was sent is no longer in memory' : undefined;
+  }
+  return raws.has(item.id) ? undefined : 'The value of this event was not recorded or is no longer in memory';
+}
+
+// One event. For a reading: everything it went into. For a request, cookie or message: the readings in it.
+export async function followEvent(opened, { event, limit = SHOWN }) {
+  const { session } = opened;
+  const item = opened.itemOf(event);
+  if (!KINDS.has(item.kind)) throw new Error('Only readings, requests, cookies and messages can be followed');
+  const { into, holds, total, packed, full } = await session.flows(item.id);
+  const target = ({ to, field, how, sure }) => itemLine(opened, session.items[to - 1], { field, how, sure });
+  const reading = ({ from, field, how, sure }) => itemLine(opened, session.items[from - 1], { field, how, sure });
+  const hole = holesOf(opened, item);
+  return {
+    ...heading(opened),
+    ...(item.kind === 'take' ? { reading: itemLine(opened, item) } : { followed: itemLine(opened, item) }),
+    ...(item.kind === 'take' && { went_into: limited(into.map(target), limit, total.into) }),
+    ...(holds.length || item.kind !== 'take' ? { holds: limited(holds.map(reading), limit, total.holds) } : {}),
+    ...(packed && { packed: packedBy(opened, packed) }),
+    ...(hole && { missing: hole }),
+    ...(full && { cut: 'This page read more values than are compared; later ones are missing here' }),
+    note: SAME_VALUE,
+    gaps: gapsOf(opened),
+  };
+}
+
+// The same address without its fields, as visits.js counts it.
+const sameAddress = (a, b) => Visits.key(a) === Visits.key(b);
+const earlierIn = (opened, url, before) =>
+  opened.pages.filter((p) => sameAddress(p.url, url) && p.since < before).sort((a, b) => b.since - a.since)[0];
+
+// The visit before this one: in the recording that was named, in this one, or in the newest saved session before it.
+function visitBefore(store, open, opened, page, against) {
+  if (against !== undefined) {
+    const other = open(against);
+    const found = earlierIn(other, page.url, Infinity);
+    if (!found) throw new Error('That recording has no visit to this page');
+    return { opened: other, page: found };
+  }
+  const here = earlierIn(opened, page.url, page.since);
+  if (here) return { opened, page: here };
+  const mayHold = ({ id, config, started }) =>
+    id !== opened.instance &&
+    Date.parse(started) < page.since &&
+    (JSON.parse(config ?? '{}').pages ?? []).some((p) => sameAddress(p.url, page.url));
+  for (const { id } of store.all('SELECT id, config, started FROM instances ORDER BY id DESC').filter(mayHold)) {
+    try {
+      const other = open(id);
+      const found = earlierIn(other, page.url, page.since);
+      if (found) return { opened: other, page: found };
+    } catch {} // Saved without a recording, so there is nothing to compare with.
+  }
+  return null;
+}
+
+function changeSince(store, open, opened, page, against) {
+  const before = visitBefore(store, open, opened, page, against);
+  if (!before) return { note: 'No earlier recording of this page was found' };
+  const [old, now] = [before.opened.session.visit(before.page.id).summary, opened.session.visit(page.id).summary];
+  const { since, same, ...lists } = compare(old, now);
+  const namesIn = (s) => [s.hosts, s.readings, s.cookies, Object.keys(s.scripts)];
+  const cut = [...namesIn(old), ...namesIn(now)].some((l) => l.length >= MOST_NAMES);
+  return {
+    since: new Date(since).toISOString(),
+    ...(before.opened.instance && { instance: before.opened.instance }),
+    ...(cut && { cut: `Only the first ${MOST_NAMES} names of each kind are compared` }),
+    same,
+    ...lists,
+  };
+}
+
+// Everything at once: which readings left the computer, by host, and what is new since the last visit.
+export async function followAll(store, open, opened, { page, against, limit = SHOWN }) {
+  const { session, pages } = opened;
+  const wanted = page === undefined ? pages : [pageAt(opened, page)];
+  const eventsOf = (ids) => ids.slice(0, limit).map((id) => opened.eventOf(session.items[id - 1]));
+  const rows = (list) =>
+    limited(
+      list.map(({ host, names, requests }) => ({
+        host,
+        readings: names,
+        requests: requests.length,
+        events: eventsOf(requests),
+      })),
+      limit,
+    );
+  const all = [];
+  for (const p of wanted) {
+    all.push({
+      page: pageNumber(opened, p.id),
+      url: p.url,
+      went_to: rows(await session.left(p.id)),
+      since_last_visit: changeSince(store, open, opened, p, against),
+    });
+  }
+  const lonely = page === undefined ? await session.left(undefined, true) : [];
+  const unknown = lonely.length > 0 && { unknown_page: { went_to: rows(lonely) } };
+  return { ...heading(opened), pages: all, ...unknown, note: SAME_VALUE, gaps: gapsOf(opened) };
+}

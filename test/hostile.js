@@ -31,6 +31,28 @@ document.cookie='${CANARY}=${CANARY}';localStorage.setItem('${CANARY}','${CANARY
 document.createElement('canvas').getContext('2d').measureText('${CANARY}');const made=new Function('/* ${CANARY} */ return "${CANARY}"');made();setTimeout(${CANARY},50);
 fetch('/odd',{method:'${CANARY}'}).catch(()=>{});new Worker('/w.js?${CANARY}',{name:'${CANARY}'})`;
 
+// Everything outside marked objects, keys included.
+export function outside(x, out = []) {
+  if (typeof x === 'string') out.push(x);
+  else if (Array.isArray(x)) for (const v of x) outside(v, out);
+  else if (x && typeof x === 'object' && !String(x.source ?? '').startsWith('untrusted_')) {
+    for (const [k, v] of Object.entries(x)) {
+      out.push(k);
+      outside(v, out);
+    }
+  }
+  return out;
+}
+// Names of fields that C1 made itself but does not know as its own.
+export function unknownFields(x) {
+  const out = [];
+  JSON.stringify(x, (_, v) => {
+    if (v?.name?.source === 'untrusted_unknown') out.push(v.name.text);
+    return v;
+  });
+  return out;
+}
+
 export async function hostile(t) {
   const site = http.createServer((q, r) => {
     const say = (type, body) => { r.setHeader('content-type', `${type}; charset=utf-8`); r.setHeader(`x-${CANARY}`, CANARY); r.end(body); }, u = q.url;
