@@ -1,7 +1,10 @@
 // Turns files of the C++ recorder into a saved session, the same kind `live` saves, without any help from the debugging interface.
 import fs from 'node:fs';
 import { EngineItems } from './engine.js';
+import { OrderBook } from './order.js';
 import { Peers } from './peers.js';
+import { keepTape } from './replay.js';
+import { AnswerBook } from './tape.js';
 import { Wire } from './wire.js';
 
 const J = JSON.stringify, PIECE = 8 << 20, BODY = 4000;
@@ -24,7 +27,9 @@ export function importRecording(store, files, { label = 'recorded', url, config 
   let clock = null, first = null;
   const wall = ms => clock === null ? 0 : Math.round(ms + clock);
   const engine = new EngineItems(s => { const id = store.insert('scripts', { instance, url: s.url, kind: s.kind, hash: store.put(Buffer.isBuffer(s.source) ? s.source : Buffer.from(s.source)), stack: s.stack.length ? J(s.stack) : null, line: s.line, col: s.column, world: s.world, failed: s.failed ? 1 : null }); scripts.push([id, s.frame, s.mark[0]]); return id; });
+  const answers = new AnswerBook(), order = new OrderBook();
   engine.seen = r => {
+    answers.add(r); order.add(r);
     const f = r.fields, ms = r.time / 1e6;
     if (r.kind === 'PartBegin') { clock ??= f.value - ms; first ??= f.value; }
     // Brave's own code can be the first to run in a frame, or the only one. It still says that the frame is there.
@@ -93,7 +98,7 @@ export function importRecording(store, files, { label = 'recorded', url, config 
   }
   events.sort((a, b) => a.at - b.at).forEach((e, n) => { e.id = n + 1; });
   store.saveEvents(instance, events);
-  for (const p of engine.finish()) store.insert('gaps', { instance, what: 'recording', detail: p });
-  store.update('instances', instance, { url: url ?? [...pages.values()][0]?.url ?? '', ...(first && { started: new Date(first).toISOString() }), ended: new Date(events.length ? events.at(-1).at : Date.now()).toISOString(), config: J({ live: true, recorded: true, ...config, pages: [...pages.values()] }) });
+  for (const p of [...engine.finish(), ...answers.problems]) store.insert('gaps', { instance, what: 'recording', detail: p });
+  store.update('instances', instance, { url: url ?? [...pages.values()][0]?.url ?? '', ...(first && { started: new Date(first).toISOString() }), ended: new Date(events.length ? events.at(-1).at : Date.now()).toISOString(), config: J({ live: true, recorded: true, ...config, ...keepTape(store, answers.realms(), order.threads()), pages: [...pages.values()] }) });
   return instance;
 }

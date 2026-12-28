@@ -6,7 +6,7 @@ import test from 'node:test';
 import zlib from 'node:zlib';
 import { ANSWER, AnswerReader, AnswerWriter } from '../src/answers.js';
 import { readRecording } from '../src/recording.js';
-import { AnswerBook, compareReplay, makeTapes, readAnswers } from '../src/tape.js';
+import { AnswerBook, compareReplay, makeTapes, readAnswers, readTapes } from '../src/tape.js';
 
 const data = path.join(import.meta.dirname, 'data');
 const load = (name) => fs.readFileSync(path.join(data, name));
@@ -58,6 +58,11 @@ test('the tape the C++ test reads is what this code makes', (t) => {
     ],
   );
   t.diagnostic(`${made.length} bytes`);
+});
+
+test('a tape read again is the same tape', () => {
+  const made = makeTapes(answers().realms);
+  assert.ok(makeTapes(readTapes(made)).equals(made));
 });
 
 test('packing and reading give the same runs back', () => {
@@ -215,6 +220,24 @@ test('what differs is counted, and the first difference is named', () => {
   assert.equal(report.first.call, 9);
   assert.match(report.first.why, /asked less often/);
   assert.deepEqual(report.first.who, { url: 'https://t.example/a.js', line: 30, column: 2, fn: '' });
+});
+
+test('a new blob address is no difference, but it is counted', () => {
+  const blob = (n) => [
+    {
+      api: 'URL.createObjectURL',
+      first: 0,
+      count: 1,
+      kind: ANSWER.latin1,
+      text: Buffer.from(`blob:https://t.example/${n}`),
+    },
+  ];
+  const recorded = [{ worker: false, url: 'https://t.example/', apis: new Map([['URL.createObjectURL', blob(1)]]) }];
+  const run = { ...blob(2)[0], real: true };
+  const differs = [63, 1, [u64(2, 8), bytes(9, 4, Buffer.from('URL.createObjectURL')), u64(16, 0)]];
+  const file = replayFile([{ url: 'https://t.example/', tape: 1, runs: [run] }], [differs]);
+  const report = compareReplay(recorded, [{ bytes: file }]);
+  assert.deepEqual([report.same, report.renamed, report.calls, report.first], [true, 1, 0, undefined]);
 });
 
 test('one answer can be changed to see what follows from it', () => {

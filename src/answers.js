@@ -25,7 +25,8 @@ const hasText = (kind) => kind >= ANSWER.latin1 && kind <= ANSWER.json;
 export const textOf = (kind, bytes) =>
   kind === ANSWER.latin1 ? bytes.toString('latin1') : kind === ANSWER.bytes ? bytes : bytes.toString('utf16le');
 
-class Unpacker {
+// Reads packed numbers and bytes. Throws when they end too early.
+export class Unpacker {
   #bytes;
   #at = 0;
   constructor(bytes) {

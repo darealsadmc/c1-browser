@@ -2,7 +2,7 @@
 // recording -> readAnswers() -> makeTapes() -> browser with --c1-replay=FILE -> its own recording -> compareReplay()
 import { ANSWER, AnswerReader, AnswerWriter, textOf } from './answers.js';
 import { Buffer, crc32 } from './platform.js';
-import { RecordingReader } from './recording.js';
+import { readRecording, RecordingReader } from './recording.js';
 
 // Numbers of engine/answer_tape.h.
 const WHY = {
@@ -92,7 +92,6 @@ export class AnswerBook {
     this.#old.set(key, seen);
   }
   #fromCalls() {
-    const exact = new Set([...this.#realms].filter(([, realm]) => realm.exact).map(([at]) => at));
     for (const [key, seen] of this.#old) {
       const api = key.split(':').slice(2).join(':');
       const same = seen.every((s) => sameAnswer(s, seen[0]));
@@ -101,7 +100,6 @@ export class AnswerBook {
         // An answer that never changed was also the answer of the calls that were only counted.
         const missed = Math.max(0, total - last - 1);
         last = total;
-        if (exact.has(at)) continue;
         const { apis } = this.#realm(r, at);
         const runs = apis.get(api) ?? [];
         apis.set(api, runs);
@@ -114,6 +112,9 @@ export class AnswerBook {
   }
 
   realms() {
+    const exact = [...this.#realms.values()].filter((realm) => realm.exact);
+    // A browser that keeps answers keeps all of them. A realm without any then never asked for one.
+    if (exact.length) return exact.filter((realm) => realm.apis.size);
     this.#fromCalls();
     return [...this.#realms.values()].filter((realm) => realm.apis.size);
   }
@@ -189,8 +190,29 @@ export function makeTapes(realms, change = (run) => run) {
   return Buffer.concat(out);
 }
 
+// The realms a tape file was made from.
+export function readTapes(bytes) {
+  return readRecording(bytes)
+    .records.filter((r) => r.kind === 'Tape')
+    .map(({ fields: f }) => {
+      const apis = new Map();
+      for (const run of new AnswerReader().read(f.value)) {
+        const runs = apis.get(run.api);
+        if (runs) runs.push(run);
+        else apis.set(run.api, [run]);
+      }
+      return { worker: f.type === 'worker', url: f.url ?? '', apis };
+    });
+}
+
+// The browser makes every blob address, so they can only be compared, and they are never the same. Calling that a
+// difference would hide the real ones, so it is counted apart.
+const RENAMED = 'URL.createObjectURL';
+const isRename = (d) => d.api === RENAMED || (d.type === SIMILAR_PAGE && d.url.startsWith('blob:'));
+
 // How a replay went. `recorded` are the realms its tape was made from, `replay` the pieces of the replay's recording.
-export function compareReplay(recorded, replay) {
+// An older recording (`exact` is false) also has calls that no replay answers. What is left of those is not counted.
+export function compareReplay(recorded, replay, { exact = true } = {}) {
   const scripts = new Map();
   const names = new Map();
   const divergences = [];
@@ -215,17 +237,18 @@ export function compareReplay(recorded, replay) {
   const pages = realms.map((realm) => pageReport(realm, recorded[realm.tape - 1]));
   const used = new Set(realms.map((r) => r.tape));
   const unused = recorded.filter((_, i) => !used.has(i + 1));
-  divergences.sort((a, b) => a.time - b.time);
+  const differences = divergences.filter((d) => !isRename(d)).sort((a, b) => a.time - b.time);
   const total = Object.fromEntries(['calls', 'handedBack', 'real', 'left'].map((k) => [k, sum(pages, (p) => p[k])]));
-  total.left += sum(unused, (r) => sum([...r.apis.values()], calls));
+  total.left = exact ? total.left + sum(unused, (r) => sum([...r.apis.values()], calls)) : 0;
   return {
     // An answer in another order is the recorded one, but the run was not the same.
-    same: !problem && !!pages.length && !total.real && !total.left && !divergences.length && !problems.length,
+    same: exact && !problem && !!pages.length && !total.real && !total.left && !differences.length && !problems.length,
     ...total,
+    renamed: sum(realms, (r) => calls(r.apis.get(RENAMED) ?? [])),
     pages,
     unused: unused.map((r) => ({ url: r.url, worker: r.worker })),
-    first: divergences.find((d) => d.type !== SIMILAR_PAGE),
-    divergences,
+    first: differences.find((d) => d.type !== SIMILAR_PAGE) ?? differences[0],
+    divergences: differences,
     problems: [...(problem ? [`nothing was replayed: ${problem}`] : []), ...problems],
   };
 }
@@ -239,7 +262,8 @@ function divergence({ fields: f, time, process, stream, realm }, where) {
     realm,
     type: f.type,
     why: WHY[f.type] ?? `reason ${f.type}`,
-    api: f.api,
+    api: f.api ?? '',
+    url: f.url ?? '',
     call: f.offset,
     count: f.count ?? 1,
     given: f.type === OUT_OF_ORDER ? 'recorded' : 'real',
@@ -249,23 +273,23 @@ function divergence({ fields: f, time, process, stream, realm }, where) {
 }
 
 function pageReport(realm, tape) {
-  const all = [...realm.apis.values()].flat();
+  const own = [...realm.apis].filter(([api]) => api !== RENAMED);
+  const all = own.flatMap(([, runs]) => runs);
   const real = calls(all.filter((r) => r.real));
-  const apis = [...realm.apis].map(([api, runs]) => {
+  const apis = own.map(([api, runs]) => {
     const before = calls(tape?.apis.get(api) ?? []);
     const given = calls(runs.filter((r) => !r.real));
     return { api, recorded: before, calls: calls(runs), real: calls(runs) - given, left: Math.max(0, before - given) };
   });
   // What the recorded page asked for and the replayed one never did.
   const missing = [...(tape?.apis ?? [])]
-    .filter(([api]) => !realm.apis.has(api))
+    .filter(([api]) => api !== RENAMED && !realm.apis.has(api))
     .map(([api, runs]) => ({ api, recorded: calls(runs), calls: 0, real: 0, left: calls(runs) }));
   return {
     url: realm.url,
     worker: realm.worker,
     tape: realm.tape,
     ...(tape && tape.url !== realm.url && { recordedAs: tape.url }),
-    ...(tape && !tape.exact && { partly: true }),
     calls: calls(all),
     handedBack: calls(all) - real,
     real,

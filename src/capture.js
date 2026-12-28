@@ -4,15 +4,24 @@ import { launch, launchQuiet } from './browser.js';
 import { importRecording } from './import.js';
 import { NETWORK, networkRecorder } from './network.js';
 import { pageText } from './pagetext.js';
+import { judge, keepTape, readRun, replaySwitches, tapeOf, tell } from './replay.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const J = JSON.stringify;
 
-// Records one page load as an instance. With `replay`, every request is answered from that instance instead of the network.
+// Records one page load as an instance. With `replay`, every request is answered from that instance instead of the network, and in our own
+// browser every answer an API gave as well (replay.js). How well that went is in the settings of the new instance, under `replay`.
 export async function capture(store, url, opts = {}) {
   const { label = '', idle = 1500, timeout = 30000, manual = false, headless = false, args = [], shields = false, replay } = opts;
-  const extra = replay ? ['--host-resolver-rules=MAP * ~NOTFOUND', '--js-flags=--random-seed=1'] : [];
-  const browser = await launch({ headless, shields, args: [...extra, ...args] });
+  const dir = fs.mkdtempSync(path.join(store.dir, 'engine-')), record = path.join(dir, 'engine.c1rec');
+  try {
+    return await captureIn(record, store, url, { label, idle, timeout, manual, headless, args, shields, replay });
+  } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
+}
+async function captureIn(record, store, url, { label, idle, timeout, manual, headless, args, shields, replay }) {
+  const source = replay && tapeOf(store, replay), tape = source?.tape && path.join(path.dirname(record), 'tape.c1rec');
+  if (tape) fs.writeFileSync(tape, store.get(source.tape));
+  const browser = await launch({ headless, shields, record, args: [...replay ? replaySwitches(tape) : [], ...args] });
   const { cdp } = browser;
   const instance = store.insert('instances', { label, url, started: new Date().toISOString(), browser: browser.product, config: J({ args, shields, replayOf: replay?.id }) });
   const gap = (what, detail) => store.insert('gaps', { instance, what, detail: String(detail) });
@@ -95,7 +104,18 @@ export async function capture(store, url, opts = {}) {
     await Promise.all(pending);
     store.update('instances', instance, { ended: new Date().toISOString() });
   }
+  if (browser.recording) keepEngine();
   return instance;
+
+  // What only the C++ recorder knows: the answers for a later replay, and how this one went.
+  function keepEngine() {
+    try {
+      const config = JSON.parse(store.instance(instance).config), { realms, threads } = readRun(record);
+      const report = replay && judge(store, source, record);
+      store.update('instances', instance, { config: J({ ...config, ...keepTape(store, realms, threads()), ...(report && { replay: report }) }) });
+      if (report?.able && !report.same) gap('replay-differs', tell(report).join(' '));
+    } catch (e) { gap('recording', e.message); }
+  }
 }
 
 // The same without the debugging interface. The page is taken to be done when the recorder has had nothing new to write for a while.

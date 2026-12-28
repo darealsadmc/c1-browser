@@ -1,6 +1,7 @@
 #include "answer_tape.h"
 #include "answers.h"
 #include "tapes.h"
+#include "turns.h"
 
 #include <chrono>
 #include <cstdio>
@@ -209,6 +210,10 @@ std::vector<uint8_t> Sample() {
   frame.Flush();
   call(main, "HTMLCanvasElement.toDataURL", Text("data:" + std::string(5000, 'p')), 5);
   main.Flush();
+  Turns turns;
+  for (uint64_t ms : {5, 6, 9}) turns.Add(3, ms * 1'000'000);
+  turns.Add(300, 20'000'000);
+  turns.Flush([&](uint64_t first, std::span<const uint8_t> bytes) { writer.Begin(Kind::kTurns, 0, 20).U64(Id::kOffset, first).Bytes(Id::kValue, bytes).Commit(); });
   writer.Begin(Kind::kStreamEnd, 0, 20).Commit();
   std::vector<uint8_t> file(std::begin(kFileMagic), std::end(kFileMagic)), record;
   uint32_t kind;
