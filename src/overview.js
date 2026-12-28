@@ -22,9 +22,41 @@ const session = (store, id) => {
 };
 const pageNumber = (pages, id) => { const n = pages.findIndex(p => p.id === id); return n < 0 ? null : n + 1; };
 
+// Everything the page compiled, with who made the code that was made while running.
+export function scripts(store, { id, kind, after = 0, limit = 50 }) {
+  const { pages } = session(store, id), list = store.all('SELECT * FROM scripts WHERE instance=? AND id>? ORDER BY id', id, after).filter(s => !kind || s.kind === kind);
+  return { total: list.length, scripts: list.slice(0, limit).map(s => ({ script: s.id, page: pageNumber(pages, s.target), kind: s.kind, url: s.url, size: store.get(s.hash).length, hash: s.hash, ...(s.stack && { made_by: place(JSON.parse(s.stack)[0]) }), ...(s.world && { extension: s.world }) })), ...(list.length > limit && { more: `after: ${list[limit - 1].id}` }) };
+}
+
+// The code at the place an event came from. `caller` 1 is the function itself, 2 the one that called it, and so on.
+export function source(store, { event, caller = 1, around = 400 }) {
+  const r = store.all('SELECT instance, data FROM events WHERE id=?', event)[0];
+  if (!r) throw new Error(`No event ${event}`);
+  const x = JSON.parse(r.data), callers = x.stack?.length ? x.stack : [x.who, ...x.why.filter(y => y.what === 'called from').map(y => y.who)].filter(Boolean), w = callers[caller - 1];
+  if (!w) throw new Error(`Event ${event} has ${callers.length} known callers`);
+  // Requests come from Chromium's trace, which names a file but not our script number. An address with several scripts is not guessed at.
+  const found = w.script ? store.all('SELECT * FROM scripts WHERE id=?', w.script) : w.url ? store.all('SELECT * FROM scripts WHERE instance=? AND url=? AND world IS NULL', r.instance, w.url).filter(s => s.kind !== 'wasm' && offsetOf(store.get(s.hash).toString('utf8'), w, s) !== null) : [];
+  if (found.length !== 1) throw new Error(found.length ? `${found.length} scripts at ${w.url} fit event ${event}; see scripts` : `The code behind event ${event} was not recorded`);
+  const [s] = found, text = store.get(s.hash).toString('utf8');
+  if (s.kind === 'wasm') return { event, script: s.id, where: place(w), note: 'WASM: the column is a byte offset in the module; read it with body', hash: s.hash };
+  const at = offsetOf(text, w, s);
+  if (at === null) throw new Error(`Script ${s.id} has no line ${w.line}, column ${w.column}`);
+  const from = Math.max(0, at - around), to = Math.min(text.length, at + around);
+  return { event, script: s.id, where: place(w), size: text.length, offset: from, before: text.slice(from, at), here: text.slice(at, to), hash: s.hash };
+}
+// Positions count from the start of the file the script sits in, which for a script inside HTML is the page.
+export function offsetOf(text, { line, column }, { line: skip = 0, col = 0 } = {}) {
+  let n = line - 1 - skip, start = 0;
+  if (n < 0) return null;
+  const at = column - 1 - (n ? 0 : col), end = /\r\n|[\n\r\u2028\u2029]/g;
+  for (; n > 0; n--) { if (!end.exec(text)) return null; start = end.lastIndex; }
+  return at >= 0 && start + at <= text.length ? start + at : null;
+}
+
 export function overview(store, id) {
-  const { i, pages, started } = session(store, id), items = all(store, id), end = Math.max(started, ...items.map(x => x.at));
+  const { i, pages, started } = session(store, id), everything = all(store, id), items = everything.filter(x => !x.world), added = everything.filter(x => x.world), end = Math.max(started, ...items.map(x => x.at));
   const byPage = Map.groupBy(items, x => pageNumber(pages, x.page));
+  const made = store.all('SELECT kind, count(*) n FROM scripts WHERE instance=? GROUP BY kind', id);
   const describe = list => {
     const of = k => list.filter(x => x.kind === k), scripts = new Map(), hosts = new Map(), takes = {};
     for (const r of of('run')) { const k = place(r.who), s = scripts.get(k) ?? { what: k, times: 0, ms: 0, event: r.event }; s.times += r.count; s.ms += r.ms; scripts.set(k, s); }
@@ -38,18 +70,19 @@ export function overview(store, id) {
     };
   };
   return {
-    id: i.id, complete: !!i.ended, seconds: Math.round((end - started) / 100) / 10, events: items.length,
+    id: i.id, complete: !!i.ended, seconds: Math.round((end - started) / 100) / 10, events: everything.length, scripts: Object.fromEntries(made.map(m => [m.kind, m.n])),
     pages: pages.map((p, n) => ({ page: n + 1, url: p.url, title: p.title, ...describe(byPage.get(n + 1) ?? []) })),
     ...(byPage.has(null) && { unknown_page: describe(byPage.get(null)) }),
+    ...(added.length && { not_the_page: { note: 'code Brave or an extension ran on these pages', by: [...new Set(added.map(x => x.world))], ...describe(added) } }),
     gaps: store.all('SELECT what, detail FROM gaps WHERE instance=?', id),
-    next: 'events(id, kind, text) lists single events; why(event) explains one; value(event) reads a long value in full.',
+    next: 'events(id, kind, text) lists single events; why(event) explains one; value(event) reads a long value in full; source(event) shows the code; scripts(id) lists all code.',
   };
 }
 
 export function events(store, { id, kind, text, page, after = 0, limit = 50 }) {
   const { pages, started } = session(store, id), low = text?.toLowerCase();
   const hits = all(store, id).filter(x => x.event > after && (!kind || x.kind === kind) && (!page || pageNumber(pages, x.page) === page) && (!low || `${said(x)} ${place(x.who)} ${x.worker ?? ''}`.toLowerCase().includes(low)));
-  return { total: hits.length, events: hits.slice(0, limit).map(x => ({ event: x.event, ms: x.at - started, page: pageNumber(pages, x.page), what: said(x), who: place(x.who), ...(x.worker && { worker: x.worker }) })), ...(hits.length > limit && { more: `after: ${hits[limit - 1].event}` }) };
+  return { total: hits.length, events: hits.slice(0, limit).map(x => ({ event: x.event, ms: x.at - started, page: pageNumber(pages, x.page), what: said(x), who: place(x.who), ...(x.worker && { worker: x.worker }), ...(x.world && { extension: x.world }) })), ...(hits.length > limit && { more: `after: ${hits[limit - 1].event}` }) };
 }
 
 // The chain runs from the event back to what started it. A gap is a place where the recording does not know.

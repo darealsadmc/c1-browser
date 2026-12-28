@@ -5,6 +5,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <tuple>
 #include <variant>
 #include <vector>
 
@@ -32,6 +33,8 @@
 #include "third_party/blink/renderer/core/frame/local_dom_window.h"
 #include "third_party/blink/renderer/core/frame/local_frame.h"
 #include "third_party/blink/renderer/platform/allow_discouraged_type.h"
+#include "third_party/blink/renderer/platform/bindings/dom_wrapper_world.h"
+#include "third_party/blink/renderer/platform/bindings/script_state.h"
 #include "third_party/blink/renderer/platform/bindings/v8_per_isolate_data.h"
 #include "third_party/blink/renderer/platform/weborigin/kurl.h"
 #include "third_party/blink/renderer/platform/weborigin/security_origin.h"
@@ -86,6 +89,14 @@ std::string Latin1(v8::Isolate* isolate, v8::Local<v8::String> s) {
   std::string text(s->Length(), 0);
   s->WriteOneByteV2(isolate, 0, s->Length(), reinterpret_cast<uint8_t*>(text.data()));
   return text;
+}
+
+// Straight from V8's memory into the record, so a large source is copied once.
+void PutV8(c1::StreamWriter::Record& r, Id id, v8::Isolate* isolate, v8::Local<v8::String> s, size_t most = SIZE_MAX) {
+  v8::String::ValueView view(isolate, s);
+  const size_t n = std::min<size_t>(static_cast<size_t>(view.length()), most);
+  if (view.is_one_byte()) r.Latin1(id, {reinterpret_cast<const char*>(view.data8()), n});
+  else r.Utf16(id, {reinterpret_cast<const char16_t*>(view.data16()), n});
 }
 
 // A JavaScript value copied out without running any script: no getters, no conversions, no toString.
@@ -175,7 +186,19 @@ class Stream {
 
   uint32_t Realm(ExecutionContext* context) {
     if (!context) return 0;
-    auto [it, added] = realms_.try_emplace(context->GetExecutionContextToken().value(), static_cast<uint32_t>(realms_.size() + 1));
+    // Extensions and Brave itself run code on a page in worlds of their own, with separate globals. That is not the page's doing.
+    v8::Isolate* isolate = context->GetIsolate();
+    if (!isolate || !isolate->InContext()) return Realm(context, nullptr);
+    v8::HandleScope scope(isolate);
+    return Realm(context, SeparateWorld(isolate, isolate->GetCurrentContext()));
+  }
+  static const DOMWrapperWorld* SeparateWorld(v8::Isolate* isolate, v8::Local<v8::Context> context) {
+    ScriptState* state = context.IsEmpty() ? nullptr : ScriptState::MaybeFrom(isolate, context);
+    return state && !state->World().IsMainWorld() && !state->World().IsWorkerOrWorkletWorld() ? &state->World() : nullptr;
+  }
+  uint32_t Realm(ExecutionContext* context, const DOMWrapperWorld* world) {
+    const auto key = std::pair(context->GetExecutionContextToken().value(), world ? world->GetWorldId() : 0);
+    auto [it, added] = realms_.try_emplace(key, static_cast<uint32_t>(realms_.size() + 1));
     if (added) {
       auto r = writer_.Begin(Kind::kRealmBegin, it->second, Now());
       PutText(r, Id::kUrl, context->Url().GetString());
@@ -183,12 +206,16 @@ class Stream {
       // The same frame number the debugging interface uses, so records and pages can be matched.
       if (auto* window = DynamicTo<LocalDOMWindow>(context); window && window->GetFrame())
         r.Latin1(Id::kFrame, window->GetFrame()->GetDevToolsFrameToken().ToString());
+      if (world) {
+        r.U64(Id::kWorld, static_cast<uint64_t>(world->GetWorldId()));
+        PutText(r, Id::kName, world->IsIsolatedWorld() ? world->NonMainWorldHumanReadableName() : String());
+      }
       r.Commit();
     }
     return it->second;
   }
 
-  // Innermost first. A script seen for the first time is named here, because a frame only carries its number.
+  // Innermost first. Scripts and functions seen for the first time are named here, because a frame only carries numbers.
   size_t Stack(v8::Isolate* isolate, uint32_t realm, std::span<c1::StackFrame> frames) {
     if (!isolate || !isolate->InContext()) return 0;
     v8::HandleScope scope(isolate);
@@ -197,17 +224,53 @@ class Stream {
     for (size_t i = 0; i < n; i++) {
       v8::Local<v8::StackFrame> f = trace->GetFrame(isolate, static_cast<uint32_t>(i));
       frames[i] = {static_cast<uint32_t>(f->GetScriptId()), static_cast<uint32_t>(f->GetLineNumber()), static_cast<uint32_t>(f->GetColumn())};
-      if (!scripts_.insert(frames[i].script).second) continue;
+      const auto& [script, line, column] = frames[i];
+      if (places_.size() < kMaxPlaces && places_.emplace(script, line, column).second) {
+        if (v8::Local<v8::String> name = f->GetFunctionName(); !name.IsEmpty() && name->Length()) {
+          auto r = writer_.Begin(Kind::kFunctionSeen, realm, Now());
+          r.U64(Id::kScript, script).U64(Id::kLine, line).U64(Id::kColumn, column);
+          PutV8(r, Id::kName, isolate, name, 1000);
+          r.Commit();
+        }
+      }
+      if (!scripts_.insert(script).second) continue;
       auto r = writer_.Begin(Kind::kScriptSeen, realm, Now());
       r.U64(Id::kScript, frames[i].script).U64(Id::kType, f->IsEval());
       if (v8::Local<v8::String> name = f->GetScriptNameOrSourceURL(); !name.IsEmpty()) {
-        std::u16string text(name->Length(), 0);
-        name->WriteV2(isolate, 0, name->Length(), reinterpret_cast<uint16_t*>(text.data()));
-        r.Utf16(Id::kUrl, text);
+        PutV8(r, Id::kUrl, isolate, name);
       }
       r.Commit();
     }
     return n;
+  }
+
+  void OnScript(const v8::c1::ReadyScript& script) {
+    if (inside_ || !compiled_.insert(script.id).second) return;
+    base::AutoReset<bool> guard(&inside_, true);
+    v8::Isolate* isolate = script.isolate;
+    v8::HandleScope scope(isolate);
+    uint32_t realm = 0, maker = 0;
+    if (isolate->InContext()) {
+      ExecutionContext* context = CurrentExecutionContext(isolate);
+      realm = Realm(context);
+      // Shields and extensions can put a script into the page's own world. V8 leaves them off the page's stack, but knows whose
+      // code is running, and a page cannot change that.
+      const DOMWrapperWorld* world = SeparateWorld(isolate, isolate->GetIncumbentContext());
+      if (world && context && !SeparateWorld(isolate, isolate->GetCurrentContext())) maker = Realm(context, world);
+    }
+    std::array<c1::StackFrame, 32> frames;
+    const size_t depth = Stack(isolate, realm, frames);  // Who made it, for code made while running.
+    scripts_.insert(static_cast<uint32_t>(script.id));
+    auto r = writer_.Begin(Kind::kScriptCompiled, realm, Now());
+    r.U64(Id::kScript, static_cast<uint64_t>(script.id)).U64(Id::kType, script.kind);
+    if (!script.name.IsEmpty()) PutV8(r, Id::kUrl, isolate, script.name);
+    if (!script.source_url.IsEmpty()) PutV8(r, Id::kName, isolate, script.source_url);
+    r.U64(Id::kLine, static_cast<uint64_t>(script.line)).U64(Id::kColumn, static_cast<uint64_t>(script.column));
+    if (maker) r.U64(Id::kParentRealm, maker);
+    r.Stack(std::span(frames).first(depth));
+    if (script.kind == v8::c1::ReadyScript::kWasm) r.Bytes(Id::kSource, {script.wasm, script.wasm_size});
+    else if (!script.source.IsEmpty()) PutV8(r, Id::kSource, isolate, script.source);
+    r.Commit();
   }
 
   void OnApiCall(const v8::c1::ApiCall& call) {
@@ -261,8 +324,11 @@ class Stream {
   c1::ApiCalls calls_;
   bool inside_ = false;
   c1::StreamWriter writer_;
-  std::map<base::UnguessableToken, uint32_t> realms_ ALLOW_DISCOURAGED_TYPE("tokens have no blink hash traits, and there are few");
+  static constexpr size_t kMaxPlaces = 100000;
+  std::map<std::pair<base::UnguessableToken, int32_t>, uint32_t> realms_ ALLOW_DISCOURAGED_TYPE("tokens have no blink hash traits, and there are few");
   std::set<uint32_t> scripts_ ALLOW_DISCOURAGED_TYPE("0 is a valid key here: code with no script");
+  std::set<int> compiled_ ALLOW_DISCOURAGED_TYPE("filled while V8 is compiling; must not touch the garbage collector");
+  std::set<std::tuple<uint32_t, uint32_t, uint32_t>> places_ ALLOW_DISCOURAGED_TYPE("three plain numbers, used like the sets above");
 };
 
 }  // namespace
@@ -274,6 +340,7 @@ bool C1Recording() {
 
 void C1StartApiRecording(v8::Isolate* isolate) {
   if (!C1Recording()) return;
+  v8::c1::SetScriptHook([](const v8::c1::ReadyScript& script) { Stream::Current().OnScript(script); });
   if (!v8::c1::SetApiHook(isolate, [](const v8::c1::ApiCall& call) { Stream::Current().OnApiCall(call); })) g_every_call = false;
 }
 

@@ -41,7 +41,7 @@ function draw() {
   document.querySelectorAll('.card ul').forEach((u, n) => { u.scrollTop = keep[n] ?? 0; });
   $('tools').replaceChildren(...[[null, 'Everything'], ...Object.entries(KINDS)].map(([k, t]) => { const b = el('button', t); b.setAttribute('aria-pressed', kind === k); b.onclick = () => { kind = k; draw(); }; return b; }));
   const rows = list.filter(i => !kind || i.kind === kind).slice(-250).reverse(), focus = document.activeElement?.dataset?.id;
-  $('stream').replaceChildren(...rows.map(i => { const r = el('button', null, 'row'); r.dataset.k = i.kind; r.dataset.id = i.id; r.append(el('span', new Date(i.at).toLocaleTimeString([], { hour12: false }) + '.' + String(Math.floor(i.at % 1000)).padStart(3, '0'), 'soft'), el('b', KINDS[i.kind]), el('span', (i.worker ? '[worker] ' : '') + line(i), 'cut')); r.onclick = () => { chosen = i.id; detail(); }; return r; }));
+  $('stream').replaceChildren(...rows.map(i => { const r = el('button', null, 'row'); r.dataset.k = i.kind; r.dataset.id = i.id; r.append(el('span', new Date(i.at).toLocaleTimeString([], { hour12: false }) + '.' + String(Math.floor(i.at % 1000)).padStart(3, '0'), 'soft'), el('b', KINDS[i.kind]), el('span', (i.world ? '[extension] ' : i.worker ? '[worker] ' : '') + line(i), 'cut')); r.onclick = () => { chosen = i.id; detail(); }; return r; }));
   if (focus) $('stream').querySelector(`[data-id="${focus}"]`)?.focus({ preventScroll: true });
   if (!rows.length) $('stream').append(el('p', 'Nothing yet. Open a page in the C1 browser window.', 'soft'));
   const all = el('button', 'All pages'); all.setAttribute('aria-pressed', !page); all.onclick = () => { page = null; draw(); };
@@ -50,7 +50,7 @@ function draw() {
 }
 function detail() {
   const i = items.get(chosen); if (!i) return; const d = $('detail'), steps = el('ol'); d.replaceChildren(el('h2', line(i)));
-  const facts = [i.worker && `In the worker ${file(i.worker)}`, i.pid && `In process ${i.pid}`, i.address && `Answered by ${i.address}`, i.received && `Received ${size(i.received)}`, i.size != null && `${i.size} characters long`, i.kind === 'take' && (i.how ? i.group : 'First use on this page. Later uses are not listed.')].filter(Boolean);
+  const facts = [i.world && `Run by Brave or an extension, not by the page: ${i.world}`, i.worker && `In the worker ${file(i.worker)}`, i.pid && `In process ${i.pid}`, i.address && `Answered by ${i.address}`, i.received && `Received ${size(i.received)}`, i.size != null && `${i.size} characters long`, i.kind === 'take' && (i.how ? i.group : 'First use on this page. Later uses are not listed.')].filter(Boolean);
   for (const f of facts) d.append(el('div', f, 'soft'));
   if (i.body) d.append(el('h2', `What it sent${i.sent > 4000 ? ', first 4,000 bytes' : ''}`), el('pre', i.body));
   if (i.stack?.length) { const s = el('ol'); for (const f of i.stack) s.append(el('li', f.fn ? `${f.fn} · ${at(f)}` : at(f))); d.append(el('h2', 'Functions that made the request'), s); }

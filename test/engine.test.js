@@ -46,7 +46,7 @@ test('every cookie a script writes is recorded with its exact value and caller',
   const { file, home, close } = await record(t, f => [`--c1-record=${f}`]); await close();
   const { records, problems } = readRecording(fs.readFileSync(file));
   assert.deepEqual(problems, []);
-  const scripts = new Map(records.filter(r => r.kind === 'ScriptSeen').map(r => [`${r.process}:${r.stream}:${r.fields.script}`, r.fields.url]));
+  const scripts = new Map(records.filter(r => r.kind === 'ScriptSeen' || r.kind === 'ScriptCompiled').map(r => [`${r.process}:${r.stream}:${r.fields.script}`, r.fields.url || r.fields.name]));
   const realms = new Map(records.filter(r => r.kind === 'RealmBegin').map(r => [`${r.process}:${r.stream}:${r.realm}`, r.fields.url]));
   const writes = records.filter(r => r.kind === 'CookieWrite' && realms.get(`${r.process}:${r.stream}:${r.realm}`)?.startsWith(home));
   const url = (w, n = 0) => scripts.get(`${w.process}:${w.stream}:${w.fields.stack[n].script}`);

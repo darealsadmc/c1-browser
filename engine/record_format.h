@@ -33,14 +33,14 @@ inline constexpr char kFileMagic[8] = {'C', '1', 'R', 'E', 'C', 0, 0, 1};
 enum class Kind : uint32_t {
   kStreamBegin = 1, kStreamEnd = 2, kRealmBegin = 3, kRealmEnd = 4, kBlobPart = 5, kRingEnd = 6,
   kClockRead = 10, kRandomRead = 11, kHostRead = 12, kTaskBegin = 13, kTaskEnd = 14, kMessageSend = 15, kMessageReceive = 16, kTaskSchedule = 17,
-  kScriptCompiled = 20, kCookieWrite = 21, kCookieRead = 22, kScriptSeen = 23, kApiCall = 24,
+  kScriptCompiled = 20, kCookieWrite = 21, kCookieRead = 22, kScriptSeen = 23, kApiCall = 24, kFunctionSeen = 25,
   kPropertyLoad = 30, kPropertyStore = 31, kCall = 32, kBranch = 33, kCoverage = 34,
 };
 enum class Id : uint8_t {
   kVersion = 1, kType = 2, kParentStream = 3, kParentRealm = 4, kUrl = 5, kOrigin = 6, kSource = 7, kValue = 8, kApi = 9, kName = 10,
   kStack = 11, kScript = 12, kTask = 13, kEdge = 14, kBlob = 15, kOffset = 16, kTotal = 17, kCount = 18,
   kDomain = 19, kPath = 20, kExpires = 21, kResult = 22,
-  kFunction = 23, kSite = 24, kObject = 25, kKey = 26, kValueObject = 27, kEnd = 28, kNative = 29, kRan = 30, kFrame = 31, kArgument = 32, kValueKind = 33,
+  kFunction = 23, kSite = 24, kObject = 25, kKey = 26, kValueObject = 27, kEnd = 28, kNative = 29, kRan = 30, kFrame = 31, kArgument = 32, kValueKind = 33, kLine = 34, kColumn = 35, kWorld = 36,
 };
 // JavaScript strings are Latin-1 or UTF-16 and may hold lone surrogates, so they are never converted to UTF-8 here.
 enum class Type : uint8_t { kU64 = 1, kF64 = 2, kBytes = 3, kLatin1 = 4, kUtf16 = 5, kBlobRef = 6 };
@@ -53,7 +53,7 @@ struct Envelope {
 };
 static_assert(sizeof(Envelope) == 24);
 
-// Script positions only; names and text come from the recorded script.
+// Script positions only. FunctionSeen names a position the first time it is used; the text is in ScriptCompiled.
 struct StackFrame { uint32_t script, line, column; };
 static_assert(sizeof(StackFrame) == 12);
 

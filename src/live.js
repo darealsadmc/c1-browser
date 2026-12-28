@@ -73,7 +73,8 @@ export async function live(url, { headless = false, shields = true, every = 1000
   const causes = new Map();
   function explain(c) { const r = requests.get(c.request); if (!r) { causes.set(c.request, c); return; } causes.delete(c.request); change(r, { who: c.who ?? r.who, stack: c.stack, why: c.why.length ? c.why : r.why, worker: c.worker, pid: c.pid, page: r.page ?? c.page }); }
 
-  const engine = browser.recording ? new EngineItems() : null, unexplained = new Map(); let readTo = 0;
+  const engine = browser.recording ? new EngineItems(store && (s => store.insert('scripts', { instance, target: (s.frame ? activity.pageOf(s.frame) : activity.pageOfWorker(s.worker)) ?? null, url: s.url, kind: s.kind,
+    hash: store.put(Buffer.isBuffer(s.source) ? s.source : Buffer.from(s.source)), stack: s.stack.length ? JSON.stringify(s.stack) : null, line: s.line, col: s.column, world: s.world }))) : null, unexplained = new Map(); let readTo = 0;
   function readRecorder() {
     const fd = fs.openSync(record), size = fs.fstatSync(fd).size, piece = Buffer.alloc(size - readTo);
     try { fs.readSync(fd, piece, 0, piece.length, readTo); } finally { fs.closeSync(fd); }

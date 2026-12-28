@@ -8,7 +8,7 @@ PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;
 CREATE TABLE IF NOT EXISTS instances(id INTEGER PRIMARY KEY, label TEXT, url TEXT, started TEXT, ended TEXT, browser TEXT, config TEXT, cookies TEXT);
 CREATE TABLE IF NOT EXISTS requests(id INTEGER PRIMARY KEY, instance INTEGER REFERENCES instances(id), target TEXT, url TEXT, method TEXT, type TEXT,
   req_headers TEXT, req_body TEXT, initiator TEXT, status INTEGER, resp_headers TEXT, resp_body TEXT, mime TEXT, error TEXT);
-CREATE TABLE IF NOT EXISTS scripts(id INTEGER PRIMARY KEY, instance INTEGER REFERENCES instances(id), target TEXT, url TEXT, kind TEXT, hash TEXT, stack TEXT);
+CREATE TABLE IF NOT EXISTS scripts(id INTEGER PRIMARY KEY, instance INTEGER REFERENCES instances(id), target TEXT, url TEXT, kind TEXT, hash TEXT, stack TEXT, line INTEGER, col INTEGER, world TEXT);
 CREATE TABLE IF NOT EXISTS frames(id INTEGER PRIMARY KEY, instance INTEGER REFERENCES instances(id), url TEXT, direction TEXT, opcode INTEGER, body TEXT);
 CREATE TABLE IF NOT EXISTS gaps(id INTEGER PRIMARY KEY, instance INTEGER REFERENCES instances(id), what TEXT, detail TEXT);
 CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, target TEXT, kind TEXT, text TEXT, refs TEXT, data TEXT, created TEXT, updated TEXT);
@@ -22,6 +22,9 @@ export class Store {
     fs.mkdirSync(path.join(dir, 'blobs'), { recursive: true });
     this.db = new DatabaseSync(path.join(dir, 'c1.sqlite'));
     this.db.exec(SCHEMA);
+    // Stores made before scripts had a starting place.
+    const has = new Set(this.all('PRAGMA table_info(scripts)').map(c => c.name));
+    for (const [c, type] of [['line', 'INTEGER'], ['col', 'INTEGER'], ['world', 'TEXT']]) if (!has.has(c)) this.db.exec(`ALTER TABLE scripts ADD COLUMN ${c} ${type}`);
   }
   insert(table, row) {
     const k = Object.keys(row);

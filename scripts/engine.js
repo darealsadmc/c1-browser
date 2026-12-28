@@ -11,7 +11,7 @@ const here = path.join(import.meta.dirname, '../engine'), src = path.join(proces
 const SHARED = ['api_calls.h', 'cookie_recorder.h', 'record_format.h', 'telemetry_ring.h'];
 // Files of Chromium's that we change. Brave changes many others itself, so ours are named rather than guessed.
 const CHROMIUM = ['third_party/blink/renderer/core/loader/cookie_jar.cc', 'third_party/blink/renderer/modules/cookie_store/cookie_store.cc', 'third_party/blink/renderer/bindings/core/v8/v8_initializer.cc'];
-const V8 = ['src/api/api.cc', 'src/api/api-arguments-inl.h'];
+const V8 = ['src/debug/debug.cc', 'src/api/api.cc', 'src/api/api-arguments-inl.h'];
 
 const tree = (dir, to) => fs.readdirSync(path.join(here, dir), { recursive: true, withFileTypes: true }).filter(e => e.isFile())
   .map(e => { const from = path.join(e.parentPath, e.name); return [from, path.join(to, path.relative(path.join(here, dir), from))]; });

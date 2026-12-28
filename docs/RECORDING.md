@@ -33,7 +33,7 @@ What the C++ hooks write and every tool reads. Defined in `engine/record_format.
 | Structure | StreamBegin, StreamEnd, RealmBegin, RealmEnd, BlobPart, RingEnd (written by the browser process: the page process is gone, and this many records were lost) |
 | Replay inputs | ClockRead, RandomRead, HostRead, TaskBegin, TaskEnd, MessageSend, MessageReceive |
 | Cause | TaskSchedule, joined to TaskBegin by an edge number |
-| Evidence | ScriptCompiled, ScriptSeen (a script's address, the first time it is on a stack), CookieWrite, CookieRead, ApiCall |
+| Evidence | ScriptCompiled, ScriptSeen (the address of a script on a stack that was not recorded itself), FunctionSeen (the function around a position, the first time it is on a stack), CookieWrite, CookieRead, ApiCall |
 | V8 trace | PropertyLoad, PropertyStore, Call, Branch, Coverage |
 
 Network records get their own kinds when that hook is designed.
@@ -79,3 +79,24 @@ covers functions, getters, setters and constructors in pages, iframes and worker
 Not covered: answers that arrive later through a promise, V8's own built-ins (`Date`, `Intl`, `Math`), and properties inside a
 returned object that are not APIs. V8 must run with `--no-turbo-fast-api-calls`, which the browser process adds; if it is missing
 the recording says so. Timing can still show that something is slower. The integrity gate has to measure that.
+
+## Scripts
+
+V8 reports every script that is about to run to one function, `Debug::OnAfterCompile`. The recorder is told there too, whether or not
+a debugger is attached: files, scripts in HTML, `eval`, `new Function`, blobs, workers, WASM modules, and code from the browser's cache.
+
+- `ScriptCompiled` holds the number that stack frames use, `Type` (0 file, 1 eval or `new Function`, 2 WASM), `Url`, the full text or
+  module bytes in `Source`, and the stack of the code that made it.
+- `Name` is what the code calls itself in a `sourceURL` comment. The page chooses it, so it is not evidence.
+- `Line` and `Column` say where the script starts in its file. Positions on a stack count from the start of the file, not the script.
+- `eval` of the same text at the same place gives one record: V8 reuses the script.
+
+Not covered: scripts that fail to compile, and the text of functions that were never part of a script.
+
+## Whose code it was
+
+A realm with a `World` belongs to Brave or an extension: code that shares the page's document but has its own globals. `Name` says
+which one, when it has a name. Brave Shields also puts code into the page's own world.
+V8 hides that caller from the page's stack, so `ScriptCompiled` names it in `ParentRealm`. Having no address and no caller proves
+nothing by itself: `setTimeout("code")` looks the same. An extension that asks the browser to run code in the page's world
+(`world: MAIN`) is not told apart yet.

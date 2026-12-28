@@ -27,18 +27,19 @@ index bc44e0ae..0c4a35de 100644
    Tagged<Object> result = *slot_at(T::kReturnValueIndex);
    DCHECK(Is<JSAny>(result));
 diff --git a/src/api/api.cc b/src/api/api.cc
-index 63f61bcb..be13c7c0 100644
+index 63f61bcb..b6ffadd3 100644
 --- a/src/api/api.cc
 +++ b/src/api/api.cc
-@@ -37,6 +37,7 @@
+@@ -37,6 +37,8 @@
  #include "src/api/api-arguments.h"
  #include "src/api/api-inl.h"
  #include "src/api/api-natives.h"
 +#include "src/api/c1-api-hook.h"
++#include "src/api/c1-script-hook.h"
  #include "src/base/bit-field.h"
  #include "src/base/hashing.h"
  #include "src/base/logging.h"
-@@ -12484,6 +12485,7 @@ inline void InvokeFunctionCallback(
+@@ -12484,6 +12486,7 @@ inline void InvokeFunctionCallback(
    Tagged<FunctionTemplateInfo> fti = GetTargetFunctionTemplateInfo(info);
    v8::FunctionCallback callback =
        reinterpret_cast<v8::FunctionCallback>(fti->callback(i_isolate));
@@ -46,7 +47,7 @@ index 63f61bcb..be13c7c0 100644
    switch (mode) {
      case CallApiCallbackMode::kGeneric: {
        if (V8_UNLIKELY(i_isolate->should_check_side_effects())) {
-@@ -12517,9 +12519,34 @@ inline void InvokeFunctionCallback(
+@@ -12517,9 +12520,63 @@ inline void InvokeFunctionCallback(
                                         : v8::ExceptionContext::kOperation,
                                     &info);
    callback(info);
@@ -78,10 +79,39 @@ index 63f61bcb..be13c7c0 100644
 +  g_c1_api_hook.load(std::memory_order_relaxed)(call);
 +}
 +
++std::atomic<v8::c1::ScriptHook> g_c1_script_hook{nullptr};
++
++void C1TellScript(Isolate* isolate, DirectHandle<Script> script) {
++  if (script->id() == Script::kTemporaryScriptId || !script->IsSubjectToDebugging()) return;
++  HandleScope scope(isolate);
++  auto text = [&](Tagged<Object> s) {
++    return IsString(s) ? Utils::ToLocal(direct_handle(Cast<String>(s), isolate))
++                       : v8::Local<v8::String>();
++  };
++  using Ready = v8::c1::ReadyScript;
++  Ready ready{reinterpret_cast<v8::Isolate*>(isolate), script->id(),
++              script->has_eval_origin() ? Ready::kEval : Ready::kFile,
++              text(script->name()), text(script->source_url()), {}, nullptr, 0,
++              script->line_offset(), script->column_offset()};
++#if V8_ENABLE_WEBASSEMBLY
++  // Declared out here so that it keeps the bytes alive during the call.
++  decltype(script->wasm_native_module()) module{};
++  if (script->type() == Script::Type::kWasm) {
++    module = script->wasm_native_module();
++    ready.kind = Ready::kWasm;
++    const base::Vector<const uint8_t> bytes = module->wire_bytes();
++    ready.wasm = bytes.begin();
++    ready.wasm_size = bytes.size();
++  }
++#endif
++  if (ready.kind != Ready::kWasm) ready.source = text(script->source());
++  g_c1_script_hook.load(std::memory_order_relaxed)(ready);
++}
++
  void InvokeFunctionCallbackGeneric(
      const v8::FunctionCallbackInfo<v8::Value>& info) {
    InvokeFunctionCallback(info, CallApiCallbackMode::kGeneric);
-@@ -12800,3 +12827,21 @@ std::string SourceLocation::ToString() const {
+@@ -12800,3 +12857,25 @@ std::string SourceLocation::ToString() const {
  #ifdef ENABLE_SLOW_DCHECKS
  EXPORT_CONTEXTUAL_VARIABLE(i::StackAllocatedCheck)
  #endif
@@ -102,4 +132,28 @@ index 63f61bcb..be13c7c0 100644
 +  return !i::v8_flags.turbo_fast_api_calls;
 +}
 +
++void SetScriptHook(ScriptHook hook) {
++  v8::internal::g_c1_script_hook.store(hook, std::memory_order_relaxed);
++}
++
 +}  // namespace v8::c1
+diff --git a/src/debug/debug.cc b/src/debug/debug.cc
+index a9ae6985..4d7923bf 100644
+--- a/src/debug/debug.cc
++++ b/src/debug/debug.cc
+@@ -8,6 +8,7 @@
+ #include <optional>
+ 
+ #include "src/api/api-inl.h"
++#include "src/api/c1-script-hook.h"
+ #include "src/base/platform/mutex.h"
+ #include "src/base/strong-alias.h"
+ #include "src/builtins/builtins.h"
+@@ -3006,6 +3007,7 @@ void Debug::OnCompileError(DirectHandle<Script> script) {
+ }
+ 
+ void Debug::OnAfterCompile(DirectHandle<Script> script) {
++  C1ScriptReady(isolate_, script);
+   ProcessCompileEvent(false, script);
+ }
+ 

@@ -1,7 +1,7 @@
 import { capture as run } from './capture.js';
 import { diff as compare, pick } from './diff.js';
 import { live } from './live.js';
-import { events, overview, value, why } from './overview.js';
+import { events, overview, scripts, source, value, why } from './overview.js';
 
 const J = JSON.stringify;
 const SECRET = /^(cookie|set-cookie|authorization|proxy-authorization)$/i;
@@ -24,7 +24,7 @@ export function harness(store, { mask = false } = {}) {
     return r;
   };
   const isLive = i => !!JSON.parse(i.config ?? '{}').live;
-  const summary = i => ({ id: i.id, label: i.label, url: i.url, started: i.started, complete: !!i.ended, browser: i.browser, ...(isLive(i) ? { kind: 'watched', events: count('events', i.id) } : { kind: 'capture', requests: count('requests', i.id), scripts: count('scripts', i.id) }), gaps: count('gaps', i.id) });
+  const summary = i => ({ id: i.id, label: i.label, url: i.url, started: i.started, complete: !!i.ended, browser: i.browser, ...(isLive(i) ? { kind: 'watched', events: count('events', i.id), scripts: count('scripts', i.id) } : { kind: 'capture', requests: count('requests', i.id), scripts: count('scripts', i.id) }), gaps: count('gaps', i.id) });
   const webUrl = s => {
     const u = new URL(s);
     if (!/^https?:$/.test(u.protocol)) throw new Error('Only http and https URLs can be captured');
@@ -97,6 +97,18 @@ export function harness(store, { mask = false } = {}) {
       args: ['event', 'argument'], need: ['event'],
       props: { event: int('Event number'), argument: int('Which argument, from 1; default is the value the page got', 1, 8), offset: int('First character or byte', 0), length: int('How much to read, default 8000', 1, 50000) },
       run: o => value(store, o, secret),
+    },
+    source: {
+      about: 'Show the code at the place an event came from: the text before it, and from there on.',
+      args: ['event', 'caller'], need: ['event'],
+      props: { event: int('Event number'), caller: int('1 is the calling function, 2 the one that called it, and so on', 1, 100), around: int('Characters before and after, default 400', 20, 20000) },
+      run: o => source(store, o),
+    },
+    scripts: {
+      about: 'List every script and WASM module of a watched session, including code made while running and who made it. Read one with body.',
+      args: ['id', 'kind'], need: ['id'],
+      props: { id: int('Instance id'), kind: { type: 'string', enum: ['url', 'eval', 'anonymous', 'blob', 'data', 'wasm'], description: 'eval also covers new Function; anonymous is code without an address' }, after: int('Continue after this script', 0), limit: int('Maximum scripts, default 50', 1, 500) },
+      run: o => scripts(store, o),
     },
     show: {
       about: 'List the requests, scripts and known gaps of one capture.',

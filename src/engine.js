@@ -40,8 +40,13 @@ export function recordAt(file, [process, stream, sequence]) {
   return null;
 }
 
+// Numbers up to 11 belong to the browser itself (isolated_world_ids.h); extensions come after.
+const worldName = r => r.name || `${r.world <= 11 ? "Brave itself" : "an extension"} (world ${r.world})`;
+
 export class EngineItems {
-  #reader = new RecordingReader(); #scripts = new Map(); #realms = new Map();
+  #reader = new RecordingReader(); #scripts = new Map(); #realms = new Map(); #functions = new Map(); #outside = new Map(); #keep;
+  // `keep` stores a script and returns its number in the store.
+  constructor(keep = () => undefined) { this.#keep = keep; }
   cookies = new Set(); // Every cookie name a script has written so far.
   get problems() { return this.#reader.problems; }
 
@@ -50,11 +55,21 @@ export class EngineItems {
     const out = new Map();
     for (const r of this.#reader.feed(bytes)) {
       const at = `${r.process}:${r.stream}`, f = r.fields;
-      if (r.kind === 'ScriptSeen') this.#scripts.set(`${at}:${f.script}`, f.url ?? '');
+      if (r.kind === 'ScriptSeen') this.#scripts.set(`${at}:${f.script}`, { url: f.url ?? '' });
+      if (r.kind === 'FunctionSeen') this.#functions.set(`${at}:${f.script}:${f.line}:${f.column}`, f.name);
       if (r.kind === 'RealmBegin') this.#realms.set(`${at}:${r.realm}`, f);
-      if (r.kind !== 'CookieWrite' && r.kind !== 'ApiCall') continue;
-      const stack = (f.stack ?? []).map(s => ({ url: this.#scripts.get(`${at}:${s.script}`) ?? '', line: s.line, column: s.column, fn: '' })), realm = this.#realms.get(`${at}:${r.realm}`) ?? {};
-      const where = { who: stack[0], stack, frame: realm.frame, url: realm.url, time: r.time / 1e6, mark: [r.process, r.stream, r.sequence], ...(realm.url && !realm.frame && { worker: realm.url }) };
+      if (r.kind !== 'CookieWrite' && r.kind !== 'ApiCall' && r.kind !== 'ScriptCompiled') continue;
+      // Code put into the page by a separate world still belongs to that world, and so does what it makes.
+      const maker = f.parentRealm && this.#realms.get(`${at}:${f.parentRealm}`), outside = maker ? `${worldName(maker)}, inside the page` : this.#outside.get(`${at}:${f.stack?.[0]?.script}`);
+      const stack = (f.stack ?? []).map(s => ({ url: '', ...this.#scripts.get(`${at}:${s.script}`), line: s.line, column: s.column, fn: this.#functions.get(`${at}:${s.script}:${s.line}:${s.column}`) ?? '' })), realm = this.#realms.get(`${at}:${r.realm}`) ?? {};
+      const where = { who: stack[0], stack, frame: realm.frame, url: realm.url, time: r.time / 1e6, mark: [r.process, r.stream, r.sequence], ...(realm.url && !realm.frame && { worker: realm.url }), ...(realm.world !== undefined ? { world: worldName(realm) } : outside && { world: outside }) };
+      if (r.kind === 'ScriptCompiled') {
+        const url = f.url || f.name || '', kind = f.type === 2 ? 'wasm' : f.type === 1 ? 'eval' : /^(blob|data):/.exec(url)?.[1] ?? (url ? 'url' : 'anonymous');
+        const script = this.#keep({ ...where, url, kind, source: f.source ?? '', line: f.line, column: f.column });
+        this.#scripts.set(`${at}:${f.script}`, { url, ...(script !== undefined && { script }) });
+        if (outside) this.#outside.set(`${at}:${f.script}`, outside);
+        continue;
+      }
       if (r.kind === 'ApiCall') {
         // Calls that are only counted say nothing about the visitor; they stay in the recording.
         if (f.count === undefined) continue;
