@@ -104,7 +104,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [ ] Event and worker order | M3 | 7 | C++ | Blink tasks, V8 microtasks, worker messages and input arrive in the recorded order
 - [ ] Repeatable canvas, WebGL and audio | M3 | 4 | C++ | Replay returns the recorded readbacks
 - [ ] Fast-forward replay | M3 | 2 | C++ | Waits are skipped with every clock kept consistent
-- [ ] What-if replay | M3 | 4 | C++, JavaScript | Change one value in a recording and see which outputs change
+- [x] What-if replay | M3 | 4 | C++, JavaScript | what_if changes one answer, or one call of it, in an offline replay and lists what comes out differently: fields the page sends, APIs it asks more or less often, and the line where it first took another way; test checks a claim that was stated first
 - [ ] Checkpoints | M3 | 4 | C++ | Makes stepping backward fast. Snapshots of a page process are not possible on Windows, so going back runs the page again; a second replay kept ready costs a whole browser and is only worth it for pages that take long
 - [ ] Replay to here | M3 | 2 | C++, JavaScript | A button on every recorded call in the C1 page: a window opens with the page run again and standing at that call
 - [ ] Look into variables | M3 | 3 | C++, JavaScript | While a page stands still, its variables open like in DevTools, without running the page's code; agents can too

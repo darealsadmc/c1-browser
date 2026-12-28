@@ -28,6 +28,9 @@ export const plainName = (api) =>
     .replace('.get ', '.')
     .replace(/^window\./, '');
 
+// As events and rules write it: the tape says "Navigator.get language".
+export const spokenName = (api) => api.replace('.get ', '.');
+
 // What a text answer means. Bytes stay bytes.
 export const textOf = (kind, bytes) =>
   kind === ANSWER.latin1 ? bytes.toString('latin1') : kind === ANSWER.bytes ? bytes : bytes.toString('utf16le');

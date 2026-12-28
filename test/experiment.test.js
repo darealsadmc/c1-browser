@@ -10,6 +10,7 @@ import test from 'node:test';
 import { serveMcp } from '../src/mcp.js';
 import { Store } from '../src/store.js';
 import { harness } from '../src/verbs.js';
+import { serve, skip } from './c1-page.js';
 
 // Packs what it reads with a random number, so that only a replay can tell what a reading changes.
 const PAGE = `<!doctype html><title>t</title><link rel=icon href="data:,"><script>
@@ -79,6 +80,28 @@ test('a claim is tested in a replay, and the notebook remembers it', { timeout: 
   assert.deepEqual([entry.state, entry.tests.length], ['refuted', 2]);
   assert.equal(store.all('SELECT count(*) n FROM instances')[0].n, 1, 'the runs of a test are not kept');
   assert.equal(posts, 1, 'no server saw a test');
+});
+
+test('one call can be answered differently, and everything that follows is listed', { skip, timeout: 60000 }, async (t) => {
+  const home = await serve(t, {
+    '/': ['text/html', '<!doctype html><title>t</title><link rel=icon href="data:,"><script src="/s.js"></script>'],
+    '/s.js': ['text/javascript', `
+const seen = [navigator.hardwareConcurrency, navigator.hardwareConcurrency];
+if (seen[1] === 3) few();
+function few() { screen.colorDepth; }
+fetch('/in?salt=' + Math.random(), { method: 'POST', body: JSON.stringify({ first: seen[0], second: seen[1] }) });`],
+  });
+  const store = Store.temporary();
+  t.after(() => store.remove());
+  const { call } = harness(store, { typed: true });
+  const [{ id }] = await call('capture', { url: `${home}/`, headless: true });
+  const got = await call('what_if', { id, api: 'Navigator.hardwareConcurrency', value: '3', call: 2 });
+  assert.equal(got.change.times, 1, JSON.stringify(got));
+  assert.ok(got.changed, JSON.stringify(got));
+  assert.deepEqual(got.changed.items.map((i) => /second$/.test(i.name)), [true], JSON.stringify(got));
+  assert.deepEqual(got.readings.items, [{ api: 'Screen.colorDepth', before: 0, after: 1 }]);
+  assert.deepEqual([got.parted.api, got.parted.place.name], ['Screen.colorDepth', 'few']);
+  await assert.rejects(call('what_if', { id, api: 'Navigator.hardwareConcurrency', value: '3', call: 9 }), /no such call/);
 });
 
 test('a client that asks for it hears how far a long task is', { timeout: 60000 }, async (t) => {

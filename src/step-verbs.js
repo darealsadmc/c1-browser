@@ -1,5 +1,5 @@
 // The verbs for moving through a recorded page: what it asked call by call, and standing at one of those calls in a replay.
-import { plainName } from './answers.js';
+import { plainName, spokenName } from './answers.js';
 import { borrow, placeIn, placeOfMark, replayRun, Stepper, tapesOf } from './stepper.js';
 import { showAnswer } from './tape.js';
 import { fromPage } from './untrusted.js';
@@ -8,7 +8,7 @@ const IDLE = 20 * 60_000; // Nobody is left with a browser that stands still.
 const SHOWN = 200;
 
 const short = (text) => (text.length > SHOWN ? `${text.slice(0, SHOWN)}...` : text);
-const told = ({ tape, api, call }) => ({ page: tape, api, call: call + 1 });
+const told = ({ tape, api, call }) => ({ page: tape, api: spokenName(api), call: call + 1 });
 const spot = ({ url, line, column, fn }) => fromPage('script', { name: fn, url, line, column });
 const runsOf = (tape, api) => tape.apis.get([...tape.apis.keys()].find((n) => plainName(n) === plainName(api)));
 
@@ -70,7 +70,7 @@ export function stepVerbs(store, { str, int, flag, alone, open, run = replayRun 
   const verbs = {
     calls: {
       about:
-        'What a recorded page asked the browser, call by call. Without api: each page and worker with the APIs it asked and how often. With api: every call of it, its answer and the position in the code. go_to_call takes the numbers.',
+        'What a recorded page asked the browser, call by call. Without api: each page and worker with the APIs it asked and how often. With api: rows of calls that got the same answer, with the position in the code of the first of them. go_to_call takes the numbers.',
       args: ['id', 'api', 'page'],
       need: ['id'],
       props: {
@@ -85,7 +85,7 @@ export function stepVerbs(store, { str, int, flag, alone, open, run = replayRun 
         if (!api) {
           return {
             pages: pages.map(({ tape, page: n }) => {
-              const asked = [...tape.apis].map(([name, runs]) => ({ api: name, calls: runs.reduce((sum, r) => sum + r.count, 0) }));
+              const asked = [...tape.apis].map(([name, runs]) => ({ api: spokenName(name), calls: runs.reduce((sum, r) => sum + r.count, 0) }));
               return { page: n, worker: tape.worker, url: tape.url, total: asked.length, apis: asked.sort((a, b) => b.calls - a.calls).slice(0, limit) };
             }),
           };

@@ -168,13 +168,14 @@ const [TYPE, URL_FIELD, VALUE] = [2, 5, 8];
 const TAPE = 62;
 const MAGIC = Buffer.from([0x43, 0x31, 0x52, 0x45, 0x43, 0, 0, 1]);
 
-// The tape file: a recording with nothing but Tape records. `change(run, realm)` may return another run, to see what
-// follows from it.
+// The tape file: a recording with nothing but Tape records. `change(run, realm)` may return another run, or
+// several for its parts, to see what follows from it.
 export function makeTapes(realms, change = (run) => run) {
   const out = [MAGIC];
   for (const realm of realms) {
     const packed = new AnswerWriter();
-    for (const runs of realm.apis.values()) for (const run of runs) packed.add({ ...change(run, realm), real: false });
+    for (const runs of realm.apis.values()) for (const run of runs)
+      for (const part of [change(run, realm)].flat()) packed.add({ ...part, real: false });
     const fields = [
       field(TYPE, LATIN1, Buffer.from(realm.worker ? 'worker' : 'page')),
       field(URL_FIELD, LATIN1, Buffer.from(realm.url, 'latin1')),

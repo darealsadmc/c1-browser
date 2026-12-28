@@ -1,6 +1,6 @@
 // The notebook. What a model writes is a suggestion until a test in a replay supports it or a person confirms it; the note says which.
 import { evidenceOf } from './evidence.js';
-import { experiment, EXPECT } from './experiment.js';
+import { experiment, EXPECT, whatIf } from './experiment.js';
 import * as unsaved from './opened-answers.js';
 import { fromPage, render } from './untrusted.js';
 
@@ -90,16 +90,29 @@ export function noteVerbs(store, { str, int, flag, open, byModel, alone, row, se
     store.update('notes', id, { tests: JSON.stringify(tests), state, updated: now() });
   }
 
+  const changeOne = {
+    id: int('Instance id of a capture made with C1'),
+    api: str('What to change, as events name it, such as Navigator.userAgent'),
+    value: str('What the page is told instead'),
+    call: int('Only this call of it, by its number from calls; default is every call'),
+    page: int('Only in this page or worker, by its number from calls'),
+  };
   return {
+    what_if: {
+      about:
+        'Change one answer of the browser in an offline replay and list everything that comes out differently: fields the page sends, APIs it asks more or less often, and the place in the code where it first took another way. For finding out what an answer decides; use test to check a claim.',
+      args: ['id', 'api', 'value', 'call'],
+      need: ['id', 'api', 'value'],
+      props: changeOne,
+      run: ({ id, ...o }, step) => alone(() => whatIf(store, sessionOf(id).id, o, { step })),
+    },
     test: {
       about:
         'Test a claim: replay a recorded page offline with one answer of the browser changed, next to a replay with nothing changed. Say first what you expect. Example: api Navigator.hardwareConcurrency, value 3, expect changes, where payload. The answer is pass, fail or undecided. With note, the result is kept with that entry of the notebook.',
       args: ['id', 'api', 'value', 'expect', 'where'],
       need: ['id', 'api', 'value', 'expect'],
       props: {
-        id: int('Instance id of a capture made with C1'),
-        api: str('What to change, as events name it, such as Navigator.userAgent'),
-        value: str('What the page is told instead'),
+        ...changeOne,
         expect: {
           type: 'string',
           enum: EXPECT,

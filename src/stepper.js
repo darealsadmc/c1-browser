@@ -1,7 +1,7 @@
 // Stands at any recorded call of a page, in a replay: the variables there, the next call, the one before. docs/STEPPING.md is the contract
 // with the engine. A replay computes the same every time, so going back is running again to an earlier place.
 import fs from 'node:fs';
-import { plainName } from './answers.js';
+import { plainName, spokenName } from './answers.js';
 import { capture } from './capture.js';
 import { channel, readRights } from './channel.js';
 import { importRecording } from './import.js';
@@ -135,7 +135,7 @@ export class Stepper {
     this.#visible = visible;
     this.#session = new Session();
     this.#gone = false;
-    const run = await this.#begin({ stop: [{ name: place.api, ...place }], visible });
+    const run = await this.#begin({ stop: [{ name: spokenName(place.api), ...place }], visible });
     this.#run = run;
     run.closed.then(() => {
       if (this.#run === run) this.#gone = true;
