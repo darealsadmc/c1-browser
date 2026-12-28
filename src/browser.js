@@ -19,6 +19,9 @@ export function findBrave() {
 const freePort = () => new Promise((ok, no) => { const s = net.createServer().once('error', no).listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)); }); });
 
 // C1 records every session for its sidebar unless told not to. A browser driven from here records what was asked for, or nothing.
+// Windows that tests open must not get in the way of whoever works on this computer. They still draw as if they could be seen.
+const outOfSight = () => (process.env.NODE_TEST_CONTEXT ? ['--window-position=-32000,-32000', '--disable-features=CalculateNativeWinOcclusion'] : []);
+
 const quietly = (wanted, args) => (wanted.some(Boolean) || args.some(a => a.startsWith('--c1-')) ? [] : ['--c1-no-record']);
 
 // A browser with no debugging interface at all: nothing can steer it, and there is nothing for a page to notice. All that is known comes
@@ -59,7 +62,8 @@ export async function launch({ headless = false, args = [], shields = false, rec
   const proc = spawn(findBrave(), [
     `--user-data-dir=${dir}`, `--remote-debugging-port=${port}`, '--no-first-run', '--no-default-browser-check',
     '--disable-background-networking', '--disable-component-update', '--disable-sync',
-    ...(headless ? ['--headless=new'] : []), ...(record ? [`--c1-record=${record}`] : []), ...quietly([record], args), ...args, 'about:blank',
+    ...(headless ? ['--headless=new'] : []), ...(record ? [`--c1-record=${record}`] : []), ...quietly([record], args), ...(headless ? [] : outOfSight()), ...args,
+    ...(person ? [] : ['about:blank']), // A person gets the ordinary start page.
   ], { stdio: 'ignore' });
   let spawnError;
   proc.on('error', e => { spawnError = e; });

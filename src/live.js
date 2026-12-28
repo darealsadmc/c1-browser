@@ -214,7 +214,9 @@ export async function live(url, { headless = false, shields = true, every = 1000
     await cdp.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
     if (url) {
       // An address given to createTarget is asked for before anybody listens, so the page is opened empty and sent there.
+      const { targetInfos: before } = await cdp.send('Target.getTargets');
       const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
+      for (const t of before) if (t.type === 'page') cdp.send('Target.closeTarget', { targetId: t.targetId }).catch(() => {}); // The empty start page
       const s = await Promise.race([new Promise(r => { if (ready.has(targetId)) r(ready.get(targetId)); else opened.set(targetId, r); }), sleep(10000).then(() => { throw new Error('the page did not open'); })]);
       cdp.send('Page.navigate', { url }, s).then(r => { if (r.errorText) problem('the page did not load', r.errorText); }, e => problem('the page did not load', e));
     }
