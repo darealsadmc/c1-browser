@@ -48,7 +48,7 @@ Surroundings& Around() {
 
 Answer Text(std::string text) { return base::MakeRefCounted<base::RefCountedString>(std::move(text)); }
 
-Answer State() {
+std::string StateText() {
   base::DictValue state;
   base::ListValue parts;
   const Recording* recording = Recording::Get();
@@ -63,8 +63,9 @@ Answer State() {
   state.Set("front", Around().front.Run());
   state.Set("rules", Rules::Get().json());
   state.Set("agents", Agents::Get().State());
-  return Text(base::WriteJson(state).value_or("{}"));
+  return base::WriteJson(state).value_or("{}");
 }
+Answer State() { return Text(StateText()); }
 
 // Null makes the request fail, which the page shows as an error.
 Answer ReadPart(base::FilePath path, uint64_t offset, uint64_t size) {
@@ -168,6 +169,19 @@ Interface::Interface(content::WebUI* web_ui) : content::WebUIController(web_ui) 
 }
 
 Interface::~Interface() = default;
+
+std::optional<std::string> OrderOfAgent(const std::string& order) {
+  if (order == "state") {
+    Rules::Get().SomebodyIsLooking();
+  } else if (order == "keep") {
+    if (Recording* recording = Recording::Get()) recording->Keep();
+  } else {
+    const size_t slash = order.find('/');
+    const std::string name = order.substr(0, slash);
+    if (slash == order.npos || (name != "rules" && name != "continue") || !Obey(nullptr, name, order.substr(slash + 1))) return std::nullopt;
+  }
+  return StateText();
+}
 
 void RegisterInterface(Surroundings surroundings) {
   Around() = std::move(surroundings);

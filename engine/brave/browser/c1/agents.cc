@@ -19,6 +19,7 @@
 #include "base/task/sequenced_task_runner.h"
 #include "base/task/single_thread_task_runner.h"
 #include "base/task/thread_pool.h"
+#include "brave/browser/c1/interface.h"
 #include "chrome/common/chrome_paths.h"
 #include "content/public/browser/devtools_agent_host.h"
 #include "content/public/browser/devtools_agent_host_client.h"
@@ -50,9 +51,24 @@ class Agents::Session : public content::DevToolsAgentHostClient {
     browser_->AttachClient(this);
   }
   ~Session() override { browser_->DetachClient(this); }
-  void Handle(const std::string& message) { browser_->DispatchProtocolMessage(this, base::as_byte_span(message)); }
+  void Handle(const std::string& message) {
+    if (message.find("\"C1.order\"") == message.npos || !Order(message)) browser_->DispatchProtocolMessage(this, base::as_byte_span(message));
+  }
 
  private:
+  // {"id": 1, "method": "C1.order", "params": {"order": "state"}}. The one word that Chromium does not know. False when it is something else.
+  bool Order(const std::string& message) {
+    const std::optional<base::DictValue> all = base::JSONReader::ReadDict(message, base::JSON_PARSE_RFC);
+    const std::string* method = all ? all->FindString("method") : nullptr;
+    if (!method || *method != "C1.order") return false;
+    const std::string* order = all->FindStringByDottedPath("params.order");
+    const std::optional<std::string> state = order ? OrderOfAgent(*order) : std::nullopt;
+    base::DictValue answer = base::DictValue().Set("id", all->FindInt("id").value_or(0));
+    if (state) answer.Set("result", base::DictValue().Set("state", *state));
+    else answer.Set("error", base::DictValue().Set("message", "C1 does not take this order"));
+    peer_->Send(base::WriteJson(answer).value_or("{}"));
+    return true;
+  }
   void DispatchProtocolMessage(content::DevToolsAgentHost* host, base::span<const uint8_t> message) override {
     peer_->Send(std::string(base::as_string_view(message)));
   }

@@ -1,6 +1,7 @@
 #ifndef BRAVE_BROWSER_C1_INTERFACE_H_
 #define BRAVE_BROWSER_C1_INTERFACE_H_
 
+#include <optional>
 #include <string>
 
 #include "base/functional/callback.h"
@@ -31,13 +32,17 @@ class Interface : public content::WebUIController {
 struct Surroundings {
   // The DevTools frame token of the page in the tab in front, "private" when it is not recorded, or nothing.
   base::RepeatingCallback<std::string()> front;
-  // The rules changed.
+  // The rules changed. The profile is null when an agent changed them.
   base::RepeatingCallback<void(content::BrowserContext*)> rules_changed;
   // Shows a notification of the system.
   base::RepeatingCallback<void(content::BrowserContext*, const std::string& text)> notify;
 };
 // Call once, before the first page opens.
 void RegisterInterface(Surroundings surroundings);
+
+// What an agent may ask of C1 itself: "state", "keep", "rules/<json>" and "continue/<process>", as the C1 page asks for them. Gives the state as
+// JSON, or nothing when the order is refused. An agent cannot change what agents may do.
+std::optional<std::string> OrderOfAgent(const std::string& order);
 
 }  // namespace c1
 
