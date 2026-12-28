@@ -1,0 +1,263 @@
+#include "answer_tape.h"
+#include "answers.h"
+#include "tapes.h"
+
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <iterator>
+#include <memory>
+#include <new>
+
+#define CHECK(x) do { if (!(x)) { std::printf("FAILED line %d: %s\n", __LINE__, #x); std::exit(1); } } while (0)
+using namespace c1;
+
+static_assert(Answered("Performance", "now") && Answered("Navigator", "get userAgent") && Answered("Document", "get cookie") && Answered("DOMRectReadOnly", "get top"));
+static_assert(!Answered("Document", "set cookie") && !Answered("", "AudioContext") && !Answered("AudioContext", "AudioContext") && !Answered("Document", "createElement") && !Answered("Window", "get localStorage"));
+static_assert(FilledArgument("Crypto.getRandomValues") == 0 && FilledArgument("WebGL2RenderingContext.readPixels") == 6 && FilledArgument("AnalyserNode.getByteFrequencyData") == 0 && FilledArgument("Crypto.randomUUID") == -1);
+static_assert(WithoutNonce("https://a.b/c?d#e") == "https://a.b/c" && WithoutNonce("blob:https://a.b/123-4") == "blob:https://a.b" && WithoutNonce("about:blank") == "about:blank");
+
+// Collects what a log writes. `long_texts` are put in front, as src/tape.js does when it makes a tape.
+struct Sink : AnswerSink {
+  void Entries(std::span<const uint8_t> packed) override { bytes.insert(bytes.end(), packed.begin(), packed.end()); records++; }
+  void Text(uint64_t, AnswerKind, std::string_view) override { texts++; }
+  std::vector<uint8_t> bytes;
+  int records = 0, texts = 0;
+};
+Answer Number(double n) { return {AnswerKind::kNumber, n, {}}; }
+Answer Text(std::string s) { return {AnswerKind::kLatin1, 0, std::move(s)}; }
+
+struct Page {
+  Sink sink;
+  Allowance allowance;
+  AnswerLog log{sink, allowance};
+  void Call(std::string_view api, Answer a, std::optional<StackFrame> place = {}, bool real = false) {
+    log.Add(HashText(api), std::move(a), real, 1, [&] { return api; }, [&] { return place; });
+  }
+};
+auto At(uint32_t script, uint32_t line) { return [=] { return std::optional<StackFrame>({script, line, 1}); }; }
+double Next(AnswerTape& tape, std::string_view api, uint32_t script, uint32_t line, Match match = Match::kSame) {
+  const auto found = tape.Next(api, At(script, line));
+  if (found.match != match) std::printf("%d instead of %d\n", static_cast<int>(found.match), static_cast<int>(match));
+  CHECK(found.match == match);
+  return found.run ? AnswerTape::NumberOf(*found.run) : -1;
+}
+
+void Numbers() {
+  Packer p;
+  const double all[] = {0, -0.0, 1, -1, 0.5, 2147483647, -2147483648.0, 2147483648.0, 1798484265288.0, 1e300, INFINITY, -INFINITY};
+  for (double v : all) p.Number(v);
+  p.Number(NAN);
+  Unpacker in(p.out());
+  for (double v : all) {
+    const auto kind = static_cast<AnswerKind>(in.Byte());
+    const double back = kind == AnswerKind::kInteger ? in.Integer() : in.Double();
+    CHECK(back == v && std::signbit(back) == std::signbit(v));
+  }
+  CHECK(static_cast<AnswerKind>(in.Byte()) == AnswerKind::kNumber && std::isnan(in.Double()) && in.done() && in.ok());
+  for (uint64_t v : {uint64_t{0}, uint64_t{127}, uint64_t{128}, ~uint64_t{0}}) { Packer q; q.Varint(v); CHECK(Unpacker(q.out()).Varint() == v); }
+}
+
+void InOrder() {
+  Page page;
+  // A loop that waits for a clock: 100,000 calls, 10 different answers.
+  for (int i = 0; i < 100000; i++) page.Call("Performance.now", Number(i / 10000 * 0.1), StackFrame{7, 3, 1});
+  page.Call("Navigator.get userAgent", Text("Mozilla"), StackFrame{7, 4, 1});
+  page.log.Flush();
+  page.Call("Navigator.get userAgent", Text("Mozilla"), StackFrame{7, 5, 1});
+  page.Call("Screen.get width", Number(1920));
+  page.Call("Navigator.get gpu", {AnswerKind::kObject, 0, {}});
+  page.log.Flush();
+  CHECK(page.sink.records == 2 && page.sink.bytes.size() < 400);
+
+  AnswerTape tape;
+  CHECK(tape.Load(page.sink.bytes));
+  for (int i = 0; i < 100000; i++) CHECK(Next(tape, "Performance.now", 9, 3) == i / 10000 * 0.1);
+  Next(tape, "Performance.now", 9, 3, Match::kNoneLeft);
+  for (uint32_t line : {4u, 5u}) {
+    const auto found = tape.Next("Navigator.get userAgent", At(9, line));
+    CHECK(found.match == Match::kSame && found.run->kind == AnswerKind::kLatin1 && tape.TextOf(*found.run) == "Mozilla");
+  }
+  CHECK(Next(tape, "Screen.get width", 9, 9) == 1920);  // No line was recorded, so none is asked for.
+  CHECK(tape.Next("Navigator.get gpu", At(9, 9)).run->kind == AnswerKind::kObject);
+  CHECK(tape.Next("Navigator.get onLine", At(9, 9)).match == Match::kNeverCalled);
+}
+
+void OtherWay() {
+  Page page;
+  for (uint32_t line = 1; line <= 5; line++) page.Call("Date.now", Number(line * 100), StackFrame{7, line, 1});
+  page.log.Flush();
+  AnswerTape tape;
+  CHECK(tape.Load(page.sink.bytes));
+  CHECK(Next(tape, "Date.now", 20, 1) == 100);
+  CHECK(Next(tape, "Date.now", 20, 77, Match::kOtherPlace) == 200);  // Nothing was used up.
+  CHECK(Next(tape, "Date.now", 21, 2, Match::kOtherPlace) == 200);   // The same line of another script
+  CHECK(Next(tape, "Date.now", 20, 4, Match::kOutOfOrder) == 400);   // Two timers went off the other way round.
+  CHECK(Next(tape, "Date.now", 20, 2) == 200 && Next(tape, "Date.now", 20, 3) == 300 && Next(tape, "Date.now", 20, 5) == 500);
+  Next(tape, "Date.now", 20, 5, Match::kNoneLeft);
+
+  // Lines that never come again must not use up the window for ever.
+  Page many;
+  for (uint32_t line = 1; line <= 2000; line++) many.Call("Date.now", Number(line), StackFrame{1, line, 1});
+  many.log.Flush();
+  AnswerTape far;
+  CHECK(far.Load(many.sink.bytes));
+  int misses = 0;
+  while (far.Next("Date.now", At(1, 1000)).match == Match::kOtherPlace) CHECK(++misses < 2000);
+  CHECK(misses == 1000 - 1 - static_cast<int>(AnswerTape::kLookAhead));
+}
+
+// Lost records and damaged tapes.
+void Holes() {
+  Page page;
+  page.Call("Date.now", Number(1));
+  page.log.Flush();
+  const size_t first = page.sink.bytes.size();
+  page.Call("Date.now", Number(2));
+  page.log.Flush();
+  const size_t second = page.sink.bytes.size();
+  page.Call("Date.now", Number(3));
+  page.log.Flush();
+  std::vector<uint8_t> lost(page.sink.bytes);
+  lost.erase(lost.begin() + static_cast<ptrdiff_t>(first), lost.begin() + static_cast<ptrdiff_t>(second));
+  AnswerTape tape;
+  CHECK(tape.Load(lost));
+  CHECK(Next(tape, "Date.now", 1, 1) == 1);
+  Next(tape, "Date.now", 1, 1, Match::kNotKept);
+  CHECK(Next(tape, "Date.now", 1, 1) == 3);
+
+  Page mixed;
+  mixed.Call("A.b", Text("some text"), StackFrame{1, 2, 3});
+  mixed.Call("A.c", Number(0.25));
+  mixed.Call("A.d", Text("some text"));
+  mixed.log.Flush();
+  int whole = 0;
+  for (size_t n = 0; n <= mixed.sink.bytes.size(); n++) { std::vector<uint8_t> cut(mixed.sink.bytes.begin(), mixed.sink.bytes.begin() + static_cast<ptrdiff_t>(n)); AnswerTape t; whole += t.Load(cut); }
+  CHECK(whole >= 1 && whole < 9);  // Only cuts between entries are whole.
+  for (size_t i = 0; i < mixed.sink.bytes.size(); i++) for (int v = 0; v < 256; v++) {
+    std::vector<uint8_t> bad(mixed.sink.bytes);
+    bad[i] = static_cast<uint8_t>(v);
+    AnswerTape t;
+    t.Load(bad);
+    for (const char* api : {"A.b", "A.c", "A.d"}) {
+      const auto found = t.Next(api, At(1, 2));
+      if (found.run && HasText(found.run->kind)) CHECK(t.TextOf(*found.run).size() <= bad.size());
+    }
+  }
+}
+
+void Limits() {
+  Page page;
+  page.Call("HTMLCanvasElement.toDataURL", Text(std::string(100000, 'x')));
+  page.Call("HTMLCanvasElement.toDataURL", Text("short"));
+  page.Call("HTMLCanvasElement.toDataURL", Text(std::string(100000, 'x')));
+  CHECK(page.sink.texts == 1);  // The same picture again costs nothing.
+  for (int i = 0; i < 100; i++) page.Call("HTMLCanvasElement.toDataURL", Text(std::string(200000, static_cast<char>('A' + i % 50)) + std::to_string(i)));
+  CHECK(page.sink.texts > 30 && page.sink.texts < 45);  // 8 MB, then the rest is only counted.
+  Allowance a;
+  CHECK(a.Afford(8 << 20, 0) && !a.Afford(1, 0) && a.Afford(4 << 20, 500'000'000) && !a.Afford(1 << 20, 500'000'000));
+}
+
+// What a real recorder would write; src/tape.js turns it into the tape that is read below.
+std::vector<uint8_t> Sample() {
+  constexpr uint64_t kCapacity = 1 << 20;
+  std::unique_ptr<uint8_t, void (*)(uint8_t*)> memory(static_cast<uint8_t*>(::operator new(sizeof(RingHeader) + kCapacity, std::align_val_t{64})), [](uint8_t* p) { ::operator delete(p, std::align_val_t{64}); });
+  std::memset(memory.get(), 0, sizeof(RingHeader) + kCapacity);
+  RingReader reader(memory.get(), kCapacity);
+  StreamWriter writer(RingWriter(memory.get(), kCapacity), 1);
+  struct Recorder : AnswerSink {
+    Recorder(StreamWriter& w, uint32_t realm, std::string url) : w(w), realm(realm), url(std::move(url)) {}
+    void Entries(std::span<const uint8_t> packed) override {
+      auto r = w.Begin(Kind::kAnswers, realm, 10);
+      if (!url.empty()) r.Latin1(Id::kUrl, std::exchange(url, {}));
+      r.Bytes(Id::kValue, packed).Commit();
+    }
+    void Text(uint64_t number, AnswerKind kind, std::string_view text) override {
+      w.Begin(Kind::kAnswerText, realm, 10).U64(Id::kObject, number).U64(Id::kType, static_cast<uint64_t>(kind)).Bytes(Id::kValue, {reinterpret_cast<const uint8_t*>(text.data()), text.size()}).Commit();
+    }
+    StreamWriter& w;
+    uint32_t realm;
+    std::string url;
+  };
+  writer.Begin(Kind::kStreamBegin, 0, 1).U64(Id::kVersion, kFormatVersion).Latin1(Id::kType, "page").Commit();
+  writer.Begin(Kind::kRealmBegin, 1, 2).Latin1(Id::kUrl, "about:blank").Commit();
+  Recorder one(writer, 1, "https://t.example/?n=1"), two(writer, 2, "https://t.example/frame");
+  Allowance room;
+  AnswerLog main(one, room), frame(two, room);
+  auto call = [](AnswerLog& log, std::string_view api, Answer a, uint32_t line) {
+    log.Add(HashText(api), std::move(a), false, 1, [&] { return api; }, [&] { return std::optional<StackFrame>({7, line, 5}); });
+  };
+  for (int i = 0; i < 9; i++) call(main, "Performance.now", Number(i / 3 + 0.5), 1);
+  call(main, "HTMLCanvasElement.toDataURL", Text("data:" + std::string(5000, 'p')), 2);
+  call(main, "Crypto.getRandomValues", {AnswerKind::kBytes, 0, std::string("\0\1\xFF\x80", 4)}, 3);
+  call(main, "Document.get referrer", {AnswerKind::kUtf16, 0, std::string("\x2D\x4E", 2)}, 4);
+  main.Flush();
+  call(frame, "Performance.now", Number(-3), 1);
+  call(frame, "Navigator.get webdriver", {AnswerKind::kFalse, 0, {}}, 2);
+  frame.Flush();
+  call(main, "HTMLCanvasElement.toDataURL", Text("data:" + std::string(5000, 'p')), 5);
+  main.Flush();
+  writer.Begin(Kind::kStreamEnd, 0, 20).Commit();
+  std::vector<uint8_t> file(std::begin(kFileMagic), std::end(kFileMagic)), record;
+  uint32_t kind;
+  while (reader.Read(kind, record) == ReadResult::kRecord) AppendToFile(file, 42, kind, record);
+  return file;
+}
+
+std::vector<uint8_t> ReadFile(const std::string& name) {
+  std::ifstream in(name, std::ios::binary);
+  return {std::istreambuf_iterator<char>(in), {}};
+}
+
+void FromTools(const std::string& file) {
+  Tapes tapes;
+  CHECK(tapes.Load(ReadFile(file)) && tapes.size() == 2);
+  CHECK(!tapes.Take(true, "https://t.example/?n=1"));  // That was a page and not a worker.
+  const auto page = tapes.Take(false, "https://t.example/?n=2"), frame = tapes.Take(false, "https://t.example/frame");
+  CHECK(page && page->similar && page->number == 1 && frame && !frame->similar && frame->number == 2);
+  CHECK(!tapes.Take(false, "https://t.example/frame"));
+  AnswerTape tape;
+  CHECK(tape.Load(page->answers));
+  for (int i = 0; i < 9; i++) {
+    const auto found = tape.Next("Performance.now", [] { return std::optional<StackFrame>({3, 1, 5}); });
+    CHECK(found.match == Match::kSame && AnswerTape::NumberOf(*found.run) == i / 3 + 0.5);
+  }
+  auto picture = tape.Next("HTMLCanvasElement.toDataURL", [] { return std::optional<StackFrame>({3, 2, 5}); });
+  CHECK(picture.match == Match::kSame && tape.TextOf(*picture.run) == "data:" + std::string(5000, 'p'));
+  picture = tape.Next("HTMLCanvasElement.toDataURL", [] { return std::optional<StackFrame>({3, 5, 5}); });
+  CHECK(picture.match == Match::kSame && picture.run->size == 5005);
+  const auto random = tape.Next("Crypto.getRandomValues", [] { return std::optional<StackFrame>({3, 3, 5}); });
+  CHECK(random.run->kind == AnswerKind::kBytes && tape.TextOf(*random.run) == std::string_view("\0\1\xFF\x80", 4));
+  std::vector<uint8_t> cut = ReadFile(file);
+  cut.pop_back();
+  CHECK(!Tapes().Load(cut));
+}
+
+void Cost() {
+  Page page;
+  constexpr int kCalls = 5'000'000;
+  const auto begin = std::chrono::steady_clock::now();
+  for (int i = 0; i < kCalls; i++) page.Call("Performance.now", Number(i >> 10));
+  const double same = std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - begin).count() / kCalls;
+  const auto again = std::chrono::steady_clock::now();
+  for (int i = 0; i < kCalls; i++) page.Call("Date.now", Number(i));
+  const double other = std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - again).count() / kCalls;
+  std::printf("answers: %.0f ns for a call with the same answer, %.0f ns and %.1f bytes for a new one (without asking V8 for the line)\n", same, other, static_cast<double>(page.sink.bytes.size()) / kCalls);
+}
+
+int main(int argc, char** argv) {
+  Numbers();
+  InOrder();
+  OtherWay();
+  Holes();
+  Limits();
+  if (argc > 1) {
+    const std::string folder(argv[1]);
+    const auto sample = Sample();
+    std::ofstream(folder + "/answers.c1rec", std::ios::binary).write(reinterpret_cast<const char*>(sample.data()), static_cast<std::streamsize>(sample.size()));
+    FromTools(folder + "/tape.c1rec");
+  }
+  Cost();
+  std::puts("answers: all passed");
+}

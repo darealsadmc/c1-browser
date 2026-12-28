@@ -35,6 +35,8 @@ enum class Kind : uint32_t {
   kClockRead = 10, kRandomRead = 11, kHostRead = 12, kTaskBegin = 13, kTaskEnd = 14, kMessageSend = 15, kMessageReceive = 16, kTaskSchedule = 17,
   kScriptCompiled = 20, kCookieWrite = 21, kCookieRead = 22, kScriptSeen = 23, kApiCall = 24, kFunctionSeen = 25, kApiAnswer = 26, kRequestStart = 27, kCookieOutcome = 28,
   kNetworkRequest = 40, kNetworkResponse = 41, kNetworkData = 42, kNetworkEnd = 43, kPartBegin = 44, kCause = 45, kRun = 46, kSocketData = 47, kPeerData = 48, kWasmCall = 49, kPause = 50,
+  // For replay, see docs/REPLAY.md. A Tape is only written by our tools.
+  kAnswers = 60, kAnswerText = 61, kTape = 62, kDivergence = 63, kTurns = 64,
   kPropertyLoad = 30, kPropertyStore = 31, kCall = 32, kBranch = 33, kCoverage = 34,
 };
 enum class Id : uint8_t {
@@ -168,7 +170,7 @@ inline bool ParseRecord(std::span<const uint8_t> record, Envelope& envelope, std
 
 inline bool AboutNetwork(Kind kind) { return (kind >= Kind::kNetworkRequest && kind <= Kind::kNetworkEnd) || kind == Kind::kSocketData; }
 // Stream 0 belongs to the browser process: only it can know that a page process is gone, what the ring lost, and what became of a cookie.
-inline bool PageMayWrite(Kind kind, const Envelope& e) { return e.stream != 0 && kind != Kind::kRingEnd && kind != Kind::kCookieOutcome && kind != Kind::kPartBegin && !AboutNetwork(kind); }
+inline bool PageMayWrite(Kind kind, const Envelope& e) { return e.stream != 0 && kind != Kind::kRingEnd && kind != Kind::kCookieOutcome && kind != Kind::kPartBegin && kind != Kind::kTape && !AboutNetwork(kind); }
 // The network service has a ring of its own and may say nothing about pages. A page process may not claim what the network did.
 inline constexpr uint32_t kNetworkProcess = 0xFFFFFFFF;
 inline bool NetworkMayWrite(Kind kind, const Envelope& e) { return e.stream == 1 && AboutNetwork(kind); }
