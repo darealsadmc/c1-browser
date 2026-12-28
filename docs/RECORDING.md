@@ -31,11 +31,11 @@ What the C++ hooks write and every tool reads. Defined in `engine/record_format.
 | Group | Kinds |
 |---|---|
 | Structure | StreamBegin, StreamEnd, RealmBegin, RealmEnd, BlobPart, RingEnd (written by the browser process: the page process is gone, and this many records were lost) |
-| Replay inputs | ClockRead, RandomRead, HostRead, TaskBegin, TaskEnd, MessageSend, MessageReceive |
-| Cause | TaskSchedule, joined to TaskBegin by an edge number |
-| Evidence | ScriptCompiled, ScriptSeen (the address of a script on a stack that was not recorded itself), FunctionSeen (the function around a position, the first time it is on a stack; `Offset` and `End` are where it starts and ends in the script's text, absent for code outside a function), CookieWrite, CookieRead, ApiCall, ApiAnswer (what a promise from an ApiCall became; both have the same `Edge`), RequestStart (who asked for something from the network: `Name` is the DevTools request id, `Stack` is empty when the HTML or the browser asked; a redirect is not a new start. Without a `Name` the browser process makes the request, for a new document or a worker's script; `Frame` says for which frame), CookieOutcome (written by the browser process: whether a cookie was stored, and the rule that refused it) |
+| Replay inputs | ClockRead, RandomRead, HostRead, MessageSend, MessageReceive |
+| Cause | Cause, Run (see below). TaskSchedule, TaskBegin and TaskEnd are reserved for replay and not written |
+| Evidence | ScriptCompiled, ScriptSeen (the address of a script on a stack that was not recorded itself), FunctionSeen (the function around a position, the first time it is on a stack; `Offset` and `End` are where it starts and ends in the script's text, absent for code outside a function), CookieWrite, CookieRead, WasmCall (see below), ApiCall, ApiAnswer (what a promise from an ApiCall became; both have the same `Edge`), RequestStart (who asked for something from the network: `Name` is the DevTools request id, `Stack` is empty when the HTML or the browser asked; a redirect is not a new start. Without a `Name` the browser process makes the request, for a new document or a worker's script; `Frame` says for which frame), CookieOutcome (written by the browser process: whether a cookie was stored, and the rule that refused it) |
 | V8 trace | PropertyLoad, PropertyStore, Call, Branch, Coverage |
-| Network | NetworkRequest, NetworkResponse, NetworkData, NetworkEnd (written by the network service, see below) |
+| Network | NetworkRequest, NetworkResponse, NetworkData, SocketData, NetworkEnd (written by the network service, see below) |
 | File | PartBegin (written by the browser process: what the date was at this moment of the recorder's clock) |
 
 ## Cookie writes
@@ -73,11 +73,42 @@ The network service decides. It reports to the browser process, where a hook in 
 - `NetworkData` holds up to 32 KB of a body and its `Offset`. `Flags` 1 marks what the page sent. `NetworkEnd` has the error number, and in `Total` and `Count` the sizes received and sent, so a missing piece is always noticed.
 - `Encoding` is set when the page process does the unpacking. The bytes are recorded packed, and `src/wire.js` unpacks them.
 - The recorder never waits. Whatever does not fit in the ring is counted as lost.
-- Not covered: WebSocket frames, and uploads from files or streams.
+- An upload with files or streams in it is not in memory when the request starts. It is recorded while it is read to be sent. When a redirect or a retry sends it again, it is recorded once.
+- A WebSocket is one request that stays open. `SocketData` holds a piece of a message: `Type` is the opcode (1 text, 2 binary, 0 more of the message before), `Flags` 1 means the page sent it and 2 that the message ends here, and `Offset` counts each direction by itself. Its `NetworkEnd` has the close code in `Flags` and the reason in `Reason`. The network service does not know the DevTools number of a socket, so it is joined to the script that opened it by process, address and time.
+- WebTransport is recorded like a WebSocket. Its `NetworkRequest` has `Method` "WebTransport"; `Channel` in `SocketData` is the stream, and a piece without one is a datagram. The network service does not know which page opened it, so it is joined by address and time.
+- Requests of private, guest and Tor windows are not recorded, and neither are those the browser makes for itself outside a profile: inside the network service both look the same. A request is only written when it was let in at its start. `--c1-record-private` records them too.
+
+## WebRTC
+
+A page process writes `PeerData`, because outside of it everything is encrypted.
+
+- `Channel` tells data channels and connections apart, unique inside a process. `Name` is the label of a data channel.
+- `Type`: 1 text, 2 binary, 3 a connection description, 4 an address candidate. `Flags` 1 means it is this side's own.
+- `Value` holds at most 64 KB of a message; `Total` is its real size.
+- `src/peers.js` makes one conversation per channel, and one per connection for how it was set up.
+- Not covered: picture and sound.
+
+## Causes
+
+Why did this code run? `engine/causes.h` keeps the numbers, `recorder.cc` fills them in, `src/cause.js` reads them.
+
+- A `Cause` record describes one reason and gives it a number (`Task`), unique inside its stream. Every other record made by running code carries the number of its reason in `Cause`, and so does a `Cause` itself, which makes the chain: click, timer, message, request.
+- `Type`: 1 something that was asked for and done later (`Name` is `setTimeout`, `requestAnimationFrame`, `PendingScript`..., `Stack` is who asked, `Value` how many milliseconds a timer was set for), 2 an event, 3 a function the browser called back, 4 a promise the browser kept (`Name` is the API), 5 a message (`Edge` is its number; the reasons of the sender go on from there), 6 several promises kept at once, so that which one mattered is not known, 7 a script that ran for the first time (`Script`).
+- The same reason in the same place, brought about by the same thing, is written once and keeps its number. A timer that sets itself again is the same reason, not a longer chain, so `Value` is that of the first time.
+- Events and callbacks only count when the browser started them. When a script runs already, its stack tells who did.
+- Memory is limited: after 50000 reasons in one thread old ones are forgotten and get new numbers, and at most 20000 waiting tasks and promises are remembered.
+- A `Run` says that the browser started a function or script: where it is (`Script`, `Line`, `Column`, `Name`), how often since the last such record (`Count`) and how many nanoseconds that took (`Total`). `Type` 1 is a script's first run. The first run is written at once, the rest about once a second; when a page process is killed, its last second is missing.
+- The first script of a worker has no `Cause`; `src/cause.js` joins it to the `RequestStart` of the page by its address.
+- After an `await` the reason is what let the code go on. Promises of the page's own in between are not listed.
 
 ## Recording into a folder
 
 `--c1-record-folder=FOLDER` records into parts named `c1-<start>-<number>.c1rec`, 128 MB each (`--c1-record-part-mb`). When all of them are over 4096 MB (`--c1-record-keep-mb`), the oldest are removed; other files in the folder are never touched. A part never ends inside a record. Scripts and pages are only described the first time, so parts are read together, and what a removed part described is missing.
+
+## Without any switch
+
+C1 then records into `C1 session` in the profile folder: parts of 64 MB, at most 1024 MB, removed when the browser closes unless somebody
+keeps them ([INTERFACE.md](INTERFACE.md)). `--c1-no-record` turns this off.
 
 ## From the page to the file
 
@@ -85,8 +116,15 @@ The network service decides. It reports to the browser process, where a hook in 
 2. The browser process empties every ring 20 times a second, checks each record and appends it to the file.
 3. When a page process ends or crashes, the browser reads what is left and writes `RingEnd` with the number of lost records.
 
-Start with `--c1-record=FILE`. An existing file is never overwritten, and a page process never learns the path. Without the switch
-nothing is recorded and V8 runs its normal machine code.
+`--c1-record=FILE` writes one file. An existing file is never overwritten, and a page process never learns the path. With
+`--c1-no-record` nothing is recorded and V8 runs its normal machine code.
+
+## Stops
+
+Somebody asked in the C1 page that script stops after a chosen API. `Pause` with `Type` 1 is written the moment it does: the API, the
+stack, and in `Locals` the variables of the innermost functions as JSON, `[{"fn": "look", "vars": [["local", "secret", "\"word\""]]}]`.
+`Pause` with `Type` 2 and the same `Task` says that it went on. The code is `core/c1/stops.cc`; V8's debugger is never switched on, so
+nothing about the page changes except the time that goes by. The names come from the browser process over `PageControl` in `c1.mojom`.
 
 ## API calls
 
@@ -109,13 +147,59 @@ covers functions, getters, setters and constructors in pages, iframes and worker
 - **Answers that arrive later:** the recorder keeps the promise and looks at its state after the page's own code has run. It never adds
   a reaction to it. At most 1,000 promises per thread are waited for.
 - **What V8 itself tells a page** is written as an ApiCall too: `Date.now` and `new Date()`, the time zone offset, dates as text, every
-  `Intl` `resolvedOptions`, `Intl.supportedValuesOf` and error stacks.
+  `Intl` `resolvedOptions`, `Intl.supportedValuesOf`, error stacks and `JSON.stringify`.
 - **Listening for input** (`addEventListener`, `onmousemove = ...`) counts per kind of event. `sensors` builds its map from this.
 
 Not covered: `Math`, whose last digits differ between machines, clock reads that V8 has optimised into the page's own code, single date fields
 such as `getHours`, and answers inside answers (a promise's result that is itself an API object).
 V8 must run with `--no-turbo-fast-api-calls`, which the browser process adds; if it is missing
 the recording says so. Timing can still show that something is slower. The integrity gate has to measure that.
+
+## WASM
+
+A `WasmCall` is one call between JavaScript and a WASM module: `Type` 1 when JavaScript called into WASM, 2 when WASM called an import.
+
+| Field | Meaning |
+|---|---|
+| Module | Digest of the module's bytes: the same module has the same number on every page and visit |
+| Script, Function | The module on this thread, as stack frames name it, and the function's number in it. Imports are counted first |
+| Api, Name | For an import the module and name it is imported as; for an export its name. Taken from the module, so the page chose them |
+| Argument, ValueKind | The arguments, then the results. `End` says how many are arguments. `i32`, `i64` (64 bits without a sign), `f32`, `f64`; of a `reference` or `null` only the kind. `other`: JavaScript gave something else where WASM wants a number, and V8 converts it after the record is written |
+| Flags 1 | There were more than 16 arguments or 16 results; the rest is left out |
+| Result 0 | It threw |
+| Count, Total | How often this line made this call with these values and this outcome; how often the function was called this way on this thread |
+| Stack | Taken when the call began. The innermost place is the caller, for an import the byte offset in the module |
+| Memory, Offset | The start (up to 256 bytes) of what arguments number `Offset` and the next could point at |
+
+- **How.** V8 has one shared wrapper for each direction and compiles faster ones for functions that are called often. While recording,
+  functions keep the shared one, which tells the recorder (`engine/v8-src/src/api/c1-wasm-calls.h`). Without recording it only compares a
+  number it has loaded anyway. No function is wrapped or replaced, and stacks stay as they are.
+- **Which calls are written** is decided in `engine/wasm_calls.h`. For the first 1,000 calls of a function: each calling line with each
+  different set of values, the 1st, 2nd, 4th, 8th... time. After that the 1024th, 2048th... call. All modules of a thread together may
+  write 4 MB a second; what is over is only counted.
+- **`Total` is exact.** A record with nothing but the function and `Total` follows about a second after the calls and when a worker ends.
+  When a page process is killed, its last second of counts is missing.
+- **Order.** A record is written when the call ends, so calls made during another come before it. A call that never returns only shows in
+  `Total`.
+- **`Memory` is a guess.** The first two neighbouring `i32` arguments that fit into the module's first memory are taken for address and length,
+  and copied before the call runs. A width and a height can look the same. If another thread writes to shared memory at that moment, the
+  copy can be a mixture.
+- V8 replaces some imports, such as `Math.sin` and `DataView` methods, with its own code. It does not while recording, so they show up as
+  calls and take longer.
+- **What a page could notice:** time, and how deep JavaScript and WASM can call each other before the stack is full. V8's compiled wrappers
+  use less stack than the shared ones, so that depth is about 980 calls while recording and grows to about 4,000 without. The first try is
+  equal in both cases.
+
+Not covered:
+
+- imports that suspend WASM (`WebAssembly.Suspending`). For `WebAssembly.promising` the call into WASM is recorded, and its result, a promise, as `other`
+- the string functions built into V8 that a module asks for when it is compiled (`builtins: ['js-string']`)
+- one module calling another directly: no JavaScript takes part
+- functions made with `new WebAssembly.Function`, which is still behind a flag
+- WASM run by V8's interpreter, which Brave uses where the JIT is switched off for a site. The recording then says that calls can be missing.
+
+V8 must run with `--no-turbo-inline-js-wasm-calls --no-wasm-in-js-inlining-body --no-wasm-in-js-inlining-wrapper`, which the browser
+process adds. If one is missing, the recording says so.
 
 ## Scripts
 

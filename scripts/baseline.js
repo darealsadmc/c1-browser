@@ -3,6 +3,7 @@
 // node scripts/baseline.js <runtime_deps.txt> <folder> [--update]     (list made with: gn desc out/Component //chrome:chrome runtime_deps)
 import fs from 'node:fs';
 import path from 'node:path';
+import { copyInterface } from './interface.js';
 
 const [list, to, flag] = process.argv.slice(2), MARK = 'c1-copy.txt';
 const from = path.join(process.env.C1_SRC ?? 'C:\\src\\c1', 'src/out/Component');
@@ -23,6 +24,7 @@ for (const name of new Set([...names, ...own, 'brave.exe', 'args.gn', 'args_gene
 // Windows locks the files of a running browser. Finding that out halfway would leave a mix of two builds.
 for (const { name, replaces } of changed) if (replaces) try { fs.closeSync(fs.openSync(path.join(to, name), 'r+')); } catch (e) { throw new Error(`Nothing was copied: ${name} is in use. Close the browser in ${to} first. (${e.code})`); }
 for (const { name, src } of changed) fs.cpSync(src, path.join(to, name), { recursive: true, preserveTimestamps: true });
+if (!/baseline/i.test(to)) copyInterface(to);
 const files = changed.length, bytes = changed.reduce((n, c) => n + c.size, 0);
 if (flag === '--update' || !/baseline/i.test(to)) fs.writeFileSync(path.join(to, MARK), 'Made by scripts/baseline.js; may be refreshed by it.\n');
 console.log(`${files} entries, ${(bytes / 1e9).toFixed(2)} GB (folders not counted) -> ${to}`);

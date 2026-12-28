@@ -52,11 +52,12 @@ follows behind and fills in VM steps, values and forced paths. The screen marks 
   position it came from; timers, promises and messages link one task to the next. A link that was not recorded is shown as a gap.
 - **Today's source** (`c1 live`): in our own build, the C++ recorder reports every API read with its value and every script cookie,
   with the calling line (RECORDING.md). It also reports who started each request, with
-  all callers and the exact start and end of each function, joined by request id. What runs and why still comes from Chromium's
-  trace log (`src/activity.js`), and request contents and processes from the DevTools protocol, which a page may be able to notice. Limits until those have C++ hooks too:
-  - The trace is read by restarting it. What ran in between is lost; the screen shows the share of time missed.
-  - A read is joined to its cause by time, on a clock both share. If the trace was not watching, the cause is shown as a gap.
-  - With the installed Brave instead of our build, reads fall back to first use only, without values, and script cookies are unnamed.
+  all callers and the exact start and end of each function, joined by request id, what runs, and why (RECORDING.md, Causes). Request
+  contents and processes come from the DevTools protocol, which a page may be able to notice. `c1 capture --quiet` and `c1 browse` do
+  without it and take the contents from the recorder as well.
+  - With the installed Brave instead of our build, what runs and why comes from Chromium's trace log (`src/activity.js`). It is read by
+    restarting it; what ran in between is lost, and the screen shows the share of time missed. Reads fall back to first use only,
+    without values, and script cookies are unnamed.
 - **Forced paths** can reach states the page never could, so they are kept apart from recorded evidence.
 
 ## Which layer owns what

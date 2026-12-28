@@ -61,21 +61,26 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] Service workers under their site | M2 | 1 | JavaScript | Listed per site with everything they read and send
 - [x] Reads that are not browser APIs | M2 | 3 | C++ | Clock, time zone, language settings and error stacks, with values and calling line, straight from V8
 - [x] Optimised clock reads | M2 | 1 | C++ | Five million Date.now calls in optimised code are all counted, also with V8's older compiler path forced; no change to V8 was needed
-- [ ] Math functions | M4 | 3 | C++ | V8 computes Math in machine code and recording every call would flood the file; the VM tracer can see them
 - [x] Extension scripts kept apart | M2 | 2 | C++ | Code run by Brave or an extension is listed separately, also when Shields puts it into the page itself
 - [x] Extensions running as the page | M2 | 2 | C++ | Code that an extension or the browser starts in the page's own world is marked; which extension it was is not known
 - [x] Function names in stacks | M2 | 2 | C++ | V8 names each function the first time it is on a stack
 - [x] Scripts that fail to compile | M2 | 1 | C++ | Kept with their full text and marked as never run
 - [x] Sensor-collection map | M2 | 3 | C++, JavaScript | Which mouse, touch, key, scroll and motion data a page listens for and reads, how often and by which line
 - [x] Budget for long values | M2 | 1 | C++ | One noisy API cannot push other records out of the buffer; a page that lost 6,459 records now loses none
-- [x] Native network recording | M2 | 4 | C++ | Requests, headers, uploads and bodies taken in the network service, with every byte; not covered yet: WebSocket frames and uploads from files
+- [x] Native network recording | M2 | 4 | C++ | Requests, headers, uploads, files, bodies and WebSocket messages taken in the network service, with every byte
 - [x] Server answers in live sessions | M2 | 2 | JavaScript | Full requests, answers and headers are kept, so a live session can be run again offline
 - [x] Native script recording | M2 | 4 | C++ | Every script and WASM module that runs, also eval, new Function, blobs and workers, with full text and who made it; captured BotGuard's hidden 69 KB script on YouTube
 - [x] Always-on recording | M2 | 2 | C++, JavaScript | "c1 browse" records normal browsing into parts and removes the oldest above 4 GB; "c1 import" turns a recording into a saved session
-- [x] Capture without CDP | M2 | 3 | C++, JavaScript | "c1 capture URL --quiet" runs with no debugging interface; what started a script is not known this way
-- [ ] WebSocket frames and file uploads from the engine | M2 | 2 | C++ | The last network data only the debugging interface shows
-- [ ] Causes without the trace | M2 | 4 | C++ | The recorder itself notes which timer, click, message or answer started a script, so recordings without the debugging interface know it too and the trace is no longer needed
-- [ ] Pages of frames without scripts | M2 | 1 | C++ | A frame in which nothing runs leaves no trace, so its request is not tied to a page; record every document when it is opened
+- [x] Capture without CDP | M2 | 3 | C++, JavaScript | "c1 capture URL --quiet" runs with no debugging interface and still knows what started every script
+- [x] WebSocket frames and file uploads from the engine | M2 | 2 | C++ | The last network data only the debugging interface shows
+- [x] Causes without the trace | M2 | 4 | C++ | The recorder itself notes which timer, click, message or answer started a script, so recordings without the debugging interface know it too and the trace is no longer needed
+- [x] Every answer kept in live sessions | M2 | 1 | JavaScript | "No resource with given identifier found": Chromium had already dropped the answer when we asked; the engine's own copy is used instead
+- [x] Pages of frames without scripts | M2 | 1 | C++ | A frame in which nothing runs leaves no trace, so its request is not tied to a page; record every document when it is opened
+- [x] WebRTC | M2 | 3 | C++, JavaScript | Every message of a data channel, the connection descriptions and the addresses both sides learn, with the function that sent them. It is encrypted on the network, so it is taken in the page process. Not covered: picture and sound
+- [x] WebTransport | M2 | 2 | C++, JavaScript | Streams and datagrams in both directions, tied to the script that opened the connection
+- [x] Private windows are not recorded | M2 | 2 | C++ | Private, guest and Tor windows leave nothing in a recording unless --c1-record-private is given. The network service only writes requests it was told to let in
+- [x] What recording costs | M2 | 1 | JavaScript | Measured with scripts/speed.js, same browser with and without: building pages, layout, calculation and text 0 to 3 percent, requests 15, reading browser data 20, a storm of messages 46, and about 80 ns for each WASM call
+- [ ] Cheaper messages and WASM calls | M5 | 3 | C++ | The two places where recording costs most
 
 ## Time travel
 
@@ -89,6 +94,9 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [ ] What-if replay | M3 | 4 | C++, JavaScript | Change one value in a recording and see which outputs change
 - [ ] Checkpoints | M3 | 4 | C++ | Makes stepping backward fast
 - [ ] Breakpoint in the past | M3 | 4 | C++ | Reruns to an earlier point and stops there
+- [x] Stop where it happens | M5 | 4 | C++ | A page stands still the moment it used a chosen API, with the variables of the running functions and a Continue button. No debugger is involved; only the clock goes on. It goes on by itself when nobody is looking
+- [ ] Stop only when | M5 | 2 | C++, JavaScript | Conditions for a stop: a certain site, script, function or value, and the n-th time; a site that reads something 500 times is no use to stop at each one
+- [ ] Look deeper while stopped | M5 | 3 | C++ | Open objects and arrays among the variables, and step to the next watched call
 - [ ] Timeline scrubber | M3 | 3 | TypeScript | Panel for moving through a recording
 
 ## Live view and search
@@ -106,6 +114,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 ## VM tracing
 
 - [~] V8 interpreter hook | M4 | 6 | C++, Torque | Works in a test program on the real V8 and gives the same results as untraced runs; not in the browser yet
+- [ ] Math functions | M4 | 3 | C++ | V8 computes Math in machine code and recording every call would flood the file, so this was moved here from Observation: the tracer sees them
 - [~] VM or not check | M4 | 4 | Rust, JavaScript | Says vm, possible, parser, state machine or plain list, with reasons. No false alarm in 34 ordinary programs, none of 11 VMs missed; test program only, not in the browser
 - [ ] VM suspects while browsing | M2 | 3 | C++, JavaScript | Cheap live signs, such as a small function that runs very often or a large block of numbers, choose which scripts the replay should trace
 - [ ] Programs hidden in strings | M4 | 3 | C++ | The hook must also record characters read from text; today such a VM is only called possible
@@ -129,6 +138,8 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [~] Dump on first run of fresh code | M4 | 4 | C++ | The moment is detected in the test VM; saving the code is not written
 - [ ] Opcode naming | M4 | 2 | Rust | A name you give appears everywhere
 - [ ] WASM trace | M4 | 5 | C++ | The same stream for WebAssembly
+- [x] What goes in and out of WASM | M4 | 3 | C++ | Every call between JavaScript and a WASM module with arguments, results, the caller and the text it points at; 100,000 optimised calls each way were counted exactly. Not covered: calls between modules, suspending imports
+- [ ] Readings followed into WASM | M5 | 2 | JavaScript | The same search for values, but in the arguments and memory a WASM module gets: "this module was given the canvas"
 - [ ] Tracer panel | M4 | 4 | TypeScript | Live view inside the browser
 
 ## Deobfuscation
@@ -206,6 +217,11 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] source command | M2 | 1 | JavaScript | The code at the exact place an event came from, or at any of its callers
 - [x] scripts command | M2 | 1 | JavaScript | All code of a session, also code made while running, with who made it
 - [x] Search in live sessions | M2 | 1 | JavaScript | search also finds text in watched events, but only in the first 200 characters of long values
+- [x] Where a reading ends up | M5 | 3 | JavaScript | Every value a page read is looked for in what it sent, also inside JSON, form fields, base64, gzip and as a digest: "Screen.width went to this host, in field u_w". The same value, not proof like taint
+- [x] Compared with the last visit | M5 | 2 | JavaScript | New, changed and missing scripts, hosts, readings and cookies of the same page; only names are remembered, with a button to forget them
+- [x] Watch rules | M5 | 2 | C++, JavaScript | "Tell me when any site reads the canvas", also while the sidebar is closed, as a notification of the system
+- [x] Function that packs the payload | M5 | 3 | JavaScript, C++ | From the request back over btoa, encryption and TextEncoder to the JSON.stringify that began it, each step checked by its value. Code that packs in its own way is only guessed at
+- [ ] follow command | M5 | 1 | JavaScript | Agents get the same answers as the sidebar: where a reading went, what a request holds, what packed it and what changed since the last visit
 - [ ] Compare two watched sessions | M4 | 3 | JavaScript | What one site reads, sends and stores that another does not, or the same site on two days
 - [ ] Agent watches while you browse | M4 | 3 | JavaScript | An agent can read a session that is still running and ask only for what is new
 - [ ] code command | M4 | 2 | JavaScript | Which functions ran, which never did, and the readable source of one of them
@@ -217,10 +233,16 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 
 ## C1 interface
 
-- [ ] C1 as a program | M5 | 2 | C++ | One executable to double-click that starts the browser with its live screen, instead of c1.cmd
-- [ ] Final design | M2 | 4 | TypeScript | One look for the live view, VM tools, code map, diff, search and notebook; today's live screen is a test version
-- [ ] Live panel beside the page | M2 | 3 | TypeScript | Docked in the browser, no command and no second window
-- [ ] Full-size research page | M2 | 4 | TypeScript | The same data with room for deep work
+- [x] C1 as a program | M5 | 2 | C++ | C1.exe with its own icon: one double-click opens the browser with the C1 sidebar and nothing else. Later it should bring the browser with it as one installer
+- [ ] Final design | M2 | 4 | JavaScript | One look for the live view, VM tools, code map, diff, search and notebook; today's live screen is a test version
+- [x] It just works | M2 | 2 | C++ | C1 records from its first moment into a folder of its profile, so the sidebar already has the page's data: no flags, no restart. At most 1 GB, removed when the browser closes unless "Keep it" was pressed
+- [x] The interface leaves no trace of its own | M2 | 1 | C++ | C1's own pages are not recorded, or the live view would watch itself
+- [x] Interface files beside the program | M2 | 1 | C++ | The page's files are read from a folder next to C1, so the look can change without a new engine build
+- [x] C1 page inside the browser | M2 | 4 | C++, JavaScript | chrome://c1 reads the recorder inside the browser itself: no second browser, no debugging connection, no Node running. Views: Overview, Requests, Readings, Scripts, Events
+- [x] C1 in Brave's sidebar | M2 | 3 | C++, JavaScript | A button in Brave's own sidebar opens C1 beside the site, in Brave's colours and type
+- [x] Charts that filter | M2 | 3 | JavaScript | Activity over time, what is read about you, where data goes, which scripts cost time; dragging or clicking a chart filters everything below it
+- [x] The panel follows the tab in front | M2 | 2 | C++, JavaScript | Changing tabs changes the site the sidebar shows; today it shows the newest site until one is chosen
+- [ ] Full-size research page | M2 | 4 | JavaScript | The same data with room for deep work
 - [ ] Activity tree | M2 | 3 | TypeScript | Process, page, iframe or worker, script and function as a tree instead of lists
 - [ ] Event timeline | M2 | 3 | TypeScript | Everything a page did, in order, on one time axis
 - [ ] Code beside each event | M2 | 3 | TypeScript | From "this function read the canvas" straight to that function
@@ -312,3 +334,15 @@ Each is one line: `- [state] Topic | the contradiction | the outcome`. State: `x
 - [x] Clean the code now or after the features | Long lines and large functions keep contributors out, but moving code around untested features hides mistakes | Features are tested and committed first, then the clean-up comes in its own commits that change no behaviour: layout, then folders, then splitting the largest functions
 - [x] Optimised code hides clock reads | The plan said V8 turns Date.now into a direct clock read that a hook cannot see | Measured: the build without any change to V8 counts all of them. The patch written for it was removed. Why V8 does not take its shortcut here was not looked into
 - [x] A command file or a real program | Double-clicking c1.cmd opens a black window and looks like a script; a real program needs building for every release | The user wants an executable. It comes with the C1 interface; until then c1.cmd stays. Features go first, then the code clean-up
+- [x] Interface now or after Observation | Observation still has its last batch in the build; the user wants the interface next | Interface first, once this batch is tested: seeing results makes every later feature faster to check
+- [x] Interface in a second window or inside C1 | A separate screen over a debugging connection exists today and a page may notice that connection | Built into C1: a page of its own and a side panel, fed by the recorder inside the browser
+- [x] Record always or only when asked | A recording holds cookies and page contents, so recording silently is a risk; a sidebar that "just works" needs the past of the page it opens on | Always, but temporary: at most 1 GB on this computer, removed when the browser closes, kept only when the user presses "Keep it". `--c1-no-record` turns it off
+- [x] A list of events or charts | The first C1 page was a list with labels; the user expected charts, more detail and something that feels native in Brave | Charts first, details behind every one, Brave's own look, opened from Brave's sidebar
+- [x] c1.cmd opens the old live view or C1 itself | It still started the older browser with a second window beside it, so none of the new features showed | It opens C1 alone; the sidebar is the interface. The old live view stays as a command for agents and for browsers without our recorder until C1 replaces it
+- [x] Rebuild per feature or per category | One rebuild per feature finds mistakes early but costs the user hours of waiting | Per category. Changed files are compiled alone first, which takes a minute, and everything that needs no engine is tested in between
+- [x] c1.cmd or C1.exe | A real program needs building before the first use, while a command file works at once | C1.exe; the command file is gone. It is made in seconds without a browser build
+- [x] Record the browser's own background requests | They share the mark "keeps nothing on disk" with private windows, and only that mark is known inside the network service | Left out together with private windows: rather too little than something private. --c1-record-private brings both back
+- [x] Stop a page or stay unnoticed | A page that stands still can see in the clock that time went by, and an alarm of the site can fire meanwhile | The person decides per API and only while a C1 page is open; everything else stays as it is. A replay is the place to stop without being noticed
+- [x] Remember visits or leave nothing behind | "Removed when the browser closes" is a promise, but comparing with the last visit needs a memory | Only names of scripts, hosts, readings and cookies of the last 200 pages stay, never a value or an address with its fields, and one button removes them
+- [x] The same value or a proven way | A short value such as 8 is in nearly every request, so finding it says nothing | Short values only count when the field has the name of the reading, the address of the page never counts, and the page says "the same value" instead of "came from". Taint tracking stays the proof
+- [?] WASM calls recorded by default | Seeing every call keeps V8 from using its fastest wrappers: about 80 ns more per call, and JavaScript and WASM can call each other 980 instead of 4,000 levels deep, which a page could measure | On for now. If real sites become slow or a target measures it, it becomes a switch

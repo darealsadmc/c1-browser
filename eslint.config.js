@@ -2,6 +2,7 @@ import js from '@eslint/js';
 import globals from 'globals';
 
 export default [
+  { files: ['interface/**'], languageOptions: { globals: { ...globals.browser, ...globals.worker } } },
   { ignores: ['data/', 'node_modules/', 'engine/'] },
   js.configs.recommended,
   {
@@ -10,6 +11,8 @@ export default [
       'max-len': ['error', { code: 120, ignoreUrls: true, ignoreStrings: true, ignoreTemplateLiterals: true, ignoreRegExpLiterals: true, ignoreComments: false }],
       'max-statements-per-line': ['error', { max: 1 }],
       'no-empty': ['error', { allowEmptyCatch: true }],
+      // Naming a field only to leave it out of the rest is how fields are removed here.
+      'no-unused-vars': ['error', { ignoreRestSiblings: true }],
       complexity: ['warn', 20],
     },
   },

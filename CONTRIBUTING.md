@@ -18,8 +18,10 @@ Tests that need our own browser build skip themselves when it is missing. Most o
 |---|---|
 | What the engine records | `engine/` (C++), then [docs/RECORDING.md](docs/RECORDING.md) for the file format |
 | Edits to Brave, Chromium, V8 and Perfetto files | `engine/patches/`, written by `node scripts/engine.js save` |
+| `C1.exe`, which starts the browser | `launcher/`, made by `scripts\build-launcher.cmd` |
 | How a recording becomes events | `src/recording.js` reads records, `src/engine.js` gives them meaning |
 | Requests and bodies | `src/wire.js` (from the engine), `src/network.js` (from the debugging interface) |
+| The C1 page and sidebar | `interface/`, then [docs/INTERFACE.md](docs/INTERFACE.md). `src/session.js` gives it its events |
 | What a person or agent can ask | `src/verbs.js`, used by `src/cli.js` and `src/mcp.js` |
 | What is planned, and why a decision was made | [PLAN.md](PLAN.md), then `node tools/progress.js` |
 
