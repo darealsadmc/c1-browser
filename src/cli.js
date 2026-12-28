@@ -18,6 +18,9 @@ import { openSaved } from './screen.js';
 import { partsIn } from './opened.js';
 import { go } from './go.js';
 import { tell } from './replay.js';
+import { opener } from './opened.js';
+import { jsonLines, VIEWS } from './slice.js';
+import { sliceOf } from './slice-verbs.js';
 
 const HELP = `c1 - web reverse-engineering harness
 
@@ -53,6 +56,9 @@ const HELP = `c1 - web reverse-engineering harness
   ask <recording> first <text>          what first had this value, and why
   ask <recording> readers <api>         which functions used an API, and which code only names it
   ask <recording> between <from> <to>   what happened between two events, or two times such as 1200ms
+  slice <recording> <view> [--from ms --to ms] [--from-b ms --to-b ms] [--against <recording>] [--page 1]
+                           exact rows as JSON Lines, or with a second stretch or recording what differs; the same
+                           question always gives the same bytes. Views: ${Object.keys(VIEWS).join(', ')}
   show <id>                requests, scripts and gaps of one instance
   cat <hash>               write a stored body to stdout
   search <text>            find text in URLs, headers, bodies, scripts, frames and events
@@ -82,9 +88,10 @@ const HELP = `c1 - web reverse-engineering harness
   --plain                  short sentences for a person; by default everything a page wrote is marked, so a model can tell it apart
   --data <dir>             store location (default: data beside this tool)`;
 const { values: o, positionals: [verb, ...rest] } = parseArgs({ allowPositionals: true, options: {
+  from: { type: 'string' }, to: { type: 'string' }, 'from-b': { type: 'string' }, 'to-b': { type: 'string' },
   at: { type: 'string' }, n: { type: 'string', default: '1' }, label: { type: 'string' }, manual: { type: 'boolean' }, functions: { type: 'boolean' }, show: { type: 'string' }, text: { type: 'string' }, note: { type: 'string' }, not: { type: 'boolean' }, check: { type: 'boolean' }, quiet: { type: 'boolean' }, 'no-open': { type: 'boolean' }, headless: { type: 'boolean' },
   shields: { type: 'boolean' }, page: { type: 'string' }, against: { type: 'string' }, since: { type: 'string' }, limit: { type: 'string' }, kind: { type: 'string' }, exact: { type: 'boolean' }, plain: { type: 'boolean' }, all: { type: 'boolean' }, seconds: { type: 'string' }, runs: { type: 'string' }, ref: { type: 'string', multiple: true }, arg: { type: 'string', multiple: true }, data: { type: 'string' }, timeout: { type: 'string' } } });
-const verbs = { 'what-if': 3, calls: 1, go: 1, compare: 2, code: 1, test: 4, confirm: 1, connect: 0, disconnect: 0, browse: 0, recordings: 0, import: 1, live: 0, open: 1, blame: 1, value: 1, source: 1, scripts: 1, page: 1, sensors: 1, request: 2, body: 2, browser: 0, news: 0, follow: 1, find: 2, ask: 3, watch: 1, overview: 1, events: 1, why: 1, capture: 1, ls: 0, show: 1, cat: 1, search: 1, diff: 1, replay: 1, note: 2, notebook: 0, repl: 0, mcp: 0 };
+const verbs = { slice: 2, 'what-if': 3, calls: 1, go: 1, compare: 2, code: 1, test: 4, confirm: 1, connect: 0, disconnect: 0, browse: 0, recordings: 0, import: 1, live: 0, open: 1, blame: 1, value: 1, source: 1, scripts: 1, page: 1, sensors: 1, request: 2, body: 2, browser: 0, news: 0, follow: 1, find: 2, ask: 3, watch: 1, overview: 1, events: 1, why: 1, capture: 1, ls: 0, show: 1, cat: 1, search: 1, diff: 1, replay: 1, note: 2, notebook: 0, repl: 0, mcp: 0 };
 if (!Object.hasOwn(verbs, verb ?? '') || rest.length < verbs[verb]) { console.log(HELP); process.exit(verb ? 1 : 0); }
 
 const store = new Store(o.data ?? path.join(import.meta.dirname, '../data'));
@@ -140,6 +147,10 @@ try {
   if (verb === 'calls') await say('calls', { id: Number(rest[0]), api: rest[1], limit: numbered(o.limit) });
   if (verb === 'what-if') await say('what_if', { id: Number(rest[0]), api: rest[1], value: rest[2], call: numbered(rest[3]) });
   if (verb === 'go') await go(store, rest[0], o.at);
+  if (verb === 'slice') {
+    const [from_ms, to_ms, from_ms_b, to_ms_b] = ['from', 'to', 'from-b', 'to-b'].map((k) => numbered(o[k]));
+    process.stdout.write(jsonLines(sliceOf(opener(store), { recording: rest[0], view: rest[1], page: numbered(o.page), from_ms, to_ms, from_ms_b, to_ms_b, against: o.against })));
+  }
   if (verb === 'compare') await say('compare', { a: rest[0], b: rest[1], limit: numbered(o.limit) });
   if (verb === 'code') await say('code', { id: Number(rest[0]), script: numbered(rest[1]), function: numbered(rest[2]), show: o.show, limit: numbered(o.limit) });
   if (verb === 'test') {

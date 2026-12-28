@@ -6,6 +6,7 @@ import { browserNow, News } from './now.js';
 import { GROUPS } from './occurrences.js';
 import { opener } from './opened.js';
 import { LIVE } from './running.js';
+import { sliceVerbs } from './slice-verbs.js';
 
 const WHERE =
   'live for the C1 browser that is open now, the number of a watched session, the name of a browsing recording, or the path of a .c1rec file or a folder of them';
@@ -14,6 +15,7 @@ export function recordingVerbs(store, { str, int, flag, secret, open = opener(st
   const recording = str(WHERE);
   const news = new News();
   return {
+    ...sliceVerbs({ str, int, open, recording }),
     browser: {
       about:
         'The C1 browser that is open now: whether it runs and records, which pages were opened, how much each did, what failed, which stand still at a stop, and what is missing. Start here when somebody is browsing.',

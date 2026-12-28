@@ -3,10 +3,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { siteName } from '../interface/agents.js';
 import { Cdp } from '../src/cdp.js';
 import { readRights } from '../src/channel.js';
 import { serve, skip, start, until } from './c1-page.js';
+import { pageModule } from './page-files.js';
+
+const { siteName } = await pageModule('agents.js');
 
 test('a site is named the way people write it', () => {
   assert.equal(siteName(' https://Shop.example/login?x=1 '), 'shop.example');

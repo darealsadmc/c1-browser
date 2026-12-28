@@ -2,9 +2,11 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
-import { asCurl, asFetch, dump } from '../interface/copy.js';
-import { filterOf, only } from '../interface/filter.js';
-import { spot } from '../interface/format.js';
+import { pageModule } from './page-files.js';
+
+const { asCurl, asFetch, dump } = await pageModule('copy.js');
+const { filterOf, only } = await pageModule('filter.js');
+const { spot } = await pageModule('format.js');
 
 const who = { url: 'https://cdn.example/a/chunk.js', script: 54, line: 1, column: 246220, fn: 'apply' };
 const items = [

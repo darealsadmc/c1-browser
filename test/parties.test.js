@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { partyOf } from '../src/parties.js';
+
+test('a host is named by what it is known for, and otherwise only third party', () => {
+  const page = 'https://www.theverge.com/news';
+  const kinds = {
+    'https://www.theverge.com/a.js': 'first',
+    'https://platform.theverge.com/x': 'first',
+    'https://api.permutive.app/v2': 'ads',
+    'https://api.btloader.com/pv': 'ads',
+    'https://fastlane.rubiconproject.com/a': 'ads',
+    'https://www.gstatic.com/recaptcha/releases/x/recaptcha__en.js': 'challenge',
+    'https://www.gstatic.com/images/logo.png': 'cdn',
+    'https://www.google.com/recaptcha/api2/anchor': 'challenge',
+    'https://www.google.com/search': 'third',
+    'https://www.google-analytics.com/g/collect': 'analytics',
+    'wss://unknown.example/socket': 'third',
+    // Only whole names count, not the look of them.
+    'https://notdoubleclick.net/': 'third',
+    'https://doubleclick.net.evil.example/': 'third',
+  };
+  for (const [url, party] of Object.entries(kinds)) assert.equal(partyOf(url, page), party, url);
+});
+
+test('a challenge stays one on its own site and behind the address of another', () => {
+  assert.equal(partyOf('https://shop.example/cdn-cgi/challenge-platform/h/b/x', 'https://shop.example/'), 'challenge');
+  assert.equal(partyOf('https://hcaptcha.com/1/api.js', 'https://www.hcaptcha.com/'), 'challenge');
+});
+
+test('two sites under one public ending are not the same site', () => {
+  assert.equal(partyOf('https://b.co.uk/', 'https://a.co.uk/'), 'third');
+  assert.equal(partyOf('https://cdn.a.co.uk/', 'https://www.a.co.uk/'), 'first');
+  assert.equal(partyOf('https://b.github.io/', 'https://a.github.io/'), 'third');
+  assert.equal(partyOf('http://127.0.0.1:2/', 'http://127.0.0.1:1/'), 'third');
+  for (const url of ['', undefined, 'data:text/plain,x', 'blob:https://a.example/1'])
+    assert.equal(partyOf(url), undefined);
+});
