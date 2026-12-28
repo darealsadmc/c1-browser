@@ -26,6 +26,8 @@ const HELP = `c1 - web reverse-engineering harness
   live [url] [--no-open]   browse, and watch what every site runs, takes, sends and stores (saved)
   open <id>                a saved session on the same screen
   watch <url> [--seconds 15]   the same without a screen; prints an overview
+  blame <url> [--runs 2] [--seconds 5] [--headless]
+                           is it the site or is it us? The page in plain Brave and in C1, and what differs
   overview <id>            what a watched session did, page by page
   events <id> [run|take|send|store|message] [text]
   why <event>              the chain of causes behind one event
@@ -60,12 +62,12 @@ const HELP = `c1 - web reverse-engineering harness
   --data <dir>             store location (default: data beside this tool)`;
 const { values: o, positionals: [verb, ...rest] } = parseArgs({ allowPositionals: true, options: {
   n: { type: 'string', default: '1' }, label: { type: 'string' }, manual: { type: 'boolean' }, quiet: { type: 'boolean' }, 'no-open': { type: 'boolean' }, headless: { type: 'boolean' },
-  shields: { type: 'boolean' }, page: { type: 'string' }, against: { type: 'string' }, limit: { type: 'string' }, kind: { type: 'string' }, exact: { type: 'boolean' }, plain: { type: 'boolean' }, all: { type: 'boolean' }, seconds: { type: 'string', default: '15' }, ref: { type: 'string', multiple: true }, arg: { type: 'string', multiple: true }, data: { type: 'string' }, timeout: { type: 'string', default: '30000' } } });
-const verbs = { browse: 0, recordings: 0, import: 1, live: 0, open: 1, value: 1, source: 1, scripts: 1, page: 1, sensors: 1, follow: 1, find: 2, ask: 3, watch: 1, overview: 1, events: 1, why: 1, capture: 1, ls: 0, show: 1, cat: 1, search: 1, diff: 1, replay: 1, note: 2, notebook: 0, repl: 0, mcp: 0 };
+  shields: { type: 'boolean' }, page: { type: 'string' }, against: { type: 'string' }, limit: { type: 'string' }, kind: { type: 'string' }, exact: { type: 'boolean' }, plain: { type: 'boolean' }, all: { type: 'boolean' }, seconds: { type: 'string' }, runs: { type: 'string' }, ref: { type: 'string', multiple: true }, arg: { type: 'string', multiple: true }, data: { type: 'string' }, timeout: { type: 'string' } } });
+const verbs = { browse: 0, recordings: 0, import: 1, live: 0, open: 1, blame: 1, value: 1, source: 1, scripts: 1, page: 1, sensors: 1, follow: 1, find: 2, ask: 3, watch: 1, overview: 1, events: 1, why: 1, capture: 1, ls: 0, show: 1, cat: 1, search: 1, diff: 1, replay: 1, note: 2, notebook: 0, repl: 0, mcp: 0 };
 if (!Object.hasOwn(verbs, verb ?? '') || rest.length < verbs[verb]) { console.log(HELP); process.exit(verb ? 1 : 0); }
 
 const store = new Store(o.data ?? path.join(import.meta.dirname, '../data'));
-const opts = { manual: o.manual, headless: o.headless, shields: o.shields, args: o.arg, timeout: Number(o.timeout) };
+const opts = { manual: o.manual, headless: o.headless, shields: o.shields, args: o.arg, timeout: Number(o.timeout ?? 30000) };
 const clip = s => (s = printable(s)).length > 110 ? `${s.slice(0, 107)}...` : s;
 const count = (t, id) => store.all(`SELECT count(*) n FROM ${t} WHERE instance=?`, id)[0].n;
 const line = i => `#${i.id} [${i.label}] ${printable(i.url)}  ${JSON.parse(i.config ?? '{}').live ? `watched events=${count('events', i.id)}` : `requests=${count('requests', i.id)} scripts=${count('scripts', i.id)}`} gaps=${count('gaps', i.id)}${i.ended ? '' : ' INCOMPLETE'}`;
@@ -88,7 +90,7 @@ try {
   if (verb === 'repl') await startRepl(store);
   if (verb === 'mcp') await serveMcp(store);
   const say = async (name, input) => { const result = await harness(store, { typed: !o.plain }).call(name, input); console.log(json(o.plain ? result : { about: RULE, result }, 2)); };
-  if (verb === 'watch') await say('watch', { url: rest[0], seconds: Number(o.seconds), headless: o.headless });
+  if (verb === 'watch') await say('watch', { url: rest[0], seconds: Number(o.seconds ?? 15), headless: o.headless });
   if (verb === 'overview') await say('overview', { id: Number(rest[0]) });
   if (verb === 'events') await say('events', { id: Number(rest[0]), kind: rest[1], text: rest[2] });
   if (verb === 'why') await say('why', { event: Number(rest[0]) });
@@ -99,6 +101,7 @@ try {
   if (verb === 'sensors') await say('sensors', { id: Number(rest[0]) });
   const numbered = (n) => (n === undefined ? undefined : Number(n));
   if (verb === 'follow') await say('follow', { recording: rest[0], event: numbered(rest[1]), page: numbered(o.page), against: o.against, limit: numbered(o.limit) });
+  if (verb === 'blame') await say('blame', { url: new URL(rest[0]).href, runs: numbered(o.runs), seconds: numbered(o.seconds), timeout: numbered(o.timeout), headless: o.headless });
   if (verb === 'find') await say('find', { recording: rest[0], text: rest[1], kind: o.kind, exact: o.exact, page: numbered(o.page), limit: numbered(o.limit) });
   if (verb === 'ask') {
     const moment = (name, x) => (/^\d+ms$/.test(x) ? { [`${name}_ms`]: parseInt(x) } : { [name]: Number(x) });

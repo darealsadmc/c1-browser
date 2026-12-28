@@ -1,3 +1,4 @@
+import { blame } from './blame.js';
 import { capture as run } from './capture.js';
 import { diff as compare, pick } from './diff.js';
 import { live } from './live.js';
@@ -38,11 +39,12 @@ export function harness(store, { mask = false, typed = false } = {}) {
   };
   // One browser run at a time: parallel runs would disturb each other's timing.
   let queue = Promise.resolve();
-  const repeat = (n = 1, job) => {
-    const p = queue.then(async () => { const out = []; for (let i = 0; i < n; i++) out.push(summary(store.instance(await job()))); return out; });
+  const alone = job => {
+    const p = queue.then(job);
     queue = p.catch(() => {});
     return p;
   };
+  const repeat = (n = 1, job) => alone(async () => { const out = []; for (let i = 0; i < n; i++) out.push(summary(store.instance(await job()))); return out; });
   const checkRefs = list => {
     for (const r of list) {
       const [, kind, id] = /^(\w+):(\d+)$/.exec(r) ?? [];
@@ -77,14 +79,19 @@ export function harness(store, { mask = false, typed = false } = {}) {
       args: ['url', 'seconds'], need: ['url'],
       props: { url: str('http or https URL'), seconds: int('How long to watch, default 15', 1, 600), label: str('Group name; default is the host'), headless: flag('Run without a window'), shields: flag('Keep Brave Shields on, as a visitor has it. Default true') },
       run: ({ url, seconds = 15, ...o }) => {
-        const u = webUrl(url), job = queue.then(async () => {
+        const u = webUrl(url);
+        return alone(async () => {
           const view = await live(u.href, { ...o, store, label: o.label ?? u.host });
           await Promise.race([new Promise(r => setTimeout(r, seconds * 1000)), view.closed]); await view.close();
           return overview(store, view.instance);
         });
-        queue = job.catch(() => {});
-        return job;
       },
+    },
+    blame: {
+      about: 'Is it the site or is it us? Opens a page in unmodified Brave and in C1 by turns, each with an empty profile, and says what differs: errors, failed requests, processes that died, text, size and load time. What also changes between two runs of the same browser is listed apart. It only looks: nothing is clicked or solved, and nothing is saved.',
+      args: ['url', 'runs'], need: ['url'],
+      props: { url: str('http or https URL'), runs: int('Runs of each browser, default 2', 2, 5), seconds: int('How long to look at least, default 5', 1, 120), timeout: int('Limit per run in ms, default 30000', 1000, 180000), headless: flag('Run without windows. Otherwise they open outside the screen') },
+      run: ({ url, ...o }) => alone(() => blame(webUrl(url).href, o)),
     },
     overview: { about: 'Summary of a watched session, page by page. Start here, then use events and why.', args: ['id'], need: ['id'], props: { id: int('Instance id') }, run: ({ id }) => overview(store, id) },
     events: {
