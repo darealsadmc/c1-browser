@@ -1,0 +1,93 @@
+// Gives a saved session what a replay needs, and says how a replay went. docs/REPLAY.md explains the whole of it.
+import fs from 'node:fs';
+import path from 'node:path';
+import { compareOrder, OrderBook } from './order.js';
+import { compareReplay, makeTapes, readAnswers, readTapes } from './tape.js';
+
+const PIECE = 8 << 20;
+
+// The bytes of recordings, as readAnswers() takes them.
+export function* pieces(files) {
+  for (const [i, file] of [files].flat().entries()) {
+    const fd = fs.openSync(file);
+    try {
+      const piece = Buffer.alloc(PIECE);
+      for (let n, first = true; (n = fs.readSync(fd, piece, 0, PIECE, null)); first = false) {
+        yield { bytes: Buffer.from(piece.subarray(0, n)), part: first && i > 0 };
+      }
+    } finally {
+      fs.closeSync(fd);
+    }
+  }
+}
+
+// What to add to a session's settings so that it can be replayed: { tape, order } name stored files. `exact` is false
+// when the recording is from a browser that did not keep every answer.
+export function keepTape(store, realms, threads = []) {
+  if (!realms.length) return {};
+  const order = threads.length ? { order: store.put(Buffer.from(JSON.stringify(threads))) } : {};
+  return { tape: store.put(makeTapes(realms)), exact: realms.every((r) => !!r.exact), ...order };
+}
+export function readRun(files) {
+  const order = new OrderBook();
+  return { ...readAnswers(pieces(files), (r) => order.add(r)), threads: () => order.threads() };
+}
+
+// The settings of a session, with a tape made now if its recording was kept but none was made yet.
+export function tapeOf(store, source) {
+  const config = JSON.parse(source.config ?? '{}');
+  const file = path.join(store.dir, 'recordings', `${source.id}.c1rec`);
+  if (config.tape || !fs.existsSync(file)) return config;
+  const { realms, threads } = readRun(file);
+  const made = { ...config, ...keepTape(store, realms, threads()) };
+  store.update('instances', source.id, { config: JSON.stringify(made) });
+  return made;
+}
+
+// What the browser is started with. No name leads to a server, and WebRTC may not go around that: a replay is for
+// looking at what happened, and recorded values must not reach anybody as if they were new.
+export function replaySwitches(tapeFile) {
+  return [
+    '--host-resolver-rules=MAP * ~NOTFOUND',
+    '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
+    // For recordings that did not keep the seed of Math.random. One that did goes first.
+    '--js-flags=--random-seed=1',
+    ...(tapeFile ? [`--c1-replay=${tapeFile}`] : []),
+  ];
+}
+
+// `source` are the settings of the replayed session, `file` the recording of the replay.
+export function judge(store, source, file) {
+  if (!source.tape) return { able: false, why: 'the session was saved without the answers its pages were given' };
+  const { realms, threads, problems } = readRun(file);
+  // A browser that knows of answers records them in a replay too.
+  if (!realms.some((r) => r.exact)) return { able: false, why: 'this browser cannot give recorded answers', problems };
+  const report = compareReplay(readTapes(store.get(source.tape)), pieces(file), { exact: source.exact });
+  const order = source.order ? compareOrder(JSON.parse(store.get(source.order)), threads()) : [];
+  return { able: true, exact: source.exact, ...report, order };
+}
+
+const times = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const place = (w) => (w ? ` at ${w.url || 'code without an address'}:${w.line}:${w.column}` : '');
+
+// The report in short sentences.
+export function tell(report) {
+  if (!report.able) return [`No recorded answers were given back: ${report.why}.`];
+  const out = [
+    report.same
+      ? `The pages were told exactly what they were told before (${times(report.calls, 'answer')}).`
+      : `${report.handedBack} of ${times(report.calls, 'answer')} came from the recording, ${report.real} from this browser${report.left ? `; ${report.left} recorded ones were not asked for` : ''}.`,
+  ];
+  if (!report.exact) out.push('The recording is from an older browser and does not hold every answer.');
+  const f = report.first;
+  if (f) out.push(`First difference: ${f.api || 'a page'}, call ${(f.call ?? 0) + 1}${place(f.who)}: ${f.why}.`);
+  if (report.renamed)
+    out.push(`${times(report.renamed, 'blob')} got another address than before; browsers make a new one each time.`);
+  for (const t of report.order) {
+    if (!t.expected && !t.got) continue;
+    const next = `then came "${t.got ?? 'nothing'}" and not "${t.expected ?? 'nothing'}"`;
+    out.push(`Order in ${t.url || 'a page'}: the same for ${times(t.same, 'start')} of code, ${next}.`);
+  }
+  for (const p of report.problems) out.push(`Problem: ${p}`);
+  return out;
+}

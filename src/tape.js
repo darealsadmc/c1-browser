@@ -1,0 +1,307 @@
+// Makes the file a replay reads, from a recording, and says afterwards how much of it the replay was given.
+// recording -> readAnswers() -> makeTapes() -> browser with --c1-replay=FILE -> its own recording -> compareReplay()
+import { ANSWER, AnswerReader, AnswerWriter, textOf } from './answers.js';
+import { Buffer, crc32 } from './platform.js';
+import { readRecording, RecordingReader } from './recording.js';
+
+// Numbers of engine/answer_tape.h.
+const WHY = {
+  1: 'the recording has no page or worker with this address, or not that many',
+  2: 'the recorded page did not use this',
+  3: 'the recorded page asked less often',
+  4: 'the recording does not hold this answer',
+  5: 'no recorded call from this line is left near here',
+  6: 'the recorded calls came in another order; the recorded answer was given',
+  7: 'the recorded answer does not fit here',
+  8: 'this can only be compared, and it is not the same',
+  9: 'the page has a slightly different address',
+};
+const OUT_OF_ORDER = 6;
+const SIMILAR_PAGE = 9;
+
+const calls = (runs) => runs.reduce((n, r) => n + r.count, 0);
+const sum = (list, of) => list.reduce((n, x) => n + of(x), 0);
+
+// Every realm of the page's own that was given answers, in the order they began:
+// { worker, url, process, stream, realm, tape, exact, apis: Map(name -> runs) }. Feed it the records of a recording.
+export class AnswerBook {
+  problems = [];
+  #realms = new Map();
+  #urls = new Map();
+  #workers = new Set();
+  #worlds = new Set();
+  #old = new Map();
+
+  add(r) {
+    const thread = `${r.process}:${r.stream}`;
+    const at = `${thread}:${r.realm}`;
+    const f = r.fields;
+    if (r.kind === 'StreamBegin' && f.type === 'worker') this.#workers.add(thread);
+    else if (r.kind === 'RealmBegin') {
+      this.#urls.set(at, f.url ?? '');
+      if (f.world !== undefined) this.#worlds.add(at);
+    } else if (r.kind === 'AnswerText') this.#realm(r, at).reader.text(f.object, f.type, f.value ?? Buffer.alloc(0));
+    else if (r.kind === 'Answers') this.#answers(r, at);
+    else if (r.kind === 'ApiCall' && !this.#worlds.has(at)) this.#call(r, thread, at);
+  }
+
+  #realm(r, at) {
+    let realm = this.#realms.get(at);
+    if (!realm) {
+      const { process, stream } = r;
+      const worker = this.#workers.has(`${process}:${stream}`);
+      realm = {
+        worker,
+        url: this.#urls.get(at) ?? '',
+        process,
+        stream,
+        realm: r.realm,
+        apis: new Map(),
+        reader: new AnswerReader(),
+      };
+      this.#realms.set(at, realm);
+    }
+    return realm;
+  }
+  #answers(r, at) {
+    const realm = this.#realm(r, at);
+    const f = r.fields;
+    if (f.url !== undefined) Object.assign(realm, { url: f.url, tape: f.task });
+    realm.exact = true;
+    if (!f.value) return; // Part of it was lost; the reader of the recording says so.
+    try {
+      for (const run of realm.reader.read(f.value)) {
+        const runs = realm.apis.get(run.api);
+        if (runs) runs.push(run);
+        else realm.apis.set(run.api, [run]);
+      }
+    } catch (e) {
+      this.problems.push(`answers ${at}:${r.sequence} were not understood: ${e.message}`);
+    }
+  }
+
+  // Recordings made before there were Answers only have some of the calls.
+  #call(r, thread, at) {
+    const f = r.fields;
+    if (!f.api || f.api === f.name || f.name.startsWith('set ')) return;
+    const api = `${f.api}.${f.name}`;
+    const key = `${thread}:${api}`;
+    const place = f.stack?.[0];
+    const seen = this.#old.get(key) ?? [];
+    seen.push({ at, r, total: f.total, place, ...answerOf(f) });
+    this.#old.set(key, seen);
+  }
+  #fromCalls() {
+    for (const [key, seen] of this.#old) {
+      const api = key.split(':').slice(2).join(':');
+      const same = seen.every((s) => sameAnswer(s, seen[0]));
+      let last = 0;
+      for (const { at, r, total, place, kind, number, text } of seen) {
+        // An answer that never changed was also the answer of the calls that were only counted.
+        const missed = Math.max(0, total - last - 1);
+        last = total;
+        const { apis } = this.#realm(r, at);
+        const runs = apis.get(api) ?? [];
+        apis.set(api, runs);
+        const put = (run) => runs.push({ api, first: calls(runs), real: false, ...run });
+        if (missed) put(same ? { kind, number, text, count: missed } : { kind: ANSWER.notKept, count: missed });
+        put({ kind, number, text, count: 1, ...(place && { place }) });
+      }
+    }
+    this.#old.clear();
+  }
+
+  realms() {
+    const exact = [...this.#realms.values()].filter((realm) => realm.exact);
+    // A browser that keeps answers keeps all of them. A realm without any then never asked for one.
+    if (exact.length) return exact.filter((realm) => realm.apis.size);
+    this.#fromCalls();
+    return [...this.#realms.values()].filter((realm) => realm.apis.size);
+  }
+}
+
+const sameAnswer = (a, b) =>
+  a.kind === b.kind &&
+  Object.is(a.number, b.number) &&
+  (a.text === b.text || (!!a.text && !!b.text && a.text.equals(b.text)));
+
+// The answer in an ApiCall record.
+function answerOf({ value, valueKind: kind = '' }) {
+  if (/first part of/.test(kind)) return { kind: ANSWER.notKept };
+  if (kind === 'boolean') return { kind: value ? ANSWER.true : ANSWER.false };
+  if (kind === 'json') return { kind: ANSWER.json, text: Buffer.from(value, 'utf16le') };
+  if (kind === 'undefined' || kind === 'null' || kind === 'threw') return { kind: ANSWER[kind] };
+  if (typeof value === 'number') return { kind: ANSWER.number, number: value };
+  if (typeof value === 'string') {
+    const wide = [...value].some((c) => c.codePointAt(0) > 255);
+    return { kind: wide ? ANSWER.utf16 : ANSWER.latin1, text: Buffer.from(value, wide ? 'utf16le' : 'latin1') };
+  }
+  if (value === null) return { kind: ANSWER.notKept };
+  return value?.length ? { kind: ANSWER.bytes, text: value } : { kind: ANSWER.object };
+}
+
+// `pieces` are the bytes of a recording, in order. `part: true` before a piece says that a new file begins.
+export function readAnswers(pieces, seen = () => {}) {
+  const book = new AnswerBook();
+  const reader = new RecordingReader();
+  for (const { bytes, part } of pieces) {
+    if (part) reader.nextPart();
+    for (const r of reader.feed(bytes)) {
+      book.add(r);
+      seen(r);
+    }
+  }
+  const realms = book.realms();
+  return { realms, problems: [...reader.finish(), ...book.problems] };
+}
+
+const field = (id, type, bytes) => {
+  const head = Buffer.alloc(6);
+  head[0] = id;
+  head[1] = type;
+  head.writeUInt32LE(bytes.length, 2);
+  return Buffer.concat([head, bytes]);
+};
+const LATIN1 = 4;
+const BYTES = 3;
+const [TYPE, URL_FIELD, VALUE] = [2, 5, 8];
+const TAPE = 62;
+const MAGIC = Buffer.from([0x43, 0x31, 0x52, 0x45, 0x43, 0, 0, 1]);
+
+// The tape file: a recording with nothing but Tape records. `change(run, realm)` may return another run, to see what
+// follows from it.
+export function makeTapes(realms, change = (run) => run) {
+  const out = [MAGIC];
+  for (const realm of realms) {
+    const packed = new AnswerWriter();
+    for (const runs of realm.apis.values()) for (const run of runs) packed.add({ ...change(run, realm), real: false });
+    const fields = [
+      field(TYPE, LATIN1, Buffer.from(realm.worker ? 'worker' : 'page')),
+      field(URL_FIELD, LATIN1, Buffer.from(realm.url, 'latin1')),
+      field(VALUE, BYTES, packed.bytes()),
+    ];
+    const rest = Buffer.concat([Buffer.alloc(8 + 24), ...fields]);
+    rest.writeUInt32LE(TAPE, 4); // The process before it and the envelope after it stay 0: no page wrote this.
+    const head = Buffer.alloc(8);
+    head.writeUInt32LE(rest.length, 0);
+    head.writeUInt32LE(crc32(rest), 4);
+    out.push(head, rest);
+  }
+  return Buffer.concat(out);
+}
+
+// The realms a tape file was made from.
+export function readTapes(bytes) {
+  return readRecording(bytes)
+    .records.filter((r) => r.kind === 'Tape')
+    .map(({ fields: f }) => {
+      const apis = new Map();
+      for (const run of new AnswerReader().read(f.value)) {
+        const runs = apis.get(run.api);
+        if (runs) runs.push(run);
+        else apis.set(run.api, [run]);
+      }
+      return { worker: f.type === 'worker', url: f.url ?? '', apis };
+    });
+}
+
+// The browser makes every blob address, so they can only be compared, and they are never the same. Calling that a
+// difference would hide the real ones, so it is counted apart.
+const RENAMED = 'URL.createObjectURL';
+const isRename = (d) => d.api === RENAMED || (d.type === SIMILAR_PAGE && d.url.startsWith('blob:'));
+
+// How a replay went. `recorded` are the realms its tape was made from, `replay` the pieces of the replay's recording.
+// An older recording (`exact` is false) also has calls that no replay answers. What is left of those is not counted.
+export function compareReplay(recorded, replay, { exact = true } = {}) {
+  const scripts = new Map();
+  const names = new Map();
+  const divergences = [];
+  let problem = null;
+  const where =
+    (at) =>
+    ({ script, line, column }) => {
+      const fn = names.get(`${at}:${script}:${line}:${column}`) ?? '';
+      return { url: scripts.get(`${at}:${script}`) ?? '', line, column, fn };
+    };
+  const { realms, problems } = readAnswers(replay, (r) => {
+    const at = `${r.process}:${r.stream}`;
+    const f = r.fields;
+    if (r.kind === 'ScriptCompiled') scripts.set(`${at}:${f.script}`, f.url || f.name || '');
+    else if (r.kind === 'ScriptSeen') scripts.set(`${at}:${f.script}`, f.url ?? '');
+    else if (r.kind === 'FunctionSeen') names.set(`${at}:${f.script}:${f.line}:${f.column}`, f.name);
+    else if (r.kind === 'Divergence') {
+      if (f.reason) problem ??= f.reason;
+      else divergences.push(divergence(r, where(at)));
+    }
+  });
+  const pages = realms.map((realm) => pageReport(realm, recorded[realm.tape - 1]));
+  const used = new Set(realms.map((r) => r.tape));
+  const unused = recorded.filter((_, i) => !used.has(i + 1));
+  const differences = divergences.filter((d) => !isRename(d)).sort((a, b) => a.time - b.time);
+  const total = Object.fromEntries(['calls', 'handedBack', 'real', 'left'].map((k) => [k, sum(pages, (p) => p[k])]));
+  total.left = exact ? total.left + sum(unused, (r) => sum([...r.apis.values()], calls)) : 0;
+  return {
+    // An answer in another order is the recorded one, but the run was not the same.
+    same: exact && !problem && !!pages.length && !total.real && !total.left && !differences.length && !problems.length,
+    ...total,
+    renamed: sum(realms, (r) => calls(r.apis.get(RENAMED) ?? [])),
+    pages,
+    unused: unused.map((r) => ({ url: r.url, worker: r.worker })),
+    first: differences.find((d) => d.type !== SIMILAR_PAGE) ?? differences[0],
+    divergences: differences,
+    problems: [...(problem ? [`nothing was replayed: ${problem}`] : []), ...problems],
+  };
+}
+
+function divergence({ fields: f, time, process, stream, realm }, where) {
+  const stack = (f.stack ?? []).map(where);
+  return {
+    time,
+    process,
+    stream,
+    realm,
+    type: f.type,
+    why: WHY[f.type] ?? `reason ${f.type}`,
+    api: f.api ?? '',
+    url: f.url ?? '',
+    call: f.offset,
+    count: f.count ?? 1,
+    given: f.type === OUT_OF_ORDER ? 'recorded' : 'real',
+    ...(f.line !== undefined && { expected: { line: f.line, column: f.column } }),
+    ...(stack.length && { who: stack[0], stack }),
+  };
+}
+
+function pageReport(realm, tape) {
+  const own = [...realm.apis].filter(([api]) => api !== RENAMED);
+  const all = own.flatMap(([, runs]) => runs);
+  const real = calls(all.filter((r) => r.real));
+  const apis = own.map(([api, runs]) => {
+    const before = calls(tape?.apis.get(api) ?? []);
+    const given = calls(runs.filter((r) => !r.real));
+    return { api, recorded: before, calls: calls(runs), real: calls(runs) - given, left: Math.max(0, before - given) };
+  });
+  // What the recorded page asked for and the replayed one never did.
+  const missing = [...(tape?.apis ?? [])]
+    .filter(([api]) => api !== RENAMED && !realm.apis.has(api))
+    .map(([api, runs]) => ({ api, recorded: calls(runs), calls: 0, real: 0, left: calls(runs) }));
+  return {
+    url: realm.url,
+    worker: realm.worker,
+    tape: realm.tape,
+    ...(tape && tape.url !== realm.url && { recordedAs: tape.url }),
+    calls: calls(all),
+    handedBack: calls(all) - real,
+    real,
+    left: sum([...apis, ...missing], (a) => a.left),
+    apis: [...apis, ...missing].filter((a) => a.real || a.left),
+  };
+}
+
+// One answer as text, for people.
+export const showAnswer = ({ kind, number, text }) => {
+  if (kind === ANSWER.number) return String(number);
+  const word = Object.entries(ANSWER).find(([, n]) => n === kind)[0];
+  if (!text) return word;
+  return kind === ANSWER.bytes ? text.toString('hex') : JSON.stringify(textOf(kind, text));
+};

@@ -34,7 +34,7 @@ function record(process, kind, time, fields, stream = 0) {
   head.writeUInt32LE(crc32(body), 4);
   return Buffer.concat([head, body]);
 }
-const gone = (process, time) => record(process, 60, time, [[RESULT, 3], [VALUE, 0x80000003]]);
+const gone = (process, time) => record(process, 65, time, [[RESULT, 3], [VALUE, 0x80000003]]);
 const page = (process, time) => record(process, 3, time, [[FRAME, 7], [URL_, 'https://example.test/']], 9);
 const ringEnd = (process, time) => record(process, 6, time, [[COUNT, 0], [RESULT, 1]]);
 

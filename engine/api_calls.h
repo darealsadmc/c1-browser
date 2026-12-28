@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <span>
 #include <string_view>
 #include <unordered_map>
 
@@ -32,17 +33,12 @@ inline constexpr Watch kWatched[] = {
     {"Element", "getBoundingClientRect getClientRects clientWidth clientHeight scrollWidth scrollHeight"}, {"HTMLElement", "offsetWidth offsetHeight offsetTop offsetLeft"}, {"Range", "getBoundingClientRect getClientRects"}, {"SVGTextContentElement", "getComputedTextLength getSubStringLength getExtentOfChar"},
 };
 
-// `name` as V8 has it: "get userAgent", "set cookie", "toDataURL". Writing to an API is watched like reading it.
-constexpr bool Watched(std::string_view interface_name, std::string_view name) {
-  // Listening for input with `onmousemove = ...`, which every element, the document and the window have.
-  if (name.starts_with("set on")) {
-    for (std::string_view input : {"mouse", "pointer", "touch", "key", "wheel", "scroll", "click", "device"})
-      if (name.substr(6).starts_with(input)) return true;
-  }
+// Whether a list names this API. `name` as V8 has it: "get userAgent", "set cookie", "toDataURL".
+constexpr bool Listed(std::span<const Watch> list, std::string_view interface_name, std::string_view name) {
   if (name.starts_with("get ") || name.starts_with("set ")) name.remove_prefix(4);
   // A constructor carries only its own name.
   if (interface_name.empty()) interface_name = name;
-  for (const Watch& w : kWatched) {
+  for (const Watch& w : list) {
     if (w.interface_name != interface_name) continue;
     if (w.names.empty() || interface_name == name) return true;
     for (std::string_view rest = w.names; !rest.empty();) {
@@ -53,6 +49,16 @@ constexpr bool Watched(std::string_view interface_name, std::string_view name) {
     return false;
   }
   return false;
+}
+
+// Writing to an API is watched like reading it.
+constexpr bool Watched(std::string_view interface_name, std::string_view name) {
+  // Listening for input with `onmousemove = ...`, which every element, the document and the window have.
+  if (name.starts_with("set on")) {
+    for (std::string_view input : {"mouse", "pointer", "touch", "key", "wheel", "scroll", "click", "device"})
+      if (name.substr(6).starts_with(input)) return true;
+  }
+  return Listed(kWatched, interface_name, name);
 }
 
 // One per thread.
@@ -66,7 +72,11 @@ class ApiCalls {
   // Different callers and results kept apart. Past this, calls are still counted per API.
   static constexpr size_t kMaxPlaces = 100000;
 
-  struct Api { bool watched = false; uint64_t calls = 0, long_bytes = 0; };
+  struct Api {
+    bool watched = false;
+    uint64_t calls = 0, long_bytes = 0;
+    bool answered = false;  // Every answer is kept for a replay, see answers.h.
+  };
 
   // Values longer than kShort are kept whole until an API has used up kLongBytes. After that only their start is, so that one API
   // that returns megabytes cannot push everything else out of the ring.

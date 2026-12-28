@@ -1,0 +1,249 @@
+// The answers a replay is given: read from what the C++ side wrote, made into a tape, and compared with a replay.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import zlib from 'node:zlib';
+import { ANSWER, AnswerReader, AnswerWriter } from '../src/answers.js';
+import { readRecording } from '../src/recording.js';
+import { AnswerBook, compareReplay, makeTapes, readAnswers, readTapes } from '../src/tape.js';
+
+const data = path.join(import.meta.dirname, 'data');
+const load = (name) => fs.readFileSync(path.join(data, name));
+const answers = () => readAnswers([{ bytes: load('answers.c1rec') }]);
+
+test('reads every answer the C++ side packed', () => {
+  const { realms, problems } = answers();
+  assert.deepEqual(problems, []);
+  assert.deepEqual(
+    realms.map((r) => r.url),
+    ['https://t.example/?n=1', 'https://t.example/frame'],
+  );
+  const [page, frame] = realms;
+  const place = { script: 7, line: 1, column: 5 };
+  assert.deepEqual(
+    page.apis.get('Performance.now').map((r) => [r.first, r.count, r.number]),
+    [
+      [0, 3, 0.5],
+      [3, 3, 1.5],
+      [6, 3, 2.5],
+    ],
+  );
+  assert.deepEqual(page.apis.get('Performance.now')[0].place, place);
+  const pictures = page.apis.get('HTMLCanvasElement.toDataURL');
+  assert.deepEqual(
+    pictures.map((r) => [r.first, r.text.length]),
+    [
+      [0, 5005],
+      [1, 5005],
+    ],
+  );
+  assert.deepEqual([...page.apis.get('Crypto.getRandomValues')[0].text], [0, 1, 255, 128]);
+  assert.equal(page.apis.get('Document.get referrer')[0].text.toString('utf16le'), '\u4e2d');
+  assert.equal(frame.apis.get('Performance.now')[0].number, -3);
+  assert.equal(frame.apis.get('Navigator.get webdriver')[0].kind, ANSWER.false);
+});
+
+test('the tape the C++ test reads is what this code makes', (t) => {
+  const made = makeTapes(answers().realms);
+  const file = path.join(data, 'tape.c1rec');
+  if (process.env.C1_WRITE_DATA) fs.writeFileSync(file, made);
+  assert.ok(made.equals(fs.readFileSync(file)), 'run this test with C1_WRITE_DATA=1 after changing the format');
+  const { records } = readRecording(made);
+  assert.deepEqual(
+    records.map((r) => [r.kind, r.fields.type, r.fields.url]),
+    [
+      ['Tape', 'page', 'https://t.example/?n=1'],
+      ['Tape', 'page', 'https://t.example/frame'],
+    ],
+  );
+  t.diagnostic(`${made.length} bytes`);
+});
+
+test('a tape read again is the same tape', () => {
+  const made = makeTapes(answers().realms);
+  assert.ok(makeTapes(readTapes(made)).equals(made));
+});
+
+test('packing and reading give the same runs back', () => {
+  const text = (s) => ({ kind: ANSWER.latin1, text: Buffer.from(s) });
+  const number = (n) => ({ kind: ANSWER.number, number: n });
+  const all = [0, -0, 1, -1, 2147483647, -2147483648, 2147483648, 0.1, NaN, Infinity].map(number);
+  const values = [...all, text('a'), text('a'), text(''), { kind: ANSWER.object }, { kind: ANSWER.null }];
+  const runs = values.map((v, i) => ({ api: `A.${i % 3}`, first: i * 1000, count: 1 + i, real: i % 2 > 0, ...v }));
+  runs[4].place = { script: 1, line: 70000, column: 2 ** 31 };
+  const writer = new AnswerWriter();
+  for (const r of runs) writer.add(r);
+  assert.deepEqual(new AnswerReader().read(writer.bytes()), runs);
+});
+
+test('damaged answers are reported and do not take the others down', () => {
+  const book = new AnswerBook();
+  const { records } = readRecording(load('answers.c1rec'));
+  for (const r of records) {
+    const cut = r.kind === 'Answers' && r.realm === 1 && r.fields.url;
+    book.add(cut ? { ...r, fields: { ...r.fields, value: r.fields.value.subarray(0, 20) } } : r);
+  }
+  const realms = book.realms();
+  assert.ok(book.problems.length);
+  assert.ok(realms.some((r) => r.url.endsWith('/frame')));
+});
+
+const record = (kind, realm, fields, more) => ({
+  process: 1,
+  stream: 1,
+  sequence: 0,
+  time: 5,
+  kind,
+  realm,
+  fields,
+  ...more,
+});
+
+test('a recording from before there were answers gives what it has', () => {
+  const book = new AnswerBook();
+  const call = (api, name, total, value, valueKind, line = 1) =>
+    book.add(
+      record('ApiCall', 1, { api, name, total, count: 1, value, valueKind, stack: [{ script: 3, line, column: 1 }] }),
+    );
+  book.add(record('StreamBegin', 0, { type: 'worker' }));
+  book.add(record('RealmBegin', 1, { url: 'https://t.example/w.js' }));
+  // Never changed, so the calls that were only counted had the same answer.
+  call('Navigator', 'get platform', 1, 'Win32');
+  call('Navigator', 'get platform', 8, 'Win32');
+  // Changed: what lies between is not known.
+  call('Performance', 'now', 1, 1.5);
+  call('Performance', 'now', 4, 2.5, undefined, 9);
+  call('Navigator', 'get onLine', 1, 1, 'boolean');
+  call('HTMLCanvasElement', 'toDataURL', 1, 'data:', 'first part of 90000 characters');
+  call('', 'AudioContext', 1, null, 'object AudioContext');
+  const [realm] = book.realms();
+  assert.equal(realm.worker, true);
+  assert.ok(!realm.exact);
+  const runs = (api) => realm.apis.get(api).map((r) => [r.first, r.count, r.kind, r.number ?? r.text?.toString()]);
+  assert.deepEqual(runs('Navigator.get platform'), [
+    [0, 1, 6, 'Win32'],
+    [1, 6, 6, 'Win32'],
+    [7, 1, 6, 'Win32'],
+  ]);
+  assert.deepEqual(runs('Performance.now'), [
+    [0, 1, 4, 1.5],
+    [1, 2, ANSWER.notKept, undefined],
+    [3, 1, 4, 2.5],
+  ]);
+  assert.deepEqual(runs('Navigator.get onLine'), [[0, 1, ANSWER.true, undefined]]);
+  assert.deepEqual(runs('HTMLCanvasElement.toDataURL'), [[0, 1, ANSWER.notKept, undefined]]);
+  assert.equal(realm.apis.size, 4);
+});
+
+const u64 = (id, n) => {
+  const b = Buffer.alloc(10);
+  b[0] = id;
+  b[1] = 1;
+  b.writeBigUInt64LE(BigInt(n), 2);
+  return b;
+};
+const bytes = (id, type, b) => {
+  const head = Buffer.alloc(6);
+  head[0] = id;
+  head[1] = type;
+  head.writeUInt32LE(b.length, 2);
+  return Buffer.concat([head, b]);
+};
+const framed = (b) => {
+  const head = Buffer.alloc(8);
+  head.writeUInt32LE(b.length);
+  head.writeUInt32LE(zlib.crc32(b), 4);
+  return Buffer.concat([head, b]);
+};
+
+// A replay as its recorder would write it, made from the same pieces.
+function replayFile(realms, extra = []) {
+  const out = [Buffer.from([0x43, 0x31, 0x52, 0x45, 0x43, 0, 0, 1])];
+  let sequence = 0;
+  const put = (kind, realm, fields) => {
+    const head = Buffer.alloc(32);
+    head.writeUInt32LE(9, 0);
+    head.writeUInt32LE(kind, 4);
+    head.writeBigUInt64LE(BigInt(sequence), 8);
+    head.writeBigUInt64LE(BigInt(1000 + sequence++), 16);
+    head.writeUInt32LE(1, 24);
+    head.writeUInt32LE(realm, 28);
+    out.push(framed(Buffer.concat([head, ...fields])));
+  };
+  put(1, 0, [bytes(2, 4, Buffer.from('page'))]);
+  realms.forEach(({ url, tape, runs }, i) => {
+    const w = new AnswerWriter();
+    for (const r of runs) w.add(r);
+    put(60, i + 1, [bytes(5, 4, Buffer.from(url)), u64(13, tape), bytes(8, 3, w.bytes())]);
+  });
+  for (const [kind, realm, fields] of extra) put(kind, realm, fields);
+  put(2, 0, []);
+  return Buffer.concat(out);
+}
+const flat = (realm) => [...realm.apis.values()].flat();
+
+test('a replay that was given everything counts as the same', () => {
+  const { realms } = answers();
+  const file = replayFile(realms.map((r, i) => ({ url: r.url, tape: i + 1, runs: flat(r) })));
+  const report = compareReplay(realms, [{ bytes: file }]);
+  assert.deepEqual(report.problems, []);
+  assert.deepEqual([report.same, report.calls, report.handedBack, report.real, report.left], [true, 15, 15, 0, 0]);
+});
+
+test('what differs is counted, and the first difference is named', () => {
+  const { realms } = answers();
+  const runs = flat(realms[0]).filter((r) => r.api !== 'Document.get referrer');
+  runs.push({ api: 'Performance.now', first: 9, count: 4, real: true, kind: ANSWER.number, number: 99 });
+  const stack = Buffer.alloc(12);
+  [7, 30, 2].forEach((n, i) => stack.writeUInt32LE(n, i * 4));
+  const extra = [
+    [23, 1, [u64(12, 7), bytes(5, 4, Buffer.from('https://t.example/a.js'))]],
+    [63, 1, [u64(2, 3), bytes(9, 4, Buffer.from('Performance.now')), u64(16, 9), bytes(11, 3, stack)]],
+  ];
+  const report = compareReplay(realms, [
+    { bytes: replayFile([{ url: 'https://t.example/?n=2', tape: 1, runs }], extra) },
+  ]);
+  assert.equal(report.same, false);
+  // Nobody asked for the referrer, and the frame never came.
+  assert.deepEqual([report.calls, report.handedBack, report.real, report.left], [16, 12, 4, 3]);
+  assert.deepEqual(report.unused, [{ url: 'https://t.example/frame', worker: false }]);
+  assert.equal(report.pages[0].recordedAs, 'https://t.example/?n=1');
+  assert.deepEqual(
+    report.pages[0].apis.map((a) => [a.api, a.real, a.left]),
+    [
+      ['Performance.now', 4, 0],
+      ['Document.get referrer', 0, 1],
+    ],
+  );
+  assert.equal(report.first.api, 'Performance.now');
+  assert.equal(report.first.call, 9);
+  assert.match(report.first.why, /asked less often/);
+  assert.deepEqual(report.first.who, { url: 'https://t.example/a.js', line: 30, column: 2, fn: '' });
+});
+
+test('a new blob address is no difference, but it is counted', () => {
+  const blob = (n) => [
+    {
+      api: 'URL.createObjectURL',
+      first: 0,
+      count: 1,
+      kind: ANSWER.latin1,
+      text: Buffer.from(`blob:https://t.example/${n}`),
+    },
+  ];
+  const recorded = [{ worker: false, url: 'https://t.example/', apis: new Map([['URL.createObjectURL', blob(1)]]) }];
+  const run = { ...blob(2)[0], real: true };
+  const differs = [63, 1, [u64(2, 8), bytes(9, 4, Buffer.from('URL.createObjectURL')), u64(16, 0)]];
+  const file = replayFile([{ url: 'https://t.example/', tape: 1, runs: [run] }], [differs]);
+  const report = compareReplay(recorded, [{ bytes: file }]);
+  assert.deepEqual([report.same, report.renamed, report.calls, report.first], [true, 1, 0, undefined]);
+});
+
+test('one answer can be changed to see what follows from it', () => {
+  const { realms } = answers();
+  const change = (run) => (run.api === 'Navigator.get webdriver' ? { ...run, kind: ANSWER.true } : run);
+  const { records } = readRecording(makeTapes(realms, change));
+  const runs = new AnswerReader().read(records[1].fields.value);
+  assert.equal(runs.find((r) => r.api === 'Navigator.get webdriver').kind, ANSWER.true);
+});

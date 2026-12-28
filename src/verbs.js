@@ -32,7 +32,16 @@ export function harness(store, { mask = false, typed = false } = {}) {
     return r;
   };
   const isLive = i => !!JSON.parse(i.config ?? '{}').live;
-  const summary = i => ({ id: i.id, label: i.label, url: i.url, started: i.started, complete: !!i.ended, browser: i.browser, ...(isLive(i) ? { kind: 'watched', events: count('events', i.id), requests: count('requests', i.id), scripts: count('scripts', i.id) } : { kind: 'capture', requests: count('requests', i.id), scripts: count('scripts', i.id) }), gaps: count('gaps', i.id) });
+  // How much a replay was really given of what was recorded, see replay.js.
+  const replayed = i => {
+    const { replay: r } = JSON.parse(i.config ?? '{}');
+    if (!r) return {};
+    if (!r.able) return { replay: { able: false, why: r.why } };
+    const { api, call, why: reason, who } = r.first ?? {};
+    const first = r.first && fromPage('script', { api, call: call + 1, why: reason, url: who?.url, line: who?.line });
+    return { replay: { able: true, same: r.same, answers: r.calls, handed_back: r.handedBack, real: r.real, left: r.left, first } };
+  };
+  const summary = i => ({ id: i.id, label: i.label, url: i.url, started: i.started, complete: !!i.ended, browser: i.browser, ...(isLive(i) ? { kind: 'watched', events: count('events', i.id), requests: count('requests', i.id), scripts: count('scripts', i.id) } : { kind: 'capture', requests: count('requests', i.id), scripts: count('scripts', i.id) }), gaps: count('gaps', i.id), ...replayed(i) });
   const webUrl = s => {
     const u = new URL(s);
     if (!/^https?:$/.test(u.protocol)) throw new Error('Only http and https URLs can be captured');
@@ -69,7 +78,7 @@ export function harness(store, { mask = false, typed = false } = {}) {
       run: ({ url, n, ...o }) => { const u = webUrl(url); return repeat(n, () => run(store, u.href, { ...o, label: o.label ?? u.host })); },
     },
     replay: {
-      about: 'Run a recorded instance again offline, answering every request from the recording.',
+      about: 'Run a recorded instance again offline. Every request is answered from the recording and, in our own browser, every API gives the recorded answer. `replay` in the result says how much really came from the recording and where the first difference was.',
       args: ['id', 'n'], need: ['id'],
       props: { id: int('Instance id'), n: int('Number of runs', 1, 20), label: str('Group name; default is replay-<id>'), headless: flag('Run without a window') },
       run: ({ id, n, ...o }) => { const src = store.instance(id); if (isLive(src) && !(src.url && count('requests', id))) throw new Error(`Instance ${id} is a watched session without a starting address or saved answers, so it cannot be replayed`); return repeat(n, () => run(store, src.url, { ...o, label: o.label ?? `replay-${id}`, replay: src })); },

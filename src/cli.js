@@ -15,6 +15,7 @@ import { json, printable, RULE } from './untrusted.js';
 import { live } from './live.js';
 import { openSaved } from './screen.js';
 import { partsIn } from './opened.js';
+import { tell } from './replay.js';
 
 const HELP = `c1 - web reverse-engineering harness
 
@@ -48,7 +49,7 @@ const HELP = `c1 - web reverse-engineering harness
   cat <hash>               write a stored body to stdout
   search <text>            find text in URLs, headers, bodies, scripts, frames and events
   diff <A> [B] [--all]     A and B are labels or comma-separated ids
-  replay <id> [--n 2]      rerun offline from the recorded responses
+  replay <id> [--n 2]      rerun offline: the same network answers and, in our browser, the same answers from every API
 
   note <target> <text> [--ref request:12 ...]   add a finding to a target's notebook
   notebook [target]        read a notebook, or list them all
@@ -75,7 +76,11 @@ const show = address => spawn('cmd', ['/c', 'start', '', address], { stdio: 'ign
 async function repeat(run) {
   const n = Number(o.n);
   if (!Number.isInteger(n) || n < 1) throw new Error('--n must be a positive whole number');
-  for (let i = 0; i < n; i++) console.log(line(store.instance(await run())));
+  for (let i = 0; i < n; i++) {
+    const made = store.instance(await run()), { replay } = JSON.parse(made.config ?? '{}');
+    console.log(line(made));
+    if (replay) for (const text of tell(replay)) console.log(`  ${printable(text)}`);
+  }
 }
 try {
   const folder = path.join(store.dir, 'recordings'), parts = () => partsIn(folder);

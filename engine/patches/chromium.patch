@@ -791,7 +791,7 @@ index c0890e2417..db4869102c 100644
    auto resolver = resolver_.Get(script_state_->GetIsolate());
    if (state_ == kResolving) {
 diff --git a/third_party/blink/renderer/bindings/core/v8/v8_initializer.cc b/third_party/blink/renderer/bindings/core/v8/v8_initializer.cc
-index a112ce527f..c17e227d11 100644
+index a112ce527f..75940d7ae7 100644
 --- a/third_party/blink/renderer/bindings/core/v8/v8_initializer.cc
 +++ b/third_party/blink/renderer/bindings/core/v8/v8_initializer.cc
 @@ -24,6 +24,7 @@
@@ -802,7 +802,33 @@ index a112ce527f..c17e227d11 100644
  
  #include <algorithm>
  #include <limits>
-@@ -843,6 +844,7 @@ int64_t CoarseTemporalHostSystemUTCEpochNanosecondsCallback(
+@@ -825,24 +826,31 @@ void EmitDevToolsEvent(v8::Isolate* isolate) {
+       });
+ }
+ 
++// Chromium's clock has whole microseconds, and those fit into the double of a recording. Nanoseconds do not.
++int64_t C1TemporalNow(v8::Local<v8::Context> context, base::TimeDelta now) {
++  if (!C1Recording()) return now.InNanoseconds();
++  return static_cast<int64_t>(C1Answered(ToExecutionContext(context), "Temporal.Now", static_cast<double>(now.InMicroseconds()))) * 1000;
++}
++
+ int64_t FineTemporalHostSystemUTCEpochNanosecondsCallback(
+     v8::Local<v8::Context> context) {
+   static TimeClamper clamper;
+   base::TimeDelta delta = base::Time::Now() - base::Time::UnixEpoch();
+-  return clamper.ClampTimeResolution(delta, true).InNanoseconds();
++  return C1TemporalNow(context, clamper.ClampTimeResolution(delta, true));
+ }
+ 
+ int64_t CoarseTemporalHostSystemUTCEpochNanosecondsCallback(
+     v8::Local<v8::Context> context) {
+   static TimeClamper clamper;
+   base::TimeDelta delta = base::Time::Now() - base::Time::UnixEpoch();
+-  return clamper.ClampTimeResolution(delta, false).InNanoseconds();
++  return C1TemporalNow(context, clamper.ClampTimeResolution(delta, false));
+ }
+ 
+ }  // namespace
  
  // static
  void V8Initializer::InitializeV8Common(v8::Isolate* isolate) {
@@ -990,6 +1016,30 @@ index eea250ffc2..a904945ecd 100644
 +  uint32_t c1_callers_ = 0;
    Member<CSSFontFace> face_;
    Member<FontSelector> font_selector_;
+ 
+diff --git a/third_party/blink/renderer/core/dom/frame_request_callback_collection.cc b/third_party/blink/renderer/core/dom/frame_request_callback_collection.cc
+index 1b6f23026c..02ebdf88cb 100644
+--- a/third_party/blink/renderer/core/dom/frame_request_callback_collection.cc
++++ b/third_party/blink/renderer/core/dom/frame_request_callback_collection.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "third_party/blink/renderer/core/dom/frame_request_callback_collection.h"
+ 
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
+ #include "third_party/blink/renderer/core/frame/web_feature.h"
+ #include "third_party/blink/renderer/core/inspector/inspector_trace_events.h"
+ #include "third_party/blink/renderer/core/probe/core_probes.h"
+@@ -118,9 +119,9 @@ void FrameRequestCallbackCollection::ExecuteFrameCallbacksImpl(
+     probe::UserCallback probe(context_, "requestAnimationFrame", AtomicString(),
+                               true);
+     if (callback->GetUseLegacyTimeBase()) {
+-      callback->Invoke(high_res_now_ms_legacy);
++      callback->Invoke(C1Answered(context_, "webkitRequestAnimationFrame time", high_res_now_ms_legacy));
+     } else {
+-      callback->Invoke(high_res_now_ms);
++      callback->Invoke(C1Answered(context_, "requestAnimationFrame time", high_res_now_ms));
+     }
+   }
  
 diff --git a/third_party/blink/renderer/core/frame/dom_window.cc b/third_party/blink/renderer/core/frame/dom_window.cc
 index fe5581a402..dad29fc7d0 100644

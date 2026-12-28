@@ -27,7 +27,7 @@ index bc44e0ae..0c4a35de 100644
    Tagged<Object> result = *slot_at(T::kReturnValueIndex);
    DCHECK(Is<JSAny>(result));
 diff --git a/src/api/api.cc b/src/api/api.cc
-index 63f61bcb..d3f2fa65 100644
+index 63f61bcb..a8138bed 100644
 --- a/src/api/api.cc
 +++ b/src/api/api.cc
 @@ -37,6 +37,9 @@
@@ -48,7 +48,7 @@ index 63f61bcb..d3f2fa65 100644
    switch (mode) {
      case CallApiCallbackMode::kGeneric: {
        if (V8_UNLIKELY(i_isolate->should_check_side_effects())) {
-@@ -12517,9 +12521,73 @@ inline void InvokeFunctionCallback(
+@@ -12517,9 +12521,91 @@ inline void InvokeFunctionCallback(
                                         : v8::ExceptionContext::kOperation,
                                     &info);
    callback(info);
@@ -84,12 +84,30 @@ index 63f61bcb..d3f2fa65 100644
 +
 +std::atomic<v8::c1::BuiltinHook> g_c1_builtin_hook{nullptr};
 +
-+void C1TellBuiltin(Isolate* isolate, const char* name, DirectHandle<Object> value) {
-+  g_c1_builtin_hook.load(std::memory_order_relaxed)({reinterpret_cast<v8::Isolate*>(isolate), name, Utils::ToLocal(value), 0, true});
++std::atomic<v8::c1::BuiltinAnswer> g_c1_builtin_answer{nullptr};
++std::atomic<v8::c1::SeedAnswer> g_c1_seed_answer{nullptr};
++
++static void C1TellRead(v8::c1::BuiltinRead& read) {
++  if (auto answer = g_c1_builtin_answer.load(std::memory_order_relaxed)) answer(read);
++  g_c1_builtin_hook.load(std::memory_order_relaxed)(read);
 +}
 +
-+void C1TellBuiltinNumber(Isolate* isolate, const char* name, double value, bool can_look_around) {
-+  g_c1_builtin_hook.load(std::memory_order_relaxed)({reinterpret_cast<v8::Isolate*>(isolate), name, {}, value, can_look_around});
++DirectHandle<Object> C1TellBuiltin(Isolate* isolate, const char* name, DirectHandle<Object> value) {
++  v8::c1::BuiltinRead read{reinterpret_cast<v8::Isolate*>(isolate), name, Utils::ToLocal(value), 0, true};
++  C1TellRead(read);
++  return Utils::OpenDirectHandle(*read.value);
++}
++
++double C1TellBuiltinNumber(Isolate* isolate, const char* name, double value, bool can_look_around) {
++  v8::c1::BuiltinRead read{reinterpret_cast<v8::Isolate*>(isolate), name, {}, value, can_look_around};
++  C1TellRead(read);
++  return read.number;
++}
++
++uint64_t C1TellSeed(Isolate* isolate, Tagged<Context> native_context, uint64_t seed) {
++  HandleScope scope(isolate);
++  DirectHandle<NativeContext> context(Cast<NativeContext>(native_context), isolate);
++  return g_c1_seed_answer.load(std::memory_order_relaxed)(reinterpret_cast<v8::Isolate*>(isolate), Utils::ToLocal(context), seed);
 +}
 +
 +void C1TellScript(Isolate* isolate, DirectHandle<Script> script, bool failed) {
@@ -122,7 +140,7 @@ index 63f61bcb..d3f2fa65 100644
  void InvokeFunctionCallbackGeneric(
      const v8::FunctionCallbackInfo<v8::Value>& info) {
    InvokeFunctionCallback(info, CallApiCallbackMode::kGeneric);
-@@ -12800,3 +12868,38 @@ std::string SourceLocation::ToString() const {
+@@ -12800,3 +12886,46 @@ std::string SourceLocation::ToString() const {
  #ifdef ENABLE_SLOW_DCHECKS
  EXPORT_CONTEXTUAL_VARIABLE(i::StackAllocatedCheck)
  #endif
@@ -154,6 +172,14 @@ index 63f61bcb..d3f2fa65 100644
 +
 +void SetBuiltinHook(BuiltinHook hook) {
 +  v8::internal::g_c1_builtin_hook.store(hook, std::memory_order_relaxed);
++}
++
++void SetBuiltinAnswer(BuiltinAnswer hook) {
++  v8::internal::g_c1_builtin_answer.store(hook, std::memory_order_relaxed);
++}
++
++void SetSeedAnswer(SeedAnswer hook) {
++  v8::internal::g_c1_seed_answer.store(hook, std::memory_order_relaxed);
 +}
 +
 +void SetScriptHook(ScriptHook hook) {
@@ -524,8 +550,28 @@ index 4c8f1e52..5c67a56a 100644
    Tagged<Map> map = *wasm_import_data_map();
    auto result = TrustedCast<WasmImportData>(AllocateRawWithImmortalMap(
        map->instance_size(), AllocationType::kTrusted, map));
+diff --git a/src/numbers/math-random.cc b/src/numbers/math-random.cc
+index cc96c656..f8ab838d 100644
+--- a/src/numbers/math-random.cc
++++ b/src/numbers/math-random.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "src/numbers/math-random.h"
+ 
++#include "src/api/c1-builtin-hook.h"
+ #include "src/base/utils/random-number-generator.h"
+ #include "src/common/assert-scope.h"
+ #include "src/execution/isolate.h"
+@@ -60,6 +61,7 @@ Address MathRandom::InitializeAndMaybeRefillCache(Isolate* isolate,
+     } else {
+       isolate->random_number_generator()->NextBytes(&seed, sizeof(seed));
+     }
++    if (V8_UNLIKELY(g_c1_seed_answer.load(std::memory_order_relaxed))) seed = C1TellSeed(isolate, native_context, seed);
+     state.s0 = base::RandomNumberGenerator::MurmurHash3(seed);
+     state.s1 = base::RandomNumberGenerator::MurmurHash3(~seed);
+     CHECK(state.s0 != 0 || state.s1 != 0);
 diff --git a/src/objects/js-objects.cc b/src/objects/js-objects.cc
-index 456606d2..d7f41497 100644
+index 456606d2..91245537 100644
 --- a/src/objects/js-objects.cc
 +++ b/src/objects/js-objects.cc
 @@ -9,6 +9,7 @@
@@ -542,7 +588,7 @@ index 456606d2..d7f41497 100644
    // the OS time.
 -  return V8::GetCurrentPlatform()->CurrentClockTimeMilliseconds();
 +  const int64_t now = V8::GetCurrentPlatform()->CurrentClockTimeMilliseconds();
-+  if (C1WatchingBuiltins()) C1TellBuiltinNumber(isolate, "DateNow", static_cast<double>(now), true);
++  if (C1WatchingBuiltins()) return static_cast<int64_t>(C1TellBuiltinNumber(isolate, "DateNow", static_cast<double>(now), true));
 +  return now;
  }
  
@@ -568,7 +614,7 @@ index 5dc16bf3..8d4e72c4 100644
  
    Factory* factory = isolate->factory();
 diff --git a/src/runtime/runtime-date.cc b/src/runtime/runtime-date.cc
-index 5a4277e3..2e2c1ef9 100644
+index 5a4277e3..5e851f12 100644
 --- a/src/runtime/runtime-date.cc
 +++ b/src/runtime/runtime-date.cc
 @@ -2,6 +2,8 @@
@@ -590,7 +636,7 @@ index 5a4277e3..2e2c1ef9 100644
 +    Tagged<Object> ms(JSDate::GetField(isolate, args[0].ptr(), Smi::FromInt(JSDate::kTimezoneOffset).ptr()));
 +    DirectHandle<Object> minutes(ms, isolate);  // NaN stays NaN.
 +    if (IsSmi(ms)) minutes = isolate->factory()->NewNumber(static_cast<double>(Smi::ToInt(ms)) / DateCache::kMsPerMin);
-+    if (C1WatchingBuiltins()) C1TellBuiltinNumber(isolate, "DatePrototypeGetTimezoneOffset", Object::NumberValue(Cast<Number>(*minutes)), true);
++    if (C1WatchingBuiltins()) minutes = isolate->factory()->NewNumber(C1TellBuiltinNumber(isolate, "DatePrototypeGetTimezoneOffset", Object::NumberValue(Cast<Number>(*minutes)), true));
 +    return *minutes;
 +  }
    DCHECK_EQ(0, args.length());

@@ -4,6 +4,7 @@
 #include <atomic>
 #include <string_view>
 
+#include "brave/v8/include/v8-c1-replay.h"
 #include "brave/v8/include/v8-c1.h"
 #include "src/common/globals.h"
 #include "src/handles/handles.h"
@@ -13,8 +14,12 @@
 namespace v8::internal {
 
 extern std::atomic<v8::c1::BuiltinHook> g_c1_builtin_hook;
-void C1TellBuiltin(Isolate* isolate, const char* name, DirectHandle<Object> value);
-void C1TellBuiltinNumber(Isolate* isolate, const char* name, double value, bool can_look_around);
+// Both give back what script is to be told: the same, except in a replay.
+DirectHandle<Object> C1TellBuiltin(Isolate* isolate, const char* name, DirectHandle<Object> value);
+double C1TellBuiltinNumber(Isolate* isolate, const char* name, double value, bool can_look_around);
+// The same for the seed of Math.random, which has a hook of its own.
+extern std::atomic<v8::c1::SeedAnswer> g_c1_seed_answer;
+uint64_t C1TellSeed(Isolate* isolate, Tagged<Context> native_context, uint64_t seed);
 
 inline bool C1WatchingBuiltins() { return V8_UNLIKELY(g_c1_builtin_hook.load(std::memory_order_relaxed)); }
 
@@ -33,8 +38,7 @@ inline Tagged<Object> C1BuiltinDone(Isolate* isolate, const char* name, Tagged<O
   if (!C1WatchingBuiltins() || isolate->has_exception()) return result;
   HandleScope scope(isolate);
   DirectHandle<Object> kept(result, isolate);  // The hook can cause a collection, which moves objects.
-  C1TellBuiltin(isolate, name, kept);
-  return *kept;
+  return *C1TellBuiltin(isolate, name, kept);
 }
 }  // namespace v8::internal
 #undef BUILTIN

@@ -31,8 +31,10 @@ What the C++ hooks write and every tool reads. Defined in `engine/record_format.
 | Group | Kinds |
 |---|---|
 | Structure | StreamBegin, StreamEnd, RealmBegin, RealmEnd, BlobPart, RingEnd (written by the browser process: the page process is gone, and this many records were lost), ProcessGone (also by the browser process, only when a page process ended unplanned: `Result` is Chromium's termination status, `Value` the exit code) |
-| Replay inputs | ClockRead, RandomRead, HostRead, MessageSend, MessageReceive |
+| Messages | MessageSend, MessageReceive |
+| Test program | ClockRead, RandomRead, HostRead: only the small V8 program in `engine/v8` writes these. The browser writes Answers |
 | Cause | Cause, Run (see below). TaskSchedule, TaskBegin and TaskEnd are reserved for replay and not written |
+| Replay | Answers, AnswerText, Tape, Divergence, Turns: see [REPLAY.md](REPLAY.md) |
 | Evidence | ScriptCompiled, ScriptSeen (the address of a script on a stack that was not recorded itself), FunctionSeen (the function around a position, the first time it is on a stack; `Offset` and `End` are where it starts and ends in the script's text, absent for code outside a function), CookieWrite, CookieRead, WasmCall (see below), ApiCall, ApiAnswer (what a promise from an ApiCall became; both have the same `Edge`), RequestStart (who asked for something from the network: `Name` is the DevTools request id, `Stack` is empty when the HTML or the browser asked; a redirect is not a new start. Without a `Name` the browser process makes the request, for a new document or a worker's script; `Frame` says for which frame), CookieOutcome (written by the browser process: whether a cookie was stored, and the rule that refused it) |
 | V8 trace | PropertyLoad, PropertyStore, Call, Branch, Coverage |
 | Network | NetworkRequest, NetworkResponse, NetworkData, SocketData, NetworkEnd (written by the network service, see below) |
