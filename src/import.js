@@ -1,6 +1,8 @@
 // Turns files of the C++ recorder into a saved session, the same kind `live` saves, without any help from the debugging interface.
 import fs from 'node:fs';
+import path from 'node:path';
 import { EngineItems } from './engine.js';
+import { placeOf } from './opened.js';
 import { Peers } from './peers.js';
 import { Wire } from './wire.js';
 
@@ -15,6 +17,17 @@ const named = f => ({ ...f, fn: f.fn || (f.range ? '(no name)' : '(top level)') 
 function talk({ messages, closed }) {
   const of = sent => messages.filter(m => m.sent === sent), size = l => l.reduce((n, m) => n + m.bytes.length, 0), last = of(true).at(-1);
   return { sent: size(of(true)), received: size(of(false)), messages: messages.length, ...(last?.opcode === 1 && { body: last.bytes.subarray(0, BODY).toString('utf8') }), ...(closed && { closed }) };
+}
+
+// The recording stays with the session, so that exact values can be read and followed later. The browser removes its own parts after a
+// while, but not the names we give them here. Only another drive needs a real copy.
+function keep(store, instance, files) {
+  const place = placeOf(store, instance);
+  fs.mkdirSync(files.length > 1 ? place : path.dirname(place), { recursive: true });
+  for (const file of files) {
+    const to = files.length > 1 ? path.join(place, path.basename(file)) : `${place}.c1rec`;
+    try { fs.linkSync(file, to); } catch { fs.copyFileSync(file, to); }
+  }
 }
 
 export function importRecording(store, files, { label = 'recorded', url, config = {} } = {}) {
@@ -93,6 +106,7 @@ export function importRecording(store, files, { label = 'recorded', url, config 
   }
   events.sort((a, b) => a.at - b.at).forEach((e, n) => { e.id = n + 1; });
   store.saveEvents(instance, events);
+  keep(store, instance, files);
   for (const p of engine.finish()) store.insert('gaps', { instance, what: 'recording', detail: p });
   store.update('instances', instance, { url: url ?? [...pages.values()][0]?.url ?? '', ...(first && { started: new Date(first).toISOString() }), ended: new Date(events.length ? events.at(-1).at : Date.now()).toISOString(), config: J({ live: true, recorded: true, ...config, pages: [...pages.values()] }) });
   return instance;
