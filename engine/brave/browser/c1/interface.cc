@@ -24,6 +24,7 @@
 #include "base/task/thread_pool.h"
 #include "base/values.h"
 #include "brave/browser/c1/agents.h"
+#include "brave/browser/c1/connect.h"
 #include "brave/browser/c1/recording.h"
 #include "brave/browser/c1/rules.h"
 #include "brave/components/c1/switches.h"
@@ -48,7 +49,7 @@ Surroundings& Around() {
 
 Answer Text(std::string text) { return base::MakeRefCounted<base::RefCountedString>(std::move(text)); }
 
-std::string StateText() {
+base::DictValue StateOf() {
   base::DictValue state;
   base::ListValue parts;
   const Recording* recording = Recording::Get();
@@ -63,9 +64,14 @@ std::string StateText() {
   state.Set("front", Around().front.Run());
   state.Set("rules", Rules::Get().json());
   state.Set("agents", Agents::Get().State());
-  return base::WriteJson(state).value_or("{}");
+  return state;
 }
-Answer State() { return Text(StateText()); }
+// With what only the C1 page may ask for.
+Answer State() {
+  base::DictValue state = StateOf();
+  if (Connect::Get().state()) state.Set("claude", Connect::Get().state()->Clone());
+  return Text(base::WriteJson(state).value_or("{}"));
+}
 
 // Null makes the request fail, which the page shows as an error.
 Answer ReadPart(base::FilePath path, uint64_t offset, uint64_t size) {
@@ -83,12 +89,17 @@ bool IsFileName(std::string_view name) {
          std::ranges::all_of(name, [](char c) { return base::IsAsciiAlphaNumeric(c) || c == '-' || c == '.'; });
 }
 
+// Where the files of the page are. Empty when nobody knows.
+base::FilePath InterfaceFolder() {
+  const base::FilePath given = base::CommandLine::ForCurrentProcess()->GetSwitchValuePath(kInterfaceFolderSwitch);
+  base::FilePath program;
+  if (!given.empty() || !base::PathService::Get(base::DIR_EXE, &program)) return given;
+  return program.AppendASCII("c1-interface");
+}
+
 Answer ReadInterfaceFile(base::FilePath folder, std::string name) {
   std::string text;
-  if (folder.empty()) {
-    if (!base::PathService::Get(base::DIR_EXE, &folder)) return nullptr;
-    folder = folder.AppendASCII("c1-interface");
-  }
+  if (folder.empty()) return nullptr;
   return base::ReadFileToString(folder.AppendASCII(name), &text) ? Text(std::move(text)) : nullptr;
 }
 
@@ -100,6 +111,7 @@ bool Obey(content::BrowserContext* context, std::string_view order, const std::s
     return true;
   }
   if (order == "agents") return Agents::Get().Set(what);
+  if (order == "connect") return Connect::Get().Ask(what, InterfaceFolder());
   if (order == "notice") {
     Around().notify.Run(context, what.substr(0, 400));
     return true;
@@ -126,7 +138,7 @@ void Serve(content::BrowserContext* context, const std::string& request, content
     base::ThreadPool::PostTaskAndReplyWithResult(FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE}, std::move(read), std::move(reply));
   };
   const std::vector<std::string> words = base::SplitString(path, "/", base::KEEP_WHITESPACE, base::SPLIT_WANT_ALL);
-  if (words.size() == 2 && (words[0] == "rules" || words[0] == "agents" || words[0] == "notice" || words[0] == "continue")) {
+  if (words.size() == 2 && (words[0] == "rules" || words[0] == "agents" || words[0] == "notice" || words[0] == "continue" || words[0] == "connect")) {
     const std::string what = base::UnescapeBinaryURLComponent(words[1]);
     return std::move(reply).Run(Obey(context, words[0], what) ? State() : nullptr);
   }
@@ -139,8 +151,7 @@ void Serve(content::BrowserContext* context, const std::string& request, content
       }
     }
   } else if (IsFileName(path)) {
-    const base::FilePath folder = base::CommandLine::ForCurrentProcess()->GetSwitchValuePath(kInterfaceFolderSwitch);
-    return on_file_thread(base::BindOnce(&ReadInterfaceFile, folder, path));
+    return on_file_thread(base::BindOnce(&ReadInterfaceFile, InterfaceFolder(), path));
   }
   std::move(reply).Run(nullptr);
 }
@@ -180,7 +191,7 @@ std::optional<std::string> OrderOfAgent(const std::string& order) {
     const std::string name = order.substr(0, slash);
     if (slash == order.npos || (name != "rules" && name != "continue") || !Obey(nullptr, name, order.substr(slash + 1))) return std::nullopt;
   }
-  return StateText();
+  return base::WriteJson(StateOf()).value_or("{}");
 }
 
 void RegisterInterface(Surroundings surroundings) {

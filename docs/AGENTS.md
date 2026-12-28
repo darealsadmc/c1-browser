@@ -9,14 +9,27 @@ The engine keeps the rights and writes down what an agent did. The tools (`src/`
     {"level": "off" | "read" | "ask" | "act", "sites": ["shop.example"], "hidden": ["bank.example"], "pipe": "\\\\.\\pipe\\c1-..."}
 
 - `sites`: where an agent may act on `ask`. `hidden`: what an agent never sees, on every level. A name also covers the names under it:
-  `example.com` covers `www.example.com`. A port is part of a name only when it is written.
+  `example.com` covers `www.example.com`. A port is part of a name only when it is written. The browser spells names the way addresses do
+  (small letters, punycode, no dot at the end) and gives them back like that. When one entry is no name of a site, the whole order is
+  refused: leaving the entry out would show an agent what somebody wanted to hide. An order without `hidden` keeps the sites that were hidden;
+  only `"hidden": []` shows them again. An order without `sites` allows none.
+- A file that cannot be read means `off`, and is kept as `C1 agents.json.broken`: the rights in it may have been strict ones.
 - The pipe is there on every level but `off`. On `read` it takes only `C1.order` with `state` and `step/...`; everything else is refused.
 - On `ask` the browser itself refuses other sites: a tab can be used when its site is in `sites`, or when a person opened that site. A person
-  opened it when the document was opened in a tab that no agent was attached to.
+  opened it when the document was opened in a tab that no agent was attached to, and the page that led there had never been in the hands of
+  an agent either. That counts for exactly this site (not the names under it) and as long as a tab still shows it.
 - `Page.navigate` and `Target.createTarget` with an address that is not http, https or about:blank are refused before they reach Chromium.
   So is an address on a hidden site, and on `ask` one that is not allowed.
-- An agent loses a tab that goes to a hidden site, or on `ask` to one that is not allowed.
-- When rights become narrower, every connection ends. An agent connects again and gets the new ones.
+- An agent loses a tab that goes to a hidden site, or on `ask` to one that is not allowed. A tab with a hidden site in a frame is hidden too:
+  its text and its picture would show what is in the frame. Hidden tabs and private windows are not in any list an agent gets.
+- When rights become narrower, every connection ends, and the pipe gets a new name. An agent connects again and gets the new ones. More
+  rights leave the connections as they are.
+- Only the commands in `agent_commands.cc` are passed on, with the parameters listed there. Everything else is refused with "Not allowed".
+  Chromium's debugging language can also read the cookies of every site and run code as an extension, and it grows with each version. A tool
+  that needs another command adds it there. `Target.attachToTarget` needs `flatten: true`.
+
+What this does not hold back: a hidden site that is reached under another name (its IP address, a translation or proxy service), text of a
+hidden site that a person copied and an agent pastes, and what a site's own code does in its other tabs because of an agent.
 
 ## Records
 
@@ -27,7 +40,8 @@ The engine keeps the rights and writes down what an agent did. The tools (`src/`
 
 `AgentDid` is written for the commands that change something: `Page.navigate`, `Page.reload`, `Page.navigateToHistoryEntry`, `Page.close`,
 `Page.bringToFront`, `Page.handleJavaScriptDialog`, `Input.*`, `Runtime.evaluate`, `Runtime.callFunctionOn`, `Target.createTarget`,
-`Target.closeTarget`, for the orders `rules`, `continue` and `keep`, and for steps. A mouse that only moves is left out.
+`Target.closeTarget`, for the orders `rules`, `continue` and `keep`, and for steps. A mouse that only moves is left out, and so is what was
+not allowed. The details of `rules` are the rules, those of `continue` are `{"process": "..."}`. Long texts in the details are cut and end in "…".
 
 A step is what the agent's tool was asked, so that a person can follow along: `C1.order` with `step/{"tool": "why", "note": "event 812"}`
 becomes `AgentDid` with the name `step`. Pages can write neither record.
@@ -37,3 +51,6 @@ becomes `AgentDid` with the name `step`. Pages can write neither record.
 `c1-interface/connect.json` next to the browser holds `{"program": "C:\\...\\node.exe", "arguments": ["C:\\...\\src\\cli.js"]}`. The page
 asks for `connect/check`, `connect/on` or `connect/off`; the browser runs the program with those arguments and `connect --check`, `connect` or
 `disconnect`, without a window, and puts `{"doing": bool, "ok": bool, "text": "..."}` into `state` as `claude`. No agent can ask for this.
+
+`program` needs its whole path. `ok` is whether the program ended with 0, `text` is what it wrote, at most 4,000 bytes. It has 60 seconds.
+While one is running, another is not begun. `claude` is there from the first question on, and not in the `state` an agent gets.

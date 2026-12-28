@@ -63,5 +63,10 @@ int main(int argc, char** argv) {
     std::ofstream out(std::string(argv[1]) + "/" + name, std::ios::binary);
     out.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size())); CHECK(out.good());
   }
+  // What an agent did and which page was closed is for the browser alone to say, whatever stream a page claims.
+  for (Kind kind : {Kind::kAgentDid, Kind::kPageClosed, Kind::kProcessGone}) for (uint32_t stream : {0u, 1u, 7u}) {
+    CHECK(!PageMayWrite(kind, {1, 1, stream, 1}) && !NetworkMayWrite(kind, {1, 1, stream, 1}));
+  }
+  CHECK(PageMayWrite(Kind::kApiCall, {1, 1, 1, 1}));
   std::puts("record format: all passed");
 }

@@ -247,6 +247,27 @@ index 63472c9389..838dd1bbd9 100644
    void RegisterBrowserInterfaceBindersForFrame(
        content::RenderFrameHost* render_frame_host,
        mojo::BinderMapWithContext<content::RenderFrameHost*>* map) override;
+diff --git a/browser/brave_tab_helpers.cc b/browser/brave_tab_helpers.cc
+index a9fe5d127e..4806e91ee6 100644
+--- a/browser/brave_tab_helpers.cc
++++ b/browser/brave_tab_helpers.cc
+@@ -12,6 +12,7 @@
+ #include "base/feature_list.h"
+ #include "brave/browser/brave_browser_process.h"
+ #include "brave/browser/brave_shields/brave_shields_web_contents_observer.h"
++#include "brave/browser/c1/tab.h"
+ #include "brave/browser/ephemeral_storage/ephemeral_storage_service_factory.h"
+ #include "brave/browser/ephemeral_storage/ephemeral_storage_tab_helper.h"
+ #include "brave/components/brave_ads/buildflags/buildflags.h"
+@@ -31,6 +32,8 @@ void AttachTabHelpers(content::WebContents* web_contents) {
+   // If your TabHelper is related to privacy consider whether it belongs in this
+   // method, so it can also be attached to background WebContents.
+   AttachPrivacySensitiveTabHelpers(web_contents);
++  // Knows who opened a page: a person or an agent.
++  c1::Tab::CreateForWebContents(web_contents);
+ }
+ 
+ void AttachPrivacySensitiveTabHelpers(content::WebContents* web_contents) {
 diff --git a/browser/sources.gni b/browser/sources.gni
 index e19abfffe2..d187bc5be0 100644
 --- a/browser/sources.gni

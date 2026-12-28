@@ -37,7 +37,7 @@ enum class Kind : uint32_t {
   kNetworkRequest = 40, kNetworkResponse = 41, kNetworkData = 42, kNetworkEnd = 43, kPartBegin = 44, kCause = 45, kRun = 46, kSocketData = 47, kPeerData = 48, kWasmCall = 49, kPause = 50,
   // For replay, see docs/REPLAY.md. A Tape is only written by our tools.
   kAnswers = 60, kAnswerText = 61, kTape = 62, kDivergence = 63, kTurns = 64,
-  kProcessGone = 65,
+  kProcessGone = 65, kAgentDid = 66, kPageClosed = 67,
   kPropertyLoad = 30, kPropertyStore = 31, kCall = 32, kBranch = 33, kCoverage = 34,
 };
 enum class Id : uint8_t {
@@ -170,8 +170,13 @@ inline bool ParseRecord(std::span<const uint8_t> record, Envelope& envelope, std
 }
 
 inline bool AboutNetwork(Kind kind) { return (kind >= Kind::kNetworkRequest && kind <= Kind::kNetworkEnd) || kind == Kind::kSocketData; }
-// Stream 0 belongs to the browser process: only it can know that a page process is gone, what the ring lost, and what became of a cookie.
-inline bool PageMayWrite(Kind kind, const Envelope& e) { return e.stream != 0 && kind != Kind::kRingEnd && kind != Kind::kProcessGone && kind != Kind::kCookieOutcome && kind != Kind::kPartBegin && kind != Kind::kTape && !AboutNetwork(kind); }
+// Stream 0 belongs to the browser process: only it can know that a page process is gone, what the ring lost, what became of a cookie, and
+// what an agent did.
+inline bool OnlyBrowserWrites(Kind kind) {
+  return kind == Kind::kRingEnd || kind == Kind::kProcessGone || kind == Kind::kCookieOutcome || kind == Kind::kPartBegin || kind == Kind::kTape ||
+         kind == Kind::kAgentDid || kind == Kind::kPageClosed;
+}
+inline bool PageMayWrite(Kind kind, const Envelope& e) { return e.stream != 0 && !OnlyBrowserWrites(kind) && !AboutNetwork(kind); }
 // The network service has a ring of its own and may say nothing about pages. A page process may not claim what the network did.
 inline constexpr uint32_t kNetworkProcess = 0xFFFFFFFF;
 inline bool NetworkMayWrite(Kind kind, const Envelope& e) { return e.stream == 1 && AboutNetwork(kind); }
