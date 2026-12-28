@@ -84,6 +84,8 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [ ] Crash notice | M2 | 2 | C++, JavaScript | When a page process dies, C1 says so with the last thing it did. Today a crash looks like a site that hangs or refuses
 - [ ] Same page in plain Brave | M2 | 2 | JavaScript | One command opens a page in unmodified Brave and in C1 and says what differs, to answer "is it the site or is it us?"
 - [ ] Build for daily use | M2 | 2 | C++ | Without Chromium's debug checks, which stop a page or the browser where a normal release goes on. Needs one full build
+- [x] Why C1 feels slower than Brave | M2 | 1 | JavaScript | Measured: our unmodified developer build is as slow as C1, up to 30 times slower than the released Brave at building pages. The build type is the cause, not the recording, which only shows in message storms
+- [x] Test windows out of sight | M2 | 1 | JavaScript | Browsers opened by tests stay off the screen, and a browser opened for a person starts on the ordinary start page instead of about:blank
 - [ ] Cheaper messages and WASM calls | M5 | 3 | C++ | The two places where recording costs most
 
 ## Time travel
@@ -247,6 +249,10 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] C1 in Brave's sidebar | M2 | 3 | C++, JavaScript | A button in Brave's own sidebar opens C1 beside the site, in Brave's colours and type
 - [x] Charts that filter | M2 | 3 | JavaScript | Activity over time, what is read about you, where data goes, which scripts cost time; dragging or clicking a chart filters everything below it
 - [x] The panel follows the tab in front | M2 | 2 | C++, JavaScript | Changing tabs changes the site the sidebar shows; today it shows the newest site until one is chosen
+- [x] A panel that holds still | M2 | 2 | JavaScript | A busy site no longer rebuilds the panel three times a second, which swallowed clicks and closed menus: only what changed is touched, and nothing moves while a button is down
+- [x] A new tab without zeros | M2 | 1 | JavaScript | Before a site is open the panel says so, and Brave's own background requests are not counted as a site's
+- [x] One script, everything about it | M2 | 2 | JavaScript | Clicking a script shows what it cost, read and sent, and its code
+- [~] Quick first look at long sessions | M2 | 2 | JavaScript | A 68 MB session opened in 7.3 seconds, now 5.0, both while a build kept the computer busy, with progress shown meanwhile. Next: read the newest part first
 - [ ] Full-size research page | M2 | 4 | JavaScript | The same data with room for deep work
 - [ ] Activity tree | M2 | 3 | TypeScript | Process, page, iframe or worker, script and function as a tree instead of lists
 - [ ] Event timeline | M2 | 3 | TypeScript | Everything a page did, in order, on one time axis
@@ -353,3 +359,5 @@ Each is one line: `- [state] Topic | the contradiction | the outcome`. State: `x
 - [?] WASM calls recorded by default | Seeing every call keeps V8 from using its fastest wrappers: about 80 ns more per call, and JavaScript and WASM can call each other 980 instead of 4,000 levels deep, which a page could measure | On for now. If real sites become slow or a target measures it, it becomes a switch
 - [x] Virtual clock or recorded clock | Chromium can already run a page on a virtual clock, but it stands still inside a running script, so a VM that waits for time to pass never ends, and only some values repeat | Replay hands back the recorded readings one by one; the virtual clock at most helps to skip waits
 - [?] Debug checks on or off | They found two bugs of ours, but they also end the browser over things a release build ignores | On in the test build, off in the copy for daily use, once there is time for a full build
+- [x] Show everything or show what matters | Eight thousand events were all listed, half of them script runs and the same clock call again and again | Repeats become one row with a number, script runs are shown when asked for, and long lists begin short; the recording still has everything
+- [x] Live or readable | A list that updates all the time cannot be read or clicked | It updates in place, waits while a button is down, keeps the reader's place, and has a pause button that never stops the recording
