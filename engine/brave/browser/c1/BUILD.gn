@@ -3,6 +3,8 @@ source_set("c1") {
     "agent_pipe.h",
     "agents.cc",
     "agents.h",
+    "connect.cc",
+    "connect.h",
     "ending.cc",
     "ending.h",
     "interface.cc",
