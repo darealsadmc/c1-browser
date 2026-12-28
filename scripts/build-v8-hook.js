@@ -13,11 +13,11 @@ const run = (exe, args) => {
 fs.mkdirSync(TO, { recursive: true });
 const llvm = '../../third_party/llvm-build/Release+Asserts/bin/', objects = [];
 const sdk = rule('cxx').match(/"-imsvc[^"]*"/g), libs = rule('link').match(/"-libpath:[^"]*"|-libpath:[^ "]+/g);
-const common = [variable('defines').replace(' -DUSE_LIBCXX_MODULES', ''), variable('include_dirs'), '-I../../third_party/libc++/src/include', ...sdk,
+const common = [variable('defines').replace(' -DUSE_LIBCXX_MODULES', ''), variable('include_dirs'), '-I../../third_party/libc++/src/include', '-I../../base/allocator/partition_allocator/src', '-Igen/base/allocator/partition_allocator/src', ...sdk,
   '/nologo /std:c++23preview /GR- /EHs-c- /MD /O2 /bigobj /utf-8 /Zc:dllexportInlines- /Zc:twoPhase -m64 -msse3 -fmsc-version=1934 -w -D_HAS_EXCEPTIONS=0'];
-for (const name of ['tracer', 'run']) {
+for (const name of ['steps', 'tracer', 'run']) {
   const object = path.join(TO, `${name}.obj`).replaceAll('\\', '/'), source = path.join(HERE, `${name}.cc`).replaceAll('\\', '/');
-  const inputs = [source, ...['tracer.h', 'host_inputs.h', '../access_trace.h', '../record_format.h', '../telemetry_ring.h'].map(f => path.join(HERE, f))];
+  const inputs = [source, ...['steps.h', 'tracer.h', '../answers.h', 'host_inputs.h', '../access_trace.h', '../record_format.h', '../telemetry_ring.h'].map(f => path.join(HERE, f))];
   objects.push(`"${object}"`);
   if (fs.existsSync(object) && inputs.every(f => fs.statSync(f).mtimeMs < fs.statSync(object).mtimeMs)) continue;
   run(`${llvm}clang-cl.exe`, ['/c', `"${source}"`, `/Fo"${object}"`, ...common]);

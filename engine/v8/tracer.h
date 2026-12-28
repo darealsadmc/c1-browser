@@ -24,6 +24,10 @@ class Tracer {
   // after the last one, the script is terminated, because it is no longer the run that was recorded.
   void Override(std::map<uint64_t, int> loads, uint64_t steps);
 
+  // Records every bytecode instead of property accesses and calls, see steps.h. Up to `limit` bytes; `complete` says whether that was enough.
+  void RecordSteps(uint64_t limit, bool every_value = false);
+  bool complete() const;
+
   // Writes which functions of the traced scripts ran, how much of each, and which never did.
   void WriteCoverage();
   uint64_t steps() const;

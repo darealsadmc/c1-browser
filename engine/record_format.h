@@ -39,6 +39,7 @@ enum class Kind : uint32_t {
   kAnswers = 60, kAnswerText = 61, kTape = 62, kDivergence = 63, kTurns = 64,
   kProcessGone = 65, kAgentDid = 66, kPageClosed = 67,
   kPropertyLoad = 30, kPropertyStore = 31, kCall = 32, kBranch = 33, kCoverage = 34,
+  kFunctionCode = 35, kSteps = 36,  // engine/v8/steps.h
 };
 enum class Id : uint8_t {
   kVersion = 1, kType = 2, kParentStream = 3, kParentRealm = 4, kUrl = 5, kOrigin = 6, kSource = 7, kValue = 8, kApi = 9, kName = 10,

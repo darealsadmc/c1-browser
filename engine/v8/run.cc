@@ -1,6 +1,7 @@
 // Runs one script in the real V8: run <snapshot_blob.bin> <script.js> [options]
 //   --record=FILE   save the time and random seeds the run used    --replay=FILE   use the saved ones instead
 //   --trace=FILE    record every step, with the hook               --change=N=V,.. change property loads; see Tracer::Override
+//   --steps[=all]   with --trace: every bytecode, see steps.h; `all`: also the values that can be worked out
 //   --setup=FILE    a script to run first, in the same page, without tracing it
 #include <cstdio>
 #include <fstream>
@@ -19,7 +20,7 @@ std::vector<uint8_t> ReadFile(const std::string& name) { std::ifstream in(name, 
 
 // A ring, its writer, and the file it ends up in.
 struct Output {
-  static constexpr uint64_t kCapacity = 1 << 25;
+  static constexpr uint64_t kCapacity = 1 << 27;
   std::unique_ptr<uint8_t[]> memory{new uint8_t[sizeof(c1::RingHeader) + kCapacity + 64]()};
   uint8_t* ring = reinterpret_cast<uint8_t*>((reinterpret_cast<uintptr_t>(memory.get()) + 63) & ~uintptr_t{63});
   c1::RingReader reader{ring, kCapacity};
@@ -37,7 +38,7 @@ struct Output {
 int main(int argc, char** argv) {
   if (argc < 3) return 2;
   std::map<std::string, std::string> options;
-  for (int n = 3; n < argc; n++) { const std::string a = argv[n]; const size_t eq = a.find('='); if (eq == a.npos) return 2; options[a.substr(0, eq)] = a.substr(eq + 1); }
+  for (int n = 3; n < argc; n++) { const std::string a = argv[n]; const size_t eq = a.find('='); options[a.substr(0, eq)] = eq == a.npos ? "" : a.substr(eq + 1); }
   if (options.contains("--record")) inputs.mode = c1::HostInputs::kRecord;
   if (options.contains("--replay")) {
     inputs.mode = c1::HostInputs::kReplay;
@@ -67,6 +68,7 @@ int main(int argc, char** argv) {
     if (options.contains("--trace")) {
       traced = std::make_unique<Output>();
       tracer = std::make_unique<c1::Tracer>(isolate, traced->writer);
+      if (options.contains("--steps")) tracer->RecordSteps(100 << 20, options["--steps"] == "all");
       if (options.contains("--change")) {
         std::map<uint64_t, int> loads;
         for (const char* p = options["--change"].c_str(); *p;) { char* end; const uint64_t n = std::strtoull(p, &end, 10); loads[n] = std::atoi(end + 1); p = std::strchr(end, ','); if (!p) break; p++; }

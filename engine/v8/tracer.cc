@@ -5,6 +5,7 @@
 #include <unordered_map>
 
 #include "../access_trace.h"
+#include "steps.h"
 #include "src/execution/frame-constants.h"
 #include "src/execution/isolate-inl.h"
 #include "src/handles/handles-inl.h"
@@ -101,6 +102,7 @@ struct Tracer::Impl {
   uint32_t last_id = 0;
   uint64_t steps = 0, loads = 0, steps_after = 0, stop_at = 0;
   std::map<uint64_t, int> overrides;
+  std::unique_ptr<StepRecorder> every_step;
   Address saved[kTableSize];
   std::unordered_map<uint64_t, Seen> seen;            // Script and function start -> how often each bytecode ran.
   std::map<int, i::IndirectHandle<i::Script>> scripts;  // Global handles, so WriteCoverage() can list every function.
@@ -137,6 +139,11 @@ void Tracer::Impl::OnDispatch(Tagged<i::Object> accumulator, int offset, Tagged<
       if (!scripts.contains(script->id())) scripts.emplace(script->id(), isolate->global_handles()->Create(script));
     }
     if (hits.size() > site.offset) hits[site.offset]++;
+  }
+
+  if (every_step) {
+    if (!every_step->full()) every_step->OnDispatch(accumulator, offset, array, function, frame, scale);
+    return;
   }
 
   const uint8_t* at = reinterpret_cast<const uint8_t*>(array->GetFirstBytecodeAddress()) + offset;
@@ -209,10 +216,15 @@ Tracer::~Tracer() {
   current = nullptr;
 }
 void Tracer::Override(std::map<uint64_t, int> loads, uint64_t steps) { impl_->overrides = std::move(loads); impl_->steps_after = steps; }
+void Tracer::RecordSteps(uint64_t limit, bool every_value) {
+  impl_->every_step = std::make_unique<StepRecorder>(impl_->writer, [impl = impl_.get()](Tagged<i::Object> o) { return impl->IdOf(o); }, limit, every_value);
+}
+bool Tracer::complete() const { return !impl_->every_step || !impl_->every_step->full(); }
 uint64_t Tracer::steps() const { return impl_->steps; }
 uint64_t Tracer::lost() const { return impl_->trace.lost(); }
 
 void Tracer::WriteCoverage() {
+  if (impl_->every_step) impl_->every_step->Flush();
   i::HandleScope scope(impl_->isolate);
   for (auto& [id, script] : impl_->scripts) {
     i::SharedFunctionInfo::ScriptIterator functions(impl_->isolate, *script);

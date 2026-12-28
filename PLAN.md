@@ -141,6 +141,8 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [~] Opcode table from watching | M4 | 7 | Rust | Prototype explains the simple opcodes of the test VM. Works out what each opcode does
 - [~] Differential opcode oracle | M4 | 7 | C++, JavaScript | Works on the test VM in the real V8: changes what a handler reads, keeps the explanations that hold; no checkpoints or web pages yet
 - [ ] Handlers made while running | M4 | 4 | JavaScript | BotGuard builds many of its instruction handlers with eval, one function at a time; each new one is linked to the moment and the code that made it
+- [x] Every V8 step with its data flow | M4 | 6 | C++, JavaScript | The hook writes every bytecode in about 3 bytes and only the values that cannot be calculated; the rest is worked out, with the calculation each value came from. Compared with V8's own values on nine test VMs: no difference. Test program only, not in the browser yet
+- [ ] Exact opcode formulas | M4 | 7 | JavaScript, Rust | What an opcode does is read off the data flow instead of guessed from a list; a formula must predict every recorded step of its opcode
 - [ ] Model-proposed opcode labels | M4 | 3 | JavaScript | A model suggests meanings; only those that pass the oracle are kept
 - [ ] Lifted VM model | M4 | 8 | Rust | Handlers rebuilt from traces as runnable code and checked against the original
 - [ ] VM decompiler | M4 | 8 | Rust | Turns the VM's bytecode into readable code automatically; unexplained parts are shown raw and marked, and your corrections stay

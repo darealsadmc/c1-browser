@@ -22,7 +22,7 @@ Turbofan off.
 | Level | Entries replaced | Used for |
 |---|---|---|
 | A | property loads and stores, calls | whole run: steps 2 to 4 |
-| B | every bytecode | chosen functions or a range of steps: exact data flow, taint |
+| B | every bytecode | exact data flow, lifting, taint |
 
 **Record:** isolate, frame, function, bytecode offset, then the inputs of that bytecode. Objects are written as stable ids,
 because the garbage collector moves them. A result is the accumulator at the frame's next record, so level A also needs a hook
@@ -78,7 +78,7 @@ every step belongs to the dispatcher and is removed. A handler that contains a s
 
 For each opcode, every simple explanation is tried against every step seen: copy, constant, arithmetic, comparison, jump,
 self-rewrite, native call. Those that fail once are dropped. **All survivors are kept and shown**, so doubt is visible.
-Handlers that do more than one thing need expressions built from level B data flow. Not prototyped.
+Handlers that do more than one thing need the formulas of level B.
 
 ## 5. Oracle
 
@@ -91,6 +91,26 @@ longer the recorded run.
 - "Calls push" passes easily, since it claims so little. A pass is only as strong as the claim.
 - Replacements are integers up to 2^30, so behaviour that depends on the top two bits of a word is only seen in recorded steps.
 - Rerunning from the start is fine for a small VM. Large ones need checkpoints.
+
+## Level B: every bytecode, and where each value came from
+
+`engine/v8/steps.h` records each bytecode that runs as its offset, about 3 bytes a step. A value is written only when it cannot be
+calculated from what was already there: results of loads, calls and allocations. The bytecode of each function is written once.
+
+`src/shadow.js` runs that recording again on paper. It knows every value and the calculation it came from, down to the places that were
+read. With `--steps=all` V8 writes every value, and the test compares them: no difference on nine test VMs.
+
+This replaces guessing from a fixed list of explanations (section 4) by reading off the exact one:
+
+1. **Cut at the dispatcher.** The run is cut each time a number read from memory picks the next code. Between two cuts lies one guest
+   instruction plus the fetch of the next one, so the address of the next instruction comes out as a formula too.
+2. **Formulas.** Everything a stretch wrote, called or decided on is a formula over what was there at the cut: operands (relative to the
+   program counter), registers, stack, variables. Loops inside a handler get a cut at each round.
+3. **Same opcode, same formula.** Formulas of one opcode are compared over all its steps. Where they differ, for example because two
+   operands named the same register, the one that predicts every step is kept. If none does, the opcode is shown as not explained.
+4. **State or scratch.** A variable of the interpreter that no later stretch reads is scratch and disappears.
+
+The oracle stays for what watching cannot settle: a formula is proven for the paths that ran, not for those that never did.
 
 ## 6. Lifted program
 
