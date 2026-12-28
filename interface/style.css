@@ -77,6 +77,7 @@ main { overflow: auto; overflow-anchor: none; padding: 12px; }
 [data-kind="store"] { --kind: var(--store); }
 [data-kind="message"] { --kind: var(--message); }
 [data-kind="pause"], [data-kind="wasm"] { --kind: var(--ink); }
+[data-kind="crash"] { --kind: var(--bad); }
 
 canvas { display: block; width: 100%; touch-action: none; }
 #lanes { height: 222px; cursor: crosshair; }

@@ -25,6 +25,8 @@ const facts = item => ({
   Worker: item.worker,
   'Run by': item.world && `${item.world}, not the page`,
   Process: item.pid,
+  Because: item.because,
+  'Exit code': item.kind === 'crash' ? item.code : undefined,
   At: clock(item.at),
 });
 
@@ -73,6 +75,9 @@ function orders(item, app) {
 // The variables of the functions that were running when the page was stopped.
 const variables = item => section('Variables', ...(item.vars.length ? item.vars : [{ fn: '', vars: [] }]).map((f, n) => el('details', { open: n === 0 }, el('summary', {}, f.fn || '(no name)'),
   f.vars.length ? el('dl', {}, ...f.vars.flatMap(([scope, name, value]) => [el('dt', { title: scope }, name), el('dd', {}, value)])) : el('p', { class: 'soft' }, 'None are left. The code was optimised, or it has none.'))));
+
+// Not what ended it, only the last thing that was recorded.
+const lastDeed = (last, choose) => (last ? section('The last thing it did', el('ol', { class: 'chain plainlist' }, el('li', {}, el('button', { type: 'button', onclick: () => choose(last.id) }, say(last), el('span', { class: 'soft' }, ` ${clock(last.at)}`)))), el('p', { class: 'soft' }, 'This can be the reason or only the moment.')) : []);
 
 // Where a value went, or which readings a request holds and how it was put together.
 function flows({ into, holds, packed }, { item, choose }) {
@@ -144,7 +149,8 @@ export function detail(box, item, { app, ask, choose, item: byId, close }) {
     chain.replaceChildren(...section('Why it happened', chainOf(w, showCode)));
     if (!item.who && w.stack?.[0]?.script !== undefined) showCode(w.stack[0]);
   });
-  if (!['run', 'pause', 'wasm'].includes(item.kind)) ask({ ask: 'flows', id: item.id }).then(f => f.error || went.replaceChildren(...flows(f, { item: byId, choose })));
+  if (item.kind === 'crash') went.replaceChildren(...lastDeed(byId(item.last), choose));
+  if (!['run', 'pause', 'wasm', 'crash'].includes(item.kind)) ask({ ask: 'flows', id: item.id }).then(f => f.error || went.replaceChildren(...flows(f, { item: byId, choose })));
   if (item.kind === 'send') {
     const fields = fieldsOf(item.url);
     if (fields.length) code.before(...section('Sent in the address', headers(fields)));

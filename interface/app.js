@@ -23,7 +23,7 @@ let looked = { page: null, count: -1, at: 0 }; // What the two slow questions of
 const visits = new Visits(localStorage);
 
 const app = {
-  state: { tab: decodeURIComponent(location.hash.slice(1)) || 'Overview', page: null, span: 0, range: null, query: '', kind: '', measure: 'sent', show: 'all', open: [], rows: 200, chosen: null, paused: false, picked: false },
+  state: { tab: decodeURIComponent(location.hash.slice(1)) || 'Overview', page: null, span: 0, range: null, query: '', kind: '', measure: 'sent', show: 'all', open: [], dismissed: [], rows: 200, chosen: null, paused: false, picked: false },
   set(more) {
     Object.assign(app.state, more);
     draw();
@@ -139,11 +139,14 @@ async function look(page, count) {
 }
 
 function drawStops() {
+  const crashed = items.filter(i => i?.kind === 'crash' && !i.over && !app.state.dismissed.includes(i.id));
   const now = items.filter(i => i?.kind === 'pause' && !i.over);
-  $('stopped').hidden = !now.length;
+  $('stopped').hidden = !now.length && !crashed.length;
   morphChildren($('stopped'), el('div', {}, ...now.slice(-3).map(i => el('div', { class: 'bar' },
     el('button', { type: 'button', class: 'cut', onclick: () => choose(i.id) }, el('b', {}, `${host(app.siteOf(i))} stands still`), ` after ${i.name}`),
-    el('button', { type: 'button', class: 'plain', onclick: () => app.goOn(i.pid) }, 'Continue')))));
+    el('button', { type: 'button', class: 'plain', onclick: () => app.goOn(i.pid) }, 'Continue'))), ...crashed.slice(-2).map(i => el('div', { class: 'bar' },
+    el('button', { type: 'button', class: 'cut', onclick: () => choose(i.id) }, el('b', { class: 'bad' }, `${i.part ? 'A frame of ' : ''}${host(app.siteOf(i))} ${i.name}`), i.because && ` ${i.because}`),
+    el('button', { type: 'button', class: 'plain', onclick: () => app.set({ dismissed: [...app.state.dismissed, i.id] }) }, 'Hide')))));
 }
 
 function drawState() {

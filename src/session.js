@@ -1,6 +1,7 @@
 // Everything a recording says, as one growing list of what each page did. Feed it the bytes as they are written; it returns what is new
 // or changed. The C1 page inside the browser runs on this, without Node and without a debugging connection.
 import { Buffer } from './platform.js';
+import { howItEnded } from './endings.js';
 import { EngineItems } from './engine.js';
 import { Flows } from './flows.js';
 import { Peers } from './peers.js';
@@ -34,6 +35,7 @@ export class Session {
   #rawSize = 0;
   #light;
   #pauses = new Map();
+  #crashes = new Map(); // By page, until it is loaded again
   #flows = new Flows(this);
   #engine = new EngineItems(s => this.#keepScript(s));
   #wire = new Wire();
@@ -92,6 +94,7 @@ export class Session {
     if (r.kind === 'PartBegin') this.#clock ??= f.value - r.time / 1e6;
     else if (r.kind === 'RealmBegin' && f.frame) this.#realm(r.process, f, r.time / 1e6);
     else if (r.kind === 'RingEnd') this.#gone(r.process);
+    else if (r.kind === 'ProcessGone') this.#crash(r.process, f, this.#at(r.time / 1e6));
     else if (r.kind.startsWith('Network') || r.kind === 'SocketData') this.#network(r);
   }
 
@@ -103,6 +106,7 @@ export class Session {
     if (f.frame === top && /^(https?|file):/.test(f.url)) {
       // Isolated worlds of extensions come later and are not a new visit.
       const known = this.pages.get(top);
+      if (!f.world) this.#backAgain(top);
       this.pages.set(top, { id: top, url: f.url, process, since: f.world && known ? known.since : this.#at(at) });
     }
     // The document of a frame is asked for before the frame can say anything.
@@ -253,7 +257,29 @@ export class Session {
       kind: 'pause', at: this.#at(i.time), page: this.#pageOf(i.frame, i.mark[0]) ?? this.#workerPages.get(i.worker), pid: i.mark[0], name: i.name, vars: i.vars, stack, who: stack[0], why: this.#whyAsked(i, stack),
     }));
   }
+  // A page process ended although nobody asked it to. What it did last is where to look.
+  #crash(pid, { result, value }, at) {
+    const last = this.items.findLast(i => i.pid === pid);
+    const page = this.#pageOf(undefined, pid) ?? last?.page;
+    if (page === undefined) return; // It never showed a page.
+    const { process } = this.pages.get(page) ?? {};
+    const item = this.#add({ kind: 'crash', at, page, pid, ...howItEnded(result, value), part: process !== pid || undefined, stack: [], why: [] });
+    this.#crashes.set(page, item);
+    this.#lastDeed(item);
+  }
+  #lastDeed(item) {
+    const last = this.items.findLast(i => i.pid === item.pid && i.kind !== 'crash');
+    if (last) this.#change(item, { last: last.id, who: last.who, stack: last.stack, why: last.why });
+    else this.#change(item, { why: [{ gap: 'it had done nothing that is recorded' }] });
+  }
+  #backAgain(page) {
+    const item = this.#crashes.get(page);
+    this.#crashes.delete(page);
+    if (item) this.#change(item, { over: true });
+  }
   #gone(process) {
+    // The rest of what it did is read when it is gone, which can be after the news of its end.
+    for (const item of this.#crashes.values()) if (item.pid === process) this.#lastDeed(item);
     for (const [key, item] of this.#pauses) {
       if (item.pid !== process) continue;
       this.#pauses.delete(key);

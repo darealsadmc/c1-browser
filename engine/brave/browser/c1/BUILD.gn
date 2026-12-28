@@ -1,5 +1,7 @@
 source_set("c1") {
   sources = [
+    "ending.cc",
+    "ending.h",
     "interface.cc",
     "interface.h",
     "recording.cc",

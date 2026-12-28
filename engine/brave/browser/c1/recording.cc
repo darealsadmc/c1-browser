@@ -19,12 +19,15 @@
 #include "base/strings/utf_string_conversions.h"
 #include "base/time/time.h"
 #include "base/timer/timer.h"
+#include "brave/browser/c1/ending.h"
 #include "brave/components/c1/record_format.h"
 #include "brave/components/c1/switches.h"
 #include "brave/components/c1/telemetry_ring.h"
 #include "brave/content/browser/c1_cookie_hook.h"
 #include "chrome/common/chrome_paths.h"
 #include "content/public/browser/browser_context.h"
+#include "content/public/browser/browser_task_traits.h"
+#include "content/public/browser/browser_thread.h"
 #include "content/public/browser/child_process_security_policy.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/render_process_host.h"
@@ -304,6 +307,12 @@ void Recording::Bind(uint32_t process, mojo::PendingReceiver<mojom::RecorderHost
   if (!thread_.IsRunning()) return;
   // The browser's own pages, above all the one that shows this recording, would fill it with themselves.
   if (process != kNetworkProcess && content::ChildProcessSecurityPolicy::GetInstance()->HasWebUIBindings(content::ChildProcessId(static_cast<int32_t>(process)))) return;
+  if (process != kNetworkProcess) {
+    // This is called on the thread that receives messages.
+    content::GetUIThreadTaskRunner({})->PostTask(FROM_HERE, base::BindOnce([](int32_t id) {
+      if (content::RenderProcessHost* host = content::RenderProcessHost::FromID(id)) WatchEnding(host);
+    }, static_cast<int32_t>(process)));
+  }
   thread_.task_runner()->PostTask(FROM_HERE, base::BindOnce(
       [](std::unique_ptr<Files>* files, uint32_t process, mojo::PendingReceiver<mojom::RecorderHost> receiver) {
         if (*files) (*files)->Bind(process, std::move(receiver));

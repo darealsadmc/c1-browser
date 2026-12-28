@@ -51,7 +51,8 @@ export async function start(t, { profile: given, args = [] } = {}) {
       if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
       return result.value;
     };
-    return Object.assign(run, { close: () => cdp.send('Target.closeTarget', { targetId }) });
+    const send = (method, params = {}) => Promise.race([cdp.send(method, params, sessionId), sleep(3000)]);
+    return Object.assign(run, { send, close: () => cdp.send('Target.closeTarget', { targetId }) });
   };
   const targets = async () => (await cdp.send('Target.getTargets', { filter: [{}] })).targetInfos;
   const close = async () => {

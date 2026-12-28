@@ -187,7 +187,7 @@ export function scripts(app, items) {
 
 const ROW = 44;
 // The same thing again and again, such as a script that asks for the time, is one row.
-const again = (a, b) => a.kind === b.kind && !['send', 'store', 'pause'].includes(a.kind) && a.name === b.name && a.how === b.how && a.who?.url === b.who?.url && a.who?.fn === b.who?.fn;
+const again = (a, b) => a.kind === b.kind && !['send', 'store', 'pause', 'crash'].includes(a.kind) && a.name === b.name && a.how === b.how && a.who?.url === b.who?.url && a.who?.fn === b.who?.fn;
 function fold(list) {
   const rows = [];
   for (const i of list) {
