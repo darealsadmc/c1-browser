@@ -259,6 +259,22 @@ struct Plain {
     }, value));
   }
 
+  // Leaves only the start of a long value once its API has used up its share.
+  void Fit(c1::ApiCalls::Api& api) {
+    std::visit([&](auto& x) {
+      using T = std::decay_t<decltype(x)>;
+      if constexpr (!std::is_same_v<T, std::monostate> && !std::is_same_v<T, double>) {
+        const size_t whole = x.size(), unit = sizeof(typename T::value_type);
+        if (c1::ApiCalls::KeepWhole(api, whole * unit)) return;
+        x.resize(c1::ApiCalls::kShort / unit);
+        // A value that was cut before already names its real size.
+        if (kind.find("first part of") != std::string::npos) return;
+        if (!kind.empty()) kind += ", ";
+        kind += "first part of " + base::NumberToString(whole) + (std::is_same_v<T, std::vector<uint8_t>> ? " bytes" : " characters");
+      }
+    }, value);
+  }
+
   // The kind follows its value directly; see recording.js.
   void Put(c1::StreamWriter::Record& r, Id id) const {
     if (auto* n = std::get_if<double>(&value)) r.F64(id, *n);
@@ -397,7 +413,7 @@ class Stream {
     const auto& info = *call.info;
     const std::string name = Latin1(isolate, call.name);
     if (name.empty()) return;  // V8's own getter for error stacks; OnBuiltin has it under its real name.
-    const Plain result = call.threw ? Plain{"threw", {}} : info.IsConstructCall() ? Plain{"object " + name, {}} : Plain::Read(isolate, info.GetReturnValue().Get(), true);
+    Plain result = call.threw ? Plain{"threw", {}} : info.IsConstructCall() ? Plain{"object " + name, {}} : Plain::Read(isolate, info.GetReturnValue().Get(), true);
     uint64_t what = result.Hash();
     // One line often listens for many kinds of events; each kind counts by itself.
     if (close && name == "addEventListener" && info.Length()) what = c1::ApiCalls::Mix(what, Plain::Read(isolate, info[0]).Hash());
@@ -410,6 +426,7 @@ class Stream {
     const size_t depth = call.threw ? 0 : Stack(isolate, realm, frames);
     // The answer of a promise comes later; the number links it to this call.
     const uint64_t question = close && !call.threw && info.GetReturnValue().Get()->IsPromise() ? Await(isolate, info.GetReturnValue().Get().As<v8::Promise>(), realm) : 0;
+    result.Fit(*api);
     auto r = writer_.Begin(Kind::kApiCall, realm, Now());
     r.Latin1(Id::kApi, Latin1(isolate, call.interface_name)).Latin1(Id::kName, name).U64(Id::kTotal, api->calls);
     if (count) r.U64(Id::kCount, count);
@@ -417,7 +434,11 @@ class Stream {
     r.Stack(std::span(frames).first(depth));
     result.Put(r, Id::kValue);
     // After the call, so that a buffer the call filled is seen filled.
-    for (int i = 0; i < std::min(info.Length(), 8); i++) Plain::Read(isolate, info[i]).Put(r, Id::kArgument);
+    for (int i = 0; i < std::min(info.Length(), 8); i++) {
+      Plain argument = Plain::Read(isolate, info[i]);
+      argument.Fit(*api);
+      argument.Put(r, Id::kArgument);
+    }
     if (info.Length() > 8) r.U64(Id::kOffset, static_cast<uint64_t>(info.Length()));
     r.Commit();
   }

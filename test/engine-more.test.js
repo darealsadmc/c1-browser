@@ -119,3 +119,12 @@ test('a message is followed from the line that sent it to where it arrived, also
   assert.equal(sent.length, 9); assert.equal(got.length, 9);
   const { call } = harness(store); assert.equal((await call('events', { id, kind: 'message', text: 'received' })).total, 9);
 });
+
+test('an API that returns megabytes does not push other records out', { skip, timeout: 50000 }, async t => {
+  const { take, store, page } = await visit(t, `${tell} const b=new OfflineAudioContext(1,16384,44100).createBuffer(1,16384,44100), x=b.getChannelData(0);
+    for(let i=1;i<=1500;i++){x[0]=i;b.getChannelData(0)} const last=navigator.hardwareConcurrency; tell({last})`);
+  const gaps = store.all('SELECT what, detail FROM gaps'); assert.ok(!gaps.some(g => /lost|missing/.test(`${g.what} ${g.detail}`)), JSON.stringify(gaps));
+  const read = await take('AudioBuffer.getChannelData'); assert.equal(store.all("SELECT count(*) n FROM events WHERE data LIKE '%AudioBuffer.getChannelData%'")[0].n, 1501);
+  assert.match(JSON.stringify(read.at(-1)), /first part of 65536 bytes/); assert.ok(!/first part/.test(JSON.stringify(read[0])));
+  assert.match((await take('Navigator.hardwareConcurrency'))[0].what, new RegExp(`${page.last}$`));
+});

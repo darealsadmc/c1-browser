@@ -24,6 +24,9 @@ int main() {
   CHECK(!ApiCalls::LookClosely(*api) && api->calls == 2001);
   auto* plain = calls.Add(9, false);
   CHECK(!ApiCalls::LookClosely(*plain) && plain->calls == 1);
+  CHECK(ApiCalls::KeepWhole(*plain, 1024) && plain->long_bytes == 0);
+  for (int i = 0; i < 32; i++) CHECK(ApiCalls::KeepWhole(*plain, 65536));
+  CHECK(!ApiCalls::KeepWhole(*plain, 65536) && ApiCalls::KeepWhole(*plain, 10) && ApiCalls::KeepWhole(*api, 65536));
   // A page that makes endless new results cannot fill the memory.
   for (uint64_t i = 0; i < ApiCalls::kMaxPlaces + 10; i++) calls.Count(10, i, 0);
   CHECK(calls.Count(10, ~0ull, 0) == 0 && !calls.Write(3));

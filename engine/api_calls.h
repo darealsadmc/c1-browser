@@ -64,7 +64,17 @@ class ApiCalls {
   // Different callers and results kept apart. Past this, calls are still counted per API.
   static constexpr size_t kMaxPlaces = 100000;
 
-  struct Api { bool watched = false; uint64_t calls = 0; };
+  struct Api { bool watched = false; uint64_t calls = 0, long_bytes = 0; };
+
+  // Values longer than kShort are kept whole until an API has used up kLongBytes. After that only their start is, so that one API
+  // that returns megabytes cannot push everything else out of the ring.
+  static constexpr size_t kShort = 1024, kLongBytes = 2 << 20;
+  static bool KeepWhole(Api& api, size_t bytes) {
+    if (bytes <= kShort) return true;
+    if (api.long_bytes + bytes > kLongBytes) return false;
+    api.long_bytes += bytes;
+    return true;
+  }
 
   // Null the first time this API is seen; then Add it.
   Api* Find(uint64_t key) { auto it = apis_.find(key); return it == apis_.end() ? nullptr : &it->second; }

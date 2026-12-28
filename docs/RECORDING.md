@@ -78,6 +78,8 @@ covers functions, getters, setters and constructors in pages, iframes and worker
 
 - **Plain objects and lists** in results are copied as JSON (kind `json`), up to 64K characters. Properties that would call a function are left
   out, because calling it could be noticed.
+- **Long values** (over 1 KB) are kept whole until an API has used 2 MB on a thread. After that only their first 1 KB is, and the kind says
+  how long the value really was.
 - **Answers that arrive later:** the recorder keeps the promise and looks at its state after the page's own code has run. It never adds
   a reaction to it. At most 1,000 promises per thread are waited for.
 - **What V8 itself tells a page** is written as an ApiCall too: `Date.now` and `new Date()`, the time zone offset, dates as text, every

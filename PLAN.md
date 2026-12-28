@@ -63,7 +63,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] Function names in stacks | M2 | 2 | C++ | V8 names each function the first time it is on a stack
 - [x] Scripts that fail to compile | M2 | 1 | C++ | Kept with their full text and marked as never run
 - [x] Sensor-collection map | M2 | 3 | C++, JavaScript | Which mouse, touch, key, scroll and motion data a page listens for and reads, how often and by which line
-- [~] Budget for long values | M2 | 1 | C++ | One noisy API must not push other records out of the buffer; found with a page that reads 64 KB of audio hundreds of times
+- [x] Budget for long values | M2 | 1 | C++ | One noisy API cannot push other records out of the buffer; a page that lost 6,459 records now loses none
 - [ ] Native network recording | M2 | 4 | C++ | Bodies taken in the network service
 - [x] Server answers in live sessions | M2 | 2 | JavaScript | Full requests, answers and headers are kept, so a live session can be run again offline
 - [x] Native script recording | M2 | 4 | C++ | Every script and WASM module that runs, also eval, new Function, blobs and workers, with full text and who made it; captured BotGuard's hidden 69 KB script on YouTube
@@ -276,4 +276,4 @@ Each is one line: `- [state] Topic | the contradiction | the outcome`. State: `x
 - [x] Test pages for bots: a goal or a measuring tool | They show what our tools change, but working until every detector is content is a different project | Used to compare C1 with plain Brave. A difference is a bug in C1; what plain Brave also shows is left alone
 - [x] Change V8's list of functions or work around it | A clean new builtin marked 11,800 files for rebuilding, because nearly all of V8 includes that list | An existing runtime function got a second use, with a note that says why
 - [x] A number on every message | Linking sender and receiver needs a number, but a page must not see one | Chromium's own trace number is used; where there is none, it travels in a field meant for the debugger
-- [?] Whole values or no lost records | Long buffers are evidence, but hundreds of them fill the shared memory before it is saved | Planned: a budget per API, then only the start and the size
+- [x] Whole values or no lost records | Long buffers are evidence, but hundreds of them fill the shared memory before it is saved; one page lost 6,459 records that way | Each API keeps its first 2 MB of long values whole, then the first 1 KB and the real size
