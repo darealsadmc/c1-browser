@@ -1,0 +1,3 @@
+# Keep every file byte for byte: patches and test recordings break if line endings change.
+* -text
+*.c1rec binary

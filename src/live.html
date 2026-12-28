@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>C1 live</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d1117);--panel:light-dark(#f6f8fa,#151b23);--ink:light-dark(#1f2328,#f0f6fc);--soft:light-dark(#59636e,#9198a1);--line:light-dark(#d1d9e0,#3d444d);
+--run:light-dark(#0969da,#4493f8);--take:light-dark(#bc4c00,#f0883e);--send:light-dark(#8250df,#ab7df8);--store:light-dark(#1a7f37,#3fb950);--bad:light-dark(#cf222e,#f85149)}
+*{box-sizing:border-box}body{margin:0;height:100vh;display:grid;grid-template:auto minmax(0,1fr)/270px minmax(0,1fr) 340px;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,sans-serif}
+header{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line)}h1{font-size:16px;margin:0}h2{font-size:13px;margin:0 0 6px}
+aside,main,#detail{overflow:auto;padding:14px 16px;min-width:0}aside{border-right:1px solid var(--line)}#detail{border-left:1px solid var(--line)}.soft{color:var(--soft)}.bad{color:var(--bad)}
+button,input{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:4px 10px}button{cursor:pointer}button[aria-pressed=true]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}:focus-visible{outline:2px solid var(--run);outline-offset:1px}
+#pages button{display:block;width:100%;text-align:left;margin-bottom:6px;overflow:hidden}#pages span,.cut{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}td{padding:2px 0;vertical-align:top}td:last-child{text-align:right;padding-left:8px;white-space:nowrap}
+#cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:14px}.card{background:var(--panel);border-radius:8px;padding:12px;border-top:3px solid var(--c);min-width:0}.card div{overflow-wrap:anywhere;font-size:13px}.card ul{margin:4px 0 0;padding:0;list-style:none;max-height:150px;overflow:auto}.card li{display:flex;gap:8px;justify-content:space-between;font-size:13px;padding:1px 0}.card li span:first-child{min-width:0;overflow-wrap:anywhere}.card li span+span{white-space:nowrap;color:var(--soft)}
+#tools{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}#stream{font-size:13px}.row{display:grid;grid-template-columns:84px 58px minmax(0,1fr);gap:8px;width:100%;text-align:left;border:0;border-radius:4px;background:none;padding:3px 6px}.row:hover{background:var(--panel)}.row b{color:var(--c);font-weight:600}
+[data-k=run]{--c:var(--run)}[data-k=take]{--c:var(--take)}[data-k=send]{--c:var(--send)}[data-k=store]{--c:var(--store)}ol{padding-left:20px;margin:6px 0}li{overflow-wrap:anywhere}#detail h2{margin-top:14px;overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--panel);padding:8px;border-radius:6px;font-size:12px;margin:4px 0}
+@media(max-width:1000px){body{grid-template:auto/1fr;height:auto}aside,#detail{border:0;border-bottom:1px solid var(--line)}}
+</style></head><body>
+<header><h1>C1 live</h1><span id="state" class="soft">Connecting…</span><span id="blind" class="soft"></span><span style="flex:1"></span><input id="find" type="search" placeholder="Filter" aria-label="Filter activity"><button id="pause" aria-pressed="false">Pause</button></header>
+<aside><h2>Pages</h2><div id="pages"></div><div id="processors"><h2 style="margin-top:18px">Processes</h2><table id="processes"></table></div><div id="problems" class="bad"></div></aside>
+<main><div id="cards"></div><div id="tools"></div><div id="stream"></div></main>
+<section id="detail" aria-live="polite"><p class="soft">Choose any line to see what caused it.</p></section>
+<script>
+const $ = id => document.getElementById(id), el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+const KINDS = { run: 'Runs', take: 'Takes', send: 'Sends', store: 'Stores' }, items = new Map(), pages = new Map(); let processes = [], page = null, kind = null, chosen = null, paused = false, due = false;
+const host = u => { try { return new URL(u).host || u.slice(0, 30); } catch { return u || ''; } }, file = u => { try { const x = new URL(u); return x.protocol.startsWith('http') ? x.host + x.pathname : u.slice(0, 80); } catch { return u || 'code made while running'; } };
+const size = n => n < 1000 ? `${n} B` : n < 1e6 ? `${(n / 1e3).toFixed(1)} KB` : `${(n / 1e6).toFixed(1)} MB`, at = w => w ? `${file(w.url)}${w.line ? `:${w.line}` : ''}` : '';
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const readable = n => n.replace(/^V8/, '').replace(/_(AttributeGetter|Method|Constructor|AttributeSetter)$/, '').replaceAll('_', '.').replace(/([a-z])([A-Z])/g, '$1 $2');
+const line = i => i.kind === 'run' ? `${i.who.fn}${i.count > 1 ? ` ×${i.count}` : ''}, ${i.ms.toFixed(1)} ms · ${at(i.who)}` : i.kind === 'take' && i.how ? `${i.how} ${i.name}${i.args?.length ? `(${i.args.join(', ')})` : ''}${i.value !== undefined ? `${i.how === 'set' ? '' : ' →'} ${i.value}` : ''}${i.count > 1 ? ` ×${i.count} or more` : ''}${i.who ? ` · ${at(i.who)}` : ''}` : i.kind === 'take' ? `${i.group}: ${readable(i.name)}${i.who ? ` · during ${i.who.fn} in ${file(i.who.url)}` : ''}`
+  : i.kind === 'send' ? `${i.method} ${i.url}${i.sent ? ` · sent ${size(i.sent)}` : ''}${i.error ? ` · ${i.error}` : i.status ? ` · ${i.status}` : ''}` : `${i.removes ? 'removed' : i.changed ? 'changed' : i.who ? 'wrote' : 'new'} cookie ${i.name || '(no name)'} for ${i.domain}${i.count > 1 ? ` ${i.count} times` : ''}, ${i.removes ? 'by' : 'set by'} ${i.by === 'server' ? host(i.url) : i.who?.url ? `${file(i.who.url)}:${i.who.line}` : 'a script'}`;
+const shown = () => { const q = $('find').value.toLowerCase(); return [...items.values()].filter(i => (!page || i.page === page || (i.kind === 'store' && !i.page && host(pages.get(page)?.url).endsWith(i.domain.replace(/^\./, '')))) && (!q || (line(i) + (i.body ?? '')).toLowerCase().includes(q))); };
+function card(k, summary, rows) { const c = el('section', null, 'card'), ul = el('ul'); c.dataset.k = k; c.append(el('h2', KINDS[k]), el('div', summary, 'soft')); for (const [a, b] of rows.slice(0, 40)) { const li = el('li'); li.append(el('span', a), el('span', b)); ul.append(li); } c.append(ul); return c; }
+const total = (list, key, value) => { const m = new Map(); for (const i of list) m.set(key(i), (m.get(key(i)) ?? 0) + value(i)); return [...m].sort((a, b) => b[1] - a[1]); };
+function draw() {
+  due = false; if (paused) return;
+  const list = shown(), by = k => list.filter(i => i.kind === k), runs = by('run'), takes = by('take'), sends = by('send').filter(i => !i.url.startsWith('data:') && !i.url.startsWith('blob:')), stores = by('store');
+  const keep = [...document.querySelectorAll('.card ul')].map(u => u.scrollTop), groups = Map.groupBy(takes, i => i.group), hosts = Map.groupBy(sends, i => host(i.url)), here = page && host(pages.get(page)?.url);
+  $('cards').replaceChildren(
+    card('run', `${runs.reduce((n, i) => n + i.ms, 0).toFixed(0)} ms of script`, total(runs, i => file(i.who.url), i => i.ms).map(([a, b]) => [a, `${b.toFixed(1)} ms`])),
+    card('take', `${plural(new Set(takes.map(i => i.name)).size, 'different reading')} in ${plural(groups.size, 'group')}`, [...groups].sort((a, b) => b[1].length - a[1].length).map(([g, l]) => [`${g}: ${[...new Set(l.map(i => i.how ? i.name : readable(i.name)))].join(', ')}`, new Set(l.map(i => i.name)).size])),
+    card('send', `${plural(sends.length, 'request')} to ${plural(hosts.size, 'host')}, ${size(sends.reduce((n, i) => n + i.sent, 0))} sent in bodies`, [...hosts].sort((a, b) => b[1].reduce((n, i) => n + i.sent, 0) - a[1].reduce((n, i) => n + i.sent, 0) || b[1].length - a[1].length).map(([h, l]) => { const n = l.reduce((x, i) => x + i.sent, 0); return [h + (here && h !== here ? ' (another host)' : ''), `${l.length}${n ? `, ${size(n)}` : ''}`]; })),
+    card('store', plural(stores.length, 'cookie write'), stores.slice(-40).reverse().map(i => [i.name, i.by === 'server' ? 'server' : i.who?.url ? file(i.who.url) : 'script'])));
+  document.querySelectorAll('.card ul').forEach((u, n) => { u.scrollTop = keep[n] ?? 0; });
+  $('tools').replaceChildren(...[[null, 'Everything'], ...Object.entries(KINDS)].map(([k, t]) => { const b = el('button', t); b.setAttribute('aria-pressed', kind === k); b.onclick = () => { kind = k; draw(); }; return b; }));
+  const rows = list.filter(i => !kind || i.kind === kind).slice(-250).reverse(), focus = document.activeElement?.dataset?.id;
+  $('stream').replaceChildren(...rows.map(i => { const r = el('button', null, 'row'); r.dataset.k = i.kind; r.dataset.id = i.id; r.append(el('span', new Date(i.at).toLocaleTimeString([], { hour12: false }) + '.' + String(Math.floor(i.at % 1000)).padStart(3, '0'), 'soft'), el('b', KINDS[i.kind]), el('span', (i.worker ? '[worker] ' : '') + line(i), 'cut')); r.onclick = () => { chosen = i.id; detail(); }; return r; }));
+  if (focus) $('stream').querySelector(`[data-id="${focus}"]`)?.focus({ preventScroll: true });
+  if (!rows.length) $('stream').append(el('p', 'Nothing yet. Open a page in the C1 browser window.', 'soft'));
+  const all = el('button', 'All pages'); all.setAttribute('aria-pressed', !page); all.onclick = () => { page = null; draw(); };
+  $('pages').replaceChildren(all, ...[...pages.values()].filter(p => /^https?:/.test(p.url)).map(p => { const b = el('button'); b.setAttribute('aria-pressed', page === p.id); b.append(el('span', p.title || host(p.url)), el('span', host(p.url) + (p.closed ? ' (closed)' : ''), 'soft')); b.onclick = () => { page = p.id; draw(); }; return b; }));
+  $('processes').replaceChildren(...processes.toSorted((a, b) => b.cpu - a.cpu).map(p => { const tr = el('tr'), td = el('td'), names = p.pages.map(x => host(pages.get(x)?.url)).filter(Boolean); td.append(el('div', `${p.type} ${p.pid}`), el('div', [...new Set(names)].join(', '), 'soft')); tr.append(td, el('td', `${p.cpu}%`)); return tr; }));
+}
+function detail() {
+  const i = items.get(chosen); if (!i) return; const d = $('detail'), steps = el('ol'); d.replaceChildren(el('h2', line(i)));
+  const facts = [i.worker && `In the worker ${file(i.worker)}`, i.pid && `In process ${i.pid}`, i.address && `Answered by ${i.address}`, i.received && `Received ${size(i.received)}`, i.size != null && `${i.size} characters long`, i.kind === 'take' && (i.how ? i.group : 'First use on this page. Later uses are not listed.')].filter(Boolean);
+  for (const f of facts) d.append(el('div', f, 'soft'));
+  if (i.body) d.append(el('h2', `What it sent${i.sent > 4000 ? ', first 4,000 bytes' : ''}`), el('pre', i.body));
+  if (i.stack?.length) { const s = el('ol'); for (const f of i.stack) s.append(el('li', f.fn ? `${f.fn} · ${at(f)}` : at(f))); d.append(el('h2', 'Functions that made the request'), s); }
+  for (const w of i.why ?? []) { const li = el('li', w.gap ? `Unknown: ${w.gap}` : w.what, w.gap ? 'soft' : ''); if (w.who?.url || w.who?.line) li.append(el('div', at(w.who), 'soft')); steps.append(li); }
+  if (i.event) d.append(el('div', `Event ${i.event}. An agent can explain it with why(${i.event}); a note can cite it as event:${i.event}.`, 'soft'));
+  d.append(el('h2', 'Why it happened, newest first'), i.why?.length ? steps : el('p', 'No cause was recorded.', 'soft'));
+}
+const soon = () => { if (!due) { due = true; setTimeout(draw, 250); } }, blind = b => { $('blind').textContent = `Not watching ${(b * 100).toFixed(b < .1 ? 1 : 0)}% of the time`; };
+const troubles = l => $('problems').replaceChildren(...l.map(([t, n]) => el('p', n > 1 ? `${t} (${n} times)` : t)));
+const feed = new EventSource('events'), on = (t, f) => feed.addEventListener(t, e => f(JSON.parse(e.data)));
+on('start', s => { items.clear(); pages.clear(); for (const i of s.items) items.set(i.id, i); for (const p of s.pages) pages.set(p.id, p); processes = s.processes; troubles(s.problems);
+  if (s.saved) { $('state').textContent = `Saved session ${s.saved.id}, ${new Date(s.saved.started).toLocaleString()}, ${s.product}`; $('pause').hidden = true; $('processors').hidden = true; feed.close(); }
+  else { $('state').textContent = `Watching ${s.product}`; blind(s.blind); } draw(); });
+on('item', i => { items.set(i.id, i); if (items.size > 20000) items.delete(items.keys().next().value); if (i.id === chosen && !paused) detail(); soon(); });
+on('page', p => { pages.set(p.id, p); soon(); }); on('processes', p => { processes = p; soon(); }); on('blind', blind); on('problems', troubles);
+feed.onerror = () => { $('state').textContent = 'The C1 browser was closed. What you see here is kept until you close this tab.'; feed.close(); };
+$('find').oninput = () => draw(); $('pause').onclick = e => { paused = !paused; e.target.setAttribute('aria-pressed', paused); e.target.textContent = paused ? 'Resume' : 'Pause'; draw(); };
+</script></body></html>

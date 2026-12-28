@@ -1,0 +1,191 @@
+import { capture as run } from './capture.js';
+import { diff as compare, pick } from './diff.js';
+import { live } from './live.js';
+import { events, overview, value, why } from './overview.js';
+
+const J = JSON.stringify;
+const SECRET = /^(cookie|set-cookie|authorization|proxy-authorization)$/i;
+const KINDS = ['finding', 'question', 'todo', 'diff'];
+const EVIDENCE = { instance: 'instances', request: 'requests', script: 'scripts', frame: 'frames', event: 'events' };
+const str = description => ({ type: 'string', description });
+const int = (description, minimum = 1, maximum = Number.MAX_SAFE_INTEGER) => ({ type: 'integer', description, minimum, maximum });
+const flag = description => ({ type: 'boolean', description });
+const refs = { type: 'array', items: { type: 'string' }, description: 'Evidence: instance:3, request:12, script:4, frame:7 or event:90' };
+
+// The harness itself. The REPL, the MCP server and later the browser's own panels all call these and add no behaviour.
+// `args` lists the positional order used by the REPL; `props` is a JSON Schema checked on every call.
+export function harness(store, { mask = false } = {}) {
+  const secret = v => mask ? `<masked: ${String(v).length} chars; set C1_SECRETS=1 to show>` : v;
+  const headers = json => Object.fromEntries(Object.entries(JSON.parse(json ?? '{}')).map(([k, v]) => [k, SECRET.test(k) ? secret(v) : v]));
+  const count = (t, id) => store.all(`SELECT count(*) n FROM ${t} WHERE instance=?`, id)[0].n;
+  const row = (table, id) => {
+    const r = store.all(`SELECT * FROM ${table} WHERE id=?`, id)[0];
+    if (!r) throw new Error(`No ${table.slice(0, -1)} ${id}`);
+    return r;
+  };
+  const isLive = i => !!JSON.parse(i.config ?? '{}').live;
+  const summary = i => ({ id: i.id, label: i.label, url: i.url, started: i.started, complete: !!i.ended, browser: i.browser, ...(isLive(i) ? { kind: 'watched', events: count('events', i.id) } : { kind: 'capture', requests: count('requests', i.id), scripts: count('scripts', i.id) }), gaps: count('gaps', i.id) });
+  const webUrl = s => {
+    const u = new URL(s);
+    if (!/^https?:$/.test(u.protocol)) throw new Error('Only http and https URLs can be captured');
+    return u;
+  };
+  // One browser run at a time: parallel runs would disturb each other's timing.
+  let queue = Promise.resolve();
+  const repeat = (n = 1, job) => {
+    const p = queue.then(async () => { const out = []; for (let i = 0; i < n; i++) out.push(summary(store.instance(await job()))); return out; });
+    queue = p.catch(() => {});
+    return p;
+  };
+  const checkRefs = list => {
+    for (const r of list) {
+      const [, kind, id] = /^(\w+):(\d+)$/.exec(r) ?? [];
+      if (!Object.hasOwn(EVIDENCE, kind ?? '')) throw new Error(`Bad reference "${r}"`);
+      row(EVIDENCE[kind], Number(id));
+    }
+    return list;
+  };
+  const targetOf = s => {
+    const t = (/^https?:/.test(s) ? new URL(s).host : s).trim().toLowerCase();
+    if (!t) throw new Error('A notebook target cannot be empty');
+    return t;
+  };
+  const note = n => ({ ...n, refs: JSON.parse(n.refs), data: n.data ? JSON.parse(store.get(n.data)) : undefined });
+
+  const verbs = {
+    capture: {
+      about: 'Open a page in a fresh browser profile and record it n times. Each run is stored as an instance.',
+      args: ['url', 'n'], need: ['url'],
+      props: { url: str('http or https URL'), n: int('Number of runs; two or more give diff a noise floor', 1, 20), label: str('Group name for diff; default is the host'), headless: flag('Run without a window'), timeout: int('Limit per run in ms', 1000, 120000) },
+      run: ({ url, n, ...o }) => { const u = webUrl(url); return repeat(n, () => run(store, u.href, { ...o, label: o.label ?? u.host })); },
+    },
+    replay: {
+      about: 'Run a recorded instance again offline, answering every request from the recording.',
+      args: ['id', 'n'], need: ['id'],
+      props: { id: int('Instance id'), n: int('Number of runs', 1, 20), label: str('Group name; default is replay-<id>'), headless: flag('Run without a window') },
+      run: ({ id, n, ...o }) => { const src = store.instance(id); if (isLive(src)) throw new Error(`Instance ${id} is a live session: what servers answered was not kept, so it cannot be replayed. Use capture.`); return repeat(n, () => run(store, src.url, { ...o, label: o.label ?? `replay-${id}`, replay: src })); },
+    },
+    instances: { about: 'List recorded instances. kind is capture (use show) or watched (use overview).', args: [], props: {}, run: () => store.all('SELECT * FROM instances ORDER BY id').map(summary) },
+    watch: {
+      about: 'Open a page and watch it for some seconds: what it runs, takes, sends and stores, and why. Returns an overview.',
+      args: ['url', 'seconds'], need: ['url'],
+      props: { url: str('http or https URL'), seconds: int('How long to watch, default 15', 1, 600), label: str('Group name; default is the host'), headless: flag('Run without a window'), shields: flag('Keep Brave Shields on, as a visitor has it. Default true') },
+      run: ({ url, seconds = 15, ...o }) => {
+        const u = webUrl(url), job = queue.then(async () => {
+          const view = await live(u.href, { ...o, store, label: o.label ?? u.host });
+          await Promise.race([new Promise(r => setTimeout(r, seconds * 1000)), view.closed]); await view.close();
+          return overview(store, view.instance);
+        });
+        queue = job.catch(() => {});
+        return job;
+      },
+    },
+    overview: { about: 'Summary of a watched session, page by page. Start here, then use events and why.', args: ['id'], need: ['id'], props: { id: int('Instance id') }, run: ({ id }) => overview(store, id) },
+    events: {
+      about: 'List single events of a watched session in order.',
+      args: ['id', 'kind', 'text'], need: ['id'],
+      props: { id: int('Instance id'), kind: { type: 'string', enum: ['run', 'take', 'send', 'store'], description: 'run, take, send or store' }, text: { ...str('Text in the event, its script or its address'), minLength: 1 }, page: int('Page number from overview'), after: int('Continue after this event', 0), limit: int('Maximum events, default 50', 1, 500) },
+      run: o => events(store, o),
+    },
+    why: {
+      about: 'Explain one event: who did it and the chain of causes behind it. "unknown" marks where the recording cannot say.',
+      args: ['event'], need: ['event'], props: { event: int('Event number') },
+      run: ({ event }) => { const w = why(store, event); return w.body === undefined ? w : { ...w, body: secret(w.body) }; },
+    },
+    value: {
+      about: 'Read the exact value of a read or script cookie, or one argument of the call. Events show only the first 200 characters.',
+      args: ['event', 'argument'], need: ['event'],
+      props: { event: int('Event number'), argument: int('Which argument, from 1; default is the value the page got', 1, 8), offset: int('First character or byte', 0), length: int('How much to read, default 8000', 1, 50000) },
+      run: o => value(store, o, secret),
+    },
+    show: {
+      about: 'List the requests, scripts and known gaps of one capture.',
+      args: ['id'], need: ['id'], props: { id: int('Instance id') },
+      run: ({ id }) => isLive(store.instance(id)) ? (() => { throw new Error(`Instance ${id} is a watched session; use overview`); })() : ({
+        ...summary(store.instance(id)),
+        requests: store.all('SELECT id,target,method,url,type,status,error,mime,req_body,resp_body FROM requests WHERE instance=? ORDER BY id', id),
+        scripts: store.all('SELECT id,target,kind,url,hash FROM scripts WHERE instance=? ORDER BY id', id),
+        gaps: store.all('SELECT what,detail FROM gaps WHERE instance=?', id),
+      }),
+    },
+    request: {
+      about: 'Show one request with its headers and the call stack that started it.',
+      args: ['id'], need: ['id'], props: { id: int('Request id') },
+      run: ({ id }) => { const r = row('requests', id); return { ...r, req_headers: headers(r.req_headers), resp_headers: headers(r.resp_headers), initiator: JSON.parse(r.initiator ?? 'null') }; },
+    },
+    body: {
+      about: 'Read part of a stored body or script by hash. Binary data comes back as hex.',
+      args: ['hash', 'offset', 'length'], need: ['hash'],
+      props: { hash: { ...str('SHA-256 from show or request'), pattern: '^[0-9a-f]{64}$' }, offset: int('First byte', 0), length: int('Bytes to read, default 8000', 1, 50000) },
+      run: ({ hash, offset = 0, length = 8000 }) => {
+        const all = store.get(hash), part = all.subarray(offset, offset + length), binary = all.includes(0);
+        return { size: all.length, offset, encoding: binary ? 'hex' : 'utf8', data: part.toString(binary ? 'hex' : 'utf8'), more: offset + part.length < all.length };
+      },
+    },
+    search: {
+      about: 'Find text in URLs, headers, bodies, scripts, WebSocket frames and watched events of every instance. Long values in events are searched only in their first 200 characters.',
+      args: ['text'], need: ['text'], props: { text: { ...str('Exact text'), minLength: 1 }, limit: int('Maximum hits, default 50', 1, 500) },
+      run: ({ text, limit = 50 }) => { const hits = store.search(text); return { total: hits.length, hits: hits.slice(0, limit) }; },
+    },
+    diff: {
+      about: 'Compare request fields across runs. constant: always equal. machine: stable in each group but different between them. signal: changes every run. unknown: a group has only one run.',
+      args: ['a', 'b'], need: ['a'],
+      props: { a: str('Label, or instance ids separated by commas'), b: str('Second group'), all: flag('Include constant fields'), limit: int('Maximum fields, default 200', 1, 5000), save: str('Also save the result to this target notebook') },
+      run: ({ a, b, all, limit = 200, save }) => {
+        const A = pick(store, a), B = pick(store, b), d = compare(store, A, B), totals = {};
+        for (const x of d) totals[x.kind] = (totals[x.kind] ?? 0) + 1;
+        const secretField = f => SECRET.test(f.split(' header.')[1] ?? '');
+        const kept = d.filter(x => all || x.kind !== 'constant');
+        const result = { totals, shown: Math.min(limit, kept.length), of: kept.length, fields: kept.slice(0, limit).map(x => secretField(x.field) ? { ...x, values: x.values.map(v => v.map(secret)) } : x) };
+        if (save !== undefined) result.note = verbs.note.run({ target: save, kind: 'diff', text: `Diff of ${a}${b ? ` and ${b}` : ''}: ${J(totals)}`, refs: [...A, ...B].map(i => `instance:${i}`), data: { totals, fields: result.fields } }).id;
+        return result;
+      },
+    },
+    note: {
+      about: 'Add an entry to a target notebook, linked to the evidence behind it.',
+      args: ['target', 'text', 'refs'], need: ['target', 'text'],
+      props: { target: str('Site host or any project name'), text: { ...str('The finding'), minLength: 1 }, refs, kind: { type: 'string', enum: KINDS, description: 'Default finding' } },
+      run: ({ target, text, refs: list = [], kind = 'finding', data }) => {
+        const now = new Date().toISOString();
+        const id = store.insert('notes', { target: targetOf(target), kind, text, refs: J(checkRefs(list)), data: data && store.put(Buffer.from(J(data))), created: now, updated: now });
+        return note(row('notes', id));
+      },
+    },
+    revise: {
+      about: 'Change the text or evidence of a notebook entry.',
+      args: ['id', 'text', 'refs'], need: ['id'], props: { id: int('Note id'), text: { ...str('New text'), minLength: 1 }, refs },
+      run: ({ id, text, refs: list }) => {
+        const n = row('notes', id);
+        store.update('notes', id, { text: text ?? n.text, refs: list ? J(checkRefs(list)) : n.refs, updated: new Date().toISOString() });
+        return note(row('notes', id));
+      },
+    },
+    notebook: {
+      about: 'Read a target notebook, or list all notebooks when no target is given.',
+      args: ['target'], props: { target: str('Site host or project name') },
+      run: ({ target }) => target === undefined
+        ? store.all('SELECT target, count(*) notes, max(updated) updated FROM notes GROUP BY target ORDER BY target')
+        : store.all('SELECT * FROM notes WHERE target=? ORDER BY id', targetOf(target)).map(note),
+    },
+  };
+  const call = async (name, input = {}) => {
+    if (!Object.hasOwn(verbs, name)) throw new Error(`Unknown verb ${name}`);
+    check(verbs[name], input);
+    return verbs[name].run(input);
+  };
+  return { verbs, call };
+}
+
+function check({ props, need = [] }, input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Arguments must be an object');
+  for (const k of need) if (input[k] === undefined) throw new Error(`Missing ${k}`);
+  for (const [k, v] of Object.entries(input)) {
+    const s = Object.hasOwn(props, k) ? props[k] : null;
+    if (!s) throw new Error(`Unknown argument ${k}`);
+    if (v === undefined) continue;
+    const ok = s.type === 'integer' ? Number.isInteger(v) && v >= s.minimum && v <= s.maximum
+      : s.type === 'array' ? Array.isArray(v) && v.every(x => typeof x === 'string')
+      : typeof v === s.type && (!s.enum || s.enum.includes(v)) && (!s.pattern || new RegExp(s.pattern).test(v)) && v.length !== 0;
+    if (!ok) throw new Error(`Invalid ${k}: expected ${s.description}`);
+  }
+}

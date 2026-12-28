@@ -1,0 +1,27 @@
+# C1 Browser
+
+A Brave-based browser for studying what web pages do to a visitor: JavaScript VMs, WASM and sandboxes. The recording happens in C++
+inside the engine, not in scripts added to the page. Windows first.
+
+- [PLAN.md](PLAN.md): every feature, idea and open contradiction. `node tools/progress.js` turns it into `progress.html`.
+- [docs/DESIGN.md](docs/DESIGN.md): how the parts fit. [docs/RECORDING.md](docs/RECORDING.md): the recorder and its file format.
+  [docs/TRACER.md](docs/TRACER.md): the V8 tracer.
+
+## Use it
+
+Double-click `c1.cmd`, or run `node src/cli.js` for all commands. Needs Node 24 or newer. Without our own browser build the tools use
+the installed Brave, which cannot show values or name the script that wrote a cookie.
+
+## Layout
+
+| Folder | What |
+|---|---|
+| `engine/` | Our C++ and the patches to Brave 1.101.67, Chromium 159 and V8. The Brave source itself is not here |
+| `src/` | The commands, the live screen and the analysis |
+| `scripts/` | Build, copy engine code into the Brave source, keep a tested copy of the browser |
+| `test/` | `npm test` |
+| `data/` | Your recordings. Never committed: they hold cookies and page contents |
+
+## Branches
+
+Work goes to `stage`. `main` only gets work that passed every test on our own browser build.

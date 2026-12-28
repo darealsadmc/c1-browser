@@ -1,0 +1,36 @@
+// Keeps our engine code and the Brave tree in step. The project is the master for our own files; edits to files that belong
+// to Brave or Chromium are kept as patches.
+//   node scripts/engine.js copy    our files -> Brave tree (only what changed, so little is rebuilt)
+//   node scripts/engine.js save    edits to Brave's and Chromium's files -> engine/patches
+//   node scripts/engine.js check   says whether both sides agree
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const here = path.join(import.meta.dirname, '../engine'), src = path.join(process.env.C1_SRC ?? 'C:\\src\\c1', 'src'), brave = path.join(src, 'brave');
+const SHARED = ['api_calls.h', 'cookie_recorder.h', 'record_format.h', 'telemetry_ring.h'];
+// Files of Chromium's that we change. Brave changes many others itself, so ours are named rather than guessed.
+const CHROMIUM = ['third_party/blink/renderer/core/loader/cookie_jar.cc', 'third_party/blink/renderer/modules/cookie_store/cookie_store.cc', 'third_party/blink/renderer/bindings/core/v8/v8_initializer.cc'];
+const V8 = ['src/api/api.cc', 'src/api/api-arguments-inl.h'];
+
+const tree = (dir, to) => fs.readdirSync(path.join(here, dir), { recursive: true, withFileTypes: true }).filter(e => e.isFile())
+  .map(e => { const from = path.join(e.parentPath, e.name); return [from, path.join(to, path.relative(path.join(here, dir), from))]; });
+const ours = tree('brave', brave).concat(tree('v8-src', path.join(src, 'v8')))
+  .concat(SHARED.map(n => [path.join(here, n), path.join(brave, 'components/c1', n)]));
+const same = (a, b) => fs.existsSync(b) && fs.readFileSync(a).equals(fs.readFileSync(b));
+const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, '-c', 'core.autocrlf=false', ...args], { encoding: 'utf8', maxBuffer: 1 << 28 });
+const patches = () => ({ 'brave.patch': git(brave, 'diff', '--no-color'), 'chromium.patch': git(src, 'diff', '--no-color', '--', ...CHROMIUM), 'v8.patch': git(path.join(src, 'v8'), 'diff', '--no-color', '--', ...V8) });
+
+const what = process.argv[2];
+if (what === 'copy') {
+  const changed = ours.filter(([a, b]) => !same(a, b));
+  for (const [a, b] of changed) { fs.mkdirSync(path.dirname(b), { recursive: true }); fs.copyFileSync(a, b); }
+  console.log(changed.length ? changed.map(([, b]) => `copied ${path.relative(src, b)}`).join('\n') : 'nothing to copy');
+} else if (what === 'save') {
+  fs.mkdirSync(path.join(here, 'patches'), { recursive: true });
+  for (const [name, text] of Object.entries(patches())) { fs.writeFileSync(path.join(here, 'patches', name), text); console.log(`${name}: ${text.split('\n').filter(l => /^[+-](?![+-])/.test(l)).length} changed lines`); }
+} else if (what === 'check') {
+  const off = ours.filter(([a, b]) => !same(a, b)).map(([a]) => path.relative(here, a));
+  for (const [name, text] of Object.entries(patches())) { const f = path.join(here, 'patches', name); if (!fs.existsSync(f) || fs.readFileSync(f, 'utf8') !== text) off.push(`patches/${name}`); }
+  console.log(off.length ? `out of step: ${off.join(', ')}` : 'in step'); process.exitCode = off.length ? 1 : 0;
+} else throw new Error('usage: engine.js copy | save | check');

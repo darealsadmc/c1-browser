@@ -1,0 +1,9 @@
+module c1.mojom;
+
+import "mojo/public/mojom/base/shared_memory.mojom";
+
+// Implemented in the browser process. One pipe per page process; it stays open for as long as the process lives.
+interface RecorderHost {
+  // `ring` is laid out as telemetry_ring.h says, with kRingCapacity data bytes. Only the first one is accepted.
+  AddRing(mojo_base.mojom.UnsafeSharedMemoryRegion ring);
+};

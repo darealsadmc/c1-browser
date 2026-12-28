@@ -1,0 +1,12 @@
+source_set("c1") {
+  sources = [
+    "recording.cc",
+    "recording.h",
+  ]
+  public_deps = [ "//brave/components/c1:mojom" ]
+  deps = [
+    "//base",
+    "//brave/components/c1",
+    "//mojo/public/cpp/bindings",
+  ]
+}

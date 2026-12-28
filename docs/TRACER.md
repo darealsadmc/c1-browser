@@ -1,0 +1,127 @@
+# Tracing and decompiling a page's VM
+
+Design for V8 15.9.128 (Chromium 159). Facts about V8 were read in its source. Anything not tried yet says so.
+
+    replay -> 1 V8 trace -> 2 find the dispatcher -> 3 guest steps -> 4 opcode table -> 5 oracle -> 6 lifted program
+                                  ^ your tag wins                      ^ your names and corrections win
+
+The live page is not traced. It runs the untouched interpreter, and tracing happens in an offline replay.
+
+## 1. The V8 trace
+
+**Hook.** Every V8 bytecode ends by loading the next handler's address from a table and jumping to it. Each isolate has its own
+table (`Interpreter::dispatch_table_`), and V8's entry code reads the same one. In a replay isolate, C1 overwrites chosen
+entries with a trace stub. The stub writes one record and jumps to the original handler, kept in a second table. Live pages
+keep the original table, so they run no added instruction.
+
+**Everything must stay in the interpreter.** Compiled code never reads the table. Replay runs with Sparkplug, Maglev and
+Turbofan off.
+
+**Two levels**, so that long recordings stay usable:
+
+| Level | Entries replaced | Used for |
+|---|---|---|
+| A | property loads and stores, calls | whole run: steps 2 to 4 |
+| B | every bytecode | chosen functions or a range of steps: exact data flow, taint |
+
+**Record:** isolate, frame, function, bytecode offset, then the inputs of that bytecode. Objects are written as stable ids,
+because the garbage collector moves them. A result is the accumulator at the frame's next record, so level A also needs a hook
+right after each load. The current hook replaces every entry
+and picks out level A itself, which gives the result without a second hook.
+
+**Traps found in the source**
+
+- **Folded stores.** After many bytecodes V8 runs a following short `Star` inline (`StarDispatchLookahead`), without using the
+  table. The stub must decode the bytes between two records and add the missing stores.
+- **Typed arrays convert on store.** The hook sees the value before conversion, so the record needs the array's element type.
+- **Builtins do their own reads.** `Array.prototype.map` or `Reflect.get` touch data without a bytecode. Calls are recorded, and
+  the common ones need rules.
+- **The stub is written in assembly,** outside V8, so the hook needs no change to V8's own files and no rebuild of V8. macOS on ARM
+  needs its own version.
+
+**Correctness check:** V8 has its own slow tracer (`V8_TRACE_UNOPTIMIZED`). In a d8 test build both run on the same script, and
+the two traces must agree.
+
+## Is it a VM at all?
+
+`src/detect.js` answers this from traces, never from how the source looks. To be called a VM, all of these must hold:
+
+1. A number read from an array picks what runs next, and different numbers run different code.
+2. With another input, the list of numbers stays the same. In a parser or decoder it changes, because the list is the input.
+3. The position follows a steady path and splits at a few places. Lookups in a table jump anywhere.
+4. One opcode uses values another one stored: registers or a stack.
+
+Otherwise the verdict is `possible`, `parser`, `states`, `list` or nothing, always with reasons. One run alone never gives more than
+`possible`. You can always overrule it with a manual tag.
+
+Measured on 2026-12-28: 11 VMs (8 `vm`, 3 `possible`), one of them a Game Boy emulator written by others, and 34 ordinary programs
+(0 `vm`, 2 `possible`). The rules were adjusted after mistakes on some of these, so this is not a blind score. Known gaps: programs kept in strings,
+opcode fetches that go through several array sites, VMs in WASM, dispatch without an array or a switch, and very short VM programs.
+
+## 2. Finding the dispatcher
+
+- **Function table:** a position in the code that keeps loading functions by a number that was just read from an array. The array
+  is the VM's bytecode, the index is its program counter and the number is the opcode.
+- **Switch or compare chain:** a number just read from an array decides where the code goes next. V8 uses a jump table for dense
+  opcodes and compares one by one for scattered ones; both are covered.
+- **Manual tag:** you give the dispatch and fetch positions. This always overrides the finder.
+
+If nothing qualifies, the tool says so and asks for a tag.
+
+## 3. Guest steps
+
+One dispatch to the next is one step: program counter, opcode, operand bytes, reads, writes and calls. A write into the bytecode
+array marks those bytes as fresh, and the first step that runs one triggers the dump of unlocked code. A call that appears in
+every step belongs to the dispatcher and is removed. A handler that contains a second dispatcher is a nested VM: repeat from 2.
+
+## 4. Opcode table
+
+For each opcode, every simple explanation is tried against every step seen: copy, constant, arithmetic, comparison, jump,
+self-rewrite, native call. Those that fail once are dropped. **All survivors are kept and shown**, so doubt is visible.
+Handlers that do more than one thing need expressions built from level B data flow. Not prototyped.
+
+## 5. Oracle
+
+`src/oracle.js` runs the script again from the start with the same inputs. At one guest step the hook replaces what the handler
+reads: a register, or a constant in the bytecode. The real handler runs on it, and the explanations that predicted something else
+are dropped. Changes are picked so that the remaining explanations disagree. The script is stopped soon after, because it is no
+longer the recorded run.
+
+- Explanations that no tried input can separate are kept together and marked `same`.
+- "Calls push" passes easily, since it claims so little. A pass is only as strong as the claim.
+- Replacements are integers up to 2^30, so behaviour that depends on the top two bits of a word is only seen in recorded steps.
+- Rerunning from the start is fine for a small VM. Large ones need checkpoints.
+
+## 6. Lifted program
+
+Guest steps become a control-flow graph, then readable code, with the raw opcode wherever there is no passed explanation. Names and
+corrections are stored by behaviour, not by opcode number, so they survive a reshuffle.
+
+## What works today
+
+`engine/v8/tracer.cc` is the hook. `scripts/build-v8-hook.js` builds it with a small program, `engine/v8/run.cc`, against the
+`v8.dll` of our Brave build, without writing to the build folder. `test/v8-hook.test.js` checks it:
+
+- Eight variants of `bench/vm.js` (function tables with a plain or hidden fetch, scattered and dense switches) are recovered from real V8
+  traces: dispatcher found without a tag, every step with the right address and opcode, the right explanation kept.
+- The handler that never ran is listed by the code map, with its source.
+- Traced and untraced runs give the same result with thrown errors, recursion, generators, async code, wide operands, typed arrays
+  and heavy garbage collection.
+- The oracle leaves one explanation for each of the ten opcodes with a testable effect on values, jumps or code, and rejects a wrong one it
+  is given. `LOADK` keeps three that always give the same result. `HALT` stays untested.
+- The clock and `Math.random` replay exactly, traced or not. A replay that asks for more or less than was recorded says so.
+- Cost: about 40 ns for each V8 bytecode in one short loop (2 ms became 48 ms), in a build with V8's debug checks on.
+
+**What this does not show.** It is not in the browser: no page, no worker, no replay. It has not been compared with V8's own tracer.
+The same author wrote the VM and the tool, and the VM is small with clean handlers, so this says nothing yet about BotGuard-class
+VMs. Objects seen while tracing are kept alive, so memory grows and `WeakRef` and `FinalizationRegistry` behave differently.
+
+`bench/trace.js` was the stand-in before the hook existed. It stays as a second opinion and never goes into the browser.
+
+## Build order
+
+1. Start the hook in a renderer, for replay only, and give workers one each.
+2. A harder test VM that merges, splits and pads its handlers.
+3. Level B and data-flow expressions.
+4. Oracle on recorded pages, with checkpoints.
+5. Lifting, then alignment between versions. The analysis moves to Rust when the algorithms settle.

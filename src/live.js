@@ -1,0 +1,152 @@
+// The live activity map: what each site runs, takes, sends and stores, as it happens.
+//
+// What scripts read and which cookies they write comes from the C++ recorder in our own build. Until more hooks are in, the rest is fed by Chromium's own trace log and its network and process reports. The trace
+// can only be read by stopping it for a moment, so there are short blind spots; how long they are is measured and shown.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { launch } from './browser.js';
+import { Activity, CATEGORIES } from './activity.js';
+import { EngineItems } from './engine.js';
+import { serveScreen } from './screen.js';
+
+const sleep = ms => new Promise(r => setTimeout(r, ms)), KEEP = 20000, BODY = 4000;
+const cookieKey = c => `${c.domain}|${c.path}|${c.name}`;
+
+export async function live(url, { headless = false, shields = true, every = 1000, args = [], store, label } = {}) {
+  const scratch = fs.mkdtempSync(path.join(store?.dir ?? os.tmpdir(), 'live-')), record = path.join(scratch, 'engine.c1rec');
+  const browser = await launch({ headless, shields, args, record }).catch(e => { fs.rmSync(scratch, { recursive: true, force: true }); throw e; }), { cdp } = browser, activity = new Activity(), items = [], watchers = new Set();
+  const pages = new Map(), sessions = new Map(), requests = new Map(), setByServer = new Map(), cookies = new Map(), problems = new Map();
+  let next = 1, stopped = false, processes = [], lastCpu = new Map(), blind = 0, watched = 0, clock = null;
+  const tell = (type, data) => { for (const w of watchers) w(type, data); };
+  const problem = (what, e) => { const text = `${what}: ${e?.message ?? e}`; if (stopped) return; problems.set(text, (problems.get(text) ?? 0) + 1); tell('problems', [...problems]); };
+  const instance = store?.insert('instances', { label: label ?? 'live', url: url ?? '', started: new Date().toISOString(), browser: browser.product, config: JSON.stringify({ live: true, shields, pages: [] }) }), unsaved = new Set();
+  const save = () => {
+    if (!store) return;
+    store.saveEvents(instance, unsaved); unsaved.clear();
+    store.update('instances', instance, { config: JSON.stringify({ live: true, shields, pages: [...pages.values()] }) });
+  };
+  const add = item => { item.id = next++; items.push(item); unsaved.add(item); if (items.length > KEEP) items.shift(); tell('item', item); return item; };
+  const change = (item, more) => { Object.assign(item, more); unsaved.add(item); tell('item', item); };
+  const page = (id, more) => { const p = pages.get(id) ?? { id, url: '', title: '' }; Object.assign(p, more); pages.set(id, p); tell('page', p); };
+  const wall = monotonic => clock === null ? Date.now() : Math.round(monotonic + clock);  // Trace and network times share one clock.
+
+  async function attach({ sessionId: s, targetInfo: t }) {
+    // Requests of a worker or a cross-site iframe belong to the page they are on.
+    sessions.set(s, t.type === 'page' ? t.targetId : activity.pageOf(t.parentFrameId ?? t.targetId) ?? t.parentFrameId);
+    if (t.type === 'page') { activity.frame(t.targetId, t.targetId); page(t.targetId, { url: t.url, title: t.title }); }
+    const send = (m, p) => cdp.send(m, p, s);
+    await Promise.allSettled([send('Network.enable', { maxPostDataSize: 65536 }), ...(t.type === 'page' || t.type === 'iframe' ? [send('Page.enable')] : []),
+      send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true })]);
+    await send('Runtime.runIfWaitingForDebugger').catch(() => {});
+  }
+  const batch = []; let flushed = () => {};
+  const on = {
+    'Target.attachedToTarget': p => attach(p).catch(e => problem('could not watch a page or worker', e)),
+    'Target.targetInfoChanged': ({ targetInfo: t }) => { if (pages.has(t.targetId)) page(t.targetId, { url: t.url, title: t.title }); },
+    'Target.targetDestroyed': ({ targetId }) => { if (pages.has(targetId)) page(targetId, { closed: true }); },
+    'Page.frameNavigated': ({ frame: f }, s) => { activity.frame(f.id, f.parentId ? activity.pageOf(f.parentId) ?? sessions.get(s) : f.id); if (!f.parentId && pages.has(f.id)) page(f.id, { url: f.url }); },
+    'Page.frameAttached': (p, s) => activity.frame(p.frameId, activity.pageOf(p.parentFrameId) ?? sessions.get(s)),
+    'Network.requestWillBeSent': (p, s) => {
+      clock ??= p.wallTime * 1000 - p.timestamp * 1000;
+      const { request: q } = p, body = q.postDataEntries?.length ? Buffer.concat(q.postDataEntries.map(e => Buffer.from(e.bytes ?? '', 'base64'))) : null, old = requests.get(p.requestId);
+      if (old && p.redirectResponse) change(old, { status: p.redirectResponse.status, redirected: q.url });
+      const top = p.initiator.stack?.callFrames?.[0];
+      requests.set(p.requestId, add({ kind: 'send', at: Math.round(p.wallTime * 1000), page: activity.pageOf(p.frameId) ?? sessions.get(s), method: q.method, url: q.url, type: p.type,
+        sent: body?.length ?? 0, body: body?.subarray(0, BODY).toString('utf8'), who: top && { url: top.url, line: top.lineNumber + 1, column: top.columnNumber + 1, fn: top.functionName || '(top level)' },
+        why: old ? [{ what: 'the server redirected here', who: { url: old.url } }] : p.initiator.type === 'parser' ? [{ what: 'the HTML asked for it', who: { url: p.initiator.url ?? p.documentURL, line: (p.initiator.lineNumber ?? 0) + 1, fn: '' } }] : [] }));
+      const early = causes.get(p.requestId); if (early) explain(early);
+    },
+    'Network.responseReceived': p => { const r = requests.get(p.requestId); if (r) change(r, { status: p.response.status, address: p.response.remoteIPAddress }); },
+    'Network.responseReceivedExtraInfo': p => { for (const [k, v] of Object.entries(p.headers)) if (k.toLowerCase() === 'set-cookie') for (const line of v.split('\n')) setByServer.set(line.split('=')[0].trim(), p.requestId); },
+    'Network.loadingFinished': p => { const r = requests.get(p.requestId); if (r) change(r, { received: p.encodedDataLength }); },
+    'Network.loadingFailed': p => { const r = requests.get(p.requestId); if (r) change(r, { error: p.blockedReason ?? p.errorText }); },
+    'Network.webSocketCreated': (p, s) => requests.set(p.requestId, add({ kind: 'send', at: Date.now(), page: sessions.get(s), method: 'WebSocket', url: p.url, sent: 0, received: 0, why: [] })),
+    'Network.webSocketFrameSent': p => { const r = requests.get(p.requestId); if (r) change(r, { sent: r.sent + p.response.payloadData.length, body: p.response.payloadData.slice(0, BODY) }); },
+    'Network.webSocketFrameReceived': p => { const r = requests.get(p.requestId); if (r) change(r, { received: r.received + p.response.payloadData.length }); },
+    'Tracing.dataCollected': p => { for (const e of p.value) batch.push(e); },
+    'Tracing.tracingComplete': p => { if (p.dataLossOccurred) problem('trace', 'the browser ran out of room and dropped activity'); flushed(); },
+  };
+  cdp.onEvent((m, p, s) => { try { on[m]?.(p, s); } catch (e) { problem(m, e); } });
+
+  // The trace may name a request before or after the network report does.
+  const causes = new Map();
+  function explain(c) { const r = requests.get(c.request); if (!r) { causes.set(c.request, c); return; } causes.delete(c.request); change(r, { who: c.who ?? r.who, stack: c.stack, why: c.why.length ? c.why : r.why, worker: c.worker, pid: c.pid, page: r.page ?? c.page }); }
+
+  const engine = browser.recording ? new EngineItems() : null, unexplained = new Map(); let readTo = 0;
+  function readRecorder() {
+    const fd = fs.openSync(record), size = fs.fstatSync(fd).size, piece = Buffer.alloc(size - readTo);
+    try { fs.readSync(fd, piece, 0, piece.length, readTo); } finally { fs.closeSync(fd); }
+    readTo = size;
+    for (const { frame, deeper, refused, stack, time, ...i } of engine.feed(piece)) {
+      const did = i.kind === 'store' ? `a script used ${i.api}` : `a script ${i.how === 'called' ? 'called' : i.how} ${i.name}`, page = frame ? activity.pageOf(frame) : activity.pageOfWorker(i.worker);
+      add({ at: clock === null ? Date.now() : wall(time), page, ...i, ...(refused && { refused }), why: [{ what: did, who: i.who }, ...stack.slice(1).map(who => ({ what: 'called from', who })), ...(deeper ? [{ gap: 'more callers than are kept' }] : []),
+        ...activity.whyAt(time, page, i.worker) ?? [{ gap: 'what started this code was not seen: the trace was not watching, or the code was still running' }]] });
+    }
+  }
+  async function readCookies() {
+    // The recorder's file runs up to 50 ms behind, so a change nobody has explained gets one more round before it is shown.
+    if (engine) { readRecorder(); for (const [k, i] of unexplained) { unexplained.delete(k); if (!engine.cookies.has(i.name)) add(i); } }
+    for (const c of (await cdp.send('Storage.getCookies')).cookies) {
+      const k = cookieKey(c); if (cookies.get(k) === c.value) continue;
+      const known = cookies.has(k), from = setByServer.get(c.name), server = from && (requests.get(from)?.url ?? 'a server'), scripted = engine?.cookies.has(c.name); cookies.set(k, c.value); setByServer.delete(c.name);
+      // Values stay out of the screen. Which script wrote it needs our own cookie hook.
+      if (!server && scripted) continue; // Already listed, with the script that wrote it.
+      const item = { kind: 'store', at: Date.now(), name: c.name, domain: c.domain, size: c.value.length, changed: known, httpOnly: c.httpOnly, by: server ? 'server' : 'script', url: server, why: server ? [] : [{ gap: 'no server set it, so a script did; ' + (engine ? 'the recorder did not see it' : 'naming the script needs our own browser build') }] };
+      if (server || !engine) add(item); else unexplained.set(k, item);
+    }
+  }
+  async function readProcesses(seconds) {
+    const { processInfo } = await cdp.send('SystemInfo.getProcessInfo');
+    processes = processInfo.map(p => ({ pid: p.id, type: p.type.split('.')[0], cpu: Math.max(0, Math.round((p.cpuTime - (lastCpu.get(p.id) ?? p.cpuTime)) / seconds * 100)), pages: [...new Set(items.slice(-2000).filter(i => i.pid === p.id && i.page).map(i => i.page))] }));
+    lastCpu = new Map(processInfo.map(p => [p.id, p.cpuTime])); tell('processes', processes);
+  }
+  const start = () => cdp.send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { recordMode: 'recordAsMuchAsPossible', includedCategories: CATEGORIES, excludedCategories: ['*'] } });
+  let closing = false, hurry = () => {}, unread = 0;
+  async function loop() {
+    // Stopping to read takes longer on a busy computer. Watching at least four times as long as that keeps the blind share small.
+    let began = performance.now(), took = 0;
+    while (!stopped) {
+      if (!closing) await Promise.race([sleep(Math.max(every, Math.min(10000, took * 4))), new Promise(r => { hurry = r; }), cdp.closed]);
+      const last = closing; unread = (performance.now() - began) / 1000; if (stopped) break;
+      const ended = performance.now(), done = new Promise(r => { flushed = r; });
+      try {
+        await cdp.send('Tracing.end'); await Promise.race([done, cdp.closed]); if (stopped) break;
+        const events = batch.splice(0); if (!last) await start();
+        const again = performance.now(); took = again - ended; watched += ended - began; if (!last) blind += took; began = again; unread = 0;
+        for (const i of activity.read(events)) { i.at = wall(i.at); if (i.kind === 'cause') explain(i); else if (i.kind !== 'take' || !engine) add(i); }
+        await Promise.all([readCookies(), readProcesses((again - ended + every) / 1000)]);
+        tell('blind', blind / (blind + watched)); if (store) save(); else unsaved.clear();
+        if (last) break;
+      } catch (e) { if (stopped || last) break; problem('live reading', e); await sleep(500); await start().catch(() => {}); }
+    }
+  }
+  try {
+    await start();
+    await cdp.send('Target.setDiscoverTargets', { discover: true });
+    await cdp.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
+    if (url) await cdp.send('Target.createTarget', { url });
+  } catch (e) { stopped = true; await browser.close(); throw e; }
+  const looping = loop();
+
+  const screen = await serveScreen(() => ({ product: browser.product, pages: [...pages.values()], items, processes, problems: [...problems], blind: blind / (blind + watched || 1) }), watchers);
+  let ending;
+  const close = () => ending ??= finish();
+  const finish = async () => {
+    // Read what the browser has seen since the last look, unless its window is already gone.
+    closing = true; hurry(); await Promise.race([looping, cdp.closed, sleep(15000)]);
+    stopped = true; screen.close(); await browser.close(); await looping;
+    if (unread > 0.5) problems.set(`the browser closed before the last ${unread.toFixed(1)} seconds were read; what ran and what was taken then is missing`, 1);
+    if (engine) { readRecorder(); for (const p of engine.problems) problems.set(`recorder: ${p}`, 1); }
+    if (!store) { fs.rmSync(scratch, { recursive: true, force: true }); return; }
+    // The recording holds the exact values, so it is kept with the session.
+    if (engine) { fs.mkdirSync(path.join(store.dir, 'recordings'), { recursive: true }); fs.renameSync(record, path.join(store.dir, 'recordings', `${instance}.c1rec`)); }
+    fs.rmSync(scratch, { recursive: true, force: true });
+    save();
+    if (blind) store.insert('gaps', { instance, what: 'blind time', detail: `${(blind / (blind + watched) * 100).toFixed(1)}% of the time was not watched, in short breaks${engine ? '. This only affects what ran and why: reads and script cookies were recorded throughout' : ''}` });
+    for (const [what, n] of problems) store.insert('gaps', { instance, what: 'problem', detail: n > 1 ? `${what} (${n} times)` : what });
+    store.update('instances', instance, { ended: new Date().toISOString() });
+  };
+  cdp.closed.then(close);
+  return { instance, recorder: !!engine, address: screen.address, items, pages, closed: cdp.closed, close, get blind() { return blind / (blind + watched || 1); }, problems };
+}

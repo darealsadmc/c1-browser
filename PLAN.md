@@ -1,0 +1,259 @@
+# C1 Browser plan
+
+A Brave-based browser for researching WASM, JavaScript VMs and sandboxes. Engine features are C++ with no JS wrappers.
+How they get built is in [docs/DESIGN.md](docs/DESIGN.md). What the engine records is in [docs/RECORDING.md](docs/RECORDING.md).
+How VMs are traced and decompiled is in [docs/TRACER.md](docs/TRACER.md).
+
+This file is the only place where status is kept. After editing it, run `node tools/progress.js` to redraw `progress.html`.
+
+Every idea we discuss is written here: as a feature, or under Decisions with the reason it was changed or left out.
+
+Each feature is one line: `- [state] Name | milestone | size | language | detail`
+
+- State: `x` works and is tested, `~` started, blank is to do, `?` needs a decision from the user.
+- Size: 1 (small) to 8 (very large). It is a rough guess at effort and sets the block size on the page.
+- Language: main one first. `C++` and `Torque` (V8's own language for built-in functions) run inside the browser engine.
+  `JavaScript`, `TypeScript` and `Rust` run outside the page, in the tools and panels, never as page wrappers.
+  `Setup` means build configuration, not code.
+
+## Milestones
+
+- M1 | Clean base | Unmodified Brave builds here, runs, and passes the capture tests.
+- M2 | Invisible recording | Everything is recorded while browsing, and the detection page sees no difference from the clean build.
+- M3 | Exact replay | Two replays of one recording send identical payloads.
+- M4 | VM tracing | The opcode table of our own test VM is rebuilt correctly. The VM shuffles its opcodes, rewrites its bytecode, hides its fetch and runs partly in a worker.
+- M5 | Taint and provenance | Any byte of a test payload can be followed back to where it came from.
+- M6 | Identity analysis | A recording's identity is checked for contradictions, and a changed profile gives the same answers in every realm of a replay.
+- M7 | Other platforms | The same tests pass on macOS and Linux.
+- M8 | Proven on a hard VM | A recorded BotGuard-class VM is explained offline, and predictions written down first hold on changed inputs.
+
+## Base
+
+- [x] Windows toolchain | M1 | 2 | Setup | Visual Studio 2026, Windows SDK 28000, private Node and pnpm
+- [x] Brave and Chromium source | M1 | 2 | Setup | Brave 1.101.67 on Chromium 159, branch c1
+- [x] First clean build | M1 | 3 | Setup | Unmodified Brave 1.101.67, compiled on this PC and working
+- [~] Test VM with known answers | M4 | 3 | JavaScript | Shuffled opcodes, locked code, hidden fetch and a worker stage; browser run still to be tested
+- [x] Clean baseline copy | M1 | 1 | Setup | Runs from its own folder and is never overwritten; a second copy holds our last tested build
+- [x] Capture tests on our build | M1 | 1 | JavaScript | All capture, harness and live-view tests pass on the browser we compiled
+- [~] Integrity gate | M2 | 5 | C++, JavaScript | A first check finds the same objects, names and errors with and without recording; timing, workers and the full list of checks are missing
+- [x] Rebuild time measured | M1 | 1 | Setup | 72 to 81 seconds after changing a few page-engine files; a widely used header can mean thousands of files
+- [ ] Brave update routine | M2 | 3 | Setup | Moves our changes to a new Brave version; upkeep is one of the largest running costs
+
+## Observation
+
+- [x] Network bodies in capture runs | M1 | 3 | JavaScript | Requests, responses, wire headers and redirects, decoded
+- [x] Scripts in capture runs | M1 | 3 | JavaScript | Files, eval, Function, Blob, worker and WASM
+- [~] WebSocket frames | M1 | 1 | JavaScript | Written, not tested yet
+- [x] Searchable store on disk | M1 | 3 | JavaScript | SQLite plus bodies named by SHA-256
+- [x] Shared-memory telemetry | M2 | 5 | C++ | Out-of-band ring from each page process to the browser process; keeps its records even when the page process is killed
+- [~] Native recorder | M2 | 4 | C++ | Runs in our browser and feeds the live view; API calls and script cookies are in, network and script sources to come
+- [~] Recording format | M2 | 3 | C++, JavaScript | In use by the browser, and readable while it is still being written; network records have no kinds yet
+- [~] Realm and worker tags | M2 | 3 | C++ | Every record says which process, thread, frame or worker it came from; one shared order across threads needs message records
+- [x] Cookie writes with stacks | M2 | 3 | C++ | document.cookie and CookieStore: exact value, calling lines and frame, tested in the real browser
+- [ ] Cookie stored or refused | M2 | 2 | C++ | A second hook in the network service, because Blink only knows that it sent the cookie
+- [x] API reads with values | M2 | 5 | C++ | Every browser API call in pages, iframes and workers, with arguments, result and calling line; one hook in V8, 70 to 140 ns per call
+- [ ] Answers that arrive later | M2 | 3 | C++ | Battery, detailed browser version and permissions answer through a promise; the recorder sees the question but not yet the answer
+- [ ] Service workers under their site | M2 | 1 | JavaScript | Their reads are recorded but listed as "unknown page", because they belong to a site and not to one page
+- [ ] Reads that are not browser APIs | M2 | 3 | C++ | Date, Intl, Math and error stacks live inside V8 and also reveal the machine; they need their own hook
+- [ ] Extension scripts kept apart | M2 | 2 | C++ | Brave and extensions run code inside pages; their calls must not be blamed on the site
+- [ ] Function names in stacks | M2 | 2 | C++ | The recorder gives file, line and column; names follow once script sources are recorded
+- [~] Sensor-collection map | M2 | 3 | C++ | Reads of mouse, touch, scroll and key events are recorded by the API hook; the map of what is sampled and how often is not built
+- [ ] Native network recording | M2 | 4 | C++ | Bodies taken in the network service
+- [ ] Native script recording | M2 | 4 | C++ | Every source V8 compiles, WASM included
+- [ ] Always-on recording | M2 | 2 | C++ | Normal browsing is recorded without starting a capture
+- [ ] Capture without CDP | M2 | 3 | C++ | Removes the debugging interface pages may detect
+
+## Time travel
+
+- [x] Offline replay | M1 | 3 | JavaScript | A recorded page runs again with the server gone
+- [x] Fixed Math.random | M1 | 1 | JavaScript | The same sequence in every replay
+- [~] Frozen clock | M3 | 4 | C++, Torque | Date replays exactly in the test program without changing V8; performance.now and timers need Blink
+- [~] Recorded crypto randomness | M3 | 2 | C++, Torque | Math.random replays exactly from its seed; crypto.getRandomValues needs Blink
+- [ ] Event and worker order | M3 | 7 | C++ | Blink tasks, V8 microtasks, worker messages and input arrive in the recorded order
+- [ ] Repeatable canvas, WebGL and audio | M3 | 4 | C++ | Replay returns the recorded readbacks
+- [ ] Fast-forward replay | M3 | 2 | C++ | Waits are skipped with every clock kept consistent
+- [ ] What-if replay | M3 | 4 | C++, JavaScript | Change one value in a recording and see which outputs change
+- [ ] Checkpoints | M3 | 4 | C++ | Makes stepping backward fast
+- [ ] Breakpoint in the past | M3 | 4 | C++ | Reruns to an earlier point and stops there
+- [ ] Timeline scrubber | M3 | 3 | TypeScript | Panel for moving through a recording
+
+## Live view and search
+
+- [~] Live activity map | M2 | 4 | C++, TypeScript | Reads now show the real value and calling line from our C++ recorder; what runs and why still comes from Chromium's trace
+- [~] Cause chain | M2 | 6 | C++, TypeScript | Works live through timers, events, messages and workers; promises, cookies and async replies still show as gaps until Blink records them
+- [~] Code map with coverage | M4 | 4 | C++, Rust | The hook reports how much of each function ran and which never did; no VM bytecode or screen yet
+- [ ] Forced paths | M4 | 6 | C++ | Takes the branch that never ran, in replay only; results are marked forced and never count as evidence
+- [ ] Search across code and execution | M4 | 4 | Rust, TypeScript | Every place that touched a value, or every function that read an API
+- [ ] Ask the recording | M3 | 4 | Rust, JavaScript | Questions such as what first wrote this byte, or which code read the canvas
+- [ ] Probe map | M5 | 4 | C++, JavaScript | Everything a page checks about the browser, where it checks, and whether the answer changes the output
+- [ ] Trace diff | M4 | 4 | Rust | Lines up two runs and jumps to where they first differ
+- [ ] Path finder | M8 | 7 | C++, Rust | Works out which input reaches a branch that never ran; research-level
+
+## VM tracing
+
+- [~] V8 interpreter hook | M4 | 6 | C++, Torque | Works in a test program on the real V8 and gives the same results as untraced runs; not in the browser yet
+- [~] VM or not check | M4 | 4 | Rust, JavaScript | Says vm, possible, parser, state machine or plain list, with reasons. No false alarm in 34 ordinary programs, none of 11 VMs missed; test program only, not in the browser
+- [ ] VM suspects while browsing | M2 | 3 | C++, JavaScript | Cheap live signs, such as a small function that runs very often or a large block of numbers, choose which scripts the replay should trace
+- [ ] Programs hidden in strings | M4 | 3 | C++ | The hook must also record characters read from text; today such a VM is only called possible
+- [ ] What the VM is for | M5 | 3 | JavaScript | Tells a protection VM from an emulator or a game script by what it reads from the browser and whether its output is sent
+- [ ] Manual dispatcher tag | M4 | 2 | C++ | Mark any code region as the dispatcher or opcode fetch; always overrides the finder
+- [~] Dispatch loop finder | M4 | 4 | Rust | Prototype finds function tables and switches in real V8 traces; still in JavaScript
+- [~] Guest opcode mapping | M4 | 5 | C++ | Prototype matches the test VM step for step. Turns V8's own interpreter steps into the page VM's pc, opcode and operands
+- [~] Live opcode trace | M4 | 6 | C++ | Address, opcode, operands, reads and writes of the test VM; shown nowhere yet
+- [~] Opcode table from watching | M4 | 7 | Rust | Prototype explains the simple opcodes of the test VM. Works out what each opcode does
+- [~] Differential opcode oracle | M4 | 7 | C++, JavaScript | Works on the test VM in the real V8: changes what a handler reads, keeps the explanations that hold; no checkpoints or web pages yet
+- [ ] Model-proposed opcode labels | M4 | 3 | JavaScript | A model suggests meanings; only those that pass the oracle are kept
+- [ ] Lifted VM model | M4 | 8 | Rust | Handlers rebuilt from traces as runnable code and checked against the original
+- [ ] VM decompiler | M4 | 8 | Rust | Turns the VM's bytecode into readable code automatically; unexplained parts are shown raw and marked, and your corrections stay
+- [ ] VM disassembler and flow graph | M4 | 4 | Rust | The VM's own instructions and branches, showing which ran and which never did
+- [ ] VM score | M4 | 2 | Rust | Share of opcodes, and of executed steps, that are explained and passed their tests
+- [ ] Nested VM tracing | M4 | 5 | Rust | Spots a handler that is itself an interpreter and traces inside it
+- [ ] VM alignment across loads | M4 | 7 | Rust | Separates real changes from re-encoding and carries names and notes over
+- [ ] Pipeline regression check | M4 | 3 | JavaScript | Reruns every step on saved and new captures and reports what broke
+- [ ] Cross-realm trace | M4 | 5 | C++ | One trace across iframes and workers, each step tagged with its realm
+- [~] Dump on first run of fresh code | M4 | 4 | C++ | The moment is detected in the test VM; saving the code is not written
+- [ ] Opcode naming | M4 | 2 | Rust | A name you give appears everywhere
+- [ ] WASM trace | M4 | 5 | C++ | The same stream for WebAssembly
+- [ ] Tracer panel | M4 | 4 | TypeScript | Live view inside the browser
+
+## Deobfuscation
+
+- [ ] String decoder resolving | M4 | 4 | Rust | Shows decoded strings in place
+- [ ] Opaque constant folding | M4 | 3 | Rust | Replaces disguised constants with their values
+- [ ] Control-flow unflattening | M4 | 7 | Rust | Restores the original order of the code
+- [ ] Synced source view | M4 | 4 | TypeScript | Readable code beside the original, following execution
+- [ ] Slice to source | M5 | 6 | Rust | Only the code that produced one output field, as a small script checked against the recording
+- [ ] Names that survive a new version | M4 | 5 | Rust | Recognises ordinary functions by what they do, so names and notes carry over when a site ships new code
+- [ ] Export to Ghidra | M4 | 3 | JavaScript | Hands WASM modules and downloaded programs to Ghidra
+
+## Taint and provenance
+
+- [ ] Byte labels in V8 | M5 | 8 | C++, Torque | Labels follow values through XOR, concat and arithmetic
+- [ ] Rules for native calls | M5 | 6 | C++, Torque | WebCrypto, TextEncoder, typed arrays and canvas
+- [ ] Cross-realm taint | M5 | 5 | C++ | Labels survive postMessage, structured clone and shared memory
+- [ ] Payload field origin | M5 | 3 | TypeScript | Click a field to see where it came from
+- [ ] Dependency sweep | M5 | 5 | C++, JavaScript | Changes each input in offline replay and maps which output fields move
+- [ ] Payload explanation check | M5 | 3 | Rust | Rebuilds a recorded payload from its own recording and compares every byte
+- [ ] Provenance on hover | M5 | 4 | TypeScript | The full chain of operations behind a value
+
+## Capture and diff
+
+- [x] Labelled repeat captures | M1 | 1 | JavaScript | capture(site, 20)
+- [x] Diff with a noise floor | M1 | 3 | JavaScript | Constant, machine-specific or signal
+- [x] Nested payload fields | M1 | 1 | JavaScript | Looks inside JSON and base64
+- [ ] One-click challenge bundle | M2 | 3 | C++, JavaScript | Loader, sub-requests, headers and cookies as one replayable file
+- [ ] Key-matched bundles | M2 | 4 | C++, JavaScript | Pins the per-session key material with the capture, and flags a bundle that lacks any of it
+- [ ] Decoded program in the bundle | M4 | 2 | Rust | Proves the bundle decodes back to the bytecode that ran
+- [ ] Diff panel | M2 | 3 | TypeScript | Green, yellow and red inside the browser
+
+## Identity
+
+- [ ] Profile file and coherence checker | M6 | 4 | C++ | Lists every identity value a page read and flags contradictions between them
+- [ ] Network identity report | M6 | 3 | C++ | Records JA3/JA4, HTTP/2 and client hints and compares them with the page's view
+- [ ] Screen, timezone and language in replay | M6 | 3 | C++ | Matching in pages, iframes and workers
+- [ ] Canvas, WebGL, audio and fonts in replay | M6 | 4 | C++ | Readbacks recorded on another real machine can be swapped in
+- [ ] Real-machine profiles for replay | M6 | 2 | JavaScript | Taken from recordings made on machines you use
+- [ ] Proxy and identity per tab | M6 | 5 | C++ | Separate storage and network for each tab
+- [ ] Swap identity in replay | M6 | 2 | C++ | Shows whether a field depends on it
+- [ ] Sensor weight test | M6 | 3 | C++, JavaScript | Changes one field of a recorded session at a time to see what a detector weighs; only on detectors you run or may test
+
+## Harness
+
+- [x] RE commands | M1 | 3 | JavaScript | capture, diff, replay, search and show
+- [x] Interactive console | M1 | 1 | JavaScript | The commands as functions
+- [x] Notebook per target | M1 | 2 | JavaScript | Findings linked to the evidence behind them
+- [x] Model access | M1 | 2 | JavaScript | Optional MCP adapter over the same commands
+- [ ] trace command | M4 | 1 | JavaScript | trace(vm)
+- [ ] taint command | M5 | 1 | JavaScript | taint(byte)
+- [?] escalate command | M4 | 1 | JavaScript | Proposed: record deeper in steps, from network to scripts to VM trace
+- [ ] Browser home panel | M2 | 3 | TypeScript | Recordings, requests and scripts
+- [ ] Notebook panel | M2 | 2 | TypeScript | Notes beside the page being studied
+
+## Platforms
+
+- [ ] Linux build | M7 | 4 | Setup | Same source, separate toolchain
+- [ ] macOS build | M7 | 5 | Setup | Needs a Mac to build and sign
+
+## Agents and deep work
+
+- [x] Live view saved in recordings | M2 | 3 | JavaScript | Every live session is stored and can be read back, with the exact recorder file beside it
+- [x] Reopen a saved session | M2 | 1 | JavaScript | The same screen for a past session, with the event number to give to an agent or cite in a note
+- [~] Shared data model | M2 | 3 | JavaScript | Events now have one ID that notes and commands share; targets, places and code are still separate
+- [ ] Evidence labels | M2 | 2 | JavaScript | Every item says whether it was seen live, found in replay, forced, or suggested by a model
+- [x] overview command | M2 | 1 | JavaScript | A short summary, page by page, so an agent never starts from thousands of raw events
+- [x] events command | M2 | 1 | JavaScript | What ran, was read, sent or stored, filtered by page, kind or any text in the event
+- [x] why command | M2 | 2 | JavaScript | The chain of causes behind any event, with unknown links marked
+- [x] value command | M2 | 1 | JavaScript | The exact value a script got or gave, such as a whole canvas image; events show only its beginning
+- [x] Search in live sessions | M2 | 1 | JavaScript | search also finds text in watched events, but only in the first 200 characters of long values
+- [ ] Compare two watched sessions | M4 | 3 | JavaScript | What one site reads, sends and stores that another does not, or the same site on two days
+- [ ] Agent watches while you browse | M4 | 3 | JavaScript | An agent can read a session that is still running and ask only for what is new
+- [ ] code command | M4 | 2 | JavaScript | Which functions ran, which never did, and the readable source of one of them
+- [ ] vm command | M4 | 2 | JavaScript | Opcode table, disassembly and test results of a VM in a recording
+- [ ] test command | M4 | 3 | JavaScript | Change an input in replay, state the expected result first, and get pass or fail
+- [ ] Checked claims | M4 | 4 | JavaScript | An agent's finding enters the notebook as a fact only after a replay test; until then it is marked as a suggestion
+- [ ] Shared session with an agent | M4 | 4 | TypeScript, JavaScript | You and the agent look at the same recording, and you see each step it takes
+- [ ] Secrets hidden in bodies and URLs | M2 | 3 | JavaScript | Today only cookie and login headers are hidden from an agent
+
+## C1 interface
+
+- [ ] Final design | M2 | 4 | TypeScript | One look for the live view, VM tools, code map, diff, search and notebook; today's live screen is a test version
+- [ ] Live panel beside the page | M2 | 3 | TypeScript | Docked in the browser, no command and no second window
+- [ ] Full-size research page | M2 | 4 | TypeScript | The same data with room for deep work
+- [ ] Activity tree | M2 | 3 | TypeScript | Process, page, iframe or worker, script and function as a tree instead of lists
+- [ ] Event timeline | M2 | 3 | TypeScript | Everything a page did, in order, on one time axis
+- [ ] Code beside each event | M2 | 3 | TypeScript | From "this function read the canvas" straight to that function
+
+## Proof
+
+- [ ] Hard test VM | M4 | 4 | JavaScript | Merged opcodes, junk code and a VM inside a VM, to find where our approach breaks
+- [ ] Other people's obfuscators | M8 | 4 | JavaScript | Programs we wrote, protected by tools we did not design
+- [ ] Blind test VM | M8 | 2 | JavaScript | Built or picked by you, with no hints given
+- [ ] Recorded real VM | M8 | 8 | C++, Rust | A BotGuard-class VM explained offline from a saved recording
+- [ ] Next version of the same VM | M8 | 4 | Rust | Shows how much of the work survives an update
+- [ ] Public benchmark | M8 | 3 | JavaScript | Test VMs from easy to hard with known answers, so others can measure C1 and other tools
+- [ ] Shareable recordings | M8 | 3 | JavaScript | Private data removed, so other people can check a finding themselves
+
+## Decisions
+
+Ideas that pulled in different directions, and what came of them. Every idea discussed ends up here or as a feature above.
+Each is one line: `- [state] Topic | the contradiction | the outcome`. State: `x` settled, `?` still open.
+
+- [?] Meaning of escalate | It was on the original list without a description | Proposed: record deeper in steps, from network to scripts to VM trace. Waiting for your answer
+- [?] What an agent may read | Agents need request bodies to explain payloads, but a model may send what it reads to its provider | Cookie and login headers are hidden today; hiding secrets in bodies and URLs is planned, and the default is still open
+- [?] Hardest VM tricks | A test VM built from our own guesses may miss what hurts in practice | Merged opcodes, junk code and nesting come first; tricks from your own cases should replace our guesses
+- [x] Not every script is a VM | The VM tools assumed there was one, but parsers, decompressors and game boards look similar | Judged by behaviour, not looks: the program stays the same when the input changes, follows a steady path with a few branches, runs different code per number and passes values between them
+- [x] Say VM early or be sure | One run is quick, but a data decoder then looks like a VM | One run never says more than possible; a second replay with another input is needed
+- [x] Check every script or only some | Tracing every script in depth is slow, but skipping one could miss a VM | Cheap signs pick the suspects, the replay checks them, and scripts that were not checked are listed as not checked
+- [x] A VM is not always protection | A Game Boy emulator is a real VM but protects nothing | First is it a VM, then what it is for, as two separate answers
+- [x] See everything, stay unnoticed | Tracing every step slows the page, and a page can measure that | Cheap facts are recorded live; a replay follows behind and fills in VM steps and values
+- [x] Undetectable | It was asked for as a certainty, but no hook costs zero time | It is a goal tested against clean Brave on every build, never a promise
+- [x] No debugging interface, yet the live view uses it | Hard rule: C++ only. The live view had to start before Brave was built | The debugging interface and Chromium's trace are stand-ins; C++ hooks replace both
+- [x] Frozen clock | Exact replay needs time to stand still, but a frozen clock on a live page gives us away | Live pages get real time, which is recorded; only the replay returns recorded time
+- [x] Wait for Brave or build now | Engine code cannot run in a page before the build, but waiting wasted time | Everything that can be tested outside the browser is built now; edits to Brave start once the clean copy is saved
+- [x] Our own engine or REB's | Porting would save work; our own code can fit our goal better | Our own. REB is for ideas and pitfalls only
+- [x] Our own cause chain or Brave's PageGraph | PageGraph already exists but records only selected APIs | Our own
+- [x] Replay is a small part | It is a small share of the features, but the oracle, what-if, sweep and past breakpoints all need it | Built early and kept narrow: VM-style scripts first, ordinary pages after
+- [x] Automatic or by hand | Full automation was the wish; hard VMs have parts no tool can settle | The Ghidra and JADX standard: a useful automatic first version, with your corrections kept
+- [x] Proven or tested | Proven sounds stronger, but an untested case can always differ | Results say passed N cases, refuted or untested
+- [x] A model that guesses | Models label opcodes quickly and are sometimes confidently wrong | The model suggests, the engine tests, and only what passes is kept
+- [x] Learn handlers from inputs and outputs | Pairs alone fit too many explanations | Handlers are derived from the traced operations; the pairs are used to test them
+- [x] Change every input byte | Each change needs its own replay, and after a hash every output byte moves | Groups are changed first and then split; values are compared before the hash
+- [x] Taint inside V8's values | Changing how V8 stores values would break its compiler and memory layout | Labels are kept beside the values
+- [x] Code that never ran | Forcing a branch shows it, but may reach a state that could never happen | Allowed in replay only, marked as forced and never used as evidence
+- [x] Our own test VM as proof | We know its answers, but we also wrote the tool | It only shows the basics; other people's obfuscators, a blind test and a real recorded VM must follow
+- [x] Shields on or off | Shields changes canvas results on every run, but switching it off is not normal browsing | On in the live view, off in captures; runs with different settings must not be compared
+- [x] Compare with Chrome or Brave | The goal was to look like Chrome, but pages can already tell Brave and Chrome apart | The integrity gate compares with clean Brave
+- [x] Test screen or official screen | The live view works, but it is lists in a separate window | A test version; the data groups and the "why" view carry over to the official design
+- [x] When a feature counts as done | Many parts work on their own | Only when the whole feature works; parts count as started
+- [x] Changed identity on live sites | On the original list, but together with the solver ideas it becomes a tool for passing as someone else | Identity changes in replay only; live visits use this PC's real identity, and a proxy per tab stays
+- [x] Synthetic human input and made-up interaction time | Listed under behaviour; it shows a detector nothing about its own code | Not built. The sensor map and sensor weight test cover the analysis side
+- [x] Fresh payloads for a chosen identity | Rebuilding a payload proves we understand it; generating new ones makes a bypass tool | Only a recorded payload is rebuilt, from its own recording, and compared byte for byte
+- [x] Self-repairing loop against a live site | A regression check is useful; an unattended solver is not analysis | The check runs on saved captures or ones you make, and reports what broke in the analysis
+- [x] One V8 hook or thousands of generated files | Brave's PageGraph puts a probe in every generated API binding, which rebuilds thousands of files and is easy to break on updates | One hook in V8 that every API call passes through, page, iframe and worker alike
+- [x] Record every API call or stay fast | Pages make millions of calls; writing each one would slow them enough to be noticed | Calls that reveal the visitor are kept per calling line and result; all others are counted and written the 1st, 2nd, 4th, 8th time
+- [x] Exact counts or few records | A loop of a million calls should not make a million records, but a count must not be wrong either | The recording says "at least" and doubles; it never states a number it did not see
+- [x] The build we work on or a stable one | Tests and tools could start a browser that is half rebuilt | Tools use a copy of the last build that passed the tests
+- [x] Tidy header list or fast rebuilds | Listing one new header in V8's public list marked 10,820 files for rebuilding | Our V8 code stays out of public headers; only the files that need it include it
+- [x] Values on the live screen | Values make the reads meaningful, but cookies and stored data can hold logins | Shown for everything except cookies and storage, whose values stay in the recording file
+- [x] Same label for captures and watched sessions | Both are named after the site, so a comparison by name mixed in sessions that hold no request details | Labels in diff mean captures only; asking for a watched session by number says why it cannot be compared
+- [?] Short events or whole values | An agent needs short lines to read a page quickly, but text beyond the first 200 characters cannot be searched | Whole values are one command away; searching inside them would mean reading the full recording each time

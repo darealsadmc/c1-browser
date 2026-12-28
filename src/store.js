@@ -1,0 +1,74 @@
+import { DatabaseSync } from 'node:sqlite';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const SCHEMA = `
+PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;
+CREATE TABLE IF NOT EXISTS instances(id INTEGER PRIMARY KEY, label TEXT, url TEXT, started TEXT, ended TEXT, browser TEXT, config TEXT, cookies TEXT);
+CREATE TABLE IF NOT EXISTS requests(id INTEGER PRIMARY KEY, instance INTEGER REFERENCES instances(id), target TEXT, url TEXT, method TEXT, type TEXT,
+  req_headers TEXT, req_body TEXT, initiator TEXT, status INTEGER, resp_headers TEXT, resp_body TEXT, mime TEXT, error TEXT);
+CREATE TABLE IF NOT EXISTS scripts(id INTEGER PRIMARY KEY, instance INTEGER REFERENCES instances(id), target TEXT, url TEXT, kind TEXT, hash TEXT, stack TEXT);
+CREATE TABLE IF NOT EXISTS frames(id INTEGER PRIMARY KEY, instance INTEGER REFERENCES instances(id), url TEXT, direction TEXT, opcode INTEGER, body TEXT);
+CREATE TABLE IF NOT EXISTS gaps(id INTEGER PRIMARY KEY, instance INTEGER REFERENCES instances(id), what TEXT, detail TEXT);
+CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, target TEXT, kind TEXT, text TEXT, refs TEXT, data TEXT, created TEXT, updated TEXT);
+CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, instance INTEGER REFERENCES instances(id), item INTEGER, data TEXT, UNIQUE(instance, item));
+CREATE INDEX IF NOT EXISTS req_inst ON requests(instance); CREATE INDEX IF NOT EXISTS scr_inst ON scripts(instance);`;
+
+// SQLite holds metadata; bodies are files named by SHA-256, so identical bytes are stored once.
+export class Store {
+  constructor(dir) {
+    this.dir = dir;
+    fs.mkdirSync(path.join(dir, 'blobs'), { recursive: true });
+    this.db = new DatabaseSync(path.join(dir, 'c1.sqlite'));
+    this.db.exec(SCHEMA);
+  }
+  insert(table, row) {
+    const k = Object.keys(row);
+    return Number(this.db.prepare(`INSERT INTO ${table}(${k}) VALUES(${k.map(() => '?')})`).run(...k.map(x => row[x] ?? null)).lastInsertRowid);
+  }
+  update(table, id, row) {
+    const k = Object.keys(row);
+    this.db.prepare(`UPDATE ${table} SET ${k.map(x => `${x}=?`)} WHERE id=?`).run(...k.map(x => row[x] ?? null), id);
+  }
+  // Items of a live session change while they are being watched (a request gets its answer), so each is written again as a whole.
+  saveEvents(instance, items) {
+    const put = this.db.prepare('INSERT INTO events(instance,item,data) VALUES(?,?,?) ON CONFLICT(instance,item) DO UPDATE SET data=excluded.data');
+    this.db.exec('BEGIN');
+    try { for (const i of items) put.run(instance, i.id, JSON.stringify(i)); this.db.exec('COMMIT'); } catch (e) { this.db.exec('ROLLBACK'); throw e; }
+  }
+  all(sql, ...args) { return this.db.prepare(sql).all(...args); }
+  #file(hash) { return path.join(this.dir, 'blobs', hash.slice(0, 2), hash); }
+  put(buf) {
+    const hash = createHash('sha256').update(buf).digest('hex'), file = this.#file(hash);
+    if (!fs.existsSync(file)) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, buf); }
+    return hash;
+  }
+  get(hash) { return hash ? fs.readFileSync(this.#file(hash)) : Buffer.alloc(0); }
+  instance(id) {
+    const row = this.db.prepare('SELECT * FROM instances WHERE id=?').get(id);
+    if (!row) throw new Error(`No instance ${id}`);
+    return row;
+  }
+  search(text) {
+    const seen = new Map(), has = h => {
+      if (!h) return false;
+      if (!seen.has(h)) seen.set(h, this.get(h).includes(text));
+      return seen.get(h);
+    };
+    const hits = [];
+    for (const r of this.all('SELECT * FROM requests'))
+      for (const f of ['url', 'req_headers', 'resp_headers', 'req_body', 'resp_body'])
+        if (f.endsWith('_body') ? has(r[f]) : r[f]?.includes(text)) hits.push({ instance: r.instance, in: f, id: r.id, url: r.url });
+    for (const s of this.all('SELECT * FROM scripts')) if (has(s.hash)) hits.push({ instance: s.instance, in: `script:${s.kind}`, id: s.id, url: s.url });
+    for (const w of this.all('SELECT * FROM frames')) if (has(w.body)) hits.push({ instance: w.instance, in: `ws:${w.direction}`, id: w.id, url: w.url });
+    // Quotes and line breaks are escaped in the stored form, so look for the escaped text first and then in the values alone.
+    const within = v => typeof v === 'string' ? v.includes(text) : !!v && typeof v === 'object' && Object.values(v).some(within);
+    for (const e of this.all('SELECT * FROM events WHERE instr(data, ?)', JSON.stringify(text).slice(1, -1))) {
+      const { kind, group, page, ...x } = JSON.parse(e.data);
+      if (within(x)) hits.push({ instance: e.instance, in: `event:${kind}`, id: e.id, url: x.url ?? x.who?.url ?? '' });
+    }
+    return hits;
+  }
+  close() { this.db.close(); }
+}

@@ -1,0 +1,105 @@
+diff --git a/src/api/api-arguments-inl.h b/src/api/api-arguments-inl.h
+index bc44e0ae..0c4a35de 100644
+--- a/src/api/api-arguments-inl.h
++++ b/src/api/api-arguments-inl.h
+@@ -9,6 +9,7 @@
+ // Include the non-inl header before the rest of the headers.
+ 
+ #include "src/api/api-inl.h"
++#include "src/api/c1-api-hook.h"
+ #include "src/debug/debug.h"
+ #include "src/execution/vm-state-inl.h"
+ #include "src/logging/runtime-call-stats-scope.h"
+@@ -160,6 +161,7 @@ Tagged<JSAny> FunctionCallbackArguments::CallOrConstruct(
+   RCS_SCOPE(isolate, RuntimeCallCounterId::kFunctionCallback);
+   v8::FunctionCallback f =
+       reinterpret_cast<v8::FunctionCallback>(function->callback(isolate));
++  C1ApiCall c1_call(isolate, function);
+   if (isolate->should_check_side_effects() &&
+       !isolate->debug()->PerformSideEffectCheckForCallback(
+           handle(function, isolate))) {
+@@ -174,6 +176,7 @@ Tagged<JSAny> FunctionCallbackArguments::CallOrConstruct(
+                                                 : ExceptionContext::kOperation,
+                                    info);
+   f(*info);
++  c1_call.Done(*info);
+ 
+   Tagged<Object> result = *slot_at(T::kReturnValueIndex);
+   DCHECK(Is<JSAny>(result));
+diff --git a/src/api/api.cc b/src/api/api.cc
+index 63f61bcb..be13c7c0 100644
+--- a/src/api/api.cc
++++ b/src/api/api.cc
+@@ -37,6 +37,7 @@
+ #include "src/api/api-arguments.h"
+ #include "src/api/api-inl.h"
+ #include "src/api/api-natives.h"
++#include "src/api/c1-api-hook.h"
+ #include "src/base/bit-field.h"
+ #include "src/base/hashing.h"
+ #include "src/base/logging.h"
+@@ -12484,6 +12485,7 @@ inline void InvokeFunctionCallback(
+   Tagged<FunctionTemplateInfo> fti = GetTargetFunctionTemplateInfo(info);
+   v8::FunctionCallback callback =
+       reinterpret_cast<v8::FunctionCallback>(fti->callback(i_isolate));
++  C1ApiCall c1_call(i_isolate, fti);
+   switch (mode) {
+     case CallApiCallbackMode::kGeneric: {
+       if (V8_UNLIKELY(i_isolate->should_check_side_effects())) {
+@@ -12517,9 +12519,34 @@ inline void InvokeFunctionCallback(
+                                        : v8::ExceptionContext::kOperation,
+                                    &info);
+   callback(info);
++  c1_call.Done(info);
+ }
+ }  // namespace
+ 
++std::atomic<v8::c1::ApiHook> g_c1_api_hook{nullptr};
++
++void C1ApiCall::Keep(Isolate* isolate, Tagged<FunctionTemplateInfo> api) {
++  isolate_ = isolate;
++  api_ = handle(api, isolate);
++}
++
++void C1ApiCall::Tell(const v8::FunctionCallbackInfo<v8::Value>& info) {
++  Isolate* isolate = isolate_;
++  Tagged<FunctionTemplateInfo> fti = *api_;
++  auto text = [&](Tagged<Object> s) {
++    return IsString(s) ? Utils::ToLocal(direct_handle(Cast<String>(s), isolate))
++                       : v8::Local<v8::String>();
++  };
++  v8::c1::ApiCall call{reinterpret_cast<v8::Isolate*>(isolate), &info, 0,
++                       text(fti->interface_name()), text(fti->class_name()),
++                       isolate->has_exception()};
++  for (v8::Local<v8::String> s : {call.interface_name, call.name}) {
++    call.key = (call.key << 32) |
++               (s.IsEmpty() ? 0 : Utils::OpenDirectHandle(*s)->EnsureHash());
++  }
++  g_c1_api_hook.load(std::memory_order_relaxed)(call);
++}
++
+ void InvokeFunctionCallbackGeneric(
+     const v8::FunctionCallbackInfo<v8::Value>& info) {
+   InvokeFunctionCallback(info, CallApiCallbackMode::kGeneric);
+@@ -12800,3 +12827,21 @@ std::string SourceLocation::ToString() const {
+ #ifdef ENABLE_SLOW_DCHECKS
+ EXPORT_CONTEXTUAL_VARIABLE(i::StackAllocatedCheck)
+ #endif
++
++namespace v8::c1 {
++
++bool SetApiHook(Isolate* isolate, ApiHook hook) {
++  namespace i = v8::internal;
++  i::Isolate* i_isolate = reinterpret_cast<i::Isolate*>(isolate);
++  i::g_c1_api_hook.store(hook, std::memory_order_relaxed);
++  // Generated code takes the shared path when any execution mode bit is set. This one is ours; nothing else reads it.
++  constexpr uint8_t kRecordApi = 1 << 7;
++  static_assert(!(kRecordApi & (static_cast<uint8_t>(i::IsolateExecutionModeFlag::kIsProfiling) |
++                                static_cast<uint8_t>(i::IsolateExecutionModeFlag::kCheckSideEffects))));
++  reinterpret_cast<std::atomic<uint8_t>*>(i_isolate->isolate_root() + i::IsolateData::execution_mode_offset())->fetch_or(kRecordApi);
++  // Optimised code may otherwise leave the check out.
++  i_isolate->RequestInvalidateNoProfilingProtector();
++  return !i::v8_flags.turbo_fast_api_calls;
++}
++
++}  // namespace v8::c1

@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><!--refresh-->
+<title>C1 Browser progress</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d1117);--ink:light-dark(#10151c,#eef2f6);--soft:light-dark(#4d5866,#a3afbd);--line:light-dark(#d5dae0,#2b333d);
+--done:#1f8a3b;--started:#b45309;--todo:#1f5fd0;--decide:#a3246f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Segoe UI",system-ui,sans-serif}
+main{max-width:1280px;margin:auto;padding:28px max(16px,3vw) 56px}
+h1{font-size:clamp(30px,4.6vw,46px);line-height:1.08;margin:0 0 8px;font-weight:700}h2{font-size:24px;margin:44px 0 12px}h3{font-size:17px;margin:0 0 6px}
+p{margin:0 0 10px;max-width:70ch}.soft{color:var(--soft)}
+.keys{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 12px}
+.keys button{font:inherit;min-height:44px;padding:0 14px;border:2px solid var(--c);background:none;color:inherit;border-radius:4px;cursor:pointer}
+.keys button[aria-pressed=true]{background:var(--c);color:#fff}
+#map{position:relative}
+.area{position:absolute;overflow:hidden}.area>b{display:block;height:24px;font-size:14px;line-height:24px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cell{position:absolute;border:1px solid var(--bg);background:var(--c);color:#fff;font:13px/1.2 "Segoe UI",system-ui,sans-serif;text-align:left;padding:5px 6px;overflow:hidden;cursor:pointer;display:block;hyphens:none}
+.keys+.keys{margin-top:0}#langs button{--c:var(--soft)}#langs button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.cell small{font-size:.85em;opacity:.85;margin-top:2px}.cell small:not([hidden]){display:block}.cell.off{opacity:.18}.cell[aria-pressed=true]{outline:3px solid var(--ink);outline-offset:-3px;z-index:1}
+button:focus-visible{outline:3px solid var(--ink);outline-offset:-3px}
+#pick{min-height:86px;padding:14px 0;border-bottom:1px solid var(--line)}#pick b{font-size:19px}
+.bar{height:12px;background:var(--line);display:flex;overflow:hidden;border-radius:2px}.bar i{background:var(--c)}
+ol{list-style:none;margin:0;padding:0}ol li{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr);gap:4px 28px;padding:14px 0;border-top:1px solid var(--line)}
+.now{color:var(--started);font-weight:600}@media(prefers-color-scheme:dark){.now{color:#f0a04b}}
+@media(max-width:620px){#map{height:auto}.area{position:static!important;width:auto!important;height:auto!important;margin-bottom:14px}.cell{position:static;display:inline-block;width:auto!important;height:auto!important;min-height:44px;margin:0 3px 3px 0;font-size:14px}ol li{grid-template-columns:minmax(0,1fr)}}
+</style></head><body><main>
+<h1 id="title"></h1><p id="lead" class="soft"></p><div id="build"></div>
+<div class="keys" id="keys" role="group" aria-label="Show only"></div>
+<div class="keys" id="langs" role="group" aria-label="Show only this language"></div>
+<div id="map"></div><div id="pick" aria-live="polite"></div>
+<h2>Milestones</h2><ol id="stones"></ol>
+<h2>Contradictions and decisions</h2><p class="soft" id="settled"></p><ol id="decisions"></ol>
+</main>
+<script>{
+const D = /*data*/null, $ = id => document.getElementById(id);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
+const NAMES = { done: 'Works', started: 'Started', todo: 'To do', decide: 'Your decision' };
+const items = D.areas.flatMap(a => a.items), of = s => items.filter(i => i.state === s), sum = l => l.reduce((n, i) => n + i.size, 0);
+const age = Math.round((Date.now() - D.drawn) / 60000);
+const pct = Math.round(100 * sum(of('done')) / sum(items));
+$('title').textContent = `${of('done').length} of ${items.length} C1 Browser features work`;
+$('lead').textContent = `That is about ${pct}% of the estimated effort. Bigger blocks are bigger jobs. Drawn from PLAN.md ${age < 1 ? 'just now' : age < 90 ? `${age} min ago` : `${Math.round(age / 60)} hours ago`}.`;
+const bar = parts => { const b = el('div', '', 'bar'); for (const [n, c] of parts) { const i = el('i'); i.style.cssText = `width:${n}%;--c:var(--${c})`; b.append(i); } return b; };
+if (D.build) {
+  const p = 100 * D.build.done / D.build.total;
+  $('build').append(el('p', `Brave is compiling: ${D.build.done.toLocaleString('en')} of ${D.build.total.toLocaleString('en')} steps (${Math.floor(p)}%)`), bar([[p, 'started']]));
+}
+let only = null, lang = null, chosen = items.find(i => i.state === 'started') || items[0];
+function squarify(list, x, y, w, h) {
+  const out = [], rest = [...list].sort((a, b) => b.v - a.v), scale = w * h / rest.reduce((n, r) => n + r.v, 0);
+  let row = [];
+  const worst = (r, side) => { const s = r.reduce((n, q) => n + q.v * scale, 0); return Math.max(...r.map(q => Math.max(side * side * q.v * scale / (s * s), s * s / (side * side * q.v * scale)))); };
+  const flush = () => {
+    const s = row.reduce((n, q) => n + q.v * scale, 0), t = s / Math.min(w, h); let o = 0;
+    for (const q of row) { const l = q.v * scale / t; out.push(w >= h ? { q, x, y: y + o, w: t, h: l } : { q, x: x + o, y, w: l, h: t }); o += l; }
+    if (w >= h) { x += t; w -= t; } else { y += t; h -= t; }
+    row = [];
+  };
+  while (rest.length) { const side = Math.min(w, h); if (!row.length || worst([...row, rest[0]], side) <= worst(row, side)) row.push(rest.shift()); else flush(); }
+  if (row.length) flush();
+  return out;
+}
+const at = (e, r) => { e.style.left = `${r.x}px`; e.style.top = `${r.y}px`; e.style.width = `${r.w}px`; e.style.height = `${r.h}px`; };
+function draw() {
+  // The map grows with the plan, so blocks stay readable as ideas are added.
+  const map = $('map'), W = map.clientWidth, H = Math.max(620, Math.round(4600 * sum(items) / W)); map.replaceChildren(); map.style.height = innerWidth > 620 ? `${H}px` : '';
+  for (const r of squarify(D.areas.map(a => ({ a, v: sum(a.items) })), 0, 0, W, H)) {
+    const box = el('div', '', 'area'), a = r.q.a; at(box, { ...r, w: r.w - 6, h: r.h - 6 });
+    box.append(el('b', `${a.name} ${a.items.filter(i => i.state === 'done').length}/${a.items.length}`));
+    for (const c of squarify(a.items.map(i => ({ i, v: i.size })), 0, 24, r.w - 6, r.h - 30)) {
+      const b = el('button', c.q.i.name, 'cell'); at(b, c); b.title = c.q.i.name; b.style.setProperty('--c', `var(--${c.q.i.state})`);
+      b.append(el('small', c.q.i.languages.join(' + ')));
+      if ((only && only !== c.q.i.state) || (lang && !c.q.i.languages.includes(lang))) b.classList.add('off');
+      b.setAttribute('aria-pressed', c.q.i === chosen); b.setAttribute('aria-label', `${c.q.i.name}, ${NAMES[c.q.i.state]}, ${c.q.i.languages.join(' and ')}`);
+      b.onclick = () => { chosen = c.q.i; for (const o of map.querySelectorAll('.cell')) o.setAttribute('aria-pressed', o === b); show(); };
+      box.append(b);
+    }
+    map.append(box);
+    // Shrink a label until its longest word fits; the full name is also shown below the map.
+    for (const b of box.querySelectorAll('.cell')) for (let f = 13; f > 9 && (b.scrollWidth > b.clientWidth || b.scrollHeight > b.clientHeight); f--) { b.style.fontSize = `${f - 1}px`; b.style.padding = '3px 4px'; if (f === 10) b.querySelector('small').hidden = true; }
+  }
+}
+function show() {
+  const m = D.milestones.find(x => x.id === chosen.milestone);
+  $('pick').replaceChildren(el('b', chosen.name), el('p', chosen.detail), el('span', `${NAMES[chosen.state]}. ${chosen.languages[0] === 'Setup' ? 'Build setup, no code' : 'Written in ' + chosen.languages.join(' and ')}. Milestone: ${m.name}. Size ${chosen.size} of 8.`, 'soft'));
+}
+for (const s of Object.keys(NAMES)) {
+  const b = el('button', `${NAMES[s]} ${of(s).length}`); b.id = `key-${s}`; b.style.setProperty('--c', `var(--${s})`); b.setAttribute('aria-pressed', false);
+  b.onclick = () => { only = only === s ? null : s; for (const o of $('keys').children) o.setAttribute('aria-pressed', o.id === `key-${only}`); draw(); };
+  $('keys').append(b);
+}
+for (const l of D.languages) {
+  const mine = items.filter(i => i.languages.includes(l)), b = el('button', `${l} ${mine.length}`); b.dataset.l = l; b.setAttribute('aria-pressed', false);
+  b.onclick = () => { lang = lang === l ? null : l; for (const o of $('langs').children) o.setAttribute('aria-pressed', o.dataset.l === lang); draw(); };
+  $('langs').append(b);
+}
+const current = D.milestones.find(m => items.some(i => i.milestone === m.id && i.state !== 'done'));
+for (const m of D.milestones) {
+  const mine = items.filter(i => i.milestone === m.id), size = sum(mine), done = mine.filter(i => i.state === 'done'), li = el('li'), l = el('div'), r = el('div');
+  l.append(el('h3', m.name), el('span', `${done.length} of ${mine.length} work`, 'soft')); if (m === current) l.append(el('div', 'Working on this now', 'now'));
+  r.append(el('p', `Finished when: ${m.gate}`), bar([[100 * sum(done) / size, 'done'], [100 * sum(mine.filter(i => i.state === 'started')) / size, 'started']]));
+  li.append(l, r); $('stones').append(li);
+}
+const unsettled = D.decisions.filter(d => d.open);
+$('settled').textContent = `Where ideas pulled in different directions, and what came of it. ${unsettled.length} still open, ${D.decisions.length - unsettled.length} settled.`;
+for (const d of [...unsettled, ...D.decisions.filter(d => !d.open)]) {
+  const li = el('li'), l = el('div'), r = el('div');
+  l.append(el('h3', d.topic), el('span', d.open ? 'Still open' : 'Settled', d.open ? 'now' : 'soft')); r.append(el('p', d.pull, 'soft'), el('p', d.outcome));
+  li.append(l, r); $('decisions').append(li);
+}
+show(); draw();
+let last = $('map').clientWidth;
+addEventListener('resize', () => { if ($('map').clientWidth !== last) { last = $('map').clientWidth; draw(); } });
+}</script></body></html>

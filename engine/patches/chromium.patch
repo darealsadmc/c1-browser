@@ -1,0 +1,68 @@
+diff --git a/third_party/blink/renderer/bindings/core/v8/v8_initializer.cc b/third_party/blink/renderer/bindings/core/v8/v8_initializer.cc
+index a112ce527f..c17e227d11 100644
+--- a/third_party/blink/renderer/bindings/core/v8/v8_initializer.cc
++++ b/third_party/blink/renderer/bindings/core/v8/v8_initializer.cc
+@@ -24,6 +24,7 @@
+  */
+ 
+ #include "third_party/blink/renderer/bindings/core/v8/v8_initializer.h"
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
+ 
+ #include <algorithm>
+ #include <limits>
+@@ -843,6 +844,7 @@ int64_t CoarseTemporalHostSystemUTCEpochNanosecondsCallback(
+ 
+ // static
+ void V8Initializer::InitializeV8Common(v8::Isolate* isolate) {
++  C1StartApiRecording(isolate);
+   // Set up garbage collection before setting up anything else as V8 may trigger
+   // GCs during Blink setup.
+   ThreadState::Current()->AttachToIsolate(isolate, &EmitDevToolsEvent);
+diff --git a/third_party/blink/renderer/core/loader/cookie_jar.cc b/third_party/blink/renderer/core/loader/cookie_jar.cc
+index 05b8b76ed0..d7f0c794a8 100644
+--- a/third_party/blink/renderer/core/loader/cookie_jar.cc
++++ b/third_party/blink/renderer/core/loader/cookie_jar.cc
+@@ -79,6 +79,7 @@ void CookieJar::Trace(Visitor* visitor) const {
+ bool CookieJar::SetCookie(const String& value) {
+   TRACE_EVENT("blink", "CookieJar::SetCookie");
+   KURL cookie_url = document_->CookieURL();
++  C1RecordDocumentCookie(document_->GetExecutionContext(), value, !cookie_url.IsEmpty());
+   if (cookie_url.IsEmpty()) {
+     return false;
+   }
+diff --git a/third_party/blink/renderer/modules/cookie_store/cookie_store.cc b/third_party/blink/renderer/modules/cookie_store/cookie_store.cc
+index 4ebdbfa717..b42bf70405 100644
+--- a/third_party/blink/renderer/modules/cookie_store/cookie_store.cc
++++ b/third_party/blink/renderer/modules/cookie_store/cookie_store.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "third_party/blink/renderer/modules/cookie_store/cookie_store.h"
++#include "brave/third_party/blink/renderer/modules/c1/cookie_store_recorder.h"
+ 
+ #include <algorithm>
+ #include <cstddef>
+@@ -411,6 +412,7 @@ ScriptPromise<IDLUndefined> CookieStore::set(ScriptState* script_state,
+ ScriptPromise<IDLUndefined> CookieStore::set(ScriptState* script_state,
+                                              const CookieInit* options,
+                                              ExceptionState& exception_state) {
++  C1RecordCookieStoreSet(script_state, options);
+   UseCounter::Count(CurrentExecutionContext(script_state->GetIsolate()),
+                     WebFeature::kCookieStoreAPI);
+ 
+@@ -424,6 +426,7 @@ ScriptPromise<IDLUndefined> CookieStore::Delete(
+   UseCounter::Count(CurrentExecutionContext(script_state->GetIsolate()),
+                     WebFeature::kCookieStoreAPI);
+ 
++  C1RecordCookieStoreDelete(script_state, name);
+   const String stripped_name = StripHttpWhitespace(name);
+   CookieInit* set_options = CookieInit::Create();
+   set_options->setName(stripped_name);
+@@ -436,6 +439,7 @@ ScriptPromise<IDLUndefined> CookieStore::Delete(
+     ScriptState* script_state,
+     const CookieStoreDeleteOptions* options,
+     ExceptionState& exception_state) {
++  C1RecordCookieStoreDelete(script_state, options);
+   const String stripped_name = StripHttpWhitespace(options->name());
+   CookieInit* set_options = CookieInit::Create();
+   set_options->setName(stripped_name);

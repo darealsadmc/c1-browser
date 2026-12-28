@@ -1,0 +1,81 @@
+# Recording format, version 1
+
+What the C++ hooks write and every tool reads. Defined in `engine/record_format.h`; read by `src/recording.js`.
+
+## What a record says
+
+| Part | Meaning |
+|---|---|
+| process | Stamped by the browser process, because a page's process cannot be trusted to name itself |
+| stream | One per V8 isolate and thread: the page, each worker |
+| realm | Which global inside that isolate: main page, iframe |
+| sequence | Counts every record of the stream, including lost ones |
+| time | Monotonic nanoseconds, for display only |
+| kind and fields | What happened, as numbered, typed values |
+
+## Rules
+
+1. **Loss is always visible.** A missing sequence number is a lost record; a stream without `StreamEnd` was cut off. Replay
+   refuses to call such a recording exact.
+2. **Order comes from sequence and messages, not clocks.** Inside a stream the sequence is the order. Between streams, each
+   message has an edge number shared by `MessageSend` and `MessageReceive`. Shared-memory races between threads are not covered
+   by version 1.
+3. **Strings stay as JavaScript has them:** Latin-1 or UTF-16, lone surrogates included.
+4. **Stacks are script, line and column.** Function names and text come from the recorded script.
+5. **Values over 1024 bytes** are split into `BlobPart` records. A value with a missing part reads as null and is reported.
+6. **Numbers are permanent.** New kinds and fields get new numbers, and readers skip the ones they do not know.
+7. **The browser process checks every record** with `ParseRecord` before writing it to disk.
+
+## Kinds
+
+| Group | Kinds |
+|---|---|
+| Structure | StreamBegin, StreamEnd, RealmBegin, RealmEnd, BlobPart, RingEnd (written by the browser process: the page process is gone, and this many records were lost) |
+| Replay inputs | ClockRead, RandomRead, HostRead, TaskBegin, TaskEnd, MessageSend, MessageReceive |
+| Cause | TaskSchedule, joined to TaskBegin by an edge number |
+| Evidence | ScriptCompiled, ScriptSeen (a script's address, the first time it is on a stack), CookieWrite, CookieRead, ApiCall |
+| V8 trace | PropertyLoad, PropertyStore, Call, Branch, Coverage |
+
+Network records get their own kinds when that hook is designed.
+
+## Cookie writes
+
+`engine/cookie_recorder.h` writes them; `engine/brave/third_party/blink/renderer/core/c1/recorder.cc` gathers the arguments. Working in our build:
+
+| API | Hook | Reports |
+|---|---|---|
+| `document.cookie = x` | `CookieJar::SetCookie` in `core/loader/cookie_jar.cc` (Brave already overrides this file) | the whole assigned string, and whether Blink sent it on |
+| `cookieStore.set`, `cookieStore.delete` | start of each, in `modules/cookie_store/cookie_store.cc` | name, value, domain, path, expiry |
+
+- `Result` 1 means Blink passed the cookie on, not that it was stored. The cookie store can still refuse it, so the final
+  outcome needs a hook in the network service.
+- Stacks hold up to 64 frames, innermost first. `Count` is how many there really were.
+- To check in the browser: taking a stack with `v8::StackTrace` allocates on V8's heap, which rule 2 in DESIGN.md limits. If the
+  integrity test sees it, walk the frames inside V8 instead.
+
+## From the page to the file
+
+1. The page process makes the shared ring at its first record, so nothing waits for a connection, and sends it to the browser.
+2. The browser process empties every ring 20 times a second, checks each record and appends it to the file.
+3. When a page process ends or crashes, the browser reads what is left and writes `RingEnd` with the number of lost records.
+
+Start with `--c1-record=FILE`. An existing file is never overwritten, and a page process never learns the path. Without the switch
+nothing is recorded and V8 runs its normal machine code.
+
+## API calls
+
+Every call from JavaScript to a browser API passes two places in V8: `InvokeFunctionCallback` in `src/api/api.cc`, which V8 uses
+when any execution mode bit is set, and `CallOrConstruct` in `api-arguments-inl.h`. The recorder sets a bit of its own. That
+covers functions, getters, setters and constructors in pages, iframes and workers, without changing a script object.
+
+- **Names** come from the engine's own template, so a page cannot fake them.
+- **Values** are copied without running script. Buffers are read after the call, so a buffer the call filled is seen filled.
+- **Which calls are written** is decided in `engine/api_calls.h`. APIs that reveal the visitor: each calling line and result, for the
+  first 2,000 calls of an API on a thread. All others are counted. Both are written the 1st, 2nd, 4th, 8th... time.
+- `Count` is how often this line got this result, `Total` how often the API was called on this thread. Without `Count` the call was
+  only counted.
+- Measured twice: 68 and 136 ns more per call in a loop of a million calls that V8 had optimised.
+
+Not covered: answers that arrive later through a promise, V8's own built-ins (`Date`, `Intl`, `Math`), and properties inside a
+returned object that are not APIs. V8 must run with `--no-turbo-fast-api-calls`, which the browser process adds; if it is missing
+the recording says so. Timing can still show that something is slower. The integrity gate has to measure that.

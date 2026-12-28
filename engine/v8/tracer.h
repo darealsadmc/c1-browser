@@ -1,0 +1,40 @@
+// The V8 hook. For replay isolates only: it needs everything to stay in the interpreter, and it is slow.
+#ifndef C1_ENGINE_V8_TRACER_H_
+#define C1_ENGINE_V8_TRACER_H_
+
+#include <map>
+#include <memory>
+
+#include "../record_format.h"
+
+namespace v8 { class Isolate; }
+
+namespace c1 {
+
+class Tracer {
+ public:
+  // Call on the isolate's own thread, before the page's code runs, with --no-sparkplug --no-maglev --no-turbofan.
+  // Replaces the isolate's interpreter dispatch table; the destructor puts it back.
+  Tracer(v8::Isolate* isolate, StreamWriter& writer);
+  ~Tracer();
+  Tracer(const Tracer&) = delete;
+  Tracer& operator=(const Tracer&) = delete;
+
+  // An experiment: the n-th recorded property load (from 0) gives this integer instead of the real value. `steps` interpreter steps
+  // after the last one, the script is terminated, because it is no longer the run that was recorded.
+  void Override(std::map<uint64_t, int> loads, uint64_t steps);
+
+  // Writes which functions of the traced scripts ran, how much of each, and which never did.
+  void WriteCoverage();
+  uint64_t steps() const;
+  uint64_t lost() const;
+
+  struct Impl;
+
+ private:
+  std::unique_ptr<Impl> impl_;
+};
+
+}  // namespace c1
+
+#endif  // C1_ENGINE_V8_TRACER_H_

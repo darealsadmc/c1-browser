@@ -1,0 +1,21 @@
+import("//mojo/public/tools/bindings/mojom.gni")
+
+# Copied from the C1 project's engine folder by scripts/engine.js. Edit them there.
+source_set("c1") {
+  sources = [
+    "api_calls.h",
+    "cookie_recorder.h",
+    "record_format.h",
+    "switches.h",
+    "telemetry_ring.h",
+  ]
+}
+
+mojom("mojom") {
+  sources = [ "c1.mojom" ]
+  public_deps = [ "//mojo/public/mojom/base" ]
+  generate_blink = true
+  export_class_attribute_blink = "CORE_EXPORT"
+  export_define_blink = "BLINK_CORE_IMPLEMENTATION=1"
+  export_header_blink = "third_party/blink/renderer/core/core_export.h"
+}

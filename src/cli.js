@@ -1,0 +1,97 @@
+#!/usr/bin/env node
+import { spawn } from 'node:child_process';
+import path from 'node:path';
+import { parseArgs } from 'node:util';
+import { Store } from './store.js';
+import { capture } from './capture.js';
+import { diff, pick } from './diff.js';
+import { harness } from './verbs.js';
+import { startRepl } from './repl.js';
+import { serveMcp } from './mcp.js';
+import { live } from './live.js';
+import { openSaved } from './screen.js';
+
+const HELP = `c1 - web reverse-engineering harness
+
+  capture <url> [--n 3] [--label name] [--manual] [--headless] [--shields] [--arg=--flag ...]
+  live [url] [--no-open]   browse, and watch what every site runs, takes, sends and stores (saved)
+  open <id>                a saved session on the same screen
+  watch <url> [--seconds 15]   the same without a screen; prints an overview
+  overview <id>            what a watched session did, page by page
+  events <id> [run|take|send|store] [text]
+  why <event>              the chain of causes behind one event
+  value <event> [argument] the exact value a script got or gave
+  ls                       list captures and watched sessions
+  show <id>                requests, scripts and gaps of one instance
+  cat <hash>               write a stored body to stdout
+  search <text>            find text in URLs, headers, bodies, scripts, frames and events
+  diff <A> [B] [--all]     A and B are labels or comma-separated ids
+  replay <id> [--n 2]      rerun offline from the recorded responses
+
+  note <target> <text> [--ref request:12 ...]   add a finding to a target's notebook
+  notebook [target]        read a notebook, or list them all
+
+  repl                     interactive console: capture(url, 20), diff(a, b), replay(id)
+  mcp                      serve the same verbs to a model over stdio
+
+  --data <dir>             store location (default: data beside this tool)`;
+const { values: o, positionals: [verb, ...rest] } = parseArgs({ allowPositionals: true, options: {
+  n: { type: 'string', default: '1' }, label: { type: 'string' }, manual: { type: 'boolean' }, 'no-open': { type: 'boolean' }, headless: { type: 'boolean' },
+  shields: { type: 'boolean' }, all: { type: 'boolean' }, seconds: { type: 'string', default: '15' }, ref: { type: 'string', multiple: true }, arg: { type: 'string', multiple: true }, data: { type: 'string' }, timeout: { type: 'string', default: '30000' } } });
+const verbs = { live: 0, open: 1, value: 1, watch: 1, overview: 1, events: 1, why: 1, capture: 1, ls: 0, show: 1, cat: 1, search: 1, diff: 1, replay: 1, note: 2, notebook: 0, repl: 0, mcp: 0 };
+if (!Object.hasOwn(verbs, verb ?? '') || rest.length < verbs[verb]) { console.log(HELP); process.exit(verb ? 1 : 0); }
+
+const store = new Store(o.data ?? path.join(import.meta.dirname, '../data'));
+const opts = { manual: o.manual, headless: o.headless, shields: o.shields, args: o.arg, timeout: Number(o.timeout) };
+const clip = s => (s = String(s)).length > 110 ? `${s.slice(0, 107)}...` : s;
+const count = (t, id) => store.all(`SELECT count(*) n FROM ${t} WHERE instance=?`, id)[0].n;
+const line = i => `#${i.id} [${i.label}] ${i.url}  ${JSON.parse(i.config ?? '{}').live ? `watched events=${count('events', i.id)}` : `requests=${count('requests', i.id)} scripts=${count('scripts', i.id)}`} gaps=${count('gaps', i.id)}${i.ended ? '' : ' INCOMPLETE'}`;
+const show = address => spawn('cmd', ['/c', 'start', '', address], { stdio: 'ignore', windowsHide: true }).unref();
+async function repeat(run) {
+  const n = Number(o.n);
+  if (!Number.isInteger(n) || n < 1) throw new Error('--n must be a positive whole number');
+  for (let i = 0; i < n; i++) console.log(line(store.instance(await run())));
+}
+try {
+  if (verb === 'capture') await repeat(() => capture(store, new URL(rest[0]).href, { ...opts, label: o.label ?? new URL(rest[0]).host }));
+  if (verb === 'replay') { const src = store.instance(Number(rest[0])); await repeat(() => capture(store, src.url, { ...opts, label: o.label ?? `replay-${src.id}`, replay: src })); }
+  if (verb === 'note') { const n = await harness(store).call('note', { target: rest[0], text: rest[1], refs: o.ref ?? [] }); console.log(`note ${n.id} saved to ${n.target}`); }
+  if (verb === 'notebook') for (const n of await harness(store).call('notebook', { target: rest[0] }))
+    console.log(rest[0] ? `${n.id} [${n.kind}] ${n.updated.slice(0, 16)}  ${n.text}${n.refs.length ? `\n    ${n.refs.join(' ')}` : ''}` : `${n.target}  notes=${n.notes}`);
+  if (verb === 'repl') await startRepl(store);
+  if (verb === 'mcp') await serveMcp(store);
+  const say = async (name, input) => console.log(JSON.stringify(await harness(store).call(name, input), null, 2));
+  if (verb === 'watch') await say('watch', { url: rest[0], seconds: Number(o.seconds), headless: o.headless });
+  if (verb === 'overview') await say('overview', { id: Number(rest[0]) });
+  if (verb === 'events') await say('events', { id: Number(rest[0]), kind: rest[1], text: rest[2] });
+  if (verb === 'why') await say('why', { event: Number(rest[0]) });
+  if (verb === 'value') await say('value', { event: Number(rest[0]), argument: rest[1] === undefined ? undefined : Number(rest[1]) });
+  if (verb === 'open') {
+    const screen = await openSaved(store, Number(rest[0]));
+    console.log(`Saved session #${rest[0]}: ${screen.address}\nPress Ctrl+C to stop showing it.`);
+    if (!o['no-open']) show(screen.address);
+    await new Promise(r => process.once('SIGINT', r)); screen.close();
+  }
+  if (verb === 'live') {
+    const view = await live(rest[0] && new URL(rest[0]).href, { headless: o.headless, args: o.arg, store, label: o.label });
+    console.log(`Live view: ${view.address}\nBrowse in the C1 browser window. Close it to stop. Saved as #${view.instance}.`);
+    process.once('SIGINT', () => view.close());
+    if (!o['no-open'] && !o.headless) show(view.address);
+    await view.closed; await view.close(); console.log(`Saved. See it again: c1 open ${view.instance}`);
+  }
+  if (verb === 'ls') for (const i of store.all('SELECT * FROM instances')) console.log(line(i));
+  if (verb === 'cat') process.stdout.write(store.get(rest[0]));
+  if (verb === 'search') for (const h of store.search(rest[0])) console.log(`#${h.instance} ${h.in} ${h.id}  ${clip(h.url)}`);
+  if (verb === 'show') {
+    const { id, config } = store.instance(Number(rest[0]));
+    if (JSON.parse(config ?? '{}').live) throw new Error(`#${id} is a watched session; use overview or open`);
+    for (const r of store.all('SELECT * FROM requests WHERE instance=?', id)) console.log(`${r.id} ${r.target} ${r.method} ${r.status ?? r.error} ${clip(r.url)}\n    req=${r.req_body ?? '-'} resp=${r.resp_body ?? '-'}`);
+    for (const s of store.all('SELECT * FROM scripts WHERE instance=?', id)) console.log(`script ${s.id} ${s.target} ${s.kind} ${clip(s.url)}\n    ${s.hash}`);
+    for (const g of store.all('SELECT * FROM gaps WHERE instance=?', id)) console.log(`GAP ${g.what}: ${g.detail}`);
+  }
+  if (verb === 'diff') {
+    const colour = { constant: 32, machine: 33, signal: 31, unknown: 35 };
+    for (const d of diff(store, pick(store, rest[0]), pick(store, rest[1]))) if (o.all || d.kind !== 'constant')
+      console.log(`\x1b[${colour[d.kind]}m${d.kind.padEnd(8)}\x1b[0m ${d.field}\n         ${d.values.map(v => v.map(clip).join(' | ')).join('   <>   ')}`);
+  }
+} catch (e) { console.error(`error: ${e.message}`); process.exitCode = 1; } finally { store.close(); }
