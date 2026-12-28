@@ -46,8 +46,8 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] WebSocket frames | M1 | 1 | JavaScript | Text and binary, both directions, in captures and live sessions
 - [x] Searchable store on disk | M1 | 3 | JavaScript | SQLite plus bodies named by SHA-256
 - [x] Shared-memory telemetry | M2 | 5 | C++ | Out-of-band ring from each page process to the browser process; keeps its records even when the page process is killed
-- [~] Native recorder | M2 | 4 | C++ | Runs in our browser and feeds the live view; API calls, script cookies and all scripts are in, network to come
-- [~] Recording format | M2 | 3 | C++, JavaScript | In use by the browser, and readable while it is still being written; network records have no kinds yet
+- [x] Native recorder | M2 | 4 | C++ | Runs in our browser and feeds the live view: API calls, cookies, scripts, messages and the network
+- [x] Recording format | M2 | 3 | C++, JavaScript | In use by the browser, readable while it is still being written, and can go on over several files
 - [x] Realm and worker tags | M2 | 3 | C++ | Every record says which process, thread, frame or worker it came from, and messages link the threads into one order
 - [x] Messages followed end to end | M2 | 3 | C++ | What was sent, by which line, and where it arrived: windows, frames in other processes, workers and message ports
 - [x] The script and function behind each request | M2 | 3 | C++, JavaScript | Every caller with the exact start and end of its function, the code highlighted on the live screen, and a hint when the sender is only a wrapper
@@ -60,7 +60,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] Answers that arrive later | M2 | 3 | C++ | Battery, detailed browser version, permissions and every other watched promise, without touching the page's promise
 - [x] Service workers under their site | M2 | 1 | JavaScript | Listed per site with everything they read and send
 - [x] Reads that are not browser APIs | M2 | 3 | C++ | Clock, time zone, language settings and error stacks, with values and calling line, straight from V8
-- [~] Optimised clock reads | M2 | 1 | C++ | V8's top compiler turns Date.now into a direct clock read; while recording it must keep calling the function
+- [x] Optimised clock reads | M2 | 1 | C++ | Five million Date.now calls in optimised code are all counted, also with V8's older compiler path forced; no change to V8 was needed
 - [ ] Math functions | M4 | 3 | C++ | V8 computes Math in machine code and recording every call would flood the file; the VM tracer can see them
 - [x] Extension scripts kept apart | M2 | 2 | C++ | Code run by Brave or an extension is listed separately, also when Shields puts it into the page itself
 - [x] Extensions running as the page | M2 | 2 | C++ | Code that an extension or the browser starts in the page's own world is marked; which extension it was is not known
@@ -68,11 +68,14 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] Scripts that fail to compile | M2 | 1 | C++ | Kept with their full text and marked as never run
 - [x] Sensor-collection map | M2 | 3 | C++, JavaScript | Which mouse, touch, key, scroll and motion data a page listens for and reads, how often and by which line
 - [x] Budget for long values | M2 | 1 | C++ | One noisy API cannot push other records out of the buffer; a page that lost 6,459 records now loses none
-- [ ] Native network recording | M2 | 4 | C++ | Bodies taken in the network service
+- [x] Native network recording | M2 | 4 | C++ | Requests, headers, uploads and bodies taken in the network service, with every byte; not covered yet: WebSocket frames and uploads from files
 - [x] Server answers in live sessions | M2 | 2 | JavaScript | Full requests, answers and headers are kept, so a live session can be run again offline
 - [x] Native script recording | M2 | 4 | C++ | Every script and WASM module that runs, also eval, new Function, blobs and workers, with full text and who made it; captured BotGuard's hidden 69 KB script on YouTube
-- [ ] Always-on recording | M2 | 2 | C++ | Normal browsing is recorded without starting a capture
-- [ ] Capture without CDP | M2 | 3 | C++ | Removes the debugging interface pages may detect
+- [x] Always-on recording | M2 | 2 | C++, JavaScript | "c1 browse" records normal browsing into parts and removes the oldest above 4 GB; "c1 import" turns a recording into a saved session
+- [x] Capture without CDP | M2 | 3 | C++, JavaScript | "c1 capture URL --quiet" runs with no debugging interface; what started a script is not known this way
+- [ ] WebSocket frames and file uploads from the engine | M2 | 2 | C++ | The last network data only the debugging interface shows
+- [ ] Causes without the trace | M2 | 4 | C++ | The recorder itself notes which timer, click, message or answer started a script, so recordings without the debugging interface know it too and the trace is no longer needed
+- [ ] Pages of frames without scripts | M2 | 1 | C++ | A frame in which nothing runs leaves no trace, so its request is not tied to a page; record every document when it is opened
 
 ## Time travel
 
@@ -214,6 +217,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 
 ## C1 interface
 
+- [ ] C1 as a program | M5 | 2 | C++ | One executable to double-click that starts the browser with its live screen, instead of c1.cmd
 - [ ] Final design | M2 | 4 | TypeScript | One look for the live view, VM tools, code map, diff, search and notebook; today's live screen is a test version
 - [ ] Live panel beside the page | M2 | 3 | TypeScript | Docked in the browser, no command and no second window
 - [ ] Full-size research page | M2 | 4 | TypeScript | The same data with room for deep work
@@ -300,5 +304,11 @@ Each is one line: `- [state] Topic | the contradiction | the outcome`. State: `x
 - [x] Where bodies are recorded | In the page process, in the browser process, or in the network service | In the network service, where every byte passes once before anybody gets it. It gets its own ring, and page processes may not write network records
 - [x] Network recording needs a request id | Chromium only gives a request an id while a debugger is attached, so recording without the debugging interface would have nothing to join a body to its caller | The recorder sets the same kind of id itself when none is there
 - [x] Wait for the recorder or lose part of a body | A download can be faster than the file is written; waiting would change the timing a page can measure | Never wait. A lost part is counted and the body is marked incomplete, never shown as whole
-- [?] Compressed bodies | Newer Chromium can leave decompression to the page process, so the network service may only see compressed bytes | Record the bytes with their encoding and unpack them when reading; to be proven with gzip, br and zstd
+- [x] Compressed bodies | Newer Chromium can leave decompression to the page process, so the network service may only see compressed bytes | The bytes are recorded with their encoding and unpacked when reading; proven with gzip, deflate, br and zstd
 - [x] Rebuild after every change or once per batch | Every rebuild costs minutes of waiting, but one huge untested build hides which part broke | All engine work of a batch, ideally a whole category, goes into one build; changed files are compiled on their own first to catch typos. A batch is only split when a failure cannot be traced
+- [x] Tell browsing and network apart without a debugger | Without the debugging interface nobody says which page a request belongs to | The recorder names the outermost page of every frame; requests are joined by request number, new documents by frame and address
+- [?] Everyday recording keeps secrets | Recording everything also stores passwords and private messages in request bodies on this computer | It is off unless started with "c1 browse", stays in a folder git ignores, and the oldest parts are removed above 4 GB; hiding secrets inside bodies is still open
+- [?] What starts code is unknown without the trace | Chromium's trace says which timer or click started a script, but reading it needs the debugging interface | A recording without it says so for every event; recording timers and events ourselves would close this
+- [x] Clean the code now or after the features | Long lines and large functions keep contributors out, but moving code around untested features hides mistakes | Features are tested and committed first, then the clean-up comes in its own commits that change no behaviour: layout, then folders, then splitting the largest functions
+- [x] Optimised code hides clock reads | The plan said V8 turns Date.now into a direct clock read that a hook cannot see | Measured: the build without any change to V8 counts all of them. The patch written for it was removed. Why V8 does not take its shortcut here was not looked into
+- [x] A command file or a real program | Double-clicking c1.cmd opens a black window and looks like a script; a real program needs building for every release | The user wants an executable. It comes with the C1 interface; until then c1.cmd stays. Features go first, then the code clean-up
