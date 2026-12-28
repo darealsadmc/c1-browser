@@ -8,20 +8,23 @@ export class Reader {
   #number = 0; // Of the part being read. Old parts disappear, so places in the list say nothing.
   #offset = 0;
   #question;
+  #ask;
   // `question` is what the browser is asked. With "state?background" it knows that nobody is looking.
-  constructor({ light = false, question = 'state' } = {}) {
+  // `ask` answers instead of the browser when a file is read.
+  constructor({ light = false, question = 'state', ask = request } = {}) {
     this.session = new Session({ light });
     this.#question = question;
+    this.#ask = ask;
   }
 
   // One look: the state of the browser, what is new, and whether there is more to read at once.
   async step() {
-    const state = await request(this.#question);
+    const state = await this.#ask(this.#question);
     const now = state.parts.find(p => p.number >= this.#number);
     if (now && now.number !== this.#number) this.#turnTo(now.number);
     let items = [];
     if (now && now.size > this.#offset) {
-      const bytes = new Uint8Array(await request(`data/${now.number}/${this.#offset}`, 'arraybuffer'));
+      const bytes = new Uint8Array(await this.#ask(`data/${now.number}/${this.#offset}`, 'arraybuffer'));
       this.#offset += bytes.length;
       this.read += bytes.length;
       items = this.session.feed(bytes);

@@ -1,5 +1,6 @@
 // The C1 page while a site is busy: nothing jumps, a click arrives, and an empty browser shows no zeros.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import test from 'node:test';
 import { serve, skip, start, until } from './c1-page.js';
 
@@ -78,4 +79,24 @@ test('a half filled in rule survives the news of a busy site', { skip, timeout: 
   await until('more to be recorded', read, s => s !== before);
   await new Promise(r => setTimeout(r, 1000));
   assert.equal(await c1("document.querySelector('[name=on]').value + document.querySelector('[name=what]').value"), 'sendcanv');
+});
+
+test('a recording file opens in the same views, and the live session comes back', { skip, timeout: 60000 }, async t => {
+  const home = await serve(t, SITE);
+  const browser = await start(t);
+  await browser.open(`${home}/`);
+  const c1 = await browser.open('chrome://c1/#Open');
+  assert.match(await until('the page for files', () => c1(textOf('view')), s => /Choose files/.test(s)), /Open a recording/);
+  // What the file dialog and dropping a file give the page.
+  const file = fs.readFileSync(new URL('data/full.c1rec', import.meta.url)).toString('base64');
+  await c1(`window.c1.read([new File([Uint8Array.from(atob('${file}'), c => c.charCodeAt(0))], 'full.c1rec')]); location.hash = ''; 1`);
+  await c1("[...document.querySelectorAll('#tabs button')].find(b => b.textContent === 'Events').click()");
+  const events = await until('what the file holds', () => c1(textOf('view')), s => /Wrote cookie k/.test(s));
+  assert.doesNotMatch(events, /127\.0\.0\.1/, 'nothing of the live session is mixed in');
+  assert.match(await c1("document.getElementById('back').textContent"), /full\.c1rec/);
+  await c1("document.getElementById('back').click()");
+  await until('the live session', () => c1(textOf('view')), s => /hardwareConcurrency|language/.test(s));
+
+  await c1("window.c1.read([new File(['no recording at all'], 'x.c1rec')]); 1");
+  await until('a clear answer to a wrong file', () => c1(textOf('state')), s => /Not a C1 recording/.test(s));
 });

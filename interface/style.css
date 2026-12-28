@@ -37,6 +37,8 @@ button { cursor: pointer; border: 0; background: none; padding: 0; text-align: l
 .icon[aria-pressed="true"] { background: var(--brand-wash); color: var(--brand); }
 #pause::before { clip-path: polygon(15% 5%, 40% 5%, 40% 95%, 15% 95%, 15% 5%, 60% 5%, 85% 5%, 85% 95%, 60% 95%, 60% 5%); }
 #pause[aria-pressed="true"]::before { clip-path: polygon(18% 5%, 92% 50%, 18% 95%); }
+#open::before { clip-path: polygon(3% 15%, 40% 15%, 50% 27%, 92% 27%, 92% 42%, 25% 42%, 10% 78%, 10% 88%, 25% 50%, 100% 50%, 85% 90%, 3% 90%); }
+#back { background: var(--brand-wash); text-align: center; }
 #full::before { clip-path: polygon(50% 5%, 95% 5%, 95% 50%, 81% 50%, 81% 29%, 45% 65%, 35% 55%, 71% 19%, 50% 19%, 50% 5%, 40% 14%, 5% 14%, 5% 95%, 86% 95%, 86% 60%, 72% 60%, 72% 81%, 19% 81%, 19% 28%, 40% 28%, 40% 14%); }
 .plain:hover { background: var(--hover); }
 .plain[aria-pressed="true"] { background: var(--brand-wash); }
@@ -162,7 +164,7 @@ pre mark { background: var(--brand); color: var(--card); border-radius: 3px; pad
   body { grid-template-columns: minmax(0, 1fr) auto; }
   header:not(.card > header), footer { grid-column: 1 / -1; }
   body > header { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; }
-  #tabs, #stopped { grid-column: 1 / -1; }
+  #tabs, #stopped, #back { grid-column: 1 / -1; }
   #detail { width: min(460px, 40vw); border-left: 1px solid var(--rule); }
   #detail .back { display: none; }
   .tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); }

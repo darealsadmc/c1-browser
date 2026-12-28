@@ -1,9 +1,10 @@
 // Reads the recording while the browser writes it, and answers questions about it. The page stays quick, whatever a site does.
+import { fromFiles } from './files.js';
 import { unpackLater } from './platform.js';
 import { Reader } from './reader.js';
 
-const reader = new Reader();
-const { session } = reader;
+let reader;
+let session;
 let told = '';
 let pages = '';
 
@@ -68,6 +69,14 @@ const answers = {
   },
 };
 onmessage = async ({ data }) => {
+  // The first message says what to read: files, or the session of this browser.
+  if (data.begin) {
+    reader = new Reader(data.files ? { ask: fromFiles(data.files) } : {});
+    session = reader.session;
+    // Not awaited: it goes on for as long as the page is open.
+    reader.follow(tell, trouble => postMessage({ trouble }), data.files ? 5000 : 400);
+    return;
+  }
   let answer;
   try {
     answer = await answers[data.ask](data);
@@ -76,6 +85,3 @@ onmessage = async ({ data }) => {
   }
   postMessage({ answer, to: data.to });
 };
-
-// Not awaited: questions only arrive once this script has ended.
-reader.follow(tell, trouble => postMessage({ trouble }));

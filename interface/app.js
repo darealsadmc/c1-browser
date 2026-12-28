@@ -21,6 +21,8 @@ let front = null; // The page in the tab in front, which this page follows until
 let due = 0;
 let looked = { page: null, count: -1, at: 0 }; // What the two slow questions of the overview were last asked about.
 const visits = new Visits(localStorage);
+let opened = null; // The names of the files that are shown instead of this browser's session.
+let trouble = '';
 
 const app = {
   state: { tab: decodeURIComponent(location.hash.slice(1)) || 'Overview', page: null, span: 0, range: null, query: '', kind: '', measure: 'sent', show: 'all', open: [], dismissed: [], rows: 200, chosen: null, paused: false, picked: false },
@@ -58,7 +60,7 @@ const app = {
     scriptDetail($('detail'), url, { items: items.filter(i => i && (app.state.page === 'all' || i.page === current()?.id)), ask, choose, close: () => choose(null) });
   },
 };
-if (!TABS.includes(app.state.tab)) app.state.tab = 'Overview';
+if (![...TABS, 'Open'].includes(app.state.tab)) app.state.tab = 'Overview';
 
 const lanes = new Lanes((from, to) => {
   $('span').value = 'drag';
@@ -66,16 +68,21 @@ const lanes = new Lanes((from, to) => {
 });
 
 const policy = window.trustedTypes?.createPolicy('c1-worker', { createScriptURL: () => 'worker.js' });
-const worker = new Worker(policy ? policy.createScriptURL('') : 'worker.js', { type: 'module' });
 const waiting = new Map();
+let worker;
 let asked = 0;
 const ask = question => new Promise(answer => {
   waiting.set(++asked, answer);
   worker.postMessage({ ...question, to: asked });
 });
-worker.onmessage = ({ data }) => {
+
+// Not more often than drawing is quick, so that a busy site cannot make the page slow.
+let cost = 0;
+function later(ms) { due ||= setTimeout(draw, Math.max(ms, cost * 5)); }
+
+function hear({ data }) {
   if (data.to) {
-    waiting.get(data.to)(data.answer);
+    waiting.get(data.to)?.(data.answer);
     waiting.delete(data.to);
     return;
   }
@@ -86,22 +93,38 @@ worker.onmessage = ({ data }) => {
     app.rules = parseRules(status.rules);
   }
   if (pages.some(p => p.id === status?.front)) front = status.front;
-  if (data.trouble) $('state').textContent = `The recording cannot be read: ${data.trouble}`;
+  trouble = data.trouble ?? (data.state ? '' : trouble);
   if (status && status.behind < 1e6) ready = true;
   if (!app.state.paused) later(300);
-};
-worker.onerror = e => { $('state').textContent = `C1 could not start: ${e.message}`; };
+}
 
-// Not more often than drawing is quick, so that a busy site cannot make the page slow.
-let cost = 0;
-function later(ms) { due ||= setTimeout(draw, Math.max(ms, cost * 5)); }
+// Reads the session of this browser, or files somebody chose.
+function read(files) {
+  worker?.terminate();
+  items.length = 0;
+  pages = [];
+  status = front = null;
+  ready = false;
+  trouble = '';
+  looked = { page: null, count: -1, at: 0 };
+  app.left = app.change = null;
+  opened = files ? [...files].map(f => f.name) : null;
+  worker = new Worker(policy ? policy.createScriptURL('') : 'worker.js', { type: 'module' });
+  worker.onmessage = hear;
+  worker.onerror = e => { $('state').textContent = `C1 could not start: ${e.message}`; };
+  worker.postMessage({ begin: true, files: files && [...files] });
+  choose(null);
+  app.set({ tab: files || app.state.tab === 'Open' ? 'Overview' : app.state.tab, page: null, span: 0, range: null, query: '', dismissed: [] });
+  $('span').value = '0';
+  $('find').value = '';
+}
 
 const current = () => pages.find(p => p.id === app.state.page) ?? pages.find(p => p.id === front) ?? pages.findLast(p => /^https?:/.test(p.url)) ?? pages.at(-1);
 
 function chosenItems() {
   const { page, span, range, query, tab } = app.state;
   const only = current()?.id;
-  const mine = items.filter(i => i && !i.own && (page === 'all' || (only && i.page === only)));
+  const mine = items.filter(i => i && !i.own && (page === 'all' || (only ? i.page === only : opened))); // A file can begin after its page did.
   const start = mine.reduce((n, i) => Math.min(n, i.at), Infinity);
   const end = mine.reduce((n, i) => Math.max(n, i.at + (i.took ?? 0)), 0);
   const [from, to] = span === 'drag' ? range : [Number(span) ? Math.max(start, end - span) : start, end];
@@ -115,7 +138,7 @@ function drawSites() {
   const now = current();
   const label = p => `${host(p.url)}${new URL(p.url, 'http://x').pathname.slice(0, 40)}`;
   const options = [...pages].reverse().map(p => el('option', { value: p.id, selected: p.id === app.state.page }, label(p)));
-  const next = [el('option', { value: '', selected: !app.state.page }, now ? label(now) : 'No site opened yet'), ...options, el('option', { value: 'all', selected: app.state.page === 'all' }, 'All sites')];
+  const next = [el('option', { value: '', selected: !app.state.page }, now ? label(now) : opened ? 'No page known' : 'No site opened yet'), ...options, el('option', { value: 'all', selected: app.state.page === 'all' }, 'All sites')];
   const same = next.length === $('site').options.length && next.every((o, i) => o.text === $('site').options[i].text && o.selected === $('site').options[i].selected);
   if (!same && document.activeElement !== $('site')) $('site').replaceChildren(...next);
 }
@@ -134,7 +157,8 @@ async function look(page, count) {
   const [left, visit] = await Promise.all([ask({ ask: 'left', page }), page && ask({ ask: 'visit', page })]);
   if (looked.page !== page) return;
   app.left = Array.isArray(left) ? left : null;
-  app.change = visit?.summary ? visits.note(visit.url, visit.since, visit.summary) : null;
+  // What a file shows happened some other time, on whatever computer.
+  app.change = visit?.summary && !opened ? visits.note(visit.url, visit.since, visit.summary) : null;
   later(300);
 }
 
@@ -150,6 +174,12 @@ function drawStops() {
 }
 
 function drawState() {
+  $('back').hidden = !opened;
+  $('back').textContent = opened ? `${opened[0]}${opened.length > 1 ? ` and ${opened.length - 1} more` : ''} · Back to live` : '';
+  if (trouble) {
+    $('state').textContent = `The recording cannot be read: ${trouble}`;
+    return;
+  }
   if (!status) return;
   $('keep').hidden = !status.temporary;
   if (!status.recording) {
@@ -185,6 +215,11 @@ function drawView() {
   const view = $('view');
   const { tab, query, span, page } = app.state;
   scrolled = null;
+  if (tab === 'Open') {
+    show(message('Open a recording', 'Choose .c1rec files, or drop them anywhere on this page. Parts of one session can be opened together. "Keep it" saves them in "C1 recordings" in the profile folder.',
+      el('p', {}, el('button', { class: 'plain', type: 'button', onclick: () => $('files').click() }, 'Choose files'))));
+    return;
+  }
   if (tab === 'Watch') {
     show(watching(app, items.filter(Boolean)));
     return;
@@ -198,7 +233,8 @@ function drawView() {
   const { list, from, to, start } = chosenItems();
   const filter = query && el('div', { class: 'filter', 'data-key': 'filter' }, el('span', { class: 'cut' }, 'Only what fits ', el('b', {}, query)), el('button', { class: 'plain', type: 'button', onclick: () => app.open(tab, '') }, 'Clear'));
   if (!list.length) {
-    if (!pages.length) show(message('Open a site', 'Everything it runs, reads, sends and stores appears here while it happens.'));
+    if (opened) show(filter, message('Nothing here', 'This recording holds nothing that fits.'));
+    else if (!pages.length) show(message('Open a site', 'Everything it runs, reads, sends and stores appears here while it happens.'));
     else show(filter, message('Nothing here', query || span !== '0' && span ? 'Nothing fits the filter or the time you chose.' : 'This site has done nothing yet.'));
     return;
   }
@@ -262,9 +298,24 @@ $('keep').onclick = async () => {
   status.temporary = false;
   drawState();
 };
+// A sidebar cannot ask for a file, so it does that in a tab.
+$('open').onclick = () => (innerWidth < 900 ? window.open(new URL('#Open', location.href)) : app.open('Open'));
+$('files').onchange = e => {
+  if (e.target.files.length) read(e.target.files);
+  e.target.value = '';
+};
+$('back').onclick = () => read(null);
+ondragover = e => e.preventDefault();
+ondrop = e => {
+  e.preventDefault();
+  if (e.dataTransfer.files.length) read(e.dataTransfer.files);
+};
 $('full').onclick = () => window.open(location.href);
 $('full').hidden = innerWidth >= 900;
 onkeydown = e => { if (e.key === 'Escape') choose(null); };
 matchMedia('(prefers-color-scheme: dark)').onchange = draw;
-window.c1 = { choose, clock }; // For tests
-draw();
+window.c1 = { choose, clock, read }; // For tests
+// Opened on the page for files, it still reads the session, in case somebody goes back.
+const first = app.state.tab;
+read(null);
+if (first === 'Open') app.open('Open');

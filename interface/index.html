@@ -15,6 +15,7 @@
     <div class="bar">
       <select id="site" aria-label="Site"></select>
       <button id="pause" class="icon" type="button" aria-pressed="false" aria-label="Pause" title="Hold this view still. Recording goes on"></button>
+      <button id="open" class="icon" type="button" aria-label="Open a recording" title="Open a recording"></button>
       <button id="full" class="icon" type="button" aria-label="Open in a tab" title="Open in a tab"></button>
     </div>
     <div class="bar">
@@ -26,6 +27,8 @@
       </select>
       <input id="find" type="search" placeholder="Filter by address, API or script" aria-label="Filter" autocomplete="off" spellcheck="false">
     </div>
+    <button id="back" class="plain cut" type="button" hidden></button>
+    <input id="files" type="file" accept=".c1rec" multiple hidden>
     <div id="stopped" role="alert" hidden></div>
     <div id="tabs" role="tablist"></div>
   </header>
