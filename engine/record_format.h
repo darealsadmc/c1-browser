@@ -34,13 +34,14 @@ enum class Kind : uint32_t {
   kStreamBegin = 1, kStreamEnd = 2, kRealmBegin = 3, kRealmEnd = 4, kBlobPart = 5, kRingEnd = 6,
   kClockRead = 10, kRandomRead = 11, kHostRead = 12, kTaskBegin = 13, kTaskEnd = 14, kMessageSend = 15, kMessageReceive = 16, kTaskSchedule = 17,
   kScriptCompiled = 20, kCookieWrite = 21, kCookieRead = 22, kScriptSeen = 23, kApiCall = 24, kFunctionSeen = 25, kApiAnswer = 26, kRequestStart = 27, kCookieOutcome = 28,
+  kNetworkRequest = 40, kNetworkResponse = 41, kNetworkData = 42, kNetworkEnd = 43, kPartBegin = 44,
   kPropertyLoad = 30, kPropertyStore = 31, kCall = 32, kBranch = 33, kCoverage = 34,
 };
 enum class Id : uint8_t {
   kVersion = 1, kType = 2, kParentStream = 3, kParentRealm = 4, kUrl = 5, kOrigin = 6, kSource = 7, kValue = 8, kApi = 9, kName = 10,
   kStack = 11, kScript = 12, kTask = 13, kEdge = 14, kBlob = 15, kOffset = 16, kTotal = 17, kCount = 18,
   kDomain = 19, kPath = 20, kExpires = 21, kResult = 22,
-  kFunction = 23, kSite = 24, kObject = 25, kKey = 26, kValueObject = 27, kEnd = 28, kNative = 29, kRan = 30, kFrame = 31, kArgument = 32, kValueKind = 33, kLine = 34, kColumn = 35, kWorld = 36, kReason = 37, kRequest = 38, kFlags = 39,
+  kFunction = 23, kSite = 24, kObject = 25, kKey = 26, kValueObject = 27, kEnd = 28, kNative = 29, kRan = 30, kFrame = 31, kArgument = 32, kValueKind = 33, kLine = 34, kColumn = 35, kWorld = 36, kReason = 37, kRequest = 38, kFlags = 39, kMethod = 40, kHeaders = 41, kEncoding = 42, kProcess = 43, kTop = 44,
 };
 // JavaScript strings are Latin-1 or UTF-16 and may hold lone surrogates, so they are never converted to UTF-8 here.
 enum class Type : uint8_t { kU64 = 1, kF64 = 2, kBytes = 3, kLatin1 = 4, kUtf16 = 5, kBlobRef = 6 };
@@ -166,15 +167,19 @@ inline bool ParseRecord(std::span<const uint8_t> record, Envelope& envelope, std
 }
 
 // Stream 0 belongs to the browser process: only it can know that a page process is gone, what the ring lost, and what became of a cookie.
-inline bool PageMayWrite(Kind kind, const Envelope& e) { return e.stream != 0 && kind != Kind::kRingEnd && kind != Kind::kCookieOutcome; }
+inline bool PageMayWrite(Kind kind, const Envelope& e) { return e.stream != 0 && kind != Kind::kRingEnd && kind != Kind::kCookieOutcome && kind != Kind::kPartBegin && !(kind >= Kind::kNetworkRequest && kind <= Kind::kNetworkEnd); }
+// The network service has a ring of its own and may say nothing about pages. A page process may not claim what the network did.
+inline constexpr uint32_t kNetworkProcess = 0xFFFFFFFF;
+inline bool NetworkMayWrite(Kind kind, const Envelope& e) { return e.stream == 1 && kind >= Kind::kNetworkRequest && kind <= Kind::kNetworkEnd; }
 
 // A record of the browser process. It goes straight to the file, so it needs no ring, no blob parts and no sequence number.
 class BrowserRecord {
  public:
-  explicit BrowserRecord(uint64_t time_ns);
+  explicit BrowserRecord(uint64_t time_ns, uint64_t sequence = 0, uint32_t stream = 0);
   ~BrowserRecord();
   BrowserRecord& U64(Id id, uint64_t v) { Tag(id, Type::kU64); Put(&v, 8); return *this; }
   BrowserRecord& F64(Id id, double v) { Tag(id, Type::kF64); Put(&v, 8); return *this; }
+  BrowserRecord& Bytes(Id id, std::span<const uint8_t> v) { return Text(id, Type::kBytes, v.data(), v.size()); }
   BrowserRecord& Latin1(Id id, std::string_view v) { return Text(id, Type::kLatin1, v.data(), v.size()); }
   BrowserRecord& Utf16(Id id, std::u16string_view v) { return Text(id, Type::kUtf16, v.data(), v.size() * 2); }
   std::vector<uint8_t> Take() { return std::move(out_); }
@@ -185,7 +190,7 @@ class BrowserRecord {
   BrowserRecord& Text(Id id, Type type, const void* p, size_t bytes) { const uint32_t n = static_cast<uint32_t>(bytes); Tag(id, type); Put(&n, 4); Put(p, n); return *this; }
   std::vector<uint8_t> out_;
 };
-inline BrowserRecord::BrowserRecord(uint64_t time_ns) { const Envelope e{0, time_ns, 0, 0}; Put(&e, sizeof(e)); }
+inline BrowserRecord::BrowserRecord(uint64_t time_ns, uint64_t sequence, uint32_t stream) { const Envelope e{sequence, time_ns, stream, 0}; Put(&e, sizeof(e)); }
 inline BrowserRecord::~BrowserRecord() = default;
 inline std::vector<uint8_t> RingEndRecord(uint64_t time_ns, uint64_t dropped, bool intact) {
   return BrowserRecord(time_ns).U64(Id::kCount, dropped).U64(Id::kResult, intact).Take();

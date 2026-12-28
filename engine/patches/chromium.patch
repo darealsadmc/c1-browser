@@ -31,6 +31,44 @@ index abbf28815f..54bffb1021 100644
    RenderFrameHostImpl* root_frame_host = rfh->GetMainFrame();
  
    if (!root_frame_host->IsActive())
+diff --git a/services/network/BUILD.gn b/services/network/BUILD.gn
+index ebc6e1788b..a95dcc9c95 100644
+--- a/services/network/BUILD.gn
++++ b/services/network/BUILD.gn
+@@ -2,6 +2,7 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
++import("//brave/services/network/sources.gni")
+ import("//build/config/features.gni")
+ import("//components/vrp_flags/features.gni")
+ import("//mojo/public/tools/bindings/mojom.gni")
+@@ -11,6 +12,8 @@ import("//testing/libfuzzer/fuzzer_test.gni")
+ 
+ component("network_service") {
+   sources = [
++    "//brave/services/network/c1_network_recorder.cc",
++    "//brave/services/network/c1_network_recorder.h",
+     "accept_ch_frame_interceptor.cc",
+     "accept_ch_frame_interceptor.h",
+     "chunked_data_pipe_upload_data_stream.cc",
+@@ -365,6 +368,8 @@ component("network_service") {
+   }
+ 
+   deps = [
++    "//brave/components/c1",
++    "//brave/components/c1:mojom",
+     "//base",
+     "//base:build_time",
+     "//build:chromecast_buildflags",
+@@ -404,6 +409,7 @@ component("network_service") {
+     "//third_party/zstd:decompress",
+     "//url",
+   ]
++  deps += brave_services_network_deps
+ 
+   if (is_linux || is_chromeos) {
+     deps += [
 diff --git a/services/network/restricted_cookie_manager.cc b/services/network/restricted_cookie_manager.cc
 index 071489be83..b180313910 100644
 --- a/services/network/restricted_cookie_manager.cc
@@ -49,10 +87,103 @@ index 071489be83..b180313910 100644
        std::vector<mojom::CookieOrLineWithAccessResultPtr> notify;
        notify.push_back(mojom::CookieOrLineWithAccessResult::New(
 diff --git a/services/network/url_loader.cc b/services/network/url_loader.cc
-index a03063d075..210b140f20 100644
+index a03063d075..d569970eb8 100644
 --- a/services/network/url_loader.cc
 +++ b/services/network/url_loader.cc
-@@ -2569,8 +2569,8 @@ void URLLoader::ReportFlaggedResponseCookies(bool call_cookie_observer) {
+@@ -4,6 +4,8 @@
+ 
+ #include "services/network/url_loader.h"
+ 
++#include "brave/services/network/c1_network_recorder.h"
++
+ #include <algorithm>
+ #include <limits>
+ #include <map>
+@@ -567,8 +569,20 @@ URLLoader::URLLoader(
+         request.net_log_reference_info.value());
+   }
+ 
++  const uint32_t c1_process =
++      factory_params_->process_id.is_browser()
++          ? 0
++          : static_cast<uint32_t>(factory_params_->process_id.GetUnsafeValue());
++  C1NetworkRequest(*url_request_, request.url.spec(), devtools_request_id(),
++                   c1_process);
+   // Resolve elements from request_body and prepare upload data.
+   if (request.request_body.get()) {
++    for (const auto& element : *request.request_body->elements()) {
++      if (element.type() == mojom::DataElementDataView::Tag::kBytes) {
++        C1NetworkUpload(*url_request_,
++                        element.As<network::DataElementBytes>().bytes());
++      }
++    }
+     OpenFilesForUpload(request);
+     return;
+   }
+@@ -839,6 +853,13 @@ void URLLoader::FollowRedirect(
+   // requests by the same client.
+   local_network_access_interceptor_.ResetForRedirect(
+       new_url ? *new_url : *deferred_redirect_url_);
++  C1NetworkRequest(
++      *url_request_, (new_url ? *new_url : *deferred_redirect_url_).spec(),
++      devtools_request_id(),
++      factory_params_->process_id.is_browser()
++          ? 0
++          : static_cast<uint32_t>(
++                factory_params_->process_id.GetUnsafeValue()));
+ 
+   deferred_redirect_url_.reset();
+   new_redirect_url_ = new_url;
+@@ -992,6 +1013,9 @@ void URLLoader::OnReceivedRedirect(net::URLRequest* url_request,
+   *defer_redirect = true;
+ 
+   mojom::URLResponseHeadPtr response = BuildResponseHead();
++  C1NetworkResponse(*url_request_, raw_response_headers_
++                                       ? raw_response_headers_.get()
++                                       : url_request_->response_headers());
+   DispatchOnRawResponse();
+   ReportFlaggedResponseCookies(false);
+ 
+@@ -1200,6 +1224,22 @@ void URLLoader::OnResponseStarted(net::URLRequest* url_request, int net_error) {
+   }
+ 
+   response_ = BuildResponseHead();
++  C1NetworkResponse(*url_request_, raw_response_headers_
++                                       ? raw_response_headers_.get()
++                                       : url_request_->response_headers());
++  if (!response_->client_side_content_decoding_types.empty()) {
++    std::string encoding;
++    for (net::SourceStreamType type :
++         response_->client_side_content_decoding_types) {
++      const char* name = type == net::SourceStreamType::kBrotli    ? "br"
++                         : type == net::SourceStreamType::kDeflate ? "deflate"
++                         : type == net::SourceStreamType::kGzip    ? "gzip"
++                         : type == net::SourceStreamType::kZstd    ? "zstd"
++                                                                   : "unknown";
++      encoding += (encoding.empty() ? "" : ",") + std::string(name);
++    }
++    C1NetworkEncoding(*url_request_, encoding);
++  }
+   DispatchOnRawResponse();
+ 
+   if (expected_response_headers_for_synthetic_response &&
+@@ -2001,6 +2041,7 @@ void URLLoader::MaybeNotifyHeaderClientOfFailure(int net_error) {
+ }
+ 
+ void URLLoader::NotifyCompleted(int error_code) {
++  C1NetworkEnd(*url_request_, error_code);
+   // Ensure sending the final upload progress message here, since
+   // OnResponseCompleted can be called without OnResponseStarted on cancellation
+   // or error cases.
+@@ -2216,6 +2257,7 @@ void URLLoader::SetRawRequestHeadersAndNotify(
+     DispatchOnRawRequest(std::move(header_array));
+   }
+ 
++  C1NetworkHeaders(*url_request_, headers.headers());
+   raw_request_line_size_ = headers.request_line().size();
+   // Each header's format is "{key}: {value}\r\n" so add 4 bytes for each
+   // header.
+@@ -2569,8 +2611,8 @@ void URLLoader::ReportFlaggedResponseCookies(bool call_cookie_observer) {
    std::vector<mojom::CookieOrLineWithAccessResultPtr> reported_cookies;
    for (const auto& cookie_line_and_access_result :
         url_request_->maybe_stored_cookies()) {
@@ -63,6 +194,20 @@ index a03063d075..210b140f20 100644
        mojom::CookieOrLinePtr cookie_or_line;
        if (cookie_line_and_access_result.cookie.has_value()) {
          cookie_or_line = mojom::CookieOrLine::NewCookie(
+@@ -2672,6 +2714,13 @@ void URLLoader::ResetRawHeadersForRedirect() {
+ 
+ void URLLoader::MaybeCollectDurableMessage(size_t new_data_offset,
+                                            int num_bytes) {
++  if (pending_write_ && num_bytes > 0) {
++    C1NetworkBody(*url_request_,
++                  base::as_byte_span(base::span(*pending_write_)
++                                         .subspan(new_data_offset,
++                                                  static_cast<size_t>(
++                                                      num_bytes))));
++  }
+   if (!pending_write_ || !durable_message_writer_) {
+     return;
+   }
 diff --git a/third_party/blink/common/messaging/cloneable_message.cc b/third_party/blink/common/messaging/cloneable_message.cc
 index cbdfff6dfd..91fe92050f 100644
 --- a/third_party/blink/common/messaging/cloneable_message.cc
@@ -473,6 +618,41 @@ index bf60c1ec16..82fe83df60 100644
  };
  
  }  // namespace blink
+diff --git a/third_party/blink/renderer/core/loader/frame_fetch_context.cc b/third_party/blink/renderer/core/loader/frame_fetch_context.cc
+index 422b8e9d3a..e4a9a112ba 100644
+--- a/third_party/blink/renderer/core/loader/frame_fetch_context.cc
++++ b/third_party/blink/renderer/core/loader/frame_fetch_context.cc
+@@ -53,6 +53,8 @@ BASE_FEATURE(kFastMemoryCacheWithDevTools, base::FEATURE_ENABLED_BY_DEFAULT);
+ #include "services/network/public/mojom/permissions_policy/permissions_policy_feature.mojom-blink.h"
+ #include "services/network/public/mojom/web_client_hints_types.mojom-blink.h"
+ #include "services/network/public/mojom/web_client_hints_types.mojom-shared.h"
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
++#include "third_party/blink/renderer/core/inspector/identifiers_factory.h"
+ #include "third_party/blink/public/common/associated_interfaces/associated_interface_provider.h"
+ #include "third_party/blink/public/common/client_hints/client_hints.h"
+ #include "third_party/blink/public/common/device_memory/approximated_device_memory.h"
+@@ -637,6 +639,7 @@ void FrameFetchContext::AddClientHintsIfNecessary(
+ 
+   // Check if |url| is allowed to run JavaScript. If not, client hints are not
+   // attached to the requests that initiate on the render side.
++  BRAVE_FRAME_FETCH_CONTEXT_ADD_CLIENT_HINTS_IF_NECESSARY
+   if (!GetFrame()->ScriptEnabled()) {
+     return;
+   }
+@@ -938,6 +941,13 @@ void FrameFetchContext::PopulateResourceRequestBeforeCacheAccess(
+     ResourceRequest& request) {
+   if (!GetResourceFetcherProperties().IsDetached()) {
+     probe::SetDevToolsIds(Probe(), request, options.initiator_info);
++    // C1: the network service names a request by this; without a debugger
++    // nobody sets it.
++    if (C1Recording() && request.GetDevToolsId().IsNull() &&
++        options.initiator_info.name != fetch_initiator_type_names::kInternal) {
++      request.SetDevToolsId(
++          IdentifiersFactory::SubresourceRequestId(request.InspectorId()));
++    }
+   }
+ 
+   // CSP may change the url, if Upgrade-Insecure-Request is enforced for
 diff --git a/third_party/blink/renderer/core/loader/frame_loader.cc b/third_party/blink/renderer/core/loader/frame_loader.cc
 index d8b221b7f9..312b5c1a5f 100644
 --- a/third_party/blink/renderer/core/loader/frame_loader.cc
@@ -622,6 +802,34 @@ index 901ee5059b..e5b2aef941 100644
    probe::WillSendRequest(
        worker_fetch_context_->GetExecutionContext(), nullptr,
        fetcher_properties_->GetFetchClientSettingsObject().GlobalObjectUrl(),
+diff --git a/third_party/blink/renderer/core/loader/worker_fetch_context.cc b/third_party/blink/renderer/core/loader/worker_fetch_context.cc
+index 0c6724a03d..d569236c5d 100644
+--- a/third_party/blink/renderer/core/loader/worker_fetch_context.cc
++++ b/third_party/blink/renderer/core/loader/worker_fetch_context.cc
+@@ -6,6 +6,9 @@
+ 
+ #include "base/feature_list.h"
+ #include "base/task/single_thread_task_runner.h"
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
++#include "third_party/blink/renderer/platform/loader/fetch/fetch_initiator_type_names.h"
++#include "third_party/blink/renderer/core/inspector/identifiers_factory.h"
+ #include "third_party/blink/public/common/features.h"
+ #include "third_party/blink/public/mojom/fetch/fetch_api_request.mojom-blink.h"
+ #include "third_party/blink/public/platform/web_content_settings_client.h"
+@@ -340,6 +343,13 @@ void WorkerFetchContext::UpgradeResourceRequestForLoader(
+     const ResourceLoaderOptions& options) {
+   if (!GetResourceFetcherProperties().IsDetached()) {
+     probe::SetDevToolsIds(Probe(), out_request, options.initiator_info);
++    // C1: the network service names a request by this; without a debugger
++    // nobody sets it.
++    if (C1Recording() && out_request.GetDevToolsId().IsNull() &&
++        options.initiator_info.name != fetch_initiator_type_names::kInternal) {
++      out_request.SetDevToolsId(
++          IdentifiersFactory::SubresourceRequestId(out_request.InspectorId()));
++    }
+   }
+   SetFirstPartyCookie(out_request);
+ }
 diff --git a/third_party/blink/renderer/core/messaging/message_port.cc b/third_party/blink/renderer/core/messaging/message_port.cc
 index 747ee273eb..6918ed08cb 100644
 --- a/third_party/blink/renderer/core/messaging/message_port.cc

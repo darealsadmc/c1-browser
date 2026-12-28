@@ -5,10 +5,15 @@
 #include <vector>
 
 #include "base/command_line.h"
+#include "base/containers/span.h"
 #include "base/files/file.h"
+#include "base/files/file_enumerator.h"
+#include "base/files/file_util.h"
 #include "base/functional/bind.h"
 #include "base/logging.h"
 #include "base/memory/unsafe_shared_memory_region.h"
+#include "base/strings/string_number_conversions.h"
+#include "base/strings/stringprintf.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/time/time.h"
 #include "base/timer/timer.h"
@@ -55,9 +60,9 @@ void OnCookies(content::RenderFrameHost& frame, const network::mojom::CookieAcce
 
 class Recording::Files {
  public:
-  explicit Files(base::File file) : file_(std::move(file)) {
-    out_.assign(std::begin(kFileMagic), std::end(kFileMagic));
-    Flush();
+  // One file, or with a `part` size a folder of parts, of which about `keep` bytes stay.
+  Files(base::FilePath path, uint64_t part, uint64_t keep) : path_(std::move(path)), part_(part), keep_(keep) {
+    Open();
     timer_.Start(FROM_HERE, base::Milliseconds(50), this, &Files::Drain);
   }
   ~Files() {
@@ -105,7 +110,7 @@ class Recording::Files {
       const ReadResult result = source.reader->Read(kind, record_);
       if (result == ReadResult::kEmpty) return;
       Envelope envelope;
-      if (result == ReadResult::kCorrupt || !ParseRecord(record_, envelope, fields_) || !PageMayWrite(static_cast<Kind>(kind), envelope)) {
+      if (result == ReadResult::kCorrupt || !ParseRecord(record_, envelope, fields_) || !(source.process == kNetworkProcess ? NetworkMayWrite(static_cast<Kind>(kind), envelope) : PageMayWrite(static_cast<Kind>(kind), envelope))) {
         source.corrupt = true;
         return;
       }
@@ -134,9 +139,54 @@ class Recording::Files {
       PLOG(ERROR) << "C1 recording stopped: cannot write the file";
       file_.Close();
     }
+    written_ += out_.size();
     out_.clear();
+    // `out_` only ever holds whole records, so a part never ends inside one.
+    if (part_ && file_.IsValid() && written_ >= part_) Open();
   }
 
+  void Open() {
+    base::FilePath name = path_;
+    if (part_) {
+      if (!number_) {
+        base::CreateDirectory(path_);
+        base::Time::Exploded t;
+        base::Time::Now().UTCExplode(&t);
+        started_ = base::StringPrintf("%04d%02d%02d-%02d%02d%02d-%03d", t.year, t.month, t.day_of_month, t.hour, t.minute, t.second, t.millisecond);
+      }
+      name = path_.AppendASCII(base::StringPrintf("c1-%s-%05u.c1rec", started_.c_str(), ++number_));
+    }
+    // Never overwrites: an existing recording is someone's evidence.
+    file_ = base::File(name, base::File::FLAG_CREATE | base::File::FLAG_WRITE | base::File::FLAG_WIN_SHARE_DELETE);
+    if (!file_.IsValid()) LOG(ERROR) << "C1 recording not started: " << base::File::ErrorToString(file_.error_details());
+    // Records carry a clock that starts with the computer; this ties it to the date.
+    const base::TimeTicks now = base::TimeTicks::Now();
+    out_.assign(std::begin(kFileMagic), std::end(kFileMagic));
+    AppendToFile(out_, 0, static_cast<uint32_t>(Kind::kPartBegin), BrowserRecord((now - base::TimeTicks()).InNanoseconds())
+        .F64(Id::kValue, base::Time::Now().InMillisecondsFSinceUnixEpoch()).U64(Id::kCount, number_).Take());
+    if (file_.IsValid() && !file_.WriteAtCurrentPosAndCheck(out_)) file_.Close();
+    out_.clear();
+    written_ = 0;
+    if (part_) Trim(name);
+  }
+
+  // Only files with our own name pattern are touched. The names sort by age.
+  void Trim(const base::FilePath& current) {
+    std::map<base::FilePath, uint64_t> parts;
+    uint64_t total = 0;
+    base::FileEnumerator files(path_, false, base::FileEnumerator::FILES, FILE_PATH_LITERAL("c1-????????-??????-???-?????.c1rec"));
+    for (base::FilePath f = files.Next(); !f.empty(); f = files.Next()) total += parts[f] = static_cast<uint64_t>(files.GetInfo().GetSize());
+    for (const auto& [file, size] : parts) {
+      if (total + part_ <= keep_ || file == current) break;
+      if (base::DeleteFile(file)) total -= size;
+    }
+  }
+
+  const base::FilePath path_;
+  const uint64_t part_, keep_;
+  std::string started_;
+  uint32_t number_ = 0;
+  uint64_t written_ = 0;
   base::File file_;
   std::map<uint32_t, std::unique_ptr<Source>> sources_;
   std::vector<uint8_t> out_, record_;
@@ -147,23 +197,26 @@ class Recording::Files {
 // static
 Recording* Recording::Get() {
   static base::NoDestructor<std::unique_ptr<Recording, void (*)(Recording*)>> recording([] {
-    const base::FilePath path = base::CommandLine::ForCurrentProcess()->GetSwitchValuePath(kRecordSwitch);
-    return std::unique_ptr<Recording, void (*)(Recording*)>(path.empty() ? nullptr : new Recording(path), [](Recording* r) { delete r; });
+    const base::CommandLine& command = *base::CommandLine::ForCurrentProcess();
+    const base::FilePath file = command.GetSwitchValuePath(kRecordSwitch), folder = command.GetSwitchValuePath(kRecordFolderSwitch);
+    Recording* made = !file.empty() ? new Recording(file, false) : !folder.empty() ? new Recording(folder, true) : nullptr;
+    return std::unique_ptr<Recording, void (*)(Recording*)>(made, [](Recording* r) { delete r; });
   }());
   return recording->get();
 }
 
-Recording::Recording(base::FilePath path) {
+Recording::Recording(base::FilePath path, bool folder) {
+  auto megabytes = [&](const char* name, uint64_t usual) {
+    uint64_t n;
+    const std::string text = base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(name);
+    return (base::StringToUint64(text, &n) && n && n < (1 << 20) ? n : usual) << 20;
+  };
+  const uint64_t part = folder ? megabytes(kPartMegabytesSwitch, 128) : 0, keep = megabytes(kKeepMegabytesSwitch, 4096);
   // Without a task environment for timers and pipes the thread would be useless, so ask for an IO-capable one.
   thread_.StartWithOptions(base::Thread::Options(base::MessagePumpType::IO, 0));
   thread_.task_runner()->PostTask(FROM_HERE, base::BindOnce(
-      [](std::unique_ptr<Files>* files, base::FilePath path) {
-        // Never overwrites: an existing recording is someone's evidence.
-        base::File file(path, base::File::FLAG_CREATE | base::File::FLAG_WRITE | base::File::FLAG_WIN_SHARE_DELETE);
-        if (!file.IsValid()) LOG(ERROR) << "C1 recording not started: " << base::File::ErrorToString(file.error_details());
-        else *files = std::make_unique<Files>(std::move(file));
-      },
-      base::Unretained(&files_), std::move(path)));
+      [](std::unique_ptr<Files>* files, base::FilePath path, uint64_t part, uint64_t keep) { *files = std::make_unique<Files>(std::move(path), part, keep); },
+      base::Unretained(&files_), std::move(path), part, keep));
   g_cookie_hook = &OnCookies;
 }
 

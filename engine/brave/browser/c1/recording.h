@@ -16,7 +16,7 @@ namespace c1 {
 // Collects the rings of every page process into one file. Lives in the browser process, works on its own thread.
 class Recording {
  public:
-  // Null unless the browser was started with --c1-record=FILE.
+  // Null unless the browser was started with --c1-record=FILE or --c1-record-folder=FOLDER.
   static Recording* Get();
 
   Recording(const Recording&) = delete;
@@ -32,7 +32,7 @@ class Recording {
  private:
   class Files;
   friend class base::NoDestructor<Recording>;
-  explicit Recording(base::FilePath path);
+  Recording(base::FilePath path, bool folder);
   ~Recording();
 
   base::Thread thread_{"C1Recording"};

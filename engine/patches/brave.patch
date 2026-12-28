@@ -21,23 +21,40 @@ index 29c83f5f3e..c727ec65a4 100644
    // Based on chrome/browser/metrics/chrome_browser_main_extra_parts_metrics.cc
    // The instance needs to delete itself as it uses BrowserCollection observer
 diff --git a/browser/brave_content_browser_client.cc b/browser/brave_content_browser_client.cc
-index c2510a7cf8..869c40c07e 100644
+index c2510a7cf8..981532275b 100644
 --- a/browser/brave_content_browser_client.cc
 +++ b/browser/brave_content_browser_client.cc
-@@ -3,7 +3,9 @@
+@@ -3,7 +3,11 @@
   * License, v. 2.0. If a copy of the MPL was not distributed with this file,
   * You can obtain one at http://mozilla.org/MPL/2.0/. */
  
 +#include "brave/browser/c1/recording.h"
  #include "brave/browser/brave_content_browser_client.h"
++#include "brave/components/c1/record_format.h"
 +#include "brave/components/c1/switches.h"
++#include "services/network/public/mojom/network_service.mojom.h"
  
  #include <algorithm>
  #include <optional>
-@@ -623,6 +625,19 @@ void BraveContentBrowserClient::RenderProcessWillLaunch(
+@@ -623,6 +627,34 @@ void BraveContentBrowserClient::RenderProcessWillLaunch(
    ChromeContentBrowserClient::RenderProcessWillLaunch(host);
  }
  
++void BraveContentBrowserClient::BindUtilityHostReceiver(
++    const std::string& service_name,
++    mojo::GenericPendingReceiver receiver) {
++  // The name comes from the browser's own list of what it started.
++  if (c1::Recording* recording = c1::Recording::Get();
++      recording && service_name == network::mojom::NetworkService::Name_) {
++    if (auto r = receiver.As<c1::mojom::RecorderHost>()) {
++      recording->Bind(c1::kNetworkProcess, std::move(r));
++      return;
++    }
++  }
++  ChromeContentBrowserClient::BindUtilityHostReceiver(service_name,
++                                                      std::move(receiver));
++}
++
 +void BraveContentBrowserClient::ExposeInterfacesToRenderer(
 +    service_manager::BinderRegistry* registry,
 +    blink::AssociatedInterfaceRegistry* associated_registry,
@@ -54,7 +71,19 @@ index c2510a7cf8..869c40c07e 100644
  void BraveContentBrowserClient::
      RegisterAssociatedInterfaceBindersForRenderFrameHost(
          content::RenderFrameHost& render_frame_host,                // NOLINT
-@@ -1215,6 +1230,12 @@ void BraveContentBrowserClient::AppendExtraCommandLineSwitches(
+@@ -1186,6 +1218,11 @@ void BraveContentBrowserClient::AppendExtraCommandLineSwitches(
+ 
+   std::string process_type =
+       command_line->GetSwitchValueASCII(switches::kProcessType);
++  if (process_type == switches::kUtilityProcess && c1::Recording::Get() &&
++      command_line->GetSwitchValueASCII(switches::kUtilitySubType) ==
++          network::mojom::NetworkService::Name_) {
++    command_line->AppendSwitch(c1::kRecordSwitch);
++  }
+   if (process_type == switches::kRendererProcess) {
+ #if BUILDFLAG(BRAVE_V8_ENABLE_DRUMBRAKE)
+     if (base::FeatureList::IsEnabled(features::kBraveWebAssemblyJitless)) {
+@@ -1215,6 +1252,12 @@ void BraveContentBrowserClient::AppendExtraCommandLineSwitches(
          translate::switches::kBraveTranslateUseGoogleEndpoint,
      };
      command_line->CopySwitchesFrom(browser_command_line, kSwitchNames);
@@ -68,7 +97,7 @@ index c2510a7cf8..869c40c07e 100644
  }
  
 diff --git a/browser/brave_content_browser_client.h b/browser/brave_content_browser_client.h
-index 63472c9389..c9f2c9a9fb 100644
+index 63472c9389..838dd1bbd9 100644
 --- a/browser/brave_content_browser_client.h
 +++ b/browser/brave_content_browser_client.h
 @@ -60,6 +60,10 @@ class BraveContentBrowserClient : public ChromeContentBrowserClient {
@@ -82,6 +111,15 @@ index 63472c9389..c9f2c9a9fb 100644
    void RegisterAssociatedInterfaceBindersForRenderFrameHost(
        content::RenderFrameHost& render_frame_host,
        blink::AssociatedInterfaceRegistry& associated_registry) override;
+@@ -101,6 +105,8 @@ class BraveContentBrowserClient : public ChromeContentBrowserClient {
+   std::unique_ptr<optimization_guide::ModelBrokerClient>
+   CreateModelBrokerClient(content::BrowserContext* browser_context) override;
+ 
++  void BindUtilityHostReceiver(const std::string& service_name,
++                               mojo::GenericPendingReceiver receiver) override;
+   void RegisterBrowserInterfaceBindersForFrame(
+       content::RenderFrameHost* render_frame_host,
+       mojo::BinderMapWithContext<content::RenderFrameHost*>* map) override;
 diff --git a/browser/sources.gni b/browser/sources.gni
 index e19abfffe2..d187bc5be0 100644
 --- a/browser/sources.gni
@@ -136,3 +174,66 @@ index bcff68b059..be0d190a95 100644
    "//brave/components/brave_shields/core/common:mojom",
    "//brave/components/brave_shields/core/common/",
    "//brave/components/brave_user_agent/common",
+diff --git a/utility/brave_content_utility_client.cc b/utility/brave_content_utility_client.cc
+index 272ff31f3e..bba6392f99 100644
+--- a/utility/brave_content_utility_client.cc
++++ b/utility/brave_content_utility_client.cc
+@@ -5,6 +5,14 @@
+ 
+ #include "brave/utility/brave_content_utility_client.h"
+ 
++#include "base/command_line.h"
++#include "base/functional/bind.h"
++#include "brave/components/c1/switches.h"
++#include "brave/services/network/c1_network_recorder.h"
++#include "content/public/common/content_switches.h"
++#include "content/public/utility/utility_thread.h"
++#include "services/network/public/mojom/network_service.mojom.h"
++
+ #include <memory>
+ #include <utility>
+ 
+@@ -70,6 +78,19 @@ auto RunBraveWalletUtilsService(
+ BraveContentUtilityClient::BraveContentUtilityClient() = default;
+ BraveContentUtilityClient::~BraveContentUtilityClient() = default;
+ 
++void BraveContentUtilityClient::UtilityThreadStarted() {
++  ChromeContentUtilityClient::UtilityThreadStarted();
++  const base::CommandLine& command = *base::CommandLine::ForCurrentProcess();
++  if (command.HasSwitch(c1::kRecordSwitch) &&
++      command.GetSwitchValueASCII(switches::kUtilitySubType) ==
++          network::mojom::NetworkService::Name_) {
++    network::C1StartNetworkRecorder(
++        base::BindOnce([](mojo::GenericPendingReceiver receiver) {
++          content::UtilityThread::Get()->BindHostReceiver(std::move(receiver));
++        }));
++  }
++}
++
+ void BraveContentUtilityClient::RegisterMainThreadServices(
+     mojo::ServiceFactory& services) {
+ #if !BUILDFLAG(IS_ANDROID)
+diff --git a/utility/brave_content_utility_client.h b/utility/brave_content_utility_client.h
+index 0dbc9b7a52..e75bf518b1 100644
+--- a/utility/brave_content_utility_client.h
++++ b/utility/brave_content_utility_client.h
+@@ -20,6 +20,7 @@ class BraveContentUtilityClient : public ChromeContentUtilityClient {
+   ~BraveContentUtilityClient() override;
+ 
+   // ChromeContentUtilityClient overrides:
++  void UtilityThreadStarted() override;
+   void RegisterMainThreadServices(mojo::ServiceFactory& services) override;
+ };
+ 
+diff --git a/utility/sources.gni b/utility/sources.gni
+index ec135e1d63..5b91fe1732 100644
+--- a/utility/sources.gni
++++ b/utility/sources.gni
+@@ -16,6 +16,7 @@ brave_utility_sources = [
+ brave_utility_sources += brave_utility_importer_sources
+ 
+ brave_utility_deps = [
++  "//brave/components/c1",
+   "//brave/components/brave_rewards/core/buildflags",
+   "//brave/components/brave_wallet/common/buildflags",
+   "//brave/components/tor/buildflags",

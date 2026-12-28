@@ -35,8 +35,8 @@ What the C++ hooks write and every tool reads. Defined in `engine/record_format.
 | Cause | TaskSchedule, joined to TaskBegin by an edge number |
 | Evidence | ScriptCompiled, ScriptSeen (the address of a script on a stack that was not recorded itself), FunctionSeen (the function around a position, the first time it is on a stack; `Offset` and `End` are where it starts and ends in the script's text, absent for code outside a function), CookieWrite, CookieRead, ApiCall, ApiAnswer (what a promise from an ApiCall became; both have the same `Edge`), RequestStart (who asked for something from the network: `Name` is the DevTools request id, `Stack` is empty when the HTML or the browser asked; a redirect is not a new start. Without a `Name` the browser process makes the request, for a new document or a worker's script; `Frame` says for which frame), CookieOutcome (written by the browser process: whether a cookie was stored, and the rule that refused it) |
 | V8 trace | PropertyLoad, PropertyStore, Call, Branch, Coverage |
-
-Network records get their own kinds when that hook is designed.
+| Network | NetworkRequest, NetworkResponse, NetworkData, NetworkEnd (written by the network service, see below) |
+| File | PartBegin (written by the browser process: what the date was at this moment of the recorder's clock) |
 
 ## Cookie writes
 
@@ -63,11 +63,21 @@ The network service decides. It reports to the browser process, where a hook in 
   same process with the same name and value. The outcome comes about 100 ms later; after 3 seconds a write is shown as "outcome not seen".
 - `Source` replaces name, value, domain and path when the cookie could not even be read.
 
-## Messages
+## Network
 
-`MessageSend` and `MessageReceive` share an `Edge`. Covered: windows and frames, also in other processes, dedicated workers, message ports
-(and so shared workers), BroadcastChannel, and messages to and from service workers. One broadcast has one `MessageSend` and a
-`MessageReceive` for every channel that listens.
+`engine/brave/services/network/c1_network_recorder.cc` writes them, called from `services/network/url_loader.cc`, where every byte passes once.
+
+- The network service has a ring of its own. In the file it is process 4294967295, stream 1. The browser process accepts nothing else from it, and no network record from a page process.
+- `Task` tells requests apart. `Request` is the DevTools request number; the recorder sets it when no debugger does. `Process` is the page process that asked, 0 for the browser itself.
+- A `NetworkRequest` with a `Url` starts a request, and again for each redirect that is followed. One without carries the method and headers that were really sent; an answer from the cache has none.
+- `NetworkData` holds up to 32 KB of a body and its `Offset`. `Flags` 1 marks what the page sent. `NetworkEnd` has the error number, and in `Total` and `Count` the sizes received and sent, so a missing piece is always noticed.
+- `Encoding` is set when the page process does the unpacking. The bytes are recorded packed, and `src/wire.js` unpacks them.
+- The recorder never waits. Whatever does not fit in the ring is counted as lost.
+- Not covered: WebSocket frames, and uploads from files or streams.
+
+## Recording into a folder
+
+`--c1-record-folder=FOLDER` records into parts named `c1-<start>-<number>.c1rec`, 128 MB each (`--c1-record-part-mb`). When all of them are over 4096 MB (`--c1-record-keep-mb`), the oldest are removed; other files in the folder are never touched. A part never ends inside a record. Scripts and pages are only described the first time, so parts are read together, and what a removed part described is missing.
 
 ## From the page to the file
 
@@ -136,4 +146,7 @@ the receiving code runs. That is the order between threads and processes. Covere
 process, dedicated workers, and message ports, which shared workers use too. Chromium numbers most messages itself. For ports and frames in
 another process the number travels in a field that Chromium sends along for its debugger, so the message a page sees does not change.
 
-Not covered: BroadcastChannel, messages to and from service workers, and memory shared between threads.
+BroadcastChannel and messages to and from service workers are covered too; one broadcast has one `MessageSend` and a `MessageReceive` for every
+channel that listens.
+
+Not covered: memory shared between threads.
