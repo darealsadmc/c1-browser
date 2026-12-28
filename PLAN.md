@@ -138,7 +138,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] Dispatch loop finder | M4 | 4 | JavaScript, Rust | Function tables, switches, compare chains, hidden fetches, masked and packed opcodes and programs kept in text: the right one came first in all nine test VMs. Rust once the algorithm settles
 - [~] Guest opcode mapping | M4 | 5 | C++ | Prototype matches the test VM step for step. Turns V8's own interpreter steps into the page VM's pc, opcode and operands
 - [~] Live opcode trace | M4 | 6 | C++ | Address, opcode, operands, reads and writes of the test VM; shown nowhere yet
-- [~] Opcode table from watching | M4 | 7 | Rust | Prototype explains the simple opcodes of the test VM. Works out what each opcode does
+- [~] Opcode table from watching | M4 | 7 | Rust | Read off the data flow and shown by the vm command: every way through a handler, how often it ran, which operand picks it, and what it assumes. An opcode without a formula shows what its steps read and wrote. Missing: not tried on the VM of a real page
 - [~] Differential opcode oracle | M4 | 7 | C++, JavaScript | Two tests. The exact formulas are tried on every step of recordings with other input, and only values the first recording did not have count as cases (`src/verdicts.js`). The older simple explanations are tested by changing what a handler reads. Missing: such changes for the exact formulas, for which the hook has to accept `--change` together with `--steps`; checkpoints; web pages
 - [ ] Handlers made while running | M4 | 4 | JavaScript | BotGuard builds many of its instruction handlers with eval, one function at a time; each new one is linked to the moment and the code that made it
 - [x] Every V8 step with its data flow | M4 | 6 | C++, JavaScript | The hook writes every bytecode in about 3 bytes and only the values that cannot be calculated; the rest is worked out, with the calculation each value came from. Compared with V8's own values on nine test VMs: no difference. Test program only, not in the browser yet
@@ -152,7 +152,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [~] VMs written by others | M4 | 4 | JavaScript | First one done: three functions virtualized by the public tool js-virtualizer are explained on every step and come back as the original code, right for inputs that were not recorded, with nothing set up for it. Not tried: its second stage that also obfuscates the VM, larger programs, and other tools
 - [ ] Known algorithms named | M4 | 2 | JavaScript | Constants and shapes of known hashes and ciphers, such as FNV-1a, Murmur, TEA, AES tables or CRC, are marked in the decompiled code
 - [~] Functions of the VM | M4 | 4 | JavaScript, Rust | Calls and returns are matched over the whole run and shown as functions. Missing: their parameters and results, since they share the VM's registers, and functions that call themselves are not tested
-- [~] VM disassembler and flow graph | M4 | 4 | JavaScript, Rust | Every instruction with address, opcode, operands, effect and next address, and which ways never ran; code changed while running is listed in versions. Shown nowhere yet
+- [~] VM disassembler and flow graph | M4 | 4 | JavaScript, Rust | Every instruction with address, opcode, operands, effect and next address, and which ways never ran; code changed while running is listed in versions. Shown by the vm command as a listing; missing is a drawn graph
 - [x] VM score | M4 | 2 | JavaScript | Share of opcodes, and of executed steps, whose formulas passed on every recorded step
 - [ ] Nested VM tracing | M4 | 5 | Rust | Spots a handler that is itself an interpreter and traces inside it
 - [ ] VM alignment across loads | M4 | 7 | Rust | Separates real changes from re-encoding and carries names and notes over
@@ -164,7 +164,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] What goes in and out of WASM | M4 | 3 | C++ | Every call between JavaScript and a WASM module with arguments, results, the caller and the text it points at; 100,000 optimised calls each way were counted exactly. Not covered: calls between modules, suspending imports
 - [ ] Readings followed into WASM | M5 | 2 | JavaScript | The same search for values, but in the arguments and memory a WASM module gets: "this module was given the canvas"
 - [ ] Tracer panel | M4 | 4 | TypeScript | Live view inside the browser
-- [ ] vm command | M4 | 2 | JavaScript | Opcode table, disassembly and test results of a VM in a recording
+- [x] vm command | M4 | 2 | JavaScript | Opcode table, disassembly, decompiled code and test results of the VM in a trace, for a person (`c1 vm`) and for agents. Takes a recording with V8's steps, or a script that is run in the V8 test program; recordings of the browser hold no steps yet
 
 ## Deobfuscation
 

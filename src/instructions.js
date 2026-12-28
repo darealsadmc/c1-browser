@@ -1,5 +1,5 @@
 // The instructions of a VM: what each address of its program held and did in one run.
-import { endKey, isMet, Memory } from './explain.js';
+import { endKey, isExplained, isMet, Memory } from './explain.js';
 import { change, evaluate, same, text, UNKNOWN, walk } from './formula.js';
 import { fold, isNum, num } from './flow.js';
 import { isCode, Ref } from './shadow.js';
@@ -68,7 +68,7 @@ export function instructionsOf(lifted, explained, index) {
         if (!bytes.has(address)) bytes.set(address, v);
       }
       const way = n.ways.find((w) => wentBy(w, s, now));
-      if (!way?.proven || isOpen(way)) unexplained.add(id);
+      if (!way || !isExplained(way)) unexplained.add(id);
       if (way) n.seen.add(way);
       for (const p of pointers) n.pointers.get(p).add(evaluate(p, now));
       visit = { node: n, way, step, id };
@@ -228,11 +228,6 @@ export function addressLists(explained) {
   return new Set([...lists].filter(([, only]) => only).map(([key]) => key));
 }
 const wentBy = (w, s, now) => w.path === s.path && w.ending === endKey(s.ends) && w.split.every((c) => isMet(c, now));
-// Whether a formula of a way leaves out where a value came from, so that it cannot be written as code.
-const isOpen = (w) =>
-  [w.next, w.ends?.returns, ...w.calls.map((c) => c.f), ...w.effects.flatMap((e) => [e.f, ...(e.target ?? [])])]
-    .filter(Boolean)
-    .some((f) => [...walk(f)].some(([op, what]) => op === 'given' || (op === 'fresh' && what === 'unknown')));
 
 // The tops of stacks: places that are used to find other places and that move both up and down.
 function pointersOf(explained) {
@@ -288,7 +283,7 @@ export function blockOf(n, { fixed, operands, functions, lists, tables, assumed,
   const caught = [...n.seen].some(threw);
   const ways = new Map();
   for (const w of n.ways) {
-    if (!w.proven || isOpen(w) || (!caught && threw(w))) continue;
+    if (!isExplained(w) || (!caught && threw(w))) continue;
     const conditions = w.conditions.map(([f, answer]) => [fill(f), answer]);
     // An operand decides this one: it can never go this way here.
     if (conditions.some(([f, answer]) => f[0] === 'num' && !!f[1] !== answer)) continue;

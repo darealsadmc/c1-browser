@@ -101,5 +101,5 @@ function verdictOf({ cases, refuted, unseen }, opcode) {
   if (!opcode.explained) return 'not explained';
   if (refuted) return `refuted in ${refuted} steps`;
   const more = unseen ? `, ${unseen} steps went a way that is not explained` : '';
-  return cases ? `passed ${cases} cases${more}` : `untested${more}`;
+  return cases ? `passed ${cases} ${cases === 1 ? 'case' : 'cases'}${more}` : `untested${more}`;
 }

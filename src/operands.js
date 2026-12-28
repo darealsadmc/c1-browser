@@ -65,10 +65,29 @@ function listsThatChange(shapes) {
   return names;
 }
 
+function ask(asked, f, answer) {
+  const key = JSON.stringify(f);
+  if (!asked.has(key)) asked.set(key, { f, answers: new Set() });
+  asked.get(key).answers.add(answer);
+}
+// What an operand decides between ways that look the same otherwise, such as "add or multiply".
+function chosenBy(way, all) {
+  const look = (w) => JSON.stringify([w.at, w.conditions]);
+  const others = all.filter((w) => w !== way && look(w) === look(way));
+  const parts = (key, answer) => (other) => {
+    const { answers } = other.asked.get(key) ?? {};
+    return !answers || (answers.size === 1 && !answers.has(answer));
+  };
+  return [...way.asked]
+    .filter(([key, { answers }]) => answers.size === 1 && others.some(parts(key, [...answers][0])))
+    .map(([, { f, answers }]) => [f, ...answers]);
+}
+
 // The opcodes as a person wants to see them: operands are called a, b, c, the key is gone, and ways that only differ
 // in how they decode
 // are one. Gives [{ opcode, count, explained, operands, ways: [{ at, count, conditions, effects, calls, next, ends,
-// proven, open }] }].
+// proven, open, assumes, chosen }], letters }]. `letters` says which formula is called a, b, c, and `chosen` which
+// operands lead to this way.
 export function opcodeTable({ opcodes, operands }) {
   const table = [];
   for (const o of opcodes.values()) {
@@ -80,6 +99,7 @@ export function opcodeTable({ opcodes, operands }) {
         if (!names.has(key)) names.set(key, ['operand', String.fromCharCode(97 + (names.size % 26))]);
         return names.get(key);
       });
+    const inside = (f) => [f[0], ...f.slice(1).map((a) => (Array.isArray(a) ? named(a) : a))];
     const ways = new Map();
     for (const [at, list] of o.blocks) {
       for (const w of list) {
@@ -89,30 +109,32 @@ export function opcodeTable({ opcodes, operands }) {
           .map((e) => ({ ...e, target: e.target?.map(named) ?? null, f: named(e.f) }));
         const calls = w.calls.map((c) => ({ ...c, f: named(c.f) }));
         const ends = w.ends?.returns ? { returns: named(w.ends.returns) } : w.ends;
-        const shown = { at, conditions, effects, calls, next: w.next && named(w.next), ends };
+        const assumes = w.assumes.map(([f, answer]) => [named(f), answer]);
+        const shown = { at, assumes, conditions, effects, calls, next: w.next && named(w.next), ends };
         const key = JSON.stringify([
           at,
           conditions,
+          assumes,
+          w.proven,
           effects.map((e) => [e.target ?? e.place, e.f]),
           calls.map((c) => c.f),
           shown.next,
           ends,
         ]);
+        if (!ways.has(key)) ways.set(key, { ...shown, count: 0, proven: w.proven, open: 0, asked: new Map() });
         const known = ways.get(key);
-        if (!known) ways.set(key, { ...shown, count: w.count, proven: w.proven, open: w.open });
-        else
-          Object.assign(known, {
-            count: known.count + w.count,
-            proven: known.proven && w.proven,
-            open: known.open + w.open,
-          });
+        known.count += w.count;
+        known.open += w.open;
+        for (const [f, answer] of w.conditions) if (operands.is(f)) ask(known.asked, f, answer);
       }
     }
+    for (const w of ways.values()) w.chosen = chosenBy(w, [...ways.values()]).map(([f, answer]) => [inside(f), answer]);
     table.push({
       opcode: o.opcode,
       count: o.count,
       explained: o.explained,
       operands: names.size,
+      letters: new Map([...names].map(([key, [, letter]]) => [key, letter])),
       ways: [...ways.values()],
     });
   }

@@ -89,8 +89,9 @@ class Selections {
   }
 }
 
-// { site, kind, path, heads, count, opcodes } of the most used dispatcher, or null. `others` are the next best.
-export function findDispatch(records, { most = 3e6 } = {}) {
+// { site, kind, path, heads, count, opcodes } of a dispatcher, or null. `which`: 1 is the most used one. `others` are
+// the rest, the most used first.
+export function findDispatch(records, { most = 3e6, which = 1 } = {}) {
   const sites = new Map();
   const hits = new Map(); // Beginning of a loop -> the last time it was passed
   let time = 0;
@@ -130,11 +131,8 @@ export function findDispatch(records, { most = 3e6 } = {}) {
     found.push(s);
   }
   found.sort((a, b) => b.count - a.count || b.opcodes.size - a.opcodes.size);
-  if (!found.length) return null;
-  return {
-    ...found[0],
-    others: found.slice(1, 4).map(({ site, count, opcodes }) => ({ site, count, opcodes: opcodes.size })),
-  };
+  const chosen = found[which - 1];
+  return chosen ? { ...chosen, others: found.filter((s) => s !== chosen) } : null;
 }
 
 // Gives scopes and objects names that stay the same when an interpreter runs again with new ones: two that are first

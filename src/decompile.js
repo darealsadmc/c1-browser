@@ -169,12 +169,13 @@ function namesFor(formulas, places, program, initial, fixed) {
 
 const nameOf = (fn) => `f${String(fn).replace(/\W/g, '_')}`;
 
-function printer(names) {
+// Text of formulas and statements with the names of namesFor().
+export function printer(names) {
   const own = {
     variable: (name) => names.get(str(['var', name]))?.name ?? name,
     cell: (g) => {
       const h = names.get(str(g[1]));
-      return h?.kind === 'own' ? `${h.name}${g[2][1]}` : null;
+      return h?.kind === 'own' && isNum(g[2]) ? `${h.name}${g[2][1]}` : null;
     },
   };
   const show = (f, outer) => text(written(f), own, outer);
@@ -265,6 +266,7 @@ export function decompile(lifted, explained, { run: index = 0 } = {}) {
     lines,
     params,
     initial,
+    names,
     listing: listing(instructions, found, names),
     missing,
     assumed: [...assumed],
@@ -413,7 +415,7 @@ function listing(instructions, found, names) {
       pc: b.pc,
       at: n.at,
       opcode: n.opcode,
-      operands: [...n.operands.values()],
+      operands: n.operands,
       count: n.count,
       explained: !b.unexplained,
       goes: b.unexplained?.next,

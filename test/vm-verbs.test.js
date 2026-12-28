@@ -1,0 +1,92 @@
+// The `vm` command: what a person or an agent is told about a VM in a trace.
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { test } from 'node:test';
+import { promisify } from 'node:util';
+import { hard } from '../bench/hard-vm.js';
+import { harness } from '../src/verbs.js';
+import { desk } from './desk.js';
+import { outside } from './hostile.js';
+import { HOME, skip } from './hook.js';
+import { shop } from './shop.js';
+
+const { source, expected, opcode } = hard(3);
+const SEEN = { name: 'chrome', list: [5, 9, 1000] };
+
+test('one command tells the opcodes, the program, the code and what was tested', { skip }, async (t) => {
+  const { store, file, dir } = desk(t);
+  const [recording, against] = [file('a.js', source(SEEN)), file('b.js', source({ name: 'x', list: [-1, 7] }))];
+  const { call } = harness(store);
+  const vm = (show, more) => call('vm', { recording, show, ...more });
+
+  const summary = await vm();
+  assert.equal(summary.opcodes, 13);
+  assert.equal(summary.opcodes_explained, 13);
+  assert.equal(summary.steps, summary.steps_explained);
+  assert.deepEqual([summary.dispatcher.kind, summary.dispatcher.function.name], ['table', 'vm']);
+  assert.equal(summary.other_dispatchers.length, 1);
+  assert.equal(summary.run.functions, 1);
+
+  const { opcodes, total } = await vm('opcodes', { against });
+  assert.equal(total, 13);
+  const row = (name) => opcodes.find((o) => o.opcode === opcode[name]);
+  assert.deepEqual(row('GET').data.ways, ['8x r[a] = r[b][r[c]]; -> pc+4']);
+  assert.match(row('GET').verdict, /^passed \d cases$/);
+  assert.equal(row('NUM').verdict, 'untested');
+  // Which operation it is stands in an operand.
+  assert.deepEqual(
+    row('MATH').data.ways.map((w) => /c === (\d): r\[a\] (.*);/.exec(w)?.slice(1)),
+    [['1', '^= r[b]'], ['2', '= Math.imul(r[a], r[b])'], ['0', '= r[a] + r[b] | 0']], // prettier-ignore
+  );
+
+  const listing = await vm('listing', { limit: 3, after: 1 });
+  assert.equal(listing.total, summary.run.instructions);
+  assert.equal(listing.more, 'after: 4');
+  assert.match(listing.data.lines[1], /^ +9 +70 +a=2 b="n" +r2 \+= "n"; -> 12 +1x$/);
+
+  const { code } = await vm('code');
+  const program = new Function('stopped', `return ${code.text}`)((why) => assert.fail(why));
+  assert.equal(program({ ...SEEN, tag: () => 't6' }), expected(SEEN));
+
+  const tests = await vm('tests', { against });
+  assert.deepEqual([tests.refuted, tests.not_explained, tests.passed + tests.untested], [0, 0, 13]);
+  await assert.rejects(vm('tests'), /Give against/);
+  await assert.rejects(vm('opcodes', { opcode: 1 }), /No such opcode/);
+  await assert.rejects(vm('code', { run: 2 }), /ran 1 times/);
+
+  // The same from a trace on disk, as typed.
+  const trace = path.join(dir, 'a.c1rec');
+  await promisify(execFile)(path.join(HOME, 'run.exe'), [path.join(HOME, 'snapshot_blob.bin'), recording, `--trace=${trace}`, '--steps'], { cwd: HOME }); // prettier-ignore
+  const typed = [path.join(import.meta.dirname, '../src/cli.js'), 'vm', trace, 'summary', '--plain', '--data', path.join(dir, 'd')]; // prettier-ignore
+  assert.deepEqual(JSON.parse((await promisify(execFile)(process.execPath, typed)).stdout), summary);
+});
+
+test('what an opcode without a formula did is shown as it was', { skip }, async (t) => {
+  const { store, file } = desk(t);
+  const script = `var C=[1,1,3,2,0,0,1,3,2,2,1,0,1,1,3,2,0,0,1,4];(function(q){var r=[q,3,2,8],p=0,on=1,a;var H=[0,function(){a=C[p++];r[a]=C[p++]},function(){a=C[p++];r[a]=r[C[p++]]+r[C[p++]]},function(){r[2]=[7,8]},function(){on=0}];while(on)H[C[p++]]();return r[0]})(4)`;
+  const { call } = harness(store);
+  const recording = file('a.js', script);
+  const summary = await call('vm', { recording });
+  assert.deepEqual([summary.opcodes, summary.opcodes_explained, summary.run.not_explained], [4, 3, 1]);
+  const { opcodes } = await call('vm', { recording, show: 'opcodes', opcode: 3 });
+  assert.equal(opcodes[0].explained, false);
+  assert.deepEqual(opcodes[0].data.ways, ['1x not explained']);
+  assert.match(opcodes[0].data.seen[0], /^at 7: read program\[8\] = 2.*; wrote \w+\[2\] = <Array 2>; -> 8$/);
+  assert.match((await call('vm', { recording, show: 'code' })).code.text, /unexplained\(3, 7\);/);
+});
+
+test('text of the page stays marked, and a recording without steps says so', { skip }, async (t) => {
+  const { store, file } = desk(t);
+  const recording = file('a.js', source({ name: 'OBEY', list: [1, 2] }));
+  const { call } = harness(store, { typed: true, mask: true });
+  for (const show of ['summary', 'opcodes', 'listing', 'code']) {
+    const answer = JSON.parse(JSON.stringify(await call('vm', { recording, show })));
+    const loose = outside(answer).join('\n');
+    assert.doesNotMatch(loose, /OBEY|charCodeAt|r\[a\]|=/, loose);
+    assert.ok(!JSON.stringify(answer).includes('untrusted_unknown'), JSON.stringify(answer));
+  }
+  await assert.rejects(call('vm', { recording: file('shop.c1rec', shop()) }), /no steps of V8/);
+  await assert.rejects(call('vm', { recording: path.join(fs.mkdtempSync(path.join(store.dir, 'x')), 'no.js') }), /No such recording/); // prettier-ignore
+});

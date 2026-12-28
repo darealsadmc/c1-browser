@@ -1,0 +1,228 @@
+// What a VM in a trace does: its opcodes, its program, and how far the explanation can be trusted. Part of the harness
+// in verbs.js.
+import { printer } from './decompile.js';
+import { isExplained } from './explain.js';
+import { UNKNOWN } from './formula.js';
+import { opcodeTable } from './operands.js';
+import { isCode, Ref } from './shadow.js';
+import { fromPage } from './untrusted.js';
+import { vmOpener } from './vm-recording.js';
+
+const PARTS = ['summary', 'opcodes', 'listing', 'code', 'tests'];
+const EXAMPLES = 3;
+const LONG = 60;
+
+const cut = (s) => (s.length > LONG ? `${s.slice(0, LONG)}...` : s);
+function valueText(v) {
+  if (v instanceof Ref) return v.what === 'text' ? cut(JSON.stringify(v.about)) : `<${`${v.what} ${v.about}`.trim()}>`;
+  if (v === UNKNOWN || typeof v === 'symbol') return '?';
+  return cut(typeof v === 'string' ? JSON.stringify(v) : String(v));
+}
+const joined = (list, by) => list.filter(Boolean).join(by);
+
+// One way through a handler as a line: "4x when r[a] < 9: r[b] = 1; -> pc+3".
+function wayText(w, { show, statement }) {
+  if (!isExplained(w)) return `${w.count}x not explained`;
+  const when = [...w.chosen, ...w.conditions].map(([f, answer]) => show(answer ? f : ['!', f])).join(' && ');
+  const called = new Set();
+  const inline = (f) => {
+    if (!Array.isArray(f)) return f;
+    if (f[0] === 'result' && w.calls[f[1]]) {
+      called.add(f[1]);
+      return inline(w.calls[f[1]].f);
+    }
+    return f.map(inline);
+  };
+  const does = w.effects.map((e) => statement({ to: e.target ? ['cell', ...e.target.map(inline)] : ['var', e.place], f: inline(e.f) })); // prettier-ignore
+  const go = w.ends?.returns ? `return ${show(inline(w.ends.returns))}` : w.next ? `-> ${show(inline(w.next))}` : '';
+  const loop = typeof w.ends === 'string' ? 'goes on in a loop of the handler' : '';
+  const calls = w.calls.filter((_, n) => !called.has(n)).map((c) => `${show(c.f)};`);
+  const only = w.assumes.map(([f, answer]) => show(answer ? f : ['!', f])).join(' && ');
+  const at = w.at === 'start' ? '' : 'in a loop, ';
+  return joined(
+    [
+      `${w.count}x ${at}${when && `when ${when}: `}`.trim(),
+      ...calls,
+      ...does,
+      go,
+      loop,
+      only && `(only seen with ${only})`,
+      w.open && `(${w.open} steps could not be checked)`,
+    ],
+    ' ',
+  );
+}
+
+// What a place in memory is called: "r[3]" for the cell of a list that has a name.
+function placeNames({ names, initial }, program) {
+  const holders = new Map();
+  for (const { name, f } of names.values()) {
+    const v = f[0] === 'object' ? initial.things.get(f[1]) : initial.variables.get(f[1]);
+    if (v instanceof Ref) holders.set(String(v.id), name);
+  }
+  if (program instanceof Ref) holders.set(String(program.id), 'program');
+  return (place) => {
+    const [, id, key] = /^(\d+)\.(.*)$/s.exec(place) ?? [];
+    if (id !== undefined) return `${holders.get(id) ?? `#${id}`}[${key}]`;
+    return names.get(JSON.stringify(['var', place]))?.name ?? place;
+  };
+}
+// What steps of an opcode without a formula read and wrote, as it was.
+function examplesOf(vm, opcode, nameOf) {
+  const steps = vm.lifted.steps.filter((s) => s.opcode === opcode).slice(0, EXAMPLES);
+  // Not what belongs to every step: the handler that was picked, lists by themselves, scratch paper of the interpreter.
+  const matters = ([place, v]) => {
+    if (!place || isCode(v)) return false;
+    return /^\d+\./.test(place) || (vm.explained.state.has(place) && !(v instanceof Ref));
+  };
+  const pairs = (list) =>
+    list
+      .filter(matters)
+      .map(([place, v]) => `${nameOf(place)} = ${valueText(v)}`)
+      .join(', ');
+  return steps.map((s) => {
+    const read = pairs(s.stretches.flatMap((x) => [...x.reads]));
+    const wrote = pairs(s.stretches.flatMap((x) => x.effects.map((e) => [e.place, e.v])));
+    return `at ${s.pc}: read ${read || 'nothing'}; wrote ${wrote || 'nothing'}; -> ${s.next ?? 'the end'}`;
+  });
+}
+
+function pageOf(lines, { after = 0, limit = 200 }) {
+  const end = after + limit;
+  return { shown: lines.slice(after, end), ...(lines.length > end && { more: `after: ${end}` }) };
+}
+
+const testedRow = ({ opcode, verdict, cases, repeated, examples }) => ({
+  opcode,
+  verdict,
+  cases,
+  repeated,
+  ...(examples.length && { examples: examples.map((e) => ({ address: e.pc, verdict: e.verdict, why: e.why })) }),
+});
+
+const verbs = {
+  summary(vm, { run }) {
+    const { dispatch, runs, steps, codes } = vm.lifted;
+    const { score } = vm.explained;
+    const place = (d) => {
+      const code = [...codes.values()].find((c) => c.number === d.code);
+      return {
+        kind: d.kind,
+        times: d.count,
+        opcodes: d.opcodes.size,
+        script: code?.script,
+        function: code && fromPage('script', { name: code.name || '(no name)', from: code.start, to: code.end }),
+      };
+    };
+    const { code, functions, missing, assumed, params, listing } = vm.code(run);
+    return {
+      dispatcher: place(dispatch),
+      other_dispatchers: dispatch.others.slice(0, 5).map(place),
+      threads: vm.threads,
+      runs: runs.length,
+      steps: steps.length,
+      opcodes: score.opcodes,
+      opcodes_explained: score.explained,
+      steps_explained: score.stepsExplained,
+      run: {
+        number: run,
+        steps: steps.filter((s) => s.run === run - 1).length,
+        instructions: listing.length,
+        not_explained: listing.filter((r) => !r.explained).length,
+        functions,
+        lines: code.split('\n').length,
+        never_ran: missing.length,
+        takes: fromPage('script', { values: params.map((p) => `${p.name} = ${valueText(p.value)}`) }),
+        assumed: fromPage('script', { values: assumed }),
+      },
+    };
+  },
+  opcodes(vm, { run, opcode, tested, after, limit = 100 }) {
+    const made = vm.code(run);
+    const text = printer(made.names);
+    const nameOf = placeNames(made, vm.lifted.runs[run - 1].memory);
+    const all = opcodeTable(vm.explained).filter((o) => opcode === undefined || o.opcode === opcode);
+    if (!all.length) throw new Error('No such opcode ran');
+    const { shown, more } = pageOf(all, { after, limit });
+    return {
+      total: all.length,
+      opcodes: shown.map((o) => ({
+        opcode: o.opcode,
+        ran: o.count,
+        explained: o.explained,
+        verdict: tested?.get(o.opcode)?.verdict,
+        operands: o.letters.size,
+        data: fromPage('script', {
+          ways: o.ways.map((w) => wayText(w, text)),
+          ...(!o.explained && { seen: examplesOf(vm, o.opcode, nameOf) }),
+        }),
+      })),
+      more,
+    };
+  },
+  listing(vm, { run, after, limit }) {
+    const { listing } = vm.code(run);
+    const letters = new Map(opcodeTable(vm.explained).map((o) => [o.opcode, o.letters]));
+    const lines = listing.map((r) => {
+      const operands = [...r.operands]
+        .filter(([key]) => letters.get(r.opcode).has(key))
+        .map(([key, v]) => `${letters.get(r.opcode).get(key)}=${valueText(v)}`);
+      const ways = r.ways.map((w) =>
+        joined(
+          [w.when && `when ${w.when}:`, ...w.calls.map((c) => `${c};`), w.does, w.go, !w.ran && '(never ran)'],
+          ' ',
+        ),
+      );
+      const does = r.explained ? ways.join(' | ') : `not explained -> ${r.goes.join(' or ') || 'the end'}`;
+      return `${r.id.padStart(6)}  ${String(r.opcode).padStart(5)}  ${operands.join(' ').padEnd(16)}  ${does}  ${r.count}x`;
+    });
+    const { shown, more } = pageOf(lines, { after, limit });
+    return { total: lines.length, columns: 'address opcode operands effect times', data: fromPage('script', { lines: shown }), more }; // prettier-ignore
+  },
+  code(vm, { run, after, limit = 400 }) {
+    const { code } = vm.code(run);
+    const lines = code.split('\n');
+    const { shown, more } = pageOf(lines, { after, limit });
+    return { total: lines.length, code: fromPage('script', { text: shown.join('\n') }), more };
+  },
+  tests(vm, { tested }) {
+    if (!tested) throw new Error('Give against: a trace of the same VM with other input, or a script that makes one');
+    const rows = [...tested.values()].sort((a, b) => a.opcode - b.opcode);
+    const count = (of) => rows.filter((r) => r.verdict.startsWith(of)).length;
+    return {
+      passed: count('passed'),
+      refuted: count('refuted'),
+      untested: count('untested'),
+      not_explained: count('not explained'),
+      opcodes: rows.map(testedRow),
+    };
+  },
+};
+
+export function vmVerbs(store, { str, int, hidden }) {
+  const open = vmOpener(store, hidden);
+  return {
+    vm: {
+      about:
+        'The VM in a trace, a recording that holds every step of V8. summary: its dispatcher, runs and how much is explained. opcodes: what each one does, as formulas that predict every recorded step. listing: its program, instruction by instruction. code: the program as JavaScript; unexplained(opcode, address) stands for what has no formula. tests: the formulas tried on a second trace with other input (against). untested means that no step had new values.',
+      args: ['recording', 'show'],
+      need: ['recording'],
+      props: {
+        recording: str('Path of a trace (.c1rec), or of a script (.js) that is run in the V8 test program first'),
+        show: { type: 'string', enum: PARTS, description: 'Default summary' },
+        against: str('A second trace or script of the same VM with other input, for tests and the verdicts in opcodes'),
+        run: int('Which run of the VM, from 1. Default 1'),
+        opcode: int('Only this opcode', 0),
+        dispatcher: int('Which dispatcher when there are several, from 1, the most used first. Default 1', 1, 100),
+        thread: int('Which thread, the one with the most steps first. Default 1', 1, 1000),
+        after: int('Leave out this many rows, to read on', 0),
+        limit: int('Maximum rows', 1, 5000),
+      },
+      async run({ recording, show = 'summary', against, run = 1, dispatcher, thread, ...o }) {
+        const vm = await open(recording, { dispatcher, thread });
+        const tested = against === undefined ? null : vm.testOn(await open.records(against));
+        return verbs[show](vm, { run, tested, ...o });
+      },
+    },
+  };
+}

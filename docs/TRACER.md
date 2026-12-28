@@ -195,6 +195,24 @@ Still missing: parameters and results of the VM's functions (they share its regi
 ran (its bytes are not in the recording), and names. Names and corrections will be stored by
 behaviour, not by opcode number, so they survive a reshuffle.
 
+## The `vm` command
+
+`c1 vm <trace> [summary|opcodes|listing|code|tests]`, and the verb `vm` for agents, show all of the above (`src/vm-verbs.js`). A trace is a
+recording with every step of V8. Until the browser writes one, a `.js` file is run in the V8 test program first.
+
+    opcodes   144  33x  passed 10 cases   11x when c === 1: r[a] ^= r[b]; -> pc+4
+                                          11x when c === 2: r[a] = Math.imul(r[a], r[b]); -> pc+4
+    listing    21    110  b=0 c=2 a=3       r3 = r0[r2]; -> 25  1x
+
+- **`opcodes`**: one line for each way through a handler, with how often it ran. `a`, `b`, `c` are operands, `pc+4` the next address, and
+  `when c === 1` a meaning that an operand picks. `(only seen with ...)` is an assumption, see section 5. An opcode without a formula has
+  `seen`: what three of its steps read and wrote.
+- **`listing`**: address, opcode, operands, effect, where it goes, how often. A way that never ran is marked. `88'1` is the second version
+  of address 88, whose code had changed.
+- **`tests`** needs `--against`, a second trace of the same VM with other input.
+- `--dispatcher 2` takes the next place that looks like a dispatcher, `--run 2` the next run of the VM, `--thread 2` the next thread.
+- An agent gets everything that is made of the page's code in marked fields, and nothing from a recording with a hidden site.
+
 ## What works today
 
 `engine/v8/tracer.cc` is the hook. `scripts/build-v8-hook.js` builds it with a small program, `engine/v8/run.cc`, against the

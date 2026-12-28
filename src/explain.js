@@ -170,7 +170,7 @@ export function explain(lifted) {
       proven: !!best,
       open: best?.[1] ?? way.count,
     });
-    if (!best || best[1]) op.explained = false;
+    if (best?.[1] !== 0 || isOpen(shape)) op.explained = false;
   }
   for (const step of lifted.steps) opcodes.get(step.opcode).count++;
   const explained = [...opcodes.values()].filter((o) => o.explained);
@@ -199,6 +199,12 @@ export function explain(lifted) {
   };
 }
 
+// Whether a formula of a way leaves out where a value came from, so that it cannot be written as code.
+export const isExplained = (w) => w.proven && !isOpen(w);
+const isOpen = (w) =>
+  [w.next, w.ends?.returns, ...w.calls.map((c) => c.f), ...w.effects.flatMap((e) => [e.f, ...(e.target ?? [])])]
+    .filter(Boolean)
+    .some((f) => [...walk(f)].some(([op, what]) => op === 'given' || (op === 'fresh' && what === 'unknown')));
 const NOTHING = { conditions: [], effects: [], calls: [], next: null, ends: null, here: null };
 export const endKey = (ends) => (ends && typeof ends === 'object' ? 'end' : ends);
 

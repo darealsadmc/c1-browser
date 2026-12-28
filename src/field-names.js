@@ -7,6 +7,7 @@ about
 act
 activity
 added
+address
 after
 agent
 allowed
@@ -18,6 +19,7 @@ api
 apis
 argument
 arguments
+assumed
 at_least
 attributes
 b
@@ -32,12 +34,14 @@ c1/picture
 call
 caller
 calls
+cases
 change
 changed
 changes_by_itself
 closed
 code
 column
+columns
 comments
 complete
 constant
@@ -51,6 +55,7 @@ dialog
 differences
 different_values
 differs
+dispatcher
 element
 encoding
 ended
@@ -59,7 +64,9 @@ eval
 event
 events
 evidence
+examples
 expect
+explained
 failed_requests
 fields
 first
@@ -90,6 +97,7 @@ in_code_before
 in_plain
 initiator
 instance
+instructions
 invisible_characters
 items
 kept
@@ -120,6 +128,7 @@ near
 never
 never_ran
 new
+not_explained
 not_searched
 not_the_page
 notes
@@ -129,7 +138,12 @@ offset
 only_in_a
 only_in_b
 only_named_in
+opcode
+opcodes
+opcodes_explained
 opens
+operands
+other_dispatchers
 other_values
 outline
 packed
@@ -139,6 +153,7 @@ panel
 parted
 parts
 parts_never_run
+passed
 pause
 picture
 place
@@ -159,6 +174,8 @@ recipe
 recipes
 recorded
 recording
+refuted
+repeated
 replay
 req_headers
 request
@@ -194,6 +211,7 @@ stack
 state
 status
 steps
+steps_explained
 stops
 store
 stores
@@ -204,6 +222,7 @@ takes
 tell
 tests
 then
+threads
 threw
 times
 to
@@ -214,8 +233,10 @@ totals
 unknown
 unknown_page
 unseen
+untested
 until
 variables
+verdict
 view
 visible_text
 visits
