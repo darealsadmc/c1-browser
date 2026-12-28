@@ -80,6 +80,10 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] WebTransport | M2 | 2 | C++, JavaScript | Streams and datagrams in both directions, tied to the script that opened the connection
 - [x] Private windows are not recorded | M2 | 2 | C++ | Private, guest and Tor windows leave nothing in a recording unless --c1-record-private is given. The network service only writes requests it was told to let in
 - [x] What recording costs | M2 | 1 | JavaScript | Measured with scripts/speed.js, same browser with and without: building pages, layout, calculation and text 0 to 3 percent, requests 15, reading browser data 20, a storm of messages 46, and about 80 ns for each WASM call
+- [x] Pages survive recording | M2 | 2 | C++ | WASM compiled in the background ended the page, found on a Turnstile page that then hung for 48 seconds; such cases are now tests
+- [ ] Crash notice | M2 | 2 | C++, JavaScript | When a page process dies, C1 says so with the last thing it did. Today a crash looks like a site that hangs or refuses
+- [ ] Same page in plain Brave | M2 | 2 | JavaScript | One command opens a page in unmodified Brave and in C1 and says what differs, to answer "is it the site or is it us?"
+- [ ] Build for daily use | M2 | 2 | C++ | Without Chromium's debug checks, which stop a page or the browser where a normal release goes on. Needs one full build
 - [ ] Cheaper messages and WASM calls | M5 | 3 | C++ | The two places where recording costs most
 
 ## Time travel
@@ -87,6 +91,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] Offline replay | M1 | 3 | JavaScript | A recorded page runs again with the server gone
 - [x] Fixed Math.random | M1 | 1 | JavaScript | The same sequence in every replay
 - [~] Frozen clock | M3 | 4 | C++, Torque | Date replays exactly in the test program without changing V8; performance.now and timers need Blink
+- [ ] Recorded values handed back | M3 | 5 | C++ | A replay gives every call the value it had when it was recorded: clocks, random numbers, canvas, screen. Measured: Chromium's own virtual clock repeats Date and Math.random, but not performance.now, timer and network order, crypto or canvas
 - [~] Recorded crypto randomness | M3 | 2 | C++, Torque | Math.random replays exactly from its seed; crypto.getRandomValues needs Blink
 - [ ] Event and worker order | M3 | 7 | C++ | Blink tasks, V8 microtasks, worker messages and input arrive in the recorded order
 - [ ] Repeatable canvas, WebGL and audio | M3 | 4 | C++ | Replay returns the recorded readbacks
@@ -346,3 +351,5 @@ Each is one line: `- [state] Topic | the contradiction | the outcome`. State: `x
 - [x] Remember visits or leave nothing behind | "Removed when the browser closes" is a promise, but comparing with the last visit needs a memory | Only names of scripts, hosts, readings and cookies of the last 200 pages stay, never a value or an address with its fields, and one button removes them
 - [x] The same value or a proven way | A short value such as 8 is in nearly every request, so finding it says nothing | Short values only count when the field has the name of the reading, the address of the page never counts, and the page says "the same value" instead of "came from". Taint tracking stays the proof
 - [?] WASM calls recorded by default | Seeing every call keeps V8 from using its fastest wrappers: about 80 ns more per call, and JavaScript and WASM can call each other 980 instead of 4,000 levels deep, which a page could measure | On for now. If real sites become slow or a target measures it, it becomes a switch
+- [x] Virtual clock or recorded clock | Chromium can already run a page on a virtual clock, but it stands still inside a running script, so a VM that waits for time to pass never ends, and only some values repeat | Replay hands back the recorded readings one by one; the virtual clock at most helps to skip waits
+- [?] Debug checks on or off | They found two bugs of ours, but they also end the browser over things a release build ignores | On in the test build, off in the copy for daily use, once there is time for a full build
