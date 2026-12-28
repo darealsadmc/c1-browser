@@ -81,9 +81,9 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] Private windows are not recorded | M2 | 2 | C++ | Private, guest and Tor windows leave nothing in a recording unless --c1-record-private is given. The network service only writes requests it was told to let in
 - [x] What recording costs | M2 | 1 | JavaScript | Measured with scripts/speed.js, same browser with and without: building pages, layout, calculation and text 0 to 3 percent, requests 15, reading browser data 20, a storm of messages 46, and about 80 ns for each WASM call
 - [x] Pages survive recording | M2 | 2 | C++ | WASM compiled in the background ended the page, found on a Turnstile page that then hung for 48 seconds; such cases are now tests
-- [~] Crash notice | M2 | 2 | C++, JavaScript | When a page process dies, C1 says so with the last thing it did. Written; waits for the next engine build to be tested in the browser. Today a crash looks like a site that hangs or refuses
+- [x] Crash notice | M2 | 2 | C++, JavaScript | When a page process dies, C1 says so with the last thing the site did and how the process ended. Before, a crash looked like a page that stopped by itself
 - [ ] Same page in plain Brave | M2 | 2 | JavaScript | One command opens a page in unmodified Brave and in C1 and says what differs, to answer "is it the site or is it us?"
-- [ ] Build for daily use | M2 | 2 | C++ | Without Chromium's debug checks, which stop a page or the browser where a normal release goes on. Needs one full build
+- [~] Build for daily use | M2 | 2 | C++ | Without Chromium's debug checks and with its speed tuning. The full build is running
 - [x] Why C1 feels slower than Brave | M2 | 1 | JavaScript | Measured: our unmodified developer build is as slow as C1, up to 30 times slower than the released Brave at building pages. The build type is the cause, not the recording, which only shows in message storms
 - [x] Test windows out of sight | M2 | 1 | JavaScript | Browsers opened by tests stay off the screen, and a browser opened for a person starts on the ordinary start page instead of about:blank
 - [ ] Cheaper messages and WASM calls | M5 | 3 | C++ | The two places where recording costs most
@@ -92,13 +92,15 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 
 - [x] Offline replay | M1 | 3 | JavaScript | A recorded page runs again with the server gone
 - [x] Fixed Math.random | M1 | 1 | JavaScript | The same sequence in every replay
-- [~] Frozen clock | M3 | 4 | C++, Torque | Date replays exactly in the test program without changing V8; performance.now and timers need Blink
-- [~] Recorded values handed back | M3 | 5 | C++ | A replay gives every call the value it had when it was recorded: clocks, random numbers, canvas, screen. Measured: Chromium's own virtual clock repeats Date and Math.random, but not performance.now, timer and network order, crypto or canvas
+- [x] Frozen clock | M3 | 4 | C++, Torque | A replay hands back every recorded clock reading, Date, performance.now and animation frames alike. The order of timers is compared but not enforced
+- [x] Recorded values handed back | M3 | 5 | C++ | A replay gives every call the value it had when it was recorded: clocks, random numbers, canvas, screen. A page built like Turnstile, with frames, workers and WASM, got all 405,410 answers from the recording and computed the same to the last bit. Not tried on a live site
+- [ ] Cheaper recording of readings | M2 | 3 | C++ | Reading browser data in a loop costs 45% more with recording on, 20% before replay needed every answer: 0.6 millionths of a second more for each userAgent. Pages are built 7% slower, layout and calculation not at all
+- [ ] Last moments of a worker | M3 | 2 | C++ | What a worker asked just before it was ended is lost, so a replay gives it real values there
 - [ ] Promise results handed back | M3 | 4 | C++ | Answers that come later, such as high entropy client hints or the battery, by numbering promises where they are made and kept
 - [ ] Lists and plain objects handed back | M3 | 2 | C++ | navigator.languages and the like are only compared so far; they can be rebuilt from their recorded JSON
 - [ ] Recorded blob addresses | M3 | 2 | C++ | A replay makes new ones, so they always differ and are counted apart; the browser process can give out the recorded ones
 - [ ] Storage read as a property | M2 | 2 | C++ | localStorage.name goes past the API hook and is neither recorded nor handed back
-- [~] Recorded crypto randomness | M3 | 2 | C++, Torque | Math.random replays exactly from its seed; crypto.getRandomValues needs Blink
+- [x] Recorded crypto randomness | M3 | 2 | C++, Torque | Math.random from its seed and crypto.getRandomValues from the recording
 - [ ] Event and worker order | M3 | 7 | C++ | Blink tasks, V8 microtasks, worker messages and input arrive in the recorded order
 - [ ] Repeatable canvas, WebGL and audio | M3 | 4 | C++ | Replay returns the recorded readbacks
 - [ ] Fast-forward replay | M3 | 2 | C++ | Waits are skipped with every clock kept consistent
@@ -106,7 +108,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [ ] Checkpoints | M3 | 4 | C++ | Makes stepping backward fast
 - [ ] Breakpoint in the past | M3 | 4 | C++ | Reruns to an earlier point and stops there
 - [x] Stop where it happens | M5 | 4 | C++ | A page stands still the moment it used a chosen API, with the variables of the running functions and a Continue button. No debugger is involved; only the clock goes on. It goes on by itself when nobody is looking
-- [~] Stop only when | M5 | 2 | C++, JavaScript | Conditions for a stop: a certain site, script or function, and how many uses to skip; a site that reads something 500 times is no use to stop at each one. Written; waits for the next engine build. A certain value as a condition is still missing
+- [x] Stop only when | M5 | 2 | C++, JavaScript | Conditions for a stop: a certain site, script or function, and how many uses to skip
 - [ ] Look deeper while stopped | M5 | 3 | C++ | Open objects and arrays among the variables, and step to the next watched call
 - [ ] Timeline scrubber | M3 | 3 | TypeScript | Panel for moving through a recording
 
@@ -236,9 +238,10 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [ ] Compare two watched sessions | M4 | 3 | JavaScript | What one site reads, sends and stores that another does not, or the same site on two days
 - [x] Agent watches while you browse | M4 | 3 | JavaScript | An agent can read a session that is still running and ask only for what is new
 - [x] Agent sees the browser you use | M4 | 2 | JavaScript | The MCP server finds the C1 that is open and reads its session while it is written: every tab, request, reading, script, message and cookie
-- [~] Agent controls the browser | M4 | 4 | C++, JavaScript | Tabs, navigation, reload, back, clicking, typing, scrolling, pictures, reading the page and running script in it, over a channel of C1's own instead of an open debugging port
-- [~] Agent uses every tool of C1 | M4 | 2 | JavaScript | Watch rules, stops, continue, keeping and opening recordings, notes, replay: whatever a person can press in the sidebar
-- [~] Rights for agents | M4 | 3 | C++, JavaScript | Off, read only, ask before acting, or act freely; set in C1, shown while an agent is connected, with one button that ends it
+- [x] Agent controls the browser | M4 | 4 | C++, JavaScript | Tabs, navigation, reload, back, clicking, typing, scrolling, pictures, reading the page and running script in it, over a channel of C1's own instead of an open debugging port
+- [~] Agent uses every tool of C1 | M4 | 2 | JavaScript | Watch rules, stops, continue, keeping, opening recordings, notes and replay all work. Missing: what comes with the new sidebar
+- [x] Rights for agents | M4 | 3 | C++, JavaScript | Off, read only, ask before acting, or act freely; set in C1, shown while an agent is connected, with one button that ends it
+- [ ] Browser pages closed to agents | M4 | 1 | C++ | An agent cannot read settings and loses a tab that goes there, but it can still send one there; the browser should refuse the way
 - [ ] Rights held by the browser itself | M4 | 3 | C++ | Today the browser refuses its own pages and files, but the list of allowed sites is checked by our MCP server. Another program of the same user could skip it, so the browser should check it too
 - [ ] What the agent did | M4 | 2 | JavaScript, C++ | Every click, text and script of an agent as events in the recording, marked as the agent's, so they are never mistaken for the site's or the person's
 - [~] Connect Claude with one press | M4 | 2 | C++, JavaScript | C1 registers its MCP server with Claude Code by itself and shows whether it is connected
