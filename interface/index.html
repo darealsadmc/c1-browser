@@ -14,18 +14,18 @@
   <header>
     <div class="bar">
       <select id="site" aria-label="Site"></select>
-      <button id="pause" class="icon" type="button" aria-pressed="false" aria-label="Pause" title="Hold this view still. Recording goes on"></button>
+      <button id="pause" class="icon" type="button" aria-pressed="false" aria-label="Pause" title="Freeze view (recording continues)"></button>
       <button id="open" class="icon" type="button" aria-label="Open a recording" title="Open a recording"></button>
       <button id="full" class="icon" type="button" aria-label="Open in a tab" title="Open in a tab"></button>
     </div>
     <div class="bar">
       <select id="span" aria-label="Time">
-        <option value="0">Whole visit</option>
-        <option value="60000">Last minute</option>
-        <option value="10000">Last 10 seconds</option>
-        <option value="drag" hidden>Selected time</option>
+        <option value="0">All</option>
+        <option value="60000">Last 60 s</option>
+        <option value="10000">Last 10 s</option>
+        <option value="drag" hidden>Selection</option>
       </select>
-      <input id="find" type="search" placeholder="Filter by address, API or script" aria-label="Filter" autocomplete="off" spellcheck="false">
+      <input id="find" type="search" placeholder="Filter: canvas  host:cloudflare  status:4xx  -type:font  /re/" title="Words must all match; - excludes; /regular expression/. Fields: op api value args fn script src host url path method type cat error status up down took ms n pid id t. Numbers take > < >= <= and k, m. Press / to get here." aria-label="Filter" autocomplete="off" spellcheck="false">
     </div>
     <button id="back" class="plain cut" type="button" hidden></button>
     <input id="files" type="file" accept=".c1rec" multiple hidden>
@@ -34,8 +34,9 @@
     <div id="tabs" role="tablist"></div>
   </header>
   <main id="view"></main>
+  <div id="split" role="separator" aria-orientation="vertical"></div>
   <aside id="detail" aria-label="Details" hidden></aside>
-  <footer><span id="state" class="cut" role="status">Opening the recording</span><button id="keep" class="plain" type="button" hidden>Keep it</button></footer>
+  <footer><span id="state" class="cut" role="status"></span><button id="keep" class="plain" type="button" hidden>Keep recording</button></footer>
   <div id="tip" role="tooltip" hidden></div>
 </body>
 </html>

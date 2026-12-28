@@ -28,7 +28,7 @@ test('the person opens and closes the way in, and an agent cannot reach the sett
   assert.deepEqual((await until('the site', async () => readRights(browser.profile), r => r.sites.length)).sites, ['shop.example']);
 
   const agent = await Cdp.overPipe(pipe);
-  await until('the notice', () => c1("document.getElementById('agent').innerText"), s => /An agent can act/.test(s));
+  await until('the notice', () => c1("document.getElementById('agent').innerText"), s => /agent attached/.test(s));
   const { targetInfos } = await agent.send('Target.getTargets');
   const own = targetInfos.find(x => x.url.startsWith('chrome://c1'));
   await assert.rejects(agent.send('Target.attachToTarget', { targetId: own.targetId, flatten: true }), /Not allowed/i);

@@ -24,7 +24,7 @@ function again(){return look('word')}`],
   '/w.js': ['text/javascript', 'let i=setInterval(()=>{const inWorker=41;const n=navigator.hardwareConcurrency;postMessage("ran "+n)},100)'],
   '/plain': ['text/plain', 'ok'], '/closed': ['text/plain', 'ok'],
 };
-const row = text => `[...document.querySelectorAll('tr[data-id]')].find(r => r.innerText.includes(${JSON.stringify(text)}))`;
+const row = text => `[...document.querySelectorAll('.row')].find(r => r.innerText.includes(${JSON.stringify(text)}))`;
 const press = text => `[...document.querySelectorAll('button')].find(b => b.textContent === ${JSON.stringify(text)}).click()`;
 const textOf = id => `document.getElementById('${id}').innerText`;
 
@@ -32,20 +32,20 @@ test('a request says what it holds and which functions packed it', { skip, timeo
   const home = await serve(t, SITE);
   const browser = await start(t);
   await browser.open(`${home}/`);
-  const c1 = await browser.open('chrome://c1/#Requests');
+  const c1 = await browser.open('chrome://c1/#Network');
   await until('the encrypted request', () => c1(`!!${row('closed')}`), x => x);
   // What a request holds is known once it is finished.
   await until('its answer', () => c1(`${row('closed')}.innerText`), s => /200/.test(s));
   await c1(`${row('closed')}.click()`);
-  await until('how it was packed', () => c1(textOf('detail')), s => /Packed by/i.test(s));
+  await until('how it was packed', () => c1(textOf('detail')), s => /Encoded by/.test(s));
   const detail = await c1(textOf('detail'));
-  const steps = [...detail.matchAll(/^([\w.]+) in (\w+)\(\)/gm)].map(m => `${m[1]} in ${m[2]}`);
+  const steps = [...detail.matchAll(/^(\w[\w.]+) (\w+) a\.js:/gm)].map(m => `${m[1]} in ${m[2]}`);
   assert.deepEqual(steps, ['JSON.stringify in pack', 'TextEncoder.encode in pack', 'SubtleCrypto.encrypt in pack', 'Window.btoa in pack', 'JSON.stringify in send']);
 
   await c1(`${row('plain')}.click()`);
   await until('the reading in it', () => c1(textOf('detail')), s => /Navigator\.userAgent/.test(s) && /address ua, as it is/.test(s));
   await c1(press('Overview'));
-  await until('the summary', () => c1(textOf('view')), s => /What it read and sent/.test(s));
+  await until('the summary', () => c1(textOf('view')), s => /API values found in uploads/.test(s));
 });
 
 test('the second visit says what is new', { skip, timeout: 60000 }, async t => {
@@ -58,9 +58,9 @@ test('the second visit says what is new', { skip, timeout: 60000 }, async t => {
   await until('its reading', () => c1('localStorage[Object.keys(localStorage)[0]]'), s => /Navigator\.language/.test(s));
   site['/v.js'] = ['text/javascript', 'navigator.language;navigator.deviceMemory;fetch("/plain")'];
   await visited('location.reload()');
-  const text = await until('the comparison', () => c1(textOf('view')), s => /Since your last visit/.test(s) && /Navigator\.deviceMemory/.test(s));
-  assert.match(text, /Changed: 1 script/);
-  await c1(press('Forget all visits'));
+  const text = await until('the comparison', () => c1(textOf('view')), s => /Diff to previous visit/.test(s) && /Navigator\.deviceMemory/.test(s));
+  assert.match(text, /~\s+script/);
+  await c1(press('Clear visit history'));
   assert.equal(await c1('Object.keys(localStorage).length'), 0);
 });
 
@@ -68,19 +68,19 @@ test('a page stops where somebody asked, shows its variables, and goes on', { sk
   const home = await serve(t, SITE);
   const browser = await start(t);
   const site = await browser.open(`${home}/s`);
-  const c1 = await browser.open('chrome://c1/#Readings');
+  const c1 = await browser.open('chrome://c1/#API');
   await site('look("first")');
   await until('the reading', () => c1(`!!${row('maxTouchPoints')}`), x => x);
   await c1(`${row('maxTouchPoints')}.click()`);
-  await until('the button', () => c1(textOf('detail')), s => /Stop when this is used again/.test(s));
-  await c1(press('Stop when this is used again'));
+  await until('the button', () => c1(textOf('detail')), s => /Break on access/.test(s));
+  await c1(press('Break on access'));
   await until('the rule in the browser', () => c1("import('./platform.js').then(p => p.request('state')).then(s => s.rules)"), s => s?.includes('maxTouchPoints'));
 
   await site('steps.length = 0; setTimeout(again, 0); 1');
-  await until('the page to stand still', () => c1(textOf('stopped')), s => /stands still/.test(s));
+  await until('the page to stand still', () => c1(textOf('stopped')), s => /paused at/.test(s));
   const during = site('steps.join()');
   await c1("document.querySelector('#stopped button').click()");
-  const detail = await until('the variables', () => c1(textOf('detail')), s => /Variables/i.test(s));
+  const detail = await until('the variables', () => c1(textOf('detail')), s => /Scope/.test(s));
   assert.match(detail, /secret\s+"word"/);
   assert.match(detail, /local\s+"kept word"/);
   assert.match(detail, /look/);
@@ -93,10 +93,10 @@ test('a page stops where somebody asked, shows its variables, and goes on', { sk
 test('a stopped page goes on by itself when nobody is looking any more, also in a worker', { skip, timeout: 90000 }, async t => {
   const home = await serve(t, SITE);
   const browser = await start(t);
-  const c1 = await browser.open('chrome://c1/#Watch');
+  const c1 = await browser.open('chrome://c1/#Breakpoints');
   await c1("import('./platform.js').then(p => p.request('rules/' + encodeURIComponent('{\"stop\":[\"WorkerNavigator.hardwareConcurrency\"]}')))");
   await browser.open(`${home}/w`);
-  await until('the worker to stand still', () => c1(textOf('stopped')), s => /stands still/.test(s));
+  await until('the worker to stand still', () => c1(textOf('stopped')), s => /paused at/.test(s));
   await c1.close();
   const site = await browser.open(`${home}/w`);
   await until('a worker to run freely', () => site('document.title'), s => /^ran/.test(s));
@@ -105,11 +105,11 @@ test('a stopped page goes on by itself when nobody is looking any more, also in 
 test('a stopped page can be closed', { skip, timeout: 60000 }, async t => {
   const home = await serve(t, SITE);
   const browser = await start(t);
-  const c1 = await browser.open('chrome://c1/#Watch');
+  const c1 = await browser.open('chrome://c1/#Breakpoints');
   await c1("import('./platform.js').then(p => p.request('rules/' + encodeURIComponent('{\"stop\":[\"Navigator.maxTouchPoints\"]}')))");
   const site = await browser.open(`${home}/s`);
   await site('setTimeout(again, 0); 1');
-  await until('the page to stand still', () => c1(textOf('stopped')), s => /stands still/.test(s));
+  await until('the page to stand still', () => c1(textOf('stopped')), s => /paused at/.test(s));
   await site.close();
   await until('the banner to go away', () => c1("document.getElementById('stopped').hidden"), x => x === true);
   const other = await browser.open(`${home}/`);
@@ -119,10 +119,10 @@ test('a stopped page can be closed', { skip, timeout: 60000 }, async t => {
 test('a rule is watched while no C1 page is open', { skip, timeout: 60000 }, async t => {
   const home = await serve(t, SITE);
   const browser = await start(t);
-  const c1 = await browser.open('chrome://c1/#Watch');
-  await until('the form', () => c1("!!document.querySelector('form')"), x => x);
-  await c1("document.querySelector('[name=what]').value = 'maxTouch'; document.querySelector('form').requestSubmit()");
-  await until('the rule', () => c1(textOf('view')), s => /any site reads maxTouch/.test(s));
+  const c1 = await browser.open('chrome://c1/#Breakpoints');
+  await until('the form', () => c1("!!document.querySelector('form.rule')"), x => x);
+  await c1("document.querySelector('[name=what]').value = 'maxTouch'; document.querySelector('form.rule').requestSubmit()");
+  await until('the rule', () => c1(textOf('view')), s => /take\s+maxTouch/.test(s));
   const hidden = async () => (await browser.targets()).find(x => x.url.endsWith('watch.html'));
   const { targetId } = await until('the watcher', hidden, x => x);
   await c1.close();
@@ -134,7 +134,7 @@ test('a rule is watched while no C1 page is open', { skip, timeout: 60000 }, asy
   assert.match(said, /^127\.0\.0\.1:\d+ read Navigator\.maxTouchPoints$/);
 
   assert.ok(!(await browser.targets()).some(x => x.url.startsWith('chrome://c1/#')), 'no C1 page was open');
-  const back = await browser.open('chrome://c1/#Watch');
+  const back = await browser.open('chrome://c1/#Breakpoints');
   await until('what was noticed', () => back(textOf('view')), s => /Navigator\.maxTouchPoints/.test(s));
   await back(press('Remove'));
   await until('the watcher to go', hidden, x => !x);
@@ -148,8 +148,11 @@ function wanted(){for(let i=0;i<3;i++){navigator.maxTouchPoints;used=i}}`] };
   const home = await serve(t, site);
   const browser = await start(t);
   const visited = await browser.open(`${home}/c`);
-  const c1 = await browser.open('chrome://c1/#Watch');
-  const rule = more => c1(`import('./platform.js').then(p => p.request('rules/' + encodeURIComponent(JSON.stringify({ stop: [${JSON.stringify({ name: 'Navigator.maxTouchPoints', ...more })}] }))))`);
+  const c1 = await browser.open('chrome://c1/#Breakpoints');
+  const rule = async more => {
+    await c1(`import('./platform.js').then(p => p.request('rules/' + encodeURIComponent(JSON.stringify({ stop: [${JSON.stringify({ name: 'Navigator.maxTouchPoints', ...more })}] }))))`);
+    await new Promise(r => setTimeout(r, 500)); // The browser answers before the page's own process has the new rules.
+  };
   const stopped = () => c1("!document.getElementById('stopped').hidden");
   const go = () => c1("[...document.querySelectorAll('#stopped button')].at(-1).click()");
 

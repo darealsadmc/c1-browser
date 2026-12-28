@@ -49,7 +49,7 @@ test('an agent stops a page where it reads something, sees why, and lets it go o
 
   const { tell } = await call('tell', { on: 'take', what: 'canvas' });
   assert.equal(tell.length, 1);
-  await until('the rule on the C1 page', () => c1("location.hash = '#Watch'; [...document.querySelectorAll('#tabs button')].find(b => b.textContent === 'Watch').click(); document.getElementById('view').innerText"), (s) => /canvas/.test(s));
+  await until('the rule on the C1 page', () => c1("location.hash = '#Breakpoints'; [...document.querySelectorAll('#tabs button')].find(b => b.textContent === 'Breakpoints').click(); document.getElementById('view').innerText"), (s) => /canvas/.test(s));
   assert.equal((await call('keep')).kept, true);
   // The browser moves the recording when it closes, if this is there.
   await until('the mark', async () => fs.existsSync(path.join(profile, 'C1 session', 'keep')), Boolean);

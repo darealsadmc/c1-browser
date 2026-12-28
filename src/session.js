@@ -179,7 +179,7 @@ export class Session {
       item = this.#add({
         kind: 'send', at: this.#at(ms), method: f.method ?? (socket ? 'WebSocket' : 'GET'), url: f.url, sent: 0, received: 0, stack: [], page: before?.page,
         ...(f.process && { pid: f.process }),
-        why: before ? [{ what: 'the server redirected here', who: { url: before.url } }] : [{ gap: 'no script asked: the HTML, the browser or the person did' }],
+        why: before ? [{ what: 'the server redirected here', who: { url: before.url } }] : [{ gap: 'no script initiator: parser, browser or user' }],
       });
       this.#sends.set(f.task, item);
       if (f.request !== undefined) this.#byRequest.set(f.request, item);

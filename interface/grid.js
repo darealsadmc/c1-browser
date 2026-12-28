@@ -1,0 +1,66 @@
+// The one table of this page. Rows have a fixed height and only those in sight exist, so a hundred thousand scroll as easily as ten.
+import { morphChildren } from './morph.js';
+import { el } from './format.js';
+
+export const ROW = 22;
+const text = (column, row) => String((column.text ?? column.value)(row) ?? '');
+
+// columns: { key, title, width: a CSS track, value(row) to sort by, text(row) to show and copy, cell(row) instead of text, num, soft,
+//            from: the least width of the view that has room for it }
+// Click a head to sort: first down for numbers and up for text, then the other way, then as it came.
+function sorted(rows, columns, sort) {
+  const column = columns.find(c => c.key === sort?.[0]);
+  if (!column) return rows;
+  const way = sort[1] ? -1 : 1;
+  const compare = (a, b) => {
+    const [x, y] = [column.value(a) ?? null, column.value(b) ?? null];
+    if (x === null || y === null) return (x === null) - (y === null); // Nothing always comes last.
+    return way * (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y)));
+  };
+  return rows.toSorted(compare);
+}
+function turn([key, down] = [], column) {
+  const first = !!column.num;
+  if (key !== column.key) return [column.key, first];
+  return down === first ? [key, !first] : undefined;
+}
+
+export const tsv = ({ columns, rows }) => [columns.map(c => c.title), ...rows.map(r => columns.map(c => text(c, r).replaceAll(/[\t\r\n]+/g, ' ')))].map(line => line.join('\t')).join('\n');
+
+export function grid(app, name, { columns, rows, attributes, most = Infinity, sort: first, empty = 'No rows' }) {
+  const sort = name in app.state.sort ? app.state.sort[name] : first;
+  const list = sorted(rows, columns, sort).slice(0, most);
+  const shown = columns.filter(c => !c.from || app.room >= c.from);
+  const tracks = shown.map(c => c.width ?? 'minmax(0, 1fr)').join(' ');
+  const line = (props, ...cells) => {
+    const node = el('div', { role: 'row', ...props }, ...cells);
+    node.style.gridTemplateColumns = tracks;
+    return node;
+  };
+  const head = line({ class: 'head' }, ...shown.map(c => el('button', {
+    type: 'button', role: 'columnheader', class: c.num && 'num', title: c.about ?? c.title, 'aria-sort': sort?.[0] === c.key ? (sort[1] ? 'descending' : 'ascending') : undefined,
+    onclick: () => app.set({ sort: { ...app.state.sort, [name]: turn(sort, c) } }),
+  }, c.title)));
+  const cell = (c, row) => {
+    const words = text(c, row);
+    return el('span', { role: 'cell', class: [c.num && 'num', c.soft && 'soft', c.bad?.(row) && 'bad'].filter(Boolean).join(' ') || undefined, title: words.length > 12 ? words.slice(0, 2000) : undefined }, c.cell ? c.cell(row) : words.slice(0, 400));
+  };
+  const box = el('div', { class: 'rows', 'data-own': true, 'data-grid': name });
+  box.style.height = `${Math.max(1, list.length) * ROW}px`;
+  const fill = (live, scroller) => {
+    const above = scroller.getBoundingClientRect().top - live.getBoundingClientRect().top;
+    const from = Math.max(0, Math.floor(above / ROW) - 6);
+    const nodes = list.slice(from, from + Math.ceil(scroller.clientHeight / ROW) + 14).map((row, k) => {
+      const { chosen, ...more } = attributes?.(row) ?? {};
+      const node = line({ class: 'row', 'aria-selected': chosen ? 'true' : undefined, ...more }, ...shown.map(c => cell(c, row)));
+      node.style.top = `${(from + k) * ROW}px`;
+      return node;
+    });
+    morphChildren(live, el('div', {}, ...(list.length ? nodes : [el('div', { class: 'none soft' }, empty)])));
+  };
+  app.grids.set(name, { fill, columns, rows: list, attributes, height: box.style.height });
+  return el('div', { class: 'grid', role: 'table', 'data-key': `grid ${name}` }, head, box);
+}
+
+// A share of the largest, behind the number it belongs to.
+export const barred = (kind, share, words) => el('span', { class: 'barred', 'data-kind': kind }, share > 0 && el('i', { width: `${share * 100}%` }), el('b', {}, words));

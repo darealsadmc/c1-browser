@@ -17,27 +17,27 @@ const textOf = id => `document.getElementById('${id}').innerText`;
 test('a browser without a site says so instead of showing zeros', { skip, timeout: 60000 }, async t => {
   const browser = await start(t);
   const c1 = await browser.open('chrome://c1/#Overview');
-  const text = await until('the first view', () => c1(textOf('view')), s => s && !/Reading what was recorded/.test(s));
+  const text = await until('the first view', () => c1(textOf('view')), s => s && !/Loading recording/.test(s));
   assert.match(text, /Open a site/);
-  assert.equal(await c1("document.querySelectorAll('.tile').length"), 0);
+  assert.equal(await c1("document.querySelectorAll('.strip').length"), 0);
 });
 
 test('rows stay the same elements while a site goes on', { skip, timeout: 60000 }, async t => {
   const home = await serve(t, SITE);
   const browser = await start(t);
   await browser.open(`${home}/`);
-  const c1 = await browser.open('chrome://c1/#Requests');
-  await until('some requests', () => c1("document.querySelectorAll('tr[data-id]').length"), n => n > 3);
-  await c1("window.row = document.querySelector('tr[data-id]'); window.drawn = document.querySelectorAll('tr[data-id]').length");
-  await until('more requests', () => c1("document.querySelectorAll('tr[data-id]').length - window.drawn"), n => n > 2);
-  assert.equal(await c1("window.row === document.querySelector('tr[data-id]')"), true);
+  const c1 = await browser.open('chrome://c1/#Network');
+  await until('some requests', () => c1("document.querySelectorAll('.row[data-id]').length"), n => n > 3);
+  await c1("window.row = document.querySelector('.row[data-id]'); window.drawn = document.querySelectorAll('.row[data-id]').length");
+  await until('more requests', () => c1("document.querySelectorAll('.row[data-id]').length - window.drawn"), n => n > 2);
+  assert.equal(await c1("window.row === document.querySelector('.row[data-id]')"), true);
 
   // Between pressing and letting go nothing may move, or the click goes to another row.
-  await c1("window.row.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); window.drawn = document.querySelectorAll('tr[data-id]').length");
+  await c1("window.row.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); window.drawn = document.querySelectorAll('.row[data-id]').length");
   await new Promise(r => setTimeout(r, 1500));
-  assert.equal(await c1("document.querySelectorAll('tr[data-id]').length - window.drawn"), 0);
+  assert.equal(await c1("document.querySelectorAll('.row[data-id]').length - window.drawn"), 0);
   await c1("window.dispatchEvent(new PointerEvent('pointerup'))");
-  await until('the list to go on', () => c1("document.querySelectorAll('tr[data-id]').length - window.drawn"), n => n > 0);
+  await until('the list to go on', () => c1("document.querySelectorAll('.row[data-id]').length - window.drawn"), n => n > 0);
 });
 
 test('a script opens with what it did and its code, and a host opens its requests', { skip, timeout: 60000 }, async t => {
@@ -45,33 +45,34 @@ test('a script opens with what it did and its code, and a host opens its request
   const browser = await start(t);
   await browser.open(`${home}/`);
   const c1 = await browser.open('chrome://c1/#Scripts');
-  await until('the script', () => c1("!!document.querySelector('tr[data-script$=\"busy.js\"]')"), x => x);
-  await c1("document.querySelector('tr[data-script$=\"busy.js\"]').click()");
+  await until('the script', () => c1("!!document.querySelector('.row[data-url$=\"busy.js\"]')"), x => x);
+  await c1("document.querySelector('.row[data-url$=\"busy.js\"]').click()");
   const detail = await until('its code', () => c1(textOf('detail')), s => /function tick/.test(s));
   assert.match(detail, /Navigator\.language/);
 
   await c1("document.querySelector('#detail .back').click(); [...document.querySelectorAll('#tabs button')].find(b => b.textContent === 'Overview').click()");
-  await until('the hosts', () => c1("document.querySelectorAll('.bars[data-kind=send] button').length"), n => n > 0);
-  await c1("document.querySelector('.bars[data-kind=send] button').click()");
-  assert.match(await until('the filter', () => c1(textOf('view')), s => /Only what fits/.test(s)), /busy\.js/);
-  await c1("[...document.querySelectorAll('.filter button')].at(-1).click()");
-  assert.equal(await c1("document.querySelector('.filter')"), null);
+  await until('the hosts', () => c1("document.querySelectorAll('.row[data-query^=Network]').length"), n => n > 0);
+  await c1("document.querySelector('.row[data-query^=Network]').click()");
+  assert.match(await until('the filter', () => c1("document.getElementById('find').value"), s => s), /^host:127\.0\.0\.1/);
+  await until('its requests', () => c1(textOf('view')), s => /busy\.js/.test(s));
+  await c1("[...document.querySelectorAll('#tabs button')].find(b => b.textContent === 'API').click()");
+  assert.equal(await c1("document.getElementById('find').value"), '', 'a filter nobody typed ends with its view');
 });
 
 test('the same call again and again is one row among the events', { skip, timeout: 60000 }, async t => {
   const home = await serve(t, SITE);
   const browser = await start(t);
   await browser.open(`${home}/`);
-  const c1 = await browser.open('chrome://c1/#Events');
-  await until('events', () => c1("document.querySelectorAll('.event').length"), n => n > 3);
-  assert.equal(await c1("[...document.querySelectorAll('.event')].some(e => / ran( |$)/.test(e.innerText.split('\\n')[0]))"), false, 'script runs are only shown when asked for');
+  const c1 = await browser.open('chrome://c1/#Trace');
+  await until('events', () => c1("document.querySelectorAll('.row').length"), n => n > 3);
+  assert.equal(await c1("[...document.querySelectorAll('.row')].some(e => e.dataset.kind === 'run')"), false, 'script runs are only shown when asked for');
 });
 
 test('a half filled in rule survives the news of a busy site', { skip, timeout: 60000 }, async t => {
   const home = await serve(t, SITE);
   const browser = await start(t);
   await browser.open(`${home}/`);
-  const c1 = await browser.open('chrome://c1/#Watch');
+  const c1 = await browser.open('chrome://c1/#Breakpoints');
   await until('the form', () => c1("!!document.querySelector('form.rule')"), x => x);
   await c1("document.querySelector('[name=on]').value = 'send'; document.querySelector('[name=what]').value = 'canv'");
   const read = () => c1("document.getElementById('state').textContent");
@@ -90,8 +91,8 @@ test('a recording file opens in the same views, and the live session comes back'
   // What the file dialog and dropping a file give the page.
   const file = fs.readFileSync(new URL('data/full.c1rec', import.meta.url)).toString('base64');
   await c1(`window.c1.read([new File([Uint8Array.from(atob('${file}'), c => c.charCodeAt(0))], 'full.c1rec')]); location.hash = ''; 1`);
-  await c1("[...document.querySelectorAll('#tabs button')].find(b => b.textContent === 'Events').click()");
-  const events = await until('what the file holds', () => c1(textOf('view')), s => /Wrote cookie k/.test(s));
+  await c1("[...document.querySelectorAll('#tabs button')].find(b => b.textContent === 'Trace').click()");
+  const events = await until('what the file holds', () => c1(textOf('view')), s => /cookie\s+k/.test(s));
   assert.doesNotMatch(events, /127\.0\.0\.1/, 'nothing of the live session is mixed in');
   assert.match(await c1("document.getElementById('back').textContent"), /full\.c1rec/);
   await c1("document.getElementById('back').click()");

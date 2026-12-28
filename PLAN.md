@@ -279,6 +279,13 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [ ] Full-size research page | M2 | 4 | JavaScript | The same data with room for deep work
 - [x] Open a recording file | M2 | 2 | JavaScript | Choose or drop a .c1rec file on the C1 page and see it with the same views as a live site; several parts together are one session
 - [ ] List of kept recordings | M2 | 2 | C++, JavaScript | What "Keep it" saved, with site, date and size, opened with one press
+- [x] Views for researchers | M2 | 3 | JavaScript | Cards and sentences are gone. Dense sortable tables with exact API names, arguments, values, script:line:column, offsets and digests, and a detail page for every API and script
+- [x] A filter language | M2 | 2 | JavaScript | host:cloudflare status:4xx down:>10k -type:font script:54 /pattern/ in every view
+- [x] Copy as cURL, fetch, JSON and TSV | M2 | 1 | JavaScript | One request with its headers and body as a command, or a whole table for a spreadsheet; bytes as a hex dump
+- [x] Keys for everything | M2 | 1 | JavaScript | / for the filter, arrows or j and k for rows, 1 to 7 for views
+- [ ] Code view for minified code | M3 | 3 | JavaScript | Pretty-printed source with line numbers, folding, search, marks at every recorded call and jumps from caller to callee. Today it is plain text
+- [ ] Same code compiled again | M3 | 2 | JavaScript | Turnstile compiled one eval of 1.3 MB once a second; the script list should fold equal texts and show what differs between nearly equal ones
+- [ ] Columns to choose | M5 | 1 | JavaScript | Hide, widen and add columns, remembered per view
 - [ ] Double-click on a recording | M5 | 2 | C++ | Windows opens .c1rec files in C1; comes with the installer
 - [ ] C1's own sidebar | M5 | 5 | C++, JavaScript | Takes the place of Brave's sidebar, with a panel for each job: Live, Requests, Code, Recordings, Replay, Agents, Notebook. Comes after the agent work, which decides what the Agents panel has to show
 - [ ] Activity tree | M2 | 3 | TypeScript | Process, page, iframe or worker, script and function as a tree instead of lists
@@ -403,3 +410,4 @@ Each is one line: `- [state] Topic | the contradiction | the outcome`. State: `x
 - [x] Many categories at once or one after the other | Work jumped between agents, replay, interface and builds, and each category stayed half done | One category is finished and tested before the next. Bugs and speed come after the features. First: Agents and deep work. The vm command moved to VM tracing, because it needs the tracer inside the browser
 - [x] When is a claim proven | A test that passes shows what follows from one changed answer in one recording. Calling that a fact would be too much | It is called supported, one failed test outweighs those that passed, and only a person confirms
 - [x] A replay with changed answers could make payloads for another device | That is the way to test what a payload depends on, and also the first half of a tool for faking one | Runs offline, the results live in a store that is removed, and the answer names the fields that changed and not what is in them
+- [x] Explain everything or trust the reader | The views said things like "What it reads about you" in large cards, which the user called a guide for an intern | They are for working researchers: exact terms and dense tables like DevTools or IDA; explanations only as tooltips and in docs/

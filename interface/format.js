@@ -1,9 +1,9 @@
 // How things are said on the C1 page, and the one way elements are made: always from text, never from HTML, because nearly every
 // text here was written by the site being studied.
 // Each has a lane in the timeline.
-export const KINDS = { run: 'Script time', take: 'Readings', send: 'Requests', store: 'Cookies', message: 'Messages' };
+export const KINDS = { run: 'CPU', take: 'API', send: 'Network', store: 'Cookies', message: 'Messages' };
 // These are only events.
-export const OTHER_KINDS = { wasm: 'WASM calls', pause: 'Stops', crash: 'Crashes', agent: 'What agents did' };
+export const OTHER_KINDS = { wasm: 'WASM', pause: 'Breaks', crash: 'Crashes', agent: 'Agent' };
 
 export function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
@@ -29,18 +29,24 @@ export const millis = n => {
 };
 export const count = n => (n < 10000 ? n.toLocaleString('en') : new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(n));
 export const plural = (n, word) => `${count(n)} ${word}${n === 1 ? '' : 's'}`;
-export const clock = ms => new Date(ms).toLocaleTimeString([], { hour12: false });
+export const clock = ms => {
+  const d = new Date(ms);
+  return `${d.toLocaleTimeString([], { hour12: false })}.${String(d.getMilliseconds()).padStart(3, '0')}`;
+};
+// Since the page began, the way a trace says it.
+export const since = (at, start, digits = 4) => (Math.max(0, at - start) / 1000).toFixed(digits);
 
 export function host(url) {
-  if (url?.startsWith('webrtc:')) return 'WebRTC, straight to another computer';
+  if (url?.startsWith('webrtc:')) return 'webrtc';
   try {
     return new URL(url).host || url.slice(0, 40);
   } catch {
     return url || '';
   }
 }
-export function file(url) {
-  if (!url) return 'code made while running';
+// Code without an address is named the way DevTools does it.
+export function file(url, script) {
+  if (!url) return `VM${script ?? '?'}`;
   try {
     const u = new URL(url);
     if (u.protocol === 'blob:') return `${new URL(u.pathname).host}/blob ${u.pathname.split('/').at(-1).slice(0, 8)}`;
@@ -50,15 +56,9 @@ export function file(url) {
     return url;
   }
 }
-// The end of an address says more than its middle.
-export function shortFile(url) {
-  const whole = file(url);
-  const parts = whole.split('/');
-  return parts.length > 3 ? `${parts[0]}/…/${parts.at(-1) || parts.at(-2)}` : whole;
-}
 // Two lines for a script: its own name, and where it came from.
-export function nameAndPlace(url) {
-  const whole = file(url);
+export function nameAndPlace(url, script) {
+  const whole = file(url, script);
   const cut = whole.replace(/\/$/, '').lastIndexOf('/');
   return cut < 0 ? [whole, ''] : [whole.slice(cut + 1), whole.slice(0, cut)];
 }
@@ -69,30 +69,33 @@ const spoken = name => name.replace(/^V8/, '').replace(/_(AttributeGetter|Method
 // What a call gave back, when it gave something back.
 export const valueOf = item => (item.value === undefined || item.value === 'undefined' ? '' : String(item.value));
 export const reading = item => (item.how ? item.name : spoken(item.name));
-export const place = who => (who ? `${who.fn && !who.fn.startsWith('(') ? `${who.fn}() in ` : ''}${shortFile(who.url)}${who.line ? `:${who.line}` : ''}` : '');
+const lastPart = url => (/^https?:/.test(url ?? '') ? nameAndPlace(url)[0] : null);
+// chunk.js:1:246220
+export const spot = who => (who ? `${lastPart(who.url) ?? file(who.url, who.script)}${who.line ? `:${who.line}:${who.column ?? 0}` : ''}` : '');
+export const fnOf = who => (who ? who.fn || '(anonymous)' : '');
+export const place = who => (who ? `${fnOf(who)} ${spot(who)}` : '');
 
-const SAY = {
-  run: i => `${i.who?.fn || '(no name)'}${i.count > 1 ? ` ran ${count(i.count)} times` : ' ran'}`,
-  take: i => `${i.how === 'called' ? 'Called' : 'Read'} ${reading(i)}`,
-  send: i => `${i.method} ${file(i.url)}`,
-  store: i => `${i.removes ? 'Removed' : 'Wrote'} cookie ${i.name || '(no name)'}`,
-  message: i => (i.how === 'sent' ? 'Sent a message' : 'Received a message'),
-  wasm: i => `${i.how === 'called into' ? 'Called into WASM' : 'WASM called out'}: ${i.name}${i.args ? `(${i.args.join(', ')})` : ''}`,
-  pause: i => `Stopped after ${i.name}`,
-  crash: i => `${i.part ? 'A frame of the page' : 'The page'} ${i.name}`,
-  agent: i => `An agent ${i.name}`,
+const HOW = { read: 'get', called: 'call', set: 'set', 'added a': 'listen', 'was answered': 'resolve', 'was refused': 'reject' };
+const OP = {
+  run: () => 'run', take: i => HOW[i.how] ?? i.how ?? 'get', send: i => i.method, store: i => (i.removes ? 'del cookie' : 'cookie'), message: i => (i.how === 'sent' ? 'post' : 'recv'),
+  wasm: i => (i.how === 'called into' ? 'js→wasm' : 'wasm→js'), pause: () => 'break', crash: () => 'crash', agent: () => 'agent',
 };
-export const say = item => SAY[item.kind](item);
+export const opOf = item => OP[item.kind](item);
+const TARGET = {
+  run: i => fnOf(i.who), take: i => reading(i).replace(/^listener for (.+)$/, 'addEventListener("$1")'), send: i => file(i.url), store: i => i.name || '(empty name)', message: i => i.name || (i.how === 'sent' ? 'postMessage' : 'onmessage'),
+  wasm: i => i.name, pause: i => i.name, crash: i => i.name, agent: i => i.name,
+};
+export const targetOf = item => TARGET[item.kind](item);
+export const say = item => `${opOf(item)} ${targetOf(item)}`;
 
-const UNDER = {
-  run: i => `${millis(i.ms)} · ${place(i.who)}`,
-  take: i => [valueOf(i).slice(0, 90), place(i.who)].filter(Boolean).join(' · '),
-  send: i => [failure(i) ?? i.status ?? 'waiting', i.sent ? `${bytes(i.sent)} sent` : '', i.received ? `${bytes(i.received)} received` : '', i.who ? place(i.who) : ''].filter(Boolean).join(' · '),
-  store: i => `${i.domain ?? ''}${i.refused ? ' · refused' : ''} · ${i.by === 'server' ? 'by a server' : place(i.who)}`,
-  message: i => String(i.value ?? '').slice(0, 120),
-  wasm: i => [i.threw ? 'threw' : valueOf(i) && `gave ${valueOf(i)}`, i.memory?.text && JSON.stringify(i.memory.text).slice(0, 80), `${count(i.total)} so far`, place(i.who)].filter(Boolean).join(' · '),
-  pause: i => `${i.over ? 'went on again' : 'stands still'} · ${place(i.who)}`,
-  crash: i => [i.because, i.code, i.who && `last seen in ${place(i.who)}`].filter(Boolean).join(' · '),
-  agent: i => i.value ?? '',
+const args = i => (i.args?.length ? `(${i.args.map(a => String(a).slice(0, 60)).join(', ')})` : '');
+const gave = i => [args(i), i.threw ? 'throws' : valueOf(i)].filter(Boolean).join(' → ');
+// Everything about an item that fits in one cell.
+const RESULT = {
+  run: i => `${millis(i.ms)}${i.count > 1 ? ` in ${count(i.count)} calls` : ''}`, take: gave,
+  send: i => [failure(i) ?? i.status ?? 'pending', i.holds, i.sent ? `↑${bytes(i.sent)}` : '', i.received ? `↓${bytes(i.received)}` : ''].filter(Boolean).join('  '),
+  store: i => [`${i.size ?? 0} B`, i.domain, i.httpOnly && 'HttpOnly', i.by === 'server' ? 'Set-Cookie' : i.api, i.refused && `rejected ${i.because ?? ''}`].filter(Boolean).join('  '),
+  message: valueOf, wasm: i => [gave(i), i.memory?.text && JSON.stringify(i.memory.text)].filter(Boolean).join('  '), pause: i => (i.over ? 'resumed' : 'paused'),
+  crash: i => [i.because, i.code].filter(x => x !== undefined).join('  '), agent: i => i.value ?? '',
 };
-export const under = item => UNDER[item.kind](item);
+export const resultOf = item => String(RESULT[item.kind](item) ?? '');

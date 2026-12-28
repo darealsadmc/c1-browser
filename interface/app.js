@@ -1,33 +1,34 @@
-// The C1 page: one state, five views. The worker sends what happened; the views show the part that passes the filters.
+// The C1 page: one state and its views. The worker sends what happened; the views show the part that passes the filters.
 import { agents } from './agents.js';
 import { Lanes } from './charts.js';
-import { detail, scriptDetail } from './detail.js';
-import { bytes, clock, el, host, plural, say, under } from './format.js';
+import { apiDetail, detail, scriptDetail } from './detail.js';
+import { filterOf } from './filter.js';
+import { bytes, clock, el, host, plural } from './format.js';
+import { ROW, tsv } from './grid.js';
 import { morphChildren } from './morph.js';
 import { request } from './platform.js';
 import { parseRules } from './rules.js';
-import { events, overview, readings, requests, scripts, watching } from './views.js';
+import { apis, breakpoints, network, overview, scripts, trace } from './views.js';
 import { Visits } from './visits.js';
 
 const $ = id => document.getElementById(id);
-const TABS = ['Overview', 'Requests', 'Readings', 'Scripts', 'Events', 'Watch', 'Agents'];
+const TABS = ['Overview', 'Network', 'API', 'Scripts', 'Trace', 'Breakpoints', 'Agents'];
 const items = [];
 let pages = [];
 let status = null;
-let scrolled = null;
 let ready = false; // Once what was recorded before this page was opened has been read.
 let held = false; // While a button is down, nothing may move under it.
-let rowsBefore = 0;
 let front = null; // The page in the tab in front, which this page follows until somebody chooses a site.
 let due = 0;
 let looked = { page: null, count: -1, at: 0 }; // What the two slow questions of the overview were last asked about.
+let sourced = { page: undefined, count: -1, at: 0 }; // The same for the list of scripts
 const visits = new Visits(localStorage);
 let opened = null; // The names of the files that are shown instead of this browser's session.
 let trouble = '';
 let checked = false; // Whether Claude is connected; that takes a second, so only when somebody looks.
 
 const app = {
-  state: { tab: decodeURIComponent(location.hash.slice(1)) || 'Overview', page: null, span: 0, range: null, query: '', kind: '', measure: 'sent', show: 'all', open: [], dismissed: [], rows: 200, chosen: null, paused: false, picked: false },
+  state: { tab: decodeURIComponent(location.hash.slice(1)) || 'Overview', page: null, span: 0, range: null, query: '', kind: '', show: 'all', part: 'scripts', sort: {}, dismissed: [], chosen: null, paused: false, picked: false },
   set(more) {
     Object.assign(app.state, more);
     draw();
@@ -42,6 +43,17 @@ const app = {
     app.set({ tab, query: next, picked: !!query, ...(query && { show: 'all' }) });
   },
   rules: { watch: [], stop: [] },
+  start: 0, // When the chosen page began; all times count from there.
+  room: 0, // The width of the view
+  sources: [], // All scripts of the page, from the worker
+  grids: new Map(), // The tables in sight
+  tsv: name => tsv(app.grids.get(name)),
+  async copy(text, node) {
+    await navigator.clipboard.writeText(text);
+    const said = node.textContent;
+    node.textContent = 'Copied';
+    setTimeout(() => { node.textContent = said; }, 900);
+  },
   left: null,
   change: null,
   async setRules(rules) {
@@ -70,12 +82,16 @@ const app = {
     draw();
   },
   siteOf: item => pages.find(p => p.id === item.page)?.url ?? '',
-  script(url) {
-    app.state.chosen = `script ${url}`;
-    $('detail').hidden = false;
-    scriptDetail($('detail'), url, { items: items.filter(i => i && (app.state.page === 'all' || i.page === current()?.id)), ask, choose, close: () => choose(null) });
-  },
+  script: id => aside(`script ${id}`, box => scriptDetail(box, id, { items: ofPage(), app, ask, choose, close: () => choose(null) })),
+  api: name => aside(`api ${name}`, box => apiDetail(box, name, { items: ofPage(), app, choose, close: () => choose(null) })),
 };
+const ofPage = () => items.filter(i => i && (app.state.page === 'all' || i.page === current()?.id));
+function aside(name, fill) {
+  app.state.chosen = name;
+  $('detail').hidden = false;
+  fill($('detail'));
+  later(0);
+}
 if (![...TABS, 'Open'].includes(app.state.tab)) app.state.tab = 'Overview';
 
 const lanes = new Lanes((from, to) => {
@@ -123,7 +139,9 @@ function read(files) {
   ready = false;
   trouble = '';
   looked = { page: null, count: -1, at: 0 };
+  sourced = { page: undefined, count: -1, at: 0 };
   app.left = app.change = null;
+  app.sources = [];
   opened = files ? [...files].map(f => f.name) : null;
   worker = new Worker(policy ? policy.createScriptURL('') : 'worker.js', { type: 'module' });
   worker.onmessage = hear;
@@ -144,9 +162,13 @@ function chosenItems() {
   const start = mine.reduce((n, i) => Math.min(n, i.at), Infinity);
   const end = mine.reduce((n, i) => Math.max(n, i.at + (i.took ?? 0)), 0);
   const [from, to] = span === 'drag' ? range : [Number(span) ? Math.max(start, end - span) : start, end];
-  const words = query.toLowerCase();
-  const list = mine.filter(i => i.at >= from && i.at <= to && (!words || `${say(i)} ${under(i)} ${i.who?.url ?? ''} ${i.url ?? ''} ${i.group ?? ''}`.toLowerCase().includes(words)));
-  if (tab === 'Events' || tab === 'Requests') list.sort((a, b) => a.at - b.at);
+  const fits = filterOf(query);
+  // Brave runs scripts of its own in pages, such as its blocker. They are not the site's; `world:` shows them.
+  const worlds = /\bworld:/.test(query);
+  const list = mine.filter(i => (!i.world || worlds) && i.at >= from && i.at <= to && (!query || fits(i, start)));
+  // The network and the page are recorded apart, so their records do not arrive in order.
+  if (tab === 'Trace' || tab === 'Network') list.sort((a, b) => a.at - b.at);
+  app.start = start === Infinity ? 0 : start;
   return { list, from, to: Math.max(to, from + 1), start };
 }
 
@@ -178,20 +200,34 @@ async function look(page, count) {
   later(300);
 }
 
+async function findScripts(page, count) {
+  if (sourced.page === page && sourced.count === count) return;
+  const early = sourced.page === page ? sourced.at + 1000 - Date.now() : 0;
+  if (early > 0) {
+    later(early);
+    return;
+  }
+  sourced = { page, count, at: Date.now() };
+  const list = await ask({ ask: 'scripts', page });
+  if (sourced.page !== page || !Array.isArray(list)) return;
+  app.sources = list;
+  later(0);
+}
+
 function drawStops() {
   const crashed = items.filter(i => i?.kind === 'crash' && !i.over && !app.state.dismissed.includes(i.id));
   const now = items.filter(i => i?.kind === 'pause' && !i.over);
   $('stopped').hidden = !now.length && !crashed.length;
   morphChildren($('stopped'), el('div', {}, ...now.slice(-3).map(i => el('div', { class: 'bar' },
-    el('button', { type: 'button', class: 'cut', onclick: () => choose(i.id) }, el('b', {}, `${host(app.siteOf(i))} stands still`), ` after ${i.name}`),
-    el('button', { type: 'button', class: 'plain', onclick: () => app.goOn(i.pid) }, 'Continue'))), ...crashed.slice(-2).map(i => el('div', { class: 'bar' },
-    el('button', { type: 'button', class: 'cut', onclick: () => choose(i.id) }, el('b', { class: 'bad' }, `${i.part ? 'A frame of ' : ''}${host(app.siteOf(i))} ${i.name}`), i.because && ` ${i.because}`),
-    el('button', { type: 'button', class: 'plain', onclick: () => app.set({ dismissed: [...app.state.dismissed, i.id] }) }, 'Hide')))));
+    el('button', { type: 'button', class: 'cut', onclick: () => choose(i.id) }, el('b', {}, `${host(app.siteOf(i))} paused`), ` at ${i.name}`),
+    el('button', { type: 'button', class: 'plain', onclick: () => app.goOn(i.pid) }, 'Resume'))), ...crashed.slice(-2).map(i => el('div', { class: 'bar' },
+    el('button', { type: 'button', class: 'cut', onclick: () => choose(i.id) }, el('b', { class: 'bad' }, `${host(app.siteOf(i))}${i.part ? ' (subframe)' : ''} ${i.name}`), i.because && ` ${i.because}`),
+    el('button', { type: 'button', class: 'plain', onclick: () => app.set({ dismissed: [...app.state.dismissed, i.id] }) }, 'Dismiss')))));
 }
 
 function drawState() {
   $('back').hidden = !opened;
-  $('back').textContent = opened ? `${opened[0]}${opened.length > 1 ? ` and ${opened.length - 1} more` : ''} · Back to live` : '';
+  $('back').textContent = opened ? `${opened[0]}${opened.length > 1 ? ` and ${opened.length - 1} more` : ''} · back to live session` : '';
   if (trouble) {
     $('state').textContent = `The recording cannot be read: ${trouble}`;
     return;
@@ -199,19 +235,22 @@ function drawState() {
   if (!status) return;
   $('keep').hidden = !status.temporary;
   if (!status.recording) {
-    $('state').textContent = 'C1 was started without recording.';
+    $('state').textContent = 'recorder off';
     return;
   }
-  const behind = status.behind > 1e6 ? `, ${bytes(status.behind)} still to read` : '';
-  const lost = status.problems.length ? `, ${plural(status.problems.length, 'gap')}` : '';
-  $('state').textContent = `Recorded ${bytes(status.read)}${behind}${lost}. ${status.temporary ? 'Removed when the browser closes.' : 'Stays on this computer.'}`;
+  const behind = status.behind > 1e6 ? `  ${bytes(status.behind)} unread` : '';
+  const lost = status.problems.length ? `  ${plural(status.problems.length, 'gap')}` : '';
+  $('state').textContent = `rec ${bytes(status.read)}${behind}${lost}  ${status.temporary ? 'temporary' : 'kept'}`;
   $('state').title = status.problems.join('\n');
   // The page then shows the last ordinary site, so it has to say that this is not the one in front.
-  if (status.front === 'private') $('state').textContent = 'The tab in front is private, so it is not recorded. This is another site.';
+  if (status.front === 'private') $('state').textContent = 'private tab: not recorded; showing the last recorded page';
 }
 
 // Puts a view on the page. What did not change stays the very same element.
-const show = (...nodes) => morphChildren($('view'), el('div', {}, ...nodes));
+function show(...nodes) {
+  morphChildren($('view'), el('div', {}, ...nodes));
+  fillGrids();
+}
 const message = (title, text, ...more) => el('div', { class: 'empty', 'data-key': 'empty' }, el('h2', {}, title), el('p', {}, text), ...more);
 
 function draw() {
@@ -233,62 +272,63 @@ function drawAgent() {
   const { connected, level } = status?.agents ?? {};
   const acts = level === 'ask' || level === 'act';
   $('agent').hidden = !connected;
-  if (connected) morphChildren($('agent'), el('div', {}, el('b', { class: 'cut' }, acts ? 'An agent can act in this browser' : 'An agent is reading along'), el('button', { class: 'plain', type: 'button', onclick: () => app.setAgents({ ...app.rights(), level: acts ? 'read' : 'off' }) }, 'End it')));
+  if (connected) morphChildren($('agent'), el('div', {}, el('b', { class: 'cut' }, `agent attached  ${level === 'act' ? 'all sites' : acts ? 'allowed sites' : 'read only'}`), el('button', { class: 'plain', type: 'button', onclick: () => app.setAgents({ ...app.rights(), level: acts ? 'read' : 'off' }) }, 'Detach')));
+}
+
+// The rows in sight of every table.
+function fillGrids() {
+  for (const box of $('view').querySelectorAll('[data-grid]')) {
+    const grid = app.grids.get(box.dataset.grid);
+    if (box.style.height !== grid.height) box.style.height = grid.height;
+    grid.fill(box, $('view'));
+  }
 }
 
 function drawView() {
   const view = $('view');
+  app.room = view.clientWidth;
+  app.grids.clear();
   const { tab, query, span, page } = app.state;
-  scrolled = null;
   if (tab === 'Open') {
-    show(message('Open a recording', 'Choose .c1rec files, or drop them anywhere on this page. Parts of one session can be opened together. "Keep it" saves them in "C1 recordings" in the profile folder.',
+    show(message('Open a recording', '.c1rec, one or more parts of a session. Drop them here or choose them. Kept recordings are in "C1 recordings" in the profile folder.',
       el('p', {}, el('button', { class: 'plain', type: 'button', onclick: () => $('files').click() }, 'Choose files'))));
     return;
   }
   if (tab === 'Agents') {
-    if (!checked && status?.agents && !status.claude) app.connect('check');
-    checked ||= !!status?.agents;
-    show(status?.agents ? agents(app, status.agents, { claude: status.claude, did: items.filter(i => i?.kind === 'agent') }) : message('Agents', opened ? 'Go back to the live session to change what agents may do.' : 'One moment'));
+    if (!checked && status?.agents) {
+      checked = true;
+      if (!status.claude) app.connect('check');
+    }
+    show(status?.agents ? agents(app, status.agents, { claude: status.claude, did: items.filter(i => i?.kind === 'agent') }) : message('Agents', opened ? 'Only in the live session.' : ''));
     return;
   }
-  if (tab === 'Watch') {
-    show(watching(app, items.filter(Boolean)));
+  if (tab === 'Breakpoints') {
+    show(breakpoints(app, items.filter(Boolean)));
     return;
   }
   if (!ready) {
     const read = status?.read ?? 0;
     const whole = read + (status?.behind ?? 0);
-    show(message('Reading what was recorded', whole ? `${bytes(read)} of ${bytes(whole)}` : 'One moment', el('div', { class: 'progress' }, el('i', { width: `${whole ? read / whole * 100 : 0}%` }))));
+    show(message('Loading recording', whole ? `${bytes(read)} / ${bytes(whole)}` : '', el('div', { class: 'progress' }, el('i', { width: `${whole ? read / whole * 100 : 0}%` }))));
     return;
   }
   const { list, from, to, start } = chosenItems();
-  const filter = query && el('div', { class: 'filter', 'data-key': 'filter' }, el('span', { class: 'cut' }, 'Only what fits ', el('b', {}, query)), el('button', { class: 'plain', type: 'button', onclick: () => app.open(tab, '') }, 'Clear'));
   if (!list.length) {
-    if (opened) show(filter, message('Nothing here', 'This recording holds nothing that fits.'));
-    else if (!pages.length) show(message('Open a site', 'Everything it runs, reads, sends and stores appears here while it happens.'));
-    else show(filter, message('Nothing here', query || span !== '0' && span ? 'Nothing fits the filter or the time you chose.' : 'This site has done nothing yet.'));
+    show(message('No events', opened || pages.length ? (query || span !== '0' && span ? 'Nothing matches the filter or time range.' : 'This page has none yet.') : 'Open a site to record it.'));
     return;
   }
-  if (tab === 'Events') {
-    const [node, fill, rows] = events(app, list, view);
-    show(filter, node);
-    // Newest first: what somebody is reading further down must not slide away.
-    if (view.scrollTop > 60 && rows > rowsBefore && rowsBefore) view.scrollTop += (rows - rowsBefore) * 44;
-    rowsBefore = rows;
-    const box = view.querySelector('.events');
-    if (box) {
-      box.style.height = node.querySelector('.events')?.style.height ?? box.style.height;
-      scrolled = () => fill(box);
-      fill(box);
-    }
-    return;
-  }
-  show(filter, { Overview: overview, Requests: requests, Readings: readings, Scripts: scripts }[tab](app, list));
+  const only = page === 'all' ? null : current()?.id;
+  if (tab === 'Overview' || tab === 'Scripts') findScripts(only, items.length);
+  const { scrollTop, scrollHeight, clientHeight } = view;
+  const atEnd = scrollTop > 0 && scrollTop + clientHeight > scrollHeight - ROW;
+  show({ Overview: overview, Network: network, API: apis, Scripts: scripts, Trace: trace }[tab](app, list));
+  // Somebody at the end of a list follows it.
+  if (atEnd && ['Trace', 'Network'].includes(tab)) view.scrollTop = view.scrollHeight;
   if (tab === 'Overview') {
     const box = view.querySelector('.lanes');
     if (lanes.node.parentNode !== box) box.append(lanes.node);
     lanes.set({ items: list, from, to, start });
-    look(page === 'all' ? null : current()?.id, items.length);
+    look(only, items.length);
   }
 }
 
@@ -296,16 +336,43 @@ function choose(id) {
   const box = $('detail');
   app.state.chosen = id;
   box.hidden = !id;
+  if (id) later(0);
   if (id) detail(box, items[id - 1], { app, ask, choose, item: id => items[id - 1], close: () => choose(null) });
+}
+
+// What a row leads to: an event, a script, an API, or a view with a filter.
+function openRow({ id, script, api, query }) {
+  if (id) choose(Number(id));
+  else if (script) app.script(/^\d+$/.test(script) ? Number(script) : script);
+  else if (api) app.api(api);
+  else if (query) app.open(query.slice(0, query.indexOf(' ')), query.slice(query.indexOf(' ') + 1));
+}
+// Up and down go through the table the chosen row is in.
+function step(by) {
+  for (const [name, { rows, attributes }] of app.grids) {
+    const all = rows.map(r => attributes?.(r) ?? {});
+    const at = all.findIndex(a => a.chosen);
+    if (at < 0 && app.grids.size > 1) continue;
+    const next = Math.max(0, Math.min(all.length - 1, at + by));
+    if (!all.length || next === at) return;
+    const { chosen, ...data } = all[next];
+    openRow(Object.fromEntries(Object.entries(data).map(([k, v]) => [k.replace('data-', ''), String(v)])));
+    const view = $('view');
+    const top = view.querySelector(`[data-grid="${name}"]`).getBoundingClientRect().top - view.getBoundingClientRect().top + next * ROW;
+    if (top < 60) view.scrollTop += top - 60;
+    else if (top > view.clientHeight - 2 * ROW) view.scrollTop += top - view.clientHeight + 2 * ROW;
+    return;
+  }
 }
 
 $('tabs').append(...TABS.map(t => el('button', { type: 'button', role: 'tab', onclick: () => app.open(t) }, t)));
 $('view').onclick = e => {
-  const row = e.target.closest('[data-id], [data-script]');
-  if (row?.dataset.id) choose(Number(row.dataset.id));
-  else if (row) app.script(row.dataset.script);
+  // Text that was just marked is meant for copying.
+  if (!getSelection().isCollapsed) return;
+  const row = e.target.closest('.row');
+  if (row) openRow(row.dataset);
 };
-$('view').onscroll = () => scrolled?.();
+$('view').onscroll = fillGrids;
 $('view').onpointerdown = () => { held = true; };
 // The click comes right after the button is let go, and has to find what was pressed.
 const release = () => setTimeout(() => {
@@ -320,7 +387,7 @@ $('find').oninput = e => app.set({ query: e.target.value, picked: false });
 $('pause').onclick = () => {
   app.state.paused = !app.state.paused;
   $('pause').setAttribute('aria-pressed', String(app.state.paused));
-  $('pause').title = app.state.paused ? 'Go on showing what happens' : 'Hold this view still. Recording goes on';
+  $('pause').title = app.state.paused ? 'Resume view' : 'Freeze view (recording continues)';
   $('pause').setAttribute('aria-label', app.state.paused ? 'Resume' : 'Pause');
   if (!app.state.paused) draw();
 };
@@ -343,7 +410,28 @@ ondrop = e => {
 };
 $('full').onclick = () => window.open(location.href);
 $('full').hidden = innerWidth >= 900;
-onkeydown = e => { if (e.key === 'Escape') choose(null); };
+onkeydown = e => {
+  if (e.key === 'Escape') {
+    if (document.activeElement === $('find')) $('find').blur();
+    else choose(null);
+    return;
+  }
+  if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName)) return;
+  const way = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[e.key];
+  if (way) step(way);
+  else if (e.key === '/') $('find').focus();
+  else if (TABS[e.key - 1]) app.open(TABS[e.key - 1]);
+  else return;
+  e.preventDefault();
+};
+// The line between the view and the details can be moved.
+$('split').onpointerdown = e => {
+  e.preventDefault();
+  $('split').setPointerCapture(e.pointerId);
+  $('split').onpointermove = m => document.body.style.setProperty('--aside', `${Math.max(280, Math.min(innerWidth - 360, innerWidth - m.clientX))}px`);
+};
+$('split').onpointerup = () => { $('split').onpointermove = null; };
+new ResizeObserver(() => { if ($('view').clientWidth !== app.room) later(0); }).observe($('view'));
 matchMedia('(prefers-color-scheme: dark)').onchange = draw;
 window.c1 = { choose, clock, read }; // For tests
 // Opened on the page for files, it still reads the session, in case somebody goes back.

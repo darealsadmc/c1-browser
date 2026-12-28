@@ -69,13 +69,13 @@ test('the C1 page says that a page crashed, until it is loaded again', { skip, t
   const home = await serve(t, SITE);
   const browser = await start(t);
   const site = await browser.open(`${home}/`);
-  const c1 = await browser.open('chrome://c1/#Events');
+  const c1 = await browser.open('chrome://c1/#Trace');
   await until('the page', () => c1("document.getElementById('view').innerText"), s => /maxTouchPoints/.test(s));
   await site.send('Page.crash').catch(() => {});
   const banner = await until('the banner', () => c1("document.getElementById('stopped').innerText"), s => /127\.0\.0\.1:\d+ \w+/.test(s));
   assert.match(banner, /crashed|ended/);
   await c1("document.querySelector('#stopped button').click()");
-  assert.match(await until('its detail', () => c1("document.getElementById('detail').innerText"), s => /last thing it did/i.test(s)), /maxTouchPoints/);
+  assert.match(await until('its detail', () => c1("document.getElementById('detail').innerText"), s => /Last event/i.test(s)), /maxTouchPoints/);
   await site.send('Page.reload');
   await until('the banner to go', () => c1("document.getElementById('stopped').hidden"), x => x === true);
   assert.equal(await c1("document.getElementById('state').textContent.includes('gap')"), false, 'the new process is not a gap in the old one');

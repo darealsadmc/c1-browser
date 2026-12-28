@@ -47,16 +47,20 @@ const text = bytes => {
   }
 };
 const SHOWN = 200_000;
-const shown = bytes => ({ size: bytes.length, text: text(bytes.subarray(0, SHOWN)) ?? undefined, hex: [...bytes.subarray(0, 512)].map(b => b.toString(16).padStart(2, '0')).join(' '), cut: bytes.length > SHOWN });
+const DUMPED = 16384; // Of what is not text
+const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+const shown = bytes => ({ size: bytes.length, text: text(bytes.subarray(0, SHOWN)) ?? undefined, hex: hex(bytes.subarray(0, DUMPED)), cut: bytes.length > SHOWN });
 
 const answers = {
   why: ({ id }) => ({ why: session.items[id - 1].why, stack: session.items[id - 1].stack }),
-  // All pieces of code with this address. Code made while running has none, so that can be many.
-  script({ url }) {
-    const all = session.scripts.filter(s => (s.url ?? '') === (url ?? ''));
-    const texts = all.filter(s => typeof s.source === 'string');
-    const longest = texts.reduce((a, b) => (b.source.length > (a?.source.length ?? -1) ? b : a), null);
-    return { pieces: all.length, size: texts.reduce((n, s) => n + s.source.length, 0), text: longest?.source.slice(0, SHOWN), cut: (longest?.source.length ?? 0) > SHOWN };
+  // Everything the engine compiled for a page, without the texts. Brave's own scripts are not the site's.
+  scripts: ({ page }) => session.scripts.filter(s => !s.world && !s.veiled && (!page || s.page === page)).map(({ id, url, kind, source, at, maker, failed }) => ({ id, url, kind: failed ? 'failed' : kind, size: source?.length, at, maker })),
+  async script({ id }) {
+    const { url, kind, source, line, column, at, maker, page } = session.scripts[id];
+    const text = typeof source === 'string';
+    const bytes = text ? new TextEncoder().encode(source) : source;
+    const digest = bytes && globalThis.crypto?.subtle && new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+    return { url, kind, line, column, at, maker, page, size: source?.length, sha256: digest && hex(digest), ...(text ? { text: source.slice(0, SHOWN), cut: source.length > SHOWN } : bytes && { hex: hex(bytes.subarray(0, DUMPED)) }) };
   },
   code: ({ frame }) => session.code(frame),
   flows: ({ id }) => session.flows(id),

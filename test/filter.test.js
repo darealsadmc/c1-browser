@@ -1,0 +1,45 @@
+// The filter field and what the page puts on the clipboard. Both run without a browser.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import test from 'node:test';
+import { asCurl, asFetch, dump } from '../interface/copy.js';
+import { filterOf, only } from '../interface/filter.js';
+import { spot } from '../interface/format.js';
+
+const who = { url: 'https://cdn.example/a/chunk.js', script: 54, line: 1, column: 246220, fn: 'apply' };
+const items = [
+  { id: 1, at: 1000, pid: 6, kind: 'take', how: 'called', name: 'WebGLRenderingContext.getParameter', args: ['37446'], value: '"ANGLE (NVIDIA)"', group: 'WebGL and GPU', count: 3, who },
+  { id: 2, at: 1500, pid: 6, kind: 'send', method: 'POST', url: 'https://collect.example/v1?x=1', sent: 12000, received: 300, status: 403, took: 80, holds: 'JSON', who },
+  { id: 3, at: 4000, pid: 9, kind: 'send', method: 'GET', url: 'https://shop.example/font.woff2', sent: 0, received: 48000, status: 200, took: 9, holds: 'font' },
+  { id: 4, at: 4100, pid: 9, kind: 'store', by: 'script', api: 'document.cookie', name: 'sid', domain: 'shop.example', size: 20, count: 1, who: { url: '', script: 70, line: 2, column: 5, fn: '' } },
+];
+const ids = query => items.filter(i => filterOf(query)(i, 1000)).map(i => i.id);
+
+test('a filter takes words, fields, numbers, patterns and exclusions', () => {
+  for (const [query, expected] of Object.entries({
+    '': [1, 2, 3, 4], webgl: [1], 'example get': [1, 3], 'host:collect': [2], 'host:collect -status:4xx': [], 'status:4xx': [2], 'status:200': [3], 'down:>10k': [3], 'up:>=12k': [2], 'took:<10': [3],
+    'script:54': [1, 2], 'script:chunk': [1, 2], 'fn:apply -kind:take': [2], 't:>=3000': [3, 4], 'cat:"webgl and"': [1], '-type:font kind:send': [2], '/get(Parameter|Extension)/': [1], 'value:nvidia': [1], 'args:37446': [1], 'op:post': [2],
+    'kind:': [1, 2, 3, 4], 'status:abc': [], 'https://shop': [3], '/[/': [], 'VM70': [4],
+  })) assert.deepEqual(ids(query), expected, query);
+  assert.equal(only('cat', 'WebGL and GPU'), 'cat:"WebGL and GPU"');
+});
+
+test('code is named by file, line and column, or like DevTools when it has no address', () => {
+  assert.equal(spot(who), 'chunk.js:1:246220');
+  assert.equal(spot(items[3].who), 'VM70:2:5');
+});
+
+test('a request becomes a command that survives a hostile address, header or body', { skip: spawnSync('bash', ['-c', 'true']).status !== 0 && 'no bash' }, () => {
+  const upload = { text: "it's $(touch x) `y` \\ \n\"z\"" };
+  const curl = asCurl({ method: 'POST', url: "https://a.example/?q='$(id)" }, { sentHeaders: [['X-Mine', "a'b"], ['Content-Length', '5'], [':path', '/']], upload });
+  const { stdout, stderr } = spawnSync('bash', ['-s'], { input: `curl() { printf '%s\\0' "$@"; }\n${curl}\n`, encoding: 'utf8' });
+  assert.deepEqual(stdout.split('\0').slice(0, -1), ["https://a.example/?q='$(id)", '-X', 'POST', '-H', "X-Mine: a'b", '--compressed', '--data-raw', upload.text], stderr);
+  const raw = asCurl({ method: 'PUT', url: 'https://a.example/' }, { upload: { hex: '00ff27' } });
+  assert.match(raw, /^printf '\\x00\\xff\\x27' \| curl/);
+  assert.doesNotThrow(() => new Function(`return async () => { ${asFetch({ method: 'POST', url: "https://a.example/'\"" }, { sentHeaders: [['a', '`${1}`']], upload })} }`));
+});
+
+test('bytes are shown as offset, hex and text', () => {
+  assert.equal(dump('0061736d01000000'), '00000000  00 61 73 6d 01 00 00 00                           |.asm....|');
+  assert.equal(dump('41'.repeat(17)).split('\n')[1].slice(0, 12), '00000010  41');
+});

@@ -1,5 +1,5 @@
 // The charts. Every value in a tooltip is also in a list or table on the page.
-import { KINDS, bytes, clock, count, el, millis } from './format.js';
+import { KINDS, clock, count, el, millis } from './format.js';
 
 const tip = document.getElementById('tip');
 export function showTip(at, ...lines) {
@@ -118,7 +118,7 @@ export class Lanes {
       g.fillText(KINDS[kind], 0, top + 12);
       if (most) {
         g.textAlign = 'right';
-        g.fillText(`most ${sayWeight[kind](most)}`, width, top + 12);
+        g.fillText(`max ${sayWeight[kind](most)}`, width, top + 12);
       }
     });
     this.#axis(g, width, height, soft);
@@ -145,14 +145,3 @@ export class Lanes {
     }
   }
 }
-
-// Magnitudes with names: a list that is also a bar chart. Rows: { key, name, value, said, under }.
-export function bars(kind, rows, { most = 6, picked, pick }) {
-  const longest = Math.max(...rows.map(r => r.value), 0);
-  const list = el('ul', { class: 'bars', 'data-kind': kind }, ...rows.slice(0, most).map(r => el('li', {}, el('button', {
-    type: 'button', 'aria-pressed': String(picked === r.key), onclick: () => pick(r.key), title: r.title,
-  }, el('span', { class: 'cut' }, r.name), el('span', { class: 'value' }, r.said), el('span', { class: 'track' }, r.value > 0 && el('span', { class: 'fill', width: `${r.value / longest * 100}%` })),
-  r.under && el('span', { class: 'under cut' }, r.under)))));
-  return list;
-}
-export { bytes };

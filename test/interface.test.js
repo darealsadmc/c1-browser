@@ -19,19 +19,20 @@ test('the page shows what a site does, without any setting', { skip, timeout: 60
   const home = await serve(t, SITE);
   const browser = await start(t);
   await browser.open(`${home}/`);
-  const c1 = await browser.open('chrome://c1/#Requests');
-  // The network and the page are recorded apart, so a request can be listed a moment before the function that sent it.
-  const text = await until('the request and who sent it', () => c1("document.getElementById('view').innerText"), s => s?.includes('collect') && /tell\(\) in .*a\.js/.test(s));
+  const c1 = await browser.open('chrome://c1/#Network');
+  const text = await until('the request', () => c1("document.getElementById('view').innerText"), s => s?.includes('collect'));
   assert.match(text, /POST/);
 
-  await c1("[...document.querySelectorAll('tr[data-id]')].find(r => r.innerText.includes('collect')).click()");
+  await c1("[...document.querySelectorAll('.row[data-id]')].find(r => r.innerText.includes('collect')).click()");
   const detail = await until('the detail', () => c1("document.getElementById('detail').innerText"), s => s?.includes('<b>stored</b>'));
   assert.match(detail, /seen \d+/, 'the body it sent');
   assert.match(detail, /<img src=x onerror=alert\(1\)>/, 'a hostile address is text');
   assert.equal(await c1("document.querySelectorAll('#detail img, #detail b').length"), 0);
   assert.match(detail, /the script ran for the first time/);
+  assert.match(detail, /caller\s+tell a\.js:\d+:\d+/);
+  assert.match(detail, /Copy as cURL/);
 
-  await c1("[...document.querySelectorAll('#tabs button')].find(b => b.textContent === 'Readings').click()");
+  await c1("[...document.querySelectorAll('#tabs button')].find(b => b.textContent === 'API').click()");
   assert.match(await c1("document.getElementById('view').innerText"), /hardwareConcurrency/);
   const outside = "import('./platform.js').then(p => p.request('..%2f..%2fbrave.exe', 'text')).then(() => 'served', () => 'refused')";
   assert.equal(await c1(outside), 'refused', 'only its own files are served');
@@ -53,7 +54,7 @@ test('a recording somebody keeps is still there afterwards', { skip, timeout: 60
   const c1 = await browser.open('chrome://c1/');
   await until('the keep button', () => c1("!document.getElementById('keep').hidden"), x => x === true);
   await c1("document.getElementById('keep').click()");
-  await until('the answer', () => c1("document.getElementById('state').textContent"), s => /Stays/.test(s));
+  await until('the answer', () => c1("document.getElementById('state').textContent"), s => /kept/.test(s));
   await browser.close();
   assert.deepEqual(fs.readdirSync(path.join(browser.profile, 'C1 session')), []);
   assert.equal(fs.readdirSync(path.join(browser.profile, 'C1 recordings')).length, 1);

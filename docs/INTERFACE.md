@@ -15,23 +15,45 @@ the code that did it. There is nothing to switch on.
 
 There is no debugging connection, no second browser and no Node.
 
+## Views
+
+Dense tables, exact names, no explaining sentences: C1 is a tool for people who read bytecode. What needs a word has it as a tooltip.
+
+| View | One row is |
+| --- | --- |
+| Overview | numbers, activity over time, and the top of every other table |
+| Network | a request: time, status, host, path, type, sizes, duration, the function that asked, waterfall |
+| API | a browser API: calls, different values, last value, call sites. Opens every value and every call site |
+| Scripts | a compiled script (also `eval`, blob, WASM), a function, or a call between JavaScript and WASM. Opens source, SHA-256, what it used |
+| Trace | an event in order. The same call from the same place again is one row with a number |
+| Breakpoints | where pages stop, what to be notified of, and what was hit |
+| Agents | what agents may do, sites they do not see, and every step they took |
+
+- `interface/grid.js` makes every table: rows of 22 px, only those in sight exist, a click on a head sorts, columns leave when the view is
+  narrow. `Copy TSV` copies all rows.
+- `interface/filter.js` is the filter field: `canvas`, `host:cloudflare`, `status:4xx`, `down:>10k`, `api:getParameter`, `script:54`,
+  `-type:font`, `/regular expression/`. All terms must fit.
+- Keys: `/` filter, up and down or `j` and `k` rows, `Esc` close, `1` to `7` views.
+- Requests copy as cURL or `fetch` with their cookies, bytes are shown as a hex dump.
+- Code without an address is named like in DevTools, `VM70:2:5`. Scripts Brave itself runs in a page are left out; `world:` shows them.
+
 ## What it can do besides showing
 
-- **What it read and sent** (`src/flows.js`). Every value a script read is looked for in later addresses, bodies, cookies and
+- **API values found in uploads** (`src/flows.js`). Every value a script read is looked for in later addresses, bodies, cookies and
   messages: as it is, inside something longer, or as an MD5, SHA, CRC-32 or FNV-1a digest. JSON, form fields, percent signs, base64 and
   gzip are opened first. This compares values, it does not follow them through the code, so it says "the same value". Values that turn
   up everywhere, such as `8` or `true`, only count when the field has the name of what was read. The page's own address never counts.
   Arguments, results and memory of WASM calls are searched too (`src/wasm-fields.js`). The recorder keeps 256 bytes of memory at a guessed
   place, so a longer value is matched by "its beginning", which is never more than probable.
-- **Packed by.** From the request back to the call that first put the payload together: `JSON.stringify`, `TextEncoder`, `encrypt`,
-  `btoa`, `CompressionStream`. Each step must have been given what the one before it made. Otherwise the page says "probably", or that
-  it does not know. A site that packs with code of its own is only found by what ran longest just before.
-- **Since your last visit** (`src/visits.js`). New, changed and missing scripts, hosts, readings and cookies of the same page.
-  This needs a memory, so it stays after the browser closes: names and script digests of at most 200 pages, never values. "Forget all
-  visits" removes it.
-- **Tell me when** (`src/rules.js`). The browser keeps the rules in `C1 rules.json` in the profile folder. While there are any, it keeps
+- **Encoded by.** From the request back to the call that first put the payload together: `JSON.stringify`, `TextEncoder`, `encrypt`,
+  `btoa`, `CompressionStream`. Each step must have been given what the one before it made. Otherwise the page calls them candidates, or
+  says that the encoder is unknown. A site that packs with code of its own is only found by what ran longest just before.
+- **Diff to previous visit** (`src/visits.js`). New, changed and missing scripts, hosts, readings and cookies of the same page.
+  This needs a memory, so it stays after the browser closes: names and script digests of at most 200 pages, never values. "Clear visit
+  history" removes it.
+- **Watch** (`src/rules.js`). The browser keeps the rules in `C1 rules.json` in the profile folder. While there are any, it keeps
   `watch.html` open out of sight and shows a notification of the system, at most one per rule and page in 30 seconds.
-- **Stop when this is used again.** The page stands still right after the call, without a debugger, and shows the variables of the
+- **Break on access.** The page stands still right after the call, without a debugger, and shows the variables of the
   innermost functions. Optimised code may have thrown some away. The clock goes on, so a page can notice that time went by; other pages
   of the same process stand still as well. A page goes on by itself about six seconds after the last C1 page was closed.
 
@@ -55,7 +77,7 @@ brave.exe --c1-interface=FOLDER                                               an
 
 ## How long a recording stays
 
-A session is at most 1 GB and is removed when the browser closes. After a crash it is removed at the next start. "Keep it" moves it to
+A session is at most 1 GB and is removed when the browser closes. After a crash it is removed at the next start. "Keep recording" moves it to
 `C1 recordings` in the profile folder instead. `--c1-no-record` turns recording off.
 
 Private, guest and Tor windows are not recorded, and the page says so when one is in front. `--c1-record-private` changes that.
