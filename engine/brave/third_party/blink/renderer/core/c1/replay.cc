@@ -277,7 +277,7 @@ void C1Answers::OnCall(const Asked& asked, const v8::c1::ApiCall& call) {
     return;
   }
   const auto& info = *call.info;
-  const std::optional<base::span<uint8_t>> filled = Filled(isolate, info, api.filled, api.image);
+  std::optional<base::span<uint8_t>> filled = Filled(isolate, info, api.filled, api.image);
   Answer(asked, api, filled ? Bytes(*filled) : Read(isolate, info.GetReturnValue().Get()), [&](const c1::Answer& recorded) {
     if (filled) {
       // Weigh() has seen that both are the same size.
@@ -326,7 +326,7 @@ uint64_t C1Answers::OnSeed(const Asked& asked, uint64_t real) {
   uint64_t given = real;
   Answer(asked, ApiOf(asked.key, "", "Math.random"), Bytes(base::byte_span_from_ref(real)), [&](const c1::Answer& recorded) {
     if (recorded.kind != AnswerKind::kBytes || recorded.text.size() != sizeof(given)) return false;
-    base::byte_span_from_ref(given).copy_from(base::as_byte_span(recorded.text));
+    base::byte_span_from_ref(given).copy_from(base::as_byte_span(recorded.text).first<sizeof(given)>());
     return true;
   });
   return given;

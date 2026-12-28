@@ -103,7 +103,12 @@ counted; the others are "not kept". `src/tape.js` says that such a recording is 
 ## What it costs
 
 Measured alone, without V8: 28 ns for a call with the same answer as before, 67 ns and 10 bytes for a new one; 12 ns and 4 bytes for a turn.
-Asking V8 for the line comes on top of a new answer. What it adds in the browser has not been measured yet; `scripts/speed.js` does that.
+Asking V8 for the line comes on top of a new answer.
+
+In the browser, with everything the recorder does and not only the answers (`scripts/speed.js`, dev build): building pages 7 percent longer,
+requests 15, reading browser data 45, a storm of messages 48; layout, calculation and text the same. For one call that is about 0.6 µs for
+`navigator.userAgent`, 0.5 for `performance.now`, 0.2 for `Date.now`, 0.9 for `crypto.getRandomValues` and nothing for `Math.random`,
+of which only the seed is kept.
 
 ## Order
 

@@ -89,6 +89,8 @@ struct Answer {
 
 class Packer {
  public:
+  Packer();
+  ~Packer();
   void Byte(uint8_t v) { out_.push_back(v); }
   void Varint(uint64_t v) {
     for (; v >= 128; v >>= 7) out_.push_back(static_cast<uint8_t>(v | 128));
@@ -112,6 +114,8 @@ class Packer {
  private:
   std::vector<uint8_t> out_;
 };
+inline Packer::Packer() = default;
+inline Packer::~Packer() = default;
 
 // Reads what Packer wrote. The bytes are untrusted: after a mistake `ok` is false and everything reads as empty.
 class Unpacker {
@@ -191,11 +195,12 @@ class AnswerSink {
 class AnswerLog {
  public:
   static constexpr size_t kShortText = 256;    // Longer ones get a record of their own.
-  static constexpr size_t kFull = 700;         // Together with one more entry this still fits into one record.
+  static constexpr size_t kFull = 700;         // Then it is written. With the usual few more entries it still fits into one record.
   static constexpr size_t kMostTexts = 20000;  // Past this, a text that comes again is written again.
   static constexpr uint64_t kPlaces = 2000;    // So many runs of an API say where they began, after that every 16th.
 
-  AnswerLog(AnswerSink& sink, Allowance& allowance) : sink_(sink), allowance_(allowance) {}
+  AnswerLog(AnswerSink& sink, Allowance& allowance);
+  ~AnswerLog();
 
   // `name()` is asked when an API is new, and `place()` for the calling line when a run begins; it may not know. `real` marks an answer
   // that a replay could not take from its recording.
@@ -219,6 +224,13 @@ class AnswerLog {
     }
     if (t.open) Close(t);
     else open_.push_back(&t);
+    // Code that never comes to an end can be ended at any time. Then what it asked only once, such as the seed of Math.random, must not
+    // still be waiting here to be asked again.
+    if (packed_.out().size() >= kFull) {
+      t.open = false;
+      Flush();
+      open_.push_back(&t);
+    }
     run = {.first = t.calls++, .count = 1, .hash = hash, .size = answer.text.size(), .number = answer.number, .kind = answer.kind, .real = real};
     if (t.runs++ < kPlaces || t.runs % 16 == 0) run.place = place();
     if (answer.text.size() > kShortText) run.kept = KeepLong(run, answer.text, now);
@@ -233,7 +245,7 @@ class AnswerLog {
 
   // Call when the page's code has run, so that a page process that is ended loses little.
   void Flush() {
-    for (Track* t : open_) { Close(*t); t->open = false; }
+    for (Track* t : open_) if (std::exchange(t->open, false)) Close(*t);
     open_.clear();
     Write();
   }
@@ -265,7 +277,6 @@ class AnswerLog {
     packed_.Varint(run.count);
     if (run.place) for (const uint32_t n : {run.place->script, run.place->line, run.place->column}) packed_.Varint(n);
     PutAnswer(run);
-    if (packed_.out().size() >= kFull) Write();
   }
   void PutAnswer(const Run& run) {
     if (!run.kept) { packed_.Byte(static_cast<uint8_t>(AnswerKind::kNotKept)); return; }
@@ -299,6 +310,8 @@ class AnswerLog {
   uint64_t last_text_ = 0;
   Packer packed_;
 };
+inline AnswerLog::AnswerLog(AnswerSink& sink, Allowance& allowance) : sink_(sink), allowance_(allowance) {}
+inline AnswerLog::~AnswerLog() = default;
 
 }  // namespace c1
 

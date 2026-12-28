@@ -21,7 +21,7 @@ export async function capture(store, url, opts = {}) {
 async function captureIn(record, store, url, { label, idle, timeout, manual, headless, args, shields, replay }) {
   const source = replay && tapeOf(store, replay), tape = source?.tape && path.join(path.dirname(record), 'tape.c1rec');
   if (tape) fs.writeFileSync(tape, store.get(source.tape));
-  const browser = await launch({ headless, shields, record, args: [...replay ? replaySwitches(tape) : [], ...args] });
+  const browser = await launch({ headless, shields, record, args: [...replay ? replaySwitches(tape, source?.exact) : [], ...args] });
   const { cdp } = browser;
   const instance = store.insert('instances', { label, url, started: new Date().toISOString(), browser: browser.product, config: J({ args, shields, replayOf: replay?.id }) });
   const gap = (what, detail) => store.insert('gaps', { instance, what, detail: String(detail) });

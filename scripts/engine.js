@@ -29,7 +29,13 @@ const patches = () => ({ 'brave.patch': git(brave, 'diff', '--no-color'), 'chrom
 const what = process.argv[2];
 if (what === 'copy') {
   const changed = ours.filter(([a, b]) => !same(a, b));
-  for (const [a, b] of changed) { fs.mkdirSync(path.dirname(b), { recursive: true }); fs.copyFileSync(a, b); }
+  // A copy keeps the time of the original on Windows. The build would skip it when that is older than what it built last.
+  const now = new Date();
+  for (const [a, b] of changed) {
+    fs.mkdirSync(path.dirname(b), { recursive: true });
+    fs.copyFileSync(a, b);
+    fs.utimesSync(b, now, now);
+  }
   console.log(changed.length ? changed.map(([, b]) => `copied ${path.relative(src, b)}`).join('\n') : 'nothing to copy');
   copyInterface(path.join(src, 'out/Component'));
 } else if (what === 'save') {
