@@ -51,7 +51,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] Realm and worker tags | M2 | 3 | C++ | Every record says which process, thread, frame or worker it came from, and messages link the threads into one order
 - [x] Messages followed end to end | M2 | 3 | C++ | What was sent, by which line, and where it arrived: windows, frames in other processes, workers and message ports
 - [x] The script and function behind each request | M2 | 3 | C++, JavaScript | Every caller with the exact start and end of its function, the code highlighted on the live screen, and a hint when the sender is only a wrapper
-- [~] No blind seconds when a page starts | M2 | 2 | JavaScript | In our build the first trace read waits 5 seconds for a process that does not answer, so what ran and why is missing for the start of a page; reads, cookies, scripts and requests are not affected
+- [ ] No blind seconds after a new page process | M2 | 2 | C++, JavaScript | In our development build, reading the trace waits 5 seconds once for every new page process, so what ran and why is missing for that time; reads, cookies, scripts and requests are not affected
 - [ ] Broadcast and service worker messages | M2 | 1 | C++ | BroadcastChannel and messages to and from service workers take other ways through the browser
 - [ ] Callers of delayed requests | M2 | 2 | C++ | Page changes, dynamic imports and images or fonts from styles start after the script is gone; its callers have to be carried along, as for new Image()
 - [x] Cookie writes with stacks | M2 | 3 | C++ | document.cookie and CookieStore: exact value, calling lines and frame, tested in the real browser
@@ -284,3 +284,4 @@ Each is one line: `- [state] Topic | the contradiction | the outcome`. State: `x
 - [x] Guess where a function ends or ask V8 | Finding the end by reading the text fails on packed or broken code | V8 already knows both ends, so they are recorded once for each place on a stack
 - [x] Report every answer without a body | A HEAD answer or the browser's own question before a cross-site request never has a body, yet each was listed as a problem | Those are not asked for; a real loss is shown on the request itself with the reason
 - [x] Stop on a record that makes no sense or go on | Stopping hides good records behind one bad one; going on could hide the bad one | The others go on, and the bad one is listed by number under problems
+- [?] Repair Chromium's trace or replace it | The unmodified development build waits 5 seconds too, the installed Brave 40 ms; a shorter flush or stop timeout and no spare process did not help | Either find the wait in Chromium's trace library, or record function runs in our own C++ recorder, which would also end the restarts of the trace
