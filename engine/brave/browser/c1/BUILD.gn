@@ -1,6 +1,10 @@
 source_set("c1") {
   sources = [
+    "agent_commands.cc",
+    "agent_commands.h",
     "agent_pipe.h",
+    "agent_session.cc",
+    "agent_session.h",
     "agents.cc",
     "agents.h",
     "connect.cc",
@@ -13,6 +17,10 @@ source_set("c1") {
     "recording.h",
     "rules.cc",
     "rules.h",
+    "sites.cc",
+    "sites.h",
+    "tab.cc",
+    "tab.h",
   ]
   if (is_win) {
     sources += [ "agent_pipe_win.cc" ]
