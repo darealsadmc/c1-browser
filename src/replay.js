@@ -44,14 +44,23 @@ export function tapeOf(store, source) {
   return made;
 }
 
+// For recordings that did not keep the seed of Math.random. Flags given here take the place of those that the browser
+// gives its page processes for the recorder, so they are repeated: without them optimised code asks past the recorder.
+const FLAGS = [
+  '--random-seed=1',
+  '--no-turbo-fast-api-calls',
+  '--no-turbo-inline-js-wasm-calls',
+  '--no-wasm-in-js-inlining-body',
+  '--no-wasm-in-js-inlining-wrapper',
+];
+
 // What the browser is started with. No name leads to a server, and WebRTC may not go around that: a replay is for
 // looking at what happened, and recorded values must not reach anybody as if they were new.
-export function replaySwitches(tapeFile) {
+export function replaySwitches(tapeFile, exact) {
   return [
     '--host-resolver-rules=MAP * ~NOTFOUND',
     '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
-    // For recordings that did not keep the seed of Math.random. One that did goes first.
-    '--js-flags=--random-seed=1',
+    ...(exact ? [] : [`--js-flags=${FLAGS.join(' ')}`]),
     ...(tapeFile ? [`--c1-replay=${tapeFile}`] : []),
   ];
 }
