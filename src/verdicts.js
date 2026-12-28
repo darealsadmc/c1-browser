@@ -39,10 +39,9 @@ function wayFor(explained, step, s, at) {
 // Goes through a recording and tells of each step: { step, verdict, case, why }. `verdict` is passed, refuted, unseen,
 // open (something could not be worked out) or unexplained; `case` is text that is the same for steps with equal inputs.
 function* judge(explained, lifted) {
-  let memory = null;
-  let run = -1;
+  const memories = lifted.runs.map((r) => new Memory(r.things));
   for (const step of lifted.steps) {
-    if (step.run !== run) memory = new Memory(lifted.runs[(run = step.run)].things);
+    const memory = memories[step.run];
     const inputs = [];
     let verdict = 'passed';
     let why;

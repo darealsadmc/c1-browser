@@ -72,6 +72,11 @@ export class Memory {
   set(place, v, isCell) {
     (isCell ? this.cells : this.variables).set(place, v);
   }
+  copy() {
+    const other = new Memory(this.things);
+    [other.variables, other.cells] = [new Map(this.variables), new Map(this.cells)];
+    return other;
+  }
   // What the recorded run found. `first`: only in places that nothing is known of. Otherwise what is known gives way,
   // since functions
   // that the VM calls can change its memory too.
@@ -272,10 +277,9 @@ function assumptions(way, shape) {
 
 // One pass over the run, in which each candidate has to predict every step of its way.
 function predictAll(lifted, state, isAsked) {
-  let memory = null;
-  let run = -1;
+  const memories = lifted.runs.map((r) => new Memory(r.things));
   for (const step of lifted.steps) {
-    if (step.run !== run) memory = new Memory(lifted.runs[(run = step.run)].things);
+    const memory = memories[step.run];
     for (const s of step.stretches) {
       memory.found(s.reads);
       if (isAsked(s)) {

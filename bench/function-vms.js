@@ -1,7 +1,8 @@
-// VMs whose programs have functions of their own, made in three ways that real VMs use. Each entry has the source for
+// VMs whose programs have functions of their own, made in the ways that real VMs use. Each entry has the source for
 // given arguments and the same in plain JavaScript.
 
-// A table of handlers and a program with names instead of addresses: `:name` stands for a place, `name` for its address.
+// A table of handlers, and a program with names instead of addresses: `:name` stands for a place, `name` for its
+// address.
 function assemble(program, opcodes) {
   const code = [];
   const labels = new Map();
@@ -67,11 +68,49 @@ case 6:x=C[p++];y=C[p++];if(r[x])p=y;break;case 7:return r[C[p]];case 8:x=C[p++]
 case 9:x=C[p++];y=C[p++];z=C[p++];r[x]=r[y]+r[z];break}}}
 function make(at){return function(){return run(at,arguments)}}run(0,[${[a, b]}])`;
 
+// A handler starts the interpreter again itself, with an address and a list of arguments.
+// sum(n) = n < 1 ? 0 : n + sum(n - 1)          the program: sum(n) * sum(3)
+const DIRECT = { NUM: 1, ARG: 2, RUN: 3, LESS: 4, IF: 5, RET: 6, SUB: 7, ADD: 8, MUL: 9 };
+const sums = assemble(
+  `ARG 0 0 RUN 1 sum 0 NUM 2 3 RUN 3 sum 2 MUL 4 1 3 RET 4
+   :sum ARG 0 0 NUM 1 1 LESS 2 0 1 IF 2 none SUB 3 0 1 RUN 4 sum 3 ADD 5 0 4 RET 5
+   :none NUM 6 0 RET 6`,
+  DIRECT,
+);
+const direct = ([n]) => `var C=[${sums}];function run(p,d){var r=[],x,y,z,o;for(;;){o=C[p++];
+if(o===1){x=C[p++];r[x]=C[p++]}else if(o===2){x=C[p++];r[x]=d[C[p++]]}
+else if(o===3){x=C[p++];y=C[p++];r[x]=run(y,[r[C[p++]]])}else if(o===4){x=C[p++];y=C[p++];z=C[p++];r[x]=r[y]<r[z]}
+else if(o===5){x=C[p++];y=C[p++];if(r[x])p=y}else if(o===6)return r[C[p]];
+else if(o===7){x=C[p++];y=C[p++];z=C[p++];r[x]=r[y]-r[z]}else if(o===8){x=C[p++];y=C[p++];z=C[p++];r[x]=r[y]+r[z]}
+else if(o===9){x=C[p++];y=C[p++];z=C[p++];r[x]=r[y]*r[z]}}}run(0,[${n}])`;
+
+// A function that uses the registers of the one that made it, and an interpreter with a stack that all runs share.
+// total = 1; add(n) = n ? (total += n, seen(n - 1)) : 0; add(a); add(b); the result is total
+const SCOPE = { NUM: 1, FUNC: 2, ARG: 3, CALL1: 4, ADDUP: 5, IF: 6, RET: 7, LESS1: 8, PUSH: 9, POP: 10 };
+const totals = assemble(
+  `NUM 0 1 FUNC 1 add ARG 2 0 PUSH 2 CALL1 1 ARG 3 1 PUSH 3 CALL1 1 RET 0
+   :add POP 0 IF 0 more RET 0
+   :more ADDUP 0 0 LESS1 1 0 FUNC 2 seen PUSH 1 CALL1 2 RET 1
+   :seen POP 0 RET 0`,
+  SCOPE,
+);
+const captured = ([a, b]) => `var C=[${totals}],s=[],n=0;function run(p,d,up){var r=[],x,y;for(;;){switch(C[p++]){
+case 1:x=C[p++];r[x]=C[p++];break;case 2:x=C[p++];r[x]=make(C[p++],r);break;case 3:x=C[p++];r[x]=d[C[p++]];break;
+case 4:x=C[p++];r[x]();break;case 5:x=C[p++];y=C[p++];up[x]=up[x]+r[y];break;case 6:x=C[p++];y=C[p++];if(r[x])p=y;break;
+case 7:return r[C[p]];case 8:x=C[p++];r[x]=r[C[p++]]-1;break;case 9:s[n++]=r[C[p++]];break;case 10:r[C[p++]]=s[--n];break}}}
+function make(at,up){return function(){return run(at,arguments,up)}}run(0,[${[a, b]}])`;
+
 const fact = (n) => (n < 2 ? 1 : Math.imul(fact(n - 1), n));
 const fib = (n) => (n < 2 ? n : (fib(n - 1) + fib(n - 2)) | 0);
+const sum = (n) => (n < 1 ? 0 : n + sum(n - 1));
 const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+const add = { source: stack, expected: ([a, b]) => (fact(a) + fact(b)) | 0, seen: [5, 3] };
+const both = ([a, b]) => gcd(a, b) * 1000 + gcd(b, 12);
 export const functionVms = {
-  stack: { source: stack, expected: ([a, b]) => (fact(a) + fact(b)) | 0, seen: [5, 3], unseen: [[1, 7], [12, 2], [0, 0]] },
+  stack: { ...add, unseen: [[1, 7], [12, 2], [0, 0]] },
   registers: { source: registers, expected: ([n]) => fib(n), seen: [6], unseen: [[0], [3], [11]] },
-  closures: { source: closures, expected: ([a, b]) => gcd(a, b) * 1000 + gcd(b, 12), seen: [84, 36], unseen: [[7, 5], [100, 75]] },
+  closures: { source: closures, expected: both, seen: [84, 36], unseen: [[7, 5], [100, 75]] },
+  direct: { source: direct, expected: ([n]) => sum(n) * 6, seen: [4], unseen: [[0], [1], [9]] },
+  // Two functions, not one.
+  captured: { source: captured, functions: 2, expected: ([a, b]) => 1 + a + b, seen: [4, 0], unseen: [[0, 0], [5, 9]] },
 }; // prettier-ignore

@@ -38,11 +38,13 @@ export const fold = (f) =>
 // registers;
 // what the program does with objects never touches those.
 export class Places {
-  constructor(own = new Set()) {
+  // `shared`: variables of the interpreter that other runs of it use as well.
+  constructor(own = new Set(), shared = new Set()) {
     this.own = own;
+    this.shared = shared;
   }
   isOwn(p) {
-    return p[0] !== 'cell' || this.own.has(str(p[1]));
+    return p[0] === 'cell' ? this.own.has(str(p[1])) : !this.shared.has(p[1]);
   }
   mayBe(a, b) {
     if (a[0] !== b[0]) return false;
@@ -135,7 +137,7 @@ const count = (f, p) => [...walk(f)].filter((g) => same(g, p)).length;
 const countEnd = (end, p) =>
   end.test ? count(end.test, p) + countEnd(end.yes, p) + countEnd(end.no, p) : end.returns ? count(end.returns, p) : 0;
 const isHelper = (f) => f[0] === 'var' && /^t\d+$/.test(f[1]);
-const isTiny = (f) => f[0] === 'num' || isHelper(f);
+const isTiny = (f) => f[0] === 'num' || f[0] === 'guest' || isHelper(f);
 
 // Every place that any statement names. One that is not explained may use and change all of them.
 function placesIn(functions) {
@@ -205,7 +207,23 @@ function liveness(functions, entry) {
       for (const [k, g] of all.get(id).live.get(id === 'main' ? entry : id)) needs.get(id).set(k, g);
     }
   }
-  return { all, needs };
+  return { all, needs, leaves, everything };
+}
+// What each function of the VM finds in registers and memory, and what it leaves there that is read afterwards. They
+// share both with whoever calls them, so these are their parameters and results: Map id -> { takes, gives }.
+export function interfaces(functions, entry) {
+  const { needs, leaves, everything } = liveness(functions, entry);
+  const about = summaries(functions);
+  const out = new Map();
+  for (const [id, blocks] of functions) {
+    if (id === 'main') continue;
+    const { live } = livenessOf(blocks, { needs, leaves, atEnd: new Map(), everything });
+    const gives = [...leaves.get(id)].filter(([k]) => about.get(id).writes.has(k));
+    // What only has to survive the call is no parameter.
+    const takes = [...live.get(id)].filter(([k]) => about.get(id).reads.has(k));
+    out.set(id, { takes: takes.map(([, g]) => g), gives: gives.map(([, g]) => g) });
+  }
+  return out;
 }
 function livenessOf(blocks, { needs, leaves, atEnd, everything }) {
   const live = new Map(blocks.map((b) => [b.id, new Map()]));
@@ -308,7 +326,7 @@ function shortenBlock(b, after, about, places) {
       changed = true;
       continue;
     }
-    if (seen.ended || !seen.clear || total || s.kept || !inEnd) continue;
+    if (seen.ended || !seen.clear || total || !inEnd || (s.kept && !canReturn(b, n, places))) continue;
     if (b.end.test && inEnd === count(b.end.test, s.to) && (inEnd === 1 || isTiny(s.f))) {
       const still = [b.end.yes, b.end.no].some((e) => wanted(after(e), s.to));
       if (still && !isTiny(s.f)) continue;
@@ -322,6 +340,14 @@ function shortenBlock(b, after, about, places) {
     }
   }
   return changed;
+}
+// Whether the call of the last statement can stand in what the block returns: nothing there may be looked up before it
+// that it could change.
+function canReturn({ body, end }, n, places) {
+  const s = body[n];
+  if (n < body.length - 1 || s.wild || s.fn !== undefined || !end.returns || !/^(call|invoke)$/.test(s.f[0]))
+    return false;
+  return [...walk(end.returns)].every((g) => !/^(call|invoke)$/.test(g[0]) && (g[0] !== 'cell' || places.isOwn(g)));
 }
 // Whether a call can move into the next statement: nothing there may be done or looked up before it that it could
 // change.

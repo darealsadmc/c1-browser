@@ -65,6 +65,7 @@ export function evaluate(f, at) {
     case 'new':
     case 'fresh':
     case 'global':
+    case 'guest':
       return UNKNOWN;
     case 'cell':
     case 'char': {
@@ -184,6 +185,7 @@ export function text(f, names = {}, outer = 0) {
     case 'given':
       return `<${f[1]}>`;
     case 'global':
+    case 'guest':
       return f[1];
     case 'fresh':
       return { array: '[]', object: '{}' }[f[1]] ?? '<a new object>';

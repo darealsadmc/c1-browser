@@ -160,6 +160,8 @@ export class Shadow {
   #cells = new Map(); // Place -> { node, epoch }
   #lengths = new Map(); // Of arrays, by their number
   #epoch = 0;
+  #epochs = 0;
+  #newest = 0; // The highest number an object had so far
   #serial = 0;
   #keep = null;
 
@@ -175,8 +177,16 @@ export class Shadow {
     return this.#frames;
   }
   cut(keep = null) {
-    this.#epoch++;
+    this.#epoch = ++this.#epochs;
     this.#keep = keep;
+  }
+  // For what runs in the middle of a stretch and is cut on its own: what was calculated before goes on after it.
+  setAside() {
+    const [epoch, keep] = [this.#epoch, this.#keep];
+    return () => {
+      this.#epoch = epoch;
+      this.#keep = keep;
+    };
   }
 
   run(bytes, until = Infinity) {
@@ -207,6 +217,7 @@ export class Shadow {
     }
     const [what, about] = [in_.text().toString('latin1'), in_.text().toString('latin1')];
     this.#objects.set(id, new Ref(id, what, about));
+    this.#newest = Math.max(this.#newest, id);
     if (what === 'Array') this.#lengths.set(id, Number(about));
   }
   #value(in_) {
@@ -247,13 +258,15 @@ export class Shadow {
     const caller = this.#frames.at(-1);
     const frame = {
       code,
-      outside: !!caller?.outside || !!(caller?.call && this.#eyes.outside?.(caller.call)),
+      outside: !!caller?.outside || !!(caller?.call && this.#eyes.outside?.(caller.call, code)),
       regs: new Map(),
       acc: constant(undefined),
       next: 0,
       last: null,
       pending: null,
       id: ++this.#serial,
+      given: this.#allGiven(values, passed),
+      newest: this.#newest,
     };
     if (caller) caller.entered = true;
     this.#frames.push(frame);
@@ -266,6 +279,11 @@ export class Shadow {
             : this.#given(v, `parameter ${n}`);
       this.#put(frame, n ? `a${n - 1}` : '<this>', node);
     });
+  }
+  // `this` and every argument, also those without a parameter, which only the caller shows.
+  #allGiven(values, passed) {
+    const at = (n) => (n < values.length ? values[n] : passed[n] ? passed[n].v : OTHER);
+    return Array.from({ length: Math.max(values.length, passed.length) }, (_, n) => at(n));
   }
   // What the caller gave, when the caller is known: receiver first.
   #passed(caller, code) {

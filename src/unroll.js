@@ -99,7 +99,7 @@ class Run {
     const calls = way.calls.map((c) => ({ ...c, f: this.#fill(c.f, before) }));
     const effects = way.effects.map((e) => {
       const target = e.target?.map((t) => this.#fill(t, before)) ?? null;
-      return { place: e.place, target, f: this.#fill(e.f, before) };
+      return { place: e.place, target, f: this.#fill(e.f, before), since: e.since + before };
     });
     const next = way.next && this.#fill(way.next, before);
     const returns = way.ends?.returns && this.#fill(way.ends.returns, before);

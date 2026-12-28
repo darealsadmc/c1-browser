@@ -195,6 +195,21 @@ Still missing: parameters and results of the VM's functions (they share its regi
 ran (its bytes are not in the recording), and names. Names and corrections will be stored by
 behaviour, not by opcode number, so they survive a reshuffle.
 
+### Functions of the program
+
+A program calls its own functions in one of two ways.
+
+- **It jumps and comes back.** An instruction stores the address behind itself and a later one goes there. Calls and returns are matched over
+  the whole run. Such a function shares registers and memory with its caller, so it becomes a function without parameters and a comment says
+  what it takes and gives: `const f9 = () => { // takes mem, r1, r2, r3; gives r0`.
+- **It runs the interpreter again**, from inside a handler. Often the VM makes a function of JavaScript for it. The lifter puts the outer run
+  aside (`pause` in `src/lift.js`), and all runs that began at one address of a program are one function, `f35`. `src/guests.js` reads off
+  the runs where each value it begins with comes from: an argument, a constant, an object of a function around it, or a list that did not
+  exist before the call. A rule has to hold in every run. If none does, the code says `stopped("not known where this comes from: r3")`.
+
+Limits: a number that a function object keeps from where it was made is not found. A list that a function finds empty is taken for a new one if it
+was never seen before the call. A function that never ran is not in the code.
+
 ## The `vm` command
 
 `c1 vm <trace> [summary|opcodes|listing|code|tests]`, and the verb `vm` for agents, show all of the above (`src/vm-verbs.js`). A trace is a
