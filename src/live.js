@@ -10,6 +10,7 @@ import { Activity, CATEGORIES } from './activity.js';
 import { EngineItems } from './engine.js';
 import { NETWORK, networkRecorder } from './network.js';
 import { codeOf } from './overview.js';
+import { pageText } from './pagetext.js';
 import { serveScreen } from './screen.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms)), KEEP = 20000, BODY = 4000;
@@ -35,9 +36,10 @@ export async function live(url, { headless = false, shields = true, every = 1000
   const page = (id, more) => { const p = pages.get(id) ?? { id, url: '', title: '' }; Object.assign(p, more); pages.set(id, p); tell('page', p); };
   const wall = monotonic => clock === null ? Date.now() : Math.round(monotonic + clock);  // Trace and network times share one clock.
 
-  async function attach({ sessionId: s, targetInfo: t }) {
+  async function attach({ sessionId: s, targetInfo: t }, from) {
     // Requests of a worker or a cross-site iframe belong to the page they are on.
     if (t.type === 'service_worker' || t.type === 'shared_worker') workers.set(s, t.url);
+    if (t.type === 'iframe') inner.set(s, { frame: t.targetId, parent: from, page: inner.get(from)?.page ?? from });
     sessions.set(s, t.type === 'page' ? t.targetId : activity.pageOf(t.parentFrameId ?? t.targetId) ?? t.parentFrameId);
     if (t.type === 'page') { activity.frame(t.targetId, t.targetId); page(t.targetId, { url: t.url, title: t.title }); }
     const send = (m, p) => cdp.send(m, p, s);
@@ -51,9 +53,20 @@ export async function live(url, { headless = false, shields = true, every = 1000
   const pending = new Set(), track = (what, p) => { const q = p.catch(e => problem(what, String(e.message).replace(/^request \d+: /, ''))).finally(() => pending.delete(q)); pending.add(q); };
   const network = store && networkRecorder({ store, instance, cdp, targetOf: s => sessions.get(s) ?? null, track, lost: (id, why) => { const r = requests.get(id); if (r) change(r, { lost: why }); } });
   const opened = new Map(), ready = new Map();
+  // The text of a page is read at the end, when nothing is measured any more: on a large page it is a pause the page could notice. A
+  // person ends a session by closing the window, which is too late, so there it is also read once after loading.
+  const inner = new Map();
+  async function readText(s, moment) {
+    const p = pages.get(sessions.get(s)); if (!store || !p || p.closed || !/^https?:/.test(p.url)) return;
+    const { url, title } = p, found = await pageText(cdp, s, [...inner].filter(([, f]) => f.page === s).map(([session, f]) => ({ session, ...f })));
+    if (pages.get(p.id)?.url !== url) return; // It went elsewhere meanwhile, so this may be the text of either.
+    store.insert('texts', { instance, target: p.id, url, title, taken: new Date().toISOString(), moment, hash: store.put(Buffer.from(JSON.stringify(found))) });
+  }
   const batch = []; let flushed = () => {};
   const on = {
-    'Target.attachedToTarget': p => attach(p).catch(e => problem('could not watch a page or worker', e)),
+    'Target.detachedFromTarget': p => { inner.delete(p.sessionId); },
+    'Page.loadEventFired': (_, s) => { if (person && ready.get(sessions.get(s)) === s) setTimeout(() => { if (!closing && !stopped) track('page text', readText(s, 'after it loaded')); }, 1500).unref(); },
+    'Target.attachedToTarget': (p, s) => attach(p, s).catch(e => problem('could not watch a page or worker', e)),
     'Target.targetInfoChanged': ({ targetInfo: t }) => { if (pages.has(t.targetId)) page(t.targetId, { url: t.url, title: t.title }); },
     'Target.targetDestroyed': ({ targetId }) => { if (pages.has(targetId)) page(targetId, { closed: true }); },
     'Page.frameNavigated': ({ frame: f }, s) => { activity.frame(f.id, f.parentId ? activity.pageOf(f.parentId) ?? sessions.get(s) : f.id); if (!f.parentId && pages.has(f.id)) page(f.id, { url: f.url }); },
@@ -160,7 +173,8 @@ export async function live(url, { headless = false, shields = true, every = 1000
   const close = () => ending ??= finish();
   const finish = async () => {
     // Read what the browser has seen since the last look, unless its window is already gone.
-    closing = true; hurry(); await Promise.race([looping, cdp.closed, sleep(15000)]); await Promise.race([Promise.all(pending), cdp.closed, sleep(5000)]);
+    closing = true; await Promise.race([Promise.all([...ready.values()].map(s => readText(s, 'at the end').catch(e => { if (!pages.get(sessions.get(s))?.closed) problem('page text', e); }))), cdp.closed, sleep(5000)]);
+    hurry(); await Promise.race([looping, cdp.closed, sleep(15000)]); await Promise.race([Promise.all(pending), cdp.closed, sleep(5000)]);
     stopped = true; screen.close(); await browser.close(); await looping;
     if (unread > 0.5) problems.set(`the browser closed before the last ${unread.toFixed(1)} seconds were read; what ran and what was taken then is missing`, 1);
     if (engine) { readRecorder(); for (const p of engine.problems) problems.set(`recorder: ${p}`, 1); }

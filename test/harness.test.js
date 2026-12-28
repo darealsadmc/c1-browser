@@ -79,7 +79,7 @@ test('a model can capture, inspect and annotate over MCP', { timeout: 50000 }, a
   const waiting = new Map(); let next = 1;
   readline.createInterface({ input: p.stdout }).on('line', l => { const m = JSON.parse(l); waiting.get(m.id)?.(m); });
   const rpc = (method, params) => new Promise(r => { const id = next++; waiting.set(id, r); p.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`); });
-  const tool = async (name, args) => { const { result } = await rpc('tools/call', { name, arguments: args }); const s = result.content[0].text; return result.isError ? s : JSON.parse(s.slice(s.indexOf('\n'))); };
+  const tool = async (name, args) => { const { result } = await rpc('tools/call', { name, arguments: args }); const s = JSON.parse(result.content[0].text); return result.isError ? s.error : s.result; };
   const init = (await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } })).result;
   assert.equal(init.protocolVersion, '2025-06-18');
   p.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
@@ -87,10 +87,10 @@ test('a model can capture, inspect and annotate over MCP', { timeout: 50000 }, a
   assert.equal((await rpc('nope')).error.code, -32601);
   const [i] = await tool('capture', { url: site.url, headless: true, timeout: 15000 });
   assert.equal(i.gaps, 0);
-  const submit = (await tool('show', { id: i.id })).requests.find(r => r.url.includes('/submit'));
+  const submit = (await tool('show', { id: i.id })).requests.find(r => r.url.text.includes('/submit'));
   assert.doesNotMatch(JSON.stringify(await tool('request', { id: submit.id })), /a=1/);
-  assert.match((await tool('body', { hash: submit.req_body })).data, /"p"/);
+  assert.match((await tool('body', { hash: submit.req_body })).data.text, /"p"/);
   await tool('note', { target: site.url, text: 'signed payload', refs: [`request:${submit.id}`] });
-  assert.equal((await tool('notebook', { target: site.url }))[0].text, 'signed payload');
+  assert.equal((await tool('notebook', { target: site.url }))[0].text.text, 'signed payload');
   assert.match(await tool('show', { id: 999 }), /No instance 999/);
 });

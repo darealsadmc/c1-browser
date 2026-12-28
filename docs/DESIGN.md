@@ -111,6 +111,28 @@ detector scores changed input is for detectors the researcher runs or has permis
 own. MCP is optional. Because a model may send what it reads to its provider, the MCP adapter masks cookie and
 authorization headers unless `C1_SECRETS=1` is set. URLs, bodies and scripts are not masked.
 
+## Pages must not talk to agents
+
+A page can write text meant for the model that studies it. Three measures, in the order an answer is made:
+
+1. **What a person sees** (`src/pagetext.js`, command `page`). Blink reports sizes, styles, line boxes and paint order; no script runs in the page.
+   Each line of text is checked: drawn at all, opacity, visibility, size, cut off or outside the page, covered, and contrast with what is
+   painted behind it. What cannot be checked, such as text on a picture of the same colour as the page, counts as hidden.
+2. **What a person does not see** is never dropped. `hidden_text` (with the reason), `comments` and `attributes` are separate fields. Comments
+   in code are listed beside it and blanked inside it, so positions stay right; `raw` gives the exact text.
+3. **Whose words they are** (`src/untrusted.js`). In MCP and command-line answers, every string a page could have chosen sits in an object whose
+   `source` starts with `untrusted`. Our own words are on a list; whatever is not on it is marked, so a forgotten field fails safe.
+   Characters that draw nothing are written as `\uXXXX`. An answer that is too long is cut inside its marks.
+
+`test/hostile.js` is a page that plants one phrase everywhere a site can put text. The test runs every command that reads recordings on it, and the phrase may not
+appear outside the marks.
+
+Limits: marks help a model tell evidence from instructions, but cannot force it to; visible text can hold instructions too. An agent that reads
+hostile pages should not also hold rights that such a page would like to use. Not detected: a font that draws other letters than the text
+holds, and text that is readable for a moment only. The reading reflects the end of a session, and on a page with 10,000 elements it makes the
+page stand still for about 0.2 seconds, so it is done last; only in `c1 live` it is also done once, 1.5 seconds after loading. `cat`, `ls`, `show`, `search`
+and `diff` on the command line print for people and are not marked; agents should use MCP.
+
 ## Stack
 
 | Layer | Choice | Why |

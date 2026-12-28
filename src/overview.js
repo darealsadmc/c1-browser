@@ -1,11 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { separate } from './comments.js';
 import { recordAt, show } from './engine.js';
+import { both, fromPage } from './untrusted.js';
 
 // Reads a saved live session back for an agent: short first, then one event at a time. Whatever is left out is counted.
 const place = w => w ? `${w.fn ? `${w.fn} ` : ''}${w.url || '(no address)'}:${w.line ?? 0}:${w.column ?? 0}` : null;
 const host = u => { try { return new URL(u).host || u.slice(0, 60); } catch { return String(u).slice(0, 60); } };
-const top = (list, n) => list.length > n ? [...list.slice(0, n), `${list.length - n} more`] : list;
+const top = (list, n) => list.length > n ? [...list.slice(0, n), both(`${list.length - n} more`, { more: `${list.length - n} more` })] : list;
 
 export function said(i) {
   if (i.kind === 'run') return `ran ${i.count} ${i.count === 1 ? 'time' : 'times'}, ${i.ms.toFixed(1)} ms`;
@@ -14,6 +16,22 @@ export function said(i) {
   if (i.kind === 'send') return `${i.method} ${i.url} -> ${i.error ?? i.status ?? 'no answer yet'}, sent ${i.sent ?? 0} bytes`;
   return `cookie ${i.name || '(no name)'} for ${i.domain} ${i.removes ? 'removed' : i.changed ? 'changed' : 'set'} by a ${i.by}${i.count > 1 ? `, ${i.count} times` : ''}${i.refused ? ', refused' : ''}`;
 }
+// For an agent: our words, and apart from them everything the page chose, such as names, addresses and values.
+const by = w => both(place(w), w ? fromPage('script', { ...(w.fn && { fn: w.fn }), url: w.url || '(no address)', line: w.line ?? 0, column: w.column ?? 0 }) : null);
+const about = i => {
+  const did = i.kind === 'run' ? 'ran' : i.kind === 'message' ? i.how === 'sent' ? 'sent a message' : 'received a message' : i.kind === 'send' ? 'sent a request' : i.kind === 'store' ? `cookie ${i.removes ? 'removed' : i.changed ? 'changed' : 'set'}${i.refused ? ', refused' : ''}` : i.how ?? 'read', listens = i.kind === 'take' && i.name.startsWith('listener for ');
+  const data = i.kind === 'message' ? { value: i.value } : i.kind === 'send' ? { url: i.url } : i.kind === 'store' ? { name: i.name, domain: i.domain } : i.kind === 'take' ? { ...(listens && { event: i.name.slice(13) }), ...(i.args?.length && { arguments: i.args }), ...(i.value !== undefined && { value: i.value }) } : {};
+  return { did, ...(i.kind === 'take' && { api: listens ? 'listener' : i.name, group: i.group }), ...(i.kind === 'message' && { api: i.name, ...(i.how !== 'sent' && { from: by(i.from.who ?? { url: i.from.url }) }) }), ...(i.kind === 'send' && { method: i.method, status: i.status, error: i.error, sent: i.sent ?? 0 }), ...(i.kind === 'store' && { by: i.by }), ...(i.count > 1 && { count: i.count }), ...(i.ms !== undefined && { ms: Math.round(i.ms * 10) / 10 }), ...(Object.keys(data).length && { data: fromPage(i.kind === 'send' ? 'url' : 'value', data) }) };
+};
+const line = (x, rest) => both({ ...rest, what: said(x), who: place(x.who) }, { ...rest, ...(({ ms, ...a }) => ({ ...a, ...(ms !== undefined && { length: ms }) }))(about(x)), who: by(x.who) });
+// Only sentences on this list are ours. The name of a function or an event in one is taken out, and any other sentence is the page's.
+const API = String.raw`(?:new )?[A-Z]\w*(?:\.[\w$]+)*(?: constructor)?`, OUR_STEPS = new RegExp(`^(?:called from|sent by|a timer went off|a message arrived|the browser was idle|the HTML asked for it|the page was being read|the screen was about to redraw|the server redirected here|the script ran for the first time|the (?:page|worker) sent a message|set a (?:[\\d.]+ ms )?timer|a script sent a message with ${API}|a script used (?:document\\.cookie|CookieStore\\.\\w+)|a script (?:read|set|called|made|created|kept reading) ${API}|${API} was (?:answered|refused); a script had asked)$`);
+const step = w => {
+  if (w.gap) return { unknown: w.gap };
+  const event = /^the "([^]*)" event fired$/.exec(w.what)?.[1], heard = /^a script added a listener for ([^]*)$/.exec(w.what)?.[1], ran = w.who && w.what === `${w.who.fn} ran`;
+  const [what, data] = event !== undefined ? ['an event fired', { event }] : heard !== undefined ? ['a script added a listener', { event: heard }] : ran ? ['this function ran'] : OUR_STEPS.test(w.what) ? [w.what] : ['something else', { text: w.what }];
+  return both({ what: w.what, who: place(w.who) }, { what, ...(data && { data: fromPage('value', data) }), ...(w.who && { who: by(w.who) }) });
+};
 const load = r => ({ event: r.id, ...JSON.parse(r.data) });
 const all = (store, id) => store.all('SELECT id, data FROM events WHERE instance=? ORDER BY item', id).map(load);
 const session = (store, id) => {
@@ -26,7 +44,7 @@ const pageNumber = (pages, id) => { const n = pages.findIndex(p => p.id === id);
 // Everything the page compiled, with who made the code that was made while running.
 export function scripts(store, { id, kind, after = 0, limit = 50 }) {
   const { pages } = session(store, id), list = store.all('SELECT * FROM scripts WHERE instance=? AND id>? ORDER BY id', id, after).filter(s => !kind || s.kind === kind);
-  return { total: list.length, scripts: list.slice(0, limit).map(s => ({ script: s.id, page: pageNumber(pages, s.target), kind: s.kind, url: s.url, size: store.get(s.hash).length, hash: s.hash, ...(s.stack && { made_by: place(JSON.parse(s.stack)[0]) }), ...(s.failed && { failed: 'syntax error; it never ran' }), ...(s.world && { extension: s.world }) })), ...(list.length > limit && { more: `after: ${list[limit - 1].id}` }) };
+  return { total: list.length, scripts: list.slice(0, limit).map(s => ({ script: s.id, page: pageNumber(pages, s.target), kind: s.kind, url: s.url, size: store.get(s.hash).length, hash: s.hash, ...(s.stack && { made_by: by(JSON.parse(s.stack)[0]) }), ...(s.failed && { failed: 'syntax error; it never ran' }), ...(s.world && { extension: s.world }) })), ...(list.length > limit && { more: `after: ${list[limit - 1].id}` }) };
 }
 
 const SENSORS = [['mouse', /mouse|click|contextmenu|drag/i], ['pointer', /pointer/i], ['touch', /touch/i], ['keyboard', /key|input/i], ['scrolling', /scroll|wheel|page[XY]Offset/i], ['motion', /device|motion|orientation|acceleration/i], ['gamepad', /gamepad/i], ['focus', /focus|blur/i]];
@@ -40,14 +58,14 @@ export function sensors(store, id) {
         const reads = Map.groupBy(takes.filter(x => !x.name.startsWith('listener for ')), x => x.name);
         return {
           sensor,
-          listens: [...Map.groupBy(takes.filter(x => x.name.startsWith('listener for ')), x => `${x.name.slice(13)}|${place(x.who)}`).values()].map(([x]) => ({ for: x.name.slice(13), by: place(x.who), event: x.event })),
+          listens: [...Map.groupBy(takes.filter(x => x.name.startsWith('listener for ')), x => `${x.name.slice(13)}|${place(x.who)}`).values()].map(([x]) => ({ for: x.name.slice(13), by: by(x.who), event: x.event })),
           reads: [...reads].map(([field, l]) => {
             // Counts grow while the same line keeps getting the same value, so only the last one of each counts.
             const last = new Map(), lines = new Map(); let total = 0;
             for (const x of l) if (x.how === 'kept reading') total = Math.max(total, x.count); else last.set(`${x.mark?.slice(0, 2)}|${place(x.who)}|${x.value}`, x);
             for (const x of last.values()) lines.set(place(x.who), (lines.get(place(x.who)) ?? 0) + x.count);
             const seen = [...lines.values()].reduce((a, b) => a + b, 0);
-            return { field, at_least: Math.max(seen, total), values: new Set([...last.values()].map(x => x.value)).size, by: top([...lines].sort((a, b) => b[1] - a[1]).map(([w, n]) => `${w} (${n})`), 5), event: l[0].event };
+            return { field, at_least: Math.max(seen, total), values: new Set([...last.values()].map(x => x.value)).size, by: top([...lines].sort((a, b) => b[1] - a[1]).map(([w, n]) => both(`${w} (${n})`, { count: n, who: fromPage('script', { where: w }) })), 5), event: l[0].event };
           }).sort((a, b) => b.at_least - a.at_least),
         };
       }),
@@ -61,22 +79,26 @@ export const callersOf = x => (x.stack?.length ? x.stack : [x.who, ...(x.why ?? 
 function locate(store, instance, w) {
   // Without our recorder there is an address but no script number. An address with several scripts is not guessed at.
   const found = w.script ? store.all('SELECT * FROM scripts WHERE id=?', w.script) : w.url ? store.all('SELECT * FROM scripts WHERE instance=? AND url=? AND world IS NULL', instance, w.url).filter(s => s.kind !== 'wasm' && offsetOf(store.get(s.hash).toString('utf8'), w, s) !== null) : [];
-  if (found.length !== 1) throw new Error(found.length ? `${found.length} scripts at ${w.url} fit this place; see scripts` : 'The code at this place was not recorded');
+  if (found.length !== 1) throw new Error(found.length ? `${found.length} scripts at the same address fit this place; see scripts` : 'The code at this place was not recorded');
   const [s] = found, text = store.get(s.hash).toString('utf8'), at = s.kind === 'wasm' ? null : offsetOf(text, w, s);
   if (at === null && s.kind !== 'wasm') throw new Error(`Script ${s.id} has no line ${w.line}, column ${w.column}`);
   return { s, text, at };
 }
 
+// The comments that touch a part of the code. A long one is cut; `raw` shows it whole.
+export const inPart = (comments, from, to, most = 50) => { const c = comments.filter(c => c.offset < to && c.offset + c.text.length > from); return c.length ? { comments: { total: c.length, items: c.slice(0, most).map(c => fromPage('comment', { offset: c.offset, text: c.text.length > 1000 ? `${c.text.slice(0, 1000)}...` : c.text })) } } : {}; };
+
 // The code at the place an event came from. `caller` 1 is the function itself, 2 the one that called it, and so on.
-export function source(store, { event, caller = 1, around = 400 }) {
+// With `apart`, the words of comments are taken out of the code and listed beside it.
+export function source(store, { event, caller = 1, around = 400 }, apart = false) {
   const r = store.all('SELECT instance, data FROM events WHERE id=?', event)[0];
   if (!r) throw new Error(`No event ${event}`);
   const callers = callersOf(JSON.parse(r.data)), w = callers[caller - 1];
   if (!w) throw new Error(`Event ${event} has ${callers.length} known callers`);
   const { s, text, at } = locate(store, r.instance, w);
-  if (s.kind === 'wasm') return { event, script: s.id, where: place(w), note: 'WASM: the column is a byte offset in the module; read it with body', hash: s.hash };
-  const from = Math.max(0, at - around), to = Math.min(text.length, at + around);
-  return { event, script: s.id, where: place(w), size: text.length, ...(w.range && { function: { name: w.fn || '(no name)', from: w.range[0], to: w.range[1] } }), offset: from, before: text.slice(from, at), here: text.slice(at, to), hash: s.hash };
+  if (s.kind === 'wasm') return { event, script: s.id, where: by(w), note: 'WASM: the column is a byte offset in the module; read it with body', hash: s.hash };
+  const from = Math.max(0, at - around), to = Math.min(text.length, at + around), { code, comments } = apart ? separate(text) : { code: text, comments: [] };
+  return { event, script: s.id, where: by(w), size: text.length, ...(w.range && { function: { name: w.fn || '(no name)', from: w.range[0], to: w.range[1] } }), offset: from, before: code.slice(from, at), here: code.slice(at, to), ...inPart(comments, from, to), hash: s.hash };
 }
 
 // For the screen: the function an item came from, in five pieces: text before it, the function up to the place, the place, the rest, text after.
@@ -103,15 +125,15 @@ export function overview(store, id) {
   const made = store.all('SELECT kind, count(*) n FROM scripts WHERE instance=? GROUP BY kind', id);
   const describe = list => {
     const of = k => list.filter(x => x.kind === k), scripts = new Map(), hosts = new Map(), takes = {};
-    for (const r of of('run')) { const k = place(r.who), s = scripts.get(k) ?? { what: k, times: 0, ms: 0, event: r.event }; s.times += r.count; s.ms += r.ms; scripts.set(k, s); }
+    for (const r of of('run')) { const k = place(r.who), s = scripts.get(k) ?? { what: r.who, times: 0, ms: 0, event: r.event }; s.times += r.count; s.ms += r.ms; scripts.set(k, s); }
     for (const s of of('send')) { const k = host(s.url), h = hosts.get(k) ?? { host: k, requests: 0, sent: 0, received: 0, failed: 0, event: s.event }; h.requests++; h.sent += s.sent ?? 0; h.received += s.received ?? 0; if (s.error) h.failed++; hosts.set(k, h); }
     for (const t of of('take')) ((takes[t.group] ??= new Map()).get(t.name) ?? takes[t.group].set(t.name, []).get(t.name)).push(t);
     return {
-      runs: top([...scripts.values()].sort((a, b) => b.ms - a.ms).map(s => ({ ...s, ms: Math.round(s.ms * 10) / 10 })), 8),
-      takes: Object.fromEntries(Object.entries(takes).map(([k, v]) => [k, top([...v].map(([name, l]) => `${name}${l[0].value !== undefined ? ` = ${l[0].value.slice(0, 80)}` : ''} (event ${l[0].event}${l.length > 1 ? ` and ${l.length - 1} later` : ''})`), 12)])),
+      runs: top([...scripts.values()].sort((a, b) => b.ms - a.ms).map(({ what, ...s }) => { const n = { ...s, ms: Math.round(s.ms * 10) / 10 }; return both({ what: place(what), ...n }, { who: by(what), ...n }); }), 8),
+      takes: Object.fromEntries(Object.entries(takes).map(([k, v]) => [k, top([...v].map(([name, l]) => { const { ms, data, ...a } = about({ ...l[0], args: undefined, value: l[0].value?.slice(0, 80) }); return both(`${name}${l[0].value !== undefined ? ` = ${l[0].value.slice(0, 80)}` : ''} (event ${l[0].event}${l.length > 1 ? ` and ${l.length - 1} later` : ''})`, { api: a.api, data, event: l[0].event, ...(l.length > 1 && { later: l.length - 1 }) }); }), 12)])),
       sends: top([...hosts.values()].sort((a, b) => b.sent - a.sent || b.requests - a.requests), 12),
-      messages: top([...Map.groupBy(of('message'), m => m.how === 'sent' ? `sent by ${place(m.who)}` : `received in ${m.worker ?? m.url} from ${place(m.from.who) ?? m.from.url}`)].map(([k, l]) => `${l.length} ${k} (event ${l[0].event})`), 12),
-      stores: top([...Map.groupBy(of('store'), c => `${c.name}|${c.by}|${place(c.who)}`).values()].map(([c, ...more]) => `${c.name} by a ${c.by}${c.who ? `, ${place(c.who)}` : ''} (event ${c.event}${more.length ? ` and ${more.length} later` : ''})`), 12),
+      messages: top([...Map.groupBy(of('message'), m => m.how === 'sent' ? `sent by ${place(m.who)}` : `received in ${m.worker ?? m.url} from ${place(m.from.who) ?? m.from.url}`)].map(([k, l]) => both(`${l.length} ${k} (event ${l[0].event})`, { count: l.length, did: l[0].how === 'sent' ? 'sent' : 'received', who: l[0].how === 'sent' ? by(l[0].who) : by(l[0].from.who ?? { url: l[0].from.url }), event: l[0].event })), 12),
+      stores: top([...Map.groupBy(of('store'), c => `${c.name}|${c.by}|${place(c.who)}`).values()].map(([c, ...more]) => both(`${c.name} by a ${c.by}${c.who ? `, ${place(c.who)}` : ''} (event ${c.event}${more.length ? ` and ${more.length} later` : ''})`, { data: fromPage('value', { name: c.name }), by: c.by, ...(c.who && { who: by(c.who) }), event: c.event, ...(more.length && { later: more.length }) })), 12),
     };
   };
   return {
@@ -121,23 +143,23 @@ export function overview(store, id) {
     ...(byPage.has(null) && { unknown_page: describe(byPage.get(null)) }),
     ...(added.length && { not_the_page: { note: 'code Brave or an extension ran on these pages', by: [...new Set(added.map(x => x.world))], ...describe(added) } }),
     gaps: store.all('SELECT what, detail FROM gaps WHERE instance=?', id),
-    next: 'events(id, kind, text) lists single events; why(event) explains one; value(event) reads a long value in full; source(event) shows the code; scripts(id) lists all code.',
+    next: 'events(id, kind, text) lists single events; why(event) explains one; value(event) reads a long value in full; source(event) shows the code; scripts(id) lists all code; page(id) reads the text of a page.',
   };
 }
 
 export function events(store, { id, kind, text, page, after = 0, limit = 50 }) {
   const { pages, started } = session(store, id), low = text?.toLowerCase();
   const hits = all(store, id).filter(x => x.event > after && (!kind || x.kind === kind) && (!page || pageNumber(pages, x.page) === page) && (!low || `${said(x)} ${place(x.who)} ${x.worker ?? ''}`.toLowerCase().includes(low)));
-  return { total: hits.length, events: hits.slice(0, limit).map(x => ({ event: x.event, ms: x.at - started, page: pageNumber(pages, x.page), what: said(x), who: place(x.who), ...(x.worker && { worker: x.worker }), ...(x.world && { extension: x.world }) })), ...(hits.length > limit && { more: `after: ${hits[limit - 1].event}` }) };
+  return { total: hits.length, events: hits.slice(0, limit).map(x => line(x, { event: x.event, ms: x.at - started, page: pageNumber(pages, x.page), ...(x.worker && { worker: x.worker }), ...(x.world && { extension: x.world }) })), ...(hits.length > limit && { more: `after: ${hits[limit - 1].event}` }) };
 }
 
 // The chain runs from the event back to what started it. A gap is a place where the recording does not know.
-export function why(store, id) {
+export function why(store, id, secret = v => v) {
   const r = store.all('SELECT id, instance, data FROM events WHERE id=?', id)[0];
   if (!r) throw new Error(`No event ${id}`);
   const x = load(r), { pages, started } = session(store, r.instance);
-  return { event: id, instance: r.instance, ms: x.at - started, page: pageNumber(pages, x.page), what: said(x), who: place(x.who), process: x.pid ?? null, ...(x.worker && { worker: x.worker }), ...(x.stack && { stack: x.stack.map(place) }),
-    ...(x.site && { site: x.site }), ...(x.request && { request: x.request }), ...(x.body && { body: x.body }), because: x.why.map(w => w.gap ? { unknown: w.gap } : { what: w.what, who: place(w.who) }) };
+  return line(x, { event: id, instance: r.instance, ms: x.at - started, page: pageNumber(pages, x.page), process: x.pid ?? null, ...(x.worker && { worker: x.worker }), ...(x.stack && { stack: x.stack.map(by) }),
+    ...(x.site && { site: x.site }), ...(x.request && { request: x.request }), ...(x.body && { body: secret(x.body) }), because: x.why.map(step) });
 }
 
 const isPrivate = x => x.kind === 'store' || x.group === 'Storage';
@@ -152,11 +174,31 @@ export function value(store, { event, argument, offset = 0, length = 8000 }, sec
   if (!f) throw new Error(`Event ${event} was not found in the recording`);
   const given = f.arguments ?? [], a = argument === undefined ? { value: f.value, kind: f.valueKind } : given[argument - 1];
   if (!a) throw new Error(`Event ${event} has ${given.length} arguments`);
-  const out = { event, what: x.api ?? x.name, of: argument === undefined ? 'value' : `argument ${argument}`, ...(a.kind && { type: a.kind }) }, hide = isPrivate(x) ? secret : v => v;
+  const out = { event, what: both(x.api ?? x.name, x.api ?? (x.name.startsWith('listener for ') ? 'listener' : x.name)), of: argument === undefined ? 'value' : `argument ${argument}`, ...(a.kind && { type: a.kind }) }, hide = isPrivate(x) ? secret : v => v;
   if (argument === undefined && given.length) out.arguments = given.map(g => hide(show(g.value, g.kind)));
   const text = typeof a.value === 'string', v = a.value;
   if (!text && !(Buffer.isBuffer(v) && v.length)) return { ...out, value: Buffer.isBuffer(v) ? null : a.kind === 'boolean' ? !!v : typeof v === 'number' && !Number.isFinite(v) ? String(v) : hide(v) };
   if (hide(v) !== v) return { ...out, value: hide(v) };
   const part = v.slice(offset, offset + length);
   return { ...out, size: v.length, unit: text ? 'characters' : 'bytes, shown as hex', offset, value: text ? part : part.toString('hex'), more: offset + part.length < v.length };
+}
+
+const HIDDEN_NOTE = 'hidden_text, comments and attributes are what a person looking at the page does not see. Sites hide clues there, and instructions meant for a model.';
+// The text of a page as a person sees it, and apart from it what the page holds but does not show.
+export function pageOf(store, { id, page, part, moment, after = 0, limit, offset = 0, length = 20000 }) {
+  const i = store.instance(id), config = JSON.parse(i.config ?? '{}'), numbers = config.live ? config.pages : [{ id: 'page' }], first = store.all('SELECT target FROM texts WHERE instance=?', id).map(r => numbers.findIndex(p => p.id === r.target)).filter(n => n >= 0);
+  page ??= (first.length ? Math.min(...first) : 0) + 1; const wanted = numbers[page - 1];
+  const taken = wanted ? store.all('SELECT * FROM texts WHERE instance=? AND target=? ORDER BY id', id, wanted.id) : [], t = moment ? taken[moment - 1] : taken.at(-1);
+  if (!t) throw new Error(!wanted ? `Instance ${id} has ${numbers.length} pages` : taken.length ? `The text of page ${page} was read ${taken.length} times` : `The text of page ${page} was not recorded: it closed too soon, or the session is older than this feature`);
+  const x = JSON.parse(store.get(t.hash).toString('utf8')), text = x.visible.map(v => v.text).join('\n'), many = part ? limit ?? 200 : limit ?? 30, most = part ? 5000 : 300;
+  const list = (name, items, show) => ({ [name]: { total: items.length, items: items.slice(after, after + many).map(show), ...(items.length > after + many && { more: `part: ${name}, after: ${after + many}` }) } }), short = s => s.length > most ? `${s.slice(0, most)}...` : s;
+  const seen = { visible_text: text.slice(offset, offset + length), offset, size: text.length, ...(offset + length < text.length && { more: `offset: ${offset + length}` }) };
+  return {
+    id, page, url: t.url, title: t.title, taken: `${t.moment}, ${t.taken}`, ...(taken.length > 1 && { note: `Read ${taken.length} times; moment 1 is the first, and without moment you get the last` }),
+    ...((!part || part === 'visible_text') && seen),
+    ...((!part || part === 'hidden_text') && list('hidden_text', x.hidden, h => ({ why: h.why, data: fromPage('hidden', { at: h.at, text: short(h.text) }) }))),
+    ...((!part || part === 'comments') && list('comments', x.comments, c => fromPage('comment', { text: short(c.text) }))),
+    ...((!part || part === 'attributes') && list('attributes', x.attributes, a => fromPage('attribute', { on: a.on, name: a.name, text: short(a.text) }))),
+    ...(!part && { frames: x.frames.slice(1, 20).map(f => ({ url: f.url, ...(f.why && { why: f.why }) })), invisible_characters: x.invisible_characters, ...(x.left_out && { cut: `${x.left_out} more pieces were not kept` }), about: HIDDEN_NOTE }),
+  };
 }

@@ -174,6 +174,10 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] Interactive console | M1 | 1 | JavaScript | The commands as functions
 - [x] Notebook per target | M1 | 2 | JavaScript | Findings linked to the evidence behind them
 - [x] Model access | M1 | 2 | JavaScript | Optional MCP adapter over the same commands
+- [x] Text of a page as a person sees it | M2 | 3 | JavaScript | page command; Blink's own layout decides what can be seen, and text that is see-through, tiny, covered, cut off or in the colour of its background is listed apart with the reason
+- [x] Hidden text, comments and attributes apart | M2 | 2 | JavaScript | Kept as clues in their own fields, also comments in scripts and messages written in characters that draw nothing
+- [x] Page words never mixed with ours | M2 | 3 | JavaScript | Agents get everything a page could have written in marked objects; a hostile test page checks every reading command
+- [ ] Agent rights while reading a hostile page | M4 | 2 | JavaScript | Marks cannot force a model; an agent that has read untrusted text should have to ask before it opens another site or writes a note as fact
 - [ ] trace command | M4 | 1 | JavaScript | trace(vm)
 - [ ] taint command | M5 | 1 | JavaScript | taint(byte)
 - [?] escalate command | M4 | 1 | JavaScript | Proposed: record deeper in steps, from network to scripts to VM trace
@@ -285,3 +289,8 @@ Each is one line: `- [state] Topic | the contradiction | the outcome`. State: `x
 - [x] Report every answer without a body | A HEAD answer or the browser's own question before a cross-site request never has a body, yet each was listed as a problem | Those are not asked for; a real loss is shown on the request itself with the reason
 - [x] Stop on a record that makes no sense or go on | Stopping hides good records behind one bad one; going on could hide the bad one | The others go on, and the bad one is listed by number under problems
 - [?] Repair Chromium's trace or replace it | The unmodified development build waits 5 seconds too, the installed Brave 40 ms; a shorter flush or stop timeout and no spare process did not help | Either find the wait in Chromium's trace library, or record function runs in our own C++ recorder, which would also end the restarts of the trace
+- [x] Delete hidden text or keep it | Hidden text can carry instructions for a model, but for reverse engineering it is often the clue | Nothing is deleted; it stands in its own field with the reason, and code comments can be put back with raw
+- [x] Mark what is untrusted or list what is ours | Marking page fields one by one fails when one is forgotten; a function or event name can already carry an instruction | Our own words are on a list and everything else is marked. The test page found two leaks the first version had
+- [x] Layout from Blink is free | Blink knows the layout already, but asking for blended colours and rectangles as well stopped a page with 10,000 elements for 0.6 seconds | Only styles, boxes and paint order are asked for, colours are worked out outside, and the reading comes last
+- [x] Text on a picture: seen or hidden | White text on a dark photo is normal, but the colours of a photo are not known to us | Contrast is checked with the page colour behind it; when that fails the text is listed apart as "cannot be checked"
+- [?] Marks make answers longer | Marked answers are 1.2 to 1.7 times as long, which costs an agent money and room | Kept for safety; shorter marks are worth testing once agents use it daily

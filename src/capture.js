@@ -1,5 +1,6 @@
 import { launch } from './browser.js';
 import { NETWORK, networkRecorder } from './network.js';
+import { pageText } from './pagetext.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const J = JSON.stringify;
@@ -18,7 +19,9 @@ export async function capture(store, url, opts = {}) {
 
   const network = networkRecorder({ store, instance, cdp, targetOf: s => targets.get(s), track, inflight });
 
-  async function setup(sid, type) {
+  const inner = [];
+  async function setup(sid, type, frame, parent) {
+    if (type === 'iframe') inner.push({ session: sid, frame, parent });
     targets.set(sid, type);
     // Each command is independent: worker targets do not implement every domain. Resume always goes last.
     const need = (m, p) => cdp.send(m, p, sid).catch(e => gap(`setup:${type}`, e.message));
@@ -47,7 +50,7 @@ export async function capture(store, url, opts = {}) {
   }
 
   const on = {
-    'Target.attachedToTarget': (p, _s) => track('attach', setup(p.sessionId, p.targetInfo.type)),
+    'Target.attachedToTarget': (p, s) => track('attach', setup(p.sessionId, p.targetInfo.type, p.targetInfo.targetId, s)),
     'Page.loadEventFired': () => { loaded = true; },
     'Fetch.requestPaused': (p, s) => track('replay', answer(p, s)),
     'Debugger.scriptParsed': (p, s) => track('script', saveScript(p, s)),
@@ -79,6 +82,9 @@ export async function capture(store, url, opts = {}) {
       if (Date.now() >= end) gap('timeout', `page still active after ${timeout}ms (${inflight.size} requests open)`);
       const { cookies } = await cdp.send('Storage.getCookies');
       store.update('instances', instance, { cookies: J(cookies) });
+      // Last, because reading the text makes the page work out its layout.
+      const found = nav.errorText ? null : await Promise.race([pageText(cdp, sessionId, inner), sleep(5000)]).catch(e => gap('page text', e.message));
+      if (found) store.insert('texts', { instance, target: 'page', url: found.frames[0].url, title: found.frames[0].title, taken: new Date().toISOString(), moment: 'at the end', hash: store.put(Buffer.from(J(found))) });
     }
     await Promise.race([Promise.all(pending), sleep(5000)]);
   } finally {

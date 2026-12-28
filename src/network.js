@@ -4,7 +4,9 @@ export const NETWORK = { maxTotalBufferSize: 5e8, maxResourceBufferSize: 2e8, ma
 
 // `lost(request, why)` hears about an answer that could not be kept. `track(what, promise)` waits for work that is still going on, `targetOf(session)` names the page or worker.
 export function networkRecorder({ store, instance, cdp, targetOf, track, inflight = new Set(), lost = () => {} }) {
-  const live = new Map(), sockets = new Map();
+  const live = new Map(), sockets = new Map(), asked = new Map();
+  // A worker's script or a frame from another site is asked for by the page, but its own session reports the answer. Ids are unique.
+  const keyOf = (s, id) => live.get(`${s}:${id}`)?.hops.length ? `${s}:${id}` : asked.get(id) ?? `${s}:${id}`;
   const entry = key => { let r = live.get(key); if (!r) live.set(key, r = { hops: [], reqX: [], resX: [] }); return r; };
   function finishHead(r, i, res) {
     store.update('requests', r.hops[i], { status: res.status, mime: res.mimeType, resp_headers: J(r.resX[i] ?? res.headers) });
@@ -22,7 +24,7 @@ export function networkRecorder({ store, instance, cdp, targetOf, track, infligh
       const key = `${s}:${p.requestId}`, r = entry(key), q = p.request;
       if (p.redirectResponse) finishHead(r, r.hops.length - 1, p.redirectResponse);
       const id = store.insert('requests', { instance, target: targetOf(s), url: q.url + (q.urlFragment ?? ''), method: q.method, type: p.type, req_headers: J(r.reqX[r.hops.length] ?? q.headers), initiator: J(p.initiator) });
-      r.hops.push(id);
+      r.hops.push(id); asked.set(p.requestId, key);
       // The browser's own question before a cross-site request. Its answer is only headers.
       r.headersOnly = p.initiator.type === 'preflight' || q.method === 'HEAD';
       // Worker blob: loads never report completion on the page session; their source is saved as a script instead.
@@ -37,16 +39,16 @@ export function networkRecorder({ store, instance, cdp, targetOf, track, infligh
     // ExtraInfo carries the real wire headers (cookies included) and may arrive before or after the main event.
     'Network.requestWillBeSentExtraInfo': (p, s) => extraInfo(p, s, 'reqX', 'req_headers'),
     'Network.responseReceivedExtraInfo': (p, s) => extraInfo(p, s, 'resX', 'resp_headers'),
-    'Network.responseReceived': (p, s) => { const r = live.get(`${s}:${p.requestId}`); if (r?.hops.length) finishHead(r, r.hops.length - 1, p.response); },
+    'Network.responseReceived': (p, s) => { const r = live.get(keyOf(s, p.requestId)); if (r?.hops.length) finishHead(r, r.hops.length - 1, p.response); },
     'Network.loadingFinished': (p, s) => {
-      const key = `${s}:${p.requestId}`, r = live.get(key), id = r?.hops.at(-1);
+      const key = keyOf(s, p.requestId), r = live.get(key), id = r?.hops.at(-1);
       inflight.delete(key);
       if (id && !r.headersOnly) track('response-body', cdp.send('Network.getResponseBody', { requestId: p.requestId }, s)
         .then(b => store.update('requests', id, { resp_body: store.put(Buffer.from(b.body, b.base64Encoded ? 'base64' : 'utf8')) }),
           e => { lost(p.requestId, e.message); throw new Error(`request ${id}: ${e.message}`); }));
     },
     'Network.loadingFailed': (p, s) => {
-      const key = `${s}:${p.requestId}`, id = live.get(key)?.hops.at(-1);
+      const key = keyOf(s, p.requestId), id = live.get(key)?.hops.at(-1);
       inflight.delete(key);
       if (id) store.update('requests', id, { error: p.blockedReason ?? p.errorText });
     },

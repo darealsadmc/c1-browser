@@ -1,7 +1,9 @@
 import { capture as run } from './capture.js';
 import { diff as compare, pick } from './diff.js';
 import { live } from './live.js';
-import { events, overview, scripts, sensors, source, value, why } from './overview.js';
+import { separate } from './comments.js';
+import { events, inPart, overview, pageOf, scripts, sensors, source, value, why } from './overview.js';
+import { fromPage, render } from './untrusted.js';
 
 const J = JSON.stringify;
 const SECRET = /^(cookie|set-cookie|authorization|proxy-authorization)$/i;
@@ -14,9 +16,12 @@ const refs = { type: 'array', items: { type: 'string' }, description: 'Evidence:
 
 // The harness itself. The REPL, the MCP server and later the browser's own panels all call these and add no behaviour.
 // `args` lists the positional order used by the REPL; `props` is a JSON Schema checked on every call.
-export function harness(store, { mask = false } = {}) {
+// `typed` is for models: everything a page wrote comes in marked objects, apart from our own words (untrusted.js).
+export function harness(store, { mask = false, typed = false } = {}) {
   const secret = v => mask ? `<masked: ${String(v).length} chars; set C1_SECRETS=1 to show>` : v;
-  const headers = json => Object.fromEntries(Object.entries(JSON.parse(json ?? '{}')).map(([k, v]) => [k, SECRET.test(k) ? secret(v) : v]));
+  const headers = json => fromPage('header', { ...Object.fromEntries(Object.entries(JSON.parse(json ?? '{}')).map(([k, v]) => [k, SECRET.test(k) ? secret(v) : v])) });
+  // What kind of text a stored body is, for the comments in it.
+  const written = hash => store.all("SELECT 1 FROM scripts WHERE hash=? AND kind<>'wasm'", hash).length ? 'script' : /(html|css|script)/.exec(store.all('SELECT mime FROM requests WHERE resp_body=? AND mime IS NOT NULL', hash)[0]?.mime ?? '')?.[1];
   const count = (t, id) => store.all(`SELECT count(*) n FROM ${t} WHERE instance=?`, id)[0].n;
   const row = (table, id) => {
     const r = store.all(`SELECT * FROM ${table} WHERE id=?`, id)[0];
@@ -90,7 +95,7 @@ export function harness(store, { mask = false } = {}) {
     why: {
       about: 'Explain one event: who did it and the chain of causes behind it. "unknown" marks where the recording cannot say.',
       args: ['event'], need: ['event'], props: { event: int('Event number') },
-      run: ({ event }) => { const w = why(store, event); return w.body === undefined ? w : { ...w, body: secret(w.body) }; },
+      run: ({ event }) => why(store, event, secret),
     },
     value: {
       about: 'Read the exact value of a read or script cookie, or one argument of the call. Events show only the first 200 characters.',
@@ -101,14 +106,20 @@ export function harness(store, { mask = false } = {}) {
     source: {
       about: 'Show the code at the place an event came from: the text before it, and from there on.',
       args: ['event', 'caller'], need: ['event'],
-      props: { event: int('Event number'), caller: int('1 is the calling function, 2 the one that called it, and so on', 1, 100), around: int('Characters before and after, default 400', 20, 20000) },
-      run: o => source(store, o),
+      props: { event: int('Event number'), caller: int('1 is the calling function, 2 the one that called it, and so on', 1, 100), around: int('Characters before and after, default 400', 20, 20000), raw: flag('Leave the comments in the code') },
+      run: ({ raw, ...o }) => source(store, o, typed && !raw),
     },
     scripts: {
       about: 'List every script and WASM module of a watched session, including code made while running and who made it. Read one with body.',
       args: ['id', 'kind'], need: ['id'],
       props: { id: int('Instance id'), kind: { type: 'string', enum: ['url', 'eval', 'anonymous', 'blob', 'data', 'wasm'], description: 'eval also covers new Function; anonymous is code without an address' }, after: int('Continue after this script', 0), limit: int('Maximum scripts, default 50', 1, 500) },
       run: o => scripts(store, o),
+    },
+    page: {
+      about: 'Read the text of a page as a person sees it. Text that nobody can see, comments and attributes are listed apart, with the reason.',
+      args: ['id', 'page'], need: ['id'],
+      props: { id: int('Instance id'), page: int('Page number from overview; default is the first with text'), part: { type: 'string', enum: ['visible_text', 'hidden_text', 'comments', 'attributes'], description: 'Only this part, in full' }, moment: int('Which reading, from 1; default is the last'), after: int('Skip this many items', 0), limit: int('Maximum items', 1, 500), offset: int('First character of the visible text', 0), length: int('Characters of visible text, default 20000', 1, 50000) },
+      run: o => pageOf(store, o),
     },
     sensors: {
       about: 'Show which mouse, touch, key, scroll and motion data each page of a watched session samples: what it listens for, which fields it reads, how often and from which line.',
@@ -129,15 +140,21 @@ export function harness(store, { mask = false } = {}) {
     request: {
       about: 'Show one request with its headers and the call stack that started it.',
       args: ['id'], need: ['id'], props: { id: int('Request id') },
-      run: ({ id }) => { const r = row('requests', id); return { ...r, req_headers: headers(r.req_headers), resp_headers: headers(r.resp_headers), initiator: JSON.parse(r.initiator ?? 'null') }; },
+      run: ({ id }) => { const r = row('requests', id); return { ...r, req_headers: headers(r.req_headers), resp_headers: headers(r.resp_headers), initiator: r.initiator ? fromPage('script', JSON.parse(r.initiator)) : null }; },
     },
     body: {
-      about: 'Read part of a stored body or script by hash. Binary data comes back as hex.',
+      about: 'Read part of a stored body or script by hash. Binary data comes back as hex. Comments in code are listed apart from it; for the text of a page use page.',
       args: ['hash', 'offset', 'length'], need: ['hash'],
-      props: { hash: { ...str('SHA-256 from show or request'), pattern: '^[0-9a-f]{64}$' }, offset: int('First byte', 0), length: int('Bytes to read, default 8000', 1, 50000) },
-      run: ({ hash, offset = 0, length = 8000 }) => {
-        const all = store.get(hash), part = all.subarray(offset, offset + length), binary = all.includes(0);
-        return { size: all.length, offset, encoding: binary ? 'hex' : 'utf8', data: part.toString(binary ? 'hex' : 'utf8'), more: offset + part.length < all.length };
+      props: { hash: { ...str('SHA-256 from show or request'), pattern: '^[0-9a-f]{64}$' }, offset: int('First byte', 0), length: int('Bytes to read, default 8000', 1, 50000), raw: flag('Leave the comments in the code') },
+      run: ({ hash, offset = 0, length = 8000, raw }) => {
+        let all = store.get(hash), comments = {}; const kind = typed && !raw && !all.includes(0) && written(hash);
+        if (kind) {
+          // Positions here are bytes, so a blanked character must stay as long as it was.
+          const text = all.toString('utf8'), found = separate(text, kind).comments; let done = 0, bytes = 0;
+          if (Buffer.byteLength(text) === all.length) { all = Buffer.from(all); for (const c of found) { bytes += Buffer.byteLength(text.slice(done, c.offset)); done = c.offset; c.offset = bytes; const size = Buffer.byteLength(c.text); for (let i = bytes; i < bytes + size; i++) if (all[i] !== 10 && all[i] !== 13) all[i] = 32; } comments = inPart(found, offset, offset + length); }
+        }
+        const part = all.subarray(offset, offset + length), binary = all.includes(0);
+        return { size: all.length, offset, encoding: binary ? 'hex' : 'utf8', data: part.toString(binary ? 'hex' : 'utf8'), more: offset + part.length < all.length, ...comments };
       },
     },
     search: {
@@ -189,7 +206,7 @@ export function harness(store, { mask = false } = {}) {
   const call = async (name, input = {}) => {
     if (!Object.hasOwn(verbs, name)) throw new Error(`Unknown verb ${name}`);
     check(verbs[name], input);
-    return verbs[name].run(input);
+    return render(await verbs[name].run(input), typed);
   };
   return { verbs, call };
 }
