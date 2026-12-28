@@ -10,8 +10,7 @@ import { LIVE } from './running.js';
 const WHERE =
   'live for the C1 browser that is open now, the number of a watched session, the name of a browsing recording, or the path of a .c1rec file or a folder of them';
 
-export function recordingVerbs(store, { str, int, flag, secret }) {
-  const open = opener(store);
+export function recordingVerbs(store, { str, int, flag, secret, open = opener(store) }) {
   const recording = str(WHERE);
   const news = new News();
   return {

@@ -226,7 +226,7 @@ export class Session {
   }
 
   #keepScript(s) {
-    this.scripts.push({ id: this.scripts.length, url: s.url, kind: s.kind, source: this.#light ? undefined : s.source, line: s.line, column: s.column, page: this.#pageOf(s.frame, s.mark[0]), at: this.#at(s.time) });
+    this.scripts.push({ id: this.scripts.length, url: s.url, kind: s.kind, source: this.#light ? undefined : s.source, line: s.line, column: s.column, page: this.#pageOf(s.frame, s.mark[0]), at: this.#at(s.time), maker: s.stack?.[0], ...(s.failed && { failed: true }), ...(s.world && { world: s.world }) });
     return this.scripts.length - 1;
   }
 

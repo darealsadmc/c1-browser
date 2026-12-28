@@ -157,7 +157,7 @@ export class EngineItems {
       }
       this.#sampled.add(`${at}:${api}`);
       const key = JSON.stringify([at, r.realm, api, word, stack[0], f.valueKind, Buffer.isBuffer(f.value) ? f.value.toString('base64') : f.value]), same = out.get(key);
-      const raw = { value: f.value, kind: f.valueKind, args: (f.arguments ?? []).map(a => a.value), mark: where.mark };
+      const raw = { value: f.value, kind: f.valueKind, args: (f.arguments ?? []).map(a => a.value), kinds: (f.arguments ?? []).map(a => a.kind), mark: where.mark };
       if (f.edge) this.#asked.set(`${at}:${f.edge}`, { kind: 'take', group, name: api, raw, ...where });
       if (same) { same.count = f.count; return; }
       out.set(key, { kind: 'take', group, name: api, how: listens !== undefined ? 'added a' : word === 'set' ? 'set' : word ? 'read' : 'called', count: f.count, raw, ...where,
