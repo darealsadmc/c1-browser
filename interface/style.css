@@ -94,6 +94,11 @@ canvas { display: block; width: 100%; touch-action: none; }
 .rule { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 6px; margin-top: 10px; }
 .rule input[name="what"] { grid-column: 1 / -1; }
 .rule button { grid-column: 2; justify-self: end; }
+#agent:not([hidden]) { display: flex; grid-column: 1 / -1; align-items: center; justify-content: space-between; padding: 6px 10px; background: var(--page); border: 1px solid var(--rule); border-radius: 8px; }
+.levels { display: grid; gap: 6px; margin-bottom: 10px; }
+.levels button { display: grid; gap: 2px; padding: 9px 12px; text-align: left; border: 1px solid var(--rule); border-radius: 10px; }
+.levels button[aria-checked="true"] { border-color: currentcolor; background: var(--page); }
+.add { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; margin: 8px 0; }
 .stop { padding: 4px 0 12px; border-bottom: 1px solid var(--rule); }
 .stop + .soft { margin-top: 10px; }
 .stop .bar { align-items: center; justify-content: space-between; }

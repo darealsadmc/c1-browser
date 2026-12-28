@@ -17,11 +17,14 @@
 #include "base/path_service.h"
 #include "base/strings/string_view_util.h"
 #include "base/task/sequenced_task_runner.h"
+#include "base/task/single_thread_task_runner.h"
 #include "base/task/thread_pool.h"
 #include "chrome/common/chrome_paths.h"
 #include "content/public/browser/devtools_agent_host.h"
 #include "content/public/browser/devtools_agent_host_client.h"
+#include "content/public/browser/render_frame_host.h"
 #include "url/gurl.h"
+#include "url/url_constants.h"
 
 namespace c1 {
 namespace {
@@ -30,6 +33,12 @@ constexpr size_t kLongest = 64 * 1024;
 constexpr size_t kMostSites = 500;
 constexpr std::array<std::string_view, 4> kLevels = {"off", "read", "ask", "act"};
 constexpr std::string_view kStart = "read";
+
+// Only pages of the web. Not the settings, wallet and passwords, not other extensions, not files of this computer, and not C1's own page,
+// where an agent could give itself more rights.
+bool ForAgents(const GURL& url) {
+  return url.is_empty() || url.SchemeIsHTTPOrHTTPS() || url.IsAboutBlank() || url.IsAboutSrcdoc() || url.SchemeIs(url::kDataScheme) || url.SchemeIsBlob();
+}
 
 }  // namespace
 
@@ -48,8 +57,11 @@ class Agents::Session : public content::DevToolsAgentHostClient {
     peer_->Send(std::string(base::as_string_view(message)));
   }
   void AgentHostClosed(content::DevToolsAgentHost* host) override {}
-  // Settings, wallet, passwords and C1 itself, where an agent could give itself more rights.
-  bool MayAttachToURL(const GURL& url, bool is_webui) override { return !is_webui; }
+  // Both are needed: Chromium asks the first while a page is being opened and the second when an agent wants a page that is already there.
+  bool MayAttachToURL(const GURL& url, bool is_webui) override { return !is_webui && ForAgents(url); }
+  bool MayAttachToRenderFrameHost(content::RenderFrameHost* frame) override {
+    return !frame->GetWebUI() && !frame->GetMainFrame()->GetWebUI() && ForAgents(frame->GetLastCommittedURL());
+  }
   bool MayReadLocalFiles() override { return false; }
   bool MayWriteLocalFiles() override { return false; }
   bool AllowUnsafeOperations() override { return false; }

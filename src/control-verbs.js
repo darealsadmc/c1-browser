@@ -1,5 +1,4 @@
 // The verbs that act in the browser a person has open. Part of the harness in verbs.js.
-import { channel } from './channel.js';
 import { KEY_NAMES } from './control.js';
 import { fromPage, raw } from './untrusted.js';
 
@@ -26,7 +25,8 @@ function outline({ lines = [], left, ...where }) {
   return { ...place(where), outline: fromPage('page', { text: shown.join('\n') }), ...(left && { more: `${left} lines were left out; use all` }) };
 }
 
-export function controlVerbs({ str, int, flag }, open = channel()) {
+// `open` gives the Control of the browser, or says why there is none.
+export function controlVerbs({ str, int, flag }, open) {
   const tab = int('Tab number from tabs; not needed when only one is open');
   const element = int('Element number from the last look at this tab');
   const act = (about, args, need, props, run) => ({

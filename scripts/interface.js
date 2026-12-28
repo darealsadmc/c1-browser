@@ -33,11 +33,13 @@ const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascrip
 export function serveInterface(recording) {
   const files = interfaceFiles();
   let rules = '{}';
+  let agents = { level: 'read', sites: [] };
   const server = http.createServer((q, r) => {
     const name = q.url.slice(1).split('?')[0] || 'index.html';
-    if (name === 'state' || name === 'keep' || name.startsWith('rules/')) {
+    if (name === 'state' || name === 'keep' || /^(rules|agents)\//.test(name)) {
+      if (name.startsWith('agents/')) agents = JSON.parse(decodeURIComponent(name.slice(7)));
       if (name.startsWith('rules/')) rules = decodeURIComponent(name.slice(6));
-      r.end(JSON.stringify({ recording: true, temporary: true, rules, parts: [{ number: 1, size: fs.statSync(recording).size }] }));
+      r.end(JSON.stringify({ recording: true, temporary: true, rules, agents: { ...agents, connected: Number(agents.level === 'act') }, parts: [{ number: 1, size: fs.statSync(recording).size }] }));
     } else if (name.startsWith('data/')) {
       const start = Number(name.split('/')[2]);
       fs.createReadStream(recording, { start, end: start + (4 << 20) - 1 }).pipe(r);

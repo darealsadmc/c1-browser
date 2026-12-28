@@ -7,12 +7,11 @@ import { Control } from './control.js';
 
 const FILE = 'C1 agents.json';
 export const LEVELS = ['off', 'read', 'ask', 'act'];
-export const profileFolder = () => process.env.C1_PROFILE ?? path.join(import.meta.dirname, '../data/profile');
 
-export function readRights(folder = profileFolder()) {
+export function readRights(profile) {
   let all;
   try {
-    all = JSON.parse(fs.readFileSync(path.join(folder, FILE), 'utf8'));
+    all = JSON.parse(fs.readFileSync(path.join(profile, FILE), 'utf8'));
   } catch {
     return { level: 'read', sites: [] }; // Nobody chose anything yet, or C1 is closed.
   }
@@ -37,7 +36,7 @@ export function rightsOf(read) {
 }
 
 // Connects when it is first needed and again after C1 was closed.
-export function channel({ rights = readRights, connect = (r) => Cdp.overPipe(r.pipe) } = {}) {
+export function channel({ rights, connect = (r) => Cdp.overPipe(r.pipe) } = {}) {
   let control = null;
   return async () => {
     const now = rights();

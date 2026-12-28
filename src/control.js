@@ -91,7 +91,9 @@ export class Control {
     if (!target) throw new Error(number === undefined ? `${open.length} tabs are open; say which one, see tabs` : `There is no tab ${number}; see tabs`);
     const tab = this.#known(target.targetId);
     if (!tab.session) {
-      const { sessionId } = await this.#cdp.send('Target.attachToTarget', { targetId: target.targetId, flatten: true });
+      const { sessionId } = await this.#cdp.send('Target.attachToTarget', { targetId: target.targetId, flatten: true }).catch(() => {
+        throw new Error(`Tab ${tab.number} is a page of the browser itself, which agents may not use. Open the address in a new tab`);
+      });
       tab.session = sessionId;
       await this.#cdp.send('Page.enable', {}, sessionId);
       await this.#cdp.send('Page.setLifecycleEventsEnabled', { enabled: true }, sessionId);

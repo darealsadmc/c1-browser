@@ -1,4 +1,5 @@
 // The C1 page: one state, five views. The worker sends what happened; the views show the part that passes the filters.
+import { agents } from './agents.js';
 import { Lanes } from './charts.js';
 import { detail, scriptDetail } from './detail.js';
 import { bytes, clock, el, host, plural, say, under } from './format.js';
@@ -9,7 +10,7 @@ import { events, overview, readings, requests, scripts, watching } from './views
 import { Visits } from './visits.js';
 
 const $ = id => document.getElementById(id);
-const TABS = ['Overview', 'Requests', 'Readings', 'Scripts', 'Events', 'Watch'];
+const TABS = ['Overview', 'Requests', 'Readings', 'Scripts', 'Events', 'Watch', 'Agents'];
 const items = [];
 let pages = [];
 let status = null;
@@ -47,6 +48,13 @@ const app = {
     draw();
     await request(`rules/${encodeURIComponent(JSON.stringify(rules))}`);
   },
+  // Shown once the browser has taken it, so that the page never claims more or less than what holds.
+  async setAgents(next) {
+    await request(`agents/${encodeURIComponent(JSON.stringify(next))}`);
+    if (status?.agents) status.agents = { ...status.agents, ...next };
+    draw();
+  },
+  siteNow: () => current()?.url ?? '',
   goOn: pid => request(`continue/${pid}`),
   forgetVisits() {
     visits.forget();
@@ -206,9 +214,17 @@ function draw() {
   drawSites();
   drawState();
   drawStops();
+  drawAgent();
   for (const b of $('tabs').children) b.setAttribute('aria-selected', String(b.textContent === app.state.tab));
   drawView();
   cost = performance.now() - began;
+}
+
+// Whoever is at the screen always sees that an agent has a hand on the browser, and can end it from every view.
+function drawAgent() {
+  const { connected, sites } = status?.agents ?? {};
+  $('agent').hidden = !connected;
+  if (connected) morphChildren($('agent'), el('div', {}, el('b', { class: 'cut' }, 'An agent can act in this browser'), el('button', { class: 'plain', type: 'button', onclick: () => app.setAgents({ level: 'read', sites }) }, 'End it')));
 }
 
 function drawView() {
@@ -218,6 +234,10 @@ function drawView() {
   if (tab === 'Open') {
     show(message('Open a recording', 'Choose .c1rec files, or drop them anywhere on this page. Parts of one session can be opened together. "Keep it" saves them in "C1 recordings" in the profile folder.',
       el('p', {}, el('button', { class: 'plain', type: 'button', onclick: () => $('files').click() }, 'Choose files'))));
+    return;
+  }
+  if (tab === 'Agents') {
+    show(status?.agents ? agents(app, status.agents) : message('Agents', opened ? 'Go back to the live session to change what agents may do.' : 'One moment'));
     return;
   }
   if (tab === 'Watch') {

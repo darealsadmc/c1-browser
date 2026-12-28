@@ -10,6 +10,7 @@ import { importRecording } from './import.js';
 import { diff, pick } from './diff.js';
 import { harness } from './verbs.js';
 import { startRepl } from './repl.js';
+import { connect, disconnect } from './connect.js';
 import { serveMcp } from './mcp.js';
 import { json, printable, RULE } from './untrusted.js';
 import { live } from './live.js';
@@ -56,6 +57,7 @@ const HELP = `c1 - web reverse-engineering harness
 
   repl                     interactive console: capture(url, 20), diff(a, b), replay(id)
   mcp                      serve the same verbs to a model over stdio
+  connect                  give Claude Code this server, in every folder; disconnect takes it away again
 
   <recording> is the number of a saved session, a name from "recordings", or a path to a .c1rec file or a folder of them.
 
@@ -64,7 +66,7 @@ const HELP = `c1 - web reverse-engineering harness
 const { values: o, positionals: [verb, ...rest] } = parseArgs({ allowPositionals: true, options: {
   n: { type: 'string', default: '1' }, label: { type: 'string' }, manual: { type: 'boolean' }, quiet: { type: 'boolean' }, 'no-open': { type: 'boolean' }, headless: { type: 'boolean' },
   shields: { type: 'boolean' }, page: { type: 'string' }, against: { type: 'string' }, limit: { type: 'string' }, kind: { type: 'string' }, exact: { type: 'boolean' }, plain: { type: 'boolean' }, all: { type: 'boolean' }, seconds: { type: 'string' }, runs: { type: 'string' }, ref: { type: 'string', multiple: true }, arg: { type: 'string', multiple: true }, data: { type: 'string' }, timeout: { type: 'string' } } });
-const verbs = { browse: 0, recordings: 0, import: 1, live: 0, open: 1, blame: 1, value: 1, source: 1, scripts: 1, page: 1, sensors: 1, follow: 1, find: 2, ask: 3, watch: 1, overview: 1, events: 1, why: 1, capture: 1, ls: 0, show: 1, cat: 1, search: 1, diff: 1, replay: 1, note: 2, notebook: 0, repl: 0, mcp: 0 };
+const verbs = { connect: 0, disconnect: 0, browse: 0, recordings: 0, import: 1, live: 0, open: 1, blame: 1, value: 1, source: 1, scripts: 1, page: 1, sensors: 1, follow: 1, find: 2, ask: 3, watch: 1, overview: 1, events: 1, why: 1, capture: 1, ls: 0, show: 1, cat: 1, search: 1, diff: 1, replay: 1, note: 2, notebook: 0, repl: 0, mcp: 0 };
 if (!Object.hasOwn(verbs, verb ?? '') || rest.length < verbs[verb]) { console.log(HELP); process.exit(verb ? 1 : 0); }
 
 const store = new Store(o.data ?? path.join(import.meta.dirname, '../data'));
@@ -93,6 +95,8 @@ try {
   if (verb === 'notebook') for (const n of await harness(store).call('notebook', { target: rest[0] }))
     console.log(rest[0] ? `${n.id} [${n.kind}] ${n.updated.slice(0, 16)}  ${printable(n.text)}${n.refs.length ? `\n    ${n.refs.join(' ')}` : ''}` : `${n.target}  notes=${n.notes}`);
   if (verb === 'repl') await startRepl(store);
+  if (verb === 'connect') console.log(connect({ data: o.data }));
+  if (verb === 'disconnect') console.log(disconnect());
   if (verb === 'mcp') await serveMcp(store);
   const say = async (name, input) => { const result = await harness(store, { typed: !o.plain }).call(name, input); console.log(json(o.plain ? result : { about: RULE, result }, 2)); };
   if (verb === 'watch') await say('watch', { url: rest[0], seconds: Number(o.seconds ?? 15), headless: o.headless });
