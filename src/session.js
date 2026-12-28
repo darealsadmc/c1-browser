@@ -86,6 +86,8 @@ export class Session {
     return this.feed(new Uint8Array(0));
   }
 
+  // The date of the newest record.
+  get now() { return this.#at(this.#newest); }
   // The date of a moment on the recorder's clock, once a record has told it.
   dateAt(ms) { return this.#clock === null ? undefined : this.#at(ms); }
   #at(ms) { return Math.round((ms + (this.#clock ?? 0)) * 10) / 10; }

@@ -2,8 +2,10 @@
 import { ask, QUESTIONS } from './ask.js';
 import { find } from './find.js';
 import { followAll, followEvent } from './follow.js';
+import { browserNow, News } from './now.js';
 import { GROUPS } from './occurrences.js';
 import { opener } from './opened.js';
+import { LIVE } from './running.js';
 
 const WHERE =
   'live for the C1 browser that is open now, the number of a watched session, the name of a browsing recording, or the path of a .c1rec file or a folder of them';
@@ -11,7 +13,27 @@ const WHERE =
 export function recordingVerbs(store, { str, int, flag, secret }) {
   const open = opener(store);
   const recording = str(WHERE);
+  const news = new News();
   return {
+    browser: {
+      about:
+        'The C1 browser that is open now: whether it runs and records, which pages were opened, how much each did, what failed, and what is missing. Start here when somebody is browsing.',
+      args: [],
+      props: { limit: int('Maximum pages, default 20', 1, 200) },
+      run: (o) => browserNow(open, o),
+    },
+    news: {
+      about:
+        'What is new in the open browser since you asked last, or since an event: pages, code, requests by host, readings by kind, cookies, messages, and requests that ended meanwhile. Short; the event numbers lead on.',
+      args: ['recording', 'since'],
+      props: {
+        recording: str(`${WHERE}. Default is live`),
+        since: int('Only what came after this event. 0 is everything', 0),
+        page: int('Only this page, by its number'),
+        limit: int('Maximum rows of each list, default 10', 1, 200),
+      },
+      run: ({ recording: source = LIVE, ...o }) => news.of(open(source), o),
+    },
     follow: {
       about:
         'Follow values. With an event: where a reading went, or which readings a request, cookie or message holds and what packed it. Without: which readings left the computer, by host, and what is new since the last visit to the page. sure tells exact from probable.',

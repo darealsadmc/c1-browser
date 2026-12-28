@@ -110,11 +110,12 @@ function answersOf({ store, name, session, files, instance, older, begun, live }
   };
 }
 
-// Opening takes a second or more, and questions come in rows.
+// Opening takes a second or more, and questions come in rows. `open.running` tells about the open browser without
+// failing when there is none.
 export function opener(store) {
   const kept = new Map();
   const running = new Running(store, () => new Session({ room: ROOM }));
-  return (source) => {
+  const open = (source) => {
     if (String(source) === LIVE) return answersOf({ store, name: LIVE, ...running.look() });
     const { files, instance } = findRecording(store, source);
     const sizes = files.map((f) => [f, fs.statSync(f).size, fs.statSync(f).mtimeMs]);
@@ -125,4 +126,6 @@ export function opener(store) {
     if (kept.size > KEPT) kept.delete(kept.keys().next().value);
     return opened;
   };
+  open.running = () => running.state();
+  return open;
 }
