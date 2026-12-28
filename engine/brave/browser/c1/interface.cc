@@ -1,0 +1,175 @@
+#include "brave/browser/c1/interface.h"
+
+#include <algorithm>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "base/base_paths.h"
+#include "base/command_line.h"
+#include "base/files/file.h"
+#include "base/files/file_util.h"
+#include "base/functional/bind.h"
+#include "base/json/json_writer.h"
+#include "base/memory/ref_counted_memory.h"
+#include "base/no_destructor.h"
+#include "base/path_service.h"
+#include "base/strings/string_number_conversions.h"
+#include "base/strings/escape.h"
+#include "base/strings/string_split.h"
+#include "base/strings/string_util.h"
+#include "base/task/thread_pool.h"
+#include "base/values.h"
+#include "brave/browser/c1/recording.h"
+#include "brave/browser/c1/rules.h"
+#include "brave/components/c1/switches.h"
+#include "content/public/browser/browser_context.h"
+#include "content/public/browser/web_contents.h"
+#include "content/public/browser/web_ui.h"
+#include "content/public/browser/web_ui_data_source.h"
+#include "content/public/browser/webui_config.h"
+#include "content/public/browser/webui_config_map.h"
+#include "content/public/common/url_constants.h"
+#include "services/network/public/mojom/content_security_policy.mojom.h"
+
+namespace c1 {
+namespace {
+
+using Answer = scoped_refptr<base::RefCountedMemory>;
+
+Surroundings& Around() {
+  static base::NoDestructor<Surroundings> around;
+  return *around;
+}
+
+Answer Text(std::string text) { return base::MakeRefCounted<base::RefCountedString>(std::move(text)); }
+
+Answer State() {
+  base::DictValue state;
+  base::ListValue parts;
+  const Recording* recording = Recording::Get();
+  if (recording) {
+    for (const Recording::Part& part : recording->parts()) {
+      parts.Append(base::DictValue().Set("number", static_cast<int>(part.number)).Set("size", static_cast<double>(part.size)));
+    }
+  }
+  state.Set("recording", !!recording);
+  state.Set("temporary", recording && recording->temporary());
+  state.Set("parts", std::move(parts));
+  state.Set("front", Around().front.Run());
+  state.Set("rules", Rules::Get().json());
+  return Text(base::WriteJson(state).value_or("{}"));
+}
+
+// Null makes the request fail, which the page shows as an error.
+Answer ReadPart(base::FilePath path, uint64_t offset, uint64_t size) {
+  constexpr uint64_t kMost = 4 << 20;
+  base::File file(path, base::File::FLAG_OPEN | base::File::FLAG_READ | base::File::FLAG_WIN_SHARE_DELETE);
+  if (!file.IsValid()) return nullptr;
+  std::vector<uint8_t> bytes(static_cast<size_t>(std::min(size - offset, kMost)));
+  if (!file.ReadAndCheck(static_cast<int64_t>(offset), bytes)) return nullptr;
+  return base::MakeRefCounted<base::RefCountedBytes>(std::move(bytes));
+}
+
+// Only plain names: letters, digits, dashes and single dots. There is no way out of the folder with those.
+bool IsFileName(std::string_view name) {
+  return !name.empty() && name.front() != '.' && name.find("..") == name.npos &&
+         std::ranges::all_of(name, [](char c) { return base::IsAsciiAlphaNumeric(c) || c == '-' || c == '.'; });
+}
+
+Answer ReadInterfaceFile(base::FilePath folder, std::string name) {
+  std::string text;
+  if (folder.empty()) {
+    if (!base::PathService::Get(base::DIR_EXE, &folder)) return nullptr;
+    folder = folder.AppendASCII("c1-interface");
+  }
+  return base::ReadFileToString(folder.AppendASCII(name), &text) ? Text(std::move(text)) : nullptr;
+}
+
+// Small orders of the page. They come as an address, because that is all a page of the browser can send this way.
+bool Obey(content::BrowserContext* context, std::string_view order, const std::string& what) {
+  if (order == "rules") {
+    if (!Rules::Get().Set(what)) return false;
+    Around().rules_changed.Run(context);
+    return true;
+  }
+  if (order == "notice") {
+    Around().notify.Run(context, what.substr(0, 400));
+    return true;
+  }
+  uint32_t process;
+  Recording* recording = Recording::Get();
+  if (order != "continue" || !recording || !base::StringToUint(what, &process)) return false;
+  recording->Continue(process);
+  return true;
+}
+
+void Serve(content::BrowserContext* context, const std::string& request, content::WebUIDataSource::GotDataCallback reply) {
+  std::string path = request.substr(0, request.find_first_of("?#"));
+  if (path.empty()) path = "index.html";
+  if (path == "state") {
+    if (request.find("background") == request.npos) Rules::Get().SomebodyIsLooking();
+    return std::move(reply).Run(State());
+  }
+  if (path == "keep") {
+    if (Recording* recording = Recording::Get()) recording->Keep();
+    return std::move(reply).Run(State());
+  }
+  const auto on_file_thread = [&](base::OnceCallback<Answer()> read) {
+    base::ThreadPool::PostTaskAndReplyWithResult(FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE}, std::move(read), std::move(reply));
+  };
+  const std::vector<std::string> words = base::SplitString(path, "/", base::KEEP_WHITESPACE, base::SPLIT_WANT_ALL);
+  if (words.size() == 2 && (words[0] == "rules" || words[0] == "notice" || words[0] == "continue")) {
+    const std::string what = base::UnescapeBinaryURLComponent(words[1]);
+    return std::move(reply).Run(Obey(context, words[0], what) ? State() : nullptr);
+  }
+  uint32_t number;
+  uint64_t offset;
+  if (words.size() == 3 && words[0] == "data" && base::StringToUint(words[1], &number) && base::StringToUint64(words[2], &offset)) {
+    if (const Recording* recording = Recording::Get()) {
+      for (const Recording::Part& part : recording->parts()) {
+        if (part.number == number && offset < part.size) return on_file_thread(base::BindOnce(&ReadPart, part.path, offset, part.size));
+      }
+    }
+  } else if (IsFileName(path)) {
+    const base::FilePath folder = base::CommandLine::ForCurrentProcess()->GetSwitchValuePath(kInterfaceFolderSwitch);
+    return on_file_thread(base::BindOnce(&ReadInterfaceFile, folder, path));
+  }
+  std::move(reply).Run(nullptr);
+}
+
+class InterfaceConfig : public content::DefaultWebUIConfig<Interface> {
+ public:
+  InterfaceConfig() : DefaultWebUIConfig(content::kChromeUIScheme, kInterfaceHost) {}
+};
+
+}  // namespace
+
+Interface::Interface(content::WebUI* web_ui) : content::WebUIController(web_ui) {
+  using Directive = network::mojom::CSPDirectiveName;
+  content::WebUIDataSource* source =
+      content::WebUIDataSource::CreateAndAdd(web_ui->GetWebContents()->GetBrowserContext(), kInterfaceHost);
+  // A source belongs to its profile and goes away with it.
+  source->SetRequestFilter(base::BindRepeating([](const std::string&) { return true; }), base::BindRepeating(&Serve, base::Unretained(web_ui->GetWebContents()->GetBrowserContext())));
+  // The page shows what hostile sites wrote. It may load nothing but its own files, and text can never become code.
+  source->OverrideContentSecurityPolicy(Directive::DefaultSrc, "default-src 'self';");
+  source->OverrideContentSecurityPolicy(Directive::ScriptSrc, "script-src 'self';");
+  // Brave's own colours and fonts.
+  source->OverrideContentSecurityPolicy(Directive::StyleSrc, "style-src 'self' chrome://resources;");
+  source->OverrideContentSecurityPolicy(Directive::FontSrc, "font-src 'self' chrome://resources;");
+  source->OverrideContentSecurityPolicy(Directive::WorkerSrc, "worker-src 'self';");
+  source->OverrideContentSecurityPolicy(Directive::TrustedTypes, "trusted-types c1-worker;");
+}
+
+Interface::~Interface() = default;
+
+void RegisterInterface(Surroundings surroundings) {
+  Around() = std::move(surroundings);
+  Rules::Get().Load();
+  content::WebUIConfigMap::GetInstance().AddWebUIConfig(std::make_unique<InterfaceConfig>());
+}
+
+}  // namespace c1
