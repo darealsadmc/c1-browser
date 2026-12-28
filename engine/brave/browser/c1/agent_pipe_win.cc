@@ -19,14 +19,12 @@
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/task/thread_pool.h"
-#include "base/threading/simple_thread.h"
+#include "base/threading/platform_thread.h"
 #include "base/unguessable_token.h"
 #include "base/win/scoped_handle.h"
 #include "base/win/security_descriptor.h"
 #include "base/win/win_util.h"
 #include "brave/browser/c1/agent_pipe.h"
-#include "content/public/browser/browser_task_traits.h"
-#include "content/public/browser/browser_thread.h"
 
 namespace c1 {
 namespace {
@@ -42,10 +40,21 @@ std::optional<base::win::SecurityDescriptor> OnlyThisUser() {
   return base::win::SecurityDescriptor::FromSddl(base::StrCat({L"D:P(A;;GA;;;", user, L")S:(ML;;NW;;;ME)"}));
 }
 
+// Set once, when the pipe ends. Threads and tasks still look at it after that, so whoever is last closes it.
+class Stop : public base::RefCountedThreadSafe<Stop> {
+ public:
+  HANDLE Get() const { return event_.Get(); }
+
+ private:
+  friend class base::RefCountedThreadSafe<Stop>;
+  ~Stop() = default;
+  const base::win::ScopedHandle event_{CreateEvent(nullptr, TRUE, FALSE, nullptr)};
+};
+
 // One end of the pipe. The reading thread and the writing sequence share it; whoever is last closes it.
 class Handle : public base::RefCountedThreadSafe<Handle> {
  public:
-  Handle(HANDLE pipe, HANDLE stop) : pipe_(pipe), stop_(stop) {}
+  Handle(HANDLE pipe, scoped_refptr<Stop> stop) : pipe_(pipe), stop_(std::move(stop)) {}
 
   // Waits for the other program, or until everything ends.
   bool Connect() {
@@ -71,7 +80,7 @@ class Handle : public base::RefCountedThreadSafe<Handle> {
       ResetEvent(done.Get());
       DWORD n = 0;
       if (!WriteFile(pipe_.Get(), rest.data(), static_cast<DWORD>(rest.size()), nullptr, &o) && GetLastError() != ERROR_IO_PENDING) return;
-      if (!Finish(o, n)) return;
+      if (!Finish(o, n) || !n) return;
       rest.remove_prefix(n);
     }
   }
@@ -82,18 +91,18 @@ class Handle : public base::RefCountedThreadSafe<Handle> {
   ~Handle() = default;
 
   bool Finish(OVERLAPPED& o, DWORD& n) {
-    const std::array<HANDLE, 2> either = {o.hEvent, stop_};
+    const std::array<HANDLE, 2> either = {o.hEvent, stop_->Get()};
     if (WaitForMultipleObjects(either.size(), either.data(), FALSE, INFINITE) != WAIT_OBJECT_0) {
       // Windows may still write to `o` until it says that it has stopped.
       CancelIoEx(pipe_.Get(), &o);
       GetOverlappedResult(pipe_.Get(), &o, &n, TRUE);
       return false;
     }
-    return GetOverlappedResult(pipe_.Get(), &o, &n, FALSE) && n;
+    return GetOverlappedResult(pipe_.Get(), &o, &n, FALSE);
   }
 
   base::win::ScopedHandle pipe_;
-  const HANDLE stop_;  // Closed after every thread and task that uses it has ended.
+  const scoped_refptr<Stop> stop_;
 };
 
 class PeerWin : public AgentPipe::Peer {
@@ -114,17 +123,18 @@ class AgentPipeWin : public AgentPipe {
  public:
   AgentPipeWin(Listener* listener, std::string name) : listener_(listener), name_(std::move(name)) {}
   ~AgentPipeWin() override {
-    SetEvent(stop_.Get());
-    for (auto& line : lines_) line->Join();
+    // The threads end by themselves. Waiting for them is not allowed on the UI thread, and what they still say goes nowhere.
+    SetEvent(stop_->Get());
     for (auto& [number, peer] : peers_) listener_->OnGone(peer.get());
   }
 
   bool Start() {
     std::optional<base::win::SecurityDescriptor> rights = OnlyThisUser();
-    if (!stop_.is_valid() || !rights) return false;
+    if (!stop_->Get() || !rights) return false;
     SECURITY_DESCRIPTOR descriptor = rights->ToAbsolute();
     SECURITY_ATTRIBUTES security{sizeof(security), &descriptor, FALSE};
     const std::wstring wide = base::UTF8ToWide(name_);
+    int lines = 0;
     for (int i = 0; i < kLines; i++) {
       // The first one fails when somebody else already has a pipe with this name.
       const HANDLE pipe = CreateNamedPipeW(wide.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | (i ? 0 : FILE_FLAG_FIRST_PIPE_INSTANCE),
@@ -133,20 +143,25 @@ class AgentPipeWin : public AgentPipe {
         PLOG(ERROR) << "C1: no pipe for agents";
         break;
       }
-      lines_.push_back(std::make_unique<Line>(weak_.GetWeakPtr(), i, base::MakeRefCounted<Handle>(pipe, stop_.Get())));
-      lines_.back()->Start();
+      // Deletes itself at the end of its thread.
+      auto line = std::make_unique<Line>(weak_.GetWeakPtr(), i, base::MakeRefCounted<Handle>(pipe, stop_));
+      if (!base::PlatformThread::CreateNonJoinable(0, line.get())) break;
+      line.release();
+      lines++;
     }
-    return !lines_.empty();
+    return lines > 0;
   }
   const std::string& name() const override { return name_; }
 
  private:
   // Serves one program after the other.
-  class Line : public base::SimpleThread {
+  class Line : public base::PlatformThread::Delegate {
    public:
     Line(base::WeakPtr<AgentPipeWin> owner, int number, scoped_refptr<Handle> handle)
-        : SimpleThread("C1Agent"), owner_(std::move(owner)), number_(number), handle_(std::move(handle)) {}
-    void Run() override {
+        : owner_(std::move(owner)), number_(number), handle_(std::move(handle)) {}
+    void ThreadMain() override {
+      const std::unique_ptr<Line> self(this);
+      base::PlatformThread::SetName("C1Agent");
       while (handle_->Connect()) {
         Tell(&AgentPipeWin::OnConnected, handle_);
         Listen();
@@ -171,8 +186,9 @@ class AgentPipeWin : public AgentPipe {
     }
     template <typename Method, typename... Args>
     void Tell(Method method, Args... args) {
-      content::GetUIThreadTaskRunner({})->PostTask(FROM_HERE, base::BindOnce(method, owner_, number_, std::move(args)...));
+      ui_->PostTask(FROM_HERE, base::BindOnce(method, owner_, number_, std::move(args)...));
     }
+    const scoped_refptr<base::SequencedTaskRunner> ui_ = base::SequencedTaskRunner::GetCurrentDefault();
     const base::WeakPtr<AgentPipeWin> owner_;
     const int number_;
     const scoped_refptr<Handle> handle_;
@@ -194,9 +210,8 @@ class AgentPipeWin : public AgentPipe {
 
   const raw_ptr<Listener> listener_;
   const std::string name_;
-  base::win::ScopedHandle stop_{CreateEvent(nullptr, TRUE, FALSE, nullptr)};
+  const scoped_refptr<Stop> stop_ = base::MakeRefCounted<Stop>();
   std::map<int, std::unique_ptr<PeerWin>> peers_;
-  std::vector<std::unique_ptr<Line>> lines_;
   base::WeakPtrFactory<AgentPipeWin> weak_{this};
 };
 
