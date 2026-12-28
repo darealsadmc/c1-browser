@@ -85,6 +85,17 @@ void InOrder() {
   CHECK(tape.Next("Navigator.get onLine", At(9, 9)).match == Match::kNeverCalled);
 }
 
+// Code that never ends is ended from outside, without a last Flush().
+void Endless() {
+  Page page;
+  page.Call("Math.random", {AnswerKind::kBytes, 0, "12345678"});
+  for (int i = 0; i < 1000; i++) page.Call("Performance.now", Number(i));
+  AnswerTape tape;
+  CHECK(page.sink.records > 5 && tape.Load(page.sink.bytes));
+  CHECK(tape.Next("Math.random", At(1, 1)).match == Match::kSame);
+  for (int i = 0; i < 900; i++) CHECK(Next(tape, "Performance.now", 1, 1) == i);
+}
+
 void OtherWay() {
   Page page;
   for (uint32_t line = 1; line <= 5; line++) page.Call("Date.now", Number(line * 100), StackFrame{7, line, 1});
@@ -267,6 +278,7 @@ void Cost() {
 int main(int argc, char** argv) {
   Numbers();
   InOrder();
+  Endless();
   OtherWay();
   InPlace();
   Holes();

@@ -224,6 +224,13 @@ class AnswerLog {
     }
     if (t.open) Close(t);
     else open_.push_back(&t);
+    // Code that never comes to an end can be ended at any time. Then what it asked only once, such as the seed of Math.random, must not
+    // still be waiting here to be asked again.
+    if (packed_.out().size() >= kFull) {
+      t.open = false;
+      Flush();
+      open_.push_back(&t);
+    }
     run = {.first = t.calls++, .count = 1, .hash = hash, .size = answer.text.size(), .number = answer.number, .kind = answer.kind, .real = real};
     if (t.runs++ < kPlaces || t.runs % 16 == 0) run.place = place();
     if (answer.text.size() > kShortText) run.kept = KeepLong(run, answer.text, now);
@@ -238,7 +245,7 @@ class AnswerLog {
 
   // Call when the page's code has run, so that a page process that is ended loses little.
   void Flush() {
-    for (Track* t : open_) { Close(*t); t->open = false; }
+    for (Track* t : open_) if (std::exchange(t->open, false)) Close(*t);
     open_.clear();
     Write();
   }
@@ -270,7 +277,6 @@ class AnswerLog {
     packed_.Varint(run.count);
     if (run.place) for (const uint32_t n : {run.place->script, run.place->line, run.place->column}) packed_.Varint(n);
     PutAnswer(run);
-    if (packed_.out().size() >= kFull) Write();
   }
   void PutAnswer(const Run& run) {
     if (!run.kept) { packed_.Byte(static_cast<uint8_t>(AnswerKind::kNotKept)); return; }
