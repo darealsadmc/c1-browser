@@ -130,6 +130,15 @@ below.
 What somebody does in an open browser is private in a way a test page is not. Apart from the secrets above, an agent sees addresses, form
 fields and answers of every open site. "Off" under Agents ends that.
 
+### In the chat
+
+`src/mcp.js` speaks the MCP version of July 2026 and the older ones. Beside the tools it has:
+
+- `start` and `recipe` (`src/start-verbs.js`, `src/recipes.js`): what is possible now, and the steps for whole tasks. The recipes are also MCP
+  prompts, which Claude Code shows as commands.
+- `show_site`: a panel in the chat (MCP Apps). `src/panel/` becomes one page that loads nothing. `src/site-panel.js` gives it its data; the model
+  gets a short version. Names a site chose are shown as text, and what the panel says to the model holds only event numbers.
+
 ### Acting in it
 
 Whatever acts goes over a named pipe (`engine/brave/browser/c1/agent_pipe_win.cc`) that only programs of the same user can open and that

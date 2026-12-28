@@ -1,0 +1,58 @@
+// Where a model and a person begin: what C1 can do right now, the ways of working, and the panel.
+import { readRights } from './channel.js';
+import { RECIPES, recipeOf, recipeText } from './recipes.js';
+import { profileOf } from './running.js';
+import { ROW_KINDS, sitePanel } from './site-panel.js';
+import { fromPage } from './untrusted.js';
+
+const LEVEL = {
+  off: 'The person has turned agents off. Saved recordings can still be read.',
+  read: 'You can read what C1 records. To click, type or open sites, the person has to allow it in C1 under Agents.',
+  ask: 'You can read, and act on sites that are open already or that the person allowed.',
+  act: 'You can read, and act on every site.',
+};
+
+function openNow(open, level) {
+  if (level === 'off') return { note: 'C1 is not to be read' };
+  try {
+    const { since, name } = open.running();
+    if (since === undefined) return { note: 'C1 is not open. The person can start C1.exe, or watch opens a page of its own' };
+    if (!name) return { note: 'C1 is open but does not record' };
+    const { pages } = open('live');
+    return { note: 'C1 is open and records', sites: pages.slice(-10).map((p) => fromPage('page', { url: p.url })) };
+  } catch (e) {
+    return { note: e.message };
+  }
+}
+
+export function startVerbs(store, { str, int, open }) {
+  return {
+    start: {
+      about: 'Begin here: whether C1 is open and which sites it shows, what you are allowed to do, and the ways of working that fit common questions.',
+      props: {},
+      run() {
+        const { level, pipe } = readRights(profileOf(store));
+        const connected = level === 'read' || level === 'off' || !!pipe;
+        return {
+          now: openNow(open, level), allowed: { level, note: connected ? LEVEL[level] : 'The person allowed acting, but C1 is not open' },
+          recipes: RECIPES.map(({ name, title, about }) => ({ recipe: name, note: `${title} ${about}` })),
+          next: 'recipe(name) gives the steps. When somebody only wants to see what the open site does, show_site.',
+        };
+      },
+    },
+    recipe: {
+      about: 'The steps of one way of working. Read it before you begin a task it fits, and follow it.', args: ['name'], need: ['name'],
+      props: { name: { type: 'string', enum: RECIPES.map((r) => r.name), description: 'From start' } },
+      run: ({ name }) => ({ recipe: name, note: recipeText(recipeOf(name)) }),
+    },
+    show_site: {
+      about: 'Show the person a panel of what a site does: activity, what it reads about them, where data goes, which scripts work. Use it when they want to see or explore; use overview when only you need the facts.',
+      args: ['recording'], panel: true,
+      props: {
+        recording: str('live (the default) for the C1 that is open, a saved session, or a recording'), page: int('Page number; the last one is the default'),
+        row: { type: 'string', enum: ROW_KINDS, description: 'Open one row of the panel; with name' }, name: str('Which one: a group, a host or the address of a script'),
+      },
+      run: ({ recording = 'live', ...o }) => sitePanel(open(recording), o),
+    },
+  };
+}

@@ -62,7 +62,7 @@ const HELP = `c1 - web reverse-engineering harness
 
   repl                     interactive console: capture(url, 20), diff(a, b), replay(id)
   mcp                      serve the same verbs to a model over stdio
-  connect                  give Claude Code this server, in every folder; disconnect takes it away again
+  connect                  give Claude Code and the Claude desktop app this server; disconnect takes it away again
 
   <recording> is "live" for the C1 browser that is open now, the number of a saved session, a name from "recordings", or a
   path to a .c1rec file or a folder of them. C1_PROFILE names the profile of the open browser, if it is not data\\profile.

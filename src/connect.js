@@ -1,5 +1,6 @@
-// Registers C1's MCP server with Claude Code, for every folder of this user. Uses Claude Code's own command, so its settings stay its own.
+// Registers C1's MCP server with the Claude apps of this user: Claude Code through its own command, the desktop app through its settings file.
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 
 const NAME = 'c1-browser';
@@ -12,15 +13,44 @@ function claude(args) {
     ? spawnSync('cmd.exe', ['/d', '/s', '/c', `"${line}"`], { windowsVerbatimArguments: true, encoding: 'utf8' })
     : spawnSync('claude', args, { encoding: 'utf8' });
 }
+const serverArgs = (data) => [CLI, 'mcp', ...(data ? ['--data', path.resolve(data)] : [])];
+
+function code(data) {
+  if (claude(['--version']).status !== 0) return false;
+  claude(['mcp', 'remove', '--scope', 'user', NAME]); // From an earlier time, perhaps out of another folder.
+  const { status, stderr } = claude(['mcp', 'add', '--scope', 'user', NAME, '--', process.execPath, ...serverArgs(data)]);
+  if (status !== 0) throw new Error(`Claude Code did not take it: ${stderr.trim()}`);
+  return true;
+}
+
+// Changes only our own entry. A file that cannot be read is left alone: it holds the person's other servers.
+export function changeDesktop(folder, server) {
+  if (!folder || !fs.existsSync(folder)) return false;
+  const file = path.join(folder, 'claude_desktop_config.json');
+  const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '{}';
+  let all;
+  try {
+    all = JSON.parse(text.trim() || '{}');
+  } catch {
+    throw new Error(`${file} is not valid JSON, so it was not changed`);
+  }
+  const { [NAME]: before, ...others } = all.mcpServers ?? {};
+  if (!server && !before) return false;
+  fs.writeFileSync(`${file}.new`, JSON.stringify({ ...all, mcpServers: { ...others, ...(server && { [NAME]: server }) } }, null, 2));
+  fs.renameSync(`${file}.new`, file);
+  return true;
+}
+const desktopFolder = () => process.env.APPDATA && path.join(process.env.APPDATA, 'Claude');
 
 export function connect({ data }) {
-  if (claude(['--version']).status !== 0) throw new Error('Claude Code was not found. Install it, or add this server to another MCP client: node src/cli.js mcp');
-  claude(['mcp', 'remove', '--scope', 'user', NAME]); // From an earlier time, perhaps out of another folder.
-  const { status, stderr } = claude(['mcp', 'add', '--scope', 'user', NAME, '--', process.execPath, CLI, 'mcp', ...(data ? ['--data', path.resolve(data)] : [])]);
-  if (status !== 0) throw new Error(`Claude Code did not take it: ${stderr.trim()}`);
-  return 'Claude Code has C1 now, in every new conversation. What it may do is set in C1 under Agents.';
+  const apps = [
+    code(data) && 'Claude Code has C1 in every new conversation. Type /mcp there to see it.',
+    changeDesktop(desktopFolder(), { command: process.execPath, args: serverArgs(data) }) && 'The Claude desktop app has C1 after you close it completely and open it again.',
+  ].filter(Boolean);
+  if (!apps.length) throw new Error('No Claude app was found. Install Claude Code, or give another MCP client this command: node src/cli.js mcp');
+  return [...apps, 'What it may do is set in C1 under Agents. Begin with: "start with C1".'].join('\n');
 }
 export function disconnect() {
-  const { status } = claude(['mcp', 'remove', '--scope', 'user', NAME]);
-  return status === 0 ? 'Claude Code no longer has C1.' : 'Claude Code did not have C1.';
+  const there = [claude(['mcp', 'remove', '--scope', 'user', NAME]).status === 0, changeDesktop(desktopFolder(), null)].some(Boolean);
+  return there ? 'C1 was removed from your Claude apps.' : 'No Claude app had C1.';
 }

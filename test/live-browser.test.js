@@ -119,7 +119,7 @@ test('an agent reads a browser that is open, over the protocol', { skip, timeout
   const { home, go } = await serve(later);
   const { ask, call, answers } = connect(later, path.join(dir, 'data'), profile);
   const { instructions } = await ask('initialize', { protocolVersion: '2025-11-25' });
-  assert.match(instructions, /First try "live"/);
+  assert.match(instructions, /recording: "live"/);
   const { tools } = await ask('tools/list');
   for (const name of ['browser', 'news', 'follow', 'find', 'ask', 'blame']) {
     assert.ok(

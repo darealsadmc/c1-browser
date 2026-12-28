@@ -41,6 +41,30 @@ test('events, why, value and source say the same as for a saved session', async 
   }
 });
 
+test('the panel has the numbers of the events, opens its rows, and marks the words of the page', async (t) => {
+  const { call } = both(t, { typed: true, mask: true }, { words: CANARY });
+  const { total } = await call('events', { ...live, kind: 'take' });
+  const { panel, told } = await call('show_site', {});
+  assert.equal(panel.totals.reads, total);
+  assert.equal(panel.live, true);
+  assert.equal(panel.activity.find((l) => l.kind === 'take').counts.reduce((a, b) => a + b), total);
+  assert.ok(told.totals.events > 0);
+  const answers = [panel, told];
+  for (const { group, count } of panel.reads) {
+    const { panel: opened } = await call('show_site', { row: 'reads', name: group });
+    assert.equal(opened.lines.length, Math.min(count, 40), group);
+    answers.push(opened);
+  }
+  const { host } = panel.hosts[0];
+  const { panel: requests } = await call('show_site', { row: 'host', name: host.url });
+  assert.ok(requests.lines.length > 0);
+  for (const answer of [...answers, requests]) {
+    assert.deepEqual(outside(answer).filter((s) => s.includes(CANARY)), []);
+    assert.deepEqual(unknownFields(answer), []);
+  }
+  await assert.rejects(call('show_site', { page: 99 }), /no page 99/);
+});
+
 test('overview, scripts and sensors take the open browser too', async (t) => {
   const { call, id } = both(t);
   const [now, saved] = [await call('overview', live), await call('overview', { id })];

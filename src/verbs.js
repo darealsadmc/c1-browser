@@ -11,6 +11,7 @@ import { events, overview, pageOf, scripts, sensors, source, value, why } from '
 import { recordingVerbs } from './recording-verbs.js';
 import { profileOf } from './running.js';
 import { Secrets } from './secrets.js';
+import { startVerbs } from './start-verbs.js';
 import { fromPage, render } from './untrusted.js';
 
 const J = JSON.stringify;
@@ -88,6 +89,7 @@ export function harness(store, { mask = false, typed = false } = {}) {
   const eventIn = (fromStore, fromRecording) => ({ recording, ...o }) => recording === undefined ? fromStore(o) : fromRecording(open(recording), o);
 
   const verbs = {
+    ...startVerbs(store, { str, int, open }),
     capture: {
       about: 'Open a page in a fresh browser profile and record it n times. Each run is stored as an instance.',
       args: ['url', 'n'], need: ['url'],

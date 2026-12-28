@@ -2,7 +2,7 @@ import js from '@eslint/js';
 import globals from 'globals';
 
 export default [
-  { files: ['interface/**'], languageOptions: { globals: { ...globals.browser, ...globals.worker } } },
+  { files: ['interface/**', 'src/panel/**'], languageOptions: { globals: { ...globals.browser, ...globals.worker } } },
   { ignores: ['data/', 'node_modules/', 'engine/'] },
   js.configs.recommended,
   {

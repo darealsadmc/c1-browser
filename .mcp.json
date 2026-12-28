@@ -1,5 +1,0 @@
-{
-  "mcpServers": {
-    "c1-browser": { "command": "node", "args": ["src/cli.js", "mcp"] }
-  }
-}

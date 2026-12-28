@@ -242,6 +242,12 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [ ] Rights held by the browser itself | M4 | 3 | C++ | Today the browser refuses its own pages and files, but the list of allowed sites is checked by our MCP server. Another program of the same user could skip it, so the browser should check it too
 - [ ] What the agent did | M4 | 2 | JavaScript, C++ | Every click, text and script of an agent as events in the recording, marked as the agent's, so they are never mistaken for the site's or the person's
 - [~] Connect Claude with one press | M4 | 2 | C++, JavaScript | C1 registers its MCP server with Claude Code by itself and shows whether it is connected
+- [x] Panels in the chat | M4 | 3 | JavaScript | show_site puts a live panel into the conversation: activity, what a site reads, where data goes, which scripts work. Rows open, and one press asks about an event. By the MCP Apps standard, so every client that has it shows it
+- [x] Start and ways of working | M4 | 2 | JavaScript | start says what is open, what is allowed and what fits the question; six recipes lead through whole tasks, and a person finds them as commands
+- [x] Newest MCP protocol | M4 | 2 | JavaScript | The version of July 2026, which has no beginning to agree on, and the older ones beside it
+- [ ] More panels | M4 | 3 | JavaScript | One request with its fields and who packed them, two visits side by side, the picture of a page with what an agent is about to press
+- [ ] Progress of long tasks | M4 | 2 | JavaScript | capture, watch and blame take a minute and say nothing meanwhile; the protocol can report each step
+- [ ] Extension file | M5 | 2 | JavaScript | One file to double-click that adds C1 to the Claude desktop app, made together with the installer
 - [ ] Agent watches with you | M4 | 2 | JavaScript | A short frame around what an agent is about to press, only in the C1 panel's picture of the page, never in the page itself
 - [ ] code command | M4 | 2 | JavaScript | Which functions ran, which never did, and the readable source of one of them
 - [ ] vm command | M4 | 2 | JavaScript | Opcode table, disassembly and test results of a VM in a recording
@@ -388,3 +394,5 @@ Each is one line: `- [state] Topic | the contradiction | the outcome`. State: `x
 - [x] Hold replay answers in the page's own way or ours | Replacing V8's calls would be exact but slow for every page | The value is replaced after the call and before the page sees it; what does not fit gets the real value and is reported as a divergence
 - [?] Record every answer | Replay needs every answer, not the 1st, 2nd and 4th, which costs time and space on every page | Packed: about 30 ns for a repeated answer and 10 bytes for a new one, measured outside the browser. The cost on real pages decides whether it stays on by default
 - [x] Read everything or hide secrets | An agent should be able to read everything, but a login form in the open browser holds the person's password, and a model sends what it reads to its provider | Everything can be read, except passwords, card numbers, cookies and login headers. C1_SECRETS=1 shows those too, chosen by the person and not by the agent
+- [x] Our server on this computer or in the cloud | Services such as Higgsfield are connected by an address and a sign-in, which also works on a phone, but then everything somebody browses would pass through a server of ours | On this computer. What makes them good to use is taken over: panels, a start, recipes, one step to connect
+- [x] A panel that talks to the model for the person | One press should ask about an event, but the names in it were chosen by the site, and a site could put its own words into the question | The question holds only the number of the event
