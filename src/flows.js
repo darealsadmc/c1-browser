@@ -2,7 +2,7 @@
 // This compares values, it does not follow them through the code. The same value in both places is a strong hint, not a proof, so values
 // that turn up everywhere, such as 8 or "true", only count when the field has the name of what was read.
 import { digests, looksLikeDigest } from './digests.js';
-import { Buffer, unpackLater } from './platform.js';
+import { fieldsOf, spelled, uploadOf } from './sent.js';
 import { fromBase64, leaves, plainBase64, textOf } from './unwrap.js';
 
 export const PACKING = 'Packing';
@@ -17,7 +17,7 @@ const digits = text => /^-?\d+(\.\d+)?$/.test(text) && text.replace(/\D/g, '').l
 // Would two places hold this by accident?
 export const isTelling = text => !EMPTY.has(text) && (digits(text) ? digits(text) >= 3 : text.length >= 5);
 // Too long to be the same by accident. A digest always is. Anything else is only probable, however well it fits.
-const isSure = (text, how) => !!how?.startsWith('as ') || (digits(text) ? digits(text) >= 8 : text.length >= 12);
+export const isSure = (text, how) => !!how?.startsWith('as ') || (digits(text) ? digits(text) >= 8 : text.length >= 12);
 const sameName = (field, api) => {
   const [a, b] = [letters(field.split('.').at(-1)), letters(api.split('.').at(-1))];
   return a.length > 3 && (b.includes(a) || a.includes(b));
@@ -27,14 +27,6 @@ const sameName = (field, api) => {
 const byCall = ({ mark: a }, { mark: b }) => (a && b && a[0] === b[0] && a[1] === b[1] ? a[2] - b[2] : 0);
 
 const bytesOf = value => (typeof value === 'string' ? new TextEncoder().encode(value) : value);
-// One spelling for text and bytes, so that what one call made can be found again in what the next one was given.
-export function spelled(value) {
-  if (typeof value !== 'string') return textOf(value) ?? plainBase64(Buffer.from(value).toString('base64'));
-  // Scripts keep bytes in strings, one per character.
-  if (/[\x80-\xff]/.test(value) && !/[^\0-\xff]/.test(value)) return plainBase64(Buffer.from(Uint8Array.from(value, c => c.charCodeAt(0))).toString('base64'));
-  return value;
-}
-
 // The single values in what was read. A flag says nothing about anybody.
 function partsOf({ value, kind }) {
   if (value === undefined || value === null || value === '' || typeof value === 'boolean' || kind === 'boolean') return [];
@@ -127,7 +119,7 @@ export class Flows {
       for (const item of this.#open) {
         if (item.kind === 'send' && !item.done) continue;
         this.#open.delete(item);
-        this.#hits.set(item.id, await this.#knownTo(item.page).find(await this.#fields(item), item.at + (item.took ?? 0)));
+        this.#hits.set(item.id, await this.#knownTo(item.page).find(await fieldsOf(this.#session, item), item.at + (item.took ?? 0)));
       }
     });
     return this.#busy;
@@ -140,31 +132,6 @@ export class Flows {
   #read(item) {
     const raw = this.#session.raws.get(item.id);
     if (raw && item.how !== 'set' && !item.world) this.#knownTo(item.page).add(item, raw);
-  }
-
-  async #upload(item) {
-    const bytes = this.#session.bodies.get(item.id)?.upload;
-    if (!bytes?.length) return undefined;
-    // Sites pack bodies with CompressionStream.
-    return bytes[0] === 0x1f && bytes[1] === 0x8b ? await unpackLater('gzip', bytes) ?? bytes : bytes;
-  }
-  async #fields(item) {
-    const out = [];
-    const take = (where, value) => out.push(...leaves(value).map(f => ({ ...f, at: [where, f.at].filter(Boolean).join(' ') })));
-    if (item.kind !== 'send') {
-      const raw = this.#session.raws.get(item.id);
-      if (raw?.value !== undefined) take('', typeof raw.value === 'object' ? spelled(raw.value) : raw.value);
-      return out;
-    }
-    if (URL.canParse(item.url)) {
-      const { pathname, searchParams } = new URL(item.url);
-      take('address', Object.fromEntries(searchParams));
-      for (const part of pathname.split('/')) if (part.length > 4) take('path', part);
-    }
-    const body = await this.#upload(item);
-    if (body) take('body', textOf(body) ?? '');
-    for (const m of this.#session.bodies.get(item.id)?.messages ?? []) if (m.sent) take('message', textOf(m.bytes) ?? '');
-    return out;
   }
 
   // For a reading: everything it went into. For a request, cookie or message: the readings in it, and how it was packed.
@@ -212,7 +179,7 @@ export class Flows {
 
   // From the request back to the call that first put the payload together, as far as each step was given what the one before it made.
   async #packed(item) {
-    const upload = await this.#upload(item);
+    const upload = await uploadOf(this.#session, item);
     if (!upload) return undefined;
     const wanted = new Set([spelled(upload), plainBase64(spelled(upload))]);
     for (const { text } of leaves(textOf(upload) ?? '')) {
