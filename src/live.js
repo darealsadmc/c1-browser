@@ -9,6 +9,7 @@ import { launch } from './browser.js';
 import { Activity, CATEGORIES } from './activity.js';
 import { EngineItems } from './engine.js';
 import { NETWORK, networkRecorder } from './network.js';
+import { codeOf } from './overview.js';
 import { serveScreen } from './screen.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms)), KEEP = 20000, BODY = 4000;
@@ -48,7 +49,7 @@ export async function live(url, { headless = false, shields = true, every = 1000
     if (t.type === 'page') { ready.set(t.targetId, s); opened.get(t.targetId)?.(s); }
   }
   const pending = new Set(), track = (what, p) => { const q = p.catch(e => problem(what, String(e.message).replace(/^request \d+: /, ''))).finally(() => pending.delete(q)); pending.add(q); };
-  const network = store && networkRecorder({ store, instance, cdp, targetOf: s => sessions.get(s) ?? null, track });
+  const network = store && networkRecorder({ store, instance, cdp, targetOf: s => sessions.get(s) ?? null, track, lost: (id, why) => { const r = requests.get(id); if (r) change(r, { lost: why }); } });
   const opened = new Map(), ready = new Map();
   const batch = []; let flushed = () => {};
   const on = {
@@ -65,13 +66,14 @@ export async function live(url, { headless = false, shields = true, every = 1000
       requests.set(p.requestId, add({ kind: 'send', at: Math.round(p.wallTime * 1000), page: activity.pageOf(p.frameId) ?? sessions.get(s), ...(workers.has(s) && { worker: workers.get(s) }), ...(network && { request: network.idOf(s, p.requestId) }), method: q.method, url: q.url, type: p.type,
         sent: body?.length ?? 0, body: body?.subarray(0, BODY).toString('utf8'), who: top && { url: top.url, line: top.lineNumber + 1, column: top.columnNumber + 1, fn: top.functionName || '(top level)' },
         why: old ? [{ what: 'the server redirected here', who: { url: old.url } }] : p.initiator.type === 'parser' ? [{ what: 'the HTML asked for it', who: { url: p.initiator.url ?? p.documentURL, line: (p.initiator.lineNumber ?? 0) + 1, fn: '' } }] : [] }));
+      if (!old && askers.has(p.requestId)) asked(p.requestId, askers.get(p.requestId));
       const early = causes.get(p.requestId); if (early) explain(early);
     },
     'Network.responseReceived': p => { const r = requests.get(p.requestId); if (r) change(r, { status: p.response.status, address: p.response.remoteIPAddress }); },
     'Network.responseReceivedExtraInfo': p => { for (const [k, v] of Object.entries(p.headers)) if (k.toLowerCase() === 'set-cookie') for (const line of v.split('\n')) setByServer.set(line.split('=')[0].trim(), p.requestId); },
     'Network.loadingFinished': p => { const r = requests.get(p.requestId); if (r) change(r, { received: p.encodedDataLength }); },
     'Network.loadingFailed': p => { const r = requests.get(p.requestId); if (r) change(r, { error: p.blockedReason ?? p.errorText }); },
-    'Network.webSocketCreated': (p, s) => requests.set(p.requestId, add({ kind: 'send', at: Date.now(), page: sessions.get(s), method: 'WebSocket', url: p.url, sent: 0, received: 0, why: [] })),
+    'Network.webSocketCreated': (p, s) => { requests.set(p.requestId, add({ kind: 'send', at: Date.now(), page: sessions.get(s), method: 'WebSocket', url: p.url, sent: 0, received: 0, why: [] })); if (askers.has(p.requestId)) asked(p.requestId, askers.get(p.requestId)); },
     'Network.webSocketFrameSent': p => { const r = requests.get(p.requestId); if (r) change(r, { sent: r.sent + p.response.payloadData.length, body: p.response.payloadData.slice(0, BODY) }); },
     'Network.webSocketFrameReceived': p => { const r = requests.get(p.requestId); if (r) change(r, { received: r.received + p.response.payloadData.length }); },
     'Tracing.dataCollected': p => { for (const e of p.value) batch.push(e); },
@@ -81,7 +83,14 @@ export async function live(url, { headless = false, shields = true, every = 1000
 
   // The trace may name a request before or after the network report does.
   const causes = new Map();
-  function explain(c) { const r = requests.get(c.request); if (!r) { causes.set(c.request, c); return; } causes.delete(c.request); change(r, { who: c.who ?? r.who, stack: c.stack, why: c.why.length ? c.why : r.why, worker: c.worker ?? r.worker, pid: c.pid, page: r.page ?? c.page }); }
+  // Our recorder sees every request start, with all callers; the network report knows only the last function. Both use the same id.
+  const askers = new Map();
+  function asked(id, stack) {
+    const r = requests.get(id); if (!r) { askers.set(id, stack); return; }
+    askers.delete(id); if (stack.length) change(r, { who: named(stack[0]), stack: stack.map(named), exact: true });
+  }
+  const named = f => ({ ...f, fn: f.fn || (f.range ? '(no name)' : '(top level)') });
+  function explain(c) { const r = requests.get(c.request); if (!r) { causes.set(c.request, c); return; } causes.delete(c.request); change(r, { ...(!r.exact && { who: c.who ?? r.who, stack: c.stack }), why: c.why.length ? c.why : r.why, worker: c.worker ?? r.worker, pid: c.pid, page: r.page ?? c.page }); }
 
   const engine = browser.recording ? new EngineItems(store && (s => store.insert('scripts', { instance, target: (s.frame ? activity.pageOf(s.frame) : activity.pageOfWorker(s.worker)) ?? null, url: s.url, kind: s.kind,
     hash: store.put(Buffer.isBuffer(s.source) ? s.source : Buffer.from(s.source)), stack: s.stack.length ? JSON.stringify(s.stack) : null, line: s.line, col: s.column, world: s.world, failed: s.failed ? 1 : null }))) : null, unexplained = new Map(); let readTo = 0;
@@ -90,6 +99,7 @@ export async function live(url, { headless = false, shields = true, every = 1000
     try { fs.readSync(fd, piece, 0, piece.length, readTo); } finally { fs.closeSync(fd); }
     readTo = size;
     for (const { frame, deeper, refused, stack, time, ...i } of engine.feed(piece)) {
+      if (i.kind === 'request') { asked(i.request, stack); continue; }
       const did = i.kind === 'message' ? (i.how === 'sent' ? `a script sent a message with ${i.name}` : 'a message arrived') : i.kind === 'store' ? `a script used ${i.api}` : i.how.startsWith('was') ? `${i.name} ${i.how}; a script had asked` : `a script ${i.how} ${i.name}`, page = frame ? activity.pageOf(frame) : activity.pageOfWorker(i.worker);
       add({ at: clock === null ? Date.now() : wall(time), page, ...i, ...(refused && { refused }), why: [{ what: did, who: i.who }, ...(i.from ? [{ what: 'sent by', who: i.from.who ?? { url: i.from.url } }] : []), ...stack.slice(1).map(who => ({ what: 'called from', who })), ...(deeper ? [{ gap: 'more callers than are kept' }] : []),
         ...activity.whyAt(time, page, i.worker) ?? [{ gap: 'what started this code was not seen: the trace was not watching, or the code was still running' }]] });
@@ -145,7 +155,7 @@ export async function live(url, { headless = false, shields = true, every = 1000
   } catch (e) { stopped = true; await browser.close(); throw e; }
   const looping = loop();
 
-  const screen = await serveScreen(() => ({ product: browser.product, pages: [...pages.values()], items, processes, problems: [...problems], blind: blind / (blind + watched || 1) }), watchers);
+  const screen = await serveScreen(() => ({ product: browser.product, pages: [...pages.values()], items, processes, problems: [...problems], blind: blind / (blind + watched || 1) }), watchers, store && ((id, n) => codeOf(store, instance, items.find(i => i.id === id), n)));
   let ending;
   const close = () => ending ??= finish();
   const finish = async () => {

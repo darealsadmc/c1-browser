@@ -33,7 +33,7 @@ inline constexpr char kFileMagic[8] = {'C', '1', 'R', 'E', 'C', 0, 0, 1};
 enum class Kind : uint32_t {
   kStreamBegin = 1, kStreamEnd = 2, kRealmBegin = 3, kRealmEnd = 4, kBlobPart = 5, kRingEnd = 6,
   kClockRead = 10, kRandomRead = 11, kHostRead = 12, kTaskBegin = 13, kTaskEnd = 14, kMessageSend = 15, kMessageReceive = 16, kTaskSchedule = 17,
-  kScriptCompiled = 20, kCookieWrite = 21, kCookieRead = 22, kScriptSeen = 23, kApiCall = 24, kFunctionSeen = 25, kApiAnswer = 26,
+  kScriptCompiled = 20, kCookieWrite = 21, kCookieRead = 22, kScriptSeen = 23, kApiCall = 24, kFunctionSeen = 25, kApiAnswer = 26, kRequestStart = 27,
   kPropertyLoad = 30, kPropertyStore = 31, kCall = 32, kBranch = 33, kCoverage = 34,
 };
 enum class Id : uint8_t {

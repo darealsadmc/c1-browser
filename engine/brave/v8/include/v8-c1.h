@@ -47,6 +47,11 @@ using ScriptHook = void (*)(const ReadyScript&);
 // be reported more than once. The hook must not run script.
 V8_EXPORT void SetScriptHook(ScriptHook hook);
 
+// Where the function of a stack frame starts and ends in the text of its script; both 0 for code outside a function. Ask before
+// the frame's line or column: V8 forgets the function after that.
+struct TextRange { int start, end; };
+V8_EXPORT TextRange FunctionRange(Local<StackFrame> frame);
+
 struct BuiltinRead {
   Isolate* isolate;
   const char* name;       // V8's name, such as "DateTimeFormatPrototypeResolvedOptions". The same pointer for the same function.

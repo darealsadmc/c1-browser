@@ -2,8 +2,8 @@
 const J = JSON.stringify;
 export const NETWORK = { maxTotalBufferSize: 5e8, maxResourceBufferSize: 2e8, maxPostDataSize: 5e7 };
 
-// `track(what, promise)` waits for work that is still going on, `targetOf(session)` names the page or worker.
-export function networkRecorder({ store, instance, cdp, targetOf, track, inflight = new Set() }) {
+// `lost(request, why)` hears about an answer that could not be kept. `track(what, promise)` waits for work that is still going on, `targetOf(session)` names the page or worker.
+export function networkRecorder({ store, instance, cdp, targetOf, track, inflight = new Set(), lost = () => {} }) {
   const live = new Map(), sockets = new Map();
   const entry = key => { let r = live.get(key); if (!r) live.set(key, r = { hops: [], reqX: [], resX: [] }); return r; };
   function finishHead(r, i, res) {
@@ -23,6 +23,8 @@ export function networkRecorder({ store, instance, cdp, targetOf, track, infligh
       if (p.redirectResponse) finishHead(r, r.hops.length - 1, p.redirectResponse);
       const id = store.insert('requests', { instance, target: targetOf(s), url: q.url + (q.urlFragment ?? ''), method: q.method, type: p.type, req_headers: J(r.reqX[r.hops.length] ?? q.headers), initiator: J(p.initiator) });
       r.hops.push(id);
+      // The browser's own question before a cross-site request. Its answer is only headers.
+      r.headersOnly = p.initiator.type === 'preflight' || q.method === 'HEAD';
       // Worker blob: loads never report completion on the page session; their source is saved as a script instead.
       if (/^https?:/.test(q.url)) inflight.add(key);
       if (q.hasPostData) {
@@ -37,11 +39,11 @@ export function networkRecorder({ store, instance, cdp, targetOf, track, infligh
     'Network.responseReceivedExtraInfo': (p, s) => extraInfo(p, s, 'resX', 'resp_headers'),
     'Network.responseReceived': (p, s) => { const r = live.get(`${s}:${p.requestId}`); if (r?.hops.length) finishHead(r, r.hops.length - 1, p.response); },
     'Network.loadingFinished': (p, s) => {
-      const key = `${s}:${p.requestId}`, id = live.get(key)?.hops.at(-1);
+      const key = `${s}:${p.requestId}`, r = live.get(key), id = r?.hops.at(-1);
       inflight.delete(key);
-      if (id) track('response-body', cdp.send('Network.getResponseBody', { requestId: p.requestId }, s)
+      if (id && !r.headersOnly) track('response-body', cdp.send('Network.getResponseBody', { requestId: p.requestId }, s)
         .then(b => store.update('requests', id, { resp_body: store.put(Buffer.from(b.body, b.base64Encoded ? 'base64' : 'utf8')) }),
-          e => { throw new Error(`request ${id}: ${e.message}`); }));
+          e => { lost(p.requestId, e.message); throw new Error(`request ${id}: ${e.message}`); }));
     },
     'Network.loadingFailed': (p, s) => {
       const key = `${s}:${p.requestId}`, id = live.get(key)?.hops.at(-1);

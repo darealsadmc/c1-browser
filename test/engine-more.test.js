@@ -6,6 +6,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { live } from '../src/live.js';
+import { codeOf } from '../src/overview.js';
 import { Store } from '../src/store.js';
 import { harness } from '../src/verbs.js';
 
@@ -127,4 +128,56 @@ test('an API that returns megabytes does not push other records out', { skip, ti
   const read = await take('AudioBuffer.getChannelData'); assert.equal(store.all("SELECT count(*) n FROM events WHERE data LIKE '%AudioBuffer.getChannelData%'")[0].n, 1501);
   assert.match(JSON.stringify(read.at(-1)), /first part of 65536 bytes/); assert.ok(!/first part/.test(JSON.stringify(read[0])));
   assert.match((await take('Navigator.hardwareConcurrency'))[0].what, new RegExp(`${page.last}$`));
+});
+
+test('a request names the exact function that sent it and everybody who called it', { skip, timeout: 60000 }, async t => {
+  const pages = {
+    '/': ['text/html', '<!doctype html><link rel=icon href="data:,"><script src="/wrap.js"></script><script src="/app.js"></script>'],
+    '/wrap.js': ['text/javascript', 'const real=fetch;window.fetch=function wrapped(...a){return real.apply(this,a)};'],
+    '/app.js': ['text/javascript', `function report(n){return fetch('/fetched?'+n)}
+async function after(){await null;return report(2)}
+function old(){const x=new XMLHttpRequest;x.open('GET','/old');x.send()}
+function beacon(){navigator.sendBeacon('/beacon','b')}
+function image(){new Image().src='/image'}
+const other=location.href.replace('127.0.0.1','localhost');
+(async()=>{await report(1);await after();old();beacon();image();
+ (()=>{fetch('/nameless')})();
+ new Function("fetch('/made')")();
+ await fetch('/head',{method:'HEAD'});await fetch('/empty');
+ await fetch(other+'cross',{method:'PUT',body:'p'}).catch(()=>{});
+ const w=new Worker('/w.js');w.onmessage=()=>{new WebSocket('ws://'+location.host+'/socket');fetch('/done')}})()`],
+    '/w.js': ['text/javascript', `async function inWorker(){await fetch('/worker');postMessage(1)}inWorker()`],
+  };
+  const done = Promise.withResolvers(), site = http.createServer((q, r) => {
+    const [type, body] = pages[q.url] ?? ['text/plain', 'ok'];
+    r.setHeader('content-type', type); r.setHeader('access-control-allow-origin', '*'); r.setHeader('access-control-allow-methods', 'PUT');
+    if (q.method === 'OPTIONS' || q.url === '/empty') r.statusCode = 204;
+    r.end(r.statusCode === 204 || q.method === 'HEAD' ? undefined : body); if (q.url === '/done') done.resolve();
+  });
+  await new Promise(ok => site.listen(0, ok)); site.unref();
+  const home = `http://127.0.0.1:${site.address().port}`, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-test-')), store = new Store(dir), before = process.env.C1_BROWSER; process.env.C1_BROWSER = OURS;
+  t.after(() => { site.close(); store.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const view = await live(`${home}/`, { headless: true, shields: false, store }).finally(() => { if (before === undefined) delete process.env.C1_BROWSER; else process.env.C1_BROWSER = before; });
+  const sent = p => view.items.find(i => i.kind === 'send' && i.method !== 'OPTIONS' && new URL(i.url).pathname === p.split('?')[0] && i.url.endsWith(p));
+  let shown;
+  try {
+    await Promise.race([done.promise, new Promise((_, no) => setTimeout(no, 25000, new Error('the page did not finish')).unref())]); for (const end = Date.now() + 10000; !(sent('/fetched?1')?.stack?.length > 1) && Date.now() < end;) await new Promise(r => setTimeout(r, 100));
+    shown = await (await fetch(`${view.address}code/${sent('/fetched?1').id}/1`)).json();
+    assert.equal((await (await fetch(`${view.address}code/99999999/0`)).json()).error, 'No such place');
+    assert.equal((await fetch(`http://${new URL(view.address).host}/code/1/0`)).status, 404, 'only with the secret address');
+  } finally { await view.close(); }
+  const names = p => { const i = sent(p); assert.ok(i, `${p} is missing`); return (i.stack ?? []).map(f => f.fn); };
+  assert.deepEqual(names('/fetched?1').slice(0, 2), ['wrapped', 'report']); assert.deepEqual(names('/fetched?2').slice(0, 3), ['wrapped', 'report', 'after']);
+  assert.equal(names('/old')[0], 'old'); assert.equal(names('/beacon')[0], 'beacon'); assert.equal(names('/image')[0], 'image'); assert.equal(names('/worker')[0], 'inWorker');
+  assert.equal(names('/nameless')[1], '(no name)'); assert.ok(names('/socket').length); assert.deepEqual(names('/app.js'), [], 'the HTML asked for this one');
+  // The highlighted text is exactly the function, and the marked word is the call.
+  const [text] = [pages['/app.js'][1]], whole = c => c.pieces.slice(1, 4).join('');
+  assert.ok(shown.exact, JSON.stringify(shown)); assert.equal(shown.fn, 'report'); assert.equal(whole(shown), text.split('\n')[0]); assert.equal(shown.pieces[2], 'fetch');
+  const again = p => codeOf(store, view.instance, sent(p)); assert.equal(whole(again('/old')), text.split('\n')[2]); assert.equal(again('/old').pieces[2], 'send');
+  assert.equal(whole(codeOf(store, view.instance, sent('/nameless'), 1)), "()=>{fetch('/nameless')}"); assert.match(whole(codeOf(store, view.instance, sent('/made'), 1)), /fetch\('\/made'\)/);
+  // Answers that have no body are not a loss.
+  assert.ok(view.items.some(i => i.method === 'OPTIONS'), 'the browser asked before the cross-site request');
+  assert.deepEqual([...view.problems.keys()].filter(p => /response-body|not understood|live reading: (?!Tracing)/.test(p)), []); assert.ok(!view.items.some(i => i.lost));
+  const { call } = harness(store), [e] = (await call('events', { id: view.instance, kind: 'send', text: '/fetched?1' })).events, c = await call('source', { event: e.event, caller: 2 });
+  assert.equal(c.function.name, 'report'); assert.ok(c.here.startsWith("fetch('/fetched?'"));
 });

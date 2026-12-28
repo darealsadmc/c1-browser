@@ -56,21 +56,37 @@ export function sensors(store, id) {
   };
 }
 
+// Everybody who was on the stack, the function itself first.
+export const callersOf = x => (x.stack?.length ? x.stack : [x.who, ...(x.why ?? []).filter(y => y.what === 'called from').map(y => y.who)]).filter(Boolean);
+function locate(store, instance, w) {
+  // Without our recorder there is an address but no script number. An address with several scripts is not guessed at.
+  const found = w.script ? store.all('SELECT * FROM scripts WHERE id=?', w.script) : w.url ? store.all('SELECT * FROM scripts WHERE instance=? AND url=? AND world IS NULL', instance, w.url).filter(s => s.kind !== 'wasm' && offsetOf(store.get(s.hash).toString('utf8'), w, s) !== null) : [];
+  if (found.length !== 1) throw new Error(found.length ? `${found.length} scripts at ${w.url} fit this place; see scripts` : 'The code at this place was not recorded');
+  const [s] = found, text = store.get(s.hash).toString('utf8'), at = s.kind === 'wasm' ? null : offsetOf(text, w, s);
+  if (at === null && s.kind !== 'wasm') throw new Error(`Script ${s.id} has no line ${w.line}, column ${w.column}`);
+  return { s, text, at };
+}
+
 // The code at the place an event came from. `caller` 1 is the function itself, 2 the one that called it, and so on.
 export function source(store, { event, caller = 1, around = 400 }) {
   const r = store.all('SELECT instance, data FROM events WHERE id=?', event)[0];
   if (!r) throw new Error(`No event ${event}`);
-  const x = JSON.parse(r.data), callers = x.stack?.length ? x.stack : [x.who, ...x.why.filter(y => y.what === 'called from').map(y => y.who)].filter(Boolean), w = callers[caller - 1];
+  const callers = callersOf(JSON.parse(r.data)), w = callers[caller - 1];
   if (!w) throw new Error(`Event ${event} has ${callers.length} known callers`);
-  // Requests come from Chromium's trace, which names a file but not our script number. An address with several scripts is not guessed at.
-  const found = w.script ? store.all('SELECT * FROM scripts WHERE id=?', w.script) : w.url ? store.all('SELECT * FROM scripts WHERE instance=? AND url=? AND world IS NULL', r.instance, w.url).filter(s => s.kind !== 'wasm' && offsetOf(store.get(s.hash).toString('utf8'), w, s) !== null) : [];
-  if (found.length !== 1) throw new Error(found.length ? `${found.length} scripts at ${w.url} fit event ${event}; see scripts` : `The code behind event ${event} was not recorded`);
-  const [s] = found, text = store.get(s.hash).toString('utf8');
+  const { s, text, at } = locate(store, r.instance, w);
   if (s.kind === 'wasm') return { event, script: s.id, where: place(w), note: 'WASM: the column is a byte offset in the module; read it with body', hash: s.hash };
-  const at = offsetOf(text, w, s);
-  if (at === null) throw new Error(`Script ${s.id} has no line ${w.line}, column ${w.column}`);
   const from = Math.max(0, at - around), to = Math.min(text.length, at + around);
-  return { event, script: s.id, where: place(w), size: text.length, offset: from, before: text.slice(from, at), here: text.slice(at, to), hash: s.hash };
+  return { event, script: s.id, where: place(w), size: text.length, ...(w.range && { function: { name: w.fn || '(no name)', from: w.range[0], to: w.range[1] } }), offset: from, before: text.slice(from, at), here: text.slice(at, to), hash: s.hash };
+}
+
+// For the screen: the function an item came from, in five pieces: text before it, the function up to the place, the place, the rest, text after.
+export function codeOf(store, instance, item, n = 0, { most = 3000, around = 200 } = {}) {
+  const w = item && callersOf(item)[n]; if (!w) throw new Error('No such place');
+  const { s, text, at } = locate(store, instance, w); if (s.kind === 'wasm') throw new Error('This is WASM; there is no text to show');
+  const known = w.range && w.range[0] <= at && at <= w.range[1], [start, end] = known ? w.range : [Math.max(0, at - around), Math.min(text.length, at + around)];
+  const from = Math.max(start, at - most), to = Math.min(end, at + most), here = at + (/^[\w$]+/.exec(text.slice(at, at + 200))?.[0].length ?? 1);
+  return { script: s.id, where: place(w), fn: w.fn ?? '', exact: !!known, recorded: w.script !== undefined, long: end - start, cut: [from - start, end - to], size: text.length,
+    pieces: [known && from === start ? text.slice(Math.max(0, start - around), start) : '', text.slice(from, at), text.slice(at, Math.min(here, to)), text.slice(Math.min(here, to), to), known && to === end ? text.slice(end, end + around) : ''] };
 }
 // Positions count from the start of the file the script sits in, which for a script inside HTML is the page.
 export function offsetOf(text, { line, column }, { line: skip = 0, col = 0 } = {}) {

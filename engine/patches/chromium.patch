@@ -222,6 +222,88 @@ index 05b8b76ed0..d7f0c794a8 100644
    if (cookie_url.IsEmpty()) {
      return false;
    }
+diff --git a/third_party/blink/renderer/core/loader/image_loader.cc b/third_party/blink/renderer/core/loader/image_loader.cc
+index eb658059d4..1734a81271 100644
+--- a/third_party/blink/renderer/core/loader/image_loader.cc
++++ b/third_party/blink/renderer/core/loader/image_loader.cc
+@@ -26,6 +26,7 @@
+ #include <memory>
+ #include <utility>
+ 
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
+ #include "base/metrics/histogram_functions.h"
+ #include "base/time/time.h"
+ #include "services/network/public/mojom/web_client_hints_types.mojom-blink.h"
+@@ -116,7 +117,9 @@ bool CanReuseFromListOfAvailableImages(
+ class ImageLoader::Task {
+  public:
+   Task(ImageLoader* loader, UpdateFromElementBehavior update_behavior)
+-      : loader_(loader), update_behavior_(update_behavior) {
++      : loader_(loader),
++        update_behavior_(update_behavior),
++        c1_callers_(loader->GetElement()->GetExecutionContext()) {
+     ExecutionContext* context = loader_->GetElement()->GetExecutionContext();
+     async_task_context_.Schedule(context, "Image",
+                                  probe::AsyncTaskContext::StackOptions::kScan);
+@@ -128,6 +131,7 @@ class ImageLoader::Task {
+       return;
+     ExecutionContext* context = loader_->GetElement()->GetExecutionContext();
+     probe::AsyncTask async_task(context, &async_task_context_);
++    C1OnBehalfOf c1_scope(c1_callers_);
+     loader_->DoUpdateFromElement(world_.Get(), update_behavior_);
+   }
+ 
+@@ -142,6 +146,7 @@ class ImageLoader::Task {
+   WeakPersistent<ImageLoader> loader_;
+   UpdateFromElementBehavior update_behavior_;
+   Persistent<const DOMWrapperWorld> world_;
++  C1Callers c1_callers_;
+ 
+   probe::AsyncTaskContext async_task_context_;
+   base::WeakPtrFactory<Task> weak_factory_{this};
+diff --git a/third_party/blink/renderer/core/loader/resource_load_observer_for_frame.cc b/third_party/blink/renderer/core/loader/resource_load_observer_for_frame.cc
+index c3dacd069a..cfa0f12e8a 100644
+--- a/third_party/blink/renderer/core/loader/resource_load_observer_for_frame.cc
++++ b/third_party/blink/renderer/core/loader/resource_load_observer_for_frame.cc
+@@ -6,6 +6,8 @@
+ 
+ #include <optional>
+ 
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
++#include "third_party/blink/renderer/core/inspector/identifiers_factory.h"
+ #include "base/numerics/safe_conversions.h"
+ #include "base/types/optional_util.h"
+ #include "services/network/public/cpp/cors/cors_error_status.h"
+@@ -153,6 +155,7 @@ void ResourceLoadObserverForFrame::WillSendRequest(
+                                                 request.Priority());
+   }
+ 
++  if (C1Recording() && redirect_response.IsNull()) C1RecordRequest(document_->domWindow(), IdentifiersFactory::RequestId(document_loader_, request.InspectorId()), request.Url().GetString());
+   probe::WillSendRequest(
+       document_->domWindow(), document_loader_,
+       fetcher_properties_->GetFetchClientSettingsObject().GlobalObjectUrl(),
+diff --git a/third_party/blink/renderer/core/loader/resource_load_observer_for_worker.cc b/third_party/blink/renderer/core/loader/resource_load_observer_for_worker.cc
+index 901ee5059b..e5b2aef941 100644
+--- a/third_party/blink/renderer/core/loader/resource_load_observer_for_worker.cc
++++ b/third_party/blink/renderer/core/loader/resource_load_observer_for_worker.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "third_party/blink/renderer/core/loader/resource_load_observer_for_worker.h"
+ 
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
++#include "third_party/blink/renderer/core/inspector/identifiers_factory.h"
+ #include "services/network/public/cpp/ip_address_space_util.h"
+ #include "third_party/blink/renderer/core/core_probe_sink.h"
+ #include "third_party/blink/renderer/core/core_probes_inl.h"
+@@ -39,6 +41,8 @@ void ResourceLoadObserverForWorker::WillSendRequest(
+     const ResourceLoaderOptions& options,
+     RenderBlockingBehavior render_blocking_behavior,
+     const Resource* resource) {
++  if (auto* context = worker_fetch_context_->GetExecutionContext(); C1Recording() && redirect_response.IsNull())
++    C1RecordRequest(context, IdentifiersFactory::RequestId(context, request.InspectorId()), request.Url().GetString());
+   probe::WillSendRequest(
+       worker_fetch_context_->GetExecutionContext(), nullptr,
+       fetcher_properties_->GetFetchClientSettingsObject().GlobalObjectUrl(),
 diff --git a/third_party/blink/renderer/core/messaging/message_port.cc b/third_party/blink/renderer/core/messaging/message_port.cc
 index 747ee273eb..6918ed08cb 100644
 --- a/third_party/blink/renderer/core/messaging/message_port.cc
@@ -390,3 +472,24 @@ index 4ebdbfa717..b42bf70405 100644
    const String stripped_name = StripHttpWhitespace(options->name());
    CookieInit* set_options = CookieInit::Create();
    set_options->setName(stripped_name);
+diff --git a/third_party/blink/renderer/modules/websockets/websocket_channel_impl.cc b/third_party/blink/renderer/modules/websockets/websocket_channel_impl.cc
+index ff3dd99e98..2454ab7de9 100644
+--- a/third_party/blink/renderer/modules/websockets/websocket_channel_impl.cc
++++ b/third_party/blink/renderer/modules/websockets/websocket_channel_impl.cc
+@@ -37,6 +37,8 @@
+ #include <limits>
+ #include <memory>
+ 
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
++#include "third_party/blink/renderer/core/inspector/identifiers_factory.h"
+ #include "base/command_line.h"
+ #include "base/compiler_specific.h"
+ #include "base/containers/span.h"
+@@ -370,6 +372,7 @@ bool WebSocketChannelImpl::Connect(
+           execution_context_->GetTaskRunner(TaskType::kWebSocket)));
+ 
+   std::optional<base::UnguessableToken> devtools_throttling_token;
++  if (C1Recording()) C1RecordRequest(execution_context_, IdentifiersFactory::SubresourceRequestId(identifier_), url.GetString());
+   probe::WillCreateWebSocket(execution_context_, identifier_, url, protocol,
+                              &devtools_throttling_token);
+ 

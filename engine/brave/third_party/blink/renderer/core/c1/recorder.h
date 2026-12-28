@@ -3,9 +3,11 @@
 #define BRAVE_THIRD_PARTY_BLINK_RENDERER_CORE_C1_RECORDER_H_
 
 #include "brave/components/c1/cookie_recorder.h"
+#include "brave/components/c1/record_format.h"
 #include "third_party/blink/renderer/core/core_export.h"
 #include "third_party/blink/renderer/platform/wtf/allocator/allocator.h"
 #include "third_party/blink/renderer/platform/wtf/text/wtf_string.h"
+#include "third_party/blink/renderer/platform/wtf/vector.h"
 #include "v8/include/v8-forward.h"
 #include "v8/include/v8-inspector.h"
 
@@ -27,6 +29,33 @@ CORE_EXPORT void C1RecordCookieWrite(ExecutionContext*, c1::CookieWrite);
 inline void C1RecordDocumentCookie(ExecutionContext* context, const String& value, bool accepted) {
   if (C1Recording()) C1RecordCookieWrite(context, {.api = "document.cookie", .value = C1String(value), .accepted = accepted});
 }
+
+// A page, frame or worker asks for something from the network. `id` is what the debugging interface calls the same request.
+CORE_EXPORT void C1RecordRequest(ExecutionContext*, const String& id, const String& url);
+
+// Some requests start a moment after the script asked, such as `new Image().src = ...`. This keeps the callers until then.
+class CORE_EXPORT C1Callers {
+  DISALLOW_NEW();
+
+ public:
+  explicit C1Callers(ExecutionContext*);
+  ~C1Callers();
+  const Vector<c1::StackFrame>& frames() const { return frames_; }
+
+ private:
+  Vector<c1::StackFrame> frames_;
+};
+// While this exists, a request that has no callers of its own on this thread belongs to these.
+class CORE_EXPORT C1OnBehalfOf {
+  STACK_ALLOCATED();
+
+ public:
+  explicit C1OnBehalfOf(const C1Callers&);
+  ~C1OnBehalfOf();
+
+ private:
+  const C1Callers* before_;
+};
 
 // The two ends of a message between windows, frames, workers and ports. Both have the same number.
 class CORE_EXPORT C1Sending {

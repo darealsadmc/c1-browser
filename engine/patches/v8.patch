@@ -27,7 +27,7 @@ index bc44e0ae..0c4a35de 100644
    Tagged<Object> result = *slot_at(T::kReturnValueIndex);
    DCHECK(Is<JSAny>(result));
 diff --git a/src/api/api.cc b/src/api/api.cc
-index 63f61bcb..e5e80bf3 100644
+index 63f61bcb..d3f2fa65 100644
 --- a/src/api/api.cc
 +++ b/src/api/api.cc
 @@ -37,6 +37,9 @@
@@ -122,7 +122,7 @@ index 63f61bcb..e5e80bf3 100644
  void InvokeFunctionCallbackGeneric(
      const v8::FunctionCallbackInfo<v8::Value>& info) {
    InvokeFunctionCallback(info, CallApiCallbackMode::kGeneric);
-@@ -12800,3 +12868,29 @@ std::string SourceLocation::ToString() const {
+@@ -12800,3 +12868,38 @@ std::string SourceLocation::ToString() const {
  #ifdef ENABLE_SLOW_DCHECKS
  EXPORT_CONTEXTUAL_VARIABLE(i::StackAllocatedCheck)
  #endif
@@ -141,6 +141,15 @@ index 63f61bcb..e5e80bf3 100644
 +  // Optimised code may otherwise leave the check out.
 +  i_isolate->RequestInvalidateNoProfilingProtector();
 +  return !i::v8_flags.turbo_fast_api_calls;
++}
++
++TextRange FunctionRange(Local<StackFrame> frame) {
++  auto info = Utils::OpenDirectHandle(*frame);
++  i::Tagged<i::SharedFunctionInfo> shared;
++  if (!i::TryCast(info->shared_or_script(), &shared) || shared->is_toplevel()) return {0, 0};
++  // The start is where the parameters begin; `function name` comes before it.
++  const int token = shared->function_token_position(), start = shared->StartPosition();
++  return {token >= 0 && token < start ? token : start, shared->EndPosition()};
 +}
 +
 +void SetBuiltinHook(BuiltinHook hook) {

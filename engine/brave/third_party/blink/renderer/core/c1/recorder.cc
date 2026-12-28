@@ -290,6 +290,11 @@ struct Plain {
 std::atomic<bool> g_every_call{true};
 
 // One per thread. A worker's ends with its thread; the main thread's ends with the process.
+const C1Callers*& Behalf() {
+  thread_local const C1Callers* callers = nullptr;
+  return callers;
+}
+
 class Stream {
  public:
   Stream() : writer_(Ring::Get().writer(), Ring::Get().NextStream()) {
@@ -343,13 +348,17 @@ class Stream {
     const size_t n = std::min<size_t>(trace->GetFrameCount(), frames.size());
     for (size_t i = 0; i < n; i++) {
       v8::Local<v8::StackFrame> f = trace->GetFrame(isolate, static_cast<uint32_t>(i));
+      const v8::c1::TextRange range = v8::c1::FunctionRange(f);
       frames[i] = {static_cast<uint32_t>(f->GetScriptId()), static_cast<uint32_t>(f->GetLineNumber()), static_cast<uint32_t>(f->GetColumn())};
       const auto& [script, line, column] = frames[i];
       if (places_.size() < kMaxPlaces && places_.emplace(script, line, column).second) {
-        if (v8::Local<v8::String> name = f->GetFunctionName(); !name.IsEmpty() && name->Length()) {
+        v8::Local<v8::String> name = f->GetFunctionName();
+        if (range.end || (!name.IsEmpty() && name->Length())) {
           auto r = writer_.Begin(Kind::kFunctionSeen, realm, Now());
           r.U64(Id::kScript, script).U64(Id::kLine, line).U64(Id::kColumn, column);
-          PutV8(r, Id::kName, isolate, name, 1000);
+          if (range.end) r.U64(Id::kOffset, static_cast<uint64_t>(range.start)).U64(Id::kEnd, static_cast<uint64_t>(range.end));
+          if (name.IsEmpty()) r.Latin1(Id::kName, "");
+          else PutV8(r, Id::kName, isolate, name, 1000);
           r.Commit();
         }
       }
@@ -470,6 +479,27 @@ class Stream {
     r.Commit();
   }
 
+  void OnRequest(ExecutionContext* context, const String& id, const String& url) {
+    if (inside_ || !context) return;
+    base::AutoReset<bool> guard(&inside_, true);
+    const uint32_t realm = Realm(context);
+    std::array<c1::StackFrame, 32> frames;
+    const size_t depth = Stack(context->GetIsolate(), realm, frames);  // Empty when the HTML or the browser asked for it.
+    auto r = writer_.Begin(Kind::kRequestStart, realm, Now());
+    std::span<const c1::StackFrame> callers = std::span(frames).first(depth);
+    if (!depth && Behalf()) callers = Behalf()->frames();
+    r.Latin1(Id::kName, id.Latin1()).Latin1(Id::kUrl, url.Utf8()).Stack(callers).Commit();
+  }
+
+  Vector<c1::StackFrame> Callers(ExecutionContext* context) {
+    Vector<c1::StackFrame> out;
+    if (inside_ || !context) return out;
+    base::AutoReset<bool> guard(&inside_, true);
+    std::array<c1::StackFrame, 32> frames;
+    out.append_range(std::span(frames).first(Stack(context->GetIsolate(), Realm(context), frames)));
+    return out;
+  }
+
   // Every message is recorded, with its contents.
   void OnMessage(ExecutionContext* context, const char* api, uint64_t number, const v8::Local<v8::Value>* message) {
     if (inside_ || !context) return;
@@ -568,6 +598,17 @@ v8::Local<v8::Value>& Outgoing() {
 C1OutsideCode::C1OutsideCode() { g_outside++; }
 C1OutsideCode::~C1OutsideCode() { g_outside--; }
 bool C1OutsideCode::Running() { return g_outside > 0; }
+
+void C1RecordRequest(ExecutionContext* context, const String& id, const String& url) {
+  if (C1Recording()) Stream::Current().OnRequest(context, id, url);
+}
+
+C1Callers::C1Callers(ExecutionContext* context) {
+  if (C1Recording()) frames_ = Stream::Current().Callers(context);
+}
+C1Callers::~C1Callers() = default;
+C1OnBehalfOf::C1OnBehalfOf(const C1Callers& callers) : before_(Behalf()) { Behalf() = &callers; }
+C1OnBehalfOf::~C1OnBehalfOf() { Behalf() = before_; }
 
 C1Sending::C1Sending(v8::Local<v8::Value> message) { Outgoing() = message; }
 C1Sending::~C1Sending() { Outgoing() = {}; }

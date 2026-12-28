@@ -51,8 +51,9 @@ follows behind and fills in VM steps, values and forced paths. The screen marks 
 - **Cause chain** (decided 2026-12-28): our own C++ recording, not Brave's PageGraph. Each record names the task and the script
   position it came from; timers, promises and messages link one task to the next. A link that was not recorded is shown as a gap.
 - **Today's source** (`c1 live`): in our own build, the C++ recorder reports every API read with its value and every script cookie,
-  with the calling line (RECORDING.md). What runs and why still comes from Chromium's trace log (`src/activity.js`), and requests
-  and processes from the DevTools protocol, which a page may be able to notice. Limits until those have C++ hooks too:
+  with the calling line (RECORDING.md). It also reports who started each request, with
+  all callers and the exact start and end of each function, joined by request id. What runs and why still comes from Chromium's
+  trace log (`src/activity.js`), and request contents and processes from the DevTools protocol, which a page may be able to notice. Limits until those have C++ hooks too:
   - The trace is read by restarting it. What ran in between is lost; the screen shows the share of time missed.
   - A read is joined to its cause by time, on a clock both share. If the trace was not watching, the cause is shown as a gap.
   - With the installed Brave instead of our build, reads fall back to first use only, without values, and script cookies are unnamed.

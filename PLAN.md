@@ -50,7 +50,10 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [~] Recording format | M2 | 3 | C++, JavaScript | In use by the browser, and readable while it is still being written; network records have no kinds yet
 - [x] Realm and worker tags | M2 | 3 | C++ | Every record says which process, thread, frame or worker it came from, and messages link the threads into one order
 - [x] Messages followed end to end | M2 | 3 | C++ | What was sent, by which line, and where it arrived: windows, frames in other processes, workers and message ports
+- [x] The script and function behind each request | M2 | 3 | C++, JavaScript | Every caller with the exact start and end of its function, the code highlighted on the live screen, and a hint when the sender is only a wrapper
+- [~] No blind seconds when a page starts | M2 | 2 | JavaScript | In our build the first trace read waits 5 seconds for a process that does not answer, so what ran and why is missing for the start of a page; reads, cookies, scripts and requests are not affected
 - [ ] Broadcast and service worker messages | M2 | 1 | C++ | BroadcastChannel and messages to and from service workers take other ways through the browser
+- [ ] Callers of delayed requests | M2 | 2 | C++ | Page changes, dynamic imports and images or fonts from styles start after the script is gone; its callers have to be carried along, as for new Image()
 - [x] Cookie writes with stacks | M2 | 3 | C++ | document.cookie and CookieStore: exact value, calling lines and frame, tested in the real browser
 - [ ] Cookie stored or refused | M2 | 2 | C++ | The browser process already gets the verdict and the reason for each cookie; a small hook there records it
 - [x] API reads with values | M2 | 5 | C++ | Every browser API call in pages, iframes and workers, with arguments, result and calling line; one hook in V8, 70 to 140 ns per call
@@ -277,3 +280,7 @@ Each is one line: `- [state] Topic | the contradiction | the outcome`. State: `x
 - [x] Change V8's list of functions or work around it | A clean new builtin marked 11,800 files for rebuilding, because nearly all of V8 includes that list | An existing runtime function got a second use, with a note that says why
 - [x] A number on every message | Linking sender and receiver needs a number, but a page must not see one | Chromium's own trace number is used; where there is none, it travels in a field meant for the debugger
 - [x] Whole values or no lost records | Long buffers are evidence, but hundreds of them fill the shared memory before it is saved; one page lost 6,459 records that way | Each API keeps its first 2 MB of long values whole, then the first 1 KB and the real size
+- [x] Which function sent it: the last one or the interesting one | Monitoring libraries replace fetch, so the last function is the same wrapper for every request; on a real page all of them pointed at rollbar.min.js | All callers are recorded and shown. The first caller from another script is named on the line, and a place that sends for several callers is marked as a probable wrapper
+- [x] Guess where a function ends or ask V8 | Finding the end by reading the text fails on packed or broken code | V8 already knows both ends, so they are recorded once for each place on a stack
+- [x] Report every answer without a body | A HEAD answer or the browser's own question before a cross-site request never has a body, yet each was listed as a problem | Those are not asked for; a real loss is shown on the request itself with the reason
+- [x] Stop on a record that makes no sense or go on | Stopping hides good records behind one bad one; going on could hide the bad one | The others go on, and the bad one is listed by number under problems

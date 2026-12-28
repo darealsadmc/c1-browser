@@ -46,68 +46,71 @@ export function recordAt(file, [process, stream, sequence]) {
 const worldName = r => r.name || `${r.world <= 11 ? "Brave itself" : "an extension"} (world ${r.world})`;
 
 export class EngineItems {
-  #reader = new RecordingReader(); #scripts = new Map(); #realms = new Map(); #functions = new Map(); #outside = new Map(); #asked = new Map(); #sampled = new Set(); #sent = new Map(); #early = new Map(); #keep;
+  #reader; #bad = []; #scripts = new Map(); #realms = new Map(); #functions = new Map(); #outside = new Map(); #asked = new Map(); #sampled = new Set(); #sent = new Map(); #early = new Map(); #keep;
   // `keep` stores a script and returns its number in the store.
-  constructor(keep = () => undefined) { this.#keep = keep; }
+  constructor(keep = () => undefined, reader = new RecordingReader()) { this.#keep = keep; this.#reader = reader; }
   cookies = new Set(); // Every cookie name a script has written so far.
-  get problems() { return this.#reader.problems; }
+  get problems() { return [...this.#reader.problems, ...this.#bad]; }
 
   // The same line doing the same thing again in one piece becomes a count.
   feed(bytes) {
     const out = new Map();
-    for (const r of this.#reader.feed(bytes)) {
-      const at = `${r.process}:${r.stream}`, f = r.fields;
-      if (r.kind === 'ScriptSeen') this.#scripts.set(`${at}:${f.script}`, { url: f.url ?? '' });
-      if (r.kind === 'FunctionSeen') this.#functions.set(`${at}:${f.script}:${f.line}:${f.column}`, f.name);
-      if (r.kind === 'RealmBegin') this.#realms.set(`${at}:${r.realm}`, f);
-      if (r.kind === 'ApiAnswer') {
-        const q = this.#asked.get(`${at}:${f.edge}`); this.#asked.delete(`${at}:${f.edge}`); if (!q) continue;
-        out.set(`${at}:answer:${f.edge}`, { ...q, how: f.result ? 'was answered' : 'was refused', count: 1, time: r.time / 1e6, mark: [r.process, r.stream, r.sequence], ...(q.group !== 'Storage' && { value: show(f.value, f.valueKind) }) });
-        continue;
-      }
-      if (!['CookieWrite', 'ApiCall', 'ScriptCompiled', 'MessageSend', 'MessageReceive'].includes(r.kind)) continue;
-      // Code put into the page by a separate world still belongs to that world, and so does what it makes.
-      const maker = f.parentRealm && this.#realms.get(`${at}:${f.parentRealm}`), outside = maker ? `${worldName(maker)}, inside the page` : f.native ? 'the browser or an extension, running as the page' : this.#outside.get(`${at}:${f.stack?.[0]?.script}`);
-      const stack = (f.stack ?? []).map(s => ({ url: '', ...this.#scripts.get(`${at}:${s.script}`), line: s.line, column: s.column, fn: this.#functions.get(`${at}:${s.script}:${s.line}:${s.column}`) ?? '' })), realm = this.#realms.get(`${at}:${r.realm}`) ?? {};
-      const where = { who: stack[0], stack, frame: realm.frame, url: realm.url, time: r.time / 1e6, mark: [r.process, r.stream, r.sequence], ...(realm.url && !realm.frame && { worker: realm.url }), ...(realm.world !== undefined ? { world: worldName(realm) } : outside && { world: outside }) };
-      if (r.kind === 'MessageSend' || r.kind === 'MessageReceive') {
-        const mine = { kind: 'message', name: f.api, ...where }, arrived = (m, from) => out.set(`message:${f.edge}:${m.mark}`, { ...m, how: 'received', from: { ...(from.who && { who: from.who }), url: from.url, mark: from.mark }, value: from.value });
-        // Sender and receiver write into different streams, so the arrival can be read first.
-        if (r.kind === 'MessageReceive') { const from = this.#sent.get(f.edge); if (from) arrived(mine, from); else this.#early.set(f.edge, mine); continue; }
-        mine.value = show(f.value, f.valueKind); this.#sent.set(f.edge, mine); out.set(`message:${f.edge}`, { ...mine, how: 'sent' });
-        const waiting = this.#early.get(f.edge); if (waiting) { this.#early.delete(f.edge); arrived(waiting, mine); }
-        continue;
-      }
-      if (r.kind === 'ScriptCompiled') {
-        const url = f.url || f.name || '', kind = f.type === 2 ? 'wasm' : f.type === 1 ? 'eval' : /^(blob|data):/.exec(url)?.[1] ?? (url ? 'url' : 'anonymous');
-        const script = this.#keep({ ...where, url, kind, source: f.source ?? '', line: f.line, column: f.column, failed: f.result === 0 });
-        this.#scripts.set(`${at}:${f.script}`, { url, ...(script !== undefined && { script }) });
-        if (outside) this.#outside.set(`${at}:${f.script}`, outside);
-        continue;
-      }
-      if (r.kind === 'ApiCall') {
-        // Calls that are only counted say nothing about the visitor; they stay in the recording.
-        const word = /^(get|set) /.exec(f.name)?.[1], made = !f.api || f.api === f.name, listens = f.name === 'addEventListener' ? String(f.arguments?.[0]?.value ?? '') : /^set on(.+)/.exec(f.name)?.[1];
-        const api = listens !== undefined ? `listener for ${listens}` : made ? `new ${f.name}` : `${f.api}.${word ? f.name.slice(4) : f.name}`, group = groupOf(made ? f.name : api);
-        if (f.count === undefined) {
-          // Except input: how often it is sampled is the point.
-          if (group === 'Movement and input' && this.#sampled.has(`${at}:${api}`)) out.set(`${at}:total:${api}`, { kind: 'take', group, name: api, how: 'kept reading', count: f.total, ...where });
-          continue;
-        }
-        this.#sampled.add(`${at}:${api}`);
-        const key = JSON.stringify([at, r.realm, api, word, stack[0], f.valueKind, Buffer.isBuffer(f.value) ? f.value.toString('base64') : f.value]), same = out.get(key);
-        if (f.edge) this.#asked.set(`${at}:${f.edge}`, { kind: 'take', group, name: api, ...where });
-        if (same) { same.count = f.count; continue; }
-        out.set(key, { kind: 'take', group, name: api, how: listens !== undefined ? 'added a' : word === 'set' ? 'set' : word ? 'read' : 'called', count: f.count, ...where,
-          ...(group !== 'Storage' && { value: show(f.value, f.valueKind), args: (f.arguments ?? []).map(a => show(a.value, a.kind)) }) });
-        continue;
-      }
-      const c = f.api === 'document.cookie' ? parseCookie(f.value) : { name: f.name, size: f.value?.length ?? 0, domain: f.domain, path: f.path, removes: f.api === 'cookieStore.delete' };
-      this.cookies.add(c.name);
-      const key = JSON.stringify([at, r.realm, 'cookie', c.name, c.removes, stack[0]]), same = out.get(key);
-      if (same) { same.count++; same.size = c.size; same.mark = where.mark; continue; }
-      out.set(key, { kind: 'store', by: 'script', api: f.api, name: c.name, size: c.size, domain: c.domain || new URL(realm.url ?? 'about:blank').hostname, removes: c.removes, refused: f.result === 0, count: 1, deeper: f.count > f.stack.length, ...where });
-    }
+    // One record that cannot be understood must not take the others down with it.
+    for (const r of this.#reader.feed(bytes)) try { this.#one(r, out); } catch (e) { if (this.#bad.length < 100) this.#bad.push(`${r.kind} ${r.process}:${r.stream}:${r.sequence} was not understood: ${e.message}`); }
     return [...out.values()];
+  }
+  #one(r, out) {
+    const at = `${r.process}:${r.stream}`, f = r.fields;
+    if (r.kind === 'ScriptSeen') this.#scripts.set(`${at}:${f.script}`, { url: f.url ?? '' });
+    if (r.kind === 'FunctionSeen') this.#functions.set(`${at}:${f.script}:${f.line}:${f.column}`, { fn: f.name, ...(f.end && { range: [f.offset, f.end] }) });
+    if (r.kind === 'RealmBegin') this.#realms.set(`${at}:${r.realm}`, f);
+    if (r.kind === 'ApiAnswer') {
+      const q = this.#asked.get(`${at}:${f.edge}`); this.#asked.delete(`${at}:${f.edge}`); if (!q) return;
+      out.set(`${at}:answer:${f.edge}`, { ...q, how: f.result ? 'was answered' : 'was refused', count: 1, time: r.time / 1e6, mark: [r.process, r.stream, r.sequence], ...(q.group !== 'Storage' && { value: show(f.value, f.valueKind) }) });
+      return;
+    }
+    if (!['CookieWrite', 'ApiCall', 'ScriptCompiled', 'MessageSend', 'MessageReceive', 'RequestStart'].includes(r.kind)) return;
+    // Code put into the page by a separate world still belongs to that world, and so does what it makes.
+    const maker = f.parentRealm && this.#realms.get(`${at}:${f.parentRealm}`), outside = maker ? `${worldName(maker)}, inside the page` : f.native ? 'the browser or an extension, running as the page' : this.#outside.get(`${at}:${f.stack?.[0]?.script}`);
+    const stack = (f.stack ?? []).map(s => ({ url: '', ...this.#scripts.get(`${at}:${s.script}`), line: s.line, column: s.column, fn: '', ...this.#functions.get(`${at}:${s.script}:${s.line}:${s.column}`) })), realm = this.#realms.get(`${at}:${r.realm}`) ?? {};
+    const where = { who: stack[0], stack, frame: realm.frame, url: realm.url, time: r.time / 1e6, mark: [r.process, r.stream, r.sequence], ...(realm.url && !realm.frame && { worker: realm.url }), ...(realm.world !== undefined ? { world: worldName(realm) } : outside && { world: outside }) };
+    if (r.kind === 'RequestStart') { out.set(`request:${f.name}`, { kind: 'request', request: f.name, ...where }); return; }
+    if (r.kind === 'MessageSend' || r.kind === 'MessageReceive') {
+      const mine = { kind: 'message', name: f.api, ...where }, arrived = (m, from) => out.set(`message:${f.edge}:${m.mark}`, { ...m, how: 'received', from: { ...(from.who && { who: from.who }), url: from.url, mark: from.mark }, value: from.value });
+      // Sender and receiver write into different streams, so the arrival can be read first.
+      if (r.kind === 'MessageReceive') { const from = this.#sent.get(f.edge); if (from) arrived(mine, from); else this.#early.set(f.edge, mine); return; }
+      mine.value = show(f.value, f.valueKind); this.#sent.set(f.edge, mine); out.set(`message:${f.edge}`, { ...mine, how: 'sent' });
+      const waiting = this.#early.get(f.edge); if (waiting) { this.#early.delete(f.edge); arrived(waiting, mine); }
+      return;
+    }
+    if (r.kind === 'ScriptCompiled') {
+      const url = f.url || f.name || '', kind = f.type === 2 ? 'wasm' : f.type === 1 ? 'eval' : /^(blob|data):/.exec(url)?.[1] ?? (url ? 'url' : 'anonymous');
+      const script = this.#keep({ ...where, url, kind, source: f.source ?? '', line: f.line, column: f.column, failed: f.result === 0 });
+      this.#scripts.set(`${at}:${f.script}`, { url, ...(script !== undefined && { script }) });
+      if (outside) this.#outside.set(`${at}:${f.script}`, outside);
+      return;
+    }
+    if (r.kind === 'ApiCall') {
+      // Calls that are only counted say nothing about the visitor; they stay in the recording.
+      const word = /^(get|set) /.exec(f.name)?.[1], made = !f.api || f.api === f.name, listens = f.name === 'addEventListener' ? String(f.arguments?.[0]?.value ?? '') : /^set on(.+)/.exec(f.name)?.[1];
+      const api = listens !== undefined ? `listener for ${listens}` : made ? `new ${f.name}` : `${f.api}.${word ? f.name.slice(4) : f.name}`, group = groupOf(made ? f.name : api);
+      if (f.count === undefined) {
+        // Except input: how often it is sampled is the point.
+        if (group === 'Movement and input' && this.#sampled.has(`${at}:${api}`)) out.set(`${at}:total:${api}`, { kind: 'take', group, name: api, how: 'kept reading', count: f.total, ...where });
+        return;
+      }
+      this.#sampled.add(`${at}:${api}`);
+      const key = JSON.stringify([at, r.realm, api, word, stack[0], f.valueKind, Buffer.isBuffer(f.value) ? f.value.toString('base64') : f.value]), same = out.get(key);
+      if (f.edge) this.#asked.set(`${at}:${f.edge}`, { kind: 'take', group, name: api, ...where });
+      if (same) { same.count = f.count; return; }
+      out.set(key, { kind: 'take', group, name: api, how: listens !== undefined ? 'added a' : word === 'set' ? 'set' : word ? 'read' : 'called', count: f.count, ...where,
+        ...(group !== 'Storage' && { value: show(f.value, f.valueKind), args: (f.arguments ?? []).map(a => show(a.value, a.kind)) }) });
+      return;
+    }
+    const c = f.api === 'document.cookie' ? parseCookie(f.value) : { name: f.name, size: f.value?.length ?? 0, domain: f.domain, path: f.path, removes: f.api === 'cookieStore.delete' };
+    this.cookies.add(c.name);
+    const key = JSON.stringify([at, r.realm, 'cookie', c.name, c.removes, stack[0]]), same = out.get(key);
+    if (same) { same.count++; same.size = c.size; same.mark = where.mark; return; }
+    out.set(key, { kind: 'store', by: 'script', api: f.api, name: c.name, size: c.size, domain: c.domain || new URL(realm.url ?? 'about:blank').hostname, removes: c.removes, refused: f.result === 0, count: 1, deeper: f.count > f.stack.length, ...where });
   }
 }
