@@ -123,7 +123,23 @@ All test VMs are our own and small.
 **A VM that somebody else wrote.** `bench/others/` has functions virtualized by js-virtualizer, a public tool. Its design is not ours: one
 object holds registers, program counter and handlers, the handlers are bound functions, and texts and numbers are read from the program
 byte by byte in loops. Every opcode of three programs is explained on every step, and the formulas agree with the names the tool gives
-its opcodes (`test/others-vm.test.js`). Its decompiled code is not right yet.
+its opcodes. Decompiled, they are the original functions again and right for inputs that were not recorded (`test/others-vm.test.js`):
+
+    function vm(r195, r210 = "hello") {        // r195 is Math, which the VM was given
+      let r20, r117;
+      r20 = -2128831035;
+      r117 = 0;
+      while (r117 < r210.length) {
+        r20 = r195.imul(r20 ^ r210.charCodeAt(r117), 0x1000193);
+        r117 += 1;
+      }
+      return r20;
+    }
+
+What that took, none of it made for this tool: loops of a handler that only the program decides are carried out (`src/unroll.js`), objects
+that are found the same way in the whole run get one name, arguments put into an array for `apply()` become a call, what the program
+began with becomes a parameter, and what is read from its memory afterwards becomes the result. Checks of the interpreter on tables that
+never change are left out if they never failed; `decompile()` lists them as `assumed`, because another input could still fail one.
 
 ## 6. Lifted program
 

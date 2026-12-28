@@ -268,13 +268,14 @@ function shortenBlock(b, after, about, places) {
     const here = !later && total === 1;
     const fits = seen.uses.length > 0 && seen.uses.every((u) => u.clear) && size(s.f) < 60;
     // A call has to stay where it is, so it can only move into the very next statement.
-    const next = s.kept && here && seen.uses[0]?.k === n + 1 && !b.body[n + 1].kept && s.fn === undefined;
+    const next =
+      s.kept && here && seen.uses[0]?.k === n + 1 && s.fn === undefined && canHold(b.body[n + 1], s.to, places);
     if (fits && (next || (!s.kept && (isTiny(s.f) || here)))) {
       for (const { k } of seen.uses) {
         const o = b.body[k];
         b.body[k] = {
           ...o,
-          to: swap(o.to, s.to, s.f, true),
+          to: fold(swap(o.to, s.to, s.f, true)),
           f: fold(swap(o.f, s.to, s.f)),
           ...(s.kept && { kept: true }),
         };
@@ -297,6 +298,16 @@ function shortenBlock(b, after, about, places) {
     }
   }
   return changed;
+}
+// Whether a call can move into the next statement: nothing there may be done or looked up before it that it could
+// change.
+function canHold(o, place, places) {
+  if (!o.kept) return true;
+  if (o.fn !== undefined || o.flag || !/^(call|invoke)$/.test(o.f[0])) return false;
+  const inner = parts(o.f).flatMap((f) => [...walk(f)]);
+  return !inner.some(
+    (g) => /^(call|invoke)$/.test(g[0]) || (inputsOf(g).some((x) => !places.isOwn(x)) && !same(g, place)),
+  );
 }
 // Where the value of statement n is used until its place gets another one. `clear`: nothing it was made of has
 // changed
@@ -321,5 +332,39 @@ function usesOf(b, n, about, places) {
   }
   return out;
 }
+// Arguments that are put into a new array for apply() become the arguments of a call. Gives whether it changed
+// anything;
+// the entries of such an array are then like variables.
+export function gatherArguments(blocks, places) {
+  let changed = false;
+  for (const b of blocks) {
+    for (const s of [...b.body]) {
+      const { to: t, f } = s;
+      const isNew = isHelper(t) && f[0] === 'call' && f[1] === 'Array' && f.length === 4;
+      if (!isNew || !isNum(f[3]) || f[3][1] > 64) continue;
+      const others = b.body.slice(b.body.indexOf(s) + 1);
+      const isEntry = (o) => o.to[0] === 'cell' && same(o.to[1], t) && isNum(o.to[2]) && !count(o.f, t);
+      const last = others.findIndex((o) => count(o.f, t));
+      const entries = others.filter(isEntry);
+      if (last < 0 || !entries.every((o) => others.indexOf(o) < last)) continue;
+      const passes = (g) => g[0] === 'call' && g[1] === 'apply' && g.length === 5 && same(g[4], t);
+      if (![...walk(others[last].f)].some(passes)) continue;
+      const formulas = blocks.flatMap((x) => x.body.flatMap((o) => [o.f, o.to]));
+      const uses = formulas.reduce((sum, g) => sum + count(g, t), 0);
+      // Where it is made, filled and passed on, and nowhere else.
+      if (uses !== entries.length + 2 || blocks.some((x) => countEnd(x.end, t))) continue;
+      const list = Array.from({ length: f[3][1] }, (_, n) => {
+        const entry = ['cell', t, num(n)];
+        return entries.some((o) => same(o.to, entry)) ? entry : num(undefined);
+      });
+      others[last].f = change(others[last].f, (g) => (passes(g) ? ['invoke', g[2], g[3], ...list] : g));
+      b.body.splice(b.body.indexOf(s), 1);
+      places.own.add(str(t));
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 // Only whether it is true matters.
 export const condition = (f) => (f[0] === 'number' || f[0] === 'bool' ? condition(f[1]) : f);

@@ -212,6 +212,7 @@ function cut(records, dispatch, { names, first, counters }, most) {
   let stretch = null;
   let now;
   let opcodeNode = null;
+  let ended = null; // The last run that is over
   let counter; // What the program counter holds now
   const counted = (name, v) => {
     if (isNumber(v) && name === (run ? run.pc : counters[runs.length])) counter = v;
@@ -312,6 +313,7 @@ function cut(records, dispatch, { names, first, counters }, most) {
     }
     const effects = [];
     for (const [name, { node, target, v }] of stretch.writes) {
+      if (target) run.written.add(name);
       if (name === run.pc) continue;
       if (target && placeName({ op: 'cell', args: target }, names) === run.pc) continue;
       const f = formula(node, next);
@@ -348,6 +350,7 @@ function cut(records, dispatch, { names, first, counters }, most) {
     if (!step) return;
     close(null, result);
     steps.push(step);
+    ended = run;
     step = stretch = run = null;
   };
 
@@ -372,6 +375,8 @@ function cut(records, dispatch, { names, first, counters }, most) {
         first: steps.length,
         memory: program.v,
         things: new Map(),
+        written: new Set(),
+        outputs: new Map(),
         pc: counters[runs.length],
         counters: [],
       };
@@ -417,6 +422,12 @@ function cut(records, dispatch, { names, first, counters }, most) {
     if (first && object.v instanceof Ref) names.see(object.v, place(...now));
   };
   shadowEyes.load = (node, object, key) => {
+    // What the VM leaves in its memory for whoever started it.
+    if (!step && ended?.written.has(node.cell) && !ended.outputs.has(node.cell)) {
+      const holder = names.of(object.v);
+      ended.things.set(holder, object.v);
+      ended.outputs.set(node.cell, ['cell', ['object', holder], ['num', key.v]]);
+    }
     if (away()) return;
     // Also what no formula names in the end: another step may need it to try its formula here.
     if (

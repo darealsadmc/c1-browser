@@ -1,8 +1,9 @@
 // The instructions of a VM: what each address of its program held and did in one run.
 import { Memory } from './explain.js';
-import { evaluate, same, text, UNKNOWN, walk } from './formula.js';
+import { change, evaluate, same, text, UNKNOWN, walk } from './formula.js';
 import { fold, isNum, num } from './flow.js';
-import { Ref } from './shadow.js';
+import { isCode, Ref } from './shadow.js';
+import { unroll } from './unroll.js';
 
 const str = JSON.stringify;
 export const placeOf = (e) => (e.target ? ['cell', ...e.target] : ['var', e.place]);
@@ -27,6 +28,13 @@ export function instructionsOf(lifted, explained, index) {
     memory.found(fresh, { first: true });
     for (const e of s.effects) written.add(e.place);
   }
+  const fixed = new Fixed(run, initial, written);
+  const blocksOf = new Map(
+    [...explained.opcodes].map(([opcode, { blocks }]) => [
+      opcode,
+      new Map([...blocks].map(([at, ways]) => [at, ways.map((w) => fixed.way(w))])),
+    ]),
+  );
   for (const step of steps) {
     memory.found(step.stretches[0].reads);
     const known = new Map(step.stretches.flatMap((s) => [...s.known]));
@@ -46,12 +54,18 @@ export function instructionsOf(lifted, explained, index) {
       if (!found.has(node)) {
         found.set(node, {
           id: node, base: id, pc: step.pc, at: s.at, opcode: step.opcode, operands, count: 0,
-          ways: explained.opcodes.get(step.opcode).blocks.get(s.at),
+          ways: blocksOf.get(step.opcode).get(s.at), bytes: new Map(),
           seen: new Set(), next: new Map(), pointers: new Map(pointers.map((p) => [p, new Set()])),
         }); // prettier-ignore
       }
       const n = found.get(node);
       n.count++;
+      for (const [place, v] of s.reads) {
+        if (!place?.startsWith(`${run.program}.`)) continue;
+        const { bytes } = found.get(id);
+        const address = Number(place.slice(String(run.program).length + 1));
+        if (!bytes.has(address)) bytes.set(address, v);
+      }
       const way = n.ways.find((w) => w.path === s.path && sameEnd(w.ends, s.ends));
       if (way) n.seen.add(way);
       for (const p of pointers) n.pointers.get(p).add(evaluate(p, now));
@@ -66,7 +80,82 @@ export function instructionsOf(lifted, explained, index) {
     if (!node.next.has(way)) node.next.set(way, new Set());
     node.next.get(way).add(next.id);
   });
-  return { found, initial, entry: visits[0].id, pointers, run, visits };
+  for (const [id, n] of [...found]) {
+    if (n.at !== 'start') continue;
+    const blocks = blocksOf.get(n.opcode);
+    if (typeof run.memory === 'string') n.bytes = { get: (at) => run.memory.charCodeAt(at) };
+    const ways = unroll(n, blocks, explained.state, fixed);
+    if (!ways) continue;
+    // The loops are gone, and with them the entries for them. Where those went next is where these go.
+    const loops = [...blocks.keys()].map((at) => found.get(`${id}@${at}`)).filter(Boolean);
+    const went = new Set(loops.flatMap((l) => [...l.next.values()]).flatMap((ids) => [...ids]));
+    for (const w of ways) {
+      if (n.seen.has(w.first)) n.seen.add(w);
+      if (!n.next.has(w.first)) n.next.set(w, went);
+      else n.next.set(w, n.next.get(w.first));
+    }
+    n.ways = ways.map((w) => Object.assign(w, fixed.way(w)));
+    for (const l of loops) found.delete(l.id);
+  }
+  return { found, initial, entry: visits[0].id, pointers, run, visits, fixed };
+}
+
+// Objects that are found the same way during the whole run, such as the registers in `this.registers`, get one name,
+// and conditions on tables that never change are recognised.
+class Fixed {
+  constructor(run, initial, written) {
+    this.run = run;
+    this.initial = initial;
+    this.written = written;
+    this.names = new Map([...run.things].map(([name, v]) => [v.id, name]));
+  }
+  #value(f) {
+    return evaluate(f, this.initial.at({ program: this.run.memory }));
+  }
+  // The object that a formula always stands for, or null.
+  #object(f) {
+    const [op, holder, key] = f;
+    if (op === 'var' ? this.written.has(holder) || !holder.endsWith('.<this>') : op !== 'cell') return null;
+    if (op === 'cell') {
+      if (holder[0] !== 'object' || key[0] !== 'num' || typeof key[1] !== 'string') return null;
+      if (this.written.has(`${this.#value(holder).id}.${key[1]}`)) return null;
+    }
+    const v = this.#value(f);
+    if (!(v instanceof Ref) || v.what === 'text' || isCode(v)) return null;
+    if (!this.names.has(v.id)) {
+      this.names.set(v.id, `o#${v.id}`);
+      this.run.things.set(`o#${v.id}`, v);
+    }
+    return ['object', this.names.get(v.id)];
+  }
+  formula(f) {
+    return change(f, (g) => this.#object(g) ?? g);
+  }
+  way(w) {
+    const target = (e) => e.target?.map((f) => this.formula(f)) ?? null;
+    return {
+      ...w,
+      conditions: w.conditions.map(([f, answer]) => [this.formula(f), answer]),
+      effects: w.effects.map((e) => ({ ...e, target: target(e), f: this.formula(e.f) })),
+      calls: w.calls.map((c) => ({ ...c, f: this.formula(c.f) })),
+      next: w.next && this.formula(w.next),
+      ends: w.ends?.returns ? { returns: this.formula(w.ends.returns) } : w.ends,
+    };
+  }
+  // Whether a formula, with the operands of an address filled in, reads only what nothing ever writes. That makes it
+  // a
+  // check of the interpreter and not of the program, as long as it never fails.
+  isTable(f) {
+    if (f[0] === 'num' || f[0] === 'object') return true;
+    if (f[0] === 'var') return !this.written.has(f[1]);
+    if (f[0] === 'cell') {
+      const holder = this.#value(f[1]);
+      const own = holder instanceof Ref && ![...this.written].some((p) => p.startsWith(`${holder.id}.`));
+      return own && f.slice(1).every((a) => this.isTable(a));
+    }
+    if (f[0] === 'call') return f.slice(2).every((a) => !Array.isArray(a) || this.isTable(a));
+    return false;
+  }
 }
 // The formulas of the operands of an opcode.
 function operandsOf(opcode, operands) {
@@ -159,7 +248,7 @@ function pointersOf(explained) {
 }
 
 // Fills the operands into the formulas of one instruction. `ways` are left that can be gone at this address.
-export function blockOf(n, { fixed, operands, functions, lists }) {
+export function blockOf(n, { fixed, operands, functions, lists, tables, assumed, outputs }) {
   const fill = (f) =>
     fold(
       put(f, (g) => {
@@ -182,6 +271,13 @@ export function blockOf(n, { fixed, operands, functions, lists }) {
     const conditions = w.conditions.map(([f, answer]) => [fill(f), answer]);
     // An operand decides this one: it can never go this way here.
     if (conditions.some(([f, answer]) => f[0] === 'num' && !!f[1] !== answer)) continue;
+    // A check on tables that never change, which went the same way whenever it was made.
+    const isCheck = conditions.map(([f, answer]) => {
+      if (f[0] === 'num' || f[0] === 'threw' || !tables.isTable(f)) return false;
+      if (n.ways.some((o) => o.conditions.some(([g, other]) => same(fill(g), f) && other !== answer))) return false;
+      assumed.add(answer ? text(f) : `!(${text(f)})`);
+      return true;
+    });
     const effects = [];
     for (const e of w.effects) {
       if (!e.target && operands.keys.has(e.place)) continue;
@@ -194,10 +290,13 @@ export function blockOf(n, { fixed, operands, functions, lists }) {
     const way = {
       conditions: [
         ...(caught && !threw(w) ? [[['threw'], false]] : []),
-        ...conditions.filter(([f], k) => f[0] !== 'num' && !operands.is(w.conditions[k][0])),
+        ...conditions.filter(([f], k) => f[0] !== 'num' && !isCheck[k] && !operands.is(w.conditions[k][0])),
       ],
-      effects, end: endOf(n, w, fill, functions, operands), calls: w.calls.map((c) => fill(c.f)), seen: n.seen.has(w),
-    }; // prettier-ignore
+      effects,
+      end: endOf(n, w, fill, functions, operands, outputs),
+      calls: w.calls.map((c) => fill(c.f)),
+      seen: n.seen.has(w),
+    };
     // Ways that only differ in how they read the program are one.
     const key = str(way.conditions);
     if (!ways.has(key) || (way.seen && !ways.get(key).seen)) ways.set(key, way);
@@ -207,8 +306,13 @@ export function blockOf(n, { fixed, operands, functions, lists }) {
 // Replaces parts of a formula from the outside in: what `make` gives something for is done.
 const put = (f, make) => make(f) ?? [f[0], ...f.slice(1).map((a) => (Array.isArray(a) ? put(a, make) : a))];
 
-function endOf(n, w, fill, functions, operands) {
-  if (w.ends?.returns) return { returns: fill(w.ends.returns) };
+function endOf(n, w, fill, functions, operands, outputs) {
+  if (w.ends?.returns) {
+    const f = fill(w.ends.returns);
+    if (f[0] !== 'num' || f[1] !== undefined || !outputs.length) return { returns: f };
+    // It gives nothing back, but something it wrote was read afterwards.
+    return { returns: outputs.length === 1 ? outputs[0] : ['list', ...outputs] };
+  }
   if (typeof w.ends === 'string') return { go: `${n.base}@${w.ends}` };
   if (!w.next) return { stop: 'the recording ends here' };
   const call = functions?.calls.get(n.id);

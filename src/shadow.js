@@ -127,7 +127,8 @@ export function codesOf(records) {
 }
 export const stepsOf = (records) => Buffer.concat(records.filter((r) => r.kind === 'Steps').map((r) => r.fields.value));
 
-const isPure = (v) => v instanceof Ref && v.what === 'native' && PURE.test(v.about);
+export const isPureName = (name) => PURE.test(name) && !/^(apply|call)$/.test(name);
+const isPure = (v) => v instanceof Ref && v.what === 'native' && isPureName(v.about);
 // Whether a value can be called.
 export const isCode = (v) => v instanceof Ref && /^(function|native|bound)$/.test(v.what);
 

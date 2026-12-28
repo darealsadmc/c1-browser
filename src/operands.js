@@ -4,6 +4,7 @@
 // one value at each
 // address, and the key itself is no part of the program.
 import { walk } from './formula.js';
+import { isPureName } from './shadow.js';
 
 const FROM_PROGRAM = new Set(['op', 'next', 'to', 'pc', 'here', 'at', 'opcode', 'num']);
 
@@ -34,6 +35,7 @@ export class Operands {
     if (['cell', 'char', 'object', 'result', 'given', 'invoke', 'threw'].includes(f[0])) return false;
     // A look into a list that never changes, such as "does a new key begin here".
     if (f[0] === 'call' && f[2]?.[0] === 'var') return this.fixed(f[2][1]) && f.slice(3).every((a) => this.is(a));
+    if (f[0] === 'call' && !isPureName(f[1])) return false;
     return f.slice(1).every((a) => !Array.isArray(a) || this.is(a) || (a[0] === 'num' && a[1] === undefined));
   }
   // Calls `make` for the largest parts of a formula that are operands.

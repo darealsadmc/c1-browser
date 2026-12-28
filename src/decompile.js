@@ -1,7 +1,7 @@
 // From the formulas of a VM (src/explain.js) to its program: a listing of its instructions, and code that a person
 // can read.
 // The code is JavaScript and runs, which is how the tests prove it.
-import { condition, endsOf, inOrder, isNum, join, num, Places, shorten } from './flow.js';
+import { condition, endsOf, gatherArguments, inOrder, isNum, join, num, Places, shorten } from './flow.js';
 import { change, evaluate, same, text, UNKNOWN, walk } from './formula.js';
 import { addressLists, blockOf, functionsOf, instructionsOf } from './instructions.js';
 import { Ref } from './shadow.js';
@@ -105,8 +105,9 @@ const formulasOf = (blocks) =>
 function ownLists(instructions) {
   const own = new Map();
   const see = (f, asList) => {
-    if (f[0] === 'var' && !asList) own.set(str(f), false); // The list itself goes somewhere
-    if (f[0] === 'cell' && f[1][0] === 'var') {
+    const isRoot = (g) => g[0] === 'var' || g[0] === 'object';
+    if (isRoot(f) && !asList) own.set(str(f), false); // The list itself goes somewhere
+    if (f[0] === 'cell' && isRoot(f[1])) {
       const key = str(f[1]);
       own.set(key, (own.get(key) ?? true) && isNum(f[2]));
     }
@@ -135,7 +136,7 @@ function namesFor(formulas, places, program, initial, fixed) {
   const holders = new Map();
   for (const g of formulas.flatMap((f) => [...walk(f)])) if (g[0] === 'cell') holders.set(str(g[1]), g[1]);
   for (const [key, f] of holders) {
-    if (f[0] !== 'var' && f[0] !== 'object') continue;
+    if ((f[0] !== 'var' && f[0] !== 'object') || (/^t\d+$/.test(f[1]) && !places.own.has(key))) continue;
     const v = evaluate(f, initial.at({ program }));
     const isProgram = v === program || (v instanceof Ref && program instanceof Ref && v.id === program.id);
     const own = places.own.has(key);
@@ -194,14 +195,16 @@ function pushes(body) {
 // { code, lines: [{ text, pc }], params: [{ name, value }], listing, missing, functions }
 export function decompile(lifted, explained, { run: index = 0 } = {}) {
   const { operands } = explained;
-  const { found, initial, entry, pointers, run, visits } = instructionsOf(lifted, explained, index);
+  const { found, initial, entry, pointers, run, visits, fixed: tables } = instructionsOf(lifted, explained, index);
   const nodes = [...found.values()];
   // A stack can only be written as variables if its height is the same each time an instruction runs.
   const isSame = (values) => values.size === 1 && !values.has(UNKNOWN);
   const fixed = pointers.filter((p) => nodes.every((n) => isSame(n.pointers.get(p))));
   const functions = functionsOf(visits, operands);
   const lists = functions ? addressLists(explained) : new Set();
-  const instructions = nodes.map((n) => blockOf(n, { fixed, operands, functions, lists }));
+  const assumed = new Set(); // Checks of the interpreter that never failed
+  const outputs = [...run.outputs.values()];
+  const instructions = nodes.map((n) => blockOf(n, { fixed, operands, functions, lists, tables, assumed, outputs }));
   const places = new Places(ownLists(instructions));
   let helpers = 0;
   const helper = () => ['var', `t${helpers++}`];
@@ -217,7 +220,7 @@ export function decompile(lifted, explained, { run: index = 0 } = {}) {
       if (fn !== undefined && !bodies.has(fn)) bodies.set(fn, reachable(all, fn));
   }
   for (const [id, blocks] of bodies) bodies.set(id, join(blocks, id === 'main' ? entry : id));
-  const live = shorten(bodies, places, entry);
+  const live = shortest(bodies, places, entry);
   const formulas = [...bodies.values()].flatMap(formulasOf);
   const names = namesFor(formulas, places, run.memory, initial, fixed);
   const { show, statement } = printer(names);
@@ -235,7 +238,7 @@ export function decompile(lifted, explained, { run: index = 0 } = {}) {
   }
   const { params, starts } = beginning(formulas, names, initial, run.memory, live);
   const code = [
-    `function vm(${params.map((p) => p.name).join(', ')}) {`,
+    `function vm(${params.map((p) => (p.value instanceof Ref ? p.name : `${p.name} = ${text(num(p.value))}`)).join(', ')}) {`,
     ...(starts.length ? [`  let ${starts.join(', ')};`] : []),
     ...lines.map((l) => l.text),
     '}',
@@ -247,8 +250,16 @@ export function decompile(lifted, explained, { run: index = 0 } = {}) {
     initial,
     listing: listing(instructions, found, names),
     missing,
+    assumed: [...assumed],
     functions: bodies.size - 1,
   };
+}
+
+function shortest(bodies, places, entry) {
+  let live = shorten(bodies, places, entry);
+  while ([...bodies.values()].map((blocks) => gatherArguments(blocks, places)).includes(true))
+    live = shorten(bodies, places, entry);
+  return live;
 }
 
 // Copies of the blocks that can be reached from one of them without calling anything.
@@ -268,6 +279,7 @@ function reachable(all, entry) {
 // What the program finds when it starts: plain values are written down, objects become parameters.
 function beginning(formulas, names, initial, program, live) {
   const params = [];
+  const given = [];
   const starts = [];
   const done = new Set();
   const add = (name, f) => {
@@ -276,6 +288,8 @@ function beginning(formulas, names, initial, program, live) {
     const value = evaluate(f, initial.at({ program }));
     if (!live.has(str(f)) || value === UNKNOWN) starts.push(name);
     else if (value instanceof Ref) params.push({ name, value });
+    // What it began with came from outside, so it can be another value next time.
+    else if (value !== undefined && value !== null) given.push({ name, value });
     else starts.push(`${name} = ${text(num(value))}`);
   };
   for (const g of formulas.flatMap((f) => [...walk(f)])) {
@@ -287,7 +301,7 @@ function beginning(formulas, names, initial, program, live) {
       params.push({ name: h.name, value: evaluate(h.f, initial.at({ program })) });
     }
   }
-  return { params, starts: starts.sort((a, b) => a.localeCompare(b, 'en', { numeric: true })) };
+  return { params: [...params, ...given], starts: starts.sort((a, b) => a.localeCompare(b, 'en', { numeric: true })) };
 }
 
 function labels(tree) {

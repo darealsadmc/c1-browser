@@ -158,6 +158,11 @@ export function text(f, names = {}, outer = 0) {
       return `result${f[1]}`;
     case 'to':
       return 'to';
+    case 'list':
+      return `[${f
+        .slice(1)
+        .map((a) => t(a))
+        .join(', ')}]`;
     case 'here':
       return f[1] ? `here+${f[1]}` : 'here';
     case 'at':

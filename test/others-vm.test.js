@@ -2,10 +2,12 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
+import { decompile } from '../src/decompile.js';
 import { explain } from '../src/explain.js';
 import { lift } from '../src/lift.js';
 import { opcodeTable } from '../src/operands.js';
 import { text } from '../src/formula.js';
+import { Ref } from '../src/shadow.js';
 import { run, skip } from './hook.js';
 
 const folder = new URL('../bench/others/js-virtualizer/', import.meta.url);
@@ -51,5 +53,38 @@ for (const name of ['fnv', 'gcd', 'branch']) {
       assert.match(effects.get(opcode), new RegExp(pattern), opcode);
     }
     assert.ok(checked >= 2);
+  });
+}
+
+// Inputs that were not recorded, after the one that was.
+const PROGRAMS = {
+  fnv: { recorded: ['hello'], others: [['c1'], ['a longer text, é'], ['zz']], has: [/\.charCodeAt\(/, /0x1000193/] },
+  gcd: { recorded: [1071, 462], others: [[17, 5], [100, 75], [462, 1071], [8, 0]], has: [/ % /] },
+  branch: { recorded: [[1, 3, 50, 7]], others: [[[11]], [[3, 3, 12, 0, -4]], [[10.5, 10]]], has: [/"big,"/, /"three,"/] },
+}; // prettier-ignore
+
+for (const [name, { recorded, others, has }] of Object.entries(PROGRAMS)) {
+  test(`a function virtualized by js-virtualizer is decompiled: ${name}`, { skip }, async () => {
+    const original = new Function(`${JSON.parse(read(`${name}.json`)).code}\nreturn f`)();
+    const source = `${read(`${name}.js`)}\n${call(recorded)}`;
+    const { recording } = await run(source, true, null, ['--steps=all']);
+    const lifted = lift(recording.records);
+    const { code, params } = decompile(lifted, explain(lifted));
+    // Nothing of the interpreter is left.
+    assert.doesNotMatch(code, /stopped|registers|opcodes|\.has\(/, code);
+    for (const pattern of has) assert.match(code, pattern);
+    assert.ok(code.split('\n').length <= 20, code);
+
+    const stopped = () => assert.fail('went somewhere new');
+    const program = new Function('stopped', `return ${code}`)(stopped);
+    // Which parameter is which: by the value it had in the recording. What is left is Math, which the VM is given.
+    const order = params.map(({ value }) => {
+      const isList = value instanceof Ref && value.what === 'Array';
+      return isList ? 0 : recorded.findIndex((v) => Object.is(v, value));
+    });
+    for (const input of [recorded, ...others]) {
+      const given = order.map((n) => (n < 0 ? Math : input[n]));
+      assert.equal(program(...given), original(...input), `${JSON.stringify(input)}\n${code}`);
+    }
   });
 }
