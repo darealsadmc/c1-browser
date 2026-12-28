@@ -48,8 +48,9 @@ export function launchQuiet(url, { record, folder, profile, shields = true, args
 // Always a throwaway profile: runs must not share state, and must never touch the user's own Brave profile.
 // `person`: somebody uses this browser by hand. Chromium sets navigator.webdriver when it is asked for any free debugging port, because
 // ChromeDriver does that; with a port that is named it does not. A browser that code drives keeps saying that it is automated.
+// `program` is another browser than ours or the installed one; it gets no switches that only C1 knows.
 // `record` names a file for the C++ recorder; `recording` in the result says whether this browser really writes it.
-export async function launch({ headless = false, args = [], shields = false, record, person = false } = {}) {
+export async function launch({ headless = false, args = [], shields = false, record, person = false, program } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-profile-'));
   if (!shields) {
     // Shields blocks requests and randomises fingerprint surfaces per profile, which corrupts captures and diffs.
@@ -59,10 +60,10 @@ export async function launch({ headless = false, args = [], shields = false, rec
     }));
   }
   const port = person ? await freePort() : 0;
-  const proc = spawn(findBrave(), [
+  const proc = spawn(program ?? findBrave(), [
     `--user-data-dir=${dir}`, `--remote-debugging-port=${port}`, '--no-first-run', '--no-default-browser-check',
     '--disable-background-networking', '--disable-component-update', '--disable-sync',
-    ...(headless ? ['--headless=new'] : []), ...(record ? [`--c1-record=${record}`] : []), ...quietly([record], args), ...(headless ? [] : outOfSight()), ...args,
+    ...(headless ? ['--headless=new'] : outOfSight()), ...(record ? [`--c1-record=${record}`] : []), ...(program ? [] : quietly([record], args)), ...args,
     ...(person ? [] : ['about:blank']), // A person gets the ordinary start page.
   ], { stdio: 'ignore' });
   let spawnError;

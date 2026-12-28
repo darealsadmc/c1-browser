@@ -1,6 +1,6 @@
 // What is different since the last time a page was opened. Only names and digests are kept, never a value.
 const MOST_SITES = 200;
-const MOST_NAMES = 400;
+export const MOST_NAMES = 400;
 
 const nameOf = url => {
   try {

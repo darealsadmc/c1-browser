@@ -32,6 +32,7 @@ export class Session {
   scripts = [];
   bodies = new Map(); // By item id
   raws = new Map(); // What was read, whole, by item id
+  dropped = { bodies: 0, values: 0 }; // How many of these had to make room
   #rawSize = 0;
   #light;
   #pauses = new Map();
@@ -53,14 +54,18 @@ export class Session {
   #doubts = [];
   #clock = null;
   #bodySize = 0;
+  #room;
+  #newest = 0;
+  #ending; // Everything wrong with a recording that is over
 
-  // `light` keeps no bodies, values or code: enough to notice that something happened.
-  constructor({ light = false } = {}) {
+  // `light` keeps no bodies, values or code: enough to notice that something happened. `room` is how many bytes of each may be kept.
+  constructor({ light = false, room = {} } = {}) {
     this.#light = light;
+    this.#room = { bodies: BODY_ROOM, values: RAW_ROOM, ...room };
     this.#engine.seen = r => this.#record(r);
   }
 
-  get problems() { return this.#engine.problems; }
+  get problems() { return this.#ending ?? this.#engine.problems; }
   nextPart() { this.#engine.nextPart(); }
 
   // Returns the items that are new or changed, oldest first.
@@ -71,6 +76,14 @@ export class Session {
     const out = [...this.#changed].sort((a, b) => a.id - b.id);
     this.#changed.clear();
     return out;
+  }
+
+  // Nothing more comes. Adds what was still waiting, and requests without an end as far as they were recorded. Returns what is new or changed.
+  end() {
+    for (const i of this.#engine.rest()) this.#item(i);
+    for (const r of this.#wire.rest()) this.#finished(r, this.#at(this.#newest), true);
+    this.#ending = this.#engine.finish();
+    return this.feed(new Uint8Array(0));
   }
 
   #at(ms) { return Math.round((ms + (this.#clock ?? 0)) * 10) / 10; }
@@ -91,6 +104,7 @@ export class Session {
 
   #record(r) {
     const f = r.fields;
+    this.#newest = Math.max(this.#newest, r.time / 1e6);
     if (r.kind === 'PartBegin') this.#clock ??= f.value - r.time / 1e6;
     else if (r.kind === 'RealmBegin' && f.frame) this.#realm(r.process, f, r.time / 1e6);
     else if (r.kind === 'RingEnd') this.#gone(r.process);
@@ -181,14 +195,14 @@ export class Session {
   // The sender of a message can be a process whose records arrive a moment later. Such a chain is looked at once more.
   #doubt(item, i) { if (item.why.some(w => /^who sent/.test(w.gap ?? ''))) this.#doubts.push([item, i]); }
 
-  #finished({ task, id, body, upload, error, socket }, at) {
+  #finished({ task, id, body, upload, error, socket }, at, unfinished = false) {
     const item = this.#sends.get(task);
     this.#sends.delete(task);
     if (!item) return;
     this.#change(item, {
       done: true, took: Math.max(0, at - item.at), received: socket ? item.received : body.bytes.length,
       ...(error && { error: `net error ${error}` }), ...(socket && { closed: socket.closed, messages: socket.messages.length }),
-      ...(!socket && !body.whole && { cut: true }),
+      ...(!socket && !body.whole && { cut: true }), ...(!upload.whole && { sentCut: true }), ...(unfinished && { unfinished }),
     });
     if (id !== undefined) setTimeout(() => this.#byRequest.delete(id), 60000).unref?.();
     this.#keepBody(item.id, { body: body.bytes, packed: body.packed, upload: upload.bytes, messages: socket?.messages });
@@ -201,8 +215,9 @@ export class Session {
     this.#bodySize += size - (this.bodies.get(id)?.size ?? 0);
     this.bodies.set(id, { ...all, size });
     for (const [old, b] of this.bodies) {
-      if (this.#bodySize <= BODY_ROOM || old === id) break;
+      if (this.#bodySize <= this.#room.bodies || old === id) break;
       this.bodies.delete(old);
+      this.dropped.bodies++;
       this.#bodySize -= b.size;
     }
   }
@@ -238,8 +253,9 @@ export class Session {
     this.raws.set(id, raw);
     this.#rawSize += sizeOf(raw);
     for (const [old, r] of this.raws) {
-      if (this.#rawSize <= RAW_ROOM || old === id) break;
+      if (this.#rawSize <= this.#room.values || old === id) break;
       this.raws.delete(old);
+      this.dropped.values++;
       this.#rawSize -= sizeOf(r);
     }
   }
@@ -289,7 +305,7 @@ export class Session {
 
   // Where a value went, or what a request holds; see flows.js.
   flows(id) { return this.#flows.of(id); }
-  left(page) { return this.#flows.left(page); }
+  left(page, lonely) { return this.#flows.left(page, lonely); }
   // What this visit to a page did, to compare it with another one.
   visit(page) {
     const { since, url } = this.pages.get(page);

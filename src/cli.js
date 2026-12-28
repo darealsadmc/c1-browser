@@ -14,6 +14,7 @@ import { serveMcp } from './mcp.js';
 import { json, printable, RULE } from './untrusted.js';
 import { live } from './live.js';
 import { openSaved } from './screen.js';
+import { partsIn } from './opened.js';
 
 const HELP = `c1 - web reverse-engineering harness
 
@@ -25,6 +26,8 @@ const HELP = `c1 - web reverse-engineering harness
   live [url] [--no-open]   browse, and watch what every site runs, takes, sends and stores (saved)
   open <id>                a saved session on the same screen
   watch <url> [--seconds 15]   the same without a screen; prints an overview
+  blame <url> [--runs 2] [--seconds 5] [--headless]
+                           is it the site or is it us? The page in plain Brave and in C1, and what differs
   overview <id>            what a watched session did, page by page
   events <id> [run|take|send|store|message] [text]
   why <event>              the chain of causes behind one event
@@ -34,6 +37,13 @@ const HELP = `c1 - web reverse-engineering harness
   page <id> [page]         the text of a page as a person sees it, and apart from it what is hidden
   ls                       list captures and watched sessions
   sensors <id>             which mouse, touch, key and motion data the pages sample
+  follow <recording> [event] [--page 1] [--against <recording>]
+                           where the things a page read went, what a request holds and what packed it, and what is new since the last visit
+  find <recording> <text> [--kind code|readings|requests|messages|cookies|wasm_calls] [--exact]
+                           every place that touched a value or a name
+  ask <recording> first <text>          what first had this value, and why
+  ask <recording> readers <api>         which functions used an API, and which code only names it
+  ask <recording> between <from> <to>   what happened between two events, or two times such as 1200ms
   show <id>                requests, scripts and gaps of one instance
   cat <hash>               write a stored body to stdout
   search <text>            find text in URLs, headers, bodies, scripts, frames and events
@@ -46,16 +56,18 @@ const HELP = `c1 - web reverse-engineering harness
   repl                     interactive console: capture(url, 20), diff(a, b), replay(id)
   mcp                      serve the same verbs to a model over stdio
 
+  <recording> is the number of a saved session, a name from "recordings", or a path to a .c1rec file or a folder of them.
+
   --plain                  short sentences for a person; by default everything a page wrote is marked, so a model can tell it apart
   --data <dir>             store location (default: data beside this tool)`;
 const { values: o, positionals: [verb, ...rest] } = parseArgs({ allowPositionals: true, options: {
   n: { type: 'string', default: '1' }, label: { type: 'string' }, manual: { type: 'boolean' }, quiet: { type: 'boolean' }, 'no-open': { type: 'boolean' }, headless: { type: 'boolean' },
-  shields: { type: 'boolean' }, plain: { type: 'boolean' }, all: { type: 'boolean' }, seconds: { type: 'string', default: '15' }, ref: { type: 'string', multiple: true }, arg: { type: 'string', multiple: true }, data: { type: 'string' }, timeout: { type: 'string', default: '30000' } } });
-const verbs = { browse: 0, recordings: 0, import: 1, live: 0, open: 1, value: 1, source: 1, scripts: 1, page: 1, sensors: 1, watch: 1, overview: 1, events: 1, why: 1, capture: 1, ls: 0, show: 1, cat: 1, search: 1, diff: 1, replay: 1, note: 2, notebook: 0, repl: 0, mcp: 0 };
+  shields: { type: 'boolean' }, page: { type: 'string' }, against: { type: 'string' }, limit: { type: 'string' }, kind: { type: 'string' }, exact: { type: 'boolean' }, plain: { type: 'boolean' }, all: { type: 'boolean' }, seconds: { type: 'string' }, runs: { type: 'string' }, ref: { type: 'string', multiple: true }, arg: { type: 'string', multiple: true }, data: { type: 'string' }, timeout: { type: 'string' } } });
+const verbs = { browse: 0, recordings: 0, import: 1, live: 0, open: 1, blame: 1, value: 1, source: 1, scripts: 1, page: 1, sensors: 1, follow: 1, find: 2, ask: 3, watch: 1, overview: 1, events: 1, why: 1, capture: 1, ls: 0, show: 1, cat: 1, search: 1, diff: 1, replay: 1, note: 2, notebook: 0, repl: 0, mcp: 0 };
 if (!Object.hasOwn(verbs, verb ?? '') || rest.length < verbs[verb]) { console.log(HELP); process.exit(verb ? 1 : 0); }
 
 const store = new Store(o.data ?? path.join(import.meta.dirname, '../data'));
-const opts = { manual: o.manual, headless: o.headless, shields: o.shields, args: o.arg, timeout: Number(o.timeout) };
+const opts = { manual: o.manual, headless: o.headless, shields: o.shields, args: o.arg, timeout: Number(o.timeout ?? 30000) };
 const clip = s => (s = printable(s)).length > 110 ? `${s.slice(0, 107)}...` : s;
 const count = (t, id) => store.all(`SELECT count(*) n FROM ${t} WHERE instance=?`, id)[0].n;
 const line = i => `#${i.id} [${i.label}] ${printable(i.url)}  ${JSON.parse(i.config ?? '{}').live ? `watched events=${count('events', i.id)}` : `requests=${count('requests', i.id)} scripts=${count('scripts', i.id)}`} gaps=${count('gaps', i.id)}${i.ended ? '' : ' INCOMPLETE'}`;
@@ -66,7 +78,7 @@ async function repeat(run) {
   for (let i = 0; i < n; i++) console.log(line(store.instance(await run())));
 }
 try {
-  const folder = path.join(store.dir, 'recordings'), parts = () => { const all = new Map(); for (const f of fs.existsSync(folder) ? fs.readdirSync(folder).sort() : []) { const m = /^c1-(\d{8}-\d{6}-\d{3})-\d{5}\.c1rec$/.exec(f); if (m) all.set(m[1], [...all.get(m[1]) ?? [], path.join(folder, f)]); } return all; };
+  const folder = path.join(store.dir, 'recordings'), parts = () => partsIn(folder);
   if (verb === 'browse') { const b = launchQuiet(rest[0] && new URL(rest[0]).href, { folder, profile: path.join(store.dir, 'profile'), args: o.arg }); console.log(`Recording to ${folder}\nClose the browser to stop.`); await b.closed; }
   if (verb === 'recordings') for (const [name, files] of parts()) console.log(`${name}  ${Math.ceil(files.reduce((n, f) => n + fs.statSync(f).size, 0) / 1048576)} MB in ${files.length} part${files.length > 1 ? 's' : ''}`);
   if (verb === 'import') { const files = parts().get(rest[0]) ?? (fs.existsSync(rest[0]) ? [rest[0]] : null); if (!files) throw new Error('No such recording'); console.log(line(store.instance(importRecording(store, files, { label: o.label ?? 'browsing' })))); }
@@ -78,7 +90,7 @@ try {
   if (verb === 'repl') await startRepl(store);
   if (verb === 'mcp') await serveMcp(store);
   const say = async (name, input) => { const result = await harness(store, { typed: !o.plain }).call(name, input); console.log(json(o.plain ? result : { about: RULE, result }, 2)); };
-  if (verb === 'watch') await say('watch', { url: rest[0], seconds: Number(o.seconds), headless: o.headless });
+  if (verb === 'watch') await say('watch', { url: rest[0], seconds: Number(o.seconds ?? 15), headless: o.headless });
   if (verb === 'overview') await say('overview', { id: Number(rest[0]) });
   if (verb === 'events') await say('events', { id: Number(rest[0]), kind: rest[1], text: rest[2] });
   if (verb === 'why') await say('why', { event: Number(rest[0]) });
@@ -87,6 +99,15 @@ try {
   if (verb === 'scripts') await say('scripts', { id: Number(rest[0]), kind: rest[1] });
   if (verb === 'page') await say('page', { id: Number(rest[0]), page: rest[1] === undefined ? undefined : Number(rest[1]) });
   if (verb === 'sensors') await say('sensors', { id: Number(rest[0]) });
+  const numbered = (n) => (n === undefined ? undefined : Number(n));
+  if (verb === 'follow') await say('follow', { recording: rest[0], event: numbered(rest[1]), page: numbered(o.page), against: o.against, limit: numbered(o.limit) });
+  if (verb === 'blame') await say('blame', { url: new URL(rest[0]).href, runs: numbered(o.runs), seconds: numbered(o.seconds), timeout: numbered(o.timeout), headless: o.headless });
+  if (verb === 'find') await say('find', { recording: rest[0], text: rest[1], kind: o.kind, exact: o.exact, page: numbered(o.page), limit: numbered(o.limit) });
+  if (verb === 'ask') {
+    const moment = (name, x) => (/^\d+ms$/.test(x) ? { [`${name}_ms`]: parseInt(x) } : { [name]: Number(x) });
+    const between = rest[1] === 'between';
+    await say('ask', { recording: rest[0], question: rest[1], ...(between ? { ...moment('from', rest[2]), ...moment('to', rest[3]) } : { text: rest[2] }), exact: o.exact, page: numbered(o.page), limit: numbered(o.limit) });
+  }
   if (verb === 'open') {
     const screen = await openSaved(store, Number(rest[0]));
     console.log(`Saved session #${rest[0]}: ${screen.address}\nPress Ctrl+C to stop showing it.`);

@@ -20,7 +20,14 @@ function brief({ sentHeaders, headers, why, stack, ...item }) {
   return item.kind === 'send' ? { ...item, holds: kindOf({ headers }) ?? item.type } : item;
 }
 
-function tell({ state, items }) {
+let ended = false;
+function tell({ state, items, more }) {
+  // Nothing follows the last byte of a file, so what was waiting for more is decided now.
+  if (state.file && !more && !ended) {
+    ended = true;
+    tell({ state, items: [...items, ...session.end()] });
+    return;
+  }
   for (let i = 0; i < items.length; i += 2000) postMessage({ items: items.slice(i, i + 2000).map(brief) });
   const list = [...session.pages.values()];
   const text = JSON.stringify(list);

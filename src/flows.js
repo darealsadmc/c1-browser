@@ -2,7 +2,7 @@
 // This compares values, it does not follow them through the code. The same value in both places is a strong hint, not a proof, so values
 // that turn up everywhere, such as 8 or "true", only count when the field has the name of what was read.
 import { digests, looksLikeDigest } from './digests.js';
-import { Buffer, unpackLater } from './platform.js';
+import { fieldsOf, spelled, uploadOf } from './sent.js';
 import { fromBase64, leaves, plainBase64, textOf } from './unwrap.js';
 
 export const PACKING = 'Packing';
@@ -16,6 +16,8 @@ const letters = text => text.toLowerCase().replace(/[^a-z]/g, '');
 const digits = text => /^-?\d+(\.\d+)?$/.test(text) && text.replace(/\D/g, '').length;
 // Would two places hold this by accident?
 export const isTelling = text => !EMPTY.has(text) && (digits(text) ? digits(text) >= 3 : text.length >= 5);
+// Too long to be the same by accident. A digest always is. Anything else is only probable, however well it fits.
+export const isSure = (text, how) => !!how?.startsWith('as ') || (digits(text) ? digits(text) >= 8 : text.length >= 12);
 const sameName = (field, api) => {
   const [a, b] = [letters(field.split('.').at(-1)), letters(api.split('.').at(-1))];
   return a.length > 3 && (b.includes(a) || a.includes(b));
@@ -25,12 +27,11 @@ const sameName = (field, api) => {
 const byCall = ({ mark: a }, { mark: b }) => (a && b && a[0] === b[0] && a[1] === b[1] ? a[2] - b[2] : 0);
 
 const bytesOf = value => (typeof value === 'string' ? new TextEncoder().encode(value) : value);
-// One spelling for text and bytes, so that what one call made can be found again in what the next one was given.
-export function spelled(value) {
-  if (typeof value !== 'string') return textOf(value) ?? plainBase64(Buffer.from(value).toString('base64'));
-  // Scripts keep bytes in strings, one per character.
-  if (/[\x80-\xff]/.test(value) && !/[^\0-\xff]/.test(value)) return plainBase64(Buffer.from(Uint8Array.from(value, c => c.charCodeAt(0))).toString('base64'));
-  return value;
+// The single values in what was read. A flag says nothing about anybody.
+function partsOf({ value, kind }) {
+  if (value === undefined || value === null || value === '' || typeof value === 'boolean' || kind === 'boolean') return [];
+  if (kind === 'json') return leaves(value);
+  return [{ at: '', text: typeof value === 'object' ? spelled(value) : String(value) }];
 }
 
 // What one page has read so far.
@@ -40,14 +41,18 @@ class Known {
   #digests = new Map();
   #undigested = [];
   #address;
+  full = false; // Later values were not kept.
   constructor(address) { this.#address = address; }
 
   add(item, raw) {
-    if (raw.value === undefined || raw.value === '' || typeof raw.value === 'boolean' || raw.kind === 'boolean') return;
+    const parts = partsOf(raw);
+    if (!parts.length) return;
     const isText = typeof raw.value === 'string';
-    const parts = raw.kind === 'json' ? leaves(raw.value) : [{ at: '', text: typeof raw.value === 'object' ? spelled(raw.value) : String(raw.value) }];
     for (const { at, text } of parts) {
-      if (this.#values.size > MOST_VALUES) return;
+      if (this.#values.size > MOST_VALUES) {
+        this.full = true;
+        return;
+      }
       // The page's own address is in nearly every request, whoever read it.
       if (this.#address.includes(text) || (text.includes('%') && leaves(text).some(l => this.#address.includes(l.text)))) continue;
       const from = { id: item.id, at: item.at, name: item.name, part: at };
@@ -68,7 +73,7 @@ class Known {
       for (const from of this.#values.get(text) ?? []) {
         if (from.at > before || (!how && !isTelling(text) && !sameName(field.at, from.part || from.name))) continue;
         const key = `${from.id} ${field.at}`;
-        if (!out.has(key)) out.set(key, { from: from.id, name: from.name, field: field.at, how: how ?? 'as it is' });
+        if (!out.has(key)) out.set(key, { from: from.id, name: from.name, field: field.at, how: how ?? 'as it is', sure: isSure(text, how), text });
       }
     };
     const all = fields.map(f => f.text).join('\n');
@@ -114,7 +119,7 @@ export class Flows {
       for (const item of this.#open) {
         if (item.kind === 'send' && !item.done) continue;
         this.#open.delete(item);
-        this.#hits.set(item.id, await this.#knownTo(item.page).find(await this.#fields(item), item.at + (item.took ?? 0)));
+        this.#hits.set(item.id, await this.#knownTo(item.page).find(await fieldsOf(this.#session, item), item.at + (item.took ?? 0)));
       }
     });
     return this.#busy;
@@ -129,48 +134,37 @@ export class Flows {
     if (raw && item.how !== 'set' && !item.world) this.#knownTo(item.page).add(item, raw);
   }
 
-  async #upload(item) {
-    const bytes = this.#session.bodies.get(item.id)?.upload;
-    if (!bytes?.length) return undefined;
-    // Sites pack bodies with CompressionStream.
-    return bytes[0] === 0x1f && bytes[1] === 0x8b ? await unpackLater('gzip', bytes) ?? bytes : bytes;
-  }
-  async #fields(item) {
-    const out = [];
-    const take = (where, value) => out.push(...leaves(value).map(f => ({ ...f, at: [where, f.at].filter(Boolean).join(' ') })));
-    if (item.kind !== 'send') {
-      const raw = this.#session.raws.get(item.id);
-      if (raw?.value !== undefined) take('', typeof raw.value === 'object' ? spelled(raw.value) : raw.value);
-      return out;
-    }
-    if (URL.canParse(item.url)) {
-      const { pathname, searchParams } = new URL(item.url);
-      take('address', Object.fromEntries(searchParams));
-      for (const part of pathname.split('/')) if (part.length > 4) take('path', part);
-    }
-    const body = await this.#upload(item);
-    if (body) take('body', textOf(body) ?? '');
-    for (const m of this.#session.bodies.get(item.id)?.messages ?? []) if (m.sent) take('message', textOf(m.bytes) ?? '');
-    return out;
-  }
-
   // For a reading: everything it went into. For a request, cookie or message: the readings in it, and how it was packed.
   async of(id) {
     await this.#catchUp();
     const item = this.#session.items[id - 1];
+    const into = item.kind === 'take' ? this.#into(item) : [];
+    const holds = (this.#hits.get(id) ?? []).filter(h => h.from !== id && this.#session.items[h.from - 1].group !== PACKING);
+    return {
+      into: into.slice(0, 100), holds: holds.slice(0, 200).map(({ text, ...h }) => h), total: { into: into.length, holds: holds.length },
+      ...(this.#known.get(item.page)?.full && { full: true }), ...(item.kind === 'send' && item.sent && { packed: await this.#packed(item) }),
+    };
+  }
+  // A value read several times is remembered once, so what counts is the name and the value, not which of the readings it was.
+  #into(item) {
+    const raw = this.#session.raws.get(item.id);
+    const texts = new Set(raw && item.how !== 'set' ? partsOf(raw).map(p => p.text) : []);
     const into = [];
-    if (item.kind === 'take') for (const [to, hits] of this.#hits) for (const h of hits) if (h.from === id && to !== id) into.push({ to, field: h.field, how: h.how });
-    const holds = this.#hits.get(id) ?? [];
-    return { into: into.slice(0, 100), holds: holds.filter(h => h.from !== id && this.#session.items[h.from - 1].group !== PACKING).slice(0, 200), ...(item.kind === 'send' && item.sent && { packed: await this.#packed(item) }) };
+    for (const [to, hits] of this.#hits) {
+      const target = this.#session.items[to - 1];
+      if (to === item.id || target.page !== item.page || target.at + (target.took ?? 0) < item.at) continue;
+      for (const h of hits) if (h.name === item.name && texts.has(h.text)) into.push({ to, field: h.field, how: h.how, sure: h.sure });
+    }
+    return into;
   }
 
-  // What left the computer, by host.
-  async left(page) {
+  // What left the computer, by host. With `lonely` only what no page is known for.
+  async left(page, lonely = false) {
     await this.#catchUp();
     const hosts = new Map();
     for (const [id, hits] of this.#hits) {
       const item = this.#session.items[id - 1];
-      if (item.kind !== 'send' || (page && item.page !== page)) continue;
+      if (item.kind !== 'send' || (page && item.page !== page) || (lonely && item.page)) continue;
       const host = new URL(item.url, 'http://x').host;
       const row = hosts.get(host) ?? { host, names: new Set(), requests: new Set() };
       for (const h of hits) {
@@ -185,7 +179,7 @@ export class Flows {
 
   // From the request back to the call that first put the payload together, as far as each step was given what the one before it made.
   async #packed(item) {
-    const upload = await this.#upload(item);
+    const upload = await uploadOf(this.#session, item);
     if (!upload) return undefined;
     const wanted = new Set([spelled(upload), plainBase64(spelled(upload))]);
     for (const { text } of leaves(textOf(upload) ?? '')) {

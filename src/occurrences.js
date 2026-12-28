@@ -1,0 +1,126 @@
+// Every place of a recording that holds a text: code, readings, requests, messages, cookies and WASM calls.
+import { fieldsOf } from './sent.js';
+import { textOf } from './unwrap.js';
+
+export const GROUPS = ['code', 'readings', 'requests', 'messages', 'cookies', 'wasm_calls'];
+const GROUP_OF = { take: 'readings', send: 'requests', message: 'messages', store: 'cookies', wasm: 'wasm_calls' };
+const PLACES = 3; // Shown of each script
+
+const isBytes = (value) => Buffer.isBuffer(value) || value instanceof Uint8Array;
+
+// How one recorded value, of any kind, holds it.
+function inAny(wanted, value) {
+  if (value === undefined || value === null) return undefined;
+  if (!isBytes(value)) return wanted.inValue(String(value));
+  const text = textOf(value);
+  if (text !== undefined) return wanted.inValue(text);
+  const [place] = wanted.placesInBytes(value).places;
+  return place && { how: 'inside bytes', whole: false, near: place.near };
+}
+const found = (where, hit) => (hit ? [{ where, ...hit }] : []);
+
+function inReading(wanted, item, raw) {
+  const args = raw?.args ?? [];
+  return [
+    ...found('name', wanted.inValue(item.name)),
+    ...found('value', inAny(wanted, raw?.value)),
+    ...args.flatMap((value, n) => found(`argument ${n + 1}`, inAny(wanted, value))),
+  ];
+}
+
+// Of a wrapped value only the innermost layer counts, not every wrapper around it.
+function innermost(hits) {
+  return hits.filter((h) => !hits.some((other) => other !== h && other.field.startsWith(h.field) && h.opened));
+}
+function inFields(wanted, fields) {
+  const hits = fields.flatMap(({ at, text, opened }) => {
+    const hit = wanted.inValue(text);
+    return hit ? [{ where: 'sent', field: at, opened, ...hit }] : [];
+  });
+  return innermost(hits).map(({ opened, ...h }) => h);
+}
+function inHeaders(wanted, where, list = []) {
+  return list.flatMap(([field, value]) => {
+    const hit = wanted.inValue(value) ?? wanted.inValue(field);
+    return hit ? [{ where, field, ...hit }] : [];
+  });
+}
+
+async function inRequest(wanted, item, session) {
+  const kept = session.bodies.get(item.id);
+  const fields = inFields(wanted, await fieldsOf(session, item));
+  const inPlain = (where, value) => found(where, inAny(wanted, value));
+  const answered = (kept?.messages ?? []).filter((m) => !m.sent).flatMap((m) => inPlain('message received', m.bytes));
+  const later = { late: true }; // Known to the page only when the answer had come.
+  return [
+    ...(fields.some((f) => /^(address|path)/.test(f.field)) ? [] : found('address', wanted.inValue(item.url))),
+    ...fields,
+    // A name of a field, or a body that is no text.
+    ...(fields.some((f) => /^(body|message)/.test(f.field)) ? [] : inPlain('body', kept?.upload)),
+    ...inHeaders(wanted, 'request header', item.sentHeaders),
+    ...inHeaders(wanted, 'answer header', item.headers).map((h) => ({ ...h, ...later })),
+    ...[...inPlain('answer', kept?.body), ...answered].map((h) => ({ ...h, ...later })),
+  ];
+}
+
+function inCall(wanted, item) {
+  const { memory } = item;
+  const held = memory && (memory.text ?? Buffer.from(memory.hex, 'hex'));
+  const plain = (value) => value?.replace(/^(-?\d+)n$/, '$1');
+  return [
+    ...found('name', wanted.inValue(item.name)),
+    ...(item.args ?? []).flatMap((value, n) => found(`argument ${n + 1}`, wanted.inValue(plain(value)))),
+    ...found('result', item.value === undefined ? undefined : wanted.inValue(plain(item.value))),
+    ...found('memory', inAny(wanted, held)),
+  ];
+}
+
+async function inItem(wanted, item, session) {
+  const raw = session.raws.get(item.id);
+  if (item.kind === 'take') return inReading(wanted, item, raw);
+  if (item.kind === 'send') return inRequest(wanted, item, session);
+  if (item.kind === 'wasm') return inCall(wanted, item);
+  if (item.kind === 'message') return found('value', inAny(wanted, raw?.value ?? item.value));
+  return [...found('name', wanted.inValue(item.name)), ...found('value', inAny(wanted, raw?.value))];
+}
+
+// The same text runs in many frames, and is only looked through once.
+function* inScripts(wanted, scripts, allowed) {
+  const seen = new Map();
+  for (const script of scripts) {
+    if (!allowed(script) || !script.source) continue;
+    const { source } = script;
+    const key = typeof source === 'string' ? source : source.toString('latin1');
+    const known = seen.get(key);
+    if (known) {
+      known.copies++;
+      continue;
+    }
+    const isText = typeof source === 'string';
+    const hit = isText ? wanted.placesIn(source, PLACES) : wanted.placesInBytes(source, PLACES);
+    const one = { group: 'code', at: script.at, script, copies: 0, ...hit };
+    seen.set(key, one);
+    if (hit.count) yield one;
+  }
+}
+
+// `page` and `groups` leave out the rest. Requests the browser made for itself never count.
+export async function occurrences(session, wanted, { page, groups = GROUPS } = {}) {
+  const allowed = (x) => page === undefined || x.page === page;
+  const out = groups.includes('code') ? [...inScripts(wanted, session.scripts, allowed)] : [];
+  for (const item of session.items) {
+    const group = GROUP_OF[item.kind];
+    if (!group || !groups.includes(group) || item.own || !allowed(item)) continue;
+    const hits = await inItem(wanted, item, session);
+    if (!hits.length) continue;
+    // What an answer holds was not there before it had come.
+    const at = hits.every((h) => h.late) ? item.at + (item.took ?? 0) : item.at;
+    out.push({
+      group,
+      at,
+      item,
+      hits: hits.map(({ late, ...h }) => ({ ...h, ...(late && { came: item.at + (item.took ?? 0) }) })),
+    });
+  }
+  return out;
+}

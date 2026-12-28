@@ -67,8 +67,26 @@ test('a reading is found in the address, in a body and as a digest', async () =>
   assert.deepEqual(names(await flows.of(to)), [
     'HTMLCanvasElement.toDataURL > body img: as MD5', 'Navigator.hardwareConcurrency > body hardwareConcurrency: as it is', 'Navigator.userAgent > body ua: as it is', 'Screen.width > address res: inside a longer text',
   ]);
-  assert.deepEqual((await flows.of(agent)).into, [{ to, field: 'body ua', how: 'as it is' }]);
+  assert.deepEqual((await flows.of(agent)).into, [{ to, field: 'body ua', how: 'as it is', sure: true }]);
   assert.deepEqual((await flows.left('P'))[0].names.length, 4);
+});
+
+test('a value read again went to the same places, but not to those before it was read', async () => {
+  const p = new Page();
+  p.read('Navigator.userAgent', 'Something Long');
+  const [early, again] = [p.send('https://t.test/early?a=Something+Long'), p.read('Navigator.userAgent', 'Something Long')];
+  const late = p.send('https://t.test/late?a=Something+Long');
+  const found = await new Flows(p).of(again);
+  assert.deepEqual(found.into.map(i => i.to), [late], `not ${early}`);
+});
+
+test('a short value is only probably the same one', async () => {
+  const p = new Page();
+  p.read('Screen.width', 1920);
+  p.read('Navigator.userAgent', 'Something Long');
+  const { holds, total } = await new Flows(p).of(p.send('https://t.test/?w=1920&a=Something+Long'));
+  assert.deepEqual(holds.map(h => [h.name, h.sure]), [['Screen.width', false], ['Navigator.userAgent', true]]);
+  assert.equal(total.holds, 2);
 });
 
 test('the address of the page itself is not a finding', async () => {
@@ -145,7 +163,7 @@ test('two visits are compared by names, and the last one is remembered', () => {
 test('rules match what they name, on the site they name', () => {
   const { watch, stop } = parseRules('{"watch":[{"on":"take","what":"canvas","site":"a.test"},{"on":"nothing","what":""},7],"stop":["Navigator.userAgent",5]}');
   assert.equal(watch.length, 1);
-  assert.deepEqual(stop, ['Navigator.userAgent']);
+  assert.deepEqual(stop.map((s) => s.name), ['Navigator.userAgent']);
   const item = { kind: 'take', name: 'HTMLCanvasElement.toDataURL' };
   assert.ok(matches(watch[0], item, 'https://a.test/x'));
   assert.ok(!matches(watch[0], item, 'https://b.test/x'));
