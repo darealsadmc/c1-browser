@@ -35,6 +35,8 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   `-type:font`, `/regular expression/`. All terms must fit.
 - The strip under the tabs is the whole visit. Dragging picks a range. A click goes to a moment: every view then shows what had happened by
   then, and the trace shows the rest paler. `,` and `.` go one event back and on, among those that pass the filter.
+- A page that stops is shown with its variables. They open like in DevTools, without running the page's code. F8 goes on, F10 goes to the
+  next recorded call. `Replay to here` on an API call opens a window that stands at that call, see [STEPPING.md](STEPPING.md).
 - Keys: `/` filter, up and down or `j` and `k` rows, `Esc` close, `1` to `7` views.
 - Requests copy as cURL or `fetch` with their cookies, bytes are shown as a hex dump.
 - Code without an address is named like in DevTools, `VM70:2:5`. Scripts Brave itself runs in a page are left out; `world:` shows them.

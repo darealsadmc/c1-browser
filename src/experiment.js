@@ -1,10 +1,7 @@
 // "If the page had read something else here, then this would follow." Runs a recorded page again offline with one answer changed, next to a
 // run with nothing changed, and says whether what was expected came true. The expectation is stated first, so it cannot be fitted to what
 // happened. Both runs live in a store of their own that is removed afterwards: what a page packs for a changed answer is not kept.
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { ANSWER } from './answers.js';
+import { ANSWER, plainName } from './answers.js';
 import { capture } from './capture.js';
 import { fields } from './diff.js';
 import { tapeOf } from './replay.js';
@@ -15,11 +12,6 @@ import { fromPage } from './untrusted.js';
 export const EXPECT = ['changes', 'same', 'contains', 'lacks'];
 const SHOWN = 30;
 
-const plainName = (api) =>
-  api
-    .toLowerCase()
-    .replace('.get ', '.')
-    .replace(/^window\./, '');
 const isText = (kind) => kind === ANSWER.latin1 || kind === ANSWER.utf16;
 const isNumber = (kind) => kind === ANSWER.number || kind === ANSWER.integer;
 
@@ -115,8 +107,7 @@ export async function experiment(store, id, { api, value, ...expected }, { step 
     );
   const { tape, ...what } = changeTape(store.get(config.tape), { api, value });
 
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-test-run-'));
-  const room = new Store(dir);
+  const room = Store.temporary();
   try {
     const same = store.copyInstance(id, room);
     const other = store.copyInstance(id, room);
@@ -157,7 +148,6 @@ export async function experiment(store, id, { api, value, ...expected }, { step 
       note: 'Offline: no server saw any of this. The test shows what follows from this one answer in this one recording.',
     };
   } finally {
-    room.close();
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    room.remove();
   }
 }

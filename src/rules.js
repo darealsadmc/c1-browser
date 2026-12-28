@@ -15,7 +15,7 @@ export function stopRule(rule) {
   if (typeof rule === 'string') return stopRule({ name: rule });
   if (typeof rule?.name !== 'string') return null;
   const text = key => String(rule[key] ?? '').trim().slice(0, 500);
-  return { name: rule.name, site: text('site').replace(/^\w+:\/\//, '').replace(/[:/].*$/, ''), script: text('script'), function: text('function'), skip: Math.min(1e9, Math.max(0, Math.floor(Number(rule.skip)) || 0)) };
+  return { name: rule.name, site: text('site').replace(/^\w+:\/\//, '').replace(/[:/].*$/, ''), script: text('script'), function: text('function'), ...(Number.isInteger(rule.tape) && Number.isInteger(rule.call) && { tape: rule.tape, call: rule.call }), skip: Math.min(1e9, Math.max(0, Math.floor(Number(rule.skip)) || 0)) };
 }
 
 const hostOf = url => (URL.canParse(url) ? new URL(url).host : '');

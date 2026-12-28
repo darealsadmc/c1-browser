@@ -14,6 +14,7 @@ import { Wire } from './wire.js';
 const MOVE_TIME = 5000; // Between a script asking for a new document and the network hearing of it, in milliseconds.
 const BODY_ROOM = 200 << 20;
 const RAW_ROOM = 60 << 20;
+const LOOKS = 500; // Answers about variables that are kept
 const TYPES = {
   document: 'page', iframe: 'page', frame: 'page', script: 'script', worker: 'script', sharedworker: 'script', serviceworker: 'script',
   style: 'style', image: 'image', font: 'font', audio: 'media', video: 'media', empty: 'data',
@@ -57,6 +58,7 @@ export class Session {
   #tops = new Map();
   #processPages = new Map();
   #workerPages = new Map();
+  looked = new Map(); // What was in variables somebody opened, by the number of the question
   #doubts = [];
   #clock = null;
   #bodySize = 0;
@@ -279,6 +281,11 @@ export class Session {
     if (i.kind === 'request') { this.#request(i); return; }
     if (i.kind === 'peer') { this.#peer(i); return; }
     if (i.kind === 'pause') { this.#pause(i); return; }
+    if (i.kind === 'looked') {
+      this.looked.set(i.id, i.answer);
+      if (this.looked.size > LOOKS) this.looked.delete(this.looked.keys().next().value);
+      return;
+    }
     const { frame, time } = i;
     if (i.by === 'server') {
       const r = this.#byRequest.get(i.request);
@@ -317,7 +324,7 @@ export class Session {
     }
     const stack = i.stack.map(named);
     this.#pauses.set(i.key, this.#add({
-      kind: 'pause', at: this.#at(i.time), page: this.#pageOf(i.frame, i.mark[0]) ?? this.#workerPages.get(i.worker), pid: i.mark[0], name: i.name, vars: i.vars, stack, who: stack[0], why: this.#whyAsked(i, stack),
+      kind: 'pause', at: this.#at(i.time), page: this.#pageOf(i.frame, i.mark[0]) ?? this.#workerPages.get(i.worker), pid: i.mark[0], name: i.name, vars: i.vars, place: i.place, before: i.before, stack, who: stack[0], why: this.#whyAsked(i, stack),
     }));
   }
   // A page process ended although nobody asked it to. What it did last is where to look.

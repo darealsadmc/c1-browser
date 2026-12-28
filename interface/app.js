@@ -26,6 +26,9 @@ const visits = new Visits(localStorage);
 let opened = null; // The names of the files that are shown instead of this browser's session.
 let trouble = '';
 let seen = null; // The moment the trace was last scrolled to
+const met = new Set(); // Stops that were shown already
+let stepping = null; // The process that was told to go on to its next call
+let looks = Math.floor(Math.random() * 2 ** 30); // An agent may ask at the same time, so the numbers begin anywhere
 let removing = false;
 let checked = false; // Whether Claude is connected; that takes a second, so only when somebody looks.
 
@@ -88,6 +91,23 @@ const app = {
   },
   siteNow: () => current()?.url ?? '',
   goOn: pid => request(`continue/${pid}`),
+  // A second window with this visit run again up to this call. The browser starts the harness for it.
+  async replayTo(id) {
+    const { mark } = await ask({ ask: 'mark', id });
+    return request(`replay/${mark.join(':')}`);
+  },
+  canReplay: item => !opened && !!status && 'replay' in status && item.kind === 'take' && !item.world,
+  // To the next recorded call of the same thread. The view goes along.
+  stepOn(pid) {
+    stepping = pid;
+    return request(`next/${pid}`);
+  },
+  // `path` begins with the number of the function, then the variable and what is inside it.
+  async look(pid, path) {
+    const id = ++looks;
+    await request(`look/${encodeURIComponent(JSON.stringify({ pid, id, path }))}`);
+    return ask({ ask: 'looked', id });
+  },
   forgetVisits() {
     visits.forget();
     app.change = null;
@@ -257,13 +277,23 @@ async function findScripts(page, count) {
   later(0);
 }
 
+const standing = () => items.filter(i => i?.kind === 'pause' && !i.over);
 function drawStops() {
   const crashed = items.filter(i => i?.kind === 'crash' && !i.over && !app.state.dismissed.includes(i.id));
-  const now = items.filter(i => i?.kind === 'pause' && !i.over);
+  const now = standing();
+  const next = now.findLast(i => i.pid === stepping);
+  // A page that comes to a stop is shown, unless somebody is looking at something else.
+  const fresh = now.findLast(i => !met.has(i.id));
+  for (const i of now) met.add(i.id);
+  if (next || (fresh && !app.state.chosen)) {
+    stepping = null;
+    choose((next ?? fresh).id);
+  }
   $('stopped').hidden = !now.length && !crashed.length;
   morphChildren($('stopped'), el('div', {}, ...now.slice(-3).map(i => el('div', { class: 'bar' },
     el('button', { type: 'button', class: 'cut', onclick: () => choose(i.id) }, el('b', {}, `${host(app.siteOf(i))} paused`), ` at ${i.name}`),
-    el('button', { type: 'button', class: 'plain', onclick: () => app.goOn(i.pid) }, 'Resume'))), ...crashed.slice(-2).map(i => el('div', { class: 'bar' },
+    el('button', { type: 'button', class: 'plain', onclick: () => app.goOn(i.pid), title: 'F8' }, 'Resume'),
+    el('button', { type: 'button', class: 'plain', onclick: () => app.stepOn(i.pid), title: 'F10. Runs to the next recorded API call of this thread' }, 'Next call'))), ...crashed.slice(-2).map(i => el('div', { class: 'bar' },
     el('button', { type: 'button', class: 'cut', onclick: () => choose(i.id) }, el('b', { class: 'bad' }, `${host(app.siteOf(i))}${i.part ? ' (subframe)' : ''} ${i.name}`), i.because && ` ${i.because}`),
     el('button', { type: 'button', class: 'plain', onclick: () => app.set({ dismissed: [...app.state.dismissed, i.id] }) }, 'Dismiss')))));
 }
@@ -470,7 +500,9 @@ onkeydown = e => {
   }
   if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName)) return;
   const way = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[e.key];
+  const stands = /^F(8|10)$/.test(e.key) && standing().at(-1);
   if (way) step(way);
+  else if (stands) app[e.key === 'F8' ? 'goOn' : 'stepOn'](stands.pid);
   else if (e.key === '.' || e.key === ',') stepEvent(e.key === '.' ? 1 : -1);
   else if (e.key === '/') $('find').focus();
   else if (TABS[e.key - 1]) app.open(TABS[e.key - 1]);

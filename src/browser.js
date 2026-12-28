@@ -49,9 +49,11 @@ export function launchQuiet(url, { record, folder, profile, shields = true, args
 // `person`: somebody uses this browser by hand. Chromium sets navigator.webdriver when it is asked for any free debugging port, because
 // ChromeDriver does that; with a port that is named it does not. A browser that code drives keeps saying that it is automated.
 // `program` is another browser than ours or the installed one; it gets no switches that only C1 knows.
+// `files` are put into the profile before it starts.
 // `record` names a file for the C++ recorder; `recording` in the result says whether this browser really writes it.
-export async function launch({ headless = false, args = [], shields = false, record, person = false, program } = {}) {
+export async function launch({ headless = false, args = [], shields = false, record, person = false, program, files = {} } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-profile-'));
+  for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), text);
   if (!shields) {
     // Shields blocks requests and randomises fingerprint surfaces per profile, which corrupts captures and diffs.
     fs.mkdirSync(path.join(dir, 'Default'));
@@ -92,7 +94,7 @@ export async function launch({ headless = false, args = [], shields = false, rec
     // The file appears with the first page process, which is already there by now.
     for (let i = 0; record && i < 20 && !fs.existsSync(record); i++) await sleep(50);
     return {
-      cdp, product, recording: !!record && fs.existsSync(record),
+      cdp, product, profile: dir, recording: !!record && fs.existsSync(record),
       async close() {
         await cdp.send('Browser.close').catch(() => {});
         if (await Promise.race([exited.then(() => false), sleep(5000).then(() => true)])) { proc.kill(); await exited; }

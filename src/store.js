@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 const SCHEMA = `
@@ -107,4 +108,11 @@ export class Store {
     return hits;
   }
   close() { this.db.close(); }
+
+  // For what is only needed for a while. `remove` takes the whole folder away.
+  static temporary() { return new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'c1-store-'))); }
+  remove() {
+    this.close();
+    fs.rmSync(this.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
 }

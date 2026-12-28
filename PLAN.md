@@ -105,7 +105,9 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [ ] Repeatable canvas, WebGL and audio | M3 | 4 | C++ | Replay returns the recorded readbacks
 - [ ] Fast-forward replay | M3 | 2 | C++ | Waits are skipped with every clock kept consistent
 - [ ] What-if replay | M3 | 4 | C++, JavaScript | Change one value in a recording and see which outputs change
-- [ ] Checkpoints | M3 | 4 | C++ | Makes stepping backward fast
+- [ ] Checkpoints | M3 | 4 | C++ | Makes stepping backward fast. Snapshots of a page process are not possible on Windows, so going back runs the page again; a second replay kept ready costs a whole browser and is only worth it for pages that take long
+- [ ] Replay to here | M3 | 2 | C++, JavaScript | A button on every recorded call in the C1 page: a window opens with the page run again and standing at that call
+- [ ] Look into variables | M3 | 3 | C++, JavaScript | While a page stands still, its variables open like in DevTools, without running the page's code; agents can too
 - [ ] Breakpoint in the past | M3 | 4 | C++ | Reruns to an earlier point and stops there
 - [x] Stop where it happens | M5 | 4 | C++ | A page stands still the moment it used a chosen API, with the variables of the running functions and a Continue button. No debugger is involved; only the clock goes on. It goes on by itself when nobody is looking
 - [x] Stop only when | M5 | 2 | C++, JavaScript | Conditions for a stop: a certain site, script or function, and how many uses to skip

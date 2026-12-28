@@ -13,6 +13,7 @@ answer
 answers
 answers_came
 api
+apis
 argument
 arguments
 at_least
@@ -72,6 +73,7 @@ gone
 group
 handed_back
 height
+hex
 hidden_text
 hits
 holds
@@ -124,6 +126,7 @@ offset
 only_in_a
 only_in_b
 only_named_in
+opens
 other_values
 outline
 packed
@@ -163,6 +166,7 @@ running
 runs
 same
 same_code_elsewhere
+scope
 script
 scripts
 seconds

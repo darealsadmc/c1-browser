@@ -62,6 +62,12 @@ const answers = {
     const digest = bytes && globalThis.crypto?.subtle && new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
     return { url, kind, line, column, at, maker, page, size: source?.length, sha256: digest && hex(digest), ...(text ? { text: source.slice(0, SHOWN), cut: source.length > SHOWN } : bytes && { hex: hex(bytes.subarray(0, DUMPED)) }) };
   },
+  mark: ({ id }) => ({ mark: session.raws.get(id)?.mark }),
+  // The browser writes the answer into the recording, so it comes a moment after the question.
+  async looked({ id }) {
+    for (let tries = 0; tries < 50 && !session.looked.has(id); tries++) await new Promise(r => { setTimeout(r, 60); });
+    return session.looked.get(id) ?? { error: 'no answer; the page goes on' };
+  },
   code: ({ frame }) => session.code(frame),
   flows: ({ id }) => session.flows(id),
   left: ({ page }) => session.left(page),

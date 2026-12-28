@@ -21,6 +21,13 @@ export const ANSWER = {
 const NAMES = Object.fromEntries(Object.entries(ANSWER).map(([name, n]) => [n, name]));
 const hasText = (kind) => kind >= ANSWER.latin1 && kind <= ANSWER.json;
 
+// The same API is written in several ways: by events, by the tape and by people.
+export const plainName = (api) =>
+  api
+    .toLowerCase()
+    .replace('.get ', '.')
+    .replace(/^window\./, '');
+
 // What a text answer means. Bytes stay bytes.
 export const textOf = (kind, bytes) =>
   kind === ANSWER.latin1 ? bytes.toString('latin1') : kind === ANSWER.bytes ? bytes : bytes.toString('utf16le');

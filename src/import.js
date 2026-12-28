@@ -104,7 +104,7 @@ export function importRecording(store, files, { label = 'recorded', url, config 
   }
   for (const { item, ...rest } of channels.values()) events.push({ ...rest, ...item });
   for (const i of items) {
-    if (['request', 'peer', 'pause'].includes(i.kind)) continue;
+    if (['request', 'peer', 'pause', 'looked'].includes(i.kind)) continue;
     const { frame, time } = i;
     if (i.by === 'server') { const r = byRequest.get(`${i.request}`); const { stack, deeper, ...rest } = i; delete rest.time; events.push({ at: wall(time), ...rest, page: r?.page, request: r?.request, why: [] }); continue; }
     events.push({ at: wall(time), page: pageOf(frame, i.mark[0]), ...engine.told(i) });

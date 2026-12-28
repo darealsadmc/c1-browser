@@ -81,10 +81,10 @@ test('a page stops where somebody asked, shows its variables, and goes on', { sk
   const during = site('steps.join()');
   await c1("document.querySelector('#stopped button').click()");
   const detail = await until('the variables', () => c1(textOf('detail')), s => /Scope/.test(s));
-  assert.match(detail, /secret\s+"word"/);
-  assert.match(detail, /local\s+"kept word"/);
+  assert.match(detail, /secret: "word"/);
+  assert.match(detail, /local: "kept word"/);
   assert.match(detail, /look/);
-  await c1("[...document.querySelectorAll('#stopped button')].at(-1).click()");
+  await c1("document.querySelector('#stopped [title=F8]').click()");
   await until('the page to go on', () => site('steps.join()'), s => s === 'before,after');
   assert.ok(['before', 'before,after'].includes(await during));
   await until('the banner to go away', () => c1("document.getElementById('stopped').hidden"), x => x === true);
@@ -154,7 +154,7 @@ function wanted(){for(let i=0;i<3;i++){navigator.maxTouchPoints;used=i}}`] };
     await new Promise(r => setTimeout(r, 500)); // The browser answers before the page's own process has the new rules.
   };
   const stopped = () => c1("!document.getElementById('stopped').hidden");
-  const go = () => c1("[...document.querySelectorAll('#stopped button')].at(-1).click()");
+  const go = () => c1("document.querySelector('#stopped [title=F8]').click()");
 
   await rule({ site: 'another.test' });
   await visited('wanted()');

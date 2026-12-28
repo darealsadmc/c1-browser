@@ -12,17 +12,18 @@ const J = JSON.stringify;
 
 // Records one page load as an instance. With `replay`, every request is answered from that instance instead of the network, and in our own
 // browser every answer an API gave as well (replay.js). How well that went is in the settings of the new instance, under `replay`.
+// `steer(run)` takes the browser over: the page is only recorded until its promise ends, and nothing is worked out from that afterwards.
 export async function capture(store, url, opts = {}) {
-  const { label = '', idle = 1500, timeout = 30000, manual = false, headless = false, args = [], shields = false, replay, functions = false } = opts;
+  const { label = '', idle = 1500, timeout = 30000, manual = false, headless = false, args = [], shields = false, replay, functions = false, files, steer } = opts;
   const dir = fs.mkdtempSync(path.join(store.dir, 'engine-')), record = path.join(dir, 'engine.c1rec');
   try {
-    return await captureIn(record, store, url, { label, idle, timeout, manual, headless, args, shields, replay, functions });
+    return await captureIn(record, store, url, { label, idle, timeout, manual, headless, args, shields, replay, functions, files, steer });
   } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 }
-async function captureIn(record, store, url, { label, idle, timeout, manual, headless, args, shields, replay, functions }) {
+async function captureIn(record, store, url, { label, idle, timeout, manual, headless, args, shields, replay, functions, files, steer }) {
   const source = replay && tapeOf(store, replay), tape = source?.tape && path.join(path.dirname(record), 'tape.c1rec');
   if (tape) fs.writeFileSync(tape, store.get(source.tape));
-  const browser = await launch({ headless, shields, record, args: [...replay ? replaySwitches(tape, source?.exact) : [], ...args] });
+  const browser = await launch({ headless, shields, record, files, args: [...replay ? replaySwitches(tape, source?.exact) : [], ...args] });
   const { cdp } = browser;
   const instance = store.insert('instances', { label, url, started: new Date().toISOString(), browser: browser.product, config: J({ args, shields, replayOf: replay?.id }) });
   const gap = (what, detail) => store.insert('gaps', { instance, what, detail: String(detail) });
@@ -90,8 +91,14 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
     const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
     const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
     await setup(sessionId, 'page');
+    // From the first moment, because the page can stand still before it has loaded.
+    const steered = steer?.({ cdp, record, profile: browser.profile, closed: cdp.closed });
     const nav = await cdp.send('Page.navigate', { url }, sessionId);
     if (nav.errorText) gap('navigate', nav.errorText);
+    if (steer) {
+      await Promise.race([steered, cdp.closed]);
+      return instance;
+    }
     if (manual) await cdp.closed;
     else {
       const end = Date.now() + timeout;

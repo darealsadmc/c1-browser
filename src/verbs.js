@@ -14,6 +14,7 @@ import { events, overview, pageOf, scripts, sensors, source, value, why } from '
 import { recordingVerbs } from './recording-verbs.js';
 import { profileOf } from './running.js';
 import { Secrets } from './secrets.js';
+import { stepVerbs } from './step-verbs.js';
 import { startVerbs } from './start-verbs.js';
 import { fromPage, render } from './untrusted.js';
 
@@ -83,6 +84,7 @@ export function harness(store, { mask = false, typed = false } = {}) {
   // An event of a saved session needs no more than its number.
   const eventIn = (fromStore, fromRecording) => ({ recording, ...o }) => recording === undefined ? fromStore(o) : fromRecording(open(recording), o);
 
+  const steps = stepVerbs(store, { str, int, flag, alone, open });
   const verbs = {
     ...startVerbs(store, { str, int, open }),
     capture: {
@@ -216,6 +218,7 @@ export function harness(store, { mask = false, typed = false } = {}) {
     },
     ...noteVerbs(store, { str, int, flag, open, byModel: typed, alone, row, sessionOf: id => store.instance(id) }),
     ...workVerbs({ str, int, flag, open, store, typed, sessionOf: id => store.instance(id) }),
+    ...steps.verbs,
   };
   const secrets = new Secrets();
   // `step(done, total, words)` is told how far a long task is.
@@ -229,7 +232,8 @@ export function harness(store, { mask = false, typed = false } = {}) {
     return mask && !CODE.has(name) ? secrets.hide(result) : result;
   };
   const step = (name, { text, code, ...input } = {}) => browser.step(name, J(input).slice(1, 160));
-  return { verbs, call, step };
+  // `close` ends what a verb left open.
+  return { verbs, call, step, close: steps.end };
 }
 
 function check({ props, need = [] }, input) {

@@ -70,20 +70,40 @@ function orders(item, app) {
       const here = { site: host(app.siteOf(item)), script: item.who?.url?.split('?')[0] };
       if (!on && here.site) buttons.push([false, 'Break here only', { watch, stop: [...others, ...names.map(name => stopRule({ name, ...here }))] }]);
     }
+    if (app.canReplay?.(item)) buttons.push([undefined, 'Replay to here', () => app.replayTo(item.id)]);
     if (subject(item) && item.kind in ON) {
       const rule = { on: item.kind, what: subject(item), site: host(app.siteOf(item)) };
       const on = watch.some(r => inWords(r) === inWords(rule));
       buttons.push([on, on ? 'Unwatch' : 'Watch', { stop, watch: on ? watch.filter(r => inWords(r) !== inWords(rule)) : [...watch, rule] }]);
     }
-    box.replaceChildren(...buttons.map(([on, text, next]) => el('button', { class: 'plain', type: 'button', 'aria-pressed': String(on), onclick: () => { app.setRules(next); draw(); } }, text)));
+    box.replaceChildren(...buttons.map(([on, text, next]) => el('button', { class: 'plain', type: 'button', 'aria-pressed': on === undefined ? undefined : String(on), onclick: () => { typeof next === 'function' ? next() : app.setRules(next); draw(); } }, text)));
   };
   draw();
   return box;
 }
 
 // The variables of the functions that were running when the page was stopped.
-const variables = item => section('Scope', ...(item.vars.length ? item.vars : [{ fn: '', vars: [] }]).map((f, n) => el('details', { open: n === 0 }, el('summary', {}, f.fn || '(anonymous)'),
-  f.vars.length ? el('dl', {}, ...f.vars.flatMap(([scope, name, value]) => [el('dt', { title: scope }, name), el('dd', {}, value)])) : el('p', { class: 'soft' }, 'none (optimised out or empty)'))));
+const variables = (item, app) => section('Scope', ...(item.vars.length ? item.vars : [{ fn: '', vars: [] }]).map((f, n) => el('details', { open: n === 0 }, el('summary', {}, f.fn || '(anonymous)'),
+  f.vars.length ? el('div', { class: 'tree' }, ...f.vars.map(([scope, name, value, opens]) => branch(item, app, [n, name], { name, value, scope, opens }))) : el('p', { class: 'soft' }, 'none (optimised out or empty)'))));
+// One variable or property. What is in it is asked for when it is opened, as long as the page stands still.
+function branch(item, app, path, { name, value, scope, opens }) {
+  const row = [el('span', { class: 'soft', title: scope }, name), ': ', value];
+  if (!opens || item.over) return el('div', { class: 'leaf' }, ...row);
+  const inside = el('div', { class: 'tree' });
+  const node = el('details', { class: 'branch' }, el('summary', {}, ...row), inside);
+  node.addEventListener('toggle', async () => {
+    if (!node.open || inside.childElementCount) return;
+    const { properties = [], more, hex, error } = await app.look(item.pid, path).catch(e => ({ error: e.message }));
+    inside.replaceChildren(...[
+      error && el('p', { class: 'bad' }, error),
+      ...properties.map(([key, text, deeper]) => branch(item, app, [...path, key], { name: key, value: text, opens: deeper })),
+      hex && el('pre', { class: 'code' }, dump(hex)),
+      more > 0 && el('p', { class: 'soft' }, `${count(more)} more`),
+      !error && !hex && !properties.length && el('p', { class: 'soft' }, 'empty'),
+    ].filter(Boolean));
+  });
+  return node;
+}
 
 // Not what ended it, only the last thing that was recorded.
 const lastDeed = (last, choose) => (last ? section('Last event', el('ol', { class: 'chain plainlist' }, el('li', {}, el('button', { type: 'button', onclick: () => choose(last.id) }, say(last), el('span', { class: 'soft' }, ` ${clock(last.at)}`)))), el('p', { class: 'soft' }, 'This can be the reason or only the moment.')) : []);
@@ -194,7 +214,7 @@ export function detail(box, item, { app, ask, choose, item: byId, close }) {
     copies,
     pairs(facts(item, app.start)),
     orders(item, app),
-    ...(item.kind === 'pause' ? [!item.over && el('button', { class: 'plain', type: 'button', onclick: e => { app.goOn(item.pid); e.target.remove(); } }, 'Resume'), ...variables(item)].filter(Boolean) : []),
+    ...(item.kind === 'pause' ? [!item.over && el('button', { class: 'plain', type: 'button', onclick: e => { app.goOn(item.pid); e.target.remove(); } }, 'Resume'), ...variables(item, app)].filter(Boolean) : []),
     went, chain, code, rest,
   );
   box.scrollTop = 0;

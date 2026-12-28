@@ -3,7 +3,7 @@ import { harness } from './verbs.js';
 
 // Every verb is a function: positional arguments first, then an optional object for the rest, e.g. capture(url, 3, { label: 'a' }).
 export function startRepl(store, { input = process.stdin, output = process.stdout, terminal } = {}) {
-  const { verbs, call } = harness(store);
+  const { verbs, call, close } = harness(store);
   output.write('C1 harness. help() lists the verbs; .exit leaves.\n');
   const r = repl.start({ prompt: 'c1> ', input, output, terminal });
   for (const [name, v] of Object.entries(verbs)) r.context[name] = (...given) => {
@@ -15,5 +15,5 @@ export function startRepl(store, { input = process.stdin, output = process.stdou
   // Await results so verbs print their value instead of a pending promise.
   const evaluate = r.eval;
   r.eval = (code, ctx, file, done) => evaluate.call(r, code, ctx, file, (e, v) => e ? done(e) : Promise.resolve(v).then(x => done(null, x), done));
-  return new Promise(ok => r.on('exit', ok));
+  return new Promise(ok => r.on('exit', () => close().then(ok)));
 }

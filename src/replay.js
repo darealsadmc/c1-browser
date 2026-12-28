@@ -26,7 +26,9 @@ export function* pieces(files) {
 export function keepTape(store, realms, threads = []) {
   if (!realms.length) return {};
   const order = threads.length ? { order: store.put(Buffer.from(JSON.stringify(threads))) } : {};
-  return { tape: store.put(makeTapes(realms)), exact: realms.every((r) => !!r.exact), ...order };
+  // Which page each tape belongs to, as records name it: so an event leads to its place in the tape.
+  const pages = realms.map((r) => [r.process, r.stream, r.realm]);
+  return { tape: store.put(makeTapes(realms)), exact: realms.every((r) => !!r.exact), realms: pages, ...order };
 }
 export function readRun(files) {
   const order = new OrderBook();

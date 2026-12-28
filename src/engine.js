@@ -102,7 +102,8 @@ export class EngineItems {
       out.set(`${at}:answer:${f.edge}`, { ...q, how: f.result ? 'was answered' : 'was refused', count: 1, time: r.time / 1e6, mark: [r.process, r.stream, r.sequence], raw: { ...q.raw, value: f.value, kind: f.valueKind }, ...(q.group !== 'Storage' && { value: show(f.value, f.valueKind) }) });
       return;
     }
-    if (!['CookieWrite', 'ApiCall', 'ScriptCompiled', 'MessageSend', 'MessageReceive', 'RequestStart', 'PeerData', 'Run', 'Pause', 'WasmCall'].includes(r.kind)) return;
+    if (!['CookieWrite', 'ApiCall', 'ScriptCompiled', 'MessageSend', 'MessageReceive', 'RequestStart', 'PeerData', 'Run', 'Pause', 'WasmCall', 'Looked'].includes(r.kind)) return;
+    if (r.kind === 'Looked') { out.set(`looked:${at}:${f.task}`, { kind: 'looked', id: f.task, mark: [r.process, r.stream, r.sequence], answer: JSON.parse(f.value) }); return; }
     // Code put into the page by a separate world still belongs to that world, and so does what it makes.
     const maker = f.parentRealm && this.#realms.get(`${at}:${f.parentRealm}`), outside = maker ? `${worldName(maker)}, inside the page` : f.native ? 'the browser or an extension, running as the page' : this.#outside.get(`${at}:${f.stack?.[0]?.script}`);
     const stack = this.#named(at, f.stack), realm = this.#realms.get(`${at}:${r.realm}`) ?? {};
@@ -117,7 +118,8 @@ export class EngineItems {
     if (r.kind === 'Pause') {
       if (f.type === 2) { out.set(`go on:${at}:${f.task}`, { kind: 'pause', over: true, key: `${at}:${f.task}`, mark: where.mark }); return; }
       const vars = JSON.parse(f.locals.toString('utf8'));
-      out.set(`pause:${at}:${f.task}`, { kind: 'pause', key: `${at}:${f.task}`, name: f.api && f.api !== f.name ? `${f.api}.${f.name.replace(/^(get|set) /, '')}` : `new ${f.name}`, vars, ...where });
+      out.set(`pause:${at}:${f.task}`, { kind: 'pause', key: `${at}:${f.task}`, name: f.api && f.api !== f.name ? `${f.api}.${f.name.replace(/^(get|set) /, '')}` : `new ${f.name}`, vars,
+        ...(f.offset !== undefined && { place: { tape: f.count, api: f.api && f.api !== f.name ? `${f.api}.${f.name}` : f.name, call: f.offset } }), ...(f.reason && { before: JSON.parse(f.reason) }), ...where });
       return;
     }
     if (r.kind === 'WasmCall') {
