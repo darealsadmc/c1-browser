@@ -114,7 +114,7 @@ function list(title, color, rows) {
 const shortFile = (url) => {
   if (!URL.canParse(url)) return url;
   const { host, pathname } = new URL(url);
-  return `${pathname.split('/').at(-1) || '/'} · ${host}`;
+  return `${pathname.split('/').at(-1) || '/'} · ${host || 'made while running'}`;
 };
 
 function opened() {
