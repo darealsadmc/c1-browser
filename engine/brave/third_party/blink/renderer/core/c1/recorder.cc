@@ -28,15 +28,19 @@
 #include "base/task/thread_pool.h"
 #include "base/time/time.h"
 #include "base/unguessable_token.h"
+#include "brave/components/c1/answers.h"
 #include "brave/components/c1/api_calls.h"
 #include "brave/components/c1/c1.mojom-blink.h"
 #include "brave/components/c1/causes.h"
 #include "brave/components/c1/record_format.h"
 #include "brave/components/c1/switches.h"
 #include "brave/components/c1/telemetry_ring.h"
+#include "brave/components/c1/turns.h"
 #include "brave/components/c1/wasm_calls.h"
 #include "brave/third_party/blink/renderer/core/c1/cause_scopes.h"
+#include "brave/third_party/blink/renderer/core/c1/replay.h"
 #include "brave/third_party/blink/renderer/core/c1/stops.h"
+#include "brave/v8/include/v8-c1-replay.h"
 #include "brave/v8/include/v8-c1.h"
 #include "mojo/public/cpp/bindings/shared_remote.h"
 #include "third_party/blink/public/common/thread_safe_browser_interface_broker_proxy.h"
@@ -80,6 +84,12 @@ class Ring {
   }
   c1::RingWriter writer() { return {mapping_.data(), c1::kRingCapacity}; }
   uint32_t NextStream() { return ++streams_; }
+  // Waits for the browser process. It happens once for a page, frame or worker, and only in a replay.
+  C1Tape TakeTape(const String& address, bool worker) {
+    C1Tape tape;
+    if (!host_->TakeTape(address, worker, &tape.answers, &tape.number, &tape.similar)) return {};
+    return tape;
+  }
 
  private:
   friend class base::NoDestructor<Ring>;
@@ -337,14 +347,16 @@ struct RunPlace {
 };
 
 // One per thread. A worker's ends with its thread; the main thread's ends with the process.
-class Stream {
+class Stream : public C1Answers::Recorder {
  public:
   Stream() : writer_(Ring::Get().writer(), Ring::Get().NextStream()) {
     writer_.Begin(Kind::kStreamBegin, 0, Now()).U64(Id::kVersion, c1::kFormatVersion).Latin1(Id::kType, IsMainThread() ? "page" : "worker").U64(Id::kResult, g_every_call).Commit();
     Existing() = this;
   }
-  ~Stream() {
+  ~Stream() override {
     Existing() = nullptr;
+    answers_.Flush();
+    WriteTurns();
     runs_.Flush([this](const RunPlace& place, uint64_t count, uint64_t ns) { WriteRun(place, count, ns); });
     WriteWasmTotals();
     writer_.Begin(Kind::kStreamEnd, 0, Now()).Commit();
@@ -361,7 +373,7 @@ class Stream {
     return stream;
   }
 
-  c1::StreamWriter& writer() { return writer_; }
+  c1::StreamWriter& writer() override { return writer_; }
   c1::Causes& causes() { return causes_; }
 
   uint32_t Realm(ExecutionContext* context) {
@@ -482,6 +494,57 @@ class Stream {
     return true;
   }
 
+  // What the answers need; see replay.h.
+  uint64_t CauseNow() override { return causes_.Now(); }
+  size_t Callers(v8::Isolate* isolate, uint32_t realm, std::span<c1::StackFrame> frames) override { return Stack(isolate, realm, frames); }
+  bool Contents(v8::Isolate* isolate, v8::Local<v8::Value> v, std::u16string& out) override {
+    if (!Inside::Can(isolate, v)) return false;
+    out = Inside::Read(isolate, v);
+    return true;
+  }
+  void WatchTasks(ExecutionContext* context) override {
+    if (v8::MicrotaskQueue* queue = context->GetMicrotaskQueue()) WatchTasks(queue);
+  }
+  C1Tape TakeTape(const String& address, bool worker) override { return Ring::Get().TakeTape(address, worker); }
+
+  // Null when what is told is not for a page: extensions and Brave itself run code beside it, and the recording leaves their answers out.
+  std::optional<C1Answers::Asked> Ask(v8::Isolate* isolate, v8::Local<v8::Context> context, uint64_t key, bool can_look_around) {
+    ExecutionContext* page = context.IsEmpty() ? nullptr : ToExecutionContext(context);
+    if (!page || SeparateWorld(isolate, context)) return std::nullopt;
+    const uint32_t realm = Realm(page, nullptr);
+    if (!realm) return std::nullopt;
+    return C1Answers::Asked{isolate, page, realm, key, can_look_around};
+  }
+  static uint64_t BuiltinKey(const char* name) { return c1::ApiCalls::Mix(1, reinterpret_cast<uintptr_t>(name)); }
+  void OnBuiltinAnswer(v8::c1::BuiltinRead& read) {
+    v8::Isolate* isolate = read.isolate;
+    if (inside_ || !isolate->InContext()) return;
+    // These follow from what the page did itself.
+    const std::string_view v8_name(read.name);
+    if (v8_name == "ErrorStack" || v8_name == "JsonStringify") return;
+    base::AutoReset<bool> guard(&inside_, true);
+    v8::EscapableHandleScope scope(isolate);
+    v8::Local<v8::Context> context = isolate->GetCurrentContext();
+    v8::MicrotasksScope leave(context, v8::MicrotasksScope::kDoNotRunMicrotasks);
+    const auto asked = Ask(isolate, context, BuiltinKey(read.name), read.can_look_around);
+    if (!asked) return;
+    const auto [owner, name] = PageName(v8_name);
+    answers_.OnBuiltin(*asked, owner.empty() ? name : owner + "." + name, read);
+    if (!read.value.IsEmpty()) read.value = scope.Escape(read.value);
+  }
+  double OnNumber(ExecutionContext* context, const char* api, double real) {
+    if (inside_ || !context) return real;
+    base::AutoReset<bool> guard(&inside_, true);
+    const uint32_t realm = Realm(context, nullptr);
+    return realm ? answers_.OnNumber({context->GetIsolate(), context, realm, c1::HashText(api), false}, api, real) : real;
+  }
+  uint64_t OnSeed(v8::Isolate* isolate, v8::Local<v8::Context> context, uint64_t seed) {
+    if (inside_) return seed;
+    base::AutoReset<bool> guard(&inside_, true);
+    const auto asked = Ask(isolate, context, c1::HashText("Math.random"), false);
+    return asked ? answers_.OnSeed(*asked, seed) : seed;
+  }
+
   // The time a run began, or 0 when it is inside another.
   uint64_t BeginRun(ExecutionContext* context, int script) {
     uint64_t cause = causes_.Now();
@@ -490,7 +553,23 @@ class Stream {
       cause = Cause(c1::CauseType::kScript, Realm(context), "", {}, cause, 0, static_cast<uint32_t>(script));
     }
     causes_.Begin(cause);
-    return running_++ ? 0 : Now();
+    if (running_++) return 0;
+    const uint64_t now = Now();
+    if (turns_.Add(cause, now)) WriteTurns();
+    else WriteTurnsLater();
+    return now;
+  }
+  void WriteTurns() {
+    turns_later_ = false;
+    turns_.Flush([this](uint64_t first, std::span<const uint8_t> packed) { writer_.Begin(Kind::kTurns, 0, Now()).U64(Id::kOffset, first).Bytes(Id::kValue, packed).Commit(); });
+  }
+  // What is still waiting is lost when the browser ends this process, so it does not wait long.
+  void WriteTurnsLater() {
+    if (turns_later_ || !base::SequencedTaskRunner::HasCurrentDefault()) return;
+    turns_later_ = true;
+    base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(FROM_HERE, base::BindOnce([] {
+      if (Stream* stream = Existing()) stream->WriteTurns();
+    }), base::Milliseconds(250));
   }
   void EndRun(ExecutionContext* context, v8::Local<v8::Function> function, int script, uint64_t began) {
     causes_.End();
@@ -600,7 +679,14 @@ class Stream {
     c1::ApiCalls::Api* api = calls_.Find(call.key);
     if (!api) {
       v8::HandleScope scope(isolate);
-      api = calls_.Add(call.key, c1::Watched(Latin1(isolate, call.interface_name), Latin1(isolate, call.name)));
+      const std::string interface_name = Latin1(isolate, call.interface_name), name = Latin1(isolate, call.name);
+      api = calls_.Add(call.key, c1::Watched(interface_name, name));
+      api->answered = c1::Answered(interface_name, name);
+    }
+    // First, so that a replay also records what the page was really told.
+    if (api->answered && isolate->InContext()) {
+      v8::HandleScope scope(isolate);
+      if (const auto asked = Ask(isolate, isolate->GetCurrentContext(), call.key, !call.threw)) answers_.OnCall(*asked, call);
     }
     const bool close = c1::ApiCalls::LookClosely(*api);
     if (!close && !c1::ApiCalls::Write(api->calls)) return;
@@ -645,7 +731,7 @@ class Stream {
     v8::Isolate* isolate = read.isolate;
     if (inside_ || !isolate->InContext()) return;
     base::AutoReset<bool> guard(&inside_, true);
-    const uint64_t key = c1::ApiCalls::Mix(1, reinterpret_cast<uintptr_t>(read.name));
+    const uint64_t key = BuiltinKey(read.name);
     c1::ApiCalls::Api* api = calls_.Find(key);
     if (!api) api = calls_.Add(key, true);
     const bool close = c1::ApiCalls::LookClosely(*api);
@@ -823,8 +909,9 @@ class Stream {
   // Looks at the promises whose answers are awaited. Runs between tasks, after the page's own code; the page's promise is not touched.
   void OnTasksDone(v8::Isolate* isolate) {
     causes_.AnswersDone();
-    if (inside_ || waiting_.empty()) return;
+    if (inside_) return;
     base::AutoReset<bool> guard(&inside_, true);
+    answers_.Flush();
     for (auto it = waiting_.begin(); it != waiting_.end();) {
       v8::HandleScope scope(isolate);
       auto promise = it->promise.Get(isolate);
@@ -957,7 +1044,10 @@ class Stream {
   }
   // Adding it again does nothing.
   static void WatchTasks(v8::Isolate* isolate, v8::Local<v8::Context> context) {
-    context->GetMicrotaskQueue()->AddMicrotasksCompletedCallback([](v8::Isolate* i, void*) { Current().OnTasksDone(i); }, nullptr);
+    WatchTasks(context->GetMicrotaskQueue());
+  }
+  static void WatchTasks(v8::MicrotaskQueue* queue) {
+    queue->AddMicrotasksCompletedCallback([](v8::Isolate* i, void*) { Current().OnTasksDone(i); }, nullptr);
   }
 
   // Counts a call by its line and result, and says whether to write it down.
@@ -989,6 +1079,9 @@ class Stream {
   bool stopped_ = false;
   uint64_t stops_ = 0;
   c1::StreamWriter writer_;
+  C1Answers answers_{*this};
+  c1::Turns turns_;
+  bool turns_later_ = false;
   static constexpr size_t kMaxPlaces = 100000;
   std::map<std::pair<base::UnguessableToken, int32_t>, uint32_t> realms_ ALLOW_DISCOURAGED_TYPE("tokens have no blink hash traits, and there are few");
   std::set<uint32_t> scripts_ ALLOW_DISCOURAGED_TYPE("0 is a valid key here: code with no script");
@@ -1137,6 +1230,8 @@ bool C1Recording() {
 void C1StartApiRecording(v8::Isolate* isolate) {
   if (!C1Recording()) return;
   v8::c1::SetScriptHook([](const v8::c1::ReadyScript& script) { Stream::Current().OnScript(script); });
+  v8::c1::SetBuiltinAnswer([](v8::c1::BuiltinRead& read) { Stream::Current().OnBuiltinAnswer(read); });
+  v8::c1::SetSeedAnswer([](v8::Isolate* i, v8::Local<v8::Context> context, uint64_t seed) { return Stream::Current().OnSeed(i, context, seed); });
   v8::c1::SetBuiltinHook([](const v8::c1::BuiltinRead& read) {
     Stream::Current().OnBuiltin(read);
     if (!C1Stops::Get().any() || !read.can_look_around) return;
@@ -1148,6 +1243,10 @@ void C1StartApiRecording(v8::Isolate* isolate) {
         if (C1Stops::Get().any() && !call.threw) Stream::Current().MaybeStop(call.isolate, Latin1(call.isolate, call.interface_name), Latin1(call.isolate, call.name));
       })) g_every_call = false;
   if (!v8::c1::SetWasmHook([](const v8::c1::WasmCall& call) { return Stream::Current().OnWasmCall(call); })) g_every_call = false;
+}
+
+double C1Answered(ExecutionContext* context, const char* api, double real) {
+  return C1Recording() ? Stream::Current().OnNumber(context, api, real) : real;
 }
 
 c1::ScriptString C1String(const String& s) {

@@ -1,5 +1,6 @@
 module c1.mojom;
 
+import "mojo/public/mojom/base/big_buffer.mojom";
 import "mojo/public/mojom/base/shared_memory.mojom";
 
 // Implemented in the browser process. One pipe per page process; it stays open for as long as the process lives.
@@ -8,6 +9,10 @@ interface RecorderHost {
   AddRing(mojo_base.mojom.UnsafeSharedMemoryRegion ring);
   // How the browser reaches this process. Only the first one is accepted.
   SetControl(pending_remote<PageControl> control);
+  // In a replay: what a page, frame or worker with this address was told when it was recorded, packed as answers.h says. Each recorded one
+  // is given out once. `number` counts them from 1 and is 0 when there is none; `similar` says that the address was not quite the same.
+  // The page has just asked something and waits, so nothing else may run on its thread in the meantime.
+  [Sync, NoInterrupt] TakeTape(string address, bool worker) => (mojo_base.mojom.BigBuffer? answers, uint32 number, bool similar);
 };
 
 // Implemented in page processes, away from the threads that run script, so it is heard while a page is busy or stopped.

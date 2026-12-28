@@ -23,6 +23,10 @@ CORE_EXPORT bool C1Recording();
 // Call when a page or worker gets its JavaScript engine, before any script runs in it.
 CORE_EXPORT void C1StartApiRecording(v8::Isolate*);
 
+// For something the browser tells a page without being called: the time a frame begins, or V8's clock for Temporal. Gives back what to say,
+// which is `real` except in a replay. `api` names it in the recording; see engine/answers.h.
+CORE_EXPORT double C1Answered(ExecutionContext*, const char* api, double real);
+
 CORE_EXPORT c1::ScriptString C1String(const String&);
 
 // Fills in who called, then records it.

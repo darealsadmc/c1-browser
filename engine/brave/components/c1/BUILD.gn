@@ -3,11 +3,17 @@ import("//mojo/public/tools/bindings/mojom.gni")
 # Copied from the C1 project's engine folder by scripts/engine.js. Edit them there.
 source_set("c1") {
   sources = [
+    "answer_tape.h",
+    "answers.h",
     "api_calls.h",
+    "causes.h",
     "cookie_recorder.h",
     "record_format.h",
     "switches.h",
+    "tapes.h",
     "telemetry_ring.h",
+    "turns.h",
+    "wasm_calls.h",
   ]
 }
 

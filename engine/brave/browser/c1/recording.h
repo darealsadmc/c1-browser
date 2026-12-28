@@ -39,6 +39,8 @@ class Recording {
   // Page processes stop script right after it used one of these APIs, until Continue(). Also holds for processes that start later.
   void SetStops(std::vector<std::string> names);
   void Continue(uint32_t process);
+  // Whether pages are told what an earlier recording says.
+  bool replaying() const { return replaying_; }
   // What has been written so far, for the page that shows it. A part's `size` only grows. Any thread.
   struct Part {
     uint32_t number;
@@ -62,6 +64,7 @@ class Recording {
   static Recording* started_;
 
   const base::FilePath session_folder_;
+  const bool replaying_;
   bool kept_ = false;
   mutable base::Lock parts_lock_;
   std::vector<Part> parts_ GUARDED_BY(parts_lock_);

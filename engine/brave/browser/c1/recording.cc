@@ -21,6 +21,7 @@
 #include "base/timer/timer.h"
 #include "brave/components/c1/record_format.h"
 #include "brave/components/c1/switches.h"
+#include "brave/components/c1/tapes.h"
 #include "brave/components/c1/telemetry_ring.h"
 #include "brave/content/browser/c1_cookie_hook.h"
 #include "chrome/common/chrome_paths.h"
@@ -78,6 +79,28 @@ void OnCookies(content::RenderFrameHost& frame, const network::mojom::CookieAcce
   }
 }
 
+// The file whose answers pages are given, or why there is none.
+struct Replay {
+  Tapes tapes;
+  std::string problem;
+};
+Replay LoadReplay(const base::CommandLine& command) {
+  constexpr int64_t kLargest = int64_t{1} << 30;
+  Replay replay;
+  // Recorded answers must not reach a server: that would be a new visit that claims to be the old one.
+  if (command.GetSwitchValueASCII(kResolverSwitch) != kNoServers) {
+    replay.problem = std::string("this browser can reach servers; start it with --") + kResolverSwitch + "=\"" + kNoServers + "\"";
+    return replay;
+  }
+  const base::FilePath path = command.GetSwitchValuePath(kReplaySwitch);
+  const std::optional<int64_t> size = base::GetFileSize(path);
+  std::optional<std::vector<uint8_t>> bytes;
+  if (size && *size <= kLargest) bytes = base::ReadFileToBytes(path);
+  if (!bytes) replay.problem = "the tape cannot be read";
+  else if (!replay.tapes.Load(std::move(*bytes))) replay.problem = "the tape is damaged";
+  return replay;
+}
+
 }  // namespace
 
 class Recording::Files {
@@ -86,6 +109,7 @@ class Recording::Files {
   Files(Recording* owner, base::FilePath path, uint64_t part, uint64_t keep)
       : owner_(owner), path_(std::move(path)), part_(part), keep_(keep) {
     Open();
+    if (owner->replaying()) StartReplay();
     timer_.Start(FROM_HERE, base::Milliseconds(50), this, &Files::Drain);
   }
   ~Files() {
@@ -126,6 +150,11 @@ class Recording::Files {
       control.Bind(std::move(page));
       if (!files->stops_.empty()) control->SetStops(files->stops_);
     }
+    void TakeTape(const std::string& address, bool worker, TakeTapeCallback callback) override {
+      std::optional<Tapes::Taken> taken = files->tapes_.Take(worker, address);
+      if (!taken) std::move(callback).Run(std::nullopt, 0, false);
+      else std::move(callback).Run(mojo_base::BigBuffer(taken->answers), taken->number, taken->similar);
+    }
     const raw_ptr<Files> files;
     const uint32_t process;
     mojo::Receiver<mojom::RecorderHost> receiver;
@@ -134,6 +163,18 @@ class Recording::Files {
     std::optional<RingReader> reader;
     bool corrupt = false;
   };
+
+  // Without a tape nothing is replayed, and the recording says so.
+  void StartReplay() {
+    Replay replay = LoadReplay(*base::CommandLine::ForCurrentProcess());
+    if (replay.problem.empty()) {
+      tapes_ = std::move(replay.tapes);
+      return;
+    }
+    LOG(ERROR) << "C1 replay not started: " << replay.problem;
+    AppendToFile(out_, 0, static_cast<uint32_t>(Kind::kDivergence), BrowserRecord((base::TimeTicks::Now() - base::TimeTicks()).InNanoseconds())
+        .Latin1(Id::kReason, replay.problem).Take());
+  }
 
   void Drain() {
     for (auto& [process, source] : sources_) Read(*source);
@@ -239,6 +280,7 @@ class Recording::Files {
   uint64_t written_ = 0;
   base::File file_;
   std::vector<std::string> stops_;
+  Tapes tapes_;
   std::map<uint32_t, std::unique_ptr<Source>> sources_;
   std::vector<uint8_t> out_, record_;
   std::vector<Field> fields_;
@@ -269,7 +311,7 @@ Recording* Recording::Get() {
   return recording->get();
 }
 
-Recording::Recording(base::FilePath path, bool folder, base::FilePath session_folder) : session_folder_(std::move(session_folder)) {
+Recording::Recording(base::FilePath path, bool folder, base::FilePath session_folder) : session_folder_(std::move(session_folder)), replaying_(base::CommandLine::ForCurrentProcess()->HasSwitch(kReplaySwitch)) {
   auto megabytes = [&](const char* name, uint64_t usual) {
     uint64_t n;
     const std::string text = base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(name);

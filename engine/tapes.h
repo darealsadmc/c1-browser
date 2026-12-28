@@ -36,6 +36,8 @@ class Tapes {
 
   Tapes();
   ~Tapes();
+  Tapes(Tapes&&);  // The answers stay where they are in memory. A copy would point into the original.
+  Tapes& operator=(Tapes&&);
 
   // False when the file is not whole; then nothing should be replayed from it.
   bool Load(std::vector<uint8_t> file) {
@@ -96,6 +98,8 @@ class Tapes {
 };
 inline Tapes::Tapes() = default;
 inline Tapes::~Tapes() = default;
+inline Tapes::Tapes(Tapes&&) = default;
+inline Tapes& Tapes::operator=(Tapes&&) = default;
 
 }  // namespace c1
 

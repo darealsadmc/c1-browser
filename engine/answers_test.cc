@@ -108,6 +108,17 @@ void OtherWay() {
   CHECK(misses == 1000 - 1 - static_cast<int>(AnswerTape::kLookAhead));
 }
 
+void InPlace() {
+  auto weigh = [](const Answer& recorded, const Answer& real, bool compare = false) { return Weigh(recorded.kind, recorded.number, recorded.text, real, compare); };
+  const Answer nothing{AnswerKind::kNull, 0, {}}, object{AnswerKind::kObject, 0, {}}, threw{AnswerKind::kThrew, 0, {}};
+  const Answer four{AnswerKind::kBytes, 0, "1234"}, other{AnswerKind::kBytes, 0, "5678"}, five{AnswerKind::kBytes, 0, "12345"};
+  CHECK(weigh(Number(1), Number(1)) == Use::kNothing && weigh(Number(1), Number(2)) == Use::kPutInPlace && weigh(Number(0), Number(-0.0)) == Use::kPutInPlace);
+  CHECK(weigh(Text("a"), nothing) == Use::kPutInPlace && weigh(nothing, Text("a")) == Use::kPutInPlace && weigh(Text("a"), Text("a")) == Use::kNothing);
+  CHECK(weigh(four, other) == Use::kPutInPlace && weigh(four, five) == Use::kOtherKind && weigh(four, Text("1234")) == Use::kOtherKind);
+  CHECK(weigh(object, object) == Use::kNothing && weigh(object, Number(1)) == Use::kOtherKind && weigh(Number(1), threw) == Use::kOtherKind && weigh(threw, Number(1)) == Use::kOtherKind);
+  CHECK(weigh({AnswerKind::kJson, 0, "a"}, {AnswerKind::kJson, 0, "b"}) == Use::kOtherContent && weigh(Text("a"), Text("b"), true) == Use::kOtherContent);
+}
+
 // Lost records and damaged tapes.
 void Holes() {
   Page page;
@@ -211,8 +222,10 @@ std::vector<uint8_t> ReadFile(const std::string& name) {
 }
 
 void FromTools(const std::string& file) {
-  Tapes tapes;
-  CHECK(tapes.Load(ReadFile(file)) && tapes.size() == 2);
+  Tapes loaded;
+  CHECK(loaded.Load(ReadFile(file)) && loaded.size() == 2);
+  Tapes tapes = std::move(loaded);
+  loaded = Tapes();
   CHECK(!tapes.Take(true, "https://t.example/?n=1"));  // That was a page and not a worker.
   const auto page = tapes.Take(false, "https://t.example/?n=2"), frame = tapes.Take(false, "https://t.example/frame");
   CHECK(page && page->similar && page->number == 1 && frame && !frame->similar && frame->number == 2);
@@ -250,6 +263,7 @@ int main(int argc, char** argv) {
   Numbers();
   InOrder();
   OtherWay();
+  InPlace();
   Holes();
   Limits();
   if (argc > 1) {

@@ -37,6 +37,21 @@ enum class Match : uint64_t {
 // For the others the page was given the browser's own answer.
 constexpr bool HandedBack(Match m) { return m == Match::kSame || m == Match::kOutOfOrder; }
 
+// What to do with a recorded answer once the browser's own is there too.
+enum class Use { kNothing, kPutInPlace, kOtherKind, kOtherContent };
+// `recorded` is its text, if it has one. A number, a text, true, false, null and undefined can stand in for each other; a buffer only for
+// one of the same size. An object is the browser's own, and what is read from it has answers of its own.
+inline Use Weigh(AnswerKind kind, double number, std::string_view recorded, const Answer& real, bool only_compare) {
+  auto plain = [](AnswerKind k) { return k <= AnswerKind::kNumber || k == AnswerKind::kLatin1 || k == AnswerKind::kUtf16; };
+  const bool same = kind == real.kind && (kind != AnswerKind::kNumber || std::bit_cast<uint64_t>(number) == std::bit_cast<uint64_t>(real.number)) &&
+                    (!HasText(kind) || recorded == real.text);
+  if (same) return Use::kNothing;
+  if (kind == AnswerKind::kJson && real.kind == AnswerKind::kJson) return Use::kOtherContent;
+  const bool fits = (plain(kind) && plain(real.kind)) || (kind == AnswerKind::kBytes && real.kind == AnswerKind::kBytes && recorded.size() == real.text.size());
+  if (!fits) return Use::kOtherKind;
+  return only_compare ? Use::kOtherContent : Use::kPutInPlace;
+}
+
 class AnswerTape {
  public:
   static constexpr size_t kLookAhead = 256;  // So many unused runs are searched for one from the right line.

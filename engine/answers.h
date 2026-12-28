@@ -55,8 +55,10 @@ constexpr bool Answered(std::string_view interface_name, std::string_view name) 
 constexpr bool OnlyCompared(std::string_view api) { return api == "URL.createObjectURL"; }
 // When the recorded readings run out, these go on from the last one. Real time can lie before it, and code that waits would then hang.
 constexpr bool IsClock(std::string_view api) {
-  return api == "Date.now" || api == "Performance.now" || api == "Temporal.Now" || api == "requestAnimationFrame time";
+  return api == "Date.now" || api == "Performance.now" || api == "Temporal.Now" || api.ends_with("equestAnimationFrame time");
 }
+// The largest date JavaScript has, in milliseconds. Whoever changed a tape can have put anything into it.
+constexpr bool IsDate(double v) { return v >= -8.64e15 && v <= 8.64e15; }
 // Calls that answer by filling a buffer they were given: which argument that is, or -1.
 constexpr int FilledArgument(std::string_view api) {
   if (api == "Crypto.getRandomValues" || api == "AudioBuffer.copyFromChannel" || (api.starts_with("AnalyserNode.get") && api.ends_with("Data"))) return 0;
@@ -222,6 +224,11 @@ class AnswerLog {
     if (answer.text.size() > kShortText) run.kept = KeepLong(run, answer.text, now);
     else run.text = std::move(answer.text);
     t.open = true;
+  }
+
+  uint64_t Calls(uint64_t key) const {
+    auto it = tracks_.find(key);
+    return it == tracks_.end() ? 0 : it->second.calls;
   }
 
   // Call when the page's code has run, so that a page process that is ended loses little.
