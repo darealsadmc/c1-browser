@@ -7,6 +7,7 @@ import { events, inPart, overview, pageOf, scripts, sensors, source, value, why 
 import path from 'node:path';
 import { channel, readRights } from './channel.js';
 import { controlVerbs } from './control-verbs.js';
+import { toolVerbs } from './tool-verbs.js';
 import { recordingVerbs } from './recording-verbs.js';
 import { fromPage, render } from './untrusted.js';
 
@@ -72,6 +73,7 @@ export function harness(store, { mask = false, typed = false } = {}) {
   };
   const note = n => ({ ...n, refs: JSON.parse(n.refs), data: n.data ? JSON.parse(store.get(n.data)) : undefined });
 
+  const browser = channel({ rights: () => readRights(process.env.C1_PROFILE ?? path.join(store.dir, 'profile')) });
   const verbs = {
     capture: {
       about: 'Open a page in a fresh browser profile and record it n times. Each run is stored as an instance.',
@@ -148,7 +150,8 @@ export function harness(store, { mask = false, typed = false } = {}) {
       run: ({ id }) => sensors(store, id),
     },
     ...recordingVerbs(store, { str, int, flag, secret }),
-    ...controlVerbs({ str, int, flag }, channel({ rights: () => readRights(process.env.C1_PROFILE ?? path.join(store.dir, 'profile')) })),
+    ...controlVerbs({ str, int, flag }, browser),
+    ...toolVerbs({ str, int }, browser),
     show: {
       about: 'List the requests, scripts and known gaps of one instance.',
       args: ['id'], need: ['id'], props: { id: int('Instance id') },

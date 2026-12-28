@@ -74,6 +74,12 @@ export class Control {
     return this.#tabs.get(id);
   }
 
+  // C1's own tools, with the orders its page gives. The answer is what the browser holds afterwards.
+  async order(name, what) {
+    const order = what === undefined ? name : `${name}/${what}`;
+    return JSON.parse((await this.#cdp.send('C1.order', { order })).state);
+  }
+
   async tabs() {
     const open = await this.#targets();
     for (const t of open) if (!this.#tabs.has(t.targetId)) this.#opened?.(hostOf(t.url));
