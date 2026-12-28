@@ -55,7 +55,7 @@ export function importRecording(store, files, { label = 'recorded', url, config 
   for (const [i, file] of files.entries()) {
     if (i) engine.nextPart();
     const fd = fs.openSync(file), piece = Buffer.alloc(PIECE);
-    try { for (let n; (n = fs.readSync(fd, piece, 0, PIECE, null));) items.push(...engine.feed(Buffer.from(piece.subarray(0, n)))); } finally { fs.closeSync(fd); }
+    try { for (let n; (n = fs.readSync(fd, piece, 0, PIECE, null));) items.push(...engine.feed(Buffer.from(piece.subarray(0, n))).filter(i => i.kind !== 'count')); } finally { fs.closeSync(fd); }
   }
   items.push(...engine.rest()); requests.push(...wire.rest());
   // A worker is on a page, but does not say which. It is only named when its process has just one.

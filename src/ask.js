@@ -1,5 +1,6 @@
 // Precise questions about one recording: what first had a value, which code used an API, and what happened between two
 // moments. The first two are searches (occurrences.js) whose answers are put in order.
+import { callsIn } from './counts.js';
 import { hitOf, pageOption, scriptHit, unsearched } from './find.js';
 import { isSure } from './flows.js';
 import { gapsOf, heading, itemLine, limited, pageNumber } from './follow.js';
@@ -96,15 +97,6 @@ export async function first(opened, { text, exact, page, limit = SHOWN }, secret
   };
 }
 
-// Counts grow while the same line keeps getting the same value, so only the highest of each counts.
-function timesOf(items) {
-  const highest = new Map();
-  for (const i of items) {
-    const key = JSON.stringify([i.mark?.slice(0, 2), i.name, i.who?.line, i.who?.column, i.value, i.how]);
-    highest.set(key, Math.max(highest.get(key) ?? 0, i.count ?? 1));
-  }
-  return [...highest.values()].reduce((a, b) => a + b, 0);
-}
 const functionOf = ({ who }) => JSON.stringify([who?.url, who?.fn, who?.range ?? [who?.line, who?.column]]);
 
 function readerRow(opened, items) {
@@ -112,7 +104,7 @@ function readerRow(opened, items) {
   const values = new Set(items.map((i) => i.value).filter((v) => v !== undefined));
   const rest = {
     readings: [...new Set(items.map((i) => i.name))],
-    at_least: timesOf(items),
+    at_least: callsIn(items),
     ...(values.size && { different_values: values.size }),
     event: opened.eventOf(one),
     ...(items.length > 1 && { last_event: opened.eventOf(items.at(-1)) }),
@@ -129,7 +121,7 @@ export async function readers(opened, { text, exact, page, limit = SHOWN }) {
   const used = opened.session.items
     .filter((i) => i.kind === 'take' && (!pageOnly.page || i.page === pageOnly.page) && wanted.placesIn(i.name).count)
     .sort((a, b) => inOrder({ at: a.at, item: a }, { at: b.at, item: b }));
-  const functions = [...Map.groupBy(used, functionOf).values()].sort((a, b) => timesOf(b) - timesOf(a));
+  const functions = [...Map.groupBy(used, functionOf).values()].sort((a, b) => callsIn(b) - callsIn(a));
   // The code can name what it never came to, or use an object of its own that happens to be called the same.
   const seen = new Set(used.map((i) => i.who?.script));
   const word = new Wanted(text.split('.').at(-1), exact);

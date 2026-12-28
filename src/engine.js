@@ -1,6 +1,7 @@
 // Turns the C++ recorder's records into live-view items: which script, on which page, read or wrote what.
 // Values of cookies and stored data stay in the recording and are not put on the screen or in the item.
 import { Causes } from './cause.js';
+import { Totals, newCalls } from './counts.js';
 import { Buffer } from './platform.js';
 import { RecordingReader } from './recording.js';
 import { didOf, readCall } from './wasm.js';
@@ -52,7 +53,7 @@ export function show(value, kind = '') {
 const worldName = r => r.name || `${r.world <= 11 ? "Brave itself" : "an extension"} (world ${r.world})`;
 
 export class EngineItems {
-  #reader; #bad = []; #scripts = new Map(); #realms = new Map(); #functions = new Map(); #outside = new Map(); #asked = new Map(); #sampled = new Set(); #sent = new Map(); #early = new Map(); #undecided = []; #newest = 0; #causes = new Causes(); #workers = new Set(); #keep;
+  #reader; #bad = []; #scripts = new Map(); #realms = new Map(); #functions = new Map(); #outside = new Map(); #asked = new Map(); #sampled = new Set(); #sent = new Map(); #early = new Map(); #undecided = []; #newest = 0; #causes = new Causes(); #workers = new Set(); #totals = new Totals(); #keep;
   // `keep` stores a script and returns its number in the store.
   constructor(keep = () => undefined, reader = new RecordingReader()) { this.#keep = keep; this.#reader = reader; }
   seen = () => {}; // Hears every record before it is understood.
@@ -76,7 +77,11 @@ export class EngineItems {
   }
   // An item the way it is shown and saved: with what happened, who did it, and everything that led to it.
   told({ frame, deeper, stack, time, cause, first, sender, raw, ...i }) {
-    const why = this.why({ cause, first, sender }); if (i.kind === 'run') return { ...i, why };
+    const why = this.why({ cause, first, sender });
+    // Everything one piece of the page's work did has the same number.
+    if (cause) i.task = cause.join(':');
+    if (deeper) i.deeper = true;
+    if (i.kind === 'run') return { ...i, why };
     const did = i.kind === 'wasm' ? didOf(i) : i.kind === 'message' ? (i.how === 'sent' ? `a script sent a message with ${i.name}` : 'a message arrived') : i.kind === 'store' ? `a script used ${i.api}` : i.how.startsWith('was') ? `${i.name} ${i.how}; a script had asked` : `a script ${i.how} ${i.name}`;
     return { ...i, why: [{ what: did, who: i.who }, ...(i.from ? [{ what: 'sent by', who: i.from.who ?? { url: i.from.url } }] : []), ...stack.slice(1).map(who => ({ what: 'called from', who })), ...(deeper ? [{ gap: 'more callers than are kept' }] : []), ...why] };
   }
@@ -152,17 +157,18 @@ export class EngineItems {
       // Calls that are only counted say nothing about the visitor; they stay in the recording.
       const word = /^(get|set) /.exec(f.name)?.[1], made = !f.api || f.api === f.name, listens = f.name === 'addEventListener' ? String(f.arguments?.[0]?.value ?? '') : /^set on(.+)/.exec(f.name)?.[1];
       const api = listens !== undefined ? `listener for ${listens}` : made ? `new ${f.name}` : `${f.api}.${word ? f.name.slice(4) : f.name}`, group = groupOf(made ? f.name : api);
+      const counted = this.#totals.add(at, `${f.api}.${f.name}`, f.total, r.time / 1e6);
+      if (counted) this.#count(out, r, { name: f.name === 'addEventListener' ? 'EventTarget.addEventListener' : api, group }, { ...counted, ...where });
       if (f.count === undefined) {
         // Except input: how often it is sampled is the point.
         if (group === 'Movement and input' && this.#sampled.has(`${at}:${api}`)) out.set(`${at}:total:${api}`, { kind: 'take', group, name: api, how: 'kept reading', count: f.total, ...where });
         return;
       }
       this.#sampled.add(`${at}:${api}`);
-      const key = JSON.stringify([at, r.realm, api, word, stack[0], f.valueKind, Buffer.isBuffer(f.value) ? f.value.toString('base64') : f.value]), same = out.get(key);
+      // Every record is an event of its own: what came between two equal calls is part of the trace.
       const raw = { value: f.value, kind: f.valueKind, args: (f.arguments ?? []).map(a => a.value), kinds: (f.arguments ?? []).map(a => a.kind), mark: where.mark };
       if (f.edge) this.#asked.set(`${at}:${f.edge}`, { kind: 'take', group, name: api, raw, ...where });
-      if (same) { same.count = f.count; return; }
-      out.set(key, { kind: 'take', group, name: api, how: listens !== undefined ? 'added a' : word === 'set' ? 'set' : word ? 'read' : 'called', count: f.count, raw, ...where,
+      out.set(`api:${where.mark}`, { kind: 'take', group, name: api, how: listens !== undefined ? 'added a' : word === 'set' ? 'set' : word ? 'read' : 'called', count: newCalls(f.count), raw, ...where,
         ...(group !== 'Storage' && { value: show(f.value, f.valueKind), args: (f.arguments ?? []).map(a => show(a.value, a.kind)) }) });
       return;
     }
@@ -171,6 +177,12 @@ export class EngineItems {
     const item = { kind: 'store', by: 'script', api: f.api, name: c.name, size: c.size, domain: c.domain || new URL(realm.url ?? 'about:blank').hostname, removes: c.removes, count: 1, deeper: f.count > f.stack.length, raw: { value: c.value }, ...where };
     if (f.result === 0) this.#cookie(out, { ...item, stored: false, refused: true, because: 'this page may not use cookies' });
     else this.#undecided.push({ process: r.process, name: c.name, value: c.value, item, since: performance.now() });
+  }
+  #count(out, r, { name, group }, { n, time, frame, url, worker, world }) {
+    const key = `count:${r.process}:${r.stream}:${r.realm}:${name}:${time}`;
+    const same = out.get(key);
+    if (same) same.n += n;
+    else out.set(key, { kind: 'count', name, group, n, time, frame, url, mark: [r.process, r.stream, r.sequence], ...(worker && { worker }), ...(world && { world }) });
   }
   // The same line writing the same cookie again in one piece becomes a count.
   #cookie(out, item) {

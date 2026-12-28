@@ -148,7 +148,7 @@ covers functions, getters, setters and constructors in pages, iframes and worker
 - **Which calls are written** is decided in `engine/api_calls.h`. APIs that reveal the visitor: each calling line and result, for the
   first 2,000 calls of an API on a thread. All others are counted. Both are written the 1st, 2nd, 4th, 8th... time.
 - `Count` is how often this line got this result, `Total` how often the API was called on this thread. Without `Count` the call was
-  only counted.
+  only counted. No last number is written, so after 100 calls the file says 64: every number of calls is a least number.
 - Measured twice: 68 and 136 ns more per call in a loop of a million calls that V8 had optimised.
 
 - **Plain objects and lists** in results are copied as JSON (kind `json`), up to 64K characters. Properties that would call a function are left

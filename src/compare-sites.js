@@ -1,4 +1,5 @@
 // Two recordings side by side: what one page reads, asks for, stores and runs that the other does not. The same site on two days, or two sites.
+import { callsOf } from './counts.js';
 import { md5 } from './digests.js';
 import { choosePages } from './pages-of.js';
 import { fromPage } from './untrusted.js';
@@ -26,7 +27,7 @@ function sideOf(opened, page) {
         values: new Set(),
         event: opened.eventOf(i),
       }));
-      r.count += i.count ?? 1;
+      r.count += callsOf(i);
       if (i.value !== undefined && r.values.size <= FEW) r.values.add(String(i.value));
     } else if (i.kind === 'send') {
       const r = add(requests, `${i.method ?? 'GET'} ${placeOf(i.url)}`, () => ({

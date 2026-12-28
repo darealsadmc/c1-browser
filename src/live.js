@@ -145,6 +145,7 @@ export async function live(url, { headless = false, shields = true, every = 1000
     try { fs.readSync(fd, piece, 0, piece.length, readTo); } finally { fs.closeSync(fd); }
     readTo = size; const again = doubts.splice(0);
     for (const i of [...engine.feed(piece), ...(stopped ? engine.rest() : [])]) {
+      if (i.kind === 'count') continue;
       const { frame, time } = i;
       if (i.kind === 'request') { if (i.request !== undefined) asked(i.request, i); else sentTo(i, time); continue; }
       if (i.kind === 'peer') { talked(i); continue; }

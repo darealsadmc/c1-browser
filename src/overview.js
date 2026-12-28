@@ -85,12 +85,10 @@ export function sensorsOf({ pages, items }) {
           sensor,
           listens: [...Map.groupBy(takes.filter(x => x.name.startsWith('listener for ')), x => `${x.name.slice(13)}|${place(x.who)}`).values()].map(([x]) => ({ for: x.name.slice(13), by: by(x.who), event: x.event })),
           reads: [...reads].map(([field, l]) => {
-            // Counts grow while the same line keeps getting the same value, so only the last one of each counts.
-            const last = new Map(), lines = new Map(); let total = 0;
-            for (const x of l) if (x.how === 'kept reading') total = Math.max(total, x.count); else last.set(`${x.mark?.slice(0, 2)}|${place(x.who)}|${x.value}`, x);
-            for (const x of last.values()) lines.set(place(x.who), (lines.get(place(x.who)) ?? 0) + x.count);
+            const lines = new Map(), read = l.filter(x => x.how !== 'kept reading'), total = Math.max(0, ...l.filter(x => x.how === 'kept reading').map(x => x.count));
+            for (const x of read) lines.set(place(x.who), (lines.get(place(x.who)) ?? 0) + x.count);
             const seen = [...lines.values()].reduce((a, b) => a + b, 0);
-            return { field, at_least: Math.max(seen, total), values: new Set([...last.values()].map(x => x.value)).size, by: top([...lines].sort((a, b) => b[1] - a[1]).map(([w, n]) => both(`${w} (${n})`, { count: n, who: fromPage('script', { where: w }) })), 5), event: l[0].event };
+            return { field, at_least: Math.max(seen, total), values: new Set(read.map(x => x.value)).size, by: top([...lines].sort((a, b) => b[1] - a[1]).map(([w, n]) => both(`${w} (${n})`, { count: n, who: fromPage('script', { where: w }) })), 5), event: l[0].event };
           }).sort((a, b) => b.at_least - a.at_least),
         };
       }),

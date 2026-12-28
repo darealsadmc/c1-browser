@@ -34,6 +34,7 @@ export class Session {
   pages = new Map(); // By frame number of the outermost frame
   visits = []; // Every document that was opened in a tab: { page, url, since, process }
   ended = new Set(); // Page processes that are gone
+  totals = []; // Calls of every API by the engine's counter, without who made them; see counts.js
   scripts = [];
   bodies = new Map(); // By item id
   raws = new Map(); // What was read, whole, by item id
@@ -229,6 +230,7 @@ export class Session {
     const stack = i.stack.map(named);
     this.#change(item, {
       own: undefined, wanted: undefined, page: this.#pageOf(i.target ?? i.frame, i.mark[0]) ?? this.#workerPages.get(i.worker), pid: i.mark[0], ...(i.worker && { worker: i.worker }), ...(i.world && { world: i.world }),
+      asked: i.mark, ...(i.cause && { task: i.cause.join(':') }),
       ...(stack.length && { stack, who: stack[0], why: this.#whyAsked(i, stack) }),
     });
     this.#doubt(item, i);
@@ -280,6 +282,7 @@ export class Session {
     if (isOwn(i.url) && i.kind !== 'send') return;
     if (i.kind === 'request') { this.#request(i); return; }
     if (i.kind === 'peer') { this.#peer(i); return; }
+    if (i.kind === 'count') { this.#count(i); return; }
     if (i.kind === 'pause') { this.#pause(i); return; }
     if (i.kind === 'looked') {
       this.looked.set(i.id, i.answer);
@@ -298,6 +301,12 @@ export class Session {
     const item = this.#add({ at: this.#at(time), page: this.#pageOf(frame, i.mark[0]) ?? this.#workerPages.get(i.worker), pid: i.mark[0], ...told, stack });
     this.#keepRaw(item.id, i.raw);
     this.#doubt(item, i);
+  }
+
+  #count({ name, group, n, time, frame, worker, world, mark }) {
+    const page = this.#pageOf(frame, mark[0]) ?? this.#workerPages.get(worker);
+    if (this.#veiled.has(page) || this.#isHidden(worker)) return;
+    this.totals.push({ kind: 'count', name, group, n, at: this.#at(time), page, pid: mark[0], ...(worker && { worker }), ...(world && { world }) });
   }
 
   // The oldest values go first, like bodies.

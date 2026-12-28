@@ -1,0 +1,25 @@
+// How often something happened. The recorder writes a repeated call the 1st, 2nd, 4th, 8th... time, each time with
+// how often it was by then.
+// An event therefore holds only the calls since the record before it, so that adding events up is right wherever a
+// file was cut.
+export const newCalls = (count) => (count > 1 && (count & (count - 1)) === 0 ? count / 2 : count);
+
+// The calls one event stands for. "Kept reading" repeats what the recorder's own total says, so it adds nothing.
+export const callsOf = (item) => (item.how === 'kept reading' ? 0 : (item.count ?? 1));
+export const callsIn = (items) => items.reduce((n, i) => n + callsOf(i), 0);
+
+// The recorder also counts every call of every API on a thread, whoever called. It writes that number at the 1st, 2nd, 4th,
+// 8th... call and not at the end, so what is known here is a least number too, and more than half of the true one. These
+// become short notes: how many calls of an API a page made in a tenth of a second.
+const STEP = 100;
+export class Totals {
+  #last = new Map();
+  // The note for one record, or nothing when it brings no new calls.
+  add(thread, api, total, time) {
+    const key = `${thread}:${api}`;
+    const n = total - (this.#last.get(key) ?? 0);
+    if (!(n > 0)) return undefined;
+    this.#last.set(key, total);
+    return { n, time: Math.floor(time / STEP) * STEP };
+  }
+}

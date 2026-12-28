@@ -48,7 +48,8 @@ test('a value that was only used is not said to have come from anywhere', async 
 test('the functions that used an API are told apart from code that only names it', async (t) => {
   const { call, file } = desk(t);
   const extra = (site, at) => {
-    for (const count of [1, 2, 4]) site.read(at(1), 'Screen', 'get width', 1920, { count, total: count });
+    // The shop has read it once already.
+    for (const count of [2, 4]) site.read(at(1), 'Screen', 'get width', 1920, { count, total: count });
     const other = site.script('https://cdn.example/other.js', 'function size(){ return screen.width }');
     site.read(other(1), 'Screen', 'get height', 1080);
   };
