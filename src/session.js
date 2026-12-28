@@ -113,7 +113,9 @@ export class Session {
   }
   #isHidden(url) { return !!this.#hidden.length && covers(this.#hidden, siteOf(url)); }
   #veil(item) {
-    if (item.veiled || !(this.#veiled.has(item.page) || this.#isHidden(item.url))) return;
+    // An agent may have opened a site that was hidden only later.
+    const address = item.kind === 'agent' ? item.value : item.url;
+    if (item.veiled || !(this.#veiled.has(item.page) || this.#isHidden(address))) return;
     const { id, at, kind } = item;
     for (const key of Object.keys(item)) delete item[key];
     Object.assign(item, { id, at, kind, name: '', own: true, veiled: true, stack: [], why: [] });

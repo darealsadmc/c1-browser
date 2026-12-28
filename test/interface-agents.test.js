@@ -19,15 +19,22 @@ test('the person opens and closes the way in, and an agent cannot reach the sett
   const browser = await start(t);
   const c1 = await browser.open('chrome://c1/#Agents');
   await until('the choices', () => c1("document.querySelector('[data-level][aria-checked=true]')?.dataset.level"), x => x === 'read');
-  assert.equal(readRights(browser.profile).pipe, undefined, 'no way in before somebody allows it');
+  const reading = await Cdp.overPipe((await until('the pipe', async () => readRights(browser.profile), r => r.pipe)).pipe);
+  await assert.rejects(reading.send('Target.getTargets'), /Not allowed/i, 'on read there are no pages to control');
+  await until('the notice for one that reads', () => c1("document.getElementById('agent').innerText"), s => /read only/.test(s));
+  reading.disconnect();
 
   await c1("document.querySelector('[data-level=ask]').click()");
-  const { pipe } = await until('the pipe', async () => readRights(browser.profile), r => r.pipe);
+  const { pipe } = await until('the new rights', async () => readRights(browser.profile), r => r.pipe && r.level === 'ask');
   await until('the sites', () => c1("!!document.querySelector('form.add')"), x => x);
   await c1("document.querySelector('form.add input').value = 'https://shop.example/a'; document.querySelector('form.add').requestSubmit()");
   assert.deepEqual((await until('the site', async () => readRights(browser.profile), r => r.sites.length)).sites, ['shop.example']);
 
-  const agent = await Cdp.overPipe(pipe);
+  await c1("document.querySelector('[data-list=hidden] input').value = 'bank.example'; document.querySelector('[data-list=hidden]').requestSubmit()");
+  await until('the hidden site', async () => readRights(browser.profile), r => r.hidden.length === 1);
+  await browser.open(`${home}/`); // Where the person is, an agent may act.
+
+  const agent = await Cdp.overPipe((await until('the pipe after the rights became narrower', async () => readRights(browser.profile), r => r.pipe)).pipe);
   await until('the notice', () => c1("document.getElementById('agent').innerText"), s => /agent attached/.test(s));
   const { targetInfos } = await agent.send('Target.getTargets');
   const own = targetInfos.find(x => x.url.startsWith('chrome://c1'));
@@ -41,7 +48,8 @@ test('the person opens and closes the way in, and an agent cannot reach the sett
 
   await c1("document.querySelector('#agent button').click()");
   await agent.closed;
-  await until('no pipe', async () => readRights(browser.profile), r => !r.pipe && r.level === 'read');
+  const after = await until('another pipe', async () => readRights(browser.profile), r => r.pipe && r.pipe !== pipe && r.level === 'read');
+  assert.deepEqual(after.hidden, ['bank.example'], 'what is hidden stays hidden');
   await assert.rejects(Cdp.overPipe(pipe), /does not answer/);
   assert.ok(fs.existsSync(path.join(browser.profile, 'C1 agents.json')));
 });

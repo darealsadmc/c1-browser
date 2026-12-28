@@ -54,6 +54,7 @@ const app = {
     node.textContent = 'Copied';
     setTimeout(() => { node.textContent = said; }, 900);
   },
+  refused: '', // Why the last order about agents was not taken
   left: null,
   change: null,
   async setRules(rules) {
@@ -63,8 +64,13 @@ const app = {
   },
   // Shown once the browser has taken it, so that the page never claims more or less than what holds.
   async setAgents(next) {
-    await request(`agents/${encodeURIComponent(JSON.stringify(next))}`);
-    if (status?.agents) status.agents = { ...status.agents, ...next };
+    app.refused = '';
+    try {
+      await request(`agents/${encodeURIComponent(JSON.stringify(next))}`);
+      if (status?.agents) status.agents = { ...status.agents, ...next };
+    } catch {
+      app.refused = 'Rejected by the browser: not a valid site name. Nothing changed.';
+    }
     draw();
   },
   rights: () => ({ level: 'read', sites: [], hidden: [], ...status?.agents, connected: undefined }),

@@ -111,6 +111,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] Stop only when | M5 | 2 | C++, JavaScript | Conditions for a stop: a certain site, script or function, and how many uses to skip
 - [ ] Look deeper while stopped | M5 | 3 | C++ | Open objects and arrays among the variables, and step to the next watched call
 - [ ] Timeline scrubber | M3 | 3 | TypeScript | Panel for moving through a recording
+- [ ] Replay on a busy computer | M4 | 2 | C++, JavaScript | With three browsers replaying at once, a frame or worker gets values of its own instead of the recorded ones; alone it is exact. test/replay-frames.test.js shows it
 
 ## Live view and search
 
@@ -240,26 +241,27 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] Agent watches while you browse | M4 | 3 | JavaScript | An agent can read a session that is still running and ask only for what is new
 - [x] Agent sees the browser you use | M4 | 2 | JavaScript | The MCP server finds the C1 that is open and reads its session while it is written: every tab, request, reading, script, message and cookie
 - [x] Agent controls the browser | M4 | 4 | C++, JavaScript | Tabs, navigation, reload, back, clicking, typing, scrolling, pictures, reading the page and running script in it, over a channel of C1's own instead of an open debugging port
-- [~] Agent uses every tool of C1 | M4 | 2 | JavaScript | Watch rules, stops, continue, keeping, opening recordings, notes and replay all work. Missing: what comes with the new sidebar
+- [x] Agent uses every tool of C1 | M4 | 2 | JavaScript | Watch rules, stops, continue, keeping, opening recordings, notes and replay all work. Each new part of the sidebar has to bring its command along
 - [x] Rights for agents | M4 | 3 | C++, JavaScript | Off, read only, ask before acting, or act freely; set in C1, shown while an agent is connected, with one button that ends it
-- [ ] Browser pages closed to agents | M4 | 1 | C++ | An agent cannot read settings and loses a tab that goes there, but it can still send one there; the browser should refuse the way
-- [ ] Rights held by the browser itself | M4 | 3 | C++ | Today the browser refuses its own pages and files, but the list of allowed sites is checked by our MCP server. Another program of the same user could skip it, so the browser should check it too
-- [ ] What the agent did | M4 | 2 | JavaScript, C++ | Every click, text and script of an agent as events in the recording, marked as the agent's, so they are never mistaken for the site's or the person's
-- [~] Connect Claude with one press | M4 | 2 | C++, JavaScript | C1 registers its MCP server with Claude Code by itself and shows whether it is connected
+- [x] Browser pages closed to agents | M4 | 1 | C++ | The browser refuses every address that is not a site, before Chromium sees it, also javascript:, file: and view-source:
+- [x] Rights held by the browser itself | M4 | 3 | C++ | The browser checks the list of sites on every command, so a program that skips our MCP server gains nothing. Only listed commands and parameters pass at all
+- [x] What the agent did | M4 | 2 | JavaScript, C++ | Every click, text and script of an agent as events in the recording, marked as the agent's, so they are never mistaken for the site's or the person's
+- [x] Connect Claude with one press | M4 | 2 | C++, JavaScript | A button in the Agents view registers C1's MCP server with Claude Code and the Claude desktop app, says whether it is connected and takes it away again
 - [x] Panels in the chat | M4 | 3 | JavaScript | show_site puts a live panel into the conversation: activity, what a site reads, where data goes, which scripts work. Rows open, and one press asks about an event. By the MCP Apps standard, so every client that has it shows it
 - [x] Start and ways of working | M4 | 2 | JavaScript | start says what is open, what is allowed and what fits the question; six recipes lead through whole tasks, and a person finds them as commands
 - [x] Newest MCP protocol | M4 | 2 | JavaScript | The version of July 2026, which has no beginning to agree on, and the older ones beside it
-- [ ] More panels | M4 | 3 | JavaScript | One request with its fields and who packed them, two visits side by side, the picture of a page with what an agent is about to press
+- [x] More panels | M4 | 3 | JavaScript | One request with its fields and who packed them, two visits side by side, the picture of a page with what an agent is about to press
 - [x] Progress of long tasks | M4 | 2 | JavaScript | capture, watch, replay, test and blame tell a client that asks how far they are
-- [ ] Extension file | M5 | 2 | JavaScript | One file to double-click that adds C1 to the Claude desktop app, made together with the installer
-- [ ] Agent watches with you | M4 | 2 | JavaScript | A short frame around what an agent is about to press, only in the C1 panel's picture of the page, never in the page itself
+- [~] Extension file | M5 | 2 | JavaScript | One file to double-click that adds C1 to the Claude desktop app: made, and its server starts from it. Not tried in the app itself, which may bring a Node that is too old
+- [x] Agent watches with you | M4 | 2 | JavaScript | A short frame around what an agent is about to press, only in the C1 panel's picture of the page, never in the page itself
 - [x] code command | M4 | 2 | JavaScript | Which functions ran and how often, which never did, and one of them laid out to be read with its parts that never ran. Counted by V8 in a capture or, without disturbing the visit, in a replay
 - [x] test command | M4 | 3 | JavaScript | Changes one answer in an offline replay, next to one with nothing changed. The expectation is said first; the answer is pass, fail or undecided. The packed results of a test are not kept
 - [x] Checked claims | M4 | 4 | JavaScript | What a model notes is a suggestion. A test in a replay makes it supported or refuted, only a person can confirm it, and new words begin again
-- [ ] Shared session with an agent | M4 | 4 | TypeScript, JavaScript | You and the agent look at the same recording, and you see each step it takes
+- [x] Shared session with an agent | M4 | 4 | C++, JavaScript | You and the agent look at the same recording, and the Agents view lists each question it asks and each thing it does, while it happens
+- [ ] Follow the agent | M4 | 1 | JavaScript | One switch that opens in your view whatever event, script or request the agent is looking at
 - [~] Secrets hidden in bodies and URLs | M2 | 3 | JavaScript | Cookies, login headers, passwords and card numbers are hidden from an agent, found by the names of their fields and then wherever the same value turns up. Not found: what a page encrypts, packs or names strangely
-- [ ] Sites an agent may read | M4 | 2 | JavaScript, C++ | Reading live shows every site that is open, also private ones; a list of sites to leave out, or to read only, set under Agents
-- [ ] Closed tabs in the recording | M2 | 1 | C++ | A record when a page is closed; today only the end of its whole process is known
+- [x] Sites an agent may read | M4 | 2 | JavaScript, C++ | Reading live shows every site that is open, also private ones; a list of sites to leave out, or to read only, set under Agents
+- [x] Closed tabs in the recording | M2 | 1 | C++ | A record when a page is closed, not only the end of its whole process
 
 ## C1 interface
 
@@ -411,3 +413,7 @@ Each is one line: `- [state] Topic | the contradiction | the outcome`. State: `x
 - [x] When is a claim proven | A test that passes shows what follows from one changed answer in one recording. Calling that a fact would be too much | It is called supported, one failed test outweighs those that passed, and only a person confirms
 - [x] A replay with changed answers could make payloads for another device | That is the way to test what a payload depends on, and also the first half of a tool for faking one | Runs offline, the results live in a store that is removed, and the answer names the fields that changed and not what is in them
 - [x] Explain everything or trust the reader | The views said things like "What it reads about you" in large cards, which the user called a guide for an intern | They are for working researchers: exact terms and dense tables like DevTools or IDA; explanations only as tooltips and in docs/
+- [?] How well a hidden site is hidden | The list goes by name. The same site under its IP address, through a proxy or a translation service is another name, and text a person copied from it can be pasted by an agent | Names only, said in docs/AGENTS.md. The recording itself keeps hidden sites, because it belongs to the person
+- [x] May an agent know which sites are hidden | The list of hidden names is in the file with the rights, which an agent can read as a program of the same user | Yes: a refusal has to say why, and hiding the name would only pretend safety
+- [x] A few commands or all of Chromium's language for agents | Network, Storage and Debugger would be handy, but they also read cookies of every site | A list of allowed commands and parameters. Reading comes from the recording. A new tool has to add its command to the list
+- [x] Whose scripts count | Brave runs scripts of its own in every page, and they were counted as the site's | Left out of all numbers and lists; `world:` in the filter shows them

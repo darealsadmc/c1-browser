@@ -13,32 +13,32 @@
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; padding: 14px; color: var(--ink); background: var(--page); font: 400 13px/20px var(--font-sans, system-ui, sans-serif); }
+body { margin: 0; padding: 8px 10px; color: var(--ink); background: var(--page); font: 400 12px/18px var(--font-sans, system-ui, sans-serif); }
 button, select { font: inherit; color: inherit; background: none; border: 0; }
 button { cursor: pointer; }
 button:focus-visible, select:focus-visible { outline: 2px solid var(--run); outline-offset: 1px; }
 .cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .soft { color: var(--soft); }
 .num { font-variant-numeric: tabular-nums; }
-header { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
+header { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
 header select, header b { flex: 1; min-width: 0; font-weight: 600; }
-header select { height: 32px; padding: 0 8px; border: 1px solid var(--rule); border-radius: 8px; }
+header select { height: 26px; padding: 0 8px; border: 1px solid var(--rule); border-radius: 8px; }
 header option { color: #1c1c1d; background: #fff; }
-.plain { padding: 5px 10px; border: 1px solid var(--rule); border-radius: 8px; white-space: nowrap; }
+.plain { padding: 1px 8px; border: 1px solid var(--rule); border-radius: 5px; white-space: nowrap; }
 .plain:hover, .row:hover { background: var(--hover); }
-.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 8px 12px; margin: 0 0 14px; }
-.tiles div { display: flex; flex-direction: column-reverse; }
+.tiles { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 0 0 8px; font: 12px/18px var(--font-mono, Consolas, monospace); }
+.tiles div { display: flex; gap: 6px; }
 .tiles dt { color: var(--soft); }
-.tiles dd { margin: 0; font-size: 20px; line-height: 26px; font-weight: 600; }
-h2 { margin: 0 0 6px; font-size: 13px; font-weight: 600; }
-.lane { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 8px; align-items: center; height: 24px; }
-.lane svg { display: block; width: 100%; height: 20px; border-bottom: 1px solid var(--rule); }
-.lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px 20px; margin-top: 16px; }
-.row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; width: 100%; padding: 4px 6px 7px; text-align: left; border-radius: 6px; }
-.row i { position: absolute; left: 6px; bottom: 2px; height: 3px; border-radius: 0 2px 2px 0; }
-.lines { margin: 14px 0 0; padding: 12px 0 0; border-top: 1px solid var(--rule); }
+.tiles dd { margin: 0; font-weight: 600; }
+h2 { margin: 0 0 3px; font-size: 12px; font-weight: 600; }
+.lane { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 8px; align-items: center; height: 20px; }
+.lane svg { display: block; width: 100%; height: 17px; border-bottom: 1px solid var(--rule); }
+.lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px 20px; margin-top: 10px; }
+.row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; width: 100%; padding: 1px 4px 4px; text-align: left; border-radius: 4px; font: 12px/18px var(--font-mono, Consolas, monospace); }
+.row i { position: absolute; left: 4px; bottom: 2px; height: 3px; border-radius: 0 2px 2px 0; }
+.lines { margin: 8px 0 0; padding: 6px 0 0; border-top: 1px solid var(--rule); }
 .lines header { margin-bottom: 4px; }
-.line { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 4px 6px; border-top: 1px solid var(--rule); }
+.line { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 2px 4px; border-top: 1px solid var(--rule); }
 .line code { font: 12px/18px var(--font-mono, Consolas, monospace); }
 .pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto; }
 .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 20px; }

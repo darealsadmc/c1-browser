@@ -32,7 +32,7 @@ test('an agent stops a page where it reads something, sees why, and lets it go o
   const { call } = harness(store);
   await assert.rejects(call('tabs'), /does not allow agents/);
   await c1("document.querySelector('[data-level=act]').click()");
-  await until('the pipe', async () => readRights(profile).pipe, Boolean);
+  await until('the rights', async () => readRights(profile), (r) => r.pipe && r.level === 'act');
 
   const { tab } = await call('go', { url: `${home}/` });
   const { stops } = await call('stop_at', { name: 'Navigator.hardwareConcurrency' });
@@ -50,6 +50,23 @@ test('an agent stops a page where it reads something, sees why, and lets it go o
   const { tell } = await call('tell', { on: 'take', what: 'canvas' });
   assert.equal(tell.length, 1);
   await until('the rule on the C1 page', () => c1("location.hash = '#Breakpoints'; [...document.querySelectorAll('#tabs button')].find(b => b.textContent === 'Breakpoints').click(); document.getElementById('view').innerText"), (s) => /canvas/.test(s));
+  // Its own deeds stand in the recording, and the person sees them.
+  const deeds = async () => (await call('events', { recording: 'live', kind: 'agent', limit: 200 })).events.map((e) => JSON.stringify(e));
+  await until('what the agent did', deeds, (l) => ['opened an address', 'pressed the mouse', 'let a page go on'].every((w) => l.some((d) => d.includes(w))));
+  await until('the list on the C1 page', () => c1("[...document.querySelectorAll('#tabs button')].find(b => b.textContent === 'Agents').click(); document.querySelector('[data-grid=deeds]')?.innerText"), (s) => /pressed the mouse/.test(s));
+  await call('move', { tab, how: 'close' });
+  await until('the closed tab', async () => (await call('browser')).pages.items, (l) => l.some((p) => p.closed));
+
+  // A hidden site is gone from every answer at once.
+  assert.ok((await call('events', { recording: 'live' })).total > 0);
+  const site = new URL(home).hostname;
+  await c1(`document.querySelector('[data-list=hidden] input').value = '${site}'; document.querySelector('[data-list=hidden]').requestSubmit()`);
+  await until('the hidden site', async () => readRights(profile), (r) => r.hidden.length === 1 && r.pipe);
+  const model = harness(store, { typed: true });
+  const left = await model.call('events', { recording: 'live', limit: 200 });
+  assert.ok(!JSON.stringify(left).includes(site), JSON.stringify(left));
+  assert.ok((await call('events', { recording: 'live' })).total > left.total, 'the person still sees it');
+  await assert.rejects(call('go', { url: `${home}/` }), /hidden/);
   assert.equal((await call('keep')).kept, true);
   // The browser moves the recording when it closes, if this is there.
   await until('the mark', async () => fs.existsSync(path.join(profile, 'C1 session', 'keep')), Boolean);

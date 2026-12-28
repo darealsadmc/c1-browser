@@ -37,12 +37,25 @@ export function rightsOf(read) {
   };
 }
 
+// After the rights became narrower the browser ends every connection, and names its new pipe a moment later.
+async function reach(connect, rights) {
+  for (let tries = 0; ; tries++) {
+    const now = rights();
+    try {
+      return await connect(now);
+    } catch (e) {
+      if (tries === 8 || !now.pipe) throw e;
+      await new Promise((r) => { setTimeout(r, 150); });
+    }
+  }
+}
+
 // Connects when it is first needed and again after C1 was closed or the rights changed.
 export function channel({ rights, connect = (r) => Cdp.overPipe(r.pipe) } = {}) {
   let line = null; // A promise of the connection
   let control = null;
   const linked = () => {
-    line ??= connect(rights()).then((cdp) => {
+    line ??= reach(connect, rights).then((cdp) => {
       cdp.closed.then(() => { line = control = null; });
       return cdp;
     }, (e) => {

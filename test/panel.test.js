@@ -59,7 +59,7 @@ test('the panel shows what a site does and never what it wants', { timeout: 6000
   const { run, inside } = await chat(t);
   const text = () => inside('document.body.innerText');
   const first = await until('the numbers', text, (s) => /1,840/.test(s));
-  for (const word of ['Readings', '90.1 KB', 'Canvas', 'collect.example', 'vm.js', 'Activity over 12.5 s']) assert.ok(first.includes(word), word);
+  for (const word of ['api calls', '90.1 KB', 'Canvas', 'collect.example', 'vm.js', 'Activity, 12.5 s']) assert.ok(first.includes(word), word);
   assert.equal(await inside("document.querySelectorAll('img').length"), 0, 'names of a page stay text');
 
   await inside("[...document.querySelectorAll('.row')].find(b => b.title === 'Canvas').click()");
@@ -103,7 +103,7 @@ export const VIEWS = {
 };
 
 test('a request and a comparison as panels keep the words of a site as text', { timeout: 60000 }, async (t) => {
-  for (const [name, words] of [['request', ['Fields explained', 'as MD5', 'JSON.stringify', 'pack · vm.js · cdn.example:3']], ['compare', ['Navigator.webdriver', '7 in both', 'Scripts that changed', '1920']]]) {
+  for (const [name, words] of [['request', ['fields traced', 'as MD5', 'JSON.stringify', 'pack vm.js · cdn.example:3:1']], ['compare', ['Navigator.webdriver', '7 in both', 'Changed scripts', '1920']]]) {
     const { run, inside } = await chat(t, { result: VIEWS[name] });
     const text = await until(name, () => inside('document.body.innerText'), (s) => s.includes(words[0]));
     for (const word of [...words, '<img src=x']) assert.ok(text.includes(word), `${name}: ${word}`);

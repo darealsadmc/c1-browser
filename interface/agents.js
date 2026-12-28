@@ -63,7 +63,8 @@ export function agents(app, now, { claude, did = [] } = {}) {
       el('div', { class: 'levels', role: 'radiogroup', 'aria-label': 'Access' }, ...LEVELS.map(([name, title, about]) => el('button', {
         type: 'button', role: 'radio', 'aria-checked': String(level === name), 'data-level': name, title: about, onclick: () => app.setAgents({ ...app.rights(), level: name }),
       }, title))),
-      el('p', { class: 'soft' }, LEVELS.find(([name]) => name === level)?.[2] ?? '')),
+      el('p', { class: 'soft' }, LEVELS.find(([name]) => name === level)?.[2] ?? ''),
+      app.refused && el('p', { class: 'bad', role: 'alert' }, app.refused)),
     level === 'ask' && siteList(app, now, 'sites', { title: 'Allowed sites', verb: 'Allow' }),
     level !== 'off' && siteList(app, now, 'hidden', { title: 'Hidden sites', about: 'left out of every answer to an agent', verb: 'Hide' }),
     connection(app, claude),

@@ -11,7 +11,7 @@ inside the engine, not in scripts added to the page. Windows first.
 
 Double-click `C1.exe` (made by `scripts\build-launcher.cmd` in a few seconds). It opens C1; the C1 button in the sidebar shows what the open site runs, reads, sends and stores.
 
-To let Claude use C1, run `node src/cli.js connect` once and say "start with C1". It can then read what the open browser records. Whether it may also click, type
+To let Claude use C1, press "Connect Claude" in C1 under Agents (or run `node src/cli.js connect`) and say "start with C1" in a new conversation. It can then read what the open browser records. Whether it may also click, type
 and open sites is your choice in C1 under Agents.
 
 For saved captures, run `node src/cli.js` for all commands. Needs Node 24 or newer. Without our own browser build the tools use

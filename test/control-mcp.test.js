@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import test from 'node:test';
-import { serve, skip, start } from './c1-page.js';
+import { serve, skip, start, until } from './c1-page.js';
 
 // Stands in for the browser's own pipe, which hands the same messages to the same place.
 async function pipeTo(t, profile) {
@@ -73,4 +73,22 @@ test('a model uses the open browser over MCP, within its rights', { skip, timeou
 
   allow('off');
   assert.equal((await tool('click', { tab: opened.tab, element })).isError, true, 'taken back while connected');
+});
+
+test('each question of a model that only reads is told to the browser, where the person sees it', { skip, timeout: 60000 }, async (t) => {
+  const home = await serve(t, { '/': ['text/html', '<!doctype html><title>t</title><link rel=icon href="data:,"><script>navigator.language</script>'] });
+  const browser = await start(t);
+  await browser.open(`${home}/`);
+  const c1 = await browser.open('chrome://c1/#Agents');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-steps-'));
+  const server = spawn(process.execPath, [path.join(import.meta.dirname, '../src/cli.js'), 'mcp', '--data', dir], { stdio: ['pipe', 'pipe', 'inherit'], env: { ...process.env, C1_PROFILE: browser.profile } });
+  t.after(async () => {
+    const ended = new Promise((r) => { server.once('exit', r); });
+    server.kill();
+    await ended;
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
+  server.stdout.resume();
+  server.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'events', arguments: { recording: 'live', kind: 'take' } } })}\n`);
+  await until('the step on the C1 page', () => c1("document.querySelector('[data-grid=deeds]')?.innerText"), (s) => /asked for events/.test(s));
 });

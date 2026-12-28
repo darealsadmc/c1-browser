@@ -136,21 +136,26 @@ fields and answers of every open site. "Off" under Agents ends that.
 
 - `start` and `recipe` (`src/start-verbs.js`, `src/recipes.js`): what is possible now, and the steps for whole tasks. The recipes are also MCP
   prompts, which Claude Code shows as commands.
-- `show_site`: a panel in the chat (MCP Apps). `src/panel/` becomes one page that loads nothing. `src/site-panel.js` gives it its data; the model
-  gets a short version. Names a site chose are shown as text, and what the panel says to the model holds only event numbers.
+- `show_site`, `show_request`, `show_compare` and `show_aim`: panels in the chat (MCP Apps). `src/panel.js` joins `src/panel/` into one page
+  that loads nothing. The model gets a short version of the data. `show_aim` frames in a picture what an agent is about to press. Names a site chose are shown as text, and what the panel says to the model holds only event numbers.
 
 ### Acting in it
 
 Whatever acts goes over a named pipe (`engine/brave/browser/c1/agent_pipe_win.cc`) that only programs of the same user can open and that
-exists only while the person allows agents to act. It speaks the DevTools protocol, so no debugging port is open. `C1 agents.json` in the
+exists on every level but `off`. It speaks the DevTools protocol, so no debugging port is open. `C1 agents.json` in the
 profile says what is allowed and where the pipe is.
 
 | Level | Reading what is recorded | Acting |
 |---|---|---|
 | `off` | no | no |
-| `read`, at first | yes | no, and there is no pipe |
-| `ask` | yes | on sites that were open already or are on the list |
+| `read`, at first | yes | no; the pipe only takes the state and the steps of the agent |
+| `ask` | yes | on sites a person has open or that are on the list |
 | `act` | yes | everywhere |
+
+The browser checks all of this itself, with a list of commands and parameters ([AGENTS.md](AGENTS.md)). Sites on the hidden list are left
+out of every answer. What an agent did and asked for stands in the recording as events of the kind `agent`.
+
+`node scripts/extension.js` makes `C1 Browser.mcpb`, one file that adds C1 to the Claude desktop app.
 
 - **What the browser refuses** (`agents.cc`), whatever the level: its own pages such as settings, passwords, wallet and C1, other extensions,
   and files. An agent can therefore not raise its own rights.
