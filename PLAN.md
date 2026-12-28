@@ -61,6 +61,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [ ] Scripts that fail to compile | M2 | 1 | C++ | A script with a syntax error never runs and is not recorded; sometimes it is a deliberate test of the browser
 - [~] Sensor-collection map | M2 | 3 | C++ | Reads of mouse, touch, scroll and key events are recorded by the API hook; the map of what is sampled and how often is not built
 - [ ] Native network recording | M2 | 4 | C++ | Bodies taken in the network service
+- [ ] Server answers in live sessions | M2 | 2 | JavaScript, C++ | A VM's program often arrives in an answer; the live view keeps the scripts but not that, so a session cannot be run again yet
 - [x] Native script recording | M2 | 4 | C++ | Every script and WASM module that runs, also eval, new Function, blobs and workers, with full text and who made it; captured BotGuard's hidden 69 KB script on YouTube
 - [ ] Always-on recording | M2 | 2 | C++ | Normal browsing is recorded without starting a capture
 - [ ] Capture without CDP | M2 | 3 | C++ | Removes the debugging interface pages may detect
@@ -104,6 +105,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [~] Live opcode trace | M4 | 6 | C++ | Address, opcode, operands, reads and writes of the test VM; shown nowhere yet
 - [~] Opcode table from watching | M4 | 7 | Rust | Prototype explains the simple opcodes of the test VM. Works out what each opcode does
 - [~] Differential opcode oracle | M4 | 7 | C++, JavaScript | Works on the test VM in the real V8: changes what a handler reads, keeps the explanations that hold; no checkpoints or web pages yet
+- [ ] Handlers made while running | M4 | 4 | JavaScript | BotGuard builds many of its instruction handlers with eval, one function at a time; each new one is linked to the moment and the code that made it
 - [ ] Model-proposed opcode labels | M4 | 3 | JavaScript | A model suggests meanings; only those that pass the oracle are kept
 - [ ] Lifted VM model | M4 | 8 | Rust | Handlers rebuilt from traces as runnable code and checked against the original
 - [ ] VM decompiler | M4 | 8 | Rust | Turns the VM's bytecode into readable code automatically; unexplained parts are shown raw and marked, and your corrections stay
