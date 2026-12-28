@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>C1</title>
+  <link rel="icon" href="icon.svg">
+  <link rel="stylesheet" href="//resources/brave/fonts/inter.css">
+  <link rel="stylesheet" href="//resources/brave/fonts/poppins.css">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="bar">
+      <select id="site" aria-label="Site"></select>
+      <button id="pause" class="plain" type="button" aria-pressed="false">Pause</button>
+      <button id="full" class="plain" type="button">Open in a tab</button>
+    </div>
+    <div class="bar">
+      <select id="span" aria-label="Time">
+        <option value="0">Whole visit</option>
+        <option value="60000">Last minute</option>
+        <option value="10000">Last 10 seconds</option>
+        <option value="drag" hidden>Selected time</option>
+      </select>
+      <input id="find" type="search" placeholder="Filter by address, API or script" aria-label="Filter" autocomplete="off" spellcheck="false">
+    </div>
+    <div id="stopped" role="alert" hidden></div>
+    <div id="tabs" role="tablist"></div>
+  </header>
+  <main id="view"></main>
+  <aside id="detail" aria-label="Details" hidden></aside>
+  <footer><span id="state" class="cut" role="status">Opening the recording</span><button id="keep" class="plain" type="button" hidden>Keep it</button></footer>
+  <div id="tip" role="tooltip" hidden></div>
+</body>
+</html>

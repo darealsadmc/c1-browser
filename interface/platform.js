@@ -1,0 +1,90 @@
+// The browser's version of src/platform.js. The reading code only needs a small part of what Node's Buffer can do.
+const utf8 = new TextDecoder('utf-8', { ignoreBOM: true });
+const join = units => {
+  let out = '';
+  for (let i = 0; i < units.length; i += 8192) out += String.fromCharCode(...units.subarray(i, i + 8192));
+  return out;
+};
+
+export class Buffer extends Uint8Array {
+  static from(source, encoding, length) {
+    if (source instanceof ArrayBuffer) return new Buffer(source, encoding, length); // A view, like Node's
+    if (typeof source !== 'string') return new Buffer(source);
+    if (encoding && encoding !== 'utf8') throw new Error(`cannot read ${encoding}`);
+    const bytes = new TextEncoder().encode(source);
+    return new Buffer(bytes.buffer, bytes.byteOffset, bytes.length);
+  }
+  static alloc(size) { return new Buffer(size); }
+  static isBuffer(x) { return x instanceof Buffer; }
+  static concat(parts) {
+    const out = new Buffer(parts.reduce((n, p) => n + p.length, 0));
+    let at = 0;
+    for (const p of parts) {
+      out.set(p, at);
+      at += p.length;
+    }
+    return out;
+  }
+  // Like Node's: a view on the same memory, not a copy.
+  subarray(from = 0, to = this.length) {
+    const start = Math.min(from, this.length);
+    return new Buffer(this.buffer, this.byteOffset + start, Math.max(0, Math.min(to, this.length) - start));
+  }
+  #reader;
+  #view() { return this.#reader ??= new DataView(this.buffer, this.byteOffset, this.length); }
+  readUInt32LE(at) { return this.#view().getUint32(at, true); }
+  readBigUInt64LE(at) { return this.#view().getBigUint64(at, true); }
+  readDoubleLE(at) { return this.#view().getFloat64(at, true); }
+  equals(other) { return this.length === other.length && this.every((b, i) => b === other[i]); }
+  toString(encoding = 'utf8') {
+    if (encoding === 'hex') return this.toHex();
+    if (encoding === 'base64') return this.toBase64();
+    // TextDecoder calls Windows-1252 "latin1", which changes 27 characters.
+    if (encoding === 'latin1') return join(new Uint8Array(this.buffer, this.byteOffset, this.length));
+    // It also replaces halves of character pairs, and protected scripts keep bytecode in exactly such strings.
+    if (encoding === 'utf16le') return join(new Uint16Array(this.slice(0, this.length & ~1).buffer));
+    return utf8.decode(this);
+  }
+}
+
+const TABLE = Uint32Array.from({ length: 256 }, (_, i) => {
+  let c = i;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1;
+  return c;
+});
+export function crc32(bytes) {
+  let c = -1;
+  for (let i = 0; i < bytes.length; i++) c = TABLE[(c ^ bytes[i]) & 255] ^ (c >>> 8);
+  return ~c >>> 0;
+}
+
+// A browser can only unpack without blocking, which happens when somebody looks at a body. Until then it stays packed.
+export function unpack() { throw new Error('unpacked when it is shown'); }
+
+const NAMES = { gzip: ['gzip'], 'x-gzip': ['gzip'], deflate: ['deflate', 'deflate-raw'], br: ['brotli', 'br'], zstd: ['zstd'] };
+export async function unpackLater(encodings, bytes) {
+  let out = bytes;
+  for (const encoding of encodings.split(',')) {
+    let done = null;
+    for (const name of NAMES[encoding] ?? []) {
+      try {
+        const stream = new Blob([out]).stream().pipeThrough(new DecompressionStream(name));
+        done = new Uint8Array(await new Response(stream).arrayBuffer());
+        break;
+      } catch {}
+    }
+    if (!done) return null;
+    out = done;
+  }
+  return out;
+}
+
+// Asks the browser. Pages at chrome:// addresses may not use fetch().
+export const request = (path, responseType = 'json') => new Promise((ok, no) => {
+  const r = new XMLHttpRequest();
+  r.open('GET', path);
+  r.responseType = responseType;
+  r.onload = () => (r.response === null ? no(new Error('no answer')) : ok(r.response));
+  r.onerror = () => no(new Error('the browser did not answer'));
+  r.send();
+});

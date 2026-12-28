@@ -1,0 +1,59 @@
+// The files of chrome://c1.
+//   node scripts/interface.js copy <folder>          puts them beside a browser, in <folder>\c1-interface
+//   node scripts/interface.js serve <recording>      shows them with a recording in any browser, to work on their look
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.join(import.meta.dirname, '..');
+
+// Our own files, and what they need of src/. A file in interface/ goes before one of the same name in src/.
+export function interfaceFiles() {
+  const own = path.join(root, 'interface');
+  const files = new Map(fs.readdirSync(own).map(n => [n, path.join(own, n)]));
+  for (const [, from] of files) {
+    if (!from.endsWith('.js')) continue;
+    for (const [, name] of fs.readFileSync(from, 'utf8').matchAll(/^(?:import|export)[^'\n]* from '\.\/([\w-]+\.js)';/gm)) {
+      if (!files.has(name)) files.set(name, path.join(root, 'src', name));
+    }
+  }
+  return files;
+}
+
+export function copyInterface(folder) {
+  const to = path.join(folder, 'c1-interface');
+  fs.mkdirSync(to, { recursive: true });
+  const files = interfaceFiles();
+  for (const [name, from] of files) fs.copyFileSync(from, path.join(to, name));
+  return files.size;
+}
+
+const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml' };
+export function serveInterface(recording) {
+  const files = interfaceFiles();
+  let rules = '{}';
+  const server = http.createServer((q, r) => {
+    const name = q.url.slice(1).split('?')[0] || 'index.html';
+    if (name === 'state' || name === 'keep' || name.startsWith('rules/')) {
+      if (name.startsWith('rules/')) rules = decodeURIComponent(name.slice(6));
+      r.end(JSON.stringify({ recording: true, temporary: true, rules, parts: [{ number: 1, size: fs.statSync(recording).size }] }));
+    } else if (name.startsWith('data/')) {
+      const start = Number(name.split('/')[2]);
+      fs.createReadStream(recording, { start, end: start + (4 << 20) - 1 }).pipe(r);
+    } else if (files.has(name)) {
+      r.setHeader('content-type', TYPES[path.extname(name)]);
+      // Brave's fonts are built into the browser. Elsewhere the page would wait for a host that does not exist.
+      const text = fs.readFileSync(files.get(name), 'utf8');
+      r.end(name === 'index.html' ? text.replace(/.*"\/\/resources\/.*\n/g, '') : text);
+    } else r.writeHead(404).end();
+  });
+  return new Promise(done => { server.listen(0, '127.0.0.1', () => done({ url: `http://127.0.0.1:${server.address().port}/`, close: () => server.close() })); });
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const [, , what, where] = process.argv;
+  if (what === 'copy' && where) console.log(`${copyInterface(where)} files -> ${where}`);
+  else if (what === 'serve' && where) console.log((await serveInterface(where)).url);
+  else throw new Error('usage: interface.js copy <folder> | serve <recording>');
+}

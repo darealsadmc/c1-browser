@@ -1,0 +1,132 @@
+// One item, completely: its facts, what brought it about, the code that did it, and what was sent and answered.
+import { ON, inWords, stopNames, subject } from './rules.js';
+import { bytes, clock, count, el, failure, file, host, millis, place, say, valueOf } from './format.js';
+
+const facts = item => ({
+  Address: item.url && item.kind === 'send' ? item.url.split('?')[0].slice(0, 500) : undefined,
+  Value: item.kind === 'store' ? undefined : valueOf(item),
+  Arguments: item.args?.length ? item.args.map(String).join(', ') : undefined,
+  Topic: item.group,
+  'Module digest': item.module,
+  'Calls so far': item.kind === 'wasm' ? count(item.total) : undefined,
+  'Perhaps the memory it was given': item.memory && (item.memory.text ?? item.memory.hex),
+  Status: failure(item) ?? item.status,
+  Type: item.type,
+  Sent: item.sent ? bytes(item.sent) : undefined,
+  Received: item.received ? bytes(item.received) : undefined,
+  Took: item.took === undefined ? undefined : millis(item.took),
+  Messages: item.messages,
+  'Own addresses': item.ownAddresses?.join(', '),
+  'Addresses of the other side': item.otherAddresses?.join(', '),
+  Domain: item.domain,
+  Refused: item.refused && (item.because ?? 'yes'),
+  Times: item.count > 1 ? count(item.count) : undefined,
+  'Script time': item.kind === 'run' ? millis(item.ms) : undefined,
+  Worker: item.worker,
+  'Run by': item.world && `${item.world}, not the page`,
+  Process: item.pid,
+  At: clock(item.at),
+});
+
+const section = (title, ...children) => [el('h3', {}, title), ...children.filter(Boolean)];
+const headers = list => el('dl', {}, ...list.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]));
+function fieldsOf(url) {
+  try {
+    return [...new URL(url).searchParams];
+  } catch {
+    return [];
+  }
+}
+const shown = part => el('pre', {}, part.text ?? (part.packed ? `Packed with ${part.packed}; this browser cannot unpack it here.` : part.hex));
+
+function chainOf(item, showCode) {
+  const steps = item.why?.length ? item.why : (item.stack ?? []).map((who, i) => ({ what: i ? 'called from' : 'done by', who }));
+  return el('ol', { class: 'chain' }, ...steps.map(s => (s.gap
+    ? el('li', { class: 'gap soft' }, s.gap)
+    : el('li', {}, el('span', { class: 'soft' }, s.what), s.who && (s.who.script === undefined
+      ? el('div', {}, file(s.who.url))
+      : el('button', { type: 'button', onclick: () => showCode(s.who) }, `${s.who.fn ?? ''} `, el('span', { class: 'soft' }, `${file(s.who.url)}:${s.who.line}:${s.who.column}`)))))));
+}
+
+// "Tell me" and "stop here", as buttons that show whether they are on.
+function orders(item, app) {
+  const box = el('div', { class: 'orders' });
+  const draw = () => {
+    const { watch, stop } = app.rules;
+    const buttons = [];
+    const names = stopNames(item);
+    if (names.length) {
+      const on = names.every(n => stop.includes(n));
+      buttons.push([on, on ? 'Do not stop here any more' : 'Stop when this is used again', { watch, stop: on ? stop.filter(n => !names.includes(n)) : [...stop, ...names] }]);
+    }
+    if (subject(item) && item.kind in ON) {
+      const rule = { on: item.kind, what: subject(item), site: host(app.siteOf(item)) };
+      const on = watch.some(r => inWords(r) === inWords(rule));
+      buttons.push([on, on ? 'Do not tell me any more' : 'Tell me when this happens again', { stop, watch: on ? watch.filter(r => inWords(r) !== inWords(rule)) : [...watch, rule] }]);
+    }
+    box.replaceChildren(...buttons.map(([on, text, next]) => el('button', { class: 'plain', type: 'button', 'aria-pressed': String(on), onclick: () => { app.setRules(next); draw(); } }, text)));
+  };
+  draw();
+  return box;
+}
+
+// The variables of the functions that were running when the page was stopped.
+const variables = item => section('Variables', ...(item.vars.length ? item.vars : [{ fn: '', vars: [] }]).map((f, n) => el('details', { open: n === 0 }, el('summary', {}, f.fn || '(no name)'),
+  f.vars.length ? el('dl', {}, ...f.vars.flatMap(([scope, name, value]) => [el('dt', { title: scope }, name), el('dd', {}, value)])) : el('p', { class: 'soft' }, 'None are left. The code was optimised, or it has none.'))));
+
+// Where a value went, or which readings a request holds and how it was put together.
+function flows({ into, holds, packed }, { item, choose }) {
+  const link = (id, text, note) => el('li', {}, el('button', { type: 'button', onclick: () => choose(id) }, text, el('span', { class: 'soft' }, ` ${note}`)));
+  const list = rows => el('ol', { class: 'chain plainlist' }, ...rows);
+  const out = [];
+  if (into.length) out.push(...section('The same value is in', list(into.map(i => link(i.to, say(item(i.to)), `${i.field}, ${i.how}`)))));
+  if (holds.length) out.push(...section('Holds what the site read', list(holds.map(h => link(h.from, h.name, `${h.field}, ${h.how}`)))));
+  if (packed) {
+    const title = packed.sure ? 'Packed by' : packed.steps.length ? 'Probably packed by' : 'How it was packed is not known';
+    const steps = packed.steps.map(s => link(s.id, `${s.name}`, `in ${place(s.who)}`));
+    const why = packed.sure ? undefined : packed.steps.length ? 'These ran just before in one of the same functions, but what they made is not what was sent.' : 'The site used code of its own, not what the browser offers for this.';
+    out.push(...section(title, why && el('p', { class: 'soft' }, why), list([...steps, ...(packed.busy ? [link(packed.busy.id, place(packed.busy.who), `ran longest just before, ${millis(packed.busy.ms)}. A first place to look.`)] : [])])));
+  }
+  return out;
+}
+
+export function detail(box, item, { app, ask, choose, item: byId, close }) {
+  const code = el('div');
+  const showCode = async who => {
+    const c = await ask({ ask: 'code', frame: who });
+    if (c.error) {
+      code.replaceChildren(el('p', { class: 'soft' }, c.error));
+      return;
+    }
+    const word = /^[\w$]+|^./.exec(c.text.slice(c.at))?.[0] ?? '';
+    const mark = el('mark', {}, word);
+    const pre = el('pre', {}, el('span', { class: 'soft' }, c.before), c.text.slice(0, c.at), mark, c.text.slice(c.at + word.length), el('span', { class: 'soft' }, c.after));
+    code.replaceChildren(...section(`Code of ${who.fn || '(no name)'}`), pre);
+    pre.scrollTop = mark.offsetTop - pre.offsetTop - pre.clientHeight / 2;
+  };
+  const rest = el('div');
+  const went = el('div');
+  box.replaceChildren(
+    el('button', { class: 'plain back', type: 'button', onclick: close }, 'Back'),
+    el('h2', {}, say(item)),
+    el('dl', {}, ...Object.entries(facts(item)).filter(([, v]) => v !== undefined && v !== false && v !== '').flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])),
+    orders(item, app),
+    ...(item.kind === 'pause' ? [!item.over && el('button', { class: 'plain', type: 'button', onclick: e => { app.goOn(item.pid); e.target.remove(); } }, 'Continue'), ...variables(item)].filter(Boolean) : []),
+    went, ...section('Why it happened', chainOf(item, showCode)), code, rest,
+  );
+  box.scrollTop = 0;
+  const first = item.who ?? item.stack?.[0];
+  if (first?.script !== undefined) showCode(first);
+  if (!['run', 'pause', 'wasm'].includes(item.kind)) ask({ ask: 'flows', id: item.id }).then(f => f.error || went.replaceChildren(...flows(f, { item: byId, choose })));
+  if (item.kind === 'send') {
+    const fields = fieldsOf(item.url);
+    if (fields.length) code.before(...section('Sent in the address', headers(fields)));
+    ask({ ask: 'body', id: item.id }).then(b => rest.replaceChildren(
+      ...(b.upload ? section(`Sent, ${bytes(b.upload.size)}`, shown(b.upload)) : []),
+      ...(b.messages ? section('Messages', ...b.messages.map(m => el('div', {}, el('span', { class: 'soft' }, `${m.sent ? 'sent' : 'received'}${m.what && !['text', 'binary'].includes(m.what) ? ` ${m.what}` : ''}${m.stream === undefined ? '' : ` on stream ${m.stream}`}, ${bytes(m.size)}`), shown(m)))) : []),
+      ...(b.body ? section(`Answer, ${bytes(b.body.size)}${b.body.cut ? ', first part' : ''}`, shown(b.body)) : []),
+      ...(b.sentHeaders?.length ? section('Request headers', headers(b.sentHeaders)) : []),
+      ...(b.headers?.length ? section('Answer headers', headers(b.headers)) : []),
+    ));
+  }
+}

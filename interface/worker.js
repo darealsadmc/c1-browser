@@ -1,0 +1,64 @@
+// Reads the recording while the browser writes it, and answers questions about it. The page stays quick, whatever a site does.
+import { unpackLater } from './platform.js';
+import { Reader } from './reader.js';
+
+const reader = new Reader();
+const { session } = reader;
+let told = '';
+let pages = '';
+
+// Only what a list needs; the rest is asked for when somebody looks at one item.
+function brief({ sentHeaders, headers, ...item }) { return item; }
+
+function tell({ state, items }) {
+  for (let i = 0; i < items.length; i += 2000) postMessage({ items: items.slice(i, i + 2000).map(brief) });
+  const list = [...session.pages.values()];
+  const text = JSON.stringify(list);
+  if (text !== pages) postMessage({ pages: list });
+  pages = text;
+  const { read, behind } = reader;
+  const news = [read, behind, state.recording, state.temporary, state.front, state.rules].join(' ');
+  if (news !== told) postMessage({ state: { ...state, read, behind, problems: session.problems.slice(0, 50) } });
+  told = news;
+}
+
+const text = bytes => {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return null;
+  }
+};
+const SHOWN = 200_000;
+const shown = bytes => ({ size: bytes.length, text: text(bytes.subarray(0, SHOWN)) ?? undefined, hex: [...bytes.subarray(0, 512)].map(b => b.toString(16).padStart(2, '0')).join(' '), cut: bytes.length > SHOWN });
+
+const answers = {
+  code: ({ frame }) => session.code(frame),
+  flows: ({ id }) => session.flows(id),
+  left: ({ page }) => session.left(page),
+  visit: ({ page }) => session.visit(page),
+  async body({ id }) {
+    const { sentHeaders, headers } = session.items[id - 1];
+    const kept = session.bodies.get(id);
+    if (!kept) return { sentHeaders, headers };
+    const body = kept.packed ? await unpackLater(kept.packed, kept.body) : kept.body;
+    return {
+      sentHeaders, headers,
+      ...(kept.upload.length && { upload: shown(kept.upload) }),
+      ...(kept.body.length && { body: body ? shown(body) : { size: kept.body.length, packed: kept.packed } }),
+      ...(kept.messages && { messages: kept.messages.slice(-200).map(m => ({ sent: m.sent, whole: m.whole, what: m.what, stream: m.stream, ...shown(m.bytes.subarray(0, 4000)), size: m.size ?? m.bytes.length })) }),
+    };
+  },
+};
+onmessage = async ({ data }) => {
+  let answer;
+  try {
+    answer = await answers[data.ask](data);
+  } catch (e) {
+    answer = { error: e.message };
+  }
+  postMessage({ answer, to: data.to });
+};
+
+// Not awaited: questions only arrive once this script has ended.
+reader.follow(tell, trouble => postMessage({ trouble }));
