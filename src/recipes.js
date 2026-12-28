@@ -33,10 +33,23 @@ export const RECIPES = [
     ],
   },
   {
+    name: 'prove-it', title: 'Is this claim true?', about: 'Turns a claim about a page into a test: one answer of the browser is changed in a replay, and only that.',
+    input: { name: 'claim', about: 'Such as: the token depends on the number of processor cores' },
+    steps: [
+      'capture the address, or take a capture that exists. Only captures made with C1 can be tested.',
+      'note the claim with its evidence. It is a suggestion so far.',
+      'Name the reading that the claim is about, as events shows it, and the field that should depend on it. Say what you expect before you test.',
+      'test with that api, another value, expect and where, and with note. Then test the opposite: a reading that should not matter, with expect same.',
+      'undecided is an answer too: say why. fail means that the claim is wrong as it stands; write a better one and do not bend the old one.',
+      'Answer with the claim, what was changed, what followed, and what this does not show: it is one page, one recording.',
+    ],
+  },
+  {
     name: 'find-the-vm', title: 'Is there a VM in this page?', about: 'Looks for an interpreter in the scripts, and says what is proven and what is not.',
     input: { name: 'site', about: 'Address of the site; empty for the one that is open' },
     steps: [
       LIVE, 'scripts and overview: which scripts take the most time, and which were made while running.',
+      'capture with functions, then code: a function that runs thousands of times in a script with few functions is where to look.',
       'source on events of the slowest: look for a loop that takes a number from an array and picks what to do by it (a switch, or a table of functions), and for a long array or text it reads from.',
       'A decompressor, a parser and a game look similar. A VM runs the same program for other inputs; one recording cannot prove that.',
       'Answer with the loop, the table of operations and the program, each with script, line and column, and call it "likely" until two recordings with different inputs show the same program.',
@@ -47,7 +60,7 @@ export const RECIPES = [
     input: { name: 'site', about: 'Address of the site' },
     steps: [
       'blame the address: the same page in plain Brave and in C1, and what differs in every run.',
-      'If nothing differs, the cause is the site or Brave: failed requests and missing files in overview.',
+      'If nothing differs, the cause is the site or Brave: failed requests and missing files in overview. When it worked before, compare a recording of then with one of now.',
       'If something differs, why on the first event that differs. Say plainly when C1 is the cause.',
     ],
   },

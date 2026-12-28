@@ -222,8 +222,8 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 
 - [x] Live view saved in recordings | M2 | 3 | JavaScript | Every live session is stored and can be read back, with the exact recorder file beside it
 - [x] Reopen a saved session | M2 | 1 | JavaScript | The same screen for a past session, with the event number to give to an agent or cite in a note
-- [~] Shared data model | M2 | 3 | JavaScript | Events now have one ID that notes and commands share; targets, places and code are still separate
-- [ ] Evidence labels | M2 | 2 | JavaScript | Every item says whether it was seen live, found in replay, forced, or suggested by a model
+- [x] Shared data model | M2 | 3 | JavaScript | One number for each event, script, function, request and note in every command. A note can also hold an event of the open browser, whose number ends with it, in words
+- [x] Evidence labels | M2 | 2 | JavaScript | Every answer about a session says whether it was seen live or in a replay, and every note whether it is a suggestion, tested or confirmed
 - [x] overview command | M2 | 1 | JavaScript | A short summary, page by page, so an agent never starts from thousands of raw events
 - [x] events command | M2 | 1 | JavaScript | What ran, was read, sent or stored, filtered by page, kind or any text in the event
 - [x] why command | M2 | 2 | JavaScript | The chain of causes behind any event, with unknown links marked
@@ -236,7 +236,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] Watch rules | M5 | 2 | C++, JavaScript | "Tell me when any site reads the canvas", also while the sidebar is closed, as a notification of the system
 - [x] Function that packs the payload | M5 | 3 | JavaScript, C++ | From the request back over btoa, encryption and TextEncoder to the JSON.stringify that began it, each step checked by its value. Code that packs in its own way is only guessed at
 - [x] follow command | M5 | 1 | JavaScript | Agents get the same answers as the sidebar: where a reading went, what a request holds, what packed it and what changed since the last visit
-- [ ] Compare two watched sessions | M4 | 3 | JavaScript | What one site reads, sends and stores that another does not, or the same site on two days
+- [x] Compare two watched sessions | M4 | 3 | JavaScript | compare: what one reads, asks for, stores and runs that the other does not, readings with other values, changed scripts, and the same code under another address
 - [x] Agent watches while you browse | M4 | 3 | JavaScript | An agent can read a session that is still running and ask only for what is new
 - [x] Agent sees the browser you use | M4 | 2 | JavaScript | The MCP server finds the C1 that is open and reads its session while it is written: every tab, request, reading, script, message and cookie
 - [x] Agent controls the browser | M4 | 4 | C++, JavaScript | Tabs, navigation, reload, back, clicking, typing, scrolling, pictures, reading the page and running script in it, over a channel of C1's own instead of an open debugging port
@@ -250,12 +250,12 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] Start and ways of working | M4 | 2 | JavaScript | start says what is open, what is allowed and what fits the question; six recipes lead through whole tasks, and a person finds them as commands
 - [x] Newest MCP protocol | M4 | 2 | JavaScript | The version of July 2026, which has no beginning to agree on, and the older ones beside it
 - [ ] More panels | M4 | 3 | JavaScript | One request with its fields and who packed them, two visits side by side, the picture of a page with what an agent is about to press
-- [ ] Progress of long tasks | M4 | 2 | JavaScript | capture, watch and blame take a minute and say nothing meanwhile; the protocol can report each step
+- [x] Progress of long tasks | M4 | 2 | JavaScript | capture, watch, replay, test and blame tell a client that asks how far they are
 - [ ] Extension file | M5 | 2 | JavaScript | One file to double-click that adds C1 to the Claude desktop app, made together with the installer
 - [ ] Agent watches with you | M4 | 2 | JavaScript | A short frame around what an agent is about to press, only in the C1 panel's picture of the page, never in the page itself
-- [ ] code command | M4 | 2 | JavaScript | Which functions ran, which never did, and the readable source of one of them
-- [ ] test command | M4 | 3 | JavaScript | Change an input in replay, state the expected result first, and get pass or fail
-- [ ] Checked claims | M4 | 4 | JavaScript | An agent's finding enters the notebook as a fact only after a replay test; until then it is marked as a suggestion
+- [x] code command | M4 | 2 | JavaScript | Which functions ran and how often, which never did, and one of them laid out to be read with its parts that never ran. Counted by V8 in a capture or, without disturbing the visit, in a replay
+- [x] test command | M4 | 3 | JavaScript | Changes one answer in an offline replay, next to one with nothing changed. The expectation is said first; the answer is pass, fail or undecided. The packed results of a test are not kept
+- [x] Checked claims | M4 | 4 | JavaScript | What a model notes is a suggestion. A test in a replay makes it supported or refuted, only a person can confirm it, and new words begin again
 - [ ] Shared session with an agent | M4 | 4 | TypeScript, JavaScript | You and the agent look at the same recording, and you see each step it takes
 - [~] Secrets hidden in bodies and URLs | M2 | 3 | JavaScript | Cookies, login headers, passwords and card numbers are hidden from an agent, found by the names of their fields and then wherever the same value turns up. Not found: what a page encrypts, packs or names strangely
 - [ ] Sites an agent may read | M4 | 2 | JavaScript, C++ | Reading live shows every site that is open, also private ones; a list of sites to leave out, or to read only, set under Agents
@@ -401,3 +401,5 @@ Each is one line: `- [state] Topic | the contradiction | the outcome`. State: `x
 - [x] A panel that talks to the model for the person | One press should ask about an event, but the names in it were chosen by the site, and a site could put its own words into the question | The question holds only the number of the event
 - [?] A sidebar of our own or Brave's with our buttons | Writing the whole strip again would mean keeping up with every Brave update, but one C1 button among Brave's does not feel like a tool of its own | Proposed: Brave's strip stays as the frame, with our buttons in it, one for each panel, and without wallet, chat, news and talk. Open: whether bookmarks and history stay
 - [x] Many categories at once or one after the other | Work jumped between agents, replay, interface and builds, and each category stayed half done | One category is finished and tested before the next. Bugs and speed come after the features. First: Agents and deep work. The vm command moved to VM tracing, because it needs the tracer inside the browser
+- [x] When is a claim proven | A test that passes shows what follows from one changed answer in one recording. Calling that a fact would be too much | It is called supported, one failed test outweighs those that passed, and only a person confirms
+- [x] A replay with changed answers could make payloads for another device | That is the way to test what a payload depends on, and also the first half of a tool for faking one | Runs offline, the results live in a store that is removed, and the answer names the fields that changed and not what is in them

@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS requests(id INTEGER PRIMARY KEY, instance INTEGER REF
 CREATE TABLE IF NOT EXISTS scripts(id INTEGER PRIMARY KEY, instance INTEGER REFERENCES instances(id), target TEXT, url TEXT, kind TEXT, hash TEXT, stack TEXT, line INTEGER, col INTEGER, world TEXT, failed INTEGER);
 CREATE TABLE IF NOT EXISTS frames(id INTEGER PRIMARY KEY, instance INTEGER REFERENCES instances(id), url TEXT, direction TEXT, opcode INTEGER, body TEXT);
 CREATE TABLE IF NOT EXISTS gaps(id INTEGER PRIMARY KEY, instance INTEGER REFERENCES instances(id), what TEXT, detail TEXT);
-CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, target TEXT, kind TEXT, text TEXT, refs TEXT, data TEXT, created TEXT, updated TEXT);
+CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, target TEXT, kind TEXT, text TEXT, refs TEXT, data TEXT, created TEXT, updated TEXT, state TEXT, tests TEXT);
 CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, instance INTEGER REFERENCES instances(id), item INTEGER, data TEXT, UNIQUE(instance, item));
 CREATE TABLE IF NOT EXISTS texts(id INTEGER PRIMARY KEY, instance INTEGER REFERENCES instances(id), target TEXT, url TEXT, title TEXT, taken TEXT, moment TEXT, hash TEXT);
 CREATE INDEX IF NOT EXISTS req_inst ON requests(instance); CREATE INDEX IF NOT EXISTS scr_inst ON scripts(instance);`;
@@ -37,9 +37,13 @@ export class Store {
     this.db = new DatabaseSync(path.join(dir, 'c1.sqlite'));
     this.db.exec('PRAGMA busy_timeout = 10000'); // A model's server and a command can use the same store.
     patiently(() => this.db.exec(SCHEMA));
-    // Stores made before scripts had a starting place.
-    const has = new Set(this.all('PRAGMA table_info(scripts)').map(c => c.name));
-    for (const [c, type] of [['line', 'INTEGER'], ['col', 'INTEGER'], ['world', 'TEXT'], ['failed', 'INTEGER']]) if (!has.has(c)) this.db.exec(`ALTER TABLE scripts ADD COLUMN ${c} ${type}`);
+    // Stores of earlier versions lack these.
+    this.#columns('scripts', { line: 'INTEGER', col: 'INTEGER', world: 'TEXT', failed: 'INTEGER' });
+    this.#columns('notes', { state: 'TEXT', tests: 'TEXT' });
+  }
+  #columns(table, wanted) {
+    const has = new Set(this.all(`PRAGMA table_info(${table})`).map(c => c.name));
+    for (const [c, type] of Object.entries(wanted)) if (!has.has(c)) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${c} ${type}`);
   }
   insert(table, row) {
     const k = Object.keys(row);
@@ -67,6 +71,20 @@ export class Store {
     const row = this.db.prepare('SELECT * FROM instances WHERE id=?').get(id);
     if (!row) throw new Error(`No instance ${id}`);
     return row;
+  }
+  // One session with all it needs, into another store. Returns its number there.
+  copyInstance(id, to) {
+    const { id: _, ...row } = this.instance(id);
+    const instance = to.insert('instances', row);
+    for (const table of ['requests', 'scripts']) {
+      for (const { id: _old, ...r } of this.all(`SELECT * FROM ${table} WHERE instance=? ORDER BY id`, id)) {
+        for (const hash of [r.req_body, r.resp_body, r.hash]) if (hash) to.put(this.get(hash));
+        to.insert(table, { ...r, instance });
+      }
+    }
+    const { tape, order } = JSON.parse(row.config ?? '{}');
+    for (const hash of [tape, order]) if (hash) to.put(this.get(hash));
+    return instance;
   }
   search(text) {
     const seen = new Map(), has = h => {

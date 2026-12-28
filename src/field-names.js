@@ -1,6 +1,7 @@
 // The names of fields that C1 itself uses in answers. A page can choose names too, such as those of headers, so whatever is not here (or in
 // OURS and LABELS of untrusted.js) is moved into a value and marked. One name on each line, so that two people can add some.
 export const FIELD_NAMES = `
+a
 able
 about
 activity
@@ -10,10 +11,12 @@ anonymous
 answer
 answers
 answers_came
+api
 argument
 arguments
 at_least
 attributes
+b
 because
 blob
 body
@@ -23,6 +26,7 @@ c1
 call
 caller
 calls
+change
 changed
 changes_by_itself
 closed
@@ -31,6 +35,7 @@ column
 comments
 complete
 constant
+control
 cookies
 copies
 count
@@ -46,6 +51,8 @@ ended_later
 eval
 event
 events
+evidence
+expect
 failed_requests
 fields
 first
@@ -68,6 +75,7 @@ host
 hosts
 how
 id
+in_both
 in_c1
 in_code_before
 in_plain
@@ -89,15 +97,19 @@ live
 loaded
 machine
 made_by
+means
 measured
 megabytes
 message
 messages
 mime
 missing
+moves_by_itself
 ms
 names
 near
+never
+never_ran
 new
 not_searched
 not_the_page
@@ -105,19 +117,27 @@ notes
 now
 number
 offset
+only_in_a
+only_in_b
 only_named_in
+other_values
 outline
 packed
 page
 pages
 panel
 parts
+parts_never_run
 pause
 picture
 places
 plain
 process
+ran
+ran_length
 ran_longest_before
+raw
+readable
 reading
 readings
 reads
@@ -138,6 +158,7 @@ run
 running
 runs
 same
+same_code_elsewhere
 script
 scripts
 seconds
@@ -155,7 +176,9 @@ site
 site_workers
 sites
 size
+sizes
 stack
+state
 status
 steps
 stops
@@ -166,6 +189,7 @@ tab
 take
 takes
 tell
+tests
 then
 threw
 times

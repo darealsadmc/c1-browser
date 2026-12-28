@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { launch, launchQuiet } from './browser.js';
+import { packCoverage, START } from './coverage.js';
 import { importRecording } from './import.js';
 import { NETWORK, networkRecorder } from './network.js';
 import { pageText } from './pagetext.js';
@@ -12,19 +13,20 @@ const J = JSON.stringify;
 // Records one page load as an instance. With `replay`, every request is answered from that instance instead of the network, and in our own
 // browser every answer an API gave as well (replay.js). How well that went is in the settings of the new instance, under `replay`.
 export async function capture(store, url, opts = {}) {
-  const { label = '', idle = 1500, timeout = 30000, manual = false, headless = false, args = [], shields = false, replay } = opts;
+  const { label = '', idle = 1500, timeout = 30000, manual = false, headless = false, args = [], shields = false, replay, functions = false } = opts;
   const dir = fs.mkdtempSync(path.join(store.dir, 'engine-')), record = path.join(dir, 'engine.c1rec');
   try {
-    return await captureIn(record, store, url, { label, idle, timeout, manual, headless, args, shields, replay });
+    return await captureIn(record, store, url, { label, idle, timeout, manual, headless, args, shields, replay, functions });
   } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 }
-async function captureIn(record, store, url, { label, idle, timeout, manual, headless, args, shields, replay }) {
+async function captureIn(record, store, url, { label, idle, timeout, manual, headless, args, shields, replay, functions }) {
   const source = replay && tapeOf(store, replay), tape = source?.tape && path.join(path.dirname(record), 'tape.c1rec');
   if (tape) fs.writeFileSync(tape, store.get(source.tape));
   const browser = await launch({ headless, shields, record, args: [...replay ? replaySwitches(tape, source?.exact) : [], ...args] });
   const { cdp } = browser;
   const instance = store.insert('instances', { label, url, started: new Date().toISOString(), browser: browser.product, config: J({ args, shields, replayOf: replay?.id }) });
   const gap = (what, detail) => store.insert('gaps', { instance, what, detail: String(detail) });
+  const hashes = new Map(); // Of the text of each script, by session and number
   const targets = new Map(), inflight = new Set(), pending = new Set();
   let lastActivity = Date.now(), loaded = false;
   const track = (what, p) => { const q = p.catch(e => gap(what, e.message)).finally(() => pending.delete(q)); pending.add(q); };
@@ -41,6 +43,7 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
       need('Network.enable', NETWORK),
       need('Debugger.enable', { maxScriptsCacheSize: 5e8 }),
       need('Debugger.setSkipAllPauses', { skip: true }),
+      ...(functions ? START.map(([m, p]) => need(m, p)) : []),
       need('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }),
     ];
     if (type === 'page' || type === 'iframe') {
@@ -73,7 +76,9 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
     const wasm = p.scriptLanguage === 'WebAssembly';
     // No URL plus a creation stack means the engine compiled it from a string: eval, Function, or a string timer.
     const kind = wasm ? 'wasm' : p.url.startsWith('blob:') ? 'blob' : p.url.startsWith('data:') ? 'data' : p.url ? 'url' : p.stackTrace ? 'eval' : 'anonymous';
-    store.insert('scripts', { instance, target: targets.get(s), url: p.url, kind, hash: store.put(wasm ? Buffer.from(x.bytecode, 'base64') : Buffer.from(x.scriptSource)), stack: p.stackTrace && J(p.stackTrace) });
+    const hash = store.put(wasm ? Buffer.from(x.bytecode, 'base64') : Buffer.from(x.scriptSource));
+    if (!wasm) hashes.set(`${s}:${p.scriptId}`, hash);
+    store.insert('scripts', { instance, target: targets.get(s), url: p.url, kind, hash, stack: p.stackTrace && J(p.stackTrace) });
   }
   cdp.onEvent((m, p, s) => {
     if (!on[m]) return;
@@ -99,6 +104,7 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
       if (found) store.insert('texts', { instance, target: 'page', url: found.frames[0].url, title: found.frames[0].title, taken: new Date().toISOString(), moment: 'at the end', hash: store.put(Buffer.from(J(found))) });
     }
     await Promise.race([Promise.all(pending), sleep(5000)]);
+    if (functions) await Promise.race([keepFunctions(), sleep(10000)]);
   } finally {
     await browser.close();
     await Promise.all(pending);
@@ -106,6 +112,19 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
   }
   if (browser.recording) keepEngine();
   return instance;
+
+  // How often each function ran. A worker that has ended takes its count with it.
+  async function keepFunctions() {
+    const all = await Promise.all([...targets].map(async ([sid, type]) => {
+      try {
+        return packCoverage((await cdp.send('Profiler.takePreciseCoverage', {}, sid)).result, id => hashes.get(`${sid}:${id}`));
+      } catch (e) {
+        gap('functions', `not counted in a ${type}: ${e.message}`);
+        return [];
+      }
+    }));
+    store.update('instances', instance, { config: J({ ...JSON.parse(store.instance(instance).config), functions: store.put(Buffer.from(J(all.flat()))) }) });
+  }
 
   // What only the C++ recorder knows: the answers for a later replay, and how this one went.
   function keepEngine() {

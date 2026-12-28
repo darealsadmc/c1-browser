@@ -140,7 +140,7 @@ export function compareRuns(url, plain, c1) {
   };
 }
 
-export async function blame(url, { runs = 2, seconds = 5, timeout = 30000, headless = false, args = [] } = {}) {
+export async function blame(url, { runs = 2, seconds = 5, timeout = 30000, headless = false, args = [], step = () => {} } = {}) {
   const { plain, c1 } = programs();
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-blame-'));
   const all = [...(headless ? [] : AWAY), SIZE, ...args];
@@ -148,6 +148,7 @@ export async function blame(url, { runs = 2, seconds = 5, timeout = 30000, headl
   try {
     // By turns, so that a site that changes meanwhile changes for both.
     for (let n = 0; n < runs; n++) {
+      step(n, runs, `Visit ${n + 1} of ${runs} in both browsers`);
       const shared = { headless, args: all, seconds, timeout };
       seen.plain.push(await visit(url, { program: plain, ...shared }));
       seen.c1.push(await visit(url, { program: c1, record: path.join(folder, `${n}.c1rec`), ...shared }));

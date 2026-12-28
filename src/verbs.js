@@ -1,9 +1,12 @@
 import { blame } from './blame.js';
 import { capture as run } from './capture.js';
 import { diff as compare, pick } from './diff.js';
+import { evidenceOf } from './evidence.js';
 import { live } from './live.js';
 import { channel, readRights } from './channel.js';
 import { controlVerbs } from './control-verbs.js';
+import { noteVerbs } from './note-verbs.js';
+import { workVerbs } from './work-verbs.js';
 import { toolVerbs } from './tool-verbs.js';
 import { opener } from './opened.js';
 import * as unsaved from './opened-answers.js';
@@ -16,17 +19,15 @@ import { fromPage, render } from './untrusted.js';
 
 const J = JSON.stringify;
 const SECRET = /^(cookie|set-cookie|authorization|proxy-authorization)$/i;
-const KINDS = ['finding', 'question', 'todo', 'diff'];
-const EVIDENCE = { instance: 'instances', request: 'requests', script: 'scripts', frame: 'frames', event: 'events' };
 const str = description => ({ type: 'string', description });
 const int = (description, minimum = 1, maximum = Number.MAX_SAFE_INTEGER) => ({ type: 'integer', description, minimum, maximum });
 const flag = description => ({ type: 'boolean', description });
-const refs = { type: 'array', items: { type: 'string' }, description: 'Evidence: instance:3, request:12, script:4, frame:7 or event:90' };
 
 // The harness itself. The REPL, the MCP server and later the browser's own panels all call these and add no behaviour.
 // `args` lists the positional order used by the REPL; `props` is a JSON Schema checked on every call.
 // `typed` is for models: everything a page wrote comes in marked objects, apart from our own words (untrusted.js).
-const CODE = new Set(['source', 'scripts', 'picture']); // Code is full of words such as "password" that hold no secret.
+const KNOWN = new Set(['overview', 'events', 'why', 'value', 'show', 'request', 'follow', 'find', 'ask', 'code']); // Answers about one session say how they are known
+const CODE = new Set(['source', 'scripts', 'picture', 'code']); // Code is full of words such as "password" that hold no secret.
 export function harness(store, { mask = false, typed = false } = {}) {
   const secret = v => mask ? `<masked: ${String(v).length} chars; set C1_SECRETS=1 to show>` : v;
   const headers = json => fromPage('header', { ...Object.fromEntries(Object.entries(JSON.parse(json ?? '{}')).map(([k, v]) => [k, SECRET.test(k) ? secret(v) : v])) });
@@ -61,21 +62,14 @@ export function harness(store, { mask = false, typed = false } = {}) {
     queue = p.catch(() => {});
     return p;
   };
-  const repeat = (n = 1, job) => alone(async () => { const out = []; for (let i = 0; i < n; i++) out.push(summary(store.instance(await job()))); return out; });
-  const checkRefs = list => {
-    for (const r of list) {
-      const [, kind, id] = /^(\w+):(\d+)$/.exec(r) ?? [];
-      if (!Object.hasOwn(EVIDENCE, kind ?? '')) throw new Error(`Bad reference "${r}"`);
-      row(EVIDENCE[kind], Number(id));
+  const repeat = (n = 1, job, step) => alone(async () => {
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      step(i, n, `Run ${i + 1} of ${n}`);
+      out.push(summary(store.instance(await job())));
     }
-    return list;
-  };
-  const targetOf = s => {
-    const t = (/^https?:/.test(s) ? new URL(s).host : s).trim().toLowerCase();
-    if (!t) throw new Error('A notebook target cannot be empty');
-    return t;
-  };
-  const note = n => ({ ...n, refs: JSON.parse(n.refs), data: n.data ? JSON.parse(store.get(n.data)) : undefined });
+    return out;
+  });
 
   const browser = channel({ rights: () => readRights(profileOf(store)) });
   const open = opener(store);
@@ -93,25 +87,31 @@ export function harness(store, { mask = false, typed = false } = {}) {
     capture: {
       about: 'Open a page in a fresh browser profile and record it n times. Each run is stored as an instance.',
       args: ['url', 'n'], need: ['url'],
-      props: { url: str('http or https URL'), n: int('Number of runs; two or more give diff a noise floor', 1, 20), label: str('Group name for diff; default is the host'), headless: flag('Run without a window'), timeout: int('Limit per run in ms', 1000, 120000) },
-      run: ({ url, n, ...o }) => { const u = webUrl(url); return repeat(n, () => run(store, u.href, { ...o, label: o.label ?? u.host })); },
+      props: { url: str('http or https URL'), n: int('Number of runs; two or more give diff a noise floor', 1, 20), label: str('Group name for diff; default is the host'), functions: flag('Also count how often each function runs, for code; the page can get slower'), headless: flag('Run without a window'), timeout: int('Limit per run in ms', 1000, 120000) },
+      run: ({ url, n, ...o }, step) => { const u = webUrl(url); return repeat(n, () => run(store, u.href, { ...o, label: o.label ?? u.host }), step); },
     },
     replay: {
       about: 'Run a recorded instance again offline. Every request is answered from the recording and, in our own browser, every API gives the recorded answer. `replay` in the result says how much really came from the recording and where the first difference was.',
       args: ['id', 'n'], need: ['id'],
-      props: { id: int('Instance id'), n: int('Number of runs', 1, 20), label: str('Group name; default is replay-<id>'), headless: flag('Run without a window') },
-      run: ({ id, n, ...o }) => { const src = store.instance(id); if (isLive(src) && !(src.url && count('requests', id))) throw new Error(`Instance ${id} is a watched session without a starting address or saved answers, so it cannot be replayed`); return repeat(n, () => run(store, src.url, { ...o, label: o.label ?? `replay-${id}`, replay: src })); },
+      props: { id: int('Instance id'), n: int('Number of runs', 1, 20), label: str('Group name; default is replay-<id>'), functions: flag('Also count how often each function runs, for code'), headless: flag('Run without a window') },
+      run: ({ id, n, ...o }, step) => { const src = store.instance(id); if (isLive(src) && !(src.url && count('requests', id))) throw new Error(`Instance ${id} is a watched session without a starting address or saved answers, so it cannot be replayed`); return repeat(n, () => run(store, src.url, { ...o, label: o.label ?? `replay-${id}`, replay: src }), step); },
     },
     instances: { about: 'List recorded instances. kind is capture (start with show) or watched (start with overview).', args: [], props: {}, run: () => store.all('SELECT * FROM instances ORDER BY id').map(summary) },
     watch: {
       about: 'Open a page and watch it for some seconds: what it runs, takes, sends and stores, and why. Returns an overview.',
       args: ['url', 'seconds'], need: ['url'],
       props: { url: str('http or https URL'), seconds: int('How long to watch, default 15', 1, 600), label: str('Group name; default is the host'), headless: flag('Run without a window'), shields: flag('Keep Brave Shields on, as a visitor has it. Default true') },
-      run: ({ url, seconds = 15, ...o }) => {
+      run: ({ url, seconds = 15, ...o }, step) => {
         const u = webUrl(url);
         return alone(async () => {
           const view = await live(u.href, { ...o, store, label: o.label ?? u.host });
-          await Promise.race([new Promise(r => setTimeout(r, seconds * 1000)), view.closed]); await view.close();
+          let gone = false;
+          view.closed.then(() => { gone = true; });
+          for (let s = 0; s < seconds && !gone; s++) {
+            step(s, seconds, 'Watching');
+            await Promise.race([new Promise(r => setTimeout(r, 1000)), view.closed]);
+          }
+          await view.close();
           return overview(store, view.instance);
         });
       },
@@ -120,7 +120,7 @@ export function harness(store, { mask = false, typed = false } = {}) {
       about: 'Is it the site or is it us? Opens a page in unmodified Brave and in C1 by turns, each with an empty profile, and says what differs: errors, failed requests, processes that died, text, size and load time. What also changes between two runs of the same browser is listed apart. It only looks: nothing is clicked or solved, and nothing is saved.',
       args: ['url', 'runs'], need: ['url'],
       props: { url: str('http or https URL'), runs: int('Runs of each browser, default 2', 2, 5), seconds: int('How long to look at least, default 5', 1, 120), timeout: int('Limit per run in ms, default 30000', 1000, 180000), headless: flag('Run without windows. Otherwise they open outside the screen') },
-      run: ({ url, ...o }) => alone(() => blame(webUrl(url).href, o)),
+      run: ({ url, ...o }, step) => alone(() => blame(webUrl(url).href, { ...o, step })),
     },
     overview: { about: 'Summary of a watched session, page by page. Start here, then use events and why.', args: ['id'], props: { id: int('Instance id'), recording: RECORDING }, run: either('id', ({ id }) => overview(store, id), unsaved.overview) },
     events: {
@@ -213,38 +213,18 @@ export function harness(store, { mask = false, typed = false } = {}) {
         return result;
       },
     },
-    note: {
-      about: 'Add an entry to a target notebook, linked to the evidence behind it.',
-      args: ['target', 'text', 'refs'], need: ['target', 'text'],
-      props: { target: str('Site host or any project name'), text: { ...str('The finding'), minLength: 1 }, refs, kind: { type: 'string', enum: KINDS, description: 'Default finding' } },
-      run: ({ target, text, refs: list = [], kind = 'finding', data }) => {
-        const now = new Date().toISOString();
-        const id = store.insert('notes', { target: targetOf(target), kind, text, refs: J(checkRefs(list)), data: data && store.put(Buffer.from(J(data))), created: now, updated: now });
-        return note(row('notes', id));
-      },
-    },
-    revise: {
-      about: 'Change the text or evidence of a notebook entry.',
-      args: ['id', 'text', 'refs'], need: ['id'], props: { id: int('Note id'), text: { ...str('New text'), minLength: 1 }, refs },
-      run: ({ id, text, refs: list }) => {
-        const n = row('notes', id);
-        store.update('notes', id, { text: text ?? n.text, refs: list ? J(checkRefs(list)) : n.refs, updated: new Date().toISOString() });
-        return note(row('notes', id));
-      },
-    },
-    notebook: {
-      about: 'Read a target notebook, or list all notebooks when no target is given.',
-      args: ['target'], props: { target: str('Site host or project name') },
-      run: ({ target }) => target === undefined
-        ? store.all('SELECT target, count(*) notes, max(updated) updated FROM notes GROUP BY target ORDER BY target')
-        : store.all('SELECT * FROM notes WHERE target=? ORDER BY id', targetOf(target)).map(note),
-    },
+    ...noteVerbs(store, { str, int, flag, open, byModel: typed, alone, row, sessionOf: id => store.instance(id) }),
+    ...workVerbs({ str, int, flag, open, store, typed, sessionOf: id => store.instance(id) }),
   };
   const secrets = new Secrets();
-  const call = async (name, input = {}) => {
+  // `step(done, total, words)` is told how far a long task is.
+  const call = async (name, input = {}, step = () => {}) => {
     if (!Object.hasOwn(verbs, name)) throw new Error(`Unknown verb ${name}`);
     check(verbs[name], input);
-    const result = render(await verbs[name].run(input), typed);
+    const answer = await verbs[name].run(input, step);
+    const evidence = KNOWN.has(name) && evidenceOf(store, input);
+    const told = render(answer, typed);
+    const result = evidence && !Array.isArray(told) ? { ...told, evidence } : told;
     return mask && !CODE.has(name) ? secrets.hide(result) : result;
   };
   return { verbs, call };
