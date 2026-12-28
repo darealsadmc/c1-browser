@@ -112,6 +112,14 @@ This replaces guessing from a fixed list of explanations (section 4) by reading 
 
 The oracle stays for what watching cannot settle: a formula is proven for the paths that ran, not for those that never did.
 
+`src/lift.js` cuts and makes the formulas, `src/explain.js` tests them and has a machine that runs them, `src/formula.js` calculates and prints
+them. `test/lift.test.js` checks on 16 programs that every opcode is explained, and that the machine gives what the real V8 gives, on the
+recorded input and on inputs the VM never got. Where a way was never taken, the machine stops and says so.
+
+**Known limits.** Objects that a VM keeps in its registers are followed only as far as they are plain memory. A call into the browser is
+named with its arguments, but its answer is only known for the recorded run. One dispatcher for each recording, and no nested VMs yet.
+All test VMs are our own and small.
+
 ## 6. Lifted program
 
 Guest steps become a control-flow graph, then readable code, with the raw opcode wherever there is no passed explanation. Names and

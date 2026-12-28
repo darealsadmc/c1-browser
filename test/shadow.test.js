@@ -7,7 +7,8 @@ import { run, skip } from './hook.js';
 
 const INPUT = [9, 14, 3, 27];
 const programs = Object.fromEntries(Object.entries(yes).map(([name, make]) => [name, make(INPUT)]));
-for (const dispatch of ['table', 'switch', 'jump']) programs[dispatch] = `${generate({ seed: 7, dispatch, worker: false }).script};solve([102,114,49])`;
+for (const dispatch of ['table', 'switch', 'jump'])
+  programs[dispatch] = `${generate({ seed: 7, dispatch, worker: false }).script};solve([102,114,49])`;
 const steps = async (source, option) => (await run(source, true, null, [option])).recording.records;
 
 for (const [name, source] of Object.entries(programs)) {

@@ -1,12 +1,16 @@
-// Runs a recording of V8 bytecodes (engine/v8/steps.h) again on paper: every value is known, and with it the calculation it came from.
+// Runs a recording of V8 bytecodes (engine/v8/steps.h) again on paper: every value is known, and with it the
+// calculation it came from.
 //
 // A node is { op, args, v }: `v` is what the value was, `op` and `args` how it was made. The leaves are
 //   const              written in the code
-//   cell               read from a place: args are the object and the key, `cell` names the place
+//   cell               read from a place: args are the object and the key, `cell` names the place; `from` is what was
+//   written there just before
 //   reg                was in a variable already
 //   call               what a built-in function returned; `name`, args are the receiver and the arguments
 //   given              came from outside: a parameter no traced code passed, an error, an object that was just made
-// cut() begins a new stretch: what was calculated before it counts as already there, so nodes never reach further back than that.
+// cut() begins a new stretch: what was calculated before it counts as already there, so nodes never reach further
+// back than that. It may
+// be given a function that picks nodes which keep their history all the same.
 import { Unpacker } from './answers.js';
 
 export class Ref {
@@ -15,40 +19,105 @@ export class Ref {
   }
 }
 export const OTHER = Symbol('not a value that is kept');
-const PURE = /^(imul|fromCharCode|fromCodePoint|charCodeAt|codePointAt|charAt|at|apply|call|abs|ceil|floor|round|trunc|sign|sqrt|pow|min|max|log|exp|sin|cos|tan|atan|atan2|clz32|fround|hypot|cbrt|log2|log10|String|Number|Boolean|parseInt|parseFloat|toString|valueOf|slice|substring|substr|indexOf|join|concat|bind|keys|isArray|from|get|has|hasOwnProperty|split)$/;
+const PURE =
+  /^(imul|fromCharCode|fromCodePoint|charCodeAt|codePointAt|charAt|at|apply|call|abs|ceil|floor|round|trunc|sign|sqrt|pow|min|max|log|exp|sin|cos|tan|atan|atan2|clz32|fround|hypot|cbrt|log2|log10|String|Number|Boolean|parseInt|parseFloat|toString|valueOf|slice|substring|substr|indexOf|join|concat|bind|keys|isArray|from|get|has|hasOwnProperty|split)$/;
 
 const number = (n) => (n % 2 ? -(n + 1) / 2 : n / 2);
 export const constant = (v) => ({ op: 'const', args: [], v });
 const primitive = (v) => v !== OTHER && !(v instanceof Ref);
 
 const TWO = {
-  Add: '+', Sub: '-', Mul: '*', Div: '/', Mod: '%', Exp: '**', BitwiseOr: '|', BitwiseXor: '^', BitwiseAnd: '&', ShiftLeft: '<<', ShiftRight: '>>',
-  ShiftRightLogical: '>>>', TestEqual: '==', TestEqualStrict: '===', TestLessThan: '<', TestGreaterThan: '>', TestLessThanOrEqual: '<=',
-  TestGreaterThanOrEqual: '>=', TestReferenceEqual: '===',
+  Add: '+',
+  Sub: '-',
+  Mul: '*',
+  Div: '/',
+  Mod: '%',
+  Exp: '**',
+  BitwiseOr: '|',
+  BitwiseXor: '^',
+  BitwiseAnd: '&',
+  ShiftLeft: '<<',
+  ShiftRight: '>>',
+  ShiftRightLogical: '>>>',
+  TestEqual: '==',
+  TestEqualStrict: '===',
+  TestLessThan: '<',
+  TestGreaterThan: '>',
+  TestLessThanOrEqual: '<=',
+  TestGreaterThanOrEqual: '>=',
+  TestReferenceEqual: '===',
 };
 export const CALC = {
-  '+': (a, b) => a + b, '-': (a, b) => a - b, '*': (a, b) => a * b, '/': (a, b) => a / b, '%': (a, b) => a % b, '**': (a, b) => a ** b,
-  '|': (a, b) => a | b, '^': (a, b) => a ^ b, '&': (a, b) => a & b, '<<': (a, b) => a << b, '>>': (a, b) => a >> b, '>>>': (a, b) => a >>> b,
-  '==': (a, b) => a == b, '===': (a, b) => a === b, '<': (a, b) => a < b, '>': (a, b) => a > b, '<=': (a, b) => a <= b, '>=': (a, b) => a >= b, // eslint-disable-line eqeqeq
-  neg: (a) => -a, not: (a) => ~a, '!': (a) => !a, bool: (a) => !!a, num: (a) => Number(a),
-  i8: (a) => (a << 24) >> 24, u8: (a) => a & 255, i16: (a) => (a << 16) >> 16, u16: (a) => a & 65535, i32: (a) => a | 0, u32: (a) => a >>> 0,
-  clamped: (a) => Uint8ClampedArray.of(a)[0], f32: Math.fround, f64: Number, imul: Math.imul,
+  '+': (a, b) => a + b,
+  '-': (a, b) => a - b,
+  '*': (a, b) => a * b,
+  '/': (a, b) => a / b,
+  '%': (a, b) => a % b,
+  '**': (a, b) => a ** b,
+  '|': (a, b) => a | b,
+  '^': (a, b) => a ^ b,
+  '&': (a, b) => a & b,
+  '<<': (a, b) => a << b,
+  '>>': (a, b) => a >> b,
+  '>>>': (a, b) => a >>> b,
+  '==': (a, b) => a == b,
+  '===': (a, b) => a === b,
+  '<': (a, b) => a < b,
+  '>': (a, b) => a > b,
+  '<=': (a, b) => a <= b,
+  '>=': (a, b) => a >= b, // eslint-disable-line eqeqeq
+  neg: (a) => -a,
+  not: (a) => ~a,
+  '!': (a) => !a,
+  bool: (a) => !!a,
+  number: (a) => Number(a),
+  i8: (a) => (a << 24) >> 24,
+  u8: (a) => a & 255,
+  i16: (a) => (a << 16) >> 16,
+  u16: (a) => a & 65535,
+  i32: (a) => a | 0,
+  u32: (a) => a >>> 0,
+  clamped: (a) => Uint8ClampedArray.of(a)[0],
+  f32: Math.fround,
+  f64: Number,
+  imul: Math.imul,
 };
 const falsy = (v) => (v instanceof Ref || v === OTHER ? false : !v);
-const CONDITIONS = {
-  True: (v) => v === true, False: (v) => v === false, Null: (v) => v === null, NotNull: (v) => v !== null, Undefined: (v) => v === undefined,
-  NotUndefined: (v) => v !== undefined, UndefinedOrNull: (v) => v === undefined || v === null, ToBooleanTrue: (v) => !falsy(v), ToBooleanFalse: falsy,
-  JSReceiver: (v) => v instanceof Ref,
+// What a jump asks about the accumulator. Whether it jumps when the answer is yes or no does not matter here.
+const QUESTIONS = {
+  True: (a) => a,
+  False: (a) => a,
+  ToBooleanTrue: (a) => a,
+  ToBooleanFalse: (a) => a,
+  Null: (a) => is('===', a, null),
+  NotNull: (a) => is('===', a, null),
+  Undefined: (a) => is('===', a, undefined),
+  NotUndefined: (a) => is('===', a, undefined),
+  UndefinedOrNull: (a) => is('==', a, null),
+  JSReceiver: (a) => ({ op: 'isObject', args: [a], v: a.v instanceof Ref }),
 };
+const is = (op, a, v) => ({ op, args: [a, constant(v)], v: a.v === v || (op === '==' && a.v === undefined) });
 
 export function codesOf(records) {
   const codes = new Map();
   for (const { kind, fields: f } of records) {
     if (kind !== 'FunctionCode') continue;
     const { params, length, code, constants } = JSON.parse(f.value);
-    const at = new Map(code.map(([offset, name, ...operands], n) => [offset, { offset, name, operands, next: code[n + 1]?.[0] ?? length }]));
+    const at = new Map(
+      code.map(([offset, name, ...operands], n) => [
+        offset,
+        { offset, name, operands, next: code[n + 1]?.[0] ?? length },
+      ]),
+    );
     codes.set(f.object, {
-      number: f.object, script: f.script, start: f.function, end: f.end, name: f.name, params, at,
+      number: f.object,
+      script: f.script,
+      start: f.function,
+      end: f.end,
+      name: f.name,
+      params,
+      at,
+      heads: new Set(code.filter(([, name]) => name === 'JumpLoop').map((i) => i.at(-1))),
       constants: constants.map((c) => (c && typeof c === 'object' && 'number' in c ? Number(c.number) : c)),
     });
   }
@@ -56,8 +125,17 @@ export function codesOf(records) {
 }
 export const stepsOf = (records) => Buffer.concat(records.filter((r) => r.kind === 'Steps').map((r) => r.fields.value));
 
-// Watches nothing by itself. `eyes` may have: at(step, frame, instruction), read(node), write(cell, node, object, key), branch(node, taken, frame,
-// instruction), pick(node, frame, instruction) for a switch, call(node), head(frame, offset) for the beginning of a loop.
+// Watches nothing by itself. `eyes` may have:
+//   at(step, frame, instruction)             every bytecode
+//   touch(object, key)                       an object is about to be read or written
+//   load(node, object, key)                  what a read gave, also when it was known already
+//   write(cell, node, object, key)           `cell` is null for a place that has no name
+//   put(frame, name, node)                   a variable of a function
+//   branch(node, answer, frame, instruction)
+//   pick(node, frame, instruction)           a switch with a jump table
+//   call(node)                               a function whose code is not in the recording
+//   head(frame, offset)                      the beginning of a round of a loop
+//   leave(frame)
 export class Shadow {
   steps = 0;
   compared = 0; // Results that both V8 and this gave: all of them when the recording has every value
@@ -71,6 +149,7 @@ export class Shadow {
   #lengths = new Map(); // Of arrays, by their number
   #epoch = 0;
   #serial = 0;
+  #keep = null;
 
   constructor(records, eyes = {}) {
     this.#codes = codesOf(records);
@@ -82,12 +161,9 @@ export class Shadow {
   get frames() {
     return this.#frames;
   }
-  cut() {
+  cut(keep = null) {
     this.#epoch++;
-  }
-  // What is in a place now, without counting as a read.
-  peek(cell) {
-    return this.#cells.get(cell);
+    this.#keep = keep;
   }
 
   run(bytes, until = Infinity) {
@@ -122,20 +198,28 @@ export class Shadow {
   }
   #value(in_) {
     switch (in_.varint()) {
-      case 0: return undefined;
-      case 1: return null;
-      case 2: return false;
-      case 3: return true;
-      case 4: return number(in_.varint());
+      case 0:
+        return undefined;
+      case 1:
+        return null;
+      case 2:
+        return false;
+      case 3:
+        return true;
+      case 4:
+        return number(in_.varint());
       case 5: {
         const b = new DataView(new ArrayBuffer(8));
         b.setUint32(0, in_.varint());
         b.setUint32(4, in_.varint());
         return b.getFloat64(0);
       }
-      case 6: return this.#texts.get(in_.varint());
-      case 7: return this.#objects.get(in_.varint());
-      default: return OTHER;
+      case 6:
+        return this.#texts.get(in_.varint());
+      case 7:
+        return this.#objects.get(in_.varint());
+      default:
+        return OTHER;
     }
   }
   #given(v, what) {
@@ -147,24 +231,46 @@ export class Shadow {
     const code = this.#codes.get(in_.varint());
     const values = Array.from({ length: in_.varint() }, () => this.#value(in_));
     const passed = this.#passed(this.#frames.at(-1), code);
-    const regs = new Map();
+    const frame = {
+      code,
+      regs: new Map(),
+      acc: constant(undefined),
+      next: 0,
+      last: null,
+      pending: null,
+      id: ++this.#serial,
+    };
+    this.#frames.push(frame);
     values.forEach((v, n) => {
-      const node = passed[n] && Object.is(passed[n].v, v) ? passed[n] : v instanceof Ref || v === undefined ? constant(v) : this.#given(v, `parameter ${n}`);
-      regs.set(n ? `a${n - 1}` : '<this>', { node, epoch: this.#epoch });
+      const node =
+        passed[n] && Object.is(passed[n].v, v)
+          ? passed[n]
+          : v instanceof Ref || v === undefined
+            ? constant(v)
+            : this.#given(v, `parameter ${n}`);
+      this.#put(frame, n ? `a${n - 1}` : '<this>', node);
     });
-    this.#frames.push({ code, regs, acc: constant(undefined), next: 0, last: null, pending: null, id: ++this.#serial });
   }
   // What the caller gave, when the caller is known: receiver first.
   #passed(caller, code) {
     const call = caller?.call;
     if (!call) return [];
-    const is = (node) => node?.v instanceof Ref && node.v.what === 'function' && node.v.about === `${code.script}:${code.start}`;
+    const is = (node) =>
+      node?.v instanceof Ref && node.v.what === 'function' && node.v.about === `${code.script}:${code.start}`;
     if (is(call.callee)) return [call.receiver, ...call.args];
     // Through a built-in that passes a list or its own arguments on.
     const { name } = call;
     const listed = (list, self) => {
       const { id } = list?.v ?? {};
-      return id === undefined ? [self] : [self, ...Array.from({ length: Math.min(this.#lengths.get(id) ?? 0, 50) }, (_, n) => this.#cells.get(`${id}.${n}`)?.node)];
+      return id === undefined
+        ? [self]
+        : [
+            self,
+            ...Array.from(
+              { length: Math.min(this.#lengths.get(id) ?? 0, 50) },
+              (_, n) => this.#cells.get(`${id}.${n}`)?.node,
+            ),
+          ];
     };
     if (name === 'apply' && is(call.receiver)) return listed(call.args[1], call.args[0]);
     if (name === 'apply' && is(call.args[0])) return listed(call.args[2], call.args[1]);
@@ -173,7 +279,10 @@ export class Shadow {
   }
   #leave(count) {
     let gone;
-    for (let n = 0; n < count && this.#frames.length; n++) gone = this.#frames.pop();
+    for (let n = 0; n < count && this.#frames.length; n++) {
+      gone = this.#frames.pop();
+      this.#eyes.leave?.(gone);
+    }
     const top = this.#frames.at(-1);
     if (top) top.returned = gone?.last?.name === 'Return' ? gone.acc : undefined;
   }
@@ -190,7 +299,7 @@ export class Shadow {
     f.last = i;
     f.next = i.next;
     this.#eyes.at?.(this.steps, f, i);
-    if (f.head === offset || f.code.heads?.has(offset)) this.#eyes.head?.(f, offset);
+    if (f.code.heads.has(offset)) this.#eyes.head?.(f, offset);
     this.#execute(f, i, /ContextSlot/.test(i.name) ? in_.varint() : 0);
   }
   // What the last bytecode of this function gave is known now.
@@ -212,30 +321,52 @@ export class Shadow {
     f.returned = undefined;
     // V8 ran a short store itself, right after the bytecode before it.
     const between = f.code.at.get(f.next);
-    if (between && offset !== f.next && between.next === offset && /^Star\d+$/.test(between.name) && !/^Jump|^Switch/.test(f.last?.name)) this.#put(f, `r${between.name.slice(4)}`, f.acc);
+    if (
+      between &&
+      offset !== f.next &&
+      between.next === offset &&
+      /^Star\d+$/.test(between.name) &&
+      !/^Jump|^Switch/.test(f.last?.name)
+    )
+      this.#put(f, `r${between.name.slice(4)}`, f.acc);
   }
 
   #put(f, name, node) {
     f.regs.set(name, { node, epoch: this.#epoch });
+    this.#eyes.put?.(f, name, node);
   }
   #get(f, name) {
     const held = f.regs.get(name);
     if (!held) return constant(OTHER);
-    // Objects are what they are. Everything else that was there before the cut has no history.
-    if (held.epoch !== this.#epoch && !(held.node.v instanceof Ref)) {
-      held.node = { op: 'reg', args: [], v: held.node.v, name, frame: f.id, code: f.code.number, serial: ++this.#serial };
+    if (held.epoch !== this.#epoch && !this.#keep?.(held.node)) {
+      held.node = {
+        op: 'reg',
+        args: [],
+        v: held.node.v,
+        name,
+        frame: f.id,
+        code: f.code.number,
+        serial: ++this.#serial,
+      };
       held.epoch = this.#epoch;
     }
     return held.node;
   }
   // Reads a place. `v` is what V8 got there.
   #load(object, key, v) {
+    this.#eyes.touch?.(object, key);
     const cell = this.#place(object, key);
     const held = cell && this.#cells.get(cell);
-    if (held && Object.is(held.node.v, v) && (held.epoch === this.#epoch || v instanceof Ref)) return held.node;
-    const node = v instanceof Ref && !cell ? constant(v) : { op: 'cell', args: [object, key], v, cell, serial: ++this.#serial };
-    if (cell) this.#cells.set(cell, { node, epoch: this.#epoch });
-    this.#eyes.read?.(node);
+    let node = held?.node;
+    if (!held || !Object.is(node.v, v) || (held.epoch !== this.#epoch && !this.#keep?.(node))) {
+      node = { op: 'cell', args: [object, key], v, cell, serial: ++this.#serial };
+      if (cell) this.#cells.set(cell, { node, epoch: this.#epoch });
+    } else if (typeof key.v === 'number' && node.cell !== cell && object.v.what !== 'scope') {
+      // Known, because it was written in this stretch. That it was read all the same matters when a VM runs code it
+      // just wrote.
+      node = { op: 'cell', args: [object, key], v, cell, from: node, serial: ++this.#serial };
+    }
+    this.#eyes.load?.(node, object, key);
     return node;
   }
   #place(object, key) {
@@ -245,16 +376,24 @@ export class Shadow {
     return v instanceof Ref ? `${v.id}.${key.v}` : null;
   }
   #store(object, key, node) {
+    this.#eyes.touch?.(object, key);
     const { v: target } = object;
     const kind = target instanceof Ref && target.what === 'typed' ? target.about : '';
     let kept = node;
     if (kind in CALC && typeof node.v === 'number') {
       const v = CALC[kind](node.v);
-      if (!Object.is(v, node.v) || !['const', 'cell'].includes(node.op)) kept = Object.is(v, node.v) && fits(node, kind) ? node : { op: kind, args: [node], v };
+      if (!Object.is(v, node.v) || !['const', 'cell'].includes(node.op))
+        kept = Object.is(v, node.v) && fits(node, kind) ? node : { op: kind, args: [node], v };
     }
     const cell = this.#place(object, key);
     if (cell) this.#cells.set(cell, { node: kept, epoch: this.#epoch });
-    if (target instanceof Ref && this.#lengths.has(target.id) && typeof key.v === 'number' && key.v >= this.#lengths.get(target.id)) this.#lengths.set(target.id, key.v + 1);
+    if (
+      target instanceof Ref &&
+      this.#lengths.has(target.id) &&
+      typeof key.v === 'number' &&
+      key.v >= this.#lengths.get(target.id)
+    )
+      this.#lengths.set(target.id, key.v + 1);
     this.#eyes.write?.(cell, kept, object, key);
   }
 
@@ -274,9 +413,17 @@ export class Shadow {
     const acc = f.acc;
     const pool = (n) => constant(f.code.constants[o[n]]);
     // V8 tells what comes out; the node says how. A calculation that comes out differently here is not understood.
-    const wait = (make) => { f.pending = make; };
-    const slot = () => ({ object: constant(this.#context(context)), key: constant(/Current/.test(name) ? o[0] : o[1]) });
-    if (/^Star\d+$/.test(name)) { this.#put(f, `r${name.slice(4)}`, acc); return; }
+    const wait = (make) => {
+      f.pending = make;
+    };
+    const slot = () => ({
+      object: constant(this.#context(context)),
+      key: constant(/Current/.test(name) ? o[0] : o[1]),
+    });
+    if (/^Star\d+$/.test(name)) {
+      this.#put(f, `r${name.slice(4)}`, acc);
+      return;
+    }
     if (name in TWO || (name.endsWith('Smi') && name.slice(0, -3) in TWO)) {
       const smi = name.endsWith('Smi');
       const op = TWO[smi ? name.slice(0, -3) : name];
@@ -286,51 +433,156 @@ export class Shadow {
     }
     if (name.startsWith('JumpIf')) {
       const what = name.slice(6).replace(/Constant$/, '');
-      const holds = CONDITIONS[what];
-      if (holds) this.#eyes.branch?.(acc, holds(acc.v), f, i);
+      const asked = QUESTIONS[what]?.(acc);
+      if (asked) this.#eyes.branch?.(asked, !falsy(asked.v), f, i);
       return;
     }
     switch (name) {
-      case 'Ldar': f.acc = this.#get(f, o[0]); return;
-      case 'Star': this.#put(f, o[0], acc); return;
-      case 'Mov': this.#put(f, o[1], o[0] === '<closure>' || o[0] === '<context>' ? constant(OTHER) : this.#get(f, o[0])); return;
-      case 'LdaZero': f.acc = constant(0); return;
-      case 'LdaSmi': f.acc = constant(o[0]); return;
-      case 'LdaUndefined': f.acc = constant(undefined); return;
-      case 'LdaNull': f.acc = constant(null); return;
-      case 'LdaTrue': f.acc = constant(true); return;
-      case 'LdaFalse': f.acc = constant(false); return;
-      case 'LdaTheHole': f.acc = constant(OTHER); return;
-      case 'LdaConstant': f.acc = pool(0); return;
-      case 'Inc': f.acc = this.#two('+', acc, constant(1)); return;
-      case 'Dec': f.acc = this.#two('-', acc, constant(1)); return;
-      case 'Negate': f.acc = this.#one('neg', acc); return;
-      case 'BitwiseNot': f.acc = this.#one('not', acc); return;
-      case 'ToNumber': case 'ToNumeric': if (typeof acc.v !== 'number') f.acc = this.#one('num', acc); return;
-      case 'ToBoolean': f.acc = this.#one('bool', acc); return;
-      case 'ToBooleanLogicalNot': case 'LogicalNot': f.acc = this.#one('!', acc); return;
-      case 'TestNull': f.acc = this.#two('===', acc, constant(null)); return;
-      case 'TestUndefined': f.acc = this.#two('===', acc, constant(undefined)); return;
-      case 'TestTypeOf': f.acc = this.#two('===', this.#typeOf(acc), constant(TYPES[o[0]])); return;
-      case 'TypeOf': f.acc = this.#typeOf(acc); return;
-      case 'PushContext': case 'PopContext': case 'Return': case 'Jump': case 'JumpConstant': case 'ThrowReferenceErrorIfTdzHole': return;
-      case 'JumpLoop': f.acc = constant(OTHER); f.head = o.at(-1); (f.code.heads ??= new Set()).add(f.head); return;
-      case 'SwitchOnSmiNoFeedback': this.#eyes.pick?.(acc, f, i); return;
-      case 'LdaGlobal': case 'LdaGlobalInsideTypeof': { const key = pool(0); wait((v) => this.#load(GLOBAL, key, v)); return; }
-      case 'StaGlobal': this.#store(GLOBAL, pool(0), acc); return;
-      case 'GetNamedProperty': { const [object, key] = [this.#get(f, o[0]), pool(1)]; wait((v) => this.#read(object, key, v)); return; }
-      case 'GetKeyedProperty': case 'GetEnumeratedKeyedProperty': { const object = this.#get(f, o[0]); wait((v) => this.#read(object, acc, v)); return; }
-      case 'SetNamedProperty': case 'DefineNamedOwnProperty': this.#store(this.#get(f, o[0]), pool(1), acc); f.acc = constant(OTHER); return;
-      case 'SetKeyedProperty': case 'DefineKeyedOwnProperty': case 'StaInArrayLiteral': case 'DefineKeyedOwnPropertyInLiteral':
-        this.#store(this.#get(f, o[0]), this.#get(f, o[1]), acc); f.acc = constant(OTHER); return;
-      case 'CallProperty0': case 'CallProperty1': case 'CallProperty2': this.#call(f, o[0], this.#get(f, o[1]), o.slice(2, 2 + Number(name.at(-1)))); return;
-      case 'CallUndefinedReceiver0': case 'CallUndefinedReceiver1': case 'CallUndefinedReceiver2': this.#call(f, o[0], constant(undefined), o.slice(1, 1 + Number(name.at(-1)))); return;
-      case 'CallUndefinedReceiver': this.#call(f, o[0], constant(undefined), row(o[1], o[2])); return;
-      case 'CallProperty': case 'CallAnyReceiver': case 'CallWithSpread': { const [self, ...rest] = row(o[1], o[2]); this.#call(f, o[0], self ? this.#get(f, self) : constant(undefined), rest); return; }
+      case 'Ldar':
+        f.acc = this.#get(f, o[0]);
+        return;
+      case 'Star':
+        this.#put(f, o[0], acc);
+        return;
+      case 'Mov':
+        this.#put(f, o[1], o[0] === '<closure>' || o[0] === '<context>' ? constant(OTHER) : this.#get(f, o[0]));
+        return;
+      case 'LdaZero':
+        f.acc = constant(0);
+        return;
+      case 'LdaSmi':
+        f.acc = constant(o[0]);
+        return;
+      case 'LdaUndefined':
+        f.acc = constant(undefined);
+        return;
+      case 'LdaNull':
+        f.acc = constant(null);
+        return;
+      case 'LdaTrue':
+        f.acc = constant(true);
+        return;
+      case 'LdaFalse':
+        f.acc = constant(false);
+        return;
+      case 'LdaTheHole':
+        f.acc = constant(OTHER);
+        return;
+      case 'LdaConstant':
+        f.acc = pool(0);
+        return;
+      case 'Inc':
+        f.acc = this.#two('+', acc, constant(1));
+        return;
+      case 'Dec':
+        f.acc = this.#two('-', acc, constant(1));
+        return;
+      case 'Negate':
+        f.acc = this.#one('neg', acc);
+        return;
+      case 'BitwiseNot':
+        f.acc = this.#one('not', acc);
+        return;
+      case 'ToNumber':
+      case 'ToNumeric':
+        if (typeof acc.v !== 'number') f.acc = this.#one('number', acc);
+        return;
+      case 'ToBoolean':
+        f.acc = this.#one('bool', acc);
+        return;
+      case 'ToBooleanLogicalNot':
+      case 'LogicalNot':
+        f.acc = this.#one('!', acc);
+        return;
+      case 'TestNull':
+        f.acc = this.#two('===', acc, constant(null));
+        return;
+      case 'TestUndefined':
+        f.acc = this.#two('===', acc, constant(undefined));
+        return;
+      case 'TestTypeOf':
+        f.acc = this.#two('===', this.#typeOf(acc), constant(TYPES[o[0]]));
+        return;
+      case 'TypeOf':
+        f.acc = this.#typeOf(acc);
+        return;
+      case 'PushContext':
+      case 'PopContext':
+      case 'Return':
+      case 'Jump':
+      case 'JumpConstant':
+      case 'ThrowReferenceErrorIfTdzHole':
+        return;
+      case 'JumpLoop':
+        f.acc = constant(OTHER);
+        return;
+      case 'SwitchOnSmiNoFeedback':
+        this.#eyes.pick?.(acc, f, i);
+        return;
+      case 'LdaGlobal':
+      case 'LdaGlobalInsideTypeof': {
+        const key = pool(0);
+        wait((v) => this.#load(GLOBAL, key, v));
+        return;
+      }
+      case 'StaGlobal':
+        this.#store(GLOBAL, pool(0), acc);
+        return;
+      case 'GetNamedProperty': {
+        const [object, key] = [this.#get(f, o[0]), pool(1)];
+        wait((v) => this.#read(object, key, v));
+        return;
+      }
+      case 'GetKeyedProperty':
+      case 'GetEnumeratedKeyedProperty': {
+        const object = this.#get(f, o[0]);
+        wait((v) => this.#read(object, acc, v));
+        return;
+      }
+      case 'SetNamedProperty':
+      case 'DefineNamedOwnProperty':
+        this.#store(this.#get(f, o[0]), pool(1), acc);
+        f.acc = constant(OTHER);
+        return;
+      case 'SetKeyedProperty':
+      case 'DefineKeyedOwnProperty':
+      case 'StaInArrayLiteral':
+      case 'DefineKeyedOwnPropertyInLiteral':
+        this.#store(this.#get(f, o[0]), this.#get(f, o[1]), acc);
+        f.acc = constant(OTHER);
+        return;
+      case 'CallProperty0':
+      case 'CallProperty1':
+      case 'CallProperty2':
+        this.#call(f, o[0], this.#get(f, o[1]), o.slice(2, 2 + Number(name.at(-1))));
+        return;
+      case 'CallUndefinedReceiver0':
+      case 'CallUndefinedReceiver1':
+      case 'CallUndefinedReceiver2':
+        this.#call(f, o[0], constant(undefined), o.slice(1, 1 + Number(name.at(-1))));
+        return;
+      case 'CallUndefinedReceiver':
+        this.#call(f, o[0], constant(undefined), row(o[1], o[2]));
+        return;
+      case 'CallProperty':
+      case 'CallAnyReceiver':
+      case 'CallWithSpread': {
+        const [self, ...rest] = row(o[1], o[2]);
+        this.#call(f, o[0], self ? this.#get(f, self) : constant(undefined), rest);
+        return;
+      }
       default:
     }
-    if (/^LdaImmutable.*ContextSlot|^Lda.*ContextSlot/.test(name) && context) { const { object, key } = slot(); wait((v) => this.#load(object, key, v)); return; }
-    if (/^Sta.*ContextSlot/.test(name) && context) { const { object, key } = slot(); this.#store(object, key, acc); return; }
+    if (/^LdaImmutable.*ContextSlot|^Lda.*ContextSlot/.test(name) && context) {
+      const { object, key } = slot();
+      wait((v) => this.#load(object, key, v));
+      return;
+    }
+    if (/^Sta.*ContextSlot/.test(name) && context) {
+      const { object, key } = slot();
+      this.#store(object, key, acc);
+      return;
+    }
     if (name === 'Construct' || name === 'ConstructWithSpread') {
       const args = row(o[1], o[2]).map((r) => this.#get(f, r));
       const callee = this.#get(f, o[0]);
@@ -342,7 +594,16 @@ export class Shadow {
   }
   #typeOf(node) {
     const { v } = node;
-    const type = v === OTHER ? OTHER : !(v instanceof Ref) ? typeof v : v.what === 'text' ? 'string' : /^(function|native)$/.test(v.what) ? 'function' : 'object';
+    const type =
+      v === OTHER
+        ? OTHER
+        : !(v instanceof Ref)
+          ? typeof v
+          : v.what === 'text'
+            ? 'string'
+            : /^(function|native)$/.test(v.what)
+              ? 'function'
+              : 'object';
     return { op: 'typeof', args: [node], v: type };
   }
   #contexts = new Map();
@@ -352,7 +613,8 @@ export class Shadow {
   }
   // A property. The length of an array follows from what was put into it.
   #read(object, key, v) {
-    if (key.v === 'length' && object.v instanceof Ref && this.#lengths.has(object.v.id)) this.#lengths.set(object.v.id, v);
+    if (key.v === 'length' && object.v instanceof Ref && this.#lengths.has(object.v.id))
+      this.#lengths.set(object.v.id, v);
     return this.#load(object, key, v);
   }
 
@@ -368,7 +630,27 @@ export class Shadow {
       if (native && list !== undefined && name === 'push') return this.#push(receiver, args, v);
       if (native && list !== undefined && name === 'pop') return this.#pop(receiver, v);
       if (native && name === 'imul') return { op: 'imul', args, v };
-      const node = { op: 'call', args: [receiver, ...args], v, name: name || 'a function', pure: native && PURE.test(name), serial: ++this.#serial };
+      // A program can be kept in a text.
+      if (native && name === 'charCodeAt' && typeof receiver.v === 'string') {
+        const node = {
+          op: 'cell',
+          as: 'char',
+          args: [receiver, args[0] ?? constant(0)],
+          v,
+          cell: null,
+          serial: ++this.#serial,
+        };
+        this.#eyes.load?.(node, receiver, node.args[1]);
+        return node;
+      }
+      const node = {
+        op: 'call',
+        args: [receiver, ...args],
+        v,
+        name: name || 'a function',
+        pure: native && PURE.test(name),
+        serial: ++this.#serial,
+      };
       this.#eyes.call?.(node);
       return v instanceof Ref ? { ...node, op: 'call' } : node;
     };
@@ -404,7 +686,10 @@ const row = (first, count) => {
 // a + 2 - 1 is a + 1: the top of a stack has to look the same however it was reached.
 export function plus(node, n) {
   if (!n) return node;
-  const [base, more] = node.op === '+' && node.args[1].op === 'const' && typeof node.args[1].v === 'number' ? [node.args[0], node.args[1].v] : [node, 0];
+  const [base, more] =
+    node.op === '+' && node.args[1].op === 'const' && typeof node.args[1].v === 'number'
+      ? [node.args[0], node.args[1].v]
+      : [node, 0];
   const sum = more + n;
   return sum ? { op: '+', args: [base, constant(sum)], v: base.v + sum } : base;
 }

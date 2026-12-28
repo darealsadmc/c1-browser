@@ -1,0 +1,409 @@
+// From a recording of V8 bytecodes to the instructions of the VM that ran on them. See docs/TRACER.md, "Level B".
+//
+//   findDispatch   where a number read from memory picks the code that runs next
+//   lift           what every opcode does, as formulas that predict every step it ran
+//
+// A formula is a list: ['num', v]  ['op', n] the program at pc + n  ['pc', n] the address pc + n  ['next', n] the
+// program at the next pc + n
+// ['var', name] a variable of the interpreter  ['cell', object, key]  ['char', text, index]  ['object', name]
+// ['opcode']  ['result', n] what the n-th call gave
+// ['given', what] came from outside  ['call', name, ...]  or [operator, ...].
+import { walk } from './formula.js';
+import { OTHER, Ref, Shadow, stepsOf } from './shadow.js';
+
+const isNumber = (v) => typeof v === 'number';
+const isIndex = (v) => Number.isInteger(v) && v >= 0;
+const isScope = (v) => v instanceof Ref && v.what === 'scope';
+const isMemory = (object, key) =>
+  isIndex(key.v) && (typeof object.v === 'string' || (object.v instanceof Ref && !isScope(object.v)));
+
+// Every read of an array or a text that a value was made of, with the way to it through the formula.
+function memoryReads(node, path = '', out = [], seen = new Set()) {
+  if (seen.has(node) || out.length > 20) return out;
+  seen.add(node);
+  if (node.op === 'cell' && isMemory(...node.args)) out.push({ node, path });
+  node.args.forEach((a, n) => memoryReads(a, `${path}.${n}`, out, seen));
+  return out;
+}
+const follow = (node, path) =>
+  path
+    .split('.')
+    .slice(1)
+    .reduce((at, n) => at?.args[n], node);
+// The name of a variable of the interpreter, or null for anything else.
+const placeName = (node, names) => {
+  if (node.op === 'reg') return `f${node.code}.${node.name}`;
+  if (node.op === 'cell' && isScope(node.args[0].v)) return `${names.of(node.args[0].v)}.${node.args[1].v}`;
+  return null;
+};
+const base = (node) => {
+  while ((node.op === '+' || node.op === '-') && node.args[1].op === 'const') [node] = node.args;
+  return node;
+};
+const place = (f, i) => `${f.code.number}:${i.offset}`;
+
+// Tells of every moment at which a number read from memory picks code. Three kinds: a function out of a table, a
+// switch with a jump
+// table, and a comparison with a constant, of which only the first for each number counts.
+class Selections {
+  #claimed = new Set();
+  #now;
+  constructor(tell) {
+    this.tell = tell;
+  }
+  eyes() {
+    return {
+      at: (_, f, i) => {
+        this.#now = [f, i];
+      },
+      load: (node, object, key) => {
+        if (node.v instanceof Ref && node.v.what === 'function' && isNumber(key.v)) this.#offer('table', key);
+      },
+      pick: (node) => this.#offer('switch', node),
+      branch: (node) => {
+        if (!['===', '==', '<', '>', '<=', '>='].includes(node.op)) return;
+        const [a, b] = node.args;
+        const [value, limit] = b.op === 'const' ? [a, b] : [b, a];
+        // V8 first checks whether a number fits a jump table at all.
+        if (limit.op === 'const' && isNumber(limit.v) && Math.abs(limit.v) < 2 ** 30 - 1 && isNumber(value.v))
+          this.#offer('compare', value);
+      },
+    };
+  }
+  #offer(kind, value) {
+    const reads = memoryReads(value);
+    if (!reads.length) return;
+    const fresh = !reads.some(({ node }) => this.#claimed.has(node.serial));
+    if (kind === 'compare' && !fresh) return;
+    if (kind === 'compare') reads.forEach(({ node }) => this.#claimed.add(node.serial));
+    this.tell(kind, value, reads, ...this.#now);
+  }
+}
+
+// { site, kind, path, heads, count, opcodes } of the most used dispatcher, or null. `others` are the next best.
+export function findDispatch(records, { most = 3e6 } = {}) {
+  const sites = new Map();
+  const hits = new Map(); // Beginning of a loop -> the last time it was passed
+  let time = 0;
+  const selections = new Selections((kind, value, reads, f, i) => {
+    const site = `${kind}:${place(f, i)}`;
+    let s = sites.get(site);
+    if (!s)
+      sites.set(
+        site,
+        (s = { site, kind, code: f.code.number, count: 0, opcodes: new Set(), paths: new Map(), heads: null, last: 0 }),
+      );
+    s.count++;
+    s.opcodes.add(value.v);
+    for (const { node, path } of reads) {
+      if (!s.paths.has(path)) s.paths.set(path, new Set());
+      s.paths.get(path).add(node.args[1].v);
+    }
+    const passed = [...hits].filter(([, at]) => at > s.last).map(([head]) => head);
+    if (s.count > 1) s.heads = new Set(s.heads ? passed.filter((h) => s.heads.has(h)) : passed);
+    s.last = ++time;
+  });
+  const shadow = new Shadow(records, {
+    ...selections.eyes(),
+    head: (f, offset) => {
+      hits.set(`${f.code.number}:${offset}`, ++time);
+      shadow.cut();
+    },
+  });
+  shadow.run(stepsOf(records), most);
+  const found = [];
+  for (const s of sites.values()) {
+    if (s.count < 6 || s.opcodes.size < 3) continue;
+    // The program is what is read at many addresses. In TABLE[program[pc]] both are, and the inner one is meant.
+    const moving = [...s.paths].filter(([, keys]) => keys.size > 2);
+    if (!moving.length) continue;
+    s.path = moving.sort((a, b) => b[0].length - a[0].length)[0][0];
+    found.push(s);
+  }
+  found.sort((a, b) => b.count - a.count || b.opcodes.size - a.opcodes.size);
+  if (!found.length) return null;
+  return {
+    ...found[0],
+    others: found.slice(1, 4).map(({ site, count, opcodes }) => ({ site, count, opcodes: opcodes.size })),
+  };
+}
+
+// Gives scopes and objects names that stay the same when an interpreter runs again with new ones: two that are first
+// used at the same place
+// of the code, the second after the last use of the first, share a name. Needs one pass to see the uses and gives
+// names in the next.
+class Names {
+  #uses = new Map(); // Object -> { site, first, last }
+  #names = new Map();
+  #objects = new Map();
+  #time = 0;
+  see(v, site) {
+    const use = this.#uses.get(v.id);
+    this.#time++;
+    if (use) use.last = this.#time;
+    else this.#uses.set(v.id, { v, site, first: this.#time, last: this.#time });
+  }
+  settle() {
+    const ends = new Map(); // Place of the code -> the names given there, with the last use of the newest object
+    let count = 0;
+    for (const { v, site, first, last } of this.#uses.values()) {
+      if (!ends.has(site)) ends.set(site, []);
+      let free = ends.get(site).find((e) => e.last < first);
+      if (!free) ends.get(site).push((free = { name: `${isScope(v) ? 's' : 'o'}${count++}` }));
+      free.last = last;
+      this.#names.set(v.id, free.name);
+      if (!this.#objects.has(free.name)) this.#objects.set(free.name, []);
+      this.#objects.get(free.name).push(v);
+    }
+  }
+  of(v) {
+    return this.#names.get(v.id) ?? `${v.what}:${v.about}`;
+  }
+}
+
+// One stretch between two cuts while it runs.
+class Stretch {
+  path = [];
+  conditions = [];
+  writes = new Map(); // Place -> { to: formula parts, node }
+  calls = [];
+  reads = new Map(); // What was in the places that were read
+  constructor(at) {
+    this.at = at; // 'start', or the beginning of a loop inside the handler
+  }
+}
+
+// Goes through the recording twice: which variable is the program counter shows only after some steps, but the first
+// step needs it too.
+export function lift(records, { dispatch = findDispatch(records), most = Infinity } = {}) {
+  if (!dispatch) return null;
+  const names = new Names();
+  const { runs } = cut(records, dispatch, { names, first: true, counters: [] }, most);
+  names.settle();
+  return cut(
+    records,
+    dispatch,
+    { names, counters: runs.map((r) => mostOften(r.counters.map((node) => placeName(node, names)))) },
+    most,
+  );
+}
+const mostOften = (list) => {
+  const counts = new Map();
+  for (const x of list) if (x) counts.set(x, (counts.get(x) ?? 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
+};
+function cut(records, dispatch, { names, first, counters }, most) {
+  const steps = [];
+  const runs = [];
+  let run = null;
+  let step = null;
+  let stretch = null;
+  let now;
+  let opcodeNode = null;
+
+  const shadowEyes = {};
+  const shadow = new Shadow(records, shadowEyes);
+
+  // ---- Formulas
+  // -----------------------------------------------------------------------------------------------------------------
+  // `next`: the read that fetched the next opcode, when the stretch ends with one.
+  const formula = (node, next, depth = 0) => {
+    if (depth > 60) return ['given', 'too long'];
+    if (node === opcodeNode) return ['opcode'];
+    const of = (n) => formula(n, next, depth + 1);
+    const { v } = node;
+    switch (node.op) {
+      case 'const':
+        return v instanceof Ref ? thing(v) : v === OTHER ? ['given', 'other'] : ['num', v];
+      case 'given':
+        return v instanceof Ref ? thing(v) : ['given', node.what];
+      case 'reg':
+        return variable(`f${node.code}.${node.name}`, v);
+      case 'cell': {
+        const [object, key] = node.args;
+        if (isScope(object.v)) return variable(placeName(node, names), v);
+        const id = object.v instanceof Ref ? object.v.id : object.v;
+        if (id === run.program && isIndex(key.v)) {
+          if (next && contains(node, next)) {
+            stretch.reads.set(node.cell, v);
+            return ['next', key.v - next.args[1].v];
+          }
+          if (relative(key) || node === step.read) {
+            stretch.reads.set(node.cell, v);
+            return ['op', key.v - step.pc];
+          }
+        }
+        if (node.from) return of(node.from);
+        stretch.reads.set(node.cell, v);
+        return [node.as ?? 'cell', of(object), of(key)];
+      }
+      case 'call':
+        return node.pure ? ['call', node.name, ...node.args.map(of)] : ['result', stretch.calls.indexOf(node)];
+      case '+': {
+        const [a, b] = node.args;
+        // pc + 1 + 1 is one address.
+        if (relative(node)) return ['pc', v - step.pc];
+        const [x, y] = [of(a), of(b)];
+        if (y[0] !== 'num' || !isNumber(y[1])) return ['+', x, y];
+        if (x[0] === 'num' && isNumber(x[1])) return ['num', x[1] + y[1]];
+        return x[0] === '+' && x[2][0] === 'num' ? ['+', x[1], ['num', x[2][1] + y[1]]] : ['+', x, y];
+      }
+      default:
+        return [node.op, ...node.args.map(of)];
+    }
+  };
+  const thing = (v) => {
+    const name = names.of(v);
+    run.things.set(name, v);
+    return ['object', name];
+  };
+  const variable = (name, v) => {
+    if (run.pc === name) return ['pc', v - step.pc];
+    stretch.reads.set(name, v);
+    return ['var', name];
+  };
+  const relative = (node) => {
+    const at = base(node);
+    return isNumber(node.v) && run?.pc !== undefined && run.pc === placeName(at, names);
+  };
+
+  // ---- Cutting ----------------------------------------------------------------------------------------------------
+  // --------------
+  const close = (next, ends) => {
+    const taken = [];
+    const dependsOnNext = (node) => next && contains(node, next);
+    for (const { node, outcome, key } of stretch.conditions) {
+      if (dependsOnNext(node)) continue;
+      const f = formula(node, next);
+      if (!hasAtom(f)) continue;
+      taken.push({ f, outcome, key });
+    }
+    const effects = [];
+    for (const [name, { node, target, v }] of stretch.writes) {
+      if (name === run.pc) continue;
+      const f = formula(node, next);
+      effects.push({ place: name, target: target ? [formula(target[0], next), formula(target[1], next)] : null, f, v });
+    }
+    const calls = stretch.calls.map((node) => ({
+      f: ['call', node.name, ...node.args.map((a) => formula(a, next))],
+      v: node.v,
+    }));
+    const to = next ? formula(next.args[1], next) : null;
+    if (ends?.returned) ends = { returns: formula(ends.returned, null) };
+    step.stretches.push({
+      at: stretch.at,
+      path: taken.map((t) => `${t.key}${t.outcome}`).join(' '),
+      conditions: taken.map(({ f, outcome }) => [f, outcome]),
+      effects,
+      calls,
+      next: to,
+      ends,
+      reads: stretch.reads,
+    });
+  };
+  const contains = (node, what, seen = new Set()) => {
+    if (node === what) return true;
+    if (seen.has(node)) return false;
+    seen.add(node);
+    return node.args.some((a) => contains(a, what, seen));
+  };
+  const finish = (result) => {
+    if (!step) return;
+    close(null, result);
+    steps.push(step);
+    step = stretch = run = null;
+  };
+
+  const selections = new Selections((kind, value, reads, f, i) => {
+    if (`${kind}:${place(f, i)}` !== dispatch.site) return;
+    const read = follow(value, dispatch.path);
+    if (read?.op !== 'cell' || !isMemory(...read.args)) return;
+    const [program, key] = read.args;
+    const id = program.v instanceof Ref ? program.v.id : program.v;
+    const outer =
+      shadow.frames.find((frame) => [...dispatch.heads].some((h) => h.startsWith(`${frame.code.number}:`))) ?? f;
+    if (step && (run.program !== id || run.frame !== outer.id)) finish(null);
+    if (step) {
+      close(read, null);
+      step.next = key.v;
+      steps.push(step);
+    }
+    if (!run) {
+      run = {
+        program: id,
+        frame: outer.id,
+        first: steps.length,
+        memory: program.v,
+        things: new Map(),
+        pc: counters[runs.length],
+        counters: [],
+      };
+      runs.push(run);
+    }
+    if (first && run.counters.length < 1000) run.counters.push(base(key));
+    step = { run: runs.length - 1, read, pc: key.v, opcode: value.v, stretches: [], at: shadow.steps };
+    stretch = new Stretch('start');
+    opcodeNode = value;
+    // The numbers of this instruction stay known as what they are; everything else is now what was there before.
+    const own = (node) =>
+      node === value || node === read || (node.args.some(own) && node.args.every((a) => a.op === 'const' || own(a)));
+    shadow.cut(own);
+  });
+  Object.assign(shadowEyes, selections.eyes());
+  const { at, branch, load } = shadowEyes;
+  shadowEyes.at = (n, f, i) => {
+    now = [f, i];
+    at(n, f, i);
+  };
+  shadowEyes.touch = (object) => {
+    if (first && object.v instanceof Ref) names.see(object.v, place(...now));
+  };
+  shadowEyes.load = (node, object, key) => {
+    // Also what no formula names in the end: another step may need it to try its formula here.
+    if (
+      stretch &&
+      node.op === 'cell' &&
+      node.cell &&
+      !node.from &&
+      isMemory(object, key) &&
+      !stretch.writes.has(node.cell)
+    )
+      stretch.reads.set(node.cell, node.v);
+    load(node, object, key);
+  };
+  shadowEyes.branch = (node, outcome, f, i) => {
+    const was = step;
+    branch(node, outcome, f, i);
+    if (stretch && step === was) stretch.conditions.push({ node, outcome, key: `${place(f, i)}` });
+  };
+  shadowEyes.write = (cell, node, object, key) => {
+    if (!stretch || !cell) return;
+    if (isScope(object.v)) {
+      const name = `${names.of(object.v)}.${key.v}`;
+      stretch.writes.set(name, { node, v: node.v });
+    } else stretch.writes.set(cell, { node, target: [object, key], v: node.v });
+  };
+  shadowEyes.put = (f, name, node) => {
+    if (stretch && node.v !== OTHER) stretch.writes.set(`f${f.code.number}.${name}`, { node, v: node.v });
+  };
+  shadowEyes.call = (node) => {
+    if (stretch && !node.pure) stretch.calls.push(node);
+  };
+  shadowEyes.head = (f, offset) => {
+    const head = `${f.code.number}:${offset}`;
+    if (dispatch.heads.has(head) && step) return;
+    if (step) {
+      close(null, head);
+      stretch = new Stretch(head);
+    }
+    shadow.cut((node) => node === opcodeNode); // Which instruction this is does not change while it runs.
+  };
+  shadowEyes.leave = (frame) => {
+    if (step && frame.id === run.frame) finish({ returned: frame.acc });
+  };
+  shadow.run(stepsOf(records), most);
+  finish(null);
+  return { dispatch, steps, runs, codes: shadow.codes };
+}
+const ATOMS = new Set(['var', 'cell', 'char', 'call', 'result', 'given', 'object', 'op']);
+const hasAtom = (f) => [...walk(f)].some(([op]) => ATOMS.has(op));

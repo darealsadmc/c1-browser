@@ -1,0 +1,173 @@
+// Formulas of a lifted VM, see src/lift.js: what they are made of, what they give, and how they read.
+import { CALC, OTHER, Ref } from './shadow.js';
+
+export const UNKNOWN = Symbol('cannot be worked out');
+const isFormula = Array.isArray;
+
+export const parts = (f) => f.slice(1).filter(isFormula);
+export function* walk(f) {
+  yield f;
+  for (const a of parts(f)) yield* walk(a);
+}
+export const change = (f, make) => make([f[0], ...f.slice(1).map((a) => (isFormula(a) ? change(a, make) : a))]);
+export const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// `at`: { read(object, key), variable(name), object(name), pc, next, program, opcode, results }
+export function evaluate(f, at) {
+  const all = (list) => {
+    const values = list.map((a) => evaluate(a, at));
+    return values.includes(UNKNOWN) || values.includes(OTHER) ? null : values;
+  };
+  switch (f[0]) {
+    case 'num':
+      return f[1];
+    case 'op':
+      return at.read(at.program, at.pc + f[1]);
+    case 'next':
+      return at.next === undefined ? UNKNOWN : at.read(at.program, at.next + f[1]);
+    case 'pc':
+      return at.pc + f[1];
+    case 'opcode':
+      return at.opcode;
+    case 'var':
+      return at.variable(f[1]);
+    case 'object':
+      return at.object(f[1]);
+    case 'result':
+      return f[1] in at.results ? at.results[f[1]] : UNKNOWN;
+    case 'given':
+      return UNKNOWN;
+    case 'cell':
+    case 'char': {
+      const values = all(f.slice(1));
+      if (!values) return UNKNOWN;
+      const [object, key] = values;
+      if (typeof object !== 'string') return at.read(object, key);
+      return f[0] === 'char' ? object.charCodeAt(key) : object[key];
+    }
+    case 'typeof': {
+      const v = evaluate(f[1], at);
+      if (v === UNKNOWN || v === OTHER) return UNKNOWN;
+      return !(v instanceof Ref)
+        ? typeof v
+        : v.what === 'text'
+          ? 'string'
+          : /^(function|native)$/.test(v.what)
+            ? 'function'
+            : 'object';
+    }
+    case 'isObject': {
+      const v = evaluate(f[1], at);
+      return v === UNKNOWN ? v : v instanceof Ref;
+    }
+    case 'call': {
+      const values = all(f.slice(3));
+      return values && typeof Math[f[1]] === 'function' && values.every((v) => typeof v === 'number')
+        ? Math[f[1]](...values)
+        : UNKNOWN;
+    }
+    default: {
+      const values = all(f.slice(1));
+      if (!values || !CALC[f[0]]) return UNKNOWN;
+      if (/^[=!]/.test(f[0])) return CALC[f[0]](...values.map((v) => (v instanceof Ref && f[0] === '!' ? true : v)));
+      return values.some((v) => v instanceof Ref) ? UNKNOWN : CALC[f[0]](...values);
+    }
+  }
+}
+
+const RANK = {
+  '**': 13,
+  '*': 12,
+  '/': 12,
+  '%': 12,
+  '+': 11,
+  '-': 11,
+  '<<': 10,
+  '>>': 10,
+  '>>>': 10,
+  '<': 9,
+  '>': 9,
+  '<=': 9,
+  '>=': 9,
+  '==': 8,
+  '===': 8,
+  '&': 7,
+  '^': 6,
+  '|': 5,
+};
+const literal = (v) =>
+  typeof v === 'string'
+    ? JSON.stringify(v)
+    : Object.is(v, -0)
+      ? '-0'
+      : isNumberish(v) && v > 99999
+        ? `0x${v.toString(16)}`
+        : String(v);
+const isNumberish = (v) => Number.isInteger(v);
+export const numberText = literal;
+
+// JavaScript-like text. `names`: { variable(name), object(name), operand(n), address(n) } say what things are called.
+export function text(f, names = {}, outer = 0) {
+  const t = (a, rank = 0) => text(a, names, rank);
+  const wrap = (s, rank) => (rank < outer ? `(${s})` : s);
+  switch (f[0]) {
+    case 'num':
+      return typeof f[1] === 'number' && f[1] < 0 && outer > 11 ? `(${literal(f[1])})` : literal(f[1]);
+    case 'op':
+      return names.operand?.(f[1]) ?? `op${f[1]}`;
+    case 'next':
+      return `next${f[1]}`;
+    case 'pc':
+      return names.address?.(f[1]) ?? (f[1] ? `pc${f[1] < 0 ? '' : '+'}${f[1]}` : 'pc');
+    case 'opcode':
+      return 'opcode';
+    case 'var':
+      return names.variable?.(f[1]) ?? f[1];
+    case 'object':
+      return names.object?.(f[1]) ?? f[1];
+    case 'result':
+      return `result${f[1]}`;
+    case 'given':
+      return `<${f[1]}>`;
+    case 'char':
+      return `${t(f[1], 20)}.charCodeAt(${t(f[2])})`;
+    case 'cell':
+      return (
+        names.cell?.(f) ??
+        (f[2][0] === 'num' && typeof f[2][1] === 'string' && /^[\w$]+$/.test(f[2][1])
+          ? `${t(f[1], 20)}.${f[2][1]}`
+          : `${t(f[1], 20)}[${t(f[2])}]`)
+      );
+    case 'call': {
+      const [, name, self, ...args] = f;
+      const plain = !self || (self[0] === 'num' && self[1] === undefined) || typeof Math[name] === 'function';
+      return `${plain ? (typeof Math[name] === 'function' ? 'Math.' : '') : `${t(self, 20)}.`}${name}(${args.map((a) => t(a)).join(', ')})`;
+    }
+    case 'neg':
+      return wrap(`-${t(f[1], 15)}`, 14);
+    case 'not':
+      return wrap(`~${t(f[1], 15)}`, 14);
+    case '!':
+      return wrap(`!${t(f[1], 15)}`, 14);
+    case 'bool':
+      return wrap(`!!${t(f[1], 15)}`, 14);
+    case 'number':
+      return wrap(`+${t(f[1], 15)}`, 14);
+    case 'typeof':
+      return wrap(`typeof ${t(f[1], 15)}`, 14);
+    case 'imul':
+      return `Math.imul(${t(f[1])}, ${t(f[2])})`;
+    case '?':
+      return wrap(`${t(f[1], 3)} ? ${t(f[2], 2)} : ${t(f[3], 2)}`, 2);
+    default:
+  }
+  const rank = RANK[f[0]];
+  if (!rank)
+    return `${f[0]}(${parts(f)
+      .map((a) => t(a))
+      .join(', ')})`;
+  // a + -1 reads as a - 1.
+  if (f[0] === '+' && f[2][0] === 'num' && typeof f[2][1] === 'number' && f[2][1] < 0)
+    return wrap(`${t(f[1], 11)} - ${literal(-f[2][1])}`, 11);
+  return wrap(`${t(f[1], rank)} ${f[0]} ${t(f[2], rank + 1)}`, rank);
+}

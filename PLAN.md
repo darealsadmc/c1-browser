@@ -132,19 +132,21 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [ ] Math functions | M4 | 3 | C++ | V8 computes Math in machine code and recording every call would flood the file, so this was moved here from Observation: the tracer sees them
 - [~] VM or not check | M4 | 4 | Rust, JavaScript | Says vm, possible, parser, state machine or plain list, with reasons. No false alarm in 34 ordinary programs, none of 11 VMs missed; test program only, not in the browser
 - [ ] VM suspects while browsing | M2 | 3 | C++, JavaScript | Cheap live signs, such as a small function that runs very often or a large block of numbers, choose which scripts the replay should trace
-- [ ] Programs hidden in strings | M4 | 3 | C++ | The hook must also record characters read from text; today such a VM is only called possible
+- [~] Programs hidden in strings | M4 | 3 | C++, JavaScript | Characters read from a text count as reads, so such a VM is lifted like any other; the check "is it a VM" does not use this yet
 - [ ] What the VM is for | M5 | 3 | JavaScript | Tells a protection VM from an emulator or a game script by what it reads from the browser and whether its output is sent
 - [ ] Manual dispatcher tag | M4 | 2 | C++ | Mark any code region as the dispatcher or opcode fetch; always overrides the finder
-- [~] Dispatch loop finder | M4 | 4 | Rust | Prototype finds function tables and switches in real V8 traces; still in JavaScript
+- [x] Dispatch loop finder | M4 | 4 | JavaScript, Rust | Function tables, switches, compare chains, hidden fetches, masked and packed opcodes and programs kept in text: the right one came first in all nine test VMs. Rust once the algorithm settles
 - [~] Guest opcode mapping | M4 | 5 | C++ | Prototype matches the test VM step for step. Turns V8's own interpreter steps into the page VM's pc, opcode and operands
 - [~] Live opcode trace | M4 | 6 | C++ | Address, opcode, operands, reads and writes of the test VM; shown nowhere yet
 - [~] Opcode table from watching | M4 | 7 | Rust | Prototype explains the simple opcodes of the test VM. Works out what each opcode does
 - [~] Differential opcode oracle | M4 | 7 | C++, JavaScript | Works on the test VM in the real V8: changes what a handler reads, keeps the explanations that hold; no checkpoints or web pages yet
 - [ ] Handlers made while running | M4 | 4 | JavaScript | BotGuard builds many of its instruction handlers with eval, one function at a time; each new one is linked to the moment and the code that made it
 - [x] Every V8 step with its data flow | M4 | 6 | C++, JavaScript | The hook writes every bytecode in about 3 bytes and only the values that cannot be calculated; the rest is worked out, with the calculation each value came from. Compared with V8's own values on nine test VMs: no difference. Test program only, not in the browser yet
-- [ ] Exact opcode formulas | M4 | 7 | JavaScript, Rust | What an opcode does is read off the data flow instead of guessed from a list; a formula must predict every recorded step of its opcode
+- [x] Exact opcode formulas | M4 | 7 | JavaScript, Rust | What an opcode does is read off the data flow instead of guessed from a list. A formula is kept only if it predicts every recorded step of its opcode; all opcodes of nine test VMs are explained. BotGuard-class VMs not tried yet
 - [ ] Model-proposed opcode labels | M4 | 3 | JavaScript | A model suggests meanings; only those that pass the oracle are kept
-- [ ] Lifted VM model | M4 | 8 | Rust | Handlers rebuilt from traces as runnable code and checked against the original
+- [x] Lifted VM model | M4 | 8 | JavaScript, Rust | The formulas run without the VM: same result as the real V8 on the recorded input and on inputs the VM never got, and it stops with a reason where no step was ever seen. Loops inside a handler and code that unlocks itself included
+- [ ] Names from the script | M4 | 2 | C++ | V8 still knows the names of variables that closures share; the decompiler can use them where the script is not minified
+- [ ] Copy of the VM's program | M4 | 2 | C++ | A recording only holds the program bytes that were read. A copy of the whole program at the end of the run lets the decompiler show code that never ran
 - [ ] VM decompiler | M4 | 8 | Rust | Turns the VM's bytecode into readable code automatically; unexplained parts are shown raw and marked, and your corrections stay
 - [ ] VM disassembler and flow graph | M4 | 4 | Rust | The VM's own instructions and branches, showing which ran and which never did
 - [ ] VM score | M4 | 2 | Rust | Share of opcodes, and of executed steps, that are explained and passed their tests
