@@ -27,6 +27,7 @@ Tests that need our own browser build skip themselves when it is missing. Most o
 | Questions to the browser that is open | `src/running.js` follows its recording, `src/opened-answers.js` answers the verbs of saved sessions from it |
 | "Is it the site or is it us?" | `src/visit.js` looks at a page once, `src/blame.js` compares |
 | Recordings for tests, without a browser | `test/shop.js` and `test/write-recording.js`; `test/open-browser.js` plays an open browser |
+| Exact rows for a tool or a comparison | `src/slice.js`; `src/execution.js` for trees, graphs and stacks |
 | What is planned, and why a decision was made | [PLAN.md](PLAN.md), then `node tools/progress.js` |
 
 ## Change the engine
@@ -39,6 +40,12 @@ Building Brave needs a lot of disk space and takes hours the first time. After t
 4. `node scripts/engine.js save`, then `check`.
 
 C++ that does not need a browser has its own tests: `scripts\test-engine.cmd`.
+
+## Several people at once
+
+- Take one open item of PLAN.md, set it to `~`, finish it with its test, set it to `x`. Then the next.
+- Everybody has a worktree and a branch of their own. Only one person at a time changes the engine, because there is one source tree.
+- New ideas, limits and contradictions go into PLAN.md in the same commit as the work that showed them.
 
 ## Rules that keep the results honest
 
