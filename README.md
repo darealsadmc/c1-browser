@@ -22,6 +22,10 @@ the installed Brave, which cannot show values or name the script that wrote a co
 | `test/` | `npm test` |
 | `data/` | Your recordings. Never committed: they hold cookies and page contents |
 
+## Contribute
+
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to start, where things are and what we expect of a change.
+
 ## Branches
 
 Work goes to `stage`. `main` only gets work that passed every test on our own browser build.

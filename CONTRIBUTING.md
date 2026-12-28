@@ -1,0 +1,58 @@
+# Contributing
+
+## Start without building a browser
+
+You need Node 24 or newer.
+
+```
+npm install
+npm test
+npm run lint
+```
+
+Tests that need our own browser build skip themselves when it is missing. Most of `src/` can be worked on this way.
+
+## Find your way
+
+| To change | Look in |
+|---|---|
+| What the engine records | `engine/` (C++), then [docs/RECORDING.md](docs/RECORDING.md) for the file format |
+| Edits to Brave, Chromium, V8 and Perfetto files | `engine/patches/`, written by `node scripts/engine.js save` |
+| How a recording becomes events | `src/recording.js` reads records, `src/engine.js` gives them meaning |
+| Requests and bodies | `src/wire.js` (from the engine), `src/network.js` (from the debugging interface) |
+| What a person or agent can ask | `src/verbs.js`, used by `src/cli.js` and `src/mcp.js` |
+| What is planned, and why a decision was made | [PLAN.md](PLAN.md), then `node tools/progress.js` |
+
+## Change the engine
+
+Building Brave needs a lot of disk space and takes hours the first time. After that most changes take minutes.
+
+1. Edit our files in `engine/`, and Brave's or Chromium's files in the source tree. List a newly edited file in `scripts/engine.js`.
+2. `node scripts/engine.js copy`, then `scripts\brave.cmd run build`.
+3. Set `C1_BROWSER` to the new `brave.exe` and run `npm test`.
+4. `node scripts/engine.js save`, then `check`.
+
+C++ that does not need a browser has its own tests: `scripts\test-engine.cmd`.
+
+## Rules that keep the results honest
+
+- Recording happens in the engine. Nothing is added to the page that a page could notice.
+- The recorder never waits. What it cannot keep is counted and reported as a gap.
+- Say what is not known. Never show a guess or a cut value as if it were whole.
+- Everything a page wrote is untrusted. It goes through `src/untrusted.js` before an agent sees it.
+- Numbers in the file format are permanent. Add new ones, never reuse old ones.
+- Never commit recordings. They hold cookies and private data.
+
+## Code
+
+- `npm run format` lays the code out and `npm run lint` checks it.
+- One statement per line, lines up to 120 characters, and functions that do one thing.
+- Name things after what they are. Use a comment for the reason, not for what the line does.
+- A bug fix comes with a test that failed before it.
+
+## Commits
+
+- One change per commit. Do not mix a clean-up with a change in behaviour.
+- The first line says what changed, in at most 72 characters: `Fix 5 s trace pause after a new page process`.
+- The body says why, what the cause was, and what is not covered.
+- Work goes to `stage`. `main` gets it after every test has passed on our own browser build.
