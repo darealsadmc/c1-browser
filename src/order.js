@@ -1,6 +1,7 @@
 // In which order the browser started a page's code: timers, events, messages, answers. engine/turns.h writes it down,
 // this reads it and finds where two runs part.
 import { Unpacker } from './answers.js';
+import { Buffer } from './platform.js';
 
 // Names of CauseType in engine/causes.h.
 const TYPES = { 1: 'task', 2: 'event', 3: 'callback', 4: 'answer', 5: 'message', 6: 'several answers', 7: 'script' };
@@ -22,12 +23,16 @@ export class OrderBook {
       return this.#threads.get(at);
     };
     if (r.kind === 'StreamBegin') thread().worker = f.type === 'worker';
-    else if (r.kind === 'RealmBegin') thread().url ??= f.url;
+    else if (r.kind === 'RealmBegin') {
+      thread().url ??= f.url;
+      thread().path ??= f.path;
+    }
     else if (r.kind === 'ScriptCompiled' || r.kind === 'ScriptSeen')
       thread().scripts.set(f.script, f.url || f.name || '');
-    else if (r.kind === 'Cause')
-      thread().causes.set(f.task, { type: f.type, name: f.name, script: f.script, place: f.stack?.[0] });
-    else if (r.kind === 'Turns' && f.value) this.#turns(thread().turns, f.value);
+    else if (r.kind === 'Cause') {
+      const { type, name, script, stack, path: of, cause: because } = f;
+      thread().causes.set(f.task, { type, name, script, place: stack?.[0], of, because });
+    } else if (r.kind === 'Turns' && f.value) this.#turns(thread().turns, f.value);
   }
   #turns(turns, bytes) {
     const in_ = new Unpacker(bytes);
@@ -38,20 +43,25 @@ export class OrderBook {
     }
   }
 
-  // [{ url, worker, turns: [[what, how many times in a row], ...] }], one for each thread that ran something.
+  // [{ thread, url, path, worker, turns: [[what, how many times in a row], ...] }], one for each thread that ran
+  // something.
   threads() {
-    return [...this.#threads.values()]
-      .filter((t) => t.turns.length)
-      .map(({ url = '', worker, scripts, causes, turns }) => {
+    return [...this.#threads]
+      .filter(([, t]) => t.turns.length)
+      .map(([thread, { url = '', path = '', worker, scripts, causes, turns }]) => {
         const where = ({ script, line, column }) => `${withoutNonce(scripts.get(script) ?? '')}:${line}:${column}`;
         const words = (number) => {
           const c = causes.get(number);
           if (!c) return UNKNOWN;
+          // The event that hands over a message: the message says more, because it names its sender.
+          if (TYPES[c.type] === 'event' && TYPES[causes.get(c.because)?.type] === 'message') return words(c.because);
           const from = c.place
             ? ` from ${where(c.place)}`
             : c.script
               ? ` ${withoutNonce(scripts.get(c.script) ?? '')}`
-              : '';
+              : c.of
+                ? ` of ${c.of}`
+                : '';
           return `${TYPES[c.type] ?? c.type} ${c.name ?? ''}`.trim() + from;
         };
         const out = [];
@@ -61,9 +71,36 @@ export class OrderBook {
           if (out.at(-1)?.[0] === what) out.at(-1)[1] += count;
           else out.push([what, count]);
         }
-        return { url, worker, turns: out };
+        return { thread, url, path, worker, turns: out };
       });
   }
+}
+
+// The turns of one thread as engine/turn_tape.h reads them: how many in a row, and the text, or nothing and the number
+// of a text that came before. What has no known reason cannot be waited for. The engine makes the same texts; both have
+// to change together.
+export function packTurns(turns) {
+  const out = [];
+  const texts = new Map();
+  const varint = (n) => {
+    for (; n >= 128; n = Math.floor(n / 128)) out.push(Buffer.from([(n % 128) + 128]));
+    out.push(Buffer.from([n]));
+  };
+  for (const [what, count] of turns) {
+    if (what === UNKNOWN) continue;
+    varint(count);
+    const known = texts.get(what);
+    if (known === undefined) {
+      const text = Buffer.from(what, 'latin1');
+      texts.set(what, texts.size);
+      varint(text.length);
+      out.push(text);
+    } else {
+      varint(0);
+      varint(known);
+    }
+  }
+  return Buffer.concat(out);
 }
 
 const total = (turns) => turns.reduce((n, [, count]) => n + count, 0);
@@ -71,8 +108,10 @@ const total = (turns) => turns.reduce((n, [, count]) => n + count, 0);
 // Where each thread of a replay leaves the recorded order.
 export function compareOrder(recorded, replayed) {
   const left = [...recorded];
-  return replayed.map(({ url, worker, turns }) => {
-    const i = left.findIndex((t) => t.worker === worker && withoutNonce(t.url) === withoutNonce(url));
+  return replayed.map(({ url, path = '', worker, turns }) => {
+    const alike = (t) => t.worker === worker && withoutNonce(t.url) === withoutNonce(url);
+    const there = path ? left.findIndex((t) => alike(t) && t.path === path) : -1;
+    const i = there < 0 ? left.findIndex(alike) : there;
     if (i < 0) return { url, worker, turns: total(turns), same: 0, recorded: 0 };
     const [before] = left.splice(i, 1);
     const report = { url, worker, turns: total(turns), recorded: total(before.turns) };

@@ -42,17 +42,33 @@ inline constexpr Watch kAnswered[] = {
     {"WebGLRenderingContext", "getParameter getSupportedExtensions getContextAttributes readPixels"}, {"WebGL2RenderingContext", "getParameter getSupportedExtensions getContextAttributes readPixels getInternalformatParameter getBufferSubData"}, {"WebGLShaderPrecisionFormat", ""},
     {"BaseAudioContext", ""}, {"AudioContext", ""}, {"AnalyserNode", ""}, {"DynamicsCompressorNode", "reduction"}, {"AudioBuffer", ""},
     {"PermissionStatus", ""}, {"MediaDeviceInfo", ""}, {"HTMLMediaElement", "canPlayType"}, {"MediaSource", "isTypeSupported"}, {"MediaRecorder", "isTypeSupported"}, {"SpeechSynthesis", "getVoices"}, {"SpeechSynthesisVoice", ""}, {"Notification", "permission"},
-    {"Storage", "getItem key length"},
+    {"Storage", "key length"},
     {"Performance", "now timeOrigin"}, {"PerformanceTiming", ""}, {"PerformanceNavigation", ""}, {"PerformanceEntry", ""}, {"PerformanceResourceTiming", ""}, {"PerformanceNavigationTiming", ""}, {"PerformanceServerTiming", ""}, {"PerformanceEventTiming", ""}, {"PerformanceLongTaskTiming", ""}, {"LargestContentfulPaint", ""}, {"LayoutShift", ""}, {"MemoryInfo", ""},
-    {"Crypto", "getRandomValues randomUUID"}, {"URL", "createObjectURL"},
+    {"Crypto", "getRandomValues randomUUID"},
     {"Event", "timeStamp"}, {"IdleDeadline", ""}, {"AnimationTimeline", "currentTime"}, {"IntersectionObserverEntry", ""}, {"File", "lastModified"},
     {"Element", "clientWidth clientHeight clientTop clientLeft scrollWidth scrollHeight scrollTop scrollLeft"}, {"HTMLElement", "offsetWidth offsetHeight offsetTop offsetLeft"}, {"DOMRect", ""}, {"DOMRectReadOnly", ""}, {"SVGTextContentElement", "getComputedTextLength getSubStringLength"},
 };
+// What is told where Blink works it out and not at its door: a page reads localStorage.name and localStorage.getItem('name') there alike.
+// The address of a blob has to be known before the blob is made.
+inline constexpr char kStorageItem[] = "Storage.getItem", kBlobAddress[] = "URL.createObjectURL";
+constexpr bool AnsweredAtSource(std::string_view interface_name, std::string_view name) {
+  return (interface_name == "Storage" && name == "getItem") || (interface_name == "URL" && name == "createObjectURL");
+}
+// What becomes of the promises of these. Kept under the name of the API with " result " and the number of the call, because several can be
+// under way at once and end in any order.
+inline constexpr Watch kPromised[] = {
+    {"NavigatorUAData", "getHighEntropyValues"}, {"StorageManager", "estimate persist persisted"}, {"MediaCapabilities", "decodingInfo encodingInfo"}, {"MediaDevices", "enumerateDevices"},
+    {"SubtleCrypto", "encrypt decrypt sign verify deriveBits exportKey wrapKey"}, {"CookieStore", "get getAll"}, {"Document", "hasStorageAccess browsingTopics"},
+    {"Bluetooth", "getAvailability"}, {"PublicKeyCredential", "isUserVerifyingPlatformAuthenticatorAvailable isConditionalMediationAvailable getClientCapabilities"},
+    {"Notification", "requestPermission"}, {"Navigator", "getInstalledRelatedApps"}, {"Performance", "measureUserAgentSpecificMemory"}, {"LockManager", "query"}, {"Clipboard", "readText"},
+};
+constexpr bool Promised(std::string_view interface_name, std::string_view name) { return !interface_name.empty() && Listed(kPromised, interface_name, name); }
 constexpr bool Answered(std::string_view interface_name, std::string_view name) {
   return !interface_name.empty() && interface_name != name && !name.starts_with("set ") && Listed(kAnswered, interface_name, name);
 }
-// The browser keeps a blob under its address, so another address would lead nowhere. It is given the recorded one when it is made.
-constexpr bool OnlyCompared(std::string_view api) { return api == "URL.createObjectURL"; }
+// The browser keeps a blob under its address, so another address would lead nowhere. Where it can, a replay has the blob made under the
+// recorded one, and then they are the same.
+constexpr bool OnlyCompared(std::string_view api) { return api == kBlobAddress; }
 // When the recorded readings run out, these go on from the last one. Real time can lie before it, and code that waits would then hang.
 constexpr bool IsClock(std::string_view api) {
   return api == "Date.now" || api == "Performance.now" || api == "Temporal.Now" || api.ends_with("equestAnimationFrame time");
@@ -73,7 +89,7 @@ enum class AnswerKind : uint8_t {
   kInteger = 5,   // The same for whole numbers of 32 bits, shorter. Only in packed form.
   kLatin1 = 6, kUtf16 = 7,
   kBytes = 8,     // The contents of a buffer
-  kJson = 9,      // A plain object or list as UTF-16 JSON. It can be compared but not handed back.
+  kJson = 9,      // A plain object or list as UTF-16 JSON
   kKnown = 10,    // A text or buffer that came before, by its number. Only in packed form.
   kObject = 11,   // Something of the browser's. What is read from it has answers of its own.
   kThrew = 12,
@@ -197,6 +213,7 @@ class AnswerLog {
   static constexpr size_t kShortText = 256;    // Longer ones get a record of their own.
   static constexpr size_t kFull = 700;         // Then it is written. With the usual few more entries it still fits into one record.
   static constexpr size_t kMostTexts = 20000;  // Past this, a text that comes again is written again.
+  static constexpr uint64_t kPatience = 100'000'000;  // Nanoseconds that code which never ends can keep answers back.
   static constexpr uint64_t kPlaces = 2000;    // So many runs of an API say where they began, after that every 16th.
 
   AnswerLog(AnswerSink& sink, Allowance& allowance);
@@ -204,8 +221,9 @@ class AnswerLog {
 
   // `name()` is asked when an API is new, and `place()` for the calling line when a run begins; it may not know. `real` marks an answer
   // that a replay could not take from its recording.
+  // Gives the number of this call, from 0.
   template <typename Name, typename Place>
-  void Add(uint64_t key, Answer answer, bool real, uint64_t now, Name name, Place place) {
+  uint64_t Add(uint64_t key, Answer answer, bool real, uint64_t now, Name name, Place place) {
     auto [it, fresh] = tracks_.try_emplace(key);
     Track& t = it->second;
     if (fresh) {
@@ -219,16 +237,17 @@ class AnswerLog {
     if (t.open && run.kind == answer.kind && run.real == real && run.hash == hash && run.size == answer.text.size() &&
         std::bit_cast<uint64_t>(run.number) == std::bit_cast<uint64_t>(answer.number)) {
       run.count++;
-      t.calls++;
-      return;
+      return t.calls++;
     }
+    if (open_.empty()) since_ = now;
     if (t.open) Close(t);
     else open_.push_back(&t);
     // Code that never comes to an end can be ended at any time. Then what it asked only once, such as the seed of Math.random, must not
     // still be waiting here to be asked again.
-    if (packed_.out().size() >= kFull) {
+    if (packed_.out().size() >= kFull || now - since_ > kPatience) {
       t.open = false;
       Flush();
+      since_ = now;
       open_.push_back(&t);
     }
     run = {.first = t.calls++, .count = 1, .hash = hash, .size = answer.text.size(), .number = answer.number, .kind = answer.kind, .real = real};
@@ -236,6 +255,7 @@ class AnswerLog {
     if (answer.text.size() > kShortText) run.kept = KeepLong(run, answer.text, now);
     else run.text = std::move(answer.text);
     t.open = true;
+    return run.first;
   }
 
   uint64_t Calls(uint64_t key) const {
@@ -308,6 +328,7 @@ class AnswerLog {
   std::vector<Track*> open_;  // Elements of a node-based map stay where they are.
   std::unordered_map<uint64_t, uint64_t> texts_;
   uint64_t last_text_ = 0;
+  uint64_t since_ = 0;  // When the oldest answer that waits here was given.
   Packer packed_;
 };
 inline AnswerLog::AnswerLog(AnswerSink& sink, Allowance& allowance) : sink_(sink), allowance_(allowance) {}

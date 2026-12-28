@@ -76,6 +76,8 @@ class ApiCalls {
     bool watched = false;
     uint64_t calls = 0, long_bytes = 0;
     bool answered = false;  // Every answer is kept for a replay, see answers.h.
+    bool at_source = false;  // The same, but where Blink works it out.
+    bool promised = false;  // So is what its promise becomes.
   };
 
   // Values longer than kShort are kept whole until an API has used up kLongBytes. After that only their start is, so that one API

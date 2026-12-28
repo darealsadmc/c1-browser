@@ -26,7 +26,7 @@ export function* pieces(files) {
 export function keepTape(store, realms, threads = []) {
   if (!realms.length) return {};
   const order = threads.length ? { order: store.put(Buffer.from(JSON.stringify(threads))) } : {};
-  return { tape: store.put(makeTapes(realms)), exact: realms.every((r) => !!r.exact), ...order };
+  return { tape: store.put(makeTapes(realms, undefined, threads)), exact: realms.every((r) => !!r.exact), ...order };
 }
 export function readRun(files) {
   const order = new OrderBook();
@@ -61,7 +61,8 @@ export function replaySwitches(tapeFile, exact) {
     '--host-resolver-rules=MAP * ~NOTFOUND',
     '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
     ...(exact ? [] : [`--js-flags=${FLAGS.join(' ')}`]),
-    ...(tapeFile ? [`--c1-replay=${tapeFile}`] : []),
+    // Nobody has to wait for a timer again: the clocks say what they said then.
+    ...(tapeFile ? [`--c1-replay=${tapeFile}`, '--c1-replay-fast'] : []),
   ];
 }
 

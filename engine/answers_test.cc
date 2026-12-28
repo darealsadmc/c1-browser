@@ -1,6 +1,7 @@
 #include "answer_tape.h"
 #include "answers.h"
 #include "tapes.h"
+#include "turn_tape.h"
 #include "turns.h"
 
 #include <chrono>
@@ -96,6 +97,55 @@ void Endless() {
   for (int i = 0; i < 900; i++) CHECK(Next(tape, "Performance.now", 1, 1) == i);
 }
 
+// Slow code that never ends must not keep answers back for long, however little it asks.
+void Slow() {
+  Page page;
+  for (uint64_t i = 0; i < 10; i++) page.log.Add(1, Number(static_cast<double>(i)), false, 1'000'000'000 + i * 30'000'000, [] { return "Performance.now"; }, [] { return std::optional<StackFrame>(); });
+  CHECK(page.sink.records == 2);
+}
+
+// Finding out what comes must not use it up.
+void Peeking() {
+  Page page;
+  page.Call("URL.createObjectURL", Text("blob:a/1"), StackFrame{1, 1, 1});
+  page.Call("URL.createObjectURL", Text("blob:a/2"), StackFrame{1, 2, 1});
+  page.log.Flush();
+  AnswerTape tape;
+  CHECK(tape.Load(page.sink.bytes));
+  for (int i = 0; i < 2; i++) CHECK(tape.TextOf(*tape.Peek("URL.createObjectURL", At(1, 1)).run) == "blob:a/1");
+  CHECK(tape.TextOf(*tape.Peek("URL.createObjectURL", At(1, 2)).run) == "blob:a/2");
+  CHECK(tape.TextOf(*tape.Next("URL.createObjectURL", At(1, 1)).run) == "blob:a/1" && tape.TextOf(*tape.Peek("URL.createObjectURL", At(1, 2)).run) == "blob:a/2");
+  CHECK(tape.Peek("Date.now", At(1, 2)).match == Match::kNeverCalled);
+}
+
+void Turning() {
+  Packer p;
+  auto put = [&](uint64_t count, std::string_view text, uint64_t number = 0) { p.Varint(count); p.Text(text); if (text.empty()) p.Varint(number); };
+  put(1, "script a");
+  put(2, "timer x");
+  put(1, "timer y");
+  put(1, "", 1);
+  put(1, "message");
+  using When = TurnTape::When;
+  TurnTape tape;
+  CHECK(tape.Load(p.out()) && tape.Ask("script a") == When::kNow && tape.Ask("timer x") == When::kLater && tape.Ask("click") == When::kUnknown);
+  for (const char* what : {"script a", "timer x", "click"}) tape.Happened(what);
+  CHECK(tape.Ask("timer x") == When::kNow && tape.Ask("timer y") == When::kLater);
+  tape.Happened("timer y");  // Before its turn: then it is not waited for.
+  tape.Happened("timer x");
+  CHECK(tape.Ask("timer y") == When::kUnknown && tape.Ask("timer x") == When::kNow && tape.Ask("message") == When::kLater);
+  tape.SkipTo("message");
+  CHECK(tape.Ask("message") == When::kNow && tape.Ask("timer x") == When::kUnknown && !tape.done());
+  tape.Happened("message");
+  CHECK(tape.done() && tape.Ask("message") == When::kUnknown);
+  for (size_t cut = 0; cut < p.out().size(); cut++) { TurnTape damaged; damaged.Load(std::span<const uint8_t>(p.out()).first(cut)); }
+  Packer wrong;
+  wrong.Varint(1);
+  wrong.Text("");
+  wrong.Varint(7);  // No such text
+  CHECK(!TurnTape().Load(wrong.out()));
+}
+
 void OtherWay() {
   Page page;
   for (uint32_t line = 1; line <= 5; line++) page.Call("Date.now", Number(line * 100), StackFrame{7, line, 1});
@@ -128,7 +178,12 @@ void InPlace() {
   CHECK(weigh(Text("a"), nothing) == Use::kPutInPlace && weigh(nothing, Text("a")) == Use::kPutInPlace && weigh(Text("a"), Text("a")) == Use::kNothing);
   CHECK(weigh(four, other) == Use::kPutInPlace && weigh(four, five) == Use::kOtherKind && weigh(four, Text("1234")) == Use::kOtherKind);
   CHECK(weigh(object, object) == Use::kNothing && weigh(object, Number(1)) == Use::kOtherKind && weigh(Number(1), threw) == Use::kOtherKind && weigh(threw, Number(1)) == Use::kOtherKind);
-  CHECK(weigh({AnswerKind::kJson, 0, "a"}, {AnswerKind::kJson, 0, "b"}) == Use::kOtherContent && weigh(Text("a"), Text("b"), true) == Use::kOtherContent);
+  auto json = [](std::string_view text) { Answer a{AnswerKind::kJson, 0, {}}; for (char c : text) (a.text += c) += '\0'; return a; };
+  CHECK(weigh(json("[1]"), json("[2]")) == Use::kPutInPlace && weigh(json("[1]"), json("{}")) == Use::kOtherKind && weigh(json("[1]"), Number(1)) == Use::kOtherKind);
+  CHECK(weigh(json("[1]"), json("[1]")) == Use::kNothing && weigh(json("[\"[object]\"]"), json("[2]")) == Use::kOtherContent && weigh(json("[1,\"...\"]"), json("[1]")) == Use::kOtherContent);
+  auto promise = [](const Answer& recorded, const Answer& real) { return Weigh(recorded.kind, recorded.number, recorded.text, real, false, true); };
+  CHECK(promise(json("{}"), threw) == Use::kPutInPlace && promise(four, five) == Use::kPutInPlace && promise(threw, Number(1)) == Use::kOtherKind && promise(object, Number(1)) == Use::kOtherKind);
+  CHECK(weigh(Text("a"), Text("b"), true) == Use::kOtherContent);
 }
 
 // Lost records and damaged tapes.
@@ -237,6 +292,24 @@ std::vector<uint8_t> ReadFile(const std::string& name) {
   return {std::istreambuf_iterator<char>(in), {}};
 }
 
+// Workers made from text all look alike. Whoever asks first must still get its own tape.
+void Paths() {
+  std::vector<uint8_t> file(std::begin(kFileMagic), std::end(kFileMagic));
+  auto add = [&](std::string_view address, std::string_view path) {
+    AppendToFile(file, 0, static_cast<uint32_t>(Kind::kTape), BrowserRecord(0).Latin1(Id::kType, "worker").Latin1(Id::kUrl, address).Latin1(Id::kPath, path).Bytes(Id::kValue, {}).Take());
+  };
+  add("blob:https://t.example/1", "0/w1");
+  add("blob:https://t.example/2", "0/w2");
+  add("blob:https://t.example/3", "0/w3");
+  add("blob:https://t.example/3", "0/w4");
+  Tapes tapes;
+  CHECK(tapes.Load(file));
+  const auto fourth = tapes.Take(true, "blob:https://t.example/3", "0/w4"), second = tapes.Take(true, "blob:https://t.example/other", "0/w2");
+  CHECK(fourth && fourth->number == 4 && !fourth->similar && second && second->number == 2 && second->similar);
+  const auto lost = tapes.Take(true, "blob:https://t.example/3", "0/1/w9"), last = tapes.Take(true, "blob:https://t.example/other");
+  CHECK(lost && lost->number == 3 && last && last->number == 1 && !tapes.Take(true, "blob:https://t.example/3", "0/w3"));
+}
+
 void FromTools(const std::string& file) {
   Tapes loaded;
   CHECK(loaded.Load(ReadFile(file)) && loaded.size() == 2);
@@ -279,7 +352,11 @@ int main(int argc, char** argv) {
   Numbers();
   InOrder();
   Endless();
+  Slow();
+  Peeking();
+  Turning();
   OtherWay();
+  Paths();
   InPlace();
   Holes();
   Limits();

@@ -37,14 +37,14 @@ enum class Kind : uint32_t {
   kNetworkRequest = 40, kNetworkResponse = 41, kNetworkData = 42, kNetworkEnd = 43, kPartBegin = 44, kCause = 45, kRun = 46, kSocketData = 47, kPeerData = 48, kWasmCall = 49, kPause = 50,
   // For replay, see docs/REPLAY.md. A Tape is only written by our tools.
   kAnswers = 60, kAnswerText = 61, kTape = 62, kDivergence = 63, kTurns = 64,
-  kProcessGone = 65, kAgentDid = 66, kPageClosed = 67,
+  kProcessGone = 65, kAgentDid = 66, kPageClosed = 67, kLooked = 68,
   kPropertyLoad = 30, kPropertyStore = 31, kCall = 32, kBranch = 33, kCoverage = 34,
 };
 enum class Id : uint8_t {
   kVersion = 1, kType = 2, kParentStream = 3, kParentRealm = 4, kUrl = 5, kOrigin = 6, kSource = 7, kValue = 8, kApi = 9, kName = 10,
   kStack = 11, kScript = 12, kTask = 13, kEdge = 14, kBlob = 15, kOffset = 16, kTotal = 17, kCount = 18,
   kDomain = 19, kPath = 20, kExpires = 21, kResult = 22,
-  kFunction = 23, kSite = 24, kObject = 25, kKey = 26, kValueObject = 27, kEnd = 28, kNative = 29, kRan = 30, kFrame = 31, kArgument = 32, kValueKind = 33, kLine = 34, kColumn = 35, kWorld = 36, kReason = 37, kRequest = 38, kFlags = 39, kMethod = 40, kHeaders = 41, kEncoding = 42, kProcess = 43, kTop = 44, kCause = 45, kChannel = 46, kModule = 47, kMemory = 48, kLocals = 49,
+  kFunction = 23, kSite = 24, kObject = 25, kKey = 26, kValueObject = 27, kEnd = 28, kNative = 29, kRan = 30, kFrame = 31, kArgument = 32, kValueKind = 33, kLine = 34, kColumn = 35, kWorld = 36, kReason = 37, kRequest = 38, kFlags = 39, kMethod = 40, kHeaders = 41, kEncoding = 42, kProcess = 43, kTop = 44, kCause = 45, kChannel = 46, kModule = 47, kMemory = 48, kLocals = 49, kCall = 50, kOrder = 51,
 };
 // JavaScript strings are Latin-1 or UTF-16 and may hold lone surrogates, so they are never converted to UTF-8 here.
 enum class Type : uint8_t { kU64 = 1, kF64 = 2, kBytes = 3, kLatin1 = 4, kUtf16 = 5, kBlobRef = 6 };

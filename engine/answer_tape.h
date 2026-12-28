@@ -37,17 +37,27 @@ enum class Match : uint64_t {
 // For the others the page was given the browser's own answer.
 constexpr bool HandedBack(Match m) { return m == Match::kSame || m == Match::kOutOfOrder; }
 
+// Whether a value can be made again from this UTF-16 JSON. The recorder puts these where it left something out; see Inside in recorder.cc.
+inline bool SaysAll(std::string_view json) {
+  std::string narrow;
+  for (size_t i = 0; i + 1 < json.size(); i += 2) narrow += json[i + 1] ? '?' : json[i];
+  return !narrow.empty() && std::ranges::none_of(std::to_array<std::string_view>({"\"[object]\"", "\"[other]\"", "\"...\""}), [&](std::string_view left_out) { return narrow.find(left_out) != narrow.npos; });
+}
+
 // What to do with a recorded answer once the browser's own is there too.
 enum class Use { kNothing, kPutInPlace, kOtherKind, kOtherContent };
 // `recorded` is its text, if it has one. A number, a text, true, false, null and undefined can stand in for each other; a buffer only for
-// one of the same size. An object is the browser's own, and what is read from it has answers of its own.
-inline Use Weigh(AnswerKind kind, double number, std::string_view recorded, const Answer& real, bool only_compare) {
+// one of the same size. A list or plain object is made again from its JSON, when that says everything. Another object is the browser's own,
+// and what is read from it has answers of its own. `anything` is for the result of a promise, where nothing has to fit.
+inline Use Weigh(AnswerKind kind, double number, std::string_view recorded, const Answer& real, bool only_compare, bool anything = false) {
   auto plain = [](AnswerKind k) { return k <= AnswerKind::kNumber || k == AnswerKind::kLatin1 || k == AnswerKind::kUtf16; };
   const bool same = kind == real.kind && (kind != AnswerKind::kNumber || std::bit_cast<uint64_t>(number) == std::bit_cast<uint64_t>(real.number)) &&
                     (!HasText(kind) || recorded == real.text);
   if (same) return Use::kNothing;
-  if (kind == AnswerKind::kJson && real.kind == AnswerKind::kJson) return Use::kOtherContent;
-  const bool fits = (plain(kind) && plain(real.kind)) || (kind == AnswerKind::kBytes && real.kind == AnswerKind::kBytes && recorded.size() == real.text.size());
+  if (kind == AnswerKind::kJson && !SaysAll(recorded)) return real.kind == AnswerKind::kJson ? Use::kOtherContent : Use::kOtherKind;
+  const bool made = anything && (plain(kind) || kind == AnswerKind::kJson || kind == AnswerKind::kBytes);
+  const bool alike = kind == AnswerKind::kJson && real.kind == AnswerKind::kJson && recorded.front() == real.text.front();
+  const bool fits = made || alike || (plain(kind) && plain(real.kind)) || (kind == AnswerKind::kBytes && real.kind == AnswerKind::kBytes && recorded.size() == real.text.size());
   if (!fits) return Use::kOtherKind;
   return only_compare ? Use::kOtherContent : Use::kPutInPlace;
 }
@@ -100,28 +110,10 @@ class AnswerTape {
 
   // `place()` gives the line that calls, or nothing when V8 cannot be asked.
   template <typename Place>
-  Found Next(std::string_view api, Place place) {
-    auto it = tracks_.find(api);
-    if (it == tracks_.end()) return {Match::kNeverCalled, nullptr};
-    Track& t = it->second;
-    // Inside a run every answer is the same, so only its beginning is checked.
-    if (t.left) { t.left--; return Give(t, t.now, false); }
-    SkipUsed(t);
-    if (t.front == t.runs.size()) return {Match::kNoneLeft, t.runs.empty() ? nullptr : &t.runs.back()};
-    if (!t.runs[t.front].has_place) return Take(t, t.front, false);
-    const std::optional<StackFrame> here = place();
-    if (!here || Agree(t.runs[t.front].place, *here)) return Take(t, t.front, false, here);
-    size_t seen = 0;
-    for (size_t i = t.front + 1; i < t.runs.size() && seen < kLookAhead; i++) {
-      if (t.runs[i].used) continue;
-      seen++;
-      if (t.runs[i].has_place && Agree(t.runs[i].place, *here)) return Take(t, i, true, here);
-    }
-    const Run* expected = &t.runs[t.front];
-    // Runs whose line never comes again would fill the window in the end.
-    if (seen == kLookAhead) t.runs[t.front].used = true;
-    return {Match::kOtherPlace, expected};
-  }
+  Found Next(std::string_view api, Place place) { return Look(api, place, true); }
+  // The same without using it up.
+  template <typename Place>
+  Found Peek(std::string_view api, Place place) { return Look(api, place, false); }
 
   std::string_view TextOf(const Run& run) const {
     const auto bytes = tape_.subspan(static_cast<size_t>(run.bits), run.size);
@@ -140,6 +132,30 @@ class AnswerTape {
     using is_transparent = void;
     size_t operator()(std::string_view s) const { return std::hash<std::string_view>()(s); }
   };
+
+  template <typename Place>
+  Found Look(std::string_view api, Place place, bool use) {
+    auto it = tracks_.find(api);
+    if (it == tracks_.end()) return {Match::kNeverCalled, nullptr};
+    Track& t = it->second;
+    // Inside a run every answer is the same, so only its beginning is checked.
+    if (t.left) { t.left -= use; return Give(t, t.now, false); }
+    SkipUsed(t);
+    if (t.front == t.runs.size()) return {Match::kNoneLeft, t.runs.empty() ? nullptr : &t.runs.back()};
+    if (!t.runs[t.front].has_place) return use ? Take(t, t.front, false) : Give(t, t.front, false);
+    const std::optional<StackFrame> here = place();
+    if (!here || Agree(t.runs[t.front].place, *here)) return use ? Take(t, t.front, false, here) : Give(t, t.front, false);
+    size_t seen = 0;
+    for (size_t i = t.front + 1; i < t.runs.size() && seen < kLookAhead; i++) {
+      if (t.runs[i].used) continue;
+      seen++;
+      if (t.runs[i].has_place && Agree(t.runs[i].place, *here)) return use ? Take(t, i, true, here) : Give(t, i, true);
+    }
+    const Run* expected = &t.runs[t.front];
+    // Runs whose line never comes again would fill the window in the end.
+    if (use && seen == kLookAhead) t.runs[t.front].used = true;
+    return {Match::kOtherPlace, expected};
+  }
 
   bool ReadAnswer(Unpacker& in, std::unordered_map<uint64_t, Text>& texts, Run& run) {
     run.kind = static_cast<AnswerKind>(in.Byte());

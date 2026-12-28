@@ -1,6 +1,7 @@
 // Makes the file a replay reads, from a recording, and says afterwards how much of it the replay was given.
 // recording -> readAnswers() -> makeTapes() -> browser with --c1-replay=FILE -> its own recording -> compareReplay()
 import { ANSWER, AnswerReader, AnswerWriter, textOf } from './answers.js';
+import { packTurns } from './order.js';
 import { Buffer, crc32 } from './platform.js';
 import { readRecording, RecordingReader } from './recording.js';
 
@@ -23,11 +24,13 @@ const calls = (runs) => runs.reduce((n, r) => n + r.count, 0);
 const sum = (list, of) => list.reduce((n, x) => n + of(x), 0);
 
 // Every realm of the page's own that was given answers, in the order they began:
-// { worker, url, process, stream, realm, tape, exact, apis: Map(name -> runs) }. Feed it the records of a recording.
+// { worker, url, path, process, stream, realm, tape, exact, apis: Map(name -> runs) }. Feed it the records of a
+// recording. `path` says which frame or worker it is among the others.
 export class AnswerBook {
   problems = [];
   #realms = new Map();
   #urls = new Map();
+  #paths = new Map();
   #workers = new Set();
   #worlds = new Set();
   #old = new Map();
@@ -39,6 +42,7 @@ export class AnswerBook {
     if (r.kind === 'StreamBegin' && f.type === 'worker') this.#workers.add(thread);
     else if (r.kind === 'RealmBegin') {
       this.#urls.set(at, f.url ?? '');
+      this.#paths.set(at, f.path ?? '');
       if (f.world !== undefined) this.#worlds.add(at);
     } else if (r.kind === 'AnswerText') this.#realm(r, at).reader.text(f.object, f.type, f.value ?? Buffer.alloc(0));
     else if (r.kind === 'Answers') this.#answers(r, at);
@@ -53,6 +57,7 @@ export class AnswerBook {
       realm = {
         worker,
         url: this.#urls.get(at) ?? '',
+        path: this.#paths.get(at) ?? '',
         process,
         stream,
         realm: r.realm,
@@ -164,14 +169,15 @@ const field = (id, type, bytes) => {
 };
 const LATIN1 = 4;
 const BYTES = 3;
-const [TYPE, URL_FIELD, VALUE] = [2, 5, 8];
+const [TYPE, URL_FIELD, VALUE, PATH, ORDER] = [2, 5, 8, 20, 51];
 const TAPE = 62;
 const MAGIC = Buffer.from([0x43, 0x31, 0x52, 0x45, 0x43, 0, 0, 1]);
 
 // The tape file: a recording with nothing but Tape records. `change(run, realm)` may return another run, to see what
-// follows from it.
-export function makeTapes(realms, change = (run) => run) {
+// follows from it. `threads` are those of an OrderBook; the first realm of a thread carries the order for all of it.
+export function makeTapes(realms, change = (run) => run, threads = []) {
   const out = [MAGIC];
+  const orders = new Map(threads.map((t) => [t.thread, packTurns(t.turns)]));
   for (const realm of realms) {
     const packed = new AnswerWriter();
     for (const runs of realm.apis.values()) for (const run of runs) packed.add({ ...change(run, realm), real: false });
@@ -180,6 +186,11 @@ export function makeTapes(realms, change = (run) => run) {
       field(URL_FIELD, LATIN1, Buffer.from(realm.url, 'latin1')),
       field(VALUE, BYTES, packed.bytes()),
     ];
+    if (realm.path) fields.push(field(PATH, LATIN1, Buffer.from(realm.path, 'latin1')));
+    const thread = `${realm.process}:${realm.stream}`;
+    const order = realm.order ?? orders.get(thread);
+    orders.delete(thread);
+    if (order?.length) fields.push(field(ORDER, BYTES, order));
     const rest = Buffer.concat([Buffer.alloc(8 + 24), ...fields]);
     rest.writeUInt32LE(TAPE, 4); // The process before it and the envelope after it stay 0: no page wrote this.
     const head = Buffer.alloc(8);
@@ -201,12 +212,12 @@ export function readTapes(bytes) {
         if (runs) runs.push(run);
         else apis.set(run.api, [run]);
       }
-      return { worker: f.type === 'worker', url: f.url ?? '', apis };
+      return { worker: f.type === 'worker', url: f.url ?? '', path: f.path ?? '', order: f.order, apis };
     });
 }
 
-// The browser makes every blob address, so they can only be compared, and they are never the same. Calling that a
-// difference would hide the real ones, so it is counted apart.
+// The browser makes every blob address. A replay has it use the recorded one where it can; media sources and older
+// recordings get a new one. Calling that a difference would hide the real ones, so it is counted apart.
 const RENAMED = 'URL.createObjectURL';
 const isRename = (d) => d.api === RENAMED || (d.type === SIMILAR_PAGE && d.url.startsWith('blob:'));
 
@@ -244,7 +255,7 @@ export function compareReplay(recorded, replay, { exact = true } = {}) {
     // An answer in another order is the recorded one, but the run was not the same.
     same: exact && !problem && !!pages.length && !total.real && !total.left && !differences.length && !problems.length,
     ...total,
-    renamed: sum(realms, (r) => calls(r.apis.get(RENAMED) ?? [])),
+    renamed: sum(realms, (r) => calls((r.apis.get(RENAMED) ?? []).filter((run) => run.real))),
     pages,
     unused: unused.map((r) => ({ url: r.url, worker: r.worker })),
     first: differences.find((d) => d.type !== SIMILAR_PAGE) ?? differences[0],
