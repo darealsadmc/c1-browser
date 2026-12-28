@@ -2,6 +2,7 @@
   "name": "c1-browser",
   "version": "0.1.0",
   "description": "A Brave-based browser that records what web pages do, for reverse engineering",
+  "license": "MPL-2.0",
   "private": true,
   "type": "module",
   "engines": {

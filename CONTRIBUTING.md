@@ -50,6 +50,8 @@ C++ that does not need a browser has its own tests: `scripts\test-engine.cmd`.
 - Name things after what they are. Use a comment for the reason, not for what the line does.
 - A bug fix comes with a test that failed before it.
 
+By contributing you agree that your work is under the [Mozilla Public License 2.0](LICENSE).
+
 ## Commits
 
 - One change per commit. Do not mix a clean-up with a change in behaviour.

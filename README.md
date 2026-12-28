@@ -29,3 +29,10 @@ the installed Brave, which cannot show values or name the script that wrote a co
 ## Branches
 
 Work goes to `stage`. `main` only gets work that passed every test on our own browser build.
+
+## License
+
+[Mozilla Public License 2.0](LICENSE), the license Brave uses. Contributions are accepted under the same terms.
+
+`engine/patches/` changes files of other projects, and those changes stay under the license of the file they belong to: Brave (MPL 2.0),
+Chromium and V8 (BSD), and Perfetto (Apache 2.0). The names in `src/web-features.json` come from Chromium (BSD).
