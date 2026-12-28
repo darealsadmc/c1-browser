@@ -25,6 +25,7 @@ let sourced = { page: undefined, count: -1, at: 0 }; // The same for the list of
 const visits = new Visits(localStorage);
 let opened = null; // The names of the files that are shown instead of this browser's session.
 let trouble = '';
+let removing = false;
 let checked = false; // Whether Claude is connected; that takes a second, so only when somebody looks.
 
 const app = {
@@ -78,7 +79,11 @@ const app = {
   async connect(what) {
     if (status?.claude) status.claude = { ...status.claude, doing: true };
     draw();
-    await request(`connect/${what}`).catch(() => {}); // Without an answer the page shows the command instead.
+    try {
+      await request(`connect/${what}`);
+      // The browser only says whether the order worked, so once C1 is removed it is asked what holds now.
+      removing = what === 'off';
+    } catch { /* Without an answer the page shows the command instead. */ }
   },
   siteNow: () => current()?.url ?? '',
   goOn: pid => request(`continue/${pid}`),
@@ -129,6 +134,7 @@ function hear({ data }) {
   if (data.state) {
     status = data.state;
     app.rules = parseRules(status.rules);
+    if (removing && status.claude && !status.claude.doing) app.connect('check');
   }
   if (pages.some(p => p.id === status?.front)) front = status.front;
   trouble = data.trouble ?? (data.state ? '' : trouble);
