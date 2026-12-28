@@ -173,6 +173,7 @@ export class Control {
     const { nodes } = await send('Accessibility.getFullAXTree');
     const byId = new Map(nodes.map((n) => [n.nodeId, n]));
     tab.elements = [];
+    tab.names = []; // What each of them says
     const lines = [];
     let left = 0;
     const add = (line) => (lines.length < MOST || all ? lines.push(line) : left++);
@@ -185,7 +186,10 @@ export class Control {
         const value = node.value?.value;
         if (value !== undefined && value !== '') line.value = String(value).slice(0, SHOWN);
         for (const p of node.properties ?? []) if (['checked', 'disabled', 'expanded', 'selected'].includes(p.name) && p.value.value !== false && p.value.value !== 'false') line[p.name] = true;
-        if (USABLE.has(role)) line.element = tab.elements.push(node.backendDOMNodeId);
+        if (USABLE.has(role)) {
+          line.element = tab.elements.push(node.backendDOMNodeId);
+          tab.names.push(line.text || role);
+        }
         add(line);
         below++;
         // The text inside a link or button is its name again.
@@ -212,12 +216,12 @@ export class Control {
     const { quads } = await send('DOM.getContentQuads', { backendNodeId }).catch(() => ({ quads: [] }));
     const quad = quads.find((q) => Math.abs((q[2] - q[0]) * (q[5] - q[1])) > 1);
     if (!quad) throw new Error(`Element ${element} cannot be seen, so it cannot be pressed`);
-    return { x: (quad[0] + quad[4]) / 2, y: (quad[1] + quad[5]) / 2 };
+    return { x: (quad[0] + quad[4]) / 2, y: (quad[1] + quad[5]) / 2, quad };
   }
   async click(number, { element, x, y, button = 'left', count = 1 }) {
     const { tab, send } = await this.#acting(number, 'click');
     if (element === undefined && (x === undefined || y === undefined)) throw new Error('Say an element of look, or x and y');
-    const at = element === undefined ? { x, y } : await this.#middle(tab, send, element);
+    const at = element === undefined ? { x, y } : await this.#middle(tab, send, element).then((m) => ({ x: m.x, y: m.y }));
     const { loads } = tab;
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
     for (let i = 1; i <= count; i++) {
@@ -274,6 +278,20 @@ export class Control {
     await send('Page.handleJavaScriptDialog', { accept, promptText: text });
     tab.dialog = null;
     return { tab: tab.number };
+  }
+  // Where an element is on the part of the page in sight, as parts of its width and height, and a picture of it.
+  async aim(number, element) {
+    const { tab, url, title, send } = await this.#acting(number, 'show');
+    const { quad } = await this.#middle(tab, send, element);
+    const { cssVisualViewport: v } = await send('Page.getLayoutMetrics');
+    const { data } = await send('Page.captureScreenshot', { format: 'jpeg', quality: 70 });
+    const [xs, ys] = [quad.filter((_, i) => i % 2 === 0), quad.filter((_, i) => i % 2)];
+    const [left, top] = [Math.min(...xs), Math.min(...ys)];
+    return {
+      tab: tab.number, url, title, picture: data,
+      frame: { x: left / v.clientWidth, y: top / v.clientHeight, width: (Math.max(...xs) - left) / v.clientWidth, height: (Math.max(...ys) - top) / v.clientHeight },
+      about: tab.names[element - 1],
+    };
   }
   async picture(number, { whole = false } = {}) {
     const { send } = await this.#tab(number);

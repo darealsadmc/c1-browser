@@ -44,6 +44,14 @@ export function controlVerbs({ str, int, flag }, open) {
       ...act('A picture of a tab.', ['tab'], [], { tab, whole: flag('The whole page instead of the part in sight') }, async (c, o) => raw(await c.picture(o.tab, o))),
       acts: false,
     },
+    show_aim: {
+      ...act('Show the person what you are about to press: a picture of the page in the chat with a frame around the element. They press it there or say no, so wait for their answer. Use it for anything that sends, buys, deletes or signs in.', ['element', 'tab'], ['element'], { element, tab }, async (c, o) => {
+        const { picture, url, title, frame, about, tab: t } = await c.aim(o.tab, o.element);
+        const shown = { tab: t, element: o.element, about: fromPage('dom', { text: about }), site: fromPage('page', { url, title }) };
+        return { told: { ...shown, note: 'The person sees this framed in a picture and decides. Do not press it yourself' }, panel: { view: 'aim', act: 'click', frame, ...shown }, unseen: { 'c1/picture': raw(picture) } };
+      }),
+      panel: true,
+    },
     go: act('Open an address, in a new tab or in the one that is named.', ['url', 'tab'], ['url'], { url: str('http or https address'), tab: int('Tab number from tabs; without it a new tab is opened') },
       async (c, o) => place(await (o.tab ? c.go(o.tab, urlOf(o.url)) : c.open(urlOf(o.url))))),
     move: act('Go back or forward in a tab, load it again, bring it to the front or close it.', ['tab', 'how'], ['how'], {

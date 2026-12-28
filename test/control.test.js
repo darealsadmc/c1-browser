@@ -121,3 +121,16 @@ test('messages survive a pipe that cuts them anywhere', async (t) => {
   await cdp.closed;
   await assert.rejects(cdp.send('Echo'), /browser closed/);
 });
+
+test('what an agent is about to press is framed where it is, also after scrolling', { timeout: 60000 }, async (t) => {
+  const { home, call, find } = await begin(t, { level: 'act', sites: [] });
+  const { tab } = await call('go', { url: `${home}/` });
+  const { told, panel, unseen } = await call('show_aim', { tab, element: await find(tab, 'Far down') });
+  assert.equal(panel.about.text, 'Far down');
+  const { x, y, width, height } = panel.frame;
+  assert.ok(x >= 0 && y >= 0 && x + width <= 1 && y + height <= 1 && width > 0 && height > 0, JSON.stringify(panel.frame));
+  const at = `document.elementFromPoint(innerWidth*${x + width / 2}, innerHeight*${y + height / 2}).textContent`;
+  assert.equal((await call('run', { tab, code: at })).result.value, '"Far down"');
+  assert.ok(unseen['c1/picture'].length > 1000);
+  assert.doesNotMatch(JSON.stringify(told), new RegExp(unseen['c1/picture'].slice(0, 40)), 'the picture is for the person');
+});

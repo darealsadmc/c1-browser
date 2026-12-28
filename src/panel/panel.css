@@ -40,3 +40,10 @@ h2 { margin: 0 0 6px; font-size: 13px; font-weight: 600; }
 .lines header { margin-bottom: 4px; }
 .line { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 4px 6px; border-top: 1px solid var(--rule); }
 .line code { font: 12px/18px var(--font-mono, Consolas, monospace); }
+.pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto; }
+.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 20px; }
+.three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding: 2px 0; }
+.bar { display: flex; gap: 8px; margin-top: 12px; }
+.picture { position: relative; border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; }
+.picture img { display: block; width: 100%; }
+.picture i { position: absolute; border: 3px solid var(--take); border-radius: 6px; box-shadow: 0 0 0 9999px rgb(0 0 0 / 35%); }

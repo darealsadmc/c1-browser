@@ -1,5 +1,7 @@
 // Where a model and a person begin: what C1 can do right now, the ways of working, and the panel.
 import { readRights } from './channel.js';
+import { compareSites } from './compare-sites.js';
+import { followEvent } from './follow.js';
 import { RECIPES, recipeOf, recipeText } from './recipes.js';
 import { profileOf } from './running.js';
 import { ROW_KINDS, sitePanel } from './site-panel.js';
@@ -36,7 +38,7 @@ export function startVerbs(store, { str, int, open }) {
         return {
           now: openNow(open, level), allowed: { level, note: connected ? LEVEL[level] : 'The person allowed acting, but C1 is not open' },
           recipes: RECIPES.map(({ name, title, about }) => ({ recipe: name, note: `${title} ${about}` })),
-          next: 'recipe(name) gives the steps. When somebody only wants to see what the open site does, show_site.',
+          next: 'recipe(name) gives the steps. When somebody only wants to see, show_site, show_request or show_compare.',
         };
       },
     },
@@ -53,6 +55,23 @@ export function startVerbs(store, { str, int, open }) {
         row: { type: 'string', enum: ROW_KINDS, description: 'Open one row of the panel; with name' }, name: str('Which one: a group, a host or the address of a script'),
       },
       run: ({ recording = 'live', ...o }) => sitePanel(open(recording), o),
+    },
+    show_request: {
+      about: 'Show the person a panel of one request: its fields, the reading each came from, and who packed it. follow gives you the same as text.', args: ['recording', 'event'], need: ['event'], panel: true,
+      props: { recording: str('live (the default), a saved session, or a recording'), event: int('Event number of the request') },
+      run({ recording = 'live', event }) {
+        const told = followEvent(open(recording), { event, limit: 40 });
+        if (!told.followed?.method && !told.holds) throw new Error(`Event ${event} is not a request; events with kind send lists them`);
+        return { panel: { view: 'request', recording, ...told }, told: { ...told, note: 'The person sees this as a panel' } };
+      },
+    },
+    show_compare: {
+      about: 'Show the person a panel of what one recording has and the other does not. compare gives you the same as text, with more rows.', args: ['a', 'b'], need: ['a', 'b'], panel: true,
+      props: { a: str('live, a saved session, or a recording'), b: str('The other one') },
+      run({ a, b }) {
+        const told = compareSites(open(a), open(b), { limit: 12 });
+        return { panel: { view: 'compare', ...told }, told };
+      },
     },
   };
 }

@@ -55,7 +55,7 @@ function answerOf(result) {
   if (text.length > LIMIT) {
     text = json({ about: RULE, cut: `${text.length} characters in total; narrow the request`, result: { source: 'untrusted_cut', text: json(told).slice(0, LIMIT / 2) } });
   }
-  return { content: [{ type: 'text', text }], ...(result?.panel && { structuredContent: result.panel }) };
+  return { content: [{ type: 'text', text }], ...(result?.panel && { structuredContent: result.panel }), ...(result?.unseen && { _meta: result.unseen }) };
 }
 
 export async function serveMcp(store, { input = process.stdin, output = process.stdout } = {}) {

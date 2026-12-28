@@ -4,6 +4,7 @@ export const FIELD_NAMES = `
 a
 able
 about
+act
 activity
 added
 allowed
@@ -23,6 +24,7 @@ body
 both
 browsers
 c1
+c1/picture
 call
 caller
 calls
@@ -45,6 +47,7 @@ dialog
 differences
 different_values
 differs
+element
 encoding
 ended
 ended_later
@@ -59,6 +62,7 @@ first
 followed
 found
 found_in
+frame
 frames
 from
 function
@@ -200,8 +204,10 @@ total
 totals
 unknown
 unknown_page
+unseen
 until
 variables
+view
 visible_text
 visits
 wasm
@@ -211,5 +217,8 @@ went_to
 where
 who
 why
+width
 worker
+x
+y
 `.trim().split('\n');

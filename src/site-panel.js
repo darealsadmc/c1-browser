@@ -71,7 +71,7 @@ export function sitePanel(opened, { page, row, name }) {
     reads: reads.map(({ group, count, event: e }) => ({ group, count, event: e })), hosts: hosts.slice(0, 5), scripts: scripts.slice(0, 5),
   };
   const panel = {
-    ...where, site: fromPage('page', { url: chosen.url }), seconds: Math.round((to - from) / 100) / 10 || 0, totals,
+    view: 'site', ...where, site: fromPage('page', { url: chosen.url }), seconds: Math.round((to - from) / 100) / 10 || 0, totals,
     pages: web.map((p) => ({ page: p.number, site: fromPage('page', { url: p.url }) })),
     activity: items.length ? timeline(items, from, to) : [], reads, hosts, scripts,
     ...(row && { row, name: fromPage('script', { name }), lines: lines(opened, items.filter((i) => OPENED[row](i, name)), from) }),
