@@ -41,14 +41,24 @@ export class Cdp {
       const call = this.#calls.get(m.id);
       this.#calls.delete(m.id);
       if (m.error) call?.no(new Error(`${call.method}: ${m.error.message}`)); else call?.ok(m.result);
-    } else for (const h of this.#handlers) h(m.method, m.params, m.sessionId);
+    } else {
+      // Chromium does not answer what was still being asked when it takes a page away.
+      if (m.method === 'Target.detachedFromTarget') {
+        for (const [id, call] of this.#calls) {
+          if (call.sessionId !== m.params.sessionId) continue;
+          this.#calls.delete(id);
+          call.no(new Error(`${call.method}: the page was taken away`));
+        }
+      }
+      for (const h of this.#handlers) h(m.method, m.params, m.sessionId);
+    }
   }
   onEvent(h) { this.#handlers.add(h); }
   send(method, params = {}, sessionId) {
     if (!this.#open) return Promise.reject(new Error(`${method}: browser closed`));
     const id = this.#next++;
     return new Promise((ok, no) => {
-      this.#calls.set(id, { ok, no, method });
+      this.#calls.set(id, { ok, no, method, sessionId });
       this.#write(JSON.stringify({ id, method, params, sessionId }));
     });
   }

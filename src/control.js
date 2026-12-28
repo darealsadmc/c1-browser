@@ -51,6 +51,10 @@ export class Control {
   }
 
   #happened(method, params, session) {
+    if (method === 'Target.detachedFromTarget') {
+      for (const t of this.#tabs.values()) if (t.session === params.sessionId) Object.assign(t, { session: null, elements: [], acted: false, dialog: null });
+      return;
+    }
     const tab = [...this.#tabs.values()].find((t) => t.session === session);
     if (!tab) return;
     if (method === 'Page.javascriptDialogOpening') tab.dialog = { kind: params.type, text: params.message };

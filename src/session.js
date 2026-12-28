@@ -291,7 +291,9 @@ export class Session {
     this.#lastDeed(item);
   }
   #lastDeed(item) {
-    const last = this.items.findLast(i => i.pid === item.pid && i.kind !== 'crash');
+    const deeds = this.items.filter(i => i.pid === item.pid && i.kind !== 'crash');
+    // Brave's own scripts and extensions also run in the page, often last. Where the site was matters more.
+    const last = deeds.findLast(i => !i.world) ?? deeds.at(-1);
     if (last) this.#change(item, { last: last.id, who: last.who, stack: last.stack, why: last.why });
     else this.#change(item, { why: [{ gap: 'it had done nothing that is recorded' }] });
   }
