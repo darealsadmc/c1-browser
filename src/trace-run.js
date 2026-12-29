@@ -7,7 +7,7 @@ import { capture } from './capture.js';
 import { knowsMakers, madeBy } from './made-scripts.js';
 import { Buffer } from './platform.js';
 import { readRecording } from './recording.js';
-import { leftNote } from './replay.js';
+import { copyToReplay, leftNote } from './replay.js';
 import { Store } from './store.js';
 
 export const LEVELS = ['calls', 'calls+natives', 'steps', 'accesses', 'program', 'wasm'];
@@ -125,7 +125,7 @@ export async function traceRun(store, id, want, { seconds = SECONDS } = {}) {
   const followed = all.slice(0, MOST_MADE);
   const parts = [...(want.parts ?? []), ...followed];
   try {
-    const copy = room.instance(store.copyInstance(id, room));
+    const copy = copyToReplay(store, id, room);
     let bytes = Buffer.alloc(0);
     let killed = false;
     const made = await capture(room, copy.url, {
