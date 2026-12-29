@@ -4,6 +4,7 @@
 import { Constants, isPlain, nameNeeded, relayOf, VALUE_NAMES, written } from './constants.js';
 import { chooseDecoders } from './decoder-choice.js';
 import { keyOf } from './decoders.js';
+import { Existing } from './existing.js';
 import { arranging, machineryOf } from './machinery.js';
 import { readable } from './readable.js';
 import { isListed, listOf, Rewrite } from './rewrite.js';
@@ -31,6 +32,7 @@ class Round {
     // For the arguments of a decoder also through variables that never change.
     this.deep = new Constants(this.scope, (v) => this.valueOf(v));
     this.names = new Set(this.scope.variables.map((v) => v.name));
+    this.existing = new Existing(this.scope);
   }
   // Whether a value can be written down: `undefined` is no longer the value where a variable is called so.
   canWrite(v) {
@@ -46,6 +48,12 @@ class Round {
     if (variable.init || variable.writes.length > 1) return null;
     const above = this.scope.parents.get(variable.writes[0]);
     return above.type === 'AssignmentExpression' && above.operator === '=' ? above.right : null;
+  }
+  // Whether the variable certainly has that value at the place `id`.
+  exists(variable, id) {
+    if (variable.kind === 'function') return true;
+    const [first] = variable.init ? variable.declared : variable.writes;
+    return this.existing.at(this.scope.parents.get(first), id);
   }
   count(what, n = 1) {
     this.state.counts[what] = (this.state.counts[what] ?? 0) + n;
@@ -166,10 +174,10 @@ function putParts(round) {
     )
       continue;
     let used = 0;
-    for (const { at } of places) {
+    for (const { id, at } of places) {
       const key = at.computed ? constants.get(at.property)?.v : at.property.name;
       const part = parts.get(String(key));
-      if (key === undefined || !part) continue;
+      if (key === undefined || !part || !round.exists(v, id)) continue;
       const call = scope.parents.get(at);
       const isCalled = call.type === 'CallExpression' && call.callee === at;
       if (isFunction(part)) {
@@ -258,7 +266,8 @@ function putWrappers(round) {
     if (state.decoders.has(v.name)) state.decoders.delete(v.name);
     for (const id of v.refs) {
       const call = scope.parents.get(id);
-      if (call.type === 'CallExpression' && call.callee === id && putCall(round, call, fn)) state.spent.add(v.name);
+      if (call.type !== 'CallExpression' || call.callee !== id || !round.exists(v, id)) continue;
+      if (putCall(round, call, fn)) state.spent.add(v.name);
     }
   }
 }
