@@ -21,7 +21,7 @@ const itemRow = app => i => ({ 'data-id': i.id, chosen: app.state.chosen === i.i
 // The tables that can be written as exact rows, see src/slice.js.
 const SLICES = { api: 'apis', network: 'requests', scripts: 'scripts', compiled: 'scripts', functions: 'functions', trace: 'events', tree: 'events', stacks: 'stacks' };
 // One line above a table: a choice, numbers, and what can be done with all rows.
-export function toolbar(app, name, choices, facts, ...more) {
+export function viewBar(app, name, choices, facts, ...more) {
   return el('div', { class: 'toolbar', 'data-key': 'toolbar' },
     choices && el('div', { class: 'chips', role: 'group' }, ...choices.map(([title, on, choose, n]) => el('button', { type: 'button', 'aria-pressed': String(on), onclick: choose }, title, n !== undefined && el('span', { class: 'soft' }, ` ${count(n)}`)))),
     el('span', { class: 'facts cut soft', title: facts }, facts), ...more.filter(Boolean),
@@ -81,12 +81,12 @@ export const apis = (app, items) => {
     [small ? 'None' : 'Counted only', counted, () => app.set({ counted: true }), others.length],
   ];
   if (counted) {
-    return el('div', { class: 'whole' }, toolbar(app, 'counted', choices, `${count(others.length)} APIs  ${count(sum(others, r => r.calls))} calls`), grid(app, 'counted', {
+    return el('div', { class: 'whole' }, viewBar(app, 'counted', choices, `${count(others.length)} APIs  ${count(sum(others, r => r.calls))} calls`), grid(app, 'counted', {
       rows: others, sort: ['n', true], empty: app.counts ? 'No API without a recorded caller' : 'The filter asks for a caller, which these have not',
       columns: [{ key: 'name', title: 'API', value: r => r.name }, { ...N, about: 'The counter of the engine when it was last written, at the 1st, 2nd, 4th, 8th call', width: '90px' }],
     }));
   }
-  return el('div', { class: 'whole' }, toolbar(app, 'api', choices, `${count(rows.length)} APIs  ${atLeast(total(rows))} calls, ${count(sum(rows, r => r.seen))} with caller`), grid(app, 'api', {
+  return el('div', { class: 'whole' }, viewBar(app, 'api', choices, `${count(rows.length)} APIs  ${atLeast(total(rows))} calls, ${count(sum(rows, r => r.seen))} with caller`), grid(app, 'api', {
     rows: only ? out : rows, sort: ['n', true], attributes: r => ({ 'data-api': r.name, chosen: app.state.chosen === `api ${r.name}` }),
     columns: [
       { key: 'name', title: 'API', width: 'minmax(0, 1.3fr)', value: r => r.name },
@@ -119,7 +119,7 @@ export function network(app, items) {
   const from = list.reduce((n, i) => Math.min(n, i.at), Infinity);
   const to = list.reduce((n, i) => Math.max(n, i.at + (i.took ?? 0)), from + 1);
   const fall = i => el('i', { class: i.error ? 'fall failed' : 'fall', left: `${(i.at - from) / (to - from) * 100}%`, width: `${(i.took ?? to - i.at) / (to - from) * 100}%`, title: i.took === undefined ? 'pending' : millis(i.took) });
-  return el('div', { class: 'whole' }, toolbar(app, 'network', Object.entries(SHOW).map(([k, [title, fits]]) => [title, k === app.state.show, () => app.set({ show: k }), all.filter(fits).length]),
+  return el('div', { class: 'whole' }, viewBar(app, 'network', Object.entries(SHOW).map(([k, [title, fits]]) => [title, k === app.state.show, () => app.set({ show: k }), all.filter(fits).length]),
     `${bytes(sum(list, i => i.sent))} up  ${bytes(sum(list, i => i.received))} down  ${count(new Set(list.map(i => host(i.url))).size)} hosts`), grid(app, 'network', {
     rows: list, attributes: itemRow(app),
     columns: [
@@ -211,7 +211,7 @@ export function scripts(app, items) {
   const [all, functions, wasm] = [scriptRows(app, items).filter(s => !(query || app.state.party) || s.ms || s.apis.size || s.sends || s.writes), functionRows(items), wasmRows(items)];
   const distinct = families(all);
   const choices = [['Scripts', 'scripts', distinct], ['Compilations', 'compiled', all], ['Functions', 'functions', functions], ['WASM boundary', 'wasm', wasm]].map(([title, key, rows]) => [title, part === key, () => app.set({ part: key }), rows.length]);
-  const whole = (facts, table) => el('div', { class: 'whole' }, toolbar(app, part, choices, facts), table);
+  const whole = (facts, table) => el('div', { class: 'whole' }, viewBar(app, part, choices, facts), table);
   const shown = part === 'compiled' ? all : distinct;
   app.most = maximum(part === 'functions' ? functions : shown, r => r.ms);
   if (part === 'wasm') {
@@ -260,7 +260,7 @@ export function trace(app, items) {
   const rows = fold(wanted === 'all' ? items : items.filter(i => (wanted ? i.kind === wanted : i.kind !== 'run')));
   const counts = Object.groupBy(items, i => i.kind);
   const choices = [['', 'Default'], ...Object.entries({ ...KINDS, ...OTHER_KINDS }).filter(([k]) => counts[k] || k === wanted), ['all', 'All']].map(([k, title]) => [title, k === wanted, () => app.set({ kind: k }), counts[k]?.length]);
-  return el('div', { class: 'whole' }, toolbar(app, 'trace', choices, `${count(rows.length)} rows`), grid(app, 'trace', {
+  return el('div', { class: 'whole' }, viewBar(app, 'trace', choices, `${count(rows.length)} rows`), grid(app, 'trace', {
     rows, empty: 'No events of this kind', attributes: r => ({ ...itemRow(app)(r.i), 'data-kind': r.i.kind, 'data-later': app.state.head !== null && r.at > app.state.head }),
     columns: [
       { key: 'id', title: '#', width: '56px', num: true, soft: true, from: 700, value: r => r.i.id }, { ...T(app), value: r => r.at, text: r => since(r.at, app.start, narrow(app) ? 2 : 4) },
