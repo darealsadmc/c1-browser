@@ -13,6 +13,7 @@ import { show } from './vm-view.js';
 const USES = 500; // Rows of one answer
 const HISTORY = 1000;
 const CELLS = 5000;
+const MOST_NAMED = 20; // Things that are taken for granted. The same in src/candidates.js
 const EVERY_SLOT = '*'; // The same in interface/tracer.js
 
 // The interpreter as names are kept for it, see known-names.js: { script: SHA-256 of its text, start }.
@@ -107,7 +108,7 @@ export class VmDesk {
 
   program({ run }) {
     const top = this.#topOf(run);
-    const { lines, algorithms, missing, leftOut } = this.#vm.code(top);
+    const { lines, algorithms, missing, leftOut, rests } = this.#vm.code(top);
     const rows = listingRows(this.#vm, top);
     const opcodesOf = (list) => new Set(list.map((r) => r.opcode));
     const notRead = opcodesOf(rows.filter((r) => !r.isRead));
@@ -119,6 +120,7 @@ export class VmDesk {
       opcodes,
       opcodesRead: opcodes - notRead.size,
       code: lines.map(({ text, pc, pcs, about }) => ({ text, pc, pcs, about })),
+      assumed: rests.slice(0, MOST_NAMED), // What it takes for granted, because it was so each time
       leftOut, // Checks of the interpreter that the code does not show: [{ text, pcs }]
       algorithms: algorithms.map((a) => ({ name: a.name, sure: a.sure, address: a.pc })),
       missing: missing.length,

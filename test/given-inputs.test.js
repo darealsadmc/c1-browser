@@ -28,7 +28,7 @@ for (const [name, script] of Object.entries(PLACES)) {
       const [records] = await traceOf(script(given));
       const choice = await chooseVm(records, resultOf);
       const reading = readingOf(choice);
-      assert.equal(reading.state, 'checked', `${given}: ${reading.candidates[0]?.dropped}`);
+      assert.equal(reading.state, 'fits', `${given}: ${reading.candidates[0]?.dropped}`);
       const { code, params } = decompile(choice.chosen.lifted, choice.chosen.explained);
       assert.equal(params.length, 1, code);
       const program = new Function(`return ${code}`)();

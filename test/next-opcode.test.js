@@ -38,7 +38,7 @@ for (const [name, form] of Object.entries(FORMS)) {
   test(`the next opcode is read by the instruction before: ${name}`, { skip }, async () => {
     const [records] = await traceOf(form(12345));
     const choice = await chooseVm(records, resultOf);
-    assert.equal(readingOf(choice).state, 'checked');
+    assert.equal(readingOf(choice).state, 'fits');
     const { lifted, explained } = choice.chosen;
     assert.equal(explained.score.stepsExplained, explained.score.steps);
     const { source } = scriptOf(decompile(lifted, explained));
