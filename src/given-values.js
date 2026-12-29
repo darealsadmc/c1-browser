@@ -60,6 +60,7 @@ export class GivenValues {
     this.#frame = caller;
   }
   at(_, frame, instruction) {
+    if (!frame.choices) this.enter(frame, null, []); // It was running where a part of a trace begins
     while (frame.choices.length && instruction.offset >= frame.choices.at(-1).end) this.#settle(frame);
     [frame.earlier, frame.now] = [frame.now, instruction];
     const attempt = instruction.name === 'Mov' && triesOf(frame.code).get(instruction);
