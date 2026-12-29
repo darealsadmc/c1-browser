@@ -1,9 +1,11 @@
 // Places where JavaScript reads the same letters in another way: line ends, directives, comments of HTML, words that
 // can be names, division or a regular expression, and brackets that are needed once something is worked out. The
-// clean-up and the printer may change none of it. Each program is a script; what it says and throws is compared.
+// clean-up, the printer and the layout may change none of it. Each program is a script; what it says and throws is
+// compared.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
+import { layoutOf, textOf } from '../src/code-layout.js';
 import { deobfuscate, STEP_NAMES } from '../src/deobfuscate.js';
 import { readable } from '../src/readable.js';
 
@@ -183,6 +185,7 @@ async function runModule(code) {
   return said;
 }
 const WAYS = {
+  'laid out without a tree': (code) => textOf(code, layoutOf(code)),
   'all steps': async (code) => {
     const { code: made, notes } = await deobfuscate(code);
     assert.deepEqual(notes.filter((n) => /^the step/.test(n)), [], code); // prettier-ignore

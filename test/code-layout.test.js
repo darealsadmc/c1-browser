@@ -100,6 +100,20 @@ test('a line end that ends a statement stays, and a regular expression is none t
   for (const code of programs) same(code);
 });
 
+// A name in a classic script, where the line end behind it ends the statement, and a word of the language in a module.
+test('a line end behind await stays, so the text means the same as a script and as a module', () => {
+  const both = [
+    ...['await\n++x', 'await\n--x;y', 'await ++\nx', 'x=await\n+1', 'await/*\n*/++x', 'await//\n++x', 'await\n/**/++x'],
+    ...['await\n(x)', 'await\n[x]', 'y={await:1}\n++x', 'y.await\n++x'],
+  ];
+  for (const code of both) {
+    same(code, 'script');
+    same(code, 'module');
+  }
+  for (const code of ['var await=1;await\nx', 'await++\nx', 'await\nfunction f(){}', 'for(await\n;;)break'])
+    same(code, 'script');
+  same('for await\n(x of y);async()=>{await\nx}', 'module');
+});
 test('a comment between its words takes no function its name', () => {
   const code = 'a=/*1*/function/*2*/(){};b/*3*/=async/*4*/x/*5*/=>/*6*/{};/*7*/function/*8*/*/*9*/c/*0*/(){}';
   const { functions } = tokenize(code);

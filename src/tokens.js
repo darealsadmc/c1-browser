@@ -7,7 +7,7 @@ export const KIND = { name: 0, keyword: 1, number: 2, string: 3, template: 4, re
 export const BRACE = { none: 0, block: 1, body: 2, object: 3, class: 4, switch: 5, template: 6 };
 // Bits of `flags`
 export const STATEMENT = 1; // It begins a statement, a member of a class, or what follows a case
-export const FRESH = 2; // It cannot go on the line of the token before, which is a comment to the end of its line
+export const FRESH = 2; // It cannot go on the line of the token before: a comment to the end of its line, or `await`
 export const BINARY = 4; // An operator with something on both sides
 export const TERNARY = 8; // ? and : of a choice
 export const CALL = 16; // A bracket right behind a value: a call or an index
@@ -146,6 +146,7 @@ class Cutter {
   #newline = true; // A line ended since the last token
   #arrow = -1; // The last } of an arrow function
   #fresh = false;
+  #await = false; // `await` was the last token, or `++` or `--` right behind it
   #last = -1; // The token before, not counting comments, and what it says when it is a sign or a keyword
   #said = '';
   #functions = [];
@@ -221,6 +222,10 @@ class Cutter {
   #add(kind, at, end, { flags = 0, value = false, said = '' } = {}) {
     const isBody = this.#said === '=>' && said !== '{';
     const arrow = this.#last;
+    // `await` is a name in a classic script, where the line end behind it ends a statement. In a module it changes
+    // nothing. Which of the two a script is cannot be seen here, so the line end stays.
+    if (this.#newline && this.#await) this.#fresh = true;
+    this.#await = said === 'await' || (this.#said === 'await' && (said === '++' || said === '--'));
     const n = this.#push(kind, at, end, flags | (this.#start === true ? STATEMENT : 0));
     if (isBody) this.#shortArrow(arrow, n);
     this.#last = n;
@@ -254,7 +259,7 @@ class Cutter {
     const { choices = 0 } = this.#frame;
     (this.#frame.arrows ??= []).push({ made, choices });
   }
-  // The last token ended the bodies that wait in this frame. At the colon of a choice only those that began inside of it.
+  // The last token ended the bodies that wait in this frame. At the colon of a choice only those that began in it.
   #endArrows(frame, choices = 0) {
     const { arrows = [] } = frame;
     while (arrows.length && arrows.at(-1).choices >= choices) arrows.pop().made.close = this.#last;
@@ -266,7 +271,7 @@ class Cutter {
     this.#value = false;
     Object.assign(this.#frame, { choices: 0, body: undefined, label: false, init: false });
   }
-  // Whether the statement ended with the line, whatever comes next: nothing divides, calls or adds to an arrow function.
+  // Whether the statement ended with the line, whatever comes next: nothing divides, calls or adds to an arrow.
   #isOver(sign) {
     if (!this.#newline || this.#start || !holdsStatements(this.#frame) || GOES_ON.test(sign)) return false;
     if (sign === '*' && this.#frame.brace === BRACE.class && !this.#frame.init) return true; // A member of its own
