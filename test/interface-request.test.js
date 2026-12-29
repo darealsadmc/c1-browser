@@ -137,7 +137,9 @@ test(
     const filter = (text) =>
       c1(`(() => { const f = document.getElementById('find'); f.value = ${JSON.stringify(text)}; f.oninput({ target: f });
       return [f.getAttribute('aria-invalid'), f.title]; })()`);
-    await until('the request', view, (s) => s?.includes('collect'));
+    // Only the rows in sight are drawn, and /collect is the last of many.
+    const isWhole = (s) => /All 44\b/.test(s) && s.includes('before');
+    await until('the requests', view, isWhole);
 
     assert.equal((await filter('/no such text/ kind:send'))[0], 'false');
     const empty = await until('the reason', view, (s) => /No events/.test(s));
@@ -149,7 +151,7 @@ test(
     const [isBad, why] = await filter('/collect(/');
     assert.equal(isBad, 'true');
     assert.match(why, /is not used: .*Unterminated group/);
-    await until('everything', view, (s) => s.includes('collect'));
+    await until('everything', view, isWhole);
   },
 );
 
