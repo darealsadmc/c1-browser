@@ -124,6 +124,10 @@ export const WITH_BROWSER = {
     { recording: x.saved, event: x.login },
     { recording: x.saved, event: x.sent },
   ],
+  rebuild: (x) => [
+    { recording: x.saved, event: x.login },
+    { recording: x.saved, event: x.sent },
+  ],
   extract: (x) => [
     { recording: x.saved, event: x.login },
     ...['code', 'file', 'steps'].map((show) => ({ recording: x.saved, event: x.sent, show })),
