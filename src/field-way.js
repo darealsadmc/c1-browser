@@ -6,8 +6,8 @@ const QUOTED = String.raw`\["(?:[^"\\]|\\.)*"\]`;
 const LAST = new RegExp(`${QUOTED}$`);
 const FIRST = new RegExp(String.raw`^[.\s]*(${QUOTED}|(?:(?!\[")[^.])+)`);
 
-/** A name as it stands in a way. */
-export const step = (name) => (SIGNS.test(name) ? `[${JSON.stringify(name)}]` : String(name));
+/** A name as it stands in a way. One without letters would not be seen. */
+export const step = (name) => (name === '' || SIGNS.test(name) ? `[${JSON.stringify(name)}]` : String(name));
 const behind = (way, last) => `${way}${last.startsWith('["') ? '' : '.'}${last}`;
 export const below = (way, name) => (way ? behind(way, step(name)) : step(name));
 /** Two ways after each other. */

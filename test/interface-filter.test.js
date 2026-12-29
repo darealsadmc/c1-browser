@@ -15,19 +15,19 @@ const change = (selector, value, event) => `(() => {
   node.dispatchEvent(new Event('${event}', { bubbles: true }));
 })()`;
 
-async function open(t) {
+async function open(t, more = []) {
   const site = new Site();
   site.request(null, HOME, { answer: '<title>x</title>', got: 'content-type: text/html\n' });
   const at = site.script(`${HOME}a.js`, 'function a(){}');
   for (const type of ['start', 'move', 'end']) site.request(at(1), `${HOME}event`, { method: 'POST', body: JSON.stringify({ event: { type } }) }); // prettier-ignore
-  site.request(at(1), 'https://b.example/2', { answer: 'x' });
+  for (const url of ['https://b.example/2', ...more]) site.request(at(1), url, { answer: 'x' });
   const file = `${folderOf(t)}/a.c1rec`;
   fs.writeFileSync(file, site.end());
   const server = await serveInterface(file);
   t.after(server.close);
   const browser = await start(t, { args: ['--window-size=1400,900'] });
   const c1 = await browser.open(`${server.url}#Network`);
-  await until('the requests', () => c1(rowsOf), (r) => r.length === 5); // prettier-ignore
+  await until('the requests', () => c1(rowsOf), (r) => r.length === 5 + more.length); // prettier-ignore
   return c1;
 }
 
@@ -100,4 +100,33 @@ test('a value in an open body becomes a column', { skip, timeout: 60000 }, async
   assert.match(await until('the menu', () => c1(press), Boolean), /^Column sent:\$\.event\.type$/);
   await c1(`document.querySelector('#menu button').click()`);
   await until('the values', () => c1(rowsOf), (r) => ['start', 'move', 'end'].every((type) => r.some((x) => x.includes(` ${type}`)))); // prettier-ignore
+});
+
+test('a click on a host leaves that host alone, and a row holds any text', { skip, timeout: 60000 }, async (t) => {
+  const c1 = await open(t, ['https://cdn.b.example/3?say="no"']);
+  const field = () => c1(`document.getElementById('find').value`);
+  const listed = (n) => until(`${n} requests`, () => c1(rowsOf), (r) => r.length === n); // prettier-ignore
+  await c1(`[...document.querySelectorAll('#tabs button')].find((b) => b.textContent.startsWith('Overview')).click()`);
+  const host = `document.querySelector('[data-query="Network host:=b.example"]')`;
+  await until('the hosts', () => c1(`!!${host}`), Boolean);
+  await c1(`${host}.click()`);
+  await until('the filter', field, (f) => f === 'host:=b.example');
+  assert.match((await listed(1))[0], /b\.example/);
+
+  await c1(`document.getElementById('rowed').click()`);
+  assert.deepEqual(await c1(`['field', 'how', 'value'].map((name) => document.querySelector('.filter-row .' + name).value)`), ['host', 'is', 'b.example']); // prettier-ignore
+  await c1(change('.filter-row .field', '', 'change'));
+  await c1(change('.filter-row .value', 'say=%22no', 'input'));
+  await listed(1);
+  await c1(change('.filter-row .value', 'say="no', 'input'));
+  assert.equal(await field(), 'say="no');
+  await listed(0);
+  await c1(change('.filter-row .value', '"no" way', 'input'));
+  assert.equal(await field(), '"\\"no\\" way"');
+  await c1(change('.filter-row .how', 'inside', 'change'));
+  const wrong = () => c1(`document.querySelector('.filter-row .value').getAttribute('aria-invalid')`);
+  assert.deepEqual([await wrong(), await field()], ['true', '']);
+  await c1(change('.filter-row .value', 'sent:$.event.type=move', 'input'));
+  assert.deepEqual([await wrong(), await field()], ['false', 'sent:$.event.type=move']);
+  await listed(1);
 });

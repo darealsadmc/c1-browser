@@ -3,6 +3,7 @@ import { dump } from './copy.js';
 import { callsIn, callsOf } from './counts.js';
 import { ON, inWords, stopNames, stopRule, subject } from './rules.js';
 import { bytes, clock, codeName, count, el, failure, file, fnOf, host, millis, opOf, place, plural, reading, resultOf, say, since, spot, targetOf, valueOf } from './format.js';
+import { headOf, packedFields } from './packed-fields.js';
 import { requestView } from './request-view.js';
 import { KIND } from './tokens.js';
 
@@ -25,7 +26,8 @@ const facts = (item, start) => ({
   'remote candidates': item.otherAddresses?.join(', '),
   domain: item.domain,
   size: item.kind === 'store' ? `${item.size} B` : undefined,
-  flags: item.httpOnly ? 'HttpOnly' : undefined,
+  rules: item.rules && Object.entries(item.rules).map(([name, value]) => (value ? `${name}=${value}` : name)).join('; '),
+  flags: item.httpOnly && !Object.hasOwn(item.rules ?? {}, 'httponly') ? 'HttpOnly' : undefined,
   rejected: item.refused && (item.because ?? 'yes'),
   cpu: item.kind === 'run' ? millis(item.ms) : undefined,
   caller: item.who && `${fnOf(item.who)} ${spot(item.who)}`,
@@ -124,7 +126,9 @@ function flows({ into, holds, packed }, { item, choose }) {
     const title = packed.sure ? 'Encoded by' : packed.state === 'readable' ? `Not encoded: ${FORM[plain?.as] ?? 'text'}` : packed.state === 'undecided' && !isPart ? undecidedTitle(packed) : isPart ? 'Encoded in part by' : found.length ? 'Encoder candidates' : 'Encoder unknown (no built-in used)';
     const steps = found.map(s => link(s.id, s.name, place(s.who)));
     const closed = plain?.closed.slice(0, FIELDS).join(', ');
-    if (closed) out.push(...section(`${FORM[plain.as]} with opaque values (${count(plain.closed.length)})`, el('p', { class: 'mono' }, closed)));
+    const fields = packedFields(packed, { nameOf: id => say(item(id)), open: choose });
+    if (fields.length) out.push(...section(headOf(packed), ...fields));
+    else if (closed) out.push(...section(`${FORM[plain.as]} with opaque values (${count(plain.closed.length)})`, el('p', { class: 'mono' }, closed)));
     out.push(...section(title, list([...steps, ...(packed.busy ? [link(packed.busy.id, place(packed.busy.who), `longest run before send, ${millis(packed.busy.ms)}`)] : [])])));
   }
   return out;

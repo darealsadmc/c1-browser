@@ -4,7 +4,8 @@ import { BodyView, note } from './body-view.js';
 import { asCurl, asFetch, plainJson } from './copy.js';
 import { asCmd, asPowerShell } from './copy-windows.js';
 import { isInside, step } from './field-way.js';
-import { bytes, el, failure } from './format.js';
+import { bytes, count, el, failure } from './format.js';
+import { aroundTheGap } from './frames.js';
 import { cookiesSent } from './cookie-lines.js';
 import { cookiesSet, timeOf } from './request-parts.js';
 import { tabs } from './tabs.js';
@@ -167,13 +168,13 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
     );
     if (frames) {
       const list = b.messages ?? [];
-      frames.replaceChildren(...(list.length ? list.map(frameOf) : [none()]));
-      response.count('Frames', list.length);
+      frames.replaceChildren(...(list.length ? withLeftOut(list, item.messages) : [none()]));
+      response.count('Frames', Math.max(list.length, item.messages));
     }
     if (!isPeer)
       copies.append(
         ...Object.keys(COMMANDS).map((name) =>
-          button(name, (e) => copyCommand(name, e.target), { title: `Copy as ${name}`, 'data-copy': name }),
+          button(name, (e) => copyCommand(name, e.target), { title: titleOf(name, item, b), 'data-copy': name }),
         ),
       );
     copies.append(button('JSON', (e) => app.copy(plainJson(item, 2), e.target), { title: 'Copy the event as JSON' }));
@@ -194,6 +195,14 @@ const COMMANDS = {
   fetch: { make: asFetch },
 };
 
+// Nothing keeps both kinds of cmd from reading a `!`: where delayed expansion is on, !PATH! is a variable.
+export function titleOf(name, item, details) {
+  const title = `Copy as ${name}`;
+  const { make, instead } = COMMANDS[name];
+  const isRead = make === asCmd && make(item, details)?.includes('!');
+  return isRead ? `${title}. cmd /v:on replaces !NAME!; ${instead} does not` : title;
+}
+
 // Line by line as it was recorded. HTTP/2 has no such text, so the first line names no version.
 function rawOf(lines, part) {
   const text = part?.text ?? (part?.hex && `(${bytes(part.size)} that are not text)`);
@@ -203,6 +212,11 @@ function rawOf(lines, part) {
     [...lines, ...(text ? ['', text] : [])].join('\n'),
     part?.cut && el('span', { class: 'soft' }, `\n… of ${bytes(part.size)}`),
   );
+}
+function withLeftOut(list, total) {
+  const { first, last, left } = aroundTheGap(list, total);
+  const gap = left > 0 && el('p', { class: 'soft' }, `${count(left)} messages between these are not shown`);
+  return [...first.map(frameOf), gap, ...last.map(frameOf)].filter(Boolean);
 }
 function frameOf(m) {
   const kind = m.what && !['text', 'binary'].includes(m.what) ? ` ${m.what}` : '';

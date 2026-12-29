@@ -2,7 +2,7 @@ import { fitted } from './arguments.js';
 import { blame } from './blame.js';
 import { allowedBefore, Caution } from './caution.js';
 import { capture as run } from './capture.js';
-import { diff as compare, pick } from './diff.js';
+import { diff as compare, notCompared, pick } from './diff.js';
 import { evidenceOf } from './evidence.js';
 import { live } from './live.js';
 import { channel, readRights, redacts, seesContents } from './channel.js';
@@ -257,11 +257,12 @@ export function harness(store, { mask, typed = false, structure = false, anySite
       args: ['a', 'b'], need: ['a'],
       props: { a: str('Label, or instance ids separated by commas'), b: str('Second group'), all: flag('Include constant fields'), limit: int('Maximum fields, default 200', 1, 5000), save: str('Also save the result to this target notebook') },
       run: ({ a, b, all, limit = 200, save }) => {
-        const A = pick(store, a), B = pick(store, b), d = compare(store, ...[A, B].map(ids => ids.map(id => wholeSession(id).id))), totals = {};
+        const A = pick(store, a), B = pick(store, b), [mine, theirs] = [A, B].map(ids => ids.map(id => wholeSession(id).id));
+        const d = compare(store, mine, theirs), missed = notCompared(store, [...mine, ...theirs]), totals = {};
         for (const x of d) totals[x.kind] = (totals[x.kind] ?? 0) + 1;
         const secretField = f => SECRET_HEADER.test(f.split(' header.')[1] ?? '');
         const kept = d.filter(x => all || x.kind !== 'constant');
-        const result = { totals, shown: Math.min(limit, kept.length), of: kept.length, fields: kept.slice(0, limit).map(x => secretField(x.field) ? { ...x, values: x.values.map(v => v.map(secret)) } : x) };
+        const result = { totals, shown: Math.min(limit, kept.length), of: kept.length, fields: kept.slice(0, limit).map(x => secretField(x.field) ? { ...x, values: x.values.map(v => v.map(secret)) } : x), ...(missed.length && { not_compared: missed }) };
         if (save !== undefined) result.note = verbs.note.run({ target: save, kind: 'diff', text: `Diff of ${a}${b ? ` and ${b}` : ''}: ${J(totals)}`, refs: [...A, ...B].map(i => `instance:${i}`), data: { totals, fields: result.fields } }).id;
         return result;
       },

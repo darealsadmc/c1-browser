@@ -4,7 +4,7 @@ import { SourceMap } from 'node:module';
 import test from 'node:test';
 import { CHOOSE, flattened, HOLD, PROGRAMS, WRITE } from '../bench/flattened.js';
 import { deobfuscate } from '../src/deobfuscate.js';
-import { Lines, sourceMapOf, SyncedSource } from '../src/synced-source.js';
+import { Lines, placesFrom, sourceMapOf, SyncedSource } from '../src/synced-source.js';
 
 const synced = async (source, options) => {
   const { places, code } = await deobfuscate(source, { ...options, places: true });
@@ -118,6 +118,31 @@ test('the source map says the same as the places', async () => {
     checked++;
   }
   assert.ok(checked > 12);
+});
+
+test('the map brings the readable code and all places back', async () => {
+  const source = `function run(a){var bb=a+1,cc=2;return bb?cc:bb}\n;run(run(5));`;
+  const { places, code, view } = await synced(source);
+  const again = placesFrom(JSON.stringify(sourceMapOf(places, { file: 'readable.js', source: 'original.js' })));
+  assert.deepEqual([again.original, again.readable, again.nodes], [source, code, places.nodes]);
+  const other = new SyncedSource(again);
+  for (let at = 0; at < source.length; at++) assert.deepEqual(other.besideOriginal(at), view.besideOriginal(at));
+  for (let at = 0; at < code.length; at++) assert.deepEqual(other.besideReadable(at), view.besideReadable(at));
+  const call = source.indexOf('run(5)');
+  const beside = view.besideOriginal(call);
+  assert.deepEqual(beside, { places: [code.indexOf('run(5)')], isExact: true, isMade: false });
+  assert.deepEqual(view.besideReadable(beside.places[0]), { places: [call], isExact: true, isMade: false });
+});
+
+test('a file that is no such map is refused with a reason', () => {
+  for (const [text, reason] of [
+    ['{', /no source map/],
+    ['{"version":3,"sources":[],"mappings":""}', /not made by c1 deobfuscate/],
+    ['null', /not made by/],
+    ['{"sourcesContent":["a"],"x_c1":{"readable":"a","nodes":[0,1,0]}}', /not made by/],
+    ['{"sourcesContent":["a"],"x_c1":{"readable":"a","nodes":[0,-1,0,0]}}', /not made by/],
+  ])
+    assert.throws(() => placesFrom(text), reason);
 });
 
 test('a script with characters that mark places cannot be followed, and is made readable all the same', async () => {

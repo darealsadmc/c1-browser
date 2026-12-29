@@ -57,11 +57,15 @@ test('what another version wrote does no harm', () => {
   for (const text of [
     '7',
     '{"a.com":null}',
-    '{"a.com":{"pinned":[{"kind":"x"},{"kind":"host","value":"a\\"b"}],"muted":3}}',
+    '{"a.com":{"pinned":[{"kind":"x"},{"kind":"host","value":""}],"muted":3}}',
     '{',
   ]) {
     const memory = new Memory();
     memory.setItem('c1 sources', text);
     assert.deepEqual(new Sources(memory).of('a.com'), { pinned: [], muted: [] });
   }
+});
+
+test('a source with a quote in it is hidden as itself', () => {
+  assert.equal(termFor({ kind: 'function', value: 'a "b" https://a.com/' }), 'func:"=a \\"b\\" https://a.com/"');
 });

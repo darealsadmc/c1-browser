@@ -8,7 +8,9 @@ import test from 'node:test';
 import { ANSWER, AnswerWriter } from '../src/answers.js';
 import { importRecording } from '../src/import.js';
 import { value } from '../src/overview.js';
-import { nameAt } from '../src/property-reads.js';
+import { unsearched } from '../src/find.js';
+import { gapsOf } from '../src/follow.js';
+import { MOST_VALUES, nameAt } from '../src/property-reads.js';
 import { Session } from '../src/session.js';
 import { placeOfMark } from '../src/stepper.js';
 import { Store } from '../src/store.js';
@@ -59,8 +61,8 @@ function read(...from) {
   session.end();
   const reads = session.items.filter((i) => i.how === 'read by name');
   const total = session.totals.reduce((n, t) => n + t.n, 0);
-  const names = reads.map((i) => session.raws.get(i.id).args[0]);
-  return { session, reads, total, names, values: reads.map((i) => session.raws.get(i.id).value) };
+  const names = reads.map((i) => session.raws.get(i.id)?.args[0]);
+  return { session, reads, total, names, values: reads.map((i) => session.raws.get(i.id)?.value) };
 }
 
 test('reads by name have their line, name and value, and the total is exact', () => {
@@ -87,12 +89,17 @@ test('without any call every answer was a read by name, though not always of thi
   assert.deepEqual([reads.map((i) => [i.count, i.again?.n]), total], [[[1, 1], [1, undefined]], 6]); // prettier-ignore
 });
 
-test('one place that reads ever new values gives at most a hundred events', () => {
-  const { reads, total } = read(
-    0,
-    Array.from({ length: 300 }, (_, n) => [BY_NAME, `${n}`, 1]),
-  );
-  assert.deepEqual([reads.length, reads.at(-1).again.n, total], [100, 200, 300]);
+test('of one line that reads ever new values those after a limit are one event, which says so', () => {
+  const runs = Array.from({ length: MOST_VALUES + 200 }, (_, n) => [BY_KEY, `value ${n}`, 1]);
+  const { reads, session, total } = read(0, [...runs, [BY_KEY, 'value 7', 1]]);
+  assert.deepEqual([reads.length, total], [MOST_VALUES + 1, MOST_VALUES + 201]);
+  const [last, first] = [reads.at(-1), reads[7]];
+  assert.deepEqual([last.isRest, last.again.n, session.raws.has(last.id)], [true, 199, false]);
+  assert.equal(first.again.n, 1, 'a value that was told before still counts there');
+  assert.match(last.value, /only counted/);
+  assert.match(gapsOf({ session })[0].detail, /^200 reads by name .* 5000 different/);
+  assert.match(unsearched({ session })[0], /^200 reads of a storage by name/);
+  assert.deepEqual(gapsOf({ session: read(0, runs.slice(0, 200)).session }), []);
 });
 
 test('a newer browser writes them down itself, and nothing is counted twice', () => {
@@ -137,4 +144,16 @@ test('the name is taken from the code only when it is written there', () => {
   assert.equal(at('s[token]', 'token'), undefined);
   assert.equal(at("s['a' + b]", "'"), undefined);
   assert.equal(nameAt('x', undefined), undefined);
+});
+
+test('every value that one line read by name is there, however many', () => {
+  const texts = Array.from({ length: 150 }, (_, i) => `value-number-${i}`);
+  const session = new Session();
+  session.feed(recording(0, texts.map((text) => [BY_KEY, text, 1])).bytes); // prettier-ignore
+  session.end();
+  const known = JSON.stringify([...session.raws.values()]);
+  assert.deepEqual(
+    texts.filter((text) => !known.includes(`"${text}"`)),
+    [],
+  );
 });
