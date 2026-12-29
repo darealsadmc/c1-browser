@@ -34,6 +34,8 @@ The engine keeps the rights and writes down what an agent did. The tools (`src/`
   So is an address on a hidden site, and on `ask` one that is not allowed.
 - An agent loses a tab that goes to a hidden site, or on `ask` to one that is not allowed. A tab with a hidden site in a frame is hidden too:
   its text and its picture would show what is in the frame. Hidden tabs and private windows are not in any list an agent gets.
+- When a page goes out of an agent's sight while it works there, the answer comes at once. It says that the page holds something of a hidden
+  site, or that somebody closed the tab, because the two look the same from here. It does not say which site.
 - When rights become narrower, every connection ends, and the pipe gets a new name. An agent connects again and gets the new ones. More
   rights leave the connections as they are.
 - Only the commands in `agent_commands.cc` are passed on, with the parameters listed there. Everything else is refused with "Not allowed".
@@ -159,6 +161,10 @@ What it does **not** do:
 - A capture keeps only the answers its page was given. A value the page stored there and never read is not known.
 - A password whose field has a name nobody would expect is not found.
 - `picture` shows what is on the screen, and a secret can be on it.
+- A tab behind another one, or in a window that is minimised or covered, may not draw. `picture` waits 4 seconds for it and then says so.
+  It never brings the tab to the front by itself, because the person may be working in that window.
+- `picture` with `whole` gives a page that is longer than its window another size for a moment, and the page gets a `resize` event. The
+  answer says so. A picture of what is in sight, and of a whole page that fits its window, is not noticed.
 - The files in `data/` and in the profile are not changed. Whoever may read files on this computer can read them.
 
 - A tab behind another one, or in a window that is minimised or covered, may not draw. `picture` waits 4 seconds for it and then says so.

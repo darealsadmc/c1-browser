@@ -40,15 +40,18 @@ export class Control {
   #cdp;
   #may;
   #opened;
+  #isHiding;
   #tabs = new Map(); // Target id -> { number, session, elements, dialog }
   #numbers = 0;
 
   // `may(host, what)` throws when an agent has no right to act on this site.
   // `opened(host)` is told about tabs that were there already or that somebody else opened.
-  constructor(cdp, { may = () => {}, opened } = {}) {
+  // `isHiding()` is true when the person has hidden a site: then a tab can go out of sight without being closed.
+  constructor(cdp, { may = () => {}, opened, isHiding = () => false } = {}) {
     this.#cdp = cdp;
     this.#may = may;
     this.#opened = opened;
+    this.#isHiding = isHiding;
     cdp.onEvent((method, params, session) => this.#happened(method, params, session));
   }
 
@@ -110,7 +113,10 @@ export class Control {
       await this.#cdp.send('Page.enable', {}, sessionId);
       await this.#cdp.send('Page.setLifecycleEventsEnabled', { enabled: true }, sessionId);
     }
-    const send = (method, params) => this.#cdp.send(method, params, tab.session);
+    // A tab that goes out of sight takes its connection along, and with it every answer.
+    const send = (method, params) => this.#cdp.send(method, params, tab.session).catch((e) => {
+      throw tab.session ? e : new Error(this.#gone(tab).why ?? `Tab ${tab.number} was closed`);
+    });
     return { ...target, tab, send };
   }
   async #acting(number, what) {
@@ -135,9 +141,26 @@ export class Control {
   }
   async #settled(tab, loads) {
     const end = Date.now() + WAIT;
-    while (tab.loads === loads && !tab.dialog && Date.now() < end) await sleep(50);
-    const now = (await this.tabs()).find((t) => t.tab === tab.number);
-    return { ...now, loaded: tab.loads > loads };
+    for (let n = 1; ; n++) {
+      const isOver = tab.loads > loads || tab.dialog || Date.now() > end;
+      if (isOver || n % 5 === 0) {
+        const now = await this.#now(tab);
+        if (!now) return this.#gone(tab);
+        if (tab.loads > loads || tab.dialog) return { ...now, loaded: tab.loads > loads };
+        if (isOver) return { ...now, loaded: false, why: `It was still loading after ${WAIT / 1000} seconds. look shows what is there so far` };
+      }
+      await sleep(50);
+    }
+  }
+  #now = async (tab) => (await this.tabs()).find((t) => t.tab === tab.number);
+  // From here a hidden tab and a closed one look the same. Which site it is about is not told.
+  #gone(tab) {
+    if (!this.#isHiding()) return { closed: tab.number };
+    return {
+      tab: tab.number,
+      loaded: false,
+      why: `You cannot see tab ${tab.number} any more: its page holds something of a site that the person has hidden from agents, or somebody closed it. Go on without this page, or ask the person, who chooses what is hidden in C1 under Agents`,
+    };
   }
   async history(number, step) {
     const { tab, url, send } = await this.#tab(number);
@@ -234,8 +257,8 @@ export class Control {
   // What came of it: often nothing, sometimes another page or a dialog.
   async #after(tab, loads) {
     await sleep(300);
-    const now = (await this.tabs()).find((t) => t.tab === tab.number);
-    return now ? { ...now, loaded: tab.loads > loads } : { closed: tab.number };
+    const now = await this.#now(tab);
+    return now ? { ...now, loaded: tab.loads > loads } : this.#gone(tab);
   }
   async type(number, { element, text, clear = false, enter = false }) {
     const { tab, send } = await this.#acting(number, 'type');

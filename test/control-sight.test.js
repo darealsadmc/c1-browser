@@ -74,3 +74,34 @@ test('a whole page gets another size only when it is longer than its window, and
   assert.deepEqual([short.picture, short.note], ['part', undefined]);
   assert.equal((await browser({ ...SIZE, ...draws }).control.picture(1)).note, undefined);
 });
+
+test('a page that goes out of sight while it loads ends the wait, without a name', async () => {
+  const leave = (b) => {
+    setTimeout(() => {
+      b.tabs = [];
+      b.tell('Target.detachedFromTarget', { sessionId: 's' });
+    }, 50);
+  };
+  const b = browser({ hidden: ['vault.example'], 'Page.navigate': leave });
+  let told;
+  assert.ok((await seconds(async () => (told = await b.control.go(1, 'http://shop.example/framed')))) < 2);
+  assert.deepEqual([told.tab, told.loaded], [1, false]);
+  assert.match(told.why, /holds something of a site that the person has hidden from agents, or somebody closed it/);
+  assert.doesNotMatch(JSON.stringify(told), /vault/);
+
+  // Nothing is hidden, so it can only have been closed.
+  const other = browser({ 'Page.navigate': leave });
+  assert.deepEqual(await other.control.go(1, 'http://shop.example/'), { closed: 1 });
+});
+
+test('what was asked of a tab that goes out of sight ends with the reason', async () => {
+  const b = browser({
+    hidden: ['vault.example'],
+    'Accessibility.getFullAXTree'() {
+      b.tabs = [];
+      b.tell('Target.detachedFromTarget', { sessionId: 's' });
+      throw new Error('Accessibility.getFullAXTree: the page was taken away');
+    },
+  });
+  await assert.rejects(b.control.look(1), /^Error: You cannot see tab 1 any more: .* hidden from agents/);
+});
