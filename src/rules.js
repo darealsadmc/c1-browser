@@ -1,4 +1,6 @@
 // What somebody wants to be told about, and where a page should stop. The browser keeps the text and only understands the stops.
+import { listenedFor } from './listeners.js';
+
 const MOST = 100;
 export const ON = { take: 'reads', send: 'sends to', store: 'writes the cookie', message: 'sends a message with', wasm: 'calls the WASM function' };
 
@@ -32,7 +34,7 @@ export const inWords = rule => `${rule.site || 'any site'} ${ON[rule.on]} ${rule
 // The names under which the engine knows a reading. A constructor has no interface of its own.
 export function stopNames(item) {
   if (item.kind === 'store' && item.by === 'script') return [item.api.replace(/^document\./, 'Document.')];
-  if (item.kind !== 'take' || item.name.startsWith('listener for ')) return [];
+  if (item.kind !== 'take' || listenedFor(item.name)) return [];
   const made = /^new (.+)/.exec(item.name)?.[1];
   return made ? [`.${made}`, `${made}.${made}`] : [item.name];
 }

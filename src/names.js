@@ -104,6 +104,7 @@ const HOW = {
   called: 'call',
   set: 'set',
   'added a': 'listen',
+  'took away the': 'unset',
   'was answered': 'resolve',
   'was refused': 'reject',
 };
@@ -121,7 +122,10 @@ const OP = {
 export const opOf = (item) => OP[item.kind](item);
 const TARGET = {
   run: (i) => fnOf(i.who),
-  take: (i) => reading(i).replace(/^listener for (.+)$/, 'addEventListener("$1")'),
+  take: (i) =>
+    reading(i)
+      .replace(/^listener for (.+)$/, 'addEventListener("$1")')
+      .replace(/^handler for (.+)$/, 'on$1'),
   send: (i) => file(i.url),
   store: (i) => i.name || '(empty name)',
   message: (i) => i.name || (i.how === 'sent' ? 'postMessage' : 'onmessage'),

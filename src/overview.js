@@ -3,6 +3,7 @@ import { separate } from './comments.js';
 import { isOurs } from './cause.js';
 import { differentIn, isFailed } from './counts.js';
 import { show } from './engine.js';
+import { TOOK_AWAY, listenedFor } from './listeners.js';
 import { filesOf } from './opened.js';
 import { recordAt } from './record-at.js';
 import { REPEATED } from './repeated-steps.js';
@@ -56,20 +57,20 @@ const about = i => {
   if (i.kind === 'wasm') return aboutWasm(i);
   if (i.kind === 'agent') return { did: `an agent ${i.name}`, note: 'Not the site and not the person', ...(i.value && { data: fromPage('value', { value: i.value }) }) };
   if (i.kind === 'pause') return { did: i.over ? 'stood still' : 'stands still', api: i.name, process: i.pid, note: 'Somebody asked the page to stop here' };
-  const did = i.kind === 'run' ? 'ran' : i.kind === 'message' ? i.how === 'sent' ? 'sent a message' : 'received a message' : i.kind === 'send' ? 'sent a request' : i.kind === 'store' ? `cookie ${i.removes ? 'removed' : i.changed ? 'changed' : 'set'}` : i.how ?? 'read', listens = i.kind === 'take' && i.name.startsWith('listener for ');
-  const data = i.kind === 'message' ? { value: i.value } : i.kind === 'send' ? { url: i.url } : i.kind === 'store' ? { name: i.name, domain: i.domain } : i.kind === 'take' ? { ...(listens && { event: i.name.slice(13) }), ...(i.args?.length && { arguments: i.args }), ...(i.value !== undefined && { value: i.value }) } : {};
-  return { did, ...(i.kind === 'take' && { api: listens ? 'listener' : i.name, group: i.group }), ...(i.kind === 'message' && { api: i.name, ...(i.how !== 'sent' && { from: by(i.from.who ?? { url: i.from.url }) }) }), ...(i.kind === 'send' && { method: i.method, status: i.status, error: i.error, sent: i.sent ?? 0 }), ...(i.kind === 'store' && { by: i.by, ...((i.refused || i.stored !== undefined) && { outcome: i.refused ? 'refused' : i.stored ? 'stored' : 'not seen' }), ...(i.because && { refused_because: i.because }) }), ...(i.count > 1 && { count: i.count }), ...(i.ms !== undefined && { ms: Math.round(i.ms * 10) / 10 }), ...(Object.keys(data).length && { data: fromPage(i.kind === 'send' ? 'url' : 'value', data) }) };
+  const did = i.kind === 'run' ? 'ran' : i.kind === 'message' ? i.how === 'sent' ? 'sent a message' : 'received a message' : i.kind === 'send' ? 'sent a request' : i.kind === 'store' ? `cookie ${i.removes ? 'removed' : i.changed ? 'changed' : 'set'}` : i.how ?? 'read', listens = i.kind === 'take' && listenedFor(i.name);
+  const data = i.kind === 'message' ? { value: i.value } : i.kind === 'send' ? { url: i.url } : i.kind === 'store' ? { name: i.name, domain: i.domain } : i.kind === 'take' ? { ...(listens && { event: listens.event }), ...(i.args?.length && { arguments: i.args }), ...(i.value !== undefined && { value: i.value }) } : {};
+  return { did, ...(i.kind === 'take' && { api: listens ? listens.what : i.name, group: i.group }), ...(i.kind === 'message' && { api: i.name, ...(i.how !== 'sent' && { from: by(i.from.who ?? { url: i.from.url }) }) }), ...(i.kind === 'send' && { method: i.method, status: i.status, error: i.error, sent: i.sent ?? 0 }), ...(i.kind === 'store' && { by: i.by, ...((i.refused || i.stored !== undefined) && { outcome: i.refused ? 'refused' : i.stored ? 'stored' : 'not seen' }), ...(i.because && { refused_because: i.because }) }), ...(i.count > 1 && { count: i.count }), ...(i.ms !== undefined && { ms: Math.round(i.ms * 10) / 10 }), ...(Object.keys(data).length && { data: fromPage(i.kind === 'send' ? 'url' : 'value', data) }) };
 };
 export const line = (x, rest) => both({ ...rest, what: said(x), who: place(x.who) }, { ...rest, ...(({ ms, ...a }) => ({ ...a, ...(ms !== undefined && { length: ms }) }))(about(x)), who: by(x.who) });
 // Only sentences on this list are ours. The name of a function or an event in one is taken out, and any other sentence is the page's.
 const API = String.raw`(?:new )?[A-Z]\w*(?:\.[\w$]+)*(?: constructor)?`, OUR_STEPS = new RegExp(`^(?:called from|${FOLDED}|${REPEATED}|sent by|a timer went off|a message arrived|the browser was idle|the HTML asked for it|the page was being read|the screen was about to redraw|the server redirected here|the script ran for the first time|the (?:page|worker) sent a message|set a (?:[\\d.]+ ms )?timer|a script sent a message with ${API}|a script used (?:document\\.cookie|CookieStore\\.\\w+)|a script (?:read|set|called|made|created|kept reading) ${API}|${API} was (?:answered|refused); a script had asked)$`);
 export const step = w => {
   if (w.gap) return { unknown: w.gap };
-  const event = /^the "([^]*)" event fired$/.exec(w.what)?.[1], heard = /^a script added a listener for ([^]*)$/.exec(w.what)?.[1], ran = w.who && w.what === `${w.who.fn} ran`;
+  const event = /^the "([^]*)" event fired$/.exec(w.what)?.[1], heard = /^(a script (?:added a listener|took away the handler)) for ([^]*)$/.exec(w.what), ran = w.who && w.what === `${w.who.fn} ran`;
   // The browser's own names for these, but console.createTask() lets a page add one.
   const task = /^the browser (called the page back|got to it) \(([^]*)\)$/.exec(w.what);
   const wasm = !ran && parted(w.what);
-  const [what, data] = wasm ? [wasm.did, { name: wasm.name }] : task ? [`the browser ${task[1]}`, { for: task[2] }] : event !== undefined ? ['an event fired', { event }] : heard !== undefined ? ['a script added a listener', { event: heard }] : ran ? ['this function ran'] : isOurs(w.what) || OUR_STEPS.test(w.what) ? [w.what] : ['something else', { text: w.what }];
+  const [what, data] = wasm ? [wasm.did, { name: wasm.name }] : task ? [`the browser ${task[1]}`, { for: task[2] }] : event !== undefined ? ['an event fired', { event }] : heard ? [heard[1], { event: heard[2] }] : ran ? ['this function ran'] : isOurs(w.what) || OUR_STEPS.test(w.what) ? [w.what] : ['something else', { text: w.what }];
   return both({ what: w.what, who: place(w.who) }, { what, ...(data && { data: fromPage('value', data) }), ...(w.who && { who: by(w.who) }) });
 };
 const load = r => ({ event: r.id, ...JSON.parse(r.data) });
@@ -110,7 +111,7 @@ const SENSORS = [
 ];
 const sensorOf = ({ name }) => SENSORS.find(([, r]) => r.test(name))?.[0];
 // The group of an event names most of them. Some listeners stand under "Page events" there, also in saved sessions.
-const isOfVisitor = (x) => x.group === 'Movement and input' || (x.group === 'Page events' && !!sensorOf(x));
+const isOfVisitor = (x) => x.how !== TOOK_AWAY && (x.group === 'Movement and input' || (x.group === 'Page events' && !!sensorOf(x)));
 // What a page samples of its visitor's movements: what it listens for, which fields it reads, and which line does it.
 export const sensors = (store, id) => sensorsOf(saved(store, id));
 export function sensorsOf({ pages, items }, different = differentIn) {
@@ -257,7 +258,7 @@ export function valueOf({ event, x, f }, { argument, offset = 0, length = 8000 }
   if (x.kind === 'wasm') { const { name, module, args, value: result, threw, memory } = readCall(f); return { event, module, ...(threw && { threw }), data: fromPage('value', { name, arguments: args, value: result, memory }) }; }
   const given = f.arguments ?? [], a = argument === undefined ? { value: f.value, kind: f.valueKind } : given[argument - 1];
   if (!a) throw new Error(`Event ${event} has ${given.length} arguments`);
-  const out = { event, what: both(x.api ?? x.name, x.api ?? (x.name.startsWith('listener for ') ? 'listener' : x.name)), of: argument === undefined ? 'value' : `argument ${argument}`, ...(a.kind && { type: a.kind }) }, hide = isPrivate(x) ? secret : v => v;
+  const out = { event, what: both(x.api ?? x.name, x.api ?? (listenedFor(x.name)?.what ?? x.name)), of: argument === undefined ? 'value' : `argument ${argument}`, ...(a.kind && { type: a.kind }) }, hide = isPrivate(x) ? secret : v => v;
   if (argument === undefined && given.length) out.arguments = given.map(g => hide(show(g.value, g.kind)));
   const text = typeof a.value === 'string', v = a.value;
   if (!text && !(Buffer.isBuffer(v) && v.length)) return { ...out, value: Buffer.isBuffer(v) ? null : a.kind === 'boolean' ? !!v : typeof v === 'number' && !Number.isFinite(v) ? String(v) : hide(v) };

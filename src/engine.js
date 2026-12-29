@@ -5,6 +5,7 @@ import { CookieAnswers } from './cookie-answers.js';
 import { Causes } from './cause.js';
 import { Totals, newCalls } from './counts.js';
 import { LastCounts } from './last-counts.js';
+import { TOOK_AWAY, listening } from './listeners.js';
 import { WrittenTexts, makerOf } from './made-scripts.js';
 import { Buffer } from './platform.js';
 import { Places } from './places.js';
@@ -219,8 +220,8 @@ export class EngineItems {
       this.#byName.call(at, r.realm, f);
       this.#texts.add(f, stack[0]?.script);
       // Calls that are only counted say nothing about the visitor; they stay in the recording.
-      const word = /^(get|set) /.exec(f.name)?.[1], made = !f.api || f.api === f.name, listens = f.name === 'addEventListener' ? String(f.arguments?.[0]?.value ?? '') : /^set on(.+)/.exec(f.name)?.[1];
-      const api = listens !== undefined ? `listener for ${listens}` : made ? `new ${f.name}` : `${f.api}.${word ? f.name.slice(4) : f.name}`, group = groupOf(made ? f.name : api);
+      const word = /^(get|set) /.exec(f.name)?.[1], made = !f.api || f.api === f.name, listens = listening(f), isIdle = f.name === 'addEventListener' && !listens;
+      const api = listens ? listens.name : made ? `new ${f.name}` : `${f.api}.${word ? f.name.slice(4) : f.name}`, group = isIdle || listens?.how === TOOK_AWAY ? 'Page events' : groupOf(made ? f.name : api);
       const isNamed = !!(f.flags & BY_NAME);
       const counted = { api: `${f.api}.${f.name}${isNamed ? ' by name' : ''}`, name: f.name === 'addEventListener' ? 'EventTarget.addEventListener' : api, group };
       const known = this.#last.knows(at), fresh = known ? this.#last.call(at, { sequence: r.sequence, ...f }, counted, where) : newCalls(f.count);
@@ -235,7 +236,7 @@ export class EngineItems {
       // Every record is an event of its own: what came between two equal calls is part of the trace.
       const raw = { value: f.value, kind: f.valueKind, args: (f.arguments ?? []).map(a => a.value), kinds: (f.arguments ?? []).map(a => a.kind), mark: where.mark };
       if (f.edge) this.#asked.set(`${at}:${f.edge}`, { kind: 'take', group, name: api, raw, ...where });
-      out.set(`api:${where.mark}`, { kind: 'take', group, name: api, how: isNamed ? (DONE_BY_NAME[f.name] ?? 'read by name') : listens !== undefined ? 'added a' : word === 'set' ? 'set' : word ? 'read' : 'called', count: fresh, raw, ...where,
+      out.set(`api:${where.mark}`, { kind: 'take', group, name: api, how: isNamed ? (DONE_BY_NAME[f.name] ?? 'read by name') : listens ? listens.how : word === 'set' ? 'set' : word ? 'read' : 'called', count: fresh, raw, ...where,
         ...(group !== 'Storage' && { value: show(f.value, f.valueKind), args: (f.arguments ?? []).map(a => show(a.value, a.kind)) }) });
       return;
     }
