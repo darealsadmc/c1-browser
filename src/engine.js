@@ -155,8 +155,9 @@ export class EngineItems {
     }
     if (r.kind === 'ScriptCompiled') {
       const url = f.url || f.name || '', kind = f.type === 2 ? 'wasm' : f.type === 1 ? 'eval' : /^(blob|data):/.exec(url)?.[1] ?? (url ? 'url' : 'anonymous');
-      const script = this.#keep({ ...where, url, kind, source: f.source ?? '', line: f.line, column: f.column, failed: f.result === 0 });
-      this.#scripts.set(`${at}:${f.script}`, { url, ...(script !== undefined && { script }) });
+      const inline = kind === 'url' && !!(f.line || f.column); // It begins somewhere in a file, which is HTML
+      const script = this.#keep({ ...where, url, kind, inline, source: f.source ?? '', line: f.line, column: f.column, failed: f.result === 0 });
+      this.#scripts.set(`${at}:${f.script}`, { url, ...(script !== undefined && { script }), ...(inline && { inline }) });
       if (outside) this.#outside.set(`${at}:${f.script}`, outside);
       return;
     }
