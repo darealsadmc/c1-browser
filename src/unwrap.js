@@ -217,7 +217,8 @@ export function stateOf(text, bytes) {
   }
   const state = why.length ? 'unknown' : packed.length ? 'packed' : undecided.length ? 'undecided' : 'readable';
   // Nothing in it is known, not even a number beside it.
-  const isAllUndecided = state === 'undecided' && !all.isCut && all.every((l) => l.opened || (l.found && l.found.is !== 'readable'));
+  const isAllUndecided =
+    state === 'undecided' && !all.isCut && all.every((l) => l.opened || (l.found && l.found.is !== 'readable'));
   const closed = all.filter((l) => l.sealed).map((l) => l.at);
   return { state, as, closed, why, undecided, packed, ...(isAllUndecided && { isAllUndecided }) };
 }
