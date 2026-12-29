@@ -1,9 +1,36 @@
 // Whole texts for those that a trace holds only the beginning of. V8's steps have the first 1,024 characters of a text
 // and its real length (engine/v8/steps.cc), but a text that is written in the script is in the constants of its
 // function or in the source. One is only taken if no other has the same beginning and length.
-import { parse } from './scopes.js';
 
 const LONG = 1024;
+const SHORT = { n: '\n', r: '\r', t: '\t', b: '\b', v: '\v', f: '\f' };
+const ESCAPE = /\\(?:x([\da-f]{2})|u([\da-f]{4})|u\{([\da-f]+)\}|([0-3]?[0-7]{1,2})|\r\n|([^]))/gi;
+// The text that a literal stands for.
+const cooked = (raw) =>
+  raw.replace(ESCAPE, (_, x, u, point, octal, c) => {
+    if (x || u || point) return String.fromCodePoint(parseInt(x ?? u ?? point, 16));
+    if (octal) return String.fromCharCode(parseInt(octal, 8));
+    return SHORT[c] ?? (c === undefined || /[\n\r\u2028\u2029]/.test(c) ? '' : c);
+  });
+
+// Whatever is long and stands between two quotes. It can be code between two texts as well, which does no harm: only
+// what begins as the trace says and is as long is taken. Parsing all scripts of a large page would take many seconds.
+function* longLiterals(source) {
+  for (const quote of ['"', "'", '`']) {
+    const isTemplate = quote === '`';
+    const ends = isTemplate ? /\\[^]|`|\$\{/g : new RegExp(`\\\\[^]|${quote}`, 'g');
+    let from = 0;
+    for (const { 0: end, index } of source.matchAll(ends)) {
+      if (end[0] === '\\') continue;
+      if (index - from > LONG) {
+        const raw = source.slice(from, index);
+        if (isTemplate) yield cooked(raw.replace(/\r\n?/g, '\n'));
+        else if (!/(?<!\\\r?)[\n\r]/.test(raw)) yield cooked(raw);
+      }
+      from = end === '${' ? source.indexOf('}', index) + 1 || source.length : index + 1;
+    }
+  }
+}
 
 const known = new WeakMap(); // Records -> their texts, since each recording is read several times
 export function longTexts(records) {
@@ -32,7 +59,8 @@ class LongTexts {
     // Texts inside of literals such as { code: "..." } are in the source only.
     this.#fromSource = true;
     for (const { kind, fields } of this.#records) {
-      if (kind === 'ScriptCompiled' && fields.source?.length > LONG) this.#read(fields.source);
+      if (kind !== 'ScriptCompiled' || !(fields.source?.length > LONG) || typeof fields.source !== 'string') continue;
+      for (const text of longLiterals(fields.source)) this.#add(text);
     }
     return this.#find(beginning, length) ?? null;
   }
@@ -53,21 +81,5 @@ class LongTexts {
       JSON.parse(fields.value).constants.forEach((c) => this.#add(c));
     }
     return this.#byLength;
-  }
-  #read(source) {
-    let tree;
-    try {
-      tree = parse(source);
-    } catch {
-      return; // A module or something else that is no plain script
-    }
-    const todo = [tree];
-    while (todo.length) {
-      const node = todo.pop();
-      if (!node || typeof node !== 'object') continue;
-      if (node.type === 'Literal') this.#add(node.value);
-      else if (node.type === 'TemplateElement') this.#add(node.value.cooked);
-      else todo.push(...Object.values(node));
-    }
   }
 }
