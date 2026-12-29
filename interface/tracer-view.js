@@ -221,7 +221,7 @@ function held(app, tracer) {
     rows, fixed: true, empty: tracer.moment.error || (now.n === undefined ? 'Reading the step…' : 'Nothing changed'),
     attributes: (r) => ({ 'data-slot': r.slot, 'data-changed': r.isChanged || undefined, chosen: app.state.chosen === `value ${r.slot}` }),
     columns: [
-      { key: 'name', title: 'Value of', about: 'Registers, stack and variables as the lifting names them; the role is worked out from their use', width: app.room < 500 ? 'minmax(0, 1fr)' : 'minmax(0, 0.8fr)', value: (r) => r.name, apart: (r) => r.name },
+      { key: 'name', title: 'Value of', about: 'Registers, stack and variables as the lifting names them; the role is worked out from their use', width: app.room < 500 ? 'minmax(96px, 1fr)' : 'minmax(96px, 0.8fr)', value: (r) => r.name, apart: (r) => r.name },
       { key: 'value', title: 'Held', about: 'When this step began', width: 'minmax(0, 1.5fr)', value: (r) => r.value ?? '' },
       { key: 'before', title: 'Before', about: 'In the step it is held against', width: 'minmax(0, 1fr)', soft: true, from: 760, value: (r) => r.before ?? '' },
       { key: 'step', title: 'By step', about: 'The step that wrote it. Nothing: it was there from the beginning. * = changed by code outside of the VM', width: '64px', num: true, soft: true, value: (r) => r.step ?? null, text: (r) => (r.step === undefined ? '' : `${r.step}${r.outside ? '*' : ''}`) },
@@ -238,7 +238,7 @@ function roles(app, tracer) {
     attributes: (r) => ({ 'data-role': r.slot, chosen: r.slot === chosen }),
     columns: [
       { key: 'role', title: 'Role', about: 'Choose another one and everything is lifted again with it', width: '112px', value: (r) => r.role, cell: (r) => pick(r.role, kinds.map((k) => [k, k]), (v) => tracer.say(r.slot, v), { 'aria-label': `Role of ${r.name}` }) },
-      { key: 'name', title: 'Name', width: 'minmax(0, 0.8fr)', value: (r) => r.name, apart: (r) => r.name },
+      { key: 'name', title: 'Name', width: 'minmax(96px, 0.8fr)', value: (r) => r.name, apart: (r) => r.name },
       { key: 'slot', title: 'Slot', about: '#17 is object 17, s0.4 a variable of the interpreter', width: '64px', soft: true, from: 700, value: (r) => r.slot },
       { key: 'sure', title: 'Sure', about: 'strong: 95% of at least 8 uses fit the role; likely: 60%', width: '64px', soft: true, value: (r) => (choices[r.slot] ? 'chosen' : r.sure) },
       { key: 'uses', title: 'Uses', width: '58px', num: true, value: (r) => r.uses ?? null, text: (r) => (r.uses === undefined ? '' : count(r.uses)) },
@@ -274,7 +274,7 @@ function cells(app, tracer) {
     rows, empty: tracer.cells.error || (tracer.cells.data ? 'Nothing was seen in it' : 'Reading…'),
     attributes: (r) => ({ 'data-slot': r.slot, chosen: app.state.chosen === `value ${r.slot}` }),
     columns: [
-      { key: 'name', title: 'Value of', width: app.room < 500 ? 'minmax(0, 1.2fr)' : 'minmax(0, 0.8fr)', value: (r) => r.name, apart: (r) => r.name },
+      { key: 'name', title: 'Value of', width: app.room < 500 ? 'minmax(96px, 1.2fr)' : 'minmax(96px, 0.8fr)', value: (r) => r.name, apart: (r) => r.name },
       { key: 'parts', title: 'Written', about: 'When it was written, over the steps in the picture above. A click goes to that step', width: 'minmax(0, 1.4fr)', value: (r) => r.begin, cell: (r) => ticks(r, picture, tracer), text: (r) => (r.begin === null ? '' : `${r.begin}-${r.end}`) },
       { key: 'writes', title: '×', about: 'How often it was written', width: '56px', num: true, value: (r) => r.writes, text: (r) => count(r.writes) },
       { key: 'value', title: 'Last value', width: 'minmax(0, 1.2fr)', value: (r) => r.value },
