@@ -169,7 +169,9 @@ try {
   } else if (verb === 'connect') console.log(connect({ data: o.data }));
   if (verb === 'disconnect') console.log(disconnect());
   if (verb === 'mcp') await serveMcp(store, { structure: o.structure, anySite: o['any-site'] });
-  const say = async (name, input) => { const result = await (o.plain ? call : harness(store, { typed: true }).call)(name, input); console.log(json(o.plain ? result : { about: RULE, result }, 2)); };
+  const told = (result) => console.log(json(o.plain ? result : { about: RULE, result }, 2));
+  const asked = (name, input) => (o.plain ? call : harness(store, { typed: true }).call)(name, input);
+  const say = async (name, input) => told(await asked(name, input));
   const numbered = (n) => (n === undefined ? undefined : Number(n));
   // A number is a saved session or one of its events. Anything else names a recording, and then the event comes after it.
   const isSaved = /^\d+$/.test(rest[0] ?? '');
@@ -205,9 +207,9 @@ try {
   if (verb === 'extract') {
     const input = { recording: rest[0], event: numbered(rest[1]), field: rest[2], script: numbered(o.script), message: numbered(o.message), show: o.show ?? (o.out ? 'file' : undefined), step: o.step, limit: o.out ? 100000 : numbered(o.limit) };
     if (o.out) {
-      const { code, ...about } = await call('extract', input);
+      const { code, ...about } = await asked('extract', input);
       if (code) fs.writeFileSync(o.out, code.text);
-      process.stdout.write(jsonLines(about));
+      told(about);
     } else await say('extract', input);
   }
   if (verb === 'vm' && o.keep) {
@@ -222,27 +224,27 @@ try {
   if (verb === 'compare_code') {
     const input = { first: rest[0], second: rest[1], show: o.out ? 'code' : o.show, limit: o.out ? 100000 : numbered(o.limit) };
     if (o.out) {
-      const { code, ...about } = await call('compare_code', input);
+      const { code, ...about } = await asked('compare_code', input);
       fs.writeFileSync(o.out, code.text);
-      process.stdout.write(jsonLines(about));
+      told(about);
     } else await say('compare_code', { ...input, after: numbered(o.after) });
   }
   if (verb === 'deobfuscate') {
     const limit = o.out ? 100000 : numbered(o.limit);
     if (o.out) {
-      const { code, ...about } = await call('deobfuscate', { script: rest[0], limit });
+      const { code, ...about } = await asked('deobfuscate', { script: rest[0], limit });
       fs.writeFileSync(o.out, code.text);
-      process.stdout.write(jsonLines(about));
+      told(about);
     } else await say('deobfuscate', { script: rest[0], after: numbered(o.after), limit });
   }
   if (verb === 'wasm') {
     const [after, steps, pages, seconds] = ['after', 'steps', 'pages', 'seconds'].map((k) => numbered(o[k]));
     const input = { module: rest[0], show: rest[1], function: rest[2], against: o.against, arguments: o.arg, memory: o.memory, first: o.first, answers: o.answer, start: o.start, after, steps, pages, seconds };
     if (o.out) {
-      const { code, ...about } = await call('wasm', { ...input, show: 'code', limit: 1e5 });
+      const { code, ...about } = await asked('wasm', { ...input, show: 'code', limit: 1e5 });
       if (about.more) throw new Error('The code is longer than 100,000 lines; name a function');
       fs.writeFileSync(o.out, code.text);
-      process.stdout.write(jsonLines(about));
+      told(about);
     } else await say('wasm', { ...input, limit: numbered(o.limit) });
   }
   if (verb === 'compare') await say('compare', { a: rest[0], b: rest[1], limit: numbered(o.limit) });
