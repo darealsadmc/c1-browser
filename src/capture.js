@@ -135,7 +135,9 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
         if (quiet > soonest && asked !== lastActivity) askThreads();
         return quiet > idle || (quiet > soonest && free === lastActivity);
       };
-      while (Date.now() < end && !((loaded || nav.errorText) && !inflight.size && !pending.size && isQuiet())) {
+      // Without the page there is only the browser's own page that says so. It never rests: it has a game in it, and asks again and again.
+      const isGone = nav.errorText && nav.errorText !== 'net::ERR_ABORTED';
+      while (!isGone && Date.now() < end && !((loaded || nav.errorText) && !inflight.size && !pending.size && isQuiet())) {
         await sleep(50);
         if (recorded) grows();
       }
