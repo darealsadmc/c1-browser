@@ -6,6 +6,8 @@ import { recordAt } from './record-at.js';
 import { both, fromPage } from './untrusted.js';
 import { DID, parted, readCall, saidOf } from './wasm.js';
 
+const writer = (by) => (by === 'unknown' ? 'somebody not known' : `a ${by}`);
+
 // Reads a saved live session back for an agent: short first, then one event at a time. Whatever is left out is counted.
 export const place = w => w ? `${w.fn ? `${w.fn} ` : ''}${w.url || '(no address)'}:${w.line ?? 0}:${w.column ?? 0}` : null;
 const host = u => { try { return new URL(u).host || u.slice(0, 60); } catch { return String(u).slice(0, 60); } };
@@ -19,7 +21,7 @@ export function said(i) {
   if (i.kind === 'take') return i.how?.startsWith('was') ? `${i.name} ${i.how}: ${i.value ?? '(value kept in the recording)'}` : i.how ? `${i.how} ${i.name}${i.args?.length ? `(${i.args.join(', ')})` : ''}${i.value !== undefined ? ` ${i.how === 'set' ? '' : '-> '}${i.value}` : ''}${i.count > 1 ? `, at least ${i.count} times` : ''}` : `read ${i.group}: ${i.name}`;
   if (i.kind === 'message') return i.how === 'sent' ? `sent a message with ${i.name}: ${i.value}` : `received a message from ${place(i.from.who) ?? i.from.url}: ${i.value}`;
   if (i.kind === 'send') return `${i.method} ${i.url} -> ${i.error ?? i.status ?? 'no answer yet'}, sent ${i.sent ?? 0} bytes`;
-  return `cookie ${i.name || '(no name)'} for ${i.domain} ${i.removes ? 'removed' : i.changed ? 'changed' : 'set'} by a ${i.by}${i.count > 1 ? `, ${i.count} times` : ''}${i.refused ? `, refused${i.because ? `: ${i.because}` : ''}` : i.stored ? ', stored' : i.stored === false ? ', outcome not seen' : ''}`;
+  return `cookie ${i.name || '(no name)'} for ${i.domain} ${i.removes ? 'removed' : i.changed ? 'changed' : 'set'} by ${writer(i.by)}${i.count > 1 ? `, ${i.count} times` : ''}${i.refused ? `, refused${i.because ? `: ${i.because}` : ''}` : i.stored ? ', stored' : i.stored === false ? ', outcome not seen' : ''}`;
 }
 // For an agent: our words, and apart from them everything the page chose, such as names, addresses and values.
 export const by = w => both(place(w), w ? fromPage('script', { ...(w.fn && { fn: w.fn }), url: w.url || '(no address)', line: w.line ?? 0, column: w.column ?? 0 }) : null);
@@ -159,7 +161,7 @@ export function overviewOf({ about: which, pages, started, items: everything, sc
       takes: Object.fromEntries(Object.entries(takes).map(([k, v]) => [k, top([...v].map(([name, l]) => { const { ms, data, ...a } = about({ ...l[0], args: undefined, value: l[0].value?.slice(0, 80) }); return both(`${name}${l[0].value !== undefined ? ` = ${l[0].value.slice(0, 80)}` : ''} (event ${l[0].event}${l.length > 1 ? ` and ${l.length - 1} later` : ''})`, { api: a.api, data, event: l[0].event, ...(l.length > 1 && { later: l.length - 1 }) }); }), 12)])),
       sends: top([...hosts.values()].sort((a, b) => b.sent - a.sent || b.requests - a.requests), 12),
       messages: top([...Map.groupBy(of('message'), m => m.how === 'sent' ? `sent by ${place(m.who)}` : `received in ${m.worker ?? m.url} from ${place(m.from.who) ?? m.from.url}`)].map(([k, l]) => both(`${l.length} ${k} (event ${l[0].event})`, { count: l.length, did: l[0].how === 'sent' ? 'sent' : 'received', who: l[0].how === 'sent' ? by(l[0].who) : by(l[0].from.who ?? { url: l[0].from.url }), event: l[0].event })), 12),
-      stores: top([...Map.groupBy(of('store'), c => `${c.name}|${c.by}|${place(c.who)}`).values()].map(([c, ...more]) => both(`${c.name} by a ${c.by}${c.who ? `, ${place(c.who)}` : ''} (event ${c.event}${more.length ? ` and ${more.length} later` : ''})`, { data: fromPage('value', { name: c.name }), by: c.by, ...(c.who && { who: by(c.who) }), event: c.event, ...(more.length && { later: more.length }) })), 12),
+      stores: top([...Map.groupBy(of('store'), c => `${c.name}|${c.by}|${place(c.who)}`).values()].map(([c, ...more]) => both(`${c.name} by ${writer(c.by)}${c.who ? `, ${place(c.who)}` : ''} (event ${c.event}${more.length ? ` and ${more.length} later` : ''})`, { data: fromPage('value', { name: c.name }), by: c.by, ...(c.who && { who: by(c.who) }), event: c.event, ...(more.length && { later: more.length }) })), 12),
       // Totals only grow, so the last event of a function has the right one.
       ...(of('wasm').length && { wasm_calls: top([...Map.groupBy(of('wasm'), c => `${c.mark?.slice(0, 2)}|${c.module}|${c.function}|${c.how}`).values()].map(l => ({ first: l[0], total: Math.max(...l.map(c => c.total)), later: l.length - 1 })).sort((a, b) => b.total - a.total).map(({ first: c, total, later }) => both(`${DID[c.how]}: ${c.name}, ${total} ${total === 1 ? 'time' : 'times'} (event ${c.event}${later ? ` and ${later} later` : ''})`, { did: DID[c.how], module: c.module, function: c.function, total, data: fromPage('value', { name: c.name }), event: c.event, ...(later && { later }) })), 12) }),
     };

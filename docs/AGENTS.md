@@ -43,15 +43,29 @@ hidden site that a person copied and an agent pastes, and what a site's own code
 
 `src/secret-sources.js` collects these values itself, from every saved session, from every recording an argument names, and from the open
 browser. A verb does not have to say what it opened. `src/secret-values.js` then finds them wherever they turn up: in addresses, bodies,
-arguments, messages, code, variables and the state of a VM; percent-encoded, escaped for JSON or HTML, in base64 at any position, as hex, as
-lists of character codes, and cut off when at least 10 characters are left. Names of cookies and keys stay readable: they explain a page and
-open nothing. `hidden_values` in an answer says how many places were hidden.
+arguments, messages, code, variables and the state of a VM. `src/spellings.js` reads a text in every way it can be written: percent-encoded,
+with `escape()`, escaped for JSON or HTML, in base64 at any position, as hex with or without spaces, as lists of character codes, as UTF-16,
+in capitals, backwards, in gzip or deflate, and several of these inside each other, up to eight layers. What was cut off is hidden while at
+least 8 characters in a row are left, 24 for sentences and code. Names of cookies and keys stay readable: they explain a page and open
+nothing. `hidden_values` in an answer says how many places were hidden.
+
+**Nothing a page can write, send, store or name may ever make C1 hide less.** Whether a value is hidden depends on that value alone, never on
+what else is in a recording. So there is no list of texts that may be shown, not even for addresses: a page chooses which hosts it asks and
+where it sends the main frame. When a host name holds a secret, only that part is hidden, and the rest still says where it went. The one
+exception is what the browser calls itself (`navigator.userAgent` and the like), because no page can change what the recorder wrote there.
+There is no limit on how many values are known. `test/secrets-hostile.test.js` tries to break this rule; whoever adds an exception adds an
+attack there first.
 
 What it does **not** do:
 
-- A value of fewer than 8 characters, a plain word, a date or an address without a query is hidden only where it is read, not everywhere.
-  Hiding "dark" or "en-US" in every answer would make them useless.
-- What a page encrypts, compresses or hashes is not recognised, and neither is a value taken apart into single characters over many steps.
+- A value of fewer than 8 characters, up to four plain words, a number, a date or an address without a telling part is hidden only where it is
+  read, not everywhere. Hiding "dark" or "en-US" in every answer would make them useless.
+- A page that wants to can take a secret apart, into pieces of fewer than 8 characters or by a calculation of its own: XOR, encryption, a hash,
+  another alphabet, brotli or zstd. No filter recognises that. An agent that reads a hostile page must not have the person's profile.
+- A page can make C1 hide **more**: it stores a word it wants to be missing in the answers. `hidden_values` tells, and the person can look
+  with `C1_SECRETS=1`.
+- For an open page an answer waits 300 ms, so that the recorder, which writes 20 times a second, has written down what the page just stored.
+  On a computer that is too busy for that, a value stored in this very moment can be missed once.
 - A password whose field has a name nobody would expect is not found.
 - `picture` shows what is on the screen, and a secret can be on it.
 - The files in `data/` and in the profile are not changed. Whoever may read files on this computer can read them.

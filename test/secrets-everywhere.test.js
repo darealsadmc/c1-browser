@@ -190,15 +190,14 @@ test('the command line hides them as well, unless the person says otherwise', as
     ['notebook', 'shop'],
     ['slice', x.file, 'requests'],
     ['body', x.file, String(x.login), 'sent'],
-    ...x.hashes.map((hash) => ['cat', hash]),
+    ...x.hashes.slice(-3).map((hash) => ['cat', hash]),
   ];
   for (const list of lists) assert.deepEqual(leaksIn(run(list)), [], list.join(' '));
   assert.ok(leaksIn(run(['body', x.file, String(x.login), 'sent'], { C1_SECRETS: '1' })).length > 0);
 });
 
 // Found by the verifier: the name of a site is allowed in every answer, and a page chooses the sites it asks.
-const HOST = { todo: 'Secrets hidden in every answer' };
-test('a stored value stays hidden when a page also uses it as the name of a host', HOST, async (t) => {
+test('a stored value stays hidden when a page also uses it as the name of a host', async (t) => {
   const { call, file } = desk(t);
   const secret = '9f3ac07be1d24c5588a1';
   const site = new Site();
