@@ -4,6 +4,7 @@ import { HIDDEN } from './sites.js';
 import { CookieAnswers } from './cookie-answers.js';
 import { Causes } from './cause.js';
 import { Totals, newCalls } from './counts.js';
+import { cutOf } from './cut-values.js';
 import { LastCounts } from './last-counts.js';
 import { TOOK_AWAY, listening } from './listeners.js';
 import { WrittenTexts, makerOf } from './made-scripts.js';
@@ -54,10 +55,14 @@ const SHORT = 200;
 // One line of text for a recorded value. Bytes are shown as hex.
 export function show(value, kind = '') {
   if (kind === 'boolean') return String(!!value);
-  if (kind === 'json') return value.length > SHORT ? `${value.slice(0, SHORT)}... (${value.length} characters)` : value;
+  // Of a cut value the recording has less than there was, and the length has to be that of the whole one.
+  const { size = value?.length, unit = 'characters' } = cutOf(kind) ?? {};
+  const length = size > value?.length ? `first ${value.length} of ${size} ${unit}` : `${size} characters`;
+  const isLong = value?.length > SHORT || size > value?.length;
+  if (/^json\b/.test(kind)) return isLong ? `${value.slice(0, SHORT)}... (${length})` : value;
   if (Buffer.isBuffer(value) && value.length) return `${kind} ${value.subarray(0, 32).toString('hex')}${value.length > 32 ? '...' : ''}`;
   if (typeof value === 'number') return String(value);
-  if (typeof value === 'string') return JSON.stringify(value.length > SHORT ? `${value.slice(0, SHORT)}...` : value) + (value.length > SHORT ? ` (${value.length} characters)` : '');
+  if (typeof value === 'string') return isLong ? `${JSON.stringify(`${value.slice(0, SHORT)}...`)} (${length})` : JSON.stringify(value);
   return kind;
 }
 

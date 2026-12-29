@@ -32,6 +32,7 @@ const formula = (o) => ({ kinds: o.kinds, solver: o.solver, ...all(o, ['seconds'
 const ASK = {
   ask: (rest, o) => ({ ...asking(rest), exact: o.exact, ...all(o, ['page', 'limit']) }),
   blame: ([url], o) => ({ url: new URL(url).href, ...all(o, ['runs', 'seconds', 'timeout']), headless: o.headless }),
+  'blind-spots': ([recording], o) => ({ recording, ...all(o, ['page']) }),
   body: (rest) => ({ ...single(rest), part: after(rest) }),
   browser: (_, o) => all(o, ['limit']),
   bundle: ([recording], o) => ({ recording, ...all(o, ['script']) }),
@@ -95,6 +96,7 @@ const ASK = {
   why: single,
 };
 const RENAMED = {
+  'blind-spots': 'blind_spots',
   'check-program': 'check_program',
   'check-readable': 'check_readable',
   try: 'try_script',

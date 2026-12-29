@@ -66,6 +66,7 @@ calls
 calls_by_table
 came_back
 can_be_called_by_table_from
+cannot_tell
 carried
 cases
 chance
@@ -102,6 +103,7 @@ control
 cookies
 copied
 copies
+could_hide
 could_not_open
 count
 counts
@@ -283,6 +285,7 @@ most_common
 moved
 moves_by_itself
 ms
+n
 named
 names
 near
@@ -316,6 +319,7 @@ number
 numbers
 of
 offset
+only_counted
 only_here
 only_in_a
 only_in_b
@@ -510,6 +514,7 @@ used_by
 uses
 v8_script
 v8_step
+values
 variables
 variables_known
 verdict

@@ -1,7 +1,9 @@
 // The questions about saved sessions, answered from a recording that is not saved: the open browser, or a file. The
 // words are those of overview.js; only where the answers come from differs.
 import { askedBy } from './asked-by.js';
+import { blindSpots, couldHide } from './blind-spots.js';
 import { separate } from './comments.js';
+import { unsearched } from './find.js';
 import { gapsOf, heading, limited, pageNumber } from './follow.js';
 import {
   by,
@@ -21,7 +23,7 @@ import { fromPage } from './untrusted.js';
 import { differentValues } from './whole-values.js';
 
 const NEXT =
-  'events(recording, kind, text) lists single events; why, value and source explain one; request and body show what was sent and received; scripts lists all code; follow, find and ask go across events.';
+  'events(recording, kind, text) lists single events; why, value and source explain one; request and body show what was sent and received; scripts lists all code; follow, find and ask go across events; blind_spots names what it cannot tell.';
 
 // The same shape as a saved session.
 function bookOf(opened) {
@@ -39,8 +41,30 @@ function bookOf(opened) {
   };
 }
 
-export const overview = (opened) => ({ ...overviewOf(bookOf(opened)), next: NEXT });
-export const events = (opened, o) => eventsOf(bookOf(opened), o);
+export function overview(opened) {
+  const { next: _, ...all } = overviewOf(bookOf(opened));
+  const spots = blindSpots(opened.session).map(({ apis: _apis, functions: _functions, ...spot }) => spot);
+  return { ...all, ...(spots.length && { cannot_tell: spots }), next: NEXT };
+}
+const pageId = (opened, page) => (page === undefined ? {} : { page: opened.pages[page - 1]?.id });
+/** An answer without events, with what of the recording could hide them. */
+export function sayBlind(answer, opened, { kind, text, page }) {
+  const hides = answer.total ? [] : couldHide(opened.session, { kind, text, ...pageId(opened, page) });
+  return hides.length ? { ...answer, could_hide: hides } : answer;
+}
+export const events = (opened, o) => sayBlind(eventsOf(bookOf(opened), o), opened, o);
+/** Everything that this recording cannot tell, of all pages or of one. */
+export function blind(opened, { page } = {}) {
+  if (page !== undefined && !opened.pages[page - 1]) throw new Error(`There is no page ${page}`);
+  const not = unsearched(opened);
+  return {
+    ...heading(opened),
+    ...(page !== undefined && { page }),
+    cannot_tell: blindSpots(opened.session, pageId(opened, page)),
+    ...(not.length && { not_searched: not }),
+    gaps: gapsOf(opened),
+  };
+}
 export const sensors = (opened) => sensorsOf(bookOf(opened), (reads) => differentValues(opened.session, reads));
 // What the recorder could not see about a request may stand in the files it came from.
 async function told(opened, item, event) {

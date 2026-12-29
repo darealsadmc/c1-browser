@@ -73,6 +73,7 @@ export const OPTIONS = {
 export const VERBS = {
   ask: 3,
   blame: 1,
+  'blind-spots': 1,
   body: 2,
   browse: 0,
   browser: 0,

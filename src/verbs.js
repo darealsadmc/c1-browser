@@ -128,6 +128,12 @@ export function harness(store, { mask, typed = false, structure = false, anySite
     const { id, ...rest } = o;
     return fromRecording(open(id), rest);
   };
+  // Only the recording knows what it could not see. An older session has none, and then nothing is said.
+  const savedEvents = o => {
+    const answer = events(store, o);
+    if (answer.total) return answer;
+    try { return unsaved.sayBlind(answer, open(String(o.id)), o); } catch { return answer; }
+  };
   // Only the number of its session, so that the recording of that can answer.
   const sessionWith = (event) => store.whole(() => store.all('SELECT instance FROM events WHERE id=?', event))[0]?.instance;
   // An event of a saved session needs no more than its number.
@@ -192,7 +198,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
       about: 'List single events of a watched session in order of time. Go on with the number in `more`. In the open browser an event can arrive late: it then stands in a later answer, and ms is its time.',
       args: ['id', 'kind', 'text'],
       props: { id: int('Instance id'), recording: RECORDING, kind: { type: 'string', enum: ['run', 'take', 'send', 'store', 'message', 'wasm', 'pause', 'crash', 'agent'], description: 'agent (what an agent did), run, take, send (to a server), store, message (between windows, frames and workers), wasm (calls between JavaScript and WASM), or pause (the page was asked to stop there; only in recordings that are not saved)' }, text: { ...str('Text in the event, its script or its address'), minLength: 1 }, page: int('Page number from overview'), after: int('Continue after this event', 0), limit: int('Maximum events, default 50', 1, 500) },
-      run: either('id', o => events(store, o), unsaved.events),
+      run: either('id', savedEvents, unsaved.events),
     },
     why: {
       about: 'Explain one event: who did it and the chain of causes behind it. "unknown" marks where the recording cannot say.',
