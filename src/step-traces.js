@@ -108,7 +108,9 @@ class Threads {
   sorted() {
     const found = [...this.#threads.values()].filter((t) => t.size).sort((a, b) => b.size - a.size);
     if (!found.length)
-      throw new Error('This recording has no steps of V8. Only a trace has them, not a recording of browsing');
+      throw new Error(
+        'This recording has no steps of V8. Name a script of it as well, and it runs again offline with every step written down. payload names the script that made a request, scripts lists them all',
+      );
     return found.map((t) => t.records);
   }
 }

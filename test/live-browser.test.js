@@ -185,7 +185,7 @@ test('an agent reads a browser that is open, over the protocol', { skip, timeout
     assert.doesNotMatch(JSON.stringify(answer.cookies ?? ''), /secret-visitor-number/);
   }
   const cookie = await eventOf('store', 'visitor');
-  assert.match(JSON.stringify(await call('value', { ...live, event: cookie })), /<masked: \d+ chars/);
+  assert.match(JSON.stringify(await call('value', { ...live, event: cookie })), /<hidden: \d+ char/);
 
   // A crash leaves the recording behind, and that is not a running browser.
   browser.kill();

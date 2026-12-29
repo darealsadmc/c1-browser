@@ -109,8 +109,9 @@ detector scores changed input is for detectors the researcher runs or has permis
 ## The browser is the product
 
 `src/verbs.js` is the harness. The browser's panels, the REPL and MCP are all ways into it and add no behaviour of their
-own. MCP is optional. Because a model may send what it reads to its provider, the MCP adapter masks cookies,
-authorization headers, and passwords and card numbers in fields whose names say so (`src/secrets.js`), unless `C1_SECRETS=1` is set.
+own. MCP is optional. A model may send what it reads to its provider, so every answer, error and progress message of every verb passes one
+gate (`src/secrets.js`) before it leaves the harness, on the command line as well. docs/AGENTS.md says what it hides and what it cannot find.
+`C1_SECRETS=1`, set by the person, opens it.
 
 ## An agent and the browser that is open
 

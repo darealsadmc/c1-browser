@@ -83,3 +83,19 @@ test('for a model everything a page wrote is marked', async (t) => {
   assert.deepEqual(unknownFields(diff), []);
   assert.ok(JSON.stringify(diff).includes(CANARY));
 });
+
+// Found by the verifier: equal calls in a row are one event with a number, and that number is not compared.
+test('a loop that ran more often in one run is a difference', { todo: 'Trace diff' }, async (t) => {
+  const { call, file } = desk(t);
+  const reads = (times) => {
+    const site = new Site();
+    const at = site.script('https://cdn.example/a.js', 'function look(){return screen.width}');
+    for (let n = 0; n < times; n++) site.read(at(1), 'Screen', 'get width', 1920);
+    return site.end();
+  };
+  const diff = await call('trace_diff', {
+    recording: file('five.c1rec', reads(5)),
+    against: file('three.c1rec', reads(3)),
+  });
+  assert.equal(diff.total, 1);
+});

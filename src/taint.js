@@ -8,12 +8,12 @@ import { OTHER, Ref, Shadow, stepsOf } from './shadow.js';
 
 // Functions of the language that ask nobody: what they give is made of what they were given.
 const PASSES = new Set(
-  `[Symbol.iterator] abs acos apply Array asin at atan atan2 atob bind Boolean btoa call cbrt ceil charAt
-  charCodeAt clz32 codePointAt concat cos decode decodeURIComponent encode encodeURI encodeURIComponent endsWith
-  entries escape exec exp filter find flat floor forEach from fromCharCode fromCodePoint fromEntries fround get
-  has hasOwnProperty hypot imul includes indexOf isArray isNaN join keys lastIndexOf log log10 log2 map match max min normalize Number
-  Object of padEnd padStart parse parseFloat parseInt pow reduce repeat replace replaceAll reverse round sign sin
-  slice some sort split sqrt startsWith String stringify substr substring tan test toFixed toLowerCase toString
+  `[Symbol.iterator] abs acos acosh apply Array asin asinh at atan atan2 atanh atob bind Boolean btoa call cbrt ceil
+  charAt charCodeAt clz32 codePointAt concat cos cosh decode decodeURIComponent encode encodeURI encodeURIComponent endsWith
+  entries escape exec exp expm1 filter find flat floor forEach from fromCharCode fromCodePoint fromEntries fround get
+  has hasOwnProperty hypot imul includes indexOf isArray isNaN join keys lastIndexOf log log10 log1p log2 map match max min normalize Number
+  Object of padEnd padStart parse parseFloat parseInt pow reduce repeat replace replaceAll reverse round sign sin sinh
+  slice some sort split sqrt startsWith String stringify substr substring tan tanh test toFixed toLowerCase toString
   toUpperCase trim trunc unescape valueOf values`.split(/\s+/),
 );
 // And those that change the list they are called on.
@@ -38,9 +38,12 @@ export const threadsOf = (records) => [
 
 // What reached the outside. Each: { step, to, argument, path, pieces }, `pieces`: [{ text, from }] in order. `from`
 // maps the name of each source to 'value' (it went into the calculation) or 'choice' (it only picked what was read).
-export function follow(records, thread = threadsOf(records)[0]) {
+//
+// `wanted(handed)` picks those whose pieces also get `steps`: the steps of V8, in order, that made this piece or something
+// else of nothing but its sources. That costs memory, so it is only noted when it is asked for.
+export function follow(records, thread = threadsOf(records)[0], { wanted } = {}) {
   const mine = records.filter((r) => `${r.process}:${r.stream}` === thread);
-  const taint = new Taint(mine);
+  const taint = new Taint(mine, wanted);
   taint.shadow.run(stepsOf(mine));
   return { handed: taint.handed, read: taint.read, steps: taint.shadow.steps, odd: taint.shadow.odd };
 }
@@ -58,12 +61,27 @@ class Taint {
   #sources = new WeakMap();
   #letters = new WeakMap(); // Text -> the sources of each of its characters
   #nested = 0;
+  #wanted;
 
-  constructor(records) {
+  constructor(records, wanted) {
+    this.#wanted = wanted;
+    const seen = (node) => {
+      if (wanted) node.step ??= this.shadow.steps;
+    };
     this.shadow = new Shadow(records, {
-      load: (node, object, key) => this.#load(node, object, key),
-      write: (cell, node, object, key) => this.#write(node, object, key),
-      call: (node) => this.#call(node),
+      load: (node, object, key) => {
+        seen(node);
+        this.#load(node, object, key);
+      },
+      write: (cell, node, object, key) => {
+        seen(node);
+        this.#write(node, object, key);
+      },
+      put: (frame, name, node) => seen(node),
+      call: (node) => {
+        seen(node);
+        this.#call(node);
+      },
       at: (step, frame, instruction) => this.#at(frame, instruction),
     });
   }
@@ -139,7 +157,10 @@ class Taint {
   #hand(to, node, argument) {
     const put = (path, value) => {
       const pieces = this.pieces(value);
-      if (pieces.some((p) => p.from.size)) this.handed.push({ step: this.shadow.steps, to, argument, path, pieces });
+      if (!pieces.some((p) => p.from.size)) return;
+      const handed = { step: this.shadow.steps, to, argument, path, pieces };
+      if (this.#wanted?.(handed)) this.#addSteps(value, pieces);
+      this.handed.push(handed);
     };
     const seen = new Set();
     const visit = (path, value) => {
@@ -153,6 +174,33 @@ class Taint {
       return undefined;
     };
     visit([], node);
+  }
+
+  #addSteps(node, pieces) {
+    const known = new Map(); // Pieces of the same sources have the same steps
+    for (const piece of pieces) {
+      if (!piece.from.size) continue;
+      const names = [...piece.from.keys()].sort().join('\n');
+      if (!known.has(names)) known.set(names, this.#stepsOf(node, piece.from));
+      piece.steps = known.get(names);
+    }
+  }
+  #stepsOf(node, from) {
+    const steps = new Set();
+    const seen = new Set([node]);
+    const stack = [node];
+    while (stack.length) {
+      const top = stack.pop();
+      const sources = [...this.sources(top).keys()];
+      if (!sources.some((name) => from.has(name))) continue;
+      if (top.step !== undefined && sources.every((name) => from.has(name))) steps.add(top.step);
+      for (const [input] of this.#inputs(top)) {
+        if (seen.has(input)) continue;
+        seen.add(input);
+        stack.push(input);
+      }
+    }
+    return [...steps].sort((a, b) => a - b);
   }
 
   // Where a value came from. The chain of a hash is as long as its loop, so this keeps its own stack.

@@ -1,0 +1,39 @@
+// Several parts of one thing, one in sight at a time. Which one stays chosen for the next thing of the same kind.
+import { el } from './format.js';
+
+const chosen = new Map(); // Kind -> the title that was chosen last
+
+// parts: { title: [nodes] }. Gives { node, count(title, n) }. A part with nothing in it is dimmed and not taken away,
+// so every title keeps its place.
+export function tabs(kind, parts) {
+  const titles = Object.keys(parts);
+  const panels = titles.map((title) => el('div', { role: 'tabpanel', 'aria-label': title }, ...parts[title]));
+  const buttons = titles.map((title) => el('button', { type: 'button', role: 'tab' }, title));
+  const choose = (title) => {
+    titles.forEach((t, i) => {
+      buttons[i].setAttribute('aria-selected', String(t === title));
+      buttons[i].tabIndex = t === title ? 0 : -1;
+      panels[i].hidden = t !== title;
+    });
+    chosen.set(kind, title);
+  };
+  buttons.forEach((button, i) => {
+    button.onclick = () => choose(titles[i]);
+    button.onkeydown = (e) => {
+      const way = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+      if (!way) return;
+      e.stopPropagation();
+      const next = (i + way + titles.length) % titles.length;
+      choose(titles[next]);
+      buttons[next].focus();
+    };
+  });
+  choose(titles.includes(chosen.get(kind)) ? chosen.get(kind) : titles[0]);
+  const count = (title, n) => {
+    const button = buttons[titles.indexOf(title)];
+    button.classList.toggle('soft-tab', !n);
+    button.replaceChildren(title, ...(n > 1 ? [el('span', { class: 'soft' }, ` ${n}`)] : []));
+  };
+  const strip = el('div', { class: 'tabs', role: 'tablist' }, ...buttons);
+  return { node: el('div', { class: 'tabbed' }, strip, ...panels), count };
+}

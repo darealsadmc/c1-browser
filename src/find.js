@@ -2,6 +2,7 @@
 import { isSure } from './flows.js';
 import { gapsOf, heading, itemLine, limited, pageAt, pageNumber } from './follow.js';
 import { GROUPS, occurrences } from './occurrences.js';
+import { SECRET_HEADER } from './secret-sources.js';
 import { fromPage } from './untrusted.js';
 import { Wanted } from './wanted.js';
 
@@ -40,7 +41,7 @@ export function scriptHit(opened, { script, count, more, places, copies }) {
 // Values of cookies and stored data are kept from agents, but not that they hold the text.
 const isPrivate = (item, hit) =>
   (hit.where !== 'name' && (item.kind === 'store' || item.group === 'Storage')) ||
-  /^(cookie|set-cookie|authorization|proxy-authorization)$/i.test((/header$/.test(hit.where) && hit.field) || '');
+  SECRET_HEADER.test((/header$/.test(hit.where) && hit.field) || '');
 
 export function hitOf(item, hit, secret) {
   const { where, field, how, near } = hit;

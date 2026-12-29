@@ -1,71 +1,122 @@
-// Keeps passwords and card numbers of the person from a model. Fields are known by their names, so what a page has encrypted, packed or
-// named in a way nobody would expect is not found. A value that was found once is hidden wherever it turns up afterwards.
+// The gate every answer passes on its way to an agent, see harness() in verbs.js. It keeps cookies, stored values,
+// headers that open an account, passwords and card numbers of the person from whoever asks. docs/AGENTS.md says what
+// it cannot find.
+//
+// Two rules work together: what stands under a telling name is hidden there, and a value known from any recording is
+// hidden wherever it turns up, however it is written.
+import { isStore, SECRET_HEADER, SecretSources } from './secret-sources.js';
+import { SecretValues } from './secret-values.js';
+import { leaves } from './unwrap.js';
+
 const NAME = String.raw`[\w.$\-\[\]%]*(?:passw(?:or)?d|passphrase|passcode|pwd|cvv|cvc|card[_-]?num(?:ber)?)[\w\-\]%]*`;
 const KEYED = new RegExp(`^(?:.*[ .])?${NAME}$`, 'i'); // "body user.password"
 const PLACES = [
-  // "password":"..." also inside a text that is JSON itself
-  new RegExp(String.raw`(\\*"${NAME}\\*"\s*:\s*\\*")((?:[^"\\]|\\+[^"\\])*)`, 'gi'),
+  // "password":"..." also inside a text that is JSON itself, and up to its end when it was cut
+  new RegExp(String.raw`((?<deep>\\*)"${NAME}\k<deep>"\s*:\s*\k<deep>")(?<value>[^]*?)(?=(?<!\\)\k<deep>"|$)`, 'gi'),
   // password=... in an address or a form
-  new RegExp(String.raw`((?:^|[?&;\s"])${NAME}=)([^&\s"]+)`, 'gi'),
+  new RegExp(String.raw`((?:^|[?&;\s"])${NAME}=)(?<value>[^&\s"]+)`, 'gi'),
   // A part of a multipart form
-  new RegExp(String.raw`(name=\\*"${NAME}\\*"(?:\\r\\n|\r?\n){2})([^\r\n\\]+)`, 'gi'),
+  new RegExp(String.raw`(name=\\*"${NAME}\\*"(?:\\r\\n|\r?\n){2})(?<value>[^\r\n\\]+)`, 'gi'),
 ];
-const SHORTEST = 4; // Hiding every "123" would make answers useless.
-const HIDDEN = '<hidden: a password or card number; C1_SECRETS=1 shows it>';
+const BESIDE = ['text', 'value', 'values', 'data']; // Where the value stands when another field holds its name
+const STORED = [...BESIDE, 'answer', 'answers', 'gave', 'given', 'got', 'was', 'now', 'before', 'after', 'near'];
+const CODED = 8; // A shorter list of numbers is no text.
+const MARK = '<hidden: ';
+export const markOf = (length) => `${MARK}${length} characters>`;
 
-const plain = (x) => x && typeof x === 'object' && !Array.isArray(x);
+const marksIn = (x) =>
+  typeof x === 'string'
+    ? x.split(MARK).length - 1
+    : x && typeof x === 'object'
+      ? Object.values(x).reduce((n, v) => n + marksIn(v), 0)
+      : 0;
+const isMap = (x) => x && typeof x === 'object' && !Array.isArray(x);
+const mapped = (x, change) => Object.fromEntries(Object.entries(x).map(([key, v]) => [key, change(key, v)]));
+// Text of a page stands in an object that says so.
+const wordsOf = (x) =>
+  [x.field, x.at, x.name, x.api, x.what, x.header]
+    .map((n) => n?.text ?? n?.api ?? n)
+    .filter((n) => typeof n === 'string');
 
 export class Secrets {
-  #known = new Set();
+  #values = new SecretValues();
+  #sources = new SecretSources(this.#values, (text) => this.#learnNamed(text));
 
-  #learn(value) {
-    if (value.length < SHORTEST || value === HIDDEN) return;
-    this.#known.add(value);
-    // The same value as a form or an address writes it.
-    this.#known.add(encodeURIComponent(value));
-    try {
-      this.#known.add(decodeURIComponent(value));
-    } catch {}
+  /** Before an answer is hidden: collects what the recordings behind it hold. */
+  learn(store, input, live) {
+    this.#sources.read(store, input, live);
   }
+
+  /**
+   * The answer without secrets, and how many places were hidden. `isCode`: it is full of words like "password".
+   * `isStored`: its values were just taken from what a page keeps.
+   */
+  hide(answer, { isCode = false, isStored = false } = {}) {
+    // What is known goes first: then no rule about names can cut a value in two.
+    const known = this.#known(isStored ? this.#stored(answer) : answer);
+    // Names in the answer can teach new values, and those may stand elsewhere in it.
+    const result = isCode ? known : this.#known(this.#named(known));
+    return { result, count: marksIn(result) };
+  }
+
+  #learnNamed(text) {
+    for (const place of PLACES) for (const { groups } of text.matchAll(place)) this.#values.addNamed(groups.value);
+    for (const { at, text: value } of leaves(text)) if (KEYED.test(at)) this.#values.addNamed(value);
+  }
+
   #text(text) {
     let out = text;
     for (const place of PLACES) {
-      out = out.replace(place, (all, before, value) => {
-        if (!value) return all;
-        this.#learn(value);
-        return before + HIDDEN;
+      out = out.replace(place, (all, before, ...rest) => {
+        const { value } = rest.at(-1);
+        if (!value || value.includes(MARK)) return all;
+        this.#values.addNamed(value);
+        return before + markOf(value.length);
       });
     }
     return out;
   }
-  #strings(x) {
+  #named(x) {
     if (typeof x === 'string') return this.#text(x);
-    if (Array.isArray(x)) return x.map((v) => this.#strings(v));
-    if (!plain(x)) return x;
-    // { field: 'body password', text: '...' }: the name stands beside the value.
-    const beside = [x.field, x.at, x.name].map((n) => n?.text ?? n).some((n) => typeof n === 'string' && KEYED.test(n));
-    return Object.fromEntries(Object.entries(x).map(([key, v]) => {
-      const holds = KEYED.test(key) || (beside && ['text', 'value', 'values', 'data'].includes(key));
-      return [key, holds ? this.#whole(v) : this.#strings(v)];
-    }));
+    if (Array.isArray(x)) return x.map((v) => this.#named(v));
+    if (!isMap(x)) return x;
+    const words = wordsOf(x);
+    const isNamed = words.some((n) => KEYED.test(n));
+    const isKept = words.some((n) => isStore(n) || SECRET_HEADER.test(n.replace(/^.*header[. ]/, '')));
+    return mapped(x, (key, v) => {
+      if (KEYED.test(key) || (isNamed && BESIDE.includes(key))) return this.#whole(v, true);
+      return isKept && STORED.includes(key) ? this.#whole(v, false) : this.#named(v);
+    });
   }
-  #whole(x) {
+  #whole(x, learns) {
     if (typeof x === 'string') {
-      this.#learn(x);
-      return HIDDEN;
+      if (!x || x.startsWith(MARK)) return x;
+      if (learns) this.#values.addNamed(x);
+      return markOf(x.length);
     }
-    if (Array.isArray(x)) return x.map((v) => this.#whole(v));
-    if (plain(x)) return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, k === 'source' ? v : this.#whole(v)]));
-    return typeof x === 'number' ? HIDDEN : x;
-  }
-  #again(x) {
-    if (typeof x === 'string') return [...this.#known].reduce((s, value) => s.replaceAll(value, HIDDEN), x);
-    if (Array.isArray(x)) return x.map((v) => this.#again(v));
-    return plain(x) ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, this.#again(v)])) : x;
+    if (Array.isArray(x)) return x.map((v) => this.#whole(v, learns));
+    if (isMap(x)) return mapped(x, (key, v) => (key === 'source' ? v : this.#whole(v, learns)));
+    return typeof x === 'number' && learns ? markOf(String(x).length) : x;
   }
 
-  hide(result) {
-    const first = this.#strings(result);
-    return this.#known.size ? this.#again(first) : first;
+  #stored(x) {
+    if (Array.isArray(x)) return x.map((v) => this.#stored(v));
+    return isMap(x) ? mapped(x, (key, v) => (key === 'value' ? this.#whole(v, false) : this.#stored(v))) : x;
+  }
+
+  #known(x) {
+    if (typeof x === 'string') return this.#values.hide(x, markOf);
+    if (typeof x === 'number') return this.#values.hide(String(x), markOf) === String(x) ? x : markOf(String(x).length);
+    if (Array.isArray(x)) return this.#spelledOut(x) ? [markOf(x.length)] : x.map((v) => this.#known(v));
+    if (!isMap(x)) return x;
+    return Object.fromEntries(Object.entries(x).map(([key, v]) => [this.#values.hide(key, markOf), this.#known(v)]));
+  }
+  // A text given as a list of its characters or of their codes.
+  #spelledOut(list) {
+    if (list.length < CODED) return false;
+    const isCodes = list.every((v) => Number.isInteger(v) && v >= 0 && v < 0x10000);
+    if (!isCodes && !list.every((v) => typeof v === 'string' && v.length === 1)) return false;
+    const text = isCodes ? list.map((v) => String.fromCharCode(v)).join('') : list.join('');
+    return this.#values.hide(text, markOf) !== text;
   }
 }

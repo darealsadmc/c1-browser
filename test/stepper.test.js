@@ -9,6 +9,7 @@ import { stepVerbs } from '../src/step-verbs.js';
 import { Store } from '../src/store.js';
 import { makeTapes } from '../src/tape.js';
 import { render } from '../src/untrusted.js';
+import { desk } from './desk.js';
 import { CANARY, outside, unknownFields } from './hostile.js';
 import { Recording } from './write-recording.js';
 
@@ -133,4 +134,15 @@ test('a page that runs on without a stop is said to be running', async (t) => {
   await call('go_to_call', { id, api: 'Date.now', page: 1, call: 3 });
   assert.match((await call('step', { how: 'on', seconds: 1 })).note, /still running/);
   await assert.rejects(call('open_variable', { path: ['n'] }), /does not stand/);
+});
+
+test('an agent does not get a cookie from the list of calls', { todo: 'Secrets hidden in bodies and URLs' }, async (t) => {
+  const { store, call } = desk(t, { typed: true, mask: true });
+  const cookie = [{ api: 'Document.cookie', ...text(0, 'sid=a-secret-value') }];
+  const tape = makeTapes([{ url: 'https://shop.test/', worker: false, apis: new Map([['Document.cookie', cookie]]) }]);
+  const config = JSON.stringify({ tape: store.put(tape), exact: true });
+  const id = store.insert('instances', { label: 'x', url: 'https://shop.test/', started: '', config });
+  const told = await call('calls', { id, api: 'Document.cookie' });
+  assert.equal(told.total, 1);
+  assert.doesNotMatch(JSON.stringify(told), /a-secret-value/);
 });

@@ -51,7 +51,7 @@ test('notebook keeps findings with checked evidence across reopening', async t =
 
 test('masking hides credentials only when asked, and bad input is refused', async t => {
   const store = open(t); seed(store);
-  assert.match(JSON.stringify(await harness(store).call('request', { id: 1 })), /secreta/);
+  assert.match(JSON.stringify(await harness(store, { mask: false }).call('request', { id: 1 })), /secreta/);
   const m = harness(store, { mask: true });
   for (const out of [await m.call('request', { id: 1 }), await m.call('diff', { a: 's', all: true })]) assert.doesNotMatch(JSON.stringify(out), /secret[ab]/);
   await assert.rejects(m.call('capture', { url: 'file:///C:/Windows/win.ini' }), /Only http/);
