@@ -47,7 +47,7 @@ function track(app, line, { from, to }) {
         const { at, near } = timeOf(e);
         const [a, b] = [down?.at ?? at, at].sort((x, y) => x - y);
         if (b - a > near) app.pickTime(a, b);
-        else app.choose(found(e).id);
+        else app.event(found(e).id);
       },
     },
     node('svg', { viewBox: `0 0 ${WIDE} 16`, preserveAspectRatio: 'none', 'aria-hidden': 'true' }, ...paths),
