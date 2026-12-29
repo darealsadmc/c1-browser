@@ -426,3 +426,9 @@ body:not(.below) .arrange::before { transform: rotate(-90deg); }
 .swatch { width: 20px; height: 20px; border-radius: 4px; background: var(--mark); }
 .swatch[aria-pressed="true"] { outline: 2px solid var(--ink); outline-offset: 1px; }
 .mark-line { margin: 0 0 6px; padding-left: 8px; border-left: 3px solid var(--mark); overflow-wrap: anywhere; }
+
+/* How a value was made, beside the pointer */
+#provenance { position: fixed; z-index: 9; max-width: min(620px, 94vw); padding: 7px 10px; background: var(--card); border: 1px solid var(--rule); border-radius: 6px; box-shadow: 0 4px 16px rgb(0 0 0 / 0.18); font: var(--code); pointer-events: none; }
+#provenance ol { margin: 4px 0 0; padding: 4px 0 0; border-top: 1px solid var(--rule); list-style: none; }
+#provenance li:has(.num) { display: grid; grid-template-columns: 56px minmax(0, 1fr) minmax(0, max-content); gap: 10px; }
+#provenance .cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

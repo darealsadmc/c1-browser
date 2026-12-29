@@ -38,6 +38,11 @@ test('a step shows its instruction, what was held and what changed', { skip, tim
   await until('step 8', () => c1(rows('vm-state')), (r) => r.some((x) => /^registers\[2\] 7\b/.test(x))); // prettier-ignore
   assert.equal(await c1(`document.querySelector('.step').value`), '8');
 
+  // The pointer on a value shows how it was made: 7 is 4 + 3, and the 4 was made of constants as well.
+  await c1(`[...document.querySelectorAll('[data-slot]')].find((r) => /registers\\[2\\]/.test(r.innerText)).dispatchEvent(new PointerEvent('pointerover', { bubbles: true, clientX: 300, clientY: 300 }))`); // prettier-ignore
+  const made = await until('the card', () => c1(`document.getElementById('provenance').hidden ? '' : document.getElementById('provenance').innerText`), Boolean); // prettier-ignore
+  assert.match(made, /^registers\[2\][\s\S]*constant[\s\S]*@5[\s\S]*\+[\s\S]*7/);
+
   await c1(`[...document.querySelectorAll('[data-slot]')].find((r) => /registers\\[2\\]/.test(r.innerText)).click()`);
   const detail = await until('where it came from', () => c1(`document.getElementById('detail').innerText`), (s) => /Went into/.test(s)); // prettier-ignore
   assert.match(detail, /Value\s+7/);

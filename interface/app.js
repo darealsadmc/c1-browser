@@ -36,6 +36,7 @@ import { sourceBar, sourceMenu } from './source-bar.js';
 import { FilterPanel } from './filter-panel.js';
 import { RequestColumns } from './request-columns.js';
 import { Names } from './given-names.js';
+import { Provenance } from './provenance.js';
 import { Marks } from './marks.js';
 import { Tracer } from './tracer.js';
 import { Trail } from './trail.js';
@@ -324,6 +325,7 @@ const ask = question => new Promise(answer => {
 const layout = new Layout(localStorage);
 const tracer = new Tracer(() => new Worker(policy ? policy.createScriptURL('vm-worker.js') : 'vm-worker.js', { type: 'module' }), ms => later(ms));
 const course = new Course(tracer);
+const provenance = new Provenance((slot, n) => tracer.ask('origin', { slot, n }));
 let bytesTool = null;
 const names = new Names(ms => later(ms));
 const digests = new Digests(ask);
@@ -410,6 +412,7 @@ function read(files, recording) {
   surfaced.forget();
   backed.forget();
   tracer.forget({ files: files && [...files], recording });
+  provenance.forget();
   found.forget();
   compared.forget();
   runList = null;
@@ -1016,6 +1019,17 @@ $('view').onclick = e => {
   const row = e.target.closest('.row');
   if (row) openRow(row.dataset);
 };
+// How the value under the pointer was made: one the VM held, or one it gave to the browser.
+$('view').addEventListener('pointerover', e => {
+  const row = e.target.closest('.row');
+  const { slot, sent } = row?.dataset ?? {};
+  const given = sent && tracer.sent.data?.sent[sent];
+  const value = given ? given.step !== null && { slot: `argument${given.argument + 1}`, n: given.step } : slot && { slot, n: tracer.now.n };
+  if (value) provenance.point({ ...value, title: row.firstElementChild.textContent }, { x: e.clientX, y: e.clientY });
+  else provenance.hide();
+});
+$('view').addEventListener('pointerleave', () => provenance.hide());
+addEventListener('pointerdown', () => provenance.hide());
 // Scrolling does not bubble, so the panes are heard on the way down.
 $('view').addEventListener('scroll', () => fillGrids(), true);
 $('nav').onscroll = () => fillGrids($('nav'));
