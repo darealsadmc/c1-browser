@@ -7,6 +7,9 @@ const FIRST = { part: 'steps', n: 0, thread: 1, dispatcher: 1, choices: {}, agai
 const OF_PLACE = ['part', 'thread', 'dispatcher', 'n', 'role', 'opcode'];
 const ANSWERS = ['program', 'moment', 'course', 'cells', 'opcodes', 'sent'];
 
+/** The words over an error. Without a list of threads nobody got so far as to look for a program. */
+export const faultTitle = (threads) => (threads ? 'No program found' : 'The steps cannot be read');
+
 export class Tracer {
   now = { ...FIRST };
   threads = null; // [{ name, bytes }] once the recording was read

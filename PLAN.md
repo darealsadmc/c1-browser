@@ -433,7 +433,7 @@ Built on what exists: exact formulas of handlers, `what_if`, `probe_map`, `extra
 - [~] Arrow functions without braces in the code view | M3 | 2 | JavaScript | `(a) => a + 1` counts as a function for Ctrl+K, the function around a line and what an agent is shown of the code, with the same first and last letter as a parser gives (17,522 in 1,424 files). Missing: a fold of their own
 - [x] Opcodes in Ctrl+K | M4 | 1 | JavaScript | The palette finds an opcode of the open VM by its number, its given name and what it does, once the Opcodes part was opened
 - [~] The step of the VM in back and forward | M4 | 1 | JavaScript | Going back returns to the part, step, opcode and VM one jumped from; walking from step to step is no place of its own. The test in the browser has to pass first
-- [ ] A missing reading says why | M2 | 1 | JavaScript | A reading that was kept with `--keep` and cannot be read shows its error, and a recording without steps shows the exact command for that recording
+- [~] A missing reading says why | M2 | 1 | JavaScript | Steps that cannot be read are told apart from a script in which no program was found, each with its error. Missing: the exact command for a recording without steps. The command line counts sessions and scripts in its own store, and the page does not know those numbers
 - [x] What the page cannot read says so | M2 | 1 | JavaScript | A worker that ended or never answers stands in the page with its reason, instead of "Loading recording" for ever
 
 ## Proof

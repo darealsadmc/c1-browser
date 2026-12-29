@@ -6,6 +6,7 @@ import { bytes, count, el, plural } from './format.js';
 import { barred, grid } from './grid.js';
 import { marked } from './known-names.js';
 import { nameForm } from './name-form.js';
+import { faultTitle } from './tracer.js';
 import { viewBar } from './views.js';
 
 const PARTS = {
@@ -54,7 +55,7 @@ function empty(tracer) {
   const say = (title, ...more) => el('div', { class: 'empty' }, el('h2', {}, title), ...more);
   if (error === 'Stopped')
     return say(error, el('button', { type: 'button', class: 'plain', onclick: () => tracer.again() }, 'Read again'));
-  if (error) return say(STATES.none[0], el('p', {}, error), threads?.length > 1 && threadPick(tracer));
+  if (error) return say(faultTitle(threads), el('p', {}, error), threads?.length > 1 && threadPick(tracer));
   if (threads && !threads.length)
     return say(
       'No steps of V8 in this recording',
@@ -247,7 +248,7 @@ function sent(app, tracer) {
   }); // prettier-ignore
 }
 
-/** The opcodes of the open VM for Ctrl+K, with the names somebody gave them. Only what was read for the view already. */
+/** The opcodes of the open VM for Ctrl+K, with the names somebody gave them. Only what the view has read already. */
 export function opcodesByName(app, tracer) {
   const nameOf = ({ opcode }) => tracer.meta?.interpreter && app.names.of(tracer.handler(opcode));
   return (tracer.opcodes.data?.rows ?? []).map((r) => ({

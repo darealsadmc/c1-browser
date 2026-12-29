@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { pageModule } from './page-files.js';
 
-const { Tracer } = await pageModule('tracer.js');
+const { Tracer, faultTitle } = await pageModule('tracer.js');
 
 function tracerWith(steps) {
   const places = [];
@@ -39,4 +39,17 @@ test('coming back keeps what a person said about this VM, and drops it for anoth
   tracer.stand({ ...places[0], dispatcher: 2 });
   assert.deepEqual([tracer.now.dispatcher, tracer.now.choices], [2, {}]);
   assert.equal(places.length, 2, 'going back is no step itself');
+});
+
+test('steps that cannot be read are not called a script without a program', async () => {
+  const worker = { postMessage: ({ to, ask }) => to && queueMicrotask(() => worker.onmessage({ data: { to, answer: ask === 'threads' ? answer : { error: 'no place was found' } } })) }; // prettier-ignore
+  let answer = { error: 'part 2 is missing' };
+  const read = async () => {
+    const tracer = new Tracer(() => worker, () => {}); // prettier-ignore
+    await tracer.want(800);
+    return [tracer.error, faultTitle(tracer.threads)];
+  };
+  assert.deepEqual(await read(), ['part 2 is missing', 'The steps cannot be read']);
+  answer = [{ name: '1:1', bytes: 5 }];
+  assert.deepEqual(await read(), ['no place was found', 'No program found']);
 });
