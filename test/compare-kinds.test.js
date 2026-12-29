@@ -27,6 +27,33 @@ for (const [name, one, other] of [
     assert.equal(reads.other_values.total, 1);
   });
 
+const apart = async (t, ...answers) => {
+  const { call, file } = desk(t);
+  const [a, b] = answers.map(([value, kind], n) => {
+    const site = new Site();
+    const at = site.script('https://cdn.example/a.js', 'function look(){return 1}');
+    return file(`${n}.c1rec`, site.read(at(1), 'HTMLCanvasElement', 'toDataURL', value, { kind }).end());
+  });
+  return (await call('compare', { a, b })).reads.other_values;
+};
+test('0 and -0 are two answers', async (t) => {
+  const { total, items } = await apart(t, [0, undefined], [-0, undefined]);
+  assert.equal(total, 1);
+  assert.deepEqual(items[0].data.values, ['0', '-0']);
+});
+for (const [length, name] of [
+  [50, 'short'],
+  [5000, 'long'],
+])
+  // prettier-ignore
+  test(`two answers of which the same ${name} first part was kept are apart by their length`, async (t) => {
+    const cut = (whole) => ['x'.repeat(length), `string, first part of ${whole} characters`];
+    const { total, items } = await apart(t, cut(90_000), cut(90_001));
+    assert.equal(total, 1);
+    assert.match(items[0].data.values.join(), /90000 .*90001 /);
+    assert.equal((await apart(t, cut(90_000), cut(90_000))).total, 0);
+  });
+
 test('the same kind twice, and the same text or number, are one answer', async (t) => {
   const { call, file } = desk(t);
   for (const [value, kind] of [CONTEXT, [NONE, 'null'], [0, 'boolean'], [1, undefined], ['1', 'string']]) {

@@ -22,7 +22,7 @@ const placeOf = (url) => {
 };
 
 // getParameter(1) and getParameter(2) are two questions, so each has values of its own.
-function note(reading, item, whole, event) {
+function note(reading, item, whole, kind = '', event) {
   if (!whole) {
     reading.isLost = true; // Without it nobody knows whether the end of a long value is another one
     return;
@@ -36,7 +36,13 @@ function note(reading, item, whole, event) {
   const { values } = add(reading.answers, asked, () => ({ values: new Map(), args: item.args, event }));
   if (item.value === undefined || values.size > FEW) return;
   // An object, null and an error are all written with empty bytes, and false as 0. What the event shows has the kind.
-  values.set(`${item.value} ${value}`, { whole: String(value), shown: String(item.value) });
+  // It does not have the sign of -0, nor how long a value was that the recording holds only the first part of.
+  const more = Object.is(value, -0) ? 'negative' : /first part of/.test(kind) ? kind : '';
+  values.set(`${item.value} ${value} ${more}`, {
+    whole: String(value),
+    shown: more === 'negative' ? '-0' : String(item.value),
+    kind,
+  });
 }
 
 function sideOf(opened, page) {
@@ -54,7 +60,7 @@ function sideOf(opened, page) {
         event: opened.eventOf(i),
       }));
       r.count += callsOf(i);
-      note(r, i, wholeOf(opened.session, i), () => opened.eventOf(i));
+      note(r, i, wholeOf(opened.session, i), opened.session.raws.get(i.id)?.kind, () => opened.eventOf(i));
     } else if (i.kind === 'send') {
       const r = add(requests, `${i.method ?? 'GET'} ${placeOf(i.url)}`, () => ({
         count: 0,
@@ -113,6 +119,7 @@ function sayApart(a, b) {
   if (x !== y) return [x, y];
   let at = 0;
   while (at < a.whole.length && a.whole[at] === b.whole[at]) at++;
+  if (at === a.whole.length && at === b.whole.length) return [a, b].map(({ kind }) => kind || 'whole');
   return [a, b].map(({ whole }) => `from letter ${at + 1}: ${short(whole.slice(at))}`);
 }
 
