@@ -288,7 +288,8 @@ function arrive() {
   const now = stateNow();
   const { id, at } = now.at ?? {};
   const spotted = id !== undefined && code.view.doc.places.placeOf(at);
-  const said = shown?.name ?? (spotted ? `${codeName(app.sources?.find(s => s.id === id) ?? code.view.doc)[0]}:${spotted.line}:${spotted.column}` : tab);
+  const script = tab === 'Code' && app.sources?.find(s => s.id === code.view.doc?.id);
+  const said = shown?.name ?? (!spotted && script ? codeName(script)[0] : spotted ? `${codeName(app.sources?.find(s => s.id === id) ?? code.view.doc)[0]}:${spotted.line}:${spotted.column}` : tab);
   tabs.trail.go({ ...now, key: JSON.stringify([tab, page, query, shown?.name, id, at]), said });
   drawTurns();
 }
@@ -747,6 +748,7 @@ function show(...nodes) {
 }
 const message = (title, text, ...more) => el('div', { class: 'empty', 'data-key': 'empty' }, el('h2', {}, title), el('p', {}, text), ...more);
 
+let carded = ''; // The view and step at the last drawing
 function draw() {
   clearTimeout(due);
   due = 0;
@@ -760,6 +762,10 @@ function draw() {
   markView($('tabs'), app.state.tab);
   $('tabs').classList.toggle('folded', layout.isOpen('folded'));
   drawView();
+  // The card belongs to a value of the step that was in sight.
+  const place = `${app.state.tab} ${tracer.now?.part} ${tracer.now?.n}`;
+  if (place !== carded) provenance.hide();
+  carded = place;
   findChosen();
   cost = performance.now() - began;
   followAgent();
@@ -1164,6 +1170,7 @@ $('view').addEventListener('pointerover', e => {
 });
 $('view').addEventListener('pointerleave', () => provenance.hide());
 addEventListener('pointerdown', () => provenance.hide());
+addEventListener('resize', () => provenance.hide());
 // Scrolling does not bubble, so the panes are heard on the way down.
 $('view').addEventListener('scroll', () => fillGrids(), true);
 $('nav').onscroll = () => fillGrids($('nav'));

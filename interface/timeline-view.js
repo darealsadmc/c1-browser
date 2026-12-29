@@ -1,7 +1,7 @@
 // Everything a page did on one clock, a line for each script, host, kind or thread.
 import { hideTip, showTip } from './charts.js';
 import { callsIn } from './counts.js';
-import { count, el, millis, say, since } from './format.js';
+import { count, el, millis, plural, say, since } from './format.js';
 import { grid } from './grid.js';
 import { clockMarks, eventAt, lengthOf, linesOf, pathsOf, WAYS, WIDE } from './lines.js';
 import { viewBar } from './views.js';
@@ -69,13 +69,13 @@ export function timeline(app, items, time) {
   const chosen = app.state.chosen;
   const holds = (line) => typeof chosen === 'number' && line.items.some((i) => i.id === chosen);
   return el('div', { class: 'whole' },
-    viewBar(app, 'timeline', choices, `${count(lines.length)} lines  ${count(items.length)} events`),
+    viewBar(app, 'timeline', choices, `${plural(lines.length, 'line')}  ${plural(items.length, 'event')}`),
     grid(app, 'timeline', {
       rows: lines, empty: 'No events',
       attributes: ({ to, ...line }) => ({ 'data-script': to?.script, 'data-query': to?.query, chosen: holds(line) }),
       columns: [
-        { key: 'name', title: WAYS[way].title, width: app.room < 500 ? '110px' : '220px', value: (r) => r.name },
-        { key: 'calls', title: 'Events', about: 'Recorded events', width: '56px', num: true, from: 500, value: (r) => r.items.length, text: (r) => count(r.items.length) },
+        { key: 'name', title: WAYS[way].title, width: app.room < 500 ? '150px' : '220px', value: (r) => r.name, apart: (r) => r.name },
+        { key: 'calls', title: 'Events', about: 'Recorded events', width: app.room < 500 ? '40px' : '56px', num: true, value: (r) => r.items.length, text: (r) => count(r.items.length) },
         { key: 'n', title: 'Calls ≥', about: 'With the repeats that were only counted', width: '62px', num: true, soft: true, from: 900, value: (r) => callsIn(r.items), text: (r) => count(callsIn(r.items)) },
         { key: 't', title: 'First t', width: '70px', num: true, soft: true, from: 700, value: (r) => r.items[0].at, text: (r) => since(r.items[0].at, app.start) },
         { key: 'track', title: 'Time', head: () => clock(app, time), width: 'minmax(0, 1fr)', value: (r) => r.items[0].at, text: () => '', cell: (r) => track(app, r, time) },

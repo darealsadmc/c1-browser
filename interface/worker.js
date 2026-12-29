@@ -197,7 +197,7 @@ const answers = {
   },
   // Everything the engine compiled for a page, without the texts. Brave's own scripts are not the site's.
   // `families` also says which of them are the same code compiled again.
-  scripts: ({ page, families }) => session.scripts.filter(s => !s.world && !s.veiled && (!page || s.page === page)).map(s => ({ id: s.id, url: s.url, kind: s.failed ? 'failed' : s.kind, size: s.source?.length, at: s.at, maker: s.maker, line: s.line, column: s.column, inline: s.inline, party: partyOf(s.url, session.pages.get(page)?.url), ...(families && variants.of(s)) })),
+  scripts: ({ page, families }) => session.scripts.filter(s => !s.world && !s.veiled && (!page || s.page === page)).map(s => ({ id: s.id, url: s.url, kind: s.failed ? 'failed' : s.kind, size: s.source?.length, at: s.at, maker: s.maker, line: s.line, column: s.column, inline: s.inline, party: partyOf(s.url, session.pages.get(page ?? s.page)?.url), ...(families && variants.of(s)) })),
   // What changes between scripts of one family, each with another text.
   differences({ ids }) {
     const texts = ids.map(id => session.scripts[id].source);

@@ -117,6 +117,8 @@ export function menuCloses() {
   addEventListener('pointerdown', (e) => {
     if (!box.contains(e.target)) box.hidden = true;
   });
+  // It stands where the pointer was, which is another place now.
+  addEventListener('resize', () => (box.hidden = true));
   addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || box.hidden) return;
     box.hidden = true;
