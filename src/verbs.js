@@ -289,7 +289,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
     ...deobfuscateVerbs(store, { str, int, flag, hidden, alone, resolve: sessions.resolve }),
     ...versionVerbs(store, { str, int, hidden, resolve: sessions.resolve }),
     ...wasmVerbs(store, { str, int, resolve: sessions.resolve }),
-    ...ghidraVerbs(store, { str, int, sessions }),
+    ...ghidraVerbs(store, { str, int, sessions, held }),
   };
   const secrets = new Secrets();
   // The files the open browser writes. Without one, or when the person has turned agents off, there are none.

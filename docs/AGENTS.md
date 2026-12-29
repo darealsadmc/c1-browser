@@ -60,8 +60,14 @@ when a row that may be shown has them. A verb that forgets to ask can therefore 
 their reason in `test/one-decision.test.js`.
 Each process writes for itself, so the record of a page can stand behind those of a frame in it, in real recordings by up to 68 ms.
 `src/ahead.js` therefore reads 250 ms further than what is decided. In the open browser an event is told that much later, or when
-the newest record is a second old and the file stands still. A frame whose page is still an empty document is of an unknown site. Events of a shown page that are
-left out because its tab was at a hidden site when they were understood are counted under `gaps`.
+the newest record is a second old and the file stands still. A frame whose page is still an empty document is of an unknown site. Events and
+scripts of a shown page that are left out because its tab was at a hidden site when they were understood are counted under `gaps`.
+
+A request without a known page is of nobody that can be named, so it is left out too while any site is hidden, with its cookies and the
+addresses it was sent on to (`src/unasked.js`). `gaps` says how many: in one real recording 28 of 342, most of them images. The page is known by the page's own record of the request, or
+by the document it brought; when that record is read later, the request is there from then on, and `news` tells it then. Its referer and its own
+address never show it. In saved rows its place holds `no asker`. That does not count for the session as a whole, because a hidden site that did
+something is in it with its own address, from its document. So a replay may use such requests, and `bundle` leaves them out and says how many.
 
 - `overview`, `events`, `why`, `value`, `source`, `scripts` and `sensors` answer a session with a hidden site from its recording.
 - `show`, `request` and `page` by its number, `diff` and everything that replays it are refused (`src/held-back.js`).

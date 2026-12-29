@@ -11,6 +11,7 @@ import path from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { knownBuild } from './build.js';
 import { isProgram } from './kept-program.js';
+import { leaveOut } from './leave-out.js';
 import { tapeOf } from './replay.js';
 import { notKept, readTapes } from './tape.js';
 
@@ -24,9 +25,13 @@ const LINE_END = 10;
 const digestOf = (bytes) => createHash('sha256').update(bytes).digest('hex');
 export const isBundle = (file) => path.extname(String(file)).toLowerCase() === ENDING;
 
-/** `files` are the parts of a recording, `programs` from kept-program.js, `build` from build.js. Gives { size, parts }. */
-export function writeBundle(files, to, { url = '', programs = [], build = {} } = {}) {
-  const parts = files.map((file) => fs.readFileSync(file));
+/**
+ * `files` are the parts of a recording, `programs` from kept-program.js, `build` from build.js, `without`
+ * from Session.unasked. Gives { size, parts }.
+ */
+export function writeBundle(files, to, { url = '', programs = [], build = {}, without } = {}) {
+  const whole = files.map((file) => fs.readFileSync(file));
+  const parts = without ? leaveOut(whole, without) : whole;
   const decoded = programs.length ? Buffer.from(JSON.stringify(programs)) : undefined;
   const total = parts.reduce((n, p) => n + p.length, decoded?.length ?? 0);
   if (total + LONGEST_HEAD > LARGEST)

@@ -9,6 +9,10 @@ import { partsIn } from './opened.js';
 import { fromPage } from './untrusted.js';
 
 const NEWEST = 20;
+const leftIn = ({ session: { unasked } }) =>
+  unasked.requests
+    ? { left_out: unasked.requests, left_out_are: 'requests of which no record says which page asked' }
+    : {};
 
 // The open browser goes on writing into its file, and a session is saved as a link to it.
 function still(files) {
@@ -44,7 +48,7 @@ export function libraryVerbs(store, { str, int, open, held, summary, sessions, t
   };
   // What a replay has and lacks, the addresses in it marked as the page's.
   const replayable = (from, id) => {
-    const { kept, missing } = completeness(from, id);
+    const { kept, missing } = held.askIn(from, () => completeness(from, id));
     return {
       kept: kept.map(({ page, ...n }) => ({ ...n, data: fromPage('page', { url: page }) })),
       missing: missing.map(({ what, total, items }) => ({
@@ -98,9 +102,14 @@ export function libraryVerbs(store, { str, int, open, held, summary, sessions, t
             .replace('T', '-');
           const file = path.join(folder, `c1-${time}${ENDING}`);
           const programs = script === undefined ? [] : [await decoded(`${recording}:${script}`)];
-          const { size } = writeBundle(copies, file, { url: from.instance(id).url, programs, build: opened.build });
+          const { size } = writeBundle(copies, file, {
+            url: from.instance(id).url,
+            programs,
+            build: opened.build,
+            without: opened.session.unasked,
+          });
           const told = programs.length && { programs: programs.map((p) => ({ script, instructions: lengthOf(p) })) };
-          return { file, size, ...told, ...replayable(from, id) };
+          return { file, size, ...leftIn(opened), ...told, ...replayable(from, id) };
         } finally {
           remove();
         }
