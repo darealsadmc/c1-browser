@@ -60,9 +60,14 @@ export class Unpacker {
     return this.take(1)[0];
   }
   varint() {
+    // Not with byte(): a trace has millions of these, and most are one byte long.
+    const first = this.#bytes[this.#at];
+    if (first < 128) {
+      this.#at++;
+      return first;
+    }
     let value = 0;
     for (let unit = 1; unit < 2 ** 63; unit *= 128) {
-      // Not with byte(): a trace has millions of these.
       const b = this.#bytes[this.#at++];
       if (b === undefined) throw new Error('packed answers end too early');
       value += (b & 127) * unit;

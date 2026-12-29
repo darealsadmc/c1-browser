@@ -30,6 +30,7 @@ export const OTHER = Symbol('not a value that is kept');
 export const isSame = (mine, v) =>
   Object.is(mine, v) ||
   (typeof mine === 'string' && v instanceof Ref && v.length === mine.length && mine.startsWith(v.about));
+const SMALL = 2 ** 31; // Below that, numbers can be parted by their bits
 const MOST_CELLS = 50_000; // Places that are known before the old ones are looked through
 const MOST_PASSED = 50; // Entries of a list that apply() passes on
 const PURE =
@@ -207,6 +208,8 @@ const is = (op, a, v) => ({ op, args: [a, constant(v)], v: a.v === v || (op === 
 
 // What the name of a bytecode says, worked out once: a trace runs the same few bytecodes millions of times.
 const ROW = Symbol('the registers it passes');
+const LIST = Symbol('bytecodes by offset');
+const HEAD = Symbol('a loop begins here');
 const DOES = Symbol('what a bytecode does'); // A symbol, because src/same-code.js compares instructions as JSON
 const doings = new Map();
 function doingOf(name) {
@@ -241,7 +244,14 @@ export function codesOf(records) {
         { offset, name, operands, next: code[n + 1]?.[0] ?? length, [DOES]: doingOf(name) },
       ]),
     );
+    const heads = new Set(code.filter(([, name]) => name === 'JumpLoop').map((i) => i.at(-1)));
+    const list = [];
+    for (const i of at.values()) {
+      list[i.offset] = i;
+      i[HEAD] = heads.has(i.offset);
+    }
     codes.set(f.object, {
+      [LIST]: list,
       number: f.object,
       script: f.script,
       start: f.function,
@@ -249,13 +259,36 @@ export function codesOf(records) {
       name: f.name,
       params,
       at,
-      heads: new Set(code.filter(([, name]) => name === 'JumpLoop').map((i) => i.at(-1))),
+      heads,
       constants: constants.map((c) => (c && typeof c === 'object' && 'number' in c ? Number(c.number) : c)),
     });
   }
   return codes;
 }
-export const stepsOf = (records) => Buffer.concat(records.filter((r) => r.kind === 'Steps').map((r) => r.fields.value));
+/**
+ * All steps in one piece. The records then are views of that piece, so a trace of 200 MB is in memory once, however
+ * often this is asked.
+ */
+export function stepsOf(records) {
+  const all = records.filter((r) => r.kind === 'Steps').map((r) => r.fields);
+  if (!all.length) return Buffer.alloc(0);
+  const [{ value: first }] = all;
+  let end = first.byteOffset;
+  const isOne = all.every(({ value: { buffer, byteOffset, length } }) => {
+    const isNext = buffer === first.buffer && byteOffset === end;
+    end += length;
+    return isNext;
+  });
+  if (isOne) return Buffer.from(first.buffer, first.byteOffset, end - first.byteOffset);
+  const whole = Buffer.concat(all.map(({ value }) => value));
+  let at = 0;
+  for (const fields of all) {
+    const { length } = fields.value;
+    fields.value = whole.subarray(at, at + length);
+    at += length;
+  }
+  return whole;
+}
 
 export const isPureName = (name) => PURE.test(name) && !/^(apply|call)$/.test(name);
 const isPure = (v) => v instanceof Ref && v.what === 'native' && isPureName(v.about);
@@ -292,6 +325,13 @@ export const isCode = (v) => v instanceof Ref && /^(function|native|bound)$/.tes
 //   enter(frame, caller, passed), leave(frame, caller)
 //   everyRead                                 set for one node for each way to a place, not only for each place
 //   glanced(frame, range)                    a function that enter() gave a `text`, its result, was passed over
+// Objects or texts by the numbers that V8 gave them one after another. `isKept`: the first one with a number stays.
+const numbered = (list = [], isKept = false) => ({
+  get: (id) => list[id],
+  set(id, v) {
+    if (!isKept || list[id] === undefined) list[id] = v;
+  },
+});
 export class Shadow {
   steps = 0;
   skipped = 0; // Those of functions that were left out
@@ -301,8 +341,8 @@ export class Shadow {
   #codes;
   #eyes;
   #frames = [];
-  #objects = new Map();
-  #texts = new Map();
+  #objects = numbered();
+  #texts = numbered();
   #words = new Map();
   #long; // Texts of the script, for those that the steps have only the beginning of
   #cells = new Map(); // Place -> { node, epoch }, without `node` when it is only known what was there: { v, epoch }
@@ -330,6 +370,8 @@ export class Shadow {
   definitions = []; // Where the recording describes objects and texts, which must not be left out
   defined = []; // The same positions, as they were met
   position = 0; // Where the record that is read now begins
+  next = 0; // Where run() goes on, if it stopped before the end
+  #gone = 0; // Functions that end in the next record and were left out
   lists = new Set(); // Arrays of constants, by number
   // For VMs: all ways to read a letter of a text become one, since a program can be kept in one, and every read says
   // how its own address was found.
@@ -404,12 +446,16 @@ export class Shadow {
   }
 
   // Begins in the middle of a recording, with what StepCheck.stateAt() gives. What was calculated before counts as
-  // already there, as after cut(). Then call run() with its position.
+  // already there, as after cut(), and what was known of another part is forgotten. Then call run() with its
+  // position.
   begin({ frames, suspended, ghosts, lengths, objects, texts }) {
+    this.#cells.clear();
+    this.#suspended.clear();
+    this.#aside = [];
+    this.#gone = 0;
     // Shared with the check, which has read everything already.
-    const shared = (list) => ({ get: (id) => list[id], set: (id, v) => (list[id] ??= v) });
-    this.#objects = shared(objects);
-    this.#texts = shared(texts);
+    this.#objects = numbered(objects, true);
+    this.#texts = numbered(texts, true);
     this.#lengths = new Map(lengths);
     this.#ghosts = ghosts;
     this.#epoch = ++this.#epochs;
@@ -433,22 +479,28 @@ export class Shadow {
   run(bytes, until = Infinity, from = 0) {
     const in_ = new Unpacker(bytes);
     in_.goTo(from);
-    let gone = 0; // Functions that end in this record and were left out
+    let gone = from === this.next ? this.#gone : 0;
     while (!in_.done && this.steps - this.skipped < until) {
       this.position = in_.at;
       const head = in_.varint();
-      const rest = Math.floor(head / 4) - (head % 4 === 1 || head % 4 === 2 ? gone : 0);
-      const skipped = head % 4 === 1 ? this.calls.get(this.position) : undefined;
-      if (head % 4 !== 3) gone = 0;
+      const kind = head & 3;
+      const rest = (head < SMALL ? head >> 2 : Math.floor(head / 4)) - (kind === 1 || kind === 2 ? gone : 0);
+      if (kind === 0) {
+        gone = 0;
+        this.#step(in_, number(rest < SMALL ? rest >> 1 : Math.floor(rest / 2)), rest % 2 === 1);
+        continue;
+      }
+      const skipped = kind === 1 ? this.calls.get(this.position) : undefined;
+      if (kind !== 3) gone = 0;
       if (skipped) {
         if (rest) this.#leave(rest);
         this.#endFinished();
         this.#skip(in_, skipped);
         gone = skipped.gone;
-      } else if (head % 4 === 3) {
+      } else if (kind === 3) {
         this.defined.push(this.position);
         this.#define(in_);
-      } else if (head % 4 === 1) {
+      } else if (kind === 1) {
         const { text, code } = this.#enter(in_, rest);
         if (text === undefined) continue;
         const frame = this.#frames.pop();
@@ -457,12 +509,10 @@ export class Shadow {
         this.#skip(in_, { ...range, steps: 0 });
         gone = range.gone;
         this.#eyes.glanced(frame, range);
-      } else {
-        if (head % 4 === 2) {
-          if (rest) this.#leave(rest);
-        } else this.#step(in_, number(Math.floor(rest / 2)), rest % 2 === 1);
-      }
+      } else if (rest) this.#leave(rest);
     }
+    this.next = in_.at;
+    this.#gone = gone;
     return this;
   }
 
@@ -737,14 +787,14 @@ export class Shadow {
     const v = hasValue ? this.#value(in_) : undefined;
     const offset = f.next + moved;
     this.#finish(f, hasValue, v, offset);
-    const i = f.code.at.get(offset);
+    const i = f.code[LIST][offset];
     if (!i) throw new Error(`No bytecode at ${offset} of ${f.code.name || 'a function'}: the trace cannot be read`);
     this.steps++;
     spend();
     f.last = i;
     f.next = i.next;
     this.#eyes.at?.(this.steps, f, i);
-    if (f.code.heads.has(offset)) this.#eyes.head?.(f, offset);
+    if (i[HEAD]) this.#eyes.head?.(f, offset);
     this.#execute(f, i, i[DOES].hasContext ? in_.varint() : 0);
   }
   // What the last bytecode of this function gave is known now.
@@ -780,7 +830,7 @@ export class Shadow {
   // Gives the register that it stored into.
   #between(f, offset) {
     if (offset === f.next || f.last?.[DOES].moves) return null;
-    const i = f.code.at.get(f.next);
+    const i = f.code[LIST][f.next];
     return i && i.next === offset ? i[DOES].star : null;
   }
   // The function goes on somewhere else, and no jump took it there.

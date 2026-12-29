@@ -56,7 +56,7 @@ test('the first number of a program does not count, although nobody knows then t
   incoming.enter({ id: 1 }, undefined, [undefined, constant(code), constant(state)], true);
   const [c, s] = [argument(1, 0, code), argument(1, 1, state)];
   const first = entry(c, 0, 7);
-  incoming.put('1.r0', first);
+  incoming.put({ id: 1 }, 'r0', first);
   put(incoming, state, 0, first);
   const held = [{ op: 'reg', args: [], frame: 1, name: 'r0', v: 7 }, entry(s, 0, 7), { op: '+', args: [first, constant(1)], v: 8 }]; // prettier-ignore
   assert.deepEqual(held.map((node) => incoming.has(node)), [true, true, true]); // prettier-ignore
