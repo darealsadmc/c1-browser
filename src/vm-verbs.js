@@ -204,9 +204,11 @@ const verbs = {
   },
   sent(vm, { after = 0, limit = 40 }) {
     const { sent, view } = vm;
-    const { shown, more } = pageOf(sent, { after, limit });
+    const { handed, ended } = sent;
+    const { shown, more } = pageOf(handed, { after, limit });
     return {
-      total: sent.length,
+      total: handed.length,
+      ...(ended && { notes: [ended] }),
       sent: shown.map((h) => ({
         went_to: h.to,
         argument: h.argument + 1,

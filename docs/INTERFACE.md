@@ -60,7 +60,13 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 - A recording without CPU samples says `CPU not sampled` and is sorted by API calls. It never shows a column of zeros.
 - Code has one name in every view (`codeName` in `src/names.js`): file, line and column; `(inline):1:8336` for a script inside a page;
   `VM3` with its maker, `eval by make pack.js:1:1`, for one made at run time.
-- A body that parses as JSON or as form fields is `Not encoded`. Values in it that nothing here can open are listed as opaque.
+- A body is `Not encoded` only when every field was shown to be readable (`src/proven-text.js`): by words, whose pairs of letters are far
+  above chance, or by a form such as a number, a date or a language. A stretch that no words explain looks packed from the length on at
+  which 99 of 100 random texts are noticed: 40 letters of one case, 72 for hex, 112 for base32 to base64, 120 for letters of both cases,
+  144 with many signs. Below that it is `too short to tell`, with its length. Hex as long as a digest is said to be that, since it can also
+  be a token. `node test/proven-measure.js` measures it again: at most about 1% of random texts pass as readable at any length. A plain
+  decimal number counts as readable, and so does anything of up to 3 signs. Agents get every short value with its length. The page only says
+  `Too short to tell` when nothing else is in the body, otherwise `Written as JSON`.
 - Below 900 px the host stands before the path in one column. Below 800 px the copies of a table are in its `Columns` menu.
 - A request (`interface/request-view.js`) shows what was sent beside what came back, below the list or beside it, one button to change.
   Values, Caller, Time and General are the third group and open beside the two. Below 760 px of room the halves stand above each other.
@@ -156,9 +162,11 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   up everywhere, such as `8` or `true`, only count when the field has the name of what was read. The page's own address never counts.
   Arguments, results and memory of WASM calls are searched too (`src/wasm-fields.js`). The recorder keeps 256 bytes of memory at a guessed
   place, so a longer value is matched by "its beginning", which is never more than probable.
-- **Encoded by.** From the request back to the call that first put the payload together: `JSON.stringify`, `TextEncoder`, `encrypt`,
-  `btoa`, `CompressionStream`. Each step must have been given what the one before it made. Otherwise the page calls them candidates, or
-  says that the encoder is unknown. A site that packs with code of its own is only found by what ran longest just before.
+- **Encoded by** (`src/packers.js`). From each field of the request back to the calls that put it together: `JSON.stringify`, `TextEncoder`,
+  `encrypt`, `btoa`, `CompressionStream`. What a call made must be the field, or stand in it, or in what a later step was given. It is sure
+  only when every byte is covered. Stretches nobody was seen making are listed with their place, such as a start value of 12 bytes in front
+  of encrypted ones, or with the call of `getRandomValues` that gave them. Otherwise the page calls them candidates, or says that the
+  encoder is unknown. A site that packs with code of its own is only found by what ran longest just before.
 - **Diff to previous visit** (`src/visits.js`). New, changed and missing scripts, hosts, readings and cookies of the same page.
   This needs a memory, so it stays after the browser closes: names and script digests of at most 200 pages, never values. "Clear visit
   history" removes it.

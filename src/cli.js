@@ -57,6 +57,8 @@ const HELP = `c1 - web reverse-engineering harness
   page <id> [page]         the text of a page as a person sees it, and apart from it what is hidden
   ls                       list captures and watched sessions
   sensors <id>             which mouse, touch, key and motion data the pages sample
+  identity <recording> [--page 1]
+                           what pages and servers were told about the computer, and which of it cannot all be true
   browser                  the C1 browser that is open now: is it recording, which pages, what failed
   news [recording] [--since <event>]    what is new, by default in the open browser
   follow <recording> [event] [--page 1] [--against <recording>]
@@ -107,6 +109,12 @@ const HELP = `c1 - web reverse-engineering harness
                            which readings are in each part of what a script handed to the browser
   try <id:script> [file]   replay with other code in the place of one script, by default the deobfuscated one, and compare
                            what the page sends with the recording
+  payload <recording> [event] [field] [--script N]
+                           each field of a request, also inside base64: its readings, who read them and who put it there
+  rebuild <recording> [event] [field] [--script N]
+                           calculates a request again from its recorded readings and compares every byte: calculated,
+                           constant, taken over from the trace or unclear, field by field. A check of this recording:
+                           it takes no other values, sends nothing and gives the comparison, not a body
   extract <recording> [event] [field] [--show code|file|steps] [--step N] [--message N] [--script N] [--out F]
                            the code that made a request or one field of it, as a small script that ran and gave the same
   prove <A> <B> [--kinds 'x=u32, r[3]=u8'] [--solver] [--seconds 10]
@@ -196,6 +204,7 @@ try {
   if (verb === 'scripts') await say('scripts', { ...session, kind: rest[1] });
   if (verb === 'page') await say('page', { id: Number(rest[0]), page: rest[1] === undefined ? undefined : Number(rest[1]) });
   if (verb === 'sensors') await say('sensors', session);
+  if (verb === 'identity') await say('identity', { recording: rest[0], page: numbered(o.page), limit: numbered(o.limit) });
   if (verb === 'calls') await say('calls', { id: Number(rest[0]), api: rest[1], limit: numbered(o.limit) });
   if (verb === 'what-if') await say('what_if', { id: Number(rest[0]), api: rest[1], value: rest[2], call: numbered(rest[3]) });
   if (verb === 'trace') {
@@ -213,6 +222,8 @@ try {
     const input = verb === 'prove' ? { first: rest[0], second: rest[1] } : { formula: rest[0] };
     await say(verb, { ...input, kinds: o.kinds, solver: o.solver, seconds: numbered(o.seconds) });
   }
+  if (verb === 'payload') await say('payload', { recording: rest[0], event: numbered(rest[1]), field: rest[2], script: numbered(o.script), limit: numbered(o.limit) });
+  if (verb === 'rebuild') await say('rebuild', { recording: rest[0], event: numbered(rest[1]), field: rest[2], script: numbered(o.script), limit: numbered(o.limit) });
   if (verb === 'extract') {
     const input = { recording: rest[0], event: numbered(rest[1]), field: rest[2], script: numbered(o.script), message: numbered(o.message), show: o.show ?? (o.out ? 'file' : undefined), step: o.step, limit: o.out ? 100000 : numbered(o.limit) };
     if (o.out) {
