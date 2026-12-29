@@ -70,7 +70,9 @@ test('what a browser does not keep stays where it was typed, with the reason', {
   const file = `${folderOf(t)}/a.c1rec`;
   fs.writeFileSync(file, site.end());
   let isOld = true;
-  const url = await serveChanged(t, file, (name) => (name.startsWith('names') && (isOld || name !== 'names/new') ? null : undefined)); // prettier-ignore
+  // The questions `names`, `names/new` and `names/<a line>`. names.js is a file of the page and stays.
+  const isQuestion = (name) => /^names(\/|$)/.test(name);
+  const url = await serveChanged(t, file, (name) => (isQuestion(name) && (isOld || name !== 'names/new') ? null : undefined)); // prettier-ignore
   const browser = await start(t, { args: ['--window-size=1400,900'] });
   const c1 = await browser.open(`${url}#Code`);
   const menu = () => c1(`document.getElementById('menu').hidden ? null : { said: document.querySelector('#menu .bad').innerText, typed: [...document.querySelectorAll('#menu .name, #menu textarea')].map((i) => i.value), color: document.querySelector('#menu [data-mark][aria-pressed=true]')?.dataset.mark }`); // prettier-ignore
