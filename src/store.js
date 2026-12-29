@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -38,6 +38,21 @@ function patiently(run) {
       if (e.errcode !== LOCKED || !tries) throw e;
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
     }
+  }
+}
+
+const sizeOf = (file) => fs.statSync(file, { throwIfNoEntry: false })?.size;
+// A file with the name is always complete: when the disk is full, only one with another name is cut.
+function writeWhole(file, bytes) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const draft = `${file}.${randomUUID()}`;
+  try {
+    fs.writeFileSync(draft, bytes);
+    fs.renameSync(draft, file);
+  } catch (e) {
+    fs.rmSync(draft, { force: true });
+    // Another program can have written the same body meanwhile, and Windows replaces no file that somebody reads.
+    if (sizeOf(file) !== bytes.byteLength) throw e;
   }
 }
 
@@ -102,9 +117,10 @@ export class Store {
   /** What `run` reads is whole again. For the few places that sort the rows themselves; test/one-decision.test.js names them. */
   whole(run) { return this.#asker.during(undefined, run); }
   #file(hash) { return path.join(this.dir, 'blobs', hash.slice(0, 2), hash); }
-  put(buf) {
-    const hash = createHash('sha256').update(buf).digest('hex'), file = this.#file(hash);
-    if (!fs.existsSync(file)) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, buf); }
+  put(body) {
+    const bytes = typeof body === 'string' ? Buffer.from(body) : body;
+    const hash = createHash('sha256').update(bytes).digest('hex'), file = this.#file(hash);
+    if (sizeOf(file) !== bytes.byteLength) writeWhole(file, bytes);
     return hash;
   }
   #lastScript = {};
