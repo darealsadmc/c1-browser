@@ -109,9 +109,10 @@ test('nothing can be spelled out letter by letter', async (t) => {
     value: '<number>',
   });
   assert.match(words('Event 7 has 3 known callers'), /^Event .* has .* known callers$/);
-  assert.match(words('has a page that says anything it wants to say'), /^<45 characters, [0-9a-f]{12}>$/);
+  assert.match(words('has a page that says anything it wants to say'), /^<45 characters>$/);
   const other = new Withheld(desk(t).store.dir);
-  assert.notEqual(other.words('a long text of a page'), words('a long text of a page'), 'every store has its own key');
+  const long = 'a long text of a page';
+  assert.notEqual(other.answer(long), answer(long), 'every store has its own key');
 });
 
 test('the person can choose it in C1, and it counts from the next answer on', async (t) => {

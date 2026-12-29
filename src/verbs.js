@@ -373,7 +373,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
     const filter = isOpen ? await settled() : undefined;
     const isStored = TAKES_STORED.test(input?.code ?? input?.api ?? ''); // All its values are the person's, also short ones and those the recorder has not written down yet.
     const { result: found, count } = cleared(input, answer, { name, isCode: CODE.has(name), isStored });
-    const whole = bare || isBare() ? withheld.answer(found) : found; // The person may have changed it meanwhile
+    const whole = bare || isBare() ? withheld.answer(found, name) : found; // The person may have changed it meanwhile
     // Only after the secrets are out: cut in two, one could not be recognised any more.
     if (typed) caution.heard(name, whole);
     const result = !typed ? whole : whole?.panel ? { ...whole, told: shorter(name, whole.told) } : shorter(name, whole);
