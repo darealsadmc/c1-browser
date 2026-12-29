@@ -37,7 +37,7 @@ const valueText = (v) =>
 const printed = (bytes) => Buffer.from(bytes).toString('latin1').replace(/[^ -~]/g, '.'); // prettier-ignore
 
 // One module, and what was already found out about it.
-class Module {
+export class Module {
   constructor(bytes) {
     this.bytes = bytes;
     this.m = readModule(bytes);

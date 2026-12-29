@@ -21,7 +21,8 @@ const NAME = /^[\w$.:()# -]{1,80}$/, HEX = /^[0-9a-f]{64}$/, TIME = /^\d{4}-\d\d
 const API_NAME = /^(?!listener for )[\w$.:()# -]{1,80}$/;
 // Strings C1 or the browser wrote itself. A string under any other key, or one that does not fit here, counts as the page's.
 const OURS = {
-  file: /^[A-Za-z]:\\[^\n]*\\bundles\\c1-\d{8}-\d{6}\.c1bundle$/,
+  file: /^[A-Za-z]:\\[^\n]*\\(bundles\\c1-\d{8}-\d{6}\.c1bundle|ghidra\\c1-\w{6}\\(module\.wasm|program\.bin))$/,
+  format: words('WebAssembly PE ELF Mach-O DEX Java'), command: /^analyzeHeadless [^\n]*$/, needs: /^/,
   color: words('red orange yellow green blue'),
   // Of code that is known from other recordings.
   known: words('same version parts new'), does: /^(request [A-Z]+|cookie|message)$/, only_here: API_NAME, only_there: API_NAME,
