@@ -409,11 +409,13 @@ const code = new Code({ app, ask, dock: $('dock') });
 const isBelow = () => document.body.classList.contains('below') && !$('detail').hidden;
 const arranged = () => document.body.classList.toggle('below', innerWidth >= 900 && layout.isOpen('below') && items[app.state.chosen - 1]?.kind === 'send');
 const docked = () => layout.isOpen('dock') && innerWidth >= 900 && app.state.tab !== 'Code' && !isBelow();
-// The script that did most of what is recorded, until somebody chooses one.
+// The script that did most of what is recorded, until somebody chooses one. The longest, when none did anything: a
+// recording of the steps of V8 has a script and no events.
 function busiest() {
   const n = new Map();
   for (const { who, world } of ofPage()) if (!world && who?.script !== undefined) n.set(who.script, (n.get(who.script) ?? 0) + 1);
-  return [...n].sort((a, b) => b[1] - a[1])[0]?.[0];
+  if (n.size || !ready) return [...n].sort((a, b) => b[1] - a[1])[0]?.[0];
+  return app.sources?.toSorted((a, b) => (b.size ?? 0) - (a.size ?? 0))[0]?.id;
 }
 
 // Not more often than drawing is quick, so that a busy site cannot make the page slow.
