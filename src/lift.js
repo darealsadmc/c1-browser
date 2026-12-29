@@ -889,6 +889,7 @@ function cut(records, dispatch, about, most) {
     steps,
     runs,
     total: shadow.steps, // Bytecodes of the whole script
+    unseen: shadow.unseen,
     onlyAdded: [...added.difference(joined)], // Opcodes with a sum that was seen with numbers only, and never proven so
     globals,
     made,
