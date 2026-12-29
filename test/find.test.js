@@ -118,6 +118,6 @@ test('what a page wrote stays marked, and cookies stay hidden from an agent that
     .flatMap((r) => r.found_in)
     .filter((f) => f.field?.text === 'cookie' || f.where === 'value');
   assert.equal(near.length, 2);
-  for (const n of near) assert.match(n.near.text, /^<masked/);
+  for (const n of near) assert.match(n.near.text, /^<hidden/);
   assert.equal((await call('find', { recording, text: HOME })).pages, undefined);
 });

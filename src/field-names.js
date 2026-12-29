@@ -114,7 +114,9 @@ height
 here
 hex
 hidden
+hidden_note
 hidden_text
+hidden_values
 hits
 holds
 host

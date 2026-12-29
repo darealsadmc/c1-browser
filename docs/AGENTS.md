@@ -31,6 +31,34 @@ The engine keeps the rights and writes down what an agent did. The tools (`src/`
 What this does not hold back: a hidden site that is reached under another name (its IP address, a translation or proxy service), text of a
 hidden site that a person copied and an agent pastes, and what a site's own code does in its other tabs because of an agent.
 
+## Secrets of the person
+
+`harness()` in `src/verbs.js` gives nobody a verb to run, only `call()`. Every answer, error and progress message leaves through it, and there
+`src/secrets.js` hides:
+
+- cookies: what a page reads and writes, the headers `cookie` and `set-cookie`, also of cookies no script can read,
+- what a page keeps in `localStorage`, `sessionStorage`, `cookieStore` and `window.name`,
+- `authorization` and other headers whose names say token, auth, secret, session, csrf or api key,
+- passwords and card numbers in bodies and addresses, found by the names of their fields.
+
+`src/secret-sources.js` collects these values itself, from every saved session, from every recording an argument names, and from the open
+browser. A verb does not have to say what it opened. `src/secret-values.js` then finds them wherever they turn up: in addresses, bodies,
+arguments, messages, code, variables and the state of a VM; percent-encoded, escaped for JSON or HTML, in base64 at any position, as hex, as
+lists of character codes, and cut off when at least 10 characters are left. Names of cookies and keys stay readable: they explain a page and
+open nothing. `hidden_values` in an answer says how many places were hidden.
+
+What it does **not** do:
+
+- A value of fewer than 8 characters, a plain word, a date or an address without a query is hidden only where it is read, not everywhere.
+  Hiding "dark" or "en-US" in every answer would make them useless.
+- What a page encrypts, compresses or hashes is not recognised, and neither is a value taken apart into single characters over many steps.
+- A password whose field has a name nobody would expect is not found.
+- `picture` shows what is on the screen, and a secret can be on it.
+- The files in `data/` and in the profile are not changed. Whoever may read files on this computer can read them.
+
+`test/secrets-everywhere.test.js` and `test/secrets-browser.test.js` call every verb there is on visits full of planted secrets. A new verb
+without arguments in `test/every-verb.js` fails them.
+
 ## Records
 
 | Kind | Fields | Written |
