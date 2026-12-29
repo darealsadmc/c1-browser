@@ -101,6 +101,7 @@ export const VERBS = {
   sensors: 1,
   share: 2,
   show: 1,
+  simplify: 1,
   slice: 2,
   source: 1,
   taint: 2,

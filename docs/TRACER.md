@@ -432,6 +432,10 @@ Z3 is the npm package `z3-solver` 5.5.0 (MIT, 41 MB) and not part of C1. It is l
 `C1_Z3`, and only if its files have the known digests. It runs in a process of its own that may read that folder and nothing else, without
 network, and is ended when the time is up.
 
+`c1 simplify <formula>`, verb `simplify` (`src/simplify-bits.js`), looks for a shorter form: `(x ^ y) + 2 * (x & y)` is `x + y`. Guesses come from
+building every small formula, and from reading the constants of a sum of bitwise parts off its values for 0 and -1. Only what is proven is put into
+the answer. What is shorter and only tested stands apart in `only_tested`.
+
 ## The `vm` command
 
 `c1 vm <trace> [summary|opcodes|listing|code|tests]`, and the verb `vm` for agents, show all of the above (`src/vm-verbs.js`). A trace is a

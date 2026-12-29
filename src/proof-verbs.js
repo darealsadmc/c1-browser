@@ -1,9 +1,13 @@
-// The verb that compares two formulas. src/equal.js does it.
+// The verbs that compare two formulas and that look for a shorter one. src/equal.js and src/simplify-bits.js do it.
 import { KINDS } from './chosen-inputs.js';
 import { equal } from './equal.js';
 import { formulaOf } from './expression.js';
+import { text } from './formula.js';
+import { simplify } from './simplify-bits.js';
 import { fromPage } from './untrusted.js';
 
+const LONG = 2000;
+const cut = (s) => (s.length > LONG ? `${s.slice(0, LONG)}... (${s.length} characters)` : s);
 const plain = (v) => (typeof v === 'bigint' ? `${v}n` : typeof v === 'number' && !Number.isFinite(v) ? String(v) : v);
 
 /** 'x=u32, r[3]=u8' as an object. */
@@ -50,6 +54,26 @@ export function proofVerbs({ str, int, flag }) {
       props: { first: str('A JavaScript expression'), second: str('Another one'), ...shared },
       async run({ first, second, ...rest }) {
         return proofSaid(await equal(formulaOf(first), formulaOf(second), options(rest)));
+      },
+    },
+    simplify: {
+      about:
+        'A shorter formula for mixed bit arithmetic, such as x + y for (x ^ y) + 2 * (x & y). Only what is proven is put into the formula, so it needs solver: true, or unknown values with few possibilities. What is shorter and was only tested is listed apart, and may be wrong.',
+      args: ['formula'],
+      need: ['formula'],
+      props: { formula: str('A JavaScript expression'), ...shared },
+      async run({ formula, ...rest }) {
+        const found = await simplify(formulaOf(formula), options(rest));
+        const pair = ({ from, to }) => fromPage('script', { from: cut(text(from)), to: cut(text(to)) });
+        return {
+          data: fromPage('script', { formula: cut(text(found.formula)) }),
+          size: { before: found.before, after: found.after, counts: 'operators, numbers and names' },
+          holds_for: holdsFor(found.kinds),
+          proven: found.proven.map((p) => ({ rests_on: p.by, data: pair(p) })),
+          ...(found.open.length && {
+            only_tested: found.open.map((o) => ({ verdict: o.verdict, cases: o.cases, why: o.why, data: pair(o) })),
+          }),
+        };
       },
     },
   };

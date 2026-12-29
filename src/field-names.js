@@ -128,6 +128,7 @@ first_path
 first_step
 first_value
 followed
+formula
 found
 found_in
 frame
@@ -248,6 +249,7 @@ offset
 only_in_a
 only_in_b
 only_named_in
+only_tested
 opcode
 opcodes
 opcodes_explained

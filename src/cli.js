@@ -98,6 +98,8 @@ const HELP = `c1 - web reverse-engineering harness
                            the code that made a request or one field of it, as a small script that ran and gave the same
   prove <A> <B> [--kinds 'x=u32, r[3]=u8'] [--solver] [--seconds 10]
                            whether two formulas give the same: proven, refuted with an input, tested on so many, or open
+  simplify <formula> [--kinds K] [--solver] [--seconds 10]
+                           a shorter formula for mixed bit arithmetic, made only of steps that were proven
   replay <id> [--n 2]      rerun offline: the same network answers and, in our browser, the same answers from every API
 
   note <target> <text> [--ref request:12 ...]   add a finding to a target's notebook
@@ -187,8 +189,9 @@ try {
     process.stdout.write(clear(jsonLines(sliceOf(opener(store), { recording: rest[0], view: rest[1], page: numbered(o.page), from_ms, to_ms, from_ms_b, to_ms_b, against: o.against })), rest));
   }
   if (verb === 'try') await say('try_script', { script: rest[0], code: rest[1] && fs.readFileSync(rest[1], 'utf8') });
-  if (verb === 'prove') {
-    await say('prove', { first: rest[0], second: rest[1], kinds: o.kinds, solver: o.solver, seconds: numbered(o.seconds) });
+  if (verb === 'prove' || verb === 'simplify') {
+    const input = verb === 'prove' ? { first: rest[0], second: rest[1] } : { formula: rest[0] };
+    await say(verb, { ...input, kinds: o.kinds, solver: o.solver, seconds: numbered(o.seconds) });
   }
   if (verb === 'extract') {
     const input = { recording: rest[0], event: numbered(rest[1]), field: rest[2], script: numbered(o.script), message: numbered(o.message), show: o.show ?? (o.out ? 'file' : undefined), step: o.step, limit: o.out ? 100000 : numbered(o.limit) };
