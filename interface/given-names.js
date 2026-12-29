@@ -20,6 +20,7 @@ export class Names {
   #known = new KnownNames({ names: [], checks: [] });
   #as = ''; // Both files as they were read
   #at = 0;
+  #last = 0; // The time of the newest entry
   // later() draws the page again
   constructor(later, ask = request) {
     this.#later = later;
@@ -48,10 +49,10 @@ export class Names {
     } catch {
       this.error = 'C1 names.json cannot be read';
     }
-    this.#known = new KnownNames({
-      names: together(store.names, fresh.names),
-      checks: together(store.checks, fresh.checks),
-    });
+    const names = together(store.names, fresh.names);
+    const checks = together(store.checks, fresh.checks);
+    this.#known = new KnownNames({ names, checks });
+    for (const { created } of [...names, ...checks]) this.#last = Math.max(this.#last, Date.parse(created) || 0);
     this.#later(0);
   }
 
@@ -62,8 +63,14 @@ export class Names {
   check(of, agrees, why = '') {
     return this.#add({ do: 'check', of, agrees, ...(why && { why }) });
   }
+  // Later than all that is known: two entries of one millisecond would be sorted by their random ids, so the first of
+  // two answers could count.
+  #now() {
+    this.#last = Math.max(Date.now(), this.#last + 1);
+    return new Date(this.#last).toISOString();
+  }
   async #add(entry) {
-    const line = { id: crypto.randomUUID(), ...entry, by: BY, created: new Date().toISOString() };
+    const line = { id: crypto.randomUUID(), ...entry, by: BY, created: this.#now() };
     try {
       await this.#ask(`names/${encodeURIComponent(JSON.stringify(line))}`);
       this.error = '';
