@@ -211,17 +211,19 @@ function visitBefore(store, open, opened, page, against) {
   return null;
 }
 
+/** Of lists too long to be kept: what is behind their first names. */
+export const behindTheList = (others) =>
+  `Too many ${others.join(' and ')} to keep them all: behind the first ${MOST_NAMES} there are other ones than last time, and which is not known`;
+
 function changeSince(store, open, opened, page, against) {
   const before = visitBefore(store, open, opened, page, against);
   if (!before) return { note: 'No earlier recording of this page was found' };
   const [old, now] = [before.opened.session.visit(before.page.id).summary, opened.session.visit(page.id).summary];
-  const { since, same, ...lists } = compare(old, now);
-  const namesIn = (s) => [s.hosts, s.readings, s.cookies, Object.keys(s.scripts)];
-  const cut = [...namesIn(old), ...namesIn(now)].some((l) => l.length >= MOST_NAMES);
+  const { since, same, others, ...lists } = compare(old, now);
   return {
     since: new Date(since).toISOString(),
     ...(before.opened.instance && { instance: before.opened.instance }),
-    ...(cut && { cut: `Only the first ${MOST_NAMES} names of each kind are compared` }),
+    ...(others && { cut: behindTheList(others) }),
     same,
     ...lists,
   };
