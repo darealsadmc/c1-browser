@@ -125,14 +125,23 @@ export class NameBook {
     return this.#known.names;
   }
 
+  // Later than all that is known: two entries of one millisecond would be sorted by their random ids.
+  #now() {
+    const [{ last }] = this.#store.all(
+      'SELECT max(created) last FROM (SELECT created FROM names UNION ALL SELECT created FROM name_checks)',
+    );
+    const time = Math.max(Date.now(), last === null ? 0 : Date.parse(last) + 1);
+    return new Date(time).toISOString();
+  }
+
   /** Keeps a name for a function or a handler, and gives its number. `text` is the code of a function. */
   add({ thing, ...n }) {
-    const number = this.#insertName({ refs: [], ...thing, ...n, id: randomUUID(), created: new Date().toISOString() });
+    const number = this.#insertName({ refs: [], ...thing, ...n, id: randomUUID(), created: this.#now() });
     this.#exchange();
     return number;
   }
   check(c) {
-    this.#insertCheck({ ...c, id: randomUUID(), created: new Date().toISOString() });
+    this.#insertCheck({ ...c, id: randomUUID(), created: this.#now() });
     this.#exchange();
   }
 
