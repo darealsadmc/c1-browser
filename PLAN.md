@@ -35,7 +35,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [~] Test VM with known answers | M4 | 3 | JavaScript | Shuffled opcodes, locked code, hidden fetch and a worker stage; browser run still to be tested
 - [x] Clean baseline copy | M1 | 1 | Setup | Runs from its own folder and is never overwritten; a second copy holds our last tested build
 - [x] Capture tests on our build | M1 | 1 | JavaScript | All capture, harness and live-view tests pass on the browser we compiled
-- [~] Integrity gate | M2 | 5 | C++, JavaScript | A first check finds the same objects, names and errors with and without recording; timing, workers and the full list of checks are missing
+- [~] Integrity gate | M2 | 5 | C++, JavaScript | 118,000 properties, errors, values and call depths of a page, a frame and a worker are the same in clean Brave, in C1 and while it records. Without recording the timing is the same too. While recording a page can measure that readings and WASM calls are slower
 - [x] Rebuild time measured | M1 | 1 | Setup | 72 to 81 seconds after changing a few page-engine files; a widely used header can mean thousands of files
 - [ ] Brave update routine | M2 | 3 | Setup | Moves our changes to a new Brave version; upkeep is one of the largest running costs
 
@@ -442,3 +442,4 @@ Each is one line: `- [state] Topic | the contradiction | the outcome`. State: `x
 - [x] A traced replay and the page's own limits | The hook needs the interpreter, and without compiled code functions can call each other less or more deeply than in the recording | Accepted: a trace is asked for, runs offline, and the clock is the recorded one. An untraced replay is not touched
 - [x] Frames that run the same script | Their timers read the same in the recorded order, so a replay mixed them up | The text of a turn also names the frame. The outermost page goes without, so older recordings fit as before
 - [x] A page that asks for nothing | It had no answers to hand back, so it counted as recorded by an older browser and could not be traced | Its tape is empty but there: what ran and in which order is still something to replay
+- [?] Recording can be measured | A page that times a reading in a loop sees 1.4 instead of 0.9 millionths of a second, in a worker 0.56 instead of 0.12, and a WASM call 0.09 instead of 0.01, in the developer build | Known and named in test/integrity.test.js; anything else that differs fails the test. The release build has to be measured, and "Cheaper recording of readings" and "Cheaper messages and WASM calls" stay open
