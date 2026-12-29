@@ -34,6 +34,16 @@ const CASES = {
     'try { say(typeof (true ? nobody : 0)); } catch (e) { say(e.name); }',
     "var k = 1; function g() { var k = 2; return (true ? eval : 0)('k'); } say(g());",
   ],
+  'a var with the name of the caught error writes the caught error': [
+    'function f() { try { throw 2; } catch (_0x1) { var _0x1 = 3; say(_0x1); } } f();',
+    'function f() { try { throw 2; } catch (e) { var e = 3; say(e); } return e; } say(f());',
+    'function f() { try { throw 2; } catch (e) { var e; say(e); } say(e); } f();',
+    'function f() { try { throw 2; } catch (e) { for (var e = 5; e < 7; e++) say(e); say(e); } say(e); } f();',
+    'function f() { var e = 1; try { throw 2; } catch (e) { var e = 3; say(e); } say(e); } f();',
+    'function f() { try { throw 2; } catch (e) { try { throw 9; } catch (e) { var e = 3; } say(e); } say(e); } f();',
+    'function f() { try { throw 2; } catch (e) { try { throw 9; } catch (g) { var e = g; } say(e); } say(e); } f();',
+    'try { throw 2; } catch (e) { var e = 3; say(e); } say(e);',
+  ],
   'a text that only looks like use strict does not become it': [
     "function f() { '\\x75se strict'; return this === undefined; } say(f());",
     "'\\x75\\x73\\x65\\x20\\x73\\x74\\x72\\x69\\x63\\x74'; x = 1; say(x);",

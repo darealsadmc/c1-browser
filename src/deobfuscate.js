@@ -45,7 +45,7 @@ class Round {
   }
   /** Whether the other scripts of the page see this variable. What it is called and that it is there has to stay. */
   isShared(variable) {
-    return variable.scope === this.scope.program && !this.isAlone;
+    return variable.isCaught || (variable.scope === this.scope.program && !this.isAlone);
   }
   /** The names that no variable of the script has, each with the place where it stands first. */
   get outside() {
