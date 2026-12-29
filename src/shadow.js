@@ -211,6 +211,7 @@ export const isPureName = (name) => PURE.test(name) && !/^(apply|call)$/.test(na
 const isPure = (v) => v instanceof Ref && v.what === 'native' && isPureName(v.about);
 // Whether a value can be called.
 // What a script makes with `new` and only its methods can look into. The object says then which one it is.
+const makesCode = (v) => v instanceof Ref && v.what === 'native' && /^(eval|\w*Function)$/.test(v.about);
 const COLLECTIONS = new Set(['Map', 'WeakMap', 'Set', 'WeakSet']);
 export const isCode = (v) => v instanceof Ref && /^(function|native|bound)$/.test(v.what);
 
@@ -223,6 +224,7 @@ export const isCode = (v) => v instanceof Ref && /^(function|native|bound)$/.tes
 //                                            nothing that was read there before counts
 //   isAsked(v)                               whether this object is the browser's, so that each read of a field that
 //                                            the script did not write is a reading of its own
+//   makesCode(nodes)                         these texts become code now
 //   empty(length)                            the last entry of a list without any was taken
 //   load(node, object, key)                  what a read gave, also when it was known already
 //   write(cell, node, object, key)           `cell` is null for a place that has no name
@@ -1061,12 +1063,14 @@ export class Shadow {
       }
       default:
     }
+    if (name === 'CallRuntime') this.#directEval(f, row(o[1], o[2]));
     if (name === 'Construct' || name === 'ConstructWithSpread') {
       const args = (i[ROW] ??= row(o[1], o[2])).map((r) => this.#get(f, r));
       const callee = this.#get(f, o[0]);
       f.call = { callee, receiver: undefined, args, name: 'new', isSpread: name === 'ConstructWithSpread' };
       const newest = this.#newest;
       const native = name === 'Construct' && callee.v instanceof Ref && callee.v.what === 'native';
+      if (makesCode(callee.v)) this.#eyes.makesCode?.(args);
       wait((v) => {
         if (!native) return this.#given(v, `new ${callee.v instanceof Ref ? callee.v.about : ''}`);
         if (v instanceof Ref && COLLECTIONS.has(callee.v.about)) v.collection = callee.v.about;
@@ -1159,6 +1163,22 @@ export class Shadow {
     this.#eyes.asked?.(node);
     return node;
   }
+  // For `eval(text)` V8 first asks its runtime for the function that the text becomes, with eval itself and the text.
+  #directEval(f, registers) {
+    if (registers.length < 2) return;
+    const [callee, text] = registers.slice(0, 2).map((r) => this.#get(f, r));
+    if (makesCode(callee.v)) this.#eyes.makesCode?.([text]);
+  }
+  // A call of eval or of the constructor of functions, also through apply(), call() or Reflect.
+  #makesCode({ v: callee }, receiver, args) {
+    const [first, second, third] = args;
+    const entries = (list) =>
+      [...Array(this.#lengths.get(list?.v?.id) ?? 0).keys()].map((n) => this.peek(list.v.id, n)).filter(Boolean);
+    if (makesCode(callee)) this.#eyes.makesCode?.(args);
+    else if (makesCode(receiver?.v) && callee?.about === 'call') this.#eyes.makesCode?.(args.slice(1));
+    else if (makesCode(receiver?.v) && callee?.about === 'apply') this.#eyes.makesCode?.(entries(second));
+    else if (makesCode(first?.v)) this.#eyes.makesCode?.(entries(callee?.about === 'construct' ? second : third));
+  }
   // What such an object holds is no constant, although the script never wrote it. Of an object that it was made of only
   // the number is known here, and not whether another one can be there the next time.
   #workedOut(v, from, newest) {
@@ -1202,6 +1222,7 @@ export class Shadow {
     const native = callee.v instanceof Ref && callee.v.what === 'native';
     const name = native ? callee.v.about : '';
     f.call = { callee, receiver, args, name };
+    if (native) this.#makesCode(callee, receiver, args);
     const newest = this.#newest;
     const called = (v) => {
       if (native) this.#workedOut(v, [receiver, ...args], newest);

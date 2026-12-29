@@ -20,6 +20,9 @@ const FORMS = {
   'new Function': "r = new Function('return ' + r + ' * 2')()",
   Function: "r = Function('return ' + r + ' * 2')()",
   'a direct eval': "r = eval(r + ' * 2')",
+  'Function through apply': "r = Function.apply(null, ['return ' + r + ' * 2'])()",
+  'Function through Reflect': "r = Reflect.construct(Function, ['return ' + r + ' * 2'])()",
+  'eval through call': "r = eval.call(null, r + ' * 2')",
   'an indirect eval': "r = (0, eval)(r + ' * 2')",
 };
 for (const [name, handler] of Object.entries(FORMS))

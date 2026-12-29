@@ -1123,6 +1123,10 @@ function cut(records, dispatch, about, most) {
       during: { step: steps.length, opcode: step.kind, pc: step.pc },
     });
   };
+  // Code that was made out of an input is known for the recorded one only.
+  shadowEyes.makesCode = (texts) => {
+    if (step && !away()) asksIfGiven(texts);
+  };
   // With the same arguments a method leaves the same program. Of an object among them nobody knows that.
   const rewritesByCall = (node) => {
     const name = changerOf(node, { has: (id) => [id, partOf.get(id)].includes(run.program) });
