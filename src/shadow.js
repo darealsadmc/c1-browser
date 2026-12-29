@@ -12,6 +12,7 @@
 // back than that. It may
 // be given a function that picks nodes which keep their history all the same.
 import { Unpacker } from './answers.js';
+import { outputsOf, row, ruleOf } from './bytecodes.js';
 import { numberLike } from './same-code.js';
 
 export class Ref {
@@ -29,6 +30,7 @@ const primitive = (v) => v !== OTHER && !(v instanceof Ref);
 
 const TWO = {
   Add: '+',
+  Add_StringConstant_Internalize: '+',
   Sub: '-',
   Mul: '*',
   Div: '/',
@@ -85,6 +87,20 @@ export const CALC = {
   f64: Number,
   imul: Math.imul,
 };
+// Whether two values are equal as far as it can be known here. V8 says the rest: `[] == ''` runs code, two BigInts look
+// the same, and so do two texts that are only known up to a point.
+function equal(a, b, strict) {
+  const isText = (v) => typeof v === 'string' || (v instanceof Ref && v.what === 'text');
+  if (isText(a) && isText(b)) {
+    const start = (v) => v.about ?? v.slice(0, 1024);
+    return a !== b && start(a) === start(b) ? OTHER : a === b;
+  }
+  if (a === OTHER && b === OTHER) return OTHER;
+  const same = a === b;
+  if (strict || same || (a instanceof Ref && b instanceof Ref)) return same;
+  const nothing = (v) => v === null || v === undefined;
+  return nothing(a) || nothing(b) ? false : OTHER;
+}
 const falsy = (v) => (v instanceof Ref || v === OTHER ? false : !v);
 // What a jump asks about the accumulator. Whether it jumps when the answer is yes or no does not matter here.
 const QUESTIONS = {
@@ -154,6 +170,7 @@ export class Shadow {
   steps = 0;
   skipped = 0; // Those of functions that were left out
   compared = 0; // Results that both V8 and this gave: all of them when the recording has every value
+  unhandled = new Map(); // Bytecodes that neither this file nor src/bytecodes.js knows, and how often they ran
   odd = 0; // Results that came out differently here. More than none means that something is not understood.
   #codes;
   #eyes;
@@ -451,7 +468,8 @@ export class Shadow {
         this.compared++;
         if (!same) this.odd++;
       }
-      if (!same) f.acc = this.#given(v, f.last?.name);
+      const known = f.acc.v === OTHER && f.acc.args.length && !['cell', 'call'].includes(f.acc.op);
+      if (!same) f.acc = known ? { ...f.acc, v } : this.#given(v, f.last?.name);
     }
     f.returned = undefined;
     f.failed = null;
@@ -539,7 +557,7 @@ export class Shadow {
 
   #two(op, a, b) {
     if (!primitive(a.v) || !primitive(b.v)) {
-      const v = /^[!=]=/.test(op) ? a.v === b.v : OTHER;
+      const v = /^==/.test(op) ? equal(a.v, b.v, op === '===') : OTHER;
       return { op, args: [a, b], v };
     }
     const v = CALC[op](a.v, b.v);
@@ -607,6 +625,7 @@ export class Shadow {
         f.acc = constant(false);
         return;
       case 'LdaTheHole':
+      case 'LdaTdzHole':
         f.acc = constant(OTHER);
         return;
       case 'LdaConstant':
@@ -614,6 +633,9 @@ export class Shadow {
         return;
       case 'Inc':
         f.acc = this.#two('+', acc, constant(1));
+        return;
+      case 'ForInStep':
+        this.#put(f, o[0], this.#two('+', this.#get(f, o[0]), constant(1)));
         return;
       case 'Dec':
         f.acc = this.#two('-', acc, constant(1));
@@ -640,6 +662,9 @@ export class Shadow {
         return;
       case 'TestUndefined':
         f.acc = this.#two('===', acc, constant(undefined));
+        return;
+      case 'TestUndetectable': // `== null`, and V8 says it because of document.all
+        wait((v) => ({ op: '==', args: [acc, constant(null)], v }));
         return;
       case 'TestTypeOf':
         f.acc = this.#two('===', this.#typeOf(acc), constant(TYPES[o[0]]));
@@ -682,6 +707,7 @@ export class Shadow {
       }
       case 'SetNamedProperty':
       case 'DefineNamedOwnProperty':
+      case 'DefineNamedOwnPropertyInLiteral':
         this.#store(this.#get(f, o[0]), pool(1), acc);
         f.acc = constant(OTHER);
         return;
@@ -748,6 +774,11 @@ export class Shadow {
       wait((v) => this.#made(f, { name: 'fresh', kind, args: [] }, v));
       return;
     }
+    const rule = ruleOf(name);
+    if (!rule) this.unhandled.set(name, (this.unhandled.get(name) ?? 0) + 1);
+    for (const register of outputsOf(i))
+      this.#put(f, register, name === 'ToObject' && acc.v instanceof Ref ? acc : this.#given(OTHER, name));
+    if (rule === 'nothing') return;
     wait((v) => (v === undefined ? constant(undefined) : v instanceof Ref ? constant(v) : this.#given(v, name)));
   }
   #asked(node) {
@@ -869,10 +900,6 @@ export const isFixed = (node) => {
 const TYPES = ['number', 'string', 'symbol', 'boolean', 'bigint', 'undefined', 'function', 'object']; // V8's TestTypeOfFlags
 const GLOBAL = constant(new Ref('global', 'scope', 'global'));
 const LENGTH = constant('length');
-const row = (first, count) => {
-  const [, kind, n] = /^(\D+)(\d+)$/.exec(first) ?? [];
-  return kind ? Array.from({ length: count }, (_, k) => `${kind}${Number(n) + k}`) : [];
-};
 // a + 2 - 1 is a + 1: the top of a stack has to look the same however it was reached.
 export function plus(node, n) {
   if (!n) return node;
