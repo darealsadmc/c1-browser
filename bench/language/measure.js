@@ -48,7 +48,10 @@ function answersOf(made, globals, given, input) {
   };
   const test = { seen: given, given: (args) => args, answer: () => null };
   const { verdict, why, said: error } = tryProgram(made, globals, test, input, { machine });
-  return Array.isArray(said) ? { said } : { why: why ?? (verdict === 'broken' ? error : 'no answer') };
+  if (Array.isArray(said)) return { said };
+  // What could not be explained is thrown with the number of its instruction only.
+  if (/^\d+$/.test(why)) return { why: `instruction ${why} of the program is not explained` };
+  return { why: why ?? (verdict === 'broken' ? error : 'no answer') };
 }
 
 const reasonOf = ({ reading, message }) => {
