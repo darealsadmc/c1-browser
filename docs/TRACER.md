@@ -71,6 +71,11 @@ one, so the slowness cannot be measured; the depth can.
 `Before` in a block is the number of the record that came right before it on that thread, so the calls inside a script and the calls of
 browser APIs have one order. Each function also says to which page or worker it belongs, so one trace covers frames and workers.
 
+**Counting without reading.** `node tools/count-steps.js RECORDING` gives the steps by script and function of a trace of any length, in
+seconds and with little memory. A step can only be read when the bytecodes of its function are known, so one lost `FunctionCode` makes
+everything after it unreadable for the lifting. This counter begins again at the next place where a known function starts and the next 300
+entries fit exactly, and says how many bytes it passed over (`src/step-count.js`). It knows no values behind a hole.
+
 **Limits of the trace in the browser**
 
 - Windows on x64 only: the stub is assembly.
