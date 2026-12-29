@@ -45,7 +45,6 @@ function lettersIn(width) {
 }
 // Gives cut(column, row, text): the name of a row as it fits.
 function cutter(room, table, columns) {
-  if (room >= NARROW) return (c, row, words) => c.apart?.(row) ?? words;
   // A pane that scrolls has its bar inside.
   const letters = new Map(widthsOf(columns, room - 16).map((width, k) => [columns[k].key, lettersIn(width)]));
   return (c, row, words) => {
@@ -98,8 +97,10 @@ export function grid(app, name, { columns, rows, attributes, most = Infinity, so
       node.style.top = `${n * ROW}px`;
       return node;
     };
+    // Marks and what else changes about a row is no part of its name.
+    const nameOf = row => row.id ?? row.i?.id ?? (Object.entries(attributes?.(row) ?? {}).filter(([key, value]) => value !== undefined && NAMES.includes(key)).join() || undefined);
     const textsOf = n => shown.map(c => text(c, list[n]));
-    if (list.length) fillRows(live, { list, count: list.length, from: Math.min(from, to), to, make, textsOf, partsOf: row => [...row.children] });
+    if (list.length) fillRows(live, { list, count: list.length, from: Math.min(from, to), to, make, textsOf, partsOf: row => [...row.children], nameOf });
     else fillRows(live, { list, count: 0, from: 0, to: 1, make: () => el('div', { class: 'none soft' }, none), textsOf: () => [none], partsOf: row => [row] });
   };
   app.grids.set(name, { fill, columns: app.columns.wanted(name, columns), every: columns, rows: list, attributes, height: box.style.height });

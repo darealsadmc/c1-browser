@@ -3,8 +3,9 @@
 // list, so rows that are not drawn are in it too.
 import { morph } from './morph.js';
 
-const lists = new WeakMap(); // Box -> { list, count, textsOf, partsOf }
+const lists = new WeakMap(); // Box -> { list, count, textsOf, partsOf, nameOf }
 const numbers = new WeakMap(); // Element of a row -> its place in the list
+let isDown = false; // Whether a button of the mouse is down
 
 const rowIn = (box, node) => {
   let row = node;
@@ -23,16 +24,43 @@ const selectAll = (box) => getSelection().selectAllChildren(box);
 /** Whether text is marked. What a site does may not change the page as long as it is. */
 export const isMarked = () => !getSelection().isCollapsed;
 
+// Where a thing of the list before stands in the new one, or -1. Many lists make their things anew each time.
+function placeOf(thing, list, nameOf) {
+  const at = list.indexOf(thing);
+  if (at >= 0 || !nameOf) return at;
+  const name = nameOf(thing);
+  return name === undefined ? -1 : list.findIndex((other) => nameOf(other) === name);
+}
+
+// The row that was clicked last goes to the place its thing has now, as a site can add rows in front of it. Gives that
+// place, or -1.
+function moveClicked(box, had, list, nameOf) {
+  const { isCollapsed, anchorNode } = getSelection();
+  const row = isCollapsed && box.contains(anchorNode) ? rowIn(box, anchorNode) : undefined;
+  if (!numbers.has(row)) return -1;
+  const was = numbers.get(row);
+  const before = lists.get(box).list;
+  const at = before === list ? was : placeOf(before[was], list, nameOf);
+  if (at < 0 || at === was) return at;
+  had.get(at)?.remove();
+  had.delete(was);
+  had.set(at, row);
+  numbers.set(row, at);
+  return at;
+}
+
 // list: what the rows come from; while it is the same one, a number means the same row. from, to: those in sight.
 // make(n): the element of a row. textsOf(n): its texts as they are copied. partsOf(element): the elements that show
-// them.
-export function fillRows(box, { list, count, from, to, make, textsOf, partsOf }) {
+// them. nameOf(thing): what tells it from the others, for a list whose things are made anew.
+export function fillRows(box, { list, count, from, to, make, textsOf, partsOf, nameOf }) {
   const isSame = lists.get(box)?.list === list;
-  lists.set(box, { list, count, textsOf, partsOf });
   const marked = getSelection();
+  const { anchorNode, anchorOffset } = marked;
   const all = isSame && isAll(box, marked);
   const isKept = (row) => isSame && !all && !marked.isCollapsed && marked.containsNode(row, true);
   const had = new Map([...box.children].map((row) => [numbers.get(row), row]));
+  const at = lists.has(box) ? moveClicked(box, had, list, nameOf) : -1;
+  lists.set(box, { list, count, textsOf, partsOf, nameOf });
   const rows = new Map();
   // Both ends of what is marked, and what the keyboard is at, stay although they are out of sight.
   for (const node of isSame ? [marked.anchorNode, marked.focusNode, document.activeElement] : []) {
@@ -40,9 +68,8 @@ export function fillRows(box, { list, count, from, to, make, textsOf, partsOf })
     if (row && (node === document.activeElement || !marked.isCollapsed)) rows.set(numbers.get(row), row);
   }
   // So does the row that was clicked last, also when a site adds rows: Shift and a click mark from there.
-  const clicked = marked.isCollapsed && box.contains(marked.anchorNode) && rowIn(box, marked.anchorNode);
-  const at = numbers.get(clicked);
-  if (at < count && (at < from || at >= to)) {
+  if (at >= 0 && at < count && (at < from || at >= to)) {
+    const clicked = had.get(at);
     if (!isSame) morph(clicked, make(at));
     rows.set(at, clicked);
   }
@@ -66,6 +93,9 @@ export function fillRows(box, { list, count, from, to, make, textsOf, partsOf })
     else box.insertBefore(rows.get(n), next);
   }
   if (all) selectAll(box);
+  // A row that was moved lost the cursor in it. While a button is down the mark belongs to the mouse.
+  if (at >= 0 && !isDown && marked.anchorNode !== anchorNode && box.contains(anchorNode))
+    marked.collapse(anchorNode, anchorOffset);
 }
 
 // Where an end of the mark is: the row, the part of it and the letter.
@@ -154,9 +184,11 @@ export function listenForMarks() {
     (e) => {
       pressed = boxOf(e.target) ?? undefined;
       downAt = [e.clientX, e.clientY];
+      isDown = true;
     },
     true,
   );
+  for (const end of ['pointerup', 'pointercancel']) addEventListener(end, () => (isDown = false), true);
   addEventListener('copy', (e) => {
     if (isField(document.activeElement) || !isMarked()) return;
     e.clipboardData.setData('text/plain', markedText());

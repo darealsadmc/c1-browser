@@ -156,6 +156,19 @@ const RULES = {
 const BUSY = {
   'a click and the wheel at once mark nothing, and the list stays where it was turned to': undefined,
   'marked text stays what it is while somebody scrolls, and is copied whole': undefined,
+  async 'Shift and a click mark from the row clicked last, wherever it went meanwhile'(o, place) {
+    if (place.leads) return;
+    const one = (await o.rows())[2];
+    await o.mouse.press(one.at);
+    await wait(1500); // New rows come in, in some lists in front of it
+    const rows = await until('the row that was clicked in sight', o.rows, (all) => all.some((r) => r.key === one.key));
+    const from = rows.findIndex((r) => r.key === one.key);
+    const to = from + 4 < rows.length ? from + 4 : from - 4;
+    await o.mouse.press(rows[to].at, { modifiers: SHIFT });
+    await wait(200);
+    const lines = (await ask(o.c1, 'copied')).split('\n');
+    assert.equal(lines.length, 5, JSON.stringify(lines));
+  },
   async 'a press is shown while the site goes on'(o, place) {
     for (const n of [2, 5]) {
       const row = (await o.rows())[n];
