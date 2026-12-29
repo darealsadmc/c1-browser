@@ -23,6 +23,8 @@ std::string Plain(std::string_view host) {
 std::optional<Site> ReadSite(std::string_view text) {
   constexpr size_t kLongest = 260;
   text = base::TrimWhitespaceASCII(text, base::TRIM_ALL);
+  // People also write ".bank.example" and "*.bank.example" for a site and all names under it.
+  text.remove_prefix(std::min(text.find_first_not_of("*."), text.size()));
   if (text.empty() || text.size() > kLongest || text.find_first_of("/\\@?#*% \t\r\n") != text.npos) return std::nullopt;
   // Chromium spells it the way it spells the addresses this is compared with. It leaves out the usual port of a scheme, so ask with two.
   const GURL http("http://" + std::string(text)), https("https://" + std::string(text));

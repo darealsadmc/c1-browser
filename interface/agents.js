@@ -18,9 +18,9 @@ const CONNECT = 'node src/cli.js connect';
 
 // "https://Shop.example/login" and "shop.example" are the same site.
 export function siteName(text) {
-  const words = text.trim();
+  const words = text.trim().replace(/^[*.]+(?=[^*.])/, '');
   const url = URL.parse(words.includes('://') ? words : `https://${words}`);
-  return /^https?:$/.test(url?.protocol ?? '') ? url.host : '';
+  return /^https?:$/.test(url?.protocol ?? '') ? url.host.replace(/\.+(?=:|$)/, '') : '';
 }
 
 const card = (title, note, ...children) => el('section', { class: 'block', 'data-key': title }, el('header', {}, el('h2', {}, title), el('span', { class: 'soft' }, note)), ...children);

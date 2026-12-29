@@ -13,6 +13,7 @@ const { siteName } = await pageModule('agents.js');
 test('a site is named the way people write it', () => {
   assert.equal(siteName(' https://Shop.example/login?x=1 '), 'shop.example');
   assert.equal(siteName('localhost:8080'), 'localhost:8080');
+  for (const same of ['.shop.example', '*.shop.example', 'shop.example.']) assert.equal(siteName(same), 'shop.example', same);
   for (const wrong of ['', '   ', 'file:///C:/x', 'a b']) assert.equal(siteName(wrong), '', wrong);
 });
 

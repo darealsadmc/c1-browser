@@ -17,6 +17,14 @@ test('the last dot of a host gets past no list', () => {
   assert.equal(siteOf('https://shop.example.:8080/x'), 'shop.example:8080');
 });
 
+test('a site can be written with a dot or a star before it', () => {
+  for (const written of ['.bank.example', '*.bank.example', ' bank.example ']) {
+    for (const host of ['bank.example', 'www.bank.example']) assert.ok(covers([written], host), `${written} ${host}`);
+    assert.ok(!covers([written], 'mybank.example'), written);
+  }
+  for (const nothing of ['', '.', '*', '*.']) assert.ok(!covers([nothing], 'bank.example'), nothing);
+});
+
 test('an agent is kept from a hidden site with a dot at its end', () => {
   const { may } = rightsOf(() => ({ level: 'act', sites: [], hidden: ['shop.example'] }));
   assert.throws(() => may('shop.example.', 'go'), /has hidden/);
