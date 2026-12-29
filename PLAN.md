@@ -243,7 +243,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] Page words never mixed with ours | M2 | 3 | JavaScript | Agents get everything a page could have written in marked objects; a hostile test page checks every reading command
 - [ ] Agent rights while reading a hostile page | M4 | 2 | JavaScript | Marks cannot force a model; an agent that has read untrusted text should have to ask before it opens another site or writes a note as fact
 - [ ] trace command | M4 | 1 | JavaScript | trace(vm)
-- [~] taint command | M5 | 1 | JavaScript | `c1 taint` and the verb `taint`: which readings are in each part of what a script handed to the browser. Missing: a part of a typed array made with subarray() is followed without end until the memory is full, and a field that the function given to JSON.stringify replaces is taken for a constant
+- [~] taint command | M5 | 1 | JavaScript | `c1 taint` and the verb `taint`: which readings are in each part of what a script handed to the browser. In 259 random programs no source was missing. Wrong: after one `Math.random()`, every later `Math.abs(560)` or `Math.PI` is told as `Math.random`, and so is a fixed entry of a list or Map that also got a reading
 - [?] escalate command | M4 | 1 | JavaScript | Proposed: record deeper in steps, from network to scripts to VM trace
 - [ ] Browser home panel | M2 | 3 | TypeScript | Recordings, requests and scripts
 - [ ] Notebook panel | M2 | 2 | TypeScript | Notes beside the page being studied
