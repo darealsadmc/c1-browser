@@ -1,8 +1,7 @@
 // The blind VM: written before its author had read src/shadow.js or src/lift.js, so that it does not suit them by
-// accident.
-// build('cipher', { seed: 5, nested: true }) gives { code, truth, inputs, unseen }. `code` is an expression that
-// gives the
-// protected function; every seed gives other numbers, names, keys and orders for the same source.
+// accident. build('cipher', { seed: 5, nested: true }) gives { code, truth, inputs, unseen }. `code` is an
+// expression that gives the protected function; every seed gives other numbers, names, keys and orders for the same
+// source.
 import { instructionsOf } from './frontend.js';
 import { buildInner } from './inner.js';
 import { buildOuter } from './outer.js';

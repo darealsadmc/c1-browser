@@ -1,7 +1,6 @@
 // Turns a small part of JavaScript into instructions for a register machine. Both machines of the blind VM are fed
-// from it.
-// An instruction is { op, d, a, b, … }: d is the register that is written, the others are read. Labels stand in the
-// list.
+// from it. An instruction is { op, d, a, b, … }: d is the register that is written, the others are read. Labels
+// stand in the list.
 import { parse } from 'acorn';
 
 const BINARY = {

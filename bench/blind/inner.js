@@ -1,9 +1,7 @@
 // The inner machine of the blind VM. Its interpreter is a program of the outer machine, so what a page runs is a
-// machine that
-// runs a machine. It is built differently on purpose: four letters for each instruction, an opcode that depends on
-// where the
-// instruction stands and on a salt that the program itself changes, and a tree of comparisons in place of a table of
-// handlers.
+// machine that runs a machine. It is built differently on purpose: four letters for each instruction, an opcode that
+// depends on where the instruction stands and on a salt that the program itself changes, and a tree of comparisons
+// in place of a table of handlers.
 import { randomFrom } from './random.js';
 
 const FIRST_LETTER = 35;
