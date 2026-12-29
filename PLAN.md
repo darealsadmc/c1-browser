@@ -287,13 +287,13 @@ Built on what exists: exact formulas of handlers, `what_if`, `probe_map`, `extra
 
 ## Identity
 
-- [~] Profile file and coherence checker | M6 | 4 | JavaScript | Lists every identity value a page read and flags contradictions between them. `identity <recording>` does that for user agent, client hints, platform, architecture, screen, time zone, languages and graphics, in pages, workers and request headers. Missing: a profile file, fonts against the system, and the table in the interface
+- [~] Coherence checker | M6 | 4 | JavaScript | Lists every identity value a page read and flags contradictions between them. `identity <recording>` does that for user agent, client hints, platform, architecture, screen, time zone, languages and graphics, in pages, workers and request headers. Missing: fonts against the system, and the table in the interface. The profile file belongs to Swap identity in replay
 - [ ] Network identity report | M6 | 3 | C++ | Records JA3/JA4, HTTP/2 and client hints and compares them with the page's view
 - [ ] Screen, timezone and language in replay | M6 | 3 | C++ | Matching in pages, iframes and workers
 - [ ] Canvas, WebGL, audio and fonts in replay | M6 | 4 | C++ | Readbacks recorded on another real machine can be swapped in
 - [ ] Real-machine profiles for replay | M6 | 2 | JavaScript | Taken from recordings made on machines you use
 - [ ] Proxy and identity per tab | M6 | 5 | C++ | Separate storage and network for each tab
-- [ ] Swap identity in replay | M6 | 2 | C++ | Shows whether a field depends on it
+- [ ] Swap identity in replay | M6 | 2 | C++ | Shows whether a field depends on it. The profile file comes with it: the identity values of one recording, to be given to the replay of another. Without the swap it has no use, because compare already lists the values that differ between two recordings
 - [ ] Sensor weight test | M6 | 3 | C++, JavaScript | Changes one field of a recorded session at a time to see what a detector weighs; only on detectors you run or may test
 - [ ] Changed answers on your own test page | M6 | 3 | C++, JavaScript | The last step of a proof: after a replay says that a check depends on one answer, the engine gives that other answer to a live page and the page's own server says whether it was true. Only for pages on this computer or the local network, one named field at a time, and the recording says which answer was changed
 
