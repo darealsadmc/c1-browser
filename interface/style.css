@@ -101,7 +101,7 @@ main { background: var(--card); position: relative; overflow: auto; overflow-anc
 .toolbar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 12px; background: var(--card); white-space: nowrap; }
 .toolbar .facts { flex: 1; text-align: right; white-space: pre; font-variant-numeric: tabular-nums; }
 .chips { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
-.chips button { padding: 2px 8px; border-radius: 6px; }
+.chips button { flex: none; padding: 2px 8px; border-radius: 6px; }
 .chips button:hover { background: var(--hover); }
 .chips button[aria-pressed="true"] { background: var(--brand-wash); color: var(--brand); }
 
@@ -220,9 +220,8 @@ td { padding: 3px 6px; vertical-align: top; }
 #detail .tree summary { padding: 1px 0; overflow-wrap: anywhere; }
 #detail dd { font: var(--code); overflow-wrap: anywhere; }
 #detail .plain { margin: -6px 0 6px -10px; }
-.orders { display: flex; flex-wrap: wrap; gap: 0 4px; margin: 6px 0 0; }
+.orders { display: flex; flex-wrap: wrap; gap: 0 4px; margin: 6px 0 0 -8px; }
 #detail .orders .plain { margin: 0; }
-#detail .orders .plain:first-child:not([aria-pressed="true"]) { margin-left: -10px; }
 #detail summary { cursor: pointer; padding: 4px 0; }
 .plainlist li { padding-bottom: 1px !important; }
 .plainlist li::after { display: none; }
@@ -242,7 +241,7 @@ pre.dump { white-space: pre; }
 .empty dl { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 16px; margin-top: 10px; font: var(--code); text-align: left; }
 .empty dt { overflow-wrap: anywhere; }
 .empty dd { text-align: right; color: var(--ink); }
-#find[aria-invalid="true"] { color: var(--bad); border-color: var(--bad); }
+#find[aria-invalid="true"], .filter-row .value[aria-invalid="true"], .field-form input[aria-invalid="true"] { color: var(--bad); border-color: var(--bad); }
 .empty h2 { color: var(--ink); margin-bottom: 6px; }
 
 #tip { position: fixed; z-index: 5; max-width: 300px; padding: 8px 10px; background: var(--card); border: 1px solid var(--rule); border-radius: 8px; box-shadow: 0 4px 16px rgb(0 0 0 / 0.18); font-size: 12px; line-height: 18px; pointer-events: none; overflow-wrap: anywhere; }
@@ -386,6 +385,7 @@ body:not(.below) .arrange::before { transform: rotate(-90deg); }
 .row[data-changed] > :nth-child(2) { color: var(--take); }
 .row select { height: 20px; }
 .ticks { display: block; width: 100%; height: 14px; fill: var(--soft); }
+.ticks .now { fill: none; stroke: var(--brand); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
 .tracer .barred { --kind: var(--soft); }
 .known { flex: none; padding: 0 12px 4px; background: var(--card); }
 .caution { margin: 0; padding: 6px 12px; }
@@ -395,7 +395,6 @@ body:not(.below) .arrange::before { transform: rotate(-90deg); }
   .step-bar { flex-wrap: wrap; height: auto; min-height: 34px; padding-block: 4px; gap: 4px 10px; }
   .step-bar .what { flex: 1 0 100%; order: 1; }
 }
-@media (max-width: 700px) { .chips { flex-wrap: wrap; } }
 
 /* Bytes: a value, its chain and what every step made of it */
 .bytes-tool { gap: 8px; padding: 10px 12px; overflow: auto; }
@@ -445,7 +444,8 @@ body:not(.below) .arrange::before { transform: rotate(-90deg); }
 /* The lines of the timeline */
 .track { height: 24px; cursor: crosshair; }
 .track svg { display: block; width: 100%; height: 100%; }
-.track path { fill: var(--kind, var(--soft)); }
+/* However narrow the line gets, a tick is a pixel wide. */
+.track path { fill: var(--kind, var(--soft)); stroke: var(--kind, var(--soft)); stroke-width: 1px; vector-effect: non-scaling-stroke; shape-rendering: crispEdges; }
 .track path.going { opacity: 0.45; }
 .clock-marks { position: relative; flex: 1; align-self: stretch; }
 .clock-marks span { position: absolute; padding-left: 3px; border-left: 1px solid var(--axis); font-weight: 400; white-space: nowrap; }

@@ -72,6 +72,15 @@ test('the program, the course of the address, and when each register was written
   const sum = cells.find((c) => c.name === 'registers[2]');
   assert.deepEqual([sum.writes, sum.begin, sum.end, sum.value], [5, 1, 11, '10']);
   assert.deepEqual(sum.parts, [1, 2, 5, 8, 11]);
+
+  // Every slot at once, over a part of the steps: nothing that was only read, and nothing twice.
+  const every = desk.cells({ slot: '*', run: 1, wide: 10, from: 5, to: 15 });
+  const names = every.rows.map((c) => c.name);
+  assert.ok(names.includes('registers[1]') && names.includes('position'), names.join());
+  assert.equal(new Set(names).size, names.length);
+  assert.ok(every.rows.every((c) => c.writes > 0));
+  assert.deepEqual(every.rows.find((c) => c.name === 'registers[2]').parts, [0, 3, 6], 'steps 5, 8 and 11');
+  assert.deepEqual([every.from, every.to, every.all], [5, 15, names.length]);
 });
 
 test('each opcode with its ways, and that nobody checked the program', { skip }, async (t) => {

@@ -58,8 +58,7 @@ export function libraryVerbs(store, { str, int, open, held, summary, sessions, t
   const saved = (recording, label) => {
     const { session, files, instance } = open(recording);
     if (instance !== undefined) return { recording: String(instance), note: 'This session is saved already' };
-    // The rows of a saved session do not say which frame they came from, so most verbs would refuse it.
-    if (hides({ session })) throw new Error(`${HIDES} save it`);
+    if (hides({ session })) throw new Error(`${HIDES} save it`); // Most verbs would refuse it
     const { copies, remove } = still(files);
     try {
       return told(store.instance(importRecording(store, copies, { label })));

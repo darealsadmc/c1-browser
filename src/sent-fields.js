@@ -1,18 +1,28 @@
 // What a page sent in one run, and what of it can be compared with other runs of the same page.
-import { fields, shapeOf } from './diff.js';
+import { fields, messageOf, shapeOf } from './diff.js';
 
-// Of the browser and not of the page. A name of the page cannot stand here: it comes behind "query" or "body".
-const OF_THE_BROWSER = /^\S+ \S+#\d+ (status|header\.(.+))$/;
-const HEADERS = new Set(
-  'accept accept-encoding accept-language cache-control connection content-length cookie dnt host if-modified-since if-none-match keep-alive origin pragma priority purpose range referer te upgrade upgrade-insecure-requests user-agent via x-client-data'.split(
-    ' ',
-  ),
+// A name of the page cannot stand here: it comes behind "query" or "body".
+const OF_THE_REQUEST = /^\S+ \S+#\d+ (status|header\.(.+))$/;
+const headerOf = (field) => OF_THE_REQUEST.exec(field)?.[2];
+const listed = (text) => new Set(text.split(' '));
+// Headers that Chromium lets no script set. They say nothing about the page.
+const FORBIDDEN = listed(
+  'accept-charset accept-encoding access-control-request-headers access-control-request-method connection content-length cookie cookie2 date dnt expect host keep-alive origin set-cookie te trailer transfer-encoding upgrade user-agent via',
 );
-const isOfTheBrowser = (field) => {
-  const [, what, header] = OF_THE_BROWSER.exec(field) ?? [];
-  return what === 'status' || (header !== undefined && (HEADERS.has(header) || /^(sec|proxy)-/.test(header)));
-};
-const isHeader = (field) => OF_THE_BROWSER.exec(field)?.[2] !== undefined;
+const isForbidden = (header) => FORBIDDEN.has(header) || header.startsWith('sec-');
+// Headers that a script can set and that the browser sets too. The browser does it on the way to the server, which no
+// request of a replay goes: what a replay has under such a name was set in the page.
+const SHARED = listed(
+  'accept accept-language cache-control if-modified-since if-none-match pragma priority purpose range upgrade-insecure-requests x-client-data',
+);
+const isSharedHeader = (header) => SHARED.has(header) || header.startsWith('proxy-');
+// Set in the page through its address or the options of fetch, but it can be shortened on the way to the server.
+const isReferer = (field) => headerOf(field) === 'referer';
+
+const COOKIE = '(cookie) '; // No method of a request looks like this
+// Not every recording has it, or it can be of the browser there.
+const isShared = (field) => field.startsWith(COOKIE) || isReferer(field) || isSharedHeader(headerOf(field) ?? '');
+const isHeader = (field) => headerOf(field) !== undefined;
 
 // Differences that no field shows. diff.js puts a name of the page with a bracket in quotes, so none ends like these.
 const [REQUEST, ORDER, BYTES] = [' (request)', ' (order of names)', ' (bytes)'];
@@ -25,15 +35,55 @@ export function sentIn(store, id) {
   const { order, bytes } = shapeOf(all);
   const out = {};
   for (const [field, value] of Object.entries(all)) {
-    if (!isOfTheBrowser(field)) out[field] = value;
-    else if (field.endsWith(' status')) out[field.slice(0, -' status'.length) + REQUEST] = 'sent';
+    const [, what, header] = OF_THE_REQUEST.exec(field) ?? [];
+    if (what === 'status') out[field.slice(0, -' status'.length) + REQUEST] = 'sent';
+    else if (header === undefined || !isForbidden(header)) out[field] = value;
   }
   for (const [at, names] of Object.entries(order)) out[at + ORDER] = JSON.stringify(names);
   for (const [at, summary] of Object.entries(bytes)) out[at + BYTES] = summary;
+  for (const { name, value, domain, path, httpOnly } of cookiesOf(store, id)) {
+    if (!httpOnly) out[`${COOKIE}${domain}${path} ${name}`] = value;
+  }
+  return out;
+}
+// Those that the browser held at the end. A replay sends no request, so no header shows them.
+const cookiesOf = (store, id) => JSON.parse(store.instance(id)?.cookies ?? '[]');
+
+const sorted = (names) => JSON.stringify(JSON.parse(names).sort());
+
+// The recorded run as a replay could have sent it, for the names that say something else there than in a replay.
+export function asReplayed(recorded, plain) {
+  const out = { ...recorded };
+  for (const name of new Set([recorded, plain].flatMap(Object.keys))) {
+    if (!isShared(name)) continue;
+    if (!Object.hasOwn(plain, name)) delete out[name];
+    else if (isReferer(name) || !Object.hasOwn(recorded, name)) out[name] = plain[name];
+  }
   return out;
 }
 
-const sorted = (names) => JSON.stringify(JSON.parse(names).sort());
+// Messages that the recorded run sent and no replay, because a replay opens no socket. They say nothing about a change.
+// Gives { recorded, missed }: the run without them, and how many there are, through which connections.
+function withoutMissed(recorded, replays, where) {
+  const messagesIn = (run) => new Set(Object.keys(run).flatMap((field) => messageOf(field)?.message ?? []));
+  const sent = new Set(replays.flatMap((run) => [...messagesIn(run)]));
+  const isMissed = (field) => messageOf(field) !== undefined && !sent.has(messageOf(field).message);
+  const all = Object.keys(recorded).filter(isMissed);
+  const meant = all.filter((field) => field.includes(where)).map(messageOf);
+  return {
+    recorded: Object.fromEntries(Object.entries(recorded).filter(([field]) => !isMissed(field))),
+    missed: {
+      messages: new Set(meant.map((m) => m.message)).size,
+      connections: [...new Set(meant.map((m) => m.connection))],
+    },
+  };
+}
+
+// The recorded run and the ones with nothing changed, as they can be compared with the changed one: { before, missed }.
+export function toCompare([first, ...plain], after, where = '') {
+  const { recorded, missed } = withoutMissed(first, [...plain, after], where);
+  return { before: [asReplayed(recorded, plain[0]), ...plain], missed };
+}
 
 // The names that say something about these runs: all fields, and a shape only where it is another one and nothing else
 // tells why. `before` are runs with nothing changed. `unsure`: names whose value is not known in `after`.

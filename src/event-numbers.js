@@ -50,7 +50,9 @@ export class EventNumbers {
 
   #read() {
     if (this.#events) return this.#events;
-    const rows = this.#store.all('SELECT id, data FROM events WHERE instance=? ORDER BY item', this.#instance);
+    // The numbers of what is left out count as well, so that all others stay the same.
+    const sql = 'SELECT id, data FROM events WHERE instance=? ORDER BY item';
+    const rows = this.#store.whole(() => this.#store.all(sql, this.#instance));
     const all = rows.map((r) => ({ ...JSON.parse(r.data), event: r.id }));
     const unmarked = all.filter((e) => !e.mark);
     this.#events = {
@@ -86,7 +88,8 @@ export class EventNumbers {
 
   // Both sides keep scripts in the order the engine told of them.
   script(script) {
-    this.#scripts ??= this.#store.all('SELECT id, url, hash FROM scripts WHERE instance=? ORDER BY id', this.#instance);
+    const sql = 'SELECT id, url, hash FROM scripts WHERE instance=? ORDER BY id';
+    this.#scripts ??= this.#store.whole(() => this.#store.all(sql, this.#instance));
     const row = this.#scripts.length === this.#session.scripts.length ? this.#scripts[script.id] : undefined;
     return row?.url === script.url ? { script: row.id, hash: row.hash } : {};
   }

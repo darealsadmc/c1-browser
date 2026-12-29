@@ -2,7 +2,6 @@
 // worked on it, and what is new since the last version. src/target-index.js keeps the digests.
 import { scriptAt } from './execution-verbs.js';
 import { Places } from './places.js';
-import { covers, siteInside } from './sites.js';
 import { TargetIndex } from './target-index.js';
 import { fromPage } from './untrusted.js';
 
@@ -18,10 +17,9 @@ const LONG = 200;
 const percent = (share) => Math.round(share * 100);
 const cut = (text) => (text.length > LONG ? `${text.slice(0, LONG)}…` : text);
 
-export function targetVerbs(store, { str, int, open, hidden, book }) {
+export function targetVerbs(store, { str, int, open, held, book }) {
   const index = new TargetIndex(store);
-  const isShown = ({ url, page }) => ![url, page].some((u) => covers(hidden(), siteInside(u)));
-  const placesOf = (hash) => index.places(hash).filter(isShown);
+  const placesOf = (hash) => index.places(hash).filter(({ page }) => held.mayName(page));
   const place = ({ recording, script, url, started }) => ({
     recording: String(recording),
     script,
@@ -146,7 +144,8 @@ export function targetVerbs(store, { str, int, open, hidden, book }) {
         const opened = open(recording);
         const left = index.catchUp(PATIENCE);
         const note = left && `${left} scripts of older recordings are not in the index yet. Ask again to add more`;
-        const about = { ...(note && { note }) };
+        const others = store.all('SELECT id FROM instances').filter(({ id }) => String(id) !== String(opened.instance));
+        const about = { ...(note && { note }), ...held.sessionsLeft(others.map(({ id }) => id)) };
         if (script !== undefined) return { ...detailsOf(opened, scriptAt(opened, script)), ...about };
         const texts = textsIn(opened);
         const items = texts.slice(0, limit).map((t) => summaryOf(opened, t));

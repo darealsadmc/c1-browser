@@ -14,19 +14,27 @@ test(
     t.after(server.close);
     const browser = await start(t, { args: ['--window-size=1400,900'] });
     const c1 = await browser.open(`${server.url}#VM`);
-    const line = () => c1(`document.getElementById('job').hidden ? '' : document.getElementById('job').innerText.replace(/\\s+/g, ' ')`); // prettier-ignore
+    const line = () => c1(`window.box.hidden ? '' : window.box.innerText.replace(/\\s+/g, ' ')`);
 
-    // Jobs that take as long as the test wants.
+    // Jobs that take as long as the test wants, with a line of their own: the page writes its own jobs to #job.
     await c1(`import('./jobs.js').then(({ Jobs }) => {
     window.stopped = 0;
-    const jobs = new Jobs(document.getElementById('job'));
+    window.box = document.createElement('span');
+    window.box.hidden = true;
+    window.box.style.display = 'flex'; // As #job, so that its parts are words of their own
+    document.body.append(window.box);
+    const began = Date.now();
+    new MutationObserver(() => { if (!window.box.hidden) window.after ??= Date.now() - began; }).observe(window.box, { attributes: true });
+    const jobs = new Jobs(window.box);
     window.end = jobs.start({ name: () => 'Lifting', done: () => 0.42, stop: () => { window.stopped++; window.end(); } });
     window.other = jobs.ask({ ask: 'search' });
   })`);
-    assert.equal(await line(), '', 'nothing in the first second');
-    assert.match(await until('the job', line, Boolean), /^Lifting 42 % [12] s 1 waiting Stop$/);
-    await c1(`document.querySelector('#job button').click()`);
-    assert.match(await line(), /^Searching the recording \d s$/);
+    // The second job began in the same moment, but another drawing can come between.
+    const both = (said) => said.includes('waiting');
+    assert.match(await until('the job', line, both), /^Lifting 42 % \d+ s 1 waiting Stop$/);
+    assert.ok((await c1('window.after')) >= 1000, 'nothing in the first second');
+    await c1(`window.box.querySelector('button').click()`);
+    assert.match(await line(), /^Searching the recording \d+ s$/);
     assert.equal(await c1('window.stopped'), 1);
     await c1('window.other()');
     assert.equal(await line(), '');

@@ -2,10 +2,12 @@
 // the steps stands above all parts.
 import { colour, hideTip, showTip } from './charts.js';
 import { coloured } from './code-line.js';
+import { comparedText } from './compared-text.js';
 import { bytes, count, el, plural } from './format.js';
 import { barred, grid } from './grid.js';
 import { marked } from './known-names.js';
 import { nameForm } from './name-form.js';
+import { EVERY_SLOT, faultTitle } from './tracer.js';
 import { viewBar } from './views.js';
 
 const PARTS = {
@@ -35,11 +37,13 @@ const STATES = {
   wrong: ['Wrong result', 'With the recorded input this program gives another result than was recorded'],
   none: ['No program found', 'No candidate explains the work of the script'],
 };
+/** What a place in this view is called in the list of the last ones. */
+export function placeSaid({ part, n, opcode }) {
+  const more = part === 'opcodes' ? opcode && `opcode ${opcode}` : ['steps', 'program'].includes(part) && `step ${count(n)}`; // prettier-ignore
+  return [PARTS[part], more].filter(Boolean).join('  ');
+}
 const COMMAND = 'c1 vm <session>:<script> --keep trace.c1rec';
 const CHECK = 'c1 vm <session>:<script>';
-const COMPARED =
-  'The program of the first run, started with the values it had in the recording, against what the VM returned there. ' +
-  'It runs in the V8 test program, not in this page';
 const LEAST = 0.04; // A smaller share would be a dot
 const AGAINST = { last: 'step before', here: 'same address', pin: 'pinned step' };
 const isIn = (address) => (typeof address === 'number' && !Number.isNaN(address) ? String(address) : '');
@@ -57,7 +61,7 @@ function empty(tracer) {
   const say = (title, ...more) => el('div', { class: 'empty' }, el('h2', {}, title), ...more);
   if (error === 'Stopped')
     return say(error, el('button', { type: 'button', class: 'plain', onclick: () => tracer.again() }, 'Read again'));
-  if (error) return say(STATES.none[0], el('p', {}, error), threads?.length > 1 && threadPick(tracer));
+  if (error) return say(faultTitle(threads), el('p', {}, error), threads?.length > 1 && threadPick(tracer));
   if (threads && !threads.length)
     return say(
       'No steps of V8 in this recording',
@@ -188,7 +192,7 @@ function held(app, tracer) {
     rows, fixed: true, empty: tracer.moment.error || (now.n === undefined ? 'Reading the step…' : 'Nothing changed'),
     attributes: (r) => ({ 'data-slot': r.slot, 'data-changed': r.isChanged || undefined, chosen: app.state.chosen === `value ${r.slot}` }),
     columns: [
-      { key: 'name', title: 'Value of', about: 'Registers, stack and variables as the lifting names them; the role is worked out from their use', width: 'minmax(0, 0.8fr)', value: (r) => r.name },
+      { key: 'name', title: 'Value of', about: 'Registers, stack and variables as the lifting names them; the role is worked out from their use', width: app.room < 500 ? 'minmax(0, 1fr)' : 'minmax(0, 0.8fr)', value: (r) => r.name, apart: (r) => r.name },
       { key: 'value', title: 'Held', about: 'When this step began', width: 'minmax(0, 1.5fr)', value: (r) => r.value ?? '' },
       { key: 'before', title: 'Before', about: 'In the step it is held against', width: 'minmax(0, 1fr)', soft: true, from: 760, value: (r) => r.before ?? '' },
       { key: 'step', title: 'By step', about: 'The step that wrote it. Nothing: it was there from the beginning. * = changed by code outside of the VM', width: '64px', num: true, soft: true, value: (r) => r.step ?? null, text: (r) => (r.step === undefined ? '' : `${r.step}${r.outside ? '*' : ''}`) },
@@ -204,7 +208,7 @@ function roles(app, tracer) {
     attributes: (r) => ({ 'data-role': r.slot, chosen: r.slot === chosen }),
     columns: [
       { key: 'role', title: 'Role', about: 'Choose another one and everything is lifted again with it', width: '112px', value: (r) => r.role, cell: (r) => pick(r.role, kinds.map((k) => [k, k]), (v) => tracer.say(r.slot, v), { 'aria-label': `Role of ${r.name}` }) },
-      { key: 'name', title: 'Name', width: 'minmax(0, 0.8fr)', value: (r) => r.name },
+      { key: 'name', title: 'Name', width: 'minmax(0, 0.8fr)', value: (r) => r.name, apart: (r) => r.name },
       { key: 'slot', title: 'Slot', about: '#17 is object 17, s0.4 a variable of the interpreter', width: '64px', soft: true, from: 700, value: (r) => r.slot },
       { key: 'sure', title: 'Sure', about: 'strong: 95% of at least 8 uses fit the role; likely: 60%', width: '64px', soft: true, value: (r) => (choices[r.slot] ? 'chosen' : r.sure) },
       { key: 'uses', title: 'Uses', width: '58px', num: true, value: (r) => r.uses ?? null, text: (r) => (r.uses === undefined ? '' : count(r.uses)) },
@@ -213,24 +217,34 @@ function roles(app, tracer) {
   }); // prettier-ignore
 }
 const SVG = 'http://www.w3.org/2000/svg';
-function ticks({ parts }, wide) {
+// When a value was written, over the steps in the picture above. The second line is the step that is open.
+function ticks({ parts }, { wide, from, to }, tracer) {
   const svg = document.createElementNS(SVG, 'svg');
   const path = document.createElementNS(SVG, 'path');
   svg.setAttribute('viewBox', `0 0 ${wide} 12`);
   svg.setAttribute('preserveAspectRatio', 'none');
   svg.setAttribute('class', 'ticks');
   path.setAttribute('d', parts.map((x) => `M${x} 1h1v10h-1z`).join(''));
-  svg.append(path);
+  const now = document.createElementNS(SVG, 'path');
+  const { n } = tracer.now;
+  now.setAttribute('class', 'now');
+  if (n >= from && n < to) now.setAttribute('d', `M${((n - from) * wide) / (to - from)} 0v12`);
+  svg.append(path, now);
+  svg.onclick = (e) => {
+    e.stopPropagation();
+    const { left, width } = e.currentTarget.getBoundingClientRect();
+    tracer.go(Math.min(to - 1, from + Math.floor(((e.clientX - left) / width) * (to - from))));
+  };
   return svg;
 }
 function cells(app, tracer) {
-  const { rows = [], wide = 1 } = tracer.cells.data ?? {};
+  const { rows = [], slot, ...picture } = tracer.cells.data ?? {};
   return grid(app, 'vm-cells', {
     rows, empty: tracer.cells.error || (tracer.cells.data ? 'Nothing was seen in it' : 'Reading…'),
     attributes: (r) => ({ 'data-slot': r.slot, chosen: app.state.chosen === `value ${r.slot}` }),
     columns: [
-      { key: 'name', title: 'Value of', width: 'minmax(0, 0.8fr)', value: (r) => r.name },
-      { key: 'parts', title: 'Written', about: 'When it was written, over all steps from left to right', width: 'minmax(0, 1.4fr)', value: (r) => r.begin, cell: (r) => ticks(r, wide), text: (r) => (r.begin === null ? '' : `${r.begin}-${r.end}`) },
+      { key: 'name', title: 'Value of', width: app.room < 500 ? 'minmax(0, 1.2fr)' : 'minmax(0, 0.8fr)', value: (r) => r.name, apart: (r) => r.name },
+      { key: 'parts', title: 'Written', about: 'When it was written, over the steps in the picture above. A click goes to that step', width: 'minmax(0, 1.4fr)', value: (r) => r.begin, cell: (r) => ticks(r, picture, tracer), text: (r) => (r.begin === null ? '' : `${r.begin}-${r.end}`) },
       { key: 'writes', title: '×', about: 'How often it was written', width: '56px', num: true, value: (r) => r.writes, text: (r) => count(r.writes) },
       { key: 'value', title: 'Last value', width: 'minmax(0, 1.2fr)', value: (r) => r.value },
     ],
@@ -254,7 +268,7 @@ function sent(app, tracer) {
   }); // prettier-ignore
 }
 
-/** The opcodes of the open VM for Ctrl+K, with the names somebody gave them. Only what was read for the view already. */
+/** The opcodes of the open VM for Ctrl+K, with the names somebody gave them. Only what the view has read already. */
 export function opcodesByName(app, tracer) {
   const nameOf = ({ opcode }) => tracer.meta?.interpreter && app.names.of(tracer.handler(opcode));
   return (tracer.opcodes.data?.rows ?? []).map((r) => ({
@@ -316,13 +330,13 @@ function candidates(app, reading, now) {
       { key: 'kind', title: 'Picked by', width: '110px', value: (r) => r.kind },
       { key: 'times', title: '×', about: 'How often it picked', width: '74px', num: true, value: (r) => r.times, text: (r) => count(r.times) },
       { key: 'opcodes', title: 'Opcodes', about: 'Different numbers it picked with', width: '70px', num: true, value: (r) => r.opcodes },
-      { key: 'name', title: 'Function', width: 'minmax(0, 0.7fr)', value: (r) => r.name || '(no name)' },
+      { key: 'name', title: 'Function', width: 'minmax(0, 0.7fr)', from: 500, value: (r) => r.name || '(no name)' },
       { key: 'from', title: 'Place', about: 'Script and offsets in its source', width: 'minmax(0, 0.7fr)', soft: true, from: 700, value: (r) => (r.script === undefined ? '' : `${r.script}:${r.from}-${r.to}`) },
       { key: 'dropped', title: 'Not this one because', width: 'minmax(0, 1.4fr)', soft: true, from: 500, value: (r) => r.dropped ?? '' },
     ],
   }); // prettier-ignore
 }
-function readingText({ state, why, detail, assumed = [] }) {
+function readingText({ state, why, detail, compared, assumed = [] }) {
   const [title, about] = STATES[state];
   const part = (name, ...lines) => [el('h3', {}, name), ...lines.map((l) => el('p', {}, l))];
   return el(
@@ -331,7 +345,7 @@ function readingText({ state, why, detail, assumed = [] }) {
     ...part(title, about),
     ...(assumed.length ? part('Taken for granted', ...assumed) : []),
     ...(detail ? part('Recorded, and given by the program', ...detail) : []),
-    ...part('Compared', COMPARED),
+    ...part('Compared', comparedText(compared)),
     ...part('Command', el('code', {}, CHECK)),
     ...part('Signs', ...why),
   );
@@ -344,7 +358,7 @@ function stepBar(tracer) {
   const { meta, now } = tracer;
   const { address, opcode, run, before = -1, after = -1, does = [], changes = [] } = tracer.moment.data ?? {};
   const isKnown = !tracer.moment.data || does.length > 0;
-  const go = (n) => () => tracer.go(n);
+  const go = (n) => () => tracer.go(n, true);
   const input = el('input', {
     type: 'number',
     class: 'step',
@@ -375,6 +389,7 @@ export function tracerView(app, tracer) {
   const shown = Object.entries(PARTS).filter(([key]) => has(key));
   const chips = shown.map(([key, title]) => [title, now.part === key, () => tracer.set({ part: key })]);
   const { algorithms = [], missing, rows, read, opcodes: all, opcodesRead } = tracer.program.data ?? {};
+  const written = tracer.cells.data;
   const facts = [
     plural(meta.steps, 'step'),
     rows &&
@@ -383,6 +398,9 @@ export function tracerView(app, tracer) {
     meta.with_formulas < meta.steps && `formulas for the first ${count(meta.with_formulas)}`,
     algorithms.length > 0 && [...new Set(algorithms.map((a) => a.name))].join(', '),
     missing > 0 && `${count(missing)} ways never ran`,
+    now.part === 'values' &&
+      written?.all > written?.rows.length &&
+      `the first ${count(written.rows.length)} of ${count(written.all)} values`,
   ];
   const table = {
     steps: 'vm-state',
@@ -396,8 +414,10 @@ export function tracerView(app, tracer) {
   const [sure, about] = STATES[meta.reading.state];
   const known = facts.filter(Boolean).join('  ');
   const isNarrow = app.room < 900; // Then the facts have a line of their own
+  const isEvery = now.role === EVERY_SLOT;
   const bar = viewBar(app, table, chips, isNarrow ? '' : known,
     tracer.threads.length > 1 && threadPick(tracer),
+    now.part === 'values' && button('Every slot', () => tracer.set({ role: isEvery ? '' : EVERY_SLOT }), { class: 'plain', 'aria-pressed': String(isEvery), title: 'All values that were ever written, below each other' }),
     button(sure, () => tracer.set({ part: 'reading' }), { class: 'plain sure', 'data-state': meta.reading.state, title: about })); // prettier-ignore
   const pane = (name, ...nodes) => el('div', { class: 'pane', 'data-key': `pane ${name}` }, ...nodes);
   const panes = {
@@ -438,14 +458,14 @@ export class Course {
       const { from, to } = this.#data;
       return Math.min(to - 1, from + Math.floor((Math.max(0, e.offsetX) / node.clientWidth) * (to - from)));
     };
-    const go = (e) => tracer.go(stepAt(e));
+    const go = (e, isDrag) => tracer.go(stepAt(e), isDrag);
     node.onpointerdown = (e) => {
       node.setPointerCapture(e.pointerId);
       go(e);
     };
     node.onpointermove = (e) => {
       if (!this.#data) return;
-      if (e.buttons & 1) go(e);
+      if (e.buttons & 1) go(e, true);
       showTip(e, `step ${count(stepAt(e))}`);
     };
     node.onpointerleave = hideTip;

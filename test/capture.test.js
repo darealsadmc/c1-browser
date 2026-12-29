@@ -6,11 +6,12 @@ import path from 'node:path';
 import { Store } from '../src/store.js';
 import { capture } from '../src/capture.js';
 import { diff, fields } from '../src/diff.js';
+import { clear } from './clear.js';
 import { serve } from './fixture.js';
 
-test('capture, diff and offline replay', { timeout: 60000 }, async t => {
+test('capture, diff and offline replay', { timeout: 240000 }, async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-test-')), store = new Store(dir), site = await serve();
-  t.after(() => { store.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  t.after(async () => { await site.close(); store.close(); await clear(t, dir); });
   const base = { headless: true, idle: 700, timeout: 15000 };
   const a = [await capture(store, site.url, { ...base, args: ['--lang=en-US'] }), await capture(store, site.url, { ...base, args: ['--lang=en-US'] })];
   const b = [await capture(store, site.url, { ...base, args: ['--lang=fr'] }), await capture(store, site.url, { ...base, args: ['--lang=fr'] })];

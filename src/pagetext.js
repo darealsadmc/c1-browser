@@ -1,5 +1,6 @@
 // Reads the text of a page the way a person sees it. Blink has already worked out sizes, colours and layers for drawing, and
 // reports them to us; no script runs in the page. Text nobody could see is kept, but apart, with the reason.
+import { codesOf } from './hidden-message.js';
 import { clean } from './untrusted.js';
 
 const STYLES = ['display', 'opacity', 'visibility', 'position', 'overflow-x', 'overflow-y', 'clip', 'clip-path', 'mask-image', 'filter', 'transform', 'translate', 'scale', 'rotate', 'perspective', 'will-change', 'contain', 'background-color', 'background-image', 'background-clip', '-webkit-text-fill-color'];
@@ -110,6 +111,7 @@ export function readSnapshot(main, frames = [], size) {
     const say = (n, text, why) => {
       const c = clean(text), b = block(n); out.invisible_characters += c.count;
       if (c.message.trim()) put(out.hidden, { frame, why: 'written in characters that draw nothing', at: label(parent(n)), text: c.message });
+      for (const row of c.unread) put(out.hidden, { frame, why: 'characters that draw nothing, in an order that was not read', at: label(parent(n)), text: codesOf(row) });
       if (!c.text.trim()) { if (last?.b === b && c.text) last.item.text += ' '; return; }
       const list = why ? out.hidden : out.visible;
       if (last?.b === b && last.why === why && last.item.text.length < LONG) { last.item.text += c.text; return; }

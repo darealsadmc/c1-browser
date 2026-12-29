@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { whoSet } from './cookie-answers.js';
 import { EngineItems } from './engine.js';
+import { Owners, RealmPlaces, sitesInHeaders, sitesOf } from './hidden-places.js';
 import { placeOf } from './opened.js';
 import { OrderBook } from './order.js';
 import { Peers } from './peers.js';
@@ -35,22 +36,30 @@ function keep(store, instance, files) {
   }
 }
 
-export function importRecording(store, files, { label = 'recorded', url, config = {} } = {}) {
+export const importRecording = (store, files, opts) => store.whole(() => imported(store, files, opts));
+function imported(store, files, { label = 'recorded', url, config = {} } = {}) {
   files = [files].flat();
   const instance = store.insert('instances', { label, url: url ?? '', started: new Date().toISOString(), config: '{}' });
   const wire = new Wire(), requests = [], frames = new Map(), documents = [], tops = new Map(), items = [], pages = new Map(), scripts = [];
   let clock = null, first = null;
+  // Whose each thing is, see hidden-places.js. The page counts as it was at that time.
+  const realms = new RealmPlaces(), owners = new Owners(), shownIn = new Map();
+  const pageSite = (page, ms) => shownIn.get(page)?.findLast((s) => s.since <= ms)?.sites ?? [];
+  const placeAs = (thing, { home, url, page, time }) => { owners.add(thing, realms.of(home), sitesOf(url), pageSite(page, time)); return owners.of(thing); };
   const wall = ms => clock === null ? 0 : Math.round(ms + clock);
-  const engine = new EngineItems(s => { const id = store.insert('scripts', { instance, url: s.url, kind: s.kind, hash: store.put(Buffer.isBuffer(s.source) ? s.source : Buffer.from(s.source)), stack: s.stack.length ? J(s.stack) : null, line: s.line, col: s.column, world: s.world, failed: s.failed ? 1 : null }); scripts.push({ ...s, id, source: undefined, text: s.url.startsWith('about:') ? String(s.source) : undefined }); return id; }, undefined, (id) => store.script(id));
+  const engine = new EngineItems(s => { const id = store.insert('scripts', { instance, url: s.url, kind: s.kind, hash: store.put(Buffer.isBuffer(s.source) ? s.source : Buffer.from(s.source)), stack: s.stack.length ? J(s.stack) : null, line: s.line, col: s.column, world: s.world, failed: s.failed ? 1 : null }); scripts.push({ ...s, id, source: undefined, text: s.url.startsWith('about:') ? String(s.source) : undefined }); return id; }, undefined, (id) => store.script(id),
+    (s) => { owners.add(undefined, realms.of(s.home), sitesOf(s.url)); return false; });
   const answers = new AnswerBook(), order = new OrderBook();
   engine.seen = r => {
     answers.add(r); order.add(r);
     const f = r.fields, ms = r.time / 1e6;
+    if (r.kind === 'RealmBegin') realms.add(r.process, f);
     if (r.kind === 'PartBegin') { clock ??= f.value - ms; first ??= f.value; }
     // Brave's own code can be the first to run in a frame, or the only one. It still says that the frame is there.
     if (r.kind === 'RealmBegin' && f.frame) {
       const top = f.top ?? f.frame; frames.set(f.frame, top); tops.set(r.process, (tops.get(r.process) ?? new Set()).add(top)); documents.push({ url: plain(f.url ?? ''), page: top, at: ms });
       if (f.frame === top && /^(https?|file):/.test(f.url)) pages.set(top, { id: top, url: f.url, title: '' });
+      if (f.frame === top && !f.world && /^(https?|file):/.test(f.url)) shownIn.set(top, [...(shownIn.get(top) ?? []), { since: ms, sites: sitesOf(f.url) }]);
     }
     requests.push(...wire.feed([r]));
   };
@@ -63,13 +72,18 @@ export function importRecording(store, files, { label = 'recorded', url, config 
   // A worker is on a page, but does not say which. It is only named when its process has just one.
   const only = process => { const t = tops.get(process); return t?.size === 1 ? [...t][0] : undefined; };
   const pageOf = (frame, process) => frame ? frames.get(frame) ?? frame : only(process);
-  for (const s of scripts) store.update('scripts', s.id, { target: pageOf(s.frame, s.mark[0]) ?? null, maker: engine.makerOf(s) ?? null });
+  for (const s of scripts) {
+    const page = pageOf(s.frame, s.mark[0]);
+    store.update('scripts', s.id, { target: page ?? null, maker: engine.makerOf(s) ?? null, place: J(placeAs(s, { ...s, page })) });
+  }
 
   // A cookie that a server set, or somebody nobody saw.
   const cookieEvent = ({ stack, deeper, time, mark, answer, unsure, ...i }) => {
     const r = byRequest.get(`${i.request}`) ?? byAnswer.get(answer);
     const by = unsure === 'writer' ? 'unknown' : 'server';
-    return { at: wall(time), ...i, by, page: r ? r.page : pageOf(undefined, mark[0]), request: r?.request, why: r ? [] : [{ gap: whoSet(unsure) }] };
+    const event = { at: wall(time), ...i, by, page: r ? r.page : pageOf(undefined, mark[0]), request: r?.request, why: r ? [] : [{ gap: whoSet(unsure) }] };
+    owners.add(event, (r && owners.of(r)) ?? [], placeAs(event, { url: i.url, page: event.page, time }));
+    return event;
   };
   const events = [], byRequest = new Map(), byAnswer = new Map(), askers = new Map(), moves = [];
   for (const i of items) if (i.kind === 'request') { if (i.request !== undefined) askers.set(`${i.mark[0]}:${i.request}`, i); else moves.push(i); }
@@ -86,44 +100,56 @@ export function importRecording(store, files, { label = 'recorded', url, config 
     const page = asker ? pageOf(asker.target ?? asker.frame, asker.mark[0]) : r.process ? only(r.process) : born?.page, stack = (asker?.stack ?? []).map(named), own = !r.process && !asker && !born && !TYPES[dest];
     r.hops.forEach((h, n) => {
       const end = n === r.hops.length - 1, got = headers(h.got), method = r.method ?? (socket ? 'WebSocket' : h.method ?? 'GET'), type = socket ? r.method ?? 'WebSocket' : header(h.sent, 'access-control-request-method') ? 'Preflight' : TYPES[dest] ?? (own ? 'Browser' : 'Other');
-      const row = store.insert('requests', { instance, target: own ? 'browser' : page ?? null, url: h.url, method, type, req_headers: J(headers(h.sent)), initiator: J({ type: stack.length ? 'script' : 'other' }), status: h.status ?? null, mime: header(h.got, 'content-type')?.split(';')[0] ?? null, resp_headers: J(got),
+      const place = placeAs(h, { home: asker?.home, url: h.url, page, time: begun });
+      owners.add(undefined, sitesInHeaders(h.sent), sitesInHeaders(h.got));
+      const row = store.insert('requests', { instance, place: J(place), target: own ? 'browser' : page ?? null, url: h.url, method, type, req_headers: J(headers(h.sent)), initiator: J({ type: stack.length ? 'script' : 'other' }), status: h.status ?? null, mime: header(h.got, 'content-type')?.split(';')[0] ?? null, resp_headers: J(got),
         ...(h.uploads && r.upload.bytes.length && { req_body: store.put(r.upload.bytes) }), ...(end && r.body.bytes.length && { resp_body: store.put(r.body.bytes) }), ...(end && r.error && { error: `net error ${r.error}` }) });
       if (h.uploads && !r.upload.whole) store.insert('gaps', { instance, what: 'upload', detail: `request ${row}: part of what was sent was lost` });
       if (end && socket) {
-        for (const m of socket.messages) store.insert('frames', { instance, url: h.url, direction: m.sent ? 'sent' : 'received', opcode: m.opcode, body: store.put(m.bytes) });
+        for (const m of socket.messages) store.insert('frames', { instance, place: J(place), url: h.url, direction: m.sent ? 'sent' : 'received', opcode: m.opcode, body: store.put(m.bytes) });
         if (!socket.whole) store.insert('gaps', { instance, what: 'socket', detail: `request ${row}: part of its messages was lost` });
       } else if (end && !r.body.whole) store.insert('gaps', { instance, what: 'response-body', detail: `request ${row}: ${r.ended ? 'part of the answer was lost' : 'still running when the recording ended'}` });
       if (end && r.body.packed) store.insert('gaps', { instance, what: 'response-body', detail: `request ${row}: still packed as ${r.body.packed}` });
-      byAnswer.set(`${r.task}:${n}`, { page, ...(own ? {} : { request: row }) });
+      const answered = { page, ...(own ? {} : { request: row }) };
+      owners.add(answered, place);
+      byAnswer.set(`${r.task}:${n}`, answered);
       if (own) return; // The browser asked for itself. Kept as a request, but no page did it.
       const item = { kind: 'send', at: wall(h.at / 1e6), page, request: row, method, url: h.url, type, status: h.status, cached: h.cached || undefined, sent: h.uploads ? r.upload.bytes.length : 0, ...(h.uploads && r.upload.bytes.length && { body: r.upload.bytes.subarray(0, BODY).toString('utf8') }), received: end ? r.body.bytes.length : 0, ...(end && r.error && { error: `net error ${r.error}` }),
         ...(socket && talk(socket)), ...(stack.length && { who: stack[0], stack, exact: true }), why: n ? [{ what: 'the server redirected here', who: { url: r.hops[n - 1].url } }] : stack.length ? engine.why(asker) : [{ gap: 'no script initiator: parser, browser or user' }] };
       const late = n ? null : afterStyle(type, stack, store.script(stack[0]?.script));
       if (late) Object.assign(item, late, { stack: undefined, exact: undefined, why: [...late.why, ...item.why] });
       if (!page) item.why.push({ gap: 'the page is not known: nothing ran in this frame' });
+      owners.add(item, place);
       events.push(item); if (!n && r.id !== undefined) byRequest.set(`${r.id}`, item);
     });
   }
   const peers = new Peers(), channels = new Map();
   for (const i of items) if (i.kind === 'peer') {
     const { item, messages, key, isNew } = peers.add(i), stack = i.stack.map(named);
-    if (isNew) channels.set(key, { at: wall(i.time), page: pageOf(i.frame, i.mark[0]), stack, ...(stack.length && { who: stack[0] }), why: engine.why(i) });
-    Object.assign(channels.get(key), { item });
+    const page = pageOf(i.frame, i.mark[0]);
+    if (isNew) channels.set(key, { at: wall(i.time), page, stack, ...(stack.length && { who: stack[0] }), why: engine.why(i) });
+    const place = placeAs(Object.assign(channels.get(key), { item }), { ...i, page });
     const m = messages.at(-1);
-    store.insert('frames', { instance, url: item.url, direction: m.sent ? 'sent' : 'received', opcode: m.opcode, body: store.put(m.bytes) });
+    store.insert('frames', { instance, place: J(place), url: item.url, direction: m.sent ? 'sent' : 'received', opcode: m.opcode, body: store.put(m.bytes) });
     if (!m.whole) store.insert('gaps', { instance, what: 'socket', detail: `${item.url}: only the first ${m.bytes.length} of ${m.size} bytes of a message were kept` });
   }
-  for (const { item, ...rest } of channels.values()) events.push({ ...rest, ...item });
+  for (const channel of channels.values()) {
+    const { item, ...rest } = channel, event = { ...rest, ...item };
+    owners.add(event, owners.of(channel));
+    events.push(event);
+  }
   for (const i of items) {
     if (['request', 'peer', 'pause', 'looked'].includes(i.kind)) continue;
     const { frame, time } = i;
     if (i.by === 'server') { events.push(cookieEvent(i)); continue; }
-    events.push({ at: wall(time), page: pageOf(frame, i.mark[0]), ...engine.told(i) });
+    const event = { at: wall(time), page: pageOf(frame, i.mark[0]), ...engine.told(i) };
+    owners.add(event, placeAs(event, { ...i, page: event.page }), realms.of(i.sender?.home));
+    events.push(event);
   }
   events.sort((a, b) => a.at - b.at).forEach((e, n) => { e.id = n + 1; });
-  store.saveEvents(instance, events);
+  store.saveEvents(instance, events, e => owners.of(e));
   keep(store, instance, files);
   for (const p of [...engine.finish(), ...answers.problems]) store.insert('gaps', { instance, what: 'recording', detail: p });
-  store.update('instances', instance, { url: url ?? [...pages.values()][0]?.url ?? '', ...(first && { started: new Date(first).toISOString() }), ended: new Date(events.length ? events.at(-1).at : Date.now()).toISOString(), config: J({ live: true, recorded: true, ...config, ...keepTape(store, answers.realms(), order.threads()), pages: [...pages.values()] }) });
+  store.update('instances', instance, { places: J([...owners.sites]), url: url ?? [...pages.values()][0]?.url ?? '', ...(first && { started: new Date(first).toISOString() }), ended: new Date(events.length ? events.at(-1).at : Date.now()).toISOString(), config: J({ live: true, recorded: true, ...config, ...keepTape(store, answers.realms(), order.threads()), pages: [...pages.values()] }) });
   return instance;
 }

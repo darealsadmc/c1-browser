@@ -1,4 +1,5 @@
 // The worker's part of the Diff view: the runs of this recording and of a second one, and the last comparison.
+import { apart } from './apart.js';
 import { fromFiles } from './files.js';
 import { opOf, resultOf, targetOf } from './names.js';
 import { Reader } from './reader.js';
@@ -75,14 +76,15 @@ export class Runs {
   }
 
   detail(n) {
-    const { is, a, b } = this.#rows[n];
-    const { item } = a ?? b;
-    return { is, op: opOf(item), target: targetOf(item), a: a && sideOf(a), b: b && sideOf(b) };
+    const row = this.#rows[n];
+    const { item } = row.a ?? row.b;
+    const [a, b] = [row.a, row.b].map((side) => side && sideOf(side));
+    return { is: row.is, op: opOf(item), target: targetOf(item), a, b, more: apart(row, [a, b]) };
   }
 }
 
 const shown = (step) => step && `${resultOf(step.item)}${step.calls > 1 ? `  ×≥${step.calls}` : ''}`;
-function briefly({ is, lane, a, b, restless }, n) {
+function briefly({ is, lane, a, b, fields, restless }, n) {
   const { item } = a ?? b;
   const at = Math.min(a?.since ?? Infinity, b?.since ?? Infinity);
   return {
@@ -97,6 +99,8 @@ function briefly({ is, lane, a, b, restless }, n) {
     target: targetOf(item),
     a: shown(a),
     b: shown(b),
+    // What the table cannot show, by name
+    unseen: is === 'changed' && shown(a) === shown(b) ? Object.keys(fields).join(', ') : undefined,
     who: item.who,
     kind: item.kind,
   };

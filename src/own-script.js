@@ -1,6 +1,7 @@
 // Puts another text in the place of one script of a saved session, so that a replay runs that one. A replay answers
 // every request from the store, so a script with an address and a script inside a page only need another stored body.
 import { createHash } from 'node:crypto';
+import { readable } from './readable.js';
 import { isFunction, parse, walk } from './scopes.js';
 
 const DIGESTS = ['sha256', 'sha384', 'sha512'];
@@ -128,6 +129,12 @@ function newDigests(room, instance, before, after) {
     if (now !== body) room.update('requests', r.id, { resp_body: room.put(Buffer.from(now, 'latin1')) });
   }
   return times;
+}
+
+/** The same script printed anew, without any clean-up: what differs then comes from its text or places in it. */
+export async function printedAnew(code) {
+  const { code: text, readable: isPrinted, framed } = await readable(code);
+  return isPrinted && !framed && text !== code ? text : otherSpacing(code);
 }
 
 /**

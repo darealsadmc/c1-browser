@@ -9,6 +9,8 @@ import { marksOf, sameText } from './code-marks.js';
 import { fromFiles } from './files.js';
 import { Finder } from './finder.js';
 import { filterOf, insideOf } from './filter.js';
+import { endsOf } from './frames.js';
+import { setGiven } from './names.js';
 import { partyOf } from './parties.js';
 import { firstSites, fromKept } from './recordings.js';
 import { unpackLater } from './platform.js';
@@ -20,6 +22,7 @@ import { search, turns } from './search.js';
 import { uploadOf as openedUpload } from './sent.js';
 import { difference, jsonLines, slice } from './slice.js';
 import { digestOf } from './whole-values.js';
+import { placesFrom, SyncedSource } from './synced-source.js';
 import { behindOf, routesOf } from './behind.js';
 import { RequestFields, readField } from './request-fields.js';
 import { surfacesOf } from './surfaces.js';
@@ -66,8 +69,9 @@ function tell({ state, items, more }) {
   if (text !== pages) postMessage({ pages: list });
   pages = text;
   const { read, behind } = reader;
-  const news = [read, behind, state.recording, state.temporary, state.front, state.rules, JSON.stringify([state.agents, state.claude, state.replay])].join(' ');
-  if (news !== told) postMessage({ state: { ...state, read, behind, problems: session.problems.slice(0, 50) } });
+  const { stepBytes } = session;
+  const news = [read, behind, stepBytes, state.recording, state.temporary, state.front, state.rules, JSON.stringify([state.agents, state.claude, state.replay])].join(' ');
+  if (news !== told) postMessage({ state: { ...state, read, behind, stepBytes, problems: session.problems.slice(0, 50) } });
   told = news;
 }
 
@@ -199,7 +203,7 @@ const answers = {
   },
   // Everything the engine compiled for a page, without the texts. Brave's own scripts are not the site's.
   // `families` also says which of them are the same code compiled again.
-  scripts: ({ page, families }) => session.scripts.filter(s => !s.world && !s.veiled && (!page || s.page === page)).map(s => ({ id: s.id, url: s.url, kind: s.failed ? 'failed' : s.kind, size: s.source?.length, at: s.at, maker: s.maker, line: s.line, column: s.column, inline: s.inline, party: partyOf(s.url, session.pages.get(page)?.url), ...(families && variants.of(s)) })),
+  scripts: ({ page, families }) => session.scripts.filter(s => !s.world && !s.veiled && (!page || s.page === page)).map(s => ({ id: s.id, url: s.url, kind: s.failed ? 'failed' : s.kind, size: s.source?.length, at: s.at, maker: s.maker, line: s.line, column: s.column, inline: s.inline, party: partyOf(s.url, session.pages.get(page ?? s.page)?.url), ...(families && variants.of(s)) })),
   // What changes between scripts of one family, each with another text.
   differences({ ids }) {
     const texts = ids.map(id => session.scripts[id].source);
@@ -229,6 +233,18 @@ const answers = {
     const s = session.scripts[id];
     if (typeof s?.source !== 'string') throw new Error(s?.kind === 'wasm' ? 'WebAssembly: no text' : 'Source not recorded');
     return { id, url: s.url, text: s.source, line: s.line, column: s.column, copies: sameText(session.scripts, s).length, layout: layoutOf(s.source) };
+  },
+  // The source map that `c1 deobfuscate` wrote, with the readable code of one of these scripts in it.
+  readable({ text }) {
+    const places = placesFrom(text), script = session.scripts.find(s => s.source === places.original);
+    if (!script) throw new Error('No script of this recording has the text that this map was made of');
+    readableOf.set(script.id, new SyncedSource(places));
+    return { script: script.id, doc: { id: `readable ${script.id}`, url: '', text: places.readable, line: 0, column: 0, copies: 1, layout: layoutOf(places.readable) } };
+  },
+  // Where a character of one side stands on the other one.
+  beside({ id, side, at }) {
+    const synced = readableOf.get(id);
+    return side === 'original' ? synced.besideOriginal(at) : synced.besideReadable(at);
   },
   marks: ({ id, ...o }) => marksOf(chosen(o), new Map(sameText(session.scripts, session.scripts[id]).map(s => [s.id, new Places(s.source, s)]))),
   mark: ({ id }) => ({ mark: session.raws.get(id)?.mark }),
@@ -266,7 +282,7 @@ const answers = {
       sentHeaders, headers,
       ...(kept.upload.length && { upload: shown(kept.upload) }),
       ...(kept.body.length && { body: body ? shown(body) : { size: kept.body.length, packed: kept.packed } }),
-      ...(kept.messages && { messages: kept.messages.slice(-200).map(m => ({ sent: m.sent, whole: m.whole, what: m.what, stream: m.stream, ...shown(m.bytes.subarray(0, 4000)), size: m.size ?? m.bytes.length })) }),
+      ...(kept.messages && { messages: endsOf(kept.messages).map(m => ({ sent: m.sent, whole: m.whole, what: m.what, stream: m.stream, ...shown(m.bytes.subarray(0, 4000)), size: m.size ?? m.bytes.length })) }),
     };
   },
 };
@@ -280,6 +296,7 @@ async function readInside(query) {
   for (const name of insideOf(query))
     for (const [id, value] of await fields.values(session.items, readField(name))) (session.items[id - 1].inside ??= {})[name] = value;
 }
+const readableOf = new Map(); // Script -> its readable form beside it
 let marked = []; // Numbers of the events that have a mark
 onmessage = async ({ data }) => {
   // The first message says what to read: files, or the session of this browser.
@@ -291,6 +308,11 @@ onmessage = async ({ data }) => {
     fields = new RequestFields(session);
     // Not awaited: it goes on for as long as the page is open.
     reader.follow(tell, trouble => postMessage({ trouble }), from ? 5000 : 400);
+    return;
+  }
+  // The names somebody gave to functions, for the filter and for what is said of a function.
+  if (data.given) {
+    setGiven(data.given);
     return;
   }
   // Colour and text of the marks, for the filter.

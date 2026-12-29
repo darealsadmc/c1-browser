@@ -33,7 +33,7 @@ import { parseRules } from './rules.js';
 import { apis, breakpoints, network, overview, scripts, trace } from './views.js';
 import { timeline } from './timeline-view.js';
 import { stretchBar, stretchDiff } from './stretches.js';
-import { Course, opcodesByName, tracerView } from './tracer-view.js';
+import { Course, opcodesByName, placeSaid, tracerView } from './tracer-view.js';
 import { BytesView } from './bytes-view.js';
 import { Sources, sourcesOf } from './pins.js';
 import { sourceBar, sourceMenu } from './source-bar.js';
@@ -280,7 +280,7 @@ const tabs = new ViewTabs(); // Each has a history of its own
 const OF_PLACE = ['tab', 'page', 'query', 'picked', 'party', 'show', 'part', 'lines', 'kind', 'how', 'focus', 'surface', 'span', 'range', 'head', 'code'];
 let shown = null; // The detail that is open: { name, open }
 let isTurning = false;
-const stateNow = () => ({ ...Object.fromEntries(OF_PLACE.map(k => [k, app.state[k]])), top: $('view').scrollTop, detail: shown, at: app.state.tab === 'Code' ? code.view.place : undefined });
+const stateNow = () => ({ ...Object.fromEntries(OF_PLACE.map(k => [k, app.state[k]])), top: $('view').scrollTop, detail: shown, at: app.state.tab === 'Code' ? code.view.place : undefined, vm: app.state.tab === 'VM' ? tracer.place : undefined });
 const leave = () => { if (!isTurning) tabs.trail.stay(stateNow()); };
 function arrive() {
   if (isTurning) return;
@@ -288,8 +288,9 @@ function arrive() {
   const now = stateNow();
   const { id, at } = now.at ?? {};
   const spotted = id !== undefined && code.view.doc.places.placeOf(at);
-  const said = shown?.name ?? (spotted ? `${codeName(app.sources?.find(s => s.id === id) ?? code.view.doc)[0]}:${spotted.line}:${spotted.column}` : tab);
-  tabs.trail.go({ ...now, key: JSON.stringify([tab, page, query, shown?.name, id, at]), said });
+  const script = tab === 'Code' && app.sources?.find(s => s.id === code.view.doc?.id);
+  const said = shown?.name ?? (!spotted && script ? codeName(script)[0] : spotted ? `${codeName(app.sources?.find(s => s.id === id) ?? code.view.doc)[0]}:${spotted.line}:${spotted.column}` : now.vm ? placeSaid(now.vm) : tab);
+  tabs.trail.go({ ...now, key: JSON.stringify([tab, page, query, shown?.name, id, at, now.vm]), said });
   drawTurns();
 }
 function drawTurns() {
@@ -305,8 +306,9 @@ function turn(way) {
   stand(tabs.trail.turn(way));
 }
 // Puts everything the way it was at a place.
-function stand({ detail: open, top, at, key, said, ...state }) {
+function stand({ detail: open, top, at, vm, key, said, ...state }) {
   isTurning = true;
+  if (vm) tracer.stand(vm);
   Object.assign(app.state, state);
   $('find').value = state.query;
   $('party').value = state.party;
@@ -379,7 +381,7 @@ const ask = question => new Promise(answer => {
 });
 
 const layout = new Layout(localStorage);
-const tracer = new Tracer(() => new Worker(policy ? policy.createScriptURL('vm-worker.js') : 'vm-worker.js', { type: 'module' }), ms => later(ms), job => jobs.start(job));
+const tracer = new Tracer(() => new Worker(policy ? policy.createScriptURL('vm-worker.js') : 'vm-worker.js', { type: 'module' }), ms => later(ms), job => jobs.start(job), change => { leave(); change(); arrive(); });
 const course = new Course(tracer);
 const provenance = new Provenance((slot, n) => tracer.ask('origin', { slot, n }));
 let bytesTool = null;
@@ -654,7 +656,10 @@ function giveNames() {
   const all = digests.all();
   if (named?.known === names.known && named.scripts === all.length) return;
   named = { known: names.known, scripts: all.length };
-  setGiven(all.flatMap(([script, digest]) => names.ofScript(digest).filter(n => n.kind === 'function').map(({ start, name }) => ({ script, start, name }))));
+  const given = all.flatMap(([script, digest]) => names.ofScript(digest).filter(n => n.kind === 'function').map(({ start, name }) => ({ script, start, name })));
+  setGiven(given);
+  worker?.postMessage({ given });
+  if (wanted()) for (const asked of [stacked, surfaced, backed, found, requestColumns]) asked.forget();
 }
 
 async function findScripts(page, count, families) {
@@ -669,6 +674,7 @@ async function findScripts(page, count, families) {
   const list = await ask({ ask: 'scripts', page, families });
   if (sourced !== mine || !Array.isArray(list)) return;
   app.sources = list;
+  mine.isKnown = true;
   later(0);
 }
 
@@ -747,6 +753,8 @@ function show(...nodes) {
 }
 const message = (title, text, ...more) => el('div', { class: 'empty', 'data-key': 'empty' }, el('h2', {}, title), el('p', {}, text), ...more);
 
+let carded = ''; // The view and step at the last drawing
+let inSight = ''; // With the width
 function draw() {
   clearTimeout(due);
   due = 0;
@@ -760,6 +768,14 @@ function draw() {
   markView($('tabs'), app.state.tab);
   $('tabs').classList.toggle('folded', layout.isOpen('folded'));
   drawView();
+  // The card belongs to a value of the step that was in sight.
+  const place = `${app.state.tab} ${tracer.now?.part} ${tracer.now?.n}`;
+  if (place !== carded) provenance.hide();
+  carded = place;
+  // A row of choices scrolls when it is too long, and the one that counts is always in sight.
+  const choice = `${place} ${app.room}`;
+  if (choice !== inSight) for (const b of document.querySelectorAll('.chips [aria-pressed="true"]')) b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  inSight = choice;
   findChosen();
   cost = performance.now() - began;
   followAgent();
@@ -984,16 +1000,19 @@ function drawView() {
   if (tab === 'Code') {
     findScripts(page === 'all' ? null : current()?.id, items.length, true);
     app.state.code ??= busiest();
+    if (app.state.code === undefined && sourced.isKnown && !app.sources.length) {
+      nothing('No scripts');
+      return;
+    }
     show(el('div', { class: 'whole code-tab', 'data-own': true, 'data-key': 'code' }));
     code.draw(view.querySelector('.code-tab'), app.state.code);
     return;
   }
   if (!list.length) {
-    const isRecorded = opened || pages.length;
     const why = fitting.length ? `${count(fitting.length)} fit the filter, none in ${timeSaid()}` : wanted() ? 'Events that fit each part of the filter alone' : 'This page has none yet.';
     const parts = fitting.length ? [] : alone();
     const rows = el('dl', {}, ...parts.flatMap(([text, n]) => [el('dt', {}, text), el('dd', {}, n)]));
-    show(message('No events', isRecorded ? why : 'Open a site to record it.', parts.length > 0 && rows));
+    nothing('No events', why, parts.length > 0 && rows);
     return;
   }
   const only = page === 'all' ? null : current()?.id;
@@ -1021,6 +1040,12 @@ function drawView() {
     lanes.set({ items: list, from, to, start, head: app.state.head, isSampled: app.isSampled });
     look(only, items.length);
   }
+}
+
+// What an empty view can say: nothing was opened yet, or only the steps of a VM are there, or `why`.
+function nothing(title, why = '', ...more) {
+  if (status?.stepBytes && !items.length) show(message(title, `Only steps of V8, ${bytes(status.stepBytes)}`, el('button', { type: 'button', class: 'plain', onclick: () => app.open('VM') }, 'VM')));
+  else show(message(title, opened || pages.length ? why : 'Open a site to record it.', ...more));
 }
 
 function choose(id) {
@@ -1164,6 +1189,7 @@ $('view').addEventListener('pointerover', e => {
 });
 $('view').addEventListener('pointerleave', () => provenance.hide());
 addEventListener('pointerdown', () => provenance.hide());
+addEventListener('resize', () => provenance.hide());
 // Scrolling does not bubble, so the panes are heard on the way down.
 $('view').addEventListener('scroll', () => fillGrids(), true);
 $('nav').onscroll = () => fillGrids($('nav'));
@@ -1249,8 +1275,14 @@ $('keep').onclick = async () => {
   status.temporary = false;
   drawState();
 };
+// A source map belongs to a script of what is shown, a recording is shown in its place.
+async function readFiles(files) {
+  const maps = files.filter(f => /\.map$/i.test(f.name));
+  if (maps.length < files.length) read(files.filter(f => !maps.includes(f)));
+  for (const f of maps) try { await code.openReadable(await f.text()); } catch (e) { show(message(f.name, e.message)); }
+}
 $('files').onchange = e => {
-  if (e.target.files.length) read(e.target.files);
+  if (e.target.files.length) readFiles([...e.target.files]);
   e.target.value = '';
 };
 $('other').onchange = e => {
@@ -1261,12 +1293,12 @@ $('back').onclick = () => read(null);
 ondragover = e => e.preventDefault();
 ondrop = e => {
   e.preventDefault();
-  if (e.dataTransfer.files.length) read(e.dataTransfer.files);
+  if (e.dataTransfer.files.length) readFiles([...e.dataTransfer.files]);
 };
 $('full').onclick = () => window.open(location.href);
 $('full').hidden = innerWidth >= 900;
 menuCloses();
-const VM_KEYS = { ',': () => tracer.go(tracer.now.n - 1), '.': () => tracer.go(tracer.now.n + 1), '<': () => tracer.goSame(-1), '>': () => tracer.goSame(1) };
+const VM_KEYS = { ',': () => tracer.go(tracer.now.n - 1, true), '.': () => tracer.go(tracer.now.n + 1, true), '<': () => tracer.goSame(-1), '>': () => tracer.goSame(1) };
 const CODE_KEYS = { n: v => v.stepMark(1), p: v => v.stepMark(-1) };
 onkeydown = e => {
   if (e.key === 'Escape') {

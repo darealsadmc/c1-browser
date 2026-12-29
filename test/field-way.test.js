@@ -51,7 +51,7 @@ test('a column shows the field that was asked for', async () => {
     'sent:$.a.b': ['2'],
     'sent:a.b': ['2'],
     'sent:$.a["c.d"].e': ['3'],
-    'sent:$.a': ['{b, c.d}'],
+    'sent:$.a': ['{b: 2, ["c.d"].e: 3}'],
     'sent:user.name': ['ada'],
     'sent:k.l': ['1, 2'],
   };
