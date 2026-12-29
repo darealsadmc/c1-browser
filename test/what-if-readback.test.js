@@ -18,22 +18,18 @@ const SCRIPT = `(async () => {
   fetch('/in', { method: 'POST', body: JSON.stringify(body) });
 })();`;
 
-test(
-  'a field that depends on the change is named, or said to be unknown',
-  { skip, timeout: 100000, todo: 'What-if replay' },
-  async (t) => {
-    const home = await serve(t, {
-      '/': ['text/html', '<!doctype html><title>t</title><link rel=icon href="data:,"><script src="/s.js"></script>'],
-      '/s.js': ['text/javascript', SCRIPT],
-    });
-    const store = Store.temporary();
-    t.after(() => store.remove());
-    const { call } = harness(store, { typed: true });
-    const [{ id }] = await call('capture', { url: `${home}/`, headless: true });
-    const got = await call('what_if', { id, api: 'Navigator.hardwareConcurrency', value: '3' });
-    assert.ok(got.changed, JSON.stringify(got));
-    const told = JSON.stringify(got);
-    assert.match(told, /plain/);
-    for (const field of ['closed', 'cookie', 'stored']) assert.ok(told.includes(field), `${field}: ${told}`);
-  },
-);
+test('a field that depends on the change is named, or said to be unknown', { skip, timeout: 100000 }, async (t) => {
+  const home = await serve(t, {
+    '/': ['text/html', '<!doctype html><title>t</title><link rel=icon href="data:,"><script src="/s.js"></script>'],
+    '/s.js': ['text/javascript', SCRIPT],
+  });
+  const store = Store.temporary();
+  t.after(() => store.remove());
+  const { call } = harness(store, { typed: true });
+  const [{ id }] = await call('capture', { url: `${home}/`, headless: true });
+  const got = await call('what_if', { id, api: 'Navigator.hardwareConcurrency', value: '3' });
+  assert.ok(got.changed, JSON.stringify(got));
+  const told = JSON.stringify(got);
+  assert.match(told, /plain/);
+  for (const field of ['closed', 'cookie', 'stored']) assert.ok(told.includes(field), `${field}: ${told}`);
+});

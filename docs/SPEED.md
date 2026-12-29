@@ -75,8 +75,22 @@ are equal in every row, and most of them are inputs that happened to be the same
 
 ## Recording it faster
 
-Reading is only half of it: a page with every step written down runs about 30 times slower. The bytecode between two jumps always runs from
-the first to the last, so the hook need not write each step. **Pieces instead of steps**: it writes which way a jump went and the values
-that cannot be worked out, and nothing in between. The index works these out already. How much that saves is not measured; it needs C++.
+Reading is only half of it: a page with every step written down runs about 30 times slower. The time of a script in the hook test program,
+best of 5 runs, in ms:
+
+| | js-confuser, strong, 2.18 million steps | a plain VM loop, 11.85 million |
+|---|---|---|
+| no hook | 47 | 41 |
+| hook at every bytecode, nothing done | 82 | 188 |
+| every step written | 954 | 1,640 |
+| pieces instead of steps, same recorder | 888 | 1,461 |
+
+Calling the hook is cheap, and what the recorder does costs the time. **Pieces instead of steps**, where bytecodes that need no record keep
+V8's own handler, leave out 62 % of the calls in the loop and save 11 % of the time. So the recorder comes first: it asked V8 and Blink the
+same questions at every step. Without them it writes the same bytes in about 60 % of the time. This is in the next build of the engine.
+
+**In the browser** BotGuard took 41.5 s for 23.6 million steps, 1.75 µs each, where the test program needs 0.25 to 0.4. Two differences are
+known: Blink was asked for the page at every step, and 93 % of the blocks ended early because the names of a scope were written in between.
+What each of them costs is not measured yet.
 
 After that: places in the trace where a reader can begin (all registers, every few million steps), so that several read at once.

@@ -9,7 +9,7 @@ export const EXIT = 'exit'; // The block behind the loop
 export function textOfBlocks(blocks, entry, taken) {
   const all = merged(blocks, entry);
   const list = joined(all.blocks, all.entry);
-  const tree = structure(list, all.entry);
+  const tree = structure(list, all.entry, doing);
   if (list.length > 1 && [...walkTree(tree)].some((s) => s.cases)) return null;
   return new Writer(tree, taken).text;
 }
@@ -44,16 +44,19 @@ function merged(all, entry) {
   const blocks = new Map();
   for (const id of first.values()) {
     const { body, end } = all.get(id);
-    const now = { id, body, end: moved(end) };
-    // Where both ways are one, the condition still does what it does.
-    if (now.end.test && now.end.yes.go !== undefined && now.end.yes.go === now.end.no.go) {
-      if (!now.end.test[2]) now.body = [...body, `(${now.end.test[1]});`];
-      now.end = now.end.yes;
-    }
-    blocks.set(id, now);
+    blocks.set(id, oneWay({ id, body, end: moved(end) }));
   }
   return { blocks, entry: to(entry) };
 }
+
+// Where both ways are one, the condition still does what it does.
+function oneWay(block) {
+  const { test, yes, no } = block.end;
+  if (!test || yes.go === undefined || yes.go !== no.go) return block;
+  const does = doing(test);
+  return { ...block, body: does ? [...block.body, does] : block.body, end: yes };
+}
+const doing = (f) => (f[0] === '!' ? doing(f[1]) : f[2] ? null : `(${f[1]});`);
 
 // Blocks that only one other goes to, and always, are one with it. Those that nobody reaches are gone.
 function joined(all, entry) {
@@ -69,9 +72,8 @@ function joined(all, entry) {
     if (end.test) return { test: end.test, yes: passed(end.yes), no: passed(end.no) };
     return end.go === undefined ? end : { go: through(end.go) };
   };
-  for (const b of all.values()) if (b.id !== entry) b.end = passed(b.end);
-  const first = all.get(entry);
-  first.end = passed(first.end);
+  for (const b of all.values()) b.end = passed(b.end);
+  for (const [id, b] of all) all.set(id, oneWay(b));
   const count = new Map();
   const reached = new Set();
   const queue = [entry];

@@ -11,7 +11,9 @@
 const leaving = ({ returns, back, stop, pcs }) => (returns ? { returns, pcs } : back ? { back } : { stop });
 const targets = (end) => (end.test ? [...targets(end.yes), ...targets(end.no)] : end.go !== undefined ? [end.go] : []);
 
-export function structure(blocks, entry) {
+// `doing`: gives the statement that keeps what a condition does when both of its ways are the same, or null when it only
+// gives a value.
+export function structure(blocks, entry, doing = () => null) {
   const all = new Map(blocks.map((b) => [b.id, b]));
   const order = postorder(all, entry).reverse();
   const at = new Map(order.map((id, n) => [id, n]));
@@ -54,7 +56,7 @@ export function structure(blocks, entry) {
     if (back(id, end.go)) return [{ again: end.go }];
     return merges.has(end.go) ? [{ leave: `to ${end.go}` }] : tree(end.go);
   };
-  return tidy(tree(entry));
+  return tidy(tree(entry), doing);
 }
 
 function postorder(all, entry) {
@@ -133,36 +135,38 @@ const not = (f) => (f[0] === '!' ? f[1] : NEGATED[f[0]] ? [NEGATED[f[0]], ...f.s
 // Only comparisons that stay right for NaN and undefined.
 const NEGATED = { '===': '!==', '!==': '===', '==': '!=', '!=': '==' };
 
-function tidy(list) {
+function tidy(list, doing) {
   let now = list;
   for (let n = 0; n < 50; n++) {
     const before = JSON.stringify(now);
-    now = pass(now, null);
+    now = pass(now, null, doing);
     if (JSON.stringify(now) === before) break;
   }
   return now;
 }
 // `falls`: where the code goes after the end of this list anyway, as { leave } or { again }.
-function pass(list, falls) {
+function pass(list, falls, doing) {
   const out = [];
   list.forEach((s, n) => {
     if (out.length && leaves(out)) return;
     const next = n === list.length - 1 ? falls : null;
     if (s.test) {
       const { pcs } = s;
-      const yes = pass(s.yes, next);
-      const no = pass(s.no, next);
-      if (!yes.length && !no.length) return;
-      if (!yes.length) out.push({ test: not(s.test), yes: no, no: [], pcs });
+      const yes = pass(s.yes, next, doing);
+      const no = pass(s.no, next, doing);
+      if (!yes.length && !no.length) {
+        const plain = doing(s.test);
+        if (plain) out.push({ plain });
+      } else if (!yes.length) out.push({ test: not(s.test), yes: no, no: [], pcs });
       else if (no.length && leaves(yes)) out.push({ test: s.test, yes, no: [], pcs }, ...no);
       else if (no.length && leaves(no)) out.push({ test: not(s.test), yes: no, no: [], pcs }, ...yes);
       else out.push({ test: s.test, yes, no, pcs });
     } else if (s.block) {
-      const inner = pass(s.block, { leave: s.label });
+      const inner = pass(s.block, { leave: s.label }, doing);
       if (uses(inner, 'leave', s.label)) out.push({ block: inner, label: s.label });
       else out.push(...inner);
     } else if (s.loop) {
-      out.push(...loop(s));
+      out.push(...loop(s, doing));
     } else if (falls && n === list.length - 1 && sameWay(s, falls)) {
       // It goes there anyway.
     } else out.push(s);
@@ -172,8 +176,8 @@ function pass(list, falls) {
 const sameWay = (s, falls) =>
   (s.leave !== undefined && s.leave === falls.leave) || (s.again !== undefined && s.again === falls.again);
 
-function loop(s) {
-  let body = pass(s.loop, s.until ? null : { again: s.label });
+function loop(s, doing) {
+  let body = pass(s.loop, s.until ? null : { again: s.label }, doing);
   const after = [];
   // What follows the loop ended up inside of it: `while (true) { if (done) { ...; return } ... }`.
   if (!s.while && !s.until) {
