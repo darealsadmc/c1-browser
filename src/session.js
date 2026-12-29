@@ -5,11 +5,12 @@ import { whoSet } from './cookie-answers.js';
 import { Buffer } from './platform.js';
 import { deedOf } from './deeds.js';
 import { howItEnded } from './endings.js';
+import { Ahead } from './ahead.js';
 import { EngineItems } from './engine.js';
 import { Flows } from './flows.js';
 import { Peers } from './peers.js';
-import { HiddenPlaces, Owners, sitesOf } from './hidden-places.js';
-import { covers, HIDDEN, readdressed, siteInside } from './sites.js';
+import { HiddenPlaces, isOut, Owners, sitesOf } from './hidden-places.js';
+import { HIDDEN, readdressed } from './sites.js';
 import { md5 } from './digests.js';
 import { summary } from './visits.js';
 import { Wire } from './wire.js';
@@ -49,12 +50,14 @@ export class Session {
   #hidden; // Sites whose doings are not to be told
   #places; // Whose the frames and workers are
   #veiled = new Set(); // Pages that show such a site now
+  #homes = new WeakMap(); // Item -> the place it happened in
   #told; // For `places`: whose everything is, whatever is hidden
   #pauses = new Map();
   #calls = new Map(); // Events of API calls by thread and number of their record
   #crashes = new Map(); // By page, until it is loaded again
   #flows = new Flows(this);
-  #engine = new EngineItems(s => this.#keepScript(s), undefined, (id) => this.scripts[id], (s) => this.#hides(s));
+  #ahead = new Ahead(r => this.#places.ahead(r.fields, r.time));
+  #engine = new EngineItems(s => this.#keepScript(s), this.#ahead, (id) => this.scripts[id], (s) => this.#hides(s));
   #wire = new Wire();
   #peers = new Peers();
   #peerItems = new Map();
@@ -96,28 +99,36 @@ export class Session {
   get untold() { return this.#engine.untold; }
   nextPart() { this.#engine.nextPart(); }
 
-  // Returns the items that are new or changed, oldest first.
-  feed(bytes) {
-    const doubts = this.#doubts.splice(0);
-    for (const i of this.#engine.feed(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length))) this.#item(i);
-    for (const [item, i] of doubts) this.#change(item, item.kind === 'send' ? this.#whoAsked(item, i, i.stack.map(named)) : { why: this.#engine.told(i).why });
+  // Returns the items that are new or changed, oldest first. When it matters whose they are, the last ones wait until the
+  // pages of that time are known; `isOver` says that nothing more comes for now.
+  feed(bytes, isOver = !this.#hidden.length && !this.#told) {
+    this.#ahead.add(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length));
+    for (const records of this.#ahead.take(isOver)) this.#take(records);
     const out = [...this.#changed].sort((a, b) => a.id - b.id);
     this.#changed.clear();
     return out;
   }
+  #take(records) {
+    const doubts = this.#doubts.splice(0);
+    for (const i of this.#engine.feed(records)) this.#item(i);
+    for (const [item, i] of doubts) this.#change(item, item.kind === 'send' ? this.#whoAsked(item, i, i.stack.map(named)) : { why: this.#engine.told(i).why });
+  }
 
   // Nothing more comes. Adds what was still waiting, and requests without an end as far as they were recorded. Returns what is new or changed.
   end() {
+    for (const records of this.#ahead.take(true)) this.#take(records);
     for (const i of this.#engine.rest()) this.#item(i);
     for (const r of this.#wire.rest()) this.#finished(r, this.#at(this.#newest), true);
     // No record says that a data channel was closed. Nothing more can come now.
     for (const item of this.#peerItems.values()) this.#change(item, { done: true });
     this.#ending = this.#engine.finish();
-    return this.feed(new Uint8Array(0));
+    return this.feed(new Uint8Array(0), true);
   }
 
   /** Frames and workers that are left out while a site is hidden, because nothing says whose they are. */
   get unknownPlaces() { return this.#places.unknown; }
+  /** Events of a shown page that were left out, because its tab was at a hidden site when they were understood. */
+  justBefore = 0;
   // The date of the newest record.
   get now() { return this.#at(this.#newest); }
   // The date of a moment on the recorder's clock, once a record has told it.
@@ -142,7 +153,7 @@ export class Session {
   }
   #isHidden(url) {
     this.#told?.add(undefined, sitesOf(url));
-    return !!this.#hidden.length && covers(this.#hidden, siteInside(url));
+    return isOut(sitesOf(url), this.#hidden);
   }
   // Everything that decides whether an item is left out says so here, also while nothing is hidden.
   #owned(thing, { url, home, page }) {
@@ -156,7 +167,11 @@ export class Session {
     // An agent may have opened a site that was hidden only later.
     const address = item.kind === 'agent' ? item.value : item.url;
     if (!item.veiled) this.#owned(item, { url: address, home, page: item.page });
-    if (item.veiled || !(this.#veiled.has(item.page) || this.#isHidden(address) || this.#places.isOut(home))) return;
+    if (home) this.#homes.set(item, home);
+    if (item.veiled) return;
+    const isOutItself = this.#isHidden(address) || this.#places.isOut(home);
+    if (!isOutItself && !this.#veiled.has(item.page)) return;
+    if (!isOutItself && this.#homes.has(item) && !this.#places.isOut(this.#homes.get(item))) this.justBefore++;
     this.#hide(item);
   }
   #hide(item) {
@@ -174,7 +189,10 @@ export class Session {
 
   #record(r) {
     const f = r.fields;
-    if (r.kind === 'RealmBegin') this.#places.add(r.process, f);
+    if (r.kind === 'RealmBegin') {
+      this.#places.add(r.process, f, r.time);
+      this.#told?.add(undefined, this.#places.of(f)); // Also a frame in which nothing else happened
+    }
     this.#newest = Math.max(this.#newest, r.time / 1e6);
     if (r.kind === 'PartBegin') this.#clock ??= f.value - r.time / 1e6;
     else if (r.kind === 'RealmBegin' && f.frame) this.#realm(r.process, f, r.time / 1e6);
@@ -374,6 +392,7 @@ export class Session {
     // It keeps its number.
     if (this.#hides(s)) {
       this.scripts.push({ id: this.scripts.length, url: '', kind: s.kind, at: this.#at(s.time), veiled: true });
+      this.#owned(this.scripts.at(-1), { url: s.url, home: s.home, page: this.#pageOf(s.frame, s.mark[0]) });
       return this.scripts.length - 1;
     }
     this.scripts.push({ id: this.scripts.length, url: s.url, kind: s.kind, source: this.#light ? undefined : s.source, line: s.line, column: s.column, ...(s.inline && { inline: true }), page: this.#pageOf(s.frame, s.mark[0]), at: this.#at(s.time), maker: s.stack?.[0], ...(s.failed && { failed: true }), ...(s.world && { world: s.world }) });

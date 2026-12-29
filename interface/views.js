@@ -95,13 +95,13 @@ export const apis = (app, items) => {
   if (counted) {
     return el('div', { class: 'whole' }, viewBar(app, 'counted', choices, `${count(others.length)} APIs  ${count(sum(others, r => r.calls))} calls`), grid(app, 'counted', {
       rows: others, sort: ['n', true], empty: app.counts ? 'No API without a recorded caller' : 'The filter asks for a caller, which these have not',
-      columns: [{ key: 'name', title: 'API', value: r => r.name }, { ...N, about: 'The counter of the engine when it was last written, at the 1st, 2nd, 4th, 8th call', width: '90px' }],
+      columns: [{ key: 'name', title: 'API', value: r => r.name, apart: r => r.name }, { ...N, about: 'The counter of the engine when it was last written, at the 1st, 2nd, 4th, 8th call', width: '90px' }],
     }));
   }
   return el('div', { class: 'whole' }, viewBar(app, 'api', choices, `${count(rows.length)} APIs  ${atLeast(total(rows))} calls, ${count(sum(rows, r => r.seen))} with caller`), grid(app, 'api', {
     rows: only ? out : rows, sort: ['n', true], attributes: r => ({ 'data-api': r.name, chosen: app.state.chosen === `api ${r.name}` }),
     columns: [
-      { key: 'name', title: 'API', width: 'minmax(0, 1.3fr)', value: r => r.name },
+      { key: 'name', title: 'API', width: 'minmax(0, 1.3fr)', value: r => r.name, apart: r => r.name },
       { key: 'op', title: 'Op', width: '62px', from: 700, soft: true, value: r => r.op },
       EVERY,
       { key: 'seen', title: 'With caller', about: ATLEAST, width: '72px', num: true, soft: true, from: 800, value: r => r.seen, text: r => count(r.seen) },
@@ -236,7 +236,7 @@ export function scripts(app, items) {
     return whole(`${count(sum(wasm, r => r.calls))} calls`, grid(app, 'wasm', {
       rows: wasm, sort: ['n', true], empty: 'No calls between JavaScript and WASM', attributes: r => itemRow(app)(r.last),
       columns: [
-        { key: 'way', title: 'Direction', width: '76px', value: r => opOf(r.last) }, { key: 'name', title: 'Function', value: r => targetOf(r.last) }, N,
+        { key: 'way', title: 'Direction', width: '76px', value: r => opOf(r.last) }, { key: 'name', title: 'Function', value: r => targetOf(r.last), apart: r => targetOf(r.last) }, N,
         { key: 'value', title: 'Last call', width: 'minmax(0, 1.6fr)', value: r => resultOf(r.last) }, { key: 'module', title: 'Module', width: 'minmax(0, 130px)', from: 700, soft: true, value: r => r.last.module },
         { ...AT, value: r => spot(r.last.who) },
       ],
@@ -352,7 +352,7 @@ export function overview(app, items) {
       })),
       cookies.length > 0 && block('Cookies', `${plural(cookies.length, 'cookie')}  ${plural(callsIn(stores), 'write')}`, grid(app, 'cookies', {
         rows: cookies, most: 14, attributes: r => itemRow(app)(r.last),
-        columns: [{ key: 'name', title: 'Name', value: r => targetOf(r.last) }, { key: 'domain', title: 'Domain', width: 'minmax(0, 130px)', soft: true, value: r => r.last.domain }, { key: 'size', title: 'Size', width: '46px', num: true, value: r => r.last.size }, { ...N, title: 'Writes' }, { key: 'by', title: 'Set by', width: 'minmax(0, 1fr)', soft: true, value: r => (r.last.by === 'server' ? 'Set-Cookie' : r.last.by === 'unknown' ? 'not known' : `${fnOf(r.last.who)} ${spot(r.last.who)}`) }],
+        columns: [{ key: 'name', title: 'Name', value: r => targetOf(r.last), apart: r => targetOf(r.last) }, { key: 'domain', title: 'Domain', width: 'minmax(0, 130px)', soft: true, value: r => r.last.domain }, { key: 'size', title: 'Size', width: '46px', num: true, value: r => r.last.size }, { ...N, title: 'Writes' }, { key: 'by', title: 'Set by', width: 'minmax(0, 1fr)', soft: true, value: r => (r.last.by === 'server' ? 'Set-Cookie' : r.last.by === 'unknown' ? 'not known' : `${fnOf(r.last.who)} ${spot(r.last.who)}`) }],
       })),
       changes(app)));
 }

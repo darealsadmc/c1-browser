@@ -31,7 +31,7 @@ for (const kind of BIT_VMS) {
     const script = bitVm(kind);
     const [records] = await traceOf(script(RECORDED));
     const choice = await chooseVm(records, resultOf);
-    assert.equal(readingOf(choice).state, 'checked');
+    assert.equal(readingOf(choice).state, 'fits');
     // Some are also found by the number that picks the handler. Here it is about the call.
     const place = doingLikeOne(records).find((site) => site.position);
     const lifted = lift(records, { dispatch: dispatchFrom(place, records) });
