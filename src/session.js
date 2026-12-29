@@ -363,10 +363,17 @@ export class Session {
     this.#lastDeed(item);
   }
   #lastDeed(item) {
-    const deeds = this.items.filter(i => i.pid === item.pid && i.kind !== 'crash');
+    const all = this.items.filter(i => i.pid === item.pid && i.kind !== 'crash');
+    // That a script ran is written when it has ended, so after everything it did. It says nothing about the end.
+    const did = all.filter(i => i.kind !== 'run');
+    const deeds = did.length ? did : all;
+    // Threads are read one after the other, so the time counts and not the order here.
+    const latest = list => list.reduce((a, b) => (a && a.at > b.at ? a : b), undefined);
     // Brave's own scripts and extensions also run in the page, often last. Where the site was matters more.
-    const last = deeds.findLast(i => !i.world) ?? deeds.at(-1);
-    if (last) this.#change(item, { last: last.id, who: last.who, stack: last.stack, why: last.why });
+    const last = latest(deeds.filter(i => !i.world)) ?? latest(deeds);
+    // Of what is done again and again only the number is written, about once a second: which of them was last is not known.
+    const maybe = deeds.filter(i => i !== last && !i.world === !last.world && i.again?.until >= last.at).length;
+    if (last) this.#change(item, { last: last.id, maybeLater: maybe || undefined, who: last.who, stack: last.stack, why: last.why });
     else this.#change(item, { why: [{ gap: 'it had done nothing that is recorded' }] });
   }
   #backAgain(page) {

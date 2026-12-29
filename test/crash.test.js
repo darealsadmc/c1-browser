@@ -48,7 +48,10 @@ test('a crash is an event that names the last thing the page did', () => {
   assert.equal(crash.name, 'crashed');
   assert.equal(crash.code, '0x80000003');
   assert.match(crash.because, /own checks/);
-  assert.equal(crash.last, session.items.findLast(i => i.pid === last.pid && i.kind !== 'crash').id);
+  const deeds = session.items.filter(i => i.pid === last.pid && i.kind !== 'crash' && i.kind !== 'run' && !i.world);
+  const named = session.items[crash.last - 1];
+  assert.equal(named.at, Math.max(...deeds.map(i => i.at)), 'by time, also when another thread was read later');
+  assert.notEqual(named.kind, 'run', 'that a script ran is written when it has ended, and is no deed');
   assert.equal(session.pages.get(crash.page).url, 'https://example.test/');
   assert.equal(crash.part, undefined, 'the whole page, not a frame of it');
   assert.equal(crash.over, undefined);
@@ -75,7 +78,7 @@ test('the C1 page says that a page crashed, until it is loaded again', { skip, t
   const banner = await until('the banner', () => c1("document.getElementById('stopped').innerText"), s => /127\.0\.0\.1:\d+ \w+/.test(s));
   assert.match(banner, /crashed|ended/);
   await c1("document.querySelector('#stopped button').click()");
-  assert.match(await until('its detail', () => c1("document.getElementById('detail').innerText"), s => /Last event/i.test(s)), /maxTouchPoints/);
+  assert.match(await until('its detail', () => c1("document.getElementById('detail').innerText"), s => /last events?/i.test(s)), /maxTouchPoints/);
   await site.send('Page.reload');
   await until('the banner to go', () => c1("document.getElementById('stopped').hidden"), x => x === true);
   assert.equal(await c1("document.getElementById('state').textContent.includes('gap')"), false, 'the new process is not a gap in the old one');
