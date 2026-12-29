@@ -1,0 +1,55 @@
+// The list of views at the side: what was recorded, and the tools. It folds to icons, and in the sidebar it always is.
+import { el } from './format.js';
+
+export const GROUPS = {
+  Evidence: ['Overview', 'Network', 'API', 'Scripts', 'Code', 'Execution', 'Trace', 'Diff', 'Search', 'Recordings'],
+  Tools: ['Breakpoints', 'Agents'],
+};
+export const VIEWS = Object.values(GROUPS).flat();
+
+// Drawn for this page, 16 by 16, in lines.
+const ICONS = {
+  Overview: 'M2.5 13.5v-5M6.2 13.5v-11M9.8 13.5v-8M13.5 13.5V10',
+  Network: 'M5 13.5v-11M2.5 5 5 2.5 7.5 5M11 2.5v11M8.5 11l2.5 2.5 2.5-2.5',
+  API: 'M8 1.5v4M8 10.5v4M1.5 8h4M10.5 8h4M8 7.9v.2',
+  Scripts: 'M3.5 1.5h6l3 3v10h-9zM9.5 1.5v3h3',
+  Code: 'M5.5 4 1.5 8l4 4M10.5 4l4 4-4 4',
+  Execution: 'M3 1.5v11h4M3 6.5h4M9.5 6.5h4.5M9.5 12.5h4.5M5.5 2.5H11',
+  Trace: 'M2 3.5h1.5M6 3.5h8M2 8h1.5M6 8h5M2 12.5h1.5M6 12.5h7',
+  Diff: 'M5 2.5v6M2 5.5h6M8.5 12.5H14',
+  Search: 'M11 6.7a4.3 4.3 0 1 1-8.6 0 4.3 4.3 0 0 1 8.6 0M9.9 9.9l4 4',
+  Recordings: 'M1.5 3.5h4.5l1.5 2h7v7.5h-13z',
+  Breakpoints: 'M5.5 2h5L14 5.5v5L10.5 14h-5L2 10.5v-5zM5.5 8h5',
+  Agents: 'M3 5.5h10V13H3zM8 5.5V2.5M6 8.5V10M10 8.5V10M1 8.5V10M15 8.5V10',
+  Fold: 'M2 3h12v10H2zM6.5 3v10',
+};
+const SVG = 'http://www.w3.org/2000/svg';
+function icon(name) {
+  const node = document.createElementNS(SVG, 'svg');
+  const path = document.createElementNS(SVG, 'path');
+  node.setAttribute('viewBox', '0 0 16 16');
+  node.setAttribute('aria-hidden', 'true');
+  path.setAttribute('d', ICONS[name]);
+  node.append(path);
+  return node;
+}
+
+// What the list holds. open(view), fold()
+export function rail({ open, fold }) {
+  const entry = (name) => {
+    const key = VIEWS.indexOf(name) + 1;
+    const title = key < 10 ? `${name} (${key})` : name;
+    return el('button', { type: 'button', title, onclick: () => open(name) }, icon(name), el('span', {}, name));
+  };
+  const groups = Object.entries(GROUPS).map(([title, names]) =>
+    el('div', { role: 'group', 'aria-label': title }, el('h2', {}, title), ...names.map(entry)),
+  );
+  const button = { type: 'button', id: 'fold', title: 'Fold (m)', 'aria-label': 'Fold the list', onclick: fold };
+  return [...groups, el('button', button, icon('Fold'))];
+}
+export function markView(node, name) {
+  for (const b of node.querySelectorAll('[role=group] button')) {
+    if (b.textContent === name) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  }
+}
