@@ -24,14 +24,22 @@ missing there. The last column says how far that is.
 
 | Rule | Shared part | Test |
 | --- | --- | --- |
-| Marked text stays that text while one scrolls and while a site is busy. Copying gives all marked rows, also those that are not drawn. Ctrl+A takes the list that was pressed last | `interface/rows-in-sight.js` | `test/interface-marking.test.js`: Network, Trace, Code |
+| Marked text stays that text while one scrolls and while a site is busy. Copying gives all marked rows, also those that are not drawn, one line each. Ctrl+A takes the list that was pressed last | `interface/rows-in-sight.js` | `test/interface-marking.test.js`: Network, Trace, Code |
 | A press arrives at the row that was under the pointer | `held` in `interface/app.js` | `test/interface-steady.test.js`: Network |
-| Going back leads to the same row at the same height | `interface/trail.js` | none for all views yet |
+| The wheel right after a press keeps the height it gave, and marks nothing | `findChosen` in `interface/app.js` | `test/windows-*.test.js` |
+| A press on marked text opens its row; a drag, a double click and Shift mark and open nothing | `hasMarked` in `interface/rows-in-sight.js` | `test/windows-*.test.js` |
+| A press does the same in a paused view | `held` in `interface/app.js` | `test/windows-*.test.js` |
+| A value that is missing is never written as `undefined` | none | `test/windows-*.test.js` |
+| Going back leads to the same row at the same height, also in panes that scroll by themselves | `interface/trail.js`, `scrollers` in `interface/app.js` | `test/windows-*.test.js` |
 | Everything can be reached with keys, and one sees where one is | none yet | none yet |
 | From 320 to 1,600 pixels, at 100, 125 and 150 percent, nothing is cut off without a way to read it | `interface/columns.js`, `interface/short-names.js` | none for all views yet |
 | Loading, nothing there, nothing fits the filter, and broken are four different things, and each says which one it is | `message` in `interface/app.js` | none for all views yet |
 | With 300,000 events a letter, a press or a step of the wheel is answered within 100 ms | none yet | none yet |
 | What a site wrote is only ever text | `el` in `interface/format.js` | `test/interface.test.js`: not all views |
+
+`test/every-window.js` has a place for each view and each longer list in it, and `test/window-rules.js` the rules that are tried in
+all of them with a mouse: quiet, and while a recording grows four times a second (`test/full-visit.js`). `test/windows.test.js`
+fails for a view without a place, and for a place that no file tries. What single windows show is in `test/window-details.test.js`.
 
 ## Views
 
@@ -128,6 +136,7 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   `interface/font-characters.js` when the page cannot unpack a WOFF2); a sound as the outline of its first channel; WASM as its sections.
   A picture over 40 million pixels and a sound over 240 s are not unpacked: a small file can unpack to a huge one. The same view stands in
   the details of a call that got or gave a data: address or the bytes of a file, such as `toDataURL`.
+  Of a picture that moves the first frame is shown, with the number of all.
   A picture is made to fit its pane, with the percent in the last line, and a click turns between that and its own size.
 - An answer that was not recorded, or only in part, says how many bytes are missing: in place of the body, above it and in Raw. `Down` has all
   bytes that came; `≥` stands there where nobody knows how many are missing. `none` is an answer without a body.
