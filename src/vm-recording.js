@@ -5,8 +5,8 @@ import { explain } from './explain.js';
 import { lift } from './lift.js';
 import { canRun, resultOf } from './run-script.js';
 import { sourceOf, traceOf } from './step-traces.js';
-import { callSitesText } from './call-sites.js';
-import { TracedVm, dispatchOf, doingLikeOne } from './traced-vm.js';
+import { callSitesText, doingLikeOne } from './call-sites.js';
+import { TracedVm, dispatchOf } from './traced-vm.js';
 
 const MOVED =
   'when the script ran again its VM stood at another place, so there is no copy of the program: instructions that never ran are missing'; // prettier-ignore

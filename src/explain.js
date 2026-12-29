@@ -364,10 +364,13 @@ export function predicts(shape, { at: before, real }, s, step) {
 
 // "Go on while running" is asked in every step and belongs to the loop around the handlers, not to them.
 function dropGuards(opcodes) {
-  const lasting = [...opcodes.values()].flatMap((o) => [...o.blocks.values()].flat()).filter((w) => w.next && w.proven);
+  const all = [...opcodes.values()].flatMap((o) => [...o.blocks.values()].flat());
+  const lasting = all.filter((w) => w.next && w.proven);
   const [first] = lasting;
   const guards = (first?.conditions ?? [])
     .filter((c) => lasting.every((w) => w.conditions.some((d) => text(c) === text(d))))
+    // The end of a loop that every instruction reads its opcode in tells that way from the next round.
+    .filter((c) => !all.some((w) => w.conditions.some((d) => d[1] !== c[1] && text(c[0]) === text(d[0]))))
     .map(text);
   if (lasting.length < 2) return;
   for (const o of opcodes.values())

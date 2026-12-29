@@ -361,9 +361,18 @@ class Stretch {
 // `like` is another recording of the same VM that is lifted already: functions and variables get the names they have
 // there, so that what was explained there can be tried here.
 // Steps behind the first `formulas` ones have no formulas, only what they wrote: `states` holds that for every step.
+// `part`: { state, steps } reads only so many steps, from what StepCheck.stateAt() gave. A long trace does not fit into
+// the memory as a whole. What decodes texts is not known then.
 export function lift(
   records,
-  { like, dispatch = like?.dispatch ?? findDispatch(records), most = Infinity, formulas = FORMULAS, position } = {},
+  {
+    like,
+    dispatch = like?.dispatch ?? findDispatch(records),
+    most = Infinity,
+    formulas = FORMULAS,
+    position,
+    part,
+  } = {},
 ) {
   if (!dispatch) return null;
   const names = new Names(like?.names);
@@ -371,8 +380,10 @@ export function lift(
   const versions = new Map([...(like?.versions ?? [])].map(([opcode, list]) => [opcode, [...list]]));
   const handlers = new Handlers();
   const looking = { names, first: true, counters: [], codes, versions: new Map(), handlers };
-  const { runs } = cut(records, dispatch, looking, most);
+  const { runs, position: found } = cut(records, dispatch, { ...looking, part }, most);
   names.settle();
+  // A dispatcher that was found by what it does has its position in a place that is known.
+  if (found) position ??= placeName(found, names);
   const votes = runs.map((r) => countOf(r.counters.map((node) => placeName(node, names))));
   const total = countOf([]);
   for (const [name, n] of votes.flatMap((v) => [...v])) total.set(name, (total.get(name) ?? 0) + n);
@@ -398,7 +409,7 @@ export function lift(
     cells.length === 1 && cells[0][1] >= fetches * ALWAYS ? cells[0][0] : null;
   const inner = runs.filter((r) => r.parent);
   const isApart = inner.length > 0 && inner.every((r) => homeOf(r) && homeOf(r) !== homeOf(runs[r.parent.run]));
-  return cut(records, dispatch, { names, counters, codes, versions, formulas, handlers, moving, isApart }, most);
+  return cut(records, dispatch, { names, counters, codes, versions, formulas, handlers, moving, isApart, part }, most);
 }
 const countOf = (list) => {
   const counts = new Map();
@@ -406,7 +417,7 @@ const countOf = (list) => {
   return counts;
 };
 function cut(records, dispatch, about, most) {
-  const { names, first, counters, codes: like, versions, formulas = 0, handlers, moving, isApart } = about;
+  const { names, first, counters, codes: like, versions, formulas = 0, handlers, moving, isApart, part } = about;
   const steps = [];
   const states = first ? null : new States();
   const shared = new Map(); // Text of a formula -> the one that all steps with it use
@@ -475,7 +486,8 @@ function cut(records, dispatch, about, most) {
   const globals = new Map(); // Number of an object -> its name, if the script found it by that name
   const shadowEyes = {};
   const shadow = new Shadow(records, shadowEyes, like);
-  settle(shadow, records, dispatch.plain);
+  if (part) shadow.precise = true;
+  else settle(shadow, records, dispatch.plain);
 
   // ---- Formulas
   // -----------------------------------------------------------------------------------------------------------------
@@ -734,6 +746,11 @@ function cut(records, dispatch, about, most) {
     const read = follow(value, dispatch.path);
     if (read?.op !== 'cell' || !isMemory(...read.args)) return;
     const { program: id, address: key, memory = read.args[0].v } = unitAt(read);
+    select({ value, read, id, key, memory, opcode: value.v }, f);
+  });
+  // An instruction begins. `value` is what picked its code, `read` how that was read at the address `key` of the
+  // program `id`.
+  const select = ({ value, read, id, key, memory, opcode }, f) => {
     // Behind a call that left the VM, the interpreter that runs now is another one.
     const from = step ? shadow.frames.findIndex((frame) => frame.id === run.frame) : -1;
     const entered = from < 0 ? -1 : shadow.frames.findIndex((frame, n) => n > from && frame.outside);
@@ -772,7 +789,10 @@ function cut(records, dispatch, about, most) {
         handlers: null, // The list that functions for opcodes came from
         written: new Set(),
         outputs: new Map(),
-        pc: (moving && placeName(positionOf(key, moving) ?? key, names)) || counters[runs.length],
+        pc:
+          (moving && placeName(positionOf(key, moving) ?? key, names)) ||
+          (!first && dispatch.position && placeName(key, names)) ||
+          counters[runs.length],
         asWritten: asWritten(),
         calls: [], // Where the position of each caller lies, for a program that calls itself
         position: null,
@@ -793,7 +813,7 @@ function cut(records, dispatch, about, most) {
       const home = positionOf(key, FRESH)?.cell;
       if (home) run.homes.set(home, (run.homes.get(home) ?? 0) + 1);
     }
-    step = { run: run.index, read, pc: key.v, opcode: value.v, kind: value.v, stretches: [], at: shadow.steps };
+    step = { run: run.index, read, pc: key.v, opcode, kind: opcode, stretches: [], at: shadow.steps };
     step.n = states ? states.begin(step) : total;
     total++;
     stretch = new Stretch('start');
@@ -807,7 +827,39 @@ function cut(records, dispatch, about, most) {
       return asked.get(node);
     };
     shadow.cut(own);
-  });
+  };
+  // The place that calls the handlers is known, see src/call-sites.js: the function it calls is the opcode, and the
+  // address is what lies in the place that was found to tell it.
+  const opcodeOf = new Map(); // Number or name of a function -> the number that stands for it
+  let positionNode = null;
+  let hasMoved = true;
+  let joinedOn = 0; // Handlers that ran as a part of the instruction before them
+  const { key: slot, register, what: kind } = dispatch.position ?? {};
+  let holder = dispatch.position?.object; // The object that holds the position now
+  const movedIn = ({ v: object }, { v: key }) => {
+    if (slot === undefined || key !== slot || !(object instanceof Ref)) return;
+    if (kind ? object.what !== kind : object.id !== holder) return;
+    holder = object.id;
+    hasMoved = true;
+  };
+  const selectByCall = (f, i) => {
+    const value = f.regs.get(i.operands[0])?.node;
+    const key = register ? f.regs.get(register)?.node : shadow.peek(holder, slot);
+    if (!isCode(value?.v) || !isNumber(key?.v)) return;
+    // Nothing moved the position: the instruction before put this handler in place, so it belongs to that one.
+    if (step && !hasMoved) {
+      joinedOn++;
+      return;
+    }
+    hasMoved = false;
+    positionNode = key;
+    const name = dispatch.handlers?.get(value.v.id) ?? value.v.id;
+    if (!opcodeOf.has(name)) opcodeOf.set(name, opcodeOf.size);
+    const list = { op: 'const', args: [], v: shadow.object(dispatch.program) };
+    const read = { op: 'cell', args: [list, key], v: opcodeOf.get(name), cell: null, serial: -1 };
+    select({ value, read, id: dispatch.program, key, memory: list.v, opcode: read.v }, f);
+    picked(value, { v: null });
+  };
   Object.assign(shadowEyes, selections.eyes());
   const { at, branch, call, load, pick } = shadowEyes;
   inputs.watch(shadow);
@@ -850,6 +902,8 @@ function cut(records, dispatch, about, most) {
     if (isBefore()) inputs.at(n, f, i);
     now = [f, i];
     at(n, f, i);
+    if (dispatch.kind === 'calls' && f.code.number === dispatch.code && i.offset === dispatch.offset)
+      selectByCall(f, i);
   };
   shadowEyes.touch = (object) => {
     if (first && object.v instanceof Ref) names.see(object.v, place(...now), run && !away() ? run.index : runs.length);
@@ -938,6 +992,7 @@ function cut(records, dispatch, about, most) {
     if (stretch && !away()) stretch.conditions.push({ node: length, outcome: false, key: 'empty' });
   };
   shadowEyes.write = (cell, node, object, key) => {
+    movedIn(object, key);
     if (counters.length) counted(placeName({ op: 'cell', args: [object, key] }, names), node.v);
     if (isBefore()) {
       inputs.write(cell, node, object);
@@ -974,6 +1029,7 @@ function cut(records, dispatch, about, most) {
     if (isBefore()) inputs.enter(f, caller, passed);
   };
   shadowEyes.put = (f, name, node) => {
+    if (name === register && f.code.number === dispatch.code) hasMoved = true;
     if (isBefore()) {
       inputs.put(f, name);
       outside.set(`f${f.code.number}.${name}`, node);
@@ -988,14 +1044,29 @@ function cut(records, dispatch, about, most) {
     if (step !== was) return picked(node, node.args[0]);
     if (stretch && !node.pure && !f.outside) stretch.calls.push(node);
   };
+  // A function with a loop, such as one that reads a number bit by bit, can be called more than once by one handler.
+  // What comes behind the loop depends on the call, so the calls that lead to it belong to its name.
+  const calledFrom = (f) => {
+    const { frames } = shadow;
+    const calls = [];
+    for (let n = frames.lastIndexOf(f) - 1; n >= 0 && f.id !== run.frame; n--) {
+      const { id, code, last } = frames[n];
+      const call = `<${code.number}:${last.offset}`;
+      if (calls.includes(call)) break; // One that calls itself
+      calls.push(call);
+      if (id === run.frame) break;
+    }
+    return calls.join('');
+  };
   shadowEyes.head = (f, offset) => {
     if (f.outside && step) return;
     const head = `${f.code.number}:${offset}`;
     // The number of the first instruction can have been read before the loop.
     if (dispatch.heads.has(head) && (step || dispatch.isKept)) return;
     if (step) {
-      close(null, head);
-      stretch = new Stretch(head, counter);
+      const at = head + calledFrom(f);
+      close(null, at);
+      stretch = new Stretch(at, counter);
     }
     shadow.cut((node) => node === opcodeNode); // Which instruction this is does not change while it runs.
   };
@@ -1011,7 +1082,8 @@ function cut(records, dispatch, about, most) {
     // The handler that started it goes on with what it got.
     for (const f of [...left, frame]) f.outside = true;
   };
-  shadow.run(stepsOf(records), most);
+  if (part) shadow.begin(part.state).run(stepsOf(records), part.steps, part.state.position);
+  else shadow.run(stepsOf(records), most);
   finish(null);
   giveOneName(steps);
   const variables = namesOfVariables(records, runs);
@@ -1019,11 +1091,12 @@ function cut(records, dispatch, about, most) {
   states?.done();
   return {
     dispatch,
+    position: positionNode,
     states,
     variables,
     programs,
     steps,
-    cut: total, // How many there are. Of a very long program not all get formulas
+    cut: total + joinedOn, // How many there are. Of a very long program not all get formulas
     runs,
     total: shadow.steps, // Bytecodes of the whole script
     unseen: shadow.unseen,

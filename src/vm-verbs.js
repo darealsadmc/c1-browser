@@ -5,7 +5,7 @@ import { marked } from './known-names.js';
 import { byOpcode } from './operands.js';
 import { purposeOf } from './purpose.js';
 import { fromPage } from './untrusted.js';
-import { doingLikeOne } from './traced-vm.js';
+import { doingLikeOne } from './call-sites.js';
 import { listingRows, opcodeRows, valueText } from './vm-listing.js';
 import { vmOpener } from './vm-recording.js';
 import { ROLES } from './vm-roles.js';

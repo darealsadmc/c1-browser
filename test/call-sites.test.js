@@ -1,17 +1,13 @@
 // Which places look like the dispatcher of a VM by what they do.
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { test } from 'node:test';
 import { decoys } from '../bench/decoys.js';
 import { no } from '../bench/lookalikes.js';
 import { PROGRAMS } from '../bench/ordinary.js';
-import { callSites, knownFrom } from '../src/call-sites.js';
+import { callSites, callSitesText, knownFrom } from '../src/call-sites.js';
 import { stepsOf } from '../src/shadow.js';
 import { StepCheck } from '../src/step-check.js';
 import { traceOf } from '../src/step-traces.js';
-import { vmOpener } from '../src/vm-recording.js';
 import { skip } from './hook.js';
 
 const sitesOf = async (source) => callSites((await traceOf(source))[0]);
@@ -87,15 +83,12 @@ test('one that reads the next opcode at the end of the round before', { skip }, 
   assert.ok(program.fits >= 36);
 });
 
-test('the answer names that place and does not call it proven', { skip }, async () => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-sites-'));
-  try {
-    const file = path.join(folder, 'hidden.js');
-    fs.writeFileSync(file, HIDDEN);
-    await assert.rejects(vmOpener(null)(file), /Looks like a dispatcher by what it does, not proven: .*79 calls of 9 /);
-  } finally {
-    fs.rmSync(folder, { recursive: true });
-  }
+test('the text about a place does not call it proven', { skip }, async () => {
+  const [records] = await traceOf(HIDDEN);
+  assert.match(
+    callSitesText(callSites(records)),
+    /Looks like a dispatcher by what it does, not proven: .*79 calls of 9 /,
+  );
 });
 
 // Whether a condition was true or not, the call behind it is the same one. src/step-check.js reads code in pieces, and

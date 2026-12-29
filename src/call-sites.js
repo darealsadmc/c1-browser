@@ -21,7 +21,7 @@ const MOST_COMMON = 0.6; // Of the calls of a place may go to one function
 const MOST_SITES = 16; // Are watched a second time
 const MOST_PLACES = 4000; // Numbers that are watched for one place
 const TRIAL = 64; // Calls after which a number that seldom changes is no longer watched
-const ALWAYS = 0.9;
+const MOSTLY = 0.75; // Of the calls have a new number. An instruction can put a list of handlers in place that run next
 const WRONG = 0.02; // Of the calls may contradict a number
 const HISTORIES = [1, 2, 3, 6];
 const SAMPLES = 40; // Calls of a place that are walked back
@@ -51,7 +51,8 @@ export function knownFrom(sequence, n) {
   return all ? right / all : null;
 }
 
-// Each place that calls something: how often, what, and from how many runs of its function. Once for each of NAMES.
+// Each place that calls something: how often, what, and how many functions in each run of its own. Once for each of
+// NAMES.
 function countCalls(records, bytes) {
   const sites = new Map();
   let runs = 0;
@@ -63,7 +64,7 @@ function countCalls(records, bytes) {
       if (!(target instanceof Ref)) return;
       const key = siteOf(f, offset);
       if (!sites.has(key)) {
-        const empty = (nameOf) => ({ key, nameOf, sequence: [], targets: new Map(), runs: new Set() });
+        const empty = (nameOf) => ({ key, nameOf, sequence: [], targets: new Map(), runs: new Map() });
         sites.set(key, NAMES.map(empty));
       }
       for (const { nameOf, sequence, targets, runs: own } of sites.get(key)) {
@@ -72,7 +73,8 @@ function countCalls(records, bytes) {
         const known = targets.get(name);
         known.count++;
         sequence.push(known.number);
-        own.add(f.run);
+        if (!own.has(f.run)) own.set(f.run, new Set());
+        own.get(f.run).add(target);
       }
     },
   };
@@ -108,6 +110,19 @@ class Teller {
     const forward = [...this.strides].filter((n) => n > 0).length;
     return forward > 1 || [...this.#landings].some((value) => value !== this.#first);
   }
+}
+
+// A VM that is set up anew for each run has other functions each time. Those of one code are told apart by when they
+// were made after the first that ran. If a run made them in another way, one handler gets two names, and each has to be
+// explained on its own.
+function handlerNames(runs) {
+  const names = new Map();
+  for (const all of runs.values())
+    for (const own of Map.groupBy(all, NAMES[1]).values()) {
+      const first = Math.min(...own.map((f) => f.id));
+      for (const f of own) if (!names.has(f.id)) names.set(f.id, `${NAMES[1](f)} ${f.id - first}`);
+    }
+  return names;
 }
 
 // Watches the numbers that change between two calls of each place.
@@ -164,12 +179,14 @@ class Watch {
     tellers.get(place).take(value, number);
   }
   // The number that tells best what a place calls, or null.
-  positionOf({ key, nameOf, targets }) {
+  positionOf({ key, nameOf, targets, runs }) {
+    // Functions with one code can be different handlers, as those of a maker are. In one run they are told apart.
+    const handlers = runs.values().reduce((most, all) => Math.max(most, all.size), targets.size);
     const { tellers, calls, samples } = this.#sites.get(key).find((site) => site.nameOf === nameOf);
     const good = [...tellers]
-      .filter(([, t]) => t.seen >= calls * ALWAYS && t.wrong <= t.seen * WRONG && t.again > 0)
-      .filter(([, t]) => t.values.size > targets.size && t.jumps)
-      .sort(([, a], [, b]) => a.wrong - b.wrong || a.values.size - b.values.size);
+      .filter(([, t]) => t.seen >= calls * MOSTLY && t.wrong <= t.seen * WRONG && t.again > 0)
+      .filter(([, t]) => t.values.size > handlers && t.jumps)
+      .sort(([, a], [, b]) => a.wrong - b.wrong || b.seen - a.seen || a.values.size - b.values.size);
     if (!good.length) return null;
     const [[place, { values, seen, wrong, again }]] = good;
     return { place, addresses: values.size, seen, wrong, again, rivals: good.length - 1, samples };
@@ -228,7 +245,7 @@ export function callSites(records, bytes = stepsOf(records)) {
   return places.map((ways) => {
     const positions = ways.map((site) => watch.positionOf(site));
     const best = Math.max(0, positions.findIndex(Boolean));
-    const { key, sequence, targets, runs } = ways[best];
+    const { key, nameOf, sequence, targets, runs } = ways[best];
     const { samples, ...position } = positions[best] ?? {};
     const { number, script, start } = codes.get(Math.floor(key / EVERY));
     return {
@@ -238,6 +255,7 @@ export function callSites(records, bytes = stepsOf(records)) {
       offset: key % EVERY,
       calls: sequence.length,
       targets: targets.size,
+      handlers: nameOf === NAMES[1] ? handlerNames(runs) : null,
       common: Math.max(...targets.values().map((t) => t.count)) / sequence.length,
       runs: runs.size,
       known: Object.fromEntries(HISTORIES.map((n) => [n, knownFrom(sequence, n)])),
@@ -269,4 +287,47 @@ export function callSitesText(sites) {
     ].join(', ');
   });
   return texts.length ? `Looks like a dispatcher by what it does, not proven: ${texts.join('. ')}` : '';
+}
+
+const placesOf = new WeakMap(); // Records -> their places
+/** The same, kept: it reads the trace twice more, so it is asked only when the formulas do not settle it. */
+export function doingLikeOne(records) {
+  if (!placesOf.has(records)) placesOf.set(records, callSites(records));
+  return placesOf.get(records);
+}
+
+// Where lift() finds the position: { register } of the function that calls, or { key, object } or { key, what } for the
+// object with that number, or for the one of that kind that got such an entry last.
+function whereIs(place) {
+  const [, register] = /^register (\w+)$/.exec(place) ?? [];
+  if (register) return { register };
+  const [, what, object, name] = /^(?:any (\w+)|(\d+))\.(.+)$/s.exec(place) ?? [];
+  if (name === undefined) return null; // A variable of a scope
+  const key = /^\d+$/.test(name) ? Number(name) : name;
+  return what ? { what, key } : { object: Number(object), key };
+}
+
+/** What lift() needs to cut a trace at such a place, or null if its position or its program is not known. */
+export function dispatchFrom({ code, offset, calls, targets, handlers, position, program }, records) {
+  const where = position && whereIs(position.place);
+  if (!where || !program) return null;
+  const loops = [...codesOf(records).get(code).at.values()].filter((i) => i.name === 'JumpLoop' && i.offset > offset);
+  const heads = loops.map((i) => i.operands.at(-1)).filter((head) => head <= offset);
+  const site = `calls:${code}:${offset}`;
+  return {
+    kind: 'calls',
+    site,
+    places: new Set([site]),
+    code,
+    offset,
+    handlers, // Number of a function -> its name, if each run has functions of its own
+    count: calls,
+    opcodes: new Set(Array.from({ length: targets }, (_, n) => n)),
+    heads: new Set(heads.map((head) => `${code}:${head}`)),
+    position: where,
+    program: Number(program.list.slice(1)),
+    path: '',
+    plain: true,
+    others: [],
+  };
 }

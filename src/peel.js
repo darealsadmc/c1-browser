@@ -16,9 +16,8 @@ export function scriptOf(made, globals) {
 }
 
 // `made` is what decompile() gives. { lines, call, unknown, names, missing }: the script without the call that starts
-// it, and what it calls the objects of the recording, by their numbers. `missing`: functions of the script that lie in
-// the memory, such as the handlers of the VM itself. Most programs never touch them, so the script stops only if one is
-// called.
+// it, and what it calls the objects of the recording, by their numbers. `missing`: functions of the script, such as the
+// handlers of the VM itself. Most programs only hold them or pass them on, so the script stops only if one is called.
 export function peeled(made, globals = new Map()) {
   const unknown = [];
   const lines = [];
@@ -39,7 +38,7 @@ export function peeled(made, globals = new Map()) {
     }
     if (isStandard(globals.get(v.id))) return globals.get(v.id);
     if (names.has(v.id)) return names.get(v.id);
-    if (v.what === 'function' && about.includes('.')) {
+    if (v.what === 'function') {
       missing.push(`${about}: a function ${v.about}`.trim());
       return `missing(${literal(missing.at(-1))})`;
     }

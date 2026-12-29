@@ -135,7 +135,10 @@ Then `src/site-program.js` follows up to 40 of its calls back: the check gives t
 formulas from there to the call, through all loops. Where these formulas read one list at the number divided by 1, 2, 4 … 32, that list is
 named as the program.
 
-Such a place `looks like a dispatcher`. That is no proof, and the answer says `proven: false` beside the counts. In a recorded page with
+Such a place `looks like a dispatcher`. That is no proof, and the answer says `proven: false` beside the counts. When no other place stands
+and the trace is smaller than about 5 million steps, the VM is lifted from there: each call begins an instruction, the function is its opcode
+and the number its address. A handler that runs without a new number, because the instruction before put it in place, belongs to that one.
+Only a program that gives the recorded result is taken; everything else stays a hint. In a recorded page with
 26.2 million steps one place of all passes: 5,564 calls of 53 functions, 3,315 numbers, 2,249 calls that came back to one of them and 13 of
 these that called something else (0.2%). In 38 of 40 calls the choice was read from one list at the number divided by 8, so the opcodes are
 read bit by bit. All of it takes 17 s. These counts take every call for an instruction that was fetched. Read by hand, 523 of them are not:

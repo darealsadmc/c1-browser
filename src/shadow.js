@@ -598,6 +598,20 @@ export class Shadow {
     this.#leave(above + 1);
     this.#ghosts = top.ghosts + 1 + above;
   }
+  /** An object of the recording, by its number. */
+  object(id) {
+    return this.#objects.get(id);
+  }
+  /** What a place of an object holds now, as a read of it, or null. */
+  peek(id, key) {
+    const object = this.#objects.get(id);
+    const cell = `${id}.${key}`;
+    const held = this.#cells.get(cell);
+    if (!object || !held) return null;
+    const v = held.node ? held.node.v : held.v;
+    const from = held.node && !this.#isOld(held) ? held.node : undefined;
+    return { op: 'cell', args: [constant(object), constant(key)], v, cell, from, serial: ++this.#serial };
+  }
   // What apply() reads out of a list.
   #heldIn(list, n) {
     const cell = `${list.v.id}.${n}`;

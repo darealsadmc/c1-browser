@@ -5,16 +5,18 @@
 //   does it run a program, with instructions that differ and pass values on (src/is-vm.js)
 //   does its program give what the script got, when it runs with the recorded input (src/recorded-result.js)
 //   does the work of the script happen inside of it, or is it only a helper on the way
+import { dispatchFrom, doingLikeOne } from './call-sites.js';
 import { decompile } from './decompile.js';
 import { explain } from './explain.js';
 import { isVm } from './is-vm.js';
 import { findDispatch, lift } from './lift.js';
 import { tryOnRecorded } from './recorded-result.js';
-import { Ref } from './shadow.js';
+import { Ref, stepsOf } from './shadow.js';
 
 const MOST = 5; // Places that are tried
 const HALF = 0.5;
 const NEARLY = 0.9; // Of its steps, for one that is taken although its result could not be checked
+const LARGEST = 10e6; // Bytes of steps, about 5 million of them, of a trace that is lifted from a place by what it does
 const PATIENCE = 30_000; // Milliseconds after which no other place is tried
 const percent = (x) => `${Math.round(x * 100)}%`;
 
@@ -107,7 +109,13 @@ const isBetter = (a, b) => {
  * nothing speaks against, or null, and all others with the reasons why not.
  */
 export async function chooseVm(records, runScript, first = findDispatch(records)) {
-  if (!first) return { chosen: null, others: [] };
+  const all = first ? await judgeAll(records, runScript, first) : [];
+  const [best] = all.filter((one) => !one.against.length).sort(isBetter);
+  const isSure = best?.tried?.verdict === 'same';
+  const chosen = isSure ? best : ((await byItsCalls(records, runScript, all.length + 1)) ?? best ?? null);
+  return { chosen, others: all.filter((one) => one !== chosen) };
+}
+async function judgeAll(records, runScript, first) {
   const { others, plain } = first;
   const all = [];
   const began = performance.now();
@@ -118,8 +126,19 @@ export async function chooseVm(records, runScript, first = findDispatch(records)
     // What picks code inside of a program that is understood is a part of it.
     if (isEnough(one) || performance.now() - began > PATIENCE) break;
   }
-  const [chosen = null] = all.filter((one) => !one.against.length).sort(isBetter);
-  return { chosen, others: all.filter((one) => one !== chosen) };
+  return all;
+}
+// No number from memory picks code, or no program of such a place was seen to give the recorded result. A call that looks
+// like a dispatcher by what it does is only a guess, so its program has to give that result.
+async function byItsCalls(records, runScript, number) {
+  if (stepsOf(records).length > LARGEST) return null;
+  for (const place of doingLikeOne(records)) {
+    const dispatch = dispatchFrom(place, records);
+    if (!dispatch) continue;
+    const one = await judge(records, dispatch, runScript);
+    if (!one.against.length && one.tried?.verdict === 'same') return { ...one, number };
+  }
+  return null;
 }
 
 /**
