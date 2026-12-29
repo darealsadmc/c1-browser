@@ -1,11 +1,11 @@
 // What a VM in a trace does: its opcodes, its program, and how far the explanation can be trusted. Part of the harness
 // in verbs.js.
+import { doingLikeOne } from './call-sites.js';
 import { isVm } from './is-vm.js';
 import { marked } from './known-names.js';
 import { byOpcode } from './operands.js';
 import { purposeOf } from './purpose.js';
 import { fromPage } from './untrusted.js';
-import { doingLikeOne } from './call-sites.js';
 import { listingRows, opcodeRows, valueText } from './vm-listing.js';
 import { vmOpener } from './vm-recording.js';
 import { ROLES } from './vm-roles.js';
@@ -87,6 +87,10 @@ const readingRow = ({ state, why, detail, candidates }) => ({
     .filter((c) => c.dropped)
     .map((c) => ({ dispatcher: c.number, times: c.times, opcodes: c.opcodes, why: c.dropped })),
 });
+
+// Stands before the program itself: whoever asks only for the code has to see that its result was not checked.
+const unlessChecked = ({ reading }) =>
+  !reading || reading.state === 'checked' ? {} : { state: reading.state, why: reading.why.join('; ') };
 
 // What looks like a dispatcher by what it does. Whoever has a program that gives the recorded result need not ask.
 const likeOne = (vm) => {
@@ -338,13 +342,14 @@ const verbs = {
   listing(vm, { run, other, after, limit, named }) {
     const lines = listingOf(vm, run, other, named.names).map((r) => r.line);
     const { shown, more } = pageOf(lines, { after, limit });
-    return { total: lines.length, columns: 'address opcode operands effect times', data: fromPage('script', { lines: shown }), more }; // prettier-ignore
+    const columns = 'address opcode operands effect times';
+    return { ...unlessChecked(vm), total: lines.length, columns, data: fromPage('script', { lines: shown }), more };
   },
   code(vm, { run, other, after, limit = 400 }) {
     const { code } = vm.code(run, other);
     const lines = code.split('\n');
     const { shown, more } = pageOf(lines, { after, limit });
-    return { total: lines.length, code: fromPage('script', { text: shown.join('\n') }), more };
+    return { ...unlessChecked(vm), total: lines.length, code: fromPage('script', { text: shown.join('\n') }), more };
   },
   tests(vm, { tested }) {
     if (!tested) throw new Error('Give against: a trace of the same VM with other input, or a script that makes one');
