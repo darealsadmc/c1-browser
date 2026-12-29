@@ -103,6 +103,8 @@ const positionOf = (address, moving) => {
   return moving === FRESH || (isIndex(node.args[1].v) && node.args[1].op !== 'const') ? node : null;
 };
 const HALF = 0.5;
+/** What a memory began with: a constant of the interpreter's code, or what that calculated, such as a counter. */
+export const [OWN, WORKED_OUT] = ['own', 'worked out'];
 export const LOOKED = 3e6; // Steps in which a dispatcher is looked for. Behind them only new code is read
 const place = (f, i) => `${f.code.number}:${i.offset}`;
 // A variable of the interpreter whatever its scope is called: what the first pass finds holds for the second.
@@ -524,7 +526,8 @@ function cut(records, dispatch, about, most) {
   // What got a value outside of any run -> its node: variables, and cells like `12.3` with an object of the browser.
   const outside = new Map();
   const passedOn = new WeakSet(); // Values that a function was called with, and what was calculated from them
-  const began = new Map(); // Cell that got its first value beside the VM -> whether it is one of the code itself
+  const began = new Map(); // Cell that got its first value beside the VM -> OWN, WORKED_OUT or null
+  const workedOut = new Map(); // Variable in a scope -> whether it holds what the code calculated from no argument
   const listed = new Set(); // Objects that were put into a list, before the VM began as well
   const inputs = new GivenValues();
   const partOf = new Map(); // Number of a list that is a piece of a program -> the number of that
@@ -1157,6 +1160,24 @@ function cut(records, dispatch, about, most) {
     if (node.op === 'cell') return isProgram(node.args[0].v, node) || node.as === 'char';
     return node.op !== 'reg' && node.args.length > 0 && node.args.every(isOfProgram);
   };
+  // Where the code of the interpreter has a value from, if that is no argument of a function.
+  const originOf = (node) => {
+    if (passedOn.has(node)) return null;
+    if (isFixed(node)) return OWN;
+    if (node.op === 'cell') {
+      // An entry that a counter names is another one the next time, whatever it holds.
+      const [object, key] = node.args;
+      return workedOut.get(node.cell) || (!isScope(object.v) && isWorkedOut(key)) ? WORKED_OUT : null;
+    }
+    return node.args.length > 0 && node.op !== 'call' && !isOfArgument(node) ? WORKED_OUT : null;
+  };
+  const isWorkedOut = (node) => originOf(node) === WORKED_OUT;
+  const isOfArgument = (node, seen = new Set()) => {
+    if (passedOn.has(node)) return true;
+    if (seen.has(node) || node.op === 'cell') return false;
+    seen.add(node);
+    return node.args.some((a) => isOfArgument(a, seen));
+  };
   // Whether a read finds what this stretch wrote depends on operands that can differ in another step.
   // `isOver`: the read found what a write put there, and this is a later write, which would have replaced it.
   const meet = (object, key) => {
@@ -1182,6 +1203,7 @@ function cut(records, dispatch, about, most) {
     if (first && cell) incoming.write(cell, node, object, !run);
     // A program that writes something of its input into itself is another one for another input.
     if (step && !away() && isProgram(object.v, { args: [object, key] })) asksIfGiven([key, node]);
+    if (cell && isScope(object.v)) workedOut.set(cell, isWorkedOut(node));
     if (literals.isTable(object)) return; // What it holds stands in the formula that reads it
     movedIn(object, key);
     if (node.v instanceof Ref && node.v.id && !isScope(object.v) && isIndex(key.v)) listed.add(node.v.id);
@@ -1196,7 +1218,7 @@ function cut(records, dispatch, about, most) {
     if (!stretch || !cell) return;
     if (away()) {
       stretch.aside.push([cell, node.v]);
-      if (!began.has(cell)) began.set(cell, isFixed(node) && !passedOn.has(node));
+      if (!began.has(cell)) began.set(cell, originOf(node));
       return;
     }
     if (first && run) handlers.wrote(cell, node.v);
