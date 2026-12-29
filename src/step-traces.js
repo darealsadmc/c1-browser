@@ -1,14 +1,13 @@
 // Where the steps of V8 come from: a trace on disk, a script that is run for it, or a script of a recorded session.
-import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { promisify } from 'node:util';
 import { NOT_RECORDED, sayBuild } from './build.js';
 import { findRecording } from './opened.js';
 import { recordBytes } from './record-writer.js';
 import { readRecording, RecordingReader } from './recording.js';
 import { leftNote } from './replay.js';
+import { runV8 } from './run-script.js';
 import { Threads } from './step-threads.js';
 import { lateNote, madeNotes, traceRun, unreached } from './trace-run.js';
 
@@ -16,6 +15,7 @@ const PIECE = 8 << 20;
 const HOOK = () => process.env.C1_HOOK ?? 'C:/src/c1/hook-test-engine';
 const PATIENCE = 600_000; // Milliseconds, only for a script that never ends: a trace has a limit in bytes
 const LARGEST = 1 << 28; // Characters the test program may print
+const MEMORY = 4096; // Megabytes for a script and its trace. What a large trace needs is not measured yet, see --peak
 const MEGABYTES = 200; // For each thread of a page. A step takes about 3 bytes
 
 // Runs a script in the V8 test program, which writes down every step. It has no browser around it and no files.
@@ -30,13 +30,14 @@ export async function traceOf(source, fetch, most, keep) {
   const script = path.join(folder, 'script.js');
   try {
     fs.writeFileSync(script, source);
-    const args = [path.join(HOOK(), 'snapshot_blob.bin'), script, `--trace=${out}`, '--steps'];
+    const args = [script, `--trace=${out}`, '--steps'];
     if (fetch) args.push(`--fetch=${fetch.start}.${fetch.offset}`);
     if (most) args.push(`--max=${most}`);
     // A script that throws has a trace all the same.
-    await promisify(execFile)(program, args, { cwd: HOOK(), timeout: PATIENCE }).catch((e) => {
+    await runV8(args, { megabytes: MEMORY, timeout: PATIENCE }).catch((e) => {
       // What the clock cut off is another trace on another day.
       if (e.killed) throw new Error('The script ran for too long');
+      if (e.isFull) throw new Error(`The script and its trace need more than ${MEMORY} MB of memory`);
       if (!fs.existsSync(out)) throw new Error(`The script failed: ${e.stdout}`);
     });
     // For texts that the steps hold only the beginning of, see src/long-texts.js.
@@ -81,13 +82,8 @@ export async function runParts(program, calls) {
   try {
     const script = path.join(folder, 'script.js');
     fs.writeFileSync(script, text);
-    const args = [path.join(HOOK(), 'snapshot_blob.bin'), script];
-    const { stdout } = await promisify(execFile)(path.join(HOOK(), 'run.exe'), args, {
-      cwd: HOOK(),
-      timeout: PATIENCE,
-      maxBuffer: LARGEST,
-    });
-    return JSON.parse(/^result (.*?)\r?$/m.exec(stdout)[1]);
+    const said = await runV8([script], { timeout: PATIENCE, maxBuffer: LARGEST });
+    return JSON.parse(/^result (.*?)\r?$/m.exec(said)[1]);
   } catch {
     return null;
   } finally {

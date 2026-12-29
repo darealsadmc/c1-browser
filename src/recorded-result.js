@@ -285,12 +285,16 @@ async function dependsOnMore(made, lifted, run, runScript) {
 async function missingEntry(made, lifted, runScript) {
   const { lines, call } = peeled(counted(made, lifted), lifted.globals, { isWatched: true });
   const asked = `(() => { try { ${call}; } catch {} return unseen ?? ''; })()`;
-  return runScript(`${lines.join('\n')}\n${inOneLine(asked)}`);
+  const text = await runScript(`${lines.join('\n')}\n${inOneLine(asked)}`);
+  return text === NO_MEMORY ? null : text;
 }
 
 /** JavaScript that gives a text as one line of plain letters, which is all that the test program can print. */
 const inOneLine = (text) =>
   `JSON.stringify(${text}).replace(/[^ -~]/g, (c) => '\\\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))`;
+
+/** What `runScript` gives for a script that needs more memory than it may take. */
+export const NO_MEMORY = 'stopped no memory';
 
 /**
  * Runs a decompiled program in the V8 test program and compares. `runScript(source)` gives the text the script gave;
@@ -322,6 +326,7 @@ ${inOneLine(`(() => {
 })()`)}`;
   const text = await runScript(source);
   if (text === null) return { verdict: 'stopped', why: 'it did not come to an end in the V8 test program' };
+  if (text === NO_MEMORY) return { verdict: 'stopped', why: 'it needs more memory than a script may take here' };
   // One that gives nothing is run all the same: it may not throw where the script did not.
   if (text === 'ran same' && !expected)
     return { verdict: 'stopped', why: 'it gives nothing back, so only its calls could tell whether it is right' };
