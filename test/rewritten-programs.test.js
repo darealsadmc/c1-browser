@@ -76,3 +76,19 @@ test('a program that rewrites itself without the input is not asked for anything
   assert.match(reading.state, /^(checked|fits)$/, JSON.stringify(reading));
   assert.doesNotMatch(decompile(chosen.lifted, chosen.explained).code, /==/); // Only the ends of the loop are asked for
 });
+
+test('an argument that is a number itself is asked for as well', { skip }, async () => {
+  const plain = (y) =>
+    script('c[9] = y')([5, 9]).replace('(function (x)', '(function (x, y)').replace('([5,9])', `([5,9], ${y})`);
+  const { chosen, reading } = await read(plain(9));
+  assert.match(reading.state, /^(checked|fits)$/, JSON.stringify(reading));
+  const { code, params } = decompile(chosen.lifted, chosen.explained);
+  const stops = new Function('stopped', `return ${code}`)(() => {
+    throw new Error('stops');
+  });
+  const at = params.findIndex(({ value }) => value === 9);
+  assert.ok(at >= 0, code);
+  const run9 = (v) => stops(...params.map(({ value }, n) => (n === at ? v : value)));
+  assert.equal(run9(9), run(plain(9)));
+  assert.throws(() => run9(8), /stops/);
+});

@@ -36,3 +36,31 @@ test('a loader without arguments, or with an object of the browser, is not the c
   incoming.enter(called, wrapped, [undefined, constant(5)], true);
   assert.equal(incoming.has(argument(3, 0, 5)), true);
 });
+
+test('what nobody knows the source of, and what the clock said, came in', () => {
+  const incoming = new FromInput(() => false);
+  const native = (about) => constant(new Ref(1, 'native', about));
+  const call = (about, pure, v) => ({ op: 'call', args: [constant(2)], callee: native(about), name: about, pure, v });
+  assert.equal(incoming.has({ op: 'given', args: [], what: 'error', v: 3 }), true);
+  assert.equal(incoming.has(call('now', false, 17)), true);
+  assert.equal(incoming.has(call('random', false, 0.5)), true);
+  assert.equal(incoming.has(call('imul', true, 17)), false);
+  assert.equal(incoming.has(call('toString', false, 'function () {}')), false);
+  assert.equal(incoming.has(call('slice', false, new Ref(5, 'Array', '2'))), false, 'an object, whose entries tell');
+});
+
+test('the first number of a program does not count, although nobody knows then that it is one', () => {
+  let program = null;
+  const incoming = new FromInput((object) => object === program);
+  const [code, state] = [new Ref(10, 'Array', '9'), new Ref(11, 'Array', '2')];
+  incoming.enter({ id: 1 }, undefined, [undefined, constant(code), constant(state)], true);
+  const [c, s] = [argument(1, 0, code), argument(1, 1, state)];
+  const first = entry(c, 0, 7);
+  incoming.put('1.r0', first);
+  put(incoming, state, 0, first);
+  const held = [{ op: 'reg', args: [], frame: 1, name: 'r0', v: 7 }, entry(s, 0, 7), { op: '+', args: [first, constant(1)], v: 8 }]; // prettier-ignore
+  assert.deepEqual(held.map((node) => incoming.has(node)), [true, true, true]); // prettier-ignore
+  program = code;
+  assert.deepEqual(held.map((node) => incoming.has(node)), [false, false, false]); // prettier-ignore
+  assert.equal(incoming.has(entry(s, 1, 5)), true);
+});
