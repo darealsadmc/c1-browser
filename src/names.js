@@ -89,9 +89,10 @@ let given = new Map();
 const placeOf = (script, start) => `${script} ${start}`;
 /** functions: [{ script, start, name }] */
 export function setGiven(functions) {
-  given = new Map(functions.map(({ script, start, name }) => [placeOf(script, start), name]));
+  const next = new Map(functions.map(({ script, start, name }) => [placeOf(script, start), name]));
+  if (next.size !== given.size || [...next].some(([at, name]) => given.get(at) !== name)) given = next;
 }
-/** Another object after every change. */
+/** Another object after every change and only then, because what was worked out with the old one is thrown away. */
 export const givenNames = () => given;
 export const givenTo = (script, start) => given.get(placeOf(script, start));
 export const fnOf = (who) =>
