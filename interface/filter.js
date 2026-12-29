@@ -5,12 +5,10 @@
 // In "quotes", \" is a quote and \\ a backslash. `host:\=x` has the text `=x`, where `host:=x` is x.
 // `sent:$.event.type=move` is a field inside of the requests, see src/request-fields.js; without `=` any value fits. Whoever
 // filters puts the values into `inside` of the requests before, because reading them takes time.
-import { fileOf, failure, host, opOf, reading, targetOf, valueOf } from './format.js';
-import { givenTo } from './names.js';
+import { failure, host, opOf, reading, targetOf, valueOf } from './format.js';
 import { readField, sayField, shownValue } from './request-fields.js';
+import { functionNames, patternFits, wordFits } from './word-search.js';
 
-// The name in the file and the one somebody gave it, each a text of its own.
-const functionNames = ({ who }) => [who?.fn, who?.range && givenTo(who.script, who.range[0])].filter(Boolean);
 // With the address of its script, once for each name.
 function functionsAt(i) {
   if (!i.who) return [];
@@ -36,7 +34,6 @@ function numeric(of, text) {
   return (i, start) => fits(of(i, start) ?? NaN);
 }
 
-const everything = i => [opOf(i), targetOf(i), valueOf(i), ...functionNames(i), i.who && fileOf(i.who), i.who?.url, i.url, i.group, i.domain].filter(Boolean).join('\n').toLowerCase();
 function has(of, text) {
   const part = /^\\+=/.test(text) ? text.slice(1) : text;
   const fits = /^=./.test(text) ? (value) => value === text.slice(1) : (value) => value.includes(part);
@@ -78,10 +75,9 @@ function understood(text, isQuoted) {
   if (!exactly && Object.hasOwn(FIELDS, name ?? '')) return { fits: has(FIELDS[name], rest.toLowerCase()) };
   const [, pattern] = (!isQuoted && /^\/(.+)\/$/s.exec(text)) || [];
   const part = text.toLowerCase();
-  if (!pattern) return { fits: (i) => everything(i).includes(part) };
+  if (!pattern) return { fits: wordFits(part) };
   try {
-    const re = new RegExp(pattern, 'i');
-    return { fits: (i) => re.test(everything(i)) };
+    return { fits: patternFits(new RegExp(pattern, 'i')) };
   } catch (e) {
     return { problem: e.message.replace(/^Invalid regular expression: /, '') };
   }

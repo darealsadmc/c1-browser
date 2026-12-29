@@ -91,6 +91,8 @@ const placeOf = (script, start) => `${script} ${start}`;
 export function setGiven(functions) {
   given = new Map(functions.map(({ script, start, name }) => [placeOf(script, start), name]));
 }
+/** Another object after every change. */
+export const givenNames = () => given;
 export const givenTo = (script, start) => given.get(placeOf(script, start));
 export const fnOf = (who) =>
   who ? (given.size && who.range && givenTo(who.script, who.range[0])) || who.fn || '(anonymous)' : '';

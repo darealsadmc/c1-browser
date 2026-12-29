@@ -31,6 +31,7 @@ import { markView, rail, VIEWS } from './rail.js';
 import { Palette } from './palette.js';
 import { parseRules } from './rules.js';
 import { apis, breakpoints, network, overview, scripts, trace } from './views.js';
+import { forgetEvents, knowEvents } from './word-search.js';
 import { timeline } from './timeline-view.js';
 import { stretchBar, stretchDiff } from './stretches.js';
 import { Course, opcodesByName, placeSaid, tracerView } from './tracer-view.js';
@@ -431,6 +432,7 @@ function hear({ data }) {
   }
   for (const i of data.items ?? []) items[i.id - 1] = i;
   if (data.items) marks.add(data.items, items);
+  knowEvents(data.items ?? []);
   app.isSampled ||= isSampled(data.items ?? []);
   if (data.totals) totals = totals.concat(data.totals);
   if (data.pages) pages = data.pages;
@@ -462,6 +464,7 @@ function read(files, recording) {
   const isFile = !!(files || recording);
   worker?.terminate();
   items.length = 0;
+  forgetEvents({ areReplaced: true });
   waiting.clear(); // Nobody answers them any more
   jobs.clear();
   marks.forget();
