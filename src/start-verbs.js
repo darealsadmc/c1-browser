@@ -1,5 +1,5 @@
 // Where a model and a person begin: what C1 can do right now, the ways of working, and the panel.
-import { readRights } from './channel.js';
+import { readRights, redacts } from './channel.js';
 import { compareSites } from './compare-sites.js';
 import { followEvent } from './follow.js';
 import { RECIPES, recipeOf, recipeText } from './recipes.js';
@@ -12,6 +12,11 @@ const LEVEL = {
   read: 'You can read what C1 records. To click, type or open sites, the person has to allow it in C1 under Agents.',
   ask: 'You can read, and act on sites that are open already or that the person allowed.',
   act: 'You can read, and act on every site.',
+};
+
+const REDACTION = {
+  on: 'on: cookies, tokens, stored values, passwords and card numbers read <hidden: N characters>. Only the person can change that, in C1 under Agents.',
+  off: 'off: values are shown as they are. Do not pass on what the question does not need.',
 };
 
 function openNow(open, level) {
@@ -33,10 +38,12 @@ export function startVerbs(store, { str, int, open }) {
       about: 'Begin here: whether C1 is open and which sites it shows, what you are allowed to do, and the ways of working that fit common questions.',
       props: {},
       run() {
-        const { level, pipe } = readRights(profileOf(store));
+        const rights = readRights(profileOf(store));
+        const { level, pipe } = rights;
         const connected = level === 'read' || level === 'off' || !!pipe;
         return {
           now: openNow(open, level), allowed: { level, note: connected ? LEVEL[level] : 'The person allowed acting, but C1 is not open' },
+          redaction: { note: REDACTION[redacts(rights) ? 'on' : 'off'] },
           recipes: RECIPES.map(({ name, title, about }) => ({ recipe: name, note: `${title} ${about}` })),
           next: 'recipe(name) gives the steps. When somebody only wants to see, show_site, show_request or show_compare.',
         };

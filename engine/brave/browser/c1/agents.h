@@ -33,7 +33,8 @@ class Agents : public AgentPipe::Listener {
   // Reads what was allowed last time. Call once, while the browser starts.
   void Load();
   // {"level": "off", "read", "ask" or "act", "sites": ["example.com", ...], "hidden": [...]}. False, and nothing changes, when it is
-  // something else. Without "hidden", what was hidden stays hidden.
+  // something else. Without "hidden", what was hidden stays hidden. "redact", true or false, says whether the tools hide cookies, tokens
+  // and passwords in what they answer; without it that stays as it was.
   bool Set(const std::string& json);
   // The same, with "connected": how many agents are.
   base::DictValue State() const;
@@ -71,6 +72,7 @@ class Agents : public AgentPipe::Listener {
     ~Rights();
     Level level = Level::kRead;
     std::vector<Site> sites, hidden;
+    bool redact = true;  // Only kept here. The tools read it from the file for every answer.
   };
   friend class base::NoDestructor<Agents>;
   Agents();

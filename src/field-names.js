@@ -8,6 +8,7 @@ act
 activity
 added
 address
+addresses
 after
 against
 agent
@@ -52,6 +53,8 @@ changed_outside
 changed_tokens
 changes
 changes_by_itself
+characters
+characters_before
 chosen_by
 closed
 code
@@ -82,6 +85,7 @@ elements
 encoding
 ended
 ended_later
+entry
 eval
 event
 event_b
@@ -89,12 +93,14 @@ events
 evidence
 examples
 expect
+expected
 explained
 failed_requests
 fetch
 field
 fields
 fields_changed
+files
 first
 first_event
 first_path
@@ -239,6 +245,7 @@ recipe
 recipes
 recorded
 recording
+redaction
 refuted
 repeated
 replay
@@ -257,6 +264,8 @@ running
 runs
 same
 same_code_elsewhere
+saved
+schema
 scope
 script
 scripts
@@ -303,6 +312,8 @@ times
 to
 token
 told
+tool
+tools
 top
 total
 totals

@@ -7,6 +7,7 @@ const DEEP = 8;
 export const OPENED = `JSON, forms with and without parts, percent signs, base64, hex, JWTs, data addresses, gzip and deflate, up to ${DEEP} layers deep`;
 const SEALED = 32; // A shorter value is an ordinary number or name.
 const NESTED = 60;
+const DEEPEST = 1000;
 const MOST = 5000;
 const strict = new TextDecoder('utf-8', { fatal: true });
 
@@ -120,10 +121,11 @@ export function readable(text) {
 
 // Every value in there with the way to it, such as `data (base64).screen.width`. A wrapped value is listed closed and
 // opened. `sealed` marks what could not be opened. Compressed texts stay closed; leavesLater() opens them too.
-export function leaves(value, packed) {
+// `most` is for whoever must not miss one, however many a page puts before it.
+export function leaves(value, packed, most = MOST) {
   const out = [];
   const walk = (v, at, opened, nested) => {
-    if (out.length >= MOST || nested > NESTED) return;
+    if (out.length >= most || nested > (most > MOST ? DEEPEST : NESTED)) return;
     if (v && typeof v === 'object') {
       for (const [name, inner] of Object.entries(v)) walk(inner, at ? `${at}.${name}` : name, opened, nested + 1);
       return;
@@ -177,10 +179,10 @@ export async function leavesLater(value) {
   }
 }
 /** The same at once, with an `unpack` that need not wait. */
-export function leavesNow(value, unpack) {
+export function leavesNow(value, unpack, most) {
   const packed = new Map();
   for (let layer = 0; ; layer++) {
-    const out = leaves(value, packed);
+    const out = leaves(value, packed, most);
     const closed = [...packed.values()].filter((p) => !p.tried);
     if (!closed.length || layer > DEEP) return out;
     for (const p of closed) {

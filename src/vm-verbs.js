@@ -149,6 +149,7 @@ const algorithmRow = (a) => ({
   address: a.pc,
   signs: a.found,
   missing: a.missing,
+  ...(a.changed.length && { changed: a.changed }),
 });
 
 // `#17=stack,s0.4=position`: what a person says a value is.

@@ -15,16 +15,18 @@ const HARMLESS = new Set(
 const PAGE = new Set(['window', 'self', 'global', 'globalThis', 'eval', 'Function', 'Buffer', 'require', 'arguments']);
 
 // { program: { code, names } that decodes without the rest, rest: the script without what only the decoders use,
-//   taken: that part, removed: how many statements it has }
+//   taken: that part, removed: how many statements it has, reads: what the decoders use that is not always the same }
 export function machineryOf(scope, text, decoders) {
   const starts = scope.variables.filter((v) => decoders.has(v.name));
   let code = '';
   const names = new Set();
+  const reads = new Set();
   const gone = new Set();
   // Decoders can stand at the beginning of several functions.
   for (const list of new Set(starts.map((v) => listAround(v.at, scope)))) {
     const part = collect(list, starts, scope);
     for (const v of part.variables) names.add(v.name);
+    for (const s of part.statements) for (const name of fromOutside(s, scope)) reads.add(name);
     code += part.statements.map((s) => `${text.slice(s.start, s.end)};\n`).join('');
     for (const s of unused(part, scope)) gone.add(s);
   }
@@ -36,7 +38,13 @@ export function machineryOf(scope, text, decoders) {
     taken += `${text.slice(s.start, s.end)}\n`;
     at = s.end;
   }
-  return { program: code ? { code, names } : null, rest: rest + text.slice(at), taken, removed: gone.size };
+  return {
+    program: code ? { code, names } : null,
+    reads: [...reads],
+    rest: rest + text.slice(at),
+    taken,
+    removed: gone.size,
+  };
 }
 
 // The statements that bring the list of a decoder into order. What they decode depends on how far they are.
@@ -97,6 +105,18 @@ function onlyCalls(s, { of, parents }) {
     const above = parents.get(id);
     const isObject = above.type === 'MemberExpression' && above.object === id && isCalled(above, parents.get(above));
     return !PAGE.has(id.name) && (isCalled(id, above) || isObject);
+  });
+}
+
+// What a statement uses that another page, another computer or another moment gives another value.
+function fromOutside(s, { of, parents }) {
+  const names = [...walk(s)].filter((id) => of.get(id) === null && !VALUE_NAMES.includes(id.name));
+  return names.flatMap((id) => {
+    const { name } = id;
+    const above = parents.get(id);
+    if (name === 'Math') return above.property?.name === 'random' ? ['Math.random'] : [];
+    const isSteady = HARMLESS.has(name) && !PAGE.has(name) && name !== 'Date';
+    return isSteady || name === 'arguments' ? [] : [name];
   });
 }
 

@@ -2,6 +2,7 @@
 // the same for the verbs that need a browser.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { harness } from '../src/verbs.js';
@@ -197,8 +198,7 @@ test('the command line hides them as well, unless the person says otherwise', as
 });
 
 // Found by the verifier: the name of a site is allowed in every answer, and a page chooses the sites it asks.
-const HOST = { todo: 'Secrets hidden in every answer' };
-test('a stored value stays hidden when a page also uses it as the name of a host', HOST, async (t) => {
+test('a stored value stays hidden when a page also uses it as the name of a host', async (t) => {
   const { call, file } = desk(t);
   const secret = '9f3ac07be1d24c5588a1';
   const site = new Site();
@@ -210,4 +210,14 @@ test('a stored value stays hidden when a page also uses it as the name of a host
   const told = JSON.stringify(answer);
   assert.match(told, /id=/, 'the message is in the answer');
   assert.ok(!told.includes(`id=${secret}`));
+});
+
+// Found by the half with a browser: a capture keeps the answers its page was given, and no recording.
+test('what a page keeps is known from the tape of a capture as well', async (t) => {
+  const { call, file, save, store } = desk(t, { typed: true, mask: true });
+  save([file('visit.c1rec', planted())]);
+  fs.rmSync(path.join(store.dir, 'recordings'), { recursive: true });
+  const { total, hits } = await call('search', { text: SECRETS.stored });
+  assert.ok(total > 0, 'it stands in there');
+  assert.deepEqual(leaksIn(JSON.stringify(hits), { stored: SECRETS.stored, stored_field: SECRETS.stored_field }), []);
 });

@@ -77,7 +77,11 @@ export const WITH_BROWSER = {
   watch: (x) => [{ url: x.address, seconds: 3, headless: true }],
   blame: (x) => [{ url: x.address, headless: true }],
   replay: (x) => [{ id: x.id, headless: true }],
-  code: (x) => [{ id: x.id }, { id: x.id, script: x.script, show: 'all' }],
+  code: (x) => [
+    { id: x.id },
+    { id: x.id, script: x.script, show: 'all' },
+    { id: x.id, script: x.script, function: 1 },
+  ],
   calls: (x) => [
     { id: x.id, api: 'Document.cookie' },
     { id: x.id, api: 'Storage.getItem' },
@@ -91,8 +95,8 @@ export const WITH_BROWSER = {
     ...[20, 90, 400].map((step) => ({ recording: `${x.id}:${x.vm}`, show: 'state', step })),
   ],
   payload: (x) => [
-    { recording: String(x.id), event: x.login },
-    { recording: String(x.id), event: x.sent },
+    { recording: x.saved, event: x.login },
+    { recording: x.saved, event: x.sent },
   ],
   deobfuscate: (x) => [{ script: `${x.id}:${x.script}` }],
   go_to_call: (x) => [{ id: x.id, api: 'Screen.width' }],

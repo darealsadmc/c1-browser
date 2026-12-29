@@ -168,6 +168,7 @@ canvas { display: block; width: 100%; touch-action: none; }
 .levels { display: flex; gap: 2px; margin: 4px 12px; }
 .levels button { padding: 2px 9px; border: 1px solid var(--rule); border-radius: 5px; }
 .levels button[aria-checked="true"] { border-color: var(--brand); background: var(--brand-wash); color: var(--brand); }
+.levels button:disabled { color: var(--axis); }
 .add { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; margin: 6px 12px; }
 .rules td { padding: 2px 3px; border: 0; vertical-align: middle; }
 .rules td:first-child, .rules th:first-child { padding-left: 12px; }
