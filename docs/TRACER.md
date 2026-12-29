@@ -519,7 +519,14 @@ recorded, to learn which functions decode texts (`src/decoders.js`). All other w
 - flattened code: a loop in which a state says which block is next becomes loops and branches again (`src/unflatten.js`, below)
 - `f(a = 1, b = 2)` with an empty `f`, `a && b()` and `a, b` as statements
 - scripts inside a text that is only started (`src/unpack.js`)
-- what then nothing uses is removed. Functions that nothing in the script uses go to its end, because another script could call them
+- what then nothing uses is removed, if no other script can see it
+
+**What other scripts see.** Variables and functions at the top of a script are there for the whole page, so they stay with their names. Variables
+stay where they are, functions that nothing here uses and the decoders go to the end, behind `Nothing in this script uses what follows`. A
+decoder that checks its own text would hang there and is removed; the notes say so. With `--only-script` (`only_script` for agents) nothing else
+uses them: then they are removed, and names such as `_0x3f2a` get a short one. In a module this is always so. Values of a global object are also put
+into functions that run later, and the notes count such objects: taken is that no other script changes them. The state of a flattened loop at the
+top of a script keeps its last value. What another script sees while a loop runs, or after an error in it, can differ in that one variable.
 
 Every step keeps what the code does, or is not done: an object that something could change stays. With a direct `eval` or `with` only
 constants, texts and flattened code are worked out. Not covered: states of js-confuser's presets `medium` and `high` that stand for the order
@@ -536,15 +543,19 @@ and where a condition is not known both ways are followed. So it does not matter
 | Writing | a constant, `+=`, `^=`, one of two constants, an entry of a constant list, `5 + (a < b) * 3`, inside of `f(a, (s = 3, b))` |
 | Beginning | a constant, or a parameter when calls in the script give a constant; several beginnings become several branches |
 
-If some calls give something unknown, the known beginnings are opened and the loop itself stays behind them for all others, under the label
-`other_beginnings`. The notes count statements that no state leads to, because they are left out, and name functions of which other scripts or
-`eval` could know. A loop stays as it is when its state comes from a call or an input, is read outside of the loop, or can be seen by `eval` or
+If some calls give something unknown, or another script could call the function, the known beginnings are opened and the loop itself stays behind
+them for all others, under the label `other_beginnings`. The notes count statements that no state leads to, because they are left out, and name functions of which `eval`
+could know. A loop stays as it is when its state comes from a call or an input, is read outside of the loop, or can be seen by `eval` or
 by a function inside, and when blocks jump into the middle of a loop. Measured results are in [BENCHMARK.md](BENCHMARK.md). The answer says
 that the opened code was not run. Of BotGuard's main script 66 of 69 loops are opened, and that it then behaves the same was not checked.
 
 A condition is asked where it stood: `x = (x = 0, x > 4 ? 7 : 8)` is not opened as `if (x > 4)`. `test/random-flattened.test.js` makes 200 random
 flattened programs and compares what each gives, writes down and throws before and after (`C1_SEEDS=from-to` for others). Not seen: a getter or
 a `valueOf` of the page that changes a variable while an expression is worked out.
+
+`test/random-plain.test.js` does the same with 150 ordinary programs: tables, small functions, getters, loops with labels, functions that keep a
+variable of a loop, code that never runs. A second script then calls and reads what the first one declared. Every sixth program also goes through
+each step alone, so a fault names its step.
 
 **A step that fails.** The clean-up goes in rounds, and a round only counts when every step ran, its result is a script, and that reads no name
 from outside that the script before did not read: such a name was a variable that a step removed (`src/steps.js`). Otherwise the round

@@ -176,6 +176,11 @@ export class FlatStart {
   isFixed(v) {
     return v.kind === 'param' && !v.writes.length && v.declared.length === 1;
   }
+  // A parameter that has its value from the call until the loop changes it.
+  changesOnlyInside(v) {
+    const { init } = this.node;
+    return v.kind === 'param' && v.writes.every((id) => this.isInside(id) && !(init && this.isInside(id, init)));
+  }
   #calls;
   // What the calls of this function give to its parameters: Map variable -> a list with one entry for each call, null
   // where it is not known. `isPartial` says that there can be other calls than those.
@@ -191,9 +196,10 @@ export class FlatStart {
     const places = (own?.refs ?? []).filter((id) => !own.writes.includes(id)).map((id) => this.#argumentsAt(id));
     const calls = isCalledHere ? [above.arguments] : places.filter(Boolean);
     const isNamed = home.type === 'FunctionExpression' && !!home.id;
-    this.isPartial = isNamed || (!isCalledHere && calls.length < places.length);
+    this.isShared = !!own && this.round.isShared(own);
+    this.isPartial = isNamed || this.isShared || (!isCalledHere && calls.length < places.length);
     if (!calls.length || this.#usesArguments()) return this.#calls;
-    if (own && (this.scope.isOpen || own.scope === this.scope.program)) this.calledAs = own.name;
+    if (own && this.scope.isOpen) this.calledAs = own.name;
     home.params.forEach((p, n) => {
       const v = p.type === 'Identifier' ? of.get(p) : null;
       const values = v ? calls.map((list) => this.#valueGiven(v, list[n])) : [];
@@ -236,6 +242,9 @@ export class FlatStart {
     }
     const given = [...state].filter((v) => this.#given().has(v)).map((v) => [v, this.#given().get(v)]);
     this.isPartial = !!given.length && this.isPartial;
+    // Then the loop stays behind what is opened. In ordinary code that would only make it longer.
+    if (given.length && this.isShared && !this.#choosesBlocks())
+      unclear('another script could call it with other values');
     const ways = new Map();
     for (let n = 0; n < (given[0]?.[1].length ?? 1); n++) {
       if (given.length && given.every(([, values]) => values[n]?.same)) continue;
@@ -247,6 +256,12 @@ export class FlatStart {
       ways.set(this.textOf([...way.values()]), way);
     }
     return [...ways.values()];
+  }
+  // Whether the loop does nothing but ask which block is next, as flattened code does.
+  #choosesBlocks() {
+    const { body } = this.node;
+    const [first, second] = (body.type === 'BlockStatement' ? body.body : [body]).filter((s) => !/^(Empty|VariableD)/.test(s.type)); // prettier-ignore
+    return first?.type === 'SwitchStatement' || (first?.type === 'IfStatement' && !!first.alternate && !second);
   }
   // A constant, or a helper function.
   #isSteady(v, id) {

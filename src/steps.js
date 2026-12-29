@@ -7,7 +7,7 @@ import path from 'node:path';
 const ROUNDS = 60;
 
 // What the steps note down. A round that fails must leave none of it.
-const copyOf = ({ counts, notes, wanted, spent, unsure, decoders, left, calledHere, origins }) => ({
+const copyOf = ({ counts, notes, wanted, spent, unsure, decoders, left, calledHere, unwatched, origins }) => ({
   counts: { ...counts },
   notes: [...notes],
   wanted: new Map(wanted),
@@ -16,6 +16,7 @@ const copyOf = ({ counts, notes, wanted, spent, unsure, decoders, left, calledHe
   decoders: new Map(decoders),
   left,
   calledHere: calledHere && new Set(calledHere),
+  unwatched: unwatched && new Set(unwatched),
   pieces: origins.pieces,
 });
 /** Gives a function that sets `state` back to what it is now. */

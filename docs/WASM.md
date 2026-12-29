@@ -1,7 +1,7 @@
 # Reading WebAssembly modules
 
 `c1 wasm <session>:<script>|<module.wasm> [view] [function]`, and the verb `wasm` for agents. Nothing here needs the browser: the module is
-read from the recording or from a file (`src/wasm-verbs.js`).
+read from the recording or from a file (`src/wasm-verbs.js`). With `--out FILE` the file holds what the view gives: `code` as a script, every other view as JSON.
 
 | View | What it gives | Where |
 |---|---|---|
@@ -57,6 +57,10 @@ place that a function names and at most 4096.
 
 A number can be a place when it is at least 1024, lies in the memory the module begins with, and is not multiplied, shifted, or used with
 `and`, `xor` or a division. So a number that is only added or compared can be told as `moved` when it is none; it is listed for that reason.
+Modules written by hand often begin their data at 0. Below 1024 a number only counts as a place where a load uses it: `i32.const 64; i32.load` reads
+that place for certain, so other bytes there are `changed`. In `i32.load offset=64` and `i32.const 64; i32.add; i32.load` the number can also be the
+distance of a field in an object, so other bytes make the function `unclear`. What reaches a low place in another way is not told.
+
 When data moved, nobody knows where a table ends or which of its values are places, so other bytes make a function `unclear` and not
 `changed`. The whole memory is compared as well, and what a call through a table reaches is told apart from the states.
 

@@ -10,7 +10,7 @@ import { bare, Origins, Places, sameNodes } from './origins.js';
 import { readable } from './readable.js';
 import { isListed, listOf, Rewrite } from './rewrite.js';
 import { isFunction, parse, scopesOf, walk } from './scopes.js';
-import { BROWSER, LANGUAGE } from './standard.js';
+import { BROWSER, isAlwaysThere } from './standard.js';
 import { Failures, guarded, Steps } from './steps.js';
 import { straighten } from './straighten.js';
 import { takeApart } from './take-apart.js';
@@ -18,6 +18,7 @@ import { unflatten } from './unflatten.js';
 import { unpack } from './unpack.js';
 
 const NAME = /^[\p{ID_Start}$_][\p{ID_Continue}$]*$/u;
+const CHECKS_ITSELF = '(((.+)+)+)+$';
 const JUMP = /^(Return|Throw|Break|Continue)Statement$/;
 const READING = /^(slice|join|indexOf|lastIndexOf|includes|concat|at|length)$/; // They leave a list as it is
 
@@ -36,6 +37,12 @@ class Round {
     this.deep = new Constants(this.scope, (v) => this.valueOf(v));
     this.names = new Set(this.scope.variables.map((v) => v.name));
     this.existing = new Existing(this.scope);
+    const isModule = this.scope.program.node.body.some((s) => /^(Import|Export)/.test(s.type));
+    this.isAlone = state.isAlone || isModule;
+  }
+  /** Whether the other scripts of the page see this variable. What it is called and that it is there has to stay. */
+  isShared(variable) {
+    return variable.scope === this.scope.program && !this.isAlone;
   }
   /** The names that no variable of the script has, each with the place where it stands first. */
   get outside() {
@@ -117,11 +124,12 @@ function foldConstants(round) {
     }
     const found = /^(Unary|Binary)Expression$/.test(node.type) && constants.get(node);
     if (found) {
-      const isDone =
-        node.operator === '-' && node.argument?.type === 'Literal' && (found.v < 0 || Object.is(found.v, -0));
+      const text = written(found.v);
+      // `-1e3` is finished too, though it would be written in another way.
+      const isNegative = node.operator === '-' && typeof node.argument?.value === 'number';
+      const isDone = isNegative || round.text.slice(node.start, node.end) === text;
       const isInside = parent && constants.get(parent) && /^(Unary|Binary)Expression$/.test(parent.type);
       if (isDone || isInside || !round.canWrite(found.v)) continue;
-      const text = written(found.v);
       round.replace(node, 'constants', () => (/^\w+$|^"/.test(text) ? text : `(${text})`));
     } else if (node.type === 'ConditionalExpression' && constants.get(node.test)) {
       const taken = constants.get(node.test).v ? node.consequent : node.alternate;
@@ -197,6 +205,7 @@ function putParts(round) {
       const key = at.computed ? constants.get(at.property)?.v : at.property.name;
       const part = parts.get(String(key));
       if (key === undefined || !part || !round.exists(v, id)) continue;
+      if (round.isShared(v) && functionOf(id, scope.parents).type !== 'Program') (state.unwatched ??= new Set()).add(v.name); // prettier-ignore
       const call = scope.parents.get(at);
       const isCalled = call.type === 'CallExpression' && call.callee === at;
       if (isFunction(part)) {
@@ -323,8 +332,6 @@ function putGetters(round) {
     change.set(fn.params[0], () => '');
   }
 }
-const IN_PAGES = new Set(['window', 'self', 'document', 'navigator', 'location']);
-const isAlwaysThere = (name) => LANGUAGE.has(name) || IN_PAGES.has(name) || VALUE_NAMES.includes(name);
 function nameIn(p, scope) {
   const [s, ...more] = p.kind === 'get' && !p.computed ? p.value.body.body : [];
   const isName = s?.type === 'ReturnStatement' && !more.length && scope.of.get(s.argument) === null;
@@ -412,14 +419,15 @@ const isBare = (s) => s.kind === 'var' && s.declarations.every((d) => !d.init);
 const isDirective = (node, parent) =>
   typeof node.expression.value === 'string' && listOf(parent)?.[0] === node && !/Case/.test(parent.type);
 // The variables that a statement declares for the code around it. They exist also when it never runs.
-function keptOf(node, { scope }) {
+function keptOf(node, round) {
   if (!node) return '';
+  const { scope } = round;
   const names = scope.variables.filter(
     (v) =>
       (v.kind === 'var' || v.kind === 'function') &&
       v.declared.every((d) => d.start >= node.start && d.end <= node.end) &&
       !(v.scope.node.start >= node.start && v.scope.node.end <= node.end) &&
-      v.refs.some((d) => d.start < node.start || d.end > node.end),
+      (round.isShared(v) || v.refs.some((d) => d.start < node.start || d.end > node.end)),
   );
   return names.length ? `var ${names.map((v) => v.name).join(', ')};` : '';
 }
@@ -473,6 +481,7 @@ function dropParams(round) {
   for (const v of round.each(scope.variables)) {
     const { at: fn } = v;
     if (v.kind !== 'function' || v.writes.length || v.declared.length > 1 || !fn.params.length) continue;
+    if (round.isShared(v)) continue; // Another script could give all of them
     const calls = v.refs.map((id) => parents.get(id));
     if (!calls.length || !calls.every((c, n) => c.type === 'CallExpression' && c.callee === v.refs[n])) continue;
     if (calls.some((c) => c.arguments.some((a) => a.type === 'SpreadElement'))) continue;
@@ -514,7 +523,7 @@ function dropUnused(round) {
 function dropSpent(round) {
   const { scope, change, state } = round;
   for (const v of round.each(scope.variables)) {
-    if (!state.spent.has(v.name)) continue;
+    if (!state.spent.has(v.name) || round.isShared(v)) continue;
     const isInside = (id) => id.start >= v.at.start && id.end <= v.at.end;
     if (!v.refs.every(isInside) || v.declared.length > 1) continue;
     if (v.kind === 'function') change.put(v.at, () => '');
@@ -548,6 +557,8 @@ const STEPS = [
   dropParams,
   dropUnused,
 ];
+/** The names of all steps, as the option `only` of deobfuscate() takes them. */
+export const STEP_NAMES = STEPS.map((step) => step.name);
 const CAREFUL = [foldConstants, putTexts, unflatten, splitStatements];
 
 // Reads a script that was made here out of that of the round `before`. A fault in it is one of the step that made it.
@@ -566,11 +577,12 @@ function roundOf(text, state, before = null) {
 }
 
 // `_0x3f2a` says nothing; `v7`, `fn2` and `p1` are at least short.
-function nameShort({ scope, change }) {
+function nameShort(round) {
+  const { scope, change } = round;
   const taken = new Set([...scope.of].map(([id]) => id.name));
   const counts = {};
   for (const v of scope.variables) {
-    if (!/^_0x[\da-f]+(_\d+)?$/.test(v.name)) continue;
+    if (!/^_0x[\da-f]+(_\d+)?$/.test(v.name) || round.isShared(v)) continue;
     const kind = isFunction(v.init) ? 'fn' : v.kind === 'param' ? 'p' : 'v';
     let name;
     do name = `${kind}${(counts[kind] = (counts[kind] ?? 0) + 1)}`;
@@ -584,10 +596,20 @@ function nameShort({ scope, change }) {
 // of texts.
 /**
  * `places`: also say where each part of the readable code comes from, as `places` of src/origins.js. `more`: further
- * steps, for the test of what happens when one fails.
+ * steps, for the test of what happens when one fails. `isAlone`: no other script reads what this one declares.
+ * `only`: the names of the steps to do, so that a test can try each one alone.
  */
-export async function deobfuscate(source, { tables = [], decode, places = false, more = [] } = {}) {
-  const state = { decoders: new Map(), wanted: new Map(), spent: new Set(), unsure: new Set(), counts: {}, notes: [] };
+export async function deobfuscate(source, options = {}) {
+  const { tables = [], decode, places = false, more = [], isAlone = false, only = STEP_NAMES } = options;
+  const state = {
+    isAlone,
+    decoders: new Map(),
+    wanted: new Map(),
+    spent: new Set(),
+    unsure: new Set(),
+    counts: {},
+    notes: [],
+  };
   state.failures = new Failures(state);
   state.origins = new Origins(source, places);
   const guard = (name, work, other) => guarded(state, name, work, other);
@@ -614,7 +636,7 @@ export async function deobfuscate(source, { tables = [], decode, places = false,
     () => null,
   );
   // Without names of their own nothing can be moved.
-  let now = begun ? await cleaned(first, begun, { state, guard, tables, decode, whereIs, more }) : text;
+  let now = begun ? await cleaned(first, begun, { state, guard, tables, decode, whereIs, more, only }) : text;
   for (const name of state.unsure)
     state.notes.push(`${name} can tell how many arguments it got, so calls with fewer were left as they are`);
   if (state.wanted.size) state.notes.push(`${state.wanted.size} calls of a decoder never ran and are not decoded`);
@@ -626,7 +648,9 @@ export async function deobfuscate(source, { tables = [], decode, places = false,
     state.notes.push(`${state.left} statements of flattened loops were left out, because no state leads to them`);
   if (state.calledHere)
     state.notes.push(`taken to be called from this script only: ${[...state.calledHere].slice(0, 20).join(', ')}`);
-  if (now.includes('(((.+)+)+)+$')) state.notes.push('it checks its own text and would hang after a change');
+  if (state.unwatched)
+    state.notes.push(`values of ${state.unwatched.size} global variables stand in functions now: taken that no other script changes these variables`); // prettier-ignore
+  if (now.includes(CHECKS_ITSELF)) state.notes.push('it checks its own text and would hang after a change');
   if (!isOpen && begun)
     now = await guard(
       'nameShort',
@@ -656,7 +680,7 @@ export async function deobfuscate(source, { tables = [], decode, places = false,
 }
 
 // All rounds, and what the decoders need between them. `named`: the script in which each variable has its own name.
-async function cleaned(first, { renamed, named }, { state, guard, tables, decode, whereIs, more }) {
+async function cleaned(first, { renamed, named }, { state, guard, tables, decode, whereIs, more, only }) {
   const { isOpen } = first.scope;
   const chosen = await guard(
     'chooseDecoders',
@@ -666,8 +690,11 @@ async function cleaned(first, { renamed, named }, { state, guard, tables, decode
   state.notes.push(...chosen.notes);
   for (const [v, decoder] of chosen.decoders) state.decoders.set(renamed.get(v) ?? v.name, decoder);
   const machinery = (code) => {
-    const { scope, change } = new Round(code, state);
-    return machineryOf(scope, code, new Set(state.decoders.keys()), (start, end) => change.piece(start, end));
+    const round = new Round(code, state);
+    const { scope, change } = round;
+    // The global ones go to the end of the script, see unusedLast().
+    const canGo = (s) => round.isAlone || scope.parents.get(s) !== scope.program.node;
+    return machineryOf(scope, code, new Set(state.decoders.keys()), { piece: (...at) => change.piece(...at), canGo });
   };
   const none = () => null;
   const apart = state.decoders.size ? await guard('machinery', () => machinery(named), none) : null;
@@ -675,7 +702,7 @@ async function cleaned(first, { renamed, named }, { state, guard, tables, decode
     state.notes.push(`the decoders also read ${apart.reads.join(', ')}: in another run the texts could be others`);
   await guard('countArguments', () => countArguments(apart, state, decode), none);
   const run = new Steps((code, before) => roundOf(code, state, before), state);
-  const steps = [...(isOpen ? CAREFUL : STEPS), ...more];
+  const steps = [...(isOpen ? CAREFUL : STEPS).filter((step) => only.includes(step.name)), ...more];
   let now = run.rounds(named, steps);
   if (isOpen) return now;
   if (state.decoders.size) {
@@ -702,18 +729,34 @@ async function cleaned(first, { renamed, named }, { state, guard, tables, decode
   );
 }
 
-// Functions that nothing in the script uses go to the end, with all that only they use. Another script could still
-// call them, so they are not removed.
+// Functions that nothing in the script uses go to the end, with all that only they use, and so do its decoders. Another
+// script could still call them, so they are not removed. Variables stay where they are: while this script runs, it can
+// call another one that reads them.
 function unusedLast(text, state) {
-  const { scope, change } = new Round(text, state);
-  const lonely = scope.variables.filter(
-    (v) => v.scope === scope.program && v.kind === 'function' && v.refs.every((id) => v.at.start <= id.start && id.end <= v.at.end), // prettier-ignore
-  );
-  if (!lonely.length) return text;
-  const names = new Set(lonely.map((v) => v.name));
-  const { rest, taken } = machineryOf(scope, text, names, (start, end) => change.piece(start, end));
+  const round = new Round(text, state);
+  const { scope, change } = round;
+  const piece = (start, end) => change.piece(start, end);
+  const isUnused = (v) => v.refs.every((id) => v.at.start <= id.start && id.end <= v.at.end);
+  // A second name of a decoder goes with it.
+  const isSecond = (v) => isUnused(v) && round.tableOf(round.named(round.valueOf(v)));
+  const globals = scope.variables.filter((v) => v.scope === scope.program);
+  const decoders = globals.filter((v) => state.decoders.has(v.name) || isSecond(v)).map((v) => v.name);
+  const lonely = globals
+    .filter((v) => v.kind === 'function' && isUnused(v) && !decoders.includes(v.name))
+    .map((v) => v.name);
+  const left = globals.filter((v) => v.kind !== 'function' && state.spent.has(v.name) && round.isShared(v) && isUnused(v) && !decoders.includes(v.name)); // prettier-ignore
+  if (left.length) state.notes.push(`${left.length} global variables are not used by this script any more, but another script could read them`); // prettier-ignore
+  const all = [...lonely, ...(round.isAlone ? [] : decoders)];
+  if (!all.length) return text;
+  const alone = decoders.length ? machineryOf(scope, text, new Set(decoders), { piece }) : null;
+  if (alone?.taken && bare(alone.taken).includes(CHECKS_ITSELF)) {
+    state.notes.push('the decoders were removed, because they check their own text and would hang after a change: another script that uses them no longer finds them'); // prettier-ignore
+    return state.origins.take(alone.rest);
+  }
+  const { rest, taken } = machineryOf(scope, text, new Set(all), { piece });
   if (!taken || !bare(rest).replace(/[\s;]/g, '')) return text;
-  state.notes.push(`${lonely.length} functions are not used by this script and stand at its end`);
+  if (lonely.length) state.notes.push(`${lonely.length} functions are not used by this script and stand at its end`);
+  if (alone?.taken && !round.isAlone) state.notes.push('the decoders stand at its end as well, because another script could use them'); // prettier-ignore
   return state.origins.take(`${rest}\n\n// Nothing in this script uses what follows.\n${taken}`);
 }
 

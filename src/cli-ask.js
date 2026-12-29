@@ -95,17 +95,25 @@ const RENAMED = { 'check-program': 'check_program', try: 'try_script', 'what-if'
 // Their answer has code in it, which `--out FILE` writes into a file instead.
 const MOST = 100_000; // Lines
 const CODE = {
-  compare_code: ([first, second], o) => ({ first, second, show: o.out ? 'code' : o.show, ...all(o, ['after']) }),
+  compare_code: ([first, second], o) => ({ first, second, show: o.show ?? (o.out && 'code'), ...all(o, ['after']) }),
   deobfuscate: ([script], o) => {
     if (o.map && !o.out) throw new Error('--map needs --out, the file it is the map of');
-    return { script, map: o.map && true, place: o.place, places: o.places, ...all(o, ['after']) };
+    const asked = { map: o.map && true, place: o.place, places: o.places, only_script: o['only-script'] };
+    return { script, ...asked, ...all(o, ['after']) };
   },
   extract: ([recording, event, field], o) => ({
     ...{ recording, event: numbered(event), field, show: o.show ?? (o.out ? 'file' : undefined), step: o.step },
     ...all(o, ['script', 'message']),
   }),
   wasm: ([module, show, fn], o) => ({
-    ...{ module, show: o.out ? 'code' : show, function: fn, against: o.against, arguments: o.arg, memory: o.memory },
+    ...{
+      module,
+      show: show ?? (o.out && 'code'),
+      function: fn,
+      against: o.against,
+      arguments: o.arg,
+      memory: o.memory,
+    },
     ...{ first: o.first, answers: o.answer, start: o.start },
     ...all(o, ['after', 'steps', 'pages', 'seconds']),
   }),
@@ -117,6 +125,9 @@ export const ASKING = [...Object.keys(ASK), ...Object.keys(CODE)];
 export function askedBy(command, rest, o) {
   if (Object.hasOwn(ASK, command)) return { name: RENAMED[command] ?? command, input: ASK[command](rest, o) };
   if (!Object.hasOwn(CODE, command)) return undefined;
-  const limit = o.out ? MOST : numbered(o.limit);
-  return { name: command, input: { ...CODE[command](rest, o), limit }, isCode: true };
+  const input = CODE[command](rest, o);
+  // What `check` and `run` of a module may list has a limit of its own.
+  const isShort = command === 'wasm' && /^(check|run)$/.test(input.show);
+  const limit = o.out && !isShort ? MOST : numbered(o.limit);
+  return { name: command, input: { ...input, limit }, isCode: true };
 }

@@ -20,6 +20,8 @@ const holdsFor = (kinds) =>
   Object.entries(kinds).map(([name, kind]) => ({ data: fromPage('script', { name }), can_be: KINDS[kind] }));
 const result = (r) => ('error' in r ? { gives: `an error, ${r.error}` } : { data: fromPage('value', { value: plain(r.value) }) }); // prettier-ignore
 
+const SIGN = 'For some inputs one gives 0 and the other -0, which counts as the same here';
+
 function proofSaid({ verdict, kinds, cases, by, why, counter, hasSign }) {
   return {
     verdict,
@@ -27,7 +29,7 @@ function proofSaid({ verdict, kinds, cases, by, why, counter, hasSign }) {
     ...(why && { why }),
     cases,
     holds_for: holdsFor(kinds),
-    ...(hasSign && { note: 'For some inputs one gives 0 and the other -0, which counts as the same here' }),
+    ...(hasSign && { note: SIGN }),
     ...(counter && {
       differs_for: [...counter.inputs].map(([name, value]) => ({
         data: fromPage('value', { name, value: plain(value) }),
@@ -69,7 +71,8 @@ export function proofVerbs({ str, int, flag }) {
           data: fromPage('script', { formula: cut(text(found.formula)) }),
           size: { before: found.before, after: found.after, counts: 'operators, numbers and names' },
           holds_for: holdsFor(found.kinds),
-          proven: found.proven.map((p) => ({ rests_on: p.by, data: pair(p) })),
+          ...(found.hasSign && { note: SIGN }),
+          proven: found.proven.map((p) => ({ rests_on: p.by, ...(p.hasSign && { note: SIGN }), data: pair(p) })),
           ...(found.open.length && {
             only_tested: found.open.map((o) => ({ verdict: o.verdict, cases: o.cases, why: o.why, data: pair(o) })),
           }),

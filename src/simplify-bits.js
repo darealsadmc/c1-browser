@@ -171,7 +171,7 @@ class Simplifier {
       if (!to) return f;
       const found = await equal(f, to, { ...this.options, kinds: this.#those(f, to) });
       if (found.verdict === 'proven') {
-        this.proven.push({ from: f, to, by: found.by });
+        this.proven.push({ from: f, to, by: found.by, ...(found.hasSign && { hasSign: true }) });
         return to;
       }
       if (found.verdict !== 'refuted') {
@@ -233,8 +233,9 @@ class Simplifier {
 }
 
 /**
- * { formula, kinds, before, after, proven, open }: the shortest form that was found with every step proven, and in
- * `open` those that are shorter still but only tested. `before` and `after` count operators, numbers and names.
+ * { formula, kinds, before, after, proven, open, hasSign? }: the shortest form that was found with every step proven,
+ * and in `open` those that are shorter still but only tested. `before` and `after` count operators, numbers and names.
+ * `hasSign`: for some inputs the one gives 0 and the other -0, also in a single step of `proven`.
  */
 export async function simplify(f, { kinds: chosen, ...options } = {}) {
   const kinds = kindsOf([f], chosen);
@@ -243,7 +244,9 @@ export async function simplify(f, { kinds: chosen, ...options } = {}) {
   const worker = new Simplifier(kinds, new Set(calls.map(([name]) => name)), options);
   const formula = await worker.simpler(named);
   // Each step was right by itself. This looks at all of them together, where 0 and -0 could matter.
-  if (tryOut(named, formula, kinds).counter)
-    return { formula: named, kinds, before: sizeOf(named), after: sizeOf(named), proven: [], open: [] };
-  return { formula, kinds, before: sizeOf(named), after: sizeOf(formula), proven: worker.proven, open: worker.open };
+  const { counter, hasSign } = tryOut(named, formula, kinds);
+  if (counter) return { formula: named, kinds, before: sizeOf(named), after: sizeOf(named), proven: [], open: [] };
+  const { proven, open } = worker;
+  const isSigned = hasSign || proven.some((p) => p.hasSign);
+  return { formula, kinds, before: sizeOf(named), after: sizeOf(formula), proven, open, ...(isSigned && { hasSign: true }) }; // prettier-ignore
 }
