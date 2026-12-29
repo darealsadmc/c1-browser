@@ -17,7 +17,7 @@ const MOST = 5; // Places that are tried
 const HALF = 0.5;
 const NEARLY = 0.9; // Of its steps, for one that is taken although its result could not be checked
 const LARGEST = 10e6; // Bytes of steps, about 5 million of them, of a trace that is lifted from a place by what it does
-const PATIENCE = 30_000; // Milliseconds after which no other place is tried
+const MOST_READ = 10e6; // Bytes of steps, over all places together, after which no other place is tried
 const percent = (x) => `${Math.round(x * 100)}%`;
 
 const WHY = {
@@ -26,8 +26,8 @@ const WHY = {
 };
 
 const SAME_EACH_TIME = 'it takes nothing from outside, gives the same each time';
-const RESTS = 'it takes for granted what was the same each time, and nothing proves that';
-const MOST_NAMED = 20; // Things that are taken for granted
+export const RESTS = 'it takes for granted what was the same each time, and nothing proves that';
+export const MOST_NAMED = 20; // Things that are taken for granted
 const TEXT =
   'it reads each list once, one piece after another, and most of the numbers do the same, as the letters of a text do';
 
@@ -121,13 +121,13 @@ export async function chooseVm(records, runScript, first = findDispatch(records)
 async function judgeAll(records, runScript, first) {
   const { others, plain } = first;
   const all = [];
-  const began = performance.now();
+  const length = stepsOf(records).length;
   const places = [first, ...others.map((d) => ({ ...d, plain }))].slice(0, MOST);
   for (const [n, dispatch] of places.entries()) {
     const one = { ...(await judge(records, dispatch, runScript)), number: n + 1 };
     all.push(one);
     // What picks code inside of a program that is understood is a part of it.
-    if (isEnough(one) || performance.now() - began > PATIENCE) break;
+    if (isEnough(one) || length * all.length > MOST_READ) break;
   }
   return all;
 }
