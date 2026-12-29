@@ -1,0 +1,73 @@
+// The small picture in the row of a request, and the format of an answer that is something else than its Content-Type
+// says. The worker reads one answer after the other, those of the rows in sight only.
+import { el } from './format.js';
+
+const MOST = 2000; // Answers that are remembered
+const isImage = (item) => item.holds === 'image';
+
+/** The words for a file whose Content-Type says something else. */
+export const isReally = ({ format, isText }) => format ?? (isText ? 'text' : 'unknown format');
+
+export class SmallPictures {
+  #ask;
+  #known = new Map(); // Key of an answer -> what the worker said, or nothing yet
+  #waiting = [];
+  #isBusy = false;
+  constructor(ask) {
+    this.#ask = ask;
+  }
+  forget() {
+    this.#known = new Map();
+    this.#waiting = [];
+    this.#isBusy = false;
+  }
+
+  /** The element for a row. It fills itself, and morph.js leaves it alone as long as the row is of the same answer. */
+  of(item) {
+    if (!item.received) return undefined;
+    const key = `small ${item.id} ${item.received}`;
+    const box = el('span', { class: isImage(item) ? 'small is-image' : 'small', 'data-key': key, 'data-own': true });
+    const known = this.#known.get(key);
+    if (known) this.#fill(box, known);
+    else if (!this.#known.has(key)) {
+      this.#known.set(key, undefined);
+      this.#waiting.push({ key, id: item.id });
+      // Once the row is on the page.
+      if (!this.#isBusy) setTimeout(() => this.#work());
+      this.#isBusy = true;
+    }
+    return box;
+  }
+
+  async #work() {
+    const known = this.#known;
+    const boxes = (key) => document.querySelectorAll(`.small[data-key="${key}"]`);
+    while (this.#waiting.length) {
+      const { key, id } = this.#waiting.shift();
+      if (!boxes(key).length) {
+        known.delete(key); // Scrolled away. It asks again when it comes back
+        continue;
+      }
+      const found = await this.#ask({ ask: 'small', id });
+      if (known !== this.#known) return; // Of another recording
+      known.set(key, found?.error ? {} : (found ?? {}));
+      if (known.size > MOST) known.delete(known.keys().next().value);
+      for (const box of boxes(key)) this.#fill(box, known.get(key));
+    }
+    this.#isBusy = false;
+  }
+
+  #fill(box, found) {
+    const { picture, says, isOther } = found;
+    const nodes = [];
+    if (picture) {
+      const canvas = el('canvas');
+      canvas.width = picture.width;
+      canvas.height = picture.height;
+      canvas.getContext('2d').drawImage(picture, 0, 0);
+      nodes.push(canvas);
+    }
+    if (isOther) nodes.push(el('b', { class: 'bad', title: `content-type ${says}` }, `≠ ${isReally(found)}`));
+    box.replaceChildren(...nodes);
+  }
+}

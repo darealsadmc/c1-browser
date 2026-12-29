@@ -312,9 +312,23 @@ body:not(.below) .arrange::before { transform: rotate(-90deg); }
 .body-box .code-scroll:not(.wide) .text { flex: none; }
 .body-box .note { flex: 0 1 auto; min-width: 0; margin-left: 6px; }
 .whole-body { flex: none; align-self: flex-start; }
-.body-box .picture { width: auto; max-width: 100%; align-self: flex-start; border: 1px solid var(--rule); }
+.body-box .picture { width: auto; max-width: 100%; align-self: flex-start; border: 1px solid var(--rule); background: repeating-conic-gradient(#8883 0 25%, #fff3 0 50%) 0 0 / 12px 12px; }
+.letters p { margin: 0 0 10px; font-size: 26px; line-height: 1.35; overflow-wrap: anywhere; }
+.wave { display: block; width: 100%; height: 120px; }
+.wave path { fill: var(--brand); stroke: var(--brand); stroke-width: 1px; vector-effect: non-scaling-stroke; }
+#detail .sections { width: calc(100% - 28px); }
+#detail .sections th:last-child { width: auto; }
+#detail .sections .num { padding-right: 24px; text-align: right; }
+.held-file .body-view { height: auto; }
+.held-file .body-box { max-height: 420px; }
+/* The answer of a request as a small picture in its row */
+.small.is-image { display: inline-block; min-width: 22px; margin-right: 6px; text-align: center; }
+.small canvas { display: inline-block; width: auto; max-width: 32px; height: auto; max-height: 16px; vertical-align: middle; }
+.small canvas + b { margin-left: 6px; }
+.small:not(.is-image):not(:empty) { margin-right: 6px; }
+.small b { font-weight: 400; }
 .body-foot { white-space: pre; display: flex; flex: none; justify-content: space-between; gap: 12px; padding: 3px 14px; font: var(--code); font-size: 11.5px; border-top: 1px solid var(--rule); }
-.body-foot strong { color: var(--ink); font-weight: 400; }
+.body-foot strong { color: var(--ink); font-weight: 400; white-space: pre; }
 .body-foot > :last-child { flex: none; }
 .whole-tree .read { margin-left: 8px; padding: 0 5px; border-radius: 7px; font-size: 11px; background: color-mix(in srgb, var(--take) 18%, transparent); }
 .whole-tree .name { color: var(--soft); }
