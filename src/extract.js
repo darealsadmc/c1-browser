@@ -2,27 +2,45 @@
 // src/source-slice.js finds the calculations, src/reroll.js the loops, src/source-text.js the words for it.
 import { runInNewContext } from 'node:vm';
 import { reroll } from './reroll.js';
-import { sliceOf } from './source-slice.js';
-import { writeSource } from './source-text.js';
+import { bytesOf, sliceOf } from './source-slice.js';
+import { literal, writeSource } from './source-text.js';
 import { placesOfFields } from './text-fields.js';
 
 const MOST_MS = 5000;
 const FOLDED = 16; // More entries than this stay a loop, or lines of their own
 
 /**
- * null if no script handed out a text that `is` accepts, otherwise
+ * null if no script handed out a text or bytes that `is` accepts, otherwise
  * { code, call, inputs: [{ name, reading, value, from }], text, to, isRight, isRolled, calculations, loops, others }.
- * `field` names one field of the text, as src/text-fields.js calls it.
+ * `field` names one field of the text, as src/text-fields.js calls it. `sent` are the bytes, if they are known: then
+ * they are also compared when only a part of them could be explained.
  */
-export function extract(records, is, { thread, field } = {}) {
-  const found = sliceOf(records, is, { thread });
+export function extract(records, is, options = {}) {
+  const part = cutOut(records, is, options);
+  return part && writtenOut(part);
+}
+
+/** The lines behind it alone, in the order in which they ran, as src/layers.js wants them. */
+export function cutOut(records, is, { thread, field, sent } = {}) {
+  const found = sliceOf(records, is, { thread, sent });
   if (!found) return null;
-  const part = field === undefined ? { ...found, value: found.text, others: 0 } : partOf(found, field);
+  if (field === undefined) return { ...found, value: found.bytes ?? found.text, others: 0 };
+  if (found.bytes) throw new Error('It was sent as bytes, which have no fields. Leave field out');
+  return { ...found, ...partOf(found, field) };
+}
+
+/** Its code. This changes the lines, so whoever needs them as they were reads them first. */
+export function writtenOut(part) {
+  const found = part;
   const lines = fold(part.lines, part.result);
   const inputs = usedInputs(lines, part.result);
   const known = {
     inputs,
     text: found.text,
+    bytes: found.bytes,
+    steps: found.steps,
+    size: found.size,
+    used: new Set(found.lines.map((l) => l.step)).size, // Steps of V8 that are in it
     to: found.to,
     thread: found.thread,
     lost: found.lost,
@@ -33,7 +51,7 @@ export function extract(records, is, { thread, field } = {}) {
   const open = (items) => {
     const kept = new Set(items.flatMap((i) => i.limit?.decisions ?? []));
     const left = found.decisions.filter((d) => !kept.has(d));
-    return { places: new Set(left.map((d) => d.place)).size, times: left.length };
+    return { places: new Set(left.map((d) => d.place)).size, times: left.length, all: byPlace(left) };
   };
   const before = new Map(lines.map((line) => [line, line.args]));
   const { items, results, inLoops } = reroll(lines, [part.result], part.limits);
@@ -52,6 +70,31 @@ export function extract(records, is, { thread, field } = {}) {
   };
 }
 
+/**
+ * A file that runs by itself, in Node or in the console of a browser: the code, the recorded inputs and the recorded
+ * result. It ends with an error when the two are not the same. `notes` are lines of C1's own that stand on top.
+ */
+export function asFile({ code, call, value }, notes) {
+  const bytes = bytesOf(value);
+  const hex = bytes && Buffer.from(bytes).toString('hex');
+  const recorded = bytes ? JSON.stringify(hex) : literal(String(value));
+  const spelled = bytes
+    ? "Array.from(new Uint8Array(ArrayBuffer.isView(got) ? got.buffer : got, got.byteOffset ?? 0, got.byteLength), (b) => b.toString(16).padStart(2, '0')).join('')" // prettier-ignore
+    : 'String(got)';
+  return [
+    ...notes.map((n) => `// ${n}`),
+    code,
+    '',
+    '// The inputs and the result as they were recorded.',
+    `const got = ${call};`,
+    `const recorded = ${recorded};${bytes ? ' // Bytes in hexadecimal digits' : ''}`,
+    `const text = ${spelled};`,
+    'if (text !== recorded) throw new Error(`Not what was recorded: ${text}`);',
+    "console.log('The same as in the recording:', text);",
+    '',
+  ].join('\n');
+}
+
 const loopsIn = (items) => items.filter((i) => i.loop).map((i) => ({ rounds: i.count, isFixed: !i.limit }));
 
 // Writes it down, runs it with the recorded inputs and compares.
@@ -68,15 +111,38 @@ function tried(slice, value) {
   const call = `made(${values.length ? `{ ${values.join(', ')} }` : ''})`;
   const out = { code: written.code, call, given, value };
   try {
-    const got = runInNewContext(`${written.code}\nString(${call})`, {}, { timeout: MOST_MS });
-    return {
-      ...out,
-      isRight: got === String(value),
-      ...(got !== String(value) && { why: 'It gives another text', got }),
-    };
+    const got = runInNewContext(`${written.code}\n${call}`, { TextEncoder }, { timeout: MOST_MS });
+    return { ...out, ...compared(got, value) };
   } catch (e) {
     return { ...out, isRight: false, why: `It ends with a ${e.name}` };
   }
+}
+
+function compared(got, value) {
+  const wanted = bytesOf(value);
+  if (!wanted) {
+    const text = String(got);
+    return text === String(value) ? { isRight: true } : { isRight: false, why: 'It gives another text', got: text };
+  }
+  const bytes = bytesOf(got);
+  if (bytes?.length !== wanted.length) return { isRight: false, why: 'It gives another number of bytes' };
+  const wrong = [...wanted.keys()].filter((n) => bytes[n] !== wanted[n]);
+  if (!wrong.length) return { isRight: true };
+  return { isRight: false, why: `${wrong.length} of ${wanted.length} bytes are others, the first at ${wrong[0]}` };
+}
+
+// Decisions of one place in the code are told together.
+function byPlace(decisions) {
+  return [...Map.groupBy(decisions, (d) => d.place)].map(([place, all]) => ({
+    script: all[0].script,
+    function: all[0].name,
+    function_at: all[0].start,
+    offset: Number(place.split(':')[1]),
+    times: all.length,
+    yes: all.filter((d) => d.answer).length,
+    first_step: Math.floor(all[0].time),
+    made_of: [...new Set(all.flatMap((d) => d.made_of))],
+  }));
 }
 
 function usedInputs(lines, result) {
@@ -131,13 +197,15 @@ function unescaped(text) {
 export function neededBy(lines, result) {
   if (!result.s || result.s.op === 'input') return [];
   const needed = new Set([result.s]);
+  const memory = new Set([result.s.memory].filter(Boolean)); // Bytes that several objects show
   const out = [];
   for (let n = lines.indexOf(result.s); n >= 0; n--) {
     const line = lines[n];
-    const isChange = line.effect && needed.has(line.args[0].s);
+    const isChange = line.effect && (needed.has(line.args[0].s) || memory.has(line.args[0].s?.memory));
     if (!needed.has(line) && !isChange) continue;
     out.push(line);
     for (const { s } of line.args) if (s && s.op !== 'input') needed.add(s);
+    if (line.memory) memory.add(line.memory);
   }
   return out.reverse();
 }

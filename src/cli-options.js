@@ -32,6 +32,7 @@ export const OPTIONS = {
   not: { type: 'boolean' },
   note: { type: 'string' },
   opcode: { type: 'string' },
+  message: { type: 'string' },
   out: { type: 'string' },
   page: { type: 'string' },
   pages: { type: 'string' },

@@ -22,7 +22,11 @@ const candidates = (opened) =>
     .sort((a, b) => (b.sent ?? 0) - (a.sent ?? 0));
 
 /** Whether a text that a script handed out is what this request sent. */
-export async function sentBy(opened, item) {
+/** { part, is, sent? }: `is` accepts a text or bytes. `message` says which one of a WebSocket, counted from 1. */
+export async function sentBy(opened, item, message) {
+  const messages = (opened.session.bodies.get(item.id)?.messages ?? []).filter((m) => m.sent);
+  if (messages.length) return { part: 'message', ...sameAs(messageOf(messages, message).bytes) };
+  if (message !== undefined) throw new Error('This request has no messages. Leave message out');
   if (!item.sent) {
     return {
       part: 'address',
@@ -31,8 +35,18 @@ export async function sentBy(opened, item) {
   }
   const bytes = await uploadOf(opened.session, item);
   if (!bytes) throw new Error('What this request sent is not in the recording');
-  const body = new TextDecoder().decode(bytes);
-  return { part: 'body', is: (text) => text === body };
+  return { part: 'body', ...sameAs(bytes) };
+}
+function messageOf(messages, number) {
+  if (number === undefined && messages.length > 1)
+    throw new Error(`${messages.length} messages were sent here. Name one with message, from 1`);
+  const found = messages[(number ?? 1) - 1];
+  if (!found) throw new Error(`There is no message ${number}; ${messages.length} were sent`);
+  return found;
+}
+function sameAs(sent) {
+  const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(sent);
+  return { sent, is: (v) => (typeof v === 'string' ? v === text : Buffer.compare(v, sent) === 0) };
 }
 
 // The scripts that asked for the request, the one that called the browser first: [{ script, number }]

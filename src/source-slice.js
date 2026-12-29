@@ -18,13 +18,16 @@ const words = (text) => new Set(text.split(' '));
 const OF_VALUES = words(
   'at charAt charCodeAt codePointAt concat endsWith includes indexOf lastIndexOf padEnd padStart repeat replaceAll slice split startsWith substr substring toFixed toLowerCase toPrecision toString toUpperCase trim trimEnd trimStart valueOf',
 );
-const OF_LISTS = words('at concat includes indexOf join lastIndexOf slice subarray toReversed');
+const OF_LISTS = words('at concat includes indexOf join keys lastIndexOf slice subarray toReversed values');
 const CHANGING = words('copyWithin fill pop push reverse set shift splice unshift');
+const OF_VIEWS = /^(get|set)(Big)?(Int|Uint|Float)(8|16|32|64)$/;
+const isChanging = (name) => CHANGING.has(name) || (OF_VIEWS.test(name) && name.startsWith('set'));
+const isOfList = (name) => OF_LISTS.has(name) || (OF_VIEWS.test(name) && name.startsWith('get'));
 const OF_MATH = words(
   'abs acos acosh asin asinh atan atan2 atanh cbrt ceil clz32 cos cosh exp expm1 floor fround hypot imul log log10 log1p log2 max min pow round sign sin sinh sqrt tan tanh trunc',
 );
 const ALONE = words(
-  'Boolean Number String atob btoa decodeURI decodeURIComponent encodeURI encodeURIComponent escape isFinite isNaN parseFloat parseInt unescape',
+  'Array Boolean Number String atob btoa decodeURI decodeURIComponent encodeURI encodeURIComponent escape isFinite isNaN parseFloat parseInt unescape',
 );
 const OWNED = words(
   'Array.from Array.of JSON.stringify Number.parseFloat Number.parseInt Object.keys Object.values String.fromCharCode String.fromCodePoint',
@@ -40,7 +43,7 @@ export const KINDS = {
   f32: Float32Array,
   f64: Float64Array,
 };
-const CLASSES = Object.fromEntries([Array, ...Object.values(KINDS)].map((c) => [c.name, c]));
+const CLASSES = Object.fromEntries([Array, ArrayBuffer, DataView, ...Object.values(KINDS)].map((c) => [c.name, c]));
 const ONE = new Set(['neg', 'not', '!', 'bool', 'number', 'clamped', ...Object.keys(KINDS)]);
 export const isTwo = (op) => op in CALC && !ONE.has(op) && op !== 'imul';
 
@@ -56,7 +59,7 @@ function plain(node) {
 
 // What happened to values and objects while the script ran, in order.
 class History {
-  now = 0;
+  now = 0; // The step of V8, with a fraction for what happens in the same one
   time = new WeakMap(); // Node -> when it was first there
   events = new Map(); // Object -> [{ time, key, node } | { time, call }]
   makers = new Map(); // Object -> the call that made it
@@ -68,6 +71,9 @@ class History {
   callbacks = new WeakMap(); // Function that was called -> what the functions it ran gave
   iterators = new Map(); // Object -> { of: what it goes through, next: number }
   rounds = new Map(); // What an iterator gave -> { of, at: number }
+  memory = new Map(); // Buffer or view -> all that show the same bytes, itself among them
+  sizes = new Map(); // Typed array that a function filled -> its length
+  bytes = []; // Buffers and views that something outside was given: { to, node, time }
 
   constructor(records, thread, is) {
     const mine = records.filter((r) => `${r.process}:${r.stream}` === thread);
@@ -77,6 +83,10 @@ class History {
       load: (node, object, key) => {
         this.#at(node);
         const { v } = object;
+        if (key.v === 'buffer' && isObject(node.v) && this.isBytes(v)) {
+          if (!this.makers.has(node.v.id)) this.makers.set(node.v.id, node);
+          this.#share(v.id, node.v.id);
+        }
         const round = key.v === 'done' && this.rounds.get(v?.id);
         if (round) this.#through(round.name, round.at, round.of, !node.v);
         if (!(v instanceof Ref) || node.op !== 'cell' || node.from) return;
@@ -87,7 +97,7 @@ class History {
       write: (node, object, key) => {
         this.#at(node);
         const { v } = object;
-        if (v instanceof Ref && v.what !== 'scope') this.#add(v.id, { time: ++this.now, key, node });
+        if (v instanceof Ref && v.what !== 'scope') this.#add(v.id, { time: this.tick(), key, node });
       },
       call: (node, frame) => {
         this.#at(node);
@@ -96,20 +106,41 @@ class History {
       at: (frame, instruction) => this.#step(frame, instruction),
       enter: (frame, caller, passed) => this.#enter(frame, caller, passed),
       leave: (gone, caller) => this.#leave(gone, caller),
-      branch: (node, answer, frame, { offset }) => this.#branch(node, answer, `${frame.code.number}:${offset}`),
+      branch: (node, answer, frame, { offset }) =>
+        this.#branch(node, answer, `${frame.code.number}:${offset}`, frame.code),
       hand: (handed, node) => {
         const text = handed.pieces.map((p) => p.text).join('');
-        if (is(text)) this.found.push({ to: handed.to, text, node, time: ++this.now, step: handed.step });
+        if (is(text)) this.found.push({ to: handed.to, text, node, time: this.tick() });
       },
     });
     this.taint.shadow.run(stepsOf(mine));
   }
+  tick() {
+    const { steps } = this.taint.shadow;
+    this.now = steps > this.now ? steps : this.now + FRACTION;
+    return this.now;
+  }
+  #share(a, b) {
+    const all = new Set([a, b, ...(this.memory.get(a) ?? []), ...(this.memory.get(b) ?? [])]);
+    for (const id of all) this.memory.set(id, all);
+  }
+  isBytes = (v) => isObject(v) && (v.what === 'typed' || this.memory.has(v.id));
+  // What a call outside was given, also inside a list or an object such as the options of fetch.
+  #sent(node, given, time) {
+    const visit = (n, deep) => {
+      if (!isObject(n?.v)) return;
+      if (this.isBytes(n.v)) this.bytes.push({ to: this.taint.titleOf(node), node: n, time });
+      else if (deep) for (const e of this.events.get(n.v.id) ?? []) visit(e.node, deep - 1);
+    };
+    for (const n of given) visit(n, 2);
+  }
   #at(node) {
-    if (!this.time.has(node)) this.time.set(node, ++this.now);
+    if (!this.time.has(node)) this.time.set(node, this.tick());
   }
   // `i < length`. Which of the two depends on an input is only known later, so both ways round are kept.
-  #branch(asked, answer, place) {
-    const decision = { node: asked, place, time: ++this.now };
+  #branch(asked, answer, place, { script, start, name }) {
+    const time = this.tick();
+    const decision = { node: asked, answer, place, script, start, name, time };
     if (asked.op !== 'const') this.decisions.push(decision);
     let condition = plain(asked);
     while (condition.op === '!' || condition.op === 'bool') {
@@ -131,7 +162,7 @@ class History {
     const now = `${op} ${limit.v} ${count}`;
     const run = open.get(now) ?? { op, limit, all: [] };
     open.delete(now);
-    run.all.push({ time: ++this.now, count, counter, answer, decision });
+    run.all.push({ time: this.tick(), count, counter, answer, decision });
     const isOver = run.all.length > 1 && run.all.at(-2).answer !== answer;
     if (isOver && run.all.length > 2) this.bounds.push(run);
     if (!isOver) open.set(`${op} ${limit.v} ${count + 1}`, run);
@@ -168,35 +199,59 @@ class History {
     const { name, self, given, fn } = this.taint.targetOf(node);
     const time = this.time.get(node);
     if (fn.what !== 'native') return;
+    this.#madeBytes(node, name, self);
     const through = name === 'next' && this.iterators.get(self?.v?.id);
     if (through && isObject(v)) {
       this.rounds.set(v.id, { of: through.of, at: through.next++, name: `iterator ${self.v.id}` });
       return;
     }
-    if (CHANGING.has(name) && isObject(self?.v)) this.#add(self.v.id, { time, call: node });
-    else if (!isKnown(name, self))
+    if (isChanging(name) && isObject(self?.v)) this.#add(self.v.id, { time, call: node });
+    else if (!isKnown(name, self) && !(node.name === 'new' && fn.about in CLASSES)) {
+      this.#sent(node, node.name === 'new' ? node.args : given, time);
       for (const { v } of given) if (isObject(v)) this.#add(v.id, { time, call: node, isUnknown: true });
+    }
     const gave = this.callbacks.get(node.callee);
-    if (name === 'map' && gave && isObject(v))
+    if (name === 'from' && gave && v?.what === 'typed') this.sizes.set(v.id, gave.length);
+    if ((name === 'map' || name === 'from') && gave && isObject(v))
       gave.forEach((g, n) => this.#add(v.id, { time, key: constant(n), node: g }));
     if (gave?.of) this.#through(gave.name, gave.first + gave.length, gave.of, false);
     this.callbacks.delete(node.callee);
+  }
+  // Which buffers and views show the same bytes. A copy, such as slice() makes, shows its own.
+  #madeBytes(node, name, self) {
+    const { v } = node;
+    const [first] = node.args; // Of a constructor, which has no receiver
+    if (!isObject(v)) return;
+    const isNew = node.name === 'new';
+    if (isNew && node.callee.v.about === 'ArrayBuffer') this.#share(v.id, v.id);
+    else if (isNew && node.callee.v.about in CLASSES && this.isBytes(first?.v) && first.v.what !== 'typed')
+      this.#share(v.id, first.v.id);
+    else if (name === 'subarray' && this.isBytes(self?.v)) this.#share(v.id, self.v.id);
+    else if (name === 'slice' && this.isBytes(self?.v)) this.#share(v.id, v.id);
   }
   // A built-in runs a function with the elements of a list. Nobody saw them being passed, but where they stand is
   // known.
   #enter(frame, caller, passed) {
     const { call } = caller ?? {};
-    if (!call || passed.length || !RUNS.has(call.name) || !isObject(call.receiver?.v)) return;
+    const isFrom = call?.name === 'from' && call.args.length > 1;
+    if (!call || passed.length || !(isFrom || RUNS.has(call.name))) return;
+    const list = isFrom ? call.args[0] : call.receiver;
+    if (!isObject(list?.v) && !(isFrom && isText(list?.v))) return;
     const gave = this.callbacks.get(call.callee) ?? [];
     this.callbacks.set(call.callee, gave);
-    const list = call.receiver;
     const hasSum = /^reduce$/.test(call.name);
     const first = hasSum && call.args.length < 2 ? 1 : 0;
     const n = gave.length + first;
-    Object.assign(gave, { of: list, first, name: gave.name ?? `callback ${++this.now}` });
+    Object.assign(gave, { of: list, first, name: gave.name ?? `callback ${this.tick()}` });
     this.#through(gave.name, n, list, true);
     const element = (at, v) => {
-      const node = { op: 'cell', args: [list, constant(at)], v, cell: null, from: this.at(list.v.id, at) };
+      const node = {
+        op: 'cell',
+        args: [list, constant(at)],
+        v,
+        cell: null,
+        from: isText(list.v) ? undefined : this.at(list.v.id, at),
+      };
       if (node.from && !isSame(node.from.v, v)) node.from = undefined;
       if (!node.from) this.taint.explain(node, [list]);
       this.#at(node);
@@ -218,6 +273,7 @@ class History {
   }
 }
 const COMPARES = { '<': '>', '>': '<', '<=': '>=', '>=': '<=' }; // The same with its sides changed
+const FRACTION = 2 ** -20; // Between two things that happen in one step
 const RUNS = words('every filter find findIndex flatMap forEach map reduce some');
 // The object of a function such as Math.floor. The steps do not name objects of the language, but these functions
 // exist
@@ -227,8 +283,12 @@ function ownerOf(self, name) {
   return name === 'stringify' ? 'JSON' : OF_MATH.has(name) ? 'Math' : '';
 }
 
+const isEncoder = (name, self) => name === 'encode' && self?.v instanceof Ref && self.v.about === 'TextEncoder';
+
 const isKnown = (name, self) =>
   [OF_LISTS, OF_VALUES, RUNS, ALONE, OF_MATH].some((names) => names.has(name)) ||
+  OF_VIEWS.test(name) ||
+  isEncoder(name, self) ||
   OWNED.has(`${ownerOf(self, name)}.${name}`);
 
 // The calculations behind one text. A line is { op, args, v, name? }: `args` are { c: constant } or { s: line }, `v`
@@ -243,8 +303,9 @@ class Slice {
   #objects = new Map(); // Object -> its line
   #kept = new Set(); // Objects that stay objects, because an input decides what is read or written in them
 
-  constructor(history, target) {
-    Object.assign(this, { history, target, taint: history.taint });
+  // `until`: when the text or the object was handed out. What happens to an object later is not in it.
+  constructor(history, target, until = history.now) {
+    Object.assign(this, { history, target, until, taint: history.taint });
     this.#findMoved();
     this.#settle();
     const { nodes, events } = this.#needed;
@@ -287,7 +348,7 @@ class Slice {
   }
   // Branches that an input decided before the text was there. They are taken here as they were.
   #decisions() {
-    const until = this.history.time.get(this.target) ?? this.history.now;
+    const until = (!isObject(this.target.v) && this.history.time.get(this.target)) || this.until;
     return this.history.decisions.filter(({ node, time }) => time < until && !this.isFixed(node));
   }
   #now = 0;
@@ -336,7 +397,7 @@ class Slice {
         e.call && !written.has(id) && this.#inputsOf(e.call).every((n) => isObject(n.v) || this.isFixed(n));
       written.add(id);
       if (!this.#moves.has(id) && !e.isUnknown && !isFirst && (e.call || !this.isFixed(e.key)))
-        this.#moves.set(id, e.time);
+        for (const one of this.history.memory.get(id) ?? [id]) if (!this.#moves.has(one)) this.#moves.set(one, e.time);
     }
   }
   #needed;
@@ -352,8 +413,9 @@ class Slice {
     const nodes = new Set();
     const until = new Map(); // Object -> up to when its events are needed
     const events = new Set();
+    const births = new Set();
     // Each with the moment at which it was used: an object holds what was written into it until then.
-    const open = [[this.target, this.history.now]];
+    const open = [[this.target, this.until]];
     const use = (nodes, time) => {
       for (const node of nodes) if (node) open.push([node, time]);
     };
@@ -366,6 +428,12 @@ class Slice {
       const born = this.history.time.get(maker) ?? time;
       const form = maker && this.#makerForm(maker);
       if (form) use(form.args, born);
+      // What is made of another object is made when that one held what it held then.
+      if (form?.args.some((a) => isObject(a.v)) && !births.has(id)) {
+        births.add(id);
+        events.add({ id, time: born, isBirth: true });
+      }
+      for (const other of this.history.memory.get(id) ?? []) need(other, time);
       for (const e of this.history.events.get(id) ?? []) {
         if (e.time > time) break;
         if (e.isUnknown) continue;
@@ -440,13 +508,19 @@ class Slice {
     const { fn, name, self, given } = this.taint.targetOf(node);
     if (fn.what !== 'native' || given.some((g) => !g || isCode(g.v))) return false;
     if (isText(self?.v) || typeof self?.v === 'number') return OF_VALUES.has(name);
-    if (isObject(self?.v) && (OF_LISTS.has(name) || CHANGING.has(name))) return self.v.what !== 'object';
+    if (isEncoder(name, self)) return given.length === 1 && isText(given[0].v);
+    if (isObject(self?.v) && (isOfList(name) || isChanging(name)))
+      return self.v.what !== 'object' || this.history.isBytes(self.v);
     const owner = ownerOf(self, name);
     return (owner === 'Math' && OF_MATH.has(name)) || OWNED.has(`${owner}.${name}`) || ALONE.has(name);
   }
   #callForm(node) {
     const { name, self, given, isSpread } = this.taint.targetOf(node);
-    const isOn = isText(self?.v) || typeof self?.v === 'number' || (isObject(self?.v) && self.v.what !== 'object');
+    if (isEncoder(name, self)) return { op: 'encode', args: given };
+    const isOn =
+      isText(self?.v) ||
+      typeof self?.v === 'number' ||
+      (isObject(self?.v) && (self.v.what !== 'object' || this.history.isBytes(self.v)));
     if (isOn) return { op: 'method', name, args: [self, ...given], isSpread };
     const owner = ownerOf(self, name);
     const isOwned = (owner === 'Math' && OF_MATH.has(name)) || OWNED.has(`${owner}.${name}`);
@@ -455,7 +529,11 @@ class Slice {
   // How an object was made, if that can be done again: { op, args, name }.
   #makerForm(maker) {
     if (maker.op === 'spread') return maker;
+    if (maker.op === 'cell') return { op: 'item', args: maker.args };
     if (!maker.callee) return null;
+    // Array(3) that the script fills itself is a list like any other. Its length counts only when it is used whole.
+    const [first] = this.history.events.get(maker.v.id) ?? [];
+    if (maker.name === 'Array' && first && !first.call) return null;
     if (maker.name !== 'new') return this.#isCall(maker) ? this.#callForm(maker) : null;
     const { about: name } = maker.callee.v;
     if (!(name in CLASSES) || maker.args.some((a) => isCode(a.v))) return null;
@@ -465,8 +543,9 @@ class Slice {
   #canStay(v) {
     const maker = this.history.makers.get(v.id);
     if (maker?.callee && !this.#isCall(maker) && maker.name !== 'new' && maker.name !== 'fresh')
-      return maker.name === 'map';
-    return !(this.history.events.get(v.id) ?? []).some((e) => e.isUnknown || (e.call && !this.#isCall(e.call)));
+      return maker.name === 'map' || (maker.name === 'from' && this.history.sizes.has(v.id));
+    const before = (this.history.events.get(v.id) ?? []).filter((e) => e.time < this.until);
+    return !before.some((e) => e.isUnknown || (e.call && !this.#isCall(e.call)));
   }
   // The value that was written there is only the right one for the recorded input if an input chose the place.
   #mustStay(node, object, key) {
@@ -476,9 +555,10 @@ class Slice {
 
   // --- Doing it again ---
 
-  #push(line) {
+  #push(line, own) {
     line.id = this.lines.length;
     line.time = this.#now;
+    line.step = Math.floor(own ?? this.#now); // The one of V8 in which it happened
     this.lines.push(line);
     return line;
   }
@@ -523,7 +603,7 @@ class Slice {
     const v = this.#try(line, node);
     if (!Object.is(v, node.v) && !isSame(v, node.v)) return this.#input(node, null);
     line.v = v;
-    return { s: this.#push(line) };
+    return { s: this.#push(line, this.history.time.get(node)) };
   }
   #try(line, node) {
     try {
@@ -568,7 +648,8 @@ class Slice {
     const known = !isCall && this.inputs.find((i) => i.name === name && name && i.v === v);
     if (known) return { s: known };
     const from = [...this.taint.sources(node).keys()];
-    const line = { op: 'input', args: [], name, v, from };
+    const step = Math.floor(this.history.time.get(node) ?? this.#now);
+    const line = { op: 'input', args: [], name, v, from, step };
     this.inputs.push(line);
     return { s: line };
   }
@@ -600,11 +681,14 @@ class Slice {
         first: this.#literal(v),
         isList: v.what === 'Array',
         kind: v.what === 'typed' ? v.about : null,
+        size: this.history.sizes.get(v.id) ?? 0,
         object: v.id,
         changes: new Map(),
       };
       line.v = freshOf(line);
     }
+    const memory = this.history.memory.get(v.id);
+    if (memory) line.memory = memory;
     this.#objects.set(v.id, line);
     this.#push(line);
     return line;
@@ -626,7 +710,11 @@ class Slice {
         first[key] = node.v;
     return first;
   }
-  #happen({ id, key, node, call }) {
+  #happen({ id, key, node, call, isBirth }) {
+    if (isBirth) {
+      this.#object({ id, ...this.#about(id) });
+      return;
+    }
     const line = this.#objects.get(id) ?? this.#object({ id, ...this.#about(id) });
     if (call) {
       const { name, given, isSpread } = this.taint.targetOf(call);
@@ -654,10 +742,10 @@ class Slice {
   }
 }
 export const valueOf = (a) => ('c' in a ? a.c : a.s.v);
-export function freshOf({ first, isList, kind }) {
+export function freshOf({ first, isList, kind, size = 0 }) {
   if (kind) {
     const all = Object.entries(first);
-    const out = new KINDS[kind](Math.max(0, ...all.map(([k]) => Number(k) + 1)));
+    const out = new KINDS[kind](Math.max(size, ...all.map(([k]) => Number(k) + 1)));
     return Object.assign(out, first);
   }
   return Object.assign(isList ? [] : {}, first);
@@ -671,6 +759,7 @@ export function evaluate({ op, name, isSpread }, values) {
   if (op === 'item') return values[0][values[1]];
   if (op === 'new') return new CLASSES[name](...values);
   if (op === 'spread') return [...values[0]];
+  if (op === 'encode') return new TextEncoder().encode(values[0]);
   if (op in CALC) return CALC[op](...values);
   if (op === 'method') {
     const [self, ...given] = values;
@@ -686,27 +775,59 @@ function functionNamed(name) {
   return own ? GLOBALS[owner][own].bind(GLOBALS[owner]) : globalThis[name];
 }
 
-// The lines behind the text that `is` accepts: { lines, inputs, result, to, text }, or null when no script handed out
-// such a text.
-export function sliceOf(records, is, { thread } = {}) {
+const MOST_BYTES = 12; // Buffers handed out that are looked at, the ones that were sent first
+
+/** The bytes that a buffer or a view shows, also one of another realm; undefined for everything else. */
+export function bytesOf(v) {
+  if (ArrayBuffer.isView(v)) return new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+  return Object.prototype.toString.call(v) === '[object ArrayBuffer]' ? new Uint8Array(v) : undefined;
+}
+
+// What was handed out as text, or as bytes: { slice, to, text } or { slice, to, bytes }. Bytes that `is` does not
+// accept
+// are given too, as `nearly`, when they are as many as were `sent`: a part of them came from somewhere else.
+function choose(history, is, sent) {
+  const last = (list) => [...list].reverse().sort((p, q) => WAYS_OUT.test(q.to) - WAYS_OUT.test(p.to));
+  const [text] = last(history.found);
+  if (text) return { slice: new Slice(history, text.node, text.time), ...text };
+  let nearly = null;
+  const all = new Map(last(history.bytes).map((b) => [`${b.node.v.id} ${b.time}`, b]));
+  for (const { to, node, time } of [...all.values()].slice(0, MOST_BYTES)) {
+    const slice = new Slice(history, node, time);
+    const bytes = bytesOf(slice.result.s?.v);
+    if (bytes && is(bytes)) return { slice, to, bytes: Uint8Array.from(bytes) };
+    if (bytes && sent && bytes.length === sent.length) nearly ??= { slice, to, bytes: sent };
+  }
+  return nearly;
+}
+
+// The lines behind the text or the bytes that `is` accepts: { lines, inputs, result, to, text or bytes }, or null
+// when
+// no script handed out such a thing. `sent` are the bytes that are looked for, if they are known.
+export function sliceOf(records, is, { thread, sent } = {}) {
   for (const t of thread ? [thread] : threadsOf(records)) {
     const history = new History(records, t, is);
-    const { found } = history;
-    const best = found.findLast((f) => WAYS_OUT.test(f.to)) ?? found.at(-1);
+    const best = choose(history, is, sent);
     if (!best) continue;
-    const { lines, inputs, result, limits, decisions } = new Slice(history, best.node);
+    const { slice, to, text, bytes } = best;
+    const { lines, inputs, result, limits, decisions } = slice;
     // What src/taint.js found and no input stands for: a sign that something is missing here.
     const names = new Set(inputs.flatMap((i) => [i.name, ...i.from]));
-    const lost = [...history.taint.sources(best.node).keys()].filter((name) => !names.has(name));
+    const lost = [...history.taint.sources(slice.target).keys()].filter((name) => !names.has(name));
+    const { shadow } = history.taint;
+    for (const d of decisions) d.made_of = [...history.taint.sources(d.node).keys()];
     return {
       lines,
       inputs,
       result,
       limits,
       decisions,
-      to: best.to,
-      text: best.text,
-      odd: history.taint.shadow.odd,
+      to,
+      text,
+      bytes,
+      odd: shadow.odd,
+      steps: shadow.steps,
+      size: records.reduce((n, r) => n + (r.kind === 'Steps' ? r.fields.value.length : 0), 0),
       lost,
       thread: t,
     };

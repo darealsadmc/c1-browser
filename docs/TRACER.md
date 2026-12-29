@@ -385,6 +385,21 @@ the readings. Nothing of the VM, the obfuscation or the other fields is in it. A
 A loop gets the condition of the script, such as `i < text.length`, when that condition was seen once in each round and ended it. Otherwise it
 has the recorded number of rounds.
 
+The value may be a text or bytes: a buffer, a typed array, a `DataView` or a part of one, also inside the options of `fetch` or a `Blob`. All
+views of one buffer are one memory, so a number written as 32 bits and read as a byte is followed. For a WebSocket, `message` names one of the
+messages that were sent.
+
+`--show file` (with `--out F` the default) gives a file that runs by itself in Node or in a console: the code, the recorded inputs and the
+recorded result. It ends with an error if the two differ.
+
+`--show steps` tells nothing in words. It lists the last calculations, each with the step of V8 in which it ran, such as
+`#4711 = #4705 ^ #4698`, and for everything they are made of that is not shown the step, how many calculations stand behind it and which
+readings. `--step 4705` goes on from there. The test walks through all layers and meets every calculation.
+
+Every answer has `size`: the steps and bytes of the whole trace, what is left of them, and how many inputs have no known source. `decisions`
+lists the branches an input decided, by function and bytecode, with how often they were true. They are not part of the code. There is no line
+number, because V8's bytecode is recorded without positions in the source.
+
 What it cannot do, and says in `only_for_this_recording`: only the ways that were taken are in the code. CRC-32 calculated bit by bit asks each
 bit, so its code is right for this recording and for nothing else. A value that came back from a cipher of the browser, from a callback of
 `sort` or `replace`, or from a class nobody watched is an input called `recorded`.

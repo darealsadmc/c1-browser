@@ -35,6 +35,7 @@ attributes
 b
 because
 before
+behind_this
 blob
 block
 body
@@ -43,6 +44,7 @@ branches
 browser_uses
 browsers
 built_in
+bytecode
 c1
 c1/picture
 calculations
@@ -85,12 +87,14 @@ counts
 cut
 cut_off
 data
+decisions
 depth
 dialog
 differences
 different_values
 differs
 dispatcher
+does
 edges
 element
 elements
@@ -120,6 +124,7 @@ files
 first
 first_event
 first_path
+first_step
 first_value
 followed
 found
@@ -128,8 +133,10 @@ frame
 frames
 from
 function
+function_at
 functions
 gaps
+gave
 gives
 global
 global_changes
@@ -229,6 +236,7 @@ not_proven
 not_readable
 not_run
 not_searched
+not_shown
 not_the_page
 notes
 now
@@ -336,6 +344,7 @@ status
 step
 steps
 steps_explained
+steps_left_out
 still_open
 stops
 store
@@ -362,15 +371,18 @@ tools
 top
 total
 totals
+trace_bytes
 trap
 tried
 unknown
 unknown_page
+unknown_sources
 unseen
 untested
 until
 used_by
 uses
+v8_script
 v8_step
 variables
 verdict
@@ -396,4 +408,5 @@ written_by
 wrong
 x
 y
+yes
 `.trim().split('\n');
