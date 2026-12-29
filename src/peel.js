@@ -47,7 +47,9 @@ export function peeled(made, globals = new Map()) {
       x instanceof Ref && x.what === 'native' && typeof (isList ? [] : {})[key] === 'function';
     const own = (contents.get(String(v.id)) ?? [])
       .slice(0, MOST)
-      .filter(([key, x]) => !(isList && key === 'length') && !isBuiltIn(key, x));
+      .filter(([key, x]) => !(isList && key === 'length') && !isBuiltIn(key, x))
+      // A read behind the end of a list found nothing. Written down as an entry it would make the list longer.
+      .filter(([key, x]) => !(isList && x === undefined && Number(key) >= (Number(v.about) || 0)));
     if (isList) lines.push(`${name}.length = ${Number(v.about) || 0};`);
     const entries = own.map(([key, x]) => [/^\d+$/.test(key) ? key : literal(key), textOf(x, `${about}.${key}`)]);
     for (const [key, x] of entries) lines.push(`${name}[${key}] = ${x};`);

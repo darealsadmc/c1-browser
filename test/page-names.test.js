@@ -74,3 +74,10 @@ test('no file of the page uses what only Node has without importing it', () => {
   }
   assert.deepEqual(missing, []);
 });
+
+// A file here goes before one of the same name in src/, for everything the page loads. Two are meant that way.
+test('no file of the page hides one of src/', () => {
+  const mine = [...page].filter(([, file]) => path.basename(path.dirname(file)) === 'interface').map(([name]) => name);
+  const both = mine.filter((name) => fs.existsSync(path.join(import.meta.dirname, '..', 'src', name)));
+  assert.deepEqual(both.sort(), ['parser.js', 'platform.js']);
+});

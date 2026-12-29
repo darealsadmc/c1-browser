@@ -132,7 +132,8 @@ export class BodyView {
     this.#half = half;
     this.#open = open;
     const copy = el('button', { type: 'button', class: 'plain', title: 'Copy the body in this form', onclick: (e) => app.copy(this.#copied(), e.target) }, 'Copy'); // prettier-ignore
-    const bar = el('div', { class: 'body-bar' }, this.#forms, this.#find, this.#count, copy);
+    const apart = el('button', { type: 'button', class: 'plain', title: 'Take the marked text or the whole body apart in Bytes', onclick: () => this.#takeApart(app) }, 'Bytes'); // prettier-ignore
+    const bar = el('div', { class: 'body-bar' }, this.#forms, this.#find, this.#count, apart, copy);
     this.#whole.onclick = () => this.#showAll();
     this.node = el('div', { class: 'body-view' }, bar, this.#box, this.#whole, this.#foot);
     this.#box.addEventListener('click', (e) => (this.#pressed = e), true);
@@ -308,6 +309,13 @@ export class BodyView {
     const { now, all } = this.#code?.found ?? {};
     this.#count.textContent =
       this.#find.value && !this.#find.value.startsWith('$') && all !== undefined ? `${now}/${all}` : '';
+  }
+  #takeApart(app) {
+    const marked = getSelection();
+    const isHere = marked.rangeCount && this.#box.contains(marked.getRangeAt(0).commonAncestorContainer);
+    const { text, hex } = this.#body;
+    const chosen = isHere ? marked.toString() : '';
+    app.takeApart(chosen || (text ?? hex ?? ''), !chosen && text === undefined);
   }
   #copied() {
     const { as, text, fields, hex } = this.#body;

@@ -57,7 +57,7 @@ export function controlVerbs({ str, int, flag }, open) {
     move: act('Go back or forward in a tab, load it again, bring it to the front or close it.', ['tab', 'how'], ['how'], {
       tab, how: { type: 'string', enum: ['back', 'forward', 'reload', 'front', 'close'], description: 'What to do' },
     }, async (c, { tab: t, how }) => place(await (how === 'front' ? c.front(t) : how === 'close' ? c.close(t) : c.history(t, { back: -1, forward: 1, reload: 0 }[how])))),
-    click: act('Click something in a tab, by its number from look or at a place in the picture. The page can see that it is automated.', ['element', 'tab'], [], {
+    click: act('Click something in a tab, by its number from look or at a place in the picture.', ['element', 'tab'], [], {
       element, tab, x: int('Instead of element: pixels from the left', 0), y: int('Pixels from the top', 0), button: { type: 'string', enum: ['left', 'right', 'middle'], description: 'Default left' }, count: int('2 for a double click', 1, 3),
     }, async (c, { tab: t, ...o }) => place(await c.click(t, o))),
     type: act('Type text into a field, or with clear alone empty it.', ['text', 'element', 'tab'], [], {

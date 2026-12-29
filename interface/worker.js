@@ -17,11 +17,15 @@ import { Runs } from './runs.js';
 import { search, turns } from './search.js';
 import { uploadOf as openedUpload } from './sent.js';
 import { difference, jsonLines, slice } from './slice.js';
+import { behindOf, routesOf } from './behind.js';
+import { RequestFields, readField } from './request-fields.js';
+import { surfacesOf } from './surfaces.js';
 import { differences, Variants } from './variants.js';
 
 let reader;
 let session;
 let runs;
+let fields;
 let told = '';
 let pages = '';
 let counted = 0; // Of session.totals, how many the page has
@@ -148,6 +152,19 @@ const answers = {
     const pause = turns(done => postMessage({ searched: done }), () => mine === searches);
     return search(session, { text, exact, page, items: chosen({ page, query, ...o }), scripts }, pause);
   },
+  // What was asked by surface, for the Fingerprint view.
+  surfaces: question => surfacesOf(session, chosen(question), question.page),
+  // Fields from inside of the requests, for the columns a person made: { name: [[id, value]] }.
+  async fields({ names, ...question }) {
+    const items = chosen(question);
+    const values = names.map(async name => [name, await fields.values(items, readField(name))]);
+    return Object.fromEntries(await Promise.all(values));
+  },
+  // What the answers say about the servers, for the Overview.
+  behind(question) {
+    const items = chosen(question);
+    return { behind: behindOf(items), routes: routesOf(items) };
+  },
   // The names the box that goes everywhere looks through.
   names({ text, page }) {
     const mine = ++looks;
@@ -232,6 +249,7 @@ onmessage = async ({ data }) => {
     reader = new Reader(from ? { ask: from } : {});
     session = reader.session;
     runs = new Runs(session);
+    fields = new RequestFields(session);
     // Not awaited: it goes on for as long as the page is open.
     reader.follow(tell, trouble => postMessage({ trouble }), from ? 5000 : 400);
     return;
