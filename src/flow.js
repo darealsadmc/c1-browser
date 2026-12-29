@@ -3,11 +3,11 @@
 // A statement is { to: place, f: formula }. `kept` ones do something besides, such as calling into the browser; `fn`
 // runs a function of the VM; `flag` is a variable that says whether the statement threw; `wild` ones are not explained
 // and may read and change everything. Blocks are those of src/structure.js.
-import { change, evaluate, parts, pure, same, UNKNOWN, walk } from './formula.js';
+import { change, evaluate, num, parts, pure, same, sum, UNKNOWN, walk } from './formula.js';
 import { CALC } from './shadow.js';
 
 const str = JSON.stringify;
-export const num = (v) => ['num', v];
+export { num };
 export const isNum = (f) => f[0] === 'num' && typeof f[1] === 'number';
 const isWord = (f) => f[0] === 'num' && typeof f[1] === 'string';
 
@@ -15,13 +15,8 @@ const isWord = (f) => f[0] === 'num' && typeof f[1] === 'string';
 export const fold = (f) =>
   change(f, (g) => {
     const [op, a, b] = g;
-    if (op === '+' && a[0] === '+') {
-      if (isNum(b) && isNum(a[2])) {
-        const sum = a[2][1] + b[1];
-        return sum ? ['+', a[1], num(sum)] : a[1];
-      }
-      if (isWord(b) && isWord(a[2])) return ['+', a[1], num(a[2][1] + b[1])];
-    }
+    if (op === '+' && a[0] === '+' && isNum(b)) return sum(a, b);
+    if (op === '+' && a[0] === '+' && isWord(b) && isWord(a[2])) return ['+', a[1], num(a[2][1] + b[1])];
     if (op === 'call') {
       const values = g.slice(3);
       if (!values.every((x) => x[0] === 'num') || (g[2][0] !== 'num' && op !== 'fromCharCode' && a !== 'fromCharCode'))
@@ -474,4 +469,11 @@ export function gatherArguments(blocks, places) {
 }
 
 // Only whether it is true matters.
-export const condition = (f) => (f[0] === 'number' || f[0] === 'bool' ? condition(f[1]) : f);
+export const condition = (f) => {
+  if (f[0] === 'bool' || (f[0] === 'number' && isYesOrNo(f[1]))) return condition(f[1]);
+  // `x ? 1 : 0` asks for x.
+  const isAsItIs = f[0] === '?' && f[2][0] === 'num' && f[3][0] === 'num' && f[2][1] === 1 && f[3][1] === 0;
+  return isAsItIs ? condition(f[1]) : f;
+};
+const YES_OR_NO = new Set(['===', '!==', '==', '!=', '<', '>', '<=', '>=', '!', 'bool', 'in', 'instanceof']);
+export const isYesOrNo = (f) => YES_OR_NO.has(f[0]) || (f[0] === 'num' && typeof f[1] === 'boolean');

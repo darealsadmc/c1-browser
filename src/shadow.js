@@ -48,7 +48,8 @@ const letterOf = (char) => ({
 const numberOf = (node) => (node.op === 'call' && node.name === 'fromCharCode' && node.args.length === 2 ? node.args[1] : null); // prettier-ignore
 // How far one address is behind another, if that is so in every step.
 const gap = (a, b) => {
-  const parted = (node, n = 0) => (node.op === '+' && node.args[1].op === 'const' ? parted(node.args[0], n + node.args[1].v) : [node, n]); // prettier-ignore
+  const isFar = ({ op, args }) => op === '+' && args[1].op === 'const' && typeof args[1].v === 'number';
+  const parted = (node, n = 0) => (isFar(node) ? parted(node.args[0], n + node.args[1].v) : [node, n]);
   const [[x, n], [y, m]] = [parted(a), parted(b)];
   if (x.op === 'const' && y.op === 'const') return b.v - a.v;
   return x === y || (x.op === 'reg' && y.op === 'reg' && x.code === y.code && x.name === y.name) ? m - n : NaN;
@@ -720,6 +721,12 @@ export class Shadow {
     const v = CALC[op](a.v, b.v);
     return a.op === 'const' && b.op === 'const' ? constant(v) : { op, args: [a, b], v };
   }
+  // What `++` adds one to. A variable of the interpreter that held a number counts something; what lies in memory can
+  // be a text the next time, which becomes a number first.
+  #counted(node) {
+    const isNumber = typeof node.v === 'number' && (!isInMemory(node) || isNumeric(node));
+    return isNumber ? node : this.#one('number', node);
+  }
   #one(op, a) {
     return { op, args: [a], v: primitive(a.v) ? CALC[op](a.v) : op === '!' ? false : op === 'bool' ? true : OTHER };
   }
@@ -790,7 +797,7 @@ export class Shadow {
         f.acc = pool(0);
         return;
       case 'Inc':
-        f.acc = this.#two('+', acc, constant(1));
+        f.acc = this.#two('+', this.#counted(acc), constant(1));
         return;
       case 'ForInStep':
         this.#put(f, o[0], this.#two('+', this.#get(f, o[0]), constant(1)));
@@ -805,8 +812,10 @@ export class Shadow {
         f.acc = this.#one('not', acc);
         return;
       case 'ToNumber':
+        if (!isNumeric(acc)) f.acc = this.#one('number', acc);
+        return;
       case 'ToNumeric':
-        if (typeof acc.v !== 'number') f.acc = this.#one('number', acc);
+        f.acc = this.#counted(acc);
         return;
       case 'ToBoolean':
         f.acc = this.#one('bool', acc);
@@ -1113,6 +1122,17 @@ const TYPES = ['number', 'string', 'symbol', 'boolean', 'bigint', 'undefined', '
 const GLOBAL = constant(new Ref('global', 'scope', 'global'));
 const LENGTH = constant('length');
 // a + 2 - 1 is a + 1: the top of a stack has to look the same however it was reached.
+const NUMERIC = new Set(['-', '*', '/', '%', '**', '|', '^', '&', '<<', '>>', '>>>', 'neg', 'not', 'number', 'i8', 'u8', 'i16', 'u16', 'i32', 'u32']); // prettier-ignore
+// Whether a value is a number whatever its inputs are, and not only this time.
+function isNumeric({ op, args, v }) {
+  if (typeof v !== 'number') return false;
+  if (op === 'const' || NUMERIC.has(op)) return true;
+  if (op === '+') return args.every(isNumeric);
+  return op === 'cell' && args[1].v === 'length' && (args[0].v?.what === 'Array' || isText(args[0].v));
+}
+/** Whether a sum has a part from memory that nothing proves to be a number, so that it could join texts as well. */
+export const mayBeText = (node) => (node.op === '+' ? node.args.some(mayBeText) : isInMemory(node) && !isNumeric(node));
+const isInMemory = ({ op, args }) => op === 'cell' && args[0].v instanceof Ref && args[0].v.what !== 'scope';
 export function plus(node, n) {
   if (!n) return node;
   const [base, more] =

@@ -34,6 +34,32 @@ export function* walk(f) {
     for (let n = g.length - 1; n > 0; n--) if (isFormula(g[n])) left.push(g[n]);
   }
 }
+// A number, a text or another plain value. Formulas are compared as JSON, which writes all of these the same or not at
+// all, so they carry their name.
+export const num = (v) =>
+  v === undefined || Object.is(v, -0) || (typeof v === 'number' && !Number.isFinite(v))
+    ? ['num', v, null, Object.is(v, -0) ? '-0' : String(v)]
+    : ['num', v];
+const WHOLE = new Set(['|', '^', '&', '<<', '>>', '>>>', 'not', 'imul', 'i8', 'u8', 'i16', 'u16', 'i32', 'u32', 'pc', 'here']); // prettier-ignore
+const LARGEST = 2 ** 31; // So that no sum of a few is rounded
+const isWholeNumber = (f) => f[0] === 'num' && Number.isInteger(f[1]) && Math.abs(f[1]) <= LARGEST;
+// Whether a formula gives a whole number whatever its inputs are. Only then may constants behind it be added up: with
+// a text `x + 5 + 5` is not `x + 10`, and with a fraction it is rounded another way.
+export const isWhole = (f) => {
+  if (WHOLE.has(f[0]) || isWholeNumber(f)) return true;
+  if (f[0] === '+' || f[0] === '-') return f.length === 3 && isWhole(f[1]) && isWhole(f[2]);
+  if (f[0] === 'cell') return f[2][0] === 'num' && f[2][1] === 'length';
+  return f[0] === 'call' && /^(charCodeAt|codePointAt|indexOf)$/.test(f[1]);
+};
+// a + b, with the constants behind a whole number added up.
+export function sum(a, b) {
+  if (a[0] === 'num' && b[0] === 'num' && !isRef(a[1]) && !isRef(b[1])) return num(a[1] + b[1]);
+  const isJoined = a[0] === '+' && isWholeNumber(a[2]) && isWholeNumber(b) && isWhole(a[1]);
+  if (!isJoined) return ['+', a, b];
+  const more = a[2][1] + b[1];
+  return more ? ['+', a[1], num(more)] : a[1];
+}
+const isRef = (v) => v instanceof Ref || typeof v === 'symbol';
 export const change = (f, make) => make([f[0], ...f.slice(1).map((a) => (isFormula(a) ? change(a, make) : a))]);
 export const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -156,7 +182,7 @@ export function text(f, names = {}, outer = 0) {
   const wrap = (s, rank) => (rank < outer ? `(${s})` : s);
   switch (f[0]) {
     case 'num': {
-      const plain = typeof f[1] === 'number' && f[1] < 0 && outer > 11 ? `(${literal(f[1])})` : literal(f[1]);
+      const plain = typeof f[1] === 'number' && outer > 12 && literal(f[1])[0] === '-' ? `(${literal(f[1])})` : literal(f[1]); // prettier-ignore
       return f[2] ? `${plain} /* ${f[2]} */` : plain;
     }
     case 'op':
@@ -212,7 +238,7 @@ export function text(f, names = {}, outer = 0) {
     case 'cell':
       return (
         names.cell?.(f) ??
-        (f[2][0] === 'num' && typeof f[2][1] === 'string' && /^[\w$]+$/.test(f[2][1])
+        (f[2][0] === 'num' && typeof f[2][1] === 'string' && /^[A-Za-z_$][\w$]*$/.test(f[2][1])
           ? `${t(f[1], 20)}.${f[2][1]}`
           : `${t(f[1], 20)}[${t(f[2])}]`)
       );
@@ -244,8 +270,10 @@ export function text(f, names = {}, outer = 0) {
     return `${f[0]}(${parts(f)
       .map((a) => t(a))
       .join(', ')})`;
-  // a + -1 reads as a - 1.
-  if (f[0] === '+' && f[2][0] === 'num' && typeof f[2][1] === 'number' && f[2][1] < 0 && !f[2][2])
+  // a + -1 reads as a - 1, but not if a can be a text.
+  if (f[0] === '+' && f[2][0] === 'num' && typeof f[2][1] === 'number' && f[2][1] < 0 && !f[2][2] && isWhole(f[1]))
     return wrap(`${t(f[1], 11)} - ${literal(-f[2][1])}`, 11);
+  // The only one that goes from right to left, and it takes no sign on its left.
+  if (f[0] === '**') return wrap(`${t(f[1], 15)} ** ${t(f[2], rank)}`, rank);
   return wrap(`${t(f[1], rank)} ${f[0]} ${t(f[2], rank + 1)}`, rank);
 }

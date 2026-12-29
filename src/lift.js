@@ -12,10 +12,10 @@
 // ['threw'] whether an error was caught, or [operator, ...].
 import { programsOf } from './call-trace.js';
 import { decodersOf } from './decoders.js';
-import { walk } from './formula.js';
+import { num, sum, walk } from './formula.js';
 import { giveOneName } from './one-name.js';
 import { contentOf as contentsOf } from './same-code.js';
-import { isCode, OTHER, Ref, Shadow, stepsOf } from './shadow.js';
+import { isCode, mayBeText, OTHER, Ref, Shadow, stepsOf } from './shadow.js';
 import { States } from './vm-states.js';
 
 const isNumber = (v) => typeof v === 'number';
@@ -69,6 +69,7 @@ const placeName = (node, names) => {
 const base = (node) => {
   for (;;) {
     if ((node.op === '+' || node.op === '-') && node.args[1].op === 'const') [node] = node.args;
+    else if (node.op === 'number' && isNumber(node.args[0].v)) [node] = node.args;
     else if (node.op === 'cell' && node.from) node = node.from;
     else return node;
   }
@@ -77,7 +78,8 @@ const base = (node) => {
 // calls in one list of its own keeps a position for each of them, such as `memory[frame + 4]`. Otherwise null.
 const positionOf = (address) => {
   let node = address;
-  while ((node.op === '+' || node.op === '-') && node.args[1].op === 'const') [node] = node.args;
+  const isCounted = ({ op, args }) => (op === '+' || op === '-') && args[1].op === 'const';
+  while (isCounted(node) || node.op === 'number') [node] = node.args;
   return node.op === 'cell' && isMemory(...node.args) && node.args[1].op !== 'const' ? node : null;
 };
 const place = (f, i) => `${f.code.number}:${i.offset}`;
@@ -343,6 +345,7 @@ function cut(records, dispatch, about, most) {
   };
   const runs = [];
   const made = []; // Handlers that were made while the VM ran
+  const [added, joined] = [new Set(), new Set()]; // Opcodes by what their sums of unproven parts gave
   let table = null; // The list that the last handler came from
   let run = null;
   let step = null;
@@ -391,6 +394,11 @@ function cut(records, dispatch, about, most) {
 
   // ---- Formulas
   // -----------------------------------------------------------------------------------------------------------------
+  // The address of the next instruction. `C[p++]` makes a number of it first, which it is anyway.
+  const goalOf = (next) => {
+    const { address } = unitOf(next, pieces);
+    return address.op === 'number' ? address.args[0] : address;
+  };
   // `next`: the read that fetched the next opcode, when the stretch ends with one.
   let size = 0;
   let isAsRead = false; // Name the places that a value was read from, not what was written there before
@@ -399,12 +407,12 @@ function cut(records, dispatch, about, most) {
     size = depth ? size + 1 : 0;
     if (depth > DEEPEST || size > MOST_PARTS) return ['given', 'too long'];
     if (node === opcodeNode) return ['opcode'];
-    if (next && node === unitOf(next, pieces).address && node.op !== 'const' && !relative(node)) return ['to'];
+    if (next && node === goalOf(next) && node.op !== 'const' && !relative(node)) return ['to'];
     const of = (n) => formula(n, next, depth + 1);
     const { v } = node;
     switch (node.op) {
       case 'const':
-        return v instanceof Ref ? thing(v) : v === OTHER ? ['given', 'other'] : ['num', v];
+        return v instanceof Ref ? thing(v) : v === OTHER ? ['given', 'other'] : num(v);
       case 'given':
         return v instanceof Ref ? thing(v) : ['given', node.what];
       case 'reg':
@@ -440,10 +448,8 @@ function cut(records, dispatch, about, most) {
         const [a, b] = node.args;
         // pc + 1 + 1 is one address.
         if (relative(node)) return address(v, ['pc', 'here']);
-        const [x, y] = [of(a), of(b)];
-        if (y[0] !== 'num' || !isNumber(y[1])) return ['+', x, y];
-        if (x[0] === 'num' && isNumber(x[1])) return ['num', x[1] + y[1]];
-        return x[0] === '+' && x[2][0] === 'num' ? ['+', x[1], ['num', x[2][1] + y[1]]] : ['+', x, y];
+        if (mayBeText(node)) (typeof v === 'string' ? joined : added).add(step.opcode);
+        return sum(of(a), of(b));
       }
       case 'in':
       case 'instanceof': {
@@ -548,7 +554,7 @@ function cut(records, dispatch, about, most) {
       v: node.v,
       callee: node.callee?.v,
     }));
-    const to = next ? intern(formula(unitOf(next, pieces).address, null)) : null;
+    const to = next ? intern(formula(goalOf(next), null)) : null;
     if (ends?.returned) ends = { returns: intern(formula(ends.returned, null)) };
     step.stretches.push({
       at: stretch.at,
@@ -725,7 +731,7 @@ function cut(records, dispatch, about, most) {
     if (!step && ended?.written.has(node.cell) && !ended.outputs.has(node.cell)) {
       const holder = names.of(object.v);
       ended.things.set(holder, object.v);
-      ended.outputs.set(node.cell, ['cell', ['object', holder], ['num', key.v]]);
+      ended.outputs.set(node.cell, ['cell', ['object', holder], num(key.v)]);
     }
     if (away()) {
       const was = step;
@@ -871,6 +877,7 @@ function cut(records, dispatch, about, most) {
     steps,
     runs,
     total: shadow.steps, // Bytecodes of the whole script
+    onlyAdded: [...added.difference(joined)], // Opcodes with a sum that was seen with numbers only, and never proven so
     globals,
     made,
     versions,
@@ -893,7 +900,7 @@ function namesOfVariables(records, runs) {
 }
 // Whether two keys are the same in every step, or in none: a number and another one, or places at a fixed distance.
 function alwaysApart(a, b) {
-  const parted = (f) => (f[0] === '+' && f[2][0] === 'num' ? [f[1], f[2][1]] : [f, 0]);
+  const parted = (f) => (f[0] === '+' && f[2][0] === 'num' && isNumber(f[2][1]) ? [f[1], f[2][1]] : [f, 0]);
   const [[x], [y]] = [parted(a), parted(b)];
   return (a[0] === 'num' && b[0] === 'num') || JSON.stringify(x) === JSON.stringify(y);
 }

@@ -9,12 +9,13 @@ import {
   inOrder,
   interfaces,
   isNum,
+  isYesOrNo,
   join,
   num,
   Places,
   shorten,
 } from './flow.js';
-import { change, evaluate, same, text, UNKNOWN, walk } from './formula.js';
+import { change, evaluate, isWhole, same, text, UNKNOWN, walk } from './formula.js';
 import { algorithmsIn } from './algorithms.js';
 import { Beginning, Guests } from './guests.js';
 import { addressLists, blockOf, functionsOf, instructionsOf } from './instructions.js';
@@ -193,13 +194,15 @@ function unexplainedBlock({ id, pc, unexplained: { opcode, next } }, helper) {
     end: next.length ? end : { stop: 'the recording ends here' },
   };
 }
+// 1 or 0. A plus sign says so only in front of a yes or no.
+const asNumber = (test) => (isYesOrNo(test) ? ['number', test] : ['?', test, num(1), num(0)]);
 // `c ? a : b` instead of two sides, when all they do is give one place another value.
 function choice(test, yes, no) {
   const [a, b] = [yes.body ?? [], no.body ?? []];
   if (yes.go !== undefined && yes.go === no.go && a.length === 1 && b.length === 1 && same(a[0].to, b[0].to)) {
     const f =
       a[0].f[1] === 1 && b[0].f[1] === 0 && isNum(a[0].f) && isNum(b[0].f)
-        ? ['number', test]
+        ? asNumber(test)
         : ['?', test, a[0].f, b[0].f];
     return { go: yes.go, body: [{ to: a[0].to, f }] };
   }
@@ -307,7 +310,7 @@ export function printer(names) {
     const [op, a, b] = written(s.f);
     const short = /^(\+|-|\*|\/|%|\||\^|&|<<|>>>?)$/.test(op) && same(a, s.to);
     if (short)
-      return op === '+' && isNum(b) && b[1] < 0 && !b[2]
+      return op === '+' && isNum(b) && b[1] < 0 && !b[2] && isWhole(a)
         ? `${show(s.to)} -= ${-b[1]};`
         : `${show(s.to)} ${op}= ${show(b)};`;
     return `${show(s.to)} = ${show(s.f)};`;
@@ -471,7 +474,7 @@ export function decompile(lifted, explained, { run: index = 0, others = [] } = {
     main.initial,
   );
   const parts = [...all.values()];
-  const assumed = [...new Set(parts.flatMap((f) => [...f.assumed]))];
+  const assumed = [...new Set(parts.flatMap((f) => [...f.assumed])), ...onlyNumbers(lifted)];
   const checks = Map.groupBy(
     parts.flatMap((f) => [...f.leftOut]),
     ([check]) => check,
@@ -505,6 +508,9 @@ export function decompile(lifted, explained, { run: index = 0, others = [] } = {
     functions: parts.reduce((sum, f) => sum + f.subroutines, parts.length - 1),
   };
 }
+// The code joins texts with + as the script would, but whoever reads it has to know that this was never recorded.
+const onlyNumbers = ({ onlyAdded = [] }) =>
+  onlyAdded.length ? [`+ was only seen with numbers, in opcode ${onlyAdded.join(', ')}: with a text it joins`] : [];
 // What the code takes for granted, at its top. The summary of the vm command names each check.
 function assumptions(checks, lines) {
   const isMarked = lines.some((l) => l.text.includes('/* assumed */'));
@@ -647,7 +653,7 @@ function sameEverywhere(f, starts, elsewhere, assumed) {
   const [v] = known;
   if (!seenThere || v instanceof Ref || typeof v === 'symbol' || !known.every((x) => Object.is(x, v))) return undefined;
   assumed.add(`${text(num(v))} is a constant: ${text(f)} was the same in every recording`);
-  return ['num', v, 'assumed'];
+  return Object.assign(num(v), { 2: 'assumed' });
 }
 // The lists that any instruction of the VM writes to: registers, stacks and memory.
 function listsWritten(explained) {
@@ -728,9 +734,8 @@ function startOfMain({ needs, starts: runs }) {
     if (kind === 'list') params.push({ name, value });
     else if (!live || value === UNKNOWN) starts.push(name);
     else if (value instanceof Ref) params.push({ name, value });
-    // What it began with came from outside, so it can be another value next time.
-    else if (value !== undefined && value !== null) given.push({ name, value });
-    else starts.push(`${name} = ${text(num(value))}`);
+    // What it began with came from outside, so it can be another value next time, also where it was nothing.
+    else given.push({ name, value });
   }
   given.sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
   return { params, given, starts, names: new Set(needs.map((n) => n.name)) };

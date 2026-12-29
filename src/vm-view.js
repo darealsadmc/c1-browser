@@ -4,7 +4,7 @@
 // Steps count from 0 through all runs. A slot is `#17.3` for a cell of object 17, `#17` for all of it, or the name of a
 // variable of the interpreter, such as `s0.4`, as it was in the run of that step.
 // All texts can hold what a page wrote.
-import { evaluate, text, UNKNOWN } from './formula.js';
+import { evaluate, num, text, UNKNOWN } from './formula.js';
 import { isCode, OTHER, Ref } from './shadow.js';
 import { Follower } from './vm-follow.js';
 import { Moments } from './vm-moments.js';
@@ -150,7 +150,7 @@ export class VmView {
     const { operands } = this.moments.explained;
     const known = (f) => {
       const v = evaluate(f, at);
-      return v === UNKNOWN || v instanceof Ref ? f : ['num', v];
+      return v === UNKNOWN || v instanceof Ref ? f : num(v);
     };
     return (f) => text(operands.replace(f, known), naming);
   }
