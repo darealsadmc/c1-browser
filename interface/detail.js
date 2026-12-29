@@ -112,7 +112,7 @@ function branch(item, app, path, { name, value, scope, opens }) {
 }
 
 // Not what ended it, only the last thing that was recorded.
-const lastDeed = (last, choose) => (last ? section('Last event', el('ol', { class: 'chain plainlist' }, el('li', {}, el('button', { type: 'button', onclick: () => choose(last.id) }, say(last), el('span', { class: 'soft' }, ` ${clock(last.at)}`)))), el('p', { class: 'soft' }, 'This can be the reason or only the moment.')) : []);
+const lastDeed = (last, maybe, choose) => (last ? section(maybe ? 'Among the last events' : 'Last event', el('ol', { class: 'chain plainlist' }, el('li', {}, el('button', { type: 'button', onclick: () => choose(last.id) }, say(last), el('span', { class: 'soft' }, ` ${clock(last.at)}`)))), el('p', { class: 'soft' }, `${maybe ? `${maybe} other calls went on and are only counted; any of them can be later. ` : ''}This can be the reason or only the moment.`)) : []);
 
 // Where a value went, or which readings a request holds and how it was put together.
 function flows({ into, holds, packed }, { item, choose }) {
@@ -253,7 +253,7 @@ export function detail(box, item, { app, ask, choose, item: byId, close }) {
     chain.replaceChildren(...section(w.why?.length ? 'Cause' : 'Stack', chainOf(w, showCode)));
     if (!item.who && w.stack?.[0]?.script !== undefined) showCode(w.stack[0]);
   });
-  if (item.kind === 'crash') went.replaceChildren(...lastDeed(byId(item.last), choose));
+  if (item.kind === 'crash') went.replaceChildren(...lastDeed(byId(item.last), item.maybeLater, choose));
   if (!['run', 'pause', 'wasm', 'crash'].includes(item.kind)) ask({ ask: 'flows', id: item.id }).then(f => f.error || went.replaceChildren(...flows(f, { item: byId, choose })));
   if (!isSend) return;
   const fields = fieldsOf(item.url);
