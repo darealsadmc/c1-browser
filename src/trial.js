@@ -232,7 +232,10 @@ export const inputText = (changes) =>
  *   differs    null, or { input, script, program, count, isUnused } for the smallest input with which they gave
  *              something else. `isUnused`: the program does not use what was changed there
  *   unchanged  [{ name, why, isInput }]: what no trial changed, or what was changed without an effect
- *   isEnough   whether at least LEAST stayed, with every input changed in one of them or without effect
+ *   answers    how many different ones the script gave for those that stayed
+ *   isConstant whether the script gave the recorded answer for all that stayed, which proves next to nothing
+ *   isEnough   whether at least LEAST stayed, with different answers, and with every input changed in one of them or
+ *              without effect
  * `detail`, `differs` and `unchanged` can hold text of the page, everything else never does.
  */
 export async function tryNewInputs(records, lifted, made, runScript) {
@@ -281,6 +284,7 @@ export async function tryNewInputs(records, lifted, made, runScript) {
   const again = async (changes) => (await scriptSays([[], changes]))?.[1];
   const [first, second] = [await confirmed(found.differing, again), await confirmed(others.differing, again)];
   const differs = first ?? (second && { ...second, isUnused: true });
+  const isConstant = found.answers.difference(new Set([script[0][1]])).size === 0;
   const wasChanged = ({ path, value }) => found.stayed.some((changes) => isChanged(path, value, changes));
   const never = used.filter((one) => !wasChanged(one));
   const unchanged = [
@@ -300,7 +304,9 @@ export async function tryNewInputs(records, lifted, made, runScript) {
     beside: found.beside,
     differs,
     unchanged,
-    isEnough: !differs && found.stayed.length >= LEAST && !unchanged.some((u) => u.isInput),
+    answers: found.answers.size,
+    isConstant,
+    isEnough: !differs && !isConstant && found.stayed.length >= LEAST && !unchanged.some((u) => u.isInput),
   };
 }
 
@@ -338,12 +344,14 @@ function unlikeRecorded({ gave }, script, program) {
   return { why: 'run with its lists held, the program does not give the recorded result', detail: program[1] };
 }
 function compare(inputs, script, said) {
-  const found = { stayed: [], left: 0, beside: 0, differing: [] };
+  const found = { stayed: [], left: 0, beside: 0, differing: [], answers: new Set() };
   for (let n = 1; n < inputs.length; n++) {
     const [s, p] = [script[n], said[n]];
     if (p[0] === 'stopped') found.left++;
-    else if (s[0] === 'gave' && isEqual(s, p)) found.stayed.push(inputs[n]);
-    else if (s[0] === 'gave' || (s[0] === 'threw' && p[0] === 'gave'))
+    else if (s[0] === 'gave' && isEqual(s, p)) {
+      found.stayed.push(inputs[n]);
+      found.answers.add(s[1]);
+    } else if (s[0] === 'gave' || (s[0] === 'threw' && p[0] === 'gave'))
       found.differing.push({ changes: inputs[n], script: s, program: p });
     else found.beside++;
   }
