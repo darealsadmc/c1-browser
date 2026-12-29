@@ -23,6 +23,7 @@ import { findRecording, opener } from './opened.js';
 import { textOf } from './unwrap.js';
 import { jsonLines, VIEWS } from './slice.js';
 import { sliceOf } from './slice-verbs.js';
+import { isBundle } from './bundle.js';
 import { shareRecording, tellShared } from './share.js';
 import { keepTrace } from './vm-recording.js';
 
@@ -33,7 +34,8 @@ const HELP = `c1 - web reverse-engineering harness
   capture <url> --quiet    the same without a debugging interface, so a page has nothing to notice
   browse [url]             everyday browsing with its own profile; everything is recorded, the oldest goes first
   recordings               what everyday browsing has recorded
-  import <recording>       turn one of them into a saved session
+  import <recording>       turn one of them, or a bundle, into a saved session
+  bundle <recording>       one file that can be replayed on another computer, with cookies and all
   share <recording> <file> [--hide <text> ...] [--keep <script> ...]
                            a copy to give away: which code ran and what it called, without what anybody typed, got or stored
   live [url] [--no-open]   browse, and watch what every site runs, takes, sends and stores (saved)
@@ -144,7 +146,8 @@ try {
   const folder = path.join(store.dir, 'recordings'), parts = () => partsIn(folder);
   if (verb === 'browse') { const b = launchQuiet(rest[0] && new URL(rest[0]).href, { folder, profile: path.join(store.dir, 'profile'), args: o.arg }); console.log(`Recording to ${folder}\nClose the browser to stop.`); await b.closed; }
   if (verb === 'recordings') for (const [name, files] of parts()) console.log(`${name}  ${Math.ceil(files.reduce((n, f) => n + fs.statSync(f).size, 0) / 1048576)} MB in ${files.length} part${files.length > 1 ? 's' : ''}`);
-  if (verb === 'import') { const files = parts().get(rest[0]) ?? (fs.existsSync(rest[0]) ? [rest[0]] : null); if (!files) throw new Error('No such recording'); console.log(line(store.instance(importRecording(store, files, { label: o.label ?? 'browsing' })))); }
+  if (verb === 'bundle' || (verb === 'import' && isBundle(rest[0]))) await say(verb, { recording: rest[0], label: verb === 'import' ? o.label : undefined });
+  else if (verb === 'import') { const files = parts().get(rest[0]) ?? (fs.existsSync(rest[0]) ? [rest[0]] : null); if (!files) throw new Error('No such recording'); console.log(line(store.instance(importRecording(store, files, { label: o.label ?? 'browsing' })))); }
   if (verb === 'share') for (const text of tellShared(shareRecording(findRecording(store, rest[0]).files, rest[1], { hide: o.hide, keep: o.keep?.map(Number) }))) console.log(printable(text));
   if (verb === 'capture') await repeat(() => (o.quiet ? captureQuiet : capture)(store, new URL(rest[0]).href, { ...opts, label: o.label ?? new URL(rest[0]).host }));
   if (verb === 'replay') { const src = store.instance(Number(rest[0])); await repeat(() => capture(store, src.url, { ...opts, label: o.label ?? `replay-${src.id}`, replay: src })); }

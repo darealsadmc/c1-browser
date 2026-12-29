@@ -96,6 +96,7 @@ export const VERBS = {
   scripts: 1,
   search: 1,
   sensors: 1,
+  bundle: 1,
   share: 2,
   show: 1,
   slice: 2,

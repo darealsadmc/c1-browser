@@ -246,8 +246,8 @@ Built on what exists: exact formulas of handlers, `what_if`, `probe_map`, `extra
 - [x] Labelled repeat captures | M1 | 1 | JavaScript | capture(site, 20)
 - [x] Diff with a noise floor | M1 | 3 | JavaScript | Constant, machine-specific or signal
 - [x] Nested payload fields | M1 | 1 | JavaScript | Looks inside JSON and base64
-- [ ] One-click challenge bundle | M2 | 3 | C++, JavaScript | Loader, sub-requests, headers and cookies as one replayable file
-- [ ] Key-matched bundles | M2 | 4 | C++, JavaScript | Pins the per-session key material with the capture, and flags a bundle that lacks any of it
+- [~] One-click challenge bundle | M2 | 3 | C++, JavaScript | `bundle` puts a recording into one file: pages, scripts, requests with headers, cookies and the answers of the browser. `import` reads it on another computer, checks every part against its digest and passes the same door as any recording. Tested with recordings written by a test. Missing: a button in the C1 page, a replay of an imported bundle on a second computer, and only one page of a visit instead of all of it
+- [~] Key-matched bundles | M2 | 4 | C++, JavaScript | A bundle says for each page how many random values, times and other answers it gives back, and lists what a replay will lack: the seed and keys of a session that kept none, answers of the server that are not there, lost parts. It is looked up again on import and never believed. Missing: keys the browser made itself (`generateKey`) are not recorded, only what they gave; a real protected page
 - [ ] Decoded program in the bundle | M4 | 2 | Rust | Proves the bundle decodes back to the bytecode that ran
 - [x] Diff panel | M2 | 3 | JavaScript | The Diff view: what only one run did in red and green, what both did with other values in yellow, each with both sides in full
 

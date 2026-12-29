@@ -129,6 +129,17 @@ for at most 10 seconds a time, and a `note` says how many scripts are still miss
 Not covered: code whose control flow was flattened or whose names of properties come out of a decoder (`deobfuscate` first), WASM modules, and
 which reading went into which request: only what a script reads and what it sends are compared.
 
+## One file for another computer
+
+`bundle` (also `c1 bundle <recording>`) puts a recording into one `.c1bundle` file in the folder `bundles` of the store: pages, scripts,
+requests with their headers, cookies, and the answers the browser gave. `import` reads it there and here. `kept` says for each page how many
+random values (`chance`), times (`clock`) and answers in all a replay gives back. `missing` lists what it cannot: a session without such
+answers, requests nobody answered, parts that were lost. Both are looked up again on import.
+
+The file holds the secrets of the visit. For somebody who may not see them there is `share`, whose files cannot be replayed. A bundle can come
+from anybody, so every part has to fit its digest; that finds damage and later changes, not a file that was made to deceive. An agent can
+neither bundle nor import a recording with sites that the person has hidden.
+
 ## Agents that have read a page
 
 A page can hold text that is meant for the agent. Marks say whose words they are, but they cannot force a model. So the tools change what an

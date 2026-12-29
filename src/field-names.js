@@ -56,6 +56,7 @@ calls_by_table
 can_be_called_by_table_from
 carried
 cases
+chance
 change
 changed
 changed_at
@@ -68,6 +69,7 @@ characters
 characters_before
 checks
 chosen_by
+clock
 closed
 code
 column
@@ -122,6 +124,7 @@ field
 fields
 fields_changed
 fields_there
+file
 files
 first
 first_event

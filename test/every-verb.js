@@ -84,6 +84,7 @@ export const FROM_FILES = {
     const kept = { recording: x.file, event: x.sends.at(-1), part: 'address', code: back, keep: 'turned', by: 'ann' };
     return [kept, { kept: 1 }, ...all.flatMap((way) => [back, wrong].map((code) => ({ ...way, code })))];
   },
+  bundle: (x) => [{ recording: x.file }],
   codes: () => [{}, { id: 1 }],
   seen_before: (x) => [{ recording: x.file }, ...x.scripts.map((script) => ({ recording: x.file, script }))],
   compare: (x) => [{ a: x.file, b: x.other }],
