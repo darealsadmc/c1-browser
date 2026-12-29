@@ -128,7 +128,11 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   `interface/font-characters.js` when the page cannot unpack a WOFF2); a sound as the outline of its first channel; WASM as its sections.
   A picture over 40 million pixels and a sound over 240 s are not unpacked: a small file can unpack to a huge one. The same view stands in
   the details of a call that got or gave a data: address or the bytes of a file, such as `toDataURL`.
+  A picture is made to fit its pane, with the percent in the last line, and a click turns between that and its own size.
+- An answer that was not recorded, or only in part, says how many bytes are missing: in place of the body, above it and in Raw. `Down` has all
+  bytes that came; `≥` stands there where nobody knows how many are missing. `none` is an answer without a body.
 - The small pictures in the rows of Network (`interface/small-pictures.js`) are asked for one after the other, for rows in sight only.
+  Below 500 px only the sign `≠` stands there, and its title says the rest.
 - `Bytes` in a body, or `Marked text to Bytes` in Ctrl+K, opens the tool of that name (`interface/bytes-view.js`, `src/byte-chain.js`). A
   chain is a line of text such as `base64 | inflate | json`, with the result of every step below it, and is kept under a name on this
   computer. Block ciphers are missing.

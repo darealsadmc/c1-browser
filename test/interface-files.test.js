@@ -1,9 +1,9 @@
 // Files shown as what they are: in the body of a request, in its row, and in a call of a canvas.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { skip, until } from './c1-page.js';
+import { serve, skip, start, until } from './c1-page.js';
 import { GIF, JPEG, MP3, OPUS, png, wav, WEBP, WOFF, WOFF2 } from './files.js';
-import { openRecording, the } from './hands.js';
+import { hands, openRecording, the } from './hands.js';
 import { Site } from './shop.js';
 import { randomModule } from './wasm-build.js';
 
@@ -216,4 +216,26 @@ test('a narrow row keeps the name and leaves the picture out', { skip, timeout: 
   await until('the false type', () => c1(`${cell('code.js')}?.innerText ?? ''`), (s) => /^≠\s*code\.js/.test(s)); // prettier-ignore
   assert.equal(await c1("document.querySelectorAll('#view .row canvas').length"), 0);
   assert.equal(await c1(`${cell('code.js')}.querySelector('b').title`), 'PNG, content-type text/javascript');
+});
+
+// The page of the browser has stricter rules than the one these tests are served from.
+test('chrome://c1 draws a picture, a font and a sound of a live page', { skip, timeout: 60000 }, async (t) => {
+  const got = ['some.jpg', 'boxes.woff', 'tone.mp3'].map((name) => FILES.find(([n]) => n === name));
+  const page = `<!doctype html><title>t</title><link rel=icon href="data:,"><script>
+    for (const name of ${JSON.stringify(got.map(([name]) => name))}) fetch('/' + name);</script>`;
+  const home = await serve(t, {
+    '/': ['text/html', page],
+    ...Object.fromEntries(got.map(([name, type, bytes]) => [`/${name}`, [type, bytes]])),
+  });
+  const browser = await start(t, { args: ['--window-size=1400,900'] });
+  await browser.open(`${home}/`);
+  const c1 = await browser.open('chrome://c1/#Network');
+  const { click } = hands(c1);
+  await until('the small picture', () => c1(colourOf(`document.querySelector('.small canvas')`)), (c) => isNear(c, [16, 8, ...GREEN], 9)); // prettier-ignore
+  await click(the('#view .row', 'some.jpg'));
+  await until('the picture', () => c1(colourOf(the(`${GOT} .picture`))), (c) => isNear(c, [16, 8, ...GREEN], 9)); // prettier-ignore
+  await click(the('#view .row', 'boxes.woff'));
+  await until('the letters', () => c1(`${the(`${GOT} .letters`)}?.innerText ?? ''`), (s) => /^AB/.test(s)); // prettier-ignore
+  await click(the('#view .row', 'tone.mp3'));
+  await until('the wave', () => c1(`!!${the(`${GOT} .wave path`)}`), Boolean);
 });
