@@ -285,29 +285,50 @@ export function virtualizerLayer(source) {
   return layer;
 }
 
-// ---- js-confuser-vm: the tool names every instruction, and a copy of the sample writes down which of them run
+// ---- Other people's tools: they say themselves where their instructions are, and a watched copy says which run
+
+// How a copy of a sample is made to write down its steps as [address, opcode] in $ran.
+const WATCHED = {
+  'js-confuser-vm': (code) => placed(code, /var op = this\.\w+\[pc\];/, '$ran.push([pc, op]);'),
+  // Each function has a list of its own. The first one that runs is the program.
+  'js-vm-guard': (code) =>
+    placed(code, /var _=b\[i\],o=_\[0\][^;]*;/, '$ran.of ??= b; if ($ran.of === b) $ran.push([i, o]);'),
+  // The VM is packed itself, so what it reads from its program is watched instead. It adds up the whole program once
+  // before and once after it runs, and an instruction is never read as an operand of another one.
+  threads: (code) => code,
+  krakvm: (code) => `const Uint8Array = function (size) {
+      return new Proxy(new globalThis.Uint8Array(size), { get(list, key) {
+        if (typeof key === 'string' && key !== 'length') $ran.push([Number(key)]);
+        return Reflect.get(list, key);
+      } });
+    };\n${code}\n$ran.splice(0, $ran.size), $ran.splice(-$ran.size);`,
+};
+function placed(code, place, more) {
+  if (!place.test(code)) throw new Error('The place where the sample reads an instruction was not found');
+  return code.replace(place, (found) => found + more);
+}
 
 /**
- * What the single instructions do is not compared for this tool: its registers lie in a list that belongs to all
- * functions, so there is no register number to compare. Where the instructions are and which of them run is.
+ * What the single instructions do is not compared for these tools: their registers lie in a list that belongs to all
+ * functions, on a stack or in names, so there is no register number to compare. Where the instructions are and which of
+ * them run is. `script` gives the sample with its input; the result is in the global name OUTPUT.
  */
-export function confuserLayer(about, script) {
-  const place = /var op = this\.\w+\[pc\];/;
+export function watchedLayer(tool, about, script) {
   const instructions = new Map(about.instructions.map(({ at, number, name }) => [at, { number, name }]));
+  const last = about.instructions.at(-1);
+  // Code that changes itself is another instruction afterwards. What ran is what counts then.
+  const note = (at, number) => {
+    if (instructions.get(at).number !== number) instructions.set(at, { number, name: 'changed while it ran' });
+  };
   return {
     instructions,
-    // Code that changes itself is another instruction afterwards. What ran is what counts then.
-    note(at, number) {
-      if (instructions.get(at)?.number !== number) instructions.set(at, { number, name: 'changed while it ran' });
-    },
     walk(args) {
-      const source = script(args);
-      if (!place.test(source)) throw new Error('The place where the sample reads an instruction was not found');
-      globalThis.$ran = [];
-      // In a function, because the sample has a Buffer of its own.
-      vm.runInThisContext(`(() => { ${source.replace(place, '$& $ran.push([pc, op]);')} })()`);
-      const ran = globalThis.$ran;
-      for (const [at, number] of ran) this.note(at, number);
+      globalThis.$ran = Object.assign([], { size: about.size ?? last.at + 1 });
+      // In a function, because the sample gets a platform of its own.
+      vm.runInThisContext(`(() => { ${WATCHED[tool](script(args))} })()`, { timeout: 5000 });
+      delete globalThis.window;
+      const ran = globalThis.$ran.filter(([at]) => instructions.has(at));
+      for (const [at, number] of ran) if (number !== undefined) note(at, number);
       return {
         returns: globalThis.OUTPUT,
         states: new Map(ran.map(([at]) => [at, [{}]])),

@@ -94,8 +94,9 @@ function modulesOf(folder, packages) {
   return { files, mains };
 }
 
-// Runs inside the test program: the little of Node that the packages ask for, and a loader for their modules.
-function inside({ files, mains }, tool, absent, seed, code, options) {
+// Runs inside the test program: the little of Node that the packages ask for, and a loader for their modules. `make`
+// gets the loader and `given`, and what it gives is the result.
+function inside({ files, mains }, absent, seed, make, given) {
   let state = seed;
   Math.random = () => {
     state = (state + 0x6d2b79f5) | 0;
@@ -162,9 +163,23 @@ function inside({ files, mains }, tool, absent, seed, code, options) {
     const module = (loaded[file] = { exports: {} });
     if (file.endsWith('.json')) return (module.exports = JSON.parse(files[file]));
     const folder = file.split('/').slice(0, -1).join('/');
-    const begin = new Function('require', 'module', 'exports', files[file]);
-    begin((name) => find(name, folder), module, module.exports);
+    const begin = new Function('require', 'module', 'exports', '__dirname', files[file]);
+    const require = Object.assign((name) => find(name, folder), { resolve: (name) => join(folder, name) });
+    begin(require, module, module.exports, folder);
     return module.exports;
+  };
+  // Files are only in memory: those of the packages, and what a tool writes.
+  const fold = (text) => text.replaceAll('\\', '/');
+  node.path = { join, resolve: join, dirname: (file) => fold(file).split('/').slice(0, -1).join('/') };
+  node.fs = {
+    existsSync: (file) => files[join(file)] !== undefined,
+    mkdirSync() {},
+    readFileSync(file) {
+      if (files[join(file)] === undefined) throw new Error(`No file ${file}`);
+      return files[join(file)];
+    },
+    unlinkSync: (file) => delete files[join(file)],
+    writeFileSync: (file, text) => (files[join(file)] = text),
   };
   for (const name of absent) node[name] = {};
   const find = (name, folder) => {
@@ -176,9 +191,9 @@ function inside({ files, mains }, tool, absent, seed, code, options) {
   };
   let result = 'it did not end';
   Promise.resolve()
-    .then(() => (find(tool, '').default ?? find(tool, '')).obfuscate(code, options))
+    .then(() => make((name) => find(name, ''), given))
     .then(
-      (made) => (result = `made ${encodeURIComponent(made.code)}`),
+      (made) => (result = `made ${encodeURIComponent(JSON.stringify(made))}`),
       (e) => (result = `failed ${encodeURIComponent(e.stack)}`),
     );
   // It is read when everything that was promised is done.
@@ -216,18 +231,63 @@ export function obfuscateWhole(file, code, { seed = 1, ...options } = {}) {
 }
 
 export function obfuscate(folder, code, { preset = 'low', seed = 1, ...more } = {}) {
-  return runTool('js-confuser', folder, code, seed, { target: 'browser', preset, ...more });
+  return runTool(folder, ['js-confuser', ...LIBRARIES], seed, CONFUSE, {
+    tool: 'js-confuser',
+    code,
+    options: { target: 'browser', preset, ...more },
+  }).code;
 }
 
 /** js-confuser-vm. The result begins with comments that name every instruction, as long as `minify` stays off. */
 export function virtualize(folder, code, { seed = 1, ...options } = {}) {
-  return runTool('js-confuser-vm', folder, code, seed, { target: 'browser', ...options });
+  return runTool(folder, ['js-confuser-vm', ...LIBRARIES], seed, CONFUSE, {
+    tool: 'js-confuser-vm',
+    code,
+    options: { target: 'browser', ...options },
+  }).code;
 }
 
-function runTool(tool, folder, code, seed, options) {
-  const modules = modulesOf(path.join(folder, 'node_modules'), [tool, ...LIBRARIES]);
-  const given = [modules, tool, ABSENT, seed, code, options];
-  return runInside(`(${inside})(${given.map((x) => JSON.stringify(x)).join()})`);
+/**
+ * js-vm-guard, a stack machine: { code, bytecode, opcodes }. The bytecode is a list of [opcode, operands…], and
+ * `opcodes` has the number of each name.
+ */
+export function guard(folder, code, { seed = 1, level = 3 } = {}) {
+  const name = '@lxandr1/js-vm-guard';
+  return runTool(folder, [name, ...LIBRARIES], seed, GUARD, { name, code, seed, level });
+}
+
+/** KrakVM, registers and a program decoded byte by byte: { code, config }. `config` has the opcodes and keys. */
+export function krak(folder, code, { seed = 1, isObfuscated = true } = {}) {
+  return runTool(folder, ['krakvm', 'acorn', 'astring', 'estraverse', 'uglify-js'], seed, KRAK, { code, isObfuscated });
+}
+
+// What each tool is asked for. These run inside the test program and see nothing of this file.
+const CONFUSE = async (find, { tool, code, options }) => {
+  const { obfuscate } = find(tool).default ?? find(tool);
+  return { code: (await obfuscate(code, options)).code };
+};
+const GUARD = async (find, { name, code, seed, level }) => {
+  const { main, parseCode, transform } = find(name);
+  const { bytecode, opcodeMap } = transform(parseCode(code), level, seed);
+  const files = find('fs');
+  files.writeFileSync('in.js', code);
+  process.argv = ['node', name, 'in.js', '-o', 'out.js', '--level', String(level), '--seed', String(seed)];
+  process.exit = (why) => {
+    throw new Error(`It ended with ${why}`);
+  };
+  await main();
+  return { code: files.readFileSync('out.js'), bytecode, opcodes: opcodeMap };
+};
+const KRAK = (find, { code, isObfuscated }) => {
+  const files = find('fs');
+  files.writeFileSync('in.js', code);
+  const { config } = find('krakvm').build('in.js', 'out.js', isObfuscated);
+  return { code: files.readFileSync('out.js'), config };
+};
+
+function runTool(folder, packages, seed, make, given) {
+  const about = [modulesOf(path.join(folder, 'node_modules'), packages), ABSENT, seed].map((x) => JSON.stringify(x));
+  return JSON.parse(runInside(`(${inside})(${about.join()}, ${make}, ${JSON.stringify(given)})`));
 }
 function runInside(script) {
   const own = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-obfuscate-'));
