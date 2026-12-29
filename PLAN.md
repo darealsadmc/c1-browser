@@ -173,7 +173,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [ ] Follow a VM value | M4 | 4 | JavaScript | From one slot at one step back over the instructions that made it to browser readings and constants, and forward to what used it, up to the request. Inside the VM's program, where taint follows the page's own code
 - [ ] The same VM in two recordings | M4 | 4 | JavaScript | What a VM held at the same place of its program in two recordings, side by side, such as an automated browser and one a person uses: every field that differs, and which of them the program branched on or sent. Fields that also differ between two runs of one browser are marked as noise
 - [ ] Rival formulas | M4 | 3 | JavaScript | A formula that fits every recorded step can still be one of several, such as r3 and r3 % 129 with small numbers. Each is held against its rivals; where two fit, both are shown as "maybe" and the step does not count as explained
-- [x] vm command | M4 | 2 | JavaScript | Opcode table, disassembly, decompiled code and test results of the VM in a trace, for a person (`c1 vm`) and for agents. Takes a recording with V8's steps, or a script that is run in the V8 test program; recordings of the browser hold no steps yet
+- [~] vm command | M4 | 2 | JavaScript | Opcode table, disassembly, decompiled code and test results of the VM in a trace, for a person (`c1 vm`) and for agents. Takes a recording with V8's steps, or a script that is run in the V8 test program; recordings of the browser hold no steps yet. Missing: with a second recording, code writes values that were the same in both as constants and does not say so there; only summary names them as assumed
 
 ## Deobfuscation
 
@@ -190,7 +190,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 
 ## Taint and provenance
 
-- [x] Byte labels in V8 | M5 | 8 | JavaScript | Labels follow values through XOR, joined texts, tables and arithmetic, character by character. Worked out from the trace of every bytecode instead of inside V8: 5.5 million steps in 11 seconds and 460 MB
+- [~] Byte labels in V8 | M5 | 8 | JavaScript | Labels follow values through XOR, joined texts, tables and arithmetic, character by character. Worked out from the trace of every bytecode instead of inside V8: 5.5 million steps in 11 seconds and 460 MB. Missing: fields written in an object literal ({ a: x }), text spread into letters, arguments[0], computed keys, thrown values, generators, getters and private fields of the script lose their source without a word, as if they were constants; DataView and typedArray.set end in an error
 - [~] Rules for native calls | M5 | 6 | JavaScript | btoa, JSON, encodeURIComponent, join, slice and others are followed by character. Missing: WebCrypto, TextEncoder, typed arrays by byte, canvas
 - [ ] Cross-realm taint | M5 | 5 | C++ | Labels survive postMessage, structured clone and shared memory
 - [ ] Payload field origin | M5 | 3 | TypeScript | Click a field to see where it came from
@@ -231,7 +231,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] Page words never mixed with ours | M2 | 3 | JavaScript | Agents get everything a page could have written in marked objects; a hostile test page checks every reading command
 - [ ] Agent rights while reading a hostile page | M4 | 2 | JavaScript | Marks cannot force a model; an agent that has read untrusted text should have to ask before it opens another site or writes a note as fact
 - [ ] trace command | M4 | 1 | JavaScript | trace(vm)
-- [x] taint command | M5 | 1 | JavaScript | `c1 taint` and the verb `taint`: which readings are in each part of what a script handed to the browser
+- [~] taint command | M5 | 1 | JavaScript | `c1 taint` and the verb `taint`: which readings are in each part of what a script handed to the browser. Missing: it says that nothing left when a body is sent with fetch(url, { method, body }), because the literal loses its fields
 - [?] escalate command | M4 | 1 | JavaScript | Proposed: record deeper in steps, from network to scripts to VM trace
 - [ ] Browser home panel | M2 | 3 | TypeScript | Recordings, requests and scripts
 - [ ] Notebook panel | M2 | 2 | TypeScript | Notes beside the page being studied
@@ -284,7 +284,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [ ] Agent panel | M4 | 4 | JavaScript, C++ | Talk to the connected agent beside the page. What it says points at events, requests and VM steps that open with a click. Runs on the person's own Claude Code
 - [ ] Names and notes shared by agents | M4 | 3 | JavaScript | Several agents work on one VM or module: who has which handler, what it does, checked by whom. Names appear in every view and carry over to the next version
 - [ ] Agents without page contents | M4 | 2 | JavaScript | One more level of rights: an agent sees structure, counts and digests, and every text, body and value is held back
-- [~] Secrets hidden in bodies and URLs | M2 | 3 | JavaScript | Cookies, login headers, passwords and card numbers are hidden from an agent, found by the names of their fields and then wherever the same value turns up. Not found: what a page encrypts, packs or names strangely
+- [~] Secrets hidden in bodies and URLs | M2 | 3 | JavaScript | Cookies, login headers, passwords and card numbers are hidden from an agent, found by the names of their fields and then wherever the same value turns up. Not found: what a page encrypts, packs or names strangely. Missing: calls, go_to_call and step show cookies and stored values in full, and a cookie or login header that turns up in an address or a body is not recognised there
 - [x] Sites an agent may read | M4 | 2 | JavaScript, C++ | Reading live shows every site that is open, also private ones; a list of sites to leave out, or to read only, set under Agents
 - [x] Closed tabs in the recording | M2 | 1 | C++ | A record when a page is closed, not only the end of its whole process
 
