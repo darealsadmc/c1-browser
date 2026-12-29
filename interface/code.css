@@ -51,3 +51,4 @@ button.note:hover { color: var(--ink); border-color: var(--axis); }
 /* A name somebody gave, where the file has another one */
 .given { border-bottom: 1px dotted var(--brand); }
 .name-menu { width: 300px; padding: 4px 10px; }
+.code-files:not([hidden]) { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 12px 0; }

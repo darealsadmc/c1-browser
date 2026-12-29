@@ -8,6 +8,7 @@ import { nameForm } from './name-form.js';
 import { Places } from './places.js';
 
 const KEPT = 6; // Scripts that stay laid out
+const OPEN = 12; // Tabs of scripts
 const button = (text, onclick, more = {}) => el('button', { class: 'plain', type: 'button', onclick, ...more }, text);
 const placeIn = (doc, who) => who.offset ?? doc.places.offsetOf(who) ?? who.range?.[0] ?? 0;
 
@@ -29,6 +30,8 @@ export class Code {
   });
   #bar = el('div', { class: 'toolbar code-bar' });
   #tab; // The box of the tab
+  #files = []; // Scripts that were opened there and not closed
+  #fileBar = el('div', { class: 'bar code-files', hidden: true });
   #dockBar = el('div', { class: 'toolbar code-bar' });
 
   constructor({ app, ask, dock }) {
@@ -36,7 +39,7 @@ export class Code {
     this.#ask = ask;
     this.#views.tab = this.#newView(() => this.#drawBar());
     this.#views.dock = this.#newView(() => this.#drawDock());
-    this.#tab = el('div', { class: 'code-pane' }, this.#bar, this.#views.tab.scroller);
+    this.#tab = el('div', { class: 'code-pane' }, this.#fileBar, this.#bar, this.#views.tab.scroller);
     dock.append(this.#dockBar, this.#views.dock.scroller);
     this.#search.oninput = () => this.view.doc && this.view.find(this.#search.value);
     this.#search.onkeydown = (e) => {
@@ -82,6 +85,8 @@ export class Code {
     this.#docs.clear();
     this.#marked.clear();
     this.#given.clear();
+    this.#files = [];
+    this.#drawFiles();
     for (const v of Object.values(this.#views)) v.clear();
   }
 
@@ -163,6 +168,27 @@ export class Code {
     this.#search.focus();
     this.#search.select();
   }
+  // The scripts that are open, above the code. The one in sight is closed for its neighbour.
+  #drawFiles() {
+    // The one that is wanted, which the view may still be waiting for.
+    const now = this.view.doc && (this.#app.state.code ?? this.view.doc.id);
+    if (now !== undefined && !this.#files.includes(now)) this.#files = [...this.#files, now].slice(-OPEN);
+    const nameOf = (id) => codeName(this.#app.sources.find((s) => s.id === id) ?? this.view.doc);
+    const close = (id) => {
+      const at = this.#files.indexOf(id);
+      this.#files = this.#files.filter((other) => other !== id);
+      if (id === now) this.open({ script: this.#files[Math.max(0, at - 1)] });
+      else this.#drawFiles();
+    };
+    const tab = (id) => {
+      const [name, from] = nameOf(id);
+      return el('span', { class: 'pin', 'data-key': `file ${id}` },
+        button(name, () => this.open({ script: id }), { title: `${id}  ${name}  ${from}`, 'aria-current': id === now ? 'true' : undefined }),
+        button('×', () => close(id), { class: 'plain off', title: 'Close', 'aria-label': `Close ${name}` })); // prettier-ignore
+    };
+    this.#fileBar.hidden = this.#files.length < 2;
+    morphChildren(this.#fileBar, el('div', {}, ...this.#files.map(tab)));
+  }
   #layoutChips(view) {
     const { asIs, only } = view.state;
     const chip = (title, on, onclick, about) =>
@@ -182,6 +208,7 @@ export class Code {
     );
   }
   #drawBar() {
+    this.#drawFiles();
     const { view } = this;
     const { doc } = view;
     const known = this.#app.sources;
@@ -198,6 +225,8 @@ export class Code {
           ),
         ),
     );
+    const digest = (doc && this.#app.digests.get(doc.id)) ?? '';
+    if (doc && !digest) this.#app.digests.of(doc.id).then((made) => made && this.#drawBar());
     const { now, all } = doc ? view.found : { now: 0, all: 0 };
     const parts = doc
       ? [
@@ -213,7 +242,12 @@ export class Code {
           ),
           button('↓', () => view.stepMark(1), { title: 'Next recorded place n' }),
           button('↑', () => view.stepMark(-1), { title: 'Recorded place before p' }),
-          el('span', { class: 'facts cut soft', title: view.facts }, view.facts),
+          el(
+            'span',
+            { class: 'facts cut soft', title: `${view.facts}   SHA-256 ${digest}` },
+            view.facts,
+            digest && `   SHA-256 ${digest.slice(0, 12)}`,
+          ),
           button('Copy', (e) => this.#app.copy(view.copied(), e.target), {
             title: 'Copy the script the way it is shown',
           }),

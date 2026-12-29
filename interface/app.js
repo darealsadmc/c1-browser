@@ -17,6 +17,7 @@ import { Jobs } from './jobs.js';
 import { Layout } from './layout.js';
 import { Latest } from './latest.js';
 import { codeNavigator, codeTree } from './navigator.js';
+import { fileNavigator, filesOf } from './file-tree.js';
 import { keptList } from './recordings.js';
 import { searchView } from './search-view.js';
 import { hangGraph } from './graph.js';
@@ -70,7 +71,7 @@ let searched = 0; // The part of the recording the search has looked through
 let checked = false; // Whether Claude is connected; that takes a second, so only when somebody looks.
 
 const app = {
-  state: { tab: decodeURIComponent(location.hash.slice(1)) || 'Overview', page: null, span: 0, range: null, head: null, query: '', kind: '', show: 'all', part: 'scripts', lines: 'script', surface: '', party: '', counted: false, into: false, how: 'tree', focus: null, closed: new Set(), code: undefined, runs: { a: undefined, b: undefined, isOther: false, only: '', all: false }, asked: { text: '', exact: false, group: '' }, unfolded: new Set(), search: '', row: null, a: null, sort: {}, dismissed: [], chosen: null, paused: false, picked: false },
+  state: { tab: decodeURIComponent(location.hash.slice(1)) || 'Overview', page: null, span: 0, range: null, head: null, query: '', kind: '', show: 'all', part: 'scripts', lines: 'script', nav: 'code', surface: '', party: '', counted: false, into: false, how: 'tree', focus: null, closed: new Set(), code: undefined, runs: { a: undefined, b: undefined, isOther: false, only: '', all: false }, asked: { text: '', exact: false, group: '' }, unfolded: new Set(), search: '', row: null, a: null, sort: {}, dismissed: [], chosen: null, paused: false, picked: false },
   set(more) {
     Object.assign(app.state, more);
     draw();
@@ -826,12 +827,21 @@ function drawNavigator() {
     if (!next.delete(key)) next.add(key);
     app.set({ unfolded: next });
   };
-  const { rows, table } = codeNavigator(app, { tree: codeTree(app.sources, stacked.data ?? { functions: [], scripts: [] }), turned: unfolded, find: search, chosen, turn });
-  morphChildren($('nav'), el('div', {}, el('input', { type: 'search', placeholder: 'Go to: function or script', title: 'Key g', 'aria-label': 'Find a function or script', spellcheck: 'false', autocomplete: 'off', oninput: e => app.set({ search: e.target.value }) }), table));
+  const isFiles = app.state.nav === 'files';
+  const how = { turned: unfolded, find: search, turn };
+  const { rows, table } = isFiles
+    ? fileNavigator(app, { ...how, hosts: filesOf(ofPage(), app.sources), chosen: { ...chosen, id: app.state.chosen } })
+    : codeNavigator(app, { ...how, tree: codeTree(app.sources, stacked.data ?? { functions: [], scripts: [] }), chosen });
+  const chips = [['code', 'Code'], ['files', 'Files']].map(([key, title]) =>
+    el('button', { type: 'button', 'aria-pressed': String(key === app.state.nav), onclick: () => app.set({ nav: key }) }, title));
+  const sought = isFiles ? 'file or folder' : 'function or script';
+  morphChildren($('nav'), el('div', {}, el('div', { class: 'chips', role: 'group', 'data-key': 'chips' }, ...chips), el('input', { type: 'search', 'data-key': 'find', placeholder: `Go to: ${sought}`, title: 'Key g', 'aria-label': `Find a ${sought}`, spellcheck: 'false', autocomplete: 'off', oninput: e => app.set({ search: e.target.value }) }), table));
   $('nav').onclick = e => {
     const row = !e.target.closest('.turn') && rows.find(r => r.key === e.target.closest('[data-nav]')?.dataset.nav);
     if (!row) return;
-    if (row.type === 'host') turn(row.key);
+    if (row.type === 'host' || row.type === 'folder') turn(row.key);
+    else if (row.type === 'file' && row.script === undefined) choose(row.ids.at(-1));
+    else if (row.type === 'file') app.code({ script: row.script });
     else app.code(row.type === 'script' ? { script: row.id } : { ...row.who, offset: row.who.range?.[0] });
   };
   fillGrids($('nav'));

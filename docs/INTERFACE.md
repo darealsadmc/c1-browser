@@ -51,6 +51,8 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 - Tabs (`interface/view-tabs.js`) hold several places of one recording: view, site, filter, time and what is open, each with its own way back.
   `t` makes one, `x` closes it; with Ctrl or the middle button a view or a row opens in a new one. The order of tables, the two runs of Diff and
   the step of the VM are the same in all tabs. The bar is hidden as long as there is one tab.
+- The navigator (`b`) has the code by host, script and function, or every file a page loaded by host and folder (`interface/file-tree.js`). A
+  script opens in Code, anything else as its last request. Scripts that were opened stay as tabs above the code.
 - A word of the code gets a name with the right button (`interface/code-panes.js`, `src/bindings.js`). It is shown wherever the same function or
   variable stands in this script, and a function has it in every view. The file is not changed: Copy and the offsets are those of the file.
 - What takes longer than a second says in the last line what it does, for how long, and can be stopped if it is a search, the reading of
