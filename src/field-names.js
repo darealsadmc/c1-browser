@@ -302,6 +302,7 @@ not_counted
 not_explained
 not_in_the_code
 not_known
+not_known_to_be_recorded
 not_proven
 not_readable
 not_run
@@ -331,6 +332,7 @@ other_browser
 other_data
 other_dispatchers
 other_questions
+other_than_recorded
 other_values
 others
 outline
