@@ -62,9 +62,22 @@ test('few instructions have every way in them so often as they can, the short on
   assert.deepEqual(coverOf(made, [1, 1, 1, 1], 9), [0, 1, 2, 3]);
 });
 test('instructions that lie close together are read as one part', () => {
-  assert.deepEqual(rangesOf([0, 2, 9]), [
+  const alone = { before: [-1, 0, 1, 2, 3, 4, 5, 6, 7, 8], last: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] };
+  assert.deepEqual(rangesOf([0, 2, 9], alone), [
     [0, 2],
     [8, 9],
+  ]);
+});
+test('with an instruction the run is read that it started, and before it what came before in its own run', () => {
+  // 3 starts the run of 4 to 6, and 7 goes on behind 3.
+  const nested = { before: [-1, 0, 1, 2, 3, 4, 5, 3, 7], last: [0, 1, 2, 6, 4, 5, 6, 7, 8] };
+  assert.deepEqual(rangesOf([0, 3], nested), [
+    [0, 0],
+    [2, 6],
+  ]);
+  assert.deepEqual(rangesOf([0, 7], nested), [
+    [0, 0],
+    [3, 7],
   ]);
 });
 test('of a way that no chosen instruction went, the cheapest one is read', () => {

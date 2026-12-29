@@ -299,10 +299,15 @@ export class Program {
 //                                     list was, or undefined, and `given` how many values were given
 //   touch(object, key, isWrite, frame)  a property is read or written
 //   scope(number, slot, isWrite, frame)  the same for a variable of a closure
+//   pick(values, frame)               a bytecode of `picks` is about to run with these values
 // What an instruction does, as JavaScript with the registers `R` and the accumulator `a`. Everything that is put in is
 // an integer out of a list of integers, or a word of ours.
 const WORDS = ['undefined', 'null', 'true', 'false', 'OTHER'];
 function wordsOf(program, offset, isWatched) {
+  const does = wordsFor(program, offset, isWatched);
+  return program.picks?.has(offset) ? `f.acc = a; S.pick(P, ${offset}, f); ${does}` : does;
+}
+function wordsFor(program, offset, isWatched) {
   const [x, y] = [program.x[offset], program.y[offset]];
   const list = program.lists.get(offset);
   switch (program.does[offset]) {
@@ -452,9 +457,12 @@ export class StepCheck {
 
   #isWatched;
   #generates;
+  #picks;
 
-  constructor(records, bytes = stepsOf(records), eyes = {}, { generates = canGenerate } = {}) {
+  // `picks`: Map number of a function -> Set of the offsets in it that `eyes.pick` is called for.
+  constructor(records, bytes = stepsOf(records), eyes = {}, { generates = canGenerate, picks = new Map() } = {}) {
     this.eyes = eyes;
+    this.#picks = picks;
     this.#isWatched = !!(eyes.touch || eyes.scope || eyes.call);
     this.#generates = generates;
     this.#codes = codesOf(records);
@@ -552,7 +560,7 @@ export class StepCheck {
     if (!this.#programs.has(number)) {
       const code = this.#codes.get(number);
       if (!code) throw new Error('A function without its bytecodes: the trace cannot be read');
-      this.#programs.set(number, new Program(code));
+      this.#programs.set(number, Object.assign(new Program(code), { picks: this.#picks.get(number) }));
     }
     return this.#programs.get(number);
   }
@@ -787,6 +795,7 @@ export class StepCheck {
   }
   #execute(f, program, offset) {
     const { R } = f;
+    if (program.picks?.has(offset)) this.pick(program, offset, f);
     const x = program.x[offset];
     switch (program.does[offset]) {
       case NOTHING:
@@ -846,6 +855,17 @@ export class StepCheck {
       default:
         this.spoil(f, program, offset);
     }
+  }
+  // What a bytecode chooses by: the object and the key, both sides of a comparison, a function, or a number.
+  pick(program, offset, f) {
+    if (!this.eyes.pick) return;
+    const [x, y] = [program.x[offset], program.y[offset]];
+    const values = {
+      [GET]: () => [f.R[x], this.#key(program, offset, f)],
+      [CALCULATE]: () => [f.R[y], f.acc],
+      [CALL]: () => [f.R[x]],
+    }[program.does[offset]]?.() ?? [f.acc];
+    this.eyes.pick(values, f);
   }
   put(object, program, offset, f) {
     if (this.eyes.touch) this.eyes.touch(object, this.#key(program, offset, f), true, f);

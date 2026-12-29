@@ -1435,6 +1435,7 @@ function cut(records, dispatch, about, most) {
   for (const { state, end } of parts ?? []) {
     shadow.steps = state.steps; // What a constant is can hang on when it was written for the last time
     shadow.begin(state).run(stepsOf(records).subarray(0, end), Infinity, state.position);
+    if (end === Infinity) break;
     // Its last instruction goes on behind the end, so nothing is said about it.
     if (run) run.until = shadow.steps;
     step = stretch = run = ended = null;

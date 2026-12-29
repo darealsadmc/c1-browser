@@ -10,7 +10,6 @@ import { instructionWays } from './instruction-ways.js';
 import { lift } from './lift.js';
 
 const EACH = 3; // Times that each way through a function is read. One alone can prove nothing wrong
-const BEFORE = 1; // Instructions that are read before the one that is wanted
 
 /** Few numbers of `made` that have each of its entries `each` times, as far as there are so many. `costs`: of each. */
 export function coverOf(made, costs, each = EACH) {
@@ -50,13 +49,16 @@ export function withEveryWay(chosen, of, costs) {
   return [...chosen, ...cheapest.values()].sort((a, b) => a - b);
 }
 
-/** [[first, last]]: the wanted instructions with what is read before them, those that lie close together as one. */
-export function rangesOf(wanted) {
+/**
+ * [[first, last]]: the wanted instructions with what is read before them, those that lie close together as one.
+ * `before` and `last` as src/instruction-ways.js gives them.
+ */
+export function rangesOf(wanted, { before, last: lastOf }) {
   const ranges = [];
-  for (const k of wanted) {
-    const last = ranges.at(-1);
-    if (last && k - BEFORE <= last[1] + 1) last[1] = k;
-    else ranges.push([Math.max(0, k - BEFORE), k]);
+  for (const [first, last] of wanted.map((k) => [Math.max(0, before[k]), lastOf[k]]).sort(([a], [b]) => a - b)) {
+    const range = ranges.at(-1);
+    if (range && first <= range[1] + 1) range[1] = Math.max(range[1], last);
+    else ranges.push([first, last]);
   }
   return ranges;
 }
@@ -81,8 +83,9 @@ export function liftByWays(records, dispatch, { each, ...options } = {}) {
   const costs = picking.map((from, k) => 1 + Math.min(endOf(k), position[stretches - 1]) - position[from]);
   // The first one is always read, together with all that came before the VM: what it was given is known from there.
   const wanted = withEveryWay(coverOf(made, costs, each), of, costs);
-  const ranges = rangesOf([...new Set([0, ...wanted])]);
+  const ranges = rangesOf([...new Set([0, ...wanted])], around);
   const parts = {
+    isUnwritten: around.isUnwritten,
     *[Symbol.iterator]() {
       const [[, last], ...others] = ranges;
       yield { state: check.beginning, end: endOf(last) };

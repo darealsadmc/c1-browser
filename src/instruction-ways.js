@@ -5,8 +5,10 @@
 // that stretch called, and the beginning of the stretch that picks the next one. Two went the same way if
 //
 //   the same bytecodes ran, called from the same places
+//   the same number picked them, or the same function: two opcodes can share a handler, or have two alike
 //   the same reads and writes met at one place: whether two operands name the same register is no bytecode
 //   the same lists were empty when something was taken from them
+//   the same reads found what nobody had written yet, which came from outside
 //
 // Handlers that eval makes again and again are one if their bytecodes are the same.
 import { contentOf as textOf } from './same-code.js';
@@ -14,7 +16,7 @@ import { codesOf, Ref, stepsOf } from './shadow.js';
 import { NO_CALLER, StepCheck } from './step-check.js';
 
 const BEGIN = 0; // Of the trie: nothing was seen yet
-const [STRETCH, REST, MEETS, EMPTY, READ, WRITE] = [0, 1, 2, 3, 4, 5];
+const [STRETCH, REST, MEETS, EMPTY, READ, WRITE, UNWRITTEN] = [0, 1, 2, 3, 4, 5, 6];
 
 // Gives a number to each sequence of numbers. No two share one, however long they are.
 class Sequences {
@@ -32,16 +34,21 @@ class Sequences {
 }
 
 /**
- * { of, counts, check, picking, behind, calledBy } of the instructions that a dispatcher picks. `of`: for each time
- * that one of its bytecodes ran, in the order of the trace, the number of the way that the instruction behind it went.
- * `counts`: how many went it. `picking`: the stretch that picked each instruction. `behind(k)`: the place in the bytes
- * right after that.
+ * { of, counts, check, picking, behind, calledBy, last, before, isUnwritten } of the instructions that a dispatcher
+ * picks. `of`: for each time that one of its bytecodes ran, in the order of the trace, the number of the way that the
+ * instruction behind it went. `counts`: how many went it. `picking`: the stretch that picked each instruction.
+ * `behind(k)`: the place in the bytes right after that. `last`: the last instruction that ran while this one did, or
+ * itself if it did not start the interpreter again. `before`: the one before it in the same run, or whatever ran
+ * before. `isUnwritten(object, key)`: whether this place was read once before anybody wrote it.
  */
 export function instructionWays(records, dispatch, bytes = stepsOf(records)) {
   const codes = codesOf(records);
   const sites = [...dispatch.places].map((place) => place.split(':').slice(1).map(Number));
   const events = new Events();
-  const check = new StepCheck(records, bytes, events.eyes).run().end();
+  const picks = new Map();
+  for (const [code, offset] of sites)
+    picks.set(code, (picks.get(code) ?? new Set()).add(chosenAt(codes.get(code), offset)));
+  const check = new StepCheck(records, bytes, events.eyes, { picks }).run().end();
   const { ways, way, caller, site } = check;
   const loops = new Set([...dispatch.heads].map((head) => Number(head.split(':')[0])));
 
@@ -87,7 +94,7 @@ export function instructionWays(records, dispatch, bytes = stepsOf(records)) {
     const to = picking[k + 1];
     const end = to ?? check.stretches;
     const parts = [from];
-    let sequence = sequences.add(BEGIN, STRETCH, about[way[from]].after);
+    let sequence = sequences.add(BEGIN, STRETCH, about[way[from]].after, events.pickedIn(from));
     // Those around it go on when it is over, up to the loop.
     for (let x = from; caller[x] !== NO_CALLER && !loops.has(ways[way[x]].code); x = caller[x])
       sequence = sequences.add(sequence, REST, restOf(caller[x], site[x]));
@@ -125,8 +132,54 @@ export function instructionWays(records, dispatch, bytes = stepsOf(records)) {
     }
     return null;
   };
-  return { of, counts, check, picking, behind, calledBy };
+  // The instruction that started the run in which instruction k ran, or -1. Handlers that call each other are no runs.
+  const parentOf = (k) => {
+    if (!loops.size) return -1;
+    for (let x = caller[picking[k]]; x !== NO_CALLER; x = caller[x]) {
+      if (!loops.has(ways[way[x]].code)) continue;
+      return lastUpTo(picking, caller[picking[k]]);
+    }
+    return -1;
+  };
+  const last = Int32Array.from(picking, (_, k) => k);
+  const before = Int32Array.from(picking, (_, k) => k - 1);
+  const newest = new Map(); // Instruction that started a run -> the last one of that run
+  const parents = Int32Array.from(picking, (_, k) => parentOf(k));
+  for (let k = picking.length - 1; k >= 0; k--)
+    if (parents[k] >= 0) last[parents[k]] = Math.max(last[parents[k]], last[k]);
+  for (const [k, parent] of parents.entries()) {
+    const other = newest.get(parent);
+    if (other !== undefined && last[other] === k - 1) before[k] = other;
+    newest.set(parent, k);
+  }
+  const { isUnwritten } = events;
+  return { of, counts, check, picking, behind, calledBy, last, before, isUnwritten };
 }
+
+// The place of the last number in a rising list that is not above `most`, or -1.
+function lastUpTo(list, most) {
+  let [from, to] = [0, list.length];
+  while (from < to) {
+    const middle = (from + to) >> 1;
+    if (list[middle] <= most) from = middle + 1;
+    else to = middle;
+  }
+  return from - 1;
+}
+
+// Where the numbers are that this bytecode picks by: a jump has only the answer of the comparison before it.
+function chosenAt({ at }, offset) {
+  if (!at.get(offset)?.name.startsWith('JumpIf')) return offset;
+  for (const i of at.values()) if (i.next === offset && i.name.startsWith('Test')) return i.offset;
+  return offset;
+}
+
+const nameOf = (v) => (v instanceof Ref ? `#${v.id}` : `${typeof v} ${String(v)}`);
+
+const note = (all, object, key) => {
+  if (!all.has(object)) all.set(object, new Set());
+  all.get(object).add(key);
+};
 
 // The reads and writes of each stretch in their order: what the bytecodes do not say.
 class Events {
@@ -135,17 +188,30 @@ class Events {
   #objects = [];
   #keys = [];
   #kinds = [];
+  #written = new Map(); // Object -> its keys that were written
+  #unwritten = new Map(); // The same of those that were read before
+  #picked = []; // By stretch, what it picked first
   #next = []; // The next one of the same stretch. Those of the functions it calls come in between
   eyes = {
-    touch: (object, key, isWrite, f) => object instanceof Ref && this.#add(f.stretch, object.id, key, isWrite),
+    touch: (object, key, isWrite, f) => {
+      if (!(object instanceof Ref)) return;
+      const isNew = !isWrite && !this.#written.get(object.id)?.has(String(key));
+      if (isNew || isWrite) note(isNew ? this.#unwritten : this.#written, object.id, String(key));
+      this.#add(f.stretch, object.id, key, isWrite, isNew);
+    },
     scope: (number, slot, isWrite, f) => this.#add(f.stretch, number, slot, isWrite),
     resized: (name, list, before, given, f) => !before && this.#add(f.stretch, list.id, name, null),
+    pick: (values, f) => (this.#picked[f.stretch] ??= values.map(nameOf).join(' ')),
   };
-  #add(stretch, object, key, isWrite) {
+  isUnwritten = (object, key) => !!this.#unwritten.get(object)?.has(String(key));
+  pickedIn(stretch) {
+    return this.#picked[stretch];
+  }
+  #add(stretch, object, key, isWrite, isNew) {
     if (stretch === NO_CALLER) return;
     const n = this.#objects.push(object) - 1;
     this.#keys.push(key);
-    this.#kinds.push(isWrite === null ? EMPTY : isWrite ? WRITE : READ);
+    this.#kinds.push(isWrite === null ? EMPTY : isWrite ? WRITE : isNew ? UNWRITTEN : READ);
     this.#next.push(-1);
     if (this.#first[stretch] === undefined) this.#first[stretch] = n;
     else this.#next[this.#last[stretch]] = n;
@@ -162,6 +228,7 @@ class Events {
           sequence = sequences.add(sequence, EMPTY, n);
           continue;
         }
+        if (this.#kinds[e] === UNWRITTEN) sequence = sequences.add(sequence, UNWRITTEN, n);
         const place = `${this.#objects[e]}.${String(this.#keys[e])}`;
         if (!places.has(place)) places.set(place, { events: [], isWritten: false });
         const all = places.get(place);
