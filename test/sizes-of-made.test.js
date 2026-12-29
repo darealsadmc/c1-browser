@@ -27,6 +27,9 @@ const FORMS = {
   String: ['r = new String(r).length', ['hello', 'aa', '']],
   split: ['r = r.split(".").length', ['a.b.c', 'a', '..']],
   message: ['r = new Error(r).message.length', ['aabb', 'a', '']],
+  Map: ['r = new Map([[1, r]]).get(1)', [5, 6, 0]],
+  // The input is an object itself, of which only the number stands in the trace.
+  concat: ['r = [1].concat(r).length', [[5, 1, 2], [6, 1], []]], // prettier-ignore
 };
 for (const [name, [handler, inputs]] of Object.entries(FORMS))
   test(`what an object that was made from the input says is no constant: ${name}`, { skip }, async () => {
@@ -37,7 +40,9 @@ for (const [name, [handler, inputs]] of Object.entries(FORMS))
     assert.match(reading.state, /^(checked|fits)$/, JSON.stringify(reading));
     const { code, params } = decompile(choice.chosen.lifted, choice.chosen.explained);
     const made = new Function('stopped', `return ${code}`)(() => assert.fail(code));
-    const at = params.findIndex(({ value }) => value === inputs[0]);
+    const at = params.findIndex(
+      ({ value }) => value === inputs[0] || (Array.isArray(inputs[0]) && value?.what === 'Array'),
+    );
     assert.ok(at >= 0, code);
     const say = (x) => made(...params.map(({ value }, n) => (n === at ? x : value)));
     for (const x of inputs) assert.equal(say(x), (0, eval)(source(x)), code); // Our own code, see above
