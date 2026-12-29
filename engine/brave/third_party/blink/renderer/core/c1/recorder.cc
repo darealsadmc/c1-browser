@@ -565,6 +565,10 @@ class Stream : public C1Answers::Recorder {
     auto it = asked_.Peek(task);
     return it != asked_.end() && order_.MustWait(context, TextOf(it->second), Address(task));
   }
+  bool FrameMustWait(const void* task) {
+    auto it = asked_.Peek(task);
+    return it != asked_.end() && order_.NotYet(TextOf(it->second));
+  }
   void SetTimer(const void* task, C1Hurry hurry) {
     if (auto it = asked_.Peek(task); it != asked_.end()) order_.SetTimer(Address(task), TextOf(it->second), std::move(hurry));
   }
@@ -1560,6 +1564,7 @@ bool C1TimerMustWait(ExecutionContext* context, const void* task) { return Strea
 bool C1MessageMustWait(ExecutionContext* context, const char* api, const std::string& from) {
   return Stream::Current().MessageMustWait(context, api, from);
 }
+bool C1FrameMustWait(const void* task) { return Stream::Current().FrameMustWait(task); }
 void C1WhenItsTurn(base::OnceClosure again) { Stream::Current().order().WhenItsTurn(std::move(again)); }
 void C1TimerSet(const void* task, C1Hurry hurry) { Stream::Current().SetTimer(task, std::move(hurry)); }
 void C1WorkerMade(ExecutionContext* maker, const base::UnguessableToken& worker) {

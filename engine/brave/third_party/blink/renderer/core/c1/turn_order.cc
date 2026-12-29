@@ -18,6 +18,7 @@ namespace {
 
 // Without any progress. Then what waits longest goes first. A busy computer needs some time for the same work.
 constexpr base::TimeDelta kPatience = base::Seconds(1);
+constexpr base::TimeDelta kNetworkPatience = base::Seconds(5);  // For a script or an answer that is on its way
 constexpr int kMostForced = 5;  // So often in a row; then this is another run, and waiting would only make it slow.
 constexpr size_t kMostWaiting = 1000, kMostTimers = 1000, kMostEarly = 10000;
 
@@ -70,6 +71,22 @@ bool C1TurnOrder::MustWait(ExecutionContext* context, const std::string& what, u
   return true;
 }
 
+base::TimeDelta C1TurnOrder::Patience() const {
+  const std::string_view next = tape_->next();
+  return next.starts_with("script ") || next.starts_with("answer ") ? kNetworkPatience : kPatience;
+}
+
+bool C1TurnOrder::NotYet(const std::string& what) {
+  if (!tape_ || still_ || what.empty() || tape_->Ask(what) != c1::TurnTape::When::kLater) return false;
+  const base::TimeTicks now = base::TimeTicks::Now();
+  if (now - progress_ < Patience()) return true;
+  if (waiting_.empty()) {  // Otherwise Look() decides who goes first.
+    tape_->SkipTo(what);
+    progress_ = now;
+  }
+  return false;
+}
+
 void C1TurnOrder::WhenItsTurn(base::OnceClosure again) {
   // Not when it was a repeating timer that waits already.
   if (!waiting_.empty() && !waiting_.back().second.again && !waiting_.back().second.released) waiting_.back().second.again = std::move(again);
@@ -119,7 +136,7 @@ void C1TurnOrder::Look(uint64_t look) {
     else if (Fast()) Hurry();
   }
   if (waiting_.empty()) return;
-  if (base::TimeTicks::Now() - progress_ >= kPatience) {
+  if (base::TimeTicks::Now() - progress_ >= Patience()) {
     if (++forced_ > kMostForced) return GiveUp();
     progress_ = base::TimeTicks::Now();
     tape_->SkipTo(waiting_.front().second.what);

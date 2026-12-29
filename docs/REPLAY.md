@@ -178,10 +178,11 @@ dedicated workers, of windows and over ports. `core/c1/turn_order.cc` does it, a
   `LocalFrame::PostMessageEvent` and `MessagePort::DispatchMessageEvent` ask whether they are next. If not, they are put on a
   list and leave. The list is looked at after every turn. No thread is blocked, so nothing can lock up.
 - What the recording does not have among the next 256 entries is not held. Two that read the same keep their own order.
-- When nothing moves for a second, what waits longest goes first. After five of those in a row this is another run, and nothing is held any more.
+- A callback for a frame that comes too early is kept for the next frame, and nothing is put on the list.
+- When nothing moves for a second, or for five while a script or an answer of the network is next, what waits longest goes first. After five of those in a row this is another run, and nothing is held any more.
 - Between threads nothing else is needed: a message cannot come before it was sent.
 
-Not held: redraws, events, promises, network answers and the first run of a script.
+Not held: the other steps of a redraw, idle callbacks, events, promises, network answers and the first run of a script.
 
 **No waiting.** With `--c1-replay-fast`, which `src/replay.js` gives, a timer that is next in the order and already set goes off at once. The
 clocks say what they said in the recording, so the page cannot tell.

@@ -44,6 +44,8 @@ class C1TurnOrder {
   // Whether something has to wait although it could begin. Then say with WhenItsTurn() how to begin later. `task` is only an address, or 0.
   bool MustWait(ExecutionContext*, const std::string& what, uintptr_t task);
   void WhenItsTurn(base::OnceClosure again);
+  // The same for what is asked again by itself, such as a callback for the next frame. Nothing is put on the list.
+  bool NotYet(const std::string& what);
   void SetTimer(uintptr_t task, const std::string& what, C1Hurry hurry);
   void Forget(uintptr_t task);
   // While the page stands still for somebody, nothing is waited for.
@@ -59,6 +61,7 @@ class C1TurnOrder {
   };
   struct Timer { uintptr_t task; std::string what; C1Hurry hurry; };
 
+  base::TimeDelta Patience() const;  // How long nothing may move before somebody goes first
   void LookLater(base::TimeDelta delay);
   void Look(uint64_t look);
   void Release(Waiting&);
@@ -85,6 +88,8 @@ CORE_EXPORT bool C1Replaying();  // In replay.cc
 CORE_EXPORT bool C1TimerMustWait(ExecutionContext*, const void* task);
 CORE_EXPORT bool C1MessageMustWait(ExecutionContext*, const char* api, const std::string& from);
 CORE_EXPORT void C1WhenItsTurn(base::OnceClosure again);
+// Whether a callback for a frame has to be kept for the next one, because something else came before it in the recording.
+CORE_EXPORT bool C1FrameMustWait(const void* task);
 CORE_EXPORT void C1TimerSet(const void* task, C1Hurry hurry);
 
 // Which frame or worker something is among the others: "0/2" is the third frame of the page, "0/2/w1" the first worker that one made. Empty
