@@ -1,110 +1,16 @@
 // What a VM in a trace does: its opcodes, its program, and how far the explanation can be trusted. Part of the harness
 // in verbs.js.
 import { printer } from './decompile.js';
-import { isExplained } from './explain.js';
-import { UNKNOWN } from './formula.js';
 import { isVm } from './is-vm.js';
 import { byOpcode, opcodeTable } from './operands.js';
 import { purposeOf } from './purpose.js';
-import { isCode, Ref } from './shadow.js';
 import { fromPage } from './untrusted.js';
+import { examplesOf, joined, makingText, makingsOf, placeNames, valueText, wayText } from './vm-listing.js';
 import { vmOpener } from './vm-recording.js';
 import { ROLES } from './vm-roles.js';
 
 const PARTS = ['summary', 'opcodes', 'listing', 'code', 'tests', 'values', 'state', 'value', 'origin', 'uses', 'sent'];
 const DATA = new Set(PARTS.slice(PARTS.indexOf('values')));
-const EXAMPLES = 3;
-const LONG = 60;
-
-const cut = (s) => (s.length > LONG ? `${s.slice(0, LONG)}...` : s);
-function valueText(v) {
-  if (v instanceof Ref) return v.what === 'text' ? cut(JSON.stringify(v.about)) : `<${`${v.what} ${v.about}`.trim()}>`;
-  if (v === UNKNOWN || typeof v === 'symbol') return '?';
-  return cut(typeof v === 'string' ? JSON.stringify(v) : String(v));
-}
-const joined = (list, by) => list.filter(Boolean).join(by);
-
-// One way through a handler as a line: "4x when r[a] < 9: r[b] = 1; -> pc+3".
-function wayText(w, { show, statement }) {
-  if (!isExplained(w)) return `${w.count}x not explained`;
-  const when = [...w.chosen, ...w.conditions].map(([f, answer]) => show(answer ? f : ['!', f])).join(' && ');
-  const called = new Set();
-  const inline = (f) => {
-    if (!Array.isArray(f)) return f;
-    if (f[0] === 'result' && w.calls[f[1]]) {
-      called.add(f[1]);
-      return inline(w.calls[f[1]].f);
-    }
-    return f.map(inline);
-  };
-  const does = w.effects.map((e) => statement({ to: e.target ? ['cell', ...e.target.map(inline)] : ['var', e.place], f: inline(e.f) })); // prettier-ignore
-  const go = w.ends?.returns ? `return ${show(inline(w.ends.returns))}` : w.next ? `-> ${show(inline(w.next))}` : '';
-  const loop = typeof w.ends === 'string' ? 'goes on in a loop of the handler' : '';
-  const calls = w.calls.filter((_, n) => !called.has(n)).map((c) => `${show(c.f)};`);
-  const only = w.assumes.map(([f, answer]) => show(answer ? f : ['!', f])).join(' && ');
-  const at = w.at === 'start' ? '' : 'in a loop, ';
-  return joined(
-    [
-      `${w.count}x ${at}${when && `when ${when}: `}`.trim(),
-      ...calls,
-      ...does,
-      go,
-      loop,
-      only && `(only seen with ${only})`,
-      w.open && `(${w.open} steps could not be checked)`,
-    ],
-    ' ',
-  );
-}
-
-// What a place in memory is called: "r[3]" for the cell of a list that has a name.
-function placeNames({ names, initial }, program) {
-  const holders = new Map();
-  for (const { name, f } of names.values()) {
-    const v = f[0] === 'object' ? initial.things.get(f[1]) : initial.variables.get(f[1]);
-    if (v instanceof Ref) holders.set(String(v.id), name);
-  }
-  if (program instanceof Ref) holders.set(String(program.id), 'program');
-  return (place) => {
-    const [, id, key] = /^(\d+)\.(.*)$/s.exec(place) ?? [];
-    if (id !== undefined) return `${holders.get(id) ?? `#${id}`}[${key}]`;
-    return names.get(JSON.stringify(['var', place]))?.name ?? place;
-  };
-}
-// What steps of an opcode without a formula read and wrote, as it was.
-function examplesOf(vm, opcode, nameOf) {
-  const steps = vm.lifted.steps.filter((s) => s.kind === opcode).slice(0, EXAMPLES);
-  // Not what belongs to every step: the handler that was picked, lists by themselves, scratch paper of the interpreter.
-  const matters = ([place, v]) => {
-    if (!place || isCode(v)) return false;
-    return /^\d+\./.test(place) || (vm.explained.state.has(place) && !(v instanceof Ref));
-  };
-  const pairs = (list) =>
-    list
-      .filter(matters)
-      .map(([place, v]) => `${nameOf(place)} = ${valueText(v)}`)
-      .join(', ');
-  return steps.map((s) => {
-    const read = pairs(s.stretches.flatMap((x) => [...x.reads]));
-    const wrote = pairs(s.stretches.flatMap((x) => x.effects.map((e) => [e.place, e.v])));
-    return `at ${s.pc}: read ${read || 'nothing'}; wrote ${wrote || 'nothing'}; -> ${s.next ?? 'the end'}`;
-  });
-}
-
-// When and by what a handler was made while the VM ran: Map opcode -> the makings of that version of it.
-function makingsOf({ lifted }) {
-  const out = new Map();
-  for (const m of lifted.made) {
-    const next = lifted.steps.find((s) => s.opcode === m.opcode && s.at >= m.at);
-    if (!next) continue;
-    if (!out.has(next.kind)) out.set(next.kind, []);
-    out.get(next.kind).push(m);
-  }
-  return out;
-}
-const makingText = ({ at, by, during, text }) =>
-  `at V8 step ${at}, during opcode ${during.opcode} at ${during.pc}, by ${by.name || 'a function'} in script ${by.script}${text ? `: ${text.slice(0, 500)}` : ''}`; // prettier-ignore
-
 // `91.14`: the bytecode at offset 14 of the function that begins at 91.
 function tagOf(text) {
   if (text === undefined) return undefined;
