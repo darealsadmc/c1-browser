@@ -120,6 +120,28 @@ test('functions are found with their names, from their first to their last chara
   assert.equal(code[starts[functions[0].open]], '{');
 });
 
+test('an arrow function without braces ends where its body does', () => {
+  const code =
+    'const a=(x)=>x+1,b=y=>z=>[y,z],c=k?p=>p?1:2:q=>q;f(async v=>({v}),w=>`${w}`)\nlet d=n=>n\nd=m=>\n(m,1);g=o=>o.r;h(s=>s';
+  const { functions, ends } = tokenize(code);
+  assert.deepEqual(
+    functions.map((f) => [f.name, code.slice(f.at, ends[f.close]), f.isShort]),
+    [
+      ['a', '(x)=>x+1', true],
+      ['b', 'y=>z=>[y,z]', true],
+      ['', 'z=>[y,z]', true],
+      ['', 'p=>p?1:2', true],
+      ['', 'q=>q', true],
+      ['', 'async v=>({v})', true],
+      ['', 'w=>`${w}`', true],
+      ['d', 'n=>n', true],
+      ['d', 'm=>\n(m,1)', true],
+      ['g', 'o=>o.r', true],
+      ['', 's=>s', true],
+    ],
+  );
+});
+
 test('code that does not parse is laid out as far as it goes, and says where it broke', () => {
   assert.equal(pretty('{a(b;c}d'), '{\n  a(b; c\n}\nd');
   assert.equal(tokenize('a(b;c}d').broken, 5);

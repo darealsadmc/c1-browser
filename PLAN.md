@@ -430,7 +430,7 @@ Built on what exists: exact formulas of handlers, `what_if`, `probe_map`, `extra
 - [x] Limits of the search said in the view | M2 | 1 | JavaScript | At most 1,000 places in one text and 200 in one script are found; the view says when it stopped there, or listed not all rows
 - [ ] Licences beside the files of the page | M2 | 1 | JavaScript | The parser in chrome://c1 comes from prettier and acorn, the list of public suffixes from Mozilla; their notices belong into the build
 - [ ] Browser tests for body forms | M2 | 1 | JavaScript | Raw, query, form, folding, colours, and scripts and names in Ctrl+K work but no test in a browser shows it
-- [ ] Arrow functions without braces in the code view | M3 | 2 | JavaScript | `(a) => a + 1` is no function for the navigator, the folds and the names, only `(a) => { … }` is; minified code is full of the short form
+- [~] Arrow functions without braces in the code view | M3 | 2 | JavaScript | `(a) => a + 1` counts as a function for Ctrl+K, the function around a line and what an agent is shown of the code, with the same first and last letter as a parser gives (17,522 in 1,424 files). Missing: a fold of their own
 - [x] Opcodes in Ctrl+K | M4 | 1 | JavaScript | The palette finds an opcode of the open VM by its number, its given name and what it does, once the Opcodes part was opened
 - [ ] The step of the VM in back and forward | M4 | 1 | JavaScript | Going back returns to the VM view but not to the instruction that was open
 - [ ] A missing reading says why | M2 | 1 | JavaScript | A reading that was kept with `--keep` and cannot be read shows its error, and a recording without steps shows the exact command for that recording

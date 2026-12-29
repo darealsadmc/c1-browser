@@ -103,7 +103,7 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   accident. Headers and cookies have marks as well, message frames and parts of multipart bodies do not yet.
 - The chosen row comes into sight when it is chosen and when the room for the table changes, and is left alone while somebody scrolls.
 - `Ctrl+K` (`interface/palette.js`, names from `src/finder.js`) goes to a view, action, site, request, script, function, API, cookie or opcode by
-  any part of its name; without a word it lists the last places. Arrow functions without `{ }` are not found.
+  any part of its name; without a word it lists the last places.
 - `[` and `]` go back and forward (`interface/trail.js`) through views, details and places in code, with filter, time and scroll place.
 - Fingerprint (`interface/fingerprint-view.js`, data in `src/surfaces.js`) has every question to the browser once, by surface: what it was
   asked for, what it gave, and the hosts, cookies and messages the answer went into. A picture that a canvas gave is drawn from its data URL

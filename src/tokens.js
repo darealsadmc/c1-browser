@@ -165,6 +165,8 @@ class Cutter {
         at++;
       } else at = this.#token(at, c);
     }
+    for (const { frame } of this.#open) this.#endArrows(frame);
+    this.#endArrows(this.#frame);
     const broken = this.#broken ?? this.#columns.starts.list[this.#open[0]?.n];
     return {
       size: this.#size,
@@ -211,7 +213,10 @@ class Cutter {
   }
   // Everything that is not a comment. `value`: whether a value ends with it.
   #add(kind, at, end, { flags = 0, value = false, said = '' } = {}) {
+    const isBody = this.#said === '=>' && said !== '{';
+    const arrow = this.#last;
     const n = this.#push(kind, at, end, flags | (this.#start === true ? STATEMENT : 0));
+    if (isBody) this.#shortArrow(arrow, n);
     this.#last = n;
     this.#said = said;
     this.#value = value;
@@ -228,7 +233,23 @@ class Cutter {
     return this.#columns.kinds.list[n];
   }
 
+  // An arrow function without braces: its body begins at token n and goes on until its statement, its place in a list
+  // or its bracket ends.
+  #shortArrow(arrow, n) {
+    const made = this.#functionAt(arrow, n);
+    if (!made) return;
+    made.isShort = true;
+    const { choices = 0 } = this.#frame;
+    (this.#frame.arrows ??= []).push({ made, choices });
+  }
+  // The last token ended the bodies that wait in this frame. At the colon of a choice only those that began inside of it.
+  #endArrows(frame, choices = 0) {
+    const { arrows = [] } = frame;
+    while (arrows.length && arrows.at(-1).choices >= choices) arrows.pop().made.close = this.#last;
+  }
+
   #endStatement() {
+    this.#endArrows(this.#frame);
     this.#start = true;
     this.#value = false;
     Object.assign(this.#frame, { choices: 0, body: undefined, label: false, init: false });
@@ -290,6 +311,7 @@ class Cutter {
     if (Object.hasOwn(OPENS, words)) return this.#closes(words, at, end);
     if (PREFIXES.has(words)) this.#lineEnded();
     if (words === ':') return this.#colon(at, end);
+    if (words === ',' || words === ';') this.#endArrows(this.#frame);
     const step = words === '++' || words === '--';
     const two = this.#value && !step && !PREFIXES.has(words) && !/^(\.|\?\.|\.\.\.|,|;)$/.test(words);
     const flags = (two ? BINARY : 0) | (words === '?' ? TERNARY : 0);
@@ -302,6 +324,7 @@ class Cutter {
   #colon(at, end) {
     const frame = this.#frame;
     const choice = frame.choices > 0;
+    if (choice) this.#endArrows(frame, frame.choices);
     this.#add(KIND.sign, at, end, { flags: choice ? TERNARY | BINARY : 0, said: ':' });
     if (choice) frame.choices--;
     else if (holdsStatements(frame)) {
@@ -344,7 +367,8 @@ class Cutter {
     if (this.#said === ')') return frame.brace === BRACE.object ? BRACE.body : BRACE.block;
     return this.#start || BEFORE_BLOCK.has(this.#said) ? BRACE.block : BRACE.object;
   }
-  // The function whose body opens at `open`, when it is one: { at: its first character, name, open, close }
+  // The function whose body opens at `open`, when it is one: { at: its first character, name, open, close }. `isShort`:
+  // a body without braces, from its first to its last token.
   #functionAt(before, open) {
     const { starts, mates } = this.#columns;
     const arrow = this.#is(before, '=>');
@@ -385,9 +409,12 @@ class Cutter {
         this.#add(KIND.sign, at, end, { value: true, said: words });
         return end;
       }
+      for (const o of [...this.#open.slice(known + 2)].reverse()) this.#endArrows(o.frame);
+      this.#endArrows(this.#frame);
       this.#frame = this.#open[known + 1].frame;
       this.#open.length = known + 1;
     }
+    this.#endArrows(this.#frame);
     const { sign, brace } = this.#frame;
     this.#start = false;
     const { n: open, frame, control, ends, made } = this.#open.pop();
