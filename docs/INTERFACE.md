@@ -56,6 +56,8 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   itself: first calls from the same line of code, then calls of the same name. `First value` goes to the first call that gave something
   else, `First path` to the first call that only one run made. Clocks, random numbers and the mouse differ in any two runs, so they are
   only shown with `Clocks` and are never the first. What a recording lost looks like a call that was not made.
+- The cause of a request without a script (`src/asked-by.js`) is worked out when somebody opens it: the recorder has no stack for it, but
+  the HTML, style sheet or `Link` header with its address is in the recording. If none has it, the gap stays.
 - `Goes to` (`src/probes.js`) names hosts, cookies, messages, modules and packing functions. A `?` marks a value that could be there by
   accident. A value the page packed or encrypted with its own code is not recognised, so an empty cell proves nothing. `probe_map` with
   `try` answers that for agents: it replays the page with another answer to one API at a time. The page itself cannot start a replay.

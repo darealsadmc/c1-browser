@@ -54,7 +54,7 @@ function chainOf({ why, stack }, showCode) {
   return el('ol', { class: 'chain' }, ...steps.map(s => (s.gap
     ? el('li', { class: 'gap soft' }, s.gap)
     : el('li', {}, s.what && el('span', { class: 'soft' }, `${s.what} `), s.who && (s.who.script === undefined
-      ? el('div', {}, file(s.who.url))
+      ? el('div', { title: s.who.url }, `${file(s.who.url)}${s.who.line ? `:${s.who.line}:${s.who.column}` : ''}`)
       : el('button', { type: 'button', title: s.who.url, onclick: () => showCode(s.who) }, `${fnOf(s.who)} `, el('span', { class: 'soft' }, spot(s.who))))))));
 }
 

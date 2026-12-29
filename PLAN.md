@@ -117,7 +117,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 ## Live view and search
 
 - [~] Live activity map | M2 | 4 | C++, TypeScript | Reads now show the real value and calling line from our C++ recorder; what runs and why still comes from Chromium's trace
-- [~] Cause chain | M2 | 6 | C++, TypeScript | Works live through timers, events, messages and workers; promises, cookies and async replies still show as gaps until Blink records them
+- [~] Cause chain | M2 | 6 | C++, TypeScript | Works through timers, events, messages, workers, promises and async replies: in a recording of 10,816 events 98% have a chain without a gap. A request without a script names the HTML or style sheet and the line that asked. Missing: which of several answers that came at once let the code go on, and requests in saved sessions, which only have what was known when they were saved
 - [~] Code map with coverage | M4 | 4 | C++, Rust | The hook reports how much of each function ran and which never did; no VM bytecode or screen yet
 - [ ] Forced paths | M4 | 6 | C++ | Takes the branch that never ran, in replay only; results are marked forced and never count as evidence
 - [x] Search across code and execution | M4 | 4 | JavaScript | One field for text, a pattern or bytes: every line of code, call, request, message, cookie and WASM call that holds it, also inside base64, JSON, gzip and digests. For agents: `find`, now with bytes too
@@ -465,3 +465,4 @@ Each is one line: `- [state] Topic | the contradiction | the outcome`. State: `x
 - [x] Labels in V8 or from the trace | Labels beside V8's values need a rule in C++ for each bytecode and a build for each mistake | The trace already holds every value and every bytecode, so labels are worked out from it afterwards. One trace answers every question about a script. docs/TAINT.md
 - [x] A payload split into its parts, or a guess | A wrong split would name the wrong reading | A split is only shown when the parts put together give exactly the text V8 had. Otherwise the whole text gets all sources. What the trace does not show is a source called unknown, never a constant
 - [x] When an answer of the browser matters to a page | When its value is found in what was sent, or when another answer changes something | Both are told, apart. A value the page packed itself is never found, so only the replay can say no
+- [x] Who asked for a request without a script | The recorder would need the parser's position from Blink, or the files in the recording are searched for the address | The files. It needs no engine change and works for old recordings: 159 of 185 such requests of a news site. An address in no file stays a gap
