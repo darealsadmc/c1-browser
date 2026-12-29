@@ -32,6 +32,7 @@ import { Course, tracerView } from './tracer-view.js';
 import { BytesView } from './bytes-view.js';
 import { Sources, sourcesOf } from './pins.js';
 import { sourceBar, sourceMenu } from './source-bar.js';
+import { FilterPanel } from './filter-panel.js';
 import { Names } from './given-names.js';
 import { Tracer } from './tracer.js';
 import { Trail } from './trail.js';
@@ -324,6 +325,10 @@ const found = new Latest(ask, ms => later(ms), 5000);
 const ended = new Latest(ask, ms => later(ms), 5000);
 const surfaced = new Latest(ask, ms => later(ms), 5000);
 const pins = new Sources(localStorage);
+const filterPanel = new FilterPanel(query => {
+  $('find').value = query;
+  app.set({ query, picked: false });
+});
 const backed = new Latest(ask, ms => later(ms), 5000);
 const stacked = new Latest(ask, ms => later(ms), 2500);
 const code = new Code({ app, ask, dock: $('dock') });
@@ -643,6 +648,7 @@ function draw() {
   drawState();
   drawStops();
   drawAgent();
+  if (!$('filter-panel').hidden) filterPanel.follow(app.state.query);
   markView($('tabs'), app.state.tab);
   $('tabs').classList.toggle('folded', layout.isOpen('folded'));
   drawView();
@@ -1005,6 +1011,13 @@ $('party').onchange = e => app.set({ party: e.target.value });
 $('find').oninput = e => {
   isLost = !!app.state.chosen;
   app.set({ query: e.target.value, picked: false });
+};
+$('filter-panel').append(filterPanel.node);
+$('rowed').onclick = () => {
+  const isOpen = $('filter-panel').hidden;
+  $('filter-panel').hidden = !isOpen;
+  $('rowed').setAttribute('aria-pressed', String(isOpen));
+  if (isOpen) filterPanel.follow(app.state.query);
 };
 $('pause').onclick = () => {
   app.state.paused = !app.state.paused;

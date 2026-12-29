@@ -72,6 +72,18 @@ header { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px 12px; pa
 #strip { position: relative; display: flex; align-items: center; gap: 6px; grid-column: 1 / -1; }
 #strip canvas { flex: 1; min-width: 0; height: 24px; cursor: crosshair; }
 #head { order: 1; font: var(--code); }
+/* The filter as rows */
+#filter-panel { grid-column: 1 / -1; }
+#rowed::before { width: 13px; height: 11px; background: linear-gradient(currentColor, currentColor) 0 0 / 100% 2px no-repeat, linear-gradient(currentColor, currentColor) 0 50% / 70% 2px no-repeat, linear-gradient(currentColor, currentColor) 0 100% / 40% 2px no-repeat; }
+.filter-rows { display: grid; gap: 4px; padding: 6px 0; }
+.filter-row { display: grid; grid-template-columns: 16px minmax(70px, 110px) minmax(80px, 140px) minmax(0, 480px) auto; gap: 6px; align-items: center; }
+.filter-row[data-off] > :not(:first-child) { opacity: 0.5; }
+.filter-row input[type="checkbox"], .filter-row .plain { height: auto; }
+.filter-row .value { font: var(--code); }
+.filter-foot { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.filter-foot form { display: flex; gap: 4px; }
+.filter-foot .name { width: 120px; }
+/* End of the filter as rows */
 /* Pinned and muted sources */
 #sources:not([hidden]) { display: flex; flex-wrap: wrap; gap: 4px; grid-column: 1 / -1; }
 .pin { display: inline-flex; align-items: center; max-width: 320px; border: 1px solid var(--rule); border-radius: 6px; }

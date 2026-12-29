@@ -10,6 +10,7 @@ const FIELDS = {
 };
 const NUMBERS = { status: i => i.status, up: i => i.sent, down: i => i.received, took: i => i.took, ms: i => i.ms, n: i => i.count ?? 1, pid: i => i.pid, id: i => i.id, t: (i, start) => i.at - start };
 export const NAMES = [...Object.keys(FIELDS), ...Object.keys(NUMBERS)];
+export const isNumber = name => Object.hasOwn(NUMBERS, name);
 
 const SIZE = { k: 1e3, m: 1e6, s: 1e3 };
 function numeric(of, text) {
@@ -47,13 +48,15 @@ function understood(text, isQuoted) {
 
 // A quoted text and a /pattern/ keep their spaces. A quote that is still open goes to the end.
 const TERM = /(-?)(?:([a-z]+:)?"([^"]*)(?:"|$)|(\/(?:\\.|[^\\/])+\/(?=\s|$)|\S+))/g;
-// The words of a filter: [{ text, isNot, fits }], or `problem` in place of `fits` for one that cannot be understood.
+// The words of a filter: [{ text, value, isNot, isText, fits }], or `problem` in place of `fits` for one that cannot be
+// understood. `value` is the word without its minus and quotes. `isText`: all of it stood in quotes.
 export function termsOf(query) {
   return [...query.matchAll(TERM)].flatMap(([text, not, name = '', quoted, plain]) => {
     const value = plain ?? name + quoted;
     // Only the name of a field so far.
     if (!value || /^[a-z]+:$/.test(value)) return [];
-    return [{ text, isNot: !!not, ...understood(value, plain === undefined && !name) }];
+    const isText = plain === undefined && !name;
+    return [{ text, value, isNot: !!not, isText, ...understood(value, isText) }];
   });
 }
 
