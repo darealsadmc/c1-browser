@@ -12,6 +12,7 @@ import { EngineItems } from './engine.js';
 import { NETWORK, networkRecorder } from './network.js';
 import { codeOf } from './overview.js';
 import { pageText } from './pagetext.js';
+import { afterStyle } from './style-askers.js';
 import { serveScreen } from './screen.js';
 import { Peers } from './peers.js';
 import { Wire } from './wire.js';
@@ -120,7 +121,9 @@ export async function live(url, { headless = false, shields = true, every = 1000
     const r = requests.get(id); if (!r) { askers.set(id, [i]); return; }
     const { stack } = i, pid = i.mark[0]; askers.delete(id); 
     change(r, stack.length ? { pid, who: named(stack[0]), stack: stack.map(named), exact: true, ...(!r.redirected && { why: engine.why(i) }) } : { pid });
-    if (stack.length && !r.redirected) doubt(r, i);
+    const late = !r.redirected && afterStyle(r.type, stack.map(named), store?.script(stack[0]?.script));
+    if (late) change(r, { ...late, stack: undefined, exact: undefined, why: [...late.why, ...engine.why(i)] });
+    else if (stack.length && !r.redirected) doubt(r, i);
   }
   // The sender of a message can be a process whose records arrive a moment later. Such a chain is looked at once more.
   const doubts = [], doubt = (item, i) => { if (item.why.some(w => /^who sent/.test(w.gap ?? ''))) doubts.push([item, i]); };

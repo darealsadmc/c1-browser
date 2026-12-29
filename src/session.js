@@ -1,5 +1,6 @@
 // Everything a recording says, as one growing list of what each page did. Feed it the bytes as they are written; it returns what is new
 // or changed. The C1 page inside the browser runs on this, without Node and without a debugging connection.
+import { afterStyle } from './style-askers.js';
 import { whoSet } from './cookie-answers.js';
 import { Buffer } from './platform.js';
 import { deedOf } from './deeds.js';
@@ -90,7 +91,7 @@ export class Session {
   feed(bytes) {
     const doubts = this.#doubts.splice(0);
     for (const i of this.#engine.feed(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length))) this.#item(i);
-    for (const [item, i] of doubts) this.#change(item, { why: item.kind === 'send' ? this.#whyAsked(i, item.stack) : this.#engine.told(i).why });
+    for (const [item, i] of doubts) this.#change(item, item.kind === 'send' ? this.#whoAsked(item, i, i.stack.map(named)) : { why: this.#engine.told(i).why });
     const out = [...this.#changed].sort((a, b) => a.id - b.id);
     this.#changed.clear();
     return out;
@@ -205,6 +206,9 @@ export class Session {
       const sentHeaders = headerLines(f.headers);
       const type = TYPES[header(sentHeaders, 'sec-fetch-dest')];
       this.#change(item, { ...(!item.wanted && !['WebSocket', 'WebTransport'].includes(item.method) && { method: f.method }), sentHeaders, type, own: type || item.page || item.stack.length ? undefined : item.own });
+      const asker = type && this.#untyped.get(item);
+      if (asker && afterStyle(type, item.stack, this.scripts[item.stack[0]?.script])) this.#change(item, this.#whoAsked(item, asker, item.stack));
+      this.#untyped.delete(item);
     } else if (item && r.kind === 'NetworkResponse' && f.encoding === undefined) {
       this.#change(item, { status: f.result, waited: Math.max(0, this.#at(ms) - item.at), cached: !!f.flags || undefined, headers: headerLines(f.headers) });
     } else if (item && r.kind === 'NetworkData' && f.flags) item.sent += f.value.length;
@@ -264,9 +268,16 @@ export class Session {
     this.#change(item, {
       own: undefined, wanted: undefined, page: this.#pageOf(i.target ?? i.frame, i.mark[0]) ?? this.#workerPages.get(i.worker), pid: i.mark[0], ...(i.worker && { worker: i.worker }), ...(i.world && { world: i.world }),
       asked: i.mark, ...(i.cause && { task: i.cause.join(':') }),
-      ...(stack.length && { stack, who: stack[0], why: this.#whyAsked(i, stack) }),
+      ...(stack.length && this.#whoAsked(item, i, stack)),
     });
+    if (stack.length && !item.type) this.#untyped.set(item, i);
     this.#doubt(item, i);
+  }
+  #untyped = new WeakMap(); // Requests whose asker came before the kind of thing they ask for
+  #whoAsked(item, i, stack) {
+    const late = afterStyle(item.type, stack, this.scripts[stack[0].script]);
+    if (late) return { ...late, why: [...late.why, ...this.#engine.why(i)] };
+    return { stack, who: stack[0], why: this.#whyAsked(i, stack) };
   }
   #whyAsked(i, stack) {
     return [...stack.map((who, n) => ({ what: n ? 'called from' : 'a script asked for it', who })), ...this.#engine.why(i)];
