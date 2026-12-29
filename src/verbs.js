@@ -223,7 +223,7 @@ export function harness(store, { mask = false, typed = false } = {}) {
     ...workVerbs({ str, int, flag, open, store, typed, sessionOf: id => store.instance(id) }),
     ...traceVerbs(store, { str, int, alone, sessionOf: id => store.instance(id) }),
     ...steps.verbs,
-    ...vmVerbs(store, { str, int, hidden }),
+    ...vmVerbs(store, { str, int, hidden, alone }),
   };
   const secrets = new Secrets();
   // `step(done, total, words)` is told how far a long task is.

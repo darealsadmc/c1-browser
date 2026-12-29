@@ -103,6 +103,14 @@ function makingsOf({ lifted }) {
 const makingText = ({ at, by, during, text }) =>
   `at V8 step ${at}, during opcode ${during.opcode} at ${during.pc}, by ${by.name || 'a function'} in script ${by.script}${text ? `: ${text.slice(0, 500)}` : ''}`; // prettier-ignore
 
+// `91.14`: the bytecode at offset 14 of the function that begins at 91.
+function tagOf(text) {
+  if (text === undefined) return undefined;
+  const [, start, offset] = /^(\d+)\.(\d+)$/.exec(text) ?? [];
+  if (start === undefined) throw new Error('fetch is START.OFFSET, for example 91.14');
+  return { start: Number(start), offset: Number(offset) };
+}
+
 function pageOf(lines, { after = 0, limit = 200 }) {
   const end = after + limit;
   return { shown: lines.slice(after, end), ...(lines.length > end && { more: `after: ${end}` }) };
@@ -135,6 +143,7 @@ const verbs = {
         times: d.count,
         opcodes: d.opcodes.size,
         script: code?.script,
+        fetch: d.fetch && `${d.fetch.start}.${d.fetch.offset}`,
         function: code && fromPage('script', { name: code.name || '(no name)', from: code.start, to: code.end }),
       };
     };
@@ -152,6 +161,7 @@ const verbs = {
       dispatcher: place(dispatch),
       other_dispatchers: dispatch.others.slice(0, 5).map(place),
       threads: vm.threads,
+      ...(vm.notes.length && { note: vm.notes.join('; ') }),
       runs: runs.length,
       steps: steps.length,
       opcodes: score.opcodes,
@@ -236,8 +246,8 @@ const verbs = {
   },
 };
 
-export function vmVerbs(store, { str, int, hidden }) {
-  const open = vmOpener(store, hidden);
+export function vmVerbs(store, { str, int, hidden, alone }) {
+  const open = vmOpener(store, hidden, alone);
   return {
     vm: {
       about:
@@ -245,7 +255,9 @@ export function vmVerbs(store, { str, int, hidden }) {
       args: ['recording', 'show'],
       need: ['recording'],
       props: {
-        recording: str('Path of a trace (.c1rec), or of a script (.js) that is run in the V8 test program first'),
+        recording: str(
+          'SESSION:SCRIPT, such as 12:3, for a script of a recorded session, which runs again offline with every step of V8 written down; or the path of a trace (.c1rec), or of a script (.js) that is run in the V8 test program first',
+        ),
         show: { type: 'string', enum: PARTS, description: 'Default summary' },
         against: str(
           'A second trace or script of the same VM with other input. tests and the verdicts in opcodes need it, summary can then say whether it is a VM, and code tells constants from inputs',
@@ -253,6 +265,9 @@ export function vmVerbs(store, { str, int, hidden }) {
         run: int('Which run of the VM, from 1. Default 1'),
         opcode: int('Only this opcode', 0),
         dispatcher: int('Which dispatcher when there are several, from 1, the most used first. Default 1', 1, 100),
+        fetch: str(
+          'Where the VM reads its program, if the finder is wrong: START.OFFSET, the place in the script where the function begins and the offset of the bytecode in it. summary shows the one that is used',
+        ),
         layer: int(
           '2 for the VM inside the VM, when is_a_vm_itself is true: its code is run and recorded in the V8 test program. Default 1',
           1,
@@ -262,8 +277,8 @@ export function vmVerbs(store, { str, int, hidden }) {
         after: int('Leave out this many rows, to read on', 0),
         limit: int('Maximum rows', 1, 5000),
       },
-      async run({ recording, show = 'summary', against, run = 1, dispatcher, thread, layer = 1, ...o }) {
-        const vm = await open(recording, { dispatcher, thread, layer, run });
+      async run({ recording, show = 'summary', against, run = 1, dispatcher, fetch, thread, layer = 1, ...o }) {
+        const vm = await open(recording, { dispatcher, thread, layer, run, fetch: tagOf(fetch) });
         const other = against === undefined ? null : (await open(against, { layer })).records;
         const tested = other && ['tests', 'opcodes'].includes(show) ? vm.testOn(other) : null;
         // Inside, the code of one run was run once.

@@ -83,6 +83,7 @@ examples
 expect
 explained
 failed_requests
+fetch
 fields
 first
 first_event
@@ -119,9 +120,9 @@ initiator
 instance
 instructions
 invisible_characters
+is
 is_a_vm_itself
 is_it_a_vm
-is
 items
 kept
 last
@@ -250,8 +251,8 @@ stacks
 state
 status
 steps
-still_open
 steps_explained
+still_open
 stops
 store
 stores
