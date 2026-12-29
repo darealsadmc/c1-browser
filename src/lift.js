@@ -125,7 +125,7 @@ const pickerOf = (object) => {
   return null;
 };
 // What picked a text that becomes code out of a list of texts, also when it was put together with others:
-// `eval('(' + T[C[p++]] + ')')`. Null for a text that no number out of memory picked.
+// `eval ('(' + T[C[p++]] + ')')`. Null for a text that no number out of memory picked.
 const pickerOfText = (texts) => {
   const [todo, seen] = [[...texts], new Set()];
   while (todo.length && seen.size < MOST_PIECES) {
