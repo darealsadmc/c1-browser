@@ -10,6 +10,7 @@ import { fromPage } from './untrusted.js';
 import { listingOf } from './vm-verbs.js';
 
 const MOST_SCRIPTS = 3; // Each may need two replays
+const NEAR = 20; // Names of fields that differ from what was sent
 const CHOICES = 20;
 const LONG = 200;
 
@@ -86,6 +87,14 @@ function instructionsOf(vm, steps, limit, names) {
   });
 }
 
+// The same fields with other values: the code is the right one, and the replay gave it something else.
+const nearlySaid = ({ to, fields, equal, other, missing }) => ({
+  went_to: to,
+  fields,
+  same_values: equal,
+  data: fromPage('script', { other_values: other.slice(0, NEAR), missing_fields: missing.slice(0, NEAR) }),
+});
+
 /**
  * Runs the scripts again, one after the other, until one is seen handing out what was sent. `look` gets the records and
  * gives { handed, ... } or { others }, as findSent does.
@@ -99,12 +108,13 @@ export async function searchSender(traces, recording, scripts, look) {
       for (let thread = 1; thread <= threads; thread++) {
         const run = await traces.records(name, { thread });
         ({ threads } = run);
-        const { others = [], ...found } = look(run.records);
+        const { others = [], near, ...found } = look(run.records);
         const notes = [...run.notes, found.ended ?? found.handed?.ended].filter(Boolean);
         if (found.handed) return { name, number, thread, ...found, notes };
         missed.push({
           script: number,
           handed_out_instead: others.slice(0, 5).map((o) => ({ went_to: o.to, times: o.times })),
+          ...(near && { nearly_sent: nearlySaid(near) }),
           ...(notes.length && { notes }),
         });
       }
@@ -162,8 +172,8 @@ export function payloadVerbs({ str, int, open, traces, book }) {
         const opened = open(recording);
         const { item, scripts, choose } = requestOf(opened, { event, script });
         if (choose) return choose;
-        const { part, is } = await sentBy(opened, item);
-        const found = await searchSender(traces, recording, scripts, (records) => findSent(records, is));
+        const { part, is, sent } = await sentBy(opened, item);
+        const found = await searchSender(traces, recording, scripts, (records) => findSent(records, is, { sent }));
         const request = itemLine(opened, item);
         if (!found.handed) {
           return {

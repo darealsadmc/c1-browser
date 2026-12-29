@@ -3,6 +3,7 @@
 import { callsOf } from './counts.js';
 import { PACKING } from './flows.js';
 import { host, reading } from './names.js';
+import { wholeKey } from './whole-values.js';
 
 // Those that tell most about a computer first. What is not here is about the page itself.
 export const SURFACES = [
@@ -48,8 +49,8 @@ async function goalsOf(session, page) {
   return out;
 }
 
-function questionsIn(items, goals) {
-  const same = Map.groupBy(items, (i) => JSON.stringify([reading(i), i.args, i.value]));
+function questionsIn(session, items, goals) {
+  const same = Map.groupBy(items, (i) => `${reading(i)} ${wholeKey(session, i)}`);
   return [...same.values()].map((list) => ({
     api: reading(list[0]),
     name: list[0].name,
@@ -100,7 +101,7 @@ export async function surfacesOf(session, items, page) {
   const groups = Map.groupBy(asked, (i) => i.group);
   const surfaces = SURFACES.filter((name) => groups.has(name)).map((name) => {
     const mine = groups.get(name);
-    const questions = questionsIn(mine, goals);
+    const questions = questionsIn(session, mine, goals);
     return {
       name,
       apis: new Set(mine.map((i) => i.name)).size,

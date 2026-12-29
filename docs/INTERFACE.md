@@ -182,6 +182,7 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   messages: as it is, inside something longer, or as an MD5, SHA, CRC-32 or FNV-1a digest. JSON, form fields, percent signs, base64 and
   gzip are opened first. This compares values, it does not follow them through the code, so it says "the same value". Values that turn
   up everywhere, such as `8` or `true`, only count when the field has the name of what was read. The page's own address never counts.
+  A whole value that is the name of a field, as in `{"Arial": 1}`, is found too. Not looked at in names: parts of a value and digests.
   Arguments, results and memory of WASM calls are searched too (`src/wasm-fields.js`). The recorder keeps 256 bytes of memory at a guessed
   place, so a longer value is matched by "its beginning", which is never more than probable.
 - **Encoded by** (`src/packers.js`). From each field of the request back to the calls that put it together: `JSON.stringify`, `TextEncoder`,

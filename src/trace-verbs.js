@@ -2,7 +2,7 @@
 import { callEvents, callGraph, endsEarly, programsOf, wasmEvents } from './call-trace.js';
 import { leftNote } from './replay.js';
 import { doubts, follow, threadsOf } from './taint.js';
-import { madeNotes, traceRun } from './trace-run.js';
+import { madeNotes, traceRun, unreached } from './trace-run.js';
 import { fromPage } from './untrusted.js';
 
 const LEVELS = ['calls', 'calls+natives', 'program', 'wasm'];
@@ -89,9 +89,6 @@ const program = ({ records }, limit) => ({
 });
 
 // Why there is nothing to tell about a script.
-const missed = (replay) =>
-  `The replay did not run this script${replay?.exact === false ? ': the recording is from an older browser and does not hold every answer, so the page went another way. Record it again' : ''}`;
-
 // What a script handed out, with the readings in each part of it.
 function taint({ records }, { to = '', limit }) {
   const runs = threadsOf(records).map((thread) => ({ thread, ...follow(records, thread) }));
@@ -157,8 +154,8 @@ export function traceVerbs(store, { str, int, flag, alone, sessionOf }) {
         alone(async () => {
           const { instance, source } = sourceOf(id, script);
           const want = { level: 'steps', ...partsFor(source, script, { start, end, everything }) };
-          const { recording, traced, replay, made } = await traceRun(store, instance, want);
-          if (!traced.length) throw new Error(missed(replay));
+          const { recording, traced, late, replay, made } = await traceRun(store, instance, want);
+          if (!traced.length) throw new Error(unreached({ late, replay }));
           return {
             ...taint(recording, { to, limit }),
             ...(endsEarly(recording.records) && {
@@ -195,8 +192,8 @@ export function traceVerbs(store, { str, int, flag, alone, sessionOf }) {
             ...partsFor(source, script, { start: from, end: to, everything }),
             ...(fetch && { fetch: { start, offset } }),
           };
-          const { recording, traced, replay, made } = await traceRun(store, instance, want);
-          if (!traced.length) throw new Error(missed(replay));
+          const { recording, traced, late, replay, made } = await traceRun(store, instance, want);
+          if (!traced.length) throw new Error(unreached({ late, replay }));
           const read = { program, wasm }[level] ?? calls;
           return {
             level,

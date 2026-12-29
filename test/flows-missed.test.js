@@ -33,3 +33,18 @@ test('the digest of a number is known like that of a text', async () => {
   const digest = crypto.createHash('md5').update('1.7647058823529411').digest('hex');
   assert.equal((await follow(1.7647058823529411, JSON.stringify({ ratio: digest }))).holds.length, 1);
 });
+
+test('a value that is the name of a field is found, and an ordinary name is not taken for a value', async () => {
+  const [found] = (await follow('Segoe Script', JSON.stringify({ fonts: { 'Segoe Script': 1 } }))).holds;
+  assert.deepEqual([found.field, found.how, found.sure], ['body fonts.Segoe Script', 'name of a field', true]);
+  const [short] = (await follow('Arial', 'v=1&Arial=1')).holds;
+  assert.deepEqual([short.field, short.sure], ['body Arial', false]);
+  const packed = Buffer.from(JSON.stringify([{ 'Segoe Script': 1 }])).toString('base64');
+  assert.equal((await follow('Segoe Script', packed)).holds[0].field, 'body (base64).0.Segoe Script');
+  assert.equal((await follow('name', JSON.stringify({ name: 1 }))).holds.length, 0);
+  assert.equal((await follow(100, JSON.stringify(Array(200).fill(7)))).holds.length, 0, 'the place in a list');
+});
+
+test('a name that was sent twice is looked for as it was sent', async () => {
+  assert.equal((await follow('Segoe Script', '{"Segoe Script":1,"Segoe Script":2}')).holds.length, 2);
+});

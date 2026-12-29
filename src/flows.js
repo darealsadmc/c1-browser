@@ -12,6 +12,7 @@ export const PACKING = 'Packing';
 const RANDOM = 'Crypto.getRandomValues';
 const SHOWN_FIELDS = 40; // Of one request, with the calls that made them
 const BEGINNING = 'its beginning';
+const NAME = 'name of a field'; // {"Arial": 1}
 const MOST_VALUES = 20000; // Of one page
 const LONGEST_DIGESTED = 1 << 20;
 const SOON = 3000; // Milliseconds between packing and sending.
@@ -80,7 +81,8 @@ class Known {
     if (isBytes && whole.length >= 5 && whole.length <= LONGEST_DIGESTED) this.#undigested.push({ bytes: bytesOf(whole), text: parts[0]?.text });
   }
 
-  async find(fields, before) {
+  // `names` are those of the fields: only a whole value counts there, and never one that turns up everywhere.
+  async find(fields, before, names = []) {
     const out = new Map();
     const hit = (text, field, how) => {
       for (const from of this.#values.get(text) ?? []) {
@@ -106,6 +108,7 @@ class Known {
         if (found) hit(found.text, field, `as ${found.method}`);
       }
     }
+    for (const name of names) if (isTelling(name.text)) hit(name.text, name, NAME);
     return [...out.values()];
   }
   #inMemory(field, hit) {
@@ -147,14 +150,14 @@ export class Flows {
         // Headers are written when a request begins; a message on it can come later.
         const head = item.kind === 'send' ? (await headFieldsOf(item)).map(f => ({ ...f, before: item.at })) : [];
         const fields = await fieldsOf(this.#session, item);
-        await this.#search(item, Object.assign([...fields, ...head], { isCut: fields.isCut }));
+        await this.#search(item, Object.assign([...fields, ...head], { isCut: fields.isCut, names: fields.names }));
       }
     });
     return this.#busy;
   }
   async #search(item, fields) {
     if (item.kind === 'wasm' && !fields.length) return; // Only counted
-    const hits = await this.#knownTo(item.page).find(fields, item.at + (item.took ?? 0));
+    const hits = await this.#knownTo(item.page).find(fields, item.at + (item.took ?? 0), fields.names);
     if (hits.length || item.kind !== 'wasm') this.#hits.set(item.id, hits);
     if (fields.isCut) this.#cut.add(item.id).add(item.page);
   }
