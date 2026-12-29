@@ -235,8 +235,12 @@ export function slice(source, view, { from = 0, to = Infinity } = {}) {
 // What is only in b, only in a, or in both with other numbers. Of the last, the fields that differ.
 export function difference(a, b) {
   const { view } = a;
-  if (view !== b.view || !VIEWS[view].key)
-    throw new Error(`Only two slices of one view can be compared: ${COMPARED.join(', ')}`);
+  if (view !== b.view) throw new Error(`Only two slices of one view can be compared, not ${view} and ${b.view}`);
+  if (!VIEWS[view].key)
+    throw new Error(
+      `${view} is a list in time, and nothing says which row of one slice is which of the other. ` +
+        `These views can be compared: ${COMPARED.join(', ')}`,
+    );
   const before = new Map(a.rows.map((r) => [keyOf(view, r), r]));
   const after = new Map(b.rows.map((r) => [keyOf(view, r), r]));
   const rows = [];

@@ -75,6 +75,7 @@ const FORMS = {
   opcode: /^\d+'\d+$/,
   verdict: /^(untested|passed \d+ cases?|refuted in \d+ steps|not explained)$/,
   recipe: /^[a-z-]{3,20}$/,
+  step: /^\d+(\.\d+)?$/,
   tool: /^[a-z_]{2,20}$/,
 };
 const wordsOf = (text) => new Set(text.split(' '));
@@ -93,7 +94,7 @@ const LISTED = {
   role: wordsOf('position program stack registers variables memory output pointer counter key handlers unknown object'),
   by: wordsOf('script server unknown'),
   is: wordsOf('changed gone added'),
-  part: wordsOf('body address'),
+  part: wordsOf('body address message'),
 };
 // What C1 calls the fields of something a page wrote, beside KEYS.
 const OWN_FIELDS = new Set([...KEYS, 'fn', 'refs', 'checks', 'earlier', 'does']);

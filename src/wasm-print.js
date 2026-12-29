@@ -589,7 +589,9 @@ class Lines extends Printer {
           .join(', ')};`,
         [],
       );
+    const from = this.arms;
     this.arm(lifted.body, 1);
+    this.armsOf.set(f.index, { from, to: this.arms });
     this.line(0, '}', []);
     return this.lines;
   }
@@ -597,6 +599,7 @@ class Lines extends Printer {
     this.lines.push({ depth, text, at: [...new Set(at)].sort((a, b) => a - b) });
   }
   arms = 0;
+  armsOf = new Map(); // Function -> its first arm and the one after its last
   arm(list, depth) {
     if (this.counted) this.line(depth, `tick(${this.arms++});`, []);
     this.list(list, depth);

@@ -121,7 +121,7 @@ export const WITH_BROWSER = {
   ],
   extract: (x) => [
     { recording: x.saved, event: x.login },
-    { recording: x.saved, event: x.sent },
+    ...['code', 'file', 'steps'].map((show) => ({ recording: x.saved, event: x.sent, show })),
   ],
   deobfuscate: (x) => [{ script: `${x.id}:${x.script}` }],
   try_script: (x) => [{ script: `${x.id}:${x.script}`, code: ';' }],

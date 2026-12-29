@@ -1,8 +1,10 @@
 // Known algorithms in decompiled code: the right name, how sure it is, and no name for code that only looks like one.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { compile } from '../bench/compile.js';
 import { programs } from '../bench/programs.js';
+import { tableNamed, valuesOf } from '../src/algorithm-list.js';
 import { algorithmsIn, tablesIn } from '../src/algorithms.js';
 import { decompile } from '../src/decompile.js';
 import { explain } from '../src/explain.js';
@@ -42,6 +44,48 @@ test('a changed copy is not called strong', { skip }, async () => {
   assert.deepEqual(sha1.changed, [[{ expected: '0xca62c1d6', is: '0xca62c1d7' }]]);
 });
 
+test('a copy that turns by other distances is not called strong', { skip }, async () => {
+  const edit = (name, from, to) => {
+    const { code, seen } = programs[name];
+    assert.ok(code.includes(from), from);
+    return algorithmsOf(code.replace(from, to), seen);
+  };
+  const sha1 = await edit('sha1', '(a << 5) | (a >>> 27)', '(a << 6) | (a >>> 26)');
+  assert.deepEqual(sha1.found, ['SHA-1 likely']);
+  assert.deepEqual(sha1.changed, [[{ expected: 'turn by 5', is: 'turn by 6' }]]);
+  assert.deepEqual((await edit('md5', '[7, 12, 17, 22,', '[8, 12, 17, 22,')).found, ['MD5 likely']);
+  assert.deepEqual((await edit('md5', '[7, 12, 17, 22,', '[12, 7, 17, 22,')).found, ['MD5 likely']);
+});
+
+// One block of SHA-256 over sixteen words, as programs write it.
+const right = (x, n) => `((${x} >>> ${n}) | (${x} << ${32 - n}))`;
+const sha256 = (turns = [7, 18, 17, 19, 6, 11, 25, 2, 13, 22]) => {
+  const [t0, t1, t2, t3, e1, e2, e3, a1, a2, a3] = turns;
+  const start = SHA2.map((v, n) => `let ${'abcdefgh'[n]} = ${v};`).join(' ');
+  return `function f(m) { const k = [${valuesOf(tableNamed('SHA-256'))}]; const w = [];
+    for (let i = 0; i < 64; i++) { let x = 0;
+      if (i < 16) { x = m[i]; } else { const p = w[i - 15]; const q = w[i - 2];
+        x = ((${right('p', t0)} ^ ${right('p', t1)} ^ (p >>> 3)) + w[i - 7] +
+          (${right('q', t2)} ^ ${right('q', t3)} ^ (q >>> 10)) + w[i - 16]) | 0; }
+      w[i] = x; }
+    ${start}
+    for (let i = 0; i < 64; i++) {
+      const s = (h + (${right('e', e1)} ^ ${right('e', e2)} ^ ${right('e', e3)}) + ((e & f1) ^ (~e & g)) + k[i] + w[i]) | 0;
+      const t = ((${right('a', a1)} ^ ${right('a', a2)} ^ ${right('a', a3)}) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+      h = g; g = f1; f1 = e; e = (d + s) | 0; d = c; c = b; b = a; a = (s + t) | 0; }
+    return ((a + ${SHA2[0]}) >>> 0) + ':' + ((e + ${SHA2[4]}) >>> 0); }`.replace('let f =', 'let f1 =');
+};
+
+test('SHA-256 is known by its turns as well', { skip }, async () => {
+  const seen = [[[0x61626380, ...new Array(14).fill(0), 24]]];
+  const digest = createHash('sha256').update('abc').digest();
+  const result = new Function(`return (${sha256()})(${JSON.stringify(seen[0][0])})`)();
+  assert.equal(result, `${digest.readUInt32BE(0)}:${digest.readUInt32BE(16)}`);
+  assert.deepEqual((await algorithmsOf(sha256(), seen)).found, ['SHA-256 strong']);
+  const other = await algorithmsOf(sha256([7, 18, 17, 19, 6, 11, 24, 2, 13, 22]), seen);
+  assert.deepEqual(other.found, ['SHA-256 likely']);
+});
+
 test('tables are known by what stands in them', () => {
   const crc = (n) => {
     let c = n;
@@ -74,35 +118,57 @@ const K256 = [0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f1
 const K512 = [0x428a2f98, 0xd728ae22, 0x71374491, 0x23ef65cd, 0xb5c0fbcf, 0xec4d3b2f, 0xe9b5dba5, 0x8189dbbc];
 
 const x = ['var', 'x'];
-// Numbers, and operations such as ['<<', 1] on some value.
+const turned = (n) => ['|', ['<<', x, ['num', n]], ['>>>', x, ['num', 32 - n]]];
+const TURNS = {
+  'SHA-1': [1, 5, 30],
+  MD4: [3, 5, 7, 9, 11, 13, 15, 19],
+  MD5: [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21],
+  'RIPEMD-128': [5, 6, 7, 8, 9, 11, 12, 13, 14, 15],
+  'RIPEMD-160': [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+  'SHA-256': [30, 19, 10, 26, 21, 7, 25, 14, 15, 13],
+  BLAKE2s: [16, 20, 24, 25],
+};
+const turnsOf = (name) => TURNS[name].map((n) => ({ turn: n }));
+// Numbers, operations such as ['<<', 1] on some value, and { turn: 5 } for a word that is turned by five.
+const formulaOf = (p) => {
+  if (p.turn) return turned(p.turn);
+  return Array.isArray(p) ? [p[0], x, typeof p[1] === 'number' ? ['num', p[1]] : p[1]] : ['num', p | 0];
+};
 const block = (parts) => ({
   pc: 0,
   end: {},
-  body: parts.map((p, pc) => ({ pc, to: ['var', `v${pc}`], f: Array.isArray(p) ? [p[0], x, ['num', p[1]]] : ['num', p | 0] })), // prettier-ignore
+  body: parts.map((p, pc) => ({ pc, to: ['var', `v${pc}`], f: formulaOf(p) })),
 });
 const listOf = (numbers) => ({ cells: new Map(numbers.map((v, n) => [`7.${n}`, v])) });
 const look = (functions, initial) => algorithmsIn(functions.map((parts, n) => ({ name: `f${n}`, blocks: [block(parts)] })), initial); // prettier-ignore
 const names = (functions, initial) => look(functions, initial).map((a) => `${a.in ?? 'list'} ${a.name}, ${a.sure}`);
-const TURN = ['<<', 1];
+const SHA1_TURNS = turnsOf('SHA-1');
 
 test('hashes that begin alike are told apart by all their constants', () => {
   const strong = {
-    'SHA-1': [[[...SHA1, TURN]]],
-    'RIPEMD-160': [[RIPEMD160]],
-    'RIPEMD-128': [[[...START, ...ROUNDS, 0x50a28be6, 0x5c4dd124, 0x6d703ef3]]],
-    MD4: [[[...START, ...ROUNDS.slice(0, 2), ['<<', 3], ['<<', 11], ['<<', 19]]]],
-    MD5: [[START], listOf(MD5)],
-    'SHA-256': [[SHA2], listOf(K256)],
+    'SHA-1': [[[...SHA1, ...SHA1_TURNS]]],
+    'RIPEMD-160': [[[...RIPEMD160, ...turnsOf('RIPEMD-160')]]],
+    'RIPEMD-128': [[[...START, ...ROUNDS, 0x50a28be6, 0x5c4dd124, 0x6d703ef3, ...turnsOf('RIPEMD-128')]]],
+    MD4: [[[...START, ...ROUNDS.slice(0, 2), ...turnsOf('MD4')]]],
+    MD5: [[[...START, ...turnsOf('MD5')]], listOf(MD5)],
+    'SHA-256': [[[...SHA2, ['>>>', 3], ['>>>', 10], ...turnsOf('SHA-256')]], listOf(K256)],
     'SHA-512': [[[...SHA2, ...LOWER]], listOf(K512)],
-    'BLAKE2s or BLAKE3': [[[...SHA2, ['>>>', 16], ['>>>', 12], ['>>>', 8], ['>>>', 7]]]],
+    'BLAKE2s or BLAKE3': [[[...SHA2, ...turnsOf('BLAKE2s')]]],
   };
   for (const [name, given] of Object.entries(strong)) assert.deepEqual(names(...given), [`f0 ${name}, strong`]);
   // The numbers of the rounds one by one in the code, in another function, and in a list.
-  assert.deepEqual(names([[...START, ...MD5]]), ['f0 MD5, strong']);
-  assert.deepEqual(names([START, MD5]), ['f0 MD5, strong']);
-  assert.deepEqual(names([[...START, 0xc3d2e1f0, TURN]], listOf([...ROUNDS, 0xca62c1d6])), ['f0 SHA-1, strong']);
+  assert.deepEqual(names([[...START, ...MD5, ...turnsOf('MD5')]]), ['f0 MD5, strong']);
+  assert.deepEqual(names([START, [...MD5, ...turnsOf('MD5')]]), ['f0 MD5, strong']);
+  assert.deepEqual(names([[...START, 0xc3d2e1f0, ...SHA1_TURNS]], listOf([...ROUNDS, 0xca62c1d6])), [
+    'f0 SHA-1, strong',
+  ]);
   // A library with several.
-  assert.deepEqual(names([START, [...SHA1, TURN], RIPEMD160], listOf(MD5)), ['f0 MD5, strong', 'f1 SHA-1, strong', 'f2 RIPEMD-160, strong']); // prettier-ignore
+  const library = [
+    [...START, ...turnsOf('MD5')],
+    [...SHA1, ...SHA1_TURNS],
+    [...RIPEMD160, ...turnsOf('RIPEMD-160')],
+  ];
+  assert.deepEqual(names(library, listOf(MD5)), ['f0 MD5, strong', 'f1 SHA-1, strong', 'f2 RIPEMD-160, strong']); // prettier-ignore
 });
 
 test('what several hashes share names all of them', () => {
@@ -111,17 +177,16 @@ test('what several hashes share names all of them', () => {
   assert.deepEqual(names([[...START, 0xca62c1d6]]), ['f0 SHA-1, likely']);
   assert.deepEqual(names([SHA2]), ['f0 SHA-256 or BLAKE2s or BLAKE3, likely']);
   // SHA-0 has all constants of SHA-1.
-  const [sha0] = look([SHA1]);
-  assert.deepEqual([sha0.name, sha0.sure, sha0.missing], ['SHA-1', 'likely', ['<< 1']]);
+  const [sha0] = look([[...SHA1, { turn: 5 }, { turn: 30 }]]);
+  assert.deepEqual([sha0.name, sha0.sure, sha0.missing], ['SHA-1', 'likely', ['turn by 1']]);
 });
 
 test('one changed constant is named, and nothing with one is strong', () => {
-  const programs = { 'SHA-1': [...SHA1, TURN], 'RIPEMD-160': RIPEMD160, MD5: [...START, ...MD5] };
+  const programs = { 'SHA-1': SHA1, 'RIPEMD-160': RIPEMD160, MD5: [...START, ...MD5] };
   for (const [name, numbers] of Object.entries(programs)) {
     for (const [n, expected] of numbers.entries()) {
-      if (expected === TURN) continue;
       const is = (expected ^ (1 << (n % 32))) >>> 0;
-      const found = look([numbers.with(n, is)]);
+      const found = look([[...numbers.with(n, is), ...turnsOf(name)]]);
       const hex = (v) => `0x${v.toString(16)}`;
       assert.equal(found.length, 1, `${name} ${n}`);
       assert.deepEqual([found[0].name, found[0].sure], [name, 'likely'], hex(expected));
@@ -130,11 +195,48 @@ test('one changed constant is named, and nothing with one is strong', () => {
     }
   }
   // In a list as well.
-  const [md5] = look([START], listOf(MD5.with(40, 0x289b7ec7)));
+  const [md5] = look([[...START, ...turnsOf('MD5')]], listOf(MD5.with(40, 0x289b7ec7)));
   assert.equal(md5.sure, 'likely');
   assert.deepEqual(md5.changed, [{ entry: 40, expected: '0x289b7ec6', is: '0x289b7ec7' }]);
   // Gone, and nothing like it is there: what is left is in both.
   assert.deepEqual(names([SHA1.slice(0, -1)]), ['f0 SHA-1 or RIPEMD-160, likely']);
+});
+
+test('a turn by another distance is named, and nothing with one is strong', () => {
+  const SHA256 = [...SHA2, ['>>>', 3], ['>>>', 10]];
+  const whole = { 'SHA-1': [SHA1], MD5: [START, MD5], 'SHA-256': [SHA256, K256], 'RIPEMD-160': [RIPEMD160] };
+  for (const [name, [numbers, list]] of Object.entries(whole)) {
+    const turns = TURNS[name];
+    for (const [k, expected] of turns.entries()) {
+      const is = [1, 2, 3, 27, 28, 29, 31].find((n) => !turns.includes(n) && n !== expected);
+      const changed = turns.with(k, is).map((turn) => ({ turn }));
+      const [found, ...more] = look([[...numbers, ...changed]], list && listOf(list));
+      assert.deepEqual([found.name, found.sure, more.length], [name, 'likely', 0], `${name} ${expected}`);
+      assert.deepEqual(found.missing, [`turn by ${expected}`]);
+      assert.deepEqual(found.changed, [{ expected: `turn by ${expected}`, is: `turn by ${is}` }]);
+    }
+  }
+  // All of them are there, and one that does not belong: a copy where one step of many is another one.
+  const [more] = look([[...SHA1, ...SHA1_TURNS, { turn: 6 }]]);
+  assert.deepEqual([more.sure, more.changed], ['likely', [{ expected: 'no such turn', is: 'turn by 6' }]]);
+  // Only one half is another one, so it is no turn at all.
+  const [half] = look([[...SHA1, { turn: 1 }, { turn: 30 }, ['<<', 5], ['>>>', 26]]]);
+  assert.deepEqual([half.sure, half.missing], ['likely', ['turn by 5']]);
+  // Bytes in another order are turned by 8 and 24, which is no other hash.
+  assert.deepEqual(names([[...SHA1, ...SHA1_TURNS, { turn: 8 }, { turn: 24 }]]), ['f0 SHA-1, strong']);
+});
+
+test('distances in a list count, in their order', () => {
+  const by = ['var', 's'];
+  const code = [[...START, ...MD5, ['<<', by], ['>>>', ['-', ['num', 32], by]]]];
+  const found = (list) => look(code, listOf(list)).map((a) => [a.name, a.sure, a.missing])[0];
+  const steps = [0, 4, 8, 12].flatMap((n) => [0, 1, 2, 3].flatMap(() => TURNS.MD5.slice(n, n + 4)));
+  assert.deepEqual(found(TURNS.MD5), ['MD5', 'strong', []]);
+  assert.deepEqual(found(steps), ['MD5', 'strong', []]);
+  assert.deepEqual(found(TURNS.MD5.with(0, 5).with(4, 7)), ['MD5', 'likely', ['the order of its turns']]);
+  assert.deepEqual(found(TURNS.MD5.with(0, 8)), ['MD5', 'likely', ['turn by 7']]);
+  // A list without any code that turns by a variable distance says nothing.
+  assert.equal(look([[...START, ...MD5]], listOf(TURNS.MD5))[0].sure, 'likely');
 });
 
 // Found by the verifier with whole programs, checked against known digests. RIPEMD-160 has all five start values of

@@ -99,7 +99,7 @@ const HELP = `c1 - web reverse-engineering harness
                            which readings are in each part of what a script handed to the browser
   try <id:script> [file]   replay with other code in the place of one script, by default the deobfuscated one, and compare
                            what the page sends with the recording
-  extract <recording> [event] [field] [--script N] [--out F]
+  extract <recording> [event] [field] [--show code|file|steps] [--step N] [--message N] [--script N] [--out F]
                            the code that made a request or one field of it, as a small script that ran and gave the same
   replay <id> [--n 2]      rerun offline: the same network answers and, in our browser, the same answers from every API
 
@@ -193,7 +193,7 @@ try {
   }
   if (verb === 'try') await say('try_script', { script: rest[0], code: rest[1] && fs.readFileSync(rest[1], 'utf8') });
   if (verb === 'extract') {
-    const input = { recording: rest[0], event: numbered(rest[1]), field: rest[2], script: numbered(o.script), limit: o.out ? 100000 : numbered(o.limit) };
+    const input = { recording: rest[0], event: numbered(rest[1]), field: rest[2], script: numbered(o.script), message: numbered(o.message), show: o.show ?? (o.out ? 'file' : undefined), step: o.step, limit: o.out ? 100000 : numbered(o.limit) };
     if (o.out) {
       const { code, ...about } = await call('extract', input);
       if (code) fs.writeFileSync(o.out, code.text);

@@ -122,12 +122,10 @@ test('an agent reads a browser that is open, over the protocol', { skip, timeout
   const { instructions } = await ask('initialize', { protocolVersion: '2025-11-25' });
   assert.match(instructions, /recording: "live"/);
   const { tools } = await ask('tools/list');
-  for (const name of ['browser', 'news', 'follow', 'find', 'ask', 'blame']) {
-    assert.ok(
-      tools.some((tool) => tool.name === name),
-      name,
-    );
-  }
+  // Some tools are listed, the others stand behind `more` and `change`.
+  const behind = [...(await call('more')).tools, ...(await call('change')).tools].map(({ tool }) => tool);
+  const reached = new Set([...tools.map(({ name }) => name), ...behind]);
+  for (const name of ['browser', 'news', 'follow', 'find', 'ask', 'blame']) assert.ok(reached.has(name), name);
   assert.equal((await call('browser')).running, false);
 
   const args = [`--user-data-dir=${profile}`, ...QUIET, ...AWAY, `${home}/`];

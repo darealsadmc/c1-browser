@@ -27,7 +27,7 @@ const OURS = {
   check: words('runs same_each_time opens_it there_and_back own_check same_fields'), rests_on: /^/,
   letters: words('hex digits base64 base64url json bytes other'), change: words('same text code new gone'),
   // What the code of a field is worth.
-  checked: /^/, only_for_this_recording: /^/,
+  checked: /^/, only_for_this_recording: /^/, step: /^\d+(\.\d+)?$/,
   // Of WebAssembly modules: bytes, signatures and what an experiment changed.
   block: /^0x[\da-f]{4,}$/, end: /^0x[\da-f]{4,}$/, signature: /^\((([if]\d\d|v128|\w*ref)(, )?)*\) -> [\w (),]+$/, experiment: /^/, was: /^[\da-f]*$/, now: /^[\da-f]*$/, trap: /^[\w ,.:()-]{1,120}$/, paired_because: /^/,
   fetch: /^\d+\.\d+$/, is_it_a_vm: words('vm possible list parser'), reasons: /^[\w ,%.]+$/, looks_like: words('protection readings game calculation unclear'), because: /^[\w ,;%.]+$/,
