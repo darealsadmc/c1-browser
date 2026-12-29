@@ -408,6 +408,30 @@ bit, so its code is right for this recording and for nothing else. A value that 
 `test/extract.test.js` has the proof: SHA-1, MD5, TEA, XTEA, MurmurHash3, FNV and others, plain and inside a VM, give what the original gives
 for inputs that were never recorded, for texts also of other lengths. So do two VMs that others wrote.
 
+### Whether two formulas are the same
+
+`c1 prove <A> <B>`, verb `prove` (`src/equal.js`). The answer names what it rests on, and never says more:
+
+| Verdict | Means |
+| --- | --- |
+| `refuted` | there is an input for which they differ. The simplest one found is in the answer |
+| `proven` | for every input of the named kinds: all of them were tried, or the solver Z3 found that no other can exist |
+| `tested` | no difference in so many cases, and `why` there is no proof |
+| `open` | no difference in so many cases, and the solver had no answer in its time |
+
+Unknown values are 32-bit numbers with a sign unless `--kinds` says something else. Parts that need the page, such as `r[3]`, are unknown
+values too. First come the numbers at which computers change their behaviour, the constants of the formulas and their neighbours, and random
+ones, 5000 cases, the same on every computer.
+
+With `--solver` Z3 is asked. JavaScript calculates with fractions, so `src/formula-smt.js` works out the lowest and highest value of every part
+and gives it as many bits as that needs. Where a result could pass 2 ** 53, be a fraction or be an error, it gives no question to the solver and
+says why. `Math.imul(x, y)` and `(x * y) | 0` are therefore not the same, and the answer shows an input. The test asks the solver about random
+formulas with fixed inputs: it has to know the result of JavaScript as the only one, and wrong results have to be refused.
+
+Z3 is the npm package `z3-solver` 5.5.0 (MIT, 41 MB) and not part of C1. It is loaded only when asked, from `node_modules` or from the folder in
+`C1_Z3`, and only if its files have the known digests. It runs in a process of its own that may read that folder and nothing else, without
+network, and is ended when the time is up.
+
 ## The `vm` command
 
 `c1 vm <trace> [summary|opcodes|listing|code|tests]`, and the verb `vm` for agents, show all of the above (`src/vm-verbs.js`). A trace is a

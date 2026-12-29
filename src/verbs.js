@@ -30,6 +30,7 @@ import { vmVerbs } from './vm-verbs.js';
 import { ALLOWED, askable, Withheld } from './without-contents.js';
 import { wasmVerbs } from './wasm-verbs.js';
 import { extractVerbs } from './extract-verbs.js';
+import { proofVerbs } from './proof-verbs.js';
 import { payloadVerbs } from './payload-verbs.js';
 import { Sessions } from './sessions.js';
 import { fromPage, render } from './untrusted.js';
@@ -253,6 +254,7 @@ export function harness(store, { mask, typed = false, structure = false } = {}) 
     ...payloadVerbs({ str, int, open, traces, book }),
     ...nameVerbs({ str, int, open, traces, book, byModel: typed, checkRefs: notes.checkRefs }),
     ...extractVerbs({ str, int, open, traces }),
+    ...proofVerbs({ str, int, flag }),
     ...deobfuscateVerbs(store, { str, int, hidden, alone, resolve: sessions.resolve }),
     ...wasmVerbs(store, { str, int, resolve: sessions.resolve }),
   };

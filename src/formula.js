@@ -142,11 +142,13 @@ const RANK = {
 const literal = (v) =>
   typeof v === 'string'
     ? JSON.stringify(v)
-    : Object.is(v, -0)
-      ? '-0'
-      : isNumberish(v) && v > 99999
-        ? `0x${v.toString(16)}`
-        : String(v);
+    : typeof v === 'bigint'
+      ? `${v}n`
+      : Object.is(v, -0)
+        ? '-0'
+        : isNumberish(v) && v > 99999
+          ? `0x${v.toString(16)}`
+          : String(v);
 const isNumberish = (v) => Number.isInteger(v);
 export const numberText = literal;
 
@@ -218,6 +220,7 @@ export function text(f, names = {}, outer = 0) {
       );
     case 'call': {
       const [, name, self, ...args] = f;
+      if (/^as(Int|Uint)N$/.test(name)) return `BigInt.${name}(${args.map((a) => t(a)).join(', ')})`;
       const plain = !self || (self[0] === 'num' && self[1] === undefined) || typeof Math[name] === 'function';
       return `${plain ? (typeof Math[name] === 'function' ? 'Math.' : '') : `${t(self, 20)}.`}${name}(${args.map((a) => t(a)).join(', ')})`;
     }

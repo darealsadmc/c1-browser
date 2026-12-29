@@ -121,7 +121,7 @@ const FORMS = {
   error: /^net::ERR_[A-Z_]+$/,
   fetch: /^\d+\.\d+$/,
   opcode: /^\d+'\d+$/,
-  verdict: /^(untested|passed \d+ cases?|refuted in \d+ steps|not explained)$/,
+  verdict: /^(proven|refuted|tested|open|untested|passed \d+ cases?|refuted in \d+ steps|not explained)$/,
   recipe: /^[a-z-]{3,20}$/,
   step: /^\d+(\.\d+)?$/,
   tool: /^[a-z_]{2,20}$/,

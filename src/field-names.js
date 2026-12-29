@@ -93,6 +93,7 @@ dialog
 differences
 different_values
 differs
+differs_for
 dispatcher
 does
 edges
@@ -158,6 +159,7 @@ hidden_text
 hidden_values
 hits
 holds
+holds_for
 host
 hosts
 how
@@ -180,6 +182,7 @@ is_a_vm_itself
 is_it_a_vm
 items
 kept
+kinds
 known_as
 last
 last_event
@@ -274,6 +277,7 @@ position
 possible
 problems
 process
+proven
 ran
 ran_length
 ran_longest_before
@@ -318,6 +322,7 @@ schema
 scope
 script
 scripts
+second
 seconds
 seen
 seen_ms

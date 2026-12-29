@@ -110,6 +110,10 @@ export const WITH_BROWSER = {
     { recording: x.saved, event: x.login },
     ...['code', 'file', 'steps'].map((show) => ({ recording: x.saved, event: x.sent, show })),
   ],
+  prove: () => [
+    { first: 'x | y', second: 'x + y' },
+    { first: 'x & x', second: 'x', kinds: 'x=u8' },
+  ],
   deobfuscate: (x) => [{ script: `${x.id}:${x.script}` }],
   try_script: (x) => [{ script: `${x.id}:${x.script}`, code: ';' }],
   go_to_call: (x) => [{ id: x.id, api: 'Screen.width' }],
