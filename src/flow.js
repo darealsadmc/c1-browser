@@ -1,8 +1,8 @@
 // Fewer statements: what a decompiler does between the instructions of a machine and code that a person reads.
 //
 // A statement is { to: place, f: formula }. `kept` ones do something besides, such as calling into the browser; `fn`
-// runs a function of
-// the VM; `flag` is a variable that says whether the statement threw. Blocks are those of src/structure.js.
+// runs a function of the VM; `flag` is a variable that says whether the statement threw; `wild` ones are not explained
+// and may read and change everything. Blocks are those of src/structure.js.
 import { change, evaluate, parts, pure, same, UNKNOWN, walk } from './formula.js';
 import { CALC } from './shadow.js';
 
@@ -38,11 +38,13 @@ export const fold = (f) =>
 // registers;
 // what the program does with objects never touches those.
 export class Places {
-  constructor(own = new Set()) {
+  // `shared`: variables of the interpreter that other runs of it use as well.
+  constructor(own = new Set(), shared = new Set()) {
     this.own = own;
+    this.shared = shared;
   }
   isOwn(p) {
-    return p[0] !== 'cell' || this.own.has(str(p[1]));
+    return p[0] === 'cell' ? this.own.has(str(p[1])) : !this.shared.has(p[1]);
   }
   mayBe(a, b) {
     if (a[0] !== b[0]) return false;
@@ -135,17 +137,34 @@ const count = (f, p) => [...walk(f)].filter((g) => same(g, p)).length;
 const countEnd = (end, p) =>
   end.test ? count(end.test, p) + countEnd(end.yes, p) + countEnd(end.no, p) : end.returns ? count(end.returns, p) : 0;
 const isHelper = (f) => f[0] === 'var' && /^t\d+$/.test(f[1]);
-const isTiny = (f) => f[0] === 'num' || isHelper(f);
+const isTiny = (f) => f[0] === 'num' || f[0] === 'guest' || isHelper(f);
+
+// Every place that any statement names. One that is not explained may use and change all of them.
+function placesIn(functions) {
+  const all = new Map();
+  const see = (f) => inputsOf(f).forEach((g) => all.set(str(g), g));
+  const ending = (end) => {
+    if (end.test) [see(end.test), ending(end.yes), ending(end.no)];
+    if (end.returns) see(end.returns);
+  };
+  for (const b of [...functions.values()].flat()) {
+    for (const s of b.body) [see(s.f), see(s.to)];
+    ending(b.end);
+  }
+  return all;
+}
 
 // What each function reads and writes, with everything it runs.
 function summaries(functions) {
   const all = new Map();
+  const everything = placesIn(functions);
   for (const [id, blocks] of functions) {
     const s = { reads: new Map(), writes: new Map(), runs: new Set() };
     const read = (f) => inputsOf(f).forEach((g) => s.reads.set(str(g), g));
     for (const b of blocks) {
       for (const o of b.body) {
         if (o.fn !== undefined) s.runs.add(o.fn);
+        if (o.wild) for (const [k, g] of everything) [s.reads.set(k, g), s.writes.set(k, g)];
         read(o.f);
         if (o.to[0] === 'cell') [o.to[1], o.to[2]].forEach(read);
         s.writes.set(str(o.to), o.to);
@@ -179,17 +198,34 @@ function liveness(functions, entry) {
   const needs = new Map([...functions.keys()].map((id) => [id, new Map()])); // What it finds has to be right
   const leaves = new Map([...functions.keys()].map((id) => [id, new Map()])); // What is read after it ended
   const all = new Map();
+  const everything = placesIn(functions);
   const total = () => [...needs.values(), ...leaves.values()].reduce((sum, m) => sum + m.size, 0);
   for (let before = -1; before !== total();) {
     before = total();
     for (const [id, blocks] of functions) {
-      all.set(id, livenessOf(blocks, needs, leaves, leaves.get(id)));
+      all.set(id, livenessOf(blocks, { needs, leaves, atEnd: leaves.get(id), everything }));
       for (const [k, g] of all.get(id).live.get(id === 'main' ? entry : id)) needs.get(id).set(k, g);
     }
   }
-  return { all, needs };
+  return { all, needs, leaves, everything };
 }
-function livenessOf(blocks, needs, leaves, atEnd) {
+// What each function of the VM finds in registers and memory, and what it leaves there that is read afterwards. They
+// share both with whoever calls them, so these are their parameters and results: Map id -> { takes, gives }.
+export function interfaces(functions, entry) {
+  const { needs, leaves, everything } = liveness(functions, entry);
+  const about = summaries(functions);
+  const out = new Map();
+  for (const [id, blocks] of functions) {
+    if (id === 'main') continue;
+    const { live } = livenessOf(blocks, { needs, leaves, atEnd: new Map(), everything });
+    const gives = [...leaves.get(id)].filter(([k]) => about.get(id).writes.has(k));
+    // What only has to survive the call is no parameter.
+    const takes = [...live.get(id)].filter(([k]) => about.get(id).reads.has(k));
+    out.set(id, { takes: takes.map(([, g]) => g), gives: gives.map(([, g]) => g) });
+  }
+  return out;
+}
+function livenessOf(blocks, { needs, leaves, atEnd, everything }) {
   const live = new Map(blocks.map((b) => [b.id, new Map()]));
   const reading = (f, out) => inputsOf(f).forEach((g) => out.set(str(g), g));
   const after = (end) => {
@@ -212,6 +248,7 @@ function livenessOf(blocks, needs, leaves, atEnd) {
     }
     if (isFixed(s.to)) out.delete(str(s.to));
     if (s.flag) out.delete(str(s.flag));
+    if (s.wild) for (const [k, g] of everything) out.set(k, g);
     reading(s.f, out);
     if (s.to[0] === 'cell') [s.to[1], s.to[2]].forEach((f) => reading(f, out));
   };
@@ -234,6 +271,7 @@ function livenessOf(blocks, needs, leaves, atEnd) {
 // which
 // places main finds when it starts.
 export function shorten(functions, places, entry) {
+  dropUseless(functions, places);
   for (let round = 0; round < 300; round++) {
     const about = summaries(functions);
     const { all, needs } = liveness(functions, entry);
@@ -247,6 +285,59 @@ export function shorten(functions, places, entry) {
   return liveness(functions, entry).needs.get('main');
 }
 
+// Drops what is only calculated for itself, such as a counter that nothing asks: junk code looks like that.
+function dropUseless(functions, places) {
+  const blocks = [...functions.values()].flat();
+  const statements = blocks.flatMap((b) => b.body);
+  if (statements.some((s) => s.wild)) return;
+  const canGo = (s) => !s.kept && !s.flag && s.fn === undefined && isFixed(s.to) && places.isOwn(s.to);
+  const wanted = new Map();
+  const want = (f) => inputsOf(f).forEach((g) => wanted.set(str(g), g));
+  const ending = (end) => {
+    if (end.test) [want(end.test), ending(end.yes), ending(end.no)];
+    if (end.returns) want(end.returns);
+  };
+  for (const b of blocks) ending(b.end);
+  let left = statements;
+  for (let before = -1; before !== left.length;) {
+    before = left.length;
+    left = left.filter((s) => {
+      if (canGo(s) && ![...wanted.values()].some((g) => places.mayBe(g, s.to))) return true;
+      want(s.f);
+      if (s.to[0] === 'cell') s.to.slice(1).forEach(want);
+      return false;
+    });
+  }
+  const useless = new Set(left);
+  if (useless.size) for (const b of blocks) b.body = b.body.filter((s) => !useless.has(s));
+}
+// `if (a) x = b; else x = c;` is one statement, whatever instructions it was made of. Gives whether it found any.
+export function gatherChoices(blocks, entry) {
+  const all = new Map(blocks.map((b) => [b.id, b]));
+  const into = new Map([[entry, 1]]);
+  for (const e of blocks.flatMap((b) => endsOf(b.end)))
+    if (e.go !== undefined) into.set(e.go, (into.get(e.go) ?? 0) + 1);
+  // What a side does besides going on: one value for one place.
+  const sideOf = (end) => {
+    const b = into.get(end.go) === 1 && end.go !== entry ? all.get(end.go) : null;
+    const [s, ...more] = b?.body ?? [];
+    const isPlain = s && !more.length && !s.kept && !s.flag && s.fn === undefined && s.to[0] === 'var';
+    const isRegister = s && !more.length && !s.kept && !s.flag && s.fn === undefined && isFixed(s.to);
+    return (isPlain || isRegister) && b.end.go !== undefined && b.end.go !== b.id ? { ...s, goes: b.end.go } : null;
+  };
+  let changed = false;
+  for (const b of blocks) {
+    const { test, yes, no } = b.end;
+    if (!test || yes.go === undefined || no.go === undefined || yes.go === no.go) continue;
+    const [a, c] = [sideOf(yes), sideOf(no)];
+    if (!a || !c || a.goes !== c.goes || !same(a.to, c.to) || size(a.f) + size(c.f) > 40) continue;
+    const f = same(c.f, test) ? ['&&', test, a.f] : same(a.f, test) ? ['||', test, c.f] : ['?', test, a.f, c.f];
+    b.body.push({ to: a.to, f, pc: a.pc });
+    b.end = { go: a.goes };
+    changed = true;
+  }
+  return changed;
+}
 function shortenBlock(b, after, about, places) {
   const live = after(b.end);
   const wanted = (set, p) => [...set.values()].some((q) => places.mayBe(q, p));
@@ -269,7 +360,12 @@ function shortenBlock(b, after, about, places) {
     const fits = seen.uses.length > 0 && seen.uses.every((u) => u.clear) && size(s.f) < 60;
     // A call has to stay where it is, so it can only move into the very next statement.
     const next =
-      s.kept && here && seen.uses[0]?.k === n + 1 && s.fn === undefined && canHold(b.body[n + 1], s.to, places);
+      s.kept &&
+      !s.wild &&
+      here &&
+      seen.uses[0]?.k === n + 1 &&
+      s.fn === undefined &&
+      canHold(b.body[n + 1], s.to, places, s.f[0] === 'fresh');
     if (fits && (next || (!s.kept && (isTiny(s.f) || here)))) {
       for (const { k } of seen.uses) {
         const o = b.body[k];
@@ -284,7 +380,7 @@ function shortenBlock(b, after, about, places) {
       changed = true;
       continue;
     }
-    if (seen.ended || !seen.clear || total || s.kept || !inEnd) continue;
+    if (seen.ended || !seen.clear || total || !inEnd || (s.kept && !canReturn(b, n, places))) continue;
     if (b.end.test && inEnd === count(b.end.test, s.to) && (inEnd === 1 || isTiny(s.f))) {
       const still = [b.end.yes, b.end.no].some((e) => wanted(after(e), s.to));
       if (still && !isTiny(s.f)) continue;
@@ -299,12 +395,23 @@ function shortenBlock(b, after, about, places) {
   }
   return changed;
 }
+// Whether the call of the last statement can stand in what the block returns: nothing there may be looked up before it
+// that it could change.
+function canReturn({ body, end }, n, places) {
+  const s = body[n];
+  if (n < body.length - 1 || s.wild || s.fn !== undefined || !end.returns || !/^(call|invoke)$/.test(s.f[0]))
+    return false;
+  return [...walk(end.returns)].every((g) => !/^(call|invoke)$/.test(g[0]) && (g[0] !== 'cell' || places.isOwn(g)));
+}
 // Whether a call can move into the next statement: nothing there may be done or looked up before it that it could
 // change.
-function canHold(o, place, places) {
+function canHold(o, place, places, isNew) {
+  // `{}.x = 1` is no JavaScript, and the object would be lost.
+  if (isNew && count(o.to, place)) return false;
   if (!o.kept) return true;
   if (o.fn !== undefined || o.flag || !/^(call|invoke)$/.test(o.f[0])) return false;
-  const inner = parts(o.f).flatMap((f) => [...walk(f)]);
+  const isStandard = (f) => f[0] === 'cell' && f[1][0] === 'global'; // Math.imul is always the same
+  const inner = parts(o.f).flatMap((f) => [...walk(f)]).filter((f) => !isStandard(f)); // prettier-ignore
   return !inner.some(
     (g) => /^(call|invoke)$/.test(g[0]) || (inputsOf(g).some((x) => !places.isOwn(x)) && !same(g, place)),
   );
@@ -322,11 +429,11 @@ function usesOf(b, n, about, places) {
     const times = count(o.f, s.to) + (o.to[0] === 'cell' ? count(o.to[1], s.to) + count(o.to[2], s.to) : 0);
     const run = o.fn !== undefined ? about.get(o.fn) : null;
     if (run && [...run.reads.values()].some((g) => places.mayBe(g, s.to))) out.hidden = true;
-    if (!times && places.reads(o, s.to)) out.hidden = true;
+    if (o.wild || (!times && places.reads(o, s.to))) out.hidden = true;
     if (times) out.uses.push({ k, times, clear: out.clear });
     const writes = [o.to, ...(o.flag ? [o.flag] : []), ...(run?.writes.values() ?? [])];
     if (writes.some((w) => inputs.some((g) => places.mayBe(w, g)))) out.clear = false;
-    if (o.kept && shared) out.clear = false;
+    if (o.wild || (o.kept && shared)) out.clear = false;
     if (same(o.to, s.to)) out.ended = true;
     else if (writes.some((w) => places.mayBe(w, s.to))) out.clear = false;
   }

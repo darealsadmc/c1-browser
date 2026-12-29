@@ -425,23 +425,4 @@ export class Session {
     // Answers from a page's own memory never reach the network, so their askers wait for nothing.
     if (this.#askers.size > 2000) this.#askers.delete(this.#askers.keys().next().value);
   }
-
-  // The code around one caller: the function it is in when that is known, and the exact place.
-  code({ script, line, column, range }) {
-    const s = this.scripts[script];
-    if (!s) return { error: 'This script was not recorded: it was loaded before the recording began.' };
-    if (typeof s.source !== 'string') return { error: 'This is WebAssembly; it has no text.' };
-    let at = 0;
-    for (let n = line - (s.line ?? 0); n > 1; n--) {
-      const next = s.source.indexOf('\n', at);
-      if (next < 0) break;
-      at = next + 1;
-    }
-    const place = Math.min(s.source.length, at + Math.max(0, column - 1));
-    const around = 1500;
-    const [from, to] = range ?? [Math.max(0, place - around), Math.min(s.source.length, place + around)];
-    const start = Math.max(from, place - 20000);
-    const end = Math.min(to, place + 20000);
-    return { url: s.url, kind: s.kind, exact: !!range, whole: start === from && end === to, before: s.source.slice(Math.max(0, start - 200), start), text: s.source.slice(start, end), after: s.source.slice(end, end + 200), at: place - start };
-  }
 }

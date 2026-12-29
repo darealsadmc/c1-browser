@@ -40,6 +40,9 @@ export function follow(records, thread = threadsOf(records)[0]) {
   return { handed: taint.handed, steps: taint.shadow.steps, odd: taint.shadow.odd };
 }
 
+// A literal, or `new` of a class of the browser: src/shadow.js shows them as calls.
+const isNew = ({ op, name }) => op === 'call' && (name === 'fresh' || name === 'new');
+
 class Taint {
   handed = [];
   #fields = new Map(); // Object -> key -> node, as the script wrote them
@@ -60,8 +63,8 @@ class Taint {
 
   // Takes what such a bytecode is given, and what it gave when the function goes on.
   #at(frame, { name, operands }) {
-    const { given } = frame;
-    frame.given = null;
+    const { opaque: given } = frame;
+    frame.opaque = null;
     if (given) {
       const { acc } = frame;
       if (acc.v instanceof Ref) this.#touched.set(acc.v.id, given);
@@ -74,8 +77,8 @@ class Taint {
     const row =
       kind && Number.isInteger(count) ? Array.from({ length: count }, (_, k) => held(kind + (Number(n) + k))) : [];
     const args = [...row, held(first), name === 'ToString' || name === 'ToObject' ? frame.acc : null].filter(Boolean);
-    frame.given = { op: 'made', name, args, v: OTHER };
-    this.sources(frame.given); // Now, as with a call
+    frame.opaque = { op: 'made', name, args, v: OTHER };
+    this.sources(frame.opaque); // Now, as with a call
     const made = held(first)?.v;
     if (/^Construct/.test(name) && made instanceof Ref && made.what === 'native' && !PLAIN.has(made.about))
       row.forEach((arg, k) => arg && this.#hand(`new ${made.about}`, arg, k));
@@ -100,6 +103,8 @@ class Taint {
     if (interfaceOf(v)) this.#hand(`${v.about}.${String(key.v)} =`, node, 0);
   }
   #call(node) {
+    // A new object holds nothing yet. What a constructor was given is seen at its bytecode, see #at.
+    if (isNew(node)) return;
     // Now, because an object that was given can hold something else later.
     if (node.args.some(({ v }) => v instanceof Ref)) {
       this.sources(node);
@@ -197,8 +202,9 @@ class Taint {
     }
     // Better a source without a proper name than one that nobody hears of.
     if (node.op === 'given' && !this.#by.has(node)) return node.v === undefined ? null : `unknown: ${node.what}`;
-    if (node.op !== 'call' || this.#passes(node)) return null;
+    if (node.op !== 'call' || node.name === 'fresh' || this.#passes(node)) return null;
     const { v } = node.callee;
+    if (isNew(node)) return `unknown: new ${v.about}`;
     return v instanceof Ref && v.what === 'native' ? this.#title(node) : null;
   }
   #inputs(node) {
@@ -214,6 +220,7 @@ class Taint {
       return [...value([from]), ...(typeof object.v === 'string' ? value([object]) : []), [key, 'choice']];
     }
     if (node.op === 'given') return value([this.#by.get(node)]);
+    if (isNew(node)) return [];
     if (node.op === 'call' || node.op === 'made')
       return value([...node.args, ...node.args.flatMap((a) => this.#inside(a))]);
     return value(node.args);

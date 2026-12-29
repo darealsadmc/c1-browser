@@ -1,6 +1,6 @@
 // The files of chrome://c1.
 //   node scripts/interface.js copy <folder>          puts them beside a browser, in <folder>\c1-interface
-//   node scripts/interface.js serve <recording>      shows them with a recording in any browser, to work on their look
+//   node scripts/interface.js serve <recording> …    shows them with a recording in any browser, to work on their look
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -32,8 +32,13 @@ export function copyInterface(folder) {
 }
 
 const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml' };
-export function serveInterface(recording) {
+// Under the name a recording would have in the folder of kept ones.
+const nameOf = file => fs.statSync(file).mtime.toISOString().replace(/[-:Z]/g, '').replace(/[T.]/g, '-');
+
+// The recording is shown as the live session; it and the others are also listed as kept ones.
+export function serveInterface(recording, others = []) {
   const files = interfaceFiles();
+  const kept = new Map([recording, ...others].map(file => [nameOf(file), file]));
   let rules = '{}';
   let agents = { level: 'read', sites: [], hidden: [] };
   let claude;
@@ -47,6 +52,13 @@ export function serveInterface(recording) {
     } else if (name.startsWith('data/')) {
       const start = Number(name.split('/')[2]);
       fs.createReadStream(recording, { start, end: start + (4 << 20) - 1 }).pipe(r);
+    } else if (name === 'kept') {
+      const list = [...kept].map(([began, file]) => ({ name: began, parts: [{ number: 1, size: fs.statSync(file).size }] }));
+      r.end(JSON.stringify(list));
+    } else if (name.startsWith('kept/')) {
+      const [, began, , offset] = name.split('/');
+      const start = Number(offset);
+      fs.createReadStream(kept.get(began), { start, end: start + (4 << 20) - 1 }).pipe(r);
     } else if (files.has(name)) {
       r.setHeader('content-type', TYPES[path.extname(name)]);
       // Brave's fonts are built into the browser. Elsewhere the page would wait for a host that does not exist.
@@ -58,8 +70,8 @@ export function serveInterface(recording) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const [, , what, where] = process.argv;
+  const [, , what, where, ...others] = process.argv;
   if (what === 'copy' && where) console.log(`${copyInterface(where)} files -> ${where}`);
-  else if (what === 'serve' && where) console.log((await serveInterface(where)).url);
-  else throw new Error('usage: interface.js copy <folder> | serve <recording>');
+  else if (what === 'serve' && where) console.log((await serveInterface(where, others)).url);
+  else throw new Error('usage: interface.js copy <folder> | serve <recording> [others]');
 }

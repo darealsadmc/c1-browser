@@ -1,0 +1,22 @@
+// Names that a script finds in every page and that no script made.
+
+// Of the language itself: they say nothing about the browser.
+export const LANGUAGE = new Set(
+  `Array ArrayBuffer BigInt BigInt64Array BigUint64Array Boolean DataView Date Error EvalError Float32Array Float64Array
+  Function Int16Array Int32Array Int8Array JSON Map Math Number Object Promise Proxy RangeError ReferenceError Reflect
+  RegExp Set String Symbol SyntaxError TypeError URIError Uint16Array Uint32Array Uint8Array Uint8ClampedArray WeakMap
+  WeakRef WeakSet parseInt parseFloat isNaN isFinite escape unescape encodeURI encodeURIComponent decodeURI
+  decodeURIComponent`.split(/\s+/),
+);
+// Of the browser.
+export const BROWSER = new Set(
+  `window self top parent frames document navigator location screen history localStorage sessionStorage indexedDB caches
+  performance crypto visualViewport speechSynthesis chrome fetch atob btoa matchMedia getComputedStyle postMessage
+  requestAnimationFrame addEventListener setTimeout setInterval queueMicrotask Intl WebAssembly XMLHttpRequest WebSocket
+  Worker SharedWorker Blob URL URLSearchParams Headers Request Response FormData FileReader TextEncoder TextDecoder
+  AudioContext OfflineAudioContext webkitAudioContext OffscreenCanvas Image Audio Path2D RTCPeerConnection Notification
+  MutationObserver IntersectionObserver ResizeObserver PerformanceObserver MediaSource MediaRecorder EventSource`.split(
+    /\s+/,
+  ),
+);
+export const isStandard = (name) => LANGUAGE.has(name) || BROWSER.has(name);

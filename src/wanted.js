@@ -1,25 +1,50 @@
 // The text somebody looks for, and where it is in what a recording holds.
 import { digests, looksLikeDigest } from './digests.js';
+import { Buffer } from './platform.js';
 
 const AROUND = 40;
 const MOST_COUNTED = 1000; // In one text. Beyond that it only says "at least".
 const escaped = (text) => text.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
-// In bytes that are no text, words are kept as UTF-8 or as UTF-16.
-const inBytes = (text, encoding) => escaped(Buffer.from(text, encoding).toString('latin1'));
+// In bytes that are no text, words are kept as UTF-8 or as UTF-16. Here every byte is one character.
+const utf8 = (text) => Buffer.from(text).toString('latin1');
+const utf16 = (text) =>
+  Array.from({ length: text.length }, (_, i) => text.charCodeAt(i))
+    .map((c) => String.fromCharCode(c & 255, c >> 8))
+    .join('');
+const hexOf = (text) => Array.from(text, (c) => c.charCodeAt(0).toString(16).padStart(2, '0')).join(' ');
+
+function bytesOf(hex) {
+  const pairs = hex.replaceAll(/\s|0x|,/gi, '');
+  if (!pairs || pairs.length % 2 || /[^\da-f]/i.test(pairs)) throw new Error('Bytes are pairs of hex digits');
+  return String.fromCharCode(...pairs.match(/../g).map((pair) => parseInt(pair, 16)));
+}
+function patternOf(source, flags) {
+  try {
+    return new RegExp(source, flags);
+  } catch (e) {
+    throw new Error(`Not a pattern: ${e.message}`, { cause: e });
+  }
+}
 
 // `exact` also tells upper and lower case apart. A number is only found as a whole number: 192 is not in 1920.
+// `as` says what the text is: "text", a "pattern" (regular expression), or "bytes" in hex.
 export class Wanted {
   #text;
   #bytes;
-  #digests;
-  constructor(text, exact = false) {
+  #digests = new Map();
+  constructor(text, exact = false, as = 'text') {
     this.text = text;
+    this.as = as;
     const flags = exact ? 'g' : 'gi';
+    if (as === 'pattern') this.#text = this.#bytes = patternOf(text, flags);
+    else if (as === 'bytes') this.#text = this.#bytes = new RegExp(escaped(bytesOf(text)), 'g');
+    if (as !== 'text') return;
     const isNumber = /^\d+$/.test(text);
     this.#text = new RegExp(isNumber ? `(?<!\\d)${text}(?!\\d)` : escaped(text), flags);
-    this.#bytes = new RegExp(`${inBytes(text, 'utf8')}|${inBytes(text, 'utf16le')}`, flags);
+    this.#bytes = new RegExp(`${escaped(utf8(text))}|${escaped(utf16(text))}`, flags);
   }
   async prepare() {
+    if (this.as !== 'text') return this;
     this.#digests = new Map(
       (await digests(new TextEncoder().encode(this.text))).map(([name, digest]) => [digest, name]),
     );
@@ -32,14 +57,22 @@ export class Wanted {
   }
   // The same for bytes, where places count bytes.
   placesInBytes(bytes, most = 1) {
-    return this.#look(this.#bytes, bytes.toString('latin1'), most);
+    return this.#look(this.#bytes, Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length).toString('latin1'), most);
   }
   #look(pattern, text, most) {
     const places = [];
     let count = 0;
     pattern.lastIndex = 0;
-    for (let m; count < MOST_COUNTED && (m = pattern.exec(text)); count++) {
-      if (places.length < most) places.push({ offset: m.index, near: around(text, m.index, m[0].length) });
+    for (let m; count < MOST_COUNTED && (m = pattern.exec(text));) {
+      const [{ length }] = m;
+      if (!length) {
+        pattern.lastIndex++; // A pattern can fit nothing at all
+        continue;
+      }
+      count++;
+      if (places.length >= most) continue;
+      const near = around(text, m.index, length);
+      places.push({ offset: m.index, length, near: this.as === 'bytes' ? hexOf(near) : near });
     }
     return { count, places, ...(count === MOST_COUNTED && { more: true }) };
   }
@@ -48,7 +81,7 @@ export class Wanted {
   inValue(text) {
     const [place] = this.placesIn(text).places;
     if (place) {
-      const whole = text.length === this.text.length;
+      const whole = text.length === place.length;
       return { how: whole ? 'as it is' : 'inside a longer text', whole, near: place.near };
     }
     const method = looksLikeDigest(text) && this.#digests.get(text.toLowerCase());

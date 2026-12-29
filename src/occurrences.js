@@ -1,10 +1,11 @@
 // Every place of a recording that holds a text: code, readings, requests, messages, cookies and WASM calls.
+import { Buffer } from './platform.js';
 import { fieldsOf } from './sent.js';
 import { textOf } from './unwrap.js';
 
 export const GROUPS = ['code', 'readings', 'requests', 'messages', 'cookies', 'wasm_calls'];
 const GROUP_OF = { take: 'readings', send: 'requests', message: 'messages', store: 'cookies', wasm: 'wasm_calls' };
-const PLACES = 3; // Shown of each script
+const PLACES = 3; // Told of each script, if nobody asks for more
 
 const isBytes = (value) => Buffer.isBuffer(value) || value instanceof Uint8Array;
 
@@ -12,7 +13,7 @@ const isBytes = (value) => Buffer.isBuffer(value) || value instanceof Uint8Array
 function inAny(wanted, value) {
   if (value === undefined || value === null) return undefined;
   if (!isBytes(value)) return wanted.inValue(String(value));
-  const text = textOf(value);
+  const text = wanted.as === 'bytes' ? undefined : textOf(value);
   if (text !== undefined) return wanted.inValue(text);
   const [place] = wanted.placesInBytes(value).places;
   return place && { how: 'inside bytes', whole: false, near: place.near };
@@ -85,10 +86,10 @@ async function inItem(wanted, item, session) {
 }
 
 // The same text runs in many frames, and is only looked through once.
-function* inScripts(wanted, scripts, allowed) {
+function* inScripts(wanted, scripts, places) {
   const seen = new Map();
   for (const script of scripts) {
-    if (!allowed(script) || !script.source) continue;
+    if (!script.source) continue;
     const { source } = script;
     const key = typeof source === 'string' ? source : source.toString('latin1');
     const known = seen.get(key);
@@ -97,18 +98,29 @@ function* inScripts(wanted, scripts, allowed) {
       continue;
     }
     const isText = typeof source === 'string';
-    const hit = isText ? wanted.placesIn(source, PLACES) : wanted.placesInBytes(source, PLACES);
+    const hit = isText ? wanted.placesIn(source, places) : wanted.placesInBytes(source, places);
     const one = { group: 'code', at: script.at, script, copies: 0, ...hit };
     seen.set(key, one);
-    if (hit.count) yield one;
+    yield one;
   }
 }
 
-// `page` and `groups` leave out the rest. Requests the browser made for itself never count.
-export async function occurrences(session, wanted, { page, groups = GROUPS } = {}) {
+// `page` and `groups` leave out the rest, and `items` and `scripts` can be a choice somebody made. Requests the browser
+// made for itself never count. `pause` is called again and again with the part that is done, and may take its time.
+export async function occurrences(session, wanted, options = {}) {
+  const { page, groups = GROUPS, items = session.items, scripts = session.scripts, places = PLACES, pause } = options;
   const allowed = (x) => page === undefined || x.page === page;
-  const out = groups.includes('code') ? [...inScripts(wanted, session.scripts, allowed)] : [];
-  for (const item of session.items) {
+  const out = [];
+  const code = groups.includes('code') ? scripts.filter(allowed) : [];
+  const all = code.length + items.length;
+  let done = 0;
+  for (const one of inScripts(wanted, code, places)) {
+    if (one.count) out.push(one);
+    await pause?.(++done / all);
+  }
+  done = code.length;
+  for (const item of items) {
+    await pause?.(++done / all);
     const group = GROUP_OF[item.kind];
     if (!group || !groups.includes(group) || item.own || !allowed(item)) continue;
     const hits = await inItem(wanted, item, session);

@@ -10,7 +10,7 @@ const placeOf = (item) => item.asked ?? item.mark;
 const threadOf = (item) => placeOf(item)?.slice(0, 2).join(':') ?? '';
 const spotOf = (who) => `${who.script ?? who.url}:${who.line}:${who.column}`;
 // Two frames are of the same function when its text is the same. Without that, its name and script have to do.
-export const functionKey = (who) => `${who.script ?? who.url}:${who.range ? who.range[0] : (who.fn ?? '')}`;
+export const functionKey = (who) => `${who.script ?? who.url}:${who.range ? who.range.join('-') : (who.fn ?? '')}`;
 const wasScript = (who, script) => (typeof script === 'number' ? who.script === script : who.url === script);
 
 const KINDS = new Set(['take', 'send', 'store', 'message', 'wasm']);

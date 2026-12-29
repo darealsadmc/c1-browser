@@ -83,7 +83,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] Pages survive recording | M2 | 2 | C++ | WASM compiled in the background ended the page, found on a Turnstile page that then hung for 48 seconds; such cases are now tests
 - [x] Crash notice | M2 | 2 | C++, JavaScript | When a page process dies, C1 says so with the last thing the site did and how the process ended. Before, a crash looked like a page that stopped by itself
 - [ ] Same page in plain Brave | M2 | 2 | JavaScript | One command opens a page in unmodified Brave and in C1 and says what differs, to answer "is it the site or is it us?"
-- [~] Build for daily use | M2 | 2 | C++ | Without Chromium's debug checks and with its speed tuning. The full build is running
+- [~] Build for daily use | M2 | 2 | C++ | Without Chromium's debug checks and with its speed tuning. Runs beside the work on features; about 8,500 of 50,000 files were compiled when it was taken up again
 - [x] Why C1 feels slower than Brave | M2 | 1 | JavaScript | Measured: our unmodified developer build is as slow as C1, up to 30 times slower than the released Brave at building pages. The build type is the cause, not the recording, which only shows in message storms
 - [x] Test windows out of sight | M2 | 1 | JavaScript | Browsers opened by tests stay off the screen, and a browser opened for a person starts on the ordinary start page instead of about:blank
 - [ ] Cheaper messages and WASM calls | M5 | 3 | C++ | The two places where recording costs most
@@ -120,10 +120,12 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [~] Cause chain | M2 | 6 | C++, TypeScript | Works live through timers, events, messages and workers; promises, cookies and async replies still show as gaps until Blink records them
 - [~] Code map with coverage | M4 | 4 | C++, Rust | The hook reports how much of each function ran and which never did; no VM bytecode or screen yet
 - [ ] Forced paths | M4 | 6 | C++ | Takes the branch that never ran, in replay only; results are marked forced and never count as evidence
-- [ ] Search across code and execution | M4 | 4 | Rust, TypeScript | Every place that touched a value, or every function that read an API
-- [ ] Ask the recording | M3 | 4 | Rust, JavaScript | Questions such as what first wrote this byte, or which code read the canvas
+- [x] Search across code and execution | M4 | 4 | JavaScript | One field for text, a pattern or bytes: every line of code, call, request, message, cookie and WASM call that holds it, also inside base64, JSON, gzip and digests. For agents: `find`, now with bytes too
+- [ ] Search in all kept recordings | M4 | 3 | JavaScript | The search looks through the open recording only. Sessions of the command line have `search`; kept ones would need an index, because reading 60 MB takes seconds
+- [x] Ask the recording | M3 | 4 | JavaScript | The search says for every value how the page got it (read, packed, from a server, a message or a module) and which place had it first; with a name it lists the lines that used an API. For agents: `ask` with first, readers and between
 - [ ] Probe map | M5 | 4 | C++, JavaScript | Everything a page checks about the browser, where it checks, and whether the answer changes the output
-- [ ] Trace diff | M4 | 4 | Rust | Lines up two runs and jumps to where they first differ
+- [x] Trace diff | M4 | 4 | JavaScript | Lines up two runs, thread by thread, and jumps to the first call that gave something else and the first that only one of them made. Two visits, a kept recording or a file. For agents: `trace_diff`. Measured: 6,300 events in 0.07 s
+- [ ] Which difference made the others | M4 | 4 | C++, JavaScript | The first difference is not always the reason. Replay run B with the values of run A put back one at a time, and see which one brings the path of A back
 - [ ] Path finder | M8 | 7 | C++, Rust | Works out which input reaches a branch that never ran; research-level
 
 ## VM tracing
@@ -132,29 +134,29 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] Math functions | M4 | 3 | C++ | `c1 trace ... calls+natives` writes every call of a built-in function made by a chosen script, with arguments and result
 - [~] VM or not check | M4 | 4 | Rust, JavaScript | Says vm, possible, parser, state machine or plain list, with reasons. No false alarm in 34 ordinary programs, none of 11 VMs missed; test program only, not in the browser
 - [ ] VM suspects while browsing | M2 | 3 | C++, JavaScript | Cheap live signs, such as a small function that runs very often or a large block of numbers, choose which scripts the replay should trace
-- [~] Programs hidden in strings | M4 | 3 | C++, JavaScript | Characters read from a text count as reads, so such a VM is lifted like any other; the check "is it a VM" does not use this yet
-- [ ] What the VM is for | M5 | 3 | JavaScript | Tells a protection VM from an emulator or a game script by what it reads from the browser and whether its output is sent
+- [x] Programs hidden in strings | M4 | 3 | JavaScript | Characters read from a text count as reads, so such a VM is lifted like any other, and the check "is it a VM" works on the lifted steps and knows it too. Ten functions put into a VM of this kind come back right
+- [~] What the VM is for | M5 | 3 | JavaScript | The summary of the vm command says protection, readings, game, calculation or unclear, with reasons and a list of what the program read and called. Tested with stand-ins for the browser. Missing: whether the caller sends the result, and a real page, which need steps in recordings of the browser
 - [~] Manual dispatcher tag | M4 | 2 | C++ | `c1 trace ... program --fetch` names the bytecode that reads the program. The finder does not take a tag yet
 - [x] Dispatch loop finder | M4 | 4 | JavaScript, Rust | Function tables, switches, compare chains, hidden fetches, masked and packed opcodes and programs kept in text: the right one came first in all nine test VMs. Rust once the algorithm settles
 - [~] Guest opcode mapping | M4 | 5 | C++ | Prototype matches the test VM step for step. Turns V8's own interpreter steps into the page VM's pc, opcode and operands
 - [~] Live opcode trace | M4 | 6 | C++ | Address, opcode, operands, reads and writes of the test VM; shown nowhere yet
-- [~] Opcode table from watching | M4 | 7 | Rust | Prototype explains the simple opcodes of the test VM. Works out what each opcode does
-- [~] Differential opcode oracle | M4 | 7 | C++, JavaScript | Works on the test VM in the real V8: changes what a handler reads, keeps the explanations that hold; no checkpoints or web pages yet
-- [ ] Handlers made while running | M4 | 4 | JavaScript | BotGuard builds many of its instruction handlers with eval, one function at a time; each new one is linked to the moment and the code that made it
+- [~] Opcode table from watching | M4 | 7 | Rust | Read off the data flow and shown by the vm command: every way through a handler, how often it ran, which operand picks it, and what it assumes. An opcode without a formula shows what its steps read and wrote. Missing: not tried on the VM of a real page
+- [~] Differential opcode oracle | M4 | 7 | C++, JavaScript | Two tests. The exact formulas are tried on every step of recordings with other input, and only values the first recording did not have count as cases (`src/verdicts.js`). The older simple explanations are tested by changing what a handler reads. Missing: such changes for the exact formulas, for which the hook has to accept `--change` together with `--steps`; checkpoints; web pages
+- [x] Handlers made while running | M4 | 4 | JavaScript | A handler that eval or new Function made is linked to the step, the instruction and the code that made it, with its text. One that is replaced becomes an opcode of its own (`9'1`). Tested on a VM that makes all its handlers and changes one; BotGuard itself was not tried
 - [x] Every V8 step with its data flow | M4 | 6 | C++, JavaScript | The hook writes every bytecode in about 3 bytes and only the values that cannot be calculated; the rest is worked out, with the calculation each value came from. Compared with V8's own values on nine test VMs: no difference. Test program only, not in the browser yet
 - [x] Exact opcode formulas | M4 | 7 | JavaScript, Rust | What an opcode does is read off the data flow instead of guessed from a list. A formula is kept only if it predicts every recorded step of its opcode; all opcodes of ten test VMs are explained, also behind a rolling key. BotGuard-class VMs not tried yet
 - [ ] Model-proposed opcode labels | M4 | 3 | JavaScript | A model suggests meanings; only those that pass the oracle are kept
 - [x] Lifted VM model | M4 | 8 | JavaScript, Rust | The formulas run without the VM: same result as the real V8 on the recorded input and on inputs the VM never got, and it stops with a reason where no step was ever seen. Loops inside a handler and code that unlocks itself included
 - [~] Names from the script | M4 | 2 | C++ | The trace writes the names of variables that closures share. The decompiler does not use them yet
 - [~] Copy of the VM's program | M4 | 2 | C++ | A copy is made at the first read and whenever fresh code is read. Missing: one at the end of the run, arrays whose length can change, and the decompiler showing code that never ran
-- [~] VM decompiler | M4 | 8 | JavaScript, Rust | Works by itself on ten test VMs of ours and one of somebody else: loops, ifs, functions and variables instead of bytecode, as JavaScript that gives the same results as the real V8 when it runs. Missing: unexplained opcodes shown raw, your corrections, new objects made by the program
+- [~] VM decompiler | M4 | 8 | JavaScript, Rust | Works by itself on ten test VMs of ours and one of somebody else: loops, ifs, functions, variables and new objects instead of bytecode, as JavaScript that gives the same results as the real V8 when it runs. An instruction that is not explained stands in the code as unexplained(opcode, address), and nothing around it is left out. Missing: your corrections; what a literal such as [7, 8] or {a: 1} in a handler holds, which the hook would have to write into the constants of FunctionCode
 - [x] Harder test VM | M4 | 4 | JavaScript | A rolling key on every program byte, functions, caught errors, merged and padded handlers, texts and objects in registers. All its opcodes are explained and 252 steps become 29 lines, right for three shuffles and for inputs that were not recorded
 - [~] VMs written by others | M4 | 4 | JavaScript | First one done: three functions virtualized by the public tool js-virtualizer are explained on every step and come back as the original code, right for inputs that were not recorded, with nothing set up for it. Not tried: its second stage that also obfuscates the VM, larger programs, and other tools
-- [ ] Known algorithms named | M4 | 2 | JavaScript | Constants and shapes of known hashes and ciphers, such as FNV-1a, Murmur, TEA, AES tables or CRC, are marked in the decompiled code
-- [~] Functions of the VM | M4 | 4 | JavaScript, Rust | Calls and returns are matched over the whole run and shown as functions. Missing: their parameters and results, since they share the VM's registers, and functions that call themselves are not tested
-- [~] VM disassembler and flow graph | M4 | 4 | JavaScript, Rust | Every instruction with address, opcode, operands, effect and next address, and which ways never ran; code changed while running is listed in versions. Shown nowhere yet
+- [x] Known algorithms named | M4 | 2 | JavaScript | 24 hashes, ciphers and generators and 6 tables, named behind the line where their first constant is used, with how sure it is and the signs that were found. Tested on eight of them: right name each time; two other programs get none, and a changed copy is not called strong unless every constant stayed
+- [x] Functions of the VM | M4 | 4 | JavaScript | Functions that jump and come back, and functions that run the interpreter again, also when they call themselves or use what the function around them holds. Arguments, results and shared places are read off the runs; what no rule explains is said in the code. Tested on five VMs with inputs the trace never saw
+- [~] VM disassembler and flow graph | M4 | 4 | JavaScript, Rust | Every instruction with address, opcode, operands, effect and next address, and which ways never ran; code changed while running is listed in versions. Shown by the vm command as a listing; missing is a drawn graph
 - [x] VM score | M4 | 2 | JavaScript | Share of opcodes, and of executed steps, whose formulas passed on every recorded step
-- [ ] Nested VM tracing | M4 | 5 | Rust | Spots a handler that is itself an interpreter and traces inside it
+- [x] Nested VM tracing | M4 | 5 | JavaScript | A program that is an interpreter itself is said to be one, and its decompiled code runs and is recorded in the V8 test program, which takes the next VM out: `c1 vm --layer 2`. Right through two more layers with merged opcodes and junk code; only programs that need no browser. 160,000 guest steps take 23 s
 - [ ] VM alignment across loads | M4 | 7 | Rust | Separates real changes from re-encoding and carries names and notes over
 - [ ] Pipeline regression check | M4 | 3 | JavaScript | Reruns every step on saved and new captures and reports what broke
 - [x] Cross-realm trace | M4 | 5 | C++ | One trace covers the page, its frames and its workers; every function names its thread and realm
@@ -164,7 +166,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] What goes in and out of WASM | M4 | 3 | C++ | Every call between JavaScript and a WASM module with arguments, results, the caller and the text it points at; 100,000 optimised calls each way were counted exactly. Not covered: calls between modules, suspending imports
 - [ ] Readings followed into WASM | M5 | 2 | JavaScript | The same search for values, but in the arguments and memory a WASM module gets: "this module was given the canvas"
 - [ ] Tracer panel | M4 | 4 | TypeScript | Live view inside the browser
-- [ ] vm command | M4 | 2 | JavaScript | Opcode table, disassembly and test results of a VM in a recording
+- [x] vm command | M4 | 2 | JavaScript | Opcode table, disassembly, decompiled code and test results of the VM in a trace, for a person (`c1 vm`) and for agents. Takes a recording with V8's steps, or a script that is run in the V8 test program; recordings of the browser hold no steps yet
 
 ## Deobfuscation
 
@@ -194,7 +196,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [ ] One-click challenge bundle | M2 | 3 | C++, JavaScript | Loader, sub-requests, headers and cookies as one replayable file
 - [ ] Key-matched bundles | M2 | 4 | C++, JavaScript | Pins the per-session key material with the capture, and flags a bundle that lacks any of it
 - [ ] Decoded program in the bundle | M4 | 2 | Rust | Proves the bundle decodes back to the bytecode that ran
-- [ ] Diff panel | M2 | 3 | TypeScript | Green, yellow and red inside the browser
+- [x] Diff panel | M2 | 3 | JavaScript | The Diff view: what only one run did in red and green, what both did with other values in yellow, each with both sides in full
 
 ## Identity
 
@@ -287,19 +289,25 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] A new tab without zeros | M2 | 1 | JavaScript | Before a site is open the panel says so, and Brave's own background requests are not counted as a site's
 - [x] One script, everything about it | M2 | 2 | JavaScript | Clicking a script shows what it cost, read and sent, and its code
 - [~] Quick first look at long sessions | M2 | 2 | JavaScript | A 68 MB session opened in 7.3 seconds, now 5.0, both while a build kept the computer busy, with progress shown meanwhile. Next: read the newest part first
-- [ ] Full-size research page | M2 | 4 | JavaScript | The same data with room for deep work
+- [x] Full-size research page | M2 | 4 | JavaScript | From 900 pixels on: a navigator with hosts, scripts and the functions behind recorded events, the view, the details, and a code pane below. Every edge can be dragged, sizes are remembered, details go back and on
+- [ ] Two views side by side | M3 | 2 | JavaScript | Execution beside Trace, or the code of two scripts, each with its own filter. The panes there are now always follow the one view
 - [x] Open a recording file | M2 | 2 | JavaScript | Choose or drop a .c1rec file on the C1 page and see it with the same views as a live site; several parts together are one session
-- [ ] List of kept recordings | M2 | 2 | C++, JavaScript | What "Keep it" saved, with site, date and size, opened with one press
+- [~] List of kept recordings | M2 | 2 | C++, JavaScript | The page lists them with date, first sites and size, and opens one with one press. Missing: the engine does not answer `kept` and `kept/<name>/<part>/<offset>` yet, see docs/INTERFACE.md; until then the page only opens files
 - [x] Views for researchers | M2 | 3 | JavaScript | Cards and sentences are gone. Dense sortable tables with exact API names, arguments, values, script:line:column, offsets and digests, and a detail page for every API and script
 - [x] A filter language | M2 | 2 | JavaScript | host:cloudflare status:4xx down:>10k -type:font script:54 /pattern/ in every view
 - [x] Copy as cURL, fetch, JSON and TSV | M2 | 1 | JavaScript | One request with its headers and body as a command, or a whole table for a spreadsheet; bytes as a hex dump
 - [x] Keys for everything | M2 | 1 | JavaScript | / for the filter, arrows or j and k for rows, 1 to 7 for views
-- [ ] Code view for minified code | M3 | 3 | JavaScript | Pretty-printed source with line numbers, folding, search, marks at every recorded call and jumps from caller to callee. Today it is plain text
-- [ ] Same code compiled again | M3 | 2 | JavaScript | Turnstile compiled one eval of 1.3 MB once a second; the script list should fold equal texts and show what differs between nearly equal ones
-- [ ] Columns to choose | M5 | 1 | JavaScript | Hide, widen and add columns, remembered per view
+- [x] Code view for minified code | M3 | 3 | JavaScript | Every script laid out by our own tokenizer, each line with its line:column in the file, folding, search (text, pattern, place, offset), marks with the last value at every recorded call, and the way from a call to its function, from a function to its callers, and back
+- [ ] Every use of a name | M3 | 3 | JavaScript | Click a variable and see all its uses in its scope. The tokenizer knows no scopes, so this needs a parser for the function in sight
+- [ ] Names somebody gave in the code view | M3 | 2 | JavaScript | A researcher renames _0x3cf252 once and reads the new name in every view, as in IDA; kept beside the recording, never written into the code
+- [x] Same code compiled again | M3 | 2 | JavaScript | Scripts with the same tokens in the same order are one row with the number of compilations and of different texts; the details show every copy with the values that are its own. For agents: `variants`
+- [ ] Nearly the same code | M3 | 3 | JavaScript | Two versions of a script with statements added or moved: match functions by the shape of their tokens and show what is new. Also the first step to port notes to the next version
+- [ ] What a script compiled every second is for | M3 | 2 | JavaScript | The eval that Turnstile compiles once a second is 1.3 MB of spaces, a pattern and the time. Say what such code does: text that is only there to cost memory or time, and how long each compilation took
+- [x] Columns to choose | M5 | 1 | JavaScript | Hide, widen and add columns, remembered for each table. Added to choose from: URL, content type, server, cache, end, clock, stack depth, entry function, task, worker, offsets
 - [ ] Double-click on a recording | M5 | 2 | C++ | Windows opens .c1rec files in C1; comes with the installer
 - [ ] C1's own sidebar | M5 | 5 | C++, JavaScript | Takes the place of Brave's sidebar, with a panel for each job: Live, Requests, Code, Recordings, Replay, Agents, Notebook. Comes after the agent work, which decides what the Agents panel has to show
 - [x] Execution tree of a script | M2 | 4 | JavaScript | What a script really did, as in a decompiler: numbered steps 1, 2, 3 in exact order, a tree of task, function and call with counts and time, and jumps to the code. Today it is a flat list. Built from recorded call stacks, so it holds every function that led to a recorded event
+- [x] The execution tree and the code for agents | M2 | 2 | JavaScript | `execution` gives the tree, the graph and the stacks in pages, any row can be opened again by its number; `listing` gives laid out code with the calls, callees and callers recorded in it. Everything a page wrote is marked, comments come apart
 - [x] Function graph | M3 | 3 | JavaScript | Functions as boxes and calls as arrows with counts, like the graph view of Ghidra or IDA, for one script or one request; a click opens the code
 - [x] Every function call, exactly | M4 | 5 | C++, JavaScript | `c1 trace` runs a recorded session again and counts every call, return and error of a chosen script or range of functions, with callers: 1,973 calls of a recursive function in page, frame and worker, exactly
 - [x] Numbers that say what they count | M2 | 1 | JavaScript | "Things read 137" next to "4,649 readings" were different APIs next to calls. Every number now has its unit, a repeated call is no longer counted twice, and numbers of calls carry ≥ because the recorder writes its counter at the 1st, 2nd, 4th, 8th call
@@ -308,11 +316,11 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] Kinds of hosts | M2 | 2 | JavaScript | First party, ads and analytics, challenge and login, content delivery, as a tag and a filter (party:challenge) in every view. The list is short and written down with its reason; what it does not know is called third party, never guessed
 - [x] Slices and differences as JSON Lines | M2 | 3 | JavaScript | APIs, hosts, requests, scripts, functions, stacks, cookies and events of a time window as rows in a fixed order with their units, and what differs between two windows or two recordings: in the page, as "slice" command and for agents
 - [ ] Event timeline | M2 | 3 | TypeScript | Everything a page did, in order, on one time axis
-- [ ] Code beside each event | M2 | 3 | TypeScript | From "this function read the canvas" straight to that function
+- [x] Code beside each event | M2 | 3 | JavaScript | The details of an event show its function in the code view, and a pane below every table follows the chosen row
 
 ## Proof
 
-- [ ] Hard test VM | M4 | 4 | JavaScript | Merged opcodes, junk code and a VM inside a VM, to find where our approach breaks
+- [x] Hard test VM | M4 | 4 | JavaScript | `bench/compile.js` puts any small function into a VM: merged opcodes, two instructions in one, junk code with conditions that always hold, more VMs around it. Ten functions come back and are right for arguments that were never recorded
 - [ ] Other people's obfuscators | M8 | 4 | JavaScript | Programs we wrote, protected by tools we did not design
 - [ ] Blind test VM | M8 | 2 | JavaScript | Built or picked by you, with no hints given
 - [ ] Recorded real VM | M8 | 8 | C++, Rust | A BotGuard-class VM explained offline from a saved recording
@@ -438,6 +446,16 @@ Each is one line: `- [state] Topic | the contradiction | the outcome`. State: `x
 - [x] Whose scripts count | Brave runs scripts of its own in every page, and they were counted as the site's | Left out of all numbers and lists; `world:` in the filter shows them
 - [x] A counter that was called exact | The view called the counter of the engine exact, but it is only written at the 1st, 2nd, 4th, 8th call, so the true number can be almost twice as high | The engine writes last numbers now. A number is only exact where they arrived; the views still show every number as a least one
 - [x] One worker or several | The user asked for three agents at once, while one category at a time was the rule and there is one source tree and 16 GB of memory | Three workers with categories that touch different files. Each still finishes one feature before the next, only one changes the engine, and one heavy job runs at a time
+- [x] Prettier or our own layout | Prettier writes nicer code, but takes seconds for a megabyte, stops at broken code and does not say where a character came from | Our own tokenizer and layout that only add spaces and line ends. Prettier stays for the `code` command
+- [x] Two functions that begin at the same character | A script that starts with a function and that function both begin at 0, and were one function in tree, graph and stacks | A function is known by its begin and its end
+- [x] Deleting a kept recording from the page | A page that can delete files needs an order that takes a name, and a mistake there costs evidence | No such order. People delete the files themselves
+- [x] What two runs are lined up by | Values, names of APIs or lines of code | The line of code, then the name. Values made wrong pairs: Brave shuffles the plugin list, and by value 637 of 2,529 calls had no partner instead of 276
+- [x] Read off or tested | A formula read off the data flow looked proven, but when one operand named what another had just written, it was only right for that case: merged opcodes stayed unexplained or were right by luck | Whether operands meet is part of the explanation: two ways when both were seen, a named assumption when only one was
+- [x] A list that never changes | A look into a table that nothing writes is folded to its value; a list of registers counted as one too, so a result made of it became a constant | It has to be a list no instruction writes into or hands to a call
+- [x] Runs of a VM | One run, one listing | All runs that began at the same address of a program are read together as one function, so more branches are known; a value that differs between them becomes a parameter
+- [x] Half a prediction | A step in which one result could not be worked out counted as open, even when another result was wrong | Each result is compared by itself: one that is wrong refutes the formula, whatever the others are
+- [x] Constants or inputs | A VM can keep its constants in a list that looks like a list of arguments; from one recording nobody can tell them apart | With a second recording, what was the same in both is written into the code and named as assumed; with one, they stay parameters with their value
+- [x] Release build now or after the features | It was stopped so that features come first, but the user wanted it to finish beside them | It runs at low priority. The engine worker writes code without touching the source tree meanwhile, because both builds read the same files
 - [x] Last numbers and a browser that ends pages at once | When a tab closes, the browser ends its process without asking, so the numbers of its last second never arrive | The ring counts the threads that still had numbers to write. The recording then says `ended` for that process and its numbers stay least numbers; only those of a page that was quiet for a second are called exact
 - [x] A traced replay and the page's own limits | The hook needs the interpreter, and without compiled code functions can call each other less or more deeply than in the recording | Accepted: a trace is asked for, runs offline, and the clock is the recorded one. An untraced replay is not touched
 - [x] Frames that run the same script | Their timers read the same in the recorded order, so a replay mixed them up | The text of a turn also names the frame. The outermost page goes without, so older recordings fit as before

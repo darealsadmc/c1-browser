@@ -3,6 +3,7 @@ import { asCurl, asFetch, dump } from './copy.js';
 import { callsIn, callsOf } from './counts.js';
 import { ON, inWords, stopNames, stopRule, subject } from './rules.js';
 import { bytes, clock, count, el, failure, file, fnOf, host, millis, opOf, place, reading, resultOf, say, since, spot, targetOf, valueOf } from './format.js';
+import { KIND } from './tokens.js';
 
 const facts = (item, start) => ({
   url: item.url && item.kind === 'send' ? item.url.slice(0, 2000) : undefined,
@@ -129,8 +130,8 @@ function flows({ into, holds, packed }, { item, choose }) {
 export const back = close => el('button', { class: 'plain back', type: 'button', onclick: close }, 'Back');
 export const pairs = all => el('dl', {}, ...Object.entries(all).filter(([, v]) => v !== undefined && v !== false && v !== '' && v !== null).flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]));
 const MOST = 200; // Rows of a list in here
-// rows: [cells, id of the event it opens]
-export const list = (heads, rows, choose) => [el('table', {}, el('thead', {}, el('tr', {}, ...heads.map(h => el('th', {}, h)))), el('tbody', {}, ...rows.slice(0, MOST).map(([cells, id]) => el('tr', { 'data-item': id, onclick: id && (() => choose(id)) }, ...cells.map(c => el('td', { class: 'cut', title: String(c ?? '') }, c ?? '')))))),
+// heads: a title, or [title, width]; rows: [cells, id of the event it opens]
+export const list = (heads, rows, choose) => [el('table', {}, el('thead', {}, el('tr', {}, ...heads.map(h => (Array.isArray(h) ? el('th', { width: h[1] }, h[0]) : el('th', {}, h))))), el('tbody', {}, ...rows.slice(0, MOST).map(([cells, id]) => el('tr', { 'data-item': id, onclick: id && (() => choose(id)) }, ...cells.map(c => el('td', { class: 'cut', title: String(c ?? '') }, c ?? '')))))),
   rows.length > MOST && el('p', { class: 'soft' }, `${count(rows.length - MOST)} more`)];
 const most = map => [...map].sort((a, b) => b[1].n - a[1].n);
 function tally(items, key) {
@@ -158,6 +159,27 @@ export function apiDetail(box, name, { items, app, choose, close }) {
   box.scrollTop = 0;
 }
 
+// The same code compiled again: every copy with the values that are its own, and what else differs.
+const OWN = 3; // Values shown beside each copy
+const TEXTS = 40;
+async function showFamily(box, copies, { items, app, ask }) {
+  if (copies.length < 2) return;
+  const ids = [...new Set(copies.map(s => s.text))];
+  const took = Map.groupBy(items.filter(i => i.kind === 'run'), i => i.who?.script);
+  const cost = s => (took.has(s.id) ? millis(took.get(s.id).reduce((n, i) => n + i.ms, 0)) : '');
+  const show = (rows = []) => section(`Compiled ${count(copies.length)} times, ${count(ids.length)} different texts`, ...list([['Id', '40px'], ['t', '76px'], ['CPU', '62px'], ...rows.map(r => `${r.line}:${r.column}`)],
+    copies.map(s => [[s.id, `${since(s.at, app.start)} s`, cost(s), ...rows.map(r => r.values[ids.indexOf(s.text)] ?? '')], s.id]), app.script));
+  box.replaceChildren(...show());
+  if (ids.length < 2) return;
+  const found = await ask({ ask: 'differences', ids: ids.slice(0, TEXTS) });
+  if (found.error || !box.isConnected) return;
+  // Values say more than names that were made up anew.
+  const telling = found.rows.toSorted((a, b) => (a.kind === KIND.name) - (b.kind === KIND.name));
+  const ends = [ids[0], ids.slice(0, TEXTS).at(-1)];
+  box.replaceChildren(...show(telling.slice(0, OWN)),
+    ...section(`Differences (${count(found.total)} in ${count(found.tokens)} tokens)`, ...list([['Line:column', '84px'], ['Uses', '40px'], ...ends.map(id => `Id ${id}`)], found.rows.map(r => [[`${r.line}:${r.column}`, count(r.uses), r.values[0], r.values.at(-1)]]))));
+}
+
 // One script: what it cost, used and sent, and its text.
 export function scriptDetail(box, id, { items, app, ask, choose, close }) {
   const key = i => i.who && (i.who.script ?? `?${i.who.url}`);
@@ -166,6 +188,7 @@ export function scriptDetail(box, id, { items, app, ask, choose, close }) {
   const known = app.sources.find(s => s.id === id);
   const url = known?.url ?? mine[0]?.who.url;
   const source = el('div');
+  const compiled = el('div');
   const meta = el('div');
   const used = tally(of('take'), reading);
   const functions = tally(mine, i => `${fnOf(i.who)}\n${i.who.line}:${i.who.column}`);
@@ -176,33 +199,29 @@ export function scriptDetail(box, id, { items, app, ask, choose, close }) {
     ...(of('send').length ? section('Requests', ...list(['URL', 'Status'], of('send').map(i => [[`${i.method} ${file(i.url)}`, i.status], i.id]), choose)) : []),
     ...(used.length ? section(`APIs (${count(used.length)})`, ...list(['API', 'Last result', 'Calls ≥'], used.map(([n, { n: calls, last }]) => [[n, resultOf(last), count(calls)], last.id]), choose)) : []),
     ...(functions.length ? section(`Active functions (${count(functions.length)})`, ...list(['Function', 'Line:column', 'Events'], functions.slice(0, 60).map(([k, { n, last }]) => [[...k.split('\n'), count(n)], last.id]), choose)) : []),
+    compiled,
     source);
   box.scrollTop = 0;
+  if (known?.family !== undefined) showFamily(compiled, app.sources.filter(s => s.family === known.family), { items, app, ask });
   if (typeof id !== 'number') {
     source.replaceChildren(el('p', { class: 'soft' }, 'Source not recorded: compiled before recording began.'));
     return;
   }
+  const text = app.small({ script: id });
+  source.replaceChildren(...(text.length ? section('Source', ...text) : []));
   ask({ ask: 'script', id }).then(s => {
     if (s.error) return;
     meta.replaceChildren(pairs({ url: s.url, id, kind: s.kind, size: s.size === undefined ? undefined : `${bytes(s.size)} (${s.size})`, 'sha-256': s.sha256, 'compiled t': `${since(s.at, app.start)} s`, 'compiled by': s.maker && place(s.maker), offset: s.line || s.column ? `${s.line}:${s.column}` : undefined }));
-    source.replaceChildren(...section(`Source${s.cut ? ' (first 200 KB)' : ''}`, s.text !== undefined && el('div', { class: 'orders' }, el('button', { class: 'plain', type: 'button', onclick: e => app.copy(s.text, e.target) }, 'Copy source')),
-      s.text === undefined ? (s.hex ? el('pre', { class: 'dump' }, dump(s.hex)) : el('p', { class: 'soft' }, 'not recorded')) : el('pre', {}, s.text)));
+    if (s.hex) source.replaceChildren(...section('Bytes', el('pre', { class: 'dump' }, dump(s.hex))));
   });
 }
 
 export function detail(box, item, { app, ask, choose, item: byId, close }) {
   const code = el('div');
-  const showCode = async who => {
-    const c = await ask({ ask: 'code', frame: who });
-    if (c.error) {
-      code.replaceChildren(el('p', { class: 'soft' }, c.error));
-      return;
-    }
-    const word = /^[\w$]+|^./.exec(c.text.slice(c.at))?.[0] ?? '';
-    const mark = el('mark', {}, word);
-    const pre = el('pre', {}, el('span', { class: 'soft' }, c.before), c.text.slice(0, c.at), mark, c.text.slice(c.at + word.length), el('span', { class: 'soft' }, c.after));
-    code.replaceChildren(...section(`${fnOf(who)}  ${spot(who)}${c.whole ? '' : '  (part)'}`), pre);
-    pre.scrollTop = mark.offsetTop - pre.offsetTop - pre.clientHeight / 2;
+  // Nothing to put here when the pane below the table shows it.
+  const showCode = who => {
+    const shown = app.small(who);
+    code.replaceChildren(...(shown.length ? section(`${fnOf(who)}  ${spot(who)}`, ...shown) : []));
   };
   const rest = el('div');
   const went = el('div');

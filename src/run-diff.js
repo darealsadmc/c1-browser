@@ -1,0 +1,163 @@
+// Two runs of one page side by side: which calls, requests and messages came in both, and where they first differ.
+// Every thread is lined up by itself, because threads do not wait for each other in the same way twice.
+import { align } from './alignment.js';
+import { callsOf } from './counts.js';
+import { host } from './names.js';
+
+const KINDS = new Set(['take', 'store', 'message', 'send', 'wasm']);
+// Two visits never agree on these, so by themselves they are no reason why a page went another way.
+const RESTLESS = new Set(['Timing', 'Randomness', 'Movement and input']);
+const AGAIN = new Set(['take', 'message', 'wasm']);
+
+const pathOf = (url) => {
+  const u = URL.parse(url ?? '');
+  return u?.host ? `${u.host}${u.pathname}` : String(url ?? '').split(/[?#]/)[0];
+};
+const nameOf = (i) => (i.kind === 'send' ? `${i.method ?? 'GET'} ${pathOf(i.url)}` : (i.name ?? ''));
+const wordOf = (i) => `${i.kind} ${i.how ?? ''} ${nameOf(i)}`;
+
+function laneOf(item) {
+  if (item.kind === 'send') return 'network';
+  if (!item.mark) return 'browser';
+  if (item.worker) return `worker ${/^blob:/.test(item.worker) ? 'blob' : pathOf(item.worker)}`;
+  return host(item.url ?? '') || 'page';
+}
+const threadOf = ({ kind, mark }) => (kind === 'send' || !mark ? '' : `${mark[0]}:${mark[1]}`);
+
+function commonest(words) {
+  const counts = Map.groupBy(words, (w) => w);
+  return [...counts].sort((a, b) => b[1].length - a[1].length)[0]?.[0];
+}
+
+// The threads of one run: name -> steps. The same call again and again is one step.
+function lanesOf(items) {
+  const threads = Map.groupBy(
+    items.filter((i) => KINDS.has(i.kind)),
+    (i) => `${threadOf(i)} ${threadOf(i) ? '' : laneOf(i)}`,
+  );
+  const lanes = new Map();
+  for (const list of threads.values()) {
+    list.sort((a, b) => (a.mark && b.mark ? a.mark[2] - b.mark[2] : a.at - b.at));
+    const steps = [];
+    for (const item of list) {
+      const word = wordOf(item);
+      const last = steps.at(-1);
+      if (last?.word === word && AGAIN.has(item.kind) && samePlace(last.item, item)) {
+        last.items.push(item);
+        last.calls += callsOf(item);
+      } else steps.push({ word, item, items: [item], calls: callsOf(item) });
+    }
+    const placed = list.filter((i) => i.worker || /^https?:/.test(i.url));
+    const name = commonest(placed.map(laneOf)) ?? laneOf(list[0]);
+    let [free, n] = [name, 1];
+    while (lanes.has(free)) free = `${name} #${++n}`;
+    lanes.set(free, steps);
+  }
+  return lanes;
+}
+const samePlace = ({ who: a }, { who: b }) => a?.script === b?.script && a?.line === b?.line && a?.column === b?.column;
+
+const text = (value) => (value === undefined ? undefined : typeof value === 'string' ? value : JSON.stringify(value));
+// What two steps with the same word do not have in common: field -> [in a, in b]
+function changes(a, b) {
+  const out = {};
+  const compare = (name, x, y) => {
+    if (text(x) !== text(y)) out[name] = [x, y];
+  };
+  const values = ({ items }) => [...new Set(items.map((i) => text(i.value)).filter((v) => v !== undefined))];
+  const [x, y] = [values(a), values(b)];
+  if (x.join('\n') !== y.join('\n'))
+    out.value = x.length < 2 && y.length < 2 ? [x[0], y[0]] : [x.slice(0, 5), y.slice(0, 5)];
+  compare('args', a.item.args, b.item.args);
+  if (a.item.kind === 'send') {
+    compare('address', a.item.url, b.item.url);
+    compare('status', a.item.status, b.item.status);
+    compare('sent', a.item.sent, b.item.sent);
+  }
+  if (a.item.kind === 'store') compare('size', a.item.size, b.item.size);
+  return Object.keys(out).length ? out : undefined;
+}
+
+function compareLane(name, a, b) {
+  // The same line of code is a better match than any other use of the same name. Scripts that are new on every visit
+  // have no such lines, so what is left is matched by its name alone. Values do not count: they are what is compared.
+  const strong = ({ word, item: { who } }) => `${word} ${pathOf(who?.url)} ${who?.line}:${who?.column}`;
+  const sure = align(a.map(strong), b.map(strong));
+  const pairs = [];
+  let [i, j] = [0, 0];
+  for (const [x, y] of [...sure, [a.length, b.length]]) {
+    const near = align(a.slice(i, x).map((s) => s.word), b.slice(j, y).map((s) => s.word)); // prettier-ignore
+    pairs.push(...near.map(([p, q]) => [p + i, q + j]));
+    if (x < a.length) pairs.push([x, y]);
+    [i, j] = [x + 1, y + 1];
+  }
+  const rows = [];
+  let same = 0;
+  const alone = (is, step) => rows.push({ is, lane: name, [is === 'gone' ? 'a' : 'b']: step });
+  [i, j] = [0, 0];
+  for (const [x, y] of [...pairs, [a.length, b.length]]) {
+    while (i < x) alone('gone', a[i++]);
+    while (j < y) alone('added', b[j++]);
+    if (x === a.length && y === b.length) break;
+    const fields = changes(a[x], b[y]);
+    if (fields) rows.push({ is: 'changed', lane: name, a: a[x], b: b[y], fields });
+    else same++;
+    [i, j] = [x + 1, y + 1];
+  }
+  return { name, a: a.length, b: b.length, same, rows };
+}
+
+// The visits of a recording, oldest first: { n: number from 1, url, page, since, until, events }. A page that was open
+// before the recording began counts as one.
+export function runsOf(session) {
+  const seen = new Set(session.visits.map((v) => v.page));
+  const before = [...session.pages.values()].filter((p) => !seen.has(p.id)).map((p) => ({ ...p, page: p.id }));
+  const all = [...session.visits, ...before].sort((x, y) => x.since - y.since);
+  return all.map(({ url, page, since }, n) => {
+    const until = all.find((other, k) => k > n && other.page === page)?.since ?? Infinity;
+    const run = { n: n + 1, url, page, since, until };
+    return { ...run, events: itemsOf(session, run).length };
+  });
+}
+export function itemsOf(session, { page, since, until }) {
+  return session.items.filter((i) => !i.own && !i.world && i.page === page && i.at >= since && i.at < until);
+}
+// The run somebody means who names none: the last visit to the address where most happened.
+export function mainRun(runs) {
+  const busiest = runs.reduce((best, r) => (best && best.events >= r.events ? best : r), undefined);
+  return runs.findLast((r) => pathOf(r.url) === pathOf(busiest.url) && r.events * 4 > busiest.events);
+}
+// What a run is compared with when nobody says it: the visit before to the same address.
+export const runBefore = (runs, run) => runs.findLast((r) => r.n < run.n && pathOf(r.url) === pathOf(run.url));
+
+const isRestless = ({ a, b }) => RESTLESS.has((a ?? b).item.group);
+const placeOf = ({ a, b }) => Math.min(a?.since ?? Infinity, b?.since ?? Infinity);
+
+// Gives { lanes: [{ name, a, b, same, changed, gone, added }], rows: what differs by time, first: { value, path } }.
+// `first` leaves out clocks, random numbers and the mouse; `value` is a call that gave something else, `path` one that
+// only one run has.
+export function compareRuns(itemsA, itemsB) {
+  const lanes = [];
+  const [a, b] = [itemsA, itemsB].map((items) => {
+    const start = items.reduce((n, i) => Math.min(n, i.at), Infinity);
+    const made = lanesOf(items);
+    for (const steps of made.values()) for (const s of steps) s.since = s.item.at - start;
+    return made;
+  });
+  for (const name of new Set([...a.keys(), ...b.keys()]))
+    lanes.push(compareLane(name, a.get(name) ?? [], b.get(name) ?? []));
+  const rows = lanes.flatMap((l) => l.rows).sort((x, y) => placeOf(x) - placeOf(y));
+  for (const row of rows) if (isRestless(row)) row.restless = true;
+  const telling = rows.filter((r) => !r.restless && r.lane !== 'network' && r.lane !== 'browser');
+  const count = (list, is) => list.filter((r) => r.is === is).length;
+  return {
+    lanes: lanes.map(({ rows: own, ...l }) => ({
+      ...l,
+      changed: count(own, 'changed'),
+      gone: count(own, 'gone'),
+      added: count(own, 'added'),
+    })),
+    rows,
+    first: { value: telling.find((r) => r.is === 'changed'), path: telling.find((r) => r.is !== 'changed') },
+  };
+}
