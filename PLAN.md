@@ -72,6 +72,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] Server answers in live sessions | M2 | 2 | JavaScript | Full requests, answers and headers are kept, so a live session can be run again offline
 - [x] Native script recording | M2 | 4 | C++ | Every script and WASM module that runs, also eval, new Function, blobs and workers, with full text and who made it; captured BotGuard's hidden 69 KB script on YouTube. Checked: 35 ways to run code in the browser
 - [x] Always-on recording | M2 | 2 | C++, JavaScript | "c1 browse" records normal browsing into parts and removes the oldest above 4 GB; "c1 import" turns a recording into a saved session
+- [ ] Save messages together while watching | M2 | 1 | JavaScript | `import` writes the messages of a session into the database, 500 at once. `live` and `capture` still make a file for each message as it comes, and an older C1 cannot read messages that this one saved
 - [x] Capture without CDP | M2 | 3 | C++, JavaScript | "c1 capture URL --quiet" runs with no debugging interface and still knows what started every script
 - [x] WebSocket frames and file uploads from the engine | M2 | 2 | C++ | The last network data only the debugging interface shows
 - [x] Causes without the trace | M2 | 4 | C++ | The recorder itself notes which timer, click, message or answer started a script, so recordings without the debugging interface know it too and the trace is no longer needed
