@@ -862,7 +862,7 @@ function cut(records, dispatch, about, most) {
     made.push({
       opcode: key.v,
       code: node.v.about,
-      text: texts.at(-1), // What new Function() or eval() was given
+      text: texts.at(-1), // What was given to new Function() or to a direct eval
       at: shadow.steps,
       by: { code: f.code.number, name: f.code.name, script: f.code.script, offset: i.offset },
       during: { step: steps.length, opcode: step.kind, pc: step.pc },
