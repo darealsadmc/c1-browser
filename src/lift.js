@@ -918,7 +918,7 @@ function cut(records, dispatch, about, most) {
     return node.args.some((a) => contains(a, what, seen));
   };
   const push = () => {
-    if (!first && step.n < formulas) steps.push(step);
+    if (!first && step.n < formulas && step !== unsure) steps.push(step);
   };
   const finish = (result) => {
     if (!step) return;
@@ -957,7 +957,11 @@ function cut(records, dispatch, about, most) {
     const isHead = (frame) => [...dispatch.heads].some((h) => h.startsWith(`${frame.code.number}:`));
     // Without a loop the handlers call each other, all inside the first of them.
     const inside = shadow.frames.slice(Math.max(from, entered, 0));
-    const outer = inside.find(isHead) ?? (dispatch.heads.size || from < 0 || entered >= 0 ? f : inside[0]);
+    // In a later part of the trace nobody saw how the open runs began: the newest one is the one that goes on.
+    const isInner = isLater && !step && startsAgain(runs[0], inside.find(isHead)?.code);
+    const outer =
+      (isInner ? inside.findLast(isHead) : inside.find(isHead)) ??
+      (dispatch.heads.size || from < 0 || entered >= 0 ? f : inside[0]);
     const frames = entered < 0 ? [] : shadow.frames.slice(entered);
     const parent = frames.length
       ? { run: run.index, step, callee: leaving, nth: step.stretches.length, call: stretch.calls.length }
@@ -968,6 +972,10 @@ function cut(records, dispatch, about, most) {
       close(read, null);
       step.next = key.v;
       push();
+    }
+    if (!run && known.get(outer.id)?.program === id) {
+      run = known.get(outer.id);
+      counter = upcoming;
     }
     if (!run) {
       for (const frame of frames) frame.outside = false;
@@ -1005,6 +1013,7 @@ function cut(records, dispatch, about, most) {
         counters: [],
       };
       runs.push(run);
+      if (parts) known.set(outer.id, run);
       if (frames.length) frames[0].started = run;
       between.set(run, frames);
     }
@@ -1017,6 +1026,7 @@ function cut(records, dispatch, about, most) {
       if (home) run.homes.set(home, (run.homes.get(home) ?? 0) + 1);
     }
     step = { run: run.index, read, pc: key.v, opcode, kind: opcode, stretches: [], at: shadow.steps };
+    if (unsure === undefined) unsure = step;
     if (parts) step.place = shadow.position; // In the bytes of the trace
     step.n = states ? states.begin(step) : total;
     hasFormulas = first || step.n < formulas;
@@ -1073,6 +1083,8 @@ function cut(records, dispatch, about, most) {
   Object.assign(shadowEyes, selections.eyes());
   const { at, branch, call, load, makesCode, pick } = shadowEyes;
   inputs.watch(shadow);
+  const known = new Map(); // Number of the function with the loop -> its run, which goes on in later parts
+  let unsure = null; // The first instruction of such a part: where the position was before is not known
   let isLater = false; // Another part of the trace, not its beginning: what came before the VM is known already
   const isBefore = () => !run && !first && !isLater;
   // Inside a function that the VM calls but that is no part of it, nothing belongs to the VM's instruction.
@@ -1093,8 +1105,10 @@ function cut(records, dispatch, about, most) {
   // A handler may call the interpreter itself. One whose address is no variable of its own just goes on that way.
   const isInterpreter = (code) => {
     const own = shadow.frames.find((frame) => frame.id === run.frame)?.code === code;
-    return own && (isApart || run.pc === undefined || run.pc.startsWith(`f${code.number}.`));
+    return own && startsAgain(run, code);
   };
+  const startsAgain = (run, code) =>
+    !!code && (isApart || run.pc === undefined || run.pc.startsWith(`f${code.number}.`));
   shadowEyes.caught = (f) => {
     if (stretch && !f.outside) stretch.conditions.push({ node: THREW, outcome: true, key: `${place(f, f.last)}!` });
   };
@@ -1298,8 +1312,8 @@ function cut(records, dispatch, about, most) {
   };
   shadowEyes.write = (cell, node, object, key) => {
     copied.write(object, key, node, bytecode?.name);
-    if (first && cell) unproven.write(cell, node, object, !run);
-    if (first && cell) incoming.write(cell, node, object, !run);
+    if (first && cell) unproven.write(cell, node, object, !run && !isLater);
+    if (first && cell) incoming.write(cell, node, object, !run && !isLater);
     // A program that writes something of its input into itself is another one for another input.
     if (step && !away() && isProgram(object.v, { args: [object, key] })) asksIfGiven([key, node]);
     if (cell && isScope(object.v)) workedOut.set(cell, isWorkedOut(node));
@@ -1352,8 +1366,8 @@ function cut(records, dispatch, about, most) {
   };
   shadowEyes.enter = (f, caller, passed) => {
     for (const node of passed) if (node) passedOn.set(node, true);
-    if (first) unproven.enter(f, passed, !run);
-    if (first) incoming.enter(f, caller, passed, !run);
+    if (first) unproven.enter(f, passed, !run && !isLater);
+    if (first) incoming.enter(f, caller, passed, !run && !isLater);
     if (first) ran.add(`${f.code.script}:${f.code.start}`);
     if (!isBefore()) return;
     inputs.enter(f, caller, passed);
@@ -1441,6 +1455,7 @@ function cut(records, dispatch, about, most) {
     step = stretch = run = ended = null;
     waiting.length = 0;
     isLater = true;
+    unsure = undefined;
     hasMoved = false;
     counter = upcoming = undefined;
     held.clear();

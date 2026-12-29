@@ -599,7 +599,7 @@ export class StepCheck {
     else if (head % 4 === 3) this.#define();
     else {
       if (rest) this.#leave(rest);
-      if (head % 4 === 1) this.#enter();
+      if (head % 4 === 1) this.#enter(from);
     }
   }
 
@@ -678,7 +678,7 @@ export class StepCheck {
     return this;
   }
 
-  #enter() {
+  #enter(began) {
     this.#endFinished();
     const program = this.#program(this.varint());
     const R = [];
@@ -687,7 +687,7 @@ export class StepCheck {
     const above = this.#frames.at(-1);
     const caller = above?.stretch ?? NO_CALLER;
     const site = Math.max(above?.last ?? 0, 0);
-    const frame = { program, R, acc: undefined, next: 0, last: -1, ghosts: this.#ghosts, caller, site };
+    const frame = { program, R, acc: undefined, next: 0, last: -1, ghosts: this.#ghosts, caller, site, began };
     Object.assign(frame, { stretch: NO_CALLER, begun: 0, one: 0, two: 0, count: 0, path: [] });
     this.#ghosts = 0;
     this.#frames.push(frame);
@@ -986,10 +986,10 @@ export class StepCheck {
   #state(position) {
     const there = this.#snapshot();
     const named = ({ names }, R) => names.map((name, n) => [name, R[n]]).filter(([, v]) => v !== OTHER);
-    const frames = there.frames.map(({ program, R, acc, next, last, ghosts }) => {
+    const frames = there.frames.map(({ program, R, acc, next, last, ghosts, began }) => {
       const registers = named(program, R);
       const waits = last >= 0 && (program.flags[last] & WAITS) !== 0;
-      return { code: program.code.number, registers, acc, next, last, waits, ghosts };
+      return { code: program.code.number, registers, acc, next, last, waits, ghosts, began };
     });
     // Generators and async functions that wait: { code, generator: number of the object, registers }
     const suspended = there.suspended.flatMap(([program, all]) =>

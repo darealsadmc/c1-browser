@@ -462,13 +462,13 @@ export class Shadow {
       if (!this.#suspended.has(code)) this.#suspended.set(code, new Map());
       this.#suspended.get(code).set(typeof generator === 'number' ? generator : ++this.#serial, new Map(held));
     }
-    this.#frames = frames.map(({ code: number, registers, acc, next, last, waits, ghosts: above }) => {
+    this.#frames = frames.map(({ code: number, registers, acc, next, last, waits, ghosts: above, began }) => {
       const code = this.#codes.get(number);
       const i = code.at.get(last) ?? null;
       const regs = new Map(registers.map(([name, v]) => [name, { node: constant(v), epoch: -1 }]));
       const given = this.#given(acc, 'before');
       const pending = waits ? (v) => this.#given(v, i.name) : null;
-      const old = { outside: false, id: ++this.#serial, given: [], newest: this.#newest, since: 0 };
+      const old = { outside: false, id: began, given: [], newest: this.#newest, since: 0 };
       return { ...old, code, regs, acc: given, next, last: i, pending, ghosts: above };
     });
     return this;
@@ -654,7 +654,7 @@ export class Shadow {
       next: 0,
       last: null,
       pending: null,
-      id: ++this.#serial,
+      id: this.position, // Of its call in the trace: the same for every walk that comes by here
       given: this.#allGiven(values, passed),
       newest: this.#newest,
       since: caller?.since ?? 0,

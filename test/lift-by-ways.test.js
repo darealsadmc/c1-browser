@@ -17,7 +17,7 @@ function formulasOf(lifted) {
     for (const [at, ways] of o.blocks) {
       for (const w of ways) {
         const effects = w.effects.map((e) => [e.target ?? e.place, e.f]);
-        const all = [w.conditions, w.next, w.ends, w.calls.map((c) => c.f), effects];
+        const all = [w.conditions, w.next, w.ends, w.calls.map((c) => c.f), effects, w.assumes, w.split];
         found.set(`${o.opcode} ${at} ${w.path}`, isExplained(w) ? spell(all) : null);
       }
     }
@@ -36,14 +36,23 @@ function isSame(a, b, names) {
   });
 }
 
-for (const name of ['plain/fnv1a', 'functions/stack', 'merged/sort', 'hard/3', 'random-8/1', 'virtualizer/fnv']) {
+const NAMES = [
+  ...['plain/fnv1a', 'functions/stack', 'merged/sort', 'hard/3', 'random-8/1', 'virtualizer/fnv'],
+  'guard-plain/gcd', // Constants that only the whole trace proves
+  'boxed/fnv1a', // Opcodes that share a handler, and the last instruction
+  'eval/fnv1a', // One run in all parts: what its functions are called
+  'functions/direct', // Runs inside of a run
+  'forms/switch', // What is known of a variable since the beginning
+];
+for (const name of NAMES) {
   test(`some instructions give the formulas of the whole walk: ${name}`, { skip }, async () => {
     const { script, seen } = caseNamed(name);
     const [records] = await traceOf(script(seen));
     const dispatch = findDispatch(records);
     const whole = lift(records, { dispatch });
-    const { lifted, visits, read } = liftByWays(records, dispatch);
-    assert.ok(read < visits);
+    const { lifted, visits, read } = liftByWays(records, dispatch, { evenUnsure: true });
+    // If the first instruction starts the run in which all others are, everything belongs to it.
+    assert.ok(['boxed/fnv1a', 'functions/direct'].includes(name) ? read === visits : read < visits);
     assert.equal(visits, whole.cut);
     const [all, few] = [whole, lifted].map(formulasOf);
     assert.deepEqual([...few.keys()].sort(), [...all.keys()].sort());
