@@ -108,12 +108,12 @@ test('a merged opcode is explained both when its operands meet and when they do 
 test('an opcode that was only seen with operands apart does not claim to know the other case', { skip }, async () => {
   const { vm, explained } = await lifted(merged([1, 0, 5, 2, 1, 2, 3, 0, 2, 2, 0, 1, 3, 1, 1, 7, 3, 2, 2, 1, 2, 0, 4]));
   const [way] = explained.opcodes.get(1).blocks.get('start');
-  assert.deepEqual(way.assumes.map(spoken), ['op4 !== op1']);
+  assert.deepEqual(way.assumes.map(spoken), ['op4 != op1']);
   const machine = new Machine(vm, explained);
   const [program] = [...machine.memory.cells.keys()].filter((k) => machine.memory.cells.get(k) === 7);
   machine.memory.cells.set(
     program.replace(/\d+$/, (n) => Number(n) + 2),
     1,
   ); // The second one now reads what it wrote.
-  assert.equal(machine.run().stopped, 'opcode 1 was never seen without op4 !== op1');
+  assert.equal(machine.run().stopped, 'opcode 1 was never seen without op4 != op1');
 });

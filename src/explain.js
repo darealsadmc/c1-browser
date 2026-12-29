@@ -395,7 +395,8 @@ function dropGuards(opcodes) {
 // A condition with its answer, as text.
 export function spoken([f, answer]) {
   if (answer) return written(f);
-  return f[0] === '===' ? written(['!==', f[1], f[2]]) : written(['!', f]);
+  const opposite = { '===': '!==', '==': '!=' }[f[0]];
+  return opposite ? written([opposite, f[1], f[2]]) : written(['!', f]);
 }
 
 // Runs the formulas instead of the VM. It begins with what the recorded run found; `memory` may be changed before

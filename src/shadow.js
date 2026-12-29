@@ -211,6 +211,7 @@ export const isPureName = (name) => PURE.test(name) && !/^(apply|call)$/.test(na
 const isPure = (v) => v instanceof Ref && v.what === 'native' && isPureName(v.about);
 // Whether a value can be called.
 // What a script makes with `new` and only its methods can look into. The object says then which one it is.
+const MAKES_CODE = /^(eval|\w*Function)$/;
 const COLLECTIONS = new Set(['Map', 'WeakMap', 'Set', 'WeakSet']);
 export const isCode = (v) => v instanceof Ref && /^(function|native|bound)$/.test(v.what);
 
@@ -223,6 +224,7 @@ export const isCode = (v) => v instanceof Ref && /^(function|native|bound)$/.tes
 //                                            nothing that was read there before counts
 //   isAsked(v)                               whether this object is the browser's, so that each read of a field that
 //                                            the script did not write is a reading of its own
+//   makesCode(nodes)                         these texts become code now
 //   empty(length)                            the last entry of a list without any was taken
 //   load(node, object, key)                  what a read gave, also when it was known already
 //   write(cell, node, object, key)           `cell` is null for a place that has no name
@@ -260,6 +262,7 @@ export class Shadow {
   texts = new Set(); // Places in the code that count up what can be a text, see src/unproven-numbers.js
   #epoch = 0;
   #epochs = 0;
+  #worked = new Set(); // Numbers of objects that a function of the language made of something that is no constant
   #newest = 0; // The highest number an object had so far
   // V8 says that a function has ended when it sees another one that is not deeper on the machine's stack. A built-in
   // that calls back from deeper inside, such as JSON.stringify, makes it look as if one callback ran the next. These
@@ -772,6 +775,7 @@ export class Shadow {
   #isOwn({ v: object }, { v: key }) {
     if (!this.own || !(object instanceof Ref)) return false;
     if (object.what === 'scope') return this.own.places.has(`${object.id}.${key}`);
+    if (this.#worked.has(object.id)) return false;
     // Only by name: a number that is known now can be the address of the next instruction.
     return typeof key === 'string' && this.own.objects.get(object.id) < this.steps;
   }
@@ -1059,14 +1063,18 @@ export class Shadow {
       }
       default:
     }
+    if (name === 'CallRuntime') this.#directEval(f, row(o[1], o[2]));
     if (name === 'Construct' || name === 'ConstructWithSpread') {
       const args = (i[ROW] ??= row(o[1], o[2])).map((r) => this.#get(f, r));
       const callee = this.#get(f, o[0]);
       f.call = { callee, receiver: undefined, args, name: 'new', isSpread: name === 'ConstructWithSpread' };
+      const newest = this.#newest;
       const native = name === 'Construct' && callee.v instanceof Ref && callee.v.what === 'native';
+      if (MAKES_CODE.test(callee.v?.about) && callee.v.what === 'native') this.#eyes.makesCode?.(args);
       wait((v) => {
         if (!native) return this.#given(v, `new ${callee.v instanceof Ref ? callee.v.about : ''}`);
         if (v instanceof Ref && COLLECTIONS.has(callee.v.about)) v.collection = callee.v.about;
+        this.#workedOut(v, args, newest);
         return this.#made(f, { name: 'new', callee, args }, v);
       });
       return;
@@ -1155,6 +1163,17 @@ export class Shadow {
     this.#eyes.asked?.(node);
     return node;
   }
+  // For `eval(text)` V8 first asks its runtime for the function that the text becomes, with eval itself and the text.
+  #directEval(f, registers) {
+    if (registers.length < 2) return;
+    const [callee, text] = registers.slice(0, 2).map((r) => this.#get(f, r));
+    if (callee.v instanceof Ref && callee.v.what === 'native' && callee.v.about === 'eval')
+      this.#eyes.makesCode?.([text]);
+  }
+  // What such an object holds is no constant, although the script never wrote it.
+  #workedOut(v, from, newest) {
+    if (v instanceof Ref && v.id > newest && !from.every(isFixed)) this.#worked.add(v.id);
+  }
   // A new object. Like a call, it stays where it is: made twice, it is two objects.
   #made(f, about, v) {
     const length = about.kind === 'array' ? (this.#lengths.get(v?.id) ?? 0) : 0;
@@ -1192,7 +1211,10 @@ export class Shadow {
     const native = callee.v instanceof Ref && callee.v.what === 'native';
     const name = native ? callee.v.about : '';
     f.call = { callee, receiver, args, name };
+    if (native && MAKES_CODE.test(name)) this.#eyes.makesCode?.(args);
+    const newest = this.#newest;
     const called = (v) => {
+      if (native) this.#workedOut(v, [receiver, ...args], newest);
       const passes = /^(apply|call)$/.test(name); // It is as pure as the function it runs
       const pure =
         native && !lookedUp && PURE.test(name) && (!passes || (receiver.op === 'const' && isPure(receiver.v)));
