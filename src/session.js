@@ -8,7 +8,7 @@ import { howItEnded } from './endings.js';
 import { EngineItems } from './engine.js';
 import { Flows } from './flows.js';
 import { Peers } from './peers.js';
-import { covers, siteOf } from './sites.js';
+import { covers, siteInside } from './sites.js';
 import { md5 } from './digests.js';
 import { summary } from './visits.js';
 import { Wire } from './wire.js';
@@ -130,7 +130,7 @@ export class Session {
     this.#gave.delete(item);
     for (const c of cookies) this.#change(c, { page: item.page });
   }
-  #isHidden(url) { return !!this.#hidden.length && covers(this.#hidden, siteOf(url)); }
+  #isHidden(url) { return !!this.#hidden.length && covers(this.#hidden, siteInside(url)); }
   #veil(item) {
     // An agent may have opened a site that was hidden only later.
     const address = item.kind === 'agent' ? item.value : item.url;
