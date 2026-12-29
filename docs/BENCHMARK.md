@@ -42,9 +42,22 @@ that could be reached: the analysis takes its ways from the first recording only
 **A formula is right only for registers nobody recorded.** Each instruction is carried out by the known answer and by the listing on the same
 registers: those of real runs, four changed copies of each, and copies in which the registers of this instruction get values that tell close
 formulas apart: equal ones, neighbours, both signs, no common bits, the constants of the formula. A formula that only fits the recorded values
-fails there. `test/benchmark-close-formulas.test.js` makes formulas wrong on purpose. Of 1,500 with each of two seeds that
-played no part in the repair, 99.1% to 99.6% are found out, with one or three recorded states; before issue 294 it was 77% to 91%. What gets through is mostly a comparison with a constant
-that only one number in thousands tells apart. A register keeps its kind of value, so `==` for `===` between two numbers counts as right.
+fails there.
+
+**How surely "right" is right.** `test/benchmark-close-formulas.test.js` makes formulas at random and one place of each wrong on purpose. Whether
+the two really differ is decided by thousands of random registers, without the benchmark. Found out, of 1,500 for each number:
+
+| Recorded states | Before issue 294 | Now, the same formulas | Now, other formulas |
+|---|---|---|---|
+| three | 90.7% | 99.3% | 99.5% |
+| one: 3, 4, 9 | 81.5% | 99.1% | 99.5% |
+| one: 0, 0, 0 | 77.2% | 99.3% | 99.6% |
+
+Neither of the two seeds played a part in the repair. What still gets through:
+
+- Mostly comparisons with a constant that very few numbers tell apart, such as `(8 + r2) < 100` for `(9 + r2) < 100`.
+- What differs only for another kind of value, such as `==` for `===` between two numbers: a register keeps the kind that it had.
+- These formulas have numbers only. For lists, texts and answers there are eight single cases in the test and no share.
 
 **The known answers are tested themselves.** `test/benchmark.test.js` runs them as a machine of their own, and they have to give what the
 script gives, for all inputs. It also gives the scorer wrong formulas, which it has to find.
