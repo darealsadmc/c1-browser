@@ -166,7 +166,12 @@ function programFor(made, lifted, entry, all, rounds) {
   // Also those entries that nobody read when it was recorded.
   const entered = cells
     .filter(({ id }) => whole.has(id))
-    .map(({ id, key, n }) => `${nameOf(id)}[${JSON.stringify(key)}] = ${literal(entry.inputs[n].value)};`);
+    .map(({ id, key, n }) => {
+      const [name, { value }] = [nameOf(id), entry.inputs[n]];
+      // Nothing was found behind the end of a list, and to write that down would make it longer.
+      const isThere = value === undefined && /^\d+$/.test(key) ? `if (!(${name}.length <= ${key})) ` : '';
+      return `${isThere}${name}[${JSON.stringify(key)}] = ${literal(value)};`;
+    });
   const inputs = all.map((changes) => {
     const values = entry.inputs.map(({ path, value }) => literal(valueAt(path, value, changes)));
     const does = changes.flatMap(({ path, length, value }) => {
