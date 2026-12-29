@@ -59,6 +59,18 @@ test('a name given in the code stands wherever the same thing does', { skip, tim
   await name('address');
   await until('the parameter', code, (text) => /sendEvent\(address\)[\s\S]*fetch\(address\)/.test(text));
 
+  // The filter finds it by that name, in the page and in the worker that searches.
+  const filter = (words) => c1(`(() => { const f = document.getElementById('find'); f.value = '${words}'; f.dispatchEvent(new Event('input')); })()`); // prettier-ignore
+  const rows = () => c1(`document.querySelectorAll('#view .row').length`);
+  await c1(`[...document.querySelectorAll('#tabs button')].find((b) => b.textContent.startsWith('Network')).click()`);
+  await filter('fn:=sendEvent');
+  await until('the request of the function', rows, (n) => n === 1);
+  await filter('fn:=another');
+  await until('no request', rows, (n) => n === 0);
+  await c1(`[...document.querySelectorAll('#tabs button')].find((b) => b.textContent.startsWith('Execution')).click()`);
+  await filter('fn:=sendEvent');
+  await until('what the worker found', () => c1(`document.getElementById('view').innerText`), (text) => /sendEvent/.test(text)); // prettier-ignore
+
   c1 = await browser.open(`${server.url}#Code`);
   await until('both in a new page', code, (text) => /sendEvent\(address\)/.test(text));
   assert.equal(await c1(`document.querySelector('.given').title`), '_0x3c');
