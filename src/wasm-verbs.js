@@ -17,6 +17,12 @@ const SECONDS = 30;
 const BYTES = 64; // Of each change in memory
 const EXPERIMENT = 'An experiment with chosen inputs, not something that was recorded. The outside is cut off: imports only give what was chosen, or 0'; // prettier-ignore
 
+const COMPARED = [
+  'same: the same instructions and numbers, and every function, import, global and piece of data they name belongs to the one in the other module, with the same bytes at the places they name, up to the next place that a function names and at most 4096. What is called there has a state of its own',
+  'moved: only numbers that can be places in memory are others, and the same bytes stand there. They are listed',
+  'unclear: the same instructions, but nothing tells whether what not_compared names belongs together, or, as data moved, whether other_data belongs to what the function reads',
+  'changed: anything else. values: other numbers. outside: something else is called or read. other_data: other bytes at a place. alike: the share of equal pieces of three instructions. A pair that is only "much alike" is a guess',
+];
 const hex = (n) => `0x${n.toString(16).padStart(6, '0')}`;
 // A part of a list, and what was left out of it.
 const page = (list, after, limit) => ({
@@ -92,6 +98,8 @@ const algorithmRow = (a) => ({
   signs: a.found,
   ...(a.missing?.length && { missing: a.missing }),
   ...(a.changed.length && { changed: a.changed }),
+  ...(a.compared && { compared: a.compared }),
+  ...(a.notCompared && { not_compared: a.notCompared }),
 });
 
 const tableRow = (t) => ({
@@ -235,18 +243,50 @@ const SHOWS = {
   compare(x, { against, after, limit = ROWS }, open) {
     if (against === undefined) throw new Error('compare needs a second module; give against');
     const y = open(against);
-    const { pairs, removed, added } = compareModules(x.m, y.m);
+    const { pairs, removed, added, memory, tables } = compareModules(x.m, y.m);
     const own = pairs.filter((p) => !x.m.functions[p.from].import);
     const count = (state) => own.filter((p) => p.state === state).length;
-    const changed = own.filter((p) => p.state === 'changed').sort((p, q) => p.alike - q.alike);
+    const RANK = ['changed', 'unclear', 'moved'];
+    const differ = own
+      .filter((p) => p.state !== 'same')
+      .sort((p, q) => RANK.indexOf(p.state) - RANK.indexOf(q.state) || p.alike - q.alike);
     const about = (z, n) => ({ function: n, size: z.m.functions[n].end - z.m.functions[n].at, data: fromPage('script', { name: z.nameOf(n) }) }); // prettier-ignore
     const isOwn = (z) => (n) => !z.m.functions[n].import;
-    const rows = changed.map((p) => ({ function: p.from, now: p.to, alike: Math.floor(p.alike * 100) / 100, paired_because: p.how, data: fromPage('script', { name: x.nameOf(p.from), now: y.nameOf(p.to) }) })); // prettier-ignore
+    const numbered = (kind, z, n) => (kind === 'function' ? z.nameOf(n) : `${kind} ${n}`);
+    const named = (list) => few(list.map(({ kind, was, now }) => `${numbered(kind, x, was)} -> ${numbered(kind, y, now)}`)); // prettier-ignore
+    const rows = differ.map((p) => ({
+      function: p.from,
+      now: p.to,
+      state: p.state,
+      alike: Math.floor(p.alike * 100) / 100,
+      paired_because: p.how,
+      data: fromPage('script', {
+        name: x.nameOf(p.from),
+        now: y.nameOf(p.to),
+        ...(p.numbers.length && { values: few(p.numbers.map(({ was, now }) => `${was} -> ${now}`)) }),
+        ...(p.others.length && { outside: named(p.others) }),
+        ...(p.open.length && { not_compared: named(p.open) }),
+      }),
+      ...(p.data.length && { other_data: few(p.data.map(({ was, now, bytes }) => `${hex(was)} -> ${hex(now)}: ${bytes} bytes`)) }), // prettier-ignore
+    }));
+    const notes = [
+      ...(memory.unplaced ? [`${memory.unplaced} pieces of data go to a place that is only known when the module runs, so they were not compared`] : []), // prettier-ignore
+      ...(tables.places || !tables.isKnown ? [`What a call through a table reaches: ${tables.others} of ${tables.places} places hold a function that does not belong to the other one${tables.isKnown ? '' : ', and a table can be changed while the module runs'}. This is not part of any state above`] : []), // prettier-ignore
+    ];
     return {
       same: count('same'),
       moved: count('moved'),
-      changed: changed.length,
-      note: 'moved: only numbers from 1024 on, which can be places in memory, are different. alike: the share of equal pieces of three instructions. A pair that is only "much alike" is a guess', // prettier-ignore
+      unclear: count('unclear'),
+      changed: count('changed'),
+      means: COMPARED,
+      memory: {
+        differs: memory.bytes,
+        parts: memory.ranges.length,
+        ...(memory.ranges.length && {
+          other_data: few(memory.ranges.map(([from, to]) => `${hex(from)} to ${hex(to)}`)),
+        }),
+      },
+      ...(notes.length && { notes }),
       ...page(rows, after, limit),
       removed: page(removed.filter(isOwn(x)).map((n) => about(x, n)), after, limit), // prettier-ignore
       added: page(added.filter(isOwn(y)).map((n) => about(y, n)), after, limit), // prettier-ignore

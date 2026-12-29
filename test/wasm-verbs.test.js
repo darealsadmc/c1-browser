@@ -23,9 +23,10 @@ const wasm = (o) => call('wasm', { module, ...o });
 test('a summary names what is known', async () => {
   const s = await wasm({});
   assert.equal(s.functions, 9);
-  assert.ok(
-    s.algorithms.some((a) => a.algorithm === 'SHA-1' && a.confidence === 'strong' && /^0x[\da-f]{6}$/.test(a.at)),
-  );
+  const sha1 = s.algorithms.find((a) => a.algorithm === 'SHA-1');
+  assert.match(sha1.at, /^0x[\da-f]{6}$/);
+  assert.deepEqual([sha1.confidence, sha1.missing, sha1.compared], ['likely', undefined, undefined]);
+  assert.deepEqual(sha1.not_compared, ['its calculation, as there is no recorded run of it']);
   assert.ok(s.exports.values.includes('fnv: function 2'));
 });
 
@@ -42,7 +43,7 @@ test('lists are cut, and say how to go on', async () => {
 test('code has its bytes and the names of what is in it', async () => {
   const { code, signature } = await wasm({ show: 'code', function: 'fnv' });
   assert.equal(signature, '(i32, i32) -> i32');
-  assert.match(code.text, /0x[\da-f]{6} .*0x811c9dc5.*\/\/ FNV-1a, 32 bit \(strong\)/);
+  assert.match(code.text, /0x[\da-f]{6} .*0x811c9dc5.*\/\/ FNV-1a, 32 bit \(likely\)/);
   const whole = await wasm({ show: 'code', limit: 100000 });
   assert.doesNotThrow(() => new Function('words', 'imports', whole.code.text));
 });

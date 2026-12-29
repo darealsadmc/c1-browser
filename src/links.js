@@ -15,10 +15,11 @@ export const [READ, WRITE, MAYBE] = [0, 1, 2]; // MAYBE: a read, and `writer` ca
 const FIRST = 1 << 12;
 const MOST_ENTRIES = 1 << 22; // Of a list that is kept as a list
 // Built-in functions that do not change what they are given. `about` is the name that V8 itself has for it.
+// The ones that use a pattern are not here (test, exec, match, replace): they write its lastIndex.
 const QUIET = new Set(
-  `at charAt charCodeAt codePointAt concat endsWith entries fromCharCode get has hasOwnProperty includes indexOf isArray
+  `Number at charAt charCodeAt codePointAt concat create endsWith entries fromCharCode get has hasOwnProperty includes indexOf isArray
   join keys lastIndexOf map forEach filter reduce some every find findIndex slice startsWith subarray substr substring
-  test toString valueOf values`.split(/\s+/),
+  toString valueOf values`.split(/\s+/),
 );
 
 class Column {

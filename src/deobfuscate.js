@@ -4,12 +4,16 @@
 import { Constants, isPlain, nameNeeded, relayOf, VALUE_NAMES, written } from './constants.js';
 import { chooseDecoders } from './decoder-choice.js';
 import { keyOf } from './decoders.js';
+import { Existing } from './existing.js';
 import { arranging, machineryOf } from './machinery.js';
+import { bare, Origins, Places, sameNodes } from './origins.js';
 import { readable } from './readable.js';
 import { isListed, listOf, Rewrite } from './rewrite.js';
 import { isFunction, parse, scopesOf, walk } from './scopes.js';
 import { BROWSER } from './standard.js';
 import { straighten } from './straighten.js';
+import { takeApart } from './take-apart.js';
+import { unflatten } from './unflatten.js';
 import { unpack } from './unpack.js';
 
 const ROUNDS = 60;
@@ -26,11 +30,12 @@ class Round {
     Object.assign(this, { text, state });
     this.scope = scopesOf(parse(text));
     this.nodes = [...this.scope.parents.keys()];
-    this.change = new Rewrite(text, this.scope.parents);
+    this.change = new Rewrite(text, this.scope.parents, state.origins?.isOn);
     this.constants = new Constants(this.scope);
     // For the arguments of a decoder also through variables that never change.
     this.deep = new Constants(this.scope, (v) => this.valueOf(v));
     this.names = new Set(this.scope.variables.map((v) => v.name));
+    this.existing = new Existing(this.scope);
   }
   // Whether a value can be written down: `undefined` is no longer the value where a variable is called so.
   canWrite(v) {
@@ -46,6 +51,12 @@ class Round {
     if (variable.init || variable.writes.length > 1) return null;
     const above = this.scope.parents.get(variable.writes[0]);
     return above.type === 'AssignmentExpression' && above.operator === '=' ? above.right : null;
+  }
+  // Whether the variable certainly has that value at the place `id`.
+  exists(variable, id) {
+    if (variable.kind === 'function') return true;
+    const [first] = variable.init ? variable.declared : variable.writes;
+    return this.existing.at(this.scope.parents.get(first), id);
   }
   count(what, n = 1) {
     this.state.counts[what] = (this.state.counts[what] ?? 0) + n;
@@ -91,7 +102,8 @@ function foldConstants(round) {
     }
     const found = /^(Unary|Binary)Expression$/.test(node.type) && constants.get(node);
     if (found) {
-      const isDone = node.operator === '-' && node.argument?.type === 'Literal' && found.v < 0;
+      const isDone =
+        node.operator === '-' && node.argument?.type === 'Literal' && (found.v < 0 || Object.is(found.v, -0));
       const isInside = parent && constants.get(parent) && /^(Unary|Binary)Expression$/.test(parent.type);
       if (isDone || isInside || !round.canWrite(found.v)) continue;
       const text = written(found.v);
@@ -166,17 +178,17 @@ function putParts(round) {
     )
       continue;
     let used = 0;
-    for (const { at } of places) {
+    for (const { id, at } of places) {
       const key = at.computed ? constants.get(at.property)?.v : at.property.name;
       const part = parts.get(String(key));
-      if (key === undefined || !part) continue;
+      if (key === undefined || !part || !round.exists(v, id)) continue;
       const call = scope.parents.get(at);
       const isCalled = call.type === 'CallExpression' && call.callee === at;
       if (isFunction(part)) {
         if (isCalled && putCall(round, call, part)) used++;
       } else if (!isCalled || part.type === 'Identifier') {
         used++;
-        round.replace(at, 'parts', () => `(${change.of(part)})`);
+        round.replace(at, 'parts', () => `(${bare(change.of(part))})`); // It stands for the place that uses it
       }
     }
     if (used) state.spent.add(v.name);
@@ -258,7 +270,8 @@ function putWrappers(round) {
     if (state.decoders.has(v.name)) state.decoders.delete(v.name);
     for (const id of v.refs) {
       const call = scope.parents.get(id);
-      if (call.type === 'CallExpression' && call.callee === id && putCall(round, call, fn)) state.spent.add(v.name);
+      if (call.type !== 'CallExpression' || call.callee !== id || !round.exists(v, id)) continue;
+      if (putCall(round, call, fn)) state.spent.add(v.name);
     }
   }
 }
@@ -359,7 +372,7 @@ function splitStatements(round) {
     const end = list?.findIndex((s) => JUMP.test(s.type)) ?? -1;
     if (end < 0) continue;
     for (const s of list.slice(end + 1)) {
-      if (s.type === 'FunctionDeclaration' || (s.type === 'VariableDeclaration' && isBare(s))) continue;
+      if (/^(FunctionDeclaration|EmptyStatement)$/.test(s.type) || (s.type === 'VariableDeclaration' && isBare(s))) continue; // prettier-ignore
       change.put(s, () => keptOf(s, round));
       round.count('branches');
     }
@@ -488,6 +501,8 @@ const STEPS = [
   putGetters,
   putWrappers,
   straighten,
+  takeApart,
+  unflatten,
   splitStatements,
   answerFirst,
   declareLate,
@@ -495,7 +510,7 @@ const STEPS = [
   dropParams,
   dropUnused,
 ];
-const CAREFUL = [foldConstants, putTexts, splitStatements];
+const CAREFUL = [foldConstants, putTexts, unflatten, splitStatements];
 
 function rounds(text, state, steps) {
   let now = text;
@@ -505,7 +520,7 @@ function rounds(text, state, steps) {
     // One step after the other, but those that do not touch the same nodes share a round.
     steps.forEach((step) => step(round));
     if (!round.change.size) return now;
-    const next = round.change.of(round.scope.ast);
+    const next = state.origins.take(round.change.of(round.scope.ast));
     if (next === now) return now;
     now = next;
   }
@@ -530,10 +545,12 @@ function nameShort({ scope, change }) {
 // { code, counts, notes, decoders }. `tables`: from src/decoders.js, for a script that began at the same position.
 // `decode(program, calls)` runs the part of the script that decodes, for calls that never happened, and gives a list
 // of texts.
-export async function deobfuscate(source, { tables = [], decode } = {}) {
+/** `places`: also say where each part of the readable code comes from, as `places` of src/origins.js. */
+export async function deobfuscate(source, { tables = [], decode, places = false } = {}) {
   const state = { decoders: new Map(), wanted: new Map(), spent: new Set(), unsure: new Set(), counts: {}, notes: [] };
   const { text, layers, whereIs } = unpack(source);
   if (layers) state.counts.unpacked = layers;
+  state.origins = new Origins(text, places);
   const first = new Round(text, state);
   const isOpen = first.scope.isOpen;
   if (isOpen) state.notes.push('eval or with can see the variables, so none was moved, renamed or removed');
@@ -542,8 +559,11 @@ export async function deobfuscate(source, { tables = [], decode } = {}) {
   state.notes.push(...chosen.notes);
   for (const [v, decoder] of chosen.decoders) state.decoders.set(renamed.get(v) ?? v.name, decoder);
   const steps = isOpen ? CAREFUL : STEPS;
-  const named = first.change.of(first.scope.ast);
-  const machinery = (code) => machineryOf(new Round(code, state).scope, code, new Set(state.decoders.keys()));
+  const named = state.origins.take(first.change.of(first.scope.ast));
+  const machinery = (code) => {
+    const { scope, change } = new Round(code, state);
+    return machineryOf(scope, code, new Set(state.decoders.keys()), (start, end) => change.piece(start, end));
+  };
   const apart = state.decoders.size ? machinery(named) : null;
   if (apart?.reads.length)
     state.notes.push(`the decoders also read ${apart.reads.join(', ')}: in another run the texts could be others`);
@@ -553,7 +573,7 @@ export async function deobfuscate(source, { tables = [], decode } = {}) {
     if (state.wanted.size && decode && (await decodeRest(apart, state, decode))) now = rounds(now, state, steps);
     const { rest, removed } = machinery(now);
     if (removed) {
-      now = rounds(rest, state, steps);
+      now = rounds(state.origins.take(rest), state, steps);
       state.counts.removed = (state.counts.removed ?? 0) + removed;
     }
   }
@@ -561,28 +581,41 @@ export async function deobfuscate(source, { tables = [], decode } = {}) {
   for (const name of state.unsure)
     state.notes.push(`${name} can tell how many arguments it got, so calls with fewer were left as they are`);
   if (state.wanted.size) state.notes.push(`${state.wanted.size} calls of a decoder never ran and are not decoded`);
+  if (state.left)
+    state.notes.push(`${state.left} statements of flattened loops were left out, because no state leads to them`);
+  if (state.calledHere)
+    state.notes.push(`taken to be called from this script only: ${[...state.calledHere].slice(0, 20).join(', ')}`);
   if (now.includes('(((.+)+)+)+$')) state.notes.push('it checks its own text and would hang after a change');
   if (!isOpen) {
     const last = new Round(now, state);
     nameShort(last);
-    now = last.change.of(last.scope.ast);
+    now = state.origins.take(last.change.of(last.scope.ast));
   }
   const { code } = await readable(now);
-  return { code, counts: state.counts, notes: state.notes, decoders: [...state.decoders.keys()] };
+  const nodes = state.origins.isOn ? sameNodes(now, code) : null;
+  const made = nodes && new Places({ original: text, readable: code, nodes, pieces: state.origins.pieces });
+  return {
+    ...(places && { places: made }),
+    code,
+    counts: state.counts,
+    notes: state.notes,
+    decoders: [...state.decoders.keys()],
+  };
 }
 
 // Functions that nothing in the script uses go to the end, with all that only they use. Another script could still
 // call them, so they are not removed.
 function unusedLast(text, state) {
-  const { scope } = new Round(text, state);
+  const { scope, change } = new Round(text, state);
   const lonely = scope.variables.filter(
     (v) => v.scope === scope.program && v.kind === 'function' && v.refs.every((id) => v.at.start <= id.start && id.end <= v.at.end), // prettier-ignore
   );
   if (!lonely.length) return text;
-  const { rest, taken } = machineryOf(scope, text, new Set(lonely.map((v) => v.name)));
-  if (!taken || !rest.replace(/[\s;]/g, '')) return text;
+  const names = new Set(lonely.map((v) => v.name));
+  const { rest, taken } = machineryOf(scope, text, names, (start, end) => change.piece(start, end));
+  if (!taken || !bare(rest).replace(/[\s;]/g, '')) return text;
   state.notes.push(`${lonely.length} functions are not used by this script and stand at its end`);
-  return `${rest}\n\n// Nothing in this script uses what follows.\n${taken}`;
+  return state.origins.take(`${rest}\n\n// Nothing in this script uses what follows.\n${taken}`);
 }
 
 // Whether decoders that use `arguments` give the same when the last arguments are missing as when they are undefined.

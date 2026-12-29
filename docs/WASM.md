@@ -44,11 +44,26 @@ they leave behind, such as the path of a Rust crate; a stripped library stays un
 
 Numbers of functions and places in memory move with every build, so they are not compared as they are. Functions are paired by name, by
 what they do, by where they are called from, by their order, and at last by how much they are alike. Only the last is a guess, and is
-marked so. A pair is `same`, `moved` (only numbers from 1024 on, which can be addresses, differ) or `changed`.
+marked so. After that it is asked whether what the numbers stand for belongs together: a call has to reach the paired function or the
+import of the same name, a global has to begin with the same value, and at a place in memory the same bytes have to stand, up to the next
+place that a function names and at most 4096.
+
+| State | Meaning |
+|---|---|
+| `same` | the same instructions and numbers, and everything they name belongs together. What is called there has a state of its own |
+| `moved` | only numbers that can be places in memory are others, and the same bytes stand there. The numbers are listed |
+| `unclear` | the same instructions, but nothing tells whether what `not_compared` names belongs together, or whether `other_data` is a change |
+| `changed` | anything else: other instructions, other `values`, something else in `outside` that is called or read, or other data |
+
+A number can be a place when it is at least 1024, lies in the memory the module begins with, and is not multiplied, shifted, or used with
+`and`, `xor` or a division. So a number that is only added or compared can be told as `moved` when it is none; it is listed for that reason.
+When data moved, nobody knows where a table ends or which of its values are places, so other bytes make a function `unclear` and not
+`changed`. The whole memory is compared as well, and what a call through a table reaches is told apart from the states.
 
 Measured with the names hidden, on the Brotli library with 182 functions of its own: a new version with its files in another order, all
 182 right; `-O3` instead of `-O2`, 170 of 177 right and none wrong; `-Os` instead of `-O2`, 113 of 181 right and 1 wrong. Functions that
-the compiler put into others are not found.
+the compiler put into others are not found. In that new version one function has another code, and it is the only one called `changed`; 99
+are `same`, 31 `moved`, and 51 `unclear` because of data that moved. With the files in the old order it is 181 `same` and 1 `changed`.
 
 ## One function alone
 

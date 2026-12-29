@@ -20,6 +20,8 @@ const REPEATED = 3; // Times the same was decoded with the same result
 const POSITIONS = 8; // Different positions of a list of constants that were read
 const READERS = 3; // Different functions that read it
 const PART = 0.1; // Of all steps, for a function that was called less often
+const WIDER = 4; // Times as many steps are looked at when too few of them were left
+const ENOUGH = 0.5; // Of the steps that were asked for
 const MANY = 20_000; // Different calls of one function that are kept
 
 // What is known of every object, in one byte each: a large trace has millions of them.
@@ -57,12 +59,31 @@ const cache = new WeakMap(); // Records -> what was found in them
 //   arguments -> text, earlier: the functions that ran, for each place that called it when it still gave other texts };
 //   one that is not busy is only taken for a decoder because it shares something with one that is,
 //   calls, definitions: what Shadow needs to leave them out, own: see src/own-constants.js,
-//   lists: Set of the lists of constants, answers: Map "object property" -> true or false }.
-export function decodersOf(records) {
-  if (!cache.has(records)) cache.set(records, search(records));
-  return cache.get(records);
+//   lists: Set of the lists of constants, answers: Map "object property" -> true or false,
+//   isWhole: the search came to the end of the trace, left: how many steps outside of `calls` it saw at most }.
+// Up to `most` steps outside of what was found are looked at, for whoever does not look further either. What was found
+// then holds for these steps: later ones can still show that a function is no decoder.
+export function decodersOf(records, most = Infinity) {
+  if (!cache.has(records)) cache.set(records, new Map());
+  const known = cache.get(records);
+  if (known.has(Infinity)) return known.get(Infinity);
+  if (!known.has(most)) {
+    const found = searchFor(records, most);
+    known.set(found.isWhole ? Infinity : most, found);
+    return found;
+  }
+  return known.get(most);
 }
-function search(records) {
+// Where nearly all that runs decodes texts, the program itself can begin late.
+function searchFor(records, most) {
+  for (let steps = most; ; steps *= WIDER) {
+    const found = search(records, steps);
+    let left = steps;
+    for (const range of found.calls.values()) left -= range.steps;
+    if (found.isWhole || left >= most * ENOUGH) return { ...found, left };
+  }
+}
+function search(records, most) {
   const functions = new Map(); // Number -> what it was given and gave
   const stacks = new Map(); // Which functions are running, as text -> { codes }
   // Place or object -> { used, changed }: Sets of stacks. Only those under which something runs that can still be a
@@ -228,7 +249,7 @@ function search(records) {
   };
   const shadow = new Shadow(records, eyes);
   own.watch(shadow);
-  shadow.run(stepsOf(records));
+  shadow.run(stepsOf(records), most);
 
   // What one of them changes may only be used while one of them runs.
   const able = new Set(
@@ -271,6 +292,7 @@ function search(records) {
   }
   const isConstants = (l) => l.values.size >= POSITIONS && l.readers.size >= READERS;
   return {
+    isWhole: shadow.steps < most,
     numbers,
     tables,
     calls: outermost([...numbers].flatMap((n) => functions.get(n).ranges)),
