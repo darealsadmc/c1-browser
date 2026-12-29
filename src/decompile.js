@@ -444,7 +444,10 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
   for (const [id, blocks] of bodies) bodies.set(id, join(blocks, id === 'main' ? entry : id));
   let live = shortest(bodies, places, entry);
   const elsewhere = guest === guests.main ? guests.elsewhere : [];
-  const changing = listsWritten(explained);
+  const targets = listsWritten(explained);
+  // Writing to `lists[x]` can change any list that lies in another one.
+  const reachesOthers = [...targets].some((key) => !tables.isSet(JSON.parse(key)));
+  const isChanging = (list) => targets.has(str(list)) || (reachesOthers && tables.wasListed(list));
   // Entries of the program, where its operands are put together from pieces of them.
   const ofProgram = (f) => {
     if (f[0] !== 'cell' || !isNum(f[2]) || !(run.memory instanceof Ref)) return undefined;
@@ -455,8 +458,9 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
   };
   const known = (f) =>
     globalOf(f, starts, lifted.globals, rests) ??
-    (changing.has(str(f[1])) ? undefined : ofProgram(f)) ??
-    (changing.has(str(f[1])) ? undefined : sameEverywhere(f, starts, elsewhere, assumed));
+    (f[0] === 'cell' && isChanging(f[1])
+      ? undefined
+      : (ofProgram(f) ?? sameEverywhere(f, starts, elsewhere, { assumed, rests })));
   if (settle(bodies, live, known)) live = shortest(bodies, places, entry);
   const formulas = [...bodies.values()].flatMap(formulasOf);
   const names = namesFor(formulas, places, run.memory, initial, fixed, naming);
@@ -721,7 +725,7 @@ function globalOf(f, starts, globals, rests) {
 // An interpreter can keep the constants of its program in a list of their own. An entry of a list that no instruction
 // writes to is taken for one if it was the same in every recording. Nothing proves that, so it is marked in the code.
 // Everything else, such as the length of a text that was given, stays what it is: where it came from is known.
-function sameEverywhere(f, starts, elsewhere, assumed) {
+function sameEverywhere(f, starts, elsewhere, { assumed, rests }) {
   if (!elsewhere.length || f[0] !== 'cell' || !isNum(f[2]) || typeof f[2][1] !== 'number') return undefined;
   const isList = f[1][0] === 'var' || f[1][0] === 'object' || (f[1][0] === 'cell' && f[1][1][0] === 'object');
   if (!isList) return undefined;
@@ -731,6 +735,7 @@ function sameEverywhere(f, starts, elsewhere, assumed) {
   const [v] = known;
   if (!seenThere || v instanceof Ref || typeof v === 'symbol' || !known.every((x) => Object.is(x, v))) return undefined;
   assumed.add(`${text(num(v))} is a constant: ${text(f)} was the same in every recording`);
+  rests.add(`${text(f)} being ${text(num(v))}`); // The mark in the code goes when it is calculated with
   return Object.assign(num(v), { 2: 'assumed' });
 }
 // The lists that any instruction of the VM writes to: registers, stacks and memory.
