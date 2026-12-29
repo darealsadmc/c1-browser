@@ -74,6 +74,7 @@ const PIECES = 1e9; // Numbers of programs in pieces, behind those of all object
 const isFrom = (node, address) => comesFrom(node, address) || comesFrom(node, base(address));
 const comesFrom = (node, what) => node === what || isSamePlace(node, what) || node.args.some((a) => comesFrom(a, what));
 const isSamePlace = (a, b) => (a.op === 'cell' && a.cell !== null && a.cell === b.cell) || (a.op === 'reg' && a.code === b.code && a.name === b.name); // prettier-ignore
+const isLengthOf = ({ op, args }, id) => op === 'cell' && args[1].v === 'length' && args[0].v?.id === id;
 // The name of a variable of the interpreter, or null for anything else.
 const placeName = (node, names) => {
   if (node.op === 'reg') return `f${node.code}.${node.name}`;
@@ -955,6 +956,8 @@ function cut(records, dispatch, about, most) {
           (!first && dispatch.position && placeName(key, names)) ||
           counters[runs.length],
         asWritten: placesOf(isFixed),
+        // Numbers that its code sets, and the length of the program.
+        constants: placesOf((node) => typeof node.v === 'number' && (isFixed(node) || isLengthOf(node, id))),
         asNamed: placesOf(isStandardObject), // Those with an object of the browser that the code names, `Math`
         calls: [], // Where the position of each caller lies, for a program that calls itself
         position: null,
