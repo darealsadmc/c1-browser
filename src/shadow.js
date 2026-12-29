@@ -21,6 +21,10 @@ export class Ref {
   }
 }
 export const OTHER = Symbol('not a value that is kept');
+// Whether a value is the one V8 had. The trace cuts long texts, but says how long they are.
+export const isSame = (mine, v) =>
+  Object.is(mine, v) ||
+  (typeof mine === 'string' && v instanceof Ref && v.length === mine.length && mine.startsWith(v.about));
 const PURE =
   /^(imul|fromCharCode|fromCodePoint|charCodeAt|codePointAt|charAt|at|apply|call|abs|ceil|floor|round|trunc|sign|sqrt|pow|min|max|log|exp|sin|cos|tan|atan|atan2|clz32|fround|hypot|cbrt|log2|log10|String|Number|Boolean|parseInt|parseFloat|toString|valueOf|slice|substring|substr|indexOf|join|concat|bind|keys|isArray|from|get|has|hasOwnProperty|split)$/;
 
@@ -92,8 +96,9 @@ export const CALC = {
 function equal(a, b, strict) {
   const isText = (v) => typeof v === 'string' || (v instanceof Ref && v.what === 'text');
   if (isText(a) && isText(b)) {
+    if (isSame(a, b) || isSame(b, a)) return OTHER; // What was cut can differ
     const start = (v) => v.about ?? v.slice(0, 1024);
-    return a !== b && start(a) === start(b) ? OTHER : a === b;
+    return a instanceof Ref && b instanceof Ref && a.length === b.length && start(a) === start(b) ? OTHER : a === b;
   }
   if (a === OTHER && b === OTHER) return OTHER;
   const same = a === b;
@@ -316,7 +321,8 @@ export class Shadow {
       const length = in_.varint();
       const here = chars();
       // One that is not here whole must not be calculated with.
-      this.#texts.set(id, here.length === length ? here : new Ref(id, 'text', here));
+      const cut = here.length < length && Object.assign(new Ref(id, 'text', here), { length });
+      this.#texts.set(id, cut || here);
       return;
     }
     const [what, about] = [in_.text().toString('latin1'), in_.text().toString('latin1')];
@@ -357,6 +363,7 @@ export class Shadow {
   #enter(in_, ended) {
     if (ended) this.#leave(ended);
     const code = this.#codes.get(in_.varint());
+    if (!code) throw new Error('A function without its bytecodes: the trace cannot be read');
     const values = Array.from({ length: in_.varint() }, () => this.#value(in_));
     const passed = this.#passed(this.#frames.at(-1), code);
     const caller = this.#frames.at(-1);
@@ -378,7 +385,7 @@ export class Shadow {
     this.#eyes.enter?.(frame, caller, passed);
     values.forEach((v, n) => {
       const node =
-        passed[n] && Object.is(passed[n].v, v)
+        passed[n] && isSame(passed[n].v, v)
           ? passed[n]
           : v instanceof Ref || v === undefined
             ? constant(v)
@@ -432,7 +439,9 @@ export class Shadow {
       this.#eyes.leave?.(gone, this.#frames.at(-1));
     }
     const top = this.#frames.at(-1);
-    if (top) top.returned = gone?.last?.name === 'Return' && gone.outside === top.outside ? gone.acc : undefined;
+    // What a generator gives when it stops is what the call gives.
+    const gave = /^(Return|SuspendGenerator)$/.test(gone?.last?.name);
+    if (top) top.returned = gave && gone.outside === top.outside ? gone.acc : undefined;
   }
 
   #step(in_, moved, hasValue) {
@@ -442,7 +451,7 @@ export class Shadow {
     const offset = f.next + moved;
     this.#finish(f, hasValue, v, offset);
     const i = f.code.at.get(offset);
-    if (!i) throw new Error(`No bytecode at ${offset} of ${f.code.name || 'a function'}`);
+    if (!i) throw new Error(`No bytecode at ${offset} of ${f.code.name || 'a function'}: the trace cannot be read`);
     this.steps++;
     f.last = i;
     f.next = i.next;
@@ -463,7 +472,7 @@ export class Shadow {
       f.acc = pending(hasValue ? v : undefined);
       f.call = null;
     } else if (hasValue) {
-      const same = Object.is(f.acc.v, v);
+      const same = isSame(f.acc.v, v);
       if (f.last && v !== OTHER && f.acc.v !== OTHER) {
         this.compared++;
         if (!same) this.odd++;
@@ -516,7 +525,7 @@ export class Shadow {
     const cell = this.#place(object, key);
     const held = cell && this.#cells.get(cell);
     let node = held?.node;
-    if (!held || !Object.is(node.v, v) || (this.#isOld(held) && !this.#keep?.(node))) {
+    if (!held || !isSame(node.v, v) || (this.#isOld(held) && !this.#keep?.(node))) {
       node = { op: 'cell', args: [object, key], v, cell, serial: ++this.#serial };
       if (cell) this.#cells.set(cell, { node, epoch: this.#epoch });
     } else if (typeof key.v === 'number' && node.cell !== cell && object.v.what !== 'scope') {
@@ -696,13 +705,13 @@ export class Shadow {
         return;
       case 'GetNamedProperty': {
         const [object, key] = [this.#get(f, o[0]), pool(1)];
-        wait((v) => this.#read(object, key, v));
+        wait((v) => this.#read(f, object, key, v));
         return;
       }
       case 'GetKeyedProperty':
       case 'GetEnumeratedKeyedProperty': {
         const object = this.#get(f, o[0]);
-        wait((v) => this.#read(object, acc, v));
+        wait((v) => this.#read(f, object, acc, v));
         return;
       }
       case 'SetNamedProperty':
@@ -778,8 +787,31 @@ export class Shadow {
     if (!rule) this.unhandled.set(name, (this.unhandled.get(name) ?? 0) + 1);
     for (const register of outputsOf(i))
       this.#put(f, register, name === 'ToObject' && acc.v instanceof Ref ? acc : this.#given(OTHER, name));
+    if (name === 'SuspendGenerator') this.#suspend(f, o[0]);
+    if (name === 'ResumeGenerator') this.#resume(f, o[0]);
     if (rule === 'nothing') return;
     wait((v) => (v === undefined ? constant(undefined) : v instanceof Ref ? constant(v) : this.#given(v, name)));
+  }
+  // A generator or an async function stops, and later goes on in a new frame with the registers it had.
+  #suspend(f, register) {
+    const { number: code } = f.code;
+    if (!this.#suspended.has(code)) this.#suspended.set(code, new Map());
+    const { v } = this.#get(f, register);
+    this.#suspended.get(code).set(v instanceof Ref ? v.id : f.id, new Map(f.regs));
+  }
+  #resume(f, register) {
+    const all = this.#suspended.get(f.code.number);
+    if (!all) return;
+    const asked = this.#frames.at(-2)?.call?.receiver?.v?.id;
+    // Without a call to next() it is only certain when no other one waits.
+    const id = all.has(asked) ? asked : all.size === 1 ? [...all.keys()][0] : undefined;
+    if (id === undefined) return;
+    for (const [name, { node }] of all.get(id)) {
+      const now = f.regs.get(name)?.node;
+      if (!/^a\d|^</.test(name) || (now && Object.is(now.v, node.v))) this.#put(f, name, node);
+    }
+    all.delete(id);
+    if (!f.regs.has(register)) this.#put(f, register, this.#given(OTHER, 'ResumeGenerator'));
   }
   #asked(node) {
     const [key, object] = node.args;
@@ -811,12 +843,14 @@ export class Shadow {
     return { op: 'typeof', args: [node], v: type };
   }
   #contexts = new Map();
+  #suspended = new Map(); // Code -> generator -> its registers
   #context(id) {
     if (!this.#contexts.has(id)) this.#contexts.set(id, new Ref(`c${id}`, 'scope', ''));
     return this.#contexts.get(id);
   }
   // A property. The length of an array follows from what was put into it.
-  #read(object, key, v) {
+  #read(f, object, key, v) {
+    if (f.returned && isSame(f.returned.v, v)) return f.returned; // A getter of the script
     if (key.v === 'length' && object.v instanceof Ref && this.#lengths.has(object.v.id))
       this.#lengths.set(object.v.id, v);
     return this.#load(object, key, v);
@@ -848,7 +882,7 @@ export class Shadow {
     };
     f.failed = () => called(OTHER);
     f.pending = (v) => {
-      if (f.returned && Object.is(f.returned.v, v)) return f.returned;
+      if (f.returned && isSame(f.returned.v, v)) return f.returned;
       const list =
         !lookedUp && receiver.v instanceof Ref && this.#lengths.has(receiver.v.id) ? receiver.v.id : undefined;
       if (native && list !== undefined && name === 'push') return this.#push(receiver, args, v);

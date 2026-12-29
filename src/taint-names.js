@@ -1,0 +1,45 @@
+// What src/taint.js knows about functions and classes by their name. A name that is in none of these lists belongs to
+// the outside: what such a function gives is a source, and what it is given has left the script.
+const words = (text) => new Set(text.split(/\s+/));
+
+// Functions of the language that ask nobody: what they give is made of what they were given.
+export const PASSES = words(
+  `[Symbol.iterator] abs acos apply Array asin asinh assign at atan atan2 atanh atob bind Boolean btoa call cbrt ceil
+  charAt charCodeAt clz32 codePointAt concat cos cosh decode decodeURI decodeURIComponent encode encodeURI
+  encodeURIComponent endsWith entries escape every exec exp expm1 filter find findIndex findLast findLastIndex flat
+  flatMap floor forEach freeze from fromCharCode fromCodePoint fromEntries fround get has hasOwn hasOwnProperty hypot
+  imul includes indexOf isArray isFinite isInteger isNaN isSafeInteger join keys lastIndexOf log log10 log1p log2 map
+  match matchAll max min normalize Number Object of padEnd padStart parse parseFloat parseInt pow reduce reduceRight
+  repeat replace replaceAll round seal search sign sin sinh slice some split sqrt startsWith String stringify subarray
+  substr substring tan tanh test toFixed toLowerCase toPrecision toReversed toSorted toSpliced toString toUpperCase
+  trim trimEnd trimStart trunc unescape valueOf values with`,
+);
+// And those that change what they are called on.
+export const CHANGES = words(
+  'add clear copyWithin delete fill next pop push reverse set shift sort splice unshift return throw',
+);
+export const isView = (name) => /^[gs]et(Big)?(Int|Uint|Float)\d+$/.test(name); // Of a DataView
+// These call a function they are given, and what that one gives goes into their result.
+export const CALLS = words(
+  `every filter find findIndex findLast findLastIndex flatMap from map parse reduce reduceRight replace replaceAll some
+  sort stringify toSorted`,
+);
+// Classes of the language. What they are given goes nowhere, and what they make holds nothing else.
+export const PLAIN =
+  /^(\w*Array|ArrayBuffer|SharedArrayBuffer|DataView|Date|\w*Error|Map|Set|WeakMap|WeakSet|WeakRef|Object|Proxy|RegExp|Promise|String|Number|Boolean|Function|Symbol|BigInt)$/;
+// Classes of the browser that only hold what they are given.
+export const HOLDS = /^(Blob|File|FormData|Headers|Request|Response|TextDecoder|TextEncoder|URL|URLSearchParams)$/;
+// Objects of the language that hold constants.
+export const SPACES = /^(Atomics|Intl|JSON|Math|Reflect)$/;
+export const SHARES = /^(\w+Array|DataView)$/; // Two of these can show the same bytes
+// Bytecodes that are given a row of registers: the operand with the first one. The next says how many.
+export const ROWS = {
+  CallJSRuntime: 1,
+  CallRuntime: 1,
+  CallRuntimeForPair: 1,
+  Construct: 1,
+  ConstructWithSpread: 1,
+  InvokeIntrinsic: 1,
+};
+export const READS_ACCUMULATOR =
+  /^(ToString|ToObject|ToName|CreateArrayFromIterable|ArrayDestructure|DeleteProperty\w+|SetPendingMessage)$/;
