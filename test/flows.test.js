@@ -71,6 +71,37 @@ test('a reading is found in the address, in a body and as a digest', async () =>
   assert.deepEqual((await flows.left('P'))[0].names.length, 4);
 });
 
+test('a reading is found in a header the page set and in a cookie, not in what the browser writes itself', async () => {
+  const p = new Page();
+  const agent = 'Mozilla/5.0 (Windows NT 10.0) Test';
+  const read = p.read('Navigator.userAgent', agent);
+  p.read('Navigator.platform', 'Win32-late');
+  const inner = Buffer.from(JSON.stringify({ ua: agent })).toString('base64');
+  const sentHeaders = [['User-Agent', agent], ['Sec-CH-UA', agent], ['X-Agent', agent], ['Cookie', `sid=${inner}; other=Win32-late`]];
+  const ask = url => {
+    const id = p.send(url);
+    Object.assign(p.items[id - 1], { sentHeaders });
+    return id;
+  };
+  const to = ask('https://t.test/a');
+  ask('https://t.test/b');
+  const other = ask('https://u.test/c');
+  const flows = new Flows(p);
+  assert.deepEqual(names(await flows.of(to)), ['Navigator.platform > cookie other: as it is', 'Navigator.userAgent > cookie sid (base64).ua: as it is', 'Navigator.userAgent > header x-agent: as it is']);
+  // A cookie goes along with every request, so it is one row for each host. A header is told each time.
+  const { into } = await flows.of(read);
+  assert.deepEqual(into.filter(i => i.field.startsWith('cookie')).map(i => [i.to, i.calls]), [[to, 2], [other, 1]]);
+  assert.equal(into.filter(i => i.field === 'header x-agent').length, 3);
+});
+
+test('what is read after a request began is not in its headers', async () => {
+  const p = new Page();
+  const to = p.send('https://t.test/a');
+  Object.assign(p.items[to - 1], { sentHeaders: [['X-Id', 'abcdef-123456']], took: 50 });
+  p.read('Storage.getItem', 'abcdef-123456');
+  assert.deepEqual(names(await new Flows(p).of(to)), []);
+});
+
 test('a value read again went to the same places, but not to those before it was read', async () => {
   const p = new Page();
   p.read('Navigator.userAgent', 'Something Long');

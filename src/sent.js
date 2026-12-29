@@ -1,6 +1,11 @@
 // What a request, cookie or message holds, field by field, with everything that wraps it opened.
 import { Buffer, unpackLater } from './platform.js';
+import { cookiesSent } from './cookie-lines.js';
 import { leavesLater, plainBase64, textOf } from './unwrap.js';
+
+// What the browser writes into every request by itself. The page did not send its user agent there.
+const OF_BROWSER =
+  /^(accept|accept-(encoding|language)|authority|cache-control|connection|content-length|cookie|dnt|host|if-.*|origin|pragma|priority|proxy-.*|range|referer|sec-.*|te|upgrade.*|user-agent|:.*)$/i;
 
 // One spelling for text and bytes, so that what one call made can be found again in what the next one was given.
 export function spelled(value) {
@@ -41,11 +46,22 @@ async function piecesOf(session, item) {
   ];
 }
 
+const opened = (pieces) => Promise.all(pieces.map(([, value]) => leavesLater(value)));
+const named = (pieces, lists) =>
+  lists.flatMap((list, n) => list.map((leaf) => ({ ...leaf, at: [pieces[n][0], leaf.at].filter(Boolean).join(' ') })));
+
 // Each is { at, text }, where `at` is the way to it, such as "body d (base64).ua".
 export async function fieldsOf(session, item) {
   const pieces = await piecesOf(session, item);
-  const fields = await Promise.all(pieces.map(([, value]) => leavesLater(value)));
-  return fields.flatMap((list, n) =>
-    list.map((leaf) => ({ ...leaf, at: [pieces[n][0], leaf.at].filter(Boolean).join(' ') })),
-  );
+  return named(pieces, await opened(pieces));
+}
+
+/** The same for the headers a page gave a request, and for its cookies: "header x-id", "cookie sid (base64).ua". */
+export async function headFieldsOf({ sentHeaders = [] }) {
+  const own = sentHeaders.filter(([name]) => !OF_BROWSER.test(name));
+  const pieces = [
+    ...own.map(([name, value]) => [`header ${name.toLowerCase()}`, value]),
+    ...cookiesSent(sentHeaders).map(([name, value]) => [`cookie ${name}`, value]),
+  ];
+  return named(pieces, await opened(pieces));
 }
