@@ -667,7 +667,7 @@ function cut(records, dispatch, about, most) {
   joinCopies(shadow.codes, dispatch.code);
   far.steps = () => shadow.steps;
   shadow.texts = texts;
-  if (part || parts) shadow.precise = true;
+  if (part) shadow.precise = true;
   else settle(shadow, records, dispatch.plain);
 
   // ---- Formulas
@@ -1433,6 +1433,7 @@ function cut(records, dispatch, about, most) {
   if (part) shadow.begin(part.state).run(stepsOf(records), part.steps, part.state.position);
   else if (!parts) shadow.run(stepsOf(records), most);
   for (const { state, end } of parts ?? []) {
+    shadow.steps = state.steps; // What a constant is can hang on when it was written for the last time
     shadow.begin(state).run(stepsOf(records).subarray(0, end), Infinity, state.position);
     // Its last instruction goes on behind the end, so nothing is said about it.
     if (run) run.until = shadow.steps;

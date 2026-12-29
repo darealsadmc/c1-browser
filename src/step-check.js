@@ -928,7 +928,8 @@ export class StepCheck {
   #snapshot() {
     const frames = this.#frames.map((f) => ({ ...f, R: [...f.R], path: [...f.path] }));
     const suspended = [...this.#suspended].map(([program, all]) => [program, new Map(all)]);
-    return { p: this.p, frames, ghosts: this.#ghosts, lengths: new Map(this.#lengths), suspended };
+    const { p, steps } = this;
+    return { p, steps, frames, ghosts: this.#ghosts, lengths: new Map(this.#lengths), suspended };
   }
   /** What is known where this stretch begins, for Shadow.begin(). Call it after run(). */
   stateAt(stretch) {
@@ -960,7 +961,7 @@ export class StepCheck {
   /** The same for the beginning of the trace. Whoever reads other parts too meets the same objects in all of them. */
   get beginning() {
     const [objects, texts] = [this.#objects, this.#texts];
-    return { position: 0, frames: [], suspended: [], ghosts: 0, lengths: new Map(), objects, texts };
+    return { position: 0, steps: 0, frames: [], suspended: [], ghosts: 0, lengths: new Map(), objects, texts };
   }
   #state(position) {
     const there = this.#snapshot();
@@ -974,11 +975,12 @@ export class StepCheck {
     const suspended = there.suspended.flatMap(([program, all]) =>
       [...all].map(([generator, { R }]) => ({ code: program.code.number, generator, registers: named(program, R) })),
     );
-    const { ghosts, lengths } = there;
-    return { position, frames, suspended, ghosts, lengths, objects: this.#objects, texts: this.#texts };
+    const { steps, ghosts, lengths } = there;
+    return { position, steps, frames, suspended, ghosts, lengths, objects: this.#objects, texts: this.#texts };
   }
-  #goTo({ p, frames, ghosts, lengths, suspended }) {
+  #goTo({ p, steps, frames, ghosts, lengths, suspended }) {
     this.p = p;
+    this.steps = steps;
     this.#frames = frames.map((f) => ({ ...f, R: [...f.R], path: [...f.path] }));
     this.#ghosts = ghosts;
     this.#lengths = new Map(lengths);
