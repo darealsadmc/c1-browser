@@ -529,7 +529,7 @@ export function decompile(lifted, explained, { run: index = 0, others = [] } = {
     pcs: [...new Set(all.flatMap(([, pcs]) => [...pcs]))],
   }));
   // What the program takes for granted because it was the same each time.
-  const rests = [...new Set(parts.flatMap((f) => [...f.rests]))].map((check) => `${check} was so each time`);
+  const rests = [...new Set(parts.flatMap((f) => [...f.rests]))].map((check) => `${check}: so it was each time`);
   const inside = [...declared(starts), ...main.inner.flatMap((f) => f.text()), ...main.lines()];
   if (hasAssumed(inside)) rests.push('a value marked as assumed was the same each time');
   const lines = [
@@ -622,7 +622,8 @@ function guestText(f, { all, guests, main, start, naming }) {
     else if (from !== name) starts.push(from === 'undefined' || from === null ? name : `${name} = ${from}`);
   }
   if (f.guest.runs.some((r) => !Object.is(r.gave, r.got))) unclear.push('the result');
-  const { taken } = beginning;
+  const { taken, guessed } = beginning;
+  for (const name of guessed) f.rests.add(`${name} of ${f.guest.name} being what it was called with`);
   const count = Math.max(0, ...taken.keys());
   const args = Array.from({ length: count }, (_, k) => taken.get(k + 1) ?? `_${k + 1}`);
   home.inner.push(f);

@@ -47,6 +47,12 @@ function foundIn({ conditions }, at) {
     return isPlace && !(key in {}) ? [`${object.id}.${key}`] : [];
   });
 }
+// Whether two places of one list were the same was the same each time in some ways, and the formulas are only right for
+// that answer. So it is a condition of the way like any other.
+const asRecorded = (w) =>
+  w.assumes.length ? { ...w, conditions: [...w.conditions, ...w.assumes.map((c) => [...c, SAME_PLACE])] } : w;
+const SAME_PLACE = 'asks if two places are the same';
+
 // Goes through runs that began at one address and gives what each address held and did: Map id -> instruction. An
 // address gets one entry for each version, if its code was changed between two visits.
 // `guests` knows which functions of the program were made or called where, see src/guests.js.
@@ -64,7 +70,7 @@ export function instructionsOf(lifted, explained, runs, guests) {
   const blocksOf = new Map(
     [...explained.opcodes].map(([opcode, { blocks }]) => [
       opcode,
-      new Map([...blocks].map(([at, ways]) => [at, ways.map((w) => withPlaces(at, fixed.way(w)))])),
+      new Map([...blocks].map(([at, ways]) => [at, ways.map((w) => withPlaces(at, fixed.way(asRecorded(w))))])),
     ]),
   );
   const keys = explained.operands.nameKeys((f) => fixed.formula(f));
@@ -223,7 +229,7 @@ class Fixed {
     const target = (e) => e.target?.map((f) => this.formula(f)) ?? null;
     return {
       ...w,
-      conditions: w.conditions.map(([f, answer]) => [this.formula(f), answer]),
+      conditions: w.conditions.map(([f, ...rest]) => [this.formula(f), ...rest]),
       effects: w.effects.map((e) => ({ ...e, target: target(e), f: this.formula(e.f) })),
       calls: w.calls.map((c) => ({ ...c, f: this.formula(c.f) })),
       next: w.next && this.formula(w.next),
@@ -261,11 +267,20 @@ class Fixed {
   // Any other list that is only read can be the input: that a question about it had one answer so far proves nothing.
   isTable(f) {
     if (f[0] === 'num' || f[0] === 'object') return true;
-    if (f[0] === 'var') return !this.written.has(f[1]);
+    // A number in a variable can be the input as well.
+    if (f[0] === 'var') return !this.written.has(f[1]) && this.#isInterpreters(f);
     if (f[0] === 'cell') return this.#isInterpreters(f[1]) && f.slice(1).every((a) => this.isTable(a));
     const [object, key] = memberOf(f);
     if (object) return this.#isInterpreters(object, key) && this.isTable(key);
     return COMPARES.has(f[0]) && f.slice(1).every((a) => this.isTable(a));
+  }
+  // Whether it asks if a register of the program is one that the interpreter has a name for, `NAMES.POSITION`.
+  asksForOwnPlace([, ...sides]) {
+    const isNamed = (f) => f[0] === 'cell' && typeof f[2][1] === 'string' && f[2][0] === 'num' && this.isSet(f[1]);
+    return sides.some((f) => f[0] === 'num') && sides.some((f) => isNamed(f) && !this.#isWritten(f));
+  }
+  #isWritten([, object, key]) {
+    return this.written.has(`${this.#value(object)?.id}.${key[1]}`);
   }
   // `key`: only this place of the list may never be written to. Without it that holds for the whole list.
   #isInterpreters(f, key) {
@@ -469,7 +484,8 @@ export function blockOf(n, { fixed, operands, functions, lists, tables, leave, o
     const isCheck = conditions.map(([f, answer], k) => {
       if (f[0] === 'num' || f[0] === 'threw') return false;
       const isSure = tables.isTable(f);
-      if (!isSure && !tables.asksForPlace(w.conditions[k][0], w)) return false;
+      const [asked, , kind] = w.conditions[k];
+      if (!isSure && !(kind === SAME_PLACE ? tables.asksForOwnPlace(f) : tables.asksForPlace(asked, w))) return false;
       if (n.ways.some((o) => o.conditions.some(([g, other]) => same(fill(g), f) && other !== answer))) return false;
       leave(answer ? text(f) : `!(${text(f)})`, n.pc, isSure);
       return true;

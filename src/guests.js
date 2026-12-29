@@ -182,6 +182,7 @@ export class Beginning {
   #guests;
   #around;
   taken = new Map(); // Which argument -> its name in the code
+  guessed = new Set(); // Names of what may be an argument, or a constant that was the same as it each time
   constructor(starts, guests, around) {
     this.#starts = starts;
     this.#guests = guests;
@@ -206,6 +207,9 @@ export class Beginning {
     // The entry of a list of arguments is that argument; elsewhere it has to be clear which one it is.
     const k = all.includes(at + 1) ? at + 1 : all.length === 1 ? all[0] : undefined;
     if (k === undefined) return null;
+    // An object is no coincidence, and two values that both fit are none either.
+    const [{ v }] = known;
+    if (!(v instanceof Ref) && known.every((x) => Object.is(x.v, v))) this.guessed.add(name);
     if (!this.taken.has(k)) this.taken.set(k, name);
     return this.taken.get(k);
   }
