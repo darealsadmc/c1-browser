@@ -75,7 +75,30 @@ memory or the analysis. Each size comes in five forms: the program as a list, a 
 and packed. A quarter of the program is in a loop, spread over its whole length; the rest never runs. The limits are one minute, 1.2 GB of
 objects and 1.5 GB in all. `size-kept.json` has the numbers, and `--json` and `--against` work as above.
 
-not measured yet
+Measured on the state of 559ab68. A number is the seconds it took, with all instructions that ran and all three answers right. Words say what
+broke first:
+
+| Size | Trace | list | typed array | text | base64 | packed |
+|---|---|---|---|---|---|---|
+| small: 1,000 numbers, 20 opcodes, 10,000 steps | 1 MB | 9 | 12 | 12 | 14 | 10 |
+| program of 20,000 | 1 to 3 MB | 28 | 31 | 35 | 54 | 50 |
+| program of 300,000 | 1 MB; base64 39, packed 25 | **time**: decompiling | **time**: decompiling | **time**: decompiling | **analysis**: no dispatcher | **time**: finding and lifting |
+| 100 opcodes | 1 MB | 9 | 14 | 14 | 11 | 11 |
+| 250 opcodes | 1 MB | 18 | 11 | 16 | 17 | 18 |
+| 1 million steps | 91 to 101 MB | **time**: finding and lifting | the same | the same | the same | the same |
+| 20 million steps | none | **time**: writing the trace | the same | the same | the same | the same |
+| 20,000 numbers, 100 opcodes, 1 million steps | 99 to 105 MB | **time**: finding and lifting | the same | **trace size**: cut at 100 MB | **time**: finding and lifting | the same |
+| 300,000 numbers, 250 opcodes, 20 million steps | none | **time**: writing the trace | the same | the same | the same | the same |
+
+- **The number of opcodes breaks nothing**, and neither does the form of the program up to 20,000 numbers. Before 5f4f001 no text of that length
+  was found.
+- **Steps break first.** Each takes about 100 bytes of trace, so a million of them fill the 100 MB that a script of a file may write, and are
+  more than a minute of work. The rest of a longer trace is missing, and `c1 vm` does not say so.
+- **Then the length of the program**, although only a quarter of it can run and few steps do: 20,000 numbers take three times as long
+  as 1,000.
+- **Memory never broke first.** It stayed under 360 MB in all that got to the end; the others ran out of time before.
+
+Other work ran on the computer at the same time, so the seconds are higher than on a quiet one.
 
 ## The quick check
 
