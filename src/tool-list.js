@@ -91,6 +91,13 @@ export function toolList(verbs, { panel, all = process.env.C1_TOOLS === 'all' } 
   };
 }
 
+/** The names of the tools a client sees, apart by whether they only read. */
+export function namesByRight(verbs) {
+  const { tools } = toolList(verbs, { all: false });
+  const names = (isReading) => tools.filter((t) => t.annotations.readOnlyHint === isReading).map((t) => t.name);
+  return { read: names(true), write: names(false) };
+}
+
 /** What `more` and `change` answer when no arguments came with it: undefined when the tool is to be called. */
 export function explained(tools, { tool, input } = {}) {
   if (tool === undefined) {

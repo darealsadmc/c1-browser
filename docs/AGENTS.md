@@ -230,6 +230,29 @@ handler in each version does this, and if it uses the same parts of the VM as th
 `not_carried` with the reason. A function is known again when the same text of at least 40 letters stands exactly once in the other script.
 Functions whose variables have new names are not recognised yet.
 
+## Talking to an agent beside the page
+
+`c1 chat` is the part of the Agent panel outside the page. It starts the Claude Code that the person has installed, once for a conversation,
+and passes lines on. One JSON object a line goes in: `{"ask":"…"}` or `{"stop":true}`. These come out:
+
+| `is` | With | Meaning |
+|---|---|---|
+| `ready` | `model` | It runs and has the tools of C1 |
+| `part` | `text` | The next letters of the answer, while it is written |
+| `said` | `pieces` | A finished part of the answer: `[{ text, point }]`, where `point` is `{ event }`, `{ script, line, column }`, `{ step }` or `{ page }` |
+| `asks` | `tool`, `about` | A question to C1, cut after 300 characters |
+| `waits` | `why` | Its server is busy and it tries again |
+| `done` | `cost`, `ms`, `refused` | The answer is complete. `cost` is what Claude Code estimates in dollars, `refused` the tools it was not allowed to use |
+| `stopped` | | The person stopped it. The next question goes on with the same conversation |
+| `failed`, `refused` | `why` | It ended, or the line that came in was none |
+
+- It gets the tools of C1 and nothing else: no files, no commands, no web, no other servers, and none of the person's settings, hooks or
+  `CLAUDE.md` files. Without `--act` it also does not see the tools that change something.
+- C1 never sees a key or a login. The program uses the one it has, and the conversation costs what it costs there.
+- Everything in `pieces` is drawn as text. A page can put words into an agent's mouth, so no HTML, and addresses are not made into links.
+- Checked with Claude Code 2.1.358 on an empty configuration: it takes these switches, connects to C1, has only our tools, and says that it is
+  not signed in. A conversation with a model has not been tried.
+
 ## Marks on rows
 
 `mark` puts a colour and a text of up to 1,000 letters on a request, a call or a script, and the person can do the same in C1. The marks stand
