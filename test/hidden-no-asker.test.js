@@ -9,6 +9,7 @@ import { gapsOf } from '../src/follow.js';
 import { readRecording } from '../src/recording.js';
 import { Session } from '../src/session.js';
 import { desk } from './desk.js';
+import { OpenBrowser } from './open-browser.js';
 import { Recording } from './write-recording.js';
 
 const HIDDEN = ['vault.example'];
@@ -142,4 +143,27 @@ test('a bundle leaves them out and says how many', async (t) => {
   assert.match(some.text, /known/);
   const problems = ({ parts }) => readRecording(parts[0]).problems;
   assert.deepEqual(problems(some), problems(all), 'nothing counts as lost');
+});
+
+test('news tells a request when its page is known, once', async (t) => {
+  const { call, dir } = desk(t, { typed: true, mask: false });
+  const profile = path.join(dir, 'data/profile');
+  const browser = new OpenBrowser(profile, { started: new Date(Date.now() - 5000) });
+  fs.writeFileSync(path.join(profile, 'C1 agents.json'), JSON.stringify({ level: 'read', sites: [], hidden: HIDDEN }));
+  const visit = recording();
+  const url = 'https://cdn.example/a';
+  visit.page('shop.example', 7, 5);
+  const name = visit.request(url, 10, { process: 7 });
+  visit.page('shop.example', 7, 400, { frame: 'F2', top: 'F2' });
+  let written = 0;
+  const news = async () => {
+    browser.write(visit.bytes.subarray(written));
+    written = visit.bytes.length;
+    return JSON.stringify((await call('news')).requests ?? null);
+  };
+  assert.equal(await news(), 'null');
+  visit.asked(name, url, 7, 500);
+  visit.page('shop.example', 7, 900, { frame: 'F3', top: 'F3' });
+  assert.match(await news(), /cdn\.example/);
+  assert.equal(await news(), 'null');
 });
