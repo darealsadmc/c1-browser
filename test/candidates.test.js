@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { compile } from '../bench/compile.js';
 import { decoys } from '../bench/decoys.js';
+import { no, yes } from '../bench/lookalikes.js';
 import { programs } from '../bench/programs.js';
 import { chooseVm, readingOf } from '../src/candidates.js';
 import { resultOf } from '../src/run-script.js';
@@ -29,6 +30,16 @@ test('without a place to run it, the program is called open and not checked', { 
   assert.ok(chosen);
   assert.equal(reading.state, 'open');
   assert.match(reading.why.join(' '), /not run here/);
+});
+
+test('small VMs are checked, and code that looks like one is not', { skip }, async () => {
+  for (const [name, source] of Object.entries(yes))
+    assert.equal((await readingFrom(source(INPUT))).reading.state, 'checked', name);
+  // `asset` runs through a list that is built into the script, and its program does give the result.
+  for (const [name, source] of Object.entries(no).filter(([n]) => n !== 'asset')) {
+    const { reading } = await readingFrom(source(INPUT));
+    assert.equal(reading.state, 'none', `${name}: ${JSON.stringify(reading)}`);
+  }
 });
 
 for (const [name, source] of Object.entries(decoys)) {
