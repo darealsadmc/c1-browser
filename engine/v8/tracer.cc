@@ -25,6 +25,8 @@
 #include "src/objects/bytecode-array-inl.h"
 #include "src/objects/js-array-buffer-inl.h"
 #include "src/objects/js-function-inl.h"
+#include "src/objects/js-proxy-inl.h"
+#include "src/objects/lookup-inl.h"
 #include "src/objects/script-inl.h"
 #include "src/objects/shared-function-info-inl.h"
 #include "src/objects/string-inl.h"
@@ -126,6 +128,7 @@ struct Tracer::Impl {
     const int script = i::Cast<i::Script>(shared->script())->id(), start = shared->StartPosition();
     return {Chosen(script, start), static_cast<uint32_t>(script), static_cast<uint32_t>(start)};
   }
+  static Tagged<i::Object> Behind(i::Isolate* isolate, Tagged<i::Object> callee, bool constructs, std::span<Address> given, uint32_t& count, uint64_t& arguments);
   void OnCall(Tagged<i::Object> accumulator, int offset, Tagged<i::BytecodeArray> array, Tagged<i::JSFunction> function, Address frame, int scale);
   void MaybeCopy(Tagged<i::Object> accumulator, int offset, Tagged<i::BytecodeArray> array, const Site& site, Address frame, int scale);
   struct Seen { std::vector<uint32_t> hits; };
@@ -307,6 +310,39 @@ void Tracer::Impl::MaybeCopy(Tagged<i::Object> accumulator, int offset, Tagged<i
   copies.Read(IdOf(object), object, index, fetch, site.script, site.function, static_cast<uint32_t>(start));
 }
 
+// The function that runs when `callee` is called: behind a bound function, which brings its own receiver and first arguments, and behind a
+// Proxy that hands the call on. A Proxy with a trap gives itself back, because then the code of the trap decides what is called.
+Tagged<i::Object> Tracer::Impl::Behind(i::Isolate* isolate, Tagged<i::Object> callee, bool constructs, std::span<Address> given, uint32_t& count, uint64_t& arguments) {
+  constexpr int kDeepest = 100;
+  for (int depth = 0; depth < kDeepest; depth++) {
+    if (i::IsJSBoundFunction(callee)) {
+      const auto bound = i::Cast<i::JSBoundFunction>(callee);
+      const Tagged<i::FixedArray> first = bound->bound_arguments();
+      const uint32_t added = first->ulength().value();
+      // From the last on, so that none is written over before it has moved.
+      count = static_cast<uint32_t>(std::min<size_t>(count + added, given.size()));
+      for (uint32_t n = count; n-- > added + 1;) given[n] = given[n - added];
+      for (uint32_t n = 0; n < added && n + 1 < given.size(); n++) given[n + 1] = first->get(static_cast<int>(n)).ptr();
+      if (!constructs) given[0] = bound->bound_this().ptr();
+      arguments += added;
+      callee = bound->bound_target_function();
+    } else if (i::IsJSProxy(callee)) {
+      const auto proxy = i::Cast<i::JSProxy>(callee);
+      if (!i::IsJSObject(proxy->handler())) return callee;  // Revoked, or a Proxy is the handler and its code is asked
+      i::HandleScope scope(isolate);
+      const i::DirectHandle<i::Name> trap = constructs ? isolate->factory()->construct_string() : isolate->factory()->apply_string();
+      const i::DirectHandle<i::JSObject> handler = i::direct_handle(i::Cast<i::JSObject>(proxy->handler()), isolate);
+      i::LookupIterator found(isolate, handler, trap, handler);
+      const bool is_empty = found.state() == i::LookupIterator::DATA && i::IsNullOrUndefined(*found.GetDataValue());
+      if (found.state() != i::LookupIterator::NOT_FOUND && !is_empty) return callee;
+      callee = proxy->target();
+    } else {
+      break;
+    }
+  }
+  return callee;
+}
+
 void Tracer::Impl::OnCall(Tagged<i::Object> accumulator, int offset, Tagged<i::BytecodeArray> array, Tagged<i::JSFunction> function, Address frame, int scale) {
   if (calls->full()) return;
   Tagged<i::SharedFunctionInfo> shared = function->shared();
@@ -358,7 +394,7 @@ void Tracer::Impl::OnCall(Tagged<i::Object> accumulator, int offset, Tagged<i::B
       break;
     default: return;
   }
-  const Tagged<i::Object> callee(o.slot(0));
+  const Tagged<i::Object> callee = Behind(isolate, Tagged<i::Object>(o.slot(0)), o.bytecode == Bytecode::kConstruct, std::span(given), count, arguments);
   if (!i::IsJSFunction(callee) || i::IsScript(i::Cast<i::JSFunction>(callee)->shared()->script())) return;
   calls->Native(frame, scale == 1 ? offset : offset - 1, next, i::Cast<i::JSFunction>(callee), std::span<const Address>(given, count), arguments);
 }

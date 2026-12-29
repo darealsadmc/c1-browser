@@ -89,6 +89,9 @@ entries fit exactly, and says how many bytes it passed over (`src/step-count.js`
 
 - Windows on x64 only: the stub is assembly.
 - `steps` and `accesses` give objects numbers and keep them alive for that. `WeakRef` and `FinalizationRegistry` then behave differently.
+- A built-in function that is bound or behind a Proxy has the name of the function that runs, with the receiver and arguments that it gets.
+  Not when the Proxy has a trap for calls: then the code of the trap decides. A trap that is a built-in function itself, such as
+  `{ apply: Reflect.apply }`, is not written.
 - What a built-in function does inside, such as `Array.prototype.sort`, is one call. Calls it makes back into chosen functions are there
   and marked as not direct.
 - A program kept in a typed array whose length can change is not copied. There is no copy at the end of the run, only at the first read and
