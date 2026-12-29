@@ -7,8 +7,11 @@ about
 act
 activity
 added
+address
 after
 agent
+algorithm
+algorithms
 allowed
 anonymous
 answer
@@ -18,6 +21,7 @@ api
 apis
 argument
 arguments
+assumed
 at_least
 attributes
 b
@@ -26,6 +30,7 @@ before
 blob
 body
 both
+browser_uses
 browsers
 built_in
 c1
@@ -34,6 +39,7 @@ call
 caller
 callers
 calls
+cases
 change
 changed
 changed_at
@@ -41,8 +47,10 @@ changes_by_itself
 closed
 code
 column
+columns
 comments
 complete
+confidence
 constant
 control
 cookies
@@ -54,6 +62,7 @@ dialog
 differences
 different_values
 differs
+dispatcher
 element
 elements
 encoding
@@ -63,7 +72,9 @@ eval
 event
 events
 evidence
+examples
 expect
+explained
 failed_requests
 fields
 first
@@ -79,6 +90,7 @@ gaps
 gone
 group
 handed_back
+handler_made
 height
 hex
 hidden_text
@@ -94,7 +106,10 @@ in_code_before
 in_plain
 initiator
 instance
+instructions
 invisible_characters
+is_a_vm_itself
+is_it_a_vm
 items
 kept
 last_event
@@ -108,6 +123,7 @@ lines
 listens
 live
 loaded
+looks_like
 machine
 made_by
 means
@@ -126,6 +142,7 @@ near
 never
 never_ran
 new
+not_explained
 not_searched
 not_the_page
 notes
@@ -135,7 +152,12 @@ offset
 only_in_a
 only_in_b
 only_named_in
+opcode
+opcodes
+opcodes_explained
 opens
+operands
+other_dispatchers
 other_values
 outline
 packed
@@ -145,6 +167,7 @@ panel
 parted
 parts
 parts_never_run
+passed
 pause
 picture
 place
@@ -161,11 +184,14 @@ reading
 readings
 reads
 real
+reasons
 received
 recipe
 recipes
 recorded
 recording
+refuted
+repeated
 replay
 req_headers
 request
@@ -191,6 +217,7 @@ sensors
 sent
 shown
 signal
+signs
 since
 since_last_visit
 site
@@ -203,6 +230,7 @@ state
 status
 steps
 still_open
+steps_explained
 stops
 store
 stores
@@ -213,6 +241,7 @@ takes
 tell
 tests
 then
+threads
 threw
 times
 to
@@ -223,8 +252,10 @@ totals
 unknown
 unknown_page
 unseen
+untested
 until
 variables
+verdict
 view
 visible_text
 visits

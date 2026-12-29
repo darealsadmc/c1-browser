@@ -11,6 +11,7 @@
 // ['here', n], ['at', n] the same as pc and op, but counted from where a loop inside the handler is now
 // ['threw'] whether an error was caught, or [operator, ...].
 import { walk } from './formula.js';
+import { contentOf as contentsOf } from './same-code.js';
 import { isCode, OTHER, Ref, Shadow, stepsOf } from './shadow.js';
 
 const isNumber = (v) => typeof v === 'number';
@@ -89,8 +90,9 @@ class Selections {
   }
 }
 
-// { site, kind, path, heads, count, opcodes } of the most used dispatcher, or null. `others` are the next best.
-export function findDispatch(records, { most = 3e6 } = {}) {
+// { site, kind, path, heads, count, opcodes } of a dispatcher, or null. `which`: 1 is the most used one. `others` are
+// the rest, the most used first.
+export function findDispatch(records, { most = 3e6, which = 1 } = {}) {
   const sites = new Map();
   const hits = new Map(); // Beginning of a loop -> the last time it was passed
   let time = 0;
@@ -130,11 +132,8 @@ export function findDispatch(records, { most = 3e6 } = {}) {
     found.push(s);
   }
   found.sort((a, b) => b.count - a.count || b.opcodes.size - a.opcodes.size);
-  if (!found.length) return null;
-  return {
-    ...found[0],
-    others: found.slice(1, 4).map(({ site, count, opcodes }) => ({ site, count, opcodes: opcodes.size })),
-  };
+  const chosen = found[which - 1];
+  return chosen ? { ...chosen, others: found.filter((s) => s !== chosen) } : null;
 }
 
 // Gives scopes and objects names that stay the same when an interpreter runs again with new ones: two that are first
@@ -142,28 +141,42 @@ export function findDispatch(records, { most = 3e6 } = {}) {
 // of the code, the second after the last use of the first, share a name. Needs one pass to see the uses and gives
 // names in the next.
 class Names {
-  #uses = new Map(); // Object -> { site, first, last }
+  #uses = new Map(); // Object -> { site, first, last, runs }
   #names = new Map();
-  #objects = new Map();
+  #given; // Place of the code and a number -> name, for every name ever given. Shared by recordings of the same VM.
   #time = 0;
-  see(v, site) {
-    const use = this.#uses.get(v.id);
+  constructor(given = new Map()) {
+    this.#given = given;
+  }
+  see(v, site, run) {
+    let use = this.#uses.get(v.id);
     this.#time++;
-    if (use) use.last = this.#time;
-    else this.#uses.set(v.id, { v, site, first: this.#time, last: this.#time });
+    if (!use) this.#uses.set(v.id, (use = { v, site, first: this.#time, runs: new Set() }));
+    use.last = this.#time;
+    use.runs.add(run);
   }
   settle() {
-    const ends = new Map(); // Place of the code -> the names given there, with the last use of the newest object
-    let count = 0;
-    for (const { v, site, first, last } of this.#uses.values()) {
+    // Place of the code -> the names given there, with the last use in each run. An interpreter that starts itself
+    // again has two of everything at the same time; they may share a name as long as no run uses both.
+    const ends = new Map();
+    for (const { v, site, first, last, runs } of this.#uses.values()) {
       if (!ends.has(site)) ends.set(site, []);
-      let free = ends.get(site).find((e) => e.last < first);
-      if (!free) ends.get(site).push((free = { name: `${isScope(v) ? 's' : 'o'}${count++}` }));
-      free.last = last;
+      const those = ends.get(site);
+      let free = those.find((e) => [...runs].every((r) => !(e.last.get(r) >= first)));
+      if (!free) {
+        free = { name: this.#name(`${site}#${those.length}`, isScope(v) ? 's' : 'o'), last: new Map() };
+        those.push(free);
+      }
+      for (const r of runs) free.last.set(r, last);
       this.#names.set(v.id, free.name);
-      if (!this.#objects.has(free.name)) this.#objects.set(free.name, []);
-      this.#objects.get(free.name).push(v);
     }
+  }
+  #name(key, letter) {
+    if (!this.#given.has(key)) this.#given.set(key, `${letter}${this.#given.size}`);
+    return this.#given.get(key);
+  }
+  get given() {
+    return this.#given;
   }
   of(v) {
     return this.#names.get(v.id) ?? `${v.what}:${v.about}`;
@@ -175,7 +188,9 @@ class Stretch {
   path = [];
   conditions = [];
   writes = new Map(); // Place -> { to: formula parts, node }
+  meetings = []; // Reads of a list that was written before in this stretch: did they read what was written?
   calls = [];
+  makes = []; // Functions that were put into the list of handlers
   aside = []; // What functions of others wrote: [place, value]
   known = new Map(); // What functions gave whose result depends on nothing else, by their formula
   reads = new Map(); // What was in the places that were read
@@ -187,47 +202,64 @@ class Stretch {
 
 // Goes through the recording twice: which variable is the program counter shows only after some steps, but the first
 // step needs it too.
-export function lift(records, { dispatch = findDispatch(records), most = Infinity } = {}) {
+// `like` is another recording of the same VM that is lifted already: functions and variables get the names they have
+// there, so that what was explained there can be tried here.
+export function lift(records, { like, dispatch = like?.dispatch ?? findDispatch(records), most = Infinity } = {}) {
   if (!dispatch) return null;
-  const names = new Names();
-  const { runs } = cut(records, dispatch, { names, first: true, counters: [] }, most);
+  const names = new Names(like?.names);
+  const codes = like?.codes;
+  const versions = new Map([...(like?.versions ?? [])].map(([opcode, list]) => [opcode, [...list]]));
+  const { runs } = cut(records, dispatch, { names, first: true, counters: [], codes, versions: new Map() }, most);
   names.settle();
-  return cut(
-    records,
-    dispatch,
-    { names, counters: runs.map((r) => mostOften(r.counters.map((node) => placeName(node, names)))) },
-    most,
-  );
+  const votes = runs.map((r) => countOf(r.counters.map((node) => placeName(node, names))));
+  const total = countOf([]);
+  for (const [name, n] of votes.flatMap((v) => [...v])) total.set(name, (total.get(name) ?? 0) + n);
+  // A short run says little, so among its own candidates the one that all runs prefer is taken.
+  const counters = votes.map((v) => [...v.keys()].sort((a, b) => total.get(b) - total.get(a))[0]);
+  return cut(records, dispatch, { names, counters, codes, versions }, most);
 }
-const mostOften = (list) => {
+const countOf = (list) => {
   const counts = new Map();
   for (const x of list) if (x) counts.set(x, (counts.get(x) ?? 0) + 1);
-  return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
+  return counts;
 };
-function cut(records, dispatch, { names, first, counters }, most) {
+function cut(records, dispatch, { names, first, counters, codes: like, versions }, most) {
   const steps = [];
   const runs = [];
+  const made = []; // Handlers that were made while the VM ran
+  let table = null; // The list that the last handler came from
   let run = null;
   let step = null;
   let stretch = null;
   let now;
   let opcodeNode = null;
+  let handler = null; // The function that the last selection picked
   let ended = null; // The last run that is over
   let counter; // What the program counter holds now
+  let upcoming; // The same for a run that has not begun yet
+  let leaving = null; // The function that a call led to, out of the VM
+  const waiting = []; // Runs that stand still because one of their instructions started the interpreter again
   const counted = (name, v) => {
-    if (isNumber(v) && name === (run ? run.pc : counters[runs.length])) counter = v;
+    if (!isNumber(v)) return;
+    if (run && !away()) {
+      if (name === run.pc) counter = v;
+    } else if (name === counters[runs.length]) upcoming = v;
   };
   // An address, counted from the instruction, or in a loop from where the counter was when this round began.
   const address = (v, [own, inLoop]) => (stretch.here === undefined ? [own, v - step.pc] : [inLoop, v - stretch.here]);
 
+  const globals = new Map(); // Number of an object -> its name, if the script found it by that name
   const shadowEyes = {};
-  const shadow = new Shadow(records, shadowEyes);
+  const shadow = new Shadow(records, shadowEyes, like);
 
   // ---- Formulas
   // -----------------------------------------------------------------------------------------------------------------
   // `next`: the read that fetched the next opcode, when the stretch ends with one.
+  let size = 0;
   const formula = (node, next, depth = 0) => {
-    if (depth > 60) return ['given', 'too long'];
+    // A value that is used twice doubles its formula, so few steps can make one that fills the memory.
+    size = depth ? size + 1 : 0;
+    if (depth > 60 || size > MOST_PARTS) return ['given', 'too long'];
     if (node === opcodeNode) return ['opcode'];
     if (next && node === next.args[1] && node.op !== 'const' && !relative(node)) return ['to'];
     const of = (n) => formula(n, next, depth + 1);
@@ -241,7 +273,10 @@ function cut(records, dispatch, { names, first, counters }, most) {
         return variable(`f${node.code}.${node.name}`, v);
       case 'cell': {
         const [object, key] = node.args;
-        if (isScope(object.v)) return variable(placeName(node, names), v);
+        if (isScope(object.v)) {
+          run.scopes.set(placeName(node, names), object.v.id);
+          return variable(placeName(node, names), v);
+        }
         if (relative(node)) return address(v, ['pc', 'here']);
         const id = object.v instanceof Ref ? object.v.id : object.v;
         if (id === run.program && isIndex(key.v)) {
@@ -279,11 +314,22 @@ function cut(records, dispatch, { names, first, counters }, most) {
   // matters.
   const called = (node, of, pure) => {
     const { callee, args, v } = node;
+    if (node.name === 'fresh') return ['fresh', isComplete(node) ? node.kind : 'unknown'];
+    if (node.name === 'new') {
+      const isGlobal = callee.op === 'cell' && callee.args[0].v.about === 'global';
+      return ['new', isGlobal ? ['global', callee.args[1].v] : of(callee), ...args.map(of)];
+    }
     const byName = callee.op !== 'cell' || (callee.args[1].op === 'const' && typeof callee.args[1].v === 'string');
     const known = byName && typeof callee.args?.[1]?.v === 'string' ? callee.args[1].v : node.name;
     const f = byName ? ['call', known, ...args.map(of)] : ['invoke', of(callee), ...args.map(of)];
     if (pure) stretch.known.set(JSON.stringify(f), v);
     return f;
+  };
+  // The recording does not say what a literal such as [1, 2] holds, only what was put into it afterwards.
+  const isComplete = ({ kind, length, v }) => {
+    if (kind === 'filled object') return false;
+    const isEntry = ({ target }) => target?.[0].v === v && isIndex(target[1].v);
+    return [...stretch.writes.values()].filter(isEntry).length >= length;
   };
   const thing = (v) => {
     const name = names.of(v);
@@ -303,6 +349,7 @@ function cut(records, dispatch, { names, first, counters }, most) {
   // ---- Cutting ----------------------------------------------------------------------------------------------------
   // --------------
   const close = (next, ends) => {
+    if (stretch.makes.length) withoutMaking();
     const taken = [];
     const dependsOnNext = (node) => next && contains(node, next);
     for (const { node, outcome, key } of stretch.conditions) {
@@ -312,16 +359,24 @@ function cut(records, dispatch, { names, first, counters }, most) {
       taken.push({ f, outcome, key });
     }
     const effects = [];
-    for (const [name, { node, target, v }] of stretch.writes) {
+    for (const [name, { node, target, v, since }] of stretch.writes) {
       if (target) run.written.add(name);
       if (name === run.pc) continue;
       if (target && placeName({ op: 'cell', args: target }, names) === run.pc) continue;
       const f = formula(node, next);
-      effects.push({ place: name, target: target ? [formula(target[0], next), formula(target[1], next)] : null, f, v });
+      const to = target ? [formula(target[0], next), formula(target[1], next)] : null;
+      effects.push({ place: name, target: to, f, v, since }); // `since`: how many calls were made before
+    }
+    const aliases = new Map(); // Text of "is it the same place" -> [formula, answer]
+    for (const { read, written } of stretch.meetings) {
+      const keys = [formula(read, next), formula(written, next)];
+      if (dependsOnNext(read) || dependsOnNext(written) || alwaysApart(...keys)) continue;
+      aliases.set(JSON.stringify(keys), [['===', ...keys], read.v === written.v]);
     }
     const calls = stretch.calls.map((node) => ({
       f: called(node, (a) => formula(a, next), false),
       v: node.v,
+      callee: node.callee?.v,
     }));
     const to = next ? formula(next.args[1], null) : null;
     if (ends?.returned) ends = { returns: formula(ends.returned, null) };
@@ -330,6 +385,7 @@ function cut(records, dispatch, { names, first, counters }, most) {
       path: taken.map((t) => `${t.key}${t.outcome}`).join(' '),
       conditions: taken.map(({ f, outcome }) => [f, outcome]),
       effects,
+      aliases: [...aliases.values()],
       calls,
       next: to,
       ends,
@@ -339,6 +395,18 @@ function cut(records, dispatch, { names, first, counters }, most) {
       known: stretch.known,
       aside: stretch.aside,
     });
+  };
+  // The call that made a handler goes with it, unless something else uses the function too.
+  const withoutMaking = () => {
+    // Registers of functions that are over by now hold it as well, and nobody reads those.
+    const own = `f${shadow.frames.find((f) => f.id === run.frame)?.code.number}.`;
+    for (const [name, { node }] of stretch.writes)
+      if (/^f\d/.test(name) && !name.startsWith(own) && stretch.makes.some((m) => contains(node, m))) stretch.writes.delete(name); // prettier-ignore
+    const writes = [...stretch.writes.values()];
+    const gone = new Set(stretch.makes.filter((node) => !writes.some((w) => contains(w.node, node))));
+    const left = (count) => stretch.calls.slice(0, count).filter((c) => !gone.has(c)).length;
+    for (const w of writes) w.since = left(w.since);
+    stretch.calls = stretch.calls.filter((c) => !gone.has(c));
   };
   const contains = (node, what, seen = new Set()) => {
     if (node === what) return true;
@@ -351,7 +419,18 @@ function cut(records, dispatch, { names, first, counters }, most) {
     close(null, result);
     steps.push(step);
     ended = run;
+    run.until = shadow.steps;
     step = stretch = run = null;
+  };
+  // An instruction called a function that runs the interpreter again: a run inside a run.
+  const pause = () => {
+    waiting.push({ run, step, stretch, opcodeNode, handler, counter, goOn: shadow.setAside() });
+    step = stretch = run = null;
+  };
+  const resume = () => {
+    let goOn;
+    ({ run, step, stretch, opcodeNode, handler, counter, goOn } = waiting.pop());
+    goOn();
   };
 
   const selections = new Selections((kind, value, reads, f, i) => {
@@ -360,19 +439,37 @@ function cut(records, dispatch, { names, first, counters }, most) {
     if (read?.op !== 'cell' || !isMemory(...read.args)) return;
     const [program, key] = read.args;
     const id = program.v instanceof Ref ? program.v.id : program.v;
-    const outer =
-      shadow.frames.find((frame) => [...dispatch.heads].some((h) => h.startsWith(`${frame.code.number}:`))) ?? f;
-    if (step && (run.program !== id || run.frame !== outer.id)) finish(null);
+    // Behind a call that left the VM, the interpreter that runs now is another one.
+    const from = step ? shadow.frames.findIndex((frame) => frame.id === run.frame) : -1;
+    const entered = from < 0 ? -1 : shadow.frames.findIndex((frame, n) => n > from && frame.outside);
+    const isHead = (frame) => [...dispatch.heads].some((h) => h.startsWith(`${frame.code.number}:`));
+    const outer = shadow.frames.slice(Math.max(from, entered, 0)).find(isHead) ?? f;
+    const frames = entered < 0 ? [] : shadow.frames.slice(entered);
+    const parent = frames.length ? { run: run.index, step, callee: leaving, call: stretch.calls.length } : null;
+    if (parent) pause();
+    else if (step && (run.program !== id || run.frame !== outer.id)) finish(null);
     if (step) {
       close(read, null);
       step.next = key.v;
       steps.push(step);
     }
     if (!run) {
+      for (const frame of frames) frame.outside = false;
+      counter = upcoming;
       run = {
+        index: runs.length,
+        parent,
+        // What the call gave that started it: `this` first, and the number of the newest object at that time.
+        values: frames[0]?.given ?? null,
+        newest: frames[0]?.newest,
+        from: shadow.steps,
+        until: Infinity,
+        gave: undefined, // What it returned, and what the call around it gave in the end
+        got: undefined,
+        scopes: new Map(), // Name of a variable in a scope -> number of the scope
         program: id,
+        entry: key.v,
         frame: outer.id,
-        first: steps.length,
         memory: program.v,
         things: new Map(),
         written: new Set(),
@@ -381,9 +478,10 @@ function cut(records, dispatch, { names, first, counters }, most) {
         counters: [],
       };
       runs.push(run);
+      if (frames.length) frames[0].started = run;
     }
     if (first && run.counters.length < 1000) run.counters.push(base(key));
-    step = { run: runs.length - 1, read, pc: key.v, opcode: value.v, stretches: [], at: shadow.steps };
+    step = { run: run.index, read, pc: key.v, opcode: value.v, kind: value.v, stretches: [], at: shadow.steps };
     stretch = new Stretch('start');
     opcodeNode = value;
     // The numbers of this instruction stay known as what they are; everything else is now what was there before.
@@ -395,22 +493,31 @@ function cut(records, dispatch, { names, first, counters }, most) {
   const { at, branch, load, pick } = shadowEyes;
   // Inside a function that the VM calls but that is no part of it, nothing belongs to the VM's instruction.
   const away = () => now?.[0].outside;
-  let handler = null; // The function that the last selection picked
-  shadowEyes.outside = ({ callee, receiver, args, name }) => {
+  shadowEyes.outside = ({ callee, receiver, args, name }, code) => {
     if (!step) return false;
-    let called = callee;
-    if (name === 'apply' || name === 'call') called = isCode(receiver?.v) ? receiver : args[0];
-    if (called?.op !== 'cell' || called.v === handler) return false;
-    return isMemory(...called.args) || called.args[1].op !== 'const';
+    if (isInterpreter(code)) {
+      leaving = null;
+      return true;
+    }
+    const passes = name === 'apply' || name === 'call';
+    const target = passes ? (isCode(receiver?.v) ? receiver : args[0]) : callee;
+    if (target?.op !== 'cell' || target.v === handler) return false;
+    if (!isMemory(...target.args) && target.args[1].op === 'const') return false;
+    leaving = target.v;
+    return true;
   };
-  shadowEyes.caught = () => {
-    if (stretch && !away()) stretch.conditions.push({ node: THREW, outcome: true, key: `${place(...now)}!` });
+  // A handler may call the interpreter itself. One whose address is no variable of its own just goes on that way.
+  const isInterpreter = (code) => {
+    const own = shadow.frames.find((frame) => frame.id === run.frame)?.code === code;
+    return own && (run.pc === undefined || run.pc.startsWith(`f${code.number}.`));
+  };
+  shadowEyes.caught = (f) => {
+    if (stretch && !f.outside) stretch.conditions.push({ node: THREW, outcome: true, key: `${place(f, f.last)}!` });
   };
   shadowEyes.pick = (node, f, i) => {
-    if (away()) return;
     const was = step;
     pick(node, f, i);
-    if (!stretch || step !== was) return;
+    if (!stretch || step !== was || away()) return;
     const is = { op: '===', args: [node, { op: 'const', args: [], v: node.v }], v: true };
     stretch.conditions.push({ node: is, outcome: true, key: `${place(f, i)}=${node.v} ` });
   };
@@ -419,16 +526,23 @@ function cut(records, dispatch, { names, first, counters }, most) {
     at(n, f, i);
   };
   shadowEyes.touch = (object) => {
-    if (first && object.v instanceof Ref) names.see(object.v, place(...now));
+    if (first && object.v instanceof Ref) names.see(object.v, place(...now), run && !away() ? run.index : runs.length);
   };
   shadowEyes.load = (node, object, key) => {
+    if (object.v?.about === 'global' && node.v instanceof Ref && !globals.has(node.v.id)) globals.set(node.v.id, key.v);
     // What the VM leaves in its memory for whoever started it.
     if (!step && ended?.written.has(node.cell) && !ended.outputs.has(node.cell)) {
       const holder = names.of(object.v);
       ended.things.set(holder, object.v);
       ended.outputs.set(node.cell, ['cell', ['object', holder], ['num', key.v]]);
     }
-    if (away()) return;
+    if (away()) {
+      const was = step;
+      load(node, object, key);
+      if (step !== was) picked(node, object);
+      return;
+    }
+    if (stretch && isMemory(object, key)) meet(object, key);
     // Also what no formula names in the end: another step may need it to try its formula here.
     if (
       stretch &&
@@ -441,13 +555,52 @@ function cut(records, dispatch, { names, first, counters }, most) {
       stretch.reads.set(node.cell, node.v);
     const was = step;
     load(node, object, key);
-    if (step !== was) handler = node.v;
+    if (step !== was) picked(node, object);
+  };
+  // The function that runs next. An opcode whose handler was replaced is an opcode of its own from then on.
+  const picked = (node, object) => {
+    handler = node.v;
+    table = object.v;
+    if (!versions.has(step.opcode)) versions.set(step.opcode, []);
+    const list = versions.get(step.opcode);
+    const content = contentOf(node.v);
+    if (!list.includes(content)) list.push(content);
+    const n = list.indexOf(content);
+    if (n) step.kind = `${step.opcode}'${n}`;
+  };
+  const contents = new Map(); // Which function -> its bytecode
+  const contentOf = (v) => {
+    if (!contents.has(v.about)) {
+      const code = [...shadow.codes.values()].find((c) => `${c.script}:${c.start}` === v.about);
+      contents.set(v.about, code ? contentsOf(code) : `${v.what} ${v.about}`);
+    }
+    return contents.get(v.about);
+  };
+  // A function that is put into the list of handlers belongs to the interpreter, not to what the instruction does.
+  const make = (key, node) => {
+    const [f, i] = now;
+    stretch.makes.push(node);
+    const texts = (node.args ?? []).map((a) => a.v).filter((v) => typeof v === 'string');
+    made.push({
+      opcode: key.v,
+      code: node.v.about,
+      text: texts.at(-1), // What new Function() or eval() was given
+      at: shadow.steps,
+      by: { code: f.code.number, name: f.code.name, script: f.code.script, offset: i.offset },
+      during: { step: steps.length, opcode: step.kind, pc: step.pc },
+    });
+  };
+  // Whether a read finds what this stretch wrote depends on operands that can differ in another step.
+  const meet = (object, key) => {
+    for (const { target } of stretch.writes.values()) {
+      if (!target || target[0].v !== object.v || !isIndex(target[1].v) || target[1] === key) continue;
+      if (stretch.meetings.length < 100) stretch.meetings.push({ read: key, written: target[1] });
+    }
   };
   shadowEyes.branch = (node, outcome, f, i) => {
-    if (away()) return;
     const was = step;
     branch(node, outcome, f, i);
-    if (stretch && step === was) stretch.conditions.push({ node, outcome, key: `${place(f, i)}` });
+    if (stretch && step === was && !away()) stretch.conditions.push({ node, outcome, key: `${place(f, i)}` });
   };
   shadowEyes.write = (cell, node, object, key) => {
     if (counters.length) counted(placeName({ op: 'cell', args: [object, key] }, names), node.v);
@@ -456,14 +609,24 @@ function cut(records, dispatch, { names, first, counters }, most) {
       stretch.aside.push([cell, node.v]);
       return;
     }
+    if (table && object.v === table && isCode(node.v)) {
+      make(key, node);
+      return;
+    }
     if (isScope(object.v)) {
       const name = `${names.of(object.v)}.${key.v}`;
-      stretch.writes.set(name, { node, v: node.v });
-    } else stretch.writes.set(cell, { node, target: [object, key], v: node.v });
+      run.scopes.set(name, object.v.id);
+      stretch.writes.set(name, { node, v: node.v, since: stretch.calls.length });
+      return;
+    }
+    // Two writes can meet in one place in another step, and then the later one has to win.
+    stretch.writes.delete(cell);
+    stretch.writes.set(cell, { node, target: [object, key], v: node.v, since: stretch.calls.length });
   };
   shadowEyes.put = (f, name, node) => {
     if (counters.length) counted(`f${f.code.number}.${name}`, node.v);
-    if (stretch && node.v !== OTHER && !f.outside) stretch.writes.set(`f${f.code.number}.${name}`, { node, v: node.v });
+    if (!stretch || node.v === OTHER || f.outside) return;
+    stretch.writes.set(`f${f.code.number}.${name}`, { node, v: node.v, since: stretch.calls.length });
   };
   shadowEyes.call = (node, f) => {
     if (stretch && !node.pure && !f.outside) stretch.calls.push(node);
@@ -479,12 +642,26 @@ function cut(records, dispatch, { names, first, counters }, most) {
     shadow.cut((node) => node === opcodeNode); // Which instruction this is does not change while it runs.
   };
   shadowEyes.leave = (frame) => {
-    if (step && frame.id === run.frame) finish({ returned: frame.acc });
+    if (frame.started) frame.started.got = frame.acc.v;
+    if (!step || frame.id !== run.frame) return;
+    run.gave = frame.acc.v;
+    finish({ returned: frame.acc });
+    if (!waiting.length) return;
+    resume();
+    const from = shadow.frames.findIndex((f) => f.id === run.frame);
+    for (const f of [...shadow.frames.slice(from + 1), frame]) f.outside = true;
   };
   shadow.run(stepsOf(records), most);
   finish(null);
-  return { dispatch, steps, runs, codes: shadow.codes };
+  return { dispatch, steps, runs, globals, made, versions, codes: shadow.codes, names: names.given };
 }
+// Whether two keys are the same in every step, or in none: a number and another one, or places at a fixed distance.
+function alwaysApart(a, b) {
+  const parted = (f) => (f[0] === '+' && f[2][0] === 'num' ? [f[1], f[2][1]] : [f, 0]);
+  const [[x], [y]] = [parted(a), parted(b)];
+  return (a[0] === 'num' && b[0] === 'num') || JSON.stringify(x) === JSON.stringify(y);
+}
+const MOST_PARTS = 3000;
 const THREW = { op: 'threw', args: [], v: true };
 const ATOMS = new Set(['threw', 'to', 'var', 'cell', 'char', 'call', 'result', 'given', 'object', 'op', 'at']);
 const hasAtom = (f) => [...walk(f)].some(([op]) => ATOMS.has(op));
