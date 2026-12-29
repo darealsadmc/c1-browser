@@ -4,6 +4,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { endsByItself } from './browser-end.js';
+import { flagsOf, versionOf } from './build.js';
 import { Cdp } from './cdp.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -62,6 +63,8 @@ export function launchQuiet(url, { record, folder, profile, shields = true, args
   });
   closed.catch(() => {});
   return { closed, pid: proc.pid,
+    // Once it is open.
+    build: () => ({ brave: versionOf(dir), flags: flagsOf(args) }),
     // Asks the window to close, as its cross does, so that the recording gets a proper end. Returns false if it had to be forced.
     async close() {
       if (proc.exitCode !== null) return true;
@@ -121,11 +124,13 @@ export async function launch({ headless = false, args = [], shields = false, rec
     }
     if (lines.length < 2) throw new Error('Brave did not open its debugging port');
     const cdp = await Cdp.connect(`ws://127.0.0.1:${lines[0].trim()}${lines[1].trim()}`);
-    const { product } = await cdp.send('Browser.getVersion');
+    const { product, jsVersion } = await cdp.send('Browser.getVersion');
     // The file appears with the first page process, which is already there by now.
     for (let i = 0; record && i < 20 && !fs.existsSync(record); i++) await sleep(50);
+    const isRecording = !!record && fs.existsSync(record);
+    const build = { brave: versionOf(dir), v8: jsVersion, ...(isRecording && { flags: flagsOf(args) }) };
     return {
-      cdp, product, profile: dir, recording: !!record && fs.existsSync(record),
+      cdp, product, build, profile: dir, recording: isRecording,
       async close() {
         await cdp.send('Browser.close').catch(() => {});
         const wait = record

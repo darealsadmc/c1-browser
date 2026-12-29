@@ -1,4 +1,5 @@
 // Gives a saved session what a replay needs, and says how a replay went. docs/REPLAY.md explains the whole of it.
+import { buildNote, RECORDED } from './build.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { NOBODY_KNOWN, RealmPlaces } from './hidden-places.js';
@@ -78,13 +79,7 @@ export function copyToReplay(store, id, room) {
 
 // For recordings that did not keep the seed of Math.random. Flags given here take the place of those that the browser
 // gives its page processes for the recorder, so they are repeated: without them optimised code asks past the recorder.
-const FLAGS = [
-  '--random-seed=1',
-  '--no-turbo-fast-api-calls',
-  '--no-turbo-inline-js-wasm-calls',
-  '--no-wasm-in-js-inlining-body',
-  '--no-wasm-in-js-inlining-wrapper',
-];
+const FLAGS = ['--random-seed=1', ...RECORDED];
 
 // What the browser is started with. No name leads to a server, and WebRTC may not go around that: a replay is for
 // looking at what happened, and recorded values must not reach anybody as if they were new.
@@ -121,13 +116,15 @@ export function leftNote(report) {
   if (!report || report.same) return null;
   if (!report.able) return `the replay could not give back recorded answers (${report.why}), ${so}`;
   const { handedBack, calls, real, left, exact, notKept } = report;
+  const other = noteOf(report) && ` (${noteOf(report)})`;
   if (!real && !left) return `the replay left the recorded way, ${so}`;
   const old = exact ? '' : '; the recording is from an older browser and does not hold every answer';
   const lost = notKept ? `; the recorder did not keep ${notKept} that came too fast or were too large` : '';
   const more = left ? `; ${left} recorded ones were not asked for` : '';
-  return `the replay left the recorded way: ${handedBack} of ${calls} answers came from the recording and ${real} from this browser${lost}${more}${old}, ${so}`;
+  return `the replay left the recorded way: ${handedBack} of ${calls} answers came from the recording and ${real} from this browser${lost}${more}${old}${other}, ${so}`;
 }
 
+const noteOf = ({ builds }) => (builds ? buildNote(builds.recorded, builds.replayed) : '');
 const times = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 // What a page can read without the recording knowing of it, as far as somebody found it: docs/REPLAY.md, "What is not
 // recorded".
@@ -138,7 +135,9 @@ const place = (w) => (w ? ` at ${w.url || 'code without an address'}:${w.line}:$
 // The report in short sentences.
 export function tell(report) {
   if (!report.able) return [`No recorded answers were given back: ${report.why}.`];
+  const other = noteOf(report);
   const out = [
+    ...(other ? [`${other}.`] : []),
     report.same
       ? `All ${times(report.calls, 'recorded answer')} were given again. ${UNRECORDED}`
       : `${report.handedBack} of ${times(report.calls, 'answer')} came from the recording, ${report.real} from this browser${report.left ? `; ${report.left} recorded ones were not asked for` : ''}.`,

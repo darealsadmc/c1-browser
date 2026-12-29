@@ -3,6 +3,7 @@
 // as well. docs/TRACER.md has the levels.
 import fs from 'node:fs';
 import { cutNote } from './browser-end.js';
+import { TRACED, TRACED_WASM } from './build.js';
 import { capture } from './capture.js';
 import { knowsMakers, madeBy } from './made-scripts.js';
 import { Buffer } from './platform.js';
@@ -52,16 +53,6 @@ export function traceSwitch({ level = 'calls', parts = [], fetch, megabytes }) {
   ];
   return `--c1-trace=${rules.join(';')}`;
 }
-
-// What the browser adds for V8 by itself (brave_content_browser_client.cc), for a replay that has flags of its own.
-const FLAGS = [
-  '--no-sparkplug',
-  '--no-maglev',
-  '--no-turbofan',
-  '--no-flush-bytecode',
-  '--no-enable-lazy-source-positions',
-];
-const WASM_FLAGS = ['--trace-wasm', '--trace-wasm-memory', '--no-wasm-tier-up'];
 
 // The scripts that `script` made in the recorded session, each text once: { key, source, scripts }, `scripts` being
 // their numbers in the session.
@@ -132,7 +123,7 @@ export async function traceRun(store, id, want, { seconds = SECONDS } = {}) {
       headless: true,
       replay: copy,
       args: [traceSwitch({ ...want, parts })],
-      flags: want.level === 'wasm' ? [...FLAGS, ...WASM_FLAGS] : FLAGS,
+      flags: want.level === 'wasm' ? [...TRACED, ...TRACED_WASM] : TRACED, // For a replay that has flags of its own
       idle: QUIET,
       soonest: soonestEnd(store, id),
       timeout: seconds * 1000,

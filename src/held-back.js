@@ -68,6 +68,11 @@ export class HeldBack {
     if (!this.mayTell(() => this.placesIn(opened))) throw new Error(`${PARTLY}, so ${what}`);
   }
 
+  /** Asks another store by the same rule, such as that of a recording which is only a file. */
+  askIn(store, run) {
+    return store.askedBy(this.#hidden, run);
+  }
+
   /** Whose a row of a saved session is. */
   placeOfRow(table, id) {
     const sql = `SELECT place FROM ${table} WHERE id=?`;

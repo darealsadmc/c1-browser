@@ -7,6 +7,8 @@
 import { addressesIn, covers, siteInside } from './sites.js';
 
 export const NOBODY_KNOWN = 'unknown';
+/** In the place of a request of which no record says who asked. It counts for the request, and not for the whole session. */
+export const NO_ASKER = 'no asker';
 const UNKNOWN = [NOBODY_KNOWN];
 const SAYS_NOTHING = /^(blob:|data:|about:|$)/i;
 
@@ -15,7 +17,8 @@ const SAYS_NOTHING = /^(blob:|data:|about:|$)/i;
  * written down is not told either.
  */
 export const isOut = (place, hidden) =>
-  hidden.length > 0 && (!place || place.some((site) => site === NOBODY_KNOWN || covers(hidden, site)));
+  hidden.length > 0 &&
+  (!place || place.some((site) => site === NOBODY_KNOWN || site === NO_ASKER || covers(hidden, site)));
 
 const NOTHING = [];
 const named = new Map(); // Address -> its site. The same few come with every event
@@ -151,7 +154,7 @@ export class Owners {
     let place = thing && this.#places.get(thing);
     for (const sites of places) {
       // An empty document begins in the process of a frame of another site, with nothing in it and no word of its maker.
-      for (const site of sites) if (thing || site !== NOBODY_KNOWN) this.sites.add(site);
+      for (const site of sites) if (site !== NO_ASKER && (thing || site !== NOBODY_KNOWN)) this.sites.add(site);
       if (!place)
         place = sites; // Shared by all that are of the same place
       else if (sites.some((site) => !place.includes(site))) place = both(place, sites);

@@ -257,6 +257,10 @@ blind VMs is the one from before anybody changed the lifter for them. Later resu
 29 December 2026, one recording and a second one for comparison. **First** is the state of 7985577, **then** the one of 559ab68, with
 programs in texts over 1,024 characters (5f4f001), a repaired constant (4f060b4) and steps read faster (8e24243).
 
+**The three columns about formulas are open.** They were measured with a comparison that can count a wrong formula as right, such as `<=` for `<`
+(issue 294): it seldom tries equal registers. The same holds for these numbers in `first.json` and `kept.json`. They are being measured again.
+`first.json` stays as it was. Answers of whole programs are held against known answers and are not concerned.
+
 | Part | | Instructions | Formulas right | partly | wrong | Answers of the decompiled program: right, wrong, not known |
 |---|---|---|---|---|---|---|
 | own | first | 1134 | 90.3% | 0.5% | 0 | 64, 0, 0 |

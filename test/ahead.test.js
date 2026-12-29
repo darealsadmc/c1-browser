@@ -95,7 +95,7 @@ test('what is left out just before a tab goes to a hidden site is counted', () =
   session.feed(recording.bytes);
   session.end();
   assert.ok(session.items.every((i) => i.veiled));
-  assert.equal(session.justBefore, 1);
+  assert.deepEqual(session.justBefore, { events: 1, scripts: 0 });
   const { detail } = gapsOf({ session }).find((g) => g.what === 'hidden');
   assert.equal(detail, '1 event of shown pages left out, just before their tab went to a hidden site');
 });

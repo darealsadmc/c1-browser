@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { cutNote } from './browser-end.js';
 import { launch, launchQuiet } from './browser.js';
+import { buildOf } from './build.js';
 import { packCoverage, START } from './coverage.js';
 import { DebuggerPlaces } from './debugger-places.js';
 import { importRecording } from './import.js';
@@ -39,7 +40,7 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
   if (tape) fs.writeFileSync(tape, store.get(source.tape));
   const browser = await launch({ headless, shields, record, files, args: [...replay ? replaySwitches(tape, source?.exact, flags) : [], ...args] });
   const { cdp } = browser;
-  const instance = store.insert('instances', { label, url, started: new Date().toISOString(), browser: browser.product, config: J({ args, shields, replayOf: replay?.id }) });
+  const instance = store.insert('instances', { label, url, started: new Date().toISOString(), browser: browser.product, config: J({ args, shields, replayOf: replay?.id, build: browser.build }) });
   const gap = (what, detail) => store.insert('gaps', { instance, what, detail: String(detail) });
   const hashes = new Map(); // Of the text of each script, by session and number
   const targets = new Map(), inflight = new Set(), pending = new Set();
@@ -189,6 +190,7 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
       messages.keep(store, instance, whose);
       if (killed) gap('recording', cutNote(problems));
       const report = replay && judge(store, source, record);
+      if (report) report.builds = { recorded: buildOf(replay), replayed: buildOf(store.instance(instance)) };
       store.update('instances', instance, { config: J({ ...config, ...keepTape(store, realms, threads(), whose), ...(report && { replay: report }) }) });
       if (report?.able && leftNote(report)) gap('replay-differs', tell(report).join(' '));
     } catch (e) { gap('recording', killed ? `${e.message}; the browser was ended by force` : e.message); }
@@ -201,9 +203,10 @@ export async function captureQuiet(store, url, { label = '', idle = 2500, timeou
   try {
     const browser = launchQuiet(url, { record, args, shields }), end = Date.now() + timeout; let last = 0, since = Date.now(), gone = false; browser.closed.then(() => { gone = true; }, () => { gone = true; });
     while (!gone && Date.now() < end && !(last > 0 && Date.now() - since > idle)) { await sleep(100); const now = size(); if (now !== last) { last = now; since = Date.now(); } }
+    const build = browser.build();
     const late = Date.now() >= end, polite = await browser.close(); if (!size()) throw new Error('This browser has no recorder. Set C1_BROWSER to the C1 build.');
     const cut = polite ? null : cutNote(readRun(record).problems);
-    const id = importRecording(store, record, { label, url, config: { quiet: true, shields, args } });
+    const id = importRecording(store, record, { label, url, config: { quiet: true, shields, args, build } });
     if (late) store.insert('gaps', { instance: id, what: 'timeout', detail: `page still active after ${timeout}ms` });
     if (!polite) store.insert('gaps', { instance: id, what: 'recording', detail: cut });
     return id;
