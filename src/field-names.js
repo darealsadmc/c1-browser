@@ -285,6 +285,7 @@ not_carried
 not_changed
 not_checked_yet
 not_compared
+not_counted
 not_explained
 not_in_the_code
 not_known
