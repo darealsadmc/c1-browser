@@ -3,8 +3,7 @@
 import { peeled } from './peel.js';
 import { Ref } from './shadow.js';
 
-const DEEP = 3; // Lists inside lists that are compared
-const MOST = 2000; // Entries of one list
+const MOST = 50_000; // Values that are compared, in all lists together
 const LONG = 60; // Characters of a value in a message
 
 // Functions of the language that give another answer each time, and what a browser adds.
@@ -33,13 +32,69 @@ function memoryAfter(lifted, run) {
   return cells;
 }
 
-// JavaScript that looks at `it` and gives the first difference as a text, or null. Only what is known is compared.
-function comparison(v, cells, it, depth = 0) {
-  if (isPlain(v)) return [`differs(${it}, ${literal(v)}, ${JSON.stringify(it)})`];
-  if (!(v instanceof Ref) || (v.what !== 'Array' && v.what !== 'object') || depth >= DEEP) return [];
-  const own = [...cells].filter(([place]) => place?.startsWith(`${v.id}.`)).slice(0, MOST);
-  const parts = own.map(([place, x]) => [place.slice(`${v.id}.`.length), x]);
-  return parts.flatMap(([key, x]) => comparison(x, cells, `${it}?.[${JSON.stringify(key)}]`, depth + 1));
+// Compares what the program gives with what is known. `checks` is JavaScript that gives the first difference as a text
+// or null. `more` is JavaScript that gives a text when the program gives more or less than the recording can tell, and
+// `gaps` are texts about what the recording does not hold. With one of these two nobody can say that it is the same.
+class Comparison {
+  checks = [];
+  more = [];
+  gaps = [];
+  #cells;
+  #own; // Number of an object -> [[key, value]]
+  #open = new Set(); // The objects around the one in hand
+  constructor(cells) {
+    this.#cells = cells;
+  }
+  #entriesOf(id) {
+    if (!this.#own) {
+      this.#own = new Map();
+      for (const [place, x] of this.#cells) {
+        const dot = place?.indexOf('.') ?? -1;
+        if (dot < 0) continue;
+        const holder = place.slice(0, dot);
+        if (!this.#own.has(holder)) this.#own.set(holder, []);
+        this.#own.get(holder).push([place.slice(dot + 1), x]);
+      }
+    }
+    return this.#own.get(String(id)) ?? [];
+  }
+  add(v, it) {
+    const at = JSON.stringify(it);
+    if (this.checks.length >= MOST) this.#gap(`only the first ${MOST} values were compared`);
+    else if (isPlain(v)) this.checks.push(`differs(${it}, ${literal(v)}, ${at})`);
+    else if (v instanceof Ref && v.what === 'text') {
+      this.checks.push(`differs(${it}?.length, ${v.length}, ${JSON.stringify(`${it}.length`)})`);
+      this.checks.push(`differs(String(${it}).slice(0, ${v.about.length}), ${literal(v.about)}, ${at})`);
+      this.#gap(`the same up to character ${v.about.length} of ${v.length}, the rest of the text is not recorded`);
+    } else if (v instanceof Ref && (v.what === 'Array' || v.what === 'object') && !this.#open.has(v.id)) {
+      this.#open.add(v.id);
+      if (v.what === 'Array') this.#list(v, it);
+      else for (const [key, x] of this.#entriesOf(v.id)) this.add(x, `${it}?.[${JSON.stringify(key)}]`);
+      this.#open.delete(v.id);
+    }
+  }
+  #list(v, it) {
+    const entries = this.#entriesOf(v.id);
+    const own = entries.filter(([key]) => /^\d+$/.test(key)).sort(([a], [b]) => a - b);
+    const known = own.length ? Number(own.at(-1)[0]) + 1 : 0;
+    const told = entries.find(([key]) => key === 'length')?.[1];
+    // What was said when the list was first seen, which may have been before the program filled it.
+    const first = Number(v.about);
+    const length = Math.max(known, typeof told === 'number' ? told : 0);
+    const isSure = typeof told === 'number' ? told >= known : first === known;
+    const isLength = [`${it}?.length`, length, JSON.stringify(`${it}.length`)].join(', ');
+    if (isSure) this.checks.push(`differs(${isLength})`);
+    for (const [key, x] of own) this.add(x, `${it}?.[${key}]`);
+    let whole = 0; // Entries without a gap from the beginning
+    while (whole < own.length && Number(own[whole][0]) === whole) whole++;
+    const least = Math.max(length, first || 0);
+    if (own.length && whole < least)
+      this.#gap(`the same up to entry ${whole} of ${least}, not all of the others are recorded`);
+    else if (!isSure && own.length) this.more.push(`differs(${isLength})`);
+  }
+  #gap(text) {
+    if (!this.gaps.includes(text)) this.gaps.push(text);
+  }
 }
 
 // What the run wrote into the global object, or into the variables of the page: [[JavaScript for the place, value]].
@@ -56,26 +111,29 @@ function toOutside(lifted, run, cells, names) {
 }
 
 /**
- * Tells what the run gave: { checks, text } with JavaScript that compares `result` with it, or null if the script got
- * nothing from it that could be compared. `names`: number of an object -> its name in that JavaScript.
+ * Tells what the run gave: { checks, more, gaps, text } with what Comparison finds of `result`, or null if the script
+ * got nothing from it that could be compared. `names`: number of an object -> its name in that JavaScript.
  */
 function recorded(lifted, run, names) {
   const cells = memoryAfter(lifted, run);
+  const found = new Comparison(cells);
   if (run.gave !== undefined && typeof run.gave !== 'symbol') {
-    const checks = comparison(run.gave, cells, 'result');
-    return checks.length
-      ? { checks, text: isPlain(run.gave) ? short(literal(run.gave)) : 'a list or an object' }
+    found.add(run.gave, 'result');
+    return found.checks.length
+      ? { ...found, text: isPlain(run.gave) ? short(literal(run.gave)) : 'a list or an object' }
       : null;
   }
   // It gave nothing, but the script read something afterwards that it had left in its memory.
   const left = [...run.outputs.keys()].map((place) => cells.get(place));
   const one = left.length === 1;
-  const checks = left.flatMap((v, n) => comparison(v, cells, one ? 'result' : `result?.[${n}]`));
-  if (checks.length) return { checks, text: one && isPlain(left[0]) ? short(literal(left[0])) : 'what it left' };
+  left.forEach((v, n) => found.add(v, one ? 'result' : `result?.[${n}]`));
+  if (found.checks.length)
+    return { ...found, text: one && isPlain(left[0]) ? short(literal(left[0])) : 'what it left' };
   const outside = toOutside(lifted, run, cells, names);
   if (!outside.length) return null;
   const text = outside.map(([, v]) => short(literal(v))).join(', ');
-  return { checks: outside.flatMap(([it, v]) => comparison(v, cells, it)), text: short(text) };
+  for (const [it, v] of outside) found.add(v, it);
+  return { ...found, text: short(text) };
 }
 
 // Whether it failed because an object of the page is only a plain one here. The trace has no word for a Set or a Date,
@@ -133,7 +191,9 @@ function differs(is, was, at) {
 ${inOneLine(`(() => {
   try {
     const result = ${call};
-    return 'ran ' + ([${(expected?.checks ?? []).join(',\n')}].find(Boolean) ?? 'same');
+    const wrong = [${(expected?.checks ?? []).join(',\n')}].find(Boolean);
+    const more = wrong ? null : [${(expected?.more ?? []).join(',\n')}].find(Boolean);
+    return wrong ? 'ran ' + wrong : more ? 'more ' + more : 'ran same';
   } catch (e) { return (e?.isStop ? 'stopped ' : 'threw ') + String(e?.message ?? e); }
 })()`)}`;
   const text = await runScript(source);
@@ -146,6 +206,15 @@ ${inOneLine(`(() => {
       verdict: 'stopped',
       why: 'something wrote the result without being seen, so nothing shows that this program works it out',
       detail: expected.text,
+    };
+  const more = text.startsWith('more ') ? short(text.slice('more '.length)) : null;
+  if (more || (text === 'ran same' && expected.gaps.length))
+    return {
+      verdict: 'stopped',
+      why: 'it gives the same as far as the recording goes, which does not hold all of the result',
+      detail: more
+        ? `the same up to the last entry that is recorded, but ${more}`
+        : expected.gaps.slice(0, 3).join('; '),
     };
   if (text === 'ran same')
     return { verdict: 'same', why: 'run with the recorded input it gives the recorded result', detail: expected.text };

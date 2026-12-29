@@ -4,7 +4,8 @@ import { parsedJson } from './exact-json.js';
 const BYTES = '\0bytes';
 const SHORT = 8; // Characters. A shorter text is in a recording by accident.
 const AROUND = 24;
-const MOST_FIELDS = 200;
+const MOST_FIELDS = 5000; // That are kept
+const ONCE = 200; // What it was before, without a word about the others
 
 const isBytes = (x) => Object.hasOwn(x, BYTES);
 
@@ -92,9 +93,13 @@ export function judged(input, answers, rules) {
   return null;
 }
 
-/** The fields of all results: name -> { kinds, in: number of results that have it }, for `same_fields` later. */
-export function rulesOf(values) {
+/**
+ * The fields of all results: name -> { kinds, in: number of results that have it }, for `same_fields` later. `left`:
+ * how many fields there were after the first `most`.
+ */
+export function rulesOf(values, most = MOST_FIELDS) {
   const fields = new Map();
+  const left = new Set();
   for (const value of values) {
     const seen = new Map();
     for (const [name, x] of leavesOf(value)) {
@@ -102,19 +107,28 @@ export function rulesOf(values) {
       seen.get(name).add(kindOf(x));
     }
     for (const [name, kinds] of seen) {
-      if (!fields.has(name) && fields.size >= MOST_FIELDS) continue;
+      if (!fields.has(name) && fields.size >= most) {
+        left.add(name);
+        continue;
+      }
       const known = fields.get(name) ?? { kinds: new Set(), in: 0 };
       kinds.forEach((k) => known.kinds.add(k));
       fields.set(name, { ...known, in: known.in + 1 });
     }
   }
   const plain = [...fields].map(([name, f]) => [name, { kinds: [...f.kinds].sort(), in: f.in }]);
-  return { of: values.length, fields: Object.fromEntries(plain) };
+  return { of: values.length, fields: Object.fromEntries(plain), left: left.size };
+}
+/** What `same_fields` did not look at, as words, or null. */
+export function notCompared({ fields, left }) {
+  if (left) return `${left} more fields were not kept, so they were not compared`;
+  const isOld = left === undefined && Object.keys(fields).length === ONCE;
+  return isOld ? `only the first ${ONCE} fields were kept, so others were not compared` : null;
 }
 // One result says nothing about what is always there.
 const ENOUGH = 2;
 function brokenRule({ of, fields }, value) {
-  const now = rulesOf([value]).fields;
+  const now = rulesOf([value], Infinity).fields;
   for (const [field, { kinds, in: times }] of Object.entries(fields)) {
     if (now[field] === undefined && times === of && of >= ENOUGH)
       return { field, why: 'A field that was always there is gone' };
