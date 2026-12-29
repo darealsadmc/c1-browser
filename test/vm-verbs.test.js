@@ -65,6 +65,13 @@ test('one command tells the opcodes, the program, the code and what was tested',
   assert.deepEqual(JSON.parse((await promisify(execFile)(process.execPath, typed)).stdout), summary);
 });
 
+test('a script that threw before its VM ran is told by how little ran', { skip }, async (t) => {
+  const { store, file } = desk(t);
+  const recording = file('threw.js', 'globalThis.x = function vm(C) { return C[0]; }\nvm([1]);');
+  const { call } = harness(store);
+  await assert.rejects(call('vm', { recording }), /The trace has 1 function and \d+ bytes of steps/);
+});
+
 test('what an opcode without a formula did is shown as it was', { skip }, async (t) => {
   const { store, file } = desk(t);
   const script = `var C=[1,1,3,2,0,0,1,3,2,2,1,0,1,1,3,2,0,0,1,4];(function(q){var r=[q,3,2,8],p=0,on=1,a;var H=[0,function(){a=C[p++];r[a]=C[p++]},function(){a=C[p++];r[a]=r[C[p++]]+r[C[p++]]},function(){r[2]=[7,8]},function(){on=0}];while(on)H[C[p++]]();return r[0]})(4)`;

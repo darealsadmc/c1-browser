@@ -32,6 +32,13 @@ function dispatcherOf(records, slot) {
   throw new Error(`No code is picked with numbers from ${slot}`);
 }
 
+// How much there was to look at. A script that threw at once has one function and a few bytes of steps.
+function ranText(records) {
+  const functions = records.filter((r) => r.kind === 'FunctionCode').length;
+  const bytes = records.reduce((n, r) => n + (r.kind === 'Steps' ? r.fields.value.length : 0), 0);
+  return `The trace has ${functions} function${functions === 1 ? '' : 's'} and ${bytes} bytes of steps`;
+}
+
 // One VM of a trace: what was lifted, what explains it, and the code of each run.
 class TracedVm {
   #codes = new Map();
@@ -42,7 +49,8 @@ class TracedVm {
     const chosen = [...choices].find(([, role]) => role === 'program');
     const dispatch = chosen ? dispatcherOf(records, chosen[0]) : findDispatch(records, { which, fetch });
     if (!dispatch && fetch) throw new Error('No code is picked with what that bytecode reads');
-    if (!dispatch) throw new Error(which > 1 ? `There is no dispatcher ${which}` : 'No place was found where a number read from memory picks the code that runs next'); // prettier-ignore
+    if (!dispatch && which > 1) throw new Error(`There is no dispatcher ${which}`);
+    if (!dispatch) throw new Error(`No place was found where a number read from memory picks the code that runs next. ${ranText(records)}`); // prettier-ignore
     const [position] = [...choices].find(([, role]) => role === 'position') ?? [];
     this.lifted = lift(records, { dispatch, position });
     if (!this.lifted.steps.length) throw new Error('The dispatcher was found, but no instruction could be cut out');
