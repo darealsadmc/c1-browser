@@ -1,6 +1,7 @@
 // The fields of a text that is sent, with the place of each value in it: JSON, a form, or an address.
 // src/unwrap.js opens far more, but cannot say which characters of the whole a value came from. Names are the same
 // there.
+import { step, wayTo } from './field-way.js';
 import { addressesOf } from './repeated.js';
 
 const NUMBER = /-?\d+(\.\d+)?([eE][+-]?\d+)?/y;
@@ -18,7 +19,7 @@ class Json {
     this.#value([], 0);
     this.#space();
     if (this.#at !== this.text.length) throw new SyntaxError('More than one value');
-    return this.fields.map(({ path, from, to }) => ({ name: path.map((p) => p.name).join('.'), from, to }));
+    return this.fields.map(({ path, from, to }) => ({ name: wayTo(path.map((p) => p.name)), from, to }));
   }
   #space() {
     while (' \t\r\n'.includes(this.text[this.#at] ?? 'x')) this.#at++;
@@ -80,7 +81,7 @@ function formOf(text) {
   return parts.map((part, n) => {
     const from = at + part.indexOf('=') + 1;
     at += part.length + 1;
-    return { name: names[n], from, to: at - 1 };
+    return { name: step(names[n]), from, to: at - 1 };
   });
 }
 

@@ -43,7 +43,11 @@ export async function start(t, { profile: given, args = [], url = 'about:blank' 
         fs.rmSync(profile, { recursive: true, force: true });
         return;
       } catch (e) {
-        if (!left) throw e;
+        // On a full computer they can take over a minute. What the test found stands all the same.
+        if (!left) {
+          t.diagnostic(`Left behind, still in use: ${profile} (${e.code})`);
+          return;
+        }
         await sleep(250);
       }
     }

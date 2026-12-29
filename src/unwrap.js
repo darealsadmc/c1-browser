@@ -5,6 +5,7 @@ import { digitsOf, exactJson } from './exact-json.js';
 import { Buffer, unpackLater } from './platform.js';
 import { judged, measured } from './proven-text.js';
 import { chanceNumbers } from './random-numbers.js';
+import { below } from './field-way.js';
 import { addressed, SENT } from './repeated.js';
 
 const DEEP = 8;
@@ -248,7 +249,7 @@ export function leaves(value, packed, most = MOST, names = undefined) {
         out.push({ at, text: String(bytes), numbers: true, found: judged(String(bytes)) });
       const isList = Array.isArray(v);
       for (const [own, inner] of Object.entries(v)) {
-        const [way, sent] = [at ? `${at}.${own}` : own, v[SENT]?.get(own)];
+        const [way, sent] = [below(at, own), v[SENT]?.get(own)];
         if (!isList && names?.length < most) names.push({ at: way, text: sent ?? own });
         walk(inner, way, opened, nested + 1, sent);
       }

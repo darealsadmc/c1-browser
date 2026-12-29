@@ -136,6 +136,10 @@ export class SmallRun {
     if (frame) return frame.get(variable);
     const known = this.constants.get(node);
     if (known) return known.v;
+    const { init, writes, declared } = variable ?? {};
+    const isText =
+      init?.type === 'Literal' && typeof init.value === 'string' && !writes.length && declared.length === 1;
+    if (isText && this.exists(variable, node)) return init.value;
     const list = this.#listOf(variable);
     return (list && this.exists(variable, node) ? list : null) ?? unknown(`the variable ${node.name}`);
   }

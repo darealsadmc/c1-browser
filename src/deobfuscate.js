@@ -14,6 +14,7 @@ import { BROWSER, isAlwaysThere } from './standard.js';
 import { Failures, guarded, Steps } from './steps.js';
 import { straighten } from './straighten.js';
 import { takeApart } from './take-apart.js';
+import { SmallRun, Unknown } from './small-run.js';
 import { unflatten } from './unflatten.js';
 import { unpack } from './unpack.js';
 
@@ -79,6 +80,10 @@ class Round {
       this.at = x.start ?? x.declared[0]?.start;
       yield x;
     }
+  }
+  // Whether what the variable begins with is its value there, and the page has none of its own under that name.
+  keeps(variable, id) {
+    return this.valueOf(variable) === variable.init && this.exists(variable, id);
   }
   count(what, n = 1) {
     this.state.counts[what] = (this.state.counts[what] ?? 0) + n;
@@ -182,6 +187,28 @@ function putTexts(round) {
     if (!round.tableOf(round.named(value)) || state.decoders.has(v.name)) continue;
     for (const id of v.refs) if (!v.writes.includes(id)) change.set(id, () => value.name);
     state.spent.add(v.name);
+  }
+}
+
+// `decode(921345, 189, 7)`, where the function needs nothing but these numbers and a constant text, is worked out from
+// the text alone. What src/small-run.js cannot tell for certain stays.
+function workOutTexts(round) {
+  const { scope, constants, state } = round;
+  const run = new SmallRun(scope, constants, (variable, id) => round.keeps(variable, id));
+  const failed = new Set();
+  for (const node of round.each(round.nodes)) {
+    if (node.type !== 'CallExpression' || !node.arguments.length || round.change.has(node)) continue;
+    const v = round.named(node.callee);
+    if (!v || !isFunction(v.init) || failed.has(v) || state.decoders.has(v.name)) continue;
+    if (!node.arguments.every((x) => typeof constants.get(x)?.v === 'number')) continue;
+    try {
+      const value = run.value(node, new Map());
+      if (typeof value === 'string') round.replace(node, 'texts', () => written(value));
+      else failed.add(v);
+    } catch (e) {
+      if (!(e instanceof Unknown)) throw e;
+      failed.add(v);
+    }
   }
 }
 
@@ -544,6 +571,7 @@ const isHarmless = (node, round) =>
 const STEPS = [
   foldConstants,
   putTexts,
+  workOutTexts,
   putParts,
   putGetters,
   putWrappers,
@@ -642,7 +670,7 @@ export async function deobfuscate(source, options = {}) {
   if (state.wanted.size) state.notes.push(`${state.wanted.size} calls of a decoder never ran and are not decoded`);
   if (state.counts.unflattened)
     state.notes.push(
-      'flattened loops were opened from the text alone: the code was not run to see that it does the same',
+      'flattened loops were opened from the text alone: the code was not run to see that it does the same (check_readable does that)',
     );
   if (state.left)
     state.notes.push(`${state.left} statements of flattened loops were left out, because no state leads to them`);
@@ -701,7 +729,15 @@ async function cleaned(first, { renamed, named }, { state, guard, tables, decode
   if (apart?.reads.length)
     state.notes.push(`the decoders also read ${apart.reads.join(', ')}: in another run the texts could be others`);
   await guard('countArguments', () => countArguments(apart, state, decode), none);
-  const run = new Steps((code, before) => roundOf(code, state, before), state);
+  // The variables of a function that was copied have the names of the first one.
+  const settle = (code) => {
+    if (!state.isCopied) return code;
+    state.isCopied = false;
+    const copied = roundOf(code, state);
+    nameApart(copied);
+    return state.origins.take(copied.change.of(copied.scope.ast));
+  };
+  const run = new Steps((code, before) => roundOf(code, state, before), state, settle);
   const steps = [...(isOpen ? CAREFUL : STEPS).filter((step) => only.includes(step.name)), ...more];
   let now = run.rounds(named, steps);
   if (isOpen) return now;

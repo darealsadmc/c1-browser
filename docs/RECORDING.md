@@ -103,6 +103,7 @@ Why did this code run? `engine/causes.h` keeps the numbers, `recorder.cc` fills 
 - A `Run` says that the browser started a function or script: where it is (`Script`, `Line`, `Column`, `Name`), how often since the last such record (`Count`) and how many nanoseconds that took (`Total`). `Type` 1 is a script's first run. The first run is written at once, the rest within a second; when a page process is killed, its last second can be missing (`ended`, see API calls).
 - The first script of a worker has no `Cause`; `src/cause.js` joins it to the `RequestStart` of the page by its address.
 - After an `await` the reason is what let the code go on. Promises of the page's own in between are not listed.
+- A page that polls has one round of its chain many times. From three equal rounds on (up to 8 records each) the first is told, then `the last 2 steps, 39 more times`, then what was before them (`src/repeated-steps.js`). Rounds whose timers waited for another time count as equal, and the line says so. At most 24 steps are told and 2,000 records followed; a longer chain ends in a gap that says it goes on.
 
 ## Recording into a folder
 

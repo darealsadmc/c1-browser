@@ -5,7 +5,8 @@ import vm from 'node:vm';
 import { asFunctions, CHOOSE, flattened, HOLD, PROGRAMS, WRITE } from '../bench/flattened.js';
 import { deobfuscate } from '../src/deobfuscate.js';
 
-const NOT_RUN = 'flattened loops were opened from the text alone: the code was not run to see that it does the same';
+const NOT_RUN =
+  'flattened loops were opened from the text alone: the code was not run to see that it does the same (check_readable does that)';
 
 const results = (code, inputs) => {
   const context = vm.createContext({});

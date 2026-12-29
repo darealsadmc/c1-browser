@@ -70,6 +70,8 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   `cookie:sid`, `sent:$.event.type`, `got:$.ok`, `got-header:server`. What wraps a value is opened. Bodies over 4 MB are not.
   The right button on a value of an open JSON body makes the same column. The words work in the filter too: `sent:$.event.type` finds requests
   that have the field, `sent:$.event.type=move` those with that value. The second recording of Diff does not know them.
+  A name with a dot in it stands in quotes, here and wherever a field is named: `sent:$["a.b"]` is one name, `sent:$.a.b` is b in a
+  (`src/field-way.js`).
 - `Follow` in Agents opens what the last question of an agent was about, an event or a line of a script (`interface/follow-agent.js`). It does
   so for the live recording, not for kept ones and not for steps of a VM.
 - `interface/filter.js` is the filter field: `canvas`, `host:cloudflare`, `status:4xx`, `down:>10k`, `api:getParameter`, `script:54`,

@@ -74,6 +74,10 @@ const ASK = {
     ...{ ...scriptOf(rest), level: rest[2], fetch: o.fetch, everything: o.all },
     ...all(o, ['from', 'to', 'limit']),
   }),
+  'check-readable': ([script, file], o) => ({
+    ...{ script, code: file && fs.readFileSync(file, 'utf8'), calls: o.call, only_script: o['only-script'] },
+    ...all(o, ['seconds']),
+  }),
   try: ([script, file]) => ({ script, code: file && fs.readFileSync(file, 'utf8') }),
   value: (rest) => ({ ...single(rest), argument: numbered(after(rest)) }),
   vm: ([recording, show], o) => ({
@@ -90,7 +94,12 @@ const ASK = {
   }),
   why: single,
 };
-const RENAMED = { 'check-program': 'check_program', try: 'try_script', 'what-if': 'what_if' };
+const RENAMED = {
+  'check-program': 'check_program',
+  'check-readable': 'check_readable',
+  try: 'try_script',
+  'what-if': 'what_if',
+};
 
 // Their answer has code in it, which `--out FILE` writes into a file instead.
 const MOST = 100_000; // Lines

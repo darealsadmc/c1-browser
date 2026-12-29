@@ -137,6 +137,8 @@ test('a variable of the interpreter that makes no difference to the registers do
   assert.equal(verdict(said('f2.x = (f2.x ^ 5) * 31 & 65535; r2 = r0 + r1;')), 'right');
   assert.equal(verdict(said('f2.x = f2.x ^ 5; r2 = r0 - r1;')), 'wrong');
   assert.equal(verdict(said('r2 = r0 + r1 + f2.x;')), 'not compared');
+  assert.equal(verdict(said('r2 = f2.x.Math;')), 'not compared', 'a field of it');
+  assert.equal(verdict(said('r2 = f2.x ? r0 + r1 : r0;')), 'not compared');
 });
 
 test('the quick check has every case it names, with numbers to hold it against, and does not judge time', () => {

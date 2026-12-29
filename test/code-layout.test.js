@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
+import vm from 'node:vm';
 import * as acorn from 'acorn';
 import { CONTINUED, layoutOf, lineAt, piecesOf, textOf, textOfLine } from '../src/code-layout.js';
 import { Places } from '../src/places.js';
@@ -60,6 +61,30 @@ test('it stays the same program where a slash, a brace or a line end can mean tw
   ];
   for (const code of programs) same(code);
   same('import a,{b as c}from"x";export default function(){}export{c}', 'module');
+});
+
+test('rare places where a slash begins a regular expression, or a line ends a statement', () => {
+  const programs = [
+    'for(const a of/x/g);for(const{a}of/x/g);for(of of/x/g);for(x.of of[1]);for(var of=1;of/2/g;);',
+    'async()=>{for await(const a of/x/g);for await(a of b)/x/g.test(a)}',
+    'a=>{}\n/x/g;a=>{}\n(b);a=>{}\n[b];a=>{}\n+b;a=>{}\n`b`;x=a=>{}\n/x/g',
+    'c?a=>{}\n:b;[a=>{}\n,b];(a=>{}\n);x={a:a=>{}\n}',
+    'function*g(){yield\n/x/}function*h(){yield\n(a);yield/x/;yield\n+a;yield\n,a;(yield\n)}',
+    'function*g(){function f(){return yield/2/a}yield/x/}var yield=8;yield/2/a;yield\n/2/a;yield\n+1',
+    'function f(){return\n(a)}function g(){return\n[a]}function h(){return\n-a}function i(){return/*\n*/a}',
+    'a\n--> c\nb;/*\n*/--> d\ne/*\n*/f',
+    '--> at the beginning\na',
+    'a\n/* one */--> c\nb',
+    '{}/x/g;if(a){}/x/g;(function(){}/2);x={}/2/a',
+  ];
+  for (const code of programs) same(code);
+  // The parser of this test does not know them in a method, V8 does.
+  const inMethods = 'x={*g(){yield/x/;if(a){yield\n/x/g}},f(){return yield/2/a}};x={*[a](){yield/x/},*"b"(){yield/x/}}';
+  for (const code of [inMethods, pretty(inMethods)]) {
+    const { kinds, size } = tokenize(code);
+    assert.ok(new vm.Script(code));
+    assert.equal(kinds.slice(0, size).filter((kind) => kind === KIND.regexp).length, 4);
+  }
 });
 
 test('large packed programs of others stay the same, and are laid out quickly', () => {

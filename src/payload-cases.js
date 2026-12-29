@@ -1,6 +1,7 @@
 // Finds the same payload in every recording: what a page sent to one address, or got from there, or one field of it.
 import { gunzipSync } from 'node:zlib';
 import { covers, siteInside } from './sites.js';
+import { namedAs, numbered } from './field-way.js';
 import { uploadOf } from './sent.js';
 import { placesOfFields } from './text-fields.js';
 import { textOf } from './unwrap.js';
@@ -41,8 +42,8 @@ export function payloadIn({ url, bytes }, { part, field }) {
   if (field === undefined) return { input: whole ?? { '\0bytes': Buffer.from(bytes).toString('latin1') } };
   if (whole === undefined) return { missing: 'it is bytes, which have no fields' };
   const places = placesOfFields(whole);
-  const found = places.filter((p) => p.name === field);
-  const isRepeated = !found.length && places.some((p) => p.name === `${field}[0]`);
+  const found = namedAs(places, field);
+  const isRepeated = !found.length && places.some((p) => p.name === numbered(field, 0));
   if (isRepeated)
     return { missing: 'it was sent more than once, each value with a number', has: places.map((p) => p.name) };
   if (!found.length) return { missing: 'it has no such field', has: places.map((p) => p.name) };

@@ -2,10 +2,14 @@
 // This follows those numbers back: an answer was sent by a function, which a timer started, which another function set, and so on.
 // Where the recording cannot say, the chain ends in { gap } instead of a guess.
 import { ASKED } from './asked-by.js';
+import { KnownSteps, withoutRounds } from './repeated-steps.js';
 import { HIDDEN } from './sites.js';
 
+const LOST = { gap: 'the record of what started this was lost' };
 const TYPE = { task: 1, event: 2, callback: 3, answer: 4, message: 5, several: 6, script: 7 };
-const DEEPEST = 24;
+const DEEPEST = 24; // Steps that are told
+const FARTHEST = 2000; // Records that are followed, for the beginning of a page that polls
+export const GOES_ON = { gap: 'the chain goes on from here, longer than what is told' };
 
 // What a task did when its time came, and what asking for it is called.
 const TASKS = {
@@ -37,18 +41,24 @@ export class Causes {
   #known = new Map();
   #sent = new Map();
   #workers = new Map();
+  #steps = new KnownSteps();
+  #walks = 0;
+  #last; // { key, chain }: a script asks for much in one go, and all of it has one reason
 
   // `at` is the process and thread, because numbers are only unique inside one. `stack` has names and addresses already.
   add(at, { task, type, name, edge, cause, value }, stack, script, isHidden) {
+    this.#last = undefined;
     this.#known.set(`${at}:${task}`, { at, type, name, edge, cause, stack, script, delay: value, isHidden });
   }
   // A message connects two threads: what happens on arrival goes on with the reasons of the sender.
   sent(edge, at, cause, who, stack) {
+    this.#last = undefined;
     this.#sent.set(edge, { at, cause, who, stack });
   }
 
   // The page asks for a worker's script; the worker only knows its own address.
   worker(url, at, cause, stack) {
+    this.#last = undefined;
     this.#workers.set(url, { at, cause, stack });
   }
 
@@ -57,38 +67,61 @@ export class Causes {
     return this.#workers.get(url)?.stack;
   }
 
-  // From the reason itself outwards.
+  /** From the reason itself outwards: [{ what, who } or { gap }]. */
   why(at, number) {
     if (!number) return [{ gap: 'what started this was not seen' }];
-    const out = [];
-    const seen = new Set();
+    const key = `${at}:${number}`;
+    if (this.#last?.key !== key) this.#last = { key, chain: this.#follow(at, number) };
+    return [...this.#last.chain];
+  }
+
+  #follow(at, number) {
+    const records = [];
+    const walk = ++this.#walks; // Marks the records of this chain; a set of them takes most of the time
+    let c = this.#known.get(`${at}:${number}`);
     let before;
-    while (number && out.length < DEEPEST) {
-      const key = `${at}:${number}`;
-      const c = this.#known.get(key);
-      if (!c) { out.push({ gap: 'the record of what started this was lost' }); break; }
-      if (seen.has(key)) break;
-      seen.add(key);
-      if (c.type === TYPE.message) {
-        const from = this.#sent.get(c.edge);
-        out.push({ what: 'a message arrived' });
-        if (!from) { out.push({ gap: 'who sent the message was not seen' }); break; }
-        out.push(...callers('sent the message', from.stack));
-        ({ at, cause: number } = from);
-      } else {
-        out.push(...this.#say(c, before));
-        number = c.cause;
-        // The first script of a worker, or the fetching of it when it is a module.
-        const first = c.type === TYPE.script ? c : before?.type === TYPE.script && c.name === 'ModuleTreeLinker' ? before : null;
-        const starter = !number && first?.script?.inWorker && this.#workers.get(first.script.url);
-        if (starter) {
-          out.push(...callers('started the worker', starter.stack));
-          ({ at, cause: number } = starter);
-        }
-      }
-      before = c;
+    let isOver = false;
+    if (!c) return [LOST];
+    while (!isOver && records.length < FARTHEST) {
+      if (c.walk === walk) break;
+      c.walk = walk;
+      const { told, from } = this.#tell(c, before);
+      records.push(told);
+      isOver = !from;
+      [before, c] = [c, from];
     }
-    return once(out).slice(0, DEEPEST);
+    const chain = once(withoutRounds(records, 2 * DEEPEST));
+    return (!isOver && c.walk !== walk) || chain.length > DEEPEST ? [...chain.slice(0, DEEPEST), GOES_ON] : chain;
+  }
+
+  // What one record says, and the record of what caused it. Kept, because a page that polls has all of them in the
+  // chain of each event.
+  #tell(c, before) {
+    const isQueued = before?.type === TYPE.event && before.name === c.name;
+    const isModule = before?.type === TYPE.script && c.name === 'ModuleTreeLinker';
+    const isAlone = !isQueued && !isModule;
+    if (isAlone && c.told) return c.told;
+    const { steps, at, cause } = this.#stepsOf(c, before);
+    const from = cause ? this.#known.get(`${at}:${cause}`) : undefined;
+    const isLost = cause && !from;
+    const answer = { told: this.#steps.of(isLost ? [...steps, LOST] : steps), from };
+    if (isAlone && !isLost && c.type !== TYPE.script && !steps.at(-1).gap) c.told = answer;
+    return answer;
+  }
+
+  #stepsOf(c, before) {
+    if (c.type === TYPE.message) {
+      const from = this.#sent.get(c.edge);
+      const steps = [{ what: 'a message arrived' }];
+      if (!from) return { steps: [...steps, { gap: 'who sent the message was not seen' }] };
+      return { steps: [...steps, ...callers('sent the message', from.stack)], at: from.at, cause: from.cause };
+    }
+    const steps = this.#say(c, before);
+    // The first script of a worker, or the fetching of it when it is a module.
+    const first = c.type === TYPE.script ? c : before?.type === TYPE.script && c.name === 'ModuleTreeLinker' ? before : null;
+    const starter = !c.cause && first?.script?.inWorker && this.#workers.get(first.script.url);
+    if (!starter) return { steps, at: c.at, cause: c.cause };
+    return { steps: [...steps, ...callers('started the worker', starter.stack)], at: starter.at, cause: starter.cause };
   }
 
   #say(c, before) {

@@ -1,5 +1,5 @@
 // The harness for models: one MCP tool per verb, over newline-delimited JSON-RPC on stdio.
-import { linesOf } from './lines.js';
+import { linesOf } from './message-lines.js';
 import { APPS, PANEL, panels, readPanel } from './panel.js';
 import { NotYetAsked, Questions } from './questions.js';
 import { RECIPES, recipeOf, recipeText } from './recipes.js';

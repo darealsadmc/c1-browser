@@ -8,8 +8,6 @@ import { randomFrom } from '../blind/random.js';
 
 const CHANGES = 4; // Changed copies of each state
 const NUMBERS = [0, 1, -1, 7, 255, 65536, 2 ** 31, -(2 ** 31), 2 ** 32 - 1, 0.5, 123456789];
-// For a variable of the interpreter that is no register. If the registers come out the same with each, it does not matter.
-const ANYTHING = [7, 0, -123457];
 const TEXTS = ['', 'a', 'other text', '0'];
 
 class Unknown extends Error {} // The analysis says itself that it does not know
@@ -44,6 +42,13 @@ const asCode = (text) => text.replace(/\b([sof]\d+)\.(?=\w)/g, '$1_');
 const fail = (name) => {
   throw new Unnamed(name);
 };
+// Counts as 7, but whoever asks for a field of it depends on what it is. A number would only say undefined.
+const thing = new Proxy(
+  { counts: 7 },
+  { get: (_, field) => (field === Symbol.toPrimitive ? () => 7 : fail(String(field))) },
+);
+// For a variable of the interpreter that is no register. If the registers come out the same with each, it does not matter.
+const ANYTHING = [7, 0, -123457, thing];
 
 const runs = new Map();
 function compiled(code) {

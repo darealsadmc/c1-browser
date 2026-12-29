@@ -37,6 +37,7 @@ function probeRow(opened, probe, tried, hide) {
     lines: probe.lines.slice(0, LINES).map(({ who, n }) => ({ events: n, who: by(who) })),
     ...(probe.lines.length > LINES && { left_out: probe.lines.length - LINES }),
     ...(probe.into.length && { into: probe.into.map(wayRow(opened)) }),
+    ...(probe.isMissed && { missing: NOT_COMPARED }),
     ...(test && { tried: testRow(test) }),
   };
 }
@@ -62,6 +63,9 @@ function testRow({ told, why, changed, gone, added, readings, parted, open }) {
   };
 }
 
+const NOT_COMPARED = 'Some of its answers were not compared with what was sent';
+const FULL = 'This page read more values than are compared; `missing` marks the APIs that gave the later ones';
+const CUT = 'Something sent holds more values than are compared; an answer can be among the later ones';
 const NOTE =
   'into is what was recognised: a value that was encrypted or packed by the code of the page goes unseen, so its absence proves nothing. sure is false when the same value could be there by accident.';
 
@@ -92,7 +96,7 @@ export function probeVerbs({ int, str, open, recording, hide, alone, store }) {
       async run({ recording: source, api = '', went, page, try: tries, limit = 25, after = 0 }, step) {
         const opened = open(source);
         const { chosen, items } = choosePages(opened, page);
-        const { probes, functions } = await probesOf(
+        const { probes, functions, isCut } = await probesOf(
           opened.session,
           items,
           chosen.length === 1 ? chosen[0].id : undefined,
@@ -113,7 +117,11 @@ export function probeVerbs({ int, str, open, recording, hide, alone, store }) {
           items: rows.map((p) => probeRow(opened, p, tests && new Map(tests.map((t) => [t.api, t])), hide)),
           ...(list.length > after + limit && { more: `after: ${after + limit}` }),
           note: NOTE,
-          gaps: gapsOf(opened),
+          gaps: [
+            ...(probes.some((p) => p.isMissed) ? [{ what: 'values', detail: FULL }] : []),
+            ...(isCut ? [{ what: 'values', detail: CUT }] : []),
+            ...gapsOf(opened),
+          ],
         };
       },
     },

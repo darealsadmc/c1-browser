@@ -72,7 +72,7 @@ test('a field that a reading went into is found, also when it is wrapped', () =>
     const place = findField(text, tokens, field);
     return text.slice(place.at, place.end);
   };
-  assert.equal(said('a.b.ua'), '"Mozilla"');
+  assert.equal(said('["a.b"].ua'), '"Mozilla"');
   assert.equal(said('d (base64).screen.width'), JSON.stringify(inner));
   // Opened, it has a place of its own, under the same name.
   const open = JSON.stringify(decoded(text));

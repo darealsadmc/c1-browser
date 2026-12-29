@@ -5,6 +5,7 @@
 // Not opened: compressed bytes, JWTs, data addresses and base64 in the middle of other text.
 import { bytesIn } from './byte-text.js';
 import { Buffer } from './platform.js';
+import { joined } from './field-way.js';
 import { placesOfFields } from './text-fields.js';
 import { formFields, layerOf, textOf } from './unwrap.js';
 
@@ -142,7 +143,7 @@ export function deepFields(text) {
         out.isCut = true;
         return;
       }
-      const called = [name, own].filter(Boolean).join('.');
+      const called = joined(name, own);
       const field = put(called, part, at, layer);
       const inside = !isPlain && depth < DEEP && open(part);
       if (!inside) continue;
