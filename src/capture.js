@@ -7,6 +7,7 @@ import { packCoverage, START } from './coverage.js';
 import { DebuggerPlaces } from './debugger-places.js';
 import { importRecording } from './import.js';
 import { NETWORK, networkRecorder } from './network.js';
+import { PageMessages } from './page-messages.js';
 import { pageText } from './pagetext.js';
 import { judge, keepTape, leftNote, readRun, replaySwitches, tapeOf, tell } from './replay.js';
 
@@ -180,7 +181,10 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
   // What only the C++ recorder knows: the answers for a later replay, and how this one went.
   function keepEngine() {
     try {
-      const config = JSON.parse(store.instance(instance).config), { realms, threads, problems } = readRun(record);
+      const config = JSON.parse(store.instance(instance).config);
+      const messages = new PageMessages();
+      const { realms, threads, problems } = readRun(record, (r) => messages.add(r));
+      messages.keep(store, instance);
       if (killed) gap('recording', cutNote(problems));
       const report = replay && judge(store, source, record);
       store.update('instances', instance, { config: J({ ...config, ...keepTape(store, realms, threads()), ...(report && { replay: report }) }) });

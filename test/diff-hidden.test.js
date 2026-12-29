@@ -9,12 +9,15 @@ const ADDRESS = 'https://a.example/c';
 async function diffOf(t, one, other) {
   const store = Store.temporary();
   t.after(() => store.remove());
-  for (const [label, { url = ADDRESS, body, headers = {}, config = {}, frame }] of Object.entries({ one, other }))
+  for (const [label, { url = ADDRESS, body, headers = {}, config = {}, frame, direction = 'sent' }] of Object.entries({
+    one,
+    other,
+  }))
     for (let run = 0; run < 2; run++) {
       const instance = store.insert('instances', { label, url: ADDRESS, started: '1', ended: '2', config: JSON.stringify(config) }); // prettier-ignore
       const sent = body === undefined ? null : store.put(Buffer.from(body));
       const request = { instance, target: 't', url, method: 'POST', type: 'XHR', req_headers: JSON.stringify(headers), req_body: sent }; // prettier-ignore
-      if (frame) store.insert('frames', { instance, url, direction: 'sent', opcode: 1, body: store.put(Buffer.from(frame)) }); // prettier-ignore
+      if (frame) store.insert('frames', { instance, url, direction, opcode: 1, body: store.put(Buffer.from(frame)) }); // prettier-ignore
       store.insert('requests', { ...request, status: 200 });
     }
   return harness(store).call('diff', { a: 'one', b: 'other' });
@@ -60,7 +63,11 @@ test('where the order of headers was not recorded, the answer says so and does n
   const config = { recorded: true };
   assert.equal((await diffOf(t, { ...one, config }, { ...one, config })).not_compared, undefined);
   const socket = { url: 'wss://a.example/', config };
-  assert.deepEqual((await diffOf(t, { ...socket, frame: 'a' }, { ...socket, frame: 'b' })).not_compared, ['the messages of sockets']); // prettier-ignore
+  const framed = (direction) => diffOf(t, { ...socket, frame: 'a', direction }, { ...socket, frame: 'b', direction });
+  const [sent, received] = [await framed('sent'), await framed('received')];
+  assert.deepEqual([sent.fields.length, sent.not_compared], [1, undefined], 'what the page sent is compared');
+  assert.deepEqual(received.fields, []);
+  assert.deepEqual(received.not_compared, ['the messages of sockets that the page received']);
 });
 
 test('a blob: address is a random number, so another one is no difference', async (t) => {
