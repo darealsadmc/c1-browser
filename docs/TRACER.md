@@ -114,8 +114,9 @@ the two traces must agree.
 3. The position follows a steady path and splits at a few places. Lookups in a table jump anywhere.
 4. One opcode uses values another one stored: registers or a stack.
 
-Otherwise the verdict is `possible`, `parser`, `states`, `list` or nothing, always with reasons. One run alone never gives more than
-`possible`. You can always overrule it with a manual tag.
+Otherwise the verdict is `possible`, `parser`, `states`, `list`, `apart` or nothing, always with reasons. `apart` are pieces that have
+nothing to do with one another, such as templates (`src/apart.js`). One run alone never gives more than `possible`. Nor does a place
+where only a value that is handed on ties the pieces together, without operands and jumps: a reducer looks just like that. You can always overrule it with a manual tag.
 
 Measured on 2026-12-28: 11 VMs (8 `vm`, 3 `possible`), one of them a Game Boy emulator written by others, and 34 ordinary programs
 (0 `vm`, 2 `possible`). The rules were adjusted after mistakes on some of these, so this is not a blind score. Known gaps: programs kept in strings,

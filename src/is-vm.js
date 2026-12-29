@@ -7,11 +7,14 @@
 //              flattened code
 //   apart      each number picks something that has nothing to do with the others, such as a template for each row
 //   parser     the numbers are input that is being read, not a program
-import { isApart } from './apart.js';
+import { tieOf } from './apart.js';
 import { sameProgram, signs } from './detect.js';
 import { text } from './formula.js';
 import { Ref } from './shadow.js';
 
+/** Why even a program that gives the right result may be none of a VM. */
+export const LOOSE =
+  'only a value that is handed on ties its instructions together, without operands and jumps, as in a reducer';
 const ONE_BY_ONE = 0.9; // Of the steps, for a list that is read piece by piece. An operand would be stepped over
 const percent = (x) => `${Math.round(x * 100)}%`;
 
@@ -67,9 +70,10 @@ function reading({ steps, runs }) {
   return { isOneByOne: isBackwards || (went > 0 && toNext >= went * ONE_BY_ONE), isBackwards, programs };
 }
 
-// { verdict, why, same, back, hasOperands, isText, isOneByOne, programs }. `back`: how often it went back in its list,
-// which is never for one that is read from its end.
+// { verdict, why, same, back, hasOperands, isText, isLoose, isOneByOne, programs }. `back`: how often it went back in
+// its list, which is never for one that is read from its end.
 // `isText`: it only looks at each piece of a list, and most of them are treated alike, as the characters of a text are.
+// `isLoose`: it may be a reducer as well, `state = H[actions[i]](state)`, so it stays `possible`.
 // `other`: a recording with other input, lifted with `like: lifted`.
 export function isVm(lifted, other = null) {
   const steps = stepsOf(lifted);
@@ -88,6 +92,9 @@ export function isVm(lifted, other = null) {
     `${s.own} of ${s.opcodes} opcodes do something that no other does`,
     `${s.reused} appear in more than one position`,
   ];
+  const tie = tieOf(lifted);
+  const isLoose = tie === 'one value';
+  if (isLoose) why.push(LOOSE);
   const { isOneByOne, isBackwards, programs } = reading(lifted);
   const back = isBackwards ? 0 : s.back;
   const hasOperands = steps.some((x) => x.operands.length > 0);
@@ -98,9 +105,10 @@ export function isVm(lifted, other = null) {
   else if (!s.reused && !s.branches && !(back && hasOperands)) verdict = 'list';
   // Nothing ran twice, not even in another list, such as modules that load one another.
   else if (s.steps === s.opcodes) verdict = 'list';
-  else if (isApart(lifted)) verdict = 'apart';
-  else if (same !== null && s.branches && s.shared && s.own >= s.opcodes / 2 && s.path >= 0.75) verdict = 'vm';
+  else if (tie === 'nothing') verdict = 'apart';
+  else if (!isLoose && same !== null && s.branches && s.shared && s.own >= s.opcodes / 2 && s.path >= 0.75)
+    verdict = 'vm';
   // A VM can have several numbers for one instruction, but its programs then jump or have operands.
   const isText = isOneByOne && !back && s.own < s.opcodes / 2;
-  return { verdict, why, same, back, hasOperands, isText, isOneByOne, programs };
+  return { verdict, why, same, back, hasOperands, isText, isLoose, isOneByOne, programs };
 }

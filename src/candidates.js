@@ -12,6 +12,7 @@ import { dispatchFrom, doingLikeOne } from './call-sites.js';
 import { decompile } from './decompile.js';
 import { explain } from './explain.js';
 import { findDispatch, lift } from './lift.js';
+import { LOOSE } from './is-vm.js';
 import { TooMuch } from './limit.js';
 import { tryOnRecorded } from './recorded-result.js';
 import { Ref, stepsOf } from './shadow.js';
@@ -95,6 +96,7 @@ export async function judge(records, dispatch, runScript, known = {}) {
   if (elsewhere) (back || result === 'same' ? one.doubts : one.against).push(elsewhere);
   const unexplained = unexplainedText(explained.score);
   if (unexplained) one.doubts.push(unexplained);
+  if (signs.isLoose) one.doubts.push(LOOSE);
   one.isAnswer = isAnswer(lifted.runs);
   if (/^(same|stopped)$/.test(result) && one.isAnswer === false) one.doubts.push(OTHER_ANSWER);
   if (result === 'same' && !one.against.length) one.made = made;
