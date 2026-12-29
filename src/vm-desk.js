@@ -4,6 +4,7 @@ import { isVm } from './is-vm.js';
 import { Buffer } from './platform.js';
 import { RecordingReader } from './recording.js';
 import { Threads } from './step-threads.js';
+import { interpreterOf } from './same-handlers.js';
 import { TracedVm } from './traced-vm.js';
 import { listingRows, opcodeRows } from './vm-listing.js';
 import { ROLES } from './vm-roles.js';
@@ -12,6 +13,14 @@ import { show } from './vm-view.js';
 const USES = 500; // Rows of one answer
 const HISTORY = 1000;
 const CELLS = 5000;
+
+// The interpreter as names are kept for it, see known-names.js: { script: SHA-256 of its text, start }.
+async function placeOf(vm) {
+  const found = interpreterOf(vm);
+  if (!found) return null;
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(found.text));
+  return { script: Buffer.from(digest).toString('hex'), start: found.start };
+}
 
 export class VmDesk {
   #ask;
@@ -78,6 +87,7 @@ export class VmDesk {
         first: first[k],
       })),
       reading: readingOf(vm, dispatcher),
+      interpreter: await placeOf(vm),
       opcodes: score.opcodes,
       explained: score.explained,
     };
