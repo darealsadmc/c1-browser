@@ -1,7 +1,7 @@
 # Reading WebAssembly modules
 
 `c1 wasm <session>:<script>|<module.wasm> [view] [function]`, and the verb `wasm` for agents. Nothing here needs the browser: the module is
-read from the recording or from a file (`src/wasm-verbs.js`).
+read from the recording or from a file (`src/wasm-verbs.js`). With `--out FILE` the file holds what the view gives: `code` as a script, every other view as JSON.
 
 | View | What it gives | Where |
 |---|---|---|
