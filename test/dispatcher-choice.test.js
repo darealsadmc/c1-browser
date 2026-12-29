@@ -72,6 +72,7 @@ for (const input of ['5', '0', 'null', 'false']) {
     const { recording } = await run(simple(input), true, undefined, ['--steps']);
     const reading = readingOf(await chooseVm(recording.records, resultOf));
     assert.equal(reading.state, 'fits', reading.candidates[0]?.dropped);
+    assert.match(reading.why.join(), /no other input: the recording does not hold the text of the script/);
   });
 }
 
@@ -132,7 +133,7 @@ const CHAIN = (input) => `(function (input) {
 test('handlers that each pick the next one are one dispatcher', { skip }, async () => {
   const [records] = await traceOf(CHAIN(5));
   const choice = await chooseVm(records, resultOf);
-  assert.equal(readingOf(choice).state, 'fits');
+  assert.equal(readingOf(choice).state, 'checked');
   const { dispatch, lifted, explained } = choice.chosen;
   assert.ok(dispatch.places.size > 3);
   assert.equal(lifted.steps.length, 12);

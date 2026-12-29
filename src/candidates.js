@@ -5,6 +5,8 @@
 //   does it run a program, with instructions that differ and pass values on (src/is-vm.js)
 //   does its program give what the script got, when it runs with the recorded input (src/recorded-result.js)
 //   does the work of the script happen inside of it, or is it only a helper on the way
+//
+// The one that is taken is then tried with inputs that nobody recorded, see src/trial.js.
 import { dispatchFrom, doingLikeOne } from './call-sites.js';
 import { decompile } from './decompile.js';
 import { explain } from './explain.js';
@@ -13,6 +15,7 @@ import { findDispatch, lift } from './lift.js';
 import { TooMuch } from './limit.js';
 import { tryOnRecorded } from './recorded-result.js';
 import { Ref, stepsOf } from './shadow.js';
+import { LEAST, tryNewInputs } from './trial.js';
 
 const MOST = 5; // Places that are tried
 const HALF = 0.5;
@@ -101,6 +104,7 @@ export async function judge(records, dispatch, runScript, known = {}) {
     // One that went back in its list is a program, but it can be a small part of a page.
     (back || result === 'same' ? one.doubts : one.against).push(elsewhere);
   }
+  if (result === 'same' && !one.against.length) one.made = made;
   return { ...one, verdict, explained };
 }
 
@@ -127,7 +131,14 @@ export async function chooseVm(records, runScript, first = findDispatch(records)
   const [best] = all.filter((one) => !one.against.length).sort(isBetter);
   const isSure = best?.tried?.verdict === 'same';
   const chosen = isSure ? best : ((await byItsCalls(records, runScript, all.length + 1)) ?? best ?? null);
+  await withTrial(records, chosen, runScript);
+  for (const one of all) delete one.made;
   return { chosen, others: all.filter((one) => one !== chosen) };
+}
+/** Tries the program of a place with new inputs, if it gave the recorded result: `trial`, see src/trial.js. */
+export async function withTrial(records, one, runScript) {
+  if (one?.made) one.trial = await tryNewInputs(records, one.lifted, one.made, runScript);
+  return one;
 }
 async function judgeAll(records, runScript, first, limits) {
   const { others, plain } = first;
@@ -158,7 +169,10 @@ async function byItsCalls(records, runScript, number) {
 
 /**
  * How sure the reading is: { state, why, detail, compared, candidates }.
- *   fits      its program gives the recorded result. Nobody tried it with another input
+ *   checked   its program gives the recorded result, and the same as the script for enough other inputs, see
+ *             src/trial.js
+ *   differs   it gives the recorded result, and for another input something else than the script
+ *   fits      it gives the recorded result, and too few other inputs say anything about it. `why` says how many
  *   fixed     the same, but nothing from outside went into it. That says little: a value that was worked into it by
  *             mistake would look like this too
  *   assumed   the same, but it rests on something that nothing proves: that it was so each time. Another input can show
@@ -168,7 +182,10 @@ async function byItsCalls(records, runScript, number) {
  *   none      something speaks against every place
  * `compared` is what was held against the recording: `returned`, what the call gave, or `left`, what the script read
  * afterwards in its memory or in variables of the page.
- * Only `assumed` and `detail`, here and of each candidate, can hold text of the page.
+ * `trial` counts the other inputs: how many were tried, gave the same, led to something nobody recorded, or say
+ * nothing.
+ * `unchanged` names inputs that no trial changed.
+ * Only `assumed`, `differs`, `unchanged` and `detail`, here and of each candidate, can hold text of the page.
  */
 export function readingOf({ chosen, others }) {
   const all = [...(chosen ? [chosen] : []), ...others].map((one) => ({
@@ -189,9 +206,44 @@ export function readingOf({ chosen, others }) {
   // One that was not run, as in a page, rests on the same things.
   const assumed = rests.length ? { assumed: rests.slice(0, MOST_NAMED) } : {};
   if (tried.verdict !== 'same') return { ...says('open', doubts), ...assumed };
+  const trial = trialText(chosen.trial);
+  const more = { trial: countsOf(chosen.trial) };
+  if (trial.differs)
+    return { ...says('differs', [trial.why, tried.why, ...doubts]), ...more, ...assumed, differs: trial.differs };
+  if (rests.length) return { ...says('assumed', [RESTS, tried.why, trial.why, ...doubts]), ...more, ...assumed };
   if (takesNothing) return says('fixed', [SAME_EACH_TIME, tried.why, ...doubts]);
-  if (rests.length) return { ...says('assumed', [RESTS, tried.why, ...doubts]), ...assumed };
-  return says('fits', [tried.why, ONLY_THAT, ...doubts]);
+  const state = chosen.trial?.isEnough ? 'checked' : 'fits';
+  return {
+    ...says(state, [tried.why, trial.why, ...doubts]),
+    ...more,
+    ...(trial.unchanged.length && { unchanged: trial.unchanged }),
+  };
+}
+
+// What the trial says: `why` never holds text of the page, the others can.
+function trialText(trial) {
+  const { differs, unchanged = [] } = trial ?? {};
+  return {
+    why: whyOf(trial),
+    differs:
+      differs &&
+      `with ${differs.input} the script gives ${differs.script}, and the program ${differs.program}${differs.isUnused ? '. The program does not use that input' : ''}`,
+    unchanged: unchanged.map(({ name, why }) => `${name}: ${why}`),
+  };
+}
+const countsOf = (trial) =>
+  trial?.tried ? { tried: trial.tried, same: trial.stayed, left: trial.left, other: trial.beside } : undefined;
+function whyOf(trial) {
+  if (!trial) return ONLY_THAT;
+  if (trial.why) return `${ONLY_THAT}: ${trial.why}`;
+  const { tried, stayed, left, differs, beside } = trial;
+  if (differs?.isUnused) return 'it does not use an input that decides about the result';
+  if (differs) return `for ${differs.count} of ${tried} other inputs it gives something else than the script`;
+  if (!tried) return 'nothing that it takes could be changed';
+  const rest = [left && `${left} led to something nobody recorded`, beside && `${beside} say nothing`].filter(Boolean);
+  const said = `for ${stayed} of ${tried} other inputs it gives the same as the script${rest.map((r) => `, ${r}`).join('')}`;
+  if (trial.isEnough) return said;
+  return `${said}. ${stayed < LEAST ? `${LEAST} would have to` : 'But a part of the input was changed in none of them'}`;
 }
 
 const reasonOf = ({ against, doubts, tried }) =>
