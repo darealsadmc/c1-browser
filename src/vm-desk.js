@@ -1,7 +1,7 @@
 // What the VM view asks of one recording with steps of V8: its threads, the VM in one of them, and one moment of
 // that VM. The page runs it in a worker of its own, because lifting takes 0.2 ms a step.
+import { elsewhereText, signsOf, unexplainedText } from './against.js';
 import { grantedRows } from './granted.js';
-import { isVm } from './is-vm.js';
 import { Buffer } from './platform.js';
 import { RecordingReader } from './recording.js';
 import { Threads } from './step-threads.js';
@@ -256,7 +256,11 @@ function readingOf(vm, dispatcher) {
       to: code?.end,
     };
   });
-  return { state: 'open', why: isVm(vm.lifted).why, candidates };
+  // The program is not run here, so only what the steps show can speak against it.
+  const { signs, work, missing, kind } = signsOf(vm.lifted, dispatch);
+  const against = [kind, missing].filter(Boolean);
+  const doubts = [elsewhereText(work), unexplainedText(vm.explained.score)].filter(Boolean);
+  return { state: against.length ? 'wrong' : 'open', why: [...against, ...doubts, ...signs.why], candidates };
 }
 
 // For every step the place of its address among all addresses in their order.
