@@ -47,22 +47,22 @@ for (const [name, one, other, unseen, line] of [
     sent('a=1'),
     sent('a=2'),
     'sent content',
-    ['sent content, from letter 3', 'a=1', 'a=2'],
+    ['sent content, differs from letter 3', 'a=1', 'a=2'],
   ],
-  ['an answer of the same size', got('a=1'), got('a=2'), 'answer', ['answer, from letter 3', 'a=1', 'a=2']],
+  ['an answer of the same size', got('a=1'), got('a=2'), 'answer', ['answer, differs from letter 3', 'a=1', 'a=2']],
   [
     'the end of a long body',
     sent(long(1)),
     sent(long(2)),
     'sent content',
-    ['sent content, from letter 5001', `…${'x'.repeat(20)}1`, `…${'x'.repeat(20)}2`],
+    ['sent content, differs from letter 5001', `…${'x'.repeat(20)}1`, `…${'x'.repeat(20)}2`],
   ],
   [
     'a body that is no text',
     sent(packed(7)),
     sent(packed(9)),
     'sent content',
-    ['sent content, from byte 4', '01 c8 00 07', '01 c8 00 09'],
+    ['sent content, differs from byte 4', '01 c8 00 07', '01 c8 00 09'],
   ],
   [
     'the argument of the second call from one line',
@@ -97,5 +97,5 @@ for (const [name, one, other, unseen, line] of [
 test('the end of a long value is shown from where it is another one', async () => {
   const [{ more, unseen }] = await rowsOf(widths([long(1)]), widths([long(2)]));
   assert.equal(unseen, 'one call');
-  assert.deepEqual(more, [['call 1, from letter 5001', '1', '2']]);
+  assert.deepEqual(more, [['call 1, differs from letter 5001', '1', '2']]);
 });

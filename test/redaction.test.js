@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { LEVELS } from '../src/channel.js';
+import { LEVELS } from '../src/rights.js';
 import { desk } from './desk.js';
 import { pageModule } from './page-files.js';
 import { leaksIn, planted } from './planted.js';
@@ -61,10 +61,12 @@ test('without a choice secrets are hidden', async (t) => {
   const write = profile(t);
   const { events } = visit(t);
   assert.equal(shows(await events()), false, 'no file: C1 never ran');
-  for (const rights of [{}, { redact: 'no' }, { redact: null }, { redact: 0 }, '{"level": "act", "redact": fal']) {
+  for (const rights of [{}, { redact: 'no' }, { redact: null }, { redact: 0 }]) {
     write(rights);
     assert.equal(shows(await events()), false, JSON.stringify(rights));
   }
+  write('{"level": "act", "redact": fal');
+  await assert.rejects(events(), /cannot be read/);
 });
 
 test('on a command line C1_SECRETS wins', async (t) => {

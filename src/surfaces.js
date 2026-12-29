@@ -94,14 +94,18 @@ function picturesIn(session, items, goals) {
   return [...out.values()];
 }
 
-// items: the events the view is about. Gives { surfaces: [{ name, apis, calls, questions }], pictures }.
+// items: the events the view is about. Gives { surfaces: [{ name, apis, calls, questions }], pictures, isCut }.
+// A question or picture `isMissed` when some answers of its API were not compared with what was sent. isCut: something
+// that was sent held more values than are looked at.
 export async function surfacesOf(session, items, page) {
   const goals = await goalsOf(session, page);
+  const { missed, isCut } = await session.ends(page);
+  const marked = (list, nameOf) => list.map((q) => ({ ...q, ...(missed.has(nameOf(q)) && { isMissed: true }) }));
   const asked = items.filter(isQuestion);
   const groups = Map.groupBy(asked, (i) => i.group);
   const surfaces = SURFACES.filter((name) => groups.has(name)).map((name) => {
     const mine = groups.get(name);
-    const questions = questionsIn(session, mine, goals);
+    const questions = marked(questionsIn(session, mine, goals), (q) => q.name);
     return {
       name,
       apis: new Set(mine.map((i) => i.name)).size,
@@ -109,5 +113,5 @@ export async function surfacesOf(session, items, page) {
       questions,
     };
   });
-  return { surfaces, pictures: picturesIn(session, asked, goals) };
+  return { surfaces, pictures: marked(picturesIn(session, asked, goals), (p) => p.api), isCut };
 }

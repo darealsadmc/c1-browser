@@ -1,5 +1,5 @@
 // A variable that only gets numbers of the program is no key: which number it holds depends on the way the program
-// took. Taken for one, it was left out, and its recorded number stood in a program that was called `checked`.
+// took. Taken for one, it was left out, and its recorded number stood in a program that was said to be right.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chooseVm, readingOf } from '../src/candidates.js';
@@ -57,7 +57,7 @@ for (const [name, code] of Object.entries(PROGRAMS)) {
     for (const recorded of name.startsWith('joined') ? NOT_JOINED : RECORDED) {
       const [records] = await traceOf(script(code, recorded));
       const choice = await chooseVm(records, resultOf);
-      assert.equal(readingOf(choice).state, 'checked');
+      assert.equal(readingOf(choice).state, 'fits');
       const { lifted, explained } = choice.chosen;
       const { source } = scriptOf(decompile(lifted, explained), lifted.globals);
       let right = 0;

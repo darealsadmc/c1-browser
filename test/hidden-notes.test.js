@@ -66,9 +66,8 @@ test('notes that refer to something hidden, or are about it, are left out and co
   const kept = [
     await note('shop', 'free text that names vault.example', []),
     await note('shop', 'ours', Object.entries(ours).map(([kind, n]) => `${kind}:${n}`)),
-    await note('shop', 'the visit', [`instance:${id}`]),
   ]; // prettier-ignore
-  const gone = [await note(`www.${HIDDEN}`, 'about it', [])];
+  const gone = [await note(`www.${HIDDEN}`, 'about it', []), await note('shop', 'the visit', [`instance:${id}`])];
   for (const [kind, n] of Object.entries(theirs)) gone.push(await note('shop', kind, [`${kind}:${n}`]));
   const revised = await note('shop', 'was theirs', [`event:${theirs.event}`]);
   gone.push(revised);
@@ -77,9 +76,9 @@ test('notes that refer to something hidden, or are about it, are left out and co
 
   const rows = await call('notebook', { target: 'shop' });
   assert.deepEqual(rows.filter((n) => n.id).map((n) => n.id), kept); // prettier-ignore
-  assert.equal(rows.at(-1).left_out, 4);
+  assert.equal(rows.at(-1).left_out, 5);
   const books = await call('notebook', {});
-  assert.deepEqual([books[0].target.text, books[0].notes, books.length, books.at(-1).left_out], ['shop', 3, 2, 5]);
+  assert.deepEqual([books[0].target.text, books[0].notes, books.length, books.at(-1).left_out], ['shop', 2, 2, 6]);
   for (const n of gone) await assert.rejects(call('revise', { id: n, text: 'x' }), /hidden from agents/);
   const refs = [`event:${theirs.event}`];
   await assert.rejects(call('note', { target: 'shop', text: 'x', refs }), /hidden from agents/);
@@ -95,9 +94,16 @@ test('names in a hidden script are left out and counted', async (t) => {
   const { total, left_out: left } = await call('names', {});
   assert.deepEqual([total, left], [1, 1]);
 
+  const { items } = await call('names', { recording: String(id) });
+  assert.equal(items.length, 1, 'the same function in the other script does not take the hidden name over');
+
+  // Names from the C1 page do not say where they were given.
+  store.db.exec('UPDATE names SET place=NULL');
+  const again = harness(store, { typed: true, mask: false }).call;
+  assert.deepEqual([(await again('names', {})).total, (await again('names', {})).left_out], [1, 1]);
   store.db.prepare('DELETE FROM main.scripts WHERE instance=?').run(id);
-  const none = await call('names', {});
+  const none = await again('names', {});
   assert.deepEqual([none.total, none.left_out, none.in_no_session], [0, undefined, 2]);
   allow(dir, []);
-  assert.deepEqual([(await call('names', {})).total, (await call('names', {})).in_no_session], [2, undefined]);
+  assert.deepEqual([(await again('names', {})).total, (await again('names', {})).in_no_session], [2, undefined]);
 });

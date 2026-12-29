@@ -5,9 +5,32 @@ import { regroup } from './regroup.js';
 const ASIDE = new Set(['loc', 'range', 'extra', 'comments', 'directives', 'parent']);
 const FUNCTION = /^(FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/;
 
+// The parser reads a text as a classic script or as a module by the name of its file.
+const CLASSIC = 'script.cjs';
+const MODULE = 'script.mjs';
+const treeOf = (text, filepath) => parsers.acorn.parse(text, { originalText: text, filepath });
+/**
+ * The syntax tree of a script. It is read as a classic script, where `await` is a name like others, and only as a
+ * module when it is none: a recording does not say which it was.
+ */
 export function parse(text) {
-  const ast = parsers.acorn.parse(text, { originalText: text, filepath: 'script.js' });
+  let ast;
+  try {
+    ast = treeOf(text, CLASSIC);
+  } catch {
+    ast = treeOf(text, 'script.js');
+  }
   return regroup(ast, text, [...walk(ast)]);
+}
+/** The name of a file with which another parser reads this text in the same way. */
+export function fileFor(text) {
+  if (!/\b(?:await|import|export)\b/.test(text)) return CLASSIC;
+  try {
+    treeOf(text, CLASSIC);
+    return CLASSIC;
+  } catch {
+    return MODULE;
+  }
 }
 export const isFunction = (node) => FUNCTION.test(node?.type);
 

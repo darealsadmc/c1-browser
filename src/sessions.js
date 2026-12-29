@@ -21,10 +21,9 @@ export class Sessions {
   /** { store, id } of a session that can be replayed. `recording` is whatever tools take under that name. */
   of(recording) {
     if (isSaved(recording)) return { store: this.#store, id: this.#held.session(Number(recording)).id };
-    const { session, files } = this.#open(recording);
-    if (session.items.some((i) => i.veiled)) {
-      throw new Error('This recording holds sites the person has hidden from agents, so it cannot be replayed');
-    }
+    const opened = this.#open(recording);
+    this.#held.needsAll(opened, 'it cannot be replayed');
+    const { files } = opened;
     const key = JSON.stringify(files.map((f) => [f, fs.statSync(f).size]));
     if (this.#borrowed?.key !== key) {
       this.end();

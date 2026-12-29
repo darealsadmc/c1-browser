@@ -1,11 +1,13 @@
 // The verbs for code that an agent proposes: a decoder, parser or extractor is run on every recorded payload of one
 // sort, and only what was right for all of them is kept. No request is ever made. An encoder only gets what the decoder
 // gave for a recorded payload, so nothing here makes a payload that was not recorded.
+import { REFUSED } from './asker.js';
 import { answerOf, failuresOf, plural, refOf } from './code-answer.js';
 import { formOf, scriptChanges } from './code-update.js';
 import { judged, rulesOf, seenBefore } from './code-check.js';
 import { parsedJson } from './exact-json.js';
 import { itemLine } from './follow.js';
+import { sitesOf } from './hidden-places.js';
 import { digestOf } from './name-book.js';
 import { isName } from './name-lines.js';
 import { lockedRun } from './locked-run.js';
@@ -47,8 +49,17 @@ export function codeVerbs(store, { str, int, open, held, byModel }) {
   const keptCode = (id) => {
     const [row] = store.all('SELECT * FROM checked_code WHERE id=?', id);
     if (!row) throw new Error(`No kept code ${id}. codes lists what there is`);
-    return { ...row, target: JSON.parse(row.target), rules: parsedJson(row.rules), checks: JSON.parse(row.checks) };
+    const [target, checks] = [row.target, row.checks].map((text) => JSON.parse(text));
+    return { ...row, target, rules: parsedJson(row.rules), checks };
   };
+  // Of whose requests a payload is, by its entry in casesOfStore() or casesOfSession()
+  const placeOf = ({ recording, request, event }) => {
+    if (request !== undefined) return held.placeOfRow('requests', request);
+    const { session, itemOf } = open(recording);
+    return session.placeOf(itemOf(event));
+  };
+  const mayTell = ({ place, target }) => held.mayTellMade(place, () => held.mayName(`https://${target.like}`));
+  const addressed = ({ like }) => sitesOf(`https://${like}`);
 
   const savedIds = () => store.all('SELECT id FROM instances ORDER BY id DESC').map((r) => String(r.id));
 
@@ -217,6 +228,7 @@ export function codeVerbs(store, { str, int, open, held, byModel }) {
         if (keep !== undefined && byModel && !by) throw new Error('Missing by: who you are, the same words each time');
         if (kept !== undefined) {
           const row = keptCode(kept);
+          if (!mayTell(row)) throw new Error(REFUSED);
           const { target, rules } = row;
           const text = store.get(row.code).toString();
           const opened = recording === undefined ? undefined : open(recording);
@@ -233,6 +245,7 @@ export function codeVerbs(store, { str, int, open, held, byModel }) {
           if (ran)
             store.update('checked_code', row.id, {
               checks: JSON.stringify([...row.checks, checkOf(ran, answer.result)]),
+              ...(row.place && { place: held.madeFrom([JSON.parse(row.place), ...found.map(placeOf)]) }),
             });
           return {
             kept: { id: row.id, name: row.name },
@@ -256,6 +269,7 @@ export function codeVerbs(store, { str, int, open, held, byModel }) {
           target: JSON.stringify(target),
           rules: JSON.stringify(rulesOf(values)),
           checks: JSON.stringify([checkOf(ran, answer.result)]),
+          place: held.madeFrom([addressed(target), opened.session.placeOf(item), ...found.found.map(placeOf)]),
         });
         return { ...told, saved: id };
       },
@@ -266,7 +280,6 @@ export function codeVerbs(store, { str, int, open, held, byModel }) {
       args: ['id'],
       props: { id: int('One of them, with its code') },
       run({ id }) {
-        const isHidden = ({ target }) => !held.mayName(`https://${target.like}`);
         const rows = store.all('SELECT id FROM checked_code ORDER BY id DESC').map((r) => keptCode(r.id));
         const waiting = ({ target, checks }) => {
           const known = new Set(checks.flatMap((c) => c.ran.map((r) => r.digest)));
@@ -289,7 +302,7 @@ export function codeVerbs(store, { str, int, open, held, byModel }) {
             recordings: [...new Set(c.ran.map((r) => r.recording))].slice(0, 20),
           })),
         });
-        const seen = rows.filter((r) => !isHidden(r));
+        const seen = rows.filter(mayTell);
         const left = held.sessionsLeft(savedIds()); // For not_checked_yet
         if (id === undefined) return { total: seen.length, items: seen.map(told), ...left };
         const row = seen.find((r) => r.id === id);

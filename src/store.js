@@ -27,6 +27,8 @@ CREATE INDEX IF NOT EXISTS req_inst ON requests(instance); CREATE INDEX IF NOT E
 // Each row of these says whose it is, and `places` of a session all sites in it: src/hidden-places.js. The column is
 // empty in what an earlier version saved.
 const PLACED = ['events', 'scripts', 'requests', 'frames', 'texts'];
+// What somebody made from sessions says of which places. HeldBack.mayTellMade() asks for it.
+const MADE = ['notes', 'marks', 'names', 'checked_code'];
 
 const LOCKED = 5; // SQLITE_BUSY
 // SQLite waits for other programs by itself, except while a new store gets its journal.
@@ -68,10 +70,10 @@ export class Store {
     // Stores of earlier versions lack these.
     this.#columns('scripts', { line: 'INTEGER', col: 'INTEGER', world: 'TEXT', failed: 'INTEGER', maker: 'INTEGER' });
     this.#columns('notes', { state: 'TEXT', tests: 'TEXT', decided: 'TEXT', history: 'TEXT' });
+    for (const table of MADE) this.#columns(table, { place: 'TEXT' });
     this.#columns('names', { uid: 'TEXT' });
     this.#columns('name_checks', { uid: 'TEXT', named: 'TEXT' });
     this.#columns('instances', { places: 'TEXT' });
-    this.#columns('marks', { place: 'TEXT' });
     for (const table of PLACED) this.#columns(table, { place: 'TEXT' });
     this.#asker = new Asker(this.db, PLACED);
     this.db.exec('CREATE UNIQUE INDEX IF NOT EXISTS names_uid ON names(uid); CREATE UNIQUE INDEX IF NOT EXISTS checks_uid ON name_checks(uid);');

@@ -37,7 +37,8 @@ test(
     await until(
       'the colours',
       () => c1(corner).catch(() => ''),
-      (s) => s === '204,0,51,255',
+      // The protection of Brave changes single numbers of a picture by one, in every session others.
+      (s) => s && s.split(',').every((n, k) => Math.abs(n - [204, 0, 51, 255][k]) <= 1),
     );
 
     const press = (name) => `[...document.querySelectorAll('.chips button')].find((b) => b.textContent.startsWith('${name}')).click()`; // prettier-ignore

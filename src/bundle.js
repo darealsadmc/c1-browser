@@ -9,9 +9,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
+import { knownBuild } from './build.js';
 import { isProgram } from './kept-program.js';
+import { leaveOut } from './leave-out.js';
 import { tapeOf } from './replay.js';
-import { readTapes } from './tape.js';
+import { notKept, readTapes } from './tape.js';
 
 export const ENDING = '.c1bundle';
 const FORMAT = 'c1-bundle';
@@ -23,16 +25,21 @@ const LINE_END = 10;
 const digestOf = (bytes) => createHash('sha256').update(bytes).digest('hex');
 export const isBundle = (file) => path.extname(String(file)).toLowerCase() === ENDING;
 
-/** `files` are the parts of a recording, `programs` are from kept-program.js. Gives { size, parts }. */
-export function writeBundle(files, to, { url = '', programs = [] } = {}) {
-  const parts = files.map((file) => fs.readFileSync(file));
+/**
+ * `files` are the parts of a recording, `programs` from kept-program.js, `build` from build.js, `without`
+ * from Session.unasked. Gives { size, parts }.
+ */
+export function writeBundle(files, to, { url = '', programs = [], build = {}, without } = {}) {
+  const whole = files.map((file) => fs.readFileSync(file));
+  const parts = without ? leaveOut(whole, without) : whole;
   const decoded = programs.length ? Buffer.from(JSON.stringify(programs)) : undefined;
   const total = parts.reduce((n, p) => n + p.length, decoded?.length ?? 0);
   if (total + LONGEST_HEAD > LARGEST)
     throw new Error('The recording is larger than 1 GB, which is too much for one file');
   const about = (p) => ({ size: p.length, sha256: digestOf(p) });
   const head = {
-    ...{ format: FORMAT, version: decoded ? 2 : 1, made: new Date().toISOString(), url, parts: parts.map(about) },
+    ...{ format: FORMAT, version: decoded ? 2 : 1, made: new Date().toISOString() },
+    ...{ url, build, parts: parts.map(about) },
     ...(decoded && { programs: about(decoded) }),
   };
   const bytes = gzipSync(
@@ -52,7 +59,7 @@ function programsIn(bytes) {
   return programs;
 }
 
-/** Takes a bundle apart: { made, url, parts: [bytes], programs }. Throws when it is none, or when it was changed. */
+/** Takes a bundle apart: { made, url, build, parts: [bytes], programs }. Throws when it is none or was changed. */
 export function readBundle(file) {
   let all;
   try {
@@ -80,12 +87,12 @@ export function readBundle(file) {
   const parts = head.parts.map(next);
   const programs = head.version === 2 ? programsIn(next(head.programs ?? undefined)) : [];
   if (at !== all.length) throw new Error('This bundle has something behind its recording');
-  return { made: String(head.made), url: String(head.url), parts, programs };
+  return { made: String(head.made), url: String(head.url), build: knownBuild(head.build ?? {}), parts, programs };
 }
 
-/** Calls `use(folder, programs)` with a folder that holds the recording of a bundle, and removes it afterwards. */
+/** Calls `use(folder, programs, build)` with a folder that holds the recording, and removes it afterwards. */
 export function withBundle(file, use) {
-  const { parts, programs } = readBundle(file);
+  const { parts, programs, build } = readBundle(file);
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-bundle-'));
   try {
     for (const [n, bytes] of parts.entries()) {
@@ -93,7 +100,7 @@ export function withBundle(file, use) {
       const number = String(n + 1).padStart(5, '0');
       fs.writeFileSync(path.join(folder, `c1-00000000-000000-000-${number}.c1rec`), bytes);
     }
-    return use(folder, programs);
+    return use(folder, programs, build);
   } finally {
     fs.rmSync(folder, { recursive: true, force: true });
   }
@@ -111,15 +118,14 @@ const pageOf = (url) => url.split('#')[0];
 export function completeness(store, id) {
   const instance = store.instance(id);
   const config = tapeOf(store, instance);
-  const kept = !config.tape
-    ? []
-    : readTapes(store.get(config.tape)).map(({ url, apis }) => {
-        const count = (wanted) =>
-          [...apis]
-            .filter(([api]) => wanted.test(api))
-            .reduce((n, [, runs]) => n + runs.reduce((m, r) => m + r.count, 0), 0);
-        return { page: url, chance: count(CHANCE), clock: count(CLOCK), answers: count(/./) };
-      });
+  const tapes = config.tape ? readTapes(store.get(config.tape)) : [];
+  const kept = tapes.map(({ url, apis }) => {
+    const count = (wanted) =>
+      [...apis]
+        .filter(([api]) => wanted.test(api))
+        .reduce((n, [, runs]) => n + runs.reduce((m, r) => m + r.count, 0), 0);
+    return { page: url, chance: count(CHANCE), clock: count(CLOCK), answers: count(/./) };
+  });
   const requests = store.all('SELECT url, method, status, error, resp_body FROM requests WHERE instance=?', id);
   const web = requests.filter((r) => /^https?:/.test(r.url));
   const page = pageOf(instance.url ?? '');
@@ -128,6 +134,9 @@ export function completeness(store, id) {
   const parts = {
     'the answers of the browser: times, random numbers and keys will be others': config.tape ? [] : [page],
     'some answers of the browser, which were only counted': config.tape && !config.exact ? [page] : [],
+    'answers of the browser that were too many or too large at once': notKept(tapes).map(
+      ({ api, count, of }) => `${api}: ${count} of ${of}`,
+    ),
     'the page itself': web.some((r) => pageOf(r.url) === page && r.resp_body) ? [] : [page],
     'answers of the server': web.filter((r) => !r.status && !r.error).map(address),
     'parts of what was sent or received': gaps.map((g) => `${g.what}: ${g.detail}`),

@@ -33,6 +33,9 @@ test('two visits stand beside each other, and a row opens both sides', { skip, t
   await c1(`document.querySelector('#view .row[data-is=changed]').click()`);
   const sides = `[...document.querySelectorAll('.sides .differs')].map((r) => r.innerText)`;
   await until('both sides', () => c1(sides), (list) => list.some((s) => /result[^]*1920[^]*1280/.test(s))); // prettier-ignore
+  // The first letter that is another one: 1920 and 1280.
+  const letters = `[...document.querySelectorAll('.sides .differs mark')].map((m) => m.textContent).join()`;
+  assert.match(await c1(letters), /(^|,)9,2(,|$)/);
   // The same file as a second recording: its last visit is compared with the last one here.
   const kept = `[...document.querySelectorAll('[data-side=b] option')].find((o) => o.value.startsWith('kept'))`;
   await until('the kept one', () => c1(`${kept}?.value`), Boolean);

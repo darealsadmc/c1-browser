@@ -18,6 +18,14 @@ The engine keeps the rights and writes down what an agent did. The tools (`src/`
 - `redact`: whether the tools hide secrets in their answers, see "Secrets of the person". The browser only keeps it. An order without it leaves
   it as it was, a file without it means true, and anything but true or false is refused. Changing it ends no connection.
 - A file that cannot be read means `off`, and is kept as `C1 agents.json.broken`: the rights in it may have been strict ones.
+  The tools (`src/rights.js`) then tell an agent nothing at all, also not from saved recordings, because nobody knows which sites were
+  hidden, and every answer is the reason. The same holds for a list with an entry that names no site, for a file that this process has read and that is gone, and for
+  level `off` without hidden sites beside a `.broken` file, until the person chooses a level again. A profile that never had the file
+  means `read` with nothing hidden.
+- The browser writes the file beside and puts it in the place of the old one (`ImportantFileWriter`). Windows does that in steps, in which it is
+  busy or not there, so the tools read again for 0.4 seconds before they give up.
+- One answer has one list. It is read again before each question to the store; a site that was hidden meanwhile counts for the rest, and
+  the answer is not given at all, because its beginning may name that site. The agent is told to ask again.
 - The pipe is there on every level but `off`. On `structure` and `read` it takes only `C1.order` with `state` and `step/...`; everything else is refused.
 - On `ask` the browser itself refuses other sites: a tab can be used when its site is in `sites`, or when a person opened that site. A person
   opened it when the document was opened in a tab that no agent was attached to, and the page that led there had never been in the hands of
@@ -36,7 +44,8 @@ What this does not hold back: a hidden site that is reached under another name (
 hidden site that a person copied and an agent pastes, and what a site's own code does in its other tabs because of an agent.
 In a recording the place counts in which something ran, not the address of its script: code from `eval`, `about:srcdoc` and blobs belong to
 the frame or worker they run in. One of which neither origin, address nor maker is known is left out while any site is hidden, and `gaps`
-counts it (`src/hidden-places.js`).
+counts it (`src/hidden-places.js`). A frame is also of the pages around it, whose addresses it can read: a frame of a shown site in a hidden
+page is hidden. For a frame in a frame every site in that page counts, because the recording does not say for certain which one is around it.
 
 What a hidden place did reaches a shown page: a frame sends it a message, a script of the hidden site calls into it, a server sends a request
 on. There the stack and the chain of causes say `hidden` and nothing else: no name, address, line or function, one word however long the way
@@ -49,17 +58,29 @@ that are only named: a caller, a header, a redirect. One function decides, `isOu
 (`src/asker.js`): while an agent asks and a site is hidden, no query gives a row of a hidden place, and the bytes of a digest are read only
 when a row that may be shown has them. A verb that forgets to ask can therefore tell nothing. The few files that read all rows are named with
 their reason in `test/one-decision.test.js`.
+Each process writes for itself, so the record of a page can stand behind those of a frame in it, in real recordings by up to 68 ms.
+`src/ahead.js` therefore reads 250 ms further than what is decided. In the open browser an event is told that much later, or when
+the newest record is a second old and the file stands still. A frame whose page is still an empty document is of an unknown site. Events and
+scripts of a shown page that are left out because its tab was at a hidden site when they were understood are counted under `gaps`.
+
+A request without a known page is of nobody that can be named, so it is left out too while any site is hidden, with its cookies and the
+addresses it was sent on to (`src/unasked.js`). `gaps` says how many: in one real recording 28 of 342, most of them images. The page is known by the page's own record of the request, or
+by the document it brought; when that record is read later, the request is there from then on, and `news` tells it then. Its referer and its own
+address never show it. A cookie whose request is not in the recording follows the same rule and is counted apart. In saved rows its place holds `no asker`. That does not count for the session as a whole, because a hidden site that did
+something is in it with its own address, from its document. So a replay may use such requests, and `bundle` leaves them out and says how many.
 
 - `overview`, `events`, `why`, `value`, `source`, `scripts` and `sensors` answer a session with a hidden site from its recording.
 - `show`, `request` and `page` by its number, `diff` and everything that replays it are refused (`src/held-back.js`).
-- `calls` leaves out the pages and workers of a hidden site by the address that stands with their recorded answers, and counts them.
+- `calls` leaves out the pages and workers of a hidden place, and counts them. `tape_places` of the session says whose the answers of each are;
+  a session saved before that was written tells none of them while any site is hidden.
 - `body` by digest gives what a shown place has too, and refuses what only a hidden one has.
 - A session that began on a hidden site is in no list.
 - A session saved by an earlier version has no places. While any site is hidden it answers from its recording, and where that cannot answer, or is
   not there, the refusal says how to save it again: `import` its `.c1rec` file, or open the page once more.
-- `marks`, `names` and `notebook` leave out what points to something hidden, and `left_out` counts it: a mark on such an event or script, a name
-  in such a script, a note that refers to such an event, request, script or session, now or before it was revised, and a note whose target is a
-  hidden site. `in_no_session` counts apart the marks and names on a script or an event that no saved session has. What a person or an agent
+- What somebody made from sessions (`marks`, `names`, `notebook`, `codes`) has a column `place` too: all places it was made from, also those a note
+  named before it was revised or was tested on. It is told when all of them may be (`HeldBack.mayTellMade`), and `left_out` counts the rest. So a
+  name given on a hidden site is not told for the same script on a shown one, nor carried over to a version of it. Of what an earlier version
+  saved, or a person left in the C1 page, the thing it stands on counts; a note whose target is a hidden site is always left out. `in_no_session` counts apart the marks and names on a script or an event that no saved session has. What a person or an agent
   wrote elsewhere is not searched: a note without a reference that merely mentions the site is shown.
 - `seen_before`, `codes` and `check_code` read the rows of all sessions. `sessions_left_out` counts those they could not read, or not whole, so
   that "new" is not taken for "never seen". `search` says it in `not_searched`.
@@ -67,8 +88,16 @@ their reason in `test/one-decision.test.js`.
 What a browser without the recorder saves gets its places from the debugging interface (`src/debugger-places.js`): from the frame of each request
 and script. Where it does not name the frame, the thing is of all frames of that page.
 
+Whether a recording as a whole may be used, to replay, save or bundle it, is asked in one place, `HeldBack.needsAll()`: every site that has to
+do with anything in it counts, also with a frame that only ran code or did nothing.
+
+What stays open between two calls is asked again at every use: a replay that `go_to_call` opened is closed when its site is hidden, traces and
+modules that are kept in memory are found again by name first, and the browser ends the connection of an agent whose rights became narrower.
+`test/hidden-while-open.test.js` lists all of them. No progress is told either once a site was hidden during an answer.
+
 A shown page can itself know the address of a hidden one: in its HTML, in a value it read, in a list of allowed sites without `https://`.
-That is content of the shown page and is not searched for names. test/hidden-everywhere.test.js asks every verb that answers from a file,
+It can read one as well: `document.referrer` after a link from there, `event.origin` of a message, or the address of a frame it holds. Where the
+value was read decides, not what it says: that is content of the shown page and is not searched for names. test/hidden-everywhere.test.js asks every verb that answers from a file,
 test/hidden-browser.test.js every one that acts in the open browser or starts one.
 
 ## Secrets of the person

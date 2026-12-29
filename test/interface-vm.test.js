@@ -102,7 +102,7 @@ test('a step shows its instruction, what was held and what changed', { skip, tim
 
   await c1(`document.querySelector('.sure').click()`);
   const reading = await until('the candidates', () => c1(`document.getElementById('view').innerText`), (s) => /Signs/.test(s)); // prettier-ignore
-  assert.match(reading, /Not checked\s+Its result was not compared[^]+Compared[^]+Command\s+c1 vm/);
+  assert.match(reading, /Not compared\s+Its result was not compared[^]+Compared[^]+Command\s+c1 vm/);
   await c1(part('Values'));
   const cells = await until('the registers', () => c1(rows('vm-cells')), (r) => r.length > 1); // prettier-ignore
   assert.match(cells.at(-1), /^registers\[2\] 5 10$/);
@@ -122,7 +122,7 @@ test('a recording with nothing but steps leads to them from an empty view', { sk
   const view = () => c1(`document.getElementById('view').innerText`);
   assert.match(
     await until('the empty view', view, (s) => /Only steps/.test(s)),
-    /No events\s+Only steps of V8, [\d.]+ KB/,
+    /No events\s+Only steps of V8, [\d.]+ K?B/,
   );
   await c1(`[...document.querySelectorAll('#tabs button')].find((b) => /^Code/.test(b.textContent)).click()`);
   await until('the reason under Code', view, (s) => /No scripts\s+Only steps/.test(s));

@@ -51,7 +51,7 @@ function messageGaps(items) {
 
 // What a reader has to know before trusting that something is missing.
 export function gapsOf(opened) {
-  const { problems, dropped, items, unknownPlaces: left } = opened.session;
+  const { problems, dropped, items, unknownPlaces: left, unasked, justBefore } = opened.session;
   const gaps = (opened.live?.gaps ?? []).map((detail) => ({ what: 'recording', detail }));
   gaps.push(...problems.slice(0, SHOWN).map((detail) => ({ what: 'recording', detail })));
   if (problems.length > SHOWN) gaps.push({ what: 'recording', detail: `${problems.length - SHOWN} more problems` });
@@ -68,6 +68,22 @@ export function gapsOf(opened) {
       what: 'hidden',
       detail: `${left} ${left === 1 ? 'frame or worker' : 'frames or workers'} of an unknown site left out`,
     });
+  if (unasked?.alone)
+    gaps.push({
+      what: 'hidden',
+      detail: `${unasked.alone} ${unasked.alone === 1 ? 'cookie' : 'cookies'} left out: no record says which request set it`,
+    });
+  if (unasked?.requests)
+    gaps.push({
+      what: 'hidden',
+      detail: `${unasked.requests} ${unasked.requests === 1 ? 'request' : 'requests'} left out: no record says which page asked`,
+    });
+  for (const [name, n] of Object.entries(justBefore ?? {}))
+    if (n)
+      gaps.push({
+        what: 'hidden',
+        detail: `${n} ${n === 1 ? name.slice(0, -1) : name} of shown pages left out, just before their tab went to a hidden site`,
+      });
   gaps.push(...messageGaps(items).map((detail) => ({ what: 'memory', detail })));
   return gaps;
 }

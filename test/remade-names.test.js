@@ -24,6 +24,6 @@ for (const [name, text] of [
     fs.writeFileSync(file, source([text]));
     const vm = await vmOpener(null)(file);
     const { code } = vm.code(1);
-    assert.equal(vm.reading.state, 'checked', code);
+    assert.equal(vm.reading.state, 'fits', code);
     assert.equal(new Function(`return (${code})`)()(text), expected([text]));
   });

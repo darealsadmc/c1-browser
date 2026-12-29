@@ -16,12 +16,14 @@ const LOOK = 30; // How often the growing recording is read, in ms
 const WAIT = 20; // Seconds
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// The tape of a session that holds every answer. Without that a place in it means nothing.
+// The tape of a session that holds every answer. Without that a place in it means nothing. `place` of each says whose it
+// is, see hidden-places.js; sessions of earlier versions do not have it.
 export function tapesOf(store, id) {
   const config = tapeOf(store, store.instance(id));
   if (!config.tape || !config.exact)
     throw new Error(`Session ${id} does not hold every answer its page was given. Record it with the C1 browser`);
-  return readTapes(store.get(config.tape));
+  const { tape_places: places = [] } = config;
+  return readTapes(store.get(config.tape)).map((tape, i) => ({ ...tape, place: places[i] }));
 }
 
 const callsOf = (runs) => Math.max(...runs.map((r) => r.first + r.count));

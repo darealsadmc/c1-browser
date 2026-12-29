@@ -8,9 +8,10 @@ import path from 'node:path';
 import { whoSet } from './cookie-answers.js';
 import { launch } from './browser.js';
 import { Activity, CATEGORIES } from './activity.js';
+import { Ahead } from './ahead.js';
 import { DebuggerPlaces } from './debugger-places.js';
 import { EngineItems } from './engine.js';
-import { NOBODY_KNOWN, RealmPlaces, sitesOf } from './hidden-places.js';
+import { NO_ASKER, NOBODY_KNOWN, RealmPlaces, sitesOf } from './hidden-places.js';
 import { NETWORK, networkRecorder } from './network.js';
 import { codeOf } from './overview.js';
 import { pageText } from './pagetext.js';
@@ -21,6 +22,7 @@ import { Wire } from './wire.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms)), KEEP = 20000, BODY = 4000;
 const HTML = 'the HTML asked for it';
+const SILENT = 1000; // Milliseconds without a new record after which none is on its way: the browser writes every 50
 const cookieKey = c => `${c.domain}|${c.path}|${c.name}`;
 
 export const live = (url, opts = {}) => opts.store ? opts.store.whole(() => watched(url, opts)) : watched(url, opts);
@@ -34,7 +36,7 @@ async function watched(url, { headless = false, shields = true, every = 1000, ar
   let next = 1, stopped = false, processes = [], lastCpu = new Map(), blind = 0, watched = 0, clock = null;
   const tell = (type, data) => { for (const w of watchers) w(type, data); };
   const problem = (what, e) => { const text = `${what}: ${e?.message ?? e}`; if (stopped) return; problems.set(text, (problems.get(text) ?? 0) + 1); tell('problems', [...problems]); };
-  const instance = store?.insert('instances', { label: label ?? 'live', url: url ?? '', started: new Date().toISOString(), browser: browser.product, config: JSON.stringify({ live: true, shields, pages: [] }) }), unsaved = new Set();
+  const instance = store?.insert('instances', { label: label ?? 'live', url: url ?? '', started: new Date().toISOString(), browser: browser.product, config: JSON.stringify({ live: true, shields, build: browser.build, pages: [] }) }), unsaved = new Set();
   const save = () => {
     if (!store) return;
     for (const i of unsaved) {
@@ -42,7 +44,7 @@ async function watched(url, { headless = false, shields = true, every = 1000, ar
       owners.add(undefined, sitesOf(i.redirected, i.who?.url, ...[...(i.stack ?? []), ...(i.why ?? []).map(w => w.who)].map(f => f?.url)));
     }
     store.saveEvents(instance, unsaved, i => owners.of(i)); unsaved.clear();
-    store.update('instances', instance, { places: JSON.stringify([...owners.sites]), config: JSON.stringify({ live: true, shields, pages: [...pages.values()] }) });
+    store.update('instances', instance, { places: JSON.stringify([...owners.sites]), config: JSON.stringify({ live: true, shields, build: browser.build, pages: [...pages.values()] }) });
   };
   // Service and shared workers serve a site, not one page.
   const siteOf = url => { try { const { origin } = new URL(url); return origin === 'null' ? undefined : origin; } catch { return undefined; } };
@@ -151,22 +153,26 @@ async function watched(url, { headless = false, shields = true, every = 1000, ar
   const named = f => ({ ...f, fn: f.fn || (f.range ? '(no name)' : '(top level)') });
   function explain(c) { const r = requests.get(c.request); if (!r) { causes.set(c.request, c); return; } causes.delete(c.request); change(r, { ...(!r.exact && { who: c.who ?? r.who, stack: c.stack }), why: c.why.length ? c.why : r.why, worker: c.worker ?? r.worker, pid: c.pid, page: r.page ?? c.page }); }
 
+  const ahead = new Ahead(r => realms.ahead(r.fields, r.time));
+  let grew = performance.now(); // When the file had something new last. It is read to its end each time
   const engine = browser.recording ? new EngineItems(store && (s => store.insert('scripts', { instance, place: JSON.stringify(ranIn({}, s, s.frame ? activity.pageOf(s.frame) : workerPages.get(s.worker))), target: (s.frame ? activity.pageOf(s.frame) : workerPages.get(s.worker)) ?? null, url: s.url, kind: s.kind,
-    hash: store.put(Buffer.isBuffer(s.source) ? s.source : Buffer.from(s.source)), stack: s.stack.length ? JSON.stringify(s.stack) : null, line: s.line, col: s.column, world: s.world, failed: s.failed ? 1 : null })), undefined, (id) => store?.script(id), (s) => { ranIn(undefined, s); return false; }) : null, unexplained = new Map(); let readTo = 0;
-  if (engine) engine.seen = r => { const { kind, process, fields: f } = r; if (kind === 'RealmBegin') realms.add(process, f); if (store) finished.push(...wire.feed([r])); if (kind === 'RealmBegin' && f.frame && !activity.pageOf(f.frame)) activity.frame(f.frame, f.top ?? f.frame, process); };
+    hash: store.put(Buffer.isBuffer(s.source) ? s.source : Buffer.from(s.source)), stack: s.stack.length ? JSON.stringify(s.stack) : null, line: s.line, col: s.column, world: s.world, failed: s.failed ? 1 : null })), ahead, (id) => store?.script(id), (s) => { ranIn(undefined, s); return false; }) : null, unexplained = new Map(); let readTo = 0;
+  if (engine) engine.seen = r => { const { kind, process, fields: f } = r; if (kind === 'RealmBegin') realms.add(process, f, r.time); if (store) finished.push(...wire.feed([r])); if (kind === 'RealmBegin' && f.frame && !activity.pageOf(f.frame)) activity.frame(f.frame, f.top ?? f.frame, process); };
   const finished = [];
   function readRecorder() {
     const fd = fs.openSync(record), size = fs.fstatSync(fd).size, piece = Buffer.alloc(size - readTo);
     try { fs.readSync(fd, piece, 0, piece.length, readTo); } finally { fs.closeSync(fd); }
     readTo = size; const again = doubts.splice(0);
-    for (const i of [...engine.feed(piece), ...(stopped ? engine.rest() : [])]) {
+    ahead.add(piece);
+    if (piece.length) grew = performance.now();
+    for (const i of [...[...ahead.take(stopped || performance.now() - grew > SILENT)].flatMap(records => engine.feed(records)), ...(stopped ? engine.rest() : [])]) {
       if (i.kind === 'count' || i.kind === 'later') continue;
       const { frame, time } = i;
       if (i.kind === 'request') { if (i.request !== undefined) asked(i.request, i); else sentTo(i, time); continue; }
       if (i.kind === 'peer') { talked(i); continue; }
       if (i.kind === 'pause') continue; // Only the C1 page can stop a page, and shows it itself.
       if (i.by === 'server') { delete i.time; delete i.stack; delete i.deeper; const r = requests.get(i.request); const { mark, answer, unsure, ...rest } = i;
-        const set = add({ at: clock === null ? Date.now() : wall(time), ...rest, by: unsure === 'writer' ? 'unknown' : 'server', page: r?.page, worker: r?.worker, request: r?.request, why: r ? [] : [{ gap: whoSet(unsure) }] }); owners.add(set, sitesOf(i.url), (r && owners.of(r)) ?? []); continue; }
+        const set = add({ at: clock === null ? Date.now() : wall(time), ...rest, by: unsure === 'writer' ? 'unknown' : 'server', page: r?.page, worker: r?.worker, request: r?.request, why: r ? [] : [{ gap: whoSet(unsure) }] }); owners.add(set, sitesOf(i.url), r ? owners.of(r) ?? [] : [NO_ASKER]); continue; }
       const item = add({ at: clock === null ? Date.now() : wall(time), page: frame ? activity.pageOf(frame) : workerPages.get(i.worker), pid: i.mark[0], ...engine.told(i) }); ranIn(item, i, item.page); doubt(item, i);
     }
     if (store) keepAnswers([...finished.splice(0), ...(stopped ? wire.rest() : [])]);
