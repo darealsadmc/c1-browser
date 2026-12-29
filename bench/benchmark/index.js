@@ -5,17 +5,17 @@
 //     --against FILE    says which numbers got better or worse since that file, and ends with 1 if one got worse
 //     --export FOLDER   writes the scripts and their known answers, to measure another tool with them
 //     --wrong           shows examples of wrong answers
-import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseArgs, promisify } from 'node:util';
+import { parseArgs } from 'node:util';
 import { nothing, scoreFresh } from './analyse.js';
 import { caseNamed, CASES } from './cases.js';
+import { runChild } from './child.js';
 import { exportCases } from './export.js';
 import { changesSince, numbersOf } from './numbers.js';
 
 const AT_ONCE = 2;
-const PATIENCE = 60_000;
+const PATIENCE = 60; // Seconds
 const MEMORY = 1200; // Megabytes for one analysis
 const analyser = path.join(import.meta.dirname, 'analyse.js');
 
@@ -33,27 +33,22 @@ const isAsked = ({ name, part }) =>
   !positionals.length || positionals.some((word) => word === part || word === name || name.startsWith(`${word}/`));
 
 async function analyse({ name, part, level }) {
-  const args = [`--max-old-space-size=${MEMORY}`, analyser, name];
-  try {
-    const { stdout } = await promisify(execFile)(process.execPath, args, { timeout: PATIENCE, maxBuffer: 1 << 26 });
-    return JSON.parse(stdout.trim().split('\n').at(-1));
-  } catch (error) {
-    const why = error.killed ? `stopped after ${PATIENCE / 1000} s` : String(error.stderr || error.message).split('\n').find((line) => /Error|memory/.test(line)); // prettier-ignore
-    // What failed counts as not known, so that the totals do not get better by it.
-    const test = caseNamed(name);
-    const { layers, inputs } = test;
-    const fresh = layers.length ? scoreFresh(null, null, test, layers.at(-1)) : undefined;
-    const program = { right: 0, wrong: 0, unknown: inputs.length, examples: [] };
-    return {
-      name,
-      part,
-      level,
-      failed: why ?? 'it ended without an answer',
-      layers: layers.map((layer) => nothing(layer, inputs.map(test.given))),
-      program,
-      fresh,
-    };
-  }
+  const { lines, failed } = await runChild([analyser, name], { seconds: PATIENCE, megabytes: MEMORY });
+  if (!failed) return JSON.parse(lines.at(-1));
+  // What failed counts as not known, so that the totals do not get better by it.
+  const test = caseNamed(name);
+  const { layers, inputs } = test;
+  const fresh = layers.length ? scoreFresh(null, null, test, layers.at(-1)) : undefined;
+  const program = { right: 0, wrong: 0, unknown: inputs.length, examples: [] };
+  return {
+    name,
+    part,
+    level,
+    failed: { time: `stopped after ${PATIENCE} s`, memory: `more than ${MEMORY} MB` }[failed] ?? failed,
+    layers: layers.map((layer) => nothing(layer, inputs.map(test.given))),
+    program,
+    fresh,
+  };
 }
 
 const COLUMNS = [
