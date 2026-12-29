@@ -347,8 +347,8 @@ export class Session {
       const near = m => plain(m.address) === plain(f.url) && Math.abs(m.time - ms) < MOVE_TIME;
       if (socket) {
         // The network service does not know which page process a WebTransport connection is for.
-        const from = f.method === 'WebTransport' ? ':webtransport ' : `${f.process}:`;
-        const found = [...this.#askers].find(([k, m]) => k.includes(from) && near(m));
+        const isFrom = f.method === 'WebTransport' ? k => k.includes(':webtransport ') : k => k.startsWith(`${f.process}:`);
+        const found = [...this.#askers].find(([k, m]) => isFrom(k) && near(m));
         if (found) { this.#askers.delete(found[0]); asker = found[1]; }
       } else if (!f.process) {
         const n = this.#moves.findIndex(near);
