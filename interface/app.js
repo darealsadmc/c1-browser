@@ -18,6 +18,7 @@ import { Layout } from './layout.js';
 import { Latest } from './latest.js';
 import { codeNavigator, codeTree } from './navigator.js';
 import { fileNavigator, filesOf } from './file-tree.js';
+import { FollowAgent } from './follow-agent.js';
 import { keptList } from './recordings.js';
 import { searchView } from './search-view.js';
 import { hangGraph } from './graph.js';
@@ -719,6 +720,16 @@ function draw() {
   drawView();
   findChosen();
   cost = performance.now() - began;
+  followAgent();
+}
+
+const follow = new FollowAgent();
+function followAgent() {
+  if (!follow.isOn || opened || !ready) return;
+  findScripts(app.state.page === 'all' ? null : current()?.id, items.length, true);
+  const target = follow.next({ items, sources: app.sources });
+  if (target?.event) choose(target.event);
+  else if (target) app.code(target);
 }
 
 // Whoever is at the screen always sees that an agent has a hand on the browser, and can end it from every view.
@@ -726,7 +737,9 @@ function drawAgent() {
   const { connected, level } = status?.agents ?? {};
   const acts = level === 'ask' || level === 'act';
   $('agent').hidden = !connected;
-  if (connected) morphChildren($('agent'), el('div', {}, el('b', { class: 'cut' }, `agent attached  ${level === 'act' ? 'all sites' : acts ? 'allowed sites' : level === 'structure' ? 'structure only' : 'read only'}`), el('button', { class: 'plain', type: 'button', onclick: () => app.setAgents({ ...app.rights(), level: acts ? 'read' : 'off' }) }, 'Detach')));
+  if (connected) morphChildren($('agent'), el('div', {}, el('b', { class: 'cut' }, `agent attached  ${level === 'act' ? 'all sites' : acts ? 'allowed sites' : level === 'structure' ? 'structure only' : 'read only'}`), el('div', { class: 'bar' },
+    el('button', { class: 'plain', type: 'button', 'data-agent': 'follow', 'aria-pressed': String(follow.isOn), title: 'Open here what the agent asks about', onclick: () => { follow.turn(!follow.isOn); later(0); } }, 'Follow'),
+    el('button', { class: 'plain', type: 'button', 'data-agent': 'detach', onclick: () => app.setAgents({ ...app.rights(), level: acts ? 'read' : 'off' }) }, 'Detach'))));
 }
 
 // A sidebar cannot ask for a file, so it does that in a tab.
