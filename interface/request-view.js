@@ -4,7 +4,8 @@ import { BodyView, note } from './body-view.js';
 import { asCurl, asFetch, plainJson } from './copy.js';
 import { asCmd, asPowerShell } from './copy-windows.js';
 import { isInside, step } from './field-way.js';
-import { bytes, el, failure } from './format.js';
+import { bytes, count, el, failure } from './format.js';
+import { aroundTheGap } from './frames.js';
 import { cookiesSent } from './cookie-lines.js';
 import { cookiesSet, timeOf } from './request-parts.js';
 import { tabs } from './tabs.js';
@@ -167,8 +168,8 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
     );
     if (frames) {
       const list = b.messages ?? [];
-      frames.replaceChildren(...(list.length ? list.map(frameOf) : [none()]));
-      response.count('Frames', list.length);
+      frames.replaceChildren(...(list.length ? withLeftOut(list, item.messages) : [none()]));
+      response.count('Frames', Math.max(list.length, item.messages));
     }
     if (!isPeer)
       copies.append(
@@ -203,6 +204,11 @@ function rawOf(lines, part) {
     [...lines, ...(text ? ['', text] : [])].join('\n'),
     part?.cut && el('span', { class: 'soft' }, `\n… of ${bytes(part.size)}`),
   );
+}
+function withLeftOut(list, total) {
+  const { first, last, left } = aroundTheGap(list, total);
+  const gap = left > 0 && el('p', { class: 'soft' }, `${count(left)} messages between these are not shown`);
+  return [...first.map(frameOf), gap, ...last.map(frameOf)].filter(Boolean);
 }
 function frameOf(m) {
   const kind = m.what && !['text', 'binary'].includes(m.what) ? ` ${m.what}` : '';

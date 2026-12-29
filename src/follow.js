@@ -37,9 +37,20 @@ export const itemLine = (opened, item, more) =>
     ...more,
   });
 
+const sumOf = (items, name) => items.reduce((n, i) => n + (i[name] ?? 0), 0);
+// What is missing of the messages of data channels, in one or in all of them.
+function messageGaps(items) {
+  const [left, unread, cut] = ['leftMessages', 'unreadMessages', 'cutMessages'].map((name) => sumOf(items, name));
+  return [
+    left && `${left} messages of data channels had to make room; readings were looked for in them when they came`,
+    unread && `${unread} messages of data channels came too fast and were not looked through for readings`,
+    cut && `Only the first part was recorded of ${cut} messages of data channels`,
+  ].filter(Boolean);
+}
+
 // What a reader has to know before trusting that something is missing.
 export function gapsOf(opened) {
-  const { problems, dropped, unknownPlaces: left } = opened.session;
+  const { problems, dropped, items, unknownPlaces: left } = opened.session;
   const gaps = (opened.live?.gaps ?? []).map((detail) => ({ what: 'recording', detail }));
   gaps.push(...problems.slice(0, SHOWN).map((detail) => ({ what: 'recording', detail })));
   if (problems.length > SHOWN) gaps.push({ what: 'recording', detail: `${problems.length - SHOWN} more problems` });
@@ -50,6 +61,7 @@ export function gapsOf(opened) {
       what: 'hidden',
       detail: `${left} ${left === 1 ? 'frame or worker' : 'frames or workers'} of an unknown site left out`,
     });
+  gaps.push(...messageGaps(items).map((detail) => ({ what: 'memory', detail })));
   return gaps;
 }
 export function heading(opened) {
@@ -143,13 +155,15 @@ function cutBy(full, { kind }) {
   if (kind === 'take') return 'Something this page sent holds more values than are compared; this reading can be among the later ones'; // prettier-ignore
   return 'This holds more values than are compared; readings in the later ones are missing here';
 }
+const MESSAGES =
+  'What was sent here are messages. holds has the readings in them; which calls packed each one is not looked for';
 // What stood in the way of a full answer about this one event.
 function holesOf(opened, item) {
   const { raws, bodies } = opened.session;
   if (item.kind === 'send') {
-    if (!item.done) return 'The request has not ended yet, so what it holds is not compared; ask again';
-    if (bodies.get(item.id)?.messages)
-      return 'What was sent here are messages. holds has the readings in them; which calls packed each one is not looked for';
+    if (!item.done && item.method !== 'WebRTC')
+      return 'The request has not ended yet, so what it holds is not compared; ask again';
+    if (bodies.get(item.id)?.messages) return [MESSAGES, ...messageGaps([item])].join('. ');
     if (item.unfinished) return 'The request had not ended when the recording did, so its body can be cut';
     if (item.sentCut) return 'Part of what was sent was lost, so more can be in it';
     return item.sent && !bodies.has(item.id) ? 'What was sent is no longer in memory' : undefined;
@@ -166,8 +180,8 @@ export async function followEvent(opened, { event, limit = SHOWN }) {
     throw new Error('Only readings, requests, cookies, messages and WASM calls can be followed');
   const { into, holds, total, packed, full, cut } = await session.flows(item.id);
   const target = ({ to, ...hit }) => itemLine(opened, session.items[to - 1], hit);
-  const reading = ({ from, field, how, sure, recorded }) =>
-    itemLine(opened, session.items[from - 1], { field, how, sure, recorded });
+  const reading = ({ from, field, how, sure, recorded, message }) =>
+    itemLine(opened, session.items[from - 1], { field, how, sure, recorded, ...(message && { message }) });
   const hole = holesOf(opened, item);
   return {
     ...heading(opened),

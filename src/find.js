@@ -78,10 +78,13 @@ export function unsearched(opened) {
   const { items, bodies, raws, scripts } = opened.session;
   const of = (n, what) => (n ? [`${n} ${what}`] : []);
   const sends = items.filter((i) => i.kind === 'send' && !i.own);
+  const sum = (list, name) => list.reduce((n, i) => n + (i[name] ?? 0), 0);
   const isCut = (raw) => /first part of/.test(raw?.kind ?? '');
   return [
     ...of(sends.filter((i) => i.cut || i.sentCut || i.unfinished).length, 'requests of which part was not recorded'),
     ...of(sends.filter((i) => bodies.get(i.id)?.packed).length, 'answers that could not be unpacked'),
+    ...of(sum(sends, 'leftMessages'), 'messages of data channels that are no longer in memory'),
+    ...of(sum(sends, 'cutMessages'), 'messages of data channels of which only the first part was recorded'),
     ...of([...raws.values()].filter(isCut).length, 'long values of which only the first part was recorded'),
     ...of(scripts.filter((s) => s.source === undefined).length, 'scripts without a recorded text'),
   ];

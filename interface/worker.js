@@ -9,6 +9,7 @@ import { marksOf, sameText } from './code-marks.js';
 import { fromFiles } from './files.js';
 import { Finder } from './finder.js';
 import { filterOf, insideOf } from './filter.js';
+import { endsOf } from './frames.js';
 import { partyOf } from './parties.js';
 import { firstSites, fromKept } from './recordings.js';
 import { unpackLater } from './platform.js';
@@ -264,7 +265,7 @@ const answers = {
       sentHeaders, headers,
       ...(kept.upload.length && { upload: shown(kept.upload) }),
       ...(kept.body.length && { body: body ? shown(body) : { size: kept.body.length, packed: kept.packed } }),
-      ...(kept.messages && { messages: kept.messages.slice(-200).map(m => ({ sent: m.sent, whole: m.whole, what: m.what, stream: m.stream, ...shown(m.bytes.subarray(0, 4000)), size: m.size ?? m.bytes.length })) }),
+      ...(kept.messages && { messages: endsOf(kept.messages).map(m => ({ sent: m.sent, whole: m.whole, what: m.what, stream: m.stream, ...shown(m.bytes.subarray(0, 4000)), size: m.size ?? m.bytes.length })) }),
     };
   },
 };

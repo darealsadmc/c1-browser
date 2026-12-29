@@ -41,11 +41,14 @@ export async function sentBy(opened, item, message) {
   return { part: 'body', ...sameAs(bytes) };
 }
 function messageOf(messages, number) {
-  if (number === undefined && messages.length > 1)
-    throw new Error(`${messages.length} messages were sent here. Name one with message, from 1`);
-  const found = messages[(number ?? 1) - 1];
-  if (!found) throw new Error(`There is no message ${number}; ${messages.length} were sent`);
-  return found;
+  const numberOf = (m, at) => m.n ?? at + 1; // A channel does not keep all of them
+  const last = numberOf(messages.at(-1), messages.length - 1);
+  if (number === undefined && last > 1)
+    throw new Error(`${last} messages were sent here. Name one with message, from 1`);
+  const found = messages.find((m, at) => numberOf(m, at) === (number ?? numberOf(messages[0], 0)));
+  if (found) return found;
+  if (number > last || number < 1) throw new Error(`There is no message ${number}; ${last} were sent`);
+  throw new Error(`Message ${number} is no longer in memory. The first and the newest are`);
 }
 function sameAs(sent) {
   const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(sent);

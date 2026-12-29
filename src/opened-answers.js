@@ -119,7 +119,7 @@ export async function request(opened, { event }, secret) {
     ...(item.done ? { length: item.took } : { missing: 'The request has not ended yet' }),
     req_headers: headersOf(item.sentHeaders, secret),
     resp_headers: headersOf(item.headers, secret),
-    ...(messages.length && { messages: limited(messages, 50) }),
+    ...(messages.length && { messages: limited(messages, 50, item.messages ?? messages.length) }),
     next: 'body(recording, event, part) reads what was sent or the answer.',
   };
 }
