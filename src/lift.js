@@ -14,7 +14,7 @@ import { areSame } from './always.js';
 import { programsOf } from './call-trace.js';
 import { CodeLiterals } from './code-literals.js';
 import { decodersOf } from './decoders.js';
-import { change, num, sum, walk } from './formula.js';
+import { num, sum, walk } from './formula.js';
 import { GivenValues, isStandardObject } from './given-values.js';
 import { lateCode, WINDOW } from './late-code.js';
 import { withLimit } from './limit.js';
@@ -736,9 +736,6 @@ function cut(records, dispatch, about, most) {
       callee: node.callee?.v,
     }));
     const to = next ? intern(formula(goalOf(next), null)) : null;
-    // An address that comes out of the memory of the VM, such as the one a function goes back to, is no operand. A
-    // question about it depends on the run.
-    if (to && !fromProgram(to)) for (const t of taken) t.f = intern(change(t.f, (g) => (g[0] === 'to' ? to : g)));
     if (ends?.returned) ends = { returns: intern(formula(ends.returned, null)) };
     step.stretches.push({
       at: stretch.at,
@@ -1239,6 +1236,4 @@ const ALWAYS = 0.95; // Of all fetches
 const FORMULAS = 200_000; // Steps that are explained. Each takes about a kilobyte
 const THREW = { op: 'threw', args: [], v: true };
 const ATOMS = new Set(['threw', 'to', 'var', 'cell', 'char', 'call', 'result', 'given', 'object', 'op', 'at']);
-const PROGRAM = new Set(['op', 'at', 'next', 'pc', 'here', 'to']);
-const fromProgram = (f) => [...walk(f)].some(([op]) => PROGRAM.has(op));
 const hasAtom = (f) => [...walk(f)].some(([op]) => ATOMS.has(op));
