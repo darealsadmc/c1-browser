@@ -2,6 +2,7 @@
 // asked, also when the recording is read without saving it, as the C1 page and the agents do.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { Session } from '../src/session.js';
 import { desk } from './desk.js';
 import { Site } from './shop.js';
 
@@ -46,4 +47,21 @@ test('another request without a script stays without one', async (t) => {
   site.request(line(1), URL);
   site.request(undefined, URL);
   assert.deepEqual(await askers(call, { recording: file('b.c1rec', site.end()) }), ['look', 'null']);
+});
+test('a script that asked too long ago is not said to be none', () => {
+  const site = new Site();
+  const line = site.script('https://shop.example/a.js', 'function look(){}');
+  site.request(line(1), URL);
+  // Requests that the page answered from its memory: the network has no record of them.
+  const start = (n) => ({ name: `M.${n}`, url: `${URL}?${n}`, frame: 'FRAME1', stack: line(1) });
+  for (let n = 0; n < 2100; n++) site.add('RequestStart', start(n));
+  site.add('NetworkRequest', { task: 50, request: 'R.1', process: 7, url: URL, method: 'GET' }, NETWORK);
+  site.request(undefined, `${URL}?other`);
+  // Read while it is written, as in the open browser.
+  const session = new Session();
+  const bytes = site.end();
+  for (let at = 0; at < bytes.length; at += 5000) session.feed(bytes.subarray(at, at + 5000));
+  const why = session.items.filter((i) => i.kind === 'send').map((i) => i.why.map((w) => w.gap ?? w.what).join());
+  assert.equal(why[1], 'its script asked too long ago to be known here');
+  assert.match(why[2], /^no script initiator/);
 });

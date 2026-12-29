@@ -67,6 +67,7 @@ export class Session {
   #byAnswer = new Map(); // By request of the network service and how often it was sent on, for cookies
   #gave = new Map(); // Request -> the cookies that came with it, until its page is known
   #askers = new Map();
+  #forgotten = new Set(); // Keys of askers that had to make room
   #moves = [];
   #lonely = []; // Requests of the browser process that no page is known for yet
   #tops = new Map();
@@ -312,6 +313,7 @@ export class Session {
       }
     }
     if (asker) { this.#asked(item, asker); return; }
+    if (this.#forgotten.has(key)) this.#change(item, { why: [{ gap: 'its script asked too long ago to be known here' }] });
     if (f.process || socket) { item.page = this.#pageOf(undefined, f.process); item.wanted = socket ? plain(f.url) : undefined; return; }
     // The browser asks for documents, but also for itself: updates, lists, its start page.
     item.own = true;
@@ -557,6 +559,10 @@ export class Session {
     this.#askers.delete(key); // The newest stands last
     this.#askers.set(key, i);
     // Answers from a page's own memory never reach the network, so their askers wait for nothing.
-    if (this.#askers.size > 2000) this.#askers.delete(this.#askers.keys().next().value);
+    if (this.#askers.size <= 2000) return;
+    const [oldest] = this.#askers.keys();
+    this.#askers.delete(oldest);
+    this.#forgotten.add(oldest);
+    if (this.#forgotten.size > 50_000) this.#forgotten.delete(this.#forgotten.keys().next().value);
   }
 }
