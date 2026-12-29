@@ -79,7 +79,11 @@ export async function vmValueDetail(box, slot, { n, tracer, app, close }) {
       const rows = endRows(kind);
       return section(words, count(rows.length), ...rows.slice(0, SHOWN));
     }),
-    ...section('Made by', `${least(all.made, origin.isCut)} instructions, the last one first`, ...madeRows),
+    ...section(
+      'Made by',
+      all.made === 1 ? '1 instruction' : `${least(all.made, origin.isCut)} instructions, the last one first`,
+      ...madeRows,
+    ),
     ...section('Went into', `${least(most, uses.isCut)}, calls that leave the VM first`, ...useRows),
     ...section('All it was', plural(times, 'write'), ...history.slice(0, SHOWN).map((h) => step(h.step, h.value, h.outside && el('span', { class: 'soft' }, ' from outside')))), // prettier-ignore
   );
