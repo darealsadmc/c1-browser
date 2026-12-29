@@ -131,6 +131,11 @@ const NEEDS = {
     const eventOf = (name) => events.find((e) => JSON.stringify(e).includes(name)).event;
     return { ...x, login: eventOf('/login'), sent: eventOf('/sent') };
   },
+  // The same with the scripts of that recording.
+  async savedScripts(t, d) {
+    const x = await NEEDS.saved(t, d);
+    return { ...x, ...(await scriptsOf(d, x.saved)) };
+  },
 };
 async function scriptsOf(d, id) {
   const { scripts } = await d.open('show', { id });
@@ -151,6 +156,9 @@ const PARTS = {
   captured: { needs: 'capture', verbs: ['code', 'calls', 'deobfuscate'], sees: ['calls', 'code'] },
   replays: { needs: 'capture', verbs: ['replay', 'what_if', 'test'], sees: [] },
   traces: { needs: 'capture', verbs: ['taint', 'trace'], sees: [] },
+  parts: { needs: 'capture', verbs: ['compare_code', 'prove', 'simplify'], sees: [], todo: true },
+  extracted: { needs: 'saved', verbs: ['extract'], sees: [], todo: true },
+  tried: { needs: 'savedScripts', verbs: ['try_script'], sees: [] },
   vm: { needs: 'capture', verbs: ['vm'], sees: ['vm'] },
   stops: {
     needs: 'capture',
@@ -176,7 +184,7 @@ test('every verb with a browser is in a part', () => {
 });
 
 for (const [part, { needs, verbs, sees }] of Object.entries(PARTS)) {
-  test(`no secret in: ${part}`, { skip, timeout: 170_000 }, async (t) => {
+  test(`no secret in: ${part}`, { skip, todo: PARTS[part].todo && 'not run yet', timeout: 170_000 }, async (t) => {
     const d = desk(t);
     const began = Date.now();
     const left = () => REST - (Date.now() - began);
