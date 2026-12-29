@@ -48,7 +48,10 @@ export function layerOf({ lines, result }, { step, limit = 30 } = {}) {
   if (!target || target.op === 'input') return { shown: [], open: [], behind: 0, names };
   const all = neededBy(lines, { s: target });
   // What happened to an object belongs to it, so it is shown before anything further back.
-  const changes = Map.groupBy(all.filter((l) => l.effect), (l) => l.args[0].s); // prettier-ignore
+  // Views of the same bytes change with each other.
+  const bytesOf = (line) => line.memory ?? line;
+  const allChanges = Map.groupBy(all.filter((l) => l.effect), (l) => bytesOf(l.args[0].s)); // prettier-ignore
+  const changesOf = (line) => allChanges.get(bytesOf(line)) ?? [];
   const chosen = new Set();
   let edge = [target];
   while (edge.length && chosen.size < limit) {
@@ -57,12 +60,12 @@ export function layerOf({ lines, result }, { step, limit = 30 } = {}) {
       if (chosen.size >= limit) break;
       if (chosen.has(line)) continue;
       chosen.add(line);
-      next.push(...(changes.get(line) ?? []).toReversed(), ...line.args.map((a) => a.s));
+      next.push(...changesOf(line).toReversed(), ...line.args.map((a) => a.s));
     }
     edge = next.filter((l) => l && l.op !== 'input' && !chosen.has(l));
   }
   const shown = all.filter((l) => chosen.has(l));
-  const wanted = shown.flatMap((l) => [...(changes.get(l) ?? []), ...l.args.map((a) => a.s)]);
+  const wanted = shown.flatMap((l) => [...changesOf(l), ...l.args.map((a) => a.s)]);
   const open = [...new Set(wanted)].filter((l) => l && l.op !== 'input' && !chosen.has(l));
   return {
     shown: shown.map((line) => ({ line, name: names.get(line) })),
