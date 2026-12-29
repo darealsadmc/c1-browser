@@ -16,6 +16,9 @@ test('a host is named by what it is known for, and otherwise only third party', 
     'https://www.google.com/search': 'third',
     'https://www.google-analytics.com/g/collect': 'analytics',
     'wss://unknown.example/socket': 'third',
+    // recaptcha and all below it, but no other name that begins with it
+    'https://www.google.com/recaptcha': 'challenge',
+    'https://www.google.com/recaptchax': 'third',
     // Only whole names count, not the look of them.
     'https://notdoubleclick.net/': 'third',
     'https://doubleclick.net.evil.example/': 'third',
@@ -32,6 +35,12 @@ test('two sites under one public ending are not the same site', () => {
   assert.equal(partyOf('https://b.co.uk/', 'https://a.co.uk/'), 'third');
   assert.equal(partyOf('https://cdn.a.co.uk/', 'https://www.a.co.uk/'), 'first');
   assert.equal(partyOf('https://b.github.io/', 'https://a.github.io/'), 'third');
+  // Customers of one company under a name it gives out, also where the list has `*.` or an exception.
+  assert.equal(partyOf('https://b.s3.amazonaws.com/', 'https://a.s3.amazonaws.com/'), 'third');
+  assert.equal(partyOf('https://b.onrender.com/', 'https://a.onrender.com/'), 'third');
+  assert.equal(partyOf('https://cdn.a.onrender.com/', 'https://a.onrender.com/'), 'first');
+  assert.equal(partyOf('https://x.b.ck/', 'https://x.a.ck/'), 'third');
+  assert.equal(partyOf('https://a.www.ck/', 'https://www.ck/'), 'first');
   assert.equal(partyOf('http://127.0.0.1:2/', 'http://127.0.0.1:1/'), 'third');
   for (const url of ['', undefined, 'data:text/plain,x', 'blob:https://a.example/1'])
     assert.equal(partyOf(url), undefined);
