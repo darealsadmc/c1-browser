@@ -127,6 +127,7 @@ const pathOf = i => {
   const u = URL.parse(i.url);
   return u ? `${u.pathname}${u.search}` : i.url;
 };
+const LEAST = 340; // Below this the path needs the place of the time, and the order says it as well
 const APART = 900; // Host and path have a column of their own from here
 export function network(app, items) {
   const all = by(items, 'send');
@@ -138,8 +139,8 @@ export function network(app, items) {
     `${bytes(sum(list, i => i.sent))} up  ${downOf(list)} down  ${plural(new Set(list.map(i => host(i.url))).size, 'host')}`), grid(app, 'network', {
     rows: list, attributes: eventRow(app), empty: app.state.show === 'all' ? 'No requests' : `No requests of the kind ${SHOW[app.state.show][0]}`,
     columns: [
-      T(app),
-      { key: 'method', title: 'Method', width: narrow(app) ? '46px' : '58px', value: i => i.method },
+      { ...T(app), from: LEAST },
+      { key: 'method', title: 'Method', width: app.room < LEAST ? '30px' : narrow(app) ? '46px' : '58px', value: i => i.method },
       { key: 'status', title: 'Status', width: narrow(app) ? '40px' : '52px', num: true, value: i => i.status, text: i => failure(i) ?? i.status ?? '…', bad: i => i.error || i.status >= 400 },
       { key: 'host', title: 'Host', width: 'minmax(140px, 0.9fr)', from: APART, value: i => host(i.url) },
       { key: 'path', title: 'Path', width: 'minmax(0, 2fr)', value: pathOf, apart: i => (app.room < APART ? requestName(i.url) : pathOf(i)), cell: (i, name) => el('span', { class: 'with-small' }, app.smallPictures.of(i, narrow(app)), app.room < APART ? inTwo(name) : name) },
