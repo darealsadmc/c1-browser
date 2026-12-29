@@ -11,6 +11,8 @@ export const FROM_FILES = {
   start: () => [{}],
   recipe: () => [{ name: 'explain-request' }],
   instances: () => [{}],
+  recordings: () => [{}],
+  import: (x) => [{ recording: x.file }],
   overview: (x) => [{ id: x.id }, { recording: x.file }, { recording: 'live' }],
   events: (x) => [
     { id: x.id, limit: 500 },
@@ -82,7 +84,7 @@ export const FROM_FILES = {
 export const WITH_BROWSER = {
   capture: (x) => [{ url: x.address, headless: true, functions: true }],
   watch: (x) => [{ url: x.address, seconds: 3, headless: true }],
-  blame: (x) => [{ url: x.address, headless: true }],
+  blame: (x) => [{ url: x.address, headless: true, seconds: 1 }],
   replay: (x) => [{ id: x.id, headless: true }],
   code: (x) => [
     { id: x.id },

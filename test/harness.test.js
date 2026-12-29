@@ -57,7 +57,7 @@ test('masking hides credentials only when asked, and bad input is refused', asyn
   await assert.rejects(m.call('capture', { url: 'file:///C:/Windows/win.ini' }), /Only http/);
   await assert.rejects(m.call('capture', { url: 'https://t.example', args: ['--x'] }), /Unknown argument/);
   await assert.rejects(m.call('body', { hash: '../../c1.sqlite' }), /Invalid hash/);
-  await assert.rejects(m.call('show', { id: '1' }), /Invalid id/);
+  await assert.rejects(m.call('show', { id: 'one' }), /Invalid id/);
 });
 
 test('REPL verbs take positional arguments and print awaited results', async t => {

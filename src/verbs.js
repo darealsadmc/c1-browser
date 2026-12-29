@@ -1,3 +1,4 @@
+import { fitted } from './arguments.js';
 import { blame } from './blame.js';
 import { capture as run } from './capture.js';
 import { diff as compare, pick } from './diff.js';
@@ -12,11 +13,13 @@ import { toolVerbs } from './tool-verbs.js';
 import { opener } from './opened.js';
 import * as unsaved from './opened-answers.js';
 import { events, overview, pageOf, scripts, sensors, source, value, why } from './overview.js';
+import { libraryVerbs } from './library-verbs.js';
 import { recordingVerbs } from './recording-verbs.js';
 import { profileOf } from './running.js';
 import { SECRET_HEADER } from './secret-sources.js';
 import { markOf, Secrets } from './secrets.js';
 import { settled } from './settled.js';
+import { shorter } from './shorter.js';
 import { stepVerbs } from './step-verbs.js';
 import { startVerbs } from './start-verbs.js';
 import { deobfuscateVerbs } from './deobfuscate-verbs.js';
@@ -92,7 +95,7 @@ export function harness(store, { mask, typed = false } = {}) {
   // These answer from a saved session by its number, or from any recording, also the one that is being written now.
   const RECORDING = str('Instead of a saved session: live for the C1 browser that is open now, or any other recording');
   const either = (name, fromStore, fromRecording) => ({ recording, ...o }) => {
-    if ((recording === undefined) === (o[name] === undefined)) throw new Error(`Give either ${name} or recording`);
+    if ((recording === undefined) === (o[name] === undefined)) throw new Error(`Give either ${name} or recording, and not both`);
     return recording === undefined ? fromStore(o) : fromRecording(open(recording), o);
   };
   // An event of a saved session needs no more than its number.
@@ -103,6 +106,7 @@ export function harness(store, { mask, typed = false } = {}) {
   const steps = stepVerbs(store, { str, int, flag, alone, open });
   const verbs = {
     ...startVerbs(store, { str, int, open }),
+    ...libraryVerbs(store, { str, int, open, summary }),
     capture: {
       about: 'Open a page in a fresh browser profile and record it n times. Each run is stored as an instance.',
       args: ['url', 'n'], need: ['url'],
@@ -257,9 +261,9 @@ export function harness(store, { mask, typed = false } = {}) {
     secrets.learn(store, input, liveFiles());
     return secrets.hide(answer, options);
   };
-  const answerOf = async (name, input, step) => {
+  const answerOf = async (name, given, step) => {
     if (!Object.hasOwn(verbs, name)) throw new Error(`Unknown verb ${name}`);
-    check(verbs[name], input);
+    const input = fitted(name, verbs[name], given);
     const answer = await verbs[name].run(input, step);
     const evidence = KNOWN.has(name) && evidenceOf(store, input);
     const told = render(answer, typed);
@@ -278,7 +282,9 @@ export function harness(store, { mask, typed = false } = {}) {
     const isOpen = masks() && (verbs[name].acts !== undefined || input?.recording === 'live');
     const filter = isOpen ? await settled() : undefined;
     const isStored = TAKES_STORED.test(input?.code ?? input?.api ?? ''); // All its values are the person's, also short ones and those the recorder has not written down yet.
-    const { result, count } = cleared(input, answer, { isCode: CODE.has(name), isStored });
+    const { result: whole, count } = cleared(input, answer, { isCode: CODE.has(name), isStored });
+    // Only after the secrets are out: cut in two, one could not be recognised any more.
+    const result = !typed ? whole : whole?.panel ? { ...whole, told: shorter(name, whole.told) } : shorter(name, whole);
     if (!result || Array.isArray(result) || typeof result !== 'object' || result.picture) return result;
     const isShown = typed && mask === undefined && !masks();
     const note = { ...(count && { hidden_values: count, hidden_note: HIDES }), ...(filter && { filter }), ...(isShown && { hidden_values: SHOWN }) };
@@ -294,18 +300,4 @@ export function harness(store, { mask, typed = false } = {}) {
   // For what a command prints without a verb.
   const clear = (text, input) => cleared(input, text, { isCode: true }).result;
   return { verbs: told, call, clear, step, close };
-}
-
-function check({ props, need = [] }, input) {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Arguments must be an object');
-  for (const k of need) if (input[k] === undefined) throw new Error(`Missing ${k}`);
-  for (const [k, v] of Object.entries(input)) {
-    const s = Object.hasOwn(props, k) ? props[k] : null;
-    if (!s) throw new Error(`Unknown argument ${k}`);
-    if (v === undefined) continue;
-    const ok = s.type === 'integer' ? Number.isInteger(v) && v >= s.minimum && v <= s.maximum
-      : s.type === 'array' ? Array.isArray(v) && v.every(x => typeof x === 'string')
-      : typeof v === s.type && (!s.enum || s.enum.includes(v)) && (!s.pattern || new RegExp(s.pattern).test(v)) && v.length !== 0;
-    if (!ok) throw new Error(`Invalid ${k}: expected ${s.description}`);
-  }
 }

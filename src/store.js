@@ -79,7 +79,7 @@ export class Store {
   get(hash) { return hash ? fs.readFileSync(this.#file(hash)) : Buffer.alloc(0); }
   instance(id) {
     const row = this.db.prepare('SELECT * FROM instances WHERE id=?').get(id);
-    if (!row) throw new Error(`No instance ${id}`);
+    if (!row) throw new Error(`No instance ${id}; recordings lists the saved sessions`);
     return row;
   }
   // One session with all it needs, into another store. Returns its number there.
