@@ -1,5 +1,5 @@
 // The instructions of a VM: what each address of its program held and did in all runs that began at one place.
-import { alwaysSays } from './always.js';
+import { alwaysSays, areSame } from './always.js';
 import { HandlerStates } from './handler-state.js';
 import { endKey, isExplained, isMet, Memory } from './explain.js';
 import { change, evaluate, same, text, UNKNOWN, walk } from './formula.js';
@@ -486,9 +486,10 @@ export function blockOf(n, { fixed, operands, functions, lists, tables, leave, o
   const ways = new Map();
   for (const w of n.ways) {
     if (!isExplained(w) || (!caught && threw(w))) continue;
-    const conditions = w.conditions.map(([f, answer]) => {
+    const conditions = w.conditions.map(([f, answer, kind]) => {
       const filled = fill(f);
-      const always = alwaysSays(filled);
+      const isPlace = kind === SAME_PLACE && filled[0] === '===';
+      const always = isPlace ? areSame(filled[1], filled[2]) : alwaysSays(filled);
       return [always === null ? filled : num(always ? 1 : 0), answer];
     });
     // An operand decides this one: it can never go this way here.

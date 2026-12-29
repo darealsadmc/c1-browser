@@ -10,10 +10,11 @@
 // ['given', what] came from outside  ['call', name, this, ...]  ['invoke', function, this, ...]
 // ['here', n], ['at', n] the same as pc and op, but counted from where a loop inside the handler is now
 // ['threw'] whether an error was caught, or [operator, ...].
+import { areSame } from './always.js';
 import { programsOf } from './call-trace.js';
 import { CodeLiterals } from './code-literals.js';
 import { decodersOf } from './decoders.js';
-import { num, sum, walk } from './formula.js';
+import { change, num, sum, walk } from './formula.js';
 import { GivenValues, isStandardObject } from './given-values.js';
 import { lateCode, WINDOW } from './late-code.js';
 import { withLimit } from './limit.js';
@@ -726,7 +727,7 @@ function cut(records, dispatch, about, most) {
     const aliases = new Map(); // Text of "is it the same place" -> [formula, answer]
     for (const { read, written } of stretch.meetings) {
       const keys = [formula(read, next), formula(written, next)];
-      if (dependsOnNext(read) || dependsOnNext(written) || alwaysApart(...keys)) continue;
+      if (dependsOnNext(read) || dependsOnNext(written) || areSame(...keys) !== null) continue;
       aliases.set(JSON.stringify(keys), [['===', ...keys], read.v === written.v]);
     }
     const calls = stretch.calls.map((node) => ({
@@ -735,6 +736,9 @@ function cut(records, dispatch, about, most) {
       callee: node.callee?.v,
     }));
     const to = next ? intern(formula(goalOf(next), null)) : null;
+    // An address that comes out of the memory of the VM, such as the one a function goes back to, is no operand. A
+    // question about it depends on the run.
+    if (to && !fromProgram(to)) for (const t of taken) t.f = intern(change(t.f, (g) => (g[0] === 'to' ? to : g)));
     if (ends?.returned) ends = { returns: intern(formula(ends.returned, null)) };
     step.stretches.push({
       at: stretch.at,
@@ -1228,16 +1232,12 @@ function namesOfVariables(records, runs) {
   }
   return variables;
 }
-// Whether two keys are the same in every step, or in none: a number and another one, or places at a fixed distance.
-function alwaysApart(a, b) {
-  const parted = (f) => (f[0] === '+' && f[2][0] === 'num' && isNumber(f[2][1]) ? [f[1], f[2][1]] : [f, 0]);
-  const [[x], [y]] = [parted(a), parted(b)];
-  return (a[0] === 'num' && b[0] === 'num') || JSON.stringify(x) === JSON.stringify(y);
-}
 const MOST_PARTS = 12_000; // Of a formula: eight reads with a key that moves on at each need about 8,000
 const DEEPEST = 200;
 const ALWAYS = 0.95; // Of all fetches
 const FORMULAS = 200_000; // Steps that are explained. Each takes about a kilobyte
 const THREW = { op: 'threw', args: [], v: true };
 const ATOMS = new Set(['threw', 'to', 'var', 'cell', 'char', 'call', 'result', 'given', 'object', 'op', 'at']);
+const PROGRAM = new Set(['op', 'at', 'next', 'pc', 'here', 'to']);
+const fromProgram = (f) => [...walk(f)].some(([op]) => PROGRAM.has(op));
 const hasAtom = (f) => [...walk(f)].some(([op]) => ATOMS.has(op));
