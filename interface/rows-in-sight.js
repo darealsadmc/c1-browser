@@ -139,12 +139,24 @@ export function markedText() {
   return textOf(box, marked.getRangeAt(0)) || String(marked);
 }
 
+let downAt = [0, 0]; // Where the button of the mouse went down
+/** Whether the press that just ended marked text. One that did not move opens what it is on, also in marked text. */
+export const hasMarked = (e) =>
+  isMarked() && (e.detail > 1 || e.shiftKey || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 3);
+
 let pressed; // The list that was pressed last
 const isField = (node) => /^(INPUT|SELECT|TEXTAREA)$/.test(node?.tagName) || node?.isContentEditable;
 
 /** Copying and Ctrl+A for all lists of the page. */
 export function listenForMarks() {
-  addEventListener('pointerdown', (e) => (pressed = boxOf(e.target) ?? undefined), true);
+  addEventListener(
+    'pointerdown',
+    (e) => {
+      pressed = boxOf(e.target) ?? undefined;
+      downAt = [e.clientX, e.clientY];
+    },
+    true,
+  );
   addEventListener('copy', (e) => {
     if (isField(document.activeElement) || !isMarked()) return;
     e.clipboardData.setData('text/plain', markedText());

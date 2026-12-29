@@ -28,7 +28,7 @@ import { morphChildren } from './morph.js';
 import { PARTIES } from './parties.js';
 import { request } from './platform.js';
 import { markView, rail, VIEWS } from './rail.js';
-import { isMarked, listenForMarks, markedText } from './rows-in-sight.js';
+import { hasMarked, isMarked, listenForMarks, markedText } from './rows-in-sight.js';
 import { Palette } from './palette.js';
 import { parseRules } from './rules.js';
 import { apis, breakpoints, network, overview, scripts, trace } from './views.js';
@@ -1234,7 +1234,7 @@ $('view').addEventListener('contextmenu', e => {
 });
 $('view').onclick = e => {
   // Text that was just marked is meant for copying.
-  if (isMarked()) return;
+  if (hasMarked(e)) return;
   const row = e.target.closest('.row');
   if (row) openRow(row.dataset);
 };

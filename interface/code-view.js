@@ -3,7 +3,7 @@
 import { CONTINUED, INDENT, lineAt, piecesOf, textOf, textOfLine } from './code-layout.js';
 import { lineOf, within, wordAt } from './code-line.js';
 import { bytes, count, el } from './format.js';
-import { fillRows } from './rows-in-sight.js';
+import { fillRows, hasMarked } from './rows-in-sight.js';
 
 const ROW = 18;
 const NOTHING = { sites: [], calls: [], functions: [] };
@@ -349,7 +349,7 @@ export class CodeView {
 
   // --- What was pressed
   #pressed(e) {
-    if (!getSelection().isCollapsed) return;
+    if (hasMarked(e)) return;
     const line = Number(e.target.closest('.line')?.dataset.line ?? -1);
     const { turn } = e.target.closest('[data-turn]')?.dataset ?? {};
     const {
