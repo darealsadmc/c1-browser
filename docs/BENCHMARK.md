@@ -51,6 +51,7 @@ script gives, for all inputs. It also gives the scorer wrong formulas, which it 
 | own | 1 to 3 | `bench/compile.js`: shuffled opcodes; merged opcodes and junk; a program in a text |
 | own | 4 | programs with functions of their own. Only results are known, no single instructions |
 | own | 5, 6 | `bench/hard-vm.js` with a rolling key; a VM inside a VM |
+| eval | 5 | `bench/eval-vm.js`, ours: the machine is made with `eval` behind another number of empty lines each time, makes its handlers with direct `eval`, some anew before each run with other names, and works out the key of its program from its own source |
 | random | 2, 3 | functions made at random, with 0, 2, 4 and 8 places where the input decides |
 | others | 4, 6 | js-virtualizer, plain and behind js-confuser |
 | others | 5 to 7 | js-confuser-vm with light, middle and strong settings: registers in one list, a table of handlers |
