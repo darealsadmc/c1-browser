@@ -22,7 +22,9 @@ const LONGEST = 10; // Letters of a keyword
 const VALUES = wordsOf('this super null true false');
 const CONTROL = wordsOf('if for while switch with catch'); // What is in their brackets is not a value
 const BEFORE_BLOCK = wordsOf('else do try finally catch');
-const STOPS = wordsOf('break continue return debugger'); // A line that ends after them ends the statement
+const STOPS = wordsOf('break continue return debugger yield'); // A line that ends after them ends the statement
+const GOES_ON = /[,;)\]}:]/; // What can follow the body of an arrow function on the next line
+const AFTER_NAME = /[=?]/; // yield is a name in old code
 const BEFORE_FUNCTION = wordsOf('export default async');
 const SIGNS =
   '>>>= ... === !== **= <<= >>= >>> &&= ||= ??= => == != <= >= && || ?? ?. ++ -- += -= *= /= %= &= |= ^= << >> **';
@@ -142,7 +144,8 @@ class Cutter {
   #frame = { sign: '', brace: BRACE.block };
   #value = false; // A value has just ended, so a slash divides and a bracket calls
   #start = true; // A statement begins here
-  #newline = false; // A line ended since the last token
+  #newline = true; // A line ended since the last token
+  #arrow = -1; // The last } of an arrow function
   #fresh = false;
   #last = -1; // The token before, not counting comments, and what it says when it is a sign or a keyword
   #said = '';
@@ -181,10 +184,13 @@ class Cutter {
     const [c, next] = [text.charCodeAt(at), text.charCodeAt(at + 1)];
     if (c === SLASH && next === SLASH) return this.#comment(at, endOfLine(text, at), true);
     // Comments from the days when browsers did not know <script>.
-    if (text.startsWith('<!--', at) || (this.#newline && text.startsWith('-->', at))) {
+    if (text.startsWith('<!--', at)) return this.#comment(at, endOfLine(text, at), true);
+    if (this.#newline && text.startsWith('-->', at)) {
+      this.#fresh = true; // It is only one where a line begins
       return this.#comment(at, endOfLine(text, at), true);
     }
     if (c === SLASH && next === STAR) return this.#comment(at, endOfComment(text, at), false);
+    if (this.#isOver(text[at])) this.#endStatement();
     const isNumber = kind & DIGIT || (c === DOT && classOf(next) & DIGIT);
     if (isNumber) return this.#operand(KIND.number, at, endOfNumber(text, at));
     if (kind & WORD || c === HASH) return this.#word(at, endOfWord(text, at + 1));
@@ -209,6 +215,7 @@ class Cutter {
   #comment(at, end, wholeLine) {
     this.#push(KIND.comment, at, end, this.#start ? STATEMENT : 0);
     this.#fresh = wholeLine;
+    if (!wholeLine && /[\n\r\u2028\u2029]/.test(this.#text.slice(at, end))) this.#newline = true;
     return end;
   }
   // Everything that is not a comment. `value`: whether a value ends with it.
@@ -228,6 +235,12 @@ class Cutter {
     const { starts, ends } = this.#columns;
     const at = starts.list[n];
     return n >= 0 && ends.list[n] - at === words.length && this.#text.startsWith(words, at);
+  }
+  // The token before this one that is no comment.
+  #before(n) {
+    do n--;
+    while (n >= 0 && this.#kind(n) === KIND.comment);
+    return n;
   }
   #kind(n) {
     return this.#columns.kinds.list[n];
@@ -254,10 +267,16 @@ class Cutter {
     this.#value = false;
     Object.assign(this.#frame, { choices: 0, body: undefined, label: false, init: false });
   }
+  // Whether the statement ended with the line, whatever comes next: nothing divides, calls or adds to an arrow function.
+  #isOver(sign) {
+    if (!this.#newline || this.#start || !holdsStatements(this.#frame) || GOES_ON.test(sign)) return false;
+    if (this.#said === 'yield') return !AFTER_NAME.test(sign);
+    if (sign === '*' && this.#frame.brace === BRACE.class && !this.#frame.init) return true; // A member of its own
+    return STOPS.has(this.#said) || this.#arrow === this.#last;
+  }
   // A line that ends also ends the statement, when the next token cannot go on with it.
   #lineEnded() {
-    if (!this.#newline || this.#start || !holdsStatements(this.#frame)) return;
-    if (this.#value || STOPS.has(this.#said)) this.#endStatement();
+    if (this.#newline && this.#value && !this.#start && holdsStatements(this.#frame)) this.#endStatement();
   }
 
   #operand(kind, at, end) {
@@ -284,6 +303,10 @@ class Cutter {
   }
   #word(at, end) {
     const words = end - at > LONGEST ? '' : this.#text.slice(at, end);
+    if (words === 'of' && this.#value && this.#frame.isLoop) {
+      this.#add(KIND.keyword, at, end, { said: words });
+      return end;
+    }
     if (!KEYWORDS.has(words) || this.#isMember()) return this.#operand(KIND.name, at, end);
     if (words !== 'in' && words !== 'instanceof') this.#lineEnded();
     const begins = this.#start === true;
@@ -299,7 +322,7 @@ class Cutter {
   #isDeclared(n) {
     const { flags } = this.#columns;
     while (!(flags.list[n] & STATEMENT)) {
-      n--;
+      n = this.#before(n);
       if (n < 0 || ![...BEFORE_FUNCTION].some((w) => this.#is(n, w))) return false;
     }
     return true;
@@ -344,9 +367,11 @@ class Cutter {
     const frame = this.#frame;
     if (words === '{' && !frame.body && this.#said !== ')') this.#lineEnded();
     if (words !== '{') {
-      const control = words === '(' && CONTROL.has(this.#said);
+      const isLoop = this.#said === 'for' || (this.#said === 'await' && this.#is(this.#before(this.#last), 'for'));
+      const control = words === '(' && (isLoop || CONTROL.has(this.#said));
       const flags = this.#value ? CALL : 0;
       this.#enter(words, BRACE.none, this.#add(KIND.sign, at, end, { flags, said: words }), { control });
+      this.#frame.isLoop = isLoop;
       return end;
     }
     const brace = this.#braceOf(frame);
@@ -373,24 +398,26 @@ class Cutter {
     const { starts, mates } = this.#columns;
     const arrow = this.#is(before, '=>');
     if (!arrow && !this.#is(before, ')')) return undefined;
-    const closing = arrow ? before - 1 : before;
+    const closing = arrow ? this.#before(before) : before;
     let first = mates.list[closing] >= 0 ? mates.list[closing] : closing; // Of one parameter without brackets itself
     let name = '';
     if (!arrow) {
-      first--;
+      first = this.#before(first);
       const isStar = this.#is(first, '*');
       if (!isStar && !this.#is(first, 'function')) {
         if (this.#kind(first) === KIND.sign || this.#kind(first) === KIND.keyword) return undefined; // if (…) {
         name = this.#words(first);
       }
-      if (this.#is(first - 1, '*')) first--;
-      if (this.#is(first - 1, 'function')) first--;
+      if (this.#is(this.#before(first), '*')) first = this.#before(first);
+      if (this.#is(this.#before(first), 'function')) first = this.#before(first);
     }
-    if (this.#is(first - 1, 'async')) first--;
+    if (this.#is(this.#before(first), 'async')) first = this.#before(first);
     // One without a name is called after what it is given to, as V8 does.
-    const given = this.#is(first - 1, '=') || this.#is(first - 1, ':');
-    if (!name && given && this.#kind(first - 2) === KIND.name) name = this.#words(first - 2);
-    const made = { at: starts.list[first], name, open, close: open };
+    const sign = this.#before(first);
+    const target = this.#before(sign);
+    const given = this.#is(sign, '=') || this.#is(sign, ':');
+    if (!name && given && this.#kind(target) === KIND.name) name = this.#words(target);
+    const made = { at: starts.list[first], name, open, close: open, ...(arrow && { isArrow: true }) };
     this.#functions.push(made);
     return made;
   }
@@ -424,6 +451,7 @@ class Cutter {
     this.#columns.braces.set(n, brace);
     this.#frame = frame;
     if (made) made.close = n;
+    if (made?.isArrow) this.#arrow = n;
     if (sign === '${') return this.#template(end, end, JOINED);
     if (ends && holdsStatements(frame)) this.#endStatement();
     return end;

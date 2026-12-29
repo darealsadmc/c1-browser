@@ -62,6 +62,25 @@ test('it stays the same program where a slash, a brace or a line end can mean tw
   same('import a,{b as c}from"x";export default function(){}export{c}', 'module');
 });
 
+test('a line end that ends a statement stays, and a regular expression is none that divides', () => {
+  const programs = [
+    'for(const a of/x/g);for(of of/x/g);for(of=1;of/2/3;);async()=>{for await(a of/x/g)/y/.test(z)}',
+    'a=>{}\n/x/g',
+    'f=a=>b=>/*x*/{}\n/x/g.exec(c)\nf=a=>{}\n(1)\nf=async a=>{}\n[1].map(b)\nf=a=>{}\n+1\ng(a=>{}\n,b);x=k?a=>{}\n:b',
+    'function*g(){yield\n/x/}function*h(){yield\n[1]}function*i(){const a=yield\nb;yield\n(1);yield\n}',
+    'function f(){return\n[1]}function g(){return\n(1)}function h(){return/*\n*/1}function i(){return\n-1}',
+    'a\n--> c\nb/*\n*/--> c\nx=a\n/*b*/-->c\n/b/g',
+    'class A{x=a=>{}\n[b]=1;y=a=>{}\n*g(){}static async\n*h(){}}',
+  ];
+  for (const code of programs) same(code);
+});
+
+test('a comment between its words takes no function its name', () => {
+  const code = 'a=/*1*/function/*2*/(){};b/*3*/=async/*4*/x/*5*/=>/*6*/{};/*7*/function/*8*/*/*9*/c/*0*/(){}';
+  const { functions } = tokenize(code);
+  assert.deepEqual(functions.map((f) => [f.name, f.at]), [['a', 7], ['b', 32], ['c', 63]]); // prettier-ignore
+});
+
 test('large packed programs of others stay the same, and are laid out quickly', () => {
   for (const name of ['babel', 'typescript', 'postcss']) {
     const code = plugin(name);
