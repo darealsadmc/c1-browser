@@ -2,7 +2,8 @@
 import { VIEWS } from './chat.js';
 import { bytes, count, el, more, shortFile, textOf } from './parts.js';
 
-const COMPARED = 'names of APIs, their arguments and values, addresses of requests, names of cookies, scripts';
+const COMPARED =
+  'names of APIs, their arguments and values, addresses of requests, names of cookies, scripts with an address';
 
 const label = (r) => r.api ?? shortFile(textOf(r.data));
 const soft = (text) => text && el('p', { class: 'soft' }, text);
@@ -42,7 +43,12 @@ const cell = (tag, text) => el(tag, { class: 'cut', title: text }, text);
 const valueRow = (r) =>
   el('div', { class: 'three' }, cell('span', nameOfValue(r)), ...r.data.values.map((v) => cell('code', v)));
 const sizeRow = (r) =>
-  el('div', { class: 'three' }, cell('span', label(r)), ...r.sizes.map((n) => el('span', { class: 'num' }, bytes(n))));
+  el(
+    'div',
+    { class: 'three' },
+    cell('span', label(r)),
+    ...r.sizes.map((n) => el('span', { class: 'num' }, n === null ? 'nothing' : bytes(n))),
+  );
 
 // What was left out of the comparison: without it nobody can tell "the same" from "not looked at".
 function limits({ a, b, reads, other_browser: browser, note }) {

@@ -51,6 +51,29 @@ for (const [what, named, one, other] of [
     assert.ok(said.split('Not compared: ')[1]?.includes(named), said);
   });
 
+const PLACE = 'https://shop.example/';
+const inline =
+  (...codes) =>
+  (site) =>
+    codes.forEach((code) => site.script(PLACE, code));
+for (const [what, one, other, seen] of [
+  ['another first script', ['one(12)', 'same()'], ['two()', 'same()'], /shop\.example\/7 B5 B/],
+  ['one script less', ['one()', 'same()'], ['same()'], /shop\.example\/5 Bnothing/],
+])
+  test(`the panel shows ${what} at an address that several scripts have`, async (t) => {
+    const said = await compared(t, inline(...one), inline(...other));
+    assert.doesNotMatch(said, /No difference/);
+    assert.match(said, /Changed scripts/);
+    assert.match(said, seen);
+  });
+
+test('the panel says that code without an address was not compared', async (t) => {
+  const made = (code) => (site) => site.script('', code);
+  const said = await compared(t, made('one()'), made('two()'));
+  assert.match(said, /^No difference in what was compared: .*scripts with an address$/m);
+  assert.match(said, /Not compared: .*code without an address, such as that of eval/);
+});
+
 test('the panel shows an argument that only one recording asked for', async (t) => {
   const said = await compared(t, ask('vendor'), ask('renderer'));
   assert.doesNotMatch(said, /No difference/);
