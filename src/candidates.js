@@ -10,6 +10,7 @@ import { explain } from './explain.js';
 import { isVm } from './is-vm.js';
 import { findDispatch, lift } from './lift.js';
 import { tryOnRecorded } from './recorded-result.js';
+import { Ref } from './shadow.js';
 
 const MOST = 5; // Places that are tried
 const HALF = 0.5;
@@ -33,16 +34,17 @@ export function workOf({ runs, steps, total }) {
   return inside / Math.max(1, total - outer[0].from);
 }
 
-// Its first run began with nothing but values that its own code sets, such as `var bits = 0`, and called nobody, so it
-// gives the same each time. An input can be 0 or null as well.
-const takesNothing = ({ params }, { steps, runs: [{ asWritten }] }) =>
-  params.every(({ value, f }) => !value && f?.[0] === 'var' && asWritten.has(f[1])) &&
+// Its first run began with nothing but the list it reads and values that its own code sets, such as `var bits = 0`, and
+// called nobody, so it gives the same for the same list. An input can be 0 or null as well.
+const isList = (value, program) => value === program || (value instanceof Ref && value.id === program);
+const takesNothing = ({ params }, { steps, runs: [{ asWritten, program }] }) =>
+  params.every(({ value, f }) => isList(value, program) || (!value && f?.[0] === 'var' && asWritten.has(f[1]))) &&
   steps.every((s) => s.stretches.every((x) => !x.calls.length));
 
-// A reader of data goes through its list from the beginning to the end as well.
+// A reader of data goes through its list from one end to the other as well.
 function askStraight(one, { hasOperands, isOneByOne, programs }, made) {
   const { verdict: result, why } = one.tried;
-  const straight = 'it read its list once from the beginning to the end';
+  const straight = 'it read its list once from one end to the other';
   if (takesNothing(made, one.lifted))
     one.against.push(`${straight} and took nothing from outside, so it only unpacks what the list holds`);
   else if (result === 'stopped' && !hasOperands)

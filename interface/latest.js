@@ -8,6 +8,7 @@ export class Latest {
   #asking = '';
   data = null;
   error = '';
+  since = 0; // When the question that is open was asked
 
   // later(ms) draws the page again after a while
   constructor(ask, later, every = 1500) {
@@ -36,6 +37,7 @@ export class Latest {
       }
     }
     this.#asking = text;
+    this.since = Date.now();
     const data = await this.#ask(question);
     if (this.#asking !== text) return; // Something else was asked meanwhile
     this.#asking = '';

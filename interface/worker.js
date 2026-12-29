@@ -3,6 +3,7 @@ import { askedBy } from './asked-by.js';
 import { callGraph, executionTree, functionKey, isStep, stackGroups } from './execution.js';
 import { layoutOf } from './code-layout.js';
 import { bodyOf } from './body-forms.js';
+import { wholeUpload } from './whole-upload.js';
 import { marksOf, sameText } from './code-marks.js';
 import { fromFiles } from './files.js';
 import { Finder } from './finder.js';
@@ -17,11 +18,15 @@ import { Runs } from './runs.js';
 import { search, turns } from './search.js';
 import { uploadOf as openedUpload } from './sent.js';
 import { difference, jsonLines, slice } from './slice.js';
+import { behindOf, routesOf } from './behind.js';
+import { RequestFields, readField } from './request-fields.js';
+import { surfacesOf } from './surfaces.js';
 import { differences, Variants } from './variants.js';
 
 let reader;
 let session;
 let runs;
+let fields;
 let told = '';
 let pages = '';
 let counted = 0; // Of session.totals, how many the page has
@@ -62,9 +67,10 @@ function tell({ state, items, more }) {
   told = news;
 }
 
-const text = bytes => {
+// isPart: the bytes can end in the middle of a letter.
+const text = (bytes, isPart = false) => {
   try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes, { stream: isPart });
   } catch {
     return null;
   }
@@ -72,7 +78,10 @@ const text = bytes => {
 const SHOWN = 200_000;
 const DUMPED = 16384; // Of what is not text
 const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
-const shown = bytes => ({ size: bytes.length, text: text(bytes.subarray(0, SHOWN)) ?? undefined, hex: hex(bytes.subarray(0, DUMPED)), cut: bytes.length > SHOWN });
+const shown = bytes => {
+  const read = text(bytes.subarray(0, SHOWN), bytes.length > SHOWN) ?? undefined;
+  return { size: bytes.length, text: read, hex: hex(bytes.subarray(0, DUMPED)), cut: bytes.length > (read === undefined ? DUMPED : SHOWN) };
+};
 
 // The events a view is about, with their stacks, which the page does not have.
 const WORLD = /\bworld:/;
@@ -148,6 +157,19 @@ const answers = {
     const pause = turns(done => postMessage({ searched: done }), () => mine === searches);
     return search(session, { text, exact, page, items: chosen({ page, query, ...o }), scripts }, pause);
   },
+  // What was asked by surface, for the Fingerprint view.
+  surfaces: question => surfacesOf(session, chosen(question), question.page),
+  // Fields from inside of the requests, for the columns a person made: { name: [[id, value]] }.
+  async fields({ names, ...question }) {
+    const items = chosen(question);
+    const values = names.map(async name => [name, await fields.values(items, readField(name))]);
+    return Object.fromEntries(await Promise.all(values));
+  },
+  // What the answers say about the servers, for the Overview.
+  behind(question) {
+    const items = chosen(question);
+    return { behind: behindOf(items), routes: routesOf(items) };
+  },
   // The names the box that goes everywhere looks through.
   names({ text, page }) {
     const mine = ++looks;
@@ -212,6 +234,7 @@ const answers = {
     const holds = isSent && isMarked ? await session.readingsIn(id) : [];
     return bodyOf(bytes, { as, wide, type, holds });
   },
+  upload: ({ id }) => wholeUpload(session, session.items[id - 1]),
   async body({ id }) {
     const { sentHeaders, headers } = session.items[id - 1];
     const kept = session.bodies.get(id);
@@ -232,6 +255,7 @@ onmessage = async ({ data }) => {
     reader = new Reader(from ? { ask: from } : {});
     session = reader.session;
     runs = new Runs(session);
+    fields = new RequestFields(session);
     // Not awaited: it goes on for as long as the page is open.
     reader.follow(tell, trouble => postMessage({ trouble }), from ? 5000 : 400);
     return;
