@@ -341,7 +341,15 @@ export class Shadow {
   // What a function gave that was left out and does nothing but hand out lists, such as pages of a program.
   #handed({ callee, receiver, args, name }, v) {
     const about = callee.v instanceof Ref ? callee.v.about : '';
-    return { op: 'call', args: [receiver, ...args], callee, v, name: name || about, pure: true, serial: ++this.#serial };
+    return {
+      op: 'call',
+      args: [receiver, ...args],
+      callee,
+      v,
+      name: name || about,
+      pure: true,
+      serial: ++this.#serial,
+    };
   }
   #define(in_) {
     const text = in_.varint();

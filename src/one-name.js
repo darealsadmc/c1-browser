@@ -41,7 +41,11 @@ export function giveOneName({ runs, steps }) {
   const done = new Map(); // Formulas are shared by steps
   const rename = (f) => {
     if (!f) return f;
-    if (!done.has(f)) done.set(f, change(f, (g) => (g[0] === 'var' && names.has(g[1]) ? ['var', names.get(g[1])] : g)));
+    if (!done.has(f))
+      done.set(
+        f,
+        change(f, (g) => (g[0] === 'var' && names.has(g[1]) ? ['var', names.get(g[1])] : g)),
+      );
     return done.get(f);
   };
   for (const { run, stretches } of steps) {

@@ -27,7 +27,9 @@ export class Operands {
     }
     const changing = listsThatChange(shapes);
     this.fixed = (name) => !written.has(name) && !changing.has(name);
-    this.keys = new Set([...written.keys()].filter((name) => lasting.has(name) || (isFixedCell(name) && !lost.has(name))));
+    this.keys = new Set(
+      [...written.keys()].filter((name) => lasting.has(name) || (isFixedCell(name) && !lost.has(name))),
+    );
     for (let changed = true; changed;) {
       changed = false;
       for (const name of this.keys) {

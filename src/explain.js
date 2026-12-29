@@ -190,9 +190,7 @@ export function explain(lifted) {
   for (const w of all) {
     const spell = (f) => (w.next ? change(f, (g) => (g[0] === 'to' ? w.next : g)) : f);
     w.conditions = w.conditions.map(([f, answer]) => [operands.is(f) ? f : spell(f), answer]);
-    w.effects = w.effects.map((e) =>
-      operands.isKey(e) ? e : { ...e, target: e.target?.map(spell), f: spell(e.f) },
-    );
+    w.effects = w.effects.map((e) => (operands.isKey(e) ? e : { ...e, target: e.target?.map(spell), f: spell(e.f) }));
   }
   return {
     opcodes,
@@ -212,7 +210,8 @@ export function explain(lifted) {
 function variedPlaces({ steps }) {
   const places = new Set();
   for (const { stretches } of steps)
-    for (const { effects } of stretches) for (const e of effects) if (e.target && e.target[1][0] !== 'num') places.add(e.place);
+    for (const { effects } of stretches)
+      for (const e of effects) if (e.target && e.target[1][0] !== 'num') places.add(e.place);
   return places;
 }
 

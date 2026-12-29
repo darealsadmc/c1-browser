@@ -54,8 +54,7 @@ function unitOf({ args: [object, key] }, pieces) {
 }
 const PIECES = 1e9; // Numbers of programs in pieces, behind those of all objects
 const isFrom = (node, address) => comesFrom(node, address) || comesFrom(node, base(address));
-const comesFrom = (node, what) =>
-  node === what || isSamePlace(node, what) || node.args.some((a) => comesFrom(a, what));
+const comesFrom = (node, what) => node === what || isSamePlace(node, what) || node.args.some((a) => comesFrom(a, what));
 const isSamePlace = (a, b) => (a.op === 'cell' && a.cell !== null && a.cell === b.cell) || (a.op === 'reg' && a.code === b.code && a.name === b.name); // prettier-ignore
 // The name of a variable of the interpreter, or null for anything else.
 const placeName = (node, names) => {
@@ -250,8 +249,7 @@ class Handlers {
     this.#all.add(v.id);
   }
   found({ cell, v, args: [object] }) {
-    if (isCode(v) && v.what !== 'native' && object.v instanceof Ref && !this.#written.has(cell))
-      this.#all.add(v.id);
+    if (isCode(v) && v.what !== 'native' && object.v instanceof Ref && !this.#written.has(cell)) this.#all.add(v.id);
   }
   wrote(cell, v) {
     this.#written.add(cell);

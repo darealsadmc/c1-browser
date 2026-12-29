@@ -163,7 +163,9 @@ function search(records) {
   shadow.run(stepsOf(records));
 
   // What one of them changes may only be used while one of them runs.
-  const able = new Set([...functions].filter(([, f]) => f.fits && (f.texts.size || f.lists.size)).map(([number]) => number));
+  const able = new Set(
+    [...functions].filter(([, f]) => f.fits && (f.texts.size || f.lists.size)).map(([number]) => number),
+  );
   const inside = (s) => [...s.codes].some((c) => able.has(c));
   // The lists that it gave are there for others, but only it may write into them.
   const isAlone = (c) => (id) => [...(things.get(id)?.changed ?? [])].every((s) => s.codes.has(c));
