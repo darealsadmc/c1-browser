@@ -272,6 +272,8 @@ function unchanged(text, starts, tokens) {
   return lines.packed();
 }
 
+export const linesAsTheyAre = (text, tokens) => unchanged(text, lineStarts(text), tokens);
+
 // Whether a program wrote the file: most of it is in lines nobody would write.
 function isPacked(text, starts) {
   const long = starts.reduce((n, at, k) => {
