@@ -554,6 +554,8 @@ export function decompile(lifted, explained, { run: index = 0, others = [] } = {
   const rests = [...new Set(parts.flatMap((f) => [...f.rests]))].map((check) => `${check}: so it was each time`);
   const inside = [...declared(starts), ...main.inner.flatMap((f) => f.text()), ...main.lines()];
   if (hasAssumed(inside)) rests.push('a value marked as assumed was the same each time');
+  if (lifted.movedBy?.length)
+    rests.push(`the handlers stand where they stood in the recording, and ${lifted.movedBy.join(', ')} can move them`);
   const lines = [
     { text: `function vm(${heading}) {` },
     ...assumptions(leftOut.length, inside),

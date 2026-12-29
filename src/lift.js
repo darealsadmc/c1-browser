@@ -35,11 +35,16 @@ const isKept = (object, key) =>
   object.v instanceof Ref && !isScope(object.v) && (isIndex(key.v) || typeof key.v === 'string');
 
 // Every read of an array or a text that a value was made of, with the way to it through the formula.
-function memoryReads(node, path = '', out = [], seen = new Set()) {
-  if (seen.has(node) || out.length > 20) return out;
-  seen.add(node);
-  if (node.op === 'cell' && isMemory(...node.args)) out.push({ node, path });
-  node.args.forEach((a, n) => memoryReads(a, `${path}.${n}`, out, seen));
+function memoryReads(whole) {
+  const [out, seen] = [[], new Set()];
+  const left = [[whole, '']]; // A text that a loop put together is a formula with thousands of levels
+  while (left.length && out.length <= 20) {
+    const [node, path] = left.pop();
+    if (seen.has(node)) continue;
+    seen.add(node);
+    if (node.op === 'cell' && isMemory(...node.args)) out.push({ node, path });
+    for (let n = node.args.length - 1; n >= 0; n--) left.push([node.args[n], `${path}.${n}`]);
+  }
   return out;
 }
 const follow = (node, path) =>
@@ -162,6 +167,17 @@ export class Selections {
     if (kind === 'compare') this.#claimed.add(node.serial);
     this.tell(kind, value, reads, ...this.#now, table);
   }
+}
+
+const LEAVES = /^(at|concat|entries|every|filter|find|findIndex|findLast|findLastIndex|flat|flatMap|forEach|includes|indexOf|join|keys|lastIndexOf|map|reduce|reduceRight|slice|some|toReversed|toSorted|toSpliced|toString|values|with|isArray|hasOwn|hasOwnProperty|getOwnPropertyNames)$/; // prettier-ignore
+// The name of a function of the language, or `delete`, that can change one of these lists without a write that shows
+// in the trace. What the script's own functions write is seen.
+function changerOf({ name, callee, args }, lists) {
+  if (!args.some((node) => node?.v instanceof Ref && lists.has(node.v.id))) return null;
+  if (name === 'delete') return name;
+  const target = /^(apply|call)$/.test(name) ? args[0]?.v : callee?.v;
+  const isKnown = target instanceof Ref && target.what === 'native';
+  return isKnown && !LEAVES.test(target.about) ? target.about : null;
 }
 
 // What is only a disguise for constants does not show in the formulas. `plain`: functions that decode texts are kept.
@@ -484,6 +500,8 @@ function cut(records, dispatch, about, most) {
   const made = []; // Handlers that were made while the VM ran
   const [added, joined] = [new Set(), new Set()]; // Opcodes by what their sums of unproven parts gave
   let table = null; // The list that the last handler came from
+  const tables = new Set(); // The numbers of all of them
+  const movedBy = new Set(); // Methods that changed one of them while the VM ran
   let run = null;
   let step = null;
   let stretch = null;
@@ -1023,6 +1041,7 @@ function cut(records, dispatch, about, most) {
   const picked = (node, object) => {
     handler = node.v;
     table = object.v;
+    if (table instanceof Ref) tables.add(table.id);
     handlers.add(node.v);
     run.handlers = table;
     if (!versions.has(step.opcode)) versions.set(step.opcode, []);
@@ -1071,6 +1090,18 @@ function cut(records, dispatch, about, most) {
       during: { step: steps.length, opcode: step.kind, pc: step.pc },
     });
   };
+  // Where a handler is put decides what the instructions behind it mean. If it is no number of the program, the way is
+  // the recorded one only for the same number.
+  const asksFor = (node) => {
+    if (isOfProgram(node)) return;
+    const is = { op: '===', args: [node, { op: 'const', args: [], v: node.v }], v: true };
+    stretch.conditions.push({ node: is, outcome: true, key: `${place(...now)}#${node.v} ` });
+  };
+  const isOfProgram = (node) => {
+    if (node.op === 'const') return true;
+    if (node.op === 'cell') return node.args[0].v?.id === run.program || node.as === 'char';
+    return node.op !== 'reg' && node.args.length > 0 && node.args.every(isOfProgram);
+  };
   // Whether a read finds what this stretch wrote depends on operands that can differ in another step.
   const meet = (object, key) => {
     for (const { target } of stretch.writes.values()) {
@@ -1108,6 +1139,10 @@ function cut(records, dispatch, about, most) {
       return;
     }
     if (first && run) handlers.wrote(cell, node.v);
+    if (table && object.v === table && isCode(node.v)) {
+      asksFor(key);
+      if (node.op === 'cell') asksFor(node.args[1]);
+    }
     if (table && object.v === table && handlers.has(table, node.v)) {
       // One that was in the list before only gets another place there. The listing tells that, as any other effect.
       const isMoved = node.op === 'cell' && node.args[0].v === table;
@@ -1158,6 +1193,7 @@ function cut(records, dispatch, about, most) {
   };
   shadowEyes.call = (node, f) => {
     if (stretch && !f.outside) literals.made(node, f);
+    if (step && !away()) movedBy.add(changerOf(node, tables));
     const was = step;
     call(node);
     if (step !== was) return picked(node, node.args[0]);
@@ -1225,6 +1261,7 @@ function cut(records, dispatch, about, most) {
     globals,
     // Whether a function is one of those that carry out the instructions.
     isHandler: (v) => handlers.wasPicked(v),
+    movedBy: [...movedBy].filter(Boolean),
     listed,
     began,
     made,
