@@ -15,8 +15,14 @@ class LongTexts {
   #records;
   #byLength = null;
   #fromSource = false;
+  #refuted = new Set();
   constructor(records) {
     this.#records = records;
+  }
+  // A text of the script that was not the one that the program read after all.
+  refute(text) {
+    this.#byLength?.get(text.length)?.delete(text);
+    this.#refuted.add(text);
   }
   // The text that begins like this and is this long, or null.
   whole(beginning, length) {
@@ -36,7 +42,7 @@ class LongTexts {
     return all.length > 1 ? null : all[0];
   }
   #add(text) {
-    if (typeof text !== 'string' || text.length <= LONG) return;
+    if (typeof text !== 'string' || text.length <= LONG || this.#refuted.has(text)) return;
     if (!this.#byLength.has(text.length)) this.#byLength.set(text.length, new Set());
     this.#byLength.get(text.length).add(text);
   }

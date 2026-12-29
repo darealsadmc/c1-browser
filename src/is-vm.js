@@ -44,7 +44,8 @@ function stepsOf(lifted) {
   });
 }
 
-// { verdict, why, same }. `other`: a recording with other input, lifted with `like: lifted`.
+// { verdict, why, same, back, hasOperands }. `back`: how often it went back in its list. `other`: a recording with
+// other input, lifted with `like: lifted`.
 export function isVm(lifted, other = null) {
   const steps = stepsOf(lifted);
   const s = signs(steps);
@@ -67,5 +68,6 @@ export function isVm(lifted, other = null) {
   else if (s.own < 2) verdict = 'parser';
   else if (!s.reused && !s.branches) verdict = 'list';
   else if (same !== null && s.branches && s.shared && s.own >= s.opcodes / 2 && s.path >= 0.75) verdict = 'vm';
-  return { verdict, why, same };
+  const { back } = s;
+  return { verdict, why, same, back, hasOperands: steps.some((x) => x.operands.length > 0) };
 }

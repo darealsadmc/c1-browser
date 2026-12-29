@@ -2,9 +2,9 @@
 // the program: run on the recorded input, it gives what the script gave.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { chooseVm } from '../src/candidates.js';
 import { decompile } from '../src/decompile.js';
-import { explain } from '../src/explain.js';
-import { lift } from '../src/lift.js';
+import { resultOf } from '../src/run-script.js';
 import { run, skip } from './hook.js';
 
 // ((a * b) + 1) * b, ((... + 2) * b and so on: two numbers in, one number out.
@@ -37,8 +37,8 @@ const vm = (guard) => `(function (a, b) {
 
 async function shown(guard) {
   const { recording, result } = await run(vm(guard), true, undefined, ['--steps']);
-  const lifted = lift(recording.records);
-  const { code } = decompile(lifted, explain(lifted));
+  const { chosen } = await chooseVm(recording.records, resultOf);
+  const { code } = decompile(chosen.lifted, chosen.explained);
   const stop = () => assert.fail('stopped on the recorded input');
   return { got: String(new Function('stopped', 'unexplained', `return (${code})()`)(stop, stop)), result };
 }
@@ -48,11 +48,7 @@ test('the program is shown, not the loop that decodes it', { skip }, async () =>
   assert.equal(got, result);
 });
 
-test(
-  'a decoder that stops at a foreign letter is not taken for the program',
-  { skip, todo: 'A wrong dispatcher says so' },
-  async () => {
-    const { got, result } = await shown('if (c < 0) break;');
-    assert.equal(got, result);
-  },
-);
+test('a decoder that stops at a foreign letter is not taken for the program', { skip }, async () => {
+  const { got, result } = await shown('if (c < 0) break;');
+  assert.equal(got, result);
+});
