@@ -2,6 +2,7 @@
 
 /** Options of all commands, for parseArgs. */
 export const OPTIONS = {
+  act: { type: 'boolean' },
   after: { type: 'string' },
   against: { type: 'string' },
   all: { type: 'boolean' },
@@ -71,6 +72,7 @@ export const VERBS = {
   calls: 1,
   capture: 1,
   cat: 1,
+  chat: 0,
   code: 1,
   compare: 2,
   compare_code: 2,

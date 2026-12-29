@@ -4,8 +4,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { gunzipSync, gzipSync } from 'node:zlib';
+import { compile } from '../bench/compile.js';
 import { readBundle, writeBundle } from '../src/bundle.js';
+import { comparePrograms, isProgram, lengthOf, programOf } from '../src/kept-program.js';
+import { vmOpener } from '../src/vm-recording.js';
 import { desk } from './desk.js';
+import { skip } from './hook.js';
 import { shop } from './shop.js';
 
 test('a bundle has the whole recording, says what a replay lacks, and is taken in elsewhere', async (t) => {
@@ -45,8 +49,10 @@ test('a damaged, changed or foreign file is refused', (t) => {
   refuse(pack({}, Buffer.concat([changed, changed])), /was changed/);
   refuse(pack({ parts: head.parts.slice(1) }), /something behind/);
   refuse(pack({ parts: [{ size: -1, sha256: '' }] }), /was changed/);
+  refuse(pack({ parts: [{}] }), /was changed/);
   refuse(pack({ parts: [] }), /no recording/);
-  refuse(pack({ version: 2 }), /version 2/);
+  refuse(pack({ version: 3 }), /version 3/);
+  refuse(pack({ version: 2 }), /was changed/);
   refuse(pack({ format: 'other' }), /no bundle/);
   refuse(gzipSync('hello'), /no bundle/);
   refuse(Buffer.from('hello'), /no bundle, or it is damaged/);
@@ -66,4 +72,40 @@ test('an agent cannot carry hidden sites out with it', async (t) => {
   assert.match(await said('bundle', { recording }), /hidden from agents/);
   assert.match(await said('import', { recording: made.file }), /hidden from agents/);
   assert.equal(x.store.all('SELECT count(*) n FROM instances')[0].n, 0);
+});
+
+const VM = `function f(salt) {
+  let h = 7;
+  for (let i = 0; i < 5; i++) h = Math.imul(h ^ i, 16777619) + salt;
+  return h; }`;
+const own = { script: 'a'.repeat(64), start: 0 };
+
+test('the decoded program of a VM goes with it, and the VM proves it again', { skip }, async (t) => {
+  const x = desk(t);
+  const open = vmOpener(x.store);
+  const source = (name, seed) => x.file(name, compile(VM, { seed }).source([23]));
+  const [one, other] = [source('one.js', 3), source('other.js', 8)];
+  const program = programOf(await open(one), own);
+  assert.ok(isProgram(program));
+  const file = path.join(x.dir, 'a.c1bundle');
+  writeBundle([x.file('visit.c1rec', shop())], file, { programs: [program] });
+  const [kept] = readBundle(file).programs;
+  assert.deepEqual(kept, program);
+  // It ran a second time, and gives the same words.
+  const again = comparePrograms(kept, programOf(await open(one), own));
+  assert.deepEqual([again.same, again.total, again.instructions], [true, 0, lengthOf(program)]);
+  // Another build of the same VM is another program, and so is one with a single word changed.
+  assert.equal(comparePrograms(kept, programOf(await open(other), own)).same, false);
+  const forged = structuredClone(kept);
+  forged.runs[0][2][2] += '1';
+  const { same, total, differs } = comparePrograms(forged, program);
+  assert.deepEqual([same, total, differs[0].address], [false, 1, kept.runs[0][2][0]]);
+  assert.equal(comparePrograms({ runs: [[]] }, { runs: [[]] }).same, false, 'nothing is no proof');
+});
+
+test('what is no program is not taken from a bundle', () => {
+  const good = { ...own, runs: [[['1', '2', 'a=3', 'r = 3']]] };
+  assert.ok(isProgram(good));
+  const bad = [null, {}, { ...good, script: 'x' }, { ...good, start: '0' }, { ...good, runs: [] }, { ...good, runs: [[['1', 2, '', '']]] }, { ...good, runs: [{ length: 1 }] }]; // prettier-ignore
+  for (const x of bad) assert.equal(isProgram(x), false, JSON.stringify(x));
 });
