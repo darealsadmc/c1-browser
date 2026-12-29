@@ -156,8 +156,8 @@ const PARTS = {
   captured: { needs: 'capture', verbs: ['code', 'calls', 'deobfuscate'], sees: ['calls', 'code'] },
   replays: { needs: 'capture', verbs: ['replay', 'what_if', 'test'], sees: [] },
   traces: { needs: 'capture', verbs: ['taint', 'trace'], sees: [] },
-  parts: { needs: 'capture', verbs: ['compare_code', 'prove', 'simplify'], sees: [], todo: true },
-  extracted: { needs: 'saved', verbs: ['extract'], sees: [], todo: true },
+  parts: { needs: 'capture', verbs: ['compare_code', 'prove', 'simplify'], sees: [] },
+  extracted: { needs: 'saved', verbs: ['extract'], sees: [] },
   tried: { needs: 'savedScripts', verbs: ['try_script'], sees: [] },
   vm: { needs: 'capture', verbs: ['vm'], sees: ['vm'] },
   stops: {
@@ -166,6 +166,7 @@ const PARTS = {
     sees: ['step', 'open_variable'],
   },
   payload: { needs: 'saved', verbs: ['payload'], sees: ['payload'] },
+  rebuilt: { needs: 'saved', verbs: ['rebuild'], sees: [] },
   page: {
     needs: 'browser',
     verbs: [
@@ -184,7 +185,7 @@ test('every verb with a browser is in a part', () => {
 });
 
 for (const [part, { needs, verbs, sees }] of Object.entries(PARTS)) {
-  test(`no secret in: ${part}`, { skip, todo: PARTS[part].todo && 'not run yet', timeout: 170_000 }, async (t) => {
+  test(`no secret in: ${part}`, { skip, timeout: 170_000 }, async (t) => {
     const d = desk(t);
     const began = Date.now();
     const left = () => REST - (Date.now() - began);
