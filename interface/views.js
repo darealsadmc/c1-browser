@@ -1,4 +1,5 @@
 // The views. Each gets the items that pass the filters and gives back elements; the rows are all made by grid.js.
+import { behindBlocks } from './behind-view.js';
 import { COPIES_FROM, SLICES } from './column-menu.js';
 import { callsIn, callsOf } from './counts.js';
 import { only } from './filter.js';
@@ -139,6 +140,7 @@ export function network(app, items) {
       { key: 'end', title: 'End t', width: '76px', num: true, soft: true, extra: true, value: i => (i.took === undefined ? null : i.at + i.took), text: i => (i.took === undefined ? '' : since(i.at + i.took, app.start)) },
       { key: 'mime', title: 'Content-Type', width: 'minmax(0, 160px)', soft: true, extra: true, value: i => headerOf(i, 'content-type') },
       { key: 'server', title: 'Server', width: 'minmax(0, 120px)', soft: true, extra: true, value: i => headerOf(i, 'server') },
+      ...app.requestColumns.columns(),
       { key: 'cached', title: 'Cache', width: '52px', soft: true, extra: true, value: i => (i.cached ? 'hit' : '') },
       ...WHERE,
     ],
@@ -326,6 +328,7 @@ export function overview(app, items) {
         rows: hosts, most: 14, sort: ['up', true], attributes: h => ({ 'data-query': `Network ${only('host', h.name)}` }),
         columns: [{ key: 'name', title: 'Host', value: h => h.name }, { key: 'party', title: 'Party', width: '96px', soft: true, from: 450, value: h => h.party }, { key: 'n', title: 'Req', width: '44px', num: true, value: h => h.n }, { key: 'up', title: 'Up', width: '90px', num: true, value: h => h.up, text: h => bytes(h.up), cell: h => barred('send', h.up / wideHost, bytes(h.up)) }, { key: 'down', title: 'Down', width: '70px', num: true, value: h => h.down, text: h => bytes(h.down) }, { key: 'bad', title: 'Err', width: '34px', num: true, value: h => h.bad || null, bad: () => true }],
       })),
+      ...(app.behind ? behindBlocks(app, app.behind, block) : []),
       app.left?.length > 0 && block('API values found in uploads', `${count(app.left.length)} hosts`, grid(app, 'left', {
         rows: app.left, most: 12, attributes: r => ({ 'data-query': `Network ${only('host', r.host)}` }),
         columns: [{ key: 'host', title: 'Host', width: 'minmax(0, 170px)', value: r => r.host }, { key: 'n', title: 'APIs', width: '44px', num: true, value: r => r.names.length }, { key: 'names', title: 'Names', soft: true, value: r => r.names.join(', ') }],
