@@ -2,7 +2,7 @@
 // that first brings that list into order, and everything else that nothing but these uses.
 import { VALUE_NAMES } from './constants.js';
 import { listOf } from './rewrite.js';
-import { usedBy, walk } from './scopes.js';
+import { below, isFunction, usedBy, walk } from './scopes.js';
 
 // Names of the page or the language that a decoder may use.
 const HARMLESS = new Set(
@@ -121,19 +121,34 @@ function fromOutside(s, { of, parents }) {
   });
 }
 
+// Whether a statement does something where it stands. One that only makes functions or plain values does not.
+const DOES = /^(Call|New|Assignment|Update|Await|Yield|TaggedTemplate|Import)Expression$/;
+function runs(s) {
+  if (s.type === 'FunctionDeclaration' || s.type === 'EmptyStatement') return false;
+  if (s.type !== 'VariableDeclaration') return true;
+  const does = (x) => !isFunction(x) && (DOES.test(x.type) || /^Class|Pattern$/.test(x.type) || below(x).some(does));
+  return does(s);
+}
+
 // Those statements whose variables nothing else uses.
 function unused({ statements, about }, scope) {
-  const canGo = (s) =>
-    [...about.get(s).names].every((n) => HARMLESS.has(n)) && (s.type !== 'ExpressionStatement' || onlyCalls(s, scope));
+  const canGo = (s) => [...about.get(s).names].every((n) => HARMLESS.has(n)) && (!runs(s) || onlyCalls(s, scope));
   const gone = new Set(statements.filter(canGo));
   const isGone = (id) => [...gone].some((s) => covers(s, id));
+  const makerOf = new Map(statements.flatMap((s) => [...about.get(s).makes].map((v) => [v, s])));
+  // What a statement uses, and what the functions that it uses do.
+  const reachedBy = (s) => {
+    const reached = new Set(about.get(s).variables);
+    for (const v of reached) for (const w of about.get(makerOf.get(v))?.variables ?? []) reached.add(w);
+    return [...reached];
+  };
   for (let size = -1; size !== gone.size;) {
     size = gone.size;
     for (const s of gone) {
-      const { makes, writes, variables } = about.get(s);
+      const { makes, writes } = about.get(s);
       const isUsed = [...makes, ...writes].some((v) => !v.declared.every(isGone) || !v.refs.every(isGone));
       // What stays and is changed here would have another value.
-      const isShared = s.type === 'ExpressionStatement' && [...variables].some((v) => !v.declared.every(isGone));
+      const isShared = runs(s) && reachedBy(s).some((v) => !v.declared.every(isGone));
       if (isUsed || isShared) gone.delete(s);
     }
   }

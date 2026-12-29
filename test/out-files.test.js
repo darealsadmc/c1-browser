@@ -6,6 +6,7 @@ import { SourceMap } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
 import { desk } from './desk.js';
+import { buildModule } from './wasm-build.js';
 
 const CLI = path.join(import.meta.dirname, '../src/cli.js');
 const command = (dir, ...list) =>
@@ -36,4 +37,16 @@ test('deobfuscate, compare_code and wasm write a file and tell the rest', (t) =>
   const wasm = command(dir, 'wasm', path.join(import.meta.dirname, 'data/hashes-Os.wasm'), '--out', out);
   assert.ok(wasm.result && !wasm.result.code);
   assert.ok(fs.statSync(out).size > 1000);
+});
+
+test('what was asked for is in the file, not always the code', { todo: 'Readable WASM functions' }, (t) => {
+  const { dir } = desk(t);
+  const module = path.join(dir, 'one.wasm');
+  fs.writeFileSync(module, buildModule({ functions: [{ name: 'one', results: 'i32', code: 'i32.const 1' }] }));
+  const file = (what) => {
+    const out = path.join(dir, `${what}.txt`);
+    command(dir, 'wasm', module, what, '--out', out);
+    return fs.readFileSync(out, 'utf8');
+  };
+  assert.notEqual(file('functions'), file('code'));
 });
