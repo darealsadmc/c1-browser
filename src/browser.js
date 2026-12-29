@@ -106,8 +106,11 @@ export async function launch({ headless = false, args = [], shields = false, rec
       cdp, product, profile: dir, recording: !!record && fs.existsSync(record),
       async close() {
         await cdp.send('Browser.close').catch(() => {});
-        if (await Promise.race([exited.then(() => false), sleep(5000).then(() => true)])) { proc.kill(); await exited; }
+        // Its processes write the rest of the recording now, which takes long on a busy computer.
+        const late = await Promise.race([exited.then(() => false), sleep(record ? 60000 : 5000).then(() => true)]);
+        if (late) { proc.kill(); await exited; }
         await cleanup();
+        return !late;
       },
     };
   } catch (e) { proc.kill(); await cleanup(); throw e; }

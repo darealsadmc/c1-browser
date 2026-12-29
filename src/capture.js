@@ -126,7 +126,7 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
     await Promise.race([Promise.all(pending), sleep(5000)]);
     if (functions) await Promise.race([keepFunctions(), sleep(10000)]);
   } finally {
-    await browser.close();
+    if (!(await browser.close())) gap('recording', 'the browser did not end by itself and was ended by force, so the end of the recording is missing');
     await Promise.all(pending);
     store.update('instances', instance, { ended: new Date().toISOString() });
   }
