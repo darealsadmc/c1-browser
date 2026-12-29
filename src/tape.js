@@ -1,6 +1,7 @@
 // Makes the file a replay reads, from a recording, and says afterwards how much of it the replay was given.
 // recording -> readAnswers() -> makeTapes() -> browser with --c1-replay=FILE -> its own recording -> compareReplay()
 import { ANSWER, AnswerReader, AnswerWriter, textOf } from './answers.js';
+import { cutOf } from './cut-values.js';
 import { packTurns } from './order.js';
 import { Buffer, crc32 } from './platform.js';
 import { readRecording, RecordingReader } from './recording.js';
@@ -154,7 +155,7 @@ const sameAnswer = (a, b) =>
 
 // The answer in an ApiCall record. `of` is the class of an object, which a tape has no place for.
 function answerOf({ value, valueKind: kind = '' }) {
-  if (/first part of/.test(kind)) return { kind: ANSWER.notKept };
+  if (cutOf(kind)) return { kind: ANSWER.notKept };
   if (kind === 'boolean') return { kind: value ? ANSWER.true : ANSWER.false };
   if (kind === 'json') return { kind: ANSWER.json, text: Buffer.from(value, 'utf16le') };
   if (kind === 'undefined' || kind === 'null' || kind === 'threw') return { kind: ANSWER[kind] };

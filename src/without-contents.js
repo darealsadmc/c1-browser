@@ -20,7 +20,7 @@ const SAID = new Set(['note', 'revise', 'name', 'check_name']); // What the agen
 export const ALLOWED = new Set(
   (
     'start recipe recordings instances import overview events why scripts sensors follow payload vm compare diff show ' +
-    'request execution variants trace_diff probe_map notebook names note revise name check_name'
+    'request execution variants trace_diff probe_map blind_spots notebook names note revise name check_name'
   ).split(' '),
 );
 const REFUSED =

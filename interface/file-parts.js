@@ -1,5 +1,6 @@
 // The worker's part of a file that is shown as what it is: what its own bytes say, read without drawing or playing it.
 import { fileIn } from './body-forms.js';
+import { cutOf } from './cut-values.js';
 import { readDataAddress } from './data-address.js';
 import { whyNotDrawn } from './file-kind.js';
 import { fontOf } from './font-tables.js';
@@ -39,7 +40,7 @@ export async function smallOf(bytes, type) {
 /** The file that a call got or gave: { type, bytes, isCut } of a data: address, or of bytes that begin like a file. */
 export function fileOfCall(raw) {
   if (!raw) return undefined;
-  const isCut = /first part of/.test(raw.kind ?? '');
+  const isCut = !!cutOf(raw.kind);
   for (const value of [raw.value, ...(raw.args ?? [])]) {
     const found = readDataAddress(value);
     if (found) return { ...found, isCut };

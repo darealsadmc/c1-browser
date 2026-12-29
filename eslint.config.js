@@ -3,6 +3,7 @@ import globals from 'globals';
 
 export default [
   { files: ['interface/**', 'src/panel/**'], languageOptions: { globals: { ...globals.browser, ...globals.worker } } },
+  { files: ['test/interfaces/{seeds,walk}.js'], languageOptions: { globals: globals.browser } },
   { ignores: ['data/', 'node_modules/', 'engine/', 'bench/others/'] },
   js.configs.recommended,
   {

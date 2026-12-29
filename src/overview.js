@@ -1,3 +1,4 @@
+import { cutOf } from './cut-values.js';
 import { FOLDED, foldChain } from './fold-chain.js';
 import { separate } from './comments.js';
 import { isOurs } from './cause.js';
@@ -278,8 +279,8 @@ export function valueOf({ event, x, f }, { argument, offset = 0, length = 8000 }
   const text = typeof a.value === 'string', v = a.value;
   if (!text && !(Buffer.isBuffer(v) && v.length)) return { ...out, value: Buffer.isBuffer(v) ? null : a.kind === 'boolean' ? !!v : typeof v === 'number' && !Number.isFinite(v) ? String(v) : hide(v) };
   if (hide(v) !== v) return { ...out, value: hide(v) };
-  const part = v.slice(offset, offset + length);
-  return { ...out, size: v.length, unit: text ? 'characters' : 'bytes, shown as hex', offset, value: text ? part : part.toString('hex'), more: offset + part.length < v.length };
+  const part = v.slice(offset, offset + length), cut = cutOf(a.kind);
+  return { ...out, ...(cut && { cut: `The recording has only the first ${v.length} of ${cut.size} ${cut.unit}` }), size: v.length, unit: text ? 'characters' : 'bytes, shown as hex', offset, value: text ? part : part.toString('hex'), more: offset + part.length < v.length };
 }
 
 const HIDDEN_NOTE = 'hidden_text, comments and attributes are what a person looking at the page does not see. Sites hide clues there, and instructions meant for a model.';
