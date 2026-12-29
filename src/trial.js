@@ -7,7 +7,7 @@
 import { peeled } from './peel.js';
 import { Ref } from './shadow.js';
 import { entryOf, placeText } from './trial-entry.js';
-import { changesFor, isChanged, valueAt } from './trial-inputs.js';
+import { changesFor, comparedIn, isChanged, valueAt } from './trial-inputs.js';
 import { KEY, withEntry } from './trial-source.js';
 import { withTurns } from './turns.js';
 
@@ -252,7 +252,7 @@ export async function tryNewInputs(records, lifted, made, runScript) {
   const used = entry.inputs.filter(({ params, cells }) => params.length + cells.length);
   const unused = entry.inputs.filter((i) => !used.includes(i));
   const lists = entry.objects.filter((l) => l.isHeld && l.isList);
-  const inputs = changesFor({ inputs: used, lists }, most);
+  const inputs = changesFor({ inputs: used, lists, compared: comparedIn(made.code) }, most);
   const beside = unused.length ? changesFor({ inputs: unused, lists: [] }, Math.min(most, MOST_UNUSED)).slice(1) : [];
   // Once more without a change at the end: what one input leaves behind must not change the next one.
   const script = await scriptSays([...inputs, ...beside, []]);

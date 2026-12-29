@@ -7,6 +7,7 @@ import { decompile } from '../src/decompile.js';
 import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
 import { tryNewInputs } from '../src/trial.js';
+import { changesFor, comparedIn } from '../src/trial-inputs.js';
 import { skip } from './hook.js';
 
 // `head` are the arguments, `before` stands in front of the loop, `more` are further handlers.
@@ -54,7 +55,10 @@ test('a program that is wrong for one kind of value is found, with the smallest 
 
 test('a program that goes round for ever where the script gives something is wrong', { skip }, async () => {
   const change = (made) => {
-    const code = made.code.replace(/\breturn (.+);/, 'let k = 0;\n  while (($1) < 0) {\n    k += 1;\n  }\n  return $1;');
+    const code = made.code.replace(
+      /\breturn (.+);/,
+      'let k = 0;\n  while (($1) < 0) {\n    k += 1;\n  }\n  return $1;',
+    );
     assert.notEqual(code, made.code);
     return { ...made, code };
   };
@@ -202,4 +206,13 @@ test('a jump that an input decides is no excuse', { skip }, async () => {
     initial: Object.assign(Object.create(made.initial), { cells: new Map() }),
   }));
   assert.equal(said.differs?.isUnused, true, JSON.stringify(said));
+});
+
+test('the numbers and texts that a program compares with are tried', () => {
+  const code =
+    'if (r1 === 3) { v = r2 < 0x10; } if ("a b" == r3) return x + 5;\nreturn q <= 7 ? "no" : r4 !== "\\u000a";';
+  assert.deepEqual(comparedIn(code), [3, 4, 2, 16, 17, 15, 'a b', 7, 8, 6, '\n']);
+  assert.deepEqual(comparedIn('return stopped("never went another way at 8") + 5 >> 3;'), []);
+  const [, ...changes] = changesFor({ inputs: [{ path: [0], value: 'ab' }], lists: [], compared: [1234] }, 240);
+  assert.ok(changes.some(([{ value }]) => value === 1234));
 });

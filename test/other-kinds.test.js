@@ -54,7 +54,7 @@ const PROGRAMS = {
 }; // prettier-ignore
 const INPUTS = [7, 1.5, -7, -0, 0, NaN, 2 ** 53, 4294967295, -2147483648, 'a', '3', '', null, undefined, true, [4], '0x10']; // prettier-ignore
 // The script itself gives one answer for all inputs of the trial, which proves nothing about the program.
-const ONE_ANSWER = new Set(['x ^ x', 'x == 7']);
+const ONE_ANSWER = new Set(['x ^ x']);
 const recordedWith = ['ab', 7, 1.5];
 
 for (const [n, [name, program]] of Object.entries(PROGRAMS).entries()) {
