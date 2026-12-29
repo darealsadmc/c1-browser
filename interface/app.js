@@ -40,7 +40,7 @@ import { Names } from './given-names.js';
 import { Provenance } from './provenance.js';
 import { Marks } from './marks.js';
 import { Tracer } from './tracer.js';
-import { Trail } from './trail.js';
+import { tabBar, ViewTabs } from './view-tabs.js';
 import { vmValueDetail } from './vm-detail.js';
 import { Visits } from './visits.js';
 
@@ -89,7 +89,7 @@ const app = {
   leave: () => leave(),
   arrive: () => arrive(),
   turn: way => turn(way),
-  canTurn: way => trail.canTurn(way),
+  canTurn: way => tabs.trail.canTurn(way),
   item: id => items[id - 1],
   // What code did, for one script or for all: the tree, the graph or the stacks.
   execute(script, how = 'tree') {
@@ -254,12 +254,12 @@ const app = {
 };
 const ofPage = () => items.filter(i => i && (app.state.page === 'all' || i.page === current()?.id));
 // --- Back and forward: every view, detail and place in code is a step, with the filter and the time it had.
-const trail = new Trail();
+const tabs = new ViewTabs(); // Each has a history of its own
 const OF_PLACE = ['tab', 'page', 'query', 'picked', 'party', 'show', 'part', 'lines', 'kind', 'how', 'focus', 'surface', 'span', 'range', 'head', 'code'];
 let shown = null; // The detail that is open: { name, open }
 let isTurning = false;
 const stateNow = () => ({ ...Object.fromEntries(OF_PLACE.map(k => [k, app.state[k]])), top: $('view').scrollTop, detail: shown, at: app.state.tab === 'Code' ? code.view.place : undefined });
-const leave = () => { if (!isTurning) trail.stay(stateNow()); };
+const leave = () => { if (!isTurning) tabs.trail.stay(stateNow()); };
 function arrive() {
   if (isTurning) return;
   const { tab, page, query } = app.state;
@@ -267,17 +267,23 @@ function arrive() {
   const { id, at } = now.at ?? {};
   const spotted = id !== undefined && code.view.doc.places.placeOf(at);
   const said = shown?.name ?? (spotted ? `${codeName(app.sources?.find(s => s.id === id) ?? code.view.doc)[0]}:${spotted.line}:${spotted.column}` : tab);
-  trail.go({ ...now, key: JSON.stringify([tab, page, query, shown?.name, id, at]), said });
+  tabs.trail.go({ ...now, key: JSON.stringify([tab, page, query, shown?.name, id, at]), said });
   drawTurns();
 }
 function drawTurns() {
-  $('turn-back').disabled = !trail.canTurn(-1);
-  $('turn-on').disabled = !trail.canTurn(1);
+  $('turn-back').disabled = !tabs.trail.canTurn(-1);
+  $('turn-on').disabled = !tabs.trail.canTurn(1);
+  const bar = el('div', {}, ...tabBar(tabs, { go: goTab, close: closeTab, open: openTab }));
+  $('opened').hidden = !bar.childElementCount;
+  morphChildren($('opened'), bar);
 }
 function turn(way) {
-  if (!trail.canTurn(way)) return;
+  if (!tabs.trail.canTurn(way)) return;
   leave();
-  const { detail: open, top, at, key, said, ...state } = trail.turn(way);
+  stand(tabs.trail.turn(way));
+}
+// Puts everything the way it was at a place.
+function stand({ detail: open, top, at, key, said, ...state }) {
   isTurning = true;
   Object.assign(app.state, state);
   $('find').value = state.query;
@@ -293,6 +299,25 @@ function turn(way) {
   if (at) code.show(at);
   isTurning = false;
   drawTurns();
+}
+function goTab(at) {
+  leave();
+  tabs.go(at);
+  stand(tabs.trail.now);
+}
+function openTab() {
+  if (!tabs.trail.now) arrive();
+  leave();
+  tabs.open();
+  drawTurns();
+}
+function closeTab(at = tabs.at) {
+  if (tabs.places.length < 2) return;
+  leave();
+  const isShown = at === tabs.at;
+  tabs.close(at);
+  if (isShown) stand(tabs.trail.now);
+  else drawTurns();
 }
 function aside(name, fill) {
   leave();
@@ -430,7 +455,7 @@ function read(files, recording) {
   $('party').value = '';
   $('span').value = '0';
   $('find').value = '';
-  trail.clear();
+  tabs.clear();
   arrive();
 }
 
@@ -1000,6 +1025,19 @@ const fold = () => {
   draw();
 };
 $('tabs').append(...rail({ open: t => app.open(t), fold }));
+// With Ctrl or the middle button a view or a row opens in a tab of its own: a new one is made, and the click acts there.
+const LEADS = '#tabs [role=group] button, #view .row';
+addEventListener('click', e => {
+  if ((e.ctrlKey || e.metaKey) && e.target.closest(LEADS)) openTab();
+}, true);
+addEventListener('mousedown', e => {
+  if (e.button === 1 && e.target.closest(LEADS)) e.preventDefault(); // Else the page begins to scroll
+});
+addEventListener('auxclick', e => {
+  if (e.button !== 1 || !e.target.closest(LEADS)) return;
+  openTab();
+  e.target.click();
+});
 // What a row comes from can be pinned or muted.
 // `sources`: what the thing comes from, which can be pinned or muted.
 async function markMenu(thing, { clientX: x, clientY: y }, sources = []) {
@@ -1069,6 +1107,8 @@ $('pause').onclick = () => {
 const press = id => () => $(id).click();
 const ACTIONS = [
   ['Pause or resume the view', '', press('pause')],
+  ['New tab from here', 't', () => openTab()],
+  ['Close the tab', 'x', () => closeTab()],
   ['Code pane', 'c', press('docked')],
   ['Navigator', 'b', () => showNavigator(!layout.isOpen('nav'))],
   ['List of views: icons or names', 'm', () => fold()],
@@ -1092,7 +1132,7 @@ const palette = new Palette({
   open: (kind, row) => FROM_RECORDING[kind](row),
   where: () => (app.state.page === 'all' || !current() ? '' : host(current().url)),
   own: () => [
-    { kind: 'Last places', isFirst: true, rows: trail.last().map(({ place, way }) => ({ name: place.said, about: [place.said === place.tab ? '' : place.tab, place.query].filter(Boolean).join('  '), run: () => turn(way) })) },
+    { kind: 'Last places', isFirst: true, rows: tabs.trail.last().map(({ place, way }) => ({ name: place.said, about: [place.said === place.tab ? '' : place.tab, place.query].filter(Boolean).join('  '), run: () => turn(way) })) },
     { kind: 'Views', isFirst: true, rows: VIEWS.map((tab, n) => ({ name: tab, about: n < 9 ? String(n + 1) : '', run: () => app.open(tab) })) },
     { kind: 'Actions', isFirst: true, rows: ACTIONS },
     { kind: 'Sites', rows: [...pages].reverse().map(p => ({ name: host(p.url), about: p.url, run: () => app.set({ page: p.id }) })) },
@@ -1174,6 +1214,8 @@ onkeydown = e => {
   else if (e.key === '[') turn(-1);
   else if (e.key === ']') turn(1);
   else if (e.key === 'm') fold();
+  else if (e.key === 't') openTab();
+  else if (e.key === 'x') closeTab();
   else if (VIEWS[e.key - 1]) app.open(VIEWS[e.key - 1]);
   else return;
   e.preventDefault();

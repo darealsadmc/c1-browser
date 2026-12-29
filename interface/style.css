@@ -85,11 +85,11 @@ header { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px 12px; pa
 .filter-foot .name { width: 120px; }
 /* End of the filter as rows */
 /* Pinned and muted sources */
-#sources:not([hidden]) { display: flex; flex-wrap: wrap; gap: 4px; grid-column: 1 / -1; }
+#sources:not([hidden]), #opened:not([hidden]) { display: flex; flex-wrap: wrap; gap: 4px; grid-column: 1 / -1; }
 .pin { display: inline-flex; align-items: center; max-width: 320px; border: 1px solid var(--rule); border-radius: 6px; }
 .pin .plain { height: 22px; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pin .off { flex: none; padding: 0 5px; color: var(--soft); }
-.pin [aria-pressed="true"] { color: var(--brand); background: var(--brand-wash); }
+.pin [aria-pressed="true"], .pin [aria-current] { color: var(--brand); background: var(--brand-wash); }
 #stretches { order: 2; }
 #stretches .plain { font: var(--code); font-weight: 600; }
 .is-gone { color: var(--bad); }
