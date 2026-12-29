@@ -4,7 +4,11 @@ import test from 'node:test';
 import { NOTHING_FROM, fromBase64, join, plain, toBase64 } from '../src/text-parts.js';
 
 const of = (name) => new Map([[name, 'value']]);
-const unite = (a, b) => (a === b || !b.size ? a : a.size ? new Map([...b, ...a]) : b);
+const unite = (a, b) => {
+  const all = new Map(a);
+  for (const [name, how] of b) if (all.get(name) !== 'value') all.set(name, how);
+  return a === b ? a : all;
+};
 // 'ab<800>cd' has the reading w in 800 only.
 const read = (text) => {
   const from = [];
@@ -44,11 +48,15 @@ test('letters of which only the sources are known: what is in one of the two onl
   const { text, from } = toBase64(read('ab<800>cd'), unite);
   const own = { text, from: from.map((set) => (set.size ? new Map(set) : set)) };
   assert.equal(shown(fromBase64(own, unite)), '-mvvvm-');
+  // A constant between two bytes of one reading: every letter has the reading, and nobody knows of which byte.
+  const between = toBase64(read('<8>-<0>'), unite);
+  between.from = between.from.map((set) => new Map(set));
+  assert.equal(shown(fromBase64(between, unite)), 'vmv');
   // Cut in another place, every letter has another part in the bytes: b8|8|0|00, 0c|c|d|d
   const moved = { text: text.slice(2, 10), from: from.slice(2, 10) };
-  assert.equal(shown(fromBase64(moved, unite)), 'vvvv--');
+  assert.equal(shown(fromBase64(moved, unite)), 'vmvv--');
   assert.equal(fromBase64(plain('abcde'), unite), null, 'no base64');
   // Text of a server: one source for all.
   const whole = of('w');
-  assert.equal(shown(fromBase64({ text: btoa('hello'), from: Array(8).fill(whole) }, unite)), 'vvvvv');
+  assert.equal(shown(fromBase64({ text: btoa('hello'), from: Array(8).fill(whole) }, unite, true)), 'vvvvv');
 });

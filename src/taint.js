@@ -1730,7 +1730,7 @@ export class Taint {
         return of && this.#replaced(node, of, target, text);
       case 'atob': {
         const coded = text(given[0]);
-        return coded && fromBase64(coded, union);
+        return coded && fromBase64(coded, union, !this.#isPutTogether(given[0]));
       }
       case 'decodeURIComponent':
       case 'decodeURI': {
@@ -1779,6 +1779,12 @@ export class Taint {
       default:
         return null;
     }
+  }
+  // Whether a text was made of several, as far as that was seen.
+  #isPutTogether(node) {
+    let made = node;
+    for (let n = 0; n < NESTED && (made?.op === 'cell' || made?.op === 'given'); n++) made = made.from ?? this.#by.get(made); // prettier-ignore
+    return made?.op === '+' || (made?.op === 'call' && !isNew(made) && known.JOINS.has(this.#target(made).name));
   }
   // What replace() gives, with a text, or with what a function of the script gave for each place.
   #replaced(node, of, { name, given }, text) {

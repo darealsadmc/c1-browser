@@ -108,9 +108,11 @@ export function toBase64({ text, node, from }, unite) {
 }
 /**
  * atob: three bytes for four letters, each made of two of them. One of the two can hold bits of the next byte. What is
- * known of them is used. Else what stands in that letter only is a `maybe`.
+ * known of them is used. Of other letters nobody knows it, then a byte has for sure only what cannot be of a neighbour:
+ * the first and the last of three have a letter of their own, the one between them has not. `isOne`: the text came in
+ * one piece, so each of its letters stands for all of it.
  */
-export function fromBase64(part, unite) {
+export function fromBase64(part, unite, isOne = false) {
   const { text, from, node } = part;
   // Blanks are allowed, and nobody writes them
   if (!/^([A-Za-z\d+/]{4})*([A-Za-z\d+/]{2}(==)?|[A-Za-z\d+/]{3}=?)?$/.test(text)) return null;
@@ -122,9 +124,11 @@ export function fromBase64(part, unite) {
     if (at === 0 || at === 3) return set; // All its bits are in one byte
     const known = halves.get(set);
     if (known?.at === at) return known[half];
-    const beside = from[other];
-    if (set === beside || [...set.keys()].every((name) => beside.has(name))) return set;
-    return new Map([...set].map(([name, how]) => [name, beside.has(name) || how === 'choice' ? how : 'maybe']));
+    // The letter behind it, seen from this byte: what it does not have must be of this byte.
+    const [beside, behind] = [from[other], from[half === 'low' ? n - 1 : n + 1]];
+    const isOwn = (name) => (other % 4 === 0 || other % 4 === 3 ? beside.has(name) : !behind?.has(name));
+    if (isOne || [...set.keys()].every(isOwn)) return set;
+    return new Map([...set].map(([name, how]) => [name, isOwn(name) || how === 'choice' ? how : 'maybe']));
   };
   const sourcesOf = (_, n) => {
     const at = letter(n);
