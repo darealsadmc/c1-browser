@@ -74,6 +74,17 @@ const RULES = {
     if (place.view !== 'Bytes') assert.notDeepEqual(await o.still(o.effect), before);
   },
 
+  async 'every row stays in its line, and no text stands outside of its cell'(o, place) {
+    if (place.list === '.lines' || place.view === 'Bytes') return;
+    await o.still(o.rows);
+    const over = `[...document.querySelectorAll('#view .row > *')].filter((c) => {
+      const [cell, row] = [c, c.parentElement].map((e) => e.getBoundingClientRect());
+      const hides = getComputedStyle(c).overflowX !== 'visible';
+      return cell.height && (cell.bottom > row.bottom + 1 || cell.right > row.right + 1 || (!hides && c.scrollWidth > c.clientWidth + 1));
+    }).slice(0, 5).map((c) => c.innerText.slice(0, 80))`;
+    assert.deepEqual(await o.c1(over), []);
+  },
+
   async 'no value that is missing is written as "undefined", before a press and after it'(o) {
     const isOdd = () => o.c1('document.body.innerText.match(/.*(\\bundefined\\b|\\bNaN\\b|\\[object ).*/g) ?? []');
     assert.deepEqual(await isOdd(), []);

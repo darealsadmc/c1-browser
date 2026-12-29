@@ -81,7 +81,7 @@ export function grid(app, name, { columns, rows, attributes, most = Infinity, so
     const words = text(c, row);
     const short = cut(c, row, words);
     const whole = c.apart?.(row) ?? words;
-    return el('span', { role: 'cell', class: [c.num && 'num', c.soft && 'soft', c.bad?.(row) && 'bad'].filter(Boolean).join(' ') || undefined, title: whole.length > 12 ? whole.slice(0, 2000) : undefined }, c.cell ? c.cell(row, short) : short.slice(0, 400));
+    return el('span', { role: 'cell', class: [c.num && 'num', c.soft && 'soft', c.bad?.(row) && 'bad'].filter(Boolean).join(' ') || undefined, title: whole.length > 12 ? whole.slice(0, 2000) : undefined }, c.cell ? c.cell(row, short) : short.slice(0, 400).replace(/[\t\r\n]/g, ' '));
   };
   const box = el('div', { class: 'rows', 'data-own': true, 'data-grid': name });
   box.style.height = `${Math.max(1, list.length) * ROW}px`;
