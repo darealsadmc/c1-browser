@@ -49,10 +49,12 @@ const isWithoutInput = ({ params }, { steps, runs: [{ asWritten, program }] }) =
 
 // A reader of data goes through its list from one end to the other as well.
 function askStraight(one, { hasOperands, isOneByOne, programs }) {
-  const { verdict: result, why } = one.tried;
+  const { verdict: result, why, isMissing } = one.tried;
   const straight = 'it read its list once from one end to the other';
   if (one.takesNothing)
     one.against.push(`${straight} and took nothing from outside, so it only unpacks what the list holds`);
+  // Something of what decodes a text is mostly missing, and what it gives without it is another text.
+  else if (isMissing) one.against.push(`${straight}, and ${why}`);
   else if (result === 'stopped' && !hasOperands)
     one.against.push(`${straight}, no instruction took an operand, and ${why}`);
   else if (result === 'stopped') one.doubts.push(straight);

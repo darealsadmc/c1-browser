@@ -109,6 +109,14 @@ async function dependsOnMore(made, lifted, run, runScript) {
   return (await runScript(`${lines.join('\n')}\n${inOneLine(`String(${again})`)}`)) !== 'true';
 }
 
+// The first entry of a list that the program reads and the recording does not hold, such as those of a literal `[1, 2]`
+// that the interpreter joined with something. Without them another result says nothing about the program.
+async function missingEntry(made, lifted, runScript) {
+  const { lines, call } = peeled(counted(made, lifted), lifted.globals, { isWatched: true });
+  const asked = `(() => { try { ${call}; } catch {} return unseen ?? ''; })()`;
+  return runScript(`${lines.join('\n')}\n${inOneLine(asked)}`);
+}
+
 /** JavaScript that gives a text as one line of plain letters, which is all that the test program can print. */
 const inOneLine = (text) =>
   `JSON.stringify(${text}).replace(/[^ -~]/g, (c) => '\\\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))`;
@@ -155,6 +163,14 @@ ${inOneLine(`(() => {
   if (text === 'ran same')
     return { verdict: 'same', why: 'run with the recorded input it gives the recorded result', detail: expected.text };
   const said = short(text.replace(/^\w+ /, ''));
+  const unseen = text.startsWith('stopped') ? null : await missingEntry(made, lifted, runScript);
+  if (unseen)
+    return {
+      verdict: 'stopped',
+      why: 'it reads an entry of a list that is not in the recording',
+      detail: `${unseen}, and then ${said}`,
+      isMissing: true,
+    };
   if (said.startsWith(TURNS))
     return { verdict: 'other', why: 'with the recorded input it does not come to an end', detail: said };
   if (said.startsWith(NEEDS) || (missing.length && !text.startsWith('stopped')))

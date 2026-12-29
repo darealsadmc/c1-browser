@@ -15,10 +15,24 @@ export function scriptOf(made, globals) {
   return { source: [...lines, call].join('\n'), unknown };
 }
 
+// A list that says which entry was asked for first although the recording does not hold it. `length` is what it had.
+const WATCHED = `let unseen = null;
+function watched(list, name, length) {
+  const look = (key) => {
+    if (typeof key !== 'string' || !/^\\d+$/.test(key) || key in list || key >= Math.min(length, list.length)) return;
+    unseen ??= name + '[' + key + ']';
+  };
+  return new Proxy(list, {
+    get(target, key) { look(key); return target[key]; },
+    has(target, key) { look(key); return key in target; },
+  });
+}`;
+
 // `made` is what decompile() gives. { lines, call, unknown, names, missing }: the script without the call that starts
 // it, and what it calls the objects of the recording, by their numbers. `missing`: functions of the script, such as the
 // handlers of the VM itself. Most programs only hold them or pass them on, so the script stops only if one is called.
-export function peeled(made, globals = new Map()) {
+// `isWatched`: the variable `unseen` of the script then says which entry of a list was missing.
+export function peeled(made, globals = new Map(), { isWatched = false } = {}) {
   const unknown = [];
   const lines = [];
   const missing = [];
@@ -48,8 +62,11 @@ export function peeled(made, globals = new Map()) {
     }
     const name = `o${names.size + 1}`;
     names.set(v.id, name);
-    lines.push(`const ${name} = ${v.what === 'Array' ? '[]' : '{}'};`);
     const isList = v.what === 'Array';
+    const empty = isList ? '[]' : '{}';
+    lines.push(
+      `const ${name} = ${isWatched && isList ? `watched([], ${literal(name)}, ${Number(v.about) || 0})` : empty};`,
+    );
     // Methods such as push are there without being written down.
     const isBuiltIn = (key, x) =>
       x instanceof Ref && x.what === 'native' && typeof (isList ? [] : {})[key] === 'function';
@@ -58,7 +75,8 @@ export function peeled(made, globals = new Map()) {
       .filter(([key, x]) => !(isList && key === 'length') && !isBuiltIn(key, x))
       // A read behind the end of a list found nothing. Written down as an entry it would make the list longer.
       .filter(([key, x]) => !(isList && x === undefined && Number(key) >= (Number(v.about) || 0)));
-    if (isList) lines.push(`${name}.length = ${Number(v.about) || 0};`);
+    const length = isList ? Number(v.about) || 0 : 0;
+    if (isList) lines.push(`${name}.length = ${length};`);
     const entries = own.map(([key, x]) => [/^\d+$/.test(key) ? key : literal(key), textOf(x, `${about}.${key}`)]);
     for (const [key, x] of entries) lines.push(`${name}[${key}] = ${x};`);
     return name;
@@ -68,6 +86,7 @@ export function peeled(made, globals = new Map()) {
     'function stopped(why) { throw Object.assign(new Error(why), { isStop: true }); }',
     'function unexplained(opcode, address) { stopped(`not explained: ${opcode} at ${address}`); }',
     ...(missing.length ? [`function missing(what) { return () => stopped(${literal(NEEDS)} + what); }`] : []),
+    ...(isWatched ? [WATCHED] : []),
     made.code,
   ];
   return { lines: [...before, ...lines], call: `vm(${args.join(', ')})`, unknown, names, missing };

@@ -6,6 +6,7 @@ import { decoys } from '../bench/decoys.js';
 import { no, yes } from '../bench/lookalikes.js';
 import { programs } from '../bench/programs.js';
 import { chooseVm, judge, readingOf } from '../src/candidates.js';
+import { decompile } from '../src/decompile.js';
 import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
 import { skip } from './hook.js';
@@ -153,3 +154,24 @@ for (const [name, source] of Object.entries(BACKWARDS)) {
     assert.equal(reading.state, 'checked', JSON.stringify(reading));
   });
 }
+
+test('a VM whose list began with entries nobody recorded is open, and not refused as wrong', { skip }, async () => {
+  const joined = (input) => `(function (x) {
+    const c = [1, 0, 3, 2, 2, 0, 0, 6, 3, 5, 3], r = [x], q = [1, 2];
+    let p = 0, d = 0;
+    while (true) switch (c[p++]) {
+      case 1: q.push(r[c[p++]], c[p++]); break;
+      case 2: d = c[p++]; r[c[p++]] += d; if (r[0] < 20) p = c[p]; else p++; break;
+      case 6: d = c[p++]; r[d] = q.join('-'); break;
+      case 5: return r[c[p++]];
+    }
+  })(${input})`;
+  const { reading, chosen } = await readingFrom(joined(13));
+  assert.equal(reading.state, 'open', JSON.stringify(reading));
+  assert.match(reading.why.join(), /reads an entry of a list that is not in the recording/);
+  assert.match(reading.detail, /^o\d+\[0\]/);
+  // The formulas are right: with the two entries it gives the same.
+  const { code } = decompile(chosen.lifted, chosen.explained);
+  const made = new Function('stopped', `return ${code}`)(assert.fail);
+  assert.equal(made([1, 2], 13), (0, eval)(joined(13)));
+});
