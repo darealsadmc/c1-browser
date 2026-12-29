@@ -24,6 +24,9 @@ all of them, and rules can be mended without a build.
 
 Every source is a `value`, when it went into the calculation, or a `choice`, when it only picked which element of a table was read.
 
+`new Date()` and `new` of a class of the browser are sources by that name. `new Uint8Array(4)`, `new Date(5)` or `new URL(text)` are not: they
+hold only what they were given.
+
 ## What a way out is
 
 Arguments of functions of the browser and of any built-in function without a rule, arguments of `new` for them, and properties set on objects
@@ -46,3 +49,8 @@ text gets all the sources of everything that went in. So an answer can be too co
   between threads are not followed yet.
 - **Untraced scripts.** What they put into an object counts as a constant of that object, or as `unknown` where it was passed on.
 - Memory: every value keeps its history, so this is for one script and not for a whole site.
+
+## Measured
+
+A VM made by js-virtualizer (`bench/others`) hashes 40 characters of the user agent, and the page sends the hash with the width of the screen.
+Recorded and replayed in the browser, the hash leads back to `Navigator.userAgent` alone and the width to `Screen.width`, in 7 seconds.
