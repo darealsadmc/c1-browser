@@ -21,7 +21,7 @@ import { lateCode, WINDOW } from './late-code.js';
 import { withLimit } from './limit.js';
 import { changerOf, movedBy } from './moved-handlers.js';
 import { giveOneName, nameOutputs } from './one-name.js';
-import { workOf } from './same-code.js';
+import { joinCopies, workOf } from './same-code.js';
 import { isCode, isFixed, mayBeText, OTHER, Ref, Shadow, stepsOf } from './shadow.js';
 import { States } from './vm-states.js';
 import { UnprovenNumbers } from './unproven-numbers.js';
@@ -580,6 +580,7 @@ function cut(records, dispatch, about, most) {
   const globals = new Map(); // Number of an object -> its name, if the script found it by that name
   const shadowEyes = {};
   const shadow = new Shadow(records, shadowEyes, like);
+  joinCopies(shadow.codes, dispatch.code);
   far.steps = () => shadow.steps;
   shadow.texts = texts;
   if (part) shadow.precise = true;
