@@ -1,5 +1,5 @@
 // The syntax tree of a script, and which variable each name in it stands for.
-import { parsers } from 'prettier/plugins/acorn';
+import { parsers } from './parser.js';
 
 const ASIDE = new Set(['loc', 'range', 'extra', 'comments', 'directives', 'parent']);
 const FUNCTION = /^(FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/;
