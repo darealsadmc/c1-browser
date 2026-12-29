@@ -83,7 +83,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] Pages survive recording | M2 | 2 | C++ | WASM compiled in the background ended the page, found on a Turnstile page that then hung for 48 seconds; such cases are now tests
 - [x] Crash notice | M2 | 2 | C++, JavaScript | When a page process dies, C1 says so with the last thing the site did and how the process ended. Before, a crash looked like a page that stopped by itself
 - [ ] Same page in plain Brave | M2 | 2 | JavaScript | One command opens a page in unmodified Brave and in C1 and says what differs, to answer "is it the site or is it us?"
-- [~] Build for daily use | M2 | 2 | C++ | Without Chromium's debug checks and with its speed tuning. The full build is running
+- [~] Build for daily use | M2 | 2 | C++ | Without Chromium's debug checks and with its speed tuning. Begun and stopped before it finished; waits until the planned features are done
 - [x] Why C1 feels slower than Brave | M2 | 1 | JavaScript | Measured: our unmodified developer build is as slow as C1, up to 30 times slower than the released Brave at building pages. The build type is the cause, not the recording, which only shows in message storms
 - [x] Test windows out of sight | M2 | 1 | JavaScript | Browsers opened by tests stay off the screen, and a browser opened for a person starts on the ordinary start page instead of about:blank
 - [ ] Cheaper messages and WASM calls | M5 | 3 | C++ | The two places where recording costs most
