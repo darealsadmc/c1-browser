@@ -89,6 +89,8 @@ export function evaluate(f, at) {
     case 'threw':
       return at.threw ?? UNKNOWN;
     case 'invoke':
+    case 'in':
+    case 'instanceof':
       return at.known?.get(JSON.stringify(f)) ?? UNKNOWN;
     case 'call': {
       const key = JSON.stringify(f);
@@ -122,6 +124,8 @@ const RANK = {
   '>': 9,
   '<=': 9,
   '>=': 9,
+  in: 9,
+  instanceof: 9,
   '==': 8,
   '!==': 8,
   '!=': 8,

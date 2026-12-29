@@ -10,6 +10,7 @@
 // ['given', what] came from outside  ['call', name, this, ...]  ['invoke', function, this, ...]
 // ['here', n], ['at', n] the same as pc and op, but counted from where a loop inside the handler is now
 // ['threw'] whether an error was caught, or [operator, ...].
+import { decodersOf } from './decoders.js';
 import { walk } from './formula.js';
 import { contentOf as contentsOf } from './same-code.js';
 import { isCode, OTHER, Ref, Shadow, stepsOf } from './shadow.js';
@@ -90,9 +91,21 @@ class Selections {
   }
 }
 
+// What is only a disguise for constants does not show in the formulas.
+function settle(shadow, records) {
+  const { calls, definitions, lists, answers } = decodersOf(records);
+  Object.assign(shadow, { calls, definitions, lists, answers });
+}
+
 // { site, kind, path, heads, count, opcodes } of a dispatcher, or null. `which`: 1 is the most used one. `others` are
 // the rest, the most used first.
-export function findDispatch(records, { most = 3e6, which = 1 } = {}) {
+export function findDispatch(records, { most = 3e6, which = 1, plain } = {}) {
+  if (plain === undefined) {
+    // First without what decodes texts, which looks like an interpreter and runs far more often.
+    const { numbers, lists } = decodersOf(records);
+    const found = numbers.size || lists.size ? findDispatch(records, { most, which, plain: false }) : null;
+    return found ?? findDispatch(records, { most, which, plain: true });
+  }
   const sites = new Map();
   const hits = new Map(); // Beginning of a loop -> the last time it was passed
   let time = 0;
@@ -118,9 +131,10 @@ export function findDispatch(records, { most = 3e6, which = 1 } = {}) {
     ...selections.eyes(),
     head: (f, offset) => {
       hits.set(`${f.code.number}:${offset}`, ++time);
-      shadow.cut();
+      shadow.cutRound();
     },
   });
+  if (!plain) settle(shadow, records);
   shadow.run(stepsOf(records), most);
   const found = [];
   for (const s of sites.values()) {
@@ -133,7 +147,7 @@ export function findDispatch(records, { most = 3e6, which = 1 } = {}) {
   }
   found.sort((a, b) => b.count - a.count || b.opcodes.size - a.opcodes.size);
   const chosen = found[which - 1];
-  return chosen ? { ...chosen, others: found.filter((s) => s !== chosen) } : null;
+  return chosen ? { ...chosen, plain, others: found.filter((s) => s !== chosen) } : null;
 }
 
 // Gives scopes and objects names that stay the same when an interpreter runs again with new ones: two that are first
@@ -251,6 +265,7 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions 
   const globals = new Map(); // Number of an object -> its name, if the script found it by that name
   const shadowEyes = {};
   const shadow = new Shadow(records, shadowEyes, like);
+  if (!dispatch.plain) settle(shadow, records);
 
   // ---- Formulas
   // -----------------------------------------------------------------------------------------------------------------
@@ -305,6 +320,12 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions 
         if (y[0] !== 'num' || !isNumber(y[1])) return ['+', x, y];
         if (x[0] === 'num' && isNumber(x[1])) return ['num', x[1] + y[1]];
         return x[0] === '+' && x[2][0] === 'num' ? ['+', x[1], ['num', x[2][1] + y[1]]] : ['+', x, y];
+      }
+      case 'in':
+      case 'instanceof': {
+        const f = [node.op, ...node.args.map(of)];
+        stretch.known.set(JSON.stringify(f), v);
+        return f;
       }
       default:
         return [node.op, ...node.args.map(of)];
@@ -502,7 +523,7 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions 
     const passes = name === 'apply' || name === 'call';
     const target = passes ? (isCode(receiver?.v) ? receiver : args[0]) : callee;
     if (target?.op !== 'cell' || target.v === handler) return false;
-    if (!isMemory(...target.args) && target.args[1].op === 'const') return false;
+    if (target.args[1].op === 'const') return false;
     leaving = target.v;
     return true;
   };

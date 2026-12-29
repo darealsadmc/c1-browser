@@ -210,6 +210,19 @@ A program calls its own functions in one of two ways.
 Limits: a number that a function object keeps from where it was made is not found. A list that a function finds empty is taken for a new one if it
 was never seen before the call. A function that never ran is not in the code.
 
+### A VM behind an obfuscator
+
+An obfuscated interpreter keeps its texts and names encoded and decodes one wherever it is used, so nearly all bytecodes of a trace belong to
+decoders (99% for js-virtualizer behind js-confuser). `src/decoders.js` looks through the trace first and finds:
+
+- **decoders**: functions that were only given plain values, always gave the same text for the same values, and changed nothing that other
+  code uses. A call with constants is a constant, and the bytecodes inside are skipped.
+- **lists of constants**: arrays that nothing was written into after the first read, and that are read at fixed positions by three functions
+  or more.
+- **questions with one answer**: `"name" in object`, where the object is found by its name and nobody writes into it.
+
+The lifter then sees the plain interpreter. Nothing in it knows the tool. Texts that a script joins from pieces are joined as well.
+
 ### Handlers made while running
 
 Some interpreters build a handler with `eval` or `new Function` when it is needed first. Putting a function into the list that the dispatcher
