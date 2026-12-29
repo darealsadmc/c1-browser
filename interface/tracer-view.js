@@ -2,6 +2,7 @@
 // the steps stands above all parts.
 import { colour, hideTip, showTip } from './charts.js';
 import { coloured } from './code-line.js';
+import { comparedText } from './compared-text.js';
 import { bytes, count, el, plural } from './format.js';
 import { barred, grid } from './grid.js';
 import { marked } from './known-names.js';
@@ -43,9 +44,6 @@ export function placeSaid({ part, n, opcode }) {
 }
 const COMMAND = 'c1 vm <session>:<script> --keep trace.c1rec';
 const CHECK = 'c1 vm <session>:<script>';
-const COMPARED =
-  'The program of the first run, started with the values it had in the recording, against what the VM returned there. ' +
-  'It runs in the V8 test program, not in this page';
 const LEAST = 0.04; // A smaller share would be a dot
 const AGAINST = { last: 'step before', here: 'same address', pin: 'pinned step' };
 const isIn = (address) => (typeof address === 'number' && !Number.isNaN(address) ? String(address) : '');
@@ -337,7 +335,7 @@ function candidates(app, reading, now) {
     ],
   }); // prettier-ignore
 }
-function readingText({ state, why, detail, assumed = [] }) {
+function readingText({ state, why, detail, compared, assumed = [] }) {
   const [title, about] = STATES[state];
   const part = (name, ...lines) => [el('h3', {}, name), ...lines.map((l) => el('p', {}, l))];
   return el(
@@ -346,7 +344,7 @@ function readingText({ state, why, detail, assumed = [] }) {
     ...part(title, about),
     ...(assumed.length ? part('Taken for granted', ...assumed) : []),
     ...(detail ? part('Recorded, and given by the program', ...detail) : []),
-    ...part('Compared', COMPARED),
+    ...part('Compared', comparedText(compared)),
     ...part('Command', el('code', {}, CHECK)),
     ...part('Signs', ...why),
   );
