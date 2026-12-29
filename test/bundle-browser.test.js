@@ -40,7 +40,7 @@ test('a bundle runs again in another store, and proves the program in it', optio
   const recording = String(await captureQuiet(here.store, `http://127.0.0.1:${server.address().port}/`, { headless: true })); // prettier-ignore
   server.closeAllConnections();
   server.close(); // Nothing can be asked again
-  const vm = async (x, name) => (await x.call('scripts', { recording: name })).scripts.find((s) => s.url?.endsWith('/vm.js')).script; // prettier-ignore
+  const vm = async (x, name) => (await x.call('scripts', { recording: name })).scripts.find((s) => s.url?.text.endsWith('/vm.js')).script; // prettier-ignore
   const { file, programs } = await here.call('bundle', { recording, script: await vm(here, recording) });
   assert.ok(programs[0].instructions > 20);
 
