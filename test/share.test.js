@@ -281,3 +281,29 @@ for (const size of [1000, 3000, 90_000])
     const { bytes } = shared(t, site.end());
     for (const other of others) assert.ok(!bytes.includes(other), other);
   });
+
+for (const token of ['zz41hhqtr88wpl20vxk', 'QKLAPOSFODNN7VXBMTLE'])
+  test(`the token ${token} in a stored sentence is taken out of code, and names of code stay`, (t) => {
+    const names = [
+      'Float32Array',
+      'WebGL2RenderingContext',
+      'XMLHttpRequest',
+      'getElementsByClassName',
+      'base64Encoded',
+    ];
+    const words = `cached by ${names.join(' ')} in Chrome/140.0.0.0`;
+    const others = Object.entries(spellings).map(([, spell]) => spell(token));
+    for (const stored of [
+      `${words}, token=${token}; ${words}`,
+      JSON.stringify({ log: [`user has ${token} now`, words] }),
+      b64(`${words} "${token}"`),
+    ]) {
+      const site = new Site(HOME);
+      const code = `function f(){}\nvar keys = ${JSON.stringify([...names.toReversed(), ...others])};`;
+      const at = site.script('https://cdn.example/a.js', code);
+      site.read(at(1), 'Storage', 'getItem', stored, { args: ['log'] });
+      const { bytes } = shared(t, site.end());
+      for (const [n, other] of others.entries()) assert.ok(!bytes.includes(other), Object.keys(spellings)[n]);
+      for (const name of names) assert.ok(bytes.includes(name), name);
+    }
+  });

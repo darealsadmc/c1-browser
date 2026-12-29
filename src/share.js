@@ -14,6 +14,7 @@ import { RecordingReader } from './recording.js';
 import { SecretSources } from './secret-sources.js';
 import { isOrdinary, SecretValues } from './secret-values.js';
 import { learnNamed } from './secrets.js';
+import { BROWSER, LANGUAGE } from './standard.js';
 import { leaves } from './unwrap.js';
 
 export const REMOVED = '<removed>';
@@ -323,6 +324,27 @@ function* spellingsOf(value) {
 }
 // Letters one by one: s e c r e t, "s","e","c" and 's' + 'e' + 'c'
 const ONE_BY_ONE = /[^](?=( ?[-,] ?| |(["'`]) ?[+,] ?\2)[^])(?:\1[^]){7,}/g;
+// A sentence, a line of a log or code can have a token in it. Whoever gives a recording away would rather lose a
+// word too many than a token, but names such as Float32Array have to stay, or no code is left to read.
+const APART = /[\s"'`<>(){}[\],;=&|:!?*]+/;
+const LEAST_TOKEN = 12;
+const WORDS = /[A-Z]?[a-z]+|[A-Z]+/g;
+const VERSION = /(?<![\d.])\d{1,4}(?:\.\d{1,4})+(?![\d.])/g;
+const isName = (name) => BROWSER.has(name) || LANGUAGE.has(name);
+function isToken(piece) {
+  if (piece.length < LEAST_TOKEN || piece.length > LONGEST || isOrdinary(piece)) return false;
+  if (piece.split('.').every(isName)) return false;
+  const rest = piece.replace(VERSION, '');
+  const digits = rest.replace(/\D/g, '').length;
+  const letters = rest.replace(/[^a-z]/gi, '').length;
+  if (!digits && !NOT_SPOKEN.test(rest)) return false;
+  // With so few digits a long word counts as one that is spoken, as in WebGL2RenderingContext.
+  const isSpoken = (word) => (word.length > 2 && isKnown(word)) || (digits < 3 && /[a-z]{3}$/.test(word));
+  const known = (rest.match(WORDS) ?? []).filter(isSpoken);
+  return digits > 4 || known.join('').length < letters * KNOWN;
+}
+const tokensIn = (text) => (APART.test(text) ? text.split(APART).filter(isToken) : []);
+
 class EverySpelling extends SecretValues {
   #opened = new Set(); // Pages read the same large value again and again.
   add(value) {
@@ -331,7 +353,10 @@ class EverySpelling extends SecretValues {
     this.#opened.add(value);
     // No secret is that long, but a long value can hold one.
     const isSecret = ({ length }) => length >= TELLING && length <= LONGEST;
-    for (const { text } of leaves(value, undefined, Infinity)) if (isSecret(text) && !isOrdinary(text)) this.#all(text);
+    for (const { text, opened } of leaves(value, undefined, Infinity)) {
+      if (isSecret(text) && !isOrdinary(text)) this.#all(text);
+      if (!opened) for (const token of tokensIn(text)) this.addNamed(token);
+    }
   }
   addNamed(value) {
     super.addNamed(value);
