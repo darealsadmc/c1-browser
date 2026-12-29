@@ -6,6 +6,7 @@ import { chooseDecoders } from './decoder-choice.js';
 import { keyOf } from './decoders.js';
 import { Existing } from './existing.js';
 import { arranging, machineryOf } from './machinery.js';
+import { bare, Origins, Places, sameNodes } from './origins.js';
 import { readable } from './readable.js';
 import { isListed, listOf, Rewrite } from './rewrite.js';
 import { isFunction, parse, scopesOf, walk } from './scopes.js';
@@ -29,7 +30,7 @@ class Round {
     Object.assign(this, { text, state });
     this.scope = scopesOf(parse(text));
     this.nodes = [...this.scope.parents.keys()];
-    this.change = new Rewrite(text, this.scope.parents);
+    this.change = new Rewrite(text, this.scope.parents, state.origins?.isOn);
     this.constants = new Constants(this.scope);
     // For the arguments of a decoder also through variables that never change.
     this.deep = new Constants(this.scope, (v) => this.valueOf(v));
@@ -187,7 +188,7 @@ function putParts(round) {
         if (isCalled && putCall(round, call, part)) used++;
       } else if (!isCalled || part.type === 'Identifier') {
         used++;
-        round.replace(at, 'parts', () => `(${change.of(part)})`);
+        round.replace(at, 'parts', () => `(${bare(change.of(part))})`); // It stands for the place that uses it
       }
     }
     if (used) state.spent.add(v.name);
@@ -518,7 +519,7 @@ function rounds(text, state, steps) {
     // One step after the other, but those that do not touch the same nodes share a round.
     steps.forEach((step) => step(round));
     if (!round.change.size) return now;
-    const next = round.change.of(round.scope.ast);
+    const next = state.origins.take(round.change.of(round.scope.ast));
     if (next === now) return now;
     now = next;
   }
@@ -543,10 +544,12 @@ function nameShort({ scope, change }) {
 // { code, counts, notes, decoders }. `tables`: from src/decoders.js, for a script that began at the same position.
 // `decode(program, calls)` runs the part of the script that decodes, for calls that never happened, and gives a list
 // of texts.
-export async function deobfuscate(source, { tables = [], decode } = {}) {
+/** `places`: also say where each part of the readable code comes from, as `places` of src/origins.js. */
+export async function deobfuscate(source, { tables = [], decode, places = false } = {}) {
   const state = { decoders: new Map(), wanted: new Map(), spent: new Set(), unsure: new Set(), counts: {}, notes: [] };
   const { text, layers, whereIs } = unpack(source);
   if (layers) state.counts.unpacked = layers;
+  state.origins = new Origins(text, places);
   const first = new Round(text, state);
   const isOpen = first.scope.isOpen;
   if (isOpen) state.notes.push('eval or with can see the variables, so none was moved, renamed or removed');
@@ -555,8 +558,11 @@ export async function deobfuscate(source, { tables = [], decode } = {}) {
   state.notes.push(...chosen.notes);
   for (const [v, decoder] of chosen.decoders) state.decoders.set(renamed.get(v) ?? v.name, decoder);
   const steps = isOpen ? CAREFUL : STEPS;
-  const named = first.change.of(first.scope.ast);
-  const machinery = (code) => machineryOf(new Round(code, state).scope, code, new Set(state.decoders.keys()));
+  const named = state.origins.take(first.change.of(first.scope.ast));
+  const machinery = (code) => {
+    const { scope, change } = new Round(code, state);
+    return machineryOf(scope, code, new Set(state.decoders.keys()), (start, end) => change.piece(start, end));
+  };
   const apart = state.decoders.size ? machinery(named) : null;
   if (apart?.reads.length)
     state.notes.push(`the decoders also read ${apart.reads.join(', ')}: in another run the texts could be others`);
@@ -566,7 +572,7 @@ export async function deobfuscate(source, { tables = [], decode } = {}) {
     if (state.wanted.size && decode && (await decodeRest(apart, state, decode))) now = rounds(now, state, steps);
     const { rest, removed } = machinery(now);
     if (removed) {
-      now = rounds(rest, state, steps);
+      now = rounds(state.origins.take(rest), state, steps);
       state.counts.removed = (state.counts.removed ?? 0) + removed;
     }
   }
@@ -582,24 +588,33 @@ export async function deobfuscate(source, { tables = [], decode } = {}) {
   if (!isOpen) {
     const last = new Round(now, state);
     nameShort(last);
-    now = last.change.of(last.scope.ast);
+    now = state.origins.take(last.change.of(last.scope.ast));
   }
   const { code } = await readable(now);
-  return { code, counts: state.counts, notes: state.notes, decoders: [...state.decoders.keys()] };
+  const nodes = state.origins.isOn ? sameNodes(now, code) : null;
+  const made = nodes && new Places({ original: text, readable: code, nodes, pieces: state.origins.pieces });
+  return {
+    ...(places && { places: made }),
+    code,
+    counts: state.counts,
+    notes: state.notes,
+    decoders: [...state.decoders.keys()],
+  };
 }
 
 // Functions that nothing in the script uses go to the end, with all that only they use. Another script could still
 // call them, so they are not removed.
 function unusedLast(text, state) {
-  const { scope } = new Round(text, state);
+  const { scope, change } = new Round(text, state);
   const lonely = scope.variables.filter(
     (v) => v.scope === scope.program && v.kind === 'function' && v.refs.every((id) => v.at.start <= id.start && id.end <= v.at.end), // prettier-ignore
   );
   if (!lonely.length) return text;
-  const { rest, taken } = machineryOf(scope, text, new Set(lonely.map((v) => v.name)));
-  if (!taken || !rest.replace(/[\s;]/g, '')) return text;
+  const names = new Set(lonely.map((v) => v.name));
+  const { rest, taken } = machineryOf(scope, text, names, (start, end) => change.piece(start, end));
+  if (!taken || !bare(rest).replace(/[\s;]/g, '')) return text;
   state.notes.push(`${lonely.length} functions are not used by this script and stand at its end`);
-  return `${rest}\n\n// Nothing in this script uses what follows.\n${taken}`;
+  return state.origins.take(`${rest}\n\n// Nothing in this script uses what follows.\n${taken}`);
 }
 
 // Whether decoders that use `arguments` give the same when the last arguments are missing as when they are undefined.

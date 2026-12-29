@@ -27,12 +27,14 @@ apis
 apis_left_out
 argument
 arguments
+asked
 askers
 assumed
 at
 at_least
 attributes
 b
+became
 because
 before
 behind_this
@@ -77,6 +79,7 @@ code
 color
 column
 columns
+comes_from
 comments
 compared
 complete
@@ -191,6 +194,7 @@ into
 invisible_characters
 is
 is_a_vm_itself
+is_exact
 is_it_a_vm
 items
 kept
@@ -225,6 +229,7 @@ looks_like
 machine
 made_by
 made_of
+map
 marks
 matters
 maybe_made_of
@@ -384,6 +389,7 @@ sizes
 smallest
 stack
 stacks
+stands_at
 start
 started
 state

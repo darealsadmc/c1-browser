@@ -502,6 +502,22 @@ can see them) `void 0`, `0 / 0` and `1 / 0` stay as they are. A `var` outside of
 `name` or `navigator`, is not looked through, because a browser keeps its own value. `test/deobfuscate-names.test.js` runs sixteen ways to
 shadow a name before and after. Still assumed: that nobody changed the methods of texts and lists, such as `String.prototype.split`.
 
+**Beside the original.** `--places` says for each line of the readable code where in the original it comes from, and `--place LINE:COLUMN` where a
+place of the original went, such as that of a recorded call. Nothing is compared or guessed: while the text is rewritten, every piece that is
+taken over carries its old place through all rounds (`src/origins.js`), also through flattened code, moved functions and copies.
+
+| Answer | Meaning |
+|---|---|
+| `3:12` | the first part taken over on this line stood there |
+| `3:12~` | C1 wrote the line, for what stood there |
+| `-` | nothing of its own, such as `}` |
+| `is_exact: true` | exactly this place. `false`: what is left of the statement around it; without `stands_at` nothing is left |
+
+A value that was put in stands for the place that used it, not for the list it came from. `--out FILE --map FILE` writes the same as a source map,
+which DevTools and editors read. `src/synced-source.js` is the data for a view of both sides: `lines()`, `toReadable(place)` and
+`toOriginal(place)`. Places count from 1 inside of the script; an inline script of a page begins further down in its file. Of a script that was
+packed into a text, the original is the text that was taken out. A script that has the characters U+E8A0 to U+E8A3 itself cannot be followed.
+
 ## Two versions of a script
 
 `c1 compare_code <old> <new> [--show changes|all|code] [--out FILE]`, and the verb `compare_code` for agents. Each side is

@@ -79,7 +79,7 @@ const HELP = `c1 - web reverse-engineering harness
                            two versions of a script: which functions changed, and the new one with the old names
   vm <session>:<script>|<script.js> --keep FILE
                            the recording of that run with every step, for the VM view of the C1 page
-  deobfuscate <session>:<script>|<script.js> [--out FILE] [--after N] [--limit N]
+  deobfuscate <session>:<script>|<script.js> [--out FILE [--map FILE]] [--places] [--place LINE:COLUMN] [--after N] [--limit N]
                            the script made readable: texts decoded, constants and conditions worked out, shuffled blocks
                            in order again. It runs once, offline, to learn which functions decode
   wasm <session>:<script>|<module.wasm> [summary|functions|code|graph|calls|compare|check|run] [function] [--out FILE] [--against <module>] [--after N] [--limit N]
@@ -232,10 +232,12 @@ try {
   if (verb === 'deobfuscate') {
     const limit = o.out ? 100000 : numbered(o.limit);
     if (o.out) {
-      const { code, ...about } = await asked('deobfuscate', { script: rest[0], limit });
-      fs.writeFileSync(o.out, code.text);
+      const { code, map, ...about } = await asked('deobfuscate', { script: rest[0], limit, place: o.place, map: !!o.map });
+      const [file, source] = [path.basename(o.out), path.basename(rest[0])];
+      fs.writeFileSync(o.out, o.map ? `${code.text}\n//# sourceMappingURL=${encodeURI(path.basename(o.map))}\n` : code.text);
+      if (o.map) fs.writeFileSync(o.map, JSON.stringify({ ...JSON.parse(map.text), file, sources: [source] }));
       told(about);
-    } else await say('deobfuscate', { script: rest[0], after: numbered(o.after), limit });
+    } else await say('deobfuscate', { script: rest[0], after: numbered(o.after), limit, place: o.place, places: o.places });
   }
   if (verb === 'wasm') {
     const [after, steps, pages, seconds] = ['after', 'steps', 'pages', 'seconds'].map((k) => numbered(o[k]));

@@ -1,5 +1,6 @@
 // Writes the blocks that src/unflatten.js found as JavaScript. A block is { id, body: [text], end }, see
 // src/structure.js. Conditions are ['js', text, whether it only gives a value].
+import { bare } from './origins.js';
 import { structure } from './structure.js';
 
 export const EXIT = 'exit'; // The block behind the loop
@@ -25,7 +26,7 @@ function merged(all, entry) {
     };
     const next = new Map();
     for (const [id, { body, end }] of all) {
-      const text = JSON.stringify([classOf.get(id), body, wayOf(end)]);
+      const text = bare(JSON.stringify([classOf.get(id), body, wayOf(end)]));
       if (!numbers.has(text)) numbers.set(text, numbers.size);
       next.set(id, numbers.get(text));
     }

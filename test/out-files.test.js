@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import { SourceMap } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
 import { desk } from './desk.js';
@@ -20,6 +21,13 @@ test('deobfuscate, compare_code and wasm write a file and tell the rest', (t) =>
   assert.equal(cleaned.result.total, 4);
   assert.equal(cleaned.result.code, undefined);
   assert.equal(fs.readFileSync(out, 'utf8'), 'function run(a) {\n  return a + 16;\n}\nrun(1);');
+
+  const plain = command(dir, 'deobfuscate', first, '--out', out, '--map', `${out}.map`, '--plain');
+  assert.equal(plain.map, undefined);
+  assert.match(fs.readFileSync(out, 'utf8'), /\n\/\/# sourceMappingURL=out\.js\.map\n$/);
+  const map = JSON.parse(fs.readFileSync(`${out}.map`, 'utf8'));
+  assert.deepEqual([map.file, map.sources], ['out.js', ['a.js']]);
+  assert.equal(new SourceMap(map).findEntry(3, 0).originalLine, 1);
 
   const compared = command(dir, 'compare_code', first, second, '--out', out);
   assert.equal(compared.result.renamed, 2);

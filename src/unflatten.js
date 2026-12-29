@@ -11,7 +11,7 @@ import { isPlain, written } from './constants.js';
 import { choiceOf, decisionOf, replaced } from './flat-choice.js';
 import { EVERY_LOOP, FlatStart, statement, Unclear, unclear } from './flat-start.js';
 import { EXIT, textOfBlocks } from './flat-text.js';
-import { Rewrite } from './rewrite.js';
+import { bare } from './origins.js';
 import { below, isFunction, walk } from './scopes.js';
 import { Unknown } from './small-run.js';
 
@@ -510,8 +510,7 @@ class Machine {
   // ---- The text of what stays
 
   #written(node, held, isStatement = false) {
-    const { scope } = this;
-    const change = new Rewrite(this.round.change.text, scope.parents);
+    const change = this.round.change.fresh();
     const visit = (x) => {
       if (isFunction(x)) return;
       if (![...walk(x)].some((y) => this.#isState(y))) {
@@ -531,12 +530,12 @@ class Machine {
     this.#withoutLet(node, change);
     // `function () {}` or `{}` cannot begin a statement.
     const text = change.of(node);
-    return isStatement && /^(function|class|let|async|\{)/.test(text) ? `(${text})` : text;
+    return isStatement && /^(function|class|let|async|\{)/.test(bare(text)) ? `(${text})` : text;
   }
-  // An expression that also sets the state somewhere inside, such as `f(a, (s = 3, b))`: the state changes in `held`, and
-  // the text is that of the rest. Only what certainly runs is carried out, in the order in which it runs.
+  // An expression that also sets the state somewhere inside, such as `f(a, (s = 3, b))`: the state changes in `held`,
+  // and the text is that of the rest. Only what certainly runs is carried out, in the order in which it runs.
   #carriedOut(node, held) {
-    const change = new Rewrite(this.round.change.text, this.scope.parents);
+    const change = this.round.change.fresh();
     const visit = (x) => {
       if (!this.#touches(x)) {
         const text = this.#written(x, held);

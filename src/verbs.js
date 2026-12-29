@@ -262,7 +262,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
     ...codeVerbs(store, { str, int, open, hidden, byModel: typed }),
     ...extractVerbs({ str, int, open, traces }),
     ...proofVerbs({ str, int, flag }),
-    ...deobfuscateVerbs(store, { str, int, hidden, alone, resolve: sessions.resolve }),
+    ...deobfuscateVerbs(store, { str, int, flag, hidden, alone, resolve: sessions.resolve }),
     ...versionVerbs(store, { str, int, hidden, resolve: sessions.resolve }),
     ...wasmVerbs(store, { str, int, resolve: sessions.resolve }),
   };
