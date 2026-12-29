@@ -1,5 +1,5 @@
 // The panel below the filter field: one line for each part of the filter. What the rows are is in filter-rows.js.
-import { ANY, comparisons, KeptFilters, merged, queryOf } from './filter-rows.js';
+import { ANY, comparisons, KeptFilters, merged, queryOf, wordOf } from './filter-rows.js';
 import { NAMES } from './filter.js';
 import { el } from './format.js';
 
@@ -7,6 +7,7 @@ const WORDS = {
   has: ['contains', 'does not contain'],
   is: ['is', 'is not'],
   matches: ['matches', 'does not match'],
+  inside: ['has the field', 'does not have the field'],
   '=': ['=', '≠'],
   '>': ['>', 'not >'],
   '>=': ['≥', 'not ≥'],
@@ -65,8 +66,10 @@ export class FilterPanel {
     };
     const fields = [ANY, ...NAMES].map((name) => option(name, name || 'anywhere', name === row.field));
     // The line stays as it is while somebody types in it.
-    const oninput = ({ target: { value } }) => {
+    const isUnusable = (r) => (r.value.trim() && !wordOf(r) ? 'true' : 'false');
+    const oninput = ({ target: { value }, target }) => {
       this.#rows = this.#rows.with(n, { ...this.#rows[n], value });
+      target.setAttribute('aria-invalid', isUnusable(this.#rows[n]));
       this.#change(queryOf(this.#rows));
     };
     return el(
@@ -75,7 +78,7 @@ export class FilterPanel {
       el('input', { type: 'checkbox', checked: row.isOn, 'aria-label': 'On', title: 'On or off', onchange: (e) => this.#put(n, { isOn: e.target.checked }) }), // prettier-ignore
       el('select', { class: 'field', 'aria-label': 'Field', onchange: onfield }, ...fields),
       this.#comparison(row, n),
-      el('input', { class: 'value', type: 'text', value: row.value, 'aria-label': 'Value', spellcheck: 'false', autocomplete: 'off', oninput }), // prettier-ignore
+      el('input', { class: 'value', type: 'text', value: row.value, 'aria-label': 'Value', 'aria-invalid': isUnusable(row), placeholder: row.how === 'inside' ? 'sent:$.event.type=move' : undefined, spellcheck: 'false', autocomplete: 'off', oninput }), // prettier-ignore
       button('×', () => this.#set(this.#rows.toSpliced(n, 1)), { title: 'Remove', 'aria-label': 'Remove' }),
     );
   }

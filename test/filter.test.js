@@ -26,7 +26,7 @@ test('a filter takes words, fields, numbers, patterns and exclusions', () => {
     // What cannot be understood leaves everything as it is.
     'status:abc': [1, 2, 3, 4], '/[/': [1, 2, 3, 4], '/[/ kind:store': [4],
   })) assert.deepEqual(ids(query), expected, query);
-  assert.equal(only('cat', 'WebGL and GPU'), 'cat:"WebGL and GPU"');
+  assert.equal(only('cat', 'WebGL and GPU'), 'cat:"=WebGL and GPU"');
 });
 
 test('a filter says which of its words it does not understand', () => {
