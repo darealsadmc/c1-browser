@@ -123,6 +123,28 @@ const QUESTIONS = {
 };
 const is = (op, a, v) => ({ op, args: [a, constant(v)], v: a.v === v || (op === '==' && a.v === undefined) });
 
+// What the name of a bytecode says, worked out once: a trace runs the same few bytecodes millions of times.
+const DOES = Symbol('what a bytecode does'); // A symbol, because src/same-code.js compares instructions as JSON
+const doings = new Map();
+function doingOf(name) {
+  if (doings.has(name)) return doings.get(name);
+  const smi = name.endsWith('Smi') && name.slice(0, -3) in TWO;
+  const doing = {
+    star: /^Star\d+$/.test(name) ? `r${name.slice(4)}` : null,
+    two: TWO[smi ? name.slice(0, -3) : name] ?? null,
+    smi,
+    asks: name.startsWith('JumpIf') ? (QUESTIONS[name.slice(6).replace(/Constant$/, '')] ?? null) : null,
+    isJumpIf: name.startsWith('JumpIf'),
+    moves: /^(Jump|Switch)/.test(name),
+    ends: /^(Return|SuspendGenerator|Throw|ReThrow)$/.test(name),
+    hasContext: /ContextSlot/.test(name),
+    loadsContext: /^Lda.*ContextSlot/.test(name),
+    storesContext: /^Sta.*ContextSlot/.test(name),
+    isCurrent: /Current/.test(name),
+  };
+  doings.set(name, doing);
+  return doing;
+}
 export function codesOf(records) {
   const codes = new Map();
   for (const { kind, fields: f } of records) {
@@ -131,7 +153,7 @@ export function codesOf(records) {
     const at = new Map(
       code.map(([offset, name, ...operands], n) => [
         offset,
-        { offset, name, operands, next: code[n + 1]?.[0] ?? length },
+        { offset, name, operands, next: code[n + 1]?.[0] ?? length, [DOES]: doingOf(name) },
       ]),
     );
     codes.set(f.object, {
@@ -189,6 +211,10 @@ export class Shadow {
   #epoch = 0;
   #epochs = 0;
   #newest = 0; // The highest number an object had so far
+  // V8 says that a function has ended when it sees another one that is not deeper on the machine's stack. A built-in
+  // that calls back from deeper inside, such as JSON.stringify, makes it look as if one callback ran the next. These
+  // are the ones above the function on top that were ended here already, and that V8 still counts.
+  #ghosts = 0;
   #serial = 0;
   #keep = null;
   #rounds = false;
@@ -247,6 +273,7 @@ export class Shadow {
       if (head % 4 !== 3) gone = 0;
       if (skipped) {
         if (rest) this.#leave(rest);
+        this.#endFinished();
         this.#skip(in_, skipped);
         gone = skipped.gone;
       } else if (head % 4 === 3) {
@@ -256,6 +283,7 @@ export class Shadow {
         const { text, code } = this.#enter(in_, rest);
         if (text === undefined) continue;
         const frame = this.#frames.pop();
+        this.#ghosts = frame.ghosts;
         const range = { from: this.position, text, ...this.#glance(in_, code) };
         this.#skip(in_, { ...range, steps: 0 });
         gone = range.gone;
@@ -269,7 +297,8 @@ export class Shadow {
     return this;
   }
 
-  // Passes a function without following what it calculates, for one whose result is known. Gives where it ended.
+  // Passes a function without following what it calculates, for one whose result is known. Gives where it ended, how
+  // many functions V8 says have ended there, and whether it is a ghost from then on.
   #glance(in_, code) {
     const running = [{ code, next: 0 }];
     const before = this.steps;
@@ -286,6 +315,9 @@ export class Shadow {
       }
       if (kind === 1 || kind === 2) {
         if (rest >= running.length) return { to, gone: running.length, steps: this.steps - before };
+        const [{ last }] = running;
+        if (kind === 1 && running.length - rest === 1 && last?.[DOES].ends)
+          return { to, gone: rest, isGhost: true, steps: this.steps - before };
         running.length -= rest;
         if (kind === 2) continue;
         running.push({ code: this.#codes.get(in_.varint()), next: 0 });
@@ -297,11 +329,13 @@ export class Shadow {
       if (rest % 2) this.#value(in_);
       const i = f.code.at.get(f.next + moved);
       f.next = i.next;
+      f.last = i;
       this.steps++;
-      if (/ContextSlot/.test(i.name)) in_.varint();
+      if (i[DOES].hasContext) in_.varint();
     }
   }
-  #skip(in_, { to, text, steps }) {
+  #skip(in_, { to, text, steps, isGhost }) {
+    if (isGhost) this.#ghosts++;
     let n = this.definitions.findIndex((at) => at > this.position);
     for (; n >= 0 && this.definitions[n] < to; n++) {
       in_.goTo(this.definitions[n]);
@@ -365,6 +399,7 @@ export class Shadow {
 
   #enter(in_, ended) {
     if (ended) this.#leave(ended);
+    this.#endFinished();
     const code = this.#codes.get(in_.varint());
     if (!code) throw new Error('A function without its bytecodes: the trace cannot be read');
     const values = Array.from({ length: in_.varint() }, () => this.#value(in_));
@@ -382,7 +417,9 @@ export class Shadow {
       given: this.#allGiven(values, passed),
       newest: this.#newest,
       since: caller?.since ?? 0,
+      ghosts: this.#ghosts,
     };
+    this.#ghosts = 0;
     if (caller) caller.entered = true;
     this.#frames.push(frame);
     this.#eyes.enter?.(frame, caller, passed);
@@ -433,14 +470,29 @@ export class Shadow {
     if (name === 'call' && is(call.receiver)) return call.args;
     return [];
   }
+  // Another function begins. One that has run its last bytecode did not call it.
+  #endFinished() {
+    const top = this.#frames.at(-1);
+    if (!top?.last?.[DOES].ends) return;
+    top.isGhost = true;
+    const above = this.#ghosts;
+    this.#leave(above + 1);
+    this.#ghosts = top.ghosts + 1 + above;
+  }
   #leave(count) {
     let gone;
     for (let n = 0; n < count && this.#frames.length; n++) {
+      if (this.#ghosts) {
+        this.#ghosts--;
+        continue;
+      }
       gone = this.#frames.pop();
+      this.#ghosts = gone.ghosts;
       // It ended in the middle of a call: that call threw.
       if (gone.failed && gone.last?.name !== 'Return' && !gone.entered) gone.failed();
       this.#eyes.leave?.(gone, this.#frames.at(-1));
     }
+    if (!gone) return;
     const top = this.#frames.at(-1);
     // What a generator gives when it stops is what the call gives.
     const gave = /^(Return|SuspendGenerator)$/.test(gone?.last?.name);
@@ -460,7 +512,7 @@ export class Shadow {
     f.next = i.next;
     this.#eyes.at?.(this.steps, f, i);
     if (f.code.heads.has(offset)) this.#eyes.head?.(f, offset);
-    this.#execute(f, i, /ContextSlot/.test(i.name) ? in_.varint() : 0);
+    this.#execute(f, i, i[DOES].hasContext ? in_.varint() : 0);
   }
   // What the last bytecode of this function gave is known now.
   #finish(f, hasValue, v, offset) {
@@ -488,16 +540,17 @@ export class Shadow {
     f.entered = false;
     // V8 ran a short store itself, right after the bytecode before it.
     const between = this.#between(f, offset);
-    if (between) this.#put(f, `r${between.name.slice(4)}`, f.acc);
+    if (between) this.#put(f, between, f.acc);
   }
+  // Gives the register that it stored into.
   #between(f, offset) {
+    if (offset === f.next || f.last?.[DOES].moves) return null;
     const i = f.code.at.get(f.next);
-    const ran = i && offset !== f.next && i.next === offset && /^Star\d+$/.test(i.name);
-    return ran && !/^Jump|^Switch/.test(f.last?.name) ? i : null;
+    return i && i.next === offset ? i[DOES].star : null;
   }
   // The function goes on somewhere else, and no jump took it there.
   #isCaught(f, offset) {
-    return offset !== f.next && !/^Jump|^Switch/.test(f.last.name) && !this.#between(f, offset);
+    return offset !== f.next && !f.last[DOES].moves && !this.#between(f, offset);
   }
 
   #put(f, name, node) {
@@ -580,34 +633,35 @@ export class Shadow {
   }
 
   #execute(f, i, context) {
-    const { name, operands: o } = i;
-    const acc = f.acc;
+    const { name, operands: o, [DOES]: does } = i;
+    const { acc } = f;
+    if (does.star) {
+      this.#put(f, does.star, acc);
+      return;
+    }
+    if (does.two) {
+      f.acc = does.smi ? this.#two(does.two, acc, constant(o[0])) : this.#two(does.two, this.#get(f, o[0]), acc);
+      return;
+    }
+    if (does.isJumpIf) {
+      const asked = does.asks?.(acc);
+      if (asked) this.#eyes.branch?.(asked, !falsy(asked.v), f, i);
+      return;
+    }
+    if (does.loadsContext && context) {
+      const [object, key] = [constant(this.#context(context)), constant(does.isCurrent ? o[0] : o[1])];
+      f.pending = (v) => this.#load(object, key, v);
+      return;
+    }
+    if (does.storesContext && context) {
+      this.#store(constant(this.#context(context)), constant(does.isCurrent ? o[0] : o[1]), acc);
+      return;
+    }
     const pool = (n) => constant(f.code.constants[o[n]]);
     // V8 tells what comes out; the node says how. A calculation that comes out differently here is not understood.
     const wait = (make) => {
       f.pending = make;
     };
-    const slot = () => ({
-      object: constant(this.#context(context)),
-      key: constant(/Current/.test(name) ? o[0] : o[1]),
-    });
-    if (/^Star\d+$/.test(name)) {
-      this.#put(f, `r${name.slice(4)}`, acc);
-      return;
-    }
-    if (name in TWO || (name.endsWith('Smi') && name.slice(0, -3) in TWO)) {
-      const smi = name.endsWith('Smi');
-      const op = TWO[smi ? name.slice(0, -3) : name];
-      const node = smi ? this.#two(op, acc, constant(o[0])) : this.#two(op, this.#get(f, o[0]), acc);
-      f.acc = node;
-      return;
-    }
-    if (name.startsWith('JumpIf')) {
-      const what = name.slice(6).replace(/Constant$/, '');
-      const asked = QUESTIONS[what]?.(acc);
-      if (asked) this.#eyes.branch?.(asked, !falsy(asked.v), f, i);
-      return;
-    }
     switch (name) {
       case 'Ldar':
         f.acc = this.#get(f, o[0]);
@@ -758,16 +812,6 @@ export class Shadow {
         return;
       }
       default:
-    }
-    if (/^LdaImmutable.*ContextSlot|^Lda.*ContextSlot/.test(name) && context) {
-      const { object, key } = slot();
-      wait((v) => this.#load(object, key, v));
-      return;
-    }
-    if (/^Sta.*ContextSlot/.test(name) && context) {
-      const { object, key } = slot();
-      this.#store(object, key, acc);
-      return;
     }
     if (name === 'Construct' || name === 'ConstructWithSpread') {
       const args = row(o[1], o[2]).map((r) => this.#get(f, r));
