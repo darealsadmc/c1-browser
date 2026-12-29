@@ -74,6 +74,15 @@ const RULES = {
     if (place.view !== 'Bytes') assert.notDeepEqual(await o.still(o.effect), before);
   },
 
+  async 'no value that is missing is written as "undefined", before a press and after it'(o) {
+    const isOdd = () => o.c1('document.body.innerText.match(/.*(\\bundefined\\b|\\bNaN\\b|\\[object ).*/g) ?? []');
+    assert.deepEqual(await isOdd(), []);
+    await o.mouse.press((await o.still(o.rows))[2].at);
+    await wait(300);
+    await o.still(o.effect);
+    assert.deepEqual(await isOdd(), []);
+  },
+
   async 'Shift and a click mark from the row clicked last'(o, place) {
     if (place.leads) return;
     const one = (await o.still(o.rows))[1];
