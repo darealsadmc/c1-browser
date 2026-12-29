@@ -287,17 +287,17 @@ export const QUICK = [
   'virtualizer/gcd',
   'virtualizer/fnv',
   'virtualizer+confuser/fnv',
+  'guard-plain/gcd',
+  'eval/fnv1a',
+  'blind/checksum',
 ];
 
 /** A quick case of each kind that nothing is known about yet. What must not happen there is a wrong answer. */
 export const UNSOLVED = [
   'confuser-vm-middle/gcd',
-  'guard-plain/gcd',
   'krak-plain/gcd',
-  'eval/fnv1a',
   'boxed/fnv1a',
   'chosen/function',
-  'blind/checksum',
   'blind-two/checksum',
 ];
 
