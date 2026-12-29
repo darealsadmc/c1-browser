@@ -48,9 +48,11 @@ const wasSentAs = ({ at, name: own }, name) =>
 function pick(fields, name) {
   const exact = fields.filter((f) => (f.at === name || wasSentAs(f, name)) && !f.opened);
   if (exact.length) return exact.map((f) => f.text).join(', ');
-  const inside = fields.filter((f) => isInside(f.at, name));
-  if (!inside.length) return fields.find((f) => f.at === name)?.text;
+  const all = [...fields, ...(fields.empty ?? [])];
+  const inside = all.filter((f) => isInside(f.at, name));
+  if (!inside.length) return all.find((f) => f.at === name)?.text;
   const members = inside.map((f) => [f.at.slice(name.length).replace(/^[.\s]+/, ''), f.text]);
+  if (members.every(([key]) => /^\d+$/.test(key))) members.sort(([x], [y]) => x - y); // Empty ones came last
   if (members.every(([key], n) => key === String(n))) return `[${members.map(([, text]) => text).join(', ')}]`;
   return `{${members.map(([key, text]) => `${key}: ${text}`).join(', ')}}`;
 }

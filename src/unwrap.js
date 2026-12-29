@@ -231,6 +231,7 @@ export function stateOf(text, bytes) {
 // opened. `name` is the name that was sent, where several values share one and `at` counts them. `sealed` marks what
 // could not be opened, `found` is what judged() says of a text, and `numbers` a list that can be bytes or just numbers. Compressed
 // texts stay closed; leavesLater() opens them too.
+// On the list: `empty`, the lists and objects with nothing in them, as { at, text }.
 // `most` is for whoever must not miss one, however many a page puts before it. `names`: a list that gets the names of
 // all fields as { at, text }, for whoever looks for values there too, as in {"Arial": 1}.
 export function leaves(value, packed, most = MOST, names = undefined) {
@@ -248,6 +249,7 @@ export function leaves(value, packed, most = MOST, names = undefined) {
       else if (bytes?.length >= SEALED)
         out.push({ at, text: String(bytes), numbers: true, found: judged(String(bytes)) });
       const isList = Array.isArray(v);
+      if (!Object.keys(v).length) (out.empty ??= []).push({ at, text: isList ? '[]' : '{}' });
       for (const [own, inner] of Object.entries(v)) {
         const [way, sent] = [below(at, own), v[SENT]?.get(own)];
         if (!isList && names?.length < most) names.push({ at: way, text: sent ?? own });

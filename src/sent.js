@@ -56,11 +56,13 @@ const named = (pieces, lists) =>
 export async function fieldsOf(session, item) {
   const pieces = await piecesOf(session, item);
   const lists = await opened(pieces);
-  const names = named(
-    pieces,
-    lists.map((list) => list.names),
+  const [names, empty] = ['names', 'empty'].map((what) =>
+    named(
+      pieces,
+      lists.map((list) => list[what] ?? []),
+    ),
   );
-  return Object.assign(named(pieces, lists), { names }, lists.some((list) => list.isCut) && { isCut: true });
+  return Object.assign(named(pieces, lists), { names, empty }, lists.some((list) => list.isCut) && { isCut: true });
 }
 
 /** The same for the headers a page gave a request, and for its cookies: "header x-id", "cookie sid (base64).ua". */
