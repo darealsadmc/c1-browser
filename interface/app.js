@@ -749,6 +749,7 @@ function show(...nodes) {
 const message = (title, text, ...more) => el('div', { class: 'empty', 'data-key': 'empty' }, el('h2', {}, title), el('p', {}, text), ...more);
 
 let carded = ''; // The view and step at the last drawing
+let inSight = ''; // With the width
 function draw() {
   clearTimeout(due);
   due = 0;
@@ -766,6 +767,10 @@ function draw() {
   const place = `${app.state.tab} ${tracer.now?.part} ${tracer.now?.n}`;
   if (place !== carded) provenance.hide();
   carded = place;
+  // A row of choices scrolls when it is too long, and the one that counts is always in sight.
+  const choice = `${place} ${app.room}`;
+  if (choice !== inSight) for (const b of document.querySelectorAll('.chips [aria-pressed="true"]')) b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  inSight = choice;
   findChosen();
   cost = performance.now() - began;
   followAgent();

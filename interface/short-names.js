@@ -1,10 +1,23 @@
-// Names in a column that is too narrow for them. They are cut in the middle, because both ends tell what a thing is, and
-// two names that differ never look the same.
+// Names in a column that is too narrow for them. What tells two of them apart stays, and two names that differ never
+// look the same. A name can have two parts with two spaces between them: its own, and where it is from. Its own part
+// stays whole as long as it fits.
 const CUT = '…';
+const FEWEST = 4; // Letters of the second part, the two spaces with them, below which it says nothing
 
-// Of `letters` that are left the end gets more: that is where a file or a property is named.
-const cutAt = (name, letters, front) =>
-  `${name.slice(0, front)}${CUT}${name.slice(name.length - (letters - 1 - front))}`;
+// Of what is left the end gets more: that is where a file or a property is named.
+function middle(text, letters) {
+  if (text.length <= letters) return text;
+  const front = Math.floor((letters - 1) / 3);
+  return `${text.slice(0, front)}${CUT}${text.slice(text.length - (letters - 1 - front))}`;
+}
+// From the first letter on in which it is not like the other one.
+function fromDifference(text, other, letters) {
+  let at = 0;
+  while (at < text.length && text[at] === other[at]) at++;
+  const front = Math.min(at, Math.floor((letters - 1) / 3));
+  const rest = letters - 1 - front;
+  return `${text.slice(0, front)}${CUT}${text.slice(Math.min(at, text.length - rest)).slice(0, rest)}`;
+}
 
 export class ShortNames {
   #letters = 0;
@@ -28,18 +41,20 @@ export class ShortNames {
     return short;
   }
   #free(name, letters) {
-    const best = Math.floor((letters - 1) / 3);
-    for (let away = 0; away < letters; away++) {
-      for (const front of away ? [best + away, best - away] : [best]) {
-        if (front < 0 || front > letters - 1) continue;
-        const short = cutAt(name, letters, front);
-        if (!this.#names.has(short)) return short;
-      }
-    }
-    // They differ only in the middle: a number tells them apart.
+    const at = name.indexOf('  ');
+    const own = at < 0 ? name : name.slice(0, at);
+    const isWhole = at >= 0 && own.length + FEWEST <= letters;
+    const [head, rest] = isWhole ? [`${own}  `, name.slice(at + 2)] : ['', name];
+    const room = letters - head.length;
+    const best = isWhole ? head + middle(rest, room) : own.length < letters ? own + CUT : middle(own, letters);
+    const other = this.#names.get(best);
+    if (other === undefined) return best;
+    const short = head + fromDifference(rest, other.slice(head.length), room);
+    if (!this.#names.has(short)) return short;
+    // Nothing that fits tells them apart, so a number does.
     for (let n = 2; ; n++) {
-      const short = `${name.slice(0, Math.max(0, letters - 1 - `${n}`.length))}${CUT}${n}`;
-      if (!this.#names.has(short)) return short;
+      const numbered = `${name.slice(0, Math.max(0, letters - 1 - `${n}`.length))}${CUT}${n}`;
+      if (!this.#names.has(numbered)) return numbered;
     }
   }
 }

@@ -304,7 +304,7 @@ function candidates(app, reading, now) {
       { key: 'kind', title: 'Picked by', width: '110px', value: (r) => r.kind },
       { key: 'times', title: '×', about: 'How often it picked', width: '74px', num: true, value: (r) => r.times, text: (r) => count(r.times) },
       { key: 'opcodes', title: 'Opcodes', about: 'Different numbers it picked with', width: '70px', num: true, value: (r) => r.opcodes },
-      { key: 'name', title: 'Function', width: 'minmax(0, 0.7fr)', value: (r) => r.name || '(no name)' },
+      { key: 'name', title: 'Function', width: 'minmax(0, 0.7fr)', from: 500, value: (r) => r.name || '(no name)' },
       { key: 'from', title: 'Place', about: 'Script and offsets in its source', width: 'minmax(0, 0.7fr)', soft: true, from: 700, value: (r) => (r.script === undefined ? '' : `${r.script}:${r.from}-${r.to}`) },
       { key: 'dropped', title: 'Not this one because', width: 'minmax(0, 1.4fr)', soft: true, from: 500, value: (r) => r.dropped ?? '' },
     ],

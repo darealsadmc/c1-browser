@@ -26,6 +26,14 @@ test('names that differ look different, whatever they are and however narrow it 
     }
 });
 
+test('what a request asked for stays whole, and its host is cut', () => {
+  const names = new ShortNames();
+  for (let i = 0; i < 40; i++)
+    assert.match(names.of(`step?n=${i}  shop.example/api`, 16), new RegExp(`^step\\?n=${i}  s.*…`));
+  const events = ['scroll', 'click', 'leave'].map((e) => names.of(`collect?v=2&en=${e}&cid=77&z=1  g.example`, 16));
+  assert.ok(events[1].includes('click') && events[2].includes('leave'), events.join(' | '));
+});
+
 test('another width begins anew', () => {
   const names = new ShortNames();
   names.of('registers[117]', 8);
