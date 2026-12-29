@@ -7,10 +7,14 @@ import { walk } from './formula.js';
 import { isPureName } from './shadow.js';
 
 const NO_OPERANDS = new Set(['cell', 'char', 'object', 'result', 'given', 'invoke', 'threw', 'new', 'fresh', 'global']);
+const READ = new Set(['op', 'next', 'at', 'opcode']); // What was read from the program
 const FROM_PROGRAM = new Set(['op', 'next', 'to', 'pc', 'here', 'at', 'opcode', 'num']);
 
 // Interpreters that keep all they have in one list keep the key there as well, at an address that is always the same.
 const keyOf = (e) => (e.target ? JSON.stringify(['cell', ...e.target]) : e.place);
+// Its text, or null for a place whose address is calculated: that one is no key, and its text can be very long.
+const fixedCell = ([, holder, at]) =>
+  (holder[0] === 'var' || holder[0] === 'object') && at[0] === 'num' ? JSON.stringify(['cell', holder, at]) : null;
 const isFixedCell = (key) => /^\["cell",\["(var|object)","[^"]*"\],\["num",[^[\]]*\]\]$/.test(key);
 
 export class Operands {
@@ -35,11 +39,34 @@ export class Operands {
       for (const name of this.keys) {
         const formulas = written.get(name);
         const readsProgram = formulas.some((f) => [...walk(f)].some(([op]) => op === 'op' || op === 'next'));
-        if (readsProgram && formulas.every((f) => this.is(f))) continue;
+        if (readsProgram && formulas.every((f) => this.is(f)) && this.#onlyDecodes(name, shapes)) continue;
         this.keys.delete(name);
         changed = true;
       }
     }
+  }
+  // A key is only used to decode what was read from the program. The height of a stack is calculated from the program
+  // too, but it is an address of its own.
+  #onlyDecodes(name, shapes) {
+    const isIt = (g) => (g[0] === 'var' ? g[1] === name : g[0] === 'cell' && fixedCell(g) === name);
+    // Formulas share their parts, so each part is asked once.
+    const once = (ask) => {
+      const known = new Map();
+      return (f) => {
+        if (!known.has(f)) known.set(f, ask(f));
+        return known.get(f);
+      };
+    };
+    const parts = (f) => f.slice(1).filter(Array.isArray);
+    const hasKey = once((f) => isIt(f) || parts(f).some(hasKey));
+    const isRead = once((f) => READ.has(f[0]) || parts(f).some(isRead));
+    const isOperand = once((f) => this.is(f));
+    const decodes = once((f) => !hasKey(f) || (isOperand(f) ? isRead(f) : parts(f).every(decodes)));
+    return shapes.every((s) => {
+      const others = s.effects.filter((e) => keyOf(e) !== name).flatMap((e) => [e.f, ...(e.target ?? [])]);
+      const rest = [...s.conditions.map(([f]) => f), ...s.calls.map((c) => c.f), s.next, s.ends?.returns];
+      return [...others, ...rest].every((f) => !f || decodes(f));
+    });
   }
   // Whether an effect only moves the key on.
   isKey(e) {
@@ -55,7 +82,7 @@ export class Operands {
   is(f) {
     if (FROM_PROGRAM.has(f[0])) return true;
     if (f[0] === 'var') return this.keys.has(f[1]);
-    if (f[0] === 'cell' && this.keys.has(JSON.stringify(f))) return true;
+    if (f[0] === 'cell' && this.keys.has(fixedCell(f))) return true;
     if (NO_OPERANDS.has(f[0])) return false;
     // A look into a list that never changes, such as "does a new key begin here".
     if (f[0] === 'call' && f[2]?.[0] === 'var') return this.fixed(f[2][1]) && f.slice(3).every((a) => this.is(a));

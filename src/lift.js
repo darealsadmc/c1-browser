@@ -141,6 +141,7 @@ export function findDispatch(records, { most = 3e6, which = 1, plain, fetch } = 
   }
   const sites = new Map();
   const hits = new Map(); // Beginning of a loop -> the last time it was passed
+  const changed = new Map(); // Place in memory -> the last time something was written there
   let time = 0;
   const selections = new Selections((kind, value, reads, f, i) => {
     const site = `${kind}:${place(f, i)}`;
@@ -156,6 +157,7 @@ export function findDispatch(records, { most = 3e6, which = 1, plain, fetch } = 
           opcodes: new Set(),
           paths: new Map(),
           fetches: new Map(),
+          rewritten: new Map(), // Path -> how often what is read there had been written since the last selection
           heads: null,
           last: 0,
         }),
@@ -166,6 +168,7 @@ export function findDispatch(records, { most = 3e6, which = 1, plain, fetch } = 
       if (!s.paths.has(path)) s.paths.set(path, new Set());
       s.paths.get(path).add(node.args[1].v);
       s.fetches.set(path, node.by);
+      if (changed.get(node.cell) > s.last) s.rewritten.set(path, (s.rewritten.get(path) ?? 0) + 1);
     }
     const passed = [...hits].filter(([, at]) => at > s.last).map(([head]) => head);
     if (s.count > 1) s.heads = new Set(s.heads ? passed.filter((h) => s.heads.has(h)) : passed);
@@ -173,6 +176,7 @@ export function findDispatch(records, { most = 3e6, which = 1, plain, fetch } = 
   });
   const shadow = new Shadow(records, {
     ...selections.eyes(),
+    write: (cell) => changed.set(cell, ++time),
     head: (f, offset) => {
       hits.set(`${f.code.number}:${offset}`, ++time);
       shadow.cutRound();
@@ -184,8 +188,10 @@ export function findDispatch(records, { most = 3e6, which = 1, plain, fetch } = 
   const found = [];
   for (const s of sites.values()) {
     if (s.count < 6 || s.opcodes.size < 3) continue;
-    // The program is what is read at many addresses. In TABLE[program[pc]] both are, and the inner one is meant.
-    const moving = [...s.paths].filter(([, keys]) => keys.size > 2);
+    // The program is what is read at many addresses. In TABLE[program[pc]] both are, and the inner one is meant. A
+    // program is only read: what changes between two selections is a position, one for each open call.
+    const isRead = ([path]) => (s.rewritten.get(path) ?? 0) < s.count / 2;
+    const moving = [...s.paths].filter(([, keys]) => keys.size > 2).filter(isRead);
     if (!moving.length) continue;
     const tagged = moving.find(([path]) => isTagged(s.fetches.get(path)));
     if (fetch && !tagged) continue;
@@ -517,8 +523,8 @@ function cut(records, dispatch, about, most) {
     const effects = [];
     for (const [name, { node, target, v, since }] of stretch.writes) {
       if (target) run.written.add(name);
-      if (isPosition(name)) continue;
-      if (target && isPosition(placeName({ op: 'cell', args: target }, names))) continue;
+      if (isPosition(name) && isNumber(v)) continue; // A frame that is over can be emptied
+      if (target && isNumber(v) && isPosition(placeName({ op: 'cell', args: target }, names))) continue;
       const f = intern(formula(node, next));
       const to = target ? [intern(formula(target[0], next)), intern(formula(target[1], next))] : null;
       effects.push({ place: name, target: to, f, v, since }); // `since`: how many calls were made before
