@@ -13,6 +13,7 @@
 import { programsOf } from './call-trace.js';
 import { decodersOf } from './decoders.js';
 import { walk } from './formula.js';
+import { giveOneName } from './one-name.js';
 import { contentOf as contentsOf } from './same-code.js';
 import { isCode, OTHER, Ref, Shadow, stepsOf } from './shadow.js';
 import { States } from './vm-states.js';
@@ -36,6 +37,25 @@ const follow = (node, path) =>
     .split('.')
     .slice(1)
     .reduce((at, n) => at?.args[n], node);
+// A program can lie in pieces, such as `page(p >> 6)[p & 63]`: then the address is `p`, not the place in the piece.
+// Gives { program, address }, the number of the object and the node of the address. All pieces from one place, a
+// function or a list of lists, are one program.
+function unitOf({ args: [object, key] }, pieces) {
+  const id = object.v instanceof Ref ? object.v.id : object.v;
+  const whole = { program: id, address: key };
+  const isRest = (key.op === '&' || key.op === '%') && key.args[1].op === 'const' && isNumber(key.args[0].v);
+  if (!isRest) return whole;
+  const [address] = key.args;
+  const from = object.op === 'call' && object.pure ? object.callee : object.op === 'cell' ? object.args[0] : null;
+  const picks = object.op === 'call' ? object.args : object.args.slice(1);
+  if (!(from?.v instanceof Ref) || !picks.some((n) => n && isFrom(n, address))) return whole;
+  if (!pieces.has(from.v.id)) pieces.set(from.v.id, new Ref(PIECES + pieces.size, 'pieces', ''));
+  return { program: pieces.get(from.v.id).id, address, memory: pieces.get(from.v.id) };
+}
+const PIECES = 1e9; // Numbers of programs in pieces, behind those of all objects
+const isFrom = (node, address) => comesFrom(node, address) || comesFrom(node, base(address));
+const comesFrom = (node, what) => node === what || isSamePlace(node, what) || node.args.some((a) => comesFrom(a, what));
+const isSamePlace = (a, b) => (a.op === 'cell' && a.cell !== null && a.cell === b.cell) || (a.op === 'reg' && a.code === b.code && a.name === b.name); // prettier-ignore
 // The name of a variable of the interpreter, or null for anything else.
 const placeName = (node, names) => {
   if (node.op === 'reg') return `f${node.code}.${node.name}`;
@@ -52,6 +72,13 @@ const base = (node) => {
     else if (node.op === 'cell' && node.from) node = node.from;
     else return node;
   }
+};
+// The place in a list that an address was read from, if where it lies there was calculated: an interpreter that has its
+// calls in one list of its own keeps a position for each of them, such as `memory[frame + 4]`. Otherwise null.
+const positionOf = (address) => {
+  let node = address;
+  while ((node.op === '+' || node.op === '-') && node.args[1].op === 'const') [node] = node.args;
+  return node.op === 'cell' && isMemory(...node.args) && node.args[1].op !== 'const' ? node : null;
 };
 const place = (f, i) => `${f.code.number}:${i.offset}`;
 
@@ -95,10 +122,11 @@ class Selections {
   }
 }
 
-// What is only a disguise for constants does not show in the formulas.
-function settle(shadow, records) {
-  const { calls, definitions, lists, answers } = decodersOf(records);
-  Object.assign(shadow, { calls, definitions, lists, answers });
+// What is only a disguise for constants does not show in the formulas. `plain`: functions that decode texts are kept.
+function settle(shadow, records, plain) {
+  const { calls, definitions, lists, answers, own } = decodersOf(records);
+  Object.assign(shadow, { precise: true, own });
+  if (!plain) Object.assign(shadow, { calls, definitions, lists, answers });
 }
 
 // { site, kind, path, heads, count, opcodes } of a dispatcher, or null. `which`: 1 is the most used one. `others` are
@@ -113,6 +141,7 @@ export function findDispatch(records, { most = 3e6, which = 1, plain, fetch } = 
   }
   const sites = new Map();
   const hits = new Map(); // Beginning of a loop -> the last time it was passed
+  const changed = new Map(); // Place in memory -> the last time something was written there
   let time = 0;
   const selections = new Selections((kind, value, reads, f, i) => {
     const site = `${kind}:${place(f, i)}`;
@@ -128,6 +157,7 @@ export function findDispatch(records, { most = 3e6, which = 1, plain, fetch } = 
           opcodes: new Set(),
           paths: new Map(),
           fetches: new Map(),
+          rewritten: new Map(), // Path -> how often what is read there had been written since the last selection
           heads: null,
           last: 0,
         }),
@@ -138,6 +168,7 @@ export function findDispatch(records, { most = 3e6, which = 1, plain, fetch } = 
       if (!s.paths.has(path)) s.paths.set(path, new Set());
       s.paths.get(path).add(node.args[1].v);
       s.fetches.set(path, node.by);
+      if (changed.get(node.cell) > s.last) s.rewritten.set(path, (s.rewritten.get(path) ?? 0) + 1);
     }
     const passed = [...hits].filter(([, at]) => at > s.last).map(([head]) => head);
     if (s.count > 1) s.heads = new Set(s.heads ? passed.filter((h) => s.heads.has(h)) : passed);
@@ -145,19 +176,22 @@ export function findDispatch(records, { most = 3e6, which = 1, plain, fetch } = 
   });
   const shadow = new Shadow(records, {
     ...selections.eyes(),
+    write: (cell) => changed.set(cell, ++time),
     head: (f, offset) => {
       hits.set(`${f.code.number}:${offset}`, ++time);
       shadow.cutRound();
     },
   });
-  if (!plain) settle(shadow, records);
+  settle(shadow, records, plain);
   shadow.run(stepsOf(records), most);
   const isTagged = (by) => fetch && by?.start === fetch.start && by.offset === fetch.offset;
   const found = [];
   for (const s of sites.values()) {
     if (s.count < 6 || s.opcodes.size < 3) continue;
-    // The program is what is read at many addresses. In TABLE[program[pc]] both are, and the inner one is meant.
-    const moving = [...s.paths].filter(([, keys]) => keys.size > 2);
+    // The program is what is read at many addresses. In TABLE[program[pc]] both are, and the inner one is meant. A
+    // program is only read: what changes between two selections is a position, one for each open call.
+    const isRead = ([path]) => (s.rewritten.get(path) ?? 0) < s.count / 2;
+    const moving = [...s.paths].filter(([, keys]) => keys.size > 2).filter(isRead);
     if (!moving.length) continue;
     const tagged = moving.find(([path]) => isTagged(s.fetches.get(path)));
     if (fetch && !tagged) continue;
@@ -217,6 +251,30 @@ class Names {
   }
 }
 
+// Which functions carry out instructions. A list of handlers can hold the registers of the program as well, and these
+// hold functions too, such as `text.charCodeAt`. A handler is one that was picked, or that was there before any
+// instruction wrote to its place. In a list that gets nothing but functions, all of them are handlers.
+class Handlers {
+  #all = new Set(); // Numbers of the functions
+  #written = new Set(); // Places that instructions wrote to
+  #mixed = new Set(); // Numbers of the lists that got anything else
+  add(v) {
+    this.#all.add(v.id);
+  }
+  // What was written in this stretch is no read of a place, but the calculation that was written there.
+  found({ op, cell, v, args: [object] }) {
+    if (op !== 'cell' || !isCode(v) || v.what === 'native') return;
+    if (object.v instanceof Ref && !this.#written.has(cell)) this.#all.add(v.id);
+  }
+  wrote(cell, v) {
+    this.#written.add(cell);
+    if (!isCode(v)) this.#mixed.add(Number(cell.split('.')[0]));
+  }
+  has(table, v) {
+    return isCode(v) && (this.#all.has(v.id) || !this.#mixed.has(table.id));
+  }
+}
+
 // One stretch between two cuts while it runs.
 class Stretch {
   path = [];
@@ -247,21 +305,33 @@ export function lift(
   const names = new Names(like?.names);
   const codes = like?.codes;
   const versions = new Map([...(like?.versions ?? [])].map(([opcode, list]) => [opcode, [...list]]));
-  const { runs } = cut(records, dispatch, { names, first: true, counters: [], codes, versions: new Map() }, most);
+  const handlers = new Handlers();
+  const looking = { names, first: true, counters: [], codes, versions: new Map(), handlers };
+  const { runs } = cut(records, dispatch, looking, most);
   names.settle();
   const votes = runs.map((r) => countOf(r.counters.map((node) => placeName(node, names))));
   const total = countOf([]);
   for (const [name, n] of votes.flatMap((v) => [...v])) total.set(name, (total.get(name) ?? 0) + n);
   // A short run says little, so among its own candidates the one that all runs prefer is taken.
   const counters = votes.map((v) => position ?? [...v.keys()].sort((a, b) => total.get(b) - total.get(a))[0]);
-  return cut(records, dispatch, { names, counters, codes, versions, formulas }, most);
+  // After a jump the address comes out of the program or off a stack, so it counts only if it lies in the list always.
+  const isMoving = ({ positions, fetches, program }) => {
+    const lists = Map.groupBy(positions.keys(), (cell) => cell.split('.')[0]);
+    const count = (cells) => cells.reduce((sum, cell) => sum + positions.get(cell), 0);
+    return [...lists].some(
+      ([id, cells]) => id !== `${program}` && cells.length > 1 && count(cells) >= fetches * ALWAYS,
+    );
+  };
+  const moving = !position && runs.some(isMoving);
+  return cut(records, dispatch, { names, counters, codes, versions, formulas, handlers, moving }, most);
 }
 const countOf = (list) => {
   const counts = new Map();
   for (const x of list) if (x) counts.set(x, (counts.get(x) ?? 0) + 1);
   return counts;
 };
-function cut(records, dispatch, { names, first, counters, codes: like, versions, formulas = 0 }, most) {
+function cut(records, dispatch, about, most) {
+  const { names, first, counters, codes: like, versions, formulas = 0, handlers, moving } = about;
   const steps = [];
   const states = first ? null : new States();
   const shared = new Map(); // Text of a formula -> the one that all steps with it use
@@ -285,9 +355,28 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions,
   let upcoming; // The same for a run that has not begun yet
   let total = 0; // Steps so far
   let leaving = null; // The function that a call led to, out of the VM
+  // The position moves to another place in the list: this instruction called a function of the program, or left one.
+  // A call leaves the address behind it in the place of the caller.
+  const moveTo = (position) => {
+    const name = position && placeName(position, names);
+    if (!name || name === run.pc) return null;
+    const back = run.calls.findIndex((c) => c.name === name);
+    if (back >= 0) run.calls.length = back;
+    else run.calls.push({ name: run.pc, ...run.position });
+    return { name, left: back >= 0 ? null : run.calls.at(-1) };
+  };
+  const stand = (position) => {
+    if (!position) return;
+    isAsRead = true;
+    run.position = { cell: position.cell, target: position.args.map((a) => intern(formula(a, null))) };
+    isAsRead = false;
+  };
+  const pieces = new Map(); // Where pieces of a program come from -> the program
   const waiting = []; // Runs that stand still because one of their instructions started the interpreter again
+  const held = new Map(); // Place in a list -> the last number in it, for runs whose position moves in a list
   const counted = (name, v) => {
     if (!isNumber(v)) return;
+    if (moving && name?.endsWith(']')) held.set(name, v);
     if (run && !away()) {
       if (name === run.pc) counter = v;
     } else if (name === counters[runs.length]) upcoming = v;
@@ -298,18 +387,19 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions,
   const globals = new Map(); // Number of an object -> its name, if the script found it by that name
   const shadowEyes = {};
   const shadow = new Shadow(records, shadowEyes, like);
-  if (!dispatch.plain) settle(shadow, records);
+  settle(shadow, records, dispatch.plain);
 
   // ---- Formulas
   // -----------------------------------------------------------------------------------------------------------------
   // `next`: the read that fetched the next opcode, when the stretch ends with one.
   let size = 0;
+  let isAsRead = false; // Name the places that a value was read from, not what was written there before
   const formula = (node, next, depth = 0) => {
     // A value that is used twice doubles its formula, so few steps can make one that fills the memory.
     size = depth ? size + 1 : 0;
-    if (depth > 60 || size > MOST_PARTS) return ['given', 'too long'];
+    if (depth > DEEPEST || size > MOST_PARTS) return ['given', 'too long'];
     if (node === opcodeNode) return ['opcode'];
-    if (next && node === next.args[1] && node.op !== 'const' && !relative(node)) return ['to'];
+    if (next && node === unitOf(next, pieces).address && node.op !== 'const' && !relative(node)) return ['to'];
     const of = (n) => formula(n, next, depth + 1);
     const { v } = node;
     switch (node.op) {
@@ -326,18 +416,19 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions,
           return variable(placeName(node, names), v);
         }
         if (relative(node)) return address(v, ['pc', 'here']);
-        const id = object.v instanceof Ref ? object.v.id : object.v;
-        if (id === run.program && isIndex(key.v)) {
+        const { program, address: from, memory } = unitOf(node, pieces);
+        if (program === run.program && isIndex(from.v)) {
+          const cell = memory ? `${program}.${from.v}` : node.cell;
           if (next && contains(node, next)) {
-            stretch.reads.set(node.cell, v);
-            return ['next', key.v - next.args[1].v];
+            stretch.reads.set(cell, v);
+            return ['next', from.v - unitOf(next, pieces).address.v];
           }
-          if (relative(key) || node === step.read) {
-            stretch.reads.set(node.cell, v);
-            return node === step.read ? ['op', 0] : address(key.v, ['op', 'at']);
+          if (relative(from) || node === step.read) {
+            stretch.reads.set(cell, v);
+            return node === step.read ? ['op', 0] : address(from.v, ['op', 'at']);
           }
         }
-        if (node.from) return of(node.from);
+        if (node.from && !isAsRead) return of(node.from);
         stretch.reads.set(node.cell, v);
         const f = [node.as ?? 'cell', of(object), of(key)];
         if (typeof object.v === 'string' && typeof key.v === 'string') stretch.known.set(JSON.stringify(f), v);
@@ -417,6 +508,8 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions,
   };
   const close = (next, ends) => {
     if (stretch.makes.length) withoutMaking();
+    const moved = moving && next ? moveTo(positionOf(unitOf(next, pieces).address)) : null;
+    const isPosition = (name) => name === run.pc || name === moved?.name;
     if (first || step.n >= formulas) {
       if (states) keep(stretch.reads);
       return;
@@ -430,13 +523,19 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions,
       taken.push({ f: intern(f), outcome, key });
     }
     const effects = [];
-    for (const [name, { node, target, v, since }] of stretch.writes) {
+    for (const [name, { node, target, v, since, isHandler }] of stretch.writes) {
       if (target) run.written.add(name);
-      if (name === run.pc) continue;
-      if (target && placeName({ op: 'cell', args: target }, names) === run.pc) continue;
+      if (isPosition(name) && isNumber(v)) continue; // A frame that is over can be emptied
+      if (target && isNumber(v) && isPosition(placeName({ op: 'cell', args: target }, names))) continue;
       const f = intern(formula(node, next));
       const to = target ? [intern(formula(target[0], next)), intern(formula(target[1], next))] : null;
-      effects.push({ place: name, target: to, f, v, since }); // `since`: how many calls were made before
+      // `since`: how many calls were made before
+      effects.push({ place: name, target: to, f, v, since, ...(isHandler && { isHandler }) });
+    }
+    if (moved?.left?.target && isNumber(counter)) {
+      const { cell, target } = moved.left;
+      const since = stretch.calls.length;
+      effects.unshift({ place: cell, target, f: intern(address(counter, ['pc', 'here'])), v: counter, since });
     }
     const aliases = new Map(); // Text of "is it the same place" -> [formula, answer]
     for (const { read, written } of stretch.meetings) {
@@ -449,7 +548,7 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions,
       v: node.v,
       callee: node.callee?.v,
     }));
-    const to = next ? intern(formula(next.args[1], null)) : null;
+    const to = next ? intern(formula(unitOf(next, pieces).address, null)) : null;
     if (ends?.returned) ends = { returns: intern(formula(ends.returned, null)) };
     step.stretches.push({
       at: stretch.at,
@@ -467,6 +566,7 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions,
       aside: stretch.aside,
     });
     keep(stretch.reads);
+    if (moved) [run.pc, counter] = [moved.name, held.get(moved.name)];
   };
   // The call that made a handler goes with it, unless something else uses the function too.
   const withoutMaking = () => {
@@ -512,8 +612,7 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions,
     if (`${kind}:${place(f, i)}` !== dispatch.site) return;
     const read = follow(value, dispatch.path);
     if (read?.op !== 'cell' || !isMemory(...read.args)) return;
-    const [program, key] = read.args;
-    const id = program.v instanceof Ref ? program.v.id : program.v;
+    const { program: id, address: key, memory = read.args[0].v } = unitOf(read, pieces);
     // Behind a call that left the VM, the interpreter that runs now is another one.
     const from = step ? shadow.frames.findIndex((frame) => frame.id === run.frame) : -1;
     const entered = from < 0 ? -1 : shadow.frames.findIndex((frame, n) => n > from && frame.outside);
@@ -545,26 +644,40 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions,
         program: id,
         entry: key.v,
         frame: outer.id,
-        memory: program.v,
+        memory,
         things: new Map(),
         handlers: null, // The list that functions for opcodes came from
         written: new Set(),
         outputs: new Map(),
-        pc: counters[runs.length],
+        pc: (moving && placeName(positionOf(key) ?? key, names)) || counters[runs.length],
+        calls: [], // Where the position of each caller lies, for a program that calls itself
+        position: null,
+        positions: new Map(), // Place in a list -> how often the position was read there, from the first pass
+        fetches: 0,
         counters: [],
       };
       runs.push(run);
       if (frames.length) frames[0].started = run;
     }
     if (first && run.counters.length < 1000) run.counters.push(base(key));
+    if (first) {
+      run.fetches++;
+      const at = positionOf(key)?.cell;
+      if (at) run.positions.set(at, (run.positions.get(at) ?? 0) + 1);
+    }
     step = { run: run.index, read, pc: key.v, opcode: value.v, kind: value.v, stretches: [], at: shadow.steps };
     step.n = states ? states.begin(step) : total;
     total++;
     stretch = new Stretch('start');
+    if (moving) stand(positionOf(key));
     opcodeNode = value;
     // The numbers of this instruction stay known as what they are; everything else is now what was there before.
-    const own = (node) =>
-      node === value || node === read || (node.args.some(own) && node.args.every((a) => a.op === 'const' || own(a)));
+    // Each is asked only once: a value that is used twice in each of many calculations would be asked without an end.
+    const asked = new Map([[value, true], [read, true]]); // prettier-ignore
+    const own = (node) => {
+      if (!asked.has(node)) asked.set(node, node.args.some(own) && node.args.every((a) => a.op === 'const' || own(a)));
+      return asked.get(node);
+    };
     shadow.cut(own);
   });
   Object.assign(shadowEyes, selections.eyes());
@@ -631,6 +744,7 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions,
       !stretch.writes.has(node.cell)
     )
       stretch.reads.set(node.cell, node.v);
+    if (first && run) handlers.found(node);
     const was = step;
     load(node, object, key);
     if (step !== was) picked(node, object);
@@ -639,6 +753,7 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions,
   const picked = (node, object) => {
     handler = node.v;
     table = object.v;
+    handlers.add(node.v);
     run.handlers = table;
     if (!versions.has(step.opcode)) versions.set(step.opcode, []);
     const list = versions.get(step.opcode);
@@ -656,9 +771,9 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions,
     return contents.get(v.about);
   };
   // A function that is put into the list of handlers belongs to the interpreter, not to what the instruction does.
-  const make = (key, node) => {
+  const make = (key, node, isMoved) => {
     const [f, i] = now;
-    stretch.makes.push(node);
+    if (!isMoved) stretch.makes.push(node);
     const texts = (node.args ?? []).map((a) => a.v).filter((v) => typeof v === 'string');
     made.push({
       opcode: key.v,
@@ -681,6 +796,10 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions,
     branch(node, outcome, f, i);
     if (stretch && step === was && !away()) stretch.conditions.push({ node, outcome, key: `${place(f, i)}` });
   };
+  // Taking from an empty list leaves its length as it is. That is another way than taking what is there.
+  shadowEyes.empty = (length) => {
+    if (stretch && !away()) stretch.conditions.push({ node: length, outcome: false, key: 'empty' });
+  };
   shadowEyes.write = (cell, node, object, key) => {
     if (counters.length) counted(placeName({ op: 'cell', args: [object, key] }, names), node.v);
     if (!stretch || !cell) return;
@@ -688,8 +807,16 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions,
       stretch.aside.push([cell, node.v]);
       return;
     }
-    if (table && object.v === table && isCode(node.v)) {
-      make(key, node);
+    if (first && run) handlers.wrote(cell, node.v);
+    if (table && object.v === table && handlers.has(table, node.v)) {
+      // One that was in the list before only gets another place there. The listing tells that, as any other effect.
+      const isMoved = node.op === 'cell' && node.args[0].v === table;
+      make(key, node, isMoved);
+      stretch.writes.delete(cell);
+      if (isMoved) {
+        const since = stretch.calls.length;
+        stretch.writes.set(cell, { node, target: [object, key], v: node.v, since, isHandler: true });
+      }
       return;
     }
     if (isScope(object.v)) {
@@ -732,6 +859,7 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions,
   };
   shadow.run(stepsOf(records), most);
   finish(null);
+  giveOneName(steps);
   const variables = namesOfVariables(records, runs);
   const programs = programsOf(records); // Copies of what the interpreter read, the newest last
   states?.done();
@@ -742,6 +870,7 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions,
     programs,
     steps,
     runs,
+    total: shadow.steps, // Bytecodes of the whole script
     globals,
     made,
     versions,
@@ -768,7 +897,9 @@ function alwaysApart(a, b) {
   const [[x], [y]] = [parted(a), parted(b)];
   return (a[0] === 'num' && b[0] === 'num') || JSON.stringify(x) === JSON.stringify(y);
 }
-const MOST_PARTS = 3000;
+const MOST_PARTS = 12_000; // Of a formula: eight reads with a key that moves on at each need about 8,000
+const DEEPEST = 200;
+const ALWAYS = 0.95; // Of all fetches
 const FORMULAS = 200_000; // Steps that are explained. Each takes about a kilobyte
 const THREW = { op: 'threw', args: [], v: true };
 const ATOMS = new Set(['threw', 'to', 'var', 'cell', 'char', 'call', 'result', 'given', 'object', 'op', 'at']);

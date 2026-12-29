@@ -106,6 +106,10 @@ export const WITH_BROWSER = {
     { recording: x.saved, event: x.login },
     { recording: x.saved, event: x.sent },
   ],
+  extract: (x) => [
+    { recording: x.saved, event: x.login },
+    { recording: x.saved, event: x.sent },
+  ],
   deobfuscate: (x) => [{ script: `${x.id}:${x.script}` }],
   go_to_call: (x) => [{ id: x.id, api: 'Screen.width' }],
   open_variable: () => [{ path: ['kept'] }, { path: ['kept', 'bytes'] }],

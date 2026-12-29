@@ -50,7 +50,7 @@ export function listingOf(vm, run, other, names = new Map()) {
 
 // What a handler is called, and who says so.
 const toldName = (n) => ({
-  id: n.id,
+  id: n.number,
   state: n.state,
   ...(n.carried && { carried: true }),
   data: fromPage('note', { name: n.name, does: n.note ?? undefined, by: n.by }),
@@ -84,6 +84,16 @@ function choicesOf(text) {
 const heldText = ({ key, value, step, outside }) =>
   `[${key}] = ${value}${step === undefined ? '' : `  @${step}${outside ? ' from outside' : ''}`}`;
 const listText = (x) => (x.cells ? x.cells.map(heldText) : [x.text]);
+
+// How sure the choice of the dispatcher is, see src/candidates.js.
+const readingRow = ({ state, why, detail, candidates }) => ({
+  state,
+  why: why.join('; '),
+  ...(detail && { data: fromPage('script', { detail }) }),
+  left_out: candidates
+    .filter((c) => c.dropped)
+    .map((c) => ({ dispatcher: c.number, times: c.times, opcodes: c.opcodes, why: c.dropped })),
+});
 
 const verbs = {
   values(vm) {
@@ -241,6 +251,7 @@ const verbs = {
     return {
       is_it_a_vm: verdict,
       reasons: why,
+      reading: readingRow(vm.reading),
       looks_like: purpose,
       because: reasons,
       browser_uses: fromPage('script', {
@@ -294,7 +305,7 @@ const verbs = {
       })),
       ...(named.unsure.length && {
         not_carried: named.unsure.map(({ entry, why }) => ({
-          id: entry.id,
+          id: entry.number,
           why,
           data: fromPage('note', { name: entry.name }),
         })),
@@ -387,7 +398,9 @@ export function vmVerbs(store, { str, int, hidden, alone, traces: open = vmOpene
         };
         const named = book?.handlers(vm) ?? NAMELESS;
         if (DATA.has(show)) return said(verbs[show](vm, { against, ...o, named }), vm.notes);
-        const second = against === undefined ? null : await open(against, { layer });
+        // Of the second recording only the steps are needed, unless they are those of a VM inside.
+        const opened = layer > 1 ? open : open.records;
+        const second = against === undefined ? null : await opened(against, { layer });
         const notes = [...vm.notes, ...(second?.notes ?? []).map((note) => `the second one: ${note}`)];
         const other = second && second.records;
         const tested = other && ['tests', 'opcodes'].includes(show) ? vm.testOn(other) : null;

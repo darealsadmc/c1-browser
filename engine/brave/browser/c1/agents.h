@@ -32,8 +32,8 @@ class Agents : public AgentPipe::Listener {
   static Agents& Get();
   // Reads what was allowed last time. Call once, while the browser starts.
   void Load();
-  // {"level": "off", "read", "ask" or "act", "sites": ["example.com", ...], "hidden": [...]}. False, and nothing changes, when it is
-  // something else. Without "hidden", what was hidden stays hidden. "redact", true or false, says whether the tools hide cookies, tokens
+  // {"level": "off", "structure", "read", "ask" or "act", "sites": ["example.com", ...], "hidden": [...]}. False, and nothing
+  // changes, when it is something else. Without "hidden", what was hidden stays hidden. "redact", true or false, says whether the tools hide cookies, tokens
   // and passwords in what they answer; without it that stays as it was.
   bool Set(const std::string& json);
   // The same, with "connected": how many agents are.
@@ -64,7 +64,8 @@ class Agents : public AgentPipe::Listener {
   bool acting() const { return acting_; }
 
  private:
-  enum class Level { kOff, kRead, kAsk, kAct };
+  // On kStructure the tools hold back every text a page wrote. For the pipe it is the same as kRead.
+  enum class Level { kOff, kStructure, kRead, kAsk, kAct };
   struct Rights {
     Rights();
     Rights(const Rights&);

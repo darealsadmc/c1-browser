@@ -26,20 +26,26 @@ function stateOf(entry, checks) {
   return latest.length ? 'checked' : 'suggestion';
 }
 
+const inTime = (a, b) => {
+  const [x, y] = [`${a.created} ${a.id}`, `${b.created} ${b.id}`];
+  return x < y ? -1 : x > y ? 1 : 0;
+};
+
 export class KnownNames {
   #things = new Map(); // key -> its entries, the one that counts first
   /**
-   * `names`: { id, kind, script, start, end, opcode, name, note, refs, by, person, created }, the oldest first.
-   * `checks`: { of, by, person, agrees, why, created }, the oldest first.
+   * `names`: { id, kind, script, start, end, opcode, name, note, refs, by, person, created }.
+   * `checks`: { id, of, by, person, agrees, why, created }, where `of` is the `id` of a name.
+   * Every `id` is random and the same everywhere. The order is that of `created`.
    */
   constructor({ names, checks }) {
-    const byName = Map.groupBy(checks, (c) => c.of);
-    for (const n of names) {
+    const byName = Map.groupBy(checks.toSorted(inTime), (c) => c.of);
+    for (const n of names.toSorted(inTime)) {
       const own = byName.get(n.id) ?? [];
       const entry = { ...n, key: keyOf(n), checks: own, state: stateOf(n, own) };
       this.#things.set(entry.key, [...(this.#things.get(entry.key) ?? []), entry]);
     }
-    for (const list of this.#things.values()) list.sort((a, b) => WEIGHT[b.state] - WEIGHT[a.state] || b.id - a.id);
+    for (const list of this.#things.values()) list.sort((a, b) => WEIGHT[b.state] - WEIGHT[a.state] || inTime(b, a));
   }
   get size() {
     return this.#things.size;

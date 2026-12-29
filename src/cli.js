@@ -92,6 +92,8 @@ const HELP = `c1 - web reverse-engineering harness
                            rerun offline and count exactly which functions of one script called which
   taint <id> <script> [to] [--from N --to N]
                            which readings are in each part of what a script handed to the browser
+  extract <recording> [event] [field] [--script N] [--out F]
+                           the code that made a request or one field of it, as a small script that ran and gave the same
   replay <id> [--n 2]      rerun offline: the same network answers and, in our browser, the same answers from every API
 
   note <target> <text> [--ref request:12 ...]   add a finding to a target's notebook
@@ -100,6 +102,7 @@ const HELP = `c1 - web reverse-engineering harness
 
   repl                     interactive console: capture(url, 20), diff(a, b), replay(id)
   mcp                      serve the same verbs to a model over stdio
+      --structure          only structure, counts and digests; every text, body and value is held back
   connect                  give Claude Code and the Claude desktop app this server; disconnect takes it away again
 
   <recording> is "live" for the C1 browser that is open now, the number of a saved session, a name from "recordings", or a
@@ -150,7 +153,7 @@ try {
     process.exitCode = ok ? 0 : 1;
   } else if (verb === 'connect') console.log(connect({ data: o.data }));
   if (verb === 'disconnect') console.log(disconnect());
-  if (verb === 'mcp') await serveMcp(store);
+  if (verb === 'mcp') await serveMcp(store, { structure: o.structure });
   const say = async (name, input) => { const result = await (o.plain ? call : harness(store, { typed: true }).call)(name, input); console.log(json(o.plain ? result : { about: RULE, result }, 2)); };
   const numbered = (n) => (n === undefined ? undefined : Number(n));
   // A number is a saved session or one of its events. Anything else names a recording, and then the event comes after it.
@@ -178,6 +181,14 @@ try {
   if (verb === 'slice') {
     const [from_ms, to_ms, from_ms_b, to_ms_b] = ['from', 'to', 'from-b', 'to-b'].map((k) => numbered(o[k]));
     process.stdout.write(clear(jsonLines(sliceOf(opener(store), { recording: rest[0], view: rest[1], page: numbered(o.page), from_ms, to_ms, from_ms_b, to_ms_b, against: o.against })), rest));
+  }
+  if (verb === 'extract') {
+    const input = { recording: rest[0], event: numbered(rest[1]), field: rest[2], script: numbered(o.script), limit: o.out ? 100000 : numbered(o.limit) };
+    if (o.out) {
+      const { code, ...about } = await call('extract', input);
+      if (code) fs.writeFileSync(o.out, code.text);
+      process.stdout.write(jsonLines(about));
+    } else await say('extract', input);
   }
   if (verb === 'vm') {
     const [run, opcode, dispatcher, layer, thread, after, limit] = ['run', 'opcode', 'dispatcher', 'layer', 'thread', 'after', 'limit'].map((k) => numbered(o[k]));

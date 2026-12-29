@@ -32,6 +32,8 @@ function asBlocks(b, helper, places) {
   // A call that may throw comes first, and what follows asks whether it did.
   const before = [];
   let ways = b.ways;
+  // So does a call whose result decides which way it goes, if all ways begin with it.
+  const asked = askedOf(ways);
   const threw = ways.find((w) => w.conditions.some(([f]) => f[0] === 'threw'));
   if (threw) {
     const flag = helper();
@@ -44,6 +46,16 @@ function asBlocks(b, helper, places) {
       names,
       conditions: w.conditions.map(([f, answer]) => [f[0] === 'threw' ? flag : f, answer]),
       calls: w.calls.slice(names.length),
+    }));
+  } else if (asked) {
+    const names = Array.from({ length: asked }, helper);
+    const named = (f) => change(f, (g) => (g[0] === 'result' ? (names[g[1]] ?? g) : g));
+    ways[0].calls.slice(0, asked).forEach((f, n) => before.push({ to: names[n], f: named(f), kept: true }));
+    ways = ways.map((w) => ({
+      ...w,
+      names,
+      conditions: w.conditions.map(([f, answer]) => [named(f), answer]),
+      calls: w.calls.slice(asked),
     }));
   }
   const side = (w) => {
@@ -100,6 +112,28 @@ function asBlocks(b, helper, places) {
   };
   block(b.id, end);
   return blocks;
+}
+// How many calls have to be made before it is known which way an instruction goes: 0 if no way asks for a result, or if
+// they do something else until then.
+function askedOf(ways) {
+  const results = ways.flatMap((w) => w.conditions.flatMap(([f]) => [...walk(f)].filter((g) => g[0] === 'result')));
+  const asked = Math.max(0, ...results.map((g) => g[1] + 1));
+  const first = (w) => str(w.calls.slice(0, asked));
+  const isSame = ways.every(
+    (w) => w.calls.length >= asked && first(w) === first(ways[0]) && w.effects.every((e) => e.since >= asked),
+  );
+  return isSame ? asked : 0;
+}
+// What stands for something inside of the interpreter, such as the result of a call that is not there. It has no name
+// in the code of the program, so an instruction that needs it cannot be written down.
+const NAMELESS = new Set(['result', 'here', 'at', 'op', 'pc', 'opcode', 'next', 'to', 'given', 'threw']);
+const isNameless = (b, places) =>
+  !b.unexplained &&
+  formulasOf(asBlocks(b, () => ['var', 't'], places)).some((f) => [...walk(f)].some((g) => NAMELESS.has(g[0])));
+function withoutNameless(b, places) {
+  if (!isNameless(b, places)) return b;
+  const next = b.ways.map((w) => w.end.go).filter((go) => go !== undefined);
+  return { ...b, ways: [], unexplained: { opcode: b.opcode, next: [...new Set(next)] } };
 }
 // The calls of a way with what was written before each of them, and the effects after the last one. All formulas speak
 // of what was there when the instruction began, so what an early effect changes is kept for those that come later.
@@ -255,6 +289,7 @@ const nameOf = (fn) => `f${String(fn).replace(/\W/g, '_')}`;
 export function printer(names) {
   const own = {
     variable: (name) => names.get(str(['var', name]))?.name ?? name,
+    object: (name) => names.get(str(['object', name]))?.name ?? name,
     cell: (g) => {
       const h = names.get(str(g[1]));
       return h?.kind === 'own' && isNum(g[2]) ? `${h.name}${g[2][1]}` : null;
@@ -311,26 +346,38 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
   );
   const functions = functionsOf(visits, operands);
   const lists = functions ? addressLists(explained) : new Set();
-  const assumed = new Set(); // Checks of the interpreter that never failed
+  const assumed = new Set();
+  const leftOut = new Map(); // Check of the interpreter that never failed -> the addresses where it stands
+  const leave = (check, pc) => {
+    assumed.add(check);
+    leftOut.set(check, (leftOut.get(check) ?? new Set()).add(pc));
+  };
   const outputs = [...run.outputs.values()];
-  const instructions = nodes.map((n) => blockOf(n, { fixed, operands, functions, lists, tables, assumed, outputs }));
+  const written = nodes.map((n) => blockOf(n, { fixed, operands, functions, lists, tables, leave, outputs }));
   // Where no step went, as far as the copy of the program tells.
   const unseen = new NeverRan(lifted, explained, made);
-  for (const b of instructions) {
+  for (const b of written) {
     for (const { end, way } of b.ways) {
       const isAddress = end.go !== undefined && /^\d+$/.test(end.go) && !found.has(end.go);
       const n = isAddress && !functions ? unseen.add(Number(end.go), found.get(b.id), way) : null;
       if (!n) continue;
       made.withoutLoops(n.id, n);
-      instructions.push(blockOf(n, { fixed, operands, functions, lists, tables, assumed, outputs }));
+      written.push(blockOf(n, { fixed, operands, functions, lists, tables, leave, outputs }));
     }
   }
-  const own = ownLists(instructions);
+  const own = ownLists(written);
   for (const key of own) if (isShared(JSON.parse(key))) own.delete(key);
   const places = new Places(own, guests.shared);
+  const instructions = written.map((b) => withoutNameless(b, places));
   let helpers = 0;
   const helper = () => ['var', `t${helpers++}`];
-  const all = new Map(instructions.flatMap((b) => asBlocks(b, helper, places)).map((b) => [b.id, b]));
+  // Which place the handlers are in is a matter of the interpreter.
+  const withoutHandlers = (b) => ({
+    ...b,
+    ways: b.ways.map((w) => ({ ...w, effects: w.effects.filter((e) => !e.isHandler) })),
+  });
+  const blocks = instructions.map(withoutHandlers).flatMap((b) => asBlocks(b, helper, places));
+  const all = new Map(blocks.map((b) => [b.id, b]));
   // Addresses that no step reached.
   const goals = [...all.values()].flatMap((b) => endsOf(b.end).map((e) => e.go));
   const missing = [...new Set(goals)].filter((go) => go !== undefined && !all.has(go));
@@ -361,6 +408,7 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
     lines: () => linesOf(bodies, entry, names),
     missing,
     assumed,
+    leftOut,
     needs: needsOf(formulas, names, live),
     listing: () => listing(instructions, found, names),
     subroutines: bodies.size - 1,
@@ -415,15 +463,30 @@ export function decompile(lifted, explained, { run: index = 0, others = [] } = {
   const { params, given, starts } = start;
   const isInterpreter = [...all.values()].some((f) => isDispatcher(f.blocks));
   const takes = [...params, ...given];
-  const heading = takes.map((p) => (p.value instanceof Ref ? p.name : `${p.name} = ${text(num(p.value))}`)).join(', ');
+  const heading = takes
+    .map((p) => (p.value instanceof Ref || p.value === UNKNOWN ? p.name : `${p.name} = ${text(num(p.value))}`))
+    .join(', ');
   const found = algorithmsIn(
     [...all.values()].map((f) => ({ name: f.guest.name, blocks: f.blocks })),
     main.initial,
   );
   const parts = [...all.values()];
   const assumed = [...new Set(parts.flatMap((f) => [...f.assumed]))];
+  const checks = Map.groupBy(
+    parts.flatMap((f) => [...f.leftOut]),
+    ([check]) => check,
+  );
+  const leftOut = [...checks].map(([check, all]) => ({
+    text: check,
+    pcs: [...new Set(all.flatMap(([, pcs]) => [...pcs]))],
+  }));
   const inside = [...declared(starts), ...main.inner.flatMap((f) => f.text()), ...main.lines()];
-  const lines = [{ text: `function vm(${heading}) {` }, ...assumptions(assumed, inside), ...inside, { text: '}' }];
+  const lines = [
+    { text: `function vm(${heading}) {` },
+    ...assumptions(leftOut.length, inside),
+    ...inside,
+    { text: '}' },
+  ];
   const listed = joinedListing(parts.map((f) => f.listing()));
   const ran = new Set(listed.filter((r) => r.count).map((r) => r.pc));
   const code = marked(lines, found, new Set(listed.map((r) => r.pc).filter((pc) => !ran.has(pc))));
@@ -438,12 +501,12 @@ export function decompile(lifted, explained, { run: index = 0, others = [] } = {
     listing: listed,
     missing: [...new Set(parts.flatMap((f) => f.missing))],
     assumed,
+    leftOut,
     functions: parts.reduce((sum, f) => sum + f.subroutines, parts.length - 1),
   };
 }
 // What the code takes for granted, at its top. The summary of the vm command names each check.
-function assumptions(assumed, lines) {
-  const checks = assumed.filter((a) => !/ is a constant: /.test(a)).length;
+function assumptions(checks, lines) {
   const isMarked = lines.some((l) => l.text.includes('/* assumed */'));
   const says = [
     isMarked && 'assumed: it was the same each time this ran, but nothing proves that it is a constant',
@@ -745,6 +808,26 @@ function write(list, depth, out, to, inner = null) {
 }
 
 // Address, opcode, operands and what it does, one line for each instruction that ran.
+// What an instruction writes, as statements. Its formulas speak of what was there before it, so where one of them reads
+// what an earlier one has changed, all are written at once: `[r1, r2] = [r2, r1];`.
+export function atOnce(effects, { show, statement }) {
+  const reads = (e, place) => [e.f, ...(e.to[0] === 'cell' ? e.to.slice(1) : [])].some((f) => mentions(f, place));
+  const isInOrder = (all) => all.every((e, n) => !all.slice(0, n).some((o) => changes(o).some((p) => reads(e, p))));
+  const short = pushes(effects);
+  if (isInOrder(short)) return short.map(statement).join(' ');
+  const all = (of) => effects.map((e) => show(of(e))).join(', ');
+  return `[${all((e) => e.to)}] = [${all((e) => e.f)}];`;
+}
+const mentions = (f, place) => [...walk(f)].some((g) => same(g, place));
+// What is written behind the end of a list makes it longer.
+function changes({ to }) {
+  if (to[0] !== 'cell') return [to];
+  const length = ['cell', to[1], ['num', 'length']];
+  const [, , at] = to;
+  const isBehind = same(at, length) || (at[0] === '+' && same(at[1], length) && isNum(at[2]) && at[2][1] >= 0);
+  return isBehind ? [to, length] : [to];
+}
+
 function listing(instructions, found, names) {
   const { show, statement } = printer(names);
   const rows = [];
@@ -752,7 +835,7 @@ function listing(instructions, found, names) {
     const n = found.get(b.id);
     const ways = b.ways.map((w) => {
       const when = w.conditions.map(([f, answer]) => show(answer ? f : ['!', f])).join(' && ');
-      const does = w.effects.map(statement).join(' ');
+      const does = atOnce(w.effects, { show, statement });
       const go = w.end.returns
         ? `return ${show(w.end.returns)}`
         : w.end.go !== undefined
