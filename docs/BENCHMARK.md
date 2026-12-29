@@ -52,6 +52,8 @@ script gives, for all inputs. It also gives the scorer wrong formulas, which it 
 | own | 1 to 3 | `bench/compile.js`: shuffled opcodes; merged opcodes and junk; a program in a text |
 | own | 4 | programs with functions of their own. Only results are known, no single instructions |
 | own | 5, 6 | `bench/hard-vm.js` with a rolling key; a VM inside a VM |
+| own | 5 | `bench/boxed-vm.js`: each handler stands in a box with other things and is taken out by a function; 50 instructions a call |
+| eval | 5 | `bench/eval-vm.js`, ours: the machine is made with `eval` behind another number of empty lines each time, makes its handlers with direct `eval`, some anew before each run with other names, and works out the key of its program from its own source |
 | random | 2, 3 | functions made at random, with 0, 2, 4 and 8 places where the input decides |
 | others | 4, 6 | js-virtualizer, plain and behind js-confuser |
 | others | 5 to 7 | js-confuser-vm with light, middle and strong settings: registers in one list, a table of handlers |
@@ -94,7 +96,7 @@ broke first:
 - **The number of opcodes breaks nothing**, and neither does the form of the program up to 20,000 numbers. Before 5f4f001 no text of that length
   was found.
 - **Steps break first.** Each takes about 100 bytes of trace, so a million of them fill the 100 MB that a script of a file may write, and are
-  more than a minute of work. The rest of a longer trace is missing, and `c1 vm` does not say so.
+  more than a minute of work. The rest of a longer trace is missing. `c1 vm` says so since 20cf0a4.
 - **Then the length of the program**, although only a quarter of it can run and few steps do: 20,000 numbers take three times as long
   as 1,000.
 - **Memory never broke first.** It stayed under 360 MB in all that got to the end; the others ran out of time before.
@@ -117,6 +119,9 @@ calculations all numbers stay the same.
 be 0. Only stopping or showing no program is a doubt; a remark beside a wrong answer is none. As long as the number is not 0, every run names
 the cases, those that did not run with the count from `kept.json`. One that is not known yet is called NEW, and the check ends with 1. Today it
 is 56, all in the second blind VM: 13 answers and 43 of new inputs.
+
+**Does not run** is counted beside it: the decompiled program threw an error or did not end. It has to be 0 as well, but everybody sees this
+fault, so a new one is named and does not fail the check by itself. Until 2026-12-29 these counted as wrong; none was among them.
 
 ## The next version of a VM
 
@@ -147,6 +152,52 @@ not the right one, and what is compared are pieces of handlers.
 
 This is a measurement and no feature yet: C1 has no command that carries notes from one version to the next. `carriedByFormula` in
 `bench/benchmark/versions.js` is small enough to become one.
+
+## Real targets
+
+Two scripts of others that the user chose, measured on 2026-12-29 before anything was built for them. Each page was only loaded and watched, with
+a new empty profile and without a click or a login, and then replayed offline. The recordings stay on one computer. Here are rates and
+counts only.
+
+**BotGuard**, on a public video page. One visit and one replay of each kind:
+
+| Replay, at most 60 s | no trace | interpreter only | chosen scripts traced | everything traced, 90 s |
+|---|---|---|---|---|
+| V8 steps of the loader and all it made | | | 23,630,048 | at least 43,339,165 |
+| of these in the hidden main script | | | not in the trace | 15,013,147, 34.6% |
+| Bytes a step | | | 2.3 | |
+| Recording | 25 MB | 25 MB | 88 MB | 420 MB, steps cut at 300 MB |
+| Loader to its 281st made script | 1.0 s | 0.8 s | 30.9 s | 33.6 s |
+| Requests, 182 in the visit | 176 | 179 | 56 | 86 |
+| Recorded answers used | 11,002 of 18,158 | 10,870 of 17,931 | 6,293 of 11,797 | 10,282 of 17,069 |
+
+- **The counts of steps are not from C1's analysis.** They come from a counter that follows no value (`tools/count-steps.js` and an earlier
+  form of it), because C1 cannot read the trace of everything: the code of one very large function of the page is lost, and nothing after it
+  can be read. The counter begins again behind such a hole. It passed over 6.2 of 314 MB, so the count is at least.
+- **The replay leaves the recorded way without a trace as well**, at the same call of the page's own code, before the loader runs.
+- **All of it is made with `eval`.** The loader (64,289 characters) makes the main script, and that one and its handlers make 40 to 45, 34 to 39,
+  58 and 148 to 156 more. The 57 handlers with most of the steps have 21 to 1,149 characters. Three of these handler scripts have 41.8% of the steps.
+- **The text of the main script changes.** It begins with thousands of empty lines, another number each time: 66,566 to 70,169 characters in
+  four runs. A trace that chooses scripts by their text does not find it.
+
+| Level | BotGuard |
+|---|---|
+| VM found | no. In the trace without the main script `findDispatch` names one place, 82 dispatches in 3 million steps: **not believed** |
+| Program, instructions, formulas, result, new ways | not reached |
+
+**One place does pick code by numbers**, seen with the counter and with the eye: a loop of 518 characters in a made script called 43
+different functions of 42 scripts at one place, 7,145 times. The main script has a loop of the same length: 30 functions, 881 calls. C1 found neither.
+In both, a function takes the handler out of a box before it is called. A VM of our own that does only this is not found either
+(`boxed/fnv1a`), and with the box taken away it is found.
+
+What else stops it: the trace. It has to follow what a script makes, keep the code of large functions, and be read in far less time:
+`findDispatch` took 51 to 70 s on it, whatever part of the steps it was allowed to look at.
+
+**Turnstile, test key, not Turnstile's real behaviour.** Cloudflare's demo page uses the public key that always passes: 1,018,314 steps,
+94.5% of them in the document of the challenge (817,446 characters), nothing made with `eval`. C1 called the loop that decodes its texts a VM, with
+82 of 82 opcodes explained. **That is wrong**, and an ordinary UTF-8 encoder was taken for one in the same way.
+
+**Turnstile with a real key:** not measured yet.
 
 ## Results
 
@@ -203,3 +254,8 @@ a minute, and with a VM inside none ends within a minute. Nothing of it is expla
 
 **Second blind VM, first result:** another place is taken for the dispatcher in all three programs, in three to ten seconds. A loop of the
 script is shown as its program, without a word of doubt, and every answer of it is wrong. That is the worst result in this table.
+
+**Second blind VM, what vm knows of it:** since 2026-12-29 not nothing any more. On lead-try (ef02d7c) C1 gives no wrong answer there, and no
+right one: "No program was found". The worker vm got that whole message, with the place `compare:3:33`, how often it ran, how many numbers it
+read, and the reason "the numbers it reads pick no instructions that differ". How the VM is built was not told. A later result is that of a VM
+whose error message was known, not of an untouched one.

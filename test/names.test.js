@@ -1,6 +1,8 @@
 // Names that agents and people give to functions and VM handlers: who counts, who may check, where they stand in the
 // answers, and when they go over to the next version of the code.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import { compile } from '../bench/compile.js';
 import { KnownNames, marked } from '../src/known-names.js';
@@ -11,8 +13,16 @@ import { skip } from './hook.js';
 import { HOME, Site } from './shop.js';
 
 const at = { kind: 'handler', script: 'aa', start: 3, opcode: '5', refs: [] };
-const named = (id, name, by, person = false) => ({ ...at, id, name, by, person });
-const check = (of, by, agrees, person = false) => ({ of, by, agrees, person, why: 'looked' });
+const named = (id, name, by, person = false) => ({ ...at, id, name, by, person, created: `T${id}` });
+let clock = 0;
+const check = (of, by, agrees, person = false) => ({
+  of,
+  by,
+  agrees,
+  person,
+  why: 'looked',
+  created: `T${100 + clock++}`,
+});
 
 test('a person counts more than an agent, and a name nobody believes counts last', () => {
   const stateOf = (names, checks = []) => {
@@ -163,4 +173,48 @@ test('a name has to look like one, and says who gave it', async (t) => {
   await assert.rejects(call('name', { recording, script: 1, functions: ['1:20=pack'] }), /Missing by/);
   await assert.rejects(call('name', { recording, by: 'ann' }), /Give handlers .* or functions/);
   assert.equal((await call('names')).total, 0);
+});
+
+test('what a person says in the C1 page counts for agents, and the page gets a copy of all names', async (t) => {
+  const { store, dir, call, file } = desk(t, { typed: true });
+  const profile = path.join(dir, 'data/profile');
+  fs.mkdirSync(profile);
+  const recording = file('1.c1rec', visit(`${PACK};a({})`));
+  const functions = ['1:20=pack body'];
+  await call('name', { recording, script: 1, functions, by: 'ann' });
+  const copy = () => JSON.parse(fs.readFileSync(path.join(profile, 'C1 names.json'), 'utf8'));
+  const [first] = copy().names;
+  assert.deepEqual([first.name, first.start, first.end, first.person], ['pack body', 0, PACK.length, false]);
+
+  // The page answers with lines that the browser adds. A bad one changes nothing, whatever its fields are called.
+  const created = new Date().toISOString();
+  const { script, start, end, kind } = first;
+  const added = { do: 'name', kind, script, start, end, refs: [], by: 'C1 page', person: true, created };
+  const lines = [
+    { do: 'check', id: 'page-check', of: first.id, agrees: false, why: 'no', by: 'C1 page', person: true, created },
+    { ...added, id: 'page-name', name: 'join parts', 'uid) VALUES(1);--': 'x' },
+    { ...added, id: 'page-bad', name: '<b>' },
+  ];
+  const said = path.join(profile, 'C1 names.jsonl');
+  fs.writeFileSync(said, `${lines.map((l) => JSON.stringify(l)).join('\n')}\n{"do":"name","id"`);
+  assert.equal((await callerOf(call, recording)).known_as, 'join parts');
+  const { items } = await call('names');
+  assert.equal(items.length, 1);
+  assert.equal(items[0].state, 'stated');
+  assert.deepEqual(items[0].data.earlier, ['pack body, by ann']);
+  assert.deepEqual([copy().names.length, copy().checks.length], [2, 1]);
+
+  // Another store with the same profile: neither loses the names of the other.
+  const before = process.env.C1_PROFILE;
+  process.env.C1_PROFILE = profile;
+  t.after(() => {
+    if (before === undefined) delete process.env.C1_PROFILE;
+    else process.env.C1_PROFILE = before;
+  });
+  const other = desk(t, { typed: true });
+  const own = other.file('2.c1rec', visit(`var newer=1;${PACK};a({})`));
+  await other.call('name', { recording: own, script: 1, functions: ['1:35=collect'], by: 'bob' });
+  assert.equal(copy().names.length, 3);
+  assert.equal((await call('names')).total, 2);
+  assert.equal(store.all('SELECT count(*) n FROM names')[0].n, 3);
 });

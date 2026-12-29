@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { LEVELS } from '../src/channel.js';
 import { desk } from './desk.js';
 import { pageModule } from './page-files.js';
 import { leaksIn, planted } from './planted.js';
@@ -101,6 +102,12 @@ class Fake {
     return [this, ...this.children.filter((c) => c instanceof Fake).flatMap((c) => c.all)];
   }
 }
+test('the view offers the level without contents only where the browser knows it', async () => {
+  const { levelsFor } = await pageModule('agents.js');
+  const names = (now) => levelsFor(now).map(([name]) => name);
+  assert.deepEqual(names({ level: 'read' }), ['off', 'read', 'ask', 'act']);
+  assert.deepEqual(names({ level: 'read', levels: LEVELS }), LEVELS);
+});
 test('the view shows what holds, also in a browser that does not know the setting', async (t) => {
   const { document, Node } = globalThis;
   globalThis.Node = Fake;

@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { parse } from 'acorn';
 
-const HOME = process.env.C1_HOOK ?? 'C:/src/c1/hook-test';
+const HOME = process.env.C1_HOOK ?? 'C:/src/c1/hook-test-engine';
 const LIBRARIES = `@babel/code-frame @babel/generator @babel/helper-globals @babel/helper-string-parser
   @babel/helper-validator-identifier @babel/parser @babel/template @babel/traverse @babel/types
   @jridgewell/gen-mapping @jridgewell/resolve-uri @jridgewell/sourcemap-codec @jridgewell/trace-mapping debug ms

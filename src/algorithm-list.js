@@ -136,21 +136,35 @@ export const valuesOf = (table) => (table.values ??= table.make());
 export const tableNamed = (name) => TABLES.find((t) => t.name === name);
 
 // Hashes that begin with the same numbers. `all`: every other constant of a member, `table`: the one it needs,
-// `uses`:
-// what is done with small numbers, for members that have no constant for themselves. The best known ones come first.
+// `uses`: what is done with small numbers, `turns`: all distances by which it turns a word to the left, `orders`: how
+// a list can hold these. The best known ones come first.
 const ROUNDS = [0x5a827999, 0x6ed9eba1, 0x8f1bbcdc];
 const PARALLEL = [0x50a28be6, 0x5c4dd124, 0x6d703ef3];
+const WORD = 32; // Bits
+const RIPEMD_TURNS = [5, 6, 7, 8, 9, 11, 12, 13, 14, 15];
+// For each of the four rounds of MD5. A list holds them once, or for each of the 64 steps, or one round alone.
+const MD5_TURNS = [
+  [7, 12, 17, 22],
+  [5, 9, 14, 20],
+  [4, 11, 16, 23],
+  [6, 10, 15, 21],
+];
+const ordersOf = (rounds) => [rounds.flat(), rounds.flatMap((r) => [r, r, r, r].flat()), ...rounds];
 const roots = (power) => primes(8).map((p) => fraction64(p, power));
 export const FAMILIES = [
   {
     start: [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476],
     members: [
-      { name: 'MD5', all: [], table: 'MD5' },
+      { name: 'MD5', all: [], table: 'MD5', turns: MD5_TURNS.flat(), orders: ordersOf(MD5_TURNS) },
       // SHA-0 differs only in that it does not turn the words by one.
-      { name: 'SHA-1', all: [0xc3d2e1f0, ...ROUNDS, 0xca62c1d6], uses: [['<<', 1]] },
-      { name: 'RIPEMD-160', all: [0xc3d2e1f0, ...ROUNDS, 0xa953fd4e, ...PARALLEL, 0x7a6d76e9] },
-      { name: 'MD4', all: ROUNDS.slice(0, 2), uses: [['<<', 3], ['<<', 11], ['<<', 19]] }, // prettier-ignore
-      { name: 'RIPEMD-128', all: [...ROUNDS, ...PARALLEL] },
+      { name: 'SHA-1', all: [0xc3d2e1f0, ...ROUNDS, 0xca62c1d6], turns: [1, 5, 30] },
+      {
+        name: 'RIPEMD-160',
+        all: [0xc3d2e1f0, ...ROUNDS, 0xa953fd4e, ...PARALLEL, 0x7a6d76e9],
+        turns: [...RIPEMD_TURNS, 10],
+      },
+      { name: 'MD4', all: ROUNDS.slice(0, 2), turns: [3, 7, 11, 19, 5, 9, 13, 15] },
+      { name: 'RIPEMD-128', all: [...ROUNDS, ...PARALLEL], turns: RIPEMD_TURNS },
     ],
   },
   {
@@ -164,8 +178,14 @@ export const FAMILIES = [
   {
     start: roots(2).map(HALVES[0]),
     members: [
-      { name: 'SHA-256', all: [], table: 'SHA-256' },
-      { name: 'BLAKE2s or BLAKE3', all: [], uses: [['>>>', 16], ['>>>', 12], ['>>>', 8], ['>>>', 7]] }, // prettier-ignore
+      {
+        name: 'SHA-256',
+        all: [],
+        table: 'SHA-256',
+        uses: [3, 10].map((n) => ['>>>', n]),
+        turns: [2, 13, 22, 6, 11, 25, 7, 18, 17, 19].map((right) => WORD - right),
+      },
+      { name: 'BLAKE2s or BLAKE3', all: [], turns: [16, 20, 24, 25] },
     ],
   },
 ];

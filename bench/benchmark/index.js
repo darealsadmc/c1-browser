@@ -13,7 +13,7 @@ import { MOST_SECONDS, nothing, scoreFresh } from './analyse.js';
 import { caseNamed, CASES, QUICK, UNSOLVED } from './cases.js';
 import { runChild } from './child.js';
 import { exportCases } from './export.js';
-import { changesSince, numbersOf, wrongWithoutDoubt } from './numbers.js';
+import { ANSWERS, brokenPrograms, changesSince, numbersOf, wrongWithoutDoubt } from './numbers.js';
 
 const AT_ONCE = 2;
 const PATIENCE = 5 * MOST_SECONDS; // On the clock. A case ends itself when it has computed for MOST_SECONDS
@@ -42,7 +42,7 @@ async function analyse({ name, part, level }) {
   const test = caseNamed(name);
   const { layers, inputs } = test;
   const fresh = layers.length ? scoreFresh(null, null, test, layers.at(-1)) : undefined;
-  const program = { right: 0, wrong: 0, unknown: inputs.length, examples: [] };
+  const program = { right: 0, wrong: 0, broken: 0, unknown: inputs.length, examples: [] };
   return {
     name,
     part,
@@ -64,9 +64,9 @@ const COLUMNS = [
   ['wrong', 5],
   ['unknown (ran)', 13],
   ['not comp.', 9],
-  ['decompiled', 22],
-  ['new inputs: on known ways', 27],
-  ['on others', 22],
+  ['decompiled', 33],
+  ['new inputs: on known ways', 36],
+  ['on others', 33],
   ['stay with 1/2/5 rec.', 20],
   ['s', 6],
   ['MB', 5],
@@ -77,7 +77,7 @@ const line = (cells) =>
     .join(' ')
     .trimEnd();
 
-const verdicts = ({ right, wrong, unknown }) => `${right} right ${wrong} wrong ${unknown} ?`;
+const verdicts = ({ right, wrong, broken, unknown }) => `${right} right ${wrong} wrong ${broken} fail ${unknown} ?`;
 // Inputs that nobody recorded, apart by whether they stay on ways that the one recording took.
 function freshCells(fresh) {
   if (!fresh) return ['-', '-', '-'];
@@ -112,13 +112,16 @@ function print(result) {
   }
   for (const problem of result.problems) console.log(`    ${problem}`);
   if (!values.wrong) return;
-  if (program.wrong || result.fresh?.on.wrong || result.fresh?.off.wrong) {
+  if ([program, result.fresh?.on, result.fresh?.off].some((score) => score?.wrong || score?.broken)) {
     for (const what of result.assumed) console.log(`    assumed: ${what}`);
   }
   for (const layer of result.layers)
     for (const one of layer.examples) console.log('   ', JSON.stringify(one).slice(0, 400));
   for (const one of program.examples) console.log('   ', JSON.stringify(one).slice(0, 300));
 }
+
+const inWords = ([right, wrong, broken, unknown]) =>
+  `${right} right, ${wrong} wrong, ${broken} do not run, ${unknown} not known`;
 
 function printTotals(results) {
   const all = numbersOf(results);
@@ -130,25 +133,23 @@ function printTotals(results) {
   for (const part of [...new Set(results.map((result) => result.part))]) {
     const [instructions, right, partly, wrong] = ['instructions', 'formulas right', 'formulas partly', 'formulas wrong'].map((name) => sum(part, name)); // prettier-ignore
     const share = (n) => `${((100 * n) / instructions).toFixed(1)}%`;
-    const programs = `${sum(part, 'answers right')} right, ${sum(part, 'answers wrong')} wrong, ${sum(part, 'answers unknown')} not known`; // prettier-ignore
+    const programs = inWords(ANSWERS.map((verdict) => sum(part, `answers ${verdict}`)));
     console.log(
       `${part}: ${instructions} instructions, formulas ${share(right)} right, ${share(partly)} partly, ${share(wrong)} wrong; answers of decompiled programs: ${programs}`,
     );
     const inputs = sum(part, 'fresh inputs');
     if (!inputs) continue;
-    const of = (where) => ['right', 'wrong', 'unknown'].map((verdict) => sum(part, `fresh ${where} ${verdict}`));
-    const [on, off] = [of('on'), of('off')];
+    const of = (where) => inWords(ANSWERS.map((verdict) => sum(part, `fresh ${where} ${verdict}`)));
     const stay = [1, 2, 5].map((count) => `${((100 * sum(part, `fresh stay${count}`)) / inputs).toFixed(0)}%`);
     console.log(
-      `  ${inputs} new inputs: on known ways ${on[0]} right, ${on[1]} wrong, ${on[2]} not known; on others ${off[0]} right, ${off[1]} wrong, ${off[2]} not known; ${stay.join(', ')} stay on known ways with 1, 2, 5 recordings`,
+      `  ${inputs} new inputs: on known ways ${of('on')}; on others ${of('off')}; ${stay.join(', ')} stay on known ways with 1, 2, 5 recordings`,
     );
   }
 }
 
-// It has to be 0. As long as it is not, every run says so and names where. Gives whether one is new.
-function printWrong(before, now) {
-  const { total, cases } = wrongWithoutDoubt(before, now);
-  console.log(`\nWrong without doubt, over all cases: ${total}${total ? ', and it has to be 0' : ''}`);
+// Both have to be 0. As long as one is not, every run says so and names where. Gives whether one is new.
+function printFaults(what, { total, cases }) {
+  console.log(`\n${what}, over all cases: ${total}${total ? ', and it has to be 0' : ''}`);
   for (const { name, count, known, ran } of cases) {
     const since = count > known ? `NEW, it was ${known}` : 'known';
     console.log(`  ${name.padEnd(28)} ${String(count).padEnd(4)} ${since}${ran ? '' : ', not run now'}`);
@@ -191,7 +192,9 @@ else {
     const before = JSON.parse(fs.readFileSync(against, 'utf8'));
     const { lines, worse: isLower } = changesSince(before, numbers, { isTimed: !isCheck });
     console.log(`\n${lines.join('\n') || 'No number changed'}`);
-    const worse = printWrong(before, numbers) || isLower;
+    const worse = printFaults('Wrong without doubt', wrongWithoutDoubt(before, numbers)) || isLower;
+    // Deceives nobody, and what was right before and fails now is a number that fell.
+    printFaults('Does not run', brokenPrograms(before, numbers));
     if (isCheck) console.log(worse ? 'A number fell.' : 'Nothing fell.');
     process.exitCode = worse ? 1 : 0;
   }

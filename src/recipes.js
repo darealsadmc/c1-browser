@@ -52,7 +52,7 @@ export const RECIPES = [
       LIVE, 'scripts and overview: which scripts take the most time, and which were made while running.',
       'capture with functions, then code, a tool of more: a function that runs thousands of times in a script with few functions is where to look.',
       'source on events of the slowest: look for a loop that takes a number from an array and picks what to do by it (a switch, or a table of functions), and for a long array or text it reads from.',
-      'names lists what others already know of this script. name keeps what you find out about a handler, for them too.',
+      'seen_before (a tool of more) tells whether another recording has this code or an earlier version of it. names lists what others already know of this script. name keeps what you find out about a handler, for them too.',
       'With a trace of V8\'s steps, vm shows the opcodes, the program and the code; vm with show tests and against a second trace says which formulas held on other input. Call what is untested or not explained exactly that.',
       'A decompressor, a parser and a game look similar. A VM runs the same program for other inputs; one recording cannot prove that.',
       'Answer with the loop, the table of operations and the program, each with script, line and column, and call it "likely" until two recordings with different inputs show the same program.',

@@ -23,7 +23,7 @@ of a line is the first of the bytes that it stands for.
 The text is JavaScript, so it can be tested and not only looked at. `| 0` and `>>> 0` stay where the bits matter. Words such as `load32`
 are functions of `src/wasm-runtime.js`. What the text does is compared with the engine: 49,367 assertions of the official tests, random
 programs, and real modules (`test/wasm-spec.test.js`, `test/wasm-readable.test.js`). `check` does the same with any module; it says for how
-many inputs, and how many ways through the code they reached.
+many inputs, how many ways through the code there are and how many of them the runs came to, and names the functions where some are missing.
 
 Without a readable form: objects of the engine (the "GC" types), exceptions, memories with addresses of 64 bits. Such a function is
 named with the reason. Different on purpose: the bits inside a NaN, and very deep tail calls.

@@ -1,6 +1,7 @@
 // What a host is for, as far as it is known for certain. The list is short on purpose: names that are well known for
 // exactly one use.
 // Whatever is not here is called third party. It is never guessed from how a name looks.
+import { ownerOf } from './owners.js';
 import { covers, siteOf } from './sites.js';
 
 export const PARTIES = {
@@ -34,17 +35,6 @@ const KNOWN = {
 const RULES = Object.entries(KNOWN).flatMap(([party, words]) =>
   words.split(/\s+/).map((word) => [party, ...word.split(/(?=\/)/)]),
 );
-// Endings under which people register names, where the last two words are not yet a name of their own.
-const DOUBLE = /\.(co|com|net|org|gov|edu|ac|gob|or|ne|go)\.[a-z]{2}$/;
-const PLACES =
-  /(^|\.)(github\.io|pages\.dev|workers\.dev|vercel\.app|netlify\.app|herokuapp\.com|blogspot\.com|web\.app)$/;
-function ownerOf(host) {
-  const name = host.replace(/:\d+$/, '');
-  if (/^[\d.]+$|^\[/.test(name)) return host;
-  const deep = DOUBLE.test(name) || PLACES.test(name);
-  return name.split('.').slice(deep ? -3 : -2).join('.'); // prettier-ignore
-}
-
 // One host can serve several uses. Then the one that says most about it counts.
 const TELLING = ['challenge', 'ads', 'analytics', 'first', 'cdn', 'third'];
 export const mostTelling = (parties) => TELLING.find((p) => parties.includes(p));
@@ -55,7 +45,9 @@ export function partyOf(url, page) {
   const { pathname } = URL.parse(url);
   // Cloudflare serves its challenge from the site's own address.
   if (/^\/cdn-cgi\/(challenge-platform|turnstile)\//.test(pathname)) return 'challenge';
-  const known = RULES.find(([, name, path]) => covers([name], host) && (!path || pathname.startsWith(path)));
+  const known = RULES.find(
+    ([, name, path]) => covers([name], host) && (!path || `${pathname}/`.startsWith(`${path}/`)),
+  );
   const own = page && siteOf(page) && ownerOf(siteOf(page)) === ownerOf(host);
   // A company's own page is first party for its own files, but a challenge stays one.
   if (own && known?.[0] !== 'challenge') return 'first';

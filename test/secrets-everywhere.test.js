@@ -5,108 +5,11 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { harness } from '../src/verbs.js';
 import { desk } from './desk.js';
+import { begin, saidBy } from './full-desk.js';
 import { FROM_FILES, WITH_BROWSER } from './every-verb.js';
-import { OpenBrowser } from './open-browser.js';
 import { leaksIn, planted, SECRETS, SHORT } from './planted.js';
-import { HOME, shop, Site } from './shop.js';
-
-// The text of the page, read by the browser.
-const pageText = (store) => {
-  const visible = [{ text: `Signed in with ${SECRETS.stored}` }];
-  const hidden = [{ at: 'p', why: 'hidden', text: SECRETS.set }];
-  const attributes = [{ on: 'input', name: 'value', text: SECRETS.password }];
-  const text = {
-    frames: [{ url: HOME }],
-    visible,
-    hidden,
-    comments: [{ text: SECRETS.cookie }],
-    attributes,
-    invisible_characters: 0,
-  };
-  return store.put(Buffer.from(JSON.stringify(text)));
-};
-// A session made with capture, which diff can compare.
-const captured = (store, n) => {
-  const id = store.insert('instances', { label: 'made', url: HOME, started: '', ended: '2027', config: '{}' });
-  const headers = JSON.stringify({
-    cookie: `sid=${SECRETS.cookie}`,
-    'x-auth-token': SECRETS.token_header,
-    'x-n': String(n),
-  });
-  const body = store.put(Buffer.from(JSON.stringify({ password: SECRETS.password, n, note: SECRETS.stored })));
-  const url = `${HOME}?t=${SECRETS.set}${n}`;
-  store.insert('requests', {
-    instance: id,
-    url,
-    method: 'POST',
-    req_headers: headers,
-    resp_headers: '{}',
-    req_body: body,
-  });
-  return id;
-};
-const numbers = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
-
-async function begin(t, options) {
-  const all = desk(t, options);
-  const { store, dir, save, file } = all;
-  const bytes = planted();
-  const [first, other] = [file('visit.c1rec', bytes), file('other.c1rec', shop())];
-  const [id, second] = [save(first), save(first)];
-  new OpenBrowser(path.join(dir, 'data/profile')).write(bytes);
-  store.insert('texts', {
-    instance: id,
-    target: 'FRAME1',
-    url: HOME,
-    title: 'Shop',
-    moment: 'at the end',
-    taken: '',
-    hash: pageText(store),
-  });
-  const { call, verbs } = harness(store, { mask: false });
-  const { events } = await call('events', { recording: first, limit: 500 });
-  const numbersOf = async (kind) =>
-    (await call('events', { recording: first, kind, limit: 500 })).events.map((e) => e.event);
-  const saved = (await call('events', { id, limit: 500 })).events;
-  const { requests, scripts } = await call('show', { id });
-  const x = {
-    id,
-    second,
-    file: first,
-    other,
-    events: events.map((e) => e.event),
-    savedEvents: saved.map((e) => e.event),
-    sends: await numbersOf('send'),
-    reads: await numbersOf('take'),
-    captures: [captured(store, 1), captured(store, 2)],
-    login: events.find((e) => JSON.stringify(e).includes('/login')).event,
-    savedLogin: saved.find((e) => JSON.stringify(e).includes('/login')).event,
-    requests: requests.map((r) => r.id),
-    hashes: [
-      ...new Set(
-        [...requests.flatMap((r) => [r.req_body, r.resp_body]), ...scripts.map((s) => s.hash)].filter(Boolean),
-      ),
-    ],
-    scripts: numbers(1, scripts.length),
-    guesses: Object.values(SECRETS),
-    note: (await call('note', { target: 'shop', text: 'a beginning' })).id,
-    views: verbs.slice.props.view.enum,
-    ways: verbs.execution.props.how.enum,
-  };
-  return { ...all, x, verbs };
-}
-
-// What a call gives whoever asked: the answer, or the words of the error.
-const saidBy = async (call, name, input) => {
-  const steps = [];
-  const told = await call(name, input, (...step) => steps.push(step)).catch((e) => {
-    assert.equal(e.constructor, Error, `${name} ${JSON.stringify(input)}: ${e.stack}`); // Anything else is a mistake of ours.
-    return { error: e.message };
-  });
-  return { told, text: JSON.stringify([told, steps]) };
-};
+import { HOME, Site } from './shop.js';
 
 test('every verb has arguments here, and none is left from one that is gone', async (t) => {
   const { verbs } = await begin(t);
@@ -217,7 +120,7 @@ test('what a page keeps is known from the tape of a capture as well', async (t) 
   const { call, file, save, store } = desk(t, { typed: true, mask: true });
   save([file('visit.c1rec', planted())]);
   fs.rmSync(path.join(store.dir, 'recordings'), { recursive: true });
-  const { total, hits } = await call('search', { text: SECRETS.stored });
+  const { total, recordings } = await call('search', { text: SECRETS.stored });
   assert.ok(total > 0, 'it stands in there');
-  assert.deepEqual(leaksIn(JSON.stringify(hits), { stored: SECRETS.stored, stored_field: SECRETS.stored_field }), []);
+  assert.deepEqual(leaksIn(JSON.stringify(recordings), { stored: SECRETS.stored, stored_field: SECRETS.stored_field }), []);
 });

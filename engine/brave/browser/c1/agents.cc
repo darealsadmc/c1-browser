@@ -29,7 +29,7 @@ namespace {
 
 constexpr size_t kLongest = 64 * 1024;
 constexpr size_t kMostSites = 500;
-constexpr std::array<std::string_view, 4> kLevels = {"off", "read", "ask", "act"};  // As Level.
+constexpr std::array<std::string_view, 5> kLevels = {"off", "structure", "read", "ask", "act"};  // As Level.
 
 // A list with something in it that is no site is refused as a whole. Leaving that out would show an agent what somebody wanted to hide.
 bool ReadSites(const base::DictValue& all, std::string_view name, std::vector<Site>& sites) {
@@ -116,7 +116,10 @@ bool Agents::Narrower(const Rights& before, const Rights& now) {
 }
 
 base::DictValue Agents::State() const {
+  base::ListValue levels;
+  for (std::string_view level : kLevels) levels.Append(level);
   return base::DictValue()
+      .Set("levels", std::move(levels))  // The page offers those this build knows.
       .Set("level", kLevels[static_cast<size_t>(rights_.level)])
       .Set("sites", Names(rights_.sites))
       .Set("hidden", Names(rights_.hidden))
@@ -130,6 +133,7 @@ void Agents::Apply(bool end_connections) {
   if (file_.empty()) return;
   base::DictValue state = State();
   state.Remove("connected");
+  state.Remove("levels");
   if (pipe_) state.Set("pipe", pipe_->name());
   // In order, so that the last change is the one that stays.
   static base::NoDestructor<scoped_refptr<base::SequencedTaskRunner>> writer(

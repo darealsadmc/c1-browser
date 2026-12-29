@@ -174,7 +174,11 @@ const literal = (v) =>
         ? `0x${v.toString(16)}`
         : String(v);
 const isNumberish = (v) => Number.isInteger(v);
-export const numberText = literal;
+// Constants of hashes are known by their unsigned number: 0x811c9dc5 and not -2128831035.
+const isWideNegative = (v) => isNumberish(v) && v < -99999 && v >= -(2 ** 31);
+const unsigned = (v) => `0x${(v >>> 0).toString(16)} | 0`;
+const BITWISE = new Set(['|', '^', '&', '<<', '>>', '>>>']);
+export const numberText = (v) => (isWideNegative(v) ? unsigned(v) : literal(v));
 
 // JavaScript-like text. `names`: { variable(name), object(name), operand(n), address(n) } say what things are called.
 export function text(f, names = {}, outer = 0) {
@@ -182,7 +186,9 @@ export function text(f, names = {}, outer = 0) {
   const wrap = (s, rank) => (rank < outer ? `(${s})` : s);
   switch (f[0]) {
     case 'num': {
-      const plain = typeof f[1] === 'number' && outer > 12 && literal(f[1])[0] === '-' ? `(${literal(f[1])})` : literal(f[1]); // prettier-ignore
+      if (outer === 0 && isWideNegative(f[1])) return `${unsigned(f[1])}${f[2] ? ` /* ${f[2]} */` : ''}`;
+      const isSigned = typeof f[1] === 'number' && literal(f[1])[0] === '-';
+      const plain = isSigned && outer > 11 ? `(${literal(f[1])})` : literal(f[1]);
       return f[2] ? `${plain} /* ${f[2]} */` : plain;
     }
     case 'op':
@@ -275,5 +281,7 @@ export function text(f, names = {}, outer = 0) {
     return wrap(`${t(f[1], 11)} - ${literal(-f[2][1])}`, 11);
   // The only one that goes from right to left, and it takes no sign on its left.
   if (f[0] === '**') return wrap(`${t(f[1], 15)} ** ${t(f[2], rank)}`, rank);
-  return wrap(`${t(f[1], rank)} ${f[0]} ${t(f[2], rank + 1)}`, rank);
+  const isBitwise = BITWISE.has(f[0]);
+  const side = (g, r) => (isBitwise && g[0] === 'num' && isWideNegative(g[1]) ? `(${t(g)})` : t(g, r));
+  return wrap(`${side(f[1], rank)} ${f[0]} ${side(f[2], rank + 1)}`, rank);
 }

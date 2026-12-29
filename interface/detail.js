@@ -253,6 +253,6 @@ export function detail(box, item, { app, ask, choose, item: byId, close }) {
     went.replaceChildren(...(found.length || !isSend ? found : [el('p', { class: 'soft' }, 'No value of a browser API recognised in it')]));
     if (!request) return;
     request.counted('Values', f.total.holds);
-    request.inQuery(f.holds);
+    request.marked(f.holds);
   });
 }

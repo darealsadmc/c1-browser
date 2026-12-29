@@ -85,6 +85,7 @@ export function firstBreak({ failed, stage, isCut, layer, program }) {
   if (failed) return `analysis: ${failed.replace(/^\w*Error: /, '')}`;
   if (layer.dispatcher !== 'right') return `analysis: dispatcher ${layer.dispatcher}`;
   if (layer.missed || layer.formulas.wrong) return `analysis: ${layer.missed} instructions not known, ${layer.formulas.wrong} wrong`; // prettier-ignore
+  if (program.broken) return `analysis: ${program.broken} answers did not come, the program does not run`;
   if (program.wrong || program.unknown) return `analysis: answers ${program.wrong} wrong, ${program.unknown} not known`;
   return null;
 }
@@ -100,7 +101,8 @@ const row = (cells) => cells.map((cell, n) => String(cell ?? '-').padEnd(WIDTHS[
 function print(result) {
   const { layer, program } = result;
   const known = layer && `${layer.ran - layer.missed}/${layer.ran}`;
-  const answers = program && `${program.right}/${program.right + program.wrong + program.unknown}`;
+  const answers =
+    program && `${program.right}/${program.right + program.wrong + (program.broken ?? 0) + program.unknown}`;
   const cells = [result.name, result.trace, layer?.dispatcher, known, answers, result.seconds, result.megabytes, '']; // prettier-ignore
   console.log(`${row(cells)}  ${firstBreak(result) ?? 'nothing'}`);
 }

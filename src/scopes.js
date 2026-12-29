@@ -1,10 +1,14 @@
 // The syntax tree of a script, and which variable each name in it stands for.
-import { parsers } from 'prettier/plugins/acorn';
+import { parsers } from './parser.js';
+import { regroup } from './regroup.js';
 
 const ASIDE = new Set(['loc', 'range', 'extra', 'comments', 'directives', 'parent']);
 const FUNCTION = /^(FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/;
 
-export const parse = (text) => parsers.acorn.parse(text, { originalText: text, filepath: 'script.js' });
+export function parse(text) {
+  const ast = parsers.acorn.parse(text, { originalText: text, filepath: 'script.js' });
+  return regroup(ast, text, [...walk(ast)]);
+}
 export const isFunction = (node) => FUNCTION.test(node?.type);
 
 // The nodes right below one, in the order of the text. A short property `{ a }` has only its value.

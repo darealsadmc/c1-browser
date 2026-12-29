@@ -9,6 +9,7 @@ import { fromPage } from './untrusted.js';
 
 const LEVEL = {
   off: 'The person has turned agents off. Saved recordings can still be read.',
+  structure: 'You see structure, counts and digests: which event caused which, how many, how long. <24 characters, 5f3a9c01d2e4> stands for a text that is held back. Equal digests are equal texts. Tools that show or search contents refuse.',
   read: 'You can read what C1 records. To click, type or open sites, the person has to allow it in C1 under Agents.',
   ask: 'You can read, and act on sites that are open already or that the person allowed.',
   act: 'You can read, and act on every site.',
@@ -19,6 +20,12 @@ const REDACTION = {
   off: 'off: values are shown as they are. Do not pass on what the question does not need.',
 };
 
+// Not the whole address: a page chooses the rest of it, and start is read before anything else.
+const siteOf = ({ url }) => {
+  const { origin, protocol } = URL.parse(url ?? '') ?? {};
+  return origin && origin !== 'null' ? origin : (protocol ?? '');
+};
+
 function openNow(open, level) {
   if (level === 'off') return { note: 'C1 is not to be read' };
   try {
@@ -26,21 +33,22 @@ function openNow(open, level) {
     if (since === undefined) return { note: 'C1 is not open. The person can start C1.exe, or watch opens a page of its own' };
     if (!name) return { note: 'C1 is open but does not record' };
     const { pages } = open('live');
-    return { note: 'C1 is open and records', sites: pages.slice(-10).map((p) => fromPage('page', { url: p.url })) };
+    return { note: 'C1 is open and records', sites: [...new Set(pages.slice(-10).map(siteOf))].map((url) => fromPage('page', { url })) };
   } catch (e) {
     return { note: e.message };
   }
 }
 
-export function startVerbs(store, { str, int, open }) {
+export function startVerbs(store, { str, int, open, structure }) {
   return {
     start: {
       about: 'Begin here: whether C1 is open and which sites it shows, what you are allowed to do, and the ways of working that fit common questions.',
       props: {},
       run() {
         const rights = readRights(profileOf(store));
-        const { level, pipe } = rights;
-        const connected = level === 'read' || level === 'off' || !!pipe;
+        const { pipe } = rights;
+        const level = structure && rights.level !== 'off' ? 'structure' : rights.level;
+        const connected = !['ask', 'act'].includes(level) || !!pipe;
         return {
           now: openNow(open, level), allowed: { level, note: connected ? LEVEL[level] : 'The person allowed acting, but C1 is not open' },
           redaction: { note: REDACTION[redacts(rights) ? 'on' : 'off'] },

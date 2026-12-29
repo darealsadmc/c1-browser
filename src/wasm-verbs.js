@@ -255,8 +255,10 @@ const SHOWS = {
   async check(x, { function: word, after, limit = Infinity, seconds = SECONDS }) {
     const only = word === undefined ? { from: after, count: limit } : { from: x.find(word), count: 1, inputs: 40 };
     const r = await inThread('check', x.bytes, { ...only, seconds }, seconds * 2 + 10);
+    const sum = (key) => r.ways.reduce((n, w) => n + w[key], 0);
+    const partly = r.ways.filter((w) => w.reached < w.all).sort((p, q) => q.all - q.reached - (p.all - p.reached));
     return {
-      note: 'Each function ran in the engine and as readable code, with the same inputs, memory and answers from outside. It shows that the readable form is right for these inputs, not for all', // prettier-ignore
+      note: 'Each function ran in the engine and as readable code, with the same inputs, memory and answers from outside. It shows that the readable form is right for these inputs, not for all, and nothing about ways that no run came to: bodies of functions and loops, and sides of a question', // prettier-ignore
       functions: r.looked,
       same: r.functions.same,
       wrong: r.functions.wrong,
@@ -265,7 +267,9 @@ const SHOWS = {
       runs: r.runs,
       ended_in_a_trap: r.stopped,
       cut_off: r.cutOff,
-      ways_reached: r.ways,
+      ways: sum('all'),
+      ways_reached: sum('reached'),
+      ...(partly.length && { not_all_reached: { total: partly.length, items: partly.slice(0, 20).map((w) => ({ function: w.index, ways: w.all, ways_reached: w.reached, data: fromPage('script', { name: x.nameOf(w.index) }) })) } }), // prettier-ignore
       ...(r.wrong.length && { differences: fromPage('script', { values: few(r.wrong.map((w) => `function ${w.index}(${w.args.join(', ')}): ${w.why}`), 20) }) }), // prettier-ignore
       ...(r.next !== null && { more: `after: ${r.next}` }),
     };

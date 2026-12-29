@@ -71,6 +71,11 @@ one, so the slowness cannot be measured; the depth can.
 `Before` in a block is the number of the record that came right before it on that thread, so the calls inside a script and the calls of
 browser APIs have one order. Each function also says to which page or worker it belongs, so one trace covers frames and workers.
 
+**Counting without reading.** `node tools/count-steps.js RECORDING` gives the steps by script and function of a trace of any length, in
+seconds and with little memory. A step can only be read when the bytecodes of its function are known, so one lost `FunctionCode` makes
+everything after it unreadable for the lifting. This counter begins again at the next place where a known function starts and the next 300
+entries fit exactly, and says how many bytes it passed over (`src/step-count.js`). It knows no values behind a hole.
+
 **Limits of the trace in the browser**
 
 - Windows on x64 only: the stub is assembly.
@@ -179,7 +184,7 @@ its opcodes. Decompiled, they are the original functions again and right for inp
 
     function vm(r195, r210 = "hello") {        // r195 is Math, which the VM was given
       let r20, r117;
-      r20 = -2128831035;
+      r20 = 0x811c9dc5 | 0;
       r117 = 0;
       while (r117 < r210.length) {
         r20 = r195.imul(r20 ^ r210.charCodeAt(r117), 0x1000193);
@@ -301,13 +306,14 @@ name of that value.
 `src/algorithms.js` names hashes, ciphers and generators by their constants, by what is done with them, and by tables that were read. The
 name stands behind the line where the first constant is used. `strong`: every constant that tells it from its relatives is there. `likely`:
 most of it is; `missing` names what was not seen, and `changed` a constant that is close to the right one (a few bits or one byte), with
-both values. `possible`: a sign that other code has too. Other shifts or another number of rounds are not noticed for the hashes below; only
-the results of a program prove that it is the original.
+both values. `possible`: a sign that other code has too. For the hashes below, every distance by which they turn words belongs to the signs
+as well, in the code or in a list: SHA-1 with a turn by 6 in the place of 5 is `likely`, and both numbers are named. Not noticed are another
+number of rounds and turns that changed places in the code; only the results of a program prove that it is the original.
 
 Many hashes begin with the same numbers. MD5, SHA-1, RIPEMD-160, MD4 and RIPEMD-128 share four, SHA-1 and RIPEMD-160 also the fifth and three
 constants of their rounds; SHA-512 holds the start of SHA-256, and BLAKE2 has them too. Such a hash is only named alone if no relative
-fits what was found, otherwise all that fit are named. What has no constant for itself needs its shifts: `<< 1` for SHA-1 (SHA-0 lacks it),
-those of MD4 and of BLAKE2. BLAKE2s and BLAKE3 are not told apart.
+fits what was found, otherwise all that fit are named. What has no constant for itself is known by its turns: the one by 1 for SHA-1 (SHA-0
+lacks it), those of MD4 and of BLAKE2. BLAKE2s and BLAKE3 are not told apart.
 
 ### What the VM is for
 
@@ -339,8 +345,8 @@ at its moving end is a stack. Beside a stack, a list that is mostly moved and se
 `strong` needs 95% of at least 8 uses, `likely` 60%. `--as '#17=stack,s0.4=position'` overrules it: position and program are chosen before
 the trace is cut into steps, the others change what the rest is taken for. Choices are not kept with the recording yet.
 
-For a view: `new VmView(lifted, explained, { choices })` in `src/vm-view.js` has `meta`, `step(n)`, `changes(n, against)`, `near(from, to)`
-and `value(slot, n)`.
+The VM view of the C1 page (docs/INTERFACE.md) asks `src/vm-desk.js`. Below it, `new VmView(lifted, explained, { choices })` in
+`src/vm-view.js` has `meta`, `step(n)`, `changes(n, against)`, `near(from, to)` and `value(slot, n)`.
 
 ### Following a value
 
@@ -359,6 +365,53 @@ change from outside, or `unknown`. `argument2` stands for what the call of that 
 `src/vm-sent.js` joins this with `src/taint.js`, which follows the values of the whole page and counts the same steps of V8. A field that other
 code sends still names the steps of the VM that made the readings in it (`read_at`). For the 442 instructions behind the hash of
 `bench/browser-vms.js` the way back takes 12 ms, and it finds its nine readings and its input and nothing else.
+
+### The code of one field
+
+`c1 extract <recording> [event] [field]`, verb `extract`: the calculation behind a request or one field of it, as a function that is given
+the readings. Nothing of the VM, the obfuscation or the other fields is in it. An FNV-1a hash inside a VM comes out as
+
+    function made({ now }) {
+      const text = "hello " + now;
+      let x = 0x811c9dc5;
+      for (let i = 0; i < text.length; i++) {
+        x = Math.imul(x ^ text.charCodeAt(i), 0x1000193);
+      }
+      return String(x >>> 0);
+    }
+
+1. `src/source-slice.js` goes back from the value through every calculation that src/shadow.js did again, and lists them in their order. What
+   is the same for all inputs becomes a constant. Objects stay objects only where an input decides what is read or written in them, or where a
+   built-in takes them whole. Each line is calculated once more; one that does not give what V8 had becomes an input called `recorded`.
+2. `src/reroll.js` finds the same operations again and again and makes loops of them, also inside each other. The order never changes. An
+   argument may count with the loop, come from a table, or be a value of one or more rounds before.
+3. `src/source-text.js` writes it down, and `src/extract.js` runs it alone with the recorded inputs and compares. If the form with loops does
+   not give the value, the plain list is used and the answer says so.
+
+A loop gets the condition of the script, such as `i < text.length`, when that condition was seen once in each round and ended it. Otherwise it
+has the recorded number of rounds.
+
+The value may be a text or bytes: a buffer, a typed array, a `DataView` or a part of one, also inside the options of `fetch` or a `Blob`. All
+views of one buffer are one memory, so a number written as 32 bits and read as a byte is followed. Messages of a WebSocket
+cannot be traced yet, because an offline replay opens none and the code that sends never runs; the answer says so.
+
+`--show file` (with `--out F` the default) gives a file that runs by itself in Node or in a console: the code, the recorded inputs and the
+recorded result. It ends with an error if the two differ.
+
+`--show steps` tells nothing in words. It lists the last calculations, each with the step of V8 in which it ran, such as
+`#4711 = #4705 ^ #4698`, and for everything they are made of that is not shown the step, how many calculations stand behind it and which
+readings. `--step 4705` goes on from there. The test walks through all layers and meets every calculation.
+
+Every answer has `size`: the steps and bytes of the whole trace, what is left of them, and how many inputs have no known source. `decisions`
+lists the branches an input decided, by function and bytecode, with how often they were true. They are not part of the code. There is no line
+number, because V8's bytecode is recorded without positions in the source.
+
+What it cannot do, and says in `only_for_this_recording`: only the ways that were taken are in the code. CRC-32 calculated bit by bit asks each
+bit, so its code is right for this recording and for nothing else. A value that came back from a cipher of the browser, from a callback of
+`sort` or `replace`, or from a class nobody watched is an input called `recorded`.
+
+`test/extract.test.js` has the proof: SHA-1, MD5, TEA, XTEA, MurmurHash3, FNV and others, plain and inside a VM, give what the original gives
+for inputs that were never recorded, for texts also of other lengths. So do two VMs that others wrote.
 
 ## The `vm` command
 

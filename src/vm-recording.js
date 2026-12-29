@@ -39,6 +39,16 @@ async function vmOf(records, { dispatcher, fetch, choices = new Map() }, again) 
   return Object.assign(vm, { reading });
 }
 
+// Writes the recording with every step of a script, and the program of its VM, to a file: what the VM view of the C1
+// page opens. Only for the command line, since an agent may not say where a file goes. Gives its size.
+export async function keepTrace(store, name, to) {
+  const from = sourceOf(store, name, { keep: to });
+  if (from.isRecorded)
+    throw new Error('Name a script, as <session>:<script> or a .js file. A recording is a file already');
+  await withProgram(from.trace);
+  return fs.statSync(to).size;
+}
+
 // `hidden()` are the sites an agent may not see. What was opened last stays in memory.
 // `alone` waits until no other browser of ours runs. `resolve(name)` gives { store, name } for a script of a recording
 // that is not saved, see src/sessions.js.
