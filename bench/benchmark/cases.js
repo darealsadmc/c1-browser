@@ -244,6 +244,7 @@ export const QUICK = [
   'random-8/1',
   'virtualizer/gcd',
   'virtualizer/fnv',
+  'virtualizer+confuser/fnv',
 ];
 
 /** A quick case of each kind that nothing is known about yet. What must not happen there is a wrong answer. */

@@ -9,14 +9,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { nothing, scoreFresh } from './analyse.js';
+import { MOST_SECONDS, nothing, scoreFresh } from './analyse.js';
 import { caseNamed, CASES, QUICK, UNSOLVED } from './cases.js';
 import { runChild } from './child.js';
 import { exportCases } from './export.js';
 import { changesSince, numbersOf, wrongWithoutDoubt } from './numbers.js';
 
 const AT_ONCE = 2;
-const PATIENCE = 60; // Seconds
+const PATIENCE = 5 * MOST_SECONDS; // On the clock. A case ends itself when it has computed for MOST_SECONDS
 const MEMORY = 1200; // Megabytes for one analysis
 const analyser = path.join(import.meta.dirname, 'analyse.js');
 
@@ -47,7 +47,7 @@ async function analyse({ name, part, level }) {
     name,
     part,
     level,
-    failed: { time: `stopped after ${PATIENCE} s`, memory: `more than ${MEMORY} MB` }[failed] ?? failed,
+    failed: { time: `stopped after ${MOST_SECONDS} s`, memory: `more than ${MEMORY} MB` }[failed] ?? failed,
     layers: layers.map((layer) => nothing(layer, inputs.map(test.given))),
     program,
     fresh,

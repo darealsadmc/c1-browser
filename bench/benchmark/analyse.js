@@ -16,6 +16,7 @@ import { walk } from './truth.js';
 
 const PATIENCE = 3000; // Milliseconds for one run of a decompiled program
 const EXAMPLES = 3;
+export const MOST_SECONDS = 60; // Of computing, for one case
 const MOST_HELD = 1500; // Megabytes with what is outside of V8's heap
 const RECORDINGS = [1, 2, 5];
 const NAMES = ['right', 'partly', 'wrong', 'unknown', 'not compared'];
@@ -271,7 +272,7 @@ export async function analyse(name) {
 }
 
 if (process.argv[1] && import.meta.filename === path.resolve(process.argv[1])) {
-  watchMemory(MOST_HELD);
+  watchMemory(MOST_HELD, MOST_SECONDS);
   const result = await analyse(process.argv[2]);
   console.log(JSON.stringify(result));
 }

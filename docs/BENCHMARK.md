@@ -14,6 +14,7 @@ it gets a script, a second one of the same VM with other input, and does what `c
 
 It needs the V8 test program (`C1_HOOK`). Two analyses run at once, each with at most 1.2 GB and one minute; `own`, `random` and `others`
 take about half a minute each, `blind` takes longer because nearly everything in it runs into a limit.
+A case ends after 60 s of computing. Other work on the computer does not change that. On the clock it has 5 minutes.
 
 ## What is counted
 
