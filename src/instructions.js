@@ -439,7 +439,7 @@ export function blockOf(n, { fixed, operands, functions, lists, tables, leave, o
 function callOf(f, guest) {
   if (!guest) return f;
   const [op, callee, self, ...args] = f;
-  const by = op === 'call' && guest.name ? ['guest', guest.name] : callee;
+  const by = (op === 'call' || guest.isDirect) && guest.name ? ['guest', guest.name] : callee;
   if (op === 'call' && !guest.name) return f;
   return ['invoke', by, guest.self ? self : num(undefined), ...args];
 }

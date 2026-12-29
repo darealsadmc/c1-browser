@@ -715,9 +715,13 @@ export class Shadow {
     if (!node || !isSame(node.v, v) || (this.#isOld(held) && !this.#keep?.(node)) || isOther()) {
       node = { op: 'cell', args: [object, key], v, cell, serial: ++this.#serial };
       if (cell) this.#cells.set(cell, { node, epoch: this.#epoch });
-    } else if (typeof key.v === 'number' && node.cell !== cell && object.v.what !== 'scope') {
+    } else if (
+      (typeof key.v === 'number' || typeof v === 'number') &&
+      node.cell !== cell &&
+      object.v.what !== 'scope'
+    ) {
       // Known, because it was written in this stretch. That it was read all the same matters when a VM runs code it
-      // just wrote.
+      // just wrote, or keeps its position as `machine.at`.
       node = { op: 'cell', args: [object, key], v, cell, from: node, serial: ++this.#serial };
     } else if (this.#eyes.everyRead && node.op === 'cell' && node.args[1] !== key && key.op !== 'const') {
       // The same place, but found in another way.

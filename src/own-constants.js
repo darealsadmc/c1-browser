@@ -13,6 +13,8 @@ const isPlain = (v) => v !== null && ['number', 'string', 'boolean'].includes(ty
 const isScope = (v) => v instanceof Ref && v.what === 'scope';
 const isObject = (v) => v instanceof Ref && (v.what === 'object' || v.what === 'Array');
 
+const NEVER = 2 ** 32 - 1; // Later than every step
+
 // When each object was written and handed on for the last time, in 8 bytes for each: a large trace has millions.
 class Times {
   // Two numbers for each object, one more than the step. 0 stands for never, and in the first for an unknown object.
@@ -31,7 +33,11 @@ class Times {
   }
   handed(id, step) {
     this.know(id);
-    this.#steps[id * 2 + 1] = step + 1;
+    this.#steps[id * 2 + 1] = Math.max(this.#steps[id * 2 + 1], step + 1);
+  }
+  never(id) {
+    this.know(id);
+    this.#steps[id * 2 + 1] = NEVER;
   }
   // The step of the last write, if the object was not handed on since. Otherwise nothing.
   get(id) {
@@ -65,7 +71,10 @@ export class OwnConstants {
       this.#places.set(place, isKnown ? 1 : Infinity);
       return;
     }
-    if (isObject(object)) this.#objects.wrote(object.id, this.#shadow.steps);
+    // One calculated value, or one that was given, and it is no table of constants.
+    if (isObject(object) && typeof key === 'string' && isPlain(node.v) && (!isFixed(node) || this.#isGiven(node)))
+      this.#objects.never(object.id);
+    else if (isObject(object)) this.#objects.wrote(object.id, this.#shadow.steps);
     this.#hand(node.v);
   }
   // An object that comes out of another one, or out of a list by a number that is calculated.
