@@ -9,6 +9,7 @@ import { marksOf, sameText } from './code-marks.js';
 import { fromFiles } from './files.js';
 import { Finder } from './finder.js';
 import { filterOf, insideOf } from './filter.js';
+import { setGiven } from './names.js';
 import { partyOf } from './parties.js';
 import { firstSites, fromKept } from './recordings.js';
 import { unpackLater } from './platform.js';
@@ -286,6 +287,11 @@ onmessage = async ({ data }) => {
     fields = new RequestFields(session);
     // Not awaited: it goes on for as long as the page is open.
     reader.follow(tell, trouble => postMessage({ trouble }), from ? 5000 : 400);
+    return;
+  }
+  // The names somebody gave to functions, for the filter and for what is said of a function.
+  if (data.given) {
+    setGiven(data.given);
     return;
   }
   // Colour and text of the marks, for the filter.

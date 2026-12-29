@@ -4,10 +4,13 @@
 // `sent:$.event.type=move` is a field inside of the requests, see src/request-fields.js; without `=` any value fits. Whoever
 // filters puts the values into `inside` of the requests before, because reading them takes time.
 import { fileOf, failure, host, opOf, reading, targetOf, valueOf } from './format.js';
+import { givenTo } from './names.js';
 import { readField, sayField } from './request-fields.js';
 
+// The name in the file and the one somebody gave it, each a text of its own.
+const functionNames = ({ who }) => [who?.fn, who?.range && givenTo(who.script, who.range[0])].filter(Boolean);
 const FIELDS = {
-  op: i => opOf(i), kind: i => i.kind, api: i => (i.kind === 'take' ? reading(i) : ''), value: valueOf, args: i => i.args?.join(' ') ?? '', fn: i => i.who?.fn ?? '', func: i => (i.who ? `${i.who.fn ?? ''} ${i.who.url ?? ''}` : ''),
+  op: i => opOf(i), kind: i => i.kind, api: i => (i.kind === 'take' ? reading(i) : ''), value: valueOf, args: i => i.args?.join(' ') ?? '', fn: functionNames, func: i => (i.who ? `${functionNames(i).join(' ')} ${i.who.url ?? ''}` : ''),
   script: i => i.who?.script ?? i.who?.url ?? '', src: i => i.who?.url ?? '', host: i => (i.kind === 'send' ? host(i.url) : i.domain ?? ''), url: i => i.url ?? '', path: i => (i.kind === 'send' ? URL.parse(i.url)?.pathname ?? '' : ''),
   method: i => i.method ?? '', type: i => i.holds ?? i.type ?? '', cat: i => i.group ?? '', worker: i => i.worker ?? '', world: i => i.world ?? '', party: i => i.party ?? '', error: i => failure(i) ?? '', mark: i => i.marked ?? '',
 };
@@ -25,8 +28,14 @@ function numeric(of, text) {
   return (i, start) => fits(of(i, start) ?? NaN);
 }
 
-const everything = i => [opOf(i), targetOf(i), valueOf(i), i.who?.fn, i.who && fileOf(i.who), i.who?.url, i.url, i.group, i.domain].filter(Boolean).join('\n').toLowerCase();
-const has = (of, text) => (/^=./.test(text) ? i => String(of(i)).toLowerCase() === text.slice(1) : i => String(of(i)).toLowerCase().includes(text));
+const everything = i => [opOf(i), targetOf(i), valueOf(i), ...functionNames(i), i.who && fileOf(i.who), i.who?.url, i.url, i.group, i.domain].filter(Boolean).join('\n').toLowerCase();
+const has = (of, text) => {
+  const fits = /^=./.test(text) ? (value) => value === text.slice(1) : (value) => value.includes(text);
+  return (i) => {
+    const value = of(i);
+    return Array.isArray(value) ? value.some((v) => fits(String(v).toLowerCase())) : fits(String(value).toLowerCase());
+  };
+};
 
 // The path of a field can hold a `=` in ["quotes"].
 const INSIDE = /^([a-z-]+:(?:\["(?:[^"\\]|\\.)*"\]|[^=])+)(?:=(.*))?$/s;

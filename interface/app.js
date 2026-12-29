@@ -655,7 +655,10 @@ function giveNames() {
   const all = digests.all();
   if (named?.known === names.known && named.scripts === all.length) return;
   named = { known: names.known, scripts: all.length };
-  setGiven(all.flatMap(([script, digest]) => names.ofScript(digest).filter(n => n.kind === 'function').map(({ start, name }) => ({ script, start, name }))));
+  const given = all.flatMap(([script, digest]) => names.ofScript(digest).filter(n => n.kind === 'function').map(({ start, name }) => ({ script, start, name })));
+  setGiven(given);
+  worker?.postMessage({ given });
+  if (wanted()) for (const asked of [stacked, surfaced, backed, found, requestColumns]) asked.forget();
 }
 
 async function findScripts(page, count, families) {
