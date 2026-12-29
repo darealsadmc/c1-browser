@@ -25,16 +25,39 @@ for (const { name } of CASES) {
 test('a run that the clock stopped before it computed anything is done again', () => {
   const given = { given: (args) => args, seen: [1], answer: ([n]) => n + 1 };
   const made = (code) => ({ code, params: [{ value: 1 }], initial: { cells: new Map() } });
-  // It waits without computing, as on a computer that does something else, but only the first time.
-  globalThis.waited = 0;
-  const waits = 'if (!waited++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20000);';
-  assert.equal(tryProgram(made(`(n) => { ${waits} return n + 1; }`), new Map(), given, [5]).verdict, 'right');
-  assert.equal(globalThis.waited, 2);
+  // The clock is the test's own: `each` says for how long each run computes, and whether it is stopped.
+  const machineWith = (each) => {
+    let [runs, computed] = [0, 0];
+    return {
+      computed: () => computed,
+      run(script) {
+        const { ms, isStopped } = each(runs++);
+        computed += ms;
+        if (isStopped) throw Object.assign(new Error('timed out'), { code: 'ERR_SCRIPT_EXECUTION_TIMEOUT' });
+        return script.runInThisContext();
+      },
+      runs: () => runs,
+    };
+  };
+  const tried = (each) => {
+    const machine = machineWith(each);
+    const { verdict } = tryProgram(made('(n) => n + 1'), new Map(), given, [5], { machine });
+    return [verdict, machine.runs()];
+  };
+  // The computer did something else the first time.
+  assert.deepEqual(
+    tried((n) => ({ ms: 1, isStopped: n === 0 })),
+    ['right', 2],
+  );
   // One that never ends is a fault and is not tried five times.
-  const began = performance.now();
-  assert.equal(tryProgram(made('(n) => { while (true); }'), new Map(), given, [5]).verdict, 'broken');
-  assert.ok(performance.now() - began < 60_000);
-  delete globalThis.waited;
+  assert.deepEqual(
+    tried(() => ({ ms: 3000, isStopped: true })),
+    ['broken', 1],
+  );
+  assert.deepEqual(
+    tried(() => ({ ms: 1, isStopped: true })),
+    ['broken', 5],
+  );
 });
 
 test('an argument is found again when the recording only has the entries that were read', () => {
