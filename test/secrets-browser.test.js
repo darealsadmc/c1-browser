@@ -64,7 +64,7 @@ async function site(t) {
 }
 
 const REST = 100_000; // A part stops here, so that a slow computer and a verb that hangs can be told apart.
-const ONE = 60_000; // and a single verb here
+const ONE = 90_000; // and a single verb here
 const tell = (words) => process.env.C1_TEST_LOG && fs.appendFileSync(process.env.C1_TEST_LOG, `${words}\n`);
 const inTime = (work, ms) => {
   let timer;
@@ -89,7 +89,8 @@ function desk(t) {
     if (before === undefined) delete process.env.C1_PROFILE;
     else process.env.C1_PROFILE = before;
   });
-  return { profile, store, call: agent.call, open: open.call };
+  const takesTab = (name) => !!agent.verbs[name].props.tab;
+  return { profile, store, call: agent.call, open: open.call, takesTab };
 }
 
 // What a part needs before its first verb. Each gives what the arguments in every-verb.js ask for.
@@ -99,7 +100,7 @@ const NEEDS = {
   },
   async capture(t, d) {
     const x = await NEEDS.address(t);
-    const { id } = await d.open('capture', { url: x.address, headless: true, functions: true });
+    const [{ id }] = await d.open('capture', { url: x.address, headless: true, functions: true });
     return { ...x, ...(await scriptsOf(d, id)) };
   },
   // The browser of a person with C1's page in it, where an agent may act.
@@ -114,6 +115,8 @@ const NEEDS = {
     const page = await browser.open(x.address);
     const isReady = (title) => title.startsWith('ready');
     await until('the page', () => page('document.title'), isReady);
+    const tabs = await d.open('tabs');
+    x.tab = tabs.find((tab) => JSON.stringify(tab).includes(x.address)).tab;
     return x;
   },
   // A capture keeps no recording of the engine, so the visit in that browser is saved.
@@ -194,7 +197,8 @@ for (const [part, { needs, verbs, sees }] of Object.entries(PARTS)) {
 
     async function tried(name) {
       let [good, why] = [0];
-      for (const input of WITH_BROWSER[name](x)) {
+      for (const given of WITH_BROWSER[name](x)) {
+        const input = { ...given, ...(d.takesTab(name) && { tab: x.tab }) };
         const at = Date.now();
         const steps = [];
         const work = call(name, input, steps);

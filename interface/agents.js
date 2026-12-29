@@ -8,6 +8,11 @@ const LEVELS = [
   ['ask', 'Allowed sites', 'Read, plus input, script and navigation on the sites below and where you already are'],
   ['act', 'All sites', 'Read, plus input, script and navigation everywhere'],
 ];
+const REDACTS = [
+  [true, 'On'],
+  [false, 'Off'],
+];
+const REDACTED = 'Cookies, tokens, stored values, passwords and card numbers in answers to agents';
 const CONNECT = 'node src/cli.js connect';
 
 // "https://Shop.example/login" and "shop.example" are the same site.
@@ -19,6 +24,28 @@ export function siteName(text) {
 
 const card = (title, note, ...children) => el('section', { class: 'block', 'data-key': title }, el('header', {}, el('h2', {}, title), el('span', { class: 'soft' }, note)), ...children);
 const button = (text, onclick, more = {}) => el('button', { class: 'plain', type: 'button', onclick, ...more }, text);
+
+// A browser from before this choice does not name it. It redacts always, and its buttons would do nothing.
+export function redaction(app, now) {
+  const isKnown = typeof now.redact === 'boolean';
+  const isOn = now.redact ?? true;
+  const choice = ([value, title]) =>
+    el(
+      'button',
+      {
+        type: 'button',
+        role: 'radio',
+        'aria-checked': String(isOn === value),
+        'data-redact': String(value),
+        title: isKnown ? REDACTED : `${REDACTED}. This build cannot change it`,
+        disabled: !isKnown,
+        onclick: () => app.setAgents({ ...app.rights(), redact: value }),
+      },
+      title,
+    );
+  const choices = REDACTS.map(choice);
+  return card('Redact secrets', '', el('div', { class: 'levels', role: 'radiogroup', 'aria-label': 'Redact secrets' }, ...choices));
+}
 
 // A list of sites with a field to add one. `key` is its name in the rights.
 function siteList(app, now, key, { title, about, verb }) {
@@ -65,6 +92,7 @@ export function agents(app, now, { claude, did = [] } = {}) {
       }, title))),
       el('p', { class: 'soft' }, LEVELS.find(([name]) => name === level)?.[2] ?? ''),
       app.refused && el('p', { class: 'bad', role: 'alert' }, app.refused)),
+    redaction(app, now),
     level === 'ask' && siteList(app, now, 'sites', { title: 'Allowed sites', verb: 'Allow' }),
     level !== 'off' && siteList(app, now, 'hidden', { title: 'Hidden sites', about: 'left out of every answer to an agent', verb: 'Hide' }),
     connection(app, claude),

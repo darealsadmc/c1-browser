@@ -37,10 +37,18 @@ class Marks {
 const isPlain = (v) => ['string', 'number', 'boolean', 'undefined'].includes(typeof v) || v === null;
 const idOf = (code) => `${code.script}:${code.start}`;
 
+// Arguments as the text of a list in JavaScript, so that they can be told apart and given again.
+export const keyOf = (values) => `[${values.map(textOf).join()}]`;
+function textOf(v) {
+  if (typeof v === 'number' && (!Number.isFinite(v) || Object.is(v, -0))) return Object.is(v, -0) ? '-0' : String(v);
+  return v === undefined ? 'undefined' : JSON.stringify(v);
+}
+
 const cache = new WeakMap(); // Records -> what was found in them
 
 // { numbers: Set of the functions, tables: Map "script:start" -> { name, script, start, end, isBusy, texts: Map
-//   arguments -> text }; one that is not busy is only taken for a decoder because it shares something with one that is,
+//   arguments -> text, earlier: the functions that ran, for each place that called it when it still gave other texts };
+//   one that is not busy is only taken for a decoder because it shares something with one that is,
 //   calls, definitions: what Shadow needs to leave them out,
 //   lists: Set of the lists of constants, answers: Map "object property" -> true or false }.
 export function decodersOf(records) {
@@ -112,6 +120,8 @@ function search(records) {
         times: new Map(),
         ranges: [],
         fits: true,
+        callers: new Set(), // Stacks that called it since its texts are these, and those before
+        before: new Set(),
       };
       functions.set(code.number, f);
       const given = frame.given.slice(1);
@@ -119,7 +129,7 @@ function search(records) {
       // Without a parameter there is nothing to decode.
       if (!given.length || !given.every(isPlain)) refuse(f);
       if (f.fits) {
-        frame.key = JSON.stringify(given.map((v) => (v === undefined ? null : v)));
+        frame.key = keyOf(given);
         frame.isFixed = passed.slice(1).every(isFixed);
         frame.from = shadow.position;
         frame.began = shadow.steps;
@@ -152,11 +162,14 @@ function search(records) {
       }
       // Some scripts first bring their list of texts into the right order. What was decoded before that is no constant.
       if (f.texts.has(frame.key) && f.texts.get(frame.key) !== text) {
+        for (const s of f.callers) f.before.add(s);
+        f.callers.clear();
         f.texts.clear();
         f.times.clear();
         f.ranges.length = 0;
         f.calls = 1;
       }
+      f.callers.add(stack);
       if (f.texts.size < MANY) f.texts.set(frame.key, text);
       if (frame.isFixed)
         f.ranges.push({
@@ -215,10 +228,12 @@ function search(records) {
   const shared = changed.filter((t) => [...t.changed].some(busy)).flatMap((t) => [...t.used]);
   for (const s of shared) for (const c of s.codes) if (able.has(c)) numbers.add(c);
   const tables = new Map();
+  const placesOf = (s) => [...s.codes].map((c) => functions.get(c).code);
   for (const n of numbers) {
-    const { code, texts } = functions.get(n);
+    const { code, texts, before } = functions.get(n);
     const { name, script, start, end } = code;
-    tables.set(idOf(code), { name, script, start, end, texts, isBusy: isBusy(functions.get(n)) });
+    const earlier = [...before].map(placesOf);
+    tables.set(idOf(code), { name, script, start, end, texts, earlier, isBusy: isBusy(functions.get(n)) });
   }
   const isList = (l) => l.values.size >= POSITIONS && l.readers.size >= READERS;
   return {

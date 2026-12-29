@@ -2,10 +2,12 @@
 // keeps what the code does. What a step needs to be sure of and cannot find in the text comes from the recording:
 // which functions decode texts, and what they gave.
 import { Constants, isPlain, nameNeeded, relayOf, VALUE_NAMES, written } from './constants.js';
+import { chooseDecoders } from './decoder-choice.js';
+import { keyOf } from './decoders.js';
 import { arranging, machineryOf } from './machinery.js';
 import { readable } from './readable.js';
 import { isListed, listOf, Rewrite } from './rewrite.js';
-import { isFunction, parse, scopesOf, usedBy, walk } from './scopes.js';
+import { isFunction, parse, scopesOf, walk } from './scopes.js';
 import { BROWSER } from './standard.js';
 import { straighten } from './straighten.js';
 import { unpack } from './unpack.js';
@@ -18,10 +20,6 @@ const READING = /^(slice|join|indexOf|lastIndexOf|includes|concat|at|length)$/; 
 // `var name = [1]` outside of a function gives no new variable: the page has one already, and that keeps its own value
 // or makes a text of the new one.
 const KEPT_BY_PAGE = new Set([...VALUE_NAMES, ...BROWSER, 'name', 'status', 'closed', 'opener', 'event', 'origin']);
-
-// The number V8 has for a function: where its parameters begin.
-const beginOf = (fn, text) =>
-  fn.type === 'ArrowFunctionExpression' ? fn.start : text.indexOf('(', fn.id?.end ?? fn.start);
 
 class Round {
   constructor(text, state) {
@@ -133,9 +131,13 @@ function putTexts(round) {
     if (!table || apart.some((s) => s.start <= node.start && node.end <= s.end)) continue;
     const given = node.arguments.map((a) => deep.get(a));
     if (given.some((a) => !a)) continue;
-    const values = given.map((a) => a.v ?? null);
-    while (values.length < table.params) values.push(null);
-    const key = JSON.stringify(values);
+    const values = given.map((a) => a.v);
+    if (table.isCounting && values.length < table.params) {
+      state.unsure.add(node.callee.name);
+      continue;
+    }
+    while (values.length < table.params) values.push(undefined);
+    const key = keyOf(values);
     if (table.texts.has(key)) round.replace(node, 'texts', () => written(table.texts.get(key)));
     else state.wanted.set(`${node.callee.name} ${key}`, { name: node.callee.name, key });
   }
@@ -528,32 +530,26 @@ function nameShort({ scope, change }) {
 // `decode(program, calls)` runs the part of the script that decodes, for calls that never happened, and gives a list
 // of texts.
 export async function deobfuscate(source, { tables = [], decode } = {}) {
-  const state = { decoders: new Map(), wanted: new Map(), spent: new Set(), counts: {}, notes: [] };
+  const state = { decoders: new Map(), wanted: new Map(), spent: new Set(), unsure: new Set(), counts: {}, notes: [] };
   const { text, layers, whereIs } = unpack(source);
   if (layers) state.counts.unpacked = layers;
   const first = new Round(text, state);
   const isOpen = first.scope.isOpen;
   if (isOpen) state.notes.push('eval or with can see the variables, so none was moved, renamed or removed');
   const renamed = isOpen ? new Map() : nameApart(first);
-  const byPlace = new Map([...tables].map((t) => [`${t.start} ${t.end}`, t]));
-  const found = new Map();
-  for (const v of first.scope.variables) {
-    const fn = isFunction(v.init) ? v.init : first.valueOf(v);
-    const table = isFunction(fn) && byPlace.get(`${whereIs(beginOf(fn, text))} ${whereIs(fn.end)}`);
-    if (table) found.set(v, { fn, table });
-  }
-  for (const [v, { fn, table }] of found) {
-    if (!table.isBusy && usesTexts(fn, first, found)) continue;
-    const params = Math.max(...[...table.texts.keys()].map((k) => JSON.parse(k).length));
-    state.decoders.set(renamed.get(v) ?? v.name, { texts: new Map(table.texts), params, seen: table.texts.size });
-  }
+  const chosen = chooseDecoders(first, whereIs, tables);
+  state.notes.push(...chosen.notes);
+  for (const [v, decoder] of chosen.decoders) state.decoders.set(renamed.get(v) ?? v.name, decoder);
   const steps = isOpen ? CAREFUL : STEPS;
   const named = first.change.of(first.scope.ast);
+  const machinery = (code) => machineryOf(new Round(code, state).scope, code, new Set(state.decoders.keys()));
+  const apart = state.decoders.size ? machinery(named) : null;
+  if (apart?.reads.length)
+    state.notes.push(`the decoders also read ${apart.reads.join(', ')}: in another run the texts could be others`);
+  await countArguments(apart, state, decode);
   let now = rounds(named, state, steps);
   if (!isOpen && state.decoders.size) {
-    const machinery = (code) => machineryOf(new Round(code, state).scope, code, new Set(state.decoders.keys()));
-    if (state.wanted.size && decode && (await decodeRest(machinery(named), state, decode)))
-      now = rounds(now, state, steps);
+    if (state.wanted.size && decode && (await decodeRest(apart, state, decode))) now = rounds(now, state, steps);
     const { rest, removed } = machinery(now);
     if (removed) {
       now = rounds(rest, state, steps);
@@ -561,6 +557,8 @@ export async function deobfuscate(source, { tables = [], decode } = {}) {
     }
   }
   if (!isOpen) now = unusedLast(now, state);
+  for (const name of state.unsure)
+    state.notes.push(`${name} can tell how many arguments it got, so calls with fewer were left as they are`);
   if (state.wanted.size) state.notes.push(`${state.wanted.size} calls of a decoder never ran and are not decoded`);
   if (now.includes('(((.+)+)+)+$')) state.notes.push('it checks its own text and would hang after a change');
   if (!isOpen) {
@@ -586,18 +584,17 @@ function unusedLast(text, state) {
   return `${rest}\n\n// Nothing in this script uses what follows.\n${taken}`;
 }
 
-// Whether a function needs decoded texts for itself: it calls a decoder with something else than what it was given.
-// Such a function is a part of the program that happens to give texts.
-function usesTexts(fn, round, found) {
-  const { scope } = round;
-  return [...walk(fn.body)].some((node) => {
-    if (node.type !== 'CallExpression') return false;
-    let called = round.named(node.callee);
-    called = round.named(called && round.valueOf(called)) ?? called;
-    if (!found.has(called)) return false;
-    const names = node.arguments.flatMap((a) => [...usedBy(a, scope).variables]);
-    return !names.some((v) => fn.start <= v.at.start && v.at.end <= fn.end && v.kind !== 'const');
-  });
+// Whether decoders that use `arguments` give the same when the last arguments are missing as when they are undefined.
+// In the recording both look alike, so the decoders are asked both ways.
+async function countArguments(apart, { decoders }, decode) {
+  if (!apart?.program || !decode) return;
+  for (const [name, d] of decoders) {
+    const short = [...d.texts.keys()].filter((key) => /[[,]undefined\]$/.test(key)).slice(0, 20);
+    if (!d.isCounting || !short.length || !apart.program.names.has(name)) continue;
+    const keys = short.flatMap((key) => [key, key.replace(/(,?undefined)+\]$/, ']')]);
+    const texts = await decode(apart.program.code, keys.map((key) => ({ name, key }))); // prettier-ignore
+    d.isCounting = !texts || keys.some((_, n) => texts[n] === null || texts[n] !== d.texts.get(short[n >> 1]));
+  }
 }
 
 // Lets the decoders themselves work out what is missing. What they gave in the recording has to come out again.

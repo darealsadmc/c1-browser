@@ -97,7 +97,7 @@ test('a VM inside a VM is one layer further in', { skip }, async (t) => {
   const inner = await call('vm', { recording, layer: 2 });
   assert.equal(inner.run.is_a_vm_itself, false);
   assert.deepEqual(inner.run.algorithms, [
-    { algorithm: 'FNV-1a, 32 bit', confidence: 'strong', address: 0, signs: ['0x811c9dc5', '* 0x1000193'], missing: 0 },
+    { algorithm: 'FNV-1a, 32 bit', confidence: 'strong', address: 0, signs: ['0x811c9dc5', '* 0x1000193'], missing: [] },
   ]);
   const { code } = await call('vm', { recording, layer: 2, show: 'code' });
   assert.equal(new Function(`return ${code.text}`)()('c1'), vm.expected(['c1']));
@@ -118,7 +118,7 @@ test('text of the page stays marked, and a recording without steps says so', { s
     assert.ok(!JSON.stringify(answer).includes('untrusted_unknown'), JSON.stringify(answer));
   }
   await assert.rejects(call('vm', { recording: file('shop.c1rec', shop()) }), /no steps of V8/);
-  await assert.rejects(call('vm', { recording: path.join(fs.mkdtempSync(path.join(store.dir, 'x')), 'no.js') }), /No such recording/); // prettier-ignore
+  await assert.rejects(call('vm', { recording: path.join(fs.mkdtempSync(path.join(store.dir, 'x')), 'no.js') }), /No recording .* recordings lists/); // prettier-ignore
 });
 
 // Found by the verifier: with a second recording the end of a loop over a text became the number 3.

@@ -55,3 +55,10 @@ test('a script that measured is never told as the one who asked', () => {
   assert.ok(afterStyle('font', stack, undefined), 'without the text of the script it is not certain');
   assert.equal(afterStyle('script', stack, { source }), null, 'only pictures and fonts come from a style');
 });
+
+// Found by the verifier in the browser: moving to a place on the same page makes Blink work out the style as well, so
+// the picture belongs to an earlier change. Each of these was named as the one who asked.
+test('a move to a place on the page is no request for a picture', { todo: 'Callers of delayed requests' }, () => {
+  for (const code of ['location.hash |= "#a"', 'location.href |= "#a"', 'location.|replace("#a")'])
+    assert.equal(loads(code), false, code);
+});

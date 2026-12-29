@@ -1,0 +1,103 @@
+// Which tools a model sees at once. All of them together are 70 and more, and nobody finds the right one in there. The
+// ones that answer most questions are listed. The others are behind two tools, so that a person can allow the reading
+// ones without allowing any that change something.
+import { namesFor, neededBy } from './arguments.js';
+
+const GROUPS = {
+  'Open and list': ['start', 'recipe', 'recordings', 'import', 'capture', 'watch'],
+  'What a page did': ['overview', 'events', 'why', 'value', 'source', 'request', 'body', 'scripts', 'page', 'news'],
+  'Where a value comes from': ['payload', 'find', 'follow', 'ask'],
+  'Code and VMs': ['vm', 'deobfuscate', 'code'],
+  'Stand in a replay': ['calls', 'go_to_call', 'step', 'open_variable', 'end_replay'],
+  Compare: ['compare', 'diff'],
+  Findings: ['note', 'notebook', 'test'],
+  'For the person': ['show_site', 'show_request', 'show_compare'],
+  'Act in the open browser': [
+    ...['tabs', 'look', 'picture', 'go', 'move', 'click', 'type', 'press', 'scroll', 'answer', 'wait', 'run'],
+    'show_aim',
+  ],
+};
+const LISTED = new Set(Object.values(GROUPS).flat());
+const REPLACED = new Set(['instances']); // by recordings
+const WRITES = new Set([
+  ...['blame', 'capture', 'watch', 'replay', 'taint', 'test', 'trace', 'what_if', 'go_to_call', 'step', 'end_replay'],
+  ...['note', 'revise', 'diff', 'import', 'confirm'],
+]);
+const OUTSIDE = new Set(['blame', 'capture', 'watch']);
+
+export const isReadOnly = (name, verb) => !WRITES.has(name) && !verb.acts;
+const spoken = (name) => name[0].toUpperCase() + name.slice(1).replaceAll('_', ' ');
+
+// Without limits that say nothing.
+function plain({ minimum, maximum, ...schema }) {
+  if (schema.type !== 'integer') return schema;
+  return { ...schema, ...(minimum !== 1 && { minimum }), ...(maximum < Number.MAX_SAFE_INTEGER && { maximum }) };
+}
+const schemaOf = (verb) => ({
+  type: 'object',
+  properties: Object.fromEntries(Object.entries(namesFor(verb)).map(([name, s]) => [name, plain(s)])),
+  ...(neededBy(verb).length && { required: neededBy(verb) }),
+  additionalProperties: false,
+});
+function toolOf(name, verb, panel) {
+  return {
+    name,
+    title: spoken(name),
+    description: verb.about,
+    inputSchema: schemaOf(verb),
+    annotations: {
+      title: spoken(name), // For clients older than June 2025
+      readOnlyHint: isReadOnly(name, verb),
+      destructiveHint: !!verb.acts,
+      openWorldHint: verb.acts !== undefined || OUTSIDE.has(name),
+    },
+    ...(verb.panel && { _meta: { ui: { resourceUri: panel } } }),
+  };
+}
+
+const INPUT = {
+  type: 'object',
+  properties: {
+    tool: { type: 'string', description: 'Its name. Without one, all are listed' },
+    input: { type: 'object', description: 'Its arguments. Without them, they are explained' },
+  },
+  additionalProperties: false,
+};
+
+/** `all` lists every tool by itself, for clients that search among them. */
+export function toolList(verbs, { panel, all = process.env.C1_TOOLS === 'all' } = {}) {
+  const entries = Object.entries(verbs);
+  if (all) return { tools: entries.map(([name, verb]) => toolOf(name, verb, panel)), behind: {} };
+  const kept = entries.filter(([name]) => !LISTED.has(name) && !REPLACED.has(name));
+  const behind = {
+    more: Object.fromEntries(kept.filter(([name, verb]) => isReadOnly(name, verb))),
+    change: Object.fromEntries(kept.filter(([name, verb]) => !isReadOnly(name, verb))),
+  };
+  const dispatcher = (name, about, readOnlyHint) => ({
+    name,
+    title: spoken(name),
+    description: `${about}: ${Object.keys(behind[name]).join(', ')}. With tool alone it explains that one.`,
+    inputSchema: INPUT,
+    annotations: { title: spoken(name), readOnlyHint, destructiveHint: !readOnlyHint, openWorldHint: !readOnlyHint },
+  });
+  const order = [...LISTED].filter((name) => verbs[name]);
+  return {
+    behind,
+    tools: [
+      ...order.map((name) => toolOf(name, verbs[name], panel)),
+      dispatcher('more', 'Further tools that only read', true),
+      dispatcher('change', 'Further tools that replay, record or change something', false),
+    ],
+  };
+}
+
+/** What `more` and `change` answer when no arguments came with it: undefined when the tool is to be called. */
+export function explained(tools, { tool, input } = {}) {
+  if (tool === undefined) {
+    return { tools: Object.entries(tools).map(([name, verb]) => ({ tool: name, note: verb.about })) };
+  }
+  if (!Object.hasOwn(tools, tool)) throw new Error(`No tool ${tool} here; there are ${Object.keys(tools).join(', ')}`);
+  const needs = neededBy(tools[tool]);
+  if (input !== undefined || (!needs.length && !Object.keys(tools[tool].props).length)) return undefined;
+  return { tool, note: tools[tool].about, schema: schemaOf(tools[tool]) };
+}

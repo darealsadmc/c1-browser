@@ -55,3 +55,57 @@ test('the person opens and closes the way in, and an agent cannot reach the sett
   await assert.rejects(Cdp.overPipe(pipe), /does not answer/);
   assert.ok(fs.existsSync(path.join(browser.profile, 'C1 agents.json')));
 });
+
+test(
+  'secrets are redacted until the person turns it off, and an older build says that it cannot',
+  { skip, timeout: 60000 },
+  async (t) => {
+    const browser = await start(t);
+    const c1 = await browser.open('chrome://c1/#Agents');
+    const chosen = () => c1("document.querySelector('[data-redact][aria-checked=true]')?.dataset.redact");
+    await until('the choice', chosen, (x) => x === 'true');
+    const { agents } = JSON.parse(
+    await c1("import('/platform.js').then(({ request }) => request('state')).then((state) => JSON.stringify(state))"),
+  );
+    const isKnown = typeof agents.redact === 'boolean';
+    t.diagnostic(isKnown ? 'this build knows the setting' : 'this build is from before the setting');
+    const rights = await until(
+      'the pipe',
+      async () => readRights(browser.profile),
+      (r) => r.pipe,
+    );
+    assert.equal(rights.redact, true);
+    const agent = await Cdp.overPipe(rights.pipe);
+    t.after(() => agent.disconnect());
+    const order = `agents/${JSON.stringify({ level: 'act', redact: false })}`;
+    await assert.rejects(agent.send('C1.order', { order }), 'an agent cannot set it');
+
+    await c1("document.querySelector('[data-redact=false]').click()");
+    if (!isKnown) {
+      assert.equal(await c1("document.querySelectorAll('[data-redact]:disabled').length"), 2);
+      assert.equal(await chosen(), 'true', 'it shows what holds');
+      assert.equal(readRights(browser.profile).redact, true);
+      return;
+    }
+    await until(
+      'the file',
+      async () => readRights(browser.profile),
+      (r) => r.redact === false,
+    );
+    await until('the view', chosen, (x) => x === 'false');
+    assert.equal(readRights(browser.profile).pipe, rights.pipe, 'nobody was cut off');
+    await agent.send('C1.order', { order: 'state' });
+    await c1("document.querySelector('[data-level=ask]').click()");
+    await until(
+      'another right',
+      async () => readRights(browser.profile),
+      (r) => r.level === 'ask' && r.redact === false,
+    );
+    await c1("document.querySelector('[data-redact=true]').click()");
+    await until(
+      'on again',
+      async () => readRights(browser.profile),
+      (r) => r.redact === true,
+    );
+  },
+);

@@ -48,7 +48,8 @@ function checkText(x) {
 }
 
 test('a hostile page cannot put its words outside the marks, in any command', { timeout: 110000 }, async t => {
-  const { store, home } = await hostile(t), h = harness(store, { mask: true, typed: true }), id = r => JSON.parse(JSON.stringify(r));
+  // The page also stores its word, so with redaction on it would be hidden and could not be looked for.
+  const { store, home } = await hostile(t), h = harness(store, { mask: false, typed: true }), id = r => JSON.parse(JSON.stringify(r));
   const [run] = await h.call('capture', { url: home, headless: true, label: 'x' }), o = await h.call('watch', { url: home, seconds: 6, headless: true, shields: false, label: 'y' });
   const answers = { capture: run, watch: o, show: await h.call('show', { id: run.id }), search: await h.call('search', { text: CANARY, limit: 500 }), instances: await h.call('instances') };
   assert.equal(run.gaps, 0, 'a page with a worker and frames of another site is captured without waiting for the time limit');
@@ -68,7 +69,7 @@ test('a hostile page cannot put its words outside the marks, in any command', { 
   // Comments of a script stand beside the code, and raw gives the exact text back.
   const script = store.all("SELECT hash FROM scripts WHERE url LIKE ? LIMIT 1", `%${CANARY}.js`)[0].hash, body = await h.call('body', { hash: script }), raw = await h.call('body', { hash: script, raw: true });
   assert.ok(!body.data.text.includes('in a comment')); assert.match(body.comments.items[0].text, /in a comment/); assert.equal(raw.data.text, CODE); assert.equal(Buffer.byteLength(body.data.text), Buffer.byteLength(CODE));
-  assert.equal((await harness(store).call('body', { hash: script })).data, CODE, 'people get the exact text');
+  assert.equal((await harness(store, { mask: false }).call('body', { hash: script })).data, CODE, 'people get the exact text');
 });
 
 test('an answer that is too long is cut inside its marks and stays whole JSON', async t => {

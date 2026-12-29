@@ -14,10 +14,25 @@ export function readRights(profile) {
   try {
     all = JSON.parse(fs.readFileSync(path.join(profile, FILE), 'utf8'));
   } catch {
-    return { level: 'read', sites: [], hidden: [] }; // Nobody chose anything yet, or C1 is closed.
+    return { level: 'read', sites: [], hidden: [], redact: true }; // Nobody chose anything yet, or C1 is closed.
   }
   const names = (list) => (Array.isArray(list) ? list.filter((s) => typeof s === 'string') : []);
-  return { level: LEVELS.includes(all.level) ? all.level : 'off', sites: names(all.sites), hidden: names(all.hidden), pipe: all.pipe };
+  return {
+    level: LEVELS.includes(all.level) ? all.level : 'off',
+    sites: names(all.sites),
+    hidden: names(all.hidden),
+    redact: all.redact !== false, // Files from before there was a choice do not say.
+    pipe: all.pipe,
+  };
+}
+
+/**
+ * Whether cookies, tokens, passwords and the like are hidden in answers. The person chooses it in C1 under Agents. On a
+ * command line C1_SECRETS wins: 1 shows them, 0 hides them.
+ */
+export function redacts(rights) {
+  const said = process.env.C1_SECRETS;
+  return said === '1' ? false : said === '0' || rights.redact;
 }
 
 // What an agent may do on a site. On "ask" that is where the person already is or what they allowed by name. A page that talks an agent into

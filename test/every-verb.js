@@ -4,11 +4,15 @@
 // `x` is what the test has ready: a saved session `id`, a recording `file`, the numbers of events `cookie`, `stored`,
 // `login`, `packed` and `saved` (of the login in the session), `request`, `hashes`, `script`, `note` and `address`.
 
+import { fileURLToPath } from 'node:url';
+
 /** Answered from recordings alone. */
 export const FROM_FILES = {
   start: () => [{}],
   recipe: () => [{ name: 'explain-request' }],
   instances: () => [{}],
+  recordings: () => [{}],
+  import: (x) => [{ recording: x.file }],
   overview: (x) => [{ id: x.id }, { recording: x.file }, { recording: 'live' }],
   events: (x) => [
     { id: x.id, limit: 500 },
@@ -38,6 +42,11 @@ export const FROM_FILES = {
     ...x.scripts.map((script) => ({ recording: x.file, script })),
     { recording: x.file, event: x.login },
   ],
+  wasm: () => {
+    const module = fileURLToPath(new URL('data/hashes-Os.wasm', import.meta.url));
+    const run = { module, show: 'run', function: 'fnv', arguments: ['0', '1'] };
+    return [...['summary', 'functions', 'code', 'calls'].map((show) => ({ module, show })), run];
+  },
   browser: () => [{}],
   news: () => [{ recording: 'live', since: 0, limit: 200 }],
   follow: (x) => [{ recording: x.file }, ...x.events.map((event) => ({ recording: x.file, event }))],
@@ -75,9 +84,13 @@ export const FROM_FILES = {
 export const WITH_BROWSER = {
   capture: (x) => [{ url: x.address, headless: true, functions: true }],
   watch: (x) => [{ url: x.address, seconds: 3, headless: true }],
-  blame: (x) => [{ url: x.address, headless: true }],
+  blame: (x) => [{ url: x.address, headless: true, seconds: 1 }],
   replay: (x) => [{ id: x.id, headless: true }],
-  code: (x) => [{ id: x.id }, { id: x.id, script: x.script, show: 'all' }],
+  code: (x) => [
+    { id: x.id },
+    { id: x.id, script: x.script, show: 'all' },
+    { id: x.id, script: x.script, function: 1 },
+  ],
   calls: (x) => [
     { id: x.id, api: 'Document.cookie' },
     { id: x.id, api: 'Storage.getItem' },
