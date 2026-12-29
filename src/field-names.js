@@ -105,13 +105,15 @@ gaps
 goes
 gone
 group
-handed
 groups
+handed
 handed_back
+handed_out_instead
 handler_made
 height
 here
 hex
+hidden
 hidden_text
 hits
 holds
@@ -147,6 +149,7 @@ lines
 listens
 live
 loaded
+looked_at
 looks_like
 machine
 made_by
@@ -299,6 +302,7 @@ view
 visible_text
 visit
 visits
+vm
 wasm
 wasm_calls
 went_into
