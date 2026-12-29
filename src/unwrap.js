@@ -94,7 +94,9 @@ function paddedAt(text, end) {
 }
 
 // Names can have brackets, ids[]=1&user[name]=ann. JSON was tried before. The "=" can also be the end of base64.
-export const isForm = (text) => /^[^\s=&{"]+=[^\s]*$/.test(text) && !/^[\w+/-]+=+$/.test(text);
+// Or of a data address, whose type can have one too: data:image/png;base64,iVBO=
+const isAddress = (text) => /^data:(?:[\w.+-]+\/[\w.+-]+)?(?:;[^,]*)?,/i.test(text);
+export const isForm = (text) => /^[^\s=&{"]+=[^\s]*$/.test(text) && !/^[\w+/-]+=+$/.test(text) && !isAddress(text);
 
 // `packed` maps texts that hold something compressed to what was in them.
 function open(text, packed) {

@@ -1,6 +1,7 @@
 // Which calls packed the fields of a request. Each field is followed back by itself: a call belongs to it only when
 // what the call gave is that field, or stands in it, or is what a later call of the field was given. What nobody was
-// seen making is said, with its place.
+// seen making is said, with its place. What the browser itself gave, such as the picture of a canvas, was packed by no
+// call: the way back ends at that reading.
 import { fromBase64, plainBase64 } from './byte-text.js';
 import { Buffer } from './platform.js';
 import { judged, measured } from './proven-text.js';
@@ -68,18 +69,22 @@ class Wanted {
   get isMade() {
     return this.forms.some((form) => form.isMade);
   }
+  get letters() {
+    return this.forms[0].letters;
+  }
   // The form of which parts are known, if no form is known as a whole.
   get inParts() {
     return this.isMade ? undefined : this.forms.find((form) => form.pieces.length);
   }
 }
 
-function followed({ at, text, isPacked }, calls, chances) {
+function followed({ at, text, isPacked }, calls, chances, readings) {
   const first = new Wanted(text);
   const all = [first];
   const steps = new Set();
   const late = [];
   let isCut = false;
+  let isRead = false;
   const offer = (call, wanted) => {
     // Every one of them has to see it, not only the first that takes it.
     const isTaken = wanted.filter((w) => call.outputs.filter((o) => w.takes(o)).length).length > 0;
@@ -98,8 +103,15 @@ function followed({ at, text, isPacked }, calls, chances) {
     // The answer of a promise can be written down after the calls that used it.
     if (call.isLate) late.push(call);
   }
-  const missing = all.flatMap((wanted) => missingIn(wanted, wanted === first, chances));
-  const sure = first.isMade && !isCut && missing.every((m) => m.made_by);
+  const missing = all.flatMap((wanted) => {
+    const isAsked = wanted !== first || isPacked;
+    const reading = isAsked && !wanted.isMade && isClosed(wanted.letters) && readings.find((r) => r.is(wanted.letters));
+    if (!reading) return missingIn(wanted, wanted === first, chances);
+    steps.add(reading);
+    if (wanted === first) isRead = true;
+    return [];
+  });
+  const sure = (first.isMade || isRead) && !isCut && missing.every((m) => m.made_by);
   return { at, size: text.length, isPacked, sure, steps: [...steps], missing, ...(isCut && { isCut }) };
 }
 function missingIn({ givenTo, isMade, inParts, forms: [{ letters }] }, isFirst, chances) {
@@ -114,6 +126,7 @@ function missingIn({ givenTo, isMade, inParts, forms: [{ letters }] }, isFirst, 
   const why = !isMade && !isFirst && (chances.some((c) => c.letters === letters) ? null : closedOf(letters));
   return why ? [{ from: 0, to: letters.length, of: letters.length, ...given, why }] : [];
 }
+const isClosed = (letters) => closedOf(letters) !== null;
 // Bytes that are no text are never shown to be readable.
 function closedOf(letters) {
   if (/\p{Cc}/u.test(letters.replace(/\s/g, ''))) return { is: 'unknown', isBytes: true, ...measured(letters) };
@@ -124,13 +137,15 @@ function closedOf(letters) {
 /**
  * `bytes` are the body. `calls`: [{ id, name, made: [value], given: [value], isLate }] with the newest first, `isLate`
  * for the answer of a promise. `chances`: [{ id, value }], random bytes the page got.
+ * `readings`: [{ id, name, value }], what the browser told of itself, the newest first. One that is the whole of
+ * something closed is a step like a call.
  * Gives { fields, main, left }: each field as { at, size, isPacked, sure, steps, missing }, the largest first.
  * - `sure`: every byte of the field came out of a call, and what those were given is known in the same way.
  * - `missing` are the stretches nobody was seen making: { from, to, of }, letters of the field or of what the call
  *   `given_to` was given, with `made_by` for random bytes.
  * - `main` is the field that holds the payload, the largest one that is packed. `left` counts fields not looked at.
  */
-export function packersOf(bytes, calls, chances) {
+export function packersOf(bytes, calls, chances, readings = []) {
   const ready = calls.map(({ id, made, given, name, isLate }) => ({
     ...{ id, name, isLate },
     outputs: made
@@ -141,6 +156,11 @@ export function packersOf(bytes, calls, chances) {
   const random = chances
     .filter((c) => c.value?.length >= LEAST_GAP)
     .map(({ id, value }) => ({ id, letters: lettersOf(value) }));
+  // There can be thousands, and large ones: only one of the right length is looked at.
+  const read = readings.map(({ id, name, value }) => ({
+    ...{ id, name },
+    is: (letters) => value.length === letters.length && lettersOf(value) === letters,
+  }));
   const known = new Set(ready.flatMap((c) => c.outputs.map((o) => o.spelled)));
   const all = [];
   let inside = null; // What stands in a packed field belongs to that one
@@ -162,6 +182,6 @@ export function packersOf(bytes, calls, chances) {
   all.sort((a, b) => b.isPacked - a.isPacked || b.text.length - a.text.length);
   // The body as a whole always stays: what put the fields together is one of the steps.
   const kept = all.filter((field, n) => n < MOST_FIELDS || field.at === '');
-  const fields = kept.map((field) => followed(field, ready, random));
+  const fields = kept.map((field) => followed(field, ready, random, read));
   return { fields, main: fields[0], left: all.length - fields.length };
 }
