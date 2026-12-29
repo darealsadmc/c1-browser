@@ -1,7 +1,7 @@
 // What a script read most, by number: when no VM was found, this is where its program would have to be.
+import { lateCode } from './late-code.js';
 import { LOOKED } from './lift.js';
 import { Ref, Shadow, stepsOf } from './shadow.js';
-import { StepCheck } from './step-check.js';
 
 const MOST = 3; // That are named
 const FEW = 100; // Reads that say nothing
@@ -35,10 +35,14 @@ const nameOf = (v) => {
 };
 // A dispatcher is looked for in the first steps only, and what lies behind them may well pick code.
 function pickedNothing(records) {
-  const { steps } = new StepCheck(records, stepsOf(records), {}).run();
+  const { steps, starts } = lateCode(records, stepsOf(records), LOOKED);
   const millions = (n) => `${Math.round(n / 1e6)} million`;
   if (steps <= LOOKED) return 'None of it was seen to pick code.';
-  return `None of it was seen to pick code in the first ${millions(LOOKED)} steps. The other ${millions(steps - LOOKED)} were not looked at.`; // prettier-ignore
+  const where = `in the first ${millions(LOOKED)} steps`;
+  const rest = `Of the other ${millions(steps - LOOKED)}`;
+  if (!starts.length) return `None of it was seen to pick code ${where}. ${rest} none ran code that was new.`;
+  const read = `only the beginning of new code was read, at ${starts.length} places`;
+  return `None of it was seen to pick code ${where}. ${rest} ${read}.`;
 }
 /** One sentence for a person, or nothing. */
 export function mostReadText(records) {

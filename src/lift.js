@@ -14,6 +14,7 @@ import { programsOf } from './call-trace.js';
 import { decodersOf } from './decoders.js';
 import { num, sum, walk } from './formula.js';
 import { GivenValues } from './given-values.js';
+import { lateCode, WINDOW } from './late-code.js';
 import { giveOneName } from './one-name.js';
 import { workOf } from './same-code.js';
 import { isCode, isFixed, mayBeText, OTHER, Ref, Shadow, stepsOf } from './shadow.js';
@@ -91,7 +92,7 @@ const positionOf = (address, moving) => {
   return moving === FRESH || (isIndex(node.args[1].v) && node.args[1].op !== 'const') ? node : null;
 };
 const HALF = 0.5;
-export const LOOKED = 3e7; // Steps in which a dispatcher is looked for, when the first ones have none
+export const LOOKED = 3e6; // Steps in which a dispatcher is looked for. Behind them only new code is read
 const place = (f, i) => `${f.code.number}:${i.offset}`;
 // A handler has a number, or a name that is no word in the code but was read or put together, such as `'m' + n`.
 const isPicked = (key) => isNumber(key.v) || (typeof key.v === 'string' && key.op !== 'const');
@@ -166,16 +167,22 @@ function settle(shadow, records, plain, most) {
 const isShared = ({ places, count }, sites) =>
   places.size > 1 && [...places].every((site) => sites.get(site).count < count * HALF);
 
+function* looksAt(records, most) {
+  yield { isKept: false };
+  yield { isKept: true };
+  if (decodersOf(records, most).isWhole) return;
+  for (const from of lateCode(records, stepsOf(records), most).starts)
+    yield { isKept: false, plain: true, most: WINDOW, from };
+}
+
 // { site, places, kind, path, heads, count, opcodes } of a dispatcher, or null. `places`: all sites that pick for it.
 // `which`: 1 is the most used one. `others` are the rest, the most used first. `fetch`: { start, offset } of the
 // bytecode that reads the program, if a person knows it.
-export function findDispatch(records, { most = 3e6, which = 1, plain, fetch, isKept } = {}) {
+export function findDispatch(records, { most = LOOKED, which = 1, plain, fetch, isKept, from } = {}) {
   // The last instruction can read the number of the next one before the loop begins again. Then only a second look
-  // finds it, which forgets nothing between two choices. The third goes on where a VM begins late.
+  // finds it, which forgets nothing between two choices. The others begin where new code runs later on.
   if (isKept === undefined) {
-    const looks = [{ isKept: false }, { isKept: true }, { isKept: false, plain: true, most: LOOKED }];
-    for (const how of looks) {
-      if (how.most && (most >= LOOKED || decodersOf(records, most).isWhole)) break;
+    for (const how of looksAt(records, most)) {
       const found = findDispatch(records, { most, which: 1, plain, fetch, ...how });
       if (!found) continue;
       return which === 1 ? found : findDispatch(records, { most, which, plain, fetch, ...how });
@@ -242,7 +249,8 @@ export function findDispatch(records, { most = 3e6, which = 1, plain, fetch, isK
     },
   });
   const known = settle(shadow, records, plain, most);
-  shadow.run(stepsOf(records), Math.min(most, known));
+  if (from) shadow.begin(from).run(stepsOf(records), most, from.position);
+  else shadow.run(stepsOf(records), Math.min(most, known));
   const isTagged = (by) => fetch && by?.start === fetch.start && by.offset === fetch.offset;
   const found = [];
   for (const s of [...sites.values(), ...[...tables.values()].filter((t) => isShared(t, sites))]) {
