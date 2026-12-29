@@ -471,13 +471,30 @@ recorded, to learn which functions decode texts (`src/decoders.js`). All other w
   page is named in the notes, because another run could give other texts
 - constants, conditions with one answer, numbers and small functions kept in an object or a list, names in brackets
 - blocks that a text such as `3|0|1|2` puts in order (`src/straighten.js`)
+- flattened code: a loop in which a state says which block is next becomes loops and branches again (`src/unflatten.js`, below)
 - `f(a = 1, b = 2)` with an empty `f`, `a && b()` and `a, b` as statements
 - scripts inside a text that is only started (`src/unpack.js`)
 - what then nothing uses is removed. Functions that nothing in the script uses go to its end, because another script could call them
 
 Every step keeps what the code does, or is not done: an object that something could change stays. With a direct `eval` or `with` only
-constants and texts are worked out. Not covered: states of js-confuser's presets `medium` and `high` that stand for the order of blocks,
-lists that a function shuffles, names. A script that checks its own text is named, not repaired.
+constants, texts and flattened code are worked out. Not covered: states of js-confuser's presets `medium` and `high` that stand for the order
+of blocks, lists that a function shuffles, names. A script that checks its own text is named, not repaired.
+
+**Flattened code.** `while (s != 9) if (s == 4) ... else if (s == 7) ...` is followed with the state in hand, without running the script. What
+only changes the state is carried out by a small interpreter for numbers, texts and lists (`src/small-run.js`), what does something else is kept,
+and where a condition is not known both ways are followed. So it does not matter how the next state is written:
+
+| Part | Kinds that are followed |
+|---|---|
+| Choosing | `switch`, one comparison after the other, halving with `<`, `?:` and `&&`, a list of functions |
+| Holding | one or several variables, an entry of a list, a property of an object that never leaves its function |
+| Writing | a constant, `+=`, `^=`, one of two constants, an entry of a constant list, `5 + (a < b) * 3`, inside of `f(a, (s = 3, b))` |
+| Beginning | a constant, or a parameter when calls in the script give a constant; several beginnings become several branches |
+
+If some calls give something unknown, the known beginnings are opened and the loop itself stays behind them for all others, under the label
+`other_beginnings`. The notes count statements that no state leads to, because they are left out, and name functions of which other scripts or
+`eval` could know. A loop stays as it is when its state comes from a call or an input, is read outside of the loop, or can be seen by `eval` or
+by a function inside, and when blocks jump into the middle of a loop. Measured results are in [BENCHMARK.md](BENCHMARK.md).
 
 **Built-in names.** `undefined`, `NaN` and `Infinity` are ordinary names, and a script can use them for its own variables. Such variables
 inside functions get another name before anything is worked out; where that is not possible (outside of functions, or when `eval` or `with`

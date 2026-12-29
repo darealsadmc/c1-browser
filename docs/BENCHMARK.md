@@ -215,6 +215,12 @@ different functions of 42 scripts at one place, 7,145 times. The main script has
 In both, a function takes the handler out of a box before it is called. A VM of our own that does only this is not found either
 (`boxed/fnv1a`), and with the box taken away it is found.
 
+**Flattened code of its main script**, a count over 69 loops of the form `while (state != 9)`: `deobfuscate` opens 66 without a run, knowing
+only the text. The other three: one function has an `eval` that can see the state, one uses `arguments`, one begins with a value that is not
+known. The whole script takes 5 s, and its largest function no longer has a state. That the code still does the same was not checked on this
+script; it was on 306 samples of our own and 239 random ones. Of these 15 stayed as they were, all because blocks
+jump into the middle of a loop.
+
 What else stops it: the trace. It has to follow what a script makes, keep the code of large functions, and be read in far less time:
 `findDispatch` took 51 to 70 s on it, whatever part of the steps it was allowed to look at.
 

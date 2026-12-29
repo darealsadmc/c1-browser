@@ -11,6 +11,8 @@ import { isListed, listOf, Rewrite } from './rewrite.js';
 import { isFunction, parse, scopesOf, walk } from './scopes.js';
 import { BROWSER } from './standard.js';
 import { straighten } from './straighten.js';
+import { takeApart } from './take-apart.js';
+import { unflatten } from './unflatten.js';
 import { unpack } from './unpack.js';
 
 const ROUNDS = 60;
@@ -497,6 +499,8 @@ const STEPS = [
   putGetters,
   putWrappers,
   straighten,
+  takeApart,
+  unflatten,
   splitStatements,
   answerFirst,
   declareLate,
@@ -504,7 +508,7 @@ const STEPS = [
   dropParams,
   dropUnused,
 ];
-const CAREFUL = [foldConstants, putTexts, splitStatements];
+const CAREFUL = [foldConstants, putTexts, unflatten, splitStatements];
 
 function rounds(text, state, steps) {
   let now = text;
@@ -570,6 +574,10 @@ export async function deobfuscate(source, { tables = [], decode } = {}) {
   for (const name of state.unsure)
     state.notes.push(`${name} can tell how many arguments it got, so calls with fewer were left as they are`);
   if (state.wanted.size) state.notes.push(`${state.wanted.size} calls of a decoder never ran and are not decoded`);
+  if (state.left)
+    state.notes.push(`${state.left} statements of flattened loops were left out, because no state leads to them`);
+  if (state.calledHere)
+    state.notes.push(`taken to be called from this script only: ${[...state.calledHere].slice(0, 20).join(', ')}`);
   if (now.includes('(((.+)+)+)+$')) state.notes.push('it checks its own text and would hang after a change');
   if (!isOpen) {
     const last = new Round(now, state);

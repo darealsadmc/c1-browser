@@ -1,6 +1,5 @@
 // Whether a variable certainly has its value where it is read. `var o = { a: 1 }` can stand in a branch that did not
-// run,
-// or behind a call that already reads `o.a`; then the original stops with an error or takes another way.
+// run, or behind a call that already reads `o.a`; then the original stops with an error or takes another way.
 import { listOf } from './rewrite.js';
 import { below, isFunction } from './scopes.js';
 
@@ -40,8 +39,7 @@ export class Existing {
     return false;
   }
   // Whether something before the statement can lead to this place: it stands there, or in a function that is used
-  // there,
-  // or in one that such a function uses.
+  // there, or in one that such a function uses.
   #isReached(list, statement, id) {
     const at = list.indexOf(statement);
     let known = this.#reached.get(list);
