@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1116 510" role="img" aria-label="C1 records inside the engine, below the page, and analyses outside of it">
+<style>
+  text { font: 14px Inter, 'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif; fill: #e8efed; }
+  .name { font-weight: 650; font-size: 16px; }
+  .words { fill: #8ba09a; }
+  .side { fill: #8ba09a; font-size: 15px; }
+  .thread { fill: none; stroke-width: 1.8; stroke-dasharray: 3 9; animation: run 2.4s linear infinite; }
+  @keyframes run { to { stroke-dashoffset: -48 } }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important } }
+</style>
+<rect width="1116" height="510" rx="18" fill="#0f1514"/>
+<rect x="52" y="32" width="784" height="76" rx="10" fill="#17211f" stroke="#2a3835"/>
+<text class="name" x="70" y="61">The page</text>
+<text class="words" x="70" y="83">runs its own scripts, and none of ours among them</text>
+<path d="M36 132H852" stroke="#8ba09a" stroke-dasharray="2 6"/>
+<text class="side" x="880" y="66">Nothing is wrapped,</text>
+<text class="side" x="880" y="88">nothing is injected.</text>
+<text class="side" x="880" y="214">C++ inside the engine</text>
+<text class="side" x="880" y="236">writes down what happens.</text>
+<rect x="52" y="176" width="184" height="98" rx="10" fill="#17211f" stroke="#b7a6f7"/>
+<text class="name" x="70" y="205">V8</text>
+<text class="words" x="70" y="227">bytecode, every step</text>
+<text class="words" x="70" y="246">WASM, values</text>
+<rect x="252" y="176" width="184" height="98" rx="10" fill="#17211f" stroke="#ffb454"/>
+<text class="name" x="270" y="205">Blink</text>
+<text class="words" x="270" y="227">readings of the browser,</text>
+<text class="words" x="270" y="246">storage, timers</text>
+<rect x="452" y="176" width="184" height="98" rx="10" fill="#17211f" stroke="#5fd6b4"/>
+<text class="name" x="470" y="205">Network</text>
+<text class="words" x="470" y="227">requests, answers,</text>
+<text class="words" x="470" y="246">sockets, channels</text>
+<rect x="652" y="176" width="184" height="98" rx="10" fill="#17211f" stroke="#7cc0ff"/>
+<text class="name" x="670" y="205">Workers</text>
+<text class="words" x="670" y="227">frames, workers,</text>
+<text class="words" x="670" y="246">code from eval</text>
+<path class="thread" style="animation-delay:0s" stroke="#b7a6f7" d="M144 274C144 322 452 306 452 346"/>
+<path class="thread" style="animation-delay:-0.5s" stroke="#ffb454" d="M344 274C344 322 452 306 452 346"/>
+<path class="thread" style="animation-delay:-1s" stroke="#5fd6b4" d="M544 274C544 322 452 306 452 346"/>
+<path class="thread" style="animation-delay:-1.5s" stroke="#7cc0ff" d="M744 274C744 322 452 306 452 346"/>
+<rect x="252" y="348" width="400" height="56" rx="10" fill="#17211f" stroke="#5fd6b4"/>
+<text class="name" x="270" y="377">Recorder</text>
+<text class="words" x="346" y="377">requests, values and calls, in order</text>
+<path class="thread" stroke="#5fd6b4" d="M452 404V430"/>
+<rect x="52" y="432" width="144" height="46" rx="10" fill="#17211f" stroke="#2a3835"/><text class="name" x="124" y="460" text-anchor="middle">Decompile</text>
+<rect x="212" y="432" width="144" height="46" rx="10" fill="#17211f" stroke="#2a3835"/><text class="name" x="284" y="460" text-anchor="middle">Follow a value</text>
+<rect x="372" y="432" width="144" height="46" rx="10" fill="#17211f" stroke="#2a3835"/><text class="name" x="444" y="460" text-anchor="middle">Replay</text>
+<rect x="532" y="432" width="144" height="46" rx="10" fill="#17211f" stroke="#2a3835"/><text class="name" x="604" y="460" text-anchor="middle">Compare</text>
+<rect x="692" y="432" width="144" height="46" rx="10" fill="#17211f" stroke="#2a3835"/><text class="name" x="764" y="460" text-anchor="middle">Agents</text>
+<text class="side" x="880" y="376">Outside of the page,</text>
+<text class="side" x="880" y="398">while it runs or later.</text>
+</svg>
