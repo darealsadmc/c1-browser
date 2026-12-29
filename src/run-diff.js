@@ -99,7 +99,11 @@ function otherCall(a, b) {
   const show = (c) => c && { call: nth, ...(c.args !== undefined && { args: c.args }), value: c.value };
   const [p, q] = [show(x[n]), show(y[n])];
   // The same call, but not as often one after the other.
-  if (x[n].said === y[n]?.said) return [{ ...p, times: x[n].times }, { ...q, times: y[n].times }];
+  if (x[n].said === y[n]?.said)
+    return [
+      { ...p, times: x[n].times },
+      { ...q, times: y[n].times },
+    ];
   // Both begin alike: show the place where they part.
   const part = x[n]?.long?.findIndex((v, k) => v !== y[n]?.long?.[k]) ?? -1;
   const [v, w] = [x[n]?.long?.[part], y[n]?.long?.[part]];
@@ -133,6 +137,18 @@ function bodies(a, b) {
   return out;
 }
 
+const VALUES = 5; // Of a loop, in one answer
+const BEFORE = 2; // Of them, equal ones in front of the first other one
+// The values around the first one that differs. `from` is its number if they are not the first ones.
+function valuesApart(x, y) {
+  if (x.length < 2 && y.length < 2) return [x[0], y[0]];
+  const first = x.findIndex((value, n) => value !== y[n]);
+  const at = first < 0 ? x.length : first; // One has all of the other, and more
+  const from = at < VALUES ? 0 : at - BEFORE;
+  const shown = [x, y].map((all) => all.slice(from, from + VALUES));
+  return from ? shown.map((values) => ({ from: from + 1, first_other: at + 1, values })) : shown;
+}
+
 // What two steps with the same word do not have in common: field -> [in a, in b]
 function changes(a, b) {
   const out = {};
@@ -141,8 +157,7 @@ function changes(a, b) {
   };
   const values = ({ items }) => [...new Set(items.map((i) => text(i.value)).filter((v) => v !== undefined))];
   const [x, y] = [values(a), values(b)];
-  if (x.join('\n') !== y.join('\n'))
-    out.value = x.length < 2 && y.length < 2 ? [x[0], y[0]] : [x.slice(0, 5), y.slice(0, 5)];
+  if (x.join('\n') !== y.join('\n')) out.value = valuesApart(x, y);
   // A loop that ran more often is another way too. So is one that got its answers in other numbers.
   if (a.calls !== b.calls) out.calls = [a.calls, b.calls];
   else if (!out.value && x.length > 1 && timesOf(a) !== timesOf(b))
