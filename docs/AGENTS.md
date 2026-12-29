@@ -56,9 +56,12 @@ their reason in `test/one-decision.test.js`.
 - A session that began on a hidden site is in no list.
 - A session saved by an earlier version has no places. While any site is hidden it answers from its recording, and where that cannot answer, or is
   not there, the refusal says how to save it again: `import` its `.c1rec` file, or open the page once more.
-- `marks`, `names` and `notebook` leave out what points to something hidden, and `left_out` counts it: a mark on such an event or script, a name in
-  such a script, a note that refers to such an event, request, script or session, now or before it was revised, and a note whose target is a
-  hidden site. What a person or an agent wrote elsewhere is not searched: a note without a reference that merely mentions the site is shown.
+- `marks`, `names` and `notebook` leave out what points to something hidden, and `left_out` counts it: a mark on such an event or script, a name
+  in such a script, a note that refers to such an event, request, script or session, now or before it was revised, and a note whose target is a
+  hidden site. `in_no_session` counts apart the marks and names on a script or an event that no saved session has. What a person or an agent
+  wrote elsewhere is not searched: a note without a reference that merely mentions the site is shown.
+- `seen_before`, `codes` and `check_code` read the rows of all sessions. `sessions_left_out` counts those they could not read, or not whole, so
+  that "new" is not taken for "never seen". `search` says it in `not_searched`.
 
 What a browser without the recorder saves gets its places from the debugging interface (`src/debugger-places.js`): from the frame of each request
 and script. Where it does not name the frame, the thing is of all frames of that page.

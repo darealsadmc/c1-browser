@@ -118,14 +118,15 @@ export function nameVerbs({ str, int, open, held, traces, book, byModel, checkRe
         if (recording === undefined && script !== undefined) throw new Error('Give recording with script');
         const isAll = recording === undefined;
         const all = isAll ? shownNames().map((entry) => ({ entry })) : inRecording(open(recording), script);
-        const left = isAll ? book.known.all().length - all.length : 0;
+        const out = isAll ? book.known.all().filter((n) => !held.mayTellScript(n.script)) : [];
+        const nowhere = out.filter((n) => !held.isSaved(n.script)).length;
         const rows = all.slice(after, after + limit).map(({ entry, ...where }) => ({ ...where, ...book.told(entry) }));
         return {
           total: all.length,
           items: rows,
           ...(all.length > after + limit && { more: `after: ${after + limit}` }),
           ...(!isAll && { note: ELSEWHERE }),
-          ...leftOut(left),
+          ...leftOut(out.length - nowhere, nowhere),
         };
       },
     },

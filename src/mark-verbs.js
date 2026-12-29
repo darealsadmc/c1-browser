@@ -62,13 +62,16 @@ export function markVerbs({ str, int, open, held, book, byModel }) {
       run({ recording, after = 0, limit = SHOWN }) {
         book.refresh();
         let rows;
-        let left = 0;
+        let left = {};
         if (recording === undefined) {
           const all = marks.known();
-          const told = all.filter((m) =>
-            m.on.script ? held.mayTellScript(m.on.script) : held.mayTell(() => marks.placeOf(m)),
-          );
-          left = all.length - told.length;
+          const isTold = ({ on, ...m }) =>
+            on.script ? held.mayTellScript(on.script) : held.mayTell(() => marks.placeOf({ on, ...m }));
+          const isSaved = ({ on, ...m }) => (on.script ? held.isSaved(on.script) : !!marks.placeOf({ on, ...m }));
+          const told = all.filter(isTold);
+          const out = all.filter((m) => !told.includes(m));
+          const nowhere = out.filter((m) => !isSaved(m)).length;
+          left = leftOut(out.length - nowhere, nowhere);
           rows = told.map((m) => toldOf(m));
         } else {
           const opened = open(recording);
@@ -82,7 +85,7 @@ export function markVerbs({ str, int, open, held, book, byModel }) {
           total: rows.length,
           items: rows.slice(after, after + limit),
           ...(rows.length > after + limit && { more: `after: ${after + limit}` }),
-          ...leftOut(left),
+          ...left,
         };
       },
     },

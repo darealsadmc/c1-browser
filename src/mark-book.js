@@ -1,6 +1,7 @@
 // Marks on requests, calls and scripts: a colour and a short text that people and agents leave for each other. The
 // lines in which they come from the C1 page are those of name-lines.js; src/name-book.js brings them here.
 import { randomUUID } from 'node:crypto';
+import { NOBODY_KNOWN } from './hidden-places.js';
 import { isSameEvent } from './name-lines.js';
 
 const ROUNDED = 2; // Milliseconds between the times that two recordings of one event have
@@ -62,7 +63,7 @@ export class MarkBook {
 
   /**
    * Whose the marked event is. A mark from the C1 page does not say it, so the saved session with that event does, and
-   * then the mark keeps it. Undefined when no session has the event.
+   * then the mark keeps it. Nobody's when that session does not say it, undefined when no session has the event.
    */
   placeOf({ id, on }) {
     const [{ place }] = this.#store.all('SELECT place FROM marks WHERE uid=?', id);
@@ -71,9 +72,10 @@ export class MarkBook {
     const rows = this.#store.whole(() =>
       this.#store.all('SELECT data, place FROM events WHERE instr(data, ?)', written),
     );
-    const found = rows.filter((r) => r.place && isSameEvent(on, JSON.parse(r.data))).map((r) => JSON.parse(r.place));
+    const found = rows.filter((r) => isSameEvent(on, JSON.parse(r.data)));
     if (!found.length) return undefined;
-    const sites = [...new Set(found.flat())];
+    const sites = [...new Set(found.flatMap((r) => (r.place ? JSON.parse(r.place) : [NOBODY_KNOWN])))];
+    if (sites.includes(NOBODY_KNOWN)) return sites; // Saved again, the session can say it
     this.#store.db.prepare('UPDATE marks SET place=? WHERE uid=?').run(JSON.stringify(sites), id);
     return sites;
   }

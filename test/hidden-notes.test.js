@@ -55,7 +55,9 @@ test('a mark that does not say whose it is gets that from the saved event', asyn
   const { items, left_out: left } = await call('marks', {});
   assert.deepEqual([texts(items), left], [[`mark ${ours.event}`], 1]);
   store.db.exec('DELETE FROM main.events; UPDATE marks SET place=NULL');
-  assert.equal((await call('marks', {})).left_out, 2, 'no event is left that could say it');
+  const none = await call('marks', {});
+  assert.deepEqual([none.total, none.left_out, none.in_no_session], [0, undefined, 2], 'no event is left to say it');
+  assert.match(none.in_no_session_are, /no saved session has/);
 });
 
 test('notes that refer to something hidden, or are about it, are left out and counted', async (t) => {
@@ -85,11 +87,17 @@ test('notes that refer to something hidden, or are about it, are left out and co
 });
 
 test('names in a hidden script are left out and counted', async (t) => {
-  const { call, person, dir, id, theirs, ours } = await begin(t);
+  const { call, person, dir, id, theirs, ours, store } = await begin(t);
   for (const { script } of [theirs, ours]) {
     await person('name', { recording: id, script, functions: ['1:1=thing: does it'] });
   }
   allow(dir, [HIDDEN]);
   const { total, left_out: left } = await call('names', {});
   assert.deepEqual([total, left], [1, 1]);
+
+  store.db.prepare('DELETE FROM main.scripts WHERE instance=?').run(id);
+  const none = await call('names', {});
+  assert.deepEqual([none.total, none.left_out, none.in_no_session], [0, undefined, 2]);
+  allow(dir, []);
+  assert.deepEqual([(await call('names', {})).total, (await call('names', {})).in_no_session], [2, undefined]);
 });

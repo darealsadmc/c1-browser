@@ -20,6 +20,7 @@ const WHOLE = {
   'store.js': 'writes, and copies a session that may be shown as a whole',
   'import.js': 'saves a session',
   'live.js': 'saves a session',
+  'held-back.js': 'counts what is left out because no session has its script',
   'capture.js': 'saves a session',
   'event-numbers.js': 'pairs the numbers of a session with its recording, which leaves out by itself',
   'mark-book.js': 'asks whose a marked event is',
@@ -153,6 +154,37 @@ test('a session saved before places were is answered from its recording, or refu
   await assert.rejects(call('events', { id: x.id }), /has no recording/);
   hide(dir, []);
   assert.ok((await call('show', { id: x.id })).requests.length, 'without a hidden site it is told as before');
+});
+
+test('what is asked of all sessions says how many were left out, and names no site', async (t) => {
+  const { call, dir, save, file, store } = desk(t, { typed: true, mask: true });
+  const ids = [1, 2, 3].map((n) => save([file(`shop${n}.c1rec`, shop())]));
+  const { events } = await call('events', { id: ids[0], kind: 'send' });
+  const { event } = events.find((e) => JSON.stringify(e).includes('POST'));
+  const code = 'const decode = (x) => x.split("?"); const encode = (x) => x.join("?");';
+  const check = { recording: String(ids[0]), event, part: 'address', code, keep: 'same', by: 'ann' };
+  const seen = { recording: String(ids[0]) };
+  const all = async () => [
+    await call('check_code', check),
+    await call('codes', {}),
+    await call('codes', { id: 1 }),
+    await call('seen_before', seen),
+    await call('seen_before', { ...seen, script: 1 }),
+  ];
+  hide(dir, [HIDDEN]);
+  for (const answer of await all()) assert.equal(answer.sessions_left_out, undefined);
+  assert.ok((await call('seen_before', seen)).items.every((item) => item.known === 'same'));
+  store.db.prepare('UPDATE instances SET places=NULL WHERE id<>?').run(ids[0]);
+  store.db.prepare('UPDATE main.scripts SET place=NULL WHERE instance<>?').run(ids[0]);
+  store.db.prepare('UPDATE main.requests SET place=NULL WHERE instance<>?').run(ids[0]);
+  for (const answer of await all()) {
+    assert.equal(answer.sessions_left_out, 2, JSON.stringify(answer).slice(0, 300));
+    assert.match(answer.sessions_left_out_are, /saved before C1 wrote that down/);
+    assert.ok(!JSON.stringify(answer).includes(HIDDEN));
+  }
+  assert.ok((await call('seen_before', seen)).items.every((item) => item.known === 'new'));
+  hide(dir, []);
+  for (const answer of await all()) assert.equal(answer.sessions_left_out, undefined);
 });
 
 test('a shown visit answers from its rows while another site is hidden', async (t) => {

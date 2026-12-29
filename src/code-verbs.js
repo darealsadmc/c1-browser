@@ -64,7 +64,8 @@ export function codeVerbs(store, { str, int, open, held, byModel }) {
           : await casesOfSession(open(name), target);
       lists.push(list);
     }
-    return { all: lists.flat(), looked: wanted.length, holding: lists.filter((l) => l.length).length };
+    const left = held.sessionsLeft(wanted.filter((name) => isSaved(name) && name !== named));
+    return { all: lists.flat(), looked: wanted.length, holding: lists.filter((l) => l.length).length, left };
   }
 
   function targetFrom({ recording, event, part, field, like }) {
@@ -86,7 +87,7 @@ export function codeVerbs(store, { str, int, open, held, byModel }) {
   });
 
   async function verdict({ code, rules, target, recording, opened, recordings, steps, step }) {
-    const { all, looked, holding } = await gather(target, recording && String(recording), recordings);
+    const { all, looked, holding, left } = await gather(target, recording && String(recording), recordings);
     const there = all.filter((c) => c.input !== undefined);
     if (!there.length) {
       const fields = [...new Set(all.flatMap((c) => c.has ?? []))].slice(0, 60);
@@ -96,6 +97,7 @@ export function codeVerbs(store, { str, int, open, held, byModel }) {
           result: 'undecided',
           why: `There is no such payload: ${why}`,
           looked_through: looked,
+          ...left,
           ...(fields.length && { fields_there: fromPage('value', { names: fields }) }),
         },
       };
@@ -119,6 +121,7 @@ export function codeVerbs(store, { str, int, open, held, byModel }) {
       ...answerOf(found, { has, rules, seen }),
       looked_through: looked,
       recordings: holding,
+      ...left,
       ...(there.length > different.length && { copies: there.length - different.length }),
       ...(different.length > MOST && { left_out: `${different.length - MOST} older payloads` }),
       ...(all.length > there.length && { without_payload: all.length - there.length }),
@@ -287,10 +290,11 @@ export function codeVerbs(store, { str, int, open, held, byModel }) {
           })),
         });
         const seen = rows.filter((r) => !isHidden(r));
-        if (id === undefined) return { total: seen.length, items: seen.map(told) };
+        const left = held.sessionsLeft(savedIds()); // For not_checked_yet
+        if (id === undefined) return { total: seen.length, items: seen.map(told), ...left };
         const row = seen.find((r) => r.id === id);
         if (!row) throw new Error(`No kept code ${id}. codes lists what there is`);
-        return { ...told(row), code: fromPage('value', { text: store.get(row.code).toString() }) };
+        return { ...told(row), ...left, code: fromPage('value', { text: store.get(row.code).toString() }) };
       },
     },
   };

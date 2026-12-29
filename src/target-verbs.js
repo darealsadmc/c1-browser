@@ -144,7 +144,8 @@ export function targetVerbs(store, { str, int, open, held, book }) {
         const opened = open(recording);
         const left = index.catchUp(PATIENCE);
         const note = left && `${left} scripts of older recordings are not in the index yet. Ask again to add more`;
-        const about = { ...(note && { note }) };
+        const others = store.all('SELECT id FROM instances').filter(({ id }) => String(id) !== String(opened.instance));
+        const about = { ...(note && { note }), ...held.sessionsLeft(others.map(({ id }) => id)) };
         if (script !== undefined) return { ...detailsOf(opened, scriptAt(opened, script)), ...about };
         const texts = textsIn(opened);
         const items = texts.slice(0, limit).map((t) => summaryOf(opened, t));

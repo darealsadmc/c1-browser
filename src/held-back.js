@@ -8,8 +8,15 @@ const EARLIER =
   'was saved before C1 wrote down whose each thing in a session is, and a site is hidden from agents now. ';
 
 const LEFT = 'of a site the person has hidden from agents, or nothing says whose they are';
-/** How many were left out of a list, for its answer. */
-export const leftOut = (n) => (n ? { left_out: n, left_out_are: LEFT } : {});
+const NOWHERE = 'on a script or an event that no saved session has, so nothing says whether it is of a hidden site';
+/** How many were left out of a list, for its answer. `nowhere`: how many more, because no saved session has the thing. */
+export const leftOut = (n, nowhere = 0) => ({
+  ...(n && { left_out: n, left_out_are: LEFT }),
+  ...(nowhere && { in_no_session: nowhere, in_no_session_are: NOWHERE }),
+});
+const SESSIONS =
+  'saved sessions not looked through, or only in part: they hold something the person has hidden from agents or of which ' +
+  'nobody knows whose it is, or were saved before C1 wrote that down. What is sought can be in them';
 
 export class HeldBack {
   #store;
@@ -29,6 +36,11 @@ export class HeldBack {
     return isOut(this.#placesOf(instance), this.#hidden());
   }
 
+  /** For an answer made of the rows of many sessions: how many of these were not read, or not whole. */
+  sessionsLeft(instances) {
+    const n = this.#hidden().length ? instances.filter((id) => this.holds(id)).length : 0;
+    return n ? { sessions_left_out: n, sessions_left_out_are: SESSIONS } : {};
+  }
   /** The row of a session that may be shown as a whole. */
   session(id) {
     const row = this.#store.instance(id);
@@ -52,6 +64,11 @@ export class HeldBack {
   mayTellScript(digest) {
     if (!this.#hidden().length) return true;
     return this.#store.all('SELECT 1 FROM scripts WHERE hash=? LIMIT 1', digest).length > 0;
+  }
+  /** Whether any saved session has a script, shown or not. For the number of what is left out, never for an answer. */
+  isSaved(digest) {
+    const sql = 'SELECT 1 FROM scripts WHERE hash=? LIMIT 1';
+    return this.#store.whole(() => this.#store.all(sql, digest)).length > 0;
   }
   /** Whether an address, such as where a session began, is of no hidden site. */
   mayName(address) {

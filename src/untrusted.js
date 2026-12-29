@@ -48,6 +48,7 @@ const OURS = {
   layers: /^(?:(?:JSON|form|percent|bytes|JWT|data address|gzip|deflate|zlib|br|zstd|base64(?:url)?|hex)(?: and (?=\w)| inside$|$))+$/,
   found: /^(too short to tell|\d+ hex digits, as long as an? (MD5 digest|SHA-\d+ digest|UUID))$/,
   looked_for: /^/, others: API_NAME, filter: /^/, files: /^\d{8}-\d{6}-\d{3}$/, addresses: /^/, not_proven: /^/, holds: /^(bytes|letters in an unknown packing|numbers that can be bytes)$/,
+  left_out_are: /^/, sessions_left_out_are: /^/, in_no_session_are: /^/,
   about: /^/, next: /^/, note: /^/, more: /^/, failed: /^/, why: /^/, unknown: /^/, cut: /^/, taken: /^/, label: /^/, browser: /^[\w./ -]{1,60}$/, started: TIME, closed: TIME, created: TIME, updated: TIME, hash: HEX, req_body: HEX, resp_body: HEX,
   kind: words('table compare switch watched capture url eval anonymous blob data wasm finding question todo diff constant machine signal unknown run take send store message function handler'), encoding: words('utf8 hex'), in: /^(url|(req|resp)_(headers|body)|script:\w+|ws:\w+|event:\w+)$/,
   method: words('GET POST PUT DELETE HEAD OPTIONS PATCH CONNECT TRACE WebSocket'), type: words('Document Stylesheet Image Media Font Script TextTrack XHR Fetch Prefetch EventSource WebSocket Manifest SignedExchange Ping CSPViolationReport Preflight FedCM Other string number boolean json undefined null'),
