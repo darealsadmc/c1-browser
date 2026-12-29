@@ -16,7 +16,8 @@ const boxOf = (node) => {
   while (box && !lists.has(box)) box = box.parentNode;
   return box;
 };
-const isAll = (box, { anchorNode, focusNode }) => anchorNode === box && focusNode === box;
+// A click leaves a cursor that marks nothing. It moves to the box when the row it was in is taken out.
+const isAll = (box, { anchorNode, focusNode, isCollapsed }) => !isCollapsed && anchorNode === box && focusNode === box;
 const selectAll = (box) => getSelection().selectAllChildren(box);
 
 /** Whether text is marked. What a site does may not change the page as long as it is. */
