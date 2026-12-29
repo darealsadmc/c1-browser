@@ -21,6 +21,18 @@ function run(code) {
 
 const HOLDER = "var o = { k: 'mine', f: function () { return this && this.k; } };";
 const CASES = {
+  'a text that only looks like use strict does not become it': [
+    "function f() { '\\x75se strict'; return this === undefined; } say(f());",
+    "'\\x75\\x73\\x65\\x20\\x73\\x74\\x72\\x69\\x63\\x74'; x = 1; say(x);",
+    "function f() { 'use ' + 'strict'; return this === undefined; } say(f());",
+    "function f() { ('use strict'); return this === undefined; } say(f());",
+    "function f() { 0; 'use strict'; return this === undefined; } say(f());",
+    "function f() { var z; 'use strict'; return this === undefined; } say(f());",
+    "function f() { true ? 'use strict' : 0; return this === undefined; } say(f());",
+    "function d(n) { return ['use strict'][n]; } function f() { d(0); return this === undefined; } say(f());",
+    "function f() { 'use strict'; return this === undefined; } say(f());",
+    "function f() { '\\x61'; 'use strict'; return this === undefined; } say(f());",
+  ],
   'a pattern whose names nobody reads still runs': [
     'function f() { var [z] = [say(1)]; } f();',
     "function f() { var { z = say('default') } = {}; } f();",

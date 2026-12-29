@@ -39,6 +39,13 @@ const MADE = {
   AssignmentExpression: ({ operator, left, right }, of) => `${of(left)} ${operator} (${of(right)})`,
 };
 
+// A text that was put there and would now be the directive.
+const isStrictText = ({ type, directive }, made) =>
+  type === 'ExpressionStatement' &&
+  directive === undefined &&
+  made.length < 60 &&
+  /^(["'])use strict\1$/.test(bare(made));
+
 export class Rewrite {
   #made = new Map();
   /** `isMarked`: every piece gets a mark that says where it comes from, see src/origins.js. */
@@ -100,7 +107,8 @@ export class Rewrite {
     for (const x of below(copy ? copy.from : node)) {
       if (x.start < at) continue;
       const part = copy?.parts.get(x);
-      out += this.piece(at, x.start) + this.apart(x, part ? `(${this.of(part)})` : this.of(x));
+      const made = part ? `(${this.of(part)})` : this.of(x);
+      out += this.piece(at, x.start) + (isStrictText(node, made) ? `(${made})` : this.apart(x, made));
       at = x.end;
     }
     return out + this.piece(at, node.end);

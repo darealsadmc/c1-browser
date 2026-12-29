@@ -126,6 +126,8 @@ function foldConstants(round) {
     const parent = scope.parents.get(node);
     if (node.type === 'Literal') {
       const isOdd = typeof node.value === 'string' ? /\\[xu]/.test(node.raw) : /^0[xob]/i.test(node.raw);
+      // A directive counts by how it is written: '\x75se strict' is none.
+      if (parent.directive !== undefined) continue;
       if (isOdd && !node.bigint && written(node.value) !== node.raw) change.set(node, () => written(node.value));
       continue;
     }
@@ -408,7 +410,7 @@ function splitStatements(round) {
         change.put(node, () => `if (${change.of(e.test)}) {${change.statement(e.consequent)}} else {${change.statement(e.alternate)}}`); // prettier-ignore
       else if (e.type === 'LogicalExpression' && e.operator !== '??')
         change.put(node, () => `if (${e.operator === '||' ? '!' : ''}(${change.of(e.left)})) {${change.statement(e.right)}}`); // prettier-ignore
-      else if (constants.get(e) && !node.directive && !isDirective(node, parent)) change.put(node, () => '');
+      else if (constants.get(e) && node.directive === undefined) change.put(node, () => '');
     } else if (/^(Return|Throw|If|Switch)Statement$/.test(node.type)) {
       const place = { ReturnStatement: 'argument', ThrowStatement: 'argument', SwitchStatement: 'discriminant' };
       const s = node[place[node.type] ?? 'test'];
@@ -447,8 +449,6 @@ function splitStatements(round) {
   }
 }
 const isBare = (s) => s.kind === 'var' && s.declarations.every((d) => !d.init);
-const isDirective = (node, parent) =>
-  typeof node.expression.value === 'string' && listOf(parent)?.[0] === node && !/Case/.test(parent.type);
 // The variables that a statement declares for the code around it. They exist also when it never runs.
 function keptOf(node, round) {
   if (!node) return '';
