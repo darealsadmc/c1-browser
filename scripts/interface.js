@@ -38,21 +38,26 @@ const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascrip
 // Under the name a recording would have in the folder of kept ones.
 const nameOf = file => fs.statSync(file).mtime.toISOString().replace(/[-:Z]/g, '').replace(/[T.]/g, '-');
 
-// The recording is shown as the live session; it and the others are also listed as kept ones.
-export function serveInterface(recording, others = []) {
+// The recording is shown as the live session; it and the others are also listed as kept ones. `names` is what the
+// tools left in `C1 names.json`, `added` in the answer the lines the page wrote for `C1 names.jsonl`.
+export function serveInterface(recording, others = [], names = {}) {
   const files = interfaceFiles();
   const kept = new Map([recording, ...others].map(file => [nameOf(file), file]));
   let rules = '{}';
   let agents = { level: 'read', sites: [], hidden: [] };
   let claude;
+  const added = [];
   const server = http.createServer((q, r) => {
     const name = q.url.slice(1).split('?')[0] || 'index.html';
-    if (name === 'state' || name === 'keep' || /^(rules|agents|connect)\//.test(name)) {
+    if (name === 'state' || name === 'keep' || /^(rules|agents|connect)\//.test(name) || name.startsWith('names/%7B')) {
+      if (name.startsWith('names/')) added.push(`${JSON.stringify({ ...JSON.parse(decodeURIComponent(name.slice(6))), person: true })}\n`);
       if (name.startsWith('agents/')) agents = JSON.parse(decodeURIComponent(name.slice(7)));
       if (name.startsWith('connect/')) claude = { doing: false, ok: name === 'connect/on', text: name === 'connect/on' ? 'Connected to Claude Code.' : 'Not connected to a Claude app.' };
       if (name.startsWith('rules/')) rules = decodeURIComponent(name.slice(6));
       r.end(JSON.stringify({ recording: true, temporary: true, claude, rules, agents: { ...agents, connected: Number(agents.level === 'act') }, parts: [{ number: 1, size: fs.statSync(recording).size }] }));
-    } else if (name.startsWith('data/')) {
+    } else if (name === 'names') r.end(JSON.stringify(names));
+    else if (name === 'names/new') r.end(added.join(''));
+    else if (name.startsWith('data/')) {
       const start = Number(name.split('/')[2]);
       fs.createReadStream(recording, { start, end: start + (4 << 20) - 1 }).pipe(r);
     } else if (name === 'kept') {
@@ -69,7 +74,7 @@ export function serveInterface(recording, others = []) {
       r.end(name === 'index.html' ? text.replace(/.*"\/\/resources\/.*\n/g, '') : text);
     } else r.writeHead(404).end();
   });
-  return new Promise(done => { server.listen(0, '127.0.0.1', () => done({ url: `http://127.0.0.1:${server.address().port}/`, close: () => server.close() })); });
+  return new Promise(done => { server.listen(0, '127.0.0.1', () => done({ url: `http://127.0.0.1:${server.address().port}/`, added, close: () => server.close() })); });
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
