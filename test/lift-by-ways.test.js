@@ -43,6 +43,7 @@ const NAMES = [
   'eval/fnv1a', // One run in all parts: what its functions are called
   'functions/direct', // Runs inside of a run
   'forms/switch', // What is known of a variable since the beginning
+  'blind/checksum', // Functions that decode the program, and calls in a later part are no input
 ];
 for (const name of NAMES) {
   test(`some instructions give the formulas of the whole walk: ${name}`, { skip }, async () => {
@@ -61,9 +62,42 @@ for (const name of NAMES) {
   });
 }
 
-test('a VM whose program is decoded by functions is refused', () => {
-  assert.equal(liftByWays([], { plain: false }), null);
+test('a VM that takes nothing in is lifted by ways', { skip }, async () => {
+  const { script, seen } = caseNamed('plain/fnv1a');
+  const [records] = await traceOf(script(seen));
+  assert.ok(liftByWays(records, findDispatch(records)));
 });
+
+// `k++` is `+k + 1` if an input can be in `k`. Here one is once, three instructions after it was read, and the way of
+// `k++` is the same then. The other program writes its input into itself.
+const VM = (program, more = '') => `(function (input, P) {
+  var i = 0, k = 0, out = 0, r = [0, 0, 0];
+  for (;;) {
+    switch (P[i++]) {
+      case 1: { var a = P[i++]; r[a] = P[i++]; break; }
+      case 2: k++; break;
+      case 3: out = out ^ k; break;
+      case 4: { var b = P[i++]; r[b] = input[P[i++]]; break; }
+      case 5: { var c = P[i++]; r[c] = r[P[i++]]; break; }
+      case 6: k = r[P[i++]]; break;
+      ${more}
+      case 9: return out;
+    }
+  }
+})([7, 8], [${program}]);`;
+const ROUNDS = Array.from({ length: 12 }, (_, n) => [1, 1, n + 3, 5, 2, 1, 6, 2, 2, 3]).flat();
+const WRITES = 'case 7: { var d = P[i++]; P[d] = r[P[i++]]; break; }';
+for (const [what, script] of [
+  ['an input reaches a counter', VM([...ROUNDS, 4, 1, 0, 5, 2, 1, 6, 2, 2, 3, ...ROUNDS, 9])],
+  ['an input is written into the program', VM([...ROUNDS, 4, 1, 0, 7, 0, 1, ...ROUNDS, 9], WRITES)],
+]) {
+  test(`a VM is not lifted by ways if ${what}`, { skip }, async () => {
+    const [records] = await traceOf(script);
+    const dispatch = findDispatch(records);
+    assert.equal(lift(records, { dispatch }).cut > 100, true);
+    assert.equal(liftByWays(records, dispatch), null);
+  });
+}
 
 test('few instructions have every way in them so often as they can, the short ones first', () => {
   const made = [new Set('ab'), new Set('a'), new Set('b'), new Set('bc')];

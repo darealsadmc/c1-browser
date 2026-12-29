@@ -4,8 +4,11 @@
 // every way that none of those went. src/instruction-ways.js says what counts as one way.
 //
 // What it gives has these instructions and no others, so it says what the handlers do. It is no program: what lay
-// between them is not in it. Nothing in C1 uses it: in 29 of 96 small programs it differs from the whole walk, and
-// why is not looked into.
+// between them is not in it. Nothing in C1 uses it yet.
+//
+// Some of what the whole walk says hangs on the order of all instructions: whether a counter can hold a text, and
+// whether an input gets into the program. src/possible-flows.js recognises the programs for which that can be, and they
+// have to be read as a whole.
 import { instructionWays } from './instruction-ways.js';
 import { lift } from './lift.js';
 
@@ -65,12 +68,12 @@ export function rangesOf(wanted, { before, last: lastOf }) {
 
 /**
  * { lifted, visits, read }: what src/explain.js takes, how many instructions there are, and how many of them were read.
- * Null if functions decode what the program holds: they are found by reading the whole trace, and without them the
- * formulas are other ones.
+ * Null if a few instructions cannot tell what the whole walk would say. `evenUnsure`: also then, to compare the two.
  */
 export function liftByWays(records, dispatch, { each, ...options } = {}) {
-  if (!dispatch.plain) return null;
-  const { of, check, picking, behind, calledBy } = instructionWays(records, dispatch);
+  // The whole walk leaves out calls that decode a program, with everything in them. The index knows nothing of that.
+  if (!dispatch.plain && !options.evenUnsure) return null;
+  const { of, check, picking, behind, calledBy, ...around } = instructionWays(records, dispatch);
   if (!picking.length) return null;
   const { position, stretches, way } = check;
   const endOf = (k) => (k + 1 < picking.length ? behind(k + 1) : Infinity);
@@ -95,5 +98,6 @@ export function liftByWays(records, dispatch, { each, ...options } = {}) {
     },
   };
   const read = ranges.reduce((sum, [first, last]) => sum + last - first + 1, 0);
-  return { lifted: lift(records, { ...options, dispatch, parts }), visits: of.length, read };
+  const lifted = lift(records, { ...options, dispatch, parts });
+  return lifted && { lifted, visits: of.length, read };
 }

@@ -26,6 +26,7 @@ import { giveOneName, nameOutputs } from './one-name.js';
 import { joinCopies, workOf } from './same-code.js';
 import { isCode, isFixed, isText, mayBeText, OTHER, Ref, Shadow, stepsOf } from './shadow.js';
 import { States } from './vm-states.js';
+import { PossibleFlows } from './possible-flows.js';
 import { UnprovenNumbers } from './unproven-numbers.js';
 
 const isNumber = (v) => typeof v === 'number';
@@ -445,6 +446,7 @@ class Stretch {
 // the memory as a whole. What decodes texts is not known then.
 // `parts`: the same for many, [{ state, end }] in their order, where `end` is a place in the bytes. The first of them
 // is the beginning of the trace, see StepCheck.beginning. What the script gave in the end is not known then either.
+// Null if the parts cannot tell what the whole trace would, see src/possible-flows.js, except with `evenUnsure`.
 // `limits` as in src/limit.js: it throws TooMuch instead of using up all memory of the process.
 export function lift(records, { limits = { megabytes: Infinity }, ...options } = {}) {
   const far = { steps: () => 0 };
@@ -460,6 +462,7 @@ function liftWith(
     like,
     dispatch = like?.dispatch ?? findDispatch(records),
     most = Infinity,
+    evenUnsure,
     formulas = FORMULAS,
     position,
     part,
@@ -488,7 +491,8 @@ function liftWith(
     literals,
     ran,
   };
-  const { runs, position: found, unproven, incoming } = cut(records, dispatch, { ...looking, part, parts }, most);
+  const seen = cut(records, dispatch, { ...looking, part, parts }, most);
+  const { runs, position: found, unproven, incoming, flows } = seen;
   names.settle();
   // A dispatcher that was found by what it does has its position in a place that is known.
   if (found) position ??= placeName(found, names);
@@ -523,6 +527,10 @@ function liftWith(
       .filter(([, nodes]) => [...nodes.values()].some((node) => !counters.includes(placeName(node, names))))
       .map(([site]) => site),
   );
+  // Of an input in the program each value is a way of its own, and those between the parts nobody read.
+  const isSure = () =>
+    !incoming.sites.size && !flows.input.reached().length && flows.counts.reached().every((site) => texts.has(site));
+  if (parts && !evenUnsure && !isSure()) return null;
   return cut(
     records,
     dispatch,
@@ -617,6 +625,9 @@ function cut(records, dispatch, about, most) {
   };
   const unproven = new UnprovenNumbers(isProgram);
   const incoming = new FromInput(isProgram);
+  const flowsOf = (isCount) => new PossibleFlows(isProgram, { isCount, isUnwritten: parts.isUnwritten });
+  const flows = first && parts && { counts: flowsOf(true), input: flowsOf(false) };
+  const bothFlows = flows ? Object.values(flows) : [];
   // Those that hold what the code itself says: `var bits = 0`, and not what was given.
   const placesOf = (isIt) =>
     new Set([...outside].filter(([, node]) => isIt(node) && !inputs.has(node)).map(([name]) => name));
@@ -1256,6 +1267,7 @@ function cut(records, dispatch, about, most) {
   const asksIfGiven = (nodes) => {
     const site = place(running, bytecode);
     if (first && nodes.some((node) => incoming.has(node))) incoming.sites.add(site);
+    if (flows) flows.input.asks(site, nodes);
     if (!rewriting.has(site)) return false;
     nodes.forEach(asksFor);
     return true;
@@ -1314,6 +1326,7 @@ function cut(records, dispatch, about, most) {
     copied.write(object, key, node, bytecode?.name);
     if (first && cell) unproven.write(cell, node, object, !run && !isLater);
     if (first && cell) incoming.write(cell, node, object, !run && !isLater);
+    if (cell) for (const flow of bothFlows) flow.write(node, object, key);
     // A program that writes something of its input into itself is another one for another input.
     if (step && !away() && isProgram(object.v, { args: [object, key] })) asksIfGiven([key, node]);
     if (cell && isScope(object.v)) workedOut.set(cell, isWorkedOut(node));
@@ -1368,15 +1381,20 @@ function cut(records, dispatch, about, most) {
     for (const node of passed) if (node) passedOn.set(node, true);
     if (first) unproven.enter(f, passed, !run && !isLater);
     if (first) incoming.enter(f, caller, passed, !run && !isLater);
+    for (const flow of bothFlows) flow.enter(f, passed, !run && !isLater);
     if (first) ran.add(`${f.code.script}:${f.code.start}`);
     if (!isBefore()) return;
     inputs.enter(f, caller, passed);
     passed.forEach((node, n) => n && node && outside.set(`f${f.code.number}.a${n - 1}`, node));
   };
-  shadowEyes.counts = (node, f, i) => first && unproven.counts(node, place(f, i), variableOf(node));
+  shadowEyes.counts = (node, f, i) => {
+    if (first) unproven.counts(node, place(f, i), variableOf(node));
+    if (flows) flows.counts.asks(place(f, i), [node]);
+  };
   shadowEyes.put = (f, name, node) => {
     if (first) unproven.put(f, name, node);
     if (first) incoming.put(f, name, node);
+    for (const flow of bothFlows) flow.put(f, name, node);
     if (name === register && f.code.number === dispatch.code) hasMoved = true;
     if (isBefore()) {
       inputs.put(f, name);
@@ -1472,6 +1490,7 @@ function cut(records, dispatch, about, most) {
     position: positionNode,
     unproven,
     incoming,
+    flows,
     states,
     variables,
     programs,
