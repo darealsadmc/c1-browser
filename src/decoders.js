@@ -11,6 +11,7 @@
 //
 // Asking whether an object that the script found by its name has a certain property says nothing if nobody ever wrote
 // into that object: that is a disguise for true or false.
+import { GivenValues } from './given-values.js';
 import { OwnConstants } from './own-constants.js';
 import { isFixed, Ref, Shadow, stepsOf } from './shadow.js';
 
@@ -94,7 +95,8 @@ function search(records, most) {
   const lists = new Map(); // Number of an array -> { values, readers }, as long as it can be a list of constants
   const asked = new Map(); // Object -> Map property -> answer
   const none = { codes: new Set() };
-  const own = new OwnConstants();
+  const inputs = new GivenValues();
+  const own = new OwnConstants(inputs);
   let stack = none;
   let ending = -1; // The record in which the last function ended, and how many did in it
   let gone = 0;
@@ -140,9 +142,17 @@ function search(records, most) {
     marks.add(id, NO_LIST);
   };
   const eyes = {
-    at: (_, __, instruction) => own.at(instruction),
+    at(steps, frame, instruction) {
+      own.at(instruction);
+      inputs.at(steps, frame, instruction);
+    },
+    branch: (...what) => inputs.branch(...what),
+    pick: (...what) => inputs.pick(...what),
+    put: (...what) => inputs.put(...what),
+    folded: (...what) => inputs.folded(...what),
     call: (node) => own.call(node),
     enter(frame, caller, passed) {
+      inputs.enter(frame, caller, passed);
       own.enter(passed);
       const { code } = frame;
       const above = caller?.stack ?? none;
@@ -184,6 +194,7 @@ function search(records, most) {
       if (fixed) functions.get(code.number).ranges.push(range);
     },
     leave(frame, caller) {
+      inputs.leave(frame, caller);
       stack = caller?.stack ?? none;
       const { isGhost = false } = frame; // V8 counts it later
       if (!isGhost) gone = shadow.position === ending ? gone + 1 : 1;
@@ -223,11 +234,13 @@ function search(records, most) {
     },
     touch: (object, key) => note(object, key, 'used'),
     write: (cell, node, object, key) => {
+      inputs.write(cell, node, object);
       own.write(node, object, key);
       if (lists.has(object.v?.id)) noList(object.v.id);
       note(object, key, 'changed');
     },
     load(node, object, key) {
+      inputs.load(node, object);
       own.load(node, object, key);
       const { v: list } = object;
       if (!(list instanceof Ref) || list.what !== 'Array' || marks.has(list.id, NO_LIST)) return;
@@ -249,6 +262,7 @@ function search(records, most) {
   };
   const shadow = new Shadow(records, eyes);
   own.watch(shadow);
+  inputs.watch(shadow);
   shadow.run(stepsOf(records), most);
 
   // What one of them changes may only be used while one of them runs.

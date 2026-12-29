@@ -1,5 +1,6 @@
 // Turns the C++ recorder's records into live-view items: which script, on which page, read or wrote what.
 // Values of cookies and stored data stay in the recording and are not put on the screen or in the item.
+import { HIDDEN } from './sites.js';
 import { CookieAnswers } from './cookie-answers.js';
 import { Causes } from './cause.js';
 import { Totals, newCalls } from './counts.js';
@@ -62,15 +63,21 @@ export function show(value, kind = '') {
 // Numbers up to 11 belong to the browser itself (isolated_world_ids.h); extensions come after.
 const worldName = r => r.name || `${r.world <= 11 ? "Brave itself" : "an extension"} (world ${r.world})`;
 
+// A script of a site the person has hidden: no name, address, line or function.
+const NOBODY = { url: HIDDEN, fn: '', line: 0, column: 0, isHidden: true };
+
 export class EngineItems {
   #reader; #bad = []; #scripts = new Map(); #realms = new Map(); #functions = new Map(); #outside = new Map(); #asked = new Map(); #sampled = new Set(); #sent = new Map(); #early = new Map(); #undecided = []; #newest = 0; #causes = new Causes(); #workers = new Set(); #totals = new Totals(); #last = new LastCounts(); #keep;
   #byName = new PropertyReads();
   #texts = new WrittenTexts();
   #uncounted = new Set(); // Threads of an older browser, whose last numbers of calls are not written
   #scriptOf;
+  #hides;
   #namesRead = new Map(); // By place
   // `keep` stores a script and returns its number in the store, `scriptOf` gives what has a number: { source, line, column }.
-  constructor(keep = () => undefined, reader = new RecordingReader(), scriptOf = () => undefined) {
+  // `hides` says of a script or a place { url, home, frame, mark } whether nothing of it may be told.
+  constructor(keep = () => undefined, reader = new RecordingReader(), scriptOf = () => undefined, hides = () => false) {
+    this.#hides = hides;
     this.#keep = keep;
     this.#reader = reader;
     this.#scriptOf = scriptOf;
@@ -106,7 +113,7 @@ export class EngineItems {
     return first && !cause[1] ? [] : this.#causes.why(...cause);
   }
   // An item the way it is shown and saved: with what happened, who did it, and everything that led to it.
-  told({ frame, deeper, stack, time, cause, first, sender, raw, ...i }) {
+  told({ frame, home: _, deeper, stack, time, cause, first, sender, raw, ...i }) {
     const why = this.why({ cause, first, sender });
     // Everything one piece of the page's work did has the same number.
     if (cause) i.task = cause.join(':');
@@ -130,11 +137,12 @@ export class EngineItems {
     while (this.#strays.length && (all || late(this.#strays[0].time, this.#strays[0].since))) this.#stray(out, this.#strays.shift());
     while (this.#undecided.length && (all || over(this.#undecided[0]))) this.#cookie(out, { ...this.#undecided.shift().item, stored: false });
   }
-  #named(at, stack) { return (stack ?? []).map(s => ({ url: '', ...this.#scripts.get(`${at}:${s.script}`), line: s.line, column: s.column, fn: '', ...this.#functions.get(`${at}:${s.script}:${s.line}:${s.column}`) })); }
+  #named(at, stack) { return (stack ?? []).map(s => this.#scripts.get(`${at}:${s.script}`)?.isHidden ? NOBODY : ({ url: '', ...this.#scripts.get(`${at}:${s.script}`), line: s.line, column: s.column, fn: '', ...this.#functions.get(`${at}:${s.script}:${s.line}:${s.column}`) })); }
   #one(r, out) {
     this.#answers.feed(r);
     const at = `${r.process}:${r.stream}`, f = r.fields;
-    if (r.kind === 'ScriptSeen') this.#scripts.set(`${at}:${f.script}`, { url: f.url ?? '' });
+    const hides = (url) => this.#hides({ url, home: this.#realms.get(`${at}:${r.realm}`), frame: this.#realms.get(`${at}:${r.realm}`)?.frame, mark: [r.process] });
+    if (r.kind === 'ScriptSeen') this.#scripts.set(`${at}:${f.script}`, hides(f.url) ? NOBODY : { url: f.url ?? '' });
     if (r.kind === 'FunctionSeen') this.#functions.set(`${at}:${f.script}:${f.line}:${f.column}`, { fn: f.name, ...(f.end && { range: [f.offset, f.end] }) });
     if (r.kind === 'RealmBegin') this.#realms.set(`${at}:${r.realm}`, f);
     if (r.kind === 'StreamBegin' && f.type === 'worker') this.#workers.add(at);
@@ -152,7 +160,7 @@ export class EngineItems {
     if (r.kind === 'AnswerText') { this.#byName.text(at, r.realm, f); return; }
     if (r.kind === 'Answers') { this.#readByName(out, r, at); return; }
     if (r.kind === 'Counts') { this.#counts(out, r, at); return; }
-    if (r.kind === 'Cause') { this.#causes.add(at, f, this.#named(at, f.stack), { ...this.#scripts.get(`${at}:${f.script}`), inWorker: this.#workers.has(at) }); return; }
+    if (r.kind === 'Cause') { this.#causes.add(at, f, this.#named(at, f.stack), { ...this.#scripts.get(`${at}:${f.script}`), inWorker: this.#workers.has(at) }, hides()); return; }
     if (r.kind === 'CookieOutcome') { this.#verdict(r, out); return; }
     if (r.kind === 'ApiAnswer') {
       const q = this.#asked.get(`${at}:${f.edge}`); this.#asked.delete(`${at}:${f.edge}`); if (!q) return;
@@ -164,7 +172,7 @@ export class EngineItems {
     // Code put into the page by a separate world still belongs to that world, and so does what it makes.
     const maker = f.parentRealm && this.#realms.get(`${at}:${f.parentRealm}`), outside = maker ? `${worldName(maker)}, inside the page` : f.native ? 'the browser or an extension, running as the page' : this.#outside.get(`${at}:${f.stack?.[0]?.script}`);
     const stack = this.#named(at, f.stack), realm = this.#realms.get(`${at}:${r.realm}`) ?? {};
-    const where = { who: stack[0], stack, cause: [at, f.cause], frame: realm.frame, url: realm.url, time: r.time / 1e6, mark: [r.process, r.stream, r.sequence], ...(realm.url && !realm.frame && { worker: realm.url }), ...(realm.world !== undefined ? { world: worldName(realm) } : outside && { world: outside }) };
+    const where = { who: stack[0], stack, cause: [at, f.cause], frame: realm.frame, home: realm, url: realm.url, time: r.time / 1e6, mark: [r.process, r.stream, r.sequence], ...(realm.url && !realm.frame && { worker: realm.url }), ...(realm.world !== undefined ? { world: worldName(realm) } : outside && { world: outside }) };
     if (r.kind === 'RequestStart' && f.name === undefined) this.#causes.worker(f.url, at, f.cause, stack);
     if (r.kind === 'RequestStart') { out.set(`request:${f.name ?? r.sequence}:${at}`, { kind: 'request', request: f.name, address: f.url, target: f.frame, ...where }); return; }
     if (r.kind === 'PeerData') {
@@ -187,10 +195,10 @@ export class EngineItems {
     if (r.kind === 'Run') {
       const key = `run:${at}:${r.realm}:${f.cause}:${f.script}:${f.line}:${f.column}:${f.type}`, ms = f.total / 1e6, same = out.get(key); if (same) { same.count += f.count; same.ms += ms; return; }
       const fn = Buffer.isBuffer(f.name) ? f.name.toString('utf8') : f.type ? '(top level)' : '(no name)';
-      out.set(key, { kind: 'run', count: f.count, ms, ...where, first: !!f.type, who: { url: '', ...this.#scripts.get(`${at}:${f.script}`), line: f.line, column: f.column, fn } }); return;
+      out.set(key, { kind: 'run', count: f.count, ms, ...where, first: !!f.type, who: this.#scripts.get(`${at}:${f.script}`)?.isHidden ? NOBODY : { url: '', ...this.#scripts.get(`${at}:${f.script}`), line: f.line, column: f.column, fn } }); return;
     }
     if (r.kind === 'MessageSend' || r.kind === 'MessageReceive') {
-      const mine = { kind: 'message', name: f.api, ...where }, arrived = (m, from) => out.set(`message:${f.edge}:${m.mark}`, { ...m, how: 'received', from: { ...(from.who && { who: from.who }), url: from.url, mark: from.mark }, sender: { stack: from.stack, cause: from.cause }, value: from.value });
+      const mine = { kind: 'message', name: f.api, ...where }, arrived = (m, from) => out.set(`message:${f.edge}:${m.mark}`, { ...m, how: 'received', from: { ...(from.who && { who: from.who }), url: from.url, mark: from.mark }, sender: { stack: from.stack, cause: from.cause, home: from.home }, value: from.value });
       // Sender and receiver write into different streams, so the arrival can be read first.
       if (r.kind === 'MessageReceive') { const from = this.#sent.get(f.edge); if (from) arrived(mine, from); else this.#early.set(f.edge, [...this.#early.get(f.edge) ?? [], mine]); return; }
       mine.value = show(f.value, f.valueKind); mine.raw = { value: f.value, kind: f.valueKind }; this.#sent.set(f.edge, mine); this.#causes.sent(f.edge, at, f.cause, mine.who, stack); out.set(`message:${f.edge}`, { ...mine, how: 'sent' });
@@ -202,7 +210,7 @@ export class EngineItems {
       const url = f.url || f.name || '', kind = f.type === 2 ? 'wasm' : f.type === 1 ? 'eval' : /^(blob|data):/.exec(url)?.[1] ?? (url ? 'url' : 'anonymous');
       const inline = kind === 'url' && !!(f.line || f.column); // It begins somewhere in a file, which is HTML
       const script = this.#keep({ ...where, url, kind, inline, source: f.source ?? '', line: f.line, column: f.column, failed: f.result === 0 });
-      this.#scripts.set(`${at}:${f.script}`, { url, ...(script !== undefined && { script }), ...(inline && { inline }) });
+      this.#scripts.set(`${at}:${f.script}`, hides(url) ? NOBODY : { url, ...(script !== undefined && { script }), ...(inline && { inline }) });
       if (outside) this.#outside.set(`${at}:${f.script}`, outside);
       return;
     }
@@ -236,17 +244,17 @@ export class EngineItems {
     if (f.result === 0) this.#cookie(out, { ...item, stored: false, refused: true, because: 'this page may not use cookies' });
     else this.#undecided.push({ process: r.process, name: c.name, value: c.value, item, since: performance.now() });
   }
-  #count(out, { name, group }, { n, time, since, frame, url, worker, world, mark }) {
+  #count(out, { name, group }, { n, time, since, frame, home, url, worker, world, mark }) {
     const key = `count:${mark[0]}:${mark[1]}:${frame}:${url}:${world}:${name}:${time}`;
     const same = out.get(key);
     if (same) same.n += n;
-    else out.set(key, { kind: 'count', name, group, n, time, ...(since !== undefined && { since }), frame, url, mark, ...(worker && { worker }), ...(world && { world }) });
+    else out.set(key, { kind: 'count', name, group, n, time, ...(since !== undefined && { since }), frame, home, url, mark, ...(worker && { worker }), ...(world && { world }) });
   }
   // How often things were called since the thread said so last. `later` is for an event that came before: its line did the same again.
   #counts(out, r, at) {
     const f = r.fields, realm = this.#realms.get(`${at}:${r.realm}`) ?? {}, time = r.time / 1e6, since = (r.time - f.offset) / 1e6;
     const { calls, lines } = this.#last.counts(at, r.realm, f);
-    const where = { time, since, frame: realm.frame, url: realm.url, mark: [r.process, r.stream, r.sequence], ...(realm.url && !realm.frame && { worker: realm.url }), ...(realm.world !== undefined && { world: worldName(realm) }) };
+    const where = { time, since, frame: realm.frame, home: realm, url: realm.url, mark: [r.process, r.stream, r.sequence], ...(realm.url && !realm.frame && { worker: realm.url }), ...(realm.world !== undefined && { world: worldName(realm) }) };
     for (const { counted, n } of calls) this.#count(out, counted, { ...where, n });
     const called = calls.filter(isStored).reduce((sum, { n }) => sum + n, 0);
     this.#countByName(out, this.#byName.counted(at, r.realm, called), where);
@@ -259,7 +267,7 @@ export class EngineItems {
   // without what started it, and the time is the one when they were written down.
   #readByName(out, r, at) {
     const realm = this.#realms.get(`${at}:${r.realm}`) ?? {};
-    const place = { frame: realm.frame, url: realm.url, time: r.time / 1e6 };
+    const place = { frame: realm.frame, home: realm, url: realm.url, time: r.time / 1e6 };
     const isWorker = realm.url && !realm.frame;
     for (const { id, place: line, count, value, again } of this.#byName.answers(at, r.realm, r.fields.value, r.sequence)) {
       const mark = [r.process, r.stream, id];
@@ -315,6 +323,7 @@ export class EngineItems {
       this.#countByName(out, n, {
         time: r ? r.time / 1e6 : this.#newest,
         frame: realm.frame,
+        home: realm,
         url: realm.url,
         mark: [...at.split(':').map(Number), 0],
         ...(isWorker && { worker: realm.url }),

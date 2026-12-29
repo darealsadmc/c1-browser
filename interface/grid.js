@@ -7,7 +7,7 @@ import { el } from './format.js';
 export const ROW = 24; // Also in style.css
 const text = (column, row) => String((column.text ?? column.value)(row) ?? '');
 
-// columns: { key, title, width: a CSS track, value(row) to sort by, text(row) to show and copy, cell(row) instead of text, num, soft,
+// columns: { key, title, width: a CSS track, value(row) to sort by, text(row) to show and copy, cell(row) instead of text, head() instead of the title, num, soft,
 //            from: the least width of the view that has room for it, extra: only there when somebody switched it on }
 // Click a head to sort: first down for numbers and up for text, then the other way, then as it came.
 function sorted(rows, columns, sort) {
@@ -47,7 +47,7 @@ export function grid(app, name, { columns, rows, attributes, most = Infinity, so
   const head = line({ class: 'head', oncontextmenu: menu }, ...shown.map((c, k) => el('button', {
     type: 'button', role: 'columnheader', class: c.num && 'num', title: c.about ?? c.title, 'aria-sort': sort?.[0] === c.key ? (sort[1] ? 'descending' : 'ascending') : undefined,
     onclick: !fixed && (() => app.set({ sort: { ...app.state.sort, [name]: turn(sort, c) } })),
-  }, el('span', {}, c.title), grip(app, name, shown, k))));
+  }, c.head?.() ?? el('span', {}, c.title), grip(app, name, shown, k))));
   const cell = (c, row) => {
     const words = text(c, row);
     return el('span', { role: 'cell', class: [c.num && 'num', c.soft && 'soft', c.bad?.(row) && 'bad'].filter(Boolean).join(' ') || undefined, title: words.length > 12 ? words.slice(0, 2000) : undefined }, c.cell ? c.cell(row) : words.slice(0, 400));

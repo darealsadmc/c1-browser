@@ -9,7 +9,7 @@ import { recordBytes } from './record-writer.js';
 import { readRecording, RecordingReader } from './recording.js';
 import { leftNote } from './replay.js';
 import { Threads } from './step-threads.js';
-import { madeNotes, traceRun } from './trace-run.js';
+import { madeNotes, traceRun, unreached } from './trace-run.js';
 
 const PIECE = 8 << 20;
 const HOOK = () => process.env.C1_HOOK ?? 'C:/src/c1/hook-test-engine';
@@ -98,8 +98,8 @@ async function replayOf(store, { instance, script, isAll, hidden, keep }, fetch)
   const source = storedScript(store, { instance, script });
   const chosen = isAll ? {} : { parts: [{ source }], follow: script };
   const want = { level: 'steps', megabytes: MEGABYTES, fetch, ...chosen };
-  const { recording, bytes, traced, replay, made } = await traceRun(store, instance, want);
-  if (!traced.length) throw new Error('The replay did not reach this script');
+  const { recording, bytes, traced, late, replay, made } = await traceRun(store, instance, want);
+  if (!traced.length) throw new Error(unreached({ late, replay }));
   if (keep) fs.writeFileSync(keep, bytes);
   const threads = new Threads(hidden);
   recording.records.forEach((r) => threads.take(r));

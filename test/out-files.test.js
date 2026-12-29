@@ -39,14 +39,32 @@ test('deobfuscate, compare_code and wasm write a file and tell the rest', (t) =>
   assert.ok(fs.statSync(out).size > 1000);
 });
 
-test('what was asked for is in the file, not always the code', { todo: 'Readable WASM functions' }, (t) => {
+test('what was asked for is in the file, not always the code', (t) => {
   const { dir } = desk(t);
-  const module = path.join(dir, 'one.wasm');
-  fs.writeFileSync(module, buildModule({ functions: [{ name: 'one', results: 'i32', code: 'i32.const 1' }] }));
-  const file = (what) => {
-    const out = path.join(dir, `${what}.txt`);
-    command(dir, 'wasm', module, what, '--out', out);
-    return fs.readFileSync(out, 'utf8');
+  const build = (name, value) => {
+    const file = path.join(dir, `${name}.wasm`);
+    const code = `i32.const ${value}`;
+    fs.writeFileSync(file, buildModule({ functions: [{ name: 'one', results: 'i32', code }] }));
+    return file;
   };
-  assert.notEqual(file('functions'), file('code'));
+  const [module, other] = [build('one', 1), build('other', 2)];
+  const out = path.join(dir, 'out.txt');
+  for (const what of ['summary', 'functions', 'graph', 'calls', 'check', 'run', 'compare']) {
+    const words = ['wasm', module, what, ...(/graph|run/.test(what) ? ['0'] : [])];
+    const more = what === 'compare' ? ['--against', other] : [];
+    const { result } = command(dir, ...words, ...more, '--out', out);
+    const answer = JSON.parse(fs.readFileSync(out, 'utf8'));
+    assert.deepEqual(answer, command(dir, ...words, ...more).result, what);
+    assert.equal(result.in_the_file, `the answer of wasm ${what} as JSON`);
+  }
+  assert.equal(JSON.parse(fs.readFileSync(out, 'utf8')).changed, 1);
+});
+
+test('compare_code writes its changes when that was asked for', (t) => {
+  const { dir, file } = desk(t);
+  const [first, second] = [file('a.js', 'function run(a) { return a + 1; }'), file('b.js', 'function run(a) { return a + 2; }')]; // prettier-ignore
+  const out = path.join(dir, 'out.txt');
+  const words = ['compare_code', first, second, '--show', 'changes'];
+  command(dir, ...words, '--out', out);
+  assert.deepEqual(JSON.parse(fs.readFileSync(out, 'utf8')), command(dir, ...words).result);
 });

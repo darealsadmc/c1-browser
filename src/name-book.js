@@ -27,8 +27,12 @@ function onlyPlace(text, part) {
 }
 
 // What is known about a name that was given somewhere else. The same code can still call something else there.
-function carriedNote(kind, { script, outside }) {
-  const from = `carried over from ${script ? `script ${script.slice(0, 8)}` : 'another version'}, not proven here`;
+// What somebody agreed to is the name of the old code, so its state stays `there`.
+const carriedTo = (entry) => ({ ...entry, carried: true, state: 'carried', there: entry.state });
+
+function carriedNote(kind, { script, outside, there }) {
+  const state = there ? `, where it is ${there}` : '';
+  const from = `carried over from ${script ? `script ${script.slice(0, 8)}` : 'another version'}${state}, not proven here`;
   if (kind === 'handler') return `${from}: the handler looks the same`;
   const names = outside?.length ? `. ${outside.length} names it takes from outside were not compared` : '';
   return `${from}: the code is the same${outside ? names || ', and it takes nothing from outside' : ''}`;
@@ -211,7 +215,7 @@ export class NameBook {
       for (const entry of list) {
         const { opcode, why = 'it was not explained when it was named' } = match.handlers.get(entry.opcode) ?? {};
         if (opcode === undefined) unsure.push({ entry, why });
-        else if (!names.has(opcode)) names.set(opcode, { ...entry, carried: true });
+        else if (!names.has(opcode)) names.set(opcode, carriedTo(entry));
       }
     }
     return { names, unsure };
@@ -253,7 +257,7 @@ export class NameBook {
         if (!range) continue;
         if (functions.some((f) => f.script === script && f.from === range.from && f.to === range.to)) continue;
         const outside = this.#same.outsideOf(text);
-        functions.push({ script, places, ...range, entry: { ...entry, carried: true, outside } });
+        functions.push({ script, places, ...range, entry: { ...carriedTo(entry), outside } });
       }
     }
     this.#placed.set(session, { stamp, functions });

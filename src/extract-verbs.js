@@ -162,7 +162,7 @@ export function extractVerbs({ str, int, open, traces }) {
         if (part === 'message') return { request: itemLine(opened, item), missing: NO_SOCKETS };
         const look = (records) => {
           const handed = cutOut(records, is, { field, sent });
-          return handed ? { handed } : findSent(records, is);
+          return handed ? { handed } : findSent(records, is, { sent });
         };
         const found = await searchSender(traces, recording, scripts, look);
         const request = itemLine(opened, item);

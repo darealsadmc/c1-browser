@@ -120,3 +120,15 @@ test('an overview shows a few readings of a group with their values, and names t
   assert.deepEqual(rows.slice(0, 4).map((r) => r.api), names.slice(0, 4).map((n) => `Screen.${n}`)); // prettier-ignore
   assert.deepEqual(rows[4], { more: '2 more', others: ['Screen.colorDepth', 'Screen.pixelDepth'] });
 });
+
+test('overview and slice count the same requests as failed', async (t) => {
+  const { call, file } = desk(t);
+  const site = new Site();
+  const at = site.script(`${HOME}app.js`, 'function look(){}');
+  for (const status of [200, 304, 404, 500]) site.request(at(1), `${HOME}x${status}`, { status });
+  const recording = file('failed.c1rec', site.end());
+  const { pages } = await call('overview', { recording });
+  assert.equal(pages[0].sends[0].failed, 2);
+  const { rows } = await call('slice', { recording, view: 'hosts' });
+  assert.equal(rows[0].failed, 2);
+});

@@ -10,6 +10,7 @@ import { fromPage } from './untrusted.js';
 import { listingOf } from './vm-verbs.js';
 
 const MOST_SCRIPTS = 3; // Each may need two replays
+const NEAR = 20; // Names of fields that differ from what was sent
 const CHOICES = 20;
 const LONG = 200;
 
@@ -86,25 +87,45 @@ function instructionsOf(vm, steps, limit, names) {
   });
 }
 
+// The same fields with other values: the code is the right one, and the replay gave it something else.
+const nearlySaid = ({ to, fields, equal, other, missing }) => ({
+  went_to: to,
+  fields,
+  same_values: equal,
+  data: fromPage('script', { other_values: other.slice(0, NEAR), missing_fields: missing.slice(0, NEAR) }),
+});
+
+const OTHER_WAY = 'The script handed out something else when it ran once more for the program of its VM';
+// What `look` finds in the trace that also has the program. It is the same trace when no VM was found.
+async function withProgram(traces, name, thread, run, look) {
+  const { records } = await traces.records(name, { thread });
+  if (records === run.records) return {};
+  const { handed, ended } = look(records);
+  return handed && { handed, ended };
+}
+
 /**
  * Runs the scripts again, one after the other, until one is seen handing out what was sent. `look` gets the records and
- * gives { handed, ... } or { others }, as findSent does.
+ * gives { handed, ... } or { others }, as findSent does. Only the script that is found runs a second time, for a copy
+ * of the program of its VM, and only with `program`; `hasProgram` is false when it then handed out something else.
  */
-export async function searchSender(traces, recording, scripts, look) {
+export async function searchSender(traces, recording, scripts, look, { program = false } = {}) {
   const missed = [];
   for (const { number } of scripts.slice(0, MOST_SCRIPTS)) {
     const name = `${recording}:${number}`;
     try {
       let threads = 1;
       for (let thread = 1; thread <= threads; thread++) {
-        const run = await traces.records(name, { thread });
+        const run = await traces.records(name, { thread, once: true });
         ({ threads } = run);
-        const { others = [], ...found } = look(run.records);
+        const { others = [], near, ...found } = look(run.records);
+        const again = program && found.handed && (await withProgram(traces, name, thread, run, look));
         const notes = [...run.notes, found.ended ?? found.handed?.ended].filter(Boolean);
-        if (found.handed) return { name, number, thread, ...found, notes };
+        if (found.handed) return { name, number, thread, ...found, hasProgram: !!again, ...again, notes };
         missed.push({
           script: number,
           handed_out_instead: others.slice(0, 5).map((o) => ({ went_to: o.to, times: o.times })),
+          ...(near && { nearly_sent: nearlySaid(near) }),
           ...(notes.length && { notes }),
         });
       }
@@ -162,8 +183,10 @@ export function payloadVerbs({ str, int, open, traces, book }) {
         const opened = open(recording);
         const { item, scripts, choose } = requestOf(opened, { event, script });
         if (choose) return choose;
-        const { part, is } = await sentBy(opened, item);
-        const found = await searchSender(traces, recording, scripts, (records) => findSent(records, is));
+        const { part, is, sent } = await sentBy(opened, item);
+        const found = await searchSender(traces, recording, scripts, (records) => findSent(records, is, { sent }), {
+          program: true,
+        });
         const request = itemLine(opened, item);
         if (!found.handed) {
           return {
@@ -173,7 +196,7 @@ export function payloadVerbs({ str, int, open, traces, book }) {
             next: 'It may be bytes, or put together elsewhere: taint(recording, script) lists all a script handed out; script names another script here',
           };
         }
-        const { vm, why } = await vmOf(found.name, found.thread);
+        const { vm, why } = found.hasProgram ? await vmOf(found.name, found.thread) : { why: OTHER_WAY };
         const origin = new FieldOrigin(opened.session.scripts.find((s) => opened.scriptOf(s)?.script === found.number));
         const reading = ({ name, calls, by: readers }) => ({
           api: name,

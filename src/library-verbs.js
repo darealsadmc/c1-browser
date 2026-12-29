@@ -18,10 +18,10 @@ function still(files) {
   return { copies, remove: () => fs.rmSync(folder, { recursive: true, force: true }) };
 }
 
-export function libraryVerbs(store, { str, int, open, summary, sessions, traces, book }) {
+export function libraryVerbs(store, { str, int, open, held, summary, sessions, traces, book }) {
   const HIDES = 'This recording holds sites the person has hidden from agents, so only they can';
   const hides = ({ session }) => session.items.some((item) => item.veiled);
-  const everySession = () => store.all('SELECT * FROM instances ORDER BY id DESC');
+  const everySession = () => store.all('SELECT * FROM instances ORDER BY id DESC').filter((i) => held.mayName(i.url));
   const told = (instance) => {
     const { id, url, label, started, kind, requests, scripts, events } = summary(instance);
     return { recording: String(id), kind, started, requests, scripts, events, site: fromPage('page', { url, label }) };
@@ -58,7 +58,7 @@ export function libraryVerbs(store, { str, int, open, summary, sessions, traces,
   const saved = (recording, label) => {
     const { session, files, instance } = open(recording);
     if (instance !== undefined) return { recording: String(instance), note: 'This session is saved already' };
-    // A saved session shows all sites to every verb.
+    // The rows of a saved session do not say which frame they came from, so most verbs would refuse it.
     if (hides({ session })) throw new Error(`${HIDES} save it`);
     const { copies, remove } = still(files);
     try {

@@ -111,6 +111,7 @@ export function showMenu(x, y, ...nodes) {
   document.getElementById('menu').replaceChildren(...nodes);
   placeMenu(x, y);
 }
+export const hideMenu = () => (document.getElementById('menu').hidden = true);
 export function menuCloses() {
   const box = document.getElementById('menu');
   addEventListener('pointerdown', (e) => {

@@ -4,6 +4,8 @@ import { bytesIn, bytesOfNumbers, cutAtRuns, fromBase64 } from './byte-text.js';
 import { digitsOf, exactJson } from './exact-json.js';
 import { Buffer, unpackLater } from './platform.js';
 import { judged, measured } from './proven-text.js';
+import { chanceNumbers } from './random-numbers.js';
+import { below } from './field-way.js';
 import { addressed, SENT } from './repeated.js';
 
 const DEEP = 8;
@@ -167,7 +169,9 @@ export function readable(text) {
  * What is known of a body: { state, as, closed, why, undecided, packed }.
  * - `state` is `readable` when every field was shown to be a text that a person can read, `packed` when some were
  *   packed in ways that C1 opened, `undecided` when one is too short to tell, or as long as a digest, and `unknown`
- *   when one looks packed and nobody knows how.
+ *   when one looks packed and nobody knows how. A body with more values than are looked at is never `readable`: then
+ *   `undecided` has { at: '', is: 'cut', looked_at }. Whole
+ *   numbers that can be the words of a cipher are there as { at, is: 'numbers', numbers, bits }.
  * - `as` is how the whole is written, if that is known.
  * - `why` has the numbers for each field that looks packed, `undecided` for each that is too short: { at, ... } of
  *   judged(). `closed` are the names of fields in the letters of base64 or hex that do not open.
@@ -187,10 +191,13 @@ export function stateOf(text, bytes) {
     };
   }
   const as = open(text)?.how;
-  const all = leaves(text);
+  const all = leaves(text, undefined, MOST_LATER);
   const those = (isOne) => all.filter((l) => l.found && isOne(l.found.is)).map((l) => ({ at: l.at, ...l.found }));
   const why = those((is) => is === 'unknown');
   const undecided = those((is) => is !== 'unknown' && is !== 'readable');
+  const single = all.filter((l) => !l.numbers && !l.opened);
+  undecided.push(...chanceNumbers(single).map((f) => ({ ...f, is: 'numbers' })));
+  if (all.isCut) undecided.push({ at: '', is: 'cut', looked_at: all.length });
   const isPacked = (l) => l.opened && !UNPACKED.has(l.how);
   // The layers of a field in their order: base64, gzip, JSON. Those further in stand behind it in the list.
   const layers = (first, from) => {
@@ -214,7 +221,8 @@ export function stateOf(text, bytes) {
   }
   const state = why.length ? 'unknown' : packed.length ? 'packed' : undecided.length ? 'undecided' : 'readable';
   // Nothing in it is known, not even a number beside it.
-  const isAllUndecided = state === 'undecided' && all.every((l) => l.opened || (l.found && l.found.is !== 'readable'));
+  const isAllUndecided =
+    state === 'undecided' && !all.isCut && all.every((l) => l.opened || (l.found && l.found.is !== 'readable'));
   const closed = all.filter((l) => l.sealed).map((l) => l.at);
   return { state, as, closed, why, undecided, packed, ...(isAllUndecided && { isAllUndecided }) };
 }
@@ -223,8 +231,9 @@ export function stateOf(text, bytes) {
 // opened. `name` is the name that was sent, where several values share one and `at` counts them. `sealed` marks what
 // could not be opened, `found` is what judged() says of a text, and `numbers` a list that can be bytes or just numbers. Compressed
 // texts stay closed; leavesLater() opens them too.
-// `most` is for whoever must not miss one, however many a page puts before it.
-export function leaves(value, packed, most = MOST) {
+// `most` is for whoever must not miss one, however many a page puts before it. `names`: a list that gets the names of
+// all fields as { at, text }, for whoever looks for values there too, as in {"Arial": 1}.
+export function leaves(value, packed, most = MOST, names = undefined) {
   const out = [];
   const walk = (v, at, opened, nested, name) => {
     if (out.length >= most || nested > (most > MOST ? DEEPEST : NESTED)) {
@@ -238,8 +247,12 @@ export function leaves(value, packed, most = MOST) {
       if (inside) walk(inside.value, `${at} (${inside.how})`.trim(), opened + 1, nested + 1);
       else if (bytes?.length >= SEALED)
         out.push({ at, text: String(bytes), numbers: true, found: judged(String(bytes)) });
-      for (const [own, inner] of Object.entries(v))
-        walk(inner, at ? `${at}.${own}` : own, opened, nested + 1, v[SENT]?.get(own));
+      const isList = Array.isArray(v);
+      for (const [own, inner] of Object.entries(v)) {
+        const [way, sent] = [below(at, own), v[SENT]?.get(own)];
+        if (!isList && names?.length < most) names.push({ at: way, text: sent ?? own });
+        walk(inner, way, opened, nested + 1, sent);
+      }
       return;
     }
     const text = digits ?? String(v);
@@ -297,11 +310,15 @@ function keep(p, bytes) {
 }
 const waiting = (packed) => [...packed.values()].filter((p) => !p.isDone);
 
-/** leaves() for callers that can wait: a browser cannot unpack anything without. `isCut` on it: there are more. */
+/**
+ * leaves() for callers that can wait: a browser cannot unpack anything without. On the list: `isCut`, there are more,
+ * and `names` of the fields.
+ */
 export async function leavesLater(value) {
   const packed = new Map();
   for (let layer = 0; ; layer++) {
-    const out = leaves(value, packed, MOST_LATER);
+    const names = [];
+    const out = Object.assign(leaves(value, packed, MOST_LATER, names), { names });
     const closed = waiting(packed);
     if (!closed.length || layer > DEEP) return out;
     for (const p of closed) {

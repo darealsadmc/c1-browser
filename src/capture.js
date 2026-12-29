@@ -6,25 +6,30 @@ import { packCoverage, START } from './coverage.js';
 import { importRecording } from './import.js';
 import { NETWORK, networkRecorder } from './network.js';
 import { pageText } from './pagetext.js';
-import { judge, keepTape, readRun, replaySwitches, tapeOf, tell } from './replay.js';
+import { judge, keepTape, leftNote, readRun, replaySwitches, tapeOf, tell } from './replay.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const J = JSON.stringify;
+
+// Ends when the thread has time for it: this command never interrupts a script (ShouldInterruptForMethod in Blink), runs
+// nothing, and fails, since there is no such object.
+const isFree = (cdp, sid) => cdp.send('Runtime.getProperties', { objectId: 'none' }, sid).catch(() => {});
 
 // Records one page load as an instance. With `replay`, every request is answered from that instance instead of the network, and in our own
 // browser every answer an API gave as well (replay.js). How well that went is in the settings of the new instance, under `replay`.
 // `flags` are for V8, in a replay.
 // `recorded(file)` may read what the engine wrote; then a page is not done while that still grows. `readAfter(file)` is the same without
 // that, so the page takes no longer than otherwise.
+// `soonest`: a page that did nothing for so long is done already when every thread of it is free, and after `idle` in any case.
 // `steer(run)` takes the browser over: the page is only recorded until its promise ends, and nothing is worked out from that afterwards.
 export async function capture(store, url, opts = {}) {
-  const { label = '', idle = 1500, timeout = 30000, manual = false, headless = false, args = [], shields = false, replay, functions = false, files, steer, recorded, readAfter, flags } = opts;
+  const { label = '', idle = 1500, timeout = 30000, manual = false, headless = false, args = [], shields = false, replay, functions = false, files, steer, recorded, readAfter, flags, soonest = idle } = opts;
   const dir = fs.mkdtempSync(path.join(store.dir, 'engine-')), record = path.join(dir, 'engine.c1rec');
   try {
-    return await captureIn(record, store, url, { label, idle, timeout, manual, headless, args, shields, replay, functions, files, steer, recorded, readAfter, flags });
+    return await captureIn(record, store, url, { label, idle, timeout, manual, headless, args, shields, replay, functions, files, steer, recorded, readAfter, flags, soonest });
   } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 }
-async function captureIn(record, store, url, { label, idle, timeout, manual, headless, args, shields, replay, functions, files, steer, recorded, readAfter, flags }) {
+async function captureIn(record, store, url, { label, idle, timeout, manual, headless, args, shields, replay, functions, files, steer, recorded, readAfter, flags, soonest }) {
   const source = replay && tapeOf(store, replay), tape = source?.tape && path.join(path.dirname(record), 'tape.c1rec');
   if (tape) fs.writeFileSync(tape, store.get(source.tape));
   const browser = await launch({ headless, shields, record, files, args: [...replay ? replaySwitches(tape, source?.exact, flags) : [], ...args] });
@@ -112,7 +117,19 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
         if (size !== written) lastActivity = Date.now();
         written = size;
       };
-      while (Date.now() < end && !((loaded || nav.errorText) && !inflight.size && !pending.size && Date.now() - lastActivity > idle)) {
+      let asked = 0;
+      let free = 0; // The last activity after which every thread answered
+      const askThreads = async () => {
+        asked = lastActivity;
+        await Promise.all([...targets.keys()].map((sid) => isFree(cdp, sid)));
+        free = asked;
+      };
+      const isQuiet = () => {
+        const quiet = Date.now() - lastActivity;
+        if (quiet > soonest && asked !== lastActivity) askThreads();
+        return quiet > idle || (quiet > soonest && free === lastActivity);
+      };
+      while (Date.now() < end && !((loaded || nav.errorText) && !inflight.size && !pending.size && isQuiet())) {
         await sleep(50);
         if (recorded) grows();
       }
@@ -156,7 +173,7 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
       const config = JSON.parse(store.instance(instance).config), { realms, threads } = readRun(record);
       const report = replay && judge(store, source, record);
       store.update('instances', instance, { config: J({ ...config, ...keepTape(store, realms, threads()), ...(report && { replay: report }) }) });
-      if (report?.able && !report.same) gap('replay-differs', tell(report).join(' '));
+      if (report?.able && leftNote(report)) gap('replay-differs', tell(report).join(' '));
     } catch (e) { gap('recording', e.message); }
   }
 }

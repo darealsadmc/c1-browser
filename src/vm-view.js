@@ -286,7 +286,7 @@ export class VmView {
     return this.states.places[ids[0]].key;
   }
   // Back over the instructions that made a value. `slot` can also be `argument2`: what the call of this step was
-  // given. { ends: [{ kind, name, value, step }], made: [{ step, address, name, formula, value, from }], isCut }.
+  // given. { ends: [{ kind, name, value, step }], made: [{ step, address, name, formula, value, how, from }], isCut }.
   // `from` has the positions in `made` that went into it; the first one is the value itself.
   origin(slot, n) {
     const { follower } = this;
@@ -314,6 +314,7 @@ export class VmView {
         name: this.#nameOf(node.key) ?? node.call ?? '',
         formula: this.#sayer(node.at)(node.f),
         value: show(node.v),
+        how: node.how,
         from: [...new Set(node.from.filter((x) => 'node' in x).map((x) => x.node))],
       })),
       isCut,

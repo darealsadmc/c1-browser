@@ -293,7 +293,8 @@ export class Program {
 //                                     a stretch begins; frame.R are the registers, frame.program.names their names
 //   enter(frame), leave(frame)        a function begins or has ended; frame.acc is then what it gave, if it returned
 //   resume(frame, before)             a generator goes on; `before` is its frame when it stopped
-//   call(target, given, hasReceiver, frame)  something is called; the receiver is the first of `given`, if it has one
+//   call(target, given, hasReceiver, frame, offset)  something is called; the receiver is the first of `given`, if it
+//                                     has one. `offset` is where: frame.last is still at the piece before
 //   resized(name, list, before, given, frame)  push, pop, shift, splice or unshift is over; `before` is how long the
 //                                     list was, or undefined, and `given` how many values were given
 //   touch(object, key, isWrite, frame)  a property is read or written
@@ -344,7 +345,7 @@ function wordsOf(program, offset, isWatched) {
     case GET:
       return isWatched ? `f.acc = a; S.get(P, ${offset}, f);` : '';
     case CONTEXT:
-      return isWatched ? `S.scope(P, ${offset}, f);` : 'S.varint();';
+      return isWatched ? `f.acc = a; S.scope(P, ${offset}, f);` : 'S.varint();';
     default:
       if (y || program.z[offset]) return `f.acc = a; S.spoil(f, P, ${offset});`;
       return list.map((register) => `R[${register}] = OTHER;`).join(' ');
@@ -824,7 +825,7 @@ export class StepCheck {
   call(target, program, offset, f) {
     const registers = program.lists.get(offset);
     const hasReceiver = program.z[offset] === 1;
-    if (this.eyes.call) this.eyes.call(target, registers.map((n) => f.R[n]), hasReceiver, f); // prettier-ignore
+    if (this.eyes.call) this.eyes.call(target, registers.map((n) => f.R[n]), hasReceiver, f, offset); // prettier-ignore
     if (!hasReceiver || !(target instanceof Ref) || target.what !== 'native' || !RESIZES.test(target.about)) return;
     f.resizes = { name: target.about, list: f.R[registers[0]], given: registers.length - 1 };
   }

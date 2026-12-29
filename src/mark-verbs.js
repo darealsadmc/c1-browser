@@ -6,7 +6,7 @@ import { fromPage } from './untrusted.js';
 const SHOWN = 100;
 const aboutOf = (item) => (item.kind === 'send' ? `${item.method} ${item.url}` : (item.name ?? '')).slice(0, 200);
 
-export function markVerbs({ str, int, open, book, byModel }) {
+export function markVerbs({ str, int, open, held, book, byModel }) {
   const { marks } = book;
   const toldOf = ({ on, color, text, about, by, person, created }, where = {}) => ({
     ...where,
@@ -39,7 +39,6 @@ export function markVerbs({ str, int, open, book, byModel }) {
         if (text.length > LONGEST_NOTE) throw new Error(`A text on a mark takes up to ${LONGEST_NOTE} letters`);
         const opened = open(recording);
         const item = event === undefined ? undefined : opened.itemOf(event);
-        if (item?.veiled) throw new Error('The person has hidden this site from agents');
         const code = item ? undefined : scriptAt(opened, script);
         const digest = code && book.digest(code);
         if (code && !digest) throw new Error('This script has no recorded text');
@@ -61,8 +60,12 @@ export function markVerbs({ str, int, open, book, byModel }) {
       run({ recording, after = 0, limit = SHOWN }) {
         book.refresh();
         let rows;
-        if (recording === undefined) rows = marks.known().map((m) => toldOf(m));
-        else {
+        if (recording === undefined) {
+          rows = marks
+            .known()
+            .filter((m) => held.mayName(m.about))
+            .map((m) => toldOf(m));
+        } else {
           const opened = open(recording);
           const { items, scripts } = marks.in(opened, (s) => book.digest(s));
           rows = [

@@ -44,6 +44,10 @@ const place = (n) => (n ? n - 1 : null);
 export const endsEarly = (records) =>
   records.some((r) => ['Calls', 'Steps', 'WasmSteps'].includes(r.kind) && r.fields.flags === 1);
 
+// Whether calls of built-in functions that are bound or behind a Proxy are missing (finding 164). The first engine that
+// counts them is also the first that writes which V8 it is.
+export const leavesOutBound = (records) => !records.some((r) => r.kind === 'Build');
+
 // Everything that happened, thread by thread and in its order. `thread` is "process:stream", `after` the number of
 // the record in that thread that came right before, so a call can be put between the calls of browser APIs.
 //   { do: 'call', fn, at, direct, resumed, constructs, given, self, args }   `at`: position of the caller in its script

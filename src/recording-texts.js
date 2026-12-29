@@ -2,7 +2,7 @@
 // occurrences.js and writing down what it looks through, so that a search over all recordings sees what `find` sees.
 import { occurrences } from './occurrences.js';
 import { Buffer } from './platform.js';
-import { siteOf } from './sites.js';
+import { siteInside } from './sites.js';
 import { leavesLater, textOf } from './unwrap.js';
 
 const NOTHING = { count: 0, places: [] };
@@ -43,7 +43,7 @@ class Texts {
     else places.push({ ...this.place, times: 1 });
   }
   site(url) {
-    const site = siteOf(url);
+    const site = siteInside(url);
     if (site) this.sites.add(site);
   }
   get all() {
@@ -68,7 +68,7 @@ export async function textsOf(opened) {
   for (const item of session.items) {
     const group = GROUP_OF[item.kind];
     if (!group || item.own) continue;
-    if (item.kind === 'send') out.site(item.url);
+    out.site(item.url);
     out.site(item.who?.url);
     const isPrivate = item.kind === 'store' || item.group === 'Storage';
     out.at({ group, event: opened.eventOf(item), ...(isPrivate && { isPrivate }) });

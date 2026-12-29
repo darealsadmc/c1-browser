@@ -270,8 +270,8 @@ test('a name that goes over to another version is told as not proven, with what 
   const noteOf = (more) => NameBook.prototype.told({ ...entry, script: 'abcdef0123456789', ...more }).note;
   assert.equal(noteOf({}), undefined);
   assert.equal(
-    noteOf({ carried: true, outside: ['key', 'send'] }),
-    'carried over from script abcdef01, not proven here: the code is the same. 2 names it takes from outside were not compared', // prettier-ignore
+    noteOf({ carried: true, there: 'stated', outside: ['key', 'send'] }),
+    'carried over from script abcdef01, where it is stated, not proven here: the code is the same. 2 names it takes from outside were not compared', // prettier-ignore
   );
   assert.match(noteOf({ carried: true, outside: [] }), /not proven here: .*takes nothing from outside$/);
 });

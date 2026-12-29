@@ -7,7 +7,19 @@ import path from 'node:path';
 const ROUNDS = 60;
 
 // What the steps note down. A round that fails must leave none of it.
-const copyOf = ({ counts, notes, wanted, spent, unsure, decoders, left, calledHere, origins }) => ({
+const copyOf = ({
+  counts,
+  notes,
+  wanted,
+  spent,
+  unsure,
+  decoders,
+  left,
+  calledHere,
+  unwatched,
+  isCopied,
+  origins,
+}) => ({
   counts: { ...counts },
   notes: [...notes],
   wanted: new Map(wanted),
@@ -15,7 +27,9 @@ const copyOf = ({ counts, notes, wanted, spent, unsure, decoders, left, calledHe
   unsure: new Set(unsure),
   decoders: new Map(decoders),
   left,
+  isCopied,
   calledHere: calledHere && new Set(calledHere),
+  unwatched: unwatched && new Set(unwatched),
   pieces: origins.pieces,
 });
 /** Gives a function that sets `state` back to what it is now. */
@@ -75,8 +89,9 @@ export async function guarded(state, name, work, other) {
  */
 export class Steps {
   #out = new Set();
-  constructor(make, state) {
-    Object.assign(this, { make, state });
+  /** `settle(text)`: what is still to do with the text of a round before it is read. */
+  constructor(make, state, settle = (text) => text) {
+    Object.assign(this, { make, state, settle });
   }
   rounds(text, all) {
     const { state } = this;
@@ -107,7 +122,7 @@ export class Steps {
       }
       running = null;
       if (!round.change.size) return { next: null };
-      const text = state.origins.take(round.change.of(round.scope.ast));
+      const text = this.settle(state.origins.take(round.change.of(round.scope.ast)));
       return { next: text === round.text ? null : this.make(text, round) };
     } catch (error) {
       // `fault`: something is wrong with the new text, everything else is about the one before.

@@ -6,12 +6,25 @@ import { capture } from './capture.js';
 import { knowsMakers, madeBy } from './made-scripts.js';
 import { Buffer } from './platform.js';
 import { readRecording } from './recording.js';
+import { leftNote } from './replay.js';
 import { Store } from './store.js';
 
 export const LEVELS = ['calls', 'calls+natives', 'steps', 'accesses', 'program', 'wasm'];
 const SECONDS = 120;
 const MOST_MADE = 700; // A command line of Windows holds 32,767 characters, and Chromium needs some of them
 const QUIET = 4000; // How long nothing may happen before the replay counts as over, in ms. The interpreter is slow.
+
+const SOONEST = 1000;
+
+/** The shortest quiet time after which a replay can be over: a page that once paused for long can do it again. */
+export function soonestEnd(store, id) {
+  const rows = store.all('SELECT data FROM events WHERE instance=?', id);
+  const times = rows.map((row) => JSON.parse(row.data).at).filter(Number.isFinite);
+  if (times.length < 2) return QUIET; // Nothing is known of its pauses
+  times.sort((a, b) => a - b);
+  const longest = times.reduce((most, at, n) => Math.max(most, n ? at - times[n - 1] : 0), 0);
+  return Math.min(QUIET, Math.max(SOONEST, 3 * longest + 500));
+}
 
 // How the engine finds a script again in another run: its length and FNV-1a of its text, or of a WASM module's bytes.
 export function scriptKey(source) {
@@ -89,9 +102,20 @@ export function madeNotes({ known, texts, unmet, unwatched, left }, all = 'every
   return out;
 }
 
-// The recording of that replay, its bytes, how well it went (`replay`, see replay.js), and `traced`: what the hook found
-// of the chosen parts. `want.follow` is the number of a script whose made scripts are watched as well; then `made` says what
-// became of them, with `left`: how many texts did not fit into the command line.
+/** Why a replay has no trace of the script, for its error. */
+export function unreached({ late, replay }) {
+  const why = [
+    late && `it was ended after ${late} seconds, while the page was still at work`,
+    leftNote(replay)?.replace(/, so this may not be what ran then$/, ''),
+    replay?.exact === false && 'record the page again',
+  ].filter(Boolean);
+  return `The replay did not reach this script${why.length ? `: ${why.join('; ')}` : ''}`;
+}
+
+// The recording of that replay, its bytes, how well it went (`replay`, see replay.js), and `traced`: what the hook
+// found of the chosen parts. `want.follow` is the number of a script whose made scripts are watched as well; then
+// `made` says what became of them, with `left`: how many texts did not fit into the command line. `late`: the seconds
+// after which a replay that was still running was ended.
 export async function traceRun(store, id, want, { seconds = SECONDS } = {}) {
   const room = Store.temporary();
   const isFollowed = want.follow !== undefined && want.level !== 'wasm';
@@ -107,6 +131,7 @@ export async function traceRun(store, id, want, { seconds = SECONDS } = {}) {
       args: [traceSwitch({ ...want, parts })],
       flags: want.level === 'wasm' ? [...FLAGS, ...WASM_FLAGS] : FLAGS,
       idle: QUIET,
+      soonest: soonestEnd(store, id),
       timeout: seconds * 1000,
       recorded: (file) => {
         bytes = fs.readFileSync(file);
@@ -119,6 +144,7 @@ export async function traceRun(store, id, want, { seconds = SECONDS } = {}) {
       recording,
       bytes,
       traced,
+      late: room.all("SELECT id FROM gaps WHERE instance=? AND what='timeout'", made).length ? seconds : undefined,
       replay: JSON.parse(room.instance(made).config).replay,
       ...(isFollowed && {
         made: {

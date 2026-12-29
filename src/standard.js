@@ -19,4 +19,7 @@ export const BROWSER = new Set(
     /\s+/,
   ),
 );
+// Names that no page is without, so reading one never fails.
+const ALWAYS = new Set(['undefined', 'NaN', 'Infinity', 'window', 'self', 'document', 'navigator', 'location']);
+export const isAlwaysThere = (name) => LANGUAGE.has(name) || ALWAYS.has(name);
 export const isStandard = (name) => LANGUAGE.has(name) || BROWSER.has(name);

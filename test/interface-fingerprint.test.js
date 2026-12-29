@@ -49,3 +49,34 @@ test(
     );
   },
 );
+
+test(
+  'answers that cannot both be true stand above, and lead to their events',
+  { skip, timeout: 60000, todo: 'not seen passing yet' },
+  async (t) => {
+    const home = await serve(t, {
+      '/': ['text/html', '<title>Two languages</title><script src="/two.js"></script>'],
+      // A page can choose this header.
+      '/two.js': [
+        'text/javascript',
+        "document.title = navigator.language; fetch('/x', { headers: { 'accept-language': 'xh-ZA' } });",
+      ],
+      '/x': ['text/plain', 'ok'],
+    });
+    const browser = await start(t, { args: ['--window-size=1400,900'] });
+    await browser.open(`${home}/`);
+    const c1 = await browser.open('chrome://c1/#Fingerprint');
+    const list = () => c1("document.querySelector('.contradictions')?.innerText ?? ''");
+    const text = await until('the contradiction', list, (s) => /language/.test(s) && /xh-ZA/.test(s));
+    assert.match(text, /Navigator\.language/);
+    assert.match(text, /accept-language \(request\)/);
+    await c1(
+      "[...document.querySelectorAll('.contradictions .side')].find((s) => s.textContent.includes('xh-ZA')).querySelector('button').click()",
+    );
+    await until(
+      'the request',
+      () => c1('document.body.innerText'),
+      (s) => /xh-ZA/.test(s) && /\/x\b/.test(s),
+    );
+  },
+);

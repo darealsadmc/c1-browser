@@ -15,6 +15,7 @@ const first = (list, n) => ({ items: list.slice(0, n), ...(list.length > n && { 
 export function scriptAt(opened, number) {
   const script = opened.session.scripts.find((s) => opened.scriptOf(s).script === number);
   if (!script) throw new Error(`No script ${number}; see scripts`);
+  if (script.veiled) throw new Error('The person has hidden this site from agents');
   return script;
 }
 // A place in code with the number of its script, which other verbs take.

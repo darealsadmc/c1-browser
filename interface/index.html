@@ -15,6 +15,7 @@
 <body>
   <nav id="tabs" aria-label="Views"></nav>
   <header>
+    <div id="opened" class="bar" aria-label="Tabs" hidden></div>
     <div class="bar">
       <button id="naved" class="icon" type="button" aria-pressed="false" aria-label="Navigator" title="Navigator: hosts, scripts and functions (b)"></button>
       <button id="turn-back" class="icon" type="button" aria-label="Back" title="Back ([). Ctrl+K lists the last places" disabled></button>
@@ -33,7 +34,7 @@
         <option value="drag" hidden>Selection</option>
       </select>
       <select id="party" aria-label="Whose host or code" title="Whose host or code: a short list of known names, everything else is third party"></select>
-      <input id="find" type="search" placeholder="Filter: canvas  host:cloudflare  status:4xx  -type:font  /re/" title="Words must all match; - excludes; /regular expression/. Fields: op api value args fn script src host party url path method type cat error status up down took ms n pid id t. Numbers take > < >= <= and k, m. Press / to get here." aria-label="Filter" autocomplete="off" spellcheck="false">
+      <input id="find" type="search" placeholder="Filter: canvas  host:cloudflare  status:4xx  -type:font  /re/" title="Words must all match; - excludes; /regular expression/. Fields: op api value args fn script src host party url path method type cat error status up down took ms n pid id t. Numbers take > < >= <= and k, m. sent:$.path=value looks inside of the requests, as do got: query: header: cookie: got-header:. Press / to get here." aria-label="Filter" autocomplete="off" spellcheck="false">
       <button id="rowed" class="icon" type="button" aria-pressed="false" aria-label="Filter as rows" title="Filter as rows, and the kept ones"></button>
     </div>
     <button id="back" class="plain cut" type="button" hidden></button>
@@ -54,7 +55,7 @@
   <div id="below-edge" class="edge" role="separator" aria-orientation="horizontal"></div>
   <div id="split" role="separator" aria-orientation="vertical"></div>
   <aside id="detail" aria-label="Details" hidden></aside>
-  <footer><span id="state" class="cut" role="status"></span><button id="keep" class="plain" type="button" hidden>Keep recording</button></footer>
+  <footer><span id="state" class="cut" role="status"></span><span id="job" hidden></span><button id="keep" class="plain" type="button" hidden>Keep recording</button></footer>
   <div id="tip" role="tooltip" hidden></div>
 </body>
 </html>

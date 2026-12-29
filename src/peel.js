@@ -4,6 +4,8 @@ import { Ref } from './shadow.js';
 import { isStandard } from './standard.js';
 
 const MOST = 200000; // Entries of one list
+/** How a script says that it called a function that the recording does not hold. */
+export const NEEDS = 'needs ';
 
 const literal = (v) => (Object.is(v, -0) ? '-0' : typeof v === 'string' ? JSON.stringify(v) : String(v));
 
@@ -13,11 +15,13 @@ export function scriptOf(made, globals) {
   return { source: [...lines, call].join('\n'), unknown };
 }
 
-// `made` is what decompile() gives. { lines, call, unknown, names }: the script without the call that starts it, and
-// what it calls the objects of the recording, by their numbers.
+// `made` is what decompile() gives. { lines, call, unknown, names, missing }: the script without the call that starts
+// it, and what it calls the objects of the recording, by their numbers. `missing`: functions of the script, such as the
+// handlers of the VM itself. Most programs only hold them or pass them on, so the script stops only if one is called.
 export function peeled(made, globals = new Map()) {
   const unknown = [];
   const lines = [];
+  const missing = [];
   const names = new Map(); // Number of an object -> its name in the script
   const contents = new Map();
   for (const [place, v] of made.initial.cells) {
@@ -34,6 +38,10 @@ export function peeled(made, globals = new Map()) {
     }
     if (isStandard(globals.get(v.id))) return globals.get(v.id);
     if (names.has(v.id)) return names.get(v.id);
+    if (v.what === 'function') {
+      missing.push(`${about}: a function ${v.about}`.trim());
+      return `missing(${literal(missing.at(-1))})`;
+    }
     if (v.what !== 'Array' && v.what !== 'object') {
       unknown.push(`${about}: a ${v.what} ${v.about}`.trim());
       return 'undefined';
@@ -59,7 +67,8 @@ export function peeled(made, globals = new Map()) {
   const before = [
     'function stopped(why) { throw Object.assign(new Error(why), { isStop: true }); }',
     'function unexplained(opcode, address) { stopped(`not explained: ${opcode} at ${address}`); }',
+    ...(missing.length ? [`function missing(what) { return () => stopped(${literal(NEEDS)} + what); }`] : []),
     made.code,
   ];
-  return { lines: [...before, ...lines], call: `vm(${args.join(', ')})`, unknown, names };
+  return { lines: [...before, ...lines], call: `vm(${args.join(', ')})`, unknown, names, missing };
 }

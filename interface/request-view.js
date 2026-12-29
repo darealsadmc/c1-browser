@@ -3,6 +3,7 @@
 import { BodyView, note } from './body-view.js';
 import { asCurl, asFetch, plainJson } from './copy.js';
 import { asCmd, asPowerShell } from './copy-windows.js';
+import { isInside, step } from './field-way.js';
 import { bytes, el, failure } from './format.js';
 import { cookiesSent } from './cookie-lines.js';
 import { cookiesSet, timeOf } from './request-parts.js';
@@ -63,8 +64,9 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
   let holds = [];
   let asked = [];
   const eventsIn = (where, name) => {
-    const field = `${where} ${where === 'header' ? name.toLowerCase() : name}`;
-    return holds.filter((h) => [`${field}.`, `${field} (`].some((s) => `${h.field}.`.startsWith(s)));
+    const own = { header: name.toLowerCase(), address: step(name) }[where] ?? name;
+    const field = `${where} ${own}`;
+    return holds.filter((h) => h.field === field || isInside(h.field, field));
   };
   const withMarks = (where, list) =>
     list.length ? pairsOf(list.map(([k, v]) => [k, v, eventsIn(where, k)]), choose) : none(); // prettier-ignore
@@ -181,7 +183,7 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
     b.classList.toggle('soft-tab', !n);
     b.replaceChildren(title, ...(n ? [el('span', { class: 'soft' }, ` ${n}`)] : []));
   };
-  return { nodes: [head, halves], counted, marked };
+  return { nodes: [head, app.marks.lines(item), halves], counted, marked };
 }
 
 // make() gives nothing for a request that this shell cannot hold; `instead` can.

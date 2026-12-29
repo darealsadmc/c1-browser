@@ -3,6 +3,7 @@
 // This compares values, it does not follow them through the code. The same value in both places is a strong hint, not a proof, so values
 // that turn up everywhere, such as 8 or "true", only count when the field has the name of what was read.
 import { digestIn, digests } from './digests.js';
+import { lastName } from './field-way.js';
 import { fieldsOf, headFieldsOf, spelled, uploadOf } from './sent.js';
 import { Beginnings, mayBeAddress, wasmFields } from './wasm-fields.js';
 import { packersOf } from './packers.js';
@@ -12,6 +13,7 @@ export const PACKING = 'Packing';
 const RANDOM = 'Crypto.getRandomValues';
 const SHOWN_FIELDS = 40; // Of one request, with the calls that made them
 const BEGINNING = 'its beginning';
+const NAME = 'name of a field'; // {"Arial": 1}
 const MOST_VALUES = 20000; // Of one page
 const LONGEST_DIGESTED = 1 << 20;
 const SOON = 3000; // Milliseconds between packing and sending.
@@ -26,7 +28,7 @@ export const isTelling = text => !EMPTY.has(text) && (digits(text) ? digits(text
 // The beginning of a text is not the text: two pictures of one size begin alike.
 export const isSure = (text, how) => how !== BEGINNING && (!!how?.startsWith('as ') || (digits(text) ? digits(text) >= 8 : text.length >= 12));
 const sameName = (field, api) => {
-  const [a, b] = [letters(field.split('.').at(-1)), letters(api.split('.').at(-1))];
+  const [a, b] = [letters(lastName(field)), letters(api.split('.').at(-1))];
   return a.length > 3 && (b.includes(a) || a.includes(b));
 };
 
@@ -50,6 +52,7 @@ class Known {
   #undigested = [];
   #address;
   full = false; // Later values were not kept.
+  missed = new Set(); // The APIs that gave them
   constructor(address) { this.#address = address; }
 
   add(item, raw) {
@@ -59,6 +62,7 @@ class Known {
     for (const { at, text } of parts) {
       if (this.#values.size > MOST_VALUES) {
         this.full = true;
+        this.missed.add(item.name);
         return;
       }
       // The page's own address is in nearly every request, whoever read it.
@@ -66,7 +70,9 @@ class Known {
       const from = { id: item.id, at: item.at, name: item.name, part: at };
       const same = this.#values.get(text);
       if (same) {
-        if (same.length < 20 && !same.some(s => s.name === from.name)) same.push(from);
+        if (same.some(s => s.name === from.name)) continue;
+        if (same.length < 20) same.push(from);
+        else this.missed.add(item.name);
         continue;
       }
       this.#values.set(text, [from]);
@@ -80,7 +86,8 @@ class Known {
     if (isBytes && whole.length >= 5 && whole.length <= LONGEST_DIGESTED) this.#undigested.push({ bytes: bytesOf(whole), text: parts[0]?.text });
   }
 
-  async find(fields, before) {
+  // `names` are those of the fields: only a whole value counts there, and never one that turns up everywhere.
+  async find(fields, before, names = []) {
     const out = new Map();
     const hit = (text, field, how) => {
       for (const from of this.#values.get(text) ?? []) {
@@ -106,6 +113,7 @@ class Known {
         if (found) hit(found.text, field, `as ${found.method}`);
       }
     }
+    for (const name of names) if (isTelling(name.text)) hit(name.text, name, NAME);
     return [...out.values()];
   }
   #inMemory(field, hit) {
@@ -147,14 +155,14 @@ export class Flows {
         // Headers are written when a request begins; a message on it can come later.
         const head = item.kind === 'send' ? (await headFieldsOf(item)).map(f => ({ ...f, before: item.at })) : [];
         const fields = await fieldsOf(this.#session, item);
-        await this.#search(item, Object.assign([...fields, ...head], { isCut: fields.isCut }));
+        await this.#search(item, Object.assign([...fields, ...head], { isCut: fields.isCut, names: fields.names }));
       }
     });
     return this.#busy;
   }
   async #search(item, fields) {
     if (item.kind === 'wasm' && !fields.length) return; // Only counted
-    const hits = await this.#knownTo(item.page).find(fields, item.at + (item.took ?? 0));
+    const hits = await this.#knownTo(item.page).find(fields, item.at + (item.took ?? 0), fields.names);
     if (hits.length || item.kind !== 'wasm') this.#hits.set(item.id, hits);
     if (fields.isCut) this.#cut.add(item.id).add(item.page);
   }
@@ -211,9 +219,14 @@ export class Flows {
   }
 
   // Where the values of each API went on a page: name -> [{ to: the item, field, how, sure }], one for each field.
+  // `missed` has the APIs of which some values were not compared, `isCut`: something sent held more than is looked at.
   async ends(page) {
     await this.#catchUp();
-    const out = new Map();
+    const mine = [...this.#known].filter(([id]) => !page || id === page);
+    const out = Object.assign(new Map(), {
+      missed: new Set(mine.flatMap(([, known]) => [...known.missed])),
+      isCut: mine.some(([id]) => this.#cut.has(id)),
+    });
     for (const [to, hits] of this.#hits) {
       const target = this.#session.items[to - 1];
       if (page && target.page !== page) continue;

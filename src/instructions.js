@@ -1,4 +1,5 @@
 // The instructions of a VM: what each address of its program held and did in all runs that began at one place.
+import { alwaysSays } from './always.js';
 import { endKey, isExplained, isMet, Memory } from './explain.js';
 import { change, evaluate, same, text, UNKNOWN, walk } from './formula.js';
 import { fold, isNum, num } from './flow.js';
@@ -395,7 +396,11 @@ export function blockOf(n, { fixed, operands, functions, lists, tables, leave, o
   const ways = new Map();
   for (const w of n.ways) {
     if (!isExplained(w) || (!caught && threw(w))) continue;
-    const conditions = w.conditions.map(([f, answer]) => [fill(f), answer]);
+    const conditions = w.conditions.map(([f, answer]) => {
+      const filled = fill(f);
+      const always = alwaysSays(filled);
+      return [always === null ? filled : num(always ? 1 : 0), answer];
+    });
     // An operand decides this one: it can never go this way here.
     if (conditions.some(([f, answer]) => f[0] === 'num' && !!f[1] !== answer)) continue;
     // A check on tables that never change, which went the same way whenever it was made.
@@ -439,7 +444,7 @@ export function blockOf(n, { fixed, operands, functions, lists, tables, leave, o
 function callOf(f, guest) {
   if (!guest) return f;
   const [op, callee, self, ...args] = f;
-  const by = op === 'call' && guest.name ? ['guest', guest.name] : callee;
+  const by = (op === 'call' || guest.isDirect) && guest.name ? ['guest', guest.name] : callee;
   if (op === 'call' && !guest.name) return f;
   return ['invoke', by, guest.self ? self : num(undefined), ...args];
 }

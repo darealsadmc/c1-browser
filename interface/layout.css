@@ -2,6 +2,7 @@
 #split, .edge { display: none; }
 #dock { display: flex; flex-direction: column; min-height: 0; border-top: 1px solid var(--rule); }
 #nav { overflow: auto; background: var(--card); border-right: 1px solid var(--rule); }
+#nav .chips { padding: 4px 4px 0; }
 #nav input { position: sticky; top: 0; z-index: 2; display: block; width: calc(100% - 8px); height: 24px; margin: 3px 4px; }
 #nav .head { top: 30px; }
 #turn-back::before, #turn-on::before { clip-path: polygon(62% 6%, 76% 18%, 42% 50%, 76% 82%, 62% 94%, 18% 50%); }

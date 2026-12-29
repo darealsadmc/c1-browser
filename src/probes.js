@@ -1,10 +1,10 @@
-// The probe map: everything a page asked the browser about itself, its machine and its visitor, the lines that ask,
-// and
+// The probe map: everything a page asked the browser about itself, its machine and its visitor, the lines that ask, and
 // where the answers went as far as they can be recognised in what it sent, stored or handed on.
 import { callsOf } from './counts.js';
 import { functionKey } from './execution.js';
 import { PACKING } from './flows.js';
 import { host } from './names.js';
+import { differentValues } from './whole-values.js';
 
 // Listening for the page's own events and packing ask nothing about anybody.
 const NO_PROBE = new Set([PACKING, 'Page events']);
@@ -40,9 +40,10 @@ export function waysOut(session, ends = []) {
   return ways.sort((a, b) => (a.key < b.key ? -1 : 1)).map(({ key, ...way }) => way);
 }
 
-// Gives { probes, functions }. probes: [{ api, group, calls, values, different, lines, functions, first, last, into
-// }]
-// in the order they were first asked; functions: who asks most, [{ who, apis, groups }].
+// Gives { probes, functions, isCut }.
+// probes: [{ api, group, calls, values, different, lines, functions, first, last, into, isMissed }] in the order they
+// were first asked; `isMissed` when some of the answers were not compared with what was sent.
+// functions: who asks most, [{ who, apis, groups }]. isCut: something sent held more values than are looked at.
 export async function probesOf(session, items, page) {
   const ends = await session.ends(page);
   const asked = items.filter(isProbe);
@@ -54,16 +55,17 @@ export async function probesOf(session, items, page) {
       group: list[0].group,
       calls: list.reduce((n, i) => n + callsOf(i), 0),
       values: [...values].slice(0, VALUES),
-      different: values.size,
+      different: differentValues(session, list),
       lines: [...lines.values()].map((same) => ({ who: same[0].who, n: same.length })).sort((a, b) => b.n - a.n),
       functions: new Set(list.filter((i) => i.who).map((i) => functionKey(i.who))).size,
       first: list[0].id,
       last: list.at(-1).id,
       at: list[0].at,
       into: waysOut(session, ends.get(api)),
+      isMissed: ends.missed.has(api),
     };
   });
-  return { probes: probes.sort((a, b) => a.at - b.at), functions: askers(asked) };
+  return { probes: probes.sort((a, b) => a.at - b.at), functions: askers(asked), isCut: ends.isCut };
 }
 
 function askers(asked) {

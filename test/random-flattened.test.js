@@ -4,19 +4,22 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
 import { deobfuscate } from '../src/deobfuscate.js';
-import { flatProgram } from './flat-programs.js';
+import { flatProgram, sumProgram } from './flat-programs.js';
 
 const [FROM, TO] = (process.env.C1_SEEDS ?? '1-200').split('-').map(Number);
 const PART = 25; // Programs in one test
 const run = (code) => vm.runInNewContext(code, {}, { timeout: 2000 });
 
 let opened = 0;
-for (let from = FROM; from <= TO; from += PART) {
+const KINDS = { programs: flatProgram, 'programs with a list for a state,': sumProgram };
+for (const [name, make] of Object.entries(KINDS))
+  for (let from = FROM; from <= TO; from += PART) check(name, make, from);
+function check(name, make, from) {
   const to = Math.min(from + PART - 1, TO);
-  test(`programs ${from} to ${to} do the same after the clean-up`, async () => {
+  test(`${name} ${from} to ${to} do the same after the clean-up`, async () => {
     const wrong = [];
     for (let seed = from; seed <= to; seed++) {
-      const { source, kind } = flatProgram(seed);
+      const { source, kind } = make(seed);
       const before = run(source);
       const { code, counts, notes } = await deobfuscate(source);
       const failed = notes.filter((n) => n.startsWith('the step '));
@@ -34,5 +37,6 @@ for (let from = FROM; from <= TO; from += PART) {
 }
 // A clean-up that leaves everything as it is would pass too.
 test('most of the loops were opened', () => {
-  assert.ok(opened >= (TO - FROM + 1) * 0.9, `${opened} of ${TO - FROM + 1}`);
+  const all = 2 * (TO - FROM + 1);
+  assert.ok(opened >= all * 0.9, `${opened} of ${all}`);
 });

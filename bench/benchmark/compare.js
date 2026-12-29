@@ -39,6 +39,17 @@ export function statesFor(states, seed) {
 // Variables of the interpreter are written as s2.7 in a listing, which is no name in JavaScript.
 const asCode = (text) => text.replace(/\b([sof]\d+)\.(?=\w)/g, '$1_');
 
+const fail = (name) => {
+  throw new Unnamed(name);
+};
+// Counts as 7, but whoever asks for a field of it depends on what it is. A number would only say undefined.
+const thing = new Proxy(
+  { counts: 7 },
+  { get: (_, field) => (field === Symbol.toPrimitive ? () => 7 : fail(String(field))) },
+);
+// For a variable of the interpreter that is no register. If the registers come out the same with each, it does not matter.
+const ANYTHING = [7, 0, -123457, thing];
+
 const runs = new Map();
 function compiled(code) {
   if (!runs.has(code)) runs.set(code, new Function('$', `with ($) { ${asCode(code)} }`));
@@ -50,8 +61,9 @@ const PLATFORM = new Set(['Math', 'String', 'Array', 'Object', 'JSON', 'Number',
 /**
  * Runs one line of a listing. `ways` are { when, calls, does, go, ran } in JavaScript with registers r0, r1, …
  * `lists` are lists of constants that the listing uses by name, such as { f2_a2: [...] }.
+ * `unnamed(name)` gives the value of a name that is neither.
  */
-export function runRow(row, r, lists = {}) {
+export function runRow(row, r, lists = {}, unnamed = fail) {
   if (!row.explained) throw new Unknown();
   const results = [];
   const out = {};
@@ -67,7 +79,7 @@ export function runRow(row, r, lists = {}) {
       if (/^result\d+$/.test(name)) return results[name.slice(6)];
       if (name in out) return out[name];
       if (name in lists) return lists[name];
-      throw new Unnamed(name);
+      return unnamed(name);
     },
     set(_, name, value) {
       if (/^r\d+$/.test(name)) r[name.slice(1)] = value;
@@ -93,6 +105,24 @@ export function runRow(row, r, lists = {}) {
   throw new Unknown();
 }
 
+// As `runRow`, but a variable that makes no difference to the registers may be read. It changes `r` in the same way.
+function runWithout(row, r, lists) {
+  const began = copyOf(r);
+  let isRead = false;
+  const answers = ANYTHING.map((value, n) => {
+    if (n > 0 && !isRead) return null;
+    const registers = n === 0 ? r : copyOf(began);
+    const said = runRow(row, registers, lists, (name) => {
+      if (!/^[sof]\d+_\w+$/.test(name)) fail(name);
+      isRead = true;
+      return value;
+    });
+    return { said, registers };
+  });
+  if (isRead && !answers.every((answer) => isSame(answer, answers[0]))) throw new Unnamed();
+  return answers[0].said;
+}
+
 const isSame = (one, other) => isDeepStrictEqual(one, other);
 // A register that was never written and one that holds undefined are the same to a program.
 const without = (r, hidden) =>
@@ -110,7 +140,7 @@ function tryOnce(layer, at, row, state, lists) {
   if (truth.inner || truth.other) return 'other';
   let said;
   try {
-    said = runRow(row, theirs, lists);
+    said = runWithout(row, theirs, lists);
   } catch (error) {
     if (error instanceof Unknown) return 'unknown';
     if (error instanceof Unnamed) return 'other';
@@ -132,7 +162,7 @@ function tryOnce(layer, at, row, state, lists) {
  *   partly         the same wherever it answers, but for some states it says that it does not know
  *   wrong          something else at least once, without saying that it does not know
  *   unknown        it does not know, or does not have the instruction
- *   not compared   it uses names that are no registers, or the instruction calls into the program
+ *   not compared   it depends on names that are no registers, or the instruction calls into the program
  */
 export function judge(layer, at, rows, states, lists) {
   if (!rows?.length) return { verdict: 'unknown' };

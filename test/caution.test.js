@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
+import { randomUUID } from 'node:crypto';
+import os from 'node:os';
 import readline from 'node:readline';
 import test from 'node:test';
 import { findBrave } from '../src/browser.js';
@@ -46,7 +48,9 @@ const ALLOWED = /Brave not found/;
 const PLACES = ['C1_BROWSER', 'C1_SRC', 'ProgramFiles', 'ProgramFiles(x86)', 'LOCALAPPDATA'];
 function withoutBrowser(t) {
   const before = PLACES.map((name) => [name, process.env[name]]);
-  for (const name of PLACES) process.env[name] = 'C:/nothing-here';
+  // A new name each time: Windows makes folders where LOCALAPPDATA points to, and then there is something.
+  const nowhere = path.join(os.tmpdir(), `c1-nowhere-${randomUUID()}`);
+  for (const name of PLACES) process.env[name] = nowhere;
   t.after(() => {
     for (const [name, value] of before) {
       if (value === undefined) delete process.env[name];

@@ -74,8 +74,13 @@ test(
     // A browser that ends removes its session, so the files are read while it is open.
     const written = () => [...partsIn(path.join(browser.profile, 'C1 session')).values()].at(-1) ?? [];
     const contents = async () => written().map((file) => fs.readFileSync(file));
-    const isDone = (all) => Array.isArray(all) && all.some((bytes) => bytes.includes('/sent'));
-    const files = (await until('the last request', contents, isDone)).map((bytes, n) => {
+    // The drawing is the last thing the page does, and what a page calls is written a little after what it sends.
+    const isDrawn = ({ kind, fields }) => kind === 'ApiCall' && fields.name === 'toDataURL';
+    const isDone = (all) =>
+      Array.isArray(all) &&
+      all.some((bytes) => bytes.includes('/sent')) &&
+      all.some((bytes) => readRecording(bytes).records.some(isDrawn));
+    const files = (await until('the last request and the drawing', contents, isDone)).map((bytes, n) => {
       const file = path.join(browser.profile, `own${n}.c1rec`);
       fs.writeFileSync(file, bytes);
       return file;

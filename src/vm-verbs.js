@@ -1,5 +1,6 @@
 // What a VM in a trace does: its opcodes, its program, and how far the explanation can be trusted. Part of the harness
 // in verbs.js.
+import { doingLikeOne } from './call-sites.js';
 import { isVm } from './is-vm.js';
 import { marked } from './known-names.js';
 import { byOpcode } from './operands.js';
@@ -87,6 +88,42 @@ const readingRow = ({ state, why, detail, candidates }) => ({
     .map((c) => ({ dispatcher: c.number, times: c.times, opcodes: c.opcodes, why: c.dropped })),
 });
 
+// Stands before the program itself: whoever asks only for the code has to see that its result was not checked.
+const unlessChecked = ({ reading }) =>
+  !reading || reading.state === 'checked' ? {} : { state: reading.state, why: reading.why.join('; ') };
+
+// What looks like a dispatcher by what it does. Whoever has a program that gives the recorded result need not ask.
+const likeOne = (vm) => {
+  if (vm.reading?.state === 'checked') return [];
+  const share = (x) => (x === null ? null : Math.round(x * 100) / 100);
+  return doingLikeOne(vm.records)
+    .filter((place) => place.position)
+    .map(({ script, start, offset, calls, targets, common, known, runs, position, program }) => ({
+      proven: false,
+      script,
+      function_at: start,
+      bytecode: offset,
+      calls,
+      handlers: targets,
+      runs,
+      most_common: share(common),
+      next_known_from_last: Object.entries(known).map(([n, x]) => `${n}: ${share(x)}`),
+      addresses: position.addresses,
+      came_back: position.again,
+      contradicted: position.wrong,
+      program: program && {
+        slot: program.list,
+        followed_back: program.tried,
+        read_there: program.fits,
+        addresses: program.addresses,
+        from: program.first,
+        to: program.last,
+        position_divided_by: program.unit,
+      },
+      data: fromPage('script', { position: position.place }),
+    }));
+};
+
 const verbs = {
   values(vm) {
     const { steps, with_formulas, runs, changes, roles } = vm.view.meta;
@@ -160,11 +197,14 @@ const verbs = {
       }
       return [...at].map(([text, steps]) => `${text}  @${Math.min(...steps)}${steps.length > 1 ? ` and ${steps.length - 1} more` : ''}`); // prettier-ignore
     };
-    const lines = made.map((m) => `@${m.step} ${m.address}  ${m.name || 'it'} = ${m.formula}  (${m.value})${m.from.length ? `  from ${m.from.map((n) => `@${made[n].step}`).join(', ')}` : ''}`); // prettier-ignore
+    // First what went into the value, then what only picked a cell or a function.
+    const told = [...made.filter((m) => m.how === 'value'), ...made.filter((m) => m.how === 'choice')];
+    const lines = told.map((m) => `@${m.step} ${m.address}  ${m.name || 'it'} = ${m.formula}  (${m.value})${m.from.length ? `  from ${m.from.map((n) => `@${made[n].step}`).join(', ')}` : ''}${m.how === 'choice' ? '  only picked something' : ''}`); // prettier-ignore
     const { shown, more } = pageOf(lines, { after, limit });
     return {
       step,
-      total: made.length,
+      total: made.filter((m) => m.how === 'value').length,
+      only_picked: made.filter((m) => m.how === 'choice').length,
       ...(isCut && { cut: 'too long to follow to the end; the readings are at least these' }),
       made_of: fromPage('script', {
         readings: texts('reading'),
@@ -254,6 +294,7 @@ const verbs = {
       }),
       dispatcher: place(dispatch),
       other_dispatchers: dispatch.others.slice(0, 5).map(place),
+      looks_like_a_dispatcher: likeOne(vm),
       threads: vm.threads,
       runs: runs.length,
       steps: steps.length,
@@ -303,13 +344,14 @@ const verbs = {
   listing(vm, { run, other, after, limit, named }) {
     const lines = listingOf(vm, run, other, named.names).map((r) => r.line);
     const { shown, more } = pageOf(lines, { after, limit });
-    return { total: lines.length, columns: 'address opcode operands effect times', data: fromPage('script', { lines: shown }), more }; // prettier-ignore
+    const columns = 'address opcode operands effect times';
+    return { ...unlessChecked(vm), total: lines.length, columns, data: fromPage('script', { lines: shown }), more };
   },
   code(vm, { run, other, after, limit = 400 }) {
     const { code } = vm.code(run, other);
     const lines = code.split('\n');
     const { shown, more } = pageOf(lines, { after, limit });
-    return { total: lines.length, code: fromPage('script', { text: shown.join('\n') }), more };
+    return { ...unlessChecked(vm), total: lines.length, code: fromPage('script', { text: shown.join('\n') }), more };
   },
   tests(vm, { tested }) {
     if (!tested) throw new Error('Give against: a trace of the same VM with other input, or a script that makes one');

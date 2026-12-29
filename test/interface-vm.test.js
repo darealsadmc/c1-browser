@@ -38,6 +38,11 @@ test('a step shows its instruction, what was held and what changed', { skip, tim
   await until('step 8', () => c1(rows('vm-state')), (r) => r.some((x) => /^registers\[2\] 7\b/.test(x))); // prettier-ignore
   assert.equal(await c1(`document.querySelector('.step').value`), '8');
 
+  // The pointer on a value shows how it was made: 7 is 4 + 3, and the 4 was made of constants as well.
+  await c1(`[...document.querySelectorAll('[data-slot]')].find((r) => /registers\\[2\\]/.test(r.innerText)).dispatchEvent(new PointerEvent('pointerover', { bubbles: true, clientX: 300, clientY: 300 }))`); // prettier-ignore
+  const made = await until('the card', () => c1(`document.getElementById('provenance').hidden ? '' : document.getElementById('provenance').innerText`), Boolean); // prettier-ignore
+  assert.match(made, /^registers\[2\][\s\S]*constant[\s\S]*@5[\s\S]*\+[\s\S]*7/);
+
   await c1(`[...document.querySelectorAll('[data-slot]')].find((r) => /registers\\[2\\]/.test(r.innerText)).click()`);
   const detail = await until('where it came from', () => c1(`document.getElementById('detail').innerText`), (s) => /Went into/.test(s)); // prettier-ignore
   assert.match(detail, /Value\s+7/);
@@ -70,6 +75,14 @@ test('a step shows its instruction, what was held and what changed', { skip, tim
   await c1(part('Program'));
   await until('the name in the program', () => c1(rows('vm-program')), (r) => /^6 2 add (r2, r1 )?r2 \+= r1/.test(r[2])); // prettier-ignore
 
+  // Ctrl+K finds it by that name.
+  await c1(`document.getElementById('anywhere').click()`);
+  await c1(`(() => { const i = document.querySelector('#palette input'); i.value = 'opcode add'; i.dispatchEvent(new Event('input')); })()`); // prettier-ignore
+  const found = await until('the opcode', () => c1(`document.querySelector('#palette [role="option"]')?.innerText`), Boolean); // prettier-ignore
+  assert.match(found, /^Opcode 2 add\s+.*\+/);
+  await c1(`document.querySelector('#palette [role="option"]').click()`);
+  await until('its handler', () => c1(`document.querySelector('.texts')?.innerText`), (s) => /Opcode 2\b/.test(s)); // prettier-ignore
+
   await c1(`document.querySelector('.sure').click()`);
   const reading = await until('the candidates', () => c1(`document.getElementById('view').innerText`), (s) => /Signs/.test(s)); // prettier-ignore
   assert.match(reading, /Not checked\s+Its result was not compared[^]+Compared[^]+Command\s+c1 vm/);
@@ -92,6 +105,9 @@ test('a line marks its instructions, and what was left out is a list', { skip, t
   await until('the program', () => c1(rows('vm-program')), (r) => r.length > 20); // prettier-ignore
   await c1(part('Program'));
   await until('the code', () => c1(rows('vm-code')), (r) => r.some((x) => /while/.test(x))); // prettier-ignore
+  const inColour = (as) => c1(`[...document.querySelectorAll('[data-grid="vm-code"] .is-${as}')].map((e) => e.innerText)`); // prettier-ignore
+  assert.ok((await inColour('keyword')).includes('while'));
+  assert.ok((await inColour('number')).length > 0);
 
   // `mem2.i += 1` was made of five instructions.
   const marked = () => c1(`[...document.querySelectorAll('[data-grid="vm-program"] [data-together]')].map((r) => Number(r.dataset.address))`); // prettier-ignore
