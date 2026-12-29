@@ -6,7 +6,7 @@ import { packCoverage, START } from './coverage.js';
 import { importRecording } from './import.js';
 import { NETWORK, networkRecorder } from './network.js';
 import { pageText } from './pagetext.js';
-import { judge, keepTape, readRun, replaySwitches, tapeOf, tell } from './replay.js';
+import { judge, keepTape, leftNote, readRun, replaySwitches, tapeOf, tell } from './replay.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const J = JSON.stringify;
@@ -156,7 +156,7 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
       const config = JSON.parse(store.instance(instance).config), { realms, threads } = readRun(record);
       const report = replay && judge(store, source, record);
       store.update('instances', instance, { config: J({ ...config, ...keepTape(store, realms, threads()), ...(report && { replay: report }) }) });
-      if (report?.able && !report.same) gap('replay-differs', tell(report).join(' '));
+      if (report?.able && leftNote(report)) gap('replay-differs', tell(report).join(' '));
     } catch (e) { gap('recording', e.message); }
   }
 }

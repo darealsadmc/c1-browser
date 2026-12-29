@@ -53,7 +53,10 @@ function runDiff([openedA, openedB], { visit, against_visit: againstVisit, only,
   const runA = isOne && visit === undefined ? runBefore(runsA, runB) : visitAt(openedA.name, runsA, visit);
   if (!runA) throw new Error('This recording has no visit before to the same address: name another recording');
   if (isOne && runA.n === runB.n) throw new Error('These are the same visit');
-  const result = compareRuns(itemsOf(openedA.session, runA), itemsOf(openedB.session, runB));
+  const result = compareRuns(
+    ...[itemsOf(openedA.session, runA), itemsOf(openedB.session, runB)],
+    ...[openedA.session, openedB.session],
+  );
   const pair = [openedA, openedB];
   const chosen = result.rows.filter((r) => !only || r.is === only);
   const rows = chosen.filter((r) => all || !r.restless);

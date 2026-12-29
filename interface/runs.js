@@ -52,7 +52,10 @@ export class Runs {
     const sessionB = isOther ? this.#other?.session : this.#session;
     const [runA, runB] = [runsOf(this.#session)[a - 1], sessionB && runsOf(sessionB)[b - 1]];
     if (!runA || !runB) throw new Error('This run is not there any more');
-    const { lanes, rows, first } = compareRuns(itemsOf(this.#session, runA), itemsOf(sessionB, runB));
+    const { lanes, rows, first } = compareRuns(
+      ...[itemsOf(this.#session, runA), itemsOf(sessionB, runB)],
+      ...[this.#session, sessionB],
+    );
     this.#rows = rows;
     const numberOf = (row) => (row ? rows.indexOf(row) : undefined);
     return {

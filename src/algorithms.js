@@ -89,7 +89,12 @@ function usesIn(blocks) {
     return g && isNum(g) && Number.isInteger(g[1]) ? u32(g[1]) : undefined;
   };
   const seen = new Map(); // "constant", "operator constant" or "operator" -> address
-  const note = (key, pc) => seen.has(key) || seen.set(key, pc);
+  const addresses = new Map(); // The same with all addresses
+  const note = (key, pc) => {
+    if (!seen.has(key)) seen.set(key, pc);
+    if (!addresses.has(key)) addresses.set(key, new Set());
+    addresses.get(key).add(pc);
+  };
   const look = (f, pc) => {
     for (const g of walk(f)) {
       const n = isNum(g) ? valueOf(g) : undefined;
@@ -116,7 +121,7 @@ function usesIn(blocks) {
     for (const s of b.body) [look(s.f, s.pc), look(s.to, s.pc)];
     ending(b.end, b.pc);
   }
-  return { seen, orders: ordersIn(blocks, valueOf), ...turnsIn(blocks, { seen, valueOf }) };
+  return { seen, addresses, orders: ordersIn(blocks, valueOf), ...turnsIn(blocks, { seen, valueOf }) };
 }
 
 // Turning a word to the left by n is `x << n | x >>> 32 - n`. Adds "turn n" to what was seen, and gives
@@ -292,19 +297,36 @@ function chosen(looked) {
   return { name: `${names.slice(0, -1).join(', ')} or ${names.at(-1)}`, sure: 'likely', missing, changed: [] };
 }
 
-// What a recorded run says about something that was found by its signs. `names`: what it can be, `sources`: the numbers
-// of the functions it can stand in.
-function settled(found, names, sources) {
+// What the recorded runs of some functions hold together, in the form of compareRun().
+function joined(places) {
+  const values = new Set();
+  const lines = new Map();
+  const withConstant = new Map();
+  for (const [n, { numbers, addresses }] of places.entries()) {
+    const run = numbers?.();
+    if (!run) continue;
+    for (const v of run.values) values.add(v);
+    for (const [pc, times] of run.lines) lines.set(`${n} ${pc}`, times);
+    for (const [key, pcs] of addresses) {
+      if (!withConstant.has(key)) withConstant.set(key, new Set());
+      for (const pc of pcs) withConstant.get(key).add(`${n} ${pc}`);
+    }
+  }
+  return { values, lines, withConstant };
+}
+// What a recorded run says about something that was found by its signs. `names`: what it can be, `places`: the
+// functions it can stand in.
+function settled(found, names, places) {
   if (found.sure === 'possible') return found;
-  const values = new Set(sources.flatMap((numbers) => [...(numbers?.() ?? [])]));
-  const looked = names.map((name) => ({ name, ...compareRun(name, values) }));
+  const run = joined(places);
+  const looked = names.map((name) => ({ name, ...compareRun(name, run) }));
   const whole = looked.find((x) => x.compared);
   if (whole) return { ...found, ...whole, sure: 'strong', missing: [] };
   const { notCompared } = looked.find((x) => x.name === found.name) ?? looked[0];
   return { ...found, sure: 'likely', notCompared };
 }
 
-// `functions`: [{ name, blocks, numbers: () => a set of what it calculated in the recorded run, if there is one }],
+// `functions`: [{ name, blocks, numbers: () => numbersOf() of its recorded run, if there is one }],
 // `initial`: what the program found.
 // [{ name, sure, found, missing: what was not seen, changed: [{ expected, is }], compared, notCompared, pc, in }]
 export function algorithmsIn(functions, initial) {
@@ -325,11 +347,11 @@ export function algorithmsIn(functions, initial) {
       const { name, sure, missing, changed, places } = found;
       const signs = { name, sure, found: here.map(hex), missing, changed, pc, in: use.inside };
       const names = family.members.map((m) => m.name).toSorted((a, b) => (b === name) - (a === name));
-      out.push(settled(signs, names, places.map((p) => p.numbers))); // prettier-ignore
+      out.push(settled(signs, names, places));
       for (const t of tables) if (name.startsWith(t.name.split(',')[0])) taken.add(t);
       break;
     }
-    const singles = singlesIn(use).map((a) => settled(a, [a.name], [use.numbers]));
+    const singles = singlesIn(use).map((a) => settled(a, [a.name], [use]));
     out.push(...bothOrders(singles).filter((a) => !out.some((o) => o.in === a.in && o.name === a.name)));
   }
   const label = (name) => (/ table|S-box/.test(name) ? name : `${name} table`);

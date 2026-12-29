@@ -4,7 +4,6 @@ import test from 'node:test';
 import { desk } from './desk.js';
 import { Site } from './shop.js';
 
-const TODO = 'Trace diff';
 const text = (value) => [{ value, kind: 'string' }];
 
 async function rowsOf(t, one, other) {
@@ -21,10 +20,13 @@ const widths = (values) => (site, at) => values.forEach((v) => site.read(at(1), 
 const drawn = (calls) => (site, at) =>
   calls.forEach(([word, wide]) => site.read(at(1), 'Canvas', 'measureText', wide, { args: text(word) }));
 const sent = (body) => (site, at) => site.request(at(1), 'https://a.example/in', { method: 'POST', body });
+const got = (answer) => (site, at) => site.request(at(1), 'https://a.example/in', { answer });
 
 test('two equal runs have no difference, and another value is one', async (t) => {
   assert.equal(await rowsOf(t, widths([1]), widths([1])), 0);
   assert.equal(await rowsOf(t, sent('a=1'), sent('a=1')), 0);
+  assert.equal(await rowsOf(t, widths([1, 2, 1]), widths([1, 2, 1])), 0);
+  assert.equal(await rowsOf(t, got('a=1'), got('a=1')), 0);
   assert.equal(await rowsOf(t, widths([1]), widths([2])), 1);
   assert.equal(await rowsOf(t, widths([1]), widths(['1'])), 1);
   assert.equal(await rowsOf(t, sent('a=1'), sent('a=10')), 1);
@@ -33,8 +35,11 @@ test('two equal runs have no difference, and another value is one', async (t) =>
 for (const [name, one, other] of [
   ['a body with other content and the same size', sent('a=1'), sent('a=2')],
   ['the argument of the second call from one line', drawn([['a', 5], ['b', 5]]), drawn([['a', 5], ['c', 5]])], // prettier-ignore
+  ['the end of a long value', widths([`${'x'.repeat(5000)}1`]), widths([`${'x'.repeat(5000)}2`])],
+  ['the end of a long argument', drawn([[`${'x'.repeat(5000)}1`, 5]]), drawn([[`${'x'.repeat(5000)}2`, 5]])],
+  ['an answer with other content and the same size', got('a=1'), got('a=2')],
   ['the order in which one line got its values', widths([1, 2, 1]), widths([1, 1, 2])],
 ])
-  test(`${name}: a difference`, { todo: TODO }, async (t) => {
+  test(`${name}: a difference`, async (t) => {
     assert.notEqual(await rowsOf(t, one, other), 0);
   });
