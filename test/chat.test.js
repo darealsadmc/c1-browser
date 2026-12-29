@@ -34,9 +34,10 @@ function desk(t) {
   const text = isWindows ? `@"${process.execPath}" "%~dp0fake.cjs" %*\r\n` : `#!/bin/sh\nexec "${process.execPath}" "${dir}/fake.cjs" "$@"\n`; // prettier-ignore
   fs.writeFileSync(program, text, { mode: 0o755 });
   const chats = [];
-  t.after(() => {
+  t.after(async () => {
     for (const chat of chats) chat.close();
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    // Windows gives the folder of a program free a moment after its end, and rmSync does not wait for that.
+    await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   });
   const talk = (more) => {
     chats.push(new Chat({ folder: dir, data: dir, tools: TOOLS, tell, program, ...more }));
