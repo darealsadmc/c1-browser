@@ -178,8 +178,8 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 
 ## Taint and provenance
 
-- [ ] Byte labels in V8 | M5 | 8 | C++, Torque | Labels follow values through XOR, concat and arithmetic
-- [ ] Rules for native calls | M5 | 6 | C++, Torque | WebCrypto, TextEncoder, typed arrays and canvas
+- [x] Byte labels in V8 | M5 | 8 | JavaScript | Labels follow values through XOR, joined texts, tables and arithmetic, character by character. Worked out from the trace of every bytecode instead of inside V8: 5.5 million steps in 11 seconds and 460 MB
+- [~] Rules for native calls | M5 | 6 | JavaScript | btoa, JSON, encodeURIComponent, join, slice and others are followed by character. Missing: WebCrypto, TextEncoder, typed arrays by byte, canvas
 - [ ] Cross-realm taint | M5 | 5 | C++ | Labels survive postMessage, structured clone and shared memory
 - [ ] Payload field origin | M5 | 3 | TypeScript | Click a field to see where it came from
 - [ ] Dependency sweep | M5 | 5 | C++, JavaScript | Changes each input in offline replay and maps which output fields move
@@ -443,3 +443,5 @@ Each is one line: `- [state] Topic | the contradiction | the outcome`. State: `x
 - [x] Frames that run the same script | Their timers read the same in the recorded order, so a replay mixed them up | The text of a turn also names the frame. The outermost page goes without, so older recordings fit as before
 - [x] A page that asks for nothing | It had no answers to hand back, so it counted as recorded by an older browser and could not be traced | Its tape is empty but there: what ran and in which order is still something to replay
 - [?] Recording can be measured | A page that times a reading in a loop sees 1.4 instead of 0.9 millionths of a second, in a worker 0.56 instead of 0.12, and a WASM call 0.09 instead of 0.01, in the developer build | Known and named in test/integrity.test.js; anything else that differs fails the test. The release build has to be measured, and "Cheaper recording of readings" and "Cheaper messages and WASM calls" stay open
+- [x] Labels in V8 or from the trace | Labels beside V8's values need a rule in C++ for each bytecode and a build for each mistake | The trace already holds every value and every bytecode, so labels are worked out from it afterwards. One trace answers every question about a script. docs/TAINT.md
+- [x] A payload split into its parts, or a guess | A wrong split would name the wrong reading | A split is only shown when the parts put together give exactly the text V8 had. Otherwise the whole text gets all sources. What the trace does not show is a source called unknown, never a constant
