@@ -316,3 +316,12 @@ script is shown as its program, without a word of doubt, and every answer of it 
 right one: "No program was found". The worker vm got that whole message, with the place `compare:3:33`, how often it ran, how many numbers it
 read, and the reason "the numbers it reads pick no instructions that differ". How the VM is built was not told. A later result is that of a VM
 whose error message was known, not of an untouched one.
+
+**Second blind VM, on a frozen state** (d23cb41, 2026-12-29, measured once): no program is found, as before on lead-try. Nothing is right and
+nothing is wrong. From now on it is the only blind VM: the formulas of the first one were seen while its analysis was repaired.
+
+| Program | Instructions found, right, wrong, unknown | Answers right, wrong, none | New inputs right, wrong, none | "checked" and wrong | Time, memory |
+|---|---|---|---|---|---|
+| checksum | 0, 0, 0, 79 | 0, 0, 5 | 0, 0, 15 | 0 | 1.6 s, 176 MB |
+| cipher | 0, 0, 0, 333 | 0, 0, 4 | 0, 0, 14 | 0 | 4.8 s, 212 MB |
+| answers | 0, 0, 0, 245 | 0, 0, 4 | 0, 0, 14 | 0 | 2.0 s, 196 MB |
