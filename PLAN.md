@@ -282,7 +282,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [ ] Agent panel | M4 | 4 | JavaScript, C++ | Talk to the connected agent beside the page. What it says points at events, requests and VM steps that open with a click. Runs on the person's own Claude Code
 - [ ] Names and notes shared by agents | M4 | 3 | JavaScript | Several agents work on one VM or module: who has which handler, what it does, checked by whom. Names appear in every view and carry over to the next version
 - [ ] Agents without page contents | M4 | 2 | JavaScript | One more level of rights: an agent sees structure, counts and digests, and every text, body and value is held back
-- [~] Secrets hidden in bodies and URLs | M2 | 3 | JavaScript | Cookies, login headers, passwords and card numbers are hidden from an agent, found by the names of their fields and then wherever the same value turns up. Not found: what a page encrypts, packs or names strangely
+- [~] Secrets hidden in bodies and URLs | M2 | 3 | JavaScript | Cookies, login headers, passwords and card numbers are hidden from an agent, found by the names of their fields and then wherever the same value turns up. Not found: what a page encrypts, packs or names strangely. Missing: calls, go_to_call and step show cookies and stored values in full, and a cookie or login header that turns up in an address or a body is not recognised there
 - [x] Sites an agent may read | M4 | 2 | JavaScript, C++ | Reading live shows every site that is open, also private ones; a list of sites to leave out, or to read only, set under Agents
 - [x] Closed tabs in the recording | M2 | 1 | C++ | A record when a page is closed, not only the end of its whole process
 
