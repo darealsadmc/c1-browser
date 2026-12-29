@@ -342,7 +342,7 @@ export class Shadow {
     this.#eyes = eyes;
     this.#literalsOf = literalReader(records);
     this.#long = longTexts(records);
-    const isByName = [...this.#codes.values()].some((c) => [...c.at.values()].some((i) => i.name === 'StaLookupSlot'));
+    const isByName = [...this.#codes.values()].some((c) => [...c.at.values()].some((i) => /^(StaLookup|LdaLookupContext)Slot/.test(i.name)));
     this.#byName = isByName ? new ByName(records, isSame) : null;
   }
   get codes() {

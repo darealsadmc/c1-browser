@@ -53,3 +53,31 @@ for (const [name, loop] of Object.entries(LOOPS)) {
     for (const n of [6, 1, 2, 9]) assert.equal(run(n), answer(n));
   });
 }
+
+// Handlers that write everything into an object, and only read the variables of their VM by name. Without a write by name
+// in the whole script these reads were numbers from nowhere.
+const READS = {
+  1: 'M.r[C[M.p + 1]] = C[M.p + 2]; M.p = M.p + WIDTH;',
+  2: 'M.r[C[M.p + 1]] = M.r[C[M.p + 1]] * WIDTH ^ M.r[C[M.p + 2]]; M.p = M.p + WIDTH;',
+  3: 'M.r[C[M.p + 1]] = M.r[C[M.p + 1]] - C[M.p + 2]; M.p = M.p + WIDTH;',
+  4: 'if (M.r[C[M.p + 1]]) M.p = C[M.p + 2]; else M.p = M.p + WIDTH;',
+  5: 'M.out = M.r[C[M.p + 1]] + C[M.p + 2]; M.p = END;',
+};
+const reading = (input) => `(function machine(C, r) {
+  const M = { p: 0, r: r, out: undefined }, WIDTH = 3, END = -1;
+  const H = [], T = ${JSON.stringify(READS)};
+  const make = function (o) { H[o] = eval('0,function () { ' + T[o] + ' }'); };
+  for (const o in T) make(o);
+  while (M.p > END) H[C[M.p]]();
+  return M.out;
+})([${PROGRAM}], [0, ${input}])`;
+
+test('variables that are only read by name are followed', { skip }, async () => {
+  const [records] = await traceOf(reading(6));
+  const { chosen } = await chooseVm(records, resultOf);
+  assert.ok(chosen);
+  const { opcodes, explained } = chosen.explained.score;
+  assert.equal(opcodes, 5);
+  assert.equal(explained, opcodes);
+  assert.equal(chosen.tried.verdict, 'same');
+});
