@@ -5,10 +5,12 @@
 import { digestIn, digests } from './digests.js';
 import { fieldsOf, headFieldsOf, spelled, uploadOf } from './sent.js';
 import { Beginnings, mayBeAddress, wasmFields } from './wasm-fields.js';
-import { fromBase64, plainBase64 } from './byte-text.js';
-import { leaves, readable, textOf } from './unwrap.js';
+import { packersOf } from './packers.js';
+import { leaves, stateOf, textOf } from './unwrap.js';
 
 export const PACKING = 'Packing';
+const RANDOM = 'Crypto.getRandomValues';
+const SHOWN_FIELDS = 40; // Of one request, with the calls that made them
 const BEGINNING = 'its beginning';
 const MOST_VALUES = 20000; // Of one page
 const LONGEST_DIGESTED = 1 << 20;
@@ -237,39 +239,45 @@ export class Flows {
     return [...hosts.values()].map(r => ({ host: r.host, names: [...r.names], requests: [...r.requests] })).sort((a, b) => b.names.length - a.names.length);
   }
 
-  // From the request back to the call that first put the payload together, as far as each step was given what the one before it made.
+  // From the request back to the calls that put its fields together, see packers.js. `steps` are those of the largest packed
+  // field and of the body as a whole, in the order in which they ran.
   async #packed(item) {
     const upload = await uploadOf(this.#session, item);
     if (!upload) return undefined;
-    const wanted = new Set([spelled(upload), plainBase64(spelled(upload))]);
-    for (const { text } of leaves(textOf(upload) ?? '')) {
-      if (text.length < 16) continue;
-      wanted.add(text).add(plainBase64(text));
-      const bytes = /^[\w+/-]+={0,2}$/.test(text) && fromBase64(text);
-      if (bytes) wanted.add(spelled(bytes));
-    }
     const { items, raws } = this.#session;
-    const steps = [];
-    const near = [];
-    const mine = new Set(item.stack.map(s => `${s.url} ${s.fn} ${s.range}`));
+    const isBefore = i => i.page === item.page && i.at <= item.at + (i.how === 'was answered' ? LATE : 0) && item.at - i.at < 60000;
     // By time, not by place in the list: the network's record of a request can arrive before the page's own records.
-    const calls = items.filter(i => i.group === PACKING && i.page === item.page && i.at <= item.at + (i.how === 'was answered' ? LATE : 0) && item.at - i.at < 60000).sort((a, b) => b.at - a.at || b.id - a.id);
-    for (const call of calls) {
-      if (steps.length === 12) break;
-      const raw = raws.get(call.id);
-      if (!raw) continue;
-      const made = [raw.value, ...(call.name === 'TextEncoder.encodeInto' ? [raw.args?.[1]] : [])].filter(v => v?.length >= 16).map(spelled);
-      if (made.some(m => wanted.has(m))) {
-        steps.push({ id: call.id, name: call.name, who: call.who, mark: raw.mark });
-        for (const given of raw.args ?? []) if (given?.length >= 16) wanted.add(spelled(given));
-      } else if (item.at - call.at < SOON && call.stack.some(s => mine.has(`${s.url} ${s.fn} ${s.range}`))) near.unshift({ id: call.id, name: call.name, who: call.who });
-    }
-    if (steps.length) return { sure: true, steps: steps.reverse().sort(byCall) };
-    const plain = readable(textOf(upload) ?? '');
-    if (plain && !plain.closed.length) return { sure: false, steps: [], plain };
-    if (near.length) return { sure: false, steps: near.slice(-6), ...(plain && { plain }) };
+    const before = items.filter(i => (i.group === PACKING || i.name === RANDOM) && raws.has(i.id) && isBefore(i)).sort((a, b) => b.at - a.at || b.id - a.id);
+    const calls = before.filter(i => i.group === PACKING).map(({ id, name, how }) => {
+      const { value, args = [] } = raws.get(id);
+      return { id, name, isLate: how === 'was answered', made: [value, ...(name === 'TextEncoder.encodeInto' ? [args[1]] : [])], given: args };
+    });
+    const chances = before.filter(i => i.name === RANDOM).map(({ id }) => ({ id, value: raws.get(id).value }));
+    const { fields, main, left } = packersOf(upload, calls, chances);
+    const known = stateOf(textOf(upload), upload);
+    // A field that no word explains is no riddle when every byte of it is known to have been made by calls seen here.
+    const isKnown = at => fields.some(f => f.sure && (f.at === at || (f.at === '' && f.isPacked)));
+    const why = known.why.filter(w => !isKnown(w.at));
+    const state = why.length ? 'unknown' : known.state === 'readable' ? 'readable' : 'packed';
+    const sorted = steps => {
+      const own = [...new Map(steps.map(s => [s.id, s])).values()];
+      return own.map(s => ({ id: s.id, name: s.name, who: items[s.id - 1].who, mark: raws.get(s.id).mark })).sort((a, b) => byCall(a, b) || items[a.id - 1].at - items[b.id - 1].at || a.id - b.id);
+    };
+    const plain = known.as === 'JSON' || known.as === 'form' ? { as: known.as, closed: known.closed } : undefined;
+    const hidden = left + Math.max(0, fields.length - SHOWN_FIELDS);
+    const said = {
+      state, ...(why.length && { why }), ...(known.packed.length && { opened: known.packed }), ...(hidden && { left: hidden }), ...(plain && { plain }),
+      ...(fields.length && { fields: fields.slice(0, SHOWN_FIELDS).map(f => ({ ...f, steps: sorted(f.steps).map(s => s.id) })) }),
+    };
+    const steps = sorted([...(main?.steps ?? []), ...(fields.find(f => f.at === '')?.steps ?? [])]);
+    if (steps.length) return { sure: main.sure && fields.every(f => f.sure || !f.isPacked) && !left, steps, ...said };
+    if (state === 'readable') return { sure: false, steps: [], ...said };
+    const mine = new Set(item.stack.map(s => `${s.url} ${s.fn} ${s.range}`));
+    const used = new Set(fields.flatMap(f => f.steps.map(s => s.id)));
+    const near = before.filter(i => i.group === PACKING && !used.has(i.id) && item.at - i.at < SOON && i.stack.some(s => mine.has(`${s.url} ${s.fn} ${s.range}`)));
+    if (near.length) return { sure: false, steps: near.slice(0, 6).reverse().map(({ id, name, who }) => ({ id, name, who })), isNear: true, ...said };
     // The site has its own code for this. What kept the computer busy just before is where to look first.
     const busy = items.filter(i => i.kind === 'run' && i.page === item.page && Math.abs(item.at - i.at) < SOON).sort((a, b) => b.ms - a.ms)[0];
-    return { sure: false, steps: [], ...(plain && { plain }), ...(busy && { busy: { id: busy.id, who: busy.who, ms: busy.ms } }) };
+    return { sure: false, steps: [], ...said, ...(busy && { busy: { id: busy.id, who: busy.who, ms: busy.ms } }) };
   }
 }

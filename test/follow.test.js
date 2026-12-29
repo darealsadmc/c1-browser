@@ -35,6 +35,9 @@ test('a recording file says which readings left, and where each of them went', a
     request.packed.steps.map((s) => s.what),
     ['JSON.stringify'],
   );
+  assert.equal(request.packed.state, 'packed');
+  assert.deepEqual(request.packed.opened, [{ field: 'd', layers: ['base64', 'JSON'] }]);
+  assert.deepEqual(request.packed.fields.map((f) => [f.field, f.sure, f.missing]), [['d', true, undefined]]); // prettier-ignore
   const canvas = request.holds.items.find((h) => h.how === 'as MD5').event;
   const reading = await call('follow', { recording, event: canvas });
   assert.match(reading.reading.who, /^draw https:\/\/cdn\.example/);

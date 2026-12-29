@@ -2,7 +2,8 @@
 // also inside each other.
 import { bytesIn, bytesOfNumbers, cutAtRuns, fromBase64 } from './byte-text.js';
 import { digitsOf, exactJson } from './exact-json.js';
-import { unpackLater } from './platform.js';
+import { Buffer, unpackLater } from './platform.js';
+import { measured, notProven } from './proven-text.js';
 import { addressed, SENT } from './repeated.js';
 
 const DEEP = 8;
@@ -140,30 +141,68 @@ function between(text, packed) {
   });
   return kinds.size ? { value: value.filter(Boolean), how: `${[...kinds].join(' and ')} inside` } : undefined;
 }
-// Long, in the letters of base64 or hex, and nothing we know how to open: encrypted, or packed by the page's own
-// code.
+// Long, in the letters of base64 or hex, and nothing we know how to open: encrypted, or packed by the page's own code.
 // A digest is not: nothing is in it.
 const DIGEST = /^(?:[\da-f]{32}|[\da-f]{40}|[\da-f]{64}|[\da-f]{128})$/i;
 const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i; // A number and nothing more, though its letters are those of base64
 const isMixed = (text) => /\d/.test(text) && /[a-z]/.test(text) && /[A-Z]/.test(text);
 const isTelling = (text) => text.length >= SEALED && !DIGEST.test(text.replace(/^0x/i, '')) && !UUID.test(text);
-function isSealed(text) {
-  if (!isTelling(text)) return false;
-  if (bytesIn(text)) return /\d/.test(text) && /[a-z]/i.test(text);
-  // An address or a sentence has long words too.
-  if (/\s|^[a-z][\w+.-]*:|^\//i.test(text)) return false;
-  return cutAtRuns(text).some(({ run }) => run && isTelling(run) && isMixed(run));
+// Null for a text that can be read or holds nothing, otherwise why not, as in src/proven-text.js.
+function whySealed(text) {
+  if (isTelling(text) && bytesIn(text) && /\d/.test(text) && /[a-z]/i.test(text)) return measured(text);
+  return notProven(text);
 }
 
+const UNPACKED = new Set(['JSON', 'form', 'percent']); // Ways of writing that hide nothing
 /** What the outermost layer of a text is: JSON, form, percent, base64... Nothing for a text that stands for itself. */
 export const layerOf = (text) => open(text)?.how;
 
 // Whether a body can be read as it is: `as` JSON or form, and `closed` are the fields whose values cannot.
 export function readable(text) {
-  const how = open(text)?.how;
-  if (how !== 'JSON' && how !== 'form') return undefined;
-  const closed = leaves(text).filter((l) => l.sealed);
-  return { as: how, closed: closed.map((l) => l.at) };
+  const { as, closed } = stateOf(text);
+  return as === 'JSON' || as === 'form' ? { as, closed } : undefined;
+}
+/**
+ * What is known of a body: { state, as, closed, why, packed }.
+ * - `state` is `readable` when every field was shown to be a text that a person can read, `packed` when some were
+ *   packed in ways that C1 opened, and `unknown` when one looks packed and nobody knows how.
+ * - `as` is how the whole is written, if that is known.
+ * - `why` has the numbers for each field that does not open: { at, ... } of notProven(). `closed` are their names,
+ *   without lists that can be just numbers.
+ * - `packed` are those that did: { at, how: [the layers in their order] }.
+ * `text` is null for bytes that are no text; `bytes` are those.
+ */
+export function stateOf(text, bytes) {
+  if (text === null || text === undefined) {
+    const letters = bytes ? Buffer.from(bytes).toString('latin1') : '';
+    return { state: 'unknown', closed: [''], why: [{ at: '', isBytes: true, ...measured(letters) }], packed: [] };
+  }
+  const as = open(text)?.how;
+  const all = leaves(text);
+  const why = all.filter((l) => l.why).map((l) => ({ at: l.at, ...l.why }));
+  const isPacked = (l) => l.opened && !UNPACKED.has(l.how);
+  // The layers of a field in their order: base64, gzip, JSON. Those further in stand behind it in the list.
+  const layers = (first, from) => {
+    const how = first.how.split(', ');
+    let at = `${first.at} (${first.how})`.trimStart();
+    for (const l of all.slice(from + 1)) {
+      if (l.at !== at || !l.opened) break;
+      how.push(...l.how.split(', '));
+      if (!UNPACKED.has(l.how) || l.how === 'percent') at = `${at} (${l.how})`;
+      else break;
+    }
+    return { at: first.at, how };
+  };
+  const packed = [];
+  let inside;
+  for (const [n, leaf] of all.entries()) {
+    if (inside !== undefined && leaf.at.startsWith(inside)) continue;
+    if (!isPacked(leaf)) continue;
+    packed.push(layers(leaf, n));
+    inside = `${leaf.at} (`.trimStart();
+  }
+  const state = why.length ? 'unknown' : packed.length ? 'packed' : 'readable';
+  return { state, as, closed: all.filter((l) => l.sealed).map((l) => l.at), why, packed };
 }
 
 // Every value in there with the way to it, such as `data (base64).screen.width`. A wrapped value is listed closed and
@@ -180,7 +219,8 @@ export function leaves(value, packed, most = MOST) {
       const bytes = opened < DEEP && bytesOfNumbers(v);
       const inside = bytes && within(`numbers ${bytes}`, { how: 'bytes', bytes }, packed);
       if (inside) walk(inside.value, `${at} (${inside.how})`.trim(), opened + 1, nested + 1);
-      else if (bytes?.length >= SEALED) out.push({ at, text: String(bytes), numbers: true });
+      else if (bytes?.length >= SEALED)
+        out.push({ at, text: String(bytes), numbers: true, why: notProven(String(bytes)) });
       for (const [own, inner] of Object.entries(v))
         walk(inner, at ? `${at}.${own}` : own, opened, nested + 1, v[SENT]?.get(own));
       return;
@@ -188,7 +228,8 @@ export function leaves(value, packed, most = MOST) {
     const text = digits ?? String(v);
     const inside = typeof v === 'string' && opened < DEEP && v.length > 3 && open(v, packed);
     const said = { at, ...(name !== undefined && { name }), text };
-    out.push({ ...said, ...(inside ? { opened: true } : typeof v === 'string' && isSealed(v) && { sealed: true }) });
+    const why = !inside && typeof v === 'string' && whySealed(v);
+    out.push({ ...said, ...(inside ? { opened: true, how: inside.how } : why && { sealed: true, why }) });
     if (inside) {
       const isPlain = inside.how === 'JSON' || inside.how === 'form';
       walk(inside.value, isPlain ? at : `${at} (${inside.how})`.trim(), opened + 1, nested + 1);

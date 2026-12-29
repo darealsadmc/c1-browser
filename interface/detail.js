@@ -116,7 +116,8 @@ function flows({ into, holds, packed }, { item, choose }) {
   if (packed) {
     // Without proof that their output is what was sent, they are only the calls just before it in the same functions.
     const { plain, steps: found } = packed;
-    const title = packed.sure ? 'Encoded by' : plain && !plain.closed.length ? `Not encoded: ${FORM[plain.as]}` : found.length ? 'Encoder candidates' : 'Encoder unknown (no built-in used)';
+    const isPart = found.length > 0 && !packed.isNear;
+    const title = packed.sure ? 'Encoded by' : packed.state === 'readable' ? `Not encoded: ${FORM[plain?.as] ?? 'text'}` : isPart ? 'Encoded in part by' : found.length ? 'Encoder candidates' : 'Encoder unknown (no built-in used)';
     const steps = found.map(s => link(s.id, s.name, place(s.who)));
     const closed = plain?.closed.slice(0, FIELDS).join(', ');
     if (closed) out.push(...section(`${FORM[plain.as]} with opaque values (${count(plain.closed.length)})`, el('p', { class: 'mono' }, closed)));

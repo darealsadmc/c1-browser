@@ -17,6 +17,7 @@ algorithm
 algorithms
 algorithms_left_out
 alike
+all_bits
 allowed
 anonymous
 answer
@@ -36,6 +37,7 @@ b
 because
 before
 behind_this
+bits
 blob
 block
 body
@@ -46,6 +48,7 @@ browser_uses
 browsers
 built_in
 bytecode
+bytes
 c1
 c1/picture
 calculations
@@ -98,6 +101,7 @@ decoded
 depth
 dialog
 differences
+different
 different_values
 differs
 differs_for
@@ -129,6 +133,7 @@ fetch
 field
 fields
 fields_changed
+fields_left_out
 fields_there
 file
 files
@@ -150,6 +155,7 @@ function_at
 functions
 gaps
 gave
+given_to
 gives
 global
 global_changes
@@ -203,6 +209,8 @@ last_event
 last_ms
 last_seen
 later
+layers
+least
 left
 left_out
 left_out_are
@@ -269,6 +277,7 @@ not_the_page
 notes
 now
 number
+numbers
 of
 offset
 only_here
@@ -317,6 +326,7 @@ ran
 ran_length
 ran_longest_before
 ran_ms
+random_from
 raw
 reached
 read_at
@@ -429,6 +439,7 @@ totals
 trace_bytes
 trap
 tried
+unexplained
 unknown
 unknown_page
 unknown_sources

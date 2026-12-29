@@ -60,7 +60,9 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 - A recording without CPU samples says `CPU not sampled` and is sorted by API calls. It never shows a column of zeros.
 - Code has one name in every view (`codeName` in `src/names.js`): file, line and column; `(inline):1:8336` for a script inside a page;
   `VM3` with its maker, `eval by make pack.js:1:1`, for one made at run time.
-- A body that parses as JSON or as form fields is `Not encoded`. Values in it that nothing here can open are listed as opaque.
+- A body is `Not encoded` only when every field was shown to be words, names or numbers (`src/proven-text.js`: pairs of letters as in ten
+  languages and in code, common Chinese and Japanese signs). A stretch of 24 letters that nothing explains, or 32 numbers in a row, makes the
+  field unknown, with what was measured. Letters `a` to `z` alone and the four letters of DNA are not noticed.
 - Below 900 px the host stands before the path in one column. Below 800 px the copies of a table are in its `Columns` menu.
 - A request (`interface/request-view.js`) shows what was sent beside what came back, below the list or beside it, one button to change.
   Values, Caller, Time and General are the third group and open beside the two. Below 760 px of room the halves stand above each other.
@@ -154,9 +156,11 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   up everywhere, such as `8` or `true`, only count when the field has the name of what was read. The page's own address never counts.
   Arguments, results and memory of WASM calls are searched too (`src/wasm-fields.js`). The recorder keeps 256 bytes of memory at a guessed
   place, so a longer value is matched by "its beginning", which is never more than probable.
-- **Encoded by.** From the request back to the call that first put the payload together: `JSON.stringify`, `TextEncoder`, `encrypt`,
-  `btoa`, `CompressionStream`. Each step must have been given what the one before it made. Otherwise the page calls them candidates, or
-  says that the encoder is unknown. A site that packs with code of its own is only found by what ran longest just before.
+- **Encoded by** (`src/packers.js`). From each field of the request back to the calls that put it together: `JSON.stringify`, `TextEncoder`,
+  `encrypt`, `btoa`, `CompressionStream`. What a call made must be the field, or stand in it, or in what a later step was given. It is sure
+  only when every byte is covered. Stretches nobody was seen making are listed with their place, such as a start value of 12 bytes in front
+  of encrypted ones, or with the call of `getRandomValues` that gave them. Otherwise the page calls them candidates, or says that the
+  encoder is unknown. A site that packs with code of its own is only found by what ran longest just before.
 - **Diff to previous visit** (`src/visits.js`). New, changed and missing scripts, hosts, readings and cookies of the same page.
   This needs a memory, so it stays after the browser closes: names and script digests of at most 200 pages, never values. "Clear visit
   history" removes it.

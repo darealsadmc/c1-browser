@@ -10,8 +10,12 @@ const KINDS = new Set(['take', 'send', 'store', 'message', 'wasm']);
 const SAME_VALUE =
   'This compares values, it does not follow them through the code. sure: true means the value is too long to be the same by accident; false means it may be. Neither proves the way it took.';
 const PACKED = {
-  sure: 'What the last step made is in the request, and each step was given what the one before it made.',
-  open: 'Not packed: the body can be read as it is, and no field in it looks like packed bytes.',
+  sure: 'Every byte of the packed fields came out of these steps, and what each was given is known.',
+  open: 'Not packed: every field was shown to be words, names or numbers that can be read.',
+  partly: 'These made a part of it. missing says which parts nobody was seen making.',
+  opened:
+    'Packed in ways that are known: opened names the layers of each field. No call of the browser was seen making it.',
+  closed: 'Not known, looks packed: closed has the numbers.',
   probably: 'These ran just before in one of the same functions, but what they made is not what was sent.',
   unknown: 'The site used code of its own, not what the browser offers for this.',
 };
@@ -57,18 +61,48 @@ export const limited = (list, limit, total = list.length) => ({
   ...(total > limit && { left_out: total - Math.min(limit, list.length) }),
 });
 
-function packedBy(opened, { sure, steps, busy, plain }) {
+// Why a field does not count as readable: what was measured, and the limits it is compared with.
+const MOST_CLOSED = 40;
+const measuredField = ({ at, isBytes, ...numbers }) => ({
+  field: at || 'body',
+  ...(isBytes && { bytes: true }),
+  ...numbers,
+});
+
+function packedBy(opened, { sure, steps, busy, state, why = [], opened: layers, fields = [], isNear, left }) {
   const eventAt = (id) => opened.eventOf(opened.session.items[id - 1]);
   const step = ({ id, name, who }) => {
     const event = eventAt(id);
     return both({ event, what: name, who: place(who) }, { event, api: name, who: by(who) });
   };
-  const how = sure ? 'sure' : plain && !plain.closed.length ? 'open' : steps.length ? 'probably' : 'unknown';
+  const made = steps.length && !isNear ? 'partly' : undefined;
+  const how = sure ? 'sure' : state === 'readable' ? 'open' : (made ?? (isNear ? 'probably' : undefined));
+  const last = state === 'packed' ? 'opened' : why.length ? 'closed' : 'unknown';
   return {
     sure,
-    note: PACKED[how],
+    state,
+    note: PACKED[how ?? last],
     steps: steps.map(step),
+    ...(layers && { opened: layers.map(({ at, how: layer }) => ({ field: at || 'body', layers: layer })) }),
+    ...(why.length && { closed: limited(why.map(measuredField), MOST_CLOSED) }),
+    ...(fields.length && { fields: fields.map((f) => fieldBy(f, eventAt)) }),
+    ...(left && { fields_left_out: left }),
     ...(busy && { ran_longest_before: { event: eventAt(busy.id), who: by(busy.who), ms: Math.round(busy.ms) } }),
+  };
+}
+
+// The calls that made one field, and the stretches of it, or of what a call was given, that none of them made.
+function fieldBy({ at, size, sure, steps, missing, isCut }, eventAt) {
+  const gap = ({ from, to, of, given_to: call, made_by: chance, why }) => ({
+    ...{ from, to, of },
+    ...(call && { given_to: eventAt(call) }),
+    ...(chance && { random_from: eventAt(chance) }),
+    ...(why && { measured: why }),
+  });
+  return {
+    ...{ field: at || 'body', size, sure, events: steps.map(eventAt) },
+    ...(missing.length && { missing: missing.slice(0, SHOWN).map(gap) }),
+    ...(isCut && { cut: `Only the last ${steps.length} steps are here` }),
   };
 }
 
