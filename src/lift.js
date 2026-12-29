@@ -680,6 +680,7 @@ function cut(records, dispatch, about, most) {
       f: intern(called(node, (a) => formula(a, next), false)),
       v: node.v,
       callee: node.callee?.v,
+      given: (node.args ?? []).flatMap((a) => (a.v instanceof Ref ? [a.v.id] : [])),
     }));
     const to = next ? intern(formula(goalOf(next), null)) : null;
     if (ends?.returned) ends = { returns: intern(formula(ends.returned, null)) };

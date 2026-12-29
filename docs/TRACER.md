@@ -150,6 +150,12 @@ there the loop runs handlers from a stored list, and the register holds somethin
 numbers and none contradicts. The tool does not tell the two kinds apart. It stays quiet on all decoys and look-alikes of `bench/`. Missed: handlers in a
 `switch`, fewer than 30 calls or 5 functions, and a program whose instructions all have one length and that only goes back to its beginning.
 
+What "gives the recorded result" means (`src/recorded-result.js`): the same kind, all recorded entries and names, and the length. Everything
+that the recording does not hold makes the verdict `stopped`, which says neither right nor wrong: what a function in the result does, objects
+of the browser, a name more than recorded, how many bytes there are when the script did not read it, and a list or an object that a function
+such as `splice`, `sort` or `Object.assign` changed. An object that a function was only asked about, as by `join` or `JSON.stringify`, counts as
+unchanged; the names of these functions are a list in that file.
+
 ## 3. Guest steps
 
 One dispatch to the next is one step: program counter, opcode, operand bytes, reads, writes and calls. A write into the bytecode
