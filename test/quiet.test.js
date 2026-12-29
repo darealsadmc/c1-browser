@@ -152,3 +152,18 @@ setTimeout(function(){fetch('/end')},2500)`],
   assert.deepEqual(frames.filter(f => f[1] === 1).map(f => [f[0], f[2].toString()]), [['sent', 'hello'], ['received', 'HELLO']]);
   assert.deepEqual(frames.filter(f => f[1] === 2).map(f => [f[0], f[2].length]), [['sent', 300], ['received', 300]]);
 });
+
+// Found by the verifier: the file has these cookies, but without a debugging interface they name no request and are
+// dropped. A login or a protection mostly sets its cookie with the page itself.
+const COOKIES = { skip, timeout: 60000, todo: 'Cookie stored or refused' };
+test('a cookie that comes with a page or a frame is told', COOKIES, async (t) => {
+  const { store, home } = await setup(t, {
+    '/': ['text/html', '<!doctype html><iframe src="/inner"></iframe><img src="/pic">', { 'set-cookie': 'page=1' }],
+    '/inner': ['text/html', 'inner', { 'set-cookie': 'frame=1' }],
+    '/pic': ['image/gif', '', { 'set-cookie': 'picture=1' }],
+  });
+  const id = await captureQuiet(store, `${home}/`, { label: 'cookies', args: AWAY });
+  const events = store.all('SELECT data FROM events WHERE instance=?', id).map((e) => JSON.parse(e.data));
+  const told = events.filter((e) => e.kind === 'store' && e.by === 'server').map((e) => e.name);
+  assert.deepEqual(told.sort(), ['frame', 'page', 'picture']);
+});
