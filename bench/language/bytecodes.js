@@ -77,8 +77,16 @@ const ways = [
   ['JumpIfToBooleanTrueConstant', inFunction(`let n = 1; return [x || ${farValue}, n];`), [5], [6], [0], [7]],
   ['JumpIfForInDoneConstant', inFunction(`let n = 1; for (const k in x) { ${far('x[k]')} } return n;`), ...ENTRY],
   ['JumpConstant', inFunction(`let n = 1; if (x) { ${far('2')} } else { ${far('3')} } return n;`), [1], [2], [0], [3]],
-  ['JumpLoop', inFunction('let n = 1; for (let i = 0; i < x; i++) n = n * 3 + i; return n;'), [4], [5], [2], [6]],
-  ['SwitchOnSmiNoFeedback', inFunction('switch (x) { case 1: return y; case 2: return z; case 3: return y + z; case 4: return 4; case 5: return 5; case 6: return 6; case 7: return 7; } return 0;'), [1, 'a', 'b'], [2, 'c', 'd'], [3, 'e', 'f'], [9, 'g', 'h']], // prettier-ignore
+  [
+    'JumpLoop',
+    inFunction('let n = 1; for (let i = 0; i < x; i++) n = n * y + i; return n;'),
+    [4, 3],
+    [5, 7],
+    [4, 9],
+    [5, 2],
+    [6, 2],
+  ],
+  ['SwitchOnSmiNoFeedback', inFunction('switch (x) { case 1: return y; case 2: return z; case 3: return y + z; case 4: return 4; case 5: return 5; case 6: return 6; case 7: return 7; } return 0;'), [1, 'a', 'b'], [2, 'c', 'd'], [1, 'e', 'f'], [2, 'g', 'h'], [3, 'e', 'f'], [9, 'g', 'h']], // prettier-ignore
 ];
 
 const things = [
