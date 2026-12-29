@@ -7,9 +7,12 @@ const RULE = 'Up to 60 letters, digits, spaces and . _ $ -, beginning with a let
 const day = (created) => created.slice(0, 16).replace('T', ' ');
 const said = (e) => `${e.by}${e.person ? ' (a person)' : ''}`;
 
-function known(names, entry) {
+function known(names, entry, fault) {
+  const check = async (agrees) => {
+    fault.textContent = (await names.check(entry.id, agrees)) ? '' : names.error;
+  };
   const press = (text, agrees, title) =>
-    el('button', { type: 'button', class: 'plain', title, onclick: () => names.check(entry.id, agrees) }, text);
+    el('button', { type: 'button', class: 'plain', title, onclick: () => check(agrees) }, text);
   return [
     el(
       'p',
@@ -61,7 +64,7 @@ export function nameForm(names, thing, saved = () => {}) {
   return el(
     'div',
     { 'data-key': key, 'data-own': true },
-    ...(entry ? known(names, entry) : []),
+    ...(entry ? known(names, entry, fault) : []),
     el('form', { class: 'name-form', onsubmit }, name, note, save, fault),
   );
 }

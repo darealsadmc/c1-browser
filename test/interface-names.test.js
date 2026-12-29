@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import test from 'node:test';
 import { serveInterface } from '../scripts/interface.js';
 import { skip, start, until } from './c1-page.js';
+import { serveChanged } from './changed-server.js';
 import { Site } from './shop.js';
 import { folderOf } from './vm-loop.js';
 
@@ -61,4 +62,48 @@ test('a name given in the code stands wherever the same thing does', { skip, tim
   c1 = await browser.open(`${server.url}#Code`);
   await until('both in a new page', code, (text) => /sendEvent\(address\)/.test(text));
   assert.equal(await c1(`document.querySelector('.given').title`), '_0x3c');
+});
+
+test('what a browser does not keep stays where it was typed, with the reason', { skip, timeout: 60000 }, async (t) => {
+  const site = new Site();
+  site.request(site.script(`${HOME}a.js`, CODE)(1), `${HOME}event`, { answer: 'x' });
+  const file = `${folderOf(t)}/a.c1rec`;
+  fs.writeFileSync(file, site.end());
+  let isOld = true;
+  const url = await serveChanged(t, file, (name) => (name.startsWith('names') && (isOld || name !== 'names/new') ? null : undefined)); // prettier-ignore
+  const browser = await start(t, { args: ['--window-size=1400,900'] });
+  const c1 = await browser.open(`${url}#Code`);
+  const menu = () => c1(`document.getElementById('menu').hidden ? null : { said: document.querySelector('#menu .bad').innerText, typed: [...document.querySelectorAll('#menu .name, #menu textarea')].map((i) => i.value), color: document.querySelector('#menu [data-mark][aria-pressed=true]')?.dataset.mark }`); // prettier-ignore
+  const said = (words) => until(words, menu, (m) => m?.said.includes(words));
+  const open = (selector) => c1(`document.querySelector('${selector}').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 200 }))`); // prettier-ignore
+
+  // The first word of the code that has a name.
+  await until('the code', () => c1(`(() => {
+    const walk = document.createTreeWalker(document.querySelector('#view .lines') ?? document.body, NodeFilter.SHOW_TEXT);
+    for (let n; (n = walk.nextNode()); ) if (n.data.includes('_0x3c')) {
+      const range = document.createRange();
+      range.setStart(n, n.data.indexOf('_0x3c')); range.setEnd(n, n.data.indexOf('_0x3c') + 1);
+      const { left, top, width, height } = range.getBoundingClientRect();
+      n.parentElement.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: left + width / 3, clientY: top + height / 2 }));
+      return true;
+    }
+  })()`), Boolean); // prettier-ignore
+  await until('the form', menu, Boolean);
+  await c1(`(() => { document.querySelector('#menu .name').value = 'sendEvent'; document.querySelector('#menu textarea').value = 'posts it'; document.querySelector('.name-form').requestSubmit(); })()`); // prettier-ignore
+  await said('this build of the browser has no place for names and marks');
+  // Longer than the page waits before it reads the names again and draws.
+  await new Promise((r) => setTimeout(r, 4000));
+  assert.deepEqual((await menu()).typed, ['sendEvent', 'posts it']);
+  isOld = false;
+  await c1(`document.querySelector('.name-form').requestSubmit()`);
+  assert.deepEqual((await said('the browser did not answer')).typed, ['sendEvent', 'posts it']);
+
+  await c1(`[...document.querySelectorAll('#tabs button')].find((b) => b.textContent.startsWith('Network')).click()`);
+  await until('the row', () => c1(`!!document.querySelector('#view .row[data-id]')`), Boolean);
+  await open('#view .row[data-id]');
+  await until('the form of a mark', menu, (m) => m?.typed.length === 1);
+  await c1(`document.querySelector('.mark-form .name').value = 'the odd one'`);
+  await c1(`document.querySelector('#menu [data-mark=red]').click()`);
+  const marked = await said('the browser did not answer');
+  assert.deepEqual([marked.typed, marked.color], [['the odd one'], 'red']);
 });

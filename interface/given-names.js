@@ -72,7 +72,7 @@ export class Names {
     this.#later(0);
   }
 
-  // All give false when the browser did not take it, for example because it is older than this page.
+  // All give false when the browser did not take it; `error` says why.
   name(thing, name, note = '') {
     return this.#add({ do: 'name', ...thing, name, ...(note && { note }), refs: [] });
   }
@@ -89,13 +89,21 @@ export class Names {
     this.#last = Math.max(Date.now(), this.#last + 1);
     return new Date(this.#last).toISOString();
   }
+  // A browser that is older than this page does not know the question either.
+  async #whyNot({ message }) {
+    const isKnown = await this.#ask('names/new', 'text').then(
+      () => true,
+      () => false,
+    );
+    return isKnown ? message : 'this build of the browser has no place for names and marks';
+  }
   async #add(entry) {
     const line = { id: crypto.randomUUID(), ...entry, by: BY, created: this.#now() };
     try {
       await this.#ask(`names/${encodeURIComponent(JSON.stringify(line))}`);
       this.error = '';
-    } catch {
-      this.error = 'The browser did not keep it';
+    } catch (e) {
+      this.error = `Not kept: ${await this.#whyNot(e)}`;
       this.#later(0);
       return false;
     }
