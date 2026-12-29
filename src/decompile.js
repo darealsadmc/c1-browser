@@ -220,7 +220,7 @@ function choice(test, yes, no) {
 
 const AS = {
   u32: (f) => ['>>>', f, num(0)], i32: (f) => ['|', f, num(0)], u8: (f) => ['&', f, num(255)], u16: (f) => ['&', f, num(65535)],
-  i8: (f) => ['>>', ['<<', f, num(24)], num(24)], i16: (f) => ['>>', ['<<', f, num(16)], num(16)], f64: (f) => f,
+  i8: (f) => ['>>', ['<<', f, num(24)], num(24)], i16: (f) => ['>>', ['<<', f, num(16)], num(16)], f64: (f) => ['number', f],
 }; // prettier-ignore
 const written = (f) => change(f, (g) => (AS[g[0]] ? AS[g[0]](g[1]) : g));
 

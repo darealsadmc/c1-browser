@@ -785,10 +785,9 @@ export class Shadow {
     const { v: target } = object;
     const kind = target instanceof Ref && target.what === 'typed' ? target.about : '';
     let kept = node;
-    if (kind in CALC && typeof node.v === 'number') {
+    if (kind in CALC && primitive(node.v) && !/^(bigint|symbol)$/.test(typeof node.v)) {
       const v = CALC[kind](node.v);
-      if (!Object.is(v, node.v) || !['const', 'cell'].includes(node.op))
-        kept = Object.is(v, node.v) && fits(node, kind) ? node : { op: kind, args: [node], v };
+      if (!Object.is(v, node.v) || !fits(node, kind)) kept = { op: kind, args: [node], v };
     }
     const cell = this.#place(object, key);
     if (cell) this.#cells.set(cell, { node: kept, epoch: this.#epoch });
@@ -1306,9 +1305,30 @@ export function plus(node, n) {
   const sum = more + n;
   return sum ? { op: '+', args: [base, constant(sum)], v: base.v + sum } : base;
 }
-// Whether a calculation already gives such a number, so that storing it changes nothing whatever its inputs are.
+// Whether everything that such a node can give goes into a typed array as it is, so that no conversion has to be said.
+// That it was so when it was recorded proves nothing: an input was 30 and is 777 the next time.
 function fits(node, kind) {
-  if (kind === 'f64') return true;
-  if (kind === 'u32') return node.op === '>>>';
-  return kind === 'i32' && ['|', '&', '^', '<<', '>>', 'not', 'imul', 'i32'].includes(node.op);
+  if (node.op === 'const') return true;
+  if (kind === 'f64') return isNumeric(node);
+  const [from, to] = RANGES[kind] ?? [];
+  const [least, most] = rangeOf(node);
+  return from <= least && most <= to;
+}
+const RANGES = {
+  ...{ i8: [-128, 127], u8: [0, 255], clamped: [0, 255], i16: [-32768, 32767], u16: [0, 65535] },
+  ...{ i32: [-(2 ** 31), 2 ** 31 - 1], u32: [0, 2 ** 32 - 1], f32: [-(2 ** 24), 2 ** 24] }, // f32: whole numbers
+};
+const BITS = new Set(['|', '^', '<<', '>>', 'not', 'imul']);
+// The least and the greatest of the whole numbers that it gives, or nothing if it can give others.
+function rangeOf({ op, args }) {
+  if (op === 'f32') return [];
+  if (op in RANGES) return RANGES[op];
+  if (op === '&') {
+    const limit = args.find((a) => a.op === 'const' && a.v >= 0 && a.v < 2 ** 31);
+    return limit ? [0, Math.trunc(limit.v)] : RANGES.i32;
+  }
+  if (BITS.has(op)) return RANGES.i32;
+  if (op === '>>>') return RANGES.u32;
+  const from = op === 'cell' && args[0].v instanceof Ref && args[0].v.what === 'typed' ? args[0].v.about : 'f32';
+  return from === 'f32' ? [] : (RANGES[from] ?? []);
 }

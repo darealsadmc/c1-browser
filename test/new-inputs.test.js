@@ -40,7 +40,6 @@ const CASES = {
     handler: 'bytes[1] = x[1]',
     program: `${BEGIN} 10 11 2 5`,
     inputs: [[5, 30], [9, 777], [1, -3]],
-    todo: true,
   },
   'an operand of the program is written': {
     handler: 'c[9] = x[1]',

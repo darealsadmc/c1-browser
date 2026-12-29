@@ -283,6 +283,10 @@ export function text(f, names = {}, outer = 0) {
       return wrap(`+${t(f[1], 15)}`, 14);
     case 'typeof':
       return wrap(`typeof ${t(f[1], 15)}`, 14);
+    case 'f32':
+      return `Math.fround(${t(f[1])})`;
+    case 'clamped':
+      return `Uint8ClampedArray.of(${t(f[1])})[0]`;
     case 'imul':
       return `Math.imul(${t(f[1])}, ${t(f[2])})`;
     case 'pick': {
