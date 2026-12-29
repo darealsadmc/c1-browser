@@ -130,3 +130,44 @@ test('a click on a host leaves that host alone, and a row holds any text', { ski
   assert.deepEqual([await wrong(), await field()], ['false', 'sent:$.event.type=move']);
   await listed(1);
 });
+
+test('a button for each kind of request, JS and WASM apart', { skip, timeout: 60000 }, async (t) => {
+  const site = new Site();
+  site.request(null, HOME, { answer: '<title>x</title>', got: 'content-type: text/html\n' });
+  const at = site.script(`${HOME}a.js`, 'function a(){}');
+  const kinds = {
+    'b.js': 'text/javascript',
+    'vm.wasm': 'application/wasm',
+    'c.json': 'application/json',
+    'd.woff2': 'font/woff2',
+  };
+  for (const [name, type] of Object.entries(kinds))
+    site.request(at(1), `${HOME}${name}`, { answer: 'x', got: `content-type: ${type}\n` });
+  const file = `${folderOf(t)}/kinds.c1rec`;
+  fs.writeFileSync(file, site.end());
+  const server = await serveInterface(file);
+  t.after(server.close);
+  const browser = await start(t, { args: ['--window-size=1400,900'] });
+  const c1 = await browser.open(`${server.url}#Network`);
+  const all = await until('the requests', () => c1(rowsOf), (r) => r.length >= 5); // prettier-ignore
+  const press = (title) =>
+    c1(`[...document.querySelectorAll('#view .chips button')]
+      .find((b) => b.innerText.startsWith(${JSON.stringify(title)})).click()`); // prettier-ignore
+  const only = (title, name) =>
+    until(
+      title,
+      () => c1(rowsOf),
+      (r) => r.length > 0 && r.length < all.length && r.every((row) => row.includes(name)),
+    );
+  await press('WASM');
+  assert.equal((await only('WASM', 'vm.wasm')).length, 1);
+  await press('JS ');
+  await until('JS', () => c1(rowsOf), (r) => r.some((row) => row.includes('b.js')) && r.every((row) => row.includes('.js'))); // prettier-ignore
+  await press('Font');
+  assert.equal((await only('Font', 'd.woff2')).length, 1);
+  await press('All');
+  await until('all again', () => c1(rowsOf), (r) => r.length === all.length); // prettier-ignore
+  const titles = await c1(`[...document.querySelectorAll('#view .chips button')]
+    .map((b) => b.innerText.replace(/\\s*\\d+$/, ''))`);
+  assert.ok(!titles.some((title) => /Image|CSS|JS\/WASM/.test(title)), titles.join());
+});
