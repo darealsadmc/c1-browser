@@ -59,9 +59,9 @@ export function startVerbs(store, { str, int, open }) {
     show_request: {
       about: 'Show the person a panel of one request: its fields, the reading each came from, and who packed it. follow gives you the same as text.', args: ['recording', 'event'], need: ['event'], panel: true,
       props: { recording: str('live (the default), a saved session, or a recording'), event: int('Event number of the request') },
-      run({ recording = 'live', event }) {
-        const told = followEvent(open(recording), { event, limit: 40 });
-        if (!told.followed?.method && !told.holds) throw new Error(`Event ${event} is not a request; events with kind send lists them`);
+      async run({ recording = 'live', event }) {
+        const told = await followEvent(open(recording), { event, limit: 40 });
+        if (!told.followed) throw new Error(`Event ${event} is not a request; events with kind send lists them`);
         return { panel: { view: 'request', recording, ...told }, told: { ...told, note: 'The person sees this as a panel' } };
       },
     },

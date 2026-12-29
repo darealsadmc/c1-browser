@@ -16,11 +16,12 @@ const NAMES = {
   removed: 'pieces nothing uses any more',
 };
 
-export function deobfuscateVerbs(store, { str, int, hidden, alone }) {
+export function deobfuscateVerbs(store, { str, int, hidden, alone, resolve = (name) => ({ store, name }) }) {
   let last = null;
   const open = async (name) => {
-    const from = sourceOf(store, name, { hidden: hidden(), alone });
-    if (!from.source) throw new Error('Give SESSION:SCRIPT, such as 12:3, or the path of a script (.js)');
+    const at = resolve(name);
+    const from = sourceOf(at.store, at.name, { hidden: hidden(), alone });
+    if (!from.source) throw new Error('Give RECORDING:SCRIPT, such as 12:3 or live:3, or the path of a script (.js)');
     const source = from.source();
     if (last?.name === name && last.source === source) return last.made;
     let threads = [];
@@ -46,7 +47,7 @@ export function deobfuscateVerbs(store, { str, int, hidden, alone }) {
       args: ['script'],
       need: ['script'],
       props: {
-        script: str('SESSION:SCRIPT, such as 12:3, or the path of a script (.js), which is run in the V8 test program'),
+        script: str('RECORDING:SCRIPT, such as 12:3 or live:3, or the path of a script (.js), which is run in the V8 test program'),
         after: int('Leave out this many lines, to read on', 0),
         limit: int('Maximum lines, default 400', 1, 100000),
       },

@@ -61,7 +61,7 @@ function answerOf(result) {
 }
 
 export async function serveMcp(store, { input = process.stdin, output = process.stdout } = {}) {
-  const { verbs, call, step, close } = harness(store, { mask: process.env.C1_SECRETS !== '1', typed: true });
+  const { verbs, call, step, close } = harness(store, { typed: true });
   const send = (m) => output.write(`${JSON.stringify({ jsonrpc: '2.0', ...m })}\n`);
   const tools = Object.entries(verbs).map(toolOf);
   // Tells a client that asked for it how far a long task is.

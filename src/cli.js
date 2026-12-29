@@ -20,6 +20,7 @@ import { partsIn } from './opened.js';
 import { go } from './go.js';
 import { tell } from './replay.js';
 import { opener } from './opened.js';
+import { textOf } from './unwrap.js';
 import { jsonLines, VIEWS } from './slice.js';
 import { sliceOf } from './slice-verbs.js';
 
@@ -64,7 +65,7 @@ const HELP = `c1 - web reverse-engineering harness
   cat <hash>               write a stored body to stdout
   search <text>            find text in URLs, headers, bodies, scripts, frames and events
   diff <A> [B] [--all]     A and B are labels or comma-separated ids
-  vm <session>:<script>|<trace> [summary|opcodes|listing|code|tests|values|state|value] [--against <trace>|last|here|N] [--step N] [--slot registers[3]] [--as '#17=stack'] [--run 1] [--opcode 7] [--dispatcher 1] [--fetch 91.14] [--layer 2]
+  vm <session>:<script>|<trace> [summary|opcodes|listing|code|tests|values|state|value|origin|uses|sent] [--against <trace>|last|here|N] [--step N] [--slot registers[3]] [--as '#17=stack'] [--run 1] [--opcode 7] [--dispatcher 1] [--fetch 91.14] [--layer 2]
                            the VM in a trace of V8's steps: its opcodes, its program as code, and how far each formula
                            was tested on a second trace. A script of a session is replayed offline, a .js file is run
                            in the V8 test program
@@ -110,6 +111,9 @@ const opts = { functions: o.functions, manual: o.manual, headless: o.headless, s
 const clip = s => (s = printable(s)).length > 110 ? `${s.slice(0, 107)}...` : s;
 const count = (t, id) => store.all(`SELECT count(*) n FROM ${t} WHERE instance=?`, id)[0].n;
 const line = i => `#${i.id} [${i.label}] ${printable(i.url)}  ${JSON.parse(i.config ?? '{}').live ? `watched events=${count('events', i.id)}` : `requests=${count('requests', i.id)} scripts=${count('scripts', i.id)}`} gaps=${count('gaps', i.id)}${i.ended ? '' : ' INCOMPLETE'}`;
+// Models read what commands print, so everything taken from a recording passes the same gate as the answers of verbs.
+const { call, clear, close } = harness(store, { typed: false });
+const print = (text) => console.log(clear(text, rest));
 const show = address => spawn('cmd', ['/c', 'start', '', address], { stdio: 'ignore', windowsHide: true }).unref();
 async function repeat(run) {
   const n = Number(o.n);
@@ -127,10 +131,10 @@ try {
   if (verb === 'import') { const files = parts().get(rest[0]) ?? (fs.existsSync(rest[0]) ? [rest[0]] : null); if (!files) throw new Error('No such recording'); console.log(line(store.instance(importRecording(store, files, { label: o.label ?? 'browsing' })))); }
   if (verb === 'capture') await repeat(() => (o.quiet ? captureQuiet : capture)(store, new URL(rest[0]).href, { ...opts, label: o.label ?? new URL(rest[0]).host }));
   if (verb === 'replay') { const src = store.instance(Number(rest[0])); await repeat(() => capture(store, src.url, { ...opts, label: o.label ?? `replay-${src.id}`, replay: src })); }
-  if (verb === 'note') { const n = await harness(store).call('note', { target: rest[0], text: rest[1], refs: o.ref ?? [] }); console.log(`note ${n.id} saved to ${n.target}`); }
-  if (verb === 'notebook') for (const n of await harness(store).call('notebook', { target: rest[0] }))
+  if (verb === 'note') { const n = await call('note', { target: rest[0], text: rest[1], refs: o.ref ?? [] }); console.log(`note ${n.id} saved to ${n.target}`); }
+  if (verb === 'notebook') for (const n of await call('notebook', { target: rest[0] }))
     console.log(rest[0] ? `${n.id} [${n.kind}] ${n.updated.slice(0, 16)}  ${n.state ? `(${n.state}) ` : ''}${printable(n.text)}${n.refs.length ? `\n    ${n.refs.join(' ')}` : ''}` : `${n.target}  notes=${n.notes}`);
-  if (verb === 'confirm') { const n = await harness(store).call('confirm', { id: Number(rest[0]), not: o.not }); console.log(`note ${n.id}: ${n.state}`); }
+  if (verb === 'confirm') { const n = await call('confirm', { id: Number(rest[0]), not: o.not }); console.log(`note ${n.id}: ${n.state}`); }
   if (verb === 'repl') await startRepl(store);
   if (verb === 'connect' && o.check) {
     const { ok, text } = connected();
@@ -139,7 +143,7 @@ try {
   } else if (verb === 'connect') console.log(connect({ data: o.data }));
   if (verb === 'disconnect') console.log(disconnect());
   if (verb === 'mcp') await serveMcp(store);
-  const say = async (name, input) => { const result = await harness(store, { typed: !o.plain }).call(name, input); console.log(json(o.plain ? result : { about: RULE, result }, 2)); };
+  const say = async (name, input) => { const result = await (o.plain ? call : harness(store, { typed: true }).call)(name, input); console.log(json(o.plain ? result : { about: RULE, result }, 2)); };
   const numbered = (n) => (n === undefined ? undefined : Number(n));
   // A number is a saved session or one of its events. Anything else names a recording, and then the event comes after it.
   const isSaved = /^\d+$/.test(rest[0] ?? '');
@@ -165,7 +169,7 @@ try {
   if (verb === 'go') await go(store, rest[0], o.at);
   if (verb === 'slice') {
     const [from_ms, to_ms, from_ms_b, to_ms_b] = ['from', 'to', 'from-b', 'to-b'].map((k) => numbered(o[k]));
-    process.stdout.write(jsonLines(sliceOf(opener(store), { recording: rest[0], view: rest[1], page: numbered(o.page), from_ms, to_ms, from_ms_b, to_ms_b, against: o.against })));
+    process.stdout.write(clear(jsonLines(sliceOf(opener(store), { recording: rest[0], view: rest[1], page: numbered(o.page), from_ms, to_ms, from_ms_b, to_ms_b, against: o.against })), rest));
   }
   if (verb === 'vm') {
     const [run, opcode, dispatcher, layer, thread, after, limit] = ['run', 'opcode', 'dispatcher', 'layer', 'thread', 'after', 'limit'].map((k) => numbered(o[k]));
@@ -175,7 +179,7 @@ try {
   if (verb === 'deobfuscate') {
     const limit = o.out ? 100000 : numbered(o.limit);
     if (o.out) {
-      const { code, ...about } = await harness(store).call('deobfuscate', { script: rest[0], limit });
+      const { code, ...about } = await call('deobfuscate', { script: rest[0], limit });
       fs.writeFileSync(o.out, code.text);
       process.stdout.write(jsonLines(about));
     } else await say('deobfuscate', { script: rest[0], after: numbered(o.after), limit });
@@ -209,18 +213,23 @@ try {
     if (!o['no-open'] && !o.headless) show(view.address);
     await view.closed; await view.close(); console.log(`Saved. See it again: c1 open ${view.instance}`);
   }
-  if (verb === 'ls') for (const i of store.all('SELECT * FROM instances')) console.log(line(i));
-  if (verb === 'cat') process.stdout.write(store.get(rest[0]));
-  if (verb === 'search') for (const h of store.search(rest[0])) console.log(`#${h.instance} ${h.in} ${h.id}  ${clip(h.url)}`);
+  if (verb === 'ls') for (const i of store.all('SELECT * FROM instances')) print(line(i));
+  if (verb === 'cat') {
+    const bytes = store.get(rest[0]);
+    // Bytes that are no text keep their values, one character for each.
+    const kind = textOf(bytes) === undefined ? 'latin1' : 'utf8';
+    process.stdout.write(Buffer.from(clear(bytes.toString(kind), rest), kind));
+  }
+  if (verb === 'search') for (const h of store.search(rest[0])) print(`#${h.instance} ${h.in} ${h.id}  ${clip(h.url)}`);
   if (verb === 'show') {
     const { id } = store.instance(Number(rest[0]));
-    for (const r of store.all('SELECT * FROM requests WHERE instance=?', id)) console.log(`${r.id} ${r.target} ${r.method} ${r.status ?? r.error} ${clip(r.url)}\n    req=${r.req_body ?? '-'} resp=${r.resp_body ?? '-'}`);
-    for (const s of store.all('SELECT * FROM scripts WHERE instance=?', id)) console.log(`script ${s.id} ${s.target} ${s.kind} ${clip(s.url)}\n    ${s.hash}`);
-    for (const g of store.all('SELECT * FROM gaps WHERE instance=?', id)) console.log(`GAP ${g.what}: ${printable(g.detail)}`);
+    for (const r of store.all('SELECT * FROM requests WHERE instance=?', id)) print(`${r.id} ${r.target} ${r.method} ${r.status ?? r.error} ${clip(r.url)}\n    req=${r.req_body ?? '-'} resp=${r.resp_body ?? '-'}`);
+    for (const s of store.all('SELECT * FROM scripts WHERE instance=?', id)) print(`script ${s.id} ${s.target} ${s.kind} ${clip(s.url)}\n    ${s.hash}`);
+    for (const g of store.all('SELECT * FROM gaps WHERE instance=?', id)) print(`GAP ${g.what}: ${printable(g.detail)}`);
   }
   if (verb === 'diff') {
     const colour = { constant: 32, machine: 33, signal: 31, unknown: 35 };
     for (const d of diff(store, pick(store, rest[0]), pick(store, rest[1]))) if (o.all || d.kind !== 'constant')
-      console.log(`\x1b[${colour[d.kind]}m${d.kind.padEnd(8)}\x1b[0m ${printable(d.field)}\n         ${d.values.map(v => v.map(clip).join(' | ')).join('   <>   ')}`);
+      print(`\x1b[${colour[d.kind]}m${d.kind.padEnd(8)}\x1b[0m ${printable(d.field)}\n         ${d.values.map(v => v.map(clip).join(' | ')).join('   <>   ')}`);
   }
-} catch (e) { console.error(`error: ${e.message}`); process.exitCode = 1; } finally { store.close(); }
+} catch (e) { console.error(`error: ${clear(e.message, rest)}`); process.exitCode = 1; } finally { await close(); store.close(); }
