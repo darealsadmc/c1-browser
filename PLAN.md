@@ -415,11 +415,16 @@ Built on what exists: exact formulas of handlers, `what_if`, `probe_map`, `extra
 - [x] Colours for decompiled code | M4 | 1 | JavaScript | The same colours for words, texts and numbers that the code view has
 - [ ] Step names of a long lift | M4 | 1 | JavaScript | Lifting 120,000 steps takes a minute and only says how many seconds; it should say which part it is in and how far
 - [~] Filter by a field of the requests | M2 | 1 | JavaScript | `sent:$.event.type` as a word of the filter, as it is a column already; `=move` behind it takes that value only. The test in the browser has to pass first. Missing: the filter as rows shows it as a text, and the second recording of Diff does not know it
-- [~] Copy as cURL for cmd and PowerShell | M2 | 2 | JavaScript | Two more forms beside bash, because this is a browser for Windows. The test runs each line and compares what arrives, with addresses, methods, headers and bodies that a page chose to break out of the quotes. Missing: the test of the buttons in the browser has to pass
+- [x] Copy as cURL for cmd and PowerShell | M2 | 2 | JavaScript | Two more forms beside bash, because this is a browser for Windows. The test runs each line and compares what arrives, with addresses, methods, headers and bodies that a page chose to break out of the quotes. A line that a shell cannot hold is refused, and the button names a shell that can
 - [~] A field as a column from the body | M2 | 1 | JavaScript | The right button on a value in an open JSON body makes the column, instead of writing its path. The test in the browser has to pass first
 - [x] Limits of the search said in the view | M2 | 1 | JavaScript | At most 1,000 places in one text and 200 in one script are found; the view says when it stopped there, or listed not all rows
 - [ ] Licences beside the files of the page | M2 | 1 | JavaScript | The parser in chrome://c1 comes from prettier and acorn, the list of public suffixes from Mozilla; their notices belong into the build
 - [ ] Browser tests for body forms | M2 | 1 | JavaScript | Raw, query, form, folding, colours, and scripts and names in Ctrl+K work but no test in a browser shows it
+- [ ] Arrow functions without braces in the code view | M3 | 2 | JavaScript | `(a) => a + 1` is no function for the navigator, the folds and the names, only `(a) => { … }` is; minified code is full of the short form
+- [ ] Opcodes in Ctrl+K | M4 | 1 | JavaScript | The palette finds functions and scripts, not the opcodes and handlers of a VM, although they have names
+- [ ] The step of the VM in back and forward | M4 | 1 | JavaScript | Going back returns to the VM view but not to the instruction that was open
+- [ ] A missing reading says why | M2 | 1 | JavaScript | A reading that was kept with `--keep` and cannot be read shows its error, and a recording without steps shows the exact command for that recording
+- [~] What the page cannot read says so | M2 | 1 | JavaScript | A worker that ended or never answers stands in the page with its reason, instead of "Loading recording" for ever. The test in the browser has to pass first
 
 ## Proof
 

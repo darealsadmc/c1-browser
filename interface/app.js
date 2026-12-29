@@ -61,6 +61,9 @@ let sourced = { page: undefined, count: -1, at: 0 }; // The same for the list of
 const visits = new Visits(localStorage);
 let opened = null; // The names of the files that are shown instead of this browser's session.
 let trouble = '';
+let broken = ''; // Why the worker that reads the recording can say nothing any more
+let begun = 0; // When it was started
+const PATIENCE = 5000; // Milliseconds without a word from it before the page says so
 let seen = null; // The moment the trace was last scrolled to
 const met = new Set(); // Stops that were shown already
 let stepping = null; // The process that was told to go on to its next call
@@ -441,6 +444,17 @@ function hear({ data }) {
   if (!app.state.paused) later(300);
 }
 
+// Stays in the page until something else is read, because nothing else will come.
+function breakOff(why) {
+  broken ||= why;
+  later(0);
+}
+
+// Without a worker nothing more will come, so the reason has to stand in the page.
+addEventListener('error', e => {
+  if (!worker) breakOff(`${e.message}  ${e.filename?.split('/').pop() ?? ''}:${e.lineno}`);
+});
+
 // Reads the session of this browser, files somebody chose, or a recording that was kept.
 function read(files, recording) {
   const isFile = !!(files || recording);
@@ -479,7 +493,11 @@ function read(files, recording) {
   opened = files ? [...files].map(f => f.name) : recording && [recording.name];
   worker = new Worker(policy ? policy.createScriptURL('worker.js') : 'worker.js', { type: 'module' });
   worker.onmessage = hear;
-  worker.onerror = e => { $('state').textContent = `C1 could not start: ${e.message}`; };
+  begun = Date.now();
+  broken = '';
+  // An import without a file ends a worker with an event that has no message.
+  worker.onerror = e => breakOff(e.message ? `${e.message}  ${e.filename?.split('/').pop() ?? ''}:${e.lineno}` : 'worker.js or a file it imports did not load');
+  worker.onmessageerror = () => breakOff('a message of the worker could not be read');
   worker.postMessage({ begin: true, files: files && [...files], recording });
   choose(null);
   app.set({ tab: isFile || app.state.tab === 'Recordings' ? 'Overview' : app.state.tab, page: null, span: 0, range: null, head: null, query: '', party: '', focus: null, a: null, closed: new Set(), dismissed: [] });
@@ -704,8 +722,8 @@ function drawStops() {
 function drawState() {
   $('back').hidden = !opened;
   $('back').textContent = opened ? `${opened[0]}${opened.length > 1 ? ` and ${opened.length - 1} more` : ''} · back to live session` : '';
-  if (trouble) {
-    $('state').textContent = `The recording cannot be read: ${trouble}`;
+  if (broken || trouble) {
+    $('state').textContent = `The recording cannot be read: ${broken || trouble}`;
     return;
   }
   if (!status) return;
@@ -937,9 +955,15 @@ function drawView() {
     return;
   }
   if (!ready) {
+    if (broken) {
+      show(message('The recording cannot be read', broken));
+      return;
+    }
+    const silent = status ? 0 : Date.now() - begun;
+    later(1000);
     const read = status?.read ?? 0;
     const whole = read + (status?.behind ?? 0);
-    show(message('Loading recording', whole ? `${bytes(read)} / ${bytes(whole)}` : '', el('div', { class: 'progress' }, el('i', { width: `${whole ? read / whole * 100 : 0}%` }))));
+    show(message('Loading recording', whole ? `${bytes(read)} / ${bytes(whole)}` : silent > PATIENCE ? `No answer from worker.js for ${Math.round(silent / 1000)} s` : '', el('div', { class: 'progress' }, el('i', { width: `${whole ? read / whole * 100 : 0}%` }))));
     return;
   }
   if (tab === 'VM') {
