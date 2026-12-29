@@ -13,6 +13,8 @@ export const NAME_STATES = {
   stated: 'a person wrote it',
   confirmed: 'a person looked at it and agrees',
   refuted: 'a person looked at it and does not agree',
+  carried:
+    'it was given to another version of this code, and nobody has looked at it here; name it here to have it checked',
 };
 // The word of a person stands above that of an agent, and what nobody believes comes last.
 const WEIGHT = { refuted: 0, disputed: 1, suggestion: 2, checked: 2, stated: 3, confirmed: 3 };
@@ -61,5 +63,6 @@ export class KnownNames {
   }
 }
 
+const OPEN = new Set(['suggestion', 'disputed', 'refuted', 'carried']);
 /** A name in a line of code: with a question mark as long as nobody else has agreed. */
-export const marked = ({ name, state }) => (['suggestion', 'disputed', 'refuted'].includes(state) ? `${name}?` : name);
+export const marked = ({ name, state }) => (OPEN.has(state) ? `${name}?` : name);

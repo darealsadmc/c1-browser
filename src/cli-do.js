@@ -94,7 +94,8 @@ const DO = {
   },
   async confirm({ rest, o, call }) {
     const note = await call('confirm', { id: Number(rest[0]), not: o.not });
-    say(`note ${note.id}: ${note.state}`);
+    // What is confirmed is what stands here now, which can be newer than what the person has read.
+    say(noteLine(note));
   },
   connect({ o }) {
     if (!o.check) return say(connect({ data: o.data }));
