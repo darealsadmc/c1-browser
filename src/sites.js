@@ -3,6 +3,8 @@ export function siteOf(url) {
   const u = URL.parse(url ?? '');
   return /^(https?|wss?):$/.test(u?.protocol ?? '') ? plain(u.host) : '';
 }
+/** What stands in place of a script, a function or an address of a site the person has hidden. */
+export const HIDDEN = 'hidden';
 /** Whose the content of an address is: that of a blob names the site inside. For what is hidden from agents. */
 export const siteInside = (url) => siteOf(String(url ?? '').replace(/^(blob:|filesystem:)+/i, ''));
 // A browser opens shop.example. with its last dot as the same site, so that no list can be got past with it.

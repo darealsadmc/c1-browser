@@ -122,7 +122,7 @@ export async function readers(opened, { text, exact, page, limit = SHOWN }) {
 
 function momentOf(opened, name, event, ms) {
   if ((event === undefined) === (ms === undefined)) throw new Error(`Give either ${name} or ${name}_ms`);
-  return event === undefined ? opened.started + ms : opened.itemOf(event).at;
+  return event === undefined ? opened.started + ms : opened.momentOf(event).at;
 }
 
 export function between(opened, { from, to, from_ms: fromMs, to_ms: toMs, page, limit = 50 }) {

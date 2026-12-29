@@ -9,7 +9,7 @@ import { EngineItems } from './engine.js';
 import { Flows } from './flows.js';
 import { Peers } from './peers.js';
 import { HiddenPlaces } from './hidden-places.js';
-import { covers, siteInside } from './sites.js';
+import { covers, HIDDEN, siteInside } from './sites.js';
 import { md5 } from './digests.js';
 import { summary } from './visits.js';
 import { Wire } from './wire.js';
@@ -29,7 +29,7 @@ const headerLines = text => (text ?? '').split('\n').filter(Boolean).map(l => {
   return [l.slice(0, i), l.slice(i + 2)];
 });
 const plain = url => (url ?? '').split('#')[0];
-const named = f => ({ ...f, fn: f.fn || (f.range ? '(no name)' : '(top level)') });
+const named = f => f.isHidden ? f : ({ ...f, fn: f.fn || (f.range ? '(no name)' : '(top level)') });
 const KEPT_ANSWERS = 2000;
 const isOwn = url => /^(chrome|devtools|brave):/.test(url ?? '');
 
@@ -52,7 +52,7 @@ export class Session {
   #calls = new Map(); // Events of API calls by thread and number of their record
   #crashes = new Map(); // By page, until it is loaded again
   #flows = new Flows(this);
-  #engine = new EngineItems(s => this.#keepScript(s), undefined, (id) => this.scripts[id]);
+  #engine = new EngineItems(s => this.#keepScript(s), undefined, (id) => this.scripts[id], (s) => this.#hides(s));
   #wire = new Wire();
   #peers = new Peers();
   #peerItems = new Map();
@@ -141,6 +141,9 @@ export class Session {
     // An agent may have opened a site that was hidden only later.
     const address = item.kind === 'agent' ? item.value : item.url;
     if (item.veiled || !(this.#veiled.has(item.page) || this.#isHidden(address) || this.#places.isOut(home))) return;
+    this.#hide(item);
+  }
+  #hide(item) {
     const { id, at, kind } = item;
     for (const key of Object.keys(item)) delete item[key];
     Object.assign(item, { id, at, kind, name: '', own: true, veiled: true, stack: [], why: [] });
@@ -202,12 +205,12 @@ export class Session {
     let item = this.#sends.get(f.task);
     if (r.kind === 'NetworkRequest' && f.url !== undefined) {
       const before = item;
-      if (before) this.#change(before, { redirected: f.url });
+      if (before) this.#change(before, { redirected: this.#isHidden(f.url) ? HIDDEN : f.url });
       const socket = /^wss?:/.test(f.url) || f.method === 'WebTransport';
       item = this.#add({
         kind: 'send', at: this.#at(ms), method: f.method ?? (socket ? 'WebSocket' : 'GET'), url: f.url, sent: 0, received: 0, stack: [], page: before?.page,
         ...(f.process && { pid: f.process }),
-        why: before ? [{ what: 'the server redirected here', who: { url: before.url } }] : [{ gap: 'no script initiator: parser, browser or user' }],
+        why: before ? [before.veiled ? { what: HIDDEN } : { what: 'the server redirected here', who: { url: before.url } }] : [{ gap: 'no script initiator: parser, browser or user' }],
       });
       this.#sends.set(f.task, item);
       this.#remember(f.task, item, before);
@@ -215,14 +218,14 @@ export class Session {
       if (f.request !== undefined) this.#byRequest.set(f.request, item);
       if (!before) this.#findAsker(item, f, ms, socket);
     } else if (item && r.kind === 'NetworkRequest') {
-      const sentHeaders = headerLines(f.headers);
+      const sentHeaders = this.#headers(f.headers);
       const type = TYPES[header(sentHeaders, 'sec-fetch-dest')];
       this.#change(item, { ...(!item.wanted && !['WebSocket', 'WebTransport'].includes(item.method) && { method: f.method }), sentHeaders, type, own: type || item.page || item.stack.length ? undefined : item.own });
       const asker = type && this.#untyped.get(item);
       if (asker && afterStyle(type, item.stack, this.scripts[item.stack[0]?.script])) this.#change(item, this.#whoAsked(item, asker, item.stack));
       this.#untyped.delete(item);
     } else if (item && r.kind === 'NetworkResponse' && f.encoding === undefined) {
-      this.#change(item, { status: f.result, waited: Math.max(0, this.#at(ms) - item.at), cached: !!f.flags || undefined, headers: headerLines(f.headers) });
+      this.#change(item, { status: f.result, waited: Math.max(0, this.#at(ms) - item.at), cached: !!f.flags || undefined, headers: this.#headers(f.headers) });
     } else if (item && r.kind === 'NetworkData' && f.flags) item.sent += f.value.length;
     else if (item && r.kind === 'SocketData') {
       this.#change(item, f.flags & 1 ? { sent: item.sent + f.value.length } : { received: item.received + f.value.length });
@@ -247,6 +250,7 @@ export class Session {
       kind: 'store', at: this.#at(i.time), page: r ? r.page : this.#pageOf(undefined, i.mark[0]), from: r?.url ?? url,
       by: unsure === 'writer' ? 'unknown' : 'server', name, domain, size, removes, count, stored, refused, because, httpOnly, stack: [], why,
     });
+    if (r?.veiled || this.#isHidden(url)) this.#hide(item);
     if (!r || r.page !== undefined) return;
     if (!this.#gave.has(r)) this.#gave.set(r, []);
     this.#gave.get(r).push(item);
@@ -335,9 +339,20 @@ export class Session {
     }
   }
 
+  // A server names the next address in its answer, and a browser the last one in what it asks.
+  #headers(text) {
+    const lines = headerLines(text);
+    if (!this.#hidden.length) return lines;
+    const shown = (address) => (this.#isHidden(address.replace(/^\/\//, 'https://')) ? HIDDEN : address);
+    return lines?.map(([name, value]) => [name, value.replace(/(?:[a-z]+:)?\/\/[^\s"',;<>]+/gi, shown)]);
+  }
+  #hides({ url, home, frame, mark }) {
+    if (!this.#hidden.length) return false;
+    return this.#isHidden(url) || this.#places.isOut(home) || this.#veiled.has(this.#pageOf(frame, mark[0]));
+  }
   #keepScript(s) {
     // It keeps its number.
-    if (this.#isHidden(s.url) || this.#places.isOut(s.home) || this.#veiled.has(this.#pageOf(s.frame, s.mark[0]))) {
+    if (this.#hides(s)) {
       this.scripts.push({ id: this.scripts.length, url: '', kind: s.kind, at: this.#at(s.time), veiled: true });
       return this.scripts.length - 1;
     }

@@ -1,5 +1,6 @@
 // Turns the C++ recorder's records into live-view items: which script, on which page, read or wrote what.
 // Values of cookies and stored data stay in the recording and are not put on the screen or in the item.
+import { HIDDEN } from './sites.js';
 import { CookieAnswers } from './cookie-answers.js';
 import { Causes } from './cause.js';
 import { Totals, newCalls } from './counts.js';
@@ -62,15 +63,21 @@ export function show(value, kind = '') {
 // Numbers up to 11 belong to the browser itself (isolated_world_ids.h); extensions come after.
 const worldName = r => r.name || `${r.world <= 11 ? "Brave itself" : "an extension"} (world ${r.world})`;
 
+// A script of a site the person has hidden: no name, address, line or function.
+const NOBODY = { url: HIDDEN, fn: '', line: 0, column: 0, isHidden: true };
+
 export class EngineItems {
   #reader; #bad = []; #scripts = new Map(); #realms = new Map(); #functions = new Map(); #outside = new Map(); #asked = new Map(); #sampled = new Set(); #sent = new Map(); #early = new Map(); #undecided = []; #newest = 0; #causes = new Causes(); #workers = new Set(); #totals = new Totals(); #last = new LastCounts(); #keep;
   #byName = new PropertyReads();
   #texts = new WrittenTexts();
   #uncounted = new Set(); // Threads of an older browser, whose last numbers of calls are not written
   #scriptOf;
+  #hides;
   #namesRead = new Map(); // By place
   // `keep` stores a script and returns its number in the store, `scriptOf` gives what has a number: { source, line, column }.
-  constructor(keep = () => undefined, reader = new RecordingReader(), scriptOf = () => undefined) {
+  // `hides` says of a script or a place { url, home, frame, mark } whether nothing of it may be told.
+  constructor(keep = () => undefined, reader = new RecordingReader(), scriptOf = () => undefined, hides = () => false) {
+    this.#hides = hides;
     this.#keep = keep;
     this.#reader = reader;
     this.#scriptOf = scriptOf;
@@ -130,11 +137,12 @@ export class EngineItems {
     while (this.#strays.length && (all || late(this.#strays[0].time, this.#strays[0].since))) this.#stray(out, this.#strays.shift());
     while (this.#undecided.length && (all || over(this.#undecided[0]))) this.#cookie(out, { ...this.#undecided.shift().item, stored: false });
   }
-  #named(at, stack) { return (stack ?? []).map(s => ({ url: '', ...this.#scripts.get(`${at}:${s.script}`), line: s.line, column: s.column, fn: '', ...this.#functions.get(`${at}:${s.script}:${s.line}:${s.column}`) })); }
+  #named(at, stack) { return (stack ?? []).map(s => this.#scripts.get(`${at}:${s.script}`)?.isHidden ? NOBODY : ({ url: '', ...this.#scripts.get(`${at}:${s.script}`), line: s.line, column: s.column, fn: '', ...this.#functions.get(`${at}:${s.script}:${s.line}:${s.column}`) })); }
   #one(r, out) {
     this.#answers.feed(r);
     const at = `${r.process}:${r.stream}`, f = r.fields;
-    if (r.kind === 'ScriptSeen') this.#scripts.set(`${at}:${f.script}`, { url: f.url ?? '' });
+    const hides = (url) => this.#hides({ url, home: this.#realms.get(`${at}:${r.realm}`), frame: this.#realms.get(`${at}:${r.realm}`)?.frame, mark: [r.process] });
+    if (r.kind === 'ScriptSeen') this.#scripts.set(`${at}:${f.script}`, hides(f.url) ? NOBODY : { url: f.url ?? '' });
     if (r.kind === 'FunctionSeen') this.#functions.set(`${at}:${f.script}:${f.line}:${f.column}`, { fn: f.name, ...(f.end && { range: [f.offset, f.end] }) });
     if (r.kind === 'RealmBegin') this.#realms.set(`${at}:${r.realm}`, f);
     if (r.kind === 'StreamBegin' && f.type === 'worker') this.#workers.add(at);
@@ -152,7 +160,7 @@ export class EngineItems {
     if (r.kind === 'AnswerText') { this.#byName.text(at, r.realm, f); return; }
     if (r.kind === 'Answers') { this.#readByName(out, r, at); return; }
     if (r.kind === 'Counts') { this.#counts(out, r, at); return; }
-    if (r.kind === 'Cause') { this.#causes.add(at, f, this.#named(at, f.stack), { ...this.#scripts.get(`${at}:${f.script}`), inWorker: this.#workers.has(at) }); return; }
+    if (r.kind === 'Cause') { this.#causes.add(at, f, this.#named(at, f.stack), { ...this.#scripts.get(`${at}:${f.script}`), inWorker: this.#workers.has(at) }, hides()); return; }
     if (r.kind === 'CookieOutcome') { this.#verdict(r, out); return; }
     if (r.kind === 'ApiAnswer') {
       const q = this.#asked.get(`${at}:${f.edge}`); this.#asked.delete(`${at}:${f.edge}`); if (!q) return;
@@ -187,7 +195,7 @@ export class EngineItems {
     if (r.kind === 'Run') {
       const key = `run:${at}:${r.realm}:${f.cause}:${f.script}:${f.line}:${f.column}:${f.type}`, ms = f.total / 1e6, same = out.get(key); if (same) { same.count += f.count; same.ms += ms; return; }
       const fn = Buffer.isBuffer(f.name) ? f.name.toString('utf8') : f.type ? '(top level)' : '(no name)';
-      out.set(key, { kind: 'run', count: f.count, ms, ...where, first: !!f.type, who: { url: '', ...this.#scripts.get(`${at}:${f.script}`), line: f.line, column: f.column, fn } }); return;
+      out.set(key, { kind: 'run', count: f.count, ms, ...where, first: !!f.type, who: this.#scripts.get(`${at}:${f.script}`)?.isHidden ? NOBODY : { url: '', ...this.#scripts.get(`${at}:${f.script}`), line: f.line, column: f.column, fn } }); return;
     }
     if (r.kind === 'MessageSend' || r.kind === 'MessageReceive') {
       const mine = { kind: 'message', name: f.api, ...where }, arrived = (m, from) => out.set(`message:${f.edge}:${m.mark}`, { ...m, how: 'received', from: { ...(from.who && { who: from.who }), url: from.url, mark: from.mark }, sender: { stack: from.stack, cause: from.cause, home: from.home }, value: from.value });
@@ -202,7 +210,7 @@ export class EngineItems {
       const url = f.url || f.name || '', kind = f.type === 2 ? 'wasm' : f.type === 1 ? 'eval' : /^(blob|data):/.exec(url)?.[1] ?? (url ? 'url' : 'anonymous');
       const inline = kind === 'url' && !!(f.line || f.column); // It begins somewhere in a file, which is HTML
       const script = this.#keep({ ...where, url, kind, inline, source: f.source ?? '', line: f.line, column: f.column, failed: f.result === 0 });
-      this.#scripts.set(`${at}:${f.script}`, { url, ...(script !== undefined && { script }), ...(inline && { inline }) });
+      this.#scripts.set(`${at}:${f.script}`, hides(url) ? NOBODY : { url, ...(script !== undefined && { script }), ...(inline && { inline }) });
       if (outside) this.#outside.set(`${at}:${f.script}`, outside);
       return;
     }

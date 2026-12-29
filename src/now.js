@@ -103,7 +103,7 @@ function rowsBy(items, key, row, limit) {
 // Where the last question ended: { count, at }, the number of events by then and the date.
 function startOf(opened, since) {
   if (!since) return { count: 0, at: -Infinity };
-  const item = opened.itemOf(since);
+  const item = opened.momentOf(since);
   return { count: item.id, at: item.at };
 }
 
