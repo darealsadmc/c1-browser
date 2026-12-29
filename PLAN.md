@@ -55,7 +55,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] Broadcast and service worker messages | M2 | 1 | C++ | BroadcastChannel to every channel that listens, and both ways between a page and its service worker
 - [x] Callers of delayed requests | M2 | 2 | C++ | Frames, workers, forms, page moves, EventSource, style images, fonts and nested modules name every function that asked, even when the request starts later. Not covered: video, and a class change that activates an existing style rule names whoever wrote the rule
 - [x] Cookie writes with stacks | M2 | 3 | C++ | document.cookie and CookieStore: exact value, calling lines and frame, tested in the real browser
-- [x] Cookie stored or refused | M2 | 2 | C++ | Every cookie of a script or server says whether it was stored, or which rule refused it
+- [~] Cookie stored or refused | M2 | 2 | C++ | Every cookie of a script or server says whether it was stored, or which rule refused it. Missing: cookies that come with a page or a frame itself are in the file without a request number and are dropped without a word, unless a debugging interface is attached
 - [x] API reads with values | M2 | 5 | C++ | Every browser API call in pages, iframes and workers, with arguments, result and calling line; one hook in V8, 70 to 140 ns per call
 - [x] Answers that arrive later | M2 | 3 | C++ | Battery, detailed browser version, permissions and every other watched promise, without touching the page's promise
 - [x] Service workers under their site | M2 | 1 | JavaScript | Listed per site with everything they read and send
@@ -178,7 +178,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 
 ## Deobfuscation
 
-- [x] String decoder resolving | M4 | 4 | JavaScript | `c1 deobfuscate` puts decoded strings in their places, also those of calls that never ran. Tested on javascript-obfuscator with rc4 and base64 lists and on js-confuser
+- [~] String decoder resolving | M4 | 4 | JavaScript | `c1 deobfuscate` puts decoded strings in their places, also those of calls that never ran. Tested on javascript-obfuscator with rc4 and base64 lists and on js-confuser. Missing: a decoder that looks at arguments.length, or whose name later gets another function, is taken for a pure one, and the code then gives other texts than the original
 - [x] Opaque constant folding | M4 | 3 | JavaScript | Disguised constants, conditions with one answer, values kept in objects and lists, functions that only do one operation
 - [~] Control-flow unflattening | M4 | 7 | JavaScript | Blocks ordered by a text (`3|0|1|2`) stand in order again. Missing: state machines, such as js-confuser's, whose next block is a sum of many numbers
 - [ ] Synced source view | M4 | 4 | TypeScript | Readable code beside the original, following execution
@@ -510,3 +510,4 @@ Each is one line: `- [state] Topic | the contradiction | the outcome`. State: `x
 - [x] Colour in dense tables | Coloured labels for every method and status are found quickly, but a table full of them has no emphasis left | Colour only for what is unusual or was marked by somebody: errors, blocked, still open, changed answers. GET and 200 stay plain
 - [x] Changing answers of a live page as a proxy does | Proxyman can replace a response or script while a site is open. Useful, but then the recording no longer shows what the site did | In C1 replacement happens in a replay or on a test page of one's own, and the recording says what was replaced
 - [x] A variable called undefined | The deobfuscator wrote `undefined` for `void 0`, which means something else where a parameter has that name; found by the verifier in 2 of 178 programs | Variables with the name of a value are renamed first, or the value is left as it stood. A script's own Function, eval, Math and others are no longer taken for the built-in ones
+- [x] New VM features or VMs nobody prepared us for | The first benchmark: own VMs 90% of the instructions right and js-virtualizer 100%, but js-confuser-vm 0 of 781 and a blind VM 0 of 2,841. More views of a VM help nobody whose VM is not found | First the unknown VMs: opcodes that are compared with properties, registers in a list, long programs, large traces. After each step a new blind VM is made, because the old one is known by then

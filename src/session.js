@@ -307,7 +307,7 @@ export class Session {
       this.scripts.push({ id: this.scripts.length, url: '', kind: s.kind, at: this.#at(s.time), veiled: true });
       return this.scripts.length - 1;
     }
-    this.scripts.push({ id: this.scripts.length, url: s.url, kind: s.kind, source: this.#light ? undefined : s.source, line: s.line, column: s.column, page: this.#pageOf(s.frame, s.mark[0]), at: this.#at(s.time), maker: s.stack?.[0], ...(s.failed && { failed: true }), ...(s.world && { world: s.world }) });
+    this.scripts.push({ id: this.scripts.length, url: s.url, kind: s.kind, source: this.#light ? undefined : s.source, line: s.line, column: s.column, ...(s.inline && { inline: true }), page: this.#pageOf(s.frame, s.mark[0]), at: this.#at(s.time), maker: s.stack?.[0], ...(s.failed && { failed: true }), ...(s.world && { world: s.world }) });
     return this.scripts.length - 1;
   }
 

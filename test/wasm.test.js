@@ -6,11 +6,11 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { launchQuiet } from '../src/browser.js';
+import { launchQuiet, testBuild } from '../src/browser.js';
 import { importRecording } from '../src/import.js';
 import { Store } from '../src/store.js';
 
-const OURS = process.env.C1_BROWSER ?? 'C:\\src\\c1\\browser\\brave.exe',
+const OURS = testBuild(),
   skip = !fs.existsSync(OURS) && 'needs our own browser build';
 const AWAY = ['--window-position=-32000,-32000', '--disable-features=CalculateNativeWinOcclusion'];
 const MANY = 100000;

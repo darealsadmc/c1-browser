@@ -91,3 +91,22 @@ test('code that eval can see is only worked out, not moved', async () => {
   assert.match(code, /var a = 2/);
   assert.match(code, /g\(o\.x\)/);
 });
+
+// Found by the verifier: a function that decoded twelve texts counts as a pure decoder, whatever else it looks at.
+const TWELVE = Array.from({ length: 12 }, (_, n) => `out.push(d(${n}));`).join(' ');
+const decoder = (body) => `const out = []; const list = 'ab cd ef gh ij kl mn op qr st uv wx'.split(' ');
+  function d(n) { ${body} } ${TWELVE}`;
+const IMPURE = {
+  'how many arguments it got': `${decoder('return list[n].toUpperCase() + arguments.length;')} out.push(d(3, 4));`,
+  'another function under its name': `${decoder('return list[n].toUpperCase();')}
+  d = function (n) { return 'other' + n; }; out.push(d(3));`,
+};
+for (const [name, body] of Object.entries(IMPURE)) {
+  test(`a decoder that depends on ${name}`, { skip, todo: 'String decoder resolving' }, async (t) => {
+    const { store, file } = desk(t);
+    const source = `${body} out.join();`;
+    const { code } = await harness(store).call('deobfuscate', { script: file('a.js', source) });
+    const [want, got] = await Promise.all([source, code.text].map((s) => run(s, false)));
+    assert.equal(got.result, want.result);
+  });
+}

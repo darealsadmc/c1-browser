@@ -6,13 +6,13 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { launchQuiet } from '../src/browser.js';
+import { launchQuiet, testBuild } from '../src/browser.js';
 import { captureQuiet } from '../src/capture.js';
 import { addressOf, Peers } from '../src/peers.js';
 import { Store } from '../src/store.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const OURS = process.env.C1_BROWSER ?? 'C:\\src\\c1\\browser\\brave.exe';
+const OURS = testBuild();
 const skip = !fs.existsSync(OURS) && 'needs our own browser build';
 const AWAY = ['--window-position=-32000,-32000', '--disable-features=CalculateNativeWinOcclusion'];
 // A Python that has aioquic. Node has no HTTP/3 of its own.
