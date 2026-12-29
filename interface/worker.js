@@ -17,6 +17,7 @@ import { Runs } from './runs.js';
 import { search, turns } from './search.js';
 import { uploadOf as openedUpload } from './sent.js';
 import { difference, jsonLines, slice } from './slice.js';
+import { surfacesOf } from './surfaces.js';
 import { differences, Variants } from './variants.js';
 
 let reader;
@@ -148,6 +149,8 @@ const answers = {
     const pause = turns(done => postMessage({ searched: done }), () => mine === searches);
     return search(session, { text, exact, page, items: chosen({ page, query, ...o }), scripts }, pause);
   },
+  // What was asked by surface, for the Fingerprint view.
+  surfaces: question => surfacesOf(session, chosen(question), question.page),
   // The names the box that goes everywhere looks through.
   names({ text, page }) {
     const mine = ++looks;

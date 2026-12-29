@@ -9,6 +9,7 @@ import { Columns } from './columns.js';
 import { apiDetail, detail, scriptDetail } from './detail.js';
 import { execution } from './execution-view.js';
 import { filterOf, only as term, termsOf } from './filter.js';
+import { fingerprint, hangPictures } from './fingerprint-view.js';
 import { keptTable } from './kept.js';
 import { diffView, runDetail } from './diff-view.js';
 import { Layout } from './layout.js';
@@ -59,7 +60,7 @@ let searched = 0; // The part of the recording the search has looked through
 let checked = false; // Whether Claude is connected; that takes a second, so only when somebody looks.
 
 const app = {
-  state: { tab: decodeURIComponent(location.hash.slice(1)) || 'Overview', page: null, span: 0, range: null, head: null, query: '', kind: '', show: 'all', part: 'scripts', party: '', counted: false, into: false, how: 'tree', focus: null, closed: new Set(), code: undefined, runs: { a: undefined, b: undefined, isOther: false, only: '', all: false }, asked: { text: '', exact: false, group: '' }, unfolded: new Set(), search: '', row: null, a: null, sort: {}, dismissed: [], chosen: null, paused: false, picked: false },
+  state: { tab: decodeURIComponent(location.hash.slice(1)) || 'Overview', page: null, span: 0, range: null, head: null, query: '', kind: '', show: 'all', part: 'scripts', surface: '', party: '', counted: false, into: false, how: 'tree', focus: null, closed: new Set(), code: undefined, runs: { a: undefined, b: undefined, isOther: false, only: '', all: false }, asked: { text: '', exact: false, group: '' }, unfolded: new Set(), search: '', row: null, a: null, sort: {}, dismissed: [], chosen: null, paused: false, picked: false },
   set(more) {
     Object.assign(app.state, more);
     draw();
@@ -234,7 +235,7 @@ const app = {
 const ofPage = () => items.filter(i => i && (app.state.page === 'all' || i.page === current()?.id));
 // --- Back and forward: every view, detail and place in code is a step, with the filter and the time it had.
 const trail = new Trail();
-const OF_PLACE = ['tab', 'page', 'query', 'picked', 'party', 'show', 'part', 'kind', 'how', 'focus', 'span', 'range', 'head', 'code'];
+const OF_PLACE = ['tab', 'page', 'query', 'picked', 'party', 'show', 'part', 'kind', 'how', 'focus', 'surface', 'span', 'range', 'head', 'code'];
 let shown = null; // The detail that is open: { name, open }
 let isTurning = false;
 const stateNow = () => ({ ...Object.fromEntries(OF_PLACE.map(k => [k, app.state[k]])), top: $('view').scrollTop, detail: shown, at: app.state.tab === 'Code' ? code.view.place : undefined });
@@ -310,6 +311,7 @@ const names = new Names(ms => later(ms));
 const compared = new Latest(ask, ms => later(ms), 5000);
 const found = new Latest(ask, ms => later(ms), 5000);
 const ended = new Latest(ask, ms => later(ms), 5000);
+const surfaced = new Latest(ask, ms => later(ms), 5000);
 const stacked = new Latest(ask, ms => later(ms), 2500);
 const code = new Code({ app, ask, dock: $('dock') });
 // A request can take the place below the table, where the pane for code is otherwise.
@@ -375,6 +377,7 @@ function read(files, recording) {
   code.forget();
   stacked.forget();
   ended.forget();
+  surfaced.forget();
   tracer.forget({ files: files && [...files], recording });
   found.forget();
   compared.forget();
@@ -821,9 +824,11 @@ function drawView() {
     ended.want({ ask: 'ends', page: only }, items.length);
     app.ends = ended.data?.ends;
   }
+  if (tab === 'Fingerprint') surfaced.want({ ask: 'surfaces', ...about() }, items.length);
   const { scrollTop, scrollHeight, clientHeight } = view;
   const atEnd = scrollTop > 0 && scrollTop + clientHeight > scrollHeight - ROW;
-  show({ Overview: overview, Network: network, API: apis, Scripts: scripts, Execution: execution, Trace: trace }[tab](app, list));
+  show({ Overview: overview, Network: network, API: apis, Scripts: scripts, Execution: execution, Trace: trace, Fingerprint: () => fingerprint(app, surfaced) }[tab](app, list));
+  if (tab === 'Fingerprint') hangPictures(app, view.querySelector('.pictures'), surfaced.data?.pictures ?? []);
   if (tab === 'Execution') hangGraph(app, view.querySelector('.graph-box'));
   // Somebody at the end of a list follows it.
   if (atEnd && ['Trace', 'Network'].includes(tab)) view.scrollTop = view.scrollHeight;

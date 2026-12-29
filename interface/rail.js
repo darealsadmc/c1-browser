@@ -6,7 +6,7 @@ export const GROUPS = {
   Evidence: [
     ['Overview'],
     ['Network', 'Scripts', 'Code', 'Execution', 'Trace', 'VM'],
-    ['API'],
+    ['API', 'Fingerprint'],
     ['Diff', 'Search'],
     ['Recordings'],
   ],
@@ -19,6 +19,7 @@ const ICONS = {
   Overview: 'M2.5 13.5v-5M6.2 13.5v-11M9.8 13.5v-8M13.5 13.5V10',
   Network: 'M5 13.5v-11M2.5 5 5 2.5 7.5 5M11 2.5v11M8.5 11l2.5 2.5 2.5-2.5',
   API: 'M8 1.5v4M8 10.5v4M1.5 8h4M10.5 8h4M8 7.9v.2',
+  Fingerprint: 'M4 13c-1-3-1.4-9 4-9s5 6 4 9M6.5 13.5c-.6-3-1-7 1.5-7s2 4 1.7 7.2M8 9v5M2.6 6.2C4.2 1.2 11.8 1.2 13.4 6.2',
   Scripts: 'M3.5 1.5h6l3 3v10h-9zM9.5 1.5v3h3',
   Code: 'M5.5 4 1.5 8l4 4M10.5 4l4 4-4 4',
   Execution: 'M3 1.5v11h4M3 6.5h4M9.5 6.5h4.5M9.5 12.5h4.5M5.5 2.5H11',
