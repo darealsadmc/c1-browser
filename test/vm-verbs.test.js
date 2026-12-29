@@ -117,7 +117,7 @@ test('text of the page stays marked, and a recording without steps says so', { s
     assert.ok(!JSON.stringify(answer).includes('untrusted_unknown'), JSON.stringify(answer));
   }
   await assert.rejects(call('vm', { recording: file('shop.c1rec', shop()) }), /no steps of V8/);
-  await assert.rejects(call('vm', { recording: path.join(fs.mkdtempSync(path.join(store.dir, 'x')), 'no.js') }), /No such recording/); // prettier-ignore
+  await assert.rejects(call('vm', { recording: path.join(fs.mkdtempSync(path.join(store.dir, 'x')), 'no.js') }), /No recording .* recordings lists/); // prettier-ignore
 });
 
 // Found by the verifier: with a second recording the end of a loop over a text became the number 3.
