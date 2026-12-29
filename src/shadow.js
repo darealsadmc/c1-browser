@@ -13,6 +13,7 @@
 // be given a function that picks nodes which keep their history all the same.
 import { Unpacker } from './answers.js';
 import { outputsOf, row, ruleOf } from './bytecodes.js';
+import { longTexts } from './long-texts.js';
 import { numberLike } from './same-code.js';
 
 export class Ref {
@@ -182,6 +183,7 @@ export class Shadow {
   #frames = [];
   #objects = new Map();
   #texts = new Map();
+  #long; // Texts of the script, for those that the steps have only the beginning of
   #cells = new Map(); // Place -> { node, epoch }
   #lengths = new Map(); // Of arrays, by their number
   #epoch = 0;
@@ -203,6 +205,7 @@ export class Shadow {
   constructor(records, eyes = {}, like = null) {
     this.#codes = like ? numberLike(codesOf(records), like) : codesOf(records);
     this.#eyes = eyes;
+    this.#long = longTexts(records);
   }
   get codes() {
     return this.#codes;
@@ -321,8 +324,8 @@ export class Shadow {
       const length = in_.varint();
       const here = chars();
       // One that is not here whole must not be calculated with.
-      const cut = here.length < length && Object.assign(new Ref(id, 'text', here), { length });
-      this.#texts.set(id, cut || here);
+      const whole = here.length === length ? here : this.#long.whole(here, length);
+      this.#texts.set(id, whole ?? Object.assign(new Ref(id, 'text', here), { length }));
       return;
     }
     const [what, about] = [in_.text().toString('latin1'), in_.text().toString('latin1')];
@@ -889,13 +892,16 @@ export class Shadow {
       if (native && list !== undefined && name === 'pop') return this.#pop(receiver, v);
       if (native && !lookedUp && name === 'imul') return { op: 'imul', args, v };
       // A program can be kept in a text.
-      if (native && !lookedUp && name === 'charCodeAt' && typeof receiver.v === 'string') {
+      const { v: self } = receiver;
+      const isText = typeof self === 'string' || (self instanceof Ref && self.what === 'text');
+      if (native && !lookedUp && name === 'charCodeAt' && isText) {
+        const at = args[0] ?? constant(0);
         const node = {
           op: 'cell',
           as: 'char',
-          args: [receiver, args[0] ?? constant(0)],
+          args: [receiver, at],
           v,
-          cell: null,
+          cell: this.#place(receiver, at),
           serial: ++this.#serial,
         };
         this.#eyes.load?.(node, receiver, node.args[1]);
