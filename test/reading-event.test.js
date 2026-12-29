@@ -6,8 +6,8 @@ import { Session } from '../src/session.js';
 import { Site } from './shop.js';
 
 const NONE = Buffer.alloc(0); // As the browser writes everything that is no text and no number
-const ANSWERS = [['', 'string'], [NONE, 'null'], [0, 'boolean'], [0, undefined], [1, 'boolean'], ['x', 'string'], [NONE, 'undefined']]; // prettier-ignore
-const VALUES = ['', null, false, 0, true, 'x', undefined];
+const ANSWERS = [['', 'string'], [NONE, 'null'], [0, 'boolean'], [0, undefined], [1, 'boolean'], ['x', 'string'], [NONE, 'undefined'], ['1', 'string'], ['true', 'string'], ['0', 'string'], ['null', 'string']]; // prettier-ignore
+const VALUES = ['', null, false, 0, true, 'x', undefined, '1', 'true', '0', 'null'];
 
 test('a flag, null and an empty text are told apart', () => {
   const site = new Site();
