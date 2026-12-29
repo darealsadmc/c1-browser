@@ -55,7 +55,7 @@ const gap = (a, b) => {
   return x === y || (x.op === 'reg' && y.op === 'reg' && x.code === y.code && x.name === y.name) ? m - n : NaN;
 };
 
-const TWO = {
+export const TWO = {
   Add: '+',
   Add_StringConstant_Internalize: '+',
   Sub: '-',
@@ -116,7 +116,7 @@ export const CALC = {
 };
 // Whether two values are equal as far as it can be known here. V8 says the rest: `[] == ''` runs code, two BigInts look
 // the same, and so do two texts that are only known up to a point.
-function equal(a, b, strict) {
+export function equal(a, b, strict) {
   const isText = (v) => typeof v === 'string' || (v instanceof Ref && v.what === 'text');
   if (isText(a) && isText(b)) {
     if (isSame(a, b) || isSame(b, a)) return OTHER; // What was cut can differ
@@ -128,6 +128,12 @@ function equal(a, b, strict) {
   if (strict || same || (a instanceof Ref && b instanceof Ref)) return same;
   const nothing = (v) => v === null || v === undefined;
   return nothing(a) || nothing(b) ? false : OTHER;
+}
+export function typeOf(v) {
+  if (v === OTHER) return OTHER;
+  if (!(v instanceof Ref)) return typeof v;
+  if (v.what === 'text') return 'string';
+  return isCode(v) ? 'function' : 'object';
 }
 const falsy = (v) => (v instanceof Ref || v === OTHER ? false : !v);
 // What a jump asks about the accumulator. Whether it jumps when the answer is yes or no does not matter here.
@@ -972,18 +978,7 @@ export class Shadow {
     return node;
   }
   #typeOf(node) {
-    const { v } = node;
-    const type =
-      v === OTHER
-        ? OTHER
-        : !(v instanceof Ref)
-          ? typeof v
-          : v.what === 'text'
-            ? 'string'
-            : isCode(v)
-              ? 'function'
-              : 'object';
-    return { op: 'typeof', args: [node], v: type };
+    return { op: 'typeof', args: [node], v: typeOf(node.v) };
   }
   #contexts = new Map();
   #suspended = new Map(); // Code -> generator -> its registers
@@ -1122,7 +1117,7 @@ export const isFixed = (node) => {
   if (node.op === 'cell') return node.args[0].v?.what === 'Array' && isFixed(node.args[1]) && primitive(node.v);
   return node.op !== 'given' && node.op !== 'reg' && node.op !== 'call' && node.args.length > 0 && node.args.every(isFixed); // prettier-ignore
 };
-const TYPES = ['number', 'string', 'symbol', 'boolean', 'bigint', 'undefined', 'function', 'object']; // V8's TestTypeOfFlags
+export const TYPES = ['number', 'string', 'symbol', 'boolean', 'bigint', 'undefined', 'function', 'object']; // V8's TestTypeOfFlags
 const GLOBAL = constant(new Ref('global', 'scope', 'global'));
 const LENGTH = constant('length');
 // a + 2 - 1 is a + 1: the top of a stack has to look the same however it was reached.
