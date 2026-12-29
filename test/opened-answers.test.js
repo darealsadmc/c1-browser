@@ -87,7 +87,7 @@ test('a request with its headers, what it sent and what came back', async (t) =>
   const eventOf = (part) => events.find((e) => e.what.includes(part)).event;
   const sent = eventOf('collect.example');
   const request = await call('request', { ...live, event: sent });
-  assert.match(request.req_headers.cookie, /^<masked/);
+  assert.match(request.req_headers.cookie, /^<hidden/);
   assert.equal(request.req_headers['content-type'], 'text/plain');
   assert.match((await call('body', { ...live, event: sent, part: 'sent' })).data, /^\{"d":/);
   assert.equal((await call('body', { ...live, event: sent })).data, 'ok');
@@ -127,5 +127,5 @@ test('secrets stay masked, and words of the page inside their marks', async (t) 
   }
   const cookie = events.find((e) => e.did === 'cookie set').event;
   const value = await call('value', { ...live, event: cookie });
-  assert.match(JSON.stringify(value), /<masked: \d+ chars/);
+  assert.match(JSON.stringify(value), /<hidden: \d+ char/);
 });

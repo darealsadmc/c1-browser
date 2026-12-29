@@ -16,9 +16,9 @@ import {
   whyOf,
 } from './overview.js';
 import { unpackLater } from './platform.js';
+import { SECRET_HEADER } from './secret-sources.js';
 import { fromPage } from './untrusted.js';
 
-const SECRET = /^(cookie|set-cookie|authorization|proxy-authorization)$/i;
 const NEXT =
   'events(recording, kind, text) lists single events; why, value and source explain one; request and body show what was sent and received; scripts lists all code; follow, find and ask go across events.';
 
@@ -99,7 +99,7 @@ function sendAt(opened, event) {
 function headersOf(list, secret) {
   const all = {};
   for (const [name, value] of list ?? []) {
-    const shown = SECRET.test(name) ? secret(value) : value;
+    const shown = SECRET_HEADER.test(name) ? secret(value) : value;
     all[name] = Object.hasOwn(all, name) ? `${all[name]}\n${shown}` : shown;
   }
   return fromPage('header', all);

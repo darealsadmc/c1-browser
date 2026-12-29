@@ -6,11 +6,11 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { launch } from '../src/browser.js';
+import { launch, testBuild } from '../src/browser.js';
 import { probe } from './integrity-probe.js';
 
 const HOME = process.env.C1_SRC ?? 'C:\\src\\c1';
-const OURS = process.env.C1_BROWSER ?? path.join(HOME, 'src/out/Component/brave.exe');
+const OURS = testBuild();
 const BASELINE = process.env.C1_BASELINE ?? path.join(HOME, 'baseline/brave.exe');
 const skip = [OURS, BASELINE].every((file) => fs.existsSync(file)) ? false : 'both browser builds are needed';
 

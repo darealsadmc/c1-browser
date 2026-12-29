@@ -2,7 +2,25 @@
 // `seen` are the arguments that are recorded, `unseen` others that the decompiled code has to answer as well.
 const over = (body) => `function f(s) { ${body.replace('EACH', 'for (let i = 0; i < s.length; i++)')} }`;
 const texts = { seen: ['hello world'], unseen: [['c1'], ['another text, longer é'], ['zz']] };
-const words = { seen: [[1, 2], [3, 4, 5, 6]], unseen: [[[0, 0], [0, 0, 0, 0]], [[-5, 77], [9, 8, 7, 6]]] }; // prettier-ignore
+const words = {
+  seen: [
+    [1, 2],
+    [3, 4, 5, 6],
+  ],
+  unseen: [
+    [
+      [0, 0],
+      [0, 0, 0, 0],
+    ],
+    [
+      [-5, 77],
+      [9, 8, 7, 6],
+    ],
+  ],
+};
+const words16 = (first) => [[first, -2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]];
+const block = { seen: [[128, ...Array(15).fill(0)]], unseen: [words16(1)] };
+const md5Table = Array.from({ length: 64 }, (_, n) => Math.floor(Math.abs(Math.sin(n + 1)) * 2 ** 32) | 0);
 
 export const programs = {
   sort: {
@@ -62,6 +80,37 @@ export const programs = {
       if (c & 1) { c = (c >>> 1) ^ 0xedb88320; } else { c = c >>> 1; } } } return (c ^ -1) >>> 0;`),
     ...texts,
     is: 'CRC-32',
+  },
+  // One block of 64 bytes, given as 16 words. Real copies fill up the text before this.
+  md5: {
+    code: `function f(m) { const k = [${md5Table}]; const r = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21];
+      let a = 0x67452301; let b = 0xefcdab89 | 0; let c = 0x98badcfe | 0; let d = 0x10325476;
+      for (let i = 0; i < 64; i++) { let x = 0; let g = i;
+        if (i < 16) { x = (b & c) | (~b & d); }
+        else { if (i < 32) { x = (d & b) | (~d & c); g = (5 * i + 1) & 15; }
+          else { if (i < 48) { x = b ^ c ^ d; g = (3 * i + 5) & 15; } else { x = c ^ (b | ~d); g = (7 * i) & 15; } } }
+        x = (x + a + k[i] + m[g]) | 0; const s = r[((i >> 4) << 2) + (i & 3)];
+        a = d; d = c; c = b; b = (b + ((x << s) | (x >>> (32 - s)))) | 0; }
+      return ((a + 0x67452301) | 0) + ':' + ((b + 0xefcdab89) | 0) + ':' + ((c + 0x98badcfe) | 0) + ':' +
+        ((d + 0x10325476) | 0); }`,
+    ...block,
+    is: 'MD5',
+  },
+  sha1: {
+    code: `function f(m) { const w = []; for (let i = 0; i < 80; i++) { let x = 0;
+        if (i < 16) { x = m[i]; } else { x = w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]; x = (x << 1) | (x >>> 31); }
+        w[i] = x; }
+      let a = 0x67452301; let b = 0xefcdab89 | 0; let c = 0x98badcfe | 0; let d = 0x10325476; let e = 0xc3d2e1f0 | 0;
+      for (let i = 0; i < 80; i++) { let x = 0;
+        if (i < 20) { x = ((b & c) | (~b & d)) + 0x5a827999; }
+        else { if (i < 40) { x = (b ^ c ^ d) + 0x6ed9eba1; }
+          else { if (i < 60) { x = ((b & c) | (b & d) | (c & d)) + 0x8f1bbcdc; } else { x = (b ^ c ^ d) + 0xca62c1d6; } } }
+        x = (((a << 5) | (a >>> 27)) + x + e + w[i]) | 0;
+        e = d; d = c; c = (b << 30) | (b >>> 2); b = a; a = x; }
+      return ((a + 0x67452301) | 0) + ':' + ((b + 0xefcdab89) | 0) + ':' + ((c + 0x98badcfe) | 0) + ':' +
+        ((d + 0x10325476) | 0) + ':' + ((e + 0xc3d2e1f0) | 0); }`,
+    ...block,
+    is: 'SHA-1',
   },
   // Looks a little like a hash and is none of them.
   sum: {

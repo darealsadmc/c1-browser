@@ -9,8 +9,9 @@ import { live } from '../src/live.js';
 import { offsetOf } from '../src/overview.js';
 import { Store } from '../src/store.js';
 import { harness } from '../src/verbs.js';
+import { testBuild } from '../src/browser.js';
 
-const OURS = process.env.C1_ENGINE ?? path.join(process.env.C1_SRC ?? 'C:\\src\\c1', 'src/out/Component/brave.exe');
+const OURS = testBuild();
 const skip = fs.existsSync(OURS) ? false : 'our browser build is not on this computer';
 const WASM = [0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 127, 3, 2, 1, 0, 7, 5, 1, 1, 102, 0, 0, 10, 6, 1, 4, 0, 65, 42, 11];
 const BIG = 3 << 20;

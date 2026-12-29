@@ -1,4 +1,5 @@
 // The views. Each gets the items that pass the filters and gives back elements; the rows are all made by grid.js.
+import { SLICES } from './column-menu.js';
 import { callsIn, callsOf } from './counts.js';
 import { only } from './filter.js';
 import { barred, grid } from './grid.js';
@@ -18,15 +19,14 @@ const narrow = app => app.room < 500;
 const button = (text, onclick, more = {}) => el('button', { class: 'plain', type: 'button', onclick, ...more }, text);
 const itemRow = app => i => ({ 'data-id': i.id, chosen: app.state.chosen === i.id });
 
-// The tables that can be written as exact rows, see src/slice.js.
-const SLICES = { api: 'apis', network: 'requests', scripts: 'scripts', compiled: 'scripts', functions: 'functions', trace: 'events', tree: 'events', stacks: 'stacks' };
 // One line above a table: a choice, numbers, and what can be done with all rows.
 export function viewBar(app, name, choices, facts, ...more) {
+  const small = app.room < 500; // Then the menu of the columns has the copies
   return el('div', { class: 'toolbar', 'data-key': 'toolbar' },
     choices && el('div', { class: 'chips', role: 'group' }, ...choices.map(([title, on, choose, n]) => el('button', { type: 'button', 'aria-pressed': String(on), onclick: choose }, title, n !== undefined && el('span', { class: 'soft' }, ` ${count(n)}`)))),
     el('span', { class: 'facts cut soft', title: facts }, facts), ...more.filter(Boolean),
-    SLICES[name] && button('JSONL', async e => app.copy(await app.slice(SLICES[name]), e.target), { title: 'Copy the rows of the chosen time as JSON Lines: fixed order and fields, units in the first line' }),
-    name && button('TSV', e => app.copy(app.tsv(name), e.target), { title: 'Copy all rows with the chosen columns' }),
+    !small && SLICES[name] && button('JSONL', async e => app.copy(await app.slice(SLICES[name]), e.target), { title: 'Copy the rows of the chosen time as JSON Lines: fixed order and fields, units in the first line' }),
+    !small && name && button('TSV', e => app.copy(app.tsv(name), e.target), { title: 'Copy all rows with the chosen columns' }),
     name && button('Columns', e => app.chooseColumns(name, { x: e.clientX, y: e.target.getBoundingClientRect().bottom + 2 }), { title: 'Choose columns. Drag the edge of a head for its width' }));
 }
 const block = (title, note, ...children) => el('section', { class: 'block', 'data-key': title }, el('header', {}, el('h2', {}, title), el('span', { class: 'soft' }, note)), ...children);
@@ -324,7 +324,7 @@ export function overview(app, items) {
       })),
       cookies.length > 0 && block('Cookies', `${count(cookies.length)} cookies  ${count(callsIn(stores))} writes`, grid(app, 'cookies', {
         rows: cookies, most: 14, attributes: r => itemRow(app)(r.last),
-        columns: [{ key: 'name', title: 'Name', value: r => targetOf(r.last) }, { key: 'domain', title: 'Domain', width: 'minmax(0, 130px)', soft: true, value: r => r.last.domain }, { key: 'size', title: 'Size', width: '46px', num: true, value: r => r.last.size }, { ...N, title: 'Writes' }, { key: 'by', title: 'Set by', width: 'minmax(0, 1fr)', soft: true, value: r => (r.last.by === 'server' ? 'Set-Cookie' : `${fnOf(r.last.who)} ${spot(r.last.who)}`) }],
+        columns: [{ key: 'name', title: 'Name', value: r => targetOf(r.last) }, { key: 'domain', title: 'Domain', width: 'minmax(0, 130px)', soft: true, value: r => r.last.domain }, { key: 'size', title: 'Size', width: '46px', num: true, value: r => r.last.size }, { ...N, title: 'Writes' }, { key: 'by', title: 'Set by', width: 'minmax(0, 1fr)', soft: true, value: r => (r.last.by === 'server' ? 'Set-Cookie' : r.last.by === 'unknown' ? 'not known' : `${fnOf(r.last.who)} ${spot(r.last.who)}`) }],
       })),
       changes(app)));
 }

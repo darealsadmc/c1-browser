@@ -1,6 +1,6 @@
 // What a request, cookie or message holds, field by field, with everything that wraps it opened.
 import { Buffer, unpackLater } from './platform.js';
-import { leaves, plainBase64, textOf } from './unwrap.js';
+import { leavesLater, plainBase64, textOf } from './unwrap.js';
 
 // One spelling for text and bytes, so that what one call made can be found again in what the next one was given.
 export function spelled(value) {
@@ -44,7 +44,8 @@ async function piecesOf(session, item) {
 // Each is { at, text }, where `at` is the way to it, such as "body d (base64).ua".
 export async function fieldsOf(session, item) {
   const pieces = await piecesOf(session, item);
-  return pieces.flatMap(([where, value]) =>
-    leaves(value).map((leaf) => ({ ...leaf, at: [where, leaf.at].filter(Boolean).join(' ') })),
+  const fields = await Promise.all(pieces.map(([, value]) => leavesLater(value)));
+  return fields.flatMap((list, n) =>
+    list.map((leaf) => ({ ...leaf, at: [pieces[n][0], leaf.at].filter(Boolean).join(' ') })),
   );
 }

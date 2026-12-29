@@ -118,6 +118,23 @@ function pageOf(lines, { after = 0, limit = 200 }) {
   return { shown: lines.slice(after, end), ...(lines.length > end && { more: `after: ${end}` }) };
 }
 
+// The program of one run: [{ id, line }], a line being address, opcode, operands, what it does and how often it ran.
+export function listingOf(vm, run, other) {
+  const { listing } = vm.code(run, other);
+  const letters = new Map(opcodeTable(vm.explained).map((o) => [o.opcode, o.letters]));
+  return listing.map((r) => {
+    const operands = [...r.operands]
+      .filter(([key]) => letters.get(r.opcode).has(key))
+      .map(([key, v]) => `${letters.get(r.opcode).get(key)}=${valueText(v)}`);
+    const ways = r.ways.map((w) =>
+      joined([w.when && `when ${w.when}:`, ...w.calls.map((c) => `${c};`), w.does, w.go, !w.ran && '(never ran)'], ' '),
+    );
+    const does = r.explained ? ways.join(' | ') : `not explained -> ${r.goes.join(' or ') || 'the end'}`;
+    const line = `${r.id.padStart(6)}  ${String(r.opcode).padStart(5)}  ${operands.join(' ').padEnd(16)}  ${does}  ${r.count}x`;
+    return { id: r.id, pc: r.pc, line };
+  });
+}
+
 const testedRow = ({ opcode, verdict, cases, repeated, examples }) => ({
   opcode,
   verdict,
@@ -355,21 +372,7 @@ const verbs = {
     };
   },
   listing(vm, { run, other, after, limit }) {
-    const { listing } = vm.code(run, other);
-    const letters = new Map(opcodeTable(vm.explained).map((o) => [o.opcode, o.letters]));
-    const lines = listing.map((r) => {
-      const operands = [...r.operands]
-        .filter(([key]) => letters.get(r.opcode).has(key))
-        .map(([key, v]) => `${letters.get(r.opcode).get(key)}=${valueText(v)}`);
-      const ways = r.ways.map((w) =>
-        joined(
-          [w.when && `when ${w.when}:`, ...w.calls.map((c) => `${c};`), w.does, w.go, !w.ran && '(never ran)'],
-          ' ',
-        ),
-      );
-      const does = r.explained ? ways.join(' | ') : `not explained -> ${r.goes.join(' or ') || 'the end'}`;
-      return `${r.id.padStart(6)}  ${String(r.opcode).padStart(5)}  ${operands.join(' ').padEnd(16)}  ${does}  ${r.count}x`;
-    });
+    const lines = listingOf(vm, run, other).map((r) => r.line);
     const { shown, more } = pageOf(lines, { after, limit });
     return { total: lines.length, columns: 'address opcode operands effect times', data: fromPage('script', { lines: shown }), more }; // prettier-ignore
   },
@@ -393,8 +396,8 @@ const verbs = {
   },
 };
 
-export function vmVerbs(store, { str, int, hidden, alone }) {
-  const open = vmOpener(store, hidden, alone);
+// `traces` opens them (src/vm-recording.js); src/payload-verbs.js uses the same, so a trace is not made twice.
+export function vmVerbs(store, { str, int, hidden, alone, traces: open = vmOpener(store, hidden, alone) }) {
   return {
     vm: {
       about:
@@ -403,7 +406,10 @@ export function vmVerbs(store, { str, int, hidden, alone }) {
       need: ['recording'],
       props: {
         recording: str(
-          'SESSION:SCRIPT, such as 12:3, for a script of a recorded session, which runs again offline with every step of V8 written down; or the path of a trace (.c1rec), or of a script (.js) that is run in the V8 test program first',
+          'live, the number of a saved session, or the name or path of a recording, with script. Or the path of a trace that holds every step already',
+        ),
+        script: int(
+          'A script of the recording, by its number. It runs again offline with every step of V8 written down, which takes a while the first time',
         ),
         show: { type: 'string', enum: PARTS, description: 'Default summary' },
         against: str(
@@ -431,8 +437,8 @@ export function vmVerbs(store, { str, int, hidden, alone }) {
         after: int('Leave out this many rows, to read on', 0),
         limit: int('Maximum rows', 1, 5000),
       },
-      async run({ recording, show = 'summary', against, run = 1, dispatcher, fetch, thread, layer = 1, as, ...o }) {
-        const vm = await open(recording, {
+      async run({ recording, script, show = 'summary', against, run = 1, dispatcher, fetch, thread, layer = 1, as, ...o }) {
+        const vm = await open(script === undefined ? recording : `${recording}:${script}`, {
           dispatcher,
           thread,
           layer,

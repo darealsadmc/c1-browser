@@ -119,7 +119,7 @@ test('what a page wrote stays marked, and cookies stay hidden from an agent that
     .flatMap((r) => r.found_in)
     .filter((f) => f.field?.text === 'cookie' || f.where === 'value');
   assert.equal(near.length, 2);
-  for (const n of near) assert.match(n.near.text, /^<masked/);
+  for (const n of near) assert.match(n.near.text, /^<hidden/);
   assert.equal((await call('find', { recording, text: HOME })).pages, undefined);
 });
 
@@ -134,7 +134,7 @@ const PACKED = {
     `--x\r\nContent-Disposition: form-data; name="d"\r\n\r\n${Buffer.from(text).toString('base64')}\r\n--x--\r\n`,
 };
 for (const [name, pack] of Object.entries(PACKED)) {
-  test(`a value is found in ${name}`, { todo: 'Search across code and execution' }, async (t) => {
+  test(`a value is found in ${name}`, async (t) => {
     const { call, file } = desk(t);
     const value = 'only-in-this-body-71';
     const extra = (site, at) => site.request(at(4), 'https://collect.example/packed', { body: pack(value) });
@@ -142,3 +142,62 @@ for (const [name, pack] of Object.entries(PACKED)) {
     assert.equal(found.total, 1);
   });
 }
+
+// Two and more layers, and not only in what was sent.
+const VALUE = 'only-in-this-body-71';
+const b64 = (value) => Buffer.from(value).toString('base64');
+const DEEPER = {
+  'gzip in base64 in JSON in an address': encodeURIComponent(
+    JSON.stringify({ d: PACKED['gzip in base64'](JSON.stringify({ v: VALUE })) }),
+  ),
+  'hex in base64': b64(PACKED.hex(VALUE)),
+  'a JWT in a form': `kind=1&token=${PACKED['a part of a JWT'](VALUE)}`,
+  'deflate in hex': zlib.deflateSync(JSON.stringify([VALUE])).toString('hex'),
+};
+for (const [name, packed] of Object.entries(DEEPER)) {
+  test(`a value is found in ${name}, wherever it stands`, async (t) => {
+    const { call, file } = desk(t);
+    const extra = (site, at) => {
+      site.request(at(4), 'https://collect.example/packed', { body: packed });
+      site.request(at(4), 'https://collect.example/given', { answer: packed });
+      site.message(at(4), packed);
+      site.read(at(3), 'Window', 'btoa', packed, { args: [{ value: packed, kind: 'string' }] });
+    };
+    const found = await call('find', { recording: file('shop.c1rec', shop({ extra })), text: VALUE });
+    assert.equal(found.requests.total, 2);
+    assert.deepEqual(found.requests.items.map((r) => r.found_in[0].where).toSorted(), ['answer', 'sent']);
+    assert.equal(found.readings.total, 1);
+    assert.equal(found.messages.total, 2);
+    assert.equal(found.not_proven, undefined);
+  });
+}
+
+test('an answer of nothing says what was looked for, and what could not be opened', async (t) => {
+  const { call, file } = desk(t, { typed: true });
+  const locked = crypto.createHash('sha512').update('a').digest();
+  const extra = (site, at) => {
+    site.request(at(4), 'https://collect.example/locked', {
+      body: JSON.stringify({ kind: 1, sealed: locked.toString('base64') }),
+    });
+    site.request(at(4), 'https://collect.example/bytes', { body: locked, answer: locked });
+  };
+  const found = await call('find', { recording: file('shop.c1rec', shop({ extra })), text: 'never-was-there' });
+  assert.equal(found.total, 0);
+  for (const word of ['base64', 'hex', 'JWT', 'gzip', 'SHA-256']) assert.ok(found.looked_for.includes(word), word);
+  assert.match(found.not_proven, /does not mean it is not there/);
+  const rows = found.could_not_open.items.map(({ where, holds, data }) => [where, holds, data?.field]);
+  assert.deepEqual(rows, [
+    ['sent', 'letters in an unknown packing', 'body sealed'],
+    ['sent', 'bytes', undefined],
+    ['answer', 'bytes', undefined],
+  ]);
+  assert.deepEqual(unknownFields(found), []);
+  assert.deepEqual(
+    outside(found).filter((s) => s.includes('sealed')),
+    [],
+  );
+  // Where everything could be read, nothing is said to be closed.
+  const plain = await call('find', { recording: file('plain.c1rec', shop()), text: 'never-was-there' });
+  assert.equal(plain.could_not_open, undefined);
+  assert.ok(plain.not_proven);
+});

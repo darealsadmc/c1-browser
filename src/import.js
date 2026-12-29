@@ -1,11 +1,13 @@
 // Turns files of the C++ recorder into a saved session, the same kind `live` saves, without any help from the debugging interface.
 import fs from 'node:fs';
 import path from 'node:path';
+import { whoSet } from './cookie-answers.js';
 import { EngineItems } from './engine.js';
 import { placeOf } from './opened.js';
 import { OrderBook } from './order.js';
 import { Peers } from './peers.js';
 import { keepTape } from './replay.js';
+import { afterStyle } from './style-askers.js';
 import { AnswerBook } from './tape.js';
 import { Wire } from './wire.js';
 
@@ -63,7 +65,13 @@ export function importRecording(store, files, { label = 'recorded', url, config 
   const pageOf = (frame, process) => frame ? frames.get(frame) ?? frame : only(process);
   for (const [id, frame, process] of scripts) store.update('scripts', id, { target: pageOf(frame, process) ?? null });
 
-  const events = [], byRequest = new Map(), askers = new Map(), moves = [];
+  // A cookie that a server set, or somebody nobody saw.
+  const cookieEvent = ({ stack, deeper, time, mark, answer, unsure, ...i }) => {
+    const r = byRequest.get(`${i.request}`) ?? byAnswer.get(answer);
+    const by = unsure === 'writer' ? 'unknown' : 'server';
+    return { at: wall(time), ...i, by, page: r ? r.page : pageOf(undefined, mark[0]), request: r?.request, why: r ? [] : [{ gap: whoSet(unsure) }] };
+  };
+  const events = [], byRequest = new Map(), byAnswer = new Map(), askers = new Map(), moves = [];
   for (const i of items) if (i.kind === 'request') { if (i.request !== undefined) askers.set(`${i.mark[0]}:${i.request}`, i); else moves.push(i); }
   requests.sort((a, b) => (a.hops[0]?.at ?? 0) - (b.hops[0]?.at ?? 0));
   for (const r of requests) {
@@ -86,9 +94,12 @@ export function importRecording(store, files, { label = 'recorded', url, config 
         if (!socket.whole) store.insert('gaps', { instance, what: 'socket', detail: `request ${row}: part of its messages was lost` });
       } else if (end && !r.body.whole) store.insert('gaps', { instance, what: 'response-body', detail: `request ${row}: ${r.ended ? 'part of the answer was lost' : 'still running when the recording ended'}` });
       if (end && r.body.packed) store.insert('gaps', { instance, what: 'response-body', detail: `request ${row}: still packed as ${r.body.packed}` });
+      byAnswer.set(`${r.task}:${n}`, { page, ...(own ? {} : { request: row }) });
       if (own) return; // The browser asked for itself. Kept as a request, but no page did it.
       const item = { kind: 'send', at: wall(h.at / 1e6), page, request: row, method, url: h.url, type, status: h.status, cached: h.cached || undefined, sent: n ? 0 : r.upload.bytes.length, ...(!n && r.upload.bytes.length && { body: r.upload.bytes.subarray(0, BODY).toString('utf8') }), received: end ? r.body.bytes.length : 0, ...(end && r.error && { error: `net error ${r.error}` }),
         ...(socket && talk(socket)), ...(stack.length && { who: stack[0], stack, exact: true }), why: n ? [{ what: 'the server redirected here', who: { url: r.hops[n - 1].url } }] : stack.length ? engine.why(asker) : [{ gap: 'no script initiator: parser, browser or user' }] };
+      const late = n ? null : afterStyle(type, stack, store.script(stack[0]?.script));
+      if (late) Object.assign(item, late, { stack: undefined, exact: undefined, why: [...late.why, ...item.why] });
       if (!page) item.why.push({ gap: 'the page is not known: nothing ran in this frame' });
       events.push(item); if (!n && r.id !== undefined) byRequest.set(`${r.id}`, item);
     });
@@ -106,7 +117,7 @@ export function importRecording(store, files, { label = 'recorded', url, config 
   for (const i of items) {
     if (['request', 'peer', 'pause', 'looked'].includes(i.kind)) continue;
     const { frame, time } = i;
-    if (i.by === 'server') { const r = byRequest.get(`${i.request}`); const { stack, deeper, ...rest } = i; delete rest.time; events.push({ at: wall(time), ...rest, page: r?.page, request: r?.request, why: [] }); continue; }
+    if (i.by === 'server') { events.push(cookieEvent(i)); continue; }
     events.push({ at: wall(time), page: pageOf(frame, i.mark[0]), ...engine.told(i) });
   }
   events.sort((a, b) => a.at - b.at).forEach((e, n) => { e.id = n + 1; });

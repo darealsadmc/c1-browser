@@ -14,7 +14,7 @@ test('one press opens a kept recording', { skip, timeout: 60000 }, async (t) => 
   fs.writeFileSync(path.join(folder, 'shop.c1rec'), shop());
   const server = await serveInterface(path.join(folder, 'shop.c1rec'));
   t.after(server.close);
-  const c1 = await (await start(t)).open(`${server.url}#Open`);
+  const c1 = await (await start(t)).open(`${server.url}#Recordings`);
   const row = `document.querySelector('#view .row[data-kept]')`;
   const text = await until('the list', () => c1(`${row}?.innerText`), (s) => /shop\.example/.test(s)); // prettier-ignore
   assert.match(text, /\d{4}-\d\d-\d\d \d\d:\d\d:\d\d/);

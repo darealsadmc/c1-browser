@@ -10,8 +10,9 @@ import readline from 'node:readline';
 import test from 'node:test';
 import { setTimeout } from 'node:timers/promises';
 import { CANARY, outside, unknownFields } from './hostile.js';
+import { testBuild } from '../src/browser.js';
 
-const BROWSER = process.env.C1_BROWSER ?? 'C:\\src\\c1\\browser\\brave.exe';
+const BROWSER = testBuild();
 const skip = !fs.existsSync(BROWSER) && 'needs our own browser build';
 const AWAY = ['--window-position=-32000,-32000', '--disable-features=CalculateNativeWinOcclusion'];
 const QUIET = ['--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--disable-sync'];
@@ -185,7 +186,7 @@ test('an agent reads a browser that is open, over the protocol', { skip, timeout
     assert.doesNotMatch(JSON.stringify(answer.cookies ?? ''), /secret-visitor-number/);
   }
   const cookie = await eventOf('store', 'visitor');
-  assert.match(JSON.stringify(await call('value', { ...live, event: cookie })), /<masked: \d+ chars/);
+  assert.match(JSON.stringify(await call('value', { ...live, event: cookie })), /<hidden: \d+ char/);
 
   // A crash leaves the recording behind, and that is not a running browser.
   browser.kill();

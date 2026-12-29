@@ -44,6 +44,16 @@ export function nameAndPlace(url, script) {
   const cut = whole.replace(/\/$/, '').lastIndexOf('/');
   return cut < 0 ? [whole, ''] : [whole.slice(cut + 1), whole.slice(0, cut)];
 }
+// Two lines for code, with one name in every view: a script inside HTML by where it begins, one that was made at run
+// time by its number and who made it. The arguments are a script of a session.
+const INLINE = '(inline)';
+export function codeName({ id, url, kind, inline, line, column, maker }) {
+  if (inline) return [`${INLINE}:${line + 1}:${column + 1}`, file(url)];
+  if (url || !maker) return nameAndPlace(url, id);
+  return [file(url, id), `${kind === 'eval' ? 'eval' : 'compiled'} by ${place(maker)}`];
+}
+// The code a function belongs to, without its place.
+export const fileOf = (who) => (who.inline ? `${INLINE} ${file(who.url)}` : file(who.url, who.script));
 // What Chromium's most common network error numbers mean.
 const ERRORS = {
   '-2': 'failed',
@@ -71,7 +81,7 @@ export const reading = (item) => (item.how ? item.name : spoken(item.name));
 const lastPart = (url) => (/^https?:/.test(url ?? '') ? nameAndPlace(url)[0] : null);
 // chunk.js:1:246220
 export const spot = (who) =>
-  who ? `${lastPart(who.url) ?? file(who.url, who.script)}${who.line ? `:${who.line}:${who.column ?? 0}` : ''}` : '';
+  who ? `${who.inline ? INLINE : (lastPart(who.url) ?? file(who.url, who.script))}${who.line ? `:${who.line}:${who.column ?? 0}` : ''}` : '';
 export const fnOf = (who) => (who ? who.fn || '(anonymous)' : '');
 export const place = (who) => (who ? `${fnOf(who)} ${spot(who)}` : '');
 
@@ -129,7 +139,7 @@ const RESULT = {
       `${i.size ?? 0} B`,
       i.domain,
       i.httpOnly && 'HttpOnly',
-      i.by === 'server' ? 'Set-Cookie' : i.api,
+      i.by === 'server' ? 'Set-Cookie' : i.by === 'unknown' ? 'writer not known' : i.api,
       i.refused && `rejected ${i.because ?? ''}`,
     ]
       .filter(Boolean)

@@ -66,6 +66,7 @@ constants
 control
 cookies
 copies
+could_not_open
 count
 counts
 cut
@@ -113,11 +114,16 @@ group
 groups
 handed
 handed_back
+handed_out_instead
+handed_over
 handler_made
 height
 here
 hex
+hidden
+hidden_note
 hidden_text
+hidden_values
 hits
 holds
 host
@@ -154,6 +160,8 @@ lines
 listens
 live
 loaded
+looked_at
+looked_for
 looks_like
 machine
 made_by
@@ -177,6 +185,7 @@ never_ran
 new
 next_change
 not_explained
+not_proven
 not_searched
 not_the_page
 notes
@@ -311,6 +320,7 @@ view
 visible_text
 visit
 visits
+vm
 wasm
 wasm_calls
 went_into

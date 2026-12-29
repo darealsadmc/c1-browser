@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { compile } from '../bench/compile.js';
 import { programs } from '../bench/programs.js';
-import { tablesIn } from '../src/algorithms.js';
+import { algorithmsIn, tablesIn } from '../src/algorithms.js';
 import { decompile } from '../src/decompile.js';
 import { explain } from '../src/explain.js';
 import { lift } from '../src/lift.js';
@@ -53,4 +53,30 @@ test('tables are known by what stands in them', () => {
   // Too few, or one that is wrong.
   assert.deepEqual(names(md5.slice(1).map((v, n) => [n + 1, v])), []);
   assert.deepEqual(names([...md5, 1].map((v, n) => [n, v])), []);
+});
+
+test('MD5 and SHA-1 share their start values, so those alone name both', () => {
+  const START = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476];
+  const MD5 = Array.from({ length: 64 }, (_, n) => Math.floor(Math.abs(Math.sin(n + 1)) * 2 ** 32));
+  const block = (numbers) => ({ pc: 0, end: {}, body: numbers.map((n, pc) => ({ pc, to: ['var', `v${pc}`], f: ['num', n | 0] })) }); // prettier-ignore
+  const inTable = { cells: new Map(MD5.map((v, n) => [`7.${n}`, v])) };
+  const names = (functions, initial) =>
+    algorithmsIn(
+      functions.map((numbers, n) => ({ name: `f${n}`, blocks: [block(numbers)] })),
+      initial,
+    ).map((a) => `${a.in ?? 'table'} ${a.name} ${a.sure}`);
+
+  assert.deepEqual(names([START]), ['f0 MD5 or SHA-1 likely']);
+  // The fifth start value, or one of the rounds that only SHA-1 has. The first two of them are in MD4 as well.
+  assert.deepEqual(names([[...START, 0xc3d2e1f0]]), ['f0 SHA-1 likely']);
+  assert.deepEqual(names([[...START, 0xca62c1d6]]), ['f0 SHA-1 likely']);
+  assert.deepEqual(names([[...START, 0x5a827999, 0x6ed9eba1]]), ['f0 MD5 or SHA-1 likely']);
+  assert.deepEqual(names([[...START, 0xc3d2e1f0, 0x5a827999, 0x6ed9eba1]]), ['f0 SHA-1 strong']);
+  // The table in memory, one by one in the code, only a part of it, or in another function.
+  assert.deepEqual(names([START], inTable), ['f0 MD5 strong']);
+  assert.deepEqual(names([[...START, ...MD5]]), ['f0 MD5 strong']);
+  assert.deepEqual(names([[...START, ...MD5.slice(0, 20)]]), ['f0 MD5 likely']);
+  assert.deepEqual(names([START, MD5]), ['f0 MD5 likely']);
+  // A library with both.
+  assert.deepEqual(names([START, [...START, 0xc3d2e1f0, 0x5a827999, 0x6ed9eba1]], inTable), ['f0 MD5 strong', 'f1 SHA-1 strong']); // prettier-ignore
 });

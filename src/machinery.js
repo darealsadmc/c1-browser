@@ -1,14 +1,18 @@
 // The part of an obfuscated script that only exists to decode its texts: the decoders, the list they read, the code
 // that first brings that list into order, and everything else that nothing but these uses.
+import { VALUE_NAMES } from './constants.js';
 import { listOf } from './rewrite.js';
-import { usedBy } from './scopes.js';
+import { usedBy, walk } from './scopes.js';
 
-// Names of the page or the language that such code may use. It changes nothing with them.
+// Names of the page or the language that a decoder may use.
 const HARMLESS = new Set(
   `Array ArrayBuffer Boolean Buffer Date Error Function JSON Math Number Object RangeError RegExp String Symbol TextDecoder
   TypeError Uint8Array Map Set atob btoa decodeURIComponent encodeURIComponent escape unescape eval global globalThis
   isNaN parseFloat parseInt self undefined window NaN Infinity arguments require`.split(/\s+/),
 );
+
+// Those a statement may call when it is taken away. Through the others it could change the page.
+const PAGE = new Set(['window', 'self', 'global', 'globalThis', 'eval', 'Function', 'Buffer', 'require', 'arguments']);
 
 // { program: { code, names } that decodes without the rest, rest: the script without what only the decoders use,
 //   taken: that part, removed: how many statements it has }
@@ -22,7 +26,7 @@ export function machineryOf(scope, text, decoders) {
     const part = collect(list, starts, scope);
     for (const v of part.variables) names.add(v.name);
     code += part.statements.map((s) => `${text.slice(s.start, s.end)};\n`).join('');
-    for (const s of unused(part)) gone.add(s);
+    for (const s of unused(part, scope)) gone.add(s);
   }
   let [rest, taken] = ['', ''];
   let at = 0;
@@ -84,9 +88,23 @@ function arranges(s, uses, names, variables) {
   return uses.size > 0 && [...uses].every((v) => variables.has(v)) && [...names].every((n) => HARMLESS.has(n));
 }
 
+// Whether a statement only calls what the language has, such as `parseInt(x)` and `String.fromCharCode(x)`. Anything
+// else that is done with a built-in name could change it: `Math.imul = f`, `String.prototype.x = 1`, `f(window)`.
+function onlyCalls(s, { of, parents }) {
+  const isCalled = (node, by) => /^(Call|New)Expression$/.test(by.type) && by.callee === node;
+  return [...walk(s)].every((id) => {
+    if (of.get(id) !== null || VALUE_NAMES.includes(id.name)) return true;
+    const above = parents.get(id);
+    const isObject = above.type === 'MemberExpression' && above.object === id && isCalled(above, parents.get(above));
+    return !PAGE.has(id.name) && (isCalled(id, above) || isObject);
+  });
+}
+
 // Those statements whose variables nothing else uses.
-function unused({ statements, about }) {
-  const gone = new Set(statements.filter((s) => [...about.get(s).names].every((n) => HARMLESS.has(n))));
+function unused({ statements, about }, scope) {
+  const canGo = (s) =>
+    [...about.get(s).names].every((n) => HARMLESS.has(n)) && (s.type !== 'ExpressionStatement' || onlyCalls(s, scope));
+  const gone = new Set(statements.filter(canGo));
   const isGone = (id) => [...gone].some((s) => covers(s, id));
   for (let size = -1; size !== gone.size;) {
     size = gone.size;

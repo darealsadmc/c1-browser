@@ -92,7 +92,7 @@ function stacks(app, rows) {
       { key: 'calls', title: 'Calls ≥', about: 'Recorded calls; repeats after the 2,000th call of an API on a thread are only in its total', width: '58px', num: true, value: (g) => g.calls || null, text: (g) => (g.calls ? count(g.calls) : '') },
       { key: 'sends', title: 'Req', width: '36px', num: true, value: (g) => g.sends.length || null, text: (g) => g.sends.length || '' },
       { key: 'up', title: 'Up', width: '64px', num: true, from: 450, value: (g) => g.up || null, text: (g) => (g.up ? bytes(g.up) : '') },
-      { key: 'sha', title: 'Body SHA-256', about: 'Of the first request body behind this stack; all of them are in the details', width: '110px', soft: true, from: 700, value: (g) => g.uploads[0]?.sha256, text: (g) => g.uploads.map((u) => u.sha256).join(' '), cell: (g) => (g.uploads.length ? `${g.uploads[0].sha256.slice(0, 10)}${g.uploads.length > 1 ? ` +${g.uploads.length - 1}` : ''}` : '') },
+      { key: 'sha', title: 'Body SHA-256', about: 'Of the first request body behind this stack; all of them are in the details', width: '110px', soft: true, from: 640, value: (g) => g.uploads[0]?.sha256, text: (g) => g.uploads.map((u) => u.sha256).join(' '), cell: (g) => (g.uploads.length ? `${g.uploads[0].sha256.slice(0, 10)}${g.uploads.length > 1 ? ` +${g.uploads.length - 1}` : ''}` : '') },
     ],
   });
 }
