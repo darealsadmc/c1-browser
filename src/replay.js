@@ -42,14 +42,16 @@ export function keepTape(store, realms, threads = [], scripts = new ScriptBook()
     ...order,
   };
 }
-export function readRun(files) {
+/** `seen` gets each record once more. */
+export function readRun(files, seen = () => {}) {
   const order = new OrderBook();
   const scripts = new ScriptBook();
-  const seen = (r) => {
+  const each = (r) => {
     order.add(r);
     scripts.add(r);
+    seen(r);
   };
-  return { ...readAnswers(pieces(files), seen), threads: () => order.threads(), scripts };
+  return { ...readAnswers(pieces(files), each), threads: () => order.threads(), scripts };
 }
 
 // The settings of a session, with a tape made now if its recording was kept but none was made yet, or one that does
@@ -62,6 +64,11 @@ export function tapeOf(store, source) {
   const made = { ...config, ...keepTape(store, realms, threads(), scripts) };
   store.update('instances', source.id, { config: JSON.stringify(made) });
   return made;
+}
+/** A copy of a session in another store, to be replayed there. Its recording stays behind: the tape is made first. */
+export function copyToReplay(store, id, room) {
+  tapeOf(store, store.instance(id));
+  return room.instance(store.copyInstance(id, room));
 }
 
 // For recordings that did not keep the seed of Math.random. Flags given here take the place of those that the browser
@@ -111,7 +118,7 @@ export function leftNote(report) {
   if (report?.same && leftOrder(report))
     return `the replay gave every recorded answer again, but the page's code started in another order, ${so}`;
   if (!report || report.same) return null;
-  if (!report.able) return `the replay could not give back recorded answers, ${so}`;
+  if (!report.able) return `the replay could not give back recorded answers (${report.why}), ${so}`;
   const { handedBack, calls, real, left, exact } = report;
   if (!real && !left) return `the replay left the recorded way, ${so}`;
   const old = exact ? '' : '; the recording is from an older browser and does not hold every answer';

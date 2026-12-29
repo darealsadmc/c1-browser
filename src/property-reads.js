@@ -1,15 +1,19 @@
 // Values a page read from its storage by name: localStorage.id. No function runs there, so the counter of calls does
 // not see it. The answers kept for a replay do (engine/answers.h): what they hold more than the counter was not a call.
 import { ANSWER, AnswerReader, textOf } from './answers.js';
+import { againOf, callsOf } from './counts.js';
 import { Buffer } from './platform.js';
 
 const API = 'Storage.getItem';
 const LOOKED_AT = 2000; // kLookClosely in engine/api_calls.h: later calls do not say where they came from.
-const MOST_VALUES = 100; // Different values of one place that are told one by one
+export const MOST_VALUES = 5000; // Different values of one place that are told one by one
 const NONE = Buffer.alloc(0);
 // Many reads come in one record. Each gets a number of its own between those of two records.
 const PART = 2 ** -20;
 export const isPart = (sequence) => !Number.isInteger(sequence);
+
+/** How many reads gave a value that is not told, because their line had given too many others. */
+export const onlyCounted = (items) => items.reduce((n, i) => (i.isRest ? n + callsOf(i) + againOf(i) : n), 0);
 
 class Realm {
   reader = new AnswerReader();
@@ -18,7 +22,7 @@ class Realm {
   called = 0; // Calls of getItem(), as far as the counter was written
   told = 0;
   sure = 0; // Of the reads by name, those that are known by their place
-  places = new Map(); // Where a name was read: { values, last }, with the numbers of the reads
+  places = new Map(); // Where a name was read: { values, rest }, with the numbers of the reads
 }
 
 const placeKey = ({ script, line, column }) => `${script}:${line}:${column}`;
@@ -54,7 +58,8 @@ export class PropertyReads {
 
   /**
    * An Answers record. Returns what surely was no call: { id, place, count, value, first } for a value that is new at
-   * its place, and { id, again } when only the number of a value told before grows. A run of equal answers can hold
+   * its place, and { id, again } when only the number of a value told before grows. All values of a place after the
+   * first MOST_VALUES are one more, with `isRest` and without a value. A run of equal answers can hold
    * calls and reads of other lines too, so it counts once. `first` is its number among the answers.
    */
   answers(at, realm, bytes, sequence) {
@@ -73,14 +78,15 @@ export class PropertyReads {
   }
   #read(of, { place, kind, text, first }, id) {
     const where = placeKey(place);
-    if (!of.places.has(where)) of.places.set(where, { values: new Map(), last: undefined });
+    if (!of.places.has(where)) of.places.set(where, { values: new Map(), rest: undefined });
     const known = of.places.get(where);
     const value = text && textOf(kind, text);
-    const same = known.values.get(value) ?? (known.values.size >= MOST_VALUES ? known.last : undefined);
+    const isRest = known.values.size >= MOST_VALUES;
+    const same = known.values.get(value) ?? (isRest ? known.rest : undefined);
     if (same) return { id: same, again: 1 };
-    known.values.set(value, id);
-    known.last = id;
-    return { id, place, count: 1, value, first };
+    if (isRest) known.rest = id;
+    else known.values.set(value, id);
+    return { id, place, count: 1, first, ...(isRest ? { isRest } : { value }) };
   }
 
   /** The counter says how often getItem() was called since, or nothing when it was not. Returns new reads. */

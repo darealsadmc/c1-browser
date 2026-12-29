@@ -26,20 +26,16 @@ const LOOP = 't = c[p++]; n = 1; g = []; while (n--) g.unshift(s.pop()); s.push(
 const outside = (handler) => (x) => `${interpreter(handler)} run(0, [${x}])`;
 const inside = (handler) => (x) => `(function (x) { ${interpreter(handler)} return run(0, [x]); })(${x})`;
 
-for (const [name, script, isOpen] of [
-  ['at the top of the script', outside(LIST), false],
-  ['inside of a function', inside(LIST), true],
-  ['with arguments that a loop collects', outside(LOOP), true],
+for (const [name, script] of [
+  ['at the top of the script', outside(LIST)],
+  ['inside of a function', inside(LIST)],
+  ['with arguments that a loop collects', outside(LOOP)],
 ])
-  test(
-    `functions that run the interpreter again: ${name}`,
-    { skip, ...(isOpen && { todo: 'Functions of the VM' }) },
-    async () => {
-      assert.equal(vm.runInNewContext(script(6)), 17);
-      const [records] = await traceOf(script(6));
-      const choice = await chooseVm(records, resultOf);
-      assert.ok(choice.chosen);
-      const { code } = decompile(choice.chosen.lifted, choice.chosen.explained);
-      assert.equal(readingOf(choice).state, 'checked', code);
-    },
-  );
+  test(`functions that run the interpreter again: ${name}`, { skip }, async () => {
+    assert.equal(vm.runInNewContext(script(6)), 17);
+    const [records] = await traceOf(script(6));
+    const choice = await chooseVm(records, resultOf);
+    assert.ok(choice.chosen);
+    const { code } = decompile(choice.chosen.lifted, choice.chosen.explained);
+    assert.equal(readingOf(choice).state, 'checked', code);
+  });

@@ -1,11 +1,11 @@
 // Runs a recorded page again offline with another text in the place of one of its scripts, and compares what the page
 // sends with the recording. That shows on the whole page whether readable or changed code still does the same.
 import { spokenName } from './answers.js';
-import { NO_ANSWERS, OFFLINE, names, outcome, partedAt, replaying } from './experiment.js';
+import { NO_ANSWERS, OFFLINE, missedNote, names, notCompared, outcome, partedAt, replaying } from './experiment.js';
 import { withoutNonce } from './order.js';
 import { checkSyntax, otherSpacing, putInPlace } from './own-script.js';
 import { readBack } from './read-back.js';
-import { isValue, sentIn } from './sent-fields.js';
+import { sentIn } from './sent-fields.js';
 import { makeTapes, readTapes } from './tape.js';
 
 const SHOWN = 30;
@@ -53,7 +53,7 @@ export async function tryScript(store, id, script, code, { step = () => {}, ...o
     }
     const recorded = sentIn(store, id);
     const out = outcome(recorded, plain, changed);
-    const verdict = judged(out, recorded, otherInputs(plain, changed));
+    const verdict = judged(out, otherInputs(plain, changed));
     if (verdict.result !== 'different') return { ...verdict, ...about, ...out };
     step(2, 3, 'Replaying the recorded script with other line breaks');
     return { ...verdict, ...about, ...out, reads_itself: await readsItself(old) };
@@ -62,7 +62,7 @@ export async function tryScript(store, id, script, code, { step = () => {}, ...o
       if (spaced === source) return undefined;
       const again2 = await again(null, place(spaced));
       if (!again2.scripts.has(put.text)) return undefined;
-      const { result } = judged(outcome(recorded, plain, again2), recorded);
+      const { result } = judged(outcome(recorded, plain, again2));
       return result === 'undecided' ? undefined : result === 'different';
     }
   });
@@ -72,9 +72,7 @@ export async function tryScript(store, id, script, code, { step = () => {}, ...o
 const otherInputs = (plain, changed) =>
   plain.inputs && changed.inputs ? readBack(plain.inputs, changed.inputs).filter((r) => r.because === 'input') : [];
 
-function judged({ changed, added, gone, moves }, recorded, inputs = []) {
-  const all = Object.keys(recorded).filter(isValue).length;
-  const steady = all - moves.filter((f) => isValue(f) && Object.hasOwn(recorded, f)).length;
+function judged({ changed, added, gone, missed, fields: all, compared: steady }, inputs = []) {
   const count = { fields: all, compared: steady };
   const odd = changed.length + added.length + gone.length;
   if (odd)
@@ -83,6 +81,7 @@ function judged({ changed, added, gone, moves }, recorded, inputs = []) {
       why: `${odd} fields that are always the same otherwise came out differently`,
       ...count,
     };
+  if (missed.messages) return { result: 'undecided', why: `No field became different, but ${missedNote(missed)}`, ...count }; // prettier-ignore
   if (!steady) return { result: 'undecided', why: all ? 'Every field also differs without the change' : 'The page sent nothing that could be compared', ...count }; // prettier-ignore
   if (inputs.length) {
     const apis = [...new Set(inputs.map((r) => spokenName(r.api)))].join(', ');
@@ -114,6 +113,7 @@ export function told(found) {
     fields: found.fields,
     compared: found.compared,
     moves_by_itself: found.moves.length,
+    ...notCompared(found.missed),
     ...(found.changed.length && { changed: names(found.changed) }),
     ...(found.added.length && { added: names(found.added) }),
     ...(found.gone.length && { gone: names(found.gone) }),

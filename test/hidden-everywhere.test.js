@@ -8,76 +8,8 @@ import { harness } from '../src/verbs.js';
 import { desk } from './desk.js';
 import { FROM_FILES } from './every-verb.js';
 import { begin, saidBy } from './full-desk.js';
-import { planted } from './planted.js';
+import { HIDDEN, PLANTED, visit } from './hidden-visit.js';
 import { shop } from './shop.js';
-
-const HIDDEN = 'vault.example';
-// Each stands in one kind of place only, so that a leak says where it came from.
-const PLANTED = {
-  address: HIDDEN,
-  script: 'vault-app.js',
-  function: 'openTheVault',
-  code: 'codeInTheVault',
-  line: '7393',
-  value: 'readInTheVault',
-  sent: 'sentFromTheVault',
-  answer: 'answeredToTheVault',
-  cookie: 'cookieOfTheVault',
-  message: 'saidByTheVault',
-  redirect: 'onTheWayToTheVault',
-};
-const frame = { frame: 'FRAME9', top: 'FRAME1' };
-const inFrame = { process: 4243, stream: 1, realm: 1 };
-const NETWORK = { process: 4294967295, stream: 1, realm: 0 }; // As in shop.js
-const line = Number(PLANTED.line);
-
-export function visit() {
-  return planted({
-    after(site, at) {
-      const app = `https://www.${HIDDEN}/${PLANTED.script}`;
-      const stack = [{ script: 5, line, column: 3 }];
-      const add = (kind, fields) => site.add(kind, fields, inFrame);
-      add('StreamBegin', { type: 'page' });
-      add('RealmBegin', { url: `https://www.${HIDDEN}/`, origin: `https://www.${HIDDEN}`, path: '0/1', ...frame });
-      add('ScriptCompiled', { script: 5, type: 0, url: app, source: `/* ${PLANTED.code} */`, line: 0, column: 0 });
-      add('FunctionSeen', { script: 5, line, column: 3, name: PLANTED.function, offset: 1, end: 9 });
-      add('Cause', { task: 1, type: 1, name: 'setTimeout', value: line, stack });
-      const read = { api: 'Navigator', name: 'get userAgent', value: PLANTED.value, valueKind: 'string' };
-      add('ApiCall', { ...read, count: 1, total: 1, stack, cause: 1 });
-      site.request(null, `https://www.${HIDDEN}/${PLANTED.sent}`, {
-        method: 'POST',
-        body: PLANTED.sent,
-        answer: PLANTED.answer,
-        got: `set-cookie: ${PLANTED.cookie}=1\n`,
-      });
-      // What the frame said starts work in the page: a reading and a request of the page itself.
-      add('MessageSend', { api: 'Window.postMessage', edge: 77, value: PLANTED.message, valueKind: 'string', stack, cause: 1 });
-      site.add('MessageReceive', { api: 'Window', edge: 77 });
-      site.add('Cause', { task: 900, type: 5, edge: 77 });
-      site.read(at(1), 'Navigator', 'get language', 'en-GB', { cause: 900 });
-      site.add('RequestStart', { name: 'R.900', url: 'https://shop.example/after', frame: 'FRAME1', stack: at(2), cause: 900 });
-      // A function of the frame that the page calls stands in the stack of the page.
-      site.add('ScriptSeen', { script: 66, url: app });
-      site.add('FunctionSeen', { script: 66, line, column: 3, name: PLANTED.function, offset: 1, end: 9 });
-      site.read([{ script: 66, line, column: 3 }, ...at(1)], 'Screen', 'get height', 1080);
-      site.read([...at(1), { script: 66, line, column: 3 }], 'Screen', 'get colorDepth', 24);
-      hop(site, 901, 'https://shop.example/out', `https://www.${HIDDEN}/${PLANTED.redirect}`);
-      hop(site, 902, `https://www.${HIDDEN}/${PLANTED.redirect}`, 'https://shop.example/back');
-    },
-  });
-} // prettier-ignore
-
-// A server sends a request of the page on to another address.
-function hop(site, task, from, to) {
-  const network = (kind, fields) => site.add(kind, { task, ...fields }, NETWORK);
-  site.add('RequestStart', { name: `R.${task}`, url: from, frame: 'FRAME1', stack: [] });
-  network('NetworkRequest', { request: `R.${task}`, process: 7, url: from, method: 'GET' });
-  network('NetworkResponse', { result: 302, headers: `location: ${to}\nset-cookie: seen=1\n` });
-  network('NetworkRequest', { url: to, method: 'GET' });
-  network('NetworkRequest', { method: 'GET', headers: `referer: ${from}\n` });
-  network('NetworkResponse', { result: 200, headers: 'content-type: text/plain\n' });
-  network('NetworkEnd', { result: 0, total: 0, count: 0 });
-}
 
 const leaksIn = (text) => Object.keys(PLANTED).filter((name) => text.includes(PLANTED[name]));
 
@@ -145,9 +77,10 @@ test('the page goes on being told, with the word hidden where the other site was
   await assert.rejects(call('show', { id }), /hidden from agents/);
   assert.ok((await call('show', { id: other })).requests.length);
   const kept = (session) => store.all('SELECT hash FROM scripts WHERE instance=?', session).map((r) => r.hash);
-  const [only, both] = [kept(id).find((h) => !kept(other).includes(h)), kept(other)[0]];
-  await assert.rejects(call('body', { hash: only }), /hidden from agents/);
-  assert.ok(await call('body', { hash: both }));
+  const isTheirs = (hash) => store.get(hash).includes(PLANTED.code);
+  assert.equal(kept(id).filter(isTheirs).length, 1);
+  await assert.rejects(call('body', { hash: kept(id).find(isTheirs) }), /hidden from agents/);
+  for (const hash of [...kept(id), ...kept(other)].filter((h) => !isTheirs(h))) assert.ok(await call('body', { hash }));
   allow(dir, []);
   assert.ok((await call('show', { id })).requests.length, 'shown again, it is told again');
 });

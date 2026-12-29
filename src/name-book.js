@@ -165,9 +165,9 @@ export class NameBook {
   }
 
   /** Keeps a mark: { on, color, text, about, by, person }, see name-lines.js. */
-  mark(m) {
+  mark({ place, ...m }) {
     this.refresh();
-    this.marks.insert({ ...m, created: this.#now() });
+    this.marks.insert({ ...m, created: this.#now() }, place);
     this.#exchange();
   }
   /** Takes in what others wrote since the last look. */

@@ -40,8 +40,8 @@ test('a field is taken from the address, headers, cookies and both bodies', asyn
     'sent:$.d (base64).kind': ['inner'],
     'sent:kind': ['form'],
     'got:$.ok': ['true', 'false'],
-    // What is no single value is named by what it has.
-    'got:$.more': ['{a, b}'],
+    // What is no single value is all that it holds.
+    'got:$.more': ['{a: 1, b: 2}'],
     'sent:$.nothing': [],
   };
   for (const [text, all] of Object.entries(expected)) assert.deepEqual(await values(text), all, text);
@@ -68,4 +68,26 @@ test('only the six parts are fields', () => {
   assert.deepEqual(readField(' sent: $.a b '), { part: 'sent', name: '$.a b' });
   assert.equal(sayField(readField('got-header:Server')), 'got-header:Server');
   for (const wrong of ['', 'sent:', 'body:x', 'constructor:x', '$.a']) assert.equal(readField(wrong), undefined, wrong);
+});
+
+test('an empty list and a name without letters are values too', async () => {
+  const bodies = new Map([[1, { upload: Buffer.from('{"list":[],"none":{},"":"x"}') }]]);
+  const items = [{ id: 1, kind: 'send', url: HOME, took: 5, sentHeaders: [] }];
+  const fields = new RequestFields({ bodies, items: [] });
+  for (const [name, value] of [
+    ['$.list', '[]'],
+    ['$.none', '{}'],
+    ['$[""]', 'x'],
+  ])
+    // prettier-ignore
+    assert.deepEqual(await fields.values(items, readField(`sent:${name}`)), [[1, value]], name);
+});
+
+test('what is empty is told among the members of a list or an object', async () => {
+  const bodies = new Map([[1, { upload: Buffer.from('{"a":[1,[],2],"b":{"c":{},"d":3}}') }]]);
+  const items = [{ id: 1, kind: 'send', url: HOME, took: 5, sentHeaders: [] }];
+  const valueOf = async (name) => new RequestFields({ bodies, items: [] }).values(items, readField(`sent:${name}`));
+  assert.deepEqual(await valueOf('$.a'), [[1, '[1, [], 2]']]);
+  assert.deepEqual(await valueOf('$.b'), [[1, '{d: 3, c: {}}']]);
+  assert.deepEqual(await valueOf('$.none'), []);
 });

@@ -89,6 +89,8 @@ A page process writes `PeerData`, because outside of it everything is encrypted.
 - `Type`: 1 text, 2 binary, 3 a connection description, 4 an address candidate. `Flags` 1 means it is this side's own.
 - `Value` holds at most 64 KB of a message; `Total` is its real size.
 - `src/peers.js` makes one conversation per channel, and one per connection for how it was set up.
+- Of one conversation 2,000 messages and 32 MB stay in memory, the first and the newest. Readings are looked for in each
+  message when it comes, so one that made room is not lost for `follow`.
 - Not covered: picture and sound.
 
 ## Causes
@@ -199,6 +201,7 @@ changed, when a frame goes and when a thread ends. `src/last-counts.js` reads th
 `src/property-reads.js` makes events of them, in recordings of any age that hold answers: `read by name`, with the line and the value.
 
 - The name is taken from the code at that line: `.id` and `['id']`. For `[key]` it is not known.
+- Of one line the first 5,000 different values are an event each. All others are one event without a value (`isRest`), and `gaps` counts them.
 - How often: the answers minus the counted calls of `getItem()`, so the total of an API is exact where the counter is.
 - A line gets what is surely its own. Equal answers in a row are one entry with the first line, and can hold calls and other lines too, so it
   counts once for that line.

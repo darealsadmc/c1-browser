@@ -1,7 +1,7 @@
 // Questions that junk code asks: only an answer that holds for every value counts, not one that was always seen.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { alwaysSays } from '../src/always.js';
+import { alwaysSays, areSame } from '../src/always.js';
 import { num } from '../src/formula.js';
 
 const v = ['var', 'v'];
@@ -26,4 +26,17 @@ test('nothing is said about a value without bounds, or about two of them', () =>
   assert.equal(alwaysSays(['===', masked(v, 1), ['var', 'w']]), null);
   assert.equal(alwaysSays(['>=', masked(v, 7), masked(['var', 'w'], 0)]), null);
   assert.equal(alwaysSays(num(1)), null);
+});
+
+test('two keys behind one value are apart for a number and for a text, or nothing is said', () => {
+  const plus = (f, ...more) => more.reduce((sum, n) => ['+', sum, num(n)], f);
+  assert.equal(areSame(plus(v, 2, 1), plus(v, 2, 1)), true);
+  assert.equal(areSame(plus(v, 2, 1), plus(v, 2, 4, 2)), false);
+  assert.equal(areSame(v, plus(v, 1)), false);
+  // 3 and 3 for a number, "21" and "3" for a text.
+  assert.equal(areSame(plus(v, 2, 1), plus(v, 3)), null);
+  // 3 and 12 for a number, "12" and "12" for a text.
+  assert.equal(areSame(plus(v, 1, 2), plus(v, 12)), null);
+  assert.equal(areSame(plus(v, 1), plus(['var', 'w'], 1)), null);
+  assert.equal(areSame(num(4), num(4)), true);
 });

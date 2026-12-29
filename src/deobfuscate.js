@@ -1,6 +1,7 @@
 // Turns obfuscated code back into code a person can read, step by step, until nothing changes any more. Every step
 // keeps what the code does. What a step needs to be sure of and cannot find in the text comes from the recording:
 // which functions decode texts, and what they gave.
+import { openArguments, openMethods } from './closed-calls.js';
 import { Constants, isPlain, nameNeeded, relayOf, VALUE_NAMES, written } from './constants.js';
 import { chooseDecoders } from './decoder-choice.js';
 import { keyOf } from './decoders.js';
@@ -40,6 +41,7 @@ class Round {
     this.existing = new Existing(this.scope);
     const isModule = this.scope.program.node.body.some((s) => /^(Import|Export)/.test(s.type));
     this.isAlone = state.isAlone || isModule;
+    this.isLinked = false; // Whether a step changed several places that belong together
   }
   /** Whether the other scripts of the page see this variable. What it is called and that it is there has to stay. */
   isShared(variable) {
@@ -357,6 +359,7 @@ function putGetters(round) {
     for (const at of places) round.replace(at, 'parts', () => names.get(keyOf(at)));
     change.set(given, () => '');
     change.set(fn.params[0], () => '');
+    round.isLinked = true;
   }
 }
 function nameIn(p, scope) {
@@ -577,6 +580,8 @@ const STEPS = [
   putWrappers,
   straighten,
   takeApart,
+  openArguments,
+  openMethods,
   unflatten,
   splitStatements,
   answerFirst,

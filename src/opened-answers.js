@@ -18,6 +18,7 @@ import {
 import { unpackLater } from './platform.js';
 import { SECRET_HEADER } from './secret-sources.js';
 import { fromPage } from './untrusted.js';
+import { differentValues } from './whole-values.js';
 
 const NEXT =
   'events(recording, kind, text) lists single events; why, value and source explain one; request and body show what was sent and received; scripts lists all code; follow, find and ask go across events.';
@@ -37,7 +38,7 @@ function bookOf(opened) {
 
 export const overview = (opened) => ({ ...overviewOf(bookOf(opened)), next: NEXT });
 export const events = (opened, o) => eventsOf(bookOf(opened), o);
-export const sensors = (opened) => sensorsOf(bookOf(opened));
+export const sensors = (opened) => sensorsOf(bookOf(opened), (reads) => differentValues(opened.session, reads));
 // What the recorder could not see about a request may stand in the files it came from.
 async function told(opened, item, event) {
   return { ...item, event, why: (await askedBy(opened.session, item)) ?? item.why };
@@ -76,8 +77,10 @@ export function source(opened, { event, caller = 1, around }, apart) {
 }
 
 export function scripts(opened, { kind, after = 0, limit = 50 }) {
-  const all = opened.session.scripts.map((s) => ({ s, ...opened.scriptOf(s) }));
-  const list = all.filter((x) => x.script > after && (!kind || x.s.kind === kind));
+  const all = opened.session.scripts
+    .map((s) => ({ s, ...opened.scriptOf(s) }))
+    .filter((x) => !kind || x.s.kind === kind);
+  const list = all.filter((x) => x.script > after);
   const rows = list.slice(0, limit).map(({ s, script }) => ({
     script,
     page: pageNumber(opened, s.page),
@@ -88,7 +91,7 @@ export function scripts(opened, { kind, after = 0, limit = 50 }) {
     ...(s.failed && { failed: 'syntax error; it never ran' }),
     ...(s.world && { extension: s.world }),
   }));
-  return { total: list.length, scripts: rows, ...(list.length > limit && { more: `after: ${rows.at(-1).script}` }) };
+  return { total: all.length, scripts: rows, ...(list.length > limit && { more: `after: ${rows.at(-1).script}` }) };
 }
 
 function sendAt(opened, event) {
@@ -119,7 +122,7 @@ export async function request(opened, { event }, secret) {
     ...(item.done ? { length: item.took } : { missing: 'The request has not ended yet' }),
     req_headers: headersOf(item.sentHeaders, secret),
     resp_headers: headersOf(item.headers, secret),
-    ...(messages.length && { messages: limited(messages, 50) }),
+    ...(messages.length && { messages: limited(messages, 50, item.messages ?? messages.length) }),
     next: 'body(recording, event, part) reads what was sent or the answer.',
   };
 }

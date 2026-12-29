@@ -5,7 +5,6 @@ import path from 'node:path';
 import { DIGESTS } from './digests.js';
 import { filesOf, openRecording, partsIn } from './opened.js';
 import { LEAST, textsInStore, textsOf } from './recording-texts.js';
-import { covers } from './sites.js';
 import { TextIndex } from './text-index.js';
 import { fromPage } from './untrusted.js';
 import { OPENED } from './unwrap.js';
@@ -16,7 +15,7 @@ const RECORDINGS = 20;
 const PLACES = 5; // Of one recording
 const ORDER = ['requests', 'readings', 'cookies', 'messages', 'code', 'wasm_calls'];
 
-export function searchVerbs(store, { str, int, flag, open, hidden, secret }) {
+export function searchVerbs(store, { str, int, flag, open, held: whole, secret }) {
   const index = new TextIndex(store);
 
   // What there is: name -> { stamp, started, instance, files }, the newest first.
@@ -55,7 +54,7 @@ export function searchVerbs(store, { str, int, flag, open, hidden, secret }) {
       if (done && Date.now() > end) break;
       step?.(done, missing.length, 'reading recordings that are new');
       try {
-        index.add(name, one.stamp, await textsIn(name, one));
+        index.add(name, one.stamp, await store.whole(() => textsIn(name, one)));
       } catch (e) {
         index.add(name, one.stamp, { failed: e.message });
       }
@@ -92,7 +91,7 @@ export function searchVerbs(store, { str, int, flag, open, hidden, secret }) {
     const left = await catchUp(all, step);
     const known = index.known();
     const names = new Map([...known].map(([name, { id }]) => [id, name]));
-    const mayShow = ({ sites }) => !sites.some((site) => covers(hidden(), site));
+    const mayShow = ({ sites }) => whole.mayTell(sites);
     const held = [...known].filter(([, one]) => !mayShow(one));
     const failed = [...known.values()].filter((one) => one.failed);
 

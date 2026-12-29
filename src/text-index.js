@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { constants, deflateRawSync, inflateRawSync } from 'node:zlib';
 import { bitsOf, mayHold } from './text-bits.js';
 
-const VERSION = 1; // Of what is kept. Another one makes the index again
+const VERSION = 2; // Of what is kept. Another one makes the index again
 const LONG = 4096; // Characters of a text that is kept by itself
 const PIECE = 1 << 17; // Characters of short texts in one piece
 const FAST = { level: constants.Z_BEST_SPEED };

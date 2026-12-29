@@ -110,7 +110,7 @@ export function deobfuscateVerbs(store, { str, int, flag, hidden, alone, resolve
     },
     check_readable: {
       about:
-        'Run a script and its readable form apart from everything, with the same made-up browser, and compare step by step what both ask it, give it, throw and leave in their globals. Functions given to the browser are called too. The answer is same, different with the first difference, or undecided, and says what was compared and what was not. Quick and for any script; try_script does it with a recorded page and its real answers.',
+        'Run a script and its readable form apart from everything, with the same made-up browser, and compare step by step what both ask it, give it, throw and leave in their globals. Every function that it leaves or gives away is called with a few inputs. The answer is same with how many of its functions ran at all, same only in what was compared with what nobody could look at, different with the first difference, or undecided. Quick and for any script; try_script does it with a recorded page and its real answers.',
       args: ['script'],
       need: ['script'],
       props: {
@@ -130,7 +130,7 @@ export function deobfuscateVerbs(store, { str, int, flag, hidden, alone, resolve
           if (!isExpression(text)) throw new Error('calls holds JavaScript expressions, such as run(5)');
         const original = code === undefined ? null : sourceOfScript(script);
         const made = original === null ? await open(script, isAlone) : null;
-        const found = await twins(original ?? last.source, code ?? made.code, { calls, seconds, isAlone });
+        const found = await twins(original ?? last.source, code ?? made.code, { calls, seconds, isAlone, isCounted: true });
         return twinSaid(found, { isAlone });
       },
     },

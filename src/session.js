@@ -8,8 +8,8 @@ import { howItEnded } from './endings.js';
 import { EngineItems } from './engine.js';
 import { Flows } from './flows.js';
 import { Peers } from './peers.js';
-import { HiddenPlaces } from './hidden-places.js';
-import { covers, HIDDEN, siteInside } from './sites.js';
+import { HiddenPlaces, Owners, sitesOf } from './hidden-places.js';
+import { covers, HIDDEN, readdressed, siteInside } from './sites.js';
 import { md5 } from './digests.js';
 import { summary } from './visits.js';
 import { Wire } from './wire.js';
@@ -36,6 +36,7 @@ const isOwn = url => /^(chrome|devtools|brave):/.test(url ?? '');
 export class Session {
   items = [];
   pages = new Map(); // By frame number of the outermost frame
+  stepBytes = 0; // Of the steps of V8 in the recording, which src/vm-desk.js reads
   visits = []; // Every document that was opened in a tab: { page, url, since, process }
   ended = new Set(); // Page processes that are gone
   totals = []; // Calls of every API by the engine's counter, without who made them; see counts.js
@@ -48,6 +49,7 @@ export class Session {
   #hidden; // Sites whose doings are not to be told
   #places; // Whose the frames and workers are
   #veiled = new Set(); // Pages that show such a site now
+  #told; // For `places`: whose everything is, whatever is hidden
   #pauses = new Map();
   #calls = new Map(); // Events of API calls by thread and number of their record
   #crashes = new Map(); // By page, until it is loaded again
@@ -77,8 +79,10 @@ export class Session {
 
   // `light` keeps no bodies, values or code: enough to notice that something happened. `room` is how many bytes of each may be kept.
   // Of `hidden` sites only the places in the list remain, empty, so that the numbers of events stay the same for everybody.
-  constructor({ light = false, room = {}, hidden = [] } = {}) {
+  // `places`: also writes down whose each item and script is, for placeOf() and `sites`.
+  constructor({ light = false, room = {}, hidden = [], places = false } = {}) {
     this.#hidden = hidden;
+    if (places) this.#told = new Owners();
     this.#places = new HiddenPlaces(hidden);
     this.#light = light;
     this.#room = { bodies: BODY_ROOM, values: RAW_ROOM, ...room };
@@ -136,10 +140,22 @@ export class Session {
     this.#gave.delete(item);
     for (const c of cookies) this.#change(c, { page: item.page });
   }
-  #isHidden(url) { return !!this.#hidden.length && covers(this.#hidden, siteInside(url)); }
+  #isHidden(url) {
+    this.#told?.add(undefined, sitesOf(url));
+    return !!this.#hidden.length && covers(this.#hidden, siteInside(url));
+  }
+  // Everything that decides whether an item is left out says so here, also while nothing is hidden.
+  #owned(thing, { url, home, page }) {
+    this.#told?.add(thing, sitesOf(url), this.#places.of(home), this.#told.pages.get(page) ?? []);
+  }
+  /** Whose an item or a script is, see hidden-places.js. Undefined when that was not asked for. */
+  placeOf(thing) { return this.#told?.of(thing); }
+  /** Every site that hiding would change something for. */
+  get sites() { return this.#told?.sites; }
   #veil(item, home) {
     // An agent may have opened a site that was hidden only later.
     const address = item.kind === 'agent' ? item.value : item.url;
+    if (!item.veiled) this.#owned(item, { url: address, home, page: item.page });
     if (item.veiled || !(this.#veiled.has(item.page) || this.#isHidden(address) || this.#places.isOut(home))) return;
     this.#hide(item);
   }
@@ -163,6 +179,7 @@ export class Session {
     if (r.kind === 'PartBegin') this.#clock ??= f.value - r.time / 1e6;
     else if (r.kind === 'RealmBegin' && f.frame) this.#realm(r.process, f, r.time / 1e6);
     else if (r.kind === 'RingEnd') this.#gone(r.process);
+    else if (r.kind === 'Steps') this.stepBytes += f.value?.length ?? 0;
     else if (r.kind === 'AgentDid') {
       const deed = deedOf(f.name ?? '', f.value);
       if (deed) this.#add({ kind: 'agent', at: this.#at(r.time / 1e6), page: this.#pageOf(f.frame), ...deed, stack: [], why: [] });
@@ -179,6 +196,7 @@ export class Session {
     const top = f.top ?? f.frame;
     this.#tops.set(f.frame, top);
     if (f.frame === top && !f.world && /^(https?|file):/.test(f.url)) {
+      this.#told?.pages.set(top, sitesOf(f.url));
       if (this.#isHidden(f.url)) {
         this.#veiled.add(top);
         this.pages.delete(top);
@@ -244,12 +262,13 @@ export class Session {
   // What a server's answer, or somebody nobody saw, did to a cookie.
   #serverCookie(i) {
     const r = this.#byRequest.get(i.request) ?? this.#byAnswer.get(i.answer);
-    const { name, domain, size, removes, count, stored, refused, because, httpOnly, unsure, url } = i;
+    const { name, domain, rules, size, removes, count, stored, refused, because, httpOnly, unsure, url } = i;
     const why = r ? [{ what: 'a server sent it with its answer', who: { url: r.url } }] : [{ gap: whoSet(unsure) }];
     const item = this.#add({
       kind: 'store', at: this.#at(i.time), page: r ? r.page : this.#pageOf(undefined, i.mark[0]), from: r?.url ?? url,
-      by: unsure === 'writer' ? 'unknown' : 'server', name, domain, size, removes, count, stored, refused, because, httpOnly, stack: [], why,
+      by: unsure === 'writer' ? 'unknown' : 'server', name, domain, rules, size, removes, count, stored, refused, because, httpOnly, stack: [], why,
     });
+    if (this.#told) this.#told.add(item, sitesOf(url), r ? this.placeOf(r) : []);
     if (r?.veiled || this.#isHidden(url)) this.#hide(item);
     if (!r || r.page !== undefined) return;
     if (!this.#gave.has(r)) this.#gave.set(r, []);
@@ -327,7 +346,7 @@ export class Session {
   // The oldest bodies go first. The recording still has them.
   #keepBody(id, all) {
     if (this.#light || this.items[id - 1]?.veiled) return;
-    const size = all.body.length + all.upload.length + (all.messages ?? []).reduce((n, m) => n + m.bytes.length, 0);
+    const size = all.body.length + all.upload.length + (all.messagesSize ?? (all.messages ?? []).reduce((n, m) => n + m.bytes.length, 0));
     if (!size) return;
     this.#bodySize += size - (this.bodies.get(id)?.size ?? 0);
     this.bodies.set(id, { ...all, size });
@@ -342,12 +361,13 @@ export class Session {
   // A server names the next address in its answer, and a browser the last one in what it asks.
   #headers(text) {
     const lines = headerLines(text);
-    if (!this.#hidden.length) return lines;
-    const shown = (address) => (this.#isHidden(address.replace(/^\/\//, 'https://')) ? HIDDEN : address);
-    return lines?.map(([name, value]) => [name, value.replace(/(?:[a-z]+:)?\/\/[^\s"',;<>]+/gi, shown)]);
+    if (!this.#hidden.length && !this.#told) return lines;
+    const other = (address) => (this.#isHidden(address) ? HIDDEN : undefined);
+    return lines?.map(([name, value]) => [name, readdressed(value, other)]);
   }
   #hides({ url, home, frame, mark }) {
-    if (!this.#hidden.length) return false;
+    if (!this.#hidden.length && !this.#told) return false;
+    this.#owned(undefined, { url, home, page: this.#pageOf(frame, mark[0]) });
     return this.#isHidden(url) || this.#places.isOut(home) || this.#veiled.has(this.#pageOf(frame, mark[0]));
   }
   #keepScript(s) {
@@ -357,6 +377,7 @@ export class Session {
       return this.scripts.length - 1;
     }
     this.scripts.push({ id: this.scripts.length, url: s.url, kind: s.kind, source: this.#light ? undefined : s.source, line: s.line, column: s.column, ...(s.inline && { inline: true }), page: this.#pageOf(s.frame, s.mark[0]), at: this.#at(s.time), maker: s.stack?.[0], ...(s.failed && { failed: true }), ...(s.world && { world: s.world }) });
+    this.#owned(this.scripts.at(-1), { url: s.url, home: s.home, page: this.scripts.at(-1).page });
     return this.scripts.length - 1;
   }
 
@@ -482,7 +503,7 @@ export class Session {
   }
 
   #peer(i) {
-    const { item, messages, key, isNew } = this.#peers.add(i);
+    const { item, messages, size, key, isNew } = this.#peers.add(i);
     if (isNew) {
       const stack = i.stack.map(named);
       const page = this.#pageOf(i.frame, i.mark[0]) ?? this.#workerPages.get(i.worker);
@@ -490,7 +511,9 @@ export class Session {
     }
     const shown = this.#peerItems.get(key);
     this.#change(shown, item);
-    this.#keepBody(shown.id, { body: Buffer.alloc(0), upload: Buffer.alloc(0), messages });
+    this.#keepBody(shown.id, { body: Buffer.alloc(0), upload: Buffer.alloc(0), messages, messagesSize: size });
+    // Now, because it can have to make room for later ones.
+    if (i.sent && !this.#light && !shown.veiled) this.#flows.message(shown, messages.at(-1), this.#at(i.time));
   }
 
   #request(i) {

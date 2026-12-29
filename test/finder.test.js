@@ -38,8 +38,7 @@ test('requests, scripts, functions and APIs are found by any part of their name'
   assert.deepEqual(await found('nothing like it'), []);
   const [{ rows }] = await finder.find('seal');
   assert.deepEqual([rows[0].name, rows[0].about, rows[0].offset], ['seal', 'pack.js', 33]);
-  // The tokens know functions by the bracket their body opens with.
-  assert.deepEqual(await found('bare'), []);
+  assert.deepEqual(await found('bare'), [['function', 1, 'bare']], 'an arrow function without braces');
 });
 
 test('a question nobody waits for any more ends', async () => {

@@ -11,6 +11,7 @@ import { Cdp } from '../src/cdp.js';
 import { readRights } from '../src/channel.js';
 import { readRecording } from '../src/recording.js';
 import { copyInterface } from '../scripts/interface.js';
+import { clear } from './clear.js';
 import { skip, start, until } from './c1-page.js';
 
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -431,7 +432,7 @@ test('rights that cannot be read allow nothing', { skip, timeout: 60000 }, async
 test('the recording says what an agent did and which page was closed', { skip, timeout: 60000 }, async (t) => {
   const { at } = await sites(t);
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-record-'));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }));
+  t.after(() => clear(t, folder));
   const browser = await open(t, { level: 'act' }, { args: [`--c1-record-folder=${folder}`] });
   const agent = await browser.agent();
   const { result: made } = await agent.ask('Target.createTarget', { url: at('shop') });
@@ -470,7 +471,7 @@ test('the recording says what an agent did and which page was closed', { skip, t
 test('only the C1 page can connect Claude, and it says what came of it', { skip, timeout: 60000 }, async (t) => {
   // Stands in for our tools, so that nothing of the real Claude settings is touched. The space in its name is meant.
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'c1 connect-'));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }));
+  t.after(() => clear(t, folder));
   copyInterface(folder);
   const standIn = path.join(folder, 'stand in.js');
   const log = path.join(folder, 'log.txt');

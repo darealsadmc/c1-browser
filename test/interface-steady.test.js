@@ -53,7 +53,7 @@ test('a script opens with what it did and its code, and a host opens its request
   await c1("document.querySelector('#detail .back').click(); [...document.querySelectorAll('#tabs button')].find(b => b.textContent === 'Overview').click()");
   await until('the hosts', () => c1("document.querySelectorAll('.row[data-query^=Network]').length"), n => n > 0);
   await c1("document.querySelector('.row[data-query^=Network]').click()");
-  assert.match(await until('the filter', () => c1("document.getElementById('find').value"), s => s), /^host:127\.0\.0\.1/);
+  assert.match(await until('the filter', () => c1("document.getElementById('find').value"), s => s), /^host:=127\.0\.0\.1/);
   await until('its requests', () => c1(textOf('view')), s => /busy\.js/.test(s));
   await c1("[...document.querySelectorAll('#tabs button')].find(b => b.textContent === 'API').click()");
   assert.equal(await c1("document.getElementById('find').value"), '', 'a filter nobody typed ends with its view');

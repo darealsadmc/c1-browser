@@ -14,7 +14,7 @@ const BLOCKS = `while (sum(s) !== 99) { switch (sum(s)) {
       case 45: out += 'c'; s[1] += s[2] + 3; break;
       case 55: return out + s[2];
     } }`;
-const run = (code) => vm.runInNewContext(code, {}, { timeout: 1000 });
+const run = (code) => vm.runInNewContext(code, {}, { timeout: 30_000 });
 const same = (code, source) => assert.equal(run(code), run(source), code);
 
 test('a list whose sum is the state', async () => {

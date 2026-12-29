@@ -98,6 +98,21 @@ More results can follow from the new ones, so this goes on for at most three rou
 `try_script` looks at the inputs too and says `undecided` instead of `same` when the other script put something else in. `probe_map` with
 `try` then says that it is not known whether an API matters.
 
+What is compared (`src/sent-fields.js`):
+
+| What | How |
+|---|---|
+| address, body, order of names, bytes of a request | as sent |
+| messages of WebSockets, WebTransport and data channels | by connection and place: `WebSocket wss://host/path message#3 data` |
+| headers that no script can set (`Cookie`, `User-Agent`, `Origin`, `Sec-*` and the rest of Chromium's list) | not compared |
+| headers that a script can set and the browser sets too (`Accept`, `Range`, `Cache-Control` ...) | only where a replay has them. No request of a replay goes to a server, and the browser adds its own on that way, so what a replay has was set in the page |
+| `Referer` | between the two replays: on the way to a server it can be made shorter |
+| cookies that a script can read | their values at the end of the run |
+
+A replay opens no connection of its own. The address of a WebSocket is compared, but its messages are missing: `not_compared` counts those of the
+recording and names the connections, and "same" becomes `undecided`, also in `try_script` and `probe_map`. With `where`, `test` still decides about
+fields that are in no message.
+
 Not covered: the answers of servers are the recorded ones, also to a request with other contents. A worker asks `WorkerNavigator`, which is
 another API; `change.not_changed` names it.
 

@@ -14,11 +14,11 @@ const CODE = `function f(s) { let h = 7; for (let i = 0; i < s.length; i++) {
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-remade-'));
 test.after(() => fs.rmSync(folder, { recursive: true }));
 
-for (const [name, text, todo] of [
+for (const [name, text] of [
   ['up to a99', 'abcdefghij'],
-  ['up to a100 and further', 'abcdefghijk', 'Handlers made while running'],
+  ['up to a100 and further', 'abcdefghijk'],
 ])
-  test(`handlers that are made anew are read: names ${name}`, { skip, todo, timeout: 60000 }, async () => {
+  test(`handlers that are made anew are read: names ${name}`, { skip, timeout: 60000 }, async () => {
     const { source, expected } = behindEval(CODE, { seed: 9 });
     const file = path.join(folder, `${text}.js`);
     fs.writeFileSync(file, source([text]));

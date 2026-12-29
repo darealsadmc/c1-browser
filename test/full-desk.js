@@ -25,7 +25,9 @@ const pageText = (store) => {
 };
 // A session made with capture, which diff can compare.
 const captured = (store, n) => {
-  const id = store.insert('instances', { label: 'made', url: HOME, started: '', ended: '2027', config: '{}' });
+  const place = JSON.stringify([new URL(HOME).host]);
+  const made = { label: 'made', url: HOME, started: '', ended: '2027', config: '{}', places: place };
+  const id = store.insert('instances', made);
   const headers = JSON.stringify({
     cookie: `sid=${SECRETS.cookie}`,
     'x-auth-token': SECRETS.token_header,
@@ -35,6 +37,7 @@ const captured = (store, n) => {
   const url = `${HOME}?t=${SECRETS.set}${n}`;
   store.insert('requests', {
     instance: id,
+    place,
     url,
     method: 'POST',
     req_headers: headers,
@@ -61,6 +64,7 @@ export async function begin(t, options, bytes = planted()) {
   new OpenBrowser(path.join(dir, 'data/profile')).write(bytes);
   store.insert('texts', {
     instance: id,
+    place: JSON.stringify([new URL(HOME).host]),
     target: 'FRAME1',
     url: HOME,
     title: 'Shop',

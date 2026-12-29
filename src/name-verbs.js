@@ -1,6 +1,7 @@
 // Names for functions and VM handlers that all agents and people of one store share. Part of the harness in verbs.js;
 // src/name-book.js keeps them.
 import { scriptAt } from './execution-verbs.js';
+import { leftOut } from './held-back.js';
 import { isName, LONGEST_NOTE } from './name-lines.js';
 import { opcodeTable } from './operands.js';
 import { innermost } from './listing-verbs.js';
@@ -33,7 +34,7 @@ function functionAt(script, at) {
   return found;
 }
 
-export function nameVerbs({ str, int, open, traces, book, byModel, checkRefs }) {
+export function nameVerbs({ str, int, open, held, traces, book, byModel, checkRefs }) {
   const strings = (description) => ({ type: 'array', items: { type: 'string' }, description });
   const BY = str('Who you are, the same words each time, so that others can tell you apart');
   const who = (by) => {
@@ -41,8 +42,9 @@ export function nameVerbs({ str, int, open, traces, book, byModel, checkRefs }) 
     return (by ?? 'a person').slice(0, 60);
   };
 
+  const shownNames = () => book.known.all().filter((n) => held.mayTellScript(n.script));
   const everyName = () => {
-    const all = book.known.all().flatMap(({ earlier, ...n }) => [n, ...earlier]);
+    const all = shownNames().flatMap(({ earlier, ...n }) => [n, ...earlier]);
     return new Map(all.map((n) => [String(n.number), n]));
   };
 
@@ -114,16 +116,17 @@ export function nameVerbs({ str, int, open, traces, book, byModel, checkRefs }) 
       },
       run({ recording, script, after = 0, limit = SHOWN }) {
         if (recording === undefined && script !== undefined) throw new Error('Give recording with script');
-        const all =
-          recording === undefined ? book.known.all().map((entry) => ({ entry })) : inRecording(open(recording), script);
+        const isAll = recording === undefined;
+        const all = isAll ? shownNames().map((entry) => ({ entry })) : inRecording(open(recording), script);
+        const out = isAll ? book.known.all().filter((n) => !held.mayTellScript(n.script)) : [];
+        const nowhere = out.filter((n) => !held.isSaved(n.script)).length;
         const rows = all.slice(after, after + limit).map(({ entry, ...where }) => ({ ...where, ...book.told(entry) }));
         return {
           total: all.length,
           items: rows,
           ...(all.length > after + limit && { more: `after: ${after + limit}` }),
-          ...(recording !== undefined && {
-            note: ELSEWHERE,
-          }),
+          ...(!isAll && { note: ELSEWHERE }),
+          ...leftOut(out.length - nowhere, nowhere),
         };
       },
     },

@@ -10,6 +10,7 @@ import { readRights } from '../src/channel.js';
 import { readRecording } from '../src/recording.js';
 import { readRun, replaySwitches } from '../src/replay.js';
 import { makeTapes } from '../src/tape.js';
+import { clear } from './clear.js';
 import { skip, start, until } from './c1-page.js';
 
 const WORKER = 'for (let i = 0; i < 3; i++) performance.now(); postMessage([...crypto.getRandomValues(new Uint8Array(2))]);';
@@ -44,7 +45,7 @@ async function inFolder(t, args, url, prepare = () => {}) {
   try {
     return { browser: await start(t, { profile, args: [`--c1-record=${file}`, ...args(dir)], url }), file, profile };
   } finally {
-    t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }));
+    t.after(() => clear(t, dir));
   }
 }
 

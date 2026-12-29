@@ -59,6 +59,18 @@ test('a name given in the code stands wherever the same thing does', { skip, tim
   await name('address');
   await until('the parameter', code, (text) => /sendEvent\(address\)[\s\S]*fetch\(address\)/.test(text));
 
+  // The filter finds it by that name, in the page and in the worker that searches.
+  const filter = (words) => c1(`(() => { const f = document.getElementById('find'); f.value = '${words}'; f.dispatchEvent(new Event('input')); })()`); // prettier-ignore
+  const rows = () => c1(`document.querySelectorAll('#view .row').length`);
+  await c1(`[...document.querySelectorAll('#tabs button')].find((b) => b.textContent.startsWith('Network')).click()`);
+  await filter('fn:=sendEvent');
+  await until('the request of the function', rows, (n) => n === 1);
+  await filter('fn:=another');
+  await until('no request', rows, (n) => n === 0);
+  await c1(`[...document.querySelectorAll('#tabs button')].find((b) => b.textContent.startsWith('Execution')).click()`);
+  await filter('fn:=sendEvent');
+  await until('what the worker found', () => c1(`document.getElementById('view').innerText`), (text) => /sendEvent/.test(text)); // prettier-ignore
+
   c1 = await browser.open(`${server.url}#Code`);
   await until('both in a new page', code, (text) => /sendEvent\(address\)/.test(text));
   assert.equal(await c1(`document.querySelector('.given').title`), '_0x3c');
@@ -70,7 +82,9 @@ test('what a browser does not keep stays where it was typed, with the reason', {
   const file = `${folderOf(t)}/a.c1rec`;
   fs.writeFileSync(file, site.end());
   let isOld = true;
-  const url = await serveChanged(t, file, (name) => (name.startsWith('names') && (isOld || name !== 'names/new') ? null : undefined)); // prettier-ignore
+  // The questions `names`, `names/new` and `names/<a line>`. names.js is a file of the page and stays.
+  const isQuestion = (name) => /^names(\/|$)/.test(name);
+  const url = await serveChanged(t, file, (name) => (isQuestion(name) && (isOld || name !== 'names/new') ? null : undefined)); // prettier-ignore
   const browser = await start(t, { args: ['--window-size=1400,900'] });
   const c1 = await browser.open(`${url}#Code`);
   const menu = () => c1(`document.getElementById('menu').hidden ? null : { said: document.querySelector('#menu .bad').innerText, typed: [...document.querySelectorAll('#menu .name, #menu textarea')].map((i) => i.value), color: document.querySelector('#menu [data-mark][aria-pressed=true]')?.dataset.mark }`); // prettier-ignore
