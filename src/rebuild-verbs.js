@@ -74,7 +74,7 @@ export function rebuildVerbs({ str, int, open, traces }) {
   return {
     rebuild: {
       about:
-        'Checks that a request is explained: the calculations behind it run alone with the recorded readings, and every byte is compared with the one that was sent. Says for each field whether it was calculated from readings, is constant, rests on a value that was only taken over from the trace, or is unclear. Replays the page offline with every step of its script recorded, 10 seconds to a few minutes. Nothing is sent.',
+        'Checks that a request is explained: the calculations behind it run alone with the recorded readings, and every byte is compared with the one that was sent. Says for each field whether it was calculated from readings, is constant, rests on a value that was only taken over from the trace, or is unclear. It is a check of one recording: it uses only the readings of that recording and takes no others, sends nothing, and gives the comparison, not a body. Replays the page offline with every step of its script recorded, 10 seconds to a few minutes.',
       args: ['recording', 'event', 'field'],
       need: ['recording'],
       props: {

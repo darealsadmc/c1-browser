@@ -72,7 +72,10 @@ encrypted bytes are one field; messages of a WebSocket cannot be traced yet.
 recorded readings, and compare every byte with what was sent. The verdict is `explained`, `copied` when some bytes rest on a value that no
 calculation gave and that was taken over from the trace, `lost` when a reading went in that the calculations do not use, `other` or
 `failed`. Each field is `calculated`, `constant`, `copied`, or `unclear` when a copied value is in the request and nobody knows whether it
-is in this field. Bytes have no fields. Nothing is sent, and it holds for one recording.
+is in this field. Bytes have no fields.
+
+It is a check and stays one: it uses the readings of the recording it checks and has no option for other values, sends nothing, and gives
+the comparison and not a body that could be sent.
 
 ## Promises
 

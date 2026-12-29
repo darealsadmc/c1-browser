@@ -63,3 +63,16 @@ test('a value that was only taken over from the trace is named, with its step', 
   assert.ok(found.bytes.copied > 10 && found.taken_over.total > 0);
   assert.equal(typeof found.taken_over.items[0].step, 'number');
 });
+
+test('it is a check: other values are refused, and no body is given', { skip }, async (t) => {
+  const { call } = desk(t);
+  for (const name of ['values', 'inputs', 'readings', 'set', 'send', 'out'])
+    await assert.rejects(
+      call('rebuild', { recording: 'a.c1rec', [name]: '{"Date.now":1}' }),
+      new RegExp(`Unknown argument ${name}`),
+    );
+  const text = 'a text of the page that stands in the body as it is, long enough to be seen again';
+  const found = await rebuilt(t, `JSON.stringify({ fp: String(h >>> 0), text: ${JSON.stringify(text)} })`);
+  assert.equal(found.verdict, 'explained');
+  assert.equal(JSON.stringify(found).includes(text), false);
+});

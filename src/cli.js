@@ -108,7 +108,8 @@ const HELP = `c1 - web reverse-engineering harness
                            each field of a request, also inside base64: its readings, who read them and who put it there
   rebuild <recording> [event] [field] [--script N]
                            calculates a request again from its recorded readings and compares every byte: calculated,
-                           constant, taken over from the trace or unclear, field by field
+                           constant, taken over from the trace or unclear, field by field. A check of this recording:
+                           it takes no other values, sends nothing and gives the comparison, not a body
   extract <recording> [event] [field] [--show code|file|steps] [--step N] [--message N] [--script N] [--out F]
                            the code that made a request or one field of it, as a small script that ran and gave the same
   prove <A> <B> [--kinds 'x=u32, r[3]=u8'] [--solver] [--seconds 10]
