@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { bodyOf } from '../src/body-forms.js';
 import { fields } from '../src/diff.js';
-import { exactJson } from '../src/exact-json.js';
+import { exactJson, readSlowly } from '../src/exact-json.js';
 import { findPath, jsonLayout, pathAt, readPath, sayPath } from '../src/json-text.js';
 import { payloadIn } from '../src/payload-cases.js';
 import { RequestFields } from '../src/request-fields.js';
@@ -160,4 +160,30 @@ test('the way to a value in the shown JSON leads to one of several with that nam
   const way = pathAt(text, tokens, text.indexOf('2'));
   assert.deepEqual(way, ['a', 'v[1]']);
   assert.equal(findPath(text, tokens, readPath(sayPath(way))).at, text.indexOf('2'));
+});
+
+test('the quick way through JSON.parse gives what reading letter by letter gives', () => {
+  let seed = 7;
+  const pick = (list) => list[(seed = (seed * 48271) % 2147483647) % list.length];
+  const numbers = ['0', '-0', '1.0', '1.5', '12345678901234567890', '1e3', '1E-7', '0.0000001', '1e21', '5e-324', '2e400', '123456789012345678', '9007199254740993', '1234567.1234567']; // prettier-ignore
+  const texts = ['"a"', '"b"', '"\\u0061"', '"a\\"b"', '"1.10"', '":"', '"\\\\"', '"__proto__"', '"0"'];
+  const blank = () => pick(['', '', '', ' ', '\n']);
+  const several = (one) => Array.from({ length: pick([0, 1, 2, 3]) }, () => blank() + one() + blank()).join(',');
+  const value = (depth) => {
+    const kind = pick(depth > 3 ? ['number', 'text'] : ['number', 'text', 'list', 'object', 'object']);
+    if (kind === 'number') return pick(numbers);
+    if (kind === 'text') return pick([...texts, 'null', 'true']);
+    if (kind === 'list') return `[${several(() => value(depth + 1))}]`;
+    return `{${several(() => `${pick(texts)}${blank()}:${blank()}${value(depth + 1)}`)}}`;
+  };
+  for (let n = 0; n < 20000; n++) {
+    const text = `[${value(0)}]`;
+    assert.deepEqual(exactJson(text), readSlowly(text), text);
+  }
+});
+
+test('a member called backslash does not change the names of later ones, as it does in JSON.parse of V8 14.6', () => {
+  JSON.parse('{"a":1,"\\\\":1}');
+  assert.deepEqual(Object.keys(exactJson('{"a":1,"\\n":1}')), ['a', '\n']);
+  assert.deepEqual(Object.keys(exactJson('{"a":1, "\\u0062":1}')), ['a', 'b']);
 });

@@ -1,11 +1,11 @@
 // JSON as it was sent. JSON.parse rounds long numbers, writes 1.10 as 1.1, and of two members with one name it keeps
-// the
-// last. Here a number that JavaScript would write in another way stays as its digits, in an object of JSON.rawJSON(),
-// and members with one name get addresses of their own (src/repeated.js).
-import { endOfString } from './json-text.js';
+// the last. Here a number that JavaScript would write in another way stays as its digits, in an object of
+// JSON.rawJSON(), and members with one name get addresses of their own (src/repeated.js).
+//
+// JSON.parse is ten times faster, so it does the work wherever it lost nothing.
+import { endOfString, jsonTokens } from './json-text.js';
 import { addressed } from './repeated.js';
 
-const BLANK = /[ \t\r\n]*/y;
 const WORD = /[^\s,\]}]+/y;
 const WORDS = { true: true, false: false, null: null };
 
@@ -13,16 +13,27 @@ const numberOf = (digits) => (String(Number(digits)) === digits ? Number(digits)
 /** The digits of a number that is kept as it was written, or nothing for any other value. */
 export const digitsOf = (value) => (JSON.isRawJSON(value) ? value.rawJSON : undefined);
 
+// Whether JSON.parse lost nothing: then its value is written as exactly this text. That also catches V8 14.6, the one
+// of Node 26.7: after it met a member called "\\", it gives others with an escape in their name that name too.
+function lostNothing(text, plain) {
+  try {
+    return JSON.stringify(plain) === text;
+  } catch {
+    return false; // Too deep for JSON.stringify
+  }
+}
+
 /** Like JSON.parse, and throws for the same texts. */
 export function exactJson(text) {
   const plain = JSON.parse(text);
   if (plain === null || (typeof plain !== 'object' && typeof plain !== 'number')) return plain;
+  return lostNothing(text, plain) ? plain : readSlowly(text);
+}
+// Letter by letter, for a text that JSON.parse has taken.
+export function readSlowly(text) {
   let at = 0;
-  const past = (pattern) => {
-    pattern.lastIndex = at;
-    const [found] = pattern.exec(text);
-    at += found.length;
-    return found;
+  const pastBlank = () => {
+    while (text.charCodeAt(at) <= 32) at++;
   };
   const string = () => {
     const from = at;
@@ -30,36 +41,70 @@ export function exactJson(text) {
     const inside = text.slice(from + 1, at - 1);
     return inside.includes('\\') ? JSON.parse(text.slice(from, at)) : inside;
   };
+  const word = () => {
+    WORD.lastIndex = at;
+    const [found] = WORD.exec(text);
+    at += found.length;
+    return Object.hasOwn(WORDS, found) ? WORDS[found] : numberOf(found);
+  };
   const open = []; // { names, values }: what is around, `names` only for an object. No recursion: it can be very deep
   for (;;) {
-    past(BLANK);
+    pastBlank();
     const c = text[at];
     let value;
     if (c === '{' || c === '[') {
       at++;
       open.push({ names: c === '{' ? [] : null, values: [] });
-    } else if (c === '}' || c === ']') {
-      at++;
-      const { names, values } = open.pop();
-      value = names ? addressed(names.map((name, n) => [name, values[n]])) : values;
-    } else if (c === ',') {
+      continue;
+    }
+    if (c === ',') {
       at++;
       continue;
+    }
+    if (c === '}' || c === ']') {
+      at++;
+      const { names, values } = open.pop();
+      value = names ? objectOf(names, values) : values;
     } else if (c === '"') {
       value = string();
       const top = open.at(-1);
       if (top.names?.length === top.values.length) {
         top.names.push(value);
-        past(BLANK);
+        pastBlank();
         at++; // The colon
         continue;
       }
-    } else {
-      const word = past(WORD);
-      value = Object.hasOwn(WORDS, word) ? WORDS[word] : numberOf(word);
-    }
-    if (value === undefined) continue; // Something was opened
+    } else value = word();
     if (!open.length) return value;
     open.at(-1).values.push(value);
   }
+}
+function objectOf(names, values) {
+  const out = {};
+  for (const [n, name] of names.entries()) {
+    if (name === '__proto__' || Object.hasOwn(out, name)) return addressed(names.map((one, k) => [one, values[k]]));
+    out[name] = values[n];
+  }
+  return out;
+}
+
+/** JSON as JSON.stringify(value, null, 2) lays it out, with the digits, names and order of the text. */
+export function prettyJson(text) {
+  JSON.parse(text); // Throws when it is none
+  const { size, starts, ends, signs } = jsonTokens(text);
+  let depth = 0;
+  let out = '';
+  const line = () => `\n${'  '.repeat(depth)}`;
+  for (let n = 0; n < size; n++) {
+    const token = text.slice(starts[n], ends[n]);
+    const closes = signs[n] === '}' || signs[n] === ']';
+    const isEmpty = closes && (signs[n - 1] === '{' || signs[n - 1] === '[');
+    if (closes) depth--;
+    if (closes && !isEmpty) out += line();
+    else if (/^[{[,]$/.test(signs[n - 1]) && !isEmpty) out += line();
+    out += token.includes('\\') ? JSON.stringify(JSON.parse(token)) : token;
+    if (signs[n] === ':') out += ' ';
+    if (signs[n] === '{' || signs[n] === '[') depth++;
+  }
+  return out;
 }

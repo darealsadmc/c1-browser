@@ -1,6 +1,7 @@
 // A chain of steps that changes bytes, as a person writes it: `base64 | xor 5a | gunzip | json`. Every step takes bytes
 // and gives bytes; what is a list or an object is given as JSON text. Runs in the C1 page as well.
 import { digests } from './digests.js';
+import { prettyJson } from './exact-json.js';
 import { Buffer, unpackLater } from './platform.js';
 import { fromBase64 } from './byte-text.js';
 import { textOf } from './unwrap.js';
@@ -15,7 +16,6 @@ function asText(bytes) {
   if (text === undefined) throw new Error('This is no text');
   return text;
 }
-const json = (value) => bytesOf(JSON.stringify(value, null, 2));
 
 // ---- What stands behind a step
 // `5a01` and `0x5a01` are bytes, everything in quotes is text.
@@ -75,17 +75,18 @@ function token(bytes) {
   if (parts.length !== 3 || !header?.startsWith('{')) throw new Error('This is no JWT');
   const read = (text) => {
     try {
-      return JSON.parse(text);
+      return prettyJson(text);
     } catch {
-      return text;
+      return JSON.stringify(text ?? null);
     }
   };
   const signature = fromBase64(parts[2]);
-  return json({ header: read(header), payload: read(payload), signature: signature && hexOf(signature) });
+  const all = `{"header":${read(header)},"payload":${read(payload)}`;
+  return bytesOf(prettyJson(`${all}${signature ? `,"signature":"${hexOf(signature)}"` : ''}}`));
 }
 function laidOut(bytes) {
   try {
-    return json(JSON.parse(asText(bytes)));
+    return bytesOf(prettyJson(asText(bytes)));
   } catch {
     throw new Error('This is no JSON');
   }

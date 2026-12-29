@@ -1,6 +1,5 @@
 // Follows values from what the browser told a script to what the script handed out, over a recording of every
-// bytecode
-// (engine/v8/steps.h). docs/TAINT.md says what is followed and what is not.
+// bytecode (engine/v8/steps.h). docs/TAINT.md says what is followed and what is not.
 //
 // Nothing is guessed: a text is only split into pieces when the pieces put together give exactly the text V8 had.
 // Otherwise the whole text counts as made of everything that went into it.
@@ -44,8 +43,7 @@ export const threadsOf = (records) => [
 // `wanted(handed)` picks those whose pieces also get `steps`: the steps of V8, in order, that made this piece or
 // something else of nothing but its sources. That costs memory, so it is only noted when it is asked for. `most`: how
 // many values may wait for their sources at the same time. `watch` is told what happens, as Taint says, and before
-// that
-// begin(taint).
+// that begin(taint).
 export function follow(records, thread = threadsOf(records)[0], { wanted, most = MOST_OPEN, watch } = {}) {
   const mine = records.filter((r) => `${r.process}:${r.stream}` === thread);
   const taint = new Taint(mine, wanted, most, watch);
@@ -129,8 +127,7 @@ export class Taint {
   #watch;
   #splitting = new Set();
   // With `wanted` only: text -> what it was put together of, see kidsOf(). Object -> key -> the step in which the
-  // script
-  // wrote it. Object -> the step in which it was made.
+  // script wrote it. Object -> the step in which it was made.
   #kids = new WeakMap();
   #wrote = new Map();
   #madeAt = new Map();
@@ -911,8 +908,7 @@ export class Taint {
   // --- Where a value came from ---
 
   // The chain of a hash is as long as its loop, so this keeps its own stack. Objects can hold what was made of them,
-  // so
-  // nodes can form a circle: all that are in one are finished together, or one of them would lack what came later.
+  // so nodes can form a circle: all that are in one are finished together, or one of them would lack what came later.
   sources(node) {
     const done = this.#sources.get(node);
     if (done) return done;
@@ -1253,8 +1249,7 @@ export class Taint {
     return by.name === 'ToString' && !back.length ? text(opaque.args.at(-1)) : null;
   }
   // Characters of a text. When it was put together of several things and could not be split, nobody knows which of
-  // them
-  // is in a piece.
+  // them is in a piece.
   #cut(chars, start, end) {
     const piece = chars.slice(start, end);
     const loose = new Map();
@@ -1272,8 +1267,7 @@ export class Taint {
     return { text, from, kids: whole.node && [{ node: whole.node, start: 0, end: text.length, map }] };
   }
   // As JSON.stringify writes it. `is` is what came out. What the script did not write itself while it was watched,
-  // such
-  // as the constants of a literal, has the sources of the call that made the object, or none.
+  // such as the constants of a literal, has the sources of the call that made the object, or none.
   #json(node, is, depth, put) {
     const say = (text, from = NONE) => ({ text, from: Array(text.length).fill(from) });
     const all = () => (node ? this.sources(made([node])) : NONE);
