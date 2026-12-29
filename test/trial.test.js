@@ -35,6 +35,7 @@ test('a right program agrees with its script for every other input', { skip }, a
   assert.equal(said.isEnough, true, JSON.stringify(said));
   assert.equal(said.stayed, said.tried);
   assert.ok(said.tried > 20);
+  assert.ok(said.answers > 20 && !said.isConstant, `${said.answers} different answers`);
   assert.deepEqual(await tried(vm({ program: PROGRAM, call: '(5)' })), said, 'the same inputs each time');
 });
 

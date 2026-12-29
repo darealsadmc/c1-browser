@@ -19,25 +19,28 @@ const readingFrom = async (source, runScript = resultOf) => {
   const choice = await chooseVm(records, runScript);
   return { ...choice, reading: readingOf(choice) };
 };
-const vm = (options) => compile(programs.fnv1a.code, options).source(INPUT);
+const TEXT = ['a text']; // The function wants one. With a number it gives the same for every number.
+const vm = (options, input = TEXT) => compile(programs.fnv1a.code, options).source(input);
 
 test(
-  'a program that gives the recorded result, and that of the script for other inputs, is checked if each was changed',
+  'a program that gives the recorded result, and that of the script for other inputs, is checked',
   { skip },
   async () => {
-    // The second one gets an `undefined` that its program does not use. Among many inputs no trial changes such a one.
-    for (const [options, state] of [
-      [{}, 'checked'],
-      [{ inText: true }, 'fits'],
-      [{ merged: true }, 'checked'],
-    ]) {
+    for (const options of [{}, { inText: true }, { merged: true }]) {
       const { reading } = await readingFrom(vm(options));
-      assert.equal(reading.state, state, `${JSON.stringify(options)}: ${reading.why}`);
-      assert.ok(reading.trial.same >= LEAST, JSON.stringify(reading.trial));
+      assert.equal(reading.state, 'checked', `${JSON.stringify(options)}: ${reading.why}`);
+      assert.ok(reading.trial.same >= LEAST && reading.trial.answers > 20, JSON.stringify(reading.trial));
       assert.match(reading.why.join(), /^run with the recorded input .* other inputs it gives the same as the script/);
     }
   },
 );
+
+test('a program that gave one answer for every input is not checked', { skip }, async () => {
+  const { reading } = await readingFrom(vm({}, INPUT));
+  assert.equal(reading.state, 'fits', JSON.stringify(reading));
+  assert.equal(reading.trial.answers, 1);
+  assert.match(reading.why.join(), /the script, 1 different answer, .*every one gave the recorded answer/);
+});
 
 test('a program that is wrong for another input says so, with that input', { skip }, async () => {
   const [records] = await traceOf(MANY_NUMBERS);

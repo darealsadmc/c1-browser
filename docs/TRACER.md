@@ -260,7 +260,7 @@ that was given always stays under the name of its source.
 
 | State | Meaning |
 |---|---|
-| `checked` | It gives the recorded result, and the same as the script for at least 8 other inputs that stayed on the recorded ways, with every input changed in one of them |
+| `checked` | It gives the recorded result, and the same as the script for at least 8 other inputs that stayed on the recorded ways, with every input changed in one of them and at least two different answers |
 | `fits` | It gives the recorded result. Too few other inputs say anything, `why` says how many or what kept them from being tried |
 | `differs` | It gives the recorded result, and for another input something else than the script. `differs` names the smallest such input |
 | `fixed` | The same, but nothing from outside went into it, so it gives the same each time |

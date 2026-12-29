@@ -232,18 +232,24 @@ function trialText(trial) {
   };
 }
 const countsOf = (trial) =>
-  trial?.tried ? { tried: trial.tried, same: trial.stayed, left: trial.left, other: trial.beside } : undefined;
+  trial?.tried
+    ? { tried: trial.tried, same: trial.stayed, answers: trial.answers, left: trial.left, other: trial.beside }
+    : undefined;
 function whyOf(trial) {
   if (!trial) return ONLY_THAT;
   if (trial.why) return `${ONLY_THAT}: ${trial.why}`;
-  const { tried, stayed, left, differs, beside } = trial;
+  const { tried, stayed, answers, left, differs, beside } = trial;
   if (differs?.isUnused) return 'it does not use an input that decides about the result';
   if (differs) return `for ${differs.count} of ${tried} other inputs it gives something else than the script`;
   if (!tried) return 'nothing that it takes could be changed';
   const rest = [left && `${left} led to something nobody recorded`, beside && `${beside} say nothing`].filter(Boolean);
-  const said = `for ${stayed} of ${tried} other inputs it gives the same as the script${rest.map((r) => `, ${r}`).join('')}`;
+  const said = `for ${stayed} of ${tried} other inputs it gives the same as the script, ${answers} different answer${answers === 1 ? '' : 's'}${rest.map((r) => `, ${r}`).join('')}`;
   if (trial.isEnough) return said;
-  return `${said}. ${stayed < LEAST ? `${LEAST} would have to` : 'But a part of the input was changed in none of them'}`;
+  if (stayed < LEAST) return `${said}. ${LEAST} would have to`;
+  const but = trial.isConstant
+    ? 'every one gave the recorded answer'
+    : 'a part of the input was changed in none of them';
+  return `${said}. But ${but}`;
 }
 
 const reasonOf = ({ against, doubts, tried }) =>
