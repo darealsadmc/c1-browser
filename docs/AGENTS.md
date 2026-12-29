@@ -231,6 +231,14 @@ handler in each version does this, and if it uses the same parts of the VM as th
 the other script, or exactly one function there does the same with other names for its variables (`src/same-function.js`).
 Functions whose variables have new names are not recognised yet.
 
+## A decoded program in a bundle
+
+`bundle` with `script` traces that script, decodes its VM, and puts the program into the file: address, opcode, operands and meaning of every
+instruction, for each run. The bundle then has version 2, which an older C1 refuses. Where it was imported, `check_program` runs the script
+again offline, decodes the VM there, and compares address, opcode and operands of every instruction. `same: true` therefore means: this is
+what the interpreter really read on this computer too. The meaning of an instruction is our explanation and is not compared, because a newer
+C1 can explain more. A program covers only what ran; code that never ran is not in it.
+
 ## Talking to an agent beside the page
 
 `c1 chat` is the part of the Agent panel outside the page. It starts the Claude Code that the person has installed, once for a conversation,

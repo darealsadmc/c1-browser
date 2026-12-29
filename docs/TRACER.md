@@ -154,6 +154,20 @@ calculated from what was already there: results of loads, calls and allocations.
 `src/shadow.js` runs that recording again on paper. It knows every value and the calculation it came from, down to the places that were
 read. With `--steps=all` V8 writes every value, and the test compares them: no difference on nine test VMs.
 
+`src/step-check.js` goes through the same recording without formulas, about ten times faster, and lists the ways it went. `Shadow.begin()`
+then starts at any round of a loop with the values that the check gives for it.
+
+**What "0 odd" means.** Without `--steps=all` V8 leaves out what follows from other values. Of the 23,630,048 steps of a BotGuard trace only
+80,828 values were written although they could be worked out. These are compared directly, and so is where 1,435,307 jumps went, which
+follows from the values. Nothing else is checked by the trace itself: a wrong value that no jump and no written value depends on would not
+be noticed. Apart from that, the check and `Shadow` were run side by side over the first 5 million steps of that trace and all 2,172,129 of
+js-confuser-vm "strong": the place and the accumulator at every step, and all registers at each loop head, are the same. Both read the same
+trace with the same table of what a bytecode does, so an error in that table would be in both.
+
+**A trace with a hole** (the code of a function is missing, or a part was cut out): with `goesOn` the check begins again behind it. `holes`
+lists what was passed over, `firstBehind` is the first stretch after the first hole, and `isWhole` is false. "Nobody else wrote this" must not
+be concluded then.
+
 This replaces guessing from a fixed list of explanations (section 4) by reading off the exact one:
 
 1. **Cut at the dispatcher.** The run is cut each time a number read from memory picks the next code. Between two cuts lies one guest

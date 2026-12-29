@@ -55,7 +55,7 @@ const gap = (a, b) => {
   return x === y || (x.op === 'reg' && y.op === 'reg' && x.code === y.code && x.name === y.name) ? m - n : NaN;
 };
 
-const TWO = {
+export const TWO = {
   Add: '+',
   Add_StringConstant_Internalize: '+',
   Sub: '-',
@@ -116,7 +116,7 @@ export const CALC = {
 };
 // Whether two values are equal as far as it can be known here. V8 says the rest: `[] == ''` runs code, two BigInts look
 // the same, and so do two texts that are only known up to a point.
-function equal(a, b, strict) {
+export function equal(a, b, strict) {
   const isText = (v) => typeof v === 'string' || (v instanceof Ref && v.what === 'text');
   if (isText(a) && isText(b)) {
     if (isSame(a, b) || isSame(b, a)) return OTHER; // What was cut can differ
@@ -128,6 +128,12 @@ function equal(a, b, strict) {
   if (strict || same || (a instanceof Ref && b instanceof Ref)) return same;
   const nothing = (v) => v === null || v === undefined;
   return nothing(a) || nothing(b) ? false : OTHER;
+}
+export function typeOf(v) {
+  if (v === OTHER) return OTHER;
+  if (!(v instanceof Ref)) return typeof v;
+  if (v.what === 'text') return 'string';
+  return isCode(v) ? 'function' : 'object';
 }
 const falsy = (v) => (v instanceof Ref || v === OTHER ? false : !v);
 // What a jump asks about the accumulator. Whether it jumps when the answer is yes or no does not matter here.
@@ -316,8 +322,36 @@ export class Shadow {
     };
   }
 
-  run(bytes, until = Infinity) {
+  // Begins in the middle of a recording, with what StepCheck.stateAt() gives. What was calculated before counts as
+  // already there, as after cut(). Then call run() with its position.
+  begin({ frames, suspended, ghosts, lengths, objects, texts }) {
+    // Shared with the check, which has read everything already.
+    const shared = (list) => ({ get: (id) => list[id], set: (id, v) => (list[id] ??= v) });
+    this.#objects = shared(objects);
+    this.#texts = shared(texts);
+    this.#lengths = new Map(lengths);
+    this.#ghosts = ghosts;
+    this.#epoch = ++this.#epochs;
+    for (const { code, generator, registers } of suspended) {
+      const held = registers.map(([name, v]) => [name, { node: this.#given(v, 'before'), epoch: -1 }]);
+      if (!this.#suspended.has(code)) this.#suspended.set(code, new Map());
+      this.#suspended.get(code).set(typeof generator === 'number' ? generator : ++this.#serial, new Map(held));
+    }
+    this.#frames = frames.map(({ code: number, registers, acc, next, last, waits, ghosts: above }) => {
+      const code = this.#codes.get(number);
+      const i = code.at.get(last) ?? null;
+      const regs = new Map(registers.map(([name, v]) => [name, { node: constant(v), epoch: -1 }]));
+      const given = this.#given(acc, 'before');
+      const pending = waits ? (v) => this.#given(v, i.name) : null;
+      const old = { outside: false, id: ++this.#serial, given: [], newest: this.#newest, since: 0 };
+      return { ...old, code, regs, acc: given, next, last: i, pending, ghosts: above };
+    });
+    return this;
+  }
+
+  run(bytes, until = Infinity, from = 0) {
     const in_ = new Unpacker(bytes);
+    in_.goTo(from);
     let gone = 0; // Functions that end in this record and were left out
     while (!in_.done && this.steps - this.skipped < until) {
       this.position = in_.at;
@@ -972,18 +1006,7 @@ export class Shadow {
     return node;
   }
   #typeOf(node) {
-    const { v } = node;
-    const type =
-      v === OTHER
-        ? OTHER
-        : !(v instanceof Ref)
-          ? typeof v
-          : v.what === 'text'
-            ? 'string'
-            : isCode(v)
-              ? 'function'
-              : 'object';
-    return { op: 'typeof', args: [node], v: type };
+    return { op: 'typeof', args: [node], v: typeOf(node.v) };
   }
   #contexts = new Map();
   #suspended = new Map(); // Code -> generator -> its registers
@@ -1122,7 +1145,7 @@ export const isFixed = (node) => {
   if (node.op === 'cell') return node.args[0].v?.what === 'Array' && isFixed(node.args[1]) && primitive(node.v);
   return node.op !== 'given' && node.op !== 'reg' && node.op !== 'call' && node.args.length > 0 && node.args.every(isFixed); // prettier-ignore
 };
-const TYPES = ['number', 'string', 'symbol', 'boolean', 'bigint', 'undefined', 'function', 'object']; // V8's TestTypeOfFlags
+export const TYPES = ['number', 'string', 'symbol', 'boolean', 'bigint', 'undefined', 'function', 'object']; // V8's TestTypeOfFlags
 const GLOBAL = constant(new Ref('global', 'scope', 'global'));
 const LENGTH = constant('length');
 // a + 2 - 1 is a + 1: the top of a stack has to look the same however it was reached.
