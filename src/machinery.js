@@ -16,7 +16,8 @@ const PAGE = new Set(['window', 'self', 'global', 'globalThis', 'eval', 'Functio
 
 // { program: { code, names } that decodes without the rest, rest: the script without what only the decoders use,
 //   taken: that part, removed: how many statements it has, reads: what the decoders use that is not always the same }
-export function machineryOf(scope, text, decoders) {
+// `piece(start, end)` gives a part of the text for `rest` and `taken`.
+export function machineryOf(scope, text, decoders, piece = (start, end) => text.slice(start, end)) {
   const starts = scope.variables.filter((v) => decoders.has(v.name));
   let code = '';
   const names = new Set();
@@ -34,14 +35,14 @@ export function machineryOf(scope, text, decoders) {
   let at = 0;
   for (const s of [...gone].sort((a, b) => a.start - b.start)) {
     if (s.start < at) continue;
-    rest += `${text.slice(at, s.start)};`;
-    taken += `${text.slice(s.start, s.end)}\n`;
+    rest += `${piece(at, s.start)};`;
+    taken += `${piece(s.start, s.end)}\n`;
     at = s.end;
   }
   return {
     program: code ? { code, names } : null,
     reads: [...reads],
-    rest: rest + text.slice(at),
+    rest: rest + piece(at, text.length),
     taken,
     removed: gone.size,
   };

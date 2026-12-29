@@ -251,7 +251,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
     },
     ...notes.verbs,
     ...workVerbs({ str, int, flag, open, store, typed, sessionOf: id => store.instance(id) }),
-    ...traceVerbs(store, { str, int, alone, sessionOf: id => store.instance(id) }),
+    ...traceVerbs(store, { str, int, flag, alone, sessionOf: id => store.instance(id) }),
     ...steps.verbs,
     ...vmVerbs(store, { str, int, traces, book }),
     ...payloadVerbs({ str, int, open, traces, book }),
@@ -262,7 +262,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
     ...codeVerbs(store, { str, int, open, hidden, byModel: typed }),
     ...extractVerbs({ str, int, open, traces }),
     ...proofVerbs({ str, int, flag }),
-    ...deobfuscateVerbs(store, { str, int, hidden, alone, resolve: sessions.resolve }),
+    ...deobfuscateVerbs(store, { str, int, flag, hidden, alone, resolve: sessions.resolve }),
     ...versionVerbs(store, { str, int, hidden, resolve: sessions.resolve }),
     ...wasmVerbs(store, { str, int, resolve: sessions.resolve }),
   };

@@ -26,6 +26,14 @@ function onlyPlace(text, part) {
   return at >= 0 && text.indexOf(part, at + 1) < 0 ? at : undefined;
 }
 
+// What is known about a name that was given somewhere else. The same code can still call something else there.
+function carriedNote(kind, { script, outside }) {
+  const from = `carried over from ${script ? `script ${script.slice(0, 8)}` : 'another version'}, not proven here`;
+  if (kind === 'handler') return `${from}: the handler looks the same`;
+  const names = outside?.length ? `. ${outside.length} names it takes from outside were not compared` : '';
+  return `${from}: the code is the same${outside ? names || ', and it takes nothing from outside' : ''}`;
+}
+
 // The copy has the same entries as the lines, sorted into names, checks and marks. An older one has no marks.
 function copiedIn(text) {
   try {
@@ -244,7 +252,8 @@ export class NameBook {
         const range = at === undefined ? this.#same.find(text, script) : { from: at, to: at + text.length };
         if (!range) continue;
         if (functions.some((f) => f.script === script && f.from === range.from && f.to === range.to)) continue;
-        functions.push({ script, places, ...range, entry: { ...entry, carried: true } });
+        const outside = this.#same.outsideOf(text);
+        functions.push({ script, places, ...range, entry: { ...entry, carried: true, outside } });
       }
     }
     this.#placed.set(session, { stamp, functions });
@@ -289,7 +298,7 @@ export class NameBook {
   }
 
   /** An entry as an agent reads it. What agents wrote may have been put into their mouth by a page. */
-  told({ number, kind, opcode, state, created, by, person, name, note, refs, checks, earlier = [], carried }) {
+  told({ number, kind, opcode, state, created, by, person, name, note, refs, checks, earlier = [], carried, ...more }) {
     return {
       id: number,
       kind,
@@ -298,7 +307,7 @@ export class NameBook {
       state,
       means: NAME_STATES[state],
       created,
-      ...(carried && { note: 'given to another version of this code, where it does the same' }),
+      ...(carried && { note: carriedNote(kind, more) }),
       data: fromPage('note', {
         name,
         does: note ?? undefined,

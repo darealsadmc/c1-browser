@@ -64,6 +64,21 @@ let reading; // The part of a second recording that is read
 let searched = 0; // The part of the recording the search has looked through
 let checked = false; // Whether Claude is connected; that takes a second, so only when somebody looks.
 
+const labels = new WeakMap(); // Button -> { text, back }: what it says when it does not answer a press
+// A button says for a moment what came of a press. A second press before that is over does not lose its name.
+function sayOn(node, words, ms, isBad = false) {
+  const label = labels.get(node) ?? { text: node.textContent };
+  clearTimeout(label.back);
+  node.textContent = words;
+  node.classList.toggle('bad', isBad);
+  label.back = setTimeout(() => {
+    node.textContent = label.text;
+    node.classList.remove('bad');
+    labels.delete(node);
+  }, ms);
+  labels.set(node, label);
+}
+
 const app = {
   state: { tab: decodeURIComponent(location.hash.slice(1)) || 'Overview', page: null, span: 0, range: null, head: null, query: '', kind: '', show: 'all', part: 'scripts', surface: '', party: '', counted: false, into: false, how: 'tree', focus: null, closed: new Set(), code: undefined, runs: { a: undefined, b: undefined, isOther: false, only: '', all: false }, asked: { text: '', exact: false, group: '' }, unfolded: new Set(), search: '', row: null, a: null, sort: {}, dismissed: [], chosen: null, paused: false, picked: false },
   set(more) {
@@ -120,10 +135,10 @@ const app = {
   },
   async copy(text, node) {
     await navigator.clipboard.writeText(text);
-    const said = node.textContent;
-    node.textContent = 'Copied';
-    setTimeout(() => { node.textContent = said; }, 900);
+    sayOn(node, 'Copied', 900);
   },
+  // Says on the button why nothing was copied.
+  refuse: (words, node) => sayOn(node, words, 4000, true),
   refused: '', // Why the last order about agents was not taken
   left: null,
   change: null,

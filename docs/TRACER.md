@@ -57,6 +57,14 @@ one, so the slowness cannot be measured; the depth can.
 
 `src/trace-run.js` writes the switch and runs the replay; `c1 trace` and the verb `trace` give the numbers.
 
+**What a script makes is traced with it**: code from eval, new Function, a timer with a text, a blob, a worker or a frame written from a
+text, at any depth (`src/made-scripts.js`). The switch names each of these texts, at most 700 of them, because a command line has an end.
+The answer says how many were left out, which did not come again with the same text, and how many new ones nobody watched. `--all`, or
+`12:3:all` in place of `12:3`, watches every script of the page. A session of the debugging interface does not say who made what, and one
+that was imported before this knows it only for code with a stack, so not for timers, blobs, workers and frames. A blob belongs to the script
+that called `createObjectURL`, a script in a frame to the one that wrote the HTML with exactly this text; when two scripts wrote the same
+HTML, no maker is named.
+
 **Records of a trace**
 
 | Kind | Holds |
@@ -337,12 +345,23 @@ name of that value.
 
 ### Known algorithms
 
-`src/algorithms.js` names hashes, ciphers and generators by their constants, by what is done with them, and by tables that were read. The
-name stands behind the line where the first constant is used. `strong`: every constant that tells it from its relatives is there. `likely`:
-most of it is; `missing` names what was not seen, and `changed` a constant that is close to the right one (a few bits or one byte), with
-both values. `possible`: a sign that other code has too. For the hashes below, every distance by which they turn words belongs to the signs
-as well, in the code or in a list: SHA-1 with a turn by 6 in the place of 5 is `likely`, and both numbers are named. Not noticed are another
-number of rounds and turns that changed places in the code; only the results of a program prove that it is the original.
+`src/algorithms.js` finds hashes, ciphers and generators by their constants, by what is done with them, and by tables that were read. The
+name stands behind the line where the first constant is used. These signs only say what it can be: a copy with one other turn has nearly all
+of them. What settles it are the numbers of the recording. `src/algorithm-runs.js` calculates what the standard says, and every word it gives
+on the way has to be among the recorded ones; one other constant, turn, order or number of rounds gives other words from that step on.
+
+| Answer | Stands on |
+|---|---|
+| `strong` | a whole calculation in the recording. `compared` says which: a block of 80 steps, 32 rounds, 11 letters in a row. Of a table: every entry was read and is right |
+| `likely` | most signs are there. `missing`: not seen. `changed`: a number close to the right one, with both values. A changed copy can look like this |
+| `possible` | a sign that other code has too |
+
+`not_compared` is there for both of the first two. For `strong` it names what stands around the calculation: how a text becomes the words of a
+block, or what is done with the result. A program that reads one word wrongly still calculates SHA-1, of another block. For `likely` it says why
+the calculation is open: the recorded numbers are not those of a whole one, there is no recorded run (a WASM module that is only read), or C1
+has no copy of this algorithm to compare with. It has MD4, MD5, SHA-1, SHA-256, RIPEMD-128 and -160, FNV-1 and -1a, MurmurHash3, CRC-32 and
+-32C, TEA and XTEA. `test/algorithm-runs.test.js` changes every number in a sample of each, one after the other: no copy that calculates
+something else is ever `strong`.
 
 Many hashes begin with the same numbers. MD5, SHA-1, RIPEMD-160, MD4 and RIPEMD-128 share four, SHA-1 and RIPEMD-160 also the fifth and three
 constants of their rounds; SHA-512 holds the start of SHA-256, and BLAKE2 has them too. Such a hash is only named alone if no relative
@@ -507,13 +526,30 @@ recorded, to learn which functions decode texts (`src/decoders.js`). All other w
   page is named in the notes, because another run could give other texts
 - constants, conditions with one answer, numbers and small functions kept in an object or a list, names in brackets
 - blocks that a text such as `3|0|1|2` puts in order (`src/straighten.js`)
+- flattened code: a loop in which a state says which block is next becomes loops and branches again (`src/unflatten.js`, below)
 - `f(a = 1, b = 2)` with an empty `f`, `a && b()` and `a, b` as statements
 - scripts inside a text that is only started (`src/unpack.js`)
 - what then nothing uses is removed. Functions that nothing in the script uses go to its end, because another script could call them
 
 Every step keeps what the code does, or is not done: an object that something could change stays. With a direct `eval` or `with` only
-constants and texts are worked out. Not covered: states of js-confuser's presets `medium` and `high` that stand for the order of blocks,
-lists that a function shuffles, names. A script that checks its own text is named, not repaired.
+constants, texts and flattened code are worked out. Not covered: states of js-confuser's presets `medium` and `high` that stand for the order
+of blocks, lists that a function shuffles, names. A script that checks its own text is named, not repaired.
+
+**Flattened code.** `while (s != 9) if (s == 4) ... else if (s == 7) ...` is followed with the state in hand, without running the script. What
+only changes the state is carried out by a small interpreter for numbers, texts and lists (`src/small-run.js`), what does something else is kept,
+and where a condition is not known both ways are followed. So it does not matter how the next state is written:
+
+| Part | Kinds that are followed |
+|---|---|
+| Choosing | `switch`, one comparison after the other, halving with `<`, `?:` and `&&`, a list of functions |
+| Holding | one or several variables, an entry of a list, a property of an object that never leaves its function |
+| Writing | a constant, `+=`, `^=`, one of two constants, an entry of a constant list, `5 + (a < b) * 3`, inside of `f(a, (s = 3, b))` |
+| Beginning | a constant, or a parameter when calls in the script give a constant; several beginnings become several branches |
+
+If some calls give something unknown, the known beginnings are opened and the loop itself stays behind them for all others, under the label
+`other_beginnings`. The notes count statements that no state leads to, because they are left out, and name functions of which other scripts or
+`eval` could know. A loop stays as it is when its state comes from a call or an input, is read outside of the loop, or can be seen by `eval` or
+by a function inside, and when blocks jump into the middle of a loop. Measured results are in [BENCHMARK.md](BENCHMARK.md).
 
 **Built-in names.** `undefined`, `NaN` and `Infinity` are ordinary names, and a script can use them for its own variables. Such variables
 inside functions get another name before anything is worked out; where that is not possible (outside of functions, or when `eval` or `with`
@@ -521,28 +557,51 @@ can see them) `void 0`, `0 / 0` and `1 / 0` stay as they are. A `var` outside of
 `name` or `navigator`, is not looked through, because a browser keeps its own value. `test/deobfuscate-names.test.js` runs sixteen ways to
 shadow a name before and after. Still assumed: that nobody changed the methods of texts and lists, such as `String.prototype.split`.
 
+**Beside the original.** `--places` says for each line of the readable code where in the original it comes from, and `--place LINE:COLUMN` where a
+place of the original went, such as that of a recorded call. Nothing is compared or guessed: while the text is rewritten, every piece that is
+taken over carries its old place through all rounds (`src/origins.js`), also through flattened code, moved functions and copies.
+
+| Answer | Meaning |
+|---|---|
+| `3:12` | the first part taken over on this line stood there |
+| `3:12~` | C1 wrote the line, for what stood there |
+| `-` | nothing of its own, such as `}` |
+| `is_exact: true` | exactly this place. `false`: what is left of the statement around it; without `stands_at` nothing is left |
+
+A value that was put in stands for the place that used it, not for the list it came from. `--out FILE --map FILE` writes the same as a source map,
+which DevTools and editors read. `src/synced-source.js` is the data for a view of both sides: `lines()`, `toReadable(place)` and
+`toOriginal(place)`. Places count from 1 inside of the script; an inline script of a page begins further down in its file. Of a script that was
+packed into a text, the original is the text that was taken out. A script that has the characters U+E8A0 to U+E8A3 itself cannot be followed.
+
 ## Two versions of a script
 
 `c1 compare_code <old> <new> [--show changes|all|code] [--out FILE]`, and the verb `compare_code` for agents. Each side is
 `RECORDING:SCRIPT` or a `.js` file. `src/code-compare.js` reads a function as its syntax tree, in which its own variables are numbers and
 those from outside only places; names of properties and globals, constants and operators stay. So another run of a minifier changes nothing.
+Every node also says which parts it has and how many, so a statement that leaves an `if` or a hole in a list is seen.
 `src/pairing.js`, which also compares WebAssembly modules, pairs what is equal, then what the pairs call or hold, then what is much alike.
+
+After the pairing, everything that two functions take from outside is compared as well (`src/belongs.js`): functions belong together when they
+are a pair, classes when their methods are, variables when they are declared at the same place of a function with the same tree, or else by a
+name that nobody shortened, by what they begin with, or by all other functions that use them. A pair that is only "much alike" never says no.
 
 | State | Meaning |
 |---|---|
-| `same` | does the same; at most its variables have other names |
+| `same` | the same tree and constants, and everything from outside belongs together. What is called there is listed for itself |
+| `unclear` | the same tree and constants, but nothing tells whether the variables in `not_compared` belong together. Shown like a change |
 | `constants` | the same code with other constants, which are listed as old -> new |
-| `changed` | most of it is the same; `alike` says how much, 1 being all |
+| `changed` | most of it is the same; `alike` says how much, 1 being all. `outside` names what it takes from there that is something else |
 | `removed`, `added` | nothing on the other side is like it |
 
 With `--show code` the new version is given with the names of the old one. Each place where a variable stands in both is a vote, and a name
 goes over when six of ten agree. Only names change, never one that another module or `eval` can see, and a name that is taken gets a number.
 
 Names given with `name` go over by a stricter rule (`src/same-function.js`): all operations, constants and names of properties have to be
-equal, each variable has to stand for one variable everywhere, and the function has to be in the script exactly once.
+equal, each variable has to stand for one variable everywhere, and the function has to be in the script exactly once. Such a name is told as
+"carried over, not proven here", with the number of names from outside that were not compared: the same text can call something else there.
 
 Measured with public libraries whose newer version lost all its names first: of the functions that were paired between acorn 8.0.5 and
-8.18.0, 290 of 293 had the same name in both, and between less 3.13.1 and 4.8.1 it was 685 of 740. The other ones are mostly functions that
+8.18.0, 290 of 293 had the same name in both, and between less 3.13.1 and 4.8.1 it was 681 of 740. The other ones are mostly functions that
 the authors renamed. Of the variables whose name is in both versions of acorn, 902 of 1076 got it back. Two versions of a script of
 1 MB take about three seconds.
 

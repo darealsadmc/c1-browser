@@ -27,12 +27,14 @@ apis
 apis_left_out
 argument
 arguments
+asked
 askers
 assumed
 at
 at_least
 attributes
 b
+became
 because
 before
 behind_this
@@ -78,6 +80,7 @@ code
 color
 column
 columns
+comes_from
 comments
 compared
 complete
@@ -194,6 +197,7 @@ into
 invisible_characters
 is
 is_a_vm_itself
+is_exact
 is_it_a_vm
 items
 kept
@@ -229,6 +233,7 @@ looks_like_a_dispatcher
 machine
 made_by
 made_of
+map
 marks
 matters
 maybe_made_of
@@ -263,6 +268,7 @@ not_all_reached
 not_called
 not_carried
 not_checked_yet
+not_compared
 not_explained
 not_in_the_code
 not_proven
@@ -288,10 +294,12 @@ opcodes
 opcodes_explained
 opens
 operands
+other_data
 other_dispatchers
 other_values
 others
 outline
+outside
 outside_calls
 own
 packed
@@ -396,6 +404,7 @@ slot
 smallest
 stack
 stacks
+stands_at
 start
 started
 state
@@ -436,6 +445,7 @@ totals
 trace_bytes
 trap
 tried
+unclear
 unknown
 unknown_page
 unknown_sources

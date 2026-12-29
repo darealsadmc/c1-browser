@@ -63,6 +63,8 @@ const algorithmRow = (a) => ({
   signs: a.found,
   missing: a.missing,
   ...(a.changed.length && { changed: a.changed }),
+  ...(a.compared && { compared: a.compared }),
+  ...(a.notCompared && { not_compared: a.notCompared }),
 });
 
 // `#17=stack,s0.4=position`: what a person says a value is.

@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { carryNames, compareCode, readCode, sameVariables } from '../src/code-compare.js';
+import { NameBook } from '../src/name-book.js';
 import { Rewrite } from '../src/rewrite.js';
 import { SameFunctions } from '../src/same-function.js';
 import { parse, scopesOf } from '../src/scopes.js';
@@ -111,6 +112,38 @@ test('a new version: what changed is told, and the names stand where they belong
   assert.match(carried.text, /function mix\(text, salt = 7\)/);
 });
 
+test('a function that takes something else from outside is never the same, whatever the names are', () => {
+  const { ast, scopes, functions, numbers } = readCode(PROGRAM);
+  const a = readCode(PROGRAM);
+  const inFunction = (node) => {
+    for (let n = node; n; n = scopes.parents.get(n)) if (numbers.has(n)) return numbers.get(n);
+    return 0;
+  };
+  const homeOf = (v) => numbers.get(v.scope.body.node);
+  const all = scopes.variables;
+  let count = 0;
+  const wrong = [];
+  for (const v of all) {
+    // Others that can stand there: those with the same home.
+    const others = all.filter((w) => w !== v && w.scope === v.scope && w.name !== v.name);
+    for (const [k, id] of v.refs.entries()) {
+      const n = inFunction(id);
+      if (!others.length || homeOf(v) === n || scopes.parents.get(id).shorthand) continue;
+      const other = others[(k * 5 + count) % others.length];
+      const change = new Rewrite(PROGRAM, scopes.parents);
+      change.set(id, () => other.name);
+      const text = change.of(ast);
+      count++;
+      for (const b of [readCode(text), readCode(shortNames(text, 1009).text)]) {
+        const pair = compareCode(a, b).pairs.find((p) => p.from === n);
+        if (pair?.state === 'same') wrong.push(`${functions[n].name}: ${v.name} -> ${other.name}`);
+      }
+    }
+  }
+  assert.ok(count > 20, `${count}`);
+  assert.deepEqual(wrong, []);
+});
+
 test('names never hide each other, whatever stands in the way', () => {
   const cases = [
     // Two names that changed places
@@ -164,8 +197,8 @@ test('the verb says what changed, with places, and gives the code with the old n
   const { compare_code: verb } = versionVerbs(null, { str: plain, int: plain, hidden: () => [] });
   const ask = (more) => render(verb.run({ first: files[0], second: files[1], ...more }), true);
   const said = ask({});
-  assert.deepEqual([said.constants, said.changed, said.removed, said.added, said.total], [1, 2, 0, 1, 4]);
-  assert.equal(said.same + 4, said.functions[1]);
+  assert.deepEqual([said.constants, said.changed, said.removed, said.added], [1, 2, 0, 1]);
+  assert.deepEqual([said.unclear, said.total, said.same + 4], [0, 4, said.functions[1]]);
   const [mix] = said.items.filter((x) => x.state === 'constants');
   assert.equal(mix.data.name, 'mix');
   assert.deepEqual(mix.data.values, [`${0x811c9dc5} -> ${0x9e3779b9}`]);
@@ -227,6 +260,20 @@ test('a function that somebody named is known again in a minified script', () =>
   assert.ok(!as(`const t = 1; ${other} ${other.replace('q(', 'r(')}`), 'it is there twice');
   assert.ok(!as(`const J = 1, t = 1; ${other.replace('JSON', 'J')}`), 'JSON is no variable of a script');
   assert.ok(as(`const t = 1; const o = { ${other.replace('function q', 'm')}, k: 1 };`), 'a method does the same');
+});
+
+test('a name that goes over to another version is told as not proven, with what was not compared', () => {
+  const same = new SameFunctions();
+  assert.deepEqual(same.outsideOf('function f(a) { return key + a + Math.abs(send(a)); }'), ['key', 'send']);
+  assert.deepEqual(same.outsideOf('m(a) { return a + JSON.stringify(a); }'), []);
+  const entry = { number: 1, kind: 'function', state: 'stated', refs: [], checks: [], name: 'x', by: 'y' };
+  const noteOf = (more) => NameBook.prototype.told({ ...entry, script: 'abcdef0123456789', ...more }).note;
+  assert.equal(noteOf({}), undefined);
+  assert.equal(
+    noteOf({ carried: true, outside: ['key', 'send'] }),
+    'carried over from script abcdef01, not proven here: the code is the same. 2 names it takes from outside were not compared', // prettier-ignore
+  );
+  assert.match(noteOf({ carried: true, outside: [] }), /not proven here: .*takes nothing from outside$/);
 });
 
 test('functions that only a mark tells apart are not the same', () => {

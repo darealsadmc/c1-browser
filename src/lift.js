@@ -151,10 +151,12 @@ class Selections {
 }
 
 // What is only a disguise for constants does not show in the formulas. `plain`: functions that decode texts are kept.
-function settle(shadow, records, plain) {
-  const { calls, definitions, lists, answers, own } = decodersOf(records);
+// Gives how far the trace can be read with it, in steps.
+function settle(shadow, records, plain, most) {
+  const { calls, definitions, lists, answers, own, isWhole, left } = decodersOf(records, most);
   Object.assign(shadow, { precise: true, own });
   if (!plain) Object.assign(shadow, { calls, definitions, lists, answers });
+  return plain || isWhole ? Infinity : left;
 }
 
 // Each handler can pick the next one by itself, `return H[C[p++]]`. Then no place sees more than a part of the program.
@@ -168,7 +170,7 @@ const isShared = ({ places, count }, sites) =>
 export function findDispatch(records, { most = 3e6, which = 1, plain, fetch } = {}) {
   if (plain === undefined) {
     // First without what decodes texts, which looks like an interpreter and runs far more often.
-    const { numbers, lists } = decodersOf(records);
+    const { numbers, lists } = decodersOf(records, most);
     const found = numbers.size || lists.size ? findDispatch(records, { most, which, fetch, plain: false }) : null;
     return found ?? findDispatch(records, { most, which, fetch, plain: true });
   }
@@ -223,8 +225,8 @@ export function findDispatch(records, { most = 3e6, which = 1, plain, fetch } = 
       shadow.cutRound();
     },
   });
-  settle(shadow, records, plain);
-  shadow.run(stepsOf(records), most);
+  const known = settle(shadow, records, plain, most);
+  shadow.run(stepsOf(records), Math.min(most, known));
   const isTagged = (by) => fetch && by?.start === fetch.start && by.offset === fetch.offset;
   const found = [];
   for (const s of [...sites.values(), ...[...tables.values()].filter((t) => isShared(t, sites))]) {
@@ -891,7 +893,7 @@ function cut(records, dispatch, about, most) {
     made.push({
       opcode: key.v,
       code: node.v.about,
-      text: texts.at(-1), // What new Function() or eval() was given
+      text: texts.at(-1), // What was given to new Function() or to a direct eval
       at: shadow.steps,
       by: { code: f.code.number, name: f.code.name, script: f.code.script, offset: i.offset },
       during: { step: steps.length, opcode: step.kind, pc: step.pc },

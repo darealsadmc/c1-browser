@@ -3,8 +3,9 @@ const J = JSON.stringify;
 export const NETWORK = { maxTotalBufferSize: 5e8, maxResourceBufferSize: 2e8, maxPostDataSize: 5e7 };
 
 // `recorded(request)` says that our own recorder keeps this answer, so Chromium, which drops answers when a page moves on, is not asked for it.
+// `known(request)` names the stored body of an answer that C1 gave itself, so it is not read back.
 // `lost(request, why)` hears about an answer that could not be kept. `track(what, promise)` waits for work that is still going on, `targetOf(session)` names the page or worker.
-export function networkRecorder({ store, instance, cdp, targetOf, track, inflight = new Set(), lost = () => {}, recorded = () => false }) {
+export function networkRecorder({ store, instance, cdp, targetOf, track, inflight = new Set(), lost = () => {}, recorded = () => false, known = () => null }) {
   const live = new Map(), sockets = new Map(), asked = new Map();
   // A worker's script or a frame from another site is asked for by the page, but its own session reports the answer. Ids are unique.
   const keyOf = (s, id) => live.get(`${s}:${id}`)?.hops.length ? `${s}:${id}` : asked.get(id) ?? `${s}:${id}`;
@@ -44,7 +45,9 @@ export function networkRecorder({ store, instance, cdp, targetOf, track, infligh
     'Network.loadingFinished': (p, s) => {
       const key = keyOf(s, p.requestId), r = live.get(key), id = r?.hops.at(-1);
       inflight.delete(key);
-      if (id && !r.headersOnly && !recorded(p.requestId)) track('response-body', cdp.send('Network.getResponseBody', { requestId: p.requestId }, s)
+      const body = known(p.requestId);
+      if (id && body && !r.headersOnly) store.update('requests', id, { resp_body: body });
+      else if (id && !r.headersOnly && !recorded(p.requestId)) track('response-body', cdp.send('Network.getResponseBody', { requestId: p.requestId }, s)
         .then(b => store.update('requests', id, { resp_body: store.put(Buffer.from(b.body, b.base64Encoded ? 'base64' : 'utf8')) }),
           e => { lost(p.requestId, e.message); throw new Error(`request ${id}: ${e.message}`); }));
     },

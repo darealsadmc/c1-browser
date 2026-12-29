@@ -14,7 +14,13 @@ test('only the code is marked as words of the page', async (t) => {
   const code = 'var a = 1 + 2;\nif (false) { a = 5; }\nconsole.log(a);\n';
   fs.writeFileSync(file, code);
   const plain = () => ({});
-  const verbs = deobfuscateVerbs(null, { str: plain, int: plain, hidden: () => [], alone: (job) => job() });
+  const verbs = deobfuscateVerbs(null, {
+    str: plain,
+    int: plain,
+    flag: plain,
+    hidden: () => [],
+    alone: (job) => job(),
+  });
   const answer = await verbs.deobfuscate.run({ script: file, limit: 1 });
   const seen = render(answer, true);
   assert.equal(seen.characters_before, code.length);

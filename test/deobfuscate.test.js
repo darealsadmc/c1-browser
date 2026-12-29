@@ -122,3 +122,9 @@ test('a decoder that reads something of the page is named', { skip }, async (t) 
   assert.match(code.text, /'cd0'/);
   assert.deepEqual(notes, ['the decoders also read globalThis: in another run the texts could be others']);
 });
+test('clean-up comes to rest and counts nothing twice', async () => {
+  const { code, counts, notes } = await deobfuscate('function f(a) { if (!0) { return a === -0; ; } a(); }');
+  assert.match(code, /return a === -0;/);
+  assert.deepEqual(counts, { constants: 1, branches: 2 });
+  assert.deepEqual(notes, []);
+});

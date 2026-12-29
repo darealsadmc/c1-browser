@@ -1,6 +1,7 @@
 // What can be known about a WebAssembly module without running it: the texts in its memory, hashes and ciphers by their
 // constants and tables, and the libraries it was made of.
 import { FAMILIES, KNOWN, TABLES, valuesOf } from './algorithm-list.js';
+import { compareRun } from './algorithm-runs.js';
 import { algorithmsIn } from './algorithms.js';
 import { readBody } from './wasm-body.js';
 import { liftFunction, Unreadable } from './wasm-tree.js';
@@ -82,7 +83,8 @@ const blocksOf = ({ body }) => [
   },
 ];
 
-// Constants of 64 bits that belong to one algorithm. All of them make it strong, two or more likely.
+// Constants of 64 bits that belong to one algorithm. Two or more make it likely. Nothing was run here, so no more is
+// known.
 const WIDE = [
   { name: 'FNV-1a or FNV-1, 64 bit', needs: [0xcbf29ce484222325n, 0x100000001b3n] },
   { name: 'xxHash64', needs: [0x9e3779b185ebca87n, 0xc2b2ae3d27d4eb4fn, 0x165667b19e3779f9n, 0x85ebca77c2b2ae63n, 0x27d4eb2f165667c5n] }, // prettier-ignore
@@ -108,8 +110,8 @@ function wideIn(code) {
     const missing = needs.filter((n) => !seen.has(n)).map(hex);
     const pc = Math.min(...found.map((n) => seen.get(n)));
     // One number alone can stand in other code too.
-    const sure = needs.length === 1 ? 'possible' : missing.length ? 'likely' : 'strong';
-    return [{ name, sure, found: found.map(hex), missing, changed: [], pc }];
+    if (needs.length === 1) return [{ name, sure: 'possible', found: found.map(hex), missing, changed: [], pc }];
+    return [{ name, sure: 'likely', found: found.map(hex), missing, changed: [], ...compareRun(name, null), pc }];
   });
 }
 

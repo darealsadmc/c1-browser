@@ -99,6 +99,7 @@ export function scopesOf(ast) {
   const parents = new Map();
   const scopes = new Map();
   const all = [];
+  const outside = new Map(); // Function -> the scope of its parameters
   let isOpen = false;
   const open = (node, above, isBody) => {
     const s = new Scope(node, above, isBody);
@@ -109,12 +110,17 @@ export function scopesOf(ast) {
   const visit = (node, parent, scope) => {
     parents.set(node, parent);
     let inner = scope;
+    let params = null;
     if (node.type === 'WithStatement') isOpen = true;
     if (isFunction(node)) {
       if (node.type === 'FunctionDeclaration' && node.id) scope.body.declare(node.id, 'function', node, node);
       inner = open(node, scope, true);
       if (node.type === 'FunctionExpression' && node.id) inner.declare(node.id, 'name', node, node);
       for (const p of node.params) for (const id of targetsOf(p)) inner.declare(id, 'param', node);
+      // A default value sees the parameters and what is outside, never what the body declares.
+      params = new Scope(node, scope, true);
+      params.names = new Map(inner.names);
+      outside.set(node, params);
     } else if (node.type === 'StaticBlock') inner = open(node, scope, true);
     else if (/^Class/.test(node.type) && node.type !== 'ClassBody') {
       if (node.type === 'ClassDeclaration' && node.id) scope.declare(node.id, 'class', node, node);
@@ -129,7 +135,7 @@ export function scopesOf(ast) {
       for (const d of node.declarations)
         for (const id of targetsOf(d.id)) where.declare(id, node.kind, d, d.id === id ? d.init : null);
     } else if (/^Import(Default|Namespace)?Specifier$/.test(node.type)) scope.declare(node.local, 'import', node);
-    for (const x of below(node)) visit(x, node, inner);
+    for (const x of below(node)) visit(x, node, params && x !== node.body ? params : inner);
   };
   const program = open(ast, null, true);
   visit(ast, null, program);
@@ -147,7 +153,8 @@ export function scopesOf(ast) {
       of.set(node, variable);
       if (variable && !variable.declared.includes(node)) variable.refs.push(node);
     }
-    for (const x of below(node)) resolve(x, inner);
+    const params = outside.get(node);
+    for (const x of below(node)) resolve(x, params && x !== node.body ? params : inner);
   };
   resolve(ast, program);
   const assigned = new Set();

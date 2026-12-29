@@ -48,6 +48,11 @@ export class Causes {
     this.#workers.set(url, { at, cause, stack });
   }
 
+  /** The stack of who started the worker with this address. */
+  starter(url) {
+    return this.#workers.get(url)?.stack;
+  }
+
   // From the reason itself outwards.
   why(at, number) {
     if (!number) return [{ gap: 'what started this was not seen' }];
