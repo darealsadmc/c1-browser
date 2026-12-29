@@ -7,12 +7,13 @@ import path from 'node:path';
 import readline from 'node:readline';
 import test from 'node:test';
 import { makeExtension } from '../scripts/extension.js';
+import { clear } from './clear.js';
 import { desk } from './desk.js';
 
 test('the extension is whole: unpacked elsewhere it starts and answers', { timeout: 40000 }, async (t) => {
   const { verbs } = desk(t, { typed: true });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-extension-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 }));
+  t.after(() => clear(t, dir));
   const bytes = makeExtension('C:\\C1\\data', verbs);
   assert.deepEqual(bytes, makeExtension('C:\\C1\\data', verbs), 'the same files give the same bytes');
   fs.writeFileSync(path.join(dir, 'c1.zip'), bytes);
