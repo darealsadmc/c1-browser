@@ -30,7 +30,7 @@ for (const kind of ['Uint16Array', 'Int32Array', 'Float32Array', 'Float64Array']
   test(`a program in a ${kind} runs with the recorded input`, { skip }, async () => {
     const reading = await read(vm(typed(kind), '', 4));
     assert.equal(reading.detail, String((0, eval)(vm(typed(kind), '', 4))), JSON.stringify(reading));
-    assert.match(reading.state, /^(checked|assumed)$/);
+    assert.match(reading.state, /^(fits|assumed)$/);
   });
 }
 
