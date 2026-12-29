@@ -2,6 +2,18 @@
 import { LEAST, tracksOf } from './columns.js';
 import { el } from './format.js';
 
+// The tables that can be written as exact rows, see src/slice.js.
+export const SLICES = {
+  api: 'apis',
+  network: 'requests',
+  scripts: 'scripts',
+  compiled: 'scripts',
+  functions: 'functions',
+  trace: 'events',
+  tree: 'events',
+  stacks: 'stacks',
+};
+
 // The edge of a head that can be dragged. The page does not draw while a button is down, so the table is moved from
 // here.
 export function grip(app, table, columns, k) {
@@ -53,7 +65,13 @@ export function columnMenu(app, table, columns, { x, y }) {
       app.set({});
       draw();
     };
-    box.replaceChildren(...columns.map(line), el('button', { type: 'button', class: 'plain', disabled: !app.columns.isChanged(table), onclick: reset }, 'Reset columns')); // prettier-ignore
+    const copy = (title, text) =>
+      el('button', { type: 'button', class: 'plain', onclick: async (e) => app.copy(await text(), e.target) }, title);
+    const copies = [
+      SLICES[table] && copy('Copy JSONL', () => app.slice(SLICES[table])),
+      copy('Copy TSV', () => app.tsv(table)),
+    ].filter(Boolean);
+    box.replaceChildren(...columns.map(line), ...(room < 500 ? copies : []), el('button', { type: 'button', class: 'plain', disabled: !app.columns.isChanged(table), onclick: reset }, 'Reset columns')); // prettier-ignore
   };
   draw();
   box.hidden = false;
