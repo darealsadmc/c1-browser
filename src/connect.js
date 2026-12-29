@@ -60,11 +60,20 @@ export function connected() {
   const apps = [claude(['mcp', 'get', NAME]).status === 0 && 'Claude Code', desktop && 'the Claude desktop app'].filter(Boolean);
   return { ok: apps.length > 0, text: apps.length ? `Connected to ${apps.join(' and ')}.` : 'Not connected to a Claude app.' };
 }
+// The answer comes from asking after the removal. Each app that still has C1 is named with its reason.
 export function disconnect() {
   const { status, stderr } = claude(['mcp', 'remove', '--scope', 'user', NAME]);
-  const wasInDesktop = changeDesktop(desktopFolder(), null);
-  // It also fails when there was nothing to remove, so ask whether C1 is still there.
-  if (status !== 0 && claude(['mcp', 'get', NAME]).status === 0)
-    throw new Error(`Claude Code still has C1: ${stderr.trim() || 'it gave no reason'}`);
+  const still = [];
+  if (claude(['mcp', 'get', NAME]).status === 0) {
+    const elsewhere = `it is registered for a project too. "claude mcp remove ${NAME}" in the folder of that project removes it`;
+    still.push(`Claude Code still has C1: ${status === 0 ? elsewhere : stderr.trim() || 'it gave no reason'}`);
+  }
+  let wasInDesktop = false;
+  try {
+    wasInDesktop = changeDesktop(desktopFolder(), null);
+  } catch (e) {
+    still.push(`The Claude desktop app can still have C1: ${e.message}`);
+  }
+  if (still.length) throw new Error(still.join('\n'));
   return status === 0 || wasInDesktop ? 'C1 was removed from your Claude apps.' : 'No Claude app had C1.';
 }

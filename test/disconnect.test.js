@@ -34,3 +34,27 @@ test('a removal that failed is not called done', () => {
   standIn({ remove: 1, get: 0 });
   assert.throws(disconnect, /still has C1: no lock/);
 });
+
+test('a project that still has it is named, although the removal went well', () => {
+  standIn({ remove: 0, get: 0 });
+  assert.throws(disconnect, /still has C1: it is registered for a project too/);
+});
+
+test('both apps are named, also when the file of the desktop app cannot be read', () => {
+  const folder = path.join(dir, 'app', 'Claude');
+  const file = path.join(folder, 'claude_desktop_config.json');
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(file, '{ "mcpServers": ');
+  standIn({ remove: 1, get: 0 });
+  assert.throws(
+    disconnect,
+    /^Error: Claude Code still has C1: no lock\nThe Claude desktop app can still .* not valid JSON/,
+  );
+  standIn({ remove: 0, get: 1 });
+  assert.throws(disconnect, /^Error: The Claude desktop app can still have C1/);
+  assert.equal(fs.readFileSync(file, 'utf8'), '{ "mcpServers": ', 'it holds the other servers of the person');
+
+  fs.writeFileSync(file, '{ "mcpServers": { "c1-browser": {}, "other": {} } }');
+  assert.match(disconnect(), /was removed/);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).mcpServers, { other: {} });
+});
