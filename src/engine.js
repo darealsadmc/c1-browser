@@ -16,7 +16,7 @@ import { didOf, readCall } from './wasm.js';
 export function parseCookie(text, now = Date.now()) {
   const [pair, ...rest] = text.split(';'), eq = pair.indexOf('='), attr = Object.fromEntries(rest.map(a => { const i = a.indexOf('='); return i < 0 ? [a.trim().toLowerCase(), ''] : [a.slice(0, i).trim().toLowerCase(), a.slice(i + 1).trim()]; }));
   const value = (eq < 0 ? pair : pair.slice(eq + 1)).trim(), age = attr['max-age'] !== undefined && /^-?\d+$/.test(attr['max-age']) ? Number(attr['max-age']) : null, expires = attr.expires === undefined ? NaN : Date.parse(attr.expires);
-  return { name: eq < 0 ? '' : pair.slice(0, eq).trim(), value, size: value.length, domain: attr.domain, path: attr.path, removes: age !== null ? age <= 0 : expires <= now };
+  return { name: eq < 0 ? '' : pair.slice(0, eq).trim(), value, size: value.length, domain: attr.domain, path: attr.path, rules: attr, removes: age !== null ? age <= 0 : expires <= now };
 }
 
 // Why the network service refused a cookie, from net/cookies/cookie_inclusion_status.cc, in words.
@@ -238,9 +238,9 @@ export class EngineItems {
         ...(group !== 'Storage' && { value: show(f.value, f.valueKind), args: (f.arguments ?? []).map(a => show(a.value, a.kind)) }) });
       return;
     }
-    const c = f.api === 'document.cookie' ? parseCookie(f.value) : { name: f.name, value: f.value, size: f.value?.length ?? 0, domain: f.domain, path: f.path, removes: f.api === 'cookieStore.delete' };
+    const c = f.api === 'document.cookie' ? parseCookie(f.value) : { name: f.name, value: f.value, size: f.value?.length ?? 0, domain: f.domain, rules: { ...(f.path && { path: f.path }), ...(f.domain && { domain: f.domain }) }, removes: f.api === 'cookieStore.delete' };
     this.cookies.add(c.name);
-    const item = { kind: 'store', by: 'script', api: f.api, name: c.name, size: c.size, domain: c.domain || new URL(realm.url ?? 'about:blank').hostname, removes: c.removes, count: 1, deeper: f.count > f.stack.length, raw: { value: c.value }, ...where };
+    const item = { kind: 'store', by: 'script', api: f.api, name: c.name, size: c.size, domain: c.domain || new URL(realm.url ?? 'about:blank').hostname, rules: c.rules, removes: c.removes, count: 1, deeper: f.count > f.stack.length, raw: { value: c.value }, ...where };
     if (f.result === 0) this.#cookie(out, { ...item, stored: false, refused: true, because: 'this page may not use cookies' });
     else this.#undecided.push({ process: r.process, name: c.name, value: c.value, item, since: performance.now() });
   }
@@ -337,7 +337,7 @@ export class EngineItems {
   }
   // The same line writing the same cookie again in one piece becomes a count.
   #cookie(out, item) {
-    const key = JSON.stringify(['cookie', item.mark?.slice(0, 2), item.url, item.request, item.answer, item.name, item.domain, item.removes, item.stored, item.because, item.stack?.[0]]), same = out.get(key);
+    const key = JSON.stringify(['cookie', item.mark?.slice(0, 2), item.url, item.request, item.answer, item.name, item.domain, item.rules?.path, item.removes, item.stored, item.because, item.stack?.[0]]), same = out.get(key);
     if (same) { same.count++; same.size = item.size; same.mark = item.mark; } else out.set(key, item);
   }
   // The browser process tells what became of a cookie, but not which line wrote it. The page told that.
@@ -367,6 +367,7 @@ export class EngineItems {
       size: value.length,
       domain: line.domain || new URL(f.url).hostname,
       httpOnly: !!(f.flags & 2),
+      rules: line.rules ?? { ...(f.path && { path: f.path }) },
       removes: f.source === undefined ? f.expires <= Date.now() : line.removes,
       count: 1,
       time,

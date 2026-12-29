@@ -173,7 +173,7 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
     if (!isPeer)
       copies.append(
         ...Object.keys(COMMANDS).map((name) =>
-          button(name, (e) => copyCommand(name, e.target), { title: `Copy as ${name}`, 'data-copy': name }),
+          button(name, (e) => copyCommand(name, e.target), { title: titleOf(name, item, b), 'data-copy': name }),
         ),
       );
     copies.append(button('JSON', (e) => app.copy(plainJson(item, 2), e.target), { title: 'Copy the event as JSON' }));
@@ -193,6 +193,14 @@ const COMMANDS = {
   'cURL (PowerShell)': { make: asPowerShell, instead: 'bash' },
   fetch: { make: asFetch },
 };
+
+// Nothing keeps both kinds of cmd from reading a `!`: where delayed expansion is on, !PATH! is a variable.
+export function titleOf(name, item, details) {
+  const title = `Copy as ${name}`;
+  const { make, instead } = COMMANDS[name];
+  const isRead = make === asCmd && make(item, details)?.includes('!');
+  return isRead ? `${title}. cmd /v:on replaces !NAME!; ${instead} does not` : title;
+}
 
 // Line by line as it was recorded. HTTP/2 has no such text, so the first line names no version.
 function rawOf(lines, part) {

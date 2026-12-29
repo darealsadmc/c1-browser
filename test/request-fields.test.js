@@ -40,8 +40,8 @@ test('a field is taken from the address, headers, cookies and both bodies', asyn
     'sent:$.d (base64).kind': ['inner'],
     'sent:kind': ['form'],
     'got:$.ok': ['true', 'false'],
-    // What is no single value is named by what it has.
-    'got:$.more': ['{a, b}'],
+    // What is no single value is all that it holds.
+    'got:$.more': ['{a: 1, b: 2}'],
     'sent:$.nothing': [],
   };
   for (const [text, all] of Object.entries(expected)) assert.deepEqual(await values(text), all, text);

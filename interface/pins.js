@@ -1,15 +1,17 @@
 // Hosts, scripts and functions that a person pinned or muted, remembered for each site on this computer. Both are
 // written as words of the filter, so whatever obeys the filter obeys them too.
+import { quoted } from './filter.js';
+
 const KEY = 'c1 sources';
 const MOST = 40; // Of each list
 export const KINDS = { host: 'host', script: 'src', function: 'func' }; // Kind -> its field in filter.js
 
-const isSource = (s) => s && s.kind in KINDS && typeof s.value === 'string' && s.value !== '' && !s.value.includes('"');
+const isSource = (s) => s && s.kind in KINDS && typeof s.value === 'string' && s.value !== '';
 const sameAs = (a) => (b) => a.kind === b.kind && a.value === b.value;
 const listOf = (all) => (Array.isArray(all) ? all.filter(isSource) : []).slice(0, MOST);
 
 /** The word that leaves only this source. `=` is for the whole text: `a.com` is not `cdn.a.com`. */
-export const termFor = ({ kind, value }) => `${KINDS[kind]}:"=${value}"`;
+export const termFor = ({ kind, value }) => `${KINDS[kind]}:${quoted(`=${value}`)}`;
 
 /** What an event comes from: [{ kind, value }]. A function is its name and the address of its script. */
 export function sourcesOf(item) {

@@ -69,13 +69,15 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 - The menu of the columns of Network takes a field from inside the requests (`src/request-fields.js`): `query:id`, `header:x-kind`,
   `cookie:sid`, `sent:$.event.type`, `got:$.ok`, `got-header:server`. What wraps a value is opened. Bodies over 4 MB are not.
   The right button on a value of an open JSON body makes the same column. The words work in the filter too: `sent:$.event.type` finds requests
-  that have the field, `sent:$.event.type=move` those with that value. The second recording of Diff does not know them.
+  that have the field, `sent:$.event.type=move` those with that value. A value over 300 letters is cut, with
+  its length and digest behind it. The second recording of Diff does not know them.
   A name with a dot in it stands in quotes, here and wherever a field is named: `sent:$["a.b"]` is one name, `sent:$.a.b` is b in a
   (`src/field-way.js`).
 - `Follow` in Agents opens what the last question of an agent was about, an event or a line of a script (`interface/follow-agent.js`). It does
   so for the live recording, not for kept ones and not for steps of a VM.
 - `interface/filter.js` is the filter field: `canvas`, `host:cloudflare`, `status:4xx`, `down:>10k`, `api:getParameter`, `script:54`,
-  `-type:font`, `"exact text"`, `host:=a.com` (that host and no other), `/regular expression/`. All terms must fit. A term that cannot be understood marks the field, says why in
+  `-type:font`, `"text with spaces"`, `host:=a.com` (that host and no other), `/regular expression/`.
+  In quotes `\"` is a quote and `\\` a backslash; `host:\=x` has the text `=x`. All terms must fit. A term that cannot be understood marks the field, says why in
   its tooltip and is not used. An empty table names the filter, and an empty view lists how many events each term leaves alone.
 - The views stand in a list at the side (`interface/rail.js`): evidence, then tools. `m` folds it to icons, which is remembered; in the
   sidebar it always is. A view gets its entry there when it exists.

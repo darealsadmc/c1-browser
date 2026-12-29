@@ -7,6 +7,7 @@ import { fromPage } from './untrusted.js';
 
 const NOISE = new Set(['Timing', 'Packing', 'Page events', 'Movement and input']); // Their values differ on every visit
 const FEW = 3; // Different values that are remembered of one question to an API
+const NOTHING = { whole: '', shown: '(nothing)' };
 const QUESTIONS = 500; // Different arguments that are remembered of one API
 
 const add = (map, key, make) => {
@@ -20,14 +21,20 @@ const placeOf = (url) => {
 
 // getParameter(1) and getParameter(2) are two questions, so each has values of its own.
 function note(reading, item, whole, event) {
-  const [value = String(item.value), ...args] = whole ?? [];
+  if (!whole) {
+    reading.isLost = true; // Without it nobody knows whether the end of a long value is another one
+    return;
+  }
+  const [value, ...args] = whole;
   const asked = JSON.stringify([item.args ?? [], args]);
   if (!reading.answers.has(asked) && reading.answers.size >= QUESTIONS) {
     reading.more = true;
     return;
   }
   const { values } = add(reading.answers, asked, () => ({ values: new Map(), args: item.args, event }));
-  if (values.size <= FEW) values.set(String(value), String(item.value));
+  if (item.value === undefined || values.size > FEW) return;
+  // The number 1 is another answer than the text "1".
+  values.set(`${typeof value} ${value}`, { whole: String(value), shown: String(item.value) });
 }
 
 function sideOf(opened, page) {
@@ -38,11 +45,11 @@ function sideOf(opened, page) {
       const r = add(readings, i.name, () => ({
         count: 0,
         group: i.group,
-        answers: new Map(), // Arguments -> { values: what was shown by the whole value, event }
+        answers: new Map(), // Arguments -> { values: Map of { whole, shown }, args, event }
         event: opened.eventOf(i),
       }));
       r.count += callsOf(i);
-      if (i.value !== undefined) note(r, i, wholeOf(opened.session, i), () => opened.eventOf(i));
+      note(r, i, wholeOf(opened.session, i), () => opened.eventOf(i));
     } else if (i.kind === 'send') {
       const r = add(requests, `${i.method ?? 'GET'} ${placeOf(i.url)}`, () => ({
         count: 0,
@@ -88,15 +95,44 @@ function lists(a, b, limit, show) {
   return { only_in_a: only(a, b), only_in_b: only(b, a), in_both: [...a.keys()].filter((k) => b.has(k)).length };
 }
 
+const SHORT = 120; // Letters of a value
+const short = (text) => text.slice(0, SHORT);
+const askedOf = ({ args }) => args?.length && { asked: fromPage('value', { value: short(JSON.stringify(args)) }) };
+
+// Two values so that a reader sees how they differ, also when both begin alike.
+function sayApart(a, b) {
+  const [x, y] = [a, b].map(({ shown }) => short(shown));
+  if (x !== y) return [x, y];
+  let at = 0;
+  while (at < a.whole.length && a.whole[at] === b.whole[at]) at++;
+  return [a, b].map(({ whole }) => `from letter ${at + 1}: ${short(whole.slice(at))}`);
+}
+
+// Questions to an API that both use, but that only one of them asked: getParameter('vendor') and not 'renderer'.
+function otherQuestions(a, b, limit) {
+  const only = (x, y) => {
+    const rows = [];
+    for (const [name, r] of x) {
+      const other = y.get(name);
+      if (!other || other.more || other.isLost || NOISE.has(r.group)) continue;
+      for (const [asked, one] of r.answers) if (!other.answers.has(asked)) rows.push({ name, one });
+    }
+    const items = rows.slice(0, limit).map(({ name, one }) => ({ api: name, ...askedOf(one), event: one.event() }));
+    return { total: rows.length, items };
+  };
+  return { only_in_a: only(a, b), only_in_b: only(b, a) };
+}
+
 // Questions that both asked and that gave something else. `some` have a value in common as well. What gives many values
 // in one recording changes by itself, so it is only counted.
 function otherValues(a, b, limit) {
   const rows = [];
-  let [changing, isCut] = [0, false];
+  let [changing, isCut, isLost] = [0, false, false];
   for (const [name, r] of a) {
     const other = b.get(name);
     if (!other || NOISE.has(r.group)) continue;
     isCut ||= !!(r.more || other.more);
+    isLost ||= !!(r.isLost || other.isLost);
     for (const [asked, one] of r.answers) {
       const two = other.answers.get(asked);
       if (!two) continue;
@@ -108,16 +144,19 @@ function otherValues(a, b, limit) {
       else rows.push({ name, one, two, shared });
     }
   }
-  const only = (x, y) => [...x.values].find(([v]) => !y.values.has(v)) ?? [...x.values][0];
-  const short = (text) => text.slice(0, 120);
+  const only = (x, y) => ([...x.values].find(([v]) => !y.values.has(v)) ?? [...x.values][0])?.[1] ?? NOTHING;
+  const notes = [
+    isCut && `Of an API only the first ${QUESTIONS} different arguments were compared.`,
+    isLost && 'Calls whose whole value is not kept any more were not compared.',
+  ].filter(Boolean);
   return {
     total: rows.length,
     ...(changing && { left_out: changing, left_out_are: `questions with more than ${FEW} values in one recording` }),
-    ...(isCut && { note: `Of an API only the first ${QUESTIONS} different arguments were compared.` }),
+    ...(notes.length && { note: notes.join(' ') }),
     items: rows.slice(0, limit).map(({ name, one, two, shared }) => ({
       api: name,
-      ...(one.args?.length && { asked: fromPage('value', { value: short(JSON.stringify(one.args)) }) }),
-      data: fromPage('value', { values: [short(only(one, two)[1]), short(only(two, one)[1])] }),
+      ...askedOf(one),
+      data: fromPage('value', { values: sayApart(only(one, two), only(two, one)) }),
       ...(shared && { some: true }),
       events: [one.event(), two.event()],
     })),
@@ -140,6 +179,7 @@ export function compareSites(first, second, { page_a: pageA, page_b: pageB, limi
         event: r.event,
       })),
       other_values: otherValues(a.readings, b.readings, limit),
+      other_questions: otherQuestions(a.readings, b.readings, limit),
     },
     requests: lists(a.requests, b.requests, limit, (name, r) => ({
       data: fromPage('request', { name }),
@@ -175,6 +215,6 @@ export function compareSites(first, second, { page_a: pageA, page_b: pageB, limi
         })),
       },
     },
-    note: 'Event and script numbers belong to the recording they came from. A page that was open longer or was clicked does more, so compare what is there, not only how much.',
+    note: 'Event and script numbers belong to the recording they came from. A page that was open longer or was clicked does more, so compare what is there, not only how much. Requests, cookies and stored names are matched by their name only: that a body or a stored value is another one is not told here, but by trace_diff.',
   };
 }

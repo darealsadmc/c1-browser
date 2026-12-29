@@ -244,11 +244,11 @@ export class Session {
   // What a server's answer, or somebody nobody saw, did to a cookie.
   #serverCookie(i) {
     const r = this.#byRequest.get(i.request) ?? this.#byAnswer.get(i.answer);
-    const { name, domain, size, removes, count, stored, refused, because, httpOnly, unsure, url } = i;
+    const { name, domain, rules, size, removes, count, stored, refused, because, httpOnly, unsure, url } = i;
     const why = r ? [{ what: 'a server sent it with its answer', who: { url: r.url } }] : [{ gap: whoSet(unsure) }];
     const item = this.#add({
       kind: 'store', at: this.#at(i.time), page: r ? r.page : this.#pageOf(undefined, i.mark[0]), from: r?.url ?? url,
-      by: unsure === 'writer' ? 'unknown' : 'server', name, domain, size, removes, count, stored, refused, because, httpOnly, stack: [], why,
+      by: unsure === 'writer' ? 'unknown' : 'server', name, domain, rules, size, removes, count, stored, refused, because, httpOnly, stack: [], why,
     });
     if (r?.veiled || this.#isHidden(url)) this.#hide(item);
     if (!r || r.page !== undefined) return;

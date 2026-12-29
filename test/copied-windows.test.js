@@ -110,3 +110,12 @@ test('a line that the shell would cut or change is not offered', () => {
   for (const make of [asCmd, asPowerShell])
     assert.equal(make({ method: 'GET', url: 'http://a.example/' }, { sentHeaders: [['X-A', 'ä']] }), undefined);
 });
+
+test('the button for cmd says when a line holds what cmd /v:on replaces', async () => {
+  const { titleOf } = await pageModule('request-view.js');
+  const item = { method: 'GET', url: 'https://a.example/' };
+  const wild = { sentHeaders: [['x-a', '!PATH!']] };
+  assert.match(titleOf('cURL (cmd)', item, wild), /\/v:on replaces/);
+  assert.equal(titleOf('cURL (cmd)', item, {}), 'Copy as cURL (cmd)');
+  assert.equal(titleOf('cURL (bash)', item, wild), 'Copy as cURL (bash)');
+});

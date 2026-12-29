@@ -50,7 +50,7 @@ export class RequestColumns {
       const values = new Map(data?.[name]);
       const { part, name: field } = readField(name);
       const about = `${PARTS[part]}: ${field}`;
-      return { key: `field ${name}`, title: field.replace(/^\$\.?/, ''), about, width: 'minmax(60px, 0.8fr)', value: (i) => values.get(i.id) }; // prettier-ignore
+      return { key: `field ${name}`, title: field.replace(/^\$\.?/, ''), about, width: 'minmax(60px, 0.8fr)', value: (i) => values.get(i.id), text: (i) => (values.get(i.id) === '' ? '(empty)' : (values.get(i.id) ?? '')) }; // prettier-ignore
     });
   }
 }
