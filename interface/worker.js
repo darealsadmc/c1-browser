@@ -9,7 +9,7 @@ import { wholeUpload } from './whole-upload.js';
 import { marksOf, sameText } from './code-marks.js';
 import { fromFiles } from './files.js';
 import { Finder } from './finder.js';
-import { filterOf, insideOf } from './filter.js';
+import { filterOf } from './filter.js';
 import { endsOf } from './frames.js';
 import { setGiven } from './names.js';
 import { partyOf } from './parties.js';
@@ -18,6 +18,7 @@ import { unpackLater } from './platform.js';
 import { Places } from './places.js';
 import { Reader } from './reader.js';
 import { waysOut } from './probes.js';
+import { readInside } from './read-inside.js';
 import { Runs } from './runs.js';
 import { search, turns } from './search.js';
 import { uploadOf as openedUpload } from './sent.js';
@@ -189,7 +190,7 @@ const answers = {
     runs.stop();
   },
   loadRuns: ({ files, recording }) => runs.load({ files, recording }, done => postMessage({ searched: done })),
-  compareRuns: ({ a, b, isOther }) => runs.compare({ a, b, isOther }),
+  compareRuns: ({ a, b, isOther, query }) => runs.compare({ a, b, isOther, query }),
   runRow: ({ n }) => runs.detail(n),
   firstSites: ({ recording }) => firstSites(recording),
   why: async ({ id }) => {
@@ -286,11 +287,7 @@ function bindingsOf(id) {
   if (bound?.id !== id) bound = { id, bindings: new Bindings(session.scripts[id].source) };
   return bound.bindings;
 }
-// What the filter needs from inside of the requests, because it cannot wait itself.
-async function readInside(query) {
-  for (const name of insideOf(query))
-    for (const [id, value] of await fields.values(session.items, readField(name))) (session.items[id - 1].inside ??= {})[name] = value;
-}
+
 const readableOf = new Map(); // Script -> its readable form beside it
 let marked = []; // Numbers of the events that have a mark
 onmessage = async ({ data }) => {
@@ -319,7 +316,7 @@ onmessage = async ({ data }) => {
   }
   let answer;
   try {
-    if (data.query) await readInside(data.query);
+    if (data.query) await readInside(session, fields, data.query);
     answer = await answers[data.ask](data);
   } catch (e) {
     answer = { error: e.message };

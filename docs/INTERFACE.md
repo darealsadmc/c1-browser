@@ -87,7 +87,7 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   `cookie:sid`, `sent:$.event.type`, `got:$.ok`, `got-header:server`. What wraps a value is opened. Bodies over 4 MB are not.
   The right button on a value of an open JSON body makes the same column. The words work in the filter too: `sent:$.event.type` finds requests
   that have the field, `sent:$.event.type=move` those with that value. A value over 300 letters is cut, with
-  its length and digest behind it. The second recording of Diff does not know them.
+  its length and digest behind it.
   A name with a dot in it stands in quotes, here and wherever a field is named: `sent:$["a.b"]` is one name, `sent:$.a.b` is b in a
   (`src/field-way.js`).
 - `Follow` in Agents opens what the last question of an agent was about, an event or a line of a script (`interface/follow-agent.js`). It does
@@ -175,7 +175,8 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 - Diff (`src/run-diff.js`) compares two visits of this recording, or one of them with a kept recording or a file. Every thread is lined up by
   itself: first calls from the same line of code, then calls of the same name. `First value` goes to the first call that gave something
   else, `First path` to the first call that only one run made. Clocks, random numbers and the mouse differ in any two runs, so they are
-  only shown with `Clocks` and are never the first. What a recording lost looks like a call that was not made.
+  only shown with `Clocks` and are never the first. What a recording lost looks like a call that was not made. The filter leaves the rows
+  of which one side fits, by the fields inside of both recordings; the runs are lined up before that. The chosen time does not count here.
 - The cause of a request without a script (`src/asked-by.js`) is worked out when somebody opens it: the recorder has no stack for it, but
   the HTML, style sheet or `Link` header with its address is in the recording. If none has it, the gap stays.
 - `Goes to` (`src/probes.js`) names hosts, cookies, messages, modules and packing functions. A `?` marks a value that could be there by

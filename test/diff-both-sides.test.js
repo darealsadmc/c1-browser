@@ -19,7 +19,7 @@ async function rowsOf(one, other) {
   session.end();
   const runs = new Runs(session);
   await runs.load({ files: [new File([recorded(other)], 'b.c1rec')] }, () => {});
-  const { rows } = runs.compare({ a: 1, b: 1, isOther: true });
+  const { rows } = await runs.compare({ a: 1, b: 1, isOther: true });
   const plain = (side) => JSON.stringify({ ...side, id: 0, since: 0 });
   return rows.map((row) => {
     const { a, b, more } = runs.detail(row.n);
@@ -98,4 +98,29 @@ test('the end of a long value is shown from where it is another one', async () =
   const [{ more, unseen }] = await rowsOf(widths([long(1)]), widths([long(2)]));
   assert.equal(unseen, 'one call');
   assert.deepEqual(more, [['call 1, differs from letter 5001', '1', '2']]);
+});
+
+test('a filter leaves the rows of which one side fits, also by a field of the second recording', async () => {
+  const kinds = (last) => (site, at) => {
+    for (const kind of ['start', last])
+      site.request(at(1), 'https://a.example/in', { method: 'POST', body: JSON.stringify({ event: { kind } }) });
+    site.read(at(1), 'Screen', 'get width', last.length);
+  };
+  const session = new Session();
+  session.feed(recorded(kinds('move')));
+  session.end();
+  const second = new Session();
+  second.feed(recorded(kinds('ended')));
+  const runs = new Runs(session);
+  runs.other('b', second);
+  const found = async (query) => {
+    const { rows, first } = await runs.compare({ a: 1, b: 1, isOther: true, query });
+    return [rows.map((r) => `${r.is} ${r.target}`), first.value];
+  };
+  const all = await found('');
+  assert.deepEqual(all[0].toSorted(), ['changed Screen.width', 'changed a.example/in']);
+  assert.deepEqual((await found('sent:$.event.kind=ended'))[0], ['changed a.example/in']);
+  assert.deepEqual((await found('sent:$.event.kind=start'))[0], []);
+  assert.deepEqual(await found('kind:take'), [['changed Screen.width'], 0]);
+  assert.deepEqual((await found('party:third'))[0].length, 2);
 });

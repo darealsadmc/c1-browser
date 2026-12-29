@@ -539,8 +539,9 @@ const timeSaid = () => {
   return Number(span) ? `the last ${Number(span) / 1000} s` : '';
 };
 // Which filter an empty table was left empty by. These views have none.
-const UNFILTERED = ['Recordings', 'Agents', 'Breakpoints', 'Diff'];
-app.narrowed = () => (UNFILTERED.includes(app.state.tab) ? '' : [wanted() && `filter ${wanted()}`, timeSaid()].filter(Boolean).join(', '));
+const UNFILTERED = ['Recordings', 'Agents', 'Breakpoints'];
+// Diff compares whole runs, whatever time was chosen.
+app.narrowed = () => (UNFILTERED.includes(app.state.tab) ? '' : [wanted() && `filter ${wanted()}`, app.state.tab !== 'Diff' && timeSaid()].filter(Boolean).join(', '));
 // The recorder's own counter knows the API, thread and world of a call, but not who made it.
 const COUNTED = /^\s*(-?(api|cat|pid|worker|world):("[^"]*"|\S+)\s*)*$/;
 function countCalls(query, fits, mine, [from, to]) {
@@ -862,7 +863,7 @@ function drawDiff() {
   listRuns();
   findKept();
   const { a, b, isOther } = app.state.runs;
-  if (a && b) compared.want({ ask: 'compareRuns', a, b, isOther }, isOther ? 0 : items.length);
+  if (a && b) compared.want({ ask: 'compareRuns', a, b, isOther, query: wanted() }, isOther ? 0 : items.length);
   const isAsking = reading !== undefined || compared.isAsking;
   const source = { runs: runList?.runs ?? [], other: runList?.other, kept: kept.list, wanted: app.state.runs };
   show(...diffView(app, source, a && b ? compared.data : null, { ...app.state.runs, isAsking, done: reading, error: compared.error }));
