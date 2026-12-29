@@ -87,6 +87,10 @@ const program = ({ records }, limit) => ({
     })),
 });
 
+// Why there is nothing to tell about a script.
+const missed = (replay) =>
+  `The replay did not run this script${replay?.exact === false ? ': the recording is from an older browser and does not hold every answer, so the page went another way. Record it again' : ''}`;
+
 // What a script handed out, with the readings in each part of it.
 function taint({ records }, { to = '', limit }) {
   const all = threadsOf(records).flatMap((thread) => follow(records, thread).handed.map((h) => ({ thread, ...h })));
@@ -133,7 +137,7 @@ export function traceVerbs(store, { str, int, alone, sessionOf }) {
           const { instance, source } = sourceOf(id, script);
           const want = { level: 'steps', parts: [{ source, ...(end !== undefined && { start, end }) }] };
           const { recording, traced, replay } = await traceRun(store, instance, want);
-          if (!traced.length) throw new Error('The replay did not reach this script');
+          if (!traced.length) throw new Error(missed(replay));
           return {
             ...taint(recording, { to, limit }),
             ...(endsEarly(recording.records) && {
@@ -169,7 +173,7 @@ export function traceVerbs(store, { str, int, alone, sessionOf }) {
             ...(fetch && { fetch: { start, offset } }),
           };
           const { recording, traced, replay } = await traceRun(store, instance, want);
-          if (!traced.length) throw new Error('The replay did not reach this script');
+          if (!traced.length) throw new Error(missed(replay));
           const read = { program, wasm }[level] ?? calls;
           return {
             level,
