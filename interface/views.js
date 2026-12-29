@@ -7,6 +7,7 @@ import { barred, grid } from './grid.js';
 import { markColumn, markOf } from './mark-menu.js';
 import { mostTelling, PARTIES } from './parties.js';
 import { ON, matches, stopRule } from './rules.js';
+import { MOST_NAMES } from './visits.js';
 import { KINDS, OTHER_KINDS, bytes, clock, count, el, failure, file, fnOf, host, millis, opOf, reading, codeName, nameAndPlace, resultOf, since, spot, targetOf } from './format.js';
 
 const sum = (list, of) => list.reduce((n, i) => n + (of(i) ?? 0), 0);
@@ -294,7 +295,8 @@ const WHAT = { scripts: 'script', hosts: 'host', readings: 'api', cookies: 'cook
 function changes(app) {
   const c = app.change;
   if (!c) return null;
-  const rows = Object.keys(WHAT).flatMap(k => Object.keys(DIFF).flatMap(h => (c[k][h] ?? []).map(name => ({ how: DIFF[h], what: WHAT[k], name }))));
+  const behind = (c.others ?? []).map(k => ({ how: '~', what: WHAT[k], name: `(others behind the first ${MOST_NAMES}, not known which)` }));
+  const rows = behind.concat(Object.keys(WHAT).flatMap(k => Object.keys(DIFF).flatMap(h => (c[k][h] ?? []).map(name => ({ how: DIFF[h], what: WHAT[k], name })))));
   return block('Diff to previous visit', new Date(c.since).toLocaleString([], { dateStyle: 'short', timeStyle: 'medium' }), grid(app, 'diff', {
     rows, most: 40, empty: 'Same scripts, hosts, APIs and cookies',
     columns: [{ key: 'how', title: '±', width: '24px', value: r => r.how, bad: r => r.how === '-' }, { key: 'what', title: 'Kind', width: '54px', soft: true, value: r => r.what }, { key: 'name', title: 'Name', value: r => r.name }],
