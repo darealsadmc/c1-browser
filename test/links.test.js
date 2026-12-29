@@ -26,6 +26,8 @@ const programs = {
       put(table, 'k' + (i % 5), get(list, i % 7) ^ i);
       if (i % 9 === 0) list.push(i);
       if (i % 11 === 0) list.reverse();
+      if (i % 13 === 5) sum += list.pop() + list.length;
+      if (i === 30) list.length = 2;
       sum = (sum + get(table, 'k' + (i % 3)) + (get(list, i % 6) ?? 0)) | 0;
     }
     sum;`,
@@ -35,11 +37,24 @@ const programs = {
 function eventsOf(records) {
   const events = [];
   const waiting = new Map(); // Frame -> the read whose value comes next
+  const resizing = new Map(); // Frame -> { name, given }: push or pop of a list, until V8 says what it gave
   const shadow = new Shadow(records, {
     at(step, f, { name, operands }) {
       const read = waiting.get(f.id);
       if (read) read.v = f.acc.v;
       waiting.delete(f.id);
+      const { name: change, given } = resizing.get(f.id) ?? {};
+      const { v } = f.acc;
+      if (change === 'push') for (const one of given) events.push({ isWrite: true, v: one });
+      if (change === 'pop' && v !== undefined) events.push({ isWrite: false, v }, { isWrite: true, v: undefined });
+      // Later lengths are not known here after a pop.
+      if (change) events.push({ isWrite: true, v: change === 'push' ? v : Symbol('length') });
+      resizing.delete(f.id);
+      const [callee, list, ...more] = operands.map((one) => f.regs.get(one)?.node.v);
+      const isResizing =
+        /^CallProperty\d$/.test(name) && callee?.what === 'native' && /^(push|pop)$/.test(callee.about);
+      if (isResizing && list.what === 'Array')
+        resizing.set(f.id, { name: callee.about, given: more.slice(0, Number(name.at(-1))) });
       const isScope = /ContextSlot/.test(name);
       const isGet = /^Get(Named|Keyed)Property$/.test(name);
       const isPut = /^(Set(Named|Keyed)Property|Define(Named|Keyed)OwnProperty|StaInArrayLiteral)/.test(name);

@@ -294,6 +294,8 @@ export class Program {
 //   enter(frame), leave(frame)        a function begins or has ended; frame.acc is then what it gave, if it returned
 //   resume(frame, before)             a generator goes on; `before` is its frame when it stopped
 //   call(target, given, hasReceiver, frame)  something is called; the receiver is the first of `given`, if it has one
+//   resized(name, list, before, given, frame)  push, pop, shift, splice or unshift is over; `before` is how long the
+//                                     list was, or undefined, and `given` how many values were given
 //   touch(object, key, isWrite, frame)  a property is read or written
 //   scope(number, slot, isWrite, frame)  the same for a variable of a closure
 // What an instruction does, as JavaScript with the registers `R` and the accumulator `a`. Everything that is put in is
@@ -870,6 +872,7 @@ export class StepCheck {
     const { name, list, given } = f.resizes;
     f.resizes = null;
     const before = this.#lengths.get(list?.id);
+    if (list instanceof Ref) this.eyes.resized?.(name, list, before, given, f);
     if (before === undefined) return;
     const after = {
       push: () => (typeof f.acc === 'number' ? f.acc : before + given),
