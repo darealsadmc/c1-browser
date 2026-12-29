@@ -117,7 +117,7 @@ export function fingerprint(app, asked) {
   const hasPictures = pictures.length > 0 && (!chosen || chosen === 'Canvas');
   const columns = [
     { key: 'surface', title: 'Surface', width: '150px', from: 1000, soft: true, value: (q) => q.surface },
-    { key: 'api', title: 'API', width: 'minmax(0, 1.2fr)', value: (q) => q.api },
+    { key: 'api', title: 'API', width: 'minmax(0, 1.2fr)', value: (q) => q.api, apart: (q) => q.api },
     { key: 'args', title: 'Asked for', about: 'Arguments of the call', width: 'minmax(0, 0.8fr)', from: 640, value: (q) => q.args },
     { key: 'value', title: 'Given', about: 'What the browser answered', width: 'minmax(0, 1.4fr)', value: (q) => q.value ?? '' },
     { key: 'calls', title: 'Calls', width: '56px', num: true, from: 520, value: (q) => q.calls, text: (q) => `≥${count(q.calls)}` },

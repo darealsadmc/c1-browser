@@ -34,6 +34,13 @@ test('what a request asked for stays whole, and its host is cut', () => {
   assert.ok(events[1].includes('click') && events[2].includes('leave'), events.join(' | '));
 });
 
+test('the methods of one interface stay apart', () => {
+  const names = new ShortNames();
+  const all = ['HTMLCanvasElement.toDataURL', 'HTMLCanvasElement.toBlob', 'HTMLCanvasElement.getContext'];
+  const short = all.map((name) => names.of(name, 15));
+  assert.deepEqual(short.map((s, k) => s.slice(-6) === all[k].slice(-6)), [true, true, true]); // prettier-ignore
+});
+
 test('another width begins anew', () => {
   const names = new ShortNames();
   names.of('registers[117]', 8);
