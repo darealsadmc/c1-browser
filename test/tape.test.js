@@ -101,6 +101,24 @@ const record = (kind, realm, fields, more) => ({
   ...more,
 });
 
+test('objects of two classes are two answers, so what lies between them is not known', () => {
+  const kindsOf = (...classes) => {
+    const book = new AnswerBook();
+    book.add(record('RealmBegin', 1, { url: 'https://t.example/' }));
+    classes.forEach((valueKind, n) => {
+      const call = { api: 'HTMLCanvasElement', name: 'getContext', total: 1 + 4 * n, count: 1, value: Buffer.alloc(0) };
+      book.add(record('ApiCall', 1, { ...call, valueKind, stack: [{ script: 3, line: 1, column: 1 }] }));
+    });
+    return book
+      .realms()[0]
+      .apis.get('HTMLCanvasElement.getContext')
+      .map((r) => r.kind);
+  };
+  const [one, two] = ['object WebGLRenderingContext', 'object WebGL2RenderingContext'];
+  assert.deepEqual(kindsOf(one, one), [ANSWER.object, ANSWER.object, ANSWER.object]);
+  assert.deepEqual(kindsOf(one, two), [ANSWER.object, ANSWER.notKept, ANSWER.object]);
+});
+
 test('a recording from before there were answers gives what it has', () => {
   const book = new AnswerBook();
   const call = (api, name, total, value, valueKind, line = 1) =>
