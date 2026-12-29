@@ -247,7 +247,7 @@ Built on what exists: exact formulas of handlers, `what_if`, `probe_map`, `extra
 
 - [x] Labelled repeat captures | M1 | 1 | JavaScript | capture(site, 20)
 - [x] Diff with a noise floor | M1 | 3 | JavaScript | Constant, machine-specific or signal
-- [x] Nested payload fields | M1 | 1 | JavaScript | Looks inside JSON and base64
+- [~] Nested payload fields | M1 | 1 | JavaScript | Looks inside JSON, forms, base64, hex, JWTs and compressed texts, up to 8 layers. Wrong: of a name that comes three times or more, values are lost; forms whose first name has brackets stay closed; whole numbers with more than 15 digits are shown rounded
 - [ ] One-click challenge bundle | M2 | 3 | C++, JavaScript | Loader, sub-requests, headers and cookies as one replayable file
 - [ ] Key-matched bundles | M2 | 4 | C++, JavaScript | Pins the per-session key material with the capture, and flags a bundle that lacks any of it
 - [ ] Decoded program in the bundle | M4 | 2 | Rust | Proves the bundle decodes back to the bytecode that ran
