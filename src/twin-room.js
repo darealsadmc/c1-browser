@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import vm from 'node:vm';
 
-const { code, names, declared, calls, browser, limit } = JSON.parse(fs.readFileSync(0, 'utf8'));
+const { code, names, declared, calls, browser, limit, marks } = JSON.parse(fs.readFileSync(0, 'utf8'));
 const KEY = '\0c1';
 
 // Runs inside of the context, before the script. Whatever it needs later is taken now, since the script can change it.
@@ -19,6 +19,7 @@ function prelude(key, standIns) {
   const { stringify } = JSON;
   const { apply, construct, defineProperty, getOwnPropertyDescriptor, ownKeys } = Reflect;
   const { isArray } = Array;
+  const { is } = Object;
   const { isView } = ArrayBuffer;
   const { fromCharCode } = String;
   const { imul } = Math;
@@ -364,7 +365,7 @@ function prelude(key, standIns) {
         const [found, own] = [[], new Listed(declared)];
         for (const name of ownKeys(everything)) {
           if (typeof name !== 'string' || name === key || apply(isOfEngine, own, [name])) continue;
-          if (!has(before, name) || get(before, name) !== valueOf(everything, name)) apply(push, found, [name]);
+          if (!has(before, name) || !is(get(before, name), valueOf(everything, name))) apply(push, found, [name]);
         }
         return stringify(apply(sort, found, []));
       },
@@ -425,6 +426,9 @@ function run(text, filename = 'c1.js') {
     return undefined;
   }
 }
+// The functions of a script with marks (src/reached.js) write into this list. Its name is in no other script.
+const seen =
+  marks && new vm.Script(`const ${marks.name} = new Uint8Array(${marks.all}); ${marks.name}`).runInContext(context);
 const missing = names.free.filter((name) => context[KEY].isMissing(name));
 run(code, 'script.js');
 const rounds = () => {
@@ -455,4 +459,5 @@ say({
   functions: Math.min(functions.length, FUNCTIONS),
   functionsLeft: Math.max(0, functions.length - FUNCTIONS),
   waiting: context[KEY].waiting(),
+  ...(marks && { reached: Array.from({ length: marks.all }, (_, n) => seen[n]).filter(Boolean).length }),
 });
