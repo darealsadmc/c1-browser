@@ -172,6 +172,9 @@ test('a line marks its instructions, and what was left out is a list', { skip, t
   const chosen = () => c1(`document.querySelector('[data-grid="vm-code"] [aria-selected]')?.innerText ?? ''`);
   assert.match(await until('the line', chosen, (s) => /\+= 1/.test(s)), /41 \+4/);
 
+  // The line was chosen before that click too. Once the step has come, the page scrolls to it a last time.
+  const address = () => c1(`document.querySelector('[data-grid="vm-program"] [aria-selected]')?.dataset.address`);
+  await until('the step', address, (a) => a === '42');
   await c1(`document.querySelector('[data-grid="vm-code"]').closest('.pane').scrollTop = 0`);
   await until('the line that counts them', () => c1(`!!document.querySelector('[data-vm-part="leftOut"]')`), Boolean);
   await c1(`document.querySelector('[data-vm-part="leftOut"]').click()`);
