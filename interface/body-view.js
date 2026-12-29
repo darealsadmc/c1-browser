@@ -1,5 +1,6 @@
 // One body, to be read: laid out with line numbers and folds, as a tree, a table, plain text, bytes or a picture. Where
 // a value stands that a browser API gave the page, it is marked, and the mark leads to the reading.
+import { factsLine } from './body-facts.js';
 import { CodeView } from './code-view.js';
 import { hideMenu, showMenu } from './column-menu.js';
 import { dump } from './copy.js';
@@ -117,6 +118,7 @@ export class BodyView {
   #wide = 0;
   #pressed; // The last click, which says where a list opens
   #box = el('div', { class: 'body-box' });
+  #facts = el('div', { class: 'body-facts soft' });
   #foot = el('div', { class: 'body-foot soft' });
   #forms = el('select', { 'aria-label': 'Form of the body' });
   #count = el('span', { class: 'soft' });
@@ -140,7 +142,7 @@ export class BodyView {
     const apart = el('button', { type: 'button', class: 'plain', title: 'Take the marked text or the whole body apart in Bytes', onclick: () => this.#takeApart(app) }, 'Bytes'); // prettier-ignore
     const bar = el('div', { class: 'body-bar' }, this.#forms, this.#find, this.#count, apart, copy);
     this.#whole.onclick = () => this.#showAll();
-    this.node = el('div', { class: 'body-view' }, bar, this.#box, this.#whole, this.#foot);
+    this.node = el('div', { class: 'body-view' }, bar, this.#facts, this.#box, this.#whole, this.#foot);
     this.#box.addEventListener('click', (e) => (this.#pressed = e), true);
     this.#forms.onchange = () => {
       chosen.set(this.#key, this.#forms.value);
@@ -178,6 +180,7 @@ export class BodyView {
     }
     this.#wide = wide;
     this.#body = { ...body };
+    this.#facts.replaceChildren(...factsLine(body.facts, this.#half === 'upload'));
     const last = chosen.get(this.#key);
     // Drawn before anybody saw it, so nothing jumps.
     if (isFirst && last && last !== body.as && body.forms.includes(last)) {
@@ -283,16 +286,20 @@ export class BodyView {
     if (top < 60 || top > innerHeight - 60) around.scrollTop += top - innerHeight / 3;
   }
 
+  // Code has tokens as well, but no paths.
+  get #hasPaths() {
+    return this.#body.as !== 'Code' && !!this.#body.layout?.tokens.size;
+  }
   // What stands under the pointer: its path, and the reading it came from.
   #pointed(at) {
     const { text, layout, sites } = this.#body;
     const site = sites.find((s) => s.at <= at && at < s.end);
-    this.#say(layout.tokens.size ? sayPath(pathAt(text, layout.tokens, at)) : `offset ${at}`, site?.events);
+    this.#say(this.#hasPaths ? sayPath(pathAt(text, layout.tokens, at)) : `offset ${at}`, site?.events);
   }
   // A value of a JSON body can be a column of the table of all requests.
   #menuAt(at, e) {
     const { text, layout } = this.#body;
-    if (!layout.tokens.size) return;
+    if (!this.#hasPaths) return;
     const path = pathAt(text, layout.tokens, at);
     if (!path.length) return;
     e.preventDefault();
@@ -316,7 +323,7 @@ export class BodyView {
   #look() {
     const { text, layout } = this.#body;
     const { value } = this.#find;
-    const isPath = value.startsWith('$') && layout?.tokens.size;
+    const isPath = value.startsWith('$') && this.#hasPaths;
     const path = isPath && readPath(value);
     const place = path && findPath(text, layout.tokens, path);
     if (place) this.#code?.goTo(place.at, { size: Math.min(place.end - place.at, LONG) });

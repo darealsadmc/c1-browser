@@ -4,6 +4,7 @@ import { answerFacts } from './answer-facts.js';
 import { askedBy } from './asked-by.js';
 import { callGraph, executionTree, functionKey, isStep, stackGroups } from './execution.js';
 import { layoutOf } from './code-layout.js';
+import { bodyFacts } from './body-facts.js';
 import { bodyOf } from './body-forms.js';
 import { wholeUpload } from './whole-upload.js';
 import { marksOf, sameText } from './code-marks.js';
@@ -266,7 +267,9 @@ const answers = {
     if (!bytes?.length) return { error: 'none' };
     const type = isSent ? '' : item.headers?.find(([k]) => k.toLowerCase() === 'content-type')?.[1];
     const holds = isSent && isMarked ? await session.readingsIn(id) : [];
-    return bodyOf(bytes, { as, wide, type, holds });
+    if (!factsOf.has(kept)) factsOf.set(kept, {});
+    const facts = (factsOf.get(kept)[half] ??= bodyFacts(item, isSent, isSent ? kept.upload : bytes, sha256));
+    return { ...bodyOf(bytes, { as, wide, type, holds }), facts: await facts };
   },
   upload: ({ id }) => wholeUpload(session, session.items[id - 1]),
   async body({ id }) {
@@ -282,6 +285,7 @@ const answers = {
     };
   },
 };
+const factsOf = new WeakMap(); // What is kept of a request -> { upload, body }: what stands above each
 let bound; // { id, bindings }
 function bindingsOf(id) {
   if (bound?.id !== id) bound = { id, bindings: new Bindings(session.scripts[id].source) };

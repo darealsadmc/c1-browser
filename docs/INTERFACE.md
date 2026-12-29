@@ -117,7 +117,9 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   Values, Caller, Time and General are the third group and open beside the two. Below 760 px of room the halves stand above each other.
 - A body (`interface/body-view.js`, data in `src/body-forms.js`) is read as JSON, tree, form, code, text, hex, picture or decoded, which is
   the body with base64, percent signs and texts inside texts opened. The worker lays it out for the width of the pane. The field finds
-  text, `/pattern/` and paths such as `$.context.userAgent`, and the line below says the path under the pointer.
+  text, `/pattern/` and paths such as `$.context.userAgent`, and the line below says the path under the pointer. Above it stand the
+  content type, the encoding and the SHA-256 (`interface/body-facts.js`): of what was sent as it was sent, of an answer after its
+  `content-encoding`, because the recorder keeps it unpacked. When a part is missing, it says that the digest is of a part.
 - `Bytes` in a body, or `Marked text to Bytes` in Ctrl+K, opens the tool of that name (`interface/bytes-view.js`, `src/byte-chain.js`). A
   chain is a line of text such as `base64 | inflate | json`, with the result of every step below it, and is kept under a name on this
   computer. Block ciphers are missing.
