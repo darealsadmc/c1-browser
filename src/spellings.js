@@ -27,6 +27,7 @@ const next = (i) => i + 1;
 // A text with one character for each byte of its UTF-8. `begin(i)` and `end(i)` say where each stood in the original.
 class View {
   isFirst = false; // The first reading with these letters in this order: others differ only in what stands between them
+  isWritten = false; // The text itself, or it without its escapes: `\n` in JSON puts a letter between two pieces
   constructor(text, begin = same, end = next) {
     Object.assign(this, { text, begin, end });
   }
@@ -226,7 +227,7 @@ export const joinedView = (view) => view.replaced(APART, () => '');
 /** Every reading of a text. `begin(i)` and `end(i)` give the place of its characters in the original. */
 export function* readings(original) {
   const root = View.of(original);
-  root.isFirst = true;
+  root.isFirst = root.isWritten = true;
   yield root;
   const back = backwards(root);
   back.isFirst = true;
@@ -236,11 +237,20 @@ export function* readings(original) {
   const rest = [[root, DEEP]];
   while (rest.length) {
     const [view, deep] = rest.pop();
-    for (const from of [replacements(view), segments(view)]) {
+    for (const [isEscape, from] of [
+      [true, replacements(view)],
+      [false, segments(view)],
+    ]) {
       for (const [next, goesOn] of from) {
         if (!next?.text) continue;
         next.isFirst = goesOn;
+        next.isWritten = goesOn && view.isWritten && isEscape;
         yield next;
+        if (next.isWritten) {
+          const turnedRound = backwards(next);
+          turnedRound.isFirst = true;
+          yield turnedRound;
+        }
         if (goesOn && deep > 1) rest.push([next, deep - 1]);
       }
     }

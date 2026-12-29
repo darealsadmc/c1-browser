@@ -37,5 +37,5 @@ for (const [name, script] of [
     const choice = await chooseVm(records, resultOf);
     assert.ok(choice.chosen);
     const { code } = decompile(choice.chosen.lifted, choice.chosen.explained);
-    assert.equal(readingOf(choice).state, 'fits', code);
+    assert.equal(readingOf(choice).state, 'checked', code);
   });

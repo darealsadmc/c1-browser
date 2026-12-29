@@ -1,6 +1,7 @@
 #include "brave/browser/c1/recording.h"
 
 #include <map>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -17,6 +18,7 @@
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/stringprintf.h"
 #include "base/strings/utf_string_conversions.h"
+#include "base/task/bind_post_task.h"
 #include "base/time/time.h"
 #include "base/timer/timer.h"
 #include "brave/browser/c1/ending.h"
@@ -78,7 +80,13 @@ void OnCookies(content::RenderFrameHost& frame, const network::mojom::CookieAcce
       record.Utf16(Id::kSource, base::UTF8ToUTF16(std::string_view(line).substr(0, kLongestLine))).U64(Id::kTotal, line.size());
     }
     record.Utf16(Id::kUrl, base::UTF8ToUTF16(details.url.possibly_invalid_spec()));
-    if (details.devtools_request_id) record.Latin1(Id::kRequest, *details.devtools_request_id);
+    // Pages, frames and moves to an address have no such id without a debugging interface. The network service puts its own number there.
+    // Without either, a script wrote the cookie.
+    constexpr std::string_view kOwn = "c1:";
+    const std::string id = details.devtools_request_id.value_or("");
+    uint64_t number;
+    if (id.starts_with(kOwn) && base::StringToUint64(std::string_view(id).substr(kOwn.size()), &number)) record.U64(Id::kTask, number);
+    else if (!id.empty()) record.Latin1(Id::kRequest, id);
     recording->Add(static_cast<uint32_t>(frame.GetProcess()->GetDeprecatedID()), static_cast<uint32_t>(Kind::kCookieOutcome), record.Take());
   }
 }
@@ -139,7 +147,22 @@ class Recording::Files {
     return it != sources_.end() && it->second->control ? it->second->control.get() : nullptr;
   }
 
+  void WriteOut(base::OnceCallback<void(Written)> done) {
+    Question question{.until = base::TimeTicks::Now() + kPatience, .done = std::move(done)};
+    for (const auto& [process, source] : sources_) question.places[process] = source->reader ? source->reader->begun() : 0;
+    questions_.push_back(std::move(question));
+    Drain();
+  }
+
  private:
+  // Somebody who waits until what was begun before is in the file.
+  struct Question {
+    base::TimeTicks until;
+    base::OnceCallback<void(Written)> done;
+    std::map<uint32_t, uint64_t> places;  // Process -> how far its ring has to be read.
+  };
+  static constexpr base::TimeDelta kPatience = base::Seconds(1);
+
   struct Source : mojom::RecorderHost {
     Source(Files* files, uint32_t process, mojo::PendingReceiver<mojom::RecorderHost> receiver)
         : files(files), process(process), receiver(this, std::move(receiver)) {
@@ -162,6 +185,10 @@ class Recording::Files {
       std::optional<mojo_base::BigBuffer> order;
       if (!taken->order.empty()) order.emplace(taken->order);
       std::move(callback).Run(mojo_base::BigBuffer(taken->answers), std::move(order), taken->number, taken->similar);
+    }
+    void TakeScripts(const std::string& address, bool worker, const std::string& path, TakeScriptsCallback callback) override {
+      std::optional<Tapes::Taken> taken = files->tapes_.TakeScripts(worker, address, path);
+      std::move(callback).Run(taken ? std::make_optional<mojo_base::BigBuffer>(taken->answers) : std::nullopt);
     }
     void GetStops(GetStopsCallback callback) override { std::move(callback).Run(mojo::Clone(files->stops_)); }
     const raw_ptr<Files> files;
@@ -188,6 +215,31 @@ class Recording::Files {
   void Drain() {
     for (auto& [process, source] : sources_) Read(*source);
     Flush();
+    std::erase_if(questions_, [&](Question& question) {
+      std::optional<Written> written = AnswerTo(question);
+      if (!written) return false;
+      std::move(question.done).Run(std::move(*written));
+      return true;
+    });
+  }
+
+  // Nothing as long as a record is missing that can still come.
+  std::optional<Written> AnswerTo(const Question& question) const {
+    const bool is_late = base::TimeTicks::Now() >= question.until;
+    Written written{.failed = !file_.IsValid()};
+    for (const auto& [process, place] : question.places) {
+      const auto it = sources_.find(process);
+      if (it == sources_.end()) {
+        written.processes.push_back({process, "ended", 0, 0});
+        continue;
+      }
+      const Source& source = *it->second;
+      const bool is_whole = !source.reader || source.reader->HasRead(place);
+      if (!is_whole && !source.corrupt && !is_late) return std::nullopt;
+      const uint64_t lost = source.reader ? source.reader->dropped() : 0, counting = source.reader ? source.reader->counting() : 0;
+      written.processes.push_back({process, source.corrupt ? "damaged" : is_whole ? "whole" : "stopped", lost, counting});
+    }
+    return written;
   }
 
   void Read(Source& source) {
@@ -291,6 +343,7 @@ class Recording::Files {
   std::vector<mojom::StopPtr> stops_;
   Tapes tapes_;
   std::map<uint32_t, std::unique_ptr<Source>> sources_;
+  std::vector<Question> questions_;
   std::vector<uint8_t> out_, record_;
   std::vector<Field> fields_;
   base::RepeatingTimer timer_;
@@ -349,6 +402,16 @@ bool Recording::May(content::BrowserContext* context) {
 std::vector<Recording::Part> Recording::parts() const {
   base::AutoLock lock(parts_lock_);
   return parts_;
+}
+
+void Recording::WriteOut(base::OnceCallback<void(Written)> done) {
+  if (!thread_.IsRunning()) return std::move(done).Run({.failed = true});
+  thread_.task_runner()->PostTask(FROM_HERE, base::BindOnce(
+      [](std::unique_ptr<Files>* files, base::OnceCallback<void(Written)> done) {
+        if (*files) (*files)->WriteOut(std::move(done));
+        else std::move(done).Run({.failed = true});
+      },
+      base::Unretained(&files_), base::BindPostTaskToCurrentDefault(std::move(done))));
 }
 
 void Recording::Bind(uint32_t process, mojo::PendingReceiver<mojom::RecorderHost> receiver) {

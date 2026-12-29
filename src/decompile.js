@@ -96,10 +96,16 @@ function asBlocks(b, helper, places) {
     if (!first.conditions.length) return side(first);
     const [[test]] = first.conditions;
     const key = str(test);
-    const without = (w) => ({ ...w, conditions: w.conditions.filter(([f]) => str(f) !== key) });
-    const has = (w, a) => w.conditions.every(([f, x]) => str(f) !== key || x === a);
-    const yes = build(ways.filter((w) => has(w, true)).map(without));
-    const no = build(ways.filter((w) => has(w, false)).map(without));
+    // Whoever is 7 is not 9: without this, each of n questions for the same value would double what is written.
+    const other = otherValue(test);
+    const answers = (f, isYes) => (str(f) === key ? isYes : isYes && other(f) ? false : undefined);
+    const branch = (isYes) =>
+      build(
+        ways
+          .filter((w) => w.conditions.every(([f, x]) => (answers(f, isYes) ?? x) === x))
+          .map((w) => ({ ...w, conditions: w.conditions.filter(([f]) => answers(f, isYes) === undefined) })),
+      );
+    const [yes, no] = [branch(true), branch(false)];
     return choice(test, yes, no);
   };
   const end = build(ways);
@@ -121,6 +127,13 @@ function asBlocks(b, helper, places) {
   };
   block(b.id, end);
   return blocks;
+}
+// Whether a question asks if the same value is another number than the one in `test`.
+function otherValue([op, of, is]) {
+  if (op !== '===' || typeof is?.[1] !== 'number' || is[0] !== 'num') return () => false;
+  const key = str(of);
+  return ([op2, of2, is2]) =>
+    op2 === op && is2?.[0] === 'num' && typeof is2[1] === 'number' && is2[1] !== is[1] && str(of2) === key;
 }
 // How many calls have to be made before it is known which way an instruction goes: 0 if no way asks for a result, or if
 // they do something else until then.
@@ -221,7 +234,7 @@ function choice(test, yes, no) {
 
 const AS = {
   u32: (f) => ['>>>', f, num(0)], i32: (f) => ['|', f, num(0)], u8: (f) => ['&', f, num(255)], u16: (f) => ['&', f, num(65535)],
-  i8: (f) => ['>>', ['<<', f, num(24)], num(24)], i16: (f) => ['>>', ['<<', f, num(16)], num(16)], f64: (f) => f,
+  i8: (f) => ['>>', ['<<', f, num(24)], num(24)], i16: (f) => ['>>', ['<<', f, num(16)], num(16)], f64: (f) => ['number', f],
 }; // prettier-ignore
 const written = (f) => change(f, (g) => (AS[g[0]] ? AS[g[0]](g[1]) : g));
 
@@ -469,6 +482,7 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
     guest,
     starts,
     initial,
+    keys: made.keys,
     names,
     blocks: [...bodies.values()].flat(),
     // Only when all names are settled.
@@ -554,6 +568,12 @@ export function decompile(lifted, explained, { run: index = 0, others = [] } = {
   const rests = [...new Set(parts.flatMap((f) => [...f.rests]))].map((check) => check + EACH_TIME);
   const inside = [...declared(starts), ...main.inner.flatMap((f) => f.text()), ...main.lines()];
   if (hasAssumed(inside)) rests.push('a value marked as assumed was the same each time');
+  if (lifted.rewrittenBy?.length)
+    rests.push(`the program says what it said in the recording, and ${lifted.rewrittenBy.join(', ')} can change it`);
+  if (lifted.unfollowed?.length)
+    rests.push(
+      `the handlers stand where they stood in the recording, and ${lifted.unfollowed.join(', ')} can move them`,
+    );
   const lines = [
     { text: `function vm(${heading}) {` },
     ...assumptions(leftOut.length, inside),
@@ -570,6 +590,7 @@ export function decompile(lifted, explained, { run: index = 0, others = [] } = {
     algorithms: found,
     params: takes,
     initial: main.initial,
+    keys: main.keys, // Variables that were taken for keys of the program and left out
     names: new Map([...parts].reverse().flatMap((f) => [...f.names])),
     listing: listed,
     missing: [...new Set(parts.flatMap((f) => f.missing))],

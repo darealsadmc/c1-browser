@@ -219,11 +219,12 @@ class AnswerLog {
   AnswerLog(AnswerSink& sink, Allowance& allowance);
   ~AnswerLog();
 
+  // `now()` and `place()` cost more than the rest, so they are only asked when the answer is not the same as before.
   // `name()` is asked when an API is new, and `place()` for the calling line when a run begins; it may not know. `real` marks an answer
   // that a replay could not take from its recording.
   // Gives the number of this call, from 0.
-  template <typename Name, typename Place>
-  uint64_t Add(uint64_t key, Answer answer, bool real, uint64_t now, Name name, Place place) {
+  template <typename Now, typename Name, typename Place>
+  uint64_t Add(uint64_t key, Answer answer, bool real, Now clock, Name name, Place place) {
     auto [it, fresh] = tracks_.try_emplace(key);
     Track& t = it->second;
     if (fresh) {
@@ -239,6 +240,7 @@ class AnswerLog {
       run.count++;
       return t.calls++;
     }
+    const uint64_t now = clock();
     if (open_.empty()) since_ = now;
     if (t.open) Close(t);
     else open_.push_back(&t);

@@ -14,6 +14,7 @@ import { NameBook } from './name-book.js';
 import { markVerbs } from './mark-verbs.js';
 import { nameVerbs } from './name-verbs.js';
 import { leftOrder } from './replay.js';
+import { apisOf } from './unkept.js';
 import { noteVerbs } from './note-verbs.js';
 import { traceVerbs } from './trace-verbs.js';
 import { workVerbs } from './work-verbs.js';
@@ -89,7 +90,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
     const { api, call, why: reason, who } = r.first ?? {};
     const other = r.builds && buildNote(r.builds.recorded, r.builds.replayed);
     const first = r.first && fromPage('script', { api, call: call + 1, why: reason, url: who?.url, line: who?.line });
-    return { replay: { able: true, ...(other && { other_browser: other }), same: r.same, answers: r.calls, handed_back: r.handedBack, real: r.real, left: r.left, first, ...(r.order?.length && { in_order: !leftOrder(r) }) } };
+    return { replay: { able: true, ...(other && { other_browser: other }), same: r.same, answers: r.calls, handed_back: r.handedBack, real: r.real, left: r.left, first, ...(r.others?.length && { other_than_recorded: apisOf(r.others) }), ...(r.unsure?.length && { not_known_to_be_recorded: r.unsure }), ...(r.order?.length && { in_order: !leftOrder(r) }) } };
   };
   const summary = i => ({ id: i.id, label: i.label, url: i.url, started: i.started, complete: !!i.ended, browser: sayBuild(buildOf(i)), ...(isLive(i) ? { kind: 'watched', events: count('events', i.id), requests: count('requests', i.id), scripts: count('scripts', i.id) } : { kind: 'capture', requests: count('requests', i.id), scripts: count('scripts', i.id) }), gaps: count('gaps', i.id), ...replayed(i) });
   const webUrl = s => {
@@ -127,6 +128,12 @@ export function harness(store, { mask, typed = false, structure = false, anySite
     if (name !== 'id' || !held.holds(o.id)) return fromStore(o);
     const { id, ...rest } = o;
     return fromRecording(open(id), rest);
+  };
+  // Only the recording knows what it could not see. An older session has none, and then nothing is said.
+  const savedEvents = o => {
+    const answer = events(store, o);
+    if (answer.total) return answer;
+    try { return unsaved.sayBlind(answer, open(String(o.id)), o); } catch { return answer; }
   };
   // Only the number of its session, so that the recording of that can answer.
   const sessionWith = (event) => store.whole(() => store.all('SELECT instance FROM events WHERE id=?', event))[0]?.instance;
@@ -192,7 +199,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
       about: 'List single events of a watched session in order of time. Go on with the number in `more`. In the open browser an event can arrive late: it then stands in a later answer, and ms is its time.',
       args: ['id', 'kind', 'text'],
       props: { id: int('Instance id'), recording: RECORDING, kind: { type: 'string', enum: ['run', 'take', 'send', 'store', 'message', 'wasm', 'pause', 'crash', 'agent'], description: 'agent (what an agent did), run, take, send (to a server), store, message (between windows, frames and workers), wasm (calls between JavaScript and WASM), or pause (the page was asked to stop there; only in recordings that are not saved)' }, text: { ...str('Text in the event, its script or its address'), minLength: 1 }, page: int('Page number from overview'), after: int('Continue after this event', 0), limit: int('Maximum events, default 50', 1, 500) },
-      run: either('id', o => events(store, o), unsaved.events),
+      run: either('id', savedEvents, unsaved.events),
     },
     why: {
       about: 'Explain one event: who did it and the chain of causes behind it. "unknown" marks where the recording cannot say.',
@@ -370,7 +377,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
       throw e;
     }
     const isOpen = masks() && (verbs[name].acts !== undefined || input?.recording === 'live');
-    const filter = isOpen ? await settled() : undefined;
+    const filter = isOpen ? await settled(browser.written) : undefined;
     const isStored = TAKES_STORED.test(input?.code ?? input?.api ?? ''); // All its values are the person's, also short ones and those the recorder has not written down yet.
     const { result: found, count } = cleared(input, answer, { name, isCode: CODE.has(name), isStored });
     const whole = bare || isBare() ? withheld.answer(found, name) : found; // The person may have changed it meanwhile

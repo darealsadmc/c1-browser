@@ -10,6 +10,7 @@
 #include <map>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "src/codegen/source-position-table.h"
@@ -97,6 +98,22 @@ bool Constructs(Address frame) {
   const i::StackFrame::Type type = i::StackFrame::MarkerToType(static_cast<intptr_t>(marker));
   return type == i::StackFrame::CONSTRUCT || type == i::StackFrame::FAST_CONSTRUCT;
 }
+// The frame that `frame` came from, or 0 below the first one. C++ between two frames keeps no chain of its own: there V8
+// notes in the entry frame which frame it left.
+Address Below(Address frame) {
+  const Address marker = At(frame, i::CommonFrameConstants::kContextOrFrameTypeOffset);
+  if (i::StackFrame::IsTypeMarker(marker)) {
+    const i::StackFrame::Type type = i::StackFrame::MarkerToType(static_cast<intptr_t>(marker));
+    if (type == i::StackFrame::ENTRY || type == i::StackFrame::CONSTRUCT_ENTRY) return At(frame, i::EntryFrameConstants::kNextExitFrameFPOffset);
+  }
+  return At(frame, i::CommonFrameConstants::kCallerFPOffset);
+}
+// A built-in function may have taken the place of one that an error ended.
+bool RunsScript(Address frame) {
+  if (i::StackFrame::IsTypeMarker(At(frame, i::CommonFrameConstants::kContextOrFrameTypeOffset))) return false;
+  const Tagged<i::Object> function(At(frame, i::StandardFrameConstants::kFunctionOffset));
+  return i::IsJSFunction(function) && i::IsScript(i::Cast<i::JSFunction>(function)->shared()->script());
+}
 }  // namespace
 
 struct CallRecorder::Impl {
@@ -138,6 +155,24 @@ struct CallRecorder::Impl {
     }
     return &code;
   }
+  // A function begins at `frame`. Ends all that an error has ended before: they are not on the stack below it. Only built-in frames lie
+  // between it and the function that is still running, so this is short however deep the stack is.
+  void Begin(Address frame) {
+    while (!frames.empty() && frames.back() <= frame) frames.pop_back();
+    Address at = frame;
+    while (!frames.empty()) {
+      const Address next = Below(at);
+      if (next && next <= at) break;  // Another stack, as WebAssembly has them to wait for a promise: only the address tells.
+      at = next ? next : ~Address{0};
+      while (!frames.empty() && frames.back() < at) frames.pop_back();
+      if (frames.empty() || (frames.back() == at && RunsScript(at))) {
+        Gone(at, false);
+        break;
+      }
+    }
+    Gone(frame, true);
+    frames.push_back(frame);
+  }
   // Those that are deeper than `frame` left without returning. With `itself`, whatever had this place on the stack did too.
   void Gone(Address frame, bool itself) {
     while (!running.empty() && (running.back().frame < frame || (itself && running.back().frame == frame))) {
@@ -159,6 +194,7 @@ struct CallRecorder::Impl {
   const TraceHost host;
   TraceOut out;
   std::vector<Running> running;
+  std::vector<Address> frames;  // Of every function that began, also of those that were not chosen. One that ended may still be here.
   std::map<std::tuple<int, int, uint32_t>, Code> codes;
 };
 
@@ -169,7 +205,7 @@ bool CallRecorder::full() { return impl_->out.full(); }
 
 void CallRecorder::Enter(i::Isolate* isolate, Tagged<i::JSFunction> function, Tagged<i::BytecodeArray> array, Address frame, bool chosen) {
   impl_->out.Turn();
-  impl_->Gone(frame, true);
+  impl_->Begin(frame);
   if (!chosen) return;
   const Impl::Code* code = impl_->CodeOf(isolate, function, array);
   uint64_t flags = 0, where = 0;

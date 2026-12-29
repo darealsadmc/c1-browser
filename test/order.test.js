@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { compareOrder, OrderBook } from '../src/order.js';
+import { compareOrder, knowsParser, OrderBook, packTurns } from '../src/order.js';
 import { readRecording } from '../src/recording.js';
 
 const varints = (list) =>
@@ -106,6 +106,27 @@ test('finds where two runs part', () => {
 test('a page that was not recorded has nothing to compare with', () => {
   const [other] = compareOrder([run('https://t.example/')], [run('https://else.example/', ['a', 2])]);
   assert.deepEqual([other.turns, other.recorded, other.same], [2, 0, 0]);
+});
+
+test('the parser and the network have their place in the order, but are no code of the page', () => {
+  const turns = [
+    ['script a', 1],
+    ['parser stops 100', 1],
+    ['timer x', 1],
+    ['network https://t.example/b', 1],
+    ['timer x', 1],
+    ['parser goes on', 1],
+    ['script b', 1],
+  ];
+  const now = { thread: '1:1', url: 'https://t.example/', worker: false, turns };
+  const before = { ...now, turns: [['script a', 1], ['timer x', 2], ['script b', 1]] }; // prettier-ignore
+  assert.deepEqual([knowsParser([before]), knowsParser([now])], [false, true]);
+  // The older recording has neither, and is the same all the same.
+  const [report] = compareOrder([before], [now]);
+  assert.deepEqual([report.turns, report.same, report.expected, report.got], [4, 4, undefined, undefined]);
+  // A replay waits for the parser and not for the network.
+  const tape = packTurns(turns).toString('latin1');
+  assert.ok(tape.includes('parser stops 100') && tape.includes('parser goes on') && !tape.includes('network'));
 });
 
 test('a page in a tab that began empty is compared with the page, a frame that stays empty is not renamed', () => {

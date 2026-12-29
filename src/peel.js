@@ -31,12 +31,47 @@ function watched(list, name, length, known = null) {
   });
 }`;
 
-// `made` is what decompile() gives. { lines, call, unknown, names, missing, collections }: the script without the call
-// that starts it, and what it calls the objects of the recording, by their numbers. `missing`: functions of the script,
-// such as the handlers of the VM itself. Most programs only hold them or pass them on, so the script stops only if one
-// is called. `collections`: a Map and its like, which are empty here. What was put into them before nobody can tell.
-// `isWatched`: the variable `unseen` of the script then says which entry of a list was missing.
-export function peeled(made, globals = new Map(), { isWatched = false } = {}) {
+// A list or an object that stops the program where it asks for something that the recording does not hold. With another
+// input it may well ask for another entry of a table, and what was never read can not be told. `known`: the keys of a
+// typed list that were read. `isInput`: what lies behind its end is known, since the whole list came in.
+const HELD = `function held(list, name, isInput = false, known = new Set()) {
+  const isList = Array.isArray(list);
+  const own = isList ? Array.prototype : Object.getPrototypeOf(list);
+  const isIndex = (key) => typeof key === 'string' && /^\\d+$/.test(key);
+  const isKnown = (key) => typeof key === 'symbol' || key === 'length' || known.has(key) ||
+    (isInput && isList && isIndex(key) && key >= list.length);
+  const look = (key) => { if (!isKnown(key)) stopped('not in the recording: ' + name + '[' + key + ']'); };
+  const whole = () => {
+    if (!isList && !ArrayBuffer.isView(list)) stopped('not in the recording: all that ' + name + ' holds');
+    for (let n = 0; n < list.length; n++) look(String(n));
+  };
+  return new Proxy(list, {
+    get(target, key) {
+      if (!isIndex(key) && !known.has(key) && key in own) {
+        const value = target[key];
+        if (isList || typeof value !== 'function') return value;
+        if (!ArrayBuffer.isView(target)) return value;
+        whole();
+        return value.bind(target);
+      }
+      look(key);
+      return target[key];
+    },
+    has(target, key) { if (key in target) return true; look(key); return false; },
+    set(target, key, value) { known.add(key); target[key] = value; return true; },
+    defineProperty(target, key, how) { known.add(key); return Reflect.defineProperty(target, key, how); },
+    deleteProperty(target, key) { known.add(key); return delete target[key]; },
+    ownKeys(target) { whole(); return Reflect.ownKeys(target); },
+  });
+}`;
+
+// `made` is what decompile() gives. { lines, call, args, unknown, names, missing, collections }: the script without the
+// call that starts it, and what it calls the objects of the recording, by their numbers. `missing`: functions of the
+// script, such as the handlers of the VM itself. Most programs only hold them or pass them on, so the script stops only
+// if one is called. `collections`: a Map and its like, which are empty here. What was put into them before nobody can
+// tell. `isWatched`: the variable `unseen` of the script then says which entry of a list was missing. `heldFrom`: the
+// program stops there, see HELD. It is the set of those lists that came in as a whole, by their numbers.
+export function peeled(made, globals = new Map(), { isWatched = false, heldFrom = null } = {}) {
   const unknown = [];
   const lines = [];
   const missing = [];
@@ -63,10 +98,10 @@ export function peeled(made, globals = new Map(), { isWatched = false } = {}) {
     names.set(v.id, name);
     lines.push(`const ${name}s = new ${KINDS[v.about].name}(${length});`);
     for (const [key, x] of entries) lines.push(`${name}s[${key}] = ${literal(x)};`);
-    const read = `new Set([${entries.map(([key]) => key)}])`;
-    lines.push(
-      `const ${name} = ${isWatched ? `watched(${name}s, ${literal(name)}, ${length}, ${read})` : `${name}s`};`,
-    );
+    const keys = entries.map(([key]) => key);
+    const watched = `watched(${name}s, ${literal(name)}, ${length}, new Set([${keys}]))`;
+    const held = `held(${name}s, ${literal(name)}, false, new Set(${JSON.stringify(keys)}))`;
+    lines.push(`const ${name} = ${heldFrom ? held : isWatched ? watched : `${name}s`};`);
     return name;
   };
   const textOf = (v, about) => {
@@ -95,21 +130,23 @@ export function peeled(made, globals = new Map(), { isWatched = false } = {}) {
     }
     const isList = v.what === 'Array';
     const empty = isList ? '[]' : '{}';
-    lines.push(
-      `const ${name} = ${isWatched && isList ? `watched([], ${literal(name)}, ${Number(v.about) || 0})` : empty};`,
-    );
+    const watched = `watched([], ${literal(name)}, ${Number(v.about) || 0})`;
+    const held = `held(${empty}, ${literal(name)}, ${heldFrom?.has(v.id)})`;
+    lines.push(`const ${name} = ${heldFrom ? held : isWatched && isList ? watched : empty};`);
     // Methods such as push are there without being written down.
     const isBuiltIn = (key, x) =>
       x instanceof Ref && x.what === 'native' && typeof (isList ? [] : {})[key] === 'function';
-    const own = (contents.get(String(v.id)) ?? [])
+    // A read behind the end of a list found nothing. Written down as an entry it would make the list longer.
+    const isBehind = ([key, x]) => isList && x === undefined && Number(key) >= (Number(v.about) || 0);
+    const all = (contents.get(String(v.id)) ?? [])
       .slice(0, MOST)
-      .filter(([key, x]) => !(isList && key === 'length') && !isBuiltIn(key, x))
-      // A read behind the end of a list found nothing. Written down as an entry it would make the list longer.
-      .filter(([key, x]) => !(isList && x === undefined && Number(key) >= (Number(v.about) || 0)));
+      .filter(([key, x]) => !(isList && key === 'length') && !isBuiltIn(key, x));
+    const own = all.filter((one) => !isBehind(one));
     const length = isList ? Number(v.about) || 0 : 0;
     if (isList) lines.push(`${name}.length = ${length};`);
     const entries = own.map(([key, x]) => [/^\d+$/.test(key) ? key : literal(key), textOf(x, `${about}.${key}`)]);
     for (const [key, x] of entries) lines.push(`${name}[${key}] = ${x};`);
+    if (heldFrom) for (const [key] of all.filter(isBehind)) lines.push(`delete ${name}[${literal(key)}];`);
     return name;
   };
   const args = made.params.map(({ name, value }) => textOf(value, name));
@@ -118,7 +155,8 @@ export function peeled(made, globals = new Map(), { isWatched = false } = {}) {
     'function unexplained(opcode, address) { stopped(`not explained: ${opcode} at ${address}`); }',
     ...(missing.length ? [`function missing(what) { return () => stopped(${literal(NEEDS)} + what); }`] : []),
     ...(isWatched ? [WATCHED] : []),
+    ...(heldFrom ? [HELD] : []),
     made.code,
   ];
-  return { lines: [...before, ...lines], call: `vm(${args.join(', ')})`, unknown, names, missing, collections };
+  return { lines: [...before, ...lines], call: `vm(${args.join(', ')})`, args, unknown, names, missing, collections };
 }

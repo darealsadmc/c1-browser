@@ -6,6 +6,7 @@ import { followAll, followEvent } from './follow.js';
 import { listingVerbs } from './listing-verbs.js';
 import { browserNow, News } from './now.js';
 import { GROUPS } from './occurrences.js';
+import { blind } from './opened-answers.js';
 import { opener } from './opened.js';
 import { LIVE } from './running.js';
 import { probeVerbs } from './probe-verbs.js';
@@ -78,6 +79,14 @@ export function recordingVerbs(store, options) {
         limit: int('Maximum rows of each kind, default 10', 1, 200),
       },
       run: ({ recording: source, ...o }) => find(open(source), o, secret),
+    },
+    blind_spots: {
+      about:
+        'What a recording cannot tell, so that "it is not there" is no proof: calls that were only counted, values of which only the beginning is kept, lost records, WebAssembly calls without values, what had to make room, sites left out. Ask it before you say that a page never did something.',
+      args: ['recording', 'page'],
+      need: ['recording'],
+      props: { recording, page: int('Only this page, by its number') },
+      run: ({ recording: source, ...o }) => blind(open(source), o),
     },
     ask: {
       about:

@@ -254,10 +254,11 @@ function settle(lifted, state) {
     const way = ways.get(key);
     way.count++;
     way.candidates.set(s.shape, 0);
-    for (const [f, answer] of s.aliases) {
+    for (const [f, answer, isOver] of s.aliases) {
       const k = text(f);
       if (!way.aliases.has(k)) way.aliases.set(k, { f, answers: new Set() });
       way.aliases.get(k).answers.add(answer);
+      if (isOver) way.aliases.get(k).isOver = true;
     }
     return way;
   };
@@ -292,8 +293,11 @@ function assumptions(way, shape) {
   ];
   const keys = new Set(formulas.flatMap((f) => [...walk(f)]).flatMap((g) => (g[0] === 'cell' ? [text(g[2])] : [])));
   return [...way.aliases.values()]
-    .filter(({ f, answers }) => answers.size === 1 && (answers.has(true) || keys.has(text(f[1]))))
-    .map(({ f, answers }) => [f, ...answers]);
+    .filter(({ f, answers, isOver }) => answers.size === 1 && (isOver || answers.has(true) || keys.has(text(f[1]))))
+    .map(({ f: [, ...places], answers: [answer] }) =>
+      // 7 and the text '7' name one place. So "not the same" is only taken for true if they are not even alike.
+      [[answer ? '===' : '==', ...places], answer],
+    );
 }
 
 // One pass over the run, in which each candidate has to predict every step of its way.
@@ -391,7 +395,8 @@ function dropGuards(opcodes) {
 // A condition with its answer, as text.
 export function spoken([f, answer]) {
   if (answer) return written(f);
-  return f[0] === '===' ? written(['!==', f[1], f[2]]) : written(['!', f]);
+  const opposite = { '===': '!==', '==': '!=' }[f[0]];
+  return opposite ? written([opposite, f[1], f[2]]) : written(['!', f]);
 }
 
 // Runs the formulas instead of the VM. It begins with what the recorded run found; `memory` may be changed before

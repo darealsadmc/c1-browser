@@ -64,9 +64,9 @@ export function rulesApart(a, b) {
   return { rules: [[...x, ...life(a)], [...y, ...life(b)]] }; // prettier-ignore
 }
 
-/** Whether two calls came through the same places. The last one is compared elsewhere. */
+/** Whether two calls came from the same line, through the same places. */
 export const cameTheSameWay = (a, b) => {
-  const way = ({ stack = [] }) =>
-    stack.slice(1).map((w) => `${String(w.url ?? '').split(/[?#]/)[0]} ${w.line}:${w.column}`);
+  const way = ({ who, stack = who ? [who] : [] }) =>
+    stack.map((w) => `${String(w.url ?? '').split(/[?#]/)[0]} ${w.line}:${w.column}`);
   return way(a).join('\n') === way(b).join('\n');
 };

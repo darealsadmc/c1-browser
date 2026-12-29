@@ -6,7 +6,7 @@ call "%ProgramFiles(x86)%\Microsoft Visual Studio\18\BuildTools\VC\Auxiliary\Bui
 set "OUT=%TEMP%\c1-engine-test"
 if not exist "%OUT%" mkdir "%OUT%"
 cd /d "%~dp0..\engine" || exit /b 1
-for %%T in (telemetry_ring_test record_format_test cookie_recorder_test api_calls_test causes_test wasm_calls_test turns_test answers_test) do (
+for %%T in (telemetry_ring_test record_format_test cookie_recorder_test api_calls_test causes_test wasm_calls_test turns_test made_scripts_test answers_test) do (
   cl /nologo /std:c++20 /O2 /W4 /WX /wd4324 /EHsc /Fo"%OUT%\\" /Fe"%OUT%\%%T.exe" %%T.cc || exit /b 1
 )
 "%OUT%\telemetry_ring_test.exe" || exit /b 1
@@ -14,6 +14,7 @@ for %%T in (telemetry_ring_test record_format_test cookie_recorder_test api_call
 "%OUT%\causes_test.exe" || exit /b 1
 "%OUT%\wasm_calls_test.exe" || exit /b 1
 "%OUT%\turns_test.exe" || exit /b 1
+"%OUT%\made_scripts_test.exe" || exit /b 1
 rem Also writes the files test\recording.test.js reads.
 "%OUT%\record_format_test.exe" "%~dp0..\test\data" || exit /b 1
 "%OUT%\cookie_recorder_test.exe" "%~dp0..\test\data" || exit /b 1

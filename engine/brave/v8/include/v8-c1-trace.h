@@ -33,6 +33,8 @@ struct TraceOptions {
 V8_EXPORT bool BeginTrace(Isolate* isolate, ::c1::StreamWriter& writer, const TraceHost& host, const TraceOptions& options);
 // Functions of this script that begin from `start` to before `end`.
 V8_EXPORT void TracePart(Isolate* isolate, int script, int start, int end);
+// `fetch_start` is a position in this script and no other. Without this call it is one in any script.
+V8_EXPORT void TraceFetch(Isolate* isolate, int script, int start);
 V8_EXPORT void FlushTrace();
 // Also happens by itself before the isolate is gone. Without an isolate: whichever this thread has.
 V8_EXPORT void EndTrace(Isolate* isolate);

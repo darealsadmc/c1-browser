@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <new>
 
@@ -35,7 +36,7 @@ struct Page {
   Allowance allowance;
   AnswerLog log{sink, allowance};
   void Call(std::string_view api, Answer a, std::optional<StackFrame> place = {}, bool real = false) {
-    log.Add(HashText(api), std::move(a), real, 1, [&] { return api; }, [&] { return place; });
+    log.Add(HashText(api), std::move(a), real, [] { return 1; }, [&] { return api; }, [&] { return place; });
   }
 };
 auto At(uint32_t script, uint32_t line) { return [=] { return std::optional<StackFrame>({script, line, 1}); }; }
@@ -100,7 +101,7 @@ void Endless() {
 // Slow code that never ends must not keep answers back for long, however little it asks.
 void Slow() {
   Page page;
-  for (uint64_t i = 0; i < 10; i++) page.log.Add(1, Number(static_cast<double>(i)), false, 1'000'000'000 + i * 30'000'000, [] { return "Performance.now"; }, [] { return std::optional<StackFrame>(); });
+  for (uint64_t i = 0; i < 10; i++) page.log.Add(1, Number(static_cast<double>(i)), false, [i] { return 1'000'000'000 + i * 30'000'000; }, [] { return "Performance.now"; }, [] { return std::optional<StackFrame>(); });
   CHECK(page.sink.records == 2);
 }
 
@@ -144,6 +145,122 @@ void Turning() {
   wrong.Text("");
   wrong.Varint(7);  // No such text
   CHECK(!TurnTape().Load(wrong.out()));
+  CHECK(!tape.has_parser());
+}
+
+// Where a parser stopped, in two documents of one thread.
+// A turn tape of these texts, each once.
+std::vector<uint8_t> TapeOf(std::initializer_list<std::string> turns) {
+  Packer p;
+  std::map<std::string, uint64_t> known;
+  for (const std::string& text : turns) {
+    p.Varint(1);
+    const auto [it, fresh] = known.emplace(text, known.size());
+    p.Text(fresh ? text : "");
+    if (!fresh) p.Varint(it->second);
+  }
+  return p.out();
+}
+
+void Missing() {
+  using When = TurnTape::When;
+  {
+    // What was passed over once is known, until it comes after all.
+    const std::vector<uint8_t> bytes = TapeOf({"event a", "timer x", "event a", "timer x", "event b", "event a", "timer x"});
+    TurnTape tape;
+    CHECK(tape.Load(bytes) && !tape.IsNextLost());
+    tape.SkipTo("timer x");
+    CHECK(tape.next() == "timer x" && !tape.IsNextLost());
+    tape.Happened("timer x");
+    CHECK(tape.next() == "event a" && tape.IsNextLost());
+    tape.SkipTo("timer x");
+    tape.Happened("timer x");
+    CHECK(tape.next() == "event b" && !tape.IsNextLost());
+    tape.Happened("event a");
+    tape.Happened("event b");
+    CHECK(tape.next() == "timer x");
+    tape.Happened("timer x");
+    CHECK(tape.done() && !tape.IsNextLost());
+  }
+  {
+    // A script is found however far away it is, and nothing else is.
+    Packer p;
+    p.Varint(1);
+    p.Text("event a");
+    p.Varint(1);
+    p.Text("timer x");
+    for (int i = 0; i < 1000; i++) {
+      p.Varint(1);
+      p.Text("");
+      p.Varint(i % 2);
+    }
+    for (const char* last : {"script https://t.example/s.js", "timer z"}) {
+      p.Varint(1);
+      p.Text(last);
+    }
+    TurnTape tape;
+    CHECK(tape.Load(p.out()));
+    const std::string script = "script https://t.example/s.js";
+    CHECK(tape.Ask(script) == When::kLater && tape.DistanceOf(script) == size_t{1002} && tape.Ask("timer z") == When::kUnknown);
+    // To pass over all of them for it would lose the order of what still comes.
+    tape.SkipTo(script);
+    CHECK(tape.next() == "timer x" && tape.DistanceOf(script) == size_t{1001});
+    tape.SkipTo("event a");
+    CHECK(tape.next() == "event a" && tape.IsNextLost());
+    // It ran although it was not its turn: it is not waited for again.
+    tape.Happened(script);
+    CHECK(tape.Ask(script) == When::kUnknown);
+  }
+}
+
+void Parsers() {
+  Packer p;
+  auto put = [&](uint64_t count, std::string_view text) { p.Varint(count); p.Text(text); };
+  auto again = [&](uint64_t count, uint64_t number) { p.Varint(count); p.Text(""); p.Varint(number); };
+  put(1, "parser stops 100");          // 0
+  put(1, "timer x");                   // 1
+  put(1, "parser goes on");            // 2
+  put(1, "parser stops 40 in 0/1");    // 3
+  put(1, "parser stops 250");          // 4
+  again(1, 1);
+  again(1, 2);
+  put(1, "parser stops 300");          // 5
+  put(1, "script b");                  // 6
+  using When = TurnTape::When;
+  TurnTape tape;
+  CHECK(tape.Load(p.out()) && tape.has_parser());
+  CHECK(tape.StopOf("") == 100u && tape.StopOf(" in 0/1") == 40u && !tape.StopOf(" in 0/2"));
+  // Too early: the answer came in smaller pieces. Nothing is ticked off.
+  CHECK(!tape.ParserStopped("", 60) && tape.StopOf("") == 100u && tape.Ask("timer x") == When::kLater);
+  // A script made it read on, so it is a little further.
+  const uint64_t before = tape.changes();
+  CHECK(tape.ParserStopped("", 104) == 100u && tape.changes() != before);
+  CHECK(tape.Ask("timer x") == When::kNow && tape.Ask("parser goes on") == When::kLater);
+  tape.Happened("timer x");
+  CHECK(tape.Ask("parser goes on") == When::kNow && tape.DistanceOf("script b") == 6u && !tape.DistanceOf("click"));
+  tape.Happened("parser goes on");
+  CHECK(tape.ParserStopped(" in 0/1", 40) == 40u);
+  // Past two stops at once: what was between them for the parser is done, what other code did is still to come.
+  CHECK(tape.ParserStopped("", 500) == 300u && !tape.StopOf(""));
+  CHECK(tape.Ask("timer x") == When::kNow && tape.Ask("script b") == When::kLater);
+  tape.Happened("timer x");
+  CHECK(tape.Ask("script b") == When::kNow);
+  // A script let it go on between the first two, so the only "goes on" belongs to the third stop.
+  Packer q;
+  for (const char* text : {"parser stops 1", "parser stops 2", "timer y", "parser stops 3", "parser goes on"}) {
+    q.Varint(1);
+    q.Text(text);
+  }
+  TurnTape by_script;
+  CHECK(by_script.Load(q.out()) && by_script.ParserStopped("", 2) == 2u && by_script.Ask("parser goes on") == When::kLater);
+  // Texts that only look like a stop.
+  for (const char* text : {"parser stops ", "parser stops x", "parser stops 99999999999999999999999"}) {
+    Packer odd;
+    odd.Varint(1);
+    odd.Text(text);
+    TurnTape strange;
+    CHECK(strange.Load(odd.out()) && !strange.has_parser() && strange.Ask(text) == When::kNow);
+  }
 }
 
 void OtherWay() {
@@ -264,7 +381,7 @@ std::vector<uint8_t> Sample() {
   Allowance room;
   AnswerLog main(one, room), frame(two, room);
   auto call = [](AnswerLog& log, std::string_view api, Answer a, uint32_t line) {
-    log.Add(HashText(api), std::move(a), false, 1, [&] { return api; }, [&] { return std::optional<StackFrame>({7, line, 5}); });
+    log.Add(HashText(api), std::move(a), false, [] { return 1; }, [&] { return api; }, [&] { return std::optional<StackFrame>({7, line, 5}); });
   };
   for (int i = 0; i < 9; i++) call(main, "Performance.now", Number(i / 3 + 0.5), 1);
   call(main, "HTMLCanvasElement.toDataURL", Text("data:" + std::string(5000, 'p')), 2);
@@ -319,6 +436,15 @@ void FromTools(const std::string& file) {
   const auto page = tapes.Take(false, "https://t.example/?n=2"), frame = tapes.Take(false, "https://t.example/frame");
   CHECK(page && page->similar && page->number == 1 && frame && !frame->similar && frame->number == 2);
   CHECK(!tapes.Take(false, "https://t.example/frame"));
+  const auto table = tapes.TakeScripts(false, "https://t.example/?n=2");
+  CHECK(table && table->similar && !tapes.TakeScripts(false, "https://t.example/?n=2"));
+  MadeScripts scripts;
+  CHECK(scripts.Load(table->answers, 1));
+  const std::string_view address = "https://t.example/a.js";
+  const std::u16string changed = u"eval('')", eval = u"\n\u00E9\u4E2D";
+  scripts.Add(8, {}, KeyOf(std::span(address.data(), address.size())).hash, Measure(std::span(changed.data(), changed.size())), 1);
+  scripts.Add(9, StackFrame{8, 1, 1}, 0, Measure(std::span(eval.data(), eval.size())), 1);
+  CHECK(scripts.Of(8) && !scripts.HasSameText(8) && scripts.HasSameText(9) && scripts.Shift(9) == -2 && scripts.Recorded({9, 2, 1})->line == 3);
   AnswerTape tape;
   CHECK(tape.Load(page->answers));
   for (int i = 0; i < 9; i++) {
@@ -334,6 +460,37 @@ void FromTools(const std::string& file) {
   std::vector<uint8_t> cut = ReadFile(file);
   cut.pop_back();
   CHECK(!Tapes().Load(cut));
+}
+
+// Code made with eval that has another number of empty lines this time, and code that has another text.
+void MovedLines() {
+  auto row = [](std::vector<uint8_t>& out, std::initializer_list<uint32_t> numbers) {
+    for (uint32_t n : numbers) {
+      for (; n > 127; n >>= 7) out.push_back(static_cast<uint8_t>(n | 128));
+      out.push_back(static_cast<uint8_t>(n));
+    }
+  };
+  const std::string_view body = "body", moved = "\n\n\nbody", other = "other";
+  const TextKey key = KeyOf(std::span(body.data(), body.size()));
+  std::vector<uint8_t> rows;
+  for (const uint32_t script : {1, 2}) row(rows, {script, 0, 0, 0, script, 4, key.hash, 4, key.hash, 0, 0, 0});
+  MadeScripts scripts;
+  CHECK(scripts.Load(rows));
+  scripts.Add(11, {}, 1, Measure(std::span(moved.data(), moved.size())));
+  scripts.Add(12, {}, 2, Measure(std::span(other.data(), other.size())));
+  Page page;
+  for (int i = 0; i < 3; i++) page.Call("a", Number(i), {{1, 4, static_cast<uint32_t>(i)}});
+  for (int i = 0; i < 2; i++) page.Call("b", Number(i), {{2, 4, static_cast<uint32_t>(i)}});
+  page.log.Flush();
+  AnswerTape tape;
+  tape.Follow(scripts);
+  CHECK(tape.Load(page.sink.bytes));
+  auto next = [&](std::string_view api, StackFrame at) { return tape.Next(api, [&] { return std::optional(at); }); };
+  CHECK(next("a", {11, 4, 0}).match == Match::kOtherPlace);
+  CHECK(next("a", {11, 7, 0}).match == Match::kSame && next("a", {11, 7, 2}).match == Match::kOutOfOrder);
+  CHECK(next("a", {12, 4, 1}).match == Match::kOtherPlace);
+  const auto first = next("b", {12, 4, 0}), second = next("b", {12, 90, 9});
+  CHECK(first.match == Match::kSame && second.match == Match::kOtherText && HandedBack(second.match) && AnswerTape::NumberOf(*second.run) == 1);
 }
 
 void Cost() {
@@ -355,11 +512,14 @@ int main(int argc, char** argv) {
   Slow();
   Peeking();
   Turning();
+  Missing();
+  Parsers();
   OtherWay();
   Paths();
   InPlace();
   Holes();
   Limits();
+  MovedLines();
   if (argc > 1) {
     const std::string folder(argv[1]);
     const auto sample = Sample();

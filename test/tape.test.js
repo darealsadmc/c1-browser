@@ -6,7 +6,8 @@ import test from 'node:test';
 import zlib from 'node:zlib';
 import { ANSWER, AnswerReader, AnswerWriter } from '../src/answers.js';
 import { readRecording } from '../src/recording.js';
-import { leftNote } from '../src/replay.js';
+import { leftNote, tell } from '../src/replay.js';
+import { ScriptBook } from '../src/script-table.js';
 import { AnswerBook, compareReplay, makeTapes, notKept, readAnswers, readTapes } from '../src/tape.js';
 
 const data = path.join(import.meta.dirname, 'data');
@@ -46,7 +47,12 @@ test('reads every answer the C++ side packed', () => {
 });
 
 test('the tape the C++ test reads is what this code makes', (t) => {
-  const made = makeTapes(answers().realms);
+  const book = new ScriptBook();
+  const run = (kind, fields) => book.add({ process: 1, stream: 1, realm: 1, kind, fields });
+  run('RealmBegin', { url: 'https://t.example/?n=1' });
+  run('ScriptCompiled', { script: 3, url: 'https://t.example/a.js?v=1', source: 'eval("é中")' });
+  run('ScriptCompiled', { script: 5, source: '\n\n é中\n', stack: [{ script: 3, line: 1, column: 1 }] });
+  const made = makeTapes(answers().realms, undefined, [], book.tables());
   const file = path.join(data, 'tape.c1rec');
   if (process.env.C1_WRITE_DATA) fs.writeFileSync(file, made);
   assert.ok(made.equals(fs.readFileSync(file)), 'run this test with C1_WRITE_DATA=1 after changing the format');
@@ -56,6 +62,7 @@ test('the tape the C++ test reads is what this code makes', (t) => {
     [
       ['Tape', 'page', 'https://t.example/?n=1'],
       ['Tape', 'page', 'https://t.example/frame'],
+      ['Scripts', 'page', 'https://t.example/?n=1'],
     ],
   );
   t.diagnostic(`${made.length} bytes`);
@@ -245,6 +252,19 @@ test('what differs is counted, and the first difference is named', () => {
   assert.equal(report.first.call, 9);
   assert.match(report.first.why, /asked less often/);
   assert.deepEqual(report.first.who, { url: 'https://t.example/a.js', line: 30, column: 2, fn: '' });
+});
+
+test('a replay that gave up the recorded order says so, although every answer was given again', () => {
+  const { realms } = answers();
+  const runs = realms.map((r, i) => ({ url: r.url, tape: i + 1, runs: flat(r) }));
+  const text = (id, value) => bytes(id, 4, Buffer.from(value));
+  const given = [63, 1, [u64(2, 11), text(10, 'script /never.js'), text(20, 'task set 1:4')]];
+  const report = compareReplay(realms, [{ bytes: replayFile(runs, [given]) }]);
+  assert.equal(report.same, true);
+  assert.deepEqual(report.gaveUp, [{ thread: '9:1', waitedFor: 'script /never.js', instead: 'task set 1:4' }]);
+  assert.match(leftNote({ able: true, exact: true, ...report }), /in another order/);
+  const told = tell({ able: true, exact: true, order: [], ...report }).join(' ');
+  assert.match(told, /given up in one thread.*"script \/never.js", and "task set 1:4" went first/);
 });
 
 test('a new blob address is no difference, but it is counted', () => {

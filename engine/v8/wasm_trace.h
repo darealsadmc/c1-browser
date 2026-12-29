@@ -10,6 +10,7 @@
 
 #include "src/api/c1-wasm-trace.h"
 #include "trace_out.h"
+#include "src/execution/frames.h"
 
 namespace c1 {
 
@@ -31,12 +32,17 @@ class WasmTrace {
   void Flush() { out_.Flush(); }
 
  private:
+  struct Running {
+    v8::internal::Address frame;
+    uint32_t function;  // Its number in `functions_`
+  };
+  void Begin(v8::internal::DebuggableStackFrameIterator& it);
   void Gone(v8::internal::Address frame, bool itself);
 
   const TraceHost host_;
   const Chosen chosen_;
   TraceOut out_;
-  std::vector<v8::internal::Address> running_;
+  std::vector<Running> running_;
   std::map<std::pair<int, int>, uint32_t> functions_;
 };
 

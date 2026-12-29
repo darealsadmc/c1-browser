@@ -41,6 +41,37 @@ void HostileMemory() {
   }
 }
 
+// What was begun before a question is read before its answer, whatever is written meanwhile.
+void Begun() {
+  constexpr uint64_t kCap = 256;
+  Memory m(kCap);
+  c1::RingWriter w(m.p, kCap);
+  c1::RingReader r(m.p, kCap);
+  uint32_t type;
+  std::vector<uint8_t> out;
+  CHECK(r.HasRead(r.begun()));
+  for (int round = 0; round < 1000; round++) {
+    const uint32_t before = round % 4 + 1;
+    for (uint32_t i = 0; i < before; i++) CHECK(w.Write(i, std::vector<uint8_t>(round % 24)));
+    const uint64_t place = r.begun();
+    CHECK(w.Write(99, std::vector<uint8_t>(3)));
+    for (uint32_t i = 0; i < before; i++) {
+      CHECK(!r.HasRead(place));
+      CHECK(r.Read(type, out) == c1::ReadResult::kRecord && type == i);
+    }
+    CHECK(r.HasRead(place));
+    CHECK(r.Read(type, out) == c1::ReadResult::kRecord && type == 99);
+  }
+  // A writer that stopped in the middle of a record: the place is never reached.
+  auto* header = reinterpret_cast<c1::RingHeader*>(m.p);
+  header->head.fetch_add(16);
+  const uint64_t place = r.begun();
+  CHECK(r.Read(type, out) == c1::ReadResult::kEmpty && !r.HasRead(place));
+  // A page that lies about its place cannot make it further away than one ring.
+  header->head.store(UINT64_MAX);
+  CHECK(r.begun() - place <= kCap);
+}
+
 void ManyWriters() {
   constexpr uint64_t kCap = 1 << 16; constexpr int kWriters = 4, kEach = 200000;
   Memory m(kCap); c1::RingReader r(m.p, kCap);
@@ -77,4 +108,4 @@ void Cost() {
   std::printf("write cost: about %.0f ns per 64-byte record\n", std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - t0).count() / kN);
 }
 
-int main() { Basics(); HostileMemory(); ManyWriters(); Cost(); std::puts("telemetry ring: all passed"); }
+int main() { Basics(); Begun(); HostileMemory(); ManyWriters(); Cost(); std::puts("telemetry ring: all passed"); }

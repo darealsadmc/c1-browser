@@ -51,8 +51,9 @@ one, so the slowness cannot be measured; the depth can.
 | Rule | Meaning |
 |---|---|
 | level | `calls`, `calls+natives`, `accesses` (level A), `steps` (level B), `program` or `wasm` |
-| script | Length and FNV-1a of the script's text or the module's bytes, then optionally the range in which functions begin. May come more than once; none means everything |
-| fetch | Start of a function and offset of a bytecode in it: this is where the VM reads its program. Your tag, it overrides the finder |
+| script | Length and FNV-1a of the script's text or the module's bytes, then optionally the range in which functions begin. May come more than once; none means everything. All of it is in the recorded text: the script is also found when the page gives it another text in this run, see [REPLAY.md](REPLAY.md), "Matching" |
+| made | `1` adds what these scripts make, at any depth |
+| fetch | Start of a function and offset of a bytecode in it: this is where the VM reads its program, in the first script named. Your tag, it overrides the finder |
 | max | Megabytes for each thread. A trace that reaches it ends early and says so (`Flags` 1 on its last block) |
 
 `src/trace-run.js` writes the switch and runs the replay; `c1 trace` and the verb `trace` give the numbers.
@@ -92,6 +93,9 @@ entries fit exactly, and says how many bytes it passed over (`src/step-count.js`
 
 - Windows on x64 only: the stub is assembly.
 - `steps` and `accesses` give objects numbers and keep them alive for that. `WeakRef` and `FinalizationRegistry` then behave differently.
+- A built-in function that is bound or behind a Proxy has the name of the function that runs, with the receiver and arguments that it gets.
+  Not when the Proxy has a trap for calls: then the code of the trap decides. A trap that is a built-in function itself, such as
+  `{ apply: Reflect.apply }`, is not written.
 - What a built-in function does inside, such as `Array.prototype.sort`, is one call. Calls it makes back into chosen functions are there
   and marked as not direct.
 - A program kept in a typed array whose length can change is not copied. There is no copy at the end of the run, only at the first read and
@@ -260,11 +264,31 @@ that was given always stays under the name of its source.
 
 | State | Meaning |
 |---|---|
-| `fits` | It gives the recorded result. Nobody tried it with another input, and it can be wrong for one, also on a way that was recorded |
+| `checked` | It gives the recorded result, and the same as the script for at least 8 other inputs that stayed on the recorded ways, with every input changed in one of them and at least two different answers |
+| `fits` | It gives the recorded result. Too few other inputs say anything, `why` says how many or what kept them from being tried |
+| `differs` | It gives the recorded result, and for another input something else than the script. `differs` names the smallest such input |
 | `fixed` | The same, but nothing from outside went into it, so it gives the same each time |
 | `assumed` | The same, but it rests on what was the same each time and nothing proves. `assumed` names it |
 | `open` | Its result could not be compared, `why` says what for |
 | `wrong`, `none` | Something speaks against it, or against every place that picks code |
+
+**Trial with new inputs** (`src/trial.js`). The script and its decompiled program run in the V8 test program with the same changed inputs, and
+what the function of the interpreter gives is compared.
+
+- **Where the input goes in.** A program takes registers and lists as they stood when the VM began. So the arguments of one function that was
+  running then are changed, the outermost one that will do. `src/trial-entry.js` follows in the trace which part of the program came from
+  which argument. What is only equal to an argument is not taken for it.
+- **Which inputs.** Around 8, 16 and 32 bits, with a sign, with a fraction, texts instead of numbers, equal and different pairs, empty, shorter
+  and longer lists. At most 240, always the same ones, see `src/trial-inputs.js`.
+- **What says nothing.** An input that leads the program to a way or an entry that nobody recorded is counted and not judged. So is one that the
+  script refuses before its VM begins. A program that is right for few inputs and stops for the others stays `fits`.
+- **An input that the program does not use** is changed for the script alone. If the result changes, that is a difference too.
+- **No trial** is made if a value of the program is worked out from an argument before the VM begins, if it comes from a variable of the page, if
+  the interpreter leaves its result in memory or was made by `eval`, or if the script does not run without its page. `why` says which.
+- **Memory.** A script that makes a text or list as large as a value says only gets numbers up to 65,535. For buffers a trial needs a V8 test
+  program with a limit of its own; without one there is no trial, and `why` says so (`src/takes-memory.js`).
+
+An agreement is no proof: a fault in a small range that no input meets stays unseen.
 
 ## 6. Lifted program
 
@@ -357,6 +381,15 @@ with each thing that never changed:
 | An argument that was the same number at each call | A constant, marked in the code | `assumed` |
 | An object of the browser that lay in a place of the program | Its name, unless the script itself names it there: then nothing is assumed | `assumed` |
 | An address to go back to, in a list that holds other things as well | Taken to be untouched | `assumed` |
+| A number that the interpreter works out itself, equal to an argument at each call | Taken for the argument, and named | `assumed` |
+| A place of the program, a handler or its place, or text that becomes code, with a value of the input in it | Asked for where it is used, others stop | `fits` |
+| Whether a later write hit the place that is read | Asked for with `==`, since `4` and `'4'` name one place | `fits` |
+| How large an object is that a function of the language made | Kept as a formula if an input is in it | `fits` |
+
+**What counts as input** (`src/from-input.js`): the arguments of the outermost call that has any, what is read out of them, and what the
+browser answers. Not what the interpreter works out from its own constants, and not what a function of the language gives for those
+(`src/language-functions.js`). In the first pass each place is noted where such a value goes into the program, a handler or code, and the
+second pass asks there.
 
 `assumed` is a program that gave the recorded result, with a list of what it rests on. The list stands before the program.
 

@@ -73,7 +73,7 @@ test('the panel shows what a site does and never what it wants', { timeout: 6000
 
   await inside("const s = document.querySelector('header select'); s.value = '1'; s.dispatchEvent(new Event('change'))");
   assert.equal(await until('another page', () => run("heard.findLast(m => m.method === 'tools/call').params.arguments.page"), (n) => n === 1), 1);
-  assert.ok(await run("heard.some(m => m.method === 'ui/notifications/size-changed' && m.params.height > 300)"));
+  await until('its height', () => run("heard.some(m => m.method === 'ui/notifications/size-changed' && m.params.height > 300)"), Boolean);
   assert.equal(await run('heard.some(m => m.evil)'), false);
 });
 

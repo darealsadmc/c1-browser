@@ -35,8 +35,25 @@ WasmTrace::~WasmTrace() = default;
 
 void WasmTrace::Gone(i::Address frame, bool itself) {
   uint64_t count = 0;
-  for (; !running_.empty() && (running_.back() < frame || (itself && running_.back() == frame)); running_.pop_back()) count++;
+  for (; !running_.empty() && (running_.back().frame < frame || (itself && running_.back().frame == frame)); running_.pop_back()) count++;
   if (count) out_.out().Varint(count << 3 | 2);
+}
+
+// Ends the functions that an error has ended before `it` began: they are not on the stack below it.
+void WasmTrace::Begin(i::DebuggableStackFrameIterator& it) {
+  Gone(it.frame()->fp(), true);
+  while (!running_.empty()) {
+    it.Advance();
+    const i::Address frame = it.done() ? ~i::Address{0} : it.frame()->fp();
+    Gone(frame, false);
+    if (running_.empty() || frame < running_.back().frame) continue;
+    if (it.is_wasm()) {
+      i::WasmFrame* const caller = i::WasmFrame::cast(it.frame());
+      const auto found = functions_.find({caller->script()->id(), static_cast<int>(caller->GetInnermostFunctionIndex())});
+      if (found != functions_.end() && found->second == running_.back().function) return;
+    }
+    Gone(frame, true);
+  }
 }
 
 void WasmTrace::On(i::Isolate* isolate, i::C1WasmStep step, i::Address detail) {
@@ -50,19 +67,21 @@ void WasmTrace::On(i::Isolate* isolate, i::C1WasmStep step, i::Address detail) {
   out_.Turn();
   Packer& to = out_.out();
   if (step == i::C1WasmStep::kEnter) {
-    Gone(frame->fp(), true);
+    const i::Address address = frame->fp();
+    const uint32_t realm = host_.realm ? host_.realm(isolate, isolate->raw_native_context().ptr()) : 0;
+    Begin(it);  // `frame` is gone after it.
     const auto [found, fresh] = functions_.try_emplace({script, index}, static_cast<uint32_t>(functions_.size() + 1));
     if (fresh) {
       to.Varint(uint64_t{found->second} << 3 | 3);
       to.Varint(static_cast<uint64_t>(script));
       to.Varint(static_cast<uint64_t>(index));
-      to.Varint(host_.realm ? host_.realm(isolate, isolate->raw_native_context().ptr()) : 0);
+      to.Varint(realm);
     }
     to.Varint(uint64_t{found->second} << 3);
-    running_.push_back(frame->fp());
+    running_.push_back({address, found->second});
   } else if (step == i::C1WasmStep::kExit) {
     Gone(frame->fp(), false);
-    if (running_.empty() || running_.back() != frame->fp()) return;
+    if (running_.empty() || running_.back().frame != frame->fp()) return;
     running_.pop_back();
     const i::wasm::FunctionSig* sig = frame->trusted_instance_data()->module()->functions[index].sig;
     to.Varint(uint64_t{sig->return_count()} << 3 | 1);

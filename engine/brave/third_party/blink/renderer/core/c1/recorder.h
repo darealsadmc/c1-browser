@@ -31,6 +31,21 @@ CORE_EXPORT double C1Answered(ExecutionContext*, const char* api, double real);
 
 // The same for a text that a script asks for, where Blink works it out. A null text is JavaScript's null.
 CORE_EXPORT String C1AnsweredText(ExecutionContext*, const char* api, const String& real);
+// A property that a script read, set or deleted by its name, such as localStorage.id. Call it where Blink does the work: it finds out by
+// itself whether the script called a function instead, which is recorded elsewhere.
+struct C1Named {
+  STACK_ALLOCATED();
+
+ public:
+  const char* api;   // "Storage"
+  const char* name;  // Of the function that does the same: "getItem"
+  const String& key;
+  String result;               // Null is JavaScript's null
+  const char* kind = nullptr;  // Instead of `result`: "undefined", "object Plugin"
+  const String* set = nullptr;
+  bool is_answer = false;  // `result` came from C1AnsweredText().
+};
+CORE_EXPORT void C1ByName(ExecutionContext*, const C1Named&);
 // In a replay the text that C1AnsweredText() is going to give for the call that is running. Null when there is none.
 CORE_EXPORT String C1NextText(ExecutionContext*, const char* api);
 
@@ -45,6 +60,8 @@ inline void C1RecordDocumentCookie(ExecutionContext* context, const String& valu
 
 // A page, frame or worker asks for something from the network. `id` is what the debugging interface calls the same request.
 CORE_EXPORT void C1RecordRequest(ExecutionContext*, const String& id, const String& url);
+// The same request has its whole answer, or failed.
+CORE_EXPORT void C1RecordRequestEnd(ExecutionContext*, const String& id);
 
 // The browser process makes the request itself, for a new document or the script of a worker, so its id is not known here. Recorded with the
 // frame it is for, and only when a script asked.

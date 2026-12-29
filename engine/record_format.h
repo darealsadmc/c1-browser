@@ -40,6 +40,9 @@ enum class Kind : uint32_t {
   kProcessGone = 65, kAgentDid = 66, kPageClosed = 67, kLooked = 68, kCounts = 69,
   // What the V8 hook writes in a replay, see docs/TRACER.md.
   kCalls = 70, kTraced = 71, kProgram = 72, kContextNames = 73, kWasmSteps = 74,
+  // The scripts of a recording, only written by our tools, and which of them a script of a replay is: engine/made_scripts.h.
+  kScripts = 75, kScriptMatch = 76,
+  kBuild = 77,  // Before a trace: engine/v8/build_name.h
   kPropertyLoad = 30, kPropertyStore = 31, kCall = 32, kBranch = 33, kCoverage = 34,
   kFunctionCode = 35, kSteps = 36,  // engine/v8/steps.h
 };
@@ -71,6 +74,7 @@ class StreamWriter {
  public:
   static constexpr size_t kMaxRecord = 4096;
   static constexpr size_t kMaxInline = 1024;  // Longer values go into blob parts.
+  static constexpr size_t kStretch = 1 << 20;
   static constexpr size_t kReserve = 512;     // Kept free of inline values, so numbers and blob references still fit.
 
   StreamWriter(RingWriter ring, uint32_t stream) : ring_(ring), stream_(stream) {}
@@ -130,19 +134,25 @@ class StreamWriter {
   // The number of the record that was begun last.
   uint64_t last() const { return next_ - 1; }
   uint64_t room() const { return ring_.room(); }
+  // `wait` returns when there is room for more. It is called before each megabyte of a long value but the first, which would otherwise fill the
+  // ring and be lost. Only where the page cannot notice that it waits.
+  void WaitBetween(void (*wait)()) { wait_ = wait; }
 
  private:
   uint64_t WriteBlob(std::span<const uint8_t> v, uint32_t realm, uint64_t time_ns) {
     next_--;  // The record being built has not been written; its number goes to the first part.
     const uint64_t blob = ++blobs_, total = v.size();
-    for (size_t at = 0; at < v.size(); at += kMaxInline)
+    for (size_t at = 0; at < v.size(); at += kMaxInline) {
+      if (wait_ && at && !(at % kStretch)) wait_();
       Begin(Kind::kBlobPart, realm, time_ns).U64(Id::kBlob, blob).U64(Id::kTotal, total).U64(Id::kOffset, at)
           .Bytes(Id::kValue, v.subspan(at, std::min(kMaxInline, v.size() - at))).Commit();
+    }
     return blob;
   }
   RingWriter ring_;
   const uint32_t stream_;
   uint64_t next_ = 0, blobs_ = 0;
+  void (*wait_)() = nullptr;
 };
 
 // Checks and splits a record that came out of the ring. The bytes are untrusted. `fields` point into `record`.
@@ -179,7 +189,7 @@ inline bool AboutNetwork(Kind kind) { return (kind >= Kind::kNetworkRequest && k
 // Stream 0 belongs to the browser process: only it can know that a page process is gone, what the ring lost, what became of a cookie, and
 // what an agent did.
 inline bool OnlyBrowserWrites(Kind kind) {
-  return kind == Kind::kRingEnd || kind == Kind::kProcessGone || kind == Kind::kCookieOutcome || kind == Kind::kPartBegin || kind == Kind::kTape ||
+  return kind == Kind::kRingEnd || kind == Kind::kProcessGone || kind == Kind::kCookieOutcome || kind == Kind::kPartBegin || kind == Kind::kTape || kind == Kind::kScripts ||
          kind == Kind::kAgentDid || kind == Kind::kPageClosed;
 }
 inline bool PageMayWrite(Kind kind, const Envelope& e) { return e.stream != 0 && !OnlyBrowserWrites(kind) && !AboutNetwork(kind); }

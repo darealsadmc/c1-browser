@@ -37,6 +37,8 @@ const PURE =
 
 const number = (n) => (n % 2 ? -(n + 1) / 2 : n / 2);
 export const constant = (v) => ({ op: 'const', args: [], v });
+// The name of the call that stands for `delete list[key]`. A method can be called `delete` as well.
+export const DELETES = 'delete []';
 const primitive = (v) => v !== OTHER && !(v instanceof Ref);
 const isText = (v) => typeof v === 'string' || (v instanceof Ref && v.what === 'text');
 const MOST_LETTERS = 8; // Of a piece that is read letter by letter
@@ -211,6 +213,7 @@ export const isPureName = (name) => PURE.test(name) && !/^(apply|call)$/.test(na
 const isPure = (v) => v instanceof Ref && v.what === 'native' && isPureName(v.about);
 // Whether a value can be called.
 // What a script makes with `new` and only its methods can look into. The object says then which one it is.
+const makesCode = (v) => v instanceof Ref && v.what === 'native' && /^(eval|\w*Function)$/.test(v.about);
 const COLLECTIONS = new Set(['Map', 'WeakMap', 'Set', 'WeakSet']);
 export const isCode = (v) => v instanceof Ref && /^(function|native|bound)$/.test(v.what);
 
@@ -219,10 +222,11 @@ export const isCode = (v) => v instanceof Ref && /^(function|native|bound)$/.tes
 //   touch(object, key)                       an object is about to be read or written
 //   runsWith(generators, v)                  which runs of a function can go on with this value, when several wait
 //   oneOf(nodes)                             a node for what is one of these, `isOpen` when they have other values
-//   isShared(v)                              whether this object can change without a write that is seen, so that nothing
-//                                            that was read there before counts
+//   isShared(v)                              whether this object can change without a write that is seen, so that
+//                                            nothing that was read there before counts
 //   isAsked(v)                               whether this object is the browser's, so that each read of a field that
 //                                            the script did not write is a reading of its own
+//   makesCode(nodes)                         these texts become code now
 //   empty(length)                            the last entry of a list without any was taken
 //   load(node, object, key)                  what a read gave, also when it was known already
 //   write(cell, node, object, key)           `cell` is null for a place that has no name
@@ -257,8 +261,10 @@ export class Shadow {
   #sweepAt = MOST_CELLS;
   #aside = []; // Stretches that go on later: { epoch, keep }
   #lengths = new Map(); // Of arrays, by their number
+  texts = new Set(); // Places in the code that count up what can be a text, see src/unproven-numbers.js
   #epoch = 0;
   #epochs = 0;
+  #worked = new Set(); // Numbers of objects that a function of the language made of what can be something else
   #newest = 0; // The highest number an object had so far
   // V8 says that a function has ended when it sees another one that is not deeper on the machine's stack. A built-in
   // that calls back from deeper inside, such as JSON.stringify, makes it look as if one callback ran the next. These
@@ -771,6 +777,7 @@ export class Shadow {
   #isOwn({ v: object }, { v: key }) {
     if (!this.own || !(object instanceof Ref)) return false;
     if (object.what === 'scope') return this.own.places.has(`${object.id}.${key}`);
+    if (this.#worked.has(object.id)) return false;
     // Only by name: a number that is known now can be the address of the next instruction.
     return typeof key === 'string' && this.own.objects.get(object.id) < this.steps;
   }
@@ -785,10 +792,9 @@ export class Shadow {
     const { v: target } = object;
     const kind = target instanceof Ref && target.what === 'typed' ? target.about : '';
     let kept = node;
-    if (kind in CALC && typeof node.v === 'number') {
+    if (kind in CALC && primitive(node.v) && !/^(bigint|symbol)$/.test(typeof node.v)) {
       const v = CALC[kind](node.v);
-      if (!Object.is(v, node.v) || !['const', 'cell'].includes(node.op))
-        kept = Object.is(v, node.v) && fits(node, kind) ? node : { op: kind, args: [node], v };
+      if (!Object.is(v, node.v) || !fits(node, kind)) kept = { op: kind, args: [node], v };
     }
     const cell = this.#place(object, key);
     if (cell) this.#cells.set(cell, { node: kept, epoch: this.#epoch });
@@ -810,11 +816,14 @@ export class Shadow {
     this.#eyes.folded?.(node, a, b);
     return node;
   }
-  // What `++` adds one to. A variable of the interpreter that held a number counts something; what lies in memory can
-  // be a text the next time, which becomes a number first.
-  #counted(node) {
-    const isNumber = typeof node.v === 'number' && (!isInMemory(node) || isNumeric(node));
-    return isNumber ? node : this.#one('number', node);
+  // What `++` adds one to. What lies in memory can be a text the next time, which becomes a number first. A variable of
+  // the interpreter that held a number counts something, unless this place is one of `texts`.
+  #counted(node, f, i) {
+    if (isNumeric(node)) return node;
+    if (typeof node.v !== 'number' || isInMemory(node) || this.texts.has(`${f.code.number}:${i.offset}`))
+      return this.#one('number', node);
+    this.#eyes.counts?.(node, f, i);
+    return node;
   }
   #one(op, a) {
     return { op, args: [a], v: primitive(a.v) ? CALC[op](a.v) : op === '!' ? false : op === 'bool' ? true : OTHER };
@@ -891,7 +900,7 @@ export class Shadow {
         f.acc = pool(0);
         return;
       case 'Inc':
-        f.acc = this.#two('+', this.#counted(acc), constant(1));
+        f.acc = this.#two('+', this.#counted(acc, f, i), constant(1));
         return;
       case 'ForInStep':
         this.#put(f, o[0], this.#two('+', this.#get(f, o[0]), constant(1)));
@@ -909,7 +918,7 @@ export class Shadow {
         if (!isNumeric(acc)) f.acc = this.#one('number', acc);
         return;
       case 'ToNumeric':
-        f.acc = this.#counted(acc);
+        f.acc = this.#counted(acc, f, i);
         return;
       case 'ToBoolean':
         f.acc = this.#one('bool', acc);
@@ -972,7 +981,10 @@ export class Shadow {
       case 'LdaGlobal':
       case 'LdaGlobalInsideTypeof': {
         const key = pool(0);
-        wait((v) => this.#load(GLOBAL, key, v));
+        wait((v) => {
+          const place = this.#byName?.readOfEval(key.v, v);
+          return place ? this.#load(...this.#variable(place), v) : this.#load(GLOBAL, key, v);
+        });
         return;
       }
       case 'StaGlobal':
@@ -996,6 +1008,27 @@ export class Shadow {
         this.#store(this.#get(f, o[0]), pool(1), acc);
         f.acc = constant(OTHER);
         return;
+      // As if it were a method of the object: it changes it, and gives whether it could.
+      case 'DeletePropertySloppy':
+      case 'DeletePropertyStrict': {
+        const args = [this.#get(f, o[0]), acc];
+        const cell = this.#place(...args);
+        wait((v) => {
+          const node = {
+            op: 'call',
+            name: DELETES,
+            args,
+            callee: constant(OTHER),
+            v,
+            pure: false,
+            serial: ++this.#serial,
+          };
+          if (cell) this.#cells.delete(cell);
+          this.#eyes.call?.(node, f);
+          return node;
+        });
+        return;
+      }
       case 'SetKeyedProperty':
       case 'DefineKeyedOwnProperty':
       case 'StaInArrayLiteral':
@@ -1035,14 +1068,18 @@ export class Shadow {
       }
       default:
     }
+    if (name === 'CallRuntime') this.#directEval(f, row(o[1], o[2]));
     if (name === 'Construct' || name === 'ConstructWithSpread') {
       const args = (i[ROW] ??= row(o[1], o[2])).map((r) => this.#get(f, r));
       const callee = this.#get(f, o[0]);
       f.call = { callee, receiver: undefined, args, name: 'new', isSpread: name === 'ConstructWithSpread' };
+      const newest = this.#newest;
       const native = name === 'Construct' && callee.v instanceof Ref && callee.v.what === 'native';
+      if (makesCode(callee.v)) this.#eyes.makesCode?.(args);
       wait((v) => {
         if (!native) return this.#given(v, `new ${callee.v instanceof Ref ? callee.v.about : ''}`);
         if (v instanceof Ref && COLLECTIONS.has(callee.v.about)) v.collection = callee.v.about;
+        this.#workedOut(v, args, newest);
         return this.#made(f, { name: 'new', callee, args }, v);
       });
       return;
@@ -1131,6 +1168,29 @@ export class Shadow {
     this.#eyes.asked?.(node);
     return node;
   }
+  // For a direct eval of a text V8 first asks its runtime for the function that the text becomes, with eval itself and
+  // the text.
+  #directEval(f, registers) {
+    if (registers.length < 2) return;
+    const [callee, text] = registers.slice(0, 2).map((r) => this.#get(f, r));
+    if (makesCode(callee.v)) this.#eyes.makesCode?.([text]);
+  }
+  // A call of eval or of the constructor of functions, also through apply(), call() or Reflect.
+  #makesCode({ v: callee }, receiver, args) {
+    const [first, second, third] = args;
+    const entries = (list) =>
+      [...Array(this.#lengths.get(list?.v?.id) ?? 0).keys()].map((n) => this.peek(list.v.id, n)).filter(Boolean);
+    if (makesCode(callee)) this.#eyes.makesCode?.(args);
+    else if (makesCode(receiver?.v) && callee?.about === 'call') this.#eyes.makesCode?.(args.slice(1));
+    else if (makesCode(receiver?.v) && callee?.about === 'apply') this.#eyes.makesCode?.(entries(second));
+    else if (makesCode(first?.v)) this.#eyes.makesCode?.(entries(callee?.about === 'construct' ? second : third));
+  }
+  // What such an object holds is no constant, although the script never wrote it. Of an object that it was made of only
+  // the number is known here, and not whether another one can be there the next time.
+  #workedOut(v, from, newest) {
+    const isFirm = (node) => isFixed(node) && (!(node?.v instanceof Ref) || isCode(node.v));
+    if (v instanceof Ref && v.id > newest && !from.every(isFirm)) this.#worked.add(v.id);
+  }
   // A new object. Like a call, it stays where it is: made twice, it is two objects.
   #made(f, about, v) {
     const length = about.kind === 'array' ? (this.#lengths.get(v?.id) ?? 0) : 0;
@@ -1168,7 +1228,10 @@ export class Shadow {
     const native = callee.v instanceof Ref && callee.v.what === 'native';
     const name = native ? callee.v.about : '';
     f.call = { callee, receiver, args, name };
+    if (native) this.#makesCode(callee, receiver, args);
+    const newest = this.#newest;
     const called = (v) => {
+      if (native) this.#workedOut(v, [receiver, ...args], newest);
       const passes = /^(apply|call)$/.test(name); // It is as pure as the function it runs
       const pure =
         native && !lookedUp && PURE.test(name) && (!passes || (receiver.op === 'const' && isPure(receiver.v)));
@@ -1242,6 +1305,10 @@ export class Shadow {
     if (name === 'splice' && v instanceof Ref)
       this.#lengths.set(id, before - Number(v.about) + Math.max(args.length - 2, 0));
   }
+  /** How long a list is now, if that is known. */
+  lengthOf(object) {
+    return this.#lengths.get(object?.id);
+  }
   #push(list, args, v) {
     const { id } = list.v;
     const length = typeof v === 'number' ? v - args.length : this.#lengths.get(id);
@@ -1288,10 +1355,13 @@ const LENGTH = constant('length');
 // a + 2 - 1 is a + 1: the top of a stack has to look the same however it was reached.
 const NUMERIC = new Set(['-', '*', '/', '%', '**', '|', '^', '&', '<<', '>>', '>>>', 'neg', 'not', 'number', 'i8', 'u8', 'i16', 'u16', 'i32', 'u32']); // prettier-ignore
 // Whether a value is a number whatever its inputs are, and not only this time.
-function isNumeric({ op, args, v }) {
+export function isNumeric(node) {
+  // A sum that a loop made has thousands of levels, nearly all of them on its left side.
+  let sum = node;
+  for (; sum.op === '+'; [sum] = sum.args) if (typeof sum.v !== 'number' || !isNumeric(sum.args[1])) return false;
+  const { op, args, v } = sum;
   if (typeof v !== 'number') return false;
   if (op === 'const' || NUMERIC.has(op)) return true;
-  if (op === '+') return args.every(isNumeric);
   return op === 'cell' && args[1].v === 'length' && (args[0].v?.what === 'Array' || isText(args[0].v));
 }
 /** Whether a sum has a part from memory that nothing proves to be a number, so that it could join texts as well. */
@@ -1306,9 +1376,30 @@ export function plus(node, n) {
   const sum = more + n;
   return sum ? { op: '+', args: [base, constant(sum)], v: base.v + sum } : base;
 }
-// Whether a calculation already gives such a number, so that storing it changes nothing whatever its inputs are.
+// Whether everything that such a node can give goes into a typed array as it is, so that no conversion has to be said.
+// That it was so when it was recorded proves nothing: an input was 30 and is 777 the next time.
 function fits(node, kind) {
-  if (kind === 'f64') return true;
-  if (kind === 'u32') return node.op === '>>>';
-  return kind === 'i32' && ['|', '&', '^', '<<', '>>', 'not', 'imul', 'i32'].includes(node.op);
+  if (node.op === 'const') return true;
+  if (kind === 'f64') return isNumeric(node);
+  const [from, to] = RANGES[kind] ?? [];
+  const [least, most] = rangeOf(node);
+  return from <= least && most <= to;
+}
+const RANGES = {
+  ...{ i8: [-128, 127], u8: [0, 255], clamped: [0, 255], i16: [-32768, 32767], u16: [0, 65535] },
+  ...{ i32: [-(2 ** 31), 2 ** 31 - 1], u32: [0, 2 ** 32 - 1], f32: [-(2 ** 24), 2 ** 24] }, // f32: whole numbers
+};
+const BITS = new Set(['|', '^', '<<', '>>', 'not', 'imul']);
+// The least and the greatest of the whole numbers that it gives, or nothing if it can give others.
+function rangeOf({ op, args }) {
+  if (op === 'f32') return [];
+  if (op in RANGES) return RANGES[op];
+  if (op === '&') {
+    const limit = args.find((a) => a.op === 'const' && a.v >= 0 && a.v < 2 ** 31);
+    return limit ? [0, Math.trunc(limit.v)] : RANGES.i32;
+  }
+  if (BITS.has(op)) return RANGES.i32;
+  if (op === '>>>') return RANGES.u32;
+  const from = op === 'cell' && args[0].v instanceof Ref && args[0].v.what === 'typed' ? args[0].v.about : 'f32';
+  return from === 'f32' ? [] : (RANGES[from] ?? []);
 }

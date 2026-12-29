@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "brave/v8/include/v8-c1-trace.h"
+#include "build_name.h"
 #include "src/api/api-inl.h"
 #include "src/execution/isolate.h"
 #include "tracer.h"
@@ -44,6 +45,7 @@ bool BeginTrace(Isolate* isolate, ::c1::StreamWriter& writer, const TraceHost& h
                                           return p.script == script && p.start <= function && function < p.end;
                                         });
                                });
+    ::c1::WriteBuild(writer, {.now = host.now}, "liftoff");
     internal::c1_wasm_trace_hook = [](internal::Isolate* i, internal::C1WasmStep step, internal::Address detail) {
       if (wasm && reinterpret_cast<Isolate*>(i) == traced) wasm->On(i, step, detail);
     };
@@ -64,13 +66,21 @@ void TracePart(Isolate* isolate, int script, int start, int end) {
   if (tracer) tracer->Add({script, start, end});
   if (wasm_parts) wasm_parts->push_back({script, start, end});
 }
+void TraceFetch(Isolate* isolate, int script, int start) {
+  if (tracer) tracer->FetchIn(script, start);
+}
 void FlushTrace() {
-  if (tracer) tracer->Flush();
+  if (tracer) {
+    tracer->CopyPrograms();
+    tracer->Flush();
+  }
   if (wasm) wasm->Flush();
 }
 void EndTrace(Isolate* isolate) {
   if (isolate && isolate != traced) return;
-  FlushTrace();
+  // Not FlushTrace(): V8's objects are gone by now.
+  if (tracer) tracer->Flush();
+  if (wasm) wasm->Flush();
   delete std::exchange(tracer, nullptr);
   delete std::exchange(wasm, nullptr);
   delete std::exchange(wasm_parts, nullptr);

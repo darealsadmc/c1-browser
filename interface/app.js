@@ -199,7 +199,8 @@ const app = {
   canReplay: item => !opened && !!status && item.kind === 'take' && !item.world,
   // To the next recorded call of the same thread. The view goes along.
   stepOn(pid) {
-    stepping = pid;
+    // The stop it leaves stands until the browser has gone on, and is not the next one.
+    stepping = { pid, from: standing().findLast(i => i.pid === pid)?.id };
     return request(`next/${pid}`);
   },
   // `path` begins with the number of the function, then the variable and what is inside it.
@@ -740,7 +741,7 @@ const standing = () => items.filter(i => i?.kind === 'pause' && !i.over);
 function drawStops() {
   const crashed = items.filter(i => i?.kind === 'crash' && !i.over && !app.state.dismissed.includes(i.id));
   const now = standing();
-  const next = now.findLast(i => i.pid === stepping);
+  const next = stepping && now.findLast(i => i.pid === stepping.pid && i.id !== stepping.from);
   // A page that comes to a stop is shown, unless somebody is looking at something else.
   const fresh = now.findLast(i => !met.has(i.id));
   for (const i of now) met.add(i.id);

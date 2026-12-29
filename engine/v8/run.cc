@@ -92,6 +92,7 @@ int main(int argc, char** argv) {
       std::printf("result %s\n", *v8::String::Utf8Value(isolate, result));
     }
     if (tracer) {
+      tracer->CopyPrograms();
       tracer->Flush();
       tracer->WriteCoverage();
       std::printf("steps %llu lost %llu\n", static_cast<unsigned long long>(tracer->steps()), static_cast<unsigned long long>(tracer->lost()));

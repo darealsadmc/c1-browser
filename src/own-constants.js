@@ -5,11 +5,14 @@
 // `const` or no second place of the code writes a global variable of that name. What a function was given does not
 // count, whoever wrote it down, nor what depends on it, see src/given-values.js. An object counts if the script
 // reaches it by its name only: once it was handed to a function or put into another object after the last write into
-// it, it may be something that the VM works on.
+// it, it may be something that the VM works on. Neither counts if the script writes such a field, or another object
+// into the same variable, at a place that did not run or that hung on a branch: with another input it would.
+import { neverRan, writersIn } from './other-ways.js';
 import { isFixed, Ref } from './shadow.js';
 
 const LOOKS = /^(freeze|seal|keys|values|entries|hasOwnProperty|getOwnPropertyNames|isArray|isFrozen)$/;
 const isPlain = (v) => v !== null && ['number', 'string', 'boolean'].includes(typeof v);
+const isNothing = (v) => v === null || v === undefined;
 const isScope = (v) => v instanceof Ref && v.what === 'scope';
 const isObject = (v) => v instanceof Ref && (v.what === 'object' || v.what === 'Array');
 
@@ -46,6 +49,28 @@ class Times {
   }
 }
 
+const MOST = 100_000; // Objects that are kept for one name
+// Places of the code that write the same field or the same variable, and the objects that were seen there.
+class Doubt {
+  #ids = new Set();
+  #isOver = false;
+  constructor(writers) {
+    this.waiting = new Set(writers);
+    this.isOpen = false; // One of them hung on a branch
+  }
+  see(id, objects) {
+    if (!this.#isOver) this.#ids.add(id);
+    else objects.never(id);
+    if (this.#ids.size > MOST) this.#isOver = true;
+    if (this.#isOver) this.settle(objects, true);
+  }
+  settle(objects, isSure = this.isOpen || this.waiting.size > 0) {
+    if (!isSure) return;
+    for (const id of this.#ids) objects.never(id);
+    this.#ids.clear();
+  }
+}
+
 // Collects them while a Shadow goes through a recording: `eyes` are called with what its own are called with.
 export class OwnConstants {
   #objects = new Times();
@@ -54,20 +79,55 @@ export class OwnConstants {
   #given; // See src/given-values.js
   #now = null;
   #shadow;
+  #fields = new Map(); // Name -> Doubt
+  #variables = new Map(); // Instruction that reads or writes one -> Doubt
+  #ages = new Map(); // Scope -> the newest object when it was seen first
   constructor(given) {
     this.#given = given;
   }
-  watch(shadow) {
+  watch(shadow, records) {
     this.#shadow = shadow;
     this.writers = writersOf(shadow.codes);
+    const { fields, variables } = writersIn(shadow.codes, neverRan(records, shadow.codes));
+    for (const [name, writers] of fields) this.#fields.set(name, new Doubt(writers));
+    this.#given.variables = variables;
+    const made = new Map();
+    for (const [instruction, { writers }] of variables) {
+      if (writers.length < 2) continue; // Nothing else is ever in it
+      if (!made.has(writers)) made.set(writers, new Doubt(writers));
+      this.#variables.set(instruction, made.get(writers));
+    }
   }
-  at(instruction) {
+  at(instruction, frame) {
     this.#now = instruction;
+    if (instruction.name.startsWith('DeleteProperty')) {
+      const object = frame.regs.get(instruction.operands[0])?.node.v;
+      if (isObject(object)) this.#objects.never(object.id);
+      this.#fields.get(frame.acc.v)?.waiting.delete(instruction);
+    }
   }
   #hand(v) {
     if (isObject(v)) this.#objects.handed(v.id, this.#shadow.steps);
   }
+  // An object that is read from or written to a place which other code writes as well.
+  #doubt(node, object, key) {
+    const doubt = isScope(object) ? this.#variables.get(this.#now) : this.#fields.get(key);
+    if (!doubt) return undefined;
+    if (isObject(object)) doubt.see(object.id, this.#objects);
+    if (isObject(node.v)) doubt.see(node.v.id, this.#objects);
+    return doubt;
+  }
+  #ageOf(scope) {
+    if (scope.id === 'global') return 0;
+    if (!this.#ages.has(scope.id)) this.#ages.set(scope.id, this.#shadow.newest + 0.5);
+    return this.#ages.get(scope.id);
+  }
   write(node, { v: object }, { v: key }) {
+    const doubt = this.#doubt(node, object, key);
+    if (doubt?.waiting.delete(this.#now) || doubt?.isOpen === false) {
+      const age = isScope(object) ? this.#ageOf(object) : object.id;
+      if (/^(Sta|SetNamed)/.test(this.#now.name)) doubt.isOpen ||= this.#given.isChosen(age);
+    }
     if (isScope(object)) {
       const place = `${object.id}.${key}`;
       const isKnown = isFixed(node) && isPlain(node.v) && !this.#given.has(node) && !this.#places.has(place);
@@ -76,7 +136,8 @@ export class OwnConstants {
     }
     // One calculated value, or one that was given, and it is no table of constants.
     const isOpen = () => !isFixed(node) || this.#given.has(node) || this.#given.isChosen(object.id);
-    if (isObject(object) && typeof key === 'string' && isPlain(node.v) && isOpen()) this.#objects.never(object.id);
+    const isValue = isPlain(node.v) || isNothing(node.v);
+    if (isObject(object) && typeof key === 'string' && isValue && isOpen()) this.#objects.never(object.id);
     else if (isObject(object)) this.#objects.wrote(object.id, this.#shadow.steps);
     this.#hand(node.v);
   }
@@ -84,6 +145,7 @@ export class OwnConstants {
   load(node, { v: object }, key) {
     if (isScope(object) && !this.#now.name.startsWith('LdaImmutable')) this.#changing.add(`${object.id}.${key.v}`);
     if (isObject(object)) this.#objects.know(object.id);
+    if (isScope(object) ? isObject(node.v) : key.op === 'const') this.#doubt(node, object, key.v);
     if (isObject(node.v) && !(key.op === 'const' && isScope(object))) this.#hand(node.v);
   }
   enter(passed) {
@@ -94,6 +156,8 @@ export class OwnConstants {
   }
   // { objects, places }: `objects.get(number)` is the step from which on it is one, `places` a Set
   get found() {
+    for (const doubt of [...this.#fields.values(), ...this.#variables.values()]) doubt.settle(this.#objects);
+    for (const id of this.#given.chosen) this.#objects.never(id);
     const places = [...this.#places].filter(([place, times]) => times === 1 && this.#isWrittenOnce(place));
     return {
       objects: this.#objects,

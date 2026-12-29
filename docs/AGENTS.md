@@ -325,6 +325,29 @@ again offline, decodes the VM there, and compares address, opcode and operands o
 what the interpreter really read on this computer too. The meaning of an instruction is our explanation and is not compared, because a newer
 C1 can explain more. A program covers only what ran; code that never ran is not in it.
 
+## What a recording cannot tell
+
+An API is looked at closely for its first calls and only counted after that, long values are cut once their API has used up its share, and
+records can be lost. So "the site never did this" is only as good as the recording. `src/blind-spots.js` lists what is missing:
+
+| `what` | Meaning |
+|---|---|
+| `lost` | Processes whose numbers of calls are least numbers, with the reason |
+| `counted` | APIs that were called and of which only the number of calls is known |
+| `limited` | APIs of which some calls have a line and a value and the others are only counted |
+| `cut` | Values of which only the beginning was recorded, with the longest |
+| `wasm` | Calls between JavaScript and WebAssembly without their values, or modules without any recorded call |
+| `removed` | Values and bodies that had to make room in memory |
+
+- `blind_spots` gives the whole list with names, for a recording or one page, together with what `find` does not search and the known gaps.
+  `overview` of a recording has it without the names.
+- An empty answer of `find`, `events` and `ask` has `could_hide`: the rows that fit the kind of event, APIs with the text in their name first.
+- `ask readers` lists under `only_counted` the APIs with that name whose calls were not all told, also when it found functions.
+- A cut value says so in every answer: `(first 1024 of 90000 characters)`, and `cut` in the answer of `value`.
+- The C1 page can use `blindSpots(session, { page })` as it is: rows with `what`, `n`, `note` and the names behind them.
+
+It cannot name what the recorder does not know itself, such as reads of a list by its index. Those stand in `test/interfaces/known.js`.
+
 ## Talking to an agent beside the page
 
 `c1 chat` is the part of the Agent panel outside the page. It starts the Claude Code that the person has installed, once for a conversation,
