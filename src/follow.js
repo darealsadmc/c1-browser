@@ -129,6 +129,8 @@ function holesOf(opened, item) {
   const { raws, bodies } = opened.session;
   if (item.kind === 'send') {
     if (!item.done) return 'The request has not ended yet, so what it holds is not compared; ask again';
+    if (bodies.get(item.id)?.messages)
+      return 'What was sent here are messages. holds has the readings in them; which calls packed each one is not looked for';
     if (item.unfinished) return 'The request had not ended when the recording did, so its body can be cut';
     if (item.sentCut) return 'Part of what was sent was lost, so more can be in it';
     return item.sent && !bodies.has(item.id) ? 'What was sent is no longer in memory' : undefined;

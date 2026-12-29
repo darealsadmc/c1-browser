@@ -128,6 +128,20 @@ test('how each field is packed, or that it is too short to tell, is not marked a
   assert.deepEqual(unknownFields(packed), []);
 });
 
+test('a reading that left through a data channel is found when the recording is over', async (t) => {
+  const { call, file } = desk(t);
+  const site = new Site(HOME);
+  const line = site.script('https://shop.example/a.js', 'function send(){}');
+  site.read(line(1), 'Navigator', 'get userAgent', AGENT);
+  const value = Buffer.from(JSON.stringify({ agent: AGENT }));
+  site.add('PeerData', { channel: 1, name: 'chat', type: 2, flags: 1, value, total: value.length, stack: line(1) });
+  const recording = file('a.c1rec', site.end());
+  const { events } = await call('events', { recording, kind: 'send' });
+  const found = await call('follow', { recording, event: events[0].event });
+  assert.deepEqual(found.holds.items.map((h) => [h.field, h.sure]), [['message agent', true]]); // prettier-ignore
+  assert.match(found.missing, /which calls packed each one is not looked for/);
+});
+
 test('words of the page stay inside their marks', async (t) => {
   const { call, file } = desk(t, { typed: true });
   const recording = file('shop.c1rec', shop({ words: CANARY }));
