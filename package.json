@@ -14,6 +14,7 @@
   "scripts": {
     "test": "node --test --test-concurrency=2 test/*.test.js",
     "benchmark": "node bench/benchmark/index.js",
+    "benchmark:check": "node bench/benchmark/index.js check",
     "benchmark:sizes": "node bench/benchmark/sizes.js",
     "lint": "eslint .",
     "format": "prettier --write .",
