@@ -2,10 +2,12 @@
 import { endKey, isExplained, isMet, Memory } from './explain.js';
 import { change, evaluate, same, text, UNKNOWN, walk } from './formula.js';
 import { fold, isNum, num } from './flow.js';
+import { isEntry } from './operands.js';
 import { isCode, Ref } from './shadow.js';
 import { unroll } from './unroll.js';
 
 const str = JSON.stringify;
+const COMPARES = new Set(['<', '>', '<=', '>=', '==', '===', '!']);
 export const placeOf = (e) => (e.target ? ['cell', ...e.target] : ['var', e.place]);
 
 // What one run found when it began, and which places were written until it ended, also by runs inside it.
@@ -29,6 +31,7 @@ export function instructionsOf(lifted, explained, runs, guests) {
   const versions = new Map();
   const written = new Set(starts.flatMap((s) => [...s.written]));
   const pointers = pointersOf(explained);
+  const ways = new Numbers();
   const visits = []; // One for each step: { node, way, step, id }
   const unexplained = new Set(); // Ids of the instructions that no formula explains
   const fixed = new Fixed(starts, written);
@@ -56,6 +59,7 @@ export function instructionsOf(lifted, explained, runs, guests) {
     const version = those.indexOf(code);
     const id = `${step.pc}${version ? `'${version}` : ''}`;
     let visit;
+    const path = [];
     for (const s of step.stretches) {
       memory.found(s.reads);
       const now = memory.at({ pc: step.pc, opcode: step.opcode, program: run.memory });
@@ -81,11 +85,13 @@ export function instructionsOf(lifted, explained, runs, guests) {
       const way = n.ways.find((w) => wentBy(w, s, now));
       if (!way || !isExplained(way)) unexplained.add(id);
       if (way) n.seen.add(way);
+      path.push(way);
       for (const p of pointers) n.pointers.get(p).add(evaluate(p, now));
       visit = { node: n, way, step, id };
       for (const e of s.effects) memory.set(e.place, e.v, !!e.target);
     }
     visits.push(visit);
+    if (path.length > 1) pathsOf(found.get(id)).set(path.map((w) => ways.of(w)).join(), path);
   }
   visits.forEach(({ node, way }, n) => {
     const next = visits[n + 1];
@@ -168,6 +174,18 @@ class Fixed {
       ends: w.ends?.returns ? { returns: this.formula(w.ends.returns) } : w.ends,
     };
   }
+  // Whether a formula stands for one thing during the whole run.
+  isSet([op, name]) {
+    return op === 'object' || (op === 'var' && !this.written.has(name));
+  }
+  // Whether two formulas stand for different objects during the whole run.
+  isApart(f, g) {
+    if (!this.isSet(f) || !this.isSet(g)) return false;
+    return this.starts.every((start) => {
+      const [a, b] = [this.#value(f, start), this.#value(g, start)];
+      return a instanceof Ref && b instanceof Ref && a.id !== b.id;
+    });
+  }
   // Whether a formula, with the operands of an address filled in, reads only what nothing ever writes. That makes it
   // a check of the interpreter and not of the program, as long as it never fails.
   isTable(f) {
@@ -179,7 +197,15 @@ class Fixed {
       return own && f.slice(1).every((a) => this.isTable(a));
     }
     if (f[0] === 'call') return f.slice(2).every((a) => !Array.isArray(a) || this.isTable(a));
-    return false;
+    return COMPARES.has(f[0]) && f.slice(1).every((a) => this.isTable(a));
+  }
+}
+const pathsOf = (n) => (n.paths ??= new Map());
+class Numbers {
+  #all = new Map();
+  of(thing) {
+    if (!this.#all.has(thing)) this.#all.set(thing, this.#all.size);
+    return this.#all.get(thing);
   }
 }
 // What the recording says about formulas of a step. In a loop one has a value for each round, so it has none here.
@@ -202,7 +228,8 @@ function operandsOf(opcode, operands) {
     for (const f of formulas) {
       if (!f) continue;
       for (const g of operands.in(f))
-        if (![...walk(g)].some(([op]) => op === 'next' || op === 'to')) all.set(str(g), g);
+        for (const h of [g, ...[...walk(g)].filter(isEntry)])
+          if (![...walk(h)].some(([op]) => op === 'next' || op === 'to')) all.set(str(h), h);
     }
   }
   return [...all.values()];
@@ -282,7 +309,7 @@ export function pointersOf(explained) {
 }
 
 // Fills the operands into the formulas of one instruction. `ways` are left that can be gone at this address.
-export function blockOf(n, { fixed, operands, functions, lists, tables, assumed, outputs }) {
+export function blockOf(n, { fixed, operands, functions, lists, tables, leave, outputs }) {
   if (n.unexplained) {
     return {
       id: n.id,
@@ -319,7 +346,7 @@ export function blockOf(n, { fixed, operands, functions, lists, tables, assumed,
     const isCheck = conditions.map(([f, answer]) => {
       if (f[0] === 'num' || f[0] === 'threw' || !tables.isTable(f)) return false;
       if (n.ways.some((o) => o.conditions.some(([g, other]) => same(fill(g), f) && other !== answer))) return false;
-      assumed.add(answer ? text(f) : `!(${text(f)})`);
+      leave(answer ? text(f) : `!(${text(f)})`, n.pc);
       return true;
     });
     const effects = [];
@@ -332,7 +359,7 @@ export function blockOf(n, { fixed, operands, functions, lists, tables, assumed,
       // Two operands that name the same place here: what was written last stays.
       const earlier = effects.findIndex((o) => same(o.to, to));
       if (earlier >= 0) effects.splice(earlier, 1);
-      if (!same(to, f)) effects.push({ to, f, since: e.since });
+      if (!same(to, f)) effects.push({ to, f, since: e.since, isHandler: e.isHandler });
     }
     const way = {
       conditions: [
