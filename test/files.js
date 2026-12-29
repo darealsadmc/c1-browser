@@ -21,6 +21,16 @@ export function png(width, height, [red, green, blue] = [200, 40, 40], says = [w
   const begin = Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]);
   return Buffer.concat([begin, chunk('IHDR', head), chunk('IDAT', zlib.deflateSync(rows)), chunk('IEND', letters(''))]); // prettier-ignore
 }
+// 16 × 8 pixels of one green each: 30, 160, 60 or a little beside it.
+const green = (...parts) => Buffer.from(parts.join(''), 'base64');
+export const JPEG = green(
+  '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABsSFBcUERsXFhceHBsgKEIrKCUlKFE6PTBCYFVlZF9VXVtqeJmBanGQc1tdhbWGkJ6jq62rZ4C8ybqm',
+  'x5moq6T/2wBDARweHigjKE4rK06kbl1upKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKT/wAARCAAIABAD',
+  'ASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAP/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABAX/xAAUEQEA',
+  'AAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCQA6e//9k=',
+);
+export const WEBP = green('UklGRjIAAABXRUJQVlA4ICYAAABwAQCdASoQAAgABABoJaACdAFAAAD+15Xqqnr8bv62+ivyZXQAAA==');
+export const GIF = green('R0lGODdhEAAIAIEAAB6gPAAAAAAAAAAAACwAAAAAEAAIAAAIFQABCBxIsKDBgwgTKlzIsKHDhwgDAgA7');
 /** A sound without packing, of one channel. samples: numbers of 16 bits. */
 export function wav(samples, rate = 8000) {
   const head = Buffer.alloc(44);

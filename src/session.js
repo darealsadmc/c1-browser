@@ -421,7 +421,7 @@ export class Session {
     this.#change(item, {
       done: true, took: Math.max(0, at - item.at), received: socket ? item.received : body.bytes.length,
       ...(error && { error: `net error ${error}` }), ...(socket && { closed: socket.closed, messages: socket.messages.length }),
-      ...(!socket && !body.whole && { cut: true }), ...(unfinished && { unfinished }),
+      ...(!socket && !body.whole && { cut: true, ...(body.missing && { missing: body.missing }) }), ...(unfinished && { unfinished }),
     });
     if (id !== undefined) setTimeout(() => this.#byRequest.delete(id), 60000).unref?.();
     const nothing = Buffer.alloc(0);

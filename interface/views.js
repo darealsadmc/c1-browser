@@ -120,6 +120,9 @@ export const apis = (app, items) => {
 };
 
 // --- Network
+// What came back, also what of it was not recorded. A least number where nobody knows how much that was.
+const downSize = i => (i.received === undefined ? undefined : i.received + (i.missing ?? 0));
+const downOf = list => `${list.some(i => i.cut && !i.missing) ? '≥' : ''}${bytes(sum(list, downSize))}`;
 const pathOf = i => {
   const u = URL.parse(i.url);
   return u ? `${u.pathname}${u.search}` : i.url;
@@ -132,7 +135,7 @@ export function network(app, items) {
   const to = list.reduce((n, i) => Math.max(n, i.at + (i.took ?? 0)), from + 1);
   const fall = i => el('i', { class: i.error ? 'fall failed' : 'fall', left: `${(i.at - from) / (to - from) * 100}%`, width: `${(i.took ?? to - i.at) / (to - from) * 100}%`, title: i.took === undefined ? 'pending' : millis(i.took) });
   return el('div', { class: 'whole' }, viewBar(app, 'network', choicesOf(all, app.state.show).map(([k, title, n]) => [title, k === app.state.show, () => app.set({ show: k }), n]),
-    `${bytes(sum(list, i => i.sent))} up  ${bytes(sum(list, i => i.received))} down  ${count(new Set(list.map(i => host(i.url))).size)} hosts`), grid(app, 'network', {
+    `${bytes(sum(list, i => i.sent))} up  ${downOf(list)} down  ${plural(new Set(list.map(i => host(i.url))).size, 'host')}`), grid(app, 'network', {
     rows: list, attributes: eventRow(app), empty: app.state.show === 'all' ? 'No requests' : `No requests of the kind ${SHOW[app.state.show][0]}`,
     columns: [
       T(app),
@@ -144,7 +147,7 @@ export function network(app, items) {
       { key: 'party', title: 'Party', width: '96px', from: 1000, soft: true, value: i => PARTIES[i.party] ?? '' },
       { key: 'type', title: 'Type', width: '52px', from: 700, soft: true, value: i => i.holds ?? i.type },
       { key: 'up', title: 'Up', width: '64px', num: true, from: 450, value: i => i.sent || null, text: i => (i.sent ? bytes(i.sent) : '') },
-      { key: 'down', title: 'Down', width: narrow(app) ? '56px' : '66px', num: true, value: i => i.received, text: i => bytes(i.received) },
+      { key: 'down', title: 'Down', width: narrow(app) ? '56px' : '66px', num: true, value: downSize, about: 'Bytes of the answer, unpacked when all of it was recorded', text: i => downOf([i]) },
       { key: 'took', title: 'Time', width: '60px', num: true, from: 500, value: i => i.took, text: i => (i.took === undefined ? '' : millis(i.took)) },
       { key: 'by', title: 'Initiator', width: 'minmax(0, 1fr)', from: 900, soft: true, value: i => (i.who ? `${fnOf(i.who)} ${spot(i.who)}` : '') },
       { key: 'fall', title: 'Waterfall', width: 'minmax(0, 150px)', from: 1000, value: i => i.at, text: i => since(i.at, from), cell: fall },
@@ -322,7 +325,7 @@ export function overview(app, items) {
   const every = total(api);
   const groups = [...Map.groupBy(api, r => r.group)].map(([name, rows]) => ({ name, apis: rows.length, ...total(rows), names: rows.toSorted((a, b) => b.calls - a.calls).map(r => r.name).join(', ') }))
     .sort((a, b) => LAST.indexOf(a.name) - LAST.indexOf(b.name) || b.apis - a.apis);
-  const hosts = [...Map.groupBy(sends, i => host(i.url))].map(([name, list]) => ({ name, party: PARTIES[mostTelling(list.map(i => i.party))] ?? '', n: list.length, up: sum(list, i => i.sent), down: sum(list, i => i.received), bad: list.filter(SHOW.bad[1]).length }));
+  const hosts = [...Map.groupBy(sends, i => host(i.url))].map(([name, list]) => ({ name, party: PARTIES[mostTelling(list.map(i => i.party))] ?? '', n: list.length, up: sum(list, i => i.sent), down: sum(list, downSize), downSaid: downOf(list), bad: list.filter(SHOW.bad[1]).length }));
   const list = scriptRows(app, items);
   app.most = maximum(list, s => s.ms);
   const [wideGroup, wideHost] = [maximum(groups, g => g.apis), maximum(hosts, h => h.up)];
@@ -330,7 +333,7 @@ export function overview(app, items) {
   const fact = (name, value, tab) => el('button', { type: 'button', onclick: () => app.open(tab) }, el('span', { class: 'soft' }, name), ' ', el('b', {}, value));
   return el('div', {},
     el('div', { class: 'strip', 'data-key': 'strip' }, fact('cpu', app.isSampled ? millis(sum(runs, i => i.ms)) : 'not sampled', 'Scripts'), fact('APIs', count(api.length), 'API'), fact('API calls', atLeast(every), 'API'), fact('requests', count(sends.length), 'Network'), fact('hosts', count(hosts.length), 'Network'),
-      fact('up', bytes(sum(sends, i => i.sent)), 'Network'), fact('down', bytes(sum(sends, i => i.received)), 'Network'), fact('cookies', count(cookies.length), 'Trace'), fact('cookie writes', count(callsIn(stores)), 'Trace'), fact('scripts', count(list.length), 'Scripts'),
+      fact('up', bytes(sum(sends, i => i.sent)), 'Network'), fact('down', downOf(sends), 'Network'), fact('cookies', count(cookies.length), 'Trace'), fact('cookie writes', count(callsIn(stores)), 'Trace'), fact('scripts', count(list.length), 'Scripts'),
       fact('made at run time', count(list.filter(s => ['eval', 'anonymous', 'blob', 'data'].includes(s.kind)).length), 'Scripts'), fact('WASM modules', count(list.filter(s => s.kind === 'wasm').length), 'Scripts'),
       fact('processes', count(new Set(items.map(i => i.pid).filter(Boolean)).size), 'Trace'), fact('workers', count(new Set(items.map(i => i.worker).filter(Boolean)).size), 'Trace')),
     el('section', { class: 'lanes', 'data-key': 'Activity', 'data-own': true }),
@@ -342,7 +345,7 @@ export function overview(app, items) {
       })),
       block('Hosts', `${plural(hosts.length, 'host')}  ${plural(sends.length, 'request')}`, grid(app, 'hosts', {
         rows: hosts, most: 14, sort: ['up', true], attributes: h => ({ 'data-query': `Network ${only('host', h.name)}` }),
-        columns: [{ key: 'name', title: 'Host', value: h => h.name, apart: h => h.name }, { key: 'party', title: 'Party', width: '96px', soft: true, from: 450, value: h => h.party }, { key: 'n', title: 'Req', width: narrow(app) ? '30px' : '44px', num: true, value: h => h.n }, { key: 'up', title: 'Up', width: narrow(app) ? '62px' : '90px', num: true, value: h => h.up, text: h => bytes(h.up), cell: h => barred('send', h.up / wideHost, bytes(h.up)) }, { key: 'down', title: 'Down', width: narrow(app) ? '56px' : '70px', num: true, value: h => h.down, text: h => bytes(h.down) }, { key: 'bad', title: 'Err', width: narrow(app) ? '26px' : '34px', num: true, value: h => h.bad || null, bad: () => true }],
+        columns: [{ key: 'name', title: 'Host', value: h => h.name, apart: h => h.name }, { key: 'party', title: 'Party', width: '96px', soft: true, from: 450, value: h => h.party }, { key: 'n', title: 'Req', width: narrow(app) ? '30px' : '44px', num: true, value: h => h.n }, { key: 'up', title: 'Up', width: narrow(app) ? '62px' : '90px', num: true, value: h => h.up, text: h => bytes(h.up), cell: h => barred('send', h.up / wideHost, bytes(h.up)) }, { key: 'down', title: 'Down', width: narrow(app) ? '56px' : '70px', num: true, value: h => h.down, text: h => h.downSaid }, { key: 'bad', title: 'Err', width: narrow(app) ? '26px' : '34px', num: true, value: h => h.bad || null, bad: () => true }],
       })),
       ...(app.behind ? behindBlocks(app, app.behind, block) : []),
       app.left?.length > 0 && block('API values found in uploads', plural(app.left.length, 'host'), grid(app, 'left', {

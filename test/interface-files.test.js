@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { skip, until } from './c1-page.js';
-import { MP3, OPUS, png, wav, WOFF, WOFF2 } from './files.js';
+import { GIF, JPEG, MP3, OPUS, png, wav, WEBP, WOFF, WOFF2 } from './files.js';
 import { openRecording, the } from './hands.js';
 import { Site } from './shop.js';
 import { randomModule } from './wasm-build.js';
@@ -15,6 +15,18 @@ const FILES = [
   ['wrong.jpg', 'image/jpeg', Buffer.concat([png(20, 20, GREEN), Buffer.from('hidden')])],
   ['code.js', 'text/javascript', png(8, 8, GREEN)],
   ['none.png', 'image/png', Buffer.from('{"not":"a picture"}')],
+  ['some.jpg', 'image/jpeg', JPEG],
+  ['some.webp', 'image/webp', WEBP],
+  ['some.gif', 'image/gif', GIF],
+  [
+    'some.svg',
+    'image/svg+xml',
+    Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><rect width="9" height="9"/></svg>'),
+  ],
+  ['cut.png', 'image/png', png(64, 32, RED).subarray(0, 60)],
+  ['wide.png', 'image/png', png(3000, 40, RED)],
+  ['tall.png', 'image/png', png(20, 3000, GREEN)],
+  ['cut.woff2', 'font/woff2', WOFF2.subarray(0, 200)],
   ['huge.png', 'image/png', png(1, 1, RED, [60000, 60000])],
   ['font.woff2', 'font/woff2', WOFF2],
   ['boxes.woff', 'font/woff', WOFF],
@@ -34,6 +46,17 @@ function recording(more = 0) {
   const load = (name, type, answer) =>
     site.request(at(1), `${HOME}${name}`, { answer, got: `content-type: ${type}\n` });
   for (const file of FILES) load(...file);
+  // Of one answer nothing was recorded, of another its beginning.
+  for (const [task, name, value] of [
+    [900, 'lost.png', undefined],
+    [901, 'half.txt', Buffer.from('the first part')],
+  ]) {
+    const where = { process: 4294967295, stream: 1, realm: 0 };
+    site.add('NetworkRequest', { task, request: `R.${task}`, process: 7, url: `${HOME}${name}`, method: 'GET' }, where);
+    site.add('NetworkResponse', { task, result: 200, headers: 'content-type: image/png\n' }, where);
+    if (value) site.add('NetworkData', { task, offset: 0, value }, where);
+    site.add('NetworkEnd', { task, result: 0, total: 5014, count: 0 }, where);
+  }
   for (let n = 0; n < more; n++) load(`n${n}.png`, 'image/png', png(16, 16, n % 2 ? RED : GREEN));
   return site.end();
 }
@@ -41,7 +64,7 @@ function recording(more = 0) {
 const GOT = '.halves > .tabbed:has([aria-label="Response"]) [role="tabpanel"]:not([hidden])';
 const colourOf = (canvas) =>
   `(() => { const c = ${canvas}; return c && [c.width, c.height, ...c.getContext('2d').getImageData(c.width >> 1, c.height >> 1, 1, 1).data.slice(0, 3)]; })()`;
-const isNear = (a, b) => a?.length === b.length && a.every((n, k) => Math.abs(n - b[k]) < 4);
+const isNear = (a, b, by = 4) => a?.length === b.length && a.every((n, k) => Math.abs(n - b[k]) < by);
 
 test('a body is shown as the file it is', { skip, timeout: 120000 }, async (t) => {
   const { c1, click } = await openRecording(t, recording(), 'Network');
@@ -58,6 +81,52 @@ test('a body is shown as the file it is', { skip, timeout: 120000 }, async (t) =
   await facts(/^image\/png PNG 64 × 32 SHA-256/);
   await until('red', () => c1(colourOf(the(`${GOT} .picture`))), (c) => isNear(c, [64, 32, ...RED])); // prettier-ignore
   assert.equal(await c1(`document.querySelectorAll('${GOT} .body-facts .bad').length`), 0);
+
+  for (const [name, format] of [
+    ['some.jpg', 'JPEG'],
+    ['some.webp', 'WebP'],
+    ['some.gif', 'GIF'],
+  ]) {
+    await open(name);
+    await facts(new RegExp(` ${format} 16 × 8 SHA`));
+    await until(`${name} in green`, () => c1(colourOf(the(`${GOT} .picture`))), (c) => isNear(c, [16, 8, ...GREEN], 9)); // prettier-ignore
+  }
+  await open('some.svg');
+  await shows(`${GOT} .lines`, /<svg xmlns/);
+  assert.equal(await c1(`document.querySelectorAll('#detail rect, #detail img').length`), 0);
+  await open('cut.png');
+  await foot(/^cut, or a PNG this browser cannot draw/);
+  await open('cut.woff2');
+  await foot(/^cut, or a WOFF2 this browser cannot load/);
+
+  // One that is larger than its pane fits into it, a click shows it as it is, and the next one fits it again.
+  const boxOf = () => c1(`(() => {
+    const [box, picture] = ['.body-box', '.picture'].map((s) => document.querySelector(${JSON.stringify(GOT)} + ' ' + s));
+    return [picture.clientWidth, picture.clientHeight, box.scrollWidth - box.clientWidth, box.scrollHeight - box.clientHeight];
+  })()`); // prettier-ignore
+  const pressCorner = async () => {
+    const [x, y] = await c1(
+      `(({ left, top }) => [left + 2, top + 4])(${the(`${GOT} .picture`)}.getBoundingClientRect())`,
+    );
+    for (const type of ['mousePressed', 'mouseReleased'])
+      await c1.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: 1, clickCount: 1 });
+  };
+  for (const [name, wide, high] of [
+    ['wide.png', 3000, 40],
+    ['tall.png', 20, 3000],
+  ]) {
+    await open(name);
+    await foot(/^\d[\d.]* % /);
+    const [width, height, ...over] = await boxOf();
+    assert.deepEqual(over, [0, 0], name);
+    const isInShape = Math.min(Math.abs((width * high) / wide - height), Math.abs((height * wide) / high - width)) <= 1;
+    assert.ok(isInShape, `${name} ${width} × ${height}`);
+    await pressCorner();
+    await foot(/^100 % /);
+    assert.deepEqual((await boxOf()).slice(0, 2), [wide, high]);
+    await pressCorner();
+    assert.deepEqual((await boxOf()).slice(0, 2), [width, height]);
+  }
 
   // What the bytes say and the server does not, and what stands behind the end.
   await open('wrong.jpg');
@@ -100,6 +169,13 @@ test('a body is shown as the file it is', { skip, timeout: 120000 }, async (t) =
   await facts(/^application\/octet-stream PDF SHA/);
   await shows(`${GOT} .dump`, /^00000000 25 50 44 46/);
 
+  // What was not recorded is not nothing.
+  await open('lost.png');
+  await shows(GOT, /^5,014 B not recorded$/);
+  assert.match(await c1(`${the('#view .row', 'lost.png')}.innerText.replace(/\\s+/g, ' ')`), / image 5\.0 KB /);
+  await open('half.txt');
+  await facts(/^image\/png ≠ text 5,000 B not recorded SHA-256 of a part/);
+
   // The picture that a canvas gave.
   await c1(`location.hash = 'Trace'; document.querySelector('#tabs button[data-tab="Trace"]')?.click()`);
   await click(the('#tabs button', 'Trace'));
@@ -131,4 +207,13 @@ test('a picture stands small in the row of its request', { skip, timeout: 120000
   await isDrawn('n298.png', [16, 16, ...GREEN]);
   await c1(`document.querySelector('#view').scrollTop = 0`);
   await isDrawn('red.png', [32, 16, ...RED]);
+});
+
+test('a narrow row keeps the name and leaves the picture out', { skip, timeout: 60000 }, async (t) => {
+  const { c1 } = await openRecording(t, recording(), 'Network', { size: [420, 900] });
+  const cell = (name) =>
+    `[...document.querySelectorAll('#view .row [role=cell]')].find((e) => e.title.startsWith('${name}'))`;
+  await until('the false type', () => c1(`${cell('code.js')}?.innerText ?? ''`), (s) => /^≠\s*code\.js/.test(s)); // prettier-ignore
+  assert.equal(await c1("document.querySelectorAll('#view .row canvas').length"), 0);
+  assert.equal(await c1(`${cell('code.js')}.querySelector('b').title`), 'PNG, content-type text/javascript');
 });
