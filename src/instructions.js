@@ -297,12 +297,17 @@ class Fixed {
   // Any other list that is only read can be the input: that a question about it had one answer so far proves nothing.
   isTable(f) {
     if (f[0] === 'num' || f[0] === 'object') return true;
-    // A number in a variable can be the input as well.
-    if (f[0] === 'var') return !this.written.has(f[1]) && this.#isInterpreters(f);
+    // A number in a variable can be the input as well, if the code did not set it itself.
+    if (f[0] === 'var') return !this.written.has(f[1]) && (this.#isConstant(f[1]) || this.#isInterpreters(f));
+    // The program can lie in an object that changes otherwise, `context.code`.
+    if (f[0] === 'cell' && this.isSet(f) && this.#value(f) === this.run.memory) return true;
     if (f[0] === 'cell') return this.#isInterpreters(f[1]) && f.slice(1).every((a) => this.isTable(a));
     const [object, key] = memberOf(f);
     if (object) return this.#isInterpreters(object, key) && this.isTable(key);
     return COMPARES.has(f[0]) && f.slice(1).every((a) => this.isTable(a));
+  }
+  #isConstant(name) {
+    return this.starts.every(({ run }) => run.constants?.has(name));
   }
   // Whether it asks if a register of the program is one that the interpreter has a name for, `NAMES.POSITION`.
   asksForOwnPlace([, ...sides]) {
