@@ -14,8 +14,8 @@ const textOf = (handed) => handed.pieces.map((p) => p.text).join('');
 const sentOf = (handed) => (handed.isBytes ? Buffer.from(textOf(handed), 'latin1') : textOf(handed));
 
 /**
- * What went out as the text or bytes that `is` accepts: { handed } with the steps in its pieces, or { others }: names of ways
- * out that took something else made of readings, for telling why there is no answer.
+ * What went out as the text or bytes that `is` accepts: { handed } with the steps in its pieces, or { others }: names of
+ * ways out that took something else made of readings, for telling why there is no answer.
  */
 export function findSent(records, is) {
   const others = new Map();

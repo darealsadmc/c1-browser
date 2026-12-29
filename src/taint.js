@@ -9,8 +9,8 @@ import { OTHER, Ref, Shadow, isCode, isSame, stepsOf } from './shadow.js';
 import { Bytes, kindOfClass, kindOfMethod, widthOf } from './taint-bytes.js';
 import { Lists, placeIn } from './taint-lists.js';
 import * as known from './taint-names.js';
+import { NOTHING_FROM as NONE, addKid, fromBase64, join, kidsIn, letterwise, placesOf, plain, replaced, unescaped, written } from './text-parts.js'; // prettier-ignore
 
-const NONE = new Map();
 const NOTHING = new Set();
 const STRENGTH = { value: 3, maybe: 2, choice: 1 };
 const NESTED = 300; // Texts made of characters of texts made of characters...
@@ -118,6 +118,8 @@ export class Taint {
   #by = new WeakMap(); // A read nobody wrote here -> what it was made of
   #seen = new WeakSet();
   #back = new WeakMap(); // Call -> what functions of the script gave while it ran
+  #answers = new WeakMap(); // Call -> the same, one node for each time the function ran
+  #patterns = new Map(); // RegExp -> { source, flags }
   #got = new WeakMap(); // Call that gives one entry of an object -> { from, key }
   #targets = new WeakMap();
   #sources = new WeakMap();
@@ -253,6 +255,7 @@ export class Taint {
   #each({ code }, caller) {
     const { callee, receiver, args = [] } = caller?.call ?? {};
     if (!isNative(callee?.v)) return null;
+    if (/^replace(All)?$/.test(callee.v.about)) return this.#eachPlace(code, caller);
     // Array.from(list, f) and the like, or list.map(f)
     const isFrom = callee.v.about === 'from' && isNative(receiver?.v);
     const [of, { v } = {}] = isFrom ? args : [receiver, args[0]];
@@ -260,10 +263,36 @@ export class Taint {
     if (v?.what !== 'function' || v.about !== `${code.script}:${code.start}`) return null;
     return { of, at: caller.back?.all.length ?? 0 };
   }
+  // The same for text.replace(what, f): { of, place }, the place in the text that it is given.
+  #eachPlace({ script, start }, { call, back }) {
+    const { callee, receiver, args } = call;
+    const { v } = args[1] ?? {};
+    if (typeof receiver?.v !== 'string' || v?.what !== 'function' || v.about !== `${script}:${start}`) return null;
+    call.places ??= this.#placesIn(receiver.v, args[0], callee.v.about);
+    const place = call.places?.[back?.all.length ?? 0];
+    return place ? { of: receiver, place } : null;
+  }
+  // Where replace() finds something, or null. What it looks for picks the places, so it must not be made of a reading.
+  #placesIn(text, what, name) {
+    const pattern = typeof what?.v === 'string' ? what.v : this.#patterns.get(what?.v?.id);
+    if (pattern === undefined || this.sources(made([what])).size) return null;
+    return placesOf(text, pattern, name === 'replaceAll');
+  }
+  // It gets what was found, the groups, where that is, and the whole text.
+  #placeGiven(node, number, { of, place: { start, end, groups } }) {
+    const [from, to] = [[start, end], ...groups][number - 1] ?? [];
+    if (from !== undefined && node.v === of.v.slice(from, to)) this.#by.set(node, partOf(of, from, node.v));
+    else if (number === groups.length + 2 && node.v === start) this.#by.set(node, CONSTANT);
+    else if (number === groups.length + 3 && node.v === of.v) this.#by.set(node, of);
+  }
   // A parameter that no traced code gave directly can still be an entry of a list that is known.
   #parameter({ each, passed }, node) {
     const [, number] = (node.op === 'given' && /^parameter (\d+)$/.exec(node.what)) || [];
     if (number === undefined) return;
+    if (each?.place) {
+      this.#placeGiven(node, Number(number), each);
+      return;
+    }
     if (each && number === '1') this.#took(node, each.of.v, each.at);
     if (each && number === '2') this.#by.set(node, CONSTANT);
     if (passed?.list && number >= passed.at) this.#took(node, passed.list.v, number - passed.at);
@@ -329,10 +358,16 @@ export class Taint {
       for (const { v } of objects) if (isPlain(v)) this.#touch(v, all, maybe(all), objects);
     if (!(acc.v instanceof Ref) || isCode(acc.v)) return;
     const { id } = acc.v;
+    if (name === 'CreateRegExpLiteral') {
+      const [at, , flags] = opaque.instruction.operands;
+      this.#patterns.set(id, patternOf(frame.code.constants[at], flags));
+    }
     if (/^Create(Unm|M)appedArguments$|^CreateRestParameter$/.test(name)) return this.#arguments(frame, id, name);
     if (/^Construct/.test(name)) {
       const about = maker instanceof Ref && maker.what === 'native' ? maker.about : '';
       if (about === 'Date') this.#dates.add(id);
+      const [source, flags] = listed;
+      if (about === 'RegExp' && typeof source?.v === 'string') this.#patterns.set(id, patternOf(source.v, flags?.v));
       if (acc.op === 'given') this.#by.set(acc, all);
       // A class that was not watched put into it what nobody saw.
       if (!about && !frame.ran)
@@ -908,6 +943,7 @@ export class Taint {
     const { sure = NOTHING, all = [] } = frame.back ?? {};
     const back = [...this.#takeBack(frame), ...this.#callbacks(target)];
     if (back.length) this.#back.set(node, back);
+    if (all.length) this.#answers.set(node, all);
     const passes = this.#passes(target);
     const objects = givesNames(target) ? [] : node.args.filter(({ v }) => v instanceof Ref);
     if (passes && !back.length) this.#take(node, target);
@@ -1065,6 +1101,8 @@ export class Taint {
       const lists = parts.flatMap(({ list }) => list ?? []);
       return this.#copied(out, lists, this.#lists.copy(out, parts));
     }
+    const pattern = this.#patterns.get(given[0]?.v?.id);
+    if (typeof v === 'string' && pattern && given.length === 1) return this.#foundIn(out, name, self, pattern);
     if (name !== 'split' || typeof v !== 'string' || typeof given[0]?.v !== 'string') return false;
     const between = given[0].v;
     const texts = v.split(between);
@@ -1076,6 +1114,20 @@ export class Taint {
       return { node };
     });
     return this.#copied(out, [], this.#lists.copy(out, parts));
+  }
+  // The list that match(/.../g) or split(/.../) gives.
+  #foundIn(out, name, self, pattern) {
+    const { v } = self;
+    const isMatch = name === 'match' && pattern.flags.includes('g');
+    if (!isMatch && name !== 'split') return false;
+    const places = placesOf(v, isMatch ? pattern : { ...pattern, flags: `${pattern.flags}g` });
+    if (!places || places.some(({ start, end, groups }) => !isMatch && (start === end || groups.length))) return false;
+    const starts = [0, ...places.map(({ end }) => end)];
+    const parts = isMatch
+      ? places.map(({ start, end }) => partOf(self, start, v.slice(start, end)))
+      : starts.map((start, n) => partOf(self, start, v.slice(start, places[n]?.start)));
+    if (parts.length > MOST_PARTS || String(parts.length) !== out.about) return false;
+    return this.#copied(out, [], this.#lists.copy(out, parts.map((node) => ({ node })))); // prettier-ignore
   }
   // The function that really runs: { fn, name, self, given }, also behind call(), apply() and Reflect.apply().
   #target(node) {
@@ -1444,12 +1496,14 @@ export class Taint {
     if (op === 'bytes') return { text: node.v, from: node.letters, kids: node.kids };
     if (op === 'part') return this.#part(text(args[0]), node.start, node.start + node.v.length, NONE);
     if (this.#got.has(node)) return text(this.#got.get(node).from);
-    if (op !== 'call' || isNew(node) || this.#back.has(node)) return null;
+    if (op !== 'call' || isNew(node)) return null;
+    if (this.#back.has(node) && !/^replace(All)?$/.test(node.name)) return null;
     const target = this.#target(node);
     if (!this.#passes(target)) return null;
     const { self, given } = target;
     const number = (n, otherwise) => (n === undefined || n.v === undefined ? otherwise : n.v);
     const of = typeof self?.v === 'string' ? text(self) : null;
+    const chosen = () => given.map((n) => this.sources(n)).reduce(union, NONE);
     switch (target.name) {
       case 'fromCharCode':
         if (given.length === 1 && isList(given[0].v)) return this.#ofCodes(node, given[0].v);
@@ -1458,16 +1512,58 @@ export class Taint {
       case 'concat':
         return of && glue([of, ...given.map(text)]);
       case 'charAt':
-        return of && this.#part(of, number(given[0], 0), number(given[0], 0) + 1, NONE);
+        return of && this.#part(of, number(given[0], 0), number(given[0], 0) + 1, chosen());
       case 'slice':
       case 'substring': {
         if (!of || [...given].some((g) => typeof g.v !== 'number' && g.v !== undefined)) return null;
         const place = (n) => (target.name === 'slice' && n < 0 ? Math.max(0, of.text.length + n) : n);
-        return this.#part(of, place(number(given[0], 0)), place(number(given[1], of.text.length)), NONE);
+        return this.#part(of, place(number(given[0], 0)), place(number(given[1], of.text.length)), chosen());
       }
       case 'toUpperCase':
       case 'toLowerCase':
         return of && letterwise(of, (char) => char[target.name]());
+      case 'substr': {
+        const start = number(given[0], 0);
+        const from = start < 0 ? Math.max(0, of?.text.length + start) : start;
+        return of && this.#part(of, from, from + number(given[1], Infinity), chosen());
+      }
+      case 'at':
+        return of && this.#part(of, placeIn(of.text.length, number(given[0], 0)), undefined, chosen(), 1);
+      case 'trim':
+      case 'trimStart':
+      case 'trimEnd': {
+        if (!of) return null;
+        const start = target.name === 'trimEnd' ? 0 : of.text.length - of.text.trimStart().length;
+        return this.#part(of, start, start + node.v.length, NONE);
+      }
+      case 'padStart':
+      case 'padEnd': {
+        const missing = of && node.v.length - of.text.length;
+        const filler = given[1]?.v === undefined ? plain(' ') : text(given[1]);
+        if (!(missing >= 0) || !filler) return null;
+        const pad = plain((missing ? filler.text : '').repeat(Math.ceil(missing / (filler.text.length || 1))).slice(0, missing)); // prettier-ignore
+        pad.from = pad.from.map((_, n) => filler.from[n % filler.from.length]);
+        return join(target.name === 'padStart' ? [pad, of] : [of, pad]);
+      }
+      case 'repeat':
+        return of && number(given[0], 0) <= MOST_PARTS ? join(Array(number(given[0], 0)).fill(of)) : null;
+      case 'String':
+      case 'toString':
+      case 'valueOf':
+        return target.name === 'String' ? text(given[0]) : of;
+      case 'replace':
+      case 'replaceAll':
+        return of && this.#replaced(node, of, target, text);
+      case 'atob': {
+        const coded = text(given[0]);
+        return coded && fromBase64(coded, union);
+      }
+      case 'decodeURIComponent':
+      case 'decodeURI': {
+        const coded = text(given[0]);
+        const decode = target.name === 'decodeURI' ? decodeURI : decodeURIComponent;
+        return coded && unescaped(coded, decode, union);
+      }
       case 'encodeURIComponent':
       case 'encodeURI': {
         const plain = text(given[0]);
@@ -1521,6 +1617,20 @@ export class Taint {
         return null;
     }
   }
+  // What replace() gives, with a text, or with what a function of the script gave for each place.
+  #replaced(node, of, { name, given }, text) {
+    const [what, by] = given;
+    const places = this.#placesIn(of.text, what, name);
+    if (!places) return null;
+    const cut = (start, end) => this.#part(of, start, end, NONE);
+    if (!isCode(by?.v)) {
+      const put = text(by);
+      return put && replaced(of.text, places, cut, (n) => written(put, places[n], cut));
+    }
+    const answers = this.#answers.get(node) ?? [];
+    if (answers.length !== places.length) return null;
+    return replaced(of.text, places, cut, (n) => text(answers[n]));
+  }
   // A template asks for the text of a value.
   #ofGiven(node, text) {
     const by = this.#by.get(node);
@@ -1540,8 +1650,9 @@ export class Taint {
       return loose.get(set);
     });
   }
-  #part(whole, start, end, chosen) {
+  #part(whole, start, end, chosen, size) {
     if (!whole || !(start >= 0)) return null;
+    end ??= start + size;
     const from = this.#cut(whole.from, start, end).map((set) => (chosen.size ? union(set, asChoice(chosen)) : set));
     const text = whole.text.slice(start, end);
     const map = (a, b) => [a + start, b + start];
@@ -1591,57 +1702,15 @@ const isSymbol = ({ v }) => typeof v === 'symbol' || v instanceof Ref;
 // Bytes whose values the trace does not tell, such as those of getRandomValues().
 const isUnseen = (node) => node.op === 'made' && node.name === 'bytes' && node.v === OTHER;
 const nameOf = (key) => (isSymbol(key) ? 'a symbol' : String(key.v));
-const join = (parts) => ({
-  text: parts.map((p) => p.text).join(''),
-  from: parts.flatMap((p) => p.from),
-  kids: kidsIn(parts),
-});
-// Where the pieces of a text stand in it, see Taint.kidsOf().
-function kidsIn(parts) {
-  const out = [];
-  let at = 0;
-  for (const { text, node, kids, put } of parts) {
-    const end = at + text.length;
-    if (kids) for (const k of kids) out.push({ ...k, start: at + k.start, end: at + k.end, put: put ?? k.put });
-    else if (node || put !== undefined) out.push({ node, start: at, end, put });
-    at = end;
+// A pattern in the code has its flags as bits. One that this computer does not know is not followed.
+function patternOf(source, flags = '') {
+  const letters = typeof flags === 'number' ? [...'gimyusldv'].filter((_, n) => flags & (1 << n)).join('') : flags;
+  try {
+    new RegExp(source, letters);
+    return typeof source === 'string' ? { source, flags: letters } : undefined;
+  } catch {
+    return undefined;
   }
-  return out;
-}
-// Letters that follow each other in the same text are one piece.
-function addKid(kids, node, start, size) {
-  if (!node) return;
-  const last = kids.at(-1);
-  if (node.op !== 'part') {
-    if (last?.node === node && last.end === start) last.end += size;
-    else kids.push({ node, start, end: start + size });
-    return;
-  }
-  const [whole] = node.args;
-  if (last?.node === whole && last.end === start && last.by === node.start - start) {
-    last.end += size;
-    return;
-  }
-  const by = node.start - start;
-  kids.push({ node: whole, start, end: start + size, by, map: (a, b) => [a + start + by, b + start + by] });
-}
-// Changes each letter by itself; one can become several. Nothing when `change` gives null.
-function letterwise({ text, from, node }, change) {
-  const out = { text: '', from: [] };
-  const letters = []; // For each new character where the letter it was made of begins and ends
-  for (let n = 0; n < text.length;) {
-    const char = String.fromCodePoint(text.codePointAt(n));
-    const made = change(char);
-    if (made === null) return null;
-    const letter = [n, (n += char.length)];
-    out.text += made;
-    for (let k = 0; k < made.length; k++) {
-      out.from.push(from[letter[0]]);
-      letters.push(letter);
-    }
-  }
-  const map = (start, end) => (start < end ? [letters[start][0], letters[end - 1][1]] : [0, 0]);
-  return { ...out, kids: node && [{ node, start: 0, end: letters.length, map }] };
 }
 // The names of the fields say nothing about what is in them.
 const givesNames = ({ fn, name, given }) =>

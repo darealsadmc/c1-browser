@@ -42,8 +42,8 @@ export class PutBy {
   }
 
   // For each field of deepFields(text): { ...field, sources, put, reads }. `put` is where() of the step in which it
-  // was put there, with `writes` when that was a field of an object, `reads` are the calls that gave its readings: [{ name,
-  // v, by }], or null when there are too many.
+  // was put there, with `writes` when that was a field of an object, `reads` are the calls that gave its readings:
+  // [{ name, v, by }], or null when there are too many.
   #originsIn(text, node, step) {
     const inside = new Map([[text, node]]);
     return deepFields(text).map(({ layer, ...field }) => {
@@ -55,7 +55,7 @@ export class PutBy {
       const where = this.#where(put);
       return {
         ...field,
-        // A table that an encoder looks its letters up in makes every reading behind it a choice. Before it they are not.
+        // A table that an encoder looks its letters up in makes every reading behind it a choice, but not before it.
         ...(found && { sources: this.#sourcesOf(found, layer) }),
         put: where && { ...where, writes: !!writes },
         reads: reads?.map((r) => ({ ...r, by: this.#where(r.step) })) ?? null,
