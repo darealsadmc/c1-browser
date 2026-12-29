@@ -192,6 +192,9 @@ What that took, none of it made for this tool: loops of a handler that only the 
 that are found the same way in the whole run get one name, arguments put into an array for `apply()` become a call, what the program
 began with becomes a parameter, and what is read from its memory afterwards becomes the result. Checks of the interpreter on tables that
 never change are left out if they never failed; `decompile()` lists them as `assumed`, because another input could still fail one.
+With a second recording, an entry of a list that no instruction writes to becomes a constant if it was the same both times. In the code it
+is marked, `3 /* assumed */`, and the first lines say what is assumed and how many checks are left out. A field such as `s.length` or a value
+that was given always stays under the name of its source.
 
 ## 6. Lifted program
 

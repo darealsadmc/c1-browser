@@ -119,3 +119,26 @@ test('text of the page stays marked, and a recording without steps says so', { s
   await assert.rejects(call('vm', { recording: file('shop.c1rec', shop()) }), /no steps of V8/);
   await assert.rejects(call('vm', { recording: path.join(fs.mkdtempSync(path.join(store.dir, 'x')), 'no.js') }), /No such recording/); // prettier-ignore
 });
+
+// Found by the verifier: with a second recording the end of a loop over a text became the number 3.
+test('code never writes what was given as a number, and marks what it only assumes', { skip }, async (t) => {
+  const { file, call } = desk(t);
+  const program = `function f(a, s) { let n = 0; for (let i = 0; i < s.length; i++) n = n * a + s.charCodeAt(i); return n; }`;
+  const both = async (options) => {
+    const script = (name, input) => file(name, compile(program, options).source(input));
+    const [recording, against] = [script('a.js', [5, 'abc']), script('b.js', [9, 'xyz'])];
+    const { code } = await call('vm', { recording, against, show: 'code' });
+    return code.text;
+  };
+  const plain = await both();
+  assert.match(plain, /< r\d+\.length/);
+  const run = (text, ...input) => new Function('stopped', `return ${text}`)(assert.fail)(...input);
+  const expected = new Function(`return ${program}`)();
+  const texts = plain.match(/^function vm\((.*)\) \{/)[1].split(', ').map((p) => (p.includes('"') ? 'four' : 2)); // prettier-ignore
+  assert.equal(run(plain, ...texts), expected(2, 'four'));
+  // Constants in a list of their own could be an input that was the same twice.
+  const listed = await both({ seed: 2, inText: true });
+  assert.match(listed, /\/\* assumed \*\//);
+  assert.match(listed, /\/\/ assumed: it was the same each time this ran/);
+  assert.match(listed, /\.length/);
+});
