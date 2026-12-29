@@ -73,6 +73,21 @@ test('two steps that fail are both named, and nothing else is lost', async () =>
   assert.equal(notes.filter((n) => / failed /.test(n)).length, 2);
 });
 
+test('a step that fails among many is found in a few rounds', async () => {
+  let begun = 0;
+  const count = () => {
+    begun++;
+  };
+  await deobfuscate(SOURCE, { more: [count] });
+  const without = begun;
+  begun = 0;
+  const others = Array.from({ length: 60 }, () => () => {});
+  const more = [count, ...others.slice(0, 41), STEPS[3].step, ...others.slice(41)];
+  const { notes } = await deobfuscate(SOURCE, { more });
+  assert.match(notes[0], /^the step readsWhatIsGone failed/);
+  assert.ok(begun - without <= 9, `${begun - without} more rounds for more than 60 steps`);
+});
+
 test('a clean-up without a fault says nothing of steps', async () => {
   const { notes } = await deobfuscate(SOURCE);
   assert.deepEqual(notes.filter((n) => /the step/.test(n)), []); // prettier-ignore
