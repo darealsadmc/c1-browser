@@ -1,6 +1,7 @@
 import { FOLDED, foldChain } from './fold-chain.js';
 import { separate } from './comments.js';
 import { isOurs } from './cause.js';
+import { isFailed } from './counts.js';
 import { show } from './engine.js';
 import { filesOf } from './opened.js';
 import { recordAt } from './record-at.js';
@@ -174,7 +175,7 @@ export function overviewOf({ about: which, pages, started, items: everything, sc
   const describe = list => {
     const of = k => list.filter(x => x.kind === k), scripts = new Map(), hosts = new Map(), takes = {};
     for (const r of of('run')) { const k = place(r.who), s = scripts.get(k) ?? { what: r.who, times: 0, ms: 0, event: r.event }; s.times += r.count; s.ms += r.ms; scripts.set(k, s); }
-    for (const s of of('send')) { const k = host(s.url), h = hosts.get(k) ?? { host: k, requests: 0, sent: 0, received: 0, failed: 0, event: s.event }; h.requests++; h.sent += s.sent ?? 0; h.received += s.received ?? 0; if (s.error) h.failed++; hosts.set(k, h); }
+    for (const s of of('send')) { const k = host(s.url), h = hosts.get(k) ?? { host: k, requests: 0, sent: 0, received: 0, failed: 0, event: s.event }; h.requests++; h.sent += s.sent ?? 0; h.received += s.received ?? 0; if (isFailed(s)) h.failed++; hosts.set(k, h); }
     for (const t of of('take')) ((takes[t.group] ??= new Map()).get(t.name) ?? takes[t.group].set(t.name, []).get(t.name)).push(t);
     return {
       runs: top([...scripts.values()].sort((a, b) => b.ms - a.ms).map(({ what, ...s }) => { const n = { ...s, ms: Math.round(s.ms * 10) / 10 }; return both({ what: place(what), ...n }, { who: by(what), ...n }); }), 8),

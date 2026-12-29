@@ -10,7 +10,7 @@ import { bare, Origins, Places, sameNodes } from './origins.js';
 import { readable } from './readable.js';
 import { isListed, listOf, Rewrite } from './rewrite.js';
 import { isFunction, parse, scopesOf, walk } from './scopes.js';
-import { BROWSER } from './standard.js';
+import { BROWSER, LANGUAGE } from './standard.js';
 import { Failures, guarded, Steps } from './steps.js';
 import { straighten } from './straighten.js';
 import { takeApart } from './take-apart.js';
@@ -304,12 +304,27 @@ function putGetters(round) {
     const places = v.refs.map((id) => scope.parents.get(id));
     if (![...names.values()].every(Boolean) || !places.every((at, n) => at.object === v.refs[n])) continue;
     const keyOf = (at) => (at.computed ? round.constants.get(at.property)?.v : at.property.name);
-    if (!places.every((at) => names.has(keyOf(at)))) continue;
+    const about = { constants: round.constants, isList: false, parents: scope.parents };
+    const isValue = (at, n) => {
+      const above = scope.parents.get(at);
+      // A call gives the object as `this`. The type of a name that is not there is no error, unlike its value.
+      if (above.callee === at || above.tag === at) return false;
+      if (above.operator === 'typeof' && !isAlwaysThere(names.get(keyOf(at)))) return false;
+      return isRead(v.refs[n], at, above, about);
+    };
+    if (!places.every((at, n) => names.has(keyOf(at)) && isValue(at, n))) continue;
+    // The function gets the object in these ways too.
+    const isKnown = [...walk(fn)].some((x) => x.type === 'Identifier' && x.name === 'arguments');
+    if (isKnown || scope.variables.some((w) => w.at === fn && w.kind === 'name' && w.refs.length)) continue;
+    // What another step changed in this round is looked at again in the next one.
+    if ([given, fn.params[0], ...places].some((x) => change.has(x))) continue;
     for (const at of places) round.replace(at, 'parts', () => names.get(keyOf(at)));
     change.set(given, () => '');
     change.set(fn.params[0], () => '');
   }
 }
+const IN_PAGES = new Set(['window', 'self', 'document', 'navigator', 'location']);
+const isAlwaysThere = (name) => LANGUAGE.has(name) || IN_PAGES.has(name) || VALUE_NAMES.includes(name);
 function nameIn(p, scope) {
   const [s, ...more] = p.kind === 'get' && !p.computed ? p.value.body.body : [];
   const isName = s?.type === 'ReturnStatement' && !more.length && scope.of.get(s.argument) === null;

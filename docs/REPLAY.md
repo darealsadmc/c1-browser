@@ -200,5 +200,16 @@ at another place in each replay. Each of these is decided by real time, which no
 
 `same` in the report is the place of the first difference. It does not say how many turns came in order after that.
 
+That is enough for a page to leave the recorded way, and it does so in both directions (`test/replay-arrival.test.js`, issue 31):
+
+- **Too early.** Answers come at once and not after the time the server took. Three scripts that were answered in the order 2, 3, 1 run as
+  1, 2, 3. The same page keeps its order when each answer is handed over after its recorded wait, so nothing else is to blame.
+- **Too late.** All answers go through one debugging connection as base64. A small script that was asked for together with 20 answers of 1 MB
+  ran after 780 ms in the recording and after 1,350 to 1,440 ms in three replays, with 92 to 173 redraws before it and not none. With answers
+  of 1 KB it is never late. The redraws in between read the clock, so the first difference in the answers is a clock and not the script.
+
+Timers do wait for such a script, but no longer than the second of patience (`kPatience`), also while its answer is still on its way. And
+nothing waits before the page has asked for its first answer, because the order comes with that (issue 114).
+
 **No waiting.** With `--c1-replay-fast`, which `src/replay.js` gives, a timer that is next in the order and already set goes off at once. The
 clocks say what they said in the recording, so the page cannot tell.
