@@ -74,7 +74,13 @@ export class Rewrite {
     return this.set(node, () => (listed ? `;${make()}` : `{${make()}}`));
   }
   of(node) {
-    const made = this.#made.get(node)?.();
+    let made;
+    try {
+      made = this.#made.get(node)?.();
+    } catch (error) {
+      error.node ??= node; // The innermost one says best where it was
+      throw error;
+    }
     if (made === undefined || made === null) return this.inside(node);
     return this.isMarked && made ? madeFor(made, node.start) : made;
   }

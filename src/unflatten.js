@@ -25,7 +25,7 @@ const NOTHING = { type: 'EmptyStatement' };
 /** `why`, for tests: gets the reason for each loop that is left as it is. */
 export function unflatten(round, why = () => {}) {
   const { change, scope } = round;
-  for (const node of round.nodes) {
+  for (const node of round.each(round.nodes)) {
     if (!LOOP.test(node.type)) continue;
     const labels = [];
     let whole = node;
@@ -48,7 +48,8 @@ export function unflatten(round, why = () => {}) {
       round.state.left = (round.state.left ?? 0) + (machine.start.isPartial ? 0 : left);
       if (calledAs && usesCalls && !machine.start.isPartial) (round.state.calledHere ??= new Set()).add(calledAs);
     } catch (e) {
-      if (!(e instanceof Unclear || e instanceof Unknown)) throw e;
+      if (!(e instanceof Unclear || e instanceof Unknown))
+        round.state.failures.add('unflatten', e, node.start, 'this loop stayed as it was');
       why(node, e.message);
     }
   }

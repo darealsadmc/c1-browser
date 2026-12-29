@@ -7,7 +7,7 @@ const LOOP = /^(For|While|DoWhile)Statement$/;
 export function takeApart(round) {
   const { scope } = round;
   const wanted = new Set();
-  for (const node of round.nodes) {
+  for (const node of round.each(round.nodes)) {
     if (!LOOP.test(node.type)) continue;
     const first = node.body.type === 'BlockStatement' ? node.body.body[0] : node.body;
     const chooses = { SwitchStatement: 'discriminant', IfStatement: 'test' }[first?.type];
