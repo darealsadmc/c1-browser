@@ -77,7 +77,9 @@ class Compiler {
       case 'BlockStatement':
         return s.body.forEach((x) => this.#statement(x));
       case 'VariableDeclaration':
-        return s.declarations.forEach((d) => d.init && this.#expression(d.init, this.names.get(d.id.name) ?? this.#name(d.id.name))); // prettier-ignore
+        return s.declarations.forEach(({ id, init }) => {
+          if (init) this.#expression(init, this.names.get(id.name) ?? this.#name(id.name));
+        });
       case 'ExpressionStatement':
         return void this.#expression(s.expression);
       case 'ReturnStatement':
@@ -216,6 +218,7 @@ const HANDLERS = {
   CALL0: [3, 'r[$1] = r[$2][r[$3]]();'],
   CALL1: [4, 'r[$1] = r[$2][r[$3]](r[$4]);'],
   CALL2: [5, 'r[$1] = r[$2][r[$3]](r[$4], r[$5]);'],
+  CALL4: [7, 'r[$1] = r[$2][r[$3]](r[$4], r[$5], r[$6], r[$7]);'],
   JUMP: [1, null, 'p = $1;'],
   UNLESS: [2, null, 'if (r[$1]) { p = p + 3; } else { p = $2; }'],
   RET: [1, null, 'return r[$1];'],
@@ -233,6 +236,8 @@ export function compile(source, { seed = 1, merged = false, junk = false, inText
 
   const used = [...handlers.keys()].filter((name) => code.some((i) => i[0] === name));
   const numbers = shuffled(Array.from({ length: used.length * 2 }, (_, n) => n + 1), pick); // prettier-ignore
+  const missing = code.find((i) => i[0] && !handlers.has(i[0]));
+  if (missing) throw new Error(`No handler for ${missing[0]}`);
   const opcode = new Map(used.map((name, n) => [name, numbers[n]]));
   const at = new Map();
   let length = 0;

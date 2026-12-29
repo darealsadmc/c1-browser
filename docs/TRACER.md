@@ -231,6 +231,14 @@ name stands behind the line where the first constant is used. `strong`: everythi
 is not. `possible`: a sign that other code has too. A copy that somebody changed in one more place can still be called strong; only its
 results prove that it is the original.
 
+### What the VM is for
+
+`src/purpose.js` follows the objects of the browser through the steps, so `navigator.languages` is known by its name wherever the program
+keeps it. The summary lists what was read and called, and says what the program looks like: `protection` (many things that differ between
+browsers, and a hash, a cipher or something sent), `readings` (the same, but neither was seen), `game` (it draws and never reads the picture
+back), `calculation` (nothing of the browser), or `unclear`. It is a guess with reasons, no proof. Whether the caller of the VM sends its
+result is not looked at yet; that needs steps in a recording of the browser.
+
 ## The `vm` command
 
 `c1 vm <trace> [summary|opcodes|listing|code|tests]`, and the verb `vm` for agents, show all of the above (`src/vm-verbs.js`). A trace is a

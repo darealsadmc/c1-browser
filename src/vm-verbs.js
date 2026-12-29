@@ -5,6 +5,7 @@ import { isExplained } from './explain.js';
 import { UNKNOWN } from './formula.js';
 import { isVm } from './is-vm.js';
 import { byOpcode, opcodeTable } from './operands.js';
+import { purposeOf } from './purpose.js';
 import { isCode, Ref } from './shadow.js';
 import { fromPage } from './untrusted.js';
 import { vmOpener } from './vm-recording.js';
@@ -138,10 +139,16 @@ const verbs = {
       };
     };
     const { code, functions, missing, assumed, params, listing, isInterpreter, algorithms } = vm.code(run, other);
+    const { purpose, reasons, uses } = purposeOf(vm.lifted, algorithms);
     const { verdict, why } = isVm(vm.lifted, other && vm.like(other));
     return {
       is_it_a_vm: verdict,
       reasons: why,
+      looks_like: purpose,
+      because: reasons,
+      browser_uses: fromPage('script', {
+        values: uses.map((u) => `${u.api} ${u.calls ? `called ${u.calls}x` : `read ${u.reads}x`}`),
+      }),
       dispatcher: place(dispatch),
       other_dispatchers: dispatch.others.slice(0, 5).map(place),
       threads: vm.threads,

@@ -19,6 +19,7 @@ import { algorithmsIn } from './algorithms.js';
 import { Beginning, Guests } from './guests.js';
 import { addressLists, blockOf, functionsOf, instructionsOf } from './instructions.js';
 import { Ref } from './shadow.js';
+import { isStandard } from './standard.js';
 import { structure } from './structure.js';
 
 const str = JSON.stringify;
@@ -529,19 +530,13 @@ function joinedListing(listings) {
   return [...rows.values()].sort((a, b) => a.pc - b.pc || (a.id < b.id ? -1 : 1));
 }
 
-// What every page finds, and nothing a script made.
-const STANDARD = new Set([
-  ...Object.getOwnPropertyNames(globalThis).filter((name) => /^[A-Z]/.test(name)),
-  ...['window', 'self', 'document', 'navigator', 'location', 'screen', 'history', 'localStorage', 'sessionStorage'],
-  ...['performance', 'crypto', 'parseInt', 'parseFloat', 'isNaN', 'isFinite', 'encodeURIComponent', 'atob', 'btoa'],
-]);
 // The name of an object of the browser, such as Math, that every run found in this place.
 function globalOf(f, starts, globals) {
   const values = starts.map(({ run, initial }) => evaluate(f, initial.at({ program: run.memory })));
   const nameOf = (v) => (v instanceof Ref ? globals.get(v.id) : undefined);
   const known = new Set(values.filter((v) => v !== UNKNOWN).map(nameOf));
   const [name] = known;
-  return known.size === 1 && STANDARD.has(name) ? ['global', name] : undefined;
+  return known.size === 1 && isStandard(name) ? ['global', name] : undefined;
 }
 // A plain value that was the same when the program began in every recording is a constant that the interpreter keeps
 // in a list of its own. It could still be an input that nobody changed, so it is said to be assumed.

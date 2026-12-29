@@ -376,6 +376,7 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions 
     const calls = stretch.calls.map((node) => ({
       f: called(node, (a) => formula(a, next), false),
       v: node.v,
+      callee: node.callee?.v,
     }));
     const to = next ? formula(next.args[1], null) : null;
     if (ends?.returned) ends = { returns: formula(ends.returned, null) };
