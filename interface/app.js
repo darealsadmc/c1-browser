@@ -4,10 +4,11 @@ import { Lanes, Strip } from './charts.js';
 import { functionDetail, siteDetail, stackDetail } from './calls-detail.js';
 import { Code } from './code-panes.js';
 import { columnMenu, menuCloses } from './column-menu.js';
+import { isSampled } from './counts.js';
 import { Columns } from './columns.js';
 import { apiDetail, detail, scriptDetail } from './detail.js';
 import { execution } from './execution-view.js';
-import { filterOf, only as term } from './filter.js';
+import { filterOf, only as term, termsOf } from './filter.js';
 import { keptTable } from './kept.js';
 import { diffView, runDetail } from './diff-view.js';
 import { Layout } from './layout.js';
@@ -16,15 +17,17 @@ import { codeNavigator, codeTree } from './navigator.js';
 import { keptList } from './recordings.js';
 import { searchView } from './search-view.js';
 import { hangGraph } from './graph.js';
-import { bytes, clock, el, host, plural, since } from './format.js';
+import { bytes, clock, codeName, count, el, host, plural, say, since } from './format.js';
 import { ROW, tsv } from './grid.js';
 import { morphChildren } from './morph.js';
 import { PARTIES } from './parties.js';
 import { request } from './platform.js';
 import { markView, rail, VIEWS } from './rail.js';
+import { Palette } from './palette.js';
 import { parseRules } from './rules.js';
 import { apis, breakpoints, network, overview, scripts, trace } from './views.js';
 import { stretchBar, stretchDiff } from './stretches.js';
+import { Trail } from './trail.js';
 import { Visits } from './visits.js';
 
 const $ = id => document.getElementById(id);
@@ -58,14 +61,21 @@ const app = {
     draw();
   },
   // With `query`, only what fits it is shown. Such a filter was not typed, so it ends with the view it was made for.
-  open(tab, query) {
+  open(tab, query, isStep = true) {
+    if (isStep) leave();
     history.replaceState(null, '', `#${tab}`);
     $('view').scrollTop = 0;
     if (innerWidth < 900) choose(null);
     const next = query ?? (app.state.picked ? '' : app.state.query);
     $('find').value = next;
     app.set({ tab, query: next, picked: !!query, ...(query && { show: 'all' }) });
+    if (isStep) arrive();
   },
+  // For the code view, which is somewhere else once a script is loaded.
+  leave: () => leave(),
+  arrive: () => arrive(),
+  turn: way => turn(way),
+  canTurn: way => trail.canTurn(way),
   item: id => items[id - 1],
   // What code did, for one script or for all: the tree, the graph or the stacks.
   execute(script, how = 'tree') {
@@ -82,6 +92,7 @@ const app = {
   compare: view => aside('diff', box => stretchDiff(box, view, { app, close: () => choose(null) })),
   traced: null, // The last answer of the worker for that view
   ends: undefined, // API -> where its values were recognised, see src/probes.js; undefined until the worker answered
+  isSampled: false, // Whether the recording has CPU time
   counts: null, // API -> the engine's number of calls in what is shown, or null when the filter asks for more than the recorder counts
   rules: { watch: [], stop: [] },
   start: 0, // When the chosen page began; all times count from there.
@@ -200,6 +211,12 @@ const app = {
     code.follow(who);
     return [];
   },
+  // A request below its list or beside it.
+  arrange() {
+    layout.open('below', !layout.isOpen('below'));
+    arranged();
+    lose();
+  },
   setDock(isOpen) {
     layout.open('dock', isOpen);
     draw();
@@ -208,30 +225,56 @@ const app = {
   api: name => aside(`api ${name}`, box => apiDetail(box, name, { items: ofPage(), app, choose, close: () => choose(null) })),
 };
 const ofPage = () => items.filter(i => i && (app.state.page === 'all' || i.page === current()?.id));
-// The details that were open before, to go back and on.
-const trail = { back: [], ahead: [], now: null };
-function remember(open) {
-  if (trail.now) trail.back.push(trail.now);
-  if (trail.back.length > 200) trail.back.shift();
-  trail.ahead = [];
-  trail.now = open;
+// --- Back and forward: every view, detail and place in code is a step, with the filter and the time it had.
+const trail = new Trail();
+const OF_PLACE = ['tab', 'page', 'query', 'picked', 'party', 'show', 'part', 'kind', 'how', 'focus', 'span', 'range', 'head', 'code'];
+let shown = null; // The detail that is open: { name, open }
+let isTurning = false;
+const stateNow = () => ({ ...Object.fromEntries(OF_PLACE.map(k => [k, app.state[k]])), top: $('view').scrollTop, detail: shown, at: app.state.tab === 'Code' ? code.view.place : undefined });
+const leave = () => { if (!isTurning) trail.stay(stateNow()); };
+function arrive() {
+  if (isTurning) return;
+  const { tab, page, query } = app.state;
+  const now = stateNow();
+  const { id, at } = now.at ?? {};
+  const spotted = id !== undefined && code.view.doc.places.placeOf(at);
+  const said = shown?.name ?? (spotted ? `${codeName(app.sources?.find(s => s.id === id) ?? code.view.doc)[0]}:${spotted.line}:${spotted.column}` : tab);
+  trail.go({ ...now, key: JSON.stringify([tab, page, query, shown?.name, id, at]), said });
+  drawTurns();
 }
-function turnDetail(from, to) {
-  const open = trail[from].pop();
-  if (!open) return;
-  const { now } = trail;
-  const kept = { back: trail.back, ahead: trail.ahead };
-  trail.now = null;
-  open();
-  Object.assign(trail, kept, { now: open });
-  if (now) trail[to].push(now);
+function drawTurns() {
+  $('turn-back').disabled = !trail.canTurn(-1);
+  $('turn-on').disabled = !trail.canTurn(1);
+}
+function turn(way) {
+  if (!trail.canTurn(way)) return;
+  leave();
+  const { detail: open, top, at, key, said, ...state } = trail.turn(way);
+  isTurning = true;
+  Object.assign(app.state, state);
+  $('find').value = state.query;
+  $('party').value = state.party;
+  $('span').value = state.span;
+  history.replaceState(null, '', `#${state.tab}`);
+  if (open) open.open();
+  else choose(null);
+  draw();
+  $('view').scrollTop = top;
+  isLost = true;
+  findChosen();
+  if (at) code.show(at);
+  isTurning = false;
+  drawTurns();
 }
 function aside(name, fill) {
-  remember(() => aside(name, fill));
+  leave();
+  shown = { name, open: () => aside(name, fill) };
   app.state.chosen = name;
+  arranged();
   $('detail').hidden = false;
   fill($('detail'));
-  later(0);
+  lose();
+  arrive();
 }
 if (!VIEWS.includes(app.state.tab)) app.state.tab = 'Overview';
 
@@ -259,7 +302,10 @@ const found = new Latest(ask, ms => later(ms), 5000);
 const ended = new Latest(ask, ms => later(ms), 5000);
 const stacked = new Latest(ask, ms => later(ms), 2500);
 const code = new Code({ app, ask, dock: $('dock') });
-const docked = () => layout.isOpen('dock') && innerWidth >= 900 && app.state.tab !== 'Code';
+// A request can take the place below the table, where the pane for code is otherwise.
+const isBelow = () => document.body.classList.contains('below') && !$('detail').hidden;
+const arranged = () => document.body.classList.toggle('below', innerWidth >= 900 && layout.isOpen('below') && items[app.state.chosen - 1]?.kind === 'send');
+const docked = () => layout.isOpen('dock') && innerWidth >= 900 && app.state.tab !== 'Code' && !isBelow();
 // The script that did most of what is recorded, until somebody chooses one.
 function busiest() {
   const n = new Map();
@@ -284,6 +330,7 @@ function hear({ data }) {
     return;
   }
   for (const i of data.items ?? []) items[i.id - 1] = i;
+  app.isSampled ||= isSampled(data.items ?? []);
   if (data.totals) totals = totals.concat(data.totals);
   if (data.pages) pages = data.pages;
   if (data.state) {
@@ -305,6 +352,7 @@ function read(files, recording) {
   items.length = 0;
   totals = [];
   app.traced = null;
+  app.isSampled = false;
   pages = [];
   status = front = null;
   ready = false;
@@ -322,7 +370,6 @@ function read(files, recording) {
   runList = null;
   for (const [name, sites] of kept.sites) if (!sites) kept.sites.delete(name); // The worker that was asked is gone
   kept.at = 0;
-  Object.assign(trail, { back: [], ahead: [], now: null });
   opened = files ? [...files].map(f => f.name) : recording && [recording.name];
   worker = new Worker(policy ? policy.createScriptURL('') : 'worker.js', { type: 'module' });
   worker.onmessage = hear;
@@ -333,12 +380,23 @@ function read(files, recording) {
   $('party').value = '';
   $('span').value = '0';
   $('find').value = '';
+  trail.clear();
+  arrive();
 }
 
 const current = () => pages.find(p => p.id === app.state.page) ?? pages.find(p => p.id === front) ?? pages.findLast(p => /^https?:/.test(p.url)) ?? pages.at(-1);
 
 // What was typed and what was picked beside it are one filter.
 const wanted = () => [app.state.query, app.state.party && term('party', app.state.party)].filter(Boolean).join(' ');
+const timeSaid = () => {
+  const { span, range, head } = app.state;
+  if (head !== null) return `the time up to t ${since(head, app.start)}`;
+  if (span === 'drag') return `t ${range.map(at => since(at, app.start)).join(' to ')}`;
+  return Number(span) ? `the last ${Number(span) / 1000} s` : '';
+};
+// Which filter an empty table was left empty by. These views have none.
+const UNFILTERED = ['Recordings', 'Agents', 'Breakpoints', 'Diff'];
+app.narrowed = () => (UNFILTERED.includes(app.state.tab) ? '' : [wanted() && `filter ${wanted()}`, timeSaid()].filter(Boolean).join(', '));
 // The recorder's own counter knows the API, thread and world of a call, but not who made it.
 const COUNTED = /^\s*(-?(api|cat|pid|worker|world):("[^"]*"|\S+)\s*)*$/;
 function countCalls(query, fits, mine, [from, to]) {
@@ -373,7 +431,9 @@ function chosenItems() {
   const whole = span === 0 || span === '0';
   app.counts = countCalls(query, fits, i => here(i) && (!i.world || worlds), [whole ? 0 : from, whole && until === to ? Infinity : until]);
   drawStrip(fitting, start, end, span === 0 || span === '0' ? null : [from, to]);
-  return { list, fitting, from, to: Math.max(to, from + 1), start };
+  // Why there is nothing: what each part of the filter leaves when it stands alone.
+  const alone = () => termsOf(query).map(t => [t.text, t.problem ?? count(mine.filter(i => (!i.world || worlds) && t.fits(i, start) !== t.isNot).length)]);
+  return { list, fitting, from, to: Math.max(to, from + 1), start, alone };
 }
 
 function drawStrip(all, start, end, range) {
@@ -530,6 +590,7 @@ function draw() {
   markView($('tabs'), app.state.tab);
   $('tabs').classList.toggle('folded', layout.isOpen('folded'));
   drawView();
+  findChosen();
   cost = performance.now() - began;
 }
 
@@ -648,7 +709,16 @@ function drawNavigator() {
   fillGrids($('nav'));
 }
 
+// A part of the filter that cannot be understood is marked and not used.
+const ABOUT_FILTER = $('find').title;
+function markFilter() {
+  const problems = termsOf(app.state.query).filter(t => t.problem).map(t => `${t.text} is not used: ${t.problem}`);
+  $('find').setAttribute('aria-invalid', String(problems.length > 0));
+  $('find').title = problems.join('\n') || ABOUT_FILTER;
+}
+
 function drawView() {
+  markFilter();
   const view = $('view');
   app.room = view.clientWidth;
   app.grids.clear();
@@ -656,7 +726,7 @@ function drawView() {
   $('dock').hidden = !docked();
   $('docked').setAttribute('aria-pressed', String(layout.isOpen('dock')));
   drawNavigator();
-  const { tab, span, page } = app.state;
+  const { tab, page } = app.state;
   if (tab === 'Recordings') {
     findKept();
     const choose = el('button', { class: 'plain', type: 'button', onclick: chooseFiles }, 'Choose files');
@@ -692,7 +762,7 @@ function drawView() {
     show(message('Loading recording', whole ? `${bytes(read)} / ${bytes(whole)}` : '', el('div', { class: 'progress' }, el('i', { width: `${whole ? read / whole * 100 : 0}%` }))));
     return;
   }
-  const { list, from, to, start } = chosenItems();
+  const { list, fitting, from, to, start, alone } = chosenItems();
   if (tab === 'Code') {
     findScripts(page === 'all' ? null : current()?.id, items.length, true);
     app.state.code ??= busiest();
@@ -701,7 +771,11 @@ function drawView() {
     return;
   }
   if (!list.length) {
-    show(message('No events', opened || pages.length ? (wanted() || span !== '0' && span ? 'Nothing matches the filter or time range.' : 'This page has none yet.') : 'Open a site to record it.'));
+    const isRecorded = opened || pages.length;
+    const why = fitting.length ? `${count(fitting.length)} fit the filter, none in ${timeSaid()}` : wanted() ? 'Events that fit each part of the filter alone' : 'This page has none yet.';
+    const parts = fitting.length ? [] : alone();
+    const rows = el('dl', {}, ...parts.flatMap(([text, n]) => [el('dt', {}, text), el('dd', {}, n)]));
+    show(message('No events', isRecorded ? why : 'Open a site to record it.', parts.length > 0 && rows));
     return;
   }
   const only = page === 'all' ? null : current()?.id;
@@ -722,19 +796,22 @@ function drawView() {
   if (tab === 'Overview') {
     const box = view.querySelector('.lanes');
     if (lanes.node.parentNode !== box) box.append(lanes.node);
-    lanes.set({ items: list, from, to, start, head: app.state.head });
+    lanes.set({ items: list, from, to, start, head: app.state.head, isSampled: app.isSampled });
     look(only, items.length);
   }
 }
 
 function choose(id) {
   const box = $('detail');
-  remember(id ? () => choose(id) : null);
+  leave();
+  shown = id ? { name: say(items[id - 1]), open: () => choose(id) } : null;
   app.state.chosen = id;
   box.hidden = !id;
-  if (id) later(0);
+  arranged();
+  if (id) lose();
   if (id && docked() && !items[id - 1]?.who) code.follow();
   if (id) detail(box, items[id - 1], { app, ask, choose, item: id => items[id - 1], close: () => choose(null) });
+  arrive();
 }
 
 // What a row leads to: an event, a script, an API, or a view with a filter.
@@ -757,6 +834,21 @@ function reveal(name, row) {
   const top = view.querySelector(`[data-grid="${name}"]`).getBoundingClientRect().top - view.getBoundingClientRect().top + row * ROW;
   if (top < 60) view.scrollTop += top - 60;
   else if (top > view.clientHeight - 2 * ROW) view.scrollTop += top - view.clientHeight / 2;
+}
+// The chosen row is in sight after it was chosen and after the room for the table changed, but not again while somebody
+// scrolls.
+let isLost = false;
+const lose = () => {
+  isLost = true;
+  later(0);
+};
+function findChosen() {
+  if (!isLost) return;
+  isLost = false;
+  for (const [name, { rows, attributes }] of app.grids) {
+    const at = rows.findIndex(r => attributes?.(r)?.chosen);
+    if (at >= 0 && $('view').querySelector(`[data-grid="${name}"]`)) return reveal(name, at);
+  }
 }
 // Up and down go through the table the chosen row is in.
 function step(by) {
@@ -798,7 +890,10 @@ $('site').onchange = e => app.set({ page: e.target.value || null });
 $('span').onchange = e => app.set({ span: e.target.value, head: null });
 $('party').append(el('option', { value: '' }, 'All parties'), ...Object.entries(PARTIES).map(([k, name]) => el('option', { value: k }, name)));
 $('party').onchange = e => app.set({ party: e.target.value });
-$('find').oninput = e => app.set({ query: e.target.value, picked: false });
+$('find').oninput = e => {
+  isLost = !!app.state.chosen;
+  app.set({ query: e.target.value, picked: false });
+};
 $('pause').onclick = () => {
   app.state.paused = !app.state.paused;
   $('pause').setAttribute('aria-pressed', String(app.state.paused));
@@ -806,6 +901,41 @@ $('pause').onclick = () => {
   $('pause').setAttribute('aria-label', app.state.paused ? 'Resume' : 'Pause');
   if (!app.state.paused) draw();
 };
+// --- The box that goes everywhere
+const press = id => () => $(id).click();
+const ACTIONS = [
+  ['Pause or resume the view', '', press('pause')],
+  ['Code pane', 'c', press('docked')],
+  ['Navigator', 'b', () => showNavigator(!layout.isOpen('nav'))],
+  ['List of views: icons or names', 'm', () => fold()],
+  ['Request below or beside the list', '', () => app.arrange()],
+  ['Filter', '/', () => $('find').focus()],
+  ['Clear filter and time', '', () => { $('find').value = ''; $('party').value = ''; $('span').value = '0'; app.set({ query: '', party: '', span: 0, range: null, head: null }); }],
+  ['Search the recording', 'Ctrl+Shift+F', () => searchMarked()],
+  ['Open recording files', '', () => chooseFiles()],
+  ['Open in a tab', '', press('full')],
+].map(([name, about, run]) => ({ name, about, run }));
+const FROM_RECORDING = {
+  request: row => choose(row.id),
+  cookie: row => choose(row.id),
+  API: row => app.api(row.name),
+  script: row => app.script(row.id),
+  function: row => app.code({ script: row.id, offset: row.offset }),
+};
+const palette = new Palette({
+  find: text => ask({ ask: 'names', text, page: app.state.page === 'all' ? undefined : current()?.id }),
+  open: (kind, row) => FROM_RECORDING[kind](row),
+  own: () => [
+    { kind: 'Last places', isFirst: true, rows: trail.last().map(({ place, way }) => ({ name: place.said, about: [place.said === place.tab ? '' : place.tab, place.query].filter(Boolean).join('  '), run: () => turn(way) })) },
+    { kind: 'Views', isFirst: true, rows: VIEWS.map(tab => ({ name: tab, about: '', run: () => app.open(tab) })) },
+    { kind: 'Actions', isFirst: true, rows: ACTIONS },
+    { kind: 'Sites', rows: [...pages].reverse().map(p => ({ name: host(p.url), about: p.url, run: () => app.set({ page: p.id }) })) },
+  ],
+});
+document.body.append(palette.node);
+$('anywhere').onclick = () => palette.show();
+$('turn-back').onclick = () => turn(-1);
+$('turn-on').onclick = () => turn(1);
 $('docked').onclick = () => app.setDock(!layout.isOpen('dock'));
 const showNavigator = isOpen => {
   layout.open('nav', isOpen);
@@ -835,7 +965,7 @@ ondrop = e => {
 $('full').onclick = () => window.open(location.href);
 $('full').hidden = innerWidth >= 900;
 menuCloses();
-const CODE_KEYS = { '[': v => v.back(), ']': v => v.forward(), n: v => v.stepMark(1), p: v => v.stepMark(-1) };
+const CODE_KEYS = { n: v => v.stepMark(1), p: v => v.stepMark(-1) };
 onkeydown = e => {
   if (e.key === 'Escape') {
     if (document.activeElement === $('find')) $('find').blur();
@@ -843,6 +973,12 @@ onkeydown = e => {
     else choose(null);
     return;
   }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    palette.show();
+    return;
+  }
+  if (palette.node.open) return;
   if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'f') {
     e.preventDefault();
     searchMarked();
@@ -867,8 +1003,8 @@ onkeydown = e => {
     $('nav').querySelector('input')?.focus();
   }
   else if (app.state.tab === 'Code' && CODE_KEYS[e.key]) CODE_KEYS[e.key](code.view);
-  else if (e.key === '[') turnDetail('back', 'ahead');
-  else if (e.key === ']') turnDetail('ahead', 'back');
+  else if (e.key === '[') turn(-1);
+  else if (e.key === ']') turn(1);
   else if (e.key === 'm') fold();
   else if (VIEWS[e.key - 1]) app.open(VIEWS[e.key - 1]);
   else return;
@@ -877,9 +1013,19 @@ onkeydown = e => {
 layout.apply();
 layout.edge($('split'), 'aside');
 layout.edge($('dock-edge'), 'dock');
+layout.edge($('below-edge'), 'below');
 layout.edge($('nav-edge'), 'nav');
-addEventListener('resize', () => layout.apply());
-new ResizeObserver(() => { if ($('view').clientWidth !== app.room) later(0); }).observe($('view'));
+addEventListener('resize', () => {
+  layout.apply();
+  arranged();
+});
+let high = 0; // Of the view, when it was last looked at
+new ResizeObserver(() => {
+  const { clientWidth, clientHeight } = $('view');
+  if (clientHeight < high && app.state.chosen) lose();
+  else if (clientWidth !== app.room) later(0);
+  high = clientHeight;
+}).observe($('view'));
 matchMedia('(prefers-color-scheme: dark)').onchange = draw;
 window.c1 = { choose, clock, read }; // For tests
 // Opened on the page for files, it still reads the session, in case somebody goes back.

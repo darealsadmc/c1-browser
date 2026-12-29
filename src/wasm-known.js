@@ -1,6 +1,6 @@
 // What can be known about a WebAssembly module without running it: the texts in its memory, hashes and ciphers by their
 // constants and tables, and the libraries it was made of.
-import { TABLES, valuesOf } from './algorithm-list.js';
+import { FAMILIES, KNOWN, TABLES, valuesOf } from './algorithm-list.js';
 import { algorithmsIn } from './algorithms.js';
 import { readBody } from './wasm-body.js';
 import { liftFunction, Unreadable } from './wasm-tree.js';
@@ -233,10 +233,15 @@ export function knownIn(m, memory = new Memory(m)) {
     unread,
   };
 }
-// Most functions have no constant that says anything. Weak signs such as `* 31` are left out for a module: every
-// program that was compiled has them.
-const RARE = 0xffff;
+// Only functions with a constant that some algorithm has are looked at. Algorithms that are nothing but small numbers,
+// such as `* 31`, are left out for a module: every program that was compiled has them.
+const SMALL = 0xffff;
+const TELLING = new Set();
+const collect = (x) => {
+  if (typeof x === 'number' && Math.abs(x) >= SMALL) TELLING.add(x | 0).add(-x | 0);
+  else if (x && typeof x === 'object') Object.values(x).forEach(collect);
+};
+collect([KNOWN, FAMILIES.map(({ start, members }) => [start, members])]);
 const mayHold = (code) =>
-  code.some(
-    (i) => /^i(32|64)\.const$/.test(i.op) && (i.value > RARE || i.value < -RARE) && Number(i.value) % 1000 !== 0,
-  );
+  code.some((i) => (i.op === 'i32.const' && TELLING.has(i.value)) || (i.op === 'i64.const' && hasTelling(i.value)));
+const hasTelling = (v) => TELLING.has(Number(BigInt.asIntN(32, v))) || TELLING.has(Number(BigInt.asIntN(32, v >> 32n)));

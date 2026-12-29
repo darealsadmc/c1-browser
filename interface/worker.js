@@ -2,8 +2,10 @@
 import { askedBy } from './asked-by.js';
 import { callGraph, executionTree, functionKey, isStep, stackGroups } from './execution.js';
 import { layoutOf } from './code-layout.js';
+import { bodyOf } from './body-forms.js';
 import { marksOf, sameText } from './code-marks.js';
 import { fromFiles } from './files.js';
+import { Finder } from './finder.js';
 import { filterOf } from './filter.js';
 import { partyOf } from './parties.js';
 import { firstSites, fromKept } from './recordings.js';
@@ -13,6 +15,7 @@ import { Reader } from './reader.js';
 import { waysOut } from './probes.js';
 import { Runs } from './runs.js';
 import { search, turns } from './search.js';
+import { uploadOf as openedUpload } from './sent.js';
 import { difference, jsonLines, slice } from './slice.js';
 import { differences, Variants } from './variants.js';
 
@@ -81,6 +84,8 @@ function chosen({ page, query = '', from = -Infinity, until = Infinity }) {
 }
 const variants = new Variants();
 let searches = 0;
+let looks = 0;
+let finder; // { session, all }
 const GRAPH = 160; // Functions that still make a picture
 const sha256 = async bytes => hex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
 // What was sent, as a digest, so that two requests with the same content are seen at once.
@@ -143,6 +148,12 @@ const answers = {
     const pause = turns(done => postMessage({ searched: done }), () => mine === searches);
     return search(session, { text, exact, page, items: chosen({ page, query, ...o }), scripts }, pause);
   },
+  // The names the box that goes everywhere looks through.
+  names({ text, page }) {
+    const mine = ++looks;
+    if (finder?.session !== session) finder = { session, all: new Finder(session) };
+    return finder.all.find(text, { page, pause: turns(() => {}, () => mine === looks) });
+  },
   runs: () => runs.list(),
   loadRuns: ({ files, recording }) => runs.load({ files, recording }, done => postMessage({ searched: done })),
   compareRuns: ({ a, b, isOther }) => runs.compare({ a, b, isOther }),
@@ -154,7 +165,7 @@ const answers = {
   },
   // Everything the engine compiled for a page, without the texts. Brave's own scripts are not the site's.
   // `families` also says which of them are the same code compiled again.
-  scripts: ({ page, families }) => session.scripts.filter(s => !s.world && !s.veiled && (!page || s.page === page)).map(s => ({ id: s.id, url: s.url, kind: s.failed ? 'failed' : s.kind, size: s.source?.length, at: s.at, maker: s.maker, party: partyOf(s.url, session.pages.get(page)?.url), ...(families && variants.of(s)) })),
+  scripts: ({ page, families }) => session.scripts.filter(s => !s.world && !s.veiled && (!page || s.page === page)).map(s => ({ id: s.id, url: s.url, kind: s.failed ? 'failed' : s.kind, size: s.source?.length, at: s.at, maker: s.maker, line: s.line, column: s.column, inline: s.inline, party: partyOf(s.url, session.pages.get(page)?.url), ...(families && variants.of(s)) })),
   // What changes between scripts of one family, each with another text.
   differences({ ids }) {
     const texts = ids.map(id => session.scripts[id].source);
@@ -189,6 +200,18 @@ const answers = {
     return { ends: Object.fromEntries(all) };
   },
   visit: ({ page }) => session.visit(page),
+  // One half of a request in a form to read it in. The readings in it take longer, so they are asked for on their own.
+  async bodyOf({ id, half, as, wide, isMarked }) {
+    const item = session.items[id - 1];
+    const kept = session.bodies.get(id);
+    if (!kept) return { error: 'Body no longer in memory' };
+    const isSent = half === 'upload';
+    const bytes = isSent ? await openedUpload(session, item) : kept.packed ? await unpackLater(kept.packed, kept.body) : kept.body;
+    if (!bytes?.length) return { error: 'none' };
+    const type = isSent ? '' : item.headers?.find(([k]) => k.toLowerCase() === 'content-type')?.[1];
+    const holds = isSent && isMarked ? await session.readingsIn(id) : [];
+    return bodyOf(bytes, { as, wide, type, holds });
+  },
   async body({ id }) {
     const { sentHeaders, headers } = session.items[id - 1];
     const kept = session.bodies.get(id);

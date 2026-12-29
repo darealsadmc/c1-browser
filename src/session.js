@@ -441,6 +441,7 @@ export class Session {
 
   // Where a value went, or what a request holds; see flows.js.
   flows(id) { return this.#flows.of(id); }
+  readingsIn(id) { return this.#flows.readingsIn(id); }
   ends(page) { return this.#flows.ends(page); }
   left(page, lonely) { return this.#flows.left(page, lonely); }
   // What this visit to a page did, to compare it with another one.

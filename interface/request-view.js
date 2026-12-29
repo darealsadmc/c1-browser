@@ -1,0 +1,185 @@
+// A request as three groups: what was sent, what came back, and what only C1 knows about it. The first two stand side
+// by side; the third opens beside them.
+import { BodyView, note } from './body-view.js';
+import { asCurl, asFetch } from './copy.js';
+import { bytes, el, failure } from './format.js';
+import { cookiesSent, cookiesSet, timeOf } from './request-parts.js';
+import { tabs } from './tabs.js';
+
+let third = null; // The part of the third group that is open; it stays for the next request
+
+const none = () => el('p', { class: 'soft' }, 'none');
+const button = (text, onclick, more = {}) => el('button', { class: 'plain', type: 'button', onclick, ...more }, text);
+const pairsOf = (list, open) =>
+  el('dl', {}, ...list.flatMap(([k, v, events]) => [el('dt', {}, k), el('dd', {}, v, note({ events }, open))]));
+const orNone = (list) => (list.length ? pairsOf(list) : none());
+const isBad = (item) => !!item.error || item.status >= 400;
+
+function address(url) {
+  const u = URL.parse(url);
+  if (!u?.host) return [url];
+  const soft = (text) => el('span', { class: 'soft' }, text);
+  return [soft(`${u.protocol}//`), el('strong', {}, u.host), u.pathname, soft(u.search)];
+}
+
+// facts, own: { title: nodes }: what the third group holds besides the times. Gives { nodes, counted(title, n),
+// inQuery(readings) }.
+export function requestView(item, { app, ask, choose, close, facts, own }) {
+  const isPeer = !/^https?:/.test(item.url);
+  const query = [...(URL.parse(item.url)?.searchParams ?? [])];
+  const queryBox = el('div', {}, orNone(query));
+  const body = (half) => {
+    const read = (as, wide, isMarked) => ask({ ask: 'bodyOf', id: item.id, half, as, wide, isMarked });
+    return new BodyView({ app, ask: read, half, open: choose }).node;
+  };
+  const [sent, got] = ['Headers', 'Cookies', 'Body', 'Raw'].reduce(
+    ([a, b], title) => [
+      { ...a, [title]: el('div') },
+      { ...b, [title]: el('div') },
+    ],
+    [{}, {}],
+  );
+  const frames = item.messages !== undefined && el('div');
+  const request = tabs(
+    'request',
+    { Body: [sent.Body], Headers: [sent.Headers], Query: [queryBox], Cookies: [sent.Cookies], Raw: [sent.Raw] },
+    'Request',
+  );
+  const response = tabs(
+    'response',
+    {
+      Body: [got.Body],
+      Headers: [got.Headers],
+      Cookies: [got.Cookies],
+      ...(frames && { Frames: [frames] }),
+      Raw: [got.Raw],
+    },
+    'Response',
+  );
+  request.count('Query', query.length);
+  // The readings that went into the address stand behind their field.
+  const inQuery = (holds) => {
+    const events = (name) =>
+      holds.filter(
+        (h) =>
+          h.field === `address ${name}` ||
+          h.field.startsWith(`address ${name}.`) ||
+          h.field.startsWith(`address ${name} (`),
+      );
+    if (query.length)
+      queryBox.replaceChildren(
+        pairsOf(
+          query.map(([k, v]) => [k, v, events(k)]),
+          choose,
+        ),
+      );
+  };
+
+  const halves = el('div', { class: 'halves' }, request.node, response.node);
+  const box = el('section', { class: 'third' });
+  const parts = { ...own, Time: timeOf(item, app.start), General: facts };
+  const buttons = Object.keys(parts).map((title) => button(title, () => openThird(third === title ? null : title)));
+  function openThird(title) {
+    third = title;
+    buttons.forEach((b, n) => b.setAttribute('aria-pressed', String(Object.keys(parts)[n] === title)));
+    box.replaceChildren(...(title ? [el('h3', {}, title), ...parts[title]] : []));
+    if (title) halves.append(box);
+    else box.remove();
+  }
+  openThird(third in parts ? third : null);
+
+  const copies = el(
+    'span',
+    { class: 'copies' },
+    button('Copy URL', (e) => app.copy(item.url, e.target)),
+  );
+  const side = button('', () => app.arrange(), { class: 'icon arrange', title: 'Request below the list or beside it', 'aria-label': 'Change arrangement' }); // prettier-ignore
+  const head = el(
+    'header',
+    { class: 'request-head' },
+    button('Back', close, { class: 'plain back' }),
+    el(
+      'span',
+      { class: 'line-one' },
+      el('strong', {}, item.method),
+      el('span', { class: isBad(item) ? 'bad' : undefined }, String(failure(item) ?? item.status ?? 'pending')),
+      el('span', { class: 'address', title: item.url }, ...address(item.url)),
+    ),
+    el('span', { class: 'own', role: 'group', 'aria-label': 'What C1 knows' }, ...buttons),
+    copies,
+    side,
+    button('×', close, { class: 'plain close', title: 'Close (Esc)' }),
+  );
+
+  ask({ ask: 'body', id: item.id }).then((b) => {
+    const [asked = [], answered = []] = [b.sentHeaders, b.headers];
+    const [out, set] = [cookiesSent(asked), cookiesSet(answered)];
+    const put = (part, group, title, n, ...nodes) => {
+      part[title].replaceChildren(...nodes);
+      group.count(title, n);
+    };
+    put(sent, request, 'Headers', asked.length, orNone(asked));
+    put(got, response, 'Headers', answered.length, orNone(answered));
+    put(sent, request, 'Cookies', out.length, orNone(out));
+    put(
+      got,
+      response,
+      'Cookies',
+      set.length,
+      orNone(set.map((c) => [c.name, [c.value, c.more].filter(Boolean).join('; ')])),
+    );
+    put(sent, request, 'Body', b.upload ? 1 : 0, b.upload ? body('upload') : none());
+    const unopened = b.body?.packed && el('p', { class: 'soft' }, `content-encoding ${b.body.packed}: no decoder here`);
+    put(got, response, 'Body', b.body ? 1 : 0, unopened || (b.body ? body('body') : none()));
+    put(
+      sent,
+      request,
+      'Raw',
+      1,
+      rawOf([`${item.method} ${item.url}`, ...asked.map(([k, v]) => `${k}: ${v}`)], b.upload),
+    );
+    put(
+      got,
+      response,
+      'Raw',
+      answered.length ? 1 : 0,
+      rawOf([String(item.status ?? failure(item) ?? ''), ...answered.map(([k, v]) => `${k}: ${v}`)], b.body),
+    );
+    if (frames) {
+      const list = b.messages ?? [];
+      frames.replaceChildren(...(list.length ? list.map(frameOf) : [none()]));
+      response.count('Frames', list.length);
+    }
+    if (!isPeer)
+      copies.append(
+        button('cURL', (e) => app.copy(asCurl(item, b), e.target), { title: 'Copy as cURL' }),
+        button('fetch', (e) => app.copy(asFetch(item, b), e.target), { title: 'Copy as fetch' }),
+      );
+    copies.append(
+      button('JSON', (e) => app.copy(JSON.stringify(item, null, 2), e.target), { title: 'Copy the event as JSON' }),
+    );
+  });
+  const counted = (title, n) => {
+    const b = buttons[Object.keys(parts).indexOf(title)];
+    b.classList.toggle('soft-tab', !n);
+    b.replaceChildren(title, ...(n ? [el('span', { class: 'soft' }, ` ${n}`)] : []));
+  };
+  return { nodes: [head, halves], counted, inQuery };
+}
+
+// Line by line as it was recorded. HTTP/2 has no such text, so the first line names no version.
+function rawOf(lines, part) {
+  const text = part?.text ?? (part?.hex && `(${bytes(part.size)} that are not text)`);
+  return el(
+    'pre',
+    {},
+    [...lines, ...(text ? ['', text] : [])].join('\n'),
+    part?.cut && el('span', { class: 'soft' }, `\n… of ${bytes(part.size)}`),
+  );
+}
+function frameOf(m) {
+  const kind = m.what && !['text', 'binary'].includes(m.what) ? ` ${m.what}` : '';
+  const stream = m.stream === undefined ? '' : ` on stream ${m.stream}`;
+  const head = el('span', { class: 'soft' }, `${m.sent ? 'sent' : 'received'}${kind}${stream}, ${bytes(m.size)}`);
+  return el('div', {}, head, el('pre', {}, m.text ?? m.hex));
+}

@@ -89,17 +89,21 @@ function notesOf({ sites, calls, functions }, { resultOf }) {
           .filter(Boolean)
           .join('\n'),
       })),
-    ...sites.flatMap((s) =>
-      s.events.map((e) => {
-        const result = resultOf(e.id);
-        return {
-          data: { 'data-id': e.id },
-          kind: e.kind,
-          text: `${e.target}${result ? ` ${cut(result)}` : ''}${times(e.calls)}`,
-          title: `${e.op} ${e.target}\n${result.slice(0, 1000)}\n${count(e.n)} events, at least ${count(e.calls)} calls`,
-        };
-      }),
-    ),
+    // A value of a body has one note for all its readings.
+    ...sites.filter((s) => s.note).map((s) => ({ data: { 'data-at': s.at }, kind: s.events[0].kind, ...s.note })),
+    ...sites
+      .filter((s) => !s.note)
+      .flatMap((s) =>
+        s.events.map((e) => {
+          const result = resultOf(e.id);
+          return {
+            data: { 'data-id': e.id },
+            kind: e.kind,
+            text: `${e.target}${result ? ` ${cut(result)}` : ''}${times(e.calls)}`,
+            title: `${e.op} ${e.target}\n${result.slice(0, 1000)}\n${count(e.n)} events, at least ${count(e.calls)} calls`,
+          };
+        }),
+      ),
     ...calls.flatMap((s) =>
       s.to.map((c) => ({
         data: { 'data-call': c.key, 'data-at': s.at },
@@ -134,7 +138,8 @@ function notesOf({ sites, calls, functions }, { resultOf }) {
 // The word at a place, to mark it.
 export const wordAt = (text, at) => /^(?:[\w$]+|[^\s\w])/.exec(text.slice(at, at + 200))?.[0].length ?? 1;
 
-// doc: { text, layout, places }, line: its number, state: { asIs, closed, chosen, here: [at, end], hits }, marks: of code-marks.js
+// doc: { text, layout, places }, line: its number, state: { asIs, closed, chosen, here: [at, end], hits }, marks: of
+// code-marks.js, in which a site can have a `note` { text, title } for all of it.
 export function lineOf(doc, line, state, marks, about) {
   const lines = state.asIs ? doc.layout.raw : doc.layout.pretty;
   const [from, to] = [lines.at[line], lines.at[line + 1] ?? doc.text.length + 1];
@@ -152,11 +157,11 @@ export function lineOf(doc, line, state, marks, about) {
     })),
     ...here.sites.map((s) => ({
       at: s.at,
-      end: s.at + wordAt(doc.text, s.at),
+      end: s.end ?? s.at + wordAt(doc.text, s.at),
       as: 'site',
       data: {
         'data-kind': s.events[0].kind,
-        ...(s.events.length === 1 ? { 'data-id': s.events[0].id } : { 'data-at': s.at }),
+        ...(s.events.length === 1 && !s.note ? { 'data-id': s.events[0].id } : { 'data-at': s.at }),
       },
     })),
     ...(state.here ? [{ at: state.here[0], end: state.here[1], as: 'here' }] : []),
@@ -166,7 +171,9 @@ export function lineOf(doc, line, state, marks, about) {
       as: h.at === state.hit ? 'hit now' : 'hit',
     })),
   ];
-  const place = doc.places.placeOf(from);
+  // A body has numbers for its lines, a script the place in its file.
+  const place = lines.number ? { said: lines.number[line] || '' } : doc.places.placeOf(from);
+  const said = place.said ?? `${place.line}:${place.column}`;
   const closed = state.closed.has(line);
   const kind = here.sites[0]?.events[0].kind ?? (here.calls.length ? 'call' : undefined);
   const inset = lines.indent[line] === CONTINUED ? 0 : lines.indent[line] * INDENT;
@@ -194,7 +201,7 @@ export function lineOf(doc, line, state, marks, about) {
       'span',
       { class: 'gutter' },
       el('span', { class: 'dot', 'data-kind': kind, title: kind && 'Recorded' }),
-      el('span', { class: 'place', title: `offset ${from}` }, `${place.line}:${place.column}`),
+      el('span', { class: 'place', title: `offset ${from}` }, said),
       lines.fold[line]
         ? el('button', {
             type: 'button',
