@@ -15,6 +15,7 @@ export class CodeView {
   #marks = NOTHING;
   #rows = []; // The lines that no fold hides
   #state = this.#fresh();
+  #widest = 0; // Pixels of the longest line that was drawn
   #on;
 
   // on: { menu(offset, event) for a press with the right button,
@@ -163,6 +164,8 @@ export class CodeView {
     }
     this.#rows = rows;
     this.rows.style.height = `${rows.length * ROW}px`;
+    this.rows.style.minWidth = '';
+    this.#widest = 0;
     this.scroller.style.setProperty('--lines', rows.length);
     this.#fill();
   }
@@ -185,6 +188,14 @@ export class CodeView {
       textsOf: (n) => [textOfLine(this.#doc.text, this.#doc.layout, rows[n], this.#state)],
       partsOf: (node) => [node.querySelector('.text')],
     });
+    this.#widen();
+  }
+  // Every line is as wide as the widest seen so far. The number of a line only stays at the edge as far as the line goes.
+  #widen() {
+    const widest = Math.max(this.#widest, ...[...this.rows.children].map((row) => row.offsetWidth));
+    if (widest === this.#widest) return;
+    this.#widest = widest;
+    this.rows.style.minWidth = `max(100%, ${widest}px)`;
   }
   // The row a line is in; one inside a fold is where the fold is.
   #rowOf(line) {
