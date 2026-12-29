@@ -1,76 +1,19 @@
 // "Strong" stands on a recorded calculation. So every number of every known algorithm is changed here, one after the
-// other: a program that gives something else may never be called the original.
+// other: a program that gives something else may never be called the original. test/changed-operators.test.js does the
+// same with the operators and variables.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { compile } from '../bench/compile.js';
-import { md4, ripemd128, ripemd160, sha256 } from '../bench/hashes.js';
-import { programs } from '../bench/programs.js';
-import { FAMILIES, KNOWN, tableNamed, valuesOf } from '../src/algorithm-list.js';
+import { md4, ripemd160 } from '../bench/hashes.js';
+import { FAMILIES, KNOWN } from '../src/algorithm-list.js';
 import { compareRun } from '../src/algorithm-runs.js';
 import { decompile } from '../src/decompile.js';
 import { explain } from '../src/explain.js';
 import { lift } from '../src/lift.js';
 import { below, parse } from '../src/scopes.js';
+import { certain, marked, other, recorded, SAMPLES } from './algorithm-samples.js';
 import { run, skip } from './hook.js';
-
-const LIMIT = 100000; // Values. A changed loop may never end
-/** Runs a program and gives { result, values }: every number it calculated or read. */
-function recorded(ast, source, args, change) {
-  const text = (node) => {
-    if (node === change?.node) return `$(${change.to})`;
-    let out = '';
-    let at = node.start;
-    for (const x of below(node).toSorted((a, b) => a.start - b.start)) {
-      out += source.slice(at, x.start) + text(x, node);
-      at = x.end;
-    }
-    out += source.slice(at, node.end);
-    return WRITTEN.has(node) || !NOTED.test(node.type) ? out : `$(${out})`;
-  };
-  const WRITTEN = new Set();
-  const visit = (node) => {
-    if (node.type === 'AssignmentExpression') WRITTEN.add(node.left);
-    if (node.type === 'UpdateExpression') WRITTEN.add(node.argument);
-    if (node.type === 'CallExpression') WRITTEN.add(node.callee);
-    below(node).forEach(visit);
-  };
-  visit(ast);
-  const values = new Set();
-  let left = LIMIT;
-  const note = (v) => {
-    if (left-- < 0) throw new Error('too long');
-    if (Number.isInteger(v)) values.add(v >>> 0);
-    return v;
-  };
-  const f = new Function('$', `${text(ast)}; return f;`)(note);
-  return { result: JSON.stringify(f(...structuredClone(args))), values };
-}
-const NOTED = /^(Assignment|Binary|Call|Member|Unary)Expression$|^Literal$/;
-
-const abc = (isLittle) => [isLittle ? 0x80636261 : 0x61626380, ...Array(13).fill(0), ...(isLittle ? [24, 0] : [0, 24])];
-const other = Array.from({ length: 16 }, (_, n) => Math.imul(n + 3, 0x9e3779b1));
-const SAMPLES = {
-  MD4: [md4, [[abc(true)], [other]]],
-  MD5: [programs.md5.code, [[abc(true)], [other]]],
-  'SHA-1': [programs.sha1.code, [[abc(false)], [other]]],
-  'SHA-256': [sha256(valuesOf(tableNamed('SHA-256'))), [[abc(false)], [other]]],
-  'RIPEMD-160': [ripemd160, [[abc(true)], [other]]],
-  'RIPEMD-128': [ripemd128, [[abc(true)], [other]]],
-  'FNV-1a, 32 bit': [programs.fnv1a.code, [['hello world'], ['c1 é']]],
-  'FNV-1, 32 bit': [programs.fnv1.code, [['hello world'], ['c1 é']]],
-  'MurmurHash3, 32 bit': [programs.murmur3.code, [['hello world'], ['c1 é']]],
-  'CRC-32, polynomial 0xedb88320': [programs.crc32.code, [['hello world'], ['c1 é']]],
-  'CRC-32C, polynomial 0x82f63b78': [programs.crc32.code.replace('0xedb88320', '0x82f63b78'), [['hello world'], ['c1 é']]], // prettier-ignore
-  TEA: [programs.tea.code, [programs.tea.seen]],
-  XTEA: [programs.xtea.code, [programs.xtea.seen, programs.xtea.unseen[0]]],
-};
-
-const certain = (name, values) =>
-  compareRun(name, values).compared &&
-  (!name.startsWith('Murmur') || compareRun('MurmurHash3, final mix', values).compared);
-const marked = (source, { start, end }) =>
-  `${source.slice(0, start)}<${source.slice(start, end)}>${source.slice(end)}`.replace(/\s+/g, ' ');
 
 // Numbers that are no part of the calculation: `notCompared` names them, and they are all there may be.
 const sums = (count) => Array(count).fill('| <0>');
@@ -85,7 +28,8 @@ const AROUND = {
   'RIPEMD-128': sums(4),
   'FNV-1a, 32 bit': LETTERS,
   'FNV-1, 32 bit': LETTERS,
-  'MurmurHash3, 32 bit': ['let h = <7>;', ...LETTERS],
+  // With another beginning of the loop the length is no longer that of the rounds.
+  'MurmurHash3, 32 bit': ['let h = <7>;', '>>> <0>;'],
   // 16 steps for each letter are the CRC of a text with a zero byte behind each letter.
   'CRC-32, polynomial 0xedb88320': ['(let i = <0>;', '& <255>;', '; n < <8>;', '>>> <0>;'],
   'CRC-32C, polynomial 0x82f63b78': ['(let i = <0>;', '& <255>;', '; n < <8>;', '>>> <0>;'],
@@ -117,7 +61,7 @@ for (const [name, [source, inputs]] of Object.entries(SAMPLES)) {
   test(`${name}: only the original is certain, whichever number is changed`, () => {
     const ast = parse(source);
     const before = inputs.map((args) => recorded(ast, source, args));
-    for (const { values } of before) assert.ok(certain(name, values), 'the original');
+    for (const { run } of before) assert.ok(certain(name, run), JSON.stringify(compareRun(name, run)));
     const numbers = [];
     const inList = new Set();
     const visit = (node) => {
@@ -144,7 +88,7 @@ for (const [name, [source, inputs]] of Object.entries(SAMPLES)) {
           }
           if (now.result === before[k].result) return; // Not another algorithm for this input
           changed++;
-          const compared = certain(name, now.values);
+          const compared = certain(name, now.run);
           if (compared) wrong.add(marked(source, node));
         });
       }
@@ -162,7 +106,7 @@ test('nothing else is ever certain', () => {
   const values = new Set(Array.from({ length: 5000 }, (_, n) => Math.imul(n, 0x9e3779b1) >>> 0));
   for (const name of names) {
     assert.match(compareRun(name, null).notCompared[0], /no recorded run/);
-    assert.equal(compareRun(name, values).compared, undefined, name);
+    assert.equal(compareRun(name, { values, lines: new Map(), withConstant: new Map() }).compared, undefined, name);
   }
 });
 
