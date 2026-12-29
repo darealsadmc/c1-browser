@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { AnswerReader, ANSWER, textOf } from './answers.js';
 import { groupOf, parseCookie } from './engine.js';
 import { filesOf, findRecording } from './opened.js';
-import { Buffer } from './platform.js';
+import { Buffer, unpack } from './platform.js';
 import { RecordingReader } from './recording.js';
 import { textOf as textIn } from './unwrap.js';
 
@@ -160,8 +160,18 @@ export class SecretSources {
       this.#values.addNamed(Buffer.from(rest, 'base64').toString('utf8').split(':').slice(1).join(':'));
   }
   #body(bytes) {
-    const text = bytes.length <= BODY && textIn(bytes);
+    const text = bytes.length <= BODY && textIn(plainOf(bytes));
     if (text) this.#named(text);
+  }
+}
+
+// Sites pack bodies with CompressionStream.
+function plainOf(bytes) {
+  if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return bytes;
+  try {
+    return unpack('gzip', bytes);
+  } catch {
+    return bytes; // Only the first part of it is there yet.
   }
 }
 
