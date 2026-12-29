@@ -284,7 +284,18 @@ const tabs = new ViewTabs(); // Each has a history of its own
 const OF_PLACE = ['tab', 'page', 'query', 'picked', 'party', 'show', 'part', 'lines', 'kind', 'how', 'focus', 'surface', 'span', 'range', 'head', 'code'];
 let shown = null; // The detail that is open: { name, open }
 let isTurning = false;
-const stateNow = () => ({ ...Object.fromEntries(OF_PLACE.map(k => [k, app.state[k]])), top: $('view').scrollTop, detail: shown, at: app.state.tab === 'Code' ? code.view.place : undefined, vm: app.state.tab === 'VM' ? tracer.place : undefined });
+const stateNow = () => ({ ...Object.fromEntries(OF_PLACE.map(k => [k, app.state[k]])), tops: scrollers().map(box => box.scrollTop), detail: shown, at: app.state.tab === 'Code' ? code.view.place : undefined, vm: app.state.tab === 'VM' ? tracer.place : undefined });
+// What scrolls in a view: itself, and the panes in it that scroll by themselves. Code keeps its own height.
+const scrollers = () => [$('view'), ...$('view').querySelectorAll('.pane, .byte-result')];
+let owed = []; // Heights to come back to, [number of the scroller, height], for those whose rows are not there yet
+function payHeights() {
+  const all = scrollers();
+  owed = owed.filter(([n, top]) => {
+    if (!all[n] || all[n].scrollHeight - all[n].clientHeight < top) return true;
+    all[n].scrollTop = top;
+    return false;
+  });
+}
 const leave = () => { if (!isTurning) tabs.trail.stay(stateNow()); };
 function arrive() {
   if (isTurning) return;
@@ -310,7 +321,7 @@ function turn(way) {
   stand(tabs.trail.turn(way));
 }
 // Puts everything the way it was at a place.
-function stand({ detail: open, top, at, vm, key, said, ...state }) {
+function stand({ detail: open, tops, at, vm, key, said, ...state }) {
   isTurning = true;
   if (vm) tracer.stand(vm);
   Object.assign(app.state, state);
@@ -321,9 +332,9 @@ function stand({ detail: open, top, at, vm, key, said, ...state }) {
   if (open) open.open();
   else choose(null);
   draw();
-  $('view').scrollTop = top;
-  isLost = true;
-  findChosen();
+  isLost = false; // The height they left is the one they come back to
+  owed = [...tops.entries()];
+  payHeights();
   if (at) code.show(at);
   isTurning = false;
   drawTurns();
@@ -801,6 +812,7 @@ function draw() {
   const choice = `${place} ${app.room}`;
   if (choice !== inSight) for (const b of document.querySelectorAll('.chips [aria-pressed="true"]')) b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   inSight = choice;
+  if (owed.length) payHeights();
   findChosen();
   cost = performance.now() - began;
   followAgent();
@@ -1126,6 +1138,7 @@ function followStep() {
   const key = `${tracer.now.part} ${n} ${address} ${!!tracer.program.data}`;
   if (stoodAt === key) return;
   stoodAt = key;
+  if (turnedAt > pressedAt || owed.length) return;
   for (const name of ['vm-program', 'vm-code']) {
     const at = app.grids.get(name)?.rows.findIndex((r, k) => app.grids.get(name).attributes(r, k).chosen) ?? -1;
     if (at >= 0) reveal(name, at);
@@ -1142,13 +1155,29 @@ function reveal(name, row) {
 // The chosen row is in sight after it was chosen and after the room for the table changed, but not again while somebody
 // scrolls.
 let isLost = false;
+let lostAt = 0;
+let pressedAt = 0;
+let turnedAt = 0; // When somebody turned the wheel over the view
+const act = () => {
+  pressedAt = performance.now();
+  owed = [];
+};
+addEventListener('pointerdown', act, true);
+addEventListener('keydown', act, true);
+$('view').addEventListener('wheel', e => {
+  if (e.defaultPrevented) return; // The graph and the course of a VM take it for themselves
+  turnedAt = performance.now();
+  owed = [];
+}, { passive: true });
 const lose = () => {
   isLost = true;
+  lostAt = performance.now();
   later(0);
 };
 function findChosen() {
   if (!isLost) return;
   isLost = false;
+  if (turnedAt > lostAt) return;
   for (const [name, { rows, attributes }] of app.grids) {
     const at = rows.findIndex(r => attributes?.(r)?.chosen);
     if (at >= 0 && $('view').querySelector(`[data-grid="${name}"]`)) return reveal(name, at);
