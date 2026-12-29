@@ -32,7 +32,8 @@ const CASES = {
   "('ab' + d).at(-1) + ('ab' + d).at(0)": 'd .',
   "('  ' + d + 'x ').trim()": 'd3 .',
   "(d + ' ').trimStart() + (' ' + d).trimEnd()": 'd3 .2 d3',
-  "d.padStart(5, '0') + d.padEnd(5)": '.2 d6 .2',
+  // That there is a 0 in front follows from the length of d.
+  "d.padStart(5, '0') + d.padEnd(5)": 'd*2 d6 d*2',
   "'ab'.padStart(5, m)": 'm3 .2',
   "(d + '-').repeat(2)": 'd3 . d3 .',
   "String(d + 'x') + (d + 'y').toString() + d.valueOf()": 'd3 . d3 . d3',

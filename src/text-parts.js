@@ -86,16 +86,53 @@ export function unescaped(part, decode, unite) {
   }
   return regrouped(part, groups, unite);
 }
-/** atob: three bytes for four letters, each made of two of them. */
+// Sources of a letter that btoa made of two bytes -> { at, high, low }: which place it had among its four, and what its
+// first and its last bits are made of.
+const halves = new WeakMap();
+/** btoa: four letters for three bytes, the two in the middle hold bits of two of them. */
+export function toBase64({ text, node, from }, unite) {
+  const length = Math.ceil(text.length / 3) * 4;
+  const sources = Array.from({ length }, (_, n) => {
+    const at = n % 4;
+    const first = Math.floor(n / 4) * 3 + [0, 0, 1, 2][at];
+    const [high, low] = [first, first + (at === 1 || at === 2)].map((byte) => from[byte] ?? NOTHING_FROM);
+    if (high === low) return high;
+    const own = new Map(unite(high, low)); // A map of its own, since it stands for this very letter
+    halves.set(own, { at, high, low });
+    return own;
+  });
+  const place = (n, inGroup) => Math.min(Math.floor(n / 4) * 3 + inGroup[n % 4], text.length);
+  const map = (start, end) => [place(start, [0, 1, 2, 2]), place(end, [0, 1, 1, 2])];
+  const kids = node && [{ node, start: 0, end: length, map }];
+  return { text: btoa(text), from: sources, kids };
+}
+/**
+ * atob: three bytes for four letters, each made of two of them. One of the two can hold bits of the next byte. What is
+ * known of them is used. Else what stands in that letter only is a `maybe`.
+ */
 export function fromBase64(part, unite) {
   const { text, from, node } = part;
-  if (!/^[A-Za-z\d+/]*={0,2}$/.test(text)) return null; // Blanks are allowed, and nobody writes them
+  // Blanks are allowed, and nobody writes them
+  if (!/^([A-Za-z\d+/]{4})*([A-Za-z\d+/]{2}(==)?|[A-Za-z\d+/]{3}=?)?$/.test(text)) return null;
   const made = atob(text);
   const letter = (n) => Math.floor(n / 3) * 4 + (n % 3);
   const map = (start, end) => [letter(start), Math.min(letter(Math.max(end - 1, 0)) + 2, text.length)];
+  const bitsOf = (n, half, other) => {
+    const [set, at] = [from[n], n % 4];
+    if (at === 0 || at === 3) return set; // All its bits are in one byte
+    const known = halves.get(set);
+    if (known?.at === at) return known[half];
+    const beside = from[other];
+    if (set === beside || [...set.keys()].every((name) => beside.has(name))) return set;
+    return new Map([...set].map(([name, how]) => [name, beside.has(name) || how === 'choice' ? how : 'maybe']));
+  };
+  const sourcesOf = (_, n) => {
+    const at = letter(n);
+    return unite(bitsOf(at, 'low', at + 1), bitsOf(at + 1, 'high', at));
+  };
   return {
     text: made,
-    from: Array.from(made, (_, n) => unite(from[letter(n)], from[letter(n) + 1])),
+    from: Array.from(made, sourcesOf),
     kids: node && [{ node, start: 0, end: made.length, map }],
   };
 }

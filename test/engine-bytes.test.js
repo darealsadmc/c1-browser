@@ -80,7 +80,7 @@ test(
     assert.equal(found.digest.text.length, 64);
     assert.deepEqual([...new Set(found.digest.letters)], [w]);
     assert.deepEqual([...new Set(found.random.letters)], ['Crypto.getRandomValues']);
-    assert.deepEqual([...new Set(found.box.letters)], [cores]);
+    assert.deepEqual([...new Set(found.box.letters)], [cores, '-'], 'the = at the end is the same for every value');
     assert.deepEqual([...new Set(found.back.letters)], [cores]);
     const sent = handed.find(({ to, pieces }) => /fetch$/.test(to) && /"w"/.test(pieces.map((p) => p.text).join('')));
     assert.deepEqual(

@@ -12,7 +12,7 @@ import { Lists, placeIn } from './taint-lists.js';
 import { filled, spend, untilLimit } from './limit.js';
 import * as known from './taint-names.js';
 import { INTRINSIC, Promises } from './taint-promises.js';
-import { NOTHING_FROM as NONE, addKid, fromBase64, join, kidsIn, letterwise, placesOf, plain, replaced, unescaped, written } from './text-parts.js'; // prettier-ignore
+import { NOTHING_FROM as NONE, addKid, fromBase64, join, kidsIn, letterwise, placesOf, plain, replaced, toBase64, unescaped, written } from './text-parts.js'; // prettier-ignore
 
 const NOTHING = new Set();
 const STRENGTH = { value: 3, maybe: 2, choice: 1 };
@@ -1063,7 +1063,9 @@ export class Taint {
     }
     this.#promises.gave(node.v, node);
     const passes = this.#passes(target);
-    const objects = givesNames(target) ? [] : node.args.filter(({ v }) => v instanceof Ref);
+    // crypto.subtle does the work and is no part of what comes out.
+    const isPart = (arg) => arg.v instanceof Ref && !(arg === target.self && isCipher(target));
+    const objects = givesNames(target) ? [] : node.args.filter(isPart);
     if (passes && !back.length) this.#take(node, target);
     if (passes && known.isView(target.name)) this.#takeBytes(node, target);
     if (passes && target.name === 'find') this.#found(node, target, all);
@@ -1711,8 +1713,10 @@ export class Taint {
         const missing = of && node.v.length - of.text.length;
         const filler = given[1]?.v === undefined ? plain(' ') : text(given[1]);
         if (!(missing >= 0) || !filler) return null;
+        // How many there are follows from the length of the text.
         const pad = plain((missing ? filler.text : '').repeat(Math.ceil(missing / (filler.text.length || 1))).slice(0, missing)); // prettier-ignore
-        pad.from = pad.from.map((_, n) => filler.from[n % filler.from.length]);
+        const why = asChoice(of.from.reduce(union, NONE));
+        pad.from = pad.from.map((_, n) => union(filler.from[n % filler.from.length], why));
         return join(target.name === 'padStart' ? [pad, of] : [of, pad]);
       }
       case 'repeat':
@@ -1743,18 +1747,7 @@ export class Taint {
       }
       case 'btoa': {
         const plain = text(given[0]);
-        if (!plain) return null;
-        // Four characters for three bytes: each holds bits of one or two of them.
-        const length = Math.ceil(plain.text.length / 3) * 4;
-        const from = Array.from({ length }, (_, n) => {
-          const first = Math.floor(n / 4) * 3 + [0, 0, 1, 2][n % 4];
-          const second = [first, first + 1, first + 1, first][n % 4];
-          return union(plain.from[first] ?? NONE, plain.from[second] ?? NONE);
-        });
-        const place = (n, inGroup) => Math.min(Math.floor(n / 4) * 3 + inGroup[n % 4], plain.text.length);
-        const map = (start, end) => [place(start, [0, 1, 2, 2]), place(end, [0, 1, 1, 2])];
-        const kids = plain.node && [{ node: plain.node, start: 0, end: length, map }];
-        return { text: Buffer.from(plain.text, 'latin1').toString('base64'), from, kids };
+        return plain && toBase64(plain, union);
       }
       case 'join': {
         if (!isList(self?.v)) return null;
