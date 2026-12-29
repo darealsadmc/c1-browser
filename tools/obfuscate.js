@@ -1,8 +1,9 @@
-// Protects a script with js-confuser, to make test programs for bench/others. The tool is somebody else's code, so it
-// only runs inside the V8 test program, which has no files and no network: its modules go in as texts and one text
-// comes out. The same seed gives the same result.
+// Protects a script with js-confuser or javascript-obfuscator, to make test programs for bench/others. The tools are
+// somebody else's code, so they only run inside the V8 test program, which has no files and no network: they go in as
+// texts and one text comes out. The same seed gives the same result.
 //
 //   node tools/obfuscate.js FOLDER_WITH_NODE_MODULES SCRIPT.js OUT.js [low|medium|high] [seed]
+//   node tools/obfuscate.js FOLDER/javascript-obfuscator/dist/index.browser.js SCRIPT.js OUT.js [seed] [OPTIONS]
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -104,10 +105,42 @@ function inside({ files, mains }, seed, code, options) {
   return { toString: () => result };
 }
 
+// The whole tool in one file. Everything it can do is on, unless `options` say otherwise.
+function insideWhole(tool, code, options) {
+  globalThis.self = globalThis;
+  globalThis.window = globalThis;
+  try {
+    (0, eval)(tool);
+    return `made ${encodeURIComponent(globalThis.JavaScriptObfuscator.obfuscate(code, options).getObfuscatedCode())}`;
+  } catch (e) {
+    return `failed ${encodeURIComponent(e.stack)}`;
+  }
+}
+const ALL = {
+  compact: false,
+  stringArray: true,
+  stringArrayThreshold: 1,
+  stringArrayEncoding: ['rc4', 'base64'],
+  stringArrayCallsTransform: true,
+  splitStrings: true,
+  splitStringsChunkLength: 5,
+  controlFlowFlattening: true,
+  controlFlowFlatteningThreshold: 1,
+  deadCodeInjection: true,
+  deadCodeInjectionThreshold: 1,
+  numbersToExpressions: true,
+};
+export function obfuscateWhole(file, code, { seed = 1, ...options } = {}) {
+  const given = [fs.readFileSync(file, 'utf8'), code, { ...ALL, seed, ...options }];
+  return runInside(`(${insideWhole})(${given.map((x) => JSON.stringify(x)).join()})`);
+}
+
 export function obfuscate(folder, code, { preset = 'low', seed = 1, ...more } = {}) {
   const modules = modulesOf(path.join(folder, 'node_modules'));
   const options = { target: 'browser', preset, ...more };
-  const script = `(${inside})(${[modules, seed, code, options].map((x) => JSON.stringify(x)).join()})`;
+  return runInside(`(${inside})(${[modules, seed, code, options].map((x) => JSON.stringify(x)).join()})`);
+}
+function runInside(script) {
   const own = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-obfuscate-'));
   try {
     const file = path.join(own, 'script.js');
@@ -123,7 +156,12 @@ export function obfuscate(folder, code, { preset = 'low', seed = 1, ...more } = 
 }
 
 if (import.meta.main) {
-  const [folder, from, to, preset, seed = 1] = process.argv.slice(2);
+  const [folder, from, to, ...how] = process.argv.slice(2);
   if (!to) throw new Error('node tools/obfuscate.js FOLDER SCRIPT.js OUT.js [low|medium|high] [seed]');
-  fs.writeFileSync(to, obfuscate(folder, fs.readFileSync(from, 'utf8'), { preset, seed: Number(seed) }));
+  const code = fs.readFileSync(from, 'utf8');
+  const [preset, seed = 1] = how;
+  const made = folder.endsWith('.js')
+    ? obfuscateWhole(folder, code, { seed: Number(how[0] ?? 1), ...JSON.parse(how[1] ?? '{}') })
+    : obfuscate(folder, code, { preset, seed: Number(seed) });
+  fs.writeFileSync(to, made);
 }

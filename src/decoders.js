@@ -22,7 +22,8 @@ const idOf = (code) => `${code.script}:${code.start}`;
 
 const cache = new WeakMap(); // Records -> what was found in them
 
-// { numbers: Set of the functions, tables: Map "script:start" -> { name, start, end, texts: Map arguments -> text },
+// { numbers: Set of the functions, tables: Map "script:start" -> { name, script, start, end, isBusy, texts: Map
+//   arguments -> text }; one that is not busy is only taken for a decoder because it shares something with one that is,
 //   calls, definitions: what Shadow needs to leave them out,
 //   lists: Set of the lists of constants, answers: Map "object property" -> true or false }.
 export function decodersOf(records) {
@@ -156,7 +157,8 @@ function search(records) {
   const tables = new Map();
   for (const n of numbers) {
     const { code, texts } = functions.get(n);
-    tables.set(idOf(code), { name: code.name, script: code.script, start: code.start, end: code.end, texts });
+    const { name, script, start, end } = code;
+    tables.set(idOf(code), { name, script, start, end, texts, isBusy: isBusy(functions.get(n)) });
   }
   const isList = (l) => l && l.values.size >= POSITIONS && l.readers.size >= READERS;
   return {

@@ -17,6 +17,7 @@ import { profileOf } from './running.js';
 import { Secrets } from './secrets.js';
 import { stepVerbs } from './step-verbs.js';
 import { startVerbs } from './start-verbs.js';
+import { deobfuscateVerbs } from './deobfuscate-verbs.js';
 import { vmVerbs } from './vm-verbs.js';
 import { fromPage, render } from './untrusted.js';
 
@@ -30,7 +31,7 @@ const flag = description => ({ type: 'boolean', description });
 // `args` lists the positional order used by the REPL; `props` is a JSON Schema checked on every call.
 // `typed` is for models: everything a page wrote comes in marked objects, apart from our own words (untrusted.js).
 const KNOWN = new Set(['overview', 'events', 'why', 'value', 'show', 'request', 'follow', 'find', 'ask', 'code']); // Answers about one session say how they are known
-const CODE = new Set(['source', 'scripts', 'picture', 'code', 'vm', 'listing', 'variants']); // Code is full of words such as "password" that hold no secret.
+const CODE = new Set(['source', 'scripts', 'picture', 'code', 'vm', 'deobfuscate', 'listing', 'variants']); // Code is full of words such as "password" that hold no secret.
 export function harness(store, { mask = false, typed = false } = {}) {
   const secret = v => mask ? `<masked: ${String(v).length} chars; set C1_SECRETS=1 to show>` : v;
   const headers = json => fromPage('header', { ...Object.fromEntries(Object.entries(JSON.parse(json ?? '{}')).map(([k, v]) => [k, SECRET.test(k) ? secret(v) : v])) });
@@ -224,6 +225,7 @@ export function harness(store, { mask = false, typed = false } = {}) {
     ...traceVerbs(store, { str, int, alone, sessionOf: id => store.instance(id) }),
     ...steps.verbs,
     ...vmVerbs(store, { str, int, hidden, alone }),
+    ...deobfuscateVerbs(store, { str, int, hidden, alone }),
   };
   const secrets = new Secrets();
   // `step(done, total, words)` is told how far a long task is.

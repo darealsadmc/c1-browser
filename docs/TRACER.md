@@ -326,6 +326,23 @@ recording with every step of V8. Until the browser writes one, a `.js` file is r
 - `--dispatcher 2` takes the next place that looks like a dispatcher, `--run 2` the next run of the VM, `--thread 2` the next thread.
 - An agent gets everything that is made of the page's code in marked fields, and nothing from a recording with a hidden site.
 
+## Obfuscated code without a VM
+
+`c1 deobfuscate <session>:<script>|<script.js> [--out FILE]`, and the verb `deobfuscate` for agents. The script runs once with every step
+recorded, to learn which functions decode texts (`src/decoders.js`). All other work is on the text of the script (`src/deobfuscate.js`):
+
+- calls of a decoder become the text. Calls that never ran are worked out by running only the decoders in the V8 test program; that counts
+  only if they give the recorded texts again there
+- constants, conditions with one answer, numbers and small functions kept in an object or a list, names in brackets
+- blocks that a text such as `3|0|1|2` puts in order (`src/straighten.js`)
+- `f(a = 1, b = 2)` with an empty `f`, `a && b()` and `a, b` as statements
+- scripts inside a text that is only started (`src/unpack.js`)
+- what then nothing uses is removed. Functions that nothing in the script uses go to its end, because another script could call them
+
+Every step keeps what the code does, or is not done: an object that something could change stays. With a direct `eval` or `with` only
+constants and texts are worked out. Not covered: states of js-confuser's presets `medium` and `high` that stand for the order of blocks,
+lists that a function shuffles, names. A script that checks its own text is named, not repaired.
+
 ## What works today
 
 `engine/v8/tracer.cc` is the hook. `scripts/build-v8-hook.js` builds it with a small program, `engine/v8/run.cc`, against the

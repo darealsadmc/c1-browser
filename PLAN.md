@@ -170,9 +170,9 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 
 ## Deobfuscation
 
-- [ ] String decoder resolving | M4 | 4 | Rust | Shows decoded strings in place
-- [ ] Opaque constant folding | M4 | 3 | Rust | Replaces disguised constants with their values
-- [ ] Control-flow unflattening | M4 | 7 | Rust | Restores the original order of the code
+- [x] String decoder resolving | M4 | 4 | JavaScript | `c1 deobfuscate` puts decoded strings in their places, also those of calls that never ran. Tested on javascript-obfuscator with rc4 and base64 lists and on js-confuser
+- [x] Opaque constant folding | M4 | 3 | JavaScript | Disguised constants, conditions with one answer, values kept in objects and lists, functions that only do one operation
+- [~] Control-flow unflattening | M4 | 7 | JavaScript | Blocks ordered by a text (`3|0|1|2`) stand in order again. Missing: state machines, such as js-confuser's, whose next block is a sum of many numbers
 - [ ] Synced source view | M4 | 4 | TypeScript | Readable code beside the original, following execution
 - [ ] Slice to source | M5 | 6 | Rust | Only the code that produced one output field, as a small script checked against the recording
 - [ ] Names that survive a new version | M4 | 5 | Rust | Recognises ordinary functions by what they do, so names and notes carry over when a site ships new code
