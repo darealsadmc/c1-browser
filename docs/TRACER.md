@@ -455,11 +455,18 @@ for inputs that were never recorded, for texts also of other lengths. So do two 
 | `refuted` | there is an input for which they differ. The simplest one found is in the answer |
 | `proven` | for every input of the named kinds: all of them were tried, or the solver Z3 found that no other can exist |
 | `tested` | no difference in so many cases, and `why` there is no proof |
-| `open` | no difference in so many cases, and the solver had no answer in its time |
+| `open` | no difference in so many cases, and the solver had no answer in its time; or nobody can tell whether the input that differs exists |
 
 Unknown values are 32-bit numbers with a sign unless `--kinds` says something else. Parts that need the page, such as `r[3]`, are unknown
 values too. First come the numbers at which computers change their behaviour, the constants of the formulas and their neighbours, and random
 ones, 5000 cases, the same on every computer.
+
+Unknown values can depend on each other (`src/readings.js`). `r[x]` and `r[y]` are one value when `x` and `y` are the same, `r['1']` is `r[1]`,
+and a letter that was read lies inside the length of its text. So `x` and `y` are chosen too when that matters, one place gets one value, and
+an input for which that is impossible is left out. The test builds real objects from the inputs that refute, and plain JavaScript has to differ
+for them. Where it is not known which object is read, as in `(r || q)[x]`, or a text is read with several methods, the answer is `open`.
+A call that C1 does not know, or `Math.random()`, can give something else each time: with one in it nothing is `proven`, only `tested`, and
+`simplify` changes nothing around it. That `r[x]` runs no code of the page, such as a getter, is taken for granted.
 
 With `--solver` Z3 is asked. JavaScript calculates with fractions, so `src/formula-smt.js` works out the lowest and highest value of every part
 and gives it as many bits as that needs. Where a result could pass 2 ** 53, be a fraction or be an error, it gives no question to the solver and
@@ -527,7 +534,8 @@ and where a condition is not known both ways are followed. So it does not matter
 If some calls give something unknown, the known beginnings are opened and the loop itself stays behind them for all others, under the label
 `other_beginnings`. The notes count statements that no state leads to, because they are left out, and name functions of which other scripts or
 `eval` could know. A loop stays as it is when its state comes from a call or an input, is read outside of the loop, or can be seen by `eval` or
-by a function inside, and when blocks jump into the middle of a loop. Measured results are in [BENCHMARK.md](BENCHMARK.md).
+by a function inside, and when blocks jump into the middle of a loop. Measured results are in [BENCHMARK.md](BENCHMARK.md). The answer says
+that the opened code was not run. Of BotGuard's main script 66 of 69 loops are opened, and that it then behaves the same was not checked.
 
 **Built-in names.** `undefined`, `NaN` and `Infinity` are ordinary names, and a script can use them for its own variables. Such variables
 inside functions get another name before anything is worked out; where that is not possible (outside of functions, or when `eval` or `with`

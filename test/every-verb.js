@@ -87,6 +87,10 @@ export const FROM_FILES = {
     return [kept, { kept: 1 }, ...all.flatMap((way) => [back, wrong].map((code) => ({ ...way, code })))];
   },
   bundle: (x) => [{ recording: x.file }],
+  ghidra: (x) => {
+    const program = fileURLToPath(new URL('data/hashes-Os.wasm', import.meta.url));
+    return [{ program: x.file }, { program: String(x.id) }, { program }];
+  },
   check_program: (x) => [{ recording: x.id === undefined ? x.file : String(x.id) }],
   codes: () => [{}, { id: 1 }],
   seen_before: (x) => [{ recording: x.file }, ...x.scripts.map((script) => ({ recording: x.file, script }))],

@@ -104,6 +104,7 @@ const isText = (f, kinds) =>
   (f[0] === 'num' && typeof f[1] === 'string') ||
   (f[0] === 'call' && !f[2] && /^(String|fromCharCode)$/.test(f[1])) ||
   (f[0] === 'call' && f[2] && isText(f[2], kinds) && !/^(charCodeAt|codePointAt|indexOf)$/.test(f[1])) ||
+  (f[0] === 'cell' && isText(f[1], kinds) && !(f[2][0] === 'num' && f[2][1] === 'length')) ||
   (f[0] === '+' && (isText(f[1], kinds) || isText(f[2], kinds))) ||
   kinds[text(f)] === 'text';
 
@@ -111,10 +112,12 @@ const isText = (f, kinds) =>
 export function isCalculated(f, kinds) {
   const [op, name, self] = f;
   if (op === 'num' || op === 'typeof' || LAZY.has(op) || Object.hasOwn(CALC, op)) return true;
-  if (op === 'char') return isText(f[1], kinds);
+  if (op === 'char' || op === 'cell') return isText(f[1], kinds);
   if (op !== 'call') return false;
   return self ? OF_TEXT.has(name) && isText(self, kinds) : MATH.has(name) || Object.hasOwn(ALONE, name);
 }
+/** Whether a method of this name gives the same for the same text. */
+export const isTextMethod = (name) => OF_TEXT.has(name);
 export const inside = (f) => f.slice(1).filter(Array.isArray);
 
 /** The unknown values of some formulas: text -> the part of the formula. */
@@ -153,6 +156,7 @@ export function calculate(f, values, kinds = {}) {
   if (f[0] === '||') return at(f[1]) || at(f[2]);
   if (f[0] === 'typeof') return typeof at(f[1]);
   if (f[0] === 'char') return at(f[1]).charCodeAt(at(f[2]));
+  if (f[0] === 'cell') return at(f[1])[at(f[2])];
   if (f[0] !== 'call') return operate(f[0], ...f.slice(1).map(at));
   const [, name, self, ...given] = f;
   const all = given.map(at);
