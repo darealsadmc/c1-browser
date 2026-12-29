@@ -42,6 +42,12 @@ export class Unpacker {
   constructor(bytes) {
     this.#bytes = bytes;
   }
+  get at() {
+    return this.#at;
+  }
+  goTo(at) {
+    this.#at = at;
+  }
   get done() {
     return this.#at >= this.#bytes.length;
   }

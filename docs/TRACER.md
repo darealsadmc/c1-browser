@@ -252,6 +252,33 @@ A program calls its own functions in one of two ways.
 Limits: a number that a function object keeps from where it was made is not found. A list that a function finds empty is taken for a new one if it
 was never seen before the call. A function that never ran is not in the code.
 
+### Code that never ran
+
+A recording of steps only holds the parts of the program that were read. With a copy of the program (`--fetch`, see section 1), or when the
+program is a text, `src/never-ran.js` reads on where no step went: the opcode is known from other places, and so are its operands. Such
+lines end with `// never ran`, and in the listing they ran 0 times. They are as good as the formulas, but nothing tested them at that
+place. The reading stops at an opcode that never ran, at a way that an opcode never went, at operands behind a rolling key, and at functions
+that jump and come back; the code then says `stopped("never ran: ...")` as before.
+
+The `vm` command traces twice for this: the finder says after the first time which bytecode reads the program. If it is wrong, `--fetch
+START.OFFSET` names the right one.
+
+Variables of the interpreter that closures share keep the name of the script if the hook wrote names (`ContextNames`; so far only the hook
+in the browser does) and the name has two letters or more.
+
+### A VM behind an obfuscator
+
+An obfuscated interpreter keeps its texts and names encoded and decodes one wherever it is used, so nearly all bytecodes of a trace belong to
+decoders (99% for js-virtualizer behind js-confuser). `src/decoders.js` looks through the trace first and finds:
+
+- **decoders**: functions that were only given plain values, always gave the same text for the same values, and changed nothing that other
+  code uses. A call with constants is a constant, and the bytecodes inside are skipped.
+- **lists of constants**: arrays that nothing was written into after the first read, and that are read at fixed positions by three functions
+  or more.
+- **questions with one answer**: `"name" in object`, where the object is found by its name and nobody writes into it.
+
+The lifter then sees the plain interpreter. Nothing in it knows the tool. Texts that a script joins from pieces are joined as well.
+
 ### Handlers made while running
 
 Some interpreters build a handler with `eval` or `new Function` when it is needed first. Putting a function into the list that the dispatcher
@@ -298,6 +325,23 @@ recording with every step of V8. Until the browser writes one, a `.js` file is r
 - **`tests`** needs `--against`, a second trace of the same VM with other input.
 - `--dispatcher 2` takes the next place that looks like a dispatcher, `--run 2` the next run of the VM, `--thread 2` the next thread.
 - An agent gets everything that is made of the page's code in marked fields, and nothing from a recording with a hidden site.
+
+## Obfuscated code without a VM
+
+`c1 deobfuscate <session>:<script>|<script.js> [--out FILE]`, and the verb `deobfuscate` for agents. The script runs once with every step
+recorded, to learn which functions decode texts (`src/decoders.js`). All other work is on the text of the script (`src/deobfuscate.js`):
+
+- calls of a decoder become the text. Calls that never ran are worked out by running only the decoders in the V8 test program; that counts
+  only if they give the recorded texts again there
+- constants, conditions with one answer, numbers and small functions kept in an object or a list, names in brackets
+- blocks that a text such as `3|0|1|2` puts in order (`src/straighten.js`)
+- `f(a = 1, b = 2)` with an empty `f`, `a && b()` and `a, b` as statements
+- scripts inside a text that is only started (`src/unpack.js`)
+- what then nothing uses is removed. Functions that nothing in the script uses go to its end, because another script could call them
+
+Every step keeps what the code does, or is not done: an object that something could change stays. With a direct `eval` or `with` only
+constants and texts are worked out. Not covered: states of js-confuser's presets `medium` and `high` that stand for the order of blocks,
+lists that a function shuffles, names. A script that checks its own text is named, not repaired.
 
 ## What works today
 

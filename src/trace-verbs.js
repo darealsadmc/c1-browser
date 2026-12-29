@@ -1,5 +1,6 @@
 // The verb that runs a recorded session again with V8's hook on and tells what a script did inside (src/trace-run.js).
 import { callEvents, callGraph, endsEarly, programsOf, wasmEvents } from './call-trace.js';
+import { follow, threadsOf } from './taint.js';
 import { traceRun } from './trace-run.js';
 import { fromPage } from './untrusted.js';
 
@@ -86,8 +87,67 @@ const program = ({ records }, limit) => ({
     })),
 });
 
-export function traceVerbs(store, { str, int, alone, sessionOf }) {
+// Why there is nothing to tell about a script.
+const missed = (replay) =>
+  `The replay did not run this script${replay?.exact === false ? ': the recording is from an older browser and does not hold every answer, so the page went another way. Record it again' : ''}`;
+
+// What a script handed out, with the readings in each part of it.
+function taint({ records }, { to = '', limit }) {
+  const all = threadsOf(records).flatMap((thread) => follow(records, thread).handed.map((h) => ({ thread, ...h })));
+  const wanted = all.filter((h) => h.to.toLowerCase().includes(to.toLowerCase()));
   return {
+    total: wanted.length,
+    handed: wanted.slice(0, limit).map((h) => ({
+      went_to: h.to,
+      argument: h.argument + 1,
+      ...(h.path.length && { field: h.path.join('.') }),
+      parts: h.pieces.map(({ text, from }) => ({
+        data: fromPage('value', { data: text }),
+        made_of: [...from].filter(([, how]) => how === 'value').map(([name]) => name),
+        chosen_by: [...from].filter(([, how]) => how === 'choice').map(([name]) => name),
+      })),
+    })),
+  };
+}
+
+export function traceVerbs(store, { str, int, alone, sessionOf }) {
+  const sourceOf = (id, script) => {
+    const { id: instance } = sessionOf(id);
+    const [row] = store.all('SELECT hash, kind FROM scripts WHERE id=? AND instance=?', script, instance);
+    if (!row) throw new Error(`Session ${id} has no script ${script}`);
+    const bytes = store.get(row.hash);
+    return { instance, source: row.kind === MODULE ? bytes : bytes.toString() };
+  };
+  return {
+    taint: {
+      about:
+        'Which readings are in what a script hands to the browser, part by part: runs a recorded session again offline with every bytecode of one script watched and follows each value through calculations, joined texts, JSON and base64. made_of went into the part, chosen_by only picked it from a table. A decision such as "if webdriver" is not followed; what_if shows those. Slow for large scripts: choose functions with start and end.',
+      args: ['id', 'script', 'to'],
+      need: ['id', 'script'],
+      props: {
+        id: int('Instance id of a capture made with C1'),
+        script: int('Script number, from show or scripts'),
+        to: str('Only what went to functions or properties with this in their name, such as fetch or cookie'),
+        start: int('Only functions that begin here or later in the script', 0),
+        end: int('Only functions that begin before this position', 0),
+        limit: int('Maximum rows, default 25', 1, MOST),
+      },
+      run: ({ id, script, to, start = 0, end, limit = 25 }) =>
+        alone(async () => {
+          const { instance, source } = sourceOf(id, script);
+          const want = { level: 'steps', parts: [{ source, ...(end !== undefined && { start, end }) }] };
+          const { recording, traced, replay } = await traceRun(store, instance, want);
+          if (!traced.length) throw new Error(missed(replay));
+          return {
+            ...taint(recording, { to, limit }),
+            ...(endsEarly(recording.records) && {
+              cut: 'the trace became too long and ends early; the rest is missing',
+            }),
+            ...(replay &&
+              !replay.same && { note: 'the replay left the recorded way, so this may not be what ran then' }),
+          };
+        }),
+    },
     trace: {
       about:
         'Run a recorded session again offline with the interpreter of V8 watched, for one script, and count exactly which functions called which and how often. calls+natives adds built-in functions such as Math.imul, program copies the program of a VM each time its code changed, wasm counts calls and memory accesses inside a module. The page cannot notice it, because no page is live. Take from and to out of a first answer to watch a single function.',
@@ -104,12 +164,8 @@ export function traceVerbs(store, { str, int, alone, sessionOf }) {
       },
       run: ({ id, script, level = 'calls', from = 0, to, fetch, limit = 25 }) =>
         alone(async () => {
-          const { id: instance } = sessionOf(id);
-          const [row] = store.all('SELECT hash, kind FROM scripts WHERE id=? AND instance=?', script, instance);
-          if (!row) throw new Error(`Session ${id} has no script ${script}`);
+          const { instance, source } = sourceOf(id, script);
           if ((level === 'program') !== (fetch !== undefined)) throw new Error('fetch goes with level program');
-          const bytes = store.get(row.hash);
-          const source = row.kind === MODULE ? bytes : bytes.toString();
           const [start, offset] = (fetch ?? '').split('.').map(Number);
           const want = {
             level,
@@ -117,7 +173,7 @@ export function traceVerbs(store, { str, int, alone, sessionOf }) {
             ...(fetch && { fetch: { start, offset } }),
           };
           const { recording, traced, replay } = await traceRun(store, instance, want);
-          if (!traced.length) throw new Error('The replay did not reach this script');
+          if (!traced.length) throw new Error(missed(replay));
           const read = { program, wasm }[level] ?? calls;
           return {
             level,

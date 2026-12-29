@@ -2,6 +2,7 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
+import { OPTIONS, VERBS } from './cli-options.js';
 import { Store } from './store.js';
 import fs from 'node:fs';
 import { capture, captureQuiet } from './capture.js';
@@ -63,9 +64,13 @@ const HELP = `c1 - web reverse-engineering harness
   cat <hash>               write a stored body to stdout
   search <text>            find text in URLs, headers, bodies, scripts, frames and events
   diff <A> [B] [--all]     A and B are labels or comma-separated ids
-  vm <trace> [summary|opcodes|listing|code|tests] [--against <trace>] [--run 1] [--opcode 7] [--dispatcher 1] [--layer 2]
+  vm <session>:<script>|<trace> [summary|opcodes|listing|code|tests] [--against <trace>] [--run 1] [--opcode 7] [--dispatcher 1] [--fetch 91.14] [--layer 2]
                            the VM in a trace of V8's steps: its opcodes, its program as code, and how far each formula
-                           was tested on a second trace. A .js file is run in the V8 test program first
+                           was tested on a second trace. A script of a session is replayed offline, a .js file is run
+                           in the V8 test program
+  deobfuscate <session>:<script>|<script.js> [--out FILE] [--after N] [--limit N]
+                           the script made readable: texts decoded, constants and conditions worked out, shuffled blocks
+                           in order again. It runs once, offline, to learn which functions decode
   compare <A> <B>          two recordings side by side: what one reads, asks for, stores and runs that the other does not
   code <id> [script] [function] [--show ran|never|all]
                            which functions ran and which never did, for a session made with --functions
@@ -77,6 +82,8 @@ const HELP = `c1 - web reverse-engineering harness
                            change one answer in a replay and list everything that comes out differently
   trace <id> <script> [calls|calls+natives|program|wasm] [--from N --to N] [--fetch S.O]
                            rerun offline and count exactly which functions of one script called which
+  taint <id> <script> [to] [--from N --to N]
+                           which readings are in each part of what a script handed to the browser
   replay <id> [--n 2]      rerun offline: the same network answers and, in our browser, the same answers from every API
 
   note <target> <text> [--ref request:12 ...]   add a finding to a target's notebook
@@ -92,12 +99,11 @@ const HELP = `c1 - web reverse-engineering harness
 
   --plain                  short sentences for a person; by default everything a page wrote is marked, so a model can tell it apart
   --data <dir>             store location (default: data beside this tool)`;
-const { values: o, positionals: [verb, ...rest] } = parseArgs({ allowPositionals: true, options: {
-  from: { type: 'string' }, to: { type: 'string' }, fetch: { type: 'string' }, 'from-b': { type: 'string' }, 'to-b': { type: 'string' },
-  at: { type: 'string' }, n: { type: 'string', default: '1' }, label: { type: 'string' }, manual: { type: 'boolean' }, functions: { type: 'boolean' }, show: { type: 'string' }, text: { type: 'string' }, note: { type: 'string' }, not: { type: 'boolean' }, check: { type: 'boolean' }, quiet: { type: 'boolean' }, 'no-open': { type: 'boolean' }, headless: { type: 'boolean' },
-  after: { type: 'string' }, run: { type: 'string' }, opcode: { type: 'string' }, dispatcher: { type: 'string' }, layer: { type: 'string' }, thread: { type: 'string' }, shields: { type: 'boolean' }, page: { type: 'string' }, against: { type: 'string' }, since: { type: 'string' }, limit: { type: 'string' }, kind: { type: 'string' }, exact: { type: 'boolean' }, plain: { type: 'boolean' }, all: { type: 'boolean' }, seconds: { type: 'string' }, runs: { type: 'string' }, ref: { type: 'string', multiple: true }, arg: { type: 'string', multiple: true }, data: { type: 'string' }, timeout: { type: 'string' } } });
-const verbs = { vm: 1, slice: 2, trace: 2, 'what-if': 3, calls: 1, go: 1, compare: 2, code: 1, test: 4, confirm: 1, connect: 0, disconnect: 0, browse: 0, recordings: 0, import: 1, live: 0, open: 1, blame: 1, value: 1, source: 1, scripts: 1, page: 1, sensors: 1, request: 2, body: 2, browser: 0, news: 0, follow: 1, find: 2, ask: 3, watch: 1, overview: 1, events: 1, why: 1, capture: 1, ls: 0, show: 1, cat: 1, search: 1, diff: 1, replay: 1, note: 2, notebook: 0, repl: 0, mcp: 0 };
-if (!Object.hasOwn(verbs, verb ?? '') || rest.length < verbs[verb]) { console.log(HELP); process.exit(verb ? 1 : 0); }
+const {
+  values: o,
+  positionals: [verb, ...rest],
+} = parseArgs({ allowPositionals: true, options: OPTIONS });
+if (!Object.hasOwn(VERBS, verb ?? '') || rest.length < VERBS[verb]) { console.log(HELP); process.exit(verb ? 1 : 0); }
 
 const store = new Store(o.data ?? path.join(import.meta.dirname, '../data'));
 const opts = { functions: o.functions, manual: o.manual, headless: o.headless, shields: o.shields, args: o.arg, timeout: Number(o.timeout ?? 30000) };
@@ -155,6 +161,7 @@ try {
     const [from, to] = [o.from, o.to].map(numbered);
     await say('trace', { id: Number(rest[0]), script: Number(rest[1]), level: rest[2], from, to, fetch: o.fetch, limit: numbered(o.limit) });
   }
+  if (verb === 'taint') await say('taint', { id: Number(rest[0]), script: Number(rest[1]), to: rest[2], start: numbered(o.from), end: numbered(o.to), limit: numbered(o.limit) });
   if (verb === 'go') await go(store, rest[0], o.at);
   if (verb === 'slice') {
     const [from_ms, to_ms, from_ms_b, to_ms_b] = ['from', 'to', 'from-b', 'to-b'].map((k) => numbered(o[k]));
@@ -162,7 +169,15 @@ try {
   }
   if (verb === 'vm') {
     const [run, opcode, dispatcher, layer, thread, after, limit] = ['run', 'opcode', 'dispatcher', 'layer', 'thread', 'after', 'limit'].map((k) => numbered(o[k]));
-    await say('vm', { recording: rest[0], show: rest[1], against: o.against, run, opcode, dispatcher, layer, thread, after, limit });
+    await say('vm', { recording: rest[0], show: rest[1], against: o.against, fetch: o.fetch, run, opcode, dispatcher, layer, thread, after, limit });
+  }
+  if (verb === 'deobfuscate') {
+    const limit = o.out ? 100000 : numbered(o.limit);
+    if (o.out) {
+      const { code, ...about } = await harness(store).call('deobfuscate', { script: rest[0], limit });
+      fs.writeFileSync(o.out, code.text);
+      process.stdout.write(jsonLines(about));
+    } else await say('deobfuscate', { script: rest[0], after: numbered(o.after), limit });
   }
   if (verb === 'compare') await say('compare', { a: rest[0], b: rest[1], limit: numbered(o.limit) });
   if (verb === 'code') await say('code', { id: Number(rest[0]), script: numbered(rest[1]), function: numbered(rest[2]), show: o.show, limit: numbered(o.limit) });

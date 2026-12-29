@@ -10,6 +10,8 @@
 // ['given', what] came from outside  ['call', name, this, ...]  ['invoke', function, this, ...]
 // ['here', n], ['at', n] the same as pc and op, but counted from where a loop inside the handler is now
 // ['threw'] whether an error was caught, or [operator, ...].
+import { programsOf } from './call-trace.js';
+import { decodersOf } from './decoders.js';
 import { walk } from './formula.js';
 import { contentOf as contentsOf } from './same-code.js';
 import { isCode, OTHER, Ref, Shadow, stepsOf } from './shadow.js';
@@ -67,6 +69,8 @@ class Selections {
         this.#now = [f, i];
       },
       load: (node, object, key) => {
+        const [f, i] = this.#now;
+        node.by ??= { script: f.code.script, start: f.code.start, offset: i.offset };
         if (isCode(node.v) && node.v.what !== 'native' && isNumber(key.v)) this.#offer('table', key);
       },
       pick: (node) => this.#offer('switch', node),
@@ -90,9 +94,22 @@ class Selections {
   }
 }
 
+// What is only a disguise for constants does not show in the formulas.
+function settle(shadow, records) {
+  const { calls, definitions, lists, answers } = decodersOf(records);
+  Object.assign(shadow, { calls, definitions, lists, answers });
+}
+
 // { site, kind, path, heads, count, opcodes } of a dispatcher, or null. `which`: 1 is the most used one. `others` are
-// the rest, the most used first.
-export function findDispatch(records, { most = 3e6, which = 1 } = {}) {
+// the rest, the most used first. `fetch`: { start, offset } of the bytecode that reads the
+// program, if a person knows it.
+export function findDispatch(records, { most = 3e6, which = 1, plain, fetch } = {}) {
+  if (plain === undefined) {
+    // First without what decodes texts, which looks like an interpreter and runs far more often.
+    const { numbers, lists } = decodersOf(records);
+    const found = numbers.size || lists.size ? findDispatch(records, { most, which, fetch, plain: false }) : null;
+    return found ?? findDispatch(records, { most, which, fetch, plain: true });
+  }
   const sites = new Map();
   const hits = new Map(); // Beginning of a loop -> the last time it was passed
   let time = 0;
@@ -102,13 +119,24 @@ export function findDispatch(records, { most = 3e6, which = 1 } = {}) {
     if (!s)
       sites.set(
         site,
-        (s = { site, kind, code: f.code.number, count: 0, opcodes: new Set(), paths: new Map(), heads: null, last: 0 }),
+        (s = {
+          site,
+          kind,
+          code: f.code.number,
+          count: 0,
+          opcodes: new Set(),
+          paths: new Map(),
+          fetches: new Map(),
+          heads: null,
+          last: 0,
+        }),
       );
     s.count++;
     s.opcodes.add(value.v);
     for (const { node, path } of reads) {
       if (!s.paths.has(path)) s.paths.set(path, new Set());
       s.paths.get(path).add(node.args[1].v);
+      s.fetches.set(path, node.by);
     }
     const passed = [...hits].filter(([, at]) => at > s.last).map(([head]) => head);
     if (s.count > 1) s.heads = new Set(s.heads ? passed.filter((h) => s.heads.has(h)) : passed);
@@ -118,22 +146,27 @@ export function findDispatch(records, { most = 3e6, which = 1 } = {}) {
     ...selections.eyes(),
     head: (f, offset) => {
       hits.set(`${f.code.number}:${offset}`, ++time);
-      shadow.cut();
+      shadow.cutRound();
     },
   });
+  if (!plain) settle(shadow, records);
   shadow.run(stepsOf(records), most);
+  const isTagged = (by) => fetch && by?.start === fetch.start && by.offset === fetch.offset;
   const found = [];
   for (const s of sites.values()) {
     if (s.count < 6 || s.opcodes.size < 3) continue;
     // The program is what is read at many addresses. In TABLE[program[pc]] both are, and the inner one is meant.
     const moving = [...s.paths].filter(([, keys]) => keys.size > 2);
     if (!moving.length) continue;
-    s.path = moving.sort((a, b) => b[0].length - a[0].length)[0][0];
+    const tagged = moving.find(([path]) => isTagged(s.fetches.get(path)));
+    if (fetch && !tagged) continue;
+    s.path = (tagged ?? moving.sort((a, b) => b[0].length - a[0].length)[0])[0];
+    s.fetch = s.fetches.get(s.path); // The bytecode that reads the program
     found.push(s);
   }
   found.sort((a, b) => b.count - a.count || b.opcodes.size - a.opcodes.size);
   const chosen = found[which - 1];
-  return chosen ? { ...chosen, others: found.filter((s) => s !== chosen) } : null;
+  return chosen ? { ...chosen, plain, others: found.filter((s) => s !== chosen) } : null;
 }
 
 // Gives scopes and objects names that stay the same when an interpreter runs again with new ones: two that are first
@@ -251,6 +284,7 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions 
   const globals = new Map(); // Number of an object -> its name, if the script found it by that name
   const shadowEyes = {};
   const shadow = new Shadow(records, shadowEyes, like);
+  if (!dispatch.plain) settle(shadow, records);
 
   // ---- Formulas
   // -----------------------------------------------------------------------------------------------------------------
@@ -305,6 +339,12 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions 
         if (y[0] !== 'num' || !isNumber(y[1])) return ['+', x, y];
         if (x[0] === 'num' && isNumber(x[1])) return ['num', x[1] + y[1]];
         return x[0] === '+' && x[2][0] === 'num' ? ['+', x[1], ['num', x[2][1] + y[1]]] : ['+', x, y];
+      }
+      case 'in':
+      case 'instanceof': {
+        const f = [node.op, ...node.args.map(of)];
+        stretch.known.set(JSON.stringify(f), v);
+        return f;
       }
       default:
         return [node.op, ...node.args.map(of)];
@@ -502,7 +542,7 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions 
     const passes = name === 'apply' || name === 'call';
     const target = passes ? (isCode(receiver?.v) ? receiver : args[0]) : callee;
     if (target?.op !== 'cell' || target.v === handler) return false;
-    if (!isMemory(...target.args) && target.args[1].op === 'const') return false;
+    if (target.args[1].op === 'const') return false;
     leaving = target.v;
     return true;
   };
@@ -653,7 +693,33 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions 
   };
   shadow.run(stepsOf(records), most);
   finish(null);
-  return { dispatch, steps, runs, globals, made, versions, codes: shadow.codes, names: names.given };
+  const variables = namesOfVariables(records, runs);
+  const programs = programsOf(records); // Copies of what the interpreter read, the newest last
+  return {
+    dispatch,
+    variables,
+    programs,
+    steps,
+    runs,
+    globals,
+    made,
+    versions,
+    codes: shadow.codes,
+    names: names.given,
+  };
+}
+// What the script calls the variables that closures share: Map name in the formulas -> name in the script.
+function namesOfVariables(records, runs) {
+  const scopes = new Map(); // Number of the scope -> its names by slot
+  for (const { kind, fields: f } of records) if (kind === 'ContextNames') scopes.set(`c${f.object}`, new Map(JSON.parse(f.value))); // prettier-ignore
+  const variables = new Map();
+  for (const { scopes: own } of runs) {
+    for (const [name, scope] of own) {
+      const called = scopes.get(scope)?.get(Number(name.slice(name.lastIndexOf('.') + 1)));
+      if (called) variables.set(name, called);
+    }
+  }
+  return variables;
 }
 // Whether two keys are the same in every step, or in none: a number and another one, or places at a fixed distance.
 function alwaysApart(a, b) {

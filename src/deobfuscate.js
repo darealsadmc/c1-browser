@@ -1,0 +1,612 @@
+// Turns obfuscated code back into code a person can read, step by step, until nothing changes any more. Every step
+// keeps what the code does. What a step needs to be sure of and cannot find in the text comes from the recording:
+// which functions decode texts, and what they gave.
+import { Constants, isPlain, relayOf, written } from './constants.js';
+import { arranging, machineryOf } from './machinery.js';
+import { readable } from './readable.js';
+import { isListed, listOf, Rewrite } from './rewrite.js';
+import { isFunction, parse, scopesOf, usedBy, walk } from './scopes.js';
+import { straighten } from './straighten.js';
+import { unpack } from './unpack.js';
+
+const ROUNDS = 60;
+const NAME = /^[\p{ID_Start}$_][\p{ID_Continue}$]*$/u;
+const JUMP = /^(Return|Throw|Break|Continue)Statement$/;
+const READING = /^(slice|join|indexOf|lastIndexOf|includes|concat|at|length)$/; // They leave a list as it is
+
+// The number V8 has for a function: where its parameters begin.
+const beginOf = (fn, text) =>
+  fn.type === 'ArrowFunctionExpression' ? fn.start : text.indexOf('(', fn.id?.end ?? fn.start);
+
+class Round {
+  constructor(text, state) {
+    Object.assign(this, { text, state });
+    this.scope = scopesOf(parse(text));
+    this.nodes = [...this.scope.parents.keys()];
+    this.change = new Rewrite(text, this.scope.parents);
+    this.constants = new Constants(this.scope.of);
+    // For the arguments of a decoder also through variables that never change.
+    this.deep = new Constants(this.scope.of, (v) => this.valueOf(v));
+  }
+  // The only value a variable ever has, or null.
+  valueOf(variable) {
+    if (variable.kind === 'param' || variable.kind === 'catch' || variable.kind === 'import') return null;
+    if (!variable.writes.length) return variable.init;
+    if (variable.init || variable.writes.length > 1) return null;
+    const above = this.scope.parents.get(variable.writes[0]);
+    return above.type === 'AssignmentExpression' && above.operator === '=' ? above.right : null;
+  }
+  count(what, n = 1) {
+    this.state.counts[what] = (this.state.counts[what] ?? 0) + n;
+  }
+  replace(node, what, make) {
+    if (this.change.set(node, make)) this.count(what);
+  }
+  tableOf(variable) {
+    return variable && this.state.decoders.get(variable.name);
+  }
+  // The variable a node names.
+  named(node) {
+    return node?.type === 'Identifier' ? this.scope.of.get(node) : null;
+  }
+}
+
+// Every variable gets a name of its own, so that code can move without a name meaning something else afterwards.
+function nameApart({ scope, change }) {
+  const taken = new Set([...scope.of].filter(([, v]) => !v).map(([id]) => id.name));
+  for (const name of scope.program.names.keys()) taken.add(name);
+  const names = new Map();
+  for (const v of scope.variables) {
+    if (v.scope === scope.program) continue;
+    let { name } = v;
+    for (let n = 2; taken.has(name); n++) name = `${v.name}_${n}`;
+    taken.add(name);
+    if (name !== v.name) names.set(v, name);
+  }
+  for (const [id, v] of scope.of) if (names.has(v)) change.set(id, () => names.get(v));
+  return names;
+}
+
+function foldConstants(round) {
+  const { change, constants, scope } = round;
+  for (const node of round.nodes) {
+    const parent = scope.parents.get(node);
+    if (node.type === 'Literal') {
+      const isOdd = typeof node.value === 'string' ? /\\[xu]/.test(node.raw) : /^0[xob]/i.test(node.raw);
+      if (isOdd && !node.bigint && written(node.value) !== node.raw) change.set(node, () => written(node.value));
+      continue;
+    }
+    const found = /^(Unary|Binary)Expression$/.test(node.type) && constants.get(node);
+    if (found) {
+      const isDone = node.operator === '-' && node.argument?.type === 'Literal' && found.v < 0;
+      const isInside = parent && constants.get(parent) && /^(Unary|Binary)Expression$/.test(parent.type);
+      if (isDone || isInside) continue;
+      const text = written(found.v);
+      round.replace(node, 'constants', () => (/^\w+$|^"/.test(text) ? text : `(${text})`));
+    } else if (node.type === 'ConditionalExpression' && constants.get(node.test)) {
+      const taken = constants.get(node.test).v ? node.consequent : node.alternate;
+      round.replace(node, 'branches', () => `(${change.of(taken)})`);
+    } else if (node.type === 'LogicalExpression' && constants.get(node.left)) {
+      const { v } = constants.get(node.left);
+      const goesOn = node.operator === '&&' ? v : node.operator === '||' ? !v : v === null || v === undefined;
+      round.replace(node, 'branches', () => `(${change.of(goesOn ? node.right : node.left)})`);
+    } else if (node.type === 'MemberExpression' && node.computed) {
+      const key = constants.get(node.property)?.v;
+      if (typeof key === 'string' && NAME.test(key))
+        change.set(node, () => `${change.part(node.object)}${node.optional ? '?.' : '.'}${key}`);
+    } else if (/^(Property|MethodDefinition|PropertyDefinition)$/.test(node.type)) nameKey(node, round);
+  }
+}
+
+// `{ 'a': 1, ['b']: 2 }` as `{ a: 1, b: 2 }`.
+const SPECIAL = /^(__proto__|constructor|prototype)$/; // They mean something else without brackets
+function nameKey(node, { change, constants }) {
+  const key = constants.get(node.key)?.v;
+  if (typeof key !== 'string' || !NAME.test(key) || (node.computed && SPECIAL.test(key))) return;
+  if (!node.computed && node.key.type !== 'Literal') return;
+  change.set(node.key, () => key);
+  if (node.computed) change.set(node, () => change.inside(node).replace(/\[\s*([^\s\]]+)\s*\]/, '$1'));
+}
+
+// `decode(187)` becomes the text it gave when the script ran.
+function putTexts(round) {
+  const { scope, change, deep, state } = round;
+  const apart = arranging(scope, new Set(state.decoders.keys()));
+  for (const node of round.nodes) {
+    if (node.type !== 'CallExpression') continue;
+    const table = round.tableOf(round.named(node.callee));
+    if (!table || apart.some((s) => s.start <= node.start && node.end <= s.end)) continue;
+    const given = node.arguments.map((a) => deep.get(a));
+    if (given.some((a) => !a)) continue;
+    const values = given.map((a) => a.v ?? null);
+    while (values.length < table.params) values.push(null);
+    const key = JSON.stringify(values);
+    if (table.texts.has(key)) round.replace(node, 'texts', () => written(table.texts.get(key)));
+    else state.wanted.set(`${node.callee.name} ${key}`, { name: node.callee.name, key });
+  }
+  // `const d = decode;` only gives it another name.
+  for (const v of scope.variables) {
+    const value = round.valueOf(v);
+    if (!round.tableOf(round.named(value)) || state.decoders.has(v.name)) continue;
+    for (const id of v.refs) if (!v.writes.includes(id)) change.set(id, () => value.name);
+    state.spent.add(v.name);
+  }
+}
+
+// Numbers, texts and small functions that stand in an object or a list are put where they are used.
+function putParts(round) {
+  const { scope, change, constants, state } = round;
+  for (const v of scope.variables) {
+    const value = round.valueOf(v);
+    const parts = value && partsOf(value, constants);
+    if (!parts) continue;
+    const isList = value.type === 'ArrayExpression';
+    const places = v.refs.filter((id) => !v.writes.includes(id)).map((id) => ({ id, at: scope.parents.get(id) }));
+    if (
+      !places.every(({ id, at }) =>
+        isRead(id, at, scope.parents.get(at), { constants, isList, parents: scope.parents }),
+      )
+    )
+      continue;
+    let used = 0;
+    for (const { at } of places) {
+      const key = at.computed ? constants.get(at.property)?.v : at.property.name;
+      const part = parts.get(String(key));
+      if (key === undefined || !part) continue;
+      const call = scope.parents.get(at);
+      const isCalled = call.type === 'CallExpression' && call.callee === at;
+      if (isFunction(part)) {
+        if (isCalled && putCall(round, call, part)) used++;
+      } else if (!isCalled || part.type === 'Identifier') {
+        used++;
+        round.replace(at, 'parts', () => `(${change.of(part)})`);
+      }
+    }
+    if (used) state.spent.add(v.name);
+  }
+}
+// What an object or a list holds under each key, if all of it is simple.
+function partsOf(node, constants) {
+  const parts = new Map();
+  if (node.type === 'ArrayExpression') {
+    if (!node.elements.length || !node.elements.every((x) => x && constants.get(x))) return null;
+    node.elements.forEach((x, n) => parts.set(String(n), x));
+    return parts;
+  }
+  if (node.type !== 'ObjectExpression' || !node.properties.length) return null;
+  for (const p of node.properties) {
+    if (p.type !== 'Property' || p.kind !== 'init' || p.method) return null;
+    const key = p.computed ? constants.get(p.key)?.v : (p.key.name ?? p.key.value);
+    if (key === undefined || key === '__proto__') return null;
+    if (constants.get(p.value) || relayOf(p.value)) parts.set(String(key), p.value);
+    else if (!isStill(p.value)) return null;
+    else parts.delete(String(key));
+  }
+  return parts;
+}
+// Not simple yet, but it cannot change the object either: a call of a decoder that is not known, a part of another one.
+const isStill = (node) =>
+  ['CallExpression', 'BinaryExpression', 'MemberExpression', 'Identifier'].includes(node.type) &&
+  ![...walk(node)].some((x) => /Function|Assignment|Update|Object|Array/.test(x.type));
+// Whether an object is only looked into here.
+function isRead(id, at, above, { constants, isList, parents }) {
+  if (at?.type !== 'MemberExpression' || at.object !== id) return false;
+  if (above.type === 'AssignmentExpression' && above.left === at) return false;
+  if (above.type === 'UpdateExpression' || (above.type === 'UnaryExpression' && above.operator === 'delete'))
+    return false;
+  if (/Pattern|RestElement|For(In|Of)/.test(above.type) && above.right !== at) return false;
+  if (above.type === 'Property' && parents.get(above).type === 'ObjectPattern' && above.value === at) return false;
+  if (above.type !== 'CallExpression' || above.callee !== at) return true;
+  const key = at.computed ? constants.get(at.property)?.v : at.property.name;
+  return key === undefined ? !isList : READING.test(key) || !(key in []);
+}
+// `add(x, 3)` becomes `x + 3` for a function that only does that.
+function putCall(round, call, fn) {
+  const { change, scope } = round;
+  const relay = relayOf(fn);
+  if (!relay || call.optional || call.arguments.some((a) => a.type === 'SpreadElement')) return false;
+  const { params, body } = relay;
+  if (call.arguments.length !== params.length) return false;
+  // `a && b` may leave out b, but a call works out all arguments first.
+  if (body.type === 'LogicalExpression' && !call.arguments.slice(1).every(isPlain)) return false;
+  const given = new Map(params.map((p, n) => [p.name, call.arguments[n]]));
+  const owned = new Set(params.map((p) => scope.of.get(p)));
+  const text = (node) => {
+    if (node.type === 'Identifier' && owned.has(scope.of.get(node))) {
+      const argument = given.get(node.name);
+      const inner = change.of(argument);
+      // A method that is called through its object would get that object as `this`.
+      const isCallee = scope.parents.get(node).callee === node && argument.type === 'MemberExpression';
+      return isCallee ? `(0, ${inner})` : `(${inner})`;
+    }
+    let out = '';
+    let { start: at } = node;
+    for (const x of [node.left, node.right, node.object, node.property, node.callee, ...(node.arguments ?? [])]) {
+      if (!x || x.start < at) continue;
+      out += round.text.slice(at, x.start) + text(x);
+      at = x.end;
+    }
+    return out + round.text.slice(at, node.end);
+  };
+  round.replace(call, 'relays', () => `(${text(body)})`);
+  return true;
+}
+// A function around a decoder that only changes the numbers it is given.
+function putWrappers(round) {
+  const { scope, state } = round;
+  for (const v of scope.variables) {
+    const fn = round.valueOf(v);
+    const relay = fn && relayOf(fn);
+    if (relay?.body.type !== 'CallExpression' || !round.tableOf(round.named(relay.body.callee))) continue;
+    if (state.decoders.has(v.name)) state.decoders.delete(v.name);
+    for (const id of v.refs) {
+      const call = scope.parents.get(id);
+      if (call.type === 'CallExpression' && call.callee === id && putCall(round, call, fn)) state.spent.add(v.name);
+    }
+  }
+}
+
+// `(function (g) { g.a })({ get a() { return window; } })` uses names of the page through an object.
+function putGetters(round) {
+  const { scope, change } = round;
+  for (const v of scope.variables) {
+    const fn = v.kind === 'param' && !v.writes.length && v.at;
+    const call = fn && scope.parents.get(fn);
+    if (call?.type !== 'CallExpression' || call.callee !== fn || fn.params.length !== 1) continue;
+    const [given] = call.arguments;
+    if (given?.type !== 'ObjectExpression' || !given.properties.length) continue;
+    const names = new Map(given.properties.map((p) => [String(p.key.name ?? p.key.value), nameIn(p, scope)]));
+    const places = v.refs.map((id) => scope.parents.get(id));
+    if (![...names.values()].every(Boolean) || !places.every((at, n) => at.object === v.refs[n])) continue;
+    const keyOf = (at) => (at.computed ? round.constants.get(at.property)?.v : at.property.name);
+    if (!places.every((at) => names.has(keyOf(at)))) continue;
+    for (const at of places) round.replace(at, 'parts', () => names.get(keyOf(at)));
+    change.set(given, () => '');
+    change.set(fn.params[0], () => '');
+  }
+}
+function nameIn(p, scope) {
+  const [s, ...more] = p.kind === 'get' && !p.computed ? p.value.body.body : [];
+  const isName = s?.type === 'ReturnStatement' && !more.length && scope.of.get(s.argument) === null;
+  return isName ? s.argument.name : null;
+}
+
+// A function that does nothing, also one that first replaces itself by an empty one.
+function isNothing(variable) {
+  const fn = variable?.init;
+  if (!isFunction(fn) || fn.body.type !== 'BlockStatement') return false;
+  const { body } = fn.body;
+  if (!variable.writes.every((id) => id.start > fn.start && id.end < fn.end)) return false;
+  if (!body.length) return true;
+  const e = body.length === 1 && body[0].expression;
+  return (
+    e?.type === 'AssignmentExpression' &&
+    e.left.name === variable.name &&
+    isFunction(e.right) &&
+    e.right.body.type === 'BlockStatement' &&
+    !e.right.body.body.length
+  );
+}
+const hasOwnNames = (block) =>
+  block.body.some(
+    (s) => (s.type === 'VariableDeclaration' && s.kind !== 'var') || /^(Class|Function)Decl/.test(s.type),
+  );
+
+// `f(a = 1, b = 2)`, `a, b` and `x && y()` as the statements they stand for.
+function splitStatements(round) {
+  const { change, scope, state, constants } = round;
+  const { parents } = scope;
+  for (const node of round.nodes) {
+    const parent = parents.get(node);
+    const e = node.type === 'ExpressionStatement' && node.expression;
+    if (e) {
+      const list = (nodes) => () => nodes.map((x) => change.statement(x)).join('\n');
+      const callee = e.type === 'CallExpression' && round.named(e.callee);
+      if (e.type === 'SequenceExpression') change.put(node, list(e.expressions));
+      else if (callee && isNothing(callee) && !e.arguments.some((a) => a.type === 'SpreadElement')) {
+        change.put(node, list(e.arguments));
+        state.spent.add(callee.name);
+      } else if (e.type === 'ConditionalExpression')
+        change.put(node, () => `if (${change.of(e.test)}) {${change.statement(e.consequent)}} else {${change.statement(e.alternate)}}`); // prettier-ignore
+      else if (e.type === 'LogicalExpression' && e.operator !== '??')
+        change.put(node, () => `if (${e.operator === '||' ? '!' : ''}(${change.of(e.left)})) {${change.statement(e.right)}}`); // prettier-ignore
+      else if (constants.get(e) && !node.directive && !isDirective(node, parent)) change.put(node, () => '');
+    } else if (/^(Return|Throw|If|Switch)Statement$/.test(node.type)) {
+      const place = { ReturnStatement: 'argument', ThrowStatement: 'argument', SwitchStatement: 'discriminant' };
+      const s = node[place[node.type] ?? 'test'];
+      if (s?.type === 'SequenceExpression' && !change.has(s)) {
+        change.put(node, () => {
+          const [last, ...first] = s.expressions.toReversed();
+          change.set(s, () => `(${change.of(last)})`);
+          return `${first
+            .toReversed()
+            .map((x) => change.statement(x))
+            .join('\n')}\n${change.inside(node)}`;
+        });
+      } else if (node.type === 'IfStatement' && constants.get(node.test)) {
+        const [taken, left] = constants.get(node.test).v
+          ? [node.consequent, node.alternate]
+          : [node.alternate, node.consequent];
+        change.put(node, () => `${keptOf(left, round)}${taken ? change.of(taken) : ''}`);
+        round.count('branches');
+      }
+    } else if (node.type === 'VariableDeclaration' && node.declarations.length > 1 && isListed(node, parent))
+      change.put(node, () => node.declarations.map((d) => `${node.kind} ${change.of(d)};`).join('\n'));
+    else if (node.type === 'BlockStatement' && isListed(node, parent) && !hasOwnNames(node))
+      change.put(node, () => node.body.map((s) => change.of(s)).join('\n'));
+    const other = node.type === 'IfStatement' && node.alternate;
+    if (other?.type === 'BlockStatement' && other.body.length === 1 && other.body[0].type === 'IfStatement')
+      change.set(other, () => ` ${change.of(other.body[0])}`);
+    const list = listOf(node);
+    const end = list?.findIndex((s) => JUMP.test(s.type)) ?? -1;
+    if (end < 0) continue;
+    for (const s of list.slice(end + 1)) {
+      if (s.type === 'FunctionDeclaration' || (s.type === 'VariableDeclaration' && isBare(s))) continue;
+      change.put(s, () => keptOf(s, round));
+      round.count('branches');
+    }
+  }
+}
+const isBare = (s) => s.kind === 'var' && s.declarations.every((d) => !d.init);
+const isDirective = (node, parent) =>
+  typeof node.expression.value === 'string' && listOf(parent)?.[0] === node && !/Case/.test(parent.type);
+// The variables that a statement declares for the code around it. They exist also when it never runs.
+function keptOf(node, { scope }) {
+  if (!node) return '';
+  const names = scope.variables.filter(
+    (v) =>
+      (v.kind === 'var' || v.kind === 'function') &&
+      v.declared.every((d) => d.start >= node.start && d.end <= node.end) &&
+      !(v.scope.node.start >= node.start && v.scope.node.end <= node.end) &&
+      v.refs.some((d) => d.start < node.start || d.end > node.end),
+  );
+  return names.length ? `var ${names.map((v) => v.name).join(', ')};` : '';
+}
+
+// `var a; ... a = 1;` declares the variable where it gets its first value.
+function declareLate({ scope, change }) {
+  for (const v of scope.variables) {
+    if (v.kind !== 'var' || v.init || v.declared.length > 1 || !v.writes.length) continue;
+    const list = scope.parents.get(v.at);
+    if (list.declarations.length > 1 || !isListed(list, scope.parents.get(list))) continue;
+    const [first] = v.writes.toSorted((a, b) => a.start - b.start);
+    const e = scope.parents.get(first);
+    const s = scope.parents.get(e);
+    const isFirst = v.refs.every((id) => id.start >= first.start);
+    const isSame = functionOf(first, scope.parents) === v.scope.node;
+    if (!isFirst || !isSame || e.type !== 'AssignmentExpression' || e.operator !== '=' || e.left !== first) continue;
+    if (s.type !== 'ExpressionStatement' || !isListed(s, scope.parents.get(s)) || change.has(s)) continue;
+    if (!change.put(list, () => '')) continue;
+    change.put(s, () => `var ${v.name} = (${change.of(e.right)});`);
+  }
+}
+function functionOf(node, parents) {
+  let x = parents.get(node);
+  while (x && !isFunction(x) && x.type !== 'Program' && x.type !== 'StaticBlock') x = parents.get(x);
+  return x;
+}
+
+// `var a; if (!a) { a = 1; }`: where a variable is asked for the first time it holds nothing yet.
+function answerFirst(round) {
+  const { scope, change } = round;
+  for (const v of scope.variables) {
+    if (v.kind !== 'var' || v.init || v.declared.length > 1 || v.scope === scope.program) continue;
+    const body = listOf(v.scope.node.body);
+    const first = body?.find((s) => v.refs.some((id) => id.start >= s.start && id.end <= s.end));
+    const isAsked = first?.type === 'IfStatement' && !first.alternate && first.test.operator === '!';
+    if (isAsked && scope.of.get(first.test.argument) === v) change.put(first, () => change.of(first.consequent));
+  }
+}
+// A last parameter that no call ever gives is a variable: `function f(a, b) { if (!b) { b = 1; } }`, called as `f(1)`.
+function dropParams(round) {
+  const { scope, change } = round;
+  const { parents } = scope;
+  for (const v of scope.variables) {
+    const { at: fn } = v;
+    if (v.kind !== 'function' || v.writes.length || v.declared.length > 1 || !fn.params.length) continue;
+    const calls = v.refs.map((id) => parents.get(id));
+    if (!calls.length || !calls.every((c, n) => c.type === 'CallExpression' && c.callee === v.refs[n])) continue;
+    if (calls.some((c) => c.arguments.some((a) => a.type === 'SpreadElement'))) continue;
+    const last = fn.params.at(-1);
+    if (last.type !== 'Identifier' || calls.some((c) => c.arguments.length >= fn.params.length)) continue;
+    if ([...walk(fn)].some((x) => x.type === 'Identifier' && x.name === 'arguments')) continue;
+    const { body } = fn.body;
+    if (change.has(fn) || change.has(fn.body)) continue;
+    change.set(fn, () => {
+      const names = fn.params.slice(0, -1).map((p) => change.of(p));
+      const kind = `${fn.async ? 'async ' : ''}function${fn.generator ? '*' : ''}`;
+      return `${kind} ${fn.id.name}(${names}) {\nvar ${last.name};${body.map((s) => change.of(s)).join('\n')}}`;
+    });
+    round.count('removed');
+  }
+}
+// A function inside of another one that nothing there uses.
+function dropUnused(round) {
+  const { scope, change } = round;
+  for (const v of scope.variables) {
+    if (
+      v.kind === 'var' &&
+      v.scope !== scope.program &&
+      !v.writes.length &&
+      !v.refs.length &&
+      v.declared.length === 1
+    ) {
+      const list = scope.parents.get(v.at);
+      const canGo = list.declarations.length === 1 && isListed(list, scope.parents.get(list));
+      if (canGo && (!v.init || isFunction(v.init)) && change.put(list, () => '')) round.count('removed');
+      continue;
+    }
+    if (v.kind !== 'function' || v.scope === scope.program || v.declared.length > 1) continue;
+    if (!v.refs.every((id) => v.at.start <= id.start && id.end <= v.at.end)) continue;
+    if (change.put(v.at, () => '')) round.count('removed');
+  }
+}
+// What nothing uses any more because its parts were put elsewhere.
+function dropSpent(round) {
+  const { scope, change, state } = round;
+  for (const v of scope.variables) {
+    if (!state.spent.has(v.name)) continue;
+    const isInside = (id) => id.start >= v.at.start && id.end <= v.at.end;
+    if (!v.refs.every(isInside) || v.declared.length > 1) continue;
+    if (v.kind === 'function') change.put(v.at, () => '');
+    else {
+      const list = scope.parents.get(v.at);
+      const canGo = list.type === 'VariableDeclaration' && list.declarations.length === 1;
+      if (!canGo || !isListed(list, scope.parents.get(list)) || !isHarmless(v.init, round)) continue;
+      change.put(list, () => '');
+    }
+    round.count('removed');
+  }
+}
+const isHarmless = (node, round) =>
+  isPlain(node) ||
+  (node.type === 'ObjectExpression' && !!partsOf(node, round.constants)) ||
+  (node.type === 'CallExpression' && node.callee.property?.name === 'split' && isPlain(node.callee.object));
+
+const STEPS = [
+  foldConstants,
+  putTexts,
+  putParts,
+  putGetters,
+  putWrappers,
+  straighten,
+  splitStatements,
+  answerFirst,
+  declareLate,
+  dropSpent,
+  dropParams,
+  dropUnused,
+];
+const CAREFUL = [foldConstants, putTexts, splitStatements];
+
+function rounds(text, state, steps) {
+  let now = text;
+  for (let n = 0; n < ROUNDS; n++) {
+    state.wanted.clear();
+    const round = new Round(now, state);
+    // One step after the other, but those that do not touch the same nodes share a round.
+    steps.forEach((step) => step(round));
+    if (!round.change.size) return now;
+    const next = round.change.of(round.scope.ast);
+    if (next === now) return now;
+    now = next;
+  }
+  state.notes.push(`stopped after ${ROUNDS} rounds, more could be done`);
+  return now;
+}
+
+// `_0x3f2a` says nothing; `v7`, `fn2` and `p1` are at least short.
+function nameShort({ scope, change }) {
+  const taken = new Set([...scope.of].map(([id]) => id.name));
+  const counts = {};
+  for (const v of scope.variables) {
+    if (!/^_0x[\da-f]+(_\d+)?$/.test(v.name)) continue;
+    const kind = isFunction(v.init) ? 'fn' : v.kind === 'param' ? 'p' : 'v';
+    let name;
+    do name = `${kind}${(counts[kind] = (counts[kind] ?? 0) + 1)}`;
+    while (taken.has(name));
+    for (const id of [...v.declared, ...v.refs]) change.set(id, () => name);
+  }
+}
+
+// { code, counts, notes, decoders }. `tables`: from src/decoders.js, for a script that began at the same position.
+// `decode(program, calls)` runs the part of the script that decodes, for calls that never happened, and gives a list
+// of texts.
+export async function deobfuscate(source, { tables = [], decode } = {}) {
+  const state = { decoders: new Map(), wanted: new Map(), spent: new Set(), counts: {}, notes: [] };
+  const { text, layers, whereIs } = unpack(source);
+  if (layers) state.counts.unpacked = layers;
+  const first = new Round(text, state);
+  const isOpen = first.scope.isOpen;
+  if (isOpen) state.notes.push('eval or with can see the variables, so none was moved, renamed or removed');
+  const renamed = isOpen ? new Map() : nameApart(first);
+  const byPlace = new Map([...tables].map((t) => [`${t.start} ${t.end}`, t]));
+  const found = new Map();
+  for (const v of first.scope.variables) {
+    const fn = isFunction(v.init) ? v.init : first.valueOf(v);
+    const table = isFunction(fn) && byPlace.get(`${whereIs(beginOf(fn, text))} ${whereIs(fn.end)}`);
+    if (table) found.set(v, { fn, table });
+  }
+  for (const [v, { fn, table }] of found) {
+    if (!table.isBusy && usesTexts(fn, first, found)) continue;
+    const params = Math.max(...[...table.texts.keys()].map((k) => JSON.parse(k).length));
+    state.decoders.set(renamed.get(v) ?? v.name, { texts: new Map(table.texts), params, seen: table.texts.size });
+  }
+  const steps = isOpen ? CAREFUL : STEPS;
+  const named = first.change.of(first.scope.ast);
+  let now = rounds(named, state, steps);
+  if (!isOpen && state.decoders.size) {
+    const machinery = (code) => machineryOf(new Round(code, state).scope, code, new Set(state.decoders.keys()));
+    if (state.wanted.size && decode && (await decodeRest(machinery(named), state, decode)))
+      now = rounds(now, state, steps);
+    const { rest, removed } = machinery(now);
+    if (removed) {
+      now = rounds(rest, state, steps);
+      state.counts.removed = (state.counts.removed ?? 0) + removed;
+    }
+  }
+  if (!isOpen) now = unusedLast(now, state);
+  if (state.wanted.size) state.notes.push(`${state.wanted.size} calls of a decoder never ran and are not decoded`);
+  if (now.includes('(((.+)+)+)+$')) state.notes.push('it checks its own text and would hang after a change');
+  if (!isOpen) {
+    const last = new Round(now, state);
+    nameShort(last);
+    now = last.change.of(last.scope.ast);
+  }
+  const { code } = await readable(now);
+  return { code, counts: state.counts, notes: state.notes, decoders: [...state.decoders.keys()] };
+}
+
+// Functions that nothing in the script uses go to the end, with all that only they use. Another script could still
+// call them, so they are not removed.
+function unusedLast(text, state) {
+  const { scope } = new Round(text, state);
+  const lonely = scope.variables.filter(
+    (v) => v.scope === scope.program && v.kind === 'function' && v.refs.every((id) => v.at.start <= id.start && id.end <= v.at.end), // prettier-ignore
+  );
+  if (!lonely.length) return text;
+  const { rest, taken } = machineryOf(scope, text, new Set(lonely.map((v) => v.name)));
+  if (!taken || !rest.replace(/[\s;]/g, '')) return text;
+  state.notes.push(`${lonely.length} functions are not used by this script and stand at its end`);
+  return `${rest}\n\n// Nothing in this script uses what follows.\n${taken}`;
+}
+
+// Whether a function needs decoded texts for itself: it calls a decoder with something else than what it was given.
+// Such a function is a part of the program that happens to give texts.
+function usesTexts(fn, round, found) {
+  const { scope } = round;
+  return [...walk(fn.body)].some((node) => {
+    if (node.type !== 'CallExpression') return false;
+    let called = round.named(node.callee);
+    called = round.named(called && round.valueOf(called)) ?? called;
+    if (!found.has(called)) return false;
+    const names = node.arguments.flatMap((a) => [...usedBy(a, scope).variables]);
+    return !names.some((v) => fn.start <= v.at.start && v.at.end <= fn.end && v.kind !== 'const');
+  });
+}
+
+// Lets the decoders themselves work out what is missing. What they gave in the recording has to come out again.
+async function decodeRest({ program }, { decoders, wanted, notes, counts }, decode) {
+  if (!program) return false;
+  const known = [...decoders].flatMap(([name, d]) =>
+    [...d.texts]
+      .filter(() => program.names.has(name))
+      .slice(0, 20)
+      .map(([key, text]) => ({ name, key, text })),
+  );
+  const open = [...wanted.values()].filter((w) => program.names.has(w.name));
+  const texts = await decode(program.code, [...known, ...open]);
+  if (!texts || known.some((k, n) => texts[n] !== k.text)) {
+    notes.push('the decoders alone gave other texts than in the recording, so only recorded texts are used');
+    return false;
+  }
+  let found = 0;
+  for (const [n, { name, key }] of open.entries()) {
+    const text = texts[known.length + n];
+    if (typeof text !== 'string') continue;
+    decoders.get(name).texts.set(key, text);
+    found++;
+  }
+  counts.decoded_apart = found;
+  return found > 0;
+}

@@ -63,10 +63,14 @@ const PROGRAMS = {
   branch: { recorded: [[1, 3, 50, 7]], others: [[[11]], [[3, 3, 12, 0, -4]], [[10.5, 10]]], has: [/"big,"/, /"three,"/] },
 }; // prettier-ignore
 
-for (const [name, { recorded, others, has }] of Object.entries(PROGRAMS)) {
-  test(`a function virtualized by js-virtualizer is decompiled: ${name}`, { skip }, async () => {
+// `obfuscated`: the same VM after the tool's second stage, js-confuser: texts and names encoded, constants in a list,
+// questions with only one answer, and variables renamed.
+const FORMS = Object.entries(PROGRAMS).flatMap(([name, p]) => [{ name, file: name, ...p }, { name, file: `${name}.obfuscated`, ...p }]); // prettier-ignore
+
+for (const { name, file, recorded, others, has } of FORMS) {
+  test(`a function virtualized by js-virtualizer is decompiled: ${file}`, { skip }, async () => {
     const original = new Function(`${JSON.parse(read(`${name}.json`)).code}\nreturn f`)();
-    const source = `${read(`${name}.js`)}\n${call(recorded)}`;
+    const source = `${read(`${file}.js`)}\n${call(recorded)}`;
     const { recording } = await run(source, true, null, ['--steps=all']);
     const lifted = lift(recording.records);
     const { code, params } = decompile(lifted, explain(lifted));

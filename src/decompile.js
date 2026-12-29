@@ -18,6 +18,7 @@ import { change, evaluate, same, text, UNKNOWN, walk } from './formula.js';
 import { algorithmsIn } from './algorithms.js';
 import { Beginning, Guests } from './guests.js';
 import { addressLists, blockOf, functionsOf, instructionsOf } from './instructions.js';
+import { NeverRan } from './never-ran.js';
 import { Ref } from './shadow.js';
 import { isStandard } from './standard.js';
 import { structure } from './structure.js';
@@ -210,7 +211,7 @@ function ownLists(instructions) {
 
 // Short names: Map text of a formula -> { name, kind, f }. `kind` is own (r3 is a variable), list, or variable.
 // `taken` are the names of lists and variables in all functions, `common` the variables that all of them share.
-function namesFor(formulas, places, program, initial, fixed, { taken, common }) {
+function namesFor(formulas, places, program, initial, fixed, { taken, common, variables }) {
   const names = new Map();
   const mine = new Set(); // Registers are local, so each function may call them r
   const call = (wish, as = taken) => {
@@ -218,6 +219,13 @@ function namesFor(formulas, places, program, initial, fixed, { taken, common }) 
     for (let n = 2; taken.has(name) || mine.has(name); n++) name = `${wish}${n}`;
     as.add(name);
     return name;
+  };
+  // A name that the script gave, unless it was made short or looks like one of ours.
+  const original = (name) => {
+    const given = variables.get(name);
+    return given && /^[\w$]{2,}$/.test(given) && !/^([a-z]|mem|code)_?\d*$/.test(given) && !isStandard(given)
+      ? given
+      : null;
   };
   const stacks = new Set(fixed.filter((p) => p[0] === 'cell').map((p) => str(p[1])));
   const holders = new Map();
@@ -229,12 +237,12 @@ function namesFor(formulas, places, program, initial, fixed, { taken, common }) 
     const own = places.own.has(key);
     const name = own
       ? call(stacks.has(key) ? 's_' : mine.has('r') ? 'q' : 'r', mine)
-      : call(isProgram ? 'code' : 'mem');
+      : call(original(f[1]) ?? (isProgram ? 'code' : 'mem'));
     names.set(key, { name, kind: own ? 'own' : 'list', f });
   }
   for (const g of formulas.flatMap((f) => [...walk(f)])) {
     if (g[0] !== 'var' || names.has(str(g))) continue;
-    const name = /^t\d+$/.test(g[1]) ? g[1] : (common.get(g[1]) ?? call('v'));
+    const name = /^t\d+$/.test(g[1]) ? g[1] : (common.get(g[1]) ?? call(original(g[1]) ?? 'v'));
     if (places.shared.has(g[1])) common.set(g[1], name);
     names.set(str(g), { name, kind: 'variable', f: g });
   }
@@ -304,6 +312,17 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
   const assumed = new Set(); // Checks of the interpreter that never failed
   const outputs = [...run.outputs.values()];
   const instructions = nodes.map((n) => blockOf(n, { fixed, operands, functions, lists, tables, assumed, outputs }));
+  // Where no step went, as far as the copy of the program tells.
+  const unseen = new NeverRan(lifted, explained, made);
+  for (const b of instructions) {
+    for (const { end, way } of b.ways) {
+      const isAddress = end.go !== undefined && /^\d+$/.test(end.go) && !found.has(end.go);
+      const n = isAddress && !functions ? unseen.add(Number(end.go), found.get(b.id), way) : null;
+      if (!n) continue;
+      made.withoutLoops(n.id, n);
+      instructions.push(blockOf(n, { fixed, operands, functions, lists, tables, assumed, outputs }));
+    }
+  }
   const own = ownLists(instructions);
   for (const key of own) if (isShared(JSON.parse(key))) own.delete(key);
   const places = new Places(own, guests.shared);
@@ -373,7 +392,7 @@ function linesOf(bodies, entry, names) {
 // { code, lines: [{ text, pc }], params: [{ name, value }], listing, missing, functions }
 export function decompile(lifted, explained, { run: index = 0, others = [] } = {}) {
   const guests = new Guests(lifted, index, others);
-  const naming = { taken: new Set(), common: new Map() };
+  const naming = { taken: new Set(), common: new Map(), variables: lifted.variables };
   const about = { lifted, explained, guests, naming };
   const main = functionOf(about, guests.main);
   // Every function that main or another one of them calls.
@@ -403,8 +422,10 @@ export function decompile(lifted, explained, { run: index = 0, others = [] } = {
     ...main.lines(),
     { text: '}' },
   ];
-  const code = marked(lines, found);
   const parts = [...all.values()];
+  const listed = joinedListing(parts.map((f) => f.listing()));
+  const ran = new Set(listed.filter((r) => r.count).map((r) => r.pc));
+  const code = marked(lines, found, new Set(listed.map((r) => r.pc).filter((pc) => !ran.has(pc))));
   return {
     code: code.map((l) => l.text).join('\n'),
     lines: code,
@@ -412,8 +433,8 @@ export function decompile(lifted, explained, { run: index = 0, others = [] } = {
     algorithms: found,
     params: takes,
     initial: main.initial,
-    names: new Map(parts.reverse().flatMap((f) => [...f.names])),
-    listing: joinedListing(parts.map((f) => f.listing())),
+    names: new Map([...parts].reverse().flatMap((f) => [...f.names])),
+    listing: listed,
     missing: [...new Set(parts.flatMap((f) => f.missing))],
     assumed: [...new Set(parts.flatMap((f) => [...f.assumed]))],
     functions: parts.reduce((sum, f) => sum + f.subroutines, parts.length - 1),
@@ -486,8 +507,9 @@ function guestText(f, { all, guests, main, start, naming }) {
   ];
 }
 // The names of known algorithms, behind the line where the first of their constants is used.
-function marked(lines, found) {
+function marked(lines, found, unseen) {
   const notes = new Map();
+  lines.forEach((l, n) => unseen.has(l.pc) && notes.set(n, ['never ran']));
   for (const { name, sure, pc } of found) {
     const at = Math.max(0, lines.findIndex((l) => pc !== undefined && l.pc === pc)); // prettier-ignore
     notes.set(at, [...(notes.get(at) ?? []), `${name} (${sure})`]);

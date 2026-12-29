@@ -5,6 +5,8 @@ encrypted it. This file says how that is answered, and what the answer is worth.
 
     recording -> replay with --c1-trace=level=steps -> src/shadow.js -> src/taint.js -> pieces of a text, each with its sources
 
+`c1 taint <session> <script> [to]` runs it, and so does the verb `taint`: one row for each argument or field handed out, with its parts.
+
 ## The plan and what changed
 
 The plan spoke of labels kept beside V8's values while a page runs. Level B of the trace ([TRACER.md](TRACER.md)) already writes every
@@ -21,6 +23,9 @@ all of them, and rules can be mended without a build.
   reported like any other source. Leaving it out would read as "a constant".
 
 Every source is a `value`, when it went into the calculation, or a `choice`, when it only picked which element of a table was read.
+
+`new Date()` and `new` of a class of the browser are sources by that name. `new Uint8Array(4)`, `new Date(5)` or `new URL(text)` are not: they
+hold only what they were given.
 
 ## What a way out is
 
@@ -44,3 +49,8 @@ text gets all the sources of everything that went in. So an answer can be too co
   between threads are not followed yet.
 - **Untraced scripts.** What they put into an object counts as a constant of that object, or as `unknown` where it was passed on.
 - Memory: every value keeps its history, so this is for one script and not for a whole site.
+
+## Measured
+
+A VM made by js-virtualizer (`bench/others`) hashes 40 characters of the user agent, and the page sends the hash with the width of the screen.
+Recorded and replayed in the browser, the hash leads back to `Navigator.userAgent` alone and the width to `Screen.width`, in 7 seconds.
