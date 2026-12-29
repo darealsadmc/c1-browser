@@ -27,6 +27,11 @@ const STATES = {
   wrong: ['Wrong result', 'With the recorded input this program gives another result than was recorded'],
   none: ['No program found', 'No candidate explains the work of the script'],
 };
+/** What a place in this view is called in the list of the last ones. */
+export function placeSaid({ part, n, opcode }) {
+  const more = part === 'opcodes' ? opcode && `opcode ${opcode}` : ['steps', 'program'].includes(part) && `step ${count(n)}`; // prettier-ignore
+  return [PARTS[part], more].filter(Boolean).join('  ');
+}
 const COMMAND = 'c1 vm <session>:<script> --keep trace.c1rec';
 const CHECK = 'c1 vm <session>:<script>';
 const COMPARED =
@@ -331,7 +336,7 @@ function stepBar(tracer) {
   const { meta, now } = tracer;
   const { address, opcode, run, before = -1, after = -1, does = [], changes = [] } = tracer.moment.data ?? {};
   const isKnown = !tracer.moment.data || does.length > 0;
-  const go = (n) => () => tracer.go(n);
+  const go = (n) => () => tracer.go(n, true);
   const input = el('input', {
     type: 'number',
     class: 'step',
@@ -420,14 +425,14 @@ export class Course {
       const { from, to } = this.#data;
       return Math.min(to - 1, from + Math.floor((Math.max(0, e.offsetX) / node.clientWidth) * (to - from)));
     };
-    const go = (e) => tracer.go(stepAt(e));
+    const go = (e, isDrag) => tracer.go(stepAt(e), isDrag);
     node.onpointerdown = (e) => {
       node.setPointerCapture(e.pointerId);
       go(e);
     };
     node.onpointermove = (e) => {
       if (!this.#data) return;
-      if (e.buttons & 1) go(e);
+      if (e.buttons & 1) go(e, true);
       showTip(e, `step ${count(stepAt(e))}`);
     };
     node.onpointerleave = hideTip;

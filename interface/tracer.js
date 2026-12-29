@@ -3,6 +3,8 @@
 import { Latest } from './latest.js';
 
 const FIRST = { part: 'steps', n: 0, thread: 1, dispatcher: 1, choices: {}, against: 'last', pin: null, role: '', changed: false, opcode: '' }; // prettier-ignore
+// What makes another place of the view for back and forward. The rest is how somebody looks at it.
+const OF_PLACE = ['part', 'thread', 'dispatcher', 'n', 'role', 'opcode'];
 const ANSWERS = ['program', 'moment', 'course', 'cells', 'opcodes', 'sent'];
 
 export class Tracer {
@@ -14,6 +16,7 @@ export class Tracer {
   since = 0; // When it began
   range = null; // [from, to] of the steps in the picture, or null for all
   #make;
+  #move;
   #later;
   #source;
   #worker = null;
@@ -24,8 +27,10 @@ export class Tracer {
   #start;
   #end = () => {}; // Says that the lifting is over
 
-  // make() starts the worker; later() draws the page again; start() is that of jobs.js
-  constructor(make, later, start = () => () => {}) {
+  // make() starts the worker; later() draws the page again; start() is that of jobs.js; move(change) makes a change that
+  // leads to another place.
+  constructor(make, later, start = () => () => {}, move = (change) => change()) {
+    this.#move = move;
     this.#start = start;
     this.#make = make;
     this.#later = later;
@@ -94,19 +99,31 @@ export class Tracer {
   handler(opcode) {
     return { kind: 'handler', ...this.meta.interpreter, opcode };
   }
-  set(more) {
-    this.now = { ...this.now, ...more };
+  // isWalk: from one step to the next. Going back does not take each of them.
+  set(more, isWalk = false) {
+    const change = () => (this.now = { ...this.now, ...more });
+    if (!isWalk && OF_PLACE.some((k) => k in more && more[k] !== this.now[k])) this.#move(change);
+    else change();
     this.#later(0);
   }
-  go(n) {
+  get place() {
+    return Object.fromEntries(OF_PLACE.map((k) => [k, this.now[k]]));
+  }
+  // Back at a place. What a person said about the values of another VM is not about this one.
+  stand(place) {
+    const isSame = place.thread === this.now.thread && place.dispatcher === this.now.dispatcher;
+    this.now = { ...this.now, ...place, ...(!isSame && { choices: {}, pin: null, against: 'last' }) };
+    this.#later(0);
+  }
+  go(n, isWalk = false) {
     if (!this.meta || !Number.isInteger(n)) return;
-    this.set({ n: Math.max(0, Math.min(this.meta.steps - 1, n)) });
+    this.set({ n: Math.max(0, Math.min(this.meta.steps - 1, n)) }, isWalk);
   }
   // To the step before or after this one at the same address, in the same run.
   goSame(way) {
     const { before, after } = this.moment.data ?? {};
     const n = way < 0 ? before : after;
-    if (n >= 0) this.go(n);
+    if (n >= 0) this.go(n, true);
   }
   async goAddress(address) {
     const { n } = await this.ask('next', { address, n: this.now.n });

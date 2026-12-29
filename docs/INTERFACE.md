@@ -104,7 +104,8 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 - The chosen row comes into sight when it is chosen and when the room for the table changes, and is left alone while somebody scrolls.
 - `Ctrl+K` (`interface/palette.js`, names from `src/finder.js`) goes to a view, action, site, request, script, function, API, cookie or opcode by
   any part of its name; without a word it lists the last places.
-- `[` and `]` go back and forward (`interface/trail.js`) through views, details and places in code, with filter, time and scroll place.
+- `[` and `]` go back and forward (`interface/trail.js`) through views, details and places in code, with filter, time and scroll place. In the VM view a
+  jump, another part and another VM are places; steps one after another and a drag over the picture are not.
 - Fingerprint (`interface/fingerprint-view.js`, data in `src/surfaces.js`) has every question to the browser once, by surface: what it was
   asked for, what it gave, and the hosts, cookies and messages the answer went into. A picture that a canvas gave is drawn from its data URL
   with the recorded calls since the last time a picture was read. Only text and measures are recorded, not lines and shapes, and the

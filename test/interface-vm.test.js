@@ -75,6 +75,22 @@ test('a step shows its instruction, what was held and what changed', { skip, tim
   await c1(part('Program'));
   await until('the name in the program', () => c1(rows('vm-program')), (r) => /^6 2 add (r2, r1 )?r2 \+= r1/.test(r[2])); // prettier-ignore
 
+  // Back goes to the step from before a jump, not through every step of a walk.
+  const step = () => c1(`document.querySelector('.step').value`);
+  const isAt = (n) => until(`step ${n}`, step, (v) => v === String(n));
+  await go(5);
+  await isAt(5);
+  for (const n of [6, 7]) {
+    await c1(key('.'));
+    await isAt(n);
+  }
+  await go(1);
+  await isAt(1);
+  await c1(`document.getElementById('turn-back').click()`);
+  await isAt(7);
+  await c1(`document.getElementById('turn-on').click()`);
+  await isAt(1);
+
   // Ctrl+K finds it by that name.
   await c1(`document.getElementById('anywhere').click()`);
   await c1(`(() => { const i = document.querySelector('#palette input'); i.value = 'opcode add'; i.dispatchEvent(new Event('input')); })()`); // prettier-ignore
