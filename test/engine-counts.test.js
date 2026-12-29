@@ -98,7 +98,10 @@ test('the recording has the true number of calls, by page, frame and worker', { 
     return [calls, calls_are, known];
   };
   assert.deepEqual(row('Screen.width'), [153, 'exact', 153]);
-  assert.deepEqual(row('Window.devicePixelRatio'), [5000, 'exact', 2000]);
+  // Up to build 52 the lines of the first 2,000 calls are known. Later each line has a share of its own.
+  const [calls, areExact, known] = row('Window.devicePixelRatio');
+  assert.deepEqual([calls, areExact], [5000, 'exact']);
+  assert.ok(known >= 2000 && known <= 5000, `${known} calls with a line`);
   // Each line by itself: 100 in the first loop, 20 in the second.
   const lines = Map.groupBy(
     items.filter((i) => i.name === 'Screen.width'),
