@@ -432,3 +432,11 @@ body:not(.below) .arrange::before { transform: rotate(-90deg); }
 #provenance ol { margin: 4px 0 0; padding: 4px 0 0; border-top: 1px solid var(--rule); list-style: none; }
 #provenance li:has(.num) { display: grid; grid-template-columns: 56px minmax(0, 1fr) minmax(0, max-content); gap: 10px; }
 #provenance .cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The lines of the timeline */
+.track { height: 24px; cursor: crosshair; }
+.track svg { display: block; width: 100%; height: 100%; }
+.track path { fill: var(--kind, var(--soft)); }
+.track path.going { opacity: 0.45; }
+.clock-marks { position: relative; flex: 1; align-self: stretch; }
+.clock-marks span { position: absolute; padding-left: 3px; border-left: 1px solid var(--axis); font-weight: 400; white-space: nowrap; }

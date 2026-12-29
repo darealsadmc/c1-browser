@@ -48,6 +48,8 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 - The tree holds functions that led to a recorded event. A function that asks the browser for nothing leaves no trace in a recording.
 - A right click on a row pins or mutes its host, script or function (`interface/pins.js`), for this site on this computer. Pinned ones are
   buttons above the view. Muted ones are out of every view, and the bar says how many events that hides and shows them again.
+- Timeline (`interface/timeline-view.js`, `interface/lines.js`) has every event on one clock, in lines by script, host, kind or thread. A bar is
+  how long a request or a run took. A click opens the event at that place, a drag picks the time for all views.
 - In the VM view the pointer on a value, or on what was sent, shows how it was made (`interface/provenance.js`, `interface/value-chain.js`):
   where it began and the operations up to it. Of a long way the middle is left out, with its number; a click opens the whole.
 - The same menu marks a row of Network, Trace, Scripts or Hits with a colour and a short text (`interface/marks.js`, `interface/mark-menu.js`).

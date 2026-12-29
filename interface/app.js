@@ -28,6 +28,7 @@ import { markView, rail, VIEWS } from './rail.js';
 import { Palette } from './palette.js';
 import { parseRules } from './rules.js';
 import { apis, breakpoints, network, overview, scripts, trace } from './views.js';
+import { timeline } from './timeline-view.js';
 import { stretchBar, stretchDiff } from './stretches.js';
 import { Course, tracerView } from './tracer-view.js';
 import { BytesView } from './bytes-view.js';
@@ -68,7 +69,7 @@ let searched = 0; // The part of the recording the search has looked through
 let checked = false; // Whether Claude is connected; that takes a second, so only when somebody looks.
 
 const app = {
-  state: { tab: decodeURIComponent(location.hash.slice(1)) || 'Overview', page: null, span: 0, range: null, head: null, query: '', kind: '', show: 'all', part: 'scripts', surface: '', party: '', counted: false, into: false, how: 'tree', focus: null, closed: new Set(), code: undefined, runs: { a: undefined, b: undefined, isOther: false, only: '', all: false }, asked: { text: '', exact: false, group: '' }, unfolded: new Set(), search: '', row: null, a: null, sort: {}, dismissed: [], chosen: null, paused: false, picked: false },
+  state: { tab: decodeURIComponent(location.hash.slice(1)) || 'Overview', page: null, span: 0, range: null, head: null, query: '', kind: '', show: 'all', part: 'scripts', lines: 'script', surface: '', party: '', counted: false, into: false, how: 'tree', focus: null, closed: new Set(), code: undefined, runs: { a: undefined, b: undefined, isOther: false, only: '', all: false }, asked: { text: '', exact: false, group: '' }, unfolded: new Set(), search: '', row: null, a: null, sort: {}, dismissed: [], chosen: null, paused: false, picked: false },
   set(more) {
     Object.assign(app.state, more);
     draw();
@@ -197,6 +198,7 @@ const app = {
   event: id => choose(id),
   // One value of the VM at the step the view stands at, or what its call was given.
   get names() { return names; },
+  pickTime: (from, to) => pickTime(from, to),
   get marks() { return marks; },
   markMenu: (thing, e) => markMenu(thing, e),
   get behind() { return backed.data; },
@@ -253,7 +255,7 @@ const app = {
 const ofPage = () => items.filter(i => i && (app.state.page === 'all' || i.page === current()?.id));
 // --- Back and forward: every view, detail and place in code is a step, with the filter and the time it had.
 const trail = new Trail();
-const OF_PLACE = ['tab', 'page', 'query', 'picked', 'party', 'show', 'part', 'kind', 'how', 'focus', 'surface', 'span', 'range', 'head', 'code'];
+const OF_PLACE = ['tab', 'page', 'query', 'picked', 'party', 'show', 'part', 'lines', 'kind', 'how', 'focus', 'surface', 'span', 'range', 'head', 'code'];
 let shown = null; // The detail that is open: { name, open }
 let isTurning = false;
 const stateNow = () => ({ ...Object.fromEntries(OF_PLACE.map(k => [k, app.state[k]])), top: $('view').scrollTop, detail: shown, at: app.state.tab === 'Code' ? code.view.place : undefined });
@@ -887,7 +889,7 @@ function drawView() {
   if (tab === 'Fingerprint') surfaced.want({ ask: 'surfaces', ...about() }, items.length);
   const { scrollTop, scrollHeight, clientHeight } = view;
   const atEnd = scrollTop > 0 && scrollTop + clientHeight > scrollHeight - ROW;
-  show({ Overview: overview, Network: network, API: apis, Scripts: scripts, Execution: execution, Trace: trace, Fingerprint: () => fingerprint(app, surfaced) }[tab](app, list));
+  show({ Overview: overview, Network: network, API: apis, Scripts: scripts, Execution: execution, Trace: trace, Timeline: () => timeline(app, list, { from, to }), Fingerprint: () => fingerprint(app, surfaced) }[tab](app, list));
   if (tab === 'Fingerprint') hangPictures(app, view.querySelector('.pictures'), surfaced.data?.pictures ?? []);
   if (tab === 'Execution') hangGraph(app, view.querySelector('.graph-box'));
   // Somebody at the end of a list follows it.
