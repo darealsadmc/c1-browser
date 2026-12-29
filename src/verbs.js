@@ -225,7 +225,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
       props: { id: int('Instance id'), recording: RECORDING },
       run: either('id', ({ id }) => sensors(store, id), unsaved.sensors),
     },
-    ...recordingVerbs(store, { str, int, flag, secret, typed, alone, hide: v => (masks() ? secrets.hide(v).result : v), open }),
+    ...recordingVerbs(store, { str, int, flag, secret, typed, alone, held, hide: v => (masks() ? secrets.hide(v).result : v), open }),
     ...controlVerbs({ str, int, flag }, browser),
     ...toolVerbs({ str, int }, browser),
     show: {
