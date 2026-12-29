@@ -56,3 +56,9 @@ test('bytes are shown as offset, hex and text', () => {
   assert.equal(dump('0061736d01000000'), '00000000  00 61 73 6d 01 00 00 00                           |.asm....|');
   assert.equal(dump('41'.repeat(17)).split('\n')[1].slice(0, 12), '00000010  41');
 });
+
+// curl reads {a,b} and [1-3] in an address as a list of addresses, unless it is told not to.
+test('a copied command keeps braces and brackets of the address', { todo: 'Copy as cURL, fetch, JSON and TSV' }, () => {
+  const curl = asCurl({ method: 'GET', url: 'https://a.example/?filter={%22a%22:1,%22b%22:2}&ids[0]=1' }, {});
+  assert.match(curl, /\s(-g|--globoff)\s/);
+});
