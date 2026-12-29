@@ -1,7 +1,7 @@
 // Gives a saved session what a replay needs, and says how a replay went. docs/REPLAY.md explains the whole of it.
 import fs from 'node:fs';
 import path from 'node:path';
-import { compareOrder, OrderBook } from './order.js';
+import { compareOrder, knowsParser, OrderBook } from './order.js';
 import { ScriptBook } from './script-table.js';
 import { compareReplay, makeTapes, readAnswers, readTapes } from './tape.js';
 
@@ -94,8 +94,11 @@ export function judge(store, source, file) {
   // A browser that knows of answers records them in a replay too.
   if (!realms.some((r) => r.exact)) return { able: false, why: 'this browser cannot give recorded answers', problems };
   const report = compareReplay(readTapes(store.get(source.tape)), pieces(file), { exact: source.exact });
-  const order = source.order ? compareOrder(JSON.parse(store.get(source.order)), threads()) : [];
-  return { able: true, exact: source.exact, ...report, order };
+  const recorded = source.order ? JSON.parse(store.get(source.order)) : [];
+  const order = recorded.length ? compareOrder(recorded, threads()) : [];
+  // A session with nothing but workers has no document, and one without an order says so elsewhere.
+  const isParserKnown = knowsParser(recorded) || recorded.every((t) => t.worker);
+  return { able: true, exact: source.exact, ...report, order, isParserKnown };
 }
 
 // For everything that is read out of a replay which did not go as the recording, in numbers only. Null when it did.
@@ -126,6 +129,10 @@ export function tell(report) {
       : `${report.handedBack} of ${times(report.calls, 'answer')} came from the recording, ${report.real} from this browser${report.left ? `; ${report.left} recorded ones were not asked for` : ''}.`,
   ];
   if (!report.exact) out.push('The recording is from an older browser and does not hold every answer.');
+  if (report.isParserKnown === false)
+    out.push(
+      'The recording is from a browser that did not write down how far a document was read when other code ran, or when an answer had arrived. Both can be at another moment here.',
+    );
   const f = report.first;
   if (f) out.push(`First difference: ${f.api || 'a page'}, call ${(f.call ?? 0) + 1}${place(f.who)}: ${f.why}.`);
   if (report.renamed)

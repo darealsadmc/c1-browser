@@ -144,6 +144,50 @@ void Turning() {
   wrong.Text("");
   wrong.Varint(7);  // No such text
   CHECK(!TurnTape().Load(wrong.out()));
+  CHECK(!tape.has_parser());
+}
+
+// Where a parser stopped, in two documents of one thread.
+void Parsers() {
+  Packer p;
+  auto put = [&](uint64_t count, std::string_view text) { p.Varint(count); p.Text(text); };
+  auto again = [&](uint64_t count, uint64_t number) { p.Varint(count); p.Text(""); p.Varint(number); };
+  put(1, "parser stops 100");          // 0
+  put(1, "timer x");                   // 1
+  put(1, "parser goes on");            // 2
+  put(1, "parser stops 40 in 0/1");    // 3
+  put(1, "parser stops 250");          // 4
+  again(1, 1);
+  again(1, 2);
+  put(1, "parser stops 300");          // 5
+  put(1, "script b");                  // 6
+  using When = TurnTape::When;
+  TurnTape tape;
+  CHECK(tape.Load(p.out()) && tape.has_parser());
+  CHECK(tape.StopOf("") == 100u && tape.StopOf(" in 0/1") == 40u && !tape.StopOf(" in 0/2"));
+  // Too early: the answer came in smaller pieces. Nothing is ticked off.
+  CHECK(!tape.ParserStopped("", 60) && tape.StopOf("") == 100u && tape.Ask("timer x") == When::kLater);
+  // A script made it read on, so it is a little further.
+  const uint64_t before = tape.changes();
+  CHECK(tape.ParserStopped("", 104) == 100u && tape.changes() != before);
+  CHECK(tape.Ask("timer x") == When::kNow && tape.Ask("parser goes on") == When::kLater);
+  tape.Happened("timer x");
+  CHECK(tape.Ask("parser goes on") == When::kNow && tape.DistanceOf("script b") == 6u && !tape.DistanceOf("click"));
+  tape.Happened("parser goes on");
+  CHECK(tape.ParserStopped(" in 0/1", 40) == 40u);
+  // Past two stops at once: what was between them for the parser is done, what other code did is still to come.
+  CHECK(tape.ParserStopped("", 500) == 300u && !tape.StopOf(""));
+  CHECK(tape.Ask("timer x") == When::kNow && tape.Ask("script b") == When::kLater);
+  tape.Happened("timer x");
+  CHECK(tape.Ask("script b") == When::kNow);
+  // Texts that only look like a stop.
+  for (const char* text : {"parser stops ", "parser stops x", "parser stops 99999999999999999999999"}) {
+    Packer odd;
+    odd.Varint(1);
+    odd.Text(text);
+    TurnTape strange;
+    CHECK(strange.Load(odd.out()) && !strange.has_parser() && strange.Ask(text) == When::kNow);
+  }
 }
 
 void OtherWay() {
@@ -395,6 +439,7 @@ int main(int argc, char** argv) {
   Slow();
   Peeking();
   Turning();
+  Parsers();
   OtherWay();
   Paths();
   InPlace();

@@ -8,7 +8,9 @@
 #endif
 
 #include <algorithm>
+#include <charconv>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -36,7 +38,11 @@ class TurnTape {
       const auto bytes = in.Text();
       uint64_t number = texts;
       if (bytes.empty()) number = in.Varint();
-      else if (numbers_.emplace(std::string(bytes.begin(), bytes.end()), texts).second) texts_.emplace_back(bytes.begin(), bytes.end()), texts++;
+      else if (numbers_.emplace(std::string(bytes.begin(), bytes.end()), texts).second) {
+        texts_.emplace_back(bytes.begin(), bytes.end());
+        stops_.push_back(StopIn(texts_.back()));
+        texts++;
+      }
       else return false;  // A text is only written once.
       if (!in.ok() || !count || number >= texts) return false;
       turns_.push_back({static_cast<uint32_t>(number), count});
@@ -55,18 +61,65 @@ class TurnTape {
     const size_t at = Find(what);
     if (at == turns_.size()) return;
     turns_[at].left--;
+    changes_++;
     SkipDone();
   }
   // What came next in the recording does not come: go on with where `what` is.
   void SkipTo(std::string_view what) {
-    if (Ask(what) == When::kLater) front_ = Find(what);
+    if (Ask(what) != When::kLater) return;
+    front_ = Find(what);
+    changes_++;
   }
+  // How far away its turn is, in entries. Nothing when it is unknown.
+  std::optional<size_t> DistanceOf(std::string_view what) const {
+    const size_t at = Find(what);
+    return at == turns_.size() ? std::nullopt : std::optional(at - front_);
+  }
+
+  // The parser of a document stops now and then, and other code runs before it goes on. Its turns are "parser stops 1234", with how
+  // many tags it has read, and "parser goes on", both followed by where the document is, such as " in 0/1". Text is not counted,
+  // because the network cuts it into other pieces each time.
+  bool has_parser() const { return std::ranges::any_of(stops_, [](const auto& stop) { return stop.has_value(); }); }
+  // How far it reads before it stops next. Nothing when no stop is near.
+  std::optional<uint64_t> StopOf(std::string_view where) const {
+    const size_t end = std::min(turns_.size(), front_ + kLookAhead);
+    for (size_t i = front_; i < end; i++) {
+      const auto& stop = stops_[turns_[i].what];
+      if (turns_[i].left && stop && stop->where == where) return stop->read;
+    }
+    return std::nullopt;
+  }
+  // It has stopped behind `read` tags. Which recorded stop that was, or nothing when it did not get as far as the next one. It can be
+  // further, when a script made it read on.
+  std::optional<uint64_t> ParserStopped(std::string_view where, uint64_t read) {
+    std::optional<uint64_t> last;
+    for (auto stop = StopOf(where); stop && *stop <= read; stop = StopOf(where)) {
+      if (last) Happened("parser goes on" + std::string(where));
+      Happened("parser stops " + std::to_string(*stop) + std::string(where));
+      last = stop;
+    }
+    return last;
+  }
+  // Another number whenever something was ticked off.
+  uint64_t changes() const { return changes_; }
+
   bool done() const { return front_ == turns_.size(); }
   // What starts next. Empty at the end.
   std::string_view next() const { return done() ? std::string_view() : std::string_view(texts_[turns_[front_].what]); }
 
  private:
   struct Turn { uint32_t what; uint64_t left; };
+  struct Stop { uint64_t read; std::string where; };
+  static std::optional<Stop> StopIn(std::string_view text) {
+    constexpr std::string_view kStops = "parser stops ";
+    if (!text.starts_with(kStops)) return std::nullopt;
+    text.remove_prefix(kStops.size());
+    Stop stop;
+    const auto [rest, error] = std::from_chars(text.data(), text.data() + text.size(), stop.read);
+    if (error != std::errc()) return std::nullopt;
+    stop.where = std::string(rest, text.data() + text.size());
+    return stop;
+  }
   struct Hash {
     using is_transparent = void;
     size_t operator()(std::string_view s) const { return std::hash<std::string_view>()(s); }
@@ -84,8 +137,10 @@ class TurnTape {
 
   std::vector<Turn> turns_;
   std::vector<std::string> texts_;
+  std::vector<std::optional<Stop>> stops_;  // For each text, if it is one
   std::unordered_map<std::string, uint32_t, Hash, std::equal_to<>> numbers_;
   size_t front_ = 0;
+  uint64_t changes_ = 0;
 };
 inline TurnTape::TurnTape() = default;
 inline TurnTape::~TurnTape() = default;

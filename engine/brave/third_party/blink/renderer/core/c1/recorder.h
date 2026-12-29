@@ -60,6 +60,8 @@ inline void C1RecordDocumentCookie(ExecutionContext* context, const String& valu
 
 // A page, frame or worker asks for something from the network. `id` is what the debugging interface calls the same request.
 CORE_EXPORT void C1RecordRequest(ExecutionContext*, const String& id, const String& url);
+// The same request has its whole answer, or failed.
+CORE_EXPORT void C1RecordRequestEnd(ExecutionContext*, const String& id);
 
 // The browser process makes the request itself, for a new document or the script of a worker, so its id is not known here. Recorded with the
 // frame it is for, and only when a script asked.

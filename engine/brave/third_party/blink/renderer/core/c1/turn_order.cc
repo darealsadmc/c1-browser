@@ -20,6 +20,7 @@ namespace {
 constexpr base::TimeDelta kPatience = base::Seconds(1);
 constexpr base::TimeDelta kNetworkPatience = base::Seconds(5);  // For a script or an answer that is on its way
 constexpr int kMostForced = 5;  // So often in a row; then this is another run, and waiting would only make it slow.
+constexpr int kMostStops = 200;  // Of a parser, while the same turn is next
 constexpr size_t kMostWaiting = 1000, kMostTimers = 1000, kMostEarly = 10000;
 
 bool Fast() {
@@ -47,7 +48,9 @@ void C1TurnOrder::Began(const std::string& what) {
     return;
   }
   if (tape_->Ask(what) == c1::TurnTape::When::kNow) {
-    forced_ = 0;
+    // What was let go before its turn is no sign that the page follows the recording again.
+    if (what != forced_what_) forced_ = 0;
+    forced_what_.clear();
     progress_ = base::TimeTicks::Now();
   }
   tape_->Happened(what);
@@ -139,8 +142,11 @@ void C1TurnOrder::Look(uint64_t look) {
   if (base::TimeTicks::Now() - progress_ >= Patience()) {
     if (++forced_ > kMostForced) return GiveUp();
     progress_ = base::TimeTicks::Now();
-    tape_->SkipTo(waiting_.front().second.what);
-    Release(waiting_.front().second);
+    // The one that comes first in the recording, so that as little as possible is passed over.
+    auto first = std::ranges::min_element(waiting_, {}, [&](const auto& w) { return tape_->DistanceOf(w.second.what).value_or(0); });
+    forced_what_ = first->second.what;
+    tape_->SkipTo(forced_what_);
+    Release(first->second);
   }
   LookLater(kPatience / 10);
 }
@@ -178,6 +184,32 @@ void C1TurnOrder::Hurry() {
   }
   if (first && shortest->is_positive()) first->hurry.Run(true);
 }
+
+std::optional<bool> C1TurnOrder::ParserStops(const std::string& where, uint64_t read) {
+  if (!tape_ || tape_->done() || still_) return std::nullopt;
+  if (tape_->has_parser()) {
+    if (!next_stop_ || next_stop_->where != where || next_stop_->changes != tape_->changes()) next_stop_ = {where, tape_->changes(), tape_->StopOf(where)};
+    return next_stop_->read ? std::optional(read >= *next_stop_->read) : std::nullopt;
+  }
+  // An older recording does not say where it stopped. What runs next there tells whether it went on until the next script.
+  if (tape_->next().starts_with("script ")) return false;
+  if (std::exchange(stops_at_, tape_->changes()) != tape_->changes()) stops_ = 0;
+  return ++stops_ > kMostStops ? std::nullopt : std::optional(true);
+}
+
+std::optional<uint64_t> C1TurnOrder::ParserStopped(const std::string& where, uint64_t read) {
+  if (!FollowsParser()) return read;
+  const std::optional<uint64_t> recorded = tape_->ParserStopped(where, read);
+  std::erase(free_parsers_, where);
+  if (!recorded) {
+    free_parsers_.push_back(where);
+  } else {
+    forced_ = 0;
+    progress_ = base::TimeTicks::Now();
+  }
+  return recorded;
+}
+bool C1TurnOrder::ParserIsFree(const std::string& where) const { return std::ranges::contains(free_parsers_, where); }
 
 void C1TurnOrder::GiveUp() {
   tape_.reset();

@@ -10,6 +10,7 @@
 #include <string>
 #include <tuple>
 #include <type_traits>
+#include <unordered_map>
 #include <variant>
 #include <vector>
 
@@ -522,7 +523,7 @@ class Stream : public C1Answers::Recorder {
   }
   // Keeps a reason as the same text that OrderBook in order.js makes of its record, because the recorded order is told in those.
   void Describe(uint64_t number, uint32_t realm, c1::CauseType type, std::string_view name, std::span<const c1::StackFrame> callers, uint32_t script, std::string_view sender, uint64_t because) {
-    static constexpr auto kTypes = std::to_array<std::string_view>({"", "task", "event", "callback", "answer", "message", "several answers", "script"});
+    static constexpr auto kTypes = std::to_array<std::string_view>({"", "task", "event", "callback", "answer", "message", "several answers", "script", "parser", "network"});
     auto address = [this](uint32_t id) { auto it = addresses_.find(id); return it == addresses_.end() ? std::string() : it->second; };
     std::string text(kTypes[static_cast<size_t>(type)]);
     if (!name.empty()) text += " " + std::string(name);
@@ -1156,6 +1157,57 @@ class Stream : public C1Answers::Recorder {
     r.Latin1(Id::kName, id.Latin1()).Latin1(Id::kUrl, url.Utf8()).Stack(later ? std::span<const c1::StackFrame>(Behalf()->callers) : std::span(frames).first(depth));
     PutCause(r, later ? Behalf()->cause : causes_.Now());
     r.Commit();
+    // Until it ends. An address in the text of the page has no answer that arrives.
+    constexpr size_t kMostOpen = 5000, kLongestAddress = 500;
+    if (url.StartsWith("data:") || open_requests_.size() >= kMostOpen) return;
+    std::string address = WithoutNonce(url.Latin1());
+    address.resize(std::min(address.size(), kLongestAddress));
+    open_requests_.insert_or_assign(id.Latin1(), std::move(address));
+  }
+
+  // Something that is no code of the page, but has its place among its turns.
+  // `is_ticked`: the recorded order knows of it already.
+  void AddMoment(c1::CauseType type, uint32_t realm, std::string_view name, bool is_ticked = false) {
+    const uint64_t cause = Cause(type, realm, name, {}, 0);
+    if (C1Replaying() && !is_ticked) order_.Began(TextOf(cause));
+    if (turns_.Add(cause, Now())) WriteTurns();
+    else WriteTurnsLater();
+    if (C1Replaying()) order_.Ended();
+  }
+  // Inside of a script it is a request that the script waits for, and no turn.
+  bool IsMoment(ExecutionContext* context) const { return context && !inside_ && !running_; }
+  void OnRequestEnd(ExecutionContext* context, const String& id) {
+    auto it = open_requests_.find(id.Latin1());
+    if (it == open_requests_.end()) return;
+    const std::string address = std::move(it->second);
+    open_requests_.erase(it);
+    if (!IsMoment(context)) return;
+    base::AutoReset<bool> guard(&inside_, true);
+    AddMoment(c1::CauseType::kNetwork, Realm(context), address);
+  }
+  void OnParserStopped(ExecutionContext* context, uint64_t read) {
+    if (!IsMoment(context)) return;
+    base::AutoReset<bool> guard(&inside_, true);
+    const uint32_t realm = Realm(context);
+    const std::optional<uint64_t> recorded = C1Replaying() ? order_.ParserStopped(PlaceOf(realm), read) : read;
+    if (recorded) AddMoment(c1::CauseType::kParser, realm, "stops " + base::NumberToString(*recorded), C1Replaying() && order_.FollowsParser());
+  }
+  void OnParserGoesOn(ExecutionContext* context) {
+    if (!IsMoment(context)) return;
+    base::AutoReset<bool> guard(&inside_, true);
+    const uint32_t realm = Realm(context);
+    if (!C1Replaying() || !order_.ParserIsFree(PlaceOf(realm))) AddMoment(c1::CauseType::kParser, realm, "goes on");
+  }
+  bool ParserMustWait(ExecutionContext* context) {
+    if (!IsMoment(context)) return false;
+    const std::string where = PlaceOf(Realm(context));
+    return !order_.ParserIsFree(where) && order_.MustWait(context, "parser goes on" + where, 0);
+  }
+  std::optional<bool> ParserStops(ExecutionContext* context, uint64_t read) {
+    return IsMoment(context) ? order_.ParserStops(PlaceOf(Realm(context)), read) : std::nullopt;
+  }
+  bool EventMustWait(ExecutionContext* context, std::string_view type) {
+    return IsMoment(context) && order_.MustWait(context, base::StrCat({"event ", type, PlaceOf(Realm(context))}), 0);
   }
 
   void OnPeerData(ExecutionContext* context, uint64_t channel, C1PeerData type, bool sent, const String& label, base::span<const uint8_t> bytes) {
@@ -1489,6 +1541,7 @@ class Stream : public C1Answers::Recorder {
   std::set<uint32_t> tables_ ALLOW_DISCOURAGED_TYPE("as addresses_");  // Realms whose scripts were asked for
   c1::MadeScripts made_;
   C1TurnOrder order_;
+  std::unordered_map<std::string, std::string> open_requests_;  // Number of a request -> its address
   int running_ = 0;
   bool inside_ = false;
   bool stopped_ = false;
@@ -1530,6 +1583,9 @@ void C1RecordNavigation(ExecutionContext* asker, const String& frame, const KURL
 
 void C1RecordRequest(ExecutionContext* context, const String& id, const String& url) {
   if (C1Recording()) Stream::Current().OnRequest(context, id, url);
+}
+void C1RecordRequestEnd(ExecutionContext* context, const String& id) {
+  if (C1Recording()) Stream::Current().OnRequestEnd(context, id);
 }
 
 uint64_t C1PeerNumber() {
@@ -1618,6 +1674,15 @@ bool C1TimerMustWait(ExecutionContext* context, const void* task) { return Strea
 bool C1MessageMustWait(ExecutionContext* context, const char* api, const std::string& from) {
   return Stream::Current().MessageMustWait(context, api, from);
 }
+bool C1EventMustWait(ExecutionContext* context, const AtomicString& type) { return Stream::Current().EventMustWait(context, type.GetString().Utf8()); }
+void C1ParserStopped(ExecutionContext* context, uint64_t read) {
+  if (C1Recording()) Stream::Current().OnParserStopped(context, read);
+}
+void C1ParserGoesOn(ExecutionContext* context) {
+  if (C1Recording()) Stream::Current().OnParserGoesOn(context);
+}
+bool C1ParserMustWait(ExecutionContext* context) { return Stream::Current().ParserMustWait(context); }
+std::optional<bool> C1ParserStops(ExecutionContext* context, uint64_t read) { return Stream::Current().ParserStops(context, read); }
 bool C1FrameMustWait(const void* task) { return Stream::Current().FrameMustWait(task); }
 void C1WhenItsTurn(base::OnceClosure again) { Stream::Current().order().WhenItsTurn(std::move(again)); }
 void C1TimerSet(const void* task, C1Hurry hurry) { Stream::Current().SetTimer(task, std::move(hurry)); }
