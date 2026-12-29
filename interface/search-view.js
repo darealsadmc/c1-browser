@@ -1,5 +1,5 @@
 // One text, and every place of the recording that holds it. The work is in src/search.js, here are field and table.
-import { fileOf, count, el, fnOf, opOf, since, spot, targetOf } from './format.js';
+import { fileOf, count, el, fnOf, opOf, plural, since, spot, targetOf } from './format.js';
 import { grid } from './grid.js';
 import { viewBar } from './views.js';
 
@@ -15,7 +15,19 @@ const WAYS = {
 };
 const HOW = { 'as it is': 'whole', 'inside a longer text': 'part', 'inside bytes': 'bytes' };
 const HINT = 'text  /pattern/  hex:0061736d';
-const MANY = 1000; // Beyond that the engine stops counting in one text, see src/wanted.js
+const MANY = 1000; // Beyond that src/wanted.js stops counting in one text
+
+/** Where the search stopped before the end, in a few words, or ''. */
+export function limitsOf({ rows, total }) {
+  const listed = Map.groupBy(rows.filter((r) => r.group === 'code'), (r) => r.who.script); // prettier-ignore
+  const cut = [...listed.values()].filter((own) => own[0].count > own.length);
+  const all = Object.values(total).reduce((n, x) => n + x, 0);
+  return [
+    all > rows.length && `the first ${count(rows.length)} of ${count(all)} rows`,
+    cut.length > 0 && `${plural(cut.length, 'script')} with only the first ${count(Math.max(...cut.map((own) => own.length)))} places listed`,
+    cut.some(([r]) => r.count >= MANY) && `at most ${count(MANY)} counted in one text`,
+  ].filter(Boolean).join('  '); // prettier-ignore
+}
 
 // The found part of what is around it. A pattern is not looked for again: the text around it says enough.
 function marked(near = '', { asked, exact, before }) {
@@ -75,9 +87,8 @@ export function searchView(app, question, found, { isAsking, done, error }) {
       .filter(([key]) => total[key])
       .map(([key, title]) => [title, group === key, () => set({ group: key }), total[key]]),
   ];
-  const isCut = found?.rows.some((r) => r.group === 'code' && (r.more || r.count >= MANY));
   const isLate = isAsking && `searching ${Math.round((done ?? 0) * 100)} %`;
-  const facts = error || isLate || (isCut ? `over ${count(MANY)} in one script: the rest not listed` : '');
+  const facts = error || isLate || (found ? limitsOf(found) : '');
   const field = el('input', { type: 'search', id: 'everywhere', placeholder: HINT, title: 'Ctrl+Shift+F. Sees through base64, percent signs, JSON, gzip and digests in what was sent', 'aria-label': 'Search the recording', spellcheck: 'false', autocomplete: 'off', oninput: (e) => set({ text: e.target.value, group: '' }) });
   const letters = el('button', { type: 'button', class: 'plain', title: 'Tell upper and lower case apart', 'aria-pressed': String(!!exact), onclick: () => set({ exact: !exact }) }, 'Aa');
   return [
