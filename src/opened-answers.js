@@ -30,6 +30,7 @@ function bookOf(opened) {
     about: heading(opened),
     pages: opened.pages,
     started: opened.started,
+    isLive: !!opened.live,
     items: items.filter((i) => !i.own).map((i) => ({ ...i, event: opened.eventOf(i) })),
     scripts: Object.fromEntries([...Map.groupBy(scripts, (s) => s.kind)].map(([kind, list]) => [kind, list.length])),
     gaps: gapsOf(opened),

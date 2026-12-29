@@ -216,10 +216,25 @@ export function overviewOf({ about: which, pages, started, items: everything, sc
 }
 
 export const events = (store, { id, ...o }) => eventsOf(saved(store, id), o);
-export function eventsOf({ pages, started, items }, { kind, text, page, after = 0, limit = 50 }) {
+// A recording holds the events as they were written, and each process writes in pieces. Numbers stay as they are.
+const isBehind = (a, b) => a.at - b.at || a.event - b.event;
+const byTime = items => (items.every((x, n) => !n || isBehind(items[n - 1], x) <= 0) ? items : items.toSorted(isBehind));
+
+// While a browser still writes (`isLive`), an event can arrive after a later one was told. Going on by number misses none, so only
+// each answer is put in order.
+export function eventsOf({ pages, started, items, isLive }, { kind, text, page, after = 0, limit = 50 }) {
   const low = text?.toLowerCase();
-  const all = items.filter(x => (!kind || x.kind === kind) && (!page || pageNumber(pages, x.page) === page) && (!low || `${said(x)} ${place(x.who)} ${x.worker ?? ''}`.toLowerCase().includes(low))), hits = all.filter(x => x.event > after);
-  return { total: all.length, events: hits.slice(0, limit).map(x => line(x, { event: x.event, ms: x.at - started, page: pageNumber(pages, x.page), ...(x.worker && { worker: x.worker }), ...(x.world && { extension: x.world }) })), ...(hits.length > limit && { more: `after: ${hits[limit - 1].event}` }) };
+  const fits = x => (!kind || x.kind === kind) && (!page || pageNumber(pages, x.page) === page) && (!low || `${said(x)} ${place(x.who)} ${x.worker ?? ''}`.toLowerCase().includes(low));
+  const ordered = isLive ? items : byTime(items);
+  const last = isLive || !after ? -1 : ordered.findIndex(x => x.event === after);
+  const all = ordered.filter(fits);
+  const rest = last < 0 ? all.filter(x => x.event > after) : ordered.slice(last + 1).filter(fits);
+  const shown = rest.slice(0, limit);
+  return {
+    total: all.length,
+    events: byTime(shown).map(x => line(x, { event: x.event, ms: x.at - started, page: pageNumber(pages, x.page), ...(x.worker && { worker: x.worker }), ...(x.world && { extension: x.world }) })),
+    ...(rest.length > limit && { more: `after: ${shown.at(-1).event}` }),
+  };
 }
 
 // The chain runs from the event back to what started it. A gap is a place where the recording does not know.
