@@ -60,7 +60,7 @@ export class SmallPictures {
   }
 
   #fill(box, found) {
-    const { picture, says, isOther } = found;
+    const { picture, large, says, isOther } = found;
     const nodes = [];
     const isNarrow = box.classList.contains('is-narrow');
     if (picture && !isNarrow) {
@@ -69,6 +69,11 @@ export class SmallPictures {
       canvas.height = picture.height;
       canvas.getContext('2d').drawImage(picture, 0, 0);
       nodes.push(canvas);
+    }
+    if (large && !isNarrow) {
+      const { width, height, most } = large;
+      const title = `${width} × ${height}: over ${most / 1e6} million pixels, so it is not unpacked for this row`;
+      nodes.push(el('span', { class: 'soft', title }, `${Math.round((width * height) / 1e6)} MP`));
     }
     if (isOther)
       nodes.push(

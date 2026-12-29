@@ -19,13 +19,16 @@ export async function partsOf(as, { format }, bytes) {
   return format === 'WAV' ? { wave: waveOf(bytes, PARTS) } : { sound: lengthOfSound(format, bytes) };
 }
 
-/** What a row says of a file: { format, says, isOther, isText, picture }, or nothing when its bytes say nothing. */
+/**
+ * What a row says of a file: { format, says, isOther, isText, picture }, or nothing when its bytes say nothing. `large`: the
+ * size of a picture that is not unpacked for a row. */
 export async function smallOf(bytes, type) {
   const file = fileIn(bytes, type);
   if (!file) return null;
   const { kind, format, says, isOther, isText, width, height } = file;
   const facts = { format, says, isOther, isText };
-  if (kind !== 'image' || whyNotDrawn(file, UNPACKED)) return facts;
+  if (kind !== 'image') return facts;
+  if (whyNotDrawn(file, UNPACKED)) return { ...facts, ...(width && { large: { width, height, most: UNPACKED } }) };
   const scale = Math.min(1, SMALL / Math.max(width, height));
   const [resizeWidth, resizeHeight] = [width, height].map((n) => Math.max(1, Math.round(n * scale)));
   const more = { resizeWidth, resizeHeight, resizeQuality: 'medium' };
