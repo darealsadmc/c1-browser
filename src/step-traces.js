@@ -15,7 +15,9 @@ const PIECE = 8 << 20;
 const HOOK = () => process.env.C1_HOOK ?? 'C:/src/c1/hook-test-engine';
 const PATIENCE = 600_000; // Milliseconds, only for a script that never ends: a trace has a limit in bytes
 const LARGEST = 1 << 28; // Characters the test program may print
-const MEMORY = 4096; // Megabytes for a script and its trace. What a large trace needs is not measured yet, see --peak
+// Megabytes for a script and its trace. A trace that is full (100 MB) took 621 at most, together with a script that keeps
+// two million texts
+const MEMORY = 1536;
 const MEGABYTES = 200; // For each thread of a page. A step takes about 3 bytes
 
 // Runs a script in the V8 test program, which writes down every step. It has no browser around it and no files.
