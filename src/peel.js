@@ -13,7 +13,8 @@ export function scriptOf(made, globals) {
   return { source: [...lines, call].join('\n'), unknown };
 }
 
-// `made` is what decompile() gives. { lines, call, unknown }: the script without the call that starts it.
+// `made` is what decompile() gives. { lines, call, unknown, names }: the script without the call that starts it, and
+// what it calls the objects of the recording, by their numbers.
 export function peeled(made, globals = new Map()) {
   const unknown = [];
   const lines = [];
@@ -58,5 +59,5 @@ export function peeled(made, globals = new Map()) {
     'function unexplained(opcode, address) { stopped(`not explained: ${opcode} at ${address}`); }',
     made.code,
   ];
-  return { lines: [...before, ...lines], call: `vm(${args.join(', ')})`, unknown };
+  return { lines: [...before, ...lines], call: `vm(${args.join(', ')})`, unknown, names };
 }

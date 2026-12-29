@@ -42,11 +42,24 @@ function comparison(v, cells, it, depth = 0) {
   return parts.flatMap(([key, x]) => comparison(x, cells, `${it}?.[${JSON.stringify(key)}]`, depth + 1));
 }
 
+// What the run wrote into the global object, or into the variables of the page: [[JavaScript for the place, value]].
+function toOutside(lifted, run, cells, names) {
+  const written = lifted.steps
+    .filter((s) => s.run === run.index)
+    .flatMap((s) => s.stretches.flatMap((x) => x.effects.filter((e) => e.target).map((e) => e.place)));
+  return [...new Set(written)].flatMap((place) => {
+    const [, holder, key] = /^([^.]*)\.(.*)$/s.exec(place) ?? [];
+    const isGlobal = holder === 'global' || lifted.globals.get(Number(holder)) === 'globalThis';
+    if (!isGlobal || !isPlain(cells.get(place))) return [];
+    return [[`${names.get(Number(holder)) ?? 'globalThis'}[${JSON.stringify(key)}]`, cells.get(place)]];
+  });
+}
+
 /**
  * Tells what the run gave: { checks, text } with JavaScript that compares `result` with it, or null if the script got
- * nothing from it that could be compared.
+ * nothing from it that could be compared. `names`: number of an object -> its name in that JavaScript.
  */
-function recorded(lifted, run) {
+function recorded(lifted, run, names) {
   const cells = memoryAfter(lifted, run);
   if (run.gave !== undefined && typeof run.gave !== 'symbol') {
     const checks = comparison(run.gave, cells, 'result');
@@ -58,7 +71,24 @@ function recorded(lifted, run) {
   const left = [...run.outputs.keys()].map((place) => cells.get(place));
   const one = left.length === 1;
   const checks = left.flatMap((v, n) => comparison(v, cells, one ? 'result' : `result?.[${n}]`));
-  return checks.length ? { checks, text: one && isPlain(left[0]) ? short(literal(left[0])) : 'what it left' } : null;
+  if (checks.length) return { checks, text: one && isPlain(left[0]) ? short(literal(left[0])) : 'what it left' };
+  const outside = toOutside(lifted, run, cells, names);
+  if (!outside.length) return null;
+  const text = outside.map(([, v]) => short(literal(v))).join(', ');
+  return { checks: outside.flatMap(([it, v]) => comparison(v, cells, it)), text: short(text) };
+}
+
+// Whether it failed because an object of the page is only a plain one here. The trace has no word for a Set or a Date,
+// but it says that the script called a method of the browser on it.
+function lacksMethod(said, lifted, run) {
+  const [, name] = /([\w$]+) is not a function$/.exec(said) ?? [];
+  if (!name || name in {} || name in []) return false;
+  const isIt = ({ callee }) => callee instanceof Ref && callee.what === 'native' && callee.about === name;
+  const inFormula = (f) =>
+    Array.isArray(f) && ((f[0] === 'call' && f[1] === name) || f.some((part) => inFormula(part)));
+  return lifted.steps
+    .filter((s) => s.run === run.index)
+    .some((s) => s.stretches.some((x) => x.calls.some(isIt) || x.effects.some((e) => inFormula(e.f))));
 }
 
 /** JavaScript that gives a text as one line of plain letters, which is all that the test program can print. */
@@ -68,20 +98,21 @@ const inOneLine = (text) =>
 /**
  * Runs a decompiled program in the V8 test program and compares. `runScript(source)` gives the text the script gave;
  * without it nothing is run.
- * { verdict, why }: `same`, `other`, `stopped` (it came to code that nobody saw, or to something not recorded), or
- * `nothing` if the run left nothing that the script used.
+ * { verdict, why, detail }: `same`, `other`, `stopped` (it came to code that nobody saw, or to something not recorded),
+ * or `nothing` if the run left nothing that the script used. `detail` can hold text of the page, `why` never does.
  */
 export async function tryOnRecorded(made, lifted, run, runScript) {
   if (!runScript) return { verdict: 'stopped', why: 'the program was not run here' };
-  const expected = recorded(lifted, run);
-  if (!expected) {
-    const asks = lifted.steps.some((s) => s.run === run.index && s.stretches.some((x) => x.calls.length));
-    return asks
-      ? { verdict: 'stopped', why: 'it gives nothing back, so only its calls could tell whether it is right' }
-      : { verdict: 'nothing', why: 'nothing that it gives or leaves is used by the script' };
-  }
-  const { lines, call, unknown } = peeled(made, lifted.globals);
-  if (unknown.length) return { verdict: 'stopped', why: `not in the recording: ${unknown.slice(0, 3).join('; ')}` };
+  const { lines, call, unknown, names } = peeled(made, lifted.globals);
+  const expected = recorded(lifted, run, names);
+  const asks = lifted.steps.some((s) => s.run === run.index && s.stretches.some((x) => x.calls.length));
+  if (!expected && !asks) return { verdict: 'nothing', why: 'nothing that it gives or leaves is used by the script' };
+  if (unknown.length)
+    return {
+      verdict: 'stopped',
+      why: 'it needs something that is not in the recording',
+      detail: unknown.slice(0, 3).join('; '),
+    };
   const source = `${lines.join('\n')}
 function differs(is, was, at) {
   return Object.is(is, was) ? null : at.replace('result', 'it') + ' is ' + String(is).slice(0, ${LONG});
@@ -89,16 +120,32 @@ function differs(is, was, at) {
 ${inOneLine(`(() => {
   try {
     const result = ${call};
-    return 'ran ' + ([${expected.checks.join(',\n')}].find(Boolean) ?? 'same');
+    return 'ran ' + ([${(expected?.checks ?? []).join(',\n')}].find(Boolean) ?? 'same');
   } catch (e) { return (e?.isStop ? 'stopped ' : 'threw ') + String(e?.message ?? e); }
 })()`)}`;
   const text = await runScript(source);
   if (text === null) return { verdict: 'stopped', why: 'it did not come to an end in the V8 test program' };
+  // One that gives nothing is run all the same: it may not throw where the script did not.
+  if (text === 'ran same' && !expected)
+    return { verdict: 'stopped', why: 'it gives nothing back, so only its calls could tell whether it is right' };
   if (text === 'ran same')
-    return { verdict: 'same', why: `run with the recorded input it gives ${expected.text} again` };
-  const why = text.replace(/^\w+ /, '');
-  if (text.startsWith('stopped')) return { verdict: 'stopped', why };
-  if (OUTSIDE.test(made.code)) return { verdict: 'stopped', why: `it asks for things that change: ${short(why)}` };
-  const said = text.startsWith('threw') ? `it fails with ${why}` : why;
-  return { verdict: 'other', why: `run with the recorded input ${said}, but the script got ${expected.text}` };
+    return { verdict: 'same', why: 'run with the recorded input it gives the recorded result', detail: expected.text };
+  const said = short(text.replace(/^\w+ /, ''));
+  if (text.startsWith('stopped'))
+    return { verdict: 'stopped', why: 'it came to a way that nobody recorded', detail: said };
+  const isFailed = text.startsWith('threw');
+  const detail = isFailed ? said : `${said}, but the script got ${expected.text}`;
+  if (isFailed && lacksMethod(said, lifted, run))
+    return { verdict: 'stopped', why: 'it needs something that is not in the recording', detail };
+  // A name that nothing defines is a fault of the program, unless a browser would have it.
+  const [, name] = (isFailed && /^(\S+) is not defined$/.exec(said)) || [];
+  const isOurs = name !== undefined && !OUTSIDE.test(name);
+  if (!isOurs && OUTSIDE.test(made.code)) return { verdict: 'stopped', why: 'it asks for things that change', detail };
+  return {
+    verdict: 'other',
+    why: isFailed
+      ? 'it could not run with the recorded input, and the script did'
+      : 'run with the recorded input it gives another result',
+    detail,
+  };
 }

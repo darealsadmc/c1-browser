@@ -1,15 +1,13 @@
 // Names for functions and VM handlers that all agents and people of one store share. Part of the harness in verbs.js;
 // src/name-book.js keeps them.
 import { scriptAt } from './execution-verbs.js';
-import { interpreterOf } from './name-book.js';
+import { isName, LONGEST_NOTE } from './name-lines.js';
 import { opcodeTable } from './operands.js';
 import { innermost } from './listing-verbs.js';
 import { Places } from './places.js';
 import { shapesOf } from './same-handlers.js';
 import { tokenize } from './tokens.js';
 
-// A name goes into lines of code, so it has to look like one.
-const NAME = /^[A-Za-z_$][\w$. -]{0,59}$/;
 const LINE = /^\s*([\d:']+)\s*=\s*([^:]+?)\s*(?::\s*(.+))?$/s;
 const SHOWN = 100;
 const ELSEWHERE = 'Handlers named in another version of a VM stand in the answers of vm, which has to run it for that';
@@ -19,7 +17,8 @@ function linesOf(list, what, form) {
   return list.map((line) => {
     const [, at, name, note] = LINE.exec(line) ?? [];
     if (at === undefined || !form.test(at)) throw new Error(`"${line}" is not ${what}`);
-    if (!NAME.test(name)) throw new Error(`"${name}" is no name: use up to 60 letters, digits, spaces and . _ $ -`);
+    if (!isName(name)) throw new Error(`"${name}" is no name: use up to 60 letters, digits, spaces and . _ $ -`);
+    if (note?.length > LONGEST_NOTE) throw new Error(`What "${name}" does takes up to ${LONGEST_NOTE} letters`);
     return { at, name, note };
   });
 }
@@ -39,18 +38,18 @@ export function nameVerbs({ str, int, open, traces, book, byModel, checkRefs }) 
   const BY = str('Who you are, the same words each time, so that others can tell you apart');
   const who = (by) => {
     if (byModel && !by) throw new Error('Missing by: who you are, the same words each time');
-    return by ?? 'a person';
+    return (by ?? 'a person').slice(0, 60);
   };
 
   const everyName = () => {
     const all = book.known.all().flatMap(({ earlier, ...n }) => [n, ...earlier]);
-    return new Map(all.map((n) => [String(n.id), n]));
+    return new Map(all.map((n) => [String(n.number), n]));
   };
 
   const handlersOf = async (recording, script, lines) => {
     if (!lines.length) return [];
     const vm = await traces(script === undefined ? recording : `${recording}:${script}`);
-    const own = interpreterOf(vm);
+    const own = book.interpreter(vm);
     if (!own) throw new Error('This trace does not hold the text of its script, so a name would belong to nothing');
     const table = opcodeTable(vm.explained);
     const ran = table.map((o) => String(o.opcode));
@@ -146,7 +145,8 @@ export function nameVerbs({ str, int, open, traces, book, byModel, checkRefs }) 
           if (byModel && !n.person && n.by === me)
             throw new Error(`Name ${id} is your own; somebody else has to check it`);
         }
-        for (const id of ids) book.check({ of: Number(id), by: me, person: !byModel, agrees, why });
+        for (const id of ids)
+          book.check({ of: all.get(id).id, by: me, person: !byModel, agrees, why: why.slice(0, LONGEST_NOTE) });
         const now = everyName();
         return { items: ids.map((id) => book.told(now.get(id))) };
       },

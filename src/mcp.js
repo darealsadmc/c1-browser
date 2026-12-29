@@ -52,8 +52,8 @@ function answerOf(result) {
   return { content: [{ type: 'text', text }], ...(result?.panel && { structuredContent: result.panel }), ...(result?.unseen && { _meta: result.unseen }) };
 }
 
-export async function serveMcp(store, { input = process.stdin, output = process.stdout } = {}) {
-  const { verbs, call, step, close } = harness(store, { typed: true });
+export async function serveMcp(store, { input = process.stdin, output = process.stdout, structure = false } = {}) {
+  const { verbs, call, step, close } = harness(store, { typed: true, structure });
   const send = (m) => output.write(`${JSON.stringify({ jsonrpc: '2.0', ...m })}\n`);
   const { tools, behind } = toolList(verbs, { panel: PANEL });
   // Tells a client that asked for it how far a long task is.

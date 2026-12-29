@@ -21,7 +21,8 @@ function recording() {
 }
 
 test('cookies are read from both directions', async () => {
-  const { cookiesSent, cookiesSet } = await pageModule('request-parts.js');
+  const { cookiesSent } = await pageModule('cookie-lines.js');
+  const { cookiesSet } = await pageModule('request-parts.js');
   assert.deepEqual(cookiesSent([['Cookie', 'a=1; b=x=y; bare']]), [['a', '1'], ['b', 'x=y'], ['', 'bare']]); // prettier-ignore
   assert.deepEqual(cookiesSet([['set-cookie', 'id=a=b; Path=/; HttpOnly']]), [{ name: 'id', value: 'a=b', more: 'Path=/; HttpOnly' }]); // prettier-ignore
   assert.deepEqual([cookiesSent(), cookiesSet()], [[], []]);

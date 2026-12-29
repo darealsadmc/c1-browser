@@ -1,0 +1,243 @@
+// What the VM view asks of one recording with steps of V8: its threads, the VM in one of them, and one moment of
+// that VM. The page runs it in a worker of its own, because lifting takes 0.2 ms a step.
+import { isVm } from './is-vm.js';
+import { Buffer } from './platform.js';
+import { RecordingReader } from './recording.js';
+import { Threads } from './step-threads.js';
+import { TracedVm } from './traced-vm.js';
+import { listingRows, opcodeRows } from './vm-listing.js';
+import { ROLES } from './vm-roles.js';
+import { show } from './vm-view.js';
+
+const USES = 500; // Rows of one answer
+const HISTORY = 1000;
+const CELLS = 5000;
+
+export class VmDesk {
+  #ask;
+  #tell;
+  #threads = null;
+  #vm = null;
+  // ask(question): how the reader of a session asks, see interface/reader.js. tell({ stage, done, all })
+  constructor(ask, tell = () => {}) {
+    this.#ask = ask;
+    this.#tell = tell;
+  }
+
+  // Reads the recording once and keeps only what the lifting needs.
+  async threads() {
+    if (!this.#threads) {
+      const { parts } = await this.#ask('state');
+      const all = parts.reduce((n, p) => n + p.size, 0);
+      const reader = new RecordingReader();
+      const threads = new Threads([]);
+      let done = 0;
+      for (const [k, part] of parts.entries()) {
+        if (k) reader.nextPart();
+        for (let at = 0; at < part.size;) {
+          const bytes = new Uint8Array(await this.#ask(`data/${part.number}/${at}`, 'arraybuffer'));
+          if (!bytes.length) break;
+          reader.feed(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length)).forEach((r) => threads.take(r));
+          at += bytes.length;
+          done += bytes.length;
+          this.#tell({ stage: 'Reading', done, all });
+        }
+      }
+      this.#threads = threads.hasSteps ? threads.sorted() : [];
+    }
+    return this.#threads.map((records) => ({
+      name: `${records[0].process}:${records[0].stream}`,
+      bytes: records.reduce((n, r) => n + (r.kind === 'Steps' ? r.fields.value.length : 0), 0),
+    }));
+  }
+
+  // Lifts one VM. thread and dispatcher count from 1; choices: [[slot, role]], what a person says a value is.
+  async open({ thread = 1, dispatcher = 1, choices = [] } = {}) {
+    await this.threads();
+    this.#vm = null;
+    this.#tell({ stage: 'Lifting' });
+    const vm = new TracedVm(this.#threads[thread - 1], dispatcher, undefined, new Map(choices));
+    const { runs } = vm.lifted;
+    const steps = new Array(runs.length).fill(0);
+    const first = [];
+    const { states } = vm.view;
+    for (let n = 0; n < states.length; n++) {
+      const { run } = states.step(n);
+      first[run] ??= n;
+      steps[run]++;
+    }
+    this.#vm = vm;
+    const { score } = vm.explained;
+    return {
+      ...vm.view.meta,
+      kinds: ROLES,
+      runs: runs.map((r, k) => ({
+        run: k + 1,
+        parent: r.parent ? r.parent.run + 1 : null,
+        steps: steps[k],
+        first: first[k],
+      })),
+      reading: readingOf(vm, dispatcher),
+      opcodes: score.opcodes,
+      explained: score.explained,
+    };
+  }
+  get #view() {
+    if (!this.#vm) throw new Error('No VM is open');
+    return this.#vm.view;
+  }
+  // The code of a run that another one started belongs to the code of that one.
+  #topOf(run) {
+    const { runs } = this.#vm.lifted;
+    let at = run - 1;
+    while (runs[at].parent) at = runs[at].parent.run;
+    return at + 1;
+  }
+
+  program({ run }) {
+    const top = this.#topOf(run);
+    const { lines, algorithms, missing } = this.#vm.code(top);
+    const rows = listingRows(this.#vm, top);
+    const opcodesOf = (list) => new Set(list.map((r) => r.opcode));
+    const notRead = opcodesOf(rows.filter((r) => !r.isRead));
+    const opcodes = opcodesOf(rows).size;
+    return {
+      run: top,
+      rows,
+      read: rows.filter((r) => r.isRead).length,
+      opcodes,
+      opcodesRead: opcodes - notRead.size,
+      code: lines.map(({ text, pc, pcs }) => ({ text, pc, pcs })),
+      algorithms: algorithms.map((a) => ({ name: a.name, sure: a.sure, address: a.pc })),
+      missing: missing.length,
+    };
+  }
+  // What each opcode does, and what its steps read and wrote where nothing explains it. Those come first, then the ones
+  // that are only partly read.
+  opcodes({ run }) {
+    const rows = opcodeRows(this.#vm, this.#topOf(run));
+    rows.sort((a, b) => a.explained - b.explained || a.isRead - b.isRead || b.count - a.count);
+    return { rows: rows.map((r) => ({ ...r, opcode: String(r.opcode) })) };
+  }
+  // One moment. against: 'last', 'here' or a step. Also the steps before and after it at the same address.
+  moment({ n, against = 'last', open = [] }) {
+    const { states } = this.#view;
+    const now = this.#view.step(n, { open });
+    const { from, changes } = this.#view.changes(n, against);
+    let after = states.next(n);
+    while (after >= 0 && states.step(after).pc !== now.address) after = states.next(after);
+    return { ...now, top: this.#topOf(now.run), against: from, changes, before: states.lastHere(n), after };
+  }
+  // The address over the steps, for a picture that is `wide` columns broad: the lowest and the highest of each column,
+  // as the place of that address among all that ran.
+  course({ from = 0, to = this.#view.states.length, wide }) {
+    const { states } = this.#view;
+    this.#vm.order ??= orderOf(states);
+    const { rank, size } = this.#vm.order;
+    const columns = Math.min(wide, to - from);
+    const low = new Uint32Array(columns).fill(size);
+    const high = new Uint32Array(columns);
+    for (let n = from; n < to; n++) {
+      const x = Math.floor(((n - from) * columns) / (to - from));
+      const at = rank[n];
+      if (at < low[x]) low[x] = at;
+      if (at > high[x]) high[x] = at;
+    }
+    return { from, to, size, low, high };
+  }
+  // When the values of a role were written: a row for each cell with its last value, and in which of `wide` equal
+  // parts of the run that was.
+  cells({ slot, run, wide }) {
+    const { states } = this.#view;
+    const first = this.#firstOf(run);
+    const ids = this.#view.placesOf(slot, first).filter((id) => !states.places[id].key.endsWith('.length'));
+    const rows = ids.map((id) => {
+      const parts = new Set();
+      let [last, begin, end] = [null, null, null];
+      for (const w of states.history(id)) {
+        parts.add(Math.floor((w.step * wide) / states.length));
+        begin ??= w.step;
+        end = w.step;
+        last = w.v;
+      }
+      const held = end === null ? states.beginning(id) : last;
+      return {
+        ...this.#view.describe(id),
+        writes: states.timesWritten(id),
+        begin,
+        end,
+        value: show(held),
+        parts: [...parts],
+      };
+    });
+    rows.sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
+    return { slot, wide, rows: rows.slice(0, CELLS), all: rows.length };
+  }
+  #firstOf(run) {
+    const { states } = this.#view;
+    for (let n = 0; n < states.length; n++) if (states.step(n).run === run - 1) return n;
+    return 0;
+  }
+  // The next step at an address after step n, from the beginning again when there is none.
+  next({ address, n }) {
+    const { states } = this.#view;
+    for (let k = 1; k <= states.length; k++) {
+      const at = (n + k) % states.length;
+      if (states.step(at).pc === address) return { n: at };
+    }
+    return { n };
+  }
+  value({ slot, n, after = 0 }) {
+    return this.#view.value(slot, n, { after, limit: HISTORY });
+  }
+  origin({ slot, n }) {
+    const { ends, made, isCut } = this.#view.origin(slot, n);
+    return {
+      ends: ends.slice(0, USES),
+      made: made.slice(0, USES),
+      all: { ends: ends.length, made: made.length },
+      isCut,
+    };
+  }
+  uses({ slot, n }) {
+    const { uses, isCut } = this.#view.uses(slot, n);
+    return { uses: uses.slice(0, USES), all: uses.length, isCut };
+  }
+  sent() {
+    this.#tell({ stage: 'Following what was sent' });
+    return {
+      sent: this.#vm.sent.map((s) => ({ ...s, address: s.step === null ? null : this.#view.states.step(s.step).pc })),
+    };
+  }
+}
+
+// How far the program can be believed: { state, why, candidates }. `open` means that nobody ran it against the result
+// that was recorded. A wrong loop can be explained without a mistake too, so that no opcode is unknown says nothing.
+// Every place that picks code by a number is a candidate; they count from 1 like `dispatcher`.
+function readingOf(vm, dispatcher) {
+  const { dispatch, codes } = vm.lifted;
+  const others = [...dispatch.others];
+  others.splice(dispatcher - 1, 0, dispatch);
+  const candidates = others.map((d, k) => {
+    const code = [...codes.values()].find((c) => c.number === d.code);
+    return {
+      number: k + 1,
+      kind: d.kind,
+      times: d.count,
+      opcodes: d.opcodes.size,
+      script: code?.script,
+      name: code?.name,
+      from: code?.start,
+      to: code?.end,
+    };
+  });
+  return { state: 'open', why: isVm(vm.lifted).why, candidates };
+}
+
+// For every step the place of its address among all addresses in their order.
+function orderOf(states) {
+  const addresses = Float64Array.from({ length: states.length }, (_, n) => states.step(n).pc);
+  const all = [...new Set(addresses)].sort((a, b) => a - b);
+  const places = new Map(all.map((pc, k) => [pc, k]));
+  return { rank: Uint32Array.from(addresses, (pc) => places.get(pc)), size: all.length };
+}

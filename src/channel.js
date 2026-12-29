@@ -7,7 +7,7 @@ import { Control } from './control.js';
 import { covers } from './sites.js';
 
 const FILE = 'C1 agents.json';
-export const LEVELS = ['off', 'read', 'ask', 'act'];
+export const LEVELS = ['off', 'structure', 'read', 'ask', 'act'];
 
 export function readRights(profile) {
   let all;
@@ -25,6 +25,9 @@ export function readRights(profile) {
     pipe: all.pipe,
   };
 }
+
+/** Whether an agent sees structure alone. Whoever starts the server can ask for that as well, whatever C1 allows. */
+export const seesContents = (rights) => rights.level !== 'structure';
 
 /**
  * Whether cookies, tokens, passwords and the like are hidden in answers. The person chooses it in C1 under Agents. On a
@@ -81,7 +84,7 @@ export function channel({ rights, connect = (r) => Cdp.overPipe(r.pipe) } = {}) 
   };
   const open = async () => {
     const { level } = rights();
-    if (level === 'off' || level === 'read') rightsOf(rights).may('', 'control');
+    if (level !== 'ask' && level !== 'act') rightsOf(rights).may('', 'control');
     const cdp = await linked();
     control ??= new Control(cdp, rightsOf(rights));
     return control;

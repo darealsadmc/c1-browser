@@ -47,8 +47,8 @@ const FLAGS = [
 ];
 const WASM_FLAGS = ['--trace-wasm', '--trace-wasm-memory', '--no-wasm-tier-up'];
 
-// The recording of that replay, how well it went (`replay`, see replay.js), and `traced`: what the hook found of the
-// chosen parts.
+// The recording of that replay, its bytes, how well it went (`replay`, see replay.js), and `traced`: what the hook
+// found of the chosen parts.
 export async function traceRun(store, id, want, { seconds = SECONDS } = {}) {
   const room = Store.temporary();
   try {
@@ -68,7 +68,7 @@ export async function traceRun(store, id, want, { seconds = SECONDS } = {}) {
     const recording = readRecording(bytes);
     const traced = recording.records.filter((r) => r.kind === 'Traced');
     if (traced.some((r) => !r.fields.result)) throw new Error('V8 would not start the trace');
-    return { recording, traced, replay: JSON.parse(room.instance(made).config).replay };
+    return { recording, bytes, traced, replay: JSON.parse(room.instance(made).config).replay };
   } finally {
     room.remove();
   }

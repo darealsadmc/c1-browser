@@ -3,7 +3,8 @@
 import { BodyView, note } from './body-view.js';
 import { asCurl, asFetch } from './copy.js';
 import { bytes, el, failure } from './format.js';
-import { cookiesSent, cookiesSet, timeOf } from './request-parts.js';
+import { cookiesSent } from './cookie-lines.js';
+import { cookiesSet, timeOf } from './request-parts.js';
 import { tabs } from './tabs.js';
 
 let third = null; // The part of the third group that is open; it stays for the next request
@@ -23,7 +24,7 @@ function address(url) {
 }
 
 // facts, own: { title: nodes }: what the third group holds besides the times. Gives { nodes, counted(title, n),
-// inQuery(readings) }.
+// marked(readings) }.
 export function requestView(item, { app, ask, choose, close, facts, own }) {
   const isPeer = !/^https?:/.test(item.url);
   const query = [...(URL.parse(item.url)?.searchParams ?? [])];
@@ -57,22 +58,23 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
     'Response',
   );
   request.count('Query', query.length);
-  // The readings that went into the address stand behind their field.
-  const inQuery = (holds) => {
-    const events = (name) =>
-      holds.filter(
-        (h) =>
-          h.field === `address ${name}` ||
-          h.field.startsWith(`address ${name}.`) ||
-          h.field.startsWith(`address ${name} (`),
-      );
-    if (query.length)
-      queryBox.replaceChildren(
-        pairsOf(
-          query.map(([k, v]) => [k, v, events(k)]),
-          choose,
-        ),
-      );
+  // The readings that went into the address, a header or a cookie stand behind it.
+  let holds = [];
+  let asked = [];
+  const eventsIn = (where, name) => {
+    const field = `${where} ${where === 'header' ? name.toLowerCase() : name}`;
+    return holds.filter((h) => [`${field}.`, `${field} (`].some((s) => `${h.field}.`.startsWith(s)));
+  };
+  const withMarks = (where, list) =>
+    list.length ? pairsOf(list.map(([k, v]) => [k, v, eventsIn(where, k)]), choose) : none(); // prettier-ignore
+  const mark = () => {
+    queryBox.replaceChildren(withMarks('address', query));
+    sent.Headers.replaceChildren(withMarks('header', asked));
+    sent.Cookies.replaceChildren(withMarks('cookie', cookiesSent(asked)));
+  };
+  const marked = (readings) => {
+    holds = readings;
+    mark();
   };
 
   const halves = el('div', { class: 'halves' }, request.node, response.node);
@@ -112,15 +114,17 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
   );
 
   ask({ ask: 'body', id: item.id }).then((b) => {
-    const [asked = [], answered = []] = [b.sentHeaders, b.headers];
-    const [out, set] = [cookiesSent(asked), cookiesSet(answered)];
+    const { headers: answered = [] } = b;
+    asked = b.sentHeaders ?? [];
+    const set = cookiesSet(answered);
+    mark();
+    request.count('Headers', asked.length);
+    request.count('Cookies', cookiesSent(asked).length);
     const put = (part, group, title, n, ...nodes) => {
       part[title].replaceChildren(...nodes);
       group.count(title, n);
     };
-    put(sent, request, 'Headers', asked.length, orNone(asked));
     put(got, response, 'Headers', answered.length, orNone(answered));
-    put(sent, request, 'Cookies', out.length, orNone(out));
     put(
       got,
       response,
@@ -164,7 +168,7 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
     b.classList.toggle('soft-tab', !n);
     b.replaceChildren(title, ...(n ? [el('span', { class: 'soft' }, ` ${n}`)] : []));
   };
-  return { nodes: [head, halves], counted, inQuery };
+  return { nodes: [head, halves], counted, marked };
 }
 
 // Line by line as it was recorded. HTTP/2 has no such text, so the first line names no version.

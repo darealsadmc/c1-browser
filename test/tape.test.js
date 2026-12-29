@@ -6,6 +6,7 @@ import test from 'node:test';
 import zlib from 'node:zlib';
 import { ANSWER, AnswerReader, AnswerWriter } from '../src/answers.js';
 import { readRecording } from '../src/recording.js';
+import { leftNote } from '../src/replay.js';
 import { ScriptBook } from '../src/script-table.js';
 import { AnswerBook, compareReplay, makeTapes, readAnswers, readTapes } from '../src/tape.js';
 
@@ -214,6 +215,12 @@ test('what differs is counted, and the first difference is named', () => {
   assert.equal(report.same, false);
   // Nobody asked for the referrer, and the frame never came.
   assert.deepEqual([report.calls, report.handedBack, report.real, report.left], [16, 12, 4, 3]);
+  // Everything that is read out of such a replay says so.
+  assert.match(
+    leftNote({ able: true, exact: true, ...report }),
+    /12 of 16 answers .* 4 from this browser; 3 recorded ones/,
+  );
+  assert.equal(leftNote({ able: true, exact: true, ...report, same: true }), null);
   assert.deepEqual(report.unused, [{ url: 'https://t.example/frame', worker: false }]);
   assert.equal(report.pages[0].recordedAs, 'https://t.example/?n=1');
   assert.deepEqual(

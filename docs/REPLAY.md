@@ -74,6 +74,21 @@ Not covered: promises of other APIs, or with objects of the browser in them (`en
 which names storage has (`'x' in localStorage`, `Object.keys(localStorage)`), input by a person, WebRTC, memory that threads share, and the code of
 extensions, which runs beside the page. A clock read inside a browser function that is not in `kAnswered` is not noticed by any of this.
 
+## Another script in the place of a recorded one
+
+`c1 try <session:script> [file]`, verb `try_script`: the page runs again with other code where one of its scripts stood, and every field it
+sends is compared with the recording. Without a file it is the code as `deobfuscate` writes it.
+
+- A script with an address gets another stored answer, a script in the HTML another piece of the page (`src/own-script.js`). Where the page or
+  its policy names the digest of the script (`integrity`, `script-src 'sha256-...'`), the digest of the new text is put there, and the answer
+  says how often. Code made while the page ran has no request, so it is refused.
+- Recorded answers are matched by line, and other code has other lines. Both runs, the one with the recorded script and the one with the other,
+  therefore get a tape without lines, where only the order counts.
+- The answer is `same`, `different` or `undecided`, the last also when the new script never ran. Fields that differ between two runs of the
+  recorded script are only counted.
+- When something differs, the recorded script runs once more with nothing but a line break at the start of every function. If that changes what
+  is sent too, the page looks at its own text or lines, and the answer says so.
+
 ## What is not recorded
 
 A replay says how many recorded answers it gave again. That is no promise that the page saw nothing else: a value that comes from none of

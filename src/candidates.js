@@ -30,31 +30,42 @@ export function workOf({ runs, steps, total }) {
   return inside / Math.max(1, total - outer[0].from);
 }
 
-// { dispatch, lifted, explained, made, verdict, work, tried, against, doubts }: `against` are reasons why it is no VM.
-async function judged(records, dispatch, runScript) {
-  const lifted = lift(records, { dispatch });
+// Its first run began with empty values and called nobody, so it gives the same each time.
+const takesNothing = ({ params }, { steps }) =>
+  params.every(({ value }) => !value) && steps.every((s) => s.stretches.every((x) => !x.calls.length));
+
+/**
+ * Asks the questions of one place: { dispatch, lifted, explained, verdict, work, tried, against, doubts }. `against`
+ * are reasons why it is no VM. Give `lifted` and `explained` if they are known.
+ */
+export async function judge(records, dispatch, runScript, known = {}) {
+  const { lifted = lift(records, { dispatch }) } = known;
   const one = { dispatch, lifted, against: [], doubts: [], work: 0, tried: null };
   if (!lifted.steps.length) return { ...one, against: ['no instruction could be cut out'] };
-  const { verdict, why, back, hasOperands } = isVm(lifted);
+  const { verdict, back, hasOperands } = isVm(lifted);
   one.work = workOf(lifted);
-  if (WHY[verdict]) return { ...one, verdict, against: [WHY[verdict]] };
-  const explained = explain(lifted);
+  if (WHY[verdict]) return { ...one, verdict, explained: known.explained, against: [WHY[verdict]] };
+  const { explained = explain(lifted) } = known;
   const made = decompile(lifted, explained);
   one.tried = await tryOnRecorded(made, lifted, lifted.runs[0], runScript);
-  if (one.tried.verdict === 'other' || one.tried.verdict === 'nothing') one.against.push(one.tried.why);
-  if (one.tried.verdict === 'stopped') {
-    one.doubts.push(`its result could not be checked: ${one.tried.why}`);
-    // A reader of data goes from the beginning to the end as well.
+  const { verdict: result, why } = one.tried;
+  if (result === 'other' || result === 'nothing') one.against.push(why);
+  if (result === 'stopped') one.doubts.push(`its result could not be checked: ${why}`);
+  // A reader of data goes through its list from the beginning to the end as well.
+  if (!back) {
     const straight = 'it read its list once from the beginning to the end';
-    if (!back && hasOperands) one.doubts.push(straight);
-    if (!back && !hasOperands) one.against.push(`${straight}, no instruction took an operand, and ${one.tried.why}`);
+    if (takesNothing(made, lifted))
+      one.against.push(`${straight} and took nothing from outside, so it only unpacks what the list holds`);
+    else if (result === 'stopped' && !hasOperands)
+      one.against.push(`${straight}, no instruction took an operand, and ${why}`);
+    else if (result === 'stopped') one.doubts.push(straight);
   }
   if (one.work < HALF) {
     const elsewhere = `${percent(1 - one.work)} of what the script did from then on happened outside of it`;
-    // Without a result that was checked, a small loop beside the real work is taken for what it looks like.
-    (one.tried.verdict === 'same' ? one.doubts : one.against).push(elsewhere);
+    // One that went back in its list is a program, but it can be a small part of a page.
+    (back || result === 'same' ? one.doubts : one.against).push(elsewhere);
   }
-  return { ...one, verdict, why, explained, made };
+  return { ...one, verdict, explained };
 }
 
 const isEnough = ({ against, doubts, tried, work, explained }) => {
@@ -75,15 +86,14 @@ const isBetter = (a, b) => {
  * Tries the places that look like a dispatcher, the most used first, and gives { chosen, others }: the best one that
  * nothing speaks against, or null, and all others with the reasons why not.
  */
-export async function chooseVm(records, runScript) {
-  const first = findDispatch(records);
+export async function chooseVm(records, runScript, first = findDispatch(records)) {
   if (!first) return { chosen: null, others: [] };
   const { others, plain } = first;
   const all = [];
   const began = performance.now();
   const places = [first, ...others.map((d) => ({ ...d, plain }))].slice(0, MOST);
   for (const [n, dispatch] of places.entries()) {
-    const one = { ...(await judged(records, dispatch, runScript)), number: n + 1 };
+    const one = { ...(await judge(records, dispatch, runScript)), number: n + 1 };
     all.push(one);
     // What picks code inside of a program that is understood is a part of it.
     if (isEnough(one) || performance.now() - began > PATIENCE) break;
@@ -93,9 +103,12 @@ export async function chooseVm(records, runScript) {
 }
 
 /**
- * How sure the reading is: { state, why, candidates }. `checked`: its program gives the recorded result. `open`: that
- * could not be tried, `why` says what for. `none`: something speaks against every place. No text of the page but the
- * result itself, which can stand in `why` and `dropped`.
+ * How sure the reading is: { state, why, detail, candidates }.
+ *   checked   its program gives the recorded result
+ *   open      that could not be tried, `why` says what for
+ *   wrong     something speaks against it, and a person opened it all the same
+ *   none      something speaks against every place
+ * Only `detail`, here and of each candidate, can hold text of the page.
  */
 export function readingOf({ chosen, others }) {
   const all = [...(chosen ? [chosen] : []), ...others].map((one) => ({
@@ -105,23 +118,31 @@ export function readingOf({ chosen, others }) {
     site: one.dispatch.site,
     number: one.number,
     dropped: one === chosen ? undefined : reasonOf(one),
+    detail: one.tried?.detail,
   }));
   const candidates = all.sort((a, b) => a.number - b.number);
   if (!chosen)
     return { state: 'none', why: ['no place was found whose program gives what the script got'], candidates };
-  const isChecked = chosen.tried.verdict === 'same';
-  return {
-    state: isChecked ? 'checked' : 'open',
-    why: [chosen.tried.why, ...chosen.doubts.slice(isChecked ? 0 : 1)],
-    candidates,
-  };
+  const { tried, against, doubts } = chosen;
+  const [state, why] = against.length
+    ? ['wrong', against]
+    : tried.verdict === 'same'
+      ? ['checked', [tried.why, ...doubts]]
+      : ['open', doubts];
+  return { state, why, detail: tried?.detail, candidates };
 }
 
-const placeOf = ({ dispatch }) => `${dispatch.site} (${dispatch.count} times, ${dispatch.opcodes.size} numbers)`;
 const reasonOf = ({ against, doubts, tried }) =>
   against.join('; ') ||
   doubts.join('; ') ||
-  (tried?.verdict === 'same' ? 'gives its result too, but less' : 'less likely');
+  (tried?.verdict === 'same' ? 'gives its result too, but less of the work happens in it' : 'less likely');
 
-/** What a person has to know about the choice, as short sentences. */
-export const told = (others) => others.map((one) => `${placeOf(one)}: ${reasonOf(one)}`);
+/** The error that no place stands. Its `reading` says the same in fields. */
+export function noProgram(choice) {
+  const reading = readingOf(choice);
+  const places = reading.candidates.map(
+    (c) => `${c.number}. ${c.site}, ${c.times} times, ${c.opcodes} numbers: ${c.dropped}`,
+  );
+  const text = `No program was found. These places pick code with numbers from memory, but: ${places.join('. ')}. To see one all the same, give its number as dispatcher`; // prettier-ignore
+  return Object.assign(new Error(text), { reading });
+}

@@ -86,7 +86,9 @@ const SOME_OBJECT = unknown('a field of an object');
 const SOME_FUNCTION = unknown('a function');
 const CONSTANT = { op: 'fixed', args: [], v: OTHER, from: NONE };
 
-class Taint {
+// `watch` may have load, write, put, call, at, branch, enter and leave, as src/shadow.js calls them, and
+// hand(handed, node) for what goes to the outside. src/source-slice.js uses it to keep the order of what happened.
+export class Taint {
   handed = [];
   calls = 0;
   stopped = false; // Whether something had too many sources to look for all of them
@@ -118,11 +120,13 @@ class Taint {
   #nested = 0;
   #wanted;
   #most;
+  #watch;
   #splitting = new Set();
   #unsplit = new WeakMap(); // Sources of a text that was put together, nobody knows how -> the length of that text
 
-  constructor(records, wanted, most) {
+  constructor(records, wanted, most, watch = {}) {
     this.#wanted = wanted;
+    this.#watch = watch;
     this.#most = most;
     this.#watched = new Set(
       records.filter((r) => r.kind === 'FunctionCode').map(({ fields: f }) => `${f.script}:${f.function}`),
@@ -134,28 +138,49 @@ class Taint {
       load: (node, object, key) => {
         seen(node);
         this.#load(node, object, key);
+        watch.load?.(node, object, key);
       },
       write: (cell, node, object, key) => {
         seen(node);
         this.#write(node, object, key);
+        watch.write?.(node, object, key);
       },
       put: (frame, name, node) => {
         seen(node);
         this.#parameter(frame, node);
+        watch.put?.(node);
       },
       call: (node, frame) => {
         seen(node);
         this.#call(node, frame);
+        watch.call?.(node, frame);
       },
-      at: (step, frame, instruction) => this.#at(frame, instruction),
+      at: (step, frame, instruction) => {
+        this.#at(frame, instruction);
+        watch.at?.(frame, instruction);
+      },
       enter: (frame, caller, passed) => {
+        watch.enter?.(frame, caller, passed);
         frame.passed = passed;
         frame.each = this.#each(frame, caller);
       },
-      leave: (gone, caller) => this.#leave(gone, caller),
+      leave: (gone, caller) => {
+        this.#leave(gone, caller);
+        watch.leave?.(gone, caller);
+      },
+      branch: watch.branch,
+      everyRead: watch.everyRead,
       caught: (frame) => this.#catch(frame),
     });
   }
+
+  // What the browser told here, or null; what a value nobody wrote was made of; and the function that really ran.
+  sourceAt = (node) => this.#own(node);
+  makerOf = (node) => this.#by.get(node);
+  // Tells it what a value was made of that was passed where nobody could see it.
+  explain = (node, from) => this.#by.set(node, made(from, 'element'));
+  targetOf = (node) => this.#target(node);
+  titleOf = (node) => this.#title(this.#target(node));
 
   // --- What happens, in the order in which it happens ---
 
@@ -561,7 +586,7 @@ class Taint {
     const back = [...this.#takeBack(frame), ...this.#callbacks(target)];
     if (back.length) this.#back.set(node, back);
     const passes = this.#passes(target);
-    const objects = node.args.filter(({ v }) => v instanceof Ref);
+    const objects = givesNames(target) ? [] : node.args.filter(({ v }) => v instanceof Ref);
     if (passes && !back.length) this.#take(node, target);
     if (passes && target.name === 'find') this.#found(node, target, all);
     // Now, because an object that was given can hold something else later.
@@ -730,6 +755,7 @@ class Taint {
       const direct = isCode(self?.v);
       const [fn, on, ...more] = direct ? [self, ...given] : given; // The other way is Reflect.apply()
       if (isCode(fn?.v)) out = { fn: fn.v, self: on, given: node.name === 'call' ? more : this.#listed(more[0]) };
+      out.isSpread = node.name === 'apply' && !!more[0] && out.given[0] === more[0]; // A list instead of what is in it
     }
     out.name = out.fn.what === 'native' ? out.fn.about : '';
     this.#targets.set(node, out);
@@ -772,6 +798,7 @@ class Taint {
       if (!pieces.some((p) => p.from.size)) return;
       const handed = { step: this.shadow.steps, to, argument, path, pieces };
       if (this.#wanted?.(handed)) this.#addSteps(value, pieces);
+      this.#watch.hand?.(handed, value);
       this.handed.push(handed);
     };
     const seen = new Set();
@@ -941,6 +968,10 @@ class Taint {
     }
     if (node.op === 'given') return value([this.#by.get(node)]);
     if (node.op === 'together') return value(node.args);
+    if (node.op === 'call' && node.callee) {
+      const named = this.#target(node);
+      if (givesNames(named)) return value([this.#namesOf(named.given[0])]);
+    }
     if (node.op === 'maybe') return [[node.args[0], 'maybe']];
     const got = this.#got.get(node);
     if (got) return [...value([got.from]), ...(got.key ? [[got.key, 'choice']] : [])];
@@ -1223,6 +1254,9 @@ const fixed = (from) => ({ op: 'fixed', args: [], v: OTHER, from });
 const isSymbol = ({ v }) => typeof v === 'symbol' || v instanceof Ref;
 const nameOf = (key) => (isSymbol(key) ? 'a symbol' : String(key.v));
 const join = (parts) => ({ text: parts.map((p) => p.text).join(''), from: parts.flatMap((p) => p.from) });
+// The names of the fields say nothing about what is in them.
+const givesNames = ({ fn, name, given }) =>
+  fn.what === 'native' && (name === 'keys' || name === 'getOwnPropertyNames') && given[0]?.v instanceof Ref;
 // What picks a value is a choice, and what may be in what picks it may be one.
 const asChosen = (how) => (how === 'maybe' ? how : 'choice');
 const asChoice = (set) => new Map([...set].map(([name, how]) => [name, asChosen(how)]));

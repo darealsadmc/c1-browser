@@ -6,6 +6,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { findRecording } from './opened.js';
 import { RecordingReader } from './recording.js';
+import { leftNote } from './replay.js';
 import { Threads } from './step-threads.js';
 import { traceRun } from './trace-run.js';
 
@@ -17,8 +18,9 @@ const MEGABYTES = 200; // For each thread of a page. A step takes about 3 bytes
 
 // Runs a script in the V8 test program, which writes down every step. It has no browser around it and no files.
 // `fetch`: the bytecode that reads the VM's program, which then is in the trace as a whole.
-// `most`: how many bytes the trace may have. Without it the program's own limit holds.
-export async function traceOf(source, fetch, most) {
+// `most`: how many bytes the trace may have. Without it the program's own limit holds. `keep`: a file that gets the
+// recording as well.
+export async function traceOf(source, fetch, most, keep) {
   const program = path.join(HOOK(), 'run.exe');
   if (!fs.existsSync(program)) throw new Error('The V8 test program is not here; scripts/build-v8-hook.js makes it');
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-vm-'));
@@ -36,6 +38,7 @@ export async function traceOf(source, fetch, most) {
     });
     // For texts that the steps hold only the beginning of, see src/long-texts.js.
     const compiled = { kind: 'ScriptCompiled', fields: { source } };
+    if (keep) fs.copyFileSync(out, keep);
     const threads = threadsOf([out], []);
     return Object.assign(
       threads.map((records) => [...records, compiled]),
@@ -79,15 +82,17 @@ export async function runParts(program, calls) {
 }
 
 // A script of a recorded session, in an offline replay of that session with every step of V8 written down.
-async function replayOf(store, { instance, script, hidden }, fetch) {
+async function replayOf(store, { instance, script, hidden, keep }, fetch) {
   const source = storedScript(store, { instance, script });
   const want = { level: 'steps', parts: [{ source }], megabytes: MEGABYTES, fetch };
-  const { recording, traced, replay } = await traceRun(store, instance, want);
+  const { recording, bytes, traced, replay } = await traceRun(store, instance, want);
   if (!traced.length) throw new Error('The replay did not reach this script');
+  if (keep) fs.writeFileSync(keep, bytes);
   const threads = new Threads(hidden);
   recording.records.forEach((r) => threads.take(r));
+  const left = leftNote(replay);
   const notes = [
-    ...(replay && !replay.same ? ['the replay left the recorded way, so this may not be what ran then'] : []),
+    ...(left ? [left] : []),
   ];
   const found = threads.sorted();
   found.notes.unshift(...notes);
@@ -116,15 +121,16 @@ function threadsOf(files, hidden) {
 // What a person or an agent names: `12:3` is script 3 of session 12, a path ending in .js a script, everything else a
 // recording. `trace(fetch)` gives the records of every thread, the one with the most steps first; `source()` the text
 // of the script, if it is one; `isRecorded`: it cannot run again. `alone` waits until no other browser of ours runs.
-export function sourceOf(store, name, { hidden = [], alone = (job) => job() } = {}) {
+// `keep`: a file for the recording of the last run.
+export function sourceOf(store, name, { hidden = [], alone = (job) => job(), keep } = {}) {
   const [, instance, script] = /^(\d+):(\d+)$/.exec(name) ?? [];
   if (script) {
-    const about = { instance: Number(instance), script: Number(script), hidden };
+    const about = { instance: Number(instance), script: Number(script), hidden, keep };
     return { trace: (fetch) => alone(() => replayOf(store, about, fetch)), source: () => storedScript(store, about) };
   }
   if (/\.[cm]?js$/.test(name) && fs.existsSync(name)) {
     const source = () => fs.readFileSync(name, 'utf8');
-    return { trace: (fetch) => traceOf(source(), fetch), source };
+    return { trace: (fetch) => traceOf(source(), fetch, undefined, keep), source };
   }
   return { trace: async () => threadsOf(findRecording(store, name).files, hidden), isRecorded: true };
 }

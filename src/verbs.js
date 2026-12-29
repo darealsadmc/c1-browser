@@ -4,7 +4,7 @@ import { capture as run } from './capture.js';
 import { diff as compare, pick } from './diff.js';
 import { evidenceOf } from './evidence.js';
 import { live } from './live.js';
-import { channel, readRights, redacts } from './channel.js';
+import { channel, readRights, redacts, seesContents } from './channel.js';
 import { controlVerbs } from './control-verbs.js';
 import { NameBook } from './name-book.js';
 import { nameVerbs } from './name-verbs.js';
@@ -27,7 +27,9 @@ import { startVerbs } from './start-verbs.js';
 import { deobfuscateVerbs } from './deobfuscate-verbs.js';
 import { vmOpener } from './vm-recording.js';
 import { vmVerbs } from './vm-verbs.js';
+import { ALLOWED, askable, Withheld } from './without-contents.js';
 import { wasmVerbs } from './wasm-verbs.js';
+import { extractVerbs } from './extract-verbs.js';
 import { payloadVerbs } from './payload-verbs.js';
 import { Sessions } from './sessions.js';
 import { fromPage, render } from './untrusted.js';
@@ -40,13 +42,16 @@ const flag = description => ({ type: 'boolean', description });
 // The harness itself. The REPL, the MCP server and later the browser's own panels all call these and add no behaviour.
 // `args` lists the positional order used by the REPL; `props` is a JSON Schema checked on every call.
 // `typed` is for models: everything a page wrote comes in marked objects, apart from our own words (untrusted.js).
-const KNOWN = new Set(['overview', 'events', 'why', 'value', 'show', 'request', 'follow', 'find', 'ask', 'code', 'payload']); // Answers about one session say how they are known
+const KNOWN = new Set(['overview', 'events', 'why', 'value', 'show', 'request', 'follow', 'find', 'ask', 'code', 'payload', 'extract']); // Answers about one session say how they are known
 const CODE = new Set(['source', 'scripts', 'picture', 'code', 'vm', 'deobfuscate', 'listing', 'variants', 'wasm']); // Code is full of words such as "password" that hold no secret.
 const TAKES_STORED = /cookie|storage|indexeddb|caches/i;
 const HIDES = 'What is marked <hidden is a cookie, stored value, token, password or card number. The person can show them in C1 under Agents';
 const SHOWN = 'off: the person turned redaction off';
 // `mask` is for tests. Otherwise the setting is read for every answer, so that a click in C1 counts from the next one on.
-export function harness(store, { mask, typed = false } = {}) {
+// `structure`: an agent sees no contents, whatever the person allows in C1.
+export function harness(store, { mask, typed = false, structure = false } = {}) {
+  const isBare = () => typed && (structure || !seesContents(readRights(profileOf(store))));
+  const withheld = new Withheld(store.dir);
   const masks = () => mask ?? redacts(readRights(profileOf(store)));
   const secret = v => masks() ? markOf(String(v).length) : v;
   const headers = json => fromPage('header', { ...Object.fromEntries(Object.entries(JSON.parse(json ?? '{}')).map(([k, v]) => [k, SECRET_HEADER.test(k) ? secret(v) : v])) });
@@ -109,7 +114,7 @@ export function harness(store, { mask, typed = false } = {}) {
   const notes = noteVerbs(store, { str, int, flag, open, byModel: typed, alone, row, sessionOf: id => store.instance(id) });
   const steps = stepVerbs(store, { str, int, flag, alone, open });
   const verbs = {
-    ...startVerbs(store, { str, int, open }),
+    ...startVerbs(store, { str, int, open, structure }),
     ...libraryVerbs(store, { str, int, open, summary }),
     capture: {
       about: 'Open a page in a fresh browser profile and record it n times. Each run is stored as an instance.',
@@ -247,6 +252,7 @@ export function harness(store, { mask, typed = false } = {}) {
     ...vmVerbs(store, { str, int, traces, book }),
     ...payloadVerbs({ str, int, open, traces, book }),
     ...nameVerbs({ str, int, open, traces, book, byModel: typed, checkRefs: notes.checkRefs }),
+    ...extractVerbs({ str, int, open, traces }),
     ...deobfuscateVerbs(store, { str, int, hidden, alone, resolve: sessions.resolve }),
     ...wasmVerbs(store, { str, int, resolve: sessions.resolve }),
   };
@@ -280,6 +286,7 @@ export function harness(store, { mask, typed = false } = {}) {
   const answerOf = async (name, given, step) => {
     if (!Object.hasOwn(verbs, name)) throw new Error(`Unknown verb ${name}`);
     const input = fitted(name, verbs[name], given);
+    if (isBare()) askable(name, input);
     const answer = await verbs[name].run(input, step);
     const evidence = KNOWN.has(name) && evidenceOf(store, input);
     const told = typed ? withNames(input, render(answer, typed)) : render(answer, typed);
@@ -287,18 +294,21 @@ export function harness(store, { mask, typed = false } = {}) {
   };
   // `step(done, total, words)` is told how far a long task is.
   const call = async (name, input = {}, step = () => {}) => {
-    const tell = (done, total, words) => step(done, total, cleared(input, words).result);
+    const bare = isBare();
+    const said = words => { const { result } = cleared(input, words); return bare && typeof result === 'string' ? withheld.words(result, input) : result; };
+    const tell = (done, total, words) => step(done, total, said(words));
     let answer;
     try {
       answer = await answerOf(name, input, tell);
     } catch (e) {
-      e.message = cleared(input, e.message).result;
+      if (!e.isOurs) e.message = said(e.message);
       throw e;
     }
     const isOpen = masks() && (verbs[name].acts !== undefined || input?.recording === 'live');
     const filter = isOpen ? await settled(browser.written) : undefined;
     const isStored = TAKES_STORED.test(input?.code ?? input?.api ?? ''); // All its values are the person's, also short ones and those the recorder has not written down yet.
-    const { result: whole, count } = cleared(input, answer, { isCode: CODE.has(name), isStored });
+    const { result: found, count } = cleared(input, answer, { isCode: CODE.has(name), isStored });
+    const whole = bare || isBare() ? withheld.answer(found) : found; // The person may have changed it meanwhile
     // Only after the secrets are out: cut in two, one could not be recognised any more.
     const result = !typed ? whole : whole?.panel ? { ...whole, told: shorter(name, whole.told) } : shorter(name, whole);
     if (!result || Array.isArray(result) || typeof result !== 'object' || result.picture) return result;
@@ -312,7 +322,7 @@ export function harness(store, { mask, typed = false } = {}) {
     await steps.end();
     sessions.end();
   };
-  const told = Object.fromEntries(Object.entries(verbs).map(([name, { run: _, ...about }]) => [name, about]));
+  const told = Object.fromEntries(Object.entries(verbs).filter(([name]) => !isBare() || ALLOWED.has(name)).map(([name, { run: _, ...about }]) => [name, about]));
   // For what a command prints without a verb.
   const clear = (text, input) => cleared(input, text, { isCode: true }).result;
   return { verbs: told, call, clear, step, close };

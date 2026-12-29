@@ -8,8 +8,9 @@ const SITE = {
   '/a.js': [
     'text/javascript',
     `const data = { context: { userAgent: navigator.userAgent, list: [1, 2, 3], size: innerWidth + 'x' + innerHeight }, words: 'w'.repeat(400) };
+document.cookie = 'agent=' + btoa(navigator.userAgent);
 for (let i = 0; i < 40; i++) fetch('/before?' + i);
-fetch('/collect?from=test', { method: 'POST', body: JSON.stringify(data) });`,
+fetch('/collect?from=test', { method: 'POST', headers: { 'x-agent': navigator.userAgent }, body: JSON.stringify(data) });`,
   ],
   '/collect': ['application/json', '{"ok":true,"next":{"step":2}}'],
 };
@@ -67,6 +68,14 @@ test(
       `(() => { const s = ${inHalf(0, '.code-scroll')}; return s.scrollWidth - s.clientWidth; })()`,
     );
     assert.ok(wide <= 1, `${wide} px to scroll sideways`);
+
+    // Marks behind a header the page set and behind its cookie, but not behind what the browser writes itself.
+    const markOf = (name) =>
+      `(() => { const dt = [...document.querySelectorAll('.halves > .tabbed:first-child dt')].find((d) => d.textContent === '${name}');
+      return dt && (dt.nextElementSibling.querySelector('.note')?.textContent ?? 'no mark'); })()`;
+    for (const name of ['x-agent', 'agent'])
+      assert.match(await until(name, () => c1(markOf(name)), (m) => m && m !== 'no mark'), /^Navigator\.userAgent/); // prettier-ignore
+    assert.equal(await c1(markOf('User-Agent')), 'no mark');
 
     // The row stays marked and in sight, also when the list becomes shorter or has other rows.
     const inSight = `(() => { const row = document.querySelector('#view .row[aria-selected="true"]')?.getBoundingClientRect();

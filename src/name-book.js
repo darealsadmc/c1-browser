@@ -1,25 +1,22 @@
 // The names of functions and VM handlers in the store, and where they belong in what an agent is shown. See
 // known-names.js for what counts when several gave a name.
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { KnownNames, marked, NAME_STATES } from './known-names.js';
+import { readNameLines } from './name-lines.js';
 import { opcodeTable } from './operands.js';
 import { Places } from './places.js';
-import { matchHandlers, shapesOf } from './same-handlers.js';
+import { profileOf } from './running.js';
+import { interpreterOf, matchHandlers, shapesOf } from './same-handlers.js';
 import { fromPage } from './untrusted.js';
 
+const SAID = 'C1 names.jsonl'; // What the person said in the C1 page. The browser adds lines, nobody changes them.
+const COPY = 'C1 names.json'; // All names, for the page to read
+const LONGEST = 100_000; // Letters of a function that is kept, to know it again
 const SHORTEST = 40; // Letters. A shorter function is the same as another one by accident
 
 export const digestOf = (text) => createHash('sha256').update(text).digest('hex');
-
-/** The interpreter a trace shows: { script, start }, or undefined when the trace does not hold its text. */
-export function interpreterOf({ records, lifted }) {
-  const code = [...lifted.codes.values()].find((c) => c.number === lifted.dispatch.code);
-  const compiled = records.find(
-    (r) => r.kind === 'ScriptCompiled' && (r.fields.script ?? code?.script) === code?.script,
-  );
-  const source = compiled?.fields.source;
-  return code && typeof source === 'string' ? { script: digestOf(source), start: code.start } : undefined;
-}
 
 // Where a text stands in another one, if that is a single place.
 function onlyPlace(text, part) {
@@ -27,47 +24,116 @@ function onlyPlace(text, part) {
   return at >= 0 && text.indexOf(part, at + 1) < 0 ? at : undefined;
 }
 
+// The copy has the same entries as the lines, sorted into names and checks.
+function copiedIn(text) {
+  try {
+    const { names, checks } = JSON.parse(text);
+    const lineOf = (what) => (x) => `${JSON.stringify({ ...x, do: what })}\n`;
+    const lines = [...names.map(lineOf('name')), ...checks.map(lineOf('check'))];
+    return { ...readNameLines(lines.join('')), size: lines.length };
+  } catch {
+    return { names: [], checks: [], size: 0 };
+  }
+}
+
 export class NameBook {
   #store;
   #known; // { stamp, names }
   #digests = new WeakMap(); // script -> digest of its text
+  #read = new Map(); // file -> size and time when it was read
+  #copied = 0; // Entries in the copy
   #placed = new WeakMap(); // session -> { stamp, byUrl }
   constructor(store) {
     this.#store = store;
   }
 
+  #profile() {
+    const profile = profileOf(this.#store);
+    return fs.existsSync(profile) ? profile : undefined;
+  }
+  // Takes in what is new in the files of the profile, and writes the copy when it lacks something. Another store can use
+  // the same profile and write its own names there, so the copy is read as well.
+  #exchange() {
+    const profile = this.#profile();
+    if (!profile) return;
+    const said = this.#fresh(path.join(profile, SAID), readNameLines);
+    const copy = this.#fresh(path.join(profile, COPY), copiedIn);
+    for (const { names, checks } of [said, copy].filter(Boolean)) {
+      names.forEach((n) => this.#insertName(n));
+      checks.forEach((c) => this.#insertCheck(c));
+    }
+    const [{ n }] = this.#store.all('SELECT (SELECT count(*) FROM names) + (SELECT count(*) FROM name_checks) n');
+    if (copy) this.#copied = copy.size;
+    if (n > this.#copied) this.#writeCopy(path.join(profile, COPY));
+  }
+  // What a file holds, if it has changed since it was read.
+  #fresh(file, read) {
+    const { size, mtimeMs } = fs.statSync(file, { throwIfNoEntry: false }) ?? {};
+    const stamp = `${size} ${mtimeMs}`;
+    if (size === undefined || this.#read.get(file) === stamp) return undefined;
+    this.#read.set(file, stamp);
+    return read(fs.readFileSync(file, 'utf8'));
+  }
+  // The page never sees half of it, because the file is written beside and then takes the place of the old one.
+  #writeCopy(file) {
+    const { names, checks } = this.#all();
+    const beside = `${file}.${process.pid}`;
+    fs.writeFileSync(beside, JSON.stringify({ names: names.map(({ number: _, code: _code, ...n }) => n), checks }));
+    try {
+      fs.renameSync(beside, file);
+      this.#copied = names.length + checks.length;
+    } catch {
+      fs.rmSync(beside, { force: true }); // Somebody is reading it. The next answer tries again.
+    }
+  }
+  // Each field by its name: whatever else stands in a line must not get near the table.
+  #insertName({ id, kind, script, start, end, opcode, name, note, refs, by, person, created, text }) {
+    if (this.#store.all('SELECT 1 FROM names WHERE uid=?', id).length) return undefined;
+    const isCode = typeof text === 'string' && text.length <= LONGEST;
+    const code = isCode ? this.#store.put(Buffer.from(text)) : undefined;
+    const row = { uid: id, kind, script, start, stop: end, opcode, name, note, by, created, code };
+    return this.#store.insert('names', { ...row, refs: JSON.stringify(refs), person: person ? 1 : 0 });
+  }
+  #insertCheck({ id, of, by, person, agrees, why, created }) {
+    if (this.#store.all('SELECT 1 FROM name_checks WHERE uid=?', id).length) return undefined;
+    const row = { uid: id, named: of, by, why, created, person: person ? 1 : 0, agrees: agrees ? 1 : 0 };
+    return this.#store.insert('name_checks', row);
+  }
+  #all() {
+    const names = this.#store.all('SELECT * FROM names ORDER BY id').map(({ id, uid, stop, person, refs, ...n }) => ({
+      ...n,
+      ...{ id: uid, number: id, person: !!person, refs: JSON.parse(refs) },
+      ...(stop !== null && { end: stop }),
+    }));
+    const checks = this.#store
+      .all('SELECT * FROM name_checks ORDER BY id')
+      .map(({ id: _, uid, named, person, agrees, ...c }) => ({
+        ...c,
+        ...{ id: uid, of: named, person: !!person, agrees: !!agrees },
+      }));
+    return { names, checks };
+  }
   // Another agent can write at any time, so every look asks whether something is new.
   #stamp() {
+    this.#exchange();
     const [last] = this.#store.all('SELECT (SELECT max(id) FROM names) a, (SELECT max(id) FROM name_checks) b');
     return `${last.a} ${last.b}`;
   }
   get known() {
     const stamp = this.#stamp();
-    if (this.#known?.stamp !== stamp) {
-      const names = this.#store.all('SELECT * FROM names ORDER BY id').map(({ stop, person, refs, ...n }) => ({
-        ...n,
-        end: stop,
-        person: !!person,
-        refs: JSON.parse(refs),
-      }));
-      const checks = this.#store
-        .all('SELECT * FROM name_checks ORDER BY id')
-        .map((c) => ({ ...c, person: !!c.person, agrees: !!c.agrees }));
-      this.#known = { stamp, names: new KnownNames({ names, checks }) };
-    }
+    if (this.#known?.stamp !== stamp) this.#known = { stamp, names: new KnownNames(this.#all()) };
     return this.#known.names;
   }
 
   /** Keeps a name for a function or a handler, and gives its number. `text` is the code of a function. */
-  add({ thing, name, note, refs = [], by, person, text }) {
-    const { end, ...rest } = thing;
-    const row = { ...rest, stop: end, name, note, refs: JSON.stringify(refs), by, person: person ? 1 : 0 };
-    const code = text === undefined ? undefined : this.#store.put(Buffer.from(text));
-    return this.#store.insert('names', { ...row, code, created: new Date().toISOString() });
+  add({ thing, ...n }) {
+    const number = this.#insertName({ refs: [], ...thing, ...n, id: randomUUID(), created: new Date().toISOString() });
+    this.#exchange();
+    return number;
   }
-  check({ of, by, person, agrees, why }) {
-    const row = { of, by, person: person ? 1 : 0, agrees: agrees ? 1 : 0, why };
-    return this.#store.insert('name_checks', { ...row, created: new Date().toISOString() });
+  check(c) {
+    this.#insertCheck({ ...c, id: randomUUID(), created: new Date().toISOString() });
+    this.#exchange();
   }
 
   // What each handler of an interpreter does, to know them again in another version. The most complete list is kept.
@@ -88,7 +154,7 @@ export class NameBook {
    * `carried` was given to another version of the VM.
    */
   handlers(vm) {
-    const own = interpreterOf(vm);
+    const own = this.interpreter(vm);
     const all = this.known.all().filter((n) => n.kind === 'handler');
     const names = new Map();
     const unsure = [];
@@ -98,9 +164,12 @@ export class NameBook {
     const shapes = shapesOf(table);
     const ran = new Set(table.map((o) => String(o.opcode)));
     for (const n of all.filter(isOwn)) if (ran.has(n.opcode)) names.set(n.opcode, n);
+    if (names.size) this.keepShapes(own, shapes); // A name from the page comes without them.
     const others = Map.groupBy(all.filter((n) => !isOwn(n)), (n) => `${n.script} ${n.start}`); // prettier-ignore
     // The names given last count first.
-    for (const list of [...others.values()].sort((a, b) => b.at(-1).id - a.at(-1).id)) {
+    for (const list of [...others.values()].sort(
+      (a, b) => Math.max(...b.map((n) => n.number)) - Math.max(...a.map((n) => n.number)),
+    )) {
       const old = this.#shapesFor(list[0].script, list[0].start);
       const match = old && matchHandlers(old, shapes);
       if (!match?.isSame) continue;
@@ -111,6 +180,12 @@ export class NameBook {
       }
     }
     return { names, unsure };
+  }
+
+  /** { script, start }: the digest of the script an interpreter is in, and where it begins there. */
+  interpreter(vm) {
+    const found = interpreterOf(vm);
+    return found && { script: digestOf(found.text), start: found.start };
   }
 
   digest(script) {
@@ -184,9 +259,9 @@ export class NameBook {
   }
 
   /** An entry as an agent reads it. What agents wrote may have been put into their mouth by a page. */
-  told({ id, kind, opcode, state, created, by, person, name, note, refs, checks, earlier = [], carried }) {
+  told({ number, kind, opcode, state, created, by, person, name, note, refs, checks, earlier = [], carried }) {
     return {
-      id,
+      id: number,
       kind,
       ...(opcode !== undefined &&
         kind === 'handler' && { opcode: Number.isNaN(Number(opcode)) ? opcode : Number(opcode) }),

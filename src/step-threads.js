@@ -24,6 +24,9 @@ export class Threads {
     t.records.push(r);
     if (r.kind === 'Steps') t.size += r.fields.value.length;
   }
+  get hasSteps() {
+    return [...this.#threads.values()].some((t) => t.size);
+  }
   sorted() {
     const found = [...this.#threads.values()].filter((t) => t.size).sort((a, b) => b.size - a.size);
     if (!found.length)
