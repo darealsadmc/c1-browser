@@ -170,6 +170,7 @@ export function readable(text) {
  * - `as` is how the whole is written, if that is known.
  * - `why` has the numbers for each field that looks packed, `undecided` for each that is too short: { at, ... } of
  *   judged(). `closed` are the names of fields in the letters of base64 or hex that do not open.
+ *   `isAllUndecided`: there is no other field.
  * - `packed` are those that did: { at, how: [the layers in their order] }.
  * `text` is null for bytes that are no text; `bytes` are those.
  */
@@ -211,7 +212,10 @@ export function stateOf(text, bytes) {
     inside = `${leaf.at} (`.trimStart();
   }
   const state = why.length ? 'unknown' : packed.length ? 'packed' : undecided.length ? 'undecided' : 'readable';
-  return { state, as, closed: all.filter((l) => l.sealed).map((l) => l.at), why, undecided, packed };
+  // Nothing in it is known, not even a number beside it.
+  const isAllUndecided = state === 'undecided' && all.every((l) => l.opened || (l.found && l.found.is !== 'readable'));
+  const closed = all.filter((l) => l.sealed).map((l) => l.at);
+  return { state, as, closed, why, undecided, packed, ...(isAllUndecided && { isAllUndecided }) };
 }
 
 // Every value in there with the way to it, such as `data (base64).screen.width`. A wrapped value is listed closed and

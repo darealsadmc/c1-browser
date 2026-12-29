@@ -24,8 +24,9 @@ export const written = (signs, length) => Array.from({ length }, () => signs[cry
 export function rates(signs, length, times) {
   const count = { readable: 0, unknown: 0 };
   for (let n = 0; n < times; n++) {
-    const { is } = judged(written(signs, length));
-    if (is in count) count[is]++;
+    const text = written(signs, length);
+    const { is } = judged(text);
+    if (is in count && !/^\d+$/.test(text)) count[is]++; // A plain number is no mistake
   }
   return { readable: (100 * count.readable) / times, unknown: (100 * count.unknown) / times };
 }

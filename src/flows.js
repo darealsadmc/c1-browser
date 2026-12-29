@@ -268,7 +268,7 @@ export class Flows {
     const plain = known.as === 'JSON' || known.as === 'form' ? { as: known.as, closed: known.closed } : undefined;
     const hidden = left + Math.max(0, fields.length - SHOWN_FIELDS);
     const said = {
-      state, ...(why.length && { why }), ...(undecided.length && { undecided }), ...(known.packed.length && { opened: known.packed }), ...(hidden && { left: hidden }), ...(plain && { plain }),
+      state, ...(why.length && { why }), ...(undecided.length && { undecided }), ...(state === 'undecided' && known.isAllUndecided && { isAllUndecided: true }), ...(known.packed.length && { opened: known.packed }), ...(hidden && { left: hidden }), ...(plain && { plain }),
       ...(fields.length && { fields: fields.slice(0, SHOWN_FIELDS).map(f => ({ ...f, steps: sorted(f.steps).map(s => s.id) })) }),
     };
     const steps = sorted([...(main?.steps ?? []), ...(fields.find(f => f.at === '')?.steps ?? [])]);

@@ -12,7 +12,7 @@ const DIGESTS = { 32: 'an MD5', 40: 'a SHA-1', 64: 'a SHA-256', 128: 'a SHA-512'
 const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const FORMS = {
   hex: /^0x[\da-f]{1,16}$/i,
-  number: /^[-+]?\d{1,15}(?:\.\d{1,17})?(?:e[-+]?\d+)?%?$/i,
+  number: /^[-+]?\d{1,15}(?:\.\d{1,17})?(?:e[-+]\d+)?%?$/i,
   numbers: /^(?:\d{1,13}(?:\.\d+)?[\s.,:;/|x*+()-]{1,3}){1,30}\d{0,13}$/,
   date: /^\d{4}-\d\d-\d\d(?:T\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[-+]\d\d:?\d\d)?)?$/,
   colour: /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i,
@@ -183,10 +183,12 @@ export function judged(text) {
   if (text.length <= TINY) return { is: 'readable', by: 'tiny' };
   const [form] = Object.entries(FORMS).find(([, pattern]) => pattern.test(text)) ?? [];
   if (form) return { is: 'readable', by: form };
+  // Hex digits with a letter among them can make a word by chance, and the short ones often do.
+  const isHex = /^[\da-f]+$/i.test(text) && /\d/.test(text);
   if (KNOWN.has(text.toLowerCase())) return { is: 'readable', by: 'words' };
   const { from, to, sum } = unexplained(text);
   const isMostly = sum < 1 || (sum < FEW_OPEN && sum * 4 <= text.length);
-  if (isMostly && isWords(text)) return { is: 'readable', by: 'words' };
+  if (isMostly && !isHex && isWords(text)) return { is: 'readable', by: 'words' };
   const part = sum < 1 ? { from: 0, to: text.length } : wholeOf(text, from, to);
   const said = measured(text.slice(part.from, part.to));
   const needed = LONG_ENOUGH[kindOf(text.slice(part.from, part.to), said.signs)];

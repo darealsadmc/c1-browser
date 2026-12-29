@@ -64,8 +64,9 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   above chance, or by a form such as a number, a date or a language. A stretch that no words explain looks packed from the length on at
   which 99 of 100 random texts are noticed: 40 letters of one case, 72 for hex, 112 for base32 to base64, 120 for letters of both cases,
   144 with many signs. Below that it is `too short to tell`, with its length. Hex as long as a digest is said to be that, since it can also
-  be a token. `node test/proven-measure.js` measures it again: at most about 1% of random texts pass as readable at any length. Hex below
-  12 digits is often a plain number, which counts as readable, and so does anything of up to 3 signs.
+  be a token. `node test/proven-measure.js` measures it again: at most about 1% of random texts pass as readable at any length. A plain
+  decimal number counts as readable, and so does anything of up to 3 signs. Agents get every short value with its length. The page only says
+  `Too short to tell` when nothing else is in the body, otherwise `Written as JSON`.
 - Below 900 px the host stands before the path in one column. Below 800 px the copies of a table are in its `Columns` menu.
 - A request (`interface/request-view.js`) shows what was sent beside what came back, below the list or beside it, one button to change.
   Values, Caller, Time and General are the third group and open beside the two. Below 760 px of room the halves stand above each other.

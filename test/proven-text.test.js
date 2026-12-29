@@ -51,7 +51,8 @@ test('only the part that no word explains is measured', () => {
 test('what is too short to tell is said with its length and the one it would need', () => {
   const { is, length, limit } = judged(random(30).toString('base64'));
   assert.deepEqual([is, length, limit], ['short', 40, { length: 112 }]);
-  assert.equal(judged('a8f3kd').is, 'short');
+  for (const text of ['a8f3kd', '12e4', 'dead10', '4f2a']) assert.equal(judged(text).is, 'short', text);
+  assert.equal(judged('12843').by, 'number');
   assert.equal(judged('ACGT'.repeat(10)).is, 'short');
 });
 
@@ -64,7 +65,7 @@ test('hex digits as many as a digest has are neither readable nor packed', () =>
 // The limits are for 99 of 100. Here is some room, because 400 random texts are few.
 test('of random texts few pass as readable, and long ones are noticed', () => {
   for (const [name, signs] of Object.values(ALPHABETS).flatMap(Object.entries)) {
-    for (const length of [12, 24, 41]) assert.ok(rates(signs, length, 400).readable < 4, `${name}, ${length}`);
+    for (const length of [4, 8, 12, 24, 41]) assert.ok(rates(signs, length, 400).readable < 4, `${name}, ${length}`);
     const { readable, unknown } = rates(signs, 160, 400);
     assert.ok(readable < 1 && unknown > 97, `${name}: ${readable} and ${unknown}`);
   }

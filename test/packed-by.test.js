@@ -142,3 +142,10 @@ test('a hundred packed fields are all looked at, and those that are not listed a
   const { by } = await packedBy([['JSON.stringify', body, [], 'collect']], body);
   assert.deepEqual(by, ['collect']);
 });
+
+test('a body in which nothing is known is told from one with a short value beside others', () => {
+  const of = (body) => stateOf(JSON.stringify(body));
+  assert.deepEqual([of({ id: 'a8f3kd' }).state, of({ id: 'a8f3kd' }).isAllUndecided], ['undecided', true]);
+  const { state, isAllUndecided, undecided } = of({ id: 'a8f3kd', width: 1920 });
+  assert.deepEqual([state, isAllUndecided, undecided.length], ['undecided', undefined, 1]);
+});

@@ -2,7 +2,7 @@
 import { dump } from './copy.js';
 import { callsIn, callsOf } from './counts.js';
 import { ON, inWords, stopNames, stopRule, subject } from './rules.js';
-import { bytes, clock, codeName, count, el, failure, file, fnOf, host, millis, opOf, place, reading, resultOf, say, since, spot, targetOf, valueOf } from './format.js';
+import { bytes, clock, codeName, count, el, failure, file, fnOf, host, millis, opOf, place, plural, reading, resultOf, say, since, spot, targetOf, valueOf } from './format.js';
 import { requestView } from './request-view.js';
 import { KIND } from './tokens.js';
 
@@ -106,6 +106,9 @@ const lastDeed = (last, maybe, choose) => (last ? section(maybe ? 'Among the las
 
 const FORM = { JSON: 'JSON', form: 'form fields' };
 const FIELDS = 20; // Names in a line
+// A short value beside others stands there to be read, so only a body in which nothing else is says that it is short.
+const undecidedTitle = ({ isAllUndecided, undecided, plain }) =>
+  isAllUndecided ? `Too short to tell (${plural(Math.max(...undecided.map((u) => u.length ?? u.digits)), 'character')})` : `Written as ${FORM[plain?.as] ?? 'text'}`;
 // Where a value went, or which readings a request holds and how it was put together.
 function flows({ into, holds, packed }, { item, choose }) {
   const link = (id, text, note) => el('li', {}, el('button', { type: 'button', onclick: () => choose(id) }, text, el('span', { class: 'soft' }, ` ${note}`)));
@@ -117,7 +120,7 @@ function flows({ into, holds, packed }, { item, choose }) {
     // Without proof that their output is what was sent, they are only the calls just before it in the same functions.
     const { plain, steps: found } = packed;
     const isPart = found.length > 0 && !packed.isNear;
-    const title = packed.sure ? 'Encoded by' : packed.state === 'readable' ? `Not encoded: ${FORM[plain?.as] ?? 'text'}` : isPart ? 'Encoded in part by' : found.length ? 'Encoder candidates' : 'Encoder unknown (no built-in used)';
+    const title = packed.sure ? 'Encoded by' : packed.state === 'readable' ? `Not encoded: ${FORM[plain?.as] ?? 'text'}` : packed.state === 'undecided' && !isPart ? undecidedTitle(packed) : isPart ? 'Encoded in part by' : found.length ? 'Encoder candidates' : 'Encoder unknown (no built-in used)';
     const steps = found.map(s => link(s.id, s.name, place(s.who)));
     const closed = plain?.closed.slice(0, FIELDS).join(', ');
     if (closed) out.push(...section(`${FORM[plain.as]} with opaque values (${count(plain.closed.length)})`, el('p', { class: 'mono' }, closed)));
