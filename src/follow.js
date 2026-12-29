@@ -70,11 +70,13 @@ const measuredField = ({ at, is, isBytes, ...numbers }) => ({
   ...numbers,
 });
 
-const undecidedField = ({ at, is, digits, as_long_as: like, length, signs, bits, limit }) => ({
+const undecidedField = ({ at, is, looked_at: looked, digits, as_long_as: like, length, signs, bits, limit }) => ({
   field: at || 'body',
-  ...(is === 'short'
-    ? { found: 'too short to tell', length, signs, bits, limit }
-    : { found: `${digits} hex digits, as long as ${like}${is === 'digest' ? ' digest' : ''}`, digits }),
+  ...(is === 'cut'
+    ? { found: `only the first ${looked} values were looked at`, looked_at: looked }
+    : is === 'short'
+      ? { found: 'too short to tell', length, signs, bits, limit }
+      : { found: `${digits} hex digits, as long as ${like}${is === 'digest' ? ' digest' : ''}`, digits }),
 });
 
 function packedBy(
