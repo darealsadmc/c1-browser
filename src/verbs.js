@@ -13,6 +13,7 @@ import { nameVerbs } from './name-verbs.js';
 import { noteVerbs } from './note-verbs.js';
 import { traceVerbs } from './trace-verbs.js';
 import { workVerbs } from './work-verbs.js';
+import { searchVerbs } from './search-verbs.js';
 import { targetVerbs } from './target-verbs.js';
 import { toolVerbs } from './tool-verbs.js';
 import { opener } from './opened.js';
@@ -231,11 +232,6 @@ export function harness(store, { mask, typed = false, structure = false, anySite
         return unsaved.bodyPart(all, { language: typed && !raw ? written(hash) : undefined, offset, length });
       }, (opened, o) => unsaved.body(opened, o, typed && !raw))(input),
     },
-    search: {
-      about: 'Find text in URLs, headers, bodies, scripts, WebSocket frames and watched events of every instance; to look closely at one, use find. Long values in events are searched only in their first 200 characters.',
-      args: ['text'], need: ['text'], props: { text: { ...str('Exact text'), minLength: 1 }, limit: int('Maximum hits, default 50', 1, 500) },
-      run: ({ text, limit = 50 }) => { const hits = store.search(text); return { total: hits.length, hits: hits.slice(0, limit) }; },
-    },
     diff: {
       about: 'Compare request fields across runs. constant: always equal. machine: stable in each group but different between them. signal: changes every run. unknown: a group has only one run.',
       args: ['a', 'b'], need: ['a'],
@@ -258,6 +254,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
     ...payloadVerbs({ str, int, open, traces, book }),
     ...nameVerbs({ str, int, open, traces, book, byModel: typed, checkRefs: notes.checkRefs }),
     ...targetVerbs(store, { str, int, open, hidden, book }),
+    ...searchVerbs(store, { str, int, flag, open, hidden, secret }),
     ...codeVerbs(store, { str, int, open, hidden, byModel: typed }),
     ...extractVerbs({ str, int, open, traces }),
     ...deobfuscateVerbs(store, { str, int, hidden, alone, resolve: sessions.resolve }),

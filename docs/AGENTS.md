@@ -141,6 +141,17 @@ for at most 10 seconds a time, and a `note` says how many scripts are still miss
 Not covered: code whose control flow was flattened or whose names of properties come out of a decoder (`deobfuscate` first), WASM modules, and
 which reading went into which request: only what a script reads and what it sends are compared.
 
+## A text in all recordings
+
+`search` (also `c1 search <text>`) says which kept recordings hold a text and where: saved sessions and the files `browse` made. It looks at
+the same texts as `find`, because it collects them by asking `find`'s own code: also inside base64, JSON or gzip, and as a digest. The first
+question after a new recording reads it, for up to 10 seconds in one question; `not_searched` says how many are left, and which kinds were
+left out: the recording that is being written, those that cannot be read, and those with a site the person has hidden.
+
+For a saved session the answer shows what stands around the text. For a file it gives only the place, because the secrets of a file are not
+known before it is opened; `find` with the name of the recording shows the rest. The number of an event is the one all other tools take.
+The index is the file `text-index.db` in the store. It holds texts of the recordings, so it is as private as they are, and it can be deleted.
+
 ## One file for another computer
 
 `bundle` (also `c1 bundle <recording>`) puts a recording into one `.c1bundle` file in the folder `bundles` of the store: pages, scripts,

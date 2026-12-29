@@ -263,7 +263,7 @@ try {
     const kind = textOf(bytes) === undefined ? 'latin1' : 'utf8';
     process.stdout.write(Buffer.from(clear(bytes.toString(kind), rest), kind));
   }
-  if (verb === 'search') for (const h of store.search(rest[0])) print(`#${h.instance} ${h.in} ${h.id}  ${clip(h.url)}`);
+  if (verb === 'search') await say('search', { text: rest[0], exact: o.exact, limit: numbered(o.limit) });
   if (verb === 'show') {
     const { id } = store.instance(Number(rest[0]));
     for (const r of store.all('SELECT * FROM requests WHERE instance=?', id)) print(`${r.id} ${r.target} ${r.method} ${r.status ?? r.error} ${clip(r.url)}\n    req=${r.req_body ?? '-'} resp=${r.resp_body ?? '-'}`);
