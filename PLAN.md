@@ -289,7 +289,7 @@ Built on what exists: exact formulas of handlers, `what_if`, `probe_map`, `extra
 
 - [x] RE commands | M1 | 3 | JavaScript | capture, diff, replay, search and show
 - [x] Interactive console | M1 | 1 | JavaScript | The commands as functions
-- [x] Notebook per target | M1 | 2 | JavaScript | Findings linked to the evidence behind them
+- [x] Notebook per target | M1 | 2 | JavaScript | Findings linked to the evidence behind them. Checked: 7 false references, all refused
 - [x] Model access | M1 | 2 | JavaScript | Optional MCP adapter over the same commands
 - [x] Text of a page as a person sees it | M2 | 3 | JavaScript | page command; Blink's own layout decides what can be seen, and text that is see-through, tiny, covered, cut off or in the colour of its background is listed apart with the reason
 - [x] Hidden text, comments and attributes apart | M2 | 2 | JavaScript | Kept as clues in their own fields, also comments in scripts and messages written in characters that draw nothing
@@ -311,12 +311,12 @@ Built on what exists: exact formulas of handlers, `what_if`, `probe_map`, `extra
 - [x] Live view saved in recordings | M2 | 3 | JavaScript | Every live session is stored and can be read back, with the exact recorder file beside it
 - [x] Reopen a saved session | M2 | 1 | JavaScript | The same screen for a past session, with the event number to give to an agent or cite in a note
 - [x] Shared data model | M2 | 3 | JavaScript | One number for each event, script, function, request and note in every command. A note can also hold an event of the open browser, whose number ends with it, in words
-- [x] Evidence labels | M2 | 2 | JavaScript | Every answer about a session says whether it was seen live or in a replay, and every note whether it is a suggestion, tested or confirmed
-- [x] overview command | M2 | 1 | JavaScript | A short summary, page by page, so an agent never starts from thousands of raw events
-- [x] events command | M2 | 1 | JavaScript | What ran, was read, sent or stored, filtered by page, kind or any text in the event
+- [~] Evidence labels | M2 | 2 | JavaScript | Every answer about a session says whether it was seen live or in a replay, and every note whether it is a suggestion, tested or confirmed. Wrong: slice, execution, probe_map, trace_diff, compare, source, scripts, sensors, page and calls do not say it. Checked: 66 kinds of calls to all verbs that answer from recordings
+- [x] overview command | M2 | 1 | JavaScript | A short summary, page by page, so an agent never starts from thousands of raw events. Checked: a recording with 40 hosts, 30 cookies, 41 APIs and 20 errors: numbers right, what was cut is said, but a 404 is not counted as failed as it is in slice
+- [x] events command | M2 | 1 | JavaScript | What ran, was read, sent or stored, filtered by page, kind or any text in the event. Checked: paging with five filters over 113 events, each exactly once
 - [x] why command | M2 | 2 | JavaScript | The chain of causes behind any event, with unknown links marked
-- [x] value command | M2 | 1 | JavaScript | The exact value a script got or gave, such as a whole canvas image; events show only its beginning
-- [x] source command | M2 | 1 | JavaScript | The code at the exact place an event came from, or at any of its callers
+- [x] value command | M2 | 1 | JavaScript | The exact value a script got or gave, such as a whole canvas image; events show only its beginning. Checked: a text of 34,286 characters and 9,000 bytes read in pieces, whole and exact
+- [x] source command | M2 | 1 | JavaScript | The code at the exact place an event came from, or at any of its callers. Checked: 159 calls in scripts with other line ends, wide letters, one long line and a start inside a document: the code at the exact place each time
 - [x] scripts command | M2 | 1 | JavaScript | All code of a session, also code made while running, with who made it
 - [x] Search in live sessions | M2 | 1 | JavaScript | search also finds text in watched events, but only in the first 200 characters of long values
 - [~] Where a reading ends up | M5 | 3 | JavaScript | Every value a page read is looked for in what it sent, also inside JSON, form fields, base64, gzip and as a digest: "Screen.width went to this host, in field u_w". The same value, not proof like taint. Missing: values behind the first 5,000 of a request, without a word about it, and digests of numbers. Checked: 7 values in 23 packings
@@ -343,7 +343,7 @@ Built on what exists: exact formulas of handlers, `what_if`, `probe_map`, `extra
 - [x] Agent watches with you | M4 | 2 | JavaScript | A short frame around what an agent is about to press, only in the C1 panel's picture of the page, never in the page itself
 - [x] code command | M4 | 2 | JavaScript | Which functions ran and how often, which never did, and one of them laid out to be read with its parts that never ran. Counted by V8 in a capture or, without disturbing the visit, in a replay
 - [x] test command | M4 | 3 | JavaScript | Changes one answer in an offline replay, next to one with nothing changed. The expectation is said first; the answer is pass, fail or undecided. The packed results of a test are not kept
-- [x] Checked claims | M4 | 4 | JavaScript | What a model notes is a suggestion. A test in a replay makes it supported or refuted, only a person can confirm it, and new words begin again
+- [~] Checked claims | M4 | 4 | JavaScript | What a model notes is a suggestion. A test in a replay makes it supported or refuted, only a person can confirm it, and new words begin again. Wrong: a model can change the evidence of a confirmed entry and it stays confirmed. Checked: 17 ways to get a state that was not earned, as a model
 - [x] Shared session with an agent | M4 | 4 | C++, JavaScript | You and the agent look at the same recording, and the Agents view lists each question it asks and each thing it does, while it happens
 - [ ] Follow the agent | M4 | 1 | JavaScript | One switch that opens in your view whatever event, script or request the agent is looking at. The data is there: every question of an agent in the recording has `look` with the event, script, line and column it named (`src/deeds.js`). Missing: the switch in the page
 - [~] Agent panel | M4 | 4 | JavaScript, C++ | Talk to the connected agent beside the page. What it says points at events, requests and VM steps that open with a click. Runs on the person's own Claude Code. The part outside the page is there: `c1 chat` starts the installed program with the tools of C1 and nothing else, passes the answer on as it is written, and takes the places in it apart (`src/chat.js`, tested with a stand-in, and with Claude Code 2.1.358 up to its sign-in). Missing: the panel itself, the C++ that starts it for the page, and a real conversation
