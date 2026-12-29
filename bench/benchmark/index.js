@@ -1,6 +1,7 @@
 // How well the analysis of VMs works, measured on VMs whose answers are known. docs/BENCHMARK.md says what is counted.
 //
 //   node bench/benchmark/index.js [PART or CASE …]      own, random, others, blind; without one all of them
+//     check             the quick cases against kept.json: what must never fall, in less than a minute
 //     --json FILE       writes the numbers down
 //     --against FILE    says which numbers got better or worse since that file, and ends with 1 if one got worse
 //     --export FOLDER   writes the scripts and their known answers, to measure another tool with them
@@ -9,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { nothing, scoreFresh } from './analyse.js';
-import { caseNamed, CASES } from './cases.js';
+import { caseNamed, CASES, QUICK } from './cases.js';
 import { runChild } from './child.js';
 import { exportCases } from './export.js';
 import { changesSince, numbersOf } from './numbers.js';
@@ -29,6 +30,8 @@ const { values, positionals } = parseArgs({
   },
 });
 
+const KEPT = path.join(import.meta.dirname, 'kept.json');
+const isCheck = positionals[0] === 'check';
 const isAsked = ({ name, part }) =>
   !positionals.length || positionals.some((word) => word === part || word === name || name.startsWith(`${word}/`));
 
@@ -163,7 +166,7 @@ async function runAll(cases) {
   return results;
 }
 
-const cases = CASES.filter(isAsked);
+const cases = CASES.filter(isCheck ? ({ name }) => QUICK.includes(name) : isAsked);
 if (!cases.length) throw new Error(`Nothing is called ${positionals.join(' or ')}`);
 if (values.export) exportCases(cases, values.export);
 else {
@@ -171,9 +174,12 @@ else {
   printTotals(results);
   const numbers = numbersOf(results);
   if (values.json) fs.writeFileSync(values.json, `${JSON.stringify(numbers, null, 2)}\n`);
-  if (values.against) {
-    const { lines, worse } = changesSince(JSON.parse(fs.readFileSync(values.against, 'utf8')), numbers);
+  const against = values.against ?? (isCheck && KEPT);
+  if (against) {
+    // A busy computer is slow without anybody's mistake, so the check does not judge time and memory.
+    const { lines, worse } = changesSince(JSON.parse(fs.readFileSync(against, 'utf8')), numbers, { isTimed: !isCheck });
     console.log(`\n${lines.join('\n') || 'No number changed'}`);
+    if (isCheck) console.log(worse ? 'A number fell.' : 'Nothing fell.');
     process.exitCode = worse ? 1 : 0;
   }
 }

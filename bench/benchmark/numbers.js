@@ -56,12 +56,14 @@ function isNoise(name, before, now) {
 }
 
 /** { lines, worse }: one line for each number that changed, the worse ones first. Only cases of both runs count. */
-export function changesSince(before, now) {
+export function changesSince(before, now, { isTimed = true } = {}) {
   const caseOf = (key) => key.split(' ').slice(0, 2).join(' ');
   const ran = new Set(Object.keys(now).map(caseOf));
   const rows = [];
   for (const key of new Set([...Object.keys(before), ...Object.keys(now)])) {
-    if (!ran.has(caseOf(key))) continue;
+    const isTime = Object.hasOwn(NOISE, key.split(' ').at(-1));
+    // What failed has no time.
+    if (!ran.has(caseOf(key)) || (isTime && (!isTimed || !(key in now)))) continue;
     if (!(key in before)) {
       if (key.endsWith(' failed')) rows.push({ sign: 0, text: `new      ${caseOf(key)}` });
       continue;

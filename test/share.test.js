@@ -209,12 +209,33 @@ test('a lost record stays visible as lost', (t) => {
 
 test('the shared recording opens like any other', (t) => {
   const { bytes } = shared(t, planted());
-  const session = new Session();
-  const kinds = new Set(session.feed(bytes).map(({ kind }) => kind));
-  for (const kind of ['run', 'script', 'cookie', 'message', 'request']) {
-    const was = new Session().feed(planted()).some((item) => item.kind === kind);
-    assert.equal(kinds.has(kind), was, kind);
-  }
+  const [own, copy] = [planted(), bytes].map((file) => {
+    const session = new Session();
+    const items = [...session.feed(file)].map(({ kind, api, how, module, request, total }) => {
+      return JSON.stringify({ kind, api, how, module, request, total });
+    });
+    return { items, problems: session.problems };
+  });
+  assert.ok(own.items.length > 50);
+  assert.deepEqual(copy.problems, own.problems);
+  assert.deepEqual([...new Set(copy.items)].sort(), [...new Set(own.items)].sort());
+});
+
+test('the same text can be seen again in another place, and sizes stay', (t) => {
+  const own = shop({
+    extra(site) {
+      const at = site.script('https://shop.example/a.js', 'function f(){}')(1);
+      for (const name of ['atob', 'btoa']) site.read(at, 'Window', name, 'the same long text');
+      site.read(at, 'Window', 'escape', 'another long text');
+      site.request(at, 'https://shop.example/mail', { method: 'POST', body: 'twelve bytes' });
+    },
+  });
+  const { records } = readRecording(shared(t, own).bytes);
+  const [a, b, c] = ['atob', 'btoa', 'escape'].map((name) => records.find(({ fields }) => fields.name === name).fields);
+  assert.match(a.value, /^<removed \d+>$/);
+  assert.equal(a.value, b.value);
+  assert.notEqual(a.value, c.value);
+  assert.ok(records.some(({ kind, fields }) => kind === 'NetworkData' && fields.value.equals(Buffer.alloc(12, '-'))));
 });
 
 test('it is never written over another file, and too short words are refused', (t) => {

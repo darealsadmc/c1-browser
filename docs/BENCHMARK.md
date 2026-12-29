@@ -8,7 +8,9 @@ it gets a script, a second one of the same VM with other input, and does what `c
     npm run benchmark -- --against bench/benchmark/kept.json    which numbers got better or worse; ends with 1 if one got worse
     npm run benchmark -- --export FOLDER          scripts and known answers as files, to measure another tool with them
     npm run benchmark -- hard/3 --wrong           examples of what was wrong or not known
+    npm run benchmark:check                       the quick cases that work: did a number fall? Half a minute, for each merge
     npm run benchmark:sizes                       what breaks first when a VM gets larger, see below
+    npm run benchmark:versions                    what survives the next version of a VM, see below
 
 It needs the V8 test program (`C1_HOOK`). Two analyses run at once, each with at most 1.2 GB and one minute; `own`, `random` and `others`
 take about half a minute each, `blind` takes longer because nearly everything in it runs into a limit.
@@ -73,38 +75,102 @@ memory or the analysis. Each size comes in five forms: the program as a list, a 
 and packed. A quarter of the program is in a loop, spread over its whole length; the rest never runs. The limits are one minute, 1.2 GB of
 objects and 1.5 GB in all. `size-kept.json` has the numbers, and `--json` and `--against` work as above.
 
-SIZES
+not measured yet
+
+## The quick check
+
+`npm run benchmark:check` runs 15 quick cases that work, one of each kind, in about half a minute and compares every number with
+`bench/benchmark/kept.json`. It ends with 1 if one fell and says which. Time and memory are not judged, because a busy computer is slow
+without anybody's mistake. Who makes a number better writes the new ones down: `npm run benchmark -- --json bench/benchmark/kept.json`.
+
+To see that it notices something, a mistake was planted in a copy: `>>>` read as `>>`. Within one run the check named
+plain/fnv1a, text/crc32, nested/fnv1a and random-2/2 with wrong formulas and wrong answers, and ended with 1.
+
+A mistake that changes only how the analysis checks itself, and no formula, is not found by it: with `(a >>> b) | 0` in the table of
+calculations all numbers stay the same.
+
+## The next version of a VM
+
+`npm run benchmark:versions` protects the same program twice, with other opcodes, another order of the handlers and other names for all
+variables. Somebody has named the opcodes and the lines of version A. How many of these names come to the right place in version B?
+
+- **by number**: opcode 12 keeps the name it had. That is what happens to notes that nobody carries over.
+- **by formula**: an opcode gets the name of the one with the same formula, without the names of the interpreter's variables. First all
+  constants have to be equal, then they may differ, because junk code gets new ones each time. If two opcodes of one version do the same,
+  neither is carried over.
+- **lines**: the instructions that ran, lined up by the opcodes that were found by formula.
+
+| VM | Opcodes by number | Opcodes by formula | Lines |
+|---|---|---|---|
+| plain/fnv1a | 0 of 11, 6 wrong | 11 of 11 | 18 of 18 |
+| plain/sort | 1 of 14, 7 wrong | 14 of 14 | 33 of 33 |
+| plain/tea | 0 of 11, 6 wrong | 11 of 11 | 52 of 52 |
+| text/crc32 | 0 of 12, 6 wrong | 12 of 12 | 40 of 40 |
+| merged/fnv1a, with junk | 2 of 9, 2 wrong | 7 of 9 | not compared |
+| merged/sort, with junk | 1 of 11, 5 wrong | 9 of 11 | not compared |
+| random/1, random/2 | 1 of 37, 17 wrong | 37 of 37 | 173 of 173 |
+| hard | 0 of 13 | 13 of 13 | 80 of 80 |
+| js-virtualizer, then behind js-confuser: gcd, fnv | 22 of 22 | 21 of 22 | 44 of 47 |
+| blind/checksum | 0 of 23, 1 wrong | 6 of 23, **2 wrong** | not compared |
+
+js-virtualizer keeps its opcodes there, only its interpreter is rewritten, so the numbers are right as well. In the blind VM the dispatcher is
+not the right one, and what is compared are pieces of handlers.
+
+This is a measurement and no feature yet: C1 has no command that carries notes from one version to the next. `carriedByFormula` in
+`bench/benchmark/versions.js` is small enough to become one.
 
 ## Results
 
-The numbers are in `bench/benchmark/kept.json`. The first result of the blind VM is in the table below as it was, before anybody
-changed the lifter for it.
+`bench/benchmark/first.json` has the numbers of the first run and stays as it is. `kept.json` has the newest ones. The first result of the
+blind VMs is the one from before anybody changed the lifter for them.
 
-First run, 29 December 2026, one recording and a second one for comparison:
+29 December 2026, one recording and a second one for comparison. **First** is the state of 7985577, **then** the one of 559ab68, with
+programs in texts over 1,024 characters (5f4f001), a repaired constant (4f060b4) and steps read faster (8e24243).
 
-| Part | Instructions | Formulas right | partly | wrong | Answers of the decompiled program |
-|---|---|---|---|---|---|
-| own | 1134 | 90.3% | 0.5% | 0 | 64 right, 0 wrong, 0 not known |
-| random | 1755 | 72.0% | 2.2% | 0 | 38 right, **2 wrong**, 8 not known |
-| others, js-virtualizer | 130 | 100% | 0 | 0 | 20 right, 0 wrong, 0 not known |
-| others, js-confuser-vm | 781 | 0 | 0 | 0 | 0 right, 0 wrong, 21 not known |
-| blind | 2841 | 0 | 0 | 0 | 0 right, 0 wrong, 24 not known |
+| Part | | Instructions | Formulas right | partly | wrong | Answers of the decompiled program: right, wrong, not known |
+|---|---|---|---|---|---|---|
+| own | first | 1134 | 90.3% | 0.5% | 0 | 64, 0, 0 |
+| | then | 1134 | 90.3% | 0.5% | 0 | 64, 0, 0 |
+| random | first | 1755 | 72.0% | 2.2% | 0 | 38, **2**, 8 |
+| | then | 1755 | 72.0% | 2.2% | 0 | 40, 0, 8 |
+| js-virtualizer | first | 130 | 100% | 0 | 0 | 20, 0, 0 |
+| | then | 130 | 100% | 0 | 0 | 20, 0, 0 |
+| js-confuser-vm | first | 781 | 0 | 0 | 0 | 0, 0, 21 |
+| | then | 753 | 0 | 0 | 0 | 0, 0, 21 |
+| js-vm-guard | first | 408 | 0 | 0 | 0 | 0, 0, 18 |
+| KrakVM | first | 309 | 0 | 0 | 0 | 0, 0, 9 |
+| blind | first | 2841 | 0 | 0 | 0 | 0, 0, 24 |
+| | then | 2841 | 0 | 0 | 0 | 0, 0, 24 |
+| second blind VM | first | 657 | 0 | 0 | 0 | 0, **13**, 0 |
 
 What is not explained in `own` is code that none of the inputs runs. In `random` a part of it is run by other inputs than the recorded one.
+js-vm-guard, KrakVM and the second blind VM came after the first run; what they gave on the state of 7985577 was the same as now. js-confuser-vm
+has fewer instructions than before because the first count held 28 places that the tool does not list as instructions. In the second run virtualizer+confuser/fnv went over the minute on a busy computer; its numbers are from a run of its own (28 s).
 
-New inputs of `random`, 168 in all:
+New inputs, for the parts where something is right or wrong. "Stay" are the inputs that go only ways that one, two or five recordings took:
 
-| | right | wrong | not known |
-|---|---|---|---|
-| stay on recorded ways: 129 (77%) | 121 | **8** | 0 |
-| go another way: 39 | 0 | **3** | 36 |
+| Part | | Inputs | Stay with 1, 2, 5 | On recorded ways: right, wrong, not known | On others: right, wrong, not known |
+|---|---|---|---|---|---|
+| own | first and then | 166 | 100%, 100%, 100% | 166, 0, 0 | none |
+| random | first | 168 | 77%, 83%, 93% | 121, **8**, 0 | 0, **3**, 36 |
+| | then | 168 | 77%, 83%, 93% | 129, 0, 0 | 1, 0, 38 |
+| js-virtualizer | first and then | 70 | 100%, 100%, 100% | 70, 0, 0 | none |
+| second blind VM | first | 43 | 84%, 100%, 100% | 0, **36**, 0 | 0, **7**, 0 |
 
-With the ways of two recordings 83% would stay, with five 93%. All wrong answers have one cause: the second recording had a text
-of the same length, so the length was taken for a constant.
+All wrong answers of `random` had one cause: the second recording had a text of the same length, so the length was taken for a constant. That
+is repaired. For js-confuser-vm, js-vm-guard, KrakVM and the first blind VM all new inputs are not known.
 
 **js-confuser-vm:** `light` has no dispatcher found, because its opcodes are compared with properties (`case OP.ADD:`). `middle` has the right
 dispatcher in two of three, but the formulas speak of the list that holds all registers, and the program does not run. `strong` does not
 end within a minute.
 
-**Blind VM, first result:** in the smallest program another place is taken for the dispatcher. The other two need more than 1.2 GB,
-and with a VM inside none ends within a minute. Nothing of it is explained, and nothing wrong is said about it.
+**js-vm-guard:** the dispatcher is right and all instructions are found, plain and packed. But an instruction is a list `[opcode, a, b]` there,
+and the code speaks of `op0[1]` instead of the constant in it. So no formula can be compared and no program runs.
+
+**KrakVM:** no dispatcher is found. The program brings its handlers as text and `eval` makes them.
+
+**Blind VM, first result:** in the smallest program another place is taken for the dispatcher. The other two need more than 1.2 GB or more than
+a minute, and with a VM inside none ends within a minute. Nothing of it is explained, and nothing wrong is said about it.
+
+**Second blind VM, first result:** another place is taken for the dispatcher in all three programs, in three to ten seconds. A loop of the
+script is shown as its program, without a word of doubt, and every answer of it is wrong. That is the worst result in this table.

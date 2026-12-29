@@ -227,6 +227,25 @@ export const CASES = [
     : []),
 ];
 
+/** Quick cases that work, one of each kind. `npm run benchmark:check` runs them at each merge. */
+export const QUICK = [
+  'plain/fnv1a',
+  'merged/sort',
+  'text/crc32',
+  'functions/stack',
+  'functions/registers',
+  'functions/closures',
+  'functions/direct',
+  'functions/captured',
+  'hard/3',
+  'nested/fnv1a',
+  'random-2/2',
+  'random-4/2',
+  'random-8/1',
+  'virtualizer/gcd',
+  'virtualizer/fnv',
+];
+
 const MORE_RECORDINGS = 3;
 const FRESH = 12;
 
