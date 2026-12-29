@@ -65,8 +65,18 @@ export class Places {
     const index = (key) => key[0] === '+' || isNum(key) || (key[0] === 'cell' && same(key[2], num('length')));
     return !(isWord(a[2]) && index(b[2])) && !(isWord(b[2]) && index(a[2]));
   }
+  // Whether what is written to `to` can change what `g` holds. An entry behind the end makes its list longer.
+  changes(to, g) {
+    if (this.mayBe(to, g)) return true;
+    const isLength = g[0] === 'cell' && same(g[2], num('length'));
+    return isLength && to[0] === 'cell' && this.mayBe(['cell', to[1], g[2]], g) && !isWord(to[2]);
+  }
   mentions(f, to) {
     return [...walk(f)].some((g) => this.mayBe(g, to));
+  }
+  // Whether a formula has another value after something is written to `to`.
+  isStale(f, to) {
+    return [...walk(f)].some((g) => this.changes(to, g));
   }
   // Whether a statement reads a place that `to` may be.
   reads(s, to) {
@@ -444,7 +454,7 @@ function usesOf(b, n, about, places) {
     if (o.wild || (!times && places.reads(o, s.to))) out.hidden = true;
     if (times) out.uses.push({ k, times, clear: out.clear });
     const writes = [o.to, ...(o.flag ? [o.flag] : []), ...(run?.writes.values() ?? [])];
-    if (writes.some((w) => inputs.some((g) => places.mayBe(w, g)))) out.clear = false;
+    if (writes.some((w) => inputs.some((g) => places.changes(w, g)))) out.clear = false;
     if (o.wild || (o.kept && shared)) out.clear = false;
     if (same(o.to, s.to)) out.ended = true;
     else if (writes.some((w) => places.mayBe(w, s.to))) out.clear = false;
