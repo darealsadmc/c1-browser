@@ -62,7 +62,9 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   `VM3` with its maker, `eval by make pack.js:1:1`, for one made at run time.
 - A body is `Not encoded` only when every field was shown to be words, names or numbers (`src/proven-text.js`: pairs of letters as in ten
   languages and in code, common Chinese and Japanese signs). A stretch of 24 letters that nothing explains, or 32 numbers in a row, makes the
-  field unknown, with what was measured. Letters `a` to `z` alone and the four letters of DNA are not noticed.
+  field unknown, with what was measured. Short packed texts can pass as readable:
+  of random ones with 40 letters 20% in base64 and 75% with many signs, with 80 letters 1% and 10%, with 300 none. Hex with the length of a
+  digest counts as a digest.
 - Below 900 px the host stands before the path in one column. Below 800 px the copies of a table are in its `Columns` menu.
 - A request (`interface/request-view.js`) shows what was sent beside what came back, below the list or beside it, one button to change.
   Values, Caller, Time and General are the third group and open beside the two. Below 760 px of room the halves stand above each other.
