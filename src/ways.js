@@ -4,7 +4,8 @@ import { PACKING } from './flows.js';
 // Two records of one thread are in the order of their numbers, also when the clock did not move between them.
 export const inOrder = (a, b) => a.at - b.at || (a.item?.mark?.[2] ?? 0) - (b.item?.mark?.[2] ?? 0);
 
-function wayIn({ kind, group, how }, { where }) {
+function wayIn({ kind, group, how, by }, { where }) {
+  if (kind === 'store') return by === 'server' ? 'server' : undefined;
   if (kind === 'take') return where === 'value' && how !== 'set' ? (group === PACKING ? 'packed' : 'read') : undefined;
   if (kind === 'send') {
     if (where === 'message received') return 'message';
@@ -20,7 +21,8 @@ function wayIn({ kind, group, how }, { where }) {
 // its answer had come.
 export const momentsOf = (list) =>
   list.flatMap(({ item, at, hits }) => {
-    const values = hits.filter((h) => h.where !== 'name');
+    // The name of a function is no value, that of a cookie is.
+    const values = hits.filter((h) => h.where !== 'name' || item.kind === 'store');
     return [...Map.groupBy(values, (h) => h.came ?? at)].map(([when, same]) => ({ item, at: when, hits: same }));
   });
 

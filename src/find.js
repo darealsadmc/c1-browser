@@ -26,7 +26,7 @@ export function positionOf(text, offset, { line = 0, column = 0 } = {}) {
   return { line: (line || 0) + lines + 1, column: offset - start + 1 + (lines ? 0 : column || 0) };
 }
 
-export function scriptHit(opened, { script, count, more, places, copies }) {
+export function scriptHit(opened, { script, count, more, places, copies, inAddress }) {
   const isText = typeof script.source === 'string';
   return {
     ...opened.scriptOf(script),
@@ -34,6 +34,7 @@ export function scriptHit(opened, { script, count, more, places, copies }) {
     kind: script.kind,
     url: script.url,
     count,
+    ...(inAddress && { in_address: true }),
     ...(more && { note: 'There are more; counting stopped' }),
     ...(copies && { copies }),
     places: places.map(({ offset, near }) => ({
@@ -123,7 +124,7 @@ export const pageOption = (opened, page) => (page === undefined ? {} : { page: p
 export async function find(opened, { text, exact, bytes, kind, page, limit = SHOWN }, secret = (v) => v) {
   const wanted = await new Wanted(text, exact, bytes ? 'bytes' : 'text').prepare();
   const groups = kind ? [kind] : GROUPS;
-  const all = await occurrences(opened.session, wanted, { groups, ...pageOption(opened, page) });
+  const all = await occurrences(opened.session, wanted, { groups, addresses: true, ...pageOption(opened, page) });
   const sorted = Map.groupBy(
     all.sort((a, b) => a.at - b.at),
     (o) => o.group,

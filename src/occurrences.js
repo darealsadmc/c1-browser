@@ -130,10 +130,29 @@ function* inScripts(wanted, scripts, places) {
   }
 }
 
-// `page` and `groups` leave out the rest, and `items` and `scripts` can be a choice somebody made. Requests the browser
+// Scripts whose address holds it and that no request brought, such as one the page named with sourceURL.
+function inAddresses(wanted, scripts, out) {
+  const asked = new Set(out.filter((o) => o.item?.kind === 'send').map((o) => o.item.url));
+  for (const script of scripts) {
+    if (!script.url || asked.has(script.url) || !wanted.inValue(script.url)) continue;
+    const known = out.find((o) => o.script === script);
+    if (known) known.inAddress = true;
+    else out.push({ group: 'code', at: script.at, script, copies: 0, count: 0, places: [], inAddress: true });
+  }
+}
+
+// `addresses` looks at those of the scripts as well. `page` and `groups` leave out the rest, and `items` and `scripts` can be a choice somebody made. Requests the browser
 // made for itself never count. `pause` is called again and again with the part that is done, and may take its time.
 export async function occurrences(session, wanted, options = {}) {
-  const { page, groups = GROUPS, items = session.items, scripts = session.scripts, places = PLACES, pause } = options;
+  const {
+    page,
+    groups = GROUPS,
+    items = session.items,
+    scripts = session.scripts,
+    places = PLACES,
+    pause,
+    addresses,
+  } = options;
   const allowed = (x) => page === undefined || x.page === page;
   const out = [];
   const code = groups.includes('code') ? scripts.filter(allowed) : [];
@@ -159,5 +178,6 @@ export async function occurrences(session, wanted, options = {}) {
       hits: hits.map(({ late, ...h }) => ({ ...h, ...(late && { came: item.at + (item.took ?? 0) }) })),
     });
   }
+  if (addresses && wanted.as !== 'bytes') inAddresses(wanted, code, out);
   return out;
 }
