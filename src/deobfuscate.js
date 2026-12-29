@@ -541,6 +541,7 @@ function dropUnused(round) {
     ) {
       const list = scope.parents.get(v.at);
       const canGo = list.declarations.length === 1 && isListed(list, scope.parents.get(list));
+      if (v.at.id.type !== 'Identifier') continue; // A pattern reads, and can throw
       if (canGo && (!v.init || isFunction(v.init)) && change.put(list, () => '')) round.count('removed');
       continue;
     }
@@ -559,7 +560,8 @@ function dropSpent(round) {
     if (v.kind === 'function') change.put(v.at, () => '');
     else {
       const list = scope.parents.get(v.at);
-      const canGo = list.type === 'VariableDeclaration' && list.declarations.length === 1;
+      const isName = v.at.id?.type === 'Identifier';
+      const canGo = isName && list.type === 'VariableDeclaration' && list.declarations.length === 1;
       if (!canGo || !isListed(list, scope.parents.get(list)) || !isHarmless(v.init, round)) continue;
       change.put(list, () => '');
     }

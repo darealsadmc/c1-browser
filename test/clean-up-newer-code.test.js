@@ -1,0 +1,41 @@
+// Programs with newer parts of the language, before and after the clean-up. Found with random programs that hold what
+// those of plain-programs.js do not: patterns, block scopes, directives, classes, generators, optional chains.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import vm from 'node:vm';
+import { deobfuscate } from '../src/deobfuscate.js';
+
+function run(code) {
+  const said = [];
+  const say = (x) => {
+    said.push(String(x));
+    return x;
+  };
+  try {
+    vm.runInNewContext(code, { say }, { timeout: 2000 });
+  } catch (e) {
+    said.push(`ended by ${e.name}`);
+  }
+  return said;
+}
+
+const HOLDER = "var o = { k: 'mine', f: function () { return this && this.k; } };";
+const CASES = {
+  'a pattern whose names nobody reads still runs': [
+    'function f() { var [z] = [say(1)]; } f();',
+    "function f() { var { z = say('default') } = {}; } f();",
+    "function f() { var { z } = { get z() { return say('getter'); } }; } f();",
+    'function f(p) { try { var { z } = p; } catch (e) { say(e.name); } } f();',
+    'function f() { var [] = [say(1)]; var {} = { a: say(2) }; } f();',
+    "function f() { let { [say('key')]: z } = {}; const [, ...y] = say([1, 2]); } f();",
+    'function f() { var z = say(1), [y] = [say(2)]; } f();',
+  ],
+};
+for (const [name, programs] of Object.entries(CASES))
+  test(name, async () => {
+    for (const code of programs) {
+      const { code: made, notes } = await deobfuscate(code);
+      assert.deepEqual(run(made), run(code), `${code}\nbecame ${made}`);
+      assert.deepEqual(notes.filter((n) => /the step/.test(n)), []); // prettier-ignore
+    }
+  });
