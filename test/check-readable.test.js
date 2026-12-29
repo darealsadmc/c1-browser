@@ -129,7 +129,7 @@ test('the verb says what was compared and what was not', { skip }, async (t) => 
     'var _0x1 = [2]; var kept = { a: 1 }; document.title = _0x1[0]; function add(a, b) { return a + b; }',
   );
   const said = await call('check_readable', { script, calls: ['add(4, 5)'] });
-  assert.equal(said.state, 'same');
+  assert.equal(said.state, 'same, 1 of 1 functions reached');
   assert.ok(said.done.includes('1 values given to the browser'), said.done.join());
   assert.match(said.notes.join(), /stand-in.*1 functions at the top or in objects there were called/s);
   const other = await call('check_readable', { script, code: 'document.title = 3;' });
@@ -137,10 +137,60 @@ test('the verb says what was compared and what was not', { skip }, async (t) => 
   assert.equal(other.first_difference.first.text, 'document.title = 2');
   assert.match(other.first_difference.first.source, /^untrusted/);
   const alone = await call('check_readable', { script, code: 'document.title = 2;', only_script: true });
-  assert.equal(alone.state, 'same');
+  assert.equal(alone.state, 'same only where it ran, 0 of 1 functions reached');
   assert.match(alone.notes.join(), /were not compared, because no other script uses them/);
   const put = await call('check_readable', { script, code: 'document.title = 2; window.kept = 1;', only_script: true });
   assert.equal(put.state, 'different', 'what is put on window has a name that stays');
   await assert.rejects(call('check_readable', { script, calls: ['add(4'] }), /JavaScript expressions/);
   await assert.rejects(call('check_readable', { script: 'nothing' }), /RECORDING:SCRIPT/);
+});
+
+// Each script with how many of its functions begin, and how many it has.
+const REACHED = {
+  'function f() {} function g() { return () => 1; } document.a = f(g());': [2, 3],
+  '(function () { function a() {} function b() {} document.a = 1; })();': [1, 3],
+  '(() => { const a = (x) => ({ x }), b = () => (1, 2); document.a = a(b()).x; })();': [3, 3],
+  "(function () { 'use strict'; document.a = this === undefined; })();": [1, 1],
+  'class A { constructor() { this.a = 1; } get b() { return 2; } static c() {} } class B extends A { constructor() { super(); } } document.a = new B().b;':
+    [3, 4],
+  '(function () { async function a() { await 1; document.a = 1; } function* b() { yield 1; } a(); b(); })();': [2, 3],
+  'setTimeout(function () { document.a = 1; });': [1, 1],
+  '(function () { var c1$reached = 1; document.a = c1$reached; })();': [1, 1],
+  'document.a = 1;': [0, 0],
+};
+test('counts the functions that begin, without another way through the script', { skip }, async () => {
+  for (const [code, [ran, all]] of Object.entries(REACHED)) {
+    const { state, reach } = await twins(code, code, { isCounted: true });
+    assert.equal(state, 'same', code);
+    assert.deepEqual(reach, { ran, all }, code);
+  }
+  const own = '(function f() { document.a = String(f).length; })();';
+  const { state, reach } = await twins(own, own, { isCounted: true });
+  assert.deepEqual([state, reach], ['same', undefined], 'the marks are in its text, so nothing is known');
+});
+
+test('says in its first line how much of the script ran', { skip }, async (t) => {
+  const { call, file } = desk(t, { typed: true });
+  const inner = Array.from({ length: 20 }, (_, n) => `function f${n}() { return ${n}; }`).join(' ');
+  const code = `(function () { ${inner} document.a = f3(); })();`;
+  const ask = (text, more) => call('check_readable', { script: file('a.js', text), code: text, ...more });
+  const some = await ask(code, { code: code.replace('return 7;', 'return 8;') });
+  assert.equal(some.state, 'same only where it ran, 2 of 21 functions reached');
+  assert.equal(Object.keys(some)[0], 'state');
+  assert.equal((await ask('document.a = 1;')).state, 'same, it has no functions');
+  const own = await ask('(function f() { document.a = String(f).length; })();');
+  assert.equal(own.state, 'same only where it ran, how many functions ran is not known');
+  assert.match(own.notes.join(), /looks at its own text/);
+  const endless = await ask('(function () { document.a = 1; for (;;); })(); function g() {}', { seconds: 1 });
+  assert.equal(endless.state, 'undecided, 1 of 2 functions reached');
+});
+
+test('two scripts that show nothing', { skip }, async (t) => {
+  const { call, file } = desk(t, { typed: true });
+  assert.deepEqual(await linesOf('1;'), []);
+  const said = await call('check_readable', {
+    script: file('a.js', '(function () {})();'),
+    code: '(function () { 2; })();',
+  });
+  assert.equal(said.state, 'same, but nothing that it did shows, 1 of 1 functions reached');
 });

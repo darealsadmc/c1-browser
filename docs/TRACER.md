@@ -604,9 +604,11 @@ and gives both scripts the same made-up answers. Functions that the script gave 
 top and what the script put on `window` are shown, the expressions of `--call` are worked out, and up to 40 functions there, also in objects,
 are called with three sets of arguments. The lines are compared in their order. The answer is `same`, `different` with the first difference and
 the three lines before it, or `undecided` when a script was stopped by the time or by 50,000 lines before anything differed. `same` means the
-same on the ways that were taken: the answer counts what was compared. Not compared: ways that need a real answer of the browser, the words of
-errors that V8 makes (they hold names of variables), and the text of functions, so a script that reads its own text can be called different
-although the clean-up is right. `try_script` compares with the real answers of a recorded page.
+same on the ways that were taken, so the first line also says how many functions began: `same only where it ran, 78 of 294 functions reached`.
+They are counted in a third run, of the original with a mark in each function (`src/reached.js`); when that run does something else, as with a
+script that looks at its own text, the number is not known. Not compared: ways that need a real answer of the browser, the words of errors that
+V8 makes (they hold names of variables), and the text of functions, so a script that reads its own text can be called different although the
+clean-up is right. `try_script` compares with the real answers of a recorded page.
 
 **A step that fails.** The clean-up goes in rounds, and a round only counts when every step ran, its result is a script, and that reads no name
 from outside that the script before did not read: such a name was a variable that a step removed (`src/steps.js`). Otherwise the round
