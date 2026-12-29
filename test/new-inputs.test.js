@@ -82,7 +82,6 @@ const CASES = {
     handler: 'if (c[p++]) k = x[1]; else k++',
     program: `${BEGIN} 10 1 10 0 12 2 5`,
     inputs: [[5, 1], [9, 100], [9, '1']],
-    todo: true,
   },
 }; // prettier-ignore
 

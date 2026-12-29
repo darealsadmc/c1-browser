@@ -257,6 +257,7 @@ export class Shadow {
   #sweepAt = MOST_CELLS;
   #aside = []; // Stretches that go on later: { epoch, keep }
   #lengths = new Map(); // Of arrays, by their number
+  texts = new Set(); // Places in the code that count up what can be a text, see src/unproven-numbers.js
   #epoch = 0;
   #epochs = 0;
   #newest = 0; // The highest number an object had so far
@@ -809,11 +810,14 @@ export class Shadow {
     this.#eyes.folded?.(node, a, b);
     return node;
   }
-  // What `++` adds one to. A variable of the interpreter that held a number counts something; what lies in memory can
-  // be a text the next time, which becomes a number first.
-  #counted(node) {
-    const isNumber = typeof node.v === 'number' && (!isInMemory(node) || isNumeric(node));
-    return isNumber ? node : this.#one('number', node);
+  // What `++` adds one to. What lies in memory can be a text the next time, which becomes a number first. A variable of
+  // the interpreter that held a number counts something, unless this place is one of `texts`.
+  #counted(node, f, i) {
+    if (isNumeric(node)) return node;
+    if (typeof node.v !== 'number' || isInMemory(node) || this.texts.has(`${f.code.number}:${i.offset}`))
+      return this.#one('number', node);
+    this.#eyes.counts?.(node, f, i);
+    return node;
   }
   #one(op, a) {
     return { op, args: [a], v: primitive(a.v) ? CALC[op](a.v) : op === '!' ? false : op === 'bool' ? true : OTHER };
@@ -890,7 +894,7 @@ export class Shadow {
         f.acc = pool(0);
         return;
       case 'Inc':
-        f.acc = this.#two('+', this.#counted(acc), constant(1));
+        f.acc = this.#two('+', this.#counted(acc, f, i), constant(1));
         return;
       case 'ForInStep':
         this.#put(f, o[0], this.#two('+', this.#get(f, o[0]), constant(1)));
@@ -908,7 +912,7 @@ export class Shadow {
         if (!isNumeric(acc)) f.acc = this.#one('number', acc);
         return;
       case 'ToNumeric':
-        f.acc = this.#counted(acc);
+        f.acc = this.#counted(acc, f, i);
         return;
       case 'ToBoolean':
         f.acc = this.#one('bool', acc);
@@ -1287,7 +1291,7 @@ const LENGTH = constant('length');
 // a + 2 - 1 is a + 1: the top of a stack has to look the same however it was reached.
 const NUMERIC = new Set(['-', '*', '/', '%', '**', '|', '^', '&', '<<', '>>', '>>>', 'neg', 'not', 'number', 'i8', 'u8', 'i16', 'u16', 'i32', 'u32']); // prettier-ignore
 // Whether a value is a number whatever its inputs are, and not only this time.
-function isNumeric({ op, args, v }) {
+export function isNumeric({ op, args, v }) {
   if (typeof v !== 'number') return false;
   if (op === 'const' || NUMERIC.has(op)) return true;
   if (op === '+') return args.every(isNumeric);

@@ -22,6 +22,7 @@ import { giveOneName, nameOutputs } from './one-name.js';
 import { workOf } from './same-code.js';
 import { isCode, isFixed, mayBeText, OTHER, Ref, Shadow, stepsOf } from './shadow.js';
 import { States } from './vm-states.js';
+import { UnprovenNumbers } from './unproven-numbers.js';
 
 const isNumber = (v) => typeof v === 'number';
 const isIndex = (v) => Number.isInteger(v) && v >= 0;
@@ -406,7 +407,7 @@ function liftWith(
   const chosen = new Set(); // Variables that an instruction put a function into, see variableOf()
   const literals = new CodeLiterals();
   const looking = { names, first: true, counters: [], codes, versions: new Map(), handlers, chosen, far, literals };
-  const { runs, position: found } = cut(records, dispatch, { ...looking, part }, most);
+  const { runs, position: found, unproven } = cut(records, dispatch, { ...looking, part }, most);
   names.settle();
   // A dispatcher that was found by what it does has its position in a place that is known.
   if (found) position ??= placeName(found, names);
@@ -435,10 +436,16 @@ function liftWith(
     cells.length === 1 && cells[0][1] >= fetches * ALWAYS ? cells[0][0] : null;
   const inner = runs.filter((r) => r.parent);
   const isApart = inner.length > 0 && inner.every((r) => homeOf(r) && homeOf(r) !== homeOf(runs[r.parent.run]));
+  // An address is a number of the program, whatever the interpreter was called with.
+  const texts = new Set(
+    [...unproven.sites]
+      .filter(([, nodes]) => [...nodes.values()].some((node) => !counters.includes(placeName(node, names))))
+      .map(([site]) => site),
+  );
   return cut(
     records,
     dispatch,
-    { names, counters, codes, versions, formulas, handlers, moving, isApart, part, chosen, far, literals },
+    { names, texts, counters, codes, versions, formulas, handlers, moving, isApart, part, chosen, far, literals },
     most,
   );
 }
@@ -462,6 +469,7 @@ function cut(records, dispatch, about, most) {
     part,
     chosen,
     literals,
+    texts = new Set(),
   } = about;
   const steps = [];
   const states = first ? null : new States();
@@ -493,6 +501,7 @@ function cut(records, dispatch, about, most) {
   const began = new Map(); // Cell that got its first value beside the VM -> whether it is one of the code itself
   const listed = new Set(); // Objects that were put into a list, before the VM began as well
   const inputs = new GivenValues();
+  const unproven = new UnprovenNumbers((object) => object instanceof Ref && object.id === run?.program);
   // Those that hold what the code itself says: `var bits = 0`, and not what was given.
   const placesOf = (isIt) =>
     new Set([...outside].filter(([, node]) => isIt(node) && !inputs.has(node)).map(([name]) => name));
@@ -536,6 +545,7 @@ function cut(records, dispatch, about, most) {
   const shadowEyes = {};
   const shadow = new Shadow(records, shadowEyes, like);
   far.steps = () => shadow.steps;
+  shadow.texts = texts;
   if (part) shadow.precise = true;
   else settle(shadow, records, dispatch.plain);
 
@@ -1079,6 +1089,7 @@ function cut(records, dispatch, about, most) {
     if (stretch && !away()) stretch.conditions.push({ node: length, outcome: false, key: 'empty' });
   };
   shadowEyes.write = (cell, node, object, key) => {
+    if (first && cell) unproven.write(cell, node, object, !run);
     if (literals.isTable(object)) return; // What it holds stands in the formula that reads it
     movedIn(object, key);
     if (node.v instanceof Ref && node.v.id && !isScope(object.v) && isIndex(key.v)) listed.add(node.v.id);
@@ -1127,11 +1138,14 @@ function cut(records, dispatch, about, most) {
   };
   shadowEyes.enter = (f, caller, passed) => {
     for (const node of passed) if (node) passedOn.add(node);
+    if (first) unproven.enter(f, passed, !run);
     if (!isBefore()) return;
     inputs.enter(f, caller, passed);
     passed.forEach((node, n) => n && node && outside.set(`f${f.code.number}.a${n - 1}`, node));
   };
+  shadowEyes.counts = (node, f, i) => first && unproven.counts(node, place(f, i), variableOf(node));
   shadowEyes.put = (f, name, node) => {
+    if (first) unproven.put(`${f.id}.${name}`, node);
     if (name === register && f.code.number === dispatch.code) hasMoved = true;
     if (isBefore()) {
       inputs.put(f, name);
@@ -1198,6 +1212,7 @@ function cut(records, dispatch, about, most) {
   return {
     dispatch,
     position: positionNode,
+    unproven,
     states,
     variables,
     programs,
