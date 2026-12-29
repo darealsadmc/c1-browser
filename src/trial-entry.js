@@ -215,6 +215,7 @@ class Values {
   #read = new Map(); // Text of a path -> [path, value]
   #births = []; // [number of the newest object, bytecode that ran, its node]
   #made = new Map(); // Number of an object -> the call that gave it
+  #plain = new WeakSet(); // Values without any object in them, and nothing of them came in
   #rewritten = new WeakSet(); // Reads of what was written there since that call: `from` is what was written
   #last = null;
   #first; // The step at which the first instruction is picked
@@ -301,7 +302,9 @@ class Values {
   }
   // Only a question about something that came in can be answered another way.
   #branch(node, frame, instruction) {
-    if (this.#isTouched(node)) this.#given.branch({ ...node, op: 'given' }, true, frame, instruction);
+    if (!this.#isTouched(node)) return;
+    this.#plain = null; // From here on a value can be picked by what came in
+    this.#given.branch({ ...node, op: 'given' }, true, frame, instruction);
   }
   #born() {
     const { newest } = this.#shadow;
@@ -340,19 +343,28 @@ class Values {
     for (const { v } of all) if (isObject(v) && !isCode(v)) this.#changed.set(v.id, node.name);
   }
   // Whether something that came in is a part of it.
-  #isTouched(node, seen = new Set()) {
-    if (!node || seen.has(node)) return false;
-    seen.add(node);
-    if (this.#given.isPicked(node) || this.#pathOf(node)) return true;
-    if (isObject(node.v) && this.#holdsInput(node.v.id, seen)) return true;
-    return this.#madeOf(node).some((a) => this.#isTouched(a, seen));
+  #isTouched(whole) {
+    const [left, seen] = [[whole], new Set()]; // A text that a loop put together has thousands of levels
+    let isPlainAll = true;
+    while (left.length) {
+      const node = left.pop();
+      if (!node || seen.has(node) || this.#plain?.has(node)) continue;
+      seen.add(node);
+      isPlainAll &&= !isObject(node.v) && !this.#rewritten.has(node);
+      if (this.#given.isPicked(node) || this.#pathOf(node)) return true;
+      if (isObject(node.v)) {
+        if (this.#cameIn(node.v.id)) return true;
+        left.push(...(this.#within.get(node.v.id) ?? []));
+      }
+      left.push(...this.#madeOf(node));
+    }
+    if (isPlainAll) for (const node of seen) this.#plain?.add(node);
+    return false;
   }
-  // Whether an object came in, or something in it did.
-  #holdsInput(id, seen) {
+  #cameIn(id) {
     if (this.#paths.has(id) || this.#changed.has(id)) return true;
     const birth = id > this.#newest && this.#birthOf(id);
-    if (birth && birth.frame === this.#frame && GIVEN.test(birth.instruction.name)) return true;
-    return (this.#within.get(id) ?? []).some((node) => this.#isTouched(node, seen));
+    return !!birth && birth.frame === this.#frame && GIVEN.test(birth.instruction.name);
   }
   #madeOf(node) {
     if (this.#rewritten.has(node)) return [node.from, node.args[1]];
