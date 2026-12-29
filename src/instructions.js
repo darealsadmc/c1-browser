@@ -472,8 +472,9 @@ export function blockOf(n, { fixed, operands, functions, lists, tables, leave, o
         if (g[0] === 'opcode') return num(n.opcode);
         if (g[0] === 'object' && n.makes?.has(g[1])) return ['guest', n.makes.get(g[1])];
         if (operands.is(g)) {
-          const v = n.operands.get(str(g));
-          return v === UNKNOWN || v === undefined || v instanceof Ref ? null : num(v);
+          const key = str(g);
+          const v = n.operands.has(key) ? n.operands.get(key) : UNKNOWN; // One can be undefined
+          return v === UNKNOWN || v instanceof Ref ? null : num(v);
         }
         const p = fixed.find((q) => same(q, g));
         return p ? num([...n.pointers.get(p)][0]) : null;

@@ -11,6 +11,7 @@
 // ['here', n], ['at', n] the same as pc and op, but counted from where a loop inside the handler is now
 // ['threw'] whether an error was caught, or [operator, ...].
 import { programsOf } from './call-trace.js';
+import { CodeLiterals } from './code-literals.js';
 import { decodersOf } from './decoders.js';
 import { num, sum, walk } from './formula.js';
 import { GivenValues, isStandardObject } from './given-values.js';
@@ -402,7 +403,8 @@ function liftWith(
   const versions = new Map([...(like?.versions ?? [])].map(([opcode, list]) => [opcode, [...list]]));
   const handlers = new Handlers();
   const chosen = new Set(); // Variables that an instruction put a function into, see variableOf()
-  const looking = { names, first: true, counters: [], codes, versions: new Map(), handlers, chosen, far };
+  const literals = new CodeLiterals();
+  const looking = { names, first: true, counters: [], codes, versions: new Map(), handlers, chosen, far, literals };
   const { runs, position: found } = cut(records, dispatch, { ...looking, part }, most);
   names.settle();
   // A dispatcher that was found by what it does has its position in a place that is known.
@@ -435,7 +437,7 @@ function liftWith(
   return cut(
     records,
     dispatch,
-    { names, counters, codes, versions, formulas, handlers, moving, isApart, part, chosen, far },
+    { names, counters, codes, versions, formulas, handlers, moving, isApart, part, chosen, far, literals },
     most,
   );
 }
@@ -458,6 +460,7 @@ function cut(records, dispatch, about, most) {
     isApart,
     part,
     chosen,
+    literals,
   } = about;
   const steps = [];
   const states = first ? null : new States();
@@ -595,6 +598,7 @@ function cut(records, dispatch, about, most) {
           return variable(placeName(node, names), v);
         }
         if (relative(node)) return address(v, ['pc', 'here']);
+        if (literals.isTable(object)) return literals.pick(object, of(key));
         const { program, address: from, memory } = unitAt(node);
         if (program === run.program && isIndex(from.v)) {
           const cell = memory ? `${program}.${from.v}` : node.cell;
@@ -688,6 +692,8 @@ function cut(records, dispatch, about, most) {
   const close = (next, ends) => {
     worked = new Map();
     if (stretch.makes.length) withoutMaking();
+    if (first) literals.look(stretch, [next && goalOf(next), ends?.returned]);
+    else withoutTables();
     const moved = moving && next ? moveTo(positionOf(unitAt(next).address, moving)) : null;
     const isPosition = (name) => name === run.pc || name === moved?.name;
     if (first || step.n >= formulas) {
@@ -756,9 +762,20 @@ function cut(records, dispatch, about, most) {
       if (/^f\d/.test(name) && !name.startsWith(own) && stretch.makes.some((m) => contains(node, m))) stretch.writes.delete(name); // prettier-ignore
     const writes = [...stretch.writes.values()];
     const gone = new Set(stretch.makes.filter((node) => !writes.some((w) => contains(w.node, node))));
-    const left = (count) => stretch.calls.slice(0, count).filter((c) => !gone.has(c)).length;
-    for (const w of writes) w.since = left(w.since);
-    stretch.calls = stretch.calls.filter((c) => !gone.has(c));
+    withoutCalls((c) => gone.has(c));
+  };
+  // A list of the code that is only read has no place in the program: its entries are constants.
+  const withoutTables = () => {
+    const isTable = (node) => literals.isTable(node);
+    if (!stretch.calls.some(isTable)) return;
+    for (const [place, { node, target }] of stretch.writes)
+      if (isTable(node) || isTable(target?.[0])) stretch.writes.delete(place);
+    withoutCalls(isTable);
+  };
+  const withoutCalls = (isGone) => {
+    const left = (count) => stretch.calls.slice(0, count).filter((c) => !isGone(c)).length;
+    for (const w of stretch.writes.values()) w.since = left(w.since);
+    stretch.calls = stretch.calls.filter((c) => !isGone(c));
   };
   const contains = (node, what, seen = new Set()) => {
     if (node === what) return true;
@@ -1123,6 +1140,7 @@ function cut(records, dispatch, about, most) {
     stretch.writes.set(`f${f.code.number}.${name}`, { node, v: node.v, since: stretch.calls.length });
   };
   shadowEyes.call = (node, f) => {
+    if (stretch && !f.outside) literals.made(node, f);
     const was = step;
     call(node);
     if (step !== was) return picked(node, node.args[0]);

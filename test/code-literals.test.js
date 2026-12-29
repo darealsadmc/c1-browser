@@ -1,0 +1,66 @@
+// A handler can keep constants in a list or an object that its code spells out. A recording does not say what is in it,
+// only what was read.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { chooseVm, readingOf } from '../src/candidates.js';
+import { decompile } from '../src/decompile.js';
+import { resultOf } from '../src/run-script.js';
+import { traceOf } from '../src/step-traces.js';
+import { skip } from './hook.js';
+
+const PROGRAM = [1, 1, 0, 2, 0, 1, 1, 1, 3, 2, 0, 1, 3, 0, 4, 0, 60, 0, 5, 0];
+const vm = (handler, x) => `(function (x) {
+  const c = ${JSON.stringify(PROGRAM)}, r = [x, 0];
+  let p = 0;
+  const take = () => c[p++];
+  const H = [null,
+    ${handler},
+    () => { const a = take(); r[a] = r[a] * 3 + Number(r[take()]); },
+    () => { const a = take(); r[a] = r[a] ^ 5; },
+    () => { const a = take(), most = take(), to = take(); if (r[a] < most) p = to; },
+  ];
+  while (c[p] !== 5) H[take()]();
+  return r[c[p + 1]];
+})(${JSON.stringify(x)})`;
+const HANDLERS = {
+  'a list': '() => { const a = take(); r[a] = [7, 21, undefined, true][take()]; }',
+  'a list with something of its own': '() => { const a = take(); r[a] = [7, 21, r[0], true][take()]; }',
+  'an object': '() => { const a = take(); r[a] = { a: 1, 0: 7, 3: true, b: 21 }[take()]; }',
+  'a list in a variable': '() => { const a = take(), list = [7, 21, null, true], n = take(); r[a] = list[n]; }',
+};
+const recordOf = async (handler, x) => {
+  const choice = await chooseVm((await traceOf(vm(handler, x)))[0], resultOf);
+  assert.ok(choice.chosen, JSON.stringify(readingOf(choice)));
+  const { code } = decompile(choice.chosen.lifted, choice.chosen.explained);
+  return { reading: readingOf(choice), code, run: new Function('stopped', `return ${code}`)(assert.fail) };
+};
+
+for (const [name, handler] of Object.entries(HANDLERS)) {
+  test(`constants in ${name} that the code spells out are read`, { skip }, async () => {
+    const { reading, code, run } = await recordOf(handler, 2);
+    assert.equal(reading.state, 'checked', JSON.stringify(reading));
+    assert.doesNotMatch(code, /unexplained/);
+    for (const x of [2, 9, -4]) assert.equal(run(x), (0, eval)(vm(handler, x)), code);
+  });
+}
+
+const CHANGED = {
+  'an entry that is no constant': '() => { const a = take(); r[a] = [7, r[0], 0, r[0]][take()]; }',
+  'a list that is changed': '() => { const a = take(), l = [7, 21, 0, 1]; l[3] = r[0]; r[a] = l[take()]; }',
+  'a list that goes somewhere else':
+    '() => { const a = take(), l = [7, 21, 0, 1]; r[9] = l; r[a] = l[take()]; l[0]++; }',
+};
+for (const [name, handler] of Object.entries(CHANGED)) {
+  test(`${name} is not taken for a constant`, { skip }, async () => {
+    const { reading, code, run } = await recordOf(handler, 2);
+    for (const x of [2, 9, -4]) {
+      let said;
+      try {
+        said = run(x);
+      } catch {
+        continue; // It may stop, and say so
+      }
+      assert.equal(said, (0, eval)(vm(handler, x)), `${reading.state}\n${code}`);
+    }
+  });
+}

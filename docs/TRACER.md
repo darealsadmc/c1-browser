@@ -309,6 +309,14 @@ A program calls its own functions in one of two ways.
 Limits: a number that a function object keeps from where it was made is not found. A list that a function finds empty is taken for a new one if it
 was never seen before the call. A function that never ran is not in the code.
 
+### Constants in the code of a handler
+
+A handler can look its constant up in a list that its code spells out: `r[a] = [true, false, null][c[p++]]`. V8 copies such a list from
+the constants of the function, and the trace does not hold them. `src/code-literals.js` collects in the first walk what was read from the
+copies of one place. Each copy begins the same, so an entry that was read once is a constant of the code; that is a rule of the language
+and no guess. It holds only for a list that is never handed on, kept or compared. An entry that nobody read stops the program:
+`stopped("never read this entry of a list in the code")`.
+
 ### What was the same each time
 
 A recording shows what happened, not what must happen. "It was the same in all recorded visits" is no reason to build a
