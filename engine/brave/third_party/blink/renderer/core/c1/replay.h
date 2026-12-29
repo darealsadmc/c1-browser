@@ -14,6 +14,7 @@
 #include "base/memory/raw_ptr.h"
 #include "base/memory/raw_ref.h"
 #include "brave/components/c1/answers.h"
+#include "brave/components/c1/made_scripts.h"
 #include "brave/components/c1/record_format.h"
 #include "brave/third_party/blink/renderer/core/c1/stops.h"
 #include "brave/v8/include/v8-c1.h"

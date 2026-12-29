@@ -5,7 +5,7 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <cstdio>
+#include <iomanip>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -39,10 +39,10 @@ inline uint32_t HashOfBytecodes() {
 
 // `runs`: what ran the code, "ignition" or "liftoff".
 inline void WriteBuild(StreamWriter& writer, const TraceHost& host, const char* runs) {
-  char json[200];
-  std::snprintf(json, sizeof(json), "{\"v8\":\"%s\",\"bytecodes\":\"%08x\",\"flags\":\"%08x\",\"runs\":\"%s\"}", v8::V8::GetVersion(), HashOfBytecodes(),
-                v8::internal::FlagList::Hash(), runs);
-  writer.Begin(Kind::kBuild, 0, host.now ? host.now() : 0).Latin1(Id::kValue, json).Commit();
+  std::ostringstream json;
+  json << R"({"v8":")" << v8::V8::GetVersion() << std::hex << std::setfill('0') << R"(","bytecodes":")" << std::setw(8) << HashOfBytecodes()
+       << R"(","flags":")" << std::setw(8) << v8::internal::FlagList::Hash() << R"(","runs":")" << runs << R"("})";
+  writer.Begin(Kind::kBuild, 0, host.now ? host.now() : 0).Latin1(Id::kValue, json.str()).Commit();
 }
 
 }  // namespace c1

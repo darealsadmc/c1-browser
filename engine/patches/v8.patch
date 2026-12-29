@@ -27,7 +27,7 @@ index bc44e0ae..0c4a35de 100644
    Tagged<Object> result = *slot_at(T::kReturnValueIndex);
    DCHECK(Is<JSAny>(result));
 diff --git a/src/api/api.cc b/src/api/api.cc
-index 63f61bcb..a8138bed 100644
+index 63f61bcb..46b0ed4c 100644
 --- a/src/api/api.cc
 +++ b/src/api/api.cc
 @@ -37,6 +37,9 @@
@@ -140,7 +140,7 @@ index 63f61bcb..a8138bed 100644
  void InvokeFunctionCallbackGeneric(
      const v8::FunctionCallbackInfo<v8::Value>& info) {
    InvokeFunctionCallback(info, CallApiCallbackMode::kGeneric);
-@@ -12800,3 +12886,46 @@ std::string SourceLocation::ToString() const {
+@@ -12800,3 +12886,60 @@ std::string SourceLocation::ToString() const {
  #ifdef ENABLE_SLOW_DCHECKS
  EXPORT_CONTEXTUAL_VARIABLE(i::StackAllocatedCheck)
  #endif
@@ -159,6 +159,20 @@ index 63f61bcb..a8138bed 100644
 +  // Optimised code may otherwise leave the check out.
 +  i_isolate->RequestInvalidateNoProfilingProtector();
 +  return !i::v8_flags.turbo_fast_api_calls;
++}
++
++bool IsAskedByName(Isolate* isolate) {
++  const auto* scope = reinterpret_cast<i::Isolate*>(isolate)->external_callback_scope();
++  if (!scope) return false;
++  switch (scope->exception_context()) {
++    case ExceptionContext::kNamedGetter:
++    case ExceptionContext::kNamedSetter:
++    case ExceptionContext::kNamedDefiner:
++    case ExceptionContext::kNamedDeleter:
++      return true;
++    default:
++      return false;
++  }
 +}
 +
 +TextRange FunctionRange(Local<StackFrame> frame) {
@@ -260,7 +274,7 @@ index 1ed282fb..12c4be80 100644
  namespace internal {
  
 diff --git a/src/builtins/js-to-wasm.tq b/src/builtins/js-to-wasm.tq
-index fb4ab5d..6981eaf 100644
+index fb4ab5de..6981eaf1 100644
 --- a/src/builtins/js-to-wasm.tq
 +++ b/src/builtins/js-to-wasm.tq
 @@ -13,7 +13,21 @@ extern runtime WasmAllocateSuspender(Context): JSAny;
@@ -340,7 +354,7 @@ index fb4ab5d..6981eaf 100644
  }
  
 diff --git a/src/builtins/wasm-to-js.tq b/src/builtins/wasm-to-js.tq
-index c1938e9..cd1cd1a 100644
+index c1938e93..cd1cd1ad 100644
 --- a/src/builtins/wasm-to-js.tq
 +++ b/src/builtins/wasm-to-js.tq
 @@ -69,11 +69,18 @@ transitioning macro WasmToJSWrapper(data: WasmImportData): WasmToJSResult {

@@ -31,6 +31,7 @@
 #include "base/task/thread_pool.h"
 #include "base/time/time.h"
 #include "base/unguessable_token.h"
+#include "brave/components/c1/answer_tape.h"
 #include "brave/components/c1/answers.h"
 #include "brave/components/c1/api_calls.h"
 #include "brave/components/c1/c1.mojom-blink.h"
@@ -1183,9 +1184,9 @@ class Stream : public C1Answers::Recorder {
     PutCause(r, later ? Behalf()->cause : causes_.Now());
     r.Commit();
     // Until it ends. An address in the text of the page has no answer that arrives.
-    constexpr size_t kMostOpen = 5000, kLongestAddress = 500;
-    if (url.StartsWith("data:")) return;
-    if (open_requests_.size() >= kMostOpen) open_requests_.clear();  // Most of those never say that they ended.
+    constexpr size_t kMostRequests = 5000, kLongestAddress = 500;
+    if (url.starts_with("data:")) return;
+    if (open_requests_.size() >= kMostRequests) open_requests_.clear();  // Most of those never say that they ended.
     std::string address = WithoutNonce(url.Latin1());
     address.resize(std::min(address.size(), kLongestAddress));
     open_requests_.insert_or_assign(id.Latin1(), std::move(address));
