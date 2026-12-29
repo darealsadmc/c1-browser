@@ -25,9 +25,14 @@ export function pure(name, self, values) {
 }
 
 export const parts = (f) => f.slice(1).filter(isFormula);
+// All parts, each before those inside it, from left to right. Formulas can be deep, so nothing is handed up by levels.
 export function* walk(f) {
-  yield f;
-  for (const a of parts(f)) yield* walk(a);
+  const left = [f];
+  while (left.length) {
+    const g = left.pop();
+    yield g;
+    for (let n = g.length - 1; n > 0; n--) if (isFormula(g[n])) left.push(g[n]);
+  }
 }
 export const change = (f, make) => make([f[0], ...f.slice(1).map((a) => (isFormula(a) ? change(a, make) : a))]);
 export const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);

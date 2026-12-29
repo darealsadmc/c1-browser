@@ -92,6 +92,8 @@ const HELP = `c1 - web reverse-engineering harness
                            rerun offline and count exactly which functions of one script called which
   taint <id> <script> [to] [--from N --to N]
                            which readings are in each part of what a script handed to the browser
+  extract <recording> [event] [field] [--script N] [--out F]
+                           the code that made a request or one field of it, as a small script that ran and gave the same
   replay <id> [--n 2]      rerun offline: the same network answers and, in our browser, the same answers from every API
 
   note <target> <text> [--ref request:12 ...]   add a finding to a target's notebook
@@ -180,6 +182,14 @@ try {
   if (verb === 'slice') {
     const [from_ms, to_ms, from_ms_b, to_ms_b] = ['from', 'to', 'from-b', 'to-b'].map((k) => numbered(o[k]));
     process.stdout.write(clear(jsonLines(sliceOf(opener(store), { recording: rest[0], view: rest[1], page: numbered(o.page), from_ms, to_ms, from_ms_b, to_ms_b, against: o.against })), rest));
+  }
+  if (verb === 'extract') {
+    const input = { recording: rest[0], event: numbered(rest[1]), field: rest[2], script: numbered(o.script), limit: o.out ? 100000 : numbered(o.limit) };
+    if (o.out) {
+      const { code, ...about } = await call('extract', input);
+      if (code) fs.writeFileSync(o.out, code.text);
+      process.stdout.write(jsonLines(about));
+    } else await say('extract', input);
   }
   if (verb === 'vm') {
     const [run, opcode, dispatcher, layer, thread, after, limit] = ['run', 'opcode', 'dispatcher', 'layer', 'thread', 'after', 'limit'].map((k) => numbered(o[k]));

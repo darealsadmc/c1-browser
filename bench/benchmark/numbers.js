@@ -1,5 +1,8 @@
 // The numbers of a run of the benchmark under fixed names, and what changed between two runs.
 
+/** What the answer of a decompiled program can be. `broken`: it threw an error or did not end. */
+export const ANSWERS = ['right', 'wrong', 'broken', 'unknown'];
+
 const DISPATCHER = { none: 0, wrong: 0, partly: 1, right: 2 };
 // Which way is better: 1 more, -1 less, 0 neither.
 const BETTER = [
@@ -8,6 +11,7 @@ const BETTER = [
   [/ (elsewhere|missed)$/, -1],
   [/ formulas (right)$/, 1],
   [/ (formulas|answers) wrong$/, -1],
+  [/ broken$/, -1],
   [/ (formulas|answers) unknown$/, -1],
   [/ answers right$/, 1],
   [/ fresh (on|off) right$/, 1],
@@ -33,12 +37,12 @@ export function numbersOf(results) {
       put(`${own} missed`, layer.missed);
       for (const [verdict, count] of Object.entries(layer.formulas)) put(`${own} formulas ${verdict}`, count);
     });
-    for (const verdict of ['right', 'wrong', 'unknown']) put(`answers ${verdict}`, program[verdict]);
+    for (const verdict of ANSWERS) put(`answers ${verdict}`, program[verdict]);
     if (fresh) {
       put('fresh inputs', fresh.inputs);
       for (const [count, stay] of Object.entries(fresh.stay)) put(`fresh stay${count}`, stay);
       for (const where of ['on', 'off']) {
-        for (const verdict of ['right', 'wrong', 'unknown']) put(`fresh ${where} ${verdict}`, fresh[where][verdict]);
+        for (const verdict of ANSWERS) put(`fresh ${where} ${verdict}`, fresh[where][verdict]);
       }
     }
     if (failed) continue;
@@ -55,11 +59,15 @@ const caseOf = (key) => key.split(' ').slice(0, 2).join(' ');
  * Only stopping, or showing no program, counts as doubt; a remark beside a wrong answer does not. `before` has the
  * numbers of all cases, and those that ran `now` replace theirs.
  */
-export function wrongWithoutDoubt(before, now) {
+export const wrongWithoutDoubt = (before, now) => faults(/ wrong$/, before, now);
+/** The same of answers that did not come, because the decompiled program threw an error or did not end. */
+export const brokenPrograms = (before, now) => faults(/ broken$/, before, now);
+
+function faults(kind, before, now) {
   const countsOf = (numbers) => {
     const counts = {};
     for (const [key, value] of Object.entries(numbers)) {
-      if (/ wrong$/.test(key)) counts[caseOf(key)] = (counts[caseOf(key)] ?? 0) + value;
+      if (kind.test(key)) counts[caseOf(key)] = (counts[caseOf(key)] ?? 0) + value;
     }
     return counts;
   };

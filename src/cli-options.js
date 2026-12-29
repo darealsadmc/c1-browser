@@ -75,6 +75,7 @@ export const VERBS = {
   diff: 1,
   disconnect: 0,
   events: 1,
+  extract: 1,
   find: 2,
   follow: 1,
   go: 1,
