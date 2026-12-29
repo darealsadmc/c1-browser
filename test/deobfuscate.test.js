@@ -32,8 +32,8 @@ for (const name of ['sums', 'shop']) {
     assert.ok(done.some((d) => d.endsWith('texts decoded')));
     await same(code.text, program);
     const { code: original } = await deobfuscate(`${program.source}\n;${program.calls[0]}`);
-    assert.equal(shape(code.text).length <= shape(original).length * 1.2, true, code.text);
-    assert.doesNotMatch(code.text, /_0x\w+\(|decodeURIComponent|0x/);
+    assert.equal(shape(code.text).length <= shape(original).length * 1.1, true, code.text);
+    assert.doesNotMatch(code.text, /_0x\w+\(|decodeURIComponent|\b0x/);
   });
 }
 

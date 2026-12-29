@@ -94,12 +94,18 @@ function foldConstants(round) {
       const key = constants.get(node.property)?.v;
       if (typeof key === 'string' && NAME.test(key))
         change.set(node, () => `${change.part(node.object)}${node.optional ? '?.' : '.'}${key}`);
-    } else if (/^(Property|MethodDefinition|PropertyDefinition)$/.test(node.type) && node.key.type === 'Literal') {
-      const key = node.key.value;
-      if (typeof key === 'string' && NAME.test(key) && !(node.computed && key === '__proto__') && !node.computed)
-        change.set(node.key, () => key);
-    }
+    } else if (/^(Property|MethodDefinition|PropertyDefinition)$/.test(node.type)) nameKey(node, round);
   }
+}
+
+// `{ 'a': 1, ['b']: 2 }` as `{ a: 1, b: 2 }`.
+const SPECIAL = /^(__proto__|constructor|prototype)$/; // They mean something else without brackets
+function nameKey(node, { change, constants }) {
+  const key = constants.get(node.key)?.v;
+  if (typeof key !== 'string' || !NAME.test(key) || (node.computed && SPECIAL.test(key))) return;
+  if (!node.computed && node.key.type !== 'Literal') return;
+  change.set(node.key, () => key);
+  if (node.computed) change.set(node, () => change.inside(node).replace(/\[\s*([^\s\]]+)\s*\]/, '$1'));
 }
 
 // `decode(187)` becomes the text it gave when the script ran.
