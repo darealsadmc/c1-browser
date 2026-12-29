@@ -254,7 +254,19 @@ What else stops it: the trace. It has to follow what a script makes, keep the co
 94.5% of them in the document of the challenge (817,446 characters), nothing made with `eval`. C1 called the loop that decodes its texts a VM, with
 82 of 82 opcodes explained. **That is wrong**, and an ordinary UTF-8 encoder was taken for one in the same way.
 
-**Turnstile with a real key:** not measured yet.
+**Turnstile with a real key.** One visit to a sign-in page that shows it, only loaded: 21 requests and 258 scripts, 250 of them made with `eval`
+out of 211 different texts. 199 of these texts are longer than a million characters and nearly all blank.
+
+The replay of the recording as it is runs nothing: the browser made the first answer itself, a 307 because of `Critical-CH`, and C1 serves it
+(issue 270). With that answer taken out of a copy, measured on 2026-12-29 with the development build:
+
+| Replay | Calls | From the recording | From this browser | Recorded, not asked for | Requests | Wall time |
+|---|---|---|---|---|---|---|
+| without a trace | 12,538 | 12,390 (98.8%) | 148 | 72 | 20 of 21 | 79 s |
+| 15 scripts, every step | 634 | 629 | 5 | 11,833 | 14 of 21 | 72 s |
+
+Neither is exact: the turns of the page come in another order, and both first differ at the same call. Both were still busy when their 60
+seconds were over, so the second row is only the beginning of the page. The 199 blank texts were not traced.
 
 ## Results
 
