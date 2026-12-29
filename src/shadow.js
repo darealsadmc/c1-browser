@@ -866,6 +866,8 @@ export class Shadow {
         f.acc = this.#typeOf(acc);
         return;
       case 'PushContext':
+        f.regs.delete(o[0]); // It holds the scope from before now
+        return;
       case 'PopContext':
       case 'Return':
       case 'Jump':
@@ -886,6 +888,7 @@ export class Shadow {
       }
       case 'StaGlobal':
         this.#store(GLOBAL, pool(0), acc);
+        f.acc = constant(OTHER);
         return;
       case 'GetNamedProperty': {
         const [object, key] = [this.#get(f, o[0]), pool(1)];
@@ -907,9 +910,11 @@ export class Shadow {
       case 'SetKeyedProperty':
       case 'DefineKeyedOwnProperty':
       case 'StaInArrayLiteral':
-      case 'DefineKeyedOwnPropertyInLiteral':
         this.#store(this.#get(f, o[0]), this.#get(f, o[1]), acc);
         f.acc = constant(OTHER);
+        return;
+      case 'DefineKeyedOwnPropertyInLiteral':
+        this.#store(this.#get(f, o[0]), this.#get(f, o[1]), acc);
         return;
       case 'CallProperty0':
       case 'CallProperty1':
