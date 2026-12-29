@@ -101,12 +101,15 @@ const nameColumn = (app, tracer, rows) => {
   const text = (r) => (nameOf(r) ? marked(nameOf(r)) : '');
   return [{ key: 'name', title: 'Name', about: 'What a person or an agent called the handler. ? = nobody else has agreed', width: '110px', from: 600, value: text }];
 }; // prettier-ignore
+// Two panes stand beside each other, except in a narrow window: there one is above the other.
+const paneRoom = (app) => (innerWidth < 900 ? app.room : app.room / 2.1);
 function program(app, tracer) {
   const { rows = [], code: lines = [] } = tracer.program.data ?? {};
   const { address } = tracer.moment.data ?? {};
   const together = new Set(lines[lineOf(lines, address)]?.pcs); // What stands in the same line of the code
   const most = rows.reduce((n, r) => Math.max(n, r.count), 1);
   return grid(app, 'vm-program', {
+    room: paneRoom(app),
     rows, fixed: true, empty: 'Lifting the program…',
     attributes: (r) => ({ 'data-address': r.pc, chosen: r.pc === address, 'data-together': together.has(r.pc) || undefined, 'data-off': r.count ? undefined : true }),
     columns: [
@@ -132,6 +135,7 @@ function code(app, tracer) {
   const { address } = tracer.moment.data ?? {};
   const line = lineOf(lines, address);
   return grid(app, 'vm-code', {
+    room: paneRoom(app),
     rows: lines.map((l, k) => ({ ...l, k })), fixed: true, empty: 'Lifting the program…',
     attributes: (r) => ({ 'data-address': r.pc ?? r.pcs?.at(-1), 'data-vm-part': r.about, chosen: r.k === line, 'data-together': addressesOf(r).includes(address) || undefined }),
     columns: [
@@ -223,10 +227,11 @@ function held(app, tracer) {
   const now = tracer.moment.data ?? {};
   const rows = stateRows(now, tracer.now.changed);
   return grid(app, 'vm-state', {
+    room: paneRoom(app),
     rows, fixed: true, empty: tracer.moment.error || (now.n === undefined ? 'Reading the step…' : 'Nothing changed'),
     attributes: (r) => ({ 'data-slot': r.slot, 'data-changed': r.isChanged || undefined, chosen: app.state.chosen === `value ${r.slot}` }),
     columns: [
-      { key: 'name', title: 'Value of', about: 'Registers, stack and variables as the lifting names them; the role is worked out from their use', width: app.room < 500 ? 'minmax(0, 1fr)' : 'minmax(0, 0.8fr)', value: (r) => r.name, apart: (r) => r.name },
+      { key: 'name', title: 'Value of', about: 'Registers, stack and variables as the lifting names them; the role is worked out from their use', width: app.room < 500 ? 'minmax(96px, 1fr)' : 'minmax(96px, 0.8fr)', value: (r) => r.name, apart: (r) => r.name },
       { key: 'value', title: 'Held', about: 'When this step began', width: 'minmax(0, 1.5fr)', value: (r) => r.value ?? '' },
       { key: 'before', title: 'Before', about: 'In the step it is held against', width: 'minmax(0, 1fr)', soft: true, from: 760, value: (r) => r.before ?? '' },
       { key: 'step', title: 'By step', about: 'The step that wrote it. Nothing: it was there from the beginning. * = changed by code outside of the VM', width: '64px', num: true, soft: true, value: (r) => r.step ?? null, text: (r) => (r.step === undefined ? '' : `${r.step}${r.outside ? '*' : ''}`) },
@@ -238,11 +243,12 @@ function roles(app, tracer) {
   const { choices, role } = tracer.now;
   const chosen = role || tracer.cells.data?.slot;
   return grid(app, 'vm-roles', {
+    room: paneRoom(app),
     rows, fixed: true,
     attributes: (r) => ({ 'data-role': r.slot, chosen: r.slot === chosen }),
     columns: [
       { key: 'role', title: 'Role', about: 'Choose another one and everything is lifted again with it', width: '112px', value: (r) => r.role, cell: (r) => pick(r.role, kinds.map((k) => [k, k]), (v) => tracer.say(r.slot, v), { 'aria-label': `Role of ${r.name}` }) },
-      { key: 'name', title: 'Name', width: 'minmax(0, 0.8fr)', value: (r) => r.name, apart: (r) => r.name },
+      { key: 'name', title: 'Name', width: 'minmax(96px, 0.8fr)', value: (r) => r.name, apart: (r) => r.name },
       { key: 'slot', title: 'Slot', about: '#17 is object 17, s0.4 a variable of the interpreter', width: '64px', soft: true, from: 700, value: (r) => r.slot },
       { key: 'sure', title: 'Sure', about: 'strong: 95% of at least 8 uses fit the role; likely: 60%', width: '64px', soft: true, value: (r) => (choices[r.slot] ? 'chosen' : r.sure) },
       { key: 'uses', title: 'Uses', width: '58px', num: true, value: (r) => r.uses ?? null, text: (r) => (r.uses === undefined ? '' : count(r.uses)) },
@@ -274,10 +280,11 @@ function ticks({ parts }, { wide, from, to }, tracer) {
 function cells(app, tracer) {
   const { rows = [], slot, ...picture } = tracer.cells.data ?? {};
   return grid(app, 'vm-cells', {
+    room: paneRoom(app),
     rows, empty: tracer.cells.error || (tracer.cells.data ? 'Nothing was seen in it' : 'Reading…'),
     attributes: (r) => ({ 'data-slot': r.slot, chosen: app.state.chosen === `value ${r.slot}` }),
     columns: [
-      { key: 'name', title: 'Value of', width: app.room < 500 ? 'minmax(0, 1.2fr)' : 'minmax(0, 0.8fr)', value: (r) => r.name, apart: (r) => r.name },
+      { key: 'name', title: 'Value of', width: app.room < 500 ? 'minmax(96px, 1.2fr)' : 'minmax(96px, 0.8fr)', value: (r) => r.name, apart: (r) => r.name },
       { key: 'parts', title: 'Written', about: 'When it was written, over the steps in the picture above. A click goes to that step', width: 'minmax(0, 1.4fr)', value: (r) => r.begin, cell: (r) => ticks(r, picture, tracer), text: (r) => (r.begin === null ? '' : `${r.begin}-${r.end}`) },
       { key: 'writes', title: '×', about: 'How often it was written', width: '56px', num: true, value: (r) => r.writes, text: (r) => count(r.writes) },
       { key: 'value', title: 'Last value', width: 'minmax(0, 1.2fr)', value: (r) => r.value },
@@ -316,6 +323,7 @@ function opcodes(app, tracer) {
   const { rows = [] } = tracer.opcodes.data ?? {};
   const chosen = shownOpcode(tracer);
   return grid(app, 'vm-opcodes', {
+    room: paneRoom(app),
     rows, fixed: true, empty: tracer.opcodes.error || 'Reading the opcodes…',
     attributes: (r) => ({ 'data-opcode': r.opcode, chosen: r === chosen }),
     columns: [
@@ -357,6 +365,7 @@ function opcodeText(app, tracer) {
 // Every place that picks code by a number, and why the open one may be the VM.
 function candidates(app, reading, now) {
   return grid(app, 'vm-candidates', {
+    room: paneRoom(app),
     rows: reading.candidates, fixed: true, empty: 'No code is picked by a number',
     attributes: (r) => ({ 'data-dispatcher': r.number, chosen: r.number === now.dispatcher }),
     columns: [

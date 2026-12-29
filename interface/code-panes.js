@@ -105,13 +105,13 @@ export class Code {
     if (this.#app.state.code === who.script) this.#app.arrive();
   }
   // The same without a step for back and forward. place: what the view gave as its own.
-  show({ id, at }) {
-    return this.#put(this.view, { script: id, offset: at });
+  show({ id, at, height }) {
+    return this.#put(this.view, { script: id, offset: at }, height);
   }
-  async #put(view, who) {
+  async #put(view, who, height) {
     try {
       const doc = await this.doc(who.script);
-      view.show(doc, who.line === undefined && who.offset === undefined ? undefined : placeIn(doc, who));
+      view.show(doc, who.line === undefined && who.offset === undefined ? undefined : placeIn(doc, who), height);
       this.#mark(view, doc);
     } catch (e) {
       view.clear(e.message);

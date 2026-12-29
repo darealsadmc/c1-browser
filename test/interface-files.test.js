@@ -10,6 +10,8 @@ import { randomModule } from './wasm-build.js';
 const HOME = 'https://shop.example/';
 const RED = [200, 40, 40];
 const GREEN = [30, 160, 60];
+// The same frame three times
+const MOVING = Buffer.concat([GIF.subarray(0, -1), GIF.subarray(25, -1), GIF.subarray(25)]);
 const FILES = [
   ['red.png', 'image/png', png(64, 32, RED)],
   ['wrong.jpg', 'image/jpeg', Buffer.concat([png(20, 20, GREEN), Buffer.from('hidden')])],
@@ -18,6 +20,7 @@ const FILES = [
   ['some.jpg', 'image/jpeg', JPEG],
   ['some.webp', 'image/webp', WEBP],
   ['some.gif', 'image/gif', GIF],
+  ['moving.gif', 'image/gif', MOVING],
   [
     'some.svg',
     'image/svg+xml',
@@ -137,6 +140,9 @@ test('a body is shown as the file it is', { skip, timeout: 120000 }, async (t) =
   await open('none.png');
   await facts(/^image\/png ≠ text SHA/);
   await shows(`${GOT} .lines`, /"not"/);
+  await open('moving.gif');
+  await facts(/^image\/gif GIF 16 × 8 the first of 3 frames SHA/);
+  await until('green', () => c1(colourOf(the(`${GOT} .picture`))), (c) => isNear(c, [16, 8, ...GREEN], 9)); // prettier-ignore
   await open('huge.png');
   await foot(/^60000 × 60000 is too large to draw/);
 
@@ -196,6 +202,7 @@ test('a picture stands small in the row of its request', { skip, timeout: 120000
   await until('no picture', () => told('none.png'), (s) => s === '≠ text'); // prettier-ignore
   assert.equal(await told('red.png'), undefined);
   assert.equal(await small('huge.png'), null);
+  assert.equal(await c1(`${row('huge.png')}.querySelector('.small .soft').textContent`), '3600 MP');
 
   // Rows far down draw theirs when they come into sight, also when the view is paused and one row was pressed before.
   await click(the('#pause'));

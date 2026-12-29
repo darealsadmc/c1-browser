@@ -3,11 +3,13 @@ import { count, plural } from './format.js';
 import { grid } from './grid.js';
 
 // { behind, routes } from src/behind.js; block(title, note, table) makes one table of the Overview.
-export function behindBlocks(app, { behind, routes }, block) {
+// room: the width of one card
+export function behindBlocks(app, { behind, routes }, block, room) {
   const chosen = (r) => ({ 'data-id': r.id, chosen: app.state.chosen === r.id });
   const hosts = new Set(behind.map((r) => r.host)).size;
   const things = () =>
     grid(app, 'behind', {
+      room,
       rows: behind, most: 14, attributes: chosen,
       columns: [
         { key: 'kind', title: 'Kind', width: '84px', soft: true, value: (r) => r.kind },
@@ -19,6 +21,7 @@ export function behindBlocks(app, { behind, routes }, block) {
     }); // prettier-ignore
   const answers = () =>
     grid(app, 'routes', {
+      room,
       rows: routes, most: 14, sort: ['n', true], attributes: chosen,
       columns: [
         { key: 'method', title: 'Method', width: '62px', soft: true, value: (r) => r.method },

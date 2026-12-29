@@ -71,6 +71,12 @@ header { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px 12px; pa
 #site { flex: 1; font-weight: 600; }
 #find { flex: 1; }
 #party { max-width: 130px; }
+/* In a side panel the filter field has the room of the choices beside it while somebody types. */
+@media (max-width: 500px) {
+  #span { width: 58px; }
+  #party { width: 72px; }
+  .bar:has(> #find:focus) > select { display: none; }
+}
 #strip { position: relative; display: flex; align-items: center; gap: 6px; grid-column: 1 / -1; }
 #strip canvas { flex: 1; min-width: 0; height: 24px; cursor: crosshair; }
 #head { order: 1; font: var(--code); }
