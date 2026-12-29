@@ -15,6 +15,7 @@ import { decodersOf } from './decoders.js';
 import { num, sum, walk } from './formula.js';
 import { GivenValues, isStandardObject } from './given-values.js';
 import { lateCode, WINDOW } from './late-code.js';
+import { withLimit } from './limit.js';
 import { giveOneName } from './one-name.js';
 import { workOf } from './same-code.js';
 import { isCode, isFixed, mayBeText, OTHER, Ref, Shadow, stepsOf } from './shadow.js';
@@ -381,16 +382,19 @@ class Stretch {
 // Steps behind the first `formulas` ones have no formulas, only what they wrote: `states` holds that for every step.
 // `part`: { state, steps } reads only so many steps, from what StepCheck.stateAt() gave. A long trace does not fit into
 // the memory as a whole. What decodes texts is not known then.
-export function lift(
+// `limits` as in src/limit.js: it throws TooMuch instead of using up all memory of the process.
+export function lift(records, { limits = { megabytes: Infinity }, ...options } = {}) {
+  const far = { steps: () => 0 };
+  return withLimit(
+    () => `step ${far.steps()} of the trace`,
+    () => liftWith(records, options, far),
+    limits,
+  );
+}
+function liftWith(
   records,
-  {
-    like,
-    dispatch = like?.dispatch ?? findDispatch(records),
-    most = Infinity,
-    formulas = FORMULAS,
-    position,
-    part,
-  } = {},
+  { like, dispatch = like?.dispatch ?? findDispatch(records), most = Infinity, formulas = FORMULAS, position, part },
+  far,
 ) {
   if (!dispatch) return null;
   const names = new Names(like?.names);
@@ -398,7 +402,7 @@ export function lift(
   const versions = new Map([...(like?.versions ?? [])].map(([opcode, list]) => [opcode, [...list]]));
   const handlers = new Handlers();
   const chosen = new Set(); // Variables that an instruction put a function into, see variableOf()
-  const looking = { names, first: true, counters: [], codes, versions: new Map(), handlers, chosen };
+  const looking = { names, first: true, counters: [], codes, versions: new Map(), handlers, chosen, far };
   const { runs, position: found } = cut(records, dispatch, { ...looking, part }, most);
   names.settle();
   // A dispatcher that was found by what it does has its position in a place that is known.
@@ -431,7 +435,7 @@ export function lift(
   return cut(
     records,
     dispatch,
-    { names, counters, codes, versions, formulas, handlers, moving, isApart, part, chosen },
+    { names, counters, codes, versions, formulas, handlers, moving, isApart, part, chosen, far },
     most,
   );
 }
@@ -442,6 +446,7 @@ const countOf = (list) => {
 };
 function cut(records, dispatch, about, most) {
   const {
+    far,
     names,
     first,
     counters,
@@ -526,6 +531,7 @@ function cut(records, dispatch, about, most) {
   const globals = new Map(); // Number of an object -> its name, if the script found it by that name
   const shadowEyes = {};
   const shadow = new Shadow(records, shadowEyes, like);
+  far.steps = () => shadow.steps;
   if (part) shadow.precise = true;
   else settle(shadow, records, dispatch.plain);
 

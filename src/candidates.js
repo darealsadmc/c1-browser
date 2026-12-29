@@ -10,6 +10,7 @@ import { decompile } from './decompile.js';
 import { explain } from './explain.js';
 import { isVm } from './is-vm.js';
 import { findDispatch, lift } from './lift.js';
+import { TooMuch } from './limit.js';
 import { tryOnRecorded } from './recorded-result.js';
 import { Ref, stepsOf } from './shadow.js';
 
@@ -64,8 +65,14 @@ function askStraight(one, { hasOperands, isOneByOne, programs }) {
  * are reasons why it is no VM. Give `lifted` and `explained` if they are known.
  */
 export async function judge(records, dispatch, runScript, known = {}) {
-  const { lifted = lift(records, { dispatch }) } = known;
-  const one = { dispatch, lifted, against: [], doubts: [], work: 0, tried: null };
+  const one = { dispatch, against: [], doubts: [], work: 0, tried: null };
+  try {
+    one.lifted = known.lifted ?? lift(records, { dispatch, limits: known.limits });
+  } catch (e) {
+    if (!(e instanceof TooMuch)) throw e;
+    return { ...one, against: [e.message], isTooMuch: true };
+  }
+  const { lifted } = one;
   if (!lifted.steps.length) return { ...one, against: ['no instruction could be cut out'] };
   // What was counted at this place and not cut out has become a part of the instruction before. The formula of that one
   // is right for the recorded input, so its result says nothing.
@@ -109,25 +116,26 @@ const isBetter = (a, b) => {
 
 /**
  * Tries the places that look like a dispatcher, the most used first, and gives { chosen, others }: the best one that
- * nothing speaks against, or null, and all others with the reasons why not.
+ * nothing speaks against, or null, and all others with the reasons why not. `limits` of each lift, see src/limit.js.
  */
-export async function chooseVm(records, runScript, first = findDispatch(records)) {
-  const all = first ? await judgeAll(records, runScript, first) : [];
+export async function chooseVm(records, runScript, first = findDispatch(records), limits) {
+  const all = first ? await judgeAll(records, runScript, first, limits) : [];
   const [best] = all.filter((one) => !one.against.length).sort(isBetter);
   const isSure = best?.tried?.verdict === 'same';
   const chosen = isSure ? best : ((await byItsCalls(records, runScript, all.length + 1)) ?? best ?? null);
   return { chosen, others: all.filter((one) => one !== chosen) };
 }
-async function judgeAll(records, runScript, first) {
+async function judgeAll(records, runScript, first, limits) {
   const { others, plain } = first;
   const all = [];
   const length = stepsOf(records).length;
   const places = [first, ...others.map((d) => ({ ...d, plain }))].slice(0, MOST);
   for (const [n, dispatch] of places.entries()) {
-    const one = { ...(await judge(records, dispatch, runScript)), number: n + 1 };
+    const one = { ...(await judge(records, dispatch, runScript, { limits })), number: n + 1 };
     all.push(one);
     // What picks code inside of a program that is understood is a part of it.
-    if (isEnough(one) || length * all.length > MOST_READ) break;
+    // Another place needs as much as this one.
+    if (isEnough(one) || one.isTooMuch || length * all.length > MOST_READ) break;
   }
   return all;
 }
