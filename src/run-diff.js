@@ -58,6 +58,15 @@ function lanesOf(items) {
 const samePlace = ({ who: a }, { who: b }) => a?.script === b?.script && a?.line === b?.line && a?.column === b?.column;
 
 const text = (value) => (value === undefined ? undefined : typeof value === 'string' ? value : JSON.stringify(value));
+// "value 3, other 2": how often each value came, in the order of the values.
+function timesOf({ items }) {
+  const times = new Map();
+  for (const i of items) times.set(text(i.value) ?? '', (times.get(text(i.value) ?? '') ?? 0) + callsOf(i));
+  return [...times]
+    .sort(([x], [y]) => (x < y ? -1 : 1))
+    .map(([value, n]) => `${value} ${n}`)
+    .join(', ');
+}
 // What two steps with the same word do not have in common: field -> [in a, in b]
 function changes(a, b) {
   const out = {};
@@ -68,6 +77,10 @@ function changes(a, b) {
   const [x, y] = [values(a), values(b)];
   if (x.join('\n') !== y.join('\n'))
     out.value = x.length < 2 && y.length < 2 ? [x[0], y[0]] : [x.slice(0, 5), y.slice(0, 5)];
+  // A loop that ran more often is another way too. So is one that got its answers in other numbers.
+  if (a.calls !== b.calls) out.calls = [a.calls, b.calls];
+  else if (!out.value && x.length > 1 && timesOf(a) !== timesOf(b))
+    out['calls of each value'] = [timesOf(a), timesOf(b)];
   compare('args', a.item.args, b.item.args);
   if (a.item.kind === 'send') {
     compare('address', a.item.url, b.item.url);

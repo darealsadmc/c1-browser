@@ -84,8 +84,8 @@ test('for a model everything a page wrote is marked', async (t) => {
   assert.ok(JSON.stringify(diff).includes(CANARY));
 });
 
-// Found by the verifier: equal calls in a row are one event with a number, and that number is not compared.
-test('a loop that ran more often in one run is a difference', { todo: 'Trace diff' }, async (t) => {
+// Equal calls in a row are one event with a number.
+test('a loop that ran more often in one run is a difference', async (t) => {
   const { call, file } = desk(t);
   const reads = (times) => {
     const site = new Site();
@@ -98,4 +98,22 @@ test('a loop that ran more often in one run is a difference', { todo: 'Trace dif
     against: file('three.c1rec', reads(3)),
   });
   assert.equal(diff.total, 1);
+});
+
+test('the same loop with its answers in other numbers is a difference', async (t) => {
+  const { call, file } = desk(t);
+  const reads = (values) => {
+    const site = new Site();
+    const at = site.script('https://cdn.example/a.js', 'function look(){return screen.width}');
+    for (const value of values) site.read(at(1), 'Screen', 'get width', value);
+    return site.end();
+  };
+  const ask = async (a, b) =>
+    call('trace_diff', { recording: file('a.c1rec', reads(a)), against: file('b.c1rec', reads(b)) });
+  assert.equal((await ask([1, 2, 1], [1, 2, 1])).total, 0);
+  const { items } = await ask([1, 2, 1, 1], [1, 2, 2, 2]);
+  assert.deepEqual(
+    items[0].differs.map((d) => [d.part, d.values.a, d.values.b]),
+    [['calls of each value', '1 3, 2 1', '1 1, 2 3']],
+  );
 });

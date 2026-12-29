@@ -67,6 +67,15 @@ export class Store {
     if (!fs.existsSync(file)) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, buf); }
     return hash;
   }
+  #lastScript = {};
+  // The text of a script and where it begins in its file. Asked for again and again, so the last one is kept.
+  script(id) {
+    if (id === undefined || id === this.#lastScript.id) return id === undefined ? undefined : this.#lastScript;
+    const row = this.all('SELECT id, hash, line, col AS column FROM scripts WHERE id=?', id)[0];
+    if (!row) return undefined;
+    this.#lastScript = { ...row, source: this.get(row.hash).toString('utf8') };
+    return this.#lastScript;
+  }
   get(hash) { return hash ? fs.readFileSync(this.#file(hash)) : Buffer.alloc(0); }
   instance(id) {
     const row = this.db.prepare('SELECT * FROM instances WHERE id=?').get(id);
