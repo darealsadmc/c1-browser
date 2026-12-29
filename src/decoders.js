@@ -90,7 +90,8 @@ function search(records) {
     },
     leave(frame, caller) {
       stack = caller?.stack ?? none;
-      gone = shadow.position === ending ? gone + 1 : 1;
+      const { isGhost = false } = frame; // V8 counts it later
+      if (!isGhost) gone = shadow.position === ending ? gone + 1 : 1;
       ending = shadow.position;
       const f = functions.get(frame.code.number);
       if (!f.fits) return;
@@ -107,7 +108,15 @@ function search(records) {
         f.calls = 1;
       }
       if (f.texts.size < MANY) f.texts.set(frame.key, text);
-      if (frame.isFixed) f.ranges.push({ from: frame.from, to: ending, gone, text, steps: shadow.steps - frame.began });
+      if (frame.isFixed)
+        f.ranges.push({
+          from: frame.from,
+          to: ending,
+          gone: isGhost ? 0 : gone,
+          isGhost,
+          text,
+          steps: shadow.steps - frame.began,
+        });
     },
     touch: (object, key) => {
       if (object.v instanceof Ref) thingOf(object.v.what === 'scope' ? `${object.v.id}.${key.v}` : object.v.id).used.add(stack); // prettier-ignore
