@@ -12,6 +12,7 @@
 // back than that. It may
 // be given a function that picks nodes which keep their history all the same.
 import { Unpacker } from './answers.js';
+import { ByName } from './by-name.js';
 import { outputsOf, row, ruleOf } from './bytecodes.js';
 import { longTexts } from './long-texts.js';
 import { numberLike } from './same-code.js';
@@ -160,9 +161,11 @@ function doingOf(name) {
     isJumpIf: name.startsWith('JumpIf'),
     moves: /^(Jump|Switch)/.test(name),
     ends: /^(Return|SuspendGenerator|Throw|ReThrow)$/.test(name),
-    hasContext: /ContextSlot/.test(name),
-    loadsContext: /^Lda.*ContextSlot/.test(name),
-    storesContext: /^Sta.*ContextSlot/.test(name),
+    // The same names as in ContextOf() of engine/v8/steps.cc. Where an eval can add variables, V8 looks them up by name
+    // (LdaLookupContextSlot), and of these the trace names no context.
+    hasContext: /^(Lda|Sta)(Immutable)?(Current)?ContextSlot/.test(name),
+    loadsContext: /^Lda(Immutable)?(Current)?ContextSlot/.test(name),
+    storesContext: /^Sta(Current)?ContextSlot/.test(name),
     isCurrent: /Current/.test(name),
   };
   doings.set(name, doing);
@@ -243,6 +246,7 @@ export class Shadow {
   // are the ones above the function on top that were ended here already, and that V8 still counts.
   #ghosts = 0;
   #serial = 0;
+  #byName; // Finds variables that V8 looks up by their name, null where nothing writes one that way
   #keep = null;
   #rounds = false;
   // What src/decoders.js found. Functions that only turn constants into texts are left out, and what they give is a
@@ -263,6 +267,8 @@ export class Shadow {
     this.#codes = like ? numberLike(codesOf(records), like) : codesOf(records);
     this.#eyes = eyes;
     this.#long = longTexts(records);
+    const isByName = [...this.#codes.values()].some((c) => [...c.at.values()].some((i) => i.name === 'StaLookupSlot'));
+    this.#byName = isByName ? new ByName(records, isSame) : null;
   }
   get codes() {
     return this.#codes;
@@ -749,10 +755,15 @@ export class Shadow {
     }
     if (does.loadsContext && context) {
       const [object, key] = [constant(this.#context(context)), constant(does.isCurrent ? o[0] : o[1])];
-      f.pending = (v) => this.#load(object, key, v);
+      f.pending = (v) => {
+        const late = this.#byName?.look(context, key.v, v);
+        if (late) this.#store(object, key, late);
+        return this.#load(object, key, v);
+      };
       return;
     }
     if (does.storesContext && context) {
+      this.#byName?.wrote(context, does.isCurrent ? o[0] : o[1], acc.v);
       this.#store(constant(this.#context(context)), constant(does.isCurrent ? o[0] : o[1]), acc);
       return;
     }
@@ -852,6 +863,27 @@ export class Shadow {
       case 'SwitchOnSmiNoFeedback':
         this.#eyes.pick?.(acc, f, i);
         return;
+      case 'LdaLookupSlot':
+      case 'LdaLookupSlotInsideTypeof':
+      case 'LdaLookupContextSlot':
+      case 'LdaLookupContextSlotInsideTypeof':
+      case 'LdaLookupContextSlotNoCell':
+      case 'LdaLookupContextSlotNoCellInsideTypeof': {
+        const slot = name.startsWith('LdaLookupContext') ? o[1] : undefined;
+        const { v: called } = pool(0);
+        wait((v) => {
+          const place = this.#byName?.read(called, slot, v);
+          return place ? this.#load(...this.#variable(place), v) : this.#given(v, name);
+        });
+        return;
+      }
+      case 'StaLookupSlot': {
+        const place = this.#byName.write(pool(0).v, acc, this.position);
+        if (place) this.#store(...this.#variable(place), acc);
+        return;
+      }
+      case 'LdaLookupGlobalSlot':
+      case 'LdaLookupGlobalSlotInsideTypeof':
       case 'LdaGlobal':
       case 'LdaGlobalInsideTypeof': {
         const key = pool(0);
@@ -991,6 +1023,9 @@ export class Shadow {
               ? 'function'
               : 'object';
     return { op: 'typeof', args: [node], v: type };
+  }
+  #variable({ context, slot }) {
+    return [constant(this.#context(context)), constant(slot)];
   }
   #contexts = new Map();
   #suspended = new Map(); // Code -> generator -> its registers

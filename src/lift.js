@@ -124,9 +124,11 @@ class Selections {
   #offer(kind, value) {
     const reads = memoryReads(value);
     if (!reads.length) return;
-    const fresh = !reads.some(({ node }) => this.#claimed.has(node.serial));
-    if (kind === 'compare' && !fresh) return;
-    if (kind === 'compare') reads.forEach(({ node }) => this.#claimed.add(node.serial));
+    // Of a chain of comparisons with one number only the first counts. It is the number itself that was compared
+    // before, not something on the way to it: `while (p >= 0)` compares the address of the next one.
+    const [{ node }] = reads;
+    if (kind === 'compare' && this.#claimed.has(node.serial)) return;
+    if (kind === 'compare') this.#claimed.add(node.serial);
     this.tell(kind, value, reads, ...this.#now);
   }
 }
