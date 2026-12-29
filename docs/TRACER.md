@@ -281,6 +281,8 @@ what the function of the interpreter gives is compared.
 - **An input that the program does not use** is changed for the script alone. If the result changes, that is a difference too.
 - **No trial** is made if a value of the program is worked out from an argument before the VM begins, if it comes from a variable of the page, if
   the interpreter leaves its result in memory or was made by `eval`, or if the script does not run without its page. `why` says which.
+- **Memory.** A script that makes a text or list as large as a value says only gets numbers up to 65,535. For buffers a trial needs a V8 test
+  program with a limit of its own; without one there is no trial, and `why` says so (`src/takes-memory.js`).
 
 An agreement is no proof: a fault in a small range that no input meets stays unseen.
 
@@ -375,6 +377,15 @@ with each thing that never changed:
 | An argument that was the same number at each call | A constant, marked in the code | `assumed` |
 | An object of the browser that lay in a place of the program | Its name, unless the script itself names it there: then nothing is assumed | `assumed` |
 | An address to go back to, in a list that holds other things as well | Taken to be untouched | `assumed` |
+| A number that the interpreter works out itself, equal to an argument at each call | Taken for the argument, and named | `assumed` |
+| A place of the program, a handler or its place, or text that becomes code, with a value of the input in it | Asked for where it is used, others stop | `fits` |
+| Whether a later write hit the place that is read | Asked for with `==`, since `4` and `'4'` name one place | `fits` |
+| How large an object is that a function of the language made | Kept as a formula if an input is in it | `fits` |
+
+**What counts as input** (`src/from-input.js`): the arguments of the outermost call that has any, what is read out of them, and what the
+browser answers. Not what the interpreter works out from its own constants, and not what a function of the language gives for those
+(`src/language-functions.js`). In the first pass each place is noted where such a value goes into the program, a handler or code, and the
+second pass asks there.
 
 `assumed` is a program that gave the recorded result, with a list of what it rests on. The list stands before the program.
 
