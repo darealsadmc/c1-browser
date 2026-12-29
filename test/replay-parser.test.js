@@ -31,7 +31,8 @@ test('images that nobody listens to hold nobody up', { timeout: 120000 }, async 
   assert.ok(again.took - first.took < 4000, `${first.took} ms, and ${again.took} ms in the replay`);
 });
 
-test('after 5,000 requests without an end, an answer still has its place', { timeout: 120000 }, async (t) => {
+test('after 2,600 requests without an end, an answer still has its place', { timeout: 120000 }, async (t) => {
+  // The browser lets every request of a process fail from the 2,700th open one on.
   // Another port, because the first six requests keep every connection to the first one.
   const other = http.createServer((q, r) => r.setHeader('access-control-allow-origin', '*').end('ok'));
   await new Promise((ok) => {
@@ -40,7 +41,7 @@ test('after 5,000 requests without an end, an answer still has its place', { tim
   t.after(() => other.close());
   const to = `http://127.0.0.1:${other.address().port}`;
   const code = `let ended = 0;
-    for (let i = 0; i < 5100; i++) fetch('/never?' + i).then(() => ended++, () => ended++);
+    for (let i = 0; i < 2600; i++) fetch('/never?' + i).then(() => ended++, () => ended++);
     setTimeout(async () => { await fetch('${to}/after'); out.ended = ended; send('${to}'); }, 1000);`;
   const visit = await site(t, page(code), { '/never': () => {} });
   const first = await visit();
