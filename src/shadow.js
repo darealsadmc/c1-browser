@@ -136,6 +136,7 @@ function doingOf(name) {
     asks: name.startsWith('JumpIf') ? (QUESTIONS[name.slice(6).replace(/Constant$/, '')] ?? null) : null,
     isJumpIf: name.startsWith('JumpIf'),
     moves: /^(Jump|Switch)/.test(name),
+    ends: /^(Return|SuspendGenerator|Throw|ReThrow)$/.test(name),
     hasContext: /ContextSlot/.test(name),
     loadsContext: /^Lda.*ContextSlot/.test(name),
     storesContext: /^Sta.*ContextSlot/.test(name),
@@ -210,6 +211,10 @@ export class Shadow {
   #epoch = 0;
   #epochs = 0;
   #newest = 0; // The highest number an object had so far
+  // V8 says that a function has ended when it sees another one that is not deeper on the machine's stack. A built-in
+  // that calls back from deeper inside, such as JSON.stringify, makes it look as if one callback ran the next. These
+  // are the ones above the function on top that were ended here already, and that V8 still counts.
+  #ghosts = 0;
   #serial = 0;
   #keep = null;
   #rounds = false;
@@ -268,6 +273,7 @@ export class Shadow {
       if (head % 4 !== 3) gone = 0;
       if (skipped) {
         if (rest) this.#leave(rest);
+        this.#endFinished();
         this.#skip(in_, skipped);
         gone = skipped.gone;
       } else if (head % 4 === 3) {
@@ -277,6 +283,7 @@ export class Shadow {
         const { text, code } = this.#enter(in_, rest);
         if (text === undefined) continue;
         const frame = this.#frames.pop();
+        this.#ghosts = frame.ghosts;
         const range = { from: this.position, text, ...this.#glance(in_, code) };
         this.#skip(in_, { ...range, steps: 0 });
         gone = range.gone;
@@ -290,7 +297,8 @@ export class Shadow {
     return this;
   }
 
-  // Passes a function without following what it calculates, for one whose result is known. Gives where it ended.
+  // Passes a function without following what it calculates, for one whose result is known. Gives where it ended, how
+  // many functions V8 says have ended there, and whether it is a ghost from then on.
   #glance(in_, code) {
     const running = [{ code, next: 0 }];
     const before = this.steps;
@@ -307,6 +315,9 @@ export class Shadow {
       }
       if (kind === 1 || kind === 2) {
         if (rest >= running.length) return { to, gone: running.length, steps: this.steps - before };
+        const [{ last }] = running;
+        if (kind === 1 && running.length - rest === 1 && last?.[DOES].ends)
+          return { to, gone: rest, isGhost: true, steps: this.steps - before };
         running.length -= rest;
         if (kind === 2) continue;
         running.push({ code: this.#codes.get(in_.varint()), next: 0 });
@@ -318,11 +329,13 @@ export class Shadow {
       if (rest % 2) this.#value(in_);
       const i = f.code.at.get(f.next + moved);
       f.next = i.next;
+      f.last = i;
       this.steps++;
       if (i[DOES].hasContext) in_.varint();
     }
   }
-  #skip(in_, { to, text, steps }) {
+  #skip(in_, { to, text, steps, isGhost }) {
+    if (isGhost) this.#ghosts++;
     let n = this.definitions.findIndex((at) => at > this.position);
     for (; n >= 0 && this.definitions[n] < to; n++) {
       in_.goTo(this.definitions[n]);
@@ -386,6 +399,7 @@ export class Shadow {
 
   #enter(in_, ended) {
     if (ended) this.#leave(ended);
+    this.#endFinished();
     const code = this.#codes.get(in_.varint());
     if (!code) throw new Error('A function without its bytecodes: the trace cannot be read');
     const values = Array.from({ length: in_.varint() }, () => this.#value(in_));
@@ -403,7 +417,9 @@ export class Shadow {
       given: this.#allGiven(values, passed),
       newest: this.#newest,
       since: caller?.since ?? 0,
+      ghosts: this.#ghosts,
     };
+    this.#ghosts = 0;
     if (caller) caller.entered = true;
     this.#frames.push(frame);
     this.#eyes.enter?.(frame, caller, passed);
@@ -454,14 +470,29 @@ export class Shadow {
     if (name === 'call' && is(call.receiver)) return call.args;
     return [];
   }
+  // Another function begins. One that has run its last bytecode did not call it.
+  #endFinished() {
+    const top = this.#frames.at(-1);
+    if (!top?.last?.[DOES].ends) return;
+    top.isGhost = true;
+    const above = this.#ghosts;
+    this.#leave(above + 1);
+    this.#ghosts = top.ghosts + 1 + above;
+  }
   #leave(count) {
     let gone;
     for (let n = 0; n < count && this.#frames.length; n++) {
+      if (this.#ghosts) {
+        this.#ghosts--;
+        continue;
+      }
       gone = this.#frames.pop();
+      this.#ghosts = gone.ghosts;
       // It ended in the middle of a call: that call threw.
       if (gone.failed && gone.last?.name !== 'Return' && !gone.entered) gone.failed();
       this.#eyes.leave?.(gone, this.#frames.at(-1));
     }
+    if (!gone) return;
     const top = this.#frames.at(-1);
     // What a generator gives when it stops is what the call gives.
     const gave = /^(Return|SuspendGenerator)$/.test(gone?.last?.name);
