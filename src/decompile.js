@@ -95,10 +95,16 @@ function asBlocks(b, helper, places) {
     if (!first.conditions.length) return side(first);
     const [[test]] = first.conditions;
     const key = str(test);
-    const without = (w) => ({ ...w, conditions: w.conditions.filter(([f]) => str(f) !== key) });
-    const has = (w, a) => w.conditions.every(([f, x]) => str(f) !== key || x === a);
-    const yes = build(ways.filter((w) => has(w, true)).map(without));
-    const no = build(ways.filter((w) => has(w, false)).map(without));
+    // Whoever is 7 is not 9: without this, each of n questions for the same value would double what is written.
+    const other = otherValue(test);
+    const answers = (f, isYes) => (str(f) === key ? isYes : isYes && other(f) ? false : undefined);
+    const branch = (isYes) =>
+      build(
+        ways
+          .filter((w) => w.conditions.every(([f, x]) => (answers(f, isYes) ?? x) === x))
+          .map((w) => ({ ...w, conditions: w.conditions.filter(([f]) => answers(f, isYes) === undefined) })),
+      );
+    const [yes, no] = [branch(true), branch(false)];
     return choice(test, yes, no);
   };
   const end = build(ways);
@@ -120,6 +126,13 @@ function asBlocks(b, helper, places) {
   };
   block(b.id, end);
   return blocks;
+}
+// Whether a question asks if the same value is another number than the one in `test`.
+function otherValue([op, of, is]) {
+  if (op !== '===' || typeof is?.[1] !== 'number' || is[0] !== 'num') return () => false;
+  const key = str(of);
+  return ([op2, of2, is2]) =>
+    op2 === op && is2?.[0] === 'num' && typeof is2[1] === 'number' && is2[1] !== is[1] && str(of2) === key;
 }
 // How many calls have to be made before it is known which way an instruction goes: 0 if no way asks for a result, or if
 // they do something else until then.
