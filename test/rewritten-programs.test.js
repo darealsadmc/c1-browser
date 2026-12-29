@@ -46,7 +46,8 @@ for (const isPassed of [false, true])
         const made = new Function('stopped', `return ${code}`)((why) => {
           throw Object.assign(new Error(why), { isStop: true });
         });
-        const isInput = ({ f, value }) => f?.[0] === 'cell' && f[2][0] === 'num' && /^[59]$/.test(value);
+        // Entry 0 or 1 of the input, and not one of the program with the same number in it.
+        const isInput = ({ f, value }) => f?.[0] === 'cell' && value === [5, 9][f[2][1]];
         const said = [
           [5, 9],
           [6, 9],

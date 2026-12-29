@@ -169,6 +169,7 @@ function recorded(n, lasting, tables) {
 class Run {
   #writes = new Map(); // Text of a place -> { place, target, f }
   #calls = [];
+  #going = []; // The calls of the round that is worked out now
   #buffers = new Buffers();
   #conditions = [];
   #apart = new Map(); // Two keys that were not the same -> the question that asks for it
@@ -219,7 +220,8 @@ class Run {
   // Whether two formulas stand for different objects. A list made by this instruction is none that was there before,
   // and what is still a place in memory here was read there before the instruction.
   #isApart(a, b) {
-    const isNew = ([op, n]) => op === 'result' && isMaking(this.#calls[n]?.f);
+    const callOf = (n) => this.#calls[n] ?? this.#going[n - this.#calls.length];
+    const isNew = ([op, n]) => op === 'result' && isMaking(callOf(n)?.f);
     const { tables } = this.at;
     if (isNew(a) && isNew(b)) return a[1] !== b[1];
     if (isNew(a) || isNew(b)) {
@@ -267,6 +269,7 @@ class Run {
   // Whether it can go this way. What depends on more than the program, such as a check of the interpreter itself, is
   // kept as a condition of the whole instruction.
   goes(way) {
+    this.#going = way.calls;
     for (const [f, answer] of way.conditions) {
       if (f[0] === 'threw') return false;
       const g = this.#fill(f);
@@ -276,6 +279,7 @@ class Run {
   }
   does(way) {
     const before = this.#calls.length;
+    this.#going = way.calls;
     const conditions = way.conditions.map(([f, ...rest]) => [this.#fill(f, before), ...rest]);
     this.#conditions.push(...conditions.filter(([f]) => f[0] !== 'num'));
     const calls = way.calls.map((c, n) => {
@@ -291,6 +295,7 @@ class Run {
     const returns = way.ends?.returns && this.#fill(way.ends.returns, before);
     const here = way.here ? this.#fill(way.here, before) : num(UNKNOWN);
     this.#calls.push(...calls);
+    this.#going = [];
     for (const e of effects) {
       this.#writes.set(str(e.target ? ['cell', ...e.target] : ['var', e.place]), e);
       if (e.target) this.#buffers.write(e.target, e.f);

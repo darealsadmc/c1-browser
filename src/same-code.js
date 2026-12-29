@@ -28,7 +28,9 @@ function groupsBy(codes, key) {
   const groups = new Map();
   for (const code of codes) {
     const k = key(code);
-    if (k !== null) groups.set(k, [...(groups.get(k) ?? []), code]);
+    if (k === null) continue;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(code);
   }
   return groups;
 }
@@ -73,4 +75,22 @@ export function numberLike(codes, known) {
   let next = Math.max(0, ...[...known.values()].map((c) => c.number));
   for (const code of codes.values()) code.number = pairs.get(code)?.number ?? ++next;
   return codes;
+}
+
+// Gives functions that do the same and were made from a text more than once, so that they stand in different scripts,
+// the number of the first of them. A variable of one is then the same variable in all. Functions with a loop keep their
+// numbers, and so does `but`: the place of a dispatcher is known by the number.
+export function joinCopies(codes, but) {
+  const all = [...codes.values()];
+  const places = new Map(all.map((code) => [`${code.script}:${code.start}`, code]));
+  const find = (script, at) => places.get(`${script}:${at}`);
+  const small = all.filter((code) => !code.heads.size && code.number !== but);
+  const roughly = groupsBy(small, (code) => `${code.params} ${code.at.size} ${code.constants.length}`);
+  for (const those of roughly.values()) {
+    if (new Set(those.map((code) => code.script)).size < 2) continue;
+    for (const same of groupsBy(those, (code) => workOf(code, find)).values()) {
+      const [first, ...others] = same;
+      for (const code of others) if (code.script !== first.script) code.number = first.number;
+    }
+  }
 }

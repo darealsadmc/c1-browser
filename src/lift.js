@@ -19,9 +19,10 @@ import { FromInput } from './from-input.js';
 import { GivenValues, isStandardObject } from './given-values.js';
 import { lateCode, WINDOW } from './late-code.js';
 import { withLimit } from './limit.js';
+import { CopiedLists } from './copied-lists.js';
 import { changerOf, movedBy } from './moved-handlers.js';
 import { giveOneName, nameOutputs } from './one-name.js';
-import { workOf } from './same-code.js';
+import { joinCopies, workOf } from './same-code.js';
 import { isCode, isFixed, mayBeText, OTHER, Ref, Shadow, stepsOf } from './shadow.js';
 import { States } from './vm-states.js';
 import { UnprovenNumbers } from './unproven-numbers.js';
@@ -416,7 +417,19 @@ function liftWith(
   const handlers = new Handlers();
   const chosen = new Set(); // Variables that an instruction put a function into, see variableOf()
   const literals = new CodeLiterals();
-  const looking = { names, first: true, counters: [], codes, versions: new Map(), handlers, chosen, far, literals };
+  const ran = new Set(); // Functions that were called, by the place of their code
+  const looking = {
+    names,
+    first: true,
+    counters: [],
+    codes,
+    versions: new Map(),
+    handlers,
+    chosen,
+    far,
+    literals,
+    ran,
+  };
   const { runs, position: found, unproven, incoming } = cut(records, dispatch, { ...looking, part }, most);
   names.settle();
   // A dispatcher that was found by what it does has its position in a place that is known.
@@ -470,6 +483,7 @@ function liftWith(
       chosen,
       far,
       literals,
+      ran,
     },
     most,
   );
@@ -494,6 +508,7 @@ function cut(records, dispatch, about, most) {
     part,
     chosen,
     literals,
+    ran,
     texts = new Set(),
     rewriting = new Set(),
   } = about;
@@ -527,6 +542,7 @@ function cut(records, dispatch, about, most) {
   // What got a value outside of any run -> its node: variables, and cells like `12.3` with an object of the browser.
   const outside = new Map();
   const passedOn = new WeakSet(); // Values that a function was called with, and what was calculated from them
+  const copied = new CopiedLists();
   const began = new Map(); // Cell that got its first value beside the VM -> OWN, WORKED_OUT or null
   const workedOut = new Map(); // Variable in a scope -> whether it holds what the code calculated from no argument
   const listed = new Set(); // Objects that were put into a list, before the VM began as well
@@ -581,6 +597,7 @@ function cut(records, dispatch, about, most) {
   const globals = new Map(); // Number of an object -> its name, if the script found it by that name
   const shadowEyes = {};
   const shadow = new Shadow(records, shadowEyes, like);
+  joinCopies(shadow.codes, dispatch.code);
   far.steps = () => shadow.steps;
   shadow.texts = texts;
   if (part) shadow.precise = true;
@@ -1200,6 +1217,7 @@ function cut(records, dispatch, about, most) {
     if (stretch && !away()) stretch.conditions.push({ node: length, outcome: false, key: 'empty' });
   };
   shadowEyes.write = (cell, node, object, key) => {
+    copied.write(object, key, node, now?.[1].name);
     if (first && cell) unproven.write(cell, node, object, !run);
     if (first && cell) incoming.write(cell, node, object, !run);
     // A program that writes something of its input into itself is another one for another input.
@@ -1256,6 +1274,7 @@ function cut(records, dispatch, about, most) {
     for (const node of passed) if (node) passedOn.add(node);
     if (first) unproven.enter(f, passed, !run);
     if (first) incoming.enter(f, caller, passed, !run);
+    if (first) ran.add(`${f.code.script}:${f.code.start}`);
     if (!isBefore()) return;
     inputs.enter(f, caller, passed);
     passed.forEach((node, n) => n && node && outside.set(`f${f.code.number}.a${n - 1}`, node));
@@ -1274,7 +1293,11 @@ function cut(records, dispatch, about, most) {
     chooses({ op: 'reg', code: f.code.number, name }, node);
     stretch.writes.set(`f${f.code.number}.${name}`, { node, v: node.v, since: stretch.calls.length });
   };
+  // What an instruction makes with a constructor is a new object each time, and so is a function that nobody called. If
+  // it ran it is known by its code: a handler, a function of the program, or one that the interpreter has for itself.
+  shadowEyes.isNew = ({ what, about }) => !!stretch && !away() && !(what === 'function' && (first || ran.has(about)));
   shadowEyes.call = (node, f) => {
+    copied.call(node, f);
     if (stretch && !f.outside) literals.made(node, f);
     if (step && !away()) movesHandlers(node);
     if (step && !away()) rewritesByCall(node);
@@ -1350,6 +1373,7 @@ function cut(records, dispatch, about, most) {
     rewrittenBy: [...rewrittenBy],
     listed,
     began,
+    literalOf: (id) => copied.siteOf(id),
     made,
     versions,
     codes: shadow.codes,

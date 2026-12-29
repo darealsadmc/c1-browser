@@ -358,7 +358,8 @@ function shortenBlock(b, after, about, places) {
     const later = seen.hidden || (!seen.ended && (wanted(live, s.to) || inEnd > 0));
     const total = seen.uses.reduce((t, u) => t + u.times, 0);
     if (!total && !later) {
-      if (s.kept) b.body[n] = { ...s, to: ['unused'] };
+      // To make an object does nothing else.
+      if (s.kept && s.f[0] !== 'fresh') b.body[n] = { ...s, to: ['unused'] };
       else b.body.splice(n, 1);
       changed = true;
       continue;
