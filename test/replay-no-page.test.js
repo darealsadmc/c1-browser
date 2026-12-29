@@ -6,7 +6,7 @@ import { skip } from './c1-page.js';
 import { capture } from '../src/capture.js';
 import { Store } from '../src/store.js';
 
-test('a replay without the page ends at once', { skip, timeout: 60_000, todo: 'Payload explanation check' }, async (t) => {
+test('a replay without the page ends at once', { skip, timeout: 60_000 }, async (t) => {
   const store = Store.temporary();
   t.after(() => store.remove());
   const url = 'https://shop.example/start';
