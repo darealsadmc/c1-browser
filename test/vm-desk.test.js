@@ -1,0 +1,162 @@
+// What the VM view is told, against a VM whose registers are known at every step.
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { test } from 'node:test';
+import { MAGIC, recordBytes } from '../src/record-writer.js';
+import { readRecording } from '../src/recording.js';
+import { VmDesk } from '../src/vm-desk.js';
+import { skip } from './hook.js';
+import { Site } from './shop.js';
+import { LOOP, folderOf, traceFile } from './vm-loop.js';
+
+const PIECE = 1000; // Smaller than a record, so that the pieces have to be put together
+const deskOf = (file, tell) => {
+  const bytes = new Uint8Array(fs.readFileSync(file));
+  return new VmDesk(async (question) => {
+    const [what, , at] = question.split('/');
+    if (what === 'state') return { parts: [{ number: 1, size: bytes.length }] };
+    return bytes.slice(Number(at), Number(at) + PIECE).buffer;
+  }, tell);
+};
+
+test('a step has its address, its values, and the steps before and after it at the same place', { skip }, async (t) => {
+  const told = [];
+  const desk = deskOf(await traceFile(t, LOOP), (stage) => told.push(stage));
+  assert.equal((await desk.threads()).length, 1);
+  assert.equal(told.at(-1).done, told.at(-1).all);
+  const meta = await desk.open();
+  // Two to begin with, three in each of four rounds, and the last one.
+  assert.equal(meta.steps, 15);
+  assert.deepEqual(meta.runs, [{ run: 1, parent: null, steps: 15, first: 0 }]);
+  assert.equal(meta.explained, meta.opcodes);
+  const script = crypto.createHash('sha256').update(LOOP).digest('hex');
+  assert.deepEqual(meta.interpreter, { script, start: LOOP.indexOf('(function') + '(function'.length });
+
+  // The addition of the second round: 4 is there already, 3 comes to it.
+  const { address, before, after, values } = desk.moment({ n: 5 });
+  assert.deepEqual([address, before, after], [6, 2, 8]);
+  const { cells } = values.find((v) => v.role === 'registers');
+  assert.deepEqual(Object.fromEntries(cells.map((c) => [c.key, c.value])), { 1: '3', 2: '4' });
+  const { changes } = desk.moment({ n: 5, against: 2 });
+  assert.deepEqual(
+    changes.map((c) => `${c.name} ${c.before} ${c.after}`),
+    ['registers[1] 4 3', 'registers[2] 0 4'],
+  );
+  assert.equal(desk.next({ address: 6, n: 5 }).n, 8);
+  assert.equal(desk.next({ address: 6, n: 11 }).n, 2, 'from the beginning again');
+  assert.deepEqual([desk.moment({ n: 14 }).before, desk.moment({ n: 14 }).after], [-1, -1]);
+});
+
+test('the program, the course of the address, and when each register was written', { skip }, async (t) => {
+  const desk = deskOf(await traceFile(t, LOOP));
+  await desk.open();
+  const { rows, code, ...counts } = desk.program({ run: 1 });
+  assert.deepEqual([counts.read, counts.opcodesRead, counts.opcodes], [6, 5, 5], 'nothing is open');
+  assert.deepEqual(
+    rows.map((r) => [r.pc, r.count]),
+    [[0, 1], [3, 1], [6, 4], [9, 4], [12, 4], [15, 1]], // prettier-ignore
+  );
+  assert.match(code.map((l) => l.text).join('\n'), /while|do/);
+
+  // Six addresses, one column for each step: 0 1, then 2 3 4 four times, then 5.
+  const { size, low, high } = desk.course({ wide: 1000 });
+  assert.equal(size, 6);
+  assert.deepEqual([...low], [0, 1, 2, 3, 4, 2, 3, 4, 2, 3, 4, 2, 3, 4, 5]);
+  assert.deepEqual(high, low);
+  const folded = desk.course({ wide: 5 });
+  assert.deepEqual([[...folded.low], [...folded.high]], [[0, 2, 2, 2, 3], [2, 4, 4, 4, 5]]); // prettier-ignore
+
+  const cells = desk.cells({ slot: 'registers', run: 1, wide: 15 }).rows;
+  const sum = cells.find((c) => c.name === 'registers[2]');
+  assert.deepEqual([sum.writes, sum.begin, sum.end, sum.value], [5, 1, 11, '10']);
+  assert.deepEqual(sum.parts, [1, 2, 5, 8, 11]);
+});
+
+test('each opcode with its ways, and that nobody checked the program', { skip }, async (t) => {
+  const desk = deskOf(await traceFile(t, LOOP));
+  const { reading } = await desk.open();
+  assert.equal(reading.state, 'open');
+  assert.ok(reading.why.length > 0);
+  assert.deepEqual([reading.candidates[0].times, reading.candidates[0].opcodes], [15, 5]);
+
+  const { rows } = desk.opcodes({ run: 1 });
+  const counts = Object.fromEntries(rows.map((r) => [r.opcode, r.count]));
+  assert.deepEqual(counts, { 1: 2, 2: 4, 3: 4, 4: 4, 5: 1 });
+  // The jump goes back three times and on once, so its handler has two ways.
+  assert.equal(rows.find((r) => r.opcode === '4').ways.length, 2);
+});
+
+// The trace of LOOP with one step that read opcode 3 while the handler of 2 ran. Then 3 does two different things for
+// the same operands, which no formula can say, whatever C1 learns. Small numbers take one byte, twice their value.
+async function spoiled(t) {
+  const { records } = readRecording(fs.readFileSync(await traceFile(t, LOOP)));
+  const at = records.findLastIndex((r) => r.kind === 'Steps');
+  const { value: steps } = records[at].fields;
+  for (let k = 0; k < steps.length; k++) {
+    if (steps[k] !== 2 * 2) continue;
+    const value = Buffer.from(steps);
+    value[k] = 2 * 3;
+    const all = records.with(at, { ...records[at], fields: { ...records[at].fields, value } });
+    const file = path.join(folderOf(t), 'spoiled.c1rec');
+    fs.writeFileSync(file, Buffer.concat([MAGIC, ...all.map(recordBytes)]));
+    const desk = deskOf(file);
+    // At most other places the trace cannot be read any more.
+    const opened = await desk.open().catch(() => null);
+    const count = (opcode) => desk.opcodes({ run: 1 }).rows.find((r) => r.opcode === opcode)?.count;
+    if (opened && count('2') === 3 && count('3') === 5) return { desk, opened };
+  }
+  throw new Error('No byte of the trace is an opcode');
+}
+
+test('an opcode nothing explains comes first, with what its steps read and wrote', { skip }, async (t) => {
+  const { desk, opened } = await spoiled(t);
+  assert.deepEqual([opened.opcodes, opened.explained], [5, 4]);
+  const [first, ...others] = desk.opcodes({ run: 1 }).rows;
+  assert.deepEqual([first.opcode, first.explained, first.seen.length > 0], ['3', false, true]);
+  for (const step of first.seen) assert.match(step, /^at \d+: read .+; wrote .+; -> /);
+  assert.ok(others.every((r) => r.explained && !r.seen));
+
+  const { rows, read, opcodesRead } = desk.program({ run: 1 });
+  const open = rows.filter((r) => !r.isRead);
+  assert.ok(open.length > 0 && open.every((r) => r.does.startsWith('not explained')));
+  assert.deepEqual([read, opcodesRead], [rows.length - open.length, 4]);
+});
+
+test('js-vm-guard is read whole, although its instructions are lists', { skip }, async (t) => {
+  const sample = new URL('../bench/others/js-vm-guard/fnv.plain.js', import.meta.url);
+  const desk = deskOf(await traceFile(t, `globalThis.INPUT = ["hello"];\n${fs.readFileSync(sample, 'utf8')}`));
+  const { opcodes, explained } = await desk.open();
+  const { rows, read, opcodesRead, code, leftOut } = desk.program({ run: 1 });
+  assert.deepEqual([opcodes, explained, opcodesRead], [18, 18, 18]);
+  assert.deepEqual([rows.length, read], [57, 57]);
+  // The line that only counts the checks leads to the list of them.
+  const [said, ...more] = code.filter((l) => l.about === 'leftOut');
+  assert.equal(more.length, 0);
+  assert.match(said.text, new RegExp(`left out: ${leftOut.length} checks`));
+  const known = new Set(rows.map((r) => r.pc));
+  assert.ok(leftOut.every((c) => c.text && c.pcs.length > 0 && c.pcs.every((pc) => known.has(pc))));
+});
+
+test('a line of the code knows every instruction it was made of', { skip }, async (t) => {
+  const desk = deskOf(await traceFile(t, LOOP));
+  await desk.open();
+  const { code, rows } = desk.program({ run: 1 });
+  const of = (text) => code.find((l) => l.text.includes(text)).pcs;
+  assert.deepEqual([of('r2 += r1'), of('r1 -= 1')], [[6], [9]]);
+  const known = new Set(rows.map((r) => r.pc));
+  assert.ok(code.every((l) => (l.pcs ?? []).every((pc) => known.has(pc))));
+  assert.ok(
+    code.filter((l) => /while|return /.test(l.text)).every((l) => l.pcs.length > 0),
+    'conditions and results',
+  );
+});
+
+test('a recording without steps has no threads, and what is asked before a VM is open fails', async (t) => {
+  const file = path.join(folderOf(t), 'a.c1rec');
+  fs.writeFileSync(file, new Site().end());
+  const desk = deskOf(file);
+  assert.deepEqual(await desk.threads(), []);
+  assert.throws(() => desk.moment({ n: 0 }), /No VM is open/);
+});

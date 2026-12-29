@@ -146,7 +146,8 @@ const outcome = (r) =>
         : textOfValue(r.value);
 
 // { functions: { same, wrong, notRun, notReadable }, runs, stopped: runs that end in a trap, wrong: [{ index, args,
-// why }] }
+// why }], ways: { reached: Set, of: Map function -> { from, to } }: numbers of the bodies of functions and loops and of
+// the sides of questions that the runs came to, and those that each function has. They stay the same for one module }
 // `readable`: another form to compare, by default the one that ReadableModule writes.
 export function checkReadable(m, options = {}) {
   const { only, inputs = 4, fuel = 20_000, pages = PAGES, onFunction } = options;
@@ -206,8 +207,7 @@ export function checkReadable(m, options = {}) {
       out.notRun.push({ index: f.index, why: 'every call was cut off' });
     }
   }
-  // Ways through the code: bodies of functions, loops, and both sides of every question.
-  out.ways = { reached: arms.size, all: readable.printer.arms };
+  out.ways = { reached: arms, of: readable.printer.armsOf };
   return out;
 }
 function difference(pair, theirs, ours, out) {

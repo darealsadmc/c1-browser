@@ -1,119 +1,296 @@
-// The verb that compares two versions of a script, function by function. src/code-compare.js does it.
-import { carryNames, compareCode, readCode, sameVariables } from './code-compare.js';
-import { Places } from './places.js';
-import { sourceOf } from './step-traces.js';
+// The verbs for code that an agent proposes: a decoder, parser or extractor is run on every recorded payload of one
+// sort, and only what was right for all of them is kept. No request is ever made. An encoder only gets what the decoder
+// gave for a recorded payload, so nothing here makes a payload that was not recorded.
+import { answerOf, failuresOf, plural, refOf } from './code-answer.js';
+import { formOf, scriptChanges } from './code-update.js';
+import { judged, rulesOf, seenBefore } from './code-check.js';
+import { itemLine } from './follow.js';
+import { digestOf } from './name-book.js';
+import { isName } from './name-lines.js';
+import { lockedRun } from './locked-run.js';
+import { requestOf } from './payload-verbs.js';
+import { casesOfSession, casesOfStore, PARTS, targetOf } from './payload-cases.js';
+import { spelled } from './sent.js';
+import { isSaved } from './sessions.js';
+import { shrinkText } from './shrink-text.js';
+import { covers } from './sites.js';
 import { fromPage } from './untrusted.js';
 
-const MEANS = {
-  same: 'does the same; at most its variables have other names. Functions inside of it are listed for themselves',
-  constants: 'the same code with other constants',
-  changed: 'most of it is the same',
-};
-const STATE = { same: 'same', moved: 'constants', changed: 'changed' };
-const GIVEN = 'RECORDING:SCRIPT, such as 12:3 or live:3, or the path of a script (.js)';
-const LONG = 100; // Letters of a constant that are shown
+const MOST = 200; // Payloads in one check, the newest first
+const SHRUNK = new Set(['runs', 'same_each_time']); // Failures of decode() alone
+const VARIES = /\d+|"[^"]*"|'[^']*'/g; // What a message says of the text itself
+const LONGEST = 200_000; // Characters of code
 
-const shorten = (s) => (s.length > LONG ? `${s.slice(0, LONG)}... (${s.length} characters)` : s);
+const HOW =
+  'Define function decode(payload), and if you can encode(value) that gives the payload back, and check(value) that gives true or says what is wrong. The payload is a text, or a Uint8Array when it is bytes. Plain JavaScript that answers at once: no import, no eval, no clock, no Math.random; atob, btoa, TextEncoder and TextDecoder are there';
 
-// The constants that differ in two functions of the same shape: [{ was, now }].
-function otherConstants(p, q) {
-  const pairs = p.words.map((w, n) => [w.word, q.words[n].word]).filter(([x, y]) => x !== y);
-  const value = (word) => shorten(word.slice(word.indexOf(' ') + 1));
-  return [...new Map(pairs.map(([x, y]) => [`${x}\n${y}`, { was: value(x), now: value(y) }])).values()];
+// Every text the page got or gave away in this recording, also those that say the same as JSON.
+function textsOf(session) {
+  const all = new Set();
+  for (const { value, args = [] } of session.raws.values()) {
+    for (const given of [value, ...args]) {
+      const x = given?.value ?? given;
+      if (typeof x !== 'string' && !(x instanceof Uint8Array)) continue;
+      const text = spelled(x);
+      all.add(text);
+      if (/^\s*[[{]/.test(text)) {
+        try {
+          all.add(JSON.stringify(JSON.parse(text)));
+        } catch {} // It only looks like JSON.
+      }
+    }
+  }
+  return all;
 }
 
-export function codeVerbs(store, { str, int, hidden, resolve = (name) => ({ store, name }) }) {
-  let last = null;
-  const textOf = (name) => {
-    const at = resolve(name);
-    const { source } = sourceOf(at.store, at.name, { hidden: hidden() });
-    if (!source) throw new Error(`Give ${GIVEN}`);
-    return source();
-  };
-  const compared = (first, second) => {
-    const texts = [textOf(first), textOf(second)];
-    if (last && texts.every((t, n) => t === last.texts[n])) return last;
-    const [a, b] = texts.map(readCode);
-    const found = compareCode(a, b);
-    const variables = sameVariables(a, b, found);
-    last = { texts, a, b, found, variables, places: texts.map((t) => new Places(t)) };
-    return last;
+export function codeVerbs(store, { str, int, open, hidden, byModel }) {
+  const keptCode = (id) => {
+    const [row] = store.all('SELECT * FROM checked_code WHERE id=?', id);
+    if (!row) throw new Error(`No kept code ${id}. codes lists what there is`);
+    return { ...row, target: JSON.parse(row.target), rules: JSON.parse(row.rules), checks: JSON.parse(row.checks) };
   };
 
-  const lineOf = ({ a, b, places }, { from, to, state, how, alike }) => {
-    const [p, q] = [a.functions[from], b.functions[to]];
-    const at = (side, f) => {
-      const { line, column } = side.placeOf(f.node.start);
-      return `${line}:${column}`;
+  const savedIds = () => store.all('SELECT id FROM instances ORDER BY id DESC').map((r) => String(r.id));
+
+  // All payloads of this sort, those of the named recording first, then the newest
+  async function gather(target, named, recordings) {
+    const only = recordings?.map(String);
+    const wanted = [...new Set([...(named ? [named] : []), ...(only ?? savedIds())])];
+    const lists = [];
+    for (const name of wanted) {
+      const list =
+        isSaved(name) && name !== named
+          ? casesOfStore(store, Number(name), target, hidden())
+          : await casesOfSession(open(name), target);
+      lists.push(list);
+    }
+    return { all: lists.flat(), looked: wanted.length, holding: lists.filter((l) => l.length).length };
+  }
+
+  function targetFrom({ recording, event, part, field, like }) {
+    if (recording === undefined) throw new Error('Give recording and event of one request that holds the payload');
+    const opened = open(recording);
+    if (event === undefined) {
+      const { item, choose } = requestOf(opened, {});
+      return choose ? { choose } : { target: targetOf(item, { part, field, like }), item, opened };
+    }
+    const item = opened.itemOf(event);
+    if (item.kind !== 'send') throw new Error(`Event ${event} is not a request`);
+    return { target: targetOf(item, { part, field, like }), item, opened };
+  }
+
+  const about = ({ like, method, part, field }) => ({
+    method,
+    part,
+    data: fromPage('request', { address: like, ...(field !== undefined && { field }) }),
+  });
+
+  async function verdict({ code, rules, target, recording, opened, recordings, steps, step }) {
+    const { all, looked, holding } = await gather(target, recording && String(recording), recordings);
+    const there = all.filter((c) => c.input !== undefined);
+    if (!there.length) {
+      const fields = [...new Set(all.flatMap((c) => c.has ?? []))].slice(0, 60);
+      const why = all[0]?.missing ?? 'no recorded request fits';
+      return {
+        answer: {
+          result: 'undecided',
+          why: `There is no such payload: ${why}`,
+          looked_through: looked,
+          ...(fields.length && { fields_there: fromPage('value', { names: fields }) }),
+        },
+      };
+    }
+    const byText = new Map(there.toReversed().map((c) => [digestOf(JSON.stringify(c.input)), c]));
+    const different = [...byText].reverse().map(([digest, c], id) => ({ ...c, digest, id }));
+    const cases = different.slice(0, MOST);
+    step(0, 1, `Running the code on ${plural(cases.length, 'payload')}`);
+    const jobs = cases.map(({ id, input }) => ({ id, input: JSON.stringify(input) }));
+    const { broken, line, has, results } = await lockedRun(code, jobs, { steps });
+    if (broken) throw new Error(`The code does not load: ${broken}${line ? ` (line ${line})` : ''}`);
+    if (!has.includes('decode')) throw new Error(`The code has no function decode. ${HOW}`);
+    const found = cases.map((c) => ({ ...c, answers: results.get(c.id) ?? {} }));
+    for (const f of found) f.wrong = judged(f.input, f.answers, rules);
+    const good = found.filter((f) => !f.wrong);
+    const values = new Map(good.map((f) => [f, JSON.parse(f.answers.first.value)]));
+    const texts = opened && textsOf(opened.session);
+    const near = opened ? good.filter((f) => f.recording === String(recording)) : [];
+    const seen = near.map((f) => seenBefore(values.get(f), (text) => texts.has(text)));
+    const answer = {
+      ...answerOf(found, { has, rules, seen }),
+      looked_through: looked,
+      recordings: holding,
+      ...(there.length > different.length && { copies: there.length - different.length }),
+      ...(different.length > MOST && { left_out: `${different.length - MOST} older payloads` }),
+      ...(all.length > there.length && { without_payload: all.length - there.length }),
     };
-    const kind = STATE[state] ?? (p ? 'removed' : 'added');
-    const constants = state === 'moved' ? otherConstants(p, q) : [];
-    return {
-      state: kind,
-      ...(p && { first_at: at(places[0], p) }),
-      ...(q && { second_at: at(places[1], q) }),
-      ...(how && { paired_because: how }),
-      ...(state === 'changed' && { alike: Number(alike.toFixed(2)) }),
-      data: fromPage('script', {
-        name: p?.name ?? q?.name,
-        ...(constants.length && { values: constants.slice(0, 10).map((c) => `${c.was} -> ${c.now}`) }),
-      }),
-      ...(constants.length > 10 && { cut: `${constants.length - 10} more constants differ` }),
+    const [worst] = failuresOf(found);
+    if (worst) Object.assign(answer.smallest, await shorterOf(code, worst, steps));
+    const ran = found.map((f) => ({ ...refOf(f), digest: f.digest, isRight: !f.wrong }));
+    return { answer, ran, found, values: [...values.values()] };
+  }
+
+  // The shortest text that ends in the same way. Only decode() sees it, because encode() works on nothing that was not
+  // recorded. It comes twice, for code that gives something else the second time.
+  async function shorterOf(code, { input, wrong }, steps) {
+    if (!SHRUNK.has(wrong.check) || typeof input !== 'string' || input.length < 2) return undefined;
+    const wayOf = ({ check, why, said = '', line }) => [check, why, said.replace(VARIES, ''), line].join('\n');
+    const still = async (text) => {
+      const cases = [0, 1].map((id) => ({ id, input: JSON.stringify(text) }));
+      const { results } = await lockedRun(code, cases, { steps, only: ['decode'] });
+      const wrongs = cases.map(({ id }) => judged(text, results?.get(id) ?? {}));
+      return wrongs.some((w) => w?.check && wayOf(w) === wayOf(wrong));
     };
+    if (!(await still(input))) return undefined; // It only happens together with other payloads.
+    const { text, tried, isSmallest } = await shrinkText(input, still);
+    if (text === input) return undefined;
+    const note = isSmallest ? 'Nothing more can be left out' : `Stopped after ${tried} tries`;
+    return { shortest: { data: fromPage('value', { text }), size: text.length, of: input.length, note } };
+  }
+
+  // Kept code after an update: what is new since the last check, and what is different where it fails.
+  function sinceLast({ checks }, found) {
+    const known = new Set(checks.flatMap((c) => c.ran.map((r) => r.digest)));
+    const added = found.filter((f) => !known.has(f.digest));
+    const good = found.filter((f) => !f.wrong);
+    const bad = found.filter((f) => f.wrong?.check);
+    const news = { since_last_check: { passed: added.filter((f) => !f.wrong).length, total: added.length } };
+    if (!good.length || !bad.length) return news;
+    return { ...news, forms: { right: form(good), wrong: form(bad) }, ...behind(good, bad) };
+  }
+  const form = (list) => {
+    const { begins, ...f } = formOf(list.map((x) => x.input));
+    return { ...f, data: fromPage('value', { begins }) };
   };
+  // The two recordings closest to each other: the first that failed, and the last before it that did not.
+  function behind(good, bad) {
+    const saved = (list) => list.filter((f) => f.request).sort((a, b) => a.recording - b.recording);
+    const [broke] = saved(bad);
+    const last = broke && (saved(good).findLast((f) => +f.recording < +broke.recording) ?? saved(good).at(-1));
+    if (!last) return {};
+    const side = (s) => s && { script: s.id, data: fromPage('script', { url: s.url }) };
+    const scripts = scriptChanges(store, last, broke);
+    return {
+      broke_in: refOf(broke),
+      was_right_in: refOf(last),
+      scripts: scripts.map(({ was, now, change }) => ({ change, was: side(was), now: side(now) })),
+      next: `compare(a: "${last.recording}", b: "${broke.recording}") tells which readings changed`,
+    };
+  }
+
+  const checkOf = (ran, result) => ({ created: new Date().toISOString(), result, ran });
 
   return {
-    compare_code: {
-      about:
-        'Compare two versions of a script that a site shipped, also when a minifier gave every variable another name: which functions do the same, have other constants, changed, are gone or new. With show: code the second version is given with the names of the first wherever they are known, which changes nothing about what it does. A script that obfuscation wrote anew each time has to go through deobfuscate first.',
-      args: ['first', 'second'],
-      need: ['first', 'second'],
+    check_code: {
+      about: `Check a decoder, parser or extractor you wrote, on every recorded payload of the same sort: the same body, answer, address or field of a request, in all saved recordings. ${HOW}. It runs apart, without network and files. Gives how many are right and the smallest that is not. With keep, code that passed is kept for others and for later versions of the site: kept checks it again.`,
+      args: ['recording', 'event'],
       props: {
-        first: str(`The older version, or the one with good names: ${GIVEN}`),
-        second: str('The newer version, the same way'),
-        show: {
+        recording: str('A recording that holds such a payload: live, the number of a saved session, or a file'),
+        event: int('The request, by its event number. Without it: the only one that sent something'),
+        part: {
           type: 'string',
-          enum: ['changes', 'all', 'code'],
-          description: 'changes (default): functions that are not the same. all: also those that are. code: the text',
+          enum: PARTS,
+          description: 'Where the payload is. Default: body, or address without one',
         },
-        after: int('Leave out this many functions or lines', 0),
-        limit: int('Maximum functions, default 50, or lines, default 400', 1, 100000),
+        field: str('Only this field of it, for example d or data.0.token. Default: all of it'),
+        like: str(
+          'Addresses that count as the same, with * for what differs: shop.example/api/*. Default: this address',
+        ),
+        code: str('The code'),
+        kept: int('Check this kept code again instead, by its number from codes'),
+        recordings: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Only these recordings. Default: all saved ones',
+        },
+        steps: int('Rounds of loops and calls of functions it may take for one payload, default 5000000', 1, 1e9),
+        keep: str('Keep it under this name if it passes'),
+        by: str('Who you are, the same words each time. Needed with keep'),
       },
-      run({ first, second, show = 'changes', after = 0, limit = show === 'code' ? 400 : 50 }) {
-        const all = compared(first, second);
-        const { a, b, found, variables } = all;
-        if (show === 'code') {
-          const { text, renamed, why } = carryNames(a, b, variables);
-          const lines = text.split('\n');
+      async run({ code, kept, keep, by, recording, recordings, steps, ...where }, step = () => {}) {
+        if ((code === undefined) === (kept === undefined)) throw new Error('Give either code or kept');
+        if (code?.length > LONGEST) throw new Error(`The code is longer than ${LONGEST} characters`);
+        if (keep !== undefined && !isName(keep))
+          throw new Error(`"${keep}" is no name: use up to 60 letters, digits, spaces and . _ $ -`);
+        if (keep !== undefined && byModel && !by) throw new Error('Missing by: who you are, the same words each time');
+        if (kept !== undefined) {
+          const row = keptCode(kept);
+          const { target, rules } = row;
+          const text = store.get(row.code).toString();
+          const opened = recording === undefined ? undefined : open(recording);
+          const { answer, ran, found } = await verdict({
+            code: text,
+            rules,
+            target,
+            recording,
+            opened,
+            recordings,
+            steps,
+            step,
+          });
+          if (ran)
+            store.update('checked_code', row.id, {
+              checks: JSON.stringify([...row.checks, checkOf(ran, answer.result)]),
+            });
           return {
-            renamed: renamed.length,
-            variables: b.scopes.variables.length,
-            ...(why && { why }),
-            total: lines.length,
-            code: fromPage('script', { text: lines.slice(after, after + limit).join('\n') }),
-            ...(lines.length > after + limit && { more: `after: ${after + limit}` }),
+            kept: { id: row.id, name: row.name },
+            about: about(target),
+            ...answer,
+            ...(found && sinceLast(row, found)),
           };
         }
-        const count = (state) => found.pairs.filter((p) => p.state === state).length;
-        const rows = [
-          ...found.pairs.filter((p) => show === 'all' || p.state !== 'same'),
-          ...found.removed.map((from) => ({ from })),
-          ...found.added.map((to) => ({ to })),
-        ];
-        return {
-          functions: [a.functions.length, b.functions.length],
-          same: count('same'),
-          constants: count('moved'),
-          changed: count('changed'),
-          removed: found.removed.length,
-          added: found.added.length,
-          variables_known: variables.size,
-          variables: b.scopes.variables.length,
-          means: Object.entries(MEANS).map(([k, v]) => `${k}: ${v}`),
-          total: rows.length,
-          items: rows.slice(after, after + limit).map((row) => lineOf(all, row)),
-          ...(rows.length > after + limit && { more: `after: ${after + limit}` }),
+        const { target, item, opened, choose } = targetFrom({ recording, ...where });
+        if (choose) return choose;
+        const found = await verdict({ code, target, recording, opened, recordings, steps, step });
+        const { answer, ran, values } = found;
+        const told = { request: itemLine(opened, item), about: about(target), ...answer };
+        if (keep === undefined) return told;
+        if (answer.result !== 'pass') return { ...told, note: 'Not kept, because only code that passed is' };
+        const id = store.insert('checked_code', {
+          name: keep,
+          by: (by ?? 'a person').slice(0, 60),
+          created: new Date().toISOString(),
+          code: store.put(Buffer.from(code)),
+          target: JSON.stringify(target),
+          rules: JSON.stringify(rulesOf(values)),
+          checks: JSON.stringify([checkOf(ran, answer.result)]),
+        });
+        return { ...told, saved: id };
+      },
+    },
+    codes: {
+      about:
+        'Code that was checked on recorded payloads and kept: for which request, by whom, and what it passed. With id: the code itself.',
+      args: ['id'],
+      props: { id: int('One of them, with its code') },
+      run({ id }) {
+        const isHidden = ({ target }) => covers(hidden(), target.like.split('/')[0]);
+        const rows = store.all('SELECT id FROM checked_code ORDER BY id DESC').map((r) => keptCode(r.id));
+        const waiting = ({ target, checks }) => {
+          const known = new Set(checks.flatMap((c) => c.ran.map((r) => r.digest)));
+          const now = savedIds().flatMap((name) => casesOfStore(store, Number(name), target, hidden()));
+          const digests = now.filter((c) => c.input !== undefined).map((c) => digestOf(JSON.stringify(c.input)));
+          return new Set(digests).difference(known).size;
         };
+        const told = (row) => ({
+          id: row.id,
+          name: row.name,
+          by: row.by,
+          created: row.created,
+          about: about(row.target),
+          not_checked_yet: waiting(row),
+          checks: row.checks.map((c) => ({
+            created: c.created,
+            result: c.result,
+            passed: c.ran.filter((r) => r.isRight).length,
+            total: c.ran.length,
+            recordings: [...new Set(c.ran.map((r) => r.recording))].slice(0, 20),
+          })),
+        });
+        const seen = rows.filter((r) => !isHidden(r));
+        if (id === undefined) return { total: seen.length, items: seen.map(told) };
+        const row = seen.find((r) => r.id === id);
+        if (!row) throw new Error(`No kept code ${id}. codes lists what there is`);
+        return { ...told(row), code: fromPage('value', { text: store.get(row.code).toString() }) };
       },
     },
   };

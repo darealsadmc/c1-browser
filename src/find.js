@@ -6,7 +6,7 @@ import { SECRET_HEADER } from './secret-sources.js';
 import { fromPage } from './untrusted.js';
 import { DIGESTS } from './digests.js';
 import { fieldsOf, uploadOf } from './sent.js';
-import { OPENED, textOf } from './unwrap.js';
+import { OPENED, textOf, unpackedLater } from './unwrap.js';
 import { Wanted } from './wanted.js';
 
 const SHOWN = 10;
@@ -88,23 +88,32 @@ export function unsearched(opened) {
 }
 
 const isReadable = /^(?:text|image|font|audio|video)\/|json|javascript|xml|wasm|html|css/i;
-// What was sent or received and could not be read, so that nobody takes "not found" for "not there".
-export async function unopened(opened, { page } = {}) {
-  const { items, bodies } = opened.session;
+const isClosed = async (bytes) => bytes?.length && textOf(await unpackedLater(bytes)) === undefined;
+// The parts of one request that could not be read: { where, field, size, holds }.
+async function closedIn(session, item) {
+  const kept = session.bodies.get(item.id);
   const out = [];
-  for (const item of items) {
+  const add = (where, bytes) => out.push({ where, size: bytes.length, holds: 'bytes' });
+  const upload = await uploadOf(session, item);
+  if (await isClosed(upload)) add('sent', upload);
+  for (const { at, text, sealed, numbers } of await fieldsOf(session, item)) {
+    const holds = sealed ? 'letters in an unknown packing' : 'numbers that can be bytes';
+    if (sealed || numbers) out.push({ where: 'sent', field: at, size: text.length, holds });
+  }
+  for (const { sent, bytes } of kept?.messages ?? []) {
+    if (await isClosed(bytes)) add(sent ? 'message sent' : 'message received', bytes);
+  }
+  const type = item.headers?.find(([name]) => /^content-type$/i.test(name))?.[1] ?? '';
+  if (!isReadable.test(type) && (await isClosed(kept?.body))) add('answer', kept.body);
+  return out;
+}
+// All of them, so that nobody takes "not found" for "not there".
+export async function unopened(opened, { page } = {}) {
+  const out = [];
+  for (const item of opened.session.items) {
     if (item.kind !== 'send' || item.own || (page !== undefined && item.page !== page)) continue;
     const event = opened.eventOf(item);
-    const upload = await uploadOf(opened.session, item);
-    const kept = bodies.get(item.id);
-    if (upload && textOf(upload) === undefined) out.push({ event, where: 'sent', size: upload.length, holds: 'bytes' });
-    for (const { at, text, sealed } of await fieldsOf(opened.session, item)) {
-      if (sealed)
-        out.push({ event, where: 'sent', field: at, size: text.length, holds: 'letters in an unknown packing' });
-    }
-    const type = item.headers?.find(([name]) => /^content-type$/i.test(name))?.[1] ?? '';
-    if (kept?.body?.length && !isReadable.test(type) && textOf(kept.body) === undefined)
-      out.push({ event, where: 'answer', size: kept.body.length, holds: 'bytes' });
+    for (const part of await closedIn(opened.session, item)) out.push({ event, ...part });
   }
   return out;
 }

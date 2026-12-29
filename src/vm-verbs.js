@@ -1,12 +1,11 @@
 // What a VM in a trace does: its opcodes, its program, and how far the explanation can be trusted. Part of the harness
 // in verbs.js.
-import { printer } from './decompile.js';
-import { marked } from './known-names.js';
 import { isVm } from './is-vm.js';
-import { byOpcode, opcodeTable } from './operands.js';
+import { marked } from './known-names.js';
+import { byOpcode } from './operands.js';
 import { purposeOf } from './purpose.js';
 import { fromPage } from './untrusted.js';
-import { examplesOf, joined, makingText, makingsOf, placeNames, valueText, wayText } from './vm-listing.js';
+import { listingRows, opcodeRows, valueText } from './vm-listing.js';
 import { vmOpener } from './vm-recording.js';
 import { ROLES } from './vm-roles.js';
 
@@ -33,18 +32,9 @@ function pageOf(lines, { after = 0, limit = 200 }) {
 // The program of one run: [{ id, line }], a line being address, opcode, operands, what it does, how often it ran and
 // what somebody called the handler. `names` is from src/name-book.js.
 export function listingOf(vm, run, other, names = new Map()) {
-  const { listing } = vm.code(run, other);
-  const letters = new Map(opcodeTable(vm.explained).map((o) => [o.opcode, o.letters]));
-  return listing.map((r) => {
-    const operands = [...r.operands]
-      .filter(([key]) => letters.get(r.opcode).has(key))
-      .map(([key, v]) => `${letters.get(r.opcode).get(key)}=${valueText(v)}`);
-    const ways = r.ways.map((w) =>
-      joined([w.when && `when ${w.when}:`, ...w.calls.map((c) => `${c};`), w.does, w.go, !w.ran && '(never ran)'], ' '),
-    );
-    const does = r.explained ? ways.join(' | ') : `not explained -> ${r.goes.join(' or ') || 'the end'}`;
-    const line = `${r.id.padStart(6)}  ${String(r.opcode).padStart(5)}  ${operands.join(' ').padEnd(16)}  ${does}  ${r.count}x${called(names, r.opcode)}`;
-    return { id: r.id, pc: r.pc, line };
+  return listingRows(vm, run, other).map(({ id, pc, opcode, operands, does, count }) => {
+    const row = `${id.padStart(6)}  ${opcode.padStart(5)}  ${operands.padEnd(16)}  ${does}  ${count}x`;
+    return { id, pc, line: `${row}${called(names, opcode)}` };
   });
 }
 
@@ -225,6 +215,7 @@ const verbs = {
           data: fromPage('value', { data: text }),
           made_of: from.filter((f) => f.how === 'value').map((f) => f.name),
           chosen_by: from.filter((f) => f.how === 'choice').map((f) => f.name),
+          maybe_made_of: from.filter((f) => f.how === 'maybe').map((f) => f.name),
           read_at: [...new Set(from.flatMap((f) => f.steps))].sort((a, b) => a - b).slice(0, limit),
         })),
       })),
@@ -281,27 +272,19 @@ const verbs = {
     };
   },
   opcodes(vm, { run, other, opcode, tested, after, limit = 100, named }) {
-    const made = vm.code(run, other);
-    const text = printer(made.names);
-    const makings = makingsOf(vm);
-    const nameOf = placeNames(made, vm.lifted.runs[run - 1].memory);
-    const all = opcodeTable(vm.explained).filter((o) => opcode === undefined || Number.parseFloat(o.opcode) === opcode);
+    const all = opcodeRows(vm, run, other, opcode);
     if (!all.length) throw new Error('No such opcode ran');
     const { shown, more } = pageOf(all, { after, limit });
     return {
       total: all.length,
-      opcodes: shown.map((o) => ({
-        opcode: o.opcode,
-        ran: o.count,
-        explained: o.explained,
-        verdict: tested?.get(o.opcode)?.verdict,
-        operands: o.letters.size,
-        ...(named.names.has(String(o.opcode)) && { named: toldName(named.names.get(String(o.opcode))) }),
-        data: fromPage('script', {
-          ways: o.ways.map((w) => wayText(w, text)),
-          ...(!o.explained && { seen: examplesOf(vm, o.opcode, nameOf) }),
-          ...(makings.has(o.opcode) && { handler_made: makings.get(o.opcode).map(makingText) }),
-        }),
+      opcodes: shown.map(({ opcode: name, count, explained, operands, ways, seen, made }) => ({
+        opcode: name,
+        ran: count,
+        explained,
+        verdict: tested?.get(name)?.verdict,
+        operands,
+        ...(named.names.has(String(name)) && { named: toldName(named.names.get(String(name))) }),
+        data: fromPage('script', { ways, ...(seen && { seen }), ...(made && { handler_made: made }) }),
       })),
       ...(named.unsure.length && {
         not_carried: named.unsure.map(({ entry, why }) => ({

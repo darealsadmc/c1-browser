@@ -4,12 +4,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { codeVerbs } from '../src/code-verbs.js';
 import { carryNames, compareCode, readCode, sameVariables } from '../src/code-compare.js';
 import { Rewrite } from '../src/rewrite.js';
 import { SameFunctions } from '../src/same-function.js';
 import { parse, scopesOf } from '../src/scopes.js';
 import { render } from '../src/untrusted.js';
+import { versionVerbs } from '../src/version-verbs.js';
 
 const read = (name) => fs.readFileSync(new URL(`../src/${name}`, import.meta.url), 'utf8');
 // A program with everything in one file, so that it can run.
@@ -161,7 +161,7 @@ test('the verb says what changed, with places, and gives the code with the old n
     return path.join(folder, `${n}.js`);
   });
   const plain = () => ({});
-  const { compare_code: verb } = codeVerbs(null, { str: plain, int: plain, hidden: () => [] });
+  const { compare_code: verb } = versionVerbs(null, { str: plain, int: plain, hidden: () => [] });
   const ask = (more) => render(verb.run({ first: files[0], second: files[1], ...more }), true);
   const said = ask({});
   assert.deepEqual([said.constants, said.changed, said.removed, said.added, said.total], [1, 2, 0, 1, 4]);

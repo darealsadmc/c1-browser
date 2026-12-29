@@ -60,10 +60,19 @@ in capitals, backwards, in gzip or deflate, and several of these inside each oth
 least 8 characters in a row are left, 24 for sentences and code. Names of cookies and keys stay readable: they explain a page and open
 nothing. `hidden_values` in an answer says how many places were hidden.
 
-**Nothing a page can write, send, store or name may ever make C1 hide less.** Whether a value is hidden depends on that value alone, never on
-what else is in a recording. So there is no list of texts that may be shown, not even for addresses: a page chooses which hosts it asks and
+**Nothing a page can write, send, store or name may ever make C1 hide less.** Whether a value is hidden depends on that value and on which
+recording it is from, never on what else a page did. So there is no list of texts that may be shown, not even for addresses: a page chooses which hosts it asks and
 where it sends the main frame. When a host name holds a secret, only that part is hidden, and the rest still says where it went. The one
 exception is what the browser calls itself (`navigator.userAgent` and the like), because no page can change what the recorder wrote there.
+Three rules keep answers readable, and no page can use them either:
+
+- What C1 says itself is never changed: its sentences, the names of its fields, and up to four whole words that stand in its own source, in
+  JavaScript or in the browser's interfaces (`src/own-words.js`). A stored `a1function9x-22` does not hide the word `function`.
+- A value is looked for in answers about its own recording from 8 characters on. In answers about another recording or a file it takes 16
+  characters, so a short value can be read there. Passwords, card numbers and what the open browser keeps count everywhere. So does everything
+  when an answer covers several recordings, or was asked for by the number of an event.
+- Names in what a page wrote are hidden like any other text.
+
 There is no limit on how many values are known. `test/secrets-hostile.test.js` tries to break this rule; whoever adds an exception adds an
 attack there first.
 
@@ -71,8 +80,11 @@ What it does **not** do:
 
 - A value of fewer than 8 characters, up to four plain words, a number, a date or an address without a telling part is hidden only where it is
   read, not everywhere. Hiding "dark" or "en-US" in every answer would make them useless.
-- A page that wants to can take a secret apart, into pieces of fewer than 8 characters or by a calculation of its own: XOR, encryption, a hash,
-  another alphabet, brotli or zstd. No filter recognises that. An agent that reads a hostile page must not have the person's profile.
+- Values that a page keeps in IndexedDB or in the Cache API are not collected. When it sends them, they can be read in the body.
+- A page that wants to can take a secret apart, and that is cheap: `value.match(/.{1,7}/g)` sent as a list, with dashes or with invisible
+  characters between the pieces shows the whole value in one answer. So does a calculation of its own: XOR, encryption, a hash, another
+  alphabet, brotli or zstd. Redaction is a help against secrets that turn up by chance and not a wall. An agent that reads a hostile page
+  must not have the person's profile.
 - A page can make C1 hide **more**: it stores a word it wants to be missing in the answers. `hidden_values` tells, and the person can look
   with redaction off.
 - For an open page an answer waits 300 ms (`src/settled.js`), so that the recorder, which writes 20 times a second, has written down what the
@@ -84,6 +96,90 @@ What it does **not** do:
 
 `test/secrets-everywhere.test.js` and `test/secrets-browser.test.js` call every verb there is on visits full of planted secrets. A new verb
 without arguments in `test/every-verb.js` fails them.
+
+## Code that an agent proposes
+
+An agent can write a decoder, parser or extractor and has to show that it is right. `check_code` runs it on every payload of the same sort in
+all saved recordings: the body, the answer or the address of a request, or one field of it. It answers how many of how many are right, and
+shows the smallest one that is not.
+
+- The code defines `decode(payload)`, and if possible `encode(value)` and `check(value)`. It is judged by these checks, in this order:
+  `runs`, `same_each_time` (called again, alone and in another order), `opens_it` (the payload does not come back as it was),
+  `there_and_back` (`encode` gives exactly the recorded bytes), `own_check`, and `same_fields` for code that is checked again.
+- "pass" needs something that shows the result to be right: the way back, a decoded text that the page itself had before, or `check`.
+  `rests_on` says which. Without any of them the answer is "undecided". `check` is a rule of the agent itself and counts the least.
+- When `decode` ends with an error or gives something else each time, the smallest payload that shows it is made shorter for as long as the
+  same thing happens (`shortest`, at most 50 tries). `encode` never sees such a text.
+- With `keep` it is kept for all agents, only if it passed. `codes` lists it, and `kept` runs it again on whatever was recorded since.
+- `codes` says how many payloads were recorded since the last check. Where kept code fails on a newer recording, the answer has the first
+  recording it broke in and the last one before it, the form of the payloads that are right and wrong (letters, length, how they begin), and
+  which of the scripts that sent the request changed: `text` when only names, numbers or texts are different, `code` when more is.
+- It runs in a process of its own, which Node allows no file, no network and no other process, and in a context without anything of Node
+  (`src/locked-run.js`). The limit counts rounds of loops and calls of functions, so it is the same on every computer. There is no clock
+  and no `Math.random`. Node 25 or newer is needed, because older versions cannot take away the network.
+- No request is ever made, and `encode` only gets what `decode` gave for a recorded payload.
+
+Not covered: payloads in headers, cookies and WebSocket messages, code that has to wait for a promise, and recordings that are only files,
+unless `recordings` names them. The lock of Node is no promise against code that attacks Node itself.
+
+## Code that is known from other recordings
+
+`seen_before` compares the code of one recording with that of all saved recordings. Without `script` it calls each script `same`, `version`,
+`parts` or `new` and says where it was last. With `script` it lists the functions both have, what is new since the closest version, scripts
+that read the same from the browser, VMs with the same handlers, and the names others gave. It is worth asking before any work on a script.
+
+A function is known by two digests of its plain form (`src/plain-code.js`), which is the same whatever its variables are called and whichever
+way a minifier wrote it: `exact` has its constants and names of properties, `form` has neither. When no digest fits, the function with the
+most statements in common is named, with the share and the structure of the statements that only one of them has. A share of 100 with another
+digest means that the same statements work on other variables. VMs are compared by what their handlers do (`src/same-handlers.js`); a VM is
+in the index once `vm` was asked about it. Scripts written anew are found by what they read from the browser: at least 5 different readings,
+and 60 % of all in common.
+
+The index is part of the store and holds digests, sizes, places and names of browser interfaces, no text of a page. It is made while you ask,
+for at most 10 seconds a time, and a `note` says how many scripts are still missing.
+
+Not covered: code whose control flow was flattened or whose names of properties come out of a decoder (`deobfuscate` first), WASM modules, and
+which reading went into which request: only what a script reads and what it sends are compared.
+
+## A text in all recordings
+
+`search` (also `c1 search <text>`) says which kept recordings hold a text and where: saved sessions and the files `browse` made. It looks at
+the same texts as `find`, because it collects them by asking `find`'s own code: also inside base64, JSON or gzip, and as a digest. The first
+question after a new recording reads it, for up to 10 seconds in one question; `not_searched` says how many are left, and which kinds were
+left out: the recording that is being written, those that cannot be read, and those with a site the person has hidden.
+
+For a saved session the answer shows what stands around the text. For a file it gives only the place, because the secrets of a file are not
+known before it is opened; `find` with the name of the recording shows the rest. The number of an event is the one all other tools take.
+The index is the file `text-index.db` in the store. It holds texts of the recordings, so it is as private as they are, and it can be deleted.
+
+## One file for another computer
+
+`bundle` (also `c1 bundle <recording>`) puts a recording into one `.c1bundle` file in the folder `bundles` of the store: pages, scripts,
+requests with their headers, cookies, and the answers the browser gave. `import` reads it there and here. `kept` says for each page how many
+random values (`chance`), times (`clock`) and answers in all a replay gives back. `missing` lists what it cannot: a session without such
+answers, requests nobody answered, parts that were lost. Both are looked up again on import.
+
+The file holds the secrets of the visit. For somebody who may not see them there is `share`, whose files cannot be replayed. A bundle can come
+from anybody, so every part has to fit its digest; that finds damage and later changes, not a file that was made to deceive. An agent can
+neither bundle nor import a recording with sites that the person has hidden.
+
+## Agents that have read a page
+
+A page can hold text that is meant for the agent. Marks say whose words they are, but they cannot force a model. So the tools change what an
+agent may do once an answer has given it text of a page (`src/caution.js`): `go`, `watch`, `capture` and `blame` open a new site only after
+the person said yes. This holds on every level of rights, because an address alone can carry away what the agent knows.
+
+- No question is needed for a site that the agent opened before it had read anything, that the person opened (only for `go`) or has in
+  "Allowed sites", or for exactly the address of a page in the open browser or in the recording the agent is working with. The same page with
+  other parameters is a new address and asks.
+- The question comes from the client, in its own dialog (`elicitation/create` of MCP). A model cannot answer it. It shows the site and the
+  beginning of the address. A yes counts for this site until the server ends, a no as well, and closing the dialog is neither.
+- A client without such a dialog, and Claude Code without a person (`claude -p`), gets a refusal that says what the person can do.
+  `c1 mcp --any-site` turns the question off, for work that runs alone.
+- What an agent writes into the notebook is a suggestion until a test in a replay supports it or a person confirms it.
+
+What this does not hold back: what an agent types into a page or runs in it, on a site it may use, and links it follows there. A page that
+has already talked an agent into something can get it to write down there what it knows from elsewhere.
 
 ## Agents without contents
 
@@ -132,6 +228,14 @@ handler in each version does this, and if it uses the same parts of the VM as th
 `not_carried` with the reason. A function is known again when the same text of at least 40 letters stands exactly once in
 the other script, or exactly one function there does the same with other names for its variables (`src/same-function.js`).
 Functions whose variables have new names are not recognised yet.
+
+## Marks on rows
+
+`mark` puts a colour and a text of up to 1,000 letters on a request, a call or a script, and the person can do the same in C1. The marks stand
+as `marks` beside that event or script in every answer about the recording, the person's first. `marks` lists them. A new mark replaces the
+earlier one of an agent on that thing, but never the person's; one without colour and text takes it away. They travel in the same files as
+names. A mark stays when the recording is saved: an event is known by its record and its time, a script by its text. A request has no record.
+There kind, address and time decide, so a mark can move to an equal request in the same two milliseconds.
 
 ## Records
 

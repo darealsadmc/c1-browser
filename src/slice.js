@@ -16,7 +16,7 @@ const kindOf = (items, kind) => items.filter((i) => i.kind === kind);
 const group = (list, keyOf) => [...Map.groupBy(list, keyOf)];
 
 const CALLS =
-  'calls_are says how good this number of the engine is. at least: the page process ended or lost records before it was written, the recording is older than last numbers, or the stretch cuts a second in which it changed';
+  'calls_are says how good this number of the engine is. at least: the page process lost records or ended before it could write the last second of calls, the recording is older than last numbers, or the stretch cuts a second in which it changed';
 const SEEN = 'at least; calls whose caller is known, which are the first 2,000 of an API on a thread';
 const DIGEST = 'SHA-256 of each request body, as far as it was recorded';
 
@@ -27,24 +27,31 @@ export const VIEWS = {
     units: {
       calls: CALLS,
       calls_with_caller: SEEN,
-      values: 'different values given back',
-      call_sites: 'different lines that called it',
+      values: 'different values given back; absent when the calls were only counted',
+      call_sites: 'different lines that called it; absent when the calls were only counted',
     },
     page: [],
-    rows({ items, totals, open, least, end }) {
+    rows({ items, totals, open, least, untold, end }) {
       const counted = new Map(group(totals, (t) => t.name).map(([name, list]) => [name, sum(list, (t) => t.n)]));
-      const unsure = new Set(open.concat(totals.filter((t) => least?.has(t.pid))).map((t) => t.name));
-      return group(kindOf(items, 'take'), reading).map(([api, list]) => {
+      const isLeast = ({ pid, name }) =>
+        least?.has(pid) && (least.get(pid) !== 'ended' || !untold?.has(pid) || untold.get(pid).has(name));
+      const unsure = new Set(open.concat(totals.filter(isLeast)).map((t) => t.name));
+      const seenBy = Map.groupBy(kindOf(items, 'take'), reading);
+      const groups = new Map(open.concat(totals).map((t) => [t.name, t.group]));
+      return [...new Set([...seenBy.keys(), ...groups.keys()])].map((api) => {
+        const list = seenBy.get(api) ?? [];
         const seen = allCallsIn(list, end);
         const exact = counted.has(api) && !unsure.has(api) && seen <= counted.get(api);
         return {
           api,
-          category: list[0].group,
+          category: list[0]?.group ?? groups.get(api),
           calls: Math.max(seen, counted.get(api) ?? 0),
           calls_are: exact ? 'exact' : 'at least',
           calls_with_caller: seen,
-          values: new Set(list.map((i) => i.value)).size,
-          call_sites: new Set(list.map((i) => whereOf(i.who))).size,
+          ...(list.length && {
+            values: new Set(list.map((i) => i.value)).size,
+            call_sites: new Set(list.map((i) => whereOf(i.who))).size,
+          }),
         };
       });
     },
@@ -165,7 +172,11 @@ export const VIEWS = {
         domain: list[0].domain ?? '',
         writes: callsIn(list),
         size: list.at(-1).size ?? 0,
-        by: sorted(list.map((i) => (i.by === 'server' ? 'a server' : i.by === 'unknown' ? 'not known' : i.who ? frameOf(i.who) : 'a script'))),
+        by: sorted(
+          list.map((i) =>
+            i.by === 'server' ? 'a server' : i.by === 'unknown' ? 'not known' : i.who ? frameOf(i.who) : 'a script',
+          ),
+        ),
       })),
   },
   // In order of time and not by name; two lists of events are not compared.
@@ -198,9 +209,8 @@ export const COMPARED = Object.keys(VIEWS).filter((v) => VIEWS[v].key);
 const keyOf = (view, row) => JSON.stringify(VIEWS[view].key.map((k) => row[k]));
 const drop = (row) => Object.fromEntries(Object.entries(row).filter(([, v]) => v !== undefined));
 
-// source: { items, totals, least: pid -> why, site, uploads: event -> digest, zero: the date of 0 ms }. `from` is
-// inside the
-// stretch and `to` is not.
+// source: { items, totals, least: pid -> why, untold: pid -> names, site, uploads: event -> digest, zero: the date of
+// 0 ms }. `from` is inside the stretch and `to` is not.
 export function slice(source, view, { from = 0, to = Infinity } = {}) {
   if (!Object.hasOwn(VIEWS, view))
     throw new Error(`There is no view "${view}". Views: ${Object.keys(VIEWS).join(', ')}`);
@@ -215,7 +225,9 @@ export function slice(source, view, { from = 0, to = Infinity } = {}) {
   const open = source.totals.filter(
     (t) => t.since !== undefined && t.since < zero + to && t.at >= zero + from && !totals.includes(t),
   );
-  const rows = VIEWS[view].rows({ ...source, items, totals, open, end: zero + to, cpu: isSampled(source.items) }).map(drop);
+  const rows = VIEWS[view]
+    .rows({ ...source, items, totals, open, end: zero + to, cpu: isSampled(source.items) })
+    .map(drop);
   if (VIEWS[view].key) rows.sort((a, b) => byText(keyOf(view, a), keyOf(view, b)));
   return { view, window: [from, Number.isFinite(to) ? to : null], zero: new Date(zero).toISOString(), rows };
 }
@@ -223,8 +235,12 @@ export function slice(source, view, { from = 0, to = Infinity } = {}) {
 // What is only in b, only in a, or in both with other numbers. Of the last, the fields that differ.
 export function difference(a, b) {
   const { view } = a;
-  if (view !== b.view || !VIEWS[view].key)
-    throw new Error(`Only two slices of one view can be compared: ${COMPARED.join(', ')}`);
+  if (view !== b.view) throw new Error(`Only two slices of one view can be compared, not ${view} and ${b.view}`);
+  if (!VIEWS[view].key)
+    throw new Error(
+      `${view} is a list in time, and nothing says which row of one slice is which of the other. ` +
+        `These views can be compared: ${COMPARED.join(', ')}`,
+    );
   const before = new Map(a.rows.map((r) => [keyOf(view, r), r]));
   const after = new Map(b.rows.map((r) => [keyOf(view, r), r]));
   const rows = [];

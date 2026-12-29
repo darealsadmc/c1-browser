@@ -23,7 +23,9 @@ import { findRecording, opener } from './opened.js';
 import { textOf } from './unwrap.js';
 import { jsonLines, VIEWS } from './slice.js';
 import { sliceOf } from './slice-verbs.js';
+import { isBundle } from './bundle.js';
 import { shareRecording, tellShared } from './share.js';
+import { keepTrace } from './vm-recording.js';
 
 const HELP = `c1 - web reverse-engineering harness
 
@@ -32,7 +34,8 @@ const HELP = `c1 - web reverse-engineering harness
   capture <url> --quiet    the same without a debugging interface, so a page has nothing to notice
   browse [url]             everyday browsing with its own profile; everything is recorded, the oldest goes first
   recordings               what everyday browsing has recorded
-  import <recording>       turn one of them into a saved session
+  import <recording>       turn one of them, or a bundle, into a saved session
+  bundle <recording>       one file that can be replayed on another computer, with cookies and all
   share <recording> <file> [--hide <text> ...] [--keep <script> ...]
                            a copy to give away: which code ran and what it called, without what anybody typed, got or stored
   live [url] [--no-open]   browse, and watch what every site runs, takes, sends and stores (saved)
@@ -74,6 +77,8 @@ const HELP = `c1 - web reverse-engineering harness
                            in the V8 test program
   compare_code <old> <new> [--show changes|all|code] [--out FILE] [--after N] [--limit N]
                            two versions of a script: which functions changed, and the new one with the old names
+  vm <session>:<script>|<script.js> --keep FILE
+                           the recording of that run with every step, for the VM view of the C1 page
   deobfuscate <session>:<script>|<script.js> [--out FILE] [--after N] [--limit N]
                            the script made readable: texts decoded, constants and conditions worked out, shuffled blocks
                            in order again. It runs once, offline, to learn which functions decode
@@ -111,6 +116,7 @@ const HELP = `c1 - web reverse-engineering harness
   repl                     interactive console: capture(url, 20), diff(a, b), replay(id)
   mcp                      serve the same verbs to a model over stdio
       --structure          only structure, counts and digests; every text, body and value is held back
+      --any-site           do not ask before it opens a new site after it has read text of a page
   connect                  give Claude Code and the Claude desktop app this server; disconnect takes it away again
 
   <recording> is "live" for the C1 browser that is open now, the number of a saved session, a name from "recordings", or a
@@ -146,7 +152,8 @@ try {
   const folder = path.join(store.dir, 'recordings'), parts = () => partsIn(folder);
   if (verb === 'browse') { const b = launchQuiet(rest[0] && new URL(rest[0]).href, { folder, profile: path.join(store.dir, 'profile'), args: o.arg }); console.log(`Recording to ${folder}\nClose the browser to stop.`); await b.closed; }
   if (verb === 'recordings') for (const [name, files] of parts()) console.log(`${name}  ${Math.ceil(files.reduce((n, f) => n + fs.statSync(f).size, 0) / 1048576)} MB in ${files.length} part${files.length > 1 ? 's' : ''}`);
-  if (verb === 'import') { const files = parts().get(rest[0]) ?? (fs.existsSync(rest[0]) ? [rest[0]] : null); if (!files) throw new Error('No such recording'); console.log(line(store.instance(importRecording(store, files, { label: o.label ?? 'browsing' })))); }
+  if (verb === 'bundle' || (verb === 'import' && isBundle(rest[0]))) await say(verb, { recording: rest[0], label: verb === 'import' ? o.label : undefined });
+  else if (verb === 'import') { const files = parts().get(rest[0]) ?? (fs.existsSync(rest[0]) ? [rest[0]] : null); if (!files) throw new Error('No such recording'); console.log(line(store.instance(importRecording(store, files, { label: o.label ?? 'browsing' })))); }
   if (verb === 'share') for (const text of tellShared(shareRecording(findRecording(store, rest[0]).files, rest[1], { hide: o.hide, keep: o.keep?.map(Number) }))) console.log(printable(text));
   if (verb === 'capture') await repeat(() => (o.quiet ? captureQuiet : capture)(store, new URL(rest[0]).href, { ...opts, label: o.label ?? new URL(rest[0]).host }));
   if (verb === 'replay') { const src = store.instance(Number(rest[0])); await repeat(() => capture(store, src.url, { ...opts, label: o.label ?? `replay-${src.id}`, replay: src })); }
@@ -161,7 +168,7 @@ try {
     process.exitCode = ok ? 0 : 1;
   } else if (verb === 'connect') console.log(connect({ data: o.data }));
   if (verb === 'disconnect') console.log(disconnect());
-  if (verb === 'mcp') await serveMcp(store, { structure: o.structure });
+  if (verb === 'mcp') await serveMcp(store, { structure: o.structure, anySite: o['any-site'] });
   const say = async (name, input) => { const result = await (o.plain ? call : harness(store, { typed: true }).call)(name, input); console.log(json(o.plain ? result : { about: RULE, result }, 2)); };
   const numbered = (n) => (n === undefined ? undefined : Number(n));
   // A number is a saved session or one of its events. Anything else names a recording, and then the event comes after it.
@@ -203,7 +210,11 @@ try {
       process.stdout.write(jsonLines(about));
     } else await say('extract', input);
   }
-  if (verb === 'vm') {
+  if (verb === 'vm' && o.keep) {
+    const to = o.keep.at(-1);
+    const size = await keepTrace(store, rest[0], to);
+    console.log(`${to}  ${size} bytes. Open it in the C1 page: Recordings, Choose files, then VM`);
+  } else if (verb === 'vm') {
     const [run, opcode, dispatcher, layer, thread, after, limit] = ['run', 'opcode', 'dispatcher', 'layer', 'thread', 'after', 'limit'].map((k) => numbered(o[k]));
     const step = numbered(o.step);
     await say('vm', { recording: rest[0], show: rest[1], against: o.against, fetch: o.fetch, step, slot: o.slot, as: o.as, run, opcode, dispatcher, layer, thread, after, limit });
@@ -270,7 +281,7 @@ try {
     const kind = textOf(bytes) === undefined ? 'latin1' : 'utf8';
     process.stdout.write(Buffer.from(clear(bytes.toString(kind), rest), kind));
   }
-  if (verb === 'search') for (const h of store.search(rest[0])) print(`#${h.instance} ${h.in} ${h.id}  ${clip(h.url)}`);
+  if (verb === 'search') await say('search', { text: rest[0], exact: o.exact, limit: numbered(o.limit) });
   if (verb === 'show') {
     const { id } = store.instance(Number(rest[0]));
     for (const r of store.all('SELECT * FROM requests WHERE instance=?', id)) print(`${r.id} ${r.target} ${r.method} ${r.status ?? r.error} ${clip(r.url)}\n    req=${r.req_body ?? '-'} resp=${r.resp_body ?? '-'}`);

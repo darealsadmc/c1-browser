@@ -56,6 +56,9 @@ test('graph, calls, check and compare', async () => {
   assert.deepEqual(calls.called_by.rows.map((c) => c.data.name), ['sha1_block']); // prettier-ignore
   const check = await wasm({ show: 'check' });
   assert.deepEqual([check.functions, check.same, check.wrong], [9, 9, 0]);
+  assert.ok(check.ways_reached > 0 && check.ways_reached <= check.ways);
+  const missing = (check.not_all_reached?.items ?? []).reduce((n, f) => n + f.ways - f.ways_reached, 0);
+  assert.equal(missing, check.ways - check.ways_reached);
   const same = await wasm({ show: 'compare', against: module });
   assert.deepEqual([same.same, same.changed, same.added.total, same.removed.total], [9, 0, 0, 0]);
 });

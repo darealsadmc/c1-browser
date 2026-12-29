@@ -21,7 +21,7 @@ const LISTED = new Set(Object.values(GROUPS).flat());
 const REPLACED = new Set(['instances']); // by recordings
 const WRITES = new Set([
   ...['blame', 'capture', 'watch', 'replay', 'taint', 'test', 'trace', 'what_if', 'go_to_call', 'step', 'end_replay'],
-  ...['note', 'revise', 'diff', 'import', 'confirm', 'name', 'check_name', 'try_script'],
+  ...['note', 'revise', 'diff', 'import', 'confirm', 'name', 'check_name', 'check_code', 'try_script', 'bundle', 'mark'],
 ]);
 const OUTSIDE = new Set(['blame', 'capture', 'watch']);
 

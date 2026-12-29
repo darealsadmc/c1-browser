@@ -20,6 +20,12 @@ const REDACTION = {
   off: 'off: values are shown as they are. Do not pass on what the question does not need.',
 };
 
+// Not the whole address: a page chooses the rest of it, and start is read before anything else.
+const siteOf = ({ url }) => {
+  const { origin, protocol } = URL.parse(url ?? '') ?? {};
+  return origin && origin !== 'null' ? origin : (protocol ?? '');
+};
+
 function openNow(open, level) {
   if (level === 'off') return { note: 'C1 is not to be read' };
   try {
@@ -27,7 +33,7 @@ function openNow(open, level) {
     if (since === undefined) return { note: 'C1 is not open. The person can start C1.exe, or watch opens a page of its own' };
     if (!name) return { note: 'C1 is open but does not record' };
     const { pages } = open('live');
-    return { note: 'C1 is open and records', sites: pages.slice(-10).map((p) => fromPage('page', { url: p.url })) };
+    return { note: 'C1 is open and records', sites: [...new Set(pages.slice(-10).map(siteOf))].map((url) => fromPage('page', { url })) };
   } catch (e) {
     return { note: e.message };
   }

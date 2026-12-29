@@ -126,11 +126,15 @@ class Run {
       }),
     );
   }
-  // Whether two formulas stand for different objects. A list made by this instruction is none that was there before.
+  // Whether two formulas stand for different objects. A list made by this instruction is none that was there before,
+  // and what is still a place in memory here was read there before the instruction.
   #isApart(a, b) {
     const isNew = ([op, n]) => op === 'result' && isMaking(this.#calls[n]?.f);
     const { tables } = this.at;
-    if (isNew(a) || isNew(b)) return isNew(a) && isNew(b) ? a[1] !== b[1] : tables.isSet(a) || tables.isSet(b);
+    if (isNew(a) && isNew(b)) return a[1] !== b[1];
+    if (isNew(a) || isNew(b)) return ['cell', 'var', 'object'].includes(isNew(a) ? b[0] : a[0]);
+    if (a[0] === 'cell' && tables.isKept(b)) return true;
+    if (b[0] === 'cell' && tables.isKept(a)) return true;
     return tables.isApart(a, b);
   }
   // A question about an object is asked before the instruction, so nothing may have written into it since.

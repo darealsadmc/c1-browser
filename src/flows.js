@@ -3,9 +3,10 @@
 // This compares values, it does not follow them through the code. The same value in both places is a strong hint, not a proof, so values
 // that turn up everywhere, such as 8 or "true", only count when the field has the name of what was read.
 import { digestIn, digests } from './digests.js';
-import { fieldsOf, spelled, uploadOf } from './sent.js';
+import { fieldsOf, headFieldsOf, spelled, uploadOf } from './sent.js';
 import { Beginnings, mayBeAddress, wasmFields } from './wasm-fields.js';
-import { fromBase64, leaves, plainBase64, readable, textOf } from './unwrap.js';
+import { fromBase64, plainBase64 } from './byte-text.js';
+import { leaves, readable, textOf } from './unwrap.js';
 
 export const PACKING = 'Packing';
 const BEGINNING = 'its beginning';
@@ -78,7 +79,7 @@ class Known {
     const out = new Map();
     const hit = (text, field, how) => {
       for (const from of this.#values.get(text) ?? []) {
-        if (from.at > before || (!how && !isTelling(text) && !sameName(field.at, from.part || from.name))) continue;
+        if (from.at > (field.before ?? before) || (!how && !isTelling(text) && !sameName(field.at, from.part || from.name))) continue;
         const key = `${from.id} ${field.at}`;
         if (!out.has(key)) out.set(key, { from: from.id, name: from.name, field: field.at, how: how ?? 'as it is', sure: isSure(text, how) && !(field.number && mayBeAddress(text)), text, recorded: field.recorded });
       }
@@ -137,7 +138,9 @@ export class Flows {
       for (const item of this.#open) {
         if (item.kind === 'send' && !item.done) continue;
         this.#open.delete(item);
-        await this.#search(item, await fieldsOf(this.#session, item));
+        // Headers are written when a request begins; a message on it can come later.
+        const head = item.kind === 'send' ? (await headFieldsOf(item)).map(f => ({ ...f, before: item.at })) : [];
+        await this.#search(item, [...await fieldsOf(this.#session, item), ...head]);
       }
     });
     return this.#busy;
@@ -184,8 +187,9 @@ export class Flows {
       for (const h of hits) {
         if (h.name !== item.name || !texts.has(h.text)) continue;
         const row = { to, field: h.field, how: h.how, sure: h.sure, ...(h.recorded && { recorded: h.recorded }) };
-        // A module is called over and over with the same thing. One row for all of it, or requests would have no room.
-        const key = target.kind === 'wasm' && [target.module, target.name, h.field, h.how, h.recorded].join('|');
+        // A module is called over and over with the same thing, and a cookie goes with every request to its site. One row for all of
+        // it, or the rest would have no room.
+        const key = target.kind === 'wasm' ? [target.module, target.name, h.field, h.how, h.recorded].join('|') : h.field.startsWith('cookie ') && [new URL(target.url, 'http://x').host, h.field, h.how].join('|');
         const same = calls.get(key);
         if (same) {
           same.calls++;

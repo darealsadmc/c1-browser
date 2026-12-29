@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { KnownNames, marked, NAME_STATES } from './known-names.js';
+import { MarkBook } from './mark-book.js';
 import { readNameLines } from './name-lines.js';
 import { opcodeTable } from './operands.js';
 import { Places } from './places.js';
@@ -25,15 +26,15 @@ function onlyPlace(text, part) {
   return at >= 0 && text.indexOf(part, at + 1) < 0 ? at : undefined;
 }
 
-// The copy has the same entries as the lines, sorted into names and checks.
+// The copy has the same entries as the lines, sorted into names, checks and marks. An older one has no marks.
 function copiedIn(text) {
   try {
-    const { names, checks } = JSON.parse(text);
+    const { names, checks, marks = [] } = JSON.parse(text);
     const lineOf = (what) => (x) => `${JSON.stringify({ ...x, do: what })}\n`;
-    const lines = [...names.map(lineOf('name')), ...checks.map(lineOf('check'))];
+    const lines = [...names.map(lineOf('name')), ...checks.map(lineOf('check')), ...marks.map(lineOf('mark'))];
     return { ...readNameLines(lines.join('')), size: lines.length };
   } catch {
-    return { names: [], checks: [], size: 0 };
+    return { names: [], checks: [], marks: [], size: 0 };
   }
 }
 
@@ -47,26 +48,28 @@ export class NameBook {
   #same = new SameFunctions();
   constructor(store) {
     this.#store = store;
+    this.marks = new MarkBook(store);
   }
 
   #profile() {
     const profile = profileOf(this.#store);
     return fs.existsSync(profile) ? profile : undefined;
   }
-  // Takes in what is new in the files of the profile, and writes the copy when it lacks something. Another store can use
-  // the same profile and write its own names there, so the copy is read as well.
+  // Takes in what is new in the files of the profile, and writes the copy when it lacks something. Another store can
+  // use the same profile and write its own names there, so the copy is read as well.
   #exchange() {
     const profile = this.#profile();
     if (!profile) return;
     const said = this.#fresh(path.join(profile, SAID), readNameLines);
     const copy = this.#fresh(path.join(profile, COPY), copiedIn);
-    for (const { names, checks } of [said, copy].filter(Boolean)) {
+    for (const { names, checks, marks } of [said, copy].filter(Boolean)) {
       names.forEach((n) => this.#insertName(n));
       checks.forEach((c) => this.#insertCheck(c));
+      marks.forEach((m) => this.marks.insert(m));
     }
     const [{ n }] = this.#store.all('SELECT (SELECT count(*) FROM names) + (SELECT count(*) FROM name_checks) n');
     if (copy) this.#copied = copy.size;
-    if (n > this.#copied) this.#writeCopy(path.join(profile, COPY));
+    if (n + this.marks.count > this.#copied) this.#writeCopy(path.join(profile, COPY));
   }
   // What a file holds, if it has changed since it was read.
   #fresh(file, read) {
@@ -79,11 +82,13 @@ export class NameBook {
   // The page never sees half of it, because the file is written beside and then takes the place of the old one.
   #writeCopy(file) {
     const { names, checks } = this.#all();
+    const marks = this.marks.all();
     const beside = `${file}.${process.pid}`;
-    fs.writeFileSync(beside, JSON.stringify({ names: names.map(({ number: _, code: _code, ...n }) => n), checks }));
+    const plain = names.map(({ number: _, code: _code, ...n }) => n);
+    fs.writeFileSync(beside, JSON.stringify({ names: plain, checks, marks }));
     try {
       fs.renameSync(beside, file);
-      this.#copied = names.length + checks.length;
+      this.#copied = names.length + checks.length + marks.length;
     } catch {
       fs.rmSync(beside, { force: true }); // Somebody is reading it. The next answer tries again.
     }
@@ -127,14 +132,34 @@ export class NameBook {
     return this.#known.names;
   }
 
+  // Later than all that is known: two entries of one millisecond would be sorted by their random ids.
+  #now() {
+    const [{ last }] = this.#store.all(
+      'SELECT max(created) last FROM (SELECT created FROM names UNION ALL SELECT created FROM name_checks UNION ALL SELECT created FROM marks)',
+    );
+    const time = Math.max(Date.now(), last === null ? 0 : Date.parse(last) + 1);
+    return new Date(time).toISOString();
+  }
+
   /** Keeps a name for a function or a handler, and gives its number. `text` is the code of a function. */
   add({ thing, ...n }) {
-    const number = this.#insertName({ refs: [], ...thing, ...n, id: randomUUID(), created: new Date().toISOString() });
+    const number = this.#insertName({ refs: [], ...thing, ...n, id: randomUUID(), created: this.#now() });
     this.#exchange();
     return number;
   }
   check(c) {
-    this.#insertCheck({ ...c, id: randomUUID(), created: new Date().toISOString() });
+    this.#insertCheck({ ...c, id: randomUUID(), created: this.#now() });
+    this.#exchange();
+  }
+
+  /** Keeps a mark: { on, color, text, about, by, person }, see name-lines.js. */
+  mark(m) {
+    this.refresh();
+    this.marks.insert({ ...m, created: this.#now() });
+    this.#exchange();
+  }
+  /** Takes in what others wrote since the last look. */
+  refresh() {
     this.#exchange();
   }
 
@@ -160,13 +185,13 @@ export class NameBook {
     const all = this.known.all().filter((n) => n.kind === 'handler');
     const names = new Map();
     const unsure = [];
-    if (!own || !all.length) return { names, unsure };
     const isOwn = (n) => n.script === own.script && n.start === own.start;
+    if (!own) return { names, unsure };
     const table = opcodeTable(vm.explained);
     const shapes = shapesOf(table);
+    this.keepShapes(own, shapes); // To know this VM again, and because a name from the page comes without them.
     const ran = new Set(table.map((o) => String(o.opcode)));
     for (const n of all.filter(isOwn)) if (ran.has(n.opcode)) names.set(n.opcode, n);
-    if (names.size) this.keepShapes(own, shapes); // A name from the page comes without them.
     const others = Map.groupBy(all.filter((n) => !isOwn(n)), (n) => `${n.script} ${n.start}`); // prettier-ignore
     // The names given last count first.
     for (const list of [...others.values()].sort(
