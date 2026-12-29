@@ -9,6 +9,7 @@ test('a cookie string is read the way a browser reads it', () => {
     size: 3,
     domain: '.t.example',
     path: '/x',
+    rules: { path: '/x', domain: '.t.example', secure: '' },
     removes: false,
   });
   assert.equal(parseCookie('noname').name, '');

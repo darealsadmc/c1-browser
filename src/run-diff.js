@@ -4,6 +4,7 @@ import { align } from './alignment.js';
 import { callsOf } from './counts.js';
 import { md5 } from './digests.js';
 import { host } from './names.js';
+import { cameTheSameWay, headersApart, isOfTheVisit, rulesApart } from './run-parts.js';
 
 const KINDS = new Set(['take', 'store', 'message', 'send', 'wasm']);
 // Two visits never agree on these, so by themselves they are no reason why a page went another way.
@@ -151,7 +152,11 @@ function changes(a, b) {
     compare('sent', a.item.sent, b.item.sent);
   }
   if (a.item.kind === 'send' && a.kept !== undefined) Object.assign(out, bodies(a, b));
-  if (a.item.kind === 'store') compare('size', a.item.size, b.item.size);
+  if (a.item.kind === 'send') Object.assign(out, headersApart(a.item, b.item));
+  if (a.item.kind === 'store') {
+    compare('size', a.item.size, b.item.size);
+    Object.assign(out, rulesApart(a.item, b.item));
+  }
   const other = Object.keys(out).length ? null : otherCall(a, b);
   if (other) out['one call'] = other;
   return Object.keys(out).length ? out : undefined;
@@ -172,6 +177,7 @@ function compareLane(name, a, b) {
   }
   const rows = [];
   let same = 0;
+  const elsewhere = []; // The same call, that came through other functions
   const alone = (is, step) => rows.push({ is, lane: name, [is === 'gone' ? 'a' : 'b']: step });
   [i, j] = [0, 0];
   for (const [x, y] of [...pairs, [a.length, b.length]]) {
@@ -179,11 +185,16 @@ function compareLane(name, a, b) {
     while (j < y) alone('added', b[j++]);
     if (x === a.length && y === b.length) break;
     const fields = changes(a[x], b[y]);
-    if (fields) rows.push({ is: 'changed', lane: name, a: a[x], b: b[y], fields });
-    else same++;
+    if (fields) {
+      const restless = isOfTheVisit(fields) || undefined;
+      rows.push({ is: 'changed', lane: name, a: a[x], b: b[y], fields, restless });
+    } else {
+      same++;
+      if (!cameTheSameWay(a[x].item, b[y].item)) elsewhere.push([a[x].item, b[y].item]);
+    }
     [i, j] = [x + 1, y + 1];
   }
-  return { name, a: a.length, b: b.length, same, rows };
+  return { name, a: a.length, b: b.length, same, rows, elsewhere };
 }
 
 // The visits of a recording, oldest first: { n: number from 1, url, page, since, until, events }. A page that was open
@@ -212,7 +223,8 @@ export const runBefore = (runs, run) => runs.findLast((r) => r.n < run.n && path
 const isRestless = ({ a, b }) => RESTLESS.has((a ?? b).item.group);
 const placeOf = ({ a, b }) => Math.min(a?.since ?? Infinity, b?.since ?? Infinity);
 
-// Gives { lanes: [{ name, a, b, same, changed, gone, added }], rows: what differs by time, first: { value, path } }.
+// Gives { lanes: [{ name, a, b, same, changed, gone, added }], rows: what differs by time, first: { value, path },
+// elsewhere: [[item, item]] calls that are the same but came through other functions }.
 // `first` leaves out clocks, random numbers and the mouse; `value` is a call that gave something else, `path` one that
 // only one run has. The sessions hold bodies and long values; without them those are compared by size and beginning.
 export function compareRuns(itemsA, itemsB, sessionA, sessionB) {
@@ -236,13 +248,14 @@ export function compareRuns(itemsA, itemsB, sessionA, sessionB) {
   const telling = rows.filter((r) => !r.restless && r.lane !== 'network' && r.lane !== 'browser');
   const count = (list, is) => list.filter((r) => r.is === is).length;
   return {
-    lanes: lanes.map(({ rows: own, ...l }) => ({
+    lanes: lanes.map(({ rows: own, elsewhere: _, ...l }) => ({
       ...l,
       changed: count(own, 'changed'),
       gone: count(own, 'gone'),
       added: count(own, 'added'),
     })),
     rows,
+    elsewhere: lanes.flatMap((l) => l.elsewhere),
     first: { value: telling.find((r) => r.is === 'changed'), path: telling.find((r) => r.is !== 'changed') },
   };
 }

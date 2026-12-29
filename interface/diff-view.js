@@ -53,7 +53,7 @@ function table(app, { rows, lanes, hidden }, { only, all }) {
   const amount = (is) => rows.filter((r) => r.is === is && (all || !r.restless)).length;
   const chips = [['All', !only, () => app.runDiff({ only: '' }), rows.filter((r) => all || !r.restless).length], ...Object.entries(ONLY).map(([is, title]) => [title, only === is, () => app.runDiff({ only: is }), amount(is)])];
   const same = lanes.reduce((n, l) => n + l.same, 0);
-  const clocks = el('button', { class: 'plain', type: 'button', 'aria-pressed': String(!!all), title: 'Clocks, random numbers and the mouse differ in any two runs', onclick: () => app.runDiff({ all: !all }) }, 'Clocks');
+  const clocks = el('button', { class: 'plain', type: 'button', 'aria-pressed': String(!!all), title: 'Clocks, random numbers, the mouse and headers such as date differ in any two runs', onclick: () => app.runDiff({ all: !all }) }, 'Clocks');
   return [
     viewBar(app, 'runs', chips, `${count(same)} the same${hidden ? `  ${count(hidden)} more rows` : ''}`, clocks),
     grid(app, 'runs', {
@@ -75,9 +75,11 @@ export function diffView(app, source, result, state) {
   ].filter(Boolean);
 }
 
-const said = (value) => (value === undefined ? '' : typeof value === 'string' ? value : JSON.stringify(value, null, 1));
+const said = (value) =>
+  Array.isArray(value) && value.every((v) => typeof v === 'string') ? value.join('\n') : asText(value);
+const asText = (value) => (value === undefined ? '' : typeof value === 'string' ? value : JSON.stringify(value, null, 1));
 // One row: both sides in full.
-export function runDetail(box, { is, op, target, a, b }, { app, choose, close, isOther }) {
+export function runDetail(box, { is, op, target, a, b, more = [] }, { app, choose, close, isOther }) {
   const line = (title, of, isApart) => {
     const [x, y] = [a, b].map((s) => (s ? said(of(s)) : ''));
     return (x || y) && el('tr', { class: x === y || isApart || !a || !b ? undefined : 'differs' }, el('th', {}, title), el('td', {}, x), el('td', {}, y));
@@ -97,6 +99,7 @@ export function runDetail(box, { is, op, target, a, b }, { app, choose, close, i
       line('result', (s) => s.values.join('\n')),
       line('status', (s) => s.status),
       line('url', (s) => s.url),
+      ...more.map(([name, x, y]) => line(name, (s) => (s === a ? x : y))),
       line('location', (s) => (s.who ? `${fnOf(s.who)} ${spot(s.who)}` : '')),
       line('stack', stack),
     ].filter(Boolean))),

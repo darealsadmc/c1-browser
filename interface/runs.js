@@ -75,11 +75,18 @@ export class Runs {
   }
 
   detail(n) {
-    const { is, a, b } = this.#rows[n];
+    const { is, a, b, fields = {} } = this.#rows[n];
     const { item } = a ?? b;
-    return { is, op: opOf(item), target: targetOf(item), a: a && sideOf(a), b: b && sideOf(b) };
+    return { is, op: opOf(item), target: targetOf(item), a: a && sideOf(a), b: b && sideOf(b), more: moreOf(fields) };
   }
 }
+
+// What differs and has no line of its own in the table of both sides: [[name, in a, in b]].
+const HAVE_LINES = new Set(['value', 'args', 'calls', 'status', 'address']);
+const moreOf = (fields) =>
+  Object.entries(fields)
+    .filter(([name]) => !HAVE_LINES.has(name))
+    .map(([name, pair]) => [name, ...pair]);
 
 const shown = (step) => step && `${resultOf(step.item)}${step.calls > 1 ? `  ×≥${step.calls}` : ''}`;
 function briefly({ is, lane, a, b, restless }, n) {
