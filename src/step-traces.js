@@ -11,7 +11,7 @@ import { Threads } from './step-threads.js';
 import { traceRun } from './trace-run.js';
 
 const PIECE = 8 << 20;
-const HOOK = () => process.env.C1_HOOK ?? 'C:/src/c1/hook-test';
+const HOOK = () => process.env.C1_HOOK ?? 'C:/src/c1/hook-test-engine';
 const PATIENCE = 60_000;
 const LARGEST = 1 << 28; // Characters the test program may print
 const MEGABYTES = 200; // For each thread of a page. A step takes about 3 bytes
