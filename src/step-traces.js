@@ -11,7 +11,7 @@ import { covers, siteOf } from './sites.js';
 import { traceRun } from './trace-run.js';
 
 const PIECE = 8 << 20;
-const NEEDED = new Set(['FunctionCode', 'Steps', 'ContextNames', 'Program']);
+const NEEDED = new Set(['FunctionCode', 'Steps', 'ContextNames', 'Program', 'ScriptCompiled']);
 const HOOK = () => process.env.C1_HOOK ?? 'C:/src/c1/hook-test';
 const PATIENCE = 60_000;
 const LARGEST = 1 << 28; // Characters the test program may print
@@ -34,7 +34,9 @@ export async function traceOf(source, fetch) {
       if (!fs.existsSync(out))
         throw new Error(e.killed ? 'The script ran for too long' : `The script failed: ${e.stdout}`);
     });
-    return threadsOf([out], []);
+    // For texts that the steps hold only the beginning of, see src/long-texts.js.
+    const compiled = { kind: 'ScriptCompiled', fields: { source } };
+    return threadsOf([out], []).map((records) => [...records, compiled]);
   } finally {
     fs.rmSync(folder, { recursive: true });
   }
