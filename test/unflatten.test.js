@@ -171,6 +171,12 @@ test('a parameter that only holds the state, whoever calls the function', async 
   assert.deepEqual(notes, [NOT_RUN]);
   assert.deepEqual(results(code, [0, 3]), ['a', 'aaaa']);
 });
+test('a variable of the loop that is read after it keeps the loop as it was', async () => {
+  const source = `function run(x) { var s = 1; while (s != 9) { var c = s; if (c == 1) { x += 1; s = 2; } else if (c == 2) { x += 3; s = 9; } } return x + c; }`; // prettier-ignore
+  const { code, notes } = await deobfuscate(source);
+  assert.deepEqual(notes, []); // Not only taken back by the guard
+  assert.deepEqual(results(code, [0, 5]), results(source, [0, 5]), code);
+});
 test('beginnings that are not known keep the loop as it was', async () => {
   const source = `const run = (function () {
     function f(at, n) { let out = '';
