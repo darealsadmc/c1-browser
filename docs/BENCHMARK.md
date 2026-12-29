@@ -52,6 +52,7 @@ script gives, for all inputs. It also gives the scorer wrong formulas, which it 
 | own | 1 to 3 | `bench/compile.js`: shuffled opcodes; merged opcodes and junk; a program in a text |
 | own | 4 | programs with functions of their own. Only results are known, no single instructions |
 | own | 5, 6 | `bench/hard-vm.js` with a rolling key; a VM inside a VM |
+| own | 5 | `bench/boxed-vm.js`: each handler stands in a box with other things and is taken out by a function; 50 instructions a call |
 | eval | 5 | `bench/eval-vm.js`, ours: the machine is made with `eval` behind another number of empty lines each time, makes its handlers with direct `eval`, some anew before each run with other names, and works out the key of its program from its own source |
 | random | 2, 3 | functions made at random, with 0, 2, 4 and 8 places where the input decides |
 | others | 4, 6 | js-virtualizer, plain and behind js-confuser |
@@ -181,10 +182,15 @@ counts only.
 
 | Level | BotGuard |
 |---|---|
-| VM found | not known. In the trace without the main script `findDispatch` names one place, 82 dispatches in 3 million steps: **not believed** |
+| VM found | no. In the trace without the main script `findDispatch` names one place, 82 dispatches in 3 million steps: **not believed** |
 | Program, instructions, formulas, result, new ways | not reached |
 
-What stops it first: the trace. It has to follow what a script makes, keep the code of large functions, and be read in far less time:
+**One place does pick code by numbers**, seen with the counter and with the eye: a loop of 518 characters in a made script called 43
+different functions of 42 scripts at one place, 7,145 times. The main script has a loop of the same length: 30 functions, 881 calls. C1 found neither.
+In both, a function takes the handler out of a box before it is called. A VM of our own that does only this is not found either
+(`boxed/fnv1a`), and with the box taken away it is found.
+
+What else stops it: the trace. It has to follow what a script makes, keep the code of large functions, and be read in far less time:
 `findDispatch` took 51 to 70 s on it, whatever part of the steps it was allowed to look at.
 
 **Turnstile, test key, not Turnstile's real behaviour.** Cloudflare's demo page uses the public key that always passes: 1,018,314 steps,
