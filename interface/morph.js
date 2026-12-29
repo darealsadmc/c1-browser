@@ -11,15 +11,36 @@ function attributes(old, next) {
   for (const h of HANDLERS) if (old[h] !== next[h]) old[h] = next[h];
 }
 
+// Puts `node` in front of `at`. A field that is typed in loses the cursor when it is moved, so then the others make room.
+function bring(old, node, at) {
+  if (node.parentNode !== old || !node.contains(document.activeElement)) return old.insertBefore(node, at);
+  while (at !== node) {
+    const after = at.nextSibling;
+    old.insertBefore(at, node.nextSibling);
+    at = after;
+  }
+}
+
+// `next` holds what should be in `old`. A list of nodes can name elements that are there already and stay: to put them
+// into a new element first would take them off the page, and with that the cursor from the field somebody types in.
 export function morphChildren(old, next) {
+  const wanted = Array.isArray(next)
+    ? next.filter(n => n !== undefined && n !== null && n !== false).map(n => (n instanceof Node ? n : new Text(n)))
+    : [...next.childNodes];
+  const staying = new Set(wanted.filter(n => n.parentNode === old));
   const byKey = new Map([...old.children].filter(keyOf).map(n => [keyOf(n), n]));
   let at = old.firstChild;
-  for (const want of [...next.childNodes]) {
-    const known = keyOf(want) && byKey.get(keyOf(want));
-    if (known && known !== at) old.insertBefore(known, at);
+  for (const want of wanted) {
+    const isThere = want.parentNode === old;
+    const known = isThere ? want : keyOf(want) && byKey.get(keyOf(want));
+    if (known && known !== at) bring(old, known, at);
+    if (isThere) {
+      at = want.nextSibling;
+      continue;
+    }
     const have = known || at;
-    // What has a name is never made out of something else.
-    if (!have || (!known && (keyOf(have) || keyOf(want)))) {
+    // What has a name is never made out of something else, nor is an element that stays.
+    if (!have || (!known && (keyOf(have) || keyOf(want) || staying.has(have)))) {
       old.insertBefore(want, at);
       continue;
     }

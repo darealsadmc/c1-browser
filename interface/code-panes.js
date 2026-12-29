@@ -269,7 +269,7 @@ export class Code {
           }),
         ]
       : [choose];
-    morphChildren(this.#bar, el('div', {}, ...parts));
+    morphChildren(this.#bar, parts);
   }
 
   // --- The pane that follows what was chosen

@@ -789,7 +789,7 @@ function drawState() {
 
 // Puts a view on the page. What did not change stays the very same element.
 function show(...nodes) {
-  morphChildren($('view'), el('div', {}, ...nodes));
+  morphChildren($('view'), nodes);
   fillGrids();
 }
 const message = (title, text, ...more) => el('div', { class: 'empty', 'data-key': 'empty' }, el('h2', {}, title), el('p', {}, text), ...more);
