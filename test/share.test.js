@@ -299,7 +299,7 @@ for (const token of ['zz41hhqtr88wpl20vxk', 'QKLAPOSFODNN7VXBMTLE'])
       b64(`${words} "${token}"`),
     ]) {
       const site = new Site(HOME);
-      const code = `function f(){}\nvar keys = ${JSON.stringify([...names.toReversed(), ...others])};`;
+      const code = `function f(){}\nvar keys = ${JSON.stringify([...[1, 4, 2, 0, 3].map((n) => names[n]), ...others])};`;
       const at = site.script('https://cdn.example/a.js', code);
       site.read(at(1), 'Storage', 'getItem', stored, { args: ['log'] });
       const { bytes } = shared(t, site.end());

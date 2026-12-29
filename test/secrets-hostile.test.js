@@ -223,3 +223,24 @@ test('what a cookie without a name holds is known, and names of cookies stay rea
       assert.equal(hidden('session visitor_name_flag'), 'session visitor_name_flag');
     }
 });
+
+test('a secret is hidden when its pieces were turned as well', () => {
+  const secret = 'q7Zk29vXw4LmT8bNcR3eYp6H';
+  const values = new SecretValues();
+  values.add(secret);
+  const back = (piece) => [...piece].reverse().join('');
+  for (let size = 1; size <= 12; size++)
+    for (const between of ['-', ', ', '\u200b', '","']) {
+      const pieces = secret.match(new RegExp(`.{1,${size}}`, 'g'));
+      const ways = { 'last first': pieces.toReversed(), 'each turned': pieces.map(back), 'both': pieces.map(back).reverse() }; // prettier-ignore
+      for (const [way, list] of Object.entries(ways)) {
+        const out = values.hide(`before ${list.join(between)} after`, () => '');
+        assert.equal(out, 'before  after', `${way}, ${size} letters, ${JSON.stringify(between)}`);
+      }
+    }
+  const ordinary = 'The page asks for fonts, canvas and screen. 1766000111, 335577; ck7 and Vq7Zr2 are names.';
+  assert.equal(
+    values.hide(ordinary, () => ''),
+    ordinary,
+  );
+});
