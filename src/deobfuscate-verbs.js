@@ -7,7 +7,8 @@ import { told, tryScript } from './try-script.js';
 import { fromPage } from './untrusted.js';
 
 const NAMED = { file: 'readable.js', source: 'original.js' };
-const NAMES = {
+/** What each count of deobfuscate() means. */
+export const NAMES = {
   unpacked: 'scripts taken out of a text',
   texts: 'texts decoded',
   decoded_apart: 'texts decoded that the recording does not have',
@@ -16,6 +17,9 @@ const NAMES = {
   relays: 'calls of functions that only do one operation',
   branches: 'parts that can never run',
   straightened: 'shuffled blocks brought into order',
+  objects: 'objects taken apart into variables',
+  unflattened: 'flattened loops opened',
+  partly_unflattened: 'of them only for the beginnings that are known',
   removed: 'pieces nothing uses any more',
 };
 
