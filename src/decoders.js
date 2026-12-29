@@ -143,7 +143,7 @@ function search(records, most) {
   };
   const eyes = {
     at(steps, frame, instruction) {
-      own.at(instruction);
+      own.at(instruction, frame);
       inputs.at(steps, frame, instruction);
     },
     branch: (...what) => inputs.branch(...what),
@@ -261,7 +261,7 @@ function search(records, most) {
     head: () => shadow.cut(),
   };
   const shadow = new Shadow(records, eyes);
-  own.watch(shadow);
+  own.watch(shadow, records);
   inputs.watch(shadow);
   shadow.run(stepsOf(records), most);
 

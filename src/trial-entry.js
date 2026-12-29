@@ -298,6 +298,7 @@ class Values {
     this.#newest = this.#shadow.newest;
     // From here on, what was calculated before counts as what was there.
     this.#shadow.cut();
+    this.#given.enter(frame, null, []);
     frame.given.slice(1).forEach((v, n) => {
       if (isObject(v) && !isCode(v)) this.#paths.set(v.id, [n]);
     });

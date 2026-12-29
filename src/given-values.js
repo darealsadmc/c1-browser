@@ -2,7 +2,8 @@
 // calculated from it, and what came out of a branch that could have gone the other way, `y = x > 9 ? 7 : 3`. Shadow
 // works with constants wherever it can, so such a value looks like one that the script wrote down for itself.
 //
-// Not followed: a value that an exception picked, `try { f(x); y = 1 } catch { y = 2 }`.
+// An exception is such a branch as well: whatever is in a `try` can have been left out.
+import { triesOf, writtenBetween } from './other-ways.js';
 import { isFixed, Ref } from './shadow.js';
 import { isStandard } from './standard.js';
 
@@ -12,9 +13,15 @@ const isObject = (v) => v instanceof Ref && v.what !== 'scope';
 export const isStandardObject = ({ op, args, v }) =>
   op === 'cell' && v instanceof Ref && args[0].v?.about === 'global' && args[1].op === 'const' && isStandard(args[1].v);
 
+const newestBefore = (frame) => (frame ? frame.choices.reduce((most, c) => Math.max(most, c.newest), frame.before) : 0);
+
 // Collects them while a Shadow goes through a recording. The methods are called with what its eyes of the same name
 // are called with.
 export class GivenValues {
+  /** Numbers of objects that another way would have put another one in the place of. */
+  chosen = new Set();
+  /** Instruction that reads a variable of several functions -> { writers }, see writersIn() in src/other-ways.js. */
+  variables = new Map();
   #nodes = new WeakSet();
   #picked = new WeakSet(); // Those of them that a branch picked
   #holding = new Set(); // Objects that such a value was put into
@@ -37,40 +44,59 @@ export class GivenValues {
   }
   /** Whether an object was there before a branch that decided about what is done now. */
   isChosen(id) {
-    return id <= (this.#frame?.choice?.newest ?? this.#frame?.before ?? 0);
+    return id <= newestBefore(this.#frame);
   }
 
   enter(frame, caller, passed) {
     this.#frame = frame;
     // The newest object there was when a function above it chose for the last time.
-    frame.before = caller?.choice?.newest ?? caller?.before ?? 0;
+    frame.before = newestBefore(caller);
+    frame.choices = []; // Those that are open: the ways that part have not met again. The first to end is the last
     for (const node of passed) if (node && !isStandardObject(node)) this.#nodes.add(node);
   }
   // What a function gives was chosen if one of its other ends hangs on a branch.
   leave(frame, caller) {
-    if (frame.choice || frame.isChosen) this.#pick(frame.acc);
+    if (frame.choices.length || frame.isChosen) this.#choose(frame.acc);
     this.#frame = caller;
   }
-  at(_, frame, { offset }) {
-    if (frame.choice && offset >= frame.choice.end) this.#settle(frame);
+  at(_, frame, instruction) {
+    while (frame.choices.length && instruction.offset >= frame.choices.at(-1).end) this.#settle(frame);
+    [frame.earlier, frame.now] = [frame.now, instruction];
+    const attempt = instruction.name === 'Mov' && triesOf(frame.code).get(instruction);
+    if (!attempt) return;
+    frame.isChosen ||= attempt.returns;
+    this.#open(frame, instruction, attempt.end);
   }
   branch(asked, _, frame, instruction) {
     const { end, returns } = this.#choiceAt(frame.code, instruction);
-    if (frame.choice?.end >= end && (frame.isChosen || !returns)) return;
+    const isKnown = frame.choices.some((c) => c.from === instruction.offset);
+    if (isKnown && (frame.isChosen || !returns)) return;
     if (isFixed(asked) && !this.has(asked)) return;
+    if (this.#isFirst(asked, frame, instruction.next, end)) return;
     frame.isChosen ||= returns;
-    if (end <= instruction.next) return;
-    frame.choice = {
-      end: Math.max(frame.choice?.end ?? 0, end),
-      newest: this.#shadow.newest,
-      puts: frame.choice?.puts ?? new Set(),
-    };
+    if (end > instruction.next && !isKnown) this.#open(frame, instruction, end);
+  }
+  // `E || (E = {})`, as enums and namespaces begin: nothing but this branch gives the variable a value, so it is empty
+  // the first time, whatever the input was.
+  #isFirst(asked, { code, earlier }, from, end) {
+    if (asked.v !== undefined || asked.op !== 'cell') return false;
+    const { writers = [] } = this.variables.get(earlier) ?? {};
+    return (
+      writers.length > 0 && writers.every((w) => w && code.at.get(w.offset) === w && w.offset >= from && w.offset < end)
+    );
+  }
+  #open(frame, { offset: from, next }, end) {
+    if (frame.choices.some((c) => c.from === from)) return;
+    const { newest } = this.#shadow;
+    const others = writtenBetween(frame.code, next, end);
+    frame.choices.push({ from, end, newest, puts: new Set(), others });
+    frame.choices.sort((a, b) => b.end - a.end);
   }
   pick(asked, frame, instruction) {
     this.branch(asked, true, frame, instruction);
   }
   put(frame, name) {
-    frame.choice?.puts.add(name);
+    for (const { puts } of frame.choices) puts.add(name);
   }
   // Two constants that were calculated with, and the constant that came out.
   folded(node, a, b) {
@@ -87,15 +113,23 @@ export class GivenValues {
     this.#nodes.add(node);
     this.#picked.add(node);
   }
-
-  // Both ways met again: what was put somewhere since could be something else.
+  // Both ways met again: what was put somewhere since could be something else, and so could what the other way puts.
   #settle(frame) {
-    this.#pick(frame.acc);
-    for (const name of frame.choice.puts) {
+    const { puts, others } = frame.choices.pop();
+    if (others.has('acc')) this.#choose(frame.acc);
+    else this.#pick(frame.acc);
+    for (const name of new Set([...puts, ...others])) {
       const node = frame.regs.get(name)?.node;
-      if (node) this.#pick(node);
+      if (node && others.has(name)) this.#choose(node);
+      else if (node) this.#pick(node);
     }
-    frame.choice = null;
+  }
+  // One that another way would have put another object in the place of.
+  #choose(node) {
+    this.#pick(node);
+    if (!isObject(node.v)) return;
+    this.chosen.add(node.v.id);
+    this.#holding.add(node.v.id);
   }
   #choiceAt(code, instruction) {
     if (!this.#choices.has(code)) this.#choices.set(code, new Map());
