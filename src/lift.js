@@ -168,12 +168,23 @@ const isShared = ({ places, count }, sites) =>
 // { site, places, kind, path, heads, count, opcodes } of a dispatcher, or null. `places`: all sites that pick for it.
 // `which`: 1 is the most used one. `others` are the rest, the most used first. `fetch`: { start, offset } of the
 // bytecode that reads the program, if a person knows it.
-export function findDispatch(records, { most = 3e6, which = 1, plain, fetch } = {}) {
+export function findDispatch(records, { most = 3e6, which = 1, plain, fetch, isKept } = {}) {
+  // The last instruction can read the number of the next one before the loop begins again. Then only a second look
+  // finds it, which forgets nothing between two choices.
+  if (isKept === undefined) {
+    for (const how of [{ isKept: false }, { isKept: true }]) {
+      const found = findDispatch(records, { most, which: 1, plain, fetch, ...how });
+      if (!found) continue;
+      return which === 1 ? found : findDispatch(records, { most, which, plain, fetch, ...how });
+    }
+    return null;
+  }
   if (plain === undefined) {
     // First without what decodes texts, which looks like an interpreter and runs far more often.
     const { numbers, lists } = decodersOf(records, most);
-    const found = numbers.size || lists.size ? findDispatch(records, { most, which, fetch, plain: false }) : null;
-    return found ?? findDispatch(records, { most, which, fetch, plain: true });
+    const found =
+      numbers.size || lists.size ? findDispatch(records, { most, which, fetch, isKept, plain: false }) : null;
+    return found ?? findDispatch(records, { most, which, fetch, isKept, plain: true });
   }
   const sites = new Map();
   const hits = new Map(); // Beginning of a loop -> the last time it was passed
@@ -185,6 +196,7 @@ export function findDispatch(records, { most = 3e6, which = 1, plain, fetch } = 
     ++time;
     count(sites, site, { kind, site, f }, value, reads);
     if (table instanceof Ref) count(tables, table.id, { kind, site, f }, value, reads);
+    if (isKept) shadow.cut();
   });
   const count = (all, key, { kind, site, f }, value, reads) => {
     let s = all.get(key);
@@ -223,7 +235,7 @@ export function findDispatch(records, { most = 3e6, which = 1, plain, fetch } = 
     write: (cell) => changed.set(cell, ++time),
     head: (f, offset) => {
       hits.set(`${f.code.number}:${offset}`, ++time);
-      shadow.cutRound();
+      if (!isKept) shadow.cutRound();
     },
   });
   const known = settle(shadow, records, plain, most);
@@ -241,6 +253,7 @@ export function findDispatch(records, { most = 3e6, which = 1, plain, fetch } = 
     if (fetch && !tagged) continue;
     s.path = (tagged ?? moving.sort((a, b) => b[0].length - a[0].length)[0])[0];
     s.fetch = s.fetches.get(s.path); // The bytecode that reads the program
+    s.isKept = isKept;
     if (s.places.size > 1) s.site += `+${s.places.size - 1}`;
     found.push(s);
   }
@@ -725,7 +738,9 @@ function cut(records, dispatch, about, most) {
     const from = step ? shadow.frames.findIndex((frame) => frame.id === run.frame) : -1;
     const entered = from < 0 ? -1 : shadow.frames.findIndex((frame, n) => n > from && frame.outside);
     const isHead = (frame) => [...dispatch.heads].some((h) => h.startsWith(`${frame.code.number}:`));
-    const outer = shadow.frames.slice(Math.max(from, entered, 0)).find(isHead) ?? f;
+    // Without a loop the handlers call each other, all inside the first of them.
+    const inside = shadow.frames.slice(Math.max(from, entered, 0));
+    const outer = inside.find(isHead) ?? (dispatch.heads.size || from < 0 || entered >= 0 ? f : inside[0]);
     const frames = entered < 0 ? [] : shadow.frames.slice(entered);
     const parent = frames.length ? { run: run.index, step, callee: leaving, call: stretch.calls.length } : null;
     if (parent) pause();
@@ -976,7 +991,8 @@ function cut(records, dispatch, about, most) {
   shadowEyes.head = (f, offset) => {
     if (f.outside && step) return;
     const head = `${f.code.number}:${offset}`;
-    if (dispatch.heads.has(head) && step) return;
+    // The number of the first instruction can have been read before the loop.
+    if (dispatch.heads.has(head) && (step || dispatch.isKept)) return;
     if (step) {
       close(null, head);
       stretch = new Stretch(head, counter);
