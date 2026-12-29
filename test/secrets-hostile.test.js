@@ -170,6 +170,8 @@ const SPELLED = {
   'a list of pieces': (x) => JSON.stringify(piecesOf(x)),
   'pieces with dashes': (x) => piecesOf(x).join('-'),
   'pieces with characters nobody sees': (x) => piecesOf(x).join('\u200b'),
+  'one by one backwards with dashes': (x) => [...x].reverse().join('-'),
+  'backwards in pieces': (x) => piecesOf([...x].reverse().join('')).join(' '),
   'the same in JSON': (x) => JSON.stringify(piecesOf(x).join('\u200b')).replaceAll('\u200b', '\\u200b'),
   'pieces in base64': (x) => b64(piecesOf(x).join(' | ')),
 };
