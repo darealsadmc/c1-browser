@@ -79,7 +79,10 @@ const foundIn = ({ is, digits, as_long_as: like, looked_at: looked, numbers, bit
   ({
     short: 'too short to tell',
     cut: `only the first ${looked} values were looked at`,
-    numbers: `${numbers} whole numbers that lie evenly in ${bits} bits: ids, or the words of a cipher`,
+    numbers:
+      bits === 8
+        ? `${numbers} whole numbers below 256 that change by chance, but not as the bytes of a cipher do`
+        : `${numbers} whole numbers that lie evenly in ${bits} bits: ids, or the words of a cipher`,
     digest: `${digits} hex digits, as long as ${like} digest`,
     uuid: `${digits} hex digits, as long as ${like}`,
   })[is];
