@@ -107,6 +107,7 @@ void OnCookies(content::RenderFrameHost& frame, const network::mojom::CookieAcce
   constexpr size_t kLongestLine = 8192;  // More than a browser stores. A page can hand in a line of any length.
   Recording* recording = Recording::Get();
   if (!recording || details.type != network::mojom::CookieAccessDetails::Type::kChange || !Recording::May(frame.GetBrowserContext())) return;
+  const uint64_t window = frame.GetBrowserContext()->IsOffTheRecord() ? 8 : 0;
   for (const auto& item : details.cookie_list) {
     const net::CookieInclusionStatus& status = item->access_result.status;
     BrowserRecord record((base::TimeTicks::Now() - base::TimeTicks()).InNanoseconds());
@@ -115,11 +116,12 @@ void OnCookies(content::RenderFrameHost& frame, const network::mojom::CookieAcce
       const net::CanonicalCookie& cookie = item->cookie_or_line->get_cookie();
       record.Utf16(Id::kName, base::UTF8ToUTF16(cookie.Name())).Utf16(Id::kValue, base::UTF8ToUTF16(cookie.Value()))
           .Utf16(Id::kDomain, base::UTF8ToUTF16(cookie.Domain())).Utf16(Id::kPath, base::UTF8ToUTF16(cookie.Path()))
-          .U64(Id::kFlags, (cookie.SecureAttribute() ? 1 : 0) | (cookie.IsHttpOnly() ? 2 : 0) | (cookie.IsPartitioned() ? 4 : 0));
+          .U64(Id::kFlags, (cookie.SecureAttribute() ? 1 : 0) | (cookie.IsHttpOnly() ? 2 : 0) | (cookie.IsPartitioned() ? 4 : 0) | window);
       if (cookie.IsPersistent()) record.F64(Id::kExpires, cookie.ExpiryDate().InMillisecondsFSinceUnixEpoch());
     } else {
       const std::string& line = item->cookie_or_line->get_cookie_string();
       record.Utf16(Id::kSource, base::UTF8ToUTF16(std::string_view(line).substr(0, kLongestLine))).U64(Id::kTotal, line.size());
+      if (window) record.U64(Id::kFlags, window);
     }
     record.Utf16(Id::kUrl, base::UTF8ToUTF16(details.url.possibly_invalid_spec()));
     // Pages, frames and moves to an address have no such id without a debugging interface. The network service puts its own number there.

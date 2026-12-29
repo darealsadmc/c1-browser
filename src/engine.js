@@ -397,6 +397,7 @@ export class EngineItems {
       stack: [],
       url: f.url,
       mark: [r.process, 0, 0],
+      isPrivate: !!(f.flags & 8),
       ...verdict,
     };
     if (f.request) {

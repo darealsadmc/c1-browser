@@ -49,9 +49,21 @@ function messageGaps(items) {
   ].filter(Boolean);
 }
 
+const counted = (n, one) => `${n} ${n === 1 ? one : `${one}s`}`;
+// What is there of private windows, and that an agent never sees it.
+function privateGaps({ pages, requests, cookies } = {}) {
+  const left = [
+    pages && counted(pages, 'page'),
+    requests && counted(requests, 'request'),
+    cookies && counted(cookies, 'cookie'),
+  ];
+  const said = left.filter(Boolean).join(', ');
+  return said ? [{ what: 'hidden', detail: `private windows are left out, agents never see them: ${said}` }] : [];
+}
+
 // What a reader has to know before trusting that something is missing.
 export function gapsOf(opened) {
-  const { problems, dropped, items, unknownPlaces: left, unasked, justBefore } = opened.session;
+  const { problems, dropped, items, unknownPlaces: left, unasked, leftPrivate, justBefore } = opened.session;
   const gaps = (opened.live?.gaps ?? []).map((detail) => ({ what: 'recording', detail }));
   gaps.push(...problems.slice(0, SHOWN).map((detail) => ({ what: 'recording', detail })));
   if (problems.length > SHOWN) gaps.push({ what: 'recording', detail: `${problems.length - SHOWN} more problems` });
@@ -68,6 +80,7 @@ export function gapsOf(opened) {
       what: 'hidden',
       detail: `${left} ${left === 1 ? 'frame or worker' : 'frames or workers'} of an unknown site left out`,
     });
+  gaps.push(...privateGaps(leftPrivate));
   if (unasked?.alone)
     gaps.push({
       what: 'hidden',

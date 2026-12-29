@@ -77,6 +77,12 @@ something is in it with its own address, from its document. So a replay may use 
   a session saved before that was written tells none of them while any site is hidden.
 - `body` by digest gives what a shown place has too, and refuses what only a hidden one has.
 - A session that began on a hidden site is in no list.
+- **Private windows.** Agents never see what a private, guest or Tor window did, also when the person has it recorded and hides no site. The
+  same function decides: such a place holds `private window`, or `sent in a private window` for a request or cookie that no page of the
+  recording asked for, and `forAgents()` puts that into every agent's list. Every answer about such a recording has `private_windows`, `gaps` counts pages, requests
+  and cookies, and what takes a recording as a whole (`replay`, `bundle`) is refused. A session of private windows alone is in no list.
+  Unlike a hidden site this leaves out nothing else: what nobody knows the site of is still told. `gaps` can show an agent that
+  there was a private window, and never which site was in it.
 - A session saved by an earlier version has no places. While any site is hidden it answers from its recording, and where that cannot answer, or is
   not there, the refusal says how to save it again: `import` its `.c1rec` file, or open the page once more.
 - What somebody made from sessions (`marks`, `names`, `notebook`, `codes`) has a column `place` too: all places it was made from, also those a note

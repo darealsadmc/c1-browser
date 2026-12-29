@@ -366,6 +366,7 @@ plain
 position
 position_divided_by
 possible
+private_windows
 problems
 process
 program

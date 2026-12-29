@@ -1,13 +1,13 @@
 // Which saved sessions may be shown as they are. The rows of one with a hidden site stay out of sight (asker.js), so an
 // answer about it is taken from its recording, where each thing has its place again, or is refused.
 import { REFUSED } from './asker.js';
-import { isOut, NOBODY_KNOWN, sitesOf } from './hidden-places.js';
+import { hidesSites, isOut, NOBODY_KNOWN, PRIVATE, sitesOf } from './hidden-places.js';
 import { filesOf } from './opened.js';
 
 const EARLIER =
   'was saved before C1 wrote down whose each thing in a session is, and a site is hidden from agents now. ';
 
-const LEFT = 'of a site the person has hidden from agents, or nothing says whose they are';
+const LEFT = 'of a private window or a site the person has hidden from agents, or nothing says whose they are';
 const NOWHERE = 'on a script or an event that no saved session has, so nothing says whether it is of a hidden site';
 /** How many were left out of a list, for its answer. `nowhere`: how many more, because no saved session has the thing. */
 export const leftOut = (n, nowhere = 0) => ({
@@ -15,10 +15,10 @@ export const leftOut = (n, nowhere = 0) => ({
   ...(nowhere && { in_no_session: nowhere, in_no_session_are: NOWHERE }),
 });
 const SESSIONS =
-  'saved sessions not looked through, or only in part: they hold something the person has hidden from agents or of which ' +
-  'nobody knows whose it is, or were saved before C1 wrote that down. What is sought can be in them';
+  'saved sessions not looked through, or only in part: they hold a private window, something the person has hidden from ' +
+  'agents or of which nobody knows whose it is, or were saved before C1 wrote that down. What is sought can be in them';
 
-const PARTLY = 'This recording holds sites the person has hidden from agents';
+const PARTLY = 'This recording holds private windows or sites the person has hidden from agents';
 
 export class HeldBack {
   #store;
@@ -99,8 +99,8 @@ export class HeldBack {
   }
   /** Whether a script, by the digest of its text, was in a place that may be told. */
   mayTellScript(digest) {
-    if (!this.#hidden().length) return true;
-    return this.#store.all('SELECT 1 FROM scripts WHERE hash=? LIMIT 1', digest).length > 0;
+    const isShown = () => this.#store.all('SELECT 1 FROM scripts WHERE hash=? LIMIT 1', digest).length > 0;
+    return !this.#hidden().length || isShown() || (!hidesSites(this.#hidden()) && !this.isSaved(digest));
   }
   /** Whether any saved session has a script, shown or not. For the number of what is left out, never for an answer. */
   isSaved(digest) {
@@ -110,5 +110,11 @@ export class HeldBack {
   /** Whether an address, such as where a session began, is of no hidden site. */
   mayName(address) {
     return this.mayTell(sitesOf(address));
+  }
+  /** Whether a session may stand in a list. Its address is that of an ordinary page, if there was any (import.js). */
+  mayList({ url, places, config }) {
+    if (!this.mayName(url)) return false;
+    if (!places || this.mayTell(JSON.parse(places).filter((site) => site === PRIVATE))) return true;
+    return (JSON.parse(config ?? '{}').pages ?? []).some((page) => !page.private);
   }
 }

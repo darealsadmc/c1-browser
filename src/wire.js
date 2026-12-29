@@ -59,7 +59,7 @@ export class Wire {
       let r = this.#open.get(f.task);
       if (!r) this.#open.set(f.task, r = { task: f.task, hops: [], sent: new Body(), got: new Body(), encoding: [] });
       const hop = r.hops.at(-1);
-      if (kind === 'NetworkRequest' && f.url !== undefined) { r.id ??= f.request; r.process = f.process; if (f.method) r.method = f.method; r.hops.push({ url: f.url, at: time, ...(f.method && { method: f.method }) }); }
+      if (kind === 'NetworkRequest' && f.url !== undefined) { r.id ??= f.request; r.process = f.process; if (f.flags & 1) r.isPrivate = true; if (f.method) r.method = f.method; r.hops.push({ url: f.url, at: time, ...(f.method && { method: f.method }) }); }
       else if (kind === 'NetworkRequest') { if (hop) Object.assign(hop, { method: f.method, sent: lines(f.headers) }); }
       else if (kind === 'NetworkResponse' && f.encoding !== undefined) r.encoding = f.encoding.split(',').filter(Boolean);
       else if (kind === 'NetworkResponse') { if (hop) Object.assign(hop, { status: f.result, cached: !!f.flags, got: lines(f.headers) }); }
@@ -82,9 +82,9 @@ function markUploads(hops) {
   });
 }
 
-function finish({ task, id, process, method, hops, sent, got, encoding, socket, closed }, error, ended) {
+function finish({ task, id, process, isPrivate, method, hops, sent, got, encoding, socket, closed }, error, ended) {
   markUploads(hops);
-  const out = { task, id, process, ...(method && { method }), hops, ended, ...(socket && { socket: { messages: socket.messages, whole: socket.whole, closed } }), ...(error && { error: -error }), upload: { bytes: Buffer.concat(sent.parts), whole: sent.whole } };
+  const out = { task, id, process, ...(isPrivate && { isPrivate }), ...(method && { method }), hops, ended, ...(socket && { socket: { messages: socket.messages, whole: socket.whole, closed } }), ...(error && { error: -error }), upload: { bytes: Buffer.concat(sent.parts), whole: sent.whole } };
   let bytes = Buffer.concat(got.parts), packed = '';
   // Packed bytes with a hole cannot be unpacked, so they are kept as they are and say so.
   if (encoding.length) try { if (!got.whole) throw new Error('incomplete'); for (const e of encoding) bytes = unpack(e, bytes); } catch { bytes = Buffer.concat(got.parts); packed = encoding.join(','); }

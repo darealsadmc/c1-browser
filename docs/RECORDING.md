@@ -80,7 +80,7 @@ The network service decides. It reports to the browser process, where a hook in 
 - An upload with files or streams in it is not in memory when the request starts. It is recorded while it is read to be sent. When a redirect or a retry sends it again, it is recorded once.
 - A WebSocket is one request that stays open. `SocketData` holds a piece of a message: `Type` is the opcode (1 text, 2 binary, 0 more of the message before), `Flags` 1 means the page sent it and 2 that the message ends here, and `Offset` counts each direction by itself. Its `NetworkEnd` has the close code in `Flags` and the reason in `Reason`. The network service does not know the DevTools number of a socket, so it is joined to the script that opened it by process, address and time.
 - WebTransport is recorded like a WebSocket. Its `NetworkRequest` has `Method` "WebTransport"; `Channel` in `SocketData` is the stream, and a piece without one is a datagram. The network service does not know which page opened it, so it is joined by address and time.
-- Requests of private, guest and Tor windows are not recorded, and neither are those the browser makes for itself outside a profile: inside the network service both look the same. A request is only written when it was let in at its start. `--c1-record-private` records them too.
+- Requests of private, guest and Tor windows are not recorded, and neither are those the browser makes for itself outside a profile: inside the network service both look the same. A request is only written when it was let in at its start. `--c1-record-private` records them too, and then the `NetworkRequest` with the `Url` has `Flags` 1.
 
 ## WebRTC
 
@@ -126,7 +126,9 @@ differ from what the browser goes by now. Agents see neither.
 
 - `automatic` in the state says that this session is kept because of `keep`. `keep/` makes it one that somebody kept by hand.
 - The beginning of a session is gone when the first of `parts` has a number above 1.
-- A page, frame or worker of a private window has `Flags` 1 in its `RealmBegin`.
+- What is of a private window says so: `Flags` 1 in `RealmBegin` and in the `NetworkRequest` with the `Url`, 2 in `StreamBegin`, 8 in
+  `CookieOutcome`. A thread says it in its first record, so it is known also when that of a page is lost. Agents never see any of it
+  (docs/AGENTS.md). In the C1 page these pages carry "private window".
 
 ## Without any switch
 

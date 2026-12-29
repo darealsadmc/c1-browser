@@ -425,12 +425,19 @@ struct RunPlace {
   std::string name;
 };
 
+// All pages of a process are of one profile, so this holds for everything in it.
+bool InPrivateWindow() {
+  static const bool yes = base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(c1::kRecordSwitch) == c1::kPrivateWindow;
+  return yes;
+}
+
 // One per thread. A worker's ends with its thread; the main thread's ends with the process.
 class Stream : public C1Answers::Recorder {
  public:
   Stream() : ring_(Ring::Get().writer()), writer_(ring_, Ring::Get().NextStream()) {
-    // Flag 1: no counter ends with the last record that happened to say it, see WriteCounts().
-    writer_.Begin(Kind::kStreamBegin, 0, Now()).U64(Id::kVersion, c1::kFormatVersion).Latin1(Id::kType, IsMainThread() ? "page" : "worker").U64(Id::kResult, g_every_call).U64(Id::kFlags, 1).Commit();
+    // Flag 1: no counter ends with the last record that happened to say it, see WriteCounts(). Flag 2: a private window. The first record
+    // of a thread always fits, so this is known also when that of a page is lost.
+    writer_.Begin(Kind::kStreamBegin, 0, Now()).U64(Id::kVersion, c1::kFormatVersion).Latin1(Id::kType, IsMainThread() ? "page" : "worker").U64(Id::kResult, g_every_call).U64(Id::kFlags, InPrivateWindow() ? 3 : 1).Commit();
     Existing() = this;
     order_.OnGiveUp(blink::BindRepeating(&Stream::OnOrderGivenUp, blink::Unretained(this)));
   }
@@ -512,10 +519,6 @@ class Stream : public C1Answers::Recorder {
       PutText(r, Id::kName, world->IsIsolatedWorld() ? world->NonMainWorldHumanReadableName() : String());
     }
     r.Commit();
-  }
-  static bool InPrivateWindow() {
-    static const bool yes = base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(c1::kRecordSwitch) == c1::kPrivateWindow;
-    return yes;
   }
   // Whether every call of a realm is recorded, because its site or that of the page around it was named.
   bool Whole(uint32_t realm) const { return !whole_.empty() && whole_.contains(realm); }

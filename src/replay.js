@@ -51,7 +51,7 @@ export function keepTape(
     sockets: true,
     exact: realms.every((r) => !!r.exact),
     realms: pages,
-    tape_places: realms.map(({ home }) => (home ? places.of(home) : [NOBODY_KNOWN])),
+    tape_places: realms.map(({ home, process }) => (home ? places.of(home, process) : [NOBODY_KNOWN])),
     unkept: store.put(Buffer.from(JSON.stringify(unkept))),
     ...order,
   };
@@ -66,6 +66,7 @@ export function readRun(files, seen = () => {}) {
     scripts.add(r);
     sockets.add(r);
     unkept.add(r);
+    if (r.kind === 'StreamBegin' || r.kind === 'RealmBegin') places.began(r);
     if (r.kind === 'RealmBegin') places.add(r.process, r.fields, r.time);
     seen(r);
   };

@@ -7,6 +7,7 @@ import { diff as compare, notCompared, pick } from './diff.js';
 import { evidenceOf } from './evidence.js';
 import { live } from './live.js';
 import { channel } from './channel.js';
+import { forAgents } from './hidden-places.js';
 import { answerFor, hiddenIn, isAsBefore, readRights, redacts, seesContents } from './rights.js';
 import { codeVerbs } from './code-verbs.js';
 import { controlVerbs } from './control-verbs.js';
@@ -116,7 +117,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
 
   const browser = channel({ rights: () => readRights(profileOf(store)) });
   // Commands for a person leave nothing out.
-  const hidden = () => (typed ? hiddenIn(profileOf(store)) : []);
+  const hidden = () => (typed ? forAgents(hiddenIn(profileOf(store))) : []);
   const open = opener(store, hidden);
   const held = new HeldBack(store, hidden);
   const wholeSession = (id) => held.session(id);
@@ -164,7 +165,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
       props: { id: int('Instance id'), n: int('Number of runs', 1, 20), label: str('Group name; default is replay-<id>'), functions: flag('Also count how often each function runs, for code'), headless: flag('Run without a window') },
       run: ({ id, n, ...o }, step) => { const src = wholeSession(id); if (isLive(src) && !(src.url && count('requests', id))) throw new Error(`Instance ${id} is a watched session without a starting address or saved answers, so it cannot be replayed`); return repeat(n, () => run(store, src.url, { ...o, label: o.label ?? `replay-${id}`, replay: src }), step); },
     },
-    instances: { about: 'List recorded instances. kind is capture (start with show) or watched (start with overview).', args: [], props: {}, run: () => store.all('SELECT * FROM instances ORDER BY id').filter(i => held.mayName(i.url)).map(summary) },
+    instances: { about: 'List recorded instances. kind is capture (start with show) or watched (start with overview).', args: [], props: {}, run: () => store.all('SELECT * FROM instances ORDER BY id').filter(i => held.mayList(i)).map(summary) },
     watch: {
       about: 'Open a page and watch it for some seconds: what it runs, takes, sends and stores, and why. Returns an overview.',
       args: ['url', 'seconds'], need: ['url'],
@@ -340,6 +341,17 @@ export function harness(store, { mask, typed = false, structure = false, anySite
       return answer; // A capture has no recording, and other numbers are no session
     }
   };
+  // An answer about a recording with private windows says that they are not in it.
+  const windowsOf = (input) => {
+    const from = recordingOf(input);
+    if (from === undefined) return {};
+    try {
+      const { pages, requests, cookies } = open.known(String(from))?.session.leftPrivate ?? {};
+      return pages || requests || cookies ? { private_windows: 'left out, agents never see them' } : {};
+    } catch {
+      return {}; // Not a recording. Then the answer has said so
+    }
+  };
   const caution = new Caution();
   // The pages of the open browser and of the recording that was asked about last.
   let asked = 'live';
@@ -357,6 +369,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
     const answer = await verbs[name].run(input, step);
     const evidence = evidenceOf(store, name, verbs[name], input);
     const told = typed ? withNames(input, render(answer, typed)) : render(answer, typed);
+    if (typed && told && typeof told === 'object' && !Array.isArray(told)) Object.assign(told, windowsOf(input));
     return evidence && !Array.isArray(told) ? { ...told, evidence } : told;
   };
   // `step(done, total, words)` is told how far a long task is. `ask({ host, message })` asks the person, see caution.js.

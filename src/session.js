@@ -10,7 +10,7 @@ import { EngineItems } from './engine.js';
 import { Flows } from './flows.js';
 import { markOf } from './leave-out.js';
 import { Peers } from './peers.js';
-import { HiddenPlaces, isOut, NO_ASKER, Owners, sitesOf } from './hidden-places.js';
+import { HiddenPlaces, hidesSites, isOut, NO_ASKER, Owners, PRIVATE, SENT_IN_PRIVATE, sitesOf } from './hidden-places.js';
 import { HIDDEN, readdressed } from './sites.js';
 import { md5 } from './digests.js';
 import { Unasked } from './unasked.js';
@@ -58,6 +58,7 @@ export class Session {
   #places; // Whose the frames and workers are
   #veiled = new Set(); // Pages that show such a site now
   #homes = new WeakMap(); // Item -> the place it happened in
+  #private = { pages: new Set(), sent: new WeakSet(), left: { requests: 0, cookies: 0, tasks: new Set(), marks: new Set() } }; // Of private windows
   #told; // For `places`: whose everything is, whatever is hidden
   #pauses = new Map();
   #calls = new Map(); // Events of API calls by thread and number of their record
@@ -139,6 +140,8 @@ export class Session {
   get unknownPlaces() { return this.#places.unknown; }
   /** Requests and cookies that are left out while a site is hidden, because no record says which page they are of. */
   get unasked() { return this.#unasked.left; }
+  /** What is left out because it is of a private window: how many pages, requests and cookies, and where these are. */
+  get leftPrivate() { return { pages: isOut([PRIVATE], this.#hidden) ? this.#private.pages.size : 0, ...this.#private.left }; }
   /** Of a shown page, but left out, because its tab was at a hidden site when they were understood. */
   justBefore = { events: 0, scripts: 0 };
   // The date of the newest record.
@@ -168,8 +171,9 @@ export class Session {
     return isOut(sitesOf(url), this.#hidden);
   }
   // Everything that decides whether an item is left out says so here, also while nothing is hidden.
-  #owned(thing, { url, home, page }) {
-    this.#told?.add(thing, sitesOf(url), this.#places.of(home), this.#told.pages.get(page) ?? []);
+  #owned(thing, { url, home, page, pid }) {
+    const process = thing?.pid ?? pid;
+    this.#told?.add(thing, sitesOf(url), this.#places.of(home, process), this.#told.pages.get(page) ?? [], this.#private.sent.has(thing) ? [SENT_IN_PRIVATE] : []);
   }
   /** Whose an item or a script is, see hidden-places.js. Undefined when that was not asked for. */
   placeOf(thing) {
@@ -184,7 +188,7 @@ export class Session {
     if (!item.veiled) this.#owned(item, { url: address, home, page: item.page });
     if (home) this.#homes.set(item, home);
     if (item.veiled) return;
-    const isOutItself = this.#isHidden(address) || this.#places.isOut(home);
+    const isOutItself = this.#isHidden(address) || this.#places.isOut(home, item.pid) || (this.#private.sent.has(item) && isOut([SENT_IN_PRIVATE], this.#hidden));
     if (!isOutItself && !this.#veiled.has(item.page)) return;
     if (!isOutItself && this.#homes.has(item) && !this.#places.isOut(this.#homes.get(item))) this.justBefore.events++;
     if (!isOutItself) this.#withTab.add(item);
@@ -193,7 +197,7 @@ export class Session {
   #withTab = new WeakSet(); // Hidden for no other reason than where their tab was
   // No record says who asked for it. `record` and `first` as in unasked.js.
   #withhold(item, record, first) {
-    const isHeld = this.#hidden.length > 0 && !item.veiled;
+    const isHeld = hidesSites(this.#hidden) && !item.veiled;
     this.#unasked.add(item, { isHeld, first, record });
     if (!isHeld) return;
     const { id, at, kind } = item;
@@ -228,11 +232,24 @@ export class Session {
     return all?.size === 1 ? [...all][0] : undefined;
   }
 
+  // A request or a cookie that says itself that it is of a private window. No page need be known for that.
+  #addSent(item, isPrivate, { task, mark }) {
+    if (isPrivate) this.#private.sent.add(item);
+    this.#add(item);
+    if (!isPrivate || !item.veiled) return item;
+    const { left } = this.#private;
+    if (task !== undefined && !left.tasks.has(task)) left.requests++;
+    if (task !== undefined) left.tasks.add(task);
+    if (mark !== undefined) { left.marks.add(mark); left.cookies++; }
+    return item;
+  }
+
   #record(r) {
     const f = r.fields;
+    if (r.kind === 'StreamBegin' || r.kind === 'RealmBegin') this.#places.began(r);
     if (r.kind === 'RealmBegin') {
       this.#places.add(r.process, f, r.time);
-      this.#told?.add(undefined, this.#places.of(f)); // Also a frame in which nothing else happened
+      this.#told?.add(undefined, this.#places.of(f, r.process)); // Also a frame in which nothing else happened
     }
     this.#newest = Math.max(this.#newest, r.time / 1e6);
     if (r.kind === 'PartBegin') this.#clock ??= f.value - r.time / 1e6;
@@ -254,22 +271,25 @@ export class Session {
   #realm(process, f, at) {
     const top = f.top ?? f.frame;
     this.#tops.set(f.frame, top);
+    const isPrivate = this.#places.isPrivate(process);
+    if (isPrivate) this.#ofWindow(top);
     if (f.frame === top && !f.world && /^(https?|file):/.test(f.url)) {
-      this.#told?.pages.set(top, sitesOf(f.url));
-      if (this.#isHidden(f.url)) {
+      this.#told?.pages.set(top, [...sitesOf(f.url), ...(isPrivate ? [PRIVATE] : [])]);
+      if (this.#isHidden(f.url) || (isPrivate && isOut([PRIVATE], this.#hidden))) {
         this.#veiled.add(top);
         this.pages.delete(top);
       } else this.#veiled.delete(top);
     }
     if (this.#veiled.has(top)) return;
+    const mark = isPrivate && { private: true };
     if (isOwn(f.url)) return;
     this.#processPages.set(process, (this.#processPages.get(process) ?? new Set()).add(top));
     if (f.frame === top && /^(https?|file):/.test(f.url)) {
       // Isolated worlds of extensions come later and are not a new visit.
       const known = this.pages.get(top);
       if (!f.world) this.#backAgain(top);
-      if (!f.world) this.visits.push({ page: top, url: f.url, since: this.#at(at), process });
-      this.pages.set(top, { id: top, url: f.url, process, since: f.world && known ? known.since : this.#at(at) });
+      if (!f.world) this.visits.push({ page: top, url: f.url, since: this.#at(at), process, ...mark });
+      this.pages.set(top, { id: top, url: f.url, process, since: f.world && known ? known.since : this.#at(at), ...mark });
     }
     // The document of a frame is asked for before the frame can say anything. Two processes write these records, so
     // that of the frame can come first all the same.
@@ -280,6 +300,12 @@ export class Session {
       this.#unasking.push(born);
       if (this.#unasking.length > 200) this.#unasking.shift();
     }
+  }
+  // Every document of a private window is private, also an empty one, and it stays so.
+  #ofWindow(top) {
+    this.#private.pages.add(top);
+    if (!this.#told?.pages.has(top)) this.#told?.pages.set(top, [PRIVATE]);
+    if (isOut([PRIVATE], this.#hidden)) this.#veiled.add(top);
   }
   #isDocument({ hops }, { top, realm }) {
     this.#isAsked(hops[0], realm);
@@ -301,11 +327,11 @@ export class Session {
       const before = item;
       if (before) this.#change(before, { redirected: this.#isHidden(f.url) ? HIDDEN : f.url });
       const socket = /^wss?:/.test(f.url) || f.method === 'WebTransport';
-      item = this.#add({
+      item = this.#addSent({
         kind: 'send', at: this.#at(ms), method: f.method ?? (socket ? 'WebSocket' : 'GET'), url: f.url, sent: 0, received: 0, stack: [], page: before?.page,
         ...(f.process && { pid: f.process }),
         why: before ? [before.veiled ? { what: HIDDEN } : { what: 'the server redirected here', who: { url: before.url } }] : [{ gap: 'no script initiator: parser, browser or user' }],
-      });
+      }, !!(f.flags & 1), { task: f.task });
       this.#sends.set(f.task, item);
       this.#remember(f.task, item, before);
       if (before) this.#redirected(before, item, f.task);
@@ -352,14 +378,15 @@ export class Session {
   #serverCookie(i) {
     const r = this.#byRequest.get(i.request) ?? this.#byAnswer.get(i.answer);
     const { name, domain, rules, size, removes, count, stored, refused, because, httpOnly, unsure, url } = i;
+    const mark = markOf(i.mark, i.time);
     const why = r ? [{ what: 'a server sent it with its answer', who: { url: r.url } }] : [{ gap: whoSet(unsure) }];
-    const item = this.#add({
+    const item = this.#addSent({
       kind: 'store', at: this.#at(i.time), page: r ? r.page : this.#pageOf(undefined, i.mark[0]), from: r?.url ?? url,
       by: unsure === 'writer' ? 'unknown' : 'server', name, domain, rules, size, removes, count, stored, refused, because, httpOnly, stack: [], why,
-    });
+    }, i.isPrivate, { mark });
     if (this.#told) this.#told.add(item, sitesOf(url), (r && this.#told.of(r)) ?? []);
     if (r?.veiled || this.#isHidden(url)) this.#hide(item);
-    if (!r || this.#unasked.has(r)) this.#withhold(item, { cookie: markOf(i.mark, i.time) }, r);
+    if (!r || this.#unasked.has(r)) this.#withhold(item, { cookie: mark }, r);
     if (!r || r.page !== undefined) return;
     if (!this.#gave.has(r)) this.#gave.set(r, []);
     this.#gave.get(r).push(item);
@@ -467,19 +494,19 @@ export class Session {
   }
   #hides({ url, home, frame, mark }) {
     if (!this.#hidden.length && !this.#told) return false;
-    this.#owned(undefined, { url, home, page: this.#pageOf(frame, mark[0]) });
-    return this.#isHidden(url) || this.#places.isOut(home) || this.#veiled.has(this.#pageOf(frame, mark[0]));
+    this.#owned(undefined, { url, home, page: this.#pageOf(frame, mark[0]), pid: mark[0] });
+    return this.#isHidden(url) || this.#places.isOut(home, mark[0]) || this.#veiled.has(this.#pageOf(frame, mark[0]));
   }
   #keepScript(s) {
     // It keeps its number.
     if (this.#hides(s)) {
-      if (s.home && !this.#isHidden(s.url) && !this.#places.isOut(s.home)) this.justBefore.scripts++;
+      if (s.home && !this.#isHidden(s.url) && !this.#places.isOut(s.home, s.mark[0])) this.justBefore.scripts++;
       this.scripts.push({ id: this.scripts.length, url: '', kind: s.kind, at: this.#at(s.time), veiled: true });
-      this.#owned(this.scripts.at(-1), { url: s.url, home: s.home, page: this.#pageOf(s.frame, s.mark[0]) });
+      this.#owned(this.scripts.at(-1), { url: s.url, home: s.home, page: this.#pageOf(s.frame, s.mark[0]), pid: s.mark[0] });
       return this.scripts.length - 1;
     }
     this.scripts.push({ id: this.scripts.length, url: s.url, kind: s.kind, source: this.#light ? undefined : s.source, line: s.line, column: s.column, ...(s.inline && { inline: true }), page: this.#pageOf(s.frame, s.mark[0]), at: this.#at(s.time), maker: s.stack?.[0], ...(s.failed && { failed: true }), ...(s.world && { world: s.world }) });
-    this.#owned(this.scripts.at(-1), { url: s.url, home: s.home, page: this.scripts.at(-1).page });
+    this.#owned(this.scripts.at(-1), { url: s.url, home: s.home, page: this.scripts.at(-1).page, pid: s.mark[0] });
     return this.scripts.length - 1;
   }
 
@@ -513,7 +540,7 @@ export class Session {
 
   #count({ name, group, n, time, since, frame, home, url, worker, world, mark }) {
     const page = this.#pageOf(frame, mark[0]) ?? this.#workerPages.get(worker);
-    if (this.#veiled.has(page) || this.#isHidden(worker) || this.#places.isOut(home)) return;
+    if (this.#veiled.has(page) || this.#isHidden(worker) || this.#places.isOut(home, mark[0])) return;
     this.totals.push({ kind: 'count', name, group, n, at: this.#at(time), ...(since !== undefined && { since: this.#at(since) }), page, url, pid: mark[0], ...(worker && { worker }), ...(world && { world }) });
   }
 

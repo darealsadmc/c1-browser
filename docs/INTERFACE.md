@@ -285,4 +285,4 @@ browser has to answer two more questions, which the engine does not do yet; unti
 
 There is no question that removes one. `node scripts/interface.js serve <recording>` answers both, to work on the list.
 
-Private, guest and Tor windows are not recorded, and the page says so when one is in front. `--c1-record-private` or the setting `private` changes that.
+Private, guest and Tor windows are not recorded, and the page says so when one is in front. `--c1-record-private` or the setting `private` changes that. Their pages then say "private window" in the list of sites, and agents still see nothing of them.

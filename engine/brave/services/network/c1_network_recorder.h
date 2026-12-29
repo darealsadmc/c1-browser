@@ -28,8 +28,9 @@ namespace network {
 COMPONENT_EXPORT(NETWORK_SERVICE) void C1StartNetworkRecorder(base::OnceCallback<void(mojo::GenericPendingReceiver)> bind);
 
 // A network context that keeps nothing on disk belongs to a private window, or to the browser itself. What goes through it is not recorded,
-// unless --c1-record-private says so. Call with false before the context is gone: its address can be used again.
-void C1LeaveOut(const net::URLRequestContext* context, bool leave_out);
+// unless --c1-record-private says so, and then each request says where it is from: agents never see it.
+// Call with false before the context is gone: its address can be used again.
+void C1MarkPrivate(const net::URLRequestContext* context, bool is_private);
 
 // Before anything is sent, and again for every redirect that is followed. Answers from the cache never send headers, so this is separate.
 // `process` is the page process that asked, 0 for the browser itself. `id` is the DevTools request id.

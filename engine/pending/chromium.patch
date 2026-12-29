@@ -108,6 +108,28 @@ index 54bffb1..4c0f031 100644
      }
  
      if (cookie->access_result.status.ShouldWarn()) {
+diff --git a/services/network/network_context.cc b/services/network/network_context.cc
+index e90048b..cc5cf1d 100644
+--- a/services/network/network_context.cc
++++ b/services/network/network_context.cc
+@@ -886,7 +886,7 @@ NetworkContext::NetworkContext(
+       std::move(on_url_request_context_builder_configured));
+   url_request_context_ = url_request_context_owner_.url_request_context.get();
+   if (!params_->file_paths) {
+-    C1LeaveOut(url_request_context_, true);
++    C1MarkPrivate(url_request_context_, true);
+   }
+   url_request_context_->set_tor_mode(
+       ToURLRequestContextTorMode(params_->tor_mode));
+@@ -1058,7 +1058,7 @@ void NetworkContext::CreateNetLogEntriesForActiveWebSockets(
+ #endif  // BUILDFLAG(ENABLE_WEBSOCKETS)
+ 
+ NetworkContext::~NetworkContext() {
+-  C1LeaveOut(url_request_context_, false);
++  C1MarkPrivate(url_request_context_, false);
+   is_destructing_ = true;
+ 
+   // Clear pending HttpCacheDataRemovers and counters explicitly to cancel
 diff --git a/services/network/url_loader.cc b/services/network/url_loader.cc
 index 0a82471..2d5a973 100644
 --- a/services/network/url_loader.cc

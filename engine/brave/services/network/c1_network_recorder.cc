@@ -112,7 +112,7 @@ Recorder* Get() { return g_recorder.load(std::memory_order_acquire); }
 uint32_t Number(const net::URLRequest& request) { return request.net_log().source().id; }
 
 // Contexts can be older than the recorder.
-class LeftOut {
+class PrivateContexts {
  public:
   void Set(const net::URLRequestContext* context, bool on) {
     base::AutoLock lock(lock_);
@@ -122,8 +122,8 @@ class LeftOut {
     base::AutoLock lock(lock_);
     return contexts_.contains(Key(context));
   }
-  static LeftOut& Get() {
-    static base::NoDestructor<LeftOut> all;
+  static PrivateContexts& Get() {
+    static base::NoDestructor<PrivateContexts> all;
     return *all;
   }
 
@@ -133,6 +133,11 @@ class LeftOut {
   base::Lock lock_;
   std::set<uintptr_t> contexts_ GUARDED_BY(lock_);
 };
+
+bool RecordsPrivate() {
+  static const bool yes = base::CommandLine::ForCurrentProcess()->HasSwitch(c1::kRecordPrivateSwitch);
+  return yes;
+}
 
 constexpr size_t kPart = 32 * 1024;
 
@@ -172,18 +177,17 @@ void C1StartNetworkRecorder(base::OnceCallback<void(mojo::GenericPendingReceiver
   });
 }
 
-void C1LeaveOut(const net::URLRequestContext* context, bool leave_out) {
-  static const bool everything = base::CommandLine::ForCurrentProcess()->HasSwitch(c1::kRecordPrivateSwitch);
-  if (!everything) LeftOut::Get().Set(context, leave_out);
-}
+void C1MarkPrivate(const net::URLRequestContext* context, bool is_private) { PrivateContexts::Get().Set(context, is_private); }
 
 void C1NetworkRequest(const net::URLRequest& request, const std::string& url, const std::optional<std::string>& id, uint32_t process) {
   Recorder* recorder = Get();
-  if (!recorder || LeftOut::Get().Has(request.context())) return;
+  const bool is_private = PrivateContexts::Get().Has(request.context());
+  if (!recorder || (is_private && !RecordsPrivate())) return;
   recorder->Open(Number(request));
   recorder->Write(Kind::kNetworkRequest, Number(request), [&](BrowserRecord& r) {
     r.Latin1(Id::kUrl, url).U64(Id::kProcess, process);
     if (id) r.Latin1(Id::kRequest, *id);
+    if (is_private) r.U64(Id::kFlags, 1);
   });
 }
 
@@ -276,10 +280,14 @@ void C1SocketEnd(uint32_t number, int error, uint32_t code, const std::string& r
 
 uint32_t C1TransportStart(const net::URLRequestContext* context, const std::string& url) {
   Recorder* recorder = Get();
-  if (!recorder || LeftOut::Get().Has(context)) return 0;  // No request ever has the number 0, so nothing more is written.
+  const bool is_private = PrivateContexts::Get().Has(context);
+  if (!recorder || (is_private && !RecordsPrivate())) return 0;  // No request ever has the number 0, so nothing more is written.
   const uint32_t number = net::NetLog::Get()->NextID();
   recorder->Open(number);
-  recorder->Write(Kind::kNetworkRequest, number, [&](BrowserRecord& r) { r.Latin1(Id::kUrl, url).Latin1(Id::kMethod, "WebTransport"); });
+  recorder->Write(Kind::kNetworkRequest, number, [&](BrowserRecord& r) {
+    r.Latin1(Id::kUrl, url).Latin1(Id::kMethod, "WebTransport");
+    if (is_private) r.U64(Id::kFlags, 1);
+  });
   return number;
 }
 

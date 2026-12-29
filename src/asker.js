@@ -6,7 +6,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { isOut } from './hidden-places.js';
 
 export const REFUSED =
-  'This holds a site the person has hidden from agents, or nothing says whose it is. ' +
+  'This is of a private window or a site the person has hidden from agents, or nothing says whose it is. ' +
   'overview, events and scripts answer without it; name one thing with recording and event';
 const BYTES = { requests: ['req_body', 'resp_body'], scripts: ['hash'], frames: ['body'], texts: ['hash'] };
 // An event also names who called it and why, so it is only shown from a session without any hidden site.

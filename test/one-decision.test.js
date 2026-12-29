@@ -88,6 +88,7 @@ test('calls tells nothing of the pages of a hidden site, and says that it left t
 
 // Who asks something else than "whose is this thing", and what. Everything else goes through isOut() with a place.
 const NAMES = {
+  'held-back.js': 'mayList(), for the two lists of sessions',
   'library-verbs.js': 'the address where a session began, which is all that the list says of it',
   'verbs.js': 'the same, for the list of instances',
   'target-verbs.js': 'the address where another session began, named beside a script that may be told',
@@ -108,9 +109,9 @@ test('nobody else compares sites with the hidden ones', () => {
       .toSorted();
   const compares = (text) => /import \{[^}]*\bcovers\b[^}]*\} from '\.\/sites\.js'/.test(text);
   assert.deepEqual(those(compares), Object.keys(LISTS).toSorted());
-  assert.deepEqual(those((text) => text.includes('.mayName(')), Object.keys(NAMES).toSorted()); // prettier-ignore
+  assert.deepEqual(those((text) => /\.may(?:Name|List)\(/.test(text)), Object.keys(NAMES).toSorted()); // prettier-ignore
   const reads = (text) => /\bhidden(?:\(\))?\.(?:some|includes|find|filter)\(/.test(text);
-  assert.deepEqual(those(reads), [], 'a list of hidden sites searched by hand');
+  assert.deepEqual(those(reads), ['hidden-places.js'], 'a list of hidden sites searched by hand');
 });
 
 // What somebody made from sessions says from which places, and is only told when all of them may be.

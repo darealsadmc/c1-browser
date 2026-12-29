@@ -631,7 +631,7 @@ function drawSites() {
   const now = current();
   const vm = shownVm();
   $('site').title = vm?.title ?? '';
-  const label = p => `${host(p.url)}${new URL(p.url, 'http://x').pathname.slice(0, 40)}`;
+  const label = p => `${host(p.url)}${new URL(p.url, 'http://x').pathname.slice(0, 40)}${p.private ? ' (private window)' : ''}`;
   const options = [...pages].reverse().map(p => el('option', { value: p.id, selected: p.id === app.state.page }, label(p)));
   const next = [el('option', { value: '', selected: !app.state.page }, vm?.text ?? (now ? label(now) : opened ? 'No page known' : 'No site opened yet')), ...options, el('option', { value: 'all', selected: app.state.page === 'all' }, 'All sites')];
   const same = next.length === $('site').options.length && next.every((o, i) => o.text === $('site').options[i].text && o.selected === $('site').options[i].selected);
@@ -1279,7 +1279,7 @@ const palette = new Palette({
     { kind: 'Views', isFirst: true, rows: VIEWS.map((tab, n) => ({ name: tab, about: n < 9 ? String(n + 1) : '', run: () => app.open(tab) })) },
     { kind: 'Actions', isFirst: true, rows: ACTIONS },
     { kind: 'Opcodes', rows: opcodesByName(app, tracer).map(({ opcode, ...row }) => ({ ...row, run: () => { app.open('VM'); tracer.set({ part: 'opcodes', opcode }); } })) },
-    { kind: 'Sites', rows: [...pages].reverse().map(p => ({ name: host(p.url), about: p.url, run: () => app.set({ page: p.id }) })) },
+    { kind: 'Sites', rows: [...pages].reverse().map(p => ({ name: host(p.url), about: `${p.url}${p.private ? '  private window' : ''}`, run: () => app.set({ page: p.id }) })) },
   ],
 });
 document.body.append(palette.node);
