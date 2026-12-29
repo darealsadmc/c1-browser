@@ -6,6 +6,7 @@ import { groupOf, parseCookie } from './engine.js';
 import { filesOf, findRecording } from './opened.js';
 import { Buffer, unpack } from './platform.js';
 import { RecordingReader } from './recording.js';
+import { readTapes } from './tape.js';
 import { textOf as textIn } from './unwrap.js';
 
 const PIECE = 8 << 20;
@@ -42,7 +43,8 @@ export class SecretSources {
   #session(store, id, isOver) {
     if (this.#saved.get(id)) return;
     this.#saved.set(id, isOver);
-    const [{ cookies }] = store.all('SELECT cookies FROM instances WHERE id=?', id);
+    const [{ cookies, config }] = store.all('SELECT cookies, config FROM instances WHERE id=?', id);
+    this.#tape(store, config);
     for (const { value } of JSON.parse(cookies ?? '[]')) this.#values.add(value);
     const sql = 'SELECT url, req_headers, resp_headers, req_body FROM requests WHERE instance=?';
     for (const { url, req_headers: sent, resp_headers: got, req_body: hash } of store.all(sql, id)) {
@@ -54,6 +56,18 @@ export class SecretSources {
       } catch {} // The body is gone, so no answer can hold it either.
     }
     this.#recording(filesOf(store, id));
+  }
+
+  // A capture keeps no recording, only the answers its page was given.
+  #tape(store, config) {
+    const { tape } = JSON.parse(config ?? '{}');
+    if (!tape) return;
+    try {
+      for (const { apis } of readTapes(store.get(tape)))
+        for (const [api, runs] of apis)
+          for (const { kind, text } of isStore(api) && !/\.key$/.test(api) ? runs : [])
+            if (text && kind !== ANSWER.bytes) this.#kept(api, textOf(kind, text));
+    } catch {} // Without the tape no replay can show these answers either.
   }
 
   // A recording that is still being written is read on from where it ended last time.

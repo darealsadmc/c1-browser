@@ -123,27 +123,34 @@ export class SecretValues {
     return false;
   }
 
+  // Where the secrets stand in the original of a reading.
+  *#places(view) {
+    for (const [begin, end] of this.#pieces(foldOf(view.text))) {
+      const ends = [view.begin(begin), view.end(end - 1), view.begin(end - 1), view.end(begin)];
+      yield [Math.min(...ends), Math.max(...ends)];
+    }
+  }
+
   /** The text with `put(length)` in place of every secret. */
   hide(text, put) {
     if (text.length < BLOCK || !this.#runs.size) return text;
     const found = [];
-    for (const view of readings(text)) {
-      for (const [begin, end] of this.#pieces(foldOf(view.text))) {
-        const ends = [view.begin(begin), view.end(end - 1), view.begin(end - 1), view.end(begin)];
-        found.push([Math.min(...ends), Math.max(...ends)]);
-      }
-    }
-    if (!found.length) return text;
-    found.sort(([a], [b]) => a - b);
-    let out = '';
-    let done = 0;
-    for (let n = 0; n < found.length; n++) {
-      const [begin] = found[n];
-      let [, end] = found[n];
-      while (n + 1 < found.length && found[n + 1][0] <= end) end = Math.max(end, found[++n][1]);
-      out += text.slice(done, begin) + put(end - begin);
-      done = end;
-    }
-    return out + text.slice(done);
+    for (const view of readings(text)) found.push(...this.#places(view));
+    return withPut(text, found, put);
   }
+}
+
+function withPut(text, found, put) {
+  if (!found.length) return text;
+  found.sort(([a], [b]) => a - b);
+  let out = '';
+  let done = 0;
+  for (let n = 0; n < found.length; n++) {
+    const [begin] = found[n];
+    let [, end] = found[n];
+    while (n + 1 < found.length && found[n + 1][0] <= end) end = Math.max(end, found[++n][1]);
+    out += text.slice(done, begin) + put(end - begin);
+    done = end;
+  }
+  return out + text.slice(done);
 }

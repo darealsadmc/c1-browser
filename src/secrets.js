@@ -88,24 +88,28 @@ export class Secrets {
     const isNamed = words.some((n) => KEYED.test(n));
     const isKept = words.some((n) => isStore(n) || SECRET_HEADER.test(n.replace(/^.*header[. ]/, '')));
     return mapped(x, (key, v) => {
-      if (KEYED.test(key) || (isNamed && BESIDE.includes(key))) return this.#whole(v, true);
-      return isKept && STORED.includes(key) ? this.#whole(v, false) : this.#named(v);
+      if (KEYED.test(key) || (isNamed && BESIDE.includes(key))) return this.#whole(v, this.#asNamed);
+      if (!isKept || !STORED.includes(key)) return this.#named(v);
+      // What a page only writes stands in no tape of a capture. Here it is seen, and it may stand elsewhere as well.
+      return this.#whole(v, BESIDE.includes(key) ? this.#asStored : undefined);
     });
   }
-  #whole(x, learns) {
+  #asNamed = (value) => this.#values.addNamed(value);
+  #asStored = (value) => this.#values.add(value);
+  #whole(x, learn) {
     if (typeof x === 'string') {
       if (!x || isMark(x)) return x;
-      if (learns) this.#values.addNamed(x);
+      learn?.(x);
       return markOf(x.length);
     }
-    if (Array.isArray(x)) return x.map((v) => this.#whole(v, learns));
-    if (isMap(x)) return mapped(x, (key, v) => (key === 'source' ? v : this.#whole(v, learns)));
-    return typeof x === 'number' && learns ? markOf(String(x).length) : x;
+    if (Array.isArray(x)) return x.map((v) => this.#whole(v, learn));
+    if (isMap(x)) return mapped(x, (key, v) => (key === 'source' ? v : this.#whole(v, learn)));
+    return typeof x === 'number' && learn === this.#asNamed ? markOf(String(x).length) : x;
   }
 
   #stored(x) {
     if (Array.isArray(x)) return x.map((v) => this.#stored(v));
-    return isMap(x) ? mapped(x, (key, v) => (key === 'value' ? this.#whole(v, false) : this.#stored(v))) : x;
+    return isMap(x) ? mapped(x, (key, v) => (key === 'value' ? this.#whole(v) : this.#stored(v))) : x;
   }
 
   #known(x) {

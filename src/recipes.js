@@ -17,7 +17,8 @@ export const RECIPES = [
     input: { name: 'request', about: 'Part of its address, or an event number' },
     steps: [
       LIVE, 'events with kind send and part of the address finds its number.',
-      'follow with that event: its fields, the readings found in them, and the steps that packed it. "sure" means the values were compared.',
+      'payload with that event: each field, the readings it was calculated from, and the instructions of a VM that did it.',
+      'Where payload finds nothing, follow with that event: the readings found in its fields, and the steps that packed it. "sure" means the values were compared.',
       'why with that event: what led to it. source with that event shows the function; caller 1, 2 and so on go outwards.',
       'For a field nothing explains, ask first with its value tells where that value turned up first.',
       'Answer as a table: field, what it holds, from where, how sure. Then the packing function with script, line and column.',
@@ -60,7 +61,7 @@ export const RECIPES = [
     name: 'why-broken', title: 'Why does this page not work?', about: 'Whether the site, Brave or C1 is the cause.',
     input: { name: 'site', about: 'Address of the site' },
     steps: [
-      'blame the address: the same page in plain Brave and in C1, and what differs in every run.',
+      'blame the address (a tool of change): the same page in plain Brave and in C1, and what differs in every run.',
       'If nothing differs, the cause is the site or Brave: failed requests and missing files in overview. When it worked before, compare a recording of then with one of now.',
       'If something differs, why on the first event that differs. Say plainly when C1 is the cause.',
     ],

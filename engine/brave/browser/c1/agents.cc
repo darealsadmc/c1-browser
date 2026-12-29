@@ -87,6 +87,7 @@ bool Agents::Set(const std::string& json) {
   Rights now;
   // Whoever does not speak of hidden sites, such as a button that only ends control, does not mean to show them.
   now.hidden = rights_.hidden;
+  now.redact = rights_.redact;
   if (!Read(json, now)) return false;
   const Rights before = std::exchange(rights_, now);
   Apply(Narrower(before, now));
@@ -102,6 +103,10 @@ bool Agents::Read(const std::string& json, Rights& rights) {
   const auto known = std::ranges::find(kLevels, *level);
   if (known == kLevels.end()) return false;
   rights.level = static_cast<Level>(known - kLevels.begin());
+  if (const base::Value* redact = all->Find("redact")) {
+    if (!redact->is_bool()) return false;
+    rights.redact = redact->GetBool();
+  }
   return ReadSites(*all, "sites", rights.sites) && ReadSites(*all, "hidden", rights.hidden);
 }
 
@@ -115,6 +120,7 @@ base::DictValue Agents::State() const {
       .Set("level", kLevels[static_cast<size_t>(rights_.level)])
       .Set("sites", Names(rights_.sites))
       .Set("hidden", Names(rights_.hidden))
+      .Set("redact", rights_.redact)
       .Set("connected", static_cast<int>(sessions_.size()));
 }
 
