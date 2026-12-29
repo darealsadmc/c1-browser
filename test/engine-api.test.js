@@ -5,10 +5,10 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { launch } from '../src/browser.js';
+import { launch, testBuild } from '../src/browser.js';
 import { readRecording } from '../src/recording.js';
 
-const OURS = process.env.C1_ENGINE ?? path.join(process.env.C1_SRC ?? 'C:\\src\\c1', 'src/out/Component/brave.exe');
+const OURS = testBuild();
 const skip = fs.existsSync(OURS) ? false : 'our browser build is not on this computer';
 const LOOP = 1_000_000;
 const PAGES = {
