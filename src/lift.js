@@ -856,6 +856,7 @@ function cut(records, dispatch, about, most) {
     programs,
     steps,
     runs,
+    total: shadow.steps, // Bytecodes of the whole script
     globals,
     made,
     versions,
