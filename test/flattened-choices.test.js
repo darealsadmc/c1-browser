@@ -19,6 +19,12 @@ const BLOCKS = {
   'and with or, not known': `case 1: a = x > 1 && 5 || 7; s = 2; break; ${END}`,
   'and with or, about the state': `case 1: a = s > 0 && 5 || f(7); s = 2; break; ${END}`,
   'two choices in one list': `case 1: a = [s == 1 ? f(1) : 2, !s]; s = 2; break; case 2: return a.join();`,
+  'a condition behind an assignment': `case 1: a = (s = 2, x = 1, x > 4 ? 7 : 8); break; ${END}`,
+  'the same one level further in': `case 1: a = (s = 2, (x = 1, (x > 4 ? 7 : 8))); break; ${END}`,
+  'a condition behind a call': `case 1: a = f(x = 9) + (s = 2, x > 4 ? 7 : 8); break; ${END}`,
+  'a condition that writes what was read': `case 1: a = x + ((x = 3) ? 1 : 2) + (s = 2, x); break; ${END}`,
+  'a next state behind an assignment': `case 1: s = (x = x + 4, x > 4 ? 2 : 3); break; ${END.replace('a;', 'x;')} case 3: return -x;`,
+  'a sum that reads itself first': `case 1: a = 5; a += (a = 1) ? 2 : 3; s = 2; break; ${END}`,
 };
 const run = (code) => String(vm.runInNewContext(code, {}, { timeout: 1000 }));
 

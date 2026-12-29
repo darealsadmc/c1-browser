@@ -124,6 +124,9 @@ export class FlatStart {
       const reason = this.#unfit(v);
       if (reason) unclear(reason);
     }
+    // A `var` lives on after the loop.
+    const isAfter = (id) => !this.isInside(id, this.node.body);
+    if ([...inner].some((v) => v.refs.some(isAfter))) unclear('a variable of the loop is read outside of it');
     // What the state is calculated from and compared with, as far as it can be followed as well.
     const extend = (node) => {
       for (const x of calculatedFrom(node)) {
