@@ -67,12 +67,13 @@ export function timeline(app, items, time) {
   const lines = linesOf(items, way);
   const choices = Object.entries(WAYS).map(([key, { title }]) => [title, key === way, () => app.set({ lines: key })]);
   const chosen = app.state.chosen;
-  const holds = (line) => typeof chosen === 'number' && line.items.some((i) => i.id === chosen);
+  const holds = (line, to) =>
+    typeof chosen === 'number' ? line.items.some((i) => i.id === chosen) : !!to && chosen === `script ${to.script}`;
   return el('div', { class: 'whole' },
     viewBar(app, 'timeline', choices, `${plural(lines.length, 'line')}  ${plural(items.length, 'event')}`),
     grid(app, 'timeline', {
       rows: lines, empty: 'No events',
-      attributes: ({ to, ...line }) => ({ 'data-script': to?.script, 'data-query': to?.query, chosen: holds(line) }),
+      attributes: ({ to, ...line }) => ({ 'data-script': to?.script, 'data-query': to?.query, chosen: holds(line, to) }),
       columns: [
         { key: 'name', title: WAYS[way].title, width: app.room < 500 ? '150px' : '220px', value: (r) => r.name, apart: (r) => r.name },
         { key: 'calls', title: 'Events', about: 'Recorded events', width: app.room < 500 ? '40px' : '56px', num: true, value: (r) => r.items.length, text: (r) => count(r.items.length) },

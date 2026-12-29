@@ -1,4 +1,5 @@
 // What a file is, from its own bytes. The Content-Type is only what the server says, and scripts hide data in pictures.
+import { framesOf } from './picture-frames.js';
 import { sizeOfPicture } from './picture-size.js';
 
 const at = (from, text) => (bytes) => [...text].every((letter, n) => bytes[from + n] === letter.charCodeAt(0));
@@ -88,8 +89,8 @@ function endOf(format, bytes) {
 }
 
 /**
- * bytes: the file, or its beginning, type: its Content-Type. Gives { kind, format, type, isSound, width, height, after,
- * says, isOther }: `after` bytes follow the end of the picture, `says` is a Content-Type that names another format,
+ * bytes: the file, or its beginning, type: its Content-Type. Gives { kind, format, type, isSound, width, height, frames,
+ * after, says, isOther }: `frames` is there for a picture that moves, `after` bytes follow the end of the picture, `says` is a Content-Type that names another format,
  * and `isOther` tells that it is even another kind of file. Nothing for a file that says of itself no more than its
  * Content-Type does.
  */
@@ -101,12 +102,14 @@ export function fileOf(bytes, type = '') {
   if (!known) return KNOWN.includes(word) && !isDrawing(type) ? { kind: 'data', says, isOther: true } : undefined;
   const [kind, format, media, fits] = known;
   const end = endOf(format, bytes);
+  const frames = framesOf(format, bytes);
   return {
     kind,
     format,
     type: media,
     ...(SOUNDS.includes(format) && { isSound: true }),
     ...(kind === 'image' && sizeOfPicture(format, bytes)),
+    ...(frames && { frames }),
     ...(end < bytes.length && { after: bytes.length - end }),
     ...(word && word !== 'data' && !fits.test(type.toLowerCase()) && { says, isOther: word !== kind }),
   };

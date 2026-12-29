@@ -28,11 +28,12 @@ import { morphChildren } from './morph.js';
 import { PARTIES } from './parties.js';
 import { request } from './platform.js';
 import { markView, rail, VIEWS } from './rail.js';
-import { isMarked, listenForMarks, markedText } from './rows-in-sight.js';
+import { hasMarked, isMarked, listenForMarks, markedText } from './rows-in-sight.js';
 import { Palette } from './palette.js';
 import { parseRules } from './rules.js';
 import { apis, breakpoints, network, overview, scripts, trace } from './views.js';
-import { forgetEvents, knowEvents } from './word-search.js';
+import { forgetEvents, knowEvents } from './event-groups.js';
+import { Stock } from './stock.js';
 import { timeline } from './timeline-view.js';
 import { SmallPictures } from './small-pictures.js';
 import { stretchBar, stretchDiff } from './stretches.js';
@@ -53,6 +54,7 @@ import { Visits } from './visits.js';
 
 const $ = id => document.getElementById(id);
 const items = [];
+const stock = new Stock(items);
 let totals = []; // The engine's own numbers of calls, without who made them
 let pages = [];
 let status = null;
@@ -95,7 +97,8 @@ function sayOn(node, words, ms, isBad = false) {
 const app = {
   state: { tab: decodeURIComponent(location.hash.slice(1)) || 'Overview', page: null, span: 0, range: null, head: null, query: '', kind: '', show: 'all', part: 'scripts', lines: 'script', nav: 'code', surface: '', party: '', counted: false, into: false, how: 'tree', focus: null, closed: new Set(), code: undefined, runs: { a: undefined, b: undefined, isOther: false, only: '', all: false }, asked: { text: '', exact: false, group: '' }, unfolded: new Set(), search: '', row: null, a: null, sort: {}, dismissed: [], chosen: null, paused: false, picked: false },
   set(more) {
-    getSelection().removeAllRanges(); // What was marked belongs to what was shown before
+    // What was marked belongs to what was shown before. In a field the selection is the cursor of whoever types there.
+    if (!document.activeElement?.matches('input, textarea')) getSelection().removeAllRanges();
     Object.assign(app.state, more);
     draw();
   },
@@ -285,7 +288,18 @@ const tabs = new ViewTabs(); // Each has a history of its own
 const OF_PLACE = ['tab', 'page', 'query', 'picked', 'party', 'show', 'part', 'lines', 'kind', 'how', 'focus', 'surface', 'span', 'range', 'head', 'code'];
 let shown = null; // The detail that is open: { name, open }
 let isTurning = false;
-const stateNow = () => ({ ...Object.fromEntries(OF_PLACE.map(k => [k, app.state[k]])), top: $('view').scrollTop, detail: shown, at: app.state.tab === 'Code' ? code.view.place : undefined, vm: app.state.tab === 'VM' ? tracer.place : undefined });
+const stateNow = () => ({ ...Object.fromEntries(OF_PLACE.map(k => [k, app.state[k]])), tops: scrollers().map(box => box.scrollTop), detail: shown, at: app.state.tab === 'Code' ? code.view.place : undefined, vm: app.state.tab === 'VM' ? tracer.place : undefined });
+// What scrolls in a view: itself, and the panes in it that scroll by themselves. Code keeps its own height.
+const scrollers = () => [$('view'), ...$('view').querySelectorAll('.pane, .byte-result')];
+let owed = []; // Heights to come back to, [number of the scroller, height], for those whose rows are not there yet
+function payHeights() {
+  const all = scrollers();
+  owed = owed.filter(([n, top]) => {
+    if (!all[n] || all[n].scrollHeight - all[n].clientHeight < top) return true;
+    all[n].scrollTop = top;
+    return false;
+  });
+}
 const leave = () => { if (!isTurning) tabs.trail.stay(stateNow()); };
 function arrive() {
   if (isTurning) return;
@@ -311,7 +325,7 @@ function turn(way) {
   stand(tabs.trail.turn(way));
 }
 // Puts everything the way it was at a place.
-function stand({ detail: open, top, at, vm, key, said, ...state }) {
+function stand({ detail: open, tops, at, vm, key, said, ...state }) {
   isTurning = true;
   if (vm) tracer.stand(vm);
   Object.assign(app.state, state);
@@ -322,9 +336,9 @@ function stand({ detail: open, top, at, vm, key, said, ...state }) {
   if (open) open.open();
   else choose(null);
   draw();
-  $('view').scrollTop = top;
-  isLost = true;
-  findChosen();
+  isLost = false; // The height they left is the one they come back to
+  owed = [...tops.entries()];
+  payHeights();
   if (at) code.show(at);
   isTurning = false;
   drawTurns();
@@ -440,6 +454,7 @@ function hear({ data }) {
     return;
   }
   for (const i of data.items ?? []) items[i.id - 1] = i;
+  if (data.items) stock.forget();
   if (data.items) marks.add(data.items, items);
   knowEvents(data.items ?? []);
   app.isSampled ||= isSampled(data.items ?? []);
@@ -471,8 +486,10 @@ addEventListener('error', e => {
 // Reads the session of this browser, files somebody chose, or a recording that was kept.
 function read(files, recording) {
   const isFile = !!(files || recording);
+  const list = recording && app.state.tab === 'Recordings' && scrollers().map(box => box.scrollTop);
   worker?.terminate();
   items.length = 0;
+  stock.forget();
   forgetEvents({ areReplaced: true });
   waiting.clear(); // Nobody answers them any more
   jobs.clear();
@@ -519,7 +536,10 @@ function read(files, recording) {
   $('party').value = '';
   $('span').value = '0';
   $('find').value = '';
+  history.replaceState(null, '', `#${app.state.tab}`);
   tabs.clear();
+  // The list of recordings is the same whatever is open, so back leads to it.
+  if (list) tabs.trail.go({ ...stateNow(), tab: 'Recordings', tops: list, key: 'Recordings', said: 'Recordings' });
   arrive();
 }
 
@@ -562,28 +582,36 @@ function countCalls(query, fits, mine, [from, to]) {
   return out;
 }
 
-function chosenItems() {
-  const { page, span, range, head, tab } = app.state;
-  const query = wanted();
+// Whether an event belongs to the page that is shown.
+function isHere() {
   const only = current()?.id;
-  const here = i => page === 'all' || (only ? i.page === only : !!opened); // A file can begin after its page did.
-  const mine = items.filter(i => i && !i.own && here(i));
-  const start = mine.reduce((n, i) => Math.min(n, i.at), Infinity);
-  const end = mine.reduce((n, i) => Math.max(n, i.at + (i.took ?? 0)), 0);
+  if (app.state.page === 'all') return () => true;
+  return i => (only ? i.page === only : !!opened); // A file can begin after its page did.
+}
+// The events of that page, see stock.js.
+const stockHere = () => stock.of(`${app.state.page} ${current()?.id} ${!!opened}`, isHere());
+const setStart = start => { app.start = start === Infinity ? 0 : start; };
+function chosenItems() {
+  const { span, range, head, tab } = app.state;
+  const query = wanted();
+  const here = isHere();
+  const stored = stockHere();
+  const { start, end } = stored;
+  // The network and the page are recorded apart, so their records do not arrive in order.
+  const mine = tab === 'Trace' || tab === 'Network' ? stored.inOrder : stored.items;
   const [from, to] = span === 'drag' ? range : [Number(span) ? Math.max(start, end - span) : start, end];
   putInside(insideOf(query));
   const fits = filterOf(query);
   // Brave runs scripts of its own in pages, such as its blocker. They are not the site's; `world:` shows them.
   const worlds = /\bworld:/.test(query);
-  const fitting = mine.filter(i => (!i.world || worlds) && (!query || fits(i, start)));
+  const fitting = query || (stored.hasWorlds && !worlds) ? mine.filter(i => (!i.world || worlds) && (!query || fits(i, start))) : mine;
   // At a chosen moment the views show what had happened by then. The trace also shows what came after, paler.
   const until = head !== null && tab !== 'Trace' ? Math.min(head, to) : to;
-  const list = fitting.filter(i => i.at >= from && i.at <= until);
+  const isWhole = from <= start && until >= end;
+  const list = isWhole ? fitting : fitting.filter(i => i.at >= from && i.at <= until);
   const plain = pins.of(siteName()).muted.length > 0 && filterOf(typed());
   drawSources(plain ? mine.filter(i => (!i.world || worlds) && plain(i, start)).length - fitting.length : 0);
-  // The network and the page are recorded apart, so their records do not arrive in order.
-  if (tab === 'Trace' || tab === 'Network') list.sort((a, b) => a.at - b.at);
-  app.start = start === Infinity ? 0 : start;
+  setStart(start);
   const whole = span === 0 || span === '0';
   app.counts = countCalls(query, fits, i => here(i) && (!i.world || worlds), [whole ? 0 : from, whole && until === to ? Infinity : until]);
   drawStrip(fitting, start, end, span === 0 || span === '0' ? null : [from, to]);
@@ -715,9 +743,9 @@ async function findTrace(count) {
   later(0);
 }
 
-const standing = () => items.filter(i => i?.kind === 'pause' && !i.over);
+const standing = () => stock.open('pause');
 function drawStops() {
-  const crashed = items.filter(i => i?.kind === 'crash' && !i.over && !app.state.dismissed.includes(i.id));
+  const crashed = stock.open('crash').filter(i => !app.state.dismissed.includes(i.id));
   const now = standing();
   const next = stepping && now.findLast(i => i.pid === stepping.pid && i.id !== stepping.from);
   // A page that comes to a stop is shown, unless somebody is looking at something else.
@@ -762,7 +790,7 @@ function drawState() {
 
 // Puts a view on the page. What did not change stays the very same element.
 function show(...nodes) {
-  morphChildren($('view'), el('div', {}, ...nodes));
+  morphChildren($('view'), nodes);
   fillGrids();
 }
 const message = (title, text, ...more) => el('div', { class: 'empty', 'data-key': 'empty' }, el('h2', {}, title), el('p', {}, text), ...more);
@@ -795,6 +823,7 @@ function draw() {
   const choice = `${place} ${app.room}`;
   if (choice !== inSight) for (const b of document.querySelectorAll('.chips [aria-pressed="true"]')) b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   inSight = choice;
+  if (owed.length) payHeights();
   findChosen();
   cost = performance.now() - began;
   followAgent();
@@ -945,6 +974,7 @@ function markFilter() {
   $('find').title = problems.join('\n') || ABOUT_FILTER;
 }
 
+const OWN_EVENTS = ['Agents', 'Breakpoints']; // They show events without the filter and the time that are chosen
 function drawView() {
   markFilter();
   const view = $('view');
@@ -955,6 +985,9 @@ function drawView() {
   $('docked').setAttribute('aria-pressed', String(layout.isOpen('dock')));
   drawNavigator();
   const { tab, page } = app.state;
+  if (ready && OWN_EVENTS.includes(tab)) {
+    setStart(stockHere().start);
+  }
   if (tab === 'Recordings') {
     findKept();
     const choose = el('button', { class: 'plain', type: 'button', onclick: chooseFiles }, 'Choose files');
@@ -982,7 +1015,8 @@ function drawView() {
   }
   if (tab === 'Bytes') {
     bytesTool ??= new BytesView(app);
-    show(bytesTool.node);
+    // An element that is taken out and put back loses its height and the keyboard.
+    if (bytesTool.node.parentNode !== view) show(bytesTool.node);
     return;
   }
   if (tab === 'Breakpoints') {
@@ -1115,6 +1149,7 @@ function followStep() {
   const key = `${tracer.now.part} ${n} ${address} ${!!tracer.program.data}`;
   if (stoodAt === key) return;
   stoodAt = key;
+  if (turnedAt > pressedAt || owed.length) return;
   for (const name of ['vm-program', 'vm-code']) {
     const at = app.grids.get(name)?.rows.findIndex((r, k) => app.grids.get(name).attributes(r, k).chosen) ?? -1;
     if (at >= 0) reveal(name, at);
@@ -1131,13 +1166,29 @@ function reveal(name, row) {
 // The chosen row is in sight after it was chosen and after the room for the table changed, but not again while somebody
 // scrolls.
 let isLost = false;
+let lostAt = 0;
+let pressedAt = 0;
+let turnedAt = 0; // When somebody turned the wheel over the view
+const act = () => {
+  pressedAt = performance.now();
+  owed = [];
+};
+addEventListener('pointerdown', act, true);
+addEventListener('keydown', act, true);
+$('view').addEventListener('wheel', e => {
+  if (e.defaultPrevented) return; // The graph and the course of a VM take it for themselves
+  turnedAt = performance.now();
+  owed = [];
+}, { passive: true });
 const lose = () => {
   isLost = true;
+  lostAt = performance.now();
   later(0);
 };
 function findChosen() {
   if (!isLost) return;
   isLost = false;
+  if (turnedAt > lostAt) return;
   for (const [name, { rows, attributes }] of app.grids) {
     const at = rows.findIndex(r => attributes?.(r)?.chosen);
     if (at >= 0 && $('view').querySelector(`[data-grid="${name}"]`)) return reveal(name, at);
@@ -1193,7 +1244,7 @@ $('view').addEventListener('contextmenu', e => {
 });
 $('view').onclick = e => {
   // Text that was just marked is meant for copying.
-  if (isMarked()) return;
+  if (hasMarked(e)) return;
   const row = e.target.closest('.row');
   if (row) openRow(row.dataset);
 };

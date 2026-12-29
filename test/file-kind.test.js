@@ -20,6 +20,18 @@ test('the format and the size of a picture come from its bytes', () => {
   assert.equal(whyNotDrawn(fileOf(png(1, 1).subarray(0, 14))), 'the size of this PNG cannot be read');
 });
 
+test('the frames of a moving picture are counted', () => {
+  const frame = GIF.subarray(-GIF.length + 19 + 8, -1); // With its delay, up to the end of the file
+  const moving = Buffer.concat([GIF.subarray(0, -1), frame, frame, letters(';')]);
+  assert.deepEqual([fileOf(GIF).frames, fileOf(moving).frames, fileOf(png(4, 4)).frames], [undefined, 3, undefined]);
+  const head = png(4, 4).subarray(0, 33);
+  const control = Buffer.from([0, 0, 0, 8, ...letters('acTL'), 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0]);
+  assert.equal(fileOf(Buffer.concat([head, control, png(4, 4).subarray(33)])).frames, 5);
+  const chunk = (name, size) => Buffer.from([...letters(name), size, 0, 0, 0, ...Array(size + (size % 2)).fill(0)]);
+  const webp = Buffer.concat([letters('RIFF....WEBP'), chunk('VP8X', 10), chunk('ANMF', 17), chunk('ANMF', 16)]);
+  assert.equal(fileOf(webp).frames, 2);
+});
+
 test('a Content-Type that says something else is told', () => {
   const says = (bytes, type) => [fileOf(bytes, type)?.says, fileOf(bytes, type)?.isOther];
   assert.deepEqual(says(png(1, 1), 'image/png'), [undefined, undefined]);

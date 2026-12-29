@@ -5,7 +5,7 @@ import { pageModule } from './page-files.js';
 
 const { fileOf, givenTo, opOf, setGiven, targetOf, valueOf } = await pageModule('format.js');
 const { filterOf } = await pageModule('filter.js');
-const { forgetEvents, knowEvents } = await pageModule('word-search.js');
+const { forgetEvents, knowEvents } = await pageModule('event-groups.js');
 
 const textOf = (i) => {
   const names = [i.who?.fn, i.who?.range && givenTo(i.who.script, i.who.range[0])];
