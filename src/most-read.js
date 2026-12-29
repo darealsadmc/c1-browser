@@ -2,30 +2,79 @@
 import { lateCode } from './late-code.js';
 import { LOOKED } from './lift.js';
 import { Ref, Shadow, stepsOf } from './shadow.js';
+import { isCalling, isReading, StepCheck } from './step-check.js';
 
 const MOST = 3; // That are named
 const FEW = 100; // Reads that say nothing
 const LISTS = /^(Array|text|typed)$/;
 
-/** [{ v, reads, addresses }], the most read one first. `addresses` says how many different ones were read. */
-export function mostRead(records) {
-  const things = new Map();
-  const load = (node, { v }, { v: key }) => {
-    const isList = typeof v === 'string' || (v instanceof Ref && LISTS.test(v.what));
-    if (!isList || !Number.isInteger(key)) return;
+const isText = (v) => typeof v === 'string' || (v instanceof Ref && v.what === 'text');
+const isList = (v) => typeof v === 'string' || (v instanceof Ref && LISTS.test(v.what));
+
+class Things {
+  #all = new Map();
+  /** Gives { thing, key }, for forget(), or null if this is no read by number. */
+  add(v, key) {
+    if (!isList(v) || !Number.isInteger(key)) return null;
     const id = v instanceof Ref ? v.id : v;
-    if (!things.has(id)) things.set(id, { v, reads: 0, addresses: new Set() });
-    const thing = things.get(id);
+    if (!this.#all.has(id)) this.#all.set(id, { v, reads: 0, addresses: new Map() });
+    const thing = this.#all.get(id);
     thing.reads++;
-    thing.addresses.add(key);
-  };
-  const shadow = new Shadow(records, { load, head: () => shadow.cutRound() });
+    thing.addresses.set(key, (thing.addresses.get(key) ?? 0) + 1);
+    return { thing, key };
+  }
+  /** One that never got its value. */
+  forget({ thing, key }) {
+    thing.reads--;
+    const times = thing.addresses.get(key) - 1;
+    if (times) thing.addresses.set(key, times);
+    else thing.addresses.delete(key);
+  }
+  get most() {
+    return [...this.#all.values()]
+      .map((thing) => ({ ...thing, addresses: thing.addresses.size }))
+      .filter(({ reads, addresses }) => reads >= FEW && addresses >= FEW / 10)
+      .sort((a, b) => b.reads - a.reads)
+      .slice(0, MOST);
+  }
+}
+
+/**
+ * [{ v, reads, addresses }], the most read one first. `addresses` says how many different ones were read. Only values
+ * are needed for that and no formulas, so src/step-check.js reads the trace, which is much quicker. Where it does not
+ * know what a read gave, the trace is followed.
+ */
+export function mostRead(records) {
+  const things = new Things();
+  const last = new WeakMap(); // Function that runs -> its last read
+  let isUnsure = false;
+  const read = (f, v, key) => last.set(f, things.add(v, key));
+  const check = new StepCheck(records, stepsOf(records), {
+    touch: (object, key, isWrite, f) => isWrite || read(f, object, key),
+    call: (target, [text, at = 0], hasReceiver, f) => {
+      const isLetter = hasReceiver && target.what === 'native' && target.about === 'charCodeAt' && isText(text);
+      read(f, isLetter ? text : null, at);
+    },
+    resized: (name, list, before) => name === 'pop' && before > 0 && things.add(list, before - 1),
+    // A getter of the script gives something else than what lies in the list.
+    enter: (_, caller) => (isUnsure ||= !!caller && isReading(caller) && !!last.get(caller)),
+  }).run();
+  if (isUnsure || check.odd) return mostReadFollowed(records);
+  // The trace can end before V8 said what the last read gave.
+  for (const f of check.waiting) if (last.get(f) && (isReading(f) || isCalling(f))) things.forget(last.get(f));
+  return things.most;
+}
+/** The same with Shadow, which follows every value. */
+export function mostReadFollowed(records) {
+  const things = new Things();
+  const shadow = new Shadow(records, {
+    load: (_, object, key) => things.add(object.v, key.v),
+    // A letter that is asked for with a name that was looked up, `text[name](n)`
+    call: ({ name, args: [text, at] }) => name === 'charCodeAt' && isText(text?.v) && things.add(text.v, at ? at.v : 0),
+    head: () => shadow.cutRound(),
+  });
   shadow.run(stepsOf(records));
-  return [...things.values()]
-    .map((thing) => ({ ...thing, addresses: thing.addresses.size }))
-    .filter(({ reads, addresses }) => reads >= FEW && addresses >= FEW / 10)
-    .sort((a, b) => b.reads - a.reads)
-    .slice(0, MOST);
+  return things.most;
 }
 
 const nameOf = (v) => {
