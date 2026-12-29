@@ -417,7 +417,19 @@ function liftWith(
   const handlers = new Handlers();
   const chosen = new Set(); // Variables that an instruction put a function into, see variableOf()
   const literals = new CodeLiterals();
-  const looking = { names, first: true, counters: [], codes, versions: new Map(), handlers, chosen, far, literals };
+  const ran = new Set(); // Functions that were called, by the place of their code
+  const looking = {
+    names,
+    first: true,
+    counters: [],
+    codes,
+    versions: new Map(),
+    handlers,
+    chosen,
+    far,
+    literals,
+    ran,
+  };
   const { runs, position: found, unproven, incoming } = cut(records, dispatch, { ...looking, part }, most);
   names.settle();
   // A dispatcher that was found by what it does has its position in a place that is known.
@@ -471,6 +483,7 @@ function liftWith(
       chosen,
       far,
       literals,
+      ran,
     },
     most,
   );
@@ -495,6 +508,7 @@ function cut(records, dispatch, about, most) {
     part,
     chosen,
     literals,
+    ran,
     texts = new Set(),
     rewriting = new Set(),
   } = about;
@@ -1203,7 +1217,7 @@ function cut(records, dispatch, about, most) {
     if (stretch && !away()) stretch.conditions.push({ node: length, outcome: false, key: 'empty' });
   };
   shadowEyes.write = (cell, node, object, key) => {
-    if (!/^Create\w*Literal$/.test(now?.[1].name)) copied.write(object); // Else the literal itself fills it
+    copied.write(object, key, node, now?.[1].name);
     if (first && cell) unproven.write(cell, node, object, !run);
     if (first && cell) incoming.write(cell, node, object, !run);
     // A program that writes something of its input into itself is another one for another input.
@@ -1260,6 +1274,7 @@ function cut(records, dispatch, about, most) {
     for (const node of passed) if (node) passedOn.add(node);
     if (first) unproven.enter(f, passed, !run);
     if (first) incoming.enter(f, caller, passed, !run);
+    if (first) ran.add(`${f.code.script}:${f.code.start}`);
     if (!isBefore()) return;
     inputs.enter(f, caller, passed);
     passed.forEach((node, n) => n && node && outside.set(`f${f.code.number}.a${n - 1}`, node));
@@ -1278,8 +1293,9 @@ function cut(records, dispatch, about, most) {
     chooses({ op: 'reg', code: f.code.number, name }, node);
     stretch.writes.set(`f${f.code.number}.${name}`, { node, v: node.v, since: stretch.calls.length });
   };
-  // What an instruction makes with a constructor or as a function of its own is a new object each time.
-  shadowEyes.isNew = () => !!stretch && !away();
+  // What an instruction makes with a constructor is a new object each time, and so is a function that nobody called. If
+  // it ran it is known by its code: a handler, a function of the program, or one that the interpreter has for itself.
+  shadowEyes.isNew = ({ what, about }) => !!stretch && !away() && !(what === 'function' && (first || ran.has(about)));
   shadowEyes.call = (node, f) => {
     copied.call(node, f);
     if (stretch && !f.outside) literals.made(node, f);

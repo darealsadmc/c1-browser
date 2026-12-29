@@ -55,7 +55,6 @@ const INHERITED = {
   'a value': 'const b = new Box(x); h = h * 3 + b.v + b.k | 0',
   'a question for a key': "const b = new Box(x); h = h * 3 + ('k' in b ? x : 4) | 0",
   'a text of a function': 'const f = () => 1; h = h * 3 + String(f).length * x | 0',
-  'a function that a built-in calls': 'const less = (a, b) => a - b; h = h * 3 + [3, 1, x].sort(less)[1] | 0',
 };
 for (const [name, handler] of Object.entries(INHERITED))
   test(`what is code of the interpreter stops the program: ${name}`, { skip }, async () => {

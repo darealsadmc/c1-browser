@@ -65,6 +65,7 @@ for (const [name, form] of Object.entries(SHARED))
 const CHANGED = {
   'the input writes into it': `const c = ${LIST}; if (x < 0) c[12] = 7;`,
   'a function of the language changes it': `const c = ${LIST}; if (x < 0) c.splice(11, 2, 7, 7);`,
+  'an entry that is worked out': `const c = [1, 3, 5, 100, 12, 2, 3, 6, 5, 7, 12, x < 0 ? 7 : 1, 4, 6, 4, 0, 6, 2];`,
   'another list for some inputs': `const c = x < 0 ? [1, 3, 5, 100, 12, 2, 3, 6, 5, 7, 12, 7, 4, 6, 4, 0, 6, 2] : ${LIST};`,
 };
 for (const [name, list] of Object.entries(CHANGED))

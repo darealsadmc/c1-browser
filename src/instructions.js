@@ -541,7 +541,7 @@ export function blockOf(n, { fixed, operands, functions, lists, tables, leave, o
       if (earlier >= 0) effects.splice(earlier, 1);
       if (!same(to, f)) effects.push({ to, f, since: e.since, isHandler: e.isHandler });
     }
-    const way = {
+    const way = withoutUnused({
       conditions: [
         ...(caught && !threw(w) ? [[['threw'], false]] : []),
         ...conditions.filter(([f], k) => f[0] !== 'num' && !isCheck[k] && !operands.is(w.conditions[k][0])),
@@ -551,12 +551,41 @@ export function blockOf(n, { fixed, operands, functions, lists, tables, leave, o
       way: w,
       calls: w.calls.map((c) => callOf(fill(c.f), n.runs?.get(c.place))),
       seen: n.seen.has(w),
-    };
+    });
     // Ways that only differ in how they read the program are one.
     const key = str(way.conditions);
     if (!ways.has(key) || (way.seen && !ways.get(key).seen)) ways.set(key, way);
   }
   return { id: n.id, pc: n.pc, opcode: n.opcode, ways: [...ways.values()], count: n.count };
+}
+// Without the objects that an instruction makes and nobody uses, such as a function in a check of the interpreter. They
+// are nothing that it does.
+function withoutUnused(way) {
+  const { conditions, effects, end, calls } = way;
+  const others = calls.filter(([op]) => op !== 'fresh');
+  if (others.length === calls.length) return way;
+  const formulas = [conditions.map(([f]) => f), effects.map(({ to, f }) => [to, f]), end, others];
+  const used = new Set([...parts(formulas)].map(([, n]) => n));
+  const isLeft = (f, n) => f[0] !== 'fresh' || used.has(n);
+  const numberOf = (n) => calls.slice(0, n).filter(isLeft).length;
+  const renumber = (f) => change(f, (g) => (g[0] === 'result' ? ['result', numberOf(g[1])] : g));
+  const inEnd = (e) => {
+    if (e.test) return { ...e, test: renumber(e.test), yes: inEnd(e.yes), no: inEnd(e.no) };
+    return e.returns ? { ...e, returns: renumber(e.returns) } : e;
+  };
+  return {
+    ...way,
+    conditions: conditions.map(([f, ...rest]) => [renumber(f), ...rest]),
+    effects: effects.map((e) => ({ ...e, to: renumber(e.to), f: renumber(e.f), since: numberOf(e.since) })),
+    end: inEnd(end),
+    calls: calls.filter(isLeft).map(renumber),
+  };
+}
+// All ['result', n] in there.
+function* parts(x) {
+  if (!x || typeof x !== 'object' || x instanceof Ref) return;
+  if (x[0] === 'result' && typeof x[1] === 'number') yield x;
+  else for (const part of Object.values(x)) yield* parts(part);
 }
 // The `n`th call on one way through a handler.
 export const callPlace = (at, { path }, n) => `${at} | ${path} | ${n}`;

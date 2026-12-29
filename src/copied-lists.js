@@ -13,9 +13,13 @@ export class CopiedLists {
       this.#sites.set(v.id, `${f.code.number}:${f.last.offset}`);
     else if (changerOf(node, this.#sites)) for (const { v } of node.args.filter(Boolean)) this.#sites.delete(v?.id);
   }
-  /** Something was put into an object. */
-  write({ v }) {
-    if (v instanceof Ref) this.#sites.delete(v.id);
+  /** This bytecode put something into an object. A literal puts its own entries in, those that are worked out last. */
+  write({ v }, key, value, bytecode) {
+    const site = this.#sites.get(v?.id);
+    if (!site || /^Create\w*Literal$/.test(bytecode)) return;
+    const isOwn = bytecode === 'StaInArrayLiteral' && !(value.v instanceof Ref) && typeof value.v !== 'symbol';
+    if (isOwn) this.#sites.set(v.id, `${site} ${key.v}=${typeof value.v} ${Object.is(value.v, -0) ? '-0' : value.v}`);
+    else this.#sites.delete(v.id);
   }
   /** Which literal this is an untouched copy of, or undefined. */
   siteOf(id) {
