@@ -9,6 +9,7 @@ import { decoded, isForm as isFormText, leaves } from './unwrap.js';
 const WHOLE = 2_000_000; // Bytes of a text that are shown
 const DUMPED = 65_536; // Bytes of anything else
 const PICTURE = 8_000_000;
+const HEAD = 64; // Bytes that say whether something can be a picture
 const WRAPPED = / ?\([a-z0-9 ]+\)/i;
 const at = (from, text) => (bytes) => [...text].every((letter, n) => bytes[from + n] === letter.charCodeAt(0));
 // A text or a sound can begin with the same letters, so more than those has to fit.
@@ -39,8 +40,8 @@ const isForm = (text) => isFormText(text) && !/^[^=]*</.test(text); // Not a pag
 
 // Which forms a body has, the best first.
 export function formsOf(bytes, type = '') {
-  const picture = pictureIn(bytes);
-  if (picture) return ['Picture', 'Hex'];
+  // The first bytes of a picture are no text, but a text can begin with the letters of one.
+  if (pictureIn(bytes) && textIn(bytes.subarray(0, HEAD)) === undefined) return ['Picture', 'Hex'];
   const text = textIn(bytes);
   if (text === undefined || !text.trim()) return ['Hex'];
   const isWrapped = leaves(text).some((l) => (l.opened && l.at) || WRAPPED.test(l.at));

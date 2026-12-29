@@ -33,6 +33,8 @@ test('a body says which forms it has', () => {
   // A text can begin with the letters of a picture, and a sound with those of a WebP.
   assert.deepEqual(formsOf(bytes('BMW=1&a=2')), ['Form', 'Text', 'Hex']);
   assert.deepEqual(formsOf(bytes('GIF8 is a word')), ['Text', 'Hex']);
+  for (const form of ['GIF89a=1&b=2', 'RIFF1234WEBP=1'])
+    assert.deepEqual(formsOf(bytes(form)), ['Form', 'Text', 'Hex']);
   assert.deepEqual(formsOf(Buffer.from('RIFF\x04\0\0\0WAVEfmt ', 'latin1')), ['Hex']);
   const bmp = Buffer.alloc(60);
   bmp.write('BM');
