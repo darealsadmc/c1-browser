@@ -79,9 +79,9 @@ const RULES = {
     const one = (await o.still(o.rows))[1];
     await o.mouse.press(one.at);
     await o.still(o.effect);
-    const rows = await o.rows();
-    const at = rows.findIndex((r) => r.key === one.key);
-    assert.ok(at >= 0, 'the row that was clicked is in sight');
+    const placeIn = (rows) => rows.findIndex((r) => r.key === one.key);
+    const rows = await until('the row that was clicked in sight', o.rows, (all) => placeIn(all) >= 0);
+    const at = placeIn(rows);
     await o.mouse.press(rows[at + 4].at, { modifiers: SHIFT });
     await wait(200);
     const lines = (await ask(o.c1, 'copied')).split('\n');
