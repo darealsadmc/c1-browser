@@ -229,6 +229,7 @@ never_ran
 never_reached
 new
 next_change
+not_all_reached
 not_called
 not_carried
 not_explained
@@ -395,6 +396,7 @@ vm
 was
 wasm
 wasm_calls
+ways
 ways_reached
 went_into
 went_out
