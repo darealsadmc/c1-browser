@@ -128,8 +128,8 @@ async function judgeAll(records, runScript, first) {
   }
   return all;
 }
-// No number from memory picks code, or no program of such a place was seen to give the recorded result. A call that looks
-// like a dispatcher by what it does is only a guess, so its program has to give that result.
+// No number from memory picks code, or no program of such a place was seen to give the recorded result. A call that
+// looks like a dispatcher by what it does is only a guess, so its program has to give that result.
 async function byItsCalls(records, runScript, number) {
   if (stepsOf(records).length > LARGEST) return null;
   for (const place of doingLikeOne(records)) {
