@@ -132,7 +132,7 @@ export class Session {
 
   /** Frames and workers that are left out while a site is hidden, because nothing says whose they are. */
   get unknownPlaces() { return this.#places.unknown; }
-  /** Requests that are left out while a site is hidden, because no record says which page asked. */
+  /** Requests and cookies that are left out while a site is hidden, because no record says which page they are of. */
   get unasked() { return this.#unasked.left; }
   /** Of a shown page, but left out, because its tab was at a hidden site when they were understood. */
   justBefore = { events: 0, scripts: 0 };
@@ -329,7 +329,7 @@ export class Session {
     });
     if (this.#told) this.#told.add(item, sitesOf(url), (r && this.#told.of(r)) ?? []);
     if (r?.veiled || this.#isHidden(url)) this.#hide(item);
-    if (this.#unasked.has(r)) this.#withhold(item, { cookie: markOf(i.mark, i.time) }, r);
+    if (!r || this.#unasked.has(r)) this.#withhold(item, { cookie: markOf(i.mark, i.time) }, r);
     if (!r || r.page !== undefined) return;
     if (!this.#gave.has(r)) this.#gave.set(r, []);
     this.#gave.get(r).push(item);

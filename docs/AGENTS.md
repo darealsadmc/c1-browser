@@ -66,7 +66,7 @@ scripts of a shown page that are left out because its tab was at a hidden site w
 A request without a known page is of nobody that can be named, so it is left out too while any site is hidden, with its cookies and the
 addresses it was sent on to (`src/unasked.js`). `gaps` says how many: in one real recording 28 of 342, most of them images. The page is known by the page's own record of the request, or
 by the document it brought; when that record is read later, the request is there from then on, and `news` tells it then. Its referer and its own
-address never show it. In saved rows its place holds `no asker`. That does not count for the session as a whole, because a hidden site that did
+address never show it. A cookie whose request is not in the recording follows the same rule and is counted apart. In saved rows its place holds `no asker`. That does not count for the session as a whole, because a hidden site that did
 something is in it with its own address, from its document. So a replay may use such requests, and `bundle` leaves them out and says how many.
 
 - `overview`, `events`, `why`, `value`, `source`, `scripts` and `sensors` answer a session with a hidden site from its recording.

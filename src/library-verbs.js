@@ -9,10 +9,11 @@ import { partsIn } from './opened.js';
 import { fromPage } from './untrusted.js';
 
 const NEWEST = 20;
-const leftIn = ({ session: { unasked } }) =>
-  unasked.requests
-    ? { left_out: unasked.requests, left_out_are: 'requests of which no record says which page asked' }
-    : {};
+const NAMELESS = 'requests, and cookies without one, of which no record says which page they are of';
+const leftIn = ({ session: { unasked } }) => {
+  const n = unasked.requests + unasked.alone;
+  return n ? { left_out: n, left_out_are: NAMELESS } : {};
+};
 
 // The open browser goes on writing into its file, and a session is saved as a link to it.
 function still(files) {

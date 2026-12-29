@@ -68,6 +68,11 @@ export function gapsOf(opened) {
       what: 'hidden',
       detail: `${left} ${left === 1 ? 'frame or worker' : 'frames or workers'} of an unknown site left out`,
     });
+  if (unasked?.alone)
+    gaps.push({
+      what: 'hidden',
+      detail: `${unasked.alone} ${unasked.alone === 1 ? 'cookie' : 'cookies'} left out: no record says which request set it`,
+    });
   if (unasked?.requests)
     gaps.push({
       what: 'hidden',

@@ -82,7 +82,7 @@ function imported(store, files, { label = 'recorded', url, config = {} } = {}) {
     const r = byRequest.get(`${i.request}`) ?? byAnswer.get(answer);
     const by = unsure === 'writer' ? 'unknown' : 'server';
     const event = { at: wall(time), ...i, by, page: r ? r.page : pageOf(undefined, mark[0]), request: r?.request, why: r ? [] : [{ gap: whoSet(unsure) }] };
-    owners.add(event, (r && owners.of(r)) ?? [], placeAs(event, { url: i.url, page: event.page, time }));
+    owners.add(event, r ? owners.of(r) ?? [] : [NO_ASKER], placeAs(event, { url: i.url, page: event.page, time }));
     return event;
   };
   const events = [], byRequest = new Map(), byAnswer = new Map(), askers = new Map(), moves = [];

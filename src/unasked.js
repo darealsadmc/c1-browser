@@ -2,7 +2,7 @@
 // Nobody knows whose they are, so while a site is hidden something empty stands for each, until its page is known.
 // What came with one, such as a cookie or the next address of the server, waits with it.
 export class Unasked {
-  #waiting = new Map(); // Item -> { isHeld, after, body, record }
+  #waiting = new Map(); // Item -> { isHeld, isAlone, after, body, record }
 
   has(item) {
     return this.#waiting.has(item);
@@ -13,7 +13,7 @@ export class Unasked {
   }
   /** `first`: the one it came with. `record`: { task } or { cookie }, by which leave-out.js finds it. */
   add(item, { isHeld, first, record }) {
-    this.#waiting.set(item, { isHeld, after: [], body: undefined, record });
+    this.#waiting.set(item, { isHeld, isAlone: !first, after: [], body: undefined, record });
     this.#waiting.get(first)?.after.push(item);
   }
   keep(item, body) {
@@ -29,12 +29,13 @@ export class Unasked {
   find(fits) {
     return [...this.#waiting.keys()].find(fits);
   }
-  /** What is left out because of this: how many requests, and where they are in the recording. */
+  /** What is left out because of this: how many requests, how many cookies without one, and where all of it is. */
   get left() {
     const held = [...this.#waiting].filter(([, { isHeld }]) => isHeld);
     const all = (key) => new Set(held.map(([, { record }]) => record[key]).filter((x) => x !== undefined));
     return {
       requests: held.filter(([item]) => item.kind === 'send').length,
+      alone: held.filter(([item, { isAlone }]) => isAlone && item.kind !== 'send').length,
       tasks: all('task'),
       cookies: all('cookie'),
     };

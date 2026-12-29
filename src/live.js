@@ -11,7 +11,7 @@ import { Activity, CATEGORIES } from './activity.js';
 import { Ahead } from './ahead.js';
 import { DebuggerPlaces } from './debugger-places.js';
 import { EngineItems } from './engine.js';
-import { NOBODY_KNOWN, RealmPlaces, sitesOf } from './hidden-places.js';
+import { NO_ASKER, NOBODY_KNOWN, RealmPlaces, sitesOf } from './hidden-places.js';
 import { NETWORK, networkRecorder } from './network.js';
 import { codeOf } from './overview.js';
 import { pageText } from './pagetext.js';
@@ -172,7 +172,7 @@ async function watched(url, { headless = false, shields = true, every = 1000, ar
       if (i.kind === 'peer') { talked(i); continue; }
       if (i.kind === 'pause') continue; // Only the C1 page can stop a page, and shows it itself.
       if (i.by === 'server') { delete i.time; delete i.stack; delete i.deeper; const r = requests.get(i.request); const { mark, answer, unsure, ...rest } = i;
-        const set = add({ at: clock === null ? Date.now() : wall(time), ...rest, by: unsure === 'writer' ? 'unknown' : 'server', page: r?.page, worker: r?.worker, request: r?.request, why: r ? [] : [{ gap: whoSet(unsure) }] }); owners.add(set, sitesOf(i.url), (r && owners.of(r)) ?? []); continue; }
+        const set = add({ at: clock === null ? Date.now() : wall(time), ...rest, by: unsure === 'writer' ? 'unknown' : 'server', page: r?.page, worker: r?.worker, request: r?.request, why: r ? [] : [{ gap: whoSet(unsure) }] }); owners.add(set, sitesOf(i.url), r ? owners.of(r) ?? [] : [NO_ASKER]); continue; }
       const item = add({ at: clock === null ? Date.now() : wall(time), page: frame ? activity.pageOf(frame) : workerPages.get(i.worker), pid: i.mark[0], ...engine.told(i) }); ranIn(item, i, item.page); doubt(item, i);
     }
     if (store) keepAnswers([...finished.splice(0), ...(stopped ? wire.rest() : [])]);
