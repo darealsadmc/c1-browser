@@ -107,6 +107,8 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   asked for, what it gave, and the hosts, cookies and messages the answer went into. A picture that a canvas gave is drawn from its data URL
   with the recorded calls since the last time a picture was read. Only text and measures are recorded, not lines and shapes, and the
   recording does not say on which canvas a call drew. Looking for the answers in what was sent takes 5 s in a recording of 57 MB.
+  Above stand the answers that cannot all be true (`src/identity.js`): a row for each topic, its sides, and the event of each answer. A
+  topic with `?` can have an innocent reason, which its title says.
 - When nothing can be read, the page says why in place of the recording: `worker.js` or a file it imports did not load, an answer could not
   be read, the page failed at its start (file and line), or there was no answer for more than five seconds, with the time.
 - Overview says at its end what is behind a site (`interface/behind-view.js`, data in `src/behind.js`): hosting, delivery, server,
