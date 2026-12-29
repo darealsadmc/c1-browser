@@ -5,6 +5,7 @@ import { isFailed } from './counts.js';
 import { show } from './engine.js';
 import { filesOf } from './opened.js';
 import { recordAt } from './record-at.js';
+import { REPEATED } from './repeated-steps.js';
 import { HIDDEN } from './sites.js';
 import { both, fromPage } from './untrusted.js';
 import { DID, parted, readCall, saidOf } from './wasm.js';
@@ -61,7 +62,7 @@ const about = i => {
 };
 export const line = (x, rest) => both({ ...rest, what: said(x), who: place(x.who) }, { ...rest, ...(({ ms, ...a }) => ({ ...a, ...(ms !== undefined && { length: ms }) }))(about(x)), who: by(x.who) });
 // Only sentences on this list are ours. The name of a function or an event in one is taken out, and any other sentence is the page's.
-const API = String.raw`(?:new )?[A-Z]\w*(?:\.[\w$]+)*(?: constructor)?`, OUR_STEPS = new RegExp(`^(?:called from|${FOLDED}|sent by|a timer went off|a message arrived|the browser was idle|the HTML asked for it|the page was being read|the screen was about to redraw|the server redirected here|the script ran for the first time|the (?:page|worker) sent a message|set a (?:[\\d.]+ ms )?timer|a script sent a message with ${API}|a script used (?:document\\.cookie|CookieStore\\.\\w+)|a script (?:read|set|called|made|created|kept reading) ${API}|${API} was (?:answered|refused); a script had asked)$`);
+const API = String.raw`(?:new )?[A-Z]\w*(?:\.[\w$]+)*(?: constructor)?`, OUR_STEPS = new RegExp(`^(?:called from|${FOLDED}|${REPEATED}|sent by|a timer went off|a message arrived|the browser was idle|the HTML asked for it|the page was being read|the screen was about to redraw|the server redirected here|the script ran for the first time|the (?:page|worker) sent a message|set a (?:[\\d.]+ ms )?timer|a script sent a message with ${API}|a script used (?:document\\.cookie|CookieStore\\.\\w+)|a script (?:read|set|called|made|created|kept reading) ${API}|${API} was (?:answered|refused); a script had asked)$`);
 export const step = w => {
   if (w.gap) return { unknown: w.gap };
   const event = /^the "([^]*)" event fired$/.exec(w.what)?.[1], heard = /^a script added a listener for ([^]*)$/.exec(w.what)?.[1], ran = w.who && w.what === `${w.who.fn} ran`;
