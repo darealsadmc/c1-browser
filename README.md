@@ -5,7 +5,7 @@ inside the engine, not in scripts added to the page. Windows first.
 
 - [PLAN.md](PLAN.md): every feature, idea and open contradiction. `node tools/progress.js` turns it into `progress.html`.
 - [docs/DESIGN.md](docs/DESIGN.md): how the parts fit. [docs/RECORDING.md](docs/RECORDING.md): the recorder and its file format.
-  [docs/TRACER.md](docs/TRACER.md): the V8 tracer. [docs/INTERFACE.md](docs/INTERFACE.md): the C1 page and sidebar.
+  [docs/TRACER.md](docs/TRACER.md): the V8 tracer. [docs/UPDATING.md](docs/UPDATING.md): moving to a newer Brave. [docs/INTERFACE.md](docs/INTERFACE.md): the C1 page and sidebar.
 
 ## Use it
 

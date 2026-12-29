@@ -124,7 +124,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
   const steps = stepVerbs(store, { str, int, flag, alone, open });
   const verbs = {
     ...startVerbs(store, { str, int, open, structure }),
-    ...libraryVerbs(store, { str, int, open, summary, sessions }),
+    ...libraryVerbs(store, { str, int, open, summary, sessions, traces, book }),
     capture: {
       about: 'Open a page in a fresh browser profile and record it n times. Each run is stored as an instance.',
       args: ['url', 'n'], need: ['url'],
