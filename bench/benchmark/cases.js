@@ -18,10 +18,9 @@ import { hard } from '../hard-vm.js';
 import { programs } from '../programs.js';
 import { inputsLike } from './inputs.js';
 import { randomProgram } from './random-programs.js';
-import { blindInner, blindOuter, compiledLayers, confuserLayer, hardLayer, virtualizerLayer, walk } from './truth.js';
+import { blindInner, blindOuter, compiledLayers, hardLayer, virtualizerLayer, walk, watchedLayer } from './truth.js';
 
-const others = new URL('../others/js-virtualizer/', import.meta.url);
-const confused = new URL('../others/js-confuser-vm/', import.meta.url);
+const virtualizer = new URL('../others/js-virtualizer/', import.meta.url);
 
 const compiled = (name, options) => () => {
   const made = compile(programs[name].code, options);
@@ -49,7 +48,7 @@ const blind = (name, options) => () => {
 };
 
 const virtualized = (name, file, unseen) => () => {
-  const read = (path) => fs.readFileSync(new URL(path, others), 'utf8');
+  const read = (path) => fs.readFileSync(new URL(path, virtualizer), 'utf8');
   const { code, inputs } = JSON.parse(read(`${name}.json`));
   const original = vm.runInThisContext(`(${code})`);
   return {
@@ -68,17 +67,25 @@ const BASE64 = /"([A-Za-z0-9+/]{4,}={0,2})"/g;
 function platformFor(code) {
   const texts = new Set([...code.matchAll(BASE64)].map(([, text]) => text).filter((text) => text.length % 4 === 0));
   const lists = [...texts].map((text) => `"${text}": [${[...Buffer.from(text, 'base64')]}]`);
-  return `var Buffer = { lists: { ${lists.join(', ')} }, from: function (text) { return this.lists[text]; } };
-var performance = { now: function () { return 0; } };\n`;
+  return `var decoded = { ${lists.join(', ')} };
+var Buffer = { from: function (text) { return decoded[text]; } };
+var atob = function (text) {
+  for (var out = '', i = 0; i < decoded[text].length; i++) out += String.fromCharCode(decoded[text][i]);
+  return out;
+};
+var performance = { now: function () { return 0; } }, Date = performance;
+globalThis.window = globalThis;\n`;
 }
 
-const byConfuser = (name, strength) => () => {
-  const read = (kind) => fs.readFileSync(new URL(`${name}.${strength}.${kind}`, confused), 'utf8');
+const byTool = (tool, name, strength) => () => {
+  const folder = new URL(`../others/${tool}/`, import.meta.url);
+  const read = (kind) => fs.readFileSync(new URL(`${name}.${strength}.${kind}`, folder), 'utf8');
   const about = JSON.parse(read('json'));
   const code = read('js');
   const original = vm.runInThisContext(`(() => { ${about.code}\nreturn f; })()`);
   const start = platformFor(code);
-  const script = (args) => `${start}INPUT = ${JSON.stringify(args)};\n${code}\nOUTPUT`;
+  // globalThis, because the known answers run in a function.
+  const script = (args) => `${start}globalThis.INPUT = ${JSON.stringify(args)};\n${code}\nOUTPUT`;
   return {
     script,
     answer: (args) => original(...structuredClone(args)),
@@ -88,7 +95,7 @@ const byConfuser = (name, strength) => () => {
     seen: about.inputs[0],
     second: about.inputs[1],
     unseen: about.inputs.slice(2),
-    layers: [confuserLayer(about, script)],
+    layers: [watchedLayer(tool, about, script)],
   };
 };
 
@@ -129,6 +136,31 @@ const madeAtRandom = (seed, choices) => () => {
 
 const all = (part, level, about, entries) => entries.map(([name, load]) => ({ name, part, level, about, load }));
 const own = (kind, names, options) => names.map((name) => [`${kind}/${name}`, compiled(name, options)]);
+
+const NAMES = ['gcd', 'fnv', 'weigh'];
+const others = (level, tool, version, short, strength, names = NAMES) =>
+  all(
+    'others',
+    level,
+    `${tool} ${version}, settings ${strength}`,
+    names.map((name) => [`${short}-${strength}/${name}`, byTool(tool, name, strength)]),
+  );
+
+// A second blind VM, of another kind than the first. Its source is not in the repository until the first one is read,
+// so that whoever works on the analysis cannot suit it. Without the file its cases are left out.
+const second = await import('../blind-two/index.js').catch(() => null);
+const woven = (name) => () => {
+  const { code, watched, inputs, unseen, truth } = second.weave(name, { seed: 1 });
+  const called = (made) => (args) => `globalThis.OUTPUT = ${made}(${args.map((arg) => JSON.stringify(arg)).join()});`;
+  return {
+    script: called(code),
+    answer: (args) => answerOf(name, args),
+    seen: inputs[0],
+    second: inputs[1],
+    unseen: [...inputs.slice(2), ...unseen],
+    layers: [watchedLayer('threads', { instructions: truth.listing }, called(watched))],
+  };
+};
 
 export const CASES = [
   ...all('own', 1, 'one opcode for each operation, shuffled', own('plain', ['fnv1a', 'sort', 'tea'], { seed: 11 })),
@@ -174,22 +206,25 @@ export const CASES = [
     ['virtualizer+confuser/fnv', virtualized('fnv', 'fnv.obfuscated.js', [['zz']])],
   ]),
   ...['light', 'middle', 'strong'].flatMap((strength, n) =>
-    all(
-      'others',
-      5 + n,
-      `js-confuser-vm 0.1.5, settings ${strength}`,
-      (strength === 'strong' ? ['gcd'] : ['gcd', 'fnv', 'weigh']).map((name) => [
-        `confuser-vm-${strength}/${name}`,
-        byConfuser(name, strength),
-      ]),
-    ),
+    others(5 + n, 'js-confuser-vm', '0.1.5', 'confuser-vm', strength, strength === 'strong' ? ['gcd'] : NAMES),
   ),
+  ...others(3, 'js-vm-guard', '1.0.16', 'guard', 'plain'),
+  ...others(4, 'js-vm-guard', '1.0.16', 'guard', 'packed'),
+  ...others(5, 'krakvm', '1.0.0', 'krak', 'plain'),
   ...all('blind', 7, 'the blind VM: handlers in registers that change place, a rolling key, decoded piece by piece', [
     ...Object.keys(PROGRAMS).map((name) => [`blind/${name}`, blind(name, { seed: 1, nested: false })]),
   ]),
   ...all('blind', 8, 'the blind VM with a second, different VM inside it', [
     ...Object.keys(PROGRAMS).map((name) => [`blind-nested/${name}`, blind(name, { seed: 1, nested: true })]),
   ]),
+  ...(second
+    ? all(
+        'blind',
+        7,
+        'the second blind VM',
+        Object.keys(PROGRAMS).map((name) => [`blind-two/${name}`, woven(name)]),
+      )
+    : []),
 ];
 
 const MORE_RECORDINGS = 3;
