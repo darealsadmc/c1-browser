@@ -23,7 +23,8 @@ const isFree = (cdp, sid) => cdp.send('Runtime.getProperties', { objectId: 'none
 // `flags` are for V8, in a replay.
 // `recorded(file, { killed })` may read what the engine wrote; then a page is not done while that still grows. `readAfter(file)` is the same without
 // that, so the page takes no longer than otherwise.
-// `soonest`: a page that did nothing for so long is done already when every thread of it is free, and after `idle` in any case.
+// `soonest`: a page that did nothing for so long is done already when every thread of it is free. After `idle` only its own thread has to be,
+// and that no longer than LONGEST_BUSY.
 // `steer(run)` takes the browser over: the page is only recorded until its promise ends, and nothing is worked out from that afterwards.
 export const capture = (store, url, opts) => store.whole(() => captured(store, url, opts));
 async function captured(store, url, opts = {}) {
@@ -36,6 +37,9 @@ async function captured(store, url, opts = {}) {
 // A replay is at work while its order waits up to a second for each thing that never comes, and only the recording grows
 // then. That counts for as long as the visit took and this much more, because a page with endless timers never rests.
 const LONGER_THAN_THE_VISIT = 5000;
+// A page that lays out a long document does nothing that is heard of for seconds. One that never gets free is not waited
+// for any longer than this. A worker is not waited for: it may stand in Atomics.wait() for good.
+const LONGEST_BUSY = 10_000;
 const lengthOf = ({ started, ended }) => (ended ? Date.parse(ended) - Date.parse(started) : 0);
 
 async function captureIn(record, store, url, { label, idle, timeout, manual, headless, args, shields, replay, functions, files, steer, recorded, readAfter, flags, soonest }) {
@@ -133,15 +137,23 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
       };
       let asked = 0;
       let free = 0; // The last activity after which every thread answered
+      let pagesFree = 0; // And the one after which those of pages and frames did
+      const areFree = (types) =>
+        Promise.all([...targets].filter(([, type]) => types(type)).map(([sid]) => isFree(cdp, sid)));
+      const isPage = (type) => type === 'page' || type === 'iframe';
       const askThreads = async () => {
-        asked = lastActivity;
-        await Promise.all([...targets.keys()].map((sid) => isFree(cdp, sid)));
-        free = asked;
+        const at = lastActivity;
+        asked = at;
+        await areFree(isPage);
+        pagesFree = at;
+        await areFree((type) => !isPage(type));
+        free = at;
       };
       const isQuiet = () => {
         const quiet = Date.now() - lastActivity;
         if (quiet > soonest && asked !== lastActivity) askThreads();
-        return quiet > idle || (quiet > soonest && free === lastActivity);
+        if (quiet > soonest && free === lastActivity) return true;
+        return quiet > idle && (pagesFree === lastActivity || quiet > idle + LONGEST_BUSY);
       };
       // Without the page there is only the browser's own page that says so. It never rests: it has a game in it, and asks again and again.
       const isGone = nav.errorText && nav.errorText !== 'net::ERR_ABORTED';
@@ -149,6 +161,7 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
         await sleep(50);
         if (recorded || Date.now() < growsUntil) grows();
       }
+      if (!isGone && pagesFree !== lastActivity && Date.now() < end) gap('busy', 'the page was still busy when the capture ended, so what it did after that is missing');
       if (Date.now() >= end) gap('timeout', `page still active after ${timeout}ms (${inflight.size} requests open)`);
       const { cookies } = await cdp.send('Storage.getCookies');
       store.update('instances', instance, { cookies: J(cookies) });
