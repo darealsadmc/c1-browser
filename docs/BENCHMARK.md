@@ -205,3 +205,8 @@ a minute, and with a VM inside none ends within a minute. Nothing of it is expla
 
 **Second blind VM, first result:** another place is taken for the dispatcher in all three programs, in three to ten seconds. A loop of the
 script is shown as its program, without a word of doubt, and every answer of it is wrong. That is the worst result in this table.
+
+**Second blind VM, what vm knows of it:** since 2026-12-29 not nothing any more. On lead-try (ef02d7c) C1 gives no wrong answer there, and no
+right one: "No program was found". The worker vm got that whole message, with the place `compare:3:33`, how often it ran, how many numbers it
+read, and the reason "the numbers it reads pick no instructions that differ". How the VM is built was not told. A later result is that of a VM
+whose error message was known, not of an untouched one.
