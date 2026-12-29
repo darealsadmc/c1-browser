@@ -225,6 +225,7 @@ export const isCode = (v) => v instanceof Ref && /^(function|native|bound)$/.tes
 //   write(cell, node, object, key)           `cell` is null for a place that has no name
 //   put(frame, name, node)                   a variable of a function
 //   branch(node, answer, frame, instruction)
+//   folded(node, a, b)                       the constant that came out of a calculation with two others
 //   pick(node, frame, instruction)           a switch with a jump table
 //   asked(node)                              `key in object`
 //   call(node, frame                         a function whose code is not in the recording, or one that counts as
@@ -291,6 +292,10 @@ export class Shadow {
   }
   get frames() {
     return this.#frames;
+  }
+  /** The highest number an object had so far: they count up in the order V8 meets them. */
+  get newest() {
+    return this.#newest;
   }
   cut(keep = null) {
     this.#epoch = ++this.#epochs;
@@ -604,6 +609,20 @@ export class Shadow {
     this.#leave(above + 1);
     this.#ghosts = top.ghosts + 1 + above;
   }
+  /** An object of the recording, by its number. */
+  object(id) {
+    return this.#objects.get(id);
+  }
+  /** What a place of an object holds now, as a read of it, or null. */
+  peek(id, key) {
+    const object = this.#objects.get(id);
+    const cell = `${id}.${key}`;
+    const held = this.#cells.get(cell);
+    if (!object || !held) return null;
+    const v = held.node ? held.node.v : held.v;
+    const from = held.node && !this.#isOld(held) ? held.node : undefined;
+    return { op: 'cell', args: [constant(object), constant(key)], v, cell, from, serial: ++this.#serial };
+  }
   // What apply() reads out of a list.
   #heldIn(list, n) {
     const cell = `${list.v.id}.${n}`;
@@ -730,9 +749,13 @@ export class Shadow {
     if (!node || !isSame(node.v, v) || (this.#isOld(held) && !this.#keep?.(node)) || isOther()) {
       node = { op: 'cell', args: [object, key], v, cell, serial: ++this.#serial };
       if (cell) this.#cells.set(cell, { node, epoch: this.#epoch });
-    } else if (typeof key.v === 'number' && node.cell !== cell && object.v.what !== 'scope') {
+    } else if (
+      (typeof key.v === 'number' || typeof v === 'number') &&
+      node.cell !== cell &&
+      object.v.what !== 'scope'
+    ) {
       // Known, because it was written in this stretch. That it was read all the same matters when a VM runs code it
-      // just wrote.
+      // just wrote, or keeps its position as `machine.at`.
       node = { op: 'cell', args: [object, key], v, cell, from: node, serial: ++this.#serial };
     } else if (this.#eyes.everyRead && node.op === 'cell' && node.args[1] !== key && key.op !== 'const') {
       // The same place, but found in another way.
@@ -778,7 +801,10 @@ export class Shadow {
       return { op, args: [a, b], v };
     }
     const v = CALC[op](a.v, b.v);
-    return a.op === 'const' && b.op === 'const' ? constant(v) : { op, args: [a, b], v };
+    if (a.op !== 'const' || b.op !== 'const') return { op, args: [a, b], v };
+    const node = constant(v);
+    this.#eyes.folded?.(node, a, b);
+    return node;
   }
   // What `++` adds one to. A variable of the interpreter that held a number counts something; what lies in memory can
   // be a text the next time, which becomes a number first.

@@ -56,11 +56,12 @@ function decided(n, blocks, lasting, tables) {
 
   for (const way of n.ways) {
     const run = new Run(n, tables);
-    if (!run.goes(way, true)) continue;
+    if (!run.goes(way)) continue;
     let now = way;
     run.does(now);
     for (let n = 0; typeof now.ends === 'string'; n++) {
       if (n > MOST) throw new CannotUnroll();
+      // Two of them fit if one depends on more than the program and both answers were recorded.
       const fits = (blocks.get(now.ends) ?? []).filter((w) => run.goes(w));
       if (fits.length !== 1 || !fits[0].proven) throw new CannotUnroll();
       [now] = fits;
@@ -77,7 +78,7 @@ function recorded(n, lasting, tables) {
     if (path.length > ROUNDS || path.some((w) => !w?.proven)) throw new CannotUnroll();
     const run = new Run(n, tables);
     for (const way of path) {
-      if (!run.goes(way, true)) throw new CannotUnroll();
+      if (!run.goes(way)) throw new CannotUnroll();
       run.does(way);
     }
     return { ...run.result(path[0], path.at(-1), lasting), wasRecorded: true };
@@ -162,14 +163,13 @@ class Run {
     }
     return g;
   }
-  // Whether it can go this way. Only the first way of all may depend on more than the program.
-  goes(way, mayBeOpen) {
+  // Whether it can go this way. What depends on more than the program, such as a check of the interpreter itself, is
+  // kept as a condition of the whole instruction.
+  goes(way) {
     for (const [f, answer] of way.conditions) {
       if (f[0] === 'threw') return false;
       const g = this.#fill(f);
       if (g[0] === 'num' && !!g[1] !== answer) return false;
-      // Checks of the interpreter itself are kept as conditions of the whole instruction.
-      if (g[0] !== 'num' && !mayBeOpen && !this.at.tables.isTable(this.at.tables.formula(g))) throw new CannotUnroll();
     }
     return true;
   }

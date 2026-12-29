@@ -1,6 +1,6 @@
 // What a run of a VM left behind in the recording, and whether its decompiled program leaves the same when it runs with
 // the recorded input. Formulas can fit every step of a loop that is no program at all, so this asks for the result.
-import { peeled } from './peel.js';
+import { NEEDS, peeled } from './peel.js';
 import { Ref } from './shadow.js';
 
 const DEEP = 3; // Lists inside lists that are compared
@@ -116,7 +116,7 @@ const inOneLine = (text) =>
  */
 export async function tryOnRecorded(made, lifted, run, runScript) {
   if (!runScript) return { verdict: 'stopped', why: 'the program was not run here' };
-  const { lines, call, unknown, names } = peeled(made, lifted.globals);
+  const { lines, call, unknown, names, missing } = peeled(made, lifted.globals);
   const expected = recorded(lifted, run, names);
   const asks = lifted.steps.some((s) => s.run === run.index && s.stretches.some((x) => x.calls.length));
   if (!expected && !asks) return { verdict: 'nothing', why: 'nothing that it gives or leaves is used by the script' };
@@ -150,6 +150,8 @@ ${inOneLine(`(() => {
   if (text === 'ran same')
     return { verdict: 'same', why: 'run with the recorded input it gives the recorded result', detail: expected.text };
   const said = short(text.replace(/^\w+ /, ''));
+  if (said.startsWith(NEEDS) || (missing.length && !text.startsWith('stopped')))
+    return { verdict: 'stopped', why: 'it needs something that is not in the recording', detail: said };
   if (text.startsWith('stopped'))
     return { verdict: 'stopped', why: 'it came to a way that nobody recorded', detail: said };
   const isFailed = text.startsWith('threw');

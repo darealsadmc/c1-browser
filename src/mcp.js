@@ -1,5 +1,5 @@
 // The harness for models: one MCP tool per verb, over newline-delimited JSON-RPC on stdio.
-import readline from 'node:readline';
+import { linesOf } from './lines.js';
 import { APPS, PANEL, panels, readPanel } from './panel.js';
 import { NotYetAsked, Questions } from './questions.js';
 import { RECIPES, recipeOf, recipeText } from './recipes.js';
@@ -56,7 +56,9 @@ function answerOf(result) {
 
 export async function serveMcp(store, { input = process.stdin, output = process.stdout, structure = false, anySite = false } = {}) {
   const { verbs, call, step, close } = harness(store, { typed: true, structure, anySite });
-  const send = (m) => output.write(`${JSON.stringify({ jsonrpc: '2.0', ...m })}\n`);
+  // Clients that read lines with node:readline would cut a message at these two.
+  const inOneLine = (text) => text.replace(/[\u2028\u2029]/g, (c) => (c === '\u2028' ? '\\u2028' : '\\u2029'));
+  const send = (m) => output.write(`${inOneLine(JSON.stringify({ jsonrpc: '2.0', ...m }))}\n`);
   const { tools, behind } = toolList(verbs, { panel: PANEL });
   let listed = tools;
   // Tells a client that asked for it how far a long task is.
@@ -112,7 +114,7 @@ export async function serveMcp(store, { input = process.stdin, output = process.
   }
 
   const running = new Set();
-  for await (const line of readline.createInterface({ input })) {
+  for await (const line of linesOf(input)) {
     if (!line.trim()) continue;
     let m;
     try {

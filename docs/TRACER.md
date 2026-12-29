@@ -127,6 +127,29 @@ opcode fetches that go through several array sites, VMs in WASM, dispatch withou
 
 If nothing qualifies, the tool says so and asks for a tag.
 
+**By what it does.** A VM that puts its opcodes together from single bits, or that gets its handlers out of a getter, reads no number from an
+array that picks code. `src/call-sites.js` then goes over the whole trace with `src/step-check.js`, without formulas, and looks for a call
+that runs a program: many functions, and one number (a register of V8, a variable, a field) that tells which function comes next.
+
+- The same number leads to the same function, also when the program comes back to it. 2% may contradict.
+- There are more numbers than functions, since a program uses an instruction at more than one address. A list of listeners has one each.
+- The number jumps, or goes on in steps of different length. Going up one by one from the beginning is what every loop over a list does.
+
+Then `src/site-program.js` follows up to 40 of its calls back: the check gives the state at the round of the loop, and `Shadow` walks with
+formulas from there to the call, through all loops. Where these formulas read one list at the number divided by 1, 2, 4 … 32, that list is
+named as the program.
+
+Such a place `looks like a dispatcher`. That is no proof, and the answer says `proven: false` beside the counts. When no other place stands
+and the trace is smaller than about 5 million steps, the VM is lifted from there: each call begins an instruction, the function is its opcode
+and the number its address. A handler that runs without a new number, because the instruction before put it in place, belongs to that one.
+Only a program that gives the recorded result is taken; everything else stays a hint. In a recorded page with
+26.2 million steps one place of all passes: 5,564 calls of 53 functions, 3,315 numbers, 2,249 calls that came back to one of them and 13 of
+these that called something else (0.2%). In 38 of 40 calls the choice was read from one list at the number divided by 8, so the opcodes are
+read bit by bit. All of it takes 17 s. These counts take every call for an instruction that was fetched. Read by hand, 523 of them are not:
+there the loop runs handlers from a stored list, and the register holds something else. Of the 5,041 others 2,234 came back to one of 2,807
+numbers and none contradicts. The tool does not tell the two kinds apart. It stays quiet on all decoys and look-alikes of `bench/`. Missed: handlers in a
+`switch`, fewer than 30 calls or 5 functions, and a program whose instructions all have one length and that only goes back to its beginning.
+
 ## 3. Guest steps
 
 One dispatch to the next is one step: program counter, opcode, operand bytes, reads, writes and calls. A write into the bytecode
@@ -399,6 +422,8 @@ change from outside, or `unknown`. `argument2` stands for what the call of that 
 
 - Calls of functions of the program are followed in and out. A list that is given to `join` or to the browser counts with all it holds.
 - `only picked something` marks a value that chose a cell or a function and was not calculated with.
+  Steps that only moved the top of a stack are such steps. They stand behind the others and count in `only_picked`, not in `total`.
+  What is made of something that a value only picked was not calculated with that value either.
 - A branch that decided whether a step ran at all is listed under `uses`, but `origin` does not count it as part of the value.
 - Steps behind the first 200,000 have no recorded reads. `uses` does not see them, and `origin` goes through
   them only where a known formula fits what the step wrote; what a call gave there is taken from where it was put.

@@ -36,3 +36,16 @@ for (const [name, script] of Object.entries(PLACES)) {
     }
   });
 }
+
+test('a calculated value in a field is no constant', { skip }, async () => {
+  const [records] = await traceOf(
+    `(function (input) { const box = {}; box.first = input[0] * 2; ${vm('box.first')} })([5])`,
+  );
+  const { chosen } = await chooseVm(records, resultOf);
+  const { code, params } = decompile(chosen.lifted, chosen.explained);
+  const program = new Function(`return ${code}`)();
+  for (const first of [10, 3]) {
+    const given = params.map(({ value }) => (value === 10 ? first : { first }));
+    assert.equal(program(...given), (first + 2) * 3 + 4, code);
+  }
+});

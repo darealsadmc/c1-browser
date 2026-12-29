@@ -45,6 +45,7 @@ test('one command tells the opcodes, the program, the code and what was tested',
   );
 
   const listing = await vm('listing', { limit: 3, after: 1 });
+  assert.equal(listing.state, summary.reading.state);
   assert.equal(listing.total, summary.run.instructions);
   assert.equal(listing.more, 'after: 4');
   assert.match(listing.data.lines[1], /^ +9 +70 +a=2 b="n" +r2 \+= "n"; -> 12 +1x$/);
@@ -84,7 +85,13 @@ test('what an opcode without a formula did is shown as it was', { skip }, async 
   assert.equal(opcodes[0].explained, false);
   assert.deepEqual(opcodes[0].data.ways, ['1x not explained']);
   assert.match(opcodes[0].data.seen[0], /^at 7: read program\[8\] = 2.*; wrote \w+\[2\] = <Array 2>; -> 8$/);
-  assert.match((await call('vm', { recording, show: 'code' })).code.text, /unexplained\(3, 7\);/);
+  // Whoever asks only for the program has to see that its result was not checked.
+  for (const show of ['code', 'listing']) {
+    const answer = await call('vm', { recording, show });
+    assert.equal(answer.state, 'open');
+    assert.ok(answer.why.length > 0);
+    if (answer.code) assert.match(answer.code.text, /unexplained\(3, 7\);/);
+  }
 });
 
 test('a VM inside a VM is one layer further in', { skip }, async (t) => {
