@@ -159,9 +159,10 @@ function doingOf(name) {
     isJumpIf: name.startsWith('JumpIf'),
     moves: /^(Jump|Switch)/.test(name),
     ends: /^(Return|SuspendGenerator|Throw|ReThrow)$/.test(name),
-    hasContext: /ContextSlot/.test(name),
-    loadsContext: /^Lda.*ContextSlot/.test(name),
-    storesContext: /^Sta.*ContextSlot/.test(name),
+    // Not the ones with Lookup, which code beside a direct eval has: the hook does not say which scope they found.
+    hasContext: /^(Lda|Sta)(Immutable)?(Current)?ContextSlot/.test(name),
+    loadsContext: /^Lda(Immutable)?(Current)?ContextSlot/.test(name),
+    storesContext: /^Sta(Current)?ContextSlot/.test(name),
     isCurrent: /Current/.test(name),
   };
   doings.set(name, doing);
