@@ -41,9 +41,14 @@ function ranText(records) {
 export class TracedVm {
   #codes = new Map();
   #like = null;
-  constructor(records, which, fetch, choices = new Map()) {
+  constructor(records, which, fetch, choices = new Map(), ready = null) {
     this.records = records;
     this.choices = choices;
+    // Lifted already when the dispatcher was chosen, see src/candidates.js.
+    if (ready) {
+      ({ lifted: this.lifted, explained: this.explained } = ready);
+      return;
+    }
     const chosen = [...choices].find(([, role]) => role === 'program');
     const dispatch = chosen ? dispatcherOf(records, chosen[0]) : dispatchOf(records, { which, fetch });
     if (!dispatch && fetch) throw new Error('No code is picked with what that bytecode reads');
