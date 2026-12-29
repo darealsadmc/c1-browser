@@ -20,7 +20,7 @@ export class FlatStart {
     Object.assign(this, { round, node, whole });
     const { scope, constants } = round;
     this.scope = scope;
-    this.run = new SmallRun(scope, constants, (variable, id) => round.exists(variable, id));
+    this.run = new SmallRun(scope, constants, (variable, id) => round.keeps(variable, id));
     this.home = this.functionOf(node);
     this.list = bodyOf(node.body);
     this.inlined = this.#partsCalled();
@@ -174,14 +174,49 @@ export class FlatStart {
   }
   // A parameter that nothing changes has one value for each call.
   isFixed(v) {
-    return v.kind === 'param' && !v.writes.length && v.declared.length === 1;
+    return v.kind === 'param' && !v.writes.length && v.declared.length === 1 && !this.isWrittenInto(v);
+  }
+  // Whether something writes an entry, as in `s[3] += 1`.
+  isWrittenInto(v) {
+    if (!this.#written.has(v)) this.#written.set(v, v.refs.some((id) => this.#isOwnerOfTarget(id))); // prettier-ignore
+    return this.#written.get(v);
+  }
+  #written = new Map();
+  #isOwnerOfTarget(id) {
+    const { parents } = this.scope;
+    const above = parents.get(id);
+    if (above.type !== 'MemberExpression' || above.object !== id) return false;
+    const user = parents.get(above);
+    return (user.type === 'AssignmentExpression' && user.left === above) || user.type === 'UpdateExpression';
+  }
+  /** Whether a call of a function of the script does nothing with the list `given[n]` but read its entries. */
+  onlyReads({ callee, arguments: given }, n) {
+    const { of, parents } = this.scope;
+    const v = callee.type === 'Identifier' ? of.get(callee) : null;
+    const fn = v && !v.writes.length && v.declared.length === 1 && isFunction(v.init) ? v.init : null;
+    if (!fn || given.slice(0, n + 1).some((x) => x.type === 'SpreadElement')) return false;
+    if ([...walk(fn)].some((x) => x.type === 'Identifier' && x.name === 'arguments')) return false;
+    if (fn.params.slice(0, n).some((x) => x.type === 'RestElement')) return false;
+    const p = fn.params[n];
+    if (p === undefined) return true;
+    if (p.type !== 'Identifier') return false;
+    const own = of.get(p);
+    return !own.writes.length && own.declared.length === 1 && own.refs.every((id) => {
+      const above = parents.get(id);
+      const isOwner = above.type === 'MemberExpression' && above.object === id;
+      const user = isOwner ? parents.get(above) : null;
+      const isRead = isOwner && !this.#isOwnerOfTarget(id) && !/Pattern|^For(In|Of)/.test(user.type);
+      return isRead && !(user.type === 'CallExpression' && user.callee === above) && user.operator !== 'delete';
+    }); // prettier-ignore
   }
   // A parameter that has its value from the call until the loop changes it.
   changesOnlyInside(v) {
     const { init } = this.node;
-    return v.kind === 'param' && v.writes.every((id) => this.isInside(id) && !(init && this.isInside(id, init)));
+    if (v.kind !== 'param' || this.isWrittenInto(v)) return false;
+    return v.writes.every((id) => this.isInside(id) && !(init && this.isInside(id, init)));
   }
   #calls;
+  #own; // The variable that names this function
   // What the calls of this function give to its parameters: Map variable -> a list with one entry for each call, null
   // where it is not known. `isPartial` says that there can be other calls than those.
   #given() {
@@ -195,6 +230,7 @@ export class FlatStart {
     const own = variables.find((v) => (v.kind === 'function' ? v.init === home && !v.writes.length : this.round.valueOf(v) === home)); // prettier-ignore
     const places = (own?.refs ?? []).filter((id) => !own.writes.includes(id)).map((id) => this.#argumentsAt(id));
     const calls = isCalledHere ? [above.arguments] : places.filter(Boolean);
+    this.#own = own;
     const isNamed = home.type === 'FunctionExpression' && !!home.id;
     this.isShared = !!own && this.round.isShared(own);
     this.isPartial = isNamed || this.isShared || (!isCalledHere && calls.length < places.length);
@@ -215,7 +251,9 @@ export class FlatStart {
     if (x?.type === 'Identifier' && this.scope.of.get(x) === v && this.isFixed(v)) return { same: true };
     try {
       const value = x ? this.run.value(x, new Map()) : undefined;
-      return value === null || typeof value !== 'object' ? { v: value } : null;
+      // A list that is written right there belongs to nobody else.
+      const isOwn = value === null || typeof value !== 'object' || x.type === 'ArrayExpression';
+      return isOwn ? { v: value } : null;
     } catch (e) {
       if (e instanceof Unknown) return null;
       throw e;
@@ -263,6 +301,27 @@ export class FlatStart {
     const [first, second] = (body.type === 'BlockStatement' ? body.body : [body]).filter((s) => !/^(Empty|VariableD)/.test(s.type)); // prettier-ignore
     return first?.type === 'SwitchStatement' || (first?.type === 'IfStatement' && !!first.alternate && !second);
   }
+  /**
+   * For a state that is a list and is not the same in all calls: the calls of each beginning, as
+   * { variable, places: [[identifier of a call]] in the order of `ways` }. Null if one place does more than call it.
+   */
+  callsByWay(state, ways) {
+    const own = this.#own;
+    const { parents, scope } = { parents: this.scope.parents, scope: this.scope };
+    if (this.isPartial || !own || own.kind !== 'function' || own.declared.length !== 1) return null;
+    if (scope.isOpen || own.scope === scope.program || this.home.type !== 'FunctionDeclaration') return null;
+    const given = [...state].filter((v) => this.#given().has(v)).map((v) => this.#given().get(v));
+    const keys = ways.map((way) => this.textOf([...way.values()]));
+    const places = ways.map(() => []);
+    for (const [n, id] of own.refs.entries()) {
+      const way = given.map((values) => values[n]);
+      const isPlain = parents.get(id).type === 'CallExpression' && parents.get(id).callee === id;
+      const at = isPlain && way.every((x) => x && !x.same) ? keys.indexOf(this.textOf(way.map((x) => x.v))) : -1;
+      if (at < 0) return null;
+      places[at].push(id);
+    }
+    return { variable: own, places };
+  }
   // A constant, or a helper function.
   #isSteady(v, id) {
     return isFunction(v.init) || (!v.writes.length && !!v.init && this.can(() => this.run.value(id, new Map())));
@@ -282,7 +341,7 @@ export class FlatStart {
       if (!isRunOnce) break;
     }
     const { init } = this.node;
-    const held = new Map(given);
+    const held = new Map([...given].map(([v, x]) => [v, Array.isArray(x) ? [...x] : x]));
     const before = [];
     const isOf = (s) => (id) => this.isInside(id, s);
     let isRead = false;

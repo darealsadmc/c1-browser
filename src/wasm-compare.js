@@ -10,7 +10,6 @@ import { signatureOf } from './wasm-names.js';
 const SMALL = 8; // Shorter functions look alike without being the same
 const PLACE = 1024; // From here on a number can be a place in memory, which moves
 const PAGE = 65536;
-const LONGEST = 4096; // Bytes behind a place that are compared
 // What is calculated with these is no place in memory.
 const CALCULATES = /^i32\.(mul|xor|and|rot[lr]|sh[lr]_?[su]?|div_[su]|rem_[su])$/;
 // Instructions with the number of something that is numbered anew in each build.
@@ -121,7 +120,7 @@ class Side {
       if (this.places[middle] <= place) low = middle + 1;
       else high = middle;
     }
-    return Math.min(LONGEST, (this.places[low] ?? this.end) - place, this.end - place);
+    return Math.min(this.places[low] ?? this.end, this.end) - place;
   }
 }
 
@@ -228,7 +227,7 @@ export function compareModules(first, second) {
       const length = Math.max(0, Math.min(a.lengthAt(x), b.lengthAt(y)));
       const [p, q] = [a.bytesAt(x, length), b.bytesAt(y, length)];
       let count = 0;
-      for (let n = 0; n < length; n++) if (p[n] !== q[n]) count++;
+      for (let n = p.equals(q) ? length : 0; n < length; n++) if (p[n] !== q[n]) count++;
       differs.set(key, count);
     }
     return differs.get(key);

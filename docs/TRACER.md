@@ -543,6 +543,8 @@ recorded, to learn which functions decode texts (`src/decoders.js`). All other w
 - a function only counts as a decoder if its name stands for nothing else, and if it always gave the same for the same values once its list
   was in order. If it uses `arguments`, calls with fewer of them are only decoded after it gave the same both ways. What it reads from the
   page is named in the notes, because another run could give other texts
+- a function that makes a text from numbers and one constant text, `text(445628, 21, 6)`, is worked out from its code alone, by the interpreter
+  below. If a part of it is not certain, the call stays
 - constants, conditions with one answer, numbers and small functions kept in an object or a list, names in brackets
 - blocks that a text such as `3|0|1|2` puts in order (`src/straighten.js`)
 - flattened code: a loop in which a state says which block is next becomes loops and branches again (`src/unflatten.js`, below)
@@ -558,8 +560,8 @@ into functions that run later, and the notes count such objects: taken is that n
 top of a script keeps its last value. What another script sees while a loop runs, or after an error in it, can differ in that one variable.
 
 Every step keeps what the code does, or is not done: an object that something could change stays. With a direct `eval` or `with` only
-constants, texts and flattened code are worked out. Not covered: states of js-confuser's presets `medium` and `high` that stand for the order
-of blocks, lists that a function shuffles, names. A script that checks its own text is named, not repaired.
+constants, texts and flattened code are worked out. Not covered: lists that a function shuffles, names.
+A script that checks its own text is named, not repaired.
 
 **Flattened code.** `while (s != 9) if (s == 4) ... else if (s == 7) ...` is followed with the state in hand, without running the script. What
 only changes the state is carried out by a small interpreter for numbers, texts and lists (`src/small-run.js`), what does something else is kept,
@@ -568,9 +570,9 @@ and where a condition is not known both ways are followed. So it does not matter
 | Part | Kinds that are followed |
 |---|---|
 | Choosing | `switch`, one comparison after the other, halving with `<`, `?:` and `&&`, a list of functions |
-| Holding | one or several variables, an entry of a list, a property of an object that never leaves its function |
+| Holding | one or several variables, an entry of a list, a property of an object that never leaves its function, a list of numbers whose sum counts (js-confuser) |
 | Writing | a constant, `+=`, `^=`, one of two constants, an entry of a constant list, `5 + (a < b) * 3`, inside of `f(a, (s = 3, b))` |
-| Beginning | a constant, or a parameter when calls in the script give a constant; several beginnings become several branches |
+| Beginning | a constant, or a parameter when calls in the script give a constant; several beginnings become several branches, and for a list one copy of the function each |
 
 If some calls give something unknown, or another script could call the function, the known beginnings are opened and the loop itself stays behind
 them for all others, under the label `other_beginnings`. The notes count statements that no state leads to, because they are left out, and name functions of which `eval`
@@ -581,6 +583,12 @@ that the opened code was not run. Of BotGuard's main script 66 of 69 loops are o
 A condition is asked where it stood: `x = (x = 0, x > 4 ? 7 : 8)` is not opened as `if (x > 4)`. `test/random-flattened.test.js` makes 200 random
 flattened programs and compares what each gives, writes down and throws before and after (`C1_SEEDS=from-to` for others). Not seen: a getter or
 a `valueOf` of the page that changes a variable while an expression is worked out.
+
+A list for a state has to be written in the call itself, `main([...part(0, 11), 815, 7])`, so that nobody else holds it, and a function that gets it
+may only read its numbers. When one function holds the blocks of several and each call begins elsewhere, every beginning gets a copy of it, if
+the function is only called and never given away. Measured with js-confuser's flattening alone, six small programs with three seeds each: all 18
+give the same as before, and 18 of 21 machines are gone. The other three are machines inside of a machine: their list travels through an object
+and a function value, which is not followed. `test/random-flattened.test.js` makes 200 programs of this kind too.
 
 `test/random-plain.test.js` does the same with 150 ordinary programs: tables, small functions, getters, loops with labels, functions that keep a
 variable of a loop, code that never runs. A second script then calls and reads what the first one declared. Every sixth program also goes through
