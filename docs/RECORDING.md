@@ -271,7 +271,8 @@ Not covered: memory shared between threads.
 whom it wrote to. `src/share.js` makes it with two rules that do not rest on each other.
 
 1. **Only what is named is kept.** Each kind of record has a list of the fields that stay. Values, arguments, texts, bodies, messages,
-   cookie values and WASM memory are replaced by `<removed>`; a kind that nobody has put on the list leaves only its number. Addresses lose
+   cookie values and WASM memory are replaced by `<removed>`, or `<removed 7>` for a longer text, so that the same one can be seen again in
+   another place. Bodies keep their length. A kind that nobody has put on the list leaves only its number. Addresses lose
    everything behind `?` and `#` and the parts of the path that belong to one visitor. Of headers the names stay, and the values of a few
    such as `content-type`. Code stays if it is a file of its own. Code in a page, `eval` and `new Function` can hold what a server wrote for
    one person, so it is left out until somebody names it with `--keep NUMBER`.
@@ -288,6 +289,7 @@ What it cannot do:
 - A text in a kept file that nobody marked as a secret stays, for example a name in a script that a server made for one person. The command
   lists the kept files and hosts so that a person can read them first.
 - A secret that was hashed, encrypted or cut into pieces shorter than eight characters is not found in code. In values it is gone anyway.
+- `follow`, `find` and everything else that compares values finds nothing in the copy. `overview`, `events`, `why`, `scripts` and `source` work.
 - The traces of V8 (`Steps` and the like) are left out as a whole, because they hold every value. Who wants to check a VM traces the
   script again.
 - Hosts, times since the start and the number of calls stay. They can tell what kind of visit it was. The date is taken out.

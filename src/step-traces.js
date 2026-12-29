@@ -19,7 +19,8 @@ const MEGABYTES = 200; // For each thread of a page. A step takes about 3 bytes
 
 // Runs a script in the V8 test program, which writes down every step. It has no browser around it and no files.
 // `fetch`: the bytecode that reads the VM's program, which then is in the trace as a whole.
-export async function traceOf(source, fetch) {
+// `most`: how many bytes the trace may have. Without it the program's own limit holds.
+export async function traceOf(source, fetch, most) {
   const program = path.join(HOOK(), 'run.exe');
   if (!fs.existsSync(program)) throw new Error('The V8 test program is not here; scripts/build-v8-hook.js makes it');
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-vm-'));
@@ -29,6 +30,7 @@ export async function traceOf(source, fetch) {
     fs.writeFileSync(script, source);
     const args = [path.join(HOOK(), 'snapshot_blob.bin'), script, `--trace=${out}`, '--steps'];
     if (fetch) args.push(`--fetch=${fetch.start}.${fetch.offset}`);
+    if (most) args.push(`--max=${most}`);
     // A script that throws has a trace all the same.
     await promisify(execFile)(program, args, { cwd: HOOK(), timeout: PATIENCE }).catch((e) => {
       if (!fs.existsSync(out))
@@ -36,7 +38,11 @@ export async function traceOf(source, fetch) {
     });
     // For texts that the steps hold only the beginning of, see src/long-texts.js.
     const compiled = { kind: 'ScriptCompiled', fields: { source } };
-    return threadsOf([out], []).map((records) => [...records, compiled]);
+    const threads = threadsOf([out], []);
+    return Object.assign(
+      threads.map((records) => [...records, compiled]),
+      { notes: threads.notes },
+    );
   } finally {
     fs.rmSync(folder, { recursive: true });
   }
@@ -84,11 +90,15 @@ async function replayOf(store, { instance, script, hidden }, fetch) {
   recording.records.forEach((r) => threads.take(r));
   const notes = [
     ...(replay && !replay.same ? ['the replay left the recorded way, so this may not be what ran then'] : []),
-    ...(endsEarly(recording.records) ? ['the trace became too long and ends early'] : []),
   ];
-  return Object.assign(threads.sorted(), { notes });
+  const found = threads.sorted();
+  found.notes.unshift(...notes);
+  return found;
 }
-// The records of each thread that has steps, the one with the most first.
+// Said with everything that is read out of such a trace, so that nobody takes a part for the whole.
+const ENDS_EARLY =
+  'the trace reached the length it may have and ends there: everything here is at least, and what ran later is missing';
+// The records of each thread that has steps, the one with the most first. `notes` says what is wrong with them.
 class Threads {
   #threads = new Map();
   constructor(hidden) {
@@ -111,7 +121,11 @@ class Threads {
       throw new Error(
         'This recording has no steps of V8. Name a script of it as well, and it runs again offline with every step written down. payload names the script that made a request, scripts lists them all',
       );
-    return found.map((t) => t.records);
+    const isCut = found.some(({ records }) => endsEarly(records));
+    return Object.assign(
+      found.map((t) => t.records),
+      { notes: isCut ? [ENDS_EARLY] : [] },
+    );
   }
 }
 function threadsOf(files, hidden) {

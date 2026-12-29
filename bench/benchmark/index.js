@@ -1,6 +1,7 @@
 // How well the analysis of VMs works, measured on VMs whose answers are known. docs/BENCHMARK.md says what is counted.
 //
 //   node bench/benchmark/index.js [PART or CASE …]      own, random, others, blind; without one all of them
+//     check             the quick cases against kept.json: what must never fall, in less than a minute
 //     --json FILE       writes the numbers down
 //     --against FILE    says which numbers got better or worse since that file, and ends with 1 if one got worse
 //     --export FOLDER   writes the scripts and their known answers, to measure another tool with them
@@ -9,10 +10,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { nothing, scoreFresh } from './analyse.js';
-import { caseNamed, CASES } from './cases.js';
+import { caseNamed, CASES, QUICK, UNSOLVED } from './cases.js';
 import { runChild } from './child.js';
 import { exportCases } from './export.js';
-import { changesSince, numbersOf } from './numbers.js';
+import { changesSince, numbersOf, wrongWithoutDoubt } from './numbers.js';
 
 const AT_ONCE = 2;
 const PATIENCE = 60; // Seconds
@@ -29,6 +30,8 @@ const { values, positionals } = parseArgs({
   },
 });
 
+const KEPT = path.join(import.meta.dirname, 'kept.json');
+const isCheck = positionals[0] === 'check';
 const isAsked = ({ name, part }) =>
   !positionals.length || positionals.some((word) => word === part || word === name || name.startsWith(`${word}/`));
 
@@ -142,6 +145,17 @@ function printTotals(results) {
   }
 }
 
+// It has to be 0. As long as it is not, every run says so and names where. Gives whether one is new.
+function printWrong(before, now) {
+  const { total, cases } = wrongWithoutDoubt(before, now);
+  console.log(`\nWrong without doubt, over all cases: ${total}${total ? ', and it has to be 0' : ''}`);
+  for (const { name, count, known, ran } of cases) {
+    const since = count > known ? `NEW, it was ${known}` : 'known';
+    console.log(`  ${name.padEnd(28)} ${String(count).padEnd(4)} ${since}${ran ? '' : ', not run now'}`);
+  }
+  return cases.some(({ count, known }) => count > known);
+}
+
 async function runAll(cases) {
   const results = [];
   const waiting = [...cases.entries()];
@@ -163,7 +177,7 @@ async function runAll(cases) {
   return results;
 }
 
-const cases = CASES.filter(isAsked);
+const cases = CASES.filter(isCheck ? ({ name }) => [...QUICK, ...UNSOLVED].includes(name) : isAsked);
 if (!cases.length) throw new Error(`Nothing is called ${positionals.join(' or ')}`);
 if (values.export) exportCases(cases, values.export);
 else {
@@ -171,9 +185,14 @@ else {
   printTotals(results);
   const numbers = numbersOf(results);
   if (values.json) fs.writeFileSync(values.json, `${JSON.stringify(numbers, null, 2)}\n`);
-  if (values.against) {
-    const { lines, worse } = changesSince(JSON.parse(fs.readFileSync(values.against, 'utf8')), numbers);
+  const against = values.against ?? (isCheck && KEPT);
+  if (against) {
+    // A busy computer is slow without anybody's mistake, so the check does not judge time and memory.
+    const before = JSON.parse(fs.readFileSync(against, 'utf8'));
+    const { lines, worse: isLower } = changesSince(before, numbers, { isTimed: !isCheck });
     console.log(`\n${lines.join('\n') || 'No number changed'}`);
+    const worse = printWrong(before, numbers) || isLower;
+    if (isCheck) console.log(worse ? 'A number fell.' : 'Nothing fell.');
     process.exitCode = worse ? 1 : 0;
   }
 }

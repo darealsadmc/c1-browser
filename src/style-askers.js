@@ -6,13 +6,15 @@ import { Places } from './places.js';
 // Calls that load something, put something into the page or write a style.
 const LOADS = new Set(
   `after append appendChild appendRule before createContextualFragment decode importNode
-  insertBefore insertRule load parseFromString prepend replace replaceChild replaceChildren
+  insertBefore insertRule load parseFromString prepend replaceChild replaceChildren
   replaceSync replaceWith setAttribute setAttributeNS setAttributeNode setHTMLUnsafe setProperty write writeln`.split(
     /\s+/,
   ),
 );
-// Writing these makes Blink work out the style first, so what is asked for then belongs to an earlier change.
-const MEASURES = /^(scroll(Top|Left)|selection(Start|End|Direction)|innerText)$/;
+// Writing these makes Blink work out the style first, so what is asked for then belongs to an earlier change. The address
+// is among them because of moves within the page. For the same reason `replace` is no call that loads: it is a move, or
+// it gives a style sheet a new text, whose pictures are asked for later.
+const MEASURES = /^(scroll(Top|Left)|selection(Start|End|Direction)|innerText|location|href|hash)$/;
 const LONGEST = 200;
 
 export function loadsItself(text, at) {
