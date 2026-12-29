@@ -376,7 +376,7 @@ export function blockOf(n, { fixed, operands, functions, lists, tables, leave, o
     const key = str(way.conditions);
     if (!ways.has(key) || (way.seen && !ways.get(key).seen)) ways.set(key, way);
   }
-  return { id: n.id, pc: n.pc, ways: [...ways.values()], count: n.count };
+  return { id: n.id, pc: n.pc, opcode: n.opcode, ways: [...ways.values()], count: n.count };
 }
 // A call that ran the interpreter again: `name` is the function of the program that ran, if it is always the same one,
 // and `self` whether that needs to know what it was called on.

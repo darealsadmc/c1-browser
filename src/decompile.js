@@ -32,6 +32,8 @@ function asBlocks(b, helper, places) {
   // A call that may throw comes first, and what follows asks whether it did.
   const before = [];
   let ways = b.ways;
+  // So does a call whose result decides which way it goes, if all ways begin with it.
+  const asked = askedOf(ways);
   const threw = ways.find((w) => w.conditions.some(([f]) => f[0] === 'threw'));
   if (threw) {
     const flag = helper();
@@ -44,6 +46,16 @@ function asBlocks(b, helper, places) {
       names,
       conditions: w.conditions.map(([f, answer]) => [f[0] === 'threw' ? flag : f, answer]),
       calls: w.calls.slice(names.length),
+    }));
+  } else if (asked) {
+    const names = Array.from({ length: asked }, helper);
+    const named = (f) => change(f, (g) => (g[0] === 'result' ? (names[g[1]] ?? g) : g));
+    ways[0].calls.slice(0, asked).forEach((f, n) => before.push({ to: names[n], f: named(f), kept: true }));
+    ways = ways.map((w) => ({
+      ...w,
+      names,
+      conditions: w.conditions.map(([f, answer]) => [named(f), answer]),
+      calls: w.calls.slice(asked),
     }));
   }
   const side = (w) => {
@@ -100,6 +112,28 @@ function asBlocks(b, helper, places) {
   };
   block(b.id, end);
   return blocks;
+}
+// How many calls have to be made before it is known which way an instruction goes: 0 if no way asks for a result, or if
+// they do something else until then.
+function askedOf(ways) {
+  const results = ways.flatMap((w) => w.conditions.flatMap(([f]) => [...walk(f)].filter((g) => g[0] === 'result')));
+  const asked = Math.max(0, ...results.map((g) => g[1] + 1));
+  const first = (w) => str(w.calls.slice(0, asked));
+  const isSame = ways.every(
+    (w) => w.calls.length >= asked && first(w) === first(ways[0]) && w.effects.every((e) => e.since >= asked),
+  );
+  return isSame ? asked : 0;
+}
+// What stands for something inside of the interpreter, such as the result of a call that is not there. It has no name
+// in the code of the program, so an instruction that needs it cannot be written down.
+const NAMELESS = new Set(['result', 'here', 'at', 'op', 'pc', 'opcode', 'next', 'to', 'given', 'threw']);
+const isNameless = (b, places) =>
+  !b.unexplained &&
+  formulasOf(asBlocks(b, () => ['var', 't'], places)).some((f) => [...walk(f)].some((g) => NAMELESS.has(g[0])));
+function withoutNameless(b, places) {
+  if (!isNameless(b, places)) return b;
+  const next = b.ways.map((w) => w.end.go).filter((go) => go !== undefined);
+  return { ...b, ways: [], unexplained: { opcode: b.opcode, next: [...new Set(next)] } };
 }
 // The calls of a way with what was written before each of them, and the effects after the last one. All formulas speak
 // of what was there when the instruction began, so what an early effect changes is kept for those that come later.
@@ -319,21 +353,22 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
     leftOut.set(check, (leftOut.get(check) ?? new Set()).add(pc));
   };
   const outputs = [...run.outputs.values()];
-  const instructions = nodes.map((n) => blockOf(n, { fixed, operands, functions, lists, tables, leave, outputs }));
+  const written = nodes.map((n) => blockOf(n, { fixed, operands, functions, lists, tables, leave, outputs }));
   // Where no step went, as far as the copy of the program tells.
   const unseen = new NeverRan(lifted, explained, made);
-  for (const b of instructions) {
+  for (const b of written) {
     for (const { end, way } of b.ways) {
       const isAddress = end.go !== undefined && /^\d+$/.test(end.go) && !found.has(end.go);
       const n = isAddress && !functions ? unseen.add(Number(end.go), found.get(b.id), way) : null;
       if (!n) continue;
       made.withoutLoops(n.id, n);
-      instructions.push(blockOf(n, { fixed, operands, functions, lists, tables, leave, outputs }));
+      written.push(blockOf(n, { fixed, operands, functions, lists, tables, leave, outputs }));
     }
   }
-  const own = ownLists(instructions);
+  const own = ownLists(written);
   for (const key of own) if (isShared(JSON.parse(key))) own.delete(key);
   const places = new Places(own, guests.shared);
+  const instructions = written.map((b) => withoutNameless(b, places));
   let helpers = 0;
   const helper = () => ['var', `t${helpers++}`];
   // Which place the handlers are in is a matter of the interpreter.
