@@ -55,7 +55,9 @@ function runDiff([openedA, openedB], { visit, against_visit: againstVisit, only,
   if (isOne && runA.n === runB.n) throw new Error('These are the same visit');
   const result = compareRuns(itemsOf(openedA.session, runA), itemsOf(openedB.session, runB));
   const pair = [openedA, openedB];
-  const rows = result.rows.filter((r) => (all || !r.restless) && (!only || r.is === only));
+  const chosen = result.rows.filter((r) => !only || r.is === only);
+  const rows = chosen.filter((r) => all || !r.restless);
+  const hidden = chosen.length - rows.length;
   const { value, path } = result.first;
   return {
     a: visitsOf(openedA, runsA, runA),
@@ -65,6 +67,7 @@ function runDiff([openedA, openedB], { visit, against_visit: againstVisit, only,
     ...(value && { first_value: rowOf(pair, value, hide) }),
     ...(path && { first_path: rowOf(pair, path, hide) }),
     total: rows.length,
+    ...(hidden && { left_out: hidden, left_out_are: 'clocks, random numbers and the mouse; all shows them' }),
     items: rows.slice(after, after + limit).map((r) => rowOf(pair, r, hide)),
     ...(rows.length > after + limit && { more: `after: ${after + limit}` }),
   };

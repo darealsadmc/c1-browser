@@ -4,6 +4,8 @@
 // `x` is what the test has ready: a saved session `id`, a recording `file`, the numbers of events `cookie`, `stored`,
 // `login`, `packed` and `saved` (of the login in the session), `request`, `hashes`, `script`, `note` and `address`.
 
+import { fileURLToPath } from 'node:url';
+
 /** Answered from recordings alone. */
 export const FROM_FILES = {
   start: () => [{}],
@@ -40,6 +42,11 @@ export const FROM_FILES = {
     ...x.scripts.map((script) => ({ recording: x.file, script })),
     { recording: x.file, event: x.login },
   ],
+  wasm: () => {
+    const module = fileURLToPath(new URL('data/hashes-Os.wasm', import.meta.url));
+    const run = { module, show: 'run', function: 'fnv', arguments: ['0', '1'] };
+    return [...['summary', 'functions', 'code', 'calls'].map((show) => ({ module, show })), run];
+  },
   browser: () => [{}],
   news: () => [{ recording: 'live', since: 0, limit: 200 }],
   follow: (x) => [{ recording: x.file }, ...x.events.map((event) => ({ recording: x.file, event }))],
