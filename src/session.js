@@ -342,6 +342,7 @@ export class Session {
   #findAsker(item, f, ms, socket) {
     const key = `${f.process}:${f.request}`;
     let asker = this.#askers.get(key); // It stays: the browser can send the same request again
+    if (socket) this.#askers.delete(key); // A socket is sent once, and others are looked for by their address below
     if (!asker) {
       const near = m => plain(m.address) === plain(f.url) && Math.abs(m.time - ms) < MOVE_TIME;
       if (socket) {
