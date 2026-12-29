@@ -2,8 +2,8 @@
 // interpreter that is written with names reads them in every step, and they are no part of what the VM holds.
 //
 // A variable counts if it was written once with a value that is written in the code, and if V8 says that it is a
-// `const` or no second place of the code writes a global variable of that name. An object counts if the script reaches it by its
-// name only: once it was handed to a function or put into another object after the last write into it, it may be
+// `const` or no second place of the code writes a global variable of that name. An object counts if the script
+// reaches it by its name only: once it was handed to a function or put into another object after the last write into it, it may be
 // something that the VM works on.
 import { isFixed, Ref } from './shadow.js';
 
