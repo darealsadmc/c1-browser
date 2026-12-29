@@ -703,7 +703,7 @@ index 6d3ae35..6929883 100644
    // This is used to keep the body handle of 304 Not Modified response until
    // Blink receives the URLLoaderClient's OnComplete IPC.
 diff --git a/v8/src/api/api-arguments-inl.h b/v8/src/api/api-arguments-inl.h
-index 0c4a35d..519af8f 100644
+index 0c4a35d..fa228c1 100644
 --- a/v8/src/api/api-arguments-inl.h
 +++ b/v8/src/api/api-arguments-inl.h
 @@ -326,6 +326,7 @@ DirectHandle<JSAny> PropertyCallbackArguments::CallNamedGetter(
@@ -714,15 +714,16 @@ index 0c4a35d..519af8f 100644
    return GetReturnValue<JSAny>();
  }
  
-@@ -455,6 +456,7 @@ DirectHandle<JSAny> PropertyCallbackArguments::CallIndexedGetter(
+@@ -454,6 +455,8 @@ DirectHandle<JSAny> PropertyCallbackArguments::CallIndexedGetter(
+   PREPARE_CALLBACK_INFO_INTERCEPTOR(isolate, f, v8::Value, interceptor,
                                      ExceptionContext::kIndexedGetter);
    v8::Intercepted intercepted = f(index, callback_info);
-   if (intercepted == v8::Intercepted::kNo) return {};
++  // Also where the list has nothing: a script that asks for one more plugin than there should be learns from that.
 +  if (C1WatchingLists()) C1TellListed(isolate, holder(), isolate->factory()->NewNumberFromUint(index), GetReturnValue<JSAny>());
+   if (intercepted == v8::Intercepted::kNo) return {};
    return GetReturnValue<JSAny>();
  }
- 
-@@ -598,6 +600,7 @@ DirectHandle<JSAny> PropertyCallbackArguments::CallIndexedIterableToList(
+@@ -598,6 +601,7 @@ DirectHandle<JSAny> PropertyCallbackArguments::CallIndexedIterableToList(
    PREPARE_CALLBACK_INFO_INTERCEPTOR(isolate, f, v8::Value, interceptor,
                                      ExceptionContext::kUnknown);
    f(callback_info);

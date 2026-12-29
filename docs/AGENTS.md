@@ -346,7 +346,7 @@ records can be lost. So "the site never did this" is only as good as the recordi
 - A cut value says so in every answer: `(first 1024 of 90000 characters)`, and `cut` in the answer of `value`.
 - The C1 page can use `blindSpots(session, { page })` as it is: rows with `what`, `n`, `note` and the names behind them.
 
-It cannot name what the recorder does not know itself, such as reads of a list by its index. Those stand in `test/interfaces/known.js`.
+It cannot name what the recorder does not know itself, such as reads of a list by its index before build 53. Those stand in `test/interfaces/known.js`.
 
 ## Talking to an agent beside the page
 

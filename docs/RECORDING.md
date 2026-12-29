@@ -253,8 +253,8 @@ function that does the same, with the key, the value and the line:
 | The same by name: `form.email`, `document.name_of_a_form`, `window.name_of_a_frame`, `x.dataset.id` | `namedItem` of that interface | 53 |
 | `[...list]` where V8 asks for the whole list at once | `values` | 53 |
 
-The last three come from V8 (`SetListHook`), so a list that a new version of Chromium brings is covered as well. They only tell what was
-found: `form.nothing` leaves no record. Lists of the page are busy APIs, so a loop leaves its first 20 and then a count.
+The last three come from V8 (`SetListHook`), so a list that a new version of Chromium brings is covered as well. An index that
+is not there has the answer `undefined`; a name that is not there, `form.nothing`, leaves no record. Lists of the page are busy APIs, so a loop leaves its first 20 and then a count.
 
 **In older recordings** the `Answers` for a replay have the reads as `Storage.getItem`, and `src/property-reads.js` makes events of them:
 `read by name`, with the line and the value. For those:

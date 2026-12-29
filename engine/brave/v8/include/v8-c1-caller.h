@@ -25,7 +25,8 @@ struct ListRead {
 using ListHook = void (*)(const ListRead&);
 
 // Called after a script got something from an object of the browser by its index or its name: list[0], form.email. No function runs then, so
-// the hook for API calls does not hear of it. What the object does not have is not told. The hook must not run script.
+// the hook for API calls does not hear of it. An index that is not there gives undefined; such a name is not told. The hook must not run
+// script.
 V8_EXPORT void SetListHook(ListHook hook);
 
 }  // namespace v8::c1
