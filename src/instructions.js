@@ -1,12 +1,12 @@
 // The instructions of a VM: what each address of its program held and did in all runs that began at one place.
-import { alwaysSays } from './always.js';
+import { alwaysSays, areSame } from './always.js';
 import { HandlerStates } from './handler-state.js';
 import { endKey, isExplained, isMet, Memory } from './explain.js';
 import { change, evaluate, same, text, UNKNOWN, walk } from './formula.js';
 import { fold, isNum, num } from './flow.js';
 import { isEntry } from './operands.js';
 import { isCode, Ref } from './shadow.js';
-import { unroll } from './unroll.js';
+import { SAME_PLACE, unroll, withKnown } from './unroll.js';
 
 const str = JSON.stringify;
 const COMPARES = new Set(['<', '>', '<=', '>=', '==', '===', '!']);
@@ -51,7 +51,6 @@ function foundIn({ conditions }, at) {
 // that answer. So it is a condition of the way like any other.
 const asRecorded = (w) =>
   w.assumes.length ? { ...w, conditions: [...w.conditions, ...w.assumes.map((c) => [...c, SAME_PLACE])] } : w;
-const SAME_PLACE = 'asks if two places are the same';
 
 // Goes through runs that began at one address and gives what each address held and did: Map id -> instruction. An
 // address gets one entry for each version, if its code was changed between two visits.
@@ -157,11 +156,35 @@ export function instructionsOf(lifted, explained, runs, guests) {
     );
     for (const other of [...found.keys()]) if (other.startsWith(`${id}@`)) found.delete(other);
   }
+  // Loops behind a list of operands stay, and those that read the list are gone.
+  const partly = (id, n, blocks, { ways, known }) => {
+    for (const w of ways) {
+      if (n.seen.has(w.first)) n.seen.add(w);
+      n.next.set(w, n.next.get(w.first) ?? new Set());
+    }
+    n.ways = ways.map((w) => Object.assign(w, fixed.way(w)));
+    for (const at of blocks.keys()) {
+      const block = found.get(`${id}@${at}`);
+      if (!block) continue;
+      if (!known.has(at)) found.delete(block.id);
+      else {
+        const fill = (f) => withKnown(f, { known: known.get(at), bytes: n.bytes });
+        const seen = new Set(block.seen);
+        block.ways = block.ways.map((w) => {
+          const filled = fixed.way(w, fill);
+          if (seen.has(w)) block.seen.add(filled);
+          if (block.next.has(w)) block.next.set(filled, block.next.get(w));
+          return filled;
+        });
+      }
+    }
+  };
   const withoutLoops = (id, n) => {
     if (n.at !== 'start' || n.unexplained) return;
     const blocks = blocksOf.get(n.kind);
     if (typeof run.memory === 'string') n.bytes = { get: (at) => run.memory.charCodeAt(at) };
-    const ways = unroll(n, blocks, explained.state, fixed);
+    const { ways, known } = unroll(n, blocks, explained.state, fixed) ?? {};
+    if (known) return partly(id, n, blocks, { ways, known });
     if (!ways) return;
     // The loops are gone, and with them the entries for them. Where those went next is where these go.
     const loops = [...blocks.keys()].map((at) => found.get(`${id}@${at}`)).filter(Boolean);
@@ -226,15 +249,16 @@ class Fixed {
   formula(f) {
     return change(f, (g) => this.#object(g) ?? g);
   }
-  way(w) {
-    const target = (e) => e.target?.map((f) => this.formula(f)) ?? null;
+  // `fill`: puts in what else is known about a formula.
+  way(w, fill = (f) => f) {
+    const formula = (f) => this.formula(fill(f));
     return {
       ...w,
-      conditions: w.conditions.map(([f, ...rest]) => [this.formula(f), ...rest]),
-      effects: w.effects.map((e) => ({ ...e, target: target(e), f: this.formula(e.f) })),
-      calls: w.calls.map((c) => ({ ...c, f: this.formula(c.f) })),
-      next: w.next && this.formula(w.next),
-      ends: w.ends?.returns ? { returns: this.formula(w.ends.returns) } : w.ends,
+      conditions: w.conditions.map(([f, ...rest]) => [formula(f), ...rest]),
+      effects: w.effects.map((e) => ({ ...e, target: e.target?.map(formula) ?? null, f: formula(e.f) })),
+      calls: w.calls.map((c) => ({ ...c, f: formula(c.f) })),
+      next: w.next && formula(w.next),
+      ends: w.ends?.returns ? { returns: formula(w.ends.returns) } : w.ends,
     };
   }
   // Whether a formula stands for one thing during the whole run.
@@ -472,8 +496,9 @@ export function blockOf(n, { fixed, operands, functions, lists, tables, leave, o
         if (g[0] === 'opcode') return num(n.opcode);
         if (g[0] === 'object' && n.makes?.has(g[1])) return ['guest', n.makes.get(g[1])];
         if (operands.is(g)) {
-          const v = n.operands.get(str(g));
-          return v === UNKNOWN || v === undefined || v instanceof Ref ? null : num(v);
+          const key = str(g);
+          const v = n.operands.has(key) ? n.operands.get(key) : UNKNOWN; // One can be undefined
+          return v === UNKNOWN || v instanceof Ref ? null : num(v);
         }
         const p = fixed.find((q) => same(q, g));
         return p ? num([...n.pointers.get(p)][0]) : null;
@@ -485,9 +510,10 @@ export function blockOf(n, { fixed, operands, functions, lists, tables, leave, o
   const ways = new Map();
   for (const w of n.ways) {
     if (!isExplained(w) || (!caught && threw(w))) continue;
-    const conditions = w.conditions.map(([f, answer]) => {
+    const conditions = w.conditions.map(([f, answer, kind]) => {
       const filled = fill(f);
-      const always = alwaysSays(filled);
+      const isPlace = kind === SAME_PLACE && filled[0] === '===';
+      const always = isPlace ? areSame(filled[1], filled[2]) : alwaysSays(filled);
       return [always === null ? filled : num(always ? 1 : 0), answer];
     });
     // An operand decides this one: it can never go this way here.

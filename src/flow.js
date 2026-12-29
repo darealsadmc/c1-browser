@@ -31,6 +31,10 @@ const foldOne = (g) => {
     const v = pure(a, g[2][0] === 'num' ? g[2][1] : undefined, values.map((x) => x[1])); // prettier-ignore
     return v === UNKNOWN ? g : num(v);
   }
+  if (op === 'pick' && a[0] === 'num') {
+    const v = evaluate(g, {});
+    return v === UNKNOWN ? g : num(v);
+  }
   if (op === 'typeof' && a[0] === 'num') return num(evaluate(g, {}));
   if (!CALC[op] || !parts(g).every((x) => x[0] === 'num')) return g;
   return num(CALC[op](...parts(g).map((x) => x[1])));

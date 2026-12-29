@@ -19,6 +19,7 @@ import { Runs } from './runs.js';
 import { search, turns } from './search.js';
 import { uploadOf as openedUpload } from './sent.js';
 import { difference, jsonLines, slice } from './slice.js';
+import { digestOf } from './whole-values.js';
 import { behindOf, routesOf } from './behind.js';
 import { RequestFields, readField } from './request-fields.js';
 import { surfacesOf } from './surfaces.js';
@@ -44,6 +45,7 @@ function kindOf(item) {
 function brief(whole) {
   // Whose code or host it is, which only makes sense together with the site it is on.
   whole.party = partyOf(whole.kind === 'send' ? whole.url : whole.who?.url, session.pages.get(whole.page)?.url);
+  if (whole.kind === 'take') whole.digest ??= digestOf(session, whole);
   const { sentHeaders, headers, why, stack, ...item } = whole;
   return item.kind === 'send' ? { ...item, holds: kindOf({ headers }) ?? item.type } : item;
 }

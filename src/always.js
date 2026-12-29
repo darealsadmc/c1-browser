@@ -22,6 +22,26 @@ function tryAll(f, most) {
   return answer;
 }
 
+// `x + 2 + 1` adds 3 to a number and "21" to a text.
+function parted(f) {
+  let [rest, more, joined] = [f, 0, ''];
+  while (rest[0] === '+' && rest[2][0] === 'num' && typeof rest[2][1] === 'number') {
+    [more, joined] = [more + rest[2][1], `${rest[2][1]}${joined}`];
+    rest = rest[1];
+  }
+  return { rest: JSON.stringify(rest), more, joined };
+}
+/**
+ * Whether two keys of a list are always the same (true), never (false), or it depends on something (null). Only for keys:
+ * NaN is not equal to itself, but it names the same place.
+ */
+export function areSame(a, b) {
+  if (a[0] === 'num' && b[0] === 'num') return a[1] === b[1];
+  const [x, y] = [parted(a), parted(b)];
+  if (x.rest !== y.rest || (x.more === y.more) !== (x.joined === y.joined)) return null;
+  return x.more === y.more;
+}
+
 /** true or false if a question has this answer for every value, null if that is not known. */
 export function alwaysSays(f) {
   for (const part of walk(f)) {

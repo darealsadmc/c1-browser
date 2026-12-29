@@ -112,8 +112,8 @@ function toOutside(lifted, run, cells, names) {
 }
 
 /**
- * Tells what the run gave: { checks, more, gaps, text } with what Comparison finds of `result`, or null if the script
- * got nothing from it that could be compared. `names`: number of an object -> its name in that JavaScript.
+ * Tells what the run gave: { checks, more, gaps, text, compared } with what Comparison finds of `result`, or null if
+ * the script got nothing from it that could be compared. `names`: number of an object -> its name in that JavaScript.
  */
 function recorded(lifted, run, names) {
   const cells = memoryAfter(lifted, run);
@@ -121,7 +121,7 @@ function recorded(lifted, run, names) {
   if (run.gave !== undefined && typeof run.gave !== 'symbol') {
     found.add(run.gave, 'result');
     return found.checks.length
-      ? { ...found, text: isPlain(run.gave) ? short(literal(run.gave)) : 'a list or an object' }
+      ? { ...found, text: isPlain(run.gave) ? short(literal(run.gave)) : 'a list or an object', compared: 'returned' }
       : null;
   }
   // It gave nothing, but the script read something afterwards that it had left in its memory.
@@ -129,12 +129,12 @@ function recorded(lifted, run, names) {
   const one = left.length === 1;
   left.forEach((v, n) => found.add(v, one ? 'result' : `result?.[${n}]`));
   if (found.checks.length)
-    return { ...found, text: one && isPlain(left[0]) ? short(literal(left[0])) : 'what it left' };
+    return { ...found, text: one && isPlain(left[0]) ? short(literal(left[0])) : 'what it left', compared: 'left' };
   const outside = toOutside(lifted, run, cells, names);
   if (!outside.length) return null;
   const text = outside.map(([, v]) => short(literal(v))).join(', ');
   for (const [it, v] of outside) found.add(v, it);
-  return { ...found, text: short(text) };
+  return { ...found, text: short(text), compared: 'left' };
 }
 
 // Whether it failed because an object of the page is only a plain one here. The trace has no word for a Set or a Date,
@@ -167,19 +167,27 @@ async function dependsOnMore(made, lifted, run, runScript) {
   return (await runScript(`${lines.join('\n')}\n${inOneLine(`String(${again})`)}`)) !== 'true';
 }
 
+// The first entry of a list that the program reads and the recording does not hold, such as those of a literal `[1, 2]`
+// that the interpreter joined with something. Without them another result says nothing about the program.
+async function missingEntry(made, lifted, runScript) {
+  const { lines, call } = peeled(counted(made, lifted), lifted.globals, { isWatched: true });
+  const asked = `(() => { try { ${call}; } catch {} return unseen ?? ''; })()`;
+  return runScript(`${lines.join('\n')}\n${inOneLine(asked)}`);
+}
+
 /** JavaScript that gives a text as one line of plain letters, which is all that the test program can print. */
 const inOneLine = (text) =>
   `JSON.stringify(${text}).replace(/[^ -~]/g, (c) => '\\\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))`;
 
 /**
  * Runs a decompiled program in the V8 test program and compares. `runScript(source)` gives the text the script gave;
- * without it nothing is run.
- * { verdict, why, detail }: `same`, `other`, `stopped` (it came to code that nobody saw, or to something not recorded),
- * or `nothing` if the run left nothing that the script used. `detail` can hold text of the page, `why` never does.
+ * without it nothing is run. { verdict, why, detail, compared }: `same`, `other`, `stopped` (it came to code that
+ * nobody saw, or to something not recorded), or `nothing` if the run left nothing that the script used. `detail` can
+ * hold text of the page, `why` never does.
  */
 export async function tryOnRecorded(made, lifted, run, runScript) {
   if (!runScript) return { verdict: 'stopped', why: 'the program was not run here' };
-  const { lines, call, unknown, names, missing } = peeled(counted(made, lifted), lifted.globals);
+  const { lines, call, unknown, names, missing, collections } = peeled(counted(made, lifted), lifted.globals);
   const expected = recorded(lifted, run, names);
   const asks = lifted.steps.some((s) => s.run === run.index && s.stretches.some((x) => x.calls.length));
   if (!expected && !asks) return { verdict: 'nothing', why: 'nothing that it gives or leaves is used by the script' };
@@ -222,8 +230,21 @@ ${inOneLine(`(() => {
         : expected.gaps.slice(0, 3).join('; '),
     };
   if (text === 'ran same')
-    return { verdict: 'same', why: 'run with the recorded input it gives the recorded result', detail: expected.text };
+    return {
+      verdict: 'same',
+      why: 'run with the recorded input it gives the recorded result',
+      detail: expected.text,
+      compared: expected.compared,
+    };
   const said = short(text.replace(/^\w+ /, ''));
+  const unseen = text.startsWith('stopped') ? null : await missingEntry(made, lifted, runScript);
+  if (unseen)
+    return {
+      verdict: 'stopped',
+      why: 'it reads an entry of a list that is not in the recording',
+      detail: `${unseen}, and then ${said}`,
+      isMissing: true,
+    };
   if (said.startsWith(TURNS))
     return { verdict: 'other', why: 'with the recorded input it does not come to an end', detail: said };
   if (said.startsWith(NEEDS) || (missing.length && !text.startsWith('stopped')))
@@ -234,6 +255,12 @@ ${inOneLine(`(() => {
   const detail = isFailed ? said : `${said}, but the script got ${expected.text}`;
   if (isFailed && lacksMethod(said, lifted, run))
     return { verdict: 'stopped', why: 'it needs something that is not in the recording', detail };
+  if (collections.length)
+    return {
+      verdict: 'stopped',
+      why: 'it needs something that is not in the recording',
+      detail: `what ${collections[0]} held before, and then ${detail}`,
+    };
   // A name that nothing defines is a fault of the program, unless a browser would have it.
   const [, name] = (isFailed && /^(\S+) is not defined$/.exec(said)) || [];
   const isOurs = name !== undefined && !OUTSIDE.test(name);
