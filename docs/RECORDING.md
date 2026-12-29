@@ -123,6 +123,14 @@ keeps them ([INTERFACE.md](INTERFACE.md)). `--c1-no-record` turns this off.
 `--c1-record=FILE` writes one file. An existing file is never overwritten, and a page process never learns the path. With
 `--c1-no-record` nothing is recorded and V8 runs its normal machine code.
 
+## The end
+
+The processes of the browser write the last records while it closes. That took 0.5 to 1.6 seconds on a calm computer and 6, 20 and 81 with 16
+busy processes beside it. A browser that is ended by force before leaves streams without an end. So `src/browser-end.js` waits as long as the
+recording grows or the browser and its processes use computing time (1 % of a processor or more, asked from Windows after the first three
+seconds). It is ended by force after 20 seconds without either, or when it has only computed and written nothing for 3 minutes. The session, the
+trace or the import then says so and names the streams without an end. A recording that goes on growing is waited for without a limit.
+
 ## Stops
 
 Somebody asked in the C1 page that script stops after a chosen API. `Pause` with `Type` 1 is written the moment it does: the API, the

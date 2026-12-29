@@ -121,9 +121,9 @@ function partsFor(source, script, { start = 0, end, everything }) {
   if (end !== undefined) return { parts: [{ source, start, end }] };
   return { parts: [{ source }], follow: script };
 }
-const about = (replay, made) => {
+const about = (replay, made, killed) => {
   const left = leftNote(replay);
-  const notes = [...(left ? [left] : []), ...(made ? madeNotes(made) : [])];
+  const notes = [killed, left, ...(made ? madeNotes(made) : [])].filter(Boolean);
   return notes.length ? { notes } : {};
 };
 
@@ -156,14 +156,14 @@ export function traceVerbs(store, { str, int, flag, alone, sessionOf }) {
         alone(async () => {
           const { instance, source } = sourceOf(id, script);
           const want = { level: 'steps', ...partsFor(source, script, { start, end, everything }) };
-          const { recording, traced, late, replay, made } = await traceRun(store, instance, want);
-          if (!traced.length) throw new Error(unreached({ late, replay }));
+          const { recording, traced, late, replay, made, killed } = await traceRun(store, instance, want);
+          if (!traced.length) throw new Error(unreached({ late, replay, killed }));
           return {
             ...taint(recording, { to, limit }),
             ...(endsEarly(recording.records) && {
               cut: 'the trace became too long and ends early; the rest is missing',
             }),
-            ...about(replay, made),
+            ...about(replay, made, killed),
           };
         }),
     },
@@ -194,8 +194,8 @@ export function traceVerbs(store, { str, int, flag, alone, sessionOf }) {
             ...partsFor(source, script, { start: from, end: to, everything }),
             ...(fetch && { fetch: { start, offset } }),
           };
-          const { recording, traced, late, replay, made } = await traceRun(store, instance, want);
-          if (!traced.length) throw new Error(unreached({ late, replay }));
+          const { recording, traced, late, replay, made, killed } = await traceRun(store, instance, want);
+          if (!traced.length) throw new Error(unreached({ late, replay, killed }));
           const read = { program, wasm }[level] ?? calls;
           return {
             level,
@@ -204,7 +204,7 @@ export function traceVerbs(store, { str, int, flag, alone, sessionOf }) {
               cut: 'the trace became too long and ends early; these are lower bounds',
             }),
             ...(level === 'calls+natives' && leavesOutBound(recording.records) && { not_counted: BOUND }),
-            ...about(replay, made),
+            ...about(replay, made, killed),
           };
         }),
     },

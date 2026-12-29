@@ -46,6 +46,9 @@ function flatten(v, at, out, depth = 0) {
   } else put(out, at, typeof v === 'string' && !(depth ? isAmbiguous(v) : v === ABSENT) ? v : JSON.stringify(v));
 }
 
+// Beside the fields: { order: place -> names in their order, bytes: place -> what identifies the text }.
+export const shapeOf = f => ({ order: f[ORDER], bytes: f[BYTES] });
+
 export function fields(store, instance) {
   const out = { [ORDER]: {}, [BYTES]: {} }, count = {};
   for (const r of store.all("SELECT * FROM requests WHERE instance=? AND type<>'Preflight' ORDER BY id", instance)) {
