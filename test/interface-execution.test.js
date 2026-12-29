@@ -104,5 +104,5 @@ test('what a view shows is copied as exact rows', { skip, timeout: 60000 }, asyn
   const width = list.find((r) => r.api === 'Screen.width');
   // The fifth call has no record of its own, but the number of all calls comes a second later.
   assert.deepEqual([width.calls, width.calls_are, width.calls_with_caller, width.values], [5, 'exact', 5, 1]);
-  assert.match(head.units.calls, /^at least/);
+  assert.match(head.units.calls, /^calls_are says how good/);
 });
