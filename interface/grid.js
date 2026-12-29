@@ -104,7 +104,7 @@ export function grid(app, name, { columns, rows, attributes, most = Infinity, so
   app.grids.set(name, { fill, columns: app.columns.wanted(name, columns), every: columns, rows: list, attributes, height: box.style.height });
   const whole = el('div', { class: 'grid', role: 'table', 'data-key': `grid ${name}` }, head, box);
   // More columns than there is room for: the table scrolls sideways.
-  if (app.columns.isChanged(name)) whole.style.minWidth = `${leastWidth(shown)}px`;
+  if (app.columns.isChanged(name) || shown.some(c => c.isMade)) whole.style.minWidth = `${leastWidth(shown)}px`;
   return whole;
 }
 

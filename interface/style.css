@@ -415,8 +415,9 @@ body:not(.below) .arrange::before { transform: rotate(-90deg); }
 .byte-result { flex: 1 0 160px; min-height: 0; margin: 0; overflow: auto; font: var(--code); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* A field of the requests as a column */
-.field-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; padding: 6px 0; }
-.field-form input { font: var(--code); }
+.field-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 4px; padding: 6px 0; }
+.field-form input { min-width: 0; font: var(--code); }
+#menu .field-form input { margin-left: 9px; }
 .field-form button:not(:nth-child(2)) { grid-column: 1 / -1; text-align: left; }
 
 /* Marks on rows. The colour is the only one on a row that a person chose. */
