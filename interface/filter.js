@@ -1,9 +1,10 @@
 // The filter field. Words must all fit; a minus excludes. A word can name a field:
 //   host:cloudflare status:4xx down:>10k api:getParameter -type:font fn:apply script:54 /regular expression/
+// `host:=a.com` is exactly that host. func: is the name of a function and the address of its script.
 import { fileOf, failure, host, opOf, reading, targetOf, valueOf } from './format.js';
 
 const FIELDS = {
-  op: i => opOf(i), kind: i => i.kind, api: i => (i.kind === 'take' ? reading(i) : ''), value: valueOf, args: i => i.args?.join(' ') ?? '', fn: i => i.who?.fn ?? '',
+  op: i => opOf(i), kind: i => i.kind, api: i => (i.kind === 'take' ? reading(i) : ''), value: valueOf, args: i => i.args?.join(' ') ?? '', fn: i => i.who?.fn ?? '', func: i => (i.who ? `${i.who.fn ?? ''} ${i.who.url ?? ''}` : ''),
   script: i => i.who?.script ?? i.who?.url ?? '', src: i => i.who?.url ?? '', host: i => (i.kind === 'send' ? host(i.url) : i.domain ?? ''), url: i => i.url ?? '', path: i => (i.kind === 'send' ? URL.parse(i.url)?.pathname ?? '' : ''),
   method: i => i.method ?? '', type: i => i.holds ?? i.type ?? '', cat: i => i.group ?? '', worker: i => i.worker ?? '', world: i => i.world ?? '', party: i => i.party ?? '', error: i => failure(i) ?? '',
 };
@@ -21,7 +22,7 @@ function numeric(of, text) {
 }
 
 const everything = i => [opOf(i), targetOf(i), valueOf(i), i.who?.fn, i.who && fileOf(i.who), i.who?.url, i.url, i.group, i.domain].filter(Boolean).join('\n').toLowerCase();
-const has = (of, text) => i => String(of(i)).toLowerCase().includes(text);
+const has = (of, text) => (/^=./.test(text) ? i => String(of(i)).toLowerCase() === text.slice(1) : i => String(of(i)).toLowerCase().includes(text));
 
 // Gives { fits } or { problem }.
 function understood(text, isQuoted) {
@@ -33,7 +34,7 @@ function understood(text, isQuoted) {
   // A number names one script, anything else a part of its address.
   if (name === 'script' && /^\d+$/.test(rest)) return { fits: (i) => i.who?.script === Number(rest) };
   if (name === 'script') return { fits: has(FIELDS.src, rest.toLowerCase()) };
-  if (name in FIELDS) return { fits: has(FIELDS[name], rest.toLowerCase()) };
+  if (Object.hasOwn(FIELDS, name ?? '')) return { fits: has(FIELDS[name], rest.toLowerCase()) };
   const [, pattern] = (!isQuoted && /^\/(.+)\/$/s.exec(text)) || [];
   if (!pattern) return { fits: has(everything, text.toLowerCase()) };
   try {

@@ -30,6 +30,8 @@ import { apis, breakpoints, network, overview, scripts, trace } from './views.js
 import { stretchBar, stretchDiff } from './stretches.js';
 import { Course, tracerView } from './tracer-view.js';
 import { BytesView } from './bytes-view.js';
+import { Sources, sourcesOf } from './pins.js';
+import { sourceBar, sourceMenu } from './source-bar.js';
 import { Names } from './given-names.js';
 import { Tracer } from './tracer.js';
 import { Trail } from './trail.js';
@@ -321,6 +323,7 @@ const compared = new Latest(ask, ms => later(ms), 5000);
 const found = new Latest(ask, ms => later(ms), 5000);
 const ended = new Latest(ask, ms => later(ms), 5000);
 const surfaced = new Latest(ask, ms => later(ms), 5000);
+const pins = new Sources(localStorage);
 const backed = new Latest(ask, ms => later(ms), 5000);
 const stacked = new Latest(ask, ms => later(ms), 2500);
 const code = new Code({ app, ask, dock: $('dock') });
@@ -412,7 +415,20 @@ function read(files, recording) {
 const current = () => pages.find(p => p.id === app.state.page) ?? pages.find(p => p.id === front) ?? pages.findLast(p => /^https?:/.test(p.url)) ?? pages.at(-1);
 
 // What was typed and what was picked beside it are one filter.
-const wanted = () => [app.state.query, app.state.party && term('party', app.state.party)].filter(Boolean).join(' ');
+const typed = () => [app.state.query, app.state.party && term('party', app.state.party)].filter(Boolean).join(' ');
+// What a person pinned or muted belongs to the site, also in another recording of it.
+const siteName = () => (app.state.page === 'all' || !current() ? '' : host(current().url));
+const wanted = () => [typed(), ...pins.hiding(siteName())].filter(Boolean).join(' ');
+function togglePin(list, source) {
+  pins.toggle(siteName(), list, source);
+  app.set({});
+}
+function drawSources(hidden) {
+  const box = $('sources');
+  const nodes = el('div', {}, ...sourceBar(app, pins.of(siteName()), { toggle: togglePin, hidden }));
+  box.hidden = !nodes.childElementCount;
+  morphChildren(box, nodes);
+}
 const timeSaid = () => {
   const { span, range, head } = app.state;
   if (head !== null) return `the time up to t ${since(head, app.start)}`;
@@ -450,6 +466,8 @@ function chosenItems() {
   // At a chosen moment the views show what had happened by then. The trace also shows what came after, paler.
   const until = head !== null && tab !== 'Trace' ? Math.min(head, to) : to;
   const list = fitting.filter(i => i.at >= from && i.at <= until);
+  const plain = pins.of(siteName()).muted.length > 0 && filterOf(typed());
+  drawSources(plain ? mine.filter(i => (!i.world || worlds) && plain(i, start)).length - fitting.length : 0);
   // The network and the page are recorded apart, so their records do not arrive in order.
   if (tab === 'Trace' || tab === 'Network') list.sort((a, b) => a.at - b.at);
   app.start = start === Infinity ? 0 : start;
@@ -955,6 +973,14 @@ const fold = () => {
   draw();
 };
 $('tabs').append(...rail({ open: t => app.open(t), fold }));
+// What a row comes from can be pinned or muted.
+$('view').addEventListener('contextmenu', e => {
+  const { id, script } = e.target.closest('.row')?.dataset ?? {};
+  const found = id ? sourcesOf(items[id - 1]) : script ? sourcesOf({ who: { url: app.sources.find(s => String(s.id) === script)?.url } }) : [];
+  if (!found.length || getSelection().toString()) return;
+  e.preventDefault();
+  sourceMenu(pins.of(siteName()), found, { toggle: togglePin, x: e.clientX, y: e.clientY });
+});
 $('view').onclick = e => {
   // Text that was just marked is meant for copying.
   if (!getSelection().isCollapsed) return;
