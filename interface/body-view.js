@@ -8,6 +8,7 @@ import { isInside, wayTo } from './field-way.js';
 import { bytes, count, el, plural } from './format.js';
 import { findPath, pathAt, readPath, sayPath } from './json-text.js';
 import { Places } from './places.js';
+import { markedText } from './rows-in-sight.js';
 
 const LETTER = 7.05; // Pixels of a letter of code, about
 const GUTTER = 104; // Pixels of the line numbers, the fold, the edges and a mark that is cut
@@ -333,7 +334,7 @@ export class BodyView {
     const marked = getSelection();
     const isHere = marked.rangeCount && this.#box.contains(marked.getRangeAt(0).commonAncestorContainer);
     const { text, hex } = this.#body;
-    const chosen = isHere ? marked.toString() : '';
+    const chosen = isHere ? markedText() : '';
     app.takeApart(chosen || (text ?? hex ?? ''), !chosen && text === undefined);
   }
   #copied() {
