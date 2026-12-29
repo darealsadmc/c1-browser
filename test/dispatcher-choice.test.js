@@ -2,7 +2,7 @@
 // the program: run on the recorded input, it gives what the script gave.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { chooseVm } from '../src/candidates.js';
+import { chooseVm, readingOf } from '../src/candidates.js';
 import { decompile } from '../src/decompile.js';
 import { resultOf } from '../src/run-script.js';
 import { run, skip } from './hook.js';
@@ -52,3 +52,25 @@ test('a decoder that stops at a foreign letter is not taken for the program', { 
   const { got, result } = await shown('if (c < 0) break;');
   assert.equal(got, result);
 });
+
+// ((input * 3) + input) and so on. The same program, called with a number and with values that count as nothing.
+const simple = (input) => `(function (input) {
+  var code = [0, 1, 3, 3, 1, 4, 2, 0, 2, 1, 2, 3, 0, 2, 1, 9, 2, 4], stack = [], at = 0;
+  while (true) {
+    switch (code[at++]) {
+      case 0: stack.push(input); break;
+      case 1: stack.push(code[at++]); break;
+      case 2: stack.push(stack.pop() + stack.pop()); break;
+      case 3: stack.push(stack.pop() * stack.pop()); break;
+      case 4: return stack.pop();
+    }
+  }
+})(${input})`;
+for (const input of ['5', '0', 'null', 'false']) {
+  const todo = input === '5' ? undefined : 'A wrong dispatcher says so';
+  test(`a VM that was given ${input} is a VM`, { skip, todo }, async () => {
+    const { recording } = await run(simple(input), true, undefined, ['--steps']);
+    const reading = readingOf(await chooseVm(recording.records, resultOf));
+    assert.equal(reading.state, 'checked', reading.candidates[0]?.dropped);
+  });
+}
