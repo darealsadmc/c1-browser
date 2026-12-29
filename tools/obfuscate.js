@@ -8,15 +8,68 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { parse } from 'acorn';
 
 const HOME = process.env.C1_HOOK ?? 'C:/src/c1/hook-test';
-const PACKAGES = `js-confuser @babel/code-frame @babel/generator @babel/helper-globals @babel/helper-string-parser
+const LIBRARIES = `@babel/code-frame @babel/generator @babel/helper-globals @babel/helper-string-parser
   @babel/helper-validator-identifier @babel/parser @babel/template @babel/traverse @babel/types
   @jridgewell/gen-mapping @jridgewell/resolve-uri @jridgewell/sourcemap-codec @jridgewell/trace-mapping debug ms
   js-tokens jsesc picocolors`.split(/\s+/);
+// Left out of js-confuser-vm: they start programs or read files. The first is only needed for its option `minify`.
+const ABSENT = ['google-closure-compiler', 'module'];
+
+/**
+ * A module that uses `import` and `export`, for the small loader below. Modules import each other in circles, so a name
+ * is looked up when it is used and not when the module begins: `with` around the module does that.
+ */
+function asCommonJs(text) {
+  const imported = [];
+  const files = new Set();
+  const exported = [];
+  const out = [];
+  let from = 0;
+  const instead = (node, code) => {
+    out.push(text.slice(from, node.start), code);
+    from = node.end;
+  };
+  const required = ({ value }) => {
+    files.add(value);
+    return `require(${JSON.stringify(value)})`;
+  };
+  const getter = (name, value) => `get ${name}() { return ${value}; }`;
+  for (const node of parse(text, { ecmaVersion: 'latest', sourceType: 'module' }).body) {
+    if (node.type === 'ImportDeclaration') {
+      const file = required(node.source);
+      for (const { type, imported: theirs, local } of node.specifiers) {
+        const whole = type === 'ImportNamespaceSpecifier';
+        const value = whole ? file : theirs ? `${file}.${theirs.name}` : `$default(${file})`;
+        imported.push(getter(local.name, value));
+      }
+      instead(node, '');
+    } else if (node.type === 'ExportNamedDeclaration' && node.declaration) {
+      const { declaration } = node;
+      const names = declaration.id ? [declaration.id.name] : declaration.declarations.map(({ id }) => id.name);
+      names.forEach((name) => exported.push(getter(name, name)));
+      instead({ start: node.start, end: declaration.start }, '');
+    } else if (node.type === 'ExportNamedDeclaration') {
+      const own = node.source ? `${required(node.source)}.` : '';
+      for (const { local, exported: name } of node.specifiers) exported.push(getter(name.name, own + local.name));
+      instead(node, '');
+    } else if (node.type === 'ExportDefaultDeclaration') {
+      exported.push(getter('default', '$own'));
+      instead({ start: node.start, end: node.declaration.start }, 'const $own = ');
+    } else if (node.type.startsWith('Export')) throw new Error(`Not translated: ${node.type}`);
+  }
+  return `const $default = (m) => (m && m.__esModule ? m.default : m);
+    with ({ ${imported.join(', ')} }) {
+      Object.defineProperties(exports, Object.getOwnPropertyDescriptors({ __esModule: true, ${exported.join(', ')} }));
+      ${[...files].map((file) => `require(${JSON.stringify(file)});`).join(' ')}
+      ${out.join('')}${text.slice(from)}
+    }`;
+}
 
 // All modules of the packages: path -> text, and the file that each package begins with.
-function modulesOf(folder) {
+function modulesOf(folder, packages) {
   const files = {};
   const mains = {};
   const pick = (x) => {
@@ -24,7 +77,7 @@ function modulesOf(folder) {
     if (Array.isArray(x)) return pick(x.find((y) => typeof y === 'object') ?? x[0]);
     return pick(x.require) ?? pick(x.default);
   };
-  for (const name of PACKAGES) {
+  for (const name of packages) {
     for (const file of fs.readdirSync(path.join(folder, name), { recursive: true })) {
       const isModule = /\.(c?js|json)$/.test(file) && !/node_modules|\.min\./.test(file);
       const at = path.join(folder, name, file);
@@ -32,13 +85,17 @@ function modulesOf(folder) {
         files[`${name}/${file.replaceAll('\\', '/')}`] = fs.readFileSync(at, 'utf8');
     }
     const about = JSON.parse(files[`${name}/package.json`]);
+    if (about.type === 'module') {
+      const own = Object.keys(files).filter((file) => file.startsWith(`${name}/`) && file.endsWith('.js'));
+      for (const file of own) files[file] = asCommonJs(files[file]);
+    }
     mains[name] = path.posix.join(name, pick(about.exports?.['.']) ?? about.main ?? 'index.js');
   }
   return { files, mains };
 }
 
 // Runs inside the test program: the little of Node that the packages ask for, and a loader for their modules.
-function inside({ files, mains }, seed, code, options) {
+function inside({ files, mains }, tool, absent, seed, code, options) {
   let state = seed;
   Math.random = () => {
     state = (state + 0x6d2b79f5) | 0;
@@ -59,7 +116,29 @@ function inside({ files, mains }, seed, code, options) {
   };
   for (const name of ['log', 'warn', 'error', 'info']) console[name] = () => {};
   const bytes = (text) => Uint8Array.from(unescape(encodeURIComponent(text)), (c) => c.charCodeAt(0));
-  globalThis.Buffer = { from: bytes };
+  const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  const base64 = (list) => {
+    let out = '';
+    for (let n = 0; n < list.length; n += 3) {
+      const three = (list[n] << 16) | ((list[n + 1] ?? 0) << 8) | (list[n + 2] ?? 0);
+      const four = [18, 12, 6, 0].map((shift) => LETTERS[(three >> shift) & 63]);
+      out += four.map((letter, at) => (at > list.length - n ? '=' : letter)).join('');
+    }
+    return out;
+  };
+  class Bytes extends Uint8Array {
+    toString(kind) {
+      return kind === 'base64' ? base64(this) : super.toString();
+    }
+  }
+  globalThis.Buffer = {
+    from: (held) => Bytes.from(typeof held === 'string' ? bytes(held) : held),
+    byteLength: (text) => bytes(text).length,
+  };
+  globalThis.TextEncoder = class {
+    encode = bytes;
+  };
+  globalThis.performance = { now: () => 0 };
   const assert = (is, why = 'an assertion failed') => {
     if (!is) throw new Error(why);
   };
@@ -87,6 +166,7 @@ function inside({ files, mains }, seed, code, options) {
     begin((name) => find(name, folder), module, module.exports);
     return module.exports;
   };
+  for (const name of absent) node[name] = {};
   const find = (name, folder) => {
     if (node[name]) return node[name];
     const at = name.startsWith('.') ? join(folder, name) : (mains[name] ?? name);
@@ -96,7 +176,7 @@ function inside({ files, mains }, seed, code, options) {
   };
   let result = 'it did not end';
   Promise.resolve()
-    .then(() => find('js-confuser', '').obfuscate(code, options))
+    .then(() => (find(tool, '').default ?? find(tool, '')).obfuscate(code, options))
     .then(
       (made) => (result = `made ${encodeURIComponent(made.code)}`),
       (e) => (result = `failed ${encodeURIComponent(e.stack)}`),
@@ -136,9 +216,18 @@ export function obfuscateWhole(file, code, { seed = 1, ...options } = {}) {
 }
 
 export function obfuscate(folder, code, { preset = 'low', seed = 1, ...more } = {}) {
-  const modules = modulesOf(path.join(folder, 'node_modules'));
-  const options = { target: 'browser', preset, ...more };
-  return runInside(`(${inside})(${[modules, seed, code, options].map((x) => JSON.stringify(x)).join()})`);
+  return runTool('js-confuser', folder, code, seed, { target: 'browser', preset, ...more });
+}
+
+/** js-confuser-vm. The result begins with comments that name every instruction, as long as `minify` stays off. */
+export function virtualize(folder, code, { seed = 1, ...options } = {}) {
+  return runTool('js-confuser-vm', folder, code, seed, { target: 'browser', ...options });
+}
+
+function runTool(tool, folder, code, seed, options) {
+  const modules = modulesOf(path.join(folder, 'node_modules'), [tool, ...LIBRARIES]);
+  const given = [modules, tool, ABSENT, seed, code, options];
+  return runInside(`(${inside})(${given.map((x) => JSON.stringify(x)).join()})`);
 }
 function runInside(script) {
   const own = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-obfuscate-'));

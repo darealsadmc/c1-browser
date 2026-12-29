@@ -11,7 +11,7 @@ import { covers, siteOf } from './sites.js';
 import { traceRun } from './trace-run.js';
 
 const PIECE = 8 << 20;
-const NEEDED = new Set(['FunctionCode', 'Steps', 'ContextNames', 'Program']);
+const NEEDED = new Set(['FunctionCode', 'Steps', 'ContextNames', 'Program', 'ScriptCompiled']);
 const HOOK = () => process.env.C1_HOOK ?? 'C:/src/c1/hook-test';
 const PATIENCE = 60_000;
 const LARGEST = 1 << 28; // Characters the test program may print
@@ -34,7 +34,9 @@ export async function traceOf(source, fetch) {
       if (!fs.existsSync(out))
         throw new Error(e.killed ? 'The script ran for too long' : `The script failed: ${e.stdout}`);
     });
-    return threadsOf([out], []);
+    // For texts that the steps hold only the beginning of, see src/long-texts.js.
+    const compiled = { kind: 'ScriptCompiled', fields: { source } };
+    return threadsOf([out], []).map((records) => [...records, compiled]);
   } finally {
     fs.rmSync(folder, { recursive: true });
   }
@@ -106,7 +108,9 @@ class Threads {
   sorted() {
     const found = [...this.#threads.values()].filter((t) => t.size).sort((a, b) => b.size - a.size);
     if (!found.length)
-      throw new Error('This recording has no steps of V8. Only a trace has them, not a recording of browsing');
+      throw new Error(
+        'This recording has no steps of V8. Name a script of it as well, and it runs again offline with every step written down. payload names the script that made a request, scripts lists them all',
+      );
     return found.map((t) => t.records);
   }
 }

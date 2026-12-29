@@ -1,0 +1,179 @@
+// The verb that leads from a request to the readings in each of its fields and to the instructions of the VM that made
+// them. src/payload.js has the method; here is what an agent gives and gets.
+import { by, callersOf } from './overview.js';
+import { itemLine } from './follow.js';
+import { fieldsFrom, findSent, instructionsIn } from './payload.js';
+import { uploadOf } from './sent.js';
+import { fromPage } from './untrusted.js';
+import { listingOf } from './vm-verbs.js';
+
+const MOST_SCRIPTS = 3; // Each may need two replays
+const CHOICES = 20;
+const LONG = 200;
+
+const cut = (text) => (text.length > LONG ? `${text.slice(0, LONG)}...` : text);
+const hasQuery = (url) => URL.parse(url)?.search.length > 1;
+const byScript = (item) => item.kind === 'send' && !item.own && !item.world && callersOf(item).length > 0;
+
+// The requests that a script sent something with, those with a body first.
+const candidates = (opened) =>
+  opened.session.items
+    .filter((i) => byScript(i) && (i.sent || hasQuery(i.url)))
+    .sort((a, b) => (b.sent ?? 0) - (a.sent ?? 0));
+
+/** Whether a text that a script handed out is what this request sent. */
+async function sentBy(opened, item) {
+  if (!item.sent) {
+    return {
+      part: 'address',
+      is: (text) => /[?&=]/.test(text) && URL.parse(text, item.who?.url ?? item.url)?.href === item.url,
+    };
+  }
+  const bytes = await uploadOf(opened.session, item);
+  if (!bytes) throw new Error('What this request sent is not in the recording');
+  const body = new TextDecoder().decode(bytes);
+  return { part: 'body', is: (text) => text === body };
+}
+
+// The scripts that asked for the request, the one that called the browser first: [{ script, number }]
+function scriptsOf(opened, item) {
+  const all = callersOf(item)
+    .map((w) => opened.session.scripts[w.script])
+    .filter((s) => s && !s.world && s.kind !== 'wasm');
+  return [...new Set(all)].map((script) => ({ script, number: opened.scriptOf(script).script }));
+}
+
+// The first event that is this reading, from one of these scripts if there is one.
+function eventOf(opened, reading, item, scripts) {
+  const name = reading.replace(/^global\./, 'Window.');
+  const all = opened.session.items.filter((i) => i.kind === 'take' && i.name === name && i.page === item.page);
+  const ids = new Set(scripts.map((s) => s.script.id));
+  const found = all.find((i) => ids.has(i.who?.script)) ?? all[0];
+  return found && opened.eventOf(found);
+}
+
+function instructionsOf(vm, steps, limit) {
+  const runs = [...instructionsIn(vm.lifted, steps)].sort((a, b) => b[1].size - a[1].size);
+  return runs.slice(0, 3).map(([run, times]) => {
+    const lines = listingOf(vm, run, null)
+      .filter((l) => times.has(l.pc))
+      .map((l) => l.line);
+    return {
+      run,
+      instructions: lines.length,
+      lines: fromPage('script', { lines: lines.slice(0, limit) }),
+      ...(lines.length > limit && { left_out: lines.length - limit }),
+    };
+  });
+}
+
+export function payloadVerbs({ str, int, open, traces }) {
+  const vmOf = async (name, thread) => {
+    try {
+      return { vm: await traces(name, { thread }) };
+    } catch (e) {
+      return { why: e.message };
+    }
+  };
+  // Runs the scripts again, one after the other, until one is seen handing out what was sent.
+  const search = async (recording, scripts, is) => {
+    const missed = [];
+    for (const { number } of scripts.slice(0, MOST_SCRIPTS)) {
+      const name = `${recording}:${number}`;
+      try {
+        let threads = 1;
+        for (let thread = 1; thread <= threads; thread++) {
+          const run = await traces.records(name, { thread });
+          ({ threads } = run);
+          const { handed, others, odd } = findSent(run.records, is);
+          if (handed) return { name, number, thread, handed, odd, notes: run.notes };
+          missed.push({
+            script: number,
+            handed_out_instead: others.slice(0, 5).map((o) => ({ went_to: o.to, times: o.times })),
+          });
+        }
+      } catch (e) {
+        missed.push({ script: number, failed: e.message });
+      }
+    }
+    return { missed };
+  };
+  const choose = (opened) => {
+    const all = candidates(opened);
+    return {
+      note: all.length
+        ? 'Several requests hold something a script sent. Name one with event'
+        : 'No script sent anything in this recording',
+      requests: { total: all.length, items: all.slice(0, CHOICES).map((i) => itemLine(opened, i)) },
+    };
+  };
+
+  return {
+    payload: {
+      about:
+        'What a request is made of, in one step: each field of its body or address, the readings it was calculated from with their events, and the instructions of the VM that did it. Replays the page offline with every step of its script recorded, so it follows values also through hashes, ciphers and a VM, which follow cannot. Takes 10 seconds to a few minutes. Without event: explains the only request that sent something, or lists them.',
+      args: ['recording', 'event'],
+      need: ['recording'],
+      props: {
+        recording: str('live, the number of a saved session, or the name or path of a recording'),
+        event: int('The request, by its event number'),
+        script: int('Look only at this script. Default: those that sent the request'),
+        limit: int('Maximum instructions for each field, default 40', 1, 2000),
+      },
+      async run({ recording, event, script, limit = 40 }) {
+        const opened = open(recording);
+        const all = event === undefined ? candidates(opened) : [opened.itemOf(event)];
+        if (event === undefined && all.length !== 1) return choose(opened);
+        const [item] = all;
+        if (item.kind !== 'send') throw new Error(`Event ${event} is not a request. Leave event out to get a list`);
+        const scripts = script === undefined ? scriptsOf(opened, item) : [{ script: { id: -1 }, number: script }];
+        if (!scripts.length)
+          throw new Error('No script asked for this request, so nothing calculated it. why tells what did');
+        const { part, is } = await sentBy(opened, item);
+        const found = await search(recording, scripts, is);
+        const request = itemLine(opened, item);
+        if (!found.handed) {
+          return {
+            request,
+            missing: `No traced script was seen handing out the ${part} of this request as one text`,
+            looked_at: found.missed,
+            next: 'It may be bytes, or put together elsewhere: taint(recording, script) lists all a script handed out; script names another script here',
+          };
+        }
+        const { vm, why } = await vmOf(found.name, found.thread);
+        const reading = (name) => ({ api: name, event: eventOf(opened, name, item, scripts) });
+        const named = (from, how) => [...from].filter(([, h]) => h === how).map(([name]) => reading(name));
+        const fields = fieldsFrom(found.handed).map(({ name, text, from, steps }) => {
+          const chosen = named(from, 'choice');
+          const through = vm && steps.length ? instructionsOf(vm, steps, limit) : [];
+          return {
+            data: fromPage('body', { field: name || part, value: cut(text) }),
+            made_of: named(from, 'value'),
+            ...(chosen.length && { chosen_by: chosen }),
+            ...(through.length && { vm: through }),
+          };
+        });
+        return {
+          request,
+          script: found.number,
+          who: by(item.who),
+          went_to: found.handed.to,
+          part,
+          fields,
+          vm: vm
+            ? {
+                opcodes: vm.explained.score.opcodes,
+                opcodes_explained: vm.explained.score.explained,
+                columns: 'address opcode operands effect times',
+              }
+            : { missing: `No VM was found in this script: ${why}` },
+          ...(found.notes.length && { notes: found.notes }),
+          note: 'made_of went into the calculation, chosen_by only picked it from a table. A field without either is a constant, or was decided by a branch: what_if shows those. Seen in one replay of one recording.',
+          next: vm
+            ? 'vm(recording, script, show: "code") is the whole program, and at once now. test changes one reading and checks that its field follows'
+            : 'source(recording, event) shows the code. test changes one reading and checks that its field follows',
+        };
+      },
+    },
+  };
+}

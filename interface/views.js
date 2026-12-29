@@ -332,7 +332,7 @@ export function overview(app, items) {
       })),
       cookies.length > 0 && block('Cookies', `${count(cookies.length)} cookies  ${count(callsIn(stores))} writes`, grid(app, 'cookies', {
         rows: cookies, most: 14, attributes: r => itemRow(app)(r.last),
-        columns: [{ key: 'name', title: 'Name', value: r => targetOf(r.last) }, { key: 'domain', title: 'Domain', width: 'minmax(0, 130px)', soft: true, value: r => r.last.domain }, { key: 'size', title: 'Size', width: '46px', num: true, value: r => r.last.size }, { ...N, title: 'Writes' }, { key: 'by', title: 'Set by', width: 'minmax(0, 1fr)', soft: true, value: r => (r.last.by === 'server' ? 'Set-Cookie' : `${fnOf(r.last.who)} ${spot(r.last.who)}`) }],
+        columns: [{ key: 'name', title: 'Name', value: r => targetOf(r.last) }, { key: 'domain', title: 'Domain', width: 'minmax(0, 130px)', soft: true, value: r => r.last.domain }, { key: 'size', title: 'Size', width: '46px', num: true, value: r => r.last.size }, { ...N, title: 'Writes' }, { key: 'by', title: 'Set by', width: 'minmax(0, 1fr)', soft: true, value: r => (r.last.by === 'server' ? 'Set-Cookie' : r.last.by === 'unknown' ? 'not known' : `${fnOf(r.last.who)} ${spot(r.last.who)}`) }],
       })),
       changes(app)));
 }

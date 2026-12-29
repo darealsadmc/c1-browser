@@ -245,7 +245,7 @@ export function addressLists(explained) {
 const wentBy = (w, s, now) => w.path === s.path && w.ending === endKey(s.ends) && w.split.every((c) => isMet(c, now));
 
 // The tops of stacks: places that are used to find other places and that move both up and down.
-function pointersOf(explained) {
+export function pointersOf(explained) {
   const moves = new Map(); // Text of the place -> { f, up, down }
   const keys = new Set();
   for (const o of explained.opcodes.values()) {

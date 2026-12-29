@@ -120,3 +120,22 @@ test('a cipher where every character depends on the one before', { skip }, async
 test('constants alone are not reported', { skip }, async () => {
   assert.deepEqual(await handedBy(`Symbol.for('a' + 'b'.toUpperCase() + 3)`), []);
 });
+
+// Found by the verifier: each of these hands out the clock, and once the answer named no source at all, as if it were a
+// constant.
+const LOST = {
+  'a field of an object literal': `const o = { a: Date.now() }; Symbol.for(o.a);`,
+  'JSON of an object literal': `Symbol.for(JSON.stringify({ a: Date.now() }));`,
+  'a text spread into letters': `Symbol.for([...('k' + Date.now())].join(''));`,
+  arguments: `function f() { return arguments[0]; } Symbol.for(f(Date.now()));`,
+  'the name of a field': `Symbol.for(Object.keys({ [Date.now()]: 1 }).join());`,
+  'a value that was thrown': `try { throw Date.now(); } catch (e) { Symbol.for(e); }`,
+  'a generator': `function* g() { yield Date.now(); } Symbol.for(g().next().value);`,
+  'a getter of the script': `const o = { get a() { return Date.now(); } }; Symbol.for(o.a);`,
+};
+for (const [name, source] of Object.entries(LOST)) {
+  test(`a reading is not taken for a constant: ${name}`, { skip }, async () => {
+    const said = names(await pieces(source)).join();
+    assert.match(said, /Date\.now|unknown/);
+  });
+}

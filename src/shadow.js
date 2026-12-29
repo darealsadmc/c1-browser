@@ -12,6 +12,8 @@
 // back than that. It may
 // be given a function that picks nodes which keep their history all the same.
 import { Unpacker } from './answers.js';
+import { outputsOf, row, ruleOf } from './bytecodes.js';
+import { longTexts } from './long-texts.js';
 import { numberLike } from './same-code.js';
 
 export class Ref {
@@ -20,6 +22,10 @@ export class Ref {
   }
 }
 export const OTHER = Symbol('not a value that is kept');
+// Whether a value is the one V8 had. The trace cuts long texts, but says how long they are.
+export const isSame = (mine, v) =>
+  Object.is(mine, v) ||
+  (typeof mine === 'string' && v instanceof Ref && v.length === mine.length && mine.startsWith(v.about));
 const PURE =
   /^(imul|fromCharCode|fromCodePoint|charCodeAt|codePointAt|charAt|at|apply|call|abs|ceil|floor|round|trunc|sign|sqrt|pow|min|max|log|exp|sin|cos|tan|atan|atan2|clz32|fround|hypot|cbrt|log2|log10|String|Number|Boolean|parseInt|parseFloat|toString|valueOf|slice|substring|substr|indexOf|join|concat|bind|keys|isArray|from|get|has|hasOwnProperty|split)$/;
 
@@ -29,6 +35,7 @@ const primitive = (v) => v !== OTHER && !(v instanceof Ref);
 
 const TWO = {
   Add: '+',
+  Add_StringConstant_Internalize: '+',
   Sub: '-',
   Mul: '*',
   Div: '/',
@@ -85,6 +92,21 @@ export const CALC = {
   f64: Number,
   imul: Math.imul,
 };
+// Whether two values are equal as far as it can be known here. V8 says the rest: `[] == ''` runs code, two BigInts look
+// the same, and so do two texts that are only known up to a point.
+function equal(a, b, strict) {
+  const isText = (v) => typeof v === 'string' || (v instanceof Ref && v.what === 'text');
+  if (isText(a) && isText(b)) {
+    if (isSame(a, b) || isSame(b, a)) return OTHER; // What was cut can differ
+    const start = (v) => v.about ?? v.slice(0, 1024);
+    return a instanceof Ref && b instanceof Ref && a.length === b.length && start(a) === start(b) ? OTHER : a === b;
+  }
+  if (a === OTHER && b === OTHER) return OTHER;
+  const same = a === b;
+  if (strict || same || (a instanceof Ref && b instanceof Ref)) return same;
+  const nothing = (v) => v === null || v === undefined;
+  return nothing(a) || nothing(b) ? false : OTHER;
+}
 const falsy = (v) => (v instanceof Ref || v === OTHER ? false : !v);
 // What a jump asks about the accumulator. Whether it jumps when the answer is yes or no does not matter here.
 const QUESTIONS = {
@@ -154,12 +176,14 @@ export class Shadow {
   steps = 0;
   skipped = 0; // Those of functions that were left out
   compared = 0; // Results that both V8 and this gave: all of them when the recording has every value
+  unhandled = new Map(); // Bytecodes that neither this file nor src/bytecodes.js knows, and how often they ran
   odd = 0; // Results that came out differently here. More than none means that something is not understood.
   #codes;
   #eyes;
   #frames = [];
   #objects = new Map();
   #texts = new Map();
+  #long; // Texts of the script, for those that the steps have only the beginning of
   #cells = new Map(); // Place -> { node, epoch }
   #lengths = new Map(); // Of arrays, by their number
   #epoch = 0;
@@ -181,6 +205,7 @@ export class Shadow {
   constructor(records, eyes = {}, like = null) {
     this.#codes = like ? numberLike(codesOf(records), like) : codesOf(records);
     this.#eyes = eyes;
+    this.#long = longTexts(records);
   }
   get codes() {
     return this.#codes;
@@ -299,7 +324,8 @@ export class Shadow {
       const length = in_.varint();
       const here = chars();
       // One that is not here whole must not be calculated with.
-      this.#texts.set(id, here.length === length ? here : new Ref(id, 'text', here));
+      const whole = here.length === length ? here : this.#long.whole(here, length);
+      this.#texts.set(id, whole ?? Object.assign(new Ref(id, 'text', here), { length }));
       return;
     }
     const [what, about] = [in_.text().toString('latin1'), in_.text().toString('latin1')];
@@ -340,6 +366,7 @@ export class Shadow {
   #enter(in_, ended) {
     if (ended) this.#leave(ended);
     const code = this.#codes.get(in_.varint());
+    if (!code) throw new Error('A function without its bytecodes: the trace cannot be read');
     const values = Array.from({ length: in_.varint() }, () => this.#value(in_));
     const passed = this.#passed(this.#frames.at(-1), code);
     const caller = this.#frames.at(-1);
@@ -361,7 +388,7 @@ export class Shadow {
     this.#eyes.enter?.(frame, caller, passed);
     values.forEach((v, n) => {
       const node =
-        passed[n] && Object.is(passed[n].v, v)
+        passed[n] && isSame(passed[n].v, v)
           ? passed[n]
           : v instanceof Ref || v === undefined
             ? constant(v)
@@ -415,7 +442,9 @@ export class Shadow {
       this.#eyes.leave?.(gone, this.#frames.at(-1));
     }
     const top = this.#frames.at(-1);
-    if (top) top.returned = gone?.last?.name === 'Return' && gone.outside === top.outside ? gone.acc : undefined;
+    // What a generator gives when it stops is what the call gives.
+    const gave = /^(Return|SuspendGenerator)$/.test(gone?.last?.name);
+    if (top) top.returned = gave && gone.outside === top.outside ? gone.acc : undefined;
   }
 
   #step(in_, moved, hasValue) {
@@ -425,7 +454,7 @@ export class Shadow {
     const offset = f.next + moved;
     this.#finish(f, hasValue, v, offset);
     const i = f.code.at.get(offset);
-    if (!i) throw new Error(`No bytecode at ${offset} of ${f.code.name || 'a function'}`);
+    if (!i) throw new Error(`No bytecode at ${offset} of ${f.code.name || 'a function'}: the trace cannot be read`);
     this.steps++;
     f.last = i;
     f.next = i.next;
@@ -446,12 +475,13 @@ export class Shadow {
       f.acc = pending(hasValue ? v : undefined);
       f.call = null;
     } else if (hasValue) {
-      const same = Object.is(f.acc.v, v);
+      const same = isSame(f.acc.v, v);
       if (f.last && v !== OTHER && f.acc.v !== OTHER) {
         this.compared++;
         if (!same) this.odd++;
       }
-      if (!same) f.acc = this.#given(v, f.last?.name);
+      const known = f.acc.v === OTHER && f.acc.args.length && !['cell', 'call'].includes(f.acc.op);
+      if (!same) f.acc = known ? { ...f.acc, v } : this.#given(v, f.last?.name);
     }
     f.returned = undefined;
     f.failed = null;
@@ -498,7 +528,7 @@ export class Shadow {
     const cell = this.#place(object, key);
     const held = cell && this.#cells.get(cell);
     let node = held?.node;
-    if (!held || !Object.is(node.v, v) || (this.#isOld(held) && !this.#keep?.(node))) {
+    if (!held || !isSame(node.v, v) || (this.#isOld(held) && !this.#keep?.(node))) {
       node = { op: 'cell', args: [object, key], v, cell, serial: ++this.#serial };
       if (cell) this.#cells.set(cell, { node, epoch: this.#epoch });
     } else if (typeof key.v === 'number' && node.cell !== cell && object.v.what !== 'scope') {
@@ -539,7 +569,7 @@ export class Shadow {
 
   #two(op, a, b) {
     if (!primitive(a.v) || !primitive(b.v)) {
-      const v = /^[!=]=/.test(op) ? a.v === b.v : OTHER;
+      const v = /^==/.test(op) ? equal(a.v, b.v, op === '===') : OTHER;
       return { op, args: [a, b], v };
     }
     const v = CALC[op](a.v, b.v);
@@ -607,6 +637,7 @@ export class Shadow {
         f.acc = constant(false);
         return;
       case 'LdaTheHole':
+      case 'LdaTdzHole':
         f.acc = constant(OTHER);
         return;
       case 'LdaConstant':
@@ -614,6 +645,9 @@ export class Shadow {
         return;
       case 'Inc':
         f.acc = this.#two('+', acc, constant(1));
+        return;
+      case 'ForInStep':
+        this.#put(f, o[0], this.#two('+', this.#get(f, o[0]), constant(1)));
         return;
       case 'Dec':
         f.acc = this.#two('-', acc, constant(1));
@@ -640,6 +674,9 @@ export class Shadow {
         return;
       case 'TestUndefined':
         f.acc = this.#two('===', acc, constant(undefined));
+        return;
+      case 'TestUndetectable': // `== null`, and V8 says it because of document.all
+        wait((v) => ({ op: '==', args: [acc, constant(null)], v }));
         return;
       case 'TestTypeOf':
         f.acc = this.#two('===', this.#typeOf(acc), constant(TYPES[o[0]]));
@@ -671,17 +708,18 @@ export class Shadow {
         return;
       case 'GetNamedProperty': {
         const [object, key] = [this.#get(f, o[0]), pool(1)];
-        wait((v) => this.#read(object, key, v));
+        wait((v) => this.#read(f, object, key, v));
         return;
       }
       case 'GetKeyedProperty':
       case 'GetEnumeratedKeyedProperty': {
         const object = this.#get(f, o[0]);
-        wait((v) => this.#read(object, acc, v));
+        wait((v) => this.#read(f, object, acc, v));
         return;
       }
       case 'SetNamedProperty':
       case 'DefineNamedOwnProperty':
+      case 'DefineNamedOwnPropertyInLiteral':
         this.#store(this.#get(f, o[0]), pool(1), acc);
         f.acc = constant(OTHER);
         return;
@@ -748,7 +786,35 @@ export class Shadow {
       wait((v) => this.#made(f, { name: 'fresh', kind, args: [] }, v));
       return;
     }
+    const rule = ruleOf(name);
+    if (!rule) this.unhandled.set(name, (this.unhandled.get(name) ?? 0) + 1);
+    for (const register of outputsOf(i))
+      this.#put(f, register, name === 'ToObject' && acc.v instanceof Ref ? acc : this.#given(OTHER, name));
+    if (name === 'SuspendGenerator') this.#suspend(f, o[0]);
+    if (name === 'ResumeGenerator') this.#resume(f, o[0]);
+    if (rule === 'nothing') return;
     wait((v) => (v === undefined ? constant(undefined) : v instanceof Ref ? constant(v) : this.#given(v, name)));
+  }
+  // A generator or an async function stops, and later goes on in a new frame with the registers it had.
+  #suspend(f, register) {
+    const { number: code } = f.code;
+    if (!this.#suspended.has(code)) this.#suspended.set(code, new Map());
+    const { v } = this.#get(f, register);
+    this.#suspended.get(code).set(v instanceof Ref ? v.id : f.id, new Map(f.regs));
+  }
+  #resume(f, register) {
+    const all = this.#suspended.get(f.code.number);
+    if (!all) return;
+    const asked = this.#frames.at(-2)?.call?.receiver?.v?.id;
+    // Without a call to next() it is only certain when no other one waits.
+    const id = all.has(asked) ? asked : all.size === 1 ? [...all.keys()][0] : undefined;
+    if (id === undefined) return;
+    for (const [name, { node }] of all.get(id)) {
+      const now = f.regs.get(name)?.node;
+      if (!/^a\d|^</.test(name) || (now && Object.is(now.v, node.v))) this.#put(f, name, node);
+    }
+    all.delete(id);
+    if (!f.regs.has(register)) this.#put(f, register, this.#given(OTHER, 'ResumeGenerator'));
   }
   #asked(node) {
     const [key, object] = node.args;
@@ -780,12 +846,14 @@ export class Shadow {
     return { op: 'typeof', args: [node], v: type };
   }
   #contexts = new Map();
+  #suspended = new Map(); // Code -> generator -> its registers
   #context(id) {
     if (!this.#contexts.has(id)) this.#contexts.set(id, new Ref(`c${id}`, 'scope', ''));
     return this.#contexts.get(id);
   }
   // A property. The length of an array follows from what was put into it.
-  #read(object, key, v) {
+  #read(f, object, key, v) {
+    if (f.returned && isSame(f.returned.v, v)) return f.returned; // A getter of the script
     if (key.v === 'length' && object.v instanceof Ref && this.#lengths.has(object.v.id))
       this.#lengths.set(object.v.id, v);
     return this.#load(object, key, v);
@@ -817,20 +885,23 @@ export class Shadow {
     };
     f.failed = () => called(OTHER);
     f.pending = (v) => {
-      if (f.returned && Object.is(f.returned.v, v)) return f.returned;
+      if (f.returned && isSame(f.returned.v, v)) return f.returned;
       const list =
         !lookedUp && receiver.v instanceof Ref && this.#lengths.has(receiver.v.id) ? receiver.v.id : undefined;
       if (native && list !== undefined && name === 'push') return this.#push(receiver, args, v);
       if (native && list !== undefined && name === 'pop') return this.#pop(receiver, v);
       if (native && !lookedUp && name === 'imul') return { op: 'imul', args, v };
       // A program can be kept in a text.
-      if (native && !lookedUp && name === 'charCodeAt' && typeof receiver.v === 'string') {
+      const { v: self } = receiver;
+      const isText = typeof self === 'string' || (self instanceof Ref && self.what === 'text');
+      if (native && !lookedUp && name === 'charCodeAt' && isText) {
+        const at = args[0] ?? constant(0);
         const node = {
           op: 'cell',
           as: 'char',
-          args: [receiver, args[0] ?? constant(0)],
+          args: [receiver, at],
           v,
-          cell: null,
+          cell: this.#place(receiver, at),
           serial: ++this.#serial,
         };
         this.#eyes.load?.(node, receiver, node.args[1]);
@@ -869,10 +940,6 @@ export const isFixed = (node) => {
 const TYPES = ['number', 'string', 'symbol', 'boolean', 'bigint', 'undefined', 'function', 'object']; // V8's TestTypeOfFlags
 const GLOBAL = constant(new Ref('global', 'scope', 'global'));
 const LENGTH = constant('length');
-const row = (first, count) => {
-  const [, kind, n] = /^(\D+)(\d+)$/.exec(first) ?? [];
-  return kind ? Array.from({ length: count }, (_, k) => `${kind}${Number(n) + k}`) : [];
-};
 // a + 2 - 1 is a + 1: the top of a stack has to look the same however it was reached.
 export function plus(node, n) {
   if (!n) return node;

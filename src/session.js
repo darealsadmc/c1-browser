@@ -1,5 +1,7 @@
 // Everything a recording says, as one growing list of what each page did. Feed it the bytes as they are written; it returns what is new
 // or changed. The C1 page inside the browser runs on this, without Node and without a debugging connection.
+import { afterStyle } from './style-askers.js';
+import { whoSet } from './cookie-answers.js';
 import { Buffer } from './platform.js';
 import { deedOf } from './deeds.js';
 import { howItEnded } from './endings.js';
@@ -27,6 +29,7 @@ const headerLines = text => (text ?? '').split('\n').filter(Boolean).map(l => {
 });
 const plain = url => (url ?? '').split('#')[0];
 const named = f => ({ ...f, fn: f.fn || (f.range ? '(no name)' : '(top level)') });
+const KEPT_ANSWERS = 2000;
 const isOwn = url => /^(chrome|devtools|brave):/.test(url ?? '');
 
 export class Session {
@@ -54,6 +57,8 @@ export class Session {
   #changed = new Set();
   #sends = new Map(); // By request number of the network service
   #byRequest = new Map();
+  #byAnswer = new Map(); // By request of the network service and how often it was sent on, for cookies
+  #gave = new Map(); // Request -> the cookies that came with it, until its page is known
   #askers = new Map();
   #moves = [];
   #lonely = []; // Requests of the browser process that no page is known for yet
@@ -86,7 +91,7 @@ export class Session {
   feed(bytes) {
     const doubts = this.#doubts.splice(0);
     for (const i of this.#engine.feed(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length))) this.#item(i);
-    for (const [item, i] of doubts) this.#change(item, { why: item.kind === 'send' ? this.#whyAsked(i, item.stack) : this.#engine.told(i).why });
+    for (const [item, i] of doubts) this.#change(item, item.kind === 'send' ? this.#whoAsked(item, i, i.stack.map(named)) : { why: this.#engine.told(i).why });
     const out = [...this.#changed].sort((a, b) => a.id - b.id);
     this.#changed.clear();
     return out;
@@ -116,6 +121,10 @@ export class Session {
     Object.assign(item, more);
     this.#changed.add(item);
     this.#veil(item);
+    const cookies = item.page !== undefined && this.#gave.get(item);
+    if (!cookies) return;
+    this.#gave.delete(item);
+    for (const c of cookies) this.#change(c, { page: item.page });
   }
   #isHidden(url) { return !!this.#hidden.length && covers(this.#hidden, siteOf(url)); }
   #veil(item) {
@@ -190,12 +199,16 @@ export class Session {
         why: before ? [{ what: 'the server redirected here', who: { url: before.url } }] : [{ gap: 'no script initiator: parser, browser or user' }],
       });
       this.#sends.set(f.task, item);
+      this.#remember(f.task, item, before);
       if (f.request !== undefined) this.#byRequest.set(f.request, item);
       if (!before) this.#findAsker(item, f, ms, socket);
     } else if (item && r.kind === 'NetworkRequest') {
       const sentHeaders = headerLines(f.headers);
       const type = TYPES[header(sentHeaders, 'sec-fetch-dest')];
       this.#change(item, { ...(!item.wanted && !['WebSocket', 'WebTransport'].includes(item.method) && { method: f.method }), sentHeaders, type, own: type || item.page || item.stack.length ? undefined : item.own });
+      const asker = type && this.#untyped.get(item);
+      if (asker && afterStyle(type, item.stack, this.scripts[item.stack[0]?.script])) this.#change(item, this.#whoAsked(item, asker, item.stack));
+      this.#untyped.delete(item);
     } else if (item && r.kind === 'NetworkResponse' && f.encoding === undefined) {
       this.#change(item, { status: f.result, waited: Math.max(0, this.#at(ms) - item.at), cached: !!f.flags || undefined, headers: headerLines(f.headers) });
     } else if (item && r.kind === 'NetworkData' && f.flags) item.sent += f.value.length;
@@ -203,6 +216,27 @@ export class Session {
       this.#change(item, f.flags & 1 ? { sent: item.sent + f.value.length } : { received: item.received + f.value.length });
     }
     for (const done of this.#wire.feed([r])) this.#finished(done, this.#at(ms));
+  }
+
+  #remember(task, item, before) {
+    const hop = before ? this.#hops.get(before) + 1 : 0;
+    this.#hops.set(item, hop);
+    this.#byAnswer.set(`${task}:${hop}`, item);
+    if (this.#byAnswer.size > KEPT_ANSWERS) this.#byAnswer.delete(this.#byAnswer.keys().next().value);
+  }
+  #hops = new WeakMap();
+  // What a server's answer, or somebody nobody saw, did to a cookie.
+  #serverCookie(i) {
+    const r = this.#byRequest.get(i.request) ?? this.#byAnswer.get(i.answer);
+    const { name, domain, size, removes, count, stored, refused, because, httpOnly, unsure, url } = i;
+    const why = r ? [{ what: 'a server sent it with its answer', who: { url: r.url } }] : [{ gap: whoSet(unsure) }];
+    const item = this.#add({
+      kind: 'store', at: this.#at(i.time), page: r ? r.page : this.#pageOf(undefined, i.mark[0]), from: r?.url ?? url,
+      by: unsure === 'writer' ? 'unknown' : 'server', name, domain, size, removes, count, stored, refused, because, httpOnly, stack: [], why,
+    });
+    if (!r || r.page !== undefined) return;
+    if (!this.#gave.has(r)) this.#gave.set(r, []);
+    this.#gave.get(r).push(item);
   }
 
   #findAsker(item, f, ms, socket) {
@@ -234,9 +268,16 @@ export class Session {
     this.#change(item, {
       own: undefined, wanted: undefined, page: this.#pageOf(i.target ?? i.frame, i.mark[0]) ?? this.#workerPages.get(i.worker), pid: i.mark[0], ...(i.worker && { worker: i.worker }), ...(i.world && { world: i.world }),
       asked: i.mark, ...(i.cause && { task: i.cause.join(':') }),
-      ...(stack.length && { stack, who: stack[0], why: this.#whyAsked(i, stack) }),
+      ...(stack.length && this.#whoAsked(item, i, stack)),
     });
+    if (stack.length && !item.type) this.#untyped.set(item, i);
     this.#doubt(item, i);
+  }
+  #untyped = new WeakMap(); // Requests whose asker came before the kind of thing they ask for
+  #whoAsked(item, i, stack) {
+    const late = afterStyle(item.type, stack, this.scripts[stack[0].script]);
+    if (late) return { ...late, why: [...late.why, ...this.#engine.why(i)] };
+    return { stack, who: stack[0], why: this.#whyAsked(i, stack) };
   }
   #whyAsked(i, stack) {
     return [...stack.map((who, n) => ({ what: n ? 'called from' : 'a script asked for it', who })), ...this.#engine.why(i)];
@@ -294,12 +335,7 @@ export class Session {
       return;
     }
     const { frame, time } = i;
-    if (i.by === 'server') {
-      const r = this.#byRequest.get(i.request);
-      const { name, domain, size, removes, count, stored, refused, because, httpOnly } = i;
-      this.#add({ kind: 'store', by: 'server', at: this.#at(time), page: r?.page, from: r?.url, name, domain, size, removes, count, stored, refused, because, httpOnly, stack: [], why: r ? [{ what: 'a server sent it with its answer', who: { url: r.url } }] : [] });
-      return;
-    }
+    if (i.by === 'server') { this.#serverCookie(i); return; }
     const stack = i.kind === 'run' ? [i.who] : i.stack.map(named);
     const told = this.#engine.told(i);
     const item = this.#add({ at: this.#at(time), page: this.#pageOf(frame, i.mark[0]) ?? this.#workerPages.get(i.worker), pid: i.mark[0], ...told, stack });
@@ -363,10 +399,17 @@ export class Session {
     this.#lastDeed(item);
   }
   #lastDeed(item) {
-    const deeds = this.items.filter(i => i.pid === item.pid && i.kind !== 'crash');
+    const all = this.items.filter(i => i.pid === item.pid && i.kind !== 'crash');
+    // That a script ran is written when it has ended, so after everything it did. It says nothing about the end.
+    const did = all.filter(i => i.kind !== 'run');
+    const deeds = did.length ? did : all;
+    // Threads are read one after the other, so the time counts and not the order here.
+    const latest = list => list.reduce((a, b) => (a && a.at > b.at ? a : b), undefined);
     // Brave's own scripts and extensions also run in the page, often last. Where the site was matters more.
-    const last = deeds.findLast(i => !i.world) ?? deeds.at(-1);
-    if (last) this.#change(item, { last: last.id, who: last.who, stack: last.stack, why: last.why });
+    const last = latest(deeds.filter(i => !i.world)) ?? latest(deeds);
+    // Of what is done again and again only the number is written, about once a second: which of them was last is not known.
+    const maybe = deeds.filter(i => i !== last && !i.world === !last.world && i.again?.until >= last.at).length;
+    if (last) this.#change(item, { last: last.id, maybeLater: maybe || undefined, who: last.who, stack: last.stack, why: last.why });
     else this.#change(item, { why: [{ gap: 'it had done nothing that is recorded' }] });
   }
   #backAgain(page) {

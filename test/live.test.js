@@ -50,7 +50,7 @@ test('the live view shows what a page takes, sends, stores and runs, and why', a
     assert.ok(shop.runs.some(r => r.what?.startsWith('later '))); assert.ok(shop.sends.some(h => h.host === new URL(home).host && h.sent > 0)); assert.ok((view.recorder ? shop : o.unknown_page).stores.some(s => s.startsWith('mine by a script'))); // without our recorder the page is unknown
     assert.equal(o.gaps.some(g => g.what === 'blind time'), !view.recorder, 'our recorder has no blind time');
     const { events: [sent], total } = await call('events', { id: view.instance, kind: 'send', text: '/collect' }), w = await call('why', { event: sent.event });
-    assert.equal(total, 1); assert.match(sent.who, /^later http/); assert.match(w.what, /-> 200/); assert.match(w.body, /^<masked/);
+    assert.equal(total, 1); assert.match(sent.who, /^later http/); assert.match(w.what, /-> 200/); assert.match(w.body, /^<hidden/);
     assert.deepEqual(w.because.map(b => b.what ?? b.unknown), said(collect));
     assert.equal((await call('note', { target: 'shop', text: 'sends the device', refs: [`event:${sent.event}`] })).refs[0], `event:${sent.event}`);
     const [entry] = await call('instances'); assert.equal(entry.kind, 'watched'); assert.equal(entry.events, view.items.length); assert.ok(entry.requests > 3);
@@ -63,7 +63,7 @@ test('the live view shows what a page takes, sends, stores and runs, and why', a
       assert.match(full.value, /^data:image\/png;base64,[\w+/]+=*$/); assert.deepEqual([full.value.length, full.more], [full.size, false]); assert.deepEqual([cut.value, cut.more], [full.value.slice(5, 15), true]);
       assert.equal(typeof (await call('value', { event: await only('hardwareConcurrency') })).value, 'number'); await assert.rejects(call('value', { event: sent.event }), /no recorded value/);
       const cookie = (await call('events', { id: view.instance, kind: 'store', text: 'mine' })).events[0].event;
-      assert.match((await call('value', { event: cookie })).value, /^<masked/); assert.equal((await harness(store).call('value', { event: cookie })).value, 'mine=1');
+      assert.match((await call('value', { event: cookie })).value, /^<hidden/); assert.equal((await harness(store, { mask: false }).call('value', { event: cookie })).value, 'mine=1');
     }
     // The same session on the screen again.
     const again = await openSaved(store, view.instance);

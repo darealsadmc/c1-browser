@@ -5,12 +5,12 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { launch } from '../src/browser.js';
+import { launch, testBuild } from '../src/browser.js';
 import { live } from '../src/live.js';
 import { Store } from '../src/store.js';
 import { harness } from '../src/verbs.js';
 
-const OURS = process.env.C1_ENGINE ?? path.join(process.env.C1_SRC ?? 'C:\\src\\c1', 'src/out/Component/brave.exe');
+const OURS = testBuild();
 const skip = fs.existsSync(OURS) ? false : 'our browser build is not on this computer';
 async function ours(f) { const before = process.env.C1_BROWSER; process.env.C1_BROWSER = OURS; try { return await f(); } finally { if (before === undefined) delete process.env.C1_BROWSER; else process.env.C1_BROWSER = before; } }
 

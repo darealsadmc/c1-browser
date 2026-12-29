@@ -10,16 +10,18 @@ const ONE = {
   typeof: (a) => typeof a,
   void: () => undefined,
 };
+// Values that can only be written with a name, and a variable can have the same one.
 const NAMED = { undefined, NaN, Infinity };
+export const VALUE_NAMES = Object.keys(NAMED);
 const LONGEST = 100_000; // Of a text that is put together
 const isEmpty = (n) =>
   (n.type === 'ArrayExpression' && !n.elements.length) || (n.type === 'ObjectExpression' && !n.properties.length);
 
-// `of`: from scopes.js. `known`: gives the value node of a variable that never changes, to look through its name.
+// `scope`: from scopes.js. `known`: gives the value node of a variable that never changes, to look through its name.
 export class Constants {
   #found = new Map();
-  constructor(of, known = () => null) {
-    Object.assign(this, { of, known });
+  constructor({ of, isOpen }, known = () => null) {
+    Object.assign(this, { of, isOpen, known });
   }
   // { v } or null
   get(node) {
@@ -36,7 +38,8 @@ export class Constants {
         return node.regex || typeof node.value === 'bigint' || node.bigint ? null : { v: node.value };
       case 'Identifier': {
         const variable = this.of.get(node);
-        if (variable === null) return Object.hasOwn(NAMED, node.name) ? { v: NAMED[node.name] } : null;
+        // Where eval or with can add variables, nobody knows what a name means.
+        if (variable === null) return !this.isOpen && Object.hasOwn(NAMED, node.name) ? { v: NAMED[node.name] } : null;
         return variable ? this.get(this.known(variable)) : null;
       }
       case 'UnaryExpression': {
@@ -58,6 +61,9 @@ export class Constants {
   }
 }
 
+// The name that `written` needs for a value, or null.
+export const nameNeeded = (v) =>
+  v === undefined || (typeof v === 'number' && !Number.isFinite(v)) ? String(v).replace('-', '') : null;
 export function written(v) {
   if (typeof v === 'string') return JSON.stringify(v).replaceAll('\u2028', '\\u2028').replaceAll('\u2029', '\\u2029');
   if (Object.is(v, -0)) return '-0';

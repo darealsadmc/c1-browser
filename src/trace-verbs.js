@@ -1,6 +1,6 @@
 // The verb that runs a recorded session again with V8's hook on and tells what a script did inside (src/trace-run.js).
 import { callEvents, callGraph, endsEarly, programsOf, wasmEvents } from './call-trace.js';
-import { follow, threadsOf } from './taint.js';
+import { doubts, follow, threadsOf } from './taint.js';
 import { traceRun } from './trace-run.js';
 import { fromPage } from './untrusted.js';
 
@@ -93,10 +93,14 @@ const missed = (replay) =>
 
 // What a script handed out, with the readings in each part of it.
 function taint({ records }, { to = '', limit }) {
-  const all = threadsOf(records).flatMap((thread) => follow(records, thread).handed.map((h) => ({ thread, ...h })));
+  const runs = threadsOf(records).map((thread) => ({ thread, ...follow(records, thread) }));
+  const all = runs.flatMap(({ thread, handed }) => handed.map((h) => ({ thread, ...h })));
   const wanted = all.filter((h) => h.to.toLowerCase().includes(to.toLowerCase()));
+  const missing = doubts(records, runs);
   return {
     total: wanted.length,
+    handed_over: runs.reduce((sum, { calls }) => sum + calls, 0), // Also what holds no reading
+    ...(missing.length && { missing }),
     handed: wanted.slice(0, limit).map((h) => ({
       went_to: h.to,
       argument: h.argument + 1,

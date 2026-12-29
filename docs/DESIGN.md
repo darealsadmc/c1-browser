@@ -109,8 +109,9 @@ detector scores changed input is for detectors the researcher runs or has permis
 ## The browser is the product
 
 `src/verbs.js` is the harness. The browser's panels, the REPL and MCP are all ways into it and add no behaviour of their
-own. MCP is optional. Because a model may send what it reads to its provider, the MCP adapter masks cookies,
-authorization headers, and passwords and card numbers in fields whose names say so (`src/secrets.js`), unless `C1_SECRETS=1` is set.
+own. MCP is optional. A model may send what it reads to its provider, so every answer, error and progress message of every verb passes one
+gate (`src/secrets.js`) before it leaves the harness, on the command line as well. docs/AGENTS.md says what it hides and what it cannot find.
+`C1_SECRETS=1`, set by the person, opens it.
 
 ## An agent and the browser that is open
 
@@ -234,3 +235,9 @@ github.com/sunghoojung/reverse-engineering-browser, read at commit 3928d99. A ma
 - **Licence:** there is no licence file at the root, but its engine files carry an MPL-2.0 header (all 192 C++ and Mojo files in
   the overlay). Those may be reused if the header stays and changes to those files are published with any release. The Rust
   backend and the UI mostly carry no licence, so do not copy them without permission.
+
+Another model, for the interface only:
+
+- **Proxyman** is a proxy with a window that is quick to read. From its public pictures we take the arrangement, not the look: request and
+  answer side by side, bodies with line numbers, folding and paths, pinned sources, filters in rows, columns taken from a field, marks and
+  comments. It sees only traffic. C1 adds who sent it, from which readings, and through which code.

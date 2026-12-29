@@ -5,12 +5,14 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { whoSet } from './cookie-answers.js';
 import { launch } from './browser.js';
 import { Activity, CATEGORIES } from './activity.js';
 import { EngineItems } from './engine.js';
 import { NETWORK, networkRecorder } from './network.js';
 import { codeOf } from './overview.js';
 import { pageText } from './pagetext.js';
+import { afterStyle } from './style-askers.js';
 import { serveScreen } from './screen.js';
 import { Peers } from './peers.js';
 import { Wire } from './wire.js';
@@ -119,7 +121,9 @@ export async function live(url, { headless = false, shields = true, every = 1000
     const r = requests.get(id); if (!r) { askers.set(id, [i]); return; }
     const { stack } = i, pid = i.mark[0]; askers.delete(id); 
     change(r, stack.length ? { pid, who: named(stack[0]), stack: stack.map(named), exact: true, ...(!r.redirected && { why: engine.why(i) }) } : { pid });
-    if (stack.length && !r.redirected) doubt(r, i);
+    const late = !r.redirected && afterStyle(r.type, stack.map(named), store?.script(stack[0]?.script));
+    if (late) change(r, { ...late, stack: undefined, exact: undefined, why: [...late.why, ...engine.why(i)] });
+    else if (stack.length && !r.redirected) doubt(r, i);
   }
   // The sender of a message can be a process whose records arrive a moment later. Such a chain is looked at once more.
   const doubts = [], doubt = (item, i) => { if (item.why.some(w => /^who sent/.test(w.gap ?? ''))) doubts.push([item, i]); };
@@ -150,7 +154,8 @@ export async function live(url, { headless = false, shields = true, every = 1000
       if (i.kind === 'request') { if (i.request !== undefined) asked(i.request, i); else sentTo(i, time); continue; }
       if (i.kind === 'peer') { talked(i); continue; }
       if (i.kind === 'pause') continue; // Only the C1 page can stop a page, and shows it itself.
-      if (i.by === 'server') { delete i.time; delete i.stack; delete i.deeper; const r = requests.get(i.request); add({ at: clock === null ? Date.now() : wall(time), ...i, page: r?.page, worker: r?.worker, request: r?.request, why: [] }); continue; }
+      if (i.by === 'server') { delete i.time; delete i.stack; delete i.deeper; const r = requests.get(i.request); const { mark, answer, unsure, ...rest } = i;
+        add({ at: clock === null ? Date.now() : wall(time), ...rest, by: unsure === 'writer' ? 'unknown' : 'server', page: r?.page, worker: r?.worker, request: r?.request, why: r ? [] : [{ gap: whoSet(unsure) }] }); continue; }
       const item = add({ at: clock === null ? Date.now() : wall(time), page: frame ? activity.pageOf(frame) : workerPages.get(i.worker), pid: i.mark[0], ...engine.told(i) }); doubt(item, i);
     }
     if (store) keepAnswers([...finished.splice(0), ...(stopped ? wire.rest() : [])]);
