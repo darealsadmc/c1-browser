@@ -15,6 +15,8 @@ test('every word of the language is a row, and a row is that word again', () => 
     '"host:a.com"': row('', 'has', 'host:a.com'),
     'host:a.com': row('host', 'has', 'a.com'),
     'host:=a.com': row('host', 'is', 'a.com'),
+    'func-is:"t https://a.com/"': row('func', 'exactly', 't https://a.com/'),
+    'status-is:200': row('', 'has', 'status-is:200'),
     'fn:"get it"': row('fn', 'has', 'get it'),
     'func:"=go https://a.com/x.js"': row('func', 'is', 'go https://a.com/x.js'),
     'status:4xx': row('status', '=', '4xx'),
@@ -42,7 +44,26 @@ test('every word of the language is a row, and a row is that word again', () => 
 test('rows of any text are the same rows again, all in one filter', () => {
   let seed = 7;
   const below = (n) => (seed = (seed * 48271) % 2147483647) % n;
-  const PARTS = ['"', '\\', '/', '=', '-', ' ', ':', 'a', 'host:', 'sent:$.', 'status:', '*', '>', '(', '[', 'é', '\n'];
+  const PARTS = [
+    '"',
+    '\\',
+    '/',
+    '=',
+    '-',
+    ' ',
+    ':',
+    'a',
+    'host:',
+    'sent:$.',
+    'status:',
+    'fn-is:',
+    '*',
+    '>',
+    '(',
+    '[',
+    'é',
+    '\n',
+  ];
   const text = () => Array.from({ length: 1 + below(6) }, () => PARTS[below(PARTS.length)]).join('');
   let written = 0;
   for (let n = 0; n < 20_000; n++) {
@@ -52,7 +73,7 @@ test('rows of any text are the same rows again, all in one filter', () => {
       return row(field, hows[below(hows.length)], text(), { isNot: below(2) === 1 });
     });
     const usable = rows.filter((r) => wordOf(r));
-    const texts = rows.filter((r) => ['has', 'is'].includes(r.how) && r.value.trim());
+    const texts = rows.filter((r) => ['has', 'is', 'exactly'].includes(r.how) && r.value.trim());
     assert.deepEqual(texts.filter((r) => !usable.includes(r)), [], 'every text can be written'); // prettier-ignore
     const said = usable.map((r) => (r.how === 'matches' ? r : { ...r, value: r.value.trim() }));
     assert.deepEqual(rowsOf(queryOf(rows)), said, JSON.stringify(rows));

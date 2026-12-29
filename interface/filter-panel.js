@@ -6,6 +6,7 @@ import { el } from './format.js';
 const WORDS = {
   has: ['contains', 'does not contain'],
   is: ['is', 'is not'],
+  exactly: ['is exactly', 'is not exactly'], // Also in upper and lower case
   matches: ['matches', 'does not match'],
   inside: ['has the field', 'does not have the field'],
   '=': ['=', '≠'],
