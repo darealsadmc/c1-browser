@@ -5,7 +5,8 @@ import { capture as run } from './capture.js';
 import { diff as compare, pick } from './diff.js';
 import { evidenceOf } from './evidence.js';
 import { live } from './live.js';
-import { channel, readRights, redacts, seesContents } from './channel.js';
+import { channel } from './channel.js';
+import { answerFor, hiddenIn, readRights, redacts, seesContents } from './rights.js';
 import { codeVerbs } from './code-verbs.js';
 import { controlVerbs } from './control-verbs.js';
 import { NameBook } from './name-book.js';
@@ -112,7 +113,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
 
   const browser = channel({ rights: () => readRights(profileOf(store)) });
   // Commands for a person leave nothing out.
-  const hidden = () => (typed ? readRights(profileOf(store)).hidden : []);
+  const hidden = () => (typed ? hiddenIn(profileOf(store)) : []);
   const open = opener(store, hidden);
   const held = new HeldBack(store, hidden);
   const wholeSession = (id) => held.session(id);
@@ -344,7 +345,10 @@ export function harness(store, { mask, typed = false, structure = false, anySite
     return evidence && !Array.isArray(told) ? { ...told, evidence } : told;
   };
   // `step(done, total, words)` is told how far a long task is. `ask({ host, message })` asks the person, see caution.js.
-  const call = (...asked) => store.askedBy(hidden, () => answered(...asked));
+  const call = (...asked) => {
+    const run = () => store.askedBy(hidden, () => answered(...asked));
+    return typed ? answerFor(profileOf(store), run) : run();
+  };
   const answered = async (name, input = {}, step = () => {}, ask = () => undefined) => {
     const bare = isBare();
     const said = words => { const { result } = cleared(input, words, { name }); return bare && typeof result === 'string' ? withheld.words(result, input) : result; };

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Batches, PIECE_MS } from './batches.js';
-import { readRights } from './channel.js';
+import { readRights } from './rights.js';
 
 export const LIVE = 'live';
 const PART = /^c1-(\d{8}-\d{6}-\d{3})-(\d{5})\.c1rec$/;

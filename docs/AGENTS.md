@@ -18,6 +18,14 @@ The engine keeps the rights and writes down what an agent did. The tools (`src/`
 - `redact`: whether the tools hide secrets in their answers, see "Secrets of the person". The browser only keeps it. An order without it leaves
   it as it was, a file without it means true, and anything but true or false is refused. Changing it ends no connection.
 - A file that cannot be read means `off`, and is kept as `C1 agents.json.broken`: the rights in it may have been strict ones.
+  The tools (`src/rights.js`) then tell an agent nothing at all, also not from saved recordings, because nobody knows which sites were
+  hidden, and every answer is the reason. The same holds for a list with an entry that names no site, for a file that this process has read and that is gone, and for
+  level `off` without hidden sites beside a `.broken` file, until the person chooses a level again. A profile that never had the file
+  means `read` with nothing hidden.
+- The browser writes the file beside and puts it in the place of the old one (`ImportantFileWriter`). Windows does that in steps, in which it is
+  busy or not there, so the tools read again for 0.4 seconds before they give up.
+- One answer has one list. It is read again before each question to the store; a site that was hidden meanwhile counts for the rest, and
+  the answer is not given at all, because its beginning may name that site. The agent is told to ask again.
 - The pipe is there on every level but `off`. On `structure` and `read` it takes only `C1.order` with `state` and `step/...`; everything else is refused.
 - On `ask` the browser itself refuses other sites: a tab can be used when its site is in `sites`, or when a person opened that site. A person
   opened it when the document was opened in a tab that no agent was attached to, and the page that led there had never been in the hands of
