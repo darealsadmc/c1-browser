@@ -153,7 +153,7 @@ async function watched(url, { headless = false, shields = true, every = 1000, ar
 
   const engine = browser.recording ? new EngineItems(store && (s => store.insert('scripts', { instance, place: JSON.stringify(ranIn({}, s, s.frame ? activity.pageOf(s.frame) : workerPages.get(s.worker))), target: (s.frame ? activity.pageOf(s.frame) : workerPages.get(s.worker)) ?? null, url: s.url, kind: s.kind,
     hash: store.put(Buffer.isBuffer(s.source) ? s.source : Buffer.from(s.source)), stack: s.stack.length ? JSON.stringify(s.stack) : null, line: s.line, col: s.column, world: s.world, failed: s.failed ? 1 : null })), undefined, (id) => store?.script(id), (s) => { ranIn(undefined, s); return false; }) : null, unexplained = new Map(); let readTo = 0;
-  if (engine) engine.seen = r => { const { kind, process, fields: f } = r; if (kind === 'RealmBegin') realms.add(process, f); if (store) finished.push(...wire.feed([r])); if (kind === 'RealmBegin' && f.frame && !activity.pageOf(f.frame)) activity.frame(f.frame, f.top ?? f.frame, process); };
+  if (engine) engine.seen = r => { const { kind, process, fields: f } = r; if (kind === 'RealmBegin') realms.add(process, f, r.time); if (store) finished.push(...wire.feed([r])); if (kind === 'RealmBegin' && f.frame && !activity.pageOf(f.frame)) activity.frame(f.frame, f.top ?? f.frame, process); };
   const finished = [];
   function readRecorder() {
     const fd = fs.openSync(record), size = fs.fstatSync(fd).size, piece = Buffer.alloc(size - readTo);

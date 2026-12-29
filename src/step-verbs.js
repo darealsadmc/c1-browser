@@ -85,7 +85,7 @@ export function stepVerbs(store, { str, int, flag, alone, open, held, sessionOf,
       },
       run({ id, api, page: only, after = 0, limit = 50 }) {
         const all = tapesOf(store, id).map((tape, i) => ({ tape, page: i + 1 })).filter((p) => !only || p.page === only);
-        const pages = all.filter(({ tape }) => held.mayTellPage(tape.url));
+        const pages = all.filter(({ tape }) => held.mayTell(tape.place));
         const left = leftOut(all.length - pages.length);
         if (!api) {
           return {

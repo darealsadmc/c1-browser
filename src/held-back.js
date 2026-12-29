@@ -1,7 +1,7 @@
 // Which saved sessions may be shown as they are. The rows of one with a hidden site stay out of sight (asker.js), so an
 // answer about it is taken from its recording, where each thing has its place again, or is refused.
 import { REFUSED } from './asker.js';
-import { isOut, NOBODY_KNOWN, ownPlace, sitesOf } from './hidden-places.js';
+import { isOut, sitesOf } from './hidden-places.js';
 import { filesOf } from './opened.js';
 
 const EARLIER =
@@ -69,10 +69,6 @@ export class HeldBack {
   isSaved(digest) {
     const sql = 'SELECT 1 FROM scripts WHERE hash=? LIMIT 1';
     return this.#store.whole(() => this.#store.all(sql, digest)).length > 0;
-  }
-  /** Whether what a page or worker with this address did may be told, when nothing but its address was kept. */
-  mayTellPage(address) {
-    return this.mayTell(ownPlace(address) ?? [NOBODY_KNOWN]);
   }
   /** Whether an address, such as where a session began, is of no hidden site. */
   mayName(address) {

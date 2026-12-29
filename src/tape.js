@@ -24,12 +24,13 @@ const calls = (runs) => runs.reduce((n, r) => n + r.count, 0);
 const sum = (list, of) => list.reduce((n, x) => n + of(x), 0);
 
 // Every realm of the page's own that was given answers, in the order they began:
-// { worker, url, path, process, stream, realm, tape, exact, apis: Map(name -> runs) }. Feed it the records of a
-// recording. `path` says which frame or worker it is among the others.
+// { worker, url, path, process, stream, realm, home, tape, exact, apis: Map(name -> runs) }. Feed it the records of a
+// recording. `path` says which frame or worker it is among the others, `home` is what RealmPlaces knows it by.
 export class AnswerBook {
   problems = [];
   #realms = new Map();
   #urls = new Map();
+  #homes = new Map(); // Fields of the RealmBegin
   #paths = new Map();
   #workers = new Set();
   #worlds = new Set();
@@ -45,6 +46,7 @@ export class AnswerBook {
     else if (r.kind === 'RealmBegin') {
       this.#urls.set(at, f.url ?? '');
       this.#paths.set(at, f.path ?? '');
+      this.#homes.set(at, f);
       if (f.world !== undefined) this.#worlds.add(at);
     } else if (r.kind === 'AnswerText') this.#realm(r, at).reader.text(f.object, f.type, f.value ?? Buffer.alloc(0));
     else if (r.kind === 'Answers') this.#answers(r, at);
@@ -63,6 +65,7 @@ export class AnswerBook {
         process,
         stream,
         realm: r.realm,
+        home: this.#homes.get(at),
         apis: new Map(),
         reader: new AnswerReader(),
       };

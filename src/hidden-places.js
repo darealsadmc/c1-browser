@@ -34,6 +34,8 @@ export function sitesOf(...addresses) {
 export const sitesInHeaders = (headers) =>
   sitesOf(...(Array.isArray(headers) ? headers : Object.entries(headers ?? {})).flatMap(([, v]) => addressesIn(v)));
 const both = (...places) => [...new Set(places.flat())];
+// The path of a frame in a frame, such as 0/2/1: the outermost page is 0.
+const isNested = (path = '') => path.split('/').length !== 2;
 
 /** What an address alone says of whose a place is. Undefined for one that says nothing, such as about:srcdoc. */
 export const ownPlace = (url = '', origin = '') => {
@@ -41,52 +43,76 @@ export const ownPlace = (url = '', origin = '') => {
   return known.length || !SAYS_NOTHING.test(url) ? known : undefined;
 };
 
+/**
+ * A frame is of its own site and of every page around it: what runs in it can read their addresses, and what it did was
+ * done in them. Records of two processes can come in the other order, so what is around is looked up when somebody asks.
+ */
 export class RealmPlaces {
-  #places = new WeakMap(); // Fields of a RealmBegin -> its place
-  #byPath = new Map(); // Process and path -> Map of outermost frame -> place
-  #byFrame = new Map(); // Process and frame -> place of the document that is there
+  #places = new WeakMap(); // Fields of a RealmBegin -> { own, top, time, isDeep, last }
+  #byPath = new Map(); // Process and path -> Map of outermost frame -> fields
+  #byFrame = new Map(); // Process and frame -> fields of the document that is there
   #inPage = new Map(); // Outermost frame -> all sites that ever were in it
+  #outermost = new Map(); // Outermost frame -> [{ time, own }] of the documents that were in it
+  #now = 0;
   /** Frames and workers of which nothing says whose they are. */
   unknown = 0;
 
-  /** The fields of a RealmBegin. The one that made a place is always told before it. */
-  add(process, realm) {
-    const place = this.#placeOf(process, realm);
-    this.#places.set(realm, place);
+  /** The fields of a RealmBegin, and when it was. The one that made a place is always told before it. */
+  add(process, realm, time = ++this.#now) {
     const { world, frame, top = frame, path } = realm;
+    const own = this.#ownOf(process, realm);
+    const isInner = !!frame && frame !== top;
+    this.#places.set(realm, { own, top: isInner ? top : undefined, time, isDeep: isInner && isNested(path) });
     if (world !== undefined) return;
-    if (place.includes(NOBODY_KNOWN)) this.unknown++;
+    if (own.includes(NOBODY_KNOWN)) this.unknown++;
     if (frame) {
-      this.#byFrame.set(`${process} ${frame}`, place);
-      this.#inPage.set(top, both(this.#inPage.get(top) ?? [], place));
+      this.#byFrame.set(`${process} ${frame}`, realm);
+      this.#inPage.set(top, both(this.#inPage.get(top) ?? [], own));
+      if (!isInner) this.#outermost.set(top, [...(this.#outermost.get(top) ?? []), { time, own }]);
     }
     if (!path) return;
     const key = `${process} ${path}`;
     if (!this.#byPath.has(key)) this.#byPath.set(key, new Map());
-    this.#byPath.get(key).set(realm.top, place);
+    this.#byPath.get(key).set(realm.top, realm);
   }
-  #placeOf(process, realm) {
+  #ownOf(process, realm) {
     const { url, origin, world, frame, top } = realm;
     const own = ownPlace(url, origin);
     // Code of an extension or of the browser reads the document of the frame it is in.
-    const around = world === undefined ? undefined : this.#byFrame.get(`${process} ${frame}`);
-    if (around) return both(own ?? [], around);
+    const inside = world === undefined ? undefined : this.#byFrame.get(`${process} ${frame}`);
+    if (inside) return both(own ?? [], this.of(inside));
     return own ?? (frame && frame === top ? NOTHING : this.#makersOf(process, realm));
   }
   #makersOf(process, { frame, top, path = '' }) {
     const makers = this.#byPath.get(`${process} ${path.replace(/\/?[^/]+$/, '')}`) ?? new Map();
     // A worker does not say in which page its path is.
     const said = makers.has(top) ? [makers.get(top)] : frame ? [] : [...makers.values()];
-    return said.length ? both(...said) : [NOBODY_KNOWN];
+    return said.length ? both(...said.map((maker) => this.of(maker))) : [NOBODY_KNOWN];
+  }
+  // The document around it at that time, or the first one when its record is the later one.
+  #around({ top, time }) {
+    const documents = this.#outermost.get(top);
+    return (documents?.findLast((d) => d.time <= time) ?? documents?.[0])?.own ?? [NOBODY_KNOWN];
   }
 
   /** Of a realm that no record began, nobody knows whose it is. Without a realm nothing ran there. */
   of(realm) {
-    return realm ? (this.#places.get(realm) ?? [NOBODY_KNOWN]) : [];
+    if (!realm) return NOTHING;
+    const known = this.#places.get(realm);
+    if (!known) return [NOBODY_KNOWN];
+    if (known.top === undefined) return known.own;
+    const around = this.#around(known);
+    // A path does not say for certain which frame is the one around, because they are counted in each process.
+    const between = known.isDeep ? this.inPage(known.top) : NOTHING;
+    const { last } = known;
+    if (last?.around === around && last.between === between) return last.place;
+    const place = both(known.own, around, between.filter((site) => site !== NOBODY_KNOWN)); // prettier-ignore
+    known.last = { around, between, place };
+    return place;
   }
   /** Every site of the frames that were in a page, by its outermost frame. For what does not say which of them it is of. */
   inPage(top) {
-    return this.#inPage.get(top) ?? [];
+    return this.#inPage.get(top) ?? NOTHING;
   }
 }
 
@@ -117,15 +143,15 @@ export class Owners {
 export class HiddenPlaces {
   #sites;
   #realms = new RealmPlaces();
-  #verdicts = new WeakMap();
+  #verdicts = new WeakMap(); // Place -> whether it is out
   constructor(sites = []) {
     this.#sites = sites;
   }
   get unknown() {
     return this.#sites.length ? this.#realms.unknown : 0;
   }
-  add(process, realm) {
-    this.#realms.add(process, realm);
+  add(process, realm, time) {
+    this.#realms.add(process, realm, time);
   }
   of(realm) {
     return this.#realms.of(realm);
@@ -133,7 +159,8 @@ export class HiddenPlaces {
   /** Whether nothing that ran there may be told. */
   isOut(realm) {
     if (!realm || !this.#sites.length) return false;
-    if (!this.#verdicts.has(realm)) this.#verdicts.set(realm, isOut(this.of(realm), this.#sites));
-    return this.#verdicts.get(realm);
+    const place = this.of(realm);
+    if (!this.#verdicts.has(place)) this.#verdicts.set(place, isOut(place, this.#sites));
+    return this.#verdicts.get(place);
   }
 }

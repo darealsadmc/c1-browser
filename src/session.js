@@ -8,8 +8,8 @@ import { howItEnded } from './endings.js';
 import { EngineItems } from './engine.js';
 import { Flows } from './flows.js';
 import { Peers } from './peers.js';
-import { HiddenPlaces, Owners, sitesOf } from './hidden-places.js';
-import { covers, HIDDEN, readdressed, siteInside } from './sites.js';
+import { HiddenPlaces, isOut, Owners, sitesOf } from './hidden-places.js';
+import { HIDDEN, readdressed } from './sites.js';
 import { md5 } from './digests.js';
 import { summary } from './visits.js';
 import { Wire } from './wire.js';
@@ -141,7 +141,7 @@ export class Session {
   }
   #isHidden(url) {
     this.#told?.add(undefined, sitesOf(url));
-    return !!this.#hidden.length && covers(this.#hidden, siteInside(url));
+    return isOut(sitesOf(url), this.#hidden);
   }
   // Everything that decides whether an item is left out says so here, also while nothing is hidden.
   #owned(thing, { url, home, page }) {
@@ -173,7 +173,10 @@ export class Session {
 
   #record(r) {
     const f = r.fields;
-    if (r.kind === 'RealmBegin') this.#places.add(r.process, f);
+    if (r.kind === 'RealmBegin') {
+      this.#places.add(r.process, f, r.time);
+      this.#told?.add(undefined, this.#places.of(f)); // Also a frame in which nothing else happened
+    }
     this.#newest = Math.max(this.#newest, r.time / 1e6);
     if (r.kind === 'PartBegin') this.#clock ??= f.value - r.time / 1e6;
     else if (r.kind === 'RealmBegin' && f.frame) this.#realm(r.process, f, r.time / 1e6);
@@ -372,6 +375,7 @@ export class Session {
     // It keeps its number.
     if (this.#hides(s)) {
       this.scripts.push({ id: this.scripts.length, url: '', kind: s.kind, at: this.#at(s.time), veiled: true });
+      this.#owned(this.scripts.at(-1), { url: s.url, home: s.home, page: this.#pageOf(s.frame, s.mark[0]) });
       return this.scripts.length - 1;
     }
     this.scripts.push({ id: this.scripts.length, url: s.url, kind: s.kind, source: this.#light ? undefined : s.source, line: s.line, column: s.column, ...(s.inline && { inline: true }), page: this.#pageOf(s.frame, s.mark[0]), at: this.#at(s.time), maker: s.stack?.[0], ...(s.failed && { failed: true }), ...(s.world && { world: s.world }) });

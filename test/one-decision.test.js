@@ -43,7 +43,7 @@ test('only the named files read rows past the decision', () => {
 const TAPES = {
   'replay.js': 'keeps and finds them',
   'stepper.js': 'reads them for a replay, which is refused, and for calls',
-  'step-verbs.js': 'calls leaves pages out by their address; the rest replays',
+  'step-verbs.js': 'calls leaves pages out by their place; the rest replays',
   'go.js': 'replays for the person, in C1',
   'secret-sources.js': 'collects secrets, to hide them',
   'try-script.js': 'replays; its verb asks Sessions first',
@@ -64,7 +64,8 @@ test('calls tells nothing of the pages of a hidden site, and says that it left t
   const said = (value) => ({ api, first: 0, count: 1, kind: ANSWER.latin1, text: Buffer.from(value) });
   const tape = (url, value) => ({ url, worker: false, apis: new Map([['Navigator.language', [said(value)]]]) });
   const pages = [tape('https://shop.example/', 'de'), tape(`https://${HIDDEN}/`, WORDS[0]), tape('about:blank', WORDS[1])];
-  const config = JSON.stringify({ tape: store.put(makeTapes(pages)), exact: true });
+  const whose = [['shop.example'], ['shop.example', HIDDEN], ['unknown']];
+  const config = JSON.stringify({ tape: store.put(makeTapes(pages)), exact: true, tape_places: whose });
   const id = store.insert('instances', { label: 'x', url: 'https://shop.example/', started: '', config });
   const both = async () => [await call('calls', { id }), await call('calls', { id, api })];
   const [before, values] = await both();
@@ -74,6 +75,8 @@ test('calls tells nothing of the pages of a hidden site, and says that it left t
   assert.deepEqual([list.pages.map((p) => p.page), list.left_out, rows.total, rows.left_out], [[1], 2, 1, 2]);
   for (const word of [HIDDEN, ...WORDS]) assert.ok(!JSON.stringify([list, rows]).includes(word), word);
   await assert.rejects(call('calls', { id, api, page: 2 }), /Pages left out: 1/);
+  store.update('instances', id, { config: JSON.stringify({ ...JSON.parse(config), tape_places: undefined }) });
+  assert.equal((await call('calls', { id })).left_out, 3, 'saved before the places were');
 }); // prettier-ignore
 
 // A page of a shown site. A frame of which nobody knows whose it is runs code, reads and sends; the page has the same

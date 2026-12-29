@@ -16,7 +16,7 @@ export class Threads {
   }
   take(r) {
     if (r.kind === 'RealmBegin') {
-      this.#places.add(r.process, r.fields);
+      this.#places.add(r.process, r.fields, r.time);
       if (this.#places.isOut(r.fields))
         throw new Error('This recording holds a site that is hidden from agents, or a place of an unknown site');
     }
