@@ -416,8 +416,13 @@ export class Shadow {
   }
 
   // Begins in the middle of a recording, with what StepCheck.stateAt() gives. What was calculated before counts as
-  // already there, as after cut(). Then call run() with its position.
+  // already there, as after cut(), and what was known of another part is forgotten. Then call run() with its
+  // position.
   begin({ frames, suspended, ghosts, lengths, objects, texts }) {
+    this.#cells.clear();
+    this.#suspended.clear();
+    this.#aside = [];
+    this.#gone = 0;
     // Shared with the check, which has read everything already.
     this.#objects = numbered(objects, true);
     this.#texts = numbered(texts, true);

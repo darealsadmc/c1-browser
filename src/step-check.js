@@ -932,18 +932,38 @@ export class StepCheck {
   }
   /** What is known where this stretch begins, for Shadow.begin(). Call it after run(). */
   stateAt(stretch) {
-    const position = this.position[stretch];
-    const from = this.#snapshots.findLast(({ p }) => p <= position);
+    const [state] = this.statesAt([stretch]);
+    return state;
+  }
+  /** The same for several, in the order of the trace. No part of it is read again more than once. */
+  *statesAt(stretches) {
     const now = this.#snapshot();
     const { steps, compared, decided, odd, eyes } = this;
     this.eyes = {};
     this.#isAgain = true;
-    this.#goTo(from);
-    this.run(position);
+    let isBegun = false;
+    try {
+      for (const stretch of stretches) {
+        const position = this.position[stretch];
+        const from = this.#snapshots.findLast(({ p }) => p <= position);
+        if (!isBegun || from.p > this.p) this.#goTo(from);
+        isBegun = true;
+        this.run(position);
+        yield this.#state(position);
+      }
+    } finally {
+      this.#goTo(now);
+      this.#isAgain = false;
+      Object.assign(this, { steps, compared, decided, odd, eyes });
+    }
+  }
+  /** The same for the beginning of the trace. Whoever reads other parts too meets the same objects in all of them. */
+  get beginning() {
+    const [objects, texts] = [this.#objects, this.#texts];
+    return { position: 0, frames: [], suspended: [], ghosts: 0, lengths: new Map(), objects, texts };
+  }
+  #state(position) {
     const there = this.#snapshot();
-    this.#goTo(now);
-    this.#isAgain = false;
-    Object.assign(this, { steps, compared, decided, odd, eyes });
     const named = ({ names }, R) => names.map((name, n) => [name, R[n]]).filter(([, v]) => v !== OTHER);
     const frames = there.frames.map(({ program, R, acc, next, last, ghosts }) => {
       const registers = named(program, R);

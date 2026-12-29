@@ -396,6 +396,8 @@ class Stretch {
 // Steps behind the first `formulas` ones have no formulas, only what they wrote: `states` holds that for every step.
 // `part`: { state, steps } reads only so many steps, from what StepCheck.stateAt() gave. A long trace does not fit into
 // the memory as a whole. What decodes texts is not known then.
+// `parts`: the same for many, [{ state, end }] in their order, where `end` is a place in the bytes. The first of them
+// is the beginning of the trace, see StepCheck.beginning. What the script gave in the end is not known then either.
 // `limits` as in src/limit.js: it throws TooMuch instead of using up all memory of the process.
 export function lift(records, { limits = { megabytes: Infinity }, ...options } = {}) {
   const far = { steps: () => 0 };
@@ -407,7 +409,15 @@ export function lift(records, { limits = { megabytes: Infinity }, ...options } =
 }
 function liftWith(
   records,
-  { like, dispatch = like?.dispatch ?? findDispatch(records), most = Infinity, formulas = FORMULAS, position, part },
+  {
+    like,
+    dispatch = like?.dispatch ?? findDispatch(records),
+    most = Infinity,
+    formulas = FORMULAS,
+    position,
+    part,
+    parts,
+  },
   far,
 ) {
   if (!dispatch) return null;
@@ -430,7 +440,7 @@ function liftWith(
     literals,
     ran,
   };
-  const { runs, position: found, unproven, incoming } = cut(records, dispatch, { ...looking, part }, most);
+  const { runs, position: found, unproven, incoming } = cut(records, dispatch, { ...looking, part, parts }, most);
   names.settle();
   // A dispatcher that was found by what it does has its position in a place that is known.
   if (found) position ??= placeName(found, names);
@@ -480,6 +490,7 @@ function liftWith(
       moving,
       isApart,
       part,
+      parts,
       chosen,
       far,
       literals,
@@ -506,6 +517,7 @@ function cut(records, dispatch, about, most) {
     moving,
     isApart,
     part,
+    parts,
     chosen,
     literals,
     ran,
@@ -600,7 +612,7 @@ function cut(records, dispatch, about, most) {
   joinCopies(shadow.codes, dispatch.code);
   far.steps = () => shadow.steps;
   shadow.texts = texts;
-  if (part) shadow.precise = true;
+  if (part || parts) shadow.precise = true;
   else settle(shadow, records, dispatch.plain);
 
   // ---- Formulas
@@ -949,6 +961,7 @@ function cut(records, dispatch, about, most) {
       if (home) run.homes.set(home, (run.homes.get(home) ?? 0) + 1);
     }
     step = { run: run.index, read, pc: key.v, opcode, kind: opcode, stretches: [], at: shadow.steps };
+    if (parts) step.place = shadow.position; // In the bytes of the trace
     step.n = states ? states.begin(step) : total;
     total++;
     stretch = new Stretch('start');
@@ -982,8 +995,8 @@ function cut(records, dispatch, about, most) {
     const key = register ? f.regs.get(register)?.node : shadow.peek(holder, slot);
     if (!isCode(value?.v) || !isNumber(key?.v)) return;
     // Nothing moved the position: the instruction before put this handler in place, so it belongs to that one.
-    if (step && !hasMoved) {
-      joinedOn++;
+    if (!hasMoved && (step || isLater)) {
+      if (step) joinedOn++;
       return;
     }
     hasMoved = false;
@@ -998,7 +1011,8 @@ function cut(records, dispatch, about, most) {
   Object.assign(shadowEyes, selections.eyes());
   const { at, branch, call, load, pick } = shadowEyes;
   inputs.watch(shadow);
-  const isBefore = () => !run && !first;
+  let isLater = false; // Another part of the trace, not its beginning: what came before the VM is known already
+  const isBefore = () => !run && !first && !isLater;
   // Inside a function that the VM calls but that is no part of it, nothing belongs to the VM's instruction.
   const away = () => now?.[0].outside;
   shadowEyes.outside = ({ callee, receiver, args, name }, code) => {
@@ -1334,7 +1348,7 @@ function cut(records, dispatch, about, most) {
   };
   // The outermost function is over: this is what the script gave, or a function that the browser called.
   const endWith = ({ last, acc }) => {
-    if (last?.name !== 'Return') return;
+    if (parts || last?.name !== 'Return') return; // Of parts nobody knows which run it was
     for (let n = runs.length - 1; n >= 0 && !('end' in runs[n]); n--) runs[n].end = acc.v;
   };
   shadowEyes.leave = (frame, caller) => {
@@ -1351,7 +1365,18 @@ function cut(records, dispatch, about, most) {
     for (const f of [...left, frame]) f.outside = true;
   };
   if (part) shadow.begin(part.state).run(stepsOf(records), part.steps, part.state.position);
-  else shadow.run(stepsOf(records), most);
+  else if (!parts) shadow.run(stepsOf(records), most);
+  for (const { state, end } of parts ?? []) {
+    shadow.begin(state).run(stepsOf(records).subarray(0, end), Infinity, state.position);
+    // Its last instruction goes on behind the end, so nothing is said about it.
+    if (run) run.until = shadow.steps;
+    step = stretch = run = ended = null;
+    waiting.length = 0;
+    isLater = true;
+    hasMoved = false;
+    counter = upcoming = undefined;
+    held.clear();
+  }
   if (shadow.frames.length) endWith(shadow.frames[0]); // The last one has nothing behind it that would end it
   finish(null);
   giveOneName(steps);
