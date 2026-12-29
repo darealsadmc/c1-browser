@@ -102,5 +102,20 @@ export const HELP = `c1 - web reverse-engineering harness
   <recording> is "live" for the C1 browser that is open now, the number of a saved session, a name from "recordings", or a
   path to a .c1rec file or a folder of them. C1_PROFILE names the profile of the open browser, if it is not data\\profile.
 
+  --help                   this text, or with a command only its own lines
   --plain                  short sentences for a person; by default everything a page wrote is marked, so a model can tell it apart
   --data <dir>             store location (default: data beside this tool)`;
+
+const FIRST = /^ {2}(?=[a-z])/;
+
+/** The lines about one command: its own, or those that name it when it has none, as `disconnect`. */
+export function helpOf(command) {
+  const blocks = [];
+  for (const line of HELP.split('\n')) {
+    if (FIRST.test(line)) blocks.push([line]);
+    else if (/^ {3}/.test(line)) blocks.at(-1)?.push(line);
+  }
+  const own = blocks.filter(([line]) => line.trim().split(' ')[0] === command);
+  const named = blocks.filter((lines) => new RegExp(`\\b${command}\\b`).test(lines.join('\n')));
+  return (own.length ? own : named).flat().join('\n');
+}

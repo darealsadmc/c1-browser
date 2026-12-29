@@ -1,25 +1,21 @@
 #!/usr/bin/env node
-// The command line `c1`. The words are in cli-options.js, their explanation in cli-help.js, and what they do in
-// cli-ask.js (commands that only ask a tool) and cli-do.js (all others).
+// The command line `c1`. cli-words.js reads it, the words are in cli-options.js and their explanation in
+// cli-help.js. What they do is in cli-ask.js (commands that only ask a tool) and cli-do.js (all others).
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseArgs } from 'node:util';
 import { askedBy } from './cli-ask.js';
 import { doneBy } from './cli-do.js';
-import { HELP } from './cli-help.js';
-import { OPTIONS, VERBS } from './cli-options.js';
+import { wordsOf } from './cli-words.js';
 import { jsonLines } from './slice.js';
 import { Store } from './store.js';
-import { json, RULE } from './untrusted.js';
+import { json, printable, RULE } from './untrusted.js';
 import { harness } from './verbs.js';
 
-const {
-  values: o,
-  positionals: [command, ...rest],
-} = parseArgs({ allowPositionals: true, options: OPTIONS });
-if (!Object.hasOwn(VERBS, command ?? '') || rest.length < VERBS[command]) {
-  console.log(HELP);
-  process.exit(command ? 1 : 0);
+const { command, rest, options: o, print: help, error } = wordsOf(process.argv.slice(2));
+if (!command) {
+  if (error) console.error(printable(error));
+  else console.log(help);
+  process.exit(error ? 1 : 0);
 }
 
 const store = new Store(o.data ?? path.join(import.meta.dirname, '../data'));

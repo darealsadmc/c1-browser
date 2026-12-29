@@ -21,6 +21,7 @@ export const OPTIONS = {
   'from-b': { type: 'string' },
   functions: { type: 'boolean' },
   headless: { type: 'boolean' },
+  help: { type: 'boolean', short: 'h' },
   hide: { type: 'string', multiple: true },
   keep: { type: 'string', multiple: true },
   kind: { type: 'string' },

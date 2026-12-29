@@ -5,8 +5,9 @@ import path from 'node:path';
 import test from 'node:test';
 import { askedBy, ASKING } from '../src/cli-ask.js';
 import { DOING, doneBy } from '../src/cli-do.js';
-import { HELP } from '../src/cli-help.js';
+import { HELP, helpOf } from '../src/cli-help.js';
 import { OPTIONS, VERBS } from '../src/cli-options.js';
+import { wordsOf } from '../src/cli-words.js';
 import { desk } from './desk.js';
 import { shop } from './shop.js';
 
@@ -51,4 +52,35 @@ test('a bundle goes out and in, and an error ends with 1', (t) => {
   const wrong = c1('check-program', '1');
   assert.equal(wrong.status, 1);
   assert.match(wrong.stderr, /^error: No program came with this recording/);
+});
+
+test('help is there for everything and for one command', () => {
+  for (const words of [[], ['--help'], ['-h']]) assert.deepEqual(wordsOf(words), { print: HELP });
+  assert.match(wordsOf(['--help', 'find']).print, /^ {2}find <recording> <text>.*\n {20,}every place that touched/);
+  assert.equal(wordsOf(['--help', 'find']).print.split('\n').length, 2);
+  assert.match(wordsOf(['disconnect', '-h']).print, /disconnect takes it away again/);
+  for (const command of Object.keys(VERBS)) assert.match(helpOf(command), new RegExp(`\\b${command}\\b`), command);
+  assert.deepEqual(wordsOf(['note', 'shop', '--', '--help']).rest, ['shop', '--help'], 'behind -- it is a text');
+});
+
+test('a wrong word is one line with the nearest name', () => {
+  const errors = {
+    '--bogus': 'error: there is no option --bogus, see c1 --help',
+    'find live a --exakt': 'error: there is no option --exakt, did you mean --exact?',
+    'find live a -x': 'error: there is no option -x, see c1 --help',
+    'find live a --limit': 'error: --limit needs a value, such as --limit=…',
+    'find live a --exact=1': 'error: --exact takes no value',
+    'fnd live a': 'error: there is no command fnd, did you mean find?',
+    'constructor x': 'error: there is no command constructor, see c1 --help',
+  };
+  for (const [line, error] of Object.entries(errors)) assert.deepEqual(wordsOf(line.split(' ')), { error }, line);
+  assert.match(wordsOf(['find', 'live']).error, /^error: find needs more words\n {2}find <recording> <text>/);
+});
+
+test('the program prints them and ends with 1 only for an error', () => {
+  const c1 = (...args) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8' });
+  const [help, wrong] = [c1('find', '--help'), c1('find', '--bogus')];
+  assert.deepEqual([help.status, help.stderr], [0, '']);
+  assert.match(help.stdout, /^ {2}find /);
+  assert.deepEqual([wrong.status, wrong.stdout, wrong.stderr.trim().split('\n').length], [1, '', 1]);
 });
