@@ -21,6 +21,7 @@ import { startVerbs } from './start-verbs.js';
 import { deobfuscateVerbs } from './deobfuscate-verbs.js';
 import { vmOpener } from './vm-recording.js';
 import { vmVerbs } from './vm-verbs.js';
+import { wasmVerbs } from './wasm-verbs.js';
 import { payloadVerbs } from './payload-verbs.js';
 import { Sessions } from './sessions.js';
 import { fromPage, render } from './untrusted.js';
@@ -34,7 +35,7 @@ const flag = description => ({ type: 'boolean', description });
 // `args` lists the positional order used by the REPL; `props` is a JSON Schema checked on every call.
 // `typed` is for models: everything a page wrote comes in marked objects, apart from our own words (untrusted.js).
 const KNOWN = new Set(['overview', 'events', 'why', 'value', 'show', 'request', 'follow', 'find', 'ask', 'code', 'payload']); // Answers about one session say how they are known
-const CODE = new Set(['source', 'scripts', 'picture', 'code', 'vm', 'deobfuscate', 'listing', 'variants']); // Code is full of words such as "password" that hold no secret.
+const CODE = new Set(['source', 'scripts', 'picture', 'code', 'vm', 'deobfuscate', 'listing', 'variants', 'wasm']); // Code is full of words such as "password" that hold no secret.
 const TAKES_STORED = /cookie|storage|indexeddb|caches/i;
 const WRITTEN = 300; // Milliseconds
 const HIDES = 'What is marked <hidden is a cookie, stored value, token, password or card number of the person. C1_SECRETS=1 shows it';
@@ -237,6 +238,7 @@ export function harness(store, { mask = hidesSecrets(), typed = false } = {}) {
     ...vmVerbs(store, { str, int, traces }),
     ...payloadVerbs({ str, int, open, traces }),
     ...deobfuscateVerbs(store, { str, int, hidden, alone, resolve: sessions.resolve }),
+    ...wasmVerbs(store, { str, int, resolve: sessions.resolve }),
   };
   const secrets = new Secrets();
   // The files the open browser writes. Without one, or when the person has turned agents off, there are none.

@@ -72,6 +72,10 @@ const HELP = `c1 - web reverse-engineering harness
   deobfuscate <session>:<script>|<script.js> [--out FILE] [--after N] [--limit N]
                            the script made readable: texts decoded, constants and conditions worked out, shuffled blocks
                            in order again. It runs once, offline, to learn which functions decode
+  wasm <session>:<script>|<module.wasm> [summary|functions|code|graph|calls|compare|check|run] [function] [--out FILE] [--against <module>] [--after N] [--limit N]
+                           a WebAssembly module: known hashes, functions as JavaScript that runs, who calls whom, what
+                           changed in another build. run calls one function alone, as an experiment: --arg 5000 --arg 3
+                           [--memory 5000=text:abc] [--first 'malloc(16)'] [--answer env.now=5] [--start] [--steps N] [--pages N] [--seconds N]
   compare <A> <B>          two recordings side by side: what one reads, asks for, stores and runs that the other does not
   code <id> [script] [function] [--show ran|never|all]
                            which functions ran and which never did, for a session made with --functions
@@ -183,6 +187,16 @@ try {
       fs.writeFileSync(o.out, code.text);
       process.stdout.write(jsonLines(about));
     } else await say('deobfuscate', { script: rest[0], after: numbered(o.after), limit });
+  }
+  if (verb === 'wasm') {
+    const [after, steps, pages, seconds] = ['after', 'steps', 'pages', 'seconds'].map((k) => numbered(o[k]));
+    const input = { module: rest[0], show: rest[1], function: rest[2], against: o.against, arguments: o.arg, memory: o.memory, first: o.first, answers: o.answer, start: o.start, after, steps, pages, seconds };
+    if (o.out) {
+      const { code, ...about } = await call('wasm', { ...input, show: 'code', limit: 1e5 });
+      if (about.more) throw new Error('The code is longer than 100,000 lines; name a function');
+      fs.writeFileSync(o.out, code.text);
+      process.stdout.write(jsonLines(about));
+    } else await say('wasm', { ...input, limit: numbered(o.limit) });
   }
   if (verb === 'compare') await say('compare', { a: rest[0], b: rest[1], limit: numbered(o.limit) });
   if (verb === 'code') await say('code', { id: Number(rest[0]), script: numbered(rest[1]), function: numbered(rest[2]), show: o.show, limit: numbered(o.limit) });
