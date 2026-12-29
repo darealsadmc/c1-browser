@@ -136,6 +136,6 @@ test('a reading in the first message of a data channel is found', async (t) => {
   assert.deepEqual(await sentFirst(t, 1500), { holds: 1, messages: 1501 });
 });
 
-test('also with 2,100 messages behind it', { todo: 'Where a reading ends up' }, async (t) => {
+test('also with 2,100 messages behind it', async (t) => {
   assert.deepEqual(await sentFirst(t, 2100), { holds: 1, messages: 2101 });
 });
