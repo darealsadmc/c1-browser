@@ -76,3 +76,24 @@ test('a field of the bodies is a column until it is taken away', { skip, timeout
   await c1(`[...document.querySelectorAll('.field-form button')].find((b) => b.textContent.startsWith('×')).click()`);
   await until('the columns without it', head, (h) => !h.includes('event.type'));
 });
+
+test('a value in an open body becomes a column', { skip, timeout: 60000 }, async (t) => {
+  const c1 = await open(t);
+  await c1(`[...document.querySelectorAll('#view .row')].find((r) => r.innerText.includes('POST')).click()`);
+  const press = `(() => {
+    const walk = document.createTreeWalker(document.querySelector('#detail .lines') ?? document.createElement('i'), NodeFilter.SHOW_TEXT);
+    for (let n; (n = walk.nextNode()); ) {
+      if (!/start|move|end/.test(n.data)) continue;
+      const range = document.createRange();
+      range.selectNodeContents(n);
+      const { left, top, width, height } = range.getBoundingClientRect();
+      const at = { clientX: left + width / 2, clientY: top + height / 2 };
+      n.parentElement.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, ...at }));
+      return document.getElementById('menu').hidden ? '' : document.getElementById('menu').innerText;
+    }
+    return '';
+  })()`; // prettier-ignore
+  assert.match(await until('the menu', () => c1(press), Boolean), /^Column sent:\$\.event\.type$/);
+  await c1(`document.querySelector('#menu button').click()`);
+  await until('the values', () => c1(rowsOf), (r) => ['start', 'move', 'end'].every((type) => r.some((x) => x.includes(` ${type}`)))); // prettier-ignore
+});
