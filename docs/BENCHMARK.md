@@ -42,8 +42,8 @@ that could be reached: the analysis takes its ways from the first recording only
 **A formula is right only for registers nobody recorded.** Each instruction is carried out by the known answer and by the listing on the same
 registers: those of real runs, four changed copies of each, and copies in which the registers of this instruction get values that tell close
 formulas apart: equal ones, neighbours, both signs, no common bits, the constants of the formula. A formula that only fits the recorded values
-fails there. `test/benchmark-close-formulas.test.js` makes formulas wrong on purpose. Of 1,500 with a seed that nobody had tried before, 99.3%
-are found out, with one or three recorded states; before issue 294 it was 77% to 91%. What gets through is mostly a comparison with a constant
+fails there. `test/benchmark-close-formulas.test.js` makes formulas wrong on purpose. Of 1,500 with each of two seeds that
+played no part in the repair, 99.1% to 99.6% are found out, with one or three recorded states; before issue 294 it was 77% to 91%. What gets through is mostly a comparison with a constant
 that only one number in thousands tells apart. A register keeps its kind of value, so `==` for `===` between two numbers counts as right.
 
 **The known answers are tested themselves.** `test/benchmark.test.js` runs them as a machine of their own, and they have to give what the
