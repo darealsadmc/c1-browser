@@ -91,8 +91,8 @@ export const WITH_BROWSER = {
     ...[20, 90, 400].map((step) => ({ recording: `${x.id}:${x.vm}`, show: 'state', step })),
   ],
   payload: (x) => [
-    { recording: String(x.id), event: x.login },
-    { recording: String(x.id), event: x.sent },
+    { recording: x.saved, event: x.login },
+    { recording: x.saved, event: x.sent },
   ],
   deobfuscate: (x) => [{ script: `${x.id}:${x.script}` }],
   go_to_call: (x) => [{ id: x.id, api: 'Screen.width' }],
