@@ -105,3 +105,14 @@ test('random codes hardly ever stay, however they are written', () => {
     assert.ok(stay.length <= 10, `${name}: ${stay.length} of 1000, such as ${stay.slice(0, 5)}`);
   }
 });
+
+// A version has up to four numbers with dots, and so have these.
+for (const [what, place] of [
+  ['the address of a computer', 'log/203.0.113.77'],
+  ['a telephone number with dots', 'call/06.12.34.56.78'],
+  ['a long number with dots', 'pay/411.111.222.333'],
+  ['a code of letters and digits by turns', 'join/r8-h6-a1-j8'],
+])
+  test(`${what} is not in the copy`, { todo: 'What a shared recording keeps' }, (t) => {
+    assert.ok(!shared(t, place).copy.includes(place.split('/')[1]));
+  });
