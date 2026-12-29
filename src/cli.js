@@ -24,6 +24,7 @@ import { textOf } from './unwrap.js';
 import { jsonLines, VIEWS } from './slice.js';
 import { sliceOf } from './slice-verbs.js';
 import { shareRecording, tellShared } from './share.js';
+import { keepTrace } from './vm-recording.js';
 
 const HELP = `c1 - web reverse-engineering harness
 
@@ -72,6 +73,8 @@ const HELP = `c1 - web reverse-engineering harness
                            the VM in a trace of V8's steps: its opcodes, its program as code, and how far each formula
                            was tested on a second trace. A script of a session is replayed offline, a .js file is run
                            in the V8 test program
+  vm <session>:<script>|<script.js> --keep FILE
+                           the recording of that run with every step, for the VM view of the C1 page
   deobfuscate <session>:<script>|<script.js> [--out FILE] [--after N] [--limit N]
                            the script made readable: texts decoded, constants and conditions worked out, shuffled blocks
                            in order again. It runs once, offline, to learn which functions decode
@@ -92,6 +95,8 @@ const HELP = `c1 - web reverse-engineering harness
                            rerun offline and count exactly which functions of one script called which
   taint <id> <script> [to] [--from N --to N]
                            which readings are in each part of what a script handed to the browser
+  try <id:script> [file]   replay with other code in the place of one script, by default the deobfuscated one, and compare
+                           what the page sends with the recording
   extract <recording> [event] [field] [--script N] [--out F]
                            the code that made a request or one field of it, as a small script that ran and gave the same
   replay <id> [--n 2]      rerun offline: the same network answers and, in our browser, the same answers from every API
@@ -183,6 +188,7 @@ try {
     const [from_ms, to_ms, from_ms_b, to_ms_b] = ['from', 'to', 'from-b', 'to-b'].map((k) => numbered(o[k]));
     process.stdout.write(clear(jsonLines(sliceOf(opener(store), { recording: rest[0], view: rest[1], page: numbered(o.page), from_ms, to_ms, from_ms_b, to_ms_b, against: o.against })), rest));
   }
+  if (verb === 'try') await say('try_script', { script: rest[0], code: rest[1] && fs.readFileSync(rest[1], 'utf8') });
   if (verb === 'extract') {
     const input = { recording: rest[0], event: numbered(rest[1]), field: rest[2], script: numbered(o.script), limit: o.out ? 100000 : numbered(o.limit) };
     if (o.out) {
@@ -191,7 +197,11 @@ try {
       process.stdout.write(jsonLines(about));
     } else await say('extract', input);
   }
-  if (verb === 'vm') {
+  if (verb === 'vm' && o.keep) {
+    const to = o.keep.at(-1);
+    const size = await keepTrace(store, rest[0], to);
+    console.log(`${to}  ${size} bytes. Open it in the C1 page: Recordings, Choose files, then VM`);
+  } else if (verb === 'vm') {
     const [run, opcode, dispatcher, layer, thread, after, limit] = ['run', 'opcode', 'dispatcher', 'layer', 'thread', 'after', 'limit'].map((k) => numbered(o[k]));
     const step = numbered(o.step);
     await say('vm', { recording: rest[0], show: rest[1], against: o.against, fetch: o.fetch, step, slot: o.slot, as: o.as, run, opcode, dispatcher, layer, thread, after, limit });
