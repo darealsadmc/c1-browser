@@ -118,7 +118,7 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
   // the clipboard does not change behind the back of somebody who went on.
   async function copyCommand(name, node) {
     const whole = await ask({ ask: 'upload', id: item.id });
-    if (!node.isConnected) return;
+    if (!node.checkVisibility()) return; // A closed panel is hidden, not gone
     const { make, instead } = COMMANDS[name];
     const text = whole.isCut || whole.error ? undefined : make(item, { sentHeaders: asked, upload: whole.upload });
     // A browser lets a page copy for a few seconds after a press.
