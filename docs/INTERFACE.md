@@ -44,7 +44,8 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   number follows a second later, and `calls_are` of the API rows says `exact` where it arrived; the sign does not follow that yet.
 - The tree holds functions that led to a recorded event. A function that asks the browser for nothing leaves no trace in a recording.
 - `interface/filter.js` is the filter field: `canvas`, `host:cloudflare`, `status:4xx`, `down:>10k`, `api:getParameter`, `script:54`,
-  `-type:font`, `/regular expression/`. All terms must fit.
+  `-type:font`, `"exact text"`, `/regular expression/`. All terms must fit. A term that cannot be understood marks the field, says why in
+  its tooltip and is not used. An empty table names the filter, and an empty view lists how many events each term leaves alone.
 - The views stand in a list at the side (`interface/rail.js`): evidence, then tools. `m` folds it to icons, which is remembered; in the
   sidebar it always is. A view gets its entry there when it exists.
 - A recording without CPU samples says `CPU not sampled` and is sorted by API calls. It never shows a column of zeros.

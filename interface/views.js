@@ -120,12 +120,12 @@ export function network(app, items) {
   const fall = i => el('i', { class: i.error ? 'fall failed' : 'fall', left: `${(i.at - from) / (to - from) * 100}%`, width: `${(i.took ?? to - i.at) / (to - from) * 100}%`, title: i.took === undefined ? 'pending' : millis(i.took) });
   return el('div', { class: 'whole' }, viewBar(app, 'network', Object.entries(SHOW).map(([k, [title, fits]]) => [title, k === app.state.show, () => app.set({ show: k }), all.filter(fits).length]),
     `${bytes(sum(list, i => i.sent))} up  ${bytes(sum(list, i => i.received))} down  ${count(new Set(list.map(i => host(i.url))).size)} hosts`), grid(app, 'network', {
-    rows: list, attributes: itemRow(app),
+    rows: list, attributes: itemRow(app), empty: app.state.show === 'all' ? 'No requests' : `No requests of the kind ${SHOW[app.state.show][0]}`,
     columns: [
       T(app),
       { key: 'method', title: 'Method', width: '58px', from: 500, value: i => i.method },
       { key: 'status', title: 'Status', width: '52px', num: true, value: i => i.status, text: i => failure(i) ?? i.status ?? '…', bad: i => i.error || i.status >= 400 },
-      { key: 'host', title: 'Host', width: 'minmax(0, 0.8fr)', from: APART, value: i => host(i.url) },
+      { key: 'host', title: 'Host', width: 'minmax(140px, 0.9fr)', from: APART, value: i => host(i.url) },
       { key: 'path', title: 'Path', width: 'minmax(0, 2fr)', value: pathOf, text: i => (app.room < APART ? file(i.url) : pathOf(i)), cell: i => (app.room < APART ? named(i.url) : pathOf(i)) },
       { key: 'party', title: 'Party', width: '96px', from: 1000, soft: true, value: i => PARTIES[i.party] ?? '' },
       { key: 'type', title: 'Type', width: '52px', from: 700, soft: true, value: i => i.holds ?? i.type },
@@ -185,7 +185,7 @@ const SCRIPT_COLUMNS = app => {
     { key: 'id', title: 'Id', width: '46px', num: true, soft: true, from: 500, value: s => (typeof s.id === 'number' ? s.id : null), text: s => (typeof s.id === 'number' ? s.id : '') },
     { key: 'url', title: 'Script', width: 'minmax(0, 2fr)', value: s => codeName(s).join('  '), cell: s => inTwo(codeName(s)) },
     { key: 'kind', title: 'Kind', width: '66px', from: 700, soft: true, value: s => s.kind },
-    app.state.part === 'scripts' && { key: 'copies', title: '×', about: 'How often it was compiled, and how many different texts that were', width: '44px', num: true, value: s => (s.copies > 1 ? s.copies : null), text: s => (s.copies > 1 ? `${s.copies}${s.texts.size > 1 ? `/${s.texts.size}` : ''}` : '') },
+    app.state.part === 'scripts' && { key: 'copies', title: '×', about: 'How often it was compiled, and how many different texts that were', width: '44px', num: true, from: 500, value: s => (s.copies > 1 ? s.copies : null), text: s => (s.copies > 1 ? `${s.copies}${s.texts.size > 1 ? `/${s.texts.size}` : ''}` : '') },
     { key: 'size', title: 'Size', width: '62px', num: true, value: s => s.size, text: s => (s.size === undefined ? '' : bytes(s.size)) },
     app.isSampled && { key: 'ms', title: 'CPU', width: narrow(app) ? '60px' : '96px', num: true, value: s => s.ms || null, text: s => (s.ms ? millis(s.ms) : ''), cell: s => barred('run', s.ms / most, s.ms ? millis(s.ms) : '') },
     { key: 'apis', title: 'APIs', width: '38px', num: true, value: s => s.apis.size || null, text: s => blank(s.apis.size) },
@@ -299,7 +299,7 @@ const topColumns = app => {
   return SCRIPT_COLUMNS(app).filter(c => keys.includes(c.key)).map(c => (c.key === 'calls' ? { ...c, from: 0 } : c));
 };
 export function overview(app, items) {
-  const [runs, takes, sends, stores] = ['run', 'take', 'send', 'store'].map(k => by(items, k));
+  const [runs, sends, stores] = ['run', 'send', 'store'].map(k => by(items, k));
   const api = apiRows(app, items);
   const every = total(api);
   const groups = [...Map.groupBy(api, r => r.group)].map(([name, rows]) => ({ name, apis: rows.length, ...total(rows), names: rows.toSorted((a, b) => b.calls - a.calls).map(r => r.name).join(', ') }))

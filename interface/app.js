@@ -8,7 +8,7 @@ import { isSampled } from './counts.js';
 import { Columns } from './columns.js';
 import { apiDetail, detail, scriptDetail } from './detail.js';
 import { execution } from './execution-view.js';
-import { filterOf, only as term } from './filter.js';
+import { filterOf, only as term, termsOf } from './filter.js';
 import { keptTable } from './kept.js';
 import { diffView, runDetail } from './diff-view.js';
 import { Layout } from './layout.js';
@@ -17,7 +17,7 @@ import { codeNavigator, codeTree } from './navigator.js';
 import { keptList } from './recordings.js';
 import { searchView } from './search-view.js';
 import { hangGraph } from './graph.js';
-import { bytes, clock, el, host, plural, since } from './format.js';
+import { bytes, clock, count, el, host, plural, since } from './format.js';
 import { ROW, tsv } from './grid.js';
 import { morphChildren } from './morph.js';
 import { PARTIES } from './parties.js';
@@ -343,6 +343,15 @@ const current = () => pages.find(p => p.id === app.state.page) ?? pages.find(p =
 
 // What was typed and what was picked beside it are one filter.
 const wanted = () => [app.state.query, app.state.party && term('party', app.state.party)].filter(Boolean).join(' ');
+const timeSaid = () => {
+  const { span, range, head } = app.state;
+  if (head !== null) return `the time up to t ${since(head, app.start)}`;
+  if (span === 'drag') return `t ${range.map(at => since(at, app.start)).join(' to ')}`;
+  return Number(span) ? `the last ${Number(span) / 1000} s` : '';
+};
+// Which filter an empty table was left empty by. These views have none.
+const UNFILTERED = ['Recordings', 'Agents', 'Breakpoints', 'Diff'];
+app.narrowed = () => (UNFILTERED.includes(app.state.tab) ? '' : [wanted() && `filter ${wanted()}`, timeSaid()].filter(Boolean).join(', '));
 // The recorder's own counter knows the API, thread and world of a call, but not who made it.
 const COUNTED = /^\s*(-?(api|cat|pid|worker|world):("[^"]*"|\S+)\s*)*$/;
 function countCalls(query, fits, mine, [from, to]) {
@@ -377,7 +386,9 @@ function chosenItems() {
   const whole = span === 0 || span === '0';
   app.counts = countCalls(query, fits, i => here(i) && (!i.world || worlds), [whole ? 0 : from, whole && until === to ? Infinity : until]);
   drawStrip(fitting, start, end, span === 0 || span === '0' ? null : [from, to]);
-  return { list, fitting, from, to: Math.max(to, from + 1), start };
+  // Why there is nothing: what each part of the filter leaves when it stands alone.
+  const alone = () => termsOf(query).map(t => [t.text, t.problem ?? count(mine.filter(i => (!i.world || worlds) && t.fits(i, start) !== t.isNot).length)]);
+  return { list, fitting, from, to: Math.max(to, from + 1), start, alone };
 }
 
 function drawStrip(all, start, end, range) {
@@ -652,7 +663,16 @@ function drawNavigator() {
   fillGrids($('nav'));
 }
 
+// A part of the filter that cannot be understood is marked and not used.
+const ABOUT_FILTER = $('find').title;
+function markFilter() {
+  const problems = termsOf(app.state.query).filter(t => t.problem).map(t => `${t.text} is not used: ${t.problem}`);
+  $('find').setAttribute('aria-invalid', String(problems.length > 0));
+  $('find').title = problems.join('\n') || ABOUT_FILTER;
+}
+
 function drawView() {
+  markFilter();
   const view = $('view');
   app.room = view.clientWidth;
   app.grids.clear();
@@ -660,7 +680,7 @@ function drawView() {
   $('dock').hidden = !docked();
   $('docked').setAttribute('aria-pressed', String(layout.isOpen('dock')));
   drawNavigator();
-  const { tab, span, page } = app.state;
+  const { tab, page } = app.state;
   if (tab === 'Recordings') {
     findKept();
     const choose = el('button', { class: 'plain', type: 'button', onclick: chooseFiles }, 'Choose files');
@@ -696,7 +716,7 @@ function drawView() {
     show(message('Loading recording', whole ? `${bytes(read)} / ${bytes(whole)}` : '', el('div', { class: 'progress' }, el('i', { width: `${whole ? read / whole * 100 : 0}%` }))));
     return;
   }
-  const { list, from, to, start } = chosenItems();
+  const { list, fitting, from, to, start, alone } = chosenItems();
   if (tab === 'Code') {
     findScripts(page === 'all' ? null : current()?.id, items.length, true);
     app.state.code ??= busiest();
@@ -705,7 +725,11 @@ function drawView() {
     return;
   }
   if (!list.length) {
-    show(message('No events', opened || pages.length ? (wanted() || span !== '0' && span ? 'Nothing matches the filter or time range.' : 'This page has none yet.') : 'Open a site to record it.'));
+    const isRecorded = opened || pages.length;
+    const why = fitting.length ? `${count(fitting.length)} fit the filter, none in ${timeSaid()}` : wanted() ? 'Events that fit each part of the filter alone' : 'This page has none yet.';
+    const parts = fitting.length ? [] : alone();
+    const rows = el('dl', {}, ...parts.flatMap(([text, n]) => [el('dt', {}, text), el('dd', {}, n)]));
+    show(message('No events', isRecorded ? why : 'Open a site to record it.', parts.length > 0 && rows));
     return;
   }
   const only = page === 'all' ? null : current()?.id;

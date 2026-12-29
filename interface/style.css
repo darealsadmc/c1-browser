@@ -218,6 +218,10 @@ pre.dump { white-space: pre; }
 .chain button { max-width: 100%; color: var(--brand); overflow-wrap: anywhere; }
 .chain button:hover { text-decoration: underline; }
 .empty { grid-column: 1 / -1; padding: 40px 12px; max-width: 48ch; margin: auto; text-align: center; color: var(--soft); }
+.empty dl { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 16px; margin-top: 10px; font: var(--code); text-align: left; }
+.empty dt { overflow-wrap: anywhere; }
+.empty dd { text-align: right; color: var(--ink); }
+#find[aria-invalid="true"] { color: var(--bad); border-color: var(--bad); }
 .empty h2 { color: var(--ink); margin-bottom: 6px; }
 
 #tip { position: fixed; z-index: 5; max-width: 300px; padding: 8px 10px; background: var(--card); border: 1px solid var(--rule); border-radius: 8px; box-shadow: 0 4px 16px rgb(0 0 0 / 0.18); font-size: 12px; line-height: 18px; pointer-events: none; overflow-wrap: anywhere; }
