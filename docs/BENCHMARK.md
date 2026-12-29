@@ -10,6 +10,7 @@ it gets a script, a second one of the same VM with other input, and does what `c
     npm run benchmark -- hard/3 --wrong           examples of what was wrong or not known
     npm run benchmark:check                       the quick cases that work: did a number fall? Half a minute, for each merge
     npm run benchmark:sizes                       what breaks first when a VM gets larger, see below
+    npm run benchmark:versions                    what survives the next version of a VM, see below
 
 It needs the V8 test program (`C1_HOOK`). Two analyses run at once, each with at most 1.2 GB and one minute; `own`, `random` and `others`
 take about half a minute each, `blind` takes longer because nearly everything in it runs into a limit.
@@ -87,6 +88,36 @@ plain/fnv1a, text/crc32, nested/fnv1a and random-2/2 with wrong formulas and wro
 
 A mistake that changes only how the analysis checks itself, and no formula, is not found by it: with `(a >>> b) | 0` in the table of
 calculations all numbers stay the same.
+
+## The next version of a VM
+
+`npm run benchmark:versions` protects the same program twice, with other opcodes, another order of the handlers and other names for all
+variables. Somebody has named the opcodes and the lines of version A. How many of these names come to the right place in version B?
+
+- **by number**: opcode 12 keeps the name it had. That is what happens to notes that nobody carries over.
+- **by formula**: an opcode gets the name of the one with the same formula, without the names of the interpreter's variables. First all
+  constants have to be equal, then they may differ, because junk code gets new ones each time. If two opcodes of one version do the same,
+  neither is carried over.
+- **lines**: the instructions that ran, lined up by the opcodes that were found by formula.
+
+| VM | Opcodes by number | Opcodes by formula | Lines |
+|---|---|---|---|
+| plain/fnv1a | 0 of 11, 6 wrong | 11 of 11 | 18 of 18 |
+| plain/sort | 1 of 14, 7 wrong | 14 of 14 | 33 of 33 |
+| plain/tea | 0 of 11, 6 wrong | 11 of 11 | 52 of 52 |
+| text/crc32 | 0 of 12, 6 wrong | 12 of 12 | 40 of 40 |
+| merged/fnv1a, with junk | 2 of 9, 2 wrong | 7 of 9 | not compared |
+| merged/sort, with junk | 1 of 11, 5 wrong | 9 of 11 | not compared |
+| random/1, random/2 | 1 of 37, 17 wrong | 37 of 37 | 173 of 173 |
+| hard | 0 of 13 | 13 of 13 | 80 of 80 |
+| js-virtualizer, then behind js-confuser: gcd, fnv | 22 of 22 | 21 of 22 | 44 of 47 |
+| blind/checksum | 0 of 23, 1 wrong | 6 of 23, **2 wrong** | not compared |
+
+js-virtualizer keeps its opcodes there, only its interpreter is rewritten, so the numbers are right as well. In the blind VM the dispatcher is
+not the right one, and what is compared are pieces of handlers.
+
+This is a measurement and no feature yet: C1 has no command that carries notes from one version to the next. `carriedByFormula` in
+`bench/benchmark/versions.js` is small enough to become one.
 
 ## Results
 
