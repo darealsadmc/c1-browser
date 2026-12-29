@@ -174,8 +174,8 @@ function nameKey(node, { change, constants }) {
   const key = constants.get(node.key)?.v;
   if (typeof key !== 'string' || !NAME.test(key) || (node.computed && SPECIAL.test(key))) return;
   if (!node.computed && node.key.type !== 'Literal') return;
-  change.set(node.key, () => key);
-  if (node.computed) change.set(node, () => change.inside(node).replace(/\[\s*([^\s\]]+)\s*\]/, '$1'));
+  if (node.computed) change.nameKey(node, key);
+  else change.set(node.key, () => key);
 }
 
 // `decode(187)` becomes the text it gave when the script ran.
@@ -316,14 +316,10 @@ function putCall(round, call, fn) {
       const isCallee = scope.parents.get(node).callee === node && argument.type === 'MemberExpression';
       return isCallee ? `(0, ${inner})` : `(${inner})`;
     }
-    let out = '';
-    let { start: at } = node;
-    for (const x of [node.left, node.right, node.object, node.property, node.callee, ...(node.arguments ?? [])]) {
-      if (!x || x.start < at) continue;
-      out += round.text.slice(at, x.start) + text(x);
-      at = x.end;
-    }
-    return out + round.text.slice(at, node.end);
+    const parts = [node.left, node.right, node.object, node.property, node.callee, ...(node.arguments ?? [])];
+    const made = (x) => ({ made: text(x), start: x.start, end: x.end });
+    // The function stands somewhere else, so its text gets no marks of where it was.
+    return change.joined(node, parts.filter(Boolean), made, (from, to) => round.text.slice(from, to));
   };
   round.replace(call, 'relays', () => `(${text(body)})`);
   return true;
