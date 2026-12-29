@@ -58,6 +58,8 @@ class Choice {
 const same = (a, b) => a.length === b.length && a.every((x, n) => String(x) === String(b[n]));
 const isDirectlyIn = (path, list) => path.length === list.length + 1 && same(path.slice(0, -1), list);
 
+const isIn = (path, list) => path.length > list.length && same(path.slice(0, list.length), list);
+
 /**
  * `inputs` and `lists` are those of src/trial-entry.js. The first one changes nothing. At most `most` of them.
  */
@@ -77,7 +79,9 @@ export function changesFor({ inputs, lists }, most) {
     if (!known.has(key)) out.push(changes);
     known.add(key);
   };
-  const plain = inputs.filter(({ value }) => value !== undefined || inputs.length < ALONE);
+  // The length of a list changes with its entries and not alone: a list that says 1 and holds 4 is no input.
+  const isLength = (path) => path.at(-1) === 'length' && lists.some((list) => isDirectlyIn(path, list.path));
+  const plain = inputs.filter(({ path, value }) => !isLength(path) && (value !== undefined || inputs.length < ALONE));
   const alone = plain.slice(0, ALONE);
   // By turns, so that a limit takes something of each away and not all of the last one.
   const each = alone.map(({ path, value }) => around(value).map((v) => [{ path, value: v }]));
@@ -104,6 +108,7 @@ export function changesFor({ inputs, lists }, most) {
   );
   const sized = lists.flatMap((list) => {
     const inside = plain.filter(({ path }) => isDirectlyIn(path, list.path));
+    const beside = plain.filter(({ path }) => !isIn(path, list.path));
     const example = inside.length ? inside : [{ value: 1 }];
     const filled = (length) => [
       { path: list.path, length },
@@ -111,6 +116,10 @@ export function changesFor({ inputs, lists }, most) {
         path: [...list.path, String(n)],
         value: random.like(random.one(example).value),
       })),
+    ];
+    const all = (length) => [
+      ...filled(length),
+      ...beside.map(({ path, value }) => ({ path, value: random.like(value) })),
     ];
     const { length: long } = list;
     const longer = { path: [...list.path, String(long)], value: random.like(random.one(example).value) };
@@ -123,6 +132,7 @@ export function changesFor({ inputs, lists }, most) {
       filled(long + 1),
       filled(2 * long + 1),
       filled(1),
+      ...[2, 3, long + 2, 1, 4, long + 1, 2, long + 3].map(all),
     ];
   });
   const kinds = [small, alike, mixed, pairs, sized, ...each];
@@ -132,9 +142,7 @@ export function changesFor({ inputs, lists }, most) {
 
 /** What stands at a path after the changes: a list that became shorter has nothing there. */
 export function valueAt(path, value, changes) {
-  const cut = changes.find(
-    (c) => c.length !== undefined && path.length > c.path.length && same(path.slice(0, c.path.length), c.path),
-  );
+  const cut = changes.find((c) => c.length !== undefined && isIn(path, c.path));
   const key = cut && path[cut.path.length];
   if (cut && key === 'length') return cut.length;
   const own = changes.find((c) => c.length === undefined && same(c.path, path));

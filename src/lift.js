@@ -116,7 +116,7 @@ const pickerOf = (object) => {
 // Tells of every moment at which a number read from memory picks code. Three kinds: a function out of a table, a
 // switch with a jump
 // table, and a comparison with a constant, of which only the first for each number counts.
-class Selections {
+export class Selections {
   #claimed = new Set();
   #now;
   constructor(tell) {

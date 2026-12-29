@@ -113,3 +113,81 @@ test('entries of a list and its length are inputs, and those that nobody read to
   assert.equal(said.isEnough, true, JSON.stringify(said));
   assert.equal(said.stayed, said.tried);
 });
+
+test('an argument that only the program reads is an input', { skip }, async () => {
+  const more = 'case 4: r = r + x | 0; break;';
+  const said = await tried(vm({ before: 'let r = 1;', program: [0, 5, 4, 1, 9, 3, 0, 4, 4, 2], more, call: '(5)' }));
+  assert.equal(said.isEnough, true, JSON.stringify(said));
+  assert.equal(said.stayed, said.tried);
+});
+
+test('a list never says another length than it has', { skip }, async () => {
+  const more = 'case 4: r = r + x[k] | 0; break; case 5: k++; if (k < n) p = c[p]; else p++; break;';
+  const before = 'const n = x.length; let r = 1, k = 0;';
+  const said = await tried(vm({ before, program: [0, 5, 4, 5, 0, 1, 9, 3, 2], more, call: '([7, 8, 9])' }));
+  assert.equal(said.differs, null, JSON.stringify(said));
+  assert.equal(said.isEnough, true, JSON.stringify(said));
+});
+
+const copying = (body) => `(function () { ${body} })(5, 6)`;
+for (const [name, args] of [
+  ['by slice', '[].slice.call(arguments)'],
+  ['by slice from the second on', '[].slice.call(arguments, 1)'],
+])
+  test(`arguments that were copied into a list are inputs: ${name}`, { skip }, async () => {
+    const own = vm({ head: 'a', before: 'let r = 1;', program: [0, 5, 4, 0, 1, 9, 3, 0, 4, 2], call: `(${args})`,
+      more: 'case 4: r = r + a[c[p++]] | 0; break;' }); // prettier-ignore
+    const said = await tried(copying(`return ${own};`));
+    assert.equal(said.differs, null, JSON.stringify(said));
+    assert.equal(said.isEnough, true, JSON.stringify(said));
+  });
+
+// What is read as code is the program. Another one is another program, and says nothing about this one.
+const WHERE = { head: 'x, start', before: 'p = start; let r = x;', call: '(5, 2)' };
+test('the address where the program begins is no input', { skip }, async () => {
+  const said = await tried(vm({ ...WHERE, program: [2, 2, ...PROGRAM] }));
+  assert.equal(said.isEnough, true, JSON.stringify(said));
+  assert.match(said.unchanged.find((u) => u.name === 'argument 2').why, /^it is the address where the program begins$/);
+});
+
+test('an address that is used as data too is named as not tried', { skip }, async () => {
+  const more = 'case 4: r = r + start | 0; break;';
+  const said = await tried(vm({ ...WHERE, more, program: [2, 2, 0, 5, 4, 1, 9, 3, 0, 4, 2] }));
+  assert.equal(said.differs, null, JSON.stringify(said));
+  assert.equal(said.isEnough, false);
+  assert.match(said.unchanged.find((u) => u.name === 'argument 2').why, /used as data too$/);
+});
+
+test('a key that the first opcode is made of is no input', { skip }, async () => {
+  const source = `(function (x, key) {
+    const c = ${JSON.stringify(PROGRAM.map((n) => n ^ 23))};
+    let p = 0, r = x;
+    const next = () => c[p++] ^ key;
+    while (true) switch (next()) {
+      case 0: r = r * 3 + next() | 0; break;
+      case 1: r = r ^ next(); break;
+      case 2: return r;
+      case 3: r = r + 7 | 0; break;
+    }
+  })(5, 23)`;
+  const said = await tried(source);
+  assert.equal(said.differs, null, JSON.stringify(said));
+  assert.match(
+    said.unchanged.find((u) => u.name === 'argument 2').why,
+    /^the first opcode is made of it, and it is used as data too$/,
+  );
+});
+
+test('a jump that an input decides is no excuse', { skip }, async () => {
+  // As if the lifter had built in where the calculated jump went. Behind the first opcode it is a fault.
+  const more = 'case 4: p = p + x; break;';
+  const source = vm({ before: 'let r = 1;', more, program: [0, 5, 4, 3, 3, 1, 9, 3, 0, 4, 2], call: '(1)' });
+  const result = (0, eval)(source); // Our own code
+  const said = await tried(source, (made) => ({
+    ...made,
+    code: 'function vm() { return RESULT; }'.replace('RESULT', result),
+    params: [],
+    initial: Object.assign(Object.create(made.initial), { cells: new Map() }),
+  }));
+  assert.equal(said.differs?.isUnused, true, JSON.stringify(said));
+});

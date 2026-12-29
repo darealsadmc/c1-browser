@@ -259,7 +259,18 @@ export async function tryNewInputs(records, lifted, made, runScript) {
   const fault = unlikeRecorded(lifted.runs[0], script, said[0]);
   if (fault) return fault;
   const found = compare(inputs, script, said);
-  const others = withoutProgram(unused, beside, script[0], script.slice(inputs.length));
+  let others = withoutProgram(unused, beside, script[0], script.slice(inputs.length));
+  const rare = unused.filter((_, n) => others.unchanged[n].isInput).slice(0, MOST_ENTRIES);
+  if (rare.length && !others.differing.length) {
+    // Each of them alone, as often as it takes.
+    const more = rare.flatMap((one) => changesFor({ inputs: [one], lists: [] }, 2 * LEAST + 1).slice(1));
+    const again = (await scriptSays([[], ...more, []])) ?? [];
+    if (again.length > more.length)
+      others = withoutProgram(unused, [...beside, ...more], script[0], [
+        ...script.slice(inputs.length, -1),
+        ...again.slice(1),
+      ]);
+  }
   const again = async (changes) => (await scriptSays([[], changes]))?.[1];
   const [first, second] = [await confirmed(found.differing, again), await confirmed(others.differing, again)];
   const differs = first ?? (second && { ...second, isUnused: true });
