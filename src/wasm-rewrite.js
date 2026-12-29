@@ -25,37 +25,43 @@ export function limited(memory, most) {
   return { ...memory, most: Math.max(memory.least, Math.min(wanted, most)) };
 }
 
-// Bytes of the function with the counter: at its beginning and wherever a loop begins again.
-function counted(m, f, fuel) {
+// Bytes of the function with the counter: at its beginning and wherever a loop begins again. `more`: Map place -> bytes
+// that are put there as well.
+function counted(m, f, fuel, more) {
   const at = u32Bytes(fuel);
   const step = [
     ...[...op('global.get'), ...at, ...op('i32.eqz'), ...op('if'), 0x40, ...op('unreachable'), ...op('end')],
     ...[...op('global.get'), ...at, ...op('i32.const'), 1, ...op('i32.sub'), ...op('global.set'), ...at],
   ];
-  const places = [f.at, ...readBody(m, f).flatMap((i) => (i.op === 'loop' ? [i.end] : []))];
+  const steps = new Set([f.at, ...readBody(m, f).flatMap((i) => (i.op === 'loop' ? [i.end] : []))]);
+  const places = [...new Set([...steps, ...more.keys()])].sort((a, b) => a - b);
   const parts = [];
   let from = f.from;
   for (const place of places) {
-    parts.push(m.bytes.subarray(from, place), step);
+    parts.push(m.bytes.subarray(from, place), steps.has(place) ? step : [], more.get(place) ?? []);
     from = place;
   }
   parts.push(m.bytes.subarray(from, f.end));
   const size = parts.reduce((sum, p) => sum + p.length, 0);
   return [u32Bytes(size), ...parts];
 }
-function joined(parts) {
+// `places` gets { now, was, size } for every stretch that was taken over from `bytes`.
+function joined(parts, bytes, places) {
   const out = new Uint8Array(parts.reduce((sum, p) => sum + p.length, 0));
   let at = 0;
   for (const p of parts) {
     out.set(p, at);
+    if (p.buffer === bytes.buffer && p.length)
+      places.push({ now: at, was: p.byteOffset - bytes.byteOffset, size: p.length });
     at += p.length;
   }
   return out;
 }
 
-// Everything is exported as f12, m0, g3 and t0, and the counter as FUEL. The module does not start by itself any
-// more.
-export function openModule(m, { pages = PAGE } = {}) {
+// Everything is exported as f12, m0, g3 and t0, and the counter as FUEL. The module does not start by itself any more.
+// `places`: a list that gets where the bytes of the original are now. `more(f)`: a Map from a place in a function to
+// instructions that are put in front of it.
+export function openModule(m, { pages = PAGE, places = [], more = () => new Map() } = {}) {
   const fuel = m.globals.length;
   const own = (list) => list.filter((x) => !x.import);
   const make = {
@@ -90,12 +96,12 @@ export function openModule(m, { pages = PAGE } = {}) {
     if (s.name === 'start') continue;
     if (s.name === 'code') {
       const functions = own(m.functions);
-      const bodies = functions.flatMap((f) => counted(m, f, fuel));
+      const bodies = functions.flatMap((f) => counted(m, f, fuel, more(f)));
       const count = u32Bytes(functions.length);
       parts.push([s.id, ...u32Bytes(bodies.reduce((sum, b) => sum + b.length, count.length))], count, ...bodies);
     } else if (make[s.name]) parts.push([s.id], sized(make[s.name](s)));
     else parts.push(m.bytes.subarray(s.at, s.end));
   }
   addMissing(Infinity);
-  return joined(parts);
+  return joined(parts, m.bytes, places);
 }
