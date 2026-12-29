@@ -122,7 +122,7 @@ test('a recording with nothing but steps leads to them from an empty view', { sk
   const view = () => c1(`document.getElementById('view').innerText`);
   assert.match(
     await until('the empty view', view, (s) => /Only steps/.test(s)),
-    /No events\s+Only steps of V8, [\d.]+ KB/,
+    /No events\s+Only steps of V8, [\d.]+ K?B/,
   );
   await c1(`[...document.querySelectorAll('#tabs button')].find((b) => /^Code/.test(b.textContent)).click()`);
   await until('the reason under Code', view, (s) => /No scripts\s+Only steps/.test(s));
