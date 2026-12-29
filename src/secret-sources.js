@@ -7,6 +7,7 @@ import { groupOf, parseCookie } from './engine.js';
 import { filesOf, findRecording } from './opened.js';
 import { Buffer, unpack } from './platform.js';
 import { RecordingReader } from './recording.js';
+import { SECRET_HEADER } from './secret-headers.js';
 import { readTapes } from './tape.js';
 import { textOf as textIn } from './unwrap.js';
 
@@ -16,9 +17,6 @@ const KEEPS_VALUES = /^(?:Storage\.|CookieStore\.|Document\.cookie$|Window\.name
 // A page cannot change what the browser answers here.
 const IS_BROWSER = /^(?:Worker)?Navigator\.(?:userAgent|appVersion|platform|vendor|language)$/;
 const LINES = /^(cookie|set-cookie)$/i;
-// Headers that open an account or a session for whoever has them.
-export const SECRET_HEADER =
-  /^(?:cookie|set-cookie|(?:proxy-)?authorization)$|(?:^|[-_])(?:auth|token|secret|session|csrf|xsrf|jwt|bearer|api-?key)(?:[-_]|$)|session-?id$/i;
 
 /** An API whose answers belong to the person, such as "Storage.getItem". Accepts the names of events and of tapes. */
 export const isStore = (api) => groupOf(spoken(api)) === 'Storage' && KEEPS_VALUES.test(spoken(api));
