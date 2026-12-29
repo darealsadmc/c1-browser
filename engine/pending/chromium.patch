@@ -1,3 +1,16 @@
+diff --git a/brave/third_party/blink/renderer/includes.gni b/brave/third_party/blink/renderer/includes.gni
+index 817cf04..02568bf 100644
+--- a/brave/third_party/blink/renderer/includes.gni
++++ b/brave/third_party/blink/renderer/includes.gni
+@@ -40,6 +40,8 @@ brave_blink_renderer_core_sources = [
+   "//brave/third_party/blink/renderer/core/c1/replay.h",
+   "//brave/third_party/blink/renderer/core/c1/stops.cc",
+   "//brave/third_party/blink/renderer/core/c1/stops.h",
++  "//brave/third_party/blink/renderer/core/c1/style_changes.cc",
++  "//brave/third_party/blink/renderer/core/c1/style_changes.h",
+   "//brave/third_party/blink/renderer/core/c1/trace.cc",
+   "//brave/third_party/blink/renderer/core/c1/trace.h",
+   "//brave/third_party/blink/renderer/core/c1/turn_order.cc",
 diff --git a/content/browser/renderer_host/cookie_utils.cc b/content/browser/renderer_host/cookie_utils.cc
 index 54bffb1..4c0f031 100644
 --- a/content/browser/renderer_host/cookie_utils.cc
@@ -52,6 +65,197 @@ index 71d3ace..3387db1 100644
    if (!pending_send_data_frames_.empty()) {
      // This has only been observed happening on Windows 7, but the Mojo API
      // doesn't guarantee that it won't happen on other platforms.
+diff --git a/third_party/blink/renderer/core/css/invalidation/pending_invalidations.cc b/third_party/blink/renderer/core/css/invalidation/pending_invalidations.cc
+index b1d999c..f99c743 100644
+--- a/third_party/blink/renderer/core/css/invalidation/pending_invalidations.cc
++++ b/third_party/blink/renderer/core/css/invalidation/pending_invalidations.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "third_party/blink/renderer/core/css/invalidation/pending_invalidations.h"
+ 
++#include "brave/third_party/blink/renderer/core/c1/style_changes.h"
+ #include "third_party/blink/renderer/core/css/invalidation/invalidation_set.h"
+ #include "third_party/blink/renderer/core/css/invalidation/style_invalidator.h"
+ #include "third_party/blink/renderer/core/css/style_change_reason.h"
+@@ -23,6 +24,7 @@ void PendingInvalidations::ScheduleInvalidationSetsForNode(
+     ContainerNode& node) {
+   DCHECK(node.InActiveDocument());
+   DCHECK(!node.GetDocument().InStyleRecalc());
++  C1StyleChanged(node);
+   bool requires_descendant_invalidation = false;
+ 
+   if (node.GetStyleChangeType() < kSubtreeStyleChange) {
+@@ -140,6 +142,7 @@ void PendingInvalidations::ScheduleSiblingInvalidationsAsDescendants(
+       EnsurePendingInvalidations(scheduling_parent);
+ 
+   scheduling_parent.SetNeedsStyleInvalidation();
++  C1StyleChanged(scheduling_parent);
+ 
+   Element* subtree_root = DynamicTo<Element>(scheduling_parent);
+   if (!subtree_root) {
+diff --git a/third_party/blink/renderer/core/css/remote_font_face_source.cc b/third_party/blink/renderer/core/css/remote_font_face_source.cc
+index 1a37d3e..083079b 100644
+--- a/third_party/blink/renderer/core/css/remote_font_face_source.cc
++++ b/third_party/blink/renderer/core/css/remote_font_face_source.cc
+@@ -5,6 +5,7 @@
+ #include "third_party/blink/renderer/core/css/remote_font_face_source.h"
+ 
+ #include "brave/third_party/blink/renderer/core/c1/recorder.h"
++#include "brave/third_party/blink/renderer/core/c1/style_changes.h"
+ #include "base/debug/crash_logging.h"
+ #include "base/metrics/histogram_functions.h"
+ #include "base/task/single_thread_task_runner.h"
+@@ -417,6 +418,7 @@ void RemoteFontFaceSource::BeginLoadIfNeeded() {
+ 
+   DCHECK(GetResource());
+   C1OnBehalfOf c1_scope(c1_callers_);
++  C1StyleAsks c1_asks(nullptr);
+ 
+   SetDisplay(face_->GetFontFace()->GetFontDisplay());
+ 
+diff --git a/third_party/blink/renderer/core/css/resolver/element_style_resources.cc b/third_party/blink/renderer/core/css/resolver/element_style_resources.cc
+index 3f714f3..ec9cf1c 100644
+--- a/third_party/blink/renderer/core/css/resolver/element_style_resources.cc
++++ b/third_party/blink/renderer/core/css/resolver/element_style_resources.cc
+@@ -23,6 +23,7 @@
+ 
+ #include "third_party/blink/renderer/core/css/resolver/element_style_resources.h"
+ 
++#include "brave/third_party/blink/renderer/core/c1/style_changes.h"
+ #include "third_party/blink/renderer/core/css/css_crossfade_value.h"
+ #include "third_party/blink/renderer/core/css/css_gradient_value.h"
+ #include "third_party/blink/renderer/core/css/css_image_set_option_value.h"
+@@ -563,6 +564,7 @@ void ElementStyleResources::LoadPendingImages(
+ void ElementStyleResources::LoadPendingResources(
+     ComputedStyleBuilder& builder,
+     const CSSLengthResolver& length_resolver) {
++  C1StyleAsks c1_asks(&element_);
+   LoadPendingImages(builder, length_resolver);
+   LoadPendingSVGResources(builder);
+ }
+@@ -573,6 +575,7 @@ void ElementStyleResources::LoadPendingCursorImages(
+   if (!pending_image_properties_.Contains(CSSPropertyID::kCursor)) {
+     return;
+   }
++  C1StyleAsks c1_asks(&element_);
+   StyleImageLoader loader(element_.GetDocument(), builder, conversion_data_,
+                           pre_cached_container_sizes_, device_scale_factor_);
+   LoadCursorImages(loader, builder, length_resolver);
+diff --git a/third_party/blink/renderer/core/css/style_engine.cc b/third_party/blink/renderer/core/css/style_engine.cc
+index 6424570..2ed357d 100644
+--- a/third_party/blink/renderer/core/css/style_engine.cc
++++ b/third_party/blink/renderer/core/css/style_engine.cc
+@@ -33,6 +33,7 @@
+ #include <ranges>
+ 
+ #include "base/auto_reset.h"
++#include "brave/third_party/blink/renderer/core/c1/style_changes.h"
+ #include "base/functional/function_ref.h"
+ #include "base/hash/hash.h"
+ #include "base/rand_util.h"
+@@ -887,6 +888,7 @@ void StyleEngine::UpdateActiveStyle() {
+   CHECK(GetDocument().IsActive());
+   CHECK(IsMainThread());
+   TRACE_EVENT0("blink", "Document::updateActiveStyle");
++  C1StyleUpdate c1_update(GetDocument(), C1StyleUpdate::kPart);
+   UpdateViewport();
+   UpdateActiveStyleSheets();
+   UpdateGlobalRuleSet();
+@@ -1193,6 +1195,7 @@ void StyleEngine::RemoveFontFaceRules(
+ }
+ 
+ void StyleEngine::MarkTreeScopeDirty(TreeScope& scope) {
++  C1StyleChanged(scope.RootNode());
+   if (scope == document_) {
+     MarkDocumentDirty();
+     return;
+diff --git a/third_party/blink/renderer/core/css/style_engine.h b/third_party/blink/renderer/core/css/style_engine.h
+index 491cae5..a505e68 100644
+--- a/third_party/blink/renderer/core/css/style_engine.h
++++ b/third_party/blink/renderer/core/css/style_engine.h
+@@ -385,6 +385,10 @@ class CORE_EXPORT StyleEngine final : public GarbageCollected<StyleEngine>,
+         .GetRuleInvalidationData()
+         .MaxDirectAdjacentSelectors();
+   }
++  // For core/c1/style_changes.cc: whether :has() is used.
++  const RuleInvalidationData& C1RuleData() const {
++    return GetRuleFeatureSet().GetRuleInvalidationData();
++  }
+   bool UsesFirstLineRules() const {
+     return GetRuleFeatureSet().GetRuleInvalidationData().UsesFirstLineRules();
+   }
+diff --git a/third_party/blink/renderer/core/dom/container_node.cc b/third_party/blink/renderer/core/dom/container_node.cc
+index 7240873..97717d2 100644
+--- a/third_party/blink/renderer/core/dom/container_node.cc
++++ b/third_party/blink/renderer/core/dom/container_node.cc
+@@ -26,6 +26,7 @@
+ #include <algorithm>
+ 
+ #include "base/compiler_specific.h"
++#include "brave/third_party/blink/renderer/core/c1/style_changes.h"
+ #include "third_party/blink/renderer/bindings/core/v8/v8_get_html_options.h"
+ #include "third_party/blink/renderer/bindings/core/v8/v8_union_sethtmlunsafeoptions_trustedhtmlparseroptions.h"
+ #include "third_party/blink/renderer/core/accessibility/ax_object_cache.h"
+@@ -1512,6 +1513,9 @@ void ContainerNode::ChildrenChanged(const ChildrenChange& change) {
+   InvalidateNodeListCachesInAncestors(nullptr, nullptr, &change);
+   if (change.IsChildRemoval() ||
+       change.type == ChildrenChangeType::kAllChildrenRemoved) {
++    if (change.affects_elements == ChildrenChangeAffectsElements::kYes) {
++      C1StyleChanged(*this);
++    }
+     GetDocument().GetStyleEngine().ChildrenRemoved(*this);
+     return;
+   }
+@@ -1525,6 +1529,9 @@ void ContainerNode::ChildrenChanged(const ChildrenChange& change) {
+   }
+   if (!InActiveDocument())
+     return;
++  if (change.affects_elements == ChildrenChangeAffectsElements::kYes) {
++    C1StyleChanged(*inserted_node);
++  }
+   if (Element* element = inserted_node->ParentOrShadowHostElement()) {
+     if (GetDocument().StatePreservingAtomicMoveInProgress()) {
+       // This is always safe, since `inserted_node` is either an element or text
+diff --git a/third_party/blink/renderer/core/dom/document.cc b/third_party/blink/renderer/core/dom/document.cc
+index b5c212b..ee1e0ff 100644
+--- a/third_party/blink/renderer/core/dom/document.cc
++++ b/third_party/blink/renderer/core/dom/document.cc
+@@ -36,6 +36,7 @@
+ #include <utility>
+ 
+ #include "base/auto_reset.h"
++#include "brave/third_party/blink/renderer/core/c1/style_changes.h"
+ #include "base/dcheck_is_on.h"
+ #include "base/debug/dump_without_crashing.h"
+ #include "base/i18n/time_formatting.h"
+@@ -2831,6 +2832,7 @@ void Document::UpdateStyleAndLayoutTreeForThisDocument() {
+   unsigned start_element_count = style_engine.StyleForElementCount();
+ 
+   probe::RecalculateStyle recalculate_style_scope(this);
++  C1StyleUpdate c1_update(*this);
+ 
+   document_animations_->UpdateAnimationTimingIfNeeded();
+   EvaluateMediaQueryListIfNeeded();
+diff --git a/third_party/blink/renderer/core/dom/node.cc b/third_party/blink/renderer/core/dom/node.cc
+index ef74da8..70f9c79 100644
+--- a/third_party/blink/renderer/core/dom/node.cc
++++ b/third_party/blink/renderer/core/dom/node.cc
+@@ -29,6 +29,7 @@
+ #include <algorithm>
+ #include <ranges>
+ 
++#include "brave/third_party/blink/renderer/core/c1/style_changes.h"
+ #include "third_party/blink/public/common/dom/dom_node_id.h"
+ #include "third_party/blink/public/mojom/input/focus_type.mojom-blink.h"
+ #include "third_party/blink/renderer/bindings/core/v8/v8_get_root_node_options.h"
+@@ -1711,6 +1712,7 @@ void Node::SetNeedsStyleRecalc(StyleChangeType change_type,
+       inspector_style_recalc_invalidation_tracking_event::Data, this,
+       change_type, reason);
+ 
++  C1StyleChanged(*this);
+   StyleChangeType existing_change_type = GetStyleChangeType();
+   if (change_type > existing_change_type) {
+     SetStyleChange(change_type);
 diff --git a/third_party/blink/renderer/modules/websockets/BUILD.gn b/third_party/blink/renderer/modules/websockets/BUILD.gn
 index 551d4ca..04da4dd 100644
 --- a/third_party/blink/renderer/modules/websockets/BUILD.gn

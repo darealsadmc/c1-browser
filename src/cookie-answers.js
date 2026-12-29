@@ -1,7 +1,7 @@
-// Which answer of a server set a cookie. The browser tells what became of each cookie. Since build 53 it says the number
-// of the request too. A server can send a request on and set a cookie each time, so which of its answers it was is
-// looked for here. Older recordings have the number only when the page itself asked for something: not for the page, a
-// frame or a move to another address. There the address, the name and the time decide among all answers.
+// Which answer of a server set a cookie. The browser tells what became of each cookie. Since build 53 it says the
+// number of the request too. A server can send a request on and set a cookie each time, so which of its answers it was
+// is looked for here. Older recordings have the number only when the page itself asked for something: not for the page,
+// a frame or a move to another address. There the address, the name and the time decide among all answers.
 const KEPT = 1000;
 const LATER = 60000; // An answer can be told late when the computer is busy
 const EARLIER = 1000;

@@ -318,7 +318,7 @@ export class Session {
       const type = TYPES[header(sentHeaders, 'sec-fetch-dest')];
       this.#change(item, { ...(!item.wanted && !['WebSocket', 'WebTransport'].includes(item.method) && { method: f.method }), sentHeaders, type, own: type || item.page || item.stack.length ? undefined : item.own });
       const asker = type && this.#untyped.get(item);
-      if (asker && afterStyle(type, item.stack, this.scripts[item.stack[0]?.script])) this.#change(item, this.#whoAsked(item, asker, item.stack));
+      if (asker && !asker.style && afterStyle(type, item.stack, this.scripts[item.stack[0]?.script])) this.#change(item, this.#whoAsked(item, asker, item.stack));
       this.#untyped.delete(item);
     } else if (item && r.kind === 'NetworkResponse' && f.encoding === undefined) {
       this.#change(item, { status: f.result, waited: Math.max(0, this.#at(ms) - item.at), cached: !!f.flags || undefined, headers: this.#headers(f.headers) });
@@ -400,14 +400,14 @@ export class Session {
     this.#change(item, {
       own: undefined, wanted: undefined, page: this.#pageOf(i.target ?? i.frame, i.mark[0]) ?? this.#workerPages.get(i.worker), pid: i.mark[0], ...(i.worker && { worker: i.worker }), ...(i.world && { world: i.world }),
       asked: i.mark, ...(i.cause && { task: i.cause.join(':') }),
-      ...(stack.length && this.#whoAsked(item, i, stack)),
+      ...((stack.length || i.style?.sure) && this.#whoAsked(item, i, stack)),
     });
     if (stack.length && !item.type) this.#untyped.set(item, i);
     this.#doubt(item, i);
   }
   #untyped = new WeakMap(); // Requests whose asker came before the kind of thing they ask for
   #whoAsked(item, i, stack) {
-    const late = afterStyle(item.type, stack, this.scripts[stack[0].script]);
+    const late = afterStyle(item.type, stack, this.scripts[stack[0]?.script], i.style);
     if (late) return { ...late, why: [...late.why, ...this.#engine.why(i)] };
     return { stack, who: stack[0], why: this.#whyAsked(i, stack) };
   }

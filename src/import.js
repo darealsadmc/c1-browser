@@ -126,8 +126,8 @@ function imported(store, files, { label = 'recorded', url, config = {} } = {}) {
       if (own) return; // The browser asked for itself. Kept as a request, but no page did it.
       const item = { kind: 'send', at: wall(h.at / 1e6), page, request: row, method, url: h.url, type, status: h.status, cached: h.cached || undefined, sent: h.uploads ? r.upload.bytes.length : 0, ...(h.uploads && r.upload.bytes.length && { body: r.upload.bytes.subarray(0, BODY).toString('utf8') }), received: end ? r.body.bytes.length : 0, ...(end && r.error && { error: `net error ${r.error}` }),
         ...(socket && talk(socket)), ...(stack.length && { who: stack[0], stack, exact: true }), why: n ? [{ what: 'the server redirected here', who: { url: r.hops[n - 1].url } }] : stack.length ? engine.why(asker) : [{ gap: 'no script initiator: parser, browser or user' }] };
-      const late = n ? null : afterStyle(type, stack, store.script(stack[0]?.script));
-      if (late) Object.assign(item, late, { stack: undefined, exact: undefined, why: [...late.why, ...item.why] });
+      const late = n ? null : afterStyle(type, stack, store.script(stack[0]?.script), asker?.style);
+      if (late) Object.assign(item, late, { stack: late.stack.length ? late.stack : undefined, exact: late.stack.length ? true : undefined, why: [...late.why, ...item.why] });
       if (!page) item.why.push({ gap: 'the page is not known: nothing ran in this frame' });
       owners.add(item, place);
       events.push(item); if (!n && r.id !== undefined) byRequest.set(`${r.id}`, item);

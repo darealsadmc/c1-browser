@@ -38,6 +38,8 @@ struct RecordedSocket {
 // protocol, extensions, opened, how many messages, those (after, binary, bytes), end, end_after, code, reason.
 class SocketTape {
  public:
+  SocketTape();
+  ~SocketTape();
   // The messages stay where they are, so `table` has to live as long as this. False when it is damaged; then it has no connections.
   bool Load(std::span<const uint8_t> table) {
     sockets_.clear();
@@ -89,6 +91,8 @@ class SocketTape {
  private:
   std::vector<RecordedSocket> sockets_;
 };
+inline SocketTape::SocketTape() = default;
+inline SocketTape::~SocketTape() = default;
 
 // What a server that is not there does next.
 class SocketPlay {

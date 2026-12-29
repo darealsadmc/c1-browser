@@ -92,7 +92,7 @@ test('a new page process does not hold up the trace', { skip, timeout: 40000 }, 
 });
 
 // Found by the verifier: whoever asks for the size of something next is named instead.
-const STYLES = { skip, timeout: 60000, todo: 'Callers of delayed requests' };
+const STYLES = { skip, timeout: 60000, todo: 'comes with build 53' };
 test('a style image names the script that set it, not the one that measured afterwards', STYLES, async (t) => {
   const { items } = await visit(t, {
     '/': ['text/html', '<!doctype html><body><script src="/a.js"></script>'],

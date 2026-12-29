@@ -11,9 +11,9 @@ const LOADS = new Set(
     /\s+/,
   ),
 );
-// Writing these makes Blink work out the style first, so what is asked for then belongs to an earlier change. The address
-// is among them because of moves within the page. For the same reason `replace` is no call that loads: it is a move, or
-// it gives a style sheet a new text, whose pictures are asked for later.
+// Writing these makes Blink work out the style first, so what is asked for then belongs to an earlier change. The
+// address is among them because of moves within the page. For the same reason `replace` is no call that loads: it is a
+// move, or it gives a style sheet a new text, whose pictures are asked for later.
 const MEASURES = /^(scroll(Top|Left)|selection(Start|End|Direction)|innerText|location|href|hash)$/;
 const LONGEST = 200;
 
@@ -37,9 +37,35 @@ function placeIn(script, who) {
 export const AFTER_STYLE = 'after a style change; which line changed the style is not recorded';
 const WHILE = 'asked for while this ran, which can have made the browser work out the style';
 
+// Since build 53 the engine says who changed the style (`Flags` of RequestStart, style_changes.h).
+const SURE = { none: 0, certain: 1, oneOf: 2, noScript: 3 };
+
+/** What RequestStart says about the style that asked: { sure, lines }, or undefined in an older recording. */
+export const styleOf = ({ flags, count }) => (flags === undefined ? undefined : { sure: flags, lines: count ?? 0 });
+
+function fromStyle({ sure, lines }, stack) {
+  const callers = stack.slice(1).map((who) => ({ what: 'called from', who }));
+  if (sure === SURE.none) return null;
+  if (sure === SURE.certain && stack.length) {
+    return {
+      stack,
+      who: stack[0],
+      why: [{ what: 'a script changed the style that shows it', who: stack[0] }, ...callers],
+    };
+  }
+  const nobody = { stack: [], who: undefined };
+  if (sure === SURE.noScript)
+    return { ...nobody, why: [{ gap: 'a style asked for it, and no script changed that style' }] };
+  const how = lines > 1 ? `one of ${lines} lines that changed the style, and not known which` : 'which line changed the style is not known'; // prettier-ignore
+  const last = stack.length ? [{ what: 'changed the style last', who: stack[0] }, ...callers] : [];
+  return { ...nobody, why: [{ gap: `after a style change: ${how}` }, ...last] };
+}
+
 // What to say instead when a request for a picture or a font names a script that perhaps only measured: { stack, who,
 // why }, or null when the script asked itself. `script` is the one of its innermost caller: { source, line, column }.
-export function afterStyle(type, stack, script) {
+// `style` is what styleOf() gave; then `stack` holds who changed the style, and the text of the script is not asked.
+export function afterStyle(type, stack, script, style) {
+  if (style) return fromStyle(style, stack ?? []);
   if (!/^(image|font)$/i.test(type ?? '') || !stack?.length) return null;
   const at = placeIn(script, stack[0]);
   if (at !== undefined && loadsItself(script.source, at)) return null;

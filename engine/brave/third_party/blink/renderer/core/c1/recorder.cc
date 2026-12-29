@@ -46,6 +46,7 @@
 #include "brave/third_party/blink/renderer/core/c1/look.h"
 #include "brave/third_party/blink/renderer/core/c1/replay.h"
 #include "brave/third_party/blink/renderer/core/c1/stops.h"
+#include "brave/third_party/blink/renderer/core/c1/style_changes.h"
 #include "brave/third_party/blink/renderer/core/c1/trace.h"
 #include "brave/third_party/blink/renderer/core/c1/turn_order.h"
 #include "brave/v8/include/v8-c1-locals.h"
@@ -957,6 +958,7 @@ class Stream : public C1Answers::Recorder {
   }
 
   void OnApiCall(const v8::c1::ApiCall& call) {
+    C1StyleCallOver();
     if (inside_) return;
     // Blink runs a constructor whenever it makes an object to hand out; the page did not call that.
     if (call.info->IsConstructCall() && V8PerIsolateData::From(call.isolate)->InWrapperConstructor()) return;
@@ -1194,12 +1196,17 @@ class Stream : public C1Answers::Recorder {
     if (inside_ || !context) return;
     base::AutoReset<bool> guard(&inside_, true);
     const uint32_t realm = Realm(context);
+    const std::optional<C1StyleAuthor> style = C1WhoStyled(Behalf());
+    const bool is_style = style && style->sure != C1StyleAuthor::Sure::kNoStyle;
     std::array<c1::StackFrame, 32> frames;
-    const size_t depth = Stack(context->GetIsolate(), realm, frames);  // Empty when the HTML or the browser asked for it.
+    // Empty when the HTML or the browser asked for it. When a style asks, the code that runs now only measured something.
+    const size_t depth = is_style ? 0 : Stack(context->GetIsolate(), realm, frames);
     auto r = writer_.Begin(Kind::kRequestStart, realm, Now());
-    const bool later = !depth && Behalf();
-    r.Latin1(Id::kName, id.Latin1()).Latin1(Id::kUrl, url.Utf8()).Stack(later ? std::span<const c1::StackFrame>(Behalf()->callers) : std::span(frames).first(depth));
-    PutCause(r, later ? Behalf()->cause : causes_.Now());
+    const C1Asker* asker = is_style ? &style->asker : depth ? nullptr : Behalf();
+    r.Latin1(Id::kName, id.Latin1()).Latin1(Id::kUrl, url.Utf8()).Stack(asker ? std::span<const c1::StackFrame>(asker->callers) : std::span(frames).first(depth));
+    if (style) r.U64(Id::kFlags, static_cast<uint64_t>(style->sure));
+    if (is_style) r.U64(Id::kCount, style->lines);
+    PutCause(r, asker ? asker->cause : causes_.Now());
     r.Commit();
     // Until it ends. An address in the text of the page has no answer that arrives.
     constexpr size_t kMostRequests = 5000, kLongestAddress = 500;
@@ -1774,9 +1781,11 @@ C1Because::~C1Because() {
 C1Run::C1Run(ExecutionContext* context, v8::Local<v8::Function> function) : context_(context), function_(function) { Begin(); }
 C1Run::C1Run(ExecutionContext* context, int script) : context_(context), script_(script) { Begin(); }
 void C1Run::Begin() {
+  C1StyleCallOver();
   if (C1Recording()) began_ = Stream::Current().BeginRun(context_, script_);
 }
 C1Run::~C1Run() {
+  C1StyleCallOver();
   if (Stream* stream = Stream::Existing()) stream->EndRun(context_, function_, script_, began_);
 }
 

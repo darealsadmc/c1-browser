@@ -11,6 +11,7 @@ import { Buffer } from './platform.js';
 import { Places } from './places.js';
 import { PropertyReads, nameAt } from './property-reads.js';
 import { RecordingReader } from './recording.js';
+import { styleOf } from './style-askers.js';
 import { didOf, readCall } from './wasm.js';
 
 // What `document.cookie = text` asks for, read the way browsers do: name before the first "=", attributes after ";".
@@ -176,7 +177,7 @@ export class EngineItems {
     const stack = this.#named(at, f.stack), realm = this.#realms.get(`${at}:${r.realm}`) ?? {};
     const where = { who: stack[0], stack, cause: [at, f.cause], frame: realm.frame, home: realm, url: realm.url, time: r.time / 1e6, mark: [r.process, r.stream, r.sequence], ...(realm.url && !realm.frame && { worker: realm.url }), ...(realm.world !== undefined ? { world: worldName(realm) } : outside && { world: outside }) };
     if (r.kind === 'RequestStart' && f.name === undefined) this.#causes.worker(f.url, at, f.cause, stack, { realm: `${at}:${r.realm}`, place: realm.path, time: r.time, isFrame: !!f.frame && f.frame !== realm.frame });
-    if (r.kind === 'RequestStart') { out.set(`request:${f.name ?? r.sequence}:${at}`, { kind: 'request', request: f.name, address: f.url, target: f.frame, ...where }); return; }
+    if (r.kind === 'RequestStart') { out.set(`request:${f.name ?? r.sequence}:${at}`, { kind: 'request', request: f.name, address: f.url, target: f.frame, style: styleOf(f), ...where }); return; }
     if (r.kind === 'PeerData') {
       const bytes = Buffer.from(f.value);
       out.set(`peer:${where.mark}`, { kind: 'peer', channel: f.channel, label: f.name ?? '', type: PEER_DATA[f.type], sent: !!f.flags, size: f.total, bytes, ...where });
