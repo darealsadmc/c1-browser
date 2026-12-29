@@ -1,43 +1,68 @@
-// Whether a long list of whole numbers looks like the output of a cipher: words of 16, 32 or any other number of bits.
-// Such numbers fill the whole range of their bits evenly and none says anything about the next. Times rise, positions of
-// a mouse stay near the one before, sizes and counts crowd somewhere.
+// Whole numbers of a body that can be the words of a cipher. They can also be ids or colours that a page made by chance,
+// so they are never called packed: what they stand for is not known, and that is all this says.
 //
-// Not seen: fewer than 32 numbers, numbers of less than 14 bits, two kinds of numbers taking turns, and codes that a compression gives, which crowd.
+// Such numbers fill the whole range of their bits evenly, and none is near one just before it. Times are near each
+// other, positions of a mouse are small, sizes and prices crowd at one end of every range.
+//
+// Not seen: fewer than 32 in fields of one name, words of less than 14 bits, and codes that a compression gives.
 const ENOUGH = 32;
-const FEWEST_BITS = 14; // Readings of a page are often smaller and can lie evenly by accident
+const [FEWEST_BITS, MOST_BITS] = [14, 64]; // Readings of a page are often smaller and can lie evenly by accident
+const NEAR = 1 / 64; // Of the number itself
+const BEFORE = 3; // Numbers. Fields that take turns, such as x, y and time, are near the last but one or two
+const MOST_OF = 0.9; // The others are a time or a version before the words
 const PARTS = 4;
-const UNEVEN = 21.1; // Chi-square of four parts: 1 in 10,000 random lists is above
-const TIED = 4; // Standard deviations. How far a list by chance is from no tie to its neighbours
-const NEAR = [1, 2, 3]; // Pairs and triples that take turns, such as x, y and time, show here
-const MOST = 20_000; // Numbers. Later ones would change nothing
+const UNEVEN = 21.1; // Chi-square of four parts: 1 in 10,000 lists by chance is above
+const WHOLE = /^-?\d{1,20}$/;
 
-/** @param {number[]} list */
-export function looksRandom(list) {
-  if (list.length < ENOUGH || !list.every(Number.isInteger)) return false;
-  const some = list.slice(0, MOST);
-  const [least, most] = some.reduce(([a, b], n) => [Math.min(a, n), Math.max(b, n)], [Infinity, -Infinity]);
-  if (new Set(some).size < some.length / 2) return false;
-  const half = 2 ** Math.ceil(Math.log2(Math.max(most + 1, -least)));
-  const [from, size] = least < 0 ? [-half, 2 * half] : [0, half];
-  if (size < 2 ** FEWEST_BITS) return false;
-  const places = some.map((n) => (n - from) / size);
-  return isEven(places) && NEAR.every((far) => Math.abs(tieOf(places, far)) * Math.sqrt(places.length) < TIED);
+/**
+ * The fields that hold such numbers, as { at, numbers, bits }. `values` are { at, text } in the order of the body.
+ * Places in lists do not tell fields apart: `d.0.1` and `d.7.0` are both `d.*.*`.
+ */
+export function chanceNumbers(values) {
+  const fields = new Map();
+  for (const { at, text } of values) {
+    if (!WHOLE.test(text)) continue;
+    const name = at.replace(/(^|\.)\d+(?=\.|$)/g, '$1*');
+    if (!fields.has(name)) fields.set(name, []);
+    fields.get(name).push(Number(text));
+  }
+  const found = [];
+  for (const [at, all] of fields) {
+    const bits =
+      all.length >= ENOUGH &&
+      rangeOf(
+        all.filter((n, place) => !isNear(all, place, n)),
+        all.length,
+      );
+    if (bits) found.push({ at, numbers: all.length, bits });
+  }
+  return found;
+}
+
+function isNear(all, place, n) {
+  for (let back = 1; back <= Math.min(BEFORE, place); back++)
+    if (Math.abs(all[place - back] - n) <= Math.abs(n) * NEAR) return true;
+  return false;
+}
+
+// In how many bits most of the numbers lie evenly. A few others, such as a time before them, do not matter.
+function rangeOf(list, of) {
+  for (let bits = FEWEST_BITS; bits <= MOST_BITS; bits++) {
+    for (const from of [0, -(2 ** (bits - 1))]) {
+      const inside = list.filter((n) => n >= from && n < from + 2 ** bits);
+      if (
+        inside.length >= Math.max(ENOUGH / 2, list.length * MOST_OF, of / 2) &&
+        isEven(inside.map((n) => (n - from) / 2 ** bits))
+      )
+        return bits;
+    }
+  }
+  return undefined;
 }
 
 function isEven(places) {
   const counts = new Array(PARTS).fill(0);
-  for (const x of places) counts[Math.min(PARTS - 1, Math.floor(x * PARTS))]++;
+  for (const x of places) counts[Math.floor(x * PARTS)]++;
   const usual = places.length / PARTS;
   return counts.reduce((sum, n) => sum + (n - usual) ** 2 / usual, 0) < UNEVEN;
-}
-
-// The correlation of each number with the one `far` behind it.
-function tieOf(places, far) {
-  const mean = places.reduce((sum, x) => sum + x, 0) / places.length;
-  let [together, alone] = [0, 0];
-  for (const [n, x] of places.entries()) {
-    alone += (x - mean) ** 2;
-    if (n + far < places.length) together += (x - mean) * (places[n + far] - mean);
-  }
-  return alone ? together / alone : 1;
 }

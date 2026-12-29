@@ -11,12 +11,12 @@ const SAME_VALUE =
   'This compares values, it does not follow them through the code. sure: true means the value is too long to be the same by accident; false means it may be. Neither proves the way it took.';
 const PACKED = {
   sure: 'Every byte of the packed fields came out of these steps, and what each was given is known.',
-  open: 'Not packed: every field was shown to be words, names or numbers that can be read.',
+  open: 'Nothing in it looks packed: the fields are words, names and numbers. What a number stands for is not checked.',
   partly: 'These made a part of it. missing says which parts nobody was seen making.',
   opened:
     'Packed in ways that are known: opened names the layers of each field. No call of the browser was seen making it.',
   closed: 'Not known, looks packed: closed has the numbers.',
-  undecided: 'Too short to tell: undecided has the fields and their length.',
+  undecided: 'It cannot be told whether some fields are packed: undecided has them and why.',
   probably: 'These ran just before in one of the same functions, but what they made is not what was sent.',
   unknown: 'The site used code of its own, not what the browser offers for this.',
 };
@@ -70,14 +70,20 @@ const measuredField = ({ at, is, isBytes, ...numbers }) => ({
   ...numbers,
 });
 
-const undecidedField = ({ at, is, looked_at: looked, digits, as_long_as: like, length, signs, bits, limit }) => ({
+const foundIn = ({ is, digits, as_long_as: like, looked_at: looked, numbers, bits }) =>
+  ({
+    short: 'too short to tell',
+    cut: `only the first ${looked} values were looked at`,
+    numbers: `${numbers} whole numbers that lie evenly in ${bits} bits: ids, or the words of a cipher`,
+    digest: `${digits} hex digits, as long as ${like} digest`,
+    uuid: `${digits} hex digits, as long as ${like}`,
+  })[is];
+const undecidedField = ({ at, is, as_long_as: like, ...measured }) => ({
   field: at || 'body',
-  ...(is === 'cut'
-    ? { found: `only the first ${looked} values were looked at`, looked_at: looked }
-    : is === 'short'
-      ? { found: 'too short to tell', length, signs, bits, limit }
-      : { found: `${digits} hex digits, as long as ${like}${is === 'digest' ? ' digest' : ''}`, digits }),
+  found: foundIn({ is, as_long_as: like, ...measured }),
+  ...(is === 'short' ? shortOf(measured) : measured),
 });
+const shortOf = ({ length, signs, bits, limit }) => ({ length, signs, bits, limit });
 
 function packedBy(
   opened,
