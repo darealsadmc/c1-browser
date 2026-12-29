@@ -101,7 +101,7 @@ for (const [kind, names, list, namesIn] of [
 console.log(`\n${tableOf(found)}`);
 
 if (values.keep) {
-  fs.writeFileSync(KEPT, `${JSON.stringify(found, null, 1)}\n`);
+  fs.writeFileSync(KEPT, `${JSON.stringify(found, null, 2)}\n`);
   const text = fs.readFileSync(DOCS, 'utf8');
   const [before, after] = [text.indexOf(BEGIN) + BEGIN.length, text.indexOf(END)];
   if (before < BEGIN.length || after < before) throw new Error(`${DOCS} has no place for the table`);
