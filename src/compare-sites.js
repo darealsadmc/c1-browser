@@ -34,8 +34,8 @@ function note(reading, item, whole, event) {
   }
   const { values } = add(reading.answers, asked, () => ({ values: new Map(), args: item.args, event }));
   if (item.value === undefined || values.size > FEW) return;
-  // The number 1 is another answer than the text "1".
-  values.set(`${typeof value} ${value}`, { whole: String(value), shown: String(item.value) });
+  // An object, null and an error are all written with empty bytes, and false as 0. What the event shows has the kind.
+  values.set(`${item.value} ${value}`, { whole: String(value), shown: String(item.value) });
 }
 
 function sideOf(opened, page) {
