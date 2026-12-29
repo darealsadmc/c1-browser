@@ -47,6 +47,8 @@ const all = { with: [], without: [] };
 for (let i = 0; i < rounds; i++) {
   all.without.push(await measure(['--c1-no-record']));
   all.with.push(await measure([]));
+  // So that something is left when it is stopped early.
+  console.error(`round ${i + 1}`, JSON.stringify({ without: all.without[i], with: all.with[i] }));
 }
 site.close();
 site.closeAllConnections();
