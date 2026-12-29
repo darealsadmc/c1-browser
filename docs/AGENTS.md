@@ -33,7 +33,8 @@ The engine keeps the rights and writes down what an agent did. The tools (`src/`
   that needs another command adds it there. `Target.attachToTarget` needs `flatten: true`.
 
 What this does not hold back: a hidden site that is reached under another name (its IP address, a translation or proxy service), text of a
-hidden site that a person copied and an agent pastes, and what a site's own code does in its other tabs because of an agent.
+hidden site that a person copied and an agent pastes, and what a site's own code does in its other tabs because of an agent, and in a
+recording a worker from a blob of a frame without an origin (`blob:null/...`) when nothing says which page started it.
 
 ## Secrets of the person
 

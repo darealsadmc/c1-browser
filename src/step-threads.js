@@ -1,6 +1,6 @@
 // Sorts the records of a trace with every step of V8 by thread, and keeps only what the lifting reads.
 import { endsEarly } from './call-trace.js';
-import { covers, siteOf } from './sites.js';
+import { covers, siteInside } from './sites.js';
 
 const NEEDED = new Set(['FunctionCode', 'Steps', 'ContextNames', 'Program', 'ScriptCompiled']);
 
@@ -14,7 +14,7 @@ export class Threads {
     this.hidden = hidden;
   }
   take(r) {
-    if (r.kind === 'RealmBegin' && this.hidden.length && covers(this.hidden, siteOf(r.fields.url))) {
+    if (r.kind === 'RealmBegin' && this.hidden.length && covers(this.hidden, siteInside(r.fields.url))) {
       throw new Error('This recording holds a site that is hidden from agents');
     }
     if (!NEEDED.has(r.kind)) return;
