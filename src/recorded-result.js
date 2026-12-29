@@ -294,6 +294,8 @@ const inOneLine = (text) =>
   `JSON.stringify(${text}).replace(/[^ -~]/g, (c) => '\\\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))`;
 
 const NOT_THERE = 'it needs something that is not in the recording';
+const cutText = ({ length, known }) =>
+  `it reads a text of ${length} characters: the recording holds the first ${known}, and the script does not show the rest`;
 const NO_ROOM = 'it needed more memory than the V8 test program may take';
 const stopped = (why, detail) => ({ verdict: 'stopped', why, detail });
 
@@ -305,10 +307,11 @@ const stopped = (why, detail) => ({ verdict: 'stopped', why, detail });
  */
 export async function tryOnRecorded(made, lifted, run, runScript) {
   if (!runScript) return stopped('the program was not run here');
-  const { lines, call, unknown, names, missing, collections } = peeled(counted(made, lifted), lifted.globals);
+  const { lines, call, unknown, cutTexts, names, missing, collections } = peeled(counted(made, lifted), lifted.globals);
   const expected = recorded(lifted, run, names);
   const asks = lifted.steps.some((s) => s.run === run.index && s.stretches.some((x) => x.calls.length));
   if (!expected && !asks) return { verdict: 'nothing', why: 'nothing that it gives or leaves is used by the script' };
+  if (cutTexts.length) return stopped(cutText(cutTexts[0]), unknown.slice(0, 3).join('; '));
   if (unknown.length) return stopped(NOT_THERE, unknown.slice(0, 3).join('; '));
   const source = `${lines.join('\n')}
 ${HELPERS}

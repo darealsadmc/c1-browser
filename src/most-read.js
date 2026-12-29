@@ -1,10 +1,11 @@
 // What a script read most, by number: when no VM was found, this is where its program would have to be.
 import { lateCode } from './late-code.js';
 import { LOOKED } from './lift.js';
-import { Ref, Shadow, stepsOf } from './shadow.js';
+import { constant, isText, Ref, Shadow, stepsOf } from './shadow.js';
 
 const MOST = 3; // That are named
 const FEW = 100; // Reads that say nothing
+const TAKES = /^(charCodeAt|codePointAt|charAt|at|slice|substring|substr)$/; // A piece of a text, by its number
 const LISTS = /^(Array|text|typed)$/;
 
 /** [{ v, reads, addresses }], the most read one first. `addresses` says how many different ones were read. */
@@ -19,7 +20,14 @@ export function mostRead(records) {
     thing.reads++;
     thing.addresses.add(key);
   };
-  const shadow = new Shadow(records, { load, head: () => shadow.cutRound() });
+  // `text.slice(n, n + 2)`, also as `slice.call(text, n, n + 2)`.
+  const call = (node) => {
+    const [self, first, second] = node.args;
+    const isBorrowed = node.name === 'call' && self?.v instanceof Ref;
+    const [name, text, at] = isBorrowed ? [self.v.about, first, second] : [node.name, self, first];
+    if (TAKES.test(name) && text && isText(text.v)) load(node, text, at ?? constant(0));
+  };
+  const shadow = new Shadow(records, { load, call, head: () => shadow.cutRound() });
   shadow.run(stepsOf(records));
   return [...things.values()]
     .map((thing) => ({ ...thing, addresses: thing.addresses.size }))
