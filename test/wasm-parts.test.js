@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import { compareModules } from '../src/wasm-compare.js';
+import { readBody } from '../src/wasm-body.js';
 import { callsOf, flowOf, unusedIn } from '../src/wasm-graph.js';
 import { knownIn, Memory } from '../src/wasm-known.js';
 import { readModule } from '../src/wasm-module.js';
@@ -232,6 +233,71 @@ test('functions of a real build are found again without their names', () => {
   const { pairs } = compareModules(a, b);
   assert.ok(pairs.length >= 6, `${pairs.length} pairs`);
   for (const p of pairs) assert.equal(names[0].get(p.from), names[1].get(p.to));
+});
+
+test('no changed byte of a real module is called the same', () => {
+  const bytes = bytesOf('hashes-O2.wasm');
+  const a = readModule(bytes);
+  const change = (at, by) => {
+    const copy = Uint8Array.from(bytes);
+    copy[at] ^= by;
+    return copy;
+  };
+  let count = 0;
+  const wrong = [];
+  for (const f of a.functions.filter((x) => !x.import)) {
+    const starts = new Map(readBody(a, f).map((i) => [i.at, i]));
+    for (let at = f.at; at < f.end; at += 5) {
+      const copy = change(at, 1 + (at % 3));
+      if (!WebAssembly.validate(copy)) continue;
+      const pair = compareModules(a, readModule(copy)).pairs.find((p) => p.from === f.index);
+      count++;
+      // The alignment behind a load says how fast it can be, and changes nothing.
+      const isAlignment = /load|store/.test(starts.get(at - 1)?.op);
+      if (pair?.state === 'same' && pair.to === f.index && !isAlignment) wrong.push(`${f.index} at ${at}`);
+    }
+  }
+  assert.ok(count > 100, `${count}`);
+  assert.deepEqual(wrong, []);
+
+  // In the data: always counted, and told of the functions that name the place.
+  const [part] = new Memory(a).parts;
+  for (const n of [0, 5, part.bytes.length - 1]) {
+    const { memory, pairs } = compareModules(a, readModule(change(part.at + n, 1)));
+    assert.deepEqual([memory.bytes, memory.ranges], [1, [[part.from + n, part.from + n + 1]]]);
+    const names = pairs.filter((p) => p.data.length).map((p) => a.names.functions.get(p.from));
+    assert.ok(names.length > 0 && pairs.filter((p) => p.data.length).every((p) => p.state === 'changed'));
+  }
+});
+
+test('what a function reads and calls is told, and what nobody can know', () => {
+  const add = 'i32.add; local.get 0; i32.const 3; i32.mul; i32.const 9; i32.sub';
+  const reads = (place) => `local.get 0; i32.const ${place}; ${add}; i32.load`;
+  const use = (more) => ({ params: 'i32', results: 'i32', code: `local.get 0; ${more}; ${add}` });
+  const make = (place, bytes, stack, table) =>
+    module({
+      memory: 1,
+      globals: [['i32', `${stack}`]],
+      data: [[place, bytes]],
+      table,
+      functions: [
+        { params: 'i32', results: 'i32', name: 'reads', code: reads(place) },
+        { ...use('global.get 0'), name: 'stack' },
+        { ...use('i32.const 77; i32.xor; i32.const 5'), name: 'other' },
+      ],
+    });
+  const a = make(2048, [1, 2, 3], 60000, [0, 2]);
+  const states = (b) => compareModules(a, b).pairs.map((p) => p.state);
+  assert.deepEqual(states(make(2048, [1, 2, 3], 60000, [0, 2])), ['same', 'same', 'same']);
+  assert.deepEqual(states(make(4096, [1, 2, 3], 60000, [0, 2])), ['moved', 'same', 'same']);
+  assert.deepEqual(states(make(2048, [1, 7, 3], 60000, [0, 2])), ['changed', 'same', 'same']);
+  // Where data moved, nobody knows where a table ends, so other bytes are told and prove nothing.
+  const both = compareModules(a, make(4096, [1, 7, 3], 60000, [0, 2])).pairs[0];
+  assert.deepEqual([both.state, both.data], ['unclear', [{ was: 2048, now: 4096, bytes: 1 }]]);
+  // One function alone uses this global, and it begins somewhere else now.
+  assert.deepEqual(states(make(2048, [1, 2, 3], 61000, [0, 2])), ['same', 'unclear', 'same']);
+  const { tables } = compareModules(a, make(2048, [1, 2, 3], 60000, [1, 2]));
+  assert.deepEqual(tables, { places: 2, others: 1, isKnown: true });
 });
 
 const TEXT = Buffer.from('123456789');

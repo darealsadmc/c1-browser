@@ -33,6 +33,7 @@ const OURS = {
   fetch: /^\d+\.\d+$/, is_it_a_vm: words('vm possible list parser'), reasons: /^[\w ,%.]+$/, looks_like: words('protection readings game calculation unclear'), because: /^[\w ,;%.]+$/,
   opcode: /^\d+'\d+$/, first_at: /^\d+:\d+$/, second_at: /^\d+:\d+$/, done: /^\d+ [a-z ]+$/, notes: /^/,
   compared: /^(a block of (twice )?\d+ steps|a round|a whole one|\d+ rounds|(more than )?\d+ letters in a row)$/, not_compared: /^(its calculation|\d+ of its entries|how a text|where its|the number it)[\w ,:]*$/,
+  other_data: /^(0x[\da-f]+ (->|to) 0x[\da-f]+(: \d+ bytes)?|and \d+ more)$/,
   asked: /^\d+:\d+$/, stands_at: /^\d+:\d+$/, comes_from: /^(\d+:\d+~?|-)$/, can_be: /^/, counts: /^/, gives: /^an error, \w+$/,
   verdict: /^(proven|refuted|tested|untested|passed \d+ cases?|refuted in \d+ steps|not explained|unseen|open|unexplained)(: it only|, \d+ steps)?[a-z ]*$/, columns: /^[a-z ]+$/, algorithm: /^[\w -]+(, [\w ]+)?$/, confidence: words('strong likely possible unsure chosen'), role: words('position program stack registers variables memory output pointer counter key handlers unknown object'),
   signs: /^(([<>^*+&%-]+ )?(0x[0-9a-f]+|\d+)|[-^]|charCodeAt|\d+ of \d+ entries read, all of them right)$/,
