@@ -74,6 +74,8 @@ export const FROM_FILES = {
   notebook: () => [{}, { target: 'shop' }],
   confirm: (x) => [{ id: x.note }],
   name: (x) => [{ recording: x.file, script: 1, functions: [`1:1=shop: keeps ${x.guesses[0]}`], by: 'ann' }],
+  mark: (x) => [{ recording: x.file, event: 1, text: 'look here', color: 'red', by: 'a test' }],
+  marks: (x) => [{}, { recording: x.file }],
   names: (x) => [{}, { recording: x.file }],
   check_name: (x) => [{ ids: ['1'], agrees: true, why: `It keeps ${x.guesses[1]}`, by: 'bob' }],
   check_code: (x) => {

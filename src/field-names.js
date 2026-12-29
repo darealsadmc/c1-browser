@@ -72,6 +72,7 @@ chosen_by
 clock
 closed
 code
+color
 column
 columns
 comments
@@ -214,6 +215,7 @@ looks_like
 machine
 made_by
 made_of
+marks
 matters
 maybe_made_of
 means

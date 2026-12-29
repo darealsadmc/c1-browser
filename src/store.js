@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS names(id INTEGER PRIMARY KEY, kind TEXT, script TEXT,
 CREATE TABLE IF NOT EXISTS name_checks(id INTEGER PRIMARY KEY, of INTEGER REFERENCES names(id), by TEXT, person INTEGER, agrees INTEGER, why TEXT, created TEXT);
 CREATE TABLE IF NOT EXISTS checked_code(id INTEGER PRIMARY KEY, name TEXT, by TEXT, created TEXT, code TEXT, target TEXT, rules TEXT, checks TEXT);
 CREATE TABLE IF NOT EXISTS vm_shapes(id INTEGER PRIMARY KEY, script TEXT, start INTEGER, shapes TEXT, created TEXT);
+CREATE TABLE IF NOT EXISTS marks(id INTEGER PRIMARY KEY, uid TEXT UNIQUE, thing TEXT, color TEXT, text TEXT, about TEXT, by TEXT, person INTEGER, created TEXT);
 CREATE INDEX IF NOT EXISTS req_inst ON requests(instance); CREATE INDEX IF NOT EXISTS scr_inst ON scripts(instance);`;
 
 const LOCKED = 5; // SQLITE_BUSY

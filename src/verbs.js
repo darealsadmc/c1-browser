@@ -9,6 +9,7 @@ import { channel, readRights, redacts, seesContents } from './channel.js';
 import { codeVerbs } from './code-verbs.js';
 import { controlVerbs } from './control-verbs.js';
 import { NameBook } from './name-book.js';
+import { markVerbs } from './mark-verbs.js';
 import { nameVerbs } from './name-verbs.js';
 import { noteVerbs } from './note-verbs.js';
 import { traceVerbs } from './trace-verbs.js';
@@ -48,7 +49,7 @@ const flag = description => ({ type: 'boolean', description });
 // `typed` is for models: everything a page wrote comes in marked objects, apart from our own words (untrusted.js).
 const KNOWN = new Set(['overview', 'events', 'why', 'value', 'show', 'request', 'follow', 'find', 'ask', 'code', 'payload', 'extract']); // Answers about one session say how they are known
 // Their answers hold something of several recordings, whatever recording they are asked about.
-const SPANS = new Set(['names', 'seen_before', 'check_code', 'codes', 'import', 'compare']);
+const SPANS = new Set(['names', 'marks', 'seen_before', 'check_code', 'codes', 'import', 'compare']);
 const CODE = new Set(['source', 'scripts', 'picture', 'code', 'vm', 'deobfuscate', 'listing', 'variants', 'wasm']); // Code is full of words such as "password" that hold no secret.
 const TAKES_STORED = /cookie|storage|indexeddb|caches/i;
 const HIDES = 'What is marked <hidden is a cookie, stored value, token, password or card number. The person can show them in C1 under Agents';
@@ -253,6 +254,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
     ...vmVerbs(store, { str, int, traces, book }),
     ...payloadVerbs({ str, int, open, traces, book }),
     ...nameVerbs({ str, int, open, traces, book, byModel: typed, checkRefs: notes.checkRefs }),
+    ...markVerbs({ str, int, open, book, byModel: typed }),
     ...targetVerbs(store, { str, int, open, hidden, book }),
     ...searchVerbs(store, { str, int, flag, open, hidden, secret }),
     ...codeVerbs(store, { str, int, open, hidden, byModel: typed }),
@@ -287,9 +289,13 @@ export function harness(store, { mask, typed = false, structure = false, anySite
   const recordingOf = ({ recording, id, event }) => recording ?? (event === undefined ? id : store.all('SELECT instance FROM events WHERE id=?', event)[0]?.instance);
   const withNames = (input, answer) => {
     const from = recordingOf(input);
-    if (from === undefined || !book.known.all().some(n => n.kind === 'function')) return answer;
+    if (from === undefined) return answer;
+    const isNamed = book.known.all().some(n => n.kind === 'function');
+    if (!isNamed && !book.marks.known().length) return answer;
     try {
-      return book.annotated(open(String(from)), answer);
+      const opened = open(String(from));
+      const told = book.marks.annotated(opened, answer, (script) => book.digest(script));
+      return isNamed ? book.annotated(opened, told) : told;
     } catch {
       return answer; // A capture has no recording, and other numbers are no session
     }

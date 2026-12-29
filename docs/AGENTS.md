@@ -228,6 +228,14 @@ handler in each version does this, and if it uses the same parts of the VM as th
 `not_carried` with the reason. A function is known again when the same text of at least 40 letters stands exactly once in the other script.
 Functions whose variables have new names are not recognised yet.
 
+## Marks on rows
+
+`mark` puts a colour and a text of up to 1,000 letters on a request, a call or a script, and the person can do the same in C1. The marks stand
+as `marks` beside that event or script in every answer about the recording, the person's first. `marks` lists them. A new mark replaces the
+earlier one of an agent on that thing, but never the person's; one without colour and text takes it away. They travel in the same files as
+names. A mark stays when the recording is saved: an event is known by its record and its time, a script by its text. A request has no record.
+There kind, address and time decide, so a mark can move to an equal request in the same two milliseconds.
+
 ## Records
 
 | Kind | Fields | Written |
