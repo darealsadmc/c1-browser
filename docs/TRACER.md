@@ -79,6 +79,11 @@ HTML, no maker is named.
 `Before` in a block is the number of the record that came right before it on that thread, so the calls inside a script and the calls of
 browser APIs have one order. Each function also says to which page or worker it belongs, so one trace covers frames and workers.
 
+**Counting without reading.** `node tools/count-steps.js RECORDING` gives the steps by script and function of a trace of any length, in
+seconds and with little memory. A step can only be read when the bytecodes of its function are known, so one lost `FunctionCode` makes
+everything after it unreadable for the lifting. This counter begins again at the next place where a known function starts and the next 300
+entries fit exactly, and says how many bytes it passed over (`src/step-count.js`). It knows no values behind a hole.
+
 **Limits of the trace in the browser**
 
 - Windows on x64 only: the stub is assembly.
@@ -201,7 +206,7 @@ its opcodes. Decompiled, they are the original functions again and right for inp
 
     function vm(r195, r210 = "hello") {        // r195 is Math, which the VM was given
       let r20, r117;
-      r20 = -2128831035;
+      r20 = 0x811c9dc5 | 0;
       r117 = 0;
       while (r117 < r210.length) {
         r20 = r195.imul(r20 ^ r210.charCodeAt(r117), 0x1000193);
@@ -323,13 +328,14 @@ name of that value.
 `src/algorithms.js` names hashes, ciphers and generators by their constants, by what is done with them, and by tables that were read. The
 name stands behind the line where the first constant is used. `strong`: every constant that tells it from its relatives is there. `likely`:
 most of it is; `missing` names what was not seen, and `changed` a constant that is close to the right one (a few bits or one byte), with
-both values. `possible`: a sign that other code has too. Other shifts or another number of rounds are not noticed for the hashes below; only
-the results of a program prove that it is the original.
+both values. `possible`: a sign that other code has too. For the hashes below, every distance by which they turn words belongs to the signs
+as well, in the code or in a list: SHA-1 with a turn by 6 in the place of 5 is `likely`, and both numbers are named. Not noticed are another
+number of rounds and turns that changed places in the code; only the results of a program prove that it is the original.
 
 Many hashes begin with the same numbers. MD5, SHA-1, RIPEMD-160, MD4 and RIPEMD-128 share four, SHA-1 and RIPEMD-160 also the fifth and three
 constants of their rounds; SHA-512 holds the start of SHA-256, and BLAKE2 has them too. Such a hash is only named alone if no relative
-fits what was found, otherwise all that fit are named. What has no constant for itself needs its shifts: `<< 1` for SHA-1 (SHA-0 lacks it),
-those of MD4 and of BLAKE2. BLAKE2s and BLAKE3 are not told apart.
+fits what was found, otherwise all that fit are named. What has no constant for itself is known by its turns: the one by 1 for SHA-1 (SHA-0
+lacks it), those of MD4 and of BLAKE2. BLAKE2s and BLAKE3 are not told apart.
 
 ### What the VM is for
 
@@ -361,8 +367,8 @@ at its moving end is a stack. Beside a stack, a list that is mostly moved and se
 `strong` needs 95% of at least 8 uses, `likely` 60%. `--as '#17=stack,s0.4=position'` overrules it: position and program are chosen before
 the trace is cut into steps, the others change what the rest is taken for. Choices are not kept with the recording yet.
 
-For a view: `new VmView(lifted, explained, { choices })` in `src/vm-view.js` has `meta`, `step(n)`, `changes(n, against)`, `near(from, to)`
-and `value(slot, n)`.
+The VM view of the C1 page (docs/INTERFACE.md) asks `src/vm-desk.js`. Below it, `new VmView(lifted, explained, { choices })` in
+`src/vm-view.js` has `meta`, `step(n)`, `changes(n, against)`, `near(from, to)` and `value(slot, n)`.
 
 ### Following a value
 
@@ -408,8 +414,8 @@ A loop gets the condition of the script, such as `i < text.length`, when that co
 has the recorded number of rounds.
 
 The value may be a text or bytes: a buffer, a typed array, a `DataView` or a part of one, also inside the options of `fetch` or a `Blob`. All
-views of one buffer are one memory, so a number written as 32 bits and read as a byte is followed. For a WebSocket, `message` names one of the
-messages that were sent.
+views of one buffer are one memory, so a number written as 32 bits and read as a byte is followed. Messages of a WebSocket
+cannot be traced yet, because an offline replay opens none and the code that sends never runs; the answer says so.
 
 `--show file` (with `--out F` the default) gives a file that runs by itself in Node or in a console: the code, the recorded inputs and the
 recorded result. It ends with an error if the two differ.
@@ -428,6 +434,34 @@ bit, so its code is right for this recording and for nothing else. A value that 
 
 `test/extract.test.js` has the proof: SHA-1, MD5, TEA, XTEA, MurmurHash3, FNV and others, plain and inside a VM, give what the original gives
 for inputs that were never recorded, for texts also of other lengths. So do two VMs that others wrote.
+
+### Whether two formulas are the same
+
+`c1 prove <A> <B>`, verb `prove` (`src/equal.js`). The answer names what it rests on, and never says more:
+
+| Verdict | Means |
+| --- | --- |
+| `refuted` | there is an input for which they differ. The simplest one found is in the answer |
+| `proven` | for every input of the named kinds: all of them were tried, or the solver Z3 found that no other can exist |
+| `tested` | no difference in so many cases, and `why` there is no proof |
+| `open` | no difference in so many cases, and the solver had no answer in its time |
+
+Unknown values are 32-bit numbers with a sign unless `--kinds` says something else. Parts that need the page, such as `r[3]`, are unknown
+values too. First come the numbers at which computers change their behaviour, the constants of the formulas and their neighbours, and random
+ones, 5000 cases, the same on every computer.
+
+With `--solver` Z3 is asked. JavaScript calculates with fractions, so `src/formula-smt.js` works out the lowest and highest value of every part
+and gives it as many bits as that needs. Where a result could pass 2 ** 53, be a fraction or be an error, it gives no question to the solver and
+says why. `Math.imul(x, y)` and `(x * y) | 0` are therefore not the same, and the answer shows an input. The test asks the solver about random
+formulas with fixed inputs: it has to know the result of JavaScript as the only one, and wrong results have to be refused.
+
+Z3 is the npm package `z3-solver` 5.5.0 (MIT, 41 MB) and not part of C1. It is loaded only when asked, from `node_modules` or from the folder in
+`C1_Z3`, and only if its files have the known digests. It runs in a process of its own that may read that folder and nothing else, without
+network, and is ended when the time is up.
+
+`c1 simplify <formula>`, verb `simplify` (`src/simplify-bits.js`), looks for a shorter form: `(x ^ y) + 2 * (x & y)` is `x + y`. Guesses come from
+building every small formula, and from reading the constants of a sum of bitwise parts off its values for 0 and -1. Only what is proven is put into
+the answer. What is shorter and only tested stands apart in `only_tested`.
 
 ## The `vm` command
 
@@ -472,6 +506,34 @@ inside functions get another name before anything is worked out; where that is n
 can see them) `void 0`, `0 / 0` and `1 / 0` stay as they are. A `var` outside of functions with the name of something the page has, such as
 `name` or `navigator`, is not looked through, because a browser keeps its own value. `test/deobfuscate-names.test.js` runs sixteen ways to
 shadow a name before and after. Still assumed: that nobody changed the methods of texts and lists, such as `String.prototype.split`.
+
+## Two versions of a script
+
+`c1 compare_code <old> <new> [--show changes|all|code] [--out FILE]`, and the verb `compare_code` for agents. Each side is
+`RECORDING:SCRIPT` or a `.js` file. `src/code-compare.js` reads a function as its syntax tree, in which its own variables are numbers and
+those from outside only places; names of properties and globals, constants and operators stay. So another run of a minifier changes nothing.
+`src/pairing.js`, which also compares WebAssembly modules, pairs what is equal, then what the pairs call or hold, then what is much alike.
+
+| State | Meaning |
+|---|---|
+| `same` | does the same; at most its variables have other names |
+| `constants` | the same code with other constants, which are listed as old -> new |
+| `changed` | most of it is the same; `alike` says how much, 1 being all |
+| `removed`, `added` | nothing on the other side is like it |
+
+With `--show code` the new version is given with the names of the old one. Each place where a variable stands in both is a vote, and a name
+goes over when six of ten agree. Only names change, never one that another module or `eval` can see, and a name that is taken gets a number.
+
+Names given with `name` go over by a stricter rule (`src/same-function.js`): all operations, constants and names of properties have to be
+equal, each variable has to stand for one variable everywhere, and the function has to be in the script exactly once.
+
+Measured with public libraries whose newer version lost all its names first: of the functions that were paired between acorn 8.0.5 and
+8.18.0, 290 of 293 had the same name in both, and between less 3.13.1 and 4.8.1 it was 685 of 740. The other ones are mostly functions that
+the authors renamed. Of the variables whose name is in both versions of acorn, 902 of 1076 got it back. Two versions of a script of
+1 MB take about three seconds.
+
+A script that an obfuscator writes anew for each visitor has to go through `deobfuscate` first. Private names such as `#a` count as names of
+properties, so a minifier that shortens them makes a function look changed.
 
 ## What works today
 

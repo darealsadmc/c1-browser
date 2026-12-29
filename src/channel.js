@@ -44,6 +44,7 @@ export function rightsOf(read) {
   const visited = new Set();
   return {
     opened: (host) => host && visited.add(host),
+    wasOpened: (host) => visited.has(host),
     may(host, what) {
       const { level, sites, hidden } = read();
       if (covers(hidden ?? [], host)) throw new Error(`Not allowed: the person has hidden ${host} from agents`);
@@ -72,6 +73,7 @@ async function reach(connect, rights) {
 export function channel({ rights, connect = (r) => Cdp.overPipe(r.pipe) } = {}) {
   let line = null; // A promise of the connection
   let control = null;
+  let held = null; // The rights of this connection
   const linked = () => {
     line ??= reach(connect, rights).then((cdp) => {
       cdp.closed.then(() => { line = control = null; });
@@ -86,8 +88,13 @@ export function channel({ rights, connect = (r) => Cdp.overPipe(r.pipe) } = {}) 
     const { level } = rights();
     if (level !== 'ask' && level !== 'act') rightsOf(rights).may('', 'control');
     const cdp = await linked();
-    control ??= new Control(cdp, rightsOf(rights));
+    control ??= new Control(cdp, (held = rightsOf(rights)));
     return control;
+  };
+  /** Whether the person opened this site. The tabs that are open have to be looked at for that. */
+  open.wasOpened = async (host) => {
+    await (await open()).tabs();
+    return held.wasOpened(host);
   };
   // Tells the browser what the agent is looking at, so that the person can follow along. Never in the way of the work itself.
   open.step = (tool, note) => {

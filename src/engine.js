@@ -84,6 +84,7 @@ export class EngineItems {
   cookies = new Set(); // Every cookie name a script has written so far.
   // Processes whose numbers of calls are only least numbers, and why; see last-counts.js.
   get least() { return this.#last.least; }
+  get untold() { return this.#last.untold; }
   get problems() { return [...this.#reader.problems, ...this.#bad]; }
 
   // The same line doing the same thing again in one piece becomes a count.

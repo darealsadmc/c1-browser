@@ -116,7 +116,7 @@ test('random programs do the same as in the engine', () => {
     const { functions, wrong, ways: seen } = checkReadable(m, { inputs: 6, fuel: 3000 });
     assert.deepEqual(wrong, [], `seed ${seed}`);
     assert.equal(functions.notReadable, 0);
-    ways += seen.reached;
+    ways += seen.reached.size;
   }
   assert.ok(ways > 300, `only ${ways} ways through the code were reached`);
 });

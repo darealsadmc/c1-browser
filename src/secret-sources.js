@@ -1,6 +1,7 @@
 // Collects the secrets of everything an answer can be made of: every saved session, every recording that is named, and
 // the browser that is open now. It reads the files itself, so no tool has to remember to say what it opened.
 import fs from 'node:fs';
+import path from 'node:path';
 import { AnswerReader, ANSWER, textOf } from './answers.js';
 import { groupOf, parseCookie } from './engine.js';
 import { filesOf, findRecording } from './opened.js';
@@ -23,6 +24,21 @@ export const SECRET_HEADER =
 export const isStore = (api) => groupOf(spoken(api)) === 'Storage' && KEEPS_VALUES.test(spoken(api));
 const spoken = (api) => api.replace(/\.(?:get|set) /, '.');
 
+const LIVE = 'live';
+const tagOf = (files) => (files.length ? path.resolve(files[0]) : undefined);
+/**
+ * The recordings that `names` stand for, as the values collected from them are marked. A file that is no recording
+ * stands for none. The open browser always counts: it is the person's own.
+ */
+export function tagsOf(store, names, live = []) {
+  const all = names.map((name) => {
+    const session = /^(\d+)(?::\d+)?$/.exec(name)?.[1];
+    if (session) return tagOf(filesOf(store, session)) ?? `session ${session}`;
+    return tagOf(namedBy(store, name));
+  });
+  return [LIVE, tagOf(live), ...all].filter((tag) => tag !== undefined);
+}
+
 export class SecretSources {
   #values;
   #named; // Finds passwords by the name of their field, see secrets.js
@@ -35,14 +51,28 @@ export class SecretSources {
 
   /** Everything `store` holds, what the arguments of a call name, and `live`: the files the open browser writes. */
   read(store, input, live = []) {
-    for (const { id, ended } of store.all('SELECT id, ended FROM instances')) this.#session(store, id, !!ended);
-    this.#recording(live);
-    for (const text of Object.values(input ?? {})) if (typeof text === 'string') this.#recording(namedBy(store, text));
+    try {
+      for (const { id, ended } of store.all('SELECT id, ended FROM instances')) this.#session(store, id, !!ended);
+      this.#from(LIVE, live);
+      for (const text of Object.values(input ?? {})) {
+        if (typeof text !== 'string') continue;
+        const files = namedBy(store, text);
+        this.#from(tagOf(files), files);
+      }
+    } finally {
+      this.#values.from = undefined;
+    }
+  }
+  #from(tag, files) {
+    this.#values.from = tag;
+    this.#recording(files);
   }
 
   #session(store, id, isOver) {
     if (this.#saved.get(id)) return;
     this.#saved.set(id, isOver);
+    const files = filesOf(store, id);
+    this.#values.from = tagOf(files) ?? `session ${id}`;
     const [{ cookies, config }] = store.all('SELECT cookies, config FROM instances WHERE id=?', id);
     this.#tape(store, config);
     for (const { value } of JSON.parse(cookies ?? '[]')) this.#values.add(value);
@@ -55,7 +85,7 @@ export class SecretSources {
         if (hash) this.#body(store.get(hash));
       } catch {} // The body is gone, so no answer can hold it either.
     }
-    this.#recording(filesOf(store, id));
+    this.#recording(files);
   }
 
   // A capture keeps no recording, only the answers its page was given.

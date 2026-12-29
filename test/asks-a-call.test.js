@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { chooseVm } from '../src/candidates.js';
 import { decompile } from '../src/decompile.js';
 import { tryOnRecorded } from '../src/recorded-result.js';
+import { Ref } from '../src/shadow.js';
 import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
 import { skip } from './hook.js';
@@ -56,6 +57,22 @@ test('a program that throws where the script did not is no reading', { skip }, a
   const other = await tried('return 6;');
   assert.equal(other.verdict, 'other');
   assert.match(other.why, /another result/);
+  // One that got its result from somewhere unseen has shown nothing. One that began with it has handed it on.
+  const handed = { ...made('return v;'), code: 'function vm(v) { return v; }', params: [{ name: 'v', value: 5 }] };
+  const unseen = { ...lifted, unseen: new Set([5]) };
+  assert.equal((await tryOnRecorded(handed, unseen, run, resultOf)).verdict, 'stopped');
+  assert.equal((await tryOnRecorded(handed, lifted, run, resultOf)).verdict, 'same');
+  const worked = { ...handed, code: 'function vm(v) { return v * 2 - 5; }' };
+  assert.equal((await tryOnRecorded(worked, unseen, run, resultOf)).verdict, 'same');
+  // A read behind the end of a list does not make it longer.
+  const list = new Ref(7, 'Array', '0');
+  const empty = {
+    ...handed,
+    code: 'function vm(v) { return v[0] === undefined && v.length === 0 ? 5 : 6; }',
+    params: [{ name: 'v', value: list }],
+    initial: { cells: new Map([['7.0', undefined]]), variables: new Map() },
+  };
+  assert.equal((await tryOnRecorded(empty, lifted, run, resultOf)).verdict, 'same');
   // What a browser would have is missing in the test program only.
   assert.equal((await tried('return navigator.language.length;')).verdict, 'stopped');
   // A date somewhere in it is no excuse for a name that nothing defines.

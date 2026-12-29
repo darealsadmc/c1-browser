@@ -74,8 +74,22 @@ export const FROM_FILES = {
   notebook: () => [{}, { target: 'shop' }],
   confirm: (x) => [{ id: x.note }],
   name: (x) => [{ recording: x.file, script: 1, functions: [`1:1=shop: keeps ${x.guesses[0]}`], by: 'ann' }],
+  mark: (x) => [{ recording: x.file, event: 1, text: 'look here', color: 'red', by: 'a test' }],
+  marks: (x) => [{}, { recording: x.file }],
   names: (x) => [{}, { recording: x.file }],
   check_name: (x) => [{ ids: ['1'], agrees: true, why: `It keeps ${x.guesses[1]}`, by: 'bob' }],
+  check_code: (x) => {
+    const back = 'const decode = (x) => [...x].reverse().join(""); const encode = (x) => decode(x) + "";';
+    const wrong = 'const decode = (x) => x.slice(3); const check = (x) => x;';
+    const ways = ['body', 'address', 'answer'].map((part) => ({ recording: x.file, part }));
+    const all = x.sends.flatMap((event) => ways.map((way) => ({ ...way, event })));
+    const kept = { recording: x.file, event: x.sends.at(-1), part: 'address', code: back, keep: 'turned', by: 'ann' };
+    return [kept, { kept: 1 }, ...all.flatMap((way) => [back, wrong].map((code) => ({ ...way, code })))];
+  },
+  bundle: (x) => [{ recording: x.file }],
+  check_program: (x) => [{ recording: x.id === undefined ? x.file : String(x.id) }],
+  codes: () => [{}, { id: 1 }],
+  seen_before: (x) => [{ recording: x.file }, ...x.scripts.map((script) => ({ recording: x.file, script }))],
   compare: (x) => [{ a: x.file, b: x.other }],
   calls: (x) => [{ id: x.id }, { id: x.id, api: 'Document.cookie' }, { id: x.id, api: 'Storage.getItem' }],
   show_site: () => [{}, { row: 'reads', name: 'Storage' }, { row: 'host', name: 'shop.example' }],
@@ -110,6 +124,13 @@ export const WITH_BROWSER = {
     { recording: x.saved, event: x.login },
     ...['code', 'file', 'steps'].map((show) => ({ recording: x.saved, event: x.sent, show })),
   ],
+  prove: () => [
+    { first: 'x | y', second: 'x + y' },
+    { first: 'x & x', second: 'x', kinds: 'x=u8' },
+  ],
+  simplify: () => [{ formula: '(x ^ y) + 2 * (x & y)', kinds: 'x=u8, y=u8' }],
+  compare_code: (x) =>
+    ['changes', 'all', 'code'].map((show) => ({ first: `${x.id}:${x.script}`, second: `${x.id}:${x.script}`, show })),
   deobfuscate: (x) => [{ script: `${x.id}:${x.script}` }],
   try_script: (x) => [{ script: `${x.id}:${x.script}`, code: ';' }],
   go_to_call: (x) => [{ id: x.id, api: 'Screen.width' }],

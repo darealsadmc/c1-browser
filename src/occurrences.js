@@ -1,7 +1,7 @@
 // Every place of a recording that holds a text: code, readings, requests, messages, cookies and WASM calls.
 import { Buffer } from './platform.js';
 import { fieldsOf } from './sent.js';
-import { leavesLater, textOf } from './unwrap.js';
+import { leavesLater, textOf, unpackedLater } from './unwrap.js';
 
 export const GROUPS = ['code', 'readings', 'requests', 'messages', 'cookies', 'wasm_calls'];
 const GROUP_OF = { take: 'readings', send: 'requests', message: 'messages', store: 'cookies', wasm: 'wasm_calls' };
@@ -23,7 +23,7 @@ const LONGEST_OPENED = 4 << 20;
 async function inOpened(wanted, where, value) {
   const direct = inAny(wanted, value);
   if (direct || wanted.as !== 'text' || value === undefined || value === null) return found(where, direct);
-  const text = isBytes(value) ? textOf(value) : value;
+  const text = isBytes(value) ? textOf(await unpackedLater(value)) : value;
   if (typeof text !== 'string' || text.length > LONGEST_OPENED) return [];
   return inFields(wanted, where, await leavesLater(text));
 }

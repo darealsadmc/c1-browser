@@ -5,7 +5,7 @@ import { compile } from '../bench/compile.js';
 import { decoys } from '../bench/decoys.js';
 import { no, yes } from '../bench/lookalikes.js';
 import { programs } from '../bench/programs.js';
-import { chooseVm, readingOf } from '../src/candidates.js';
+import { chooseVm, judge, readingOf } from '../src/candidates.js';
 import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
 import { skip } from './hook.js';
@@ -32,6 +32,18 @@ test('without a place to run it, the program is called open and not checked', { 
   assert.match(reading.why.join(' '), /not run here/);
 });
 
+test('a program with steps that were not cut out is not called checked', { skip }, async () => {
+  const [records] = await traceOf(vm({}));
+  const { chosen } = await chooseVm(records, resultOf);
+  assert.equal(chosen.dispatch.count, chosen.lifted.steps.length);
+  // As if the place had picked one time more than the program has instructions.
+  const one = await judge(records, { ...chosen.dispatch, count: chosen.dispatch.count + 1 }, resultOf, chosen);
+  assert.equal(one.tried.verdict, 'same');
+  const reading = readingOf({ chosen: { ...one, number: 1 }, others: [] });
+  assert.equal(reading.state, 'wrong');
+  assert.match(reading.why.join(), /1 of its \d+ steps could not be told apart/);
+});
+
 test('small VMs are checked, and code that looks like one is not', { skip }, async () => {
   for (const [name, source] of Object.entries(yes))
     assert.equal((await readingFrom(source(INPUT))).reading.state, 'checked', name);
@@ -40,6 +52,24 @@ test('small VMs are checked, and code that looks like one is not', { skip }, asy
     const { reading } = await readingFrom(source(INPUT));
     assert.equal(reading.state, 'none', `${name}: ${JSON.stringify(reading)}`);
   }
+});
+
+// Every instruction has four numbers, so most numbers do the same as another. The program has no loop.
+const MANY_NUMBERS = `(function (input) {
+  var code = [0, 1, 3, 11, 4, 5, 9, 1, 7, 8, 13, 6, 2, 12, 10, 14, 15, 2, 6, 5, 3, 19], a = input, at = 0;
+  while (true) {
+    var op = code[at++];
+    switch (op & 3) {
+      case 0: a = ((a * 31) | 0) + code[at++]; break;
+      case 1: a ^= a >>> 7; break;
+      case 2: a = (a + code[at++]) | 0; break;
+      case 3: if (op > 16) return a; a = ~a; break;
+    }
+  }
+})(987654)`;
+test('a VM with several numbers for one instruction is still a VM', { skip }, async () => {
+  const { reading } = await readingFrom(MANY_NUMBERS);
+  assert.equal(reading.state, 'checked', JSON.stringify(reading));
 });
 
 for (const [name, source] of Object.entries(decoys)) {

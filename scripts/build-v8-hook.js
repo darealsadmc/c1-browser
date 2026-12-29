@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-const OUT = process.env.C1_OUT ?? 'C:/src/c1/src/out/Component', HERE = path.join(import.meta.dirname, '../engine/v8'), TO = process.argv[2] ?? 'C:/src/c1/hook-test';
+const OUT = process.env.C1_OUT ?? 'C:/src/c1/src/out/Component', HERE = path.join(import.meta.dirname, '../engine/v8'), TO = process.argv[2] ?? 'C:/src/c1/hook-test-engine';
 const ninja = f => fs.readFileSync(path.join(OUT, f), 'utf8'), d8 = ninja('obj/v8/d8.ninja'), tools = ninja('toolchain.ninja');
 const plain = s => s.replace(/\$([:$ ])/g, '$1'), variable = n => plain(new RegExp(`^\\s*${n} = (.*)$`, 'm').exec(d8)[1]);
 const rule = n => plain(new RegExp(`^rule ${n}\\r?\\n\\s*command = (.*)$`, 'm').exec(tools)[1]);

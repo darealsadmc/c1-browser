@@ -120,7 +120,7 @@ test('what a page keeps is known from the tape of a capture as well', async (t) 
   const { call, file, save, store } = desk(t, { typed: true, mask: true });
   save([file('visit.c1rec', planted())]);
   fs.rmSync(path.join(store.dir, 'recordings'), { recursive: true });
-  const { total, hits } = await call('search', { text: SECRETS.stored });
+  const { total, recordings } = await call('search', { text: SECRETS.stored });
   assert.ok(total > 0, 'it stands in there');
-  assert.deepEqual(leaksIn(JSON.stringify(hits), { stored: SECRETS.stored, stored_field: SECRETS.stored_field }), []);
+  assert.deepEqual(leaksIn(JSON.stringify(recordings), { stored: SECRETS.stored, stored_field: SECRETS.stored_field }), []);
 });

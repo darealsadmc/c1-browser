@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
-const HOOK = () => process.env.C1_HOOK ?? 'C:/src/c1/hook-test';
+const HOOK = () => process.env.C1_HOOK ?? 'C:/src/c1/hook-test-engine';
 const PATIENCE = 10_000;
 const LARGEST = 1 << 24; // Characters it may print
 
