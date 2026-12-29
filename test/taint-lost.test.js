@@ -2,6 +2,7 @@
 // never take the reading for a constant. And constants must not become readings either.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { Worker } from 'node:worker_threads';
 import { doubts, follow } from '../src/taint.js';
 import { run, skip } from './hook.js';
 
@@ -175,4 +176,27 @@ test('an answer of nothing beside a request is doubted', () => {
   assert.match(doubts(records, [run]).join(), /^the script made 1 requests, and no reading/);
   assert.deepEqual(doubts(records, [{ ...run, handed: [{}] }]), []);
   assert.equal(doubts(records, [{ ...run, handed: [{}], odd: 2, unhandled: { New: 1 } }]).length, 2);
+});
+
+// Found by the verifier: following a view made with subarray() does not end and takes all memory. It runs in a thread
+// with a small heap, so that only the thread ends.
+test('a part of a typed array can be followed', { skip, timeout: 60000, todo: 'taint command' }, async () => {
+  const { recording } = await run('Symbol.for(new Uint8Array(8).subarray(1, 4).join())', true, undefined, ['--steps']);
+  const follower = `const { workerData: w } = require('node:worker_threads');
+    import(w.taint).then(({ follow }) => follow(w.records));`;
+  const thread = new Worker(follower, {
+    eval: true,
+    workerData: { taint: new URL('../src/taint.js', import.meta.url).href, records: recording.records },
+    resourceLimits: { maxOldGenerationSizeMb: 200 },
+  });
+  const failed = await new Promise((resolve) => thread.once('error', resolve).once('exit', () => resolve(null)));
+  assert.equal(failed, null);
+});
+
+// Found by the verifier: the function lets the object through first and replaces its field afterwards.
+test('a field replaced while JSON is written', { skip, todo: 'taint command' }, async () => {
+  const source = `const d = 'k' + Date.now(); Symbol.for(JSON.stringify({ a: 1 }, (k, v) => (k ? d : v)));`;
+  const { recording } = await run(source, true, undefined, ['--steps']);
+  const names = follow(recording.records).handed.flatMap((h) => h.pieces.flatMap((p) => [...p.from.keys()]));
+  assert.match(names.join(), /Date\.now|unknown/);
 });

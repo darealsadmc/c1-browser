@@ -80,3 +80,18 @@ test('MD5 and SHA-1 share their start values, so those alone name both', () => {
   // A library with both.
   assert.deepEqual(names([START, [...START, 0xc3d2e1f0, 0x5a827999, 0x6ed9eba1]], inTable), ['f0 MD5 strong', 'f1 SHA-1 strong']); // prettier-ignore
 });
+
+// Found by the verifier with whole programs, checked against known digests. RIPEMD-160 has all five start values of
+// SHA-1 and three of its four round constants, so neither the fifth nor 0x8f1bbcdc belongs to SHA-1 alone.
+const SHA1 = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0, 0x5a827999, 0x6ed9eba1, 0x8f1bbcdc];
+const NOT_SHA1 = {
+  'RIPEMD-160': [0xa953fd4e, 0x50a28be6, 0x5c4dd124, 0x6d703ef3, 0x7a6d76e9],
+  'SHA-1 with another last constant': [0xca62c1d7],
+};
+for (const [name, more] of Object.entries(NOT_SHA1)) {
+  test(`${name} is not called SHA-1 for certain`, { todo: 'Known algorithms named' }, () => {
+    const body = [...SHA1, ...more].map((n, pc) => ({ pc, to: ['var', `v${pc}`], f: ['num', n | 0] }));
+    const found = algorithmsIn([{ name: 'f', blocks: [{ pc: 0, end: {}, body }] }]);
+    assert.ok(!found.some((a) => a.name === 'SHA-1' && a.sure === 'strong'));
+  });
+}
