@@ -321,9 +321,9 @@ export class Flows {
     const { fields, main, left } = packersOf(upload, calls, chances);
     const known = stateOf(textOf(upload), upload);
     // A field that no word explains is no riddle when every byte of it is known to have been made by calls seen here.
-    const isKnown = at => fields.some(f => f.sure && (f.at === at || (f.at === '' && f.isPacked)));
-    const why = known.why.filter(w => !isKnown(w.at));
-    const undecided = known.undecided.filter(w => !isKnown(w.at));
+    const isKnown = ({ at, isName }) => fields.some(f => f.sure && ((!isName && f.at === at) || (f.at === '' && f.isPacked)));
+    const why = known.why.filter(w => !isKnown(w));
+    const undecided = known.undecided.filter(w => !isKnown(w));
     const isPacked = known.packed.length > 0 || known.why.length + known.undecided.length > why.length + undecided.length;
     const state = why.length ? 'unknown' : isPacked ? 'packed' : undecided.length ? 'undecided' : 'readable';
     const sorted = steps => {
