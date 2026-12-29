@@ -148,13 +148,13 @@ export function payloadVerbs({ str, int, open, traces, book }) {
   return {
     payload: {
       about:
-        'What a request is made of, in one step: each field of its body or address, also inside base64 and forms, who put it there, the readings it was calculated from with their events, and the instructions of the VM that did it. Replays the page offline with every step of its script recorded, so it follows values also through hashes, ciphers and a VM, which follow cannot. Takes 10 seconds to a few minutes. Without event: explains the only request that sent something, or lists them.',
+        'What a request is made of: each field of its body or address, also inside base64 and forms, who put it there, the readings behind it, and the instructions of the VM that did it. Replays the page offline and records every step, so unlike follow it goes through hashes, ciphers and a VM. Takes 10 seconds to a few minutes. Without event: the only request that sent something, or a list.',
       args: ['recording', 'event', 'field'],
       need: ['recording'],
       props: {
         recording: str('live, the number of a saved session, or the name or path of a recording'),
         event: int('The request, by its event number'),
-        field: str('Only this field and what is in it, as this answers names it, for example d (base64).screen'),
+        field: str('Only this field and what is in it, as this answer names it: d (base64).screen'),
         script: int('Look only at this script. Default: those that sent the request'),
         limit: int('Maximum instructions for each field, default 40', 1, 2000),
       },
