@@ -106,10 +106,18 @@ const nearlySaid = ({ to, fields, equal, other, missing }) => ({
   data: fromPage('script', { other_values: other.slice(0, NEAR), missing_fields: missing.slice(0, NEAR) }),
 });
 
+const CUT = 'soon after the request was sent again';
+const NOT_SENT = 'the request was not seen again with the same content in this replay';
+/** The request that a replay is for, so that it need not wait until the page rests: many a page never does. */
+export const untilSent = (opened, item, { part, sent }) =>
+  part === 'message'
+    ? undefined
+    : { key: String(opened.eventOf(item)), url: item.url, method: item.method, body: sent && Buffer.from(sent) };
+
 const OTHER_WAY = 'The script handed out something else when it ran once more for the program of its VM';
 // What `look` finds in the trace that also has the program. It is the same trace when no VM was found.
-async function withProgram(traces, name, thread, run, look) {
-  const { records } = await traces.records(name, { thread });
+async function withProgram(traces, name, thread, run, look, until) {
+  const { records } = await traces.records(name, { thread, until });
   if (records === run.records) return {};
   const { handed, ended } = look(records);
   return handed && { handed, ended };
@@ -119,23 +127,26 @@ async function withProgram(traces, name, thread, run, look) {
  * Runs the scripts again, one after the other, until one is seen handing out what was sent. `look` gets the records and
  * gives { handed, ... } or { others }, as findSent does. Only the script that is found runs a second time, for a copy
  * of the program of its VM, and only with `program`; `hasProgram` is false when it then handed out something else.
+ * `until`, from untilSent(), ends each replay soon after the request.
  */
-export async function searchSender(traces, recording, scripts, look, { program = false } = {}) {
+export async function searchSender(traces, recording, scripts, look, { program = false, until } = {}) {
   const missed = [];
   for (const { number } of scripts.slice(0, MOST_SCRIPTS)) {
     const name = `${recording}:${number}`;
     try {
       let threads = 1;
       for (let thread = 1; thread <= threads; thread++) {
-        const run = await traces.records(name, { thread, once: true });
+        const run = await traces.records(name, { thread, once: true, until });
         ({ threads } = run);
         const { others = [], near, ...found } = look(run.records);
-        const again = program && found.handed && (await withProgram(traces, name, thread, run, look));
+        const again = program && found.handed && (await withProgram(traces, name, thread, run, look, until));
         const notes = [...run.notes, found.ended ?? found.handed?.ended].filter(Boolean);
         if (found.handed) return { name, number, thread, ...found, hasProgram: !!again, ...again, notes };
         missed.push({
           script: number,
           handed_out_instead: others.slice(0, 5).map((o) => ({ went_to: o.to, times: o.times })),
+          ...(run.isCut && { ended: CUT }),
+          ...(run.isMet === false && { not_sent: NOT_SENT }),
           ...(near && { nearly_sent: nearlySaid(near) }),
           ...(notes.length && { notes }),
         });
@@ -169,9 +180,9 @@ export function requestOf(opened, { event, script }) {
 }
 
 export function payloadVerbs({ str, int, open, traces, book }) {
-  const vmOf = async (name, thread) => {
+  const vmOf = async (name, thread, until) => {
     try {
-      return { vm: await traces(name, { thread }) };
+      return { vm: await traces(name, { thread, until }) };
     } catch (e) {
       return { why: e.message };
     }
@@ -195,8 +206,10 @@ export function payloadVerbs({ str, int, open, traces, book }) {
         const { item, scripts, choose } = requestOf(opened, { event, script });
         if (choose) return choose;
         const { part, is, sent } = await sentBy(opened, item);
+        const until = untilSent(opened, item, { part, sent });
         const found = await searchSender(traces, recording, scripts, (records) => findSent(records, is, { sent }), {
           program: true,
+          until,
         });
         const request = itemLine(opened, item);
         if (!found.handed) {
@@ -207,7 +220,7 @@ export function payloadVerbs({ str, int, open, traces, book }) {
             next: 'It may be bytes, or put together elsewhere: taint(recording, script) lists all a script handed out; script names another script here',
           };
         }
-        const { vm, why } = found.hasProgram ? await vmOf(found.name, found.thread) : { why: OTHER_WAY };
+        const { vm, why } = found.hasProgram ? await vmOf(found.name, found.thread, until) : { why: OTHER_WAY };
         const origin = new FieldOrigin(opened.session.scripts.find((s) => opened.scriptOf(s)?.script === found.number));
         const reading = ({ name, calls, by: readers }) => ({
           api: name,
@@ -264,7 +277,7 @@ export function payloadVerbs({ str, int, open, traces, book }) {
           ...(found.notes.length && { notes: found.notes }),
           note: 'made_of went into the calculation, chosen_by only picked it from a table, maybe_made_of is in the same list or object and may not be in this field. read_by are the functions that read it, put_by the one that wrote the value into the object or text that was sent, with the line of its name where that is the only one, else where the function begins. An opened field holds the ones below it. A field without any is a constant, or was decided by a branch: what_if shows those. Seen in one replay of one recording.',
           next: vm
-            ? 'vm(recording, script, show: "code") is the whole program, and at once now. extract(recording, event, field) writes the code of one field as a small script. test changes one reading and checks that its field follows'
+            ? `vm(recording, script, show: "code") is the whole program${vm.isCut ? ', after one more replay' : ', and at once now'}. extract(recording, event, field) writes the code of one field as a small script. test changes one reading and checks that its field follows`
             : 'source(recording, event) shows the code. test changes one reading and checks that its field follows',
         };
       },
