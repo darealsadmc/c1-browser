@@ -9,6 +9,7 @@ import { firstSites, fromKept } from './recordings.js';
 import { unpackLater } from './platform.js';
 import { Places } from './places.js';
 import { Reader } from './reader.js';
+import { waysOut } from './probes.js';
 import { Runs } from './runs.js';
 import { search, turns } from './search.js';
 import { difference, jsonLines, slice } from './slice.js';
@@ -179,6 +180,10 @@ const answers = {
   },
   flows: ({ id }) => session.flows(id),
   left: ({ page }) => session.left(page),
+  ends: async ({ page }) => {
+    const all = [...(await session.ends(page))].map(([api, list]) => [api, waysOut(session, list)]);
+    return { ends: Object.fromEntries(all) };
+  },
   visit: ({ page }) => session.visit(page),
   async body({ id }) {
     const { sentHeaders, headers } = session.items[id - 1];

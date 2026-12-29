@@ -52,6 +52,9 @@ const total = rows => ({ calls: sum(rows, r => r.calls) });
 
 // Listening for the page's own events and packing say nothing about the visitor, so they come last.
 const LAST = ['Page events', 'Packing'];
+const INTO = 'Hosts, cookies, messages, modules and packing functions in which a value of it was recognised. ? = the same value could be there by accident. A value the page encrypted itself is not recognised';
+const VIA = { send: '', store: 'cookie/storage ', message: '', wasm: 'WASM ', take: '' };
+const intoText = into => into.map(w => `${VIA[w.kind]}${w.to}${w.sure ? '' : ' ?'}`).join(', ');
 function apiRows(app, items) {
   return [...Map.groupBy(by(items, 'take'), reading)].map(([name, list]) => {
     const last = list.at(-1);
@@ -59,6 +62,7 @@ function apiRows(app, items) {
     const known = app.counts?.get(name)?.n;
     return {
       name, list, last, first: list[0], seen, calls: Math.max(seen, known ?? 0), op: [...new Set(list.map(opOf))].join(' '), values: new Set(list.map(valueOf)).size,
+      into: app.ends?.[name] ?? [],
       sites: new Set(list.map(i => `${i.who?.script} ${i.who?.line}:${i.who?.column}`)).size, scripts: new Set(list.map(i => i.who?.script ?? i.who?.url)).size, group: last.group,
     };
   });
@@ -68,7 +72,14 @@ export const apis = (app, items) => {
   const names = new Set(rows.map(r => r.name));
   const others = [...app.counts ?? []].filter(([name]) => !names.has(name)).map(([name, { n, group }]) => ({ name, calls: n, group }));
   const { counted } = app.state;
-  const choices = [['With caller', !counted, () => app.set({ counted: false }), rows.length], ['Counted only', counted, () => app.set({ counted: true }), others.length]];
+  const only = !counted && app.state.into;
+  const small = app.room < 500;
+  const out = rows.filter(r => r.into.length);
+  const choices = [
+    [small ? 'Caller' : 'With caller', !counted && !only, () => app.set({ counted: false, into: false }), rows.length],
+    ['Goes to', only, () => app.set({ counted: false, into: true }), app.ends ? out.length : '…'],
+    [small ? 'None' : 'Counted only', counted, () => app.set({ counted: true }), others.length],
+  ];
   if (counted) {
     return el('div', { class: 'whole' }, toolbar(app, 'counted', choices, `${count(others.length)} APIs  ${count(sum(others, r => r.calls))} calls`), grid(app, 'counted', {
       rows: others, sort: ['n', true], empty: app.counts ? 'No API without a recorded caller' : 'The filter asks for a caller, which these have not',
@@ -76,7 +87,7 @@ export const apis = (app, items) => {
     }));
   }
   return el('div', { class: 'whole' }, toolbar(app, 'api', choices, `${count(rows.length)} APIs  ${atLeast(total(rows))} calls, ${count(sum(rows, r => r.seen))} with caller`), grid(app, 'api', {
-    rows, sort: ['n', true], attributes: r => ({ 'data-api': r.name, chosen: app.state.chosen === `api ${r.name}` }),
+    rows: only ? out : rows, sort: ['n', true], attributes: r => ({ 'data-api': r.name, chosen: app.state.chosen === `api ${r.name}` }),
     columns: [
       { key: 'name', title: 'API', width: 'minmax(0, 1.3fr)', value: r => r.name },
       { key: 'op', title: 'Op', width: '62px', from: 700, soft: true, value: r => r.op },
@@ -85,6 +96,7 @@ export const apis = (app, items) => {
       { key: 'values', title: 'Distinct', about: 'Different values it gave', width: '62px', num: true, from: 700, value: r => r.values, text: r => count(r.values) },
       { key: 'value', title: 'Last value', width: 'minmax(0, 1.4fr)', value: r => resultOf(r.last) },
       { key: 'sites', title: 'Sites', about: 'Call sites', width: '48px', num: true, value: r => r.sites },
+      { key: 'into', title: 'Goes to', about: INTO, width: 'minmax(0, 1fr)', from: only ? 0 : 500, value: r => r.into.length || null, text: r => intoText(r.into) },
       { ...AT, value: r => spot(r.last.who), text: r => `${fnOf(r.last.who)} ${spot(r.last.who)}`, width: 'minmax(0, 1fr)' },
       { key: 't', title: 'First t', width: '76px', num: true, soft: true, from: 700, value: r => r.first.at, text: r => since(r.first.at, app.start) },
       { key: 'group', title: 'Category', width: '130px', from: 1000, soft: true, value: r => r.group },

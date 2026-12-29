@@ -24,7 +24,7 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 | --- | --- |
 | Overview | numbers, activity over time, and the top of every other table |
 | Network | a request: time, status, host, path, type, sizes, duration, the function that asked, waterfall |
-| API | a browser API: calls, different values, last value, call sites. Opens every value and every call site |
+| API | a browser API: calls, different values, last value, call sites, and where a value of it was recognised (`Goes to`). Opens every value and every call site |
 | Scripts | a script (also `eval`, blob, WASM) with every time it was compiled again, one compilation, a function, or a call between JavaScript and WASM. Opens source, SHA-256, what it used |
 | Code | a line of a script, laid out, with its line and column in the file and what was recorded at it |
 | Execution | what a script did: numbered steps inside the functions and tasks that led to them, the same as a call graph, or grouped by exact stack with the SHA-256 of what was sent |
@@ -55,6 +55,9 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   itself: first calls from the same line of code, then calls of the same name. `First value` goes to the first call that gave something
   else, `First path` to the first call that only one run made. Clocks, random numbers and the mouse differ in any two runs, so they are
   only shown with `Clocks` and are never the first. What a recording lost looks like a call that was not made.
+- `Goes to` (`src/probes.js`) names hosts, cookies, messages, modules and packing functions. A `?` marks a value that could be there by
+  accident. A value the page packed or encrypted with its own code is not recognised, so an empty cell proves nothing. `probe_map` with
+  `try` answers that for agents: it replays the page with another answer to one API at a time. The page itself cannot start a replay.
 - Search (`Ctrl+Shift+F`, with what is marked) runs in the worker (`src/search.js`). It gives other work a turn every 12 ms, and a new question
   ends the old one. The filter, the site and the chosen time hold for it too.
 - Keys: `/` filter, up and down or `j` and `k` rows, `Esc` close, `1` to `9` views, `c` the code pane. In the Code view `Ctrl+F` search,

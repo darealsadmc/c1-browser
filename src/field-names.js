@@ -19,6 +19,7 @@ apis
 apis_left_out
 argument
 arguments
+askers
 at
 at_least
 attributes
@@ -70,6 +71,7 @@ evidence
 expect
 failed_requests
 fields
+fields_changed
 first
 first_event
 first_path
@@ -83,8 +85,10 @@ from
 function
 functions
 gaps
+goes
 gone
 group
+groups
 handed_back
 height
 here
@@ -96,12 +100,14 @@ host
 hosts
 how
 id
+in
 in_both
 in_c1
 in_code_before
 in_plain
 initiator
 instance
+into
 invisible_characters
 is
 items
@@ -121,6 +127,7 @@ live
 loaded
 machine
 made_by
+matters
 means
 measured
 megabytes
@@ -171,6 +178,7 @@ raw
 readable
 reading
 readings
+readings_changed
 reads
 real
 received
@@ -237,6 +245,7 @@ told
 top
 total
 totals
+tried
 unknown
 unknown_page
 unseen
@@ -250,6 +259,7 @@ visits
 wasm
 wasm_calls
 went_into
+went_out
 went_to
 where
 who
