@@ -65,6 +65,10 @@ that was imported before this knows it only for code with a stack, so not for ti
 that called `createObjectURL`, a script in a frame to the one that wrote the HTML with exactly this text; when two scripts wrote the same
 HTML, no maker is named.
 
+**When the replay is over**: nothing was asked, loaded or written for a while, and every thread of the page has time to answer a command
+that runs no script. The while is 1 to 4 s: three times the longest pause between two events of the recording, plus 0.5 s
+(`soonestEnd` in `src/trace-run.js`). After 4 s it is over whatever the threads say, and after 120 s in any case.
+
 **Records of a trace**
 
 | Kind | Holds |
