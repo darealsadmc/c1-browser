@@ -48,6 +48,10 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 - The tree holds functions that led to a recorded event. A function that asks the browser for nothing leaves no trace in a recording.
 - A right click on a row pins or mutes its host, script or function (`interface/pins.js`), for this site on this computer. Pinned ones are
   buttons above the view. Muted ones are out of every view, and the bar says how many events that hides and shows them again.
+- The button beside the filter field shows the filter as rows (`interface/filter-panel.js`, `interface/filter-rows.js`): field, comparison,
+  value and a switch. Both write the same filter; only a row that is off exists in the rows alone. Filters are kept there under names.
+- The menu of the columns of Network takes a field from inside the requests (`src/request-fields.js`): `query:id`, `header:x-kind`,
+  `cookie:sid`, `sent:$.event.type`, `got:$.ok`, `got-header:server`. What wraps a value is opened. Bodies over 4 MB are not.
 - `interface/filter.js` is the filter field: `canvas`, `host:cloudflare`, `status:4xx`, `down:>10k`, `api:getParameter`, `script:54`,
   `-type:font`, `"exact text"`, `host:=a.com` (that host and no other), `/regular expression/`. All terms must fit. A term that cannot be understood marks the field, says why in
   its tooltip and is not used. An empty table names the filter, and an empty view lists how many events each term leaves alone.
