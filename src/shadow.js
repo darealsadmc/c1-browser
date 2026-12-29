@@ -643,6 +643,8 @@ export class Shadow {
       f.call = null;
     } else if (hasValue) {
       const same = isSame(f.acc.v, v);
+      // The trace has only the beginning of a long text, and now it is known whole.
+      if (same && typeof f.acc.v === 'string' && v instanceof Ref) this.#texts.set(v.id, f.acc.v);
       if (f.last && v !== OTHER && f.acc.v !== OTHER) {
         this.compared++;
         if (!same) this.odd++;
