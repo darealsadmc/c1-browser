@@ -85,7 +85,7 @@ export function searchView(app, question, found, { isAsking, done, error }) {
     viewBar(app, 'search', choices || null, facts),
     text ? grid(app, 'search', {
       rows,
-      empty: isAsking || !found ? '' : error || 'Nowhere in what was recorded',
+      empty: isAsking ? '' : error || (found ? 'Nowhere in what was recorded' : ''),
       sort: ['t', false],
       attributes: (r) => ({ 'data-kind': KIND[r.group], ...(r.id ? { 'data-id': r.id, chosen: app.state.chosen === r.id } : { 'data-code': `${r.who.script}:${r.offset}` }) }),
       columns: columnsOf(app, { asked: text, exact }),

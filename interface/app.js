@@ -13,6 +13,7 @@ import { fingerprint, hangPictures } from './fingerprint-view.js';
 import { keptTable } from './kept.js';
 import { diffView, runDetail } from './diff-view.js';
 import { Digests } from './script-digests.js';
+import { Jobs } from './jobs.js';
 import { Layout } from './layout.js';
 import { Latest } from './latest.js';
 import { codeNavigator, codeTree } from './navigator.js';
@@ -344,13 +345,20 @@ const policy = window.trustedTypes?.createPolicy('c1-worker', { createScriptURL:
 const waiting = new Map();
 let worker;
 let asked = 0;
+const jobs = new Jobs($('job'));
+const stopWorker = () => { ask({ ask: 'stop' }); };
+const STOPS = {
+  search: { done: () => searched, stop: () => { stopWorker(); found.stop(); } },
+  loadRuns: { done: () => reading ?? 0, stop: stopWorker },
+};
 const ask = question => new Promise(answer => {
-  waiting.set(++asked, answer);
+  const end = jobs.ask(question, STOPS[question.ask]);
+  waiting.set(++asked, given => { end(); answer(given); });
   worker.postMessage({ ...question, to: asked });
 });
 
 const layout = new Layout(localStorage);
-const tracer = new Tracer(() => new Worker(policy ? policy.createScriptURL('vm-worker.js') : 'vm-worker.js', { type: 'module' }), ms => later(ms));
+const tracer = new Tracer(() => new Worker(policy ? policy.createScriptURL('vm-worker.js') : 'vm-worker.js', { type: 'module' }), ms => later(ms), job => jobs.start(job));
 const course = new Course(tracer);
 const provenance = new Provenance((slot, n) => tracer.ask('origin', { slot, n }));
 let bytesTool = null;
@@ -419,6 +427,8 @@ function read(files, recording) {
   const isFile = !!(files || recording);
   worker?.terminate();
   items.length = 0;
+  waiting.clear(); // Nobody answers them any more
+  jobs.clear();
   marks.forget();
   digests.forget();
   totals = [];
@@ -755,7 +765,7 @@ async function loadRuns(what) {
   draw();
   const answer = await ask({ ask: 'loadRuns', ...what });
   reading = undefined;
-  if (answer.error) trouble = answer.error;
+  if (answer.error && answer.error !== 'Stopped') trouble = answer.error;
   takeRuns(answer, pages.length, true);
 }
 function drawDiff() {

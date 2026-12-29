@@ -172,6 +172,11 @@ const answers = {
     return finder.all.find(text, { page, pause: turns(() => {}, () => mine === looks) });
   },
   runs: () => runs.list(),
+  // Ends what lets others have their turn: the search, and the reading of another recording.
+  stop() {
+    searches++;
+    runs.stop();
+  },
   loadRuns: ({ files, recording }) => runs.load({ files, recording }, done => postMessage({ searched: done })),
   compareRuns: ({ a, b, isOther }) => runs.compare({ a, b, isOther }),
   runRow: ({ n }) => runs.detail(n),

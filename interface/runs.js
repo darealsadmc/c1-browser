@@ -16,6 +16,7 @@ export class Runs {
   #session;
   #other = null; // { name, session }
   #rows = [];
+  #loads = 0;
   constructor(session) {
     this.#session = session;
   }
@@ -23,14 +24,21 @@ export class Runs {
   // Reads a second recording. `tell` gets the part that is done.
   async load({ files, recording }, tell) {
     const reader = new Reader({ ask: files ? fromFiles(files) : fromKept(recording) });
+    const mine = ++this.#loads;
     for (let more = true; more;) {
       more = (await reader.step()).more;
       tell(reader.read / (reader.read + reader.behind));
       await pause();
+      if (mine !== this.#loads) throw new Error('Stopped');
     }
     reader.session.end();
     this.#other = { name: files?.[0].name ?? recording.name, session: reader.session };
     return this.list();
+  }
+
+  // Ends the reading of a second recording.
+  stop() {
+    this.#loads++;
   }
 
   // The runs to choose from, and which two somebody means who chose none.

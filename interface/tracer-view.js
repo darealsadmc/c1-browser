@@ -46,6 +46,8 @@ const pick = (value, options, onchange, more) =>
 function empty(tracer) {
   const { threads, error, stage, now } = tracer;
   const say = (title, ...more) => el('div', { class: 'empty' }, el('h2', {}, title), ...more);
+  if (error === 'Stopped')
+    return say(error, el('button', { type: 'button', class: 'plain', onclick: () => tracer.again() }, 'Read again'));
   if (error) return say(STATES.none[0], el('p', {}, error), threads?.length > 1 && threadPick(tracer));
   if (threads && !threads.length)
     return say(
