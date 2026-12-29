@@ -16,14 +16,14 @@ const flat = (condition) => `(function (x) {
   }
   return said.join() + ':' + x;
 })(5)`;
-for (const [name, condition, todo] of [
-  ['nothing', 'x > 2', false],
-  ['a call', 'tap(x)', true],
-  ['a count', 'x++', true],
-  ['an assignment', '(x = 7)', true],
-  ['a call behind &&', '(x > 1 && tap(2))', true],
+for (const [name, condition] of [
+  ['nothing', 'x > 2'],
+  ['a call', 'tap(x)'],
+  ['a count', 'x++'],
+  ['an assignment', '(x = 7)'],
+  ['a call behind &&', '(x > 1 && tap(2))'],
 ])
-  test(`what a condition does stays: ${name}`, { todo: todo && 'Control-flow unflattening' }, async () => {
+  test(`what a condition does stays: ${name}`, async () => {
     const { code } = await deobfuscate(flat(condition));
     assert.equal(vm.runInNewContext(code), vm.runInNewContext(flat(condition)), code);
   });

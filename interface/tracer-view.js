@@ -382,7 +382,10 @@ export function tracerView(app, tracer) {
     ],
     opcodes: () => [pane('opcodes', opcodes(app, tracer)), pane('ways', opcodeText(app, tracer))],
     values: () => [pane('roles', roles(app, tracer)), pane('cells', cells(app, tracer))],
-    sent: () => [pane('sent', sent(app, tracer))],
+    sent: () => {
+      const { ended } = tracer.sent.data ?? {};
+      return [pane('sent', ...(ended ? [el('p', { class: 'soft' }, ended)] : []), sent(app, tracer))];
+    },
     leftOut: () => [pane('left-out', leftOut(app, tracer))],
     reading: () => [pane('candidates', candidates(app, meta.reading, now)), pane('why', readingText(meta.reading))],
   }[now.part]();

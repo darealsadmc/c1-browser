@@ -60,7 +60,9 @@ test('a tool with a panel names a page that is there', async (t) => {
   assert.match(page.text, /ui\/initialize/);
   assert.doesNotMatch(page.text, /panel\.(js|css) \*\/|src="http|@import/, 'whole, and nothing from elsewhere');
   assert.equal((await ask('resources/read', { uri: 'ui://c1-browser/none' })).error.code, -32602);
-  for (const x of tools) assert.ok(x.title && x.annotations.title, x.name);
+  for (const x of tools) assert.ok(x.title && !x.annotations.title, x.name);
+  await ask('initialize', { protocolVersion: '2025-03-26', capabilities: {} });
+  for (const x of (await ask('tools/list')).result.tools) assert.equal(x.annotations.title, x.title);
 });
 
 test('ways of working are commands for a person and steps for a model, and name tools that exist', async (t) => {

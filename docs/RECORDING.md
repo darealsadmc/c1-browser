@@ -189,6 +189,16 @@ What else is recorded:
 - **What V8 itself tells a page** is written as an ApiCall too: `Date.now` and `new Date()`, the time zone offset, dates as text, every
   `Intl` `resolvedOptions`, `Intl.supportedValuesOf`, error stacks and `JSON.stringify`.
 - **Listening for input** (`addEventListener`, `onmousemove = ...`) counts per kind of event. `sensors` builds its map from this.
+- **What was told about the computer** is listed by `identity <recording>` (`src/identity.js`), with the answers that cannot all be true.
+  Each answer claims all that it can mean: "Linux armv81" is Linux, Android or Chrome OS. A topic contradicts itself when nothing is left
+  that all its answers can mean. What Brave changes for each site (processors, memory), a language list that is shorter in the header, and
+  an offset that is none of the zone in that year are told as not sure. Compared are user agent, client hints in headers and from
+  `getHighEntropyValues`, platform, architecture, engine, version, languages, time zone, screen and WebGL renderer. Fonts and audio are
+  listed only. The extra blanks that Brave puts into the user agent do not count.
+- **Processors and memory can differ inside one visit, and that is Brave.** It makes both numbers up from a token of a site. The page,
+  frames of every site, sandboxed frames and dedicated workers (`blob:`, `data:`, module, nested) use the token of the site in the address
+  bar; a shared or a service worker uses that of its own origin. So in a frame of another site these two are told other numbers than the
+  frame that started them. Two visits each in plain Brave and in C1, with Shields on, gave the same split of 34 contexts.
 
 Not covered: `Math`, whose last digits differ between machines, clock reads that V8 has optimised into the page's own code, single date fields
 such as `getHours`, and answers inside answers (a promise's result that is itself an API object).

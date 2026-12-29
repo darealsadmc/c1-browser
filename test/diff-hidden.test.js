@@ -4,7 +4,6 @@ import test from 'node:test';
 import { Store } from '../src/store.js';
 import { harness } from '../src/verbs.js';
 
-const TODO = 'Diff with a noise floor';
 const ADDRESS = 'https://a.example/c';
 
 async function kindsOf(t, one, other) {
@@ -31,8 +30,19 @@ for (const [name, one, other] of [
   ['a JSON name with a dot beside a nested one', { body: '{"a.b":1,"a":{"b":2}}' }, { body: '{"a.b":9,"a":{"b":2}}' }],
   ['a number and the same number as text', { body: '{"a":1}' }, { body: '{"a":"1"}' }],
   ['a number with more digits than JavaScript keeps', { body: '{"a":12345678901234567890}' }, { body: '{"a":12345678901234567891}' }], // prettier-ignore
+  ['a text that says absent', {}, { body: '{"a":"<absent>"}' }],
+  ['blanks in JSON', { body: '{"a":1}' }, { body: '{"a": 1}' }],
+  ['how a letter was written', { url: `${ADDRESS}?a=x` }, { url: `${ADDRESS}?a=%78` }],
+  ['the order of address fields', { url: `${ADDRESS}?a=1&b=2` }, { url: `${ADDRESS}?b=2&a=1` }],
+  ['a name with brackets', { body: '{"a(json)":1,"a":"[2]"}' }, { body: '{"a(json)":9,"a":"[2]"}' }],
   ['the order of the names in JSON', { body: '{"a":1,"b":2}' }, { body: '{"b":2,"a":1}' }],
 ])
-  test(`a difference in ${name} is told`, { todo: TODO }, async (t) => {
+  test(`a difference in ${name} is told`, async (t) => {
     assert.notDeepEqual(await kindsOf(t, one, other), []);
   });
+
+test('the order of names is told beside another difference, and the same requests stay constant', async (t) => {
+  assert.deepEqual(await kindsOf(t, { body: '{"a":1,"b":2,"c":3}' }, { body: '{"b":2,"a":1,"c":4}' }), ['machine', 'machine']); // prettier-ignore
+  assert.deepEqual(await kindsOf(t, { body: '{"a":{"b":"1"},"c":[1,"x"]}' }, { body: '{"a":{"b":"1"},"c":[1,"x"]}' }), []); // prettier-ignore
+  assert.equal((await kindsOf(t, { body: '{"a":1}' }, { body: '{"a":1,"b":2}' })).length, 1);
+});

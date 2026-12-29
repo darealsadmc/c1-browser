@@ -1,6 +1,6 @@
 // The notebook. What a model writes is a suggestion until a test in a replay supports it or a person confirms it; the note says which.
 import { evidenceOf } from './evidence.js';
-import { experiment, EXPECT, whatIf } from './experiment.js';
+import { experiment, EXPECT, MOST, whatIf } from './experiment.js';
 import * as unsaved from './opened-answers.js';
 import { fromPage, render } from './untrusted.js';
 
@@ -94,13 +94,14 @@ export function noteVerbs(store, { str, int, flag, open, byModel, alone, row, se
     id: int('Instance id of a capture made with C1'),
     api: str('What to change, as events name it, such as Navigator.userAgent'),
     value: str('What the page is told instead'),
-    call: int('Only this call of it, by its number from calls; default is every call'),
+    call: int('Only this call, by its number from calls; default every call'),
     page: int('Only in this page or worker, by its number from calls'),
+    replays: int(`Most replays. Fewer leave more not_known`, 2, MOST),
   };
   const verbs = {
     what_if: {
       about:
-        'Change one answer of the browser in an offline replay and list everything that comes out differently: fields the page sends, APIs it asks more or less often, and the place in the code where it first took another way. For finding out what an answer decides; use test to check a claim.',
+        'Change one answer of the browser in an offline replay and list everything that comes out differently: fields the page sends, APIs asked more or less often, and where the code first took another way. not_known: the same, maybe only because a result came from the recording. To find out what an answer decides; test checks a claim.',
       args: ['id', 'api', 'value', 'call'],
       need: ['id', 'api', 'value'],
       props: changeOne,

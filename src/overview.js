@@ -1,3 +1,4 @@
+import { FOLDED, foldChain } from './fold-chain.js';
 import { separate } from './comments.js';
 import { isOurs } from './cause.js';
 import { show } from './engine.js';
@@ -58,7 +59,7 @@ const about = i => {
 };
 export const line = (x, rest) => both({ ...rest, what: said(x), who: place(x.who) }, { ...rest, ...(({ ms, ...a }) => ({ ...a, ...(ms !== undefined && { length: ms }) }))(about(x)), who: by(x.who) });
 // Only sentences on this list are ours. The name of a function or an event in one is taken out, and any other sentence is the page's.
-const API = String.raw`(?:new )?[A-Z]\w*(?:\.[\w$]+)*(?: constructor)?`, OUR_STEPS = new RegExp(`^(?:called from|sent by|a timer went off|a message arrived|the browser was idle|the HTML asked for it|the page was being read|the screen was about to redraw|the server redirected here|the script ran for the first time|the (?:page|worker) sent a message|set a (?:[\\d.]+ ms )?timer|a script sent a message with ${API}|a script used (?:document\\.cookie|CookieStore\\.\\w+)|a script (?:read|set|called|made|created|kept reading) ${API}|${API} was (?:answered|refused); a script had asked)$`);
+const API = String.raw`(?:new )?[A-Z]\w*(?:\.[\w$]+)*(?: constructor)?`, OUR_STEPS = new RegExp(`^(?:called from|${FOLDED}|sent by|a timer went off|a message arrived|the browser was idle|the HTML asked for it|the page was being read|the screen was about to redraw|the server redirected here|the script ran for the first time|the (?:page|worker) sent a message|set a (?:[\\d.]+ ms )?timer|a script sent a message with ${API}|a script used (?:document\\.cookie|CookieStore\\.\\w+)|a script (?:read|set|called|made|created|kept reading) ${API}|${API} was (?:answered|refused); a script had asked)$`);
 export const step = w => {
   if (w.gap) return { unknown: w.gap };
   const event = /^the "([^]*)" event fired$/.exec(w.what)?.[1], heard = /^a script added a listener for ([^]*)$/.exec(w.what)?.[1], ran = w.who && w.what === `${w.who.fn} ran`;
@@ -210,8 +211,16 @@ export function why(store, id, secret = v => v) {
   return whyOf(load(r), { instance: r.instance, ...session(store, r.instance) }, secret);
 }
 export function whyOf(x, { instance, pages, started }, secret) {
-  return line(x, { event: x.event, instance, ms: x.at - started, page: pageNumber(pages, x.page), process: x.pid ?? null, ...(x.worker && { worker: x.worker }), ...(x.stack && { stack: x.stack.map(by) }),
-    ...(x.site && { site: x.site }), ...(x.request && { request: x.request }), ...(x.vars && { variables: fromPage('value', { functions: x.vars }) }), ...(x.body && { body: secret(x.body) }), because: x.why.map(step) });
+  return line(x, {
+    ...{ event: x.event, instance, ms: x.at - started, page: pageNumber(pages, x.page), process: x.pid ?? null },
+    ...(x.worker && { worker: x.worker }),
+    ...(x.stack && { stack: x.stack.map(by) }),
+    ...(x.site && { site: x.site }),
+    ...(x.request && { request: x.request }),
+    ...(x.vars && { variables: fromPage('value', { functions: x.vars }) }),
+    ...(x.body && { body: secret(x.body) }),
+    because: foldChain(x.stack, x.why).map(step),
+  });
 }
 
 const isPrivate = x => x.kind === 'store' || x.group === 'Storage';

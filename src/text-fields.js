@@ -1,5 +1,7 @@
 // The fields of a text that is sent, with the place of each value in it: JSON, a form, or an address.
-// src/unwrap.js opens far more, but cannot say which characters of the whole a value came from.
+// src/unwrap.js opens far more, but cannot say which characters of the whole a value came from. Names are the same
+// there.
+import { addressesOf } from './repeated.js';
 
 const NUMBER = /-?\d+(\.\d+)?([eE][+-]?\d+)?/y;
 const WORD = /true|false|null/y;
@@ -7,16 +9,16 @@ const TEXT = /"(?:[^"\\]|\\.)*"/y;
 const DEEPEST = 100;
 
 class Json {
-  fields = [];
+  fields = []; // { path, from, to }: `path` has { name } for each layer, which can change until the object ends
   #at = 0;
   constructor(text) {
     this.text = text;
   }
   read() {
-    this.#value('', 0);
+    this.#value([], 0);
     this.#space();
     if (this.#at !== this.text.length) throw new SyntaxError('More than one value');
-    return this.fields;
+    return this.fields.map(({ path, from, to }) => ({ name: path.map((p) => p.name).join('.'), from, to }));
   }
   #space() {
     while (' \t\r\n'.includes(this.text[this.#at] ?? 'x')) this.#at++;
@@ -37,39 +39,48 @@ class Json {
     if (found !== undefined) this.#at += found.length;
     return found;
   }
-  #value(name, depth) {
+  #value(path, depth) {
     if (depth > DEEPEST) throw new SyntaxError('Too deep');
     if (this.#is('{'))
-      return this.#entries('}', depth, () => {
+      return this.#entries('}', path, depth, () => {
         const key = JSON.parse(this.#match(TEXT) ?? '');
         this.#need(':');
-        return name ? `${name}.${key}` : key;
+        return key;
       });
-    if (this.#is('[')) return this.#entries(']', depth, (n) => (name ? `${name}.${n}` : String(n)));
+    if (this.#is('[')) return this.#entries(']', path, depth, String);
     this.#space();
     const from = this.#at;
     const text = this.#match(TEXT);
-    if (text !== undefined) return void this.fields.push({ name, from: from + 1, to: this.#at - 1 });
+    if (text !== undefined) return void this.fields.push({ path, from: from + 1, to: this.#at - 1 });
     if (this.#match(NUMBER) === undefined && this.#match(WORD) === undefined) throw new SyntaxError('Not a value');
-    return void this.fields.push({ name, from, to: this.#at });
+    return void this.fields.push({ path, from, to: this.#at });
   }
-  #entries(end, depth, nameOf) {
+  #entries(end, path, depth, nameOf) {
     if (this.#is(end)) return;
+    const own = [];
     for (let n = 0; ; n++) {
-      this.#value(nameOf(n), depth + 1);
-      if (this.#is(end)) return;
+      own.push({ name: nameOf(n) });
+      this.#value([...path, own.at(-1)], depth + 1);
+      if (this.#is(end)) break;
       this.#need(',');
     }
+    for (const [n, name] of addressesOf(own.map((p) => p.name)).entries()) own[n].name = name;
   }
 }
 
+// The "=" at the end of base64 is not the sign behind a name.
+const PADDED = /^[\w+/-]{10,}={1,2}$/;
+
 function formOf(text) {
+  if (PADDED.test(text) && text.length % 4 === 0) return null;
   if (!/^[^=&\s{}]{1,200}=[^&]*(&[^=&]{1,200}=[^&]*)*$/.test(text)) return null;
   let at = 0;
-  return text.split('&').map((part) => {
+  const parts = text.split('&');
+  const names = addressesOf(parts.map((part) => [...new URLSearchParams(part).keys()][0]));
+  return parts.map((part, n) => {
     const from = at + part.indexOf('=') + 1;
     at += part.length + 1;
-    return { name: part.slice(0, part.indexOf('=')), from, to: at - 1 };
+    return { name: names[n], from, to: at - 1 };
   });
 }
 
