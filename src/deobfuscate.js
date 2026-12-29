@@ -372,6 +372,7 @@ function nameIn(p, scope) {
 function isNothing(variable) {
   const fn = variable?.init;
   if (!isFunction(fn) || fn.body.type !== 'BlockStatement') return false;
+  if (fn.params.some((p) => p.type !== 'Identifier')) return false; // A default or a pattern can do something
   const { body } = fn.body;
   if (!variable.writes.every((id) => id.start > fn.start && id.end < fn.end)) return false;
   if (!body.length) return true;

@@ -30,6 +30,12 @@ const CASES = {
     "function f() { let { [say('key')]: z } = {}; const [, ...y] = say([1, 2]); } f();",
     'function f() { var z = say(1), [y] = [say(2)]; } f();',
   ],
+  'a function with an empty body still works out its parameters': [
+    'function f(z = say(1)) {} f(); f(2);',
+    'function f({ z = say(1) } = {}) {} f(); f(...[]);',
+    'function f({ a }) {} try { f(null); } catch (e) { say(e.name); }',
+    'function f(...[a = say(1)]) {} f();',
+  ],
 };
 for (const [name, programs] of Object.entries(CASES))
   test(name, async () => {
