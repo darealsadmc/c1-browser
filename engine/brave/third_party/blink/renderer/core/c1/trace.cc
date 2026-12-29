@@ -118,9 +118,13 @@ void FlushSoon() {
 
 }  // namespace
 
-C1Trace::C1Trace(c1::StreamWriter& writer, RealmOf realm) : writer_(writer), realm_(realm) {}
+C1Trace::C1Trace(c1::StreamWriter& writer, RealmOf realm) : writer_(writer), realm_(realm) {
+  Writer() = &writer_;
+  writer_.WaitBetween(WaitForRoom);
+}
 C1Trace::~C1Trace() {
   if (running_) v8::c1::EndTrace(nullptr);
+  writer_.WaitBetween(nullptr);
   Writer() = nullptr;
 }
 void C1Trace::Flush() {
@@ -130,7 +134,6 @@ bool C1Trace::On() { return Chosen().level.has_value(); }
 
 void C1Trace::Start(v8::Isolate* isolate) {
   const Wanted& wanted = Chosen();
-  Writer() = &writer_;
   running_ = v8::c1::BeginTrace(isolate, writer_, {.realm = realm_, .now = Now, .wait = WaitForRoom},
                                 {.level = *wanted.level, .everything = wanted.parts.empty(), .limit = wanted.limit,
                                  .fetch_start = wanted.fetch_start, .fetch_offset = wanted.fetch_offset});
