@@ -294,7 +294,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] A filter language | M2 | 2 | JavaScript | host:cloudflare status:4xx down:>10k -type:font script:54 /pattern/ in every view
 - [x] Copy as cURL, fetch, JSON and TSV | M2 | 1 | JavaScript | One request with its headers and body as a command, or a whole table for a spreadsheet; bytes as a hex dump
 - [x] Keys for everything | M2 | 1 | JavaScript | / for the filter, arrows or j and k for rows, 1 to 7 for views
-- [ ] Code view for minified code | M3 | 3 | JavaScript | Pretty-printed source with line numbers, folding, search, marks at every recorded call and jumps from caller to callee. Today it is plain text
+- [~] Code view for minified code | M3 | 3 | JavaScript | Pretty-printed source with line numbers, folding, search, marks at every recorded call and jumps from caller to callee. The lines and their places are there; the view is missing
 - [ ] Same code compiled again | M3 | 2 | JavaScript | Turnstile compiled one eval of 1.3 MB once a second; the script list should fold equal texts and show what differs between nearly equal ones
 - [ ] Columns to choose | M5 | 1 | JavaScript | Hide, widen and add columns, remembered per view
 - [ ] Double-click on a recording | M5 | 2 | C++ | Windows opens .c1rec files in C1; comes with the installer
