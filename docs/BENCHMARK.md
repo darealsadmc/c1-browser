@@ -3,7 +3,7 @@
 `npm run benchmark` runs the automatic analysis over VMs whose answers are known and prints a table. Nothing is told to the analysis:
 it gets a script, a second one of the same VM with other input, and does what `c1 vm SCRIPT --against OTHER` does.
 
-    npm run benchmark -- own                      one part: own, random, others, blind; or a case such as hard/3
+    npm run benchmark -- own                      one part: own, eval, forms, random, others, blind; or a case such as hard/3
     npm run benchmark -- --json now.json          writes the numbers down
     npm run benchmark -- --against bench/benchmark/kept.json    which numbers got better or worse; ends with 1 if one got worse
     npm run benchmark -- --export FOLDER          scripts and known answers as files, to measure another tool with them
@@ -54,6 +54,7 @@ script gives, for all inputs. It also gives the scorer wrong formulas, which it 
 | own | 5, 6 | `bench/hard-vm.js` with a rolling key; a VM inside a VM |
 | own | 5 | `bench/boxed-vm.js`: each handler stands in a box with other things and is taken out by a function; 50 instructions a call |
 | eval | 5 | `bench/eval-vm.js`, ours: the machine is made with `eval` behind another number of empty lines each time, makes its handlers with direct `eval`, some anew before each run with other names, and works out the key of its program from its own source |
+| forms | 1 | `bench/forms.js`: one small program behind 16 ways of picking the handler: a list, names, boxes, classes, a Map, a handler that gives the next one and others |
 | random | 2, 3 | functions made at random, with 0, 2, 4 and 8 places where the input decides |
 | others | 4, 6 | js-virtualizer, plain and behind js-confuser |
 | others | 5 to 7 | js-confuser-vm with light, middle and strong settings: registers in one list, a table of handlers |
