@@ -41,9 +41,15 @@ const wordsOf = (x) =>
     .map((n) => n?.text ?? n?.api ?? n)
     .filter((n) => typeof n === 'string');
 
+/** Adds what stands under the name of a password or a card in a form, an address or JSON. */
+export function learnNamed(values, text) {
+  for (const place of PLACES) for (const { groups } of text.matchAll(place)) values.addNamed(groups.value);
+  for (const { at, text: value } of leavesNow(text, unpack, Infinity)) if (KEYED.test(at)) values.addNamed(value);
+}
+
 export class Secrets {
   #values = new SecretValues();
-  #sources = new SecretSources(this.#values, (text) => this.#learnNamed(text));
+  #sources = new SecretSources(this.#values, (text) => learnNamed(this.#values, text));
 
   /** Before an answer is hidden: collects what the recordings behind it hold. */
   learn(store, input, live) {
@@ -60,12 +66,6 @@ export class Secrets {
     // Names in the answer can teach new values, and those may stand elsewhere in it.
     const result = isCode ? known : this.#known(this.#named(known));
     return { result, count: marksIn(result) };
-  }
-
-  #learnNamed(text) {
-    for (const place of PLACES) for (const { groups } of text.matchAll(place)) this.#values.addNamed(groups.value);
-    for (const { at, text: value } of leavesNow(text, unpack, Infinity))
-      if (KEYED.test(at)) this.#values.addNamed(value);
   }
 
   #text(text) {

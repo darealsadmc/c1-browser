@@ -264,3 +264,31 @@ BroadcastChannel and messages to and from service workers are covered too; one b
 channel that listens.
 
 Not covered: memory shared between threads.
+
+## Giving a recording away
+
+`c1 share RECORDING FILE` writes a copy in which other people can check a finding: which code ran, what it called, in which order, and
+whom it wrote to. `src/share.js` makes it with two rules that do not rest on each other.
+
+1. **Only what is named is kept.** Each kind of record has a list of the fields that stay. Values, arguments, texts, bodies, messages,
+   cookie values and WASM memory are replaced by `<removed>`; a kind that nobody has put on the list leaves only its number. Addresses lose
+   everything behind `?` and `#` and the parts of the path that belong to one visitor. Of headers the names stay, and the values of a few
+   such as `content-type`. Code stays if it is a file of its own. Code in a page, `eval` and `new Function` can hold what a server wrote for
+   one person, so it is left out until somebody names it with `--keep NUMBER`.
+2. **What is known to be secret is looked for in all that is kept**, and once more in the finished file, read in four ways. If something is
+   left there, no file is written. Known are cookies, stored values, passwords, headers that open an account, the name of the user and the
+   computer, and whatever `--hide TEXT` names. In code they are written over with as many `x`, so that every line and column stays true.
+
+`test/share.test.js` plants 14 secrets in every field of every kind of record, in 28 spellings: plain, percent-encoded once and twice, JSON,
+base64 in all positions and twice, hex, UTF-16, codes of characters, escapes, HTML, backwards, rot13, letter by letter, and pieces of ten
+characters. It looks for them with code of its own. `test/share-browser.test.js` does the same with a recording that the browser wrote.
+
+What it cannot do:
+
+- A text in a kept file that nobody marked as a secret stays, for example a name in a script that a server made for one person. The command
+  lists the kept files and hosts so that a person can read them first.
+- A secret that was hashed, encrypted or cut into pieces shorter than eight characters is not found in code. In values it is gone anyway.
+- The traces of V8 (`Steps` and the like) are left out as a whole, because they hold every value. Who wants to check a VM traces the
+  script again.
+- Hosts, times since the start and the number of calls stay. They can tell what kind of visit it was. The date is taken out.
+- It takes about five seconds for each megabyte.
