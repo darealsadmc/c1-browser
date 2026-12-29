@@ -62,6 +62,8 @@ const algorithmRow = (a) => ({
   signs: a.found,
   missing: a.missing,
   ...(a.changed.length && { changed: a.changed }),
+  ...(a.compared && { compared: a.compared }),
+  ...(a.notCompared && { not_compared: a.notCompared }),
 });
 
 // `#17=stack,s0.4=position`: what a person says a value is.
@@ -202,9 +204,11 @@ const verbs = {
   },
   sent(vm, { after = 0, limit = 40 }) {
     const { sent, view } = vm;
-    const { shown, more } = pageOf(sent, { after, limit });
+    const { handed, ended } = sent;
+    const { shown, more } = pageOf(handed, { after, limit });
     return {
-      total: sent.length,
+      total: handed.length,
+      ...(ended && { notes: [ended] }),
       sent: shown.map((h) => ({
         went_to: h.to,
         argument: h.argument + 1,

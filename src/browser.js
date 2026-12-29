@@ -55,8 +55,10 @@ export function launchQuiet(url, { record, folder, profile, shields = true, args
 }
 
 // Always a throwaway profile: runs must not share state, and must never touch the user's own Brave profile.
-// `person`: somebody uses this browser by hand. Chromium sets navigator.webdriver when it is asked for any free debugging port, because
-// ChromeDriver does that; with a port that is named it does not. A browser that code drives keeps saying that it is automated.
+// `person`: somebody uses this browser by hand and gets the ordinary start page.
+// navigator.webdriver is false however it is driven, so that a researcher sees what a script does with an ordinary visitor. Chromium sets
+// it for any free debugging port, because ChromeDriver asks for that, so the port is named; and for a browser without a window, where only
+// a switch turns it off. With a window that switch would show a warning above the page and change its height.
 // `program` is another browser than ours or the installed one; it gets no switches that only C1 knows.
 // `files` are put into the profile before it starts.
 // `record` names a file for the C++ recorder; `recording` in the result says whether this browser really writes it.
@@ -70,11 +72,11 @@ export async function launch({ headless = false, args = [], shields = false, rec
       profile: { default_content_setting_values: { braveShields: 2, fingerprintingV2: 1 } },
     }));
   }
-  const port = person ? await freePort() : 0;
+  const port = await freePort();
   const proc = spawn(program ?? findBrave(), [
     `--user-data-dir=${dir}`, `--remote-debugging-port=${port}`, '--no-first-run', '--no-default-browser-check',
     '--disable-background-networking', '--disable-component-update', '--disable-sync',
-    ...(headless ? ['--headless=new'] : outOfSight()), ...(record ? [`--c1-record=${record}`] : []), ...(program ? [] : quietly([record], args)), ...args,
+    ...(headless ? ['--headless=new', '--disable-blink-features=AutomationControlled'] : outOfSight()), ...(record ? [`--c1-record=${record}`] : []), ...(program ? [] : quietly([record], args)), ...args,
     ...(person ? [] : ['about:blank']), // A person gets the ordinary start page.
   ], { stdio: 'ignore' });
   let spawnError;
@@ -87,14 +89,12 @@ export async function launch({ headless = false, args = [], shields = false, rec
     console.error(`warning: could not remove temporary profile ${dir}`);
   };
   try {
-    const portFile = path.join(dir, 'DevToolsActivePort');
-    // Only written for a port that Chromium picked itself.
     const ask = async () => { try { const { webSocketDebuggerUrl: u } = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json(); return [String(port), new URL(u).pathname]; } catch { return []; } };
     let lines = [];
     for (let i = 0; i < 200 && lines.length < 2; i++) {
       if (spawnError) throw spawnError;
       if (proc.exitCode !== null) throw new Error(`Brave exited early (${proc.exitCode})`);
-      if (port) lines = await ask(); else try { lines = fs.readFileSync(portFile, 'utf8').trim().split('\n'); } catch {}
+      lines = await ask();
       if (lines.length < 2) await sleep(100);
     }
     if (lines.length < 2) throw new Error('Brave did not open its debugging port');

@@ -5,6 +5,7 @@ import { callsOf } from './counts.js';
 import { functionKey } from './execution.js';
 import { PACKING } from './flows.js';
 import { host } from './names.js';
+import { differentValues } from './whole-values.js';
 
 // Listening for the page's own events and packing ask nothing about anybody.
 const NO_PROBE = new Set([PACKING, 'Page events']);
@@ -54,7 +55,7 @@ export async function probesOf(session, items, page) {
       group: list[0].group,
       calls: list.reduce((n, i) => n + callsOf(i), 0),
       values: [...values].slice(0, VALUES),
-      different: values.size,
+      different: differentValues(session, list),
       lines: [...lines.values()].map((same) => ({ who: same[0].who, n: same.length })).sort((a, b) => b.n - a.n),
       functions: new Set(list.filter((i) => i.who).map((i) => functionKey(i.who))).size,
       first: list[0].id,

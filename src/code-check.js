@@ -1,4 +1,6 @@
 // Judges proposed code by what src/locked-run.js says about each recorded payload. Pure.
+import { parsedJson } from './exact-json.js';
+
 const BYTES = '\0bytes';
 const SHORT = 8; // Characters. A shorter text is in a recording by accident.
 const AROUND = 24;
@@ -44,7 +46,7 @@ const failed = ({ isOver, steps, why: said, line }) => {
 function thereAndBack(payload, { encoded }) {
   if (!encoded) return null;
   if (encoded.value === undefined) return failed(encoded);
-  const back = textIn(JSON.parse(encoded.value));
+  const back = textIn(parsedJson(encoded.value));
   if (back === undefined) return { why: 'encode gave neither a text nor bytes' };
   const parted = firstDifference(payload, back);
   return (
@@ -57,7 +59,7 @@ function thereAndBack(payload, { encoded }) {
 function ownCheck(_, { checked }) {
   if (!checked || checked.value === 'true') return null;
   if (checked.value === undefined) return failed(checked);
-  const said = JSON.parse(checked.value);
+  const said = parsedJson(checked.value);
   return { why: 'check did not give true', ...(typeof said === 'string' && { said: said.slice(0, 300) }) };
 }
 // In this order. Each gives null, or what is wrong.
@@ -69,12 +71,12 @@ const CHECKS = {
   },
   opens_it: (payload, { first }) => {
     if (payload.length < SHORT) return null;
-    const isCopied = [...leavesOf(JSON.parse(first.value))].some(([, x]) => textIn(x)?.includes(payload));
+    const isCopied = [...leavesOf(parsedJson(first.value))].some(([, x]) => textIn(x)?.includes(payload));
     return isCopied ? { why: 'The payload is in the result as it was, so nothing was decoded' } : null;
   },
   there_and_back: thereAndBack,
   own_check: ownCheck,
-  same_fields: (_, { first }, rules) => (rules ? brokenRule(rules, JSON.parse(first.value)) : null),
+  same_fields: (_, { first }, rules) => (rules ? brokenRule(rules, parsedJson(first.value)) : null),
 };
 
 /** What is wrong with the answers to one payload: { check, why, ... }, { undecided: words }, or null for nothing. */

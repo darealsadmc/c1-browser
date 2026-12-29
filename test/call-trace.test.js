@@ -1,7 +1,7 @@
 // Every call and return as the V8 hook writes them, in the test program, against what the script itself counted.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { callEvents, callGraph, endsEarly, programsOf } from '../src/call-trace.js';
+import { callEvents, callGraph, endsEarly, leavesOutBound, programsOf } from '../src/call-trace.js';
 import { codesOf } from '../src/shadow.js';
 import { run, skip } from './hook.js';
 
@@ -141,4 +141,9 @@ test('a trace that became too long says that it ends early', { skip }, async () 
   assert.equal(endsEarly(recording.records), true);
   const { calls: seen } = named(callGraph(callEvents(recording.records)), 'f');
   assert.ok(seen > 10 && seen < 1000, String(seen));
+});
+
+test('a trace of an engine that leaves out bound built-in functions is known by its records', () => {
+  assert.equal(leavesOutBound([{ kind: 'Calls' }]), true);
+  assert.equal(leavesOutBound([{ kind: 'Build' }, { kind: 'Calls' }]), false);
 });

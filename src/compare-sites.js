@@ -2,10 +2,12 @@
 import { callsOf } from './counts.js';
 import { md5 } from './digests.js';
 import { choosePages } from './pages-of.js';
+import { wholeOf } from './run-diff.js';
 import { fromPage } from './untrusted.js';
 
 const NOISE = new Set(['Timing', 'Packing', 'Page events', 'Movement and input']); // Their values differ on every visit
-const FEW = 3; // Different values that are remembered of one reading
+const FEW = 3; // Different values that are remembered of one question to an API
+const QUESTIONS = 500; // Different arguments that are remembered of one API
 
 const add = (map, key, make) => {
   if (!map.has(key)) map.set(key, make());
@@ -16,6 +18,18 @@ const placeOf = (url) => {
   return u?.host ? `${u.host}${u.pathname}` : String(url).split(/[?#]/)[0].slice(0, 200);
 };
 
+// getParameter(1) and getParameter(2) are two questions, so each has values of its own.
+function note(reading, item, whole, event) {
+  const [value = String(item.value), ...args] = whole ?? [];
+  const asked = JSON.stringify([item.args ?? [], args]);
+  if (!reading.answers.has(asked) && reading.answers.size >= QUESTIONS) {
+    reading.more = true;
+    return;
+  }
+  const { values } = add(reading.answers, asked, () => ({ values: new Map(), args: item.args, event }));
+  if (values.size <= FEW) values.set(String(value), String(item.value));
+}
+
 function sideOf(opened, page) {
   const { chosen, items } = choosePages(opened, page);
   const [readings, requests, stores, scripts] = [new Map(), new Map(), new Map(), new Map()];
@@ -24,11 +38,11 @@ function sideOf(opened, page) {
       const r = add(readings, i.name, () => ({
         count: 0,
         group: i.group,
-        values: new Set(),
+        answers: new Map(), // Arguments -> { values: what was shown by the whole value, event }
         event: opened.eventOf(i),
       }));
       r.count += callsOf(i);
-      if (i.value !== undefined && r.values.size <= FEW) r.values.add(String(i.value));
+      if (i.value !== undefined) note(r, i, wholeOf(opened.session, i), () => opened.eventOf(i));
     } else if (i.kind === 'send') {
       const r = add(requests, `${i.method ?? 'GET'} ${placeOf(i.url)}`, () => ({
         count: 0,
@@ -74,30 +88,39 @@ function lists(a, b, limit, show) {
   return { only_in_a: only(a, b), only_in_b: only(b, a), in_both: [...a.keys()].filter((k) => b.has(k)).length };
 }
 
-// Readings that both have, with no value in common. A value that changes by itself says nothing here.
+// Questions that both asked and that gave something else. `some` have a value in common as well. What gives many values
+// in one recording changes by itself, so it is only counted.
 function otherValues(a, b, limit) {
-  const rows = [...a].filter(([name, r]) => {
+  const rows = [];
+  let [changing, isCut] = [0, false];
+  for (const [name, r] of a) {
     const other = b.get(name);
-    return (
-      other &&
-      !NOISE.has(r.group) &&
-      r.values.size &&
-      r.values.size <= FEW &&
-      other.values.size &&
-      other.values.size <= FEW &&
-      ![...r.values].some((v) => other.values.has(v))
-    );
-  });
-  const short = (set) => [...set][0].slice(0, 120);
+    if (!other || NOISE.has(r.group)) continue;
+    isCut ||= !!(r.more || other.more);
+    for (const [asked, one] of r.answers) {
+      const two = other.answers.get(asked);
+      if (!two) continue;
+      const shared = [...one.values.keys()].filter((v) => two.values.has(v)).length;
+      if (shared === one.values.size && shared === two.values.size) {
+        if (shared <= FEW) continue;
+        changing++;
+      } else if (one.values.size > FEW || two.values.size > FEW) changing++;
+      else rows.push({ name, one, two, shared });
+    }
+  }
+  const only = (x, y) => [...x.values].find(([v]) => !y.values.has(v)) ?? [...x.values][0];
+  const short = (text) => text.slice(0, 120);
   return {
     total: rows.length,
-    items: rows
-      .slice(0, limit)
-      .map(([name, r]) => ({
-        api: name,
-        data: fromPage('value', { values: [short(r.values), short(b.get(name).values)] }),
-        events: [r.event, b.get(name).event],
-      })),
+    ...(changing && { left_out: changing, left_out_are: `questions with more than ${FEW} values in one recording` }),
+    ...(isCut && { note: `Of an API only the first ${QUESTIONS} different arguments were compared.` }),
+    items: rows.slice(0, limit).map(({ name, one, two, shared }) => ({
+      api: name,
+      ...(one.args?.length && { asked: fromPage('value', { value: short(JSON.stringify(one.args)) }) }),
+      data: fromPage('value', { values: [short(only(one, two)[1]), short(only(two, one)[1])] }),
+      ...(shared && { some: true }),
+      events: [one.event(), two.event()],
+    })),
   };
 }
 
@@ -137,23 +160,19 @@ export function compareSites(first, second, { page_a: pageA, page_b: pageB, limi
       })),
       changed: {
         total: changed.length,
-        items: changed
-          .slice(0, limit)
-          .map(([name, s]) => ({
-            data: fromPage('script', { name }),
-            a: s.script,
-            b: b.scripts.get(name).script,
-            sizes: [s.size, b.scripts.get(name).size],
-          })),
+        items: changed.slice(0, limit).map(([name, s]) => ({
+          data: fromPage('script', { name }),
+          a: s.script,
+          b: b.scripts.get(name).script,
+          sizes: [s.size, b.scripts.get(name).size],
+        })),
       },
       same_code_elsewhere: {
         total: moved.length,
-        items: moved
-          .slice(0, limit)
-          .map(([name, s]) => ({
-            data: fromPage('script', { values: [name, digests.get(s.digest)] }),
-            script: s.script,
-          })),
+        items: moved.slice(0, limit).map(([name, s]) => ({
+          data: fromPage('script', { values: [name, digests.get(s.digest)] }),
+          script: s.script,
+        })),
       },
     },
     note: 'Event and script numbers belong to the recording they came from. A page that was open longer or was clicked does more, so compare what is there, not only how much.',

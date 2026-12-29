@@ -4,6 +4,7 @@
 import { answerOf, failuresOf, plural, refOf } from './code-answer.js';
 import { formOf, scriptChanges } from './code-update.js';
 import { judged, rulesOf, seenBefore } from './code-check.js';
+import { parsedJson } from './exact-json.js';
 import { itemLine } from './follow.js';
 import { digestOf } from './name-book.js';
 import { isName } from './name-lines.js';
@@ -35,7 +36,7 @@ function textsOf(session) {
       all.add(text);
       if (/^\s*[[{]/.test(text)) {
         try {
-          all.add(JSON.stringify(JSON.parse(text)));
+          all.add(JSON.stringify(parsedJson(text)));
         } catch {} // It only looks like JSON.
       }
     }
@@ -47,7 +48,7 @@ export function codeVerbs(store, { str, int, open, hidden, byModel }) {
   const keptCode = (id) => {
     const [row] = store.all('SELECT * FROM checked_code WHERE id=?', id);
     if (!row) throw new Error(`No kept code ${id}. codes lists what there is`);
-    return { ...row, target: JSON.parse(row.target), rules: JSON.parse(row.rules), checks: JSON.parse(row.checks) };
+    return { ...row, target: JSON.parse(row.target), rules: parsedJson(row.rules), checks: JSON.parse(row.checks) };
   };
 
   const savedIds = () => store.all('SELECT id FROM instances ORDER BY id DESC').map((r) => String(r.id));
@@ -111,7 +112,7 @@ export function codeVerbs(store, { str, int, open, hidden, byModel }) {
     const found = cases.map((c) => ({ ...c, answers: results.get(c.id) ?? {} }));
     for (const f of found) f.wrong = judged(f.input, f.answers, rules);
     const good = found.filter((f) => !f.wrong);
-    const values = new Map(good.map((f) => [f, JSON.parse(f.answers.first.value)]));
+    const values = new Map(good.map((f) => [f, parsedJson(f.answers.first.value)]));
     const texts = opened && textsOf(opened.session);
     const near = opened ? good.filter((f) => f.recording === String(recording)) : [];
     const seen = near.map((f) => seenBefore(values.get(f), (text) => texts.has(text)));

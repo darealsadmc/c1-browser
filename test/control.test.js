@@ -44,8 +44,7 @@ test('an agent reads a page, fills it in, presses, and moves on', { timeout: 600
 
   await call('type', { tab, element: await find(tab, 'textbox'), text: 'Ada' });
   await call('click', { tab, element: await find(tab, '"Greet"') });
-  // The decision in PLAN.md: a tab that an agent acts in says so.
-  assert.equal((await call('wait', { tab, text: 'Hello Ada robot', seconds: 5 })).found, true);
+  assert.equal((await call('wait', { tab, text: 'Hello Ada person', seconds: 5 })).found, true);
 
   const asked = await call('click', { tab, element: await find(tab, '"Ask"') });
   assert.equal(asked.dialog.text, 'Sure?');

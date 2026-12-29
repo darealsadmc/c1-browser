@@ -15,6 +15,7 @@ import { judge, statesFor } from './compare.js';
 import { walk } from './truth.js';
 
 const PATIENCE = 3000; // Milliseconds for one run of a decompiled program
+const MOST_TRIES = 5; // For a run that was stopped by the clock while the computer did something else
 const EXAMPLES = 3;
 export const MOST_SECONDS = 60; // Of computing, for one case
 const MOST_HELD = 1500; // Megabytes with what is outside of V8's heap
@@ -149,7 +150,9 @@ function compile(code) {
   }
 }
 
-function tryProgram(made, globals, { seen, given, world, outcome, answer }, args) {
+export function tryProgram(made, globals, test, args, tries = MOST_TRIES) {
+  const { seen, given, world, outcome, answer } = test;
+  const before = process.cpuUsage();
   const stop = (why) => {
     throw Object.assign(new Error(why), { isStop: true });
   };
@@ -170,6 +173,10 @@ function tryProgram(made, globals, { seen, given, world, outcome, answer }, args
       ? { verdict: 'right' }
       : { verdict: 'wrong', said: String(said), right: String(right) };
   } catch (error) {
+    const { user, system } = process.cpuUsage(before);
+    const hadItsTime = (user + system) / 1000 >= PATIENCE / 2;
+    if (error.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT' && !hadItsTime && tries > 1)
+      return tryProgram(made, globals, test, args, tries - 1);
     // A fault, but one that everybody sees: no answer came out.
     return error.isStop ? { verdict: 'unknown', why: error.message } : { verdict: 'broken', said: String(error) };
   }

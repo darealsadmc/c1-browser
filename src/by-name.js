@@ -1,5 +1,5 @@
 // Which variable is meant where V8 looks one up by its name. It does so in functions with a direct eval, and in the
-// code that a direct eval made: a handler such as `eval('0,function (at) { out = r[2]; p = -1; }')` writes `out` and
+// code that a direct eval made: a handler made from the text `0,function (at) { out = r[2]; p = -1; }` writes `out` and
 // `p` that way. The trace tells the name and the value then, but not whose variable it is.
 //
 // All others use the place of a variable, a slot of a context. So when a slot holds another value than it had and no

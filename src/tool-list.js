@@ -21,7 +21,7 @@ const LISTED = new Set(Object.values(GROUPS).flat());
 const REPLACED = new Set(['instances']); // by recordings
 const WRITES = new Set([
   ...['blame', 'capture', 'watch', 'replay', 'taint', 'test', 'trace', 'what_if', 'go_to_call', 'step', 'end_replay'],
-  ...['note', 'revise', 'diff', 'import', 'confirm', 'name', 'check_name', 'check_code', 'try_script', 'bundle', 'mark', 'check_program'],
+  ...['note', 'revise', 'diff', 'import', 'confirm', 'name', 'check_name', 'check_code', 'try_script', 'bundle', 'mark', 'check_program', 'ghidra'],
 ]);
 const OUTSIDE = new Set(['blame', 'capture', 'watch']);
 
@@ -39,18 +39,19 @@ const schemaOf = (verb) => ({
   ...(neededBy(verb).length && { required: neededBy(verb) }),
   additionalProperties: false,
 });
+// By the protocol a tool that only reads needs no word about what it destroys.
+const hints = (readOnlyHint, destructiveHint, openWorldHint) => ({
+  readOnlyHint,
+  ...(!readOnlyHint && { destructiveHint }),
+  openWorldHint,
+});
 function toolOf(name, verb, panel) {
   return {
     name,
     title: spoken(name),
     description: verb.about,
     inputSchema: schemaOf(verb),
-    annotations: {
-      title: spoken(name), // For clients older than June 2025
-      readOnlyHint: isReadOnly(name, verb),
-      destructiveHint: !!verb.acts,
-      openWorldHint: verb.acts !== undefined || OUTSIDE.has(name),
-    },
+    annotations: hints(isReadOnly(name, verb), !!verb.acts, verb.acts !== undefined || OUTSIDE.has(name)),
     ...(verb.panel && { _meta: { ui: { resourceUri: panel } } }),
   };
 }
@@ -78,7 +79,7 @@ export function toolList(verbs, { panel, all = process.env.C1_TOOLS === 'all' } 
     title: spoken(name),
     description: `${about}: ${Object.keys(behind[name]).join(', ')}. With tool alone it explains that one.`,
     inputSchema: INPUT,
-    annotations: { title: spoken(name), readOnlyHint, destructiveHint: !readOnlyHint, openWorldHint: !readOnlyHint },
+    annotations: hints(readOnlyHint, true, !readOnlyHint),
   });
   const order = [...LISTED].filter((name) => verbs[name]);
   return {
@@ -90,6 +91,10 @@ export function toolList(verbs, { panel, all = process.env.C1_TOOLS === 'all' } 
     ],
   };
 }
+
+/** The list for clients from before June 2025, which look for the title in another place. */
+export const withOldTitles = (tools) =>
+  tools.map((tool) => ({ ...tool, annotations: { title: tool.title, ...tool.annotations } }));
 
 /** The names of the tools a client sees, apart by whether they only read. */
 export function namesByRight(verbs) {

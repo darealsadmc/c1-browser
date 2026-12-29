@@ -17,6 +17,7 @@ import {
   shorten,
 } from './flow.js';
 import { change, evaluate, isWhole, same, text, UNKNOWN, walk } from './formula.js';
+import { numbersOf } from './algorithm-runs.js';
 import { algorithmsIn } from './algorithms.js';
 import { Beginning, Guests } from './guests.js';
 import { addressLists, blockOf, functionsOf, instructionsOf } from './instructions.js';
@@ -474,7 +475,7 @@ export function decompile(lifted, explained, { run: index = 0, others = [] } = {
     .map((p) => (p.value instanceof Ref || p.value === UNKNOWN ? p.name : `${p.name} = ${text(num(p.value))}`))
     .join(', ');
   const found = algorithmsIn(
-    [...all.values()].map((f) => ({ name: f.guest.name, blocks: f.blocks })),
+    [...all.values()].map((f) => ({ name: f.guest.name, blocks: f.blocks, numbers: () => numbersIn(lifted, f.guest) })),
     main.initial,
   );
   const parts = [...all.values()];
@@ -590,6 +591,11 @@ function guestText(f, { all, guests, main, start, naming }) {
     ].map((l) => ({ ...l, text: `  ${l.text}` })),
     { text: '  };' },
   ];
+}
+// What the recorded runs of one function read and made.
+function numbersIn(lifted, guest) {
+  const own = new Set(guest.runs.map((r) => lifted.runs.indexOf(r)));
+  return numbersOf(lifted.steps.filter((s) => own.has(s.run)));
 }
 // The names of known algorithms, behind the line where the first of their constants is used.
 function marked(lines, found, unseen) {

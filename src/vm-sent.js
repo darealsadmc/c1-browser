@@ -2,12 +2,13 @@
 // browser, and at which instructions the readings in it were made. Both count the same steps of V8.
 import { follow } from './taint.js';
 
+// { handed, ended }, `ended` in words when the trace was too much to follow to its end. `handed` is
 // [{ to, argument, path, step, run, pieces: [{ text, from: [{ name, how, steps }] }] }]. `step` is the VM step that
 // was going on, or null if other code of the page sent it. `steps` are those of the VM that made this reading, none if
 // other code did.
-export function sentBy(view, records) {
+export function sentBy(view, records, limits) {
   const { states, lifted } = view;
-  const { handed, read } = follow(records);
+  const { handed, read, ended } = follow(records, undefined, { limits });
   // A run stands still while one of its instructions calls something, so the innermost run is the one that did it.
   const vmStep = (at) => {
     const n = states.stepAt(at);
@@ -18,7 +19,7 @@ export function sentBy(view, records) {
     return null;
   };
   const steps = new Map([...read].map(([name, at]) => [name, [...at].map(vmStep).filter((n) => n !== null)]));
-  return handed.map(({ step, to, argument, path, pieces }) => ({
+  const said = handed.map(({ step, to, argument, path, pieces }) => ({
     to,
     argument,
     path,
@@ -28,6 +29,7 @@ export function sentBy(view, records) {
       from: [...from].map(([name, how]) => ({ name, how, steps: steps.get(name) ?? [] })),
     })),
   }));
+  return { handed: said, ended };
 }
 // The last step of a run up to this one.
 function stepIn(states, run, n) {

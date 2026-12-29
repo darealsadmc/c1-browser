@@ -101,10 +101,15 @@ export function judge(store, source, file) {
   return { able: true, exact: source.exact, ...report, order, isParserKnown };
 }
 
+// Whether code started in another order than in the recording. One of the two may simply go on for longer.
+export const leftOrder = (report) => (report.order ?? []).some((t) => t.expected && t.got);
+
 // For everything that is read out of a replay which did not go as the recording, in numbers only. Null when it did.
 export function leftNote(report) {
-  if (!report || report.same) return null;
   const so = 'so this may not be what ran then';
+  if (report?.same && leftOrder(report))
+    return `the replay gave every recorded answer again, but the page's code started in another order, ${so}`;
+  if (!report || report.same) return null;
   if (!report.able) return `the replay could not give back recorded answers, ${so}`;
   const { handedBack, calls, real, left, exact } = report;
   if (!real && !left) return `the replay left the recorded way, ${so}`;

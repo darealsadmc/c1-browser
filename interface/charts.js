@@ -15,7 +15,7 @@ export const hideTip = () => { tip.hidden = true; };
 const weigh = { run: i => i.ms, take: callsOf, send: () => 1, store: i => i.count ?? 1, message: () => 1 };
 const sayWeight = { run: millis, take: count, send: count, store: count, message: count };
 const UNITS = { run: '', take: ' calls', send: ' requests', store: ' writes', message: ' messages' };
-const colour = name => {
+export const colour = name => {
   const probe = el('span');
   probe.style.color = `var(--${name})`;
   document.body.append(probe);

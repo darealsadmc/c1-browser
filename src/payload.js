@@ -2,32 +2,50 @@
 //
 // Three things that are known apart are put together here: which characters of the text came from which reading and in
 // which steps of V8 (src/taint.js), which instruction of the VM ran in which step (src/lift.js), and where the fields
-// are (src/text-fields.js).
+// are (src/deep-fields.js). src/put-by.js adds which function put each one there.
 import { add, follow, threadsOf } from './taint.js';
-import { placesOfFields } from './text-fields.js';
+import { MOST, deepFields } from './deep-fields.js';
+import { Nearest } from './nearest-text.js';
+import { Buffer } from './platform.js';
+import { PutBy } from './put-by.js';
 
+const NAMED = 60; // Fields that an error names
 const WAYS_OUT = /(fetch|sendBeacon|send|open|set \w+|Request|Blob|postMessage)$/;
 const textOf = (handed) => handed.pieces.map((p) => p.text).join('');
+// Bytes that are no text have a letter for each byte.
+const sentOf = (handed) => (handed.isBytes ? Buffer.from(textOf(handed), 'latin1') : textOf(handed));
 
 /**
- * What went out as the text that `is` accepts: { handed } with the steps in its pieces, or { others }: names of ways
- * out that took something else made of readings, for telling why there is no answer.
+ * What went out as the text or bytes that `is` accepts: { handed } with the steps in its pieces, or { others }: names
+ * of ways out that took something else made of readings, for telling why there is no answer. `ended` says where it
+ * stopped, when the trace was too much to follow. With `sent`, `near` is the text that is most like it.
  */
-export function findSent(records, is) {
+export function findSent(records, is, { limits, sent } = {}) {
   const others = new Map();
+  const nearest = new Nearest(sent);
+  let ended;
   for (const thread of threadsOf(records)) {
-    const { handed, odd } = follow(records, thread, { wanted: (h) => is(textOf(h)) });
-    const those = handed.filter((h) => is(textOf(h)));
+    const wanted = (h) => is(sentOf(h));
+    const { handed, odd, ended: stop } = follow(records, thread, { wanted, watch: new PutBy(wanted), limits });
+    const those = handed.filter(wanted);
     // The same text goes through JSON.stringify's result, a Request and fetch; the one that sends says it best.
     const found = those.find((h) => WAYS_OUT.test(h.to)) ?? those.at(-1);
-    if (found) return { handed: found, odd };
-    for (const h of handed) others.set(h.to, (others.get(h.to) ?? 0) + 1);
+    ended ??= stop;
+    if (found) return { handed: found, odd, ended };
+    for (const h of handed) {
+      others.set(h.to, (others.get(h.to) ?? 0) + 1);
+      nearest.take(textOf(h), h.to);
+    }
   }
-  return { others: [...others].map(([to, times]) => ({ to, times })) };
+  const near = nearest.found;
+  return { others: [...others].map(([to, times]) => ({ to, times })), ...(near && { near }), ended };
 }
 
-/** Each field of the text: { name, text, from: Map reading -> how it went in, as in src/taint.js, steps }. */
-export function fieldsFrom({ pieces }) {
+/**
+ * Each field of the text, also of what is encoded in it: { name, text, opened, from: Map reading -> how it went in, as
+ * in src/taint.js, steps, put, reads }. src/put-by.js has the last two. `isCut` on the list: there are more.
+ */
+export function fieldsFrom({ pieces, origins }) {
   let at = 0;
   const placed = pieces.map((p) => {
     const from = at;
@@ -35,13 +53,22 @@ export function fieldsFrom({ pieces }) {
     return { ...p, start: from, end: at };
   });
   const whole = pieces.map((p) => p.text).join('');
-  return placesOfFields(whole).map(({ name, from, to }) => {
+  const all = origins ?? deepFields(whole);
+  const fields = all.map(({ name, text, opened, from, to, sources: own, put, reads }) => {
     const mine = placed.filter((p) => p.start < to && p.end > from);
     const sources = new Map();
     for (const p of mine) for (const [reading, how] of p.from) add(sources, reading, how);
     const steps = [...new Set(mine.flatMap((p) => p.steps ?? []))].sort((a, b) => a - b);
-    return { name, text: whole.slice(from, to), from: sources, steps };
+    return { name, text, opened, from: own ?? sources, steps, put, reads };
   });
+  return Object.assign(fields, { isCut: all.isCut });
+}
+/** Why there is no field of this name, with those that are there. */
+export function noField(name, fields) {
+  const names = fields.slice(0, NAMED).map((f) => f.name);
+  const more = fields.length > NAMED ? ` and ${fields.length - NAMED} more` : '';
+  const missed = fields.isCut ? `. Only its first ${MOST} fields are looked at, and this can be a later one` : '';
+  return `This request has no field ${name}; it has ${names.join(', ')}${more}${missed}`;
 }
 
 /** The instructions of a lifted VM that ran in these steps of V8: Map run (from 1) -> Map address -> times. */

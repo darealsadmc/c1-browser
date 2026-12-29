@@ -25,8 +25,9 @@ function lengthOfEnding(labels) {
 
 /** The registered name of a host. An address of numbers, and an ending itself, belong to nobody else. */
 export function ownerOf(host) {
-  const name = host.replace(/:\d+$/, '');
-  if (/^[\d.]+$|^\[/.test(name)) return host;
+  // A browser opens example.com. with its last dot as well.
+  const name = host.replace(/:\d+$/, '').replace(/\.$/, '').toLowerCase();
+  if (/^[\d.]+$|^\[/.test(name)) return name;
   const labels = name.split('.');
   return labels.slice(-lengthOfEnding(labels) - 1).join('.');
 }

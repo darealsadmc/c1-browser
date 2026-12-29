@@ -76,9 +76,10 @@ export async function start(t, { profile: given, args = [], url = 'about:blank' 
   };
   return { profile, open, close, attach, targets };
 }
-export async function until(what, ask, wanted) {
+// Asks again and again, for 12 seconds if nobody says otherwise.
+export async function until(what, ask, wanted, seconds = 12) {
   let last;
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 5 * seconds; i++) {
     last = await ask().catch(e => e.message);
     if (wanted(last)) return last;
     await sleep(200);

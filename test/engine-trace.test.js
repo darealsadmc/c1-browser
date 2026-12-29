@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { findBrave } from '../src/browser.js';
-import { callEvents, callGraph, programsOf, wasmEvents } from '../src/call-trace.js';
+import { callEvents, callGraph, leavesOutBound, programsOf, wasmEvents } from '../src/call-trace.js';
 import { capture } from '../src/capture.js';
 import { readRecording } from '../src/recording.js';
 import { Shadow, codesOf, stepsOf } from '../src/shadow.js';
@@ -201,6 +201,11 @@ test('the verb for people and agents gives the same numbers', options, async () 
   );
   assert.ok(fibs.every((f) => f.function.url.endsWith('/vm.js') && f.function.from === start));
   assert.equal(told.cut, undefined);
+  assert.equal(told.not_counted, undefined);
+  // Either the engine counts bound built-in functions, or the answer says that it does not.
+  const { recording } = await traceRun(store, id, { level: 'calls+natives', parts: [{ source: VM }] });
+  const natives = await call('trace', { id, script, level: 'calls+natives' });
+  assert.equal(natives.not_counted !== undefined, leavesOutBound(recording.records));
   await assert.rejects(call('trace', { id, script: 999 }), /no script 999/);
 });
 

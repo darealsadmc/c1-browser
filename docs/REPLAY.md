@@ -74,6 +74,33 @@ Not covered: promises of other APIs, or with objects of the browser in them (`en
 which names storage has (`'x' in localStorage`, `Object.keys(localStorage)`), input by a person, WebRTC, memory that threads share, and the code of
 extensions, which runs beside the page. A clock read inside a browser function that is not in `kAnswered` is not noticed by any of this.
 
+## One answer changed
+
+`what_if` and `test` (`src/experiment.js`) replay a page with another answer to one API, next to a replay with nothing changed. Then a
+recorded result can be the wrong one: the page encrypts another text, writes another cookie, draws something else, and would be given what
+came of the old one. `src/read-back.js` finds these results:
+
+| Why | Found by |
+|---|---|
+| the page put something else in | the records of both replays: arguments of `encrypt` and `sign`, writes of storage and cookies, `fillText`, arguments of `getParameter` and the like |
+| the recording does not hold everything that goes in | the API, from the changed answer on: keys, storage written by name, other drawing, sound, sizes of elements |
+
+From the first of them on, the browser works out the results of that API by itself. That needs two more replays, one with the change and one
+with nothing changed:
+
+- the one with nothing changed sends what was recorded: then the changed one is right, and its field is `changed` or the same;
+- it does not: a field that did not change is in `not_known`. A key made with `generateKey` is new each time, so nothing that was encrypted
+  with it can be told. `test` says `undecided` for such a field.
+
+More results can follow from the new ones, so this goes on for at most three rounds. After that every field that stayed the same is not known.
+`replays` in the answer says how many it took, 2 to 8, and `--replays N` gives a limit.
+
+`try_script` looks at the inputs too and says `undecided` instead of `same` when the other script put something else in. `probe_map` with
+`try` then says that it is not known whether an API matters.
+
+Not covered: the answers of servers are the recorded ones, also to a request with other contents. A worker asks `WorkerNavigator`, which is
+another API; `change.not_changed` names it.
+
 ## Another script in the place of a recorded one
 
 `c1 try <session:script> [file]`, verb `try_script`: the page runs again with other code where one of its scripts stood, and every field it
@@ -201,6 +228,15 @@ next, `core/c1/turn_order.cc`, and only in a replay; all others ask it.
 - After five of those in a row, or 30 seconds of such waiting in one thread, the order is given up and nothing is held any more. The report
   says so: which turn it waited for and what went first instead. These are per thread; a page with frames of other sites has several.
 - Between threads nothing else is needed: a message cannot come before it was sent.
+
+Why it has to be held. Each of these is decided by real time, which no tape gives back:
+
+- The HTML parser gives the thread back when it has worked for 10 ms (`GetDefaultTimedBudget` in `html_document_parser.cc`). Whether a redraw or an
+  event comes between two scripts of the page depends on whether the first ended after 9.8 or 10.1 ms.
+- The `error` or `load` of an image or script comes when its answer comes. An answer that is faster than the recorded one is as wrong as a slower one.
+- While the head is parsed, Blink sends only two requests of medium priority at once (`resource_load_scheduler.cc`).
+
+`same` in the report is the place of the first difference. It does not say how many turns came in order after that.
 
 Known limits:
 

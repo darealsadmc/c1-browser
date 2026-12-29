@@ -8,6 +8,7 @@ export class Palette {
   #find; // text -> groups of what the recording holds
   #own; // () -> [{ kind, rows: [{ name, about, run }] }]: what the page itself knows
   #open; // (kind, row)
+  #where; // () -> the site that is looked through, or nothing for all
   #rows = [];
   #at = 0;
   #asked = 0;
@@ -24,10 +25,11 @@ export class Palette {
     spellcheck: 'false',
   });
 
-  constructor({ find, own, open }) {
+  constructor({ find, own, open, where }) {
     this.#find = find;
     this.#own = own;
     this.#open = open;
+    this.#where = where;
     this.node = el('dialog', { id: 'palette', 'aria-label': 'Go to' }, this.#input, this.#list);
     this.#input.oninput = () => this.#look();
     this.#input.onkeydown = (e) => this.#key(e);
@@ -82,11 +84,15 @@ export class Palette {
       return el('section', { role: 'group', 'aria-label': kind }, head, ...rows.map(line));
     };
     const none =
-      !groups.length && el('p', { class: 'soft' }, isLooking ? 'Reading names…' : 'Nothing has this in its name');
+      !groups.length && el('p', { class: 'soft' }, isLooking ? 'Reading names…' : this.#nothing());
     this.#list.replaceChildren(...groups.map(part), ...(none ? [none] : []));
     this.#choose(Math.min(at, Math.max(0, this.#rows.length - 1)));
   }
 
+  #nothing() {
+    const where = this.#where();
+    return `Nothing ${where ? `on ${where} ` : ''}has this in its name`;
+  }
   #choose(at, isSeen = true) {
     this.#at = at;
     const all = [...this.#list.querySelectorAll('[role="option"]')];

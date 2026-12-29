@@ -6,6 +6,7 @@ import { capture } from './capture.js';
 import { knowsMakers, madeBy } from './made-scripts.js';
 import { Buffer } from './platform.js';
 import { readRecording } from './recording.js';
+import { leftNote } from './replay.js';
 import { Store } from './store.js';
 
 export const LEVELS = ['calls', 'calls+natives', 'steps', 'accesses', 'program', 'wasm'];
@@ -90,9 +91,20 @@ export function madeNotes({ known, texts, unmet, unwatched, left }, all = 'every
   return out;
 }
 
-// The recording of that replay, its bytes, how well it went (`replay`, see replay.js), and `traced`: what the hook found
-// of the chosen parts. `want.follow` is the number of a script whose made scripts are watched as well; then `made` says what
-// became of them, with `left`: how many texts did not fit into the command line.
+/** Why a replay has no trace of the script, for its error. */
+export function unreached({ late, replay }) {
+  const why = [
+    late && `it was ended after ${late} seconds, while the page was still at work`,
+    leftNote(replay)?.replace(/, so this may not be what ran then$/, ''),
+    replay?.exact === false && 'record the page again',
+  ].filter(Boolean);
+  return `The replay did not reach this script${why.length ? `: ${why.join('; ')}` : ''}`;
+}
+
+// The recording of that replay, its bytes, how well it went (`replay`, see replay.js), and `traced`: what the hook
+// found of the chosen parts. `want.follow` is the number of a script whose made scripts are watched as well; then
+// `made` says what became of them, with `left`: how many texts did not fit into the command line. `late`: the seconds
+// after which a replay that was still running was ended.
 export async function traceRun(store, id, want, { seconds = SECONDS } = {}) {
   const room = Store.temporary();
   const isFollowed = want.follow !== undefined && want.level !== 'wasm';
@@ -120,6 +132,7 @@ export async function traceRun(store, id, want, { seconds = SECONDS } = {}) {
       recording,
       bytes,
       traced,
+      late: room.all("SELECT id FROM gaps WHERE instance=? AND what='timeout'", made).length ? seconds : undefined,
       replay: JSON.parse(room.instance(made).config).replay,
       ...(isFollowed && {
         made: {

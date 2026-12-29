@@ -2,11 +2,13 @@
 #split, .edge { display: none; }
 #dock { display: flex; flex-direction: column; min-height: 0; border-top: 1px solid var(--rule); }
 #nav { overflow: auto; background: var(--card); border-right: 1px solid var(--rule); }
+#nav .chips { padding: 4px 4px 0; }
 #nav input { position: sticky; top: 0; z-index: 2; display: block; width: calc(100% - 8px); height: 24px; margin: 3px 4px; }
 #nav .head { top: 30px; }
 #turn-back::before, #turn-on::before { clip-path: polygon(62% 6%, 76% 18%, 42% 50%, 76% 82%, 62% 94%, 18% 50%); }
 #turn-on::before { transform: scaleX(-1); }
-#anywhere::before { width: 13px; height: 13px; border: 2px solid currentColor; border-radius: 3px; background: linear-gradient(currentColor, currentColor) center / 6px 2px no-repeat; }
+.key { flex: none; align-self: center; height: 20px; padding: 0 6px; border: 1px solid var(--rule); border-radius: 4px; font: 11px/18px "Inter Variable", Inter, system-ui, sans-serif; color: var(--soft); }
+.key:hover { color: var(--ink); border-color: var(--axis); }
 .bar .icon:disabled { opacity: 0.35; }
 #palette { width: min(640px, calc(100vw - 24px)); max-height: 72vh; margin: 9vh auto auto; padding: 0; overflow: hidden; color: var(--ink); background: var(--card); border: 1px solid var(--rule); border-radius: 10px; box-shadow: 0 12px 40px #0006; }
 #palette[open] { display: flex; flex-direction: column; }

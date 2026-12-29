@@ -1,6 +1,8 @@
-// The notebook. What a model writes is a suggestion until a test in a replay supports it or a person confirms it; the note says which.
-import { evidenceOf } from './evidence.js';
-import { experiment, EXPECT, whatIf } from './experiment.js';
+// The notebook. What a model writes is a suggestion until a test in a replay supports it or a person confirms it; the
+// note says which. Both belong to the words and the evidence they were given for: when one of these changes, the entry
+// begins again and says who changed it, when, and what it was before. What a person decided stands above any test.
+import { EVIDENCE, evidenceOfSession, sessionWith } from './evidence.js';
+import { experiment, EXPECT, MOST, whatIf } from './experiment.js';
 import * as unsaved from './opened-answers.js';
 import { fromPage, render } from './untrusted.js';
 
@@ -13,6 +15,14 @@ export const STATES = {
   refuted: 'a test in a replay came out differently',
   confirmed: 'a person looked at it and agrees',
 };
+/** The state of the entry `n` with these tests: [{ result: 'pass' or 'fail' }]. */
+export function stateAfter(n, tests) {
+  // Stores of earlier versions did not write down that it was a person.
+  const isDecided = n.decided || n.state === 'confirmed' || (n.state === 'refuted' && !n.tests);
+  // One test that fails weighs more than any number that passed, and the word of a person more than any test.
+  if (isDecided) return n.state;
+  return tests.some((t) => t.result === 'fail') ? 'refuted' : 'supported';
+}
 const REFS =
   'Evidence: instance:3, request:12, script:4, frame:7, event:90, or live:90 for an event of the open browser, which is written into the note';
 
@@ -46,18 +56,14 @@ export function noteVerbs(store, { str, int, flag, open, byModel, alone, row, se
       list
         .map((r) => {
           const [kind, id] = r.split(':');
-          if (kind === 'live') return evidenceOf(store, { recording: 'live' });
-          return evidenceOf(store, {
-            id:
-              kind === 'instance'
-                ? Number(id)
-                : store.all(`SELECT instance FROM ${TABLES[kind]} WHERE id=?`, Number(id))[0]?.instance,
-          });
+          if (kind === 'live') return EVIDENCE.live;
+          return evidenceOfSession(store, kind === 'instance' ? Number(id) : sessionWith(store, TABLES[kind], id));
         })
         .filter(Boolean),
     ),
   ];
-  const shown = ({ data, tests, state, ...n }) => {
+  const shown = ({ data, tests, state, decided, history, ...n }) => {
+    const before = JSON.parse(history ?? '[]');
     const { seen, ...rest } = data ? JSON.parse(store.get(data)) : {};
     const list = JSON.parse(n.refs);
     const from = evidence(list);
@@ -65,6 +71,8 @@ export function noteVerbs(store, { str, int, flag, open, byModel, alone, row, se
       ...n,
       refs: list,
       ...(state && { state, means: STATES[state] }),
+      ...(before.length && !decided && !tests && { note: changedNote(before) }),
+      ...(before.length && { revised: before.map(revisionOf) }),
       ...(from.length && { evidence: from }),
       ...(seen && {
         seen: Object.entries(seen).map(([ref, what]) => ({ refs: [ref], data: fromPage('value', { data: what }) })),
@@ -72,6 +80,19 @@ export function noteVerbs(store, { str, int, flag, open, byModel, alone, row, se
       ...(Object.keys(rest).length && { data: rest }),
       ...(tests && { tests: JSON.parse(tests) }),
     };
+  };
+  const revisionOf = ({ created, state, text, refs: old, by }) => ({
+    created,
+    ...(state && { state }),
+    data: fromPage('note', { text, refs: old.length ? old : undefined, by }),
+  });
+  // The change that took a decision or a test away is the one to know about, also when others came after it.
+  // `person` was written by us, `by` is what an agent calls itself.
+  const changedNote = (all) => {
+    const lost = all.findLast((x) => !['suggestion', 'stated', null].includes(x.state));
+    const { created, state, what, person } = lost ?? all.at(-1);
+    const change = `${person ? 'A person' : 'An agent'} changed its ${what} at ${created}.`;
+    return lost ? `${change} Before, it was ${state}: ${STATES[state]}. That does not hold for what it says now.` : change; // prettier-ignore
   };
   const read = (id) => shown(row('notes', id));
   const first = byModel ? 'suggestion' : 'stated';
@@ -85,8 +106,7 @@ export function noteVerbs(store, { str, int, flag, open, byModel, alone, row, se
       ...JSON.parse(n.tests ?? '[]'),
       { created: now(), ...asked, result: result.result, why: result.why },
     ];
-    // One test that fails weighs more than any number that passed.
-    const state = tests.some((t) => t.result === 'fail') ? 'refuted' : 'supported';
+    const state = stateAfter(n, tests);
     store.update('notes', id, { tests: JSON.stringify(tests), state, updated: now() });
   }
 
@@ -94,13 +114,14 @@ export function noteVerbs(store, { str, int, flag, open, byModel, alone, row, se
     id: int('Instance id of a capture made with C1'),
     api: str('What to change, as events name it, such as Navigator.userAgent'),
     value: str('What the page is told instead'),
-    call: int('Only this call of it, by its number from calls; default is every call'),
+    call: int('Only this call, by its number from calls; default every call'),
     page: int('Only in this page or worker, by its number from calls'),
+    replays: int(`Most replays. Fewer leave more not_known`, 2, MOST),
   };
   const verbs = {
     what_if: {
       about:
-        'Change one answer of the browser in an offline replay and list everything that comes out differently: fields the page sends, APIs it asks more or less often, and the place in the code where it first took another way. For finding out what an answer decides; use test to check a claim.',
+        'Change one answer of the browser in an offline replay and list everything that comes out differently: fields the page sends, APIs asked more or less often, and where the code first took another way. not_known: the same, maybe only because a result came from the recording. To find out what an answer decides; test checks a claim.',
       args: ['id', 'api', 'value', 'call'],
       need: ['id', 'api', 'value'],
       props: changeOne,
@@ -162,21 +183,37 @@ export function noteVerbs(store, { str, int, flag, open, byModel, alone, row, se
     },
     revise: {
       about:
-        'Change the text or evidence of a notebook entry. New words have not been tested, so its state begins again.',
+        'Change the text or evidence of a notebook entry. Nobody has tested or confirmed the new ones, so its state begins again, and the entry keeps what it was.',
       args: ['id', 'text', 'refs'],
       need: ['id'],
-      props: { id: int('Note id'), text: { ...str('New text'), minLength: 1 }, refs },
-      run({ id, text, refs: list }) {
+      props: {
+        id: int('Note id'),
+        text: { ...str('New text'), minLength: 1 },
+        refs,
+        by: str('Who you are, the same words each time'),
+      },
+      run({ id, text, refs: list, by }) {
         const n = row('notes', id);
-        const data = n.data ? JSON.parse(store.get(n.data)) : {};
-        if (list) data.seen = { ...data.seen, ...checkRefs(list) };
-        const other = text !== undefined && text !== n.text;
+        const { seen: old = {}, ...data } = n.data ? JSON.parse(store.get(n.data)) : {};
+        const had = JSON.parse(n.refs);
+        const seen = list ? checkRefs(list) : old;
+        const isOther = {
+          text: text !== undefined && text !== n.text,
+          // A number of the open browser can mean another event by now, so what was seen counts as well.
+          evidence: !!list && JSON.stringify([list, seen]) !== JSON.stringify([had, old]),
+        };
+        const what = ['text', 'evidence'].filter((part) => isOther[part]).join(' and ');
+        if (!what) return read(id);
+        const person = !byModel;
+        const said = { created: now(), by: (by ?? (person ? 'a person' : 'an agent')).slice(0, 60), person, what };
+        const history = [...JSON.parse(n.history ?? '[]'), { ...said, state: n.state, text: n.text, refs: had }];
         store.update('notes', id, {
           text: text ?? n.text,
-          refs: list ? JSON.stringify(list) : n.refs,
-          data: keep(data.seen && !Object.keys(data.seen).length ? { ...data, seen: undefined } : data),
-          updated: now(),
-          ...(other && { state: first, tests: null }),
+          refs: JSON.stringify(list ?? had),
+          data: keep({ ...data, ...(Object.keys(seen).length && { seen }) }),
+          updated: said.created,
+          history: JSON.stringify(history),
+          ...{ state: first, tests: null, decided: null },
         });
         return read(id);
       },
@@ -206,7 +243,8 @@ export function noteVerbs(store, { str, int, flag, open, byModel, alone, row, se
         props: { id: int('Note id'), not: flag('It is wrong') },
         run({ id, not }) {
           row('notes', id);
-          store.update('notes', id, { state: not ? 'refuted' : 'confirmed', updated: now() });
+          const at = now();
+          store.update('notes', id, { state: not ? 'refuted' : 'confirmed', decided: at, updated: at });
           return read(id);
         },
       },

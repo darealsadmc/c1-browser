@@ -8,12 +8,21 @@ import { explained, toolList } from '../src/tool-list.js';
 import { desk } from './desk.js';
 import { HOME, shop, Site } from './shop.js';
 
-const LIST = 42_000; // Characters. It was 63,600 with every tool in it, and it goes into every conversation.
+// Characters. The list goes into every conversation; it was 63,600 with every tool in it. Each tool has room of its
+// own, so that a longer text of one does not take it from the others. A new tool goes behind `more` or `change`, where
+// it costs its name; to list it by itself is a decision about the whole.
+const LIST = 42_000;
+const TOOL = 1600;
+const LARGER = { vm: 3400 }; // Twelve views of one thing
 
 test('the list is short, and no tool asks for a session under another name', (t) => {
   const { verbs } = desk(t);
   const { tools, behind } = toolList(verbs, { all: false });
-  assert.ok(JSON.stringify(tools).length < LIST, `${JSON.stringify(tools).length} characters`);
+  const size = JSON.stringify(tools).length;
+  assert.ok(size < LIST, `${size} characters`);
+  const sizes = tools.map((tool) => [tool.name, JSON.stringify(tool).length]);
+  const tooLong = sizes.filter(([name, n]) => n > (LARGER[name] ?? TOOL));
+  assert.deepEqual(tooLong, [], 'say it shorter, or leave it for the first call');
   const reachable = new Set([...tools.map((x) => x.name), ...Object.values(behind).flatMap(Object.keys)]);
   const missing = Object.keys(verbs).filter((name) => !reachable.has(name));
   assert.deepEqual(missing, ['instances'], 'recordings takes its place');
@@ -110,4 +119,16 @@ test('an overview shows a few readings of a group with their values, and names t
   const rows = pages[0].takes['Screen and window'];
   assert.deepEqual(rows.slice(0, 4).map((r) => r.api), names.slice(0, 4).map((n) => `Screen.${n}`)); // prettier-ignore
   assert.deepEqual(rows[4], { more: '2 more', others: ['Screen.colorDepth', 'Screen.pixelDepth'] });
+});
+
+test('overview and slice count the same requests as failed', async (t) => {
+  const { call, file } = desk(t);
+  const site = new Site();
+  const at = site.script(`${HOME}app.js`, 'function look(){}');
+  for (const status of [200, 304, 404, 500]) site.request(at(1), `${HOME}x${status}`, { status });
+  const recording = file('failed.c1rec', site.end());
+  const { pages } = await call('overview', { recording });
+  assert.equal(pages[0].sends[0].failed, 2);
+  const { rows } = await call('slice', { recording, view: 'hosts' });
+  assert.equal(rows[0].failed, 2);
 });
