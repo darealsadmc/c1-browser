@@ -5,7 +5,9 @@
 //   possible   some of that was seen but not enough. One recording alone never gives more than this
 //   list       a fixed list whose pieces each stand at one place and always lead to the same next one, such as
 //              flattened code
+//   apart      each number picks something that has nothing to do with the others, such as a template for each row
 //   parser     the numbers are input that is being read, not a program
+import { isApart } from './apart.js';
 import { sameProgram, signs } from './detect.js';
 import { text } from './formula.js';
 import { Ref } from './shadow.js';
@@ -94,6 +96,9 @@ export function isVm(lifted, other = null) {
   else if (s.own < 2) verdict = 'parser';
   // One loop looks the same, but it goes back in its list, and its instructions take something out of it.
   else if (!s.reused && !s.branches && !(back && hasOperands)) verdict = 'list';
+  // Nothing ran twice, not even in another list, such as modules that load one another.
+  else if (s.steps === s.opcodes) verdict = 'list';
+  else if (isApart(lifted)) verdict = 'apart';
   else if (same !== null && s.branches && s.shared && s.own >= s.opcodes / 2 && s.path >= 0.75) verdict = 'vm';
   // A VM can have several numbers for one instruction, but its programs then jump or have operands.
   const isText = isOneByOne && !back && s.own < s.opcodes / 2;

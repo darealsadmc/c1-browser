@@ -43,6 +43,7 @@ export const DELETES = 'delete []';
 const primitive = (v) => v !== OTHER && !(v instanceof Ref);
 export const isText = (v) => typeof v === 'string' || (v instanceof Ref && v.what === 'text');
 const MOST_ALIKE = 6; // Levels of two calculations that are compared
+const MOST_PARTS = 8; // Of a sum that is taken apart
 const MOST_LETTERS = 16; // Of a piece that is read letter by letter
 const letterOf = (char) => ({
   op: 'call',
@@ -61,26 +62,41 @@ const numberOf = (node) => {
   if (isLetter) return made;
   return { op: '&', args: [made, constant(65535)], v: made.v & 65535 };
 };
-// How far one address is behind another, if that is so in every step: 2 for `(n + 1) * 2` and `n * 2`.
+// How far one address is behind another, if that is so in every step: 2 for `(n + 1) * 2 + from` and `from + n * 2`.
 const gap = (a, b) => {
-  const [one, other] = [partsOf(a), partsOf(b)];
-  if (one.of.op === 'const' && other.of.op === 'const') return b.v - a.v;
-  return one.times === other.times && isAlike(one.of, other.of) ? other.more - one.more : NaN;
-};
-// A number as `of * times + more`.
-const partsOf = (node) => {
-  let [of, times, more] = [node, 1, 0];
-  for (;;) {
-    const [next, by] = of.args;
-    if (by?.op !== 'const' || !Number.isInteger(by.v) || typeof next.v !== 'number') break;
-    if (of.op === '+') more += times * by.v;
-    else if (of.op === '-') more -= times * by.v;
-    else if (of.op === '*') times *= by.v;
-    else if (of.op === '<<' && by.v >= 0 && by.v < 8) times *= 2 ** by.v;
-    else break;
-    of = next;
+  const [one, other] = [sumOf(a), sumOf(b)];
+  const left = [...other.parts];
+  for (const [node, times] of one.parts) {
+    const n = left.findIndex(([is, by]) => by === times && isAlike(is, node));
+    if (n < 0) return NaN;
+    left.splice(n, 1);
   }
-  return { of, times, more };
+  return left.length ? NaN : other.more - one.more;
+};
+// A number as `parts` that are added up, each [node, how many times], and a constant `more`.
+const sumOf = (whole) => {
+  const parts = [];
+  let more = 0;
+  const todo = [[whole, 1]];
+  while (todo.length) {
+    const [node, times] = todo.pop();
+    const { op, args } = node;
+    const isWhole = (n) => n?.op === 'const' && Number.isInteger(n.v);
+    const by = args.findIndex(isWhole);
+    if (isWhole(node)) more += times * node.v;
+    else if (
+      args.length !== 2 ||
+      args.some(({ v }) => typeof v !== 'number') ||
+      parts.length + todo.length > MOST_PARTS
+    )
+      parts.push([node, times]);
+    else if (op === '+') todo.push([args[0], times], [args[1], times]);
+    else if (op === '-') todo.push([args[0], times], [args[1], -times]);
+    else if (op === '*' && by >= 0) todo.push([args[1 - by], times * args[by].v]);
+    else if (op === '<<' && by === 1 && args[1].v >= 0 && args[1].v < 8) todo.push([args[0], times * 2 ** args[1].v]);
+    else parts.push([node, times]);
+  }
+  return { parts, more };
 };
 // Whether two nodes are the same calculation with the same places, such as `at * 2` that was worked out twice.
 const isAlike = (a, b, depth = 0) => {
@@ -368,7 +384,9 @@ export class Shadow {
     this.#eyes = eyes;
     this.#literalsOf = literalReader(records);
     this.#long = longTexts(records);
-    const isByName = [...this.#codes.values()].some((c) => [...c.at.values()].some((i) => i.name === 'StaLookupSlot'));
+    const isByName = [...this.#codes.values()].some((c) =>
+      [...c.at.values()].some((i) => /^(StaLookup|LdaLookupContext)Slot/.test(i.name)),
+    );
     this.#byName = isByName ? new ByName(records, isSame) : null;
   }
   get codes() {
@@ -626,7 +644,7 @@ export class Shadow {
     const code = this.#codes.get(in_.varint());
     if (!code) throw new Error('A function without its bytecodes: the trace cannot be read');
     const values = Array.from({ length: in_.varint() }, () => this.#value(in_));
-    const passed = this.#passed(this.#frames.at(-1), code);
+    const passed = this.#toSetter(this.#frames.at(-1), values) ?? this.#passed(this.#frames.at(-1), code);
     const caller = this.#frames.at(-1);
     const frame = {
       code,
@@ -674,6 +692,13 @@ export class Shadow {
   #allGiven(values, passed) {
     const at = (n) => (n < values.length ? values[n] : passed[n] ? passed[n].v : OTHER);
     return Array.from({ length: Math.max(values.length, passed.length) }, (_, n) => at(n));
+  }
+  // What `object.key = value` gives to a setter of the script, or null if this is none. A trap of a Proxy or a key that
+  // is made to a text has another `this`.
+  #toSetter(caller, values) {
+    const { last, set } = caller ?? {};
+    if (!set || set.by !== last || values.length !== 2) return null;
+    return set.object.v instanceof Ref && isSame(set.object.v, values[0]) ? [set.object, set.node] : null;
   }
   // What the caller gave, when the caller is known: receiver first. When it gave a list to be spread, that is `list`,
   // and its entries begin at `at`.
@@ -1098,6 +1123,7 @@ export class Shadow {
       case 'SetNamedProperty':
       case 'DefineNamedOwnProperty':
       case 'DefineNamedOwnPropertyInLiteral':
+        f.set = { by: i, object: this.#get(f, o[0]), node: acc };
         this.#store(this.#get(f, o[0]), pool(1), acc);
         f.acc = constant(OTHER);
         return;
@@ -1125,6 +1151,7 @@ export class Shadow {
       case 'SetKeyedProperty':
       case 'DefineKeyedOwnProperty':
       case 'StaInArrayLiteral':
+        f.set = { by: i, object: this.#get(f, o[0]), node: acc };
         this.#store(this.#get(f, o[0]), this.#get(f, o[1]), acc);
         f.acc = constant(OTHER);
         return;
