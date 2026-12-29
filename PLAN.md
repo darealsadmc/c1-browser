@@ -68,7 +68,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] Scripts that fail to compile | M2 | 1 | C++ | Kept with their full text and marked as never run
 - [x] Sensor-collection map | M2 | 3 | C++, JavaScript | Which mouse, touch, key, scroll and motion data a page listens for and reads, how often and by which line
 - [x] Budget for long values | M2 | 1 | C++ | One noisy API cannot push other records out of the buffer; a page that lost 6,459 records now loses none
-- [x] Native network recording | M2 | 4 | C++ | Requests, headers, uploads, files, bodies and WebSocket messages taken in the network service, with every byte
+- [~] Native network recording | M2 | 4 | C++ | Requests, headers, uploads, files, bodies and WebSocket messages taken in the network service, with every byte. Missing: the body that a 307 or 308 redirect sends again is empty at the second address, and no gap says so; 68 of 69 other bodies and all WebSocket messages agree with the server
 - [x] Server answers in live sessions | M2 | 2 | JavaScript | Full requests, answers and headers are kept, so a live session can be run again offline
 - [x] Native script recording | M2 | 4 | C++ | Every script and WASM module that runs, also eval, new Function, blobs and workers, with full text and who made it; captured BotGuard's hidden 69 KB script on YouTube
 - [x] Always-on recording | M2 | 2 | C++, JavaScript | "c1 browse" records normal browsing into parts and removes the oldest above 4 GB; "c1 import" turns a recording into a saved session
