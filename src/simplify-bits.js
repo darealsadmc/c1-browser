@@ -7,6 +7,7 @@ import { inputsFor } from './chosen-inputs.js';
 import { equal, isEqual, kindsOf, tryOut, withNames } from './equal.js';
 import { calculate, inside, operate, unknownsOf } from './expression.js';
 import { text, walk } from './formula.js';
+import { callsIn } from './readings.js';
 
 const FIRST = 24; // Inputs for comparing guesses
 const UNKNOWNS = 4; // More than so many make too many small formulas
@@ -129,8 +130,10 @@ class Simplifier {
   proven = []; // { from, to }
   open = []; // Shorter ones that nobody could prove: { from, to, verdict, cases, why }
   #done = new Map();
-  constructor(kinds, options) {
-    Object.assign(this, { kinds, options });
+  // `calls`: unknown values that are calls. Around one nothing is changed, because it can give something else each
+  // time and change what is read after it.
+  constructor(kinds, calls, options) {
+    Object.assign(this, { kinds, calls, options });
   }
 
   /** The formula with every part that has a shorter form replaced by it. */
@@ -156,6 +159,7 @@ class Simplifier {
     const size = sizeOf(f);
     const names = [...unknownsOf([f], this.kinds).keys()];
     if (size < 3 || size > LARGEST || names.length > UNKNOWNS) return f;
+    if (names.some((name) => this.calls.has(name))) return f;
     const mine = Object.fromEntries(names.map((name) => [name, this.kinds[name]]));
     const list = Object.values(mine);
     const inputs = [...inputsFor(list, constantsOf(f), FIRST)].map(
@@ -235,7 +239,8 @@ class Simplifier {
 export async function simplify(f, { kinds: chosen, ...options } = {}) {
   const kinds = kindsOf([f], chosen);
   const named = withNames(f, kinds);
-  const worker = new Simplifier(kinds, options);
+  const calls = [...unknownsOf([f], kinds)].filter(([, g]) => callsIn([g], kinds).length);
+  const worker = new Simplifier(kinds, new Set(calls.map(([name]) => name)), options);
   const formula = await worker.simpler(named);
   // Each step was right by itself. This looks at all of them together, where 0 and -0 could matter.
   if (tryOut(named, formula, kinds).counter)

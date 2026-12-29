@@ -1,4 +1,5 @@
 // Looks at expressions that choose between two things, for src/unflatten.js.
+import { withParts } from './rewrite.js';
 import { below, isFunction } from './scopes.js';
 
 export const COMPARES = new Set(['==', '!=', '===', '!==', '<', '>', '<=', '>=']);
@@ -55,12 +56,12 @@ export function* calculatedFrom(node) {
   for (const x of below(node))
     if (!(node.type === 'ConditionalExpression' && x === node.test)) yield* calculatedFrom(x);
 }
-// A copy of an expression with another part. It can be worked out, but it has no text.
+// A copy of an expression with another part.
 export function replaced(node, part, to) {
   if (node === part) return to;
-  let copy = node;
+  const parts = {};
   const put = (key, value) => {
-    if (value !== node[key]) copy = { ...copy, [key]: value };
+    if (value !== node[key]) parts[key] = value;
   };
   for (const [key, value] of Object.entries(node)) {
     if (value?.type) put(key, replaced(value, part, to));
@@ -69,5 +70,6 @@ export function replaced(node, part, to) {
       if (list.some((x, n) => x !== value[n])) put(key, list);
     }
   }
-  return copy; // Names stay the same nodes, because the scope knows them by that
+  // Names stay the same nodes, because the scope knows them by that.
+  return Object.keys(parts).length ? withParts(node, parts) : node;
 }
