@@ -31,7 +31,7 @@ function turn([key, down] = [], column) {
 
 export const tsv = ({ columns, rows }) => [columns.map(c => c.title), ...rows.map(r => columns.map(c => text(c, r).replaceAll(/[\t\r\n]+/g, ' ')))].map(line => line.join('\t')).join('\n');
 
-const NARROW = 500; // A view of less than this cuts names itself
+const NARROW = 500; // A list of less than this cuts names itself
 const shorts = new Map(); // table and column -> its names
 let letterWidth = 0;
 function lettersIn(width) {
@@ -44,10 +44,10 @@ function lettersIn(width) {
   return Math.floor(width / letterWidth);
 }
 // Gives cut(column, row, text): the name of a row as it fits.
-function cutter(app, table, columns) {
-  if (app.room >= NARROW) return (c, row, words) => c.apart?.(row) ?? words;
+function cutter(room, table, columns) {
+  if (room >= NARROW) return (c, row, words) => c.apart?.(row) ?? words;
   // A pane that scrolls has its bar inside.
-  const letters = new Map(widthsOf(columns, app.room - 16).map((width, k) => [columns[k].key, lettersIn(width)]));
+  const letters = new Map(widthsOf(columns, room - 16).map((width, k) => [columns[k].key, lettersIn(width)]));
   return (c, row, words) => {
     if (!c.apart) return words;
     const key = `${table} ${c.key}`;
@@ -56,13 +56,14 @@ function cutter(app, table, columns) {
   };
 }
 
+// room: the width of the list, where it is not that of the view.
 // `fixed` rows have an order that is part of what they say, so nobody can sort them.
-export function grid(app, name, { columns, rows, attributes, most = Infinity, sort: first, fixed, empty = 'No rows' }) {
+export function grid(app, name, { columns, rows, attributes, most = Infinity, sort: first, fixed, empty = 'No rows', room = app.room }) {
   const sort = !fixed && name in app.state.sort ? app.state.sort[name] : first;
   const list = sorted(rows, columns, sort).slice(0, most);
   const shown = app.columns.shown(name, columns, app.room);
   const tracks = tracksOf(shown);
-  const cut = cutter(app, name, shown);
+  const cut = cutter(room, name, shown);
   const line = (props, ...cells) => {
     const node = el('div', { role: 'row', ...props }, ...cells);
     node.style.gridTemplateColumns = tracks;

@@ -303,12 +303,14 @@ export function trace(app, items) {
 // --- Overview
 const DIFF = { added: '+', changed: '~', gone: '-' };
 const WHAT = { scripts: 'script', hosts: 'host', readings: 'api', cookies: 'cookie' };
+const CARD = 472; // The least width of a card of the overview, and the space after it
+const cardRoom = app => (app.room + 12) / Math.max(1, Math.floor((app.room + 12) / CARD)) - 12;
 function changes(app) {
   const c = app.change;
   if (!c) return null;
   const behind = (c.others ?? []).map(k => ({ how: '~', what: WHAT[k], name: `(others behind the first ${MOST_NAMES}, not known which)` }));
   const rows = behind.concat(Object.keys(WHAT).flatMap(k => Object.keys(DIFF).flatMap(h => (c[k][h] ?? []).map(name => ({ how: DIFF[h], what: WHAT[k], name })))));
-  return block('Diff to previous visit', new Date(c.since).toLocaleString([], { dateStyle: 'short', timeStyle: 'medium' }), grid(app, 'diff', {
+  return block('Diff to previous visit', new Date(c.since).toLocaleString([], { dateStyle: 'short', timeStyle: 'medium' }), grid(app, 'diff', { room: cardRoom(app),
     rows, most: 40, empty: 'Same scripts, hosts, APIs and cookies',
     columns: [{ key: 'how', title: '±', width: '24px', value: r => r.how, bad: r => r.how === '-' }, { key: 'what', title: 'Kind', width: '54px', soft: true, value: r => r.what }, { key: 'name', title: 'Name', value: r => r.name }],
   }), button('Clear visit history', app.forgetVisits));
@@ -338,21 +340,21 @@ export function overview(app, items) {
       fact('processes', count(new Set(items.map(i => i.pid).filter(Boolean)).size), 'Trace'), fact('workers', count(new Set(items.map(i => i.worker).filter(Boolean)).size), 'Trace')),
     el('section', { class: 'lanes', 'data-key': 'Activity', 'data-own': true }),
     el('div', { class: 'blocks' },
-      block(app.isSampled ? 'Scripts by CPU' : 'Scripts by API calls', plural(list.length, 'script'), grid(app, 'top scripts', { rows: list, most: 12, sort: [costOf(app), true], attributes: scriptAttributes(app), columns: topColumns(app) })),
-      block('API surface', `${plural(api.length, 'API')}  ${atLeast(every)} calls`, grid(app, 'groups', {
+      block(app.isSampled ? 'Scripts by CPU' : 'Scripts by API calls', plural(list.length, 'script'), grid(app, 'top scripts', { room: cardRoom(app), rows: list, most: 12, sort: [costOf(app), true], attributes: scriptAttributes(app), columns: topColumns(app) })),
+      block('API surface', `${plural(api.length, 'API')}  ${atLeast(every)} calls`, grid(app, 'groups', { room: cardRoom(app),
         rows: groups, most: 14, attributes: g => ({ 'data-query': `API ${only('cat', g.name)}` }),
         columns: [{ key: 'name', title: 'Category', width: narrow(app) ? undefined : 'minmax(0, 130px)', value: g => g.name }, { key: 'apis', title: 'APIs', width: '80px', num: true, value: g => g.apis, cell: g => barred('take', g.apis / wideGroup, count(g.apis)) }, EVERY, { key: 'names', title: 'Most used', soft: true, from: 450, value: g => g.names }],
       })),
-      block('Hosts', `${plural(hosts.length, 'host')}  ${plural(sends.length, 'request')}`, grid(app, 'hosts', {
+      block('Hosts', `${plural(hosts.length, 'host')}  ${plural(sends.length, 'request')}`, grid(app, 'hosts', { room: cardRoom(app),
         rows: hosts, most: 14, sort: ['up', true], attributes: h => ({ 'data-query': `Network ${only('host', h.name)}` }),
         columns: [{ key: 'name', title: 'Host', value: h => h.name, apart: h => h.name }, { key: 'party', title: 'Party', width: '96px', soft: true, from: 450, value: h => h.party }, { key: 'n', title: 'Req', width: narrow(app) ? '30px' : '44px', num: true, value: h => h.n }, { key: 'up', title: 'Up', width: narrow(app) ? '62px' : '90px', num: true, value: h => h.up, text: h => bytes(h.up), cell: h => barred('send', h.up / wideHost, bytes(h.up)) }, { key: 'down', title: 'Down', width: narrow(app) ? '56px' : '70px', num: true, value: h => h.down, text: h => h.downSaid }, { key: 'bad', title: 'Err', width: narrow(app) ? '26px' : '34px', num: true, value: h => h.bad || null, bad: () => true }],
       })),
-      ...(app.behind ? behindBlocks(app, app.behind, block) : []),
-      app.left?.length > 0 && block('API values found in uploads', plural(app.left.length, 'host'), grid(app, 'left', {
+      ...(app.behind ? behindBlocks(app, app.behind, block, cardRoom(app)) : []),
+      app.left?.length > 0 && block('API values found in uploads', plural(app.left.length, 'host'), grid(app, 'left', { room: cardRoom(app),
         rows: app.left, most: 12, attributes: r => ({ 'data-query': `Network ${only('host', r.host)}` }),
         columns: [{ key: 'host', title: 'Host', width: 'minmax(0, 170px)', value: r => r.host, apart: r => r.host }, { key: 'n', title: 'APIs', width: '44px', num: true, value: r => r.names.length }, { key: 'names', title: 'Names', soft: true, value: r => r.names.join(', ') }],
       })),
-      cookies.length > 0 && block('Cookies', `${plural(cookies.length, 'cookie')}  ${plural(callsIn(stores), 'write')}`, grid(app, 'cookies', {
+      cookies.length > 0 && block('Cookies', `${plural(cookies.length, 'cookie')}  ${plural(callsIn(stores), 'write')}`, grid(app, 'cookies', { room: cardRoom(app),
         rows: cookies, most: 14, attributes: r => itemRow(app)(r.last),
         columns: [{ key: 'name', title: 'Name', value: r => targetOf(r.last), apart: r => targetOf(r.last) }, { key: 'domain', title: 'Domain', width: 'minmax(0, 130px)', soft: true, value: r => r.last.domain }, { key: 'size', title: 'Size', width: '46px', num: true, value: r => r.last.size }, { ...N, title: 'Writes' }, { key: 'by', title: 'Set by', width: 'minmax(0, 1fr)', soft: true, value: r => (r.last.by === 'server' ? 'Set-Cookie' : r.last.by === 'unknown' ? 'not known' : `${fnOf(r.last.who)} ${spot(r.last.who)}`) }],
       })),

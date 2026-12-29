@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { skip, until } from './c1-page.js';
 import { ask, mouseOf, placeOf, wait, windows } from './every-window.js';
+import { the } from './hands.js';
 
 test('one window after another', { skip, timeout: 120_000 }, async (t) => {
   const { open } = await windows(t);
@@ -43,4 +44,34 @@ test('one window after another', { skip, timeout: 120_000 }, async (t) => {
     assert.equal(await ask(c1, 'view'), 'Overview');
     await c1.close();
   });
+  await t.test('VM: names of values that differ look different beside an open pane', async () => {
+    const { c1, rows, mouse, key } = await at('VM, state');
+    await mouse.press((await rows())[2].at);
+    await until('the pane', () => ask(c1, 'said'), (s) => /Made by/.test(s)); // prettier-ignore
+    const seen = await until('the narrow list', () => c1(SEEN), (all) => all.length > 10 && all.every((n) => n.isWhole)); // prettier-ignore
+    assert.equal(new Set(seen.map((n) => n.text)).size, seen.length, JSON.stringify(seen.slice(0, 5)));
+    assert.match(await c1("document.getElementById('detail').innerText"), /Made by 1 instruction\n/);
+    await key('Escape');
+    await c1.close();
+  });
+});
+
+// The names in the list of values, and whether a name is seen to its end.
+const SEEN = `[...document.querySelectorAll('[data-grid="vm-state"] .row > :first-child')]
+  .map((e) => ({ text: e.textContent, isWhole: e.scrollWidth <= e.clientWidth }))`;
+
+test('Network in a window of 360 px: the filter and the path have room', { skip, timeout: 60_000 }, async (t) => {
+  const { open } = await windows(t, { size: [500, 700] });
+  const { c1, click, type } = await open(placeOf('Network'));
+  await c1.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 700, deviceScaleFactor: 1, mobile: false });
+  await wait(500);
+  const width = (id) => c1(`document.getElementById('${id}').clientWidth`);
+  assert.ok((await width('find')) >= 100, `the filter has ${await width('find')} px`);
+  const path = await c1(
+    "document.querySelector('[data-grid=network] .row:nth-child(3) .with-small').closest('[role=cell]').clientWidth",
+  );
+  assert.ok(path >= 110, `the path has ${path} px`);
+  await click(the('#find'));
+  await type('part01');
+  assert.ok((await width('find')) >= 220, `with the cursor in it the filter has ${await width('find')} px`);
 });

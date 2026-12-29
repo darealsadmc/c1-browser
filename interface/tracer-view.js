@@ -93,12 +93,15 @@ const nameColumn = (app, tracer, rows) => {
   const text = (r) => (nameOf(r) ? marked(nameOf(r)) : '');
   return [{ key: 'name', title: 'Name', about: 'What a person or an agent called the handler. ? = nobody else has agreed', width: '110px', from: 600, value: text }];
 }; // prettier-ignore
+// Two panes stand beside each other, except in a narrow window: there one is above the other.
+const paneRoom = (app) => (innerWidth < 900 ? app.room : app.room / 2.1);
 function program(app, tracer) {
   const { rows = [], code: lines = [] } = tracer.program.data ?? {};
   const { address } = tracer.moment.data ?? {};
   const together = new Set(lines[lineOf(lines, address)]?.pcs); // What stands in the same line of the code
   const most = rows.reduce((n, r) => Math.max(n, r.count), 1);
   return grid(app, 'vm-program', {
+    room: paneRoom(app),
     rows, fixed: true, empty: 'Lifting the program…',
     attributes: (r) => ({ 'data-address': r.pc, chosen: r.pc === address, 'data-together': together.has(r.pc) || undefined, 'data-off': r.count ? undefined : true }),
     columns: [
@@ -124,6 +127,7 @@ function code(app, tracer) {
   const { address } = tracer.moment.data ?? {};
   const line = lineOf(lines, address);
   return grid(app, 'vm-code', {
+    room: paneRoom(app),
     rows: lines.map((l, k) => ({ ...l, k })), fixed: true, empty: 'Lifting the program…',
     attributes: (r) => ({ 'data-address': r.pc ?? r.pcs?.at(-1), 'data-vm-part': r.about, chosen: r.k === line, 'data-together': addressesOf(r).includes(address) || undefined }),
     columns: [
@@ -213,6 +217,7 @@ function held(app, tracer) {
   const now = tracer.moment.data ?? {};
   const rows = stateRows(now, tracer.now.changed);
   return grid(app, 'vm-state', {
+    room: paneRoom(app),
     rows, fixed: true, empty: tracer.moment.error || (now.n === undefined ? 'Reading the step…' : 'Nothing changed'),
     attributes: (r) => ({ 'data-slot': r.slot, 'data-changed': r.isChanged || undefined, chosen: app.state.chosen === `value ${r.slot}` }),
     columns: [
@@ -228,6 +233,7 @@ function roles(app, tracer) {
   const { choices, role } = tracer.now;
   const chosen = role || tracer.cells.data?.slot;
   return grid(app, 'vm-roles', {
+    room: paneRoom(app),
     rows, fixed: true,
     attributes: (r) => ({ 'data-role': r.slot, chosen: r.slot === chosen }),
     columns: [
@@ -264,6 +270,7 @@ function ticks({ parts }, { wide, from, to }, tracer) {
 function cells(app, tracer) {
   const { rows = [], slot, ...picture } = tracer.cells.data ?? {};
   return grid(app, 'vm-cells', {
+    room: paneRoom(app),
     rows, empty: tracer.cells.error || (tracer.cells.data ? 'Nothing was seen in it' : 'Reading…'),
     attributes: (r) => ({ 'data-slot': r.slot, chosen: app.state.chosen === `value ${r.slot}` }),
     columns: [
@@ -306,6 +313,7 @@ function opcodes(app, tracer) {
   const { rows = [] } = tracer.opcodes.data ?? {};
   const chosen = shownOpcode(tracer);
   return grid(app, 'vm-opcodes', {
+    room: paneRoom(app),
     rows, fixed: true, empty: tracer.opcodes.error || 'Reading the opcodes…',
     attributes: (r) => ({ 'data-opcode': r.opcode, chosen: r === chosen }),
     columns: [
@@ -347,6 +355,7 @@ function opcodeText(app, tracer) {
 // Every place that picks code by a number, and why the open one may be the VM.
 function candidates(app, reading, now) {
   return grid(app, 'vm-candidates', {
+    room: paneRoom(app),
     rows: reading.candidates, fixed: true, empty: 'No code is picked by a number',
     attributes: (r) => ({ 'data-dispatcher': r.number, chosen: r.number === now.dispatcher }),
     columns: [
