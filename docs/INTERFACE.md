@@ -44,11 +44,27 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   number follows a second later, and `calls_are` of the API rows says `exact` where it arrived; the sign does not follow that yet.
 - The tree holds functions that led to a recorded event. A function that asks the browser for nothing leaves no trace in a recording.
 - `interface/filter.js` is the filter field: `canvas`, `host:cloudflare`, `status:4xx`, `down:>10k`, `api:getParameter`, `script:54`,
-  `-type:font`, `/regular expression/`. All terms must fit.
+  `-type:font`, `"exact text"`, `/regular expression/`. All terms must fit. A term that cannot be understood marks the field, says why in
+  its tooltip and is not used. An empty table names the filter, and an empty view lists how many events each term leaves alone.
 - The views stand in a list at the side (`interface/rail.js`): evidence, then tools. `m` folds it to icons, which is remembered; in the
   sidebar it always is. A view gets its entry there when it exists.
-- A request opens in parts, one in sight at a time (`interface/tabs.js`): General, Headers, Payload, Response, Cookies, Caller, Time. The
-  chosen part stays for the next request. A part with nothing in it is dimmed and keeps its place.
+- A recording without CPU samples says `CPU not sampled` and is sorted by API calls. It never shows a column of zeros.
+- Code has one name in every view (`codeName` in `src/names.js`): file, line and column; `(inline):1:8336` for a script inside a page;
+  `VM3` with its maker, `eval by make pack.js:1:1`, for one made at run time.
+- A body that parses as JSON or as form fields is `Not encoded`. Values in it that nothing here can open are listed as opaque.
+- Below 900 px the host stands before the path in one column. Below 800 px the copies of a table are in its `Columns` menu.
+- A request (`interface/request-view.js`) shows what was sent beside what came back, below the list or beside it, one button to change.
+  Values, Caller, Time and General are the third group and open beside the two. Below 760 px of room the halves stand above each other.
+- A body (`interface/body-view.js`, data in `src/body-forms.js`) is read as JSON, tree, form, code, text, hex, picture or decoded, which is
+  the body with base64, percent signs and texts inside texts opened. The worker lays it out for the width of the pane. The field finds
+  text, `/pattern/` and paths such as `$.context.userAgent`, and the line below says the path under the pointer.
+- A value that a browser API gave the page before has one mark at its place. `src/sources.js` picks the reading that explains it best, or
+  two that make it up together, as width and height do in `728x491`; `+2` are others with the same content, `?` says it could be there by
+  accident. Headers, cookies, message frames and parts of multipart bodies have no marks yet.
+- The chosen row comes into sight when it is chosen and when the room for the table changes, and is left alone while somebody scrolls.
+- `Ctrl+K` (`interface/palette.js`, names from `src/finder.js`) goes to a view, action, site, request, script, function, API or cookie by
+  any part of its name; without a word it lists the last places. Arrow functions without `{ }` are not found.
+- `[` and `]` go back and forward (`interface/trail.js`) through views, details and places in code, with filter, time and scroll place.
 - Selection has one colour, rows have no lines between them, and everything begins 12 px from the edge.
 - The strip above the view is the whole visit. Dragging picks a range. A click goes to a moment: every view then shows what had happened by
   then, and the trace shows the rest paler. `,` and `.` go one event back and on, among those that pass the filter.
@@ -68,8 +84,8 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   `try` answers that for agents: it replays the page with another answer to one API at a time. The page itself cannot start a replay.
 - Search (`Ctrl+Shift+F`, with what is marked) runs in the worker (`src/search.js`). It gives other work a turn every 12 ms, and a new question
   ends the old one. The filter, the site and the chosen time hold for it too.
-- Keys: `/` filter, up and down or `j` and `k` rows, `Esc` close, `1` to `9` views, `c` the code pane. In the Code view `Ctrl+F` search,
-  `n` and `p` next and last recorded place, `[` and `]` back and forward; elsewhere these two go through the details that were open.
+- Keys: `Ctrl+K` go to, `[` and `]` back and forward, `/` filter, up and down or `j` and `k` rows, `Esc` close, `1` to `9` views, `c` the
+  code pane. In the Code view `Ctrl+F` search, `n` and `p` next and last recorded place.
 - Requests copy as cURL or `fetch` with their cookies, bytes are shown as a hex dump.
 - Code without an address is named like in DevTools, `VM70:2:5`. Scripts Brave itself runs in a page are left out; `world:` shows them.
 

@@ -1,7 +1,7 @@
 // What code really did: every recorded step in its exact order inside the functions that led to it, the same as a
 // graph, and grouped by
 // the exact stack. The rows come from the worker, see src/execution.js.
-import { bytes, count, el, file, fnOf, millis, nameAndPlace, opOf, resultOf, since, spot, targetOf } from './format.js';
+import { bytes, codeName, count, el, file, fnOf, millis, opOf, resultOf, since, spot, targetOf } from './format.js';
 import { fitGraph } from './graph.js';
 import { grid } from './grid.js';
 import { viewBar } from './views.js';
@@ -71,9 +71,9 @@ function tree(app, rows) {
       { key: 'from', title: 'Called at', about: 'Line and column in the caller', width: '92px', soft: true, from: 1000, value: (r) => r.from ?? (r.type === 'step' ? `${item(r).who?.line}:${item(r).who?.column}` : '') },
       { key: 'x', title: '×', about: 'Equal calls this record stands for: repeats are written the 1st, 2nd, 4th, 8th time', width: '40px', num: true, soft: true, from: 700, value: (r) => (item(r)?.count > 1 ? item(r).count : null), text: (r) => (item(r)?.count > 1 ? `×${count(item(r).count)}` : '') },
       { key: 'steps', title: 'Steps', about: 'Recorded events inside', width: '52px', num: true, value: (r) => (r.steps === undefined ? null : r.steps), text: (r) => (r.steps === undefined ? '' : count(r.steps)) },
-      { key: 'ms', title: 'CPU', width: '60px', num: true, from: 1000, value: (r) => r.ms, text: (r) => (r.ms ? millis(r.ms) : '') },
+      app.isSampled && { key: 'ms', title: 'CPU', width: '60px', num: true, from: 1000, value: (r) => r.ms, text: (r) => (r.ms ? millis(r.ms) : '') },
       { key: 't', title: 't (s)', width: '76px', num: true, soft: true, from: 550, value: (r) => r.at ?? item(r)?.at, text: (r) => (r.type === 'function' ? '' : since(r.at ?? item(r).at, app.start)) },
-    ],
+    ].filter(Boolean),
   });
 }
 
@@ -110,10 +110,10 @@ export function execution(app) {
   const { how, focus } = app.state;
   const data = app.traced?.how === how ? app.traced.data : null;
   const choices = PARTS.map(([k, title]) => [title, k === how, () => app.set({ how: k })]);
-  const url = app.sources.find((s) => s.id === focus)?.url ?? (typeof focus === 'string' ? focus : '');
-  const name = focus === null ? null : nameAndPlace(url, focus)[0].slice(0, 28);
+  const script = app.sources.find((s) => s.id === focus) ?? { id: focus, url: typeof focus === 'string' ? focus : '' };
+  const name = focus === null ? null : codeName(script)[0].slice(0, 28);
   const foot = [
-    name && el('button', { class: 'plain cut', type: 'button', title: `${url}\nShow all scripts again`, onclick: () => app.set({ focus: null }) }, `${name} ×`),
+    name && el('button', { class: 'plain cut', type: 'button', title: `${codeName(script).join('  ')}\nShow all scripts again`, onclick: () => app.set({ focus: null }) }, `${name} ×`),
     how === 'graph' && data && el('button', { class: 'plain', type: 'button', onclick: fitGraph }, 'Fit'),
     how === 'tree' && data && el('button', { class: 'plain', type: 'button', onclick: () => app.set({ closed: app.state.closed.size ? new Set() : new Set(data.filter((r) => r.depth === (focus === null ? 0 : 1)).map((r) => r.key)) }) }, app.state.closed.size ? 'Expand all' : 'Collapse all'),
   ];

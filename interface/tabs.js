@@ -3,9 +3,9 @@ import { el } from './format.js';
 
 const chosen = new Map(); // Kind -> the title that was chosen last
 
-// parts: { title: [nodes] }. Gives { node, count(title, n) }. A part with nothing in it is dimmed and not taken away,
-// so every title keeps its place.
-export function tabs(kind, parts) {
+// parts: { title: [nodes] }, lead: what they are parts of. Gives { node, count(title, n) }. A part with nothing in it
+// is dimmed and not taken away, so every title keeps its place.
+export function tabs(kind, parts, lead) {
   const titles = Object.keys(parts);
   const panels = titles.map((title) => el('div', { role: 'tabpanel', 'aria-label': title }, ...parts[title]));
   const buttons = titles.map((title) => el('button', { type: 'button', role: 'tab' }, title));
@@ -34,6 +34,6 @@ export function tabs(kind, parts) {
     button.classList.toggle('soft-tab', !n);
     button.replaceChildren(title, ...(n > 1 ? [el('span', { class: 'soft' }, ` ${n}`)] : []));
   };
-  const strip = el('div', { class: 'tabs', role: 'tablist' }, ...buttons);
+  const strip = el('div', { class: 'tabs', role: 'tablist', 'aria-label': lead }, lead && el('strong', {}, lead), ...buttons);
   return { node: el('div', { class: 'tabbed' }, strip, ...panels), count };
 }

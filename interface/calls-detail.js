@@ -1,5 +1,5 @@
 // One function with who called it and what it called, and one exact stack with everything it did.
-import { count, el, file, fnOf, millis, opOf, bytes, place, resultOf, spot, targetOf } from './format.js';
+import { fileOf, count, el, file, fnOf, millis, opOf, bytes, place, resultOf, spot, targetOf } from './format.js';
 import { back, list, pairs, section } from './detail.js';
 
 function codeOf(app, who) {
@@ -33,7 +33,7 @@ export async function functionDetail(box, name, { app, ask, about, choose, close
   box.replaceChildren(
     back(close),
     el('h2', { title: who.url }, `${fnOf(who)} ${spot(who)}`),
-    pairs({ script: file(who.url, who.script), 'script id': who.script, offsets: who.range?.join('–'), 'events, itself or below': count(node.steps), 'events of its own': count(node.own), 'requests, itself or below': node.sends || undefined, 'cpu as entry': ms ? millis(ms) : undefined }),
+    pairs({ script: fileOf(who), 'script id': who.script, offsets: who.range?.join('–'), 'events, itself or below': count(node.steps), 'events of its own': count(node.own), 'requests, itself or below': node.sends || undefined, 'cpu as entry': ms ? millis(ms) : undefined }),
     el('div', { class: 'orders' }, ...[['Execution tree', 'tree'], ['Call graph', 'graph'], ['Stacks', 'stacks']].map(([title, how]) => el('button', { class: 'plain', type: 'button', onclick: () => app.execute(who.script ?? who.url, how) }, title))),
     ...(callers.length ? links('Called by', callers, 'Called at') : []),
     ...(callees.length ? links('Calls', callees, 'Called at') : []),
