@@ -386,8 +386,8 @@ A loop gets the condition of the script, such as `i < text.length`, when that co
 has the recorded number of rounds.
 
 The value may be a text or bytes: a buffer, a typed array, a `DataView` or a part of one, also inside the options of `fetch` or a `Blob`. All
-views of one buffer are one memory, so a number written as 32 bits and read as a byte is followed. For a WebSocket, `message` names one of the
-messages that were sent.
+views of one buffer are one memory, so a number written as 32 bits and read as a byte is followed. Messages of a WebSocket
+cannot be traced yet, because an offline replay opens none and the code that sends never runs; the answer says so.
 
 `--show file` (with `--out F` the default) gives a file that runs by itself in Node or in a console: the code, the recorded inputs and the
 recorded result. It ends with an error if the two differ.

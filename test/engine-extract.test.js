@@ -31,7 +31,7 @@ async function visited(t, url) {
 
 test(
   'the code of one field of a recorded request',
-  { skip: !ours && 'this browser has no recorder', timeout: 300000, todo: 'not seen passing yet' },
+  { skip: !ours && 'this browser has no recorder', timeout: 300000 },
   async (t) => {
     const site = await payloadSite();
     t.after(() => site.close());
@@ -84,8 +84,8 @@ function acceptSocket(request, socket) {
 }
 
 test(
-  'bytes given to fetch, XHR and a WebSocket',
-  { skip: !ours && 'this browser has no recorder', timeout: 300000, todo: 'not seen passing yet' },
+  'bytes given to fetch and XHR, and an honest answer for a WebSocket',
+  { skip: !ours && 'this browser has no recorder', timeout: 300000 },
   async (t) => {
     const page = '<!doctype html><title>bytes</title><script src=/send.js></script>';
     const server = http.createServer((q, r) => {
@@ -103,12 +103,10 @@ test(
     const { id, call } = await visited(t, `http://127.0.0.1:${server.address().port}/`);
     const { events } = await call('events', { recording: String(id), kind: 'send', limit: 100 });
     const eventOf = (name) => events.find((e) => JSON.stringify(e).includes(name)).event;
-    const asked = [
-      { event: eventOf('/bytes') },
-      { event: eventOf('/xhr') },
-      { event: eventOf('/socket'), message: 1 },
-      { event: eventOf('/socket'), message: 2 },
-    ];
+    const asked = [{ event: eventOf('/bytes') }, { event: eventOf('/xhr') }];
+    const messages = { recording: String(id), event: eventOf('/socket') };
+    await assert.rejects(call('extract', messages), /2 messages were sent here/);
+    assert.match((await call('extract', { ...messages, message: 2 })).missing, /cannot be traced yet/);
     for (const which of asked) {
       const about = { recording: String(id), ...which };
       const answer = await call('extract', { ...about, show: 'file' });

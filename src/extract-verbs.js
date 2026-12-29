@@ -18,6 +18,8 @@ const PLACES = 20; // Of decisions
 const LAYER = 30; // Calculations of one layer
 const SHORT = 60; // Characters of a value inside a calculation
 
+const NO_SOCKETS =
+  'What was sent through a WebSocket cannot be traced yet: an offline replay does not open one, so the code that sends never runs. value and request show the messages themselves';
 const SHOWN = new Set(['code', 'file', 'steps']);
 
 const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -156,6 +158,8 @@ export function extractVerbs({ str, int, open, traces }) {
         const { item, scripts, choose } = requestOf(opened, { event, script });
         if (choose) return choose;
         const { part, is, sent } = await sentBy(opened, item, message);
+        // Its code would run in vain for minutes: a replay opens no connection, so onopen and onmessage never come.
+        if (part === 'message') return { request: itemLine(opened, item), missing: NO_SOCKETS };
         const look = (records) => {
           const handed = cutOut(records, is, { field, sent });
           return handed ? { handed } : findSent(records, is);
