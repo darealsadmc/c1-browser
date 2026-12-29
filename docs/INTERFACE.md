@@ -122,7 +122,8 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   - The picture is the address over the steps. A click goes to a step, the wheel comes nearer, a double click shows all.
   - `Steps`: the program beside all values at this step. Changed ones have a colour, against the step before, the last time at this
     address or a pinned step. `Program`: the same beside the code as JavaScript. `Values`: the role of each list and variable, which can be
-    corrected, and when each cell was written. `Sent`: what the VM handed to the browser and the readings in it.
+    corrected, and when each cell was written, over the steps in the picture; `Every slot` has all of them below each
+    other. `Sent`: what the VM handed to the browser and the readings in it.
   - A line of the code and the instructions it was made of mark each other, `+4` says how many more than the first there are.
     `// left out: 27 checks` leads to the list of them (`Left out`). Jumps and values nobody used are in no line.
   - `Opcodes`: every handler with its ways, the unexplained ones first. It can be given a name and a note, which stand wherever the

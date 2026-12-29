@@ -5,6 +5,8 @@ import { Latest } from './latest.js';
 const FIRST = { part: 'steps', n: 0, thread: 1, dispatcher: 1, choices: {}, against: 'last', pin: null, role: '', changed: false, opcode: '' }; // prettier-ignore
 // What makes another place of the view for back and forward. The rest is how somebody looks at it.
 const OF_PLACE = ['part', 'thread', 'dispatcher', 'n', 'role', 'opcode'];
+/** In place of a role: the values of all of them. */
+export const EVERY_SLOT = '*';
 const ANSWERS = ['program', 'moment', 'course', 'cells', 'opcodes', 'sent'];
 
 /** The words over an error. Without a list of threads nobody got so far as to look for a program. */
@@ -30,8 +32,8 @@ export class Tracer {
   #start;
   #end = () => {}; // Says that the lifting is over
 
-  // make() starts the worker; later() draws the page again; start() is that of jobs.js; move(change) makes a change that
-  // leads to another place.
+  // make() starts the worker; later() draws the page again; start() is that of jobs.js; move(change) makes a change
+  // that leads to another place.
   constructor(make, later, start = () => () => {}, move = (change) => change()) {
     this.#move = move;
     this.#start = start;
@@ -162,7 +164,7 @@ export class Tracer {
     this.program.want({ ask: 'program', run: this.moment.data?.top ?? 1 });
     const chosen = role || this.meta.roles.find((r) => r.role === 'registers' || r.role === 'stack')?.slot;
     if (part === 'values' && chosen)
-      this.cells.want({ ask: 'cells', slot: chosen, run: this.moment.data?.run ?? 1, wide: 160 });
+      this.cells.want({ ask: 'cells', slot: chosen, run: this.moment.data?.run ?? 1, wide: 160, from, to });
     if (part === 'opcodes') this.opcodes.want({ ask: 'opcodes', run: this.moment.data?.top ?? 1 });
     if (part === 'sent') this.sent.want({ ask: 'sent' });
   }

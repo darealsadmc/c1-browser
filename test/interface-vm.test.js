@@ -105,6 +105,15 @@ test('a step shows its instruction, what was held and what changed', { skip, tim
   await c1(part('Values'));
   const cells = await until('the registers', () => c1(rows('vm-cells')), (r) => r.length > 1); // prettier-ignore
   assert.match(cells.at(-1), /^registers\[2\] 5 10$/);
+  await c1(`[...document.querySelectorAll('button')].find((b) => b.textContent === 'Every slot').click()`);
+  await until('all values', () => c1(rows('vm-cells')), (r) => r.some((x) => /^position /.test(x)) && r.some((x) => /^registers\[1\]/.test(x))); // prettier-ignore
+  // A click on the line goes to the step.
+  await c1(`(() => { const s = document.querySelector('[data-grid="vm-cells"] .ticks'); const { left, width } = s.getBoundingClientRect(); s.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: left + width * 0.5 })); })()`); // prettier-ignore
+  await until(
+    'step 7',
+    () => c1(`document.querySelector('.step').value`),
+    (v) => v === '7',
+  );
 });
 
 test('a recording with nothing but steps leads to them from an empty view', { skip, timeout: 60000 }, async (t) => {

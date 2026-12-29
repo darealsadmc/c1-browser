@@ -6,7 +6,7 @@ import { bytes, count, el, plural } from './format.js';
 import { barred, grid } from './grid.js';
 import { marked } from './known-names.js';
 import { nameForm } from './name-form.js';
-import { faultTitle } from './tracer.js';
+import { EVERY_SLOT, faultTitle } from './tracer.js';
 import { viewBar } from './views.js';
 
 const PARTS = {
@@ -207,24 +207,34 @@ function roles(app, tracer) {
   }); // prettier-ignore
 }
 const SVG = 'http://www.w3.org/2000/svg';
-function ticks({ parts }, wide) {
+// When a value was written, over the steps in the picture above. The second line is the step that is open.
+function ticks({ parts }, { wide, from, to }, tracer) {
   const svg = document.createElementNS(SVG, 'svg');
   const path = document.createElementNS(SVG, 'path');
   svg.setAttribute('viewBox', `0 0 ${wide} 12`);
   svg.setAttribute('preserveAspectRatio', 'none');
   svg.setAttribute('class', 'ticks');
   path.setAttribute('d', parts.map((x) => `M${x} 1h1v10h-1z`).join(''));
-  svg.append(path);
+  const now = document.createElementNS(SVG, 'path');
+  const { n } = tracer.now;
+  now.setAttribute('class', 'now');
+  if (n >= from && n < to) now.setAttribute('d', `M${((n - from) * wide) / (to - from)} 0v12`);
+  svg.append(path, now);
+  svg.onclick = (e) => {
+    e.stopPropagation();
+    const { left, width } = e.currentTarget.getBoundingClientRect();
+    tracer.go(Math.min(to - 1, from + Math.floor(((e.clientX - left) / width) * (to - from))));
+  };
   return svg;
 }
 function cells(app, tracer) {
-  const { rows = [], wide = 1 } = tracer.cells.data ?? {};
+  const { rows = [], slot, ...picture } = tracer.cells.data ?? {};
   return grid(app, 'vm-cells', {
     rows, empty: tracer.cells.error || (tracer.cells.data ? 'Nothing was seen in it' : 'Reading…'),
     attributes: (r) => ({ 'data-slot': r.slot, chosen: app.state.chosen === `value ${r.slot}` }),
     columns: [
       { key: 'name', title: 'Value of', width: 'minmax(0, 0.8fr)', value: (r) => r.name },
-      { key: 'parts', title: 'Written', about: 'When it was written, over all steps from left to right', width: 'minmax(0, 1.4fr)', value: (r) => r.begin, cell: (r) => ticks(r, wide), text: (r) => (r.begin === null ? '' : `${r.begin}-${r.end}`) },
+      { key: 'parts', title: 'Written', about: 'When it was written, over the steps in the picture above. A click goes to that step', width: 'minmax(0, 1.4fr)', value: (r) => r.begin, cell: (r) => ticks(r, picture, tracer), text: (r) => (r.begin === null ? '' : `${r.begin}-${r.end}`) },
       { key: 'writes', title: '×', about: 'How often it was written', width: '56px', num: true, value: (r) => r.writes, text: (r) => count(r.writes) },
       { key: 'value', title: 'Last value', width: 'minmax(0, 1.2fr)', value: (r) => r.value },
     ],
@@ -368,6 +378,7 @@ export function tracerView(app, tracer) {
   const shown = Object.entries(PARTS).filter(([key]) => has(key));
   const chips = shown.map(([key, title]) => [title, now.part === key, () => tracer.set({ part: key })]);
   const { algorithms = [], missing, rows, read, opcodes: all, opcodesRead } = tracer.program.data ?? {};
+  const written = tracer.cells.data;
   const facts = [
     plural(meta.steps, 'step'),
     rows &&
@@ -376,6 +387,9 @@ export function tracerView(app, tracer) {
     meta.with_formulas < meta.steps && `formulas for the first ${count(meta.with_formulas)}`,
     algorithms.length > 0 && [...new Set(algorithms.map((a) => a.name))].join(', '),
     missing > 0 && `${count(missing)} ways never ran`,
+    now.part === 'values' &&
+      written?.all > written?.rows.length &&
+      `the first ${count(written.rows.length)} of ${count(written.all)} values`,
   ];
   const table = {
     steps: 'vm-state',
@@ -389,8 +403,10 @@ export function tracerView(app, tracer) {
   const [sure, about] = STATES[meta.reading.state];
   const known = facts.filter(Boolean).join('  ');
   const isNarrow = app.room < 900; // Then the facts have a line of their own
+  const isEvery = now.role === EVERY_SLOT;
   const bar = viewBar(app, table, chips, isNarrow ? '' : known,
     tracer.threads.length > 1 && threadPick(tracer),
+    now.part === 'values' && button('Every slot', () => tracer.set({ role: isEvery ? '' : EVERY_SLOT }), { class: 'plain', 'aria-pressed': String(isEvery), title: 'All values that were ever written, below each other' }),
     button(sure, () => tracer.set({ part: 'reading' }), { class: 'plain sure', 'data-state': meta.reading.state, title: about })); // prettier-ignore
   const pane = (name, ...nodes) => el('div', { class: 'pane', 'data-key': `pane ${name}` }, ...nodes);
   const panes = {
