@@ -99,7 +99,8 @@ function foldConstants(round) {
     }
     const found = /^(Unary|Binary)Expression$/.test(node.type) && constants.get(node);
     if (found) {
-      const isDone = node.operator === '-' && node.argument?.type === 'Literal' && found.v < 0;
+      const isDone =
+        node.operator === '-' && node.argument?.type === 'Literal' && (found.v < 0 || Object.is(found.v, -0));
       const isInside = parent && constants.get(parent) && /^(Unary|Binary)Expression$/.test(parent.type);
       if (isDone || isInside || !round.canWrite(found.v)) continue;
       const text = written(found.v);
@@ -367,7 +368,7 @@ function splitStatements(round) {
     const end = list?.findIndex((s) => JUMP.test(s.type)) ?? -1;
     if (end < 0) continue;
     for (const s of list.slice(end + 1)) {
-      if (s.type === 'FunctionDeclaration' || (s.type === 'VariableDeclaration' && isBare(s))) continue;
+      if (/^(FunctionDeclaration|EmptyStatement)$/.test(s.type) || (s.type === 'VariableDeclaration' && isBare(s))) continue; // prettier-ignore
       change.put(s, () => keptOf(s, round));
       round.count('branches');
     }
