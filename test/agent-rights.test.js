@@ -303,6 +303,26 @@ test('a hidden site is not seen, whatever leads there', { skip, timeout: 90000 }
   assert.deepEqual((await browser.order('state')).agents.hidden, ['bank.localhost', 'shop.localhost']);
 });
 
+// ".bank.localhost" was taken before and hid nothing (finding 199).
+for (const written of ['.bank.localhost', '*.bank.localhost'])
+  test(`"${written}" hides the site and all names under it`, { skip, timeout: 60000 }, async (t) => {
+    const { at } = await sites(t);
+    const browser = await open(t, { level: 'act', sites: [], hidden: [written] });
+    assert.deepEqual((await browser.order('state')).agents.hidden, ['bank.localhost']);
+    for (const name of ['bank', 'my.bank', 'shop']) await browser.open(at(name));
+    const agent = await browser.agent();
+    await until(
+      'the open site',
+      () => agent.targets(),
+      (all) => all.some((x) => x.url === at('shop')),
+    );
+    assert.deepEqual(
+      (await agent.targets()).filter((x) => x.url.includes('bank')),
+      [],
+    );
+    assert.ok(!agent.heard.includes('bank.localhost'));
+  });
+
 test('on "ask" an agent stays with what a person opened or named', { skip, timeout: 90000 }, async (t) => {
   const { at, port } = await sites(t);
   const browser = await open(t, { level: 'ask', sites: ['Named.localhost.'] });

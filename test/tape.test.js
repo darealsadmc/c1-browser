@@ -6,7 +6,7 @@ import test from 'node:test';
 import zlib from 'node:zlib';
 import { ANSWER, AnswerReader, AnswerWriter } from '../src/answers.js';
 import { readRecording } from '../src/recording.js';
-import { leftNote } from '../src/replay.js';
+import { leftNote, tell } from '../src/replay.js';
 import { ScriptBook } from '../src/script-table.js';
 import { AnswerBook, compareReplay, makeTapes, readAnswers, readTapes } from '../src/tape.js';
 
@@ -234,6 +234,19 @@ test('what differs is counted, and the first difference is named', () => {
   assert.equal(report.first.call, 9);
   assert.match(report.first.why, /asked less often/);
   assert.deepEqual(report.first.who, { url: 'https://t.example/a.js', line: 30, column: 2, fn: '' });
+});
+
+test('a replay that gave up the recorded order says so, although every answer was given again', () => {
+  const { realms } = answers();
+  const runs = realms.map((r, i) => ({ url: r.url, tape: i + 1, runs: flat(r) }));
+  const text = (id, value) => bytes(id, 4, Buffer.from(value));
+  const given = [63, 1, [u64(2, 11), text(10, 'script /never.js'), text(20, 'task set 1:4')]];
+  const report = compareReplay(realms, [{ bytes: replayFile(runs, [given]) }]);
+  assert.equal(report.same, true);
+  assert.deepEqual(report.gaveUp, [{ thread: '9:1', waitedFor: 'script /never.js', instead: 'task set 1:4' }]);
+  assert.match(leftNote({ able: true, exact: true, ...report }), /in another order/);
+  const told = tell({ able: true, exact: true, order: [], ...report }).join(' ');
+  assert.match(told, /given up in one thread.*"script \/never.js", and "task set 1:4" went first/);
 });
 
 test('a new blob address is no difference, but it is counted', () => {

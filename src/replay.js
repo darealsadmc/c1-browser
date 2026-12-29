@@ -102,7 +102,8 @@ export function judge(store, source, file) {
 }
 
 // Whether code started in another order than in the recording. One of the two may simply go on for longer.
-export const leftOrder = (report) => (report.order ?? []).some((t) => t.expected && t.got);
+export const leftOrder = (report) =>
+  Boolean(report.gaveUp?.length) || (report.order ?? []).some((t) => t.expected && t.got);
 
 // For everything that is read out of a replay which did not go as the recording, in numbers only. Null when it did.
 export function leftNote(report) {
