@@ -1,69 +1,15 @@
 // Where the parser stops and when answers arrive have their place in the recorded order. Each case is a fault that was
 // found by reading before the engine was built. Local pages only.
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import http from 'node:http';
-import os from 'node:os';
-import path from 'node:path';
 import test from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { ANSWER } from '../src/answers.js';
-import { capture } from '../src/capture.js';
-import { knowsParser } from '../src/order.js';
 import { tell } from '../src/replay.js';
-import { Store } from '../src/store.js';
-import { makeTapes, readTapes } from '../src/tape.js';
+import { isWhole, old, page, site } from './replay-site.js';
 
 const PIXEL = Buffer.from('R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==', 'base64');
-const SEND = `const out = {}; const send = (to = '') => fetch(to + '/result', { method: 'POST', mode: 'no-cors', body: JSON.stringify(out) });`;
-const page = (code, body = '') =>
-  `<!doctype html><title>parser</title><body><script>${SEND}
-${code}</script>${body}`;
-
-// `answers`: path -> (request, response) => ... Gives a function that visits the page, or replays such a visit.
-async function site(t, body, answers = {}) {
-  const server = http.createServer((q, r) => {
-    r.setHeader('content-type', q.url === '/' ? 'text/html' : 'text/plain');
-    const answer = answers[q.url.replace(/[\d?].*$/, '')];
-    if (answer) answer(q, r);
-    else r.end(q.url === '/' ? body : 'ok');
-  });
-  await new Promise((ok) => {
-    server.listen(0, '127.0.0.1', ok);
-  });
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-test-'));
-  const store = new Store(dir);
-  t.after(() => {
-    server.closeAllConnections();
-    server.close();
-    store.close();
-    fs.rmSync(dir, { recursive: true, force: true });
-  });
-  return async (replay) => {
-    const began = Date.now();
-    const options = { headless: true, idle: 1500, timeout: 25000, replay };
-    const id = await capture(store, `http://127.0.0.1:${server.address().port}/`, options);
-    const took = Date.now() - began;
-    const [r] = store.all("SELECT req_body FROM requests WHERE instance=? AND method='POST'", id);
-    assert.ok(r, 'the page sent its result');
-    const config = JSON.parse(store.instance(id).config);
-    const threads = config.order ? JSON.parse(store.get(config.order)) : [];
-    const turns = threads.flatMap((thread) => thread.turns.map(([what]) => what));
-    return { id, took, store, config, threads, turns, given: JSON.parse(store.get(r.req_body)) };
-  };
-}
-const old = (t, { threads }) => {
-  if (knowsParser(threads)) return false;
-  t.skip('this browser does not write down where the parser stops');
-  return true;
-};
 const stopsOf = (turns) =>
   turns.filter((what) => what.startsWith('parser stops ')).map((what) => parseInt(what.slice(13), 10));
-const isWhole = ({ config }) =>
-  assert.ok(
-    config.replay.order.every((o) => !o.expected && !o.got),
-    tell(config.replay).join('\n'),
-  );
 
 // With a second of waiting for each image, this took 12 seconds longer or gave the order up.
 test('images that nobody listens to hold nobody up', { timeout: 120000 }, async (t) => {
@@ -140,31 +86,4 @@ test('a document that a script parses is not the parser of the page', { timeout:
   assert.deepEqual(first.given, { parsed: 5000, written: 5000 });
   const most = Math.max(...stopsOf(first.turns));
   assert.ok(most < 30, `a stop behind ${most} tags, and the page has fewer than 30`);
-});
-
-// The recording has timers that the changed replay never sets. What comes after them may not wait for ever.
-test('what never comes is passed over, and the order goes on behind it', { timeout: 120000 }, async (t) => {
-  const code = `out.order = []; const has = navigator.hardwareConcurrency !== 77;
-    ${Array.from({ length: 12 }, (_, i) => {
-      const line = `setTimeout(() => out.order.push(${i}), ${20 + i * 10});`;
-      return i % 5 === 2 ? `if (has) ${line}` : line;
-    }).join('\n    ')}
-    setTimeout(send, 400);`;
-  const visit = await site(t, page(code));
-  const first = await visit();
-  if (old(t, first)) return;
-  const { store, config } = first;
-  let changed = 0;
-  const tape = makeTapes(readTapes(store.get(config.tape)), (run) => {
-    if (run.api !== 'Navigator.get hardwareConcurrency') return run;
-    changed++;
-    return { ...run, kind: ANSWER.number, number: 77, text: undefined };
-  });
-  assert.ok(changed, 'the page asked');
-  store.update('instances', first.id, { config: JSON.stringify({ ...config, tape: store.put(tape) }) });
-  const again = await visit(store.instance(first.id));
-  assert.deepEqual(
-    again.given.order,
-    first.given.order.filter((n) => n % 5 !== 2),
-  );
 });

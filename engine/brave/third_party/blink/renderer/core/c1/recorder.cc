@@ -412,6 +412,7 @@ class Stream : public C1Answers::Recorder {
     // Flag 1: no counter ends with the last record that happened to say it, see WriteCounts().
     writer_.Begin(Kind::kStreamBegin, 0, Now()).U64(Id::kVersion, c1::kFormatVersion).Latin1(Id::kType, IsMainThread() ? "page" : "worker").U64(Id::kResult, g_every_call).U64(Id::kFlags, 1).Commit();
     Existing() = this;
+    order_.OnGiveUp(blink::BindRepeating(&Stream::OnOrderGivenUp, blink::Unretained(this)));
   }
   ~Stream() override {
     Existing() = nullptr;
@@ -552,6 +553,26 @@ class Stream : public C1Answers::Recorder {
   std::string PlaceOf(uint32_t realm) const {
     auto it = inside_of_.find(realm);
     return it == inside_of_.end() ? std::string() : it->second;
+  }
+  // From here on nothing waits any more.
+  void OnOrderGivenUp(const std::string& next, const std::string& instead) {
+    writer_.Begin(Kind::kDivergence, 0, Now()).U64(Id::kType, static_cast<uint64_t>(c1::Match::kOrderGivenUp)).Latin1(Id::kName, next).Latin1(Id::kPath, instead).Commit();
+  }
+  // Takes the recorded answers and the order of a page before its first turn. Otherwise it is only known when the page asks for its
+  // first answer, and what comes before that is not held.
+  void Prepare(ExecutionContext* context) {
+    if (inside_ || !context) return;
+    base::AutoReset<bool> guard(&inside_, true);
+    const uint32_t realm = Realm(context, nullptr);
+    if (!realm || !prepared_.insert(realm).second) return;
+    order_.Knows(context);
+    answers_.Prepare({context->GetIsolate(), context, realm, 0, false});
+  }
+  bool ScriptMustWait(ExecutionContext* context, const KURL& url, const void* script) {
+    if (!IsMoment(context)) return false;
+    Prepare(context);
+    const std::string address = WithoutNonce(url.GetString().Utf8());
+    return !address.empty() && order_.MustWait(context, base::StrCat({"script ", address, PlaceOf(Realm(context))}), Address(script));
   }
   bool MessageMustWait(ExecutionContext* context, const char* api, const std::string& from) {
     return order_.MustWait(context, base::StrCat({"message ", api, from.empty() ? "" : " of ", from, PlaceOf(Realm(context))}), 0);
@@ -771,6 +792,7 @@ class Stream : public C1Answers::Recorder {
       base::AutoReset<bool> guard(&inside_, true);
       cause = Cause(c1::CauseType::kScript, Realm(context), "", {}, cause, 0, static_cast<uint32_t>(script));
     }
+    if (C1Replaying() && !running_) Prepare(context);
     causes_.Begin(cause);
     if (running_++) return 0;
     if (C1Replaying()) order_.Began(TextOf(cause));
@@ -1208,7 +1230,9 @@ class Stream : public C1Answers::Recorder {
     return !order_.ParserIsFree(where) && order_.MustWait(context, "parser goes on" + where, 0);
   }
   std::optional<bool> ParserStops(ExecutionContext* context, uint64_t read) {
-    return IsMoment(context) ? order_.ParserStops(PlaceOf(Realm(context)), read) : std::nullopt;
+    if (!IsMoment(context)) return std::nullopt;
+    Prepare(context);
+    return order_.ParserStops(PlaceOf(Realm(context)), read);
   }
   bool EventMustWait(ExecutionContext* context, std::string_view type) {
     return IsMoment(context) && order_.MustWait(context, base::StrCat({"event ", type, PlaceOf(Realm(context))}), 0);
@@ -1546,6 +1570,7 @@ class Stream : public C1Answers::Recorder {
   c1::MadeScripts made_;
   C1TurnOrder order_;
   std::unordered_map<std::string, std::string> open_requests_ ALLOW_DISCOURAGED_TYPE("std::string has no blink hash traits");  // Number of a request -> its address
+  std::set<uint32_t> prepared_ ALLOW_DISCOURAGED_TYPE("as addresses_");
   int running_ = 0;
   bool inside_ = false;
   bool stopped_ = false;
@@ -1678,6 +1703,7 @@ bool C1TimerMustWait(ExecutionContext* context, const void* task) { return Strea
 bool C1MessageMustWait(ExecutionContext* context, const char* api, const std::string& from) {
   return Stream::Current().MessageMustWait(context, api, from);
 }
+bool C1ScriptMustWait(ExecutionContext* context, const KURL& url, const void* script) { return Stream::Current().ScriptMustWait(context, url, script); }
 bool C1EventMustWait(EventTarget& target, const AtomicString& type) {
   // On the way down to a node, those above it hear the event too when they asked for that.
   bool is_heard = target.HasEventListeners(type);

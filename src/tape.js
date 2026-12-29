@@ -19,6 +19,7 @@ const WHY = {
   9: 'the page has a slightly different address',
   10: 'the script has another text in this run, so its recorded answers were given one after the other',
 };
+const ORDER_GIVEN_UP = 11;
 // The recorded answer was given, but the run was not the same.
 const OUT_OF_ORDER = 6;
 const OTHER_TEXT = 10;
@@ -258,6 +259,7 @@ export function compareReplay(recorded, replay, { exact = true } = {}) {
   const scripts = new Map();
   const names = new Map();
   const divergences = [];
+  const gaveUp = [];
   let problem = null;
   const where =
     (at) =>
@@ -273,6 +275,7 @@ export function compareReplay(recorded, replay, { exact = true } = {}) {
     else if (r.kind === 'FunctionSeen') names.set(`${at}:${f.script}:${f.line}:${f.column}`, f.name);
     else if (r.kind === 'Divergence') {
       if (f.reason) problem ??= f.reason;
+      else if (f.type === ORDER_GIVEN_UP) gaveUp.push({ thread: at, waitedFor: f.name, instead: f.path });
       else divergences.push(divergence(r, where(at)));
     }
   });
@@ -299,6 +302,7 @@ export function compareReplay(recorded, replay, { exact = true } = {}) {
     unused: unused.map((r) => ({ url: r.url, worker: r.worker })),
     first: differences.find((d) => d.type !== SIMILAR_PAGE) ?? differences[0],
     divergences: differences,
+    gaveUp,
     problems: [...(problem ? [`nothing was replayed: ${problem}`] : []), ...problems],
   };
 }

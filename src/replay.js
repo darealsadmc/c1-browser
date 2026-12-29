@@ -142,6 +142,10 @@ export function tell(report) {
     const next = `then came "${t.got ?? 'nothing'}" and not "${t.expected ?? 'nothing'}"`;
     out.push(`Order in ${t.url || 'a page'}: the same for ${times(t.same, 'start')} of code, ${next}.`);
   }
+  for (const { waitedFor, instead } of report.gaveUp ?? [])
+    out.push(
+      `The recorded order was given up in one thread, because too much of it never came. It waited for "${waitedFor}", and "${instead}" went first. From there on code started as it came.`,
+    );
   for (const p of report.problems) out.push(`Problem: ${p}`);
   return out;
 }

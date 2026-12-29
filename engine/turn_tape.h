@@ -1,5 +1,5 @@
-// The order in which a page's code was started, read back in a replay. Timers and messages between threads ask here whether it is their
-// turn. Everything else comes when it comes, and is ticked off. Knows nothing of Blink. docs/REPLAY.md has the format.
+// The order in which a page's code was started, read back in a replay. What can be held back asks here whether it is its turn: timers,
+// messages, redraws, scripts, some events and the parser. Everything else comes when it comes, and is ticked off. Knows nothing of Blink. docs/REPLAY.md has the format.
 #ifndef C1_ENGINE_TURN_TAPE_H_
 #define C1_ENGINE_TURN_TAPE_H_
 
@@ -23,7 +23,9 @@ namespace c1 {
 
 class TurnTape {
  public:
-  static constexpr size_t kLookAhead = 256;  // So many entries are searched. What is further away counts as unknown.
+  // So many entries are searched. What is further away counts as unknown. Only a script is found anywhere: it has one address and runs
+  // once or a few times, so another one is not taken for it, and one that is ready far too early must not run.
+  static constexpr size_t kLookAhead = 256;
 
   TurnTape();
   ~TurnTape();
@@ -42,10 +44,13 @@ class TurnTape {
         texts_.emplace_back(bytes.begin(), bytes.end());
         stops_.push_back(StopIn(texts_.back()));
         has_parser_ |= stops_.back().has_value();
+        scripts_.emplace_back();
+        lost_.push_back(false);
         texts++;
       }
       else return false;  // A text is only written once.
       if (!in.ok() || !count || number >= texts) return false;
+      if (IsScript(texts_[number])) scripts_[number].push_back(turns_.size());
       turns_.push_back({static_cast<uint32_t>(number), count});
     }
     return in.ok();
@@ -61,16 +66,23 @@ class TurnTape {
   void Happened(std::string_view what) {
     const size_t at = Find(what);
     if (at == turns_.size()) return;
+    lost_[turns_[at].what] = false;
     turns_[at].left--;
     changes_++;
     SkipDone();
   }
-  // What came next in the recording does not come: go on with where `what` is.
+  // What came next in the recording does not come: go on with where `what` is. When that is far away, only the next one is given up,
+  // because the many between them can still come.
   void SkipTo(std::string_view what) {
     if (Ask(what) != When::kLater) return;
-    front_ = Find(what);
+    const size_t at = Find(what);
+    const size_t end = at - front_ < kLookAhead ? at : front_ + 1;
+    for (; front_ < end; front_++) if (turns_[front_].left) lost_[turns_[front_].what] = true;
+    SkipDone();
     changes_++;
   }
+  // Whether something of the same name as what comes next was given up before and has not come since.
+  bool IsNextLost() const { return !done() && lost_[turns_[front_].what]; }
   // How far away its turn is, in entries. Nothing when it is unknown.
   std::optional<size_t> DistanceOf(std::string_view what) const {
     const size_t at = Find(what);
@@ -125,9 +137,15 @@ class TurnTape {
     using is_transparent = void;
     size_t operator()(std::string_view s) const { return std::hash<std::string_view>()(s); }
   };
+  static bool IsScript(std::string_view text) { return text.starts_with("script "); }
   size_t Find(std::string_view what) const {
     auto it = numbers_.find(what);
     if (it == numbers_.end()) return turns_.size();
+    if (IsScript(what)) {
+      const auto& places = scripts_[it->second];
+      const auto at = std::find_if(std::lower_bound(places.begin(), places.end(), front_), places.end(), [&](size_t i) { return turns_[i].left > 0; });
+      return at == places.end() ? turns_.size() : *at;
+    }
     const size_t end = std::min(turns_.size(), front_ + kLookAhead);
     for (size_t i = front_; i < end; i++) if (turns_[i].left && turns_[i].what == it->second) return i;
     return turns_.size();
@@ -147,6 +165,8 @@ class TurnTape {
   std::vector<Turn> turns_;
   std::vector<std::string> texts_;
   std::vector<std::optional<Stop>> stops_;  // For each text, if it is one
+  std::vector<std::vector<size_t>> scripts_;  // For each text, where it is when it names a script
+  std::vector<bool> lost_;  // For each text
   std::unordered_map<std::string, uint32_t, Hash, std::equal_to<>> numbers_;
   size_t front_ = 0;
   bool has_parser_ = false;

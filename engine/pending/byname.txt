@@ -1,0 +1,16 @@
+v8/src/api/api.cc beside FunctionRange (namespace v8::c1):
++bool IsAskedByName(Isolate* isolate) {
++  const auto* scope = reinterpret_cast<i::Isolate*>(isolate)->external_callback_scope();
++  if (!scope) return false;
++  switch (scope->exception_context()) {
++    case ExceptionContext::kNamedGetter: case kNamedSetter: case kNamedDefiner: case kNamedDeleter: return true;
++    default: return false;
++  }
++}
+storage_area.cc: getItem: const String given = C1AnsweredText(...); C1ByName(DomWindow(), {.api = "Storage", .name = "getItem", .key = key, .result = given, .is_answer = true}); return given;
+  setItem before the last return: C1ByName(DomWindow(), {.api="Storage", .name="setItem", .key=key, .kind="undefined", .set=&value});
+  removeItem after RemoveItem: {.api="Storage", .name="removeItem", .key=key, .kind="undefined"}
+css_style_declaration.cc AnonymousNamedGetter: result, then {.api="CSSStyleDeclaration", .name="getPropertyValue", .key=name, .result=...}; name as String
+dom_plugin_array.cc / dom_mime_type_array.cc namedItem: found ? kind "object Plugin"/"object MimeType" : result null. api PluginArray / MimeTypeArray, name namedItem
+Check: does namedItem of plugins also run for query or descriptor (kNamedQuery is not counted: fine). Does setter by JS engine fall to kNamedDefiner for Object.defineProperty: counted, good.
+Watch list: OnByName is always watched.

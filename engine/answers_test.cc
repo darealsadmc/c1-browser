@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <new>
 
@@ -148,6 +149,70 @@ void Turning() {
 }
 
 // Where a parser stopped, in two documents of one thread.
+// A turn tape of these texts, each once.
+std::vector<uint8_t> TapeOf(std::initializer_list<std::string> turns) {
+  Packer p;
+  std::map<std::string, uint64_t> known;
+  for (const std::string& text : turns) {
+    p.Varint(1);
+    const auto [it, fresh] = known.emplace(text, known.size());
+    p.Text(fresh ? text : "");
+    if (!fresh) p.Varint(it->second);
+  }
+  return p.out();
+}
+
+void Missing() {
+  using When = TurnTape::When;
+  {
+    // What was passed over once is known, until it comes after all.
+    const std::vector<uint8_t> bytes = TapeOf({"event a", "timer x", "event a", "timer x", "event b", "event a", "timer x"});
+    TurnTape tape;
+    CHECK(tape.Load(bytes) && !tape.IsNextLost());
+    tape.SkipTo("timer x");
+    CHECK(tape.next() == "timer x" && !tape.IsNextLost());
+    tape.Happened("timer x");
+    CHECK(tape.next() == "event a" && tape.IsNextLost());
+    tape.SkipTo("timer x");
+    tape.Happened("timer x");
+    CHECK(tape.next() == "event b" && !tape.IsNextLost());
+    tape.Happened("event a");
+    tape.Happened("event b");
+    CHECK(tape.next() == "timer x");
+    tape.Happened("timer x");
+    CHECK(tape.done() && !tape.IsNextLost());
+  }
+  {
+    // A script is found however far away it is, and nothing else is.
+    Packer p;
+    p.Varint(1);
+    p.Text("event a");
+    p.Varint(1);
+    p.Text("timer x");
+    for (int i = 0; i < 1000; i++) {
+      p.Varint(1);
+      p.Text("");
+      p.Varint(i % 2);
+    }
+    for (const char* last : {"script https://t.example/s.js", "timer z"}) {
+      p.Varint(1);
+      p.Text(last);
+    }
+    TurnTape tape;
+    CHECK(tape.Load(p.out()));
+    const std::string script = "script https://t.example/s.js";
+    CHECK(tape.Ask(script) == When::kLater && tape.DistanceOf(script) == size_t{1002} && tape.Ask("timer z") == When::kUnknown);
+    // To pass over all of them for it would lose the order of what still comes.
+    tape.SkipTo(script);
+    CHECK(tape.next() == "timer x" && tape.DistanceOf(script) == size_t{1001});
+    tape.SkipTo("event a");
+    CHECK(tape.next() == "event a" && tape.IsNextLost());
+    // It ran although it was not its turn: it is not waited for again.
+    tape.Happened(script);
+    CHECK(tape.Ask(script) == When::kUnknown);
+  }
+}
+
 void Parsers() {
   Packer p;
   auto put = [&](uint64_t count, std::string_view text) { p.Varint(count); p.Text(text); };
@@ -447,6 +512,7 @@ int main(int argc, char** argv) {
   Slow();
   Peeking();
   Turning();
+  Missing();
   Parsers();
   OtherWay();
   Paths();

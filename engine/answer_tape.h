@@ -35,6 +35,7 @@ enum class Match : uint64_t {
   kOtherContent = 8, // Could only be compared, and is not the same.
   kSimilarPage = 9,  // The page has another address, for example another number in it. Said once for a page.
   kOtherText = 10,   // The recorded answer was given back in the order of the calls, because the script has another text and its lines say nothing.
+  kOrderGivenUp = 11,  // Of a thread and not of an answer: too much of the recorded order never came. Nothing waits from here on.
 };
 // For the others the page was given the browser's own answer.
 constexpr bool HandedBack(Match m) { return m == Match::kSame || m == Match::kOutOfOrder || m == Match::kOtherText; }

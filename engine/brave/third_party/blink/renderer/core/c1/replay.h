@@ -73,6 +73,8 @@ class C1Answers {
   explicit C1Answers(Recorder& recorder);
   ~C1Answers();
 
+  // Takes the tape of a page that has not asked for anything yet.
+  void Prepare(const Asked&);
   void OnCall(const Asked&, const v8::c1::ApiCall&);
   void OnBuiltin(const Asked&, std::string_view api, v8::c1::BuiltinRead&);
   double OnNumber(const Asked&, std::string_view api, double real);

@@ -165,10 +165,22 @@ of which only the seed is kept.
 ## Order
 
 `Turns` say in which order the browser started code: timers, events, messages, answers. `c1 replay` names the first turn that came in another
-order. Most of it follows by itself, because network answers come from the same machine at once and timers see the recorded clock. Two things
-would still move, and a replay holds them until it is their turn: **timers** that are due at nearly the same time, and **messages** of
-dedicated workers, of windows and over ports. `core/c1/turn_order.cc` does it, and only in a replay.
+order. Little of it follows by itself: answers of the network come at once and not after the time the server took, or later when they are
+large, and timers are due at nearly the same time. So a replay holds what comes too early until it is its turn. One place decides who is
+next, `core/c1/turn_order.cc`, and only in a replay; all others ask it.
 
+| what | held | where it asks |
+|---|---|---|
+| timers | yes | `DOMTimer::Fired` |
+| messages of dedicated workers, windows and ports | yes | see below |
+| callbacks for a frame | yes, until the next frame | `FrameRequestCallbackCollection` |
+| scripts with an address: async, in order, blocking the parser, deferred | yes | `ScriptRunner`, `HTMLParserScriptRunner` |
+| the parser | it stops behind the recorded tag and goes on in its turn | `HTMLDocumentParser` |
+| events from a queue (media and others), `load` and `error` of images | yes, when code listens | `EventQueue`, `ImageLoader` |
+| when an answer of the network ended | recorded, not held | `ResourceLoadObserver` |
+| module scripts, scripts without an address, answers given to `fetch` and XMLHttpRequest, all other events, promises, idle callbacks | no | |
+
+- The order is there before the first code of a page runs, and not only with the first answer that it asks for (issue 114).
 - The tape of the first page of a thread carries the turns of the thread, with reasons as text, because their numbers differ between runs.
   `OrderBook` in `src/order.js` and `Describe()` in `recorder.cc` must make the same text. The event that hands over a message goes by the
   text of the message.
@@ -177,12 +189,29 @@ dedicated workers, of windows and over ports. `core/c1/turn_order.cc` does it, a
 - `DOMTimer::Fired`, `PostMessageToWorkerObject`, `WorkerGlobalScope::ReceiveMessage`, `LocalDOMWindow::DispatchPostMessage`,
   `LocalFrame::PostMessageEvent` and `MessagePort::DispatchMessageEvent` ask whether they are next. If not, they are put on a
   list and leave. The list is looked at after every turn. No thread is blocked, so nothing can lock up.
-- What the recording does not have among the next 256 entries is not held. Two that read the same keep their own order.
+- What the recording does not have among the next 256 entries is not held. Two that read the same keep their own order. A script is looked
+  for in the whole recording, because one that is ready far too early must not run.
 - A callback for a frame that comes too early is kept for the next frame, and nothing is put on the list.
-- When nothing moves for a second, or for five while a script or an answer of the network is next, what waits longest goes first. After five of those in a row this is another run, and nothing is held any more.
+- What comes next may never come, because this run is another one. So waiting has an end, and what waits and comes first in the recording
+  then goes first:
+  - after 1 second, or after 10 while a page of the thread waits for an answer or its document still comes in. Not after 10 when a timer is
+    next, which no answer brings, and not for requests that were open already when something was passed over: they may never end.
+  - after 0.1 seconds when something of the same name was passed over before and has not come since.
+  - A script more than 256 entries ahead is not let go this way. Only what is next is passed over.
+- After five of those in a row, or 30 seconds of such waiting in one thread, the order is given up and nothing is held any more. The report
+  says so: which turn it waited for and what went first instead. These are per thread; a page with frames of other sites has several.
 - Between threads nothing else is needed: a message cannot come before it was sent.
 
-Not held: the other steps of a redraw, idle callbacks, events, promises, network answers and the first run of a script.
+Known limits:
+
+- A script is held by the address it was asked for. After a redirect, or with a `sourceURL` in it, the recording has another name, and it is
+  not held. `c1 replay` still names the first turn that came in another order.
+- An older recording does not say where the parser stopped or when an answer ended. It is replayed with the rest.
+- All answers go through one debugging connection as base64. A small script that was asked for together with 20 answers of 1 MB ran after
+  780 ms in the recording and after 1,350 to 1,440 ms in three replays, with 92 to 173 redraws before it and not none
+  (`test/replay-arrival.test.js`, issue 31). Now the redraws wait for it, so this costs time and no longer the order. Cheaper would be: the
+  browser reads the answers from a file that the replay names, as it reads the tape, so that no byte goes through the connection; or, without
+  a change to the engine, the small ones are handed over before the large ones. Neither is done.
 
 **No waiting.** With `--c1-replay-fast`, which `src/replay.js` gives, a timer that is next in the order and already set goes off at once. The
 clocks say what they said in the recording, so the page cannot tell.
