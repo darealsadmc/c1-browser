@@ -27,6 +27,7 @@ import { openParts } from './open-parts.js';
 import { Ref } from './shadow.js';
 import { isStandard } from './standard.js';
 import { structure } from './structure.js';
+import { joined } from './untried-ways.js';
 
 const str = JSON.stringify;
 
@@ -386,6 +387,16 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
       if (!n) continue;
       made.withoutLoops(n.id, n);
       written.push(blockOf(n, { fixed, operands, functions, lists, tables, leave, outputs }));
+    }
+  }
+  const built = [...fixed, ...made.keys]; // What stands in the code as a number, or not at all
+  for (const b of written) {
+    for (const w of b.ways) {
+      const [from, to] = [found.get(b.id), found.get(w.end.go)];
+      if (!to || w.end.call || typeof w.way.ends === 'string') continue;
+      const entry = joined(from, w.way, to, built, made.untried);
+      if (entry) w.end = { ...w.end, go: entry.id };
+      else w.end = { stop: `never went from ${from.pc} to ${to.pc}, where something can be different` };
     }
   }
   const own = ownLists(written);

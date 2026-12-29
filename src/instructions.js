@@ -1,5 +1,6 @@
 // The instructions of a VM: what each address of its program held and did in all runs that began at one place.
 import { alwaysSays } from './always.js';
+import { HandlerStates } from './handler-state.js';
 import { endKey, isExplained, isMet, Memory } from './explain.js';
 import { change, evaluate, same, text, UNKNOWN, walk } from './formula.js';
 import { fold, isNum, num } from './flow.js';
@@ -67,9 +68,13 @@ export function instructionsOf(lifted, explained, runs, guests) {
     ]),
   );
   const keys = explained.operands.nameKeys((f) => fixed.formula(f));
+  const bytes = new Map(); // Address -> what was read there, UNKNOWN if that changed
   const wanted = new Map([...blocksOf].map(([opcode, blocks]) => [opcode, operandsOf({ blocks }, explained.operands)]));
   const memories = new Map(starts.map((s) => [s.run.index, s.initial.copy()]));
+  const handlers = HandlerStates.of(lifted.steps);
+  const states = handlers.isFixed ? null : handlers.walk();
   for (const step of lifted.steps) {
+    const held = states?.next().value;
     const memory = memories.get(step.run);
     if (!memory) continue;
     memory.found(step.stretches[0].reads);
@@ -78,10 +83,13 @@ export function instructionsOf(lifted, explained, runs, guests) {
     const operands = new Map(wanted.get(step.kind).map((f) => [str(f), evaluate(f, here)]));
     const key = new Map(keys.map((f) => [str(f), evaluate(f, here)])); // What the key was before this instruction
     const code = str([step.kind, ...[...operands.values()].map(String)]);
+    // The same instruction, but what comes behind it means something else.
+    const leads = held ? handlers.at(step.run, step.pc).map((place) => held.get(place)) : [];
+    const state = leads.length ? `${code} ${leads}` : code;
     if (!versions.has(step.pc)) versions.set(step.pc, []);
     const those = versions.get(step.pc);
-    if (!those.includes(code)) those.push(code);
-    const version = those.indexOf(code);
+    if (!those.includes(state)) those.push(state);
+    const version = those.indexOf(state);
     const id = `${step.pc}${version ? `'${version}` : ''}`;
     let visit;
     const path = [];
@@ -95,23 +103,35 @@ export function instructionsOf(lifted, explained, runs, guests) {
           ways: blocksOf.get(step.kind).get(s.at), bytes: new Map(),
           makes: guests.madeAt(run, step.pc), runs: guests.calledAt(run, step.pc),
           seen: new Set(), next: new Map(), pointers: new Map(pointers.map((p) => [p, new Set()])),
+          // What untried-ways.js compares
+          holds: new Map(), handlers: null,
+          leads: handlers.at(step.run, step.pc, true), several: handlers.at(step.run, step.pc),
         }); // prettier-ignore
       }
       const n = found.get(node);
       n.count++;
+      if (held) {
+        n.handlers ??= new Map(held);
+        for (const [place, handler] of held) if (n.handlers.get(place) !== handler) n.handlers.set(place, UNKNOWN);
+      }
       n.key ??= key;
       if (n.key !== key) for (const [f, v] of key) if (n.key.get(f) !== v) n.key.set(f, UNKNOWN);
       for (const [place, v] of s.reads) {
         if (!place?.startsWith(`${run.program}.`)) continue;
-        const { bytes } = found.get(id);
+        const own = found.get(id).bytes;
         const address = Number(place.slice(String(run.program).length + 1));
-        if (!bytes.has(address)) bytes.set(address, v);
+        if (!own.has(address)) own.set(address, v);
+        bytes.set(address, bytes.has(address) && bytes.get(address) !== v ? UNKNOWN : v);
       }
       const way = n.ways.find((w) => wentBy(w, s, now));
       if (!way || !isExplained(way)) unexplained.add(id);
       if (way) n.seen.add(way);
       path.push(way);
       for (const p of pointers) n.pointers.get(p).add(evaluate(p, now));
+      for (const p of [...pointers, ...keys]) {
+        const [place, v] = [str(p), evaluate(p, now)];
+        n.holds.set(place, n.holds.has(place) && !Object.is(n.holds.get(place), v) ? UNKNOWN : v);
+      }
       visit = { node: n, way, step, id };
       for (const e of s.effects) memory.set(e.place, e.v, !!e.target);
     }
@@ -149,8 +169,16 @@ export function instructionsOf(lifted, explained, runs, guests) {
     for (const l of loops) found.delete(l.id);
   };
   for (const [id, n] of [...found]) withoutLoops(id, n);
-  const about = { blocksOf: (kind) => blocksOf.get(kind), wantedOf: (kind) => wanted.get(kind), withoutLoops };
-  return { found, starts, initial, entry: visits[0].id, pointers, run, visits, fixed, ...about };
+  const byteAt = (at) =>
+    typeof run.memory === 'string' ? run.memory.charCodeAt(at) : bytes.has(at) ? bytes.get(at) : UNKNOWN;
+  const nodesAt = (pc) =>
+    versions
+      .get(pc)
+      ?.map((_, n) => found.get(`${pc}${n ? `'${n}` : ''}`))
+      .filter(Boolean) ?? [];
+  const untried = { byteAt, program: run.memory, nodesAt, handlers };
+  const about = { blocksOf: (kind) => blocksOf.get(kind), wantedOf: (kind) => wanted.get(kind), withoutLoops, untried };
+  return { found, starts, initial, entry: visits[0].id, pointers, keys, run, visits, fixed, ...about };
 }
 
 // Objects that are found the same way during the whole run, such as the registers in `this.registers`, get one name,
@@ -349,24 +377,24 @@ export function addressLists(explained) {
 }
 const wentBy = (w, s, now) => w.path === s.path && w.ending === endKey(s.ends) && w.split.every((c) => isMet(c, now));
 
-// The tops of stacks: places that are used to find other places and that move both up and down.
+// How far `x + 2` or `x - 1` is from x, null for any other formula.
+const stepOf = ([op, , by]) => ((op === '+' || op === '-') && isNum(by) ? (op === '+' ? by[1] : -by[1]) : null);
+
+// The tops of stacks: places that move both up and down and are used to find other places, also to write there. A place
+// that only reads is a cursor: where it begins and goes is a matter of the program and its input.
 export function pointersOf(explained) {
   const moves = new Map(); // Text of the place -> { f, up, down }
-  const keys = new Set();
+  const keys = new Set(); // Places that say where something is written
   for (const o of explained.opcodes.values()) {
     for (const w of [...o.blocks.values()].flat()) {
-      const formulas = [
-        ...w.conditions.map(([f]) => f),
-        ...w.effects.flatMap((e) => [e.f, ...(e.target ? [placeOf(e)] : [])]),
-      ];
-      for (const f of formulas) {
-        for (const g of walk(f)) if (g[0] === 'cell') keys.add(str(g[2][0] === '+' && isNum(g[2][2]) ? g[2][1] : g[2]));
-      }
+      for (const { target } of w.effects)
+        if (target) keys.add(str(stepOf(target[1]) === null ? target[1] : target[1][1]));
       for (const e of w.effects) {
         const p = placeOf(e);
         const m = moves.get(str(p)) ?? { f: p, up: false, down: false, other: false };
         moves.set(str(p), m);
-        if (e.f[0] === '+' && same(e.f[1], p) && isNum(e.f[2])) m[e.f[2][1] > 0 ? 'up' : 'down'] = true;
+        const step = same(e.f[1] ?? null, p) ? stepOf(e.f) : null;
+        if (step !== null) m[step > 0 ? 'up' : 'down'] = true;
         else if (!isNum(e.f)) m.other = true;
       }
     }

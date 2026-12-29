@@ -23,6 +23,7 @@ const script = (code, x) => `(function (x) {
     case 7: h = h ^ x[k]; break;
     case 8: if (m > c[p++]) p = c[p]; else p++; break;
     case 9: return h + (m ^ c[p++]);
+    case 10: t = c[p++]; if (x[k] & 2) p = t; break;
   }
 })(${JSON.stringify(x)})`;
 const PROGRAMS = {
@@ -32,9 +33,14 @@ const PROGRAMS = {
   'set on one way only': [1, 4, 0, 5, 7, 4, 0, 9, 3],
   'a sum that is used behind the loop': [6, 3, 7, 4, 0, 9, 1],
   'a sum that decides': [6, 60, 8, 200, 7, 7, 3, 1, 4, 0, 5],
+  // No recorded entry goes from address 10 to address 16, where `m` always was 9.
+  'joined by a way that never ran': [
+    0, 1, 1, 8, 0, 9, 2, 16, 0, 5, 10, 16, 0, 1, 2, 20, 3, 3, 0, 1, 10, 23, 7, 4, 2, 5,
+  ],
 };
 const lists = (text) => text.split(' | ').map((list) => list.split(' ').map(Number));
 const RECORDED = lists('3 5 7 9 | 3 5 7 9 11 4 13 15 | 3 5 7 9 11 13 4 | 2 3 4 5 6 7');
+const NOT_JOINED = lists('2 5 4 1 6 9 4 | 4 5 2 9 2'); // No odd entry has the second bit
 const OTHERS = lists('1 1 | 2 2 2 | 1 2 3 4 | 4 3 2 1 8 | 6 6 7 7 1 2 3 | 9 | 8 | 1 3 5 7 9 2');
 const run = (source) => (0, eval)(source); // Our own code, see above
 
@@ -48,7 +54,7 @@ function withInput(source, was, input) {
 
 for (const [name, code] of Object.entries(PROGRAMS)) {
   test(`a variable that only gets numbers of the program: ${name}`, { skip }, async () => {
-    for (const recorded of RECORDED) {
+    for (const recorded of name.startsWith('joined') ? NOT_JOINED : RECORDED) {
       const [records] = await traceOf(script(code, recorded));
       const choice = await chooseVm(records, resultOf);
       assert.equal(readingOf(choice).state, 'checked');
@@ -61,7 +67,7 @@ for (const [name, code] of Object.entries(PROGRAMS)) {
           said = run(withInput(source, recorded, input));
         } catch (error) {
           // A way that was not recorded, which is said and not guessed.
-          assert.match(error.message, /never went|not explained/);
+          assert.match(error.message, /never |not explained/);
           continue;
         }
         assert.equal(said, run(script(code, input)), `recorded with ${recorded}, tried with ${input}`);

@@ -954,8 +954,24 @@ function cut(records, dispatch, about, most) {
     const list = versions.get(step.opcode);
     const content = contentOf(node.v);
     if (!list.includes(content)) list.push(content);
+    if (node.cell && isCode(node.v)) step.from = [slotOf(node.args[0], node.args[1]), numberOf(content)];
     const n = list.indexOf(content);
     if (n) step.kind = `${step.opcode}'${n}`;
+  };
+  // For src/handler-state.js: where a handler lies, and which one it is.
+  const slotOf = (object, key) => `${names.of(object.v)}.${key.v}`;
+  const numbers = new Map(); // What a handler does -> its number
+  const numberOf = (content) => {
+    if (!numbers.has(content)) numbers.set(content, numbers.size);
+    return numbers.get(content);
+  };
+  const placed = new Map(); // Place -> the function that was written there last
+  const putsHandler = (cell, object, key, { v }) => {
+    const was = placed.get(cell);
+    placed.set(cell, v);
+    if (!step || away() || !(object.v === table || handlers.wasPicked(v) || handlers.wasPicked(was))) return;
+    const put = [slotOf(object, key), numberOf(contentOf(v)), was ? numberOf(contentOf(was)) : null];
+    (step.puts ??= []).push(put);
   };
   const contents = new Map(); // Which function -> its bytecode
   const contentOf = (v) => {
@@ -999,6 +1015,7 @@ function cut(records, dispatch, about, most) {
   };
   shadowEyes.write = (cell, node, object, key) => {
     movedIn(object, key);
+    if (!first && cell && isCode(node.v)) putsHandler(cell, object, key, node);
     if (counters.length) counted(placeName({ op: 'cell', args: [object, key] }, names), node.v);
     if (isBefore()) {
       inputs.write(cell, node, object);
