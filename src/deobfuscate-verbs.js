@@ -20,6 +20,7 @@ export const NAMES = {
   objects: 'objects taken apart into variables',
   unflattened: 'flattened loops opened',
   partly_unflattened: 'of them only for the beginnings that are known',
+  copied: 'copies of functions, one for each state they begin with',
   removed: 'pieces nothing uses any more',
 };
 

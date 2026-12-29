@@ -37,6 +37,12 @@ export function unflatten(round, why = () => {}) {
     if (change.has(whole) || labels.some((name) => name.startsWith(OTHERS))) continue;
     try {
       const machine = new Machine(round, { node, whole, labels });
+      const several = machine.several();
+      if (several) {
+        if (!several.places) unclear('a list that begins with several values, and not only calls');
+        giveCopies(round, machine, several, why);
+        continue;
+      }
       const { text, before } = machine.solve();
       if (!change.put(whole, () => text)) continue;
       for (const [s, others] of before) {
@@ -54,6 +60,67 @@ export function unflatten(round, why = () => {}) {
       why(node, e.message);
     }
   }
+}
+
+// One copy of a function for each way in which its calls give the state, each with the loop opened for its beginning. A
+// way that cannot be opened gets the function as it was.
+const MOST_GROWN = 3; // Times the letters of the function
+const FREE = 200_000; // Letters that never count as too many
+function giveCopies(round, machine, { variable, places, ways }, why) {
+  const { change, scope, state } = round;
+  const { home, whole } = machine;
+  // The tables of decoders go by name, and a copy has the same names in it.
+  const isInside = (id) => id.start >= home.start && id.end <= home.end;
+  if (scope.variables.some((v) => state.decoders?.has(v.name) && v.declared.some(isInside))) unclear('a decoder in it');
+  if (change.has(home)) return;
+  const passed = new Set();
+  const isOpened = ways.map((way) => {
+    try {
+      const one = machine.for(way);
+      const { length } = one.solve().text;
+      for (const x of one.passed) passed.add(x);
+      return length;
+    } catch (e) {
+      if (!(e instanceof Unclear || e instanceof Unknown)) throw e;
+      why(machine.node, e.message);
+      return 0;
+    }
+  });
+  const [size, inLoop] = [home, whole].map((x) => x.end - x.start);
+  const made = isOpened.reduce((sum, length) => sum + size - inLoop + (length || inLoop), 0);
+  if (!isOpened.some(Boolean)) unclear('no beginning can be opened');
+  if (made > FREE + MOST_GROWN * size) unclear('too many copies');
+
+  const taken = new Set([...scope.of].map(([id]) => id.name));
+  const names = places.map((_, n) => {
+    let name = variable.name;
+    for (let k = n + 1; n && (taken.has(name) || name === variable.name); k++) name = `${variable.name}_${k}`;
+    taken.add(name);
+    return name;
+  });
+  // Once more, because the calls inside of it have other names now.
+  places.forEach((ids, n) => ids.forEach((id) => change.set(id, () => names[n])));
+  const renamed = new Map(places.flatMap((ids, n) => ids.map((id) => [id, names[n]])));
+  const opened = ways.map((way, n) => (isOpened[n] ? machine.for(way, renamed).solve() : null));
+  let current = 0;
+  change.put(home, () =>
+    names
+      .map((_, n) => {
+        current = n;
+        return change.inside(home);
+      })
+      .join('\n'),
+  );
+  change.set(home.id, () => names[current]);
+  change.put(whole, () => opened[current]?.text ?? change.inside(whole));
+  for (const [s, others] of opened.find(Boolean).before) {
+    const rest = () => remaining(s, others.map((x) => change.of(x))); // prettier-ignore
+    change.put(s, () => (opened[current] ? rest() : change.inside(s)));
+  }
+  round.count('unflattened');
+  round.count('copied', places.length - 1);
+  if (isOpened.every(Boolean)) state.left = (state.left ?? 0) + machine.leftWith(passed);
+  state.isCopied = true;
 }
 
 // A statement before the loop without the state: `parts` are the texts of its other variables or expressions.
@@ -76,7 +143,7 @@ class Machine {
   constructor(round, about) {
     Object.assign(this, { round, ...about });
     this.scope = round.scope;
-    this.start = new FlatStart(round, about);
+    this.start = about.start ?? new FlatStart(round, about);
     const { run, home, list } = this.start;
     Object.assign(this, { run, home, list, isLate: this.node.type === 'DoWhileStatement' });
   }
@@ -102,12 +169,48 @@ class Machine {
 
   // ---- Following the loop
 
-  solve() {
+  // The state is looked for once.
+  #look() {
+    if (this.ways) return;
     const { found, inner } = this.start.state();
     if (!found.size) unclear('no state');
     this.inner = inner;
+    this.found = found;
     this.state = new Set([...found, ...inner]);
-    const ways = this.start.ways(found);
+    this.ways = this.start.ways(found);
+  }
+  /**
+   * When the state is a list that the function changes and its calls begin with several: { ways, variable, places }.
+   * No comparison at the beginning could tell these apart.
+   */
+  several() {
+    this.#look();
+    const { ways } = this;
+    if (ways.length < 2 || ways.length > 100) return null;
+    if (this.#vary(ways).every((v) => this.#keepsItsBeginning(v))) return null;
+    return { ways, ...this.start.callsByWay(this.found, ways) };
+  }
+  // The parameters that could tell which way it is.
+  #vary(ways) {
+    return [...ways[0].keys()].filter((v) => this.start.isPartial || new Set(ways.map((way) => way.get(v))).size > 1);
+  }
+  #keepsItsBeginning(v) {
+    return this.start.isFixed(v) || this.start.changesOnlyInside(v);
+  }
+  /** The same machine for one of the ways in which it begins. `renamed`: identifier -> the name it gets. */
+  for(way, renamed = new Map()) {
+    const { round, node, whole, labels, start, found, inner, ways } = this;
+    const one = new Machine(round, { node, whole, labels, start, only: way });
+    one.#touched = this.#touched;
+    return Object.assign(one, { renamed, found, inner, ways, state: this.state });
+  }
+  get passed() {
+    return this.#passed;
+  }
+  solve() {
+    this.#look();
+    const { found } = this;
+    const ways = this.only ? [this.only] : this.ways;
     if (!ways.length || ways.length > 100) unclear('no call, or too many');
     if (this.#seesEval()) unclear('eval can see the state');
     const begun = ways.map((way) => this.start.beginning(found, way));
@@ -160,11 +263,8 @@ class Machine {
   // every other beginning.
   #entry(ways, entries) {
     if (!this.start.isPartial && new Set(entries).size === 1) return entries[0];
-    const vary = [...ways[0].keys()].filter(
-      (v) => this.start.isPartial || new Set(ways.map((way) => way.get(v))).size > 1,
-    );
-    if (!vary.every((v) => this.start.isFixed(v) || this.start.changesOnlyInside(v)))
-      unclear('a parameter that changes begins with several values');
+    const vary = this.#vary(ways);
+    if (!vary.every((v) => this.#keepsItsBeginning(v))) unclear('a parameter that changes begins with several values');
     const testOf = (way) => ['js', vary.map((v) => this.#testFor(v, way.get(v))).join(' && '), true];
     const others = this.start.isPartial
       ? {
@@ -190,8 +290,11 @@ class Machine {
   }
   /** How many statements of the loop no state leads to. They are left out. */
   get left() {
+    return this.leftWith(this.#passed);
+  }
+  leftWith(passed) {
     const count = (node) => {
-      if (this.#passed.has(node)) return this.#touches(node) || /^(Block|If|Switch)/.test(node.type) ? inside(node) : 0;
+      if (passed.has(node)) return this.#touches(node) || /^(Block|If|Switch)/.test(node.type) ? inside(node) : 0;
       if (/^(Block|If|Switch)Statement$/.test(node.type)) return inside(node);
       return /^(Break|Continue|Empty)Statement$/.test(node.type) ? 0 : 1;
     };
@@ -547,20 +650,25 @@ class Machine {
   #isState(x) {
     return x.type === 'Identifier' && this.state.has(this.scope.of.get(x));
   }
-  // In `a[s] = 1` the state is only read.
+  // In `a[s] = 1` and `[a = s] = b` the state is only read.
   #isIndex(x, target) {
     for (let y = x; y !== target; y = this.scope.parents.get(y)) {
       const above = this.scope.parents.get(y);
       if (above.type === 'MemberExpression' && above.computed && above.property === y) return true;
+      if (above.type === 'AssignmentPattern' && above.right === y) return true;
     }
     return false;
   }
   #givesList({ callee, arguments: given }) {
     const isList = (x) => x && this.#isState(x) && this.#holdsList(this.scope.of.get(x));
-    return given.some(isList) || (isList(callee.object) && !READS_LIST.test(callee.property.name));
+    const call = { callee, arguments: given };
+    return (
+      given.some((x, n) => isList(x) && !this.start.onlyReads(call, n)) ||
+      (isList(callee.object) && !READS_LIST.test(callee.property.name))
+    );
   }
   #holdsList(v) {
-    return v.init?.type === 'ArrayExpression' || v.writes.some((id) => /^Array/.test(this.scope.parents.get(id)?.right?.type)); // prettier-ignore
+    return v.init?.type === 'ArrayExpression' || this.start.isWrittenInto(v) || v.writes.some((id) => /^Array/.test(this.scope.parents.get(id)?.right?.type)); // prettier-ignore
   }
 
   // ---- The text of what stays
@@ -583,6 +691,7 @@ class Machine {
       for (const y of below(x)) visit(y);
     };
     visit(node);
+    for (const [id, name] of this.renamed ?? []) change.set(id, () => name);
     this.#withoutLet(node, change);
     // `function () {}` or `{}` cannot begin a statement.
     const text = change.of(node);
