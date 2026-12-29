@@ -146,8 +146,10 @@ const HEADERS = {
   'sec-ch-ua-mobile': (v) => [['mobile', [String(v === '?1')]]],
 };
 // Answers can differ here for an honest reason, so these only say where to look.
+// Measured with test/told-by-context.test.js and the same page in plain Brave.
 const BY_SITE =
-  'Brave gives each site a number of its own, so another site or a worker of its own can be told another one.';
+  'Brave makes this number up for each site. The page, its frames and their workers get that of the site in the ' +
+  'address bar, but a shared or service worker gets that of its own site. Plain Brave does this too.';
 const WEAK = {
   processors: BY_SITE,
   memory: BY_SITE,

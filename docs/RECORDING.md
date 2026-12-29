@@ -195,6 +195,10 @@ What else is recorded:
   an offset that is none of the zone in that year are told as not sure. Compared are user agent, client hints in headers and from
   `getHighEntropyValues`, platform, architecture, engine, version, languages, time zone, screen and WebGL renderer. Fonts and audio are
   listed only. The extra blanks that Brave puts into the user agent do not count.
+- **Processors and memory can differ inside one visit, and that is Brave.** It makes both numbers up from a token of a site. The page,
+  frames of every site, sandboxed frames and dedicated workers (`blob:`, `data:`, module, nested) use the token of the site in the address
+  bar; a shared or a service worker uses that of its own origin. So in a frame of another site these two are told other numbers than the
+  frame that started them. Two visits each in plain Brave and in C1, with Shields on, gave the same split of 34 contexts.
 
 Not covered: `Math`, whose last digits differ between machines, clock reads that V8 has optimised into the page's own code, single date fields
 such as `getHours`, and answers inside answers (a promise's result that is itself an API object).
