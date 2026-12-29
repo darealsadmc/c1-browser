@@ -1,6 +1,8 @@
 // Why did this happen? The C++ recorder gives every reason a number, and every record the number of its reason (engine/causes.h).
 // This follows those numbers back: an answer was sent by a function, which a timer started, which another function set, and so on.
 // Where the recording cannot say, the chain ends in { gap } instead of a guess.
+import { ASKED } from './asked-by.js';
+
 const TYPE = { task: 1, event: 2, callback: 3, answer: 4, message: 5, several: 6, script: 7 };
 const DEEPEST = 24;
 
@@ -18,7 +20,7 @@ const TASKS = {
 };
 const HTML = 'the HTML asked for it';
 const DELAY = /, first for \d+ ms$/;
-const FIXED = new Set([...Object.values(TASKS).flat(), HTML, 'called from', 'asked for it', 'had asked', 'brought it about', 'a message arrived', 'sent the message', 'started the worker',
+const FIXED = new Set([...ASKED, ...Object.values(TASKS).flat(), HTML, 'called from', 'asked for it', 'had asked', 'brought it about', 'a message arrived', 'sent the message', 'started the worker',
   'the script ran for the first time', 'a script asked for it', 'something the script waited for was answered']);
 // Whether a step is worded by us from beginning to end. A step that holds a name is not: a page can choose names.
 export const isOurs = what => FIXED.has(what.replace(DELAY, ''));

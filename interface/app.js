@@ -52,7 +52,7 @@ let searched = 0; // The part of the recording the search has looked through
 let checked = false; // Whether Claude is connected; that takes a second, so only when somebody looks.
 
 const app = {
-  state: { tab: decodeURIComponent(location.hash.slice(1)) || 'Overview', page: null, span: 0, range: null, head: null, query: '', kind: '', show: 'all', part: 'scripts', party: '', counted: false, how: 'tree', focus: null, closed: new Set(), code: undefined, runs: { a: undefined, b: undefined, isOther: false, only: '', all: false }, asked: { text: '', exact: false, group: '' }, unfolded: new Set(), search: '', row: null, a: null, sort: {}, dismissed: [], chosen: null, paused: false, picked: false },
+  state: { tab: decodeURIComponent(location.hash.slice(1)) || 'Overview', page: null, span: 0, range: null, head: null, query: '', kind: '', show: 'all', part: 'scripts', party: '', counted: false, into: false, how: 'tree', focus: null, closed: new Set(), code: undefined, runs: { a: undefined, b: undefined, isOther: false, only: '', all: false }, asked: { text: '', exact: false, group: '' }, unfolded: new Set(), search: '', row: null, a: null, sort: {}, dismissed: [], chosen: null, paused: false, picked: false },
   set(more) {
     Object.assign(app.state, more);
     draw();
@@ -81,6 +81,7 @@ const app = {
   },
   compare: view => aside('diff', box => stretchDiff(box, view, { app, close: () => choose(null) })),
   traced: null, // The last answer of the worker for that view
+  ends: undefined, // API -> where its values were recognised, see src/probes.js; undefined until the worker answered
   counts: null, // API -> the engine's number of calls in what is shown, or null when the filter asks for more than the recorder counts
   rules: { watch: [], stop: [] },
   start: 0, // When the chosen page began; all times count from there.
@@ -255,6 +256,7 @@ const ask = question => new Promise(answer => {
 const layout = new Layout(localStorage);
 const compared = new Latest(ask, ms => later(ms), 5000);
 const found = new Latest(ask, ms => later(ms), 5000);
+const ended = new Latest(ask, ms => later(ms), 5000);
 const stacked = new Latest(ask, ms => later(ms), 2500);
 const code = new Code({ app, ask, dock: $('dock') });
 const docked = () => layout.isOpen('dock') && innerWidth >= 900 && app.state.tab !== 'Code';
@@ -314,6 +316,7 @@ function read(files, recording) {
   app.state.code = undefined;
   code.forget();
   stacked.forget();
+  ended.forget();
   found.forget();
   compared.forget();
   runList = null;
@@ -700,6 +703,10 @@ function drawView() {
   const only = page === 'all' ? null : current()?.id;
   if (['Overview', 'Scripts', 'Execution'].includes(tab)) findScripts(only, items.length, tab === 'Scripts');
   if (tab === 'Execution') findTrace(items.length);
+  if (tab === 'API') {
+    ended.want({ ask: 'ends', page: only }, items.length);
+    app.ends = ended.data?.ends;
+  }
   const { scrollTop, scrollHeight, clientHeight } = view;
   const atEnd = scrollTop > 0 && scrollTop + clientHeight > scrollHeight - ROW;
   show({ Overview: overview, Network: network, API: apis, Scripts: scripts, Execution: execution, Trace: trace }[tab](app, list));

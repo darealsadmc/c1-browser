@@ -8,6 +8,7 @@ import { browserNow, News } from './now.js';
 import { GROUPS } from './occurrences.js';
 import { opener } from './opened.js';
 import { LIVE } from './running.js';
+import { probeVerbs } from './probe-verbs.js';
 import { runDiffVerbs } from './run-diff-verbs.js';
 import { sliceVerbs } from './slice-verbs.js';
 import { variantVerbs } from './variant-verbs.js';
@@ -16,13 +17,14 @@ const WHERE =
   'live for the C1 browser that is open now, the number of a watched session, the name of a browsing recording, or the path of a .c1rec file or a folder of them';
 
 export function recordingVerbs(store, options) {
-  const { str, int, flag, secret, typed = false, hide = (v) => v, open = opener(store) } = options;
+  const { str, int, flag, secret, typed = false, hide = (v) => v, open = opener(store), alone } = options;
   const recording = str(WHERE);
   const news = new News();
   return {
     ...sliceVerbs({ str, int, open, recording }),
     ...executionVerbs({ int, open, recording }),
     ...variantVerbs({ int, open, recording }),
+    ...probeVerbs({ str, int, open, recording, hide, alone, store }),
     ...runDiffVerbs({ int, flag, open, recording, hide }),
     ...listingVerbs({ int, flag, open, recording, typed, hide }),
     browser: {

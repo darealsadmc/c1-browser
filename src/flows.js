@@ -192,6 +192,22 @@ export class Flows {
     return into;
   }
 
+  // Where the values of each API went on a page: name -> [{ to: the item, field, how, sure }], one for each field.
+  async ends(page) {
+    await this.#catchUp();
+    const out = new Map();
+    for (const [to, hits] of this.#hits) {
+      const target = this.#session.items[to - 1];
+      if (page && target.page !== page) continue;
+      for (const { from, name, field, how, sure } of hits) {
+        if (from === to || this.#session.items[from - 1].group === PACKING) continue;
+        if (!out.has(name)) out.set(name, []);
+        out.get(name).push({ to, field, how, sure });
+      }
+    }
+    return out;
+  }
+
   // What left the computer, by host. With `lonely` only what no page is known for.
   async left(page, lonely = false) {
     await this.#catchUp();

@@ -22,6 +22,7 @@ apis
 apis_left_out
 argument
 arguments
+askers
 assumed
 at
 at_least
@@ -87,6 +88,7 @@ failed_requests
 fetch
 field
 fields
+fields_changed
 first
 first_event
 first_path
@@ -100,9 +102,11 @@ from
 function
 functions
 gaps
+goes
 gone
 group
 handed
+groups
 handed_back
 handler_made
 height
@@ -115,6 +119,7 @@ host
 hosts
 how
 id
+in
 in_both
 in_c1
 in_code_before
@@ -122,6 +127,7 @@ in_plain
 initiator
 instance
 instructions
+into
 invisible_characters
 is
 is_a_vm_itself
@@ -145,6 +151,7 @@ looks_like
 machine
 made_by
 made_of
+matters
 means
 measured
 megabytes
@@ -205,6 +212,7 @@ raw
 readable
 reading
 readings
+readings_changed
 reads
 real
 reasons
@@ -278,6 +286,7 @@ told
 top
 total
 totals
+tried
 unknown
 unknown_page
 unseen
@@ -293,6 +302,7 @@ visits
 wasm
 wasm_calls
 went_into
+went_out
 went_to
 where
 who
