@@ -6,6 +6,7 @@ import { NOBODY_KNOWN, RealmPlaces } from './hidden-places.js';
 import { compareOrder, knowsParser, OrderBook } from './order.js';
 import { ScriptBook } from './script-table.js';
 import { compareReplay, makeTapes, readAnswers, readTapes } from './tape.js';
+import { apisOf, UnkeptBook, unlike } from './unkept.js';
 
 const PIECE = 8 << 20;
 
@@ -27,8 +28,9 @@ export function* pieces(files) {
 // What to add to a session's settings so that it can be replayed: { tape, order } name stored files. `exact` is false
 // when the recording is from a browser that did not keep every answer.
 // `places` (RealmPlaces) says whose each page and worker is, for the answers that an agent may be told. `scripts` is a
-// ScriptBook that read the same recording.
-export function keepTape(store, realms, threads = [], { places, scripts = new ScriptBook() } = {}) {
+// ScriptBook that read the same recording. `unkept` is what UnkeptBook read: no replay can give it back, so the report
+// compares it.
+export function keepTape(store, realms, threads = [], { places, scripts = new ScriptBook(), unkept = [] } = {}) {
   if (!realms.length) return {};
   const order = threads.length ? { order: store.put(Buffer.from(JSON.stringify(threads))) } : {};
   // Which page each tape belongs to, as records name it: so an event leads to its place in the tape.
@@ -43,30 +45,38 @@ export function keepTape(store, realms, threads = [], { places, scripts = new Sc
     exact: realms.every((r) => !!r.exact),
     realms: pages,
     tape_places: realms.map(({ home }) => (home ? places.of(home) : [NOBODY_KNOWN])),
+    unkept: store.put(Buffer.from(JSON.stringify(unkept))),
     ...order,
   };
 }
 
 /** `seen` gets each record once more. */
 export function readRun(files, seen = () => {}) {
-  const [order, places, scripts] = [new OrderBook(), new RealmPlaces(), new ScriptBook()];
+  const [order, places, scripts, unkept] = [new OrderBook(), new RealmPlaces(), new ScriptBook(), new UnkeptBook()];
   const each = (r) => {
     order.add(r);
     scripts.add(r);
+    unkept.add(r);
     if (r.kind === 'RealmBegin') places.add(r.process, r.fields, r.time);
     seen(r);
   };
-  return { ...readAnswers(pieces(files), each), threads: () => order.threads(), places, scripts };
+  return {
+    ...readAnswers(pieces(files), each),
+    threads: () => order.threads(),
+    places,
+    scripts,
+    unkept: unkept.readings(),
+  };
 }
 
 // The settings of a session, with a tape made now if its recording was kept but none was made yet, or one that does
-// not say which scripts there are.
+// not say which scripts there are or what was read of the things that no replay gives back.
 export function tapeOf(store, source) {
   const config = JSON.parse(source.config ?? '{}');
   const file = path.join(store.dir, 'recordings', `${source.id}.c1rec`);
-  if ((config.tape && config.scripts) || !fs.existsSync(file)) return config;
-  const { realms, threads, places, scripts } = readRun(file);
-  const made = { ...config, ...keepTape(store, realms, threads(), { places, scripts }) };
+  if ((config.tape && config.scripts && config.unkept) || !fs.existsSync(file)) return config;
+  const { realms, threads, places, scripts, unkept } = readRun(file);
+  const made = { ...config, ...keepTape(store, realms, threads(), { places, scripts, unkept }) };
   store.update('instances', source.id, { config: JSON.stringify(made) });
   return made;
 }
@@ -103,10 +113,11 @@ export function replaySwitches(tapeFile, exact, flags = []) {
   ];
 }
 
-// `source` are the settings of the replayed session, `file` the recording of the replay.
-export function judge(store, source, file) {
+// `source` are the settings of the replayed session, `file` the recording of the replay. `shields`: whether they were
+// on.
+export function judge(store, source, file, { shields = false } = {}) {
   if (!source.tape) return { able: false, why: 'the session was saved without the answers its pages were given' };
-  const { realms, threads, problems } = readRun(file);
+  const { realms, threads, problems, unkept } = readRun(file);
   // A browser that knows of answers records them in a replay too.
   if (!realms.some((r) => r.exact)) return { able: false, why: 'this browser cannot give recorded answers', problems };
   const report = compareReplay(readTapes(store.get(source.tape)), pieces(file), { exact: source.exact });
@@ -114,12 +125,22 @@ export function judge(store, source, file) {
   const order = recorded.length ? compareOrder(recorded, threads()) : [];
   // A session with nothing but workers has no document, and one without an order says so elsewhere.
   const isParserKnown = knowsParser(recorded) || recorded.every((t) => t.worker);
-  return { able: true, exact: source.exact, ...report, order, isParserKnown };
+  const others = source.unkept ? unlike(JSON.parse(store.get(source.unkept)), unkept) : [];
+  // Without the shields these are the same on the same computer.
+  const unsure = source.unkept || !shields ? [] : apisOf(unkept);
+  const same = report.same && !others.length && !unsure.length;
+  return { able: true, exact: source.exact, ...report, same, others, unsure, order, isParserKnown };
 }
 
 // Whether code started in another order than in the recording. One of the two may simply go on for longer.
 export const leftOrder = (report) =>
   Boolean(report.gaveUp?.length) || (report.order ?? []).some((t) => t.expected && t.got);
+
+// What the page read of the things that no replay gives back: null when it was the same as then.
+function notBack({ others = [], unsure = [] }) {
+  if (others.length) return `the page read other values of ${apisOf(others).join(', ')} than then`;
+  return unsure.length ? `nobody knows whether the page read the recorded values of ${unsure.join(', ')}` : null;
+}
 
 // For everything that is read out of a replay which did not go as the recording, in numbers only. Null when it did.
 export function leftNote(report) {
@@ -130,6 +151,7 @@ export function leftNote(report) {
   if (!report.able) return `the replay could not give back recorded answers (${report.why}), ${so}`;
   const { handedBack, calls, real, left, exact, notKept } = report;
   const other = noteOf(report) && ` (${noteOf(report)})`;
+  if (!real && !left && notBack(report)) return `${notBack(report)}, ${so}`;
   if (!real && !left) return `the replay left the recorded way, ${so}`;
   const old = exact ? '' : '; the recording is from an older browser and does not hold every answer';
   const lost = notKept ? `; the recorder did not keep ${notKept} that came too fast or were too large` : '';
@@ -162,6 +184,8 @@ export function tell(report) {
     out.push(
       'The recording is from a browser that did not write down how far a document was read when other code ran, or when an answer had arrived. Both can be at another moment here.',
     );
+  const values = notBack(report);
+  if (values) out.push(`Not given back: ${values}.`);
   const f = report.first;
   if (f) out.push(`First difference: ${f.api || 'a page'}, call ${(f.call ?? 0) + 1}${place(f.who)}: ${f.why}.`);
   if (report.renamed)
