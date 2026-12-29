@@ -979,7 +979,10 @@ export class Shadow {
       case 'LdaGlobal':
       case 'LdaGlobalInsideTypeof': {
         const key = pool(0);
-        wait((v) => this.#load(GLOBAL, key, v));
+        wait((v) => {
+          const place = this.#byName?.readOfEval(key.v, v);
+          return place ? this.#load(...this.#variable(place), v) : this.#load(GLOBAL, key, v);
+        });
         return;
       }
       case 'StaGlobal':

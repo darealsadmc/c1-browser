@@ -5,6 +5,11 @@
 // All others use the place of a variable, a slot of a context. So when a slot holds another value than it had and no
 // write was seen, and just one name was given this value since, then the name means that slot. The first time this
 // shows only at the next read. A recording is read several times, so what was found is kept for the next pass.
+//
+// A variable that a direct eval made, `eval('var q = r * 2')`, has no slot at all. A name whose value is read by the
+// name again, with no slot known for it, is taken for one of these from the next pass on.
+const VARIABLES = 'eval'; // The context that these are said to be in
+const made = new WeakMap(); // Records -> names of such variables
 const found = new WeakMap(); // Records -> Map position of the write in the trace -> { context, slot }
 
 export class ByName {
@@ -14,26 +19,40 @@ export class ByName {
   #contexts = new Map(); // Slot -> the contexts in which it was used
   constructor(records, isSame) {
     if (!found.has(records)) found.set(records, new Map());
+    if (!made.has(records)) made.set(records, new Set());
     this.found = found.get(records);
+    this.made = made.get(records);
     this.isSame = isSame;
   }
   /** A write by name, at a position in the trace. Gives { context, slot } if it is known where to. */
   write(name, node, position) {
-    const place = this.found.get(position) ?? this.#at.get(name);
+    const known = this.found.get(position) ?? this.#at.get(name);
+    const place = known ?? this.#ofEval(name);
     const writes = [...(this.#open.get(name)?.writes ?? []).slice(-MOST), position];
     this.#open.set(name, { v: node.v, node, writes });
-    if (place) this.#settle(name, place, node.v);
+    if (known) this.#settle(name, known, node.v);
+    else if (place) this.#keep(place, node.v);
     return place;
   }
   /** Where a read by name found its value: the bytecode names the slot, but not the context. */
   read(name, slot, v) {
     const isIt = (place) => place && (slot === undefined || place.slot === slot) && this.#holds(place, v);
     if (isIt(this.#at.get(name))) return this.#at.get(name);
-    if (slot === undefined) return undefined;
+    if (slot === undefined) return this.readOfEval(name, v);
     const those = [...(this.#contexts.get(slot) ?? [])].map((context) => ({ context, slot })).filter(isIt);
     if (those.length !== 1) return undefined;
     this.#at.set(name, those[0]);
     return those[0];
+  }
+  #ofEval(name) {
+    return this.made.has(name) ? { context: VARIABLES, slot: name } : undefined;
+  }
+  /** The place of a variable that an eval made, or of a global one that its code wrote by the name alone. */
+  readOfEval(name, v) {
+    const place = this.#ofEval(name);
+    if (place) return this.#holds(place, v) ? place : undefined;
+    if (this.#open.has(name) && this.isSame(this.#open.get(name).v, v)) this.made.add(name);
+    return undefined;
   }
   /** A write by place. */
   wrote(context, slot, v) {
@@ -50,6 +69,7 @@ export class ByName {
     if (names.length !== 1) return undefined;
     const [[name, { node, writes }]] = names;
     for (const n of writes) this.found.set(n, place);
+    this.made.delete(name);
     this.#settle(name, place, v);
     return node;
   }
