@@ -94,7 +94,6 @@ function imported(store, files, { label = 'recorded', url, config = {} } = {}) {
   const events = [], byRequest = new Map(), byAnswer = new Map(), askers = new Map(), moves = [];
   for (const i of items) if (i.kind === 'request') { if (i.request !== undefined) askers.set(`${i.mark[0]}:${i.request}`, i); else moves.push(i); }
   requests.sort((a, b) => (a.hops[0]?.at ?? 0) - (b.hops[0]?.at ?? 0));
-  const talked = [], frame = (place, address, { sent, opcode, bytes }) => talked.push({ instance, place: J(place), url: address, direction: sent ? 'sent' : 'received', opcode, bytes });
   for (const r of requests) {
     if (!r.hops.length) continue;
     const begun = r.hops[0].at / 1e6, last = r.hops.at(-1), dest = header(r.hops.find(h => h.sent)?.sent, 'sec-fetch-dest');
@@ -114,7 +113,7 @@ function imported(store, files, { label = 'recorded', url, config = {} } = {}) {
         ...(h.uploads && r.upload.bytes.length && { req_body: store.put(r.upload.bytes) }), ...(end && r.body.bytes.length && { resp_body: store.put(r.body.bytes) }), ...(end && r.error && { error: `net error ${r.error}` }) });
       if (h.uploads && !r.upload.whole) store.insert('gaps', { instance, what: 'upload', detail: `request ${row}: part of what was sent was lost` });
       if (end && socket) {
-        for (const m of socket.messages) frame(place, h.url, m);
+        for (const m of socket.messages) store.insert('frames', { instance, place: J(place), url: h.url, direction: m.sent ? 'sent' : 'received', opcode: m.opcode, body: store.put(m.bytes) });
         if (!socket.whole) store.insert('gaps', { instance, what: 'socket', detail: `request ${row}: part of its messages was lost` });
       } else if (end && !r.body.whole) store.insert('gaps', { instance, what: 'response-body', detail: `request ${row}: ${r.ended ? 'part of the answer was lost' : 'still running when the recording ended'}` });
       if (end && r.body.packed) store.insert('gaps', { instance, what: 'response-body', detail: `request ${row}: still packed as ${r.body.packed}` });
@@ -138,10 +137,9 @@ function imported(store, files, { label = 'recorded', url, config = {} } = {}) {
     if (isNew) channels.set(key, { at: wall(i.time), page, stack, ...(stack.length && { who: stack[0] }), why: engine.why(i) });
     const place = placeAs(Object.assign(channels.get(key), { item }), { ...i, page });
     const m = messages.at(-1);
-    frame(place, item.url, m);
+    store.insert('frames', { instance, place: J(place), url: item.url, direction: m.sent ? 'sent' : 'received', opcode: m.opcode, body: store.put(m.bytes) });
     if (!m.whole) store.insert('gaps', { instance, what: 'socket', detail: `${item.url}: only the first ${m.bytes.length} of ${m.size} bytes of a message were kept` });
   }
-  store.putFrames(talked);
   for (const channel of channels.values()) {
     const { item, ...rest } = channel, event = { ...rest, ...item };
     owners.add(event, owners.of(channel));

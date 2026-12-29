@@ -130,9 +130,10 @@ const ENOUGH = 2;
 function brokenRule({ of, fields }, value) {
   const now = rulesOf([value], Infinity).fields;
   for (const [field, { kinds, in: times }] of Object.entries(fields)) {
-    if (now[field] === undefined && times === of && of >= ENOUGH)
-      return { field, why: 'A field that was always there is gone' };
-    const other = now[field]?.kinds.find((k) => !kinds.includes(k));
+    // A field can be called constructor.
+    const known = Object.hasOwn(now, field) ? now[field] : undefined;
+    if (!known && times === of && of >= ENOUGH) return { field, why: 'A field that was always there is gone' };
+    const other = known?.kinds.find((k) => !kinds.includes(k));
     if (other && of >= ENOUGH) return { field, why: `A field that was ${kinds.join(' or ')} is ${other} now` };
   }
   return null;

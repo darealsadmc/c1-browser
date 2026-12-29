@@ -277,6 +277,7 @@ it holds whatever C1 allows. `src/without-contents.js` does it, at the gate ever
 - **C1's own sentences** often quote a page. Only pieces that stand in C1's source pass, the rest is replaced.
 - **Digests** are HMACs with a key that stays in the data folder (`digest.key`). They are equal for equal texts in all recordings of this
   folder, and nobody can try out offline what a short text was. Texts under 8 characters get no digest, only their length.
+  Notes, names and errors get none either: an agent can put a guess into them, and an equal digest would say that it is right.
 - **No questions about contents.** Tools that show or search contents refuse, and so do arguments that name a text or a part of one.
   Otherwise an agent could spell out a value letter by letter.
 

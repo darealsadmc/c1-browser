@@ -142,10 +142,11 @@ export class AnswerBook {
 
 const sameAnswer = (a, b) =>
   a.kind === b.kind &&
+  a.of === b.of &&
   Object.is(a.number, b.number) &&
   (a.text === b.text || (!!a.text && !!b.text && a.text.equals(b.text)));
 
-// The answer in an ApiCall record.
+// The answer in an ApiCall record. `of` is the class of an object, which a tape has no place for.
 function answerOf({ value, valueKind: kind = '' }) {
   if (/first part of/.test(kind)) return { kind: ANSWER.notKept };
   if (kind === 'boolean') return { kind: value ? ANSWER.true : ANSWER.false };
@@ -157,7 +158,7 @@ function answerOf({ value, valueKind: kind = '' }) {
     return { kind: wide ? ANSWER.utf16 : ANSWER.latin1, text: Buffer.from(value, wide ? 'utf16le' : 'latin1') };
   }
   if (value === null) return { kind: ANSWER.notKept };
-  return value?.length ? { kind: ANSWER.bytes, text: value } : { kind: ANSWER.object };
+  return value?.length ? { kind: ANSWER.bytes, text: value } : { kind: ANSWER.object, of: kind };
 }
 
 // `pieces` are the bytes of a recording, in order. `part: true` before a piece says that a new file begins.
