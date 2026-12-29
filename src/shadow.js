@@ -592,7 +592,7 @@ export class Shadow {
     const code = this.#codes.get(in_.varint());
     if (!code) throw new Error('A function without its bytecodes: the trace cannot be read');
     const values = Array.from({ length: in_.varint() }, () => this.#value(in_));
-    const passed = this.#passed(this.#frames.at(-1), code);
+    const passed = this.#toSetter(this.#frames.at(-1), values) ?? this.#passed(this.#frames.at(-1), code);
     const caller = this.#frames.at(-1);
     const frame = {
       code,
@@ -640,6 +640,13 @@ export class Shadow {
   #allGiven(values, passed) {
     const at = (n) => (n < values.length ? values[n] : passed[n] ? passed[n].v : OTHER);
     return Array.from({ length: Math.max(values.length, passed.length) }, (_, n) => at(n));
+  }
+  // What `object.key = value` gives to a setter of the script, or null if this is none. A trap of a Proxy or a key that
+  // is made to a text has another `this`.
+  #toSetter(caller, values) {
+    const { last, set } = caller ?? {};
+    if (!set || set.by !== last || values.length !== 2) return null;
+    return set.object.v instanceof Ref && isSame(set.object.v, values[0]) ? [set.object, set.node] : null;
   }
   // What the caller gave, when the caller is known: receiver first. When it gave a list to be spread, that is `list`,
   // and its entries begin at `at`.
@@ -1064,6 +1071,7 @@ export class Shadow {
       case 'SetNamedProperty':
       case 'DefineNamedOwnProperty':
       case 'DefineNamedOwnPropertyInLiteral':
+        f.set = { by: i, object: this.#get(f, o[0]), node: acc };
         this.#store(this.#get(f, o[0]), pool(1), acc);
         f.acc = constant(OTHER);
         return;
@@ -1091,6 +1099,7 @@ export class Shadow {
       case 'SetKeyedProperty':
       case 'DefineKeyedOwnProperty':
       case 'StaInArrayLiteral':
+        f.set = { by: i, object: this.#get(f, o[0]), node: acc };
         this.#store(this.#get(f, o[0]), this.#get(f, o[1]), acc);
         f.acc = constant(OTHER);
         return;
