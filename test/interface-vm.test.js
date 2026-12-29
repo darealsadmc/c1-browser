@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import { serveInterface } from '../scripts/interface.js';
+import { readRecording } from '../src/recording.js';
+import { recordBytes } from '../src/record-writer.js';
 import { skip as noBrowser, start, until } from './c1-page.js';
 import { skip as noHook } from './hook.js';
 import { Site } from './shop.js';
@@ -13,6 +15,7 @@ const skip = noBrowser || noHook;
 const rows = (name) => `[...document.querySelectorAll('[data-grid="${name}"] .row')].map((r) => r.innerText.replace(/\\s+/g, ' ').trim())`; // prettier-ignore
 const part = (name) =>
   `[...document.querySelectorAll('.chips button')].find((b) => b.textContent.startsWith('${name}')).click()`;
+const tab = (name) => `[...document.querySelectorAll('#tabs button')].find((b) => b.textContent.startsWith('${name}')).click()`; // prettier-ignore
 const key = (k) => `dispatchEvent(new KeyboardEvent('keydown', { key: '${k}' }))`;
 
 async function open(t, file, tab = 'VM') {
@@ -118,16 +121,28 @@ test('a step shows its instruction, what was held and what changed', { skip, tim
 });
 
 test('a recording with nothing but steps leads to them from an empty view', { skip, timeout: 60000 }, async (t) => {
-  const c1 = await open(t, await traceFile(t, LOOP), 'Trace');
+  const file = await traceFile(t, LOOP);
+  // Files from before the source was kept beside the steps, which is the last record.
+  const bytes = fs.readFileSync(file);
+  const last = readRecording(bytes).records.at(-1);
+  assert.equal(last.kind, 'ScriptCompiled');
+  fs.writeFileSync(file, bytes.subarray(0, -recordBytes(last).length));
+  const c1 = await open(t, file, 'Trace');
   const view = () => c1(`document.getElementById('view').innerText`);
   assert.match(
     await until('the empty view', view, (s) => /Only steps/.test(s)),
     /No events\s+Only steps of V8, [\d.]+ K?B/,
   );
-  await c1(`[...document.querySelectorAll('#tabs button')].find((b) => /^Code/.test(b.textContent)).click()`);
+  await c1(tab('Code'));
   await until('the reason under Code', view, (s) => /No scripts\s+Only steps/.test(s));
   await c1(`document.querySelector('#view .empty button').click()`);
   await until('the program', () => c1(rows('vm-program')), (r) => r.length === 6); // prettier-ignore
+});
+
+test('the code of a script that caused no event is shown', { skip, timeout: 60000 }, async (t) => {
+  const c1 = await open(t, await traceFile(t, LOOP), 'Code');
+  const view = () => c1(`document.getElementById('view').innerText`);
+  await until('the script', view, (s) => /switch/.test(s));
 });
 
 test('a recording without steps says how to get one', { skip: noBrowser, timeout: 60000 }, async (t) => {
