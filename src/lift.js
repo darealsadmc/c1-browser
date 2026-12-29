@@ -15,7 +15,7 @@ import { decodersOf } from './decoders.js';
 import { num, sum, walk } from './formula.js';
 import { giveOneName } from './one-name.js';
 import { contentOf as contentsOf } from './same-code.js';
-import { isCode, mayBeText, OTHER, Ref, Shadow, stepsOf } from './shadow.js';
+import { isCode, isFixed, mayBeText, OTHER, Ref, Shadow, stepsOf } from './shadow.js';
 import { States } from './vm-states.js';
 
 const isNumber = (v) => typeof v === 'number';
@@ -375,6 +375,14 @@ function cut(records, dispatch, about, most) {
   let upcoming; // The same for a run that has not begun yet
   let total = 0; // Steps so far
   let leaving = null; // The function that a call led to, out of the VM
+  // Variables that hold what the code itself says, outside of any run: `var bits = 0`, and not what was given.
+  const asWritten = new Set();
+  // A number in a call stands in the code as well, but the next call can give another one.
+  const passedOn = new WeakSet();
+  const isGiven = (node) => passedOn.has(node) || node.args.some(isGiven);
+  const outside = (name, node) => {
+    asWritten[isFixed(node) && !isGiven(node) ? 'add' : 'delete'](name);
+  };
   // The position moves to another place in the list: this instruction called a function of the program, or left one.
   // A call leaves the address behind it in the place of the caller.
   const moveTo = (position) => {
@@ -709,6 +717,7 @@ function cut(records, dispatch, about, most) {
         written: new Set(),
         outputs: new Map(),
         pc: (moving && placeName(positionOf(key) ?? key, names)) || counters[runs.length],
+        asWritten: new Set(asWritten),
         calls: [], // Where the position of each caller lies, for a program that calls itself
         position: null,
         positions: new Map(), // Place in a list -> how often the position was read there, from the first pass
@@ -861,6 +870,7 @@ function cut(records, dispatch, about, most) {
   };
   shadowEyes.write = (cell, node, object, key) => {
     if (counters.length) counted(placeName({ op: 'cell', args: [object, key] }, names), node.v);
+    if (!run && !first && isScope(object.v)) outside(`${names.of(object.v)}.${key.v}`, node);
     if (!stretch || !cell) return;
     if (away()) {
       stretch.aside.push([cell, node.v]);
@@ -888,7 +898,11 @@ function cut(records, dispatch, about, most) {
     stretch.writes.delete(cell);
     stretch.writes.set(cell, { node, target: [object, key], v: node.v, since: stretch.calls.length });
   };
+  shadowEyes.enter = (f, caller, passed) => {
+    if (!run && !first) for (const node of passed) if (node) passedOn.add(node);
+  };
   shadowEyes.put = (f, name, node) => {
+    if (!run && !first) outside(`f${f.code.number}.${name}`, node);
     if (counters.length) counted(`f${f.code.number}.${name}`, node.v);
     if (!stretch || node.v === OTHER || f.outside) return;
     stretch.writes.set(`f${f.code.number}.${name}`, { node, v: node.v, since: stretch.calls.length });

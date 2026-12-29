@@ -33,9 +33,11 @@ export function workOf({ runs, steps, total }) {
   return inside / Math.max(1, total - outer[0].from);
 }
 
-// Its first run began with empty values and called nobody, so it gives the same each time.
-const takesNothing = ({ params }, { steps }) =>
-  params.every(({ value }) => !value) && steps.every((s) => s.stretches.every((x) => !x.calls.length));
+// Its first run began with nothing but values that its own code sets, such as `var bits = 0`, and called nobody, so it
+// gives the same each time. An input can be 0 or null as well.
+const takesNothing = ({ params }, { steps, runs: [{ asWritten }] }) =>
+  params.every(({ value, f }) => !value && f?.[0] === 'var' && asWritten.has(f[1])) &&
+  steps.every((s) => s.stretches.every((x) => !x.calls.length));
 
 // A reader of data goes through its list from the beginning to the end as well.
 function askStraight(one, { hasOperands, isOneByOne, programs }, made) {

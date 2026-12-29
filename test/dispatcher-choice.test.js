@@ -67,8 +67,7 @@ const simple = (input) => `(function (input) {
   }
 })(${input})`;
 for (const input of ['5', '0', 'null', 'false']) {
-  const todo = input === '5' ? undefined : 'A wrong dispatcher says so';
-  test(`a VM that was given ${input} is a VM`, { skip, todo }, async () => {
+  test(`a VM that was given ${input} is a VM`, { skip }, async () => {
     const { recording } = await run(simple(input), true, undefined, ['--steps']);
     const reading = readingOf(await chooseVm(recording.records, resultOf));
     assert.equal(reading.state, 'checked', reading.candidates[0]?.dropped);

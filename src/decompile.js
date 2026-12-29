@@ -740,7 +740,7 @@ function startOfMain({ needs, starts: runs }) {
     else if (!live || value === UNKNOWN) starts.push(name);
     else if (value instanceof Ref) params.push({ name, value });
     // What it began with came from outside, so it can be another value next time, also where it was nothing.
-    else given.push({ name, value });
+    else given.push({ name, value, f });
   }
   given.sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
   return { params, given, starts, names: new Set(needs.map((n) => n.name)) };
