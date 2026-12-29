@@ -8,7 +8,7 @@ import { DebuggerPlaces } from './debugger-places.js';
 import { importRecording } from './import.js';
 import { NETWORK, networkRecorder } from './network.js';
 import { pageText } from './pagetext.js';
-import { judge, keepTape, leftNote, readRun, replaySwitches, tapeOf, tell } from './replay.js';
+import { hadShields, judge, keepTape, leftNote, readRun, replaySwitches, tapeOf, tell } from './replay.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const J = JSON.stringify;
@@ -26,7 +26,7 @@ const isFree = (cdp, sid) => cdp.send('Runtime.getProperties', { objectId: 'none
 // `steer(run)` takes the browser over: the page is only recorded until its promise ends, and nothing is worked out from that afterwards.
 export const capture = (store, url, opts) => store.whole(() => captured(store, url, opts));
 async function captured(store, url, opts = {}) {
-  const { label = '', idle = 1500, timeout = 30000, manual = false, headless = false, args = [], shields = false, replay, functions = false, files, steer, recorded, readAfter, flags, soonest = idle } = opts;
+  const { label = '', idle = 1500, timeout = 30000, manual = false, headless = false, args = [], replay, shields = !!replay && hadShields(store, replay), functions = false, files, steer, recorded, readAfter, flags, soonest = idle } = opts;
   const dir = fs.mkdtempSync(path.join(store.dir, 'engine-')), record = path.join(dir, 'engine.c1rec');
   try {
     return await captureIn(record, store, url, { label, idle, timeout, manual, headless, args, shields, replay, functions, files, steer, recorded, readAfter, flags, soonest });

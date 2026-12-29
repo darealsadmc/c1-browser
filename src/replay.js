@@ -57,6 +57,15 @@ export function tapeOf(store, source) {
   store.update('instances', source.id, { config: JSON.stringify(made) });
   return made;
 }
+/**
+ * Whether Brave's shields were on in a session. They change answers and run code of their own in every page before the
+ * page's, so a replay without them begins in another way. The recording of a person does not say it, but has that code.
+ */
+export function hadShields(store, source) {
+  const { shields } = JSON.parse(source.config ?? '{}');
+  const own = "SELECT 1 FROM scripts WHERE instance=? AND world LIKE 'Brave itself%' LIMIT 1";
+  return shields ?? store.all(own, source.id).length > 0;
+}
 /** A copy of a session in another store, to be replayed there. Its recording stays behind: the tape is made first. */
 export function copyToReplay(store, id, room) {
   tapeOf(store, store.instance(id));
