@@ -172,7 +172,66 @@ is there once. `-- --check` ends with 1 when a mark is lower than in `bench/lang
 says what is new and what is gone.
 
 <!-- map of the language -->
+
+Chromium 159.1.101.0, Brave 1.101.67, V8 15.9.128.73, C1 61f5475, V8 flags `--no-sparkplug --no-maglev --no-turbofan --no-flush-bytecode --no-enable-lazy-source-positions`.
+Seen in: interpreter. Nothing is known yet for: optimised, after a deopt, inside a builtin, WASM bridge, browser API, worker.
+Not in the table: 14 bytecodes that are prefixes, breakpoints or faults, which no code of a page is made of.
+
+| In the interpreter | There | Exact | Value only | Not handled | Wrong | Not tried |
+|---|---|---|---|---|---|---|
+| Bytecodes that code of a page can reach | 203 | 99 | 4 | 50 | 1 | 49 |
+| Functions | 959 | 183 | 2 | 120 | 11 | 643 |
+| Object | 36 | 19 | 0 | 11 | 0 | 6 |
+| Function | 11 | 2 | 0 | 3 | 0 | 6 |
+| Array | 44 | 16 | 1 | 23 | 2 | 2 |
+| Number | 11 | 8 | 0 | 2 | 0 | 1 |
+| parseFloat | 1 | 1 | 0 | 0 | 0 | 0 |
+| parseInt | 1 | 1 | 0 | 0 | 0 | 0 |
+| Boolean | 3 | 1 | 0 | 0 | 0 | 2 |
+| String | 53 | 30 | 0 | 8 | 2 | 13 |
+| Symbol | 7 | 2 | 0 | 0 | 0 | 5 |
+| Date | 51 | 14 | 0 | 0 | 0 | 37 |
+| RegExp | 60 | 1 | 0 | 2 | 0 | 57 |
+| ArrayBuffer | 11 | 1 | 0 | 0 | 2 | 8 |
+| Uint8Array | 7 | 0 | 0 | 1 | 0 | 6 |
+| Int8Array | 1 | 0 | 0 | 1 | 0 | 0 |
+| Uint16Array | 1 | 0 | 0 | 1 | 0 | 0 |
+| Int16Array | 1 | 0 | 0 | 1 | 0 | 0 |
+| Uint32Array | 1 | 0 | 0 | 1 | 0 | 0 |
+| Int32Array | 1 | 0 | 0 | 1 | 0 | 0 |
+| BigUint64Array | 1 | 1 | 0 | 0 | 0 | 0 |
+| BigInt64Array | 1 | 1 | 0 | 0 | 0 | 0 |
+| Uint8ClampedArray | 1 | 1 | 0 | 0 | 0 | 0 |
+| Float32Array | 1 | 0 | 0 | 1 | 0 | 0 |
+| Float64Array | 1 | 0 | 0 | 1 | 0 | 0 |
+| Float16Array | 1 | 0 | 0 | 1 | 0 | 0 |
+| DataView | 26 | 23 | 0 | 0 | 3 | 0 |
+| Map | 15 | 0 | 0 | 12 | 0 | 3 |
+| BigInt | 6 | 2 | 0 | 2 | 0 | 2 |
+| Set | 17 | 2 | 0 | 13 | 1 | 1 |
+| decodeURI | 1 | 1 | 0 | 0 | 0 | 0 |
+| decodeURIComponent | 1 | 1 | 0 | 0 | 0 | 0 |
+| encodeURI | 1 | 1 | 0 | 0 | 0 | 0 |
+| encodeURIComponent | 1 | 1 | 0 | 0 | 0 | 0 |
+| escape | 1 | 1 | 0 | 0 | 0 | 0 |
+| unescape | 1 | 1 | 0 | 0 | 0 | 0 |
+| isFinite | 1 | 1 | 0 | 0 | 0 | 0 |
+| isNaN | 1 | 1 | 0 | 0 | 0 | 0 |
+| JSON | 4 | 1 | 0 | 1 | 0 | 2 |
+| Math | 37 | 36 | 0 | 0 | 0 | 1 |
+| Reflect | 13 | 7 | 0 | 6 | 0 | 0 |
+| TypedArray | 39 | 5 | 1 | 28 | 1 | 4 |
+| all other functions | 487 | 0 | 0 | 0 | 0 | 487 |
+
 <!-- end of the map -->
+
+What the first map shows, for the interpreter only:
+
+- **Wrong:** the 11 functions have one kind of fault, a length, a size or a first element of something just made from the input, which becomes
+  the recorded number (issue 274). The bytecode is `CreateEvalContext`: code that is made out of the input (issue 276).
+- **Not handled:** that is what C1 says itself, it gives no answer there. The most frequent reasons are a function of the script's own inside an
+  instruction, a call that gets such a function (`map`, `filter`, `find`), and a list from outside that a function of the language reads whole.
+- **Not tried** is most of the functions, `Intl` and `Temporal` with it. Nothing is said about them.
 
 ## The next version of an ordinary script
 
