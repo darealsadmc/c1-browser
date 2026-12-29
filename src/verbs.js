@@ -25,7 +25,7 @@ import { events, overview, pageOf, scripts, sensors, source, value, why } from '
 import { libraryVerbs } from './library-verbs.js';
 import { recordingVerbs } from './recording-verbs.js';
 import { profileOf } from './running.js';
-import { SECRET_HEADER } from './secret-sources.js';
+import { SECRET_HEADER } from './secret-headers.js';
 import { markOf, Secrets } from './secrets.js';
 import { settled } from './settled.js';
 import { shorter } from './shorter.js';

@@ -1,5 +1,5 @@
 // What a page sent in one run, and what of it can be compared with other runs of the same page.
-import { fields, messageOf, shapeOf } from './diff.js';
+import { bodyOf, fields, messageOf, shapeOf } from './diff.js';
 
 // A name of the page cannot stand here: it comes behind "query" or "body".
 const OF_THE_REQUEST = /^\S+ \S+#\d+ (status|header\.(.+))$/;
@@ -29,11 +29,13 @@ const [REQUEST, ORDER, BYTES] = [' (request)', ' (order of names)', ' (bytes)'];
 const isShape = (field) => [REQUEST, ORDER, BYTES].some((end) => field.endsWith(end));
 export const isValue = (field) => !isShape(field);
 
+const LOST = Symbol('lost'); // Bodies that were sent and not recorded
+
 // Field -> value, and beside them the shapes.
 export function sentIn(store, id) {
   const all = fields(store, id);
-  const { order, bytes } = shapeOf(all);
-  const out = {};
+  const { order, bytes, lost } = shapeOf(all);
+  const out = { [LOST]: lost };
   for (const [field, value] of Object.entries(all)) {
     const [, what, header] = OF_THE_REQUEST.exec(field) ?? [];
     if (what === 'status') out[field.slice(0, -' status'.length) + REQUEST] = 'sent';
@@ -79,11 +81,27 @@ function withoutMissed(recorded, replays, where) {
   };
 }
 
-// The recorded run and the ones with nothing changed, as they can be compared with the changed one: { before, missed }.
-export function toCompare([first, ...plain], after, where = '') {
-  const { recorded, missed } = withoutMissed(first, [...plain, after], where);
-  return { before: [asReplayed(recorded, plain[0]), ...plain], missed };
+// What one run did not record says nothing about any of them, so none has it: { runs, bodies: requests without one }.
+function withoutLost(runs, where) {
+  const lost = new Set(runs.flatMap((run) => [...(run[LOST] ?? [])]));
+  if (!lost.size) return { runs, bodies: [] };
+  const isKnown = ([field]) => !lost.has(bodyOf(field));
+  return {
+    runs: runs.map((run) => Object.fromEntries(Object.entries(run).filter(isKnown))),
+    bodies: [...lost].filter((at) => at.includes(where)).map((at) => at.slice(0, -' body'.length)),
+  };
 }
+
+// The runs as they can be compared: { before, after, missed }. `before` are the recorded run and the ones with nothing
+// changed, `missed` what is left out: { messages, connections, bodies }.
+export function toCompare(all, changed, where = '') {
+  const { runs, bodies } = withoutLost([...all, changed], where);
+  const [first, ...plain] = runs.slice(0, -1);
+  const after = runs.at(-1);
+  const { recorded, missed } = withoutMissed(first, [...plain, after], where);
+  return { before: [asReplayed(recorded, plain[0]), ...plain], after, missed: { ...missed, bodies } };
+}
+export const isAnyMissed = ({ messages, bodies }) => messages > 0 || bodies.length > 0;
 
 // The names that say something about these runs: all fields, and a shape only where it is another one and nothing else
 // tells why. `before` are runs with nothing changed. `unsure`: names whose value is not known in `after`.

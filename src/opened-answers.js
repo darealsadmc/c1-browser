@@ -16,7 +16,7 @@ import {
   whyOf,
 } from './overview.js';
 import { unpackLater } from './platform.js';
-import { SECRET_HEADER } from './secret-sources.js';
+import { SECRET_HEADER } from './secret-headers.js';
 import { fromPage } from './untrusted.js';
 import { differentValues } from './whole-values.js';
 

@@ -1,6 +1,7 @@
 // The verb that writes the code behind a request, or behind one field of it, as a small script. src/extract.js has the
 // method; here is what an agent gives and gets.
 import { asFile, cutOut, writtenOut } from './extract.js';
+import { gaveThen } from './gave-then.js';
 import { layerOf, said } from './layers.js';
 import { literal } from './source-text.js';
 import { itemLine } from './follow.js';
@@ -109,6 +110,8 @@ export function layerSaid(part, { step, limit = LAYER } = {}) {
     if ('c' in a) return value(a.c);
     return a.s.op === 'input' ? (a.s.name ?? `unknown input of step ${a.s.step}`) : `#${names.get(a.s)}`;
   };
+  const then = gaveThen(part.lines, [...shown, ...open].map(({ line }) => line), value); // prettier-ignore
+  const gave = (line) => (then.has(line) ? { gave: then.get(line) } : { missing: 'what it gave then' });
   const read = [...new Set(shown.flatMap(({ line }) => line.args.map((a) => a.s)))].filter((s) => s?.op === 'input');
   return {
     size: sizesOf({ ...part, calculations: part.lines.length, used: new Set(part.lines.map((l) => l.step)).size }),
@@ -117,7 +120,7 @@ export function layerSaid(part, { step, limit = LAYER } = {}) {
       step: name,
       data: fromPage('script', {
         does: said(line, nameOf),
-        ...(!line.effect && line.op !== 'list' && { gave: value(line.v) }),
+        ...(!line.effect && line.op !== 'list' && gave(line)),
       }),
     })),
     reads: read.map((s) => ({
@@ -129,7 +132,7 @@ export function layerSaid(part, { step, limit = LAYER } = {}) {
       step: name,
       calculations: n,
       made_of: [...new Set(inputs.map((i) => i.name ?? 'unknown'))].map((api) => ({ api })),
-      ...(line.op !== 'list' && { data: fromPage('value', { gave: value(line.v) }) }),
+      ...(line.op !== 'list' && { data: fromPage('value', gave(line)) }),
     })),
   };
 }

@@ -105,6 +105,8 @@ What is compared (`src/sent-fields.js`):
 A replay opens no connection of its own. The address of a WebSocket is compared, but its messages are missing: `not_compared` counts those of the
 recording and names the connections, and "same" becomes `undecided`, also in `try_script` and `probe_map`. With `where`, `test` still decides about
 fields that are in no message.
+It names requests as well whose body one of the runs did not record. Their fields are left out in all runs, and as long as nothing else is different
+the verdict is `undecided`.
 
 Not covered: the answers of servers are the recorded ones, also to a request with other contents. A worker asks `WorkerNavigator`, which is
 another API; `change.not_changed` names it.

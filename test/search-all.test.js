@@ -39,6 +39,34 @@ test('a value is found in saved sessions and in files, however it was packed', a
   assert.match(none.looked_for, /base64/);
 });
 
+test('a value is found in code and headers, however it was packed', async (t) => {
+  const x = desk(t);
+  const TOKEN = 'only-in-this-visit-93'; // Hidden wherever it stands, as it opens an account
+  const [packed, token] = [VALUE, TOKEN].map((v) => b64(JSON.stringify({ v })));
+  const shown = (extra) => shop({ extra });
+  const asked = (header) => (site, at) =>
+    site.request(at(4), 'https://a.example/', { headers: `${header}: ${packed}\n` });
+  x.save([
+    x.file(
+      'a.c1rec',
+      shown((site) => site.script('https://shop.example/b.js', `var d = "${packed}";`)),
+    ),
+  ]);
+  x.save([x.file('b.c1rec', shown(asked(`x-data: ${packed}\n`)))]);
+  x.save([x.file('c.c1rec', shown(asked(`authorization: ${token}\n`)))]);
+  const { recordings } = await x.call('search', { text: VALUE.slice(0, 15) });
+  const said = recordings.map(({ recording, items: [{ group, near }] }) => [
+    recording,
+    group,
+    near.text.includes(VALUE),
+  ]);
+  assert.deepEqual(said.toSorted(), [
+    ['1', 'code', true],
+    ['2', 'requests', true],
+    ['3', 'requests', false],
+  ]);
+});
+
 test('a recording that changed is read again, and one that is gone is forgotten', async (t) => {
   const x = desk(t);
   const file = browsed(x, NAME, visit());

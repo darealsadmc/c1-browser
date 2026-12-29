@@ -1,12 +1,15 @@
 // Every place of a recording that holds a text: code, readings, requests, messages, cookies and WASM calls.
 import { Buffer } from './platform.js';
+import { insideCode } from './code-inside.js';
 import { spelledOut } from './letters.js';
+import { SECRET_HEADER } from './secret-headers.js';
 import { fieldsOf } from './sent.js';
 import { leavesLater, textOf, unpackedLater } from './unwrap.js';
 
 export const GROUPS = ['code', 'readings', 'requests', 'messages', 'cookies', 'wasm_calls'];
 const GROUP_OF = { take: 'readings', send: 'requests', message: 'messages', store: 'cookies', wasm: 'wasm_calls' };
 const LAYERS = 3; // Of signs that stand for a letter: a script in a JSON text in a script
+const LONGEST_NEAR = 80;
 const PLACES = 3; // Told of each script, if nobody asks for more
 
 const isBytes = (value) => Buffer.isBuffer(value) || value instanceof Uint8Array;
@@ -67,11 +70,15 @@ function inFields(wanted, where, fields) {
   });
   return innermost(hits).map(({ opened, ...h }) => h);
 }
-function inHeaders(wanted, where, list = []) {
-  return list.flatMap(([field, value]) => {
-    const hit = wanted.inValue(value) ?? wanted.inValue(field);
-    return hit ? [{ where, field, ...hit }] : [];
+async function inHeaders(wanted, where, list = []) {
+  const all = list.map(async ([field, value]) => {
+    // Whoever collects texts has to know which of them nobody may see.
+    const mine = (SECRET_HEADER.test(field) && wanted.forSecrets) || wanted;
+    const hits = await inOpened(mine, where, value);
+    if (hits.length) return hits.map((h) => ({ ...h, field: [field, h.field].filter(Boolean).join(' ') }));
+    return found(where, wanted.inValue(field)).map((h) => ({ ...h, field }));
   });
+  return (await Promise.all(all)).flat();
 }
 
 async function inRequest(wanted, item, session) {
@@ -89,8 +96,8 @@ async function inRequest(wanted, item, session) {
     ...fields,
     // A name of a field, or a body that is no text.
     ...(fields.some((f) => /^(body|message)/.test(f.field)) ? [] : inPlain('body', kept?.upload)),
-    ...inHeaders(wanted, 'request header', item.sentHeaders),
-    ...inHeaders(wanted, 'answer header', item.headers).map((h) => ({ ...h, ...later })),
+    ...(await inHeaders(wanted, 'request header', item.sentHeaders)),
+    ...(await inHeaders(wanted, 'answer header', item.headers)).map((h) => ({ ...h, ...later })),
     ...answered.flat().map((h) => ({ ...h, ...later })),
   ];
 }
@@ -116,8 +123,19 @@ async function inItem(wanted, item, session) {
   return [...found('name', wanted.inValue(item.name)), ...(await inOpened(wanted, 'value', raw?.value))];
 }
 
+// What only stands there in another way, by the place where that begins.
+async function insideScript(wanted, source, most) {
+  const seen = new Map(); // Offset -> place, as one can be found in several layers
+  for await (const { how, text, offsetOf } of insideCode(source)) {
+    if (!wanted.inValue(text)) continue;
+    const [place] = wanted.placesIn(text).places;
+    const offset = offsetOf(place?.offset ?? 0);
+    if (!seen.has(offset)) seen.set(offset, { offset, how, near: place?.near ?? text.slice(0, LONGEST_NEAR) });
+  }
+  return { count: seen.size, places: [...seen.values()].sort((a, b) => a.offset - b.offset).slice(0, most) };
+}
 // The same text runs in many frames, and is only looked through once.
-function* inScripts(wanted, scripts, places) {
+async function* inScripts(wanted, scripts, places) {
   const seen = new Map();
   for (const script of scripts) {
     if (!script.source) continue;
@@ -129,7 +147,8 @@ function* inScripts(wanted, scripts, places) {
       continue;
     }
     const isText = typeof source === 'string';
-    const hit = isText ? wanted.placesIn(source, places) : wanted.placesInBytes(source, places);
+    let hit = isText ? wanted.placesIn(source, places) : wanted.placesInBytes(source, places);
+    if (isText && !hit.count && wanted.as === 'text') hit = await insideScript(wanted, source, places);
     const one = { group: 'code', at: script.at, script, copies: 0, ...hit };
     seen.set(key, one);
     yield one;
@@ -164,7 +183,7 @@ export async function occurrences(session, wanted, options = {}) {
   const code = groups.includes('code') ? scripts.filter(allowed) : [];
   const all = code.length + items.length;
   let done = 0;
-  for (const one of inScripts(wanted, code, places)) {
+  for await (const one of inScripts(wanted, code, places)) {
     if (one.count) out.push(one);
     await pause?.(++done / all);
   }
