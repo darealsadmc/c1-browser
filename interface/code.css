@@ -1,0 +1,50 @@
+/* Code: laid out lines, their places in the file, and what was recorded there. */
+:root {
+  --code-string: light-dark(#1f7044, #86c9a0);
+  --code-number: light-dark(#8a4b00, #dcae6c);
+}
+.code-tab, .code-pane { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.code-scroll { position: relative; flex: 1; min-height: 0; overflow: auto; background: var(--card); outline-offset: -2px; }
+.lines { position: relative; min-width: 100%; width: max-content; font: var(--code); }
+.line { position: absolute; display: flex; align-items: center; min-width: 100%; height: 18px; white-space: pre; }
+.line:hover { background: var(--hover); }
+.line[aria-selected="true"] { background: var(--brand-wash); }
+.gutter { position: sticky; left: 0; z-index: 1; display: flex; flex: none; align-items: center; justify-content: flex-end; width: 104px; height: 18px; padding-left: 6px; background: var(--page); color: var(--soft); user-select: none; border-right: 1px solid var(--rule); }
+.line:hover .gutter, .line[aria-selected="true"] .gutter { color: var(--ink); }
+.gutter .dot { flex: none; margin: 0 auto 0 0; background: none; }
+.gutter .dot[data-kind] { background: var(--kind); }
+.gutter .turn { flex: none; }
+.gutter button.turn::before { margin-top: 3px; }
+.line .text { padding: 0 8px 0 6px; }
+[data-kind="call"] { --kind: var(--axis); }
+.is-keyword { color: var(--brand); }
+.is-string { color: var(--code-string); }
+.is-number { color: var(--code-number); }
+.is-comment, .more { color: var(--soft); }
+.link, .site { text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.link { text-decoration-color: var(--axis); }
+.site { text-decoration-color: var(--kind); text-decoration-thickness: 2px; }
+.link:hover { text-decoration-color: var(--brand); }
+.here { background: var(--brand); color: var(--card); border-radius: 2px; }
+.hit, .hit.here { background: color-mix(in srgb, var(--store) 35%, transparent); color: inherit; }
+.hit.now { outline: 1px solid var(--store); }
+.note { flex: none; max-width: 420px; height: 15px; margin-right: 5px; padding: 0 5px; overflow: hidden; text-overflow: ellipsis; font: 11px/14px "Inter Variable", Inter, system-ui, sans-serif; color: var(--soft); background: var(--page); border: 1px solid var(--rule); border-radius: 3px; user-select: none; }
+button.note:hover { color: var(--ink); border-color: var(--axis); }
+.note[data-kind]:not([data-kind="xref"]) { border-left: 2px solid var(--kind); }
+.code-bar { position: static; flex: none; overflow-x: auto; scrollbar-width: none; }
+.code-bar > * { flex: none; }
+.code-bar .facts { flex: 1 1 0; min-width: 0; }
+.code-bar .code-find { flex: 0 1 270px; min-width: 120px; }
+.code-bar .code-script { flex: 0 1 230px; min-width: 90px; }
+.code-find { height: 22px; font: var(--code); }
+.code-script { height: 22px; }
+.code-bar button:disabled { color: var(--axis); }
+.code-small { display: flex; height: min(380px, 50vh); border: 1px solid var(--rule); border-radius: 4px; overflow: hidden; }
+#detail .code-small .note { max-width: 200px; }
+
+@media (max-width: 899px) {
+  .code-bar { flex-wrap: wrap; height: auto; padding: 3px 8px; gap: 4px 8px; }
+  .code-bar .code-find, .code-bar .code-script { flex: 1 1 140px; }
+  .code-bar .facts { flex: 1 1 100%; text-align: left; }
+  .gutter { width: 92px; }
+}

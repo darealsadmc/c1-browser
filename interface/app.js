@@ -1,10 +1,20 @@
 // The C1 page: one state and its views. The worker sends what happened; the views show the part that passes the filters.
 import { agents } from './agents.js';
 import { Lanes, Strip } from './charts.js';
-import { functionDetail, stackDetail } from './calls-detail.js';
+import { functionDetail, siteDetail, stackDetail } from './calls-detail.js';
+import { Code } from './code-panes.js';
+import { columnMenu, menuCloses } from './column-menu.js';
+import { Columns } from './columns.js';
 import { apiDetail, detail, scriptDetail } from './detail.js';
 import { execution } from './execution-view.js';
 import { filterOf, only as term } from './filter.js';
+import { keptTable } from './kept.js';
+import { diffView, runDetail } from './diff-view.js';
+import { Layout } from './layout.js';
+import { Latest } from './latest.js';
+import { codeTree, navigator } from './navigator.js';
+import { keptList } from './recordings.js';
+import { searchView } from './search-view.js';
 import { hangGraph } from './graph.js';
 import { bytes, clock, el, host, plural, since } from './format.js';
 import { ROW, tsv } from './grid.js';
@@ -17,7 +27,7 @@ import { stretchBar, stretchDiff } from './stretches.js';
 import { Visits } from './visits.js';
 
 const $ = id => document.getElementById(id);
-const TABS = ['Overview', 'Network', 'API', 'Scripts', 'Execution', 'Trace', 'Breakpoints', 'Agents'];
+const TABS = ['Overview', 'Network', 'API', 'Scripts', 'Code', 'Execution', 'Trace', 'Diff', 'Search', 'Breakpoints', 'Agents'];
 const items = [];
 let totals = []; // The engine's own numbers of calls, without who made them
 let pages = [];
@@ -36,10 +46,13 @@ const met = new Set(); // Stops that were shown already
 let stepping = null; // The process that was told to go on to its next call
 let looks = Math.floor(Math.random() * 2 ** 30); // An agent may ask at the same time, so the numbers begin anywhere
 let removing = false;
+let runList = null; // What the Diff view can choose from
+let reading; // The part of a second recording that is read
+let searched = 0; // The part of the recording the search has looked through
 let checked = false; // Whether Claude is connected; that takes a second, so only when somebody looks.
 
 const app = {
-  state: { tab: decodeURIComponent(location.hash.slice(1)) || 'Overview', page: null, span: 0, range: null, head: null, query: '', kind: '', show: 'all', part: 'scripts', party: '', counted: false, how: 'tree', focus: null, closed: new Set(), row: null, a: null, sort: {}, dismissed: [], chosen: null, paused: false, picked: false },
+  state: { tab: decodeURIComponent(location.hash.slice(1)) || 'Overview', page: null, span: 0, range: null, head: null, query: '', kind: '', show: 'all', part: 'scripts', party: '', counted: false, how: 'tree', focus: null, closed: new Set(), code: undefined, runs: { a: undefined, b: undefined, isOther: false, only: '', all: false }, asked: { text: '', exact: false, group: '' }, unfolded: new Set(), search: '', row: null, a: null, sort: {}, dismissed: [], chosen: null, paused: false, picked: false },
   set(more) {
     Object.assign(app.state, more);
     draw();
@@ -75,6 +88,8 @@ const app = {
   sources: [], // All scripts of the page, from the worker
   grids: new Map(), // The tables in sight
   tsv: name => tsv(app.grids.get(name)),
+  columns: new Columns(localStorage),
+  chooseColumns: (name, at) => columnMenu(app, name, app.grids.get(name).every, at),
   async copy(text, node) {
     await navigator.clipboard.writeText(text);
     const said = node.textContent;
@@ -148,10 +163,70 @@ const app = {
     aside(`function ${name}`, box => functionDetail(box, name, { app, ask, about: about(), choose, close: () => choose(null) }));
   },
   stack: key => aside(`stack ${key}`, box => stackDetail(box, app.traced.data.find(g => g.key === key), { app, ask, choose, close: () => choose(null) })),
+  event: id => choose(id),
+  site: (site, call) => aside(`site ${site?.at ?? call?.at}`, box => siteDetail(box, { site, call }, { app, choose, close: () => choose(null) })),
+  // What marks in code are about, and how much there is by now.
+  recorded: () => ({ about: about(), count: items.length }),
+  code: who => code.open(who),
+  // The Diff view: which two runs, and which rows of them.
+  runDiff(more) {
+    app.state.runs = { ...app.state.runs, ...more };
+    draw();
+  },
+  async runs(side, choice) {
+    const [where, name] = choice.split(' ');
+    if (where === 'file') $('other').click();
+    else if (where === 'kept') await loadRuns({ recording: kept.list.find(r => r.name === name) });
+    else if (name) app.runDiff({ [side]: Number(name), ...(side === 'b' && { isOther: where === 'other' }) });
+  },
+  runRow(n) {
+    const { isOther } = app.state.runs;
+    const at = app.grids.get('runs')?.rows.findIndex(r => r.n === n) ?? -1;
+    if (at >= 0) reveal('runs', at);
+    aside(`run ${n}`, async box => {
+      const row = await ask({ ask: 'runRow', n });
+      if (app.state.chosen === `run ${n}` && !row.error) runDetail(box, row, { app, choose, close: () => choose(null), isOther });
+    });
+  },
+  search(question) {
+    app.state.asked = { ...app.state.asked, ...question };
+    if (app.state.tab === 'Search') later(200);
+    else app.open('Search');
+  },
+  // The code of a place for the details: small, or below the table when that pane is open.
+  small(who) {
+    if (!docked()) return code.small(who);
+    code.follow(who);
+    return [];
+  },
+  setDock(isOpen) {
+    layout.open('dock', isOpen);
+    draw();
+    if (isOpen) code.follow(items[app.state.chosen - 1]?.who);
+  },
   api: name => aside(`api ${name}`, box => apiDetail(box, name, { items: ofPage(), app, choose, close: () => choose(null) })),
 };
 const ofPage = () => items.filter(i => i && (app.state.page === 'all' || i.page === current()?.id));
+// The details that were open before, to go back and on.
+const trail = { back: [], ahead: [], now: null };
+function remember(open) {
+  if (trail.now) trail.back.push(trail.now);
+  if (trail.back.length > 200) trail.back.shift();
+  trail.ahead = [];
+  trail.now = open;
+}
+function turnDetail(from, to) {
+  const open = trail[from].pop();
+  if (!open) return;
+  const { now } = trail;
+  const kept = { back: trail.back, ahead: trail.ahead };
+  trail.now = null;
+  open();
+  Object.assign(trail, kept, { now: open });
+  if (now) trail[to].push(now);
+}
 function aside(name, fill) {
+  remember(() => aside(name, fill));
   app.state.chosen = name;
   $('detail').hidden = false;
   fill($('detail'));
@@ -177,6 +252,19 @@ const ask = question => new Promise(answer => {
   worker.postMessage({ ...question, to: asked });
 });
 
+const layout = new Layout(localStorage);
+const compared = new Latest(ask, ms => later(ms), 5000);
+const found = new Latest(ask, ms => later(ms), 5000);
+const stacked = new Latest(ask, ms => later(ms), 2500);
+const code = new Code({ app, ask, dock: $('dock') });
+const docked = () => layout.isOpen('dock') && innerWidth >= 900 && app.state.tab !== 'Code';
+// The script that did most of what is recorded, until somebody chooses one.
+function busiest() {
+  const n = new Map();
+  for (const { who, world } of ofPage()) if (!world && who?.script !== undefined) n.set(who.script, (n.get(who.script) ?? 0) + 1);
+  return [...n].sort((a, b) => b[1] - a[1])[0]?.[0];
+}
+
 // Not more often than drawing is quick, so that a busy site cannot make the page slow.
 let cost = 0;
 function later(ms) { due ||= setTimeout(draw, Math.max(ms, cost * 5)); }
@@ -185,6 +273,12 @@ function hear({ data }) {
   if (data.to) {
     waiting.get(data.to)?.(data.answer);
     waiting.delete(data.to);
+    return;
+  }
+  if (data.searched !== undefined) {
+    searched = data.searched;
+    if (reading !== undefined) reading = data.searched;
+    if (['Search', 'Diff'].includes(app.state.tab)) later(100);
     return;
   }
   for (const i of data.items ?? []) items[i.id - 1] = i;
@@ -202,8 +296,9 @@ function hear({ data }) {
   if (!app.state.paused) later(300);
 }
 
-// Reads the session of this browser, or files somebody chose.
-function read(files) {
+// Reads the session of this browser, files somebody chose, or a recording that was kept.
+function read(files, recording) {
+  const isFile = !!(files || recording);
   worker?.terminate();
   items.length = 0;
   totals = [];
@@ -216,13 +311,22 @@ function read(files) {
   sourced = { page: undefined, count: -1, at: 0 };
   app.left = app.change = null;
   app.sources = [];
-  opened = files ? [...files].map(f => f.name) : null;
+  app.state.code = undefined;
+  code.forget();
+  stacked.forget();
+  found.forget();
+  compared.forget();
+  runList = null;
+  for (const [name, sites] of kept.sites) if (!sites) kept.sites.delete(name); // The worker that was asked is gone
+  kept.at = 0;
+  Object.assign(trail, { back: [], ahead: [], now: null });
+  opened = files ? [...files].map(f => f.name) : recording && [recording.name];
   worker = new Worker(policy ? policy.createScriptURL('') : 'worker.js', { type: 'module' });
   worker.onmessage = hear;
   worker.onerror = e => { $('state').textContent = `C1 could not start: ${e.message}`; };
-  worker.postMessage({ begin: true, files: files && [...files] });
+  worker.postMessage({ begin: true, files: files && [...files], recording });
   choose(null);
-  app.set({ tab: files || app.state.tab === 'Open' ? 'Overview' : app.state.tab, page: null, span: 0, range: null, head: null, query: '', party: '', focus: null, a: null, closed: new Set(), dismissed: [] });
+  app.set({ tab: isFile || app.state.tab === 'Open' ? 'Overview' : app.state.tab, page: null, span: 0, range: null, head: null, query: '', party: '', focus: null, a: null, closed: new Set(), dismissed: [] });
   $('party').value = '';
   $('span').value = '0';
   $('find').value = '';
@@ -321,16 +425,17 @@ async function look(page, count) {
   later(300);
 }
 
-async function findScripts(page, count) {
-  if (sourced.page === page && sourced.count === count) return;
-  const early = sourced.page === page ? sourced.at + 1000 - Date.now() : 0;
+async function findScripts(page, count, families) {
+  if (sourced.page === page && sourced.count === count && (sourced.families || !families)) return;
+  const early = sourced.page === page && sourced.families === families ? sourced.at + 1000 - Date.now() : 0;
   if (early > 0) {
     later(early);
     return;
   }
-  sourced = { page, count, at: Date.now() };
-  const list = await ask({ ask: 'scripts', page });
-  if (sourced.page !== page || !Array.isArray(list)) return;
+  const mine = { page, count, families, at: Date.now() };
+  sourced = mine;
+  const list = await ask({ ask: 'scripts', page, families });
+  if (sourced !== mine || !Array.isArray(list)) return;
   app.sources = list;
   later(0);
 }
@@ -432,13 +537,108 @@ function drawAgent() {
   if (connected) morphChildren($('agent'), el('div', {}, el('b', { class: 'cut' }, `agent attached  ${level === 'act' ? 'all sites' : acts ? 'allowed sites' : 'read only'}`), el('button', { class: 'plain', type: 'button', onclick: () => app.setAgents({ ...app.rights(), level: acts ? 'read' : 'off' }) }, 'Detach')));
 }
 
+// The recordings in the folder of this browser. Their sites come one after another, because each takes a look into the file.
+const kept = { list: undefined, sites: new Map(), at: 0 };
+async function findKept() {
+  if (Date.now() - kept.at < 5000) return;
+  kept.at = Date.now();
+  kept.list = await keptList();
+  later(0);
+  for (const recording of kept.list ?? []) {
+    if (kept.sites.has(recording.name)) continue;
+    kept.sites.set(recording.name, undefined);
+    const sites = await ask({ ask: 'firstSites', recording });
+    kept.sites.set(recording.name, Array.isArray(sites) ? sites : []);
+    later(0);
+  }
+}
+
 // The rows in sight of every table.
-function fillGrids() {
-  for (const box of $('view').querySelectorAll('[data-grid]')) {
+function fillGrids(pane = $('view')) {
+  for (const box of pane.querySelectorAll('[data-grid]')) {
     const grid = app.grids.get(box.dataset.grid);
     if (box.style.height !== grid.height) box.style.height = grid.height;
-    grid.fill(box, $('view'));
+    grid.fill(box, pane);
   }
+}
+
+async function listRuns() {
+  if (runList && runList.count === pages.length) return;
+  const count = pages.length;
+  runList = { ...runList, runs: runList?.runs ?? [], count };
+  takeRuns(await ask({ ask: 'runs' }), count);
+}
+function takeRuns(answer, count, isNew) {
+  if (answer.error) return;
+  runList = { ...answer, count };
+  // What was chosen stays, unless another recording came.
+  if (isNew || !app.state.runs.b) Object.assign(app.state.runs, answer.suggested);
+  later(0);
+}
+async function loadRuns(what) {
+  reading = 0;
+  compared.forget();
+  draw();
+  const answer = await ask({ ask: 'loadRuns', ...what });
+  reading = undefined;
+  if (answer.error) trouble = answer.error;
+  takeRuns(answer, pages.length, true);
+}
+function drawDiff() {
+  listRuns();
+  findKept();
+  const { a, b, isOther } = app.state.runs;
+  if (a && b) compared.want({ ask: 'compareRuns', a, b, isOther }, isOther ? 0 : items.length);
+  const isAsking = reading !== undefined || compared.isAsking;
+  const source = { runs: runList?.runs ?? [], other: runList?.other, kept: kept.list, wanted: app.state.runs };
+  show(...diffView(app, source, a && b ? compared.data : null, { ...app.state.runs, isAsking, done: reading, error: compared.error }));
+}
+const LEAST = 2; // Letters somebody has to type
+function drawSearch() {
+  chosenItems(); // Sets the start of time and the strip
+  const { text, exact } = app.state.asked;
+  const isAsked = text.trim().length >= LEAST;
+  const wasAsking = found.isAsking;
+  if (isAsked) found.want({ ask: 'search', text, exact, ...about() }, items.length);
+  if (found.isAsking && !wasAsking) searched = 0;
+  show(...searchView(app, app.state.asked, isAsked ? found.data : null, { isAsking: isAsked && found.isAsking, done: searched, error: isAsked ? found.error : '' }));
+}
+// Opens the search with what is marked anywhere on this page.
+function searchMarked() {
+  const text = String(getSelection()).trim().split('\n')[0].slice(0, 1000);
+  app.search(text ? { text, group: '' } : {});
+  draw();
+  const field = $('everywhere');
+  if (text) field.value = text;
+  field.focus();
+  field.select();
+}
+
+// The tree beside the view. It is about the whole page and what passes the filter.
+function drawNavigator() {
+  const isOpen = layout.isOpen('nav') && innerWidth >= 900;
+  $('nav').hidden = !isOpen;
+  $('naved').setAttribute('aria-pressed', String(layout.isOpen('nav')));
+  if (!isOpen || !ready) return;
+  findScripts(app.state.page === 'all' ? null : current()?.id, items.length, true);
+  stacked.want({ ask: 'stacked', ...about(), script: undefined }, items.length);
+  const { unfolded, search, tab } = app.state;
+  const { around } = code.view;
+  const chosen = tab === 'Code' ? { script: app.state.code, function: around?.from } : {};
+  const turn = key => {
+    const next = new Set(unfolded);
+    if (!next.delete(key)) next.add(key);
+    app.set({ unfolded: next });
+  };
+  const { rows, table } = navigator(app, { tree: codeTree(app.sources, stacked.data ?? { functions: [], scripts: [] }), turned: unfolded, find: search, chosen, turn });
+  morphChildren($('nav'), el('div', {}, el('input', { type: 'search', placeholder: 'Go to: function or script', title: 'Key g', 'aria-label': 'Find a function or script', spellcheck: 'false', autocomplete: 'off', oninput: e => app.set({ search: e.target.value }) }), table));
+  $('nav').onclick = e => {
+    const row = !e.target.closest('.turn') && rows.find(r => r.key === e.target.closest('[data-nav]')?.dataset.nav);
+    if (!row) return;
+    if (row.type === 'host') turn(row.key);
+    else app.code(row.type === 'script' ? { script: row.id } : { ...row.who, offset: row.who.range?.[0] });
+  };
+  fillGrids($('nav'));
 }
 
 function drawView() {
@@ -446,10 +646,17 @@ function drawView() {
   app.room = view.clientWidth;
   app.grids.clear();
   $('strip').hidden = true; // Until a view shows events
+  $('dock').hidden = !docked();
+  $('docked').setAttribute('aria-pressed', String(layout.isOpen('dock')));
+  drawNavigator();
   const { tab, span, page } = app.state;
   if (tab === 'Open') {
-    show(message('Open a recording', '.c1rec, one or more parts of a session. Drop them here or choose them. Kept recordings are in "C1 recordings" in the profile folder.',
-      el('p', {}, el('button', { class: 'plain', type: 'button', onclick: () => $('files').click() }, 'Choose files'))));
+    findKept();
+    const choose = el('button', { class: 'plain', type: 'button', onclick: () => $('files').click() }, 'Choose files');
+    show(
+      el('div', { class: 'toolbar' }, el('span', { class: 'cut soft' }, '.c1rec files: choose or drop all parts of one session'), choose),
+      kept.list ? keptTable(app, kept.list, name => kept.sites.get(name)) : message('Kept recordings', 'In "C1 recordings" in the profile folder. This browser cannot list them.'),
+    );
     return;
   }
   if (tab === 'Agents') {
@@ -458,6 +665,14 @@ function drawView() {
       if (!status.claude) app.connect('check');
     }
     show(status?.agents ? agents(app, status.agents, { claude: status.claude, did: items.filter(i => i?.kind === 'agent') }) : message('Agents', opened ? 'Only in the live session.' : ''));
+    return;
+  }
+  if (tab === 'Diff' && ready) {
+    drawDiff();
+    return;
+  }
+  if (tab === 'Search' && ready) {
+    drawSearch();
     return;
   }
   if (tab === 'Breakpoints') {
@@ -471,12 +686,19 @@ function drawView() {
     return;
   }
   const { list, from, to, start } = chosenItems();
+  if (tab === 'Code') {
+    findScripts(page === 'all' ? null : current()?.id, items.length, true);
+    app.state.code ??= busiest();
+    show(el('div', { class: 'whole code-tab', 'data-own': true, 'data-key': 'code' }));
+    code.draw(view.querySelector('.code-tab'), app.state.code);
+    return;
+  }
   if (!list.length) {
     show(message('No events', opened || pages.length ? (wanted() || span !== '0' && span ? 'Nothing matches the filter or time range.' : 'This page has none yet.') : 'Open a site to record it.'));
     return;
   }
   const only = page === 'all' ? null : current()?.id;
-  if (['Overview', 'Scripts', 'Execution'].includes(tab)) findScripts(only, items.length);
+  if (['Overview', 'Scripts', 'Execution'].includes(tab)) findScripts(only, items.length, tab === 'Scripts');
   if (tab === 'Execution') findTrace(items.length);
   const { scrollTop, scrollHeight, clientHeight } = view;
   const atEnd = scrollTop > 0 && scrollTop + clientHeight > scrollHeight - ROW;
@@ -496,19 +718,26 @@ function drawView() {
 
 function choose(id) {
   const box = $('detail');
+  remember(id ? () => choose(id) : null);
   app.state.chosen = id;
   box.hidden = !id;
   if (id) later(0);
+  if (id && docked() && !items[id - 1]?.who) code.follow();
   if (id) detail(box, items[id - 1], { app, ask, choose, item: id => items[id - 1], close: () => choose(null) });
 }
 
 // What a row leads to: an event, a script, an API, or a view with a filter.
-function openRow({ id, script, api, query, function: name, row, stack }) {
+function openRow({ id, script, api, query, function: name, row, stack, kept: wanted, code: place, run }) {
   if (id) choose(Number(id));
   else if (script) app.script(/^\d+$/.test(script) ? Number(script) : script);
   else if (api) app.api(api);
   else if (name) app.function(name, row);
   else if (stack) app.stack(stack);
+  else if (run) app.runRow(Number(run));
+  else if (place) {
+    const [id, offset] = place.split(':').map(Number);
+    app.code({ script: id, offset });
+  } else if (wanted) read(null, kept.list.find(r => r.name === wanted));
   else if (query) app.open(query.slice(0, query.indexOf(' ')), query.slice(query.indexOf(' ') + 1));
 }
 // Scrolls just so far that this row of a table is in sight.
@@ -540,7 +769,8 @@ $('view').onclick = e => {
   const row = e.target.closest('.row');
   if (row) openRow(row.dataset);
 };
-$('view').onscroll = fillGrids;
+$('view').onscroll = () => fillGrids();
+$('nav').onscroll = () => fillGrids($('nav'));
 $('view').onpointerdown = () => { held = true; };
 // The click comes right after the button is let go, and has to find what was pressed.
 const release = () => setTimeout(() => {
@@ -561,6 +791,12 @@ $('pause').onclick = () => {
   $('pause').setAttribute('aria-label', app.state.paused ? 'Resume' : 'Pause');
   if (!app.state.paused) draw();
 };
+$('docked').onclick = () => app.setDock(!layout.isOpen('dock'));
+const showNavigator = isOpen => {
+  layout.open('nav', isOpen);
+  draw();
+};
+$('naved').onclick = () => showNavigator(!layout.isOpen('nav'));
 $('head').onclick = () => app.set({ head: null });
 $('keep').onclick = async () => {
   await request('keep');
@@ -573,6 +809,10 @@ $('files').onchange = e => {
   if (e.target.files.length) read(e.target.files);
   e.target.value = '';
 };
+$('other').onchange = e => {
+  if (e.target.files.length) loadRuns({ files: [...e.target.files] });
+  e.target.value = '';
+};
 $('back').onclick = () => read(null);
 ondragover = e => e.preventDefault();
 ondrop = e => {
@@ -581,11 +821,23 @@ ondrop = e => {
 };
 $('full').onclick = () => window.open(location.href);
 $('full').hidden = innerWidth >= 900;
+menuCloses();
+const CODE_KEYS = { '[': v => v.back(), ']': v => v.forward(), n: v => v.stepMark(1), p: v => v.stepMark(-1) };
 onkeydown = e => {
   if (e.key === 'Escape') {
     if (document.activeElement === $('find')) $('find').blur();
     else if ($('detail').hidden && app.state.head !== null) app.set({ head: null });
     else choose(null);
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'f') {
+    e.preventDefault();
+    searchMarked();
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key === 'f' && app.state.tab === 'Code') {
+    e.preventDefault();
+    code.focusSearch();
     return;
   }
   if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName)) return;
@@ -595,17 +847,24 @@ onkeydown = e => {
   else if (stands) app[e.key === 'F8' ? 'goOn' : 'stepOn'](stands.pid);
   else if (e.key === '.' || e.key === ',') stepEvent(e.key === '.' ? 1 : -1);
   else if (e.key === '/') $('find').focus();
+  else if (e.key === 'c') app.setDock(!layout.isOpen('dock'));
+  else if (e.key === 'b') showNavigator(!layout.isOpen('nav'));
+  else if (e.key === 'g') {
+    showNavigator(true);
+    $('nav').querySelector('input')?.focus();
+  }
+  else if (app.state.tab === 'Code' && CODE_KEYS[e.key]) CODE_KEYS[e.key](code.view);
+  else if (e.key === '[') turnDetail('back', 'ahead');
+  else if (e.key === ']') turnDetail('ahead', 'back');
   else if (TABS[e.key - 1]) app.open(TABS[e.key - 1]);
   else return;
   e.preventDefault();
 };
-// The line between the view and the details can be moved.
-$('split').onpointerdown = e => {
-  e.preventDefault();
-  $('split').setPointerCapture(e.pointerId);
-  $('split').onpointermove = m => document.body.style.setProperty('--aside', `${Math.max(280, Math.min(innerWidth - 360, innerWidth - m.clientX))}px`);
-};
-$('split').onpointerup = () => { $('split').onpointermove = null; };
+layout.apply();
+layout.edge($('split'), 'aside');
+layout.edge($('dock-edge'), 'dock');
+layout.edge($('nav-edge'), 'nav');
+addEventListener('resize', () => layout.apply());
 new ResizeObserver(() => { if ($('view').clientWidth !== app.room) later(0); }).observe($('view'));
 matchMedia('(prefers-color-scheme: dark)').onchange = draw;
 window.c1 = { choose, clock, read }; // For tests

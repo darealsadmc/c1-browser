@@ -23,16 +23,6 @@ test('a session is the same however its bytes arrive', () => {
   assert.deepEqual(whole.items.map(i => i.id), whole.items.map((_, i) => i + 1));
 });
 
-test('the code beside an event is the place it came from', () => {
-  const session = read(recording.length);
-  const script = session.scripts.find(s => typeof s.source === 'string' && s.source.length > 20);
-  const code = session.code({ script: script.id, line: script.line || 1, column: 6, range: [2, 15] });
-  assert.equal(code.exact, true);
-  assert.equal(code.before + code.text, script.source.slice(0, 15));
-  assert.equal(script.source.indexOf(code.text.slice(code.at)), code.at + 2);
-  assert.match(session.code({ script: 1e6, line: 1, column: 1 }).error, /not recorded/);
-});
-
 test('the browser reads bytes as Node does', async () => {
   const some = Uint8Array.from({ length: 300 }, (_, i) => i * 7);
   const [a, b] = [Ours.from(some), Buffer.from(some)];

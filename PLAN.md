@@ -120,10 +120,12 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [~] Cause chain | M2 | 6 | C++, TypeScript | Works live through timers, events, messages and workers; promises, cookies and async replies still show as gaps until Blink records them
 - [~] Code map with coverage | M4 | 4 | C++, Rust | The hook reports how much of each function ran and which never did; no VM bytecode or screen yet
 - [ ] Forced paths | M4 | 6 | C++ | Takes the branch that never ran, in replay only; results are marked forced and never count as evidence
-- [ ] Search across code and execution | M4 | 4 | Rust, TypeScript | Every place that touched a value, or every function that read an API
-- [ ] Ask the recording | M3 | 4 | Rust, JavaScript | Questions such as what first wrote this byte, or which code read the canvas
+- [x] Search across code and execution | M4 | 4 | JavaScript | One field for text, a pattern or bytes: every line of code, call, request, message, cookie and WASM call that holds it, also inside base64, JSON, gzip and digests. For agents: `find`, now with bytes too
+- [ ] Search in all kept recordings | M4 | 3 | JavaScript | The search looks through the open recording only. Sessions of the command line have `search`; kept ones would need an index, because reading 60 MB takes seconds
+- [x] Ask the recording | M3 | 4 | JavaScript | The search says for every value how the page got it (read, packed, from a server, a message or a module) and which place had it first; with a name it lists the lines that used an API. For agents: `ask` with first, readers and between
 - [ ] Probe map | M5 | 4 | C++, JavaScript | Everything a page checks about the browser, where it checks, and whether the answer changes the output
-- [ ] Trace diff | M4 | 4 | Rust | Lines up two runs and jumps to where they first differ
+- [x] Trace diff | M4 | 4 | JavaScript | Lines up two runs, thread by thread, and jumps to the first call that gave something else and the first that only one of them made. Two visits, a kept recording or a file. For agents: `trace_diff`. Measured: 6,300 events in 0.07 s
+- [ ] Which difference made the others | M4 | 4 | C++, JavaScript | The first difference is not always the reason. Replay run B with the values of run A put back one at a time, and see which one brings the path of A back
 - [ ] Path finder | M8 | 7 | C++, Rust | Works out which input reaches a branch that never ran; research-level
 
 ## VM tracing
@@ -194,7 +196,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [ ] One-click challenge bundle | M2 | 3 | C++, JavaScript | Loader, sub-requests, headers and cookies as one replayable file
 - [ ] Key-matched bundles | M2 | 4 | C++, JavaScript | Pins the per-session key material with the capture, and flags a bundle that lacks any of it
 - [ ] Decoded program in the bundle | M4 | 2 | Rust | Proves the bundle decodes back to the bytecode that ran
-- [ ] Diff panel | M2 | 3 | TypeScript | Green, yellow and red inside the browser
+- [x] Diff panel | M2 | 3 | JavaScript | The Diff view: what only one run did in red and green, what both did with other values in yellow, each with both sides in full
 
 ## Identity
 
@@ -287,19 +289,25 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] A new tab without zeros | M2 | 1 | JavaScript | Before a site is open the panel says so, and Brave's own background requests are not counted as a site's
 - [x] One script, everything about it | M2 | 2 | JavaScript | Clicking a script shows what it cost, read and sent, and its code
 - [~] Quick first look at long sessions | M2 | 2 | JavaScript | A 68 MB session opened in 7.3 seconds, now 5.0, both while a build kept the computer busy, with progress shown meanwhile. Next: read the newest part first
-- [ ] Full-size research page | M2 | 4 | JavaScript | The same data with room for deep work
+- [x] Full-size research page | M2 | 4 | JavaScript | From 900 pixels on: a navigator with hosts, scripts and the functions behind recorded events, the view, the details, and a code pane below. Every edge can be dragged, sizes are remembered, details go back and on
+- [ ] Two views side by side | M3 | 2 | JavaScript | Execution beside Trace, or the code of two scripts, each with its own filter. The panes there are now always follow the one view
 - [x] Open a recording file | M2 | 2 | JavaScript | Choose or drop a .c1rec file on the C1 page and see it with the same views as a live site; several parts together are one session
-- [ ] List of kept recordings | M2 | 2 | C++, JavaScript | What "Keep it" saved, with site, date and size, opened with one press
+- [~] List of kept recordings | M2 | 2 | C++, JavaScript | The page lists them with date, first sites and size, and opens one with one press. Missing: the engine does not answer `kept` and `kept/<name>/<part>/<offset>` yet, see docs/INTERFACE.md; until then the page only opens files
 - [x] Views for researchers | M2 | 3 | JavaScript | Cards and sentences are gone. Dense sortable tables with exact API names, arguments, values, script:line:column, offsets and digests, and a detail page for every API and script
 - [x] A filter language | M2 | 2 | JavaScript | host:cloudflare status:4xx down:>10k -type:font script:54 /pattern/ in every view
 - [x] Copy as cURL, fetch, JSON and TSV | M2 | 1 | JavaScript | One request with its headers and body as a command, or a whole table for a spreadsheet; bytes as a hex dump
 - [x] Keys for everything | M2 | 1 | JavaScript | / for the filter, arrows or j and k for rows, 1 to 7 for views
-- [ ] Code view for minified code | M3 | 3 | JavaScript | Pretty-printed source with line numbers, folding, search, marks at every recorded call and jumps from caller to callee. Today it is plain text
-- [ ] Same code compiled again | M3 | 2 | JavaScript | Turnstile compiled one eval of 1.3 MB once a second; the script list should fold equal texts and show what differs between nearly equal ones
-- [ ] Columns to choose | M5 | 1 | JavaScript | Hide, widen and add columns, remembered per view
+- [x] Code view for minified code | M3 | 3 | JavaScript | Every script laid out by our own tokenizer, each line with its line:column in the file, folding, search (text, pattern, place, offset), marks with the last value at every recorded call, and the way from a call to its function, from a function to its callers, and back
+- [ ] Every use of a name | M3 | 3 | JavaScript | Click a variable and see all its uses in its scope. The tokenizer knows no scopes, so this needs a parser for the function in sight
+- [ ] Names somebody gave in the code view | M3 | 2 | JavaScript | A researcher renames _0x3cf252 once and reads the new name in every view, as in IDA; kept beside the recording, never written into the code
+- [x] Same code compiled again | M3 | 2 | JavaScript | Scripts with the same tokens in the same order are one row with the number of compilations and of different texts; the details show every copy with the values that are its own. For agents: `variants`
+- [ ] Nearly the same code | M3 | 3 | JavaScript | Two versions of a script with statements added or moved: match functions by the shape of their tokens and show what is new. Also the first step to port notes to the next version
+- [ ] What a script compiled every second is for | M3 | 2 | JavaScript | The eval that Turnstile compiles once a second is 1.3 MB of spaces, a pattern and the time. Say what such code does: text that is only there to cost memory or time, and how long each compilation took
+- [x] Columns to choose | M5 | 1 | JavaScript | Hide, widen and add columns, remembered for each table. Added to choose from: URL, content type, server, cache, end, clock, stack depth, entry function, task, worker, offsets
 - [ ] Double-click on a recording | M5 | 2 | C++ | Windows opens .c1rec files in C1; comes with the installer
 - [ ] C1's own sidebar | M5 | 5 | C++, JavaScript | Takes the place of Brave's sidebar, with a panel for each job: Live, Requests, Code, Recordings, Replay, Agents, Notebook. Comes after the agent work, which decides what the Agents panel has to show
 - [x] Execution tree of a script | M2 | 4 | JavaScript | What a script really did, as in a decompiler: numbered steps 1, 2, 3 in exact order, a tree of task, function and call with counts and time, and jumps to the code. Today it is a flat list. Built from recorded call stacks, so it holds every function that led to a recorded event
+- [x] The execution tree and the code for agents | M2 | 2 | JavaScript | `execution` gives the tree, the graph and the stacks in pages, any row can be opened again by its number; `listing` gives laid out code with the calls, callees and callers recorded in it. Everything a page wrote is marked, comments come apart
 - [x] Function graph | M3 | 3 | JavaScript | Functions as boxes and calls as arrows with counts, like the graph view of Ghidra or IDA, for one script or one request; a click opens the code
 - [x] Every function call, exactly | M4 | 5 | C++, JavaScript | `c1 trace` runs a recorded session again and counts every call, return and error of a chosen script or range of functions, with callers: 1,973 calls of a recursive function in page, frame and worker, exactly
 - [x] Numbers that say what they count | M2 | 1 | JavaScript | "Things read 137" next to "4,649 readings" were different APIs next to calls. Every number now has its unit, a repeated call is no longer counted twice, and numbers of calls carry ≥ because the recorder writes its counter at the 1st, 2nd, 4th, 8th call
@@ -308,7 +316,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] Kinds of hosts | M2 | 2 | JavaScript | First party, ads and analytics, challenge and login, content delivery, as a tag and a filter (party:challenge) in every view. The list is short and written down with its reason; what it does not know is called third party, never guessed
 - [x] Slices and differences as JSON Lines | M2 | 3 | JavaScript | APIs, hosts, requests, scripts, functions, stacks, cookies and events of a time window as rows in a fixed order with their units, and what differs between two windows or two recordings: in the page, as "slice" command and for agents
 - [ ] Event timeline | M2 | 3 | TypeScript | Everything a page did, in order, on one time axis
-- [ ] Code beside each event | M2 | 3 | TypeScript | From "this function read the canvas" straight to that function
+- [x] Code beside each event | M2 | 3 | JavaScript | The details of an event show its function in the code view, and a pane below every table follows the chosen row
 
 ## Proof
 
@@ -438,6 +446,10 @@ Each is one line: `- [state] Topic | the contradiction | the outcome`. State: `x
 - [x] Whose scripts count | Brave runs scripts of its own in every page, and they were counted as the site's | Left out of all numbers and lists; `world:` in the filter shows them
 - [x] A counter that was called exact | The view called the counter of the engine exact, but it is only written at the 1st, 2nd, 4th, 8th call, so the true number can be almost twice as high | The engine writes last numbers now. A number is only exact where they arrived; the views still show every number as a least one
 - [x] One worker or several | The user asked for three agents at once, while one category at a time was the rule and there is one source tree and 16 GB of memory | Three workers with categories that touch different files. Each still finishes one feature before the next, only one changes the engine, and one heavy job runs at a time
+- [x] Prettier or our own layout | Prettier writes nicer code, but takes seconds for a megabyte, stops at broken code and does not say where a character came from | Our own tokenizer and layout that only add spaces and line ends. Prettier stays for the `code` command
+- [x] Two functions that begin at the same character | A script that starts with a function and that function both begin at 0, and were one function in tree, graph and stacks | A function is known by its begin and its end
+- [x] Deleting a kept recording from the page | A page that can delete files needs an order that takes a name, and a mistake there costs evidence | No such order. People delete the files themselves
+- [x] What two runs are lined up by | Values, names of APIs or lines of code | The line of code, then the name. Values made wrong pairs: Brave shuffles the plugin list, and by value 637 of 2,529 calls had no partner instead of 276
 - [x] Read off or tested | A formula read off the data flow looked proven, but when one operand named what another had just written, it was only right for that case: merged opcodes stayed unexplained or were right by luck | Whether operands meet is part of the explanation: two ways when both were seen, a named assumption when only one was
 - [x] A list that never changes | A look into a table that nothing writes is folded to its value; a list of registers counted as one too, so a result made of it became a constant | It has to be a list no instruction writes into or hands to a call
 - [x] Runs of a VM | One run, one listing | All runs that began at the same address of a program are read together as one function, so more branches are known; a value that differs between them becomes a parameter

@@ -1,0 +1,75 @@
+// Choosing the columns of a table: the list of all, and the edge of a head that is dragged for its width.
+import { LEAST, tracksOf } from './columns.js';
+import { el } from './format.js';
+
+// The edge of a head that can be dragged. The page does not draw while a button is down, so the table is moved from
+// here.
+export function grip(app, table, columns, k) {
+  const { key } = columns[k];
+  const node = el('i', { class: 'grip', title: 'Drag: width. Double-click: as it was' });
+  node.onclick = (e) => e.stopPropagation(); // Not a click on the head
+  node.ondblclick = (e) => {
+    e.stopPropagation();
+    app.columns.resize(table, key);
+    app.set({});
+  };
+  // Not `node`: this handler can end up on the edge that was there before, see morph.js.
+  node.onpointerdown = (down) => {
+    const edge = down.currentTarget;
+    const lines = edge.closest('.grid').querySelectorAll('.head, .row');
+    const before = edge.parentNode.getBoundingClientRect().width;
+    let width = before;
+    edge.setPointerCapture(down.pointerId);
+    edge.onpointermove = (e) => {
+      width = Math.max(LEAST, before + e.clientX - down.clientX);
+      const tracks = tracksOf(columns.map((c, n) => (n === k ? { ...c, width: `${width}px` } : c)));
+      for (const line of lines) line.style.gridTemplateColumns = tracks;
+    };
+    edge.onpointerup = () => {
+      edge.onpointermove = edge.onpointerup = null;
+      if (width === before) return;
+      app.columns.resize(table, key, width);
+      app.set({});
+    };
+  };
+  return node;
+}
+
+// The list of all columns of a table, to switch them on and off.
+export function columnMenu(app, table, columns, { x, y }) {
+  const box = document.getElementById('menu');
+  const room = app.room;
+  const draw = () => {
+    const shown = new Set(app.columns.shown(table, columns, room).map((c) => c.key));
+    const line = (c) =>
+      el('label', { title: c.about ?? '' },
+        el('input', { type: 'checkbox', checked: shown.has(c.key), onchange: () => {
+          app.columns.toggle(table, c, shown.has(c.key));
+          app.set({});
+          draw();
+        } }), c.title); // prettier-ignore
+    const reset = () => {
+      app.columns.reset(table);
+      app.set({});
+      draw();
+    };
+    box.replaceChildren(...columns.map(line), el('button', { type: 'button', class: 'plain', disabled: !app.columns.isChanged(table), onclick: reset }, 'Reset columns')); // prettier-ignore
+  };
+  draw();
+  box.hidden = false;
+  const { width, height } = box.getBoundingClientRect();
+  box.style.left = `${Math.max(4, Math.min(innerWidth - width - 4, x))}px`;
+  box.style.top = `${Math.max(4, Math.min(innerHeight - height - 4, y))}px`;
+  box.querySelector('input')?.focus();
+}
+export function menuCloses() {
+  const box = document.getElementById('menu');
+  addEventListener('pointerdown', (e) => {
+    if (!box.contains(e.target)) box.hidden = true;
+  });
+  addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || box.hidden) return;
+    box.hidden = true;
+    e.stopImmediatePropagation();
+  }, { capture: true }); // prettier-ignore
+}

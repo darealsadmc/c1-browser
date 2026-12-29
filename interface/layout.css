@@ -1,0 +1,27 @@
+/* The panes. Wide: navigator, view, details beside each other, and a pane for code below the view. Narrow: one at a time. */
+#split, .edge { display: none; }
+#dock { display: flex; flex-direction: column; min-height: 0; border-top: 1px solid var(--rule); }
+#nav { overflow: auto; background: var(--card); border-right: 1px solid var(--rule); }
+#nav input { position: sticky; top: 0; z-index: 2; display: block; width: calc(100% - 8px); height: 24px; margin: 3px 4px; }
+#nav .head { top: 30px; }
+#naved::before { clip-path: polygon(0 5%, 34% 5%, 34% 95%, 0 95%, 0 5%, 46% 5%, 46% 21%, 100% 21%, 100% 5%, 46% 5%, 46% 42%, 100% 42%, 100% 58%, 46% 58%, 46% 42%, 46% 79%, 100% 79%, 100% 95%, 46% 95%, 46% 5%); }
+@media (min-width: 900px) {
+  body { grid-template: auto minmax(0, 1fr) auto auto / auto minmax(0, 1fr) auto auto; }
+  body > header { grid-area: 1 / 1 / 2 / -1; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; }
+  #tabs, #stopped, #back { grid-column: 1 / -1; }
+  #nav { grid-area: 2 / 1 / 4 / 2; width: var(--nav, 260px); }
+  main { grid-area: 2 / 2; }
+  #dock { grid-area: 3 / 2; height: var(--dock, 42vh); }
+  #detail { grid-area: 2 / 4 / 4 / 5; width: var(--aside, min(520px, 42vw)); border-left: 1px solid var(--rule); }
+  #detail .back { display: none; }
+  footer { grid-area: 4 / 1 / 5 / -1; }
+  #split:not(:has(+ [hidden])) { display: block; grid-area: 2 / 3 / 4 / 4; width: 5px; margin: 0 -2px; z-index: 3; cursor: col-resize; }
+  #nav:not([hidden]) + .edge { display: block; grid-area: 2 / 2 / 4 / 3; justify-self: start; width: 5px; margin-left: -3px; z-index: 3; cursor: col-resize; }
+  #dock-edge:has(+ #dock:not([hidden])) { display: block; grid-area: 3 / 2; align-self: start; height: 5px; margin-top: -2px; z-index: 3; cursor: row-resize; }
+}
+@media (max-width: 899px) {
+  #docked, #naved { display: none; }
+  main, #detail { grid-area: 2 / 1; }
+  #detail { z-index: 2; }
+  footer { grid-area: 3 / 1; }
+}
