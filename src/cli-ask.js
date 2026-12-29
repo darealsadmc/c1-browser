@@ -82,7 +82,10 @@ const ASK = {
   }),
   watch: ([url], o) => ({ url, seconds: Number(o.seconds ?? 15), headless: o.headless }),
   'what-if': ([id, api, value, call], o) => ({
-    ...{ id: Number(id), api, value, call: numbered(call) },
+    id: Number(id),
+    api,
+    value,
+    call: numbered(call),
     ...all(o, ['replays']),
   }),
   why: single,
