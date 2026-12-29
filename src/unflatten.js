@@ -450,7 +450,9 @@ class Machine {
     if (x.type === 'LogicalExpression' && x.operator === '&&') return made(x.left, x.right, null);
     if (x.type === 'LogicalExpression' && x.operator === '||') return made(x.left, null, x.right);
     if (x.type !== 'AssignmentExpression') return null;
-    const found = choiceOf(x.right);
+    // `a += …` and `a[n] = …` read something first.
+    const isRead = x.operator !== '=' || x.left.type !== 'Identifier';
+    const found = choiceOf(x.right, isRead ? [x.left] : []);
     if (!found) return null;
     const withPart = (to) => withParts(x, { right: replaced(x.right, found.node, to) });
     return made(found.test, withPart(found.yes), withPart(found.no));
