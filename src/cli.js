@@ -91,12 +91,13 @@ const HELP = `c1 - web reverse-engineering harness
   compare <A> <B>          two recordings side by side: what one reads, asks for, stores and runs that the other does not
   code <id> [script] [function] [--show ran|never|all]
                            which functions ran and which never did, for a session made with --functions
-  test <id> <api> <value> <changes|same|contains|lacks> [where] [--text T] [--note 3]
+  test <id> <api> <value> <changes|same|contains|lacks> [where] [--text T] [--note 3] [--replays N]
                            change one answer in a replay and see whether what you expect comes true
   calls <id> [api]         what a recorded page asked the browser, call by call
   go <recording> --at P:S:N  replay up to that call in a window; the C1 page starts this for "Replay to here"
-  what-if <id> <api> <value> [call]
-                           change one answer in a replay and list everything that comes out differently
+  what-if <id> <api> <value> [call] [--replays N]
+                           change one answer in a replay and list everything that comes out differently;
+                           2 replays, or up to 8 when a changed value was encrypted, stored or drawn
   trace <id> <script> [calls|calls+natives|program|wasm] [--from N --to N] [--fetch S.O] [--all]
                            rerun offline and count exactly which functions of a script, and of what it made with
                            eval and the like, called which; --all watches every script
@@ -194,7 +195,7 @@ try {
   if (verb === 'page') await say('page', { id: Number(rest[0]), page: rest[1] === undefined ? undefined : Number(rest[1]) });
   if (verb === 'sensors') await say('sensors', session);
   if (verb === 'calls') await say('calls', { id: Number(rest[0]), api: rest[1], limit: numbered(o.limit) });
-  if (verb === 'what-if') await say('what_if', { id: Number(rest[0]), api: rest[1], value: rest[2], call: numbered(rest[3]) });
+  if (verb === 'what-if') await say('what_if', { id: Number(rest[0]), api: rest[1], value: rest[2], call: numbered(rest[3]), replays: numbered(o.replays) });
   if (verb === 'trace') {
     const [from, to] = [o.from, o.to].map(numbered);
     await say('trace', { id: Number(rest[0]), script: Number(rest[1]), level: rest[2], from, to, fetch: o.fetch, everything: o.all, limit: numbered(o.limit) });
@@ -259,7 +260,7 @@ try {
   if (verb === 'code') await say('code', { id: Number(rest[0]), script: numbered(rest[1]), function: numbered(rest[2]), show: o.show, limit: numbered(o.limit) });
   if (verb === 'test') {
     const [id, api, value, expect, where] = rest;
-    await say('test', { id: Number(id), api, value, expect, where, text: o.text, note: numbered(o.note) });
+    await say('test', { id: Number(id), api, value, expect, where, text: o.text, note: numbered(o.note), replays: numbered(o.replays) });
   }
   if (verb === 'browser') await say('browser', { limit: numbered(o.limit) });
   if (verb === 'news') await say('news', { recording: rest[0], since: numbered(o.since), page: numbered(o.page), limit: numbered(o.limit) });

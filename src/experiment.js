@@ -213,21 +213,22 @@ export const NO_ANSWERS = (report) =>
 // time, a field that stayed the same is not known. Gives { sent, plain, changed, results, unsure, missing }: what the
 // page sends with the change, the two runs to compare, the results, and the fields that are not known, or null for all
 // of them.
-export async function workedOut(again, asks, plain, changed, recorded, step) {
+// `limit`: how many replays may run in all.
+export async function workedOut(again, asks, plain, changed, recorded, { step = () => {}, limit = MOST } = {}) {
   const change = { api: changed.change.api, call: asks.call };
   const results = [];
   let runs = { plain, changed };
   const as = (unsure, missing) => ({ sent: changed.sent, ...runs, results, unsure, missing });
   if (!plain.inputs || !changed.inputs) return as(null, 'The replay was not recorded');
-  for (let round = 0; ; round++) {
+  for (let used = 2; ; used += 2) {
     // What the browser answered by itself is not found again, but it can lead to more.
     const found = readBack(runs.plain.inputs, runs.changed.inputs, change);
     if (!found.length) break;
     results.push(...found);
-    if (round === ROUNDS) return as(null, `After ${ROUNDS} rounds there were still more of them`);
-    step(2, 4, 'Replaying with nothing changed, without recorded results');
+    if (used + 2 > limit) return as(null, `It takes 2 more replays, and the limit is ${limit}`);
+    step(used, used + 2, 'Replaying with nothing changed, without recorded results');
     const other = await again(null, null, results);
-    step(3, 4, 'Replaying the change without recorded results');
+    step(used + 1, used + 2, 'Replaying the change without recorded results');
     const real = await again(asks, null, results);
     const failed = [other, real].find((r) => !r.report?.able || !r.inputs);
     if (failed) return as(null, NO_ANSWERS(failed.report));
@@ -244,23 +245,29 @@ export async function workedOut(again, asks, plain, changed, recorded, step) {
   }
   return { ...as(unsure), sent };
 }
-const ROUNDS = 3;
+// With nothing changed, with the change, and then three times both without recorded results.
+export const MOST = 8;
 
 // Replays a session as it was and with the change: { change, plain, changed, out }, the first three as above and the
 // last from workedOut(). `why` instead of the last three says that nothing can be concluded.
-function bothWays(store, id, asks, { step = () => {}, ...options }) {
-  return replaying(store, id, options, async (again, recorded) => {
+// `replays` is how many it took.
+function bothWays(store, id, { replays: limit = MOST, ...asks }, { step = () => {}, ...options }) {
+  return replaying(store, id, options, async (one, recorded) => {
+    let replays = 0;
+    const again = (...args) => {
+      replays++;
+      return one(...args);
+    };
     const { tape: _, ...change } = changeTape(recorded, asks); // So that a wrong name is told before anything runs
     step(0, 2, 'Replaying with nothing changed');
     const plain = await again();
     step(1, 2, `Replaying with another ${change.api}`);
     const changed = await again(asks);
     const why = plain.report?.able ? useless(changed) : NO_ANSWERS(plain.report);
-    if (why) return { change, why };
-    const out = await workedOut(again, asks, plain, changed, sentIn(store, id), step);
-    const steps = out.results.length ? 4 : 2;
-    step(steps, steps, 'Comparing');
-    return { change, plain, changed, out };
+    if (why) return { change, why, replays };
+    const out = await workedOut(again, asks, plain, changed, sentIn(store, id), { step, limit });
+    step(replays, replays, 'Comparing');
+    return { change, plain, changed, out, replays };
   });
 }
 
@@ -300,10 +307,11 @@ export function notKnown({ results, missing }, fields) {
 }
 const placeOf = (who) => fromPage('script', { name: who.fn, url: who.url, line: who.line, column: who.column });
 
-export async function experiment(store, id, { api, value, page, call, ...expected }, options = {}) {
+export async function experiment(store, id, { api, value, page, call, replays: limit, ...expected }, options = {}) {
   if (/^(contains|lacks)$/.test(expected.expect) && !expected.text) throw new Error('Say which text');
-  const { change, why, plain, out } = await bothWays(store, id, { api, value, page, call }, options);
-  if (why) return { result: 'undecided', why, change };
+  const asks = { api, value, page, call, replays: limit };
+  const { change, why, plain, out, replays } = await bothWays(store, id, asks, options);
+  if (why) return { result: 'undecided', why, change, replays };
   const recorded = [sentIn(store, id), plain.sent];
   const { changed: fieldsChanged = [], unsure = [], ...verdict } = judge(recorded, out.sent, expected, out.unsure);
   return {
@@ -317,6 +325,7 @@ export async function experiment(store, id, { api, value, page, call, ...expecte
         ? 'With nothing changed all recorded answers were given again'
         : 'Even with nothing changed the replay differed a little from the recording',
     },
+    replays,
     note: `${OFFLINE} The test shows what follows from this one answer in this one recording.`,
   };
 }
@@ -352,8 +361,8 @@ export const partedAt = ({ api, call, who }) => ({
 
 // Everything that comes out differently when one answer does, without a claim to test.
 export async function whatIf(store, id, asks, options = {}) {
-  const { change, why, plain, changed, out: real } = await bothWays(store, id, asks, options);
-  if (why) return { change, why };
+  const { change, why, plain, changed, out: real, replays } = await bothWays(store, id, asks, options);
+  if (why) return { change, why, replays };
   // The place where it took another way is that of the first run: later ones part where an answer was left out.
   const before = { ...plain, asked: real.plain.asked };
   const out = outcome(sentIn(store, id), before, { ...changed, sent: real.sent, asked: real.changed.asked });
@@ -369,6 +378,7 @@ export async function whatIf(store, id, asks, options = {}) {
     moves_by_itself: out.moves.length,
     readings: { total: out.apis.length, items: out.apis.slice(0, SHOWN) },
     ...(out.parted && { parted: partedAt(out.parted) }),
+    replays,
     note: `${OFFLINE} Fields that differ between two runs with nothing changed are only counted, in moves_by_itself.`,
   };
 }

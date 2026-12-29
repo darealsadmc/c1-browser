@@ -41,6 +41,7 @@ test(
     const got = await call('what_if', cores);
     assert.ok(got.changed, JSON.stringify(got));
     const fieldsOf = (list) => list.items.map((i) => i.name.split('.').at(-1)).sort();
+    assert.equal(got.replays, 4);
     // The browser works these out anew. The key is a new one each time, so what was encrypted cannot be told.
     assert.deepEqual(fieldsOf(got.changed), ['cookie', 'drawn', 'named', 'plain', 'stored'], JSON.stringify(got));
     assert.deepEqual(fieldsOf(got.not_known), ['closed'], JSON.stringify(got.not_known));

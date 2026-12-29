@@ -84,6 +84,7 @@ with nothing changed:
   with it can be told. `test` says `undecided` for such a field.
 
 More results can follow from the new ones, so this goes on for at most three rounds. After that every field that stayed the same is not known.
+`replays` in the answer says how many it took, 2 to 8, and `--replays N` gives a limit.
 
 `try_script` looks at the inputs too and says `undecided` instead of `same` when the other script put something else in. `probe_map` with
 `try` then says that it is not known whether an API matters.

@@ -1,6 +1,6 @@
 // The notebook. What a model writes is a suggestion until a test in a replay supports it or a person confirms it; the note says which.
 import { evidenceOf } from './evidence.js';
-import { experiment, EXPECT, whatIf } from './experiment.js';
+import { experiment, EXPECT, MOST, whatIf } from './experiment.js';
 import * as unsaved from './opened-answers.js';
 import { fromPage, render } from './untrusted.js';
 
@@ -96,6 +96,11 @@ export function noteVerbs(store, { str, int, flag, open, byModel, alone, row, se
     value: str('What the page is told instead'),
     call: int('Only this call of it, by its number from calls; default is every call'),
     page: int('Only in this page or worker, by its number from calls'),
+    replays: int(
+      `At most this many replays, default ${MOST}. It takes 2, and 2 more at a time while results such as of encrypt, a cookie or a drawing have to be worked out anew. With fewer, fields that stayed the same can be left not known`,
+      2,
+      MOST,
+    ),
   };
   const verbs = {
     what_if: {

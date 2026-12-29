@@ -97,7 +97,7 @@ test('from the first doubtful call on the browser answers', () => {
 });
 
 // Runs that are made up: `real` and `other` are what the page sends when the browser works out the results.
-async function open(sent, { real, other }) {
+async function open(sent, { real, other }, limit) {
   const given = { 'Document.get cookie': 1 };
   const steps = (v) => [[CORES, '', { call: 0 }], ['document.cookie', v], ['Document.get cookie', '', { call: 0 }]]; // prettier-ignore
   const made = (v, fields, isReal) => {
@@ -110,8 +110,8 @@ async function open(sent, { real, other }) {
     asked.push([!!asks, found.length]);
     return asks ? made('c=3', real, true) : made('c=8', other, true);
   };
-  const out = await workedOut(again, {}, made('c=8', sent), made('c=3', { ...sent, plain: '3' }), sent, () => {});
-  return { asked, sent: out.sent, unsure: out.unsure };
+  const out = await workedOut(again, {}, made('c=8', sent), made('c=3', { ...sent, plain: '3' }), sent, { limit });
+  return { asked, sent: out.sent, unsure: out.unsure, ...(out.missing && { missing: out.missing }) };
 }
 
 test('what the browser works out anew is known when it does so with nothing changed too', async () => {
@@ -132,6 +132,13 @@ test('what comes out otherwise with nothing changed is not known', async () => {
   const real = { plain: '3', closed: '7-7', other: 'x' };
   const got = await open(sent, { real, other: { ...sent, closed: '5-5' } });
   assert.deepEqual([got.sent, got.unsure], [{ ...sent, plain: '3' }, ['closed']]);
+});
+
+test('with a limit of two replays it stops there and says so', async () => {
+  const sent = { plain: '8', cookie: 'c=8' };
+  const got = await open(sent, { real: sent, other: sent }, 2);
+  assert.deepEqual([got.asked, got.unsure], [[], null]);
+  assert.match(got.missing, /limit is 2/);
 });
 
 test('a field that holds such a result is never called the same', () => {
