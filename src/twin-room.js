@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import vm from 'node:vm';
 
-const { code, names, calls, browser, limit } = JSON.parse(fs.readFileSync(0, 'utf8'));
+const { code, names, declared, calls, browser, limit } = JSON.parse(fs.readFileSync(0, 'utf8'));
 const KEY = '\0c1';
 
 // Runs inside of the context, before the script. Whatever it needs later is taken now, since the script can change it.
@@ -36,7 +36,7 @@ function prelude(key, standIns) {
   const [mapEach, setEach] = [Map.prototype.forEach, Set.prototype.forEach];
   const { getTime } = Date.prototype;
   const { charCodeAt, slice } = String.prototype;
-  const { join, push } = Array.prototype;
+  const { join, push, sort } = Array.prototype;
   const get = (map, x) => apply(mapGet, map, [x]);
   const put = (map, x, value) => apply(mapSet, map, [x, value]);
   const has = (map, x) => apply(mapHas, map, [x]);
@@ -317,6 +317,10 @@ function prelude(key, standIns) {
     if (!(name in everything)) own(everything, name, name in VALUES ? VALUES[name] : standIn(name));
 
   const INPUTS = [[], [1, 2, 3], ['q', 0]];
+  // What stands in the page before the script, to see afterwards what it put there or changed.
+  const valueOf = (owner, name) => getOwnPropertyDescriptor(owner, name)?.value;
+  const before = new Kept();
+  for (const name of ownKeys(everything)) put(before, name, valueOf(everything, name));
   defineProperty(everything, key, {
     value: {
       isMissing: (name) => !(name in everything),
@@ -355,13 +359,39 @@ function prelude(key, standIns) {
           return false;
         }
       },
-      call: (name, read, n) => {
+      // The names that the script put on `window` or gave another value, without those that it declares.
+      made: (declared) => {
+        const [found, own] = [[], new Listed(declared)];
+        for (const name of ownKeys(everything)) {
+          if (typeof name !== 'string' || name === key || apply(isOfEngine, own, [name])) continue;
+          if (!has(before, name) || get(before, name) !== valueOf(everything, name)) apply(push, found, [name]);
+        }
+        return stringify(apply(sort, found, []));
+      },
+      // The functions in an object of the script.
+      methods: (read) => {
+        const found = [];
+        try {
+          const owner = read();
+          if (owner === null || !/^(object|function)$/.test(typeof owner) || has(paths, owner) || isArray(owner))
+            return '[]';
+          for (const name of ownKeys(owner)) {
+            const about = getOwnPropertyDescriptor(owner, name);
+            const isOne = typeof name === 'string' && about.enumerable && typeof about.value === 'function';
+            if (isOne && !has(paths, about.value)) apply(push, found, [name]);
+          }
+        } catch {
+          return '[]'; // It is said where the value is shown.
+        }
+        return stringify(found);
+      },
+      call: (name, read, n, owner) => {
         const args = INPUTS[n];
         const list = args ? [] : null;
         if (args) for (let k = 0; k < args.length; k++) apply(push, list, [textOf(args[k])]);
         const what = args ? `${name}(${apply(join, list, [', '])})` : name;
         try {
-          say('result', `${what} gave ${textOf(args ? apply(read(), undefined, [...args]) : read())}`);
+          say('result', `${what} gave ${textOf(args ? apply(read(), owner?.(), [...args]) : read())}`);
         } catch (e) {
           say('result', `${what} threw ${thrownOf(e)}`);
         }
@@ -403,9 +433,20 @@ const rounds = () => {
 rounds();
 const shown = names.own.map((name) => [name, run(`${inner}.show(${JSON.stringify(name)}, () => ${name})`)]);
 for (const text of calls) run(`${inner}.call(${JSON.stringify(text)}, () => (${text}\n))`);
-const functions = shown.filter(([, isFunction]) => isFunction).map(([name]) => name);
-for (const name of functions.slice(0, FUNCTIONS))
-  for (let n = 0; n < context[KEY].inputs; n++) run(`${inner}.call(${JSON.stringify(name)}, () => ${name}, ${n})`);
+// Each as [name, how it is read, how the object is read that it belongs to].
+const functions = shown.filter(([, isFunction]) => isFunction).map(([name]) => [name, name]);
+const values = names.own.map((name) => [name, name]);
+for (const name of JSON.parse(context[KEY].made(declared))) {
+  const [title, read] = [`window.${name}`, `globalThis[${JSON.stringify(name)}]`];
+  if (run(`${inner}.show(${JSON.stringify(title)}, () => ${read})`)) functions.push([title, read]);
+  values.push([title, read]);
+}
+for (const [title, read] of values)
+  for (const name of JSON.parse(run(`${inner}.methods(() => ${read})`) ?? '[]'))
+    functions.push([`${title}.${name}`, `${read}[${JSON.stringify(name)}]`, read]);
+for (const [title, read, owner] of functions.slice(0, FUNCTIONS))
+  for (let n = 0; n < context[KEY].inputs; n++)
+    run(`${inner}.call(${JSON.stringify(title)}, () => ${read}, ${n}, ${owner ? `() => ${owner}` : 'undefined'})`);
 rounds();
 say({
   ...JSON.parse(context[KEY].said()),

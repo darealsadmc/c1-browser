@@ -25,6 +25,9 @@ const NOTHING = { type: 'EmptyStatement' };
 
 /** `why`, for tests: gets the reason for each loop that is left as it is. */
 export function unflatten(round, why = () => {}) {
+  // A loop is written anew from the text of this round. Of a change at several places that belong together, such as a
+  // parameter and all calls, a part would be lost.
+  if (round.isLinked) return;
   const { change, scope } = round;
   for (const node of round.each(round.nodes)) {
     if (!LOOP.test(node.type)) continue;

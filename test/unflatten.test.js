@@ -4,6 +4,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 import { asFunctions, CHOOSE, flattened, HOLD, PROGRAMS, WRITE } from '../bench/flattened.js';
 import { deobfuscate } from '../src/deobfuscate.js';
+import { textOfBlocks } from '../src/flat-text.js';
 
 const NOT_RUN =
   'flattened loops were opened from the text alone: the code was not run to see that it does the same (check_readable does that)';
@@ -201,9 +202,9 @@ test('eval in the function can see the state, eval elsewhere cannot', async () =
   assert.deepEqual(results(other.code, [0, 1]), results(source, [0, 1]));
 });
 
-// Any graph of blocks, also with jumps into the middle of a loop, which no program without a switch can have.
-test('random blocks give the same result, and only jumps into a loop stay', async () => {
-  let seed = 7;
+// Any graph of blocks, also with jumps into the middle of a loop, for which a part of the loop is written twice.
+test('random blocks give the same result, and all are opened', async () => {
+  let seed = Number(process.env.C1_SEED ?? 7);
   const pick = (n) => (seed = (seed * 48271) % 2147483647) % n;
   const kinds = [Object.keys(CHOOSE), Object.keys(HOLD), Object.keys(WRITE)];
   const inputs = [0, 1, 5, 12];
@@ -220,11 +221,38 @@ test('random blocks give the same result, and only jumps into a loop stay', asyn
     );
     const [choose, hold, write] = kinds.map((list) => list[pick(list.length)]);
     if (write === 'mixed' && !HOLD[hold].mix) continue;
+    // Where no block goes on to another, nothing writes a state.
+    if (Object.values(blocks).every(([, end]) => end.back)) continue;
     const source = flattened({ params: 'x', locals: 'out = ""', entry: 'b0', blocks }, { choose, hold, write });
     const { code, counts } = await deobfuscate(source);
     open.made++;
     if (!counts.unflattened) open.stayed++;
     assert.deepEqual(results(code, inputs), results(source, inputs), `${source}\n${code}`);
   }
-  assert.ok(open.stayed < 25, JSON.stringify(open)); // Jumps into the middle of a loop
+  assert.ok(open.made > 200);
+  assert.equal(open.stayed, 0);
+});
+
+// Two blocks that go to each other, and the beginning goes to either.
+const ENTERED_TWICE = (large = '') => ({
+  a: ['', ['x % 2', 'b', 'c']],
+  b: [`out += 'b'; x += 3; ${large}`, ['x > 20', 'end', 'c']],
+  c: [`out += 'c'; x += 4; ${large}`, 'b'],
+  end: ["out += '!';", { back: 'out' }],
+});
+test('a loop with two entries has one of its blocks twice', async () => {
+  const about = { params: 'x', locals: "out = ''", entry: 'a', blocks: ENTERED_TWICE() };
+  const source = flattened(about, { choose: 'switch', hold: 'variable', write: 'constant' });
+  const { code, counts } = await deobfuscate(source);
+  assert.equal(counts.unflattened, 1);
+  assert.deepEqual(results(code, [0, 1, 7, 40]), results(source, [0, 1, 7, 40]));
+  assert.equal(code.match(/out \+= '[bc]'/g).length, 3, code);
+});
+
+test('too many copies are not made', () => {
+  // Every block goes to every other, so each loop inside of a loop has several entries again.
+  const ids = Array.from({ length: 24 }, (_, n) => `b${n}`);
+  const toAny = (n) => ids.slice(1).reduce((no, id, k) => ({ test: ['js', `x === ${n * 100 + k}`, true], yes: { go: id }, no }), { back: '0' }); // prettier-ignore
+  const blocks = new Map(ids.map((id, n) => [id, { id, body: [`f(${n});${' '.repeat(3000)}`], end: toAny(n) }]));
+  assert.equal(textOfBlocks(blocks, 'b0', new Set()), null);
 });

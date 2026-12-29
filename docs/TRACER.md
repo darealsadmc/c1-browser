@@ -577,7 +577,8 @@ and where a condition is not known both ways are followed. So it does not matter
 If some calls give something unknown, or another script could call the function, the known beginnings are opened and the loop itself stays behind
 them for all others, under the label `other_beginnings`. The notes count statements that no state leads to, because they are left out, and name functions of which `eval`
 could know. A loop stays as it is when its state comes from a call or an input, is read outside of the loop, or can be seen by `eval` or
-by a function inside, and when blocks jump into the middle of a loop. Measured results are in [BENCHMARK.md](BENCHMARK.md). The answer says
+by a function inside. When blocks jump into the middle of a loop, the part of it that they reach before its beginning is written a second time
+(`src/loop-entries.js`), and only a loop that would grow to more than about three times its size stays. Measured results are in [BENCHMARK.md](BENCHMARK.md). The answer says
 that the opened code was not run. Of BotGuard's main script 66 of 69 loops are opened, and that it then behaves the same was not checked.
 
 A condition is asked where it stood: `x = (x = 0, x > 4 ? 7 : 8)` is not opened as `if (x > 4)`. `test/random-flattened.test.js` makes 200 random
@@ -586,24 +587,26 @@ a `valueOf` of the page that changes a variable while an expression is worked ou
 
 A list for a state has to be written in the call itself, `main([...part(0, 11), 815, 7])`, so that nobody else holds it, and a function that gets it
 may only read its numbers. When one function holds the blocks of several and each call begins elsewhere, every beginning gets a copy of it, if
-the function is only called and never given away. Measured with js-confuser's flattening alone, six small programs with three seeds each: all 18
-give the same as before, and 18 of 21 machines are gone. The other three are machines inside of a machine: their list travels through an object
-and a function value, which is not followed. `test/random-flattened.test.js` makes 200 programs of this kind too.
+the function is only called and never given away. For a function inside of a flattened one, js-confuser sends the list through a list of arguments,
+an object in an object, and a function that is a property. Where every call of such a function is known, these become ordinary parameters and
+variables first (`src/closed-calls.js`). An object that the page or another function could get stays. Measured with js-confuser's flattening
+alone, six small programs with three seeds each: all 18 give the same as before, and all 21 machines are gone. Of seven programs with the presets
+`medium` and `high` none gives anything else; 62 loops are opened, and 21 with such a state stay. `test/random-flattened.test.js` makes 200 programs of this kind too.
 
 `test/random-plain.test.js` does the same with 150 ordinary programs: tables, small functions, getters, loops with labels, functions that keep a
 variable of a loop, code that never runs. A second script then calls and reads what the first one declared. Every sixth program also goes through
 each step alone, so a fault names its step.
 
-**Does the readable script do the same?** `c1 check-readable <session>:<script>|<script.js> [file]`, verb `check_readable`, runs the script and what
-the clean-up makes of it, or the code in the file, each in a locked process of its own (`src/twin-run.js`, `src/twin-room.js`): no network, no
-files, a fixed clock and fixed random numbers. The browser is a stand-in that writes down what is read, called and written, with the values, and
-gives both scripts the same made-up answers. Functions that the script gave to the browser are called afterwards, then the variables at the top
-are shown, the expressions of `--call` are worked out, and up to 40 functions at the top are called with three sets of arguments. The lines are
-compared in their order. The answer is `same`, `different` with the first difference and the three lines before it, or `undecided` when a script
-was stopped by the time or by 50,000 lines before anything differed. `same` means the same on the ways that were taken: the answer counts what
-was compared. Not compared: ways that need a real answer of the browser, the words of errors that V8 makes (they hold names of variables), and
-the text of functions, so a script that reads its own text can be called different although the clean-up is right. `try_script` compares with
-the real answers of a recorded page.
+**Does the readable script do the same?** `c1 check-readable <session>:<script>|<script.js> [file]`, verb `check_readable`, runs the script and
+what the clean-up makes of it, or the code in the file, each in a locked process of its own (`src/twin-run.js`, `src/twin-room.js`): no network,
+no files, a fixed clock and fixed random numbers. The browser is a stand-in that writes down what is read, called and written, with the values,
+and gives both scripts the same made-up answers. Functions that the script gave to the browser are called afterwards, then the variables at the
+top and what the script put on `window` are shown, the expressions of `--call` are worked out, and up to 40 functions there, also in objects,
+are called with three sets of arguments. The lines are compared in their order. The answer is `same`, `different` with the first difference and
+the three lines before it, or `undecided` when a script was stopped by the time or by 50,000 lines before anything differed. `same` means the
+same on the ways that were taken: the answer counts what was compared. Not compared: ways that need a real answer of the browser, the words of
+errors that V8 makes (they hold names of variables), and the text of functions, so a script that reads its own text can be called different
+although the clean-up is right. `try_script` compares with the real answers of a recorded page.
 
 **A step that fails.** The clean-up goes in rounds, and a round only counts when every step ran, its result is a script, and that reads no name
 from outside that the script before did not read: such a name was a variable that a step removed (`src/steps.js`). Otherwise the round

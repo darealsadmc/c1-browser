@@ -9,7 +9,7 @@ const KINDS = {
   write: 'values given to the browser',
   time: 'questions for the time or a random number',
   back: 'steps of functions that the browser called',
-  global: 'variables at the top',
+  global: 'variables at the top and properties put on window',
   result: 'calls and expressions after it',
   end: 'errors that ended it',
 };
@@ -29,8 +29,10 @@ export function twinSaid({ state, why, counts, missing, first, original, readabl
   const notes = [...ALWAYS];
   const { functions, functionsLeft, waiting } = original;
   if (functions)
-    notes.push(`${functions} functions at the top were called with nothing, with 1, 2, 3 and with a text and 0`);
-  if (functionsLeft) notes.push(`${functionsLeft} more functions at the top were not called`);
+    notes.push(
+      `${functions} functions at the top or in objects there were called with nothing, with 1, 2, 3 and with a text and 0`,
+    );
+  if (functionsLeft) notes.push(`${functionsLeft} more functions there were not called`);
   if (waiting) notes.push(`${waiting} functions that the browser was given were not called`);
   if (isAlone) notes.push('Variables at the top were not compared, because no other script uses them');
   const isEmpty = counts.size === 0;

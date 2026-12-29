@@ -31,11 +31,14 @@ function apart(round, variable) {
   const declaration = scope.parents.get(declarator);
   if (declarator.type !== 'VariableDeclarator' || declarator.id !== declared[0] || change.has(declaration)) return;
   if (/^For/.test(scope.parents.get(declaration).type)) return;
-  const parts = partsOf(init, constants);
+  const isEmpty = init.type === 'ObjectExpression' && !init.properties.length;
+  const parts = isEmpty ? new Map() : partsOf(init, constants);
   if (!parts) return;
   // Reading a part of what does not exist yet is an error.
   if (!refs.every((id) => round.exists(variable, id))) return;
   const uses = refs.map((id) => useOf(scope, constants, id));
+  // A part that `{}` gets later is undefined until then.
+  if (isEmpty) for (const use of uses) if (use && !(use.key in Object.prototype)) parts.set(use.key, null);
   // What another step changed in this round is looked at again in the next one.
   if (!uses.every((use) => use && parts.has(use.key) && !change.has(use.node))) return;
 
@@ -47,13 +50,14 @@ function apart(round, variable) {
     names.add(name);
     own.set(key, name);
   }
-  const made = [...parts].map(([key, value]) => `${own.get(key)} = ${change.part(value)}`);
+  const made = [...parts].map(([key, value]) => `${own.get(key)}${value ? ` = ${change.part(value)}` : ''}`);
   const others = declaration.declarations;
   change.set(declaration, () => {
     const list = others.flatMap((d) => (d === declarator ? made : [change.of(d)]));
     return `${kind === 'const' ? 'let' : kind} ${list.join(', ')};`;
   });
   for (const { node, key } of uses) change.set(node, () => own.get(key));
+  round.isLinked = true;
   round.count('objects');
 }
 

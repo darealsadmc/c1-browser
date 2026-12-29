@@ -56,3 +56,15 @@ for (const body of [
     assert.doesNotMatch(code, /get a\(\)|\bg\b/);
     assert.deepEqual(notes, []);
   });
+
+test('a flattened loop in such a function is opened too', async () => {
+  const source = around(`var s = 1; while (s !== 9) { switch (s) {
+    case 1: g.a = 5; s = 4; break;
+    case 4: g.a = g.a + 1; seen(g.a); s = 9; break;
+    case 6: s = 1; break;
+  } }`);
+  const { code, counts, notes } = await deobfuscate(source);
+  assert.deepEqual(run(code), run(source), code);
+  assert.equal(counts.unflattened, 1, code);
+  assert.deepEqual(notes.filter((n) => n.startsWith('the step ')), []); // prettier-ignore
+});

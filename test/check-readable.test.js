@@ -32,6 +32,13 @@ const PAIRS = {
   'a const at the top': ['const a = 1;', 'const a = 2;'],
   'a name it makes without var': ['a = 1;', 'a = 2;'],
   'a function at the top': ['function f(a, b) { return a + b; }', 'function f(a, b) { return a - b; }'],
+  'a property put on window': ['(function () { window.a = 1; })();', '(function () { window.a = 2; })();'],
+  'a property put on this': ['(function () { this.a = { b: 1 }; })();', '(function () { this.a = { b: 2 }; })();'],
+  'a value of the page that is replaced': ['window.atob = 1;', 'window.atob = 2;'],
+  'a function in an object on window': [
+    'window.a = { n: 2, f(x) { return this.n + x; } };',
+    'window.a = { n: 2, f(x) { return this.n - x; } };',
+  ],
   'an error of its own': ["throw new Error('a');", "throw new Error('b');"],
   'an error at the end': ['var a = 1;', 'var a = 1; missing;'],
   '0 and -0': ['document.a = 0;', 'document.a = -0;'],
@@ -124,7 +131,7 @@ test('the verb says what was compared and what was not', { skip }, async (t) => 
   const said = await call('check_readable', { script, calls: ['add(4, 5)'] });
   assert.equal(said.state, 'same');
   assert.ok(said.done.includes('1 values given to the browser'), said.done.join());
-  assert.match(said.notes.join(), /stand-in.*1 functions at the top were called/s);
+  assert.match(said.notes.join(), /stand-in.*1 functions at the top or in objects there were called/s);
   const other = await call('check_readable', { script, code: 'document.title = 3;' });
   assert.equal(other.state, 'different');
   assert.equal(other.first_difference.first.text, 'document.title = 2');
@@ -132,6 +139,8 @@ test('the verb says what was compared and what was not', { skip }, async (t) => 
   const alone = await call('check_readable', { script, code: 'document.title = 2;', only_script: true });
   assert.equal(alone.state, 'same');
   assert.match(alone.notes.join(), /were not compared, because no other script uses them/);
+  const put = await call('check_readable', { script, code: 'document.title = 2; window.kept = 1;', only_script: true });
+  assert.equal(put.state, 'different', 'what is put on window has a name that stays');
   await assert.rejects(call('check_readable', { script, calls: ['add(4'] }), /JavaScript expressions/);
   await assert.rejects(call('check_readable', { script: 'nothing' }), /RECORDING:SCRIPT/);
 });
