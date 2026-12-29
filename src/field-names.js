@@ -308,7 +308,6 @@ not_proven
 not_readable
 not_run
 not_searched
-not_sent
 not_shown
 not_the_page
 notes
