@@ -11,6 +11,7 @@ import { controlVerbs } from './control-verbs.js';
 import { NameBook } from './name-book.js';
 import { markVerbs } from './mark-verbs.js';
 import { nameVerbs } from './name-verbs.js';
+import { leftOrder } from './replay.js';
 import { noteVerbs } from './note-verbs.js';
 import { traceVerbs } from './trace-verbs.js';
 import { workVerbs } from './work-verbs.js';
@@ -82,7 +83,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
     if (!r.able) return { replay: { able: false, why: r.why } };
     const { api, call, why: reason, who } = r.first ?? {};
     const first = r.first && fromPage('script', { api, call: call + 1, why: reason, url: who?.url, line: who?.line });
-    return { replay: { able: true, same: r.same, answers: r.calls, handed_back: r.handedBack, real: r.real, left: r.left, first } };
+    return { replay: { able: true, same: r.same, answers: r.calls, handed_back: r.handedBack, real: r.real, left: r.left, first, ...(r.order?.length && { in_order: !leftOrder(r) }) } };
   };
   const summary = i => ({ id: i.id, label: i.label, url: i.url, started: i.started, complete: !!i.ended, browser: i.browser, ...(isLive(i) ? { kind: 'watched', events: count('events', i.id), requests: count('requests', i.id), scripts: count('scripts', i.id) } : { kind: 'capture', requests: count('requests', i.id), scripts: count('scripts', i.id) }), gaps: count('gaps', i.id), ...replayed(i) });
   const webUrl = s => {

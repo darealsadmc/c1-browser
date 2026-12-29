@@ -8,6 +8,9 @@ export const newCalls = (count) => (count > 1 && (count & (count - 1)) === 0 ? c
 export const callsOf = (item) => (item.how === 'kept reading' ? 0 : (item.count ?? 1));
 export const callsIn = (items) => items.reduce((n, i) => n + callsOf(i), 0);
 
+// A request without an answer, or with one that says no.
+export const isFailed = (item) => !!item.error || item.status >= 400;
+
 // Without a single run the recording has no CPU time at all, which is not the same as 0 ms.
 export const isSampled = (items) => items.some((i) => i?.kind === 'run');
 
