@@ -587,9 +587,11 @@ a `valueOf` of the page that changes a variable while an expression is worked ou
 
 A list for a state has to be written in the call itself, `main([...part(0, 11), 815, 7])`, so that nobody else holds it, and a function that gets it
 may only read its numbers. When one function holds the blocks of several and each call begins elsewhere, every beginning gets a copy of it, if
-the function is only called and never given away. Measured with js-confuser's flattening alone, six small programs with three seeds each: all 18
-give the same as before, and 18 of 21 machines are gone. The other three are machines inside of a machine: their list travels through an object
-and a function value, which is not followed. `test/random-flattened.test.js` makes 200 programs of this kind too.
+the function is only called and never given away. For a function inside of a flattened one, js-confuser sends the list through a list of arguments,
+an object in an object, and a function that is a property. Where every call of such a function is known, these become ordinary parameters and
+variables first (`src/closed-calls.js`). An object that the page or another function could get stays. Measured with js-confuser's flattening
+alone, six small programs with three seeds each: all 18 give the same as before, and all 21 machines are gone. Of seven programs with the presets
+`medium` and `high` none gives anything else; 62 loops are opened, and 21 with such a state stay. `test/random-flattened.test.js` makes 200 programs of this kind too.
 
 `test/random-plain.test.js` does the same with 150 ordinary programs: tables, small functions, getters, loops with labels, functions that keep a
 variable of a loop, code that never runs. A second script then calls and reads what the first one declared. Every sixth program also goes through
