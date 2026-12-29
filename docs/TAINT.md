@@ -45,6 +45,24 @@ and lower case, `encodeURIComponent`, `encodeURI`, `btoa` and `JSON.stringify`.
 text gets all the sources of everything that went in. So an answer can be too coarse, and that is visible; it is not split wrongly. A piece
 that the script cuts out of such a text has them as `maybe`.
 
+## Who put a field there
+
+`c1 payload <recording> [event] [field]` and the verb `payload` name for each field of a request its readings, `read_by` and `put_by`.
+`src/deep-fields.js` finds the fields, also those inside base64, hex, percent signs and forms, with the characters they stand on.
+`src/put-by.js` goes from the whole text back through what it was joined of, until one value covers the field.
+
+- `read_by`: the function that ran when the reading was made, for each call that went into this field. Other calls of the same function of
+  the browser are not listed.
+- `put_by`: the function that wrote the value into an object, or else the one that joined it to the text. An object counts as it was when it
+  became a text; what is written later does not show. `{ ...o }` passes on who wrote it.
+- The line is exact when the name of the field stands only once in the code of that function. Otherwise the place is the beginning of the
+  function, because the trace has the bytecode and not the line of each step.
+- A script that encodes by itself, with a table, makes every reading a `choice` of a letter. For a field inside such a text the sources are
+  taken from the text before it was encoded, when that text can be found among the values that went in.
+
+Not covered: a body that is an object (`FormData`, `URLSearchParams`, `Blob` of several parts) has the sources of the whole; compressed or
+encrypted bytes are one field; messages of a WebSocket cannot be traced yet.
+
 ## What counts as a constant
 
 Only what is written in the code, and what objects hold that were made while the trace watched and that only watched code or known built-in

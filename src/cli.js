@@ -101,6 +101,8 @@ const HELP = `c1 - web reverse-engineering harness
                            which readings are in each part of what a script handed to the browser
   try <id:script> [file]   replay with other code in the place of one script, by default the deobfuscated one, and compare
                            what the page sends with the recording
+  payload <recording> [event] [field] [--script N]
+                           each field of a request, also inside base64: its readings, who read them and who put it there
   extract <recording> [event] [field] [--show code|file|steps] [--step N] [--message N] [--script N] [--out F]
                            the code that made a request or one field of it, as a small script that ran and gave the same
   prove <A> <B> [--kinds 'x=u32, r[3]=u8'] [--solver] [--seconds 10]
@@ -202,6 +204,7 @@ try {
     const input = verb === 'prove' ? { first: rest[0], second: rest[1] } : { formula: rest[0] };
     await say(verb, { ...input, kinds: o.kinds, solver: o.solver, seconds: numbered(o.seconds) });
   }
+  if (verb === 'payload') await say('payload', { recording: rest[0], event: numbered(rest[1]), field: rest[2], script: numbered(o.script), limit: numbered(o.limit) });
   if (verb === 'extract') {
     const input = { recording: rest[0], event: numbered(rest[1]), field: rest[2], script: numbered(o.script), message: numbered(o.message), show: o.show ?? (o.out ? 'file' : undefined), step: o.step, limit: o.out ? 100000 : numbered(o.limit) };
     if (o.out) {

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { deepFields } from '../src/deep-fields.js';
+import { placesOfFields } from '../src/text-fields.js';
 import { leaves } from '../src/unwrap.js';
 
 const b64 = (text) => Buffer.from(text).toString('base64');
@@ -87,4 +88,11 @@ test('names and values are those that the rest of C1 shows', () => {
     }
   }
   assert.ok(nested > 100, `${nested} fields were inside base64`);
+});
+
+test('padded base64 is one value and no form', () => {
+  const text = b64('{"a":1}');
+  assert.match(text, /==$/);
+  assert.deepEqual(placesOfFields(text).map((f) => f.name), ['']); // prettier-ignore
+  assert.deepEqual(placesOfFields('a=').map((f) => f.name), ['a']); // prettier-ignore
 });

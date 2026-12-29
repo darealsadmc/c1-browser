@@ -1,7 +1,9 @@
-// The verb that leads from a request to the readings in each of its fields and to the instructions of the VM that made
+// The verb that leads from a request to the readings in each of its fields and to the instructions of the VM that
+// made
 // them. src/payload.js has the method; here is what an agent gives and gets.
 import { by, callersOf } from './overview.js';
 import { itemLine } from './follow.js';
+import { FieldOrigin } from './field-origin.js';
 import { fieldsFrom, findSent, instructionsIn } from './payload.js';
 import { uploadOf } from './sent.js';
 import { fromPage } from './untrusted.js';
@@ -57,12 +59,16 @@ function scriptsOf(opened, item) {
   return [...new Set(all)].map((script) => ({ script, number: opened.scriptOf(script).script }));
 }
 
-// The first event that is this reading, from one of these scripts if there is one.
-export function eventOf(opened, reading, item, scripts) {
+// The first event that is this reading, from one of these scripts if there is one. `values`: what it gave, when that
+// is
+// known, to tell several calls of one function apart.
+export function eventOf(opened, reading, item, scripts, values = []) {
   const name = reading.replace(/^global\./, 'Window.');
   const all = opened.session.items.filter((i) => i.kind === 'take' && i.name === name && i.page === item.page);
   const ids = new Set(scripts.map((s) => s.script.id));
-  const found = all.find((i) => ids.has(i.who?.script)) ?? all[0];
+  const texts = new Set(values.map(String));
+  const same = all.filter((i) => texts.has(String(opened.session.raws.get(i.id)?.value)));
+  const found = [same, all].flatMap((list) => [list.find((i) => ids.has(i.who?.script)), list[0]]).find(Boolean);
   return found && opened.eventOf(found);
 }
 
@@ -108,6 +114,7 @@ export async function searchSender(traces, recording, scripts, look) {
   }
   return { missed };
 }
+const isInside = (name, field) => name === field || (name.startsWith(field) && /^[. ]/.test(name.slice(field.length)));
 function chooseRequest(opened) {
   const all = candidates(opened);
   return {
@@ -141,16 +148,17 @@ export function payloadVerbs({ str, int, open, traces, book }) {
   return {
     payload: {
       about:
-        'What a request is made of, in one step: each field of its body or address, the readings it was calculated from with their events, and the instructions of the VM that did it. Replays the page offline with every step of its script recorded, so it follows values also through hashes, ciphers and a VM, which follow cannot. Takes 10 seconds to a few minutes. Without event: explains the only request that sent something, or lists them.',
-      args: ['recording', 'event'],
+        'What a request is made of, in one step: each field of its body or address, also inside base64 and forms, who put it there, the readings it was calculated from with their events, and the instructions of the VM that did it. Replays the page offline with every step of its script recorded, so it follows values also through hashes, ciphers and a VM, which follow cannot. Takes 10 seconds to a few minutes. Without event: explains the only request that sent something, or lists them.',
+      args: ['recording', 'event', 'field'],
       need: ['recording'],
       props: {
         recording: str('live, the number of a saved session, or the name or path of a recording'),
         event: int('The request, by its event number'),
+        field: str('Only this field and what is in it, as this answers names it, for example d (base64).screen'),
         script: int('Look only at this script. Default: those that sent the request'),
         limit: int('Maximum instructions for each field, default 40', 1, 2000),
       },
-      async run({ recording, event, script, limit = 40 }) {
+      async run({ recording, event, field, script, limit = 40 }) {
         const opened = open(recording);
         const { item, scripts, choose } = requestOf(opened, { event, script });
         if (choose) return choose;
@@ -166,17 +174,40 @@ export function payloadVerbs({ str, int, open, traces, book }) {
           };
         }
         const { vm, why } = await vmOf(found.name, found.thread);
-        const reading = (name) => ({ api: name, event: eventOf(opened, name, item, scripts) });
-        const named = (from, how) => [...from].filter(([, h]) => h === how).map(([name]) => reading(name));
-        const fields = fieldsFrom(found.handed).map(({ name, text, from, steps }) => {
-          const chosen = named(from, 'choice');
-          const maybe = named(from, 'maybe');
+        const origin = new FieldOrigin(opened.session.scripts.find((s) => opened.scriptOf(s)?.script === found.number));
+        const reading = ({ name, calls, by: readers }) => ({
+          api: name,
+          event: eventOf(
+            opened,
+            name,
+            item,
+            scripts,
+            calls?.map((c) => c.v),
+          ),
+          ...(calls?.length > 1 && { times: calls.length }),
+          ...(readers.length && { read_by: readers.map(by) }),
+        });
+        const all = fieldsFrom(found.handed);
+        const wanted = all.filter((f) => field === undefined || isInside(f.name, field));
+        if (!wanted.length)
+          throw new Error(`This request has no field ${field}; it has ${all.map((f) => f.name).join(', ')}`);
+        const fields = wanted.map((one) => {
+          const { name, text, steps, opened: isOpened } = one;
+          const { put, readings } = origin.of(one);
+          const named = (how) => readings.filter((r) => r.how === how).map(reading);
+          const chosen = named('choice');
+          const maybe = named('maybe');
           const through = vm && steps.length ? instructionsOf(vm, steps, limit, book.handlers(vm).names) : [];
           return {
             data: fromPage('body', { field: name || part, value: cut(text) }),
-            made_of: named(from, 'value'),
+            ...(isOpened && { opened: true }),
+            made_of: named('value'),
             ...(chosen.length && { chosen_by: chosen }),
             ...(maybe.length && { maybe_made_of: maybe }),
+            ...(put && {
+              put_by: by(put.by),
+              ...(put.callers.length && { called_from: put.callers.map(by) }),
+            }),
             ...(through.length && { vm: through }),
           };
         });
@@ -195,7 +226,7 @@ export function payloadVerbs({ str, int, open, traces, book }) {
               }
             : { missing: `No VM was found in this script: ${why}` },
           ...(found.notes.length && { notes: found.notes }),
-          note: 'made_of went into the calculation, chosen_by only picked it from a table, maybe_made_of is in the same list or object and may not be in this field. A field without any is a constant, or was decided by a branch: what_if shows those. Seen in one replay of one recording.',
+          note: 'made_of went into the calculation, chosen_by only picked it from a table, maybe_made_of is in the same list or object and may not be in this field. read_by are the functions that read it, put_by the one that wrote the value into the object or text that was sent, with the line of its name where that is the only one, else where the function begins. An opened field holds the ones below it. A field without any is a constant, or was decided by a branch: what_if shows those. Seen in one replay of one recording.',
           next: vm
             ? 'vm(recording, script, show: "code") is the whole program, and at once now. extract(recording, event, field) writes the code of one field as a small script. test changes one reading and checks that its field follows'
             : 'source(recording, event) shows the code. test changes one reading and checks that its field follows',

@@ -85,7 +85,8 @@ function ofForm(part) {
   return [true, false].map((isForm) => unescaped(part, isForm)).find((v) => v?.text === meant) ?? part;
 }
 
-// One layer: { fields: [{ name, part, at, isPlain }] } or { inner, how }, or nothing. `isPlain`: a number or a word of
+// One layer: { fields: [{ name, layer, part, at, isPlain }] } or { inner, how }, or nothing. `isPlain`: a number or a
+// word of
 // JSON, which stands for nothing else.
 function open(part) {
   const { text, places } = part;
@@ -99,7 +100,14 @@ function open(part) {
       const isText = isJson && text[from - 1] === '"' && text[to] === '"';
       const piece = cut(part, { from, to });
       const at = places[from]?.from ?? places.at(-1).to; // For a value of no length
-      return { name, part: isText ? unquoted(piece) : isJson ? piece : ofForm(piece), at, isPlain: isJson && !isText };
+      const layer = { text, from, to };
+      return {
+        name,
+        layer,
+        part: isText ? unquoted(piece) : isJson ? piece : ofForm(piece),
+        at,
+        isPlain: isJson && !isText,
+      };
     });
     return { fields };
   }
@@ -109,13 +117,14 @@ function open(part) {
 
 /**
  * [{ name, text, from, to, opened }]: `text` is the value as it reads, `from` and `to` the characters of the whole text
- * that it stands on. One that holds fields itself is `opened` and comes before them.
+ * that it stands on. One that holds fields itself is `opened` and comes before them. `layer` has the place in the
+ * innermost text around it that has fields, such as the JSON that became base64: { text, from, to }.
  */
 export function deepFields(text) {
   const out = [];
-  const put = (name, { text: value, places }, at = 0) => {
+  const put = (name, { text: value, places }, at = 0, layer = { text: value, from: 0, to: value.length }) => {
     const place = places.length ? across(places, 0, places.length) : { from: at, to: at };
-    const field = { name, text: value, ...place };
+    const field = { name, text: value, ...place, layer };
     out.push(field);
     return field;
   };
@@ -127,10 +136,10 @@ export function deepFields(text) {
       else put(wrapped, inner);
       return;
     }
-    for (const { name: own, part, at, isPlain } of fields) {
+    for (const { name: own, part, at, layer, isPlain } of fields) {
       if (out.length >= MOST) return;
       const called = [name, own].filter(Boolean).join('.');
-      const field = put(called, part, at);
+      const field = put(called, part, at, layer);
       const inside = !isPlain && depth < DEEP && open(part);
       if (!inside) continue;
       field.opened = true;

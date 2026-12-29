@@ -51,6 +51,7 @@ c1/picture
 calculations
 call
 called_by
+called_from
 caller
 callers
 calls
@@ -279,6 +280,7 @@ only_there
 opcode
 opcodes
 opcodes_explained
+opened
 opens
 operands
 other_dispatchers
@@ -309,6 +311,7 @@ possible
 problems
 process
 proven
+put_by
 ran
 ran_length
 ran_longest_before
@@ -316,6 +319,7 @@ ran_ms
 raw
 reached
 read_at
+read_by
 readable
 reading
 readings

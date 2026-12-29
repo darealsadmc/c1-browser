@@ -1,4 +1,5 @@
-// Follows values from what the browser told a script to what the script handed out, over a recording of every bytecode
+// Follows values from what the browser told a script to what the script handed out, over a recording of every
+// bytecode
 // (engine/v8/steps.h). docs/TAINT.md says what is followed and what is not.
 //
 // Nothing is guessed: a text is only split into pieces when the pieces put together give exactly the text V8 had.
@@ -35,16 +36,20 @@ export const threadsOf = (records) => [
 // maps the name of each source to 'value' (it went into the calculation), 'choice' (it only picked what was read) or
 // 'maybe' (something in the same object is made of it, and the trace does not tell whether this is).
 // `calls`: how often something was handed to the outside at all, also constants. `odd` and `unhandled`: results that
-// came out differently on paper, and bytecodes nobody knows. `stopped`: a value had more sources than were looked for.
+// came out differently on paper, and bytecodes nobody knows. `stopped`: a value had more sources than were looked
+// for.
 // With any of these, the answer can lack something.
 // `read`: source -> the steps at which it was read.
 //
 // `wanted(handed)` picks those whose pieces also get `steps`: the steps of V8, in order, that made this piece or
 // something else of nothing but its sources. That costs memory, so it is only noted when it is asked for. `most`: how
-// many values may wait for their sources at the same time.
-export function follow(records, thread = threadsOf(records)[0], { wanted, most = MOST_OPEN } = {}) {
+// many values may wait for their sources at the same time. `watch` is told what happens, as Taint says, and before
+// that
+// begin(taint).
+export function follow(records, thread = threadsOf(records)[0], { wanted, most = MOST_OPEN, watch } = {}) {
   const mine = records.filter((r) => `${r.process}:${r.stream}` === thread);
-  const taint = new Taint(mine, wanted, most);
+  const taint = new Taint(mine, wanted, most, watch);
+  watch?.begin(taint);
   const { shadow } = taint;
   shadow.run(stepsOf(mine));
   const { handed, calls, read, stopped } = taint;
@@ -72,7 +77,8 @@ export function doubts(records, runs) {
 
 // A literal, or `new` of a class of the browser: src/shadow.js shows them as calls.
 const isNew = ({ op, name }) => op === 'call' && (name === 'fresh' || name === 'new');
-// Nodes of this file. A source is a place the browser told something, an unknown is one that nobody saw being written.
+// Nodes of this file. A source is a place the browser told something, an unknown is one that nobody saw being
+// written.
 const made = (args, name = '') => ({ op: 'made', name, args: args.filter(Boolean), v: OTHER });
 // Several reasons for one object: what they were made of counts, and not once more what the object itself holds.
 const together = (args) => ({ op: 'together', args, v: OTHER });
@@ -122,6 +128,12 @@ export class Taint {
   #most;
   #watch;
   #splitting = new Set();
+  // With `wanted` only: text -> what it was put together of, see kidsOf(). Object -> key -> the step in which the
+  // script
+  // wrote it. Object -> the step in which it was made.
+  #kids = new WeakMap();
+  #wrote = new Map();
+  #madeAt = new Map();
   #unsplit = new WeakMap(); // Sources of a text that was put together, nobody knows how -> the length of that text
 
   constructor(records, wanted, most, watch = {}) {
@@ -156,6 +168,7 @@ export class Taint {
         watch.call?.(node, frame);
       },
       at: (step, frame, instruction) => {
+        seen(frame.acc); // Now, because a result that is returned is kept by nobody but the caller
         this.#at(frame, instruction);
         watch.at?.(frame, instruction);
       },
@@ -177,6 +190,44 @@ export class Taint {
   // What the browser told here, or null; what a value nobody wrote was made of; and the function that really ran.
   sourceAt = (node) => this.#own(node);
   makerOf = (node) => this.#by.get(node);
+  /**
+   * What a text was put together of: [{ node, start, end, map, put }], or undefined when nobody knows. `start` and
+   * `end` are characters of the text. `map` turns characters behind `start` into those of the piece, where it was encoded.
+   * `put` is the step in which the script wrote the piece into the object or list that became the text. A constant of a
+   * literal has no node.
+   */
+  kidsOf(node) {
+    if (typeof node.v === 'string') this.#chars(node);
+    return this.#kids.get(node);
+  }
+  /** The nearest value with this text that went into `node`, or null when it is not among `most` values. */
+  textIn(node, text, most) {
+    const seen = new Set([node]);
+    for (const next of seen) {
+      if (next.v === text) return next;
+      for (const [input] of this.#inputs(next)) if (seen.size < most) seen.add(input);
+    }
+    return null;
+  }
+  /** Every reading that went into a value: [{ name, step, v }], or null when more than `most` values are behind it. */
+  readsIn(node, most) {
+    const out = [];
+    const seen = new Set([node]);
+    const stack = [node];
+    while (stack.length) {
+      const top = stack.pop();
+      if (!this.sources(top).size) continue;
+      const name = this.#own(top);
+      if (name) out.push({ name, step: this.#when.get(top), v: top.v });
+      for (const [input] of this.#inputs(top)) {
+        if (seen.has(input)) continue;
+        if (seen.size >= most) return null;
+        seen.add(input);
+        stack.push(input);
+      }
+    }
+    return out;
+  }
   // Tells it what a value was made of that was passed where nobody could see it.
   explain = (node, from) => this.#by.set(node, made(from, 'element'));
   targetOf = (node) => this.#target(node);
@@ -367,7 +418,10 @@ export class Taint {
       (isPlain(one) && !isList(one) && !this.#rest(one) && !this.#symbols.has(one.id) && !this.#names.has(one.id));
     if (!from.every((node) => node && typeof node.v !== 'string' && isClear(node))) return false;
     for (const { v: one } of from)
-      for (const [key, node] of (one instanceof Ref && this.#fields.get(one.id)) || []) this.#put(v.id, key, node);
+      for (const [key, node] of (one instanceof Ref && this.#fields.get(one.id)) || []) {
+        this.#put(v.id, key, node);
+        if (this.#wanted) this.#wroteIn(v.id, key, this.#wrote.get(one.id)?.get(key) ?? this.#madeAt.get(one.id));
+      }
     return true;
   }
   // The sources that every entry of a list, or every character of a text, has.
@@ -492,6 +546,11 @@ export class Taint {
     this.#when.set(node, this.shadow.steps);
     return node;
   }
+  #wroteIn(id, key, step) {
+    if (step === undefined) return;
+    if (!this.#wrote.has(id)) this.#wrote.set(id, new Map());
+    this.#wrote.get(id).set(key, step);
+  }
   #put(id, key, node) {
     if (!this.#fields.has(id)) this.#fields.set(id, new Map());
     this.#fields.get(id).set(key, node);
@@ -505,6 +564,7 @@ export class Taint {
     } else {
       this.#put(v.id, key.v, node);
       this.#lists.wrote(v, key.v, node);
+      if (this.#wanted && v.what !== 'scope' && v.what !== 'typed') this.#wroteIn(v.id, key.v, this.shadow.steps);
     }
     if (key.v === '__proto__' && node.v instanceof Ref) this.#parents.add(node.v.id);
     this.#mark(v, node);
@@ -527,7 +587,8 @@ export class Taint {
     return before && from === this.sources(before) ? before : fixed(from);
   }
 
-  // Two typed arrays, or an array and its buffer, are the same bytes: a number written as one kind is read as another.
+  // Two typed arrays, or an array and its buffer, are the same bytes: a number written as one kind is read as
+  // another.
   #isBuffer = (v) => v instanceof Ref && v.what === 'object' && !v.about;
   #share(a, b) {
     if (!b) return;
@@ -579,6 +640,7 @@ export class Taint {
     // A new object holds nothing yet. What a constructor was given is seen at its bytecode, see #at.
     if (isNew(node)) {
       if (node.name === 'fresh' && node.v instanceof Ref) this.#born.add(node.v.id);
+      if (this.#wanted && node.v instanceof Ref) this.#madeAt.set(node.v.id, this.shadow.steps);
       return;
     }
     const target = this.#target(node);
@@ -848,7 +910,8 @@ export class Taint {
 
   // --- Where a value came from ---
 
-  // The chain of a hash is as long as its loop, so this keeps its own stack. Objects can hold what was made of them, so
+  // The chain of a hash is as long as its loop, so this keeps its own stack. Objects can hold what was made of them,
+  // so
   // nodes can form a circle: all that are in one are finished together, or one of them would lack what came later.
   sources(node) {
     const done = this.#sources.get(node);
@@ -1084,14 +1147,15 @@ export class Taint {
     };
     if (depth > 2000) return whole();
     const made = this.#rule(node, op, args, depth);
-    if (!made) return whole();
-    return made.text === v ? made.from : whole();
+    if (made?.text !== v) return whole();
+    if (this.#wanted) this.#kids.set(node, made.kids ?? kidsIn([made]));
+    return made.from;
   }
   #text(node, depth) {
-    if (typeof node.v === 'string') return { text: node.v, from: this.#chars(node, depth + 1) };
+    if (typeof node.v === 'string') return { text: node.v, from: this.#chars(node, depth + 1), node };
     if (node.v instanceof Ref || typeof node.v === 'symbol') return null;
     const text = String(node.v);
-    return { text, from: Array(text.length).fill(this.sources(node)) };
+    return { text, from: Array(text.length).fill(this.sources(node)), node };
   }
   #rule(node, op, args, depth) {
     const text = (n) => (n ? this.#text(n, depth) : null);
@@ -1117,7 +1181,7 @@ export class Taint {
     switch (target.name) {
       case 'fromCharCode':
         if (!given.every((g) => typeof g.v === 'number')) return null;
-        return { text: String.fromCharCode(...given.map((g) => g.v)), from: given.map((g) => this.sources(g)) };
+        return join(given.map((g) => ({ text: String.fromCharCode(g.v), from: [this.sources(g)], node: g })));
       case 'concat':
         return of && glue([of, ...given.map(text)]);
       case 'charAt':
@@ -1130,22 +1194,13 @@ export class Taint {
       }
       case 'toUpperCase':
       case 'toLowerCase':
-        return of && { text: of.text[target.name](), from: of.from };
+        return of && letterwise(of, (char) => char[target.name]());
       case 'encodeURIComponent':
       case 'encodeURI': {
         const plain = text(given[0]);
         if (!plain) return null;
         const encode = target.name === 'encodeURI' ? encodeURI : encodeURIComponent;
-        const out = { text: '', from: [] };
-        for (let n = 0; n < plain.text.length;) {
-          const char = String.fromCodePoint(plain.text.codePointAt(n));
-          if (!char.isWellFormed()) return null;
-          const made = encode(char);
-          out.text += made;
-          out.from.push(...Array(made.length).fill(plain.from[n]));
-          n += char.length;
-        }
-        return out;
+        return letterwise(plain, (char) => (char.isWellFormed() ? encode(char) : null));
       }
       case 'btoa': {
         const plain = text(given[0]);
@@ -1157,7 +1212,10 @@ export class Taint {
           const second = [first, first + 1, first + 1, first][n % 4];
           return union(plain.from[first] ?? NONE, plain.from[second] ?? NONE);
         });
-        return { text: Buffer.from(plain.text, 'latin1').toString('base64'), from };
+        const place = (n, inGroup) => Math.min(Math.floor(n / 4) * 3 + inGroup[n % 4], plain.text.length);
+        const map = (start, end) => [place(start, [0, 1, 2, 2]), place(end, [0, 1, 1, 2])];
+        const kids = plain.node && [{ node: plain.node, start: 0, end: length, map }];
+        return { text: Buffer.from(plain.text, 'latin1').toString('base64'), from, kids };
       }
       case 'join': {
         if (!isList(self?.v)) return null;
@@ -1194,7 +1252,8 @@ export class Taint {
     const [opaque, ...back] = by.args;
     return by.name === 'ToString' && !back.length ? text(opaque.args.at(-1)) : null;
   }
-  // Characters of a text. When it was put together of several things and could not be split, nobody knows which of them
+  // Characters of a text. When it was put together of several things and could not be split, nobody knows which of
+  // them
   // is in a piece.
   #cut(chars, start, end) {
     const piece = chars.slice(start, end);
@@ -1208,23 +1267,23 @@ export class Taint {
   #part(whole, start, end, chosen) {
     if (!whole || !(start >= 0)) return null;
     const from = this.#cut(whole.from, start, end).map((set) => (chosen.size ? union(set, asChoice(chosen)) : set));
-    return { text: whole.text.slice(start, end), from };
+    const text = whole.text.slice(start, end);
+    const map = (a, b) => [a + start, b + start];
+    return { text, from, kids: whole.node && [{ node: whole.node, start: 0, end: text.length, map }] };
   }
-  // As JSON.stringify writes it. `is` is what came out. What the script did not write itself while it was watched, such
+  // As JSON.stringify writes it. `is` is what came out. What the script did not write itself while it was watched,
+  // such
   // as the constants of a literal, has the sources of the call that made the object, or none.
-  #json(node, is, depth) {
+  #json(node, is, depth, put) {
     const say = (text, from = NONE) => ({ text, from: Array(text.length).fill(from) });
     const all = () => (node ? this.sources(made([node])) : NONE);
     if (is === null || typeof is !== 'object') {
-      if (typeof is !== 'string' || node?.v !== is) return say(JSON.stringify(is), all());
-      const from = this.#chars(node, depth + 1);
-      const parts = [say('"')];
-      for (let n = 0; n < is.length;) {
-        const char = String.fromCodePoint(is.codePointAt(n));
-        parts.push(say(JSON.stringify(char).slice(1, -1), from[n]));
-        n += char.length;
-      }
-      return join([...parts, say('"')]);
+      if (typeof is !== 'string') return { ...say(JSON.stringify(is), all()), node, put };
+      const isKnown = node?.v === is;
+      const change = (char) => JSON.stringify(char).slice(1, -1);
+      const inner = isKnown ? letterwise(this.#text(node, depth), change) : say(change(is), all());
+      const quote = say('"', isKnown ? NONE : all());
+      return join([quote, { ...inner, put }, quote]);
     }
     const ref = node?.v instanceof Ref ? node.v : null;
     const fields = ref && this.#fields.get(ref.id);
@@ -1238,13 +1297,15 @@ export class Taint {
       const same = field && (field.v instanceof Ref || field.v === OTHER || isSame(field.v, value));
       const from = same ? field : field ? made([maybe(field), rest ?? SOME_OBJECT]) : rest;
       const colon = list ? [] : [say(JSON.stringify(key), nameFrom(key)), say(':')];
-      return [say(n ? ',' : ''), ...colon, this.#json(from, value, depth + 1)];
+      const wrote = ref && this.#wrote.get(ref.id);
+      const step = wrote?.get(key) ?? wrote?.get(Number(key)) ?? this.#madeAt.get(ref?.id) ?? put;
+      return [say(n ? ',' : ''), ...colon, this.#json(from, value, depth + 1, step)];
     });
     const whole = join([say(list ? '[' : '{'), ...parts, say(list ? ']' : '}')]);
     // Where something stands in a list can tell something too.
     if (!list || !names.size) return whole;
     const places = [...names.values()].map((node) => this.sources(node)).reduce(union, NONE);
-    return { text: whole.text, from: whole.from.map((set) => union(set, places)) };
+    return { ...whole, from: whole.from.map((set) => union(set, places)) };
   }
 }
 
@@ -1253,7 +1314,41 @@ const fixed = (from) => ({ op: 'fixed', args: [], v: OTHER, from });
 // The trace writes no symbols down, and a private name is one.
 const isSymbol = ({ v }) => typeof v === 'symbol' || v instanceof Ref;
 const nameOf = (key) => (isSymbol(key) ? 'a symbol' : String(key.v));
-const join = (parts) => ({ text: parts.map((p) => p.text).join(''), from: parts.flatMap((p) => p.from) });
+const join = (parts) => ({
+  text: parts.map((p) => p.text).join(''),
+  from: parts.flatMap((p) => p.from),
+  kids: kidsIn(parts),
+});
+// Where the pieces of a text stand in it, see Taint.kidsOf().
+function kidsIn(parts) {
+  const out = [];
+  let at = 0;
+  for (const { text, node, kids, put } of parts) {
+    const end = at + text.length;
+    if (kids) for (const k of kids) out.push({ ...k, start: at + k.start, end: at + k.end, put: put ?? k.put });
+    else if (node || put !== undefined) out.push({ node, start: at, end, put });
+    at = end;
+  }
+  return out;
+}
+// Changes each letter by itself; one can become several. Nothing when `change` gives null.
+function letterwise({ text, from, node }, change) {
+  const out = { text: '', from: [] };
+  const letters = []; // For each new character where the letter it was made of begins and ends
+  for (let n = 0; n < text.length;) {
+    const char = String.fromCodePoint(text.codePointAt(n));
+    const made = change(char);
+    if (made === null) return null;
+    const letter = [n, (n += char.length)];
+    out.text += made;
+    for (let k = 0; k < made.length; k++) {
+      out.from.push(from[letter[0]]);
+      letters.push(letter);
+    }
+  }
+  const map = (start, end) => (start < end ? [letters[start][0], letters[end - 1][1]] : [0, 0]);
+  return { ...out, kids: node && [{ node, start: 0, end: letters.length, map }] };
+}
 // The names of the fields say nothing about what is in them.
 const givesNames = ({ fn, name, given }) =>
   fn.what === 'native' && (name === 'keys' || name === 'getOwnPropertyNames') && given[0]?.v instanceof Ref;

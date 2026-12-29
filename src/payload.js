@@ -1,10 +1,13 @@
-// From the text a script sent to the readings in each of its fields, and to the instructions of the VM that made them.
+// From the text a script sent to the readings in each of its fields, and to the instructions of the VM that made
+// them.
 //
-// Three things that are known apart are put together here: which characters of the text came from which reading and in
+// Three things that are known apart are put together here: which characters of the text came from which reading and
+// in
 // which steps of V8 (src/taint.js), which instruction of the VM ran in which step (src/lift.js), and where the fields
-// are (src/text-fields.js).
+// are (src/deep-fields.js). src/put-by.js adds which function put each one there.
 import { add, follow, threadsOf } from './taint.js';
-import { placesOfFields } from './text-fields.js';
+import { deepFields } from './deep-fields.js';
+import { PutBy } from './put-by.js';
 
 const WAYS_OUT = /(fetch|sendBeacon|send|open|set \w+|Request|Blob|postMessage)$/;
 const textOf = (handed) => handed.pieces.map((p) => p.text).join('');
@@ -16,7 +19,8 @@ const textOf = (handed) => handed.pieces.map((p) => p.text).join('');
 export function findSent(records, is) {
   const others = new Map();
   for (const thread of threadsOf(records)) {
-    const { handed, odd } = follow(records, thread, { wanted: (h) => is(textOf(h)) });
+    const wanted = (h) => is(textOf(h));
+    const { handed, odd } = follow(records, thread, { wanted, watch: new PutBy(wanted) });
     const those = handed.filter((h) => is(textOf(h)));
     // The same text goes through JSON.stringify's result, a Request and fetch; the one that sends says it best.
     const found = those.find((h) => WAYS_OUT.test(h.to)) ?? those.at(-1);
@@ -26,8 +30,11 @@ export function findSent(records, is) {
   return { others: [...others].map(([to, times]) => ({ to, times })) };
 }
 
-/** Each field of the text: { name, text, from: Map reading -> how it went in, as in src/taint.js, steps }. */
-export function fieldsFrom({ pieces }) {
+/**
+ * Each field of the text, also of what is encoded in it: { name, text, opened, from: Map reading -> how it went in, as
+ * in src/taint.js, steps, put, reads }. src/put-by.js has the last two.
+ */
+export function fieldsFrom({ pieces, origins }) {
   let at = 0;
   const placed = pieces.map((p) => {
     const from = at;
@@ -35,12 +42,12 @@ export function fieldsFrom({ pieces }) {
     return { ...p, start: from, end: at };
   });
   const whole = pieces.map((p) => p.text).join('');
-  return placesOfFields(whole).map(({ name, from, to }) => {
+  return (origins ?? deepFields(whole)).map(({ name, text, opened, from, to, sources: own, put, reads }) => {
     const mine = placed.filter((p) => p.start < to && p.end > from);
     const sources = new Map();
     for (const p of mine) for (const [reading, how] of p.from) add(sources, reading, how);
     const steps = [...new Set(mine.flatMap((p) => p.steps ?? []))].sort((a, b) => a - b);
-    return { name, text: whole.slice(from, to), from: sources, steps };
+    return { name, text, opened, from: own ?? sources, steps, put, reads };
   });
 }
 
