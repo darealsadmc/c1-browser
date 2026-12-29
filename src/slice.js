@@ -2,7 +2,7 @@
 // clock of this
 // computer, no language. Two of them can be compared. Written as JSON Lines, the first line says what the numbers
 // count.
-import { callsIn } from './counts.js';
+import { allCallsIn, callsIn } from './counts.js';
 import { functionKey, isStep, stackGroups } from './execution.js';
 import { fnOf, host, opOf, reading, resultOf, targetOf } from './names.js';
 import { mostTelling, partyOf } from './parties.js';
@@ -16,8 +16,8 @@ const kindOf = (items, kind) => items.filter((i) => i.kind === kind);
 const group = (list, keyOf) => [...Map.groupBy(list, keyOf)];
 
 const CALLS =
-  'at least; the counter of the engine when it was last written, at the 1st, 2nd, 4th, 8th call, so less than twice this';
-const SEEN = 'at least; recorded calls with their caller. A repeat is written the 1st, 2nd, 4th, 8th time';
+  'calls_are says how good this number of the engine is. at least: the page process ended or lost records before it was written, the recording is older than last numbers, or the stretch cuts a second in which it changed';
+const SEEN = 'at least; calls whose caller is known, which are the first 2,000 of an API on a thread';
 const DIGEST = 'SHA-256 of each request body, as far as it was recorded';
 
 // view -> what names a row, what its numbers count, which fields hold text the page wrote, and the rows themselves
@@ -31,14 +31,17 @@ export const VIEWS = {
       call_sites: 'different lines that called it',
     },
     page: [],
-    rows({ items, totals }) {
+    rows({ items, totals, open, least, end }) {
       const counted = new Map(group(totals, (t) => t.name).map(([name, list]) => [name, sum(list, (t) => t.n)]));
+      const unsure = new Set(open.concat(totals.filter((t) => least?.has(t.pid))).map((t) => t.name));
       return group(kindOf(items, 'take'), reading).map(([api, list]) => {
-        const seen = callsIn(list);
+        const seen = allCallsIn(list, end);
+        const exact = counted.has(api) && !unsure.has(api) && seen <= counted.get(api);
         return {
           api,
           category: list[0].group,
           calls: Math.max(seen, counted.get(api) ?? 0),
+          calls_are: exact ? 'exact' : 'at least',
           calls_with_caller: seen,
           values: new Set(list.map((i) => i.value)).size,
           call_sites: new Set(list.map((i) => whereOf(i.who))).size,
@@ -93,7 +96,7 @@ export const VIEWS = {
       cookie_writes: 'writes',
     },
     page: ['url'],
-    rows: ({ items, site }) =>
+    rows: ({ items, site, end }) =>
       group(
         items.filter((i) => i.who),
         (i) => `${i.who.script} ${i.who.url}`,
@@ -104,7 +107,7 @@ export const VIEWS = {
         party: partyOf(list[0].who.url, site),
         cpu_ms: Math.round(sum(kindOf(list, 'run'), (i) => i.ms) * 1000) / 1000,
         apis: new Set(kindOf(list, 'take').map(reading)).size,
-        calls_with_caller: callsIn(kindOf(list, 'take')),
+        calls_with_caller: allCallsIn(kindOf(list, 'take'), end),
         requests: kindOf(list, 'send').length,
         cookie_writes: callsIn(kindOf(list, 'store')),
       })),
@@ -119,7 +122,7 @@ export const VIEWS = {
       requests: 'requests begun',
     },
     page: ['function', 'url'],
-    rows: ({ items }) =>
+    rows: ({ items, end }) =>
       group(items.filter(isStep), (i) => functionKey(i.who)).map(([, list]) => ({
         script: list[0].who.script ?? null,
         function: fnOf(list[0].who),
@@ -127,7 +130,7 @@ export const VIEWS = {
         url: list[0].who.url ?? '',
         events: list.length,
         apis: sorted(kindOf(list, 'take').map(reading)),
-        calls_with_caller: callsIn(kindOf(list, 'take')),
+        calls_with_caller: allCallsIn(kindOf(list, 'take'), end),
         requests: kindOf(list, 'send').length,
       })),
   },
@@ -195,16 +198,24 @@ export const COMPARED = Object.keys(VIEWS).filter((v) => VIEWS[v].key);
 const keyOf = (view, row) => JSON.stringify(VIEWS[view].key.map((k) => row[k]));
 const drop = (row) => Object.fromEntries(Object.entries(row).filter(([, v]) => v !== undefined));
 
-// source: { items, totals, site, uploads: event -> digest, zero: the date of 0 ms }. `from` is inside the stretch and
-// `to` is not.
+// source: { items, totals, least: pid -> why, site, uploads: event -> digest, zero: the date of 0 ms }. `from` is
+// inside the
+// stretch and `to` is not.
 export function slice(source, view, { from = 0, to = Infinity } = {}) {
   if (!Object.hasOwn(VIEWS, view))
     throw new Error(`There is no view "${view}". Views: ${Object.keys(VIEWS).join(', ')}`);
   if (!(from < to)) throw new Error('A stretch of time has to end after it begins');
   const { zero } = source;
   const inside = (i) => i.at >= zero + from && i.at < zero + to;
-  const [items, totals] = [source.items.filter(inside), source.totals.filter(inside)];
-  const rows = VIEWS[view].rows({ ...source, items, totals }).map(drop);
+  const items = source.items.filter(inside);
+  // A number of calls belongs to the second before it was written. Where the stretch cuts that second they are left
+  // out.
+  const begins = (t) => t.since === undefined || !from || t.since >= zero + from;
+  const totals = source.totals.filter((t) => inside(t) && begins(t));
+  const open = source.totals.filter(
+    (t) => t.since !== undefined && t.since < zero + to && t.at >= zero + from && !totals.includes(t),
+  );
+  const rows = VIEWS[view].rows({ ...source, items, totals, open, end: zero + to }).map(drop);
   if (VIEWS[view].key) rows.sort((a, b) => byText(keyOf(view, a), keyOf(view, b)));
   return { view, window: [from, Number.isFinite(to) ? to : null], zero: new Date(zero).toISOString(), rows };
 }

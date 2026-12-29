@@ -39,6 +39,48 @@ and picks out level A itself, which gives the result without a second hook.
 - **The stub is written in assembly,** outside V8, so the hook needs no change to V8's own files and no rebuild of V8. macOS on ARM
   needs its own version.
 
+**In the browser.** `engine/v8/` is compiled into V8 through Brave's override of `interpreter.cc`, so no file of V8 has to change for it.
+`c1/trace.cc` in Blink starts it. Only the browser process can ask for a trace, with `--c1-trace`, and it passes the switch on only in a
+replay. The table is replaced when the first chosen script arrives in a page or worker. Without the switch nothing is replaced and no
+flag of V8 changes, so an ordinary replay costs nothing more. In a traced replay the browser process also turns off the compilers, the
+flushing of bytecode and lazy source positions. That makes the page slower and changes how deep it can recurse. The clock is the recorded
+one, so the slowness cannot be measured; the depth can.
+
+    --c1-trace=level=calls;max=64;fetch=120.34;script=5120.2166136261.300.900
+
+| Rule | Meaning |
+|---|---|
+| level | `calls`, `calls+natives`, `accesses` (level A), `steps` (level B), `program` or `wasm` |
+| script | Length and FNV-1a of the script's text or the module's bytes, then optionally the range in which functions begin. May come more than once; none means everything |
+| fetch | Start of a function and offset of a bytecode in it: this is where the VM reads its program. Your tag, it overrides the finder |
+| max | Megabytes for each thread. A trace that reaches it ends early and says so (`Flags` 1 on its last block) |
+
+`src/trace-run.js` writes the switch and runs the replay; `c1 trace` and the verb `trace` give the numbers.
+
+**Records of a trace**
+
+| Kind | Holds |
+|---|---|
+| Traced | A chosen script arrived: its number, the range, the level, and `Result` 0 if V8 would not start |
+| Calls | Every call and return of chosen functions with their values, packed as `engine/v8/calls.h` says; `src/call-trace.js` reads it |
+| FunctionCode, Steps | Level B, see below |
+| Program | A copy of the VM's program: when the fetch reads it first, and each time it reads an element that is not what the last copy said, which is fresh code. `Count` numbers the copies, `Offset` is the changed element |
+| ContextNames | Names of the variables that closures share, by slot, for one context |
+| WasmSteps | Calls, returns and memory accesses of chosen functions of a module, packed as `engine/v8/wasm_trace.h` says |
+
+`Before` in a block is the number of the record that came right before it on that thread, so the calls inside a script and the calls of
+browser APIs have one order. Each function also says to which page or worker it belongs, so one trace covers frames and workers.
+
+**Limits of the trace in the browser**
+
+- Windows on x64 only: the stub is assembly.
+- `steps` and `accesses` give objects numbers and keep them alive for that. `WeakRef` and `FinalizationRegistry` then behave differently.
+- What a built-in function does inside, such as `Array.prototype.sort`, is one call. Calls it makes back into chosen functions are there
+  and marked as not direct.
+- A program kept in a typed array whose length can change is not copied. There is no copy at the end of the run, only at the first read and
+  at fresh code, so what was written and never read is missing.
+- WASM: calls and memory accesses, not every instruction, and not the arguments of a call.
+
 **Correctness check:** V8 has its own slow tracer (`V8_TRACE_UNOPTIMIZED`). In a d8 test build both run on the same script, and
 the two traces must agree.
 
@@ -92,6 +134,13 @@ longer the recorded run.
 - Replacements are integers up to 2^30, so behaviour that depends on the top two bits of a word is only seen in recorded steps.
 - Rerunning from the start is fine for a small VM. Large ones need checkpoints.
 
+`src/verdicts.js` tests the exact formulas of level B on other recordings of the same VM, such as one with other input. V8 numbers functions
+and objects anew in every run, so `src/same-code.js` first finds which function is which, and variables get the same names. Then every step
+is predicted. For each opcode it says `passed N cases`, `refuted in N steps`, `untested`, or how many steps went a way nobody saw before.
+A step counts as a case only when what it read was not in the first recording, since the formulas were made from that one: an instruction that
+only depends on the program stays `untested`, however often it held. What is missing is the first kind of experiment for these formulas: the
+hook ignores `--change` while it records every bytecode.
+
 ## Level B: every bytecode, and where each value came from
 
 `engine/v8/steps.h` records each bytecode that runs as its offset, about 3 bytes a step. A value is written only when it cannot be
@@ -109,6 +158,9 @@ This replaces guessing from a fixed list of explanations (section 4) by reading 
 3. **Same opcode, same formula.** Formulas of one opcode are compared over all its steps. Where they differ, for example because two
    operands named the same register, the one that predicts every step is kept. If none does, the opcode is shown as not explained.
 4. **State or scratch.** A variable of the interpreter that no later stretch reads is scratch and disappears.
+5. **Operands that meet.** In a merged opcode such as `r[a] = k; r[c] = r[b] + 1` it matters whether b names a. Where no formula holds for
+   every step, the opcode gets one way for each case. Where only one case was seen, the way keeps it as `assumes`, and the machine
+   stops with that reason when the other one comes up.
 
 The oracle stays for what watching cannot settle: a formula is proven for the paths that ran, not for those that never did.
 
@@ -152,6 +204,8 @@ never change are left out if they never failed; `decompile()` lists them as `ass
 - **Loops and ifs.** `src/structure.js` nests the graph without jumps (N. Ramsey, "Beyond Relooper", 2022). A graph that cannot be nested
   becomes a loop around a switch.
 - **Code that was changed** between two visits of an address counts as two instructions.
+- **Not explained** is said as well: such an instruction stands in the code as `unexplained(opcode, address)`. What it read and changed is not
+  known, so every register is written down before it and read again after it.
 - **Never ran** is said where it is true: a way that no step took ends in `stopped("never went another way at 4")`.
 
 The output is JavaScript. `test/decompile.test.js` runs it and compares with the real V8, for the recorded input and for others. The hash of the
@@ -180,8 +234,70 @@ A program that takes 252 steps of that VM comes out in 29 lines. `test/hard-vm.t
 also on inputs that were not recorded.
 
 Still missing: parameters and results of the VM's functions (they share its registers), code that never
-ran (its bytes are not in the recording), raw opcodes for what is not explained, and names. Names and corrections will be stored by
+ran (its bytes are not in the recording), and names. Names and corrections will be stored by
 behaviour, not by opcode number, so they survive a reshuffle.
+
+### Functions of the program
+
+A program calls its own functions in one of two ways.
+
+- **It jumps and comes back.** An instruction stores the address behind itself and a later one goes there. Calls and returns are matched over
+  the whole run. Such a function shares registers and memory with its caller, so it becomes a function without parameters and a comment says
+  what it takes and gives: `const f9 = () => { // takes mem, r1, r2, r3; gives r0`.
+- **It runs the interpreter again**, from inside a handler. Often the VM makes a function of JavaScript for it. The lifter puts the outer run
+  aside (`pause` in `src/lift.js`), and all runs that began at one address of a program are one function, `f35`. `src/guests.js` reads off
+  the runs where each value it begins with comes from: an argument, a constant, an object of a function around it, or a list that did not
+  exist before the call. A rule has to hold in every run. If none does, the code says `stopped("not known where this comes from: r3")`.
+
+Limits: a number that a function object keeps from where it was made is not found. A list that a function finds empty is taken for a new one if it
+was never seen before the call. A function that never ran is not in the code.
+
+### Handlers made while running
+
+Some interpreters build a handler with `eval` or `new Function` when it is needed first. Putting a function into the list that the dispatcher
+picks from is the interpreter's own work, so it is no effect of the instruction; `lifted.made` keeps when it happened, which code did it,
+during which instruction, and the text of the new function. If the handler of an opcode is replaced by one with other bytecode, it is another
+opcode from then on: `9'1` is opcode 9 after the first change.
+
+### A VM inside a VM
+
+If the program of a VM is an interpreter itself, the decompiled code is that interpreter, and the summary says `is_a_vm_itself`. `src/peel.js`
+writes this code down as a script, with the values that the recording found at its beginning. The V8 test program runs and records it, and
+the lifter takes the next VM out: `c1 vm a.js code --layer 2`. It has no browser, so a value that is an object of the page stops it with the
+name of that value.
+
+### Known algorithms
+
+`src/algorithms.js` names hashes, ciphers and generators by their constants, by what is done with them, and by tables that were read. The
+name stands behind the line where the first constant is used. `strong`: everything is there. `likely`: the constants are, a part of the use
+is not. `possible`: a sign that other code has too. A copy that somebody changed in one more place can still be called strong; only its
+results prove that it is the original.
+
+### What the VM is for
+
+`src/purpose.js` follows the objects of the browser through the steps, so `navigator.languages` is known by its name wherever the program
+keeps it. The summary lists what was read and called, and says what the program looks like: `protection` (many things that differ between
+browsers, and a hash, a cipher or something sent), `readings` (the same, but neither was seen), `game` (it draws and never reads the picture
+back), `calculation` (nothing of the browser), or `unclear`. It is a guess with reasons, no proof. Whether the caller of the VM sends its
+result is not looked at yet; that needs steps in a recording of the browser.
+
+## The `vm` command
+
+`c1 vm <trace> [summary|opcodes|listing|code|tests]`, and the verb `vm` for agents, show all of the above (`src/vm-verbs.js`). A trace is a
+recording with every step of V8. Until the browser writes one, a `.js` file is run in the V8 test program first.
+
+    opcodes   144  33x  passed 10 cases   11x when c === 1: r[a] ^= r[b]; -> pc+4
+                                          11x when c === 2: r[a] = Math.imul(r[a], r[b]); -> pc+4
+    listing    21    110  b=0 c=2 a=3       r3 = r0[r2]; -> 25  1x
+
+- **`opcodes`**: one line for each way through a handler, with how often it ran. `a`, `b`, `c` are operands, `pc+4` the next address, and
+  `when c === 1` a meaning that an operand picks. `(only seen with ...)` is an assumption, see section 5. An opcode without a formula has
+  `seen`: what three of its steps read and wrote.
+- **`listing`**: address, opcode, operands, effect, where it goes, how often. A way that never ran is marked. `88'1` is the second version
+  of address 88, whose code had changed.
+- **`tests`** needs `--against`, a second trace of the same VM with other input.
+- `--dispatcher 2` takes the next place that looks like a dispatcher, `--run 2` the next run of the VM, `--thread 2` the next thread.
+- An agent gets everything that is made of the page's code in marked fields, and nothing from a recording with a hidden site.
 
 ## What works today
 
@@ -198,7 +314,10 @@ behaviour, not by opcode number, so they survive a reshuffle.
 - The clock and `Math.random` replay exactly, traced or not. A replay that asks for more or less than was recorded says so.
 - Cost: about 40 ns for each V8 bytecode in one short loop (2 ms became 48 ms), in a build with V8's debug checks on.
 
-**What this does not show.** It is not in the browser: no page, no worker, no replay. It has not been compared with V8's own tracer.
+In the browser, `test/engine-trace.test.js` records a page with a frame and a worker and runs it again with the hook: exact calls in all three,
+one chosen function, every bytecode, copies of a small VM's program, and the memory accesses of a WASM module.
+
+**What this does not show.** It has not been compared with V8's own tracer.
 The same author wrote the VM and the tool, and the VM is small with clean handlers, so this says nothing yet about BotGuard-class
 VMs. Objects seen while tracing are kept alive, so memory grows and `WeakRef` and `FinalizationRegistry` behave differently.
 
@@ -206,7 +325,7 @@ VMs. Objects seen while tracing are kept alive, so memory grows and `WeakRef` an
 
 ## Build order
 
-1. Start the hook in a renderer, for replay only, and give workers one each.
+1. Done: the hook in a page process, for replay only, with one for each worker.
 2. VMs written by others: public obfuscators, then a recorded protection.
 3. Level B and data-flow expressions.
 4. Oracle on recorded pages, with checkpoints.

@@ -6,6 +6,7 @@ import { live } from './live.js';
 import { channel, readRights } from './channel.js';
 import { controlVerbs } from './control-verbs.js';
 import { noteVerbs } from './note-verbs.js';
+import { traceVerbs } from './trace-verbs.js';
 import { workVerbs } from './work-verbs.js';
 import { toolVerbs } from './tool-verbs.js';
 import { opener } from './opened.js';
@@ -16,6 +17,7 @@ import { profileOf } from './running.js';
 import { Secrets } from './secrets.js';
 import { stepVerbs } from './step-verbs.js';
 import { startVerbs } from './start-verbs.js';
+import { vmVerbs } from './vm-verbs.js';
 import { fromPage, render } from './untrusted.js';
 
 const J = JSON.stringify;
@@ -28,7 +30,7 @@ const flag = description => ({ type: 'boolean', description });
 // `args` lists the positional order used by the REPL; `props` is a JSON Schema checked on every call.
 // `typed` is for models: everything a page wrote comes in marked objects, apart from our own words (untrusted.js).
 const KNOWN = new Set(['overview', 'events', 'why', 'value', 'show', 'request', 'follow', 'find', 'ask', 'code']); // Answers about one session say how they are known
-const CODE = new Set(['source', 'scripts', 'picture', 'code', 'listing', 'variants']); // Code is full of words such as "password" that hold no secret.
+const CODE = new Set(['source', 'scripts', 'picture', 'code', 'vm', 'listing', 'variants']); // Code is full of words such as "password" that hold no secret.
 export function harness(store, { mask = false, typed = false } = {}) {
   const secret = v => mask ? `<masked: ${String(v).length} chars; set C1_SECRETS=1 to show>` : v;
   const headers = json => fromPage('header', { ...Object.fromEntries(Object.entries(JSON.parse(json ?? '{}')).map(([k, v]) => [k, SECRET.test(k) ? secret(v) : v])) });
@@ -74,7 +76,8 @@ export function harness(store, { mask = false, typed = false } = {}) {
 
   const browser = channel({ rights: () => readRights(profileOf(store)) });
   // Commands for a person leave nothing out.
-  const open = opener(store, () => (typed ? readRights(profileOf(store)).hidden : []));
+  const hidden = () => (typed ? readRights(profileOf(store)).hidden : []);
+  const open = opener(store, hidden);
   // These answer from a saved session by its number, or from any recording, also the one that is being written now.
   const RECORDING = str('Instead of a saved session: live for the C1 browser that is open now, or any other recording');
   const either = (name, fromStore, fromRecording) => ({ recording, ...o }) => {
@@ -218,7 +221,9 @@ export function harness(store, { mask = false, typed = false } = {}) {
     },
     ...noteVerbs(store, { str, int, flag, open, byModel: typed, alone, row, sessionOf: id => store.instance(id) }),
     ...workVerbs({ str, int, flag, open, store, typed, sessionOf: id => store.instance(id) }),
+    ...traceVerbs(store, { str, int, alone, sessionOf: id => store.instance(id) }),
     ...steps.verbs,
+    ...vmVerbs(store, { str, int, hidden }),
   };
   const secrets = new Secrets();
   // `step(done, total, words)` is told how far a long task is.

@@ -104,7 +104,7 @@ async function sliceSource(o) {
     if (sent) uploads.set(id, sent.sha256);
   }
   const totals = o.query ? [] : session.totals.filter(t => !t.world && (o.page === undefined || t.page === o.page));
-  return { items, totals, uploads, site: session.pages.get(o.page)?.url, zero: items.reduce((n, i) => Math.min(n, i.at), Infinity) };
+  return { items, totals, least: session.least, uploads, site: session.pages.get(o.page)?.url, zero: items.reduce((n, i) => Math.min(n, i.at), Infinity) };
 }
 
 const answers = {

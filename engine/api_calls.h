@@ -2,7 +2,7 @@
 //
 // Some APIs tell a page about its visitor. For those, each calling line and each different result is recorded. All other calls,
 // such as building the page, are counted. Both are written the 1st, 2nd, 4th, 8th... time, so a loop of a million calls leaves
-// twenty records, and the last one says at least how often it ran. Nothing a page calls goes unmentioned.
+// twenty records. What was counted since then follows from time to time, so that the numbers are exact in the end.
 #ifndef C1_ENGINE_API_CALLS_H_
 #define C1_ENGINE_API_CALLS_H_
 
@@ -11,6 +11,10 @@
 #include <span>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
+#include <vector>
+
+#include "telemetry_ring.h"
 
 namespace c1 {
 
@@ -72,9 +76,12 @@ class ApiCalls {
   // Different callers and results kept apart. Past this, calls are still counted per API.
   static constexpr size_t kMaxPlaces = 100000;
 
+  struct Calls;
   struct Api {
     bool watched = false;
     uint64_t calls = 0, long_bytes = 0;
+    uint64_t record = 0;  // Number of a record that names it, 0 for none.
+    C1_RAW Calls* here = nullptr;  // In the realm that called it last.
     bool answered = false;  // Every answer is kept for a replay, see answers.h.
     bool at_source = false;  // The same, but where Blink works it out.
     bool promised = false;  // So is what its promise becomes.
@@ -98,14 +105,69 @@ class ApiCalls {
   static bool LookClosely(Api& api) { return ++api.calls <= kLookClosely && api.watched; }
   static bool Write(uint64_t count) { return (count & (count - 1)) == 0; }
 
-  // How often this API was called from this place with this result.
-  uint64_t Count(uint64_t key, uint64_t place, uint64_t result) {
-    const uint64_t k = Mix(Mix(Mix(0, key), place), result);
-    if (auto it = places_.find(k); it != places_.end()) return ++it->second;
-    if (places_.size() >= kMaxPlaces) return 0;
-    places_.emplace(k, 1);
-    return 1;
+  // The calls of one API in one realm.
+  struct Calls {
+    C1_RAW const Api* api;
+    uint32_t realm;
+    uint64_t count = 0, told = 0;
+    bool waiting = false;
+  };
+  void CountIn(uint32_t realm, uint64_t key, Api& api) {
+    if (!api.here || api.here->realm != realm) api.here = &calls_.try_emplace(Mix(key, realm), Calls{&api, realm}).first->second;
+    api.here->count++;
+    if (!std::exchange(api.here->waiting, true)) waiting_calls_.push_back(api.here);
   }
+
+  // One line that got one result of one API. `told` is the count that was written last, in `record` or after it.
+  struct Place {
+    uint32_t realm = 0;
+    uint64_t count = 0, told = 0, record = 0;
+    bool waiting = false;
+  };
+  // How often this API was called from this place with this result. Null when there are too many places.
+  Place* Count(uint64_t key, uint64_t place, uint64_t result, uint32_t realm = 0) {
+    const uint64_t k = Mix(Mix(Mix(Mix(0, key), place), result), realm);
+    auto it = places_.find(k);
+    if (it == places_.end()) {
+      if (places_.size() >= kMaxPlaces) return nullptr;
+      it = places_.emplace(k, Place{realm}).first;
+    }
+    it->second.count++;
+    return &it->second;
+  }
+  // The count of this place was not written.
+  void TellLater(Place& place) {
+    if (!std::exchange(place.waiting, true)) waiting_places_.push_back(&place);
+  }
+  // It was, in the record with this number. Returns how many of these calls had been told before.
+  static uint64_t Told(Place& place, uint64_t record) {
+    place.record = record;
+    return std::exchange(place.told, place.count);
+  }
+
+  // The last call was none of the page's.
+  static void Uncount(Api& api, Place* place) {
+    api.calls--;
+    api.here->count--;
+    if (place) place->count--;
+  }
+
+  // Gives `calls(realm, record, count)` and `places(realm, record, count)` every number that changed since it was told last. What no
+  // record has named yet cannot be told: its record was lost.
+  template <typename TellCalls, typename TellPlaces>
+  void Changed(TellCalls calls, TellPlaces places) {
+    for (Calls* c : waiting_calls_) {
+      c->waiting = false;
+      if (c->count != c->told && c->api->record) calls(c->realm, c->api->record, c->told = c->count);
+    }
+    waiting_calls_.clear();
+    for (Place* p : waiting_places_) {
+      p->waiting = false;
+      if (p->count != p->told && p->record) places(p->realm, p->record, p->told = p->count);
+    }
+    waiting_places_.clear();
+  }
+
   static uint64_t Mix(uint64_t h, uint64_t v) {
     h = (h ^ v) * 0x9E3779B97F4A7C15ull;
     return h ^ (h >> 32);
@@ -113,7 +175,10 @@ class ApiCalls {
 
  private:
   std::unordered_map<uint64_t, Api> apis_;
-  std::unordered_map<uint64_t, uint64_t> places_;
+  std::unordered_map<uint64_t, Calls> calls_;
+  std::unordered_map<uint64_t, Place> places_;
+  std::vector<Calls*> waiting_calls_;
+  std::vector<Place*> waiting_places_;
 };
 inline ApiCalls::ApiCalls() = default;
 inline ApiCalls::~ApiCalls() = default;

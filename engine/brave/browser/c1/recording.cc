@@ -215,7 +215,7 @@ class Recording::Files {
     Read(source);
     if (source.reader) {
       const uint64_t now = (base::TimeTicks::Now() - base::TimeTicks()).InNanoseconds();
-      AppendToFile(out_, process, static_cast<uint32_t>(Kind::kRingEnd), RingEndRecord(now, source.reader->dropped(), !source.corrupt));
+      AppendToFile(out_, process, static_cast<uint32_t>(Kind::kRingEnd), RingEndRecord(now, source.reader->dropped(), !source.corrupt, source.reader->counting()));
     }
     sources_.erase(it);
     Flush();

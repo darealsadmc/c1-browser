@@ -2,6 +2,8 @@
 //   --record=FILE   save the time and random seeds the run used    --replay=FILE   use the saved ones instead
 //   --trace=FILE    record every step, with the hook               --change=N=V,.. change property loads; see Tracer::Override
 //   --steps[=all]   with --trace: every bytecode, see steps.h; `all`: also the values that can be worked out
+//   --calls[=all]   with --trace: every call and return, see calls.h; `all`: also those of built-in functions
+//   --fetch=S.O     with --trace: copies of the program read by the bytecode at offset O of the function that begins at S
 //   --setup=FILE    a script to run first, in the same page, without tracing it
 #include <cstdio>
 #include <fstream>
@@ -44,7 +46,7 @@ int main(int argc, char** argv) {
     inputs.mode = c1::HostInputs::kReplay;
     if (!inputs.Load(ReadFile(options["--replay"]))) { std::puts("cannot replay: damaged recording"); return 3; }
   }
-  v8::V8::SetFlagsFromString("--no-sparkplug --no-maglev --no-turbofan --no-flush-bytecode --single-threaded");
+  v8::V8::SetFlagsFromString("--no-sparkplug --no-maglev --no-turbofan --no-flush-bytecode --single-threaded --no-enable-lazy-source-positions");
   v8::V8::SetEntropySource([](unsigned char* out, size_t size) { return inputs.Entropy(out, size); });
   v8::V8::InitializeICUDefaultLocation(argv[0]);
   v8::V8::InitializeExternalStartupDataFromFile(argv[1]);
@@ -67,8 +69,12 @@ int main(int argc, char** argv) {
     std::unique_ptr<c1::Tracer> tracer;
     if (options.contains("--trace")) {
       traced = std::make_unique<Output>();
-      tracer = std::make_unique<c1::Tracer>(isolate, traced->writer);
-      if (options.contains("--steps")) tracer->RecordSteps(100 << 20, options["--steps"] == "all");
+      c1::Tracer::Options hook;
+      hook.limit = options.contains("--max") ? std::strtoull(options["--max"].c_str(), nullptr, 10) : 100 << 20;
+      if (options.contains("--calls")) hook.level = options["--calls"] == "all" ? c1::Tracer::Level::kCallsAndNatives : c1::Tracer::Level::kCalls;
+      if (options.contains("--fetch")) std::sscanf(options["--fetch"].c_str(), "%d.%d", &hook.fetch.start, &hook.fetch.offset);
+      tracer = std::make_unique<c1::Tracer>(isolate, traced->writer, hook);
+      if (options.contains("--steps")) tracer->RecordSteps(hook.limit, options["--steps"] == "all");
       if (options.contains("--change")) {
         std::map<uint64_t, int> loads;
         for (const char* p = options["--change"].c_str(); *p;) { char* end; const uint64_t n = std::strtoull(p, &end, 10); loads[n] = std::atoi(end + 1); p = std::strchr(end, ','); if (!p) break; p++; }
@@ -86,6 +92,7 @@ int main(int argc, char** argv) {
       std::printf("result %s\n", *v8::String::Utf8Value(isolate, result));
     }
     if (tracer) {
+      tracer->Flush();
       tracer->WriteCoverage();
       std::printf("steps %llu lost %llu\n", static_cast<unsigned long long>(tracer->steps()), static_cast<unsigned long long>(tracer->lost()));
       tracer.reset();

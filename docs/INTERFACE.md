@@ -40,7 +40,8 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   units and the window in the first line. The command `slice` gives the same.
 - Drag a stretch of time and press `Set A`, drag another one, and `Diff A → selection` lists what came, went and changed.
 - `src/parties.js` says whose host it is: first party, challenge, ads, analytics, delivery, or only third party. `party:ads` filters.
-- Numbers of calls are least numbers and carry `≥`: the engine writes its counter at the 1st, 2nd, 4th, 8th call.
+- Numbers of calls are least numbers and carry `≥`: the engine writes its counter at the 1st, 2nd, 4th, 8th call. The last
+  number follows a second later, and `calls_are` of the API rows says `exact` where it arrived; the sign does not follow that yet.
 - The tree holds functions that led to a recorded event. A function that asks the browser for nothing leaves no trace in a recording.
 - `interface/filter.js` is the filter field: `canvas`, `host:cloudflare`, `status:4xx`, `down:>10k`, `api:getParameter`, `script:54`,
   `-type:font`, `/regular expression/`. All terms must fit.

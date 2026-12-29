@@ -400,7 +400,7 @@ index 2769d862..20f415ab 100644
    Node* control = NodeProperties::GetControlInput(node);
    Node* value = effect =
 diff --git a/src/debug/debug-stack-trace-iterator.cc b/src/debug/debug-stack-trace-iterator.cc
-index dc3ddac1..28e2c667 100644
+index dc3ddac1..f3d3cecd 100644
 --- a/src/debug/debug-stack-trace-iterator.cc
 +++ b/src/debug/debug-stack-trace-iterator.cc
 @@ -4,6 +4,8 @@
@@ -412,7 +412,7 @@ index dc3ddac1..28e2c667 100644
  #include "include/v8-function.h"
  #include "src/api/api-inl.h"
  #include "src/debug/debug-evaluate.h"
-@@ -284,4 +286,74 @@ void DebugStackTraceIterator::PrepareRestart() {
+@@ -284,4 +286,79 @@ void DebugStackTraceIterator::PrepareRestart() {
  }
  
  }  // namespace internal
@@ -485,6 +485,11 @@ index dc3ddac1..28e2c667 100644
 +  }
 +}
 +
++// Set on the way from C++ into the outermost function.
++bool MayBeRunning(Isolate* isolate) {
++  return reinterpret_cast<i::Isolate*>(isolate)->js_entry_sp() != 0;
++}
++
 +}  // namespace c1
  }  // namespace v8
 diff --git a/src/debug/debug.cc b/src/debug/debug.cc
@@ -508,18 +513,21 @@ index a9ae6985..4d7923bf 100644
  }
  
 diff --git a/src/execution/isolate.cc b/src/execution/isolate.cc
-index 7067971e..d92a7ba8 100644
+index 7067971e..eaaa4517 100644
 --- a/src/execution/isolate.cc
 +++ b/src/execution/isolate.cc
-@@ -26,6 +26,7 @@
+@@ -24,8 +24,10 @@
+ #include "include/v8-callbacks.h"
+ #include "include/v8-function.h"
  #include "include/v8-template.h"
++#include "brave/v8/include/v8-c1-trace.h"
  #include "src/api/api-arguments-inl.h"
  #include "src/api/api-inl.h"
 +#include "src/api/c1-wasm-hook.h"
  #include "src/ast/ast-value-factory.h"
  #include "src/ast/scopes.h"
  #include "src/base/iterator.h"
-@@ -3042,6 +3043,9 @@ Tagged<Object> Isolate::UnwindAndFindHandler() {
+@@ -3042,6 +3044,9 @@ Tagged<Object> Isolate::UnwindAndFindHandler() {
      DCHECK(!iter.done());
  
      StackFrame* frame = iter.frame();
@@ -529,6 +537,16 @@ index 7067971e..d92a7ba8 100644
  
      // The debugger implements the "restart frame" feature by throwing a
      // terminate exception. Check and if we need to restart `frame`,
+@@ -5120,6 +5125,9 @@ void Isolate::RegisterMicrotaskQueue(MicrotaskQueue* queue) {
+ 
+ void Isolate::Deinit() {
+   TRACE_ISOLATE(deinit);
++#if V8_HOST_ARCH_X64 && V8_OS_WIN
++  v8::c1::EndTrace(reinterpret_cast<v8::Isolate*>(this));
++#endif
+ 
+ #ifdef V8_ENABLE_REGEXP_DIAGNOSTICS
+   PrintAndClearRegExpSubjectStrings();
 diff --git a/src/heap/factory.cc b/src/heap/factory.cc
 index 4c8f1e52..5c67a56a 100644
 --- a/src/heap/factory.cc
@@ -642,6 +660,42 @@ index 5a4277e3..5e851f12 100644
    DCHECK_EQ(0, args.length());
    return *isolate->factory()->NewNumberFromInt64(
        JSDate::CurrentTimeValue(isolate));
+diff --git a/src/runtime/runtime-test-wasm.cc b/src/runtime/runtime-test-wasm.cc
+index 802b3f92..9e926003 100644
+--- a/src/runtime/runtime-test-wasm.cc
++++ b/src/runtime/runtime-test-wasm.cc
+@@ -6,6 +6,7 @@
+ #include <cstring>
+ 
+ #include "include/v8-wasm.h"
++#include "src/api/c1-wasm-trace.h"
+ #include "src/api/api.h"
+ #include "src/base/memory.h"
+ #include "src/base/platform/mutex.h"
+@@ -221,6 +222,7 @@ RUNTIME_FUNCTION(Runtime_WasmTraceEnter) {
+   DisallowGarbageCollection no_gc;
+   // This isn't exposed to fuzzers so doesn't need to handle invalid arguments.
+   DCHECK_EQ(0, args.length());
++  if (C1TraceWasm(isolate, C1WasmStep::kEnter, 0)) return ReadOnlyRoots(isolate).undefined_value();
+   PrintIndentation(WasmStackSize(isolate));
+ 
+   // Find the caller wasm frame.
+@@ -261,6 +263,7 @@ RUNTIME_FUNCTION(Runtime_WasmTraceExit) {
+   // This isn't exposed to fuzzers so doesn't need to handle invalid arguments.
+   DCHECK_EQ(1, args.length());
+   Tagged<Smi> return_addr_smi = Cast<Smi>(args[0]);
++  if (C1TraceWasm(isolate, C1WasmStep::kExit, return_addr_smi.ptr())) return ReadOnlyRoots(isolate).undefined_value();
+ 
+   PrintIndentation(WasmStackSize(isolate));
+   PrintF("}");
+@@ -659,6 +662,7 @@ RUNTIME_FUNCTION(Runtime_WasmTraceMemory) {
+     return CrashUnlessFuzzing(isolate);
+   }
+   auto info_addr = Cast<Smi>(args[0]);
++  if (C1TraceWasm(isolate, C1WasmStep::kMemory, info_addr.ptr())) return ReadOnlyRoots(isolate).undefined_value();
+ 
+   wasm::MemoryTracingInfo* info =
+       reinterpret_cast<wasm::MemoryTracingInfo*>(info_addr.ptr());
 diff --git a/src/runtime/runtime-wasm.cc b/src/runtime/runtime-wasm.cc
 index 867fe75f..64f8bc56 100644
 --- a/src/runtime/runtime-wasm.cc

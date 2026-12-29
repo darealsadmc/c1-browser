@@ -119,19 +119,22 @@ of which only the seed is kept.
 
 `Turns` say in which order the browser started code: timers, events, messages, answers. `c1 replay` names the first turn that came in another
 order. Most of it follows by itself, because network answers come from the same machine at once and timers see the recorded clock. Two things
-would still move, and a replay holds them until it is their turn: **timers** that are due at nearly the same time, and **messages between a page
-and its dedicated workers**. `core/c1/turn_order.cc` does it, and only in a replay.
+would still move, and a replay holds them until it is their turn: **timers** that are due at nearly the same time, and **messages** of
+dedicated workers, of windows and over ports. `core/c1/turn_order.cc` does it, and only in a replay.
 
 - The tape of the first page of a thread carries the turns of the thread, with reasons as text, because their numbers differ between runs.
   `OrderBook` in `src/order.js` and `Describe()` in `recorder.cc` must make the same text. The event that hands over a message goes by the
   text of the message.
-- `DOMTimer::Fired`, `PostMessageToWorkerObject` and `WorkerGlobalScope::ReceiveMessage` ask whether they are next. If not, they are put on a
+- A message names its sender: the path of a frame or worker, or the number of the port in its page. A turn in an inner frame also names that
+  frame (`in 0/1`), because frames can run the same script.
+- `DOMTimer::Fired`, `PostMessageToWorkerObject`, `WorkerGlobalScope::ReceiveMessage`, `LocalDOMWindow::DispatchPostMessage`,
+  `LocalFrame::PostMessageEvent` and `MessagePort::DispatchMessageEvent` ask whether they are next. If not, they are put on a
   list and leave. The list is looked at after every turn. No thread is blocked, so nothing can lock up.
 - What the recording does not have among the next 256 entries is not held. Two that read the same keep their own order.
 - When nothing moves for a second, what waits longest goes first. After five of those in a row this is another run, and nothing is held any more.
 - Between threads nothing else is needed: a message cannot come before it was sent.
 
-Not held: redraws, events, promises, messages between windows and over ports, and network answers.
+Not held: redraws, events, promises, network answers and the first run of a script.
 
 **No waiting.** With `--c1-replay-fast`, which `src/replay.js` gives, a timer that is next in the order and already set goes off at once. The
 clocks say what they said in the recording, so the page cannot tell.

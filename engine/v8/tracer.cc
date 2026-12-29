@@ -1,10 +1,17 @@
+#ifdef UNSAFE_BUFFERS_BUILD
+#pragma allow_unsafe_buffers  // Reads bytecode where V8 keeps it.
+#endif
+
 #include "tracer.h"
 
 #include <map>
 #include <set>
 #include <unordered_map>
+#include <utility>
 
 #include "../access_trace.h"
+#include "calls.h"
+#include "program_copies.h"
 #include "steps.h"
 #include "src/execution/frame-constants.h"
 #include "src/execution/isolate-inl.h"
@@ -38,8 +45,17 @@ using i::interpreter::OperandScale;
   "lea rcx, [rbx + 16]\nmov [rsp + 40], rcx\n"                                                                      \
   "mov rcx, rax\nmov rdx, r9\nmov r8, r12\nmov r9, rbp\ncall C1OnDispatch\n"                                     \
   "mov rcx, rax\nmov rsp, rbx\npop rbx\npop r9\npop rax\njmp rcx\n"
-__asm__(".intel_syntax noprefix\n.text\n.p2align 4\n" C1_STUB("C1DispatchStub1", "1") C1_STUB("C1DispatchStub2", "2") C1_STUB("C1DispatchStub4", "4"));
+// C1EntryStub looks only at the first bytecode of a function and leaves all others alone, so tracing calls stays quick. The registers it
+// uses belong to no handler at that moment, and a handler wants its own address in rcx.
+__asm__(".intel_syntax noprefix\n.text\n.p2align 4\n" C1_STUB("C1DispatchStub1", "1") C1_STUB("C1DispatchStub2", "2") C1_STUB("C1DispatchStub4", "4")
+        ".globl C1EntryStub\nC1EntryStub:\ncmp r9, qword ptr [rip + C1FirstOffset]\nje C1DispatchStub1\n"
+        "movzx ecx, byte ptr [r12 + r9]\nlea r11, [rip + C1Handlers]\nmov rcx, qword ptr [r11 + rcx*8]\njmp rcx\n.att_syntax\n");
 extern "C" {
+void C1EntryStub();
+// The handlers of V8's own table for the narrow operands. They are the same for the whole process.
+Address C1Handlers[256];
+extern const int64_t C1FirstOffset;
+const int64_t C1FirstOffset = i::BytecodeArray::kHeaderSize - i::kHeapObjectTag;
 void C1DispatchStub1();
 void C1DispatchStub2();
 void C1DispatchStub4();
@@ -53,7 +69,8 @@ thread_local Tracer::Impl* current = nullptr;
 }  // namespace
 
 struct Tracer::Impl {
-  Impl(i::Isolate* isolate, StreamWriter& writer) : isolate(isolate), writer(writer), trace(writer), ids(isolate->heap()) {}
+  Impl(i::Isolate* isolate, StreamWriter& writer, const Options& options)
+      : isolate(isolate), writer(writer), trace(writer), ids(isolate->heap()), options(options), copies(writer, options.host) {}
 
   // Nothing here may allocate on V8's heap: the hook runs between two bytecodes, where no garbage collection is expected.
   uint32_t IdOf(Tagged<i::Object> o) {
@@ -94,6 +111,11 @@ struct Tracer::Impl {
   }
   void OnDispatch(Tagged<i::Object> accumulator, int offset, Tagged<i::BytecodeArray> array, Address frame, int scale, Address* saved_accumulator);
 
+  bool Chosen(int script, int start) const {
+    return options.everything || std::ranges::any_of(parts, [&](const Part& p) { return p.script == script && p.start <= start && start < p.end; });
+  }
+  void OnCall(Tagged<i::Object> accumulator, int offset, Tagged<i::BytecodeArray> array, Tagged<i::JSFunction> function, Address frame, int scale);
+  void MaybeCopy(Tagged<i::Object> accumulator, int offset, Tagged<i::BytecodeArray> array, const Site& site, Address frame, int scale);
   struct Seen { std::vector<uint32_t> hits; };
   i::Isolate* const isolate;
   StreamWriter& writer;
@@ -103,6 +125,11 @@ struct Tracer::Impl {
   uint64_t steps = 0, loads = 0, steps_after = 0, stop_at = 0;
   std::map<uint64_t, int> overrides;
   std::unique_ptr<StepRecorder> every_step;
+  std::unique_ptr<CallRecorder> calls;
+  Address looped = 0;  // The frame whose last bytecode went back to its first
+  const Options options;
+  std::vector<Part> parts;
+  ProgramCopies copies;
   Address saved[kTableSize];
   std::unordered_map<uint64_t, Seen> seen;            // Script and function start -> how often each bytecode ran.
   std::map<int, i::IndirectHandle<i::Script>> scripts;  // Global handles, so WriteCoverage() can list every function.
@@ -114,8 +141,13 @@ void Tracer::Impl::OnDispatch(Tagged<i::Object> accumulator, int offset, Tagged<
   auto slot = [&](int from_frame) { return Tagged<i::Object>(*reinterpret_cast<Address*>(frame + from_frame)); };
   Tagged<i::JSFunction> function = i::Cast<i::JSFunction>(slot(i::StandardFrameConstants::kFunctionOffset));
   Tagged<i::SharedFunctionInfo> shared = function->shared();
+  if (calls) {
+    OnCall(accumulator, offset, array, function, frame, scale);
+    return;
+  }
   if (!i::IsScript(shared->script())) return;
   Tagged<i::Script> script = i::Cast<i::Script>(shared->script());
+  if (!Chosen(script->id(), shared->StartPosition())) return;
   const Site site{static_cast<uint32_t>(script->id()), static_cast<uint32_t>(shared->StartPosition()), static_cast<uint32_t>(offset)};
   const uint64_t code = uint64_t{site.script} << 32 | site.function;
   if (trace.Arrive(frame, code, site.offset)) {
@@ -132,7 +164,10 @@ void Tracer::Impl::OnDispatch(Tagged<i::Object> accumulator, int offset, Tagged<
     trace.Complete(Read(accumulator));
   }
 
-  if (scale == 1) {
+  if (options.fetch.offset >= 0) MaybeCopy(accumulator, offset, array, site, frame, scale);
+  if (options.level == Level::kNothing) return;
+
+  if (scale == 1 && !options.host.now) {  // Coverage is only for the test program: it keeps every script alive.
     auto& hits = seen[code].hits;
     if (hits.empty()) {
       hits.resize(array->length());
@@ -146,6 +181,7 @@ void Tracer::Impl::OnDispatch(Tagged<i::Object> accumulator, int offset, Tagged<
     return;
   }
 
+  if (options.host.wait) options.host.wait();
   const uint8_t* at = reinterpret_cast<const uint8_t*>(array->GetFirstBytecodeAddress()) + offset;
   const Bytecode bytecode = Bytecodes::FromByte(*at);
   if (Bytecodes::IsPrefixScalingBytecode(bytecode)) return;  // Its operands come with the next dispatch.
@@ -202,13 +238,128 @@ void Tracer::Impl::OnDispatch(Tagged<i::Object> accumulator, int offset, Tagged<
   }
 }
 
-Tracer::Tracer(v8::Isolate* isolate, StreamWriter& writer) : impl_(std::make_unique<Impl>(reinterpret_cast<i::Isolate*>(isolate), writer)) {
+namespace {
+// Reads the operands of one bytecode.
+struct Operands {
+  Operands(Tagged<i::BytecodeArray> array, int offset, Address frame, int scale)
+      : at(reinterpret_cast<const uint8_t*>(array->GetFirstBytecodeAddress()) + offset),
+        bytecode(Bytecodes::FromByte(*at)), frame(frame), width(static_cast<OperandScale>(scale)) {}
+  Address operand(int n) const { return reinterpret_cast<Address>(at) + Bytecodes::GetOperandOffset(bytecode, n, width); }
+  // The slot of a register, and of the one `further` places after it in a row.
+  Address slot(int n, int further = 0) const {
+    const int first = BytecodeDecoder::DecodeRegisterOperand(operand(n), Bytecodes::GetOperandType(bytecode, n), width).index();
+    return *reinterpret_cast<Address*>(frame + i::interpreter::Register(first + further).ToOperand() * i::kSystemPointerSize);
+  }
+  uint32_t number(int n) const { return BytecodeDecoder::DecodeUnsignedOperand(operand(n), Bytecodes::GetOperandType(bytecode, n), width); }
+  int size() const { return Bytecodes::Size(bytecode, width); }
+
+  const uint8_t* const at;
+  const Bytecode bytecode;
+  const Address frame;
+  const OperandScale width;
+};
+}  // namespace
+
+void Tracer::Impl::MaybeCopy(Tagged<i::Object> accumulator, int offset, Tagged<i::BytecodeArray> array, const Site& site, Address frame, int scale) {
+  const Operands o(array, offset, frame, scale);
+  Tagged<i::Object> object, index;
+  if (o.bytecode == Bytecode::kGetKeyedProperty) {
+    object = Tagged<i::Object>(o.slot(0));
+    index = accumulator;
+  } else if (o.bytecode == Bytecode::kCallProperty1) {  // text.charCodeAt(n)
+    object = Tagged<i::Object>(o.slot(1));
+    index = Tagged<i::Object>(o.slot(2));
+  } else {
+    return;
+  }
+  // A prefix belongs to the bytecode, and lists of bytecodes name the place of the prefix.
+  const int start = scale == 1 ? offset : offset - 1;
+  const bool fetch = options.fetch.offset == start && options.fetch.start == static_cast<int>(site.function);
+  const uint32_t* known = i::IsHeapObject(object) ? ids.Find(object) : nullptr;
+  if (!fetch && !known) return;
+  copies.Read(IdOf(object), object, index, fetch, site.script, site.function, static_cast<uint32_t>(start));
+}
+
+void Tracer::Impl::OnCall(Tagged<i::Object> accumulator, int offset, Tagged<i::BytecodeArray> array, Tagged<i::JSFunction> function, Address frame, int scale) {
+  if (calls->full()) return;
+  Tagged<i::SharedFunctionInfo> shared = function->shared();
+  const bool chosen = i::IsScript(shared->script()) && Chosen(i::Cast<i::Script>(shared->script())->id(), shared->StartPosition());
+  const Operands o(array, offset, frame, scale);
+  const bool leaves = o.bytecode == Bytecode::kReturn || o.bytecode == Bytecode::kSuspendGenerator;
+  // Generators come by their first bytecode again each time they go on. So does a loop that a function begins with, but that is no call.
+  if (offset == 0 && scale == 1 && std::exchange(looped, 0) != frame) calls->Enter(isolate, function, array, frame, chosen);
+  if (o.bytecode == Bytecode::kJumpLoop && static_cast<int>(o.number(0)) == offset) looped = frame;
+  if (!chosen) return;
+  if (options.level == Level::kCallsAndNatives) calls->Next(frame, scale == 1 ? offset : offset - 1, accumulator);
+  if (leaves) { calls->Leave(frame, o.bytecode == Bytecode::kSuspendGenerator, accumulator); return; }
+  if (options.level != Level::kCallsAndNatives) return;
+  const int next = offset + o.size();
+  constexpr uint32_t kMost = 9;  // Receiver and eight arguments
+  Address given[kMost];
+  uint32_t count = 0;
+  uint64_t arguments = 0;
+  const Address undefined = i::ReadOnlyRoots(isolate).undefined_value().ptr();
+  switch (o.bytecode) {
+    case Bytecode::kCallAnyReceiver:
+    case Bytecode::kCallProperty:
+    case Bytecode::kCallWithSpread:
+      arguments = o.number(2) ? o.number(2) - 1 : 0;
+      for (; count < std::min(o.number(2), kMost); count++) given[count] = o.slot(1, static_cast<int>(count));
+      break;
+    case Bytecode::kCallProperty0:
+    case Bytecode::kCallProperty1:
+    case Bytecode::kCallProperty2:
+      arguments = static_cast<uint64_t>(o.bytecode) - static_cast<uint64_t>(Bytecode::kCallProperty0);
+      for (; count <= arguments; count++) given[count] = o.slot(1 + static_cast<int>(count));
+      break;
+    case Bytecode::kCallUndefinedReceiver:
+      arguments = o.number(2);
+      given[count++] = undefined;
+      for (uint32_t n = 0; n < arguments && count < kMost; n++) given[count++] = o.slot(1, static_cast<int>(n));
+      break;
+    case Bytecode::kCallUndefinedReceiver0:
+    case Bytecode::kCallUndefinedReceiver1:
+    case Bytecode::kCallUndefinedReceiver2:
+      arguments = static_cast<uint64_t>(o.bytecode) - static_cast<uint64_t>(Bytecode::kCallUndefinedReceiver0);
+      given[count++] = undefined;
+      for (uint64_t n = 0; n < arguments; n++) given[count++] = o.slot(1 + static_cast<int>(n));
+      break;
+    case Bytecode::kConstruct:
+      arguments = o.number(2);
+      given[count++] = undefined;
+      for (uint32_t n = 0; n < arguments && count < kMost; n++) given[count++] = o.slot(1, static_cast<int>(n));
+      break;
+    default: return;
+  }
+  const Tagged<i::Object> callee(o.slot(0));
+  if (!i::IsJSFunction(callee) || i::IsScript(i::Cast<i::JSFunction>(callee)->shared()->script())) return;
+  calls->Native(frame, scale == 1 ? offset : offset - 1, next, i::Cast<i::JSFunction>(callee), std::span<const Address>(given, count), arguments);
+}
+
+Tracer::Tracer(v8::Isolate* isolate, StreamWriter& writer) : Tracer(isolate, writer, Options()) {}
+Tracer::Tracer(v8::Isolate* isolate, StreamWriter& writer, const Options& options)
+    : impl_(std::make_unique<Impl>(reinterpret_cast<i::Isolate*>(isolate), writer, options)) {
   CHECK(!i::v8_flags.sparkplug && !i::v8_flags.maglev && !i::v8_flags.turbofan);
   CHECK_NULL(current);
   current = impl_.get();
+  if (options.level == Level::kCalls || options.level == Level::kCallsAndNatives) impl_->calls = std::make_unique<CallRecorder>(writer, options.host, options.limit);
+  if (options.level == Level::kSteps) RecordSteps(options.limit);
   Address* table = reinterpret_cast<Address*>(impl_->isolate->interpreter()->dispatch_table_address());
-  void (*const stubs[])() = {C1DispatchStub1, C1DispatchStub2, C1DispatchStub4};
-  for (int n = 0; n < kTableSize; n++) { impl_->saved[n] = table[n]; table[n] = reinterpret_cast<Address>(stubs[n / kPerScale]); }
+  std::copy(table, table + kTableSize, impl_->saved);
+  static const bool kept = [&] { std::copy(table, table + kPerScale, C1Handlers); return true; }();
+  const bool quick = options.level == Level::kCalls && kept && std::equal(table, table + kPerScale, C1Handlers);
+  void (*const stubs[])() = {quick ? C1EntryStub : C1DispatchStub1, C1DispatchStub2, C1DispatchStub4};
+  for (int n = 0; n < kTableSize; n++) {
+    const Bytecode b = n % kPerScale <= static_cast<int>(Bytecode::kLast) ? Bytecodes::FromByte(static_cast<uint8_t>(n % kPerScale)) : Bytecode::kIllegal;
+    const bool matters = b == Bytecode::kReturn || b == Bytecode::kSuspendGenerator || b == Bytecode::kJumpLoop;
+    if (quick && n >= kPerScale && !matters) continue;
+    table[n] = reinterpret_cast<Address>(quick && matters && n < kPerScale ? C1DispatchStub1 : stubs[n / kPerScale]);
+  }
+}
+void Tracer::Add(Part part) { impl_->parts.push_back(part); }
+void Tracer::Flush() {
+  if (impl_->every_step) impl_->every_step->Flush();
+  if (impl_->calls) impl_->calls->Flush();
 }
 Tracer::~Tracer() {
   std::copy(impl_->saved, impl_->saved + kTableSize, reinterpret_cast<Address*>(impl_->isolate->interpreter()->dispatch_table_address()));
@@ -217,7 +368,7 @@ Tracer::~Tracer() {
 }
 void Tracer::Override(std::map<uint64_t, int> loads, uint64_t steps) { impl_->overrides = std::move(loads); impl_->steps_after = steps; }
 void Tracer::RecordSteps(uint64_t limit, bool every_value) {
-  impl_->every_step = std::make_unique<StepRecorder>(impl_->writer, [impl = impl_.get()](Tagged<i::Object> o) { return impl->IdOf(o); }, limit, every_value);
+  impl_->every_step = std::make_unique<StepRecorder>(impl_->writer, [impl = impl_.get()](Tagged<i::Object> o) { return impl->IdOf(o); }, limit, every_value, impl_->options.host);
 }
 bool Tracer::complete() const { return !impl_->every_step || !impl_->every_step->full(); }
 uint64_t Tracer::steps() const { return impl_->steps; }

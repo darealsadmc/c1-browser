@@ -1,0 +1,37 @@
+// Starts V8's interpreter hook in a replay, as soon as a script arrives that somebody chose. docs/TRACER.md says how to choose.
+#ifndef BRAVE_THIRD_PARTY_BLINK_RENDERER_CORE_C1_TRACE_H_
+#define BRAVE_THIRD_PARTY_BLINK_RENDERER_CORE_C1_TRACE_H_
+
+#include <cstdint>
+
+#include "brave/components/c1/record_format.h"
+#include "brave/v8/include/v8-c1-trace.h"
+#include "brave/v8/include/v8-c1.h"
+
+namespace blink {
+
+// One per thread.
+class C1Trace {
+ public:
+  using RealmOf = uint32_t (*)(v8::Isolate*, v8::Local<v8::Context>);
+  C1Trace(c1::StreamWriter& writer, RealmOf realm);
+  ~C1Trace();
+  C1Trace(const C1Trace&) = delete;
+  C1Trace& operator=(const C1Trace&) = delete;
+
+  // Whether anything was chosen for this process.
+  static bool On();
+  // Before a new script runs, and after its own record.
+  void OnScript(const v8::c1::ReadyScript& script, uint32_t realm);
+
+ private:
+  void Start(v8::Isolate* isolate);
+
+  C1_RAW c1::StreamWriter& writer_;  // Of the same thread, which ends the trace first
+  const RealmOf realm_;
+  bool running_ = false;
+};
+
+}  // namespace blink
+
+#endif  // BRAVE_THIRD_PARTY_BLINK_RENDERER_CORE_C1_TRACE_H_
