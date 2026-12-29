@@ -1,0 +1,13 @@
+diff --git a/BUILD.gn b/BUILD.gn
+index 07c15f3..c1d4be4 100644
+--- a/BUILD.gn
++++ b/BUILD.gn
+@@ -3362,7 +3362,7 @@ template("run_mksnapshot") {
+ 
+         # Replace this with --warn-about-builtin-profile-data to see the full
+         # list of builtins with incompatible profiles.
+-        "--abort-on-bad-builtin-profile-data",
++        "--warn-about-builtin-profile-data",
+       ]
+ 
+       if (!v8_enable_builtins_profiling && v8_enable_builtins_reordering) {

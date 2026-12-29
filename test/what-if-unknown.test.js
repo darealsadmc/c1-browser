@@ -40,10 +40,16 @@ test(
     const cores = { id, api: 'Navigator.hardwareConcurrency', value: '3' };
     const got = await call('what_if', cores);
     assert.ok(got.changed, JSON.stringify(got));
-    const fieldsOf = (list) => list.items.map((i) => i.name.split('.').at(-1)).sort();
+    // The cookie that the page wrote is a field of its own: "(cookie) http://127.0.0.1:1234/ c".
+    const nameOf = (name) => (name.startsWith('(cookie) ') ? 'written cookie' : name.split('.').at(-1));
+    const fieldsOf = (list) => list.items.map((i) => nameOf(i.name)).sort();
     assert.equal(got.replays, 4);
     // The browser works these out anew. The key is a new one each time, so what was encrypted cannot be told.
-    assert.deepEqual(fieldsOf(got.changed), ['cookie', 'drawn', 'named', 'plain', 'stored'], JSON.stringify(got));
+    assert.deepEqual(
+      fieldsOf(got.changed),
+      ['cookie', 'drawn', 'named', 'plain', 'stored', 'written cookie'],
+      JSON.stringify(got),
+    );
     assert.deepEqual(fieldsOf(got.not_known), ['closed'], JSON.stringify(got.not_known));
     const because = Object.fromEntries(got.not_known.results.items.map((r) => [r.api, r.because]));
     for (const api of ['SubtleCrypto.encrypt', 'Document.cookie']) assert.match(because[api], /something else in/, api);

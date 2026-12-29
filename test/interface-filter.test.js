@@ -103,7 +103,7 @@ test('a value in an open body becomes a column', { skip, timeout: 60000 }, async
 });
 
 test('a click on a host leaves that host alone, and a row holds any text', { skip, timeout: 60000 }, async (t) => {
-  const c1 = await open(t, ['https://cdn.b.example/3?say="no"']);
+  const c1 = await open(t, ['https://cdn.b.example/3?say=%22no%22']);
   const field = () => c1(`document.getElementById('find').value`);
   const listed = (n) => until(`${n} requests`, () => c1(rowsOf), (r) => r.length === n); // prettier-ignore
   await c1(`[...document.querySelectorAll('#tabs button')].find((b) => b.textContent.startsWith('Overview')).click()`);
