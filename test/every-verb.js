@@ -1,0 +1,127 @@
+// Arguments for every verb of the harness, so that a test can call them all. A verb that is added without a line here
+// fails test/secrets-everywhere.test.js: whoever adds one says how it is reached.
+//
+// `x` is what the test has ready: a saved session `id`, a recording `file`, the numbers of events `cookie`, `stored`,
+// `login`, `packed` and `saved` (of the login in the session), `request`, `hashes`, `script`, `note` and `address`.
+
+/** Answered from recordings alone. */
+export const FROM_FILES = {
+  start: () => [{}],
+  recipe: () => [{ name: 'explain-request' }],
+  instances: () => [{}],
+  overview: (x) => [{ id: x.id }, { recording: x.file }, { recording: 'live' }],
+  events: (x) => [
+    { id: x.id, limit: 500 },
+    { recording: x.file, limit: 500 },
+    ...['take', 'send', 'store', 'message', 'wasm'].map((kind) => ({ recording: 'live', kind })),
+  ],
+  why: (x) => [
+    ...x.events.map((event) => ({ recording: x.file, event })),
+    ...x.savedEvents.map((event) => ({ event })),
+  ],
+  value: (x) => [
+    ...x.events.map((event) => ({ recording: x.file, event })),
+    ...x.savedEvents.map((event) => ({ event })),
+    ...x.reads.flatMap((event) => [1, 2].map((argument) => ({ recording: x.file, event, argument }))),
+    ...x.reads.map((event) => ({ recording: x.file, event, offset: 7, length: 40 })),
+  ],
+  source: (x) => [{ event: x.savedLogin }, { recording: x.file, event: x.login, around: 5000 }],
+  scripts: (x) => [{ id: x.id }, { recording: x.file }],
+  page: (x) => [{ id: x.id }],
+  sensors: (x) => [{ id: x.id }, { recording: x.file }],
+  slice: (x) => x.views.map((view) => ({ recording: x.file, view, limit: 500 })),
+  execution: (x) => x.ways.map((how) => ({ recording: x.file, how })),
+  variants: (x) => [{ recording: x.file }],
+  probe_map: (x) => [{ recording: x.file, limit: 100 }],
+  trace_diff: (x) => [{ recording: x.file, against: x.other, all: true }],
+  listing: (x) => [
+    ...x.scripts.map((script) => ({ recording: x.file, script })),
+    { recording: x.file, event: x.login },
+  ],
+  browser: () => [{}],
+  news: () => [{ recording: 'live', since: 0, limit: 200 }],
+  follow: (x) => [{ recording: x.file }, ...x.events.map((event) => ({ recording: x.file, event }))],
+  find: (x) => ['ada', 'sid', 'password', 'for the frame', ...x.guesses].map((text) => ({ recording: x.file, text })),
+  ask: (x) => [
+    ...x.guesses.map((text) => ({ recording: x.file, question: 'first', text })),
+    { recording: x.file, question: 'readers', text: 'Storage.getItem' },
+    { recording: x.file, question: 'readers', text: 'cookie' },
+    { recording: x.file, question: 'between', from: 1, to: x.events.at(-1), limit: 500 },
+  ],
+  show: (x) => [{ id: x.id }],
+  request: (x) => [...x.requests.map((id) => ({ id })), ...x.sends.map((event) => ({ recording: x.file, event }))],
+  body: (x) => [
+    ...x.hashes.flatMap((hash) => [{ hash }, { hash, offset: 9, length: 60 }]),
+    ...x.sends.flatMap((event) => ['answer', 'sent'].map((part) => ({ recording: x.file, event, part }))),
+    ...x.scripts.map((script) => ({ recording: x.file, script })),
+  ],
+  search: (x) => ['cookie', 'ada', ...x.guesses].map((text) => ({ text })),
+  diff: ({ captures: [a, b] }) => [
+    { a: `${a},${b}`, all: true },
+    { a: String(a), b: String(b), all: true, save: 'shop' },
+  ],
+  note: (x) => [{ target: 'shop', text: `The cookie is ${x.guesses[0]}`, refs: [`event:${x.savedLogin}`] }],
+  revise: (x) => [{ id: x.note, text: `It really is ${x.guesses[1]}` }],
+  notebook: () => [{}, { target: 'shop' }],
+  confirm: (x) => [{ id: x.note }],
+  compare: (x) => [{ a: x.file, b: x.other }],
+  calls: (x) => [{ id: x.id }, { id: x.id, api: 'Document.cookie' }, { id: x.id, api: 'Storage.getItem' }],
+  show_site: () => [{}, { row: 'reads', name: 'Storage' }, { row: 'host', name: 'shop.example' }],
+  show_request: (x) => x.sends.map((event) => ({ recording: x.file, event })),
+  show_compare: (x) => [{ a: x.file, b: x.other }],
+};
+
+/** These need a browser: test/secrets-browser.test.js calls them in this order, on a page and a profile of its own. */
+export const WITH_BROWSER = {
+  capture: (x) => [{ url: x.address, headless: true, functions: true }],
+  watch: (x) => [{ url: x.address, seconds: 3, headless: true }],
+  blame: (x) => [{ url: x.address, headless: true }],
+  replay: (x) => [{ id: x.id, headless: true }],
+  code: (x) => [
+    { id: x.id },
+    { id: x.id, script: x.script, show: 'all' },
+    { id: x.id, script: x.script, function: 1 },
+  ],
+  calls: (x) => [
+    { id: x.id, api: 'Document.cookie' },
+    { id: x.id, api: 'Storage.getItem' },
+  ],
+  what_if: (x) => [{ id: x.id, api: 'Screen.width', value: '777' }],
+  test: (x) => [{ id: x.id, api: 'Screen.width', value: '777', expect: 'changes' }],
+  taint: (x) => [{ id: x.id, script: x.script }],
+  trace: (x) => [{ id: x.id, script: x.script }],
+  vm: (x) => [
+    ...['summary', 'listing', 'code', 'values', 'sent'].map((show) => ({ recording: `${x.id}:${x.vm}`, show })),
+    ...[20, 90, 400].map((step) => ({ recording: `${x.id}:${x.vm}`, show: 'state', step })),
+  ],
+  payload: (x) => [
+    { recording: x.saved, event: x.login },
+    { recording: x.saved, event: x.sent },
+  ],
+  deobfuscate: (x) => [{ script: `${x.id}:${x.script}` }],
+  go_to_call: (x) => [{ id: x.id, api: 'Screen.width' }],
+  open_variable: () => [{ path: ['kept'] }, { path: ['kept', 'bytes'] }],
+  step: () => [{ how: 'back' }, { how: 'back' }, { how: 'next' }],
+  end_replay: () => [{}],
+  go: (x) => [{ url: x.address }],
+  tabs: () => [{}],
+  look: () => [{ all: true }],
+  picture: () => [{}],
+  show_aim: (x) => [{ element: x.field }],
+  type: (x) => [{ element: x.field, text: 'word' }],
+  press: () => [{ key: 'Tab' }],
+  scroll: () => [{ by: 10 }],
+  wait: () => [{ text: 'ready', seconds: 5 }],
+  run: () =>
+    ['document.cookie', 'JSON.stringify(localStorage)', 'document.body.innerText', 'kept'].map((code) => ({ code })),
+  click: (x) => [{ element: x.button }],
+  answer: () => [{ accept: true }],
+  move: () => [{ how: 'reload' }],
+  rules: () => [{}],
+  tell: () => [{ on: 'take', what: 'canvas' }],
+  tell_no_more: () => [{ number: 1 }],
+  stop_at: () => [{ name: 'Navigator.webdriver' }],
+  stop_no_more: () => [{ number: 1 }],
+  continue: () => [{ process: 1 }],
+  keep: () => [{}],
+};

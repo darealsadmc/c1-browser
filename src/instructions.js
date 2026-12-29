@@ -96,12 +96,12 @@ export function instructionsOf(lifted, explained, runs, guests) {
     );
     for (const other of [...found.keys()]) if (other.startsWith(`${id}@`)) found.delete(other);
   }
-  for (const [id, n] of [...found]) {
-    if (n.at !== 'start' || n.unexplained) continue;
+  const withoutLoops = (id, n) => {
+    if (n.at !== 'start' || n.unexplained) return;
     const blocks = blocksOf.get(n.kind);
     if (typeof run.memory === 'string') n.bytes = { get: (at) => run.memory.charCodeAt(at) };
     const ways = unroll(n, blocks, explained.state, fixed);
-    if (!ways) continue;
+    if (!ways) return;
     // The loops are gone, and with them the entries for them. Where those went next is where these go.
     const loops = [...blocks.keys()].map((at) => found.get(`${id}@${at}`)).filter(Boolean);
     const went = new Set(loops.flatMap((l) => [...l.next.values()]).flatMap((ids) => [...ids]));
@@ -112,8 +112,10 @@ export function instructionsOf(lifted, explained, runs, guests) {
     }
     n.ways = ways.map((w) => Object.assign(w, fixed.way(w)));
     for (const l of loops) found.delete(l.id);
-  }
-  return { found, starts, initial, entry: visits[0].id, pointers, run, visits, fixed };
+  };
+  for (const [id, n] of [...found]) withoutLoops(id, n);
+  const about = { blocksOf: (kind) => blocksOf.get(kind), wantedOf: (kind) => wanted.get(kind), withoutLoops };
+  return { found, starts, initial, entry: visits[0].id, pointers, run, visits, fixed, ...about };
 }
 
 // Objects that are found the same way during the whole run, such as the registers in `this.registers`, get one name,
@@ -243,7 +245,7 @@ export function addressLists(explained) {
 const wentBy = (w, s, now) => w.path === s.path && w.ending === endKey(s.ends) && w.split.every((c) => isMet(c, now));
 
 // The tops of stacks: places that are used to find other places and that move both up and down.
-function pointersOf(explained) {
+export function pointersOf(explained) {
   const moves = new Map(); // Text of the place -> { f, up, down }
   const keys = new Set();
   for (const o of explained.opcodes.values()) {
@@ -327,6 +329,7 @@ export function blockOf(n, { fixed, operands, functions, lists, tables, assumed,
       ],
       effects,
       end: endOf(n, w, fill, functions, operands, outputs),
+      way: w,
       calls: w.calls.map((c, k) => callOf(fill(c.f), n.runs?.get(k))),
       seen: n.seen.has(w),
     };

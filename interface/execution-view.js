@@ -4,7 +4,7 @@
 import { bytes, count, el, file, fnOf, millis, nameAndPlace, opOf, resultOf, since, spot, targetOf } from './format.js';
 import { fitGraph } from './graph.js';
 import { grid } from './grid.js';
-import { toolbar } from './views.js';
+import { viewBar } from './views.js';
 
 const PARTS = [['tree', 'Tree'], ['graph', 'Graph'], ['stacks', 'Stacks']]; // prettier-ignore
 const INDENT = 9;
@@ -92,7 +92,7 @@ function stacks(app, rows) {
       { key: 'calls', title: 'Calls ≥', about: 'Recorded calls; repeats after the 2,000th call of an API on a thread are only in its total', width: '58px', num: true, value: (g) => g.calls || null, text: (g) => (g.calls ? count(g.calls) : '') },
       { key: 'sends', title: 'Req', width: '36px', num: true, value: (g) => g.sends.length || null, text: (g) => g.sends.length || '' },
       { key: 'up', title: 'Up', width: '64px', num: true, from: 450, value: (g) => g.up || null, text: (g) => (g.up ? bytes(g.up) : '') },
-      { key: 'sha', title: 'Body SHA-256', about: 'Of the first request body behind this stack; all of them are in the details', width: '110px', soft: true, from: 700, value: (g) => g.uploads[0]?.sha256, text: (g) => g.uploads.map((u) => u.sha256).join(' '), cell: (g) => (g.uploads.length ? `${g.uploads[0].sha256.slice(0, 10)}${g.uploads.length > 1 ? ` +${g.uploads.length - 1}` : ''}` : '') },
+      { key: 'sha', title: 'Body SHA-256', about: 'Of the first request body behind this stack; all of them are in the details', width: '110px', soft: true, from: 640, value: (g) => g.uploads[0]?.sha256, text: (g) => g.uploads.map((u) => u.sha256).join(' '), cell: (g) => (g.uploads.length ? `${g.uploads[0].sha256.slice(0, 10)}${g.uploads.length > 1 ? ` +${g.uploads.length - 1}` : ''}` : '') },
     ],
   });
 }
@@ -117,7 +117,7 @@ export function execution(app) {
     how === 'graph' && data && el('button', { class: 'plain', type: 'button', onclick: fitGraph }, 'Fit'),
     how === 'tree' && data && el('button', { class: 'plain', type: 'button', onclick: () => app.set({ closed: app.state.closed.size ? new Set() : new Set(data.filter((r) => r.depth === (focus === null ? 0 : 1)).map((r) => r.key)) }) }, app.state.closed.size ? 'Expand all' : 'Collapse all'),
   ];
-  const bar = toolbar(app, how === 'graph' ? null : how, choices, data ? FACTS[how](data) : 'reading stacks', ...foot);
+  const bar = viewBar(app, how === 'graph' ? null : how, choices, data ? FACTS[how](data) : 'reading stacks', ...foot);
   if (!data) return el('div', { class: 'whole' }, bar);
   if (how === 'graph') return el('div', { class: 'whole graphs' }, bar, el('div', { class: 'graph-box', 'data-own': true, 'data-key': 'graph' }));
   return el('div', { class: 'whole' }, bar, how === 'tree' ? tree(app, data) : stacks(app, data));

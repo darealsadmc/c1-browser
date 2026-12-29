@@ -1,93 +1,74 @@
 // Opens a recording that holds every step of V8 (engine/v8/steps.h) and lifts the VM in it.
-import { execFile } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { promisify } from 'node:util';
 import { decompile } from './decompile.js';
 import { explain } from './explain.js';
 import { findDispatch, lift } from './lift.js';
-import { findRecording } from './opened.js';
 import { scriptOf } from './peel.js';
-import { RecordingReader } from './recording.js';
-import { covers, siteOf } from './sites.js';
+import { sourceOf, traceOf } from './step-traces.js';
 import { test } from './verdicts.js';
+import { sentBy } from './vm-sent.js';
+import { VmView } from './vm-view.js';
 
-const PIECE = 8 << 20;
-const NEEDED = new Set(['FunctionCode', 'Steps']);
-const HOOK = () => process.env.C1_HOOK ?? 'C:/src/c1/hook-test';
-const PATIENCE = 60_000;
-
-// Runs a script in the V8 test program, which writes down every step. It has no browser around it and no files.
-async function traceOf(source) {
-  const program = path.join(HOOK(), 'run.exe');
-  if (!fs.existsSync(program)) throw new Error('The V8 test program is not here; scripts/build-v8-hook.js makes it');
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-vm-'));
-  const out = path.join(folder, 'trace.c1rec');
-  const script = path.join(folder, 'script.js');
-  try {
-    fs.writeFileSync(script, source);
-    const args = [path.join(HOOK(), 'snapshot_blob.bin'), script, `--trace=${out}`, '--steps'];
-    // A script that throws has a trace all the same.
-    await promisify(execFile)(program, args, { cwd: HOOK(), timeout: PATIENCE }).catch((e) => {
-      if (!fs.existsSync(out))
-        throw new Error(e.killed ? 'The script ran for too long' : `The script failed: ${e.stdout}`);
-    });
-    return threadsOf([out], []);
-  } finally {
-    fs.rmSync(folder, { recursive: true });
-  }
+// Traces twice: the second time with a copy of the program, once it is known which bytecode reads it. `trace` runs
+// the script and gives the records of its threads.
+async function withProgram(trace, { dispatcher = 1, thread = 1, tag } = {}) {
+  const threads = await trace();
+  const found = tag ?? (threads[thread - 1] && findDispatch(threads[thread - 1], { which: dispatcher })?.fetch);
+  if (!found) return threads;
+  const again = await trace(found);
+  // A script that does something else each time could have no VM in the second trace.
+  const isThere = again[thread - 1] && findDispatch(again[thread - 1], { which: dispatcher, fetch: tag });
+  return isThere ? again : threads;
 }
 
-// The records of each thread that has steps, the one with the most first.
-function threadsOf(files, hidden) {
-  const threads = new Map();
-  const reader = new RecordingReader();
-  const take = (r) => {
-    if (r.kind === 'RealmBegin' && hidden.length && covers(hidden, siteOf(r.fields.url))) {
-      throw new Error('This recording holds a site that is hidden from agents');
-    }
-    if (!NEEDED.has(r.kind)) return;
-    const key = `${r.process}:${r.stream}`;
-    if (!threads.has(key)) threads.set(key, { records: [], size: 0 });
-    const t = threads.get(key);
-    t.records.push(r);
-    if (r.kind === 'Steps') t.size += r.fields.value.length;
-  };
-  for (const [n, file] of files.entries()) {
-    if (n) reader.nextPart();
-    const fd = fs.openSync(file);
-    try {
-      for (;;) {
-        const piece = Buffer.alloc(PIECE);
-        const size = fs.readSync(fd, piece, 0, PIECE, null);
-        if (!size) break;
-        reader.feed(piece.subarray(0, size)).forEach(take);
-      }
-    } finally {
-      fs.closeSync(fd);
-    }
+// The dispatcher that reads its opcodes from one object, `#17`.
+const MOST_DISPATCHERS = 20;
+function dispatcherOf(records, slot) {
+  for (let which = 1; which <= MOST_DISPATCHERS; which++) {
+    const dispatch = findDispatch(records, { which });
+    if (!dispatch) break;
+    const { runs } = lift(records, { dispatch, formulas: 0 });
+    if (runs.some((run) => `#${run.program}` === slot)) return dispatch;
   }
-  const found = [...threads.values()].filter((t) => t.size).sort((a, b) => b.size - a.size);
-  if (!found.length)
-    throw new Error('This recording has no steps of V8. Only a trace has them, not a recording of browsing');
-  return found.map((t) => t.records);
+  throw new Error(`No code is picked with numbers from ${slot}`);
+}
+
+// How much there was to look at. A script that threw at once has one function and a few bytes of steps.
+function ranText(records) {
+  const functions = records.filter((r) => r.kind === 'FunctionCode').length;
+  const bytes = records.reduce((n, r) => n + (r.kind === 'Steps' ? r.fields.value.length : 0), 0);
+  return `The trace has ${functions} function${functions === 1 ? '' : 's'} and ${bytes} bytes of steps`;
 }
 
 // One VM of a trace: what was lifted, what explains it, and the code of each run.
 class TracedVm {
   #codes = new Map();
   #like = null;
-  constructor(records, which) {
+  constructor(records, which, fetch, choices = new Map()) {
     this.records = records;
-    const dispatch = findDispatch(records, { which });
-    if (!dispatch) throw new Error(which > 1 ? `There is no dispatcher ${which}` : 'No place was found where a number read from memory picks the code that runs next'); // prettier-ignore
-    this.lifted = lift(records, { dispatch });
+    this.choices = choices;
+    const chosen = [...choices].find(([, role]) => role === 'program');
+    const dispatch = chosen ? dispatcherOf(records, chosen[0]) : findDispatch(records, { which, fetch });
+    if (!dispatch && fetch) throw new Error('No code is picked with what that bytecode reads');
+    if (!dispatch && which > 1) throw new Error(`There is no dispatcher ${which}`);
+    if (!dispatch) throw new Error(`No place was found where a number read from memory picks the code that runs next. ${ranText(records)}`); // prettier-ignore
+    const [position] = [...choices].find(([, role]) => role === 'position') ?? [];
+    this.lifted = lift(records, { dispatch, position });
     if (!this.lifted.steps.length) throw new Error('The dispatcher was found, but no instruction could be cut out');
     this.explained = explain(this.lifted);
   }
   get runs() {
     return this.lifted.runs.length;
+  }
+  // What it held at every step, for a view.
+  get view() {
+    this.made ??= new VmView(this.lifted, this.explained, { choices: this.choices });
+    return this.made;
+  }
+  // What reached the browser, see src/vm-sent.js.
+  get sent() {
+    this.handed ??= sentBy(this.view, this.records);
+    return this.handed;
   }
   // `run` counts from 1. With another recording of the same VM, its constants can be told from its inputs.
   code(run, other = null) {
@@ -118,31 +99,43 @@ class TracedVm {
 }
 
 // `hidden()` are the sites an agent may not see. What was opened last stays in memory.
-export function vmOpener(store, hidden = () => []) {
+// `alone` waits until no other browser of ours runs. `resolve(name)` gives { store, name } for a script of a recording
+// that is not saved, see src/sessions.js.
+export function vmOpener(store, hidden = () => [], alone = (job) => job(), resolve = (name) => ({ store, name })) {
   let last = null;
-  const recordsOf = async (source, thread) => {
-    const isScript = /\.[cm]?js$/.test(source) && fs.existsSync(source);
-    const threads = isScript
-      ? await traceOf(fs.readFileSync(source))
-      : threadsOf(findRecording(store, source).files, hidden());
-    if (!threads[thread - 1]) throw new Error(`Only ${threads.length} threads have steps`);
-    return { records: threads[thread - 1], threads: threads.length };
-  };
+  let traced = null; // { key, threads } of the last trace: following a payload and reading its VM need the same one
   const stamp = (source) => (fs.existsSync(source) ? fs.statSync(source).mtimeMs : 0);
+  // The browser that is open now goes on recording, and then its session is another one.
+  const keyOf = (at, ...how) => JSON.stringify([at.store?.dir, at.name, stamp(at.name), ...how, hidden()]);
+  const threadsOf = async (at, how) => {
+    const key = keyOf(at, how);
+    if (traced?.key === key) return traced.threads;
+    last = traced = null; // Two of them may not fit into memory
+    const from = sourceOf(at.store, at.name, { hidden: hidden(), alone });
+    const threads = await (from.isRecorded ? from.trace() : withProgram(from.trace, how));
+    traced = { key, threads };
+    return threads;
+  };
+  const recordsOf = async (at, { thread = 1, dispatcher = 1, fetch } = {}) => {
+    const threads = await threadsOf(at, { dispatcher, thread, tag: fetch });
+    if (!threads[thread - 1]) throw new Error(`Only ${threads.length} threads have steps`);
+    return { records: threads[thread - 1], threads: threads.length, notes: threads.notes ?? [] };
+  };
   // `layer` 2 is the VM that the program of the first one is, and so on; `run` says which run of it.
-  const open = async (source, { dispatcher = 1, thread = 1, layer = 1, run = 1 } = {}) => {
-    const outer = layer > 1 ? run : 0;
-    const key = JSON.stringify([source, stamp(source), dispatcher, thread, layer, outer, hidden()]);
+  const open = async (source, { dispatcher = 1, thread = 1, layer = 1, run = 1, fetch, choices = new Map() } = {}) => {
+    const at = resolve(source);
+    const key = keyOf(at, dispatcher, thread, layer, layer > 1 ? run : 0, fetch, [...choices]);
     if (last?.key !== key) {
-      const { records, threads } = await recordsOf(source, thread);
-      let vm = new TracedVm(records, dispatcher);
+      const { records, threads, notes } = await recordsOf(at, { thread, dispatcher, fetch });
+      let vm = new TracedVm(records, dispatcher, fetch, layer === 1 ? choices : undefined);
       for (let n = 1; n < layer; n++) {
-        const [inner] = await traceOf(vm.inner(n === 1 ? run : 1));
-        vm = new TracedVm(inner);
+        const [inner] = await withProgram((tag) => traceOf(vm.inner(n === 1 ? run : 1), tag));
+        vm = new TracedVm(inner, 1, undefined, n + 1 === layer ? choices : undefined);
       }
-      last = { key, vm: Object.assign(vm, { threads }) };
+      last = { key, vm: Object.assign(vm, { threads, notes }) };
     }
     return last.vm;
   };
+  open.records = (source, how) => recordsOf(resolve(source), how);
   return open;
 }

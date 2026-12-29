@@ -94,7 +94,7 @@ const DRAW = {
 };
 
 // chosen: { script, function: where the function in sight begins }
-export function navigator(app, { tree, turned, find, chosen, turn }) {
+export function codeNavigator(app, { tree, turned, find, chosen, turn }) {
   const rows = codeRows(tree, { turned, find });
   const line = (r) => {
     const box = el('span', { class: 'node', title: words[r.type](r) });

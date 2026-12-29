@@ -198,7 +198,9 @@ export class Beginning {
   #constant(known) {
     const [{ v }] = known;
     if (v instanceof Ref || typeof v === 'symbol' || !known.every((x) => Object.is(x.v, v))) return null;
-    return typeof v === 'string' ? JSON.stringify(v) : String(v);
+    // Nothing says why it was the same each time.
+    const mark = v === undefined ? '' : ' /* assumed */';
+    return `${typeof v === 'string' ? JSON.stringify(v) : String(v)}${mark}`;
   }
   // Something that a function around this one has a name for.
   #outside(known) {

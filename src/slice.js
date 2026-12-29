@@ -2,7 +2,7 @@
 // clock of this
 // computer, no language. Two of them can be compared. Written as JSON Lines, the first line says what the numbers
 // count.
-import { allCallsIn, callsIn } from './counts.js';
+import { allCallsIn, callsIn, isSampled } from './counts.js';
 import { functionKey, isStep, stackGroups } from './execution.js';
 import { fnOf, host, opOf, reading, resultOf, targetOf } from './names.js';
 import { mostTelling, partyOf } from './parties.js';
@@ -89,14 +89,14 @@ export const VIEWS = {
     key: ['script', 'url'],
     units: {
       script: 'its number in this recording',
-      cpu_ms: 'milliseconds',
+      cpu_ms: 'milliseconds; absent when no CPU time was recorded',
       apis: 'different APIs',
       calls_with_caller: SEEN,
       requests: 'requests begun',
       cookie_writes: 'writes',
     },
     page: ['url'],
-    rows: ({ items, site, end }) =>
+    rows: ({ items, site, end, cpu }) =>
       group(
         items.filter((i) => i.who),
         (i) => `${i.who.script} ${i.who.url}`,
@@ -105,7 +105,7 @@ export const VIEWS = {
         script: list[0].who.script ?? null,
         url: list[0].who.url ?? '',
         party: partyOf(list[0].who.url, site),
-        cpu_ms: Math.round(sum(kindOf(list, 'run'), (i) => i.ms) * 1000) / 1000,
+        cpu_ms: cpu ? Math.round(sum(kindOf(list, 'run'), (i) => i.ms) * 1000) / 1000 : undefined,
         apis: new Set(kindOf(list, 'take').map(reading)).size,
         calls_with_caller: allCallsIn(kindOf(list, 'take'), end),
         requests: kindOf(list, 'send').length,
@@ -165,7 +165,7 @@ export const VIEWS = {
         domain: list[0].domain ?? '',
         writes: callsIn(list),
         size: list.at(-1).size ?? 0,
-        by: sorted(list.map((i) => (i.by === 'server' ? 'a server' : i.who ? frameOf(i.who) : 'a script'))),
+        by: sorted(list.map((i) => (i.by === 'server' ? 'a server' : i.by === 'unknown' ? 'not known' : i.who ? frameOf(i.who) : 'a script'))),
       })),
   },
   // In order of time and not by name; two lists of events are not compared.
@@ -215,7 +215,7 @@ export function slice(source, view, { from = 0, to = Infinity } = {}) {
   const open = source.totals.filter(
     (t) => t.since !== undefined && t.since < zero + to && t.at >= zero + from && !totals.includes(t),
   );
-  const rows = VIEWS[view].rows({ ...source, items, totals, open, end: zero + to }).map(drop);
+  const rows = VIEWS[view].rows({ ...source, items, totals, open, end: zero + to, cpu: isSampled(source.items) }).map(drop);
   if (VIEWS[view].key) rows.sort((a, b) => byText(keyOf(view, a), keyOf(view, b)));
   return { view, window: [from, Number.isFinite(to) ? to : null], zero: new Date(zero).toISOString(), rows };
 }

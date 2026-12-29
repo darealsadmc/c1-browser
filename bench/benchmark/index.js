@@ -1,0 +1,179 @@
+// How well the analysis of VMs works, measured on VMs whose answers are known. docs/BENCHMARK.md says what is counted.
+//
+//   node bench/benchmark/index.js [PART or CASE …]      own, random, others, blind; without one all of them
+//     --json FILE       writes the numbers down
+//     --against FILE    says which numbers got better or worse since that file, and ends with 1 if one got worse
+//     --export FOLDER   writes the scripts and their known answers, to measure another tool with them
+//     --wrong           shows examples of wrong answers
+import fs from 'node:fs';
+import path from 'node:path';
+import { parseArgs } from 'node:util';
+import { nothing, scoreFresh } from './analyse.js';
+import { caseNamed, CASES } from './cases.js';
+import { runChild } from './child.js';
+import { exportCases } from './export.js';
+import { changesSince, numbersOf } from './numbers.js';
+
+const AT_ONCE = 2;
+const PATIENCE = 60; // Seconds
+const MEMORY = 1200; // Megabytes for one analysis
+const analyser = path.join(import.meta.dirname, 'analyse.js');
+
+const { values, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    json: { type: 'string' },
+    against: { type: 'string' },
+    export: { type: 'string' },
+    wrong: { type: 'boolean' },
+  },
+});
+
+const isAsked = ({ name, part }) =>
+  !positionals.length || positionals.some((word) => word === part || word === name || name.startsWith(`${word}/`));
+
+async function analyse({ name, part, level }) {
+  const { lines, failed } = await runChild([analyser, name], { seconds: PATIENCE, megabytes: MEMORY });
+  if (!failed) return JSON.parse(lines.at(-1));
+  // What failed counts as not known, so that the totals do not get better by it.
+  const test = caseNamed(name);
+  const { layers, inputs } = test;
+  const fresh = layers.length ? scoreFresh(null, null, test, layers.at(-1)) : undefined;
+  const program = { right: 0, wrong: 0, unknown: inputs.length, examples: [] };
+  return {
+    name,
+    part,
+    level,
+    failed: { time: `stopped after ${PATIENCE} s`, memory: `more than ${MEMORY} MB` }[failed] ?? failed,
+    layers: layers.map((layer) => nothing(layer, inputs.map(test.given))),
+    program,
+    fresh,
+  };
+}
+
+const COLUMNS = [
+  ['VM', 28],
+  ['layer', 5],
+  ['dispatcher', 10],
+  ['program', 11],
+  ['right', 6],
+  ['partly', 6],
+  ['wrong', 5],
+  ['unknown (ran)', 13],
+  ['not comp.', 9],
+  ['decompiled', 22],
+  ['new inputs: on known ways', 27],
+  ['on others', 22],
+  ['stay with 1/2/5 rec.', 20],
+  ['s', 6],
+  ['MB', 5],
+];
+const line = (cells) =>
+  cells
+    .map((cell, n) => String(cell ?? '').padEnd(COLUMNS[n][1]))
+    .join(' ')
+    .trimEnd();
+
+const verdicts = ({ right, wrong, unknown }) => `${right} right ${wrong} wrong ${unknown} ?`;
+// Inputs that nobody recorded, apart by whether they stay on ways that the one recording took.
+function freshCells(fresh) {
+  if (!fresh) return ['-', '-', '-'];
+  const { stay, inputs } = fresh;
+  return [verdicts(fresh.on), verdicts(fresh.off), `${stay[1]}/${stay[2]}/${stay[5]} of ${inputs}`];
+}
+
+function print(result) {
+  if (result.failed) {
+    const sizes = result.layers.map(({ instructions }) => `0/${instructions}`).join(' and ');
+    console.log(`${line([result.name, 1, 'none', sizes])}  failed: ${result.failed}`);
+    return;
+  }
+  const { program } = result;
+  const answers = verdicts(program);
+  const last = Math.max(1, result.layers.length) - 1;
+  for (let n = 0; n <= last; n++) {
+    const layer = result.layers[n];
+    const scored = layer
+      ? [
+          layer.dispatcher,
+          `${layer.found}/${layer.instructions}${layer.elsewhere ? ` +${layer.elsewhere}` : ''}`,
+          layer.formulas.right,
+          layer.formulas.partly,
+          layer.formulas.wrong,
+          `${layer.formulas.unknown} (${layer.missed})`,
+          layer.formulas['not compared'],
+        ]
+      : ['-', '-', '-', '-', '-', '-', '-'];
+    const end = n === last ? [answers, ...freshCells(result.fresh), result.seconds, result.megabytes] : [];
+    console.log(line([n ? '' : result.name, n + 1, ...scored, ...end]));
+  }
+  for (const problem of result.problems) console.log(`    ${problem}`);
+  if (!values.wrong) return;
+  if (program.wrong || result.fresh?.on.wrong || result.fresh?.off.wrong) {
+    for (const what of result.assumed) console.log(`    assumed: ${what}`);
+  }
+  for (const layer of result.layers)
+    for (const one of layer.examples) console.log('   ', JSON.stringify(one).slice(0, 400));
+  for (const one of program.examples) console.log('   ', JSON.stringify(one).slice(0, 300));
+}
+
+function printTotals(results) {
+  const all = numbersOf(results);
+  const sum = (part, name) =>
+    Object.entries(all)
+      .filter(([key]) => key.startsWith(`${part} `) && key.endsWith(` ${name}`))
+      .reduce((total, [, value]) => total + value, 0);
+  console.log();
+  for (const part of [...new Set(results.map((result) => result.part))]) {
+    const [instructions, right, partly, wrong] = ['instructions', 'formulas right', 'formulas partly', 'formulas wrong'].map((name) => sum(part, name)); // prettier-ignore
+    const share = (n) => `${((100 * n) / instructions).toFixed(1)}%`;
+    const programs = `${sum(part, 'answers right')} right, ${sum(part, 'answers wrong')} wrong, ${sum(part, 'answers unknown')} not known`; // prettier-ignore
+    console.log(
+      `${part}: ${instructions} instructions, formulas ${share(right)} right, ${share(partly)} partly, ${share(wrong)} wrong; answers of decompiled programs: ${programs}`,
+    );
+    const inputs = sum(part, 'fresh inputs');
+    if (!inputs) continue;
+    const of = (where) => ['right', 'wrong', 'unknown'].map((verdict) => sum(part, `fresh ${where} ${verdict}`));
+    const [on, off] = [of('on'), of('off')];
+    const stay = [1, 2, 5].map((count) => `${((100 * sum(part, `fresh stay${count}`)) / inputs).toFixed(0)}%`);
+    console.log(
+      `  ${inputs} new inputs: on known ways ${on[0]} right, ${on[1]} wrong, ${on[2]} not known; on others ${off[0]} right, ${off[1]} wrong, ${off[2]} not known; ${stay.join(', ')} stay on known ways with 1, 2, 5 recordings`,
+    );
+  }
+}
+
+async function runAll(cases) {
+  const results = [];
+  const waiting = [...cases.entries()];
+  const finished = new Map();
+  let shown = 0;
+  console.log(line(COLUMNS.map(([name]) => name)));
+  const work = async () => {
+    for (let next = waiting.shift(); next; next = waiting.shift()) {
+      const [n, one] = next;
+      finished.set(n, await analyse(one));
+      // Printed in the order of the list, as soon as all before it are there.
+      for (; finished.has(shown); shown++) {
+        results.push(finished.get(shown));
+        print(finished.get(shown));
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: AT_ONCE }, work));
+  return results;
+}
+
+const cases = CASES.filter(isAsked);
+if (!cases.length) throw new Error(`Nothing is called ${positionals.join(' or ')}`);
+if (values.export) exportCases(cases, values.export);
+else {
+  const results = await runAll(cases);
+  printTotals(results);
+  const numbers = numbersOf(results);
+  if (values.json) fs.writeFileSync(values.json, `${JSON.stringify(numbers, null, 2)}\n`);
+  if (values.against) {
+    const { lines, worse } = changesSince(JSON.parse(fs.readFileSync(values.against, 'utf8')), numbers);
+    console.log(`\n${lines.join('\n') || 'No number changed'}`);
+    process.exitCode = worse ? 1 : 0;
+  }
+}

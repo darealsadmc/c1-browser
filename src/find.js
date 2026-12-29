@@ -2,10 +2,17 @@
 import { isSure } from './flows.js';
 import { gapsOf, heading, itemLine, limited, pageAt, pageNumber } from './follow.js';
 import { GROUPS, occurrences } from './occurrences.js';
+import { SECRET_HEADER } from './secret-sources.js';
 import { fromPage } from './untrusted.js';
+import { DIGESTS } from './digests.js';
+import { fieldsOf, uploadOf } from './sent.js';
+import { OPENED, textOf } from './unwrap.js';
 import { Wanted } from './wanted.js';
 
 const SHOWN = 10;
+const NOT_THERE =
+  'Nothing found does not mean it is not there: the page can have encrypted it, hashed it with other values, cut it, or packed it in a way of its own. follow and payload tell what a request was made of';
+const closedRow = ({ field, ...row }) => ({ ...row, ...(field && { data: fromPage('body', { field }) }) });
 const SHORT = 'This text is short, so some of these places can hold it by accident';
 
 // The way a person counts: the opposite of offsetOf in overview.js.
@@ -40,7 +47,7 @@ export function scriptHit(opened, { script, count, more, places, copies }) {
 // Values of cookies and stored data are kept from agents, but not that they hold the text.
 const isPrivate = (item, hit) =>
   (hit.where !== 'name' && (item.kind === 'store' || item.group === 'Storage')) ||
-  /^(cookie|set-cookie|authorization|proxy-authorization)$/i.test((/header$/.test(hit.where) && hit.field) || '');
+  SECRET_HEADER.test((/header$/.test(hit.where) && hit.field) || '');
 
 export function hitOf(item, hit, secret) {
   const { where, field, how, near } = hit;
@@ -80,6 +87,28 @@ export function unsearched(opened) {
   ];
 }
 
+const isReadable = /^(?:text|image|font|audio|video)\/|json|javascript|xml|wasm|html|css/i;
+// What was sent or received and could not be read, so that nobody takes "not found" for "not there".
+export async function unopened(opened, { page } = {}) {
+  const { items, bodies } = opened.session;
+  const out = [];
+  for (const item of items) {
+    if (item.kind !== 'send' || item.own || (page !== undefined && item.page !== page)) continue;
+    const event = opened.eventOf(item);
+    const upload = await uploadOf(opened.session, item);
+    const kept = bodies.get(item.id);
+    if (upload && textOf(upload) === undefined) out.push({ event, where: 'sent', size: upload.length, holds: 'bytes' });
+    for (const { at, text, sealed } of await fieldsOf(opened.session, item)) {
+      if (sealed)
+        out.push({ event, where: 'sent', field: at, size: text.length, holds: 'letters in an unknown packing' });
+    }
+    const type = item.headers?.find(([name]) => /^content-type$/i.test(name))?.[1] ?? '';
+    if (kept?.body?.length && !isReadable.test(type) && textOf(kept.body) === undefined)
+      out.push({ event, where: 'answer', size: kept.body.length, holds: 'bytes' });
+  }
+  return out;
+}
+
 export const pageOption = (opened, page) => (page === undefined ? {} : { page: pageAt(opened, page).id });
 
 export async function find(opened, { text, exact, bytes, kind, page, limit = SHOWN }, secret = (v) => v) {
@@ -97,12 +126,20 @@ export async function find(opened, { text, exact, bytes, kind, page, limit = SHO
     return [group, limited(first, limit, list.length)];
   });
   const missed = unsearched(opened);
+  const closed = all.length || bytes ? [] : await unopened(opened, pageOption(opened, page));
   return {
     ...heading(opened),
     total: all.length,
     ...(!isSure(text) && { note: SHORT }),
     ...Object.fromEntries(shown.filter(([, rows]) => rows.total)),
     ...(missed.length && { not_searched: missed }),
+    ...(!all.length && {
+      looked_for: bytes
+        ? 'These bytes, as they are'
+        : `The text as it is and inside ${OPENED}; whole values also as ${DIGESTS}`,
+      not_proven: closed.length ? `${NOT_THERE}, or in what could not be opened` : NOT_THERE,
+      ...(closed.length && { could_not_open: limited(closed.map(closedRow), limit) }),
+    }),
     gaps: gapsOf(opened),
   };
 }

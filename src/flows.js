@@ -2,7 +2,7 @@
 // a digest.
 // This compares values, it does not follow them through the code. The same value in both places is a strong hint, not a proof, so values
 // that turn up everywhere, such as 8 or "true", only count when the field has the name of what was read.
-import { digests, looksLikeDigest } from './digests.js';
+import { digestIn, digests } from './digests.js';
 import { fieldsOf, spelled, uploadOf } from './sent.js';
 import { Beginnings, mayBeAddress, wasmFields } from './wasm-fields.js';
 import { fromBase64, leaves, plainBase64, textOf } from './unwrap.js';
@@ -93,9 +93,10 @@ class Known {
       if (!field.opened && !field.memory) for (const text of long) if (field.text.length > text.length && field.text.includes(text)) hit(text, field, 'inside a longer text');
       // "1920x1080x24"
       if (field.text.length < 60) for (const number of field.text.match(/\d{3,}/g) ?? []) if (number !== field.text && number.length < 7) hit(number, field, 'inside a longer text');
-      if (looksLikeDigest(field.text)) {
+      const digest = digestIn(field.text);
+      if (digest) {
         await this.#digest();
-        const found = this.#digests.get(field.text.toLowerCase());
+        const found = this.#digests.get(digest);
         if (found) hit(found.text, field, `as ${found.method}`);
       }
     }
@@ -190,6 +191,22 @@ export class Flows {
       }
     }
     return into;
+  }
+
+  // Where the values of each API went on a page: name -> [{ to: the item, field, how, sure }], one for each field.
+  async ends(page) {
+    await this.#catchUp();
+    const out = new Map();
+    for (const [to, hits] of this.#hits) {
+      const target = this.#session.items[to - 1];
+      if (page && target.page !== page) continue;
+      for (const { from, name, field, how, sure } of hits) {
+        if (from === to || this.#session.items[from - 1].group === PACKING) continue;
+        if (!out.has(name)) out.set(name, []);
+        out.get(name).push({ to, field, how, sure });
+      }
+    }
+    return out;
   }
 
   // What left the computer, by host. With `lonely` only what no page is known for.

@@ -1,10 +1,12 @@
 // Names known hashes, ciphers and generators in decompiled code, by their constants and by what is done with them.
 //
 // How sure an answer is:
-//   strong     every constant is there and used the way the algorithm uses it. A copy that somebody changed can look
-//              the same, so only its results prove that it is the original
-//   likely     the constants are there, but not everything that is done with them was seen
+//   strong     every constant that tells it from its relatives is there. A copy with another number of rounds or
+//              other shifts can look the same, so only its results prove that it is the original
+//   likely     most of it is there. `missing` names what was not seen, `changed` a constant that is close to the
+//              right one
 //   possible   only a sign that other code can have as well
+import { FAMILIES, KNOWN, TABLES, tableNamed, valuesOf } from './algorithm-list.js';
 import { isNum } from './flow.js';
 import { same, walk } from './formula.js';
 
@@ -12,116 +14,11 @@ const str = JSON.stringify;
 const u32 = (n) => n >>> 0;
 const hex = (n) => (n > 255 ? `0x${n.toString(16)}` : String(n));
 
-// `needs`: a constant, or [operator, constant] for one that has to be used that way. `any`: one of several spellings.
-// `steps`: what has to be an operand of what. `weak`: without the whole shape it says nothing.
-const mul = (n) => ['*', n];
-const KNOWN = [
-  { name: 'FNV-1a, 32 bit', needs: [0x811c9dc5], any: [[mul(0x1000193)], shifts(1, 4, 7, 8, 24)], order: ['^', '*'] },
-  { name: 'FNV-1, 32 bit', needs: [0x811c9dc5], any: [[mul(0x1000193)], shifts(1, 4, 7, 8, 24)], order: ['*', '^'] },
-  { name: 'MurmurHash3, 32 bit', needs: [mul(0xcc9e2d51), mul(0x1b873593), ['+', 0xe6546b64], mul(5)] },
-  { name: 'MurmurHash3, final mix', needs: [mul(0x85ebca6b), mul(0xc2b2ae35), ['>>>', 16], ['>>>', 13]] },
-  { name: 'MurmurHash2', needs: [mul(0x5bd1e995), ['>>>', 24]] },
-  { name: 'xxHash32', needs: [mul(0x9e3779b1), mul(0x85ebca77), mul(0xc2b2ae3d)] },
-  { name: 'cyrb53', needs: [0xdeadbeef, 0x41c6ce57, mul(0x9e3779b1), mul(0x5f356495)] },
-  { name: 'djb2', needs: [5381], any: [[mul(33)], [['<<', 5]]], weak: true },
-  { name: 'sdbm', needs: [], any: [[mul(65599)], [['<<', 6], ['<<', 16], '-']], weak: true }, // prettier-ignore
-  { name: 'Java hashCode', needs: ['charCodeAt'], any: [[mul(31)], [['<<', 5], '-']], weak: true },
-  {
-    name: 'TEA',
-    needs: [DELTA(), ['<<', 4], ['>>>', 5], '^'],
-    not: [
-      ['&', 3],
-      ['>>>', 3],
-    ],
-  },
-  { name: 'XTEA', needs: [DELTA(), ['<<', 4], ['>>>', 5], ['>>>', 11], ['&', 3]] },
-  { name: 'XXTEA', needs: [DELTA(), ['>>>', 5], ['<<', 2], ['>>>', 3], ['<<', 4], ['&', 3]] },
-  {
-    name: 'CRC-32',
-    needs: [
-      ['^', 0xedb88320],
-      ['>>>', 1],
-      ['&', 1],
-    ],
-  },
-  {
-    name: 'CRC-32C',
-    needs: [
-      ['^', 0x82f63b78],
-      ['>>>', 1],
-      ['&', 1],
-    ],
-  },
-  {
-    name: 'Adler-32',
-    needs: [
-      ['%', 65521],
-      ['<<', 16],
-    ],
-  },
-  { name: 'MD5', needs: [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476], table: 'MD5', not: [0xc3d2e1f0] },
-  { name: 'SHA-1', needs: [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0, 0x5a827999, 0x6ed9eba1] },
-  { name: 'SHA-256', needs: [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a], table: 'SHA-256' },
-  { name: 'ChaCha or Salsa20', needs: [0x61707865, 0x3320646e, 0x79622d32, 0x6b206574] },
-  {
-    name: 'mulberry32',
-    needs: [
-      ['+', 0x6d2b79f5],
-      ['>>>', 15],
-      ['>>>', 7],
-      ['>>>', 14],
-    ],
-  },
-  { name: 'xorshift32', needs: [['<<', 13], ['>>>', 17], ['<<', 5], '^'], weak: true },
-  { name: 'Mersenne Twister', needs: [0x9908b0df, 0x9d2c5680, 0xefc60000] },
-  { name: 'a linear congruential generator', needs: [], any: [[mul(1103515245), ['+', 12345]], [mul(1664525), ['+', 1013904223]], [mul(16807)], [mul(48271)]] }, // prettier-ignore
-];
-function shifts(...by) {
-  return by.map((n) => ['<<', n]);
-}
-// Added in one version, subtracted in the other, or counted down from its multiple.
-function DELTA() {
-  return { either: [['+', 0x9e3779b9], ['-', 0x9e3779b9], ['+', 0x61c88647], ['-', 0x61c88647]] }; // prettier-ignore
-}
-
-// What stands in a table is known by calculation, so none has to be written down here.
-const crcTable = (poly) =>
-  Array.from({ length: 256 }, (_, n) => {
-    let c = n;
-    for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ poly : c >>> 1;
-    return c >>> 0;
-  });
-const fractions = (root, count) => {
-  const primes = [];
-  for (let n = 2; primes.length < count; n++) if (primes.every((p) => n % p)) primes.push(n);
-  return primes.map((p) => Math.floor((root(p) % 1) * 2 ** 32));
-};
-function sbox() {
-  const box = new Array(256);
-  let [p, q] = [1, 1];
-  do {
-    p = (p ^ (p << 1) ^ (p & 128 ? 0x11b : 0)) & 255;
-    q ^= q << 1;
-    q ^= q << 2;
-    q = (q ^ (q << 4)) & 255;
-    if (q & 128) q ^= 9;
-    const turn = (n) => ((q << n) | (q >> (8 - n))) & 255;
-    box[p] = q ^ turn(1) ^ turn(2) ^ turn(3) ^ turn(4) ^ 0x63;
-  } while (p !== 1);
-  box[0] = 0x63;
-  return box;
-}
-const TABLES = [
-  ['CRC-32 table', () => crcTable(0xedb88320)],
-  ['CRC-32C table', () => crcTable(0x82f63b78)],
-  ['AES S-box', sbox],
-  ['AES inverse S-box', () => sbox().reduce((out, v, n) => ((out[v] = n), out), [])],
-  ['MD5', () => Array.from({ length: 64 }, (_, n) => Math.floor(Math.abs(Math.sin(n + 1)) * 2 ** 32))],
-  ['SHA-256', () => fractions(Math.cbrt, 64)],
-].map(([name, make]) => ({ name, make, values: null }));
 const NEEDED = 8; // Entries of a table that have to be right
 
-// Tables that the program read from: [{ name, sure, found, object }]
+const WRONG = 0.25; // Part of a table that may be wrong for it to be a changed copy
+
+// Tables that the program read from: [{ name, sure, found, missing, changed, object }]
 export function tablesIn(initial) {
   const lists = new Map();
   for (const [place, v] of initial.cells) {
@@ -134,10 +31,17 @@ export function tablesIn(initial) {
   for (const [id, entries] of lists) {
     if (entries.length < NEEDED) continue;
     for (const table of TABLES) {
-      table.values ??= table.make();
-      if (!entries.every(([n, v]) => table.values[n] === v)) continue;
-      const read = `${entries.length} of ${table.values.length} entries read, all of them right`;
-      out.push({ name: table.name, sure: 'strong', found: [read], object: Number(id) });
+      const values = valuesOf(table);
+      // The table of SHA-256 is the beginning of one of SHA-512, which is read to its end in every run.
+      if (out.some((o) => o.object === Number(id) && o.name === 'SHA-256')) break;
+      const wrong = entries.filter(([n, v]) => values[n] !== v);
+      const right = entries.length - wrong.length;
+      if (right < NEEDED || wrong.length > entries.length * WRONG || entries.some(([n]) => n >= values.length))
+        continue;
+      const read = `${entries.length} of ${values.length} entries read, ${wrong.length ? right : 'all'} of them right`;
+      const changed = wrong.map(([n, v]) => ({ entry: n, expected: hex(values[n]), is: hex(v) }));
+      const sure = wrong.length ? 'likely' : 'strong';
+      out.push({ name: table.name, sure, found: [read], missing: [], changed, object: Number(id) });
     }
   }
   return out;
@@ -202,7 +106,8 @@ function operation(g) {
 // Whether the value that is multiplied was just mixed with ^ or the other way round, also over several statements.
 function ordersIn(blocks, valueOf) {
   const orders = new Set();
-  const bare = (f) => ((f[0] === '|' && valueOf(f[2]) === 0) || (f[0] === '>>>' && valueOf(f[2]) === 0) ? bare(f[1]) : f); // prettier-ignore
+  const bare = (f) =>
+    (f[0] === '|' && valueOf(f[2]) === 0) || (f[0] === '>>>' && valueOf(f[2]) === 0) ? bare(f[1]) : f;
   for (const b of blocks) {
     const last = new Map();
     const from = (f) => bare(last.get(str(bare(f))) ?? bare(f));
@@ -225,49 +130,170 @@ function ordersIn(blocks, valueOf) {
   return orders;
 }
 
-// `functions`: [{ name, blocks }], `initial`: what the program found. [{ name, sure, found, missing, pc, in }]
+// ---- Hashes that begin with the same numbers
+
+const constantsOf = ({ seen }) =>
+  [...seen.keys()]
+    .filter((k) => /^\d+$/.test(k))
+    .map(Number)
+    .filter((n) => n > 0xffff);
+// A constant that somebody changed is still close to the right one: a few bits, or one byte.
+function changedFrom(expected, constants) {
+  const difference = (x) => u32(x ^ expected);
+  const bits = (x) => x.toString(2).replaceAll('0', '').length;
+  const isClose = (x) => bits(x) <= 4 || [0, 8, 16, 24].some((n) => u32(x & ~(255 << n)) === 0);
+  return constants.find((x) => x !== expected && isClose(difference(x))) ?? null;
+}
+const FAMILY_CONSTANTS = new Set([
+  ...FAMILIES.flatMap((f) => [...f.start, ...f.members.flatMap((m) => m.all)]),
+  ...KNOWN.flatMap((k) => [...k.needs, ...(k.any ?? []).flat()]).map((n) => (Array.isArray(n) ? n[1] : n)),
+]);
+
+// Which hash a function belongs to that has the start values of a family. The numbers of the rounds can stand in
+// another
+// function or in a list, but not in one that has start values of its own: that one has its rounds for itself.
+function familyOf(family, use, used, { tables, listed }) {
+  const { start, least = Math.ceil(start.length / 2), members } = family;
+  const own = new Set(constantsOf(use));
+  const hasStart = (constants) => start.filter((n) => constants.has(n)).length >= least;
+  if (!hasStart(own)) return null;
+  const others = used.filter((u) => !hasStart(new Set(constantsOf(u))));
+  const pool = new Set([...own, ...listed, ...others.flatMap(constantsOf)]);
+  const strange = [...pool].filter((n) => !FAMILY_CONSTANTS.has(n));
+  const places = [use, ...others];
+  const inTable = (m) => tables.find((t) => t.name === m.table || t.name.startsWith(`${m.table},`));
+
+  const looked = members.map((member) => {
+    const { all, table, uses = [] } = member;
+    const values = table ? valuesOf(tableNamed(table)) : [];
+    const read = table && inTable(member);
+    const inCode = read ? [] : values.filter((n) => pool.has(n));
+    const isInCode = inCode.length >= NEEDED;
+    const wanted = [...start, ...all, ...(isInCode ? values : [])];
+    const lost = wanted.filter((n) => !pool.has(n));
+    const changed = lost.flatMap((n) => {
+      const is = changedFrom(n, strange);
+      return is === null ? [] : [{ expected: hex(n), is: hex(is) }];
+    });
+    const unseen = uses.filter((u) => !places.some((p) => p.seen.has(u.join(' '))));
+    const missing = [
+      ...lost.map(hex),
+      ...(table && !read && !isInCode ? ['its table'] : []),
+      ...unseen.map((u) => u.join(' ')),
+    ];
+    // What speaks for this one and not only for the family, and what speaks against it.
+    const signs = [
+      ...all.filter((n) => pool.has(n) || changedFrom(n, strange) !== null),
+      ...(read || isInCode ? [table] : []),
+    ];
+    const against = members.flatMap((m) => m.all).filter((n) => own.has(n) && !all.includes(n)).length;
+    const isWhole = !missing.length && !read?.changed.length;
+    return {
+      name: member.name,
+      isWhole,
+      against,
+      signs,
+      missing,
+      changed: [...changed, ...(read?.changed ?? [])],
+      hasUses: uses.length > 0 && !unseen.length,
+    };
+  });
+  return chosen(looked);
+}
+// One member, or all that the same signs speak for.
+function chosen(looked) {
+  const possible = looked.filter((m) => !m.against);
+  const contains = (a, b) => a !== b && a.signs.length > b.signs.length && b.signs.every((n) => a.signs.includes(n));
+  const whole = possible.filter((m) => m.isWhole);
+  const largest = whole.filter((m) => !whole.some((x) => contains(x, m)));
+  if (largest.length === 1 && (largest[0].signs.length || largest[0].hasUses)) return { ...largest[0], sure: 'strong' };
+  const list = largest.length ? largest : possible.length ? possible : looked;
+  const best = list.filter((m) => !list.some((x) => contains(x, m)));
+  const most = Math.max(...best.map((m) => m.signs.length));
+  const tied = best.filter((m) => m.signs.length === most);
+  if (tied.length === 1) return { ...tied[0], sure: 'likely' };
+  const names = tied.map((m) => m.name);
+  // Only what is missing for all of them can be named.
+  const missing = tied[0].missing.filter((x) => tied.every((m) => m.missing.includes(x)));
+  return { name: `${names.slice(0, -1).join(', ')} or ${names.at(-1)}`, sure: 'likely', missing, changed: [] };
+}
+
+// `functions`: [{ name, blocks }], `initial`: what the program found.
+// [{ name, sure, found, missing: what was not seen, changed: [{ expected, is }], pc, in }]
 export function algorithmsIn(functions, initial) {
   const tables = initial ? tablesIn(initial) : [];
+  const listed = initial
+    ? [...initial.cells.values()].filter((v) => Number.isInteger(v) && u32(v) > 0xffff).map(u32)
+    : [];
   const out = [];
-  for (const { name: inside, blocks } of functions) {
-    const { seen, orders } = usesIn(blocks);
-    const placeOf = (need) => {
-      if (need.either) return need.either.map(placeOf).find((x) => x) ?? null;
-      const key = Array.isArray(need) ? need.join(' ') : String(need);
-      return seen.has(key) ? { key, pc: seen.get(key), need } : null;
-    };
-    for (const known of KNOWN) {
-      if (known.not?.some(placeOf)) continue;
-      const spellings = (known.any ?? [[]]).map((more) => [...known.needs, ...more]);
-      const tried = spellings.map((needs) => ({ needs, found: needs.map(placeOf).filter(Boolean) }));
-      const share = (t) => t.found.length / t.needs.length;
-      const [{ needs, found }] = tried.sort((a, b) => share(b) - share(a));
-      const table = known.table ? tables.find((t) => t.name === known.table) : null;
-      const missing = needs.length - found.length;
-      const isOrdered = !known.order || orders.has(known.order.join(''));
-      const sure = judge({ known, found, missing, isOrdered, hasTable: !known.table || !!table });
-      if (!sure) continue;
-      out.push({
-        name: known.name,
-        sure,
-        found: found.map(({ key }) => key.replace(/\d+$/, (n) => hex(Number(n)))),
-        missing: missing + (isOrdered ? 0 : 1) + (known.table && !table ? 1 : 0),
-        pc: Math.min(...found.map((f) => f.pc)),
-        in: inside,
-      });
+  const used = functions.map(({ name: inside, blocks }) => ({ inside, ...usesIn(blocks) }));
+  const taken = new Set();
+  for (const use of used) {
+    for (const family of FAMILIES) {
+      const found = familyOf(family, use, used, { tables, listed });
+      if (!found) continue;
+      const here = family.start.filter((n) => use.seen.has(String(n)));
+      const pc = Math.min(...here.map((n) => use.seen.get(String(n))));
+      const { name, sure, missing, changed } = found;
+      out.push({ name, sure, found: here.map(hex), missing, changed, pc, in: use.inside });
+      for (const t of tables) if (name.startsWith(t.name.split(',')[0])) taken.add(t);
+      break;
     }
+    out.push(...singlesIn(use).filter((a) => !out.some((o) => o.in === a.in && o.name === a.name)));
   }
-  const named = tables.filter((t) => !out.some((o) => o.name === t.name));
   const label = (name) => (/ table|S-box/.test(name) ? name : `${name} table`);
-  return [...best(out), ...named.map((t) => ({ ...t, name: label(t.name), missing: 0 }))];
+  return [...best(out), ...tables.filter((t) => !taken.has(t)).map((t) => ({ ...t, name: label(t.name) }))];
+}
+// Algorithms that share no start values with others.
+function singlesIn({ inside, seen, orders }) {
+  const out = [];
+  const constants = constantsOf({ seen }).filter((n) => !FAMILY_CONSTANTS.has(n));
+  const placeOf = (need) => {
+    if (need.either) return need.either.map(placeOf).find((x) => x) ?? null;
+    const key = Array.isArray(need) ? need.join(' ') : String(need);
+    return seen.has(key) ? { key, pc: seen.get(key), need } : null;
+  };
+  const textOf = (need) =>
+    need.either
+      ? textOf(need.either[0])
+      : [need]
+          .flat()
+          .map((x) => (typeof x === 'number' ? hex(x) : x))
+          .join(' ');
+  for (const known of KNOWN) {
+    if (known.not?.some(placeOf)) continue;
+    const spellings = (known.any ?? [[]]).map((more) => [...known.needs, ...more]);
+    const tried = spellings.map((needs) => ({ needs, found: needs.map(placeOf).filter(Boolean) }));
+    const share = (t) => t.found.length / t.needs.length;
+    const [{ needs, found }] = tried.sort((a, b) => share(b) - share(a));
+    const lost = needs.filter((need) => !placeOf(need));
+    const isOrdered = !known.order || orders.has(known.order.join(''));
+    const sure = judge({ known, found, missing: lost.length, isOrdered });
+    if (!sure) continue;
+    const changed = lost.flatMap((need) => {
+      const expected = Array.isArray(need) ? need[1] : need;
+      const is = expected > 0xffff ? changedFrom(expected, constants) : null;
+      return is === null ? [] : [{ expected: hex(expected), is: hex(is) }];
+    });
+    out.push({
+      name: known.name,
+      sure,
+      found: found.map(({ key }) => key.replace(/\d+$/, (n) => hex(Number(n)))),
+      missing: [...lost.map(textOf), ...(isOrdered ? [] : [`${known.order[0]} before ${known.order[1]}`])],
+      changed,
+      pc: Math.min(...found.map((f) => f.pc)),
+      in: inside,
+    });
+  }
+  return out;
 }
 const isRare = ({ need }) => {
   const n = Array.isArray(need) ? need[1] : need;
   return typeof n === 'number' && n > 0xffff;
 };
-function judge({ known, found, missing, isOrdered, hasTable }) {
+function judge({ known, found, missing, isOrdered }) {
   const rare = found.filter((f) => isRare(f) || f.need.either).length;
-  if (!missing && isOrdered && hasTable) return known.weak ? 'possible' : 'strong';
+  if (!missing && isOrdered) return known.weak ? 'possible' : 'strong';
   if (known.weak) return null;
   // The other order of the same two steps is another algorithm, which has an entry of its own.
   if (known.order && !isOrdered) return null;

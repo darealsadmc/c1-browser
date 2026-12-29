@@ -12,6 +12,8 @@
 // back than that. It may
 // be given a function that picks nodes which keep their history all the same.
 import { Unpacker } from './answers.js';
+import { outputsOf, row, ruleOf } from './bytecodes.js';
+import { longTexts } from './long-texts.js';
 import { numberLike } from './same-code.js';
 
 export class Ref {
@@ -20,6 +22,10 @@ export class Ref {
   }
 }
 export const OTHER = Symbol('not a value that is kept');
+// Whether a value is the one V8 had. The trace cuts long texts, but says how long they are.
+export const isSame = (mine, v) =>
+  Object.is(mine, v) ||
+  (typeof mine === 'string' && v instanceof Ref && v.length === mine.length && mine.startsWith(v.about));
 const PURE =
   /^(imul|fromCharCode|fromCodePoint|charCodeAt|codePointAt|charAt|at|apply|call|abs|ceil|floor|round|trunc|sign|sqrt|pow|min|max|log|exp|sin|cos|tan|atan|atan2|clz32|fround|hypot|cbrt|log2|log10|String|Number|Boolean|parseInt|parseFloat|toString|valueOf|slice|substring|substr|indexOf|join|concat|bind|keys|isArray|from|get|has|hasOwnProperty|split)$/;
 
@@ -29,6 +35,7 @@ const primitive = (v) => v !== OTHER && !(v instanceof Ref);
 
 const TWO = {
   Add: '+',
+  Add_StringConstant_Internalize: '+',
   Sub: '-',
   Mul: '*',
   Div: '/',
@@ -85,6 +92,21 @@ export const CALC = {
   f64: Number,
   imul: Math.imul,
 };
+// Whether two values are equal as far as it can be known here. V8 says the rest: `[] == ''` runs code, two BigInts look
+// the same, and so do two texts that are only known up to a point.
+function equal(a, b, strict) {
+  const isText = (v) => typeof v === 'string' || (v instanceof Ref && v.what === 'text');
+  if (isText(a) && isText(b)) {
+    if (isSame(a, b) || isSame(b, a)) return OTHER; // What was cut can differ
+    const start = (v) => v.about ?? v.slice(0, 1024);
+    return a instanceof Ref && b instanceof Ref && a.length === b.length && start(a) === start(b) ? OTHER : a === b;
+  }
+  if (a === OTHER && b === OTHER) return OTHER;
+  const same = a === b;
+  if (strict || same || (a instanceof Ref && b instanceof Ref)) return same;
+  const nothing = (v) => v === null || v === undefined;
+  return nothing(a) || nothing(b) ? false : OTHER;
+}
 const falsy = (v) => (v instanceof Ref || v === OTHER ? false : !v);
 // What a jump asks about the accumulator. Whether it jumps when the answer is yes or no does not matter here.
 const QUESTIONS = {
@@ -101,6 +123,28 @@ const QUESTIONS = {
 };
 const is = (op, a, v) => ({ op, args: [a, constant(v)], v: a.v === v || (op === '==' && a.v === undefined) });
 
+// What the name of a bytecode says, worked out once: a trace runs the same few bytecodes millions of times.
+const DOES = Symbol('what a bytecode does'); // A symbol, because src/same-code.js compares instructions as JSON
+const doings = new Map();
+function doingOf(name) {
+  if (doings.has(name)) return doings.get(name);
+  const smi = name.endsWith('Smi') && name.slice(0, -3) in TWO;
+  const doing = {
+    star: /^Star\d+$/.test(name) ? `r${name.slice(4)}` : null,
+    two: TWO[smi ? name.slice(0, -3) : name] ?? null,
+    smi,
+    asks: name.startsWith('JumpIf') ? (QUESTIONS[name.slice(6).replace(/Constant$/, '')] ?? null) : null,
+    isJumpIf: name.startsWith('JumpIf'),
+    moves: /^(Jump|Switch)/.test(name),
+    ends: /^(Return|SuspendGenerator|Throw|ReThrow)$/.test(name),
+    hasContext: /ContextSlot/.test(name),
+    loadsContext: /^Lda.*ContextSlot/.test(name),
+    storesContext: /^Sta.*ContextSlot/.test(name),
+    isCurrent: /Current/.test(name),
+  };
+  doings.set(name, doing);
+  return doing;
+}
 export function codesOf(records) {
   const codes = new Map();
   for (const { kind, fields: f } of records) {
@@ -109,7 +153,7 @@ export function codesOf(records) {
     const at = new Map(
       code.map(([offset, name, ...operands], n) => [
         offset,
-        { offset, name, operands, next: code[n + 1]?.[0] ?? length },
+        { offset, name, operands, next: code[n + 1]?.[0] ?? length, [DOES]: doingOf(name) },
       ]),
     );
     codes.set(f.object, {
@@ -141,34 +185,53 @@ export const isCode = (v) => v instanceof Ref && /^(function|native|bound)$/.tes
 //   put(frame, name, node)                   a variable of a function
 //   branch(node, answer, frame, instruction)
 //   pick(node, frame, instruction)           a switch with a jump table
+//   asked(node)                              `key in object`
 //   call(node, frame                         a function whose code is not in the recording, or one that counts as
 //   outside
 //   outside(call)                            asked when a function of the script begins: is it something the VM
 //   calls, and no part of it?
 //   caught(frame)                            an error arrived in this function
 //   head(frame, offset)                      the beginning of a round of a loop
-//   leave(frame)
+//   enter(frame, caller, passed), leave(frame, caller)
+//   glanced(frame, range)                    a function that enter() gave a `text`, its result, was passed over
 export class Shadow {
   steps = 0;
+  skipped = 0; // Those of functions that were left out
   compared = 0; // Results that both V8 and this gave: all of them when the recording has every value
+  unhandled = new Map(); // Bytecodes that neither this file nor src/bytecodes.js knows, and how often they ran
   odd = 0; // Results that came out differently here. More than none means that something is not understood.
   #codes;
   #eyes;
   #frames = [];
   #objects = new Map();
   #texts = new Map();
+  #long; // Texts of the script, for those that the steps have only the beginning of
   #cells = new Map(); // Place -> { node, epoch }
   #lengths = new Map(); // Of arrays, by their number
   #epoch = 0;
   #epochs = 0;
   #newest = 0; // The highest number an object had so far
+  // V8 says that a function has ended when it sees another one that is not deeper on the machine's stack. A built-in
+  // that calls back from deeper inside, such as JSON.stringify, makes it look as if one callback ran the next. These
+  // are the ones above the function on top that were ended here already, and that V8 still counts.
+  #ghosts = 0;
   #serial = 0;
   #keep = null;
+  #rounds = false;
+  // What src/decoders.js found. Functions that only turn constants into texts are left out, and what they give is a
+  // constant like any other: position of a call -> { to, gone, texts, steps }.
+  calls = new Map();
+  definitions = []; // Where the recording describes objects and texts, which must not be left out
+  defined = []; // The same positions, as they were met
+  position = 0; // Where the record that is read now begins
+  lists = new Set(); // Arrays of constants, by number
+  answers = new Map(); // Questions with only one answer, "object property" -> true or false
 
   // `like`: functions of another recording of the same code, whose numbers these get.
   constructor(records, eyes = {}, like = null) {
     this.#codes = like ? numberLike(codesOf(records), like) : codesOf(records);
     this.#eyes = eyes;
+    this.#long = longTexts(records);
   }
   get codes() {
     return this.#codes;
@@ -179,6 +242,16 @@ export class Shadow {
   cut(keep = null) {
     this.#epoch = ++this.#epochs;
     this.#keep = keep;
+  }
+  // For a new round of a loop in the function that runs now: only this function and those it calls forget what was
+  // calculated before. Its caller goes on where it was.
+  cutRound() {
+    this.#rounds = true;
+    this.#frames.at(-1).since = this.#epoch = ++this.#epochs;
+  }
+  #isOld(held) {
+    if (this.#rounds) return held.epoch < this.#frames.at(-1).since;
+    return held.epoch !== this.#epoch;
   }
   // For what runs in the middle of a stretch and is cut on its own: what was calculated before goes on after it.
   setAside() {
@@ -191,19 +264,92 @@ export class Shadow {
 
   run(bytes, until = Infinity) {
     const in_ = new Unpacker(bytes);
-    while (!in_.done && this.steps < until) {
+    let gone = 0; // Functions that end in this record and were left out
+    while (!in_.done && this.steps - this.skipped < until) {
+      this.position = in_.at;
       const head = in_.varint();
-      const rest = Math.floor(head / 4);
-      if (head % 4 === 3) this.#define(in_);
-      else if (head % 4 === 1) this.#enter(in_, rest);
-      else {
-        if (head % 4 === 2) this.#leave(rest);
-        else this.#step(in_, number(Math.floor(rest / 2)), rest % 2 === 1);
+      const rest = Math.floor(head / 4) - (head % 4 === 1 || head % 4 === 2 ? gone : 0);
+      const skipped = head % 4 === 1 ? this.calls.get(this.position) : undefined;
+      if (head % 4 !== 3) gone = 0;
+      if (skipped) {
+        if (rest) this.#leave(rest);
+        this.#endFinished();
+        this.#skip(in_, skipped);
+        gone = skipped.gone;
+      } else if (head % 4 === 3) {
+        this.defined.push(this.position);
+        this.#define(in_);
+      } else if (head % 4 === 1) {
+        const { text, code } = this.#enter(in_, rest);
+        if (text === undefined) continue;
+        const frame = this.#frames.pop();
+        this.#ghosts = frame.ghosts;
+        const range = { from: this.position, text, ...this.#glance(in_, code) };
+        this.#skip(in_, { ...range, steps: 0 });
+        gone = range.gone;
+        this.#eyes.glanced(frame, range);
+      } else {
+        if (head % 4 === 2) {
+          if (rest) this.#leave(rest);
+        } else this.#step(in_, number(Math.floor(rest / 2)), rest % 2 === 1);
       }
     }
     return this;
   }
 
+  // Passes a function without following what it calculates, for one whose result is known. Gives where it ended, how
+  // many functions V8 says have ended there, and whether it is a ghost from then on.
+  #glance(in_, code) {
+    const running = [{ code, next: 0 }];
+    const before = this.steps;
+    for (;;) {
+      const to = in_.at;
+      if (in_.done) return { to, gone: running.length, steps: this.steps - before }; // The recording ends in here
+      const head = in_.varint();
+      const rest = Math.floor(head / 4);
+      const kind = head % 4;
+      if (kind === 3) {
+        this.defined.push(to);
+        this.#define(in_);
+        continue;
+      }
+      if (kind === 1 || kind === 2) {
+        if (rest >= running.length) return { to, gone: running.length, steps: this.steps - before };
+        const [{ last }] = running;
+        if (kind === 1 && running.length - rest === 1 && last?.[DOES].ends)
+          return { to, gone: rest, isGhost: true, steps: this.steps - before };
+        running.length -= rest;
+        if (kind === 2) continue;
+        running.push({ code: this.#codes.get(in_.varint()), next: 0 });
+        for (let n = in_.varint(); n; n--) this.#value(in_);
+        continue;
+      }
+      const f = running.at(-1);
+      const moved = number(Math.floor(rest / 2));
+      if (rest % 2) this.#value(in_);
+      const i = f.code.at.get(f.next + moved);
+      f.next = i.next;
+      f.last = i;
+      this.steps++;
+      if (i[DOES].hasContext) in_.varint();
+    }
+  }
+  #skip(in_, { to, text, steps, isGhost }) {
+    if (isGhost) this.#ghosts++;
+    let n = this.definitions.findIndex((at) => at > this.position);
+    for (; n >= 0 && this.definitions[n] < to; n++) {
+      in_.goTo(this.definitions[n]);
+      in_.varint();
+      this.#define(in_);
+    }
+    in_.goTo(to);
+    this.steps += steps;
+    this.skipped += steps;
+    const caller = this.#frames.at(-1);
+    if (!caller) return;
+    caller.entered = true;
+    caller.returned = constant(text);
+  }
   #define(in_) {
     const text = in_.varint();
     const id = in_.varint();
@@ -212,7 +358,8 @@ export class Shadow {
       const length = in_.varint();
       const here = chars();
       // One that is not here whole must not be calculated with.
-      this.#texts.set(id, here.length === length ? here : new Ref(id, 'text', here));
+      const whole = here.length === length ? here : this.#long.whole(here, length);
+      this.#texts.set(id, whole ?? Object.assign(new Ref(id, 'text', here), { length }));
       return;
     }
     const [what, about] = [in_.text().toString('latin1'), in_.text().toString('latin1')];
@@ -252,7 +399,9 @@ export class Shadow {
 
   #enter(in_, ended) {
     if (ended) this.#leave(ended);
+    this.#endFinished();
     const code = this.#codes.get(in_.varint());
+    if (!code) throw new Error('A function without its bytecodes: the trace cannot be read');
     const values = Array.from({ length: in_.varint() }, () => this.#value(in_));
     const passed = this.#passed(this.#frames.at(-1), code);
     const caller = this.#frames.at(-1);
@@ -267,18 +416,23 @@ export class Shadow {
       id: ++this.#serial,
       given: this.#allGiven(values, passed),
       newest: this.#newest,
+      since: caller?.since ?? 0,
+      ghosts: this.#ghosts,
     };
+    this.#ghosts = 0;
     if (caller) caller.entered = true;
     this.#frames.push(frame);
+    this.#eyes.enter?.(frame, caller, passed);
     values.forEach((v, n) => {
       const node =
-        passed[n] && Object.is(passed[n].v, v)
+        passed[n] && isSame(passed[n].v, v)
           ? passed[n]
           : v instanceof Ref || v === undefined
             ? constant(v)
             : this.#given(v, `parameter ${n}`);
       this.#put(frame, n ? `a${n - 1}` : '<this>', node);
     });
+    return frame;
   }
   // `this` and every argument, also those without a parameter, which only the caller shows.
   #allGiven(values, passed) {
@@ -316,16 +470,33 @@ export class Shadow {
     if (name === 'call' && is(call.receiver)) return call.args;
     return [];
   }
+  // Another function begins. One that has run its last bytecode did not call it.
+  #endFinished() {
+    const top = this.#frames.at(-1);
+    if (!top?.last?.[DOES].ends) return;
+    top.isGhost = true;
+    const above = this.#ghosts;
+    this.#leave(above + 1);
+    this.#ghosts = top.ghosts + 1 + above;
+  }
   #leave(count) {
     let gone;
     for (let n = 0; n < count && this.#frames.length; n++) {
+      if (this.#ghosts) {
+        this.#ghosts--;
+        continue;
+      }
       gone = this.#frames.pop();
+      this.#ghosts = gone.ghosts;
       // It ended in the middle of a call: that call threw.
       if (gone.failed && gone.last?.name !== 'Return' && !gone.entered) gone.failed();
-      this.#eyes.leave?.(gone);
+      this.#eyes.leave?.(gone, this.#frames.at(-1));
     }
+    if (!gone) return;
     const top = this.#frames.at(-1);
-    if (top) top.returned = gone?.last?.name === 'Return' && gone.outside === top.outside ? gone.acc : undefined;
+    // What a generator gives when it stops is what the call gives.
+    const gave = /^(Return|SuspendGenerator)$/.test(gone?.last?.name);
+    if (top) top.returned = gave && gone.outside === top.outside ? gone.acc : undefined;
   }
 
   #step(in_, moved, hasValue) {
@@ -335,13 +506,13 @@ export class Shadow {
     const offset = f.next + moved;
     this.#finish(f, hasValue, v, offset);
     const i = f.code.at.get(offset);
-    if (!i) throw new Error(`No bytecode at ${offset} of ${f.code.name || 'a function'}`);
+    if (!i) throw new Error(`No bytecode at ${offset} of ${f.code.name || 'a function'}: the trace cannot be read`);
     this.steps++;
     f.last = i;
     f.next = i.next;
     this.#eyes.at?.(this.steps, f, i);
     if (f.code.heads.has(offset)) this.#eyes.head?.(f, offset);
-    this.#execute(f, i, /ContextSlot/.test(i.name) ? in_.varint() : 0);
+    this.#execute(f, i, i[DOES].hasContext ? in_.varint() : 0);
   }
   // What the last bytecode of this function gave is known now.
   #finish(f, hasValue, v, offset) {
@@ -356,28 +527,30 @@ export class Shadow {
       f.acc = pending(hasValue ? v : undefined);
       f.call = null;
     } else if (hasValue) {
-      const same = Object.is(f.acc.v, v);
+      const same = isSame(f.acc.v, v);
       if (f.last && v !== OTHER && f.acc.v !== OTHER) {
         this.compared++;
         if (!same) this.odd++;
       }
-      if (!same) f.acc = this.#given(v, f.last?.name);
+      const known = f.acc.v === OTHER && f.acc.args.length && !['cell', 'call'].includes(f.acc.op);
+      if (!same) f.acc = known ? { ...f.acc, v } : this.#given(v, f.last?.name);
     }
     f.returned = undefined;
     f.failed = null;
     f.entered = false;
     // V8 ran a short store itself, right after the bytecode before it.
     const between = this.#between(f, offset);
-    if (between) this.#put(f, `r${between.name.slice(4)}`, f.acc);
+    if (between) this.#put(f, between, f.acc);
   }
+  // Gives the register that it stored into.
   #between(f, offset) {
+    if (offset === f.next || f.last?.[DOES].moves) return null;
     const i = f.code.at.get(f.next);
-    const ran = i && offset !== f.next && i.next === offset && /^Star\d+$/.test(i.name);
-    return ran && !/^Jump|^Switch/.test(f.last?.name) ? i : null;
+    return i && i.next === offset ? i[DOES].star : null;
   }
   // The function goes on somewhere else, and no jump took it there.
   #isCaught(f, offset) {
-    return offset !== f.next && !/^Jump|^Switch/.test(f.last.name) && !this.#between(f, offset);
+    return offset !== f.next && !f.last[DOES].moves && !this.#between(f, offset);
   }
 
   #put(f, name, node) {
@@ -387,7 +560,7 @@ export class Shadow {
   #get(f, name) {
     const held = f.regs.get(name);
     if (!held) return constant(OTHER);
-    if (held.epoch !== this.#epoch && !this.#keep?.(held.node)) {
+    if (this.#isOld(held) && !this.#keep?.(held.node)) {
       held.node = {
         op: 'reg',
         args: [],
@@ -403,11 +576,12 @@ export class Shadow {
   }
   // Reads a place. `v` is what V8 got there.
   #load(object, key, v) {
+    if (key.op === 'const' && this.lists.has(object.v?.id) && primitive(v)) return constant(v);
     this.#eyes.touch?.(object, key);
     const cell = this.#place(object, key);
     const held = cell && this.#cells.get(cell);
     let node = held?.node;
-    if (!held || !Object.is(node.v, v) || (held.epoch !== this.#epoch && !this.#keep?.(node))) {
+    if (!held || !isSame(node.v, v) || (this.#isOld(held) && !this.#keep?.(node))) {
       node = { op: 'cell', args: [object, key], v, cell, serial: ++this.#serial };
       if (cell) this.#cells.set(cell, { node, epoch: this.#epoch });
     } else if (typeof key.v === 'number' && node.cell !== cell && object.v.what !== 'scope') {
@@ -448,44 +622,46 @@ export class Shadow {
 
   #two(op, a, b) {
     if (!primitive(a.v) || !primitive(b.v)) {
-      const v = /^[!=]=/.test(op) ? a.v === b.v : OTHER;
+      const v = /^==/.test(op) ? equal(a.v, b.v, op === '===') : OTHER;
       return { op, args: [a, b], v };
     }
-    return { op, args: [a, b], v: CALC[op](a.v, b.v) };
+    const v = CALC[op](a.v, b.v);
+    return a.op === 'const' && b.op === 'const' ? constant(v) : { op, args: [a, b], v };
   }
   #one(op, a) {
     return { op, args: [a], v: primitive(a.v) ? CALC[op](a.v) : op === '!' ? false : op === 'bool' ? true : OTHER };
   }
 
   #execute(f, i, context) {
-    const { name, operands: o } = i;
-    const acc = f.acc;
+    const { name, operands: o, [DOES]: does } = i;
+    const { acc } = f;
+    if (does.star) {
+      this.#put(f, does.star, acc);
+      return;
+    }
+    if (does.two) {
+      f.acc = does.smi ? this.#two(does.two, acc, constant(o[0])) : this.#two(does.two, this.#get(f, o[0]), acc);
+      return;
+    }
+    if (does.isJumpIf) {
+      const asked = does.asks?.(acc);
+      if (asked) this.#eyes.branch?.(asked, !falsy(asked.v), f, i);
+      return;
+    }
+    if (does.loadsContext && context) {
+      const [object, key] = [constant(this.#context(context)), constant(does.isCurrent ? o[0] : o[1])];
+      f.pending = (v) => this.#load(object, key, v);
+      return;
+    }
+    if (does.storesContext && context) {
+      this.#store(constant(this.#context(context)), constant(does.isCurrent ? o[0] : o[1]), acc);
+      return;
+    }
     const pool = (n) => constant(f.code.constants[o[n]]);
     // V8 tells what comes out; the node says how. A calculation that comes out differently here is not understood.
     const wait = (make) => {
       f.pending = make;
     };
-    const slot = () => ({
-      object: constant(this.#context(context)),
-      key: constant(/Current/.test(name) ? o[0] : o[1]),
-    });
-    if (/^Star\d+$/.test(name)) {
-      this.#put(f, `r${name.slice(4)}`, acc);
-      return;
-    }
-    if (name in TWO || (name.endsWith('Smi') && name.slice(0, -3) in TWO)) {
-      const smi = name.endsWith('Smi');
-      const op = TWO[smi ? name.slice(0, -3) : name];
-      const node = smi ? this.#two(op, acc, constant(o[0])) : this.#two(op, this.#get(f, o[0]), acc);
-      f.acc = node;
-      return;
-    }
-    if (name.startsWith('JumpIf')) {
-      const what = name.slice(6).replace(/Constant$/, '');
-      const asked = QUESTIONS[what]?.(acc);
-      if (asked) this.#eyes.branch?.(asked, !falsy(asked.v), f, i);
-      return;
-    }
     switch (name) {
       case 'Ldar':
         f.acc = this.#get(f, o[0]);
@@ -515,6 +691,7 @@ export class Shadow {
         f.acc = constant(false);
         return;
       case 'LdaTheHole':
+      case 'LdaTdzHole':
         f.acc = constant(OTHER);
         return;
       case 'LdaConstant':
@@ -522,6 +699,9 @@ export class Shadow {
         return;
       case 'Inc':
         f.acc = this.#two('+', acc, constant(1));
+        return;
+      case 'ForInStep':
+        this.#put(f, o[0], this.#two('+', this.#get(f, o[0]), constant(1)));
         return;
       case 'Dec':
         f.acc = this.#two('-', acc, constant(1));
@@ -548,6 +728,9 @@ export class Shadow {
         return;
       case 'TestUndefined':
         f.acc = this.#two('===', acc, constant(undefined));
+        return;
+      case 'TestUndetectable': // `== null`, and V8 says it because of document.all
+        wait((v) => ({ op: '==', args: [acc, constant(null)], v }));
         return;
       case 'TestTypeOf':
         f.acc = this.#two('===', this.#typeOf(acc), constant(TYPES[o[0]]));
@@ -579,17 +762,18 @@ export class Shadow {
         return;
       case 'GetNamedProperty': {
         const [object, key] = [this.#get(f, o[0]), pool(1)];
-        wait((v) => this.#read(object, key, v));
+        wait((v) => this.#read(f, object, key, v));
         return;
       }
       case 'GetKeyedProperty':
       case 'GetEnumeratedKeyedProperty': {
         const object = this.#get(f, o[0]);
-        wait((v) => this.#read(object, acc, v));
+        wait((v) => this.#read(f, object, acc, v));
         return;
       }
       case 'SetNamedProperty':
       case 'DefineNamedOwnProperty':
+      case 'DefineNamedOwnPropertyInLiteral':
         this.#store(this.#get(f, o[0]), pool(1), acc);
         f.acc = constant(OTHER);
         return;
@@ -620,17 +804,14 @@ export class Shadow {
         this.#call(f, o[0], self ? this.#get(f, self) : constant(undefined), rest);
         return;
       }
+      case 'TestIn':
+      case 'TestInstanceOf': {
+        const args = [this.#get(f, o[0]), acc];
+        const op = name === 'TestIn' ? 'in' : 'instanceof';
+        wait((v) => this.#asked({ op, args, v, serial: ++this.#serial }));
+        return;
+      }
       default:
-    }
-    if (/^LdaImmutable.*ContextSlot|^Lda.*ContextSlot/.test(name) && context) {
-      const { object, key } = slot();
-      wait((v) => this.#load(object, key, v));
-      return;
-    }
-    if (/^Sta.*ContextSlot/.test(name) && context) {
-      const { object, key } = slot();
-      this.#store(object, key, acc);
-      return;
     }
     if (name === 'Construct' || name === 'ConstructWithSpread') {
       const args = row(o[1], o[2]).map((r) => this.#get(f, r));
@@ -649,7 +830,43 @@ export class Shadow {
       wait((v) => this.#made(f, { name: 'fresh', kind, args: [] }, v));
       return;
     }
+    const rule = ruleOf(name);
+    if (!rule) this.unhandled.set(name, (this.unhandled.get(name) ?? 0) + 1);
+    for (const register of outputsOf(i))
+      this.#put(f, register, name === 'ToObject' && acc.v instanceof Ref ? acc : this.#given(OTHER, name));
+    if (name === 'SuspendGenerator') this.#suspend(f, o[0]);
+    if (name === 'ResumeGenerator') this.#resume(f, o[0]);
+    if (rule === 'nothing') return;
     wait((v) => (v === undefined ? constant(undefined) : v instanceof Ref ? constant(v) : this.#given(v, name)));
+  }
+  // A generator or an async function stops, and later goes on in a new frame with the registers it had.
+  #suspend(f, register) {
+    const { number: code } = f.code;
+    if (!this.#suspended.has(code)) this.#suspended.set(code, new Map());
+    const { v } = this.#get(f, register);
+    this.#suspended.get(code).set(v instanceof Ref ? v.id : f.id, new Map(f.regs));
+  }
+  #resume(f, register) {
+    const all = this.#suspended.get(f.code.number);
+    if (!all) return;
+    const asked = this.#frames.at(-2)?.call?.receiver?.v?.id;
+    // Without a call to next() it is only certain when no other one waits.
+    const id = all.has(asked) ? asked : all.size === 1 ? [...all.keys()][0] : undefined;
+    if (id === undefined) return;
+    for (const [name, { node }] of all.get(id)) {
+      const now = f.regs.get(name)?.node;
+      if (!/^a\d|^</.test(name) || (now && Object.is(now.v, node.v))) this.#put(f, name, node);
+    }
+    all.delete(id);
+    if (!f.regs.has(register)) this.#put(f, register, this.#given(OTHER, 'ResumeGenerator'));
+  }
+  #asked(node) {
+    const [key, object] = node.args;
+    if (node.op !== 'in') return node;
+    const answer = key.op === 'const' ? this.answers.get(`${object.v?.id} ${key.v}`) : undefined;
+    if (answer !== undefined && answer === node.v) return constant(answer);
+    this.#eyes.asked?.(node);
+    return node;
   }
   // A new object. Like a call, it stays where it is: made twice, it is two objects.
   #made(f, about, v) {
@@ -673,12 +890,14 @@ export class Shadow {
     return { op: 'typeof', args: [node], v: type };
   }
   #contexts = new Map();
+  #suspended = new Map(); // Code -> generator -> its registers
   #context(id) {
     if (!this.#contexts.has(id)) this.#contexts.set(id, new Ref(`c${id}`, 'scope', ''));
     return this.#contexts.get(id);
   }
   // A property. The length of an array follows from what was put into it.
-  #read(object, key, v) {
+  #read(f, object, key, v) {
+    if (f.returned && isSame(f.returned.v, v)) return f.returned; // A getter of the script
     if (key.v === 'length' && object.v instanceof Ref && this.#lengths.has(object.v.id))
       this.#lengths.set(object.v.id, v);
     return this.#load(object, key, v);
@@ -710,20 +929,23 @@ export class Shadow {
     };
     f.failed = () => called(OTHER);
     f.pending = (v) => {
-      if (f.returned && Object.is(f.returned.v, v)) return f.returned;
+      if (f.returned && isSame(f.returned.v, v)) return f.returned;
       const list =
         !lookedUp && receiver.v instanceof Ref && this.#lengths.has(receiver.v.id) ? receiver.v.id : undefined;
       if (native && list !== undefined && name === 'push') return this.#push(receiver, args, v);
       if (native && list !== undefined && name === 'pop') return this.#pop(receiver, v);
       if (native && !lookedUp && name === 'imul') return { op: 'imul', args, v };
       // A program can be kept in a text.
-      if (native && !lookedUp && name === 'charCodeAt' && typeof receiver.v === 'string') {
+      const { v: self } = receiver;
+      const isText = typeof self === 'string' || (self instanceof Ref && self.what === 'text');
+      if (native && !lookedUp && name === 'charCodeAt' && isText) {
+        const at = args[0] ?? constant(0);
         const node = {
           op: 'cell',
           as: 'char',
-          args: [receiver, args[0] ?? constant(0)],
+          args: [receiver, at],
           v,
-          cell: null,
+          cell: this.#place(receiver, at),
           serial: ++this.#serial,
         };
         this.#eyes.load?.(node, receiver, node.args[1]);
@@ -753,13 +975,15 @@ export class Shadow {
     return node;
   }
 }
+// Written in the code, or read from a list of constants by a number that is written in the code.
+export const isFixed = (node) => {
+  if (!node || node.op === 'const') return true;
+  if (node.op === 'cell') return node.args[0].v?.what === 'Array' && isFixed(node.args[1]) && primitive(node.v);
+  return node.op !== 'given' && node.op !== 'reg' && node.op !== 'call' && node.args.length > 0 && node.args.every(isFixed); // prettier-ignore
+};
 const TYPES = ['number', 'string', 'symbol', 'boolean', 'bigint', 'undefined', 'function', 'object']; // V8's TestTypeOfFlags
 const GLOBAL = constant(new Ref('global', 'scope', 'global'));
 const LENGTH = constant('length');
-const row = (first, count) => {
-  const [, kind, n] = /^(\D+)(\d+)$/.exec(first) ?? [];
-  return kind ? Array.from({ length: count }, (_, k) => `${kind}${Number(n) + k}`) : [];
-};
 // a + 2 - 1 is a + 1: the top of a stack has to look the same however it was reached.
 export function plus(node, n) {
   if (!n) return node;

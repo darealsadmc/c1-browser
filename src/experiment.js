@@ -1,6 +1,9 @@
-// "If the page had read something else here, then this would follow." Runs a recorded page again offline with one answer changed, next to a
-// run with nothing changed, and says whether what was expected came true. The expectation is stated first, so it cannot be fitted to what
-// happened. Both runs live in a store of their own that is removed afterwards: what a page packs for a changed answer is not kept.
+// "If the page had read something else here, then this would follow." Runs a recorded page again offline with one
+// answer changed, next to a
+// run with nothing changed, and says whether what was expected came true. The expectation is stated first, so it
+// cannot be fitted to what
+// happened. Both runs live in a store of their own that is removed afterwards: what a page packs for a changed answer
+// is not kept.
 import { ANSWER, plainName, spokenName } from './answers.js';
 import { capture } from './capture.js';
 import { fields } from './diff.js';
@@ -28,7 +31,8 @@ function otherAnswer(run, value) {
   return { ...run, kind: wide ? ANSWER.utf16 : ANSWER.latin1, text: Buffer.from(value, wide ? 'utf16le' : 'latin1') };
 }
 
-// `page` and `call` (both from 1) narrow it down to one page and one call of it; without them every call gets the value.
+// `page` and `call` (both from 1) narrow it down to one page and one call of it; without them every call gets the
+// value.
 export function changeTape(tape, { api, value, page, call }) {
   const realms = readTapes(tape);
   const names = [...new Set(realms.flatMap((r) => [...r.apis.keys()]))];
@@ -83,7 +87,8 @@ export function judge(before, after, { expect, where = '', text }) {
       };
     if (changed.length)
       return verdict(expect === 'changes', `${changed.length} of ${steady.length} steady fields became different`);
-    // Something hashed together with a random number looks different every time, whether the change reached it or not.
+    // Something hashed together with a random number looks different every time, whether the change reached it or
+    // not.
     if (counts.moves_by_itself)
       return {
         result: 'undecided',
@@ -117,49 +122,64 @@ const asked = (tape) => {
   return out;
 };
 
-// Replays a session as it was and with the change: { change, plain, changed }, each { sent, report, asked }. `why` instead of the last two
-// says that nothing can be concluded.
-async function bothWays(store, id, asks, { step = () => {}, ...options }) {
+// Gives `use` a way to replay a session with other answers: `again(asks)` for a changed run, `again()` for one with
+// nothing
+// changed; each { sent, report, asked, change }. The runs are gone when `use` is done.
+async function replaying(store, id, options, use) {
   const source = store.instance(id);
   const config = tapeOf(store, source);
   if (!config.tape || !config.exact)
     throw new Error(
       `Session ${id} does not hold every answer its page was given, so nothing in it can be changed. Capture it with the C1 browser`,
     );
-  const { tape, ...what } = changeTape(store.get(config.tape), asks);
-
+  const recorded = store.get(config.tape);
   const room = Store.temporary();
+  const again = async (asks) => {
+    const { tape, ...change } = asks ? changeTape(recorded, asks) : {};
+    const from = store.copyInstance(id, room);
+    if (tape) room.update('instances', from, { config: JSON.stringify({ ...config, tape: room.put(tape) }) });
+    const made = await capture(room, source.url, { headless: true, ...options, replay: room.instance(from) });
+    const { replay: report, tape: got } = JSON.parse(room.instance(made).config);
+    return { sent: sentIn(room, made), report, asked: got ? asked(room.get(got)) : new Map(), change };
+  };
   try {
-    const same = store.copyInstance(id, room);
-    const other = store.copyInstance(id, room);
-    room.update('instances', other, { config: JSON.stringify({ ...config, tape: room.put(tape) }) });
-    const run = async (from) => {
-      const made = await capture(room, source.url, { headless: true, ...options, replay: room.instance(from) });
-      const { replay: report, tape: got } = JSON.parse(room.instance(made).config);
-      return { sent: sentIn(room, made), report, asked: got ? asked(room.get(got)) : new Map() };
-    };
-    step(0, 2, 'Replaying with nothing changed');
-    const plain = await run(same);
-    step(1, 2, `Replaying with another ${what.api}`);
-    const changed = await run(other);
-    step(2, 2, 'Comparing');
-    const change = { api: what.api, times: what.times };
-    const unable = [plain, changed].find((r) => !r.report?.able);
-    if (unable)
-      return { change, why: `The replay got no recorded answers: ${unable.report?.why ?? 'this browser cannot replay'}` };
-    const left = changed.report.pages
-      .flatMap((p) => p.apis)
-      .filter((a) => a.api === what.api)
-      .reduce((n, a) => n + a.left, 0);
-  if (left >= what.times) return { change, why: 'In the replay the page did not ask this' };
-    return { change, plain, changed };
+    return await use(again, recorded);
   } finally {
     room.remove();
   }
 }
 
+// Why a changed run says nothing, if it does not.
+function useless(changed) {
+  if (!changed.report?.able) return NO_ANSWERS(changed.report);
+  const { api, times } = changed.change;
+  const asks = changed.report.pages.flatMap((p) => p.apis).filter((a) => a.api === api);
+  const left = asks.reduce((n, a) => n + a.left, 0);
+  return left >= times ? 'In the replay the page did not ask this' : undefined;
+}
+const NO_ANSWERS = (report) => `The replay got no recorded answers: ${report?.why ?? 'this browser cannot replay'}`;
+
+// Replays a session as it was and with the change: { change, plain, changed }, each as above. `why` instead of the
+// last two
+// says that nothing can be concluded.
+function bothWays(store, id, asks, { step = () => {}, ...options }) {
+  return replaying(store, id, options, async (again, recorded) => {
+    const { tape: _, ...change } = changeTape(recorded, asks); // So that a wrong name is told before anything runs
+    step(0, 2, 'Replaying with nothing changed');
+    const plain = await again();
+    step(1, 2, `Replaying with another ${change.api}`);
+    const changed = await again(asks);
+    step(2, 2, 'Comparing');
+    const why = plain.report?.able ? useless(changed) : NO_ANSWERS(plain.report);
+    return why ? { change, why } : { change, plain, changed };
+  });
+}
+
 const OFFLINE = 'Offline: no server saw any of this.';
-const names = (list) => ({ total: list.length, items: list.slice(0, SHOWN).map((name) => fromPage('request', { name })) });
+const names = (list) => ({
+  total: list.length,
+  items: list.slice(0, SHOWN).map((name) => fromPage('request', { name })),
+});
 
 export async function experiment(store, id, { api, value, page, call, ...expected }, options = {}) {
   if (/^(contains|lacks)$/.test(expected.expect) && !expected.text) throw new Error('Say which text');
@@ -173,18 +193,17 @@ export async function experiment(store, id, { api, value, page, call, ...expecte
     control: {
       same: plain.report.same,
       note: plain.report.same
-        ? 'With nothing changed the page was told exactly what it was told before'
+        ? 'With nothing changed all recorded answers were given again'
         : 'Even with nothing changed the replay differed a little from the recording',
     },
     note: `${OFFLINE} The test shows what follows from this one answer in this one recording.`,
   };
 }
 
-// Everything that comes out differently when one answer does, without a claim to test.
-export async function whatIf(store, id, asks, options = {}) {
-  const { change, why, plain, changed } = await bothWays(store, id, asks, options);
-  if (why) return { change, why };
-  const before = [sentIn(store, id), plain.sent];
+// What came out differently: names of fields, APIs asked more or less often, and where the page first took another
+// way.
+function outcome(recorded, plain, changed) {
+  const before = [recorded, plain.sent];
   const all = [...new Set([...before, changed.sent].flatMap(Object.keys))];
   const moves = all.filter((f) => before[0][f] !== before[1][f]);
   const differs = all.filter((f) => !moves.includes(f) && changed.sent[f] !== before[0][f]);
@@ -193,19 +212,86 @@ export async function whatIf(store, id, asks, options = {}) {
     .map((name) => ({ api: spokenName(name), before: plain.asked.get(name) ?? 0, after: changed.asked.get(name) ?? 0 }))
     .filter((a) => a.before !== a.after)
     .sort((a, b) => Math.abs(b.after - b.before) - Math.abs(a.after - a.before));
-  // Where the page first took another way: it asked something the recorded one did not ask there.
+  // It asked something the recorded one did not ask there.
   const first = changed.report.first;
   return {
+    changed: differs.filter((f) => has(before[0], f) && has(changed.sent, f)),
+    added: differs.filter((f) => !has(before[0], f)),
+    gone: differs.filter((f) => !has(changed.sent, f)),
+    moves,
+    apis,
+    parted: first?.who && !plain.report.first ? first : undefined,
+  };
+}
+const partedAt = ({ api, call, who }) => ({
+  api: spokenName(api),
+  call: call + 1,
+  place: fromPage('script', { name: who.fn, url: who.url, line: who.line, column: who.column }),
+});
+
+// Everything that comes out differently when one answer does, without a claim to test.
+export async function whatIf(store, id, asks, options = {}) {
+  const { change, why, plain, changed } = await bothWays(store, id, asks, options);
+  if (why) return { change, why };
+  const out = outcome(sentIn(store, id), plain, changed);
+  return {
     change,
-    changed: names(differs.filter((f) => has(before[0], f) && has(changed.sent, f))),
-    added: names(differs.filter((f) => !has(before[0], f))),
-    gone: names(differs.filter((f) => !has(changed.sent, f))),
-    moves_by_itself: moves.length,
-    readings: { total: apis.length, items: apis.slice(0, SHOWN) },
-    ...(first?.who &&
-      !plain.report.first && {
-        parted: { api: spokenName(first.api), call: first.call + 1, place: fromPage('script', { name: first.who.fn, url: first.who.url, line: first.who.line, column: first.who.column }) },
-      }),
+    changed: names(out.changed),
+    added: names(out.added),
+    gone: names(out.gone),
+    moves_by_itself: out.moves.length,
+    readings: { total: out.apis.length, items: out.apis.slice(0, SHOWN) },
+    ...(out.parted && { parted: partedAt(out.parted) }),
     note: `${OFFLINE} Fields that differ between two runs with nothing changed are only counted, in moves_by_itself.`,
   };
+}
+
+// Another answer of the same sort, for finding out whether it matters at all. undefined for answers that are objects.
+function anotherValue({ kind, text, number }) {
+  if (isNumber(kind)) return String(Number(number ?? 0) + 1);
+  if (kind === ANSWER.true) return 'false';
+  if (kind === ANSWER.false) return 'true';
+  if (!isText(kind)) return undefined;
+  const now = text.toString(kind === ANSWER.utf16 ? 'utf16le' : 'latin1');
+  return now.length > LONG ? undefined : `${now}x`;
+}
+const LONG = 2000;
+
+// Whether each of these APIs matters to what a page sends: one replay with nothing changed, and one for each with
+// another
+// answer to every call. Gives [{ api, told, changed, gone, added, readings, parted }] or `why` for those that say
+// nothing.
+export function tryAnswers(store, id, apis, { step = () => {}, ...options } = {}) {
+  return replaying(store, id, options, async (again, recorded) => {
+    const realms = readTapes(recorded);
+    const all = realms.flatMap((r) => [...r.apis]);
+    const runsOf = (api) => all.filter(([name]) => plainName(name) === plainName(api)).flatMap(([, runs]) => runs);
+    step(0, apis.length + 1, 'Replaying with nothing changed');
+    const plain = await again();
+    if (!plain.report?.able) throw new Error(NO_ANSWERS(plain.report));
+    const out = [];
+    for (const [n, api] of apis.entries()) {
+      step(n + 1, apis.length + 1, `Replaying with another ${api}`);
+      const told = runsOf(api)
+        .map(anotherValue)
+        .find((v) => v !== undefined);
+      if (told === undefined) {
+        out.push({ api, why: 'Its answers are neither numbers, short texts, true nor false' });
+        continue;
+      }
+      out.push({ api, told, ...(await tried(store, id, again, plain, { api, value: told })) });
+    }
+    return out;
+  });
+}
+async function tried(store, id, again, plain, asks) {
+  try {
+    const changed = await again(asks);
+    const why = useless(changed);
+    if (why) return { why };
+    const { moves, apis, parted, ...fieldsOut } = outcome(sentIn(store, id), plain, changed);
+    return { ...fieldsOut, moves: moves.length, readings: apis.length, parted: parted && partedAt(parted) };
+  } catch (e) {
+    return { why: e.message }; // Such as answers of several sorts
+  }
 }

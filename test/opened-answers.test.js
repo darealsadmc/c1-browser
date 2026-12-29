@@ -31,7 +31,8 @@ test('events, why, value and source say the same as for a saved session', async 
     // For requests the recording also has the step from the script to the network.
     assert.deepEqual(mine.because.slice(-theirs.because.length), theirs.because, what);
     if (!/^(read|called [A-Z])/.test(what)) continue;
-    const { event: a, ...value } = await call('value', { ...live, event });
+    const { event: a, filter, ...value } = await call('value', { ...live, event });
+    assert.match(filter, /last moment/, 'only an open page can keep something new');
     const { event: b, ...kept } = await call('value', { event: there.get(what) });
     assert.notEqual(a, undefined, b);
     assert.deepEqual(value, kept, what);
@@ -87,7 +88,7 @@ test('a request with its headers, what it sent and what came back', async (t) =>
   const eventOf = (part) => events.find((e) => e.what.includes(part)).event;
   const sent = eventOf('collect.example');
   const request = await call('request', { ...live, event: sent });
-  assert.match(request.req_headers.cookie, /^<masked/);
+  assert.match(request.req_headers.cookie, /^<hidden/);
   assert.equal(request.req_headers['content-type'], 'text/plain');
   assert.match((await call('body', { ...live, event: sent, part: 'sent' })).data, /^\{"d":/);
   assert.equal((await call('body', { ...live, event: sent })).data, 'ok');
@@ -127,5 +128,5 @@ test('secrets stay masked, and words of the page inside their marks', async (t) 
   }
   const cookie = events.find((e) => e.did === 'cookie set').event;
   const value = await call('value', { ...live, event: cookie });
-  assert.match(JSON.stringify(value), /<masked: \d+ chars/);
+  assert.match(JSON.stringify(value), /<hidden: \d+ char/);
 });

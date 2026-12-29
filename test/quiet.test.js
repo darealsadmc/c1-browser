@@ -7,13 +7,13 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import zlib from 'node:zlib';
-import { launchQuiet } from '../src/browser.js';
+import { launchQuiet, testBuild } from '../src/browser.js';
 import { captureQuiet } from '../src/capture.js';
 import { importRecording } from '../src/import.js';
 import { RecordingReader } from '../src/recording.js';
 import { Store } from '../src/store.js';
 
-const OURS = process.env.C1_BROWSER ?? 'C:\\src\\c1\\browser\\brave.exe', skip = !fs.existsSync(OURS) && 'needs our own browser build', AWAY = ['--window-position=-32000,-32000', '--disable-features=CalculateNativeWinOcclusion'];
+const OURS = testBuild(), skip = !fs.existsSync(OURS) && 'needs our own browser build', AWAY = ['--window-position=-32000,-32000', '--disable-features=CalculateNativeWinOcclusion'];
 const BIG = Buffer.alloc(3_000_000, 'c1 '), PACK = { gzip: zlib.gzipSync, br: zlib.brotliCompressSync, zstd: zlib.zstdCompressSync, deflate: zlib.deflateSync };
 function setup(t, pages, seen = []) {
   const site = http.createServer((q, r) => {
@@ -151,4 +151,38 @@ setTimeout(function(){fetch('/end')},2500)`],
   const frames = store.all('SELECT * FROM frames WHERE instance=?', id).map(f => [f.direction, f.opcode, store.get(f.body)]);
   assert.deepEqual(frames.filter(f => f[1] === 1).map(f => [f[0], f[2].toString()]), [['sent', 'hello'], ['received', 'HELLO']]);
   assert.deepEqual(frames.filter(f => f[1] === 2).map(f => [f[0], f[2].length]), [['sent', 300], ['received', 300]]);
+});
+
+// Without a debugging interface these cookies name no request. A login or a protection mostly sets its cookie with the
+// page itself.
+const COOKIES = { skip, timeout: 60000 };
+test('a cookie that comes with a page or a frame is told', COOKIES, async (t) => {
+  const { store, home } = await setup(t, {
+    '/': ['text/html', '<!doctype html><iframe src="/inner"></iframe><img src="/pic">', { 'set-cookie': 'page=1' }],
+    '/inner': ['text/html', 'inner', { 'set-cookie': 'frame=1' }],
+    '/pic': ['image/gif', '', { 'set-cookie': 'picture=1' }],
+  });
+  const id = await captureQuiet(store, `${home}/`, { label: 'cookies', args: AWAY });
+  const events = store.all('SELECT data FROM events WHERE instance=?', id).map((e) => JSON.parse(e.data));
+  const told = events.filter((e) => e.kind === 'store' && e.by === 'server').map((e) => e.name);
+  assert.deepEqual(told.sort(), ['frame', 'page', 'picture']);
+});
+
+// Found by the verifier: 68 of 69 bodies agree with the server byte for byte. This one is empty, and no gap says so.
+const AGAIN = { skip, timeout: 60000, todo: 'Native network recording' };
+test('a body that a redirect sends again is recorded at the second address too', AGAIN, async (t) => {
+  const got = [];
+  const { store, home } = await setup(
+    t,
+    {
+      '/': ['text/html', `<!doctype html><script>fetch('/first', { method: 'POST', body: 'goes on' })</script>`],
+      '/first': (q, r) => r.writeHead(307, { location: '/second' }).end(),
+    },
+    got,
+  );
+  const id = await captureQuiet(store, `${home}/`, { label: 'again', args: AWAY });
+  assert.ok(got.some(([, url, body]) => url === '/second' && body === 'goes on'), 'the server got it twice');
+  const sql = 'SELECT req_body FROM requests WHERE instance=? AND url=?';
+  const [{ req_body: hash }] = store.all(sql, id, `${home}/second`);
+  assert.equal(hash && store.get(hash).toString(), 'goes on');
 });

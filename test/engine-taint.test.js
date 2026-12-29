@@ -24,6 +24,7 @@ const PACK = `(() => {
   for (let i = 0; i < plain.length; i++) secret += String.fromCharCode(plain.charCodeAt(i) ^ (i % 5));
   globalThis.plain = plain;
   fetch('/send?p=' + btoa(secret));
+  fetch('/body', { method: 'POST', body: JSON.stringify({ ua: navigator.userAgent, w: screen.width }) });
 })()`;
 const PAGE = '<!doctype html><title>t</title><script src=/pack.js></script>';
 
@@ -80,6 +81,11 @@ test(
       'Screen.width',
     ]);
     assert.deepEqual(sourcesOf('{"v":1'), [], 'what is constant has no source');
+
+    // The options of a request are an object, and the readings are in one of its fields.
+    const body = handed.filter(({ to, path: at }) => /fetch$/.test(to) && at[0] === 'body');
+    const from = body.flatMap((h) => h.pieces.flatMap((p) => [...p.from.keys()]));
+    assert.deepEqual([...new Set(from)].sort(), ['Navigator.userAgent', 'Screen.width']);
 
     // The same for people and agents.
     const [{ id: script }] = store.all("SELECT id FROM scripts WHERE instance=? AND url LIKE '%/pack.js'", id);

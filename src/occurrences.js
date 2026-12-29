@@ -1,7 +1,7 @@
 // Every place of a recording that holds a text: code, readings, requests, messages, cookies and WASM calls.
 import { Buffer } from './platform.js';
 import { fieldsOf } from './sent.js';
-import { textOf } from './unwrap.js';
+import { leavesLater, textOf } from './unwrap.js';
 
 export const GROUPS = ['code', 'readings', 'requests', 'messages', 'cookies', 'wasm_calls'];
 const GROUP_OF = { take: 'readings', send: 'requests', message: 'messages', store: 'cookies', wasm: 'wasm_calls' };
@@ -18,25 +18,37 @@ function inAny(wanted, value) {
   const [place] = wanted.placesInBytes(value).places;
   return place && { how: 'inside bytes', whole: false, near: place.near };
 }
+const LONGEST_OPENED = 4 << 20;
+// The same where it can be inside JSON, base64 or another wrapping, with the way to it as the field.
+async function inOpened(wanted, where, value) {
+  const direct = inAny(wanted, value);
+  if (direct || wanted.as !== 'text' || value === undefined || value === null) return found(where, direct);
+  const text = isBytes(value) ? textOf(value) : value;
+  if (typeof text !== 'string' || text.length > LONGEST_OPENED) return [];
+  return inFields(wanted, where, await leavesLater(text));
+}
 const found = (where, hit) => (hit ? [{ where, ...hit }] : []);
 
-function inReading(wanted, item, raw) {
+async function inReading(wanted, item, raw) {
   const args = raw?.args ?? [];
+  const inArgs = await Promise.all(args.map((value, n) => inOpened(wanted, `argument ${n + 1}`, value)));
   return [
     ...found('name', wanted.inValue(item.name)),
-    ...found('value', inAny(wanted, raw?.value)),
-    ...args.flatMap((value, n) => found(`argument ${n + 1}`, inAny(wanted, value))),
+    ...(await inOpened(wanted, 'value', raw?.value)),
+    ...inArgs.flat(),
   ];
 }
 
 // Of a wrapped value only the innermost layer counts, not every wrapper around it.
 function innermost(hits) {
-  return hits.filter((h) => !hits.some((other) => other !== h && other.field.startsWith(h.field) && h.opened));
+  return hits.filter(
+    (h) => !hits.some((other) => other !== h && (other.field ?? '').startsWith(h.field ?? '') && h.opened),
+  );
 }
-function inFields(wanted, fields) {
+function inFields(wanted, where, fields) {
   const hits = fields.flatMap(({ at, text, opened }) => {
     const hit = wanted.inValue(text);
-    return hit ? [{ where: 'sent', field: at, opened, ...hit }] : [];
+    return hit ? [{ where, ...(at && { field: at }), opened, ...hit }] : [];
   });
   return innermost(hits).map(({ opened, ...h }) => h);
 }
@@ -49,9 +61,13 @@ function inHeaders(wanted, where, list = []) {
 
 async function inRequest(wanted, item, session) {
   const kept = session.bodies.get(item.id);
-  const fields = inFields(wanted, await fieldsOf(session, item));
+  const fields = inFields(wanted, 'sent', await fieldsOf(session, item));
   const inPlain = (where, value) => found(where, inAny(wanted, value));
-  const answered = (kept?.messages ?? []).filter((m) => !m.sent).flatMap((m) => inPlain('message received', m.bytes));
+  const received = (kept?.messages ?? []).filter((m) => !m.sent);
+  const answered = await Promise.all([
+    inOpened(wanted, 'answer', kept?.body),
+    ...received.map((m) => inOpened(wanted, 'message received', m.bytes)),
+  ]);
   const later = { late: true }; // Known to the page only when the answer had come.
   return [
     ...(fields.some((f) => /^(address|path)/.test(f.field)) ? [] : found('address', wanted.inValue(item.url))),
@@ -60,7 +76,7 @@ async function inRequest(wanted, item, session) {
     ...(fields.some((f) => /^(body|message)/.test(f.field)) ? [] : inPlain('body', kept?.upload)),
     ...inHeaders(wanted, 'request header', item.sentHeaders),
     ...inHeaders(wanted, 'answer header', item.headers).map((h) => ({ ...h, ...later })),
-    ...[...inPlain('answer', kept?.body), ...answered].map((h) => ({ ...h, ...later })),
+    ...answered.flat().map((h) => ({ ...h, ...later })),
   ];
 }
 
@@ -81,8 +97,8 @@ async function inItem(wanted, item, session) {
   if (item.kind === 'take') return inReading(wanted, item, raw);
   if (item.kind === 'send') return inRequest(wanted, item, session);
   if (item.kind === 'wasm') return inCall(wanted, item);
-  if (item.kind === 'message') return found('value', inAny(wanted, raw?.value ?? item.value));
-  return [...found('name', wanted.inValue(item.name)), ...found('value', inAny(wanted, raw?.value))];
+  if (item.kind === 'message') return inOpened(wanted, 'value', raw?.value ?? item.value);
+  return [...found('name', wanted.inValue(item.name)), ...(await inOpened(wanted, 'value', raw?.value))];
 }
 
 // The same text runs in many frames, and is only looked through once.

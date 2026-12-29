@@ -1,0 +1,71 @@
+// The verb that makes obfuscated code readable. Part of the harness in verbs.js.
+import { decodersOf } from './decoders.js';
+import { deobfuscate } from './deobfuscate.js';
+import { runParts, sourceOf } from './step-traces.js';
+import { fromPage } from './untrusted.js';
+
+const NAMES = {
+  unpacked: 'scripts taken out of a text',
+  texts: 'texts decoded',
+  decoded_apart: 'texts decoded that the recording does not have',
+  constants: 'constants worked out',
+  parts: 'values taken out of lists and objects',
+  relays: 'calls of functions that only do one operation',
+  branches: 'parts that can never run',
+  straightened: 'shuffled blocks brought into order',
+  removed: 'pieces nothing uses any more',
+};
+
+export function deobfuscateVerbs(store, { str, int, hidden, alone, resolve = (name) => ({ store, name }) }) {
+  let last = null;
+  const open = async (name) => {
+    const at = resolve(name);
+    const from = sourceOf(at.store, at.name, { hidden: hidden(), alone });
+    if (!from.source) throw new Error('Give RECORDING:SCRIPT, such as 12:3 or live:3, or the path of a script (.js)');
+    const source = from.source();
+    if (last?.name === name && last.source === source) return last.made;
+    let threads = [];
+    const notes = [];
+    try {
+      threads = await from.trace();
+      notes.push(...(threads.notes ?? []));
+    } catch {
+      // Much can be done without a run, but decoders are found by what they do.
+      notes.push('its steps could not be recorded, so no decoder was looked for');
+    }
+    const tables = threads.flatMap((records) => [...decodersOf(records).tables.values()]);
+    const made = await deobfuscate(source, { tables, decode: runParts });
+    made.notes.unshift(...notes);
+    made.before = source.length;
+    last = { name, source, made };
+    return made;
+  };
+  return {
+    deobfuscate: {
+      about:
+        'The code of an obfuscated script, made readable without changing what it does: encoded texts put in their places, disguised constants and conditions worked out, shuffled blocks brought back into order, and code that only served this removed. The script runs once in an offline replay to learn which functions decode texts. Code that a VM runs is not in here, see vm.',
+      args: ['script'],
+      need: ['script'],
+      props: {
+        script: str('RECORDING:SCRIPT, such as 12:3 or live:3, or the path of a script (.js), which is run in the V8 test program'),
+        after: int('Leave out this many lines, to read on', 0),
+        limit: int('Maximum lines, default 400', 1, 100000),
+      },
+      async run({ script, after = 0, limit = 400 }) {
+        const { code, counts, notes, decoders, before } = await open(script);
+        const lines = code.split('\n');
+        const end = after + limit;
+        return {
+          characters_before: before,
+          characters: code.length,
+          done: Object.keys(NAMES).flatMap((key) => (counts[key] ? [`${counts[key]} ${NAMES[key]}`] : [])),
+          ...(notes.length && { notes }),
+          ...(decoders.length && { decoders: fromPage('script', { values: decoders }) }),
+          total: lines.length,
+          code: fromPage('script', { text: lines.slice(after, end).join('\n') }),
+          ...(lines.length > end && { more: `after: ${end}` }),
+        };
+      },
+    },
+  };
+}

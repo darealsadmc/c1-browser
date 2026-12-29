@@ -81,6 +81,9 @@ export function judge(store, source, file) {
 }
 
 const times = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+// What a page can read without the recording knowing of it. docs/REPLAY.md tells how each was found.
+export const UNRECORDED =
+  'Not recorded, so these can differ: performance.toJSON(), times of an animation, and the computed style of something that moves.';
 const place = (w) => (w ? ` at ${w.url || 'code without an address'}:${w.line}:${w.column}` : '');
 
 // The report in short sentences.
@@ -88,7 +91,7 @@ export function tell(report) {
   if (!report.able) return [`No recorded answers were given back: ${report.why}.`];
   const out = [
     report.same
-      ? `The pages were told exactly what they were told before (${times(report.calls, 'answer')}).`
+      ? `All ${times(report.calls, 'recorded answer')} were given again. ${UNRECORDED}`
       : `${report.handedBack} of ${times(report.calls, 'answer')} came from the recording, ${report.real} from this browser${report.left ? `; ${report.left} recorded ones were not asked for` : ''}.`,
   ];
   if (!report.exact) out.push('The recording is from an older browser and does not hold every answer.');

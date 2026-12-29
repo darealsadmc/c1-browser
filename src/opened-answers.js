@@ -1,5 +1,6 @@
 // The questions about saved sessions, answered from a recording that is not saved: the open browser, or a file. The
 // words are those of overview.js; only where the answers come from differs.
+import { askedBy } from './asked-by.js';
 import { separate } from './comments.js';
 import { gapsOf, heading, limited, pageNumber } from './follow.js';
 import {
@@ -15,9 +16,9 @@ import {
   whyOf,
 } from './overview.js';
 import { unpackLater } from './platform.js';
+import { SECRET_HEADER } from './secret-sources.js';
 import { fromPage } from './untrusted.js';
 
-const SECRET = /^(cookie|set-cookie|authorization|proxy-authorization)$/i;
 const NEXT =
   'events(recording, kind, text) lists single events; why, value and source explain one; request and body show what was sent and received; scripts lists all code; follow, find and ask go across events.';
 
@@ -37,9 +38,12 @@ function bookOf(opened) {
 export const overview = (opened) => ({ ...overviewOf(bookOf(opened)), next: NEXT });
 export const events = (opened, o) => eventsOf(bookOf(opened), o);
 export const sensors = (opened) => sensorsOf(bookOf(opened));
-export function why(opened, { event }, secret) {
-  const item = { ...opened.itemOf(event), event };
-  return whyOf(item, opened, secret);
+// What the recorder could not see about a request may stand in the files it came from.
+async function told(opened, item, event) {
+  return { ...item, event, why: (await askedBy(opened.session, item)) ?? item.why };
+}
+export async function why(opened, { event }, secret) {
+  return whyOf(await told(opened, opened.itemOf(event), event), opened, secret);
 }
 
 export function value(opened, { event, ...o }, secret) {
@@ -95,13 +99,13 @@ function sendAt(opened, event) {
 function headersOf(list, secret) {
   const all = {};
   for (const [name, value] of list ?? []) {
-    const shown = SECRET.test(name) ? secret(value) : value;
+    const shown = SECRET_HEADER.test(name) ? secret(value) : value;
     all[name] = Object.hasOwn(all, name) ? `${all[name]}\n${shown}` : shown;
   }
   return fromPage('header', all);
 }
 
-export function request(opened, { event }, secret) {
+export async function request(opened, { event }, secret) {
   const item = sendAt(opened, event);
   const kept = opened.session.bodies.get(item.id);
   const messages = (kept?.messages ?? []).map((m) => ({
@@ -110,7 +114,7 @@ export function request(opened, { event }, secret) {
     data: fromPage('body', { text: new TextDecoder().decode(m.bytes.subarray(0, 500)) }),
   }));
   return {
-    request: whyOf({ ...item, event }, opened, secret),
+    request: whyOf(await told(opened, item, event), opened, secret),
     received: item.received,
     ...(item.done ? { length: item.took } : { missing: 'The request has not ended yet' }),
     req_headers: headersOf(item.sentHeaders, secret),

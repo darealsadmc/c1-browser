@@ -1,0 +1,77 @@
+{
+  "code": "function f(s) { var h = 0x811c9dc5; for (var i = 0; i < s.length; i++) {\n      h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return h >>> 0; }",
+  "inputs": [
+    [
+      "hello"
+    ],
+    [
+      "c1"
+    ],
+    [
+      "a longer text"
+    ]
+  ],
+  "seed": 1,
+  "options": {
+    "level": 4
+  },
+  "instructions": [
+    {"at":0,"number":43,"name":"LOAD_GLOBAL","operands":["globalThis"]},
+    {"at":1,"number":18,"name":"LOAD_CONST","operands":["INPUT"]},
+    {"at":2,"number":40,"name":"GET_PROP","operands":[]},
+    {"at":3,"number":18,"name":"LOAD_CONST","operands":[0]},
+    {"at":4,"number":40,"name":"GET_PROP","operands":[]},
+    {"at":5,"number":1,"name":"STORE_VAR","operands":["s"]},
+    {"at":6,"number":18,"name":"LOAD_CONST","operands":[2166136261]},
+    {"at":7,"number":1,"name":"STORE_VAR","operands":["h"]},
+    {"at":8,"number":18,"name":"LOAD_CONST","operands":[0]},
+    {"at":9,"number":1,"name":"STORE_VAR","operands":["i"]},
+    {"at":10,"number":54,"name":"LOAD_VAR","operands":["i"]},
+    {"at":11,"number":54,"name":"LOAD_VAR","operands":["s"]},
+    {"at":12,"number":18,"name":"LOAD_CONST","operands":["length"]},
+    {"at":13,"number":40,"name":"GET_PROP","operands":[]},
+    {"at":14,"number":28,"name":"LT","operands":[]},
+    {"at":15,"number":27,"name":"JUMP_IF_FALSE","operands":[49]},
+    {"at":16,"number":54,"name":"LOAD_VAR","operands":["s"]},
+    {"at":17,"number":8,"name":"DUP","operands":[]},
+    {"at":18,"number":18,"name":"LOAD_CONST","operands":["charCodeAt"]},
+    {"at":19,"number":40,"name":"GET_PROP","operands":[]},
+    {"at":20,"number":54,"name":"LOAD_VAR","operands":["i"]},
+    {"at":21,"number":53,"name":"CALL_METHOD","operands":[1]},
+    {"at":22,"number":1,"name":"STORE_VAR","operands":["c"]},
+    {"at":23,"number":54,"name":"LOAD_VAR","operands":["h"]},
+    {"at":24,"number":54,"name":"LOAD_VAR","operands":["c"]},
+    {"at":25,"number":19,"name":"BIT_XOR","operands":[]},
+    {"at":26,"number":8,"name":"DUP","operands":[]},
+    {"at":27,"number":1,"name":"STORE_VAR","operands":["h"]},
+    {"at":28,"number":39,"name":"POP","operands":[]},
+    {"at":29,"number":54,"name":"LOAD_VAR","operands":["h"]},
+    {"at":30,"number":18,"name":"LOAD_CONST","operands":[403]},
+    {"at":31,"number":12,"name":"MUL","operands":[]},
+    {"at":32,"number":54,"name":"LOAD_VAR","operands":["h"]},
+    {"at":33,"number":18,"name":"LOAD_CONST","operands":[24]},
+    {"at":34,"number":23,"name":"SHL","operands":[]},
+    {"at":35,"number":10,"name":"ADD","operands":[]},
+    {"at":36,"number":18,"name":"LOAD_CONST","operands":[0]},
+    {"at":37,"number":15,"name":"USHR","operands":[]},
+    {"at":38,"number":8,"name":"DUP","operands":[]},
+    {"at":39,"number":1,"name":"STORE_VAR","operands":["h"]},
+    {"at":40,"number":39,"name":"POP","operands":[]},
+    {"at":41,"number":54,"name":"LOAD_VAR","operands":["i"]},
+    {"at":42,"number":8,"name":"DUP","operands":[]},
+    {"at":43,"number":18,"name":"LOAD_CONST","operands":[1]},
+    {"at":44,"number":10,"name":"ADD","operands":[]},
+    {"at":45,"number":1,"name":"STORE_VAR","operands":["i"]},
+    {"at":46,"number":39,"name":"POP","operands":[]},
+    {"at":47,"number":39,"name":"POP","operands":[]},
+    {"at":48,"number":22,"name":"JUMP","operands":[10]},
+    {"at":49,"number":43,"name":"LOAD_GLOBAL","operands":["globalThis"]},
+    {"at":50,"number":54,"name":"LOAD_VAR","operands":["h"]},
+    {"at":51,"number":18,"name":"LOAD_CONST","operands":[0]},
+    {"at":52,"number":15,"name":"USHR","operands":[]},
+    {"at":53,"number":18,"name":"LOAD_CONST","operands":["OUTPUT"]},
+    {"at":54,"number":2,"name":"SET_PROP","operands":[]},
+    {"at":55,"number":39,"name":"POP","operands":[]},
+    {"at":56,"number":26,"name":"HALT","operands":[]}
+  ]
+}

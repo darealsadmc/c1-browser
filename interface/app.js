@@ -12,7 +12,7 @@ import { keptTable } from './kept.js';
 import { diffView, runDetail } from './diff-view.js';
 import { Layout } from './layout.js';
 import { Latest } from './latest.js';
-import { codeTree, navigator } from './navigator.js';
+import { codeNavigator, codeTree } from './navigator.js';
 import { keptList } from './recordings.js';
 import { searchView } from './search-view.js';
 import { hangGraph } from './graph.js';
@@ -21,13 +21,13 @@ import { ROW, tsv } from './grid.js';
 import { morphChildren } from './morph.js';
 import { PARTIES } from './parties.js';
 import { request } from './platform.js';
+import { markView, rail, VIEWS } from './rail.js';
 import { parseRules } from './rules.js';
 import { apis, breakpoints, network, overview, scripts, trace } from './views.js';
 import { stretchBar, stretchDiff } from './stretches.js';
 import { Visits } from './visits.js';
 
 const $ = id => document.getElementById(id);
-const TABS = ['Overview', 'Network', 'API', 'Scripts', 'Code', 'Execution', 'Trace', 'Diff', 'Search', 'Breakpoints', 'Agents'];
 const items = [];
 let totals = []; // The engine's own numbers of calls, without who made them
 let pages = [];
@@ -52,7 +52,7 @@ let searched = 0; // The part of the recording the search has looked through
 let checked = false; // Whether Claude is connected; that takes a second, so only when somebody looks.
 
 const app = {
-  state: { tab: decodeURIComponent(location.hash.slice(1)) || 'Overview', page: null, span: 0, range: null, head: null, query: '', kind: '', show: 'all', part: 'scripts', party: '', counted: false, how: 'tree', focus: null, closed: new Set(), code: undefined, runs: { a: undefined, b: undefined, isOther: false, only: '', all: false }, asked: { text: '', exact: false, group: '' }, unfolded: new Set(), search: '', row: null, a: null, sort: {}, dismissed: [], chosen: null, paused: false, picked: false },
+  state: { tab: decodeURIComponent(location.hash.slice(1)) || 'Overview', page: null, span: 0, range: null, head: null, query: '', kind: '', show: 'all', part: 'scripts', party: '', counted: false, into: false, how: 'tree', focus: null, closed: new Set(), code: undefined, runs: { a: undefined, b: undefined, isOther: false, only: '', all: false }, asked: { text: '', exact: false, group: '' }, unfolded: new Set(), search: '', row: null, a: null, sort: {}, dismissed: [], chosen: null, paused: false, picked: false },
   set(more) {
     Object.assign(app.state, more);
     draw();
@@ -81,6 +81,7 @@ const app = {
   },
   compare: view => aside('diff', box => stretchDiff(box, view, { app, close: () => choose(null) })),
   traced: null, // The last answer of the worker for that view
+  ends: undefined, // API -> where its values were recognised, see src/probes.js; undefined until the worker answered
   counts: null, // API -> the engine's number of calls in what is shown, or null when the filter asks for more than the recorder counts
   rules: { watch: [], stop: [] },
   start: 0, // When the chosen page began; all times count from there.
@@ -232,7 +233,7 @@ function aside(name, fill) {
   fill($('detail'));
   later(0);
 }
-if (![...TABS, 'Open'].includes(app.state.tab)) app.state.tab = 'Overview';
+if (!VIEWS.includes(app.state.tab)) app.state.tab = 'Overview';
 
 function pickTime(from, to) {
   $('span').value = 'drag';
@@ -255,6 +256,7 @@ const ask = question => new Promise(answer => {
 const layout = new Layout(localStorage);
 const compared = new Latest(ask, ms => later(ms), 5000);
 const found = new Latest(ask, ms => later(ms), 5000);
+const ended = new Latest(ask, ms => later(ms), 5000);
 const stacked = new Latest(ask, ms => later(ms), 2500);
 const code = new Code({ app, ask, dock: $('dock') });
 const docked = () => layout.isOpen('dock') && innerWidth >= 900 && app.state.tab !== 'Code';
@@ -314,6 +316,7 @@ function read(files, recording) {
   app.state.code = undefined;
   code.forget();
   stacked.forget();
+  ended.forget();
   found.forget();
   compared.forget();
   runList = null;
@@ -326,7 +329,7 @@ function read(files, recording) {
   worker.onerror = e => { $('state').textContent = `C1 could not start: ${e.message}`; };
   worker.postMessage({ begin: true, files: files && [...files], recording });
   choose(null);
-  app.set({ tab: isFile || app.state.tab === 'Open' ? 'Overview' : app.state.tab, page: null, span: 0, range: null, head: null, query: '', party: '', focus: null, a: null, closed: new Set(), dismissed: [] });
+  app.set({ tab: isFile || app.state.tab === 'Recordings' ? 'Overview' : app.state.tab, page: null, span: 0, range: null, head: null, query: '', party: '', focus: null, a: null, closed: new Set(), dismissed: [] });
   $('party').value = '';
   $('span').value = '0';
   $('find').value = '';
@@ -524,7 +527,8 @@ function draw() {
   drawState();
   drawStops();
   drawAgent();
-  for (const b of $('tabs').children) b.setAttribute('aria-selected', String(b.textContent === app.state.tab));
+  markView($('tabs'), app.state.tab);
+  $('tabs').classList.toggle('folded', layout.isOpen('folded'));
   drawView();
   cost = performance.now() - began;
 }
@@ -536,6 +540,9 @@ function drawAgent() {
   $('agent').hidden = !connected;
   if (connected) morphChildren($('agent'), el('div', {}, el('b', { class: 'cut' }, `agent attached  ${level === 'act' ? 'all sites' : acts ? 'allowed sites' : 'read only'}`), el('button', { class: 'plain', type: 'button', onclick: () => app.setAgents({ ...app.rights(), level: acts ? 'read' : 'off' }) }, 'Detach')));
 }
+
+// A sidebar cannot ask for a file, so it does that in a tab.
+const chooseFiles = () => (innerWidth < 900 ? window.open(new URL('#Recordings', location.href)) : $('files').click());
 
 // The recordings in the folder of this browser. Their sites come one after another, because each takes a look into the file.
 const kept = { list: undefined, sites: new Map(), at: 0 };
@@ -630,7 +637,7 @@ function drawNavigator() {
     if (!next.delete(key)) next.add(key);
     app.set({ unfolded: next });
   };
-  const { rows, table } = navigator(app, { tree: codeTree(app.sources, stacked.data ?? { functions: [], scripts: [] }), turned: unfolded, find: search, chosen, turn });
+  const { rows, table } = codeNavigator(app, { tree: codeTree(app.sources, stacked.data ?? { functions: [], scripts: [] }), turned: unfolded, find: search, chosen, turn });
   morphChildren($('nav'), el('div', {}, el('input', { type: 'search', placeholder: 'Go to: function or script', title: 'Key g', 'aria-label': 'Find a function or script', spellcheck: 'false', autocomplete: 'off', oninput: e => app.set({ search: e.target.value }) }), table));
   $('nav').onclick = e => {
     const row = !e.target.closest('.turn') && rows.find(r => r.key === e.target.closest('[data-nav]')?.dataset.nav);
@@ -650,9 +657,9 @@ function drawView() {
   $('docked').setAttribute('aria-pressed', String(layout.isOpen('dock')));
   drawNavigator();
   const { tab, span, page } = app.state;
-  if (tab === 'Open') {
+  if (tab === 'Recordings') {
     findKept();
-    const choose = el('button', { class: 'plain', type: 'button', onclick: () => $('files').click() }, 'Choose files');
+    const choose = el('button', { class: 'plain', type: 'button', onclick: chooseFiles }, 'Choose files');
     show(
       el('div', { class: 'toolbar' }, el('span', { class: 'cut soft' }, '.c1rec files: choose or drop all parts of one session'), choose),
       kept.list ? keptTable(app, kept.list, name => kept.sites.get(name)) : message('Kept recordings', 'In "C1 recordings" in the profile folder. This browser cannot list them.'),
@@ -700,6 +707,10 @@ function drawView() {
   const only = page === 'all' ? null : current()?.id;
   if (['Overview', 'Scripts', 'Execution'].includes(tab)) findScripts(only, items.length, tab === 'Scripts');
   if (tab === 'Execution') findTrace(items.length);
+  if (tab === 'API') {
+    ended.want({ ask: 'ends', page: only }, items.length);
+    app.ends = ended.data?.ends;
+  }
   const { scrollTop, scrollHeight, clientHeight } = view;
   const atEnd = scrollTop > 0 && scrollTop + clientHeight > scrollHeight - ROW;
   show({ Overview: overview, Network: network, API: apis, Scripts: scripts, Execution: execution, Trace: trace }[tab](app, list));
@@ -762,7 +773,11 @@ function step(by) {
   }
 }
 
-$('tabs').append(...TABS.map(t => el('button', { type: 'button', role: 'tab', onclick: () => app.open(t) }, t)));
+const fold = () => {
+  layout.open('folded', !layout.isOpen('folded'));
+  draw();
+};
+$('tabs').append(...rail({ open: t => app.open(t), fold }));
 $('view').onclick = e => {
   // Text that was just marked is meant for copying.
   if (!getSelection().isCollapsed) return;
@@ -803,8 +818,6 @@ $('keep').onclick = async () => {
   status.temporary = false;
   drawState();
 };
-// A sidebar cannot ask for a file, so it does that in a tab.
-$('open').onclick = () => (innerWidth < 900 ? window.open(new URL('#Open', location.href)) : app.open('Open'));
 $('files').onchange = e => {
   if (e.target.files.length) read(e.target.files);
   e.target.value = '';
@@ -856,7 +869,8 @@ onkeydown = e => {
   else if (app.state.tab === 'Code' && CODE_KEYS[e.key]) CODE_KEYS[e.key](code.view);
   else if (e.key === '[') turnDetail('back', 'ahead');
   else if (e.key === ']') turnDetail('ahead', 'back');
-  else if (TABS[e.key - 1]) app.open(TABS[e.key - 1]);
+  else if (e.key === 'm') fold();
+  else if (VIEWS[e.key - 1]) app.open(VIEWS[e.key - 1]);
   else return;
   e.preventDefault();
 };
@@ -871,4 +885,4 @@ window.c1 = { choose, clock, read }; // For tests
 // Opened on the page for files, it still reads the session, in case somebody goes back.
 const first = app.state.tab;
 read(null);
-if (first === 'Open') app.open('Open');
+if (first === 'Recordings') app.open(first);

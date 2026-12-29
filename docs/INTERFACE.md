@@ -24,7 +24,7 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 | --- | --- |
 | Overview | numbers, activity over time, and the top of every other table |
 | Network | a request: time, status, host, path, type, sizes, duration, the function that asked, waterfall |
-| API | a browser API: calls, different values, last value, call sites. Opens every value and every call site |
+| API | a browser API: calls, different values, last value, call sites, and where a value of it was recognised (`Goes to`). Opens every value and every call site |
 | Scripts | a script (also `eval`, blob, WASM) with every time it was compiled again, one compilation, a function, or a call between JavaScript and WASM. Opens source, SHA-256, what it used |
 | Code | a line of a script, laid out, with its line and column in the file and what was recorded at it |
 | Execution | what a script did: numbered steps inside the functions and tasks that led to them, the same as a call graph, or grouped by exact stack with the SHA-256 of what was sent |
@@ -45,7 +45,12 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 - The tree holds functions that led to a recorded event. A function that asks the browser for nothing leaves no trace in a recording.
 - `interface/filter.js` is the filter field: `canvas`, `host:cloudflare`, `status:4xx`, `down:>10k`, `api:getParameter`, `script:54`,
   `-type:font`, `/regular expression/`. All terms must fit.
-- The strip under the tabs is the whole visit. Dragging picks a range. A click goes to a moment: every view then shows what had happened by
+- The views stand in a list at the side (`interface/rail.js`): evidence, then tools. `m` folds it to icons, which is remembered; in the
+  sidebar it always is. A view gets its entry there when it exists.
+- A request opens in parts, one in sight at a time (`interface/tabs.js`): General, Headers, Payload, Response, Cookies, Caller, Time. The
+  chosen part stays for the next request. A part with nothing in it is dimmed and keeps its place.
+- Selection has one colour, rows have no lines between them, and everything begins 12 px from the edge.
+- The strip above the view is the whole visit. Dragging picks a range. A click goes to a moment: every view then shows what had happened by
   then, and the trace shows the rest paler. `,` and `.` go one event back and on, among those that pass the filter.
 - A page that stops is shown with its variables. They open like in DevTools, without running the page's code. F8 goes on, F10 goes to the
   next recorded call. `Replay to here` on an API call opens a window that stands at that call, see [STEPPING.md](STEPPING.md).
@@ -56,6 +61,11 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   itself: first calls from the same line of code, then calls of the same name. `First value` goes to the first call that gave something
   else, `First path` to the first call that only one run made. Clocks, random numbers and the mouse differ in any two runs, so they are
   only shown with `Clocks` and are never the first. What a recording lost looks like a call that was not made.
+- The cause of a request without a script (`src/asked-by.js`) is worked out when somebody opens it: the recorder has no stack for it, but
+  the HTML, style sheet or `Link` header with its address is in the recording. If none has it, the gap stays.
+- `Goes to` (`src/probes.js`) names hosts, cookies, messages, modules and packing functions. A `?` marks a value that could be there by
+  accident. A value the page packed or encrypted with its own code is not recognised, so an empty cell proves nothing. `probe_map` with
+  `try` answers that for agents: it replays the page with another answer to one API at a time. The page itself cannot start a replay.
 - Search (`Ctrl+Shift+F`, with what is marked) runs in the worker (`src/search.js`). It gives other work a turn every 12 ms, and a new question
   ends the old one. The filter, the site and the chosen time hold for it too.
 - Keys: `/` filter, up and down or `j` and `k` rows, `Esc` close, `1` to `9` views, `c` the code pane. In the Code view `Ctrl+F` search,
@@ -126,7 +136,7 @@ brave.exe --c1-interface=FOLDER                                               an
 A session is at most 1 GB and is removed when the browser closes. After a crash it is removed at the next start. "Keep recording" moves it to
 `C1 recordings` in the profile folder instead. `--c1-no-record` turns recording off.
 
-The folder button lists kept recordings with their date, first sites and size, and one press opens one in the same views. For that the
+The Recordings view lists kept recordings with their date, first sites and size, and one press opens one in the same views. For that the
 browser has to answer two more questions, which the engine does not do yet; until then the page says so and only opens files:
 
 - `kept` gives JSON: `[{ "name": "20261228-171302-406", "parts": [{ "number": 1, "size": 268435456 }] }]`, one entry for each session in

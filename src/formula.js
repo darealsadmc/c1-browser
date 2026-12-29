@@ -89,6 +89,8 @@ export function evaluate(f, at) {
     case 'threw':
       return at.threw ?? UNKNOWN;
     case 'invoke':
+    case 'in':
+    case 'instanceof':
       return at.known?.get(JSON.stringify(f)) ?? UNKNOWN;
     case 'call': {
       const key = JSON.stringify(f);
@@ -122,6 +124,8 @@ const RANK = {
   '>': 9,
   '<=': 9,
   '>=': 9,
+  in: 9,
+  instanceof: 9,
   '==': 8,
   '!==': 8,
   '!=': 8,
@@ -146,8 +150,10 @@ export function text(f, names = {}, outer = 0) {
   const t = (a, rank = 0) => text(a, names, rank);
   const wrap = (s, rank) => (rank < outer ? `(${s})` : s);
   switch (f[0]) {
-    case 'num':
-      return typeof f[1] === 'number' && f[1] < 0 && outer > 11 ? `(${literal(f[1])})` : literal(f[1]);
+    case 'num': {
+      const plain = typeof f[1] === 'number' && f[1] < 0 && outer > 11 ? `(${literal(f[1])})` : literal(f[1]);
+      return f[2] ? `${plain} /* ${f[2]} */` : plain;
+    }
     case 'op':
       return names.operand?.(f[1]) ?? `op${f[1]}`;
     case 'next':
@@ -234,7 +240,7 @@ export function text(f, names = {}, outer = 0) {
       .map((a) => t(a))
       .join(', ')})`;
   // a + -1 reads as a - 1.
-  if (f[0] === '+' && f[2][0] === 'num' && typeof f[2][1] === 'number' && f[2][1] < 0)
+  if (f[0] === '+' && f[2][0] === 'num' && typeof f[2][1] === 'number' && f[2][1] < 0 && !f[2][2])
     return wrap(`${t(f[1], 11)} - ${literal(-f[2][1])}`, 11);
   return wrap(`${t(f[1], rank)} ${f[0]} ${t(f[2], rank + 1)}`, rank);
 }

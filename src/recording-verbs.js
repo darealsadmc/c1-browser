@@ -8,6 +8,7 @@ import { browserNow, News } from './now.js';
 import { GROUPS } from './occurrences.js';
 import { opener } from './opened.js';
 import { LIVE } from './running.js';
+import { probeVerbs } from './probe-verbs.js';
 import { runDiffVerbs } from './run-diff-verbs.js';
 import { sliceVerbs } from './slice-verbs.js';
 import { variantVerbs } from './variant-verbs.js';
@@ -16,13 +17,14 @@ const WHERE =
   'live for the C1 browser that is open now, the number of a watched session, the name of a browsing recording, or the path of a .c1rec file or a folder of them';
 
 export function recordingVerbs(store, options) {
-  const { str, int, flag, secret, typed = false, hide = (v) => v, open = opener(store) } = options;
+  const { str, int, flag, secret, typed = false, hide = (v) => v, open = opener(store), alone } = options;
   const recording = str(WHERE);
   const news = new News();
   return {
     ...sliceVerbs({ str, int, open, recording }),
     ...executionVerbs({ int, open, recording }),
     ...variantVerbs({ int, open, recording }),
+    ...probeVerbs({ str, int, open, recording, hide, alone, store }),
     ...runDiffVerbs({ int, flag, open, recording, hide }),
     ...listingVerbs({ int, flag, open, recording, typed, hide }),
     browser: {
@@ -63,7 +65,7 @@ export function recordingVerbs(store, options) {
     },
     find: {
       about:
-        'Every place of one recording that touched a value or name: code with line and column, API readings by name and value, requests (address, headers, bodies sent and received), messages, cookies and WASM calls, each in order of time. Base64, percent signs, JSON, gzip and digests of the text are seen through in what was sent. A number is only found as a whole number. To look through all sessions use search.',
+        'Every place of one recording that touched a value or name: code with line and column, API readings by name and value, requests (address, headers, bodies sent and received), messages, cookies and WASM calls, each in order of time. Forms, JSON, percent signs, base64, hex, JWTs, data addresses, gzip and digests are seen through, also inside each other. With 0 results it says what was looked for and what could not be opened. A number is only found as a whole number. To look through all sessions use search.',
       args: ['recording', 'text'],
       need: ['recording', 'text'],
       props: {

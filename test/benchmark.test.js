@@ -1,0 +1,105 @@
+// The known answers of the benchmark have to be right themselves. Nothing here runs the analysis.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import vm from 'node:vm';
+import { instead } from '../bench/benchmark/analyse.js';
+import { CASES, caseNamed } from '../bench/benchmark/cases.js';
+import { judge, statesFor } from '../bench/benchmark/compare.js';
+import { changesSince } from '../bench/benchmark/numbers.js';
+import { walk } from '../bench/benchmark/truth.js';
+import { firstBreak } from '../bench/benchmark/sizes.js';
+import { FORMS, sizedVm } from '../bench/benchmark/size-vm.js';
+
+for (const { name } of CASES) {
+  test(`the known answers of ${name} give what the script gives`, () => {
+    const { script, answer, given = (args) => args, seen, second, unseen, layers } = caseNamed(name);
+    for (const args of [seen, second, ...unseen]) {
+      const right = answer(args);
+      assert.deepEqual(vm.runInThisContext(`(() => { return eval(${JSON.stringify(script(args))}); })()`), right);
+      for (const layer of layers) assert.deepEqual(walk(layer, given(args)).returns, right);
+    }
+  });
+}
+
+test('an argument is found again when the recording only has the entries that were read', () => {
+  const held = [];
+  held.length = 4;
+  held[1] = 1000;
+  const seen = [16, [5, 1000, 2, 77]];
+  assert.deepEqual(instead(held, seen, [1, [9, 9]]), [9, 9]);
+  held[1] = 1001;
+  assert.equal(instead(held, seen, [1, [9, 9]])[1], 1001);
+  assert.equal(instead(16, seen, [1, [9, 9]]), 1);
+
+  // Registers that begin with the arguments; the second one is overwritten before anything reads it.
+  const registers = [5, , 0, 0]; // eslint-disable-line no-sparse-arrays
+  assert.deepEqual(instead(registers, [5, 9], [70, 80]), [70, 80, 0, 0]);
+  assert.deepEqual(instead([6, 9, 0, 0], [5, 9], [70, 80]), [6, 9, 0, 0], 'another list');
+});
+
+test('a VM of any size gives what its known answers give, however its program is kept', () => {
+  for (const form of FORMS) {
+    for (const size of [
+      { length: 1000, opcodes: 20 },
+      { length: 20_000, opcodes: 250 },
+    ]) {
+      const made = sizedVm({ ...size, steps: 10_000, form });
+      const right = vm.runInNewContext(made.script([5, 9]));
+      assert.equal(walk(made.layer, [5, 9]).returns, right);
+      assert.ok(Math.abs(made.bytes.length / size.length - 1) < 0.05, `${made.bytes.length} bytes`);
+      assert.equal(new Set(made.bytes.filter((_, at) => made.layer.instructions.has(at))).size, size.opcodes);
+    }
+  }
+});
+
+test('what broke first is told from where a measurement ended', () => {
+  const layer = { dispatcher: 'right', missed: 0, formulas: { wrong: 0 } };
+  const good = { stage: 'done', failed: null, layer, program: { right: 3, wrong: 0, unknown: 0 } };
+  assert.equal(firstBreak(good), null);
+  assert.match(firstBreak({ ...good, isCut: true }), /^trace size/);
+  assert.equal(firstBreak({ stage: 'lift', failed: 'memory' }), 'memory: finding and lifting');
+  assert.equal(firstBreak({ stage: 'trace', failed: 'Error: The script ran for too long' }), 'time: writing the trace');
+  assert.match(firstBreak({ ...good, layer: { ...layer, dispatcher: 'none' } }), /^analysis/);
+  assert.match(firstBreak({ ...good, program: { right: 2, wrong: 1, unknown: 0 } }), /^analysis: answers 1 wrong/);
+});
+
+// One instruction, r2 = r0 + r1 at 5, and what a listing could say about it.
+const layer = {
+  instructions: new Map([[5, { number: 1, name: 'add' }]]),
+  step(at, r) {
+    r[2] = r[0] + r[1];
+    return { next: 9 };
+  },
+};
+const said = (does, more = {}) => [
+  { explained: true, ways: [{ when: '', calls: [], does, go: '-> 9', ran: true, ...more }] },
+];
+const verdict = (rows) => judge(layer, 5, rows, statesFor([{ 0: 3, 1: 4 }], 1)).verdict;
+
+test('a formula counts as right only if it holds for registers that were not recorded', () => {
+  assert.equal(verdict(said('r2 = r0 + r1;')), 'right');
+  assert.equal(verdict(said('r2 = r1 - -r0;')), 'right');
+  assert.equal(verdict(said('r2 = 7;')), 'wrong');
+  assert.equal(verdict(said('r2 = r0 - r1;')), 'wrong');
+  assert.equal(verdict(said('r3 = r0 + r1;')), 'wrong');
+  assert.equal(verdict(said('r2 = r0 + r1; r0 = 0;')), 'wrong');
+  assert.equal(verdict(said('r2 = r0 + r1;', { go: '-> 10' })), 'wrong');
+});
+
+test('what a listing says it does not know is no wrong answer', () => {
+  assert.equal(verdict(undefined), 'unknown');
+  assert.equal(verdict([{ explained: false, ways: [] }]), 'unknown');
+  assert.equal(verdict(said('r2 = r0 + r1;', { ran: false })), 'unknown');
+  assert.equal(verdict(said('r2 = r0 + r1;', { when: 'r0 === 3' })), 'partly');
+  assert.equal(verdict(said('r2 = r0 + other;')), 'not compared');
+});
+
+test('a change between two runs is named, and time only when it is large', () => {
+  const before = { 'own a failed': 0, 'own a layer1 formulas right': 9, 'own a seconds': 2, 'own gone failed': 0 };
+  const now = { 'own a failed': 0, 'own a layer1 formulas right': 8, 'own a seconds': 2.9 };
+  assert.deepEqual(changesSince(before, now), { lines: ['WORSE    own a layer1 formulas right: 9 -> 8'], worse: true });
+  assert.deepEqual(changesSince(now, { ...now, 'own a layer1 formulas right': 9 }), {
+    lines: ['better   own a layer1 formulas right: 8 -> 9'],
+    worse: false,
+  });
+});

@@ -109,8 +109,9 @@ detector scores changed input is for detectors the researcher runs or has permis
 ## The browser is the product
 
 `src/verbs.js` is the harness. The browser's panels, the REPL and MCP are all ways into it and add no behaviour of their
-own. MCP is optional. Because a model may send what it reads to its provider, the MCP adapter masks cookies,
-authorization headers, and passwords and card numbers in fields whose names say so (`src/secrets.js`), unless `C1_SECRETS=1` is set.
+own. MCP is optional. A model may send what it reads to its provider, so every answer, error and progress message of every verb passes one
+gate (`src/secrets.js`) before it leaves the harness, on the command line as well. docs/AGENTS.md says what it hides and what it cannot find.
+The person can turn it off in C1 under Agents, or with `C1_SECRETS=1` on a command line.
 
 ## An agent and the browser that is open
 
@@ -225,8 +226,18 @@ github.com/sunghoojung/reverse-engineering-browser, read at commit 3928d99. A ma
   collection and injected hooks were removed. JavaScript enters a page only through its opt-in console and start scripts.
 - **What it already has:** native network, script, cookie and worker recording; JavaScript and WASM dispatch traces at chosen
   sites; a V8-level recording with an offline replay program; a parity check against official Brave.
+- **Origin Trace,** its Mac app, reads what the browser recorded. Version 0.6.2 finds a page's VM by how values change, names position,
+  program, stack, registers and output with a degree of certainty, and shows what the VM held at every step, forward and backward.
+  In its own demonstration 6 of 22 instructions of a made-up VM were worked out. It has no decompiler that gives running code, and it
+  removed its trace of request fields together with the debugging interface.
 - **What it lacks for us:** a Windows build, taint tracking and a full opcode oracle. Cookie records carry the frame, not a call stack.
 - **Its measured leaks:** slower layout and WASM than official Brave, a shallower stack limit, and missing Shields lists.
 - **Licence:** there is no licence file at the root, but its engine files carry an MPL-2.0 header (all 192 C++ and Mojo files in
   the overlay). Those may be reused if the header stays and changes to those files are published with any release. The Rust
   backend and the UI mostly carry no licence, so do not copy them without permission.
+
+Another model, for the interface only:
+
+- **Proxyman** is a proxy with a window that is quick to read. From its public pictures we take the arrangement, not the look: request and
+  answer side by side, bodies with line numbers, folding and paths, pinned sources, filters in rows, columns taken from a field, marks and
+  comments. It sees only traffic. C1 adds who sent it, from which readings, and through which code.

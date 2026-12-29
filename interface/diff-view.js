@@ -3,7 +3,7 @@
 import { bytes, clock, count, el, fnOf, host, since, spot } from './format.js';
 import { back } from './detail.js';
 import { grid } from './grid.js';
-import { toolbar } from './views.js';
+import { viewBar } from './views.js';
 
 const SIGN = { changed: '~', gone: '−', added: '+' };
 const ONLY = { changed: 'Changed', gone: 'Only A', added: 'Only B' };
@@ -55,7 +55,7 @@ function table(app, { rows, lanes, hidden }, { only, all }) {
   const same = lanes.reduce((n, l) => n + l.same, 0);
   const clocks = el('button', { class: 'plain', type: 'button', 'aria-pressed': String(!!all), title: 'Clocks, random numbers and the mouse differ in any two runs', onclick: () => app.runDiff({ all: !all }) }, 'Clocks');
   return [
-    toolbar(app, 'runs', chips, `${count(same)} the same${hidden ? `  ${count(hidden)} more rows` : ''}`, clocks),
+    viewBar(app, 'runs', chips, `${count(same)} the same${hidden ? `  ${count(hidden)} more rows` : ''}`, clocks),
     grid(app, 'runs', {
       rows: fits,
       empty: 'No difference',
