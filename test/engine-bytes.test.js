@@ -40,7 +40,7 @@ const SCRIPT = `(async () => {
 
 test(
   'encoders, WebCrypto and promises keep the readings apart',
-  { skip: !ours && 'this browser has no recorder', timeout: 240000, todo: 'not seen passing yet' },
+  { skip: !ours && 'this browser has no recorder', timeout: 240000 },
   async (t) => {
     const server = http.createServer((q, r) => {
       r.setHeader('content-type', q.url === '/' ? 'text/html' : 'text/javascript');

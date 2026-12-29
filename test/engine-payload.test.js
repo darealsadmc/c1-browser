@@ -33,7 +33,7 @@ xhr.send(JSON.stringify({ deep: [{ lang: navigator.language }], id: 7 }));
 
 test(
   'each field of a form, an address and JSON leads to its readings and to the functions',
-  { skip: !ours && 'this browser has no recorder', timeout: 300000, todo: 'not seen passing yet' },
+  { skip: !ours && 'this browser has no recorder', timeout: 300000 },
   async (t) => {
     const server = http.createServer((q, r) => {
       r.setHeader('content-type', 'text/html');
