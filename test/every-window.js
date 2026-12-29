@@ -123,7 +123,9 @@ export async function windows(t, { size = [1400, 900] } = {}) {
     let most = -1;
     const isLong = async () => most === (most = await ask(c1, 'most', place.list)) && (await wait(200), most === (await ask(c1, 'most', place.list))); // prettier-ignore
     await until(`${nameOf(place)} complete`, isLong, Boolean);
-    await until(`${nameOf(place)} in sight`, () => ask(c1, 'bring', place.list), Boolean);
+    // A card above can still come and move it down.
+    const isSeen = async () => (await ask(c1, 'bring', place.list)) && (await wait(100), await ask(c1, 'rows', place.list)).length > 5; // prettier-ignore
+    await until(`${nameOf(place)} in sight`, isSeen, Boolean);
     return tools;
   };
   return { open };
