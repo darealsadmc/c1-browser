@@ -1,6 +1,6 @@
 // Code to read: laid out, with folds, search, and marks where something was recorded. Only the lines in sight exist, so
 // a script of megabytes scrolls like a short one. A place is always a place in the file.
-import { lineAt, textOf } from './code-layout.js';
+import { CONTINUED, INDENT, lineAt, piecesOf, textOf } from './code-layout.js';
 import { lineOf, within, wordAt } from './code-line.js';
 import { bytes, count, el } from './format.js';
 import { morphChildren } from './morph.js';
@@ -19,14 +19,31 @@ export class CodeView {
   #ahead = [];
   #on;
 
-  // on: { event(id), xref(function key), follow(function), site(site, call), resultOf(id), moved() }
+  // on: { event(id), xref(function key), follow(function), site(site, call), resultOf(id), moved(), hover(offset),
+  // isInPage }. With `isInPage` it can be higher than the window and something around it scrolls.
   constructor(on) {
     this.#on = on;
     this.rows = el('div', { class: 'lines' });
     this.scroller = el('div', { class: 'code-scroll', tabindex: 0 }, this.rows);
     this.scroller.onscroll = () => this.#fill();
     this.scroller.onclick = (e) => this.#pressed(e);
+    if (on.hover) this.scroller.onpointermove = (e) => this.#over(e);
+    if (on.isInPage) this.#followPage();
     new ResizeObserver(() => requestAnimationFrame(() => this.#fill())).observe(this.scroller);
+  }
+  #followPage() {
+    let wasThere = false;
+    const scrolled = ({ target }) => {
+      const { isConnected } = this.scroller;
+      if (wasThere && !isConnected) document.removeEventListener('scroll', scrolled, true);
+      wasThere ||= isConnected;
+      if (target !== this.scroller && target.contains(this.scroller)) this.#fill();
+    };
+    document.addEventListener('scroll', scrolled, true);
+  }
+  // Where the chosen line is, in pixels from the first one.
+  get chosenTop() {
+    return this.#rowOf(this.#state.chosen) * ROW;
   }
   #fresh() {
     return {
@@ -155,13 +172,17 @@ export class CodeView {
     }
     this.#rows = rows;
     this.rows.style.height = `${rows.length * ROW}px`;
+    this.scroller.style.setProperty('--lines', rows.length);
     this.#fill();
   }
   #fill() {
     if (!this.#doc || !this.scroller.isConnected) return;
     const { scrollTop, clientHeight } = this.scroller;
-    const first = Math.max(0, Math.floor(scrollTop / ROW) - 4);
-    const shown = this.#rows.slice(first, first + Math.ceil(clientHeight / ROW) + 8);
+    const { top } = this.scroller.getBoundingClientRect();
+    const above = Math.max(0, -top);
+    const high = Math.max(0, Math.min(clientHeight, innerHeight - top) - above);
+    const first = Math.max(0, Math.floor((scrollTop + above) / ROW) - 4);
+    const shown = this.#rows.slice(first, first + Math.ceil(high / ROW) + 8);
     const lines = shown.map((line, k) => {
       const node = lineOf(this.#doc, line, this.#state, this.#marks, this.#on);
       node.style.top = `${(first + k) * ROW}px`;
@@ -266,6 +287,27 @@ export class CodeView {
     const at = this.#state.here?.[0] ?? -1;
     const next = by > 0 ? sites.find((s) => s.at > at) : sites.findLast((s) => s.at < at);
     if (next) this.goTo(next.at);
+  }
+
+  // --- The character under the pointer
+  #over({ clientX, clientY, target }) {
+    const node = target.closest?.('.line');
+    const spot = document.caretPositionFromPoint(clientX, clientY);
+    const code = node?.querySelector('.text');
+    if (!code?.contains(spot?.offsetNode)) return;
+    const range = document.createRange();
+    range.setStart(code, 0);
+    range.setEnd(spot.offsetNode, spot.offset);
+    const line = Number(node.dataset.line);
+    const indent = this.#lines.indent[line];
+    let left = String(range).length - (indent === CONTINUED ? 0 : indent * INDENT);
+    let at = this.#lines.at[line];
+    for (const piece of piecesOf(this.#doc.text, this.#doc.layout, line, this.#state)) {
+      if (!piece.added) at = piece.at + Math.max(0, Math.min(left, piece.text.length - 1));
+      left -= piece.text.length;
+      if (left < 0) break;
+    }
+    this.#on.hover(at);
   }
 
   // --- What was pressed

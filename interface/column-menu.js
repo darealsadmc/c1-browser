@@ -76,11 +76,19 @@ export function columnMenu(app, table, columns, { x, y }) {
     box.replaceChildren(...columns.map(line), ...(room < COPIES_FROM ? copies : []), el('button', { type: 'button', class: 'plain', disabled: !app.columns.isChanged(table), onclick: reset }, 'Reset columns')); // prettier-ignore
   };
   draw();
+  placeMenu(x, y);
+  box.querySelector('input')?.focus();
+}
+function placeMenu(x, y) {
+  const box = document.getElementById('menu');
   box.hidden = false;
   const { width, height } = box.getBoundingClientRect();
   box.style.left = `${Math.max(4, Math.min(innerWidth - width - 4, x))}px`;
   box.style.top = `${Math.max(4, Math.min(innerHeight - height - 4, y))}px`;
-  box.querySelector('input')?.focus();
+}
+export function showMenu(x, y, ...nodes) {
+  document.getElementById('menu').replaceChildren(...nodes);
+  placeMenu(x, y);
 }
 export function menuCloses() {
   const box = document.getElementById('menu');

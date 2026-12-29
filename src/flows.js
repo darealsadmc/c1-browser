@@ -156,12 +156,17 @@ export class Flows {
     if (raw && item.how !== 'set' && !item.world) this.#knownTo(item.page).add(item, raw);
   }
 
+  // The readings in a request, cookie or message, each with the `text` that was found.
+  async readingsIn(id) {
+    await this.#catchUp();
+    return (this.#hits.get(id) ?? []).filter(h => h.from !== id && this.#session.items[h.from - 1].group !== PACKING);
+  }
   // For a reading: everything it went into. For a request, cookie or message: the readings in it, and how it was packed.
   async of(id) {
     await this.#catchUp();
     const item = this.#session.items[id - 1];
     const into = item.kind === 'take' ? this.#into(item) : [];
-    const holds = (this.#hits.get(id) ?? []).filter(h => h.from !== id && this.#session.items[h.from - 1].group !== PACKING);
+    const holds = await this.readingsIn(id);
     return {
       into: into.slice(0, 100), holds: holds.slice(0, 200).map(({ text, ...h }) => h), total: { into: into.length, holds: holds.length },
       ...(this.#known.get(item.page)?.full && { full: true }), ...(item.kind === 'send' && item.sent && { packed: await this.#packed(item) }),

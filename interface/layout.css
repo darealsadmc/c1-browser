@@ -34,9 +34,16 @@
   #split:not(:has(+ [hidden])) { display: block; grid-area: 2 / 4 / 4 / 5; width: 5px; margin: 0 -2px; z-index: 3; cursor: col-resize; }
   #nav:not([hidden]) + .edge { display: block; grid-area: 2 / 3 / 4 / 4; justify-self: start; width: 5px; margin-left: -3px; z-index: 3; cursor: col-resize; }
   #dock-edge:has(+ #dock:not([hidden])) { display: block; grid-area: 3 / 3; align-self: start; height: 5px; margin-top: -2px; z-index: 3; cursor: row-resize; }
+  /* A request below its list: the whole width, so that both halves fit beside each other. */
+  .below:has(#detail:not([hidden])) #detail { grid-area: 3 / 3 / 4 / -1; width: auto; height: var(--below, 50vh); border: 0; border-top: 1px solid var(--rule); }
+  .below:has(#detail:not([hidden])) main { grid-column: 3 / -1; }
+  .below:has(#detail:not([hidden])) #split { display: none; }
+  .below:has(#detail:not([hidden])) #below-edge { display: block; grid-area: 3 / 3 / 4 / -1; align-self: start; height: 5px; margin-top: -2px; z-index: 3; cursor: row-resize; }
+  #detail:has(.halves) { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+  #detail[hidden] { display: none; }
 }
 @media (max-width: 899px) {
-  #docked, #naved, #tabs #fold { display: none; }
+  #docked, #naved, #tabs #fold, .arrange, .request-head .close { display: none; }
   .tabs { gap: 0; }
   .tabs button { padding-inline: 4px; }
   body > header { grid-area: 1 / 2; }

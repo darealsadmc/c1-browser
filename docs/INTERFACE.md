@@ -53,8 +53,15 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   `VM3` with its maker, `eval by make pack.js:1:1`, for one made at run time.
 - A body that parses as JSON or as form fields is `Not encoded`. Values in it that nothing here can open are listed as opaque.
 - Below 900 px the host stands before the path in one column. Below 800 px the copies of a table are in its `Columns` menu.
-- A request opens in parts, one in sight at a time (`interface/tabs.js`): General, Headers, Payload, Response, Cookies, Caller, Time. The
-  chosen part stays for the next request. A part with nothing in it is dimmed and keeps its place.
+- A request (`interface/request-view.js`) shows what was sent beside what came back, below the list or beside it, one button to change.
+  Values, Caller, Time and General are the third group and open beside the two. Below 760 px of room the halves stand above each other.
+- A body (`interface/body-view.js`, data in `src/body-forms.js`) is read as JSON, tree, form, code, text, hex, picture or decoded, which is
+  the body with base64, percent signs and texts inside texts opened. The worker lays it out for the width of the pane. The field finds
+  text, `/pattern/` and paths such as `$.context.userAgent`, and the line below says the path under the pointer.
+- A value that a browser API gave the page before has one mark at its place. `src/sources.js` picks the reading that explains it best, or
+  two that make it up together, as width and height do in `728x491`; `+2` are others with the same content, `?` says it could be there by
+  accident. Headers, cookies, message frames and parts of multipart bodies have no marks yet.
+- The chosen row comes into sight when it is chosen and when the room for the table changes, and is left alone while somebody scrolls.
 - Selection has one colour, rows have no lines between them, and everything begins 12 px from the edge.
 - The strip above the view is the whole visit. Dragging picks a range. A click goes to a moment: every view then shows what had happened by
   then, and the trace shows the rest paler. `,` and `.` go one event back and on, among those that pass the filter.

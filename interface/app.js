@@ -202,6 +202,12 @@ const app = {
     code.follow(who);
     return [];
   },
+  // A request below its list or beside it.
+  arrange() {
+    layout.open('below', !layout.isOpen('below'));
+    arranged();
+    lose();
+  },
   setDock(isOpen) {
     layout.open('dock', isOpen);
     draw();
@@ -231,9 +237,10 @@ function turnDetail(from, to) {
 function aside(name, fill) {
   remember(() => aside(name, fill));
   app.state.chosen = name;
+  arranged();
   $('detail').hidden = false;
   fill($('detail'));
-  later(0);
+  lose();
 }
 if (!VIEWS.includes(app.state.tab)) app.state.tab = 'Overview';
 
@@ -261,7 +268,10 @@ const found = new Latest(ask, ms => later(ms), 5000);
 const ended = new Latest(ask, ms => later(ms), 5000);
 const stacked = new Latest(ask, ms => later(ms), 2500);
 const code = new Code({ app, ask, dock: $('dock') });
-const docked = () => layout.isOpen('dock') && innerWidth >= 900 && app.state.tab !== 'Code';
+// A request can take the place below the table, where the pane for code is otherwise.
+const isBelow = () => document.body.classList.contains('below') && !$('detail').hidden;
+const arranged = () => document.body.classList.toggle('below', innerWidth >= 900 && layout.isOpen('below') && items[app.state.chosen - 1]?.kind === 'send');
+const docked = () => layout.isOpen('dock') && innerWidth >= 900 && app.state.tab !== 'Code' && !isBelow();
 // The script that did most of what is recorded, until somebody chooses one.
 function busiest() {
   const n = new Map();
@@ -326,17 +336,18 @@ function read(files, recording) {
   runList = null;
   for (const [name, sites] of kept.sites) if (!sites) kept.sites.delete(name); // The worker that was asked is gone
   kept.at = 0;
-  Object.assign(trail, { back: [], ahead: [], now: null });
   opened = files ? [...files].map(f => f.name) : recording && [recording.name];
   worker = new Worker(policy ? policy.createScriptURL('') : 'worker.js', { type: 'module' });
   worker.onmessage = hear;
   worker.onerror = e => { $('state').textContent = `C1 could not start: ${e.message}`; };
   worker.postMessage({ begin: true, files: files && [...files], recording });
+  Object.assign(trail, { back: [], ahead: [], now: null });
   choose(null);
   app.set({ tab: isFile || app.state.tab === 'Recordings' ? 'Overview' : app.state.tab, page: null, span: 0, range: null, head: null, query: '', party: '', focus: null, a: null, closed: new Set(), dismissed: [] });
   $('party').value = '';
   $('span').value = '0';
   $('find').value = '';
+
 }
 
 const current = () => pages.find(p => p.id === app.state.page) ?? pages.find(p => p.id === front) ?? pages.findLast(p => /^https?:/.test(p.url)) ?? pages.at(-1);
@@ -545,6 +556,7 @@ function draw() {
   markView($('tabs'), app.state.tab);
   $('tabs').classList.toggle('folded', layout.isOpen('folded'));
   drawView();
+  findChosen();
   cost = performance.now() - began;
 }
 
@@ -760,7 +772,8 @@ function choose(id) {
   remember(id ? () => choose(id) : null);
   app.state.chosen = id;
   box.hidden = !id;
-  if (id) later(0);
+  arranged();
+  if (id) lose();
   if (id && docked() && !items[id - 1]?.who) code.follow();
   if (id) detail(box, items[id - 1], { app, ask, choose, item: id => items[id - 1], close: () => choose(null) });
 }
@@ -785,6 +798,21 @@ function reveal(name, row) {
   const top = view.querySelector(`[data-grid="${name}"]`).getBoundingClientRect().top - view.getBoundingClientRect().top + row * ROW;
   if (top < 60) view.scrollTop += top - 60;
   else if (top > view.clientHeight - 2 * ROW) view.scrollTop += top - view.clientHeight / 2;
+}
+// The chosen row is in sight after it was chosen and after the room for the table changed, but not again while somebody
+// scrolls.
+let isLost = false;
+const lose = () => {
+  isLost = true;
+  later(0);
+};
+function findChosen() {
+  if (!isLost) return;
+  isLost = false;
+  for (const [name, { rows, attributes }] of app.grids) {
+    const at = rows.findIndex(r => attributes?.(r)?.chosen);
+    if (at >= 0 && $('view').querySelector(`[data-grid="${name}"]`)) return reveal(name, at);
+  }
 }
 // Up and down go through the table the chosen row is in.
 function step(by) {
@@ -826,7 +854,10 @@ $('site').onchange = e => app.set({ page: e.target.value || null });
 $('span').onchange = e => app.set({ span: e.target.value, head: null });
 $('party').append(el('option', { value: '' }, 'All parties'), ...Object.entries(PARTIES).map(([k, name]) => el('option', { value: k }, name)));
 $('party').onchange = e => app.set({ party: e.target.value });
-$('find').oninput = e => app.set({ query: e.target.value, picked: false });
+$('find').oninput = e => {
+  isLost = !!app.state.chosen;
+  app.set({ query: e.target.value, picked: false });
+};
 $('pause').onclick = () => {
   app.state.paused = !app.state.paused;
   $('pause').setAttribute('aria-pressed', String(app.state.paused));
@@ -905,9 +936,19 @@ onkeydown = e => {
 layout.apply();
 layout.edge($('split'), 'aside');
 layout.edge($('dock-edge'), 'dock');
+layout.edge($('below-edge'), 'below');
 layout.edge($('nav-edge'), 'nav');
-addEventListener('resize', () => layout.apply());
-new ResizeObserver(() => { if ($('view').clientWidth !== app.room) later(0); }).observe($('view'));
+addEventListener('resize', () => {
+  layout.apply();
+  arranged();
+});
+let high = 0; // Of the view, when it was last looked at
+new ResizeObserver(() => {
+  const { clientWidth, clientHeight } = $('view');
+  if (clientHeight < high && app.state.chosen) lose();
+  else if (clientWidth !== app.room) later(0);
+  high = clientHeight;
+}).observe($('view'));
 matchMedia('(prefers-color-scheme: dark)').onchange = draw;
 window.c1 = { choose, clock, read }; // For tests
 // Opened on the page for files, it still reads the session, in case somebody goes back.

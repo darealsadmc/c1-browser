@@ -2,6 +2,7 @@
 import { askedBy } from './asked-by.js';
 import { callGraph, executionTree, functionKey, isStep, stackGroups } from './execution.js';
 import { layoutOf } from './code-layout.js';
+import { bodyOf } from './body-forms.js';
 import { marksOf, sameText } from './code-marks.js';
 import { fromFiles } from './files.js';
 import { filterOf } from './filter.js';
@@ -13,6 +14,7 @@ import { Reader } from './reader.js';
 import { waysOut } from './probes.js';
 import { Runs } from './runs.js';
 import { search, turns } from './search.js';
+import { uploadOf as openedUpload } from './sent.js';
 import { difference, jsonLines, slice } from './slice.js';
 import { differences, Variants } from './variants.js';
 
@@ -189,6 +191,18 @@ const answers = {
     return { ends: Object.fromEntries(all) };
   },
   visit: ({ page }) => session.visit(page),
+  // One half of a request in a form to read it in. The readings in it take longer, so they are asked for on their own.
+  async bodyOf({ id, half, as, wide, isMarked }) {
+    const item = session.items[id - 1];
+    const kept = session.bodies.get(id);
+    if (!kept) return { error: 'Body no longer in memory' };
+    const isSent = half === 'upload';
+    const bytes = isSent ? await openedUpload(session, item) : kept.packed ? await unpackLater(kept.packed, kept.body) : kept.body;
+    if (!bytes?.length) return { error: 'none' };
+    const type = isSent ? '' : item.headers?.find(([k]) => k.toLowerCase() === 'content-type')?.[1];
+    const holds = isSent && isMarked ? await session.readingsIn(id) : [];
+    return bodyOf(bytes, { as, wide, type, holds });
+  },
   async body({ id }) {
     const { sentHeaders, headers } = session.items[id - 1];
     const kept = session.bodies.get(id);
