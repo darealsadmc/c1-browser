@@ -1,6 +1,6 @@
 // Runs the steps of the clean-up (src/deobfuscate.js) so that one that fails takes none of the others down. A round
-// counts only when its text is a script again. If not, it begins again from the script before it, and its steps are
-// added one after the other: the one with which it fails is left out from then on. The answer names every failure.
+// counts only when its text is a script again. If not, it begins again from the script before it with a part of its
+// steps, until the one is found with which it fails. That one is left out from then on. The answer names every failure.
 // A text that reads a name from outside that the script before it did not is no good either: that name was removed.
 import path from 'node:path';
 
@@ -99,8 +99,8 @@ export class Steps {
     for (let n = 0; n < ROUNDS; n++) {
       const back = remember(state);
       const steps = all.filter((step) => !this.#out.has(step));
-      let { next, error } = this.#once(round, steps);
-      if (error) next = this.#oneByOne(round.text, steps, back);
+      const made = this.#once(round, steps);
+      const next = made.error ? this.#without(round.text, steps, back, made) : made.next;
       if (!next) return round.text;
       round = next;
     }
@@ -131,18 +131,33 @@ export class Steps {
       return { error, at };
     }
   }
-  #oneByOne(text, steps, back) {
-    const good = [];
-    for (const step of steps) {
+  // Some of these steps fail together. The shortest beginning of the list that fails ends with one that has to go, and
+  // halving finds it in a few rounds. Then all others are tried again.
+  #without(text, all, back, failed) {
+    const { origins, failures } = this.state;
+    // The place of a fault is one in the text of the run that had it, so its pieces are kept with it.
+    const withPieces = (made) => ({ ...made, pieces: origins.pieces });
+    const run = (steps) => {
       back();
-      const { error, at } = this.#once(this.make(text), [...good, step]);
-      if (!error) good.push(step);
-      else {
-        this.#out.add(step);
-        this.state.failures.add(step.name, error, at);
+      return withPieces(this.#once(this.make(text), steps));
+    };
+    let steps = all;
+    let last = withPieces(failed);
+    while (last.error && steps.length) {
+      let [good, bad] = [0, steps.length];
+      while (bad - good > 1) {
+        const half = (good + bad) >> 1;
+        const made = run(steps.slice(0, half));
+        if (made.error) [bad, last] = [half, made];
+        else good = half;
       }
+      const step = steps[bad - 1];
+      this.#out.add(step);
+      origins.pieces = last.pieces;
+      failures.add(step.name, last.error, last.at);
+      steps = steps.toSpliced(bad - 1, 1);
+      last = run(steps);
     }
-    back();
-    return this.#once(this.make(text), good).next;
+    return last.next;
   }
 }
