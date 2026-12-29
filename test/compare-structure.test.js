@@ -33,7 +33,7 @@ for (const [name, first, second] of [
     'if (list[0]) { if (list[1]) log(1); } else log(2);',
     'if (list[0]) { if (list[1]) log(1); else log(2); }',
   ],
-  ['a list has a hole', 'log([list, , 2]);', 'log([list, 2]);'],
+  ['a list has a hole', 'log([list, , 2, 3, 4]);', 'log([list, 2, 3, 4]);'],
   ['a part of a for is another one', 'for (; list[0]; ) list.pop();', 'for (list[0]; ; ) list.pop();'],
 ]) {
   test(`${name}: not the same function`, { todo }, () => assert.notEqual(stateOf(first, second), 'same'));
