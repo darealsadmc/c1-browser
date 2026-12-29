@@ -94,6 +94,7 @@ differences
 different_values
 differs
 dispatcher
+does
 edges
 element
 elements
@@ -148,6 +149,7 @@ handed_back
 handed_out_instead
 handed_over
 handler_made
+handlers
 height
 here
 hex
@@ -179,10 +181,12 @@ is_a_vm_itself
 is_it_a_vm
 items
 kept
+known
 known_as
 last
 last_event
 last_ms
+last_seen
 later
 left
 left_out
@@ -193,6 +197,7 @@ lengths
 letters
 level
 libraries
+like
 line
 lines
 listens
@@ -231,6 +236,7 @@ never
 never_ran
 never_reached
 new
+new_here
 next_change
 not_called
 not_carried
@@ -247,9 +253,11 @@ now
 number
 of
 offset
+only_here
 only_in_a
 only_in_b
 only_named_in
+only_there
 opcode
 opcodes
 opcodes_explained
@@ -323,6 +331,9 @@ running
 runs
 same
 same_code_elsewhere
+same_readings
+same_text
+same_vm
 saved
 schema
 scope
@@ -336,6 +347,7 @@ send
 sends
 sensors
 sent
+share
 shortest
 shown
 signal
@@ -353,6 +365,7 @@ smallest
 stack
 stacks
 start
+started
 state
 status
 step
@@ -362,6 +375,7 @@ still_open
 stops
 store
 stores
+structure
 sure
 tab
 table
@@ -373,6 +387,7 @@ tests
 texts
 texts_seen_before
 then
+there
 thread
 threads
 threw
@@ -414,6 +429,7 @@ where
 who
 why
 width
+with_constants
 with_formulas
 without_payload
 worker

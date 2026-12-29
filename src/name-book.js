@@ -167,13 +167,13 @@ export class NameBook {
     const all = this.known.all().filter((n) => n.kind === 'handler');
     const names = new Map();
     const unsure = [];
-    if (!own || !all.length) return { names, unsure };
     const isOwn = (n) => n.script === own.script && n.start === own.start;
+    if (!own) return { names, unsure };
     const table = opcodeTable(vm.explained);
     const shapes = shapesOf(table);
+    this.keepShapes(own, shapes); // To know this VM again, and because a name from the page comes without them.
     const ran = new Set(table.map((o) => String(o.opcode)));
     for (const n of all.filter(isOwn)) if (ran.has(n.opcode)) names.set(n.opcode, n);
-    if (names.size) this.keepShapes(own, shapes); // A name from the page comes without them.
     const others = Map.groupBy(all.filter((n) => !isOwn(n)), (n) => `${n.script} ${n.start}`); // prettier-ignore
     // The names given last count first.
     for (const list of [...others.values()].sort(

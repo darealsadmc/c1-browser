@@ -13,6 +13,7 @@ import { nameVerbs } from './name-verbs.js';
 import { noteVerbs } from './note-verbs.js';
 import { traceVerbs } from './trace-verbs.js';
 import { workVerbs } from './work-verbs.js';
+import { targetVerbs } from './target-verbs.js';
 import { toolVerbs } from './tool-verbs.js';
 import { opener } from './opened.js';
 import * as unsaved from './opened-answers.js';
@@ -254,6 +255,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
     ...vmVerbs(store, { str, int, traces, book }),
     ...payloadVerbs({ str, int, open, traces, book }),
     ...nameVerbs({ str, int, open, traces, book, byModel: typed, checkRefs: notes.checkRefs }),
+    ...targetVerbs(store, { str, int, open, hidden, book }),
     ...codeVerbs(store, { str, int, open, hidden, byModel: typed }),
     ...extractVerbs({ str, int, open, traces }),
     ...deobfuscateVerbs(store, { str, int, hidden, alone, resolve: sessions.resolve }),

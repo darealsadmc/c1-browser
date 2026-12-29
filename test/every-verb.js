@@ -85,6 +85,7 @@ export const FROM_FILES = {
     return [kept, { kept: 1 }, ...all.flatMap((way) => [back, wrong].map((code) => ({ ...way, code })))];
   },
   codes: () => [{}, { id: 1 }],
+  seen_before: (x) => [{ recording: x.file }, ...x.scripts.map((script) => ({ recording: x.file, script }))],
   compare: (x) => [{ a: x.file, b: x.other }],
   calls: (x) => [{ id: x.id }, { id: x.id, api: 'Document.cookie' }, { id: x.id, api: 'Storage.getItem' }],
   show_site: () => [{}, { row: 'reads', name: 'Storage' }, { row: 'host', name: 'shop.example' }],

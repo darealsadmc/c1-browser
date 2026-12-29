@@ -108,6 +108,25 @@ shows the smallest one that is not.
 Not covered: payloads in headers, cookies and WebSocket messages, code that has to wait for a promise, and recordings that are only files,
 unless `recordings` names them. The lock of Node is no promise against code that attacks Node itself.
 
+## Code that is known from other recordings
+
+`seen_before` compares the code of one recording with that of all saved recordings. Without `script` it calls each script `same`, `version`,
+`parts` or `new` and says where it was last. With `script` it lists the functions both have, what is new since the closest version, scripts
+that read the same from the browser, VMs with the same handlers, and the names others gave. It is worth asking before any work on a script.
+
+A function is known by two digests of its plain form (`src/plain-code.js`), which is the same whatever its variables are called and whichever
+way a minifier wrote it: `exact` has its constants and names of properties, `form` has neither. When no digest fits, the function with the
+most statements in common is named, with the share and the structure of the statements that only one of them has. A share of 100 with another
+digest means that the same statements work on other variables. VMs are compared by what their handlers do (`src/same-handlers.js`); a VM is
+in the index once `vm` was asked about it. Scripts written anew are found by what they read from the browser: at least 5 different readings,
+and 60 % of all in common.
+
+The index is part of the store and holds digests, sizes, places and names of browser interfaces, no text of a page. It is made while you ask,
+for at most 10 seconds a time, and a `note` says how many scripts are still missing.
+
+Not covered: code whose control flow was flattened or whose names of properties come out of a decoder (`deobfuscate` first), WASM modules, and
+which reading went into which request: only what a script reads and what it sends are compared.
+
 ## Agents that have read a page
 
 A page can hold text that is meant for the agent. Marks say whose words they are, but they cannot force a model. So the tools change what an
