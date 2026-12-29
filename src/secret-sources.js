@@ -4,15 +4,16 @@ import fs from 'node:fs';
 import { AnswerReader, ANSWER, textOf } from './answers.js';
 import { groupOf, parseCookie } from './engine.js';
 import { filesOf, findRecording } from './opened.js';
-import { Buffer } from './platform.js';
+import { Buffer, unpack } from './platform.js';
 import { RecordingReader } from './recording.js';
+import { readTapes } from './tape.js';
 import { textOf as textIn } from './unwrap.js';
 
 const PIECE = 8 << 20;
-const BODY = 1 << 20;
 const MAGIC = 'C1REC';
 const KEEPS_VALUES = /^(?:Storage\.|CookieStore\.|Document\.cookie$|Window\.name$)/;
-const TELLS_BROWSER = /^(?:Navigator|NavigatorUAData|WorkerNavigator)\./;
+// A page cannot change what the browser answers here.
+const IS_BROWSER = /^(?:Worker)?Navigator\.(?:userAgent|appVersion|platform|vendor|language)$/;
 const LINES = /^(cookie|set-cookie)$/i;
 // Headers that open an account or a session for whoever has them.
 export const SECRET_HEADER =
@@ -42,7 +43,8 @@ export class SecretSources {
   #session(store, id, isOver) {
     if (this.#saved.get(id)) return;
     this.#saved.set(id, isOver);
-    const [{ cookies }] = store.all('SELECT cookies FROM instances WHERE id=?', id);
+    const [{ cookies, config }] = store.all('SELECT cookies, config FROM instances WHERE id=?', id);
+    this.#tape(store, config);
     for (const { value } of JSON.parse(cookies ?? '[]')) this.#values.add(value);
     const sql = 'SELECT url, req_headers, resp_headers, req_body FROM requests WHERE instance=?';
     for (const { url, req_headers: sent, resp_headers: got, req_body: hash } of store.all(sql, id)) {
@@ -54,6 +56,18 @@ export class SecretSources {
       } catch {} // The body is gone, so no answer can hold it either.
     }
     this.#recording(filesOf(store, id));
+  }
+
+  // A capture keeps no recording, only the answers its page was given.
+  #tape(store, config) {
+    const { tape } = JSON.parse(config ?? '{}');
+    if (!tape) return;
+    try {
+      for (const { apis } of readTapes(store.get(tape)))
+        for (const [api, runs] of apis)
+          for (const { kind, text } of isStore(api) && !/\.key$/.test(api) ? runs : [])
+            if (text && kind !== ANSWER.bytes) this.#kept(api, textOf(kind, text));
+    } catch {} // Without the tape no replay can show these answers either.
   }
 
   // A recording that is still being written is read on from where it ended last time.
@@ -77,6 +91,8 @@ export class SecretSources {
       } catch {
         known.at.set(file, size); // What nobody can read, no answer can hold.
       }
+      // Requests that go on: the answer can already hold what they sent so far.
+      for (const parts of known.sent.values()) this.#upload(parts);
     }
   }
   #file(known, file, from, size) {
@@ -105,24 +121,25 @@ export class SecretSources {
       else this.#answers(realms.get(at), f.value);
     } else if (kind === 'CookieWrite') this.#cookie(f.value, f.api === 'document.cookie');
     else if (kind === 'CookieOutcome') this.#cookie(f.source ?? f.value, f.source !== undefined);
-    else if (kind === 'RealmBegin') this.#site(f.url);
     else if (kind === 'NetworkRequest' || kind === 'NetworkResponse') {
       if (f.url) this.#named(f.url);
-      this.#site(f.url);
       for (const line of (f.headers ?? '').split('\n'))
         this.#header(line.slice(0, line.indexOf(': ')), line.slice(line.indexOf(': ') + 2));
-    } else if ((kind === 'NetworkData' || kind === 'SocketData') && f.flags & 1) {
-      const body = Buffer.concat([sent.get(f.task) ?? Buffer.alloc(0), f.value]);
-      if (body.length <= BODY) sent.set(f.task, Buffer.from(body));
-      this.#body(body);
-    } else if (kind === 'NetworkEnd') sent.delete(f.task);
+    } else if (kind === 'NetworkData' && f.flags & 1) {
+      const parts = sent.get(f.task) ?? [];
+      parts.push(Buffer.from(f.value));
+      sent.set(f.task, parts);
+    } else if (kind === 'NetworkEnd') {
+      this.#upload(sent.get(f.task));
+      sent.delete(f.task);
+    } else if (kind === 'SocketData' && f.flags & 1) this.#body(f.value);
   }
-  #site(url) {
-    if (url && URL.canParse(url)) this.#values.allow(new URL(url).origin);
+  #upload(parts) {
+    if (parts?.length) this.#body(Buffer.concat(parts));
   }
   #call(f) {
     const api = `${f.api}.${f.name}`;
-    if (TELLS_BROWSER.test(spoken(api)) && typeof f.value === 'string') this.#values.allow(f.value);
+    if (IS_BROWSER.test(spoken(api)) && typeof f.value === 'string') this.#values.addBrowser(f.value);
     if (!isStore(api) || /\.key$/.test(api)) return;
     this.#kept(api, f.value);
     // The first argument is a name, unless it is the value that is set.
@@ -160,14 +177,24 @@ export class SecretSources {
       this.#values.addNamed(Buffer.from(rest, 'base64').toString('utf8').split(':').slice(1).join(':'));
   }
   #body(bytes) {
-    const text = bytes.length <= BODY && textIn(bytes);
+    const text = textIn(plainOf(bytes));
     if (text) this.#named(text);
+  }
+}
+
+// Sites pack bodies with CompressionStream.
+function plainOf(bytes) {
+  if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return bytes;
+  try {
+    return unpack('gzip', bytes);
+  } catch {
+    return bytes; // Only the first part of it is there yet.
   }
 }
 
 // The files of a recording that an argument names. "7:3" is a script of recording 7.
 function namedBy(store, text) {
-  if (text.length > 1000 || text === 'live') return [];
+  if (text === 'live') return [];
   return [text, text.replace(/:\d+$/, '')].flatMap((name) => {
     try {
       return findRecording(store, name).files.filter(isRecording);

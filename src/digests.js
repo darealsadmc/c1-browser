@@ -1,5 +1,6 @@
 // Short numbers that sites make of long values. Knowing the value, one can recognise them.
 import { crc32 } from './platform.js';
+import { fromBase64, plainBase64 } from './unwrap.js';
 
 const SHIFTS = [[7, 12, 17, 22], [5, 9, 14, 20], [4, 11, 16, 23], [6, 10, 15, 21]];
 const SINES = Int32Array.from({ length: 64 }, (_, i) => Math.floor(Math.abs(Math.sin(i + 1)) * 2 ** 32));
@@ -39,8 +40,19 @@ function fnv1a(bytes) {
 }
 
 const LOOKS = /^([0-9a-f]{8}|[0-9a-f]{32}|[0-9a-f]{40}|[0-9a-f]{64}|[0-9a-f]{128}|-?\d{8,10})$/i;
-export const looksLikeDigest = text => LOOKS.test(text);
+const BASE64 = { 22: 16, 27: 20, 43: 32, 86: 64 }; // Characters without "=" -> bytes
 
+/** A text that could be a digest, the way digests() writes it, or undefined. */
+export function digestIn(text) {
+  if (LOOKS.test(text)) return text.toLowerCase();
+  const short = plainBase64(text);
+  if (!BASE64[short.length] || !/^[\w+/-]+={0,2}$/.test(text)) return undefined;
+  const bytes = fromBase64(text);
+  return bytes?.length === BASE64[short.length] ? hex(bytes) : undefined;
+}
+
+/** The same in words. */
+export const DIGESTS = 'MD5, SHA-1, SHA-256, SHA-512, CRC-32 or FNV-1a, in hex, base64 or as a number';
 // Every way we know to write the digest of these bytes, in lower case, with the name of the method.
 export async function digests(bytes) {
   const out = [['MD5', md5(bytes)]];

@@ -1,5 +1,6 @@
 // Turns the C++ recorder's records into live-view items: which script, on which page, read or wrote what.
 // Values of cookies and stored data stay in the recording and are not put on the screen or in the item.
+import { CookieAnswers } from './cookie-answers.js';
 import { Causes } from './cause.js';
 import { Totals, newCalls } from './counts.js';
 import { LastCounts } from './last-counts.js';
@@ -24,6 +25,7 @@ const REFUSED = {
 };
 export const refusal = text => [...new Set([...text.matchAll(/\bEXCLUDE_([A-Z_]+)/g)].map(m => REFUSED[m[1]] ?? `the browser's rule ${m[1]}`))].join('; ');
 const PEER_DATA = { 1: 'text', 2: 'binary', 3: 'description', 4: 'candidate' }; // Of WebRTC, see engine/record_format.h
+const AT_ONCE = 20;
 const PATIENCE = 3000; // The verdict comes from another process, some 100 ms after the write.
 
 // What the watched interfaces in engine/api_calls.h tell a page about its visitor. The first match wins.
@@ -60,6 +62,9 @@ export class EngineItems {
   seen = () => {}; // Hears every record before it is understood.
   nextPart() { this.#reader.nextPart(); }
   finish() { return [...this.#reader.finish(), ...this.#bad]; }
+  #answers = new CookieAnswers();
+  #strays = []; // Cookies whose writer is not known yet
+  #decided = null; // The last cookie of a script that was told
   cookies = new Set(); // Every cookie name a script has written so far.
   // Processes whose numbers of calls are only least numbers, and why; see last-counts.js.
   get least() { return this.#last.least; }
@@ -93,11 +98,14 @@ export class EngineItems {
   // Time is measured in the recording: a busy computer can hand us the verdict late, although it came at once. When the recording says
   // nothing more, our own clock decides.
   #release(out, all = false) {
-    const over = w => this.#newest - w.item.time > PATIENCE || performance.now() - w.since > 5 * PATIENCE;
+    const late = (time, since) => this.#newest - time > PATIENCE || performance.now() - since > 5 * PATIENCE;
+    const over = w => late(w.item.time, w.since);
+    while (this.#strays.length && (all || late(this.#strays[0].time, this.#strays[0].since))) this.#stray(out, this.#strays.shift());
     while (this.#undecided.length && (all || over(this.#undecided[0]))) this.#cookie(out, { ...this.#undecided.shift().item, stored: false });
   }
   #named(at, stack) { return (stack ?? []).map(s => ({ url: '', ...this.#scripts.get(`${at}:${s.script}`), line: s.line, column: s.column, fn: '', ...this.#functions.get(`${at}:${s.script}:${s.line}:${s.column}`) })); }
   #one(r, out) {
+    this.#answers.feed(r);
     const at = `${r.process}:${r.stream}`, f = r.fields;
     if (r.kind === 'ScriptSeen') this.#scripts.set(`${at}:${f.script}`, { url: f.url ?? '' });
     if (r.kind === 'FunctionSeen') this.#functions.set(`${at}:${f.script}:${f.line}:${f.column}`, { fn: f.name, ...(f.end && { range: [f.offset, f.end] }) });
@@ -155,8 +163,9 @@ export class EngineItems {
     }
     if (r.kind === 'ScriptCompiled') {
       const url = f.url || f.name || '', kind = f.type === 2 ? 'wasm' : f.type === 1 ? 'eval' : /^(blob|data):/.exec(url)?.[1] ?? (url ? 'url' : 'anonymous');
-      const script = this.#keep({ ...where, url, kind, source: f.source ?? '', line: f.line, column: f.column, failed: f.result === 0 });
-      this.#scripts.set(`${at}:${f.script}`, { url, ...(script !== undefined && { script }) });
+      const inline = kind === 'url' && !!(f.line || f.column); // It begins somewhere in a file, which is HTML
+      const script = this.#keep({ ...where, url, kind, inline, source: f.source ?? '', line: f.line, column: f.column, failed: f.result === 0 });
+      this.#scripts.set(`${at}:${f.script}`, { url, ...(script !== undefined && { script }), ...(inline && { inline }) });
       if (outside) this.#outside.set(`${at}:${f.script}`, outside);
       return;
     }
@@ -207,18 +216,63 @@ export class EngineItems {
   }
   // The same line writing the same cookie again in one piece becomes a count.
   #cookie(out, item) {
-    const key = JSON.stringify(['cookie', item.mark?.slice(0, 2), item.url, item.request, item.name, item.domain, item.removes, item.stored, item.because, item.stack?.[0]]), same = out.get(key);
+    const key = JSON.stringify(['cookie', item.mark?.slice(0, 2), item.url, item.request, item.answer, item.name, item.domain, item.removes, item.stored, item.because, item.stack?.[0]]), same = out.get(key);
     if (same) { same.count++; same.size = item.size; same.mark = item.mark; } else out.set(key, item);
   }
   // The browser process tells what became of a cookie, but not which line wrote it. The page told that.
   #verdict(r, out) {
-    const f = r.fields, line = f.source !== undefined && parseCookie(f.source), name = line ? line.name : f.name, value = line ? line.value : f.value, verdict = { stored: !!f.result, ...(!f.result && { refused: true, because: refusal(f.reason) }) };
-    if (f.request) {
-      this.cookies.add(name);
-      this.#cookie(out, { kind: 'store', by: 'server', request: f.request, name, size: value.length, domain: (line ? line.domain : f.domain) || new URL(f.url).hostname, httpOnly: !!(f.flags & 2), removes: line ? line.removes : f.expires <= Date.now(), count: 1, time: r.time / 1e6, stack: [], url: f.url, ...verdict });
+    const f = r.fields;
+    const { name, value, ...line } = f.source === undefined ? f : parseCookie(f.source);
+    const verdict = { stored: !!f.result, ...(!f.result && { refused: true, because: refusal(f.reason) }) };
+    const time = r.time / 1e6;
+    const told = { process: r.process, name, value, url: f.url, time, verdict, since: performance.now() };
+    const mine = f.request ? [] : this.#undecided.filter((w) => w.process === r.process && w.name === name);
+    // Every page of a service worker's site is told the same at once.
+    const isSame = (t) =>
+      t && t.name === name && t.value === value && t.url === f.url && Math.abs(t.time - time) < AT_ONCE;
+    const write = mine.find((w) => w.value === value) ?? mine[0];
+    if (write) {
+      this.#undecided.splice(this.#undecided.indexOf(write), 1);
+      this.#cookie(out, { ...write.item, ...verdict });
+      this.#decided = told;
+      this.#strays = this.#strays.filter((s) => !isSame(s));
       return;
     }
-    const mine = this.#undecided.filter(w => w.process === r.process && w.name === name), w = mine.find(w => w.value === value) ?? mine[0]; if (!w) return; // Told once for every page of a service worker's site.
-    this.#undecided.splice(this.#undecided.indexOf(w), 1); this.#cookie(out, { ...w.item, ...verdict });
+    told.item = {
+      kind: 'store',
+      by: 'server',
+      ...(f.request && { request: f.request }),
+      name,
+      size: value.length,
+      domain: line.domain || new URL(f.url).hostname,
+      httpOnly: !!(f.flags & 2),
+      removes: f.source === undefined ? f.expires <= Date.now() : line.removes,
+      count: 1,
+      time,
+      stack: [],
+      url: f.url,
+      mark: [r.process, 0, 0],
+      ...verdict,
+    };
+    if (f.request) {
+      this.cookies.add(name);
+      this.#cookie(out, told.item);
+      return;
+    }
+    // Its answer, or the line of a script that wrote it, can be read a moment later.
+    if (![this.#decided, ...this.#strays].some(isSame)) this.#strays.push(told);
+  }
+  // A cookie nobody was seen writing. When an answer of its address set it, it is that one. Otherwise it is not known.
+  #stray(out, { item, verdict, process, name, value }) {
+    const write = this.#undecided.find((w) => w.process === process && w.name === name && w.value === value);
+    if (write) {
+      this.#undecided.splice(this.#undecided.indexOf(write), 1);
+      this.#cookie(out, { ...write.item, ...verdict });
+      return;
+    }
+    this.cookies.add(name);
+    const answer = this.#answers.find(item.url, name, item.time);
+    // Scripts cannot write an HttpOnly cookie, so then it was a server all the same.
+    this.#cookie(out, { ...item, ...(answer ? { answer } : { unsure: item.httpOnly ? 'request' : 'writer' }) });
   }
 }

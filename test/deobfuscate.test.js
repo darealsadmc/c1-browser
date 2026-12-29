@@ -91,3 +91,34 @@ test('code that eval can see is only worked out, not moved', async () => {
   assert.match(code, /var a = 2/);
   assert.match(code, /g\(o\.x\)/);
 });
+
+// Found by the verifier: a function that decoded twelve texts counts as a pure decoder, whatever else it looks at.
+const TWELVE = Array.from({ length: 12 }, (_, n) => `out.push(d(${n}));`).join(' ');
+const decoder = (body) => `const out = []; const list = 'ab cd ef gh ij kl mn op qr st uv wx'.split(' ');
+  function d(n) { ${body} } ${TWELVE}`;
+const IMPURE = {
+  'how many arguments it got': `${decoder('return list[n].toUpperCase() + arguments.length;')} out.push(d(3, 4));`,
+  'another function under its name': `${decoder('return list[n].toUpperCase();')}
+  d = function (n) { return 'other' + n; }; out.push(d(3));`,
+  'something that changes in between': `let more = 1; ${decoder('return list[n] + more;')} more = 2; ${TWELVE}`,
+  'an argument that is missing': `${decoder('return list[n] + arguments.length;')} out.push(d(3, undefined), d(4, 5));`,
+  'undefined and null': `${decoder('return list[n ?? 0] + (n === null);')} out.push(d(undefined), d(null));`,
+  'the first call': `const out = []; const list = 'ab cd ef gh ij kl mn op'.split(' ');
+    function d(n) { d = (m) => list[m] + 2; return list[n]; } ${TWELVE.split(' ').slice(0, 8).join(' ')} out.push(d(0));`,
+};
+for (const [name, body] of Object.entries(IMPURE)) {
+  test(`a decoder that depends on ${name}`, { skip }, async (t) => {
+    const { store, file } = desk(t);
+    const source = `${body} out.join();`;
+    const { code } = await harness(store).call('deobfuscate', { script: file('a.js', source) });
+    const [want, got] = await Promise.all([source, code.text].map((s) => run(s, false)));
+    assert.equal(got.result, want.result);
+  });
+}
+test('a decoder that reads something of the page is named', { skip }, async (t) => {
+  const { store, file } = desk(t);
+  const source = `const more = globalThis.x ? 1 : 0; ${decoder('return list[n] + more;')} out.join();`;
+  const { code, notes } = await harness(store).call('deobfuscate', { script: file('a.js', source) });
+  assert.match(code.text, /'cd0'/);
+  assert.deepEqual(notes, ['the decoders also read globalThis: in another run the texts could be others']);
+});

@@ -4,9 +4,10 @@
 //
 // Two rules work together: what stands under a telling name is hidden there, and a value known from any recording is
 // hidden wherever it turns up, however it is written.
+import { unpack } from './platform.js';
 import { isStore, SECRET_HEADER, SecretSources } from './secret-sources.js';
 import { SecretValues } from './secret-values.js';
-import { leaves } from './unwrap.js';
+import { leavesNow } from './unwrap.js';
 
 const NAME = String.raw`[\w.$\-\[\]%]*(?:passw(?:or)?d|passphrase|passcode|pwd|cvv|cvc|card[_-]?num(?:ber)?)[\w\-\]%]*`;
 const KEYED = new RegExp(`^(?:.*[ .])?${NAME}$`, 'i'); // "body user.password"
@@ -21,12 +22,14 @@ const PLACES = [
 const BESIDE = ['text', 'value', 'values', 'data']; // Where the value stands when another field holds its name
 const STORED = [...BESIDE, 'answer', 'answers', 'gave', 'given', 'got', 'was', 'now', 'before', 'after', 'near'];
 const CODED = 8; // A shorter list of numbers is no text.
-const MARK = '<hidden: ';
-export const markOf = (length) => `${MARK}${length} characters>`;
+export const markOf = (length) => `<hidden: ${length} characters>`;
+const MARK = /<hidden: \d+ characters>/g;
+// A page can write a mark as well. Only a text that is nothing else counts as one.
+const isMark = (text) => text.replace(MARK, '') === '';
 
 const marksIn = (x) =>
   typeof x === 'string'
-    ? x.split(MARK).length - 1
+    ? (x.match(MARK)?.length ?? 0)
     : x && typeof x === 'object'
       ? Object.values(x).reduce((n, v) => n + marksIn(v), 0)
       : 0;
@@ -38,9 +41,15 @@ const wordsOf = (x) =>
     .map((n) => n?.text ?? n?.api ?? n)
     .filter((n) => typeof n === 'string');
 
+/** Adds what stands under the name of a password or a card in a form, an address or JSON. */
+export function learnNamed(values, text) {
+  for (const place of PLACES) for (const { groups } of text.matchAll(place)) values.addNamed(groups.value);
+  for (const { at, text: value } of leavesNow(text, unpack, Infinity)) if (KEYED.test(at)) values.addNamed(value);
+}
+
 export class Secrets {
   #values = new SecretValues();
-  #sources = new SecretSources(this.#values, (text) => this.#learnNamed(text));
+  #sources = new SecretSources(this.#values, (text) => learnNamed(this.#values, text));
 
   /** Before an answer is hidden: collects what the recordings behind it hold. */
   learn(store, input, live) {
@@ -59,17 +68,12 @@ export class Secrets {
     return { result, count: marksIn(result) };
   }
 
-  #learnNamed(text) {
-    for (const place of PLACES) for (const { groups } of text.matchAll(place)) this.#values.addNamed(groups.value);
-    for (const { at, text: value } of leaves(text)) if (KEYED.test(at)) this.#values.addNamed(value);
-  }
-
   #text(text) {
     let out = text;
     for (const place of PLACES) {
       out = out.replace(place, (all, before, ...rest) => {
         const { value } = rest.at(-1);
-        if (!value || value.includes(MARK)) return all;
+        if (!value || isMark(value)) return all;
         this.#values.addNamed(value);
         return before + markOf(value.length);
       });
@@ -84,24 +88,28 @@ export class Secrets {
     const isNamed = words.some((n) => KEYED.test(n));
     const isKept = words.some((n) => isStore(n) || SECRET_HEADER.test(n.replace(/^.*header[. ]/, '')));
     return mapped(x, (key, v) => {
-      if (KEYED.test(key) || (isNamed && BESIDE.includes(key))) return this.#whole(v, true);
-      return isKept && STORED.includes(key) ? this.#whole(v, false) : this.#named(v);
+      if (KEYED.test(key) || (isNamed && BESIDE.includes(key))) return this.#whole(v, this.#asNamed);
+      if (!isKept || !STORED.includes(key)) return this.#named(v);
+      // What a page only writes stands in no tape of a capture. Here it is seen, and it may stand elsewhere as well.
+      return this.#whole(v, BESIDE.includes(key) ? this.#asStored : undefined);
     });
   }
-  #whole(x, learns) {
+  #asNamed = (value) => this.#values.addNamed(value);
+  #asStored = (value) => this.#values.add(value);
+  #whole(x, learn) {
     if (typeof x === 'string') {
-      if (!x || x.startsWith(MARK)) return x;
-      if (learns) this.#values.addNamed(x);
+      if (!x || isMark(x)) return x;
+      learn?.(x);
       return markOf(x.length);
     }
-    if (Array.isArray(x)) return x.map((v) => this.#whole(v, learns));
-    if (isMap(x)) return mapped(x, (key, v) => (key === 'source' ? v : this.#whole(v, learns)));
-    return typeof x === 'number' && learns ? markOf(String(x).length) : x;
+    if (Array.isArray(x)) return x.map((v) => this.#whole(v, learn));
+    if (isMap(x)) return mapped(x, (key, v) => (key === 'source' ? v : this.#whole(v, learn)));
+    return typeof x === 'number' && learn === this.#asNamed ? markOf(String(x).length) : x;
   }
 
   #stored(x) {
     if (Array.isArray(x)) return x.map((v) => this.#stored(v));
-    return isMap(x) ? mapped(x, (key, v) => (key === 'value' ? this.#whole(v, false) : this.#stored(v))) : x;
+    return isMap(x) ? mapped(x, (key, v) => (key === 'value' ? this.#whole(v) : this.#stored(v))) : x;
   }
 
   #known(x) {

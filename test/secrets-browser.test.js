@@ -8,6 +8,8 @@ import path from 'node:path';
 import test from 'node:test';
 import { compile } from '../bench/compile.js';
 import { readRights } from '../src/channel.js';
+import { importRecording } from '../src/import.js';
+import { partsIn } from '../src/opened.js';
 import { Store } from '../src/store.js';
 import { harness } from '../src/verbs.js';
 import { skip, start, until } from './c1-page.js';
@@ -61,82 +63,159 @@ async function site(t) {
   return `http://127.0.0.1:${server.address().port}/`;
 }
 
-test(
-  'no answer of a verb with a browser holds a secret',
-  { skip, timeout: 600000, todo: 'not seen passing yet' },
-  async (t) => {
-    const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-interface-'));
-    const before = process.env.C1_PROFILE;
-    process.env.C1_PROFILE = profile; // Never the browser of the person
-    t.after(() => {
-      if (before === undefined) delete process.env.C1_PROFILE;
-      else process.env.C1_PROFILE = before;
-    });
-    const store = Store.temporary();
-    const { call, close } = harness(store, { typed: true, mask: true });
-    const open = harness(store, { mask: false }); // Shows that the calls do reach them
-    t.after(async () => {
-      await close();
-      await open.close();
-      store.remove();
-    });
-    const browser = await start(t, { profile });
+const REST = 100_000; // A part stops here, so that a slow computer and a verb that hangs can be told apart.
+const ONE = 60_000; // and a single verb here
+const tell = (words) => process.env.C1_TEST_LOG && fs.appendFileSync(process.env.C1_TEST_LOG, `${words}\n`);
+const inTime = (work, ms) => {
+  let timer;
+  const late = new Promise((_, fail) => {
+    timer = setTimeout(() => fail(new Error(`no answer after ${Math.round(ms / 1000)} s`)), ms);
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+};
+
+// A store of its own, a harness as an agent has it, and one that shows whether the calls do reach the secrets.
+function desk(t) {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-interface-'));
+  const before = process.env.C1_PROFILE;
+  process.env.C1_PROFILE = profile; // Never the browser of the person
+  const store = Store.temporary();
+  const agent = harness(store, { typed: true, mask: true });
+  const open = harness(store, { mask: false });
+  t.after(async () => {
+    await agent.close();
+    await open.close();
+    store.remove();
+    if (before === undefined) delete process.env.C1_PROFILE;
+    else process.env.C1_PROFILE = before;
+  });
+  const takesTab = (name) => !!agent.verbs[name].props.tab;
+  return { profile, store, call: agent.call, open: open.call, takesTab };
+}
+
+// What a part needs before its first verb. Each gives what the arguments in every-verb.js ask for.
+const NEEDS = {
+  async address(t) {
+    return { address: await site(t) };
+  },
+  async capture(t, d) {
+    const x = await NEEDS.address(t);
+    const [{ id }] = await d.open('capture', { url: x.address, headless: true, functions: true });
+    return { ...x, ...(await scriptsOf(d, id)) };
+  },
+  // The browser of a person with C1's page in it, where an agent may act.
+  async browser(t, d) {
+    const x = await NEEDS.address(t);
+    const browser = await start(t, { profile: d.profile });
     const c1 = await browser.open('chrome://c1/#Agents');
     await until('the choices', () => c1("!!document.querySelector('[data-level=act]')"), Boolean);
     await c1("document.querySelector('[data-level=act]').click()");
-    await until(
-      'the rights',
-      async () => readRights(profile),
-      (r) => r.pipe && r.level === 'act',
-    );
+    const mayAct = (r) => r.pipe && r.level === 'act';
+    await until('the rights', async () => readRights(d.profile), mayAct);
+    const page = await browser.open(x.address);
+    const isReady = (title) => title.startsWith('ready');
+    await until('the page', () => page('document.title'), isReady);
+    const tabs = await d.open('tabs');
+    x.tab = tabs.find((tab) => JSON.stringify(tab).includes(x.address)).tab;
+    return x;
+  },
+  // A capture keeps no recording of the engine, so the visit in that browser is saved.
+  async saved(t, d) {
+    const x = await NEEDS.browser(t, d);
+    const sends = async (recording) => (await d.open('events', { recording, kind: 'send', limit: 100 })).events;
+    const isThere = (list) => ['/login', '/sent'].every((name) => JSON.stringify(list).includes(name));
+    await until('both requests', () => sends('live'), isThere);
+    const last = [...partsIn(path.join(d.profile, 'C1 session')).values()].at(-1);
+    x.saved = String(importRecording(d.store, last));
+    const events = await sends(x.saved);
+    const eventOf = (name) => events.find((e) => JSON.stringify(e).includes(name)).event;
+    return { ...x, login: eventOf('/login'), sent: eventOf('/sent') };
+  },
+};
+async function scriptsOf(d, id) {
+  const { scripts } = await d.open('show', { id });
+  const numberOf = (name) => scripts.find((s) => s.url.endsWith(name)).id;
+  return { id, script: numberOf('app.js'), vm: numberOf('vm.js') };
+}
+const LEARNED = {
+  look: ({ outline }) => {
+    const text = outline.text ?? outline;
+    return { button: Number(/\[(\d+)\] button/.exec(text)[1]), field: Number(/\[(\d+)\] textbox/.exec(text)[1]) };
+  },
+};
 
-    const x = { address: await site(t) };
-    const learned = {
-      async capture([{ id }]) {
-        const { scripts } = await open.call('show', { id });
-        const numberOf = (name) => scripts.find((s) => s.url.endsWith(name)).id;
-        const { events } = await open.call('events', { recording: String(id), kind: 'send' });
-        const eventOf = (name) => events.find((e) => JSON.stringify(e).includes(name)).event;
-        Object.assign(x, {
-          id,
-          script: numberOf('app.js'),
-          vm: numberOf('vm.js'),
-          login: eventOf('/login'),
-          sent: eventOf('/sent'),
-        });
-      },
-      look({ outline }) {
-        const text = outline.text ?? outline;
-        x.button = Number(/\[(\d+)\] button/.exec(text)[1]);
-        x.field = Number(/\[(\d+)\] textbox/.exec(text)[1]);
-      },
-    };
-    const [leaks, failed, seen] = [[], [], new Set()];
-    for (const [name, inputs] of Object.entries(WITH_BROWSER)) {
-      let good = 0;
-      let why;
-      for (const input of inputs(x)) {
-        const began = Date.now();
+// Verbs that can be tried together within two minutes. `sees` are those that had something to hide.
+const PARTS = {
+  capture: { needs: 'address', verbs: ['capture', 'watch'], sees: [] },
+  blame: { needs: 'address', verbs: ['blame'], sees: [] },
+  captured: { needs: 'capture', verbs: ['code', 'calls', 'deobfuscate'], sees: ['calls', 'code'] },
+  replays: { needs: 'capture', verbs: ['replay', 'what_if', 'test'], sees: [] },
+  traces: { needs: 'capture', verbs: ['taint', 'trace'], sees: [] },
+  vm: { needs: 'capture', verbs: ['vm'], sees: ['vm'] },
+  stops: {
+    needs: 'capture',
+    verbs: ['go_to_call', 'open_variable', 'step', 'end_replay'],
+    sees: ['step', 'open_variable'],
+  },
+  payload: { needs: 'saved', verbs: ['payload'], sees: ['payload'] },
+  page: {
+    needs: 'browser',
+    verbs: [
+      ...['tabs', 'go', 'look', 'picture', 'show_aim', 'type', 'press', 'scroll', 'wait', 'run', 'click', 'answer'],
+      ...['move', 'rules', 'tell', 'tell_no_more', 'stop_at', 'stop_no_more', 'continue', 'keep'],
+    ],
+    sees: ['look', 'run'],
+  },
+};
+// There is no stop to go on from.
+const MAY_FAIL = new Set(['continue']);
+
+test('every verb with a browser is in a part', () => {
+  const inParts = Object.values(PARTS).flatMap((part) => part.verbs);
+  assert.deepEqual(inParts.sort(), Object.keys(WITH_BROWSER).sort());
+});
+
+for (const [part, { needs, verbs, sees }] of Object.entries(PARTS)) {
+  test(`no secret in: ${part}`, { skip, timeout: 170_000, todo: 'not seen passing yet' }, async (t) => {
+    const d = desk(t);
+    const began = Date.now();
+    const left = () => REST - (Date.now() - began);
+    const [leaks, failed, seen, notRun] = [[], [], new Set(), [...verbs]];
+    const x = await inTime(NEEDS[needs](t, d), REST).catch((error) => {
+      throw new Error(`${needs}: ${error.message}. Not run: ${notRun.join(', ')}`);
+    });
+    tell(`${part}: ready after ${Date.now() - began} ms`);
+    for (const name of verbs) {
+      if (left() < 0) break;
+      notRun.shift();
+      const { good, why, hangs } = await tried(name);
+      if (!good && !MAY_FAIL.has(name)) failed.push(`${name}: ${why}`);
+      if (hangs) break; // Whatever it left behind would disturb the next.
+    }
+    assert.deepEqual({ leaks, failed, notRun }, { leaks: [], failed: [], notRun: [] });
+    for (const name of sees) assert.ok(seen.has(name), `${name} had something to hide`);
+
+    async function tried(name) {
+      let [good, why] = [0];
+      for (const given of WITH_BROWSER[name](x)) {
+        const input = { ...given, ...(d.takesTab(name) && { tab: x.tab }) };
+        const at = Date.now();
         const steps = [];
-        const told = await call(name, input, (...step) => steps.push(step)).catch((e) => ({ error: e.message }));
-        if (told.error) why = told.error;
-        else good++;
+        const work = call(name, input, steps);
+        const told = await inTime(work, Math.min(ONE, Math.max(left(), 5000))).catch((e) => ({ error: e.message }));
         for (const leak of leaksIn(JSON.stringify([told, steps])))
           leaks.push(`${name} ${JSON.stringify(input)}: ${leak}`);
         if (/<hidden/.test(JSON.stringify(told))) seen.add(name);
-        if (!told.error) await learned[name]?.(told);
-        t.diagnostic(`${name} ${told.error ? `failed: ${told.error}` : 'answered'} in ${Date.now() - began} ms`);
+        tell(`${name} ${told.error ? `failed: ${told.error}` : 'answered'} in ${Date.now() - at} ms`);
+        if (told.error) why = told.error;
+        else good++;
+        if (/^no answer after/.test(told.error)) return { good: 0, why, hangs: true };
+        if (!told.error) Object.assign(x, LEARNED[name]?.(told));
       }
-      if (!good) failed.push(`${name}: ${why}`);
+      return { good, why };
     }
-    // There is no stop to go on from, and no rule that a page would have to break.
-    assert.deepEqual(
-      failed.filter((f) => !/^continue: /.test(f)),
-      [],
-      'arguments that only lead to an error prove nothing',
-    );
-    assert.deepEqual(leaks, []);
-    for (const name of ['calls', 'step', 'open_variable', 'payload', 'look', 'run', 'code'])
-      assert.ok(seen.has(name), `${name} had something to hide`);
-  },
-);
+    function call(name, input, steps) {
+      return d.call(name, input, (...step) => steps.push(step));
+    }
+  });
+}

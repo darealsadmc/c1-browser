@@ -9,8 +9,9 @@ import { live } from '../src/live.js';
 import { codeOf } from '../src/overview.js';
 import { Store } from '../src/store.js';
 import { harness } from '../src/verbs.js';
+import { testBuild } from '../src/browser.js';
 
-const OURS = process.env.C1_ENGINE ?? path.join(process.env.C1_SRC ?? 'C:\\src\\c1', 'src/out/Component/brave.exe');
+const OURS = testBuild();
 const skip = fs.existsSync(OURS) ? false : 'our browser build is not on this computer';
 
 async function visit(t, script, args = []) {

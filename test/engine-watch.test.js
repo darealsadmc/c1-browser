@@ -5,12 +5,12 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { launch } from '../src/browser.js';
+import { launch, testBuild } from '../src/browser.js';
 import { live } from '../src/live.js';
 import { Store } from '../src/store.js';
 import { harness } from '../src/verbs.js';
 
-const OURS = process.env.C1_ENGINE ?? path.join(process.env.C1_SRC ?? 'C:\\src\\c1', 'src/out/Component/brave.exe');
+const OURS = testBuild();
 const skip = fs.existsSync(OURS) ? false : 'our browser build is not on this computer';
 async function ours(f) { const before = process.env.C1_BROWSER; process.env.C1_BROWSER = OURS; try { return await f(); } finally { if (before === undefined) delete process.env.C1_BROWSER; else process.env.C1_BROWSER = before; } }
 
@@ -89,4 +89,20 @@ test('a new page process does not hold up the trace', { skip, timeout: 40000 }, 
     await b.cdp.send('Target.createTarget', { url: `data:text/html,<script>setInterval(()=>1,${50 + i})</script>` }); await new Promise(r => setTimeout(r, 700));
     const began = performance.now(), ended = new Promise(r => { done = r; }); await b.cdp.send('Tracing.end'); await ended; assert.ok(performance.now() - began < 3000, `round ${i} took ${Math.round(performance.now() - began)} ms`);
   }
+});
+
+// Found by the verifier: whoever asks for the size of something next is named instead.
+const STYLES = { skip, timeout: 60000, todo: 'Callers of delayed requests' };
+test('a style image names the script that set it, not the one that measured afterwards', STYLES, async (t) => {
+  const { items } = await visit(t, {
+    '/': ['text/html', '<!doctype html><body><script src="/a.js"></script>'],
+    '/a.js': [
+      'text/javascript',
+      `function sets(){document.body.style.background='url(/style)'}
+function measures(){return document.body.offsetWidth}
+sets();measures();setTimeout(()=>fetch('/done'),500)`,
+    ],
+  });
+  const image = items.find((i) => i.kind === 'send' && i.url.endsWith('/style'));
+  assert.equal(image.who.fn, 'sets');
 });

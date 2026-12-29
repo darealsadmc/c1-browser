@@ -40,6 +40,26 @@ and lower case, `encodeURIComponent`, `encodeURI`, `btoa` and `JSON.stringify`.
 **A split is only believed when it proves itself:** the pieces put together must give exactly the text that V8 had. If they do not, the whole
 text gets all the sources of everything that went in. So an answer can be too coarse, and that is visible; it is not split wrongly.
 
+## What counts as a constant
+
+Only what is written in the code, and what objects hold that were made while the trace watched and that only watched code or known built-in
+functions changed. Everything else is `unknown: ...`, with what it is: a field of an object, a parameter, a variable, a function without its code.
+
+- `undefined` is told as nothing, since it holds nothing that could be sent.
+- Callbacks, getters, `toString()`, generators and async functions of the script are followed. What a built-in function gives after it ran them
+  has the sources of all that they returned.
+- A typed array, its views made with `subarray()` and its buffer are the same bytes: what goes into one is in all.
+- Objects can hold what was made of them, so values can be each other's sources. All values of such a circle get the sources of the whole circle.
+
+## When the answer is not whole
+
+`missing` says why, one sentence each. "Nothing left" is only true without it.
+
+- Results that came out differently on paper than in V8, or bytecodes that `src/bytecodes.js` does not know.
+- The script made requests, and no reading was found in anything it handed out.
+- **The search was stopped.** If 1,000,000 values wait for their sources at the same time, the search ends there. These values get
+  `unknown: stopped, more sources may exist` beside what was found so far, so a circle that nobody thought of cannot take the memory.
+
 ## What is not followed
 
 - **Decisions.** `if (navigator.webdriver) x = 1` makes `x` depend on the reading, but its value is a constant and is told as one. Only a test
@@ -47,7 +67,10 @@ text gets all the sources of everything that went in. So an answer can be too co
 - **Texts longer than 1,024 characters** that a script makes while it runs are not in the trace whole. They get all sources, unsplit.
 - **WebCrypto, workers and WASM.** What comes out of them has the sources of what went in only when both ends are in the same call. Messages
   between threads are not followed yet.
-- **Untraced scripts.** What they put into an object counts as a constant of that object, or as `unknown` where it was passed on.
+- **Untraced scripts.** An object that was made while the trace watched, and that a script outside of it gives a new field later, is still taken
+  for known: that field counts as a constant.
+- **Classes with private methods or fields.** V8's trace numbers functions by their position, and two of such a class share one. The trace cannot
+  be read then, and C1 says so. The next build repairs it.
 - Memory: every value keeps its history, so this is for one script and not for a whole site.
 
 ## Measured

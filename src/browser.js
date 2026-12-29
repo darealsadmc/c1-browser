@@ -7,11 +7,20 @@ import { Cdp } from './cdp.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+// The browser that tests start: C1_BROWSER, or the development build. Never the copy a person works with.
+export const testBuild = () =>
+  process.env.C1_BROWSER ?? path.join(process.env.C1_SRC ?? 'C:\\src\\c1', 'src/out/Component/brave.exe');
+
 export function findBrave() {
   const roots = [process.env.ProgramFiles, process.env.LOCALAPPDATA, process.env['ProgramFiles(x86)']].filter(Boolean);
+  const inTest = process.env.NODE_TEST_CONTEXT !== undefined;
+  const copy = path.join(process.env.C1_SRC ?? 'C:\\src\\c1', 'browser/brave.exe');
   // Our own last tested build first; the installed Brave is a stand-in without the C++ recorder.
-  const found = [process.env.C1_BROWSER, path.join(process.env.C1_SRC ?? 'C:\\src\\c1', 'browser/brave.exe'), ...roots.map(r => path.join(r, 'BraveSoftware/Brave-Browser/Application/brave.exe'))]
-    .find(p => p && fs.existsSync(p));
+  const found = [
+    process.env.C1_BROWSER,
+    inTest ? testBuild() : copy,
+    ...roots.map((r) => path.join(r, 'BraveSoftware/Brave-Browser/Application/brave.exe')),
+  ].find((p) => p && fs.existsSync(p));
   if (!found) throw new Error('Brave not found. Set C1_BROWSER to its path.');
   return found;
 }

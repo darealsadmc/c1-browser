@@ -62,16 +62,12 @@ test('real libraries are not called VMs', { skip: skip || !fs.existsSync(LIBRARI
 });
 
 // Found by the verifier: 982 characters are lifted, 1,032 are not, and no program worth hiding is that short.
-test(
-  'a VM whose program is a text of more than 1,024 characters',
-  { skip, todo: 'Programs hidden in strings' },
-  async () => {
-    const lines = Array.from({ length: 44 }, (_, k) => `x = (x * 3 + a + ${k}) | 0;`).join(' ');
-    const code = `function f(a) { let x = 1; for (let i = 0; i < 4; i++) { ${lines} } return x; }`;
-    const [asList, asText] = await Promise.all(
-      [false, true].map((inText) => run(compile(code, { inText }).source([5]), true, null, ['--steps'])),
-    );
-    assert.ok(lift(asList.recording.records).steps.length > 1000);
-    assert.equal(lift(asText.recording.records)?.steps.length, lift(asList.recording.records).steps.length);
-  },
-);
+test('a VM whose program is a text of more than 1,024 characters', { skip }, async () => {
+  const lines = Array.from({ length: 44 }, (_, k) => `x = (x * 3 + a + ${k}) | 0;`).join(' ');
+  const code = `function f(a) { let x = 1; for (let i = 0; i < 4; i++) { ${lines} } return x; }`;
+  const [asList, asText] = await Promise.all(
+    [false, true].map((inText) => run(compile(code, { inText }).source([5]), true, null, ['--steps'])),
+  );
+  assert.ok(lift(asList.recording.records).steps.length > 1000);
+  assert.equal(lift(asText.recording.records)?.steps.length, lift(asList.recording.records).steps.length);
+});

@@ -306,9 +306,13 @@ export function lift(
   for (const [name, n] of votes.flatMap((v) => [...v])) total.set(name, (total.get(name) ?? 0) + n);
   // A short run says little, so among its own candidates the one that all runs prefer is taken.
   const counters = votes.map((v) => position ?? [...v.keys()].sort((a, b) => total.get(b) - total.get(a))[0]);
-  const isMoving = ({ positions }) => {
-    const lists = [...positions].map((cell) => cell.split('.')[0]);
-    return new Set(lists).size < lists.length;
+  // After a jump the address comes out of the program or off a stack, so it counts only if it lies in the list always.
+  const isMoving = ({ positions, fetches, program }) => {
+    const lists = Map.groupBy(positions.keys(), (cell) => cell.split('.')[0]);
+    const count = (cells) => cells.reduce((sum, cell) => sum + positions.get(cell), 0);
+    return [...lists].some(
+      ([id, cells]) => id !== `${program}` && cells.length > 1 && count(cells) >= fetches * ALWAYS,
+    );
   };
   const moving = !position && runs.some(isMoving);
   return cut(records, dispatch, { names, counters, codes, versions, formulas, handlers, moving }, most);
@@ -639,14 +643,19 @@ function cut(records, dispatch, about, most) {
         pc: (moving && placeName(positionOf(key) ?? key, names)) || counters[runs.length],
         calls: [], // Where the position of each caller lies, for a program that calls itself
         position: null,
-        positions: new Set(), // All of them, from the first pass
+        positions: new Map(), // Place in a list -> how often the position was read there, from the first pass
+        fetches: 0,
         counters: [],
       };
       runs.push(run);
       if (frames.length) frames[0].started = run;
     }
     if (first && run.counters.length < 1000) run.counters.push(base(key));
-    if (first && positionOf(key)) run.positions.add(positionOf(key).cell);
+    if (first) {
+      run.fetches++;
+      const at = positionOf(key)?.cell;
+      if (at) run.positions.set(at, (run.positions.get(at) ?? 0) + 1);
+    }
     step = { run: run.index, read, pc: key.v, opcode: value.v, kind: value.v, stretches: [], at: shadow.steps };
     step.n = states ? states.begin(step) : total;
     total++;
@@ -869,6 +878,7 @@ function alwaysApart(a, b) {
 }
 const MOST_PARTS = 12_000; // Of a formula: eight reads with a key that moves on at each need about 8,000
 const DEEPEST = 200;
+const ALWAYS = 0.95; // Of all fetches
 const FORMULAS = 200_000; // Steps that are explained. Each takes about a kilobyte
 const THREW = { op: 'threw', args: [], v: true };
 const ATOMS = new Set(['threw', 'to', 'var', 'cell', 'char', 'call', 'result', 'given', 'object', 'op', 'at']);

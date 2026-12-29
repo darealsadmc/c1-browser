@@ -35,3 +35,6 @@ Desktop.ini
 .claude/settings.local.json
 CLAUDE.local.md
 *.mcpb
+
+# The second blind VM, until the first one is read (docs/BENCHMARK.md)
+/bench/blind-two/

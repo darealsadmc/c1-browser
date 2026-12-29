@@ -10,11 +10,13 @@ import { isDeepStrictEqual } from 'node:util';
 import { Ref } from '../../src/shadow.js';
 import { vmOpener } from '../../src/vm-recording.js';
 import { caseNamed } from './cases.js';
+import { watchMemory } from './child.js';
 import { judge, statesFor } from './compare.js';
 import { walk } from './truth.js';
 
 const PATIENCE = 3000; // Milliseconds for one run of a decompiled program
 const EXAMPLES = 3;
+const MOST_HELD = 1500; // Megabytes with what is outside of V8's heap
 const RECORDINGS = [1, 2, 5];
 const NAMES = ['right', 'partly', 'wrong', 'unknown', 'not compared'];
 
@@ -34,7 +36,7 @@ function dispatcherVerdict({ good, all, addresses }, ran) {
   return share > 0.5 && seen > 0.3 ? 'partly' : 'wrong';
 }
 
-function scoreLayer(layer, inputs, lifted, { listing, initial }) {
+export function scoreLayer(layer, inputs, lifted, { listing, initial }) {
   const walks = inputs.map((args) => walk(layer, args));
   const states = new Map();
   for (const run of walks) {
@@ -125,7 +127,10 @@ export function instead(value, seen, args) {
   if (at >= 0) return args[at];
   if (!Array.isArray(value)) return value;
   // The list that the registers of an outer VM begin with: the arguments, and more behind them.
-  if (seen.length && value.length >= seen.length && seen.every((arg, n) => isLike(value[n], arg))) {
+  // One that is written before it is read is not in the recording, and what stands there makes no difference.
+  const isHeld = (_, n) => n in value && value[n] !== NOT_HELD;
+  const isSame = (arg, n) => !isHeld(arg, n) || isLike(value[n], arg);
+  if (value.length >= seen.length && seen.some(isHeld) && seen.every(isSame)) {
     return [...args, ...value.slice(seen.length)];
   }
   return value.map((one) => (typeof one === 'object' && one !== null ? instead(one, seen, args) : one));
@@ -168,7 +173,7 @@ function tryProgram(made, globals, { seen, given, world, outcome, answer }, args
   }
 }
 
-function scoreProgram(made, globals, test, inputs) {
+export function scoreProgram(made, globals, test, inputs) {
   const runs = inputs.map((args) => tryProgram(made, globals, test, args));
   const count = (verdict) => runs.filter((run) => run.verdict === verdict).length;
   const examples = runs.filter(({ verdict }) => verdict !== 'right').slice(0, EXAMPLES);
@@ -266,6 +271,7 @@ export async function analyse(name) {
 }
 
 if (process.argv[1] && import.meta.filename === path.resolve(process.argv[1])) {
+  watchMemory(MOST_HELD);
   const result = await analyse(process.argv[2]);
   console.log(JSON.stringify(result));
 }
