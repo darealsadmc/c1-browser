@@ -5,6 +5,7 @@
 // Otherwise the whole text counts as made of everything that went into it.
 import { Buffer } from './platform.js';
 import { outputsOf, row, ruleOf } from './bytecodes.js';
+import { parsedJson } from './exact-json.js';
 import { OTHER, Ref, Shadow, isCode, isSame, stepsOf } from './shadow.js';
 import { Bytes, kindOfClass, kindOfMethod, widthOf } from './taint-bytes.js';
 import { Lists, placeIn } from './taint-lists.js';
@@ -1680,7 +1681,7 @@ export class Taint {
       }
       case 'stringify':
         return given.length === 1 && typeof node.v === 'string'
-          ? this.#json(given[0], JSON.parse(node.v), depth)
+          ? this.#json(given[0], parsedJson(node.v), depth)
           : null;
       default:
         return null;

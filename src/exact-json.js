@@ -13,8 +13,11 @@ const numberOf = (digits) => (String(Number(digits)) === digits ? Number(digits)
 /** The digits of a number that is kept as it was written, or nothing for any other value. */
 export const digitsOf = (value) => (JSON.isRawJSON(value) ? value.rawJSON : undefined);
 
-// Whether JSON.parse lost nothing: then its value is written as exactly this text. That also catches V8 14.6, the one
-// of Node 26.7: after it met a member called "\\", it gives others with an escape in their name that name too.
+// A fault of V8 14.6, the one of Node 26.7: JSON.parse can give a member whose name is written with an escape the name
+// of another one, also of one in a text that it read before. Other names are always right.
+const ESCAPED_NAME = /\\(?:.[^"\\]*)"\s*:/s;
+
+// Whether JSON.parse lost nothing: then its value is written as exactly this text. That also catches the fault.
 function lostNothing(text, plain) {
   try {
     return JSON.stringify(plain) === text;
@@ -29,8 +32,16 @@ export function exactJson(text) {
   if (plain === null || (typeof plain !== 'object' && typeof plain !== 'number')) return plain;
   return lostNothing(text, plain) ? plain : readSlowly(text);
 }
+/**
+ * What a script gets from JSON.parse: numbers are rounded, and the last member of a name wins. For following what a
+ * script did. Where the data itself is shown, exactJson() is right.
+ */
+export function parsedJson(text) {
+  const plain = JSON.parse(text);
+  return !ESCAPED_NAME.test(text) || lostNothing(text, plain) ? plain : readSlowly(text, true);
+}
 // Letter by letter, for a text that JSON.parse has taken.
-export function readSlowly(text) {
+export function readSlowly(text, asScript = false) {
   let at = 0;
   const pastBlank = () => {
     while (text.charCodeAt(at) <= 32) at++;
@@ -45,7 +56,7 @@ export function readSlowly(text) {
     WORD.lastIndex = at;
     const [found] = WORD.exec(text);
     at += found.length;
-    return Object.hasOwn(WORDS, found) ? WORDS[found] : numberOf(found);
+    return Object.hasOwn(WORDS, found) ? WORDS[found] : asScript ? Number(found) : numberOf(found);
   };
   const open = []; // { names, values }: what is around, `names` only for an object. No recursion: it can be very deep
   for (;;) {
@@ -64,7 +75,7 @@ export function readSlowly(text) {
     if (c === '}' || c === ']') {
       at++;
       const { names, values } = open.pop();
-      value = names ? objectOf(names, values) : values;
+      value = names ? objectOf(names, values, asScript) : values;
     } else if (c === '"') {
       value = string();
       const top = open.at(-1);
@@ -79,10 +90,12 @@ export function readSlowly(text) {
     open.at(-1).values.push(value);
   }
 }
-function objectOf(names, values) {
+function objectOf(names, values, asScript) {
+  const all = names.map((name, n) => [name, values[n]]);
+  if (asScript) return Object.fromEntries(all);
   const out = {};
   for (const [n, name] of names.entries()) {
-    if (name === '__proto__' || Object.hasOwn(out, name)) return addressed(names.map((one, k) => [one, values[k]]));
+    if (name === '__proto__' || Object.hasOwn(out, name)) return addressed(all);
     out[name] = values[n];
   }
   return out;

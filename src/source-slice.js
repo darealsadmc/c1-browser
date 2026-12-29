@@ -6,6 +6,7 @@
 // Nothing is guessed. Every calculation is done again while the list is made, and one that does not give what V8 had
 // becomes an input with its recorded value, named as such. So the list always gives the recorded text, and the
 // inputs say how much of it is explained.
+import { parsedJson } from './exact-json.js';
 import { CALC, isCode, isSame, OTHER, Ref, stepsOf } from './shadow.js';
 import { Taint, threadsOf } from './taint.js';
 
@@ -611,7 +612,7 @@ class Slice {
       const v = evaluate(line, line.args.map(valueOf));
       const isJson = line.name === 'JSON.stringify' && typeof node.v === 'string' && line.args.length === 1;
       if (v === node.v || !isJson) return v;
-      if (!this.#complete(line.args[0], JSON.parse(node.v))) return OTHER;
+      if (!this.#complete(line.args[0], parsedJson(node.v))) return OTHER;
       return evaluate(line, line.args.map(valueOf));
     } catch {
       return OTHER;
