@@ -2,13 +2,12 @@
 import { buildNote, sayBuild } from './build.js';
 import { callsOf } from './counts.js';
 import { md5 } from './digests.js';
-import { choosePages, ofNoPage } from './pages-of.js';
+import { choosePages } from './pages-of.js';
 import { wholeOf } from './run-diff.js';
 import { fromPage } from './untrusted.js';
 
 const NOISE = new Set(['Timing', 'Packing', 'Page events', 'Movement and input']); // Their values differ on every visit
 const FEW = 3; // Different values that are remembered of one question to an API
-const NO_PAGE = 'events of no known page, mostly of workers. Without page_a and page_b they are compared too';
 const NOTHING = { whole: '', shown: '(nothing)' };
 const QUESTIONS = 500; // Different arguments that are remembered of one API
 
@@ -48,10 +47,7 @@ function note(reading, item, whole, kind = '', event) {
 }
 
 function sideOf(opened, page) {
-  const { chosen, items: theirs } = choosePages(opened, page);
-  const loose = ofNoPage(opened);
-  const isAll = page === undefined;
-  const items = isAll ? [...theirs, ...loose.items] : theirs;
+  const { chosen, items, scripts: ran, leftOut } = choosePages(opened, page);
   const [readings, requests, stores, scripts] = [new Map(), new Map(), new Map(), new Map()];
   for (const i of items) {
     if (i.kind === 'take') {
@@ -74,9 +70,7 @@ function sideOf(opened, page) {
     } else if (i.kind === 'store' && i.name)
       add(stores, i.name, () => ({ count: 0, event: opened.eventOf(i) })).count++;
   }
-  const ids = new Set(chosen.map((p) => p.id));
-  const ran = opened.session.scripts.filter((s) => ids.has(s.page) && !s.world);
-  for (const s of isAll ? [...ran, ...loose.scripts] : ran) {
+  for (const s of ran) {
     if (typeof s.source !== 'string' || !/^https?:/.test(s.url ?? '')) continue;
     s.digest ??= md5(new TextEncoder().encode(s.source)).slice(0, 12);
     scripts.set(placeOf(s.url), { digest: s.digest, size: s.source.length, script: opened.scriptOf(s).script });
@@ -98,7 +92,7 @@ function sideOf(opened, page) {
         stores: stores.size,
         scripts: scripts.size,
       },
-      ...(!isAll && loose.items.length && { left_out: loose.items.length, left_out_are: NO_PAGE }),
+      ...leftOut,
     },
   };
 }

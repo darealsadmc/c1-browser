@@ -108,10 +108,11 @@ const MEASURES = {
   page_width: () => 20,
   window_width: () => 20,
 };
+const NOT_IN_BOTH = 'not compared, because it was not measured in both browsers or was left out';
 function measured(plain, c1) {
   const rows = Object.entries(MEASURES).map(([what, room]) => {
     const [a, b] = [plain, c1].map((runs) => runs.map((r) => r[what]).filter((n) => n !== undefined));
-    if (!a.length || !b.length) return { what, plain: a, c1: b, differs: false };
+    if (!a.length || !b.length) return { what, plain: a, c1: b, missing: NOT_IN_BOTH };
     const spread = Math.max(...[a, b].map((l) => Math.max(...l) - Math.min(...l)));
     const gap = Math.max(Math.min(...b) - Math.max(...a), Math.min(...a) - Math.max(...b));
     return { what, plain: a, c1: b, differs: gap > Math.max(spread, room(Math.min(...a))) };

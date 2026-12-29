@@ -94,6 +94,41 @@ export function madeNotes({ known, texts, unmet, unwatched, left }, all = 'every
   return out;
 }
 
+const AFTER = 1000; // How long a replay goes on when the request it runs for was sent again, in ms
+
+/**
+ * What tells capture() that `request`, { url, method, body? }, was sent again: with the same bytes, or by a script when
+ * it has none, since a picture can have the same address. `isMet` stays true from then on.
+ */
+export function sentAgain(room, { url, method, body }, after = AFTER) {
+  const wanted = body && room.put(body);
+  const plain = (address) => address.split('#')[0];
+  const isIt = (row) =>
+    plain(row.url) === plain(url) &&
+    (wanted ? row.req_body === wanted : JSON.parse(row.initiator ?? '{}').type === 'script');
+  let met = 0;
+  return {
+    get isMet() {
+      return met > 0;
+    },
+    enough(instance) {
+      const rows = () => room.all('SELECT url, req_body, initiator FROM requests WHERE instance=? AND method=?', instance, method); // prettier-ignore
+      if (!met && rows().some(isIt)) met = Date.now();
+      return met > 0 && Date.now() - met >= after;
+    },
+  };
+}
+
+/** How a replay went that was ended when it had done enough: what it did not come to is no difference. */
+export function soFar(report) {
+  if (!report?.able || report.same || report.real || !report.left) return report;
+  return { ...report, left: 0, same: !report.first && !report.problems.length };
+}
+
+/** What to say of a replay that was ended by its limit. */
+export const lateNote = (late) =>
+  late && `the replay was ended after ${late} seconds, while the page was still at work, so what came later is missing`;
+
 /** Why a replay has no trace of the script, for its error. */
 export function unreached({ late, replay, killed }) {
   const why = [
@@ -108,8 +143,10 @@ export function unreached({ late, replay, killed }) {
 // The recording of that replay, its bytes, how well it went (`replay`, see replay.js), and `traced`: what the hook
 // found of the chosen parts. `want.follow` is the number of a script whose made scripts are watched as well; then
 // `made` says what became of them, with `left`: how many texts did not fit into the command line. `late`: the seconds
-// after which a replay that was still running was ended. `killed`: what is missing when the browser did not close.
-export async function traceRun(store, id, want, { seconds = SECONDS } = {}) {
+// after which a replay that was still running was ended. `until`: the request it runs for, as sentAgain() takes it.
+// Soon after that was sent the replay ends, `isCut` says so, and `isMet` whether it was sent at all. `killed`: what is
+// missing when the browser did not close.
+export async function traceRun(store, id, want, { seconds = SECONDS, until, after } = {}) {
   const room = Store.temporary();
   const isFollowed = want.follow !== undefined && want.level !== 'wasm';
   const all = isFollowed ? madeParts(store, id, want.follow) : [];
@@ -119,6 +156,8 @@ export async function traceRun(store, id, want, { seconds = SECONDS } = {}) {
     const copy = copyToReplay(store, id, room);
     let bytes = Buffer.alloc(0);
     let killed = false;
+    let isCut = false;
+    const again = until && sentAgain(room, until, after);
     const made = await capture(room, copy.url, {
       headless: true,
       replay: copy,
@@ -127,6 +166,12 @@ export async function traceRun(store, id, want, { seconds = SECONDS } = {}) {
       idle: QUIET,
       soonest: soonestEnd(store, id),
       timeout: seconds * 1000,
+      ...(again && {
+        enough: (instance) => {
+          isCut = again.enough(instance);
+          return isCut;
+        },
+      }),
       recorded: (file, end) => {
         bytes = fs.readFileSync(file);
         ({ killed } = end);
@@ -134,6 +179,7 @@ export async function traceRun(store, id, want, { seconds = SECONDS } = {}) {
     });
     const recording = readRecording(bytes);
     const traced = recording.records.filter((r) => r.kind === 'Traced');
+    const { replay: report } = JSON.parse(room.instance(made).config);
     if (traced.some((r) => !r.fields.result)) throw new Error('V8 would not start the trace');
     return {
       recording,
@@ -141,11 +187,14 @@ export async function traceRun(store, id, want, { seconds = SECONDS } = {}) {
       traced,
       killed: killed ? cutNote(recording.problems) : undefined,
       late: room.all("SELECT id FROM gaps WHERE instance=? AND what='timeout'", made).length ? seconds : undefined,
-      replay: JSON.parse(room.instance(made).config).replay,
+      replay: isCut ? soFar(report) : report,
+      isCut,
+      isMet: again?.isMet,
       ...(isFollowed && {
         made: {
           known: knowsMakers(store, id),
           ...metOf(recording.records, traced, followed, all.length - followed.length),
+          ...(isCut && { unmet: [] }), // They may have come later
         },
       }),
     };

@@ -26,7 +26,7 @@ const next = (i) => i + 1;
 
 // A text with one character for each byte of its UTF-8. `begin(i)` and `end(i)` say where each stood in the original.
 class View {
-  isFirst = false; // The first reading with these letters: others differ from it only in what stands between them
+  isFirst = false; // The first reading with these letters in this order: others differ only in what stands between them
   constructor(text, begin = same, end = next) {
     Object.assign(this, { text, begin, end });
   }
@@ -203,7 +203,9 @@ export function* readings(original) {
   const root = View.of(original);
   root.isFirst = true;
   yield root;
-  yield backwards(root);
+  const back = backwards(root);
+  back.isFirst = true;
+  yield back;
   // The bytes of a text that was read with one character for each
   if (/[\x80-\xff]/.test(original) && !isWide.test(original)) yield new View(original);
   const rest = [[root, DEEP]];

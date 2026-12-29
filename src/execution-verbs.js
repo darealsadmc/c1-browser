@@ -98,13 +98,14 @@ export function execution(opened, { how, page, script, from_ms: from = 0, to_ms:
   const { limit = 60, after = 0 } = o;
   if (how !== 'tree' && (o.depth !== undefined || o.row !== undefined))
     throw new Error('depth and row are for the tree');
-  const { items } = choosePages(opened, page);
+  const { items, leftOut } = choosePages(opened, page);
   const chosen = items.filter((i) => i.at - opened.started >= from && i.at - opened.started < to);
   const about = { ...o, script: script === undefined ? undefined : scriptAt(opened, script).id };
   const { list, told, about: totals } = HOW[how](opened, chosen, about);
   const end = after + limit;
   return {
     ...totals,
+    ...leftOut,
     total: list.length,
     items: list.slice(after, end).map(told),
     ...(list.length > end && { more: `after: ${end}` }),

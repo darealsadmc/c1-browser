@@ -36,6 +36,11 @@ test('a content type that fits any file gives way to what the browser wanted', (
   assert.equal(answer('application/octet-stream', { ...wanted('empty'), url: 'https://a.test/vm.WASM?v=2' }), 'WASM');
   assert.equal(answer('application/octet-stream', wanted('empty')), 'data');
   assert.equal(answer('text/plain', wanted('empty')), 'text');
+  for (const type of ['*/*', 'unknown/unknown']) {
+    assert.equal(answer(type, wanted('image')), 'image');
+    assert.equal(answer(type, wanted('document')), 'page');
+    assert.equal(answer(type, wanted('empty')), 'data');
+  }
   assert.equal(answer('text/html', wanted('script')), 'page', 'an error page in place of a script is a page');
 });
 

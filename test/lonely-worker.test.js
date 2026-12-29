@@ -32,11 +32,37 @@ test('compare tells another answer in the worker', async (t) => {
   assert.equal((await call('compare', { a, b })).reads.other_values.total, 1);
 });
 
-for (const [verb, given] of [
-  ['slice', { view: 'apis' }],
-  ['probe_map', {}],
-])
-  test(`${verb} has the reading or says that it is left out`, { todo: '368' }, async (t) => {
+const REST = { slice: { view: 'apis' }, probe_map: {}, execution: { how: 'stacks' } };
+for (const [verb, given] of Object.entries(REST)) {
+  test(`${verb} has the reading`, async (t) => {
     const { call, file } = desk(t);
-    assert.ok(isTold(await call(verb, { recording: file('a.c1rec', recorded(4)), ...given })));
+    const answer = await call(verb, { recording: file('a.c1rec', recorded(4)), ...given });
+    assert.match(JSON.stringify(answer), /hardwareConcurrency/);
+    assert.equal(answer.left_out, undefined);
   });
+  test(`${verb} of one page leaves it out and says so`, async (t) => {
+    const { call, file } = desk(t);
+    const answer = await call(verb, { recording: file('a.c1rec', recorded(4)), ...given, page: 1 });
+    assert.doesNotMatch(JSON.stringify(answer), /hardwareConcurrency/);
+    assert.equal(answer.left_out, 1);
+    assert.match(answer.left_out_are, /no known page/);
+  });
+}
+
+// A worker that compiles the same code twice, with another key in it.
+function compiled() {
+  const site = new Site('https://shop.example/');
+  site.add('StreamBegin', { type: 'worker' }, { ...WHERE, realm: 0 });
+  site.add('RealmBegin', { url }, WHERE);
+  for (const script of [1, 2])
+    site.add('ScriptCompiled', { script, type: 0, url, source: `use('key ${script}')`, line: 0, column: 0 }, WHERE);
+  return site.end();
+}
+test('variants has code that only such a worker compiled, or says that it is left out', async (t) => {
+  const { call, file } = desk(t);
+  const recording = file('a.c1rec', compiled());
+  assert.equal((await call('variants', { recording })).total, 1);
+  const { total, left_out: left, left_out_are: are } = await call('variants', { recording, page: 1 });
+  assert.deepEqual([total, left], [0, 2]);
+  assert.match(are, /^scripts of no known page/);
+});

@@ -27,15 +27,16 @@ const isFree = (cdp, sid) => cdp.send('Runtime.getProperties', { objectId: 'none
 // that, so the page takes no longer than otherwise.
 // `soonest`: a page that did nothing for so long is done already when every thread of it is free, and after `idle` in any case.
 // `steer(run)` takes the browser over: the page is only recorded until its promise ends, and nothing is worked out from that afterwards.
+// `enough(instance)`: whether the caller has all it wants, asked every 50 ms. Then nothing is waited for any longer.
 export const capture = (store, url, opts) => store.whole(() => captured(store, url, opts));
 async function captured(store, url, opts = {}) {
-  const { label = '', idle = 1500, timeout = 30000, manual = false, headless = false, args = [], replay, shields = !!replay && hadShields(store, replay), functions = false, files, steer, recorded, readAfter, flags, soonest = idle } = opts;
+  const { label = '', idle = 1500, timeout = 30000, manual = false, headless = false, args = [], replay, shields = !!replay && hadShields(store, replay), functions = false, files, steer, recorded, readAfter, flags, soonest = idle, enough = () => false } = opts;
   const dir = fs.mkdtempSync(path.join(store.dir, 'engine-')), record = path.join(dir, 'engine.c1rec');
   try {
-    return await captureIn(record, store, url, { label, idle, timeout, manual, headless, args, shields, replay, functions, files, steer, recorded, readAfter, flags, soonest });
+    return await captureIn(record, store, url, { label, idle, timeout, manual, headless, args, shields, replay, functions, files, steer, recorded, readAfter, flags, soonest, enough });
   } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 }
-async function captureIn(record, store, url, { label, idle, timeout, manual, headless, args, shields, replay, functions, files, steer, recorded, readAfter, flags, soonest }) {
+async function captureIn(record, store, url, { label, idle, timeout, manual, headless, args, shields, replay, functions, files, steer, recorded, readAfter, flags, soonest, enough }) {
   const source = replay && tapeOf(store, replay), tape = source?.tape && path.join(path.dirname(record), 'tape.c1rec');
   if (tape) fs.writeFileSync(tape, store.get(source.tape));
   const browser = await launch({ headless, shields, record, files, args: [...replay ? replaySwitches(tape, source?.exact, flags) : [], ...args] });
@@ -142,7 +143,7 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
       };
       // Without the page there is only the browser's own page that says so. It never rests: it has a game in it, and asks again and again.
       const isGone = nav.errorText && nav.errorText !== 'net::ERR_ABORTED';
-      while (!isGone && Date.now() < end && !((loaded || nav.errorText) && !inflight.size && !pending.size && isQuiet())) {
+      while (!isGone && Date.now() < end && !enough(instance) && !((loaded || nav.errorText) && !inflight.size && !pending.size && isQuiet())) {
         await sleep(50);
         if (recorded) grows();
       }

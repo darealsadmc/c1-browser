@@ -10,7 +10,7 @@ import { recordBytes } from './record-writer.js';
 import { readRecording, RecordingReader } from './recording.js';
 import { leftNote } from './replay.js';
 import { Threads } from './step-threads.js';
-import { madeNotes, traceRun, unreached } from './trace-run.js';
+import { lateNote, madeNotes, traceRun, unreached } from './trace-run.js';
 
 const PIECE = 8 << 20;
 const HOOK = () => process.env.C1_HOOK ?? 'C:/src/c1/hook-test-engine';
@@ -96,20 +96,27 @@ export async function runParts(program, calls) {
 }
 
 // A script of a recorded session, in an offline replay of that session with every step of V8 written down.
-async function replayOf(store, { instance, script, isAll, hidden, keep }, fetch) {
+async function replayOf(store, { instance, script, isAll, hidden, keep, until }, fetch) {
   const source = storedScript(store, { instance, script });
   const chosen = isAll ? {} : { parts: [{ source }], follow: script };
   const want = { level: 'steps', megabytes: MEGABYTES, fetch, ...chosen };
-  const { recording, bytes, traced, late, replay, made, killed } = await traceRun(store, instance, want);
+  const { recording, bytes, traced, late, replay, made, killed, isCut, isMet } = await traceRun(store, instance, want, {
+    until,
+  });
   if (!traced.length) throw new Error(unreached({ late, replay, killed }));
   if (keep) fs.writeFileSync(keep, bytes);
   const threads = new Threads(hidden);
   recording.records.forEach((r) => threads.take(r));
   const left = leftNote(replay);
-  const notes = [killed, left, ...(made ? madeNotes(made, `The name ${instance}:${script}:all`) : [])].filter(Boolean);
+  const notes = [
+    killed,
+    lateNote(late),
+    left,
+    ...(made ? madeNotes(made, `The name ${instance}:${script}:all`) : []),
+  ].filter(Boolean);
   const found = threads.sorted();
   found.notes.unshift(...notes);
-  return Object.assign(found, { browser: sayBuild(replay?.builds?.replayed) });
+  return Object.assign(found, { browser: sayBuild(replay?.builds?.replayed), isCut, isMet });
 }
 function threadsOf(files, hidden) {
   const threads = new Threads(hidden);
@@ -135,11 +142,11 @@ function threadsOf(files, hidden) {
 // script of the page, a path ending in .js a script, everything else a
 // recording. `trace(fetch)` gives the records of every thread, the one with the most steps first; `source()` the text
 // of the script, if it is one; `isRecorded`: it cannot run again. `alone` waits until no other browser of ours runs.
-// `keep`: a file for the recording of the last run.
-export function sourceOf(store, name, { hidden = [], alone = (job) => job(), keep } = {}) {
+// `keep`: a file for the recording of the last run. `until`: the request that a replay runs for, see traceRun().
+export function sourceOf(store, name, { hidden = [], alone = (job) => job(), keep, until } = {}) {
   const [, instance, script, all] = /^(\d+):(\d+)(:all)?$/.exec(name) ?? [];
   if (script) {
-    const about = { instance: Number(instance), script: Number(script), isAll: Boolean(all), hidden, keep };
+    const about = { instance: Number(instance), script: Number(script), isAll: Boolean(all), hidden, keep, until };
     return { trace: (fetch) => alone(() => replayOf(store, about, fetch)), source: () => storedScript(store, about) };
   }
   if (/\.[cm]?js$/.test(name) && fs.existsSync(name)) {
