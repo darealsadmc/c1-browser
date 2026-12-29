@@ -58,10 +58,13 @@ changes would be gone.
 1. `scripts\brave.cmd run build` as it is. Copy the result with `node scripts/baseline.js <runtime_deps.txt> C:\src\c1\baseline-<version>`.
    The integrity gate compares C1 with a plain Brave of the **same** version; with the old one every change of Chromium looks like ours.
 2. Copy `merged/` over `src`, after every conflict in it is solved.
-3. `node scripts/engine.js copy`, then `scripts\brave.cmd run build`. Changed files can be compiled alone first.
-4. `node scripts/engine.js save`, `check`, and commit. That commit is the update.
+3. `git -C src/v8 apply <this repository>/engine/patches/v8-release.patch`. A release build stops without it: V8 comes with a profile of
+   its built-in functions, and it no longer fits those that we changed. With the patch V8 names them and builds them without a profile.
+   `check` in step 5 says when the line is missing.
+4. `node scripts/engine.js copy`, then `scripts\brave.cmd run build`. Changed files can be compiled alone first.
+5. `node scripts/engine.js save`, `check`, and commit. That commit is the update.
 
-Do not run `sync` again between 2 and 4: it would reset the files.
+Do not run `sync` again between 2 and 5: it would reset the files.
 
 ## 6. Test
 
