@@ -7,7 +7,7 @@ import { chooseDecoders } from './decoder-choice.js';
 import { keyOf } from './decoders.js';
 import { Existing } from './existing.js';
 import { arranging, machineryOf } from './machinery.js';
-import { bare, Origins, Places, sameNodes } from './origins.js';
+import { bare, endsWithLetter, Origins, Places, sameNodes } from './origins.js';
 import { readable } from './readable.js';
 import { isListed, listOf, Rewrite } from './rewrite.js';
 import { isFunction, parse, scopesOf, walk } from './scopes.js';
@@ -175,7 +175,10 @@ function nameKey(node, { change, constants }) {
   if (typeof key !== 'string' || !NAME.test(key) || (node.computed && SPECIAL.test(key))) return;
   if (!node.computed && node.key.type !== 'Literal') return;
   change.set(node.key, () => key);
-  if (node.computed) change.set(node, () => change.inside(node).replace(/\[\s*([^\s\]]+)\s*\]/, '$1'));
+  if (!node.computed) return;
+  // `get['a']() {}` is `get a() {}`.
+  const apart = (_, name, at, text) => (endsWithLetter(text.slice(0, at)) ? ` ${name}` : name);
+  change.set(node, () => change.inside(node).replace(/\[\s*([^\s\]]+)\s*\]/, apart));
 }
 
 // `decode(187)` becomes the text it gave when the script ran.

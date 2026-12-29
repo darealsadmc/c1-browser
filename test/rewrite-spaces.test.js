@@ -7,6 +7,18 @@ import { deobfuscate } from '../src/deobfuscate.js';
 // Code, what the readable code has to hold, and an expression with its value.
 const CASES = [
   [
+    'a = { get["b"]() { return 1 }, async["c"]() {} };',
+    ['get b()', 'async c()'],
+    '[a.b, typeof a.c]',
+    '[1,"function"]',
+  ],
+  [
+    'a = class { static["b"]() { return 1 } static get["c"]() { return 2 } };',
+    ['static b()', 'static get c()'],
+    '[a.b(), a.c]',
+    '[1,2]',
+  ],
+  [
     'a = function (x) { if (x == 1) return!0; return!1 };',
     ['return true;', 'return false;'],
     '[a(1), a(2)]',
