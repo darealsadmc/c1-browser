@@ -26,6 +26,11 @@ test('what the code at that place does decides who asked', () => {
     'style.|getPropertyValue("src")',
     'box.|innerText',
     'box.scrollTop |= 0',
+    // A move within the page works out the style as well.
+    'location.hash |= "#a"',
+    'location.href |= "#a"',
+    'location |= "#a"',
+    'location.|replace("#a")',
     'h|[a(12)]',
     'x |== 3',
     'f |=> 3',
