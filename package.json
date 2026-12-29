@@ -13,6 +13,7 @@
   },
   "scripts": {
     "test": "node --test --test-concurrency=2 test/*.test.js",
+    "benchmark": "node bench/benchmark/index.js",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check ."

@@ -1,0 +1,78 @@
+// The numbers of a run of the benchmark under fixed names, and what changed between two runs.
+
+const DISPATCHER = { none: 0, wrong: 0, partly: 1, right: 2 };
+// Which way is better: 1 more, -1 less, 0 neither.
+const BETTER = [
+  [/ dispatcher$/, 1],
+  [/ found$/, 1],
+  [/ (elsewhere|missed)$/, -1],
+  [/ formulas (right)$/, 1],
+  [/ (formulas|answers) wrong$/, -1],
+  [/ (formulas|answers) unknown$/, -1],
+  [/ answers right$/, 1],
+  [/ fresh (on|off) right$/, 1],
+  [/ fresh (on|off) (wrong|unknown)$/, -1],
+  [/ seconds$/, -1],
+  [/ megabytes$/, -1],
+];
+// Time and memory are never the same twice. Only a large difference is a change.
+const NOISE = { seconds: { share: 1.5, least: 3 }, megabytes: { share: 1.3, least: 80 } };
+
+/** { 'part case layer name': number } */
+export function numbersOf(results) {
+  const numbers = {};
+  for (const { name, part, layers = [], program, fresh, seconds, megabytes, failed } of results) {
+    const put = (what, value) => (numbers[`${part} ${name} ${what}`] = value);
+    put('failed', failed ? 1 : 0);
+    layers.forEach((layer, n) => {
+      const own = `layer${n + 1}`;
+      put(`${own} dispatcher`, DISPATCHER[layer.dispatcher]);
+      put(`${own} instructions`, layer.instructions);
+      put(`${own} found`, layer.found);
+      put(`${own} elsewhere`, layer.elsewhere);
+      put(`${own} missed`, layer.missed);
+      for (const [verdict, count] of Object.entries(layer.formulas)) put(`${own} formulas ${verdict}`, count);
+    });
+    for (const verdict of ['right', 'wrong', 'unknown']) put(`answers ${verdict}`, program[verdict]);
+    if (fresh) {
+      put('fresh inputs', fresh.inputs);
+      for (const [count, stay] of Object.entries(fresh.stay)) put(`fresh stay${count}`, stay);
+      for (const where of ['on', 'off']) {
+        for (const verdict of ['right', 'wrong', 'unknown']) put(`fresh ${where} ${verdict}`, fresh[where][verdict]);
+      }
+    }
+    if (failed) continue;
+    put('seconds', seconds);
+    put('megabytes', megabytes);
+  }
+  return numbers;
+}
+
+function isNoise(name, before, now) {
+  const limit = NOISE[name.split(' ').at(-1)];
+  if (!limit) return false;
+  const [small, large] = [Math.min(before, now), Math.max(before, now)];
+  return large - small < limit.least || large < small * limit.share;
+}
+
+/** { lines, worse }: one line for each number that changed, the worse ones first. Only cases of both runs count. */
+export function changesSince(before, now) {
+  const caseOf = (key) => key.split(' ').slice(0, 2).join(' ');
+  const ran = new Set(Object.keys(now).map(caseOf));
+  const rows = [];
+  for (const key of new Set([...Object.keys(before), ...Object.keys(now)])) {
+    if (!ran.has(caseOf(key))) continue;
+    if (!(key in before)) {
+      if (key.endsWith(' failed')) rows.push({ sign: 0, text: `new      ${caseOf(key)}` });
+      continue;
+    }
+    const [old, value] = [before[key], now[key] ?? 0];
+    if (old === value || isNoise(key, old, value)) continue;
+    const direction = key.endsWith(' failed') ? -1 : (BETTER.find(([pattern]) => pattern.test(key))?.[1] ?? 0);
+    const sign = Math.sign(value - old) * direction;
+    const word = { 1: 'better', '-1': 'WORSE', 0: 'changed' }[sign];
+    rows.push({ sign, text: `${word.padEnd(8)} ${key}: ${old} -> ${value}` });
+  }
+  rows.sort((a, b) => a.sign - b.sign);
+  return { lines: rows.map(({ text }) => text), worse: rows.some(({ sign }) => sign < 0) };
+}
