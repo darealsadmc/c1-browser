@@ -167,3 +167,22 @@ test('a cookie that comes with a page or a frame is told', COOKIES, async (t) =>
   const told = events.filter((e) => e.kind === 'store' && e.by === 'server').map((e) => e.name);
   assert.deepEqual(told.sort(), ['frame', 'page', 'picture']);
 });
+
+// Found by the verifier: 68 of 69 bodies agree with the server byte for byte. This one is empty, and no gap says so.
+const AGAIN = { skip, timeout: 60000, todo: 'Native network recording' };
+test('a body that a redirect sends again is recorded at the second address too', AGAIN, async (t) => {
+  const got = [];
+  const { store, home } = await setup(
+    t,
+    {
+      '/': ['text/html', `<!doctype html><script>fetch('/first', { method: 'POST', body: 'goes on' })</script>`],
+      '/first': (q, r) => r.writeHead(307, { location: '/second' }).end(),
+    },
+    got,
+  );
+  const id = await captureQuiet(store, `${home}/`, { label: 'again', args: AWAY });
+  assert.ok(got.some(([, url, body]) => url === '/second' && body === 'goes on'), 'the server got it twice');
+  const sql = 'SELECT req_body FROM requests WHERE instance=? AND url=?';
+  const [{ req_body: hash }] = store.all(sql, id, `${home}/second`);
+  assert.equal(hash && store.get(hash).toString(), 'goes on');
+});
