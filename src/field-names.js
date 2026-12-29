@@ -1,7 +1,6 @@
 // The names of fields that C1 itself uses in answers. A page can choose names too, such as those of headers, so whatever is not here (or in
 // OURS and LABELS of untrusted.js) is moved into a value and marked. One name on each line, so that two people can add some.
-export const FIELD_NAMES = `
-a
+export const FIELD_NAMES = `a
 able
 about
 act
@@ -17,6 +16,7 @@ algorithm
 algorithms
 algorithms_left_out
 alike
+all_bits
 allowed
 anonymous
 answer
@@ -28,6 +28,7 @@ apis_left_out
 argument
 arguments
 asked
+asked_in
 askers
 assumed
 at
@@ -37,7 +38,9 @@ b
 became
 because
 before
+behind_taken_over
 behind_this
+bits
 blob
 block
 body
@@ -49,11 +52,14 @@ browser_uses
 browsers
 built_in
 bytecode
+bytes
 c1
 c1/picture
+calculated
 calculations
 call
 called_by
+called_from
 caller
 callers
 calls
@@ -87,8 +93,10 @@ complete
 confidence
 constant
 constants
+contradictions
 control
 cookies
+copied
 copies
 could_not_open
 count
@@ -96,14 +104,17 @@ counts
 cut
 cut_off
 data
+decided_by_inputs
 decisions
 decoded
 depth
 dialog
 differences
+different
 different_values
 differs
 differs_for
+digits
 dispatcher
 does
 edges
@@ -132,6 +143,7 @@ fetch
 field
 fields
 fields_changed
+fields_left_out
 fields_there
 file
 files
@@ -153,6 +165,7 @@ function_at
 functions
 gaps
 gave
+given_to
 gives
 global
 global_changes
@@ -208,6 +221,8 @@ last_event
 last_ms
 last_seen
 later
+layers
+least
 left
 left_out
 left_out_are
@@ -218,6 +233,7 @@ letters
 level
 libraries
 like
+limit
 line
 lines
 listens
@@ -228,6 +244,7 @@ looked_at
 looked_for
 looked_through
 looks_like
+lost_readings
 machine
 made_by
 made_of
@@ -263,10 +280,12 @@ next_change
 not_all_reached
 not_called
 not_carried
+not_changed
 not_checked_yet
 not_compared
 not_explained
 not_in_the_code
+not_known
 not_proven
 not_readable
 not_run
@@ -276,6 +295,7 @@ not_the_page
 notes
 now
 number
+numbers
 of
 offset
 only_here
@@ -287,6 +307,7 @@ only_there
 opcode
 opcodes
 opcodes_explained
+opened
 opens
 operands
 other_data
@@ -320,13 +341,16 @@ problems
 process
 programs
 proven
+put_by
 ran
 ran_length
 ran_longest_before
 ran_ms
+random_from
 raw
 reached
 read_at
+read_by
 readable
 reading
 readings
@@ -346,12 +370,14 @@ removed
 renamed
 repeated
 replay
+replays
 req_headers
 request
 requests
 resp_headers
 restless
 result
+results
 returned
 right
 role
@@ -381,6 +407,7 @@ sent
 share
 shortest
 shown
+sides
 signal
 signature
 signs
@@ -393,6 +420,7 @@ sites
 size
 sizes
 smallest
+some
 stack
 stacks
 stands_at
@@ -414,6 +442,7 @@ tab
 table
 tables
 take
+taken_over
 takes
 tell
 tests
@@ -436,6 +465,8 @@ totals
 trace_bytes
 trap
 tried
+undecided
+unexplained
 unclear
 unknown
 unknown_page

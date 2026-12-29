@@ -99,9 +99,23 @@ test('random codes hardly ever stay, however they are written', () => {
     'a serial number': () => code(large, 4, 4, 4),
     'all signs': () => code(small + large + digits, 8),
     'a card': () => code(digits, 4, 4, 4, 4),
+    'the address of a computer': () => `${100 + next(156)}.${next(256)}.${next(256)}.${next(256)}`,
+    'letters and digits by turns': () => Array.from({ length: 4 }, () => code(small, 1) + code(digits, 1)).join('-'),
+    'a telephone number with dots': () => code(digits, 2, 2, 2, 2, 2).replaceAll('-', '.'),
   };
   for (const [name, make] of Object.entries(forms)) {
     const stay = Array.from({ length: 1000 }, make).filter(isOrdinaryPart);
     assert.ok(stay.length <= 10, `${name}: ${stay.length} of 1000, such as ${stay.slice(0, 5)}`);
   }
 });
+
+// A version has up to four numbers with dots, and so have these.
+for (const [what, place] of [
+  ['the address of a computer', 'log/203.0.113.77'],
+  ['a telephone number with dots', 'call/06.12.34.56.78'],
+  ['a long number with dots', 'pay/411.111.222.333'],
+  ['a code of letters and digits by turns', 'join/r8-h6-a1-j8'],
+])
+  test(`${what} is not in the copy`, (t) => {
+    assert.ok(!shared(t, place).copy.includes(place.split('/')[1]));
+  });

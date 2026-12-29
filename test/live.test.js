@@ -1,3 +1,4 @@
+import { arrivals } from './arrivals.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -22,10 +23,16 @@ test('the live view shows what a page takes, sends, stores and runs, and why', a
   await new Promise(ok => site.listen(0, ok)); site.unref();
   const home = `http://127.0.0.1:${site.address().port}`, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-test-')), store = new Store(dir), view = await live(`${home}/`, { headless: true, shields: false, every: 1500, store });
   try {
-    const find = f => view.items.find(f), end = Date.now() + 20000;
-    const all = () => [find(i => /^Navigator\.?[hH]ardwareConcurrency$/.test(i.name)), find(i => i.url === `${home}/collect` && i.stack), find(i => i.url?.startsWith(`${home}/reply`) && i.stack), find(i => i.kind === 'store' && i.name === 'mine'), find(i => i.kind === 'store' && i.name === 'theirs'), find(i => i.url?.includes('/fromframe?') && i.stack)];
-    while (Date.now() < end && !all().every(Boolean)) await new Promise(r => setTimeout(r, 100));
-    const [read, collect, reply, mine, theirs, framed] = all(), said = i => i.why.map(w => w.what ?? `GAP ${w.gap}`);
+    const find = f => view.items.find(f);
+    const { read, collect, reply, mine, theirs, framed } = await arrivals({
+      read: () => find((i) => /^Navigator\.?[hH]ardwareConcurrency$/.test(i.name)),
+      collect: () => find((i) => i.url === `${home}/collect` && i.stack),
+      reply: () => find((i) => i.url?.startsWith(`${home}/reply`) && i.stack),
+      mine: () => find((i) => i.kind === 'store' && i.name === 'mine'),
+      theirs: () => find((i) => i.kind === 'store' && i.name === 'theirs'),
+      framed: () => find((i) => i.url?.includes('/fromframe?') && i.stack),
+    }, () => view.items.length);
+    const said = i => i.why.map(w => w.what ?? `GAP ${w.gap}`);
     assert.equal(read.group, 'Browser and device');
     if (view.recorder) { assert.match(read.value, /^\d+$/); assert.deepEqual([read.who.url, read.who.line, read.page], [`${home}/a.js`, 1, collect.page]); } else assert.equal(read.who.fn, 'later');
     if (view.recorder) assert.deepEqual(said(read), ['a script read Navigator.hardwareConcurrency', 'called from', 'a timer went off', 'set the timer, first for 300 ms', 'the "load" event fired']);
@@ -54,7 +61,12 @@ test('the live view shows what a page takes, sends, stores and runs, and why', a
     assert.deepEqual(w.because.map(b => b.what ?? b.unknown), said(collect));
     assert.equal((await call('note', { target: 'shop', text: 'sends the device', refs: [`event:${sent.event}`] })).refs[0], `event:${sent.event}`);
     const [entry] = await call('instances'); assert.equal(entry.kind, 'watched'); assert.equal(entry.events, view.items.length); assert.ok(entry.requests > 3);
-    assert.deepEqual((await call('search', { text: '/collect', limit: 500 })).recordings.flatMap(r => r.items).filter(h => h.group === 'requests').map(h => h.event), [sent.event]);
+    // The code that names the address was the answer to a request, so that request holds it too.
+    const { events: loaded } = await call('events', { id: view.instance, kind: 'send', text: '/a.js' });
+    const code = loaded.find((e) => e.what.includes(`${home}/a.js`));
+    const found = (await call('search', { text: '/collect', limit: 500 })).recordings.flatMap((r) => r.items);
+    const requests = found.filter((h) => h.group === 'requests').map((h) => h.event);
+    assert.deepEqual(requests, view.recorder ? [code.event, sent.event] : [sent.event]);
     assert.equal((await call('search', { text: 'Browser and device' })).total, 0, 'our own words are not search hits');
     await assert.rejects(call('diff', { a: String(view.instance) }), /watched session/); await assert.rejects(call('diff', { a: 'live' }), /No captures/);
     if (view.recorder) {

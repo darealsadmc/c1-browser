@@ -2,6 +2,7 @@
 import { Buffer } from './platform.js';
 import { plainBase64 } from './byte-text.js';
 import { cookiesSent } from './cookie-lines.js';
+import { addressesOf } from './repeated.js';
 import { formFields, leavesLater, textOf, unpackedLater } from './unwrap.js';
 
 // What the browser writes into every request by itself. The page did not send its user agent there.
@@ -50,10 +51,11 @@ const opened = (pieces) => Promise.all(pieces.map(([, value]) => leavesLater(val
 const named = (pieces, lists) =>
   lists.flatMap((list, n) => list.map((leaf) => ({ ...leaf, at: [pieces[n][0], leaf.at].filter(Boolean).join(' ') })));
 
-// Each is { at, text }, where `at` is the way to it, such as "body d (base64).ua".
+// Each is { at, text }, where `at` is the way to it, such as "body d (base64).ua". `isCut` on the list: there are more.
 export async function fieldsOf(session, item) {
   const pieces = await piecesOf(session, item);
-  return named(pieces, await opened(pieces));
+  const lists = await opened(pieces);
+  return Object.assign(named(pieces, lists), lists.some((list) => list.isCut) && { isCut: true });
 }
 
 /** The same for the headers a page gave a request, and for its cookies: "header x-id", "cookie sid (base64).ua". */
@@ -63,5 +65,15 @@ export async function headFieldsOf({ sentHeaders = [] }) {
     ...own.map(([name, value]) => [`header ${name.toLowerCase()}`, value]),
     ...cookiesSent(sentHeaders).map(([name, value]) => [`cookie ${name}`, value]),
   ];
-  return named(pieces, await opened(pieces));
+  // Two cookies of one name come from different paths or domains.
+  const addresses = addressesOf(pieces.map(([name]) => name));
+  const all = await opened(pieces);
+  const lists = all.map((list, n) => {
+    const [name] = pieces[n];
+    return addresses[n] === name ? list : list.map((leaf) => (leaf.at ? leaf : { ...leaf, name }));
+  });
+  return named(
+    pieces.map(([, value], n) => [addresses[n], value]),
+    lists,
+  );
 }
