@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { ANSWER } from '../src/answers.js';
+import { HeldBack } from '../src/held-back.js';
 import { stepVerbs } from '../src/step-verbs.js';
 import { Store } from '../src/store.js';
 import { makeTapes } from '../src/tape.js';
@@ -81,7 +82,7 @@ function begin(t) {
   const id = store.insert('instances', { label: 'x', url: 'https://shop.test/', started: '', config: JSON.stringify({ tape: store.put(bytes), exact: true }) });
   const log = [];
   const prop = (type) => (description) => ({ type, description });
-  const { verbs, end } = stepVerbs(store, { str: prop('string'), int: prop('integer'), flag: prop('boolean'), alone: (job) => job(), sessionOf: (id) => store.instance(id), run: standIn(log) });
+  const { verbs, end } = stepVerbs(store, { str: prop('string'), int: prop('integer'), flag: prop('boolean'), alone: (job) => job(), held: new HeldBack(store, () => []), sessionOf: (id) => store.instance(id), sessionWith: () => undefined, run: standIn(log) });
   t.after(async () => {
     await end();
     store.close();

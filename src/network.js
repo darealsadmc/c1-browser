@@ -4,28 +4,35 @@ export const NETWORK = { maxTotalBufferSize: 5e8, maxResourceBufferSize: 2e8, ma
 
 // `recorded(request)` says that our own recorder keeps this answer, so Chromium, which drops answers when a page moves on, is not asked for it.
 // `known(request)` names the stored body of an answer that C1 gave itself, so it is not read back.
+// `places` says whose each request is, see debugger-places.js.
 // `lost(request, why)` hears about an answer that could not be kept. `track(what, promise)` waits for work that is still going on, `targetOf(session)` names the page or worker.
-export function networkRecorder({ store, instance, cdp, targetOf, track, inflight = new Set(), lost = () => {}, recorded = () => false, known = () => null }) {
+export function networkRecorder({ store, instance, cdp, places, targetOf, track, inflight = new Set(), lost = () => {}, recorded = () => false, known = () => null }) {
   const live = new Map(), sockets = new Map(), asked = new Map();
   // A worker's script or a frame from another site is asked for by the page, but its own session reports the answer. Ids are unique.
   const keyOf = (s, id) => live.get(`${s}:${id}`)?.hops.length ? `${s}:${id}` : asked.get(id) ?? `${s}:${id}`;
   const entry = key => { let r = live.get(key); if (!r) live.set(key, r = { hops: [], reqX: [], resX: [] }); return r; };
+  const placeOf = where => J(places.of({}, where));
   function finishHead(r, i, res) {
+    places.names({ headers: res.headers });
     store.update('requests', r.hops[i], { status: res.status, mime: res.mimeType, resp_headers: J(r.resX[i] ?? res.headers) });
   }
   function extraInfo(p, s, list, column) {
+    places.names({ headers: p.headers });
     const r = entry(`${s}:${p.requestId}`), i = r[list].push(p.headers) - 1;
     if (r.hops[i]) store.update('requests', r.hops[i], { [column]: J(p.headers) });
   }
   function frame(p, s, direction) {
     const { opcode, payloadData } = p.response;
-    store.insert('frames', { instance, url: sockets.get(`${s}:${p.requestId}`), direction, opcode, body: store.put(Buffer.from(payloadData, opcode === 1 ? 'utf8' : 'base64')) });
+    const url = sockets.get(`${s}:${p.requestId}`);
+    store.insert('frames', { instance, place: placeOf({ session: s, urls: [url] }), url, direction, opcode, body: store.put(Buffer.from(payloadData, opcode === 1 ? 'utf8' : 'base64')) });
   }
   const on = {
     'Network.requestWillBeSent': (p, s) => {
       const key = `${s}:${p.requestId}`, r = entry(key), q = p.request;
       if (p.redirectResponse) finishHead(r, r.hops.length - 1, p.redirectResponse);
-      const id = store.insert('requests', { instance, target: targetOf(s), url: q.url + (q.urlFragment ?? ''), method: q.method, type: p.type, req_headers: J(r.reqX[r.hops.length] ?? q.headers), initiator: J(p.initiator) });
+      places.names({ headers: q.headers, initiator: p.initiator });
+      const place = placeOf({ frame: p.frameId, session: s, urls: [q.url, p.documentURL] });
+      const id = store.insert('requests', { instance, place, target: targetOf(s), url: q.url + (q.urlFragment ?? ''), method: q.method, type: p.type, req_headers: J(r.reqX[r.hops.length] ?? q.headers), initiator: J(p.initiator) });
       r.hops.push(id); asked.set(p.requestId, key);
       // The browser's own question before a cross-site request. Its answer is only headers.
       r.headersOnly = p.initiator.type === 'preflight' || q.method === 'HEAD';

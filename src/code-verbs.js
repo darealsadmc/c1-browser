@@ -14,7 +14,6 @@ import { casesOfSession, casesOfStore, PARTS, targetOf } from './payload-cases.j
 import { spelled } from './sent.js';
 import { isSaved } from './sessions.js';
 import { shrinkText } from './shrink-text.js';
-import { covers } from './sites.js';
 import { fromPage } from './untrusted.js';
 
 const MOST = 200; // Payloads in one check, the newest first
@@ -44,7 +43,7 @@ function textsOf(session) {
   return all;
 }
 
-export function codeVerbs(store, { str, int, open, hidden, byModel }) {
+export function codeVerbs(store, { str, int, open, held, byModel }) {
   const keptCode = (id) => {
     const [row] = store.all('SELECT * FROM checked_code WHERE id=?', id);
     if (!row) throw new Error(`No kept code ${id}. codes lists what there is`);
@@ -61,11 +60,12 @@ export function codeVerbs(store, { str, int, open, hidden, byModel }) {
     for (const name of wanted) {
       const list =
         isSaved(name) && name !== named
-          ? casesOfStore(store, Number(name), target, hidden())
+          ? casesOfStore(store, Number(name), target)
           : await casesOfSession(open(name), target);
       lists.push(list);
     }
-    return { all: lists.flat(), looked: wanted.length, holding: lists.filter((l) => l.length).length };
+    const left = held.sessionsLeft(wanted.filter((name) => isSaved(name) && name !== named));
+    return { all: lists.flat(), looked: wanted.length, holding: lists.filter((l) => l.length).length, left };
   }
 
   function targetFrom({ recording, event, part, field, like }) {
@@ -87,7 +87,7 @@ export function codeVerbs(store, { str, int, open, hidden, byModel }) {
   });
 
   async function verdict({ code, rules, target, recording, opened, recordings, steps, step }) {
-    const { all, looked, holding } = await gather(target, recording && String(recording), recordings);
+    const { all, looked, holding, left } = await gather(target, recording && String(recording), recordings);
     const there = all.filter((c) => c.input !== undefined);
     if (!there.length) {
       const fields = [...new Set(all.flatMap((c) => c.has ?? []))].slice(0, 60);
@@ -97,6 +97,7 @@ export function codeVerbs(store, { str, int, open, hidden, byModel }) {
           result: 'undecided',
           why: `There is no such payload: ${why}`,
           looked_through: looked,
+          ...left,
           ...(fields.length && { fields_there: fromPage('value', { names: fields }) }),
         },
       };
@@ -120,6 +121,7 @@ export function codeVerbs(store, { str, int, open, hidden, byModel }) {
       ...answerOf(found, { has, rules, seen }),
       looked_through: looked,
       recordings: holding,
+      ...left,
       ...(there.length > different.length && { copies: there.length - different.length }),
       ...(different.length > MOST && { left_out: `${different.length - MOST} older payloads` }),
       ...(all.length > there.length && { without_payload: all.length - there.length }),
@@ -264,11 +266,11 @@ export function codeVerbs(store, { str, int, open, hidden, byModel }) {
       args: ['id'],
       props: { id: int('One of them, with its code') },
       run({ id }) {
-        const isHidden = ({ target }) => covers(hidden(), target.like.split('/')[0]);
+        const isHidden = ({ target }) => !held.mayName(`https://${target.like}`);
         const rows = store.all('SELECT id FROM checked_code ORDER BY id DESC').map((r) => keptCode(r.id));
         const waiting = ({ target, checks }) => {
           const known = new Set(checks.flatMap((c) => c.ran.map((r) => r.digest)));
-          const now = savedIds().flatMap((name) => casesOfStore(store, Number(name), target, hidden()));
+          const now = savedIds().flatMap((name) => casesOfStore(store, Number(name), target));
           const digests = now.filter((c) => c.input !== undefined).map((c) => digestOf(JSON.stringify(c.input)));
           return new Set(digests).difference(known).size;
         };
@@ -288,10 +290,11 @@ export function codeVerbs(store, { str, int, open, hidden, byModel }) {
           })),
         });
         const seen = rows.filter((r) => !isHidden(r));
-        if (id === undefined) return { total: seen.length, items: seen.map(told) };
+        const left = held.sessionsLeft(savedIds()); // For not_checked_yet
+        if (id === undefined) return { total: seen.length, items: seen.map(told), ...left };
         const row = seen.find((r) => r.id === id);
         if (!row) throw new Error(`No kept code ${id}. codes lists what there is`);
-        return { ...told(row), code: fromPage('value', { text: store.get(row.code).toString() }) };
+        return { ...told(row), ...left, code: fromPage('value', { text: store.get(row.code).toString() }) };
       },
     },
   };

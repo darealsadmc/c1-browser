@@ -41,6 +41,7 @@ import { extractVerbs } from './extract-verbs.js';
 import { proofVerbs } from './proof-verbs.js';
 import { payloadVerbs } from './payload-verbs.js';
 import { rebuildVerbs } from './rebuild-verbs.js';
+import { REFUSED } from './asker.js';
 import { HeldBack } from './held-back.js';
 import { identityVerbs } from './identity-verbs.js';
 import { Sessions } from './sessions.js';
@@ -70,10 +71,11 @@ export function harness(store, { mask, typed = false, structure = false, anySite
   const headers = json => fromPage('header', { ...Object.fromEntries(Object.entries(JSON.parse(json ?? '{}')).map(([k, v]) => [k, SECRET_HEADER.test(k) ? secret(v) : v])) });
   // What kind of text a stored body is, for the comments in it.
   const written = hash => store.all("SELECT 1 FROM scripts WHERE hash=? AND kind<>'wasm'", hash).length ? 'script' : /(html|css|script)/.exec(store.all('SELECT mime FROM requests WHERE resp_body=? AND mime IS NOT NULL', hash)[0]?.mime ?? '')?.[1];
-  const count = (t, id) => store.all(`SELECT count(*) n FROM ${t} WHERE instance=?`, id)[0].n;
+  const count = (t, id) => store.whole(() => store.all(`SELECT count(*) n FROM ${t} WHERE instance=?`, id))[0].n;
   const row = (table, id) => {
-    const r = store.all(`SELECT * FROM ${table} WHERE id=?`, id)[0];
-    if (!r) throw new Error(`No ${table.slice(0, -1)} ${id}`);
+    const { place, ...r } = store.whole(() => store.all(`SELECT * FROM ${table} WHERE id=?`, id))[0] ?? {};
+    if (!r.id) throw new Error(`No ${table.slice(0, -1)} ${id}`);
+    if (place !== undefined && !held.mayTell(place === null ? undefined : JSON.parse(place))) throw new Error(REFUSED);
     return r;
   };
   const isLive = i => !!JSON.parse(i.config ?? '{}').live;
@@ -123,7 +125,8 @@ export function harness(store, { mask, typed = false, structure = false, anySite
     const { id, ...rest } = o;
     return fromRecording(open(id), rest);
   };
-  const sessionWith = (event) => store.all('SELECT instance FROM events WHERE id=?', event)[0]?.instance;
+  // Only the number of its session, so that the recording of that can answer.
+  const sessionWith = (event) => store.whole(() => store.all('SELECT instance FROM events WHERE id=?', event))[0]?.instance;
   // An event of a saved session needs no more than its number.
   const eventIn = (fromStore, fromRecording) => ({ recording, ...o }) => {
     if (recording !== undefined) return fromRecording(open(recording), o);
@@ -134,8 +137,8 @@ export function harness(store, { mask, typed = false, structure = false, anySite
   const sessions = new Sessions(store, open, held);
   const traces = vmOpener(store, hidden, alone, sessions.resolve);
   const book = new NameBook(store);
-  const notes = noteVerbs(store, { str, int, flag, open, byModel: typed, alone, row, sessionOf: wholeSession });
-  const steps = stepVerbs(store, { str, int, flag, alone, open, sessionOf: wholeSession });
+  const notes = noteVerbs(store, { str, int, flag, open, held, byModel: typed, alone, row, sessionOf: wholeSession });
+  const steps = stepVerbs(store, { str, int, flag, alone, open, held, sessionOf: wholeSession, sessionWith });
   const verbs = {
     ...startVerbs(store, { str, int, open, structure }),
     ...libraryVerbs(store, { str, int, open, held, summary, sessions, traces, book }),
@@ -167,7 +170,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
             await Promise.race([new Promise(r => setTimeout(r, 1000)), view.closed]);
           }
           await view.close();
-          return overview(store, view.instance);
+          return verbs.overview.run({ id: view.instance });
         });
       },
     },
@@ -245,7 +248,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
       args: ['hash', 'offset', 'length'],
       props: { hash: { ...str('SHA-256 from show or request'), pattern: '^[0-9a-f]{64}$' }, recording: RECORDING, event: int('With recording: the event of a request'), script: int('With recording: a script, from scripts'), part: { type: 'string', enum: ['answer', 'sent'], description: 'With event: the answer, or what was sent. Default answer' }, offset: int('First byte', 0), length: int('Bytes to read, default 8000', 1, 50000), raw: flag('Leave the comments in the code') },
       run: ({ raw, ...input }) => either('hash', ({ hash, offset = 0, length = 8000 }) => {
-        const all = held.bytes(hash);
+        const all = store.get(hash);
         return unsaved.bodyPart(all, { language: typed && !raw ? written(hash) : undefined, offset, length });
       }, (opened, o) => unsaved.body(opened, o, typed && !raw))(input),
     },
@@ -272,11 +275,11 @@ export function harness(store, { mask, typed = false, structure = false, anySite
     ...payloadVerbs({ str, int, open, traces, book }),
     ...rebuildVerbs({ str, int, open, traces }),
     ...identityVerbs({ str, int, open }),
-    ...nameVerbs({ str, int, open, traces, book, byModel: typed, checkRefs: notes.checkRefs }),
+    ...nameVerbs({ str, int, open, held, traces, book, byModel: typed, checkRefs: notes.checkRefs }),
     ...markVerbs({ str, int, open, held, book, byModel: typed }),
-    ...targetVerbs(store, { str, int, open, hidden, book }),
-    ...searchVerbs(store, { str, int, flag, open, hidden, secret }),
-    ...codeVerbs(store, { str, int, open, hidden, byModel: typed }),
+    ...targetVerbs(store, { str, int, open, held, book }),
+    ...searchVerbs(store, { str, int, flag, open, held, secret }),
+    ...codeVerbs(store, { str, int, open, held, byModel: typed }),
     ...extractVerbs({ str, int, open, traces }),
     ...proofVerbs({ str, int, flag }),
     ...deobfuscateVerbs(store, { str, int, flag, hidden, alone, resolve: sessions.resolve }),
@@ -304,7 +307,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
   // nobody outside gets a verb that can be run.
   const cleared = (input, answer, { name, ...options } = {}) => {
     if (!masks()) return { result: answer, count: 0 };
-    secrets.learn(store, input, liveFiles(), aboutOf(name, input));
+    store.whole(() => secrets.learn(store, input, liveFiles(), aboutOf(name, input)));
     return secrets.hide(answer, options);
   };
   // The recording an answer is about, if it is one that says who did something in code.
@@ -342,7 +345,8 @@ export function harness(store, { mask, typed = false, structure = false, anySite
     return evidence && !Array.isArray(told) ? { ...told, evidence } : told;
   };
   // `step(done, total, words)` is told how far a long task is. `ask({ host, message })` asks the person, see caution.js.
-  const call = async (name, input = {}, step = () => {}, ask = () => undefined) => {
+  const call = (...asked) => store.askedBy(hidden, () => answered(...asked));
+  const answered = async (name, input = {}, step = () => {}, ask = () => undefined) => {
     const bare = isBare();
     const said = words => { const { result } = cleared(input, words, { name }); return bare && typeof result === 'string' ? withheld.words(result, input) : result; };
     const tell = (done, total, words) => step(done, total, said(words));
