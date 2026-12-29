@@ -3,11 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { cutNote } from './browser-end.js';
 import { launch, launchQuiet } from './browser.js';
+import { buildOf } from './build.js';
 import { packCoverage, START } from './coverage.js';
 import { DebuggerPlaces } from './debugger-places.js';
 import { importRecording } from './import.js';
 import { NETWORK, networkRecorder } from './network.js';
 import { PageMessages } from './page-messages.js';
+import { isCritical, isRestart, isShort } from './request-heads.js';
 import { pageText } from './pagetext.js';
 import { hadShields, judge, keepTape, leftNote, readRun, replaySwitches, tapeOf, tell } from './replay.js';
 
@@ -38,7 +40,7 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
   if (tape) fs.writeFileSync(tape, store.get(source.tape));
   const browser = await launch({ headless, shields, record, files, args: [...replay ? replaySwitches(tape, source?.exact, flags) : [], ...args] });
   const { cdp } = browser;
-  const instance = store.insert('instances', { label, url, started: new Date().toISOString(), browser: browser.product, config: J({ args, shields, replayOf: replay?.id }) });
+  const instance = store.insert('instances', { label, url, started: new Date().toISOString(), browser: browser.product, config: J({ args, shields, replayOf: replay?.id, build: browser.build }) });
   const gap = (what, detail) => store.insert('gaps', { instance, what, detail: String(detail) });
   const hashes = new Map(); // Of the text of each script, by session and number
   const targets = new Map(), inflight = new Set(), pending = new Set();
@@ -46,6 +48,7 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
   const track = (what, p) => { const q = p.catch(e => gap(what, e.message)).finally(() => pending.delete(q)); pending.add(q); };
 
   const again = replay && replayer(store, replay.id);
+  for (const u of again?.short ?? []) gap('replay-headers', `${u}: the capture kept only the headers of a 304 for an answer of the cache, so its content-type is missing. The page can come out differently`);
   const places = new DebuggerPlaces();
   const network = networkRecorder({ store, instance, cdp, places, targetOf: s => targets.get(s), track, inflight, known: id => again?.bodyOf(id) });
 
@@ -187,6 +190,7 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
       messages.keep(store, instance, whose);
       if (killed) gap('recording', cutNote(problems));
       const report = replay && judge(store, source, record);
+      if (report) report.builds = { recorded: buildOf(replay), replayed: buildOf(store.instance(instance)) };
       store.update('instances', instance, { config: J({ ...config, ...keepTape(store, realms, threads(), { places: whose, scripts }), ...(report && { replay: report }) }) });
       if (report?.able && leftNote(report)) gap('replay-differs', tell(report).join(' '));
     } catch (e) { gap('recording', killed ? `${e.message}; the browser was ended by force` : e.message); }
@@ -199,20 +203,23 @@ export async function captureQuiet(store, url, { label = '', idle = 2500, timeou
   try {
     const browser = launchQuiet(url, { record, args, shields }), end = Date.now() + timeout; let last = 0, since = Date.now(), gone = false; browser.closed.then(() => { gone = true; }, () => { gone = true; });
     while (!gone && Date.now() < end && !(last > 0 && Date.now() - since > idle)) { await sleep(100); const now = size(); if (now !== last) { last = now; since = Date.now(); } }
+    const build = browser.build();
     const late = Date.now() >= end, polite = await browser.close(); if (!size()) throw new Error('This browser has no recorder. Set C1_BROWSER to the C1 build.');
     const cut = polite ? null : cutNote(readRun(record).problems);
-    const id = importRecording(store, record, { label, url, config: { quiet: true, shields, args } });
+    const id = importRecording(store, record, { label, url, config: { quiet: true, shields, args, build } });
     if (late) store.insert('gaps', { instance: id, what: 'timeout', detail: `page still active after ${timeout}ms` });
     if (!polite) store.insert('gaps', { instance: id, what: 'recording', detail: cut });
     return id;
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
-function replayer(store, id) {
-  const exact = new Map(), loose = new Map();
+export function replayer(store, id) {
+  const exact = new Map(), loose = new Map(), short = new Set();
   const push = (m, k, r) => m.set(k, [...(m.get(k) ?? []), r]);
   const path = u => u.split(/[?#]/)[0];
   for (const r of store.all("SELECT * FROM requests WHERE instance=? AND status>0 AND type<>'Preflight' ORDER BY id", id)) {
+    if (isRestart(r)) continue;
+    if (isShort(r, exact.get(`${r.method} ${r.url.split('#')[0]}`) ?? [])) short.add(r.url);
     push(exact, `${r.method} ${r.url.split('#')[0]}`, r);
     push(loose, `${r.method} ${path(r.url)}`, r);
   }
@@ -222,7 +229,7 @@ function replayer(store, id) {
   for (const { hash } of store.all("SELECT DISTINCT hash FROM scripts WHERE instance=? AND kind<>'wasm' AND hash IS NOT NULL", id)) for (const name of digests(store.get(hash))) scripts.set(name, hash);
   const used = new Set();
   // Same URL in order; then same path (query strings often hold nonces); then repeat the last answer.
-  const serve = ({ request: { method, url }, networkId }) => {
+  const serve = ({ request: { method, url }, networkId, resourceType }) => {
     const a = exact.get(`${method} ${url.split('#')[0]}`) ?? [], b = loose.get(`${method} ${path(url)}`) ?? [];
     const r = a.find(x => !used.has(x.id)) ?? b.find(x => !used.has(x.id)) ?? a.at(-1) ?? b.at(-1);
     if (!r) return null;
@@ -230,10 +237,12 @@ function replayer(store, id) {
     if (networkId && r.resp_body) bodies.set(networkId, r.resp_body);
     const responseHeaders = Object.entries(JSON.parse(r.resp_headers ?? '{}'))
       .filter(([k]) => !/^(:|content-encoding$|content-length$|transfer-encoding$)/i.test(k))
+      // The browser would ask for the page once more and be given the answer to its next visit. No page can read these.
+      .filter(([k]) => resourceType !== 'Document' || !isCritical(k))
       .flatMap(([name, v]) => String(v).split('\n').map(value => ({ name, value })));
     return { responseCode: r.status, responseHeaders, body: store.get(r.resp_body).toString('base64') };
   };
-  return { serve, bodyOf: networkId => bodies.get(networkId), scriptOf: hash => scripts.get(hash) };
+  return { serve, short, bodyOf: networkId => bodies.get(networkId), scriptOf: hash => scripts.get(hash) };
 }
 // How V8 names the text of a script: SHA-256 of its UTF-8 or of its UTF-16, depending on the version. A script with another name is read.
 const digests = text => [text, Buffer.from(text.toString('utf8'), 'utf16le')].map(b => createHash('sha256').update(b).digest('hex'));

@@ -19,12 +19,17 @@ const readingFrom = async (source, runScript = resultOf) => {
 };
 const vm = (options) => compile(programs.fnv1a.code, options).source(INPUT);
 
-test('a program that gives the recorded result is called checked', { skip }, async () => {
-  for (const options of [{}, { inText: true }, { merged: true }]) {
-    const { reading } = await readingFrom(vm(options));
-    assert.equal(reading.state, 'checked', `${JSON.stringify(options)}: ${reading.why}`);
-  }
-});
+test(
+  'a program that gives the recorded result and was tried with nothing else only fits the recording',
+  { skip },
+  async () => {
+    for (const options of [{}, { inText: true }, { merged: true }]) {
+      const { reading } = await readingFrom(vm(options));
+      assert.equal(reading.state, 'fits', `${JSON.stringify(options)}: ${reading.why}`);
+      assert.ok(reading.why.includes('it was tried with no other input'));
+    }
+  },
+);
 
 test('the reading says whether the result was returned or left in the memory', { skip }, async () => {
   const { reading } = await readingFrom(vm({}));
@@ -43,17 +48,17 @@ test('the reading says whether the result was returned or left in the memory', {
     return m[1] * 2;
   })(5)`;
   const left = await readingFrom(leaves);
-  assert.deepEqual([left.reading.state, left.reading.compared], ['checked', 'left'], JSON.stringify(left.reading));
+  assert.deepEqual([left.reading.state, left.reading.compared], ['fits', 'left'], JSON.stringify(left.reading));
 });
 
-test('without a place to run it, the program is called open and not checked', { skip }, async () => {
+test('without a place to run it, the program is called open', { skip }, async () => {
   const { reading, chosen } = await readingFrom(vm({}), null);
   assert.ok(chosen);
   assert.equal(reading.state, 'open');
   assert.match(reading.why.join(' '), /not run here/);
 });
 
-test('a program with steps that were not cut out is not called checked', { skip }, async () => {
+test('a program with steps that were not cut out does not fit the recording', { skip }, async () => {
   const [records] = await traceOf(vm({}));
   const { chosen } = await chooseVm(records, resultOf);
   assert.equal(chosen.dispatch.count, chosen.lifted.steps.length);
@@ -65,9 +70,9 @@ test('a program with steps that were not cut out is not called checked', { skip 
   assert.match(reading.why.join(), /1 of its \d+ steps could not be told apart/);
 });
 
-test('small VMs are checked, and code that looks like one is not', { skip }, async () => {
+test('small VMs are read, and code that looks like one is not', { skip }, async () => {
   for (const [name, source] of Object.entries(yes))
-    assert.equal((await readingFrom(source(INPUT))).reading.state, 'checked', name);
+    assert.equal((await readingFrom(source(INPUT))).reading.state, 'fits', name);
   // `asset` runs through a list that is built into the script, and its program does give the result.
   for (const [name, source] of Object.entries(no).filter(([n]) => n !== 'asset')) {
     const { reading } = await readingFrom(source(INPUT));
@@ -90,7 +95,7 @@ const MANY_NUMBERS = `(function (input) {
 })(987654)`;
 test('a VM with several numbers for one instruction is still a VM', { skip }, async () => {
   const { reading } = await readingFrom(MANY_NUMBERS);
-  assert.equal(reading.state, 'checked', JSON.stringify(reading));
+  assert.equal(reading.state, 'fits', JSON.stringify(reading));
 });
 
 for (const [name, source] of Object.entries(decoys)) {
@@ -102,7 +107,7 @@ for (const [name, source] of Object.entries(decoys)) {
   test(`a VM is still found beside such a loop: ${name}`, { skip }, async () => {
     const both = `${source(INPUT)};\n${vm({})}`;
     const { reading, chosen } = await readingFrom(both);
-    assert.equal(reading.state, 'checked', JSON.stringify(reading));
+    assert.equal(reading.state, 'fits', JSON.stringify(reading));
     assert.equal(chosen.lifted.runs[0].gave, (await readingFrom(vm({}))).chosen.lifted.runs[0].gave);
   });
 }
@@ -171,7 +176,7 @@ const BACKWARDS = {
 for (const [name, source] of Object.entries(BACKWARDS)) {
   test(`a VM that runs its list from the end is still a VM: ${name}`, { skip }, async () => {
     const { reading } = await readingFrom(source);
-    assert.equal(reading.state, 'checked', JSON.stringify(reading));
+    assert.equal(reading.state, 'fits', JSON.stringify(reading));
   });
 }
 

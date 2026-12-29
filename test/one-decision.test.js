@@ -196,7 +196,9 @@ test('no query of an agent sees a row of a hidden place, nor its bytes', (t) => 
   store.askedBy(() => [HIDDEN], () => {
     const seen = rows();
     assert.equal(seen.events.length, 0, 'an event also names callers, so it comes from the recording');
-    assert.equal(seen.requests.length, whole.requests.length - 1);
+    const asked = whole.requests.filter((r) => !r.place.includes('no asker'));
+    assert.equal(whole.requests.length - asked.length, 1, 'of one only the network says something');
+    assert.equal(seen.requests.length, asked.length - 1);
     assert.equal(seen.scripts.length, whole.scripts.length - 2);
     assert.throws(() => store.get(only), /hidden from agents/);
     assert.throws(() => store.get(sent), /hidden from agents/);

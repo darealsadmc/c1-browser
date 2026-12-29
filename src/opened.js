@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Batches } from './batches.js';
+import { buildOf } from './build.js';
 import { EventNumbers } from './event-numbers.js';
 import { LIVE, Running } from './running.js';
 import { Session } from './session.js';
@@ -81,14 +82,15 @@ function readInto(session, files) {
 
 export function openRecording(store, source, hidden = []) {
   const { files, instance, older } = findRecording(store, source);
+  const build = instance === undefined ? {} : buildOf(store.instance(instance));
   const session = readInto(new Session({ room: ROOM, hidden, places: true }), files);
   const first = session.items.reduce((n, i) => Math.min(n, i.at), Infinity);
   const begun = instance === undefined ? first : Date.parse(store.instance(instance).started);
-  return answersOf({ store, name: String(source), session, files, instance, older, begun });
+  return answersOf({ store, name: String(source), session, files, instance, older, begun, build });
 }
 
 // What the questions need of a recording, wherever it is. `live` is set for one that is still being written.
-function answersOf({ store, name, session, files, instance, older, begun, live }) {
+function answersOf({ store, name, session, files, instance, older, begun, live, build }) {
   const numbers = instance === undefined ? null : new EventNumbers(store, instance, session);
   return {
     name,
@@ -97,6 +99,7 @@ function answersOf({ store, name, session, files, instance, older, begun, live }
     instance,
     older,
     live,
+    build, // In which browser it was made, as far as that is known: build.js
     started: Number.isFinite(begun) ? begun : 0, // Times are told from here, for a saved session as "events" does it
     pages: [...session.pages.values()],
     // A saved session has numbers for its events that every other command understands. A file has only its own.

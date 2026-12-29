@@ -1,4 +1,5 @@
 // The verb that runs a recorded session again with V8's hook on and tells what a script did inside (src/trace-run.js).
+import { sayBuild } from './build.js';
 import { callEvents, callGraph, endsEarly, leavesOutBound, programsOf, wasmEvents } from './call-trace.js';
 import { leftNote } from './replay.js';
 import { doubts, follow, threadsOf } from './taint.js';
@@ -124,7 +125,7 @@ function partsFor(source, script, { start = 0, end, everything }) {
 const about = (replay, made, killed) => {
   const left = leftNote(replay);
   const notes = [killed, left, ...(made ? madeNotes(made) : [])].filter(Boolean);
-  return notes.length ? { notes } : {};
+  return { browser: sayBuild(replay?.builds?.replayed), ...(notes.length && { notes }) };
 };
 
 export function traceVerbs(store, { str, int, flag, alone, sessionOf }) {

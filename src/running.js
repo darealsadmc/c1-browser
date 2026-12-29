@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Batches, PIECE_MS } from './batches.js';
+import { knownBuild, versionOf } from './build.js';
 import { readRights } from './rights.js';
 
 export const LIVE = 'live';
@@ -75,12 +76,12 @@ export class Running {
     // "browse" records into the store instead of the profile.
     const folders = [path.join(profile, 'C1 session'), path.join(this.#store.dir, 'recordings')];
     const { name, parts } = partsSince(folders, since);
-    return name ? { since, name, parts } : { since, parts };
+    return name ? { since, name, parts, profile } : { since, parts };
   }
 
   // Everything up to this moment.
   look() {
-    const { since, name, parts } = this.state();
+    const { since, name, parts, profile } = this.state();
     if (since === undefined) {
       this.#forget();
       throw new Error(
@@ -94,6 +95,7 @@ export class Running {
     return {
       session: this.#session,
       begun: dateOf(name),
+      build: knownBuild({ brave: versionOf(profile) }),
       files: parts.map((p) => p.file),
       live: { name, since, read: this.#read, parts: parts.length, gaps: this.#gaps },
     };
