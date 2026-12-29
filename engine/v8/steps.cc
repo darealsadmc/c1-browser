@@ -4,14 +4,15 @@
 
 #include "steps.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <map>
 #include <string>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
 #include "../answers.h"
+#include "known_objects.h"
 #include "src/execution/frame-constants.h"
 #include "src/interpreter/bytecode-decoder.h"
 #include "src/interpreter/bytecode-register.h"
@@ -141,7 +142,7 @@ struct StepRecorder::Impl {
     const bool text = i::IsString(o);
     if (!text && !i::IsJSReceiver(o)) { to.Varint(9); return; }
     const uint32_t id = id_of(o);
-    if (defined.insert(id).second) Define(id, o);
+    if (IsFirst(defined, id)) Define(id, o);
     to.Varint(text ? 6 : 7);
     to.Varint(id);
   }
@@ -200,15 +201,26 @@ struct StepRecorder::Impl {
     out.Text(about);
   }
 
+  // Whether `id` was not in the list. The numbers are given one after the other, so a bit for each is small.
+  static bool IsFirst(std::vector<bool>& seen, uint32_t id) {
+    if (id >= seen.size()) seen.resize(std::max<size_t>(id + 1, seen.size() * 2));
+    if (seen[id]) return false;
+    seen[id] = true;
+    return true;
+  }
+
   uint32_t NumberOf(Tagged<i::BytecodeArray> array, Tagged<i::JSFunction> function) {
+    if (!isolate) isolate = i::Isolate::Current();
+    if (const uint32_t* number = numbers.Find(isolate, function)) return *number;
     Tagged<i::SharedFunctionInfo> shared = function->shared();
     Tagged<i::Script> script = i::Cast<i::Script>(shared->script());
     // Pages of one process can share a script, and then each has its own functions made of the same code.
-    const uint32_t realm = host.realm ? host.realm(i::Isolate::Current(), function->native_context().ptr()) : 0;
+    const uint32_t realm = host.realm ? host.realm(isolate, function->native_context().ptr()) : 0;
     // Not by its position: the constructor of a class, what sets its fields and its private methods can begin at the same place.
     const uint64_t key = static_cast<uint64_t>(script->id()) << 32 | static_cast<uint32_t>(shared->function_literal_id(v8::kRelaxedLoad));
     const auto [found, fresh] = codes.try_emplace({key, realm}, static_cast<uint32_t>(codes.size() + 1));
     if (fresh) WriteCode(found->second, realm, script->id(), shared, array);
+    if (realm || !host.realm) numbers.Keep(function, found->second);  // A page that has no number yet can get one
     return found->second;
   }
   void WriteCode(uint32_t number, uint32_t realm, int script, Tagged<i::SharedFunctionInfo> shared, Tagged<i::BytecodeArray> array);
@@ -228,7 +240,7 @@ struct StepRecorder::Impl {
     const bool first = start == 0 && (frames.empty() || frames.back().address != address || frames.back().last != Bytecode::kJumpLoop);
     if (first || frames.empty() || frames.back().address != address || frames.back().code != code) {
       if (!frames.empty() && frames.back().address == address) { frames.pop_back(); ended++; }
-      Packer body;
+      Packer& body = Empty();
       const int count = array->parameter_count();
       for (int n = 0; n < count; n++) PutValue(body, slot(Register::FromParameterIndex(n).ToOperand() * i::kSystemPointerSize));
       out.Varint(ended << 2 | 1);
@@ -243,7 +255,7 @@ struct StepRecorder::Impl {
     // Somewhere else without a jump: an error was caught here, and it is in the accumulator.
     const bool caught = frame.last != Bytecode::kIllegal && moved != 0 && moved != 1 && !Bytecodes::IsJump(frame.last) && !Bytecodes::IsSwitch(frame.last);
     const bool value = frame.wants || caught;
-    Packer body;
+    Packer& body = Empty();
     if (value) PutValue(body, accumulator);
     const Slot context = ContextOf(b);
     auto operand = [&](int n) { return reinterpret_cast<Address>(at) + Bytecodes::GetOperandOffset(b, n, scale); };
@@ -253,8 +265,9 @@ struct StepRecorder::Impl {
       if (i::IsContext(where)) {
         Tagged<i::Context> c = i::Cast<i::Context>(where);
         if (context == Slot::kNamed) for (uint32_t depth = BytecodeDecoder::DecodeUnsignedOperand(operand(2), Bytecodes::GetOperandType(b, 2), scale); depth; depth--) c = c->previous();
-        body.Varint(id_of(c));
-        if (host.now && named.insert(id_of(c)).second) WriteNames(id_of(c), c);
+        const uint32_t id = id_of(c);
+        body.Varint(id);
+        if (host.now && IsFirst(named, id)) WriteNames(id, c);
       } else {
         body.Varint(0);
       }
@@ -287,6 +300,11 @@ struct StepRecorder::Impl {
     if (json.size() == 1) return;
     writer.Begin(Kind::kContextNames, 0, host.now()).U64(Id::kObject, id).Latin1(Id::kValue, json + "]").Commit();
   }
+  // What belongs behind the head of an entry. Definitions that it needs go out before, so it has a place of its own.
+  Packer& Empty() {
+    behind.out().clear();
+    return behind;
+  }
   void Append(Packer& body) { out.out().insert(out.out().end(), body.out().begin(), body.out().end()); }
   void Flush() { blocks.Flush(); }
 
@@ -298,8 +316,11 @@ struct StepRecorder::Impl {
   Packer& out = blocks.out();
   std::vector<Frame> frames;
   std::map<std::pair<uint64_t, uint32_t>, uint32_t> codes;
-  std::unordered_set<uint32_t> defined;
-  std::unordered_set<uint32_t> named;  // Contexts
+  std::vector<bool> defined;  // Objects and texts
+  std::vector<bool> named;    // Contexts
+  KnownObjects<uint32_t, 256> numbers;  // Of functions
+  i::Isolate* isolate = nullptr;
+  Packer behind;
 };
 
 // The bytecode of one function as JSON: {"params", "length", "code": [[offset, name, operands...]], "constants"}. Registers are texts such as "r1",

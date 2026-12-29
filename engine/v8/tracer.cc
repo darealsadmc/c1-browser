@@ -12,6 +12,7 @@
 #include "../access_trace.h"
 #include "build_name.h"
 #include "calls.h"
+#include "known_objects.h"
 #include "program_copies.h"
 #include "steps.h"
 #include "src/execution/frame-constants.h"
@@ -76,8 +77,10 @@ struct Tracer::Impl {
   // Nothing here may allocate on V8's heap: the hook runs between two bytecodes, where no garbage collection is expected.
   uint32_t IdOf(Tagged<i::Object> o) {
     if (!i::IsHeapObject(o)) return 0;
+    if (const uint32_t* id = known_ids.Find(isolate, o)) return *id;
     auto found = ids.FindOrInsert(o);
     if (!found.already_exists) *found.entry = ++last_id;
+    known_ids.Keep(o, *found.entry);
     return *found.entry;
   }
   Value Read(Tagged<i::Object> o) {
@@ -117,6 +120,12 @@ struct Tracer::Impl {
     const auto [first, last] = parts.equal_range(script);
     return std::any_of(first, last, [&](const auto& p) { return p.second.start <= start && start < p.second.end; });
   }
+  struct Place { bool chosen = false; uint32_t script = 0, start = 0; };
+  Place PlaceOf(Tagged<i::SharedFunctionInfo> shared) const {
+    if (!i::IsScript(shared->script())) return {};
+    const int script = i::Cast<i::Script>(shared->script())->id(), start = shared->StartPosition();
+    return {Chosen(script, start), static_cast<uint32_t>(script), static_cast<uint32_t>(start)};
+  }
   void OnCall(Tagged<i::Object> accumulator, int offset, Tagged<i::BytecodeArray> array, Tagged<i::JSFunction> function, Address frame, int scale);
   void MaybeCopy(Tagged<i::Object> accumulator, int offset, Tagged<i::BytecodeArray> array, const Site& site, Address frame, int scale);
   struct Seen { std::vector<uint32_t> hits; };
@@ -124,6 +133,7 @@ struct Tracer::Impl {
   StreamWriter& writer;
   AccessTrace trace;
   i::IdentityMap<uint32_t, i::FreeStoreAllocationPolicy> ids;
+  KnownObjects<uint32_t, 1024> known_ids;  // The ones asked for last. `ids` is right without it, and slower
   uint32_t last_id = 0;
   uint64_t steps = 0, loads = 0, steps_after = 0, stop_at = 0;
   std::map<uint64_t, int> overrides;
@@ -133,9 +143,12 @@ struct Tracer::Impl {
   const Options options;
   std::unordered_multimap<int, Part> parts;  // By script: one that makes much of its code with eval has hundreds
   int fetch_script = 0, fetch_start = 0;     // 0: any script
+  KnownObjects<Place, 256> places;  // Of functions
   ProgramCopies copies;
   Address saved[kTableSize];
   std::unordered_map<uint64_t, Seen> seen;            // Script and function start -> how often each bytecode ran.
+  uint64_t covered = 0;                               // The last function of `seen`, and
+  std::vector<uint32_t>* covering = nullptr;          // its bytecodes
   std::map<int, i::IndirectHandle<i::Script>> scripts;  // Global handles, so WriteCoverage() can list every function.
 };
 
@@ -149,12 +162,16 @@ void Tracer::Impl::OnDispatch(Tagged<i::Object> accumulator, int offset, Tagged<
     OnCall(accumulator, offset, array, function, frame, scale);
     return;
   }
-  if (!i::IsScript(shared->script())) return;
-  Tagged<i::Script> script = i::Cast<i::Script>(shared->script());
-  if (!Chosen(script->id(), shared->StartPosition())) return;
-  const Site site{static_cast<uint32_t>(script->id()), static_cast<uint32_t>(shared->StartPosition()), static_cast<uint32_t>(offset)};
+  const Place* place = places.Find(isolate, function);
+  if (!place) {
+    places.Keep(function, PlaceOf(shared));
+    place = places.Find(isolate, function);
+  }
+  if (!place->chosen) return;
+  const Site site{place->script, place->start, static_cast<uint32_t>(offset)};
   const uint64_t code = uint64_t{site.script} << 32 | site.function;
-  if (trace.Arrive(frame, code, site.offset)) {
+  // Whoever writes every step waits for no value.
+  if (!every_step && trace.Arrive(frame, code, site.offset)) {
     if (trace.waiting_kind() == Kind::kPropertyLoad) {
       if (auto found = overrides.find(loads++); found != overrides.end()) {
         accumulator = i::Smi::FromInt(found->second);
@@ -172,10 +189,15 @@ void Tracer::Impl::OnDispatch(Tagged<i::Object> accumulator, int offset, Tagged<
   if (options.level == Level::kNothing) return;
 
   if (scale == 1 && !options.host.now) {  // Coverage is only for the test program: it keeps every script alive.
-    auto& hits = seen[code].hits;
+    if (code != covered || !covering) {
+      covered = code;
+      covering = &seen[code].hits;
+    }
+    auto& hits = *covering;
     if (hits.empty()) {
       hits.resize(array->length());
-      if (!scripts.contains(script->id())) scripts.emplace(script->id(), isolate->global_handles()->Create(script));
+      const int script = static_cast<int>(site.script);
+      if (!scripts.contains(script)) scripts.emplace(script, isolate->global_handles()->Create(i::Cast<i::Script>(shared->script())));
     }
     if (hits.size() > site.offset) hits[site.offset]++;
   }
@@ -362,7 +384,10 @@ Tracer::Tracer(v8::Isolate* isolate, StreamWriter& writer, const Options& option
     table[n] = reinterpret_cast<Address>(quick && matters && n < kPerScale ? C1DispatchStub1 : stubs[n / kPerScale]);
   }
 }
-void Tracer::Add(Part part) { impl_->parts.emplace(part.script, part); }
+void Tracer::Add(Part part) {
+  impl_->parts.emplace(part.script, part);
+  impl_->places.Forget();
+}
 void Tracer::FetchIn(int script, int start) {
   impl_->fetch_script = script;
   impl_->fetch_start = start;
