@@ -89,6 +89,7 @@ const CONTEXT = 15; // the number of a scope follows
 const SPOIL = 16; // the registers of `lists` get something that is not known
 const GET = 17; // object in register x, key in register y, or in constant z, or in the accumulator
 const PUT_KEPT = 18; // like PUT, and the accumulator stays
+const REMOVE = 19; // object in register x, key in the accumulator
 const VALUES = [undefined, null, true, false, OTHER];
 const ONES = ['neg', 'not', 'number', 'bool', '!'];
 const SIMPLE = {
@@ -161,6 +162,7 @@ export class Program {
   pieces = [];
   #uses = [];
   #slots = new Map();
+  #sharesArguments;
   constructor(code) {
     this.code = code;
     const size = 1 + Math.max(0, ...code.at.keys());
@@ -186,6 +188,10 @@ export class Program {
   get names() {
     return [...this.#slots.keys()];
   }
+  /** Whether a parameter and an entry of `arguments` are the same variable in this function. */
+  get sharesArguments() {
+    return (this.#sharesArguments ??= [...this.code.at.values()].some((i) => i.name === 'CreateMappedArguments'));
+  }
 
   #take(i) {
     const { offset, name, next } = i;
@@ -206,7 +212,7 @@ export class Program {
   }
   #waits(name, does) {
     if (does === CONTEXT) return name.startsWith('Lda');
-    if (does === CALL || does === GET) return true;
+    if (does === CALL || does === GET || does === REMOVE) return true;
     if ((does !== NOTHING && does !== SPOIL) || name === 'Mov') return false;
     const isJump = name.startsWith('JumpIf') && !/^JumpIfForIn/.test(name);
     return !LEAVES.test(name) && !isJump && ruleOf(name) !== 'nothing';
@@ -241,6 +247,9 @@ export class Program {
       case 'GetKeyedProperty':
       case 'GetEnumeratedKeyedProperty':
         return [GET, this.slot(o[0]), -1, -1];
+      case 'DeletePropertySloppy':
+      case 'DeletePropertyStrict':
+        return [REMOVE, this.slot(o[0]), -1, -1];
       case 'LdaSmi':
         return [NUMBER, o[0]];
       case 'LdaConstant':
@@ -298,6 +307,7 @@ export class Program {
 //   resized(name, list, before, given, frame)  push, pop, shift, splice or unshift is over; `before` is how long the
 //                                     list was, or undefined, and `given` how many values were given
 //   touch(object, key, isWrite, frame)  a property is read or written
+//   remove(object, key, frame)        a property is deleted
 //   scope(number, slot, isWrite, frame)  the same for a variable of a closure
 // What an instruction does, as JavaScript with the registers `R` and the accumulator `a`. Everything that is put in is
 // an integer out of a list of integers, or a word of ours.
@@ -344,6 +354,8 @@ function wordsOf(program, offset, isWatched) {
       return `x = R[${x}]; if (x instanceof Ref) S.call(x, P, ${offset}, f);`;
     case GET:
       return isWatched ? `f.acc = a; S.get(P, ${offset}, f);` : '';
+    case REMOVE:
+      return isWatched ? `f.acc = a; S.remove(P, ${offset}, f);` : '';
     case CONTEXT:
       return isWatched ? `f.acc = a; S.scope(P, ${offset}, f);` : 'S.varint();';
     default:
@@ -721,6 +733,9 @@ export class StepCheck {
   get(program, offset, f) {
     if (this.eyes.touch) this.eyes.touch(f.R[program.x[offset]], this.#key(program, offset, f), false, f);
   }
+  remove(program, offset, f) {
+    if (this.eyes.remove) this.eyes.remove(f.R[program.x[offset]], f.acc, f);
+  }
   scope(program, offset, f) {
     const number = this.varint();
     if (this.eyes.scope) this.eyes.scope(number, program.y[offset], program.x[offset] === 1, f);
@@ -801,6 +816,9 @@ export class StepCheck {
         return;
       case GET:
         this.get(program, offset, f);
+        return;
+      case REMOVE:
+        this.remove(program, offset, f);
         return;
       case CONTEXT:
         this.scope(program, offset, f);

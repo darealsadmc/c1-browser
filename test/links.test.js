@@ -70,29 +70,64 @@ function eventsOf(records) {
   return events;
 }
 
+// How many reads gave what the write gave that is named as the last one. One that gave something else is a fault.
+function judged(records) {
+  const right = eventsOf(records);
+  const links = new Links(records).run();
+  assert.equal(links.events, right.length);
+  const wrote = new Map(); // Place -> the last write
+  let compared = 0;
+  right.forEach(({ isWrite, v }, n) => {
+    const { kind, place, writer, stretch } = links.event(n);
+    assert.equal(kind === WRITE, isWrite);
+    const before = wrote.get(place);
+    if (kind === READ) assert.equal(writer, before ? before.stretch : NOBODY);
+    const { object } = links.placeOf(place);
+    const known = [v, before?.v].every((one) => typeof one !== 'symbol');
+    if (kind === READ && before && known) {
+      assert.ok(isSame(v, before.v), `event ${n} of object ${object}: ${String(v)} | ${String(before.v)}`);
+      compared++;
+    }
+    if (isWrite) wrote.set(place, { stretch, v });
+  });
+  return compared;
+}
+
 for (const [name, source] of Object.entries(programs))
   test(`a read gives what the last write gave: ${name}`, { skip }, async () => {
-    const records = await recordsOf(source);
-    const right = eventsOf(records);
-    const links = new Links(records).run();
-    assert.equal(links.events, right.length);
-    const wrote = new Map(); // Place -> the last write
-    let compared = 0;
-    right.forEach(({ isWrite, v }, n) => {
-      const { kind, place, writer, stretch } = links.event(n);
-      assert.equal(kind === WRITE, isWrite);
-      const before = wrote.get(place);
-      if (kind === READ) assert.equal(writer, before ? before.stretch : NOBODY);
-      const { object } = links.placeOf(place);
-      const known = [v, before?.v].every((one) => typeof one !== 'symbol');
-      if (kind === READ && before && known) {
-        assert.ok(isSame(v, before.v), `event ${n} of object ${object}: ${String(v)} | ${String(before.v)}`);
-        compared++;
-      }
-      if (isWrite) wrote.set(place, { stretch, v });
-    });
+    const compared = judged(await recordsOf(source));
     assert.ok(compared > 30, `${compared} reads compared`);
   });
+
+// Each reads a value that somebody else wrote than the last write that is seen at that place.
+for (const code of [
+  'const a = new Uint8Array(3); a[1] = 3; const b = a.subarray(1); b[0] = 9; return a[1];',
+  'const a = new Uint8Array(3); a[0] = 1; new Uint8Array(a.buffer)[0] = 77; return a[0];',
+  'const a = new Uint8Array(3); a[0] = 1; new DataView(a.buffer).setUint8(0, 5); return a[0];',
+  'const m = new ArrayBuffer(4); const a = new Uint8Array(m), b = new Uint32Array(m); a[0] = 1; b[0] = 9; return a[0];',
+  'const a = new Uint8Array(3); a[0] = 1; const b = a.subarray(0); b.fill(6); return a[0];',
+  'const f = function (x) { arguments[0] = 7; x = 9; return arguments[0]; }; return f(1);',
+  'const a = [1]; a[0] = 3; [6].forEach(a.fill, a); return a[0];',
+  'const a = [1]; a[0] = 3; [6].map(a.fill, a); return a[0];',
+  'const o = {}; o.a = 4; delete o.a; return o.a;',
+  'const o = Object.create({ a: 1 }); o.a = 2; delete o.a; return o.a;',
+  'const o = Object.freeze({ a: 1 }); o.a = 5; return o.a;',
+  "const o = Object.defineProperty({}, 'a', { value: 1 }); o.a = 5; return o.a;",
+])
+  test(`no wrong writer is named as certain: ${code}`, { skip }, async () => {
+    judged(await recordsOf(`(() => { ${code} })()`));
+  });
+
+test('an entry has one name, written as a number or as a text', { skip }, async () => {
+  const code = `const a = []; a['0'] = 3; a[0] = 4; const o = {}; o['01'] = 5; o[1] = 6; return a['0'] + o['01'];`;
+  assert.equal(judged(await recordsOf(`(() => { ${code} })()`)), 2);
+});
+
+test('views that share nothing stay certain', { skip }, async () => {
+  const code = `const a = new Uint8Array(9), b = new Uint8Array(9); let sum = 0;
+    for (let i = 0; i < 9; i++) { a[i] = i; b[i] = i * 2; sum += a[i] + b[i]; } return sum;`;
+  assert.equal(judged(await recordsOf(`(() => { ${code} })()`)), 18);
+});
 
 test('a read behind a built-in function that can change the object says so', { skip }, async () => {
   const records = await recordsOf(programs.mixed);

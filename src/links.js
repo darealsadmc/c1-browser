@@ -5,6 +5,8 @@
 // writes there is an event. Between the stretches of one function the registers are linked in the same way.
 //
 // Built-in functions write without a bytecode. A read behind a call that may have changed the object says so (MAYBE).
+// So does one whose value can come from elsewhere: another view of the same buffer, a parameter that `arguments`
+// shares, an object that takes no more writes, a property that was deleted.
 import { Ref, stepsOf } from './shadow.js';
 import { StepCheck } from './step-check.js';
 
@@ -21,6 +23,11 @@ const QUIET = new Set(
   join keys lastIndexOf map forEach filter reduce some every find findIndex slice startsWith subarray substr substring
   toString valueOf values`.split(/\s+/),
 );
+const CLOSES = /^(freeze|seal|preventExtensions|define(Property|Properties|Getter__|Setter__))$|^__define[GS]etter__$/;
+const VIEWS = /^((Big)?(Int|Uint|Float)\d+(Clamped)?Array|DataView)$/; // What makes a view, when it is given a buffer
+const VIEW_WRITES = /^set(Big)?(Int|Uint|Float)\d+$/; // Of a DataView
+const isView = (v) => v instanceof Ref && v.what === 'typed';
+const isEntry = (key) => /^(0|[1-9]\d{0,6})$/.test(key);
 
 class Column {
   length = 0;
@@ -51,16 +58,30 @@ export class Links {
   #inputs = new Column(Uint32Array);
   #begins = new Uint32Array(FIRST); // Stretch -> its first number in #inputs
   #ways = []; // Way -> { reads, writes }: registers
+  // From the first time that two views can lie over one buffer. Which ones do is not in the trace, so the ones that
+  // were named then and all that came later are taken for one group.
+  #newest = 0; // The highest number of an object so far
+  #sharedAfter = Infinity;
+  #shared = new Set();
+  #lastShared = []; // The last write into one of them, and the last one into another: { object, event, stretch }
+  #closed = new Set(); // Objects that may refuse a write, or that a parameter writes into
 
   constructor(records, bytes = stepsOf(records), options = {}) {
     const eyes = {
       touch: (object, key, isWrite, f) => {
         if (!(object instanceof Ref)) return;
-        this.#event(f.stretch, this.#place(object.id, key), object.id, isWrite);
+        this.#newest = Math.max(this.#newest, object.id);
+        if (key === 'buffer' && !isWrite) this.#share(object);
+        if (object.what === 'object' && typeof key === 'number' && f.program.sharesArguments)
+          this.#closed.add(object.id);
+        const isShared = isView(object) && this.#isShared(object.id);
+        this.#event(f.stretch, this.#place(object.id, key), object.id, isWrite, isShared);
+        if (isWrite && isShared) this.#wroteShared(object.id, f);
         if (isWrite && key === 'length') this.#change(object, f); // Entries can be gone
       },
       scope: (number, slot, isWrite, f) => this.#event(f.stretch, this.#place(number, slot), number, isWrite),
       call: (target, given, hasReceiver, f) => this.#call(target, given, hasReceiver, f),
+      remove: (object, key, f) => object instanceof Ref && this.#change(object, f),
       resized: (name, list, before, given, f) => this.#resized(name, list, before, given, f),
       resume: (f, before) => (f.writers = before.writers),
       close: (stretch, way, f) => this.#close(stretch, way, f),
@@ -108,7 +129,8 @@ export class Links {
     return columns.reduce((sum, { data }) => sum + data.byteLength, this.#begins.byteLength);
   }
 
-  #place(object, key) {
+  #place(object, given) {
+    const key = typeof given === 'string' && isEntry(given) ? Number(given) : given;
     if (typeof key === 'number' && key >= 0 && key < MOST_ENTRIES && Number.isInteger(key)) {
       const entries = (this.#entries[object] ??= []);
       return (entries[key] ??= this.#newPlace(object, key));
@@ -128,26 +150,56 @@ export class Links {
     this.#keys.push(key);
     return this.#owners.length - 1;
   }
-  #event(stretch, place, object, isWrite) {
+  #event(stretch, place, object, isWrite, isShared = false) {
     const { events } = this;
     const last = this.#last.data[place];
+    const other = isShared ? this.#lastShared.find((write) => write.object !== object) : undefined;
     const isChanged = this.#changed[object] !== undefined && this.#changed[object] >= last;
+    const isOther = !isChanged && other !== undefined && other.event >= last;
+    const isDoubtful = isChanged || isOther || this.#closed.has(object);
     this.#events.stretch.push(stretch);
     this.#events.place.push(place);
-    this.#events.writer.push(isChanged ? this.#changer[object] : this.#writer.data[place]);
-    this.#kinds.push(isWrite ? WRITE : isChanged ? MAYBE : READ);
+    const writer = isChanged ? this.#changer[object] : isOther ? other.stretch : this.#writer.data[place];
+    this.#events.writer.push(writer);
+    this.#kinds.push(isWrite ? WRITE : isDoubtful ? MAYBE : READ);
     if (!isWrite) return;
     this.#last.data[place] = events + 1;
     this.#writer.data[place] = stretch;
   }
+  #share(object) {
+    if (this.#sharedAfter === Infinity) this.#sharedAfter = this.#newest;
+    this.#shared.add(object.id);
+  }
+  #isShared(object) {
+    return object > this.#sharedAfter || this.#shared.has(object);
+  }
+  #wroteShared(object, f) {
+    const other = this.#lastShared.find((write) => write.object !== object);
+    this.#lastShared = [{ object, event: this.events, stretch: f.stretch }, ...(other ? [other] : [])];
+  }
+  // What a call says about buffers, and about objects that take no more writes.
+  #watch({ about }, given, f) {
+    const [first] = given;
+    if (about === 'subarray' && isView(first)) this.#share(first);
+    if (VIEWS.test(about) && first instanceof Ref && first.what !== 'typed' && first.what !== 'Array')
+      this.#share(first);
+    if (VIEW_WRITES.test(about) && first instanceof Ref) this.#wroteShared(first.id, f);
+    if (CLOSES.test(about)) for (const v of given) if (v instanceof Ref) this.#closed.add(v.id);
+  }
   #call(target, given, hasReceiver, f) {
-    if (!(target instanceof Ref) || target.what === 'function' || QUIET.has(target.about)) return;
+    if (!(target instanceof Ref) || target.what === 'function') return;
+    for (const v of given) if (v instanceof Ref) this.#newest = Math.max(this.#newest, v.id);
+    this.#watch(target, given, f);
+    // One that calls what it is given can be given a built-in function that writes.
+    const calls = given.some((v, n) => n > 0 && v instanceof Ref && v.what === 'native');
+    if (QUIET.has(target.about) && !calls) return;
     // What these two do to a list is known, see #resized(). What they are given they leave alone.
     const isExact = hasReceiver && target.what === 'native' && /^(push|pop)$/.test(target.about);
     if (isExact && given[0] instanceof Ref && given[0].what === 'Array') return;
     for (const v of given) if (v instanceof Ref) this.#change(v, f);
   }
-  #change({ id }, f) {
+  #change({ id, what }, f) {
+    if (what === 'typed' && this.#isShared(id)) this.#wroteShared(id, f);
     this.#changed[id] = this.events;
     this.#changer[id] = f.stretch;
   }
