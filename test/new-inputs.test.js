@@ -45,19 +45,16 @@ const CASES = {
     handler: 'c[9] = x[1]',
     program: `${BEGIN} 10 3 1 9 1 8 2 5`,
     inputs: [[5, 9], [9, 7], [1, 2]],
-    todo: true,
   },
   'the input says which operand is written': {
     handler: 'c[x[1]] = 40',
     program: `${BEGIN} 10 3 1 9 1 8 2 5`,
     inputs: [[5, 9], [9, 11], [1, 11]],
-    todo: true,
   },
   'an instruction of the program is written': {
     handler: 'c[7] = x[1]',
     program: `${BEGIN} 10 3 1 9 1 8 2 5`,
     inputs: [[5, 3], [9, 2]],
-    todo: true,
   },
   'an entry is deleted': {
     handler: 'delete d[x[1]]',
@@ -98,7 +95,7 @@ const result = (source) => (0, eval)(source); // Our own code, see above
 const isInput = (f) => f?.[0] === 'cell' && /\.a0$/.test(f[1][1]) && f[2][0] === 'num';
 
 for (const [name, one] of Object.entries(CASES)) {
-  test(`an input that nobody recorded: ${name}`, { skip, todo: one.todo && 'VM decompiler' }, async (t) => {
+  test(`an input that nobody recorded: ${name}`, { skip }, async (t) => {
     const [recorded, ...others] = one.inputs;
     const [records] = await traceOf(script(one, recorded));
     const choice = await chooseVm(records, resultOf);

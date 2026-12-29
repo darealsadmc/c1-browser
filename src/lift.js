@@ -15,6 +15,7 @@ import { programsOf } from './call-trace.js';
 import { CodeLiterals } from './code-literals.js';
 import { decodersOf } from './decoders.js';
 import { num, sum, walk } from './formula.js';
+import { FromInput } from './from-input.js';
 import { GivenValues, isStandardObject } from './given-values.js';
 import { lateCode, WINDOW } from './late-code.js';
 import { withLimit } from './limit.js';
@@ -413,7 +414,7 @@ function liftWith(
   const chosen = new Set(); // Variables that an instruction put a function into, see variableOf()
   const literals = new CodeLiterals();
   const looking = { names, first: true, counters: [], codes, versions: new Map(), handlers, chosen, far, literals };
-  const { runs, position: found, unproven } = cut(records, dispatch, { ...looking, part }, most);
+  const { runs, position: found, unproven, incoming } = cut(records, dispatch, { ...looking, part }, most);
   names.settle();
   // A dispatcher that was found by what it does has its position in a place that is known.
   if (found) position ??= placeName(found, names);
@@ -451,7 +452,22 @@ function liftWith(
   return cut(
     records,
     dispatch,
-    { names, texts, counters, codes, versions, formulas, handlers, moving, isApart, part, chosen, far, literals },
+    {
+      names,
+      texts,
+      rewriting: incoming.sites,
+      counters,
+      codes,
+      versions,
+      formulas,
+      handlers,
+      moving,
+      isApart,
+      part,
+      chosen,
+      far,
+      literals,
+    },
     most,
   );
 }
@@ -476,6 +492,7 @@ function cut(records, dispatch, about, most) {
     chosen,
     literals,
     texts = new Set(),
+    rewriting = new Set(),
   } = about;
   const steps = [];
   const states = first ? null : new States();
@@ -491,6 +508,7 @@ function cut(records, dispatch, about, most) {
   const [added, joined] = [new Set(), new Set()]; // Opcodes by what their sums of unproven parts gave
   let table = null; // The list that the last handler came from
   const tables = new Set(); // The numbers of all of them
+  const rewrittenBy = new Set(); // Methods that wrote something into the program that came in, and nobody knows what
   const unfollowed = new Set(); // Methods that changed one of them while the VM ran, and nobody knows how
   let run = null;
   let step = null;
@@ -509,7 +527,9 @@ function cut(records, dispatch, about, most) {
   const began = new Map(); // Cell that got its first value beside the VM -> whether it is one of the code itself
   const listed = new Set(); // Objects that were put into a list, before the VM began as well
   const inputs = new GivenValues();
-  const unproven = new UnprovenNumbers((object) => object instanceof Ref && object.id === run?.program);
+  const isProgram = (object) => object instanceof Ref && object.id === run?.program;
+  const unproven = new UnprovenNumbers(isProgram);
+  const incoming = new FromInput(isProgram);
   // Those that hold what the code itself says: `var bits = 0`, and not what was given.
   const placesOf = (isIt) =>
     new Set([...outside].filter(([, node]) => isIt(node) && !inputs.has(node)).map(([name]) => name));
@@ -1100,10 +1120,28 @@ function cut(records, dispatch, about, most) {
       during: { step: steps.length, opcode: step.kind, pc: step.pc },
     });
   };
+  // One that writes something of its input into itself is another program for another input. What the instructions
+  // behind it mean is known for the recorded one only.
+  const rewrites = (key, node) => {
+    const site = place(...now);
+    if (first && (incoming.has(key) || incoming.has(node))) incoming.sites.add(site);
+    if (rewriting.has(site)) [key, node].forEach(asksFor);
+  };
+  // With the same arguments a method leaves the same program. Of an object among them nobody knows that.
+  const rewritesByCall = (node) => {
+    const name = changerOf(node, { has: (id) => id === run.program });
+    if (!name) return;
+    const site = place(...now);
+    const args = node.args.filter((a) => a && !isProgram(a.v));
+    if (first && args.some((a) => incoming.has(a))) incoming.sites.add(site);
+    if (!rewriting.has(site)) return;
+    args.forEach(asksFor);
+    if (!first && args.some(({ v }) => v instanceof Ref && !isCode(v))) rewrittenBy.add(name);
+  };
   // Where a handler is put decides what the instructions behind it mean. If it is no number of the program, the way is
   // the recorded one only for the same number.
   const asksFor = (node) => {
-    if (isOfProgram(node)) return;
+    if (isOfProgram(node) || node.v instanceof Ref || Number.isNaN(node.v)) return;
     const is = { op: '===', args: [node, { op: 'const', args: [], v: node.v }], v: true };
     stretch.conditions.push({ node: is, outcome: true, key: `${place(...now)}#${node.v} ` });
   };
@@ -1134,6 +1172,8 @@ function cut(records, dispatch, about, most) {
   };
   shadowEyes.write = (cell, node, object, key) => {
     if (first && cell) unproven.write(cell, node, object, !run);
+    if (first && cell) incoming.write(cell, node, object, !run);
+    if (step && !away() && isProgram(object.v)) rewrites(key, node);
     if (literals.isTable(object)) return; // What it holds stands in the formula that reads it
     movedIn(object, key);
     if (node.v instanceof Ref && node.v.id && !isScope(object.v) && isIndex(key.v)) listed.add(node.v.id);
@@ -1187,6 +1227,7 @@ function cut(records, dispatch, about, most) {
   shadowEyes.enter = (f, caller, passed) => {
     for (const node of passed) if (node) passedOn.add(node);
     if (first) unproven.enter(f, passed, !run);
+    if (first) incoming.enter(f, passed, !run);
     if (!isBefore()) return;
     inputs.enter(f, caller, passed);
     passed.forEach((node, n) => n && node && outside.set(`f${f.code.number}.a${n - 1}`, node));
@@ -1194,6 +1235,7 @@ function cut(records, dispatch, about, most) {
   shadowEyes.counts = (node, f, i) => first && unproven.counts(node, place(f, i), variableOf(node));
   shadowEyes.put = (f, name, node) => {
     if (first) unproven.put(`${f.id}.${name}`, node);
+    if (first) incoming.put(`${f.id}.${name}`, node);
     if (name === register && f.code.number === dispatch.code) hasMoved = true;
     if (isBefore()) {
       inputs.put(f, name);
@@ -1207,6 +1249,7 @@ function cut(records, dispatch, about, most) {
   shadowEyes.call = (node, f) => {
     if (stretch && !f.outside) literals.made(node, f);
     if (step && !away()) movesHandlers(node);
+    if (step && !away()) rewritesByCall(node);
     const was = step;
     call(node);
     if (step !== was) return picked(node, node.args[0]);
@@ -1262,6 +1305,7 @@ function cut(records, dispatch, about, most) {
     dispatch,
     position: positionNode,
     unproven,
+    incoming,
     states,
     variables,
     programs,
@@ -1275,6 +1319,7 @@ function cut(records, dispatch, about, most) {
     // Whether a function is one of those that carry out the instructions.
     isHandler: (v) => handlers.wasPicked(v),
     unfollowed: [...unfollowed],
+    rewrittenBy: [...rewrittenBy],
     listed,
     began,
     made,
