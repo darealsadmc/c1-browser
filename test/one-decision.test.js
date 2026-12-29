@@ -138,7 +138,7 @@ test('whether a recording holds anything hidden is asked in one place', () => {
   const files = fs.readdirSync(SRC).filter((file) => file.endsWith('.js'));
   assert.deepEqual(files.filter((file) => counts.test(fs.readFileSync(path.join(SRC, file), 'utf8'))), []); // prettier-ignore
   const asks = files.filter((file) => fs.readFileSync(path.join(SRC, file), 'utf8').includes('.needsAll('));
-  assert.deepEqual(asks, ['library-verbs.js', 'sessions.js', 'step-verbs.js']);
+  assert.deepEqual(asks, ['library-verbs.js', 'probe-verbs.js', 'sessions.js', 'step-verbs.js']);
 });
 
 function withAnswers() {
