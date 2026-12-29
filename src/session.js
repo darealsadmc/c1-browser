@@ -329,7 +329,7 @@ export class Session {
   // The oldest bodies go first. The recording still has them.
   #keepBody(id, all) {
     if (this.#light || this.items[id - 1]?.veiled) return;
-    const size = all.body.length + all.upload.length + (all.messages ?? []).reduce((n, m) => n + m.bytes.length, 0);
+    const size = all.body.length + all.upload.length + (all.messagesSize ?? (all.messages ?? []).reduce((n, m) => n + m.bytes.length, 0));
     if (!size) return;
     this.#bodySize += size - (this.bodies.get(id)?.size ?? 0);
     this.bodies.set(id, { ...all, size });
@@ -484,7 +484,7 @@ export class Session {
   }
 
   #peer(i) {
-    const { item, messages, key, isNew } = this.#peers.add(i);
+    const { item, messages, size, key, isNew } = this.#peers.add(i);
     if (isNew) {
       const stack = i.stack.map(named);
       const page = this.#pageOf(i.frame, i.mark[0]) ?? this.#workerPages.get(i.worker);
@@ -492,7 +492,9 @@ export class Session {
     }
     const shown = this.#peerItems.get(key);
     this.#change(shown, item);
-    this.#keepBody(shown.id, { body: Buffer.alloc(0), upload: Buffer.alloc(0), messages });
+    this.#keepBody(shown.id, { body: Buffer.alloc(0), upload: Buffer.alloc(0), messages, messagesSize: size });
+    // Now, because it can have to make room for later ones.
+    if (i.sent && !this.#light && !shown.veiled) this.#flows.message(shown, messages.at(-1), this.#at(i.time));
   }
 
   #request(i) {

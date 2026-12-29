@@ -31,6 +31,11 @@ function addressOf(url) {
   return [['address', formFields(search.slice(1))], ...parts.map((part) => ['path', part])];
 }
 
+const messagesAsText = async (list) => {
+  const all = await Promise.all(list.map((m) => unpackedLater(m.bytes)));
+  return all.map((bytes) => ['message', textOf(bytes) ?? '']);
+};
+
 async function piecesOf(session, item) {
   if (item.kind !== 'send') {
     const value = session.raws.get(item.id)?.value;
@@ -39,12 +44,7 @@ async function piecesOf(session, item) {
   }
   const body = await uploadOf(session, item);
   const sent = (session.bodies.get(item.id)?.messages ?? []).filter((m) => m.sent);
-  const messages = await Promise.all(sent.map((m) => unpackedLater(m.bytes)));
-  return [
-    ...addressOf(item.url),
-    ...(body ? [['body', textOf(body) ?? '']] : []),
-    ...messages.map((bytes) => ['message', textOf(bytes) ?? '']),
-  ];
+  return [...addressOf(item.url), ...(body ? [['body', textOf(body) ?? '']] : []), ...(await messagesAsText(sent))];
 }
 
 const opened = (pieces) => Promise.all(pieces.map(([, value]) => leavesLater(value)));
@@ -53,8 +53,13 @@ const named = (pieces, lists) =>
 
 // Each is { at, text }, where `at` is the way to it, such as "body d (base64).ua". On the list: `isCut`, there are
 // more, and `names`, the names of the fields in the same form.
-export async function fieldsOf(session, item) {
-  const pieces = await piecesOf(session, item);
+export const fieldsOf = async (session, item) => fieldsIn(await piecesOf(session, item));
+/** The same for some messages of a channel, whether the session still has them or not. */
+export const fieldsOfMessages = async (list) => fieldsIn(await messagesAsText(list));
+/** The same for the address alone. */
+export const fieldsOfAddress = (item) => fieldsIn(addressOf(item.url));
+
+async function fieldsIn(pieces) {
   const lists = await opened(pieces);
   const [names, empty] = ['names', 'empty'].map((what) =>
     named(

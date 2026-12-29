@@ -89,6 +89,8 @@ A page process writes `PeerData`, because outside of it everything is encrypted.
 - `Type`: 1 text, 2 binary, 3 a connection description, 4 an address candidate. `Flags` 1 means it is this side's own.
 - `Value` holds at most 64 KB of a message; `Total` is its real size.
 - `src/peers.js` makes one conversation per channel, and one per connection for how it was set up.
+- Of one conversation 2,000 messages and 32 MB stay in memory, the first and the newest. Readings are looked for in each
+  message when it comes, so one that made room is not lost for `follow`.
 - Not covered: picture and sound.
 
 ## Causes
