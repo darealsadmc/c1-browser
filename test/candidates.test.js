@@ -5,10 +5,12 @@ import { compile } from '../bench/compile.js';
 import { decoys } from '../bench/decoys.js';
 import { no, yes } from '../bench/lookalikes.js';
 import { programs } from '../bench/programs.js';
-import { chooseVm, judge, readingOf } from '../src/candidates.js';
+import { chooseVm, judge, readingOf, withTrial } from '../src/candidates.js';
 import { decompile } from '../src/decompile.js';
+import { findDispatch } from '../src/lift.js';
 import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { LEAST } from '../src/trial.js';
 import { skip } from './hook.js';
 
 const INPUT = [9, 14, 3, 27, 8, 1, 30, 22, 5];
@@ -20,16 +22,33 @@ const readingFrom = async (source, runScript = resultOf) => {
 const vm = (options) => compile(programs.fnv1a.code, options).source(INPUT);
 
 test(
-  'a program that gives the recorded result and was tried with nothing else only fits the recording',
+  'a program that gives the recorded result, and that of the script for other inputs, is checked if each was changed',
   { skip },
   async () => {
-    for (const options of [{}, { inText: true }, { merged: true }]) {
+    // The second one gets an `undefined` that its program does not use. Among many inputs no trial changes such a one.
+    for (const [options, state] of [
+      [{}, 'checked'],
+      [{ inText: true }, 'fits'],
+      [{ merged: true }, 'checked'],
+    ]) {
       const { reading } = await readingFrom(vm(options));
-      assert.equal(reading.state, 'fits', `${JSON.stringify(options)}: ${reading.why}`);
-      assert.ok(reading.why.includes('it was tried with no other input'));
+      assert.equal(reading.state, state, `${JSON.stringify(options)}: ${reading.why}`);
+      assert.ok(reading.trial.same >= LEAST, JSON.stringify(reading.trial));
+      assert.match(reading.why.join(), /^run with the recorded input .* other inputs it gives the same as the script/);
     }
   },
 );
+
+test('a program that is wrong for another input says so, with that input', { skip }, async () => {
+  const [records] = await traceOf(MANY_NUMBERS);
+  const one = await judge(records, findDispatch(records), resultOf);
+  // Right for 987654, which was recorded, and for no other number
+  const wrong = { ...one.made, code: one.made.code.replace('{', "{ if (arguments[0] !== 987654) return 'wrong';") };
+  const reading = readingOf({ chosen: await withTrial(records, { ...one, made: wrong }, resultOf), others: [] });
+  assert.equal(reading.state, 'differs', JSON.stringify(reading));
+  assert.match(reading.why[0], /^for \d+ of \d+ other inputs it gives something else than the script$/);
+  assert.match(reading.differs, /^with argument 1 = .* the script gives -?\d+, and the program "wrong"/);
+});
 
 test('the reading says whether the result was returned or left in the memory', { skip }, async () => {
   const { reading } = await readingFrom(vm({}));
@@ -72,7 +91,7 @@ test('a program with steps that were not cut out does not fit the recording', { 
 
 test('small VMs are read, and code that looks like one is not', { skip }, async () => {
   for (const [name, source] of Object.entries(yes))
-    assert.equal((await readingFrom(source(INPUT))).reading.state, 'fits', name);
+    assert.equal((await readingFrom(source(INPUT))).reading.state, 'checked', name);
   // `asset` runs through a list that is built into the script, and its program does give the result.
   for (const [name, source] of Object.entries(no).filter(([n]) => n !== 'asset')) {
     const { reading } = await readingFrom(source(INPUT));
@@ -95,7 +114,7 @@ const MANY_NUMBERS = `(function (input) {
 })(987654)`;
 test('a VM with several numbers for one instruction is still a VM', { skip }, async () => {
   const { reading } = await readingFrom(MANY_NUMBERS);
-  assert.equal(reading.state, 'fits', JSON.stringify(reading));
+  assert.equal(reading.state, 'checked', JSON.stringify(reading));
 });
 
 for (const [name, source] of Object.entries(decoys)) {
@@ -107,7 +126,7 @@ for (const [name, source] of Object.entries(decoys)) {
   test(`a VM is still found beside such a loop: ${name}`, { skip }, async () => {
     const both = `${source(INPUT)};\n${vm({})}`;
     const { reading, chosen } = await readingFrom(both);
-    assert.equal(reading.state, 'fits', JSON.stringify(reading));
+    assert.equal(reading.state, 'checked', JSON.stringify(reading));
     assert.equal(chosen.lifted.runs[0].gave, (await readingFrom(vm({}))).chosen.lifted.runs[0].gave);
   });
 }
@@ -176,7 +195,7 @@ const BACKWARDS = {
 for (const [name, source] of Object.entries(BACKWARDS)) {
   test(`a VM that runs its list from the end is still a VM: ${name}`, { skip }, async () => {
     const { reading } = await readingFrom(source);
-    assert.equal(reading.state, 'fits', JSON.stringify(reading));
+    assert.equal(reading.state, 'checked', JSON.stringify(reading));
   });
 }
 

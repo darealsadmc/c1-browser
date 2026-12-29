@@ -260,11 +260,29 @@ that was given always stays under the name of its source.
 
 | State | Meaning |
 |---|---|
-| `fits` | It gives the recorded result. Nobody tried it with another input, and it can be wrong for one, also on a way that was recorded |
+| `checked` | It gives the recorded result, and the same as the script for at least 8 other inputs that stayed on the recorded ways, with every input changed in one of them |
+| `fits` | It gives the recorded result. Too few other inputs say anything, `why` says how many or what kept them from being tried |
+| `differs` | It gives the recorded result, and for another input something else than the script. `differs` names the smallest such input |
 | `fixed` | The same, but nothing from outside went into it, so it gives the same each time |
 | `assumed` | The same, but it rests on what was the same each time and nothing proves. `assumed` names it |
 | `open` | Its result could not be compared, `why` says what for |
 | `wrong`, `none` | Something speaks against it, or against every place that picks code |
+
+**Trial with new inputs** (`src/trial.js`). The script and its decompiled program run in the V8 test program with the same changed inputs, and
+what the function of the interpreter gives is compared.
+
+- **Where the input goes in.** A program takes registers and lists as they stood when the VM began. So the arguments of one function that was
+  running then are changed, the outermost one that will do. `src/trial-entry.js` follows in the trace which part of the program came from
+  which argument. What is only equal to an argument is not taken for it.
+- **Which inputs.** Around 8, 16 and 32 bits, with a sign, with a fraction, texts instead of numbers, equal and different pairs, empty, shorter
+  and longer lists. At most 240, always the same ones, see `src/trial-inputs.js`.
+- **What says nothing.** An input that leads the program to a way or an entry that nobody recorded is counted and not judged. So is one that the
+  script refuses before its VM begins. A program that is right for few inputs and stops for the others stays `fits`.
+- **An input that the program does not use** is changed for the script alone. If the result changes, that is a difference too.
+- **No trial** is made if a value of the program is worked out from an argument before the VM begins, if it comes from a variable of the page, if
+  the interpreter leaves its result in memory or was made by `eval`, or if the script does not run without its page. `why` says which.
+
+An agreement is no proof: a fault in a small range that no input meets stays unseen.
 
 ## 6. Lifted program
 

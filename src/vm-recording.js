@@ -1,6 +1,6 @@
 // Opens a recording that holds every step of V8 (engine/v8/steps.h) and lifts the VM in it.
 import fs from 'node:fs';
-import { chooseVm, judge, noProgram, readingOf } from './candidates.js';
+import { chooseVm, judge, noProgram, readingOf, withTrial } from './candidates.js';
 import { explain } from './explain.js';
 import { lift } from './lift.js';
 import { canRun, resultOf } from './run-script.js';
@@ -29,7 +29,7 @@ async function vmOf(records, { dispatcher, fetch, choices = new Map() }, again) 
   const runScript = canRun() ? resultOf : null;
   if (dispatcher !== undefined || fetch || choices.size) {
     const vm = new TracedVm(records, dispatcher ?? 1, fetch, choices);
-    const chosen = await judge(records, vm.lifted.dispatch, runScript, vm);
+    const chosen = await withTrial(records, await judge(records, vm.lifted.dispatch, runScript, vm), runScript);
     return Object.assign(vm, { reading: readingOf({ chosen: { ...chosen, number: dispatcher ?? 1 }, others: [] }) });
   }
   const choice = await chooseVm(records, runScript, dispatchOf(records));

@@ -327,6 +327,7 @@ opcodes_explained
 opened
 opens
 operands
+other
 other_data
 other_dispatchers
 other_questions
@@ -493,7 +494,9 @@ total
 totals
 trace_bytes
 trap
+trial
 tried
+unchanged
 unclear
 undecided
 unexplained

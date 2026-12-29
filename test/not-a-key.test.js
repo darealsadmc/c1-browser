@@ -57,7 +57,7 @@ for (const [name, code] of Object.entries(PROGRAMS)) {
     for (const recorded of name.startsWith('joined') ? NOT_JOINED : RECORDED) {
       const [records] = await traceOf(script(code, recorded));
       const choice = await chooseVm(records, resultOf);
-      assert.equal(readingOf(choice).state, 'fits');
+      assert.equal(readingOf(choice).state, 'checked');
       const { lifted, explained } = choice.chosen;
       const { source } = scriptOf(decompile(lifted, explained), lifted.globals);
       let right = 0;
