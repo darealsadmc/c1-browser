@@ -39,8 +39,11 @@ function shuffled(node, round) {
   const cases = new Map(pick.cases.map((c) => [constants.get(c.test)?.v, c.consequent]));
   if (cases.size !== pick.cases.length || cases.has(undefined)) return null;
   const run = [];
+  let count = from;
+  let isLeft = false; // By a return or a throw
   for (const key of order.slice(from)) {
     const statements = cases.get(key);
+    count++;
     if (!statements) break;
     const last = statements.at(-1);
     const goesOn = last?.type === 'ContinueStatement' && !last.label;
@@ -48,9 +51,17 @@ function shuffled(node, round) {
     const own = goesOn ? statements.slice(0, -1) : statements;
     if (own.some((s) => leaves(s))) return null;
     run.push(...own);
-    if (!goesOn) break;
+    isLeft = !goesOn;
+    if (isLeft) break;
   }
-  return { list, index, text: () => run.map((s) => round.change.of(s)).join('\n') };
+  const text = () => {
+    const parts = run.map((s) => round.change.of(s));
+    // Another script can see how far the index went. It is read once more than there are blocks.
+    const end = isLeft ? count : count + (count === order.length ? 1 : 0);
+    if (round.isShared(index)) parts.splice(parts.length - (isLeft ? 1 : 0), 0, `${index.name} = ${end};`);
+    return parts.join('\n');
+  };
+  return { list, index, text };
 }
 function orderOf(node, { constants }) {
   if (node?.type === 'ArrayExpression') {

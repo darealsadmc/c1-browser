@@ -28,12 +28,12 @@ const comesFrom = (line) => (line ? `${line.from}${line.isMade ? '~' : ''}` : '-
 
 export function deobfuscateVerbs(store, { str, int, flag, hidden, alone, resolve = (name) => ({ store, name }) }) {
   let last = null;
-  const open = async (name) => {
+  const open = async (name, isAlone = false) => {
     const at = resolve(name);
     const from = sourceOf(at.store, at.name, { hidden: hidden(), alone });
     if (!from.source) throw new Error('Give RECORDING:SCRIPT, such as 12:3 or live:3, or the path of a script (.js)');
     const source = from.source();
-    if (last?.name === name && last.source === source) return last.made;
+    if (last?.name === name && last.source === source && last.isAlone === isAlone) return last.made;
     let threads = [];
     const notes = [];
     try {
@@ -44,33 +44,34 @@ export function deobfuscateVerbs(store, { str, int, flag, hidden, alone, resolve
       notes.push('its steps could not be recorded, so no decoder was looked for');
     }
     const tables = threads.flatMap((records) => [...decodersOf(records).tables.values()]);
-    const made = await deobfuscate(source, { tables, decode: runParts, places: true });
+    const made = await deobfuscate(source, { tables, decode: runParts, places: true, isAlone });
     if (made.places) made.synced = new SyncedSource(made.places);
     if (made.places && made.places.original !== source)
       notes.push('places are those in the script that was taken out of a text');
     made.notes.unshift(...notes);
     made.before = source.length;
-    last = { name, source, made };
+    last = { name, source, isAlone, made };
     return made;
   };
   return {
     deobfuscate: {
       about:
-        'The code of an obfuscated script, made readable without changing what it does: encoded texts put in their places, disguised constants and conditions worked out, shuffled blocks brought back into order, and code that only served this removed. The script runs once in an offline replay to learn which functions decode texts. Code that a VM runs is not in here, see vm.',
+        'The code of an obfuscated script, made readable without changing what it does: encoded texts put in their places, disguised constants and conditions worked out, shuffled blocks brought back into order, and code that only served this removed or put last. The script runs once in an offline replay to learn which functions decode texts. Code that a VM runs is not in here, see vm.',
       args: ['script'],
       need: ['script'],
       props: {
         script: str(
           'RECORDING:SCRIPT, such as 12:3 or live:3, or the path of a script (.js), which is run in the V8 test program',
         ),
+        only_script: flag('No other script uses its globals: unused ones go, _0x names get short'),
         after: int('Leave out this many lines, to read on', 0),
         limit: int('Maximum lines, default 400', 1, 100000),
         place: str('LINE:COLUMN in the original, both from 1, such as a recorded call: where it stands in this code'),
         places: flag('Also say for each line where in the original it comes from'),
         map: flag('Also give all places as a source map. Long; meant for --map of the command'),
       },
-      async run({ script, after = 0, limit = 400, place, places, map }) {
-        const { code, counts, notes, decoders, before, synced } = await open(script);
+      async run({ script, only_script, after = 0, limit = 400, place, places, map }) {
+        const { code, counts, notes, decoders, before, synced } = await open(script, !!only_script);
         if (!synced && (place || places || map)) throw new Error('The places of this script cannot be followed');
         const became = place && synced.toReadable(place);
         const lines = code.split('\n');

@@ -27,20 +27,26 @@ for (const name of ['sums', 'shop']) {
     const { store, file } = desk(t);
     const program = PROGRAMS[name];
     const script = file('a.js', `${read(`javascript-obfuscator/${name}.js`)}\n;${program.calls[0]}`);
-    const { code, notes, done } = await harness(store).call('deobfuscate', { script });
+    const { code, notes, done } = await harness(store).call('deobfuscate', { script, only_script: true });
     assert.equal(notes, undefined);
     assert.ok(done.some((d) => d.endsWith('texts decoded')));
     await same(code.text, program);
     const { code: original } = await deobfuscate(`${program.source}\n;${program.calls[0]}`);
     assert.equal(shape(code.text).length <= shape(original).length * 1.1, true, code.text);
     assert.doesNotMatch(code.text, /_0x\w+\(|decodeURIComponent|\b0x/);
+    // Without that promise only the end is another one.
+    const shared = await harness(store).call('deobfuscate', { script });
+    await same(shared.code.text, program);
+    const [used, left] = shared.code.text.split('// Nothing in this script uses');
+    assert.equal(shape(used), shape(code.text));
+    assert.match(left, /function _0x\w+\(/);
   });
 }
 
 test('sums, protected with js-confuser', { skip }, async (t) => {
   const { store, file } = desk(t);
   const script = file('a.js', `${read('js-confuser/sums.js')}\n;${PROGRAMS.sums.calls[0]}`);
-  const { code, notes } = await harness(store).call('deobfuscate', { script });
+  const { code, notes } = await harness(store).call('deobfuscate', { script, only_script: true });
   assert.match(notes.join(), /not used by this script/);
   await same(code.text, PROGRAMS.sums);
   const [used] = code.text.split('// Nothing in this script uses');
@@ -58,7 +64,8 @@ test('ordinary code keeps its names and what it does', { skip }, async () => {
 });
 
 test('shuffled blocks, relays and conditions that are no question', async () => {
-  const { code, counts } = await deobfuscate(`
+  const { code, counts } = await deobfuscate(
+    `
     var o = { order: '2|0|1', add: function (a, b) { return a + b; }, run: function (f, x) { return f(x); } };
     function g(n) {
       var k = o['order']['split']('|'), i = 0x0;
@@ -70,7 +77,9 @@ test('shuffled blocks, relays and conditions that are no question', async () => 
         }
         break;
       }
-    }`);
+    }`,
+    { isAlone: true },
+  );
   assert.equal(counts.straightened, 1);
   assert.equal(code.replace(/\s+/g, ' '), 'function g(n) { n *= 2; n = n + 6; return String(n); }');
 });
@@ -120,7 +129,10 @@ test('a decoder that reads something of the page is named', { skip }, async (t) 
   const source = `const more = globalThis.x ? 1 : 0; ${decoder('return list[n] + more;')} out.join();`;
   const { code, notes } = await harness(store).call('deobfuscate', { script: file('a.js', source) });
   assert.match(code.text, /'cd0'/);
-  assert.deepEqual(notes, ['the decoders also read globalThis: in another run the texts could be others']);
+  assert.deepEqual(notes, [
+    'the decoders also read globalThis: in another run the texts could be others',
+    'the decoders stand at its end as well, because another script could use them',
+  ]);
 });
 test('clean-up comes to rest and counts nothing twice', async () => {
   const { code, counts, notes } = await deobfuscate('function f(a) { if (!0) { return a === -0; ; } a(); }');

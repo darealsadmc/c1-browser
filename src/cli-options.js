@@ -39,6 +39,7 @@ export const OPTIONS = {
   map: { type: 'string' },
   out: { type: 'string' },
   place: { type: 'string' },
+  'only-script': { type: 'boolean' },
   places: { type: 'boolean' },
   page: { type: 'string' },
   pages: { type: 'string' },
