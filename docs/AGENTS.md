@@ -59,8 +59,8 @@ that are only named: a caller, a header, a redirect. One function decides, `isOu
 when a row that may be shown has them. A verb that forgets to ask can therefore tell nothing. The few files that read all rows are named with
 their reason in `test/one-decision.test.js`.
 Each process writes for itself, so the record of a page can stand behind those of a frame in it, in real recordings by up to 68 ms.
-`src/ahead.js` therefore reads 250 ms further than what is decided. In the open browser an event is told that much later, or after a
-second in which nothing is recorded. A frame whose page is still an empty document is of an unknown site. Events of a shown page that are
+`src/ahead.js` therefore reads 250 ms further than what is decided. In the open browser an event is told that much later, or when
+the newest record is a second old and the file stands still. A frame whose page is still an empty document is of an unknown site. Events of a shown page that are
 left out because its tab was at a hidden site when they were understood are counted under `gaps`.
 
 - `overview`, `events`, `why`, `value`, `source`, `scripts` and `sensors` answer a session with a hidden site from its recording.

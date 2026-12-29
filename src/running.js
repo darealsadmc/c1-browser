@@ -9,7 +9,8 @@ import { readRights } from './rights.js';
 export const LIVE = 'live';
 const PART = /^c1-(\d{8}-\d{6}-\d{3})-(\d{5})\.c1rec$/;
 const PIECE = 8 << 20;
-const SETTLED = 1000; // The browser writes 20 times a second, so nothing older than this is still on its way.
+const SETTLED = 1000; // The browser writes 20 times a second, so nothing older than this is still on its way,
+const STILL = 150; // unless it writes at this moment: then the file grows within so many milliseconds.
 const EARLY = 2000; // The clock of a file system can be a little behind.
 
 const statOf = (file) => fs.statSync(file, { throwIfNoEntry: false });
@@ -56,6 +57,7 @@ export class Running {
   #read = 0;
   #gaps = [];
   #batches;
+  #grew = 0; // When something new was read last
   constructor(store, newSession) {
     this.#store = store;
     this.#newSession = newSession;
@@ -87,8 +89,8 @@ export class Running {
     }
     if (!name) throw new Error('C1 is running, but it does not record: it was started without its recorder');
     if (name !== this.#name) this.#begin(name, parts[0].number);
-    for (const part of parts) if (part.number >= this.#number) this.#readPart(part);
-    this.#settle();
+    this.#readParts(parts);
+    if (this.#isOld()) this.#settle();
     return {
       session: this.#session,
       begun: dateOf(name),
@@ -97,6 +99,9 @@ export class Running {
     };
   }
 
+  #readParts(parts) {
+    for (const part of parts) if (part.number >= this.#number) this.#readPart(part);
+  }
   #forget() {
     this.#name = this.#session = undefined;
   }
@@ -144,16 +149,28 @@ export class Running {
       if (!got) return;
       this.#offset += got;
       this.#read += got;
+      this.#grew = performance.now();
       for (const batch of this.#batches.add(piece.subarray(0, got))) this.#session.feed(batch);
     }
   }
   // The last quarter of a second waits for the rest of its piece, unless the page has fallen silent.
-  #settle() {
+  #isOld() {
     const { newest } = this.#batches;
-    if (newest === undefined) return;
+    if (newest === undefined) return false;
     // Until the first piece is read only the name of the file tells the date, and that is when the piece began.
     const date = this.#session.dateAt(newest / 1e6) ?? dateOf(this.#name) + PIECE_MS;
-    if (Math.abs(Date.now() - date) < SETTLED) return;
+    return Math.abs(Date.now() - date) >= SETTLED;
+  }
+  // Old records can also mean that the browser is behind with writing. Then a page may still come that is around what
+  // was read already (ahead.js), so the end counts as reached only when the file stands still.
+  #settle() {
+    const since = performance.now() - this.#grew;
+    if (since < STILL) {
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, STILL - since);
+      const before = this.#read;
+      this.#readParts(this.state().parts);
+      if (this.#read !== before) return;
+    }
     this.#session.feed(this.#batches.quiet() ?? Buffer.alloc(0), true);
   }
 }
