@@ -124,6 +124,12 @@ function holeOfCall({ args, memory, cut }) {
   if (!memory) return 'No memory was recorded with this call, so a text that it was given would not show';
   return 'Memory is recorded for one pair of arguments that looks like address and length, and only its first 256 bytes';
 }
+// Pages and requests decide how many values they have, so there is an end to what is compared.
+function cutBy(full, { kind }) {
+  if (full) return 'This page read more values than are compared; later ones are missing here';
+  if (kind === 'take') return 'Something this page sent holds more values than are compared; this reading can be among the later ones'; // prettier-ignore
+  return 'This holds more values than are compared; readings in the later ones are missing here';
+}
 // What stood in the way of a full answer about this one event.
 function holesOf(opened, item) {
   const { raws, bodies } = opened.session;
@@ -145,7 +151,7 @@ export async function followEvent(opened, { event, limit = SHOWN }) {
   const item = opened.itemOf(event);
   if (!KINDS.has(item.kind))
     throw new Error('Only readings, requests, cookies, messages and WASM calls can be followed');
-  const { into, holds, total, packed, full } = await session.flows(item.id);
+  const { into, holds, total, packed, full, cut } = await session.flows(item.id);
   const target = ({ to, ...hit }) => itemLine(opened, session.items[to - 1], hit);
   const reading = ({ from, field, how, sure, recorded }) =>
     itemLine(opened, session.items[from - 1], { field, how, sure, recorded });
@@ -157,7 +163,7 @@ export async function followEvent(opened, { event, limit = SHOWN }) {
     ...(holds.length || item.kind !== 'take' ? { holds: limited(holds.map(reading), limit, total.holds) } : {}),
     ...(packed && { packed: packedBy(opened, packed) }),
     ...(hole && { missing: hole }),
-    ...(full && { cut: 'This page read more values than are compared; later ones are missing here' }),
+    ...((full || cut) && { cut: cutBy(full, item) }),
     note: SAME_VALUE,
     gaps: gapsOf(opened),
   };

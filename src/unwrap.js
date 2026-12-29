@@ -13,6 +13,7 @@ const SEALED = 32; // A shorter value is an ordinary number or name.
 const NESTED = 60;
 const DEEPEST = 1000;
 const MOST = 5000;
+const MOST_LATER = 100_000; // For whoever looks for something in there and can wait
 const strict = new TextDecoder('utf-8', { fatal: true });
 
 export function textOf(bytes) {
@@ -226,7 +227,10 @@ export function stateOf(text, bytes) {
 export function leaves(value, packed, most = MOST) {
   const out = [];
   const walk = (v, at, opened, nested, name) => {
-    if (out.length >= most || nested > (most > MOST ? DEEPEST : NESTED)) return;
+    if (out.length >= most || nested > (most > MOST ? DEEPEST : NESTED)) {
+      out.isCut = true; // There is more
+      return;
+    }
     const digits = digitsOf(v);
     if (v && typeof v === 'object' && digits === undefined) {
       const bytes = opened < DEEP && bytesOfNumbers(v);
@@ -293,11 +297,11 @@ function keep(p, bytes) {
 }
 const waiting = (packed) => [...packed.values()].filter((p) => !p.isDone);
 
-/** leaves() for callers that can wait: a browser cannot unpack anything without. */
+/** leaves() for callers that can wait: a browser cannot unpack anything without. `isCut` on it: there are more. */
 export async function leavesLater(value) {
   const packed = new Map();
   for (let layer = 0; ; layer++) {
-    const out = leaves(value, packed);
+    const out = leaves(value, packed, MOST_LATER);
     const closed = waiting(packed);
     if (!closed.length || layer > DEEP) return out;
     for (const p of closed) {

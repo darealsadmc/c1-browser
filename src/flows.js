@@ -74,7 +74,10 @@ class Known {
       this.#long.push(text);
       this.#beginnings.add(text);
     }
-    if ((isText || typeof raw.value === 'object') && raw.value.length >= 5 && raw.value.length <= LONGEST_DIGESTED) this.#undigested.push({ bytes: bytesOf(raw.value), text: parts[0]?.text });
+    // A script digests a number as the text of it.
+    const whole = typeof raw.value === 'number' ? String(raw.value) : raw.value;
+    const isBytes = isText || typeof whole === 'string' || typeof whole === 'object';
+    if (isBytes && whole.length >= 5 && whole.length <= LONGEST_DIGESTED) this.#undigested.push({ bytes: bytesOf(whole), text: parts[0]?.text });
   }
 
   async find(fields, before) {
@@ -123,6 +126,7 @@ export class Flows {
   #known = new Map(); // By page
   #next = 0;
   #open = new Set(); // Requests that are not finished yet
+  #cut = new Set(); // Items with more values than are compared, and the pages they are of
   #hits = new Map(); // By the item the value went into
   #busy = Promise.resolve();
   constructor(session) { this.#session = session; }
@@ -142,7 +146,8 @@ export class Flows {
         this.#open.delete(item);
         // Headers are written when a request begins; a message on it can come later.
         const head = item.kind === 'send' ? (await headFieldsOf(item)).map(f => ({ ...f, before: item.at })) : [];
-        await this.#search(item, [...await fieldsOf(this.#session, item), ...head]);
+        const fields = await fieldsOf(this.#session, item);
+        await this.#search(item, Object.assign([...fields, ...head], { isCut: fields.isCut }));
       }
     });
     return this.#busy;
@@ -151,6 +156,7 @@ export class Flows {
     if (item.kind === 'wasm' && !fields.length) return; // Only counted
     const hits = await this.#knownTo(item.page).find(fields, item.at + (item.took ?? 0));
     if (hits.length || item.kind !== 'wasm') this.#hits.set(item.id, hits);
+    if (fields.isCut) this.#cut.add(item.id).add(item.page);
   }
   #knownTo(page) {
     const known = this.#known.get(page) ?? new Known(this.#session.pages.get(page)?.url ?? '');
@@ -175,7 +181,7 @@ export class Flows {
     const holds = await this.readingsIn(id);
     return {
       into: into.slice(0, 100), holds: holds.slice(0, 200).map(({ text, ...h }) => h), total: { into: into.length, holds: holds.length },
-      ...(this.#known.get(item.page)?.full && { full: true }), ...(item.kind === 'send' && item.sent && { packed: await this.#packed(item) }),
+      ...(this.#known.get(item.page)?.full && { full: true }), ...(this.#cut.has(item.kind === 'take' ? item.page : id) && { cut: true }), ...(item.kind === 'send' && item.sent && { packed: await this.#packed(item) }),
     };
   }
   // A value read several times is remembered once, so what counts is the name and the value, not which of the readings it was.
