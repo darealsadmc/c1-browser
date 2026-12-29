@@ -28,7 +28,12 @@ export function keepTape(store, realms, threads = []) {
   const order = threads.length ? { order: store.put(Buffer.from(JSON.stringify(threads))) } : {};
   // Which page each tape belongs to, as records name it: so an event leads to its place in the tape.
   const pages = realms.map((r) => [r.process, r.stream, r.realm]);
-  return { tape: store.put(makeTapes(realms, undefined, threads)), exact: realms.every((r) => !!r.exact), realms: pages, ...order };
+  return {
+    tape: store.put(makeTapes(realms, undefined, threads)),
+    exact: realms.every((r) => !!r.exact),
+    realms: pages,
+    ...order,
+  };
 }
 export function readRun(files) {
   const order = new OrderBook();
@@ -81,9 +86,10 @@ export function judge(store, source, file) {
 }
 
 const times = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-// What a page can read without the recording knowing of it. docs/REPLAY.md tells how each was found.
+// What a page can read without the recording knowing of it, as far as somebody found it: docs/REPLAY.md, "What is not
+// recorded".
 export const UNRECORDED =
-  'Not recorded, so these can differ: performance.toJSON(), times of an animation, and the computed style of something that moves.';
+  'What is not recorded can differ. Known so far: performance.toJSON(), times of an animation, the computed style of something that moves, the boundary of a FormData body, and in WebRTC the session number, the ice-ufrag and the certificate. There can be more.';
 const place = (w) => (w ? ` at ${w.url || 'code without an address'}:${w.line}:${w.column}` : '');
 
 // The report in short sentences.

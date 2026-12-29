@@ -49,7 +49,8 @@ class Socket {
 
 export class Wire {
   #open = new Map();
-  // Returns the finished requests among these records. Each has one hop per redirect; only the last one has a body.
+  // Returns the finished requests among these records. Each has one hop per redirect; only the last one has an answer with a body, and `uploads` says
+  // which of them sent the body of the request.
   feed(records) {
     const done = [];
     for (const { kind, time, fields: f } of records) {
@@ -72,7 +73,16 @@ export class Wire {
   rest() { const all = [...this.#open.values()].map(r => { r.got.whole = false; r.socket?.end(); return finish(r); }); this.#open.clear(); return all; }
 }
 
+// Which hops sent the body. Chromium sends it again when a redirect keeps the method, and the recorder writes it only once.
+function markUploads(hops) {
+  hops.forEach((hop, n) => {
+    const before = hops[n - 1];
+    hop.uploads = !before || (before.uploads && hop.method !== undefined && hop.method === before.method);
+  });
+}
+
 function finish({ task, id, process, method, hops, sent, got, encoding, socket, closed }, error, ended) {
+  markUploads(hops);
   const out = { task, id, process, ...(method && { method }), hops, ended, ...(socket && { socket: { messages: socket.messages, whole: socket.whole, closed } }), ...(error && { error: -error }), upload: { bytes: Buffer.concat(sent.parts), whole: sent.whole } };
   let bytes = Buffer.concat(got.parts), packed = '';
   // Packed bytes with a hole cannot be unpacked, so they are kept as they are and say so.
