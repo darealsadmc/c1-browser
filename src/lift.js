@@ -1081,6 +1081,7 @@ function cut(records, dispatch, about, most) {
     if (stretch && !away()) stretch.conditions.push({ node: length, outcome: false, key: 'empty' });
   };
   shadowEyes.write = (cell, node, object, key) => {
+    if (literals.isTable(object)) return; // What it holds stands in the formula that reads it
     movedIn(object, key);
     if (node.v instanceof Ref && node.v.id && !isScope(object.v) && isIndex(key.v)) listed.add(node.v.id);
     if (!first && cell && isCode(node.v)) putsHandler(cell, object, key, node);

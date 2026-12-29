@@ -44,6 +44,28 @@ for (const [name, handler] of Object.entries(HANDLERS)) {
   });
 }
 
+test('an object that a handler makes with constants in it is known, also when it is handed on', { skip }, async () => {
+  const c = [1, 0, 2, 1, 0, 3, 1, 4, 1, 0, 40, 0, 5, 0];
+  const pair = (x) => `(function (x) {
+    const c = ${JSON.stringify(c)}, r = [x, 0];
+    let p = 0;
+    const take = () => c[p++];
+    const H = [null,
+      () => { const a = take(); r[2] = { by: 3, own: r[a], more: [1, x] }; },
+      () => { const a = take(), from = r[2]; take(); r[a] = from.own * from.by + from.more[0]; },
+      () => { const a = take(); r[0] = r[a] + 5; },
+      () => { const a = take(); take(); const most = take(), to = take(); if (r[a] < most) p = to; },
+    ];
+    while (c[p] !== 5) H[take()]();
+    return r[c[p + 1]];
+  })(${x})`;
+  const choice = await chooseVm((await traceOf(pair(2)))[0], resultOf);
+  assert.equal(choice.chosen?.state ?? readingOf(choice).state, 'checked', JSON.stringify(readingOf(choice)));
+  const { code } = decompile(choice.chosen.lifted, choice.chosen.explained);
+  const run = new Function('stopped', `return ${code}`)(assert.fail); // Our own code
+  for (const x of [2, 9, 0.5]) assert.equal(run(x), (0, eval)(pair(x)), code);
+});
+
 const CHANGED = {
   'an entry that is no constant': '() => { const a = take(); r[a] = [7, r[0], 0, r[0]][take()]; }',
   'a list that is changed': '() => { const a = take(), l = [7, 21, 0, 1]; l[3] = r[0]; r[a] = l[take()]; }',

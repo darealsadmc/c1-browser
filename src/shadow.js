@@ -17,6 +17,7 @@ import { ByName } from './by-name.js';
 import { outputsOf, row, ruleOf } from './bytecodes.js';
 import { longTexts } from './long-texts.js';
 import { Buffer } from './platform.js';
+import { literalReader } from './literal-contents.js';
 import { numberLike } from './same-code.js';
 
 export class Ref {
@@ -283,6 +284,7 @@ export class Shadow {
   constructor(records, eyes = {}, like = null) {
     this.#codes = like ? numberLike(codesOf(records), like) : codesOf(records);
     this.#eyes = eyes;
+    this.#literalsOf = literalReader(records);
     this.#long = longTexts(records);
     const isByName = [...this.#codes.values()].some((c) => [...c.at.values()].some((i) => i.name === 'StaLookupSlot'));
     this.#byName = isByName ? new ByName(records, isSame) : null;
@@ -1045,7 +1047,14 @@ export class Shadow {
     }
     if (/^Create(Empty)?(Array|Object)Literal$/.test(name)) {
       const kind = name.includes('Array') ? 'array' : name === 'CreateEmptyObjectLiteral' ? 'object' : 'filled object';
-      wait((v) => this.#made(f, { name: 'fresh', kind, args: [] }, v));
+      const { offset } = i;
+      wait((v) => {
+        const length = kind === 'array' ? this.#lengths.get(v?.id) : undefined;
+        const own = name.includes('Empty') ? null : this.#literalsOf(f.code, offset, length);
+        const node = this.#made(f, { name: 'fresh', kind: own && !length ? 'object' : kind, args: [] }, v);
+        for (const [key, value] of own ?? []) this.#store(node, constant(key), constant(value));
+        return node;
+      });
       return;
     }
     const rule = ruleOf(name);
@@ -1134,6 +1143,7 @@ export class Shadow {
     return [constant(this.#context(context)), constant(slot)];
   }
   #contexts = new Map();
+  #literalsOf;
   #suspended = new Map(); // Code -> generator -> its registers
   #context(id) {
     if (!this.#contexts.has(id)) this.#contexts.set(id, new Ref(`c${id}`, 'scope', ''));

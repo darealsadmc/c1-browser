@@ -312,8 +312,11 @@ was never seen before the call. A function that never ran is not in the code.
 ### Constants in the code of a handler
 
 A handler can look its constant up in a list that its code spells out: `r[a] = [true, false, null][c[p++]]`. V8 copies such a list from
-the constants of the function, and the trace does not hold them. `src/code-literals.js` collects in the first walk what was read from the
-copies of one place. Each copy begins the same, so an entry that was read once is a constant of the code; that is a rule of the language
+the constants of the function, and the trace does not hold them. `src/literal-contents.js` reads them in the text of the script, if the
+recording has it: the literal that fits is the one whose other entries are exactly those that the bytecodes behind it write. If two of
+them fit and hold different constants, or V8 could treat an entry in two ways, nothing is said.
+
+What is left goes by what was read. `src/code-literals.js` collects in the first walk what was read from the copies of one place. Each copy begins the same, so an entry that was read once is a constant of the code; that is a rule of the language
 and no guess. It holds only for a list that is never handed on, kept or compared. An entry that nobody read stops the program:
 `stopped("never read this entry of a list in the code")`.
 
