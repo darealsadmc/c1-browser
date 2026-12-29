@@ -5,6 +5,8 @@ encrypted it. This file says how that is answered, and what the answer is worth.
 
     recording -> replay with --c1-trace=level=steps -> src/shadow.js -> src/taint.js -> pieces of a text, each with its sources
 
+`c1 taint <session> <script> [to]` runs it, and so does the verb `taint`: one row for each argument or field handed out, with its parts.
+
 ## The plan and what changed
 
 The plan spoke of labels kept beside V8's values while a page runs. Level B of the trace ([TRACER.md](TRACER.md)) already writes every

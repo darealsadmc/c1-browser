@@ -38,6 +38,7 @@ change
 changed
 changed_at
 changes_by_itself
+chosen_by
 closed
 code
 column
@@ -65,6 +66,7 @@ events
 evidence
 expect
 failed_requests
+field
 fields
 first
 followed
@@ -78,6 +80,7 @@ functions
 gaps
 gone
 group
+handed
 handed_back
 height
 hex
@@ -110,6 +113,7 @@ live
 loaded
 machine
 made_by
+made_of
 means
 measured
 megabytes
