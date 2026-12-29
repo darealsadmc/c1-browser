@@ -147,11 +147,13 @@ What it does **not** do:
 
 - A value of fewer than 8 characters, up to four plain words, a number, a date or an address without a telling part is hidden only where it is
   read, not everywhere. Hiding "dark" or "en-US" in every answer would make them useless.
-- Values that a page keeps in IndexedDB or in the Cache API are not collected. When it sends them, they can be read in the body.
+- Values that a page keeps in IndexedDB or in the Cache API are not collected, because the engine does not record what is put into them or
+  read from them, only that they were opened. When a page sends such a value, it can be read in the body.
 - When the recording of a saved session is deleted, only what its page read is still known from the tape. A value that a page wrote into its
   storage and never read again is then no longer hidden, for example in what `search` shows of a body.
-- A page that wants to can take a secret apart, and that is cheap: `value.match(/.{1,7}/g)` sent as a list, with dashes or with invisible
-  characters between the pieces shows the whole value in one answer. So does a calculation of its own: XOR, encryption, a hash, another
+- A page that wants to can take a secret apart. Pieces with dashes, spaces, commas or invisible characters between them are found while at
+  least 12 letters and digits in a row are the secret's, also as a list. Letters or digits in between, pieces in different rows of an answer,
+  or a calculation of its own show the whole value: XOR, encryption, a hash, another
   alphabet, brotli or zstd. Redaction is a help against secrets that turn up by chance and not a wall. An agent that reads a hostile page
   must not have the person's profile.
 - A page can make C1 hide **more**: it stores a word it wants to be missing in the answers. `hidden_values` tells, and the person can look

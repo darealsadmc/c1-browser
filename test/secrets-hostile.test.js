@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import zlib from 'node:zlib';
 import { SecretValues } from '../src/secret-values.js';
+import { Secrets } from '../src/secrets.js';
 import { desk } from './desk.js';
 import { leaksIn, planted, SECRETS } from './planted.js';
 
@@ -145,6 +146,7 @@ test('a hundred thousand values do not push one out', () => {
 });
 
 const hex = (value) => Buffer.from(value).toString('hex');
+const piecesOf = (x) => x.match(/.{1,7}/g);
 const SPELLED = {
   percent: encodeURIComponent,
   'percent twice': (x) => encodeURIComponent(encodeURIComponent(x)),
@@ -165,6 +167,11 @@ const SPELLED = {
   capitals: (x) => x.toUpperCase(),
   backwards: (x) => [...x].reverse().join(''),
   gzip: (x) => zlib.gzipSync(x).toString('base64'),
+  'a list of pieces': (x) => JSON.stringify(piecesOf(x)),
+  'pieces with dashes': (x) => piecesOf(x).join('-'),
+  'pieces with characters nobody sees': (x) => piecesOf(x).join('\u200b'),
+  'the same in JSON': (x) => JSON.stringify(piecesOf(x).join('\u200b')).replaceAll('\u200b', '\\u200b'),
+  'pieces in base64': (x) => b64(piecesOf(x).join(' | ')),
 };
 test('a secret is hidden in every way it can be written', () => {
   for (const secret of ['Tr0ub4dor&3 "x"/y\u00e99', 'ck7-Vq7Zr2LmX9pTaa4']) {
@@ -178,4 +185,16 @@ test('a secret is hidden in every way it can be written', () => {
       assert.ok(out.length - 13 < spelled.length / 3, `${name}: ${out}`);
     }
   }
+});
+
+test('a list of pieces in an answer is hidden, and ordinary lists stay', () => {
+  const secrets = new Secrets();
+  secrets.hide({ field: 'password', value: COOKIE });
+  const hidden = (x) => secrets.hide(x).result;
+  assert.deepEqual(leaksIn(JSON.stringify(hidden(piecesOf(COOKIE)))), []);
+  for (const piece of piecesOf(COOKIE)) assert.ok(!JSON.stringify(hidden({ list: piecesOf(COOKIE) })).includes(piece));
+  const ordinary = ['canvas', 'fonts', 'screen', 'time zone', 'audio', 'WebGL'];
+  assert.deepEqual(hidden(ordinary), ordinary);
+  const text = 'The page asks for fonts, canvas and screen. 1766000111, 335577, 119917; ck7 and Vq7Zr2 are names.';
+  assert.equal(hidden(text), text);
 });
