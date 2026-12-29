@@ -1,15 +1,15 @@
 // Reads a text the way whoever it is for would: with everything decoded that hides what it says. Unlike unwrap.js it
 // needs no whole value. It works on any piece of a text and knows for each character where that stood in the original.
+import { NAMED } from './letters.js';
 import { Buffer, unpack } from './platform.js';
 
 const DEEP = 8;
-const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 const ESCAPED = { n: '\n', r: '\r', t: '\t', b: '\b', f: '\f', v: '\v' };
 // %41 and %u0041, \x41 and \u0041 and \", &amp; and &#65;
 const CODES = {
   percent: /%u([\da-f]{4})|%([\da-f]{2})/gi,
   escape: /\\(?:u([\da-f]{4})|x([\da-f]{2})|u\{([\da-f]{1,6})\}|([^]))/gi,
-  entity: /&(?:#x([\da-f]{1,6})|#(\d{1,7})|(amp|lt|gt|quot|apos));/gi,
+  entity: /&(?:#x([\da-f]{1,6})|#(\d{1,7})|(\w{2,8}));/gi,
 };
 const ALL = new RegExp(
   Object.values(CODES)
@@ -106,8 +106,9 @@ function percent([, wide, byte]) {
 function escape([, wide, byte, point, char]) {
   return char === undefined ? byteOr(byte, wide, point) : (ESCAPED[char] ?? char);
 }
-function entity([, hex, decimal, name]) {
-  return name ? NAMED[name.toLowerCase()] : pointOf(decimal === undefined ? code(hex) : Number(decimal));
+function entity([whole, hex, decimal, name]) {
+  if (name) return utf8(NAMED.get(name) ?? NAMED.get(name.toLowerCase()) ?? whole);
+  return pointOf(decimal === undefined ? code(hex) : Number(decimal));
 }
 const all = ([whole, ...g]) =>
   whole[0] === '%'

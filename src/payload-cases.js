@@ -42,6 +42,9 @@ export function payloadIn({ url, bytes }, { part, field }) {
   if (whole === undefined) return { missing: 'it is bytes, which have no fields' };
   const places = placesOfFields(whole);
   const found = places.filter((p) => p.name === field);
+  const isRepeated = !found.length && places.some((p) => p.name === `${field}[0]`);
+  if (isRepeated)
+    return { missing: 'it was sent more than once, each value with a number', has: places.map((p) => p.name) };
   if (!found.length) return { missing: 'it has no such field', has: places.map((p) => p.name) };
   const [{ from, to }] = found;
   const text = whole.slice(from, to);
