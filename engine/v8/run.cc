@@ -5,7 +5,9 @@
 //   --calls[=all]   with --trace: every call and return, see calls.h; `all`: also those of built-in functions
 //   --fetch=S.O     with --trace: copies of the program read by the bytecode at offset O of the function that begins at S
 //   --setup=FILE    a script to run first, in the same page, without tracing it
-//   --memory=MB     the most this program may take, 2048 without it. Then it prints "out of memory" and ends with 77
+//   --memory=MB     the most memory it may commit. The first line it prints is then "memory limit MB". When that is not enough it prints
+//                   "memory limit reached" and ends with 77
+//   --peak          say at the end how much it had committed at most
 #include <cstdio>
 #include <fstream>
 #include <iterator>
@@ -20,6 +22,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <psapi.h>
 
 namespace {
 c1::HostInputs inputs;
@@ -46,7 +49,7 @@ constexpr int kOutOfMemory = 77;
 
 // Nothing here may ask for memory.
 [[noreturn]] void EndWithoutMemory() {
-  static constexpr char kText[] = "out of memory\n";
+  static constexpr char kText[] = "memory limit reached\n";
   DWORD written = 0;
   WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), kText, sizeof(kText) - 1, &written, nullptr);
   TerminateProcess(GetCurrentProcess(), kOutOfMemory);
@@ -62,14 +65,28 @@ bool LimitMemory(size_t megabytes) {
   std::set_new_handler(EndWithoutMemory);
   return job && SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits)) && AssignProcessToJobObject(job, GetCurrentProcess());
 }
+
+// What JOB_OBJECT_LIMIT_PROCESS_MEMORY counts: committed memory, not reserved addresses.
+size_t PeakMegabytes() {
+  PROCESS_MEMORY_COUNTERS used{};
+  return K32GetProcessMemoryInfo(GetCurrentProcess(), &used, sizeof(used)) ? used.PeakPagefileUsage >> 20 : 0;
+}
 }  // namespace
 
 int main(int argc, char** argv) {
   if (argc < 3) return 2;
   std::map<std::string, std::string> options;
   for (int n = 3; n < argc; n++) { const std::string a = argv[n]; const size_t eq = a.find('='); options[a.substr(0, eq)] = eq == a.npos ? "" : a.substr(eq + 1); }
-  const size_t memory = options.contains("--memory") ? std::strtoull(options["--memory"].c_str(), nullptr, 10) : 2048;
-  if (!memory || !LimitMemory(memory)) { std::puts("cannot limit the memory"); return 2; }
+  const bool is_limited = options.contains("--memory");
+  if (is_limited) {
+    const size_t megabytes = std::strtoull(options["--memory"].c_str(), nullptr, 10);
+    if (!megabytes || !LimitMemory(megabytes)) {
+      std::puts("cannot limit the memory");
+      return 2;
+    }
+    std::printf("memory limit %zu\n", megabytes);
+    std::fflush(stdout);
+  }
   if (options.contains("--record")) inputs.mode = c1::HostInputs::kRecord;
   if (options.contains("--replay")) {
     inputs.mode = c1::HostInputs::kReplay;
@@ -80,14 +97,14 @@ int main(int argc, char** argv) {
   v8::V8::InitializeICUDefaultLocation(argv[0]);
   v8::V8::InitializeExternalStartupDataFromFile(argv[1]);
   c1::RecordingPlatform platform(inputs);
-  v8::V8::SetFatalMemoryErrorCallback([](const char*, const v8::OOMDetails&) { EndWithoutMemory(); });
+  if (is_limited) v8::V8::SetFatalMemoryErrorCallback([](const char*, const v8::OOMDetails&) { EndWithoutMemory(); });
   v8::V8::InitializePlatform(&platform);
   v8::V8::Initialize();
   const std::vector<uint8_t> source = ReadFile(argv[2]);
   v8::Isolate::CreateParams params;
   params.array_buffer_allocator = v8::ArrayBuffer::Allocator::NewDefaultAllocator();
   v8::Isolate* isolate = v8::Isolate::New(params);
-  isolate->SetOOMErrorHandler([](const char*, const v8::OOMDetails&) { EndWithoutMemory(); });
+  if (is_limited) isolate->SetOOMErrorHandler([](const char*, const v8::OOMDetails&) { EndWithoutMemory(); });
   int status = 0;
   {
     v8::Isolate::Scope isolate_scope(isolate); v8::HandleScope handles(isolate);
@@ -133,6 +150,7 @@ int main(int argc, char** argv) {
     if (inputs.mode == c1::HostInputs::kRecord) { Output out; inputs.Write(out.writer); out.Save(options["--record"]); }
     if (inputs.mode == c1::HostInputs::kReplay) std::printf("replay %s\n", inputs.missing || inputs.next_clock != inputs.clock.size() ? "differs" : "exact");
   }
+  if (options.contains("--peak")) std::printf("peak memory %zu MB\n", PeakMegabytes());
   isolate->Dispose();
   v8::V8::Dispose();
   v8::V8::DisposePlatform();
