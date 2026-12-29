@@ -259,12 +259,12 @@ function laidOut(text, tokens) {
 }
 
 // The text as it is. Lines that are too long to be drawn are cut.
-function unchanged(text, starts, tokens) {
+function unchanged(text, starts, tokens, wide = RAW_WIDE) {
   const lines = new Lines();
   let token = 0;
   starts.forEach((from, k) => {
     const to = starts[k + 1] ?? text.length;
-    for (let at = from; at < to || at === from; at += RAW_WIDE) {
+    for (let at = from; at < to || at === from; at += wide) {
       while (token < tokens.size - 1 && tokens.ends[token] <= at) token++;
       lines.add(at, token, at === from ? 0 : CONTINUED);
     }
@@ -272,7 +272,7 @@ function unchanged(text, starts, tokens) {
   return lines.packed();
 }
 
-export const linesAsTheyAre = (text, tokens) => unchanged(text, lineStarts(text), tokens);
+export const linesAsTheyAre = (text, tokens, wide) => unchanged(text, lineStarts(text), tokens, wide);
 
 // Whether a program wrote the file: most of it is in lines nobody would write.
 function isPacked(text, starts) {

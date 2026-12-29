@@ -1,0 +1,120 @@
+// A body in the forms somebody can read it in, and where in it the values stand that the page had read before.
+import { layoutOf, linesAsTheyAre } from './code-layout.js';
+import { findField, jsonLayout } from './json-text.js';
+import { decoded, leaves } from './unwrap.js';
+
+const WHOLE = 2_000_000; // Bytes of a text that are shown
+const DUMPED = 65_536; // Bytes of anything else
+const PICTURE = 8_000_000;
+const WRAPPED = / ?\([a-z0-9 ]+\)/i;
+const PICTURES = [
+  ['image/png', [0x89, 0x50, 0x4e, 0x47]],
+  ['image/jpeg', [0xff, 0xd8, 0xff]],
+  ['image/gif', [0x47, 0x49, 0x46, 0x38]],
+  ['image/webp', [0x52, 0x49, 0x46, 0x46]],
+  ['image/bmp', [0x42, 0x4d]],
+];
+const NOTHING = { size: 0, starts: [], ends: [], kinds: [], spaces: [], mates: [], functions: [] };
+
+const pictureIn = (bytes) => PICTURES.find(([, begin]) => begin.every((b, n) => bytes[n] === b))?.[0];
+// The text of a body. Where it was cut may be the middle of a letter.
+function textIn(bytes) {
+  try {
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, WHOLE), { stream: true });
+    // eslint-disable-next-line no-control-regex
+    return /[\0-\x08\x0e-\x1f]/.test(text) ? undefined : text;
+  } catch {
+    return undefined;
+  }
+}
+const isForm = (text) => /^[^\s=&{["<]+=[^\s]*$/.test(text) && !/^[\w+/-]+=+$/.test(text);
+
+// Which forms a body has, the best first.
+export function formsOf(bytes, type = '') {
+  const picture = pictureIn(bytes);
+  if (picture) return ['Picture', 'Hex'];
+  const text = textIn(bytes);
+  if (text === undefined || !text.trim()) return ['Hex'];
+  const isWrapped = leaves(text).some((l) => (l.opened && l.at) || WRAPPED.test(l.at));
+  const more = [...(isWrapped ? ['Decoded'] : []), 'Text', 'Hex'];
+  if (jsonLayout(text)) return ['JSON', 'Tree', ...more];
+  if (isForm(text)) return ['Form', ...more];
+  if (/script/.test(type)) return ['Code', ...more];
+  return isWrapped ? ['Decoded', 'Text', 'Hex'] : more;
+}
+
+function plainLines(text, wide) {
+  const raw = linesAsTheyAre(text, NOTHING, wide);
+  let n = 0;
+  raw.number = Uint32Array.from(raw.indent, (indent) => (indent ? 0 : ++n));
+  return { tokens: NOTHING, pretty: raw, raw, packed: false };
+}
+
+// holds: what src/flows.js found in the request: [{ from, name, field, how, sure }]. Gives those in this body, with
+// the way to them inside it.
+export const inBody = (holds = []) =>
+  holds.flatMap((h) => {
+    const field = h.field === 'body' ? '' : /^body (.*)$/s.exec(h.field)?.[1];
+    return field === undefined ? [] : [{ ...h, field }];
+  });
+
+const isOutside = (field) => field.split(WRAPPED)[0];
+// Marks for the view of code: several readings can have the same place.
+function marksIn(text, { tokens }, form, holds) {
+  const sites = new Map();
+  for (const h of holds) {
+    const place = placeOf(text, tokens, form, h.field);
+    if (!place) continue;
+    if (!sites.has(place.at)) sites.set(place.at, { ...place, events: [] });
+    sites.get(place.at).events.push(h);
+  }
+  return [...sites.values()].sort((a, b) => a.at - b.at);
+}
+function placeOf(text, tokens, form, field) {
+  if (tokens.size) return findField(text, tokens, field);
+  if (form !== 'Text') return undefined;
+  const asJson = jsonLayout(text);
+  if (asJson) return findField(text, asJson.tokens, field);
+  if (!isForm(text)) return undefined;
+  // Name and value as they were sent, with their percent signs.
+  let at = 0;
+  for (const pair of text.split('&')) {
+    const [name] = new URLSearchParams(pair).keys();
+    const value = at + pair.indexOf('=') + 1;
+    if (name === isOutside(field) || isOutside(field).startsWith(`${name}.`))
+      return { at: value, end: at + pair.length };
+    at += pair.length + 1;
+  }
+  return undefined;
+}
+
+const hexOf = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+
+// as: one of formsOf, wide: how many letters a line has room for. Gives { as, forms, size, cut } with what that form
+// needs: { text, layout, sites }, { fields }, { hex } or { picture, bytes }.
+export function bodyOf(bytes, { as, type, wide, holds = [] } = {}) {
+  const forms = formsOf(bytes, type);
+  const form = forms.includes(as) ? as : forms[0];
+  const head = { as: form, forms, size: bytes.length };
+  if (form === 'Hex') return { ...head, hex: hexOf(bytes.subarray(0, DUMPED)), cut: bytes.length > DUMPED };
+  if (form === 'Picture')
+    return { ...head, picture: pictureIn(bytes), bytes: bytes.slice(0, PICTURE), cut: bytes.length > PICTURE };
+  const sent = textIn(bytes);
+  const cut = bytes.length > WHOLE;
+  const mine = inBody(holds);
+  if (form === 'Form') {
+    const fields = [...new URLSearchParams(sent)].map(([name, value]) => ({ name, value }));
+    for (const h of mine) {
+      const outside = isOutside(h.field);
+      const field = fields.find(({ name }) => outside === name || outside.startsWith(`${name}.`));
+      if (field) (field.events ??= []).push(h);
+    }
+    return { ...head, fields, cut };
+  }
+  const text = form === 'Decoded' ? textOfValue(decoded(sent)) : sent;
+  const layout =
+    (form !== 'Text' && form !== 'Code' && jsonLayout(text, wide)) ||
+    (form === 'Code' ? layoutOf(text) : plainLines(text, wide));
+  return { ...head, text, layout, sites: marksIn(text, layout, form, mine), cut };
+}
+const textOfValue = (value) => (typeof value === 'string' ? value : JSON.stringify(value));
