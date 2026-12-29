@@ -33,3 +33,13 @@ test('its events count from the first record', async (t) => {
   const { started, ended } = store.instance(id);
   assert.equal(Date.parse(ended) - Date.parse(started), 300);
 });
+
+test('one that was saved before says that its times are wrong', async (t) => {
+  const { call, file, save, store } = desk(t);
+  const id = save(file('old.c1rec', withoutClock()));
+  const said = async (verb) => JSON.stringify((await call(verb, { id })).gaps);
+  assert.doesNotMatch(await said('overview'), /saved without times/);
+  store.update('instances', id, { ended: new Date(0).toISOString() }); // As it was written then
+  assert.match(await said('overview'), /saved without times/);
+  assert.match(await said('show'), /saved without times/);
+});

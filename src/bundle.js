@@ -130,7 +130,7 @@ export function completeness(store, id) {
   const web = requests.filter((r) => /^https?:/.test(r.url));
   const page = pageOf(instance.url ?? '');
   const address = (r) => `${r.method} ${r.url}`;
-  const gaps = store.all('SELECT what, detail FROM gaps WHERE instance=?', id);
+  const gaps = store.gapsOf(id);
   const parts = {
     'the answers of the browser: times, random numbers and keys will be others': config.tape ? [] : [page],
     'some answers of the browser, which were only counted': config.tape && !config.exact ? [page] : [],

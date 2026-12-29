@@ -235,7 +235,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
         ...summary(wholeSession(id)),
         requests: store.all('SELECT id,target,method,url,type,status,error,mime,req_body,resp_body FROM requests WHERE instance=? ORDER BY id', id),
         scripts: store.all('SELECT id,target,kind,url,hash FROM scripts WHERE instance=? ORDER BY id', id),
-        gaps: store.all('SELECT what,detail FROM gaps WHERE instance=?', id),
+        gaps: store.gapsOf(id),
       }),
     },
     request: {

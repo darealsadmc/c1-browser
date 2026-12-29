@@ -30,6 +30,10 @@ const PLACED = ['events', 'scripts', 'requests', 'frames', 'texts'];
 // What somebody made from sessions says of which places. HeldBack.mayTellMade() asks for it.
 const MADE = ['notes', 'marks', 'names', 'checked_code'];
 
+// A recording that did not say when it was made was once saved with the time 0 for every event.
+const WITHOUT_TIMES = new Date(0).toISOString();
+const NO_TIMES = 'saved without times: times and order of its events are wrong. Saving the recording again repairs it';
+
 const LOCKED = 5; // SQLITE_BUSY
 // SQLite waits for other programs by itself, except while a new store gets its journal.
 function patiently(run) {
@@ -137,6 +141,12 @@ export class Store {
   get(hash) {
     if (hash) this.#asker.mayRead(hash);
     return hash ? fs.readFileSync(this.#file(hash)) : Buffer.alloc(0);
+  }
+  /** What is known to be missing in a session: [{ what, detail }]. */
+  gapsOf(id) {
+    const gaps = this.all('SELECT what, detail FROM gaps WHERE instance=?', id);
+    const [untimed] = this.all('SELECT id FROM instances WHERE id=? AND ended=?', id, WITHOUT_TIMES);
+    return untimed ? [...gaps, { what: 'recording', detail: NO_TIMES }] : gaps;
   }
   instance(id) {
     const row = this.db.prepare('SELECT * FROM instances WHERE id=?').get(id);

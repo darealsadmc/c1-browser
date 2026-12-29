@@ -86,7 +86,7 @@ const saved = (store, id) => {
   const made = store.all('SELECT kind, count(*) n FROM scripts WHERE instance=? GROUP BY kind', id);
   return {
     about: { id: i.id, complete: !!i.ended }, pages, started, items: all(store, id),
-    scripts: Object.fromEntries(made.map(m => [m.kind, m.n])), gaps: store.all('SELECT what, detail FROM gaps WHERE instance=?', id),
+    scripts: Object.fromEntries(made.map(m => [m.kind, m.n])), gaps: store.gapsOf(id),
   };
 };
 const pageNumber = (pages, id) => { const n = pages.findIndex(p => p.id === id); return n < 0 ? null : n + 1; };
