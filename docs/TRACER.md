@@ -256,6 +256,10 @@ With a second recording, an entry of a list that no instruction writes to become
 is marked, `3 /* assumed */`, and the first lines say what is assumed and how many checks are left out. A field such as `s.length` or a value
 that was given always stays under the name of its source.
 
+A parameter has the recorded value as its default, so the program can be run as it stands. The line behind the heading,
+`[v, v2] = Object.assign([v, v2], arguments)`, is there because JavaScript uses a default for `undefined` too, and that is an input like
+any other (`src/program-heading.js`).
+
 **How sure a program is** stands before it, in `summary`, `listing` and `code`, and in the interface:
 
 | State | Meaning |

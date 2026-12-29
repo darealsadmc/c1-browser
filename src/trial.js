@@ -5,6 +5,7 @@
 // A trial finds what is wrong for one of its inputs. What is wrong only in a small range that none of them meets stays
 // unseen, so an agreement is no proof.
 import { peeled } from './peel.js';
+import { withoutDefaults } from './program-heading.js';
 import { isNoRoom } from './run-script.js';
 import { Ref } from './shadow.js';
 import { takesMemory } from './takes-memory.js';
@@ -150,11 +151,7 @@ function programFor(made, lifted, entry, all, rounds) {
   const listOf = new Map(entry.objects.map(({ path, id }) => [JSON.stringify(path.map(String)), id]));
   const whole = new Set(listOf.values());
   // Without what each parameter was, or `undefined` could not be given.
-  const heading = `function vm(${made.params.map(({ name }) => name).join(', ')}) {`;
-  const code = withTurns(
-    made.code.replace(/^function vm\(.*\) \{$/m, () => heading),
-    rounds,
-  );
+  const code = withTurns(withoutDefaults(made.code, made.params), rounds);
   const { lines, args, unknown, names } = peeled({ ...made, code }, lifted.globals, { heldFrom: whole });
   if (unknown.length) return null;
   const at = new Map(entry.inputs.flatMap(({ params }, n) => params.map((name) => [name, n])));

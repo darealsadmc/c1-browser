@@ -25,6 +25,7 @@ import { Beginning, cellOf, Guests } from './guests.js';
 import { addressLists, blockOf, functionsOf, instructionsOf } from './instructions.js';
 import { NeverRan } from './never-ran.js';
 import { openParts } from './open-parts.js';
+import { headingOf } from './program-heading.js';
 import { Ref } from './shadow.js';
 import { isStandard } from './standard.js';
 import { structure } from './structure.js';
@@ -547,9 +548,6 @@ export function decompile(lifted, explained, { run: index = 0, others = [] } = {
   const { params, given, starts } = start;
   const isInterpreter = [...all.values()].some((f) => isDispatcher(f.blocks));
   const takes = [...params, ...given];
-  const heading = takes
-    .map((p) => (p.value instanceof Ref || p.value === UNKNOWN ? p.name : `${p.name} = ${text(num(p.value))}`))
-    .join(', ');
   const found = algorithmsIn(
     [...all.values()].map((f) => ({ name: f.guest.name, blocks: f.blocks, numbers: () => numbersIn(lifted, f.guest) })),
     main.initial,
@@ -574,12 +572,7 @@ export function decompile(lifted, explained, { run: index = 0, others = [] } = {
     rests.push(
       `the handlers stand where they stood in the recording, and ${lifted.unfollowed.join(', ')} can move them`,
     );
-  const lines = [
-    { text: `function vm(${heading}) {` },
-    ...assumptions(leftOut.length, inside),
-    ...inside,
-    { text: '}' },
-  ];
+  const lines = [...headingOf(takes, assumptions(leftOut.length, inside)), ...inside, { text: '}' }];
   const listed = joinedListing(parts.map((f) => f.listing()));
   const ran = new Set(listed.filter((r) => r.count).map((r) => r.pc));
   const code = marked(lines, found, new Set(listed.map((r) => r.pc).filter((pc) => !ran.has(pc))));

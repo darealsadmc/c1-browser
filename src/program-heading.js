@@ -1,0 +1,21 @@
+// The heading of a decompiled program. Its parameters have the recorded values as defaults, so that it can be run as it
+// stands. JavaScript uses a default for `undefined` as well, and that is an input like any other.
+import { num, text, UNKNOWN } from './formula.js';
+import { Ref } from './shadow.js';
+
+const HEADING = /^function vm\(.*\) \{$/m;
+const GIVEN = /^ {2}\[.*\] = Object\.assign\(\[.*\], arguments\);.*\n/m;
+
+/** The first lines of a program with these parameters, [{ name, value }]. `between` stands behind the heading. */
+export function headingOf(params, between = []) {
+  const hasDefault = ({ value }) => !(value instanceof Ref) && value !== UNKNOWN;
+  const all = params.map((p) => (hasDefault(p) ? `${p.name} = ${text(num(p.value))}` : p.name));
+  const lines = [{ text: `function vm(${all.join(', ')}) {` }, ...between];
+  if (!params.some((p) => hasDefault(p) && p.value !== undefined)) return lines;
+  const names = `[${params.map(({ name }) => name).join(', ')}]`;
+  return [...lines, { text: `  ${names} = Object.assign(${names}, arguments); // Also what is given as undefined` }];
+}
+
+/** The program for a caller that gives every parameter. In a trace each is an argument then, and nothing else. */
+export const withoutDefaults = (code, params) =>
+  code.replace(HEADING, () => `function vm(${params.map(({ name }) => name).join(', ')}) {`).replace(GIVEN, '');

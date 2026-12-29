@@ -1,5 +1,6 @@
 // The program of a VM as a script that runs by itself, with what it found in the recording. If the program is itself an
 // interpreter, this script is recorded and lifted again, which takes the next VM out.
+import { withoutDefaults } from './program-heading.js';
 import { Ref } from './shadow.js';
 import { KINDS } from './source-slice.js';
 import { isStandard } from './standard.js';
@@ -156,7 +157,7 @@ export function peeled(made, globals = new Map(), { isWatched = false, heldFrom 
     ...(missing.length ? [`function missing(what) { return () => stopped(${literal(NEEDS)} + what); }`] : []),
     ...(isWatched ? [WATCHED] : []),
     ...(heldFrom ? [HELD] : []),
-    made.code,
+    withoutDefaults(made.code, made.params),
   ];
   return { lines: [...before, ...lines], call: `vm(${args.join(', ')})`, args, unknown, names, missing, collections };
 }
