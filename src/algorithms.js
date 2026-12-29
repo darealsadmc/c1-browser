@@ -1,8 +1,10 @@
 // Names known hashes, ciphers and generators in decompiled code, by their constants and by what is done with them.
 //
 // How sure an answer is:
-//   strong     every constant that tells it from its relatives is there. A copy with another number of rounds or
-//              other shifts can look the same, so only its results prove that it is the original
+//   strong     every constant that tells it from its relatives is there, and every distance by which it turns words.
+//              A copy with another number of rounds, or with its turns in other places, can look the same, so only
+//              its
+//              results prove that it is the original
 //   likely     most of it is there. `missing` names what was not seen, `changed` a constant that is close to the
 //              right one
 //   possible   only a sign that other code can have as well
@@ -14,6 +16,7 @@ const str = JSON.stringify;
 const u32 = (n) => n >>> 0;
 const hex = (n) => (n > 255 ? `0x${n.toString(16)}` : String(n));
 
+const WORD = 32; // Bits
 const NEEDED = 8; // Entries of a table that have to be right
 
 const WRONG = 0.25; // Part of a table that may be wrong for it to be a changed copy
@@ -45,6 +48,27 @@ export function tablesIn(initial) {
     }
   }
   return out;
+}
+
+// Lists that can be distances for turning a word: Map place -> number, with at least four small numbers. The program
+// found them, or it fills them entry by entry.
+function distancesIn(functions, initial) {
+  const lists = new Map();
+  const add = (id, key, v) => {
+    if (!lists.has(id)) lists.set(id, new Map());
+    lists.get(id).set(Number(key), v);
+  };
+  for (const [place, v] of initial?.cells ?? []) {
+    const [, id, key] = /^(\d+)\.(\d+)$/.exec(place) ?? [];
+    if (id !== undefined) add(id, key, v);
+  }
+  for (const [n, { blocks }] of functions.entries()) {
+    for (const { to, f } of blocks.flatMap((b) => b.body)) {
+      if (to?.[0] === 'cell' && isNum(to[2])) add(`${n} ${str(to[1])}`, to[2][1], isNum(f) ? f[1] : null);
+    }
+  }
+  const isDistance = (v) => Number.isInteger(v) && v > 0 && v < WORD;
+  return [...lists.values()].filter((list) => list.size >= 4 && [...list.values()].every(isDistance));
 }
 
 // What the formulas of one function do with constants. `at`: the address where a constant was used first.
@@ -89,7 +113,32 @@ function usesIn(blocks) {
     for (const s of b.body) [look(s.f, s.pc), look(s.to, s.pc)];
     ending(b.end, b.pc);
   }
-  return { seen, orders: ordersIn(blocks, valueOf) };
+  return { seen, orders: ordersIn(blocks, valueOf), ...turnsIn(blocks, { seen, valueOf }) };
+}
+
+// Turning a word to the left by n is `x << n | x >>> 32 - n`. Adds "turn n" to what was seen, and gives
+// { turned: the distances of whole turns in one formula, isByVariable: whether some distance is no constant }.
+function turnsIn(blocks, { seen, valueOf }) {
+  for (const [key, pc] of [...seen]) {
+    const n = Number(/^<< (\d+)$/.exec(key)?.[1]);
+    if (n > 0 && n < WORD && seen.has(`>>> ${WORD - n}`)) seen.set(`turn ${n}`, pc);
+  }
+  const turned = new Set();
+  const byVariable = new Set();
+  for (const s of blocks.flatMap((b) => b.body)) {
+    for (const g of walk(s.f)) {
+      const [op, x, by] = operation(g);
+      if (/^(<<|>>>)$/.test(op) && valueOf(by) === undefined) byVariable.add(op);
+      if (!/^[|^+]$/.test(op)) continue;
+      const halves = [x, by].map(operation);
+      const left = halves.find(([o]) => o === '<<');
+      const right = halves.find(([o]) => o === '>>>');
+      if (!left || !right || !same(left[1], right[1])) continue;
+      const n = valueOf(left[2]);
+      if (n > 0 && n + valueOf(right[2]) === WORD) turned.add(n);
+    }
+  }
+  return { turned, isByVariable: byVariable.size === 2 };
 }
 // Math.imul(a, b) and a * b are one operation here, and >> is as good as >>> for a shape.
 function operation(g) {
@@ -152,7 +201,7 @@ const FAMILY_CONSTANTS = new Set([
 // Which hash a function belongs to that has the start values of a family. The numbers of the rounds can stand in
 // another
 // function or in a list, but not in one that has start values of its own: that one has its rounds for itself.
-function familyOf(family, use, used, { tables, listed }) {
+function familyOf(family, use, used, { tables, listed, distances }) {
   const { start, least = Math.ceil(start.length / 2), members } = family;
   const own = new Set(constantsOf(use));
   const hasStart = (constants) => start.filter((n) => constants.has(n)).length >= least;
@@ -176,10 +225,12 @@ function familyOf(family, use, used, { tables, listed }) {
       return is === null ? [] : [{ expected: hex(n), is: hex(is) }];
     });
     const unseen = uses.filter((u) => !places.some((p) => p.seen.has(u.join(' '))));
+    const turn = turnsOf(member, { use, places, distances });
     const missing = [
       ...lost.map(hex),
       ...(table && !read && !isInCode ? ['its table'] : []),
       ...unseen.map((u) => u.join(' ')),
+      ...turn.missing,
     ];
     // What speaks for this one and not only for the family, and what speaks against it.
     const signs = [
@@ -187,18 +238,38 @@ function familyOf(family, use, used, { tables, listed }) {
       ...(read || isInCode ? [table] : []),
     ];
     const against = members.flatMap((m) => m.all).filter((n) => own.has(n) && !all.includes(n)).length;
-    const isWhole = !missing.length && !read?.changed.length;
+    const isWhole = !missing.length && !read?.changed.length && !turn.changed.length;
     return {
       name: member.name,
       isWhole,
       against,
       signs,
       missing,
-      changed: [...changed, ...(read?.changed ?? [])],
-      hasUses: uses.length > 0 && !unseen.length,
+      changed: [...changed, ...(read?.changed ?? []), ...turn.changed],
+      hasUses: uses.length + turn.count > 0 && !unseen.length && !turn.missing.length,
     };
   });
   return chosen(looked);
+}
+// Whole bytes are turned to change their order, which says nothing about a hash.
+const SWAPS = new Set([8, 16, 24]);
+// What the turns of a program say about one member: { count: its distances, missing, changed }. A distance can stand in
+// the code or in a list, and there in a certain order.
+function turnsOf({ turns = [], orders = [] }, { use, places, distances }) {
+  if (!turns.length) return { count: 0, missing: [], changed: [] };
+  const lists = places.some((p) => p.isByVariable) ? distances : [];
+  const inOrder = lists.filter((l) => orders.some((order) => [...l].every(([k, n]) => n === order[k])));
+  const isIn = (some, n) =>
+    places.some((p) => p.seen.has(`turn ${n}`)) || some.some((l) => [...l.values()].includes(n));
+  const lost = turns.filter((n) => !isIn(lists, n));
+  const isShuffled = orders.length > 0 && !lost.length && !turns.every((n) => isIn(inOrder, n));
+  const other = [...use.turned].filter((n) => !turns.includes(n) && !SWAPS.has(n));
+  const said = (n) => (n === undefined ? 'no such turn' : `turn by ${n}`);
+  return {
+    count: turns.length,
+    missing: [...lost.map(said), ...(isShuffled ? ['the order of its turns'] : [])],
+    changed: other.map((n, k) => ({ expected: said(lost[k]), is: said(n) })),
+  };
 }
 // One member, or all that the same signs speak for.
 function chosen(looked) {
@@ -225,12 +296,13 @@ export function algorithmsIn(functions, initial) {
   const listed = initial
     ? [...initial.cells.values()].filter((v) => Number.isInteger(v) && u32(v) > 0xffff).map(u32)
     : [];
+  const distances = distancesIn(functions, initial);
   const out = [];
   const used = functions.map(({ name: inside, blocks }) => ({ inside, ...usesIn(blocks) }));
   const taken = new Set();
   for (const use of used) {
     for (const family of FAMILIES) {
-      const found = familyOf(family, use, used, { tables, listed });
+      const found = familyOf(family, use, used, { tables, listed, distances });
       if (!found) continue;
       const here = family.start.filter((n) => use.seen.has(String(n)));
       const pc = Math.min(...here.map((n) => use.seen.get(String(n))));

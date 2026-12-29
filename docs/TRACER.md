@@ -301,13 +301,14 @@ name of that value.
 `src/algorithms.js` names hashes, ciphers and generators by their constants, by what is done with them, and by tables that were read. The
 name stands behind the line where the first constant is used. `strong`: every constant that tells it from its relatives is there. `likely`:
 most of it is; `missing` names what was not seen, and `changed` a constant that is close to the right one (a few bits or one byte), with
-both values. `possible`: a sign that other code has too. Other shifts or another number of rounds are not noticed for the hashes below; only
-the results of a program prove that it is the original.
+both values. `possible`: a sign that other code has too. For the hashes below, every distance by which they turn words belongs to the signs
+as well, in the code or in a list: SHA-1 with a turn by 6 in the place of 5 is `likely`, and both numbers are named. Not noticed are another
+number of rounds and turns that changed places in the code; only the results of a program prove that it is the original.
 
 Many hashes begin with the same numbers. MD5, SHA-1, RIPEMD-160, MD4 and RIPEMD-128 share four, SHA-1 and RIPEMD-160 also the fifth and three
 constants of their rounds; SHA-512 holds the start of SHA-256, and BLAKE2 has them too. Such a hash is only named alone if no relative
-fits what was found, otherwise all that fit are named. What has no constant for itself needs its shifts: `<< 1` for SHA-1 (SHA-0 lacks it),
-those of MD4 and of BLAKE2. BLAKE2s and BLAKE3 are not told apart.
+fits what was found, otherwise all that fit are named. What has no constant for itself is known by its turns: the one by 1 for SHA-1 (SHA-0
+lacks it), those of MD4 and of BLAKE2. BLAKE2s and BLAKE3 are not told apart.
 
 ### What the VM is for
 
