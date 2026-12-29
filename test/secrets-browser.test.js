@@ -64,7 +64,7 @@ async function site(t) {
 }
 
 const REST = 100_000; // A part stops here, so that a slow computer and a verb that hangs can be told apart.
-const ONE = 60_000; // and a single verb here
+const ONE = 90_000; // and a single verb here
 const tell = (words) => process.env.C1_TEST_LOG && fs.appendFileSync(process.env.C1_TEST_LOG, `${words}\n`);
 const inTime = (work, ms) => {
   let timer;

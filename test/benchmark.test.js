@@ -1,9 +1,10 @@
 // The known answers of the benchmark have to be right themselves. Nothing here runs the analysis.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import { instead } from '../bench/benchmark/analyse.js';
-import { CASES, caseNamed } from '../bench/benchmark/cases.js';
+import { CASES, caseNamed, QUICK } from '../bench/benchmark/cases.js';
 import { judge, statesFor } from '../bench/benchmark/compare.js';
 import { changesSince } from '../bench/benchmark/numbers.js';
 import { walk } from '../bench/benchmark/truth.js';
@@ -92,6 +93,24 @@ test('what a listing says it does not know is no wrong answer', () => {
   assert.equal(verdict(said('r2 = r0 + r1;', { ran: false })), 'unknown');
   assert.equal(verdict(said('r2 = r0 + r1;', { when: 'r0 === 3' })), 'partly');
   assert.equal(verdict(said('r2 = r0 + other;')), 'not compared');
+});
+
+test('the quick check has every case it names, with numbers to hold it against, and does not judge time', () => {
+  const kept = JSON.parse(fs.readFileSync(new URL('../bench/benchmark/kept.json', import.meta.url), 'utf8'));
+  for (const name of QUICK) {
+    const { part } = CASES.find((one) => one.name === name);
+    assert.equal(kept[`${part} ${name} failed`], 0, name);
+    assert.ok(kept[`${part} ${name} answers right`] > 0, name);
+  }
+  const before = { 'own a failed': 0, 'own a answers right': 4, 'own a seconds': 2 };
+  const slow = { ...before, 'own a seconds': 60 };
+  assert.deepEqual(changesSince(before, slow, { isTimed: false }), { lines: [], worse: false });
+  assert.equal(changesSince(before, slow).worse, true);
+  const broken = { 'own a failed': 1, 'own a answers right': 0 };
+  assert.deepEqual(changesSince(before, broken).lines, [
+    'WORSE    own a failed: 0 -> 1',
+    'WORSE    own a answers right: 4 -> 0',
+  ]);
 });
 
 test('a change between two runs is named, and time only when it is large', () => {

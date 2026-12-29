@@ -64,7 +64,9 @@ test(
     const c1 = await browser.open('chrome://c1/#Agents');
     const chosen = () => c1("document.querySelector('[data-redact][aria-checked=true]')?.dataset.redact");
     await until('the choice', chosen, (x) => x === 'true');
-    const { agents } = JSON.parse(await c1("fetch('chrome://c1/state').then((r) => r.text())"));
+    const { agents } = JSON.parse(
+    await c1("import('/platform.js').then(({ request }) => request('state')).then((state) => JSON.stringify(state))"),
+  );
     const isKnown = typeof agents.redact === 'boolean';
     t.diagnostic(isKnown ? 'this build knows the setting' : 'this build is from before the setting');
     const rights = await until(
