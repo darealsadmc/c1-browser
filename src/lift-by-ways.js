@@ -4,8 +4,8 @@
 // every way that none of those went. src/instruction-ways.js says what counts as one way.
 //
 // What it gives has these instructions and no others, so it says what the handlers do. It is no program: what lay
-// between them is not in it. Nothing in C1 uses it: in 29 of 96 small programs it differs from the whole walk, and why is
-// not looked into.
+// between them is not in it. Nothing in C1 uses it: in 29 of 96 small programs it differs from the whole walk, and
+// why is not looked into.
 import { instructionWays } from './instruction-ways.js';
 import { lift } from './lift.js';
 

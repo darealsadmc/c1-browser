@@ -109,7 +109,14 @@ const HALF = 0.5;
 export const OWN = 'own';
 export const WORKED_OUT = 'worked out';
 export const LOOKED = 3e6; // Steps in which a dispatcher is looked for. Behind them only new code is read
-const place = (f, i) => `${f.code.number}:${i.offset}`;
+const places = noteBook(); // Of a bytecode, its place as a text
+const place = (f, i) => {
+  const known = places.get(i);
+  if (known) return known;
+  const text = `${f.code.number}:${i.offset}`;
+  places.set(i, text);
+  return text;
+};
 // The name of a register in the formulas, `f12.r3`. Each is asked for millions of times.
 const registers = new Map(); // Name -> by the number of the function
 const registerName = (code, name) => {
@@ -319,10 +326,11 @@ class Names {
   constructor(given = new Map()) {
     this.#given = given;
   }
-  see(v, site, run) {
+  // It is met by the bytecode `i` of `f`.
+  see(v, f, i, run) {
     let use = this.#uses.get(v.id);
     this.#time++;
-    if (!use) this.#uses.set(v.id, (use = { v, site, first: this.#time, runs: new Set() }));
+    if (!use) this.#uses.set(v.id, (use = { v, site: place(f, i), first: this.#time, runs: new Set() }));
     use.last = this.#time;
     use.runs.add(run);
   }
@@ -375,9 +383,9 @@ class Handlers {
     if (op !== 'cell' || !isCode(v) || v.what === 'native') return;
     if (object.v instanceof Ref && !this.#written.has(cell)) this.#all.add(v.id);
   }
-  wrote(cell, v) {
+  wrote(cell, v, { v: { id } }) {
     this.#written.add(cell);
-    if (!isCode(v)) this.#mixed.add(Number(cell.split('.')[0]));
+    if (!isCode(v)) this.#mixed.add(Number(id));
   }
   has(table, v) {
     return isCode(v) && (this.#all.has(v.id) || !this.#mixed.has(table.id));
@@ -564,6 +572,7 @@ function cut(records, dispatch, about, most) {
   let counter; // What the program counter holds now
   let upcoming; // The same for a run that has not begun yet
   let total = 0; // Steps so far
+  let hasFormulas = true; // This one, or it is the first pass, which has to look at what formulas would hold
   let leaving = null; // The function that a call led to, out of the VM
   // What got a value outside of any run -> its node: variables, and cells like `12.3` with an object of the browser.
   const outside = new Map();
@@ -603,7 +612,8 @@ function cut(records, dispatch, about, most) {
   const pieces = new Map(); // Where pieces of a program come from -> the program
   // Asked for every part of every formula, and a node never changes, so each is worked out once.
   const units = noteBook();
-  const belongs = noteBook(); // Twice the number of the instruction it was asked for, and one more if it is a part of it
+  // Twice the number of the instruction that a node was asked for, and one more if it is a part of it
+  const belongs = noteBook();
   const unitAt = (node) => {
     const known = units.get(node);
     if (known) return known;
@@ -900,6 +910,7 @@ function cut(records, dispatch, about, most) {
     let goOn;
     ({ run, step, stretch, opcodeNode, handler, counter, goOn } = waiting.pop());
     goOn();
+    hasFormulas = first || step.n < formulas;
   };
 
   const selections = new Selections((kind, value, reads, f, i) => {
@@ -981,6 +992,7 @@ function cut(records, dispatch, about, most) {
     step = { run: run.index, read, pc: key.v, opcode, kind: opcode, stretches: [], at: shadow.steps };
     if (parts) step.place = shadow.position; // In the bytes of the trace
     step.n = states ? states.begin(step) : total;
+    hasFormulas = first || step.n < formulas;
     total++;
     stretch = new Stretch('start');
     if (moving) stand(positionOf(key, moving));
@@ -1081,7 +1093,7 @@ function cut(records, dispatch, about, most) {
   };
   shadowEyes.touch = (object) => {
     if (first && object.v instanceof Ref)
-      names.see(object.v, place(running, bytecode), run && !away() ? run.index : runs.length);
+      names.see(object.v, running, bytecode, run && !away() ? run.index : runs.length);
   };
   shadowEyes.load = (node, object, key) => {
     if (isBefore()) inputs.load(node, object);
@@ -1098,7 +1110,7 @@ function cut(records, dispatch, about, most) {
       if (step !== was) picked(node, object);
       return;
     }
-    if (stretch && isMemory(object, key)) meet(object, key);
+    if (stretch && hasFormulas && isMemory(object, key)) meet(object, key);
     // Also what no formula names in the end: another step may need it to try its formula here.
     if (
       stretch &&
@@ -1249,7 +1261,7 @@ function cut(records, dispatch, about, most) {
     if (isBefore()) inputs.branch(node, outcome, f, i);
     const was = step;
     branch(node, outcome, f, i);
-    if (stretch && step === was && !away()) stretch.conditions.push({ node, outcome, key: `${place(f, i)}` });
+    if (stretch && hasFormulas && step === was && !away()) stretch.conditions.push({ node, outcome, key: place(f, i) });
   };
   // Taking from an empty list leaves its length as it is. That is another way than taking what is there.
   shadowEyes.empty = (length) => {
@@ -1279,7 +1291,7 @@ function cut(records, dispatch, about, most) {
       if (!began.has(cell)) began.set(cell, originOf(node));
       return;
     }
-    if (first && run) handlers.wrote(cell, node.v);
+    if (first && run) handlers.wrote(cell, node.v, object);
     if (table && object.v === table && isCode(node.v)) asksIfGiven([key, placeIn(node)]);
     if (table && object.v === table && handlers.has(table, node.v)) {
       // One that was in the list before only gets another place there. The listing tells that, as any other effect.

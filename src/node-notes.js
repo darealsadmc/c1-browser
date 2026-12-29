@@ -1,5 +1,5 @@
-// What is found out about a node of a formula, kept in the node itself. A WeakMap does the same: it is asked millions of
-// times for each trace, and has to look for the node each time.
+// What is found out about a node of a formula, kept in the node itself. A WeakMap does the same, but it is asked
+// millions of times for each trace and has to look for the node each time.
 //
 // A private field can be put into any object by a constructor that returns it. Nobody else sees it, a copy of the node
 // does not have it, and each book has a field of its own.

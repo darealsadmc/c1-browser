@@ -30,6 +30,7 @@ export const OTHER = Symbol('not a value that is kept');
 export const isSame = (mine, v) =>
   Object.is(mine, v) ||
   (typeof mine === 'string' && v instanceof Ref && v.length === mine.length && mine.startsWith(v.about));
+const SMALL = 2 ** 31; // Below that, numbers can be parted by their bits
 const MOST_CELLS = 50_000; // Places that are known before the old ones are looked through
 const MOST_PASSED = 50; // Entries of a list that apply() passes on
 const PURE =
@@ -462,18 +463,24 @@ export class Shadow {
     while (!in_.done && this.steps - this.skipped < until) {
       this.position = in_.at;
       const head = in_.varint();
-      const rest = Math.floor(head / 4) - (head % 4 === 1 || head % 4 === 2 ? gone : 0);
-      const skipped = head % 4 === 1 ? this.calls.get(this.position) : undefined;
-      if (head % 4 !== 3) gone = 0;
+      const kind = head & 3;
+      const rest = (head < SMALL ? head >> 2 : Math.floor(head / 4)) - (kind === 1 || kind === 2 ? gone : 0);
+      if (kind === 0) {
+        gone = 0;
+        this.#step(in_, number(rest < SMALL ? rest >> 1 : Math.floor(rest / 2)), rest % 2 === 1);
+        continue;
+      }
+      const skipped = kind === 1 ? this.calls.get(this.position) : undefined;
+      if (kind !== 3) gone = 0;
       if (skipped) {
         if (rest) this.#leave(rest);
         this.#endFinished();
         this.#skip(in_, skipped);
         gone = skipped.gone;
-      } else if (head % 4 === 3) {
+      } else if (kind === 3) {
         this.defined.push(this.position);
         this.#define(in_);
-      } else if (head % 4 === 1) {
+      } else if (kind === 1) {
         const { text, code } = this.#enter(in_, rest);
         if (text === undefined) continue;
         const frame = this.#frames.pop();
@@ -482,11 +489,7 @@ export class Shadow {
         this.#skip(in_, { ...range, steps: 0 });
         gone = range.gone;
         this.#eyes.glanced(frame, range);
-      } else {
-        if (head % 4 === 2) {
-          if (rest) this.#leave(rest);
-        } else this.#step(in_, number(Math.floor(rest / 2)), rest % 2 === 1);
-      }
+      } else if (rest) this.#leave(rest);
     }
     this.next = in_.at;
     this.#gone = gone;

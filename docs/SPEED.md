@@ -65,6 +65,19 @@ measured again:
 | virtualized and then confused | 9.7 million | 3.56 to 3.60 s, 266 to 271 MB | 0.70 to 0.71 s, 150 to 156 MB |
 | a VM over a long list | 3.46 million | 0.62 to 0.65 s, 130 MB | 0.14 s, 75 MB |
 
+What still follows every value, in seconds of computing, three runs each, old and new in turn or one after the other, other work beside
+them. The process used at most 383 to 423 MB before and 352 to 380 MB now:
+
+| | Steps | Whole search for decoders | Both passes of the lift |
+|---|---|---|---|
+| a VM over a long list, before | 3.46 million | 2.31 to 2.44 | 9.89 to 11.17 |
+| now | | 1.84 to 2.11 | 7.44 to 7.70 |
+| a VM over a long text, before | 3.58 million | 2.36 to 2.50 | 9.58 to 10.72 |
+| now | | 1.91 to 2.09 | 6.59 to 7.17 |
+
+If it goes on like that, 100 million steps need 4 to 5 minutes for these two alone. That is worked out, not measured. Two smaller VMs
+behind other obfuscators (0.4 and 1.9 million steps) showed no difference: there most of the time is not in the steps.
+
 ## What has to be known before the templates
 
 Four things come from the whole trace and not from one stretch: which variable is the position in the program, what the functions that decode
