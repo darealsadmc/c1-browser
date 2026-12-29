@@ -508,6 +508,19 @@ export function blockOf(n, { fixed, operands, functions, lists, tables, leave, o
   // Where nothing ever threw, a call is just a call: an error there leaves the program, as it does in any function.
   const threw = (w) => w.conditions.some(([f]) => f[0] === 'threw');
   const caught = [...n.seen].some(threw);
+  // What each question was answered by the ways, worked out once: an instruction that reads a long text asks hundreds.
+  let answers = null;
+  const isSplit = (f, answer) => {
+    if (!answers) {
+      answers = new Map();
+      for (const [g, said] of n.ways.flatMap((o) => o.conditions)) {
+        const key = str(fill(g));
+        if (!answers.has(key)) answers.set(key, new Set());
+        answers.get(key).add(said);
+      }
+    }
+    return [...(answers.get(str(f)) ?? [])].some((said) => said !== answer);
+  };
   const ways = new Map();
   for (const w of n.ways) {
     if (!isExplained(w) || (!caught && threw(w))) continue;
@@ -525,7 +538,7 @@ export function blockOf(n, { fixed, operands, functions, lists, tables, leave, o
       const isSure = tables.isTable(f);
       const [asked, , kind] = w.conditions[k];
       if (!isSure && !(kind === SAME_PLACE ? tables.asksForOwnPlace(f) : tables.asksForPlace(asked, w))) return false;
-      if (n.ways.some((o) => o.conditions.some(([g, other]) => same(fill(g), f) && other !== answer))) return false;
+      if (isSplit(f, answer)) return false;
       leave(answer ? text(f) : `!(${text(f)})`, n.pc, isSure);
       return true;
     });
