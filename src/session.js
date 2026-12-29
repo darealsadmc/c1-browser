@@ -197,7 +197,7 @@ export class Session {
       const type = TYPES[header(sentHeaders, 'sec-fetch-dest')];
       this.#change(item, { ...(!item.wanted && !['WebSocket', 'WebTransport'].includes(item.method) && { method: f.method }), sentHeaders, type, own: type || item.page || item.stack.length ? undefined : item.own });
     } else if (item && r.kind === 'NetworkResponse' && f.encoding === undefined) {
-      this.#change(item, { status: f.result, cached: !!f.flags || undefined, headers: headerLines(f.headers) });
+      this.#change(item, { status: f.result, waited: Math.max(0, this.#at(ms) - item.at), cached: !!f.flags || undefined, headers: headerLines(f.headers) });
     } else if (item && r.kind === 'NetworkData' && f.flags) item.sent += f.value.length;
     else if (item && r.kind === 'SocketData') {
       this.#change(item, f.flags & 1 ? { sent: item.sent + f.value.length } : { received: item.received + f.value.length });

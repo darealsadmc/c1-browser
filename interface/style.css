@@ -240,3 +240,16 @@ pre.dump { white-space: pre; }
 .everywhere [aria-pressed="true"] { background: var(--brand-wash); }
 .rows mark { background: var(--brand-wash); color: var(--brand); }
 .rows .first { color: var(--brand); font-weight: 600; }
+
+/* The parts of a request. The titles stay in sight while a long body scrolls. */
+.tabs { position: sticky; top: -12px; z-index: 2; display: flex; gap: 2px; margin: 8px -14px 0; padding: 4px 10px 0; overflow-x: auto; scrollbar-width: none; background: var(--card); border-bottom: 1px solid var(--rule); }
+.tabs button { padding: 4px 7px 6px; color: var(--soft); font-weight: 500; white-space: nowrap; border-bottom: 2px solid transparent; }
+.tabs button:hover { color: var(--ink); }
+.tabs .soft-tab { opacity: 0.55; }
+.tabs [aria-selected="true"] { color: var(--brand); border-color: var(--brand); font-weight: 600; opacity: 1; }
+.tabbed > [role="tabpanel"] { padding-top: 6px; }
+.tabbed h3:first-child { margin-top: 8px !important; }
+.tabbed pre { max-height: none; }
+.time-bar { display: flex; gap: 1px; height: 10px; margin: 10px 0 4px; }
+.time-bar i { min-width: 1px; background: var(--send); border-radius: 0 2px 2px 0; }
+.time-bar .wait { background: var(--axis); border-radius: 2px 0 0 2px; }
