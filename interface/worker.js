@@ -1,4 +1,5 @@
 // Reads the recording while the browser writes it, and answers questions about it. The page stays quick, whatever a site does.
+import { Bindings } from './bindings.js';
 import { askedBy } from './asked-by.js';
 import { callGraph, executionTree, functionKey, isStep, stackGroups } from './execution.js';
 import { layoutOf } from './code-layout.js';
@@ -209,6 +210,9 @@ const answers = {
     const list = session.scripts.slice(from).filter(s => s.source).map(async s => [s.id, await sha256(bytesOf(s.source))]);
     return { count, digests: await Promise.all(list) };
   },
+  // What a name in a script stands for, and where the things that somebody named stand. The last script stays parsed.
+  binding: ({ id, at }) => bindingsOf(id).at(at) ?? null,
+  places: ({ id, things }) => things.map(thing => bindingsOf(id).placesOf(thing)),
   // The whole text of a script and how it is laid out.
   text({ id }) {
     const s = session.scripts[id];
@@ -254,6 +258,11 @@ const answers = {
     };
   },
 };
+let bound; // { id, bindings }
+function bindingsOf(id) {
+  if (bound?.id !== id) bound = { id, bindings: new Bindings(session.scripts[id].source) };
+  return bound.bindings;
+}
 let marked = []; // Numbers of the events that have a mark
 onmessage = async ({ data }) => {
   // The first message says what to read: files, or the session of this browser.

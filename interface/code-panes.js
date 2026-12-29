@@ -1,8 +1,10 @@
 // Where code is shown: the view of its own, the pane below a table that follows the chosen row, and small in the
 // details.
 import { CodeView } from './code-view.js';
-import { bytes, codeName, el, fnOf, resultOf, spot } from './format.js';
+import { bytes, codeName, count, el, fnOf, resultOf, spot } from './format.js';
+import { hideMenu, showMenu } from './column-menu.js';
 import { morphChildren } from './morph.js';
+import { nameForm } from './name-form.js';
 import { Places } from './places.js';
 
 const KEPT = 6; // Scripts that stay laid out
@@ -56,6 +58,7 @@ export class Code {
       site: app.site,
       follow: (who) => this.open(who.range ? { ...who, offset: who.range[0] } : who),
       resultOf: (id) => (app.item(id) ? resultOf(app.item(id)) : ''),
+      menu: (at, e) => this.#nameAt(view, at, e),
     });
     return view;
   }
@@ -78,6 +81,7 @@ export class Code {
   forget() {
     this.#docs.clear();
     this.#marked.clear();
+    this.#given.clear();
     for (const v of Object.values(this.#views)) v.clear();
   }
 
@@ -96,10 +100,7 @@ export class Code {
   async #put(view, who) {
     try {
       const doc = await this.doc(who.script);
-      view.show(
-        doc,
-        who.line === undefined && who.offset === undefined ? undefined : placeIn(doc, who),
-      );
+      view.show(doc, who.line === undefined && who.offset === undefined ? undefined : placeIn(doc, who));
       this.#mark(view, doc);
     } catch (e) {
       view.clear(e.message);
@@ -107,6 +108,7 @@ export class Code {
   }
   // Marks grow with the recording, and follow the filter and the chosen time.
   async #mark(view, doc) {
+    this.#give(view, doc);
     const { about, count } = this.#app.recorded();
     const question = JSON.stringify([doc.id, about]);
     const last = this.#marked.get(view);
@@ -116,6 +118,37 @@ export class Code {
     if (view.doc !== doc || marks.error) return;
     view.setMarks(marks);
     this.#drawBar();
+  }
+
+  // --- Names somebody gave: over those of the file wherever the same thing stands
+  #given = new Map(); // view -> { id, known }
+  async #give(view, doc) {
+    const { names, digests } = this.#app;
+    const last = this.#given.get(view);
+    if (last?.id === doc.id && last.known === names.known) return;
+    this.#given.set(view, { id: doc.id, known: names.known });
+    const digest = await digests.of(doc.id);
+    const mine = names.ofScript(digest).filter((n) => n.kind !== 'handler');
+    const places = mine.length ? await this.#ask({ ask: 'places', id: doc.id, things: mine }) : [];
+    if (view.doc !== doc) return;
+    const title = (n, { at, end }) => [doc.text.slice(at, end), n.note].filter(Boolean).join('\n');
+    const given = (Array.isArray(places) ? places : []).flatMap((list, k) =>
+      list.map((p) => ({ ...p, name: mine[k].name, title: title(mine[k], p) })),
+    );
+    view.setNames(given.sort((a, b) => a.at - b.at));
+  }
+  // The form for the name under the pointer. Nothing happens on a word that stands for nothing in this script.
+  async #nameAt(view, at, e) {
+    e.preventDefault();
+    const { doc } = view;
+    const found = await this.#ask({ ask: 'binding', id: doc.id, at });
+    if (!found || found.error) return;
+    const { name, uses, kind, start, end } = found;
+    const thing = { kind, script: await this.#app.digests.of(doc.id), start, end };
+    const head = el('p', { class: 'soft' }, `${name}  ${kind}, ${count(uses)} places`);
+    const form = nameForm(this.#app.names, thing, hideMenu);
+    showMenu(e.clientX, e.clientY, el('div', { class: 'name-menu' }, head, form));
+    form.querySelector('.name').focus();
   }
 
   // --- The view of its own

@@ -20,7 +20,7 @@ import { codeNavigator, codeTree } from './navigator.js';
 import { keptList } from './recordings.js';
 import { searchView } from './search-view.js';
 import { hangGraph } from './graph.js';
-import { bytes, clock, codeName, count, el, host, plural, say, since } from './format.js';
+import { bytes, clock, codeName, count, el, host, plural, say, setGiven, since } from './format.js';
 import { ROW, tsv } from './grid.js';
 import { morphChildren } from './morph.js';
 import { PARTIES } from './parties.js';
@@ -201,6 +201,7 @@ const app = {
   get names() { return names; },
   pickTime: (from, to) => pickTime(from, to),
   get marks() { return marks; },
+  get digests() { return digests; },
   markMenu: (thing, e) => markMenu(thing, e),
   get behind() { return backed.data; },
   get requestColumns() { return requestColumns; },
@@ -431,6 +432,7 @@ function read(files, recording) {
   jobs.clear();
   marks.forget();
   digests.forget();
+  named = null;
   totals = [];
   app.traced = null;
   app.isSampled = false;
@@ -599,6 +601,16 @@ async function look(page, count) {
   // What a file shows happened some other time, on whatever computer.
   app.change = visit?.summary && !opened ? visits.note(visit.url, visit.since, visit.summary) : null;
   later(300);
+}
+
+
+// Every view says a function by the name somebody gave it.
+let named = null; // { known, scripts } the names in use were made of
+function giveNames() {
+  const all = digests.all();
+  if (named?.known === names.known && named.scripts === all.length) return;
+  named = { known: names.known, scripts: all.length };
+  setGiven(all.flatMap(([script, digest]) => names.ofScript(digest).filter(n => n.kind === 'function').map(({ start, name }) => ({ script, start, name }))));
 }
 
 async function findScripts(page, count, families) {
@@ -896,6 +908,7 @@ function drawView() {
   names.want();
   if (marks.refresh(items) && /\bmark:/.test(wanted())) for (const asked of [stacked, surfaced, backed, found, requestColumns]) asked.forget();
   if (names.hasFunctions || (tab === 'Scripts' && marks.hasScripts)) digests.wantAll(items.length).then(isNew => isNew && later(0));
+  giveNames();
   const { list, fitting, from, to, start, alone } = chosenItems();
   if (tab === 'Code') {
     findScripts(page === 'all' ? null : current()?.id, items.length, true);

@@ -81,8 +81,19 @@ export const reading = (item) => (item.how ? item.name : spoken(item.name));
 const lastPart = (url) => (/^https?:/.test(url ?? '') ? nameAndPlace(url)[0] : null);
 // chunk.js:1:246220
 export const spot = (who) =>
-  who ? `${who.inline ? INLINE : (lastPart(who.url) ?? file(who.url, who.script))}${who.line ? `:${who.line}:${who.column ?? 0}` : ''}` : '';
-export const fnOf = (who) => (who ? who.fn || '(anonymous)' : '');
+  who
+    ? `${who.inline ? INLINE : (lastPart(who.url) ?? file(who.url, who.script))}${who.line ? `:${who.line}:${who.column ?? 0}` : ''}`
+    : '';
+// The names somebody gave to functions, for whoever shows them: number of the script and where the function begins.
+let given = new Map();
+const placeOf = (script, start) => `${script} ${start}`;
+/** functions: [{ script, start, name }] */
+export function setGiven(functions) {
+  given = new Map(functions.map(({ script, start, name }) => [placeOf(script, start), name]));
+}
+export const givenTo = (script, start) => given.get(placeOf(script, start));
+export const fnOf = (who) =>
+  who ? (given.size && who.range && givenTo(who.script, who.range[0])) || who.fn || '(anonymous)' : '';
 export const place = (who) => (who ? `${fnOf(who)} ${spot(who)}` : '');
 
 const HOW = {

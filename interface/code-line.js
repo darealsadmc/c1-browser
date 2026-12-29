@@ -28,7 +28,8 @@ export function within(list, from, to) {
   return out;
 }
 
-// Parts a piece at the ends of the ranges that touch it: { at, end, as: classes, data }
+// Parts a piece at the ends of the ranges that touch it: { at, end, as: classes, data, text }. A range with a `text` is
+// shown as that, a name somebody gave; when another range parts it, all of it stands in the first part.
 function parted(piece, ranges) {
   const end = piece.at + piece.text.length;
   const mine = ranges.filter((r) => r.at < end && r.end > piece.at);
@@ -36,10 +37,12 @@ function parted(piece, ranges) {
   const cuts = [...new Set([piece.at, end, ...mine.flatMap((r) => [r.at, r.end])])]
     .filter((c) => c >= piece.at && c <= end)
     .sort((a, b) => a - b);
-  return cuts.slice(0, -1).map((from, n) => ({
-    text: piece.text.slice(from - piece.at, cuts[n + 1] - piece.at),
-    ranges: mine.filter((r) => r.at <= from && r.end > from),
-  }));
+  return cuts.slice(0, -1).map((from, n) => {
+    const on = mine.filter((r) => r.at <= from && r.end > from);
+    const other = on.find((r) => r.text !== undefined);
+    const own = piece.text.slice(from - piece.at, cuts[n + 1] - piece.at);
+    return { text: other ? (other.at === from ? other.text : '') : own, ranges: on };
+  });
 }
 
 function tokensOf(pieces, ranges) {
@@ -163,6 +166,13 @@ export function lineOf(doc, line, state, marks, about) {
         'data-kind': s.events[0].kind,
         ...(s.events.length === 1 && !s.note ? { 'data-id': s.events[0].id } : { 'data-at': s.at }),
       },
+    })),
+    ...within(state.given ?? [], from, to).map((g) => ({
+      at: g.at,
+      end: g.end,
+      as: 'given',
+      text: g.isShort ? `${doc.text.slice(g.at, g.end)}: ${g.name}` : g.name,
+      data: { title: g.title },
     })),
     ...(state.here ? [{ at: state.here[0], end: state.here[1], as: 'here' }] : []),
     ...within(state.hits, from - state.hitSize, to).map((h) => ({

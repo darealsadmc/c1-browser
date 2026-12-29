@@ -48,3 +48,6 @@ button.note:hover { color: var(--ink); border-color: var(--axis); }
   .code-bar .facts { flex: 1 1 100%; text-align: left; }
   .gutter { width: 92px; }
 }
+/* A name somebody gave, where the file has another one */
+.given { border-bottom: 1px dotted var(--brand); }
+.name-menu { width: 300px; padding: 4px 10px; }

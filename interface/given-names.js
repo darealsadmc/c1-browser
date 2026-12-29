@@ -33,6 +33,18 @@ export class Names {
     return this.#known.of(thing);
   }
 
+  /** All names of a script, by the digest of its text: one for each thing. */
+  ofScript(digest) {
+    return this.#known.all().filter((n) => n.script === digest);
+  }
+  get hasFunctions() {
+    return this.#known.all().some((n) => n.kind === 'function');
+  }
+  /** Another one when there is something new. */
+  get known() {
+    return this.#known;
+  }
+
   // Reads again when that was some time ago.
   want() {
     if (Date.now() - this.#at < PAUSE) return;
