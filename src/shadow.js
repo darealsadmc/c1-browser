@@ -564,18 +564,29 @@ export class Shadow {
     if (caller) caller.entered = true;
     this.#frames.push(frame);
     this.#eyes.enter?.(frame, caller, passed);
+    const built = this.#builtBy(caller, values[0]);
     values.forEach((v, n) => {
       const node =
-        passed[n] && isSame(passed[n].v, v)
-          ? passed[n]
-          : v instanceof Ref || v === undefined
-            ? constant(v)
-            : passed[n]?.isOpen
-              ? { ...passed[n], v }
-              : this.#given(v, `parameter ${n}`);
+        !n && built
+          ? built
+          : passed[n] && isSame(passed[n].v, v)
+            ? passed[n]
+            : v instanceof Ref || v === undefined
+              ? constant(v)
+              : passed[n]?.isOpen
+                ? { ...passed[n], v }
+                : this.#given(v, `parameter ${n}`);
       this.#put(frame, n ? `a${n - 1}` : '<this>', node);
     });
     return frame;
+  }
+  // The new object that a constructor of the script gets as `this`. Only for eyes that ask for it.
+  #builtBy(caller, v) {
+    const { call } = caller ?? {};
+    if (call?.name !== 'new' || call.built || !(v instanceof Ref) || !this.#eyes.isNew?.(v)) return null;
+    if (call.callee.v?.what !== 'function') return null;
+    call.built = this.#made(caller, { name: 'fresh', kind: 'instance', args: [] }, v);
+    return call.built;
   }
   // `this` and every argument, also those without a parameter, which only the caller shows.
   #allGiven(values, passed) {
@@ -1072,11 +1083,13 @@ export class Shadow {
     if (name === 'Construct' || name === 'ConstructWithSpread') {
       const args = (i[ROW] ??= row(o[1], o[2])).map((r) => this.#get(f, r));
       const callee = this.#get(f, o[0]);
-      f.call = { callee, receiver: undefined, args, name: 'new', isSpread: name === 'ConstructWithSpread' };
+      const made = { callee, receiver: undefined, args, name: 'new', isSpread: name === 'ConstructWithSpread' };
+      f.call = made;
       const newest = this.#newest;
       const native = name === 'Construct' && callee.v instanceof Ref && callee.v.what === 'native';
       if (makesCode(callee.v)) this.#eyes.makesCode?.(args);
       wait((v) => {
+        if (made.built && isSame(made.built.v, v)) return made.built;
         if (!native) return this.#given(v, `new ${callee.v instanceof Ref ? callee.v.about : ''}`);
         if (v instanceof Ref && COLLECTIONS.has(callee.v.about)) v.collection = callee.v.about;
         this.#workedOut(v, args, newest);
@@ -1094,6 +1107,14 @@ export class Shadow {
         for (const [key, value] of own ?? []) this.#store(node, constant(key), constant(value));
         return node;
       });
+      return;
+    }
+    if (name === 'CreateClosure' && this.#eyes.isNew) {
+      wait((v) =>
+        v instanceof Ref && this.#eyes.isNew(v)
+          ? this.#made(f, { name: 'fresh', kind: 'function', args: [] }, v)
+          : constant(v),
+      );
       return;
     }
     const rule = ruleOf(name);

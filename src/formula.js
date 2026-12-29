@@ -1,6 +1,14 @@
 // Formulas of a lifted VM, see src/lift.js: what they are made of, what they give, and how they read.
 import { CALC, DELETES, isCode, OTHER, Ref } from './shadow.js';
 
+// What the interpreter made with its own constructors and functions inherits its code, which no program holds.
+// `INTERPRETER` is defined by src/program-heading.js.
+const MADE = {
+  array: '[]',
+  object: '{}',
+  instance: '{ __proto__: INTERPRETER }',
+  function: 'Object.setPrototypeOf(function () { INTERPRETER.code; }, INTERPRETER)',
+};
 export const UNKNOWN = Symbol('cannot be worked out');
 const isFormula = Array.isArray;
 
@@ -250,7 +258,7 @@ export function text(f, names = {}, outer = 0) {
     case 'guest':
       return f[1];
     case 'fresh':
-      return { array: '[]', object: '{}' }[f[1]] ?? '<a new object>';
+      return MADE[f[1]] ?? '<a new object>';
     case 'new':
       return `new ${t(f[1], 20)}(${f
         .slice(2)

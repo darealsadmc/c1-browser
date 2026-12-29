@@ -1274,6 +1274,8 @@ function cut(records, dispatch, about, most) {
     chooses({ op: 'reg', code: f.code.number, name }, node);
     stretch.writes.set(`f${f.code.number}.${name}`, { node, v: node.v, since: stretch.calls.length });
   };
+  // What an instruction makes with a constructor or as a function of its own is a new object each time.
+  shadowEyes.isNew = () => !!stretch && !away();
   shadowEyes.call = (node, f) => {
     if (stretch && !f.outside) literals.made(node, f);
     if (step && !away()) movesHandlers(node);

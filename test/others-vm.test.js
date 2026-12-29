@@ -2,12 +2,16 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
+import { caseNamed } from '../bench/benchmark/cases.js';
+import { chooseVm, readingOf } from '../src/candidates.js';
 import { decompile } from '../src/decompile.js';
 import { explain } from '../src/explain.js';
 import { lift } from '../src/lift.js';
 import { opcodeTable } from '../src/operands.js';
 import { text } from '../src/formula.js';
+import { resultOf } from '../src/run-script.js';
 import { Ref } from '../src/shadow.js';
+import { traceOf } from '../src/step-traces.js';
 import { run, skip } from './hook.js';
 
 const folder = new URL('../bench/others/js-virtualizer/', import.meta.url);
@@ -92,3 +96,19 @@ for (const { name, file, recorded, others, has } of FORMS) {
     }
   });
 }
+
+// Its handlers make closures: an object of a constructor, a function that stands for it, and the variables it captures
+// in a loop over the operands.
+for (const strength of ['light', 'middle'])
+  test(`a program of functions that call each other: js-confuser-vm, ${strength}`, { skip }, async () => {
+    const found = caseNamed(`confuser-vm-${strength}/weigh`);
+    const [records] = await traceOf(found.script(found.seen));
+    const choice = await chooseVm(records, resultOf);
+    const { chosen } = choice;
+    const { score } = chosen.explained;
+    assert.deepEqual([score.explained, score.stepsExplained], [score.opcodes, score.steps]);
+    const { code } = decompile(chosen.lifted, chosen.explained);
+    assert.doesNotMatch(code, /unexplained\(/);
+    const reading = readingOf(choice);
+    assert.equal(reading.state, 'assumed', reading.why.join());
+  });
