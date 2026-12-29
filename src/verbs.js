@@ -36,6 +36,7 @@ const flag = description => ({ type: 'boolean', description });
 const KNOWN = new Set(['overview', 'events', 'why', 'value', 'show', 'request', 'follow', 'find', 'ask', 'code', 'payload']); // Answers about one session say how they are known
 const CODE = new Set(['source', 'scripts', 'picture', 'code', 'vm', 'deobfuscate', 'listing', 'variants']); // Code is full of words such as "password" that hold no secret.
 const TAKES_STORED = /cookie|storage|indexeddb|caches/i;
+const WRITTEN = 300; // Milliseconds
 const HIDES = 'What is marked <hidden is a cookie, stored value, token, password or card number of the person. C1_SECRETS=1 shows it';
 // Whoever wants the secrets of the person shown has to say so.
 export const hidesSecrets = () => process.env.C1_SECRETS !== '1';
@@ -271,6 +272,8 @@ export function harness(store, { mask = hidesSecrets(), typed = false } = {}) {
       e.message = cleared(input, e.message).result;
       throw e;
     }
+    // What stands on an open page now, the recorder may write down a moment later: it does so 20 times a second.
+    if (mask && verbs[name].acts !== undefined) await new Promise((r) => setTimeout(r, WRITTEN));
     const isStored = TAKES_STORED.test(input?.code ?? input?.api ?? ''); // All its values are the person's, also short ones and those the recorder has not written down yet.
     const { result, count } = cleared(input, answer, { isCode: CODE.has(name), isStored });
     if (!count || Array.isArray(result) || typeof result !== 'object' || result.picture) return result;
