@@ -8,7 +8,7 @@ import { ANSWER, plainName, spokenName } from './answers.js';
 import { capture } from './capture.js';
 import { inputsOf, letReal, readBack } from './read-back.js';
 import { leftNote, tapeOf } from './replay.js';
-import { asReplayed, comparable, isValue, sentIn, toCompare } from './sent-fields.js';
+import { asReplayed, comparable, isAnyMissed, isValue, sentIn, toCompare } from './sent-fields.js';
 import { Store } from './store.js';
 import { makeTapes, readTables, readTapes } from './tape.js';
 import { fromPage } from './untrusted.js';
@@ -78,23 +78,33 @@ export function changeTape(tape, { api, value, page, call }) {
   return { tape: changed, api: wanted[0], times, ...(twins.length && { not_changed: twins.map(spokenName) }) };
 }
 
-export const missedNote = ({ messages }) =>
+const sentWithout = (messages) =>
   `the page sent ${messages} ${messages === 1 ? 'message' : 'messages'} through a connection that a replay does not open, so what the change does to ${messages === 1 ? 'it' : 'them'} is not known`;
+const lostNote = (n) =>
+  `the body of ${n} ${n === 1 ? 'request' : 'requests'} was not recorded, so what the change does to ${n === 1 ? 'it' : 'them'} is not known`;
+export const missedNote = ({ messages, bodies }) =>
+  [messages > 0 && sentWithout(messages), bodies.length > 0 && lostNote(bodies.length)].filter(Boolean).join(', and ');
 const nothingNote = (where, missed) =>
-  missed.messages
+  isAnyMissed(missed)
     ? `There is nothing else to compare: ${missedNote(missed)}`
     : `Nothing the page sent has "${where}" in its address or field name`;
 // As an answer.
-export const notCompared = (missed) =>
-  missed.messages
-    ? { not_compared: { messages: missed.messages, connections: names(missed.connections), why: missedNote(missed) } }
-    : {};
+export function notCompared(missed) {
+  if (!isAnyMissed(missed)) return {};
+  const { messages, connections, bodies } = missed;
+  const why = missedNote(missed);
+  const left = {
+    ...(messages > 0 && { messages, connections: names(connections) }),
+    ...(bodies.length > 0 && { requests: names(bodies) }),
+  };
+  return { not_compared: { ...left, why } };
+}
 
 // `before` are the recorded visit and the run with nothing changed: what differs between those moves by itself.
 // `unsure`: fields that hold a recorded result which may be another one now, or null when it can be any field. That
 // they are the same says nothing.
-export function judge(runs, after, { expect, where = '', text }, unsure = []) {
-  const { before, missed } = toCompare(runs, after, where);
+export function judge(runs, changedRun, { expect, where = '', text }, unsure = []) {
+  const { before, after, missed } = toCompare(runs, changedRun, where);
   const names = comparable(before, after, unsure).filter((f) => f.includes(where));
   if (!names.length)
     return {
@@ -127,7 +137,7 @@ export function judge(runs, after, { expect, where = '', text }, unsure = []) {
       return undecided(
         `No field became different, but ${open.length} of ${steady.length} hold results of the recording that may be other ones now`,
       );
-    if (missed.messages) return undecided(`No field became different, but ${missedNote(missed)}`);
+    if (isAnyMissed(missed)) return undecided(`No field became different, but ${missedNote(missed)}`);
     // Something hashed together with a random number looks different every time, whether the change reached it or
     // not.
     if (counts.moves_by_itself)
@@ -141,7 +151,7 @@ export function judge(runs, after, { expect, where = '', text }, unsure = []) {
   const has = (run) => names.some((f) => isValue(f) && run[f]?.includes(text));
   if (open.length && !has(after))
     return undecided('The text is missing, but some fields hold results of the recording that may be other ones now');
-  if (missed.messages && !has(after)) return undecided(`The text is missing, but ${missedNote(missed)}`);
+  if (isAnyMissed(missed) && !has(after)) return undecided(`The text is missing, but ${missedNote(missed)}`);
   if (has(before[0]) !== has(before.at(-1)))
     return { result: 'undecided', why: 'The text comes and goes with nothing changed', ...counts };
   if (has(after) === has(before[0])) {
@@ -361,10 +371,10 @@ export async function experiment(store, id, { api, value, page, call, replays: l
 // What came out differently: names of fields, APIs asked more or less often, and where the page first took another
 // way. `unsure` as for judge(); of these come back those that are told.
 export function outcome(recorded, plain, changed, unsure = []) {
-  const { before, missed } = toCompare([recorded, plain.sent], changed.sent);
-  const all = comparable(before, changed.sent, unsure);
+  const { before, after, missed } = toCompare([recorded, plain.sent], changed.sent);
+  const all = comparable(before, after, unsure);
   const moves = all.filter((f) => before[0][f] !== before[1][f]);
-  const differs = all.filter((f) => !moves.includes(f) && changed.sent[f] !== before[0][f]);
+  const differs = all.filter((f) => !moves.includes(f) && after[f] !== before[0][f]);
   const has = (run, f) => Object.hasOwn(run, f);
   const values = all.filter((f) => isValue(f) && has(before[0], f));
   const apis = [...new Set([...plain.asked.keys(), ...changed.asked.keys()])]
@@ -374,9 +384,9 @@ export function outcome(recorded, plain, changed, unsure = []) {
   // It asked something the recorded one did not ask there.
   const first = changed.report.first;
   return {
-    changed: differs.filter((f) => has(before[0], f) && has(changed.sent, f)),
+    changed: differs.filter((f) => has(before[0], f) && has(after, f)),
     added: differs.filter((f) => !has(before[0], f)),
-    gone: differs.filter((f) => !has(changed.sent, f)),
+    gone: differs.filter((f) => !has(after, f)),
     moves,
     missed,
     fields: values.length,

@@ -22,14 +22,28 @@ const visitsOf = (opened, runs, chosen) => ({
   problems: opened.session.problems.length,
 });
 
+const asText = (value) => (typeof value === 'string' ? value : JSON.stringify(value));
 function short(value, hide) {
-  const text = typeof value === 'string' ? value : JSON.stringify(value);
+  const text = asText(value);
   if (text === undefined) return '(nothing)';
   return hide(text.length > VALUE ? `${text.slice(0, VALUE)}...` : text);
 }
+const LED = 20; // Letters in front of the place where two long ones part
+// Two values that begin alike are shown from where they part. What is hidden is taken out before anything is cut.
+function shortPair(pair, hide) {
+  const shown = pair.map((v) => short(v, hide));
+  if (shown[0] !== shown[1]) return shown;
+  const [x, y] = pair.map((v) => hide(asText(v) ?? ''));
+  if (x === y) return shown;
+  let at = 0;
+  while (x[at] === y[at]) at++;
+  const from = Math.max(0, at - LED);
+  const cut = (text) => `...${text.slice(from, from + VALUE)}${text.length > from + VALUE ? '...' : ''}`;
+  return [x, y].map((text) => `from letter ${from + 1}: ${cut(text)}`);
+}
 function differing(fields, hide) {
   return Object.entries(fields).map(([part, pair]) => {
-    const [a, b] = pair.map((v) => short(v, hide));
+    const [a, b] = shortPair(pair, hide);
     return { part, values: fromPage('value', { a, b }) };
   });
 }

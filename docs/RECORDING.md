@@ -103,7 +103,7 @@ Why did this code run? `engine/causes.h` keeps the numbers, `recorder.cc` fills 
 - Events and callbacks only count when the browser started them. When a script runs already, its stack tells who did.
 - Memory is limited: after 50000 reasons in one thread old ones are forgotten and get new numbers, and at most 20000 waiting tasks and promises are remembered.
 - A `Run` says that the browser started a function or script: where it is (`Script`, `Line`, `Column`, `Name`), how often since the last such record (`Count`) and how many nanoseconds that took (`Total`). `Type` 1 is a script's first run. The first run is written at once, the rest within a second; when a page process is killed, its last second can be missing (`ended`, see API calls).
-- The first script of a worker has no `Cause`; `src/cause.js` joins it to the `RequestStart` of the page by its address.
+- The first script of a worker has no `Cause`; `src/worker-starts.js` joins it to the `RequestStart` of the page by its address, its `Path` and the time. When several starts fit, `why` ends in a gap that says so.
 - After an `await` the reason is what let the code go on. Promises of the page's own in between are not listed.
 - A page that polls has one round of its chain many times. From three equal rounds on (up to 8 records each) the first is told, then `the last 2 steps, 39 more times`, then what was before them (`src/repeated-steps.js`). Rounds whose timers waited for another time count as equal, and the line says so. At most 24 steps are told and 2,000 records followed; a longer chain ends in a gap that says it goes on.
 

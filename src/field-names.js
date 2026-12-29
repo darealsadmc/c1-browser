@@ -210,6 +210,7 @@ in_no_session
 in_no_session_are
 in_place
 in_plain
+in_the_name
 initiator
 inputs
 instance
@@ -307,6 +308,7 @@ not_proven
 not_readable
 not_run
 not_searched
+not_sent
 not_shown
 not_the_page
 notes

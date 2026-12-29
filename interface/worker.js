@@ -1,5 +1,6 @@
 // Reads the recording while the browser writes it, and answers questions about it. The page stays quick, whatever a site does.
 import { Bindings } from './bindings.js';
+import { answerFacts } from './answer-facts.js';
 import { askedBy } from './asked-by.js';
 import { callGraph, executionTree, functionKey, isStep, stackGroups } from './execution.js';
 import { layoutOf } from './code-layout.js';
@@ -27,7 +28,6 @@ import { behindOf, routesOf } from './behind.js';
 import { RequestFields, readField } from './request-fields.js';
 import { surfacesOf } from './surfaces.js';
 import { identityOf } from './identity.js';
-import { contentOf } from './request-kinds.js';
 import { differences, Variants } from './variants.js';
 
 let reader;
@@ -45,7 +45,7 @@ function brief(whole) {
   whole.party = partyOf(whole.kind === 'send' ? whole.url : whole.who?.url, session.pages.get(whole.page)?.url);
   if (whole.kind === 'take') whole.digest ??= digestOf(session, whole);
   const { sentHeaders, headers, why, stack, ...item } = whole;
-  return item.kind === 'send' ? { ...item, holds: contentOf(whole) } : item;
+  return item.kind === 'send' ? { ...item, ...answerFacts(whole) } : item;
 }
 
 let ended = false;

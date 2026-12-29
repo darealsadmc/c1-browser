@@ -60,7 +60,8 @@ function numbered(readings) {
 }
 
 /**
- * What the pages of a replay read there and were not told the same: [{ api, url, worker }].
+ * What the pages of a replay read there and were not told the same: [{ api, url, worker, isCut }]. `isCut`: it was the
+ * same as far as the replay came, so for one that was ended early it is no difference.
  * `recorded` and `replayed` are what readings() gave.
  */
 export function unlike(recorded, replayed) {
@@ -71,7 +72,10 @@ export function unlike(recorded, replayed) {
     const apis = new Set([...Object.keys(old?.apis ?? {}), ...Object.keys(now?.apis ?? {})]);
     return [...apis]
       .filter((api) => old?.apis[api]?.join() !== now?.apis[api]?.join())
-      .map((api) => ({ api, url, worker }));
+      .map((api) => {
+        const [then, there] = [old?.apis[api] ?? [], now?.apis[api] ?? []];
+        return { api, url, worker, isCut: there.length < then.length && there.every((x, n) => x === then[n]) };
+      });
   });
 }
 /** The names alone, each once. */

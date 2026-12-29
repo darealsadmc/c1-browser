@@ -138,3 +138,15 @@ test('nobody is blamed when something was left out', () => {
     assert.match(what, /hidden from agents/);
   }
 });
+
+test('a number that was left out is not called the same', () => {
+  const run = (more) => ({ browser: 'Chrome/1', recorded: true, title: 'shop', text: [], errors: [], failed: [], died: [], requests: 1, ...more }); // prettier-ignore
+  const rowsOf = (plain, c1) =>
+    Object.fromEntries(compareRuns(SHOP_URL, [plain], [c1]).measured.map(({ what, ...row }) => [what, row]));
+  const left = rowsOf(run({ left_out: 1 }), run({ left_out: 1 }));
+  assert.equal(left.load_ms.differs, undefined);
+  assert.match(left.load_ms.missing, /not compared/);
+  assert.deepEqual(left.requests, { plain: [1], c1: [1], differs: false });
+  assert.equal(rowsOf(run({ load_ms: 90 }), run()).load_ms.differs, undefined, 'known in one browser only');
+  assert.equal(rowsOf(run({ load_ms: 90 }), run({ load_ms: 95 })).load_ms.differs, false);
+});

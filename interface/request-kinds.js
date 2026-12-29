@@ -12,7 +12,7 @@ const WORDS = [
 ];
 // What the browser wanted the answer for says more than a content type that fits any file.
 const WANTED = { stylesheet: 'style', media: 'media', script: 'script', worker: 'script', sharedworker: 'script', serviceworker: 'script', style: 'style', image: 'image', font: 'font', audio: 'media', video: 'media', track: 'media', document: 'page', iframe: 'page', frame: 'page' }; // prettier-ignore
-const VAGUE = /^(application|binary)\/(octet-stream|x-binary|unknown)|^text\/plain/;
+const VAGUE = /^(application|binary)\/(octet-stream|x-binary|unknown)|^text\/plain|^(\*\/\*|unknown\/unknown)/;
 const headerOf = (headers, name) => headers?.find(([k]) => k.toLowerCase() === name)?.[1]?.toLowerCase();
 
 /** One word for what the answer of a request holds, from what the server says and what the browser wanted it for. */

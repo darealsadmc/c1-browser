@@ -9,6 +9,7 @@ import { harness } from './verbs.js';
 
 const STATELESS = '2026-07-28'; // Each request says its version; there is no beginning to agree on one.
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
+const IN_ONE = '2025-03-26'; // The only version in which a client can send several messages in one
 const TITLES = '2025-06-18'; // Since then a tool has a title of its own
 const META = 'io.modelcontextprotocol/';
 const ME = { name: 'c1-browser', title: 'C1 Browser', version: '0.1.0' };
@@ -58,9 +59,11 @@ export async function serveMcp(store, { input = process.stdin, output = process.
   const { verbs, call, step, close } = harness(store, { typed: true, structure, anySite });
   // Clients that read lines with node:readline would cut a message at these two.
   const inOneLine = (text) => text.replace(/[\u2028\u2029]/g, (c) => (c === '\u2028' ? '\\u2028' : '\\u2029'));
-  const send = (m) => output.write(`${inOneLine(JSON.stringify({ jsonrpc: '2.0', ...m }))}\n`);
+  const write = (m) => output.write(`${inOneLine(JSON.stringify(m))}\n`);
+  const send = (m) => write({ jsonrpc: '2.0', ...m });
   const { tools, behind } = toolList(verbs, { panel: PANEL });
   let listed = tools;
+  let agreed;
   // Tells a client that asked for it how far a long task is.
   const questions = new Questions(send, STATELESS);
   const stepper = (token) => (token === undefined ? undefined : (progress, total, message) => send({ method: 'notifications/progress', params: { progressToken: token, progress, total, message } }));
@@ -78,6 +81,7 @@ export async function serveMcp(store, { input = process.stdin, output = process.
     initialize(p) {
       questions.agreed(p.capabilities);
       const protocolVersion = VERSIONS.includes(p.protocolVersion) ? p.protocolVersion : VERSIONS[0];
+      agreed = protocolVersion;
       listed = protocolVersion < TITLES ? withOldTitles(tools) : tools;
       return { protocolVersion, capabilities: CAN, serverInfo: ME, instructions: INTRO };
     },
@@ -89,6 +93,7 @@ export async function serveMcp(store, { input = process.stdin, output = process.
     },
     'prompts/list': () => ({ prompts: RECIPES.map(promptOf) }),
     'prompts/get'({ name, arguments: args = {} }) {
+      if (!RECIPES.some((r) => r.name === name)) throw failure(-32602, `Unknown prompt ${name}`);
       const recipe = recipeOf(name);
       return { description: recipe.about, messages: [{ role: 'user', content: { type: 'text', text: recipeText(recipe, args[recipe.input.name]) } }] };
     },
@@ -97,7 +102,8 @@ export async function serveMcp(store, { input = process.stdin, output = process.
     'resources/read': ({ uri }) => ({ contents: readPanel(uri) }),
   };
 
-  async function answer({ id, method, params }) {
+  // `give` gets the answer, to send it or to keep it until those of the other messages are there.
+  async function answer({ id, method, params }, give = send) {
     const p = params ?? {};
     const version = p._meta?.[`${META}protocolVersion`];
     try {
@@ -107,10 +113,20 @@ export async function serveMcp(store, { input = process.stdin, output = process.
       if (!Object.hasOwn(methods, method)) throw failure(-32601, `Unknown method ${method}`);
       const result = await methods[method](p);
       const stateless = version === STATELESS || method === 'server/discover';
-      send({ id, result: stateless ? { resultType: 'complete', ...(LISTS.has(method) && { ttlMs: FRESH, cacheScope: 'private' }), ...result, _meta: { [`${META}serverInfo`]: ME } } : result });
+      give({ id, result: stateless ? { resultType: 'complete', ...(LISTS.has(method) && { ttlMs: FRESH, cacheScope: 'private' }), ...result, _meta: { [`${META}serverInfo`]: ME } } : result });
     } catch ({ code = -32603, message, data }) {
-      send({ id, error: { code, message, data } });
+      give({ id, error: { code, message, data } });
     }
+  }
+  const isMessage = (m) => !!m && typeof m === 'object' && !Array.isArray(m);
+  const INVALID = { id: null, error: { code: -32600, message: 'Invalid request' } };
+  // Notifications and answers to our questions get no answer.
+  const isAsked = (m) => !questions.answered(m) && m.id !== undefined && !!m.method;
+  async function answerAll(messages) {
+    const answers = [];
+    const give = (m) => answers.push({ jsonrpc: '2.0', ...m });
+    await Promise.all(messages.map((m) => (isMessage(m) ? isAsked(m) && answer(m, give) : give(INVALID))));
+    if (answers.length) write(answers);
   }
 
   const running = new Set();
@@ -123,13 +139,13 @@ export async function serveMcp(store, { input = process.stdin, output = process.
       send({ id: null, error: { code: -32700, message: 'Parse error' } });
       continue;
     }
-    if (!m || typeof m !== 'object' || Array.isArray(m)) {
-      send({ id: null, error: { code: -32600, message: 'Invalid request' } });
+    const isSeveral = Array.isArray(m) && m.length > 0 && agreed === IN_ONE;
+    if (!isSeveral && !isMessage(m)) {
+      send(INVALID);
       continue;
     }
-    if (questions.answered(m)) continue;
-    if (m.id === undefined || !m.method) continue;
-    const job = answer(m).finally(() => running.delete(job));
+    if (!isSeveral && !isAsked(m)) continue;
+    const job = (isSeveral ? answerAll(m) : answer(m)).finally(() => running.delete(job));
     running.add(job);
   }
   questions.end();

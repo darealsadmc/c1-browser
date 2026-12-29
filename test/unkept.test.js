@@ -7,6 +7,7 @@ import test from 'node:test';
 import { ANSWER, AnswerWriter } from '../src/answers.js';
 import { judge, keepTape, leftNote, readRun, tapeOf, tell } from '../src/replay.js';
 import { Store } from '../src/store.js';
+import { soFar } from '../src/trace-run.js';
 import { Recording } from './write-recording.js';
 
 const FRAME = '1'.repeat(32);
@@ -52,11 +53,37 @@ test('other plugins than in the recording are named, and the replay is not the s
   ]) {
     const report = replay(others);
     assert.deepEqual([report.same, report.real, report.left], [false, 0, 0]);
-    assert.deepEqual(report.others, [{ api: 'Plugin.get name', url: URL, worker: false }]);
+    assert.deepEqual(report.others, [{ api: 'Plugin.get name', url: URL, worker: false, isCut: false }]);
     assert.match(leftNote(report), /other values of Plugin\.get name than then/);
     assert.match(tell(report).join(' '), /Not given back: the page read other values of Plugin\.get name than then\./);
     assert.doesNotMatch(tell(report).join(' '), /given again|invented|made up/, 'no value is told');
   }
+});
+
+// A replay for one request is ended soon after that was sent (371). `left`: what the tape still held then.
+const cut = (replay, names, from) => soFar({ ...replay(names, {}, from), left: 5 });
+
+test('a replay that was ended early and got other plugins is not the same', (t) => {
+  const { replay } = session(t, ['PDF one', 'made up']);
+  for (const names of [['PDF one', 'invented'], ['invented']]) {
+    const report = cut(replay, names);
+    assert.deepEqual([report.same, report.others.map((x) => x.api)], [false, ['Plugin.get name']]);
+    assert.match(leftNote(report), /other values of Plugin\.get name than then/);
+  }
+});
+
+test('a replay that was ended early is not the same when nobody knows what the plugins were', (t) => {
+  const { replay, source } = session(t, ['PDF one', 'made up']);
+  const { unkept, ...older } = source;
+  assert.ok(unkept);
+  const report = cut(replay, ['PDF one'], older);
+  assert.deepEqual([report.same, report.unsure], [false, ['Plugin.get name']]);
+});
+
+test('a replay that was ended early is the same as far as it came', (t) => {
+  const { replay } = session(t, ['PDF one', 'made up']);
+  for (const names of [[], ['PDF one'], ['PDF one', 'made up']]) assert.equal(cut(replay, names).same, true);
+  assert.equal(soFar(replay(['PDF one'])).same, true, 'also when nothing else was left');
 });
 
 test('a session saved without them says that nobody knows', (t) => {

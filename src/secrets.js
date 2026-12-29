@@ -6,7 +6,8 @@
 // hidden wherever it turns up, however it is written.
 import { unpack } from './platform.js';
 import { isOwnAt } from './own-words.js';
-import { isStore, SECRET_HEADER, SecretSources, tagsOf } from './secret-sources.js';
+import { SECRET_HEADER } from './secret-headers.js';
+import { isStore, SecretSources, tagsOf } from './secret-sources.js';
 import { SecretValues } from './secret-values.js';
 import { FIELD_NAMES } from './field-names.js';
 import { isOrigin } from './untrusted.js';

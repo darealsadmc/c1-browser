@@ -41,6 +41,7 @@ export function visit() {
         answer: PLANTED.answer,
         got: `set-cookie: ${PLANTED.cookie}=1\n`,
       });
+      serverCookie(site, 903, `https://www.${HIDDEN}/`);
       // What the frame said starts work in the page: a reading and a request of the page itself.
       add('MessageSend', { api: 'Window.postMessage', edge: 77, value: PLANTED.message, valueKind: 'string', stack, cause: 1 });
       site.add('MessageReceive', { api: 'Window', edge: 77 });
@@ -58,6 +59,15 @@ export function visit() {
   });
 } // prettier-ignore
 
+// An answer sets a cookie: the header, whose value no agent sees, and the browser's own record of it with the name.
+function serverCookie(site, task, url) {
+  const network = (kind, fields) => site.add(kind, { task, ...fields }, NETWORK);
+  const line = `${PLANTED.cookie}=1; Path=/`;
+  network('NetworkRequest', { request: `R.${task}`, process: 4243, url, method: 'GET' });
+  network('NetworkResponse', { result: 200, headers: `set-cookie: ${line}\n` });
+  network('NetworkEnd', { result: 0, total: 0, count: 0 });
+  site.add('CookieOutcome', { url, source: line, result: 1, request: `R.${task}` }, { ...NETWORK, stream: 0 });
+}
 // A server sends a request of the page on to another address.
 function hop(site, task, from, to) {
   const network = (kind, fields) => site.add(kind, { task, ...fields }, NETWORK);

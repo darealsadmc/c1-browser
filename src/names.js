@@ -91,6 +91,8 @@ const placeOf = (script, start) => `${script} ${start}`;
 export function setGiven(functions) {
   given = new Map(functions.map(({ script, start, name }) => [placeOf(script, start), name]));
 }
+/** Another object after every change. */
+export const givenNames = () => given;
 export const givenTo = (script, start) => given.get(placeOf(script, start));
 export const fnOf = (who) =>
   who ? (given.size && who.range && givenTo(who.script, who.range[0])) || who.fn || '(anonymous)' : '';
@@ -104,6 +106,7 @@ const HOW = {
   called: 'call',
   set: 'set',
   'added a': 'listen',
+  'took away the': 'unset',
   'was answered': 'resolve',
   'was refused': 'reject',
 };
@@ -121,7 +124,10 @@ const OP = {
 export const opOf = (item) => OP[item.kind](item);
 const TARGET = {
   run: (i) => fnOf(i.who),
-  take: (i) => reading(i).replace(/^listener for (.+)$/, 'addEventListener("$1")'),
+  take: (i) =>
+    reading(i)
+      .replace(/^listener for (.+)$/, 'addEventListener("$1")')
+      .replace(/^handler for (.+)$/, 'on$1'),
   send: (i) => file(i.url),
   store: (i) => i.name || '(empty name)',
   message: (i) => i.name || (i.how === 'sent' ? 'postMessage' : 'onmessage'),

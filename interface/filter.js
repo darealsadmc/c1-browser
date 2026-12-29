@@ -1,17 +1,22 @@
 // The filter field. Words must all fit; a minus excludes. A word can name a field:
 //   host:cloudflare status:4xx down:>10k api:getParameter -type:font fn:apply script:54 /regular expression/
-// `mark:red` is a mark of this colour or with this text, `mark:*` any. `host:=a.com` is exactly that host. func: is the name of a function and the address of its script.
+// `mark:red` is a mark of this colour or with this text, `mark:*` any. `host:=a.com` is exactly that host, `func-is:` and the like also tell
+// upper and lower case apart. func: is the name of a function and the address of its script.
 // In "quotes", \" is a quote and \\ a backslash. `host:\=x` has the text `=x`, where `host:=x` is x.
 // `sent:$.event.type=move` is a field inside of the requests, see src/request-fields.js; without `=` any value fits. Whoever
 // filters puts the values into `inside` of the requests before, because reading them takes time.
-import { fileOf, failure, host, opOf, reading, targetOf, valueOf } from './format.js';
-import { givenTo } from './names.js';
+import { failure, host, opOf, reading, targetOf, valueOf } from './format.js';
 import { readField, sayField, shownValue } from './request-fields.js';
+import { functionNames, patternFits, wordFits } from './word-search.js';
 
-// The name in the file and the one somebody gave it, each a text of its own.
-const functionNames = ({ who }) => [who?.fn, who?.range && givenTo(who.script, who.range[0])].filter(Boolean);
+// With the address of its script, once for each name.
+function functionsAt(i) {
+  if (!i.who) return [];
+  const names = functionNames(i);
+  return (names.length ? names : ['']).map((name) => `${name} ${i.who.url ?? ''}`);
+}
 const FIELDS = {
-  op: i => opOf(i), kind: i => i.kind, api: i => (i.kind === 'take' ? reading(i) : ''), value: valueOf, args: i => i.args?.join(' ') ?? '', fn: functionNames, func: i => (i.who ? `${functionNames(i).join(' ')} ${i.who.url ?? ''}` : ''),
+  op: i => opOf(i), kind: i => i.kind, api: i => (i.kind === 'take' ? reading(i) : ''), value: valueOf, args: i => i.args?.join(' ') ?? '', fn: functionNames, func: functionsAt,
   script: i => i.who?.script ?? i.who?.url ?? '', src: i => i.who?.url ?? '', host: i => (i.kind === 'send' ? host(i.url) : i.domain ?? ''), url: i => i.url ?? '', path: i => (i.kind === 'send' ? URL.parse(i.url)?.pathname ?? '' : ''),
   method: i => i.method ?? '', type: i => i.holds ?? i.type ?? '', cat: i => i.group ?? '', worker: i => i.worker ?? '', world: i => i.world ?? '', party: i => i.party ?? '', error: i => failure(i) ?? '', mark: i => i.marked ?? '',
 };
@@ -29,7 +34,6 @@ function numeric(of, text) {
   return (i, start) => fits(of(i, start) ?? NaN);
 }
 
-const everything = i => [opOf(i), targetOf(i), valueOf(i), ...functionNames(i), i.who && fileOf(i.who), i.who?.url, i.url, i.group, i.domain].filter(Boolean).join('\n').toLowerCase();
 function has(of, text) {
   const part = /^\\+=/.test(text) ? text.slice(1) : text;
   const fits = /^=./.test(text) ? (value) => value === text.slice(1) : (value) => value.includes(part);
@@ -38,6 +42,9 @@ function has(of, text) {
     return Array.isArray(value) ? value.some((v) => fits(String(v).toLowerCase())) : fits(String(value).toLowerCase());
   };
 }
+
+const every = (value) => (Array.isArray(value) ? value : [value]).map(String);
+const isExactly = (of, text) => (i) => every(of(i)).includes(text);
 
 // The path of a field can hold a `=` in ["quotes"].
 const INSIDE = /^([a-z-]+:(?:\["(?:[^"\\]|\\.)*"\]|[^=])+)(?:=(.*))?$/s;
@@ -55,8 +62,9 @@ function insideFits(text) {
 function understood(text, isQuoted) {
   const inside = !isQuoted && insideFits(text);
   if (inside) return inside;
-  const [, name, rest] = (!isQuoted && /^([a-z]+):(.+)$/s.exec(text)) || [];
-  if (name in NUMBERS) {
+  const [, name, exactly, rest] = (!isQuoted && /^([a-z]+)(-is)?:(.+)$/s.exec(text)) || [];
+  if (exactly && Object.hasOwn(FIELDS, name)) return { fits: isExactly(FIELDS[name], rest) };
+  if (!exactly && name in NUMBERS) {
     const fits = numeric(NUMBERS[name], rest);
     return fits ? { fits } : { problem: `${name}: takes a number such as 200, 4xx or >10k` };
   }
@@ -64,13 +72,12 @@ function understood(text, isQuoted) {
   // A number names one script, anything else a part of its address.
   if (name === 'script' && /^\d+$/.test(rest)) return { fits: (i) => i.who?.script === Number(rest) };
   if (name === 'script') return { fits: has(FIELDS.src, rest.toLowerCase()) };
-  if (Object.hasOwn(FIELDS, name ?? '')) return { fits: has(FIELDS[name], rest.toLowerCase()) };
+  if (!exactly && Object.hasOwn(FIELDS, name ?? '')) return { fits: has(FIELDS[name], rest.toLowerCase()) };
   const [, pattern] = (!isQuoted && /^\/(.+)\/$/s.exec(text)) || [];
   const part = text.toLowerCase();
-  if (!pattern) return { fits: (i) => everything(i).includes(part) };
+  if (!pattern) return { fits: wordFits(part) };
   try {
-    const re = new RegExp(pattern, 'i');
-    return { fits: (i) => re.test(everything(i)) };
+    return { fits: patternFits(new RegExp(pattern, 'i')) };
   } catch (e) {
     return { problem: e.message.replace(/^Invalid regular expression: /, '') };
   }

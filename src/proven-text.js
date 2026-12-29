@@ -158,7 +158,8 @@ function isWords(text) {
 // and otherwise all up to the next blank.
 function wholeOf(text, from, to) {
   if (!isWords(`${text.slice(0, from)} ${text.slice(to)}`)) return { from: 0, to: text.length };
-  const before = text.slice(0, from).search(/\S*$/);
+  let before = from;
+  while (before > 0 && !/\s/.test(text[before - 1])) before--;
   const after = text.slice(to).search(/\s/);
   return { from: before, to: after < 0 ? text.length : to + after };
 }

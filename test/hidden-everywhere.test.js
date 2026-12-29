@@ -11,7 +11,17 @@ import { begin, saidBy } from './full-desk.js';
 import { HIDDEN, PLANTED, visit } from './hidden-visit.js';
 import { shop } from './shop.js';
 
-const leaksIn = (text) => Object.keys(PLANTED).filter((name) => text.includes(PLANTED[name]));
+// The line only counts as a number of its own: a time in milliseconds can hold the same digits.
+const isLine = new RegExp(String.raw`(?<!\w|\d\.)${PLANTED.line}(?!\w|\.\d)`);
+const leaksIn = (text) =>
+  Object.keys(PLANTED).filter((name) => (name === 'line' ? isLine.test(text) : text.includes(PLANTED[name])));
+
+test('the planted line is found where it is a line, and not inside a time', () => {
+  for (const text of ['"line":7393,', 'app.js:7393:3', 'line 7393.', '[7393]'])
+    assert.deepEqual(leaksIn(text), ['line']);
+  for (const text of ['"at":1273932.5', '"at":1773935421', '"took":7393.25', '"at":1.7393', 'c7393f'])
+    assert.deepEqual(leaksIn(text), [], text);
+});
 
 function allow(dir, hidden) {
   const profile = path.join(dir, 'data/profile');

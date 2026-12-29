@@ -324,10 +324,14 @@ function* spellingsOf(value) {
 // Letters one by one: s e c r e t, "s","e","c" and 's' + 'e' + 'c'
 const ONE_BY_ONE = /[^](?=( ?[-,] ?| |(["'`]) ?[+,] ?\2)[^])(?:\1[^]){7,}/g;
 class EverySpelling extends SecretValues {
+  #opened = new Set(); // Pages read the same large value again and again.
   add(value) {
     super.add(value);
-    if (typeof value !== 'string' || value.length > LONGEST) return;
-    for (const { text } of leaves(value)) if (text.length >= TELLING && !isOrdinary(text)) this.#all(text);
+    if (typeof value !== 'string' || this.#opened.has(value)) return;
+    this.#opened.add(value);
+    // No secret is that long, but a long value can hold one.
+    const isSecret = ({ length }) => length >= TELLING && length <= LONGEST;
+    for (const { text } of leaves(value, undefined, Infinity)) if (isSecret(text) && !isOrdinary(text)) this.#all(text);
   }
   addNamed(value) {
     super.addNamed(value);

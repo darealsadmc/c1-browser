@@ -269,3 +269,15 @@ test('the command writes the copy and says what it kept and left out', (t) => {
   assert.deepEqual(leaksIn(Buffer.from(told)), []);
   assert.deepEqual(leaksIn(fs.readFileSync(to)), []);
 });
+
+for (const size of [1000, 3000, 90_000])
+  test(`a token in ${size} letters of stored JSON is taken out of code in rot13 and base32 too`, (t) => {
+    const token = 'zz41hhqtr88wpl20vxk';
+    const site = new Site(HOME);
+    const others = [spellings.rot13(token), 'PJ5DIMLINBYXI4RYHB3XA3BSGB3HQ2Y'];
+    const at = site.script('https://cdn.example/a.js', `function f(){}\nvar keys = ${JSON.stringify(others)};`);
+    const stored = JSON.stringify({ filler: 'lorem '.repeat(size / 6), session: token });
+    site.read(at(1), 'Storage', 'getItem', stored, { args: ['user'] });
+    const { bytes } = shared(t, site.end());
+    for (const other of others) assert.ok(!bytes.includes(other), other);
+  });

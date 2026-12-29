@@ -5,6 +5,7 @@ import { gapsOf, heading } from './follow.js';
 import { by } from './overview.js';
 import { choosePages } from './pages-of.js';
 import { probesOf, WAY } from './probes.js';
+import { isAnyMissed } from './sent-fields.js';
 import { fromPage } from './untrusted.js';
 
 const LINES = 5;
@@ -51,7 +52,7 @@ function testRow({ told, why, changed, gone, added, readings, parted, open, miss
       told: fromPage('value', { value: told }),
       missing: `Nothing became different, but ${open} results, such as of encrypt, a cookie or storage, came from the recording although their input was another one. So whether it matters is not known`,
     };
-  if (missed.messages && !fields.length && !readings && !parted)
+  if (isAnyMissed(missed) && !fields.length && !readings && !parted)
     return { told: fromPage('value', { value: told }), missing: `Nothing became different, but ${missedNote(missed)}` };
   return {
     told: fromPage('value', { value: told }),
@@ -97,7 +98,7 @@ export function probeVerbs({ int, str, open, recording, hide, alone, store, held
       },
       async run({ recording: source, api = '', went, page, try: tries, limit = 25, after = 0 }, step) {
         const opened = open(source);
-        const { chosen, items } = choosePages(opened, page);
+        const { chosen, items, leftOut } = choosePages(opened, page);
         const { probes, functions, isCut } = await probesOf(
           opened.session,
           items,
@@ -117,6 +118,7 @@ export function probeVerbs({ int, str, open, recording, hide, alone, store, held
           askers: functions.slice(0, LINES).map((f) => ({ apis: f.apis, groups: f.groups.length, who: by(f.who) })),
           total: list.length,
           went_out: list.filter((p) => p.into.length).length,
+          ...leftOut,
           items: rows.map((p) => probeRow(opened, p, tests && new Map(tests.map((t) => [t.api, t])), hide)),
           ...(list.length > after + limit && { more: `after: ${after + limit}` }),
           note: NOTE,

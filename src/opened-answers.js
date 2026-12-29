@@ -16,7 +16,7 @@ import {
   whyOf,
 } from './overview.js';
 import { unpackLater } from './platform.js';
-import { SECRET_HEADER } from './secret-sources.js';
+import { SECRET_HEADER } from './secret-headers.js';
 import { fromPage } from './untrusted.js';
 import { differentValues } from './whole-values.js';
 
@@ -25,13 +25,16 @@ const NEXT =
 
 // The same shape as a saved session.
 function bookOf(opened) {
-  const { items, scripts } = opened.session;
+  const { items } = opened.session;
   return {
     about: heading(opened),
     pages: opened.pages,
     started: opened.started,
+    isLive: !!opened.live,
     items: items.filter((i) => !i.own).map((i) => ({ ...i, event: opened.eventOf(i) })),
-    scripts: Object.fromEntries([...Map.groupBy(scripts, (s) => s.kind)].map(([kind, list]) => [kind, list.length])),
+    scripts: Object.fromEntries(
+      [...Map.groupBy(shownScripts(opened), (s) => s.kind)].map(([kind, list]) => [kind, list.length]),
+    ),
     gaps: gapsOf(opened),
   };
 }
@@ -76,8 +79,11 @@ export function source(opened, { event, caller = 1, around }, apart) {
   return sourceAt({ event, w, s, text, at }, around, apart);
 }
 
+// Of a hidden site only the place in the list remains, so that the others keep their numbers. That is no script.
+const shownScripts = ({ session }) => session.scripts.filter((s) => !s.veiled);
+
 export function scripts(opened, { kind, after = 0, limit = 50 }) {
-  const all = opened.session.scripts
+  const all = shownScripts(opened)
     .map((s) => ({ s, ...opened.scriptOf(s) }))
     .filter((x) => !kind || x.s.kind === kind);
   const list = all.filter((x) => x.script > after);
@@ -91,7 +97,13 @@ export function scripts(opened, { kind, after = 0, limit = 50 }) {
     ...(s.failed && { failed: 'syntax error; it never ran' }),
     ...(s.world && { extension: s.world }),
   }));
-  return { total: all.length, scripts: rows, ...(list.length > limit && { more: `after: ${rows.at(-1).script}` }) };
+  const left = opened.session.scripts.filter((s) => s.veiled && (!kind || s.kind === kind)).length;
+  return {
+    total: all.length,
+    ...(left && { left_out: left, left_out_are: 'scripts of a site the person has hidden from agents' }),
+    scripts: rows,
+    ...(list.length > limit && { more: `after: ${rows.at(-1).script}` }),
+  };
 }
 
 function sendAt(opened, event) {

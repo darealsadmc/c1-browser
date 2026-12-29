@@ -40,18 +40,40 @@ const SIGN =
 
 const codeOf = (hex, decimal, octal) => (decimal ? Number(decimal) : octal ? parseInt(octal, 8) : parseInt(hex, 16));
 
-/** The text with these letters written as themselves, or undefined when it has none. */
-export function spelledOut(text) {
-  let isOther = false;
-  const out = text.replace(SIGN, (sign, x, u, braces, decimal, hex, name, octal, own) => {
-    const made = own
-      ? (BEHIND[own] ?? own)
-      : name
-        ? NAMED.get(name)
-        : letter(codeOf(x ?? u ?? braces ?? hex, decimal, octal));
-    if (made === undefined) return sign;
-    isOther = true;
-    return made;
-  });
-  return isOther ? out : undefined;
+const spelled = (sign, x, u, braces, decimal, hex, name, octal, own) => {
+  if (own) return BEHIND[own] ?? own;
+  return name ? NAMED.get(name) : letter(codeOf(x ?? u ?? braces ?? hex, decimal, octal));
+};
+
+/**
+ * The text with what `pattern` finds written as `made(sign, ...groups)` says, or undefined when nothing changes:
+ * { text, places: [{ at, size }] of what is new, offsetOf(place in it): the place in what was given }.
+ */
+export function rewritten(text, pattern = SIGN, made = spelled) {
+  const places = [];
+  let [out, end] = ['', 0];
+  for (const found of text.matchAll(pattern)) {
+    const is = made(...found);
+    if (is === undefined) continue;
+    out += text.slice(end, found.index);
+    end = found.index + found[0].length;
+    places.push({ at: out.length, size: is.length, from: found.index, end });
+    out += is;
+  }
+  if (!places.length) return undefined;
+  const offsetOf = (at) => {
+    let [low, high] = [0, places.length]; // The first one behind it
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (places[middle].at <= at) low = middle + 1;
+      else high = middle;
+    }
+    const last = places[low - 1];
+    if (!last) return at;
+    return at < last.at + last.size ? last.from : last.end + at - last.at - last.size;
+  };
+  return { text: out + text.slice(end), places, offsetOf };
 }
+
+/** The text with these letters written as themselves, or undefined when it has none. */
+export const spelledOut = (text) => rewritten(text)?.text;

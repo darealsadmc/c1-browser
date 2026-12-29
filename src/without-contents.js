@@ -85,7 +85,9 @@ const LISTED = {
   kind: wordsOf(
     'table compare switch watched capture url eval anonymous blob data wasm finding question todo diff constant machine signal unknown run take send store message function handler',
   ),
-  state: wordsOf('suggestion stated supported refuted confirmed checked disputed carried'),
+  state: wordsOf(
+    'suggestion stated supported refuted confirmed checked disputed carried fits fixed assumed open wrong none',
+  ),
   method: wordsOf('GET POST PUT DELETE HEAD OPTIONS PATCH'),
   level: wordsOf('off structure read ask act'),
   is_it_a_vm: wordsOf('vm possible list parser'),
@@ -93,11 +95,15 @@ const LISTED = {
   confidence: wordsOf('strong likely possible unsure chosen'),
   role: wordsOf('position program stack registers variables memory output pointer counter key handlers unknown object'),
   by: wordsOf('script server unknown'),
+  compared: wordsOf('returned left'),
   is: wordsOf('changed gone added'),
   part: wordsOf('body address message'),
 };
 // What C1 calls the fields of something a page wrote, beside KEYS.
 const OWN_FIELDS = new Set([...KEYS, 'fn', 'refs', 'checks', 'earlier', 'does']);
+// Tools that show what agents wrote, and the fields where it stands in the answers of others.
+const SHOW_SAID = new Set([...SAID, 'notebook', 'names']);
+const SAID_FIELDS = new Set(['known_as', 'named']);
 // Numbers in what a page wrote that only say where and how many.
 const PLACES = new Set(['line', 'column', 'from', 'to', 'size', 'length', 'count', 'calls', 'times', 'run']);
 
@@ -115,20 +121,24 @@ export class Withheld {
     this.#key = fs.readFileSync(file);
     return this.#key;
   }
-  #mark(text, what = `${text.length} characters`) {
+  #mark = (text, what = `${text.length} characters`) => {
     if (text.length < LONG_ENOUGH) return `<${what}>`;
     return `<${what}, ${createHmac('sha256', this.key).update(text).digest('hex').slice(0, 12)}>`;
-  }
+  };
+  // An agent can write a guess into a note, a name or a question. A digest would tell it whether the guess is right.
+  // Another key would not help, because a note of somebody else can quote a page.
+  #size = (text, what = `${text.length} characters`) => `<${what}>`;
+  #markOf = (key, mark) => (SAID_FIELDS.has(key) ? this.#size : mark);
 
   // A sentence of ours that quotes a page keeps our words and loses the quotation.
-  #sentence(text, asked = new Set()) {
+  #sentence(text, mark, asked = new Set()) {
     const pieces = coveredBy(text);
     const out = [];
     let begin = 0; // of what is not ours
     const hold = (end) => {
       const other = text.slice(begin, end);
       const isPlain = /^[\s.,;:()'"]*$/.test(other) || asked.has(other.trim());
-      if (other) out.push(isPlain ? other : this.#mark(other));
+      if (other) out.push(isPlain ? other : mark(other));
     };
     let kept = 0;
     for (const { at, piece } of pieces) {
@@ -138,34 +148,34 @@ export class Withheld {
       begin = at + piece.length;
     }
     hold(text.length);
-    return kept * 2 >= text.length ? out.join('') : this.#mark(text);
+    return kept * 2 >= text.length ? out.join('') : mark(text);
   }
-  #string(key, text) {
+  #string(key, text, mark) {
     if (Object.hasOwn(LISTED, key) && LISTED[key].has(text)) return text;
     if (FORMS[key]?.test(text)) return text;
     if (WORD.has(key) && isOwnLiteral(text)) return text;
-    return this.#sentence(text);
+    return this.#sentence(text, mark);
   }
 
   // What stands in an object that is marked as written by a page.
-  #foreign(key, v) {
-    if (typeof v === 'string') return this.#mark(v);
+  #foreign(key, v, mark) {
+    if (typeof v === 'string') return mark(v);
     if (typeof v === 'number') return PLACES.has(key) ? v : '<number>';
     if (Array.isArray(v)) {
       const text = JSON.stringify(v);
-      return this.#mark(text, `${v.length} ${v.length === 1 ? 'entry' : 'entries'}, ${text.length} characters`);
+      return mark(text, `${v.length} ${v.length === 1 ? 'entry' : 'entries'}, ${text.length} characters`);
     }
-    if (v && typeof v === 'object') return this.#page(v);
+    if (v && typeof v === 'object') return this.#page(v, mark);
     return v === null ? null : '<yes or no>';
   }
   // The names of headers and of fields in JSON are words of the page too.
-  #page(x) {
+  #page(x, mark) {
     const out = {};
     for (const [key, v] of Object.entries(x)) {
       if (v === undefined) continue;
-      let name = OWN_FIELDS.has(key) ? key : this.#mark(key);
-      for (let n = 2; Object.hasOwn(out, name); n++) name = `${this.#mark(key)} ${n}`;
-      out[name] = this.#foreign(key, v);
+      let name = OWN_FIELDS.has(key) ? key : mark(key);
+      for (let n = 2; Object.hasOwn(out, name); n++) name = `${mark(key)} ${n}`;
+      out[name] = this.#foreign(key, v, this.#markOf(key, mark));
     }
     return out;
   }
@@ -173,18 +183,25 @@ export class Withheld {
     return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, change(k, v)]));
   }
 
-  /** `answer` is marked for a model, so whatever a page wrote is in an object that says so. */
-  answer(x, key = '') {
-    if (typeof x === 'string') return this.#string(key, x);
-    if (Array.isArray(x)) return x.map((y) => this.answer(y, key));
+  /** `answer` is marked for a model, so whatever a page wrote is in an object that says so. `tool` gave it. */
+  answer(answer, tool) {
+    return this.#answer(answer, '', SHOW_SAID.has(tool) ? this.#size : this.#mark);
+  }
+  #answer(x, key, mark) {
+    if (typeof x === 'string') return this.#string(key, x, mark);
+    if (Array.isArray(x)) return x.map((y) => this.#answer(y, key, mark));
     if (!x || typeof x !== 'object') return x;
     const isForeign = typeof x.source === 'string' && x.source.startsWith('untrusted');
-    if (!isForeign) return this.#fields(x, (k, v) => this.answer(v, k));
-    return { source: x.source, ...this.#page({ ...x, source: undefined }) };
+    if (!isForeign) return this.#fields(x, (k, v) => this.#answer(v, k, this.#markOf(k, mark)));
+    const own = x.source === 'untrusted_note' ? this.#size : mark;
+    return { source: x.source, ...this.#page({ ...x, source: undefined }, own) };
   }
-  /** An error or a step of a long task. The numbers of `input`, what the agent asked, are no news to it. */
+  /**
+   * An error or a step of a long task, which can repeat what the agent asked. The numbers of `input`, its question, are
+   * no news to it.
+   */
   words(text, input = {}) {
     const numbers = Object.values(input ?? {}).filter((v) => /^\d+$/.test(v));
-    return this.#sentence(text, new Set(numbers.map(String)));
+    return this.#sentence(text, this.#size, new Set(numbers.map(String)));
   }
 }
