@@ -119,6 +119,11 @@ whether somebody else's name is right. All agents and people of one data folder 
 - What a person says counts more than what agents say, and among agents the last name counts that nobody disputes. An agent cannot check
   its own name. `by` is what the agent calls itself, and nothing proves it: it keeps agents apart that work together, no more.
 - Nothing is deleted. Earlier names are in the answer of `names`.
+- The C1 page has no access to the tables of the tools. What a person names there the browser adds as a line to `C1 names.jsonl` in the
+  profile, with `person: true` (`src/name-lines.js` has the form), and refuses the same order from an agent. Before every answer the tools
+  take in new lines and write all names to `C1 names.json`, which the page reads. Every entry has a random `id`, so two data folders that
+  use one profile end up with the same names. The code of a function is not in these files: a function that was named in the page keeps its
+  name in this very script only.
 - The words come from an agent that may have read a hostile page, so they are marked like text of a page (`untrusted_note`).
 
 **The next version of a script.** A handler is known again by its formulas, without the names of places and numbers of opcodes
