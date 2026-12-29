@@ -102,7 +102,10 @@ async function replayOf(store, { instance, script, isAll, hidden, keep }, fetch)
   const threads = new Threads(hidden);
   recording.records.forEach((r) => threads.take(r));
   const left = leftNote(replay);
-  const notes = [killed, left, ...(made ? madeNotes(made, `The name ${instance}:${script}:all`) : [])].filter(Boolean);
+  const cut = late && `the replay was ended after ${late} seconds, while the page was still at work, so what came later is missing`; // prettier-ignore
+  const notes = [cut, killed, left, ...(made ? madeNotes(made, `The name ${instance}:${script}:all`) : [])].filter(
+    Boolean,
+  );
   const found = threads.sorted();
   found.notes.unshift(...notes);
   return Object.assign(found, { browser: sayBuild(replay?.builds?.replayed) });

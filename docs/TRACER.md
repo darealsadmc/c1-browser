@@ -69,6 +69,9 @@ HTML, no maker is named.
 **When the replay is over**: nothing was asked, loaded or written for a while, and every thread of the page has time to answer a command
 that runs no script. The while is 1 to 4 s: three times the longest pause between two events of the recording, plus 0.5 s
 (`soonestEnd` in `src/trace-run.js`). After 4 s it is over whatever the threads say, and after 120 s in any case.
+A timer that does nothing is no work (`src/replay-work.js`): that code ran, and its steps, count only until the page has run as many
+turns as in the visit, or while one turn fills whole blocks of 64 KB with steps. Whatever the page reads, sends or makes always counts. When the
+limit ended the replay, the answer says that something can be missing.
 
 **Records of a trace**
 

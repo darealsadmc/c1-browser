@@ -11,6 +11,7 @@ import { NETWORK, networkRecorder } from './network.js';
 import { PageMessages } from './page-messages.js';
 import { isCritical, isRestart, isShort } from './request-heads.js';
 import { pageText } from './pagetext.js';
+import { ReplayWork, turnsOfTape } from './replay-work.js';
 import { Wire } from './wire.js';
 import { hadShields, judge, keepTape, leftNote, readRun, replaySwitches, tapeOf, tell } from './replay.js';
 
@@ -38,7 +39,8 @@ async function captured(store, url, opts = {}) {
   } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 }
 // A replay is at work while its order waits up to a second for each thing that never comes, and only the recording grows
-// then. That counts for as long as the visit took and this much more, because a page with endless timers never rests.
+// then (see replay-work.js). That counts for as long as the visit took and this much more: a page can read the clock in
+// an endless timer. With `recorded` it counts until the end, because a trace makes the page many times slower.
 const LONGER_THAN_THE_VISIT = 5000;
 // A page that lays out a long document does nothing that is heard of for seconds. One that never gets free is not waited
 // for any longer than this. A worker is not waited for: it may stand in Atomics.wait() for good.
@@ -137,11 +139,9 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
     else {
       const end = Date.now() + timeout;
       const growsUntil = replay ? Date.now() + lengthOf(replay) + LONGER_THAN_THE_VISIT : 0;
-      let written = 0;
+      const work = new ReplayWork(tape ? turnsOfTape(fs.readFileSync(tape)) : null);
       const grows = () => {
-        const { size } = fs.statSync(record);
-        if (size !== written) lastActivity = Date.now();
-        written = size;
+        if (work.read(record)) lastActivity = Date.now();
       };
       let asked = 0;
       let free = 0; // The last activity after which every thread answered
