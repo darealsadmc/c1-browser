@@ -1,6 +1,14 @@
 // Formulas of a lifted VM, see src/lift.js: what they are made of, what they give, and how they read.
 import { CALC, DELETES, isCode, OTHER, Ref } from './shadow.js';
 
+// What the interpreter made with its own constructors and functions inherits its code, which no program holds.
+// `INTERPRETER` is defined by src/program-heading.js.
+const MADE = {
+  array: '[]',
+  object: '{}',
+  instance: '{ __proto__: INTERPRETER }',
+  function: 'Object.setPrototypeOf(function () { INTERPRETER.code; }, INTERPRETER)',
+};
 export const UNKNOWN = Symbol('cannot be worked out');
 const isFormula = Array.isArray;
 
@@ -17,10 +25,12 @@ const TEXT = new Set([
   'concat',
   'toString',
 ]);
+const OF_TEXTS = new Set(['fromCharCode', 'fromCodePoint']); // They belong to String, whatever they are called on
 export function pure(name, self, values) {
   if (values.some((v) => v instanceof Ref || typeof v === 'symbol')) return UNKNOWN;
   if (typeof Math[name] === 'function' && values.every((v) => typeof v === 'number')) return Math[name](...values);
   if (name === 'fromCharCode') return String.fromCharCode(...values);
+  if (name === 'parseInt' || name === 'parseFloat') return Number[name](...values);
   return typeof self === 'string' && TEXT.has(name) ? self[name](...values) : UNKNOWN;
 }
 
@@ -250,7 +260,7 @@ export function text(f, names = {}, outer = 0) {
     case 'guest':
       return f[1];
     case 'fresh':
-      return { array: '[]', object: '{}' }[f[1]] ?? '<a new object>';
+      return MADE[f[1]] ?? '<a new object>';
     case 'new':
       return `new ${t(f[1], 20)}(${f
         .slice(2)
@@ -269,8 +279,9 @@ export function text(f, names = {}, outer = 0) {
       const [, name, self, ...args] = f;
       if (name === DELETES) return wrap(`delete ${t(self, 20)}[${t(args[0])}]`, 14);
       if (/^as(Int|Uint)N$/.test(name)) return `BigInt.${name}(${args.map((a) => t(a)).join(', ')})`;
-      const plain = !self || (self[0] === 'num' && self[1] === undefined) || typeof Math[name] === 'function';
-      return `${plain ? (typeof Math[name] === 'function' ? 'Math.' : '') : `${t(self, 20)}.`}${name}(${args.map((a) => t(a)).join(', ')})`;
+      const isAlone = !self || (self[0] === 'num' && self[1] === undefined);
+      const owner = typeof Math[name] === 'function' ? 'Math.' : isAlone ? (OF_TEXTS.has(name) ? 'String.' : '') : `${t(self, 20)}.`; // prettier-ignore
+      return `${owner}${name}(${args.map((a) => t(a)).join(', ')})`;
     }
     case 'neg':
       return wrap(`-${t(f[1], 15)}`, 14);

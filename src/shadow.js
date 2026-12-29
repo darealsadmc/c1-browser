@@ -40,8 +40,9 @@ export const constant = (v) => ({ op: 'const', args: [], v });
 // The name of the call that stands for `delete list[key]`. A method can be called `delete` as well.
 export const DELETES = 'delete []';
 const primitive = (v) => v !== OTHER && !(v instanceof Ref);
-const isText = (v) => typeof v === 'string' || (v instanceof Ref && v.what === 'text');
-const MOST_LETTERS = 8; // Of a piece that is read letter by letter
+export const isText = (v) => typeof v === 'string' || (v instanceof Ref && v.what === 'text');
+const MOST_ALIKE = 6; // Levels of two calculations that are compared
+const MOST_LETTERS = 16; // Of a piece that is read letter by letter
 const letterOf = (char) => ({
   op: 'call',
   args: [constant(undefined), char],
@@ -50,15 +51,46 @@ const letterOf = (char) => ({
   name: 'fromCharCode',
   pure: true,
 });
-// The number that a letter was made of, or null.
-const numberOf = (node) => (node.op === 'call' && node.name === 'fromCharCode' && node.args.length === 2 ? node.args[1] : null); // prettier-ignore
-// How far one address is behind another, if that is so in every step.
+// The number of a letter that was made of one, or null. A letter has 16 bits, whatever it was made of.
+const numberOf = (node) => {
+  if (node.op !== 'call' || node.name !== 'fromCharCode' || node.args.length !== 2) return null;
+  const [, made] = node.args;
+  if (!/^(number|string)$/.test(typeof made.v)) return null;
+  const isLetter = made.op === 'const' ? made.v === (made.v & 65535) : made.as === 'char' || fits(made, 'u16');
+  if (isLetter) return made;
+  return { op: '&', args: [made, constant(65535)], v: made.v & 65535 };
+};
+// How far one address is behind another, if that is so in every step: 2 for `(n + 1) * 2` and `n * 2`.
 const gap = (a, b) => {
-  const isFar = ({ op, args }) => op === '+' && args[1].op === 'const' && typeof args[1].v === 'number';
-  const parted = (node, n = 0) => (isFar(node) ? parted(node.args[0], n + node.args[1].v) : [node, n]);
-  const [[x, n], [y, m]] = [parted(a), parted(b)];
-  if (x.op === 'const' && y.op === 'const') return b.v - a.v;
-  return x === y || (x.op === 'reg' && y.op === 'reg' && x.code === y.code && x.name === y.name) ? m - n : NaN;
+  const [one, other] = [partsOf(a), partsOf(b)];
+  if (one.of.op === 'const' && other.of.op === 'const') return b.v - a.v;
+  return one.times === other.times && isAlike(one.of, other.of) ? other.more - one.more : NaN;
+};
+// A number as `of * times + more`.
+const partsOf = (node) => {
+  let [of, times, more] = [node, 1, 0];
+  for (;;) {
+    const [next, by] = of.args;
+    if (by?.op !== 'const' || !Number.isInteger(by.v) || typeof next.v !== 'number') break;
+    if (of.op === '+') more += times * by.v;
+    else if (of.op === '-') more -= times * by.v;
+    else if (of.op === '*') times *= by.v;
+    else if (of.op === '<<' && by.v >= 0 && by.v < 8) times *= 2 ** by.v;
+    else break;
+    of = next;
+  }
+  return { of, times, more };
+};
+// Whether two nodes are the same calculation with the same places, such as `at * 2` that was worked out twice.
+const isAlike = (a, b, depth = 0) => {
+  if (a === b) return true;
+  if (a.op !== b.op || !Object.is(a.v, b.v) || depth > MOST_ALIKE) return false;
+  if (a.op === 'const') return true;
+  if (a.op === 'reg') return a.code === b.code && a.name === b.name;
+  if (a.op === 'cell') return a.cell !== null && a.cell === b.cell;
+  return (
+    a.op in CALC && a.args.length === b.args.length && a.args.every((arg, n) => isAlike(arg, b.args[n], depth + 1))
+  );
 };
 
 export const TWO = {
@@ -564,18 +596,29 @@ export class Shadow {
     if (caller) caller.entered = true;
     this.#frames.push(frame);
     this.#eyes.enter?.(frame, caller, passed);
+    const built = this.#builtBy(caller, values[0]);
     values.forEach((v, n) => {
       const node =
-        passed[n] && isSame(passed[n].v, v)
-          ? passed[n]
-          : v instanceof Ref || v === undefined
-            ? constant(v)
-            : passed[n]?.isOpen
-              ? { ...passed[n], v }
-              : this.#given(v, `parameter ${n}`);
+        !n && built
+          ? built
+          : passed[n] && isSame(passed[n].v, v)
+            ? passed[n]
+            : v instanceof Ref || v === undefined
+              ? constant(v)
+              : passed[n]?.isOpen
+                ? { ...passed[n], v }
+                : this.#given(v, `parameter ${n}`);
       this.#put(frame, n ? `a${n - 1}` : '<this>', node);
     });
     return frame;
+  }
+  // The new object that a constructor of the script gets as `this`. Only for eyes that ask for it.
+  #builtBy(caller, v) {
+    const { call } = caller ?? {};
+    if (call?.name !== 'new' || call.built || !(v instanceof Ref) || !this.#eyes.isNew?.(v)) return null;
+    if (call.callee.v?.what !== 'function') return null;
+    call.built = this.#made(caller, { name: 'fresh', kind: 'instance', args: [] }, v);
+    return call.built;
   }
   // `this` and every argument, also those without a parameter, which only the caller shows.
   #allGiven(values, passed) {
@@ -1072,11 +1115,13 @@ export class Shadow {
     if (name === 'Construct' || name === 'ConstructWithSpread') {
       const args = (i[ROW] ??= row(o[1], o[2])).map((r) => this.#get(f, r));
       const callee = this.#get(f, o[0]);
-      f.call = { callee, receiver: undefined, args, name: 'new', isSpread: name === 'ConstructWithSpread' };
+      const made = { callee, receiver: undefined, args, name: 'new', isSpread: name === 'ConstructWithSpread' };
+      f.call = made;
       const newest = this.#newest;
       const native = name === 'Construct' && callee.v instanceof Ref && callee.v.what === 'native';
       if (makesCode(callee.v)) this.#eyes.makesCode?.(args);
       wait((v) => {
+        if (made.built && isSame(made.built.v, v)) return made.built;
         if (!native) return this.#given(v, `new ${callee.v instanceof Ref ? callee.v.about : ''}`);
         if (v instanceof Ref && COLLECTIONS.has(callee.v.about)) v.collection = callee.v.about;
         this.#workedOut(v, args, newest);
@@ -1094,6 +1139,14 @@ export class Shadow {
         for (const [key, value] of own ?? []) this.#store(node, constant(key), constant(value));
         return node;
       });
+      return;
+    }
+    if (name === 'CreateClosure' && this.#eyes.isNew) {
+      wait((v) =>
+        v instanceof Ref && this.#eyes.isNew(v)
+          ? this.#made(f, { name: 'fresh', kind: 'function', args: [] }, v)
+          : constant(v),
+      );
       return;
     }
     const rule = ruleOf(name);
@@ -1224,7 +1277,8 @@ export class Shadow {
     const callee = this.#get(f, target);
     const args = names.map((r) => this.#get(f, r));
     // A function that was looked up by a name from somewhere is not known by what it was this time.
-    const lookedUp = (callee.op === 'cell' && callee.args[1].op !== 'const') || !!this.#eyes.isChosen?.(callee);
+    const isLookedUp = (node) => (node.op === 'cell' && node.args[1].op !== 'const') || !!this.#eyes.isChosen?.(node);
+    const lookedUp = isLookedUp(callee);
     const native = callee.v instanceof Ref && callee.v.what === 'native';
     const name = native ? callee.v.about : '';
     f.call = { callee, receiver, args, name };
@@ -1256,9 +1310,11 @@ export class Shadow {
       if (native && list !== undefined && name === 'push') return this.#push(receiver, args, v);
       if (native && list !== undefined && name === 'pop') return this.#pop(receiver, v);
       if (native && !lookedUp && name === 'imul') return { op: 'imul', args, v };
-      // A program can be kept in a text.
-      if (native && !lookedUp && isText(receiver.v)) {
-        const read = this.#ofText(name, receiver, args, v);
+      // A program can be kept in a text. `charCodeAt.call(text, n)` reads it as well.
+      const isBorrowed = name === 'call' && receiver.v?.what === 'native' && !isLookedUp(receiver) && args.length > 0;
+      const [method, text, given] = isBorrowed ? [receiver.v.about, args[0], args.slice(1)] : [name, receiver, args];
+      if (native && !lookedUp && isText(text.v)) {
+        const read = this.#ofText(method, text, given, v);
         if (read) return read;
       }
       return called(v);
@@ -1275,7 +1331,8 @@ export class Shadow {
   // the numbers of the letters, put together again.
   #ofText(name, text, args, v) {
     const at = args[0] ?? constant(0);
-    if (name === 'charCodeAt') return (this.precise && at.v === 0 && numberOf(text)) || this.#char(text, at, v);
+    if (name === 'charCodeAt')
+      return (this.precise && at.v === 0 && !Number.isNaN(v) && numberOf(text)) || this.#char(text, at, v);
     if (!this.precise || !Number.isInteger(at.v) || at.v < 0) return null;
     if (name === 'codePointAt') {
       if (!(v < 0xd800 || (v > 0xdfff && v < 0x10000))) return null;

@@ -44,7 +44,7 @@ const STATES = {
     'Not compared',
     'Its result was not compared with the recorded one. Another loop than the VM can look like this too',
   ],
-  wrong: ['Wrong result', 'With the recorded input this program gives another result than was recorded'],
+  wrong: ['Not the program', 'What the recording shows speaks against this place. Signs says what'],
   none: ['No program found', 'No candidate explains the work of the script'],
 };
 /** What a place in this view is called in the list of the last ones. */

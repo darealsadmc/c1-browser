@@ -36,8 +36,10 @@ export class Guests {
     });
   }
   #at(run, pc) {
-    if (!this.#programs.has(run.program)) this.#programs.set(run.program, this.#programs.size);
-    return `${this.#programs.get(run.program)}@${pc}`;
+    // An interpreter can make the list anew for each call.
+    const program = this.#lifted.literalOf(run.program) ?? run.program;
+    if (!this.#programs.has(program)) this.#programs.set(program, this.#programs.size);
+    return `${this.#programs.get(program)}@${pc}`;
   }
   #add(run) {
     const key = `${run.parent ? 'inner' : 'outer'} ${this.#at(run, run.entry)}`;

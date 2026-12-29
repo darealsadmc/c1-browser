@@ -5,6 +5,7 @@
 // A trial finds what is wrong for one of its inputs. What is wrong only in a small range that none of them meets stays
 // unseen, so an agreement is no proof.
 import { peeled } from './peel.js';
+import { withoutDefaults } from './program-heading.js';
 import { isNoRoom } from './run-script.js';
 import { Ref } from './shadow.js';
 import { takesMemory } from './takes-memory.js';
@@ -73,8 +74,9 @@ const changeText = ({ path, value, length }) =>
   `[${JSON.stringify(path.map(String))}, ${length === undefined ? literal(value) : 'undefined'}, ${length}]`;
 
 // The script, once for each input. Each is over when the interpreter has given something. `most`: rounds and calls that
-// one input may take; the first one says how many it needs.
-const scriptFor = (source, all, { nth, loop, objects = [] }) => `${SPELL}
+// one input may take; the first one says how many it needs. `isWhole`: each goes on to its end, for
+// a trace of all.
+export const scriptFor = (source, all, { nth, loop, objects = [], isWhole = false }) => `${SPELL}
 var ${KEY} = (() => {
   const text = ${literal(source)};
   const all = [${all.map((changes) => `[${changes.map(changeText)}]`).join(',\n')}];
@@ -120,7 +122,8 @@ var ${KEY} = (() => {
     turn(run) { if (run === ${loop}) turned = true; },
     gave(run, v) {
       if (run !== ${loop} || out || isOver) return v;
-      out = turned ? ['gave', $c1spell(v), steps] : ['beside'];
+      out = turned ? ['gave', ${isWhole ? 'null' : '$c1spell(v)'}, steps] : ['beside'];
+      if (${isWhole}) return v;
       isOver = true;
       throw OVER;
     },
@@ -150,11 +153,7 @@ function programFor(made, lifted, entry, all, rounds) {
   const listOf = new Map(entry.objects.map(({ path, id }) => [JSON.stringify(path.map(String)), id]));
   const whole = new Set(listOf.values());
   // Without what each parameter was, or `undefined` could not be given.
-  const heading = `function vm(${made.params.map(({ name }) => name).join(', ')}) {`;
-  const code = withTurns(
-    made.code.replace(/^function vm\(.*\) \{$/m, () => heading),
-    rounds,
-  );
+  const code = withTurns(withoutDefaults(made.code, made.params), rounds);
   const { lines, args, unknown, names } = peeled({ ...made, code }, lifted.globals, { heldFrom: whole });
   if (unknown.length) return null;
   const at = new Map(entry.inputs.flatMap(({ params }, n) => params.map((name) => [name, n])));
@@ -167,7 +166,12 @@ function programFor(made, lifted, entry, all, rounds) {
   // Also those entries that nobody read when it was recorded.
   const entered = cells
     .filter(({ id }) => whole.has(id))
-    .map(({ id, key, n }) => `${nameOf(id)}[${JSON.stringify(key)}] = ${literal(entry.inputs[n].value)};`);
+    .map(({ id, key, n }) => {
+      const [name, { value }] = [nameOf(id), entry.inputs[n]];
+      // Nothing was found behind the end of a list, and to write that down would make it longer.
+      const isThere = value === undefined && /^\d+$/.test(key) ? `if (!(${name}.length <= ${key})) ` : '';
+      return `${isThere}${name}[${JSON.stringify(key)}] = ${literal(value)};`;
+    });
   const inputs = all.map((changes) => {
     const values = entry.inputs.map(({ path, value }) => literal(valueAt(path, value, changes)));
     const does = changes.flatMap(({ path, length, value }) => {
@@ -242,10 +246,13 @@ export const inputText = (changes) =>
  *   largest    if there is one, no larger number was tried, because of the memory
  *   isEnough   whether at least LEAST stayed, with different answers, and with every input changed in one of them or
  *              without effect
- * `detail`, `differs` and `unchanged` can hold text of the page, everything else never does.
+ *   base, ways the script that was tried, { source, nth, loop, most }, and for each place where the program stopped the
+ *              smallest input that led there, see src/more-ways.js
+ * `detail`, `differs`, `unchanged`, `base` and `ways` can hold text of the page, everything else never does.
+ * `base`: the one of an earlier trial, for a recording of its script.
  */
-export async function tryNewInputs(records, lifted, made, runScript) {
-  const trial = prepare(records, lifted, made);
+export async function tryNewInputs(records, lifted, made, runScript, base) {
+  const trial = prepare(records, lifted, made, base);
   if (trial.why) return trial;
   const { entry, source, names, most } = trial;
   let how = {}; // Of the last run
@@ -327,22 +334,29 @@ export async function tryNewInputs(records, lifted, made, runScript) {
     answers: found.answers.size,
     isConstant,
     largest,
+    base: { source, nth: entry.frame.nth, loop: entry.loop.nth, most },
+    ways: [...found.ways.values()],
     isEnough: !differs && !isConstant && found.stayed.length >= LEAST && !unchanged.some((u) => u.isInput),
   };
 }
 
 // { entry, source, names, most }: where the input goes in, the script with room for another one, the objects of the
 // program, and how many inputs there is time for. Or { why }.
-function prepare(records, lifted, made) {
+function prepare(records, lifted, made, base) {
   const [run] = lifted.runs;
   if (run.gave === undefined || typeof run.gave === 'symbol')
     return { why: 'the function of the interpreter gives nothing back that could be compared' };
-  const text = sourceOf(records, lifted);
+  const text = base ?? sourceOf(records, lifted);
   if (text.why) return text;
   const { names, unknown } = peeled(made, lifted.globals);
   if (unknown.length) return { why: 'the program holds something that is not in the recording' };
   const entry = entryOf(records, lifted, made, names);
   if (entry.why) return entry;
+  if (base) {
+    entry.frame.nth = base.nth;
+    entry.loop.nth = base.loop;
+    return { entry, names, most: base.most, source: base.source };
+  }
   const most = Math.min(MOST, Math.floor(WORK / (MORE * Math.max(1, lifted.cut))));
   if (most < 2 * LEAST) return { why: `it is too long to be run ${2 * LEAST} times` };
   const { code } = entry.loop;
@@ -365,11 +379,14 @@ function unlikeRecorded({ gave }, script, program) {
   return { why: 'run with its lists held, the program does not give the recorded result', detail: program[1] };
 }
 function compare(inputs, script, said) {
-  const found = { stayed: [], left: 0, beside: 0, differing: [], answers: new Set() };
+  const found = { stayed: [], left: 0, beside: 0, differing: [], answers: new Set(), ways: new Map() };
   for (let n = 1; n < inputs.length; n++) {
     const [s, p] = [script[n], said[n]];
-    if (p[0] === 'stopped') found.left++;
-    else if (p[0] === 'memory') found.beside++;
+    if (p[0] === 'stopped') {
+      found.left++;
+      const known = found.ways.get(p[1]);
+      if (s[0] === 'gave' && !(known && sizeOf(known) <= sizeOf(inputs[n]))) found.ways.set(p[1], inputs[n]);
+    } else if (p[0] === 'memory') found.beside++;
     else if (s[0] === 'gave' && isEqual(s, p)) {
       found.stayed.push(inputs[n]);
       found.answers.add(s[1]);

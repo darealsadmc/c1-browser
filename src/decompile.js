@@ -25,6 +25,7 @@ import { Beginning, cellOf, Guests } from './guests.js';
 import { addressLists, blockOf, functionsOf, instructionsOf } from './instructions.js';
 import { NeverRan } from './never-ran.js';
 import { openParts } from './open-parts.js';
+import { headingOf, interpreterIn } from './program-heading.js';
 import { Ref } from './shadow.js';
 import { isStandard } from './standard.js';
 import { structure } from './structure.js';
@@ -39,8 +40,6 @@ function asBlocks(b, helper, places) {
   // A call that may throw comes first, and what follows asks whether it did.
   const before = [];
   let ways = b.ways;
-  // So does a call whose result decides which way it goes, if all ways begin with it.
-  const asked = askedOf(ways);
   const threw = ways.find((w) => w.conditions.some(([f]) => f[0] === 'threw'));
   if (threw) {
     const flag = helper();
@@ -54,17 +53,24 @@ function asBlocks(b, helper, places) {
       conditions: w.conditions.map(([f, answer]) => [f[0] === 'threw' ? flag : f, answer]),
       calls: w.calls.slice(names.length),
     }));
-  } else if (asked) {
-    const names = Array.from({ length: asked }, helper);
+  }
+  // So does a call whose result decides which of these ways it goes, if all of them begin with it.
+  const asking = (ways, asked) => {
+    const done = ways[0].names ?? [];
+    const names = [...done, ...Array.from({ length: asked }, helper)];
     const named = (f) => change(f, (g) => (g[0] === 'result' ? (names[g[1]] ?? g) : g));
-    ways[0].calls.slice(0, asked).forEach((f, n) => before.push({ to: names[n], f: named(f), kept: true }));
-    ways = ways.map((w) => ({
+    const calls = ways[0].calls
+      .slice(0, asked)
+      .map((f, n) => ({ to: names[done.length + n], f: named(f), kept: true }));
+    const after = ways.map((w) => ({
       ...w,
       names,
       conditions: w.conditions.map(([f, answer]) => [named(f), answer]),
       calls: w.calls.slice(asked),
     }));
-  }
+    const end = build(after);
+    return { ...end, body: [...calls, ...(end.body ?? [])] };
+  };
   const side = (w) => {
     const done = w.names ?? [];
     const names = [...done, ...w.calls.map(() => helper())];
@@ -91,10 +97,13 @@ function asBlocks(b, helper, places) {
   };
   const build = (ways) => {
     if (!ways.length) return { stop: `never went another way at ${b.pc}` };
+    const asked = askedOf(ways);
+    if (asked) return asking(ways, asked);
     // The one that asks most is the most special.
     const [first] = [...ways].sort((x, y) => y.conditions.length - x.conditions.length);
     if (!first.conditions.length) return side(first);
-    const [[test]] = first.conditions;
+    // What asks for a result waits until only ways that make this call are left.
+    const [test] = first.conditions.find(([f]) => !asksResult(f)) ?? first.conditions[0];
     const key = str(test);
     // Whoever is 7 is not 9: without this, each of n questions for the same value would double what is written.
     const other = otherValue(test);
@@ -137,12 +146,14 @@ function otherValue([op, of, is]) {
 }
 // How many calls have to be made before it is known which way an instruction goes: 0 if no way asks for a result, or if
 // they do something else until then.
+const asksResult = (f) => [...walk(f)].some(([op]) => op === 'result');
 function askedOf(ways) {
+  const done = ways[0].names?.length ?? 0;
   const results = ways.flatMap((w) => w.conditions.flatMap(([f]) => [...walk(f)].filter((g) => g[0] === 'result')));
-  const asked = Math.max(0, ...results.map((g) => g[1] + 1));
+  const asked = Math.max(0, ...results.map((g) => g[1] + 1 - done));
   const first = (w) => str(w.calls.slice(0, asked));
   const isSame = ways.every(
-    (w) => w.calls.length >= asked && first(w) === first(ways[0]) && w.effects.every((e) => e.since >= asked),
+    (w) => w.calls.length >= asked && first(w) === first(ways[0]) && w.effects.every((e) => e.since >= done + asked),
   );
   return isSame ? asked : 0;
 }
@@ -547,9 +558,6 @@ export function decompile(lifted, explained, { run: index = 0, others = [] } = {
   const { params, given, starts } = start;
   const isInterpreter = [...all.values()].some((f) => isDispatcher(f.blocks));
   const takes = [...params, ...given];
-  const heading = takes
-    .map((p) => (p.value instanceof Ref || p.value === UNKNOWN ? p.name : `${p.name} = ${text(num(p.value))}`))
-    .join(', ');
   const found = algorithmsIn(
     [...all.values()].map((f) => ({ name: f.guest.name, blocks: f.blocks, numbers: () => numbersIn(lifted, f.guest) })),
     main.initial,
@@ -574,12 +582,8 @@ export function decompile(lifted, explained, { run: index = 0, others = [] } = {
     rests.push(
       `the handlers stand where they stood in the recording, and ${lifted.unfollowed.join(', ')} can move them`,
     );
-  const lines = [
-    { text: `function vm(${heading}) {` },
-    ...assumptions(leftOut.length, inside),
-    ...inside,
-    { text: '}' },
-  ];
+  const heading = headingOf(takes, assumptions(leftOut.length, inside));
+  const lines = [...heading, ...interpreterIn(inside), ...inside, { text: '}' }];
   const listed = joinedListing(parts.map((f) => f.listing()));
   const ran = new Set(listed.filter((r) => r.count).map((r) => r.pc));
   const code = marked(lines, found, new Set(listed.map((r) => r.pc).filter((pc) => !ran.has(pc))));
