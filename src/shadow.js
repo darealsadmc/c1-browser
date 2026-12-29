@@ -204,6 +204,7 @@ export const isCode = (v) => v instanceof Ref && /^(function|native|bound)$/.tes
 // Watches nothing by itself. `eyes` may have:
 //   at(step, frame, instruction)             every bytecode
 //   touch(object, key)                       an object is about to be read or written
+//   runWith(generators, v)                   which run of a function goes on with this value, when several wait
 //   isShared(v)                              whether this object can change without a write that is seen, so that nothing
 //                                            that was read there before counts
 //   empty(length)                            the last entry of a list without any was taken
@@ -931,7 +932,14 @@ export class Shadow {
     for (const register of outputsOf(i))
       this.#put(f, register, name === 'ToObject' && acc.v instanceof Ref ? acc : this.#given(OTHER, name));
     if (name === 'SuspendGenerator') this.#suspend(f, o[0]);
-    if (name === 'ResumeGenerator') this.#resume(f, o[0]);
+    if (name === 'ResumeGenerator' && !this.#resume(f, o[0])) {
+      // Which run of the function this is can be known by the value that it goes on with.
+      wait((v) => {
+        this.#resume(f, o[0], this.#eyes.runWith?.([...this.#suspended.get(f.code.number).keys()], v));
+        return v === undefined || v instanceof Ref ? constant(v) : this.#given(v, name);
+      });
+      return;
+    }
     if (rule === 'nothing') return;
     wait((v) => (v === undefined ? constant(undefined) : v instanceof Ref ? constant(v) : this.#given(v, name)));
   }
@@ -944,19 +952,21 @@ export class Shadow {
       .get(code)
       .set(v instanceof Ref ? v.id : f.id, new Map([...f.regs].map(([name, held]) => [name, { ...held }])));
   }
-  #resume(f, register) {
+  // False when several runs of it wait and `known` does not say which one this is.
+  #resume(f, register, known) {
     const all = this.#suspended.get(f.code.number);
-    if (!all) return;
+    if (!all) return true;
     const asked = this.#frames.at(-2)?.call?.receiver?.v?.id;
     // Without a call to next() it is only certain when no other one waits.
-    const id = all.has(asked) ? asked : all.size === 1 ? [...all.keys()][0] : undefined;
-    if (id === undefined) return;
+    const id = all.has(asked) ? asked : all.size === 1 ? [...all.keys()][0] : known;
+    if (id === undefined) return false;
     for (const [name, { node }] of all.get(id)) {
       const now = f.regs.get(name)?.node;
       if (!/^a\d|^</.test(name) || (now && Object.is(now.v, node.v))) this.#put(f, name, node);
     }
     all.delete(id);
     if (!f.regs.has(register)) this.#put(f, register, this.#given(OTHER, 'ResumeGenerator'));
+    return true;
   }
   #asked(node) {
     const [key, object] = node.args;

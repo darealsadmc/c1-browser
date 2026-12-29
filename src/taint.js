@@ -9,6 +9,7 @@ import { OTHER, Ref, Shadow, isCode, isSame, stepsOf } from './shadow.js';
 import { Bytes, kindOfClass, kindOfMethod, widthOf } from './taint-bytes.js';
 import { Lists, placeIn } from './taint-lists.js';
 import * as known from './taint-names.js';
+import { INTRINSIC, Promises } from './taint-promises.js';
 import { NOTHING_FROM as NONE, addKid, fromBase64, join, kidsIn, letterwise, placesOf, plain, replaced, unescaped, written } from './text-parts.js'; // prettier-ignore
 
 const NOTHING = new Set();
@@ -119,6 +120,7 @@ export class Taint {
   #seen = new WeakSet();
   #back = new WeakMap(); // Call -> what functions of the script gave while it ran
   #answers = new WeakMap(); // Call -> the same, one node for each time the function ran
+  #promises = new Promises();
   #patterns = new Map(); // RegExp -> { source, flags }
   #got = new WeakMap(); // Call that gives one entry of an object -> { from, key }
   #targets = new WeakMap();
@@ -161,7 +163,7 @@ export class Taint {
       },
       put: (frame, name, node) => {
         seen(node);
-        this.#parameter(frame, node);
+        this.#parameter(frame, node, name);
         watch.put?.(node);
       },
       call: (node, frame) => {
@@ -178,6 +180,7 @@ export class Taint {
         watch.enter?.(frame, caller, passed);
         frame.passed = passed;
         frame.each = this.#each(frame, caller);
+        if (!caller && this.#promises.hasReactions(frame.code)) frame.each = { reacts: true };
       },
       leave: (gone, caller) => {
         this.#leave(gone, caller);
@@ -186,6 +189,7 @@ export class Taint {
       branch: watch.branch,
       everyRead: watch.everyRead,
       caught: (frame) => this.#catch(frame),
+      runWith: (generators, v) => this.#promises.runWith(generators, v),
       isShared: (v) => Boolean(this.#raw.viewOf(v)?.store.isShared),
     });
   }
@@ -240,6 +244,7 @@ export class Taint {
 
   // A function gave something to a built-in or to a bytecode that ran it, such as a callback, a getter or toString().
   #leave(gone, caller) {
+    if (gone.reaction && gone.last?.name === 'Return') gone.reaction.state.node = gone.acc;
     if (!caller || !/^(Return|SuspendGenerator)$/.test(gone.last?.name)) return;
     caller.ran = true;
     const { v } = caller.call?.callee ?? {};
@@ -255,6 +260,10 @@ export class Taint {
   #each({ code }, caller) {
     const { callee, receiver, args = [] } = caller?.call ?? {};
     if (!isNative(callee?.v)) return null;
+    if (caller.call.name === 'new' && callee.v.about === 'Promise') {
+      if (caller.opaque) caller.opaque.promise = caller.call;
+      return { settles: caller.call };
+    }
     if (/^replace(All)?$/.test(callee.v.about)) return this.#eachPlace(code, caller);
     // Array.from(list, f) and the like, or list.map(f)
     const isFrom = callee.v.about === 'from' && isNative(receiver?.v);
@@ -286,7 +295,14 @@ export class Taint {
     else if (number === groups.length + 3 && node.v === of.v) this.#by.set(node, of);
   }
   // A parameter that no traced code gave directly can still be an entry of a list that is known.
-  #parameter({ each, passed }, node) {
+  #parameter(frame, node, name) {
+    const { each, passed } = frame;
+    if (each?.settles && /^a[01]$/.test(name)) this.#promises.resolver(each.settles, node.v);
+    if (each?.reacts && name === 'a0' && !frame.reaction) {
+      frame.reaction = this.#promises.reaction(frame.code, node.v);
+      this.#comesOut(node, frame.reaction?.node);
+    }
+    if (each?.settles || each?.reacts) return;
     const [, number] = (node.op === 'given' && /^parameter (\d+)$/.exec(node.what)) || [];
     if (number === undefined) return;
     if (each?.place) {
@@ -318,7 +334,7 @@ export class Taint {
     frame.ran = false;
     const { name, operands } = instruction;
     if (name === 'Throw' || name === 'ReThrow') this.#thrown = frame.acc;
-    if (ruleOf(name) !== 'made' && !/^(ToObject|Construct\w*)$/.test(name)) return;
+    if (ruleOf(name) !== 'made' && !/^(ToObject|ResumeGenerator|Construct\w*)$/.test(name)) return;
     const held = (register) => frame.regs.get(register)?.node;
     if (name === 'CreateCatchContext') this.#caught.set(held(operands[0]).v, held(operands[0]));
     const at = known.ROWS[name];
@@ -341,7 +357,7 @@ export class Taint {
     listed.forEach((r, n) => held(r) && this.#hand(`new ${v.about}`, held(r), n));
   }
   #finish(frame, opaque) {
-    if (!frame.back && this.#finishEntry(frame, opaque)) return;
+    if (!frame.back && (this.#finishEntry(frame, opaque) || this.#finishAsync(frame, opaque))) return;
     const { node, outputs, first, listed, last } = opaque;
     const { name } = opaque.instruction;
     const { acc } = frame;
@@ -366,6 +382,7 @@ export class Taint {
     if (/^Construct/.test(name)) {
       const about = maker instanceof Ref && maker.what === 'native' ? maker.about : '';
       if (about === 'Date') this.#dates.add(id);
+      if (about === 'Promise') this.#promises.made(opaque.promise, acc.v);
       const [source, flags] = listed;
       if (about === 'RegExp' && typeof source?.v === 'string') this.#patterns.set(id, patternOf(source.v, flags?.v));
       if (acc.op === 'given') this.#by.set(acc, all);
@@ -415,6 +432,49 @@ export class Taint {
       default:
         return false;
     }
+  }
+  // An async function waits, goes on or ends. True when nothing else has to be done.
+  #finishAsync({ acc, regs, code }, { instruction: { name, operands }, listed }) {
+    if (name === 'ResumeGenerator') {
+      const from = this.#promises.goesOn(regs.get(operands[0])?.node, code, acc.v);
+      if (from) this.#comesOut(acc, from);
+      return true; // Without an answer it stays unknown
+    }
+    if (name !== 'InvokeIntrinsic') return false;
+    const [generator, node] = listed;
+    if (operands[0] === INTRINSIC.await) this.#promises.waits(generator, node, code);
+    else if (operands[0] === INTRINSIC.resolve) this.#promises.ends(acc.v, node);
+    else return operands[0] === INTRINSIC.enter;
+    if (acc.v instanceof Ref) this.#born.add(acc.v.id);
+    return true;
+  }
+  // `node` is what came out of the promise `from`.
+  #comesOut(node, from) {
+    const { v } = node;
+    const found = from && this.#settledWith(from);
+    if (!found || (v instanceof Ref && found.v instanceof Ref && v.id === found.v.id)) return;
+    if (v === undefined && found.v === undefined) return;
+    const isIt = found.op === 'made' || isSame(found.v, v);
+    const by = isIt ? found : unknown('what a promise gave');
+    if (!(v instanceof Ref)) this.#by.set(node, by);
+    else if (found.entries && v.what === 'Array') {
+      for (const [n, entry] of found.entries) this.#put(v.id, n, entry);
+      this.#born.add(v.id);
+    } else this.#adopt(v, by);
+  }
+  // The node of what is in a promise, or one made of all that can be in it.
+  #settledWith(from) {
+    const found = this.#promises.settled(from);
+    if (!found || found.op) return found;
+    if (found.maker) return made([found.maker], 'settled');
+    if (found.some)
+      return made(
+        found.some.map((one) => maybe(this.#settledWith(one) ?? CONSTANT)),
+        'settled',
+      );
+    if (!found.entries) return unknown('what a promise gave');
+    const entries = new Map([...found.entries].map(([n, one]) => [n, this.#settledWith(one) ?? CONSTANT]));
+    return { ...made([...entries.values()], 'settled'), entries };
   }
   // `node` is what the list or text `of` holds at `at`.
   #entry(node, { of, at }) {
@@ -940,10 +1000,16 @@ export class Taint {
       return;
     }
     const target = this.#target(node);
+    if (this.#promises.resolves(target.fn, target.given)) return;
     const { sure = NOTHING, all = [] } = frame.back ?? {};
     const back = [...this.#takeBack(frame), ...this.#callbacks(target)];
     if (back.length) this.#back.set(node, back);
     if (all.length) this.#answers.set(node, all);
+    if (this.#promises.called(target, node.v, (v) => this.#fieldsOf(v))) {
+      if (node.v instanceof Ref) this.#born.add(node.v.id);
+      return;
+    }
+    this.#promises.gave(node.v, node);
     const passes = this.#passes(target);
     const objects = givesNames(target) ? [] : node.args.filter(({ v }) => v instanceof Ref);
     if (passes && !back.length) this.#take(node, target);
@@ -954,7 +1020,8 @@ export class Taint {
       this.sources(node);
       if (typeof node.v === 'string') this.#chars(node);
     }
-    if (target.fn.what === 'native' && !passes) {
+    // What is encrypted is worth seeing, although it comes back.
+    if (target.fn.what === 'native' && (!passes || isCipher(target))) {
       this.calls++;
       target.given.forEach((arg, n) => this.#hand(this.#title(target), arg, n));
     }
@@ -1163,10 +1230,11 @@ export class Taint {
     });
   }
   #passes = ({ fn, name, self }) =>
-    fn.what === 'native' &&
-    (known.PASSES.has(name) || known.CHANGES.has(name) || known.isView(name)) &&
-    (!interfaceOf(self?.v) || known.HOLDS.test(self.v.about)) &&
-    !(name === 'toString' && this.#dates.has(self?.v?.id)); // That shows the time zone
+    isCipher({ fn, name, self }) ||
+    (fn.what === 'native' &&
+      (known.PASSES.has(name) || known.CHANGES.has(name) || known.isView(name)) &&
+      (!interfaceOf(self?.v) || known.HOLDS.test(self.v.about)) &&
+      !(name === 'toString' && this.#dates.has(self?.v?.id))); // That shows the time zone
   #title({ fn, name, self }) {
     if (fn.what !== 'native') return fn.what === 'bound' ? 'unknown: a bound function' : 'unknown: a function';
     const v = self?.v;
@@ -1364,7 +1432,8 @@ export class Taint {
     const target = node.op === 'call' && !isNew(node) ? this.#target(node) : null;
     const { self } = target ?? {};
     const isTaken = known.TAKES.has(target?.name) && self?.v instanceof Ref && this.#passes(target);
-    const isIdle = (arg) => arg === self && (isTaken || (target.fn.what === 'native' && this.#isLanguage(self.v)));
+    const isIdle = (arg) =>
+      arg === self && (isTaken || isCipher(target) || (target.fn.what === 'native' && this.#isLanguage(self.v)));
     const args = [...node.args.filter((arg) => !isIdle(arg)), ...(this.#back.get(node) ?? [])];
     if (isTaken) return [...value([...args, ...this.#inside(args)]), ...this.#inside([self]).map((in_) => [in_, 'maybe'])]; // prettier-ignore
     if (!args.some(({ v }) => v instanceof Ref)) return value(args);
@@ -1699,8 +1768,8 @@ export class Taint {
 const fixed = (from) => ({ op: 'fixed', args: [], v: OTHER, from });
 // The trace writes no symbols down, and a private name is one.
 const isSymbol = ({ v }) => typeof v === 'symbol' || v instanceof Ref;
-// Bytes whose values the trace does not tell, such as those of getRandomValues().
-const isUnseen = (node) => node.op === 'made' && node.name === 'bytes' && node.v === OTHER;
+// Values that the trace does not tell where they were made, such as the bytes of getRandomValues().
+const isUnseen = (node) => node.op === 'made' && /^(bytes|settled)$/.test(node.name) && node.v === OTHER;
 const nameOf = (key) => (isSymbol(key) ? 'a symbol' : String(key.v));
 // A pattern in the code has its flags as bits. One that this computer does not know is not followed.
 function patternOf(source, flags = '') {
@@ -1712,6 +1781,8 @@ function patternOf(source, flags = '') {
     return undefined;
   }
 }
+const isCipher = ({ fn, name, self }) =>
+  fn.what === 'native' && interfaceOf(self?.v) === 'SubtleCrypto' && known.CIPHERS.has(name);
 // The names of the fields say nothing about what is in them.
 const givesNames = ({ fn, name, given }) =>
   fn.what === 'native' && (name === 'keys' || name === 'getOwnPropertyNames') && given[0]?.v instanceof Ref;

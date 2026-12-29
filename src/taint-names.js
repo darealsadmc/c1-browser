@@ -40,8 +40,13 @@ export const MAPS = /^(Map|WeakMap)$/;
 // Classes of the language. What they are given goes nowhere, and what they make holds nothing else.
 export const PLAIN =
   /^(\w*Array|ArrayBuffer|SharedArrayBuffer|DataView|Date|\w*Error|Map|Set|WeakMap|WeakSet|WeakRef|Object|Proxy|RegExp|Promise|String|Number|Boolean|Function|Symbol|BigInt)$/;
+// Functions of SubtleCrypto whose result is made of what they are given. generateKey() makes something new.
+export const CIPHERS = words(
+  'digest encrypt decrypt sign verify importKey exportKey deriveKey deriveBits wrapKey unwrapKey',
+);
 // Classes of the browser that only hold what they are given.
-export const HOLDS = /^(Blob|File|FormData|Headers|Request|Response|TextDecoder|TextEncoder|URL|URLSearchParams)$/;
+export const HOLDS =
+  /^(Blob|CryptoKey|File|FormData|Headers|Request|Response|TextDecoder|TextEncoder|URL|URLSearchParams)$/;
 // Objects of the language that hold constants.
 export const SPACES = /^(Atomics|Intl|JSON|Math|Reflect)$/;
 export const SHARES = /^(\w+Array|DataView)$/; // Two of these can show the same bytes

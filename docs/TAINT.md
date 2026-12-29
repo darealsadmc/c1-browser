@@ -38,8 +38,11 @@ of the browser, such as `document.cookie`. Objects are opened, and each field is
 
 ## Pieces of a text
 
-These are followed character by character: `+` and templates, `fromCharCode`, `charCodeAt`, `charAt`, `concat`, `slice`, `substring`, `join`, upper
-and lower case, `encodeURIComponent`, `encodeURI`, `btoa` and `JSON.stringify`.
+These are followed character by character: `+` and templates, `fromCharCode`, `charCodeAt`, `charAt`, `at`, `concat`, `slice`, `substring`,
+`substr`, `trim`, `padStart`, `padEnd`, `repeat`, `join`, upper and lower case, `encodeURIComponent`, `encodeURI`, `decodeURIComponent`,
+`decodeURI`, `btoa`, `atob`, `JSON.stringify`, `TextDecoder.decode`, and `replace`, `replaceAll`, `match` and `split` with a text or a
+pattern. `replace` with a function takes what it gave for each place. A number that only says which letters are taken is a `choice`. Not
+followed are `exec`, sticky patterns, and `$` with a name or a quote in what `replace` puts in: such a text has the sources of the whole.
 
 **A split is only believed when it proves itself:** the pieces put together must give exactly the text that V8 had. If they do not, the whole
 text gets all the sources of everything that went in. So an answer can be too coarse, and that is visible; it is not split wrongly. A piece
@@ -62,6 +65,22 @@ that the script cuts out of such a text has them as `maybe`.
 
 Not covered: a body that is an object (`FormData`, `URLSearchParams`, `Blob` of several parts) has the sources of the whole; compressed or
 encrypted bytes are one field; messages of a WebSocket cannot be traced yet.
+
+## Promises
+
+A value goes into a promise in one function and comes out in another one that V8 starts by itself. `src/taint-promises.js` notes what each
+promise was settled with: `await`, async functions, `then`, `catch`, `finally`, `new Promise`, `Promise.resolve` and `all`, whose entries stay
+apart. After `race` and `any` each of them is `maybe`. When several runs of a function or callback wait, the one goes on whose value is the
+one that came out; if two wait for the same value, they can be mistaken for each other.
+
+A promise of the browser gives what the call that made it gives: `await fetch(url)` is `Window.fetch`. Why a promise was rejected is not
+followed, and neither are async generators and `for await`.
+
+## WebCrypto
+
+What `digest`, `encrypt`, `decrypt`, `sign`, `importKey`, `deriveBits` and the like give is made of all that they were given, key and
+parameters included, and every byte has all of these sources. They are no sources themselves, and what they are given is still listed as handed out.
+`generateKey` and `getRandomValues` are sources. The randomness that RSA-OAEP, RSA-PSS and ECDSA add by themselves is not told.
 
 ## What counts as a constant
 
