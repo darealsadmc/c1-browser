@@ -66,7 +66,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] Extensions running as the page | M2 | 2 | C++ | Code that an extension or the browser starts in the page's own world is marked; which extension it was is not known
 - [x] Function names in stacks | M2 | 2 | C++ | V8 names each function the first time it is on a stack
 - [x] Scripts that fail to compile | M2 | 1 | C++ | Kept with their full text and marked as never run. Checked: 4 kinds of scripts with a fault in the browser
-- [x] Sensor-collection map | M2 | 3 | C++, JavaScript | Which mouse, touch, key, scroll and motion data a page listens for and reads, how often and by which line
+- [x] Sensor-collection map | M2 | 3 | C++, JavaScript | Which mouse, touch, key, scroll and motion data a page listens for and reads, also what it hears of copying, pasting, selecting text and composing letters, how often and by which line. Not known: whether the engine records `Element.scrollTop` and the classes `Accelerometer` and `Gyroscope`
 - [x] Budget for long values | M2 | 1 | C++ | One noisy API cannot push other records out of the buffer; a page that lost 6,459 records now loses none
 - [~] Native network recording | M2 | 4 | C++ | Requests, headers, uploads, files, bodies and WebSocket messages taken in the network service, with every byte. Missing: the body that a 307 or 308 redirect sends again is empty at the second address, and no gap says so; 68 of 69 other bodies and all WebSocket messages agree with the server. Checked: 23 kinds of requests, size and method compared with my server
 - [x] Server answers in live sessions | M2 | 2 | JavaScript | Full requests, answers and headers are kept, so a live session can be run again offline

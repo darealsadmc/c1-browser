@@ -18,6 +18,7 @@ import {
 import { unpackLater } from './platform.js';
 import { SECRET_HEADER } from './secret-sources.js';
 import { fromPage } from './untrusted.js';
+import { differentValues } from './whole-values.js';
 
 const NEXT =
   'events(recording, kind, text) lists single events; why, value and source explain one; request and body show what was sent and received; scripts lists all code; follow, find and ask go across events.';
@@ -37,7 +38,7 @@ function bookOf(opened) {
 
 export const overview = (opened) => ({ ...overviewOf(bookOf(opened)), next: NEXT });
 export const events = (opened, o) => eventsOf(bookOf(opened), o);
-export const sensors = (opened) => sensorsOf(bookOf(opened));
+export const sensors = (opened) => sensorsOf(bookOf(opened), (reads) => differentValues(opened.session, reads));
 // What the recorder could not see about a request may stand in the files it came from.
 async function told(opened, item, event) {
   return { ...item, event, why: (await askedBy(opened.session, item)) ?? item.why };
