@@ -1,7 +1,10 @@
 // The filter field. Words must all fit; a minus excludes. A word can name a field:
 //   host:cloudflare status:4xx down:>10k api:getParameter -type:font fn:apply script:54 /regular expression/
 // `mark:red` is a mark of this colour or with this text, `mark:*` any. `host:=a.com` is exactly that host. func: is the name of a function and the address of its script.
+// `sent:$.event.type=move` is a field inside of the requests, see src/request-fields.js; without `=` any value fits. Whoever
+// filters puts the values into `inside` of the requests before, because reading them takes time.
 import { fileOf, failure, host, opOf, reading, targetOf, valueOf } from './format.js';
+import { readField, sayField } from './request-fields.js';
 
 const FIELDS = {
   op: i => opOf(i), kind: i => i.kind, api: i => (i.kind === 'take' ? reading(i) : ''), value: valueOf, args: i => i.args?.join(' ') ?? '', fn: i => i.who?.fn ?? '', func: i => (i.who ? `${i.who.fn ?? ''} ${i.who.url ?? ''}` : ''),
@@ -25,8 +28,22 @@ function numeric(of, text) {
 const everything = i => [opOf(i), targetOf(i), valueOf(i), i.who?.fn, i.who && fileOf(i.who), i.who?.url, i.url, i.group, i.domain].filter(Boolean).join('\n').toLowerCase();
 const has = (of, text) => (/^=./.test(text) ? i => String(of(i)).toLowerCase() === text.slice(1) : i => String(of(i)).toLowerCase().includes(text));
 
+// The path of a field can hold a `=` in ["quotes"].
+const INSIDE = /^([a-z-]+:(?:\["(?:[^"\\]|\\.)*"\]|[^=])+)(?:=(.*))?$/s;
+function insideFits(text) {
+  const [, path = '', value] = INSIDE.exec(text) ?? [];
+  const field = readField(path);
+  if (!field) return undefined;
+  const name = sayField(field);
+  const wanted = value?.toLowerCase();
+  const fits = (i) => i.inside?.[name] !== undefined && (wanted ?? i.inside[name].toLowerCase()) === i.inside[name].toLowerCase();
+  return { inside: name, fits };
+}
+
 // Gives { fits } or { problem }.
 function understood(text, isQuoted) {
+  const inside = !isQuoted && insideFits(text);
+  if (inside) return inside;
   const [, name, rest] = (!isQuoted && /^([a-z]+):(.+)$/s.exec(text)) || [];
   if (name in NUMBERS) {
     const fits = numeric(NUMBERS[name], rest);
@@ -48,18 +65,21 @@ function understood(text, isQuoted) {
 }
 
 // A quoted text and a /pattern/ keep their spaces. A quote that is still open goes to the end.
-const TERM = /(-?)(?:([a-z]+:)?"([^"]*)(?:"|$)|(\/(?:\\.|[^\\/])+\/(?=\s|$)|\S+))/g;
+const TERM = /(-?)(?:([a-z-]+:)?"([^"]*)(?:"|$)|(\/(?:\\.|[^\\/])+\/(?=\s|$)|\S+))/g;
 // The words of a filter: [{ text, value, isNot, isText, fits }], or `problem` in place of `fits` for one that cannot be
 // understood. `value` is the word without its minus and quotes. `isText`: all of it stood in quotes.
 export function termsOf(query) {
   return [...query.matchAll(TERM)].flatMap(([text, not, name = '', quoted, plain]) => {
     const value = plain ?? name + quoted;
     // Only the name of a field so far.
-    if (!value || /^[a-z]+:$/.test(value)) return [];
+    if (!value || /^[a-z-]+:$/.test(value)) return [];
     const isText = plain === undefined && !name;
     return [{ text, value, isNot: !!not, isText, ...understood(value, isText) }];
   });
 }
+
+/** The fields inside of the requests that a filter needs. */
+export const insideOf = (query) => [...new Set(termsOf(query).flatMap((t) => t.inside ?? []))];
 
 // Gives back (item, start of the page) -> whether it fits. What cannot be understood leaves everything as it is.
 export function filterOf(query) {

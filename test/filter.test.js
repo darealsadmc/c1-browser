@@ -5,7 +5,7 @@ import test from 'node:test';
 import { pageModule } from './page-files.js';
 
 const { asCurl, asFetch, dump } = await pageModule('copy.js');
-const { filterOf, only, termsOf } = await pageModule('filter.js');
+const { filterOf, insideOf, only, termsOf } = await pageModule('filter.js');
 const { spot } = await pageModule('format.js');
 
 const who = { url: 'https://cdn.example/a/chunk.js', script: 54, line: 1, column: 246220, fn: 'apply' };
@@ -55,4 +55,13 @@ test('a request becomes a command that survives a hostile address, header or bod
 test('bytes are shown as offset, hex and text', () => {
   assert.equal(dump('0061736d01000000'), '00000000  00 61 73 6d 01 00 00 00                           |.asm....|');
   assert.equal(dump('41'.repeat(17)).split('\n')[1].slice(0, 12), '00000010  41');
+});
+
+test('a field inside of the requests is a word of the filter', () => {
+  const [a, b, c] = [{ inside: { 'sent:$.event.type': 'Move', 'sent:$["a=b"]': '1' } }, { inside: { 'sent:$.event.type': 'end' } }, {}];
+  const fit = (query) => [a, b, c].map((i) => Number(filterOf(query)(i))).join('');
+  assert.deepEqual(insideOf('host:a sent:$.event.type=move -sent:$.event.type got-header:server'), ['sent:$.event.type', 'got-header:server']);
+  assert.deepEqual([fit('sent:$.event.type=move'), fit('sent:$.event.type'), fit('-sent:$.event.type'), fit('sent:$["a=b"]=1')], ['100', '110', '001', '100']);
+  assert.deepEqual(insideOf('"sent:$.event.type" sent: https://a.example/?q=1'), []);
+  assert.deepEqual(insideOf('-got-header:"x-kind=a b"'), ['got-header:x-kind']);
 });

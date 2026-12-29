@@ -8,7 +8,7 @@ import { isSampled } from './counts.js';
 import { Columns } from './columns.js';
 import { apiDetail, detail, scriptDetail } from './detail.js';
 import { execution } from './execution-view.js';
-import { filterOf, only as term, termsOf } from './filter.js';
+import { filterOf, insideOf, only as term, termsOf } from './filter.js';
 import { fingerprint, hangPictures } from './fingerprint-view.js';
 import { keptTable } from './kept.js';
 import { diffView, runDetail } from './diff-view.js';
@@ -373,6 +373,7 @@ const found = new Latest(ask, ms => later(ms), 5000);
 const ended = new Latest(ask, ms => later(ms), 5000);
 const surfaced = new Latest(ask, ms => later(ms), 5000);
 const pins = new Sources(localStorage);
+const insides = new Latest(ask, ms => later(ms), 5000);
 const requestColumns = new RequestColumns(localStorage, new Latest(ask, ms => later(ms), 5000));
 const filterPanel = new FilterPanel(query => {
   $('find').value = query;
@@ -450,6 +451,7 @@ function read(files, recording) {
   code.forget();
   stacked.forget();
   ended.forget();
+  insides.forget();
   surfaced.forget();
   backed.forget();
   tracer.forget({ files: files && [...files], recording });
@@ -520,6 +522,7 @@ function chosenItems() {
   const start = mine.reduce((n, i) => Math.min(n, i.at), Infinity);
   const end = mine.reduce((n, i) => Math.max(n, i.at + (i.took ?? 0)), 0);
   const [from, to] = span === 'drag' ? range : [Number(span) ? Math.max(start, end - span) : start, end];
+  putInside(insideOf(query));
   const fits = filterOf(query);
   // Brave runs scripts of its own in pages, such as its blocker. They are not the site's; `world:` shows them.
   const worlds = /\bworld:/.test(query);
@@ -605,6 +608,12 @@ async function look(page, count) {
   later(300);
 }
 
+// What the filter needs from inside of the requests, as soon as the worker has read it.
+function putInside(names) {
+  if (!names.length) return;
+  insides.want({ ask: 'fields', names }, items.length);
+  for (const name of names) for (const [id, value] of insides.data?.[name] ?? []) (items[id - 1].inside ??= {})[name] = value;
+}
 
 // Every view says a function by the name somebody gave it.
 let named = null; // { known, scripts } the names in use were made of

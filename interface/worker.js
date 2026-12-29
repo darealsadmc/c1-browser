@@ -7,7 +7,7 @@ import { bodyOf } from './body-forms.js';
 import { marksOf, sameText } from './code-marks.js';
 import { fromFiles } from './files.js';
 import { Finder } from './finder.js';
-import { filterOf } from './filter.js';
+import { filterOf, insideOf } from './filter.js';
 import { partyOf } from './parties.js';
 import { firstSites, fromKept } from './recordings.js';
 import { unpackLater } from './platform.js';
@@ -263,6 +263,11 @@ function bindingsOf(id) {
   if (bound?.id !== id) bound = { id, bindings: new Bindings(session.scripts[id].source) };
   return bound.bindings;
 }
+// What the filter needs from inside of the requests, because it cannot wait itself.
+async function readInside(query) {
+  for (const name of insideOf(query))
+    for (const [id, value] of await fields.values(session.items, readField(name))) (session.items[id - 1].inside ??= {})[name] = value;
+}
 let marked = []; // Numbers of the events that have a mark
 onmessage = async ({ data }) => {
   // The first message says what to read: files, or the session of this browser.
@@ -285,6 +290,7 @@ onmessage = async ({ data }) => {
   }
   let answer;
   try {
+    if (data.query) await readInside(data.query);
     answer = await answers[data.ask](data);
   } catch (e) {
     answer = { error: e.message };

@@ -37,6 +37,10 @@ test('rows and the filter field are one filter, and a row can be off', { skip, t
   const listed = (n) => until(`${n} requests`, () => c1(rowsOf), (r) => r.length === n); // prettier-ignore
   await c1(change('#find', 'host:shop.example', 'input'));
   await listed(4);
+  await c1(change('#find', 'sent:$.event.type=move', 'input'));
+  await listed(1);
+  await c1(change('#find', 'host:shop.example', 'input'));
+  await listed(4);
   await c1(`document.getElementById('rowed').click()`);
   assert.equal(await c1(`document.querySelector('.filter-row .value').value`), 'shop.example');
 
