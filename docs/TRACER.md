@@ -383,6 +383,9 @@ recorded, to learn which functions decode texts (`src/decoders.js`). All other w
 
 - calls of a decoder become the text. Calls that never ran are worked out by running only the decoders in the V8 test program; that counts
   only if they give the recorded texts again there
+- a function only counts as a decoder if its name stands for nothing else, and if it always gave the same for the same values once its list
+  was in order. If it uses `arguments`, calls with fewer of them are only decoded after it gave the same both ways. What it reads from the
+  page is named in the notes, because another run could give other texts
 - constants, conditions with one answer, numbers and small functions kept in an object or a list, names in brackets
 - blocks that a text such as `3|0|1|2` puts in order (`src/straighten.js`)
 - `f(a = 1, b = 2)` with an empty `f`, `a && b()` and `a, b` as statements

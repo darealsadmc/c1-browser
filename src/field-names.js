@@ -52,6 +52,8 @@ changed_outside
 changed_tokens
 changes
 changes_by_itself
+characters
+characters_before
 chosen_by
 closed
 code
@@ -81,6 +83,7 @@ elements
 encoding
 ended
 ended_later
+entry
 eval
 event
 event_b
@@ -88,6 +91,7 @@ events
 evidence
 examples
 expect
+expected
 explained
 failed_requests
 fetch
