@@ -5,6 +5,7 @@ import { marked } from './known-names.js';
 import { byOpcode } from './operands.js';
 import { purposeOf } from './purpose.js';
 import { fromPage } from './untrusted.js';
+import { doingLikeOne } from './traced-vm.js';
 import { listingRows, opcodeRows, valueText } from './vm-listing.js';
 import { vmOpener } from './vm-recording.js';
 import { ROLES } from './vm-roles.js';
@@ -84,6 +85,38 @@ const readingRow = ({ state, why, detail, candidates }) => ({
     .filter((c) => c.dropped)
     .map((c) => ({ dispatcher: c.number, times: c.times, opcodes: c.opcodes, why: c.dropped })),
 });
+
+// What looks like a dispatcher by what it does. Whoever has a program that gives the recorded result need not ask.
+const likeOne = (vm) => {
+  if (vm.reading?.state === 'checked') return [];
+  const share = (x) => (x === null ? null : Math.round(x * 100) / 100);
+  return doingLikeOne(vm.records)
+    .filter((place) => place.position)
+    .map(({ script, start, offset, calls, targets, common, known, runs, position, program }) => ({
+      proven: false,
+      script,
+      function_at: start,
+      bytecode: offset,
+      calls,
+      handlers: targets,
+      runs,
+      most_common: share(common),
+      next_known_from_last: Object.entries(known).map(([n, x]) => `${n}: ${share(x)}`),
+      addresses: position.addresses,
+      came_back: position.again,
+      contradicted: position.wrong,
+      program: program && {
+        slot: program.list,
+        followed_back: program.tried,
+        read_there: program.fits,
+        addresses: program.addresses,
+        from: program.first,
+        to: program.last,
+        position_divided_by: program.unit,
+      },
+      data: fromPage('script', { position: position.place }),
+    }));
+};
 
 const verbs = {
   values(vm) {
@@ -253,6 +286,7 @@ const verbs = {
       }),
       dispatcher: place(dispatch),
       other_dispatchers: dispatch.others.slice(0, 5).map(place),
+      looks_like_a_dispatcher: likeOne(vm),
       threads: vm.threads,
       runs: runs.length,
       steps: steps.length,

@@ -55,6 +55,7 @@ caller
 callers
 calls
 calls_by_table
+came_back
 can_be_called_by_table_from
 carried
 cases
@@ -83,6 +84,7 @@ complete
 confidence
 constant
 constants
+contradicted
 control
 cookies
 copies
@@ -137,6 +139,7 @@ first_path
 first_step
 first_value
 followed
+followed_back
 forms
 formula
 found
@@ -222,6 +225,7 @@ looked_at
 looked_for
 looked_through
 looks_like
+looks_like_a_dispatcher
 machine
 made_by
 made_of
@@ -241,6 +245,7 @@ messages
 mime
 missing
 most
+most_common
 moved
 moves_by_itself
 ms
@@ -253,6 +258,7 @@ never_reached
 new
 new_here
 next_change
+next_known_from_last
 not_all_reached
 not_called
 not_carried
@@ -306,9 +312,11 @@ place
 places
 plain
 position
+position_divided_by
 possible
 problems
 process
+program
 programs
 proven
 ran
@@ -318,6 +326,7 @@ ran_ms
 raw
 reached
 read_at
+read_there
 readable
 reading
 readings
@@ -383,6 +392,7 @@ site_workers
 sites
 size
 sizes
+slot
 smallest
 stack
 stacks

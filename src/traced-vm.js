@@ -1,5 +1,6 @@
 // One VM in the records of a thread that has every step of V8 (engine/v8/steps.h): lifted, explained, and its code.
 // It opens no file, so that the C1 page can do the same as the command line.
+import { callSites, callSitesText } from './call-sites.js';
 import { decompile } from './decompile.js';
 import { explain } from './explain.js';
 import { findDispatch, lift } from './lift.js';
@@ -38,8 +39,23 @@ function ranText(records) {
   return `The trace has ${functions} function${functions === 1 ? '' : 's'} and ${bytes} bytes of steps`;
 }
 
+// Places that look like a dispatcher by what they do. It reads the trace twice more, so it is asked only when the
+// formulas do not settle it, and kept.
+const placesOf = new WeakMap();
+export function doingLikeOne(records) {
+  if (!placesOf.has(records)) placesOf.set(records, callSites(records));
+  return placesOf.get(records);
+}
 const nothingFound = (records) =>
-  `No place was found where a number read from memory picks the code that runs next. ${ranText(records)}. ${mostReadText(records)}`;
+  [
+    'No place was found where a number read from memory picks the code that runs next',
+    ranText(records),
+    mostReadText(records),
+    callSitesText(doingLikeOne(records)),
+  ]
+    .filter(Boolean)
+    .map((text) => text.replace(/\.$/, ''))
+    .join('. ');
 
 // One VM of a trace: what was lifted, what explains it, and the code of each run.
 export class TracedVm {
