@@ -23,7 +23,7 @@ import { CopiedLists } from './copied-lists.js';
 import { changerOf, movedBy } from './moved-handlers.js';
 import { giveOneName, nameOutputs } from './one-name.js';
 import { joinCopies, workOf } from './same-code.js';
-import { isCode, isFixed, mayBeText, OTHER, Ref, Shadow, stepsOf } from './shadow.js';
+import { isCode, isFixed, isText, mayBeText, OTHER, Ref, Shadow, stepsOf } from './shadow.js';
 import { States } from './vm-states.js';
 import { UnprovenNumbers } from './unproven-numbers.js';
 
@@ -124,10 +124,31 @@ const pickerOf = (object) => {
   for (let node = object; node?.op === 'cell'; node = node.from) if (isPicked(node.args[1])) return node.args[1];
   return null;
 };
+// What picked a text that becomes code out of a list of texts, also when it was put together with others:
+// `eval('(' + T[C[p++]] + ')')`. Null for a text that no number out of memory picked.
+const pickerOfText = (texts) => {
+  const [todo, seen] = [[...texts], new Set()];
+  while (todo.length && seen.size < MOST_PIECES) {
+    const node = todo.pop();
+    if (!node || seen.has(node)) continue;
+    seen.add(node);
+    if (node.op !== 'cell') {
+      todo.push(...node.args);
+      continue;
+    }
+    // A letter of a text is no handler: a program can lie in a text too.
+    if (!isText(node.v) || isText(node.args[0].v)) continue;
+    const picker = pickerOf(node) ?? pickerOf(node.args[0]);
+    if (picker && memoryReads(picker).length) return picker;
+    if (node.from) todo.push(node.from);
+  }
+  return null;
+};
+const MOST_PIECES = 100; // Of a text that becomes code
 
-// Tells of every moment at which a number read from memory picks code. Three kinds: a function out of a table, a
-// switch with a jump
-// table, and a comparison with a constant, of which only the first for each number counts.
+// Tells of every moment at which a number read from memory picks code. Four kinds: a function out of a table, a switch
+// with a jump table, a comparison with a constant, of which only the first for each number counts, and a text out of a
+// list that becomes code at once.
 export class Selections {
   #claimed = new Set();
   #now;
@@ -152,6 +173,10 @@ export class Selections {
           this.#offer('table', args[1], args[0].v);
       },
       pick: (node) => this.#offer('switch', node),
+      makesCode: (texts) => {
+        const picker = pickerOfText(texts);
+        if (picker) this.#offer('text', picker);
+      },
       branch: (node) => {
         if (!['===', '==', '<', '>', '<=', '>='].includes(node.op)) return;
         const [a, b] = node.args;
@@ -290,7 +315,9 @@ export function findDispatch(records, { most = LOOKED, which = 1, plain, fetch, 
     if (s.places.size > 1) s.site += `+${s.places.size - 1}`;
     found.push(s);
   }
-  found.sort((a, b) => b.count - a.count || b.opcodes.size - a.opcodes.size);
+  // A VM can make each handler right before it takes it out of its table. The table says more: which function it is.
+  const isOfText = ({ kind }) => Number(kind === 'text');
+  found.sort((a, b) => b.count - a.count || isOfText(a) - isOfText(b) || b.opcodes.size - a.opcodes.size);
   const chosen = found[which - 1];
   return chosen ? { ...chosen, plain, others: found.filter((s) => s !== chosen) } : null;
 }
@@ -996,7 +1023,7 @@ function cut(records, dispatch, about, most) {
     picked(value, { v: null });
   };
   Object.assign(shadowEyes, selections.eyes());
-  const { at, branch, call, load, pick } = shadowEyes;
+  const { at, branch, call, load, makesCode, pick } = shadowEyes;
   inputs.watch(shadow);
   const isBefore = () => !run && !first;
   // Inside a function that the VM calls but that is no part of it, nothing belongs to the VM's instruction.
@@ -1146,7 +1173,9 @@ function cut(records, dispatch, about, most) {
   };
   // Code that was made out of an input is known for the recorded one only.
   shadowEyes.makesCode = (texts) => {
-    if (step && !away()) asksIfGiven(texts);
+    const was = step;
+    makesCode(texts);
+    if (step === was && step && !away()) asksIfGiven(texts); // Otherwise the text is the handler that begins
   };
   // With the same arguments a method leaves the same program. Of an object among them nobody knows that.
   const rewritesByCall = (node) => {
