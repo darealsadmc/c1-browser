@@ -20,8 +20,10 @@ const placeOf = (url) => {
   return u?.host ? `${u.host}${u.pathname}` : String(url).split(/[?#]/)[0].slice(0, 200);
 };
 
+const isCutShort = (kind) => /first part of/.test(kind); // The recording has no more of it
+
 // getParameter(1) and getParameter(2) are two questions, so each has values of its own.
-function note(reading, item, whole, event) {
+function note(reading, item, whole, kind = '', event) {
   if (!whole) {
     reading.isLost = true; // Without it nobody knows whether the end of a long value is another one
     return;
@@ -34,12 +36,18 @@ function note(reading, item, whole, event) {
   }
   const { values } = add(reading.answers, asked, () => ({ values: new Map(), args: item.args, event }));
   if (item.value === undefined || values.size > FEW) return;
-  // The number 1 is another answer than the text "1".
-  values.set(`${typeof value} ${value}`, { whole: String(value), shown: String(item.value) });
+  // An object, null and an error are all written with empty bytes, and false as 0. What the event shows has the kind.
+  // It does not have the sign of -0, nor how long a value was that the recording holds only the first part of.
+  const more = Object.is(value, -0) ? 'negative' : isCutShort(kind) ? kind : '';
+  values.set(`${item.value} ${value} ${more}`, {
+    whole: String(value),
+    shown: more === 'negative' ? '-0' : String(item.value),
+    kind,
+  });
 }
 
 function sideOf(opened, page) {
-  const { chosen, items } = choosePages(opened, page);
+  const { chosen, items, scripts: ran, leftOut } = choosePages(opened, page);
   const [readings, requests, stores, scripts] = [new Map(), new Map(), new Map(), new Map()];
   for (const i of items) {
     if (i.kind === 'take') {
@@ -50,7 +58,7 @@ function sideOf(opened, page) {
         event: opened.eventOf(i),
       }));
       r.count += callsOf(i);
-      note(r, i, wholeOf(opened.session, i), () => opened.eventOf(i));
+      note(r, i, wholeOf(opened.session, i), opened.session.raws.get(i.id)?.kind, () => opened.eventOf(i));
     } else if (i.kind === 'send') {
       const r = add(requests, `${i.method ?? 'GET'} ${placeOf(i.url)}`, () => ({
         count: 0,
@@ -62,9 +70,8 @@ function sideOf(opened, page) {
     } else if (i.kind === 'store' && i.name)
       add(stores, i.name, () => ({ count: 0, event: opened.eventOf(i) })).count++;
   }
-  const ids = new Set(chosen.map((p) => p.id));
-  for (const s of opened.session.scripts) {
-    if (!ids.has(s.page) || s.world || typeof s.source !== 'string' || !/^https?:/.test(s.url ?? '')) continue;
+  for (const s of ran) {
+    if (typeof s.source !== 'string' || !/^https?:/.test(s.url ?? '')) continue;
     s.digest ??= md5(new TextEncoder().encode(s.source)).slice(0, 12);
     scripts.set(placeOf(s.url), { digest: s.digest, size: s.source.length, script: opened.scriptOf(s).script });
   }
@@ -85,6 +92,7 @@ function sideOf(opened, page) {
         stores: stores.size,
         scripts: scripts.size,
       },
+      ...leftOut,
     },
   };
 }
@@ -107,6 +115,7 @@ function sayApart(a, b) {
   if (x !== y) return [x, y];
   let at = 0;
   while (at < a.whole.length && a.whole[at] === b.whole[at]) at++;
+  if (at === a.whole.length && at === b.whole.length) return [a, b].map(({ kind }) => kind || 'whole');
   return [a, b].map(({ whole }) => `from letter ${at + 1}: ${short(whole.slice(at))}`);
 }
 
@@ -129,7 +138,7 @@ function otherQuestions(a, b, limit) {
 // in one recording changes by itself, so it is only counted.
 function otherValues(a, b, limit) {
   const rows = [];
-  let [changing, isCut, isLost] = [0, false, false];
+  let [changing, inPart, isCut, isLost] = [0, 0, false, false];
   for (const [name, r] of a) {
     const other = b.get(name);
     if (!other || NOISE.has(r.group)) continue;
@@ -138,7 +147,9 @@ function otherValues(a, b, limit) {
     for (const [asked, one] of r.answers) {
       const two = other.answers.get(asked);
       if (!two) continue;
-      const shared = [...one.values.keys()].filter((v) => two.values.has(v)).length;
+      const alike = [...one.values].filter(([v]) => two.values.has(v));
+      const shared = alike.length;
+      if (alike.some(([, { kind }]) => isCutShort(kind))) inPart++;
       if (shared === one.values.size && shared === two.values.size) {
         if (shared <= FEW) continue;
         changing++;
@@ -149,6 +160,8 @@ function otherValues(a, b, limit) {
   const only = (x, y) => ([...x.values].find(([v]) => !y.values.has(v)) ?? [...x.values][0])?.[1] ?? NOTHING;
   const notes = [
     isCut && `Of an API only the first ${QUESTIONS} different arguments were compared.`,
+    inPart &&
+      `Of ${inPart} ${inPart === 1 ? 'question' : 'questions'} an answer counts as the same though only its first part and its length were compared: the recordings hold no more of it.`,
     isLost && 'Calls whose whole value is not kept any more were not compared.',
   ].filter(Boolean);
   return {

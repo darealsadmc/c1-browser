@@ -72,6 +72,35 @@ test('a picture is a picture', { timeout: 60000 }, async (t) => {
   const { picture, mime } = await call('picture', { tab });
   assert.equal(mime, 'image/jpeg');
   assert.deepEqual([...Buffer.from(picture, 'base64').subarray(0, 3)], [0xff, 0xd8, 0xff]);
+
+  // Only a page that is longer than its window can notice it, and then the answer says so.
+  const heard = async (on) => (await call('run', { tab: on, code: 'window.sizes ??= (addEventListener("resize", () => sizes++), 0)' })).result.value;
+  const { tab: short } = await call('go', { url: `${home}/next` });
+  for (const [on, isLong] of [[short, false], [tab, true]]) {
+    await call('move', { tab: on, how: 'front' });
+    await heard(on);
+    assert.equal((await call('picture', { tab: on })).note, undefined);
+    assert.equal(await heard(on), '0', 'a picture of what is in sight is not noticed');
+    const whole = await call('picture', { tab: on, whole: true });
+    assert.equal(/resize/.test(whole.note), isLong);
+    if (!isLong) assert.equal(await heard(on), '0');
+  }
+});
+
+test('a tab behind another one gives a picture or the reason within seconds, and stays where it is', { timeout: 60000 }, async (t) => {
+  const { home, call } = await begin(t, { level: 'act', sites: [] });
+  const { tab } = await call('go', { url: `${home}/` });
+  const { tab: front } = await call('go', { url: `${home}/next` });
+  for (const whole of [false, true]) {
+    const from = performance.now();
+    const { picture, error } = await call('picture', { tab, whole }).catch((e) => ({ error: e.message }));
+    assert.ok(performance.now() - from < 10_000, `${performance.now() - from} ms`);
+    if (!picture) assert.match(error, /drew nothing in 4 seconds.*look reads it as it is/);
+  }
+  assert.ok((await call('picture', { tab: front })).picture, 'the one in front is still in front');
+  await call('move', { tab, how: 'front' });
+  assert.ok((await call('picture', { tab })).picture);
+  assert.equal((await call('run', { tab, code: 'innerWidth === outerWidth || innerWidth > 300' })).result.value, 'true');
 });
 
 test('on "ask" an agent stays where the person is', { timeout: 60000 }, async (t) => {

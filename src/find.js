@@ -3,7 +3,7 @@ import { isSure } from './flows.js';
 import { gapsOf, heading, itemLine, limited, pageAt, pageNumber } from './follow.js';
 import { GROUPS, occurrences } from './occurrences.js';
 import { onlyCounted } from './property-reads.js';
-import { SECRET_HEADER } from './secret-sources.js';
+import { SECRET_HEADER } from './secret-headers.js';
 import { fromPage } from './untrusted.js';
 import { DIGESTS } from './digests.js';
 import { fieldsOf, uploadOf } from './sent.js';
@@ -38,9 +38,10 @@ export function scriptHit(opened, { script, count, more, places, copies, inAddre
     ...(inAddress && { in_address: true }),
     ...(more && { note: 'There are more; counting stopped' }),
     ...(copies && { copies }),
-    places: places.map(({ offset, near }) => ({
+    places: places.map(({ offset, near, how }) => ({
       ...(isText && positionOf(script.source, offset, script)),
       offset,
+      ...(how && { how }),
       near: fromPage('script', { text: near }),
     })),
   };
@@ -49,7 +50,7 @@ export function scriptHit(opened, { script, count, more, places, copies, inAddre
 // Values of cookies and stored data are kept from agents, but not that they hold the text.
 const isPrivate = (item, hit) =>
   (hit.where !== 'name' && (item.kind === 'store' || item.group === 'Storage')) ||
-  SECRET_HEADER.test((/header$/.test(hit.where) && hit.field) || '');
+  SECRET_HEADER.test((/header$/.test(hit.where) && hit.field?.split(' ')[0]) || '');
 
 export function hitOf(item, hit, secret) {
   const { where, field, how, near } = hit;

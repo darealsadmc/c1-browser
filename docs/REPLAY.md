@@ -114,6 +114,8 @@ What is compared (`src/sent-fields.js`):
 A replay opens no connection of its own. The address of a WebSocket is compared, but its messages are missing: `not_compared` counts those of the
 recording and names the connections, and "same" becomes `undecided`, also in `try_script` and `probe_map`. With `where`, `test` still decides about
 fields that are in no message.
+It names requests as well whose body one of the runs did not record. Their fields are left out in all runs, and as long as nothing else is different
+the verdict is `undecided`.
 
 Not covered: the answers of servers are the recorded ones, also to a request with other contents. A worker asks `WorkerNavigator`, which is
 another API; `change.not_changed` names it.
@@ -144,9 +146,14 @@ the APIs above is made anew. These were found by reading them in a recording and
 | `startTime` and `currentTime` of an animation | come from the clock of the renderer |
 | computed style of something that moves | follows from the moment it is read |
 | the boundary of a `FormData` body, in its text and in `content-type` | random, made by Blink outside of `kAnswered` |
+| names, files, descriptions and types of plugins (`Plugin`, `MimeType`) with Brave's shields on | made up by the key of the shields |
 | session number and `ice-ufrag` of an `RTCPeerConnection` offer, and the `RTCCertificate` | random, made by WebRTC |
 
 The list is what somebody looked for, so it can be longer. The report of a replay names these and says so.
+
+What a page read of its plugins is in both recordings, so the two are compared (`src/unkept.js`). When a page or worker read other values, or
+the same ones in another order, the replay does not count as the same, and the report names what differs. A session that was saved without
+them, and whose recording is gone, says that nobody knows. Only which values there were is compared, not how often each was read.
 
 ## Records
 

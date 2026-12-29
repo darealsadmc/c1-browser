@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { best, Finder, wordsOf } from '../src/finder.js';
+import { setGiven } from '../src/names.js';
 import { Session } from '../src/session.js';
 import { Site } from './shop.js';
 
@@ -39,6 +40,20 @@ test('requests, scripts, functions and APIs are found by any part of their name'
   const [{ rows }] = await finder.find('seal');
   assert.deepEqual([rows[0].name, rows[0].about, rows[0].offset], ['seal', 'pack.js', 33]);
   assert.deepEqual(await found('bare'), [['function', 1, 'bare']], 'an arrow function without braces');
+});
+
+test('a function is found by the name somebody gave it, and by the one it has', async (t) => {
+  const session = shop();
+  const finder = new Finder(session);
+  const [script] = session.scripts;
+  const rows = async (text) => (await finder.find(text)).find((g) => g.kind === 'function')?.rows ?? [];
+  assert.deepEqual(await rows('makeToken'), []);
+  t.after(() => setGiven([]));
+  setGiven([{ script: script.id, start: 33, name: 'makeToken' }]);
+  const wanted = [{ id: script.id, offset: 33, name: 'makeToken', about: 'seal  pack.js' }];
+  assert.deepEqual(await rows('maketoken'), wanted);
+  assert.deepEqual(await rows('seal'), wanted);
+  assert.equal((await rows('sign'))[0].name, 'sign');
 });
 
 test('a question nobody waits for any more ends', async () => {

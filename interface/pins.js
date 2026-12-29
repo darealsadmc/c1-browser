@@ -10,8 +10,8 @@ const isSource = (s) => s && s.kind in KINDS && typeof s.value === 'string' && s
 const sameAs = (a) => (b) => a.kind === b.kind && a.value === b.value;
 const listOf = (all) => (Array.isArray(all) ? all.filter(isSource) : []).slice(0, MOST);
 
-/** The word that leaves only this source. `=` is for the whole text: `a.com` is not `cdn.a.com`. */
-export const termFor = ({ kind, value }) => `${KINDS[kind]}:${quoted(`=${value}`)}`;
+/** The word that leaves only this source. `-is` is for the whole text, letter by letter: `T` is not `t`. */
+export const termFor = ({ kind, value }) => `${KINDS[kind]}-is:${quoted(value)}`;
 
 /** What an event comes from: [{ kind, value }]. A function is its name and the address of its script. */
 export function sourcesOf(item) {

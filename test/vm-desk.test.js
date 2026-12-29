@@ -53,11 +53,15 @@ test('a step has its address, its values, and the steps before and after it at t
 test('the program comes with what it takes for granted', { skip }, async (t) => {
   const desk = deskOf(await traceFile(t, vm(PROGRAMS['called twice'], [48, 18])));
   await desk.open();
-  const { assumed } = desk.program({ run: 1 });
-  assert.match(assumed.join('; '), /^an address to go back to left alone in /);
+  const { granted } = desk.program({ run: 1 });
+  assert.match(granted[0].text, /^an address to go back to left alone in /);
+  assert.ok(
+    granted.every((r) => !/so it was each time/.test(r.text)),
+    'the table says it once',
+  );
   const plain = deskOf(await traceFile(t, LOOP));
   await plain.open();
-  assert.deepEqual(plain.program({ run: 1 }).assumed, []);
+  assert.deepEqual(plain.program({ run: 1 }).granted, []);
 });
 
 test('the program, the course of the address, and when each register was written', { skip }, async (t) => {

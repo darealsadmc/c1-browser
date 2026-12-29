@@ -1,8 +1,10 @@
 // Every text of a recording that `find` looks at, each once, with the places it stands at. It is collected by asking
 // occurrences.js and writing down what it looks through, so that a search over all recordings sees what `find` sees.
+import { insideCode } from './code-inside.js';
 import { occurrences } from './occurrences.js';
 import { Buffer } from './platform.js';
 import { NOBODY_KNOWN } from './hidden-places.js';
+import { SECRET_HEADER } from './secret-headers.js';
 import { leavesLater, textOf } from './unwrap.js';
 
 const NOTHING = { count: 0, places: [] };
@@ -26,6 +28,16 @@ class Texts {
     this.#add(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length).toString('latin1'), true);
     return NOTHING;
   }
+  /** Takes what stands in a header that only the person may see. */
+  get forSecrets() {
+    const add = (text) => {
+      const { place, seen } = this;
+      this.at({ ...place, isPrivate: true });
+      this.#add(String(text), false);
+      [this.place, this.seen] = [place, seen];
+    };
+    return { as: this.as, inValue: add };
+  }
   #add(text, isBytes) {
     if (text.length < LEAST || this.seen.has(text)) return;
     this.seen.add(text);
@@ -48,6 +60,11 @@ class Texts {
   }
 }
 
+async function code(out, source) {
+  out.inValue(source);
+  for await (const { text } of insideCode(source)) out.inValue(text);
+}
+
 /** Of a recording of the engine, opened by src/opened.js without leaving a site out. */
 export async function textsOf(opened) {
   const out = new Texts();
@@ -56,7 +73,7 @@ export async function textsOf(opened) {
     if (!script.source) continue;
     out.at({ group: 'code', ...opened.scriptOf(script) });
     delete out.place.hash;
-    if (typeof script.source === 'string') out.inValue(script.source);
+    if (typeof script.source === 'string') await code(out, script.source);
     else out.placesInBytes(script.source);
   }
   for (const item of session.items) {
@@ -72,8 +89,8 @@ export async function textsOf(opened) {
 /** Of a saved session without such a recording: what a capture keeps in the store, and events that were watched. */
 export async function textsInStore(store, id) {
   const out = new Texts();
-  const opened = async (value) => {
-    for (const { text } of await leavesLater(value)) out.inValue(text);
+  const opened = async (value, into = out) => {
+    for (const { text } of await leavesLater(value)) into.inValue(text);
   };
   const body = async (hash) => {
     if (!hash) return;
@@ -88,7 +105,7 @@ export async function textsInStore(store, id) {
     for (const headers of [r.req_headers, r.resp_headers]) {
       for (const [name, value] of Object.entries(JSON.parse(headers ?? '{}'))) {
         out.inValue(name);
-        out.inValue(value);
+        await opened(value, SECRET_HEADER.test(name) ? out.forSecrets : out);
       }
     }
     await body(r.req_body);
@@ -96,7 +113,7 @@ export async function textsInStore(store, id) {
   }
   for (const s of store.all('SELECT id, url, hash FROM scripts WHERE instance=?', id)) {
     out.at({ group: 'code', script: s.id });
-    if (s.hash) out.inValue(store.get(s.hash).toString());
+    if (s.hash) await code(out, store.get(s.hash).toString());
   }
   for (const f of store.all('SELECT * FROM frames WHERE instance=?', id)) {
     out.at({ group: 'messages' });

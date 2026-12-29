@@ -36,6 +36,9 @@ const named = f => f.isHidden ? f : ({ ...f, fn: f.fn || (f.range ? '(no name)' 
 const KEPT_ANSWERS = 2000;
 const isOwn = url => /^(chrome|devtools|brave):/.test(url ?? '');
 
+const isDocumentOf = ({ hops, begun }, { at, realm }) =>
+  plain(hops.at(-1).url) === plain(realm.url) && at >= begun && at < begun + 30000;
+
 export class Session {
   items = [];
   pages = new Map(); // By frame number of the outermost frame
@@ -72,8 +75,10 @@ export class Session {
   #gave = new Map(); // Request -> the cookies that came with it, until its page is known
   #unasked = new Unasked();
   #askers = new Map();
+  #forgotten = new Set(); // Keys of askers that had to make room
   #moves = [];
   #lonely = []; // Requests of the browser process that no page is known for yet
+  #unasking = []; // Frames whose document no such request is known for: { at, top, realm }
   #tops = new Map();
   #processPages = new Map();
   #workerPages = new Map();
@@ -182,8 +187,10 @@ export class Session {
     const isOutItself = this.#isHidden(address) || this.#places.isOut(home);
     if (!isOutItself && !this.#veiled.has(item.page)) return;
     if (!isOutItself && this.#homes.has(item) && !this.#places.isOut(this.#homes.get(item))) this.justBefore.events++;
+    if (!isOutItself) this.#withTab.add(item);
     this.#hide(item);
   }
+  #withTab = new WeakSet(); // Hidden for no other reason than where their tab was
   // No record says who asked for it. `record` and `first` as in unasked.js.
   #withhold(item, record, first) {
     const isHeld = this.#hidden.length > 0 && !item.veiled;
@@ -202,6 +209,8 @@ export class Session {
     for (const known of this.#unasked.take(item)) {
       if (known.isHeld) this.#show(known.item.id, known.item);
       if (known.isHeld) this.late.push(known.item);
+      // It was hidden while nobody knew who asked, and counted as that. Now it is known to be of a shown page.
+      if (known.isHeld && this.#withTab.has(known.item) && home && !this.#places.isOut(home)) this.justBefore.events++;
       this.#veil(known.item, home);
       if (known.body) this.#keepBody(known.item.id, known.body);
     }
@@ -262,12 +271,26 @@ export class Session {
       if (!f.world) this.visits.push({ page: top, url: f.url, since: this.#at(at), process });
       this.pages.set(top, { id: top, url: f.url, process, since: f.world && known ? known.since : this.#at(at) });
     }
-    // The document of a frame is asked for before the frame can say anything.
-    const born = this.#lonely.findIndex(({ hops, begun }) => plain(hops.at(-1).url) === plain(f.url) && at >= begun && at < begun + 30000);
-    if (born < 0) return;
-    const [{ hops }] = this.#lonely.splice(born, 1);
-    this.#isAsked(hops[0], f);
+    // The document of a frame is asked for before the frame can say anything. Two processes write these records, so
+    // that of the frame can come first all the same.
+    const born = { at, top, realm: f };
+    const asked = this.#lonely.findIndex((request) => isDocumentOf(request, born));
+    if (asked >= 0) this.#isDocument(this.#lonely.splice(asked, 1)[0], born);
+    else if (!f.world && /^(https?|file):/.test(f.url)) {
+      this.#unasking.push(born);
+      if (this.#unasking.length > 200) this.#unasking.shift();
+    }
+  }
+  #isDocument({ hops }, { top, realm }) {
+    this.#isAsked(hops[0], realm);
     for (const hop of hops) this.#change(hop, { page: top, own: undefined });
+  }
+  // The same for a request that came after its frame.
+  #findDocument(request) {
+    const born = this.#unasking.findIndex((frame) => isDocumentOf(request, frame));
+    if (born < 0) return;
+    this.#lonely.splice(this.#lonely.indexOf(request), 1);
+    this.#isDocument(request, this.#unasking.splice(born, 1)[0]);
   }
 
   #network(r) {
@@ -286,6 +309,8 @@ export class Session {
       this.#sends.set(f.task, item);
       this.#remember(f.task, item, before);
       if (before) this.#redirected(before, item, f.task);
+      const same = this.#byRequest.get(f.request);
+      if (same && same !== before && same.pid === item.pid) this.#sentBefore.set(item, same);
       if (f.request !== undefined) this.#byRequest.set(f.request, item);
       if (!before) this.#findAsker(item, f, ms, socket);
     } else if (item && r.kind === 'NetworkRequest') {
@@ -312,12 +337,17 @@ export class Session {
   }
   #redirected(before, item, task) {
     this.#before.set(item, before);
-    this.#lonely.find(({ hops }) => hops.at(-1) === before)?.hops.push(item);
+    const lonely = this.#lonely.find(({ hops }) => hops.at(-1) === before);
+    if (lonely) {
+      lonely.hops.push(item);
+      this.#findDocument(lonely);
+    }
     if (this.#unasked.has(before)) this.#withhold(item, { task }, before);
     else this.#veil(item, this.#homes.get(before));
   }
   #hops = new WeakMap();
   #before = new WeakMap(); // Request -> the one that the server redirected to it
+  #sentBefore = new WeakMap(); // Request -> the same one, which the browser had sent already
   // What a server's answer, or somebody nobody saw, did to a cookie.
   #serverCookie(i) {
     const r = this.#byRequest.get(i.request) ?? this.#byAnswer.get(i.answer);
@@ -337,14 +367,14 @@ export class Session {
 
   #findAsker(item, f, ms, socket) {
     const key = `${f.process}:${f.request}`;
-    let asker = this.#askers.get(key);
-    this.#askers.delete(key);
+    let asker = this.#askers.get(key); // It stays: the browser can send the same request again
+    if (socket) this.#askers.delete(key); // A socket is sent once, and others are looked for by their address below
     if (!asker) {
       const near = m => plain(m.address) === plain(f.url) && Math.abs(m.time - ms) < MOVE_TIME;
       if (socket) {
         // The network service does not know which page process a WebTransport connection is for.
-        const from = f.method === 'WebTransport' ? ':webtransport ' : `${f.process}:`;
-        const found = [...this.#askers].find(([k, m]) => k.includes(from) && near(m));
+        const isFrom = f.method === 'WebTransport' ? k => k.includes(':webtransport ') : k => k.startsWith(`${f.process}:`);
+        const found = [...this.#askers].find(([k, m]) => isFrom(k) && near(m));
         if (found) { this.#askers.delete(found[0]); asker = found[1]; }
       } else if (!f.process) {
         const n = this.#moves.findIndex(near);
@@ -353,11 +383,14 @@ export class Session {
     }
     if (asker) { this.#asked(item, asker); return; }
     this.#withhold(item, { task: f.task });
+    if (this.#forgotten.has(key) && !item.veiled) item.why = [{ gap: 'its script asked too long ago to be known here' }];
     if (f.process || socket) { item.page = this.#pageOf(undefined, f.process); item.wanted = socket ? plain(f.url) : undefined; return; }
     // The browser asks for documents, but also for itself: updates, lists, its start page.
     item.own = true;
-    this.#lonely.push({ hops: [item], begun: ms });
+    const request = { hops: [item], begun: ms };
+    this.#lonely.push(request);
     if (this.#lonely.length > 200) this.#lonely.shift();
+    this.#findDocument(request);
   }
 
   #asked(item, i) {
@@ -594,11 +627,21 @@ export class Session {
       return;
     }
     const known = this.#byRequest.get(i.request);
-    if (known) { this.#asked(known, i); return; }
+    for (let item = known; item; item = this.#sentBefore.get(item)) this.#asked(item, i);
+    if (known) { this.#keepAsker(i); return; }
     const socket = /^(wss?:|webtransport )/.test(`${i.request?.startsWith?.('webtransport ') ? i.request : i.address}`) && this.#unasked.find(x => x.id > this.items.length - 500 && x.wanted === plain(i.address) && (x.pid === i.mark[0] || x.method === 'WebTransport'));
     if (socket) { this.#asked(socket, i); return; }
-    this.#askers.set(`${i.mark[0]}:${i.request}`, i);
+    this.#keepAsker(i);
+  }
+  #keepAsker(i) {
+    const key = `${i.mark[0]}:${i.request}`;
+    this.#askers.delete(key); // The newest stands last
+    this.#askers.set(key, i);
     // Answers from a page's own memory never reach the network, so their askers wait for nothing.
-    if (this.#askers.size > 2000) this.#askers.delete(this.#askers.keys().next().value);
+    if (this.#askers.size <= 2000) return;
+    const [oldest] = this.#askers.keys();
+    this.#askers.delete(oldest);
+    this.#forgotten.add(oldest);
+    if (this.#forgotten.size > 50_000) this.#forgotten.delete(this.#forgotten.keys().next().value);
   }
 }

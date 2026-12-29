@@ -8,6 +8,7 @@ import { placeOf } from './opened.js';
 import { OrderBook } from './order.js';
 import { Peers } from './peers.js';
 import { keepTape } from './replay.js';
+import { UnkeptBook } from './unkept.js';
 import { afterStyle } from './style-askers.js';
 import { ScriptBook } from './script-table.js';
 import { SocketBook } from './socket-table.js';
@@ -38,24 +39,27 @@ function keep(store, instance, files) {
   }
 }
 
+const NO_CLOCK = 'the recording does not say when it was made; its dates are those of saving it';
 export const importRecording = (store, files, opts) => store.whole(() => imported(store, files, opts));
 function imported(store, files, { label = 'recorded', url, config = {} } = {}) {
   files = [files].flat();
-  const instance = store.insert('instances', { label, url: url ?? '', started: new Date().toISOString(), config: '{}' });
+  const saved = Date.now();
+  const instance = store.insert('instances', { label, url: url ?? '', started: new Date(saved).toISOString(), config: '{}' });
   const wire = new Wire(), requests = [], frames = new Map(), documents = [], tops = new Map(), items = [], pages = new Map(), scripts = [];
-  let clock = null, first = null;
+  let clock = null, first = null, earliest = Infinity;
   // Whose each thing is, see hidden-places.js. The page counts as it was at that time.
   const realms = new RealmPlaces(), owners = new Owners(), shownIn = new Map();
   const pageSite = (page, ms) => shownIn.get(page)?.findLast((s) => s.since <= ms)?.sites ?? [];
   const placeAs = (thing, { home, url, page, time }) => { owners.add(thing, realms.of(home), sitesOf(url), pageSite(page, time)); return owners.of(thing); };
-  const wall = ms => clock === null ? 0 : Math.round(ms + clock);
+  const wall = ms => Math.round(ms + clock);
   const engine = new EngineItems(s => { const id = store.insert('scripts', { instance, url: s.url, kind: s.kind, hash: store.put(Buffer.isBuffer(s.source) ? s.source : Buffer.from(s.source)), stack: s.stack.length ? J(s.stack) : null, line: s.line, col: s.column, world: s.world, failed: s.failed ? 1 : null }); scripts.push({ ...s, id, source: undefined, text: s.url.startsWith('about:') ? String(s.source) : undefined }); return id; }, undefined, (id) => store.script(id),
     (s) => { owners.add(undefined, realms.of(s.home), sitesOf(s.url)); return false; });
-  const answers = new AnswerBook(), order = new OrderBook(), table = new ScriptBook(), sockets = new SocketBook();
+  const answers = new AnswerBook(), order = new OrderBook(), table = new ScriptBook(), sockets = new SocketBook(), unkept = new UnkeptBook();
   engine.seen = r => {
-    answers.add(r); order.add(r); table.add(r); sockets.add(r);
+    answers.add(r); order.add(r); table.add(r); sockets.add(r); unkept.add(r);
     const f = r.fields, ms = r.time / 1e6;
     if (r.kind === 'RealmBegin') { realms.add(r.process, f, r.time); owners.add(undefined, realms.of(f)); }
+    earliest = Math.min(earliest, ms);
     if (r.kind === 'PartBegin') { clock ??= f.value - ms; first ??= f.value; }
     // Brave's own code can be the first to run in a frame, or the only one. It still says that the frame is there.
     if (r.kind === 'RealmBegin' && f.frame) {
@@ -71,6 +75,9 @@ function imported(store, files, { label = 'recorded', url, config = {} } = {}) {
     try { for (let n; (n = fs.readSync(fd, piece, 0, PIECE, null));) items.push(...engine.feed(Buffer.from(piece.subarray(0, n))).filter(i => i.kind !== 'count' && i.kind !== 'later')); } finally { fs.closeSync(fd); }
   }
   items.push(...engine.rest().filter(i => i.kind !== 'count')); requests.push(...wire.rest());
+  // Recordings from before 28 December do not say when they were made. Their times then count from the moment of saving.
+  const hasClock = clock !== null;
+  if (!hasClock && earliest < Infinity) clock = saved - earliest;
   // A worker is on a page, but does not say which. It is only named when its process has just one.
   const only = process => { const t = tops.get(process); return t?.size === 1 ? [...t][0] : undefined; };
   const pageOf = (frame, process) => frame ? frames.get(frame) ?? frame : only(process);
@@ -152,7 +159,8 @@ function imported(store, files, { label = 'recorded', url, config = {} } = {}) {
   events.sort((a, b) => a.at - b.at).forEach((e, n) => { e.id = n + 1; });
   store.saveEvents(instance, events, e => owners.of(e));
   keep(store, instance, files);
+  if (!hasClock) store.insert('gaps', { instance, what: 'recording', detail: NO_CLOCK });
   for (const p of [...engine.finish(), ...answers.problems]) store.insert('gaps', { instance, what: 'recording', detail: p });
-  store.update('instances', instance, { places: J([...owners.sites]), url: url ?? [...pages.values()][0]?.url ?? '', ...(first && { started: new Date(first).toISOString() }), ended: new Date(events.length ? events.at(-1).at : Date.now()).toISOString(), config: J({ live: true, recorded: true, ...config, ...keepTape(store, answers.realms(), order.threads(), { places: realms, scripts: table, sockets }), pages: [...pages.values()] }) });
+  store.update('instances', instance, { places: J([...owners.sites]), url: url ?? [...pages.values()][0]?.url ?? '', ...(first && { started: new Date(first).toISOString() }), ended: new Date(events.length ? events.at(-1).at : Date.now()).toISOString(), config: J({ live: true, recorded: true, ...config, ...keepTape(store, answers.realms(), order.threads(), { places: realms, scripts: table, sockets, unkept: unkept.readings() }), pages: [...pages.values()] }) });
   return instance;
 }

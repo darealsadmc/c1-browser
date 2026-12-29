@@ -1,5 +1,6 @@
 // What the VM view asks of one recording with steps of V8: its threads, the VM in one of them, and one moment of
 // that VM. The page runs it in a worker of its own, because lifting takes 0.2 ms a step.
+import { grantedRows } from './granted.js';
 import { isVm } from './is-vm.js';
 import { Buffer } from './platform.js';
 import { RecordingReader } from './recording.js';
@@ -13,7 +14,6 @@ import { show } from './vm-view.js';
 const USES = 500; // Rows of one answer
 const HISTORY = 1000;
 const CELLS = 5000;
-const MOST_NAMED = 20; // Things that are taken for granted. The same in src/candidates.js
 const EVERY_SLOT = '*'; // The same in interface/tracer.js
 
 // The interpreter as names are kept for it, see known-names.js: { script: SHA-256 of its text, start }.
@@ -120,7 +120,7 @@ export class VmDesk {
       opcodes,
       opcodesRead: opcodes - notRead.size,
       code: lines.map(({ text, pc, pcs, about }) => ({ text, pc, pcs, about })),
-      assumed: rests.slice(0, MOST_NAMED), // What it takes for granted, because it was so each time
+      granted: grantedRows(rests, leftOut, rows), // What it takes for granted, because it was so each time
       leftOut, // Checks of the interpreter that the code does not show: [{ text, pcs }]
       algorithms: algorithms.map((a) => ({ name: a.name, sure: a.sure, address: a.pc })),
       missing: missing.length,

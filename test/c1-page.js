@@ -29,10 +29,14 @@ export async function serve(t, site) {
   return `http://127.0.0.1:${server.address().port}`;
 }
 
+// The C1 page of a person is in the side panel, where it is always in sight. Here it is a tab, often behind the one of the
+// site. Chromium would run its timers once a second there, later once a minute, and give it less of the processor.
+const SEEN = ['--disable-background-timer-throttling', '--disable-renderer-backgrounding'];
+
 // Started the way a person starts it: without a word about recording.
 export async function start(t, { profile: given, args = [], url = 'about:blank' } = {}) {
   const profile = given ?? fs.mkdtempSync(path.join(os.tmpdir(), 'c1-interface-'));
-  const proc = spawn(findBrave(), ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--disable-background-networking', '--disable-component-update', `--c1-interface=${path.join(files, 'c1-interface')}`, ...args, url], { stdio: 'ignore' });
+  const proc = spawn(findBrave(), ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--disable-background-networking', '--disable-component-update', ...SEEN, `--c1-interface=${path.join(files, 'c1-interface')}`, ...args, url], { stdio: 'ignore' });
   const exited = new Promise(r => { proc.once('exit', r); });
   t.after(async () => {
     proc.kill();

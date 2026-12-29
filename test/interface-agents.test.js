@@ -130,8 +130,8 @@ test(
     const [first, ...more] = kept.trim().split('\n').map((l) => JSON.parse(l));
     assert.deepEqual([first.name, first.person, more.length], ['add', true, 0]);
 
-    const levels = await c1("[...document.querySelectorAll('[data-level]')].map((b) => b.dataset.level)");
-    assert.ok(levels.includes('act'), 'the highest level is among them');
+    const shown = () => c1("[...document.querySelectorAll('[data-level]')].map((b) => b.dataset.level)");
+    const levels = await until('the highest level among them', shown, (names) => names.includes('act'));
     for (const level of levels.filter((name) => name !== 'off')) {
       await c1(`document.querySelector('[data-level=${level}]').click()`);
       const { pipe } = await until(

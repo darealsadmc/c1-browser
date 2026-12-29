@@ -94,7 +94,9 @@ function paddedAt(text, end) {
 }
 
 // Names can have brackets, ids[]=1&user[name]=ann. JSON was tried before. The "=" can also be the end of base64.
-export const isForm = (text) => /^[^\s=&{"]+=[^\s]*$/.test(text) && !/^[\w+/-]+=+$/.test(text);
+// Or of a data address, whose type can have one too: data:image/png;base64,iVBO=
+const isAddress = (text) => /^data:(?:[\w.+-]+\/[\w.+-]+)?(?:;[^,]*)?,/i.test(text);
+export const isForm = (text) => /^[^\s=&{"]+=[^\s]*$/.test(text) && !/^[\w+/-]+=+$/.test(text) && !isAddress(text);
 
 // `packed` maps texts that hold something compressed to what was in them.
 function open(text, packed) {
@@ -178,6 +180,8 @@ export function readable(text) {
  *   judged(). `closed` are the names of fields in the letters of base64 or hex that do not open.
  *   `isAllUndecided`: there is no other field.
  * - `packed` are those that did: { at, how: [the layers in their order] }.
+ * The names of the fields are judged as well: `isName` marks what is said of the name and not of its value. One that
+ * is too short to tell is only listed when most of it is explained by nothing: `csrf_token` is too short as well.
  * `text` is null for bytes that are no text; `bytes` are those.
  */
 export function stateOf(text, bytes) {
@@ -192,13 +196,14 @@ export function stateOf(text, bytes) {
     };
   }
   const as = open(text)?.how;
-  const all = leaves(text, undefined, MOST_LATER);
+  const names = [];
+  const all = leaves(text, undefined, MOST_LATER, names);
   const those = (isOne) => all.filter((l) => l.found && isOne(l.found.is)).map((l) => ({ at: l.at, ...l.found }));
   const why = those((is) => is === 'unknown');
   const undecided = those((is) => is !== 'unknown' && is !== 'readable');
   const single = all.filter((l) => !l.numbers && !l.opened);
   undecided.push(...chanceNumbers(single).map((f) => ({ ...f, is: 'numbers' })));
-  if (all.isCut) undecided.push({ at: '', is: 'cut', looked_at: all.length });
+  if (all.isCut || names.length >= MOST_LATER) undecided.push({ at: '', is: 'cut', looked_at: all.length });
   const isPacked = (l) => l.opened && !UNPACKED.has(l.how);
   // The layers of a field in their order: base64, gzip, JSON. Those further in stand behind it in the list.
   const layers = (first, from) => {
@@ -220,12 +225,44 @@ export function stateOf(text, bytes) {
     packed.push(layers(leaf, n));
     inside = `${leaf.at} (`.trimStart();
   }
+  const closed = all.filter((l) => l.sealed).map((l) => l.at);
+  for (const { at, said } of toldOfNames(names)) {
+    for (const [list, more] of [
+      [why, said.why],
+      [undecided, said.undecided],
+      [packed, said.packed],
+    ])
+      list.push(...more.map((one) => ({ ...one, at, isName: true })));
+    if (said.closed.length) closed.push(at);
+  }
   const state = why.length ? 'unknown' : packed.length ? 'packed' : undecided.length ? 'undecided' : 'readable';
   // Nothing in it is known, not even a number beside it.
   const isAllUndecided =
     state === 'undecided' && !all.isCut && all.every((l) => l.opened || (l.found && l.found.is !== 'readable'));
-  const closed = all.filter((l) => l.sealed).map((l) => l.at);
   return { state, as, closed, why, undecided, packed, ...(isAllUndecided && { isAllUndecided }) };
+}
+
+// The same as stateOf() for a text with nothing in it.
+function stateOfOne(text) {
+  const found = judged(text);
+  return {
+    closed: isSealed(text, found) ? [''] : [],
+    why: found.is === 'unknown' ? [found] : [],
+    undecided: found.is === 'unknown' || found.is === 'readable' ? [] : [found],
+    packed: [],
+  };
+}
+// What is known of the names in a body, each said once: [{ at, said }].
+function toldOfNames(names) {
+  const seen = new Set();
+  return names.flatMap(({ at, text }) => {
+    if (seen.has(text)) return [];
+    seen.add(text);
+    // Most names hold nothing, and there can be very many.
+    const said = open(text) ? stateOf(text) : stateOfOne(text);
+    const undecided = said.undecided.filter((one) => one.is !== 'short' || one.unexplained);
+    return [{ at, said: { ...said, undecided } }];
+  });
 }
 
 // A list of numbers that could be bytes. Those that change by chance, but not as a cipher does it, are only numbers.

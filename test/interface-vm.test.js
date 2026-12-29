@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import { serveInterface } from '../scripts/interface.js';
+import { readRecording } from '../src/recording.js';
+import { recordBytes } from '../src/record-writer.js';
 import { skip as noBrowser, start, until } from './c1-page.js';
 import { skip as noHook } from './hook.js';
 import { Site } from './shop.js';
@@ -13,6 +15,7 @@ const skip = noBrowser || noHook;
 const rows = (name) => `[...document.querySelectorAll('[data-grid="${name}"] .row')].map((r) => r.innerText.replace(/\\s+/g, ' ').trim())`; // prettier-ignore
 const part = (name) =>
   `[...document.querySelectorAll('.chips button')].find((b) => b.textContent.startsWith('${name}')).click()`;
+const tab = (name) => `[...document.querySelectorAll('#tabs button')].find((b) => b.textContent.startsWith('${name}')).click()`; // prettier-ignore
 const key = (k) => `dispatchEvent(new KeyboardEvent('keydown', { key: '${k}' }))`;
 
 async function open(t, file, tab = 'VM') {
@@ -118,16 +121,28 @@ test('a step shows its instruction, what was held and what changed', { skip, tim
 });
 
 test('a recording with nothing but steps leads to them from an empty view', { skip, timeout: 60000 }, async (t) => {
-  const c1 = await open(t, await traceFile(t, LOOP), 'Trace');
+  const file = await traceFile(t, LOOP);
+  // Files from before the source was kept beside the steps, which is the last record.
+  const bytes = fs.readFileSync(file);
+  const last = readRecording(bytes).records.at(-1);
+  assert.equal(last.kind, 'ScriptCompiled');
+  fs.writeFileSync(file, bytes.subarray(0, -recordBytes(last).length));
+  const c1 = await open(t, file, 'Trace');
   const view = () => c1(`document.getElementById('view').innerText`);
   assert.match(
     await until('the empty view', view, (s) => /Only steps/.test(s)),
     /No events\s+Only steps of V8, [\d.]+ K?B/,
   );
-  await c1(`[...document.querySelectorAll('#tabs button')].find((b) => /^Code/.test(b.textContent)).click()`);
+  await c1(tab('Code'));
   await until('the reason under Code', view, (s) => /No scripts\s+Only steps/.test(s));
   await c1(`document.querySelector('#view .empty button').click()`);
   await until('the program', () => c1(rows('vm-program')), (r) => r.length === 6); // prettier-ignore
+});
+
+test('the code of a script that caused no event is shown', { skip, timeout: 60000 }, async (t) => {
+  const c1 = await open(t, await traceFile(t, LOOP), 'Code');
+  const view = () => c1(`document.getElementById('view').innerText`);
+  await until('the script', view, (s) => /switch/.test(s));
 });
 
 test('a recording without steps says how to get one', { skip: noBrowser, timeout: 60000 }, async (t) => {
@@ -157,6 +172,9 @@ test('a line marks its instructions, and what was left out is a list', { skip, t
   const chosen = () => c1(`document.querySelector('[data-grid="vm-code"] [aria-selected]')?.innerText ?? ''`);
   assert.match(await until('the line', chosen, (s) => /\+= 1/.test(s)), /41 \+4/);
 
+  // The line was chosen before that click too. Once the step has come, the page scrolls to it a last time.
+  const address = () => c1(`document.querySelector('[data-grid="vm-program"] [aria-selected]')?.dataset.address`);
+  await until('the step', address, (a) => a === '42');
   await c1(`document.querySelector('[data-grid="vm-code"]').closest('.pane').scrollTop = 0`);
   await until('the line that counts them', () => c1(`!!document.querySelector('[data-vm-part="leftOut"]')`), Boolean);
   await c1(`document.querySelector('[data-vm-part="leftOut"]').click()`);
@@ -175,9 +193,19 @@ test('what the program takes for granted stands before it', { skip, timeout: 600
   const above = await c1(`(() => {
     const code = document.querySelector('[data-grid="vm-code"]');
     const said = [...document.querySelectorAll('.caution')].find((p) => p.innerText.startsWith('Taken for granted: '));
-    return said && said.compareDocumentPosition(code) & Node.DOCUMENT_POSITION_FOLLOWING ? said.innerText : '';
+    const { height } = said?.getBoundingClientRect() ?? {};
+    const isAbove = said && said.compareDocumentPosition(code) & Node.DOCUMENT_POSITION_FOLLOWING;
+    return isAbove ? { text: said.innerText, height } : {};
   })()`);
-  assert.match(above, /^Taken for granted: an address to go back to left alone in /);
+  assert.match(above.text, /^Taken for granted: \d+ conditions?$/);
+  assert.ok(above.height <= 40, `one line above the program, not ${above.height} px`);
+
+  // The number stays in sight in every part, and leads to the list.
   await c1(`document.querySelector('.sure').click()`);
-  await until('it again beside the state', () => c1(`document.querySelector('.texts')?.innerText`), (s) => /Taken for granted\s+an address to go back to/.test(s)); // prettier-ignore
+  await until('it again beside the state', () => c1(`document.querySelector('.texts')?.innerText`), (s) => /Taken for granted: \d+ condition/.test(s)); // prettier-ignore
+  const chip = `[...document.querySelectorAll('.chips button')].find((b) => /^Taken for granted \\d+$/.test(b.innerText))`;
+  assert.ok(await c1(`!!${chip}`));
+  await c1(`document.querySelector('.texts .caution button').click()`);
+  const all = await until('the list', () => c1(rows('vm-granted')), (r) => r.length > 0); // prettier-ignore
+  assert.match(all[0], /^an address to go back to left alone in .* 1$/);
 });

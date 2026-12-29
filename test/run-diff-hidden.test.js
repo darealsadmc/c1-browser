@@ -79,3 +79,24 @@ test('the same call that came through another function is counted beside the dif
   assert.deepEqual([diff.total, diff.same_through_other_callers.total], [0, 1]);
   assert.equal((await diffOf(t, through(2), through(2))).same_through_other_callers, undefined);
 });
+
+const valuesOf = ({ items }) => items[0].differs.find((d) => d.part === 'value').values;
+test('of a loop that differs late the values around that place are shown, with their numbers', async (t) => {
+  const eight = [1, 2, 3, 4, 5, 6, 7, 8];
+  const late = valuesOf(await diffOf(t, widths(eight), widths([...eight.slice(0, 7), 9])));
+  assert.deepEqual(JSON.parse(late.a), { from: 6, first_other: 8, values: ['6', '7', '8'] });
+  assert.deepEqual(JSON.parse(late.b), { from: 6, first_other: 8, values: ['6', '7', '9'] });
+  const longer = valuesOf(await diffOf(t, widths(eight), widths([...eight, 9])));
+  assert.deepEqual([JSON.parse(longer.a).values, JSON.parse(longer.b).values], [['7', '8'], ['7', '8', '9']]); // prettier-ignore
+  const early = valuesOf(await diffOf(t, widths(eight), widths([1, 0, ...eight.slice(2)])));
+  assert.deepEqual([JSON.parse(early.a)[1], JSON.parse(early.b)[1]], ['2', '0']);
+});
+
+test('two long lists of arguments that begin alike are shown from where they part', async (t) => {
+  const args = (end) => [...text('x'.repeat(170)), ...text('y'.repeat(170)), ...text(end)];
+  const drew = (end) => (site, at) => site.read(at(1), 'Canvas', 'measureText', 5, { args: args(end) });
+  const { items } = await diffOf(t, drew('left'), drew('right'));
+  const { a, b } = items[0].differs.find((d) => d.part === 'args').values;
+  assert.match(a, /^from letter \d+: \.\.\.y*[^y]*left[^y]*$/);
+  assert.match(b, /^from letter \d+: \.\.\.y*[^y]*right[^y]*$/);
+});

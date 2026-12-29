@@ -6,6 +6,7 @@ import { el } from './format.js';
 const WORDS = {
   has: ['contains', 'does not contain'],
   is: ['is', 'is not'],
+  exactly: ['is exactly', 'is not exactly'], // Also in upper and lower case
   matches: ['matches', 'does not match'],
   inside: ['has the field', 'does not have the field'],
   '=': ['=', '≠'],
@@ -111,7 +112,12 @@ export class FilterPanel {
       ...kept,
     );
   }
+  // Whoever changes a row with keys stays on what they change.
   #draw() {
-    this.node.replaceChildren(...this.#rows.map((row, n) => this.#line(row, n)), this.#foot());
+    const at = document.activeElement;
+    const n = [...this.node.querySelectorAll('.filter-row')].findIndex((line) => line.contains(at));
+    const nth = n < 0 ? -1 : [...this.node.children[n].children].indexOf(at);
+    this.node.replaceChildren(...this.#rows.map((row, k) => this.#line(row, k)), this.#foot());
+    if (nth >= 0) this.node.querySelectorAll('.filter-row')[n]?.children[nth].focus();
   }
 }

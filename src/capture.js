@@ -11,6 +11,7 @@ import { NETWORK, networkRecorder } from './network.js';
 import { PageMessages } from './page-messages.js';
 import { isCritical, isRestart, isShort } from './request-heads.js';
 import { pageText } from './pagetext.js';
+import { Wire } from './wire.js';
 import { hadShields, judge, keepTape, leftNote, readRun, replaySwitches, tapeOf, tell } from './replay.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -25,17 +26,27 @@ const isFree = (cdp, sid) => cdp.send('Runtime.getProperties', { objectId: 'none
 // `flags` are for V8, in a replay.
 // `recorded(file, { killed })` may read what the engine wrote; then a page is not done while that still grows. `readAfter(file)` is the same without
 // that, so the page takes no longer than otherwise.
-// `soonest`: a page that did nothing for so long is done already when every thread of it is free, and after `idle` in any case.
+// `soonest`: a page that did nothing for so long is done already when every thread of it is free. After `idle` only its own thread has to be,
+// and that no longer than LONGEST_BUSY.
 // `steer(run)` takes the browser over: the page is only recorded until its promise ends, and nothing is worked out from that afterwards.
+// `enough(instance)`: whether the caller has all it wants, asked every 50 ms. Then nothing is waited for any longer.
 export const capture = (store, url, opts) => store.whole(() => captured(store, url, opts));
 async function captured(store, url, opts = {}) {
-  const { label = '', idle = 1500, timeout = 30000, manual = false, headless = false, args = [], replay, shields = !!replay && hadShields(store, replay), functions = false, files, steer, recorded, readAfter, flags, soonest = idle } = opts;
+  const { label = '', idle = 1500, timeout = 30000, manual = false, headless = false, args = [], replay, shields = !!replay && hadShields(store, replay), functions = false, files, steer, recorded, readAfter, flags, soonest = idle, enough = () => false } = opts;
   const dir = fs.mkdtempSync(path.join(store.dir, 'engine-')), record = path.join(dir, 'engine.c1rec');
   try {
-    return await captureIn(record, store, url, { label, idle, timeout, manual, headless, args, shields, replay, functions, files, steer, recorded, readAfter, flags, soonest });
+    return await captureIn(record, store, url, { label, idle, timeout, manual, headless, args, shields, replay, functions, files, steer, recorded, readAfter, flags, soonest, enough });
   } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 }
-async function captureIn(record, store, url, { label, idle, timeout, manual, headless, args, shields, replay, functions, files, steer, recorded, readAfter, flags, soonest }) {
+// A replay is at work while its order waits up to a second for each thing that never comes, and only the recording grows
+// then. That counts for as long as the visit took and this much more, because a page with endless timers never rests.
+const LONGER_THAN_THE_VISIT = 5000;
+// A page that lays out a long document does nothing that is heard of for seconds. One that never gets free is not waited
+// for any longer than this. A worker is not waited for: it may stand in Atomics.wait() for good.
+const LONGEST_BUSY = 10_000;
+const lengthOf = ({ started, ended }) => (ended ? Date.parse(ended) - Date.parse(started) : 0);
+
+async function captureIn(record, store, url, { label, idle, timeout, manual, headless, args, shields, replay, functions, files, steer, recorded, readAfter, flags, soonest, enough }) {
   const source = replay && tapeOf(store, replay), tape = source?.tape && path.join(path.dirname(record), 'tape.c1rec');
   if (tape) fs.writeFileSync(tape, store.get(source.tape));
   const browser = await launch({ headless, shields, record, files, args: [...replay ? replaySwitches(tape, source?.exact, flags) : [], ...args] });
@@ -50,7 +61,8 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
   const again = replay && replayer(store, replay.id);
   for (const u of again?.short ?? []) gap('replay-headers', `${u}: the capture kept only the headers of a 304 for an answer of the cache, so its content-type is missing. The page can come out differently`);
   const places = new DebuggerPlaces();
-  const network = networkRecorder({ store, instance, cdp, places, targetOf: s => targets.get(s), track, inflight, known: id => again?.bodyOf(id) });
+  const dropped = new Map(); // Network id -> { row, why } of answers that Chromium let go when the page went on
+  const network = networkRecorder({ store, instance, cdp, places, targetOf: s => targets.get(s), track, inflight, known: id => again?.bodyOf(id), lost: (id, why, row) => !!dropped.set(id, { row, why }) });
 
   const inner = [];
   async function setup(sid, type, frame, parent) {
@@ -79,7 +91,9 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
       gap('replay-miss', `${p.request.method} ${p.request.url}`);
       return cdp.send('Fetch.failRequest', { requestId: p.requestId, errorReason: 'InternetDisconnected' }, sid);
     }
-    return cdp.send('Fetch.fulfillRequest', { requestId: p.requestId, ...hit }, sid);
+    const { isEmpty, ...given } = hit;
+    if (isEmpty) gap('replay-body', `${p.request.url}: the recording has no content of it, so nothing in it runs`);
+    return cdp.send('Fetch.fulfillRequest', { requestId: p.requestId, ...given }, sid);
   }
 
   const on = {
@@ -122,6 +136,7 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
     if (manual) await cdp.closed;
     else {
       const end = Date.now() + timeout;
+      const growsUntil = replay ? Date.now() + lengthOf(replay) + LONGER_THAN_THE_VISIT : 0;
       let written = 0;
       const grows = () => {
         const { size } = fs.statSync(record);
@@ -130,22 +145,31 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
       };
       let asked = 0;
       let free = 0; // The last activity after which every thread answered
+      let pagesFree = 0; // And the one after which those of pages and frames did
+      const areFree = (types) =>
+        Promise.all([...targets].filter(([, type]) => types(type)).map(([sid]) => isFree(cdp, sid)));
+      const isPage = (type) => type === 'page' || type === 'iframe';
       const askThreads = async () => {
-        asked = lastActivity;
-        await Promise.all([...targets.keys()].map((sid) => isFree(cdp, sid)));
-        free = asked;
+        const at = lastActivity;
+        asked = at;
+        await areFree(isPage);
+        pagesFree = at;
+        await areFree((type) => !isPage(type));
+        free = at;
       };
       const isQuiet = () => {
         const quiet = Date.now() - lastActivity;
         if (quiet > soonest && asked !== lastActivity) askThreads();
-        return quiet > idle || (quiet > soonest && free === lastActivity);
+        if (quiet > soonest && free === lastActivity) return true;
+        return quiet > idle && (pagesFree === lastActivity || quiet > idle + LONGEST_BUSY);
       };
       // Without the page there is only the browser's own page that says so. It never rests: it has a game in it, and asks again and again.
       const isGone = nav.errorText && nav.errorText !== 'net::ERR_ABORTED';
-      while (!isGone && Date.now() < end && !((loaded || nav.errorText) && !inflight.size && !pending.size && isQuiet())) {
+      while (!isGone && Date.now() < end && !enough(instance) && !((loaded || nav.errorText) && !inflight.size && !pending.size && isQuiet())) {
         await sleep(50);
-        if (recorded) grows();
+        if (recorded || Date.now() < growsUntil) grows();
       }
+      if (!isGone && !enough(instance) && pagesFree !== lastActivity && Date.now() < end) gap('busy', 'the page was still busy when the capture ended, so what it did after that is missing');
       if (Date.now() >= end) gap('timeout', `page still active after ${timeout}ms (${inflight.size} requests open)`);
       const { cookies } = await cdp.send('Storage.getCookies');
       store.update('instances', instance, { cookies: J(cookies) });
@@ -160,6 +184,8 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
     await Promise.all(pending);
     store.update('instances', instance, { ended: new Date().toISOString(), places: J([...places.owners.sites]) });
   }
+  if (browser.recording) fillDropped();
+  for (const { row, why } of dropped.values()) gap('response-body', `request ${row}: ${why}`);
   if (killed && !browser.recording) gap('browser', 'it did not close and was ended by force');
   if (browser.recording) {
     recorded?.(record, { killed });
@@ -167,6 +193,20 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
     keepEngine();
   }
   return instance;
+
+  // Our own recorder sits where the bytes come in, so it still has them.
+  function fillDropped() {
+    if (!dropped.size) return;
+    const wire = new Wire();
+    const keep = (finished) => {
+      for (const { id, body } of finished) {
+        if (!dropped.has(id) || !body.whole || body.packed) continue;
+        store.update('requests', dropped.get(id).row, { resp_body: store.put(body.bytes) });
+        dropped.delete(id);
+      }
+    };
+    try { readRun(record, (r) => keep(wire.feed([r]))); } catch (e) { gap('recording', e.message); }
+  }
 
   // How often each function ran. A worker that has ended takes its count with it.
   async function keepFunctions() {
@@ -186,12 +226,12 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
     try {
       const config = JSON.parse(store.instance(instance).config);
       const messages = new PageMessages();
-      const { realms, threads, problems, places: whose, scripts, sockets } = readRun(record, (r) => messages.add(r));
+      const { realms, threads, problems, places: whose, scripts, sockets, unkept } = readRun(record, (r) => messages.add(r));
       messages.keep(store, instance, whose);
       if (killed) gap('recording', cutNote(problems));
-      const report = replay && judge(store, source, record);
+      const report = replay && judge(store, source, record, { shields });
       if (report) report.builds = { recorded: buildOf(replay), replayed: buildOf(store.instance(instance)) };
-      store.update('instances', instance, { config: J({ ...config, ...keepTape(store, realms, threads(), { places: whose, scripts, sockets }), ...(report && { replay: report }) }) });
+      store.update('instances', instance, { config: J({ ...config, ...keepTape(store, realms, threads(), { places: whose, scripts, sockets, unkept }), ...(report && { replay: report }) }) });
       if (report?.able && leftNote(report)) gap('replay-differs', tell(report).join(' '));
     } catch (e) { gap('recording', killed ? `${e.message}; the browser was ended by force` : e.message); }
   }
@@ -240,7 +280,9 @@ export function replayer(store, id) {
       // The browser would ask for the page once more and be given the answer to its next visit. No page can read these.
       .filter(([k]) => resourceType !== 'Document' || !isCritical(k))
       .flatMap(([name, v]) => String(v).split('\n').map(value => ({ name, value })));
-    return { responseCode: r.status, responseHeaders, body: store.get(r.resp_body).toString('base64') };
+    // An imported recording has no body for an answer that was empty, which a page or script seldom is.
+    const isEmpty = !r.resp_body && r.status === 200 && ['Document', 'Script'].includes(resourceType);
+    return { responseCode: r.status, responseHeaders, body: store.get(r.resp_body).toString('base64'), isEmpty };
   };
   return { serve, short, bodyOf: networkId => bodies.get(networkId), scriptOf: hash => scripts.get(hash) };
 }

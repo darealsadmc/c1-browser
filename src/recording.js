@@ -10,6 +10,7 @@ const CLOCK_MOVES = 60_000; // The date of a computer can be set right while it 
 const number = v => v <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(v) : v;
 const lower = s => s[0].toLowerCase() + s.slice(1);
 const decode = (type, b) => type === 4 ? b.toString('latin1') : type === 5 ? b.toString('utf16le') : b;
+const partsSaid = n => `${n} part${n > 1 ? 's' : ''} of the session ${n > 1 ? 'are' : 'is'}`;
 
 export class RecordingReader {
   problems = []; #streams = new Map(); #blobs = new Map(); #lost = new Map(); #rest = Buffer.alloc(0); #at = 0; #started = false; #broken = false; #sent = new Set(); #received = []; #part;
@@ -56,12 +57,15 @@ export class RecordingReader {
     const now = { count, time, clock: value - time / 1e6 };
     const last = this.#part;
     this.#part = now;
-    if (!last) return;
+    if (!last) {
+      if (count > 1) this.problems.push(`${partsSaid(count - 1)} missing before part ${count}, so the beginning is missing`);
+      return;
+    }
     const isLater = count === undefined || last.count === undefined ? time > last.time : count > Math.max(1, last.count);
     const isSameClock = Math.abs(now.clock - last.clock) < CLOCK_MOVES;
     if (isLater && isSameClock) {
       const missing = count - last.count - 1;
-      if (missing > 0) this.problems.push(`${missing} parts of the session are missing before part ${count}`);
+      if (missing > 0) this.problems.push(`${partsSaid(missing)} missing before part ${count}`);
       return;
     }
     const day = new Date(value);

@@ -8,27 +8,36 @@ import { differentValues } from './whole-values.js';
 
 // What slice.js reads: the events of the chosen pages, and digests of what was sent.
 export function sliceSource(opened, page) {
-  const { chosen, items } = choosePages(opened, page);
-  const ids = new Set(chosen.map((p) => p.id));
+  const { chosen, items, totals, leftOut } = choosePages(opened, page);
   const uploads = new Map();
   for (const i of items) {
     const { upload } = (i.kind === 'send' && opened.session.bodies.get(i.id)) || {};
     if (upload?.length) uploads.set(i.id, createHash('sha256').update(upload).digest('hex'));
   }
   const numbered = items.map((i) => ({ ...i, event: opened.eventOf(i) }));
-  const totals = opened.session.totals.filter((t) => !t.world && ids.has(t.page));
   const { least, untold } = opened.session;
   const different = (list) => differentValues(opened.session, list);
-  return { items: numbered, totals, least, untold, site: chosen[0].url, uploads, zero: opened.started, different };
+  return {
+    items: numbered,
+    totals,
+    least,
+    untold,
+    site: chosen[0].url,
+    uploads,
+    zero: opened.started,
+    different,
+    leftOut,
+  };
 }
 
 // The rows of one question: a slice, or a difference when a second stretch or recording is named.
 export function sliceOf(open, { recording, view, page, from_ms, to_ms, against, from_ms_b, to_ms_b }) {
   const source = sliceSource(open(recording), page);
   const first = slice(source, view, { from: from_ms, to: to_ms });
-  if (against === undefined && from_ms_b === undefined && to_ms_b === undefined) return first;
+  const { leftOut } = source;
+  if (against === undefined && from_ms_b === undefined && to_ms_b === undefined) return { ...first, ...leftOut };
   const other = against === undefined ? source : sliceSource(open(against));
-  return difference(first, slice(other, view, { from: from_ms_b, to: to_ms_b }));
+  return { ...difference(first, slice(other, view, { from: from_ms_b, to: to_ms_b })), ...leftOut };
 }
 
 // For a model, what a page wrote is kept in an object of its own in every row.

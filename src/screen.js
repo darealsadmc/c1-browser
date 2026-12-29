@@ -35,7 +35,7 @@ export function openSaved(store, id) {
   if (!config.live) throw new Error(`Instance ${id} is not a live session; use show`);
   const total = store.all('SELECT count(*) n FROM events WHERE instance=?', id)[0].n;
   const items = store.all('SELECT id, data FROM events WHERE instance=? ORDER BY item DESC LIMIT ?', id, KEEP).reverse().map(r => ({ ...JSON.parse(r.data), event: r.id }));
-  const problems = store.all('SELECT what, detail FROM gaps WHERE instance=?', id).map(g => [`${g.what}: ${g.detail}`, 1]);
+  const problems = store.gapsOf(id).map(g => [`${g.what}: ${g.detail}`, 1]);
   if (total > KEEP) problems.unshift([`only the last ${KEEP} of ${total} events are shown; use events to read the others`, 1]);
   if (!i.ended) problems.unshift(['this session has no end: it is still running, or it was cut off', 1]);
   return serveScreen(() => ({ saved: { id: i.id, started: i.started }, product: i.browser, pages: config.pages, items, processes: [], problems }), undefined, (item, n) => codeOf(store, id, items.find(i => i.id === item), n));

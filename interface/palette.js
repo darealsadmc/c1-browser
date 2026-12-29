@@ -17,7 +17,7 @@ export class Palette {
   #input = el('input', {
     type: 'text',
     role: 'combobox',
-    placeholder: 'View, action, site, request, script, function, API, cookie',
+    placeholder: 'View, action, site, request, script, function, API, cookie, opcode',
     'aria-label': 'Go to',
     'aria-controls': 'found',
     'aria-expanded': 'true',

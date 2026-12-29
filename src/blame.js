@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { testBuild } from './browser.js';
+import { leftOut } from './held-back.js';
 import { fromPage } from './untrusted.js';
 import { visit } from './visit.js';
 
@@ -107,10 +108,11 @@ const MEASURES = {
   page_width: () => 20,
   window_width: () => 20,
 };
+const NOT_IN_BOTH = 'not compared, because it was not measured in both browsers or was left out';
 function measured(plain, c1) {
   const rows = Object.entries(MEASURES).map(([what, room]) => {
     const [a, b] = [plain, c1].map((runs) => runs.map((r) => r[what]).filter((n) => n !== undefined));
-    if (!a.length || !b.length) return { what, plain: a, c1: b, differs: false };
+    if (!a.length || !b.length) return { what, plain: a, c1: b, missing: NOT_IN_BOTH };
     const spread = Math.max(...[a, b].map((l) => Math.max(...l) - Math.min(...l)));
     const gap = Math.max(Math.min(...b) - Math.max(...a), Math.min(...a) - Math.max(...b));
     return { what, plain: a, c1: b, differs: gap > Math.max(spread, room(Math.min(...a))) };
@@ -139,6 +141,12 @@ function verdict({ ours, same, unsteady }, numbers, runs) {
     : 'Only numbers or addresses in the text differ, and they also change between two runs of the same browser.';
 }
 
+// What was left out can be the reason for anything that is seen, so nobody is blamed then.
+const partly = (said) =>
+  /^(Nothing|Only)/.test(said)
+    ? 'What may be told does not say whose fault it is, because something was left out. See left_out_are.'
+    : `Something was left out, so this is about the rest and does not say whose fault that is. ${said.split(', so ')[0]}.`;
+
 const rowsOf = (runs) => (list) => ({
   total: list.length,
   items: list.slice(0, SHOWN).map(({ what, text, why, plain, c1 }) => ({
@@ -154,13 +162,15 @@ const rowsOf = (runs) => (list) => ({
 // `plain` and `c1` are the visits of each browser.
 export function compareRuns(url, plain, c1) {
   const signs = sorted(plain, c1);
+  const left = [...plain, ...c1].reduce((n, r) => n + (r.left_out ?? 0), 0);
   const numbers = measured(plain, c1);
   const rows = rowsOf(plain.length);
   // Text and titles that are the same everywhere are what one expects.
   const shared = signs.same.filter((s) => PROBLEMS.has(s.what));
   return {
     url,
-    answer: verdict(signs, numbers, plain.length),
+    answer: left ? partly(verdict(signs, numbers, plain.length)) : verdict(signs, numbers, plain.length),
+    ...leftOut(left),
     runs: plain.length,
     differences: rows(signs.ours),
     measured: numbers,
@@ -174,7 +184,7 @@ export function compareRuns(url, plain, c1) {
 
 export async function blame(
   url,
-  { runs = 2, seconds = 5, timeout = 30000, headless = false, args = [], step = () => {} } = {},
+  { runs = 2, seconds = 5, timeout = 30000, headless = false, args = [], step = () => {}, mayTell } = {},
 ) {
   const { plain, c1 } = programs();
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-blame-'));
@@ -184,7 +194,7 @@ export async function blame(
     // By turns, so that a site that changes meanwhile changes for both.
     for (let n = 0; n < runs; n++) {
       step(n, runs, `Visit ${n + 1} of ${runs} in both browsers`);
-      const shared = { headless, args: all, seconds, timeout };
+      const shared = { headless, args: all, seconds, timeout, mayTell };
       seen.plain.push(await visit(url, { program: plain, ...shared }));
       seen.c1.push(await visit(url, { program: c1, record: path.join(folder, `${n}.c1rec`), ...shared }));
     }

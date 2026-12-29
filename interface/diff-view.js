@@ -57,7 +57,7 @@ function table(app, { rows, lanes, hidden }, { only, all }) {
   const same = lanes.reduce((n, l) => n + l.same, 0);
   const clocks = el('button', { class: 'plain', type: 'button', 'aria-pressed': String(!!all), title: 'Clocks, random numbers, the mouse and headers such as date differ in any two runs', onclick: () => app.runDiff({ all: !all }) }, 'Clocks');
   return [
-    viewBar(app, 'runs', chips, `${count(same)} the same${hidden ? `  ${count(hidden)} more rows` : ''}`, clocks),
+    viewBar(app, 'runs', chips, `${count(same)} the same${app.narrowed() ? ' before the filter' : ''}${hidden ? `  ${count(hidden)} more rows` : ''}`, clocks),
     grid(app, 'runs', {
       rows: fits,
       empty: 'No difference',

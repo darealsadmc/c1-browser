@@ -140,13 +140,14 @@ test('the verbs of the open browser', { skip, timeout: 170_000 }, async (t) => {
   assert.match((await ask('go', { url: vault })).error, /^Not opened|hidden/);
   assert.match((await ask('go', { url: vault, tab })).error, /^Not opened|hidden/);
   assert.ok(leaks.splice(known).every((leak) => leak.endsWith(': address')));
-  await ask('go', { url: `${shop}framed` });
+  const from = performance.now();
+  const gone = await ask('go', { url: `${shop}framed` });
+  assert.ok(performance.now() - from < 10_000, 'nobody waits for a page that is out of sight');
+  assert.equal(gone.loaded, false);
+  assert.match(gone.why, /a site that the person has hidden from agents/);
   await until('the frame', all, (text) => said(text) > 2);
-  const shown = (await ask('tabs')).map((one) => one.tab);
   for (const other of TABS) {
-    // A picture of a tab that is not in front can take minutes.
-    for (const name of ['look', 'run', ...(shown.includes(other) ? [] : ['picture'])])
-      await ask(name, { ...WITH_BROWSER[name](x)[0], tab: other });
+    for (const name of ['look', 'run', 'picture']) await ask(name, { ...WITH_BROWSER[name](x)[0], tab: other });
   }
 
   for (const name of ['browser', 'recordings', 'instances', 'marks', 'notebook']) await ask(name);

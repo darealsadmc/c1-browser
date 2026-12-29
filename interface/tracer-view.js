@@ -17,8 +17,10 @@ const PARTS = {
   values: 'Values',
   sent: 'Sent',
   leftOut: 'Left out',
+  granted: 'Taken for granted',
   reading: 'Reading',
 };
+const LISTS = ['leftOut', 'granted']; // Only there if something stands in them
 // How sure it is that this is the program of the page, see readingOf in src/vm-desk.js.
 const STATES = {
   fits: ['Fits the recording', 'With the recorded input it gives the recorded result. No other input was tried'],
@@ -163,8 +165,30 @@ function caution(tracer) {
 }
 // How sure the program is, before the program itself.
 const fitsOnly = ({ state }) => state === 'fits' && el('p', { class: 'caution' }, STATES.fits.join('. '));
-const granted = ({ assumed = [] } = {}) =>
-  assumed.length > 0 && el('p', { class: 'caution' }, `Taken for granted: ${assumed.join('; ')}`);
+// Its result depends on them, so their number is always in sight. The list is a part of its own.
+const grantedCount = ({ granted = [] } = {}) => granted.reduce((sum, { alike }) => sum + alike, 0);
+function grantedLine(tracer) {
+  const all = grantedCount(tracer.program.data);
+  if (!all) return null;
+  const open = () => tracer.set({ part: 'granted' });
+  const title = 'What was the same each time and what nothing proves. Opens the list';
+  return el('p', { class: 'caution' }, button(`Taken for granted: ${plural(all, 'condition')}`, open, { title }));
+}
+function granted(app, tracer) {
+  const { granted: rows = [] } = tracer.program.data ?? {};
+  const { address } = tracer.moment.data ?? {};
+  return grid(app, 'vm-granted', {
+    rows, fixed: true, empty: tracer.program.data ? 'Nothing is taken for granted' : 'Lifting the program…',
+    attributes: (r) => ({ 'data-address': r.pcs[0], 'data-together': r.pcs.includes(address) || undefined }),
+    columns: [
+      { key: 'text', title: 'Condition', about: 'It held each time, and nothing proves that it always does. Conditions that differ only in the register are one row', width: 'minmax(0, 1.4fr)', value: (r) => r.text },
+      { key: 'alike', title: '×', about: 'Conditions in this row', width: '52px', num: true, value: (r) => r.alike, text: (r) => count(r.alike) },
+      { key: 'names', title: 'Registers', about: 'Of each condition in this row', width: 'minmax(0, 0.8fr)', soft: true, from: 700, value: (r) => r.names.join(', ') },
+      { key: 'pcs', title: 'Addresses', about: 'Where the interpreter checks it. Nothing: it is no check of the interpreter', width: 'minmax(0, 0.8fr)', soft: true, value: (r) => r.pcs.join(', ') },
+      { key: 'seen', title: 'Seen', about: 'Steps at these addresses. It held in all of them', width: '72px', num: true, value: (r) => r.seen ?? null, text: (r) => (r.seen === undefined ? '' : count(r.seen)) },
+    ],
+  }); // prettier-ignore
+}
 // Every value at this step, with what it was in the step it is held against.
 function stateRows({ values = [], changes = [] }, isShort) {
   const before = new Map(changes.map((c) => [c.slot, c.before]));
@@ -336,14 +360,14 @@ function candidates(app, reading, now) {
     ],
   }); // prettier-ignore
 }
-function readingText({ state, why, detail, compared, assumed = [] }) {
+function readingText({ state, why, detail, compared }, taken) {
   const [title, about] = STATES[state];
   const part = (name, ...lines) => [el('h3', {}, name), ...lines.map((l) => el('p', {}, l))];
   return el(
     'div',
     { class: 'texts' },
     ...part(title, about),
-    ...(assumed.length ? part('Taken for granted', ...assumed) : []),
+    taken,
     ...(detail ? part('Recorded, and given by the program', ...detail) : []),
     ...part('Compared', comparedText(compared)),
     ...part('Command', el('code', {}, CHECK)),
@@ -385,9 +409,10 @@ function stepBar(tracer) {
 export function tracerView(app, tracer) {
   const { meta, now } = tracer;
   if (!meta) return el('div', { class: 'whole' }, empty(tracer));
-  const has = (key) => key !== 'leftOut' || tracer.program.data?.leftOut.length > 0 || now.part === key;
+  const has = (key) => !LISTS.includes(key) || tracer.program.data?.[key].length > 0 || now.part === key;
+  const numberOf = (key) => (key === 'granted' && grantedCount(tracer.program.data)) || undefined;
   const shown = Object.entries(PARTS).filter(([key]) => has(key));
-  const chips = shown.map(([key, title]) => [title, now.part === key, () => tracer.set({ part: key })]);
+  const chips = shown.map(([key, title]) => [title, now.part === key, () => tracer.set({ part: key }), numberOf(key)]);
   const { algorithms = [], missing, rows, read, opcodes: all, opcodesRead } = tracer.program.data ?? {};
   const written = tracer.cells.data;
   const facts = [
@@ -409,6 +434,7 @@ export function tracerView(app, tracer) {
     opcodes: 'vm-opcodes',
     sent: 'vm-sent',
     leftOut: 'vm-left-out',
+    granted: 'vm-granted',
     reading: 'vm-candidates',
   }[now.part];
   const [sure, about] = STATES[meta.reading.state];
@@ -427,7 +453,7 @@ export function tracerView(app, tracer) {
       pane(
         'code',
         ...(isShown(meta.reading)
-          ? [caution(tracer), fitsOnly(meta.reading), granted(tracer.program.data), code(app, tracer)]
+          ? [caution(tracer), fitsOnly(meta.reading), grantedLine(tracer), code(app, tracer)]
           : [readingText(meta.reading)]),
       ),
     ],
@@ -438,9 +464,10 @@ export function tracerView(app, tracer) {
       return [pane('sent', ...(ended ? [el('p', { class: 'soft' }, ended)] : []), sent(app, tracer))];
     },
     leftOut: () => [pane('left-out', leftOut(app, tracer))],
+    granted: () => [pane('granted', granted(app, tracer))],
     reading: () => [
       pane('candidates', candidates(app, meta.reading, now)),
-      pane('why', readingText({ ...meta.reading, assumed: tracer.program.data?.assumed })),
+      pane('why', readingText(meta.reading, grantedLine(tracer))),
     ],
   }[now.part]();
   return el('div', { class: 'whole tracer', 'data-key': 'tracer' }, bar,

@@ -4,6 +4,7 @@
 import { bytes, count, el } from './format.js';
 
 const WHOLE = 'whole body';
+const rowName = ({ at, isName }) => (isName ? `name ${at}` : at || WHOLE); // The name can be packed and not its value
 const STATES = { readable: 'Readable', packed: 'Packed', undecided: 'Undecided', unknown: 'Unknown' };
 const ORDER = ['unknown', 'undecided', 'packed', 'readable'];
 /** The words above the rows: the state of the whole body. */
@@ -39,16 +40,22 @@ export function gapOf({ from, to, of, given_to: call, made_by: chance, why }, na
  */
 export function fieldRows({ opened = [], fields = [], why = [], undecided = [] }) {
   const rows = new Map();
-  const row = (at) => {
-    if (!rows.has(at)) rows.set(at, { at: at || WHOLE, layers: [], steps: [], measured: [], missing: [] });
+  const row = (one) => {
+    const at = rowName(one);
+    if (!rows.has(at)) rows.set(at, { at, layers: [], steps: [], measured: [], missing: [] });
     return rows.get(at);
   };
-  for (const { at, how } of opened) row(at).layers.push(...how);
+  for (const one of opened) row(one).layers.push(...one.how);
   for (const { at, isPacked, size, sure, steps, missing } of fields)
-    Object.assign(row(at), { isPacked, size, sure, steps, missing });
-  for (const { at, ...numbers } of why) row(at).measured.push(numbers);
-  for (const { at, ...numbers } of undecided) Object.assign(row(at), { isOpen: true }).measured.push(numbers);
-  const looks = new Set(why.map(({ at }) => at || WHOLE));
+    Object.assign(row({ at }), { isPacked, size, sure, steps, missing });
+  const add = (one) => {
+    const { at: _, isName: __, ...numbers } = one;
+    row(one).measured.push(numbers);
+    return row(one);
+  };
+  why.forEach(add);
+  for (const one of undecided) add(one).isOpen = true;
+  const looks = new Set(why.map(rowName));
   const stateIn = ({ at, sure, isPacked, isOpen, layers, measured: numbers }) => {
     if (sure || (layers.length && !numbers.length)) return 'packed';
     if (isOpen && !looks.has(at)) return 'undecided';

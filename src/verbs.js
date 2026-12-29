@@ -14,6 +14,7 @@ import { NameBook } from './name-book.js';
 import { markVerbs } from './mark-verbs.js';
 import { nameVerbs } from './name-verbs.js';
 import { leftOrder } from './replay.js';
+import { apisOf } from './unkept.js';
 import { noteVerbs } from './note-verbs.js';
 import { traceVerbs } from './trace-verbs.js';
 import { workVerbs } from './work-verbs.js';
@@ -26,7 +27,7 @@ import { events, overview, pageOf, scripts, sensors, source, value, why } from '
 import { libraryVerbs } from './library-verbs.js';
 import { recordingVerbs } from './recording-verbs.js';
 import { profileOf } from './running.js';
-import { SECRET_HEADER } from './secret-sources.js';
+import { SECRET_HEADER } from './secret-headers.js';
 import { markOf, Secrets } from './secrets.js';
 import { settled } from './settled.js';
 import { shorter } from './shorter.js';
@@ -89,7 +90,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
     const { api, call, why: reason, who } = r.first ?? {};
     const other = r.builds && buildNote(r.builds.recorded, r.builds.replayed);
     const first = r.first && fromPage('script', { api, call: call + 1, why: reason, url: who?.url, line: who?.line });
-    return { replay: { able: true, ...(other && { other_browser: other }), same: r.same, answers: r.calls, handed_back: r.handedBack, real: r.real, left: r.left, first, ...(r.order?.length && { in_order: !leftOrder(r) }) } };
+    return { replay: { able: true, ...(other && { other_browser: other }), same: r.same, answers: r.calls, handed_back: r.handedBack, real: r.real, left: r.left, first, ...(r.others?.length && { other_than_recorded: apisOf(r.others) }), ...(r.unsure?.length && { not_known_to_be_recorded: r.unsure }), ...(r.order?.length && { in_order: !leftOrder(r) }) } };
   };
   const summary = i => ({ id: i.id, label: i.label, url: i.url, started: i.started, complete: !!i.ended, browser: sayBuild(buildOf(i)), ...(isLive(i) ? { kind: 'watched', events: count('events', i.id), requests: count('requests', i.id), scripts: count('scripts', i.id) } : { kind: 'capture', requests: count('requests', i.id), scripts: count('scripts', i.id) }), gaps: count('gaps', i.id), ...replayed(i) });
   const webUrl = s => {
@@ -181,11 +182,15 @@ export function harness(store, { mask, typed = false, structure = false, anySite
       about: 'Is it the site or is it us? Opens a page in unmodified Brave and in C1 by turns, each with an empty profile, and says what differs: errors, failed requests, processes that died, text, size and load time. What also changes between two runs of the same browser is listed apart. It only looks: nothing is clicked or solved, and nothing is saved.',
       args: ['url', 'runs'], need: ['url'],
       props: { url: str('http or https URL'), runs: int('Runs of each browser, default 2', 2, 5), seconds: int('How long to look at least, default 5', 1, 120), timeout: int('Limit per run in ms, default 30000', 1000, 180000), headless: flag('Run without windows. Otherwise they open outside the screen') },
-      run: ({ url, ...o }, step) => alone(() => blame(webUrl(url).href, { ...o, step })),
+      run: ({ url, ...o }, step) => {
+        const { href } = webUrl(url);
+        if (!held.mayName(href)) throw new Error(REFUSED);
+        return alone(() => blame(href, { ...o, step, mayTell: (place) => held.mayTell(place) }));
+      },
     },
     overview: { about: 'Summary of a watched session, page by page. Start here, then use events and why.', args: ['id'], props: { id: int('Instance id'), recording: RECORDING }, run: either('id', ({ id }) => overview(store, id), unsaved.overview) },
     events: {
-      about: 'List single events of a watched session in order.',
+      about: 'List single events of a watched session in order of time. Go on with the number in `more`. In the open browser an event can arrive late: it then stands in a later answer, and ms is its time.',
       args: ['id', 'kind', 'text'],
       props: { id: int('Instance id'), recording: RECORDING, kind: { type: 'string', enum: ['run', 'take', 'send', 'store', 'message', 'wasm', 'pause', 'crash', 'agent'], description: 'agent (what an agent did), run, take, send (to a server), store, message (between windows, frames and workers), wasm (calls between JavaScript and WASM), or pause (the page was asked to stop there; only in recordings that are not saved)' }, text: { ...str('Text in the event, its script or its address'), minLength: 1 }, page: int('Page number from overview'), after: int('Continue after this event', 0), limit: int('Maximum events, default 50', 1, 500) },
       run: either('id', o => events(store, o), unsaved.events),
@@ -225,7 +230,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
       props: { id: int('Instance id'), recording: RECORDING },
       run: either('id', ({ id }) => sensors(store, id), unsaved.sensors),
     },
-    ...recordingVerbs(store, { str, int, flag, secret, typed, alone, hide: v => (masks() ? secrets.hide(v).result : v), open }),
+    ...recordingVerbs(store, { str, int, flag, secret, typed, alone, held, hide: v => (masks() ? secrets.hide(v).result : v), open }),
     ...controlVerbs({ str, int, flag }, browser),
     ...toolVerbs({ str, int }, browser),
     show: {
@@ -235,7 +240,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
         ...summary(wholeSession(id)),
         requests: store.all('SELECT id,target,method,url,type,status,error,mime,req_body,resp_body FROM requests WHERE instance=? ORDER BY id', id),
         scripts: store.all('SELECT id,target,kind,url,hash FROM scripts WHERE instance=? ORDER BY id', id),
-        gaps: store.all('SELECT what,detail FROM gaps WHERE instance=?', id),
+        gaps: store.gapsOf(id),
       }),
     },
     request: {
@@ -369,7 +374,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
     const filter = isOpen ? await settled(browser.written) : undefined;
     const isStored = TAKES_STORED.test(input?.code ?? input?.api ?? ''); // All its values are the person's, also short ones and those the recorder has not written down yet.
     const { result: found, count } = cleared(input, answer, { name, isCode: CODE.has(name), isStored });
-    const whole = bare || isBare() ? withheld.answer(found) : found; // The person may have changed it meanwhile
+    const whole = bare || isBare() ? withheld.answer(found, name) : found; // The person may have changed it meanwhile
     // Only after the secrets are out: cut in two, one could not be recognised any more.
     if (typed) caution.heard(name, whole);
     const result = !typed ? whole : whole?.panel ? { ...whole, told: shorter(name, whole.told) } : shorter(name, whole);

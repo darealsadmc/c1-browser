@@ -5,6 +5,7 @@ import { gapsOf, heading } from './follow.js';
 import { by } from './overview.js';
 import { choosePages } from './pages-of.js';
 import { probesOf, WAY } from './probes.js';
+import { isAnyMissed } from './sent-fields.js';
 import { fromPage } from './untrusted.js';
 
 const LINES = 5;
@@ -51,7 +52,7 @@ function testRow({ told, why, changed, gone, added, readings, parted, open, miss
       told: fromPage('value', { value: told }),
       missing: `Nothing became different, but ${open} results, such as of encrypt, a cookie or storage, came from the recording although their input was another one. So whether it matters is not known`,
     };
-  if (missed.messages && !fields.length && !readings && !parted)
+  if (isAnyMissed(missed) && !fields.length && !readings && !parted)
     return { told: fromPage('value', { value: told }), missing: `Nothing became different, but ${missedNote(missed)}` };
   return {
     told: fromPage('value', { value: told }),
@@ -71,7 +72,7 @@ const CUT = 'Something sent holds more values than are compared; an answer can b
 const NOTE =
   'into is what was recognised: a value that was encrypted or packed by the code of the page goes unseen, so its absence proves nothing. sure is false when the same value could be there by accident.';
 
-export function probeVerbs({ int, str, open, recording, hide, alone, store }) {
+export function probeVerbs({ int, str, open, recording, hide, alone, store, held }) {
   return {
     probe_map: {
       about:
@@ -97,7 +98,7 @@ export function probeVerbs({ int, str, open, recording, hide, alone, store }) {
       },
       async run({ recording: source, api = '', went, page, try: tries, limit = 25, after = 0 }, step) {
         const opened = open(source);
-        const { chosen, items } = choosePages(opened, page);
+        const { chosen, items, leftOut } = choosePages(opened, page);
         const { probes, functions, isCut } = await probesOf(
           opened.session,
           items,
@@ -109,6 +110,7 @@ export function probeVerbs({ int, str, open, recording, hide, alone, store }) {
         const list = probes.filter(fits);
         const rows = list.slice(after, after + limit);
         if (tries && opened.instance === undefined) throw new Error('try needs the number of a session saved by watch');
+        if (tries) held.needsAll(opened, 'it cannot be replayed');
         const names = rows.slice(0, tries ?? 0).map((p) => p.api);
         const tests = tries && (await alone(() => tryAnswers(store, opened.instance, names, { step })));
         return {
@@ -116,6 +118,7 @@ export function probeVerbs({ int, str, open, recording, hide, alone, store }) {
           askers: functions.slice(0, LINES).map((f) => ({ apis: f.apis, groups: f.groups.length, who: by(f.who) })),
           total: list.length,
           went_out: list.filter((p) => p.into.length).length,
+          ...leftOut,
           items: rows.map((p) => probeRow(opened, p, tests && new Map(tests.map((t) => [t.api, t])), hide)),
           ...(list.length > after + limit && { more: `after: ${after + limit}` }),
           note: NOTE,
