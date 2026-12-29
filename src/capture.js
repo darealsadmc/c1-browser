@@ -33,6 +33,11 @@ async function captured(store, url, opts = {}) {
     return await captureIn(record, store, url, { label, idle, timeout, manual, headless, args, shields, replay, functions, files, steer, recorded, readAfter, flags, soonest });
   } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 }
+// A replay is at work while its order waits up to a second for each thing that never comes, and only the recording grows
+// then. That counts for as long as the visit took and this much more, because a page with endless timers never rests.
+const LONGER_THAN_THE_VISIT = 5000;
+const lengthOf = ({ started, ended }) => (ended ? Date.parse(ended) - Date.parse(started) : 0);
+
 async function captureIn(record, store, url, { label, idle, timeout, manual, headless, args, shields, replay, functions, files, steer, recorded, readAfter, flags, soonest }) {
   const source = replay && tapeOf(store, replay), tape = source?.tape && path.join(path.dirname(record), 'tape.c1rec');
   if (tape) fs.writeFileSync(tape, store.get(source.tape));
@@ -119,6 +124,7 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
     if (manual) await cdp.closed;
     else {
       const end = Date.now() + timeout;
+      const growsUntil = replay ? Date.now() + lengthOf(replay) + LONGER_THAN_THE_VISIT : 0;
       let written = 0;
       const grows = () => {
         const { size } = fs.statSync(record);
@@ -141,7 +147,7 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
       const isGone = nav.errorText && nav.errorText !== 'net::ERR_ABORTED';
       while (!isGone && Date.now() < end && !((loaded || nav.errorText) && !inflight.size && !pending.size && isQuiet())) {
         await sleep(50);
-        if (recorded) grows();
+        if (recorded || Date.now() < growsUntil) grows();
       }
       if (Date.now() >= end) gap('timeout', `page still active after ${timeout}ms (${inflight.size} requests open)`);
       const { cookies } = await cdp.send('Storage.getCookies');

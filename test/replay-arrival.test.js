@@ -93,9 +93,8 @@ function same(runs, order) {
     );
   assert.deepEqual(runs.replayed, runs.recorded, runs.report);
 }
-const NOT_HELD = 'finding 60: turn_order.cc does not hold';
 
-test('scripts run in the order their answers came', { timeout: 90000, todo: `${NOT_HELD} scripts` }, async (t) => {
+test('scripts run in the order their answers came', { timeout: 90000 }, async (t) => {
   const site = {
     '/': [page(3, `['/a.js', '/b.js', '/c.js'].forEach(load);`), 0],
     '/a.js': [script('a'), 900],
@@ -105,7 +104,7 @@ test('scripts run in the order their answers came', { timeout: 90000, todo: `${N
   same(await twice(t, site), ['b', 'c', 'a']);
 });
 
-test('as many redraws come before a script as then', { timeout: 90000, todo: `${NOT_HELD} redraws` }, async (t) => {
+test('as many redraws come before a script as then', { timeout: 90000 }, async (t) => {
   const code = `load('/a.js');
     const redraw = () => { if (window.ran) return done(); note('redraw'); requestAnimationFrame(redraw); };
     requestAnimationFrame(redraw);`;
@@ -118,20 +117,12 @@ test('as many redraws come before a script as then', { timeout: 90000, todo: `${
 // that turn_order.cc waits.
 const TIMERS = `load('/a.js'); setTimeout(() => { note('t'); done(); }, 2500);`;
 
-test(
-  'a timer waits for a script that comes later than the patience',
-  { timeout: 90000, todo: 'finding 60: turn_order.cc gives up waiting while the answer is still on its way' },
-  async (t) => {
-    const site = { '/': [page(2, `note(Date.now()); ${TIMERS}`), 0], '/a.js': [script('a'), 100] };
-    same(await twice(t, site, { '/a.js': 6000 }), ['a', 't']);
-  },
-);
+test('a timer waits for a script that comes later than the patience', { timeout: 90000 }, async (t) => {
+  const site = { '/': [page(2, `note(Date.now()); ${TIMERS}`), 0], '/a.js': [script('a'), 100] };
+  same(await twice(t, site, { '/a.js': 6000 }), ['a', 't']);
+});
 
-test(
-  'the order is kept before the page asks for its first answer',
-  { timeout: 90000, todo: 'finding 143: the order is only loaded with the first answer' },
-  async (t) => {
-    const site = { '/': [page(2, TIMERS), 0], '/a.js': [script('a'), 100] };
-    same(await twice(t, site, { '/a.js': 3000 }), ['a', 't']);
-  },
-);
+test('the order is kept before the page asks for its first answer', { timeout: 90000 }, async (t) => {
+  const site = { '/': [page(2, TIMERS), 0], '/a.js': [script('a'), 100] };
+  same(await twice(t, site, { '/a.js': 3000 }), ['a', 't']);
+});
