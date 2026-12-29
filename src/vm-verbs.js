@@ -1,12 +1,11 @@
 // What a VM in a trace does: its opcodes, its program, and how far the explanation can be trusted. Part of the harness
 // in verbs.js.
-import { printer } from './decompile.js';
-import { marked } from './known-names.js';
 import { isVm } from './is-vm.js';
-import { byOpcode, opcodeTable } from './operands.js';
+import { marked } from './known-names.js';
+import { byOpcode } from './operands.js';
 import { purposeOf } from './purpose.js';
 import { fromPage } from './untrusted.js';
-import { examplesOf, joined, makingText, makingsOf, placeNames, valueText, wayText } from './vm-listing.js';
+import { listingRows, opcodeRows, valueText } from './vm-listing.js';
 import { vmOpener } from './vm-recording.js';
 import { ROLES } from './vm-roles.js';
 
@@ -33,24 +32,15 @@ function pageOf(lines, { after = 0, limit = 200 }) {
 // The program of one run: [{ id, line }], a line being address, opcode, operands, what it does, how often it ran and
 // what somebody called the handler. `names` is from src/name-book.js.
 export function listingOf(vm, run, other, names = new Map()) {
-  const { listing } = vm.code(run, other);
-  const letters = new Map(opcodeTable(vm.explained).map((o) => [o.opcode, o.letters]));
-  return listing.map((r) => {
-    const operands = [...r.operands]
-      .filter(([key]) => letters.get(r.opcode).has(key))
-      .map(([key, v]) => `${letters.get(r.opcode).get(key)}=${valueText(v)}`);
-    const ways = r.ways.map((w) =>
-      joined([w.when && `when ${w.when}:`, ...w.calls.map((c) => `${c};`), w.does, w.go, !w.ran && '(never ran)'], ' '),
-    );
-    const does = r.explained ? ways.join(' | ') : `not explained -> ${r.goes.join(' or ') || 'the end'}`;
-    const line = `${r.id.padStart(6)}  ${String(r.opcode).padStart(5)}  ${operands.join(' ').padEnd(16)}  ${does}  ${r.count}x${called(names, r.opcode)}`;
-    return { id: r.id, pc: r.pc, line };
+  return listingRows(vm, run, other).map(({ id, pc, opcode, operands, does, count }) => {
+    const row = `${id.padStart(6)}  ${opcode.padStart(5)}  ${operands.padEnd(16)}  ${does}  ${count}x`;
+    return { id, pc, line: `${row}${called(names, opcode)}` };
   });
 }
 
 // What a handler is called, and who says so.
 const toldName = (n) => ({
-  id: n.id,
+  id: n.number,
   state: n.state,
   ...(n.carried && { carried: true }),
   data: fromPage('note', { name: n.name, does: n.note ?? undefined, by: n.by }),
@@ -84,6 +74,16 @@ function choicesOf(text) {
 const heldText = ({ key, value, step, outside }) =>
   `[${key}] = ${value}${step === undefined ? '' : `  @${step}${outside ? ' from outside' : ''}`}`;
 const listText = (x) => (x.cells ? x.cells.map(heldText) : [x.text]);
+
+// How sure the choice of the dispatcher is, see src/candidates.js.
+const readingRow = ({ state, why, detail, candidates }) => ({
+  state,
+  why: why.join('; '),
+  ...(detail && { data: fromPage('script', { detail }) }),
+  left_out: candidates
+    .filter((c) => c.dropped)
+    .map((c) => ({ dispatcher: c.number, times: c.times, opcodes: c.opcodes, why: c.dropped })),
+});
 
 const verbs = {
   values(vm) {
@@ -242,6 +242,7 @@ const verbs = {
     return {
       is_it_a_vm: verdict,
       reasons: why,
+      reading: readingRow(vm.reading),
       looks_like: purpose,
       because: reasons,
       browser_uses: fromPage('script', {
@@ -271,31 +272,23 @@ const verbs = {
     };
   },
   opcodes(vm, { run, other, opcode, tested, after, limit = 100, named }) {
-    const made = vm.code(run, other);
-    const text = printer(made.names);
-    const makings = makingsOf(vm);
-    const nameOf = placeNames(made, vm.lifted.runs[run - 1].memory);
-    const all = opcodeTable(vm.explained).filter((o) => opcode === undefined || Number.parseFloat(o.opcode) === opcode);
+    const all = opcodeRows(vm, run, other, opcode);
     if (!all.length) throw new Error('No such opcode ran');
     const { shown, more } = pageOf(all, { after, limit });
     return {
       total: all.length,
-      opcodes: shown.map((o) => ({
-        opcode: o.opcode,
-        ran: o.count,
-        explained: o.explained,
-        verdict: tested?.get(o.opcode)?.verdict,
-        operands: o.letters.size,
-        ...(named.names.has(String(o.opcode)) && { named: toldName(named.names.get(String(o.opcode))) }),
-        data: fromPage('script', {
-          ways: o.ways.map((w) => wayText(w, text)),
-          ...(!o.explained && { seen: examplesOf(vm, o.opcode, nameOf) }),
-          ...(makings.has(o.opcode) && { handler_made: makings.get(o.opcode).map(makingText) }),
-        }),
+      opcodes: shown.map(({ opcode: name, count, explained, operands, ways, seen, made }) => ({
+        opcode: name,
+        ran: count,
+        explained,
+        verdict: tested?.get(name)?.verdict,
+        operands,
+        ...(named.names.has(String(name)) && { named: toldName(named.names.get(String(name))) }),
+        data: fromPage('script', { ways, ...(seen && { seen }), ...(made && { handler_made: made }) }),
       })),
       ...(named.unsure.length && {
         not_carried: named.unsure.map(({ entry, why }) => ({
-          id: entry.id,
+          id: entry.number,
           why,
           data: fromPage('note', { name: entry.name }),
         })),
@@ -388,7 +381,9 @@ export function vmVerbs(store, { str, int, hidden, alone, traces: open = vmOpene
         };
         const named = book?.handlers(vm) ?? NAMELESS;
         if (DATA.has(show)) return said(verbs[show](vm, { against, ...o, named }), vm.notes);
-        const second = against === undefined ? null : await open(against, { layer });
+        // Of the second recording only the steps are needed, unless they are those of a VM inside.
+        const opened = layer > 1 ? open : open.records;
+        const second = against === undefined ? null : await opened(against, { layer });
         const notes = [...vm.notes, ...(second?.notes ?? []).map((note) => `the second one: ${note}`)];
         const other = second && second.records;
         const tested = other && ['tests', 'opcodes'].includes(show) ? vm.testOn(other) : null;

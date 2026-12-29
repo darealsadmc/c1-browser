@@ -1,5 +1,7 @@
 // Opens a recording that holds every step of V8 (engine/v8/steps.h) and lifts the VM in it.
 import fs from 'node:fs';
+import { chooseVm, judge, noProgram, readingOf } from './candidates.js';
+import { canRun, resultOf } from './run-script.js';
 import { sourceOf, traceOf } from './step-traces.js';
 import { TracedVm, dispatchOf } from './traced-vm.js';
 
@@ -13,6 +15,38 @@ async function withProgram(trace, { dispatcher = 1, thread = 1, tag } = {}) {
   // A script that does something else each time could have no VM in the second trace.
   const isThere = again[thread - 1] && dispatchOf(again[thread - 1], { which: dispatcher, fetch: tag });
   return isThere ? again : threads;
+}
+
+// The VM of a trace. Which place is its dispatcher is judged, unless a person said it: then it is only told what speaks
+// against that one. `again(fetch)` traces with a copy of another program.
+async function vmOf(records, { dispatcher, fetch, choices = new Map() }, again) {
+  const runScript = canRun() ? resultOf : null;
+  if (dispatcher !== undefined || fetch || choices.size) {
+    const vm = new TracedVm(records, dispatcher ?? 1, fetch, choices);
+    const chosen = await judge(records, vm.lifted.dispatch, runScript, vm);
+    return Object.assign(vm, { reading: readingOf({ chosen: { ...chosen, number: dispatcher ?? 1 }, others: [] }) });
+  }
+  const choice = await chooseVm(records, runScript, dispatchOf(records));
+  const { chosen, others } = choice;
+  if (!chosen && others.length) throw noProgram(choice);
+  const reading = chosen && readingOf(choice);
+  const { fetch: tag } = chosen?.dispatch ?? {};
+  // The copy in the trace is of the program of the first place.
+  const isOther = chosen && chosen.number > 1 && tag;
+  const vm = isOther
+    ? new TracedVm(await again(tag), chosen.number, tag)
+    : new TracedVm(records, 1, undefined, undefined, chosen);
+  return Object.assign(vm, { reading });
+}
+
+// Writes the recording with every step of a script, and the program of its VM, to a file: what the VM view of the C1
+// page opens. Only for the command line, since an agent may not say where a file goes. Gives its size.
+export async function keepTrace(store, name, to) {
+  const from = sourceOf(store, name, { keep: to });
+  if (from.isRecorded)
+    throw new Error('Name a script, as <session>:<script> or a .js file. A recording is a file already');
+  await withProgram(from.trace);
+  return fs.statSync(to).size;
 }
 
 // `hidden()` are the sites an agent may not see. What was opened last stays in memory.
@@ -39,17 +73,22 @@ export function vmOpener(store, hidden = () => [], alone = (job) => job(), resol
     return { records: threads[thread - 1], threads: threads.length, notes: threads.notes ?? [] };
   };
   // `layer` 2 is the VM that the program of the first one is, and so on; `run` says which run of it.
-  const open = async (source, { dispatcher = 1, thread = 1, layer = 1, run = 1, fetch, choices = new Map() } = {}) => {
+  const open = async (source, { dispatcher, thread = 1, layer = 1, run = 1, fetch, choices = new Map() } = {}) => {
     const at = resolve(source);
     const key = keyOf(at, dispatcher, thread, layer, layer > 1 ? run : 0, fetch, [...choices]);
     if (last?.key !== key) {
       const { records, threads, notes } = await recordsOf(at, { thread, dispatcher, fetch });
-      let vm = new TracedVm(records, dispatcher, fetch, layer === 1 ? choices : undefined);
+      const again = async (tag) => (await recordsOf(at, { thread, fetch: tag })).records;
+      const how = { dispatcher, fetch, choices: layer === 1 ? choices : undefined };
+      let vm = await vmOf(records, how, again);
       const said = new Set(notes);
       for (let n = 1; n < layer; n++) {
-        const found = await withProgram((tag) => traceOf(vm.inner(n === 1 ? run : 1), tag));
+        const script = vm.inner(n === 1 ? run : 1);
+        const trace = (tag) => traceOf(script, tag);
+        const found = await withProgram(trace);
         found.notes.forEach((note) => said.add(note));
-        vm = new TracedVm(found[0], 1, undefined, n + 1 === layer ? choices : undefined);
+        const isLast = n + 1 === layer;
+        vm = await vmOf(found[0], { choices: isLast ? choices : undefined }, async (tag) => (await trace(tag))[0]);
       }
       last = { key, vm: Object.assign(vm, { threads, notes: [...said] }) };
     }

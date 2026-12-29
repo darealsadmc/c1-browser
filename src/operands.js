@@ -17,6 +17,9 @@ const fixedCell = ([, holder, at]) =>
   (holder[0] === 'var' || holder[0] === 'object') && at[0] === 'num' ? JSON.stringify(['cell', holder, at]) : null;
 const isFixedCell = (key) => /^\["cell",\["(var|object)","[^"]*"\],\["num",[^[\]]*\]\]$/.test(key);
 
+// Some programs hold each instruction as a list of its own. `f` is an entry of such a list, or of one inside it.
+export const isEntry = (f) => f[0] === 'cell' && f[2][0] === 'num' && (READ.has(f[1][0]) || isEntry(f[1]));
+
 export class Operands {
   // `shapes` are all ways of all opcodes. `varied`: places in memory that an instruction found by a calculated address.
   constructor(shapes, lasting, varied = new Set()) {
@@ -30,6 +33,8 @@ export class Operands {
       }
     }
     const changing = listsThatChange(shapes);
+    // As long as no instruction writes into such a list or hands it to somebody.
+    this.hasEntries = shapes.every(leavesInstructions);
     this.fixed = (name) => !written.has(name) && !changing.has(name);
     this.keys = new Set(
       [...written.keys()].filter((name) => lasting.has(name) || (isFixedCell(name) && !lost.has(name))),
@@ -83,6 +88,7 @@ export class Operands {
     if (FROM_PROGRAM.has(f[0])) return true;
     if (f[0] === 'var') return this.keys.has(f[1]);
     if (f[0] === 'cell' && this.keys.has(fixedCell(f))) return true;
+    if (this.hasEntries && isEntry(f)) return true;
     if (NO_OPERANDS.has(f[0])) return false;
     // A look into a list that never changes, such as "does a new key begin here".
     if (f[0] === 'call' && f[2]?.[0] === 'var') return this.fixed(f[2][1]) && f.slice(3).every((a) => this.is(a));
@@ -103,6 +109,10 @@ export class Operands {
     yield* found;
   }
 }
+
+const leavesInstructions = ({ effects, calls }) =>
+  effects.every(({ target }) => !target || !(READ.has(target[0][0]) || isEntry(target[0]))) &&
+  calls.every(({ f }) => f.slice(1).every((a) => !Array.isArray(a) || !READ.has(a[0]) || a[0] === 'opcode'));
 
 // Variables whose list or object an instruction writes into, or hands to something that could.
 function listsThatChange(shapes) {

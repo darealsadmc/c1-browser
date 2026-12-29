@@ -13,6 +13,7 @@ import { answerOf, build, PROGRAMS } from '../blind/index.js';
 import { DOES } from '../blind/inner.js';
 import { WAYS } from '../blind/outer.js';
 import { compile } from '../compile.js';
+import { behindEval } from '../eval-vm.js';
 import { functionVms } from '../function-vms.js';
 import { hard } from '../hard-vm.js';
 import { programs } from '../programs.js';
@@ -22,18 +23,20 @@ import { blindInner, blindOuter, compiledLayers, hardLayer, virtualizerLayer, wa
 
 const virtualizer = new URL('../others/js-virtualizer/', import.meta.url);
 
-const compiled = (name, options) => () => {
-  const made = compile(programs[name].code, options);
-  const { seen, unseen } = programs[name];
-  return {
-    script: made.source,
-    answer: made.expected,
-    seen,
-    second: unseen[0],
-    unseen: unseen.slice(1),
-    layers: compiledLayers(made),
+const compiled =
+  (name, options, make = compile) =>
+  () => {
+    const made = make(programs[name].code, options);
+    const { seen, unseen } = programs[name];
+    return {
+      script: made.source,
+      answer: made.expected,
+      seen,
+      second: unseen[0],
+      unseen: unseen.slice(1),
+      layers: compiledLayers(made),
+    };
   };
-};
 
 const blind = (name, options) => () => {
   const { code, inputs, unseen, truth } = build(name, options);
@@ -188,6 +191,12 @@ export const CASES = [
     ['hard/21', hardened(21)],
   ]),
   ...all('own', 6, 'a VM inside a VM', own('nested', ['fnv1a', 'sort'], { seed: 14, nested: 1 })),
+  ...all(
+    'eval',
+    5,
+    'the machine is made with eval, with other empty lines each time; it makes its handlers with eval and reads its own source',
+    ['fnv1a', 'sort', 'crc32'].map((name) => [`eval/${name}`, compiled(name, { seed: 15 }, behindEval)]),
+  ),
   ...[0, 2, 4, 8].flatMap((choices) =>
     all(
       'random',
@@ -251,6 +260,7 @@ export const UNSOLVED = [
   'confuser-vm-middle/gcd',
   'guard-plain/gcd',
   'krak-plain/gcd',
+  'eval/fnv1a',
   'blind/checksum',
   'blind-two/checksum',
 ];

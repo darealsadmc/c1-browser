@@ -1,17 +1,6 @@
 // What the tabs of a request show beside its bodies: cookies in both directions, and where its time went.
 import { el, millis, since } from './format.js';
 
-// "a=1; b=2" of a request -> [[name, value]]
-export const cookiesSent = (headers = []) =>
-  headers
-    .filter(([name]) => name.toLowerCase() === 'cookie')
-    .flatMap(([, line]) => line.split('; '))
-    .filter(Boolean)
-    .map((pair) => {
-      const at = pair.indexOf('=');
-      return at < 0 ? ['', pair] : [pair.slice(0, at), pair.slice(at + 1)];
-    });
-
 // Every Set-Cookie of an answer: { name, value, more }, `more` as the server wrote it.
 export const cookiesSet = (headers = []) =>
   headers

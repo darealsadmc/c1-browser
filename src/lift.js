@@ -523,13 +523,14 @@ function cut(records, dispatch, about, most) {
       taken.push({ f: intern(f), outcome, key });
     }
     const effects = [];
-    for (const [name, { node, target, v, since }] of stretch.writes) {
+    for (const [name, { node, target, v, since, isHandler }] of stretch.writes) {
       if (target) run.written.add(name);
       if (isPosition(name) && isNumber(v)) continue; // A frame that is over can be emptied
       if (target && isNumber(v) && isPosition(placeName({ op: 'cell', args: target }, names))) continue;
       const f = intern(formula(node, next));
       const to = target ? [intern(formula(target[0], next)), intern(formula(target[1], next))] : null;
-      effects.push({ place: name, target: to, f, v, since }); // `since`: how many calls were made before
+      // `since`: how many calls were made before
+      effects.push({ place: name, target: to, f, v, since, ...(isHandler && { isHandler }) });
     }
     if (moved?.left?.target && isNumber(counter)) {
       const { cell, target } = moved.left;
@@ -770,9 +771,9 @@ function cut(records, dispatch, about, most) {
     return contents.get(v.about);
   };
   // A function that is put into the list of handlers belongs to the interpreter, not to what the instruction does.
-  const make = (key, node) => {
+  const make = (key, node, isMoved) => {
     const [f, i] = now;
-    stretch.makes.push(node);
+    if (!isMoved) stretch.makes.push(node);
     const texts = (node.args ?? []).map((a) => a.v).filter((v) => typeof v === 'string');
     made.push({
       opcode: key.v,
@@ -795,6 +796,10 @@ function cut(records, dispatch, about, most) {
     branch(node, outcome, f, i);
     if (stretch && step === was && !away()) stretch.conditions.push({ node, outcome, key: `${place(f, i)}` });
   };
+  // Taking from an empty list leaves its length as it is. That is another way than taking what is there.
+  shadowEyes.empty = (length) => {
+    if (stretch && !away()) stretch.conditions.push({ node: length, outcome: false, key: 'empty' });
+  };
   shadowEyes.write = (cell, node, object, key) => {
     if (counters.length) counted(placeName({ op: 'cell', args: [object, key] }, names), node.v);
     if (!stretch || !cell) return;
@@ -804,7 +809,14 @@ function cut(records, dispatch, about, most) {
     }
     if (first && run) handlers.wrote(cell, node.v);
     if (table && object.v === table && handlers.has(table, node.v)) {
-      make(key, node);
+      // One that was in the list before only gets another place there. The listing tells that, as any other effect.
+      const isMoved = node.op === 'cell' && node.args[0].v === table;
+      make(key, node, isMoved);
+      stretch.writes.delete(cell);
+      if (isMoved) {
+        const since = stretch.calls.length;
+        stretch.writes.set(cell, { node, target: [object, key], v: node.v, since, isHandler: true });
+      }
       return;
     }
     if (isScope(object.v)) {

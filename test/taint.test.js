@@ -67,6 +67,16 @@ test('nothing is lost in nested objects, whatever they become', { skip }, async 
   assert.deepEqual(names(list), ['Date.now']);
 });
 
+test('the names of fields do not carry what is in the fields', { skip }, async () => {
+  const [last] = (
+    await handedBy(`const o = { a: 1, b: 'x' + Date.now() }; let r = ''; for (const k of Object.keys(o)) r += k;
+      Symbol.for(r + Math.random());`)
+  ).slice(-1);
+  assert.deepEqual(names(last.pieces.map(({ text, from }) => [text, Object.fromEntries(from)])), ['', 'Math.random']);
+  const own = await pieces(`const o = {}; o['b' + Date.now()] = 1; Symbol.for(Object.keys(o).join());`);
+  assert.ok(names(own).includes('Date.now'), 'a name that was read is still found');
+});
+
 test('templates, copies of objects and callbacks', { skip }, async () => {
   const list = await pieces('const o = { a: 0 }; o.a = Date.now(); const c = { ...o }; Symbol.for(`a${c.a}b`);');
   assert.deepEqual(names(list), ['', 'Date.now', '']);

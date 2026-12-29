@@ -14,6 +14,7 @@
 import { Unpacker } from './answers.js';
 import { outputsOf, row, ruleOf } from './bytecodes.js';
 import { longTexts } from './long-texts.js';
+import { Buffer } from './platform.js';
 import { numberLike } from './same-code.js';
 
 export class Ref {
@@ -29,7 +30,7 @@ export const isSame = (mine, v) =>
 const MOST_CELLS = 50_000; // Places that are known before the old ones are looked through
 const MOST_PASSED = 50; // Entries of a list that apply() passes on
 const PURE =
-  /^(imul|fromCharCode|fromCodePoint|charCodeAt|codePointAt|charAt|at|apply|call|abs|ceil|floor|round|trunc|sign|sqrt|pow|min|max|log|exp|sin|cos|tan|atan|atan2|clz32|fround|hypot|cbrt|log2|log10|String|Number|Boolean|parseInt|parseFloat|toString|valueOf|slice|substring|substr|indexOf|join|concat|bind|keys|isArray|from|get|has|hasOwnProperty|split)$/;
+  /^(imul|fromCharCode|fromCodePoint|charCodeAt|codePointAt|charAt|at|apply|call|abs|ceil|floor|round|trunc|sign|sqrt|pow|min|max|log|exp|sin|cos|tan|atan|atan2|clz32|fround|hypot|cbrt|log2|log10|String|Number|Boolean|parseInt|parseFloat|toString|valueOf|slice|substring|substr|indexOf|join|concat|bind|keys|isArray|from|get|has|hasOwn|hasOwnProperty|split)$/;
 
 const number = (n) => (n % 2 ? -(n + 1) / 2 : n / 2);
 export const constant = (v) => ({ op: 'const', args: [], v });
@@ -203,6 +204,7 @@ export const isCode = (v) => v instanceof Ref && /^(function|native|bound)$/.tes
 // Watches nothing by itself. `eyes` may have:
 //   at(step, frame, instruction)             every bytecode
 //   touch(object, key)                       an object is about to be read or written
+//   empty(length)                            the last entry of a list without any was taken
 //   load(node, object, key)                  what a read gave, also when it was known already
 //   write(cell, node, object, key)           `cell` is null for a place that has no name
 //   put(frame, name, node)                   a variable of a function
@@ -216,6 +218,7 @@ export const isCode = (v) => v instanceof Ref && /^(function|native|bound)$/.tes
 //   caught(frame)                            an error arrived in this function
 //   head(frame, offset)                      the beginning of a round of a loop
 //   enter(frame, caller, passed), leave(frame, caller)
+//   everyRead                                 set for one node for each way to a place, not only for each place
 //   glanced(frame, range)                    a function that enter() gave a `text`, its result, was passed over
 export class Shadow {
   steps = 0;
@@ -672,6 +675,9 @@ export class Shadow {
       // Known, because it was written in this stretch. That it was read all the same matters when a VM runs code it
       // just wrote.
       node = { op: 'cell', args: [object, key], v, cell, from: node, serial: ++this.#serial };
+    } else if (this.#eyes.everyRead && node.op === 'cell' && node.args[1] !== key && key.op !== 'const') {
+      // The same place, but found in another way.
+      node = { op: 'cell', args: [object, key], v, cell, from: node, serial: ++this.#serial };
     }
     this.#eyes.load?.(node, object, key);
     return node;
@@ -1089,7 +1095,10 @@ export class Shadow {
   #pop(list, v) {
     const { id } = list.v;
     const before = this.#load(list, LENGTH, this.#lengths.get(id));
-    if (!before.v) return constant(undefined);
+    if (!before.v) {
+      this.#eyes.empty?.(before);
+      return constant(undefined);
+    }
     const last = plus(before, -1);
     const node = this.#load(list, last, v);
     this.#lengths.set(id, last.v);
