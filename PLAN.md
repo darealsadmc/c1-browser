@@ -293,7 +293,7 @@ Built on what exists: exact formulas of handlers, `what_if`, `probe_map`, `extra
 
 ## Harness
 
-- [x] RE commands | M1 | 3 | JavaScript | capture, diff, replay, search and show. `diff` counts requests whose body was not recorded and takes no field of theirs for absent. Open: the comparison of a replay with a capture (src/sent-fields.js) still does
+- [x] RE commands | M1 | 3 | JavaScript | capture, diff, replay, search and show. `diff` counts requests whose body was not recorded and takes no field of theirs for absent. The verdict on a replay names them under `not_compared` and stays undecided when nothing else changed
 - [x] Interactive console | M1 | 1 | JavaScript | The commands as functions
 - [x] Notebook per target | M1 | 2 | JavaScript | Findings linked to the evidence behind them. Checked: 7 false references, all refused
 - [x] Model access | M1 | 2 | JavaScript | Optional MCP adapter over the same commands

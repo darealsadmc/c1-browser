@@ -47,8 +47,9 @@ function flatten(v, at, out, depth = 0) {
   } else put(out, at, typeof v === 'string' && !(depth ? isAmbiguous(v) : v === ABSENT) ? v : JSON.stringify(v));
 }
 
-// Beside the fields: { order: place -> names in their order, bytes: place -> what identifies the text }.
-export const shapeOf = f => ({ order: f[ORDER], bytes: f[BYTES] });
+// Beside the fields: { order: place -> names in their order, bytes: place -> what identifies the text, lost: places of
+// bodies that were sent and not recorded }.
+export const shapeOf = f => ({ order: f[ORDER], bytes: f[BYTES], lost: f[LOST] });
 
 // The part of an address that names the request, and what is left of it. Not every address has a host.
 function addressOf({ method, url }) {
@@ -131,8 +132,8 @@ export function messageOf(field) {
   return message && { connection: at, message };
 }
 
-// `POST https://a.example/x#1 body` of a field inside of it.
-const bodyOf = field => /^\S+ \S+#\d+ body(?=$|[.( [])/.exec(field)?.[0];
+/** `POST https://a.example/x#1 body` of a field inside of it, or undefined for one of another place. */
+export const bodyOf = field => /^\S+ \S+#\d+ body(?=$|[.( [])/.exec(field)?.[0];
 const isUnknown = (run, field) => run[LOST].size > 0 && run[LOST].has(bodyOf(field));
 
 /** What `diff` does not look at in these runs. */

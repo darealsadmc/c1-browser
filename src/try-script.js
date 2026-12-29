@@ -5,7 +5,7 @@ import { NO_ANSWERS, OFFLINE, missedNote, names, notCompared, outcome, partedAt,
 import { withoutNonce } from './order.js';
 import { checkSyntax, otherSpacing, putInPlace } from './own-script.js';
 import { readBack } from './read-back.js';
-import { sentIn } from './sent-fields.js';
+import { isAnyMissed, sentIn } from './sent-fields.js';
 import { makeTapes, readTapes } from './tape.js';
 
 const SHOWN = 30;
@@ -81,7 +81,7 @@ function judged({ changed, added, gone, missed, fields: all, compared: steady },
       why: `${odd} fields that are always the same otherwise came out differently`,
       ...count,
     };
-  if (missed.messages) return { result: 'undecided', why: `No field became different, but ${missedNote(missed)}`, ...count }; // prettier-ignore
+  if (isAnyMissed(missed)) return { result: 'undecided', why: `No field became different, but ${missedNote(missed)}`, ...count }; // prettier-ignore
   if (!steady) return { result: 'undecided', why: all ? 'Every field also differs without the change' : 'The page sent nothing that could be compared', ...count }; // prettier-ignore
   if (inputs.length) {
     const apis = [...new Set(inputs.map((r) => spokenName(r.api)))].join(', ');

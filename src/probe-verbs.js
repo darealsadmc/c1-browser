@@ -5,6 +5,7 @@ import { gapsOf, heading } from './follow.js';
 import { by } from './overview.js';
 import { choosePages } from './pages-of.js';
 import { probesOf, WAY } from './probes.js';
+import { isAnyMissed } from './sent-fields.js';
 import { fromPage } from './untrusted.js';
 
 const LINES = 5;
@@ -51,7 +52,7 @@ function testRow({ told, why, changed, gone, added, readings, parted, open, miss
       told: fromPage('value', { value: told }),
       missing: `Nothing became different, but ${open} results, such as of encrypt, a cookie or storage, came from the recording although their input was another one. So whether it matters is not known`,
     };
-  if (missed.messages && !fields.length && !readings && !parted)
+  if (isAnyMissed(missed) && !fields.length && !readings && !parted)
     return { told: fromPage('value', { value: told }), missing: `Nothing became different, but ${missedNote(missed)}` };
   return {
     told: fromPage('value', { value: told }),
