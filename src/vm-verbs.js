@@ -337,7 +337,6 @@ const verbs = {
       dispatcher: place(dispatch),
       other_dispatchers: dispatch.others.slice(0, 5).map(place),
       threads: vm.threads,
-      ...(vm.notes.length && { note: vm.notes.join('; ') }),
       runs: runs.length,
       steps: steps.length,
       opcodes: score.opcodes,
@@ -470,13 +469,19 @@ export function vmVerbs(store, { str, int, hidden, alone, traces: open = vmOpene
           fetch: tagOf(fetch),
           choices: choicesOf(as),
         });
-        if (DATA.has(show)) return verbs[show](vm, { against, ...o });
+        const said = (answer, notes) => {
+          const all = [...notes, answer.note].filter(Boolean);
+          return all.length ? { ...answer, note: all.join('; ') } : answer;
+        };
+        if (DATA.has(show)) return said(verbs[show](vm, { against, ...o }), vm.notes);
         // Of the second recording only the steps are needed, unless they are those of a VM inside.
-        const second = layer > 1 ? open : open.records;
-        const other = against === undefined ? null : (await second(against, { layer })).records;
+        const opened = layer > 1 ? open : open.records;
+        const second = against === undefined ? null : await opened(against, { layer });
+        const notes = [...vm.notes, ...(second?.notes ?? []).map((note) => `the second one: ${note}`)];
+        const other = second && second.records;
         const tested = other && ['tests', 'opcodes'].includes(show) ? vm.testOn(other) : null;
         // Inside, the code of one run was run once.
-        return verbs[show](vm, { run: layer > 1 ? 1 : run, other, tested, ...o });
+        return said(verbs[show](vm, { run: layer > 1 ? 1 : run, other, tested, ...o }), notes);
       },
     },
   };

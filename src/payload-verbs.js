@@ -90,6 +90,7 @@ export function payloadVerbs({ str, int, open, traces }) {
           missed.push({
             script: number,
             handed_out_instead: others.slice(0, 5).map((o) => ({ went_to: o.to, times: o.times })),
+            ...(run.notes.length && { notes: run.notes }),
           });
         }
       } catch (e) {

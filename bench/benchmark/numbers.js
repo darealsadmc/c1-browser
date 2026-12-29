@@ -48,6 +48,28 @@ export function numbersOf(results) {
   return numbers;
 }
 
+const caseOf = (key) => key.split(' ').slice(0, 2).join(' ');
+
+/**
+ * Formulas and answers that are wrong and were given like right ones: { total, cases: [{ name, count, known, ran }] }.
+ * Only stopping, or showing no program, counts as doubt; a remark beside a wrong answer does not. `before` has the
+ * numbers of all cases, and those that ran `now` replace theirs.
+ */
+export function wrongWithoutDoubt(before, now) {
+  const countsOf = (numbers) => {
+    const counts = {};
+    for (const [key, value] of Object.entries(numbers)) {
+      if (/ wrong$/.test(key)) counts[caseOf(key)] = (counts[caseOf(key)] ?? 0) + value;
+    }
+    return counts;
+  };
+  const [known, mine] = [countsOf(before), countsOf(now)];
+  const cases = Object.entries({ ...known, ...mine })
+    .filter(([, count]) => count)
+    .map(([name, count]) => ({ name, count, known: known[name] ?? 0, ran: name in mine }));
+  return { total: cases.reduce((sum, { count }) => sum + count, 0), cases };
+}
+
 function isNoise(name, before, now) {
   const limit = NOISE[name.split(' ').at(-1)];
   if (!limit) return false;
@@ -57,7 +79,6 @@ function isNoise(name, before, now) {
 
 /** { lines, worse }: one line for each number that changed, the worse ones first. Only cases of both runs count. */
 export function changesSince(before, now, { isTimed = true } = {}) {
-  const caseOf = (key) => key.split(' ').slice(0, 2).join(' ');
   const ran = new Set(Object.keys(now).map(caseOf));
   const rows = [];
   for (const key of new Set([...Object.keys(before), ...Object.keys(now)])) {

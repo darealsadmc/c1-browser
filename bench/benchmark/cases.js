@@ -227,7 +227,7 @@ export const CASES = [
     : []),
 ];
 
-/** Quick cases that work, one of each kind. `npm run benchmark:check` runs them at each merge. */
+/** Quick cases that work, one of each kind. `npm run benchmark:check` runs them and those of UNSOLVED at each merge. */
 export const QUICK = [
   'plain/fnv1a',
   'merged/sort',
@@ -244,6 +244,15 @@ export const QUICK = [
   'random-8/1',
   'virtualizer/gcd',
   'virtualizer/fnv',
+];
+
+/** A quick case of each kind that nothing is known about yet. What must not happen there is a wrong answer. */
+export const UNSOLVED = [
+  'confuser-vm-middle/gcd',
+  'guard-plain/gcd',
+  'krak-plain/gcd',
+  'blind/checksum',
+  'blind-two/checksum',
 ];
 
 const MORE_RECORDINGS = 3;

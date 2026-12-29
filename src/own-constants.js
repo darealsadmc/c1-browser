@@ -12,9 +12,36 @@ const isPlain = (v) => v !== null && ['number', 'string', 'boolean'].includes(ty
 const isScope = (v) => v instanceof Ref && v.what === 'scope';
 const isObject = (v) => v instanceof Ref && (v.what === 'object' || v.what === 'Array');
 
+// When each object was written and handed on for the last time, in 8 bytes for each: a large trace has millions.
+class Times {
+  // Two numbers for each object, one more than the step. 0 stands for never, and in the first for an unknown object.
+  #steps = new Uint32Array(1 << 12);
+  know(id) {
+    if (id * 2 >= this.#steps.length) {
+      const more = new Uint32Array(Math.max(this.#steps.length * 2, id * 2 + 2));
+      more.set(this.#steps);
+      this.#steps = more;
+    }
+    this.#steps[id * 2] ||= 1;
+  }
+  wrote(id, step) {
+    this.know(id);
+    this.#steps[id * 2] = step + 1;
+  }
+  handed(id, step) {
+    this.know(id);
+    this.#steps[id * 2 + 1] = step + 1;
+  }
+  // The step of the last write, if the object was not handed on since. Otherwise nothing.
+  get(id) {
+    const [written, handed] = [this.#steps[id * 2], this.#steps[id * 2 + 1]];
+    return written && handed <= written ? written - 1 : undefined;
+  }
+}
+
 // Collects them while a Shadow goes through a recording: `eyes` are called with what its own are called with.
 export class OwnConstants {
-  #objects = new Map(); // Number -> { written, handed }: the steps of the last time
+  #objects = new Times();
   #places = new Map(); // Variable -> times it was written with a plain value, or Infinity
   #changing = new Set(); // Variables that V8 did not read as a `const`
   #now = null;
@@ -26,13 +53,8 @@ export class OwnConstants {
   at(instruction) {
     this.#now = instruction;
   }
-  #of(v) {
-    let object = this.#objects.get(v.id);
-    if (!object) this.#objects.set(v.id, (object = { written: 0, handed: -1 }));
-    return object;
-  }
   #hand(v) {
-    if (isObject(v)) this.#of(v).handed = this.#shadow.steps;
+    if (isObject(v)) this.#objects.handed(v.id, this.#shadow.steps);
   }
   write(node, { v: object }, { v: key }) {
     if (isScope(object)) {
@@ -41,13 +63,13 @@ export class OwnConstants {
       this.#places.set(place, isKnown ? 1 : Infinity);
       return;
     }
-    if (isObject(object)) this.#of(object).written = this.#shadow.steps;
+    if (isObject(object)) this.#objects.wrote(object.id, this.#shadow.steps);
     this.#hand(node.v);
   }
   // An object that comes out of another one, or out of a list by a number that is calculated.
   load(node, { v: object }, key) {
     if (isScope(object) && !this.#now.name.startsWith('LdaImmutable')) this.#changing.add(`${object.id}.${key.v}`);
-    if (isObject(object)) this.#of(object);
+    if (isObject(object)) this.#objects.know(object.id);
     if (isObject(node.v) && !(key.op === 'const' && isScope(object))) this.#hand(node.v);
   }
   enter(passed) {
@@ -56,12 +78,11 @@ export class OwnConstants {
   call({ args = [], name }) {
     if (!LOOKS.test(name)) for (const node of args) this.#hand(node?.v);
   }
-  // { objects: Map number -> the step from which on it is one, places: Set }
+  // { objects, places }: `objects.get(number)` is the step from which on it is one, `places` a Set
   get found() {
-    const objects = [...this.#objects].filter(([, { written, handed }]) => handed <= written);
     const places = [...this.#places].filter(([place, times]) => times === 1 && this.#isWrittenOnce(place));
     return {
-      objects: new Map(objects.map(([id, { written }]) => [id, written])),
+      objects: this.#objects,
       places: new Set(places.map(([place]) => place)),
     };
   }

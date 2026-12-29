@@ -8,7 +8,7 @@ it gets a script, a second one of the same VM with other input, and does what `c
     npm run benchmark -- --against bench/benchmark/kept.json    which numbers got better or worse; ends with 1 if one got worse
     npm run benchmark -- --export FOLDER          scripts and known answers as files, to measure another tool with them
     npm run benchmark -- hard/3 --wrong           examples of what was wrong or not known
-    npm run benchmark:check                       the quick cases that work: did a number fall? Half a minute, for each merge
+    npm run benchmark:check                       the quick cases that work: did a number fall? For each merge
     npm run benchmark:sizes                       what breaks first when a VM gets larger, see below
     npm run benchmark:versions                    what survives the next version of a VM, see below
 
@@ -75,12 +75,35 @@ memory or the analysis. Each size comes in five forms: the program as a list, a 
 and packed. A quarter of the program is in a loop, spread over its whole length; the rest never runs. The limits are one minute, 1.2 GB of
 objects and 1.5 GB in all. `size-kept.json` has the numbers, and `--json` and `--against` work as above.
 
-not measured yet
+Measured on the state of 559ab68. A number is the seconds it took, with all instructions that ran and all three answers right. Words say what
+broke first:
+
+| Size | Trace | list | typed array | text | base64 | packed |
+|---|---|---|---|---|---|---|
+| small: 1,000 numbers, 20 opcodes, 10,000 steps | 1 MB | 9 | 12 | 12 | 14 | 10 |
+| program of 20,000 | 1 to 3 MB | 28 | 31 | 35 | 54 | 50 |
+| program of 300,000 | 1 MB; base64 39, packed 25 | **time**: decompiling | **time**: decompiling | **time**: decompiling | **analysis**: no dispatcher | **time**: finding and lifting |
+| 100 opcodes | 1 MB | 9 | 14 | 14 | 11 | 11 |
+| 250 opcodes | 1 MB | 18 | 11 | 16 | 17 | 18 |
+| 1 million steps | 91 to 101 MB | **time**: finding and lifting | the same | the same | the same | the same |
+| 20 million steps | none | **time**: writing the trace | the same | the same | the same | the same |
+| 20,000 numbers, 100 opcodes, 1 million steps | 99 to 105 MB | **time**: finding and lifting | the same | **trace size**: cut at 100 MB | **time**: finding and lifting | the same |
+| 300,000 numbers, 250 opcodes, 20 million steps | none | **time**: writing the trace | the same | the same | the same | the same |
+
+- **The number of opcodes breaks nothing**, and neither does the form of the program up to 20,000 numbers. Before 5f4f001 no text of that length
+  was found.
+- **Steps break first.** Each takes about 100 bytes of trace, so a million of them fill the 100 MB that a script of a file may write, and are
+  more than a minute of work. The rest of a longer trace is missing, and `c1 vm` does not say so.
+- **Then the length of the program**, although only a quarter of it can run and few steps do: 20,000 numbers take three times as long
+  as 1,000.
+- **Memory never broke first.** It stayed under 360 MB in all that got to the end; the others ran out of time before.
+
+Other work ran on the computer at the same time, so the seconds are higher than on a quiet one.
 
 ## The quick check
 
-`npm run benchmark:check` runs 15 quick cases that work, one of each kind, in about half a minute and compares every number with
-`bench/benchmark/kept.json`. It ends with 1 if one fell and says which. Time and memory are not judged, because a busy computer is slow
+`npm run benchmark:check` runs 15 quick cases that work, one of each kind, and one of each kind that does not work yet. It compares every number
+with `bench/benchmark/kept.json`, ends with 1 if one fell and says which. Time and memory are not judged, because a busy computer is slow
 without anybody's mistake. Who makes a number better writes the new ones down: `npm run benchmark -- --json bench/benchmark/kept.json`.
 
 To see that it notices something, a mistake was planted in a copy: `>>>` read as `>>`. Within one run the check named
@@ -88,6 +111,11 @@ plain/fnv1a, text/crc32, nested/fnv1a and random-2/2 with wrong formulas and wro
 
 A mistake that changes only how the analysis checks itself, and no formula, is not found by it: with `(a >>> b) | 0` in the table of
 calculations all numbers stay the same.
+
+**Wrong without doubt** is a number of its own, over all cases: formulas and answers that are wrong and were given like right ones. It has to
+be 0. Only stopping or showing no program is a doubt; a remark beside a wrong answer is none. As long as the number is not 0, every run names
+the cases, those that did not run with the count from `kept.json`. One that is not known yet is called NEW, and the check ends with 1. Today it
+is 56, all in the second blind VM: 13 answers and 43 of new inputs.
 
 ## The next version of a VM
 

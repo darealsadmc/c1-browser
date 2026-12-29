@@ -86,8 +86,7 @@ const isBetter = (a, b) => {
  * Tries the places that look like a dispatcher, the most used first, and gives { chosen, others }: the best one that
  * nothing speaks against, or null, and all others with the reasons why not.
  */
-export async function chooseVm(records, runScript) {
-  const first = findDispatch(records);
+export async function chooseVm(records, runScript, first = findDispatch(records)) {
   if (!first) return { chosen: null, others: [] };
   const { others, plain } = first;
   const all = [];

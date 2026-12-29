@@ -200,6 +200,7 @@ export class Session {
       });
       this.#sends.set(f.task, item);
       this.#remember(f.task, item, before);
+      if (before) this.#before.set(item, before);
       if (f.request !== undefined) this.#byRequest.set(f.request, item);
       if (!before) this.#findAsker(item, f, ms, socket);
     } else if (item && r.kind === 'NetworkRequest') {
@@ -225,6 +226,7 @@ export class Session {
     if (this.#byAnswer.size > KEPT_ANSWERS) this.#byAnswer.delete(this.#byAnswer.keys().next().value);
   }
   #hops = new WeakMap();
+  #before = new WeakMap(); // Request -> the one that the server redirected to it
   // What a server's answer, or somebody nobody saw, did to a cookie.
   #serverCookie(i) {
     const r = this.#byRequest.get(i.request) ?? this.#byAnswer.get(i.answer);
@@ -285,17 +287,26 @@ export class Session {
   // The sender of a message can be a process whose records arrive a moment later. Such a chain is looked at once more.
   #doubt(item, i) { if (item.why.some(w => /^who sent/.test(w.gap ?? ''))) this.#doubts.push([item, i]); }
 
-  #finished({ task, id, body, upload, error, socket }, at, unfinished = false) {
+  #finished({ task, id, body, upload, error, socket, hops }, at, unfinished = false) {
     const item = this.#sends.get(task);
     this.#sends.delete(task);
     if (!item) return;
     this.#change(item, {
       done: true, took: Math.max(0, at - item.at), received: socket ? item.received : body.bytes.length,
       ...(error && { error: `net error ${error}` }), ...(socket && { closed: socket.closed, messages: socket.messages.length }),
-      ...(!socket && !body.whole && { cut: true }), ...(!upload.whole && { sentCut: true }), ...(unfinished && { unfinished }),
+      ...(!socket && !body.whole && { cut: true }), ...(unfinished && { unfinished }),
     });
     if (id !== undefined) setTimeout(() => this.#byRequest.delete(id), 60000).unref?.();
-    this.#keepBody(item.id, { body: body.bytes, packed: body.packed, upload: upload.bytes, messages: socket?.messages });
+    const nothing = Buffer.alloc(0);
+    const uploadOf = (hop) => (hop?.uploads === false ? nothing : upload.bytes);
+    this.#keepBody(item.id, { body: body.bytes, packed: body.packed, upload: uploadOf(hops.at(-1)), messages: socket?.messages });
+    let hop = item;
+    for (let n = hops.length - 1; hop && n >= 0; n--) {
+      if (hop !== item) this.#keepBody(hop.id, { body: nothing, upload: uploadOf(hops[n]) });
+      if (hops[n].uploads && !socket) this.#change(hop, { sent: upload.bytes.length });
+      if (hops[n].uploads && !upload.whole) this.#change(hop, { sentCut: true });
+      hop = this.#before.get(hop);
+    }
   }
   // The oldest bodies go first. The recording still has them.
   #keepBody(id, all) {
@@ -430,6 +441,7 @@ export class Session {
 
   // Where a value went, or what a request holds; see flows.js.
   flows(id) { return this.#flows.of(id); }
+  readingsIn(id) { return this.#flows.readingsIn(id); }
   ends(page) { return this.#flows.ends(page); }
   left(page, lonely) { return this.#flows.left(page, lonely); }
   // What this visit to a page did, to compare it with another one.

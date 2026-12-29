@@ -27,38 +27,53 @@ test('cookies are read from both directions', async () => {
   assert.deepEqual([cookiesSent(), cookiesSet()], [[], []]);
 });
 
-test('the list folds and stays so, and a request shows one part at a time', { skip, timeout: 60000 }, async (t) => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-rail-'));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
-  const file = path.join(folder, 'a.c1rec');
-  fs.writeFileSync(file, recording());
-  const server = await serveInterface(file);
-  t.after(server.close);
-  const browser = await start(t, { args: ['--window-size=1400,900'] });
-  const c1 = await browser.open(`${server.url}#Network`);
-  const rows = `document.querySelectorAll('#view .row')`;
-  await until('the requests', () => c1(`${rows}.length`), (n) => n === 2); // prettier-ignore
-  assert.equal(await c1(`document.querySelector('#tabs [aria-current]').innerText`), 'Network');
-  const width = `document.getElementById('tabs').offsetWidth`;
-  assert.ok((await c1(width)) > 150);
-  await c1(`document.getElementById('fold').click()`);
-  assert.equal(await c1(width), 40);
+test(
+  'the list folds and stays so, and each half of a request shows one part at a time',
+  { skip, timeout: 60000 },
+  async (t) => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-rail-'));
+    t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+    const file = path.join(folder, 'a.c1rec');
+    fs.writeFileSync(file, recording());
+    const server = await serveInterface(file);
+    t.after(server.close);
+    const browser = await start(t, { args: ['--window-size=1400,900'] });
+    const c1 = await browser.open(`${server.url}#Network`);
+    const rows = `document.querySelectorAll('#view .row')`;
+    await until('the requests', () => c1(`${rows}.length`), (n) => n === 2); // prettier-ignore
+    assert.equal(await c1(`document.querySelector('#tabs [aria-current]').innerText`), 'Network');
+    const width = `document.getElementById('tabs').offsetWidth`;
+    assert.ok((await c1(width)) > 150);
+    await c1(`document.getElementById('fold').click()`);
+    assert.equal(await c1(width), 40);
 
-  const detail = `document.getElementById('detail').innerText`;
-  const choose = (title) =>
-    c1(`[...document.querySelectorAll('.tabs button')].find((b) => b.textContent.startsWith('${title}')).click()`);
-  await c1(`${rows}[0].click()`);
-  await until('its headers', () => c1(detail), (s) => /Headers 4/.test(s)); // prettier-ignore
-  assert.doesNotMatch(await c1(detail), /"down":2/, 'only the chosen part is in sight');
-  await choose('Cookies');
-  assert.match(await c1(detail), /Sent \(2\)[^]*theme\s+dark[^]*Set-Cookie \(1\)[^]*id\s+a=b\s+Path=\/; HttpOnly/);
-  await choose('Payload');
-  assert.match(await c1(detail), /Query\s+x\s+5[^]*"up":1/);
-  await choose('Response');
-  assert.match(await c1(detail), /"down":2/);
-  await c1(`${rows}[1].click()`);
-  await until('the same part of the next one', () => c1(detail), (s) => /second answer/.test(s)); // prettier-ignore
+    const detail = `document.getElementById('detail').innerText`;
+    const choose = (half, title) =>
+      c1(
+        `[...document.querySelectorAll('[role=tablist][aria-label=${half}] button')].find((b) => b.textContent.startsWith('${title}')).click()`,
+      );
+    await c1(`${rows}[0].click()`);
+    await until('both bodies', () => c1(detail), (s) => /"up": 1/.test(s) && /"down": 2/.test(s)); // prettier-ignore
+    await choose('Request', 'Cookies');
+    const cookies = await c1(detail);
+    assert.match(cookies, /theme\s+dark/);
+    assert.doesNotMatch(cookies, /"up": 1/, 'one part of a half is in sight');
+    assert.match(cookies, /"down": 2/, 'the other half stays');
+    await choose('Response', 'Cookies');
+    assert.match(await c1(detail), /id\s+a=b; Path=\/; HttpOnly/);
+    await choose('Request', 'Query');
+    assert.match(await c1(detail), /x\s+5/);
+    await choose('Response', 'Body');
+    await c1(`${rows}[1].click()`);
+    await until('the same part of the next one', () => c1(detail), (s) => /second answer/.test(s)); // prettier-ignore
 
-  await c1('location.reload()').catch(() => {});
-  await until('the list as it was left', () => c1(width).catch(() => 0), (n) => n === 40); // prettier-ignore
-});
+    // Nobody recorded CPU time here, and 0 ms would be a lie.
+    await c1(`[...document.querySelectorAll('#tabs button')].find((b) => b.textContent === 'Overview').click()`);
+    const overview = await until('the overview', () => c1(`document.getElementById('view').innerText`), (s) => /Scripts by API calls/.test(s)); // prettier-ignore
+    assert.match(overview, /cpu not sampled/);
+    assert.doesNotMatch(await c1(`document.getElementById('lanes').getAttribute('aria-label')`), /CPU/);
+
+    await c1('location.reload()').catch(() => {});
+    await until('the list as it was left', () => c1(width).catch(() => 0), (n) => n === 40); // prettier-ignore
+  },
+);

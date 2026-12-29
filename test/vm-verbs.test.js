@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import { compile } from '../bench/compile.js';
 import { hard } from '../bench/hard-vm.js';
 import { programs } from '../bench/programs.js';
+import { traceOf } from '../src/step-traces.js';
 import { harness } from '../src/verbs.js';
 import { desk } from './desk.js';
 import { outside } from './hostile.js';
@@ -96,7 +97,7 @@ test('a VM inside a VM is one layer further in', { skip }, async (t) => {
   const inner = await call('vm', { recording, layer: 2 });
   assert.equal(inner.run.is_a_vm_itself, false);
   assert.deepEqual(inner.run.algorithms, [
-    { algorithm: 'FNV-1a, 32 bit', confidence: 'strong', address: 0, signs: ['0x811c9dc5', '* 0x1000193'], missing: 0 },
+    { algorithm: 'FNV-1a, 32 bit', confidence: 'strong', address: 0, signs: ['0x811c9dc5', '* 0x1000193'], missing: [] },
   ]);
   const { code } = await call('vm', { recording, layer: 2, show: 'code' });
   assert.equal(new Function(`return ${code.text}`)()('c1'), vm.expected(['c1']));
@@ -117,7 +118,7 @@ test('text of the page stays marked, and a recording without steps says so', { s
     assert.ok(!JSON.stringify(answer).includes('untrusted_unknown'), JSON.stringify(answer));
   }
   await assert.rejects(call('vm', { recording: file('shop.c1rec', shop()) }), /no steps of V8/);
-  await assert.rejects(call('vm', { recording: path.join(fs.mkdtempSync(path.join(store.dir, 'x')), 'no.js') }), /No such recording/); // prettier-ignore
+  await assert.rejects(call('vm', { recording: path.join(fs.mkdtempSync(path.join(store.dir, 'x')), 'no.js') }), /No recording .* recordings lists/); // prettier-ignore
 });
 
 // Found by the verifier: with a second recording the end of a loop over a text became the number 3.
@@ -141,4 +142,25 @@ test('code never writes what was given as a number, and marks what it only assum
   assert.match(listed, /\/\* assumed \*\//);
   assert.match(listed, /\/\/ assumed: it was the same each time this ran/);
   assert.match(listed, /\.length/);
+});
+
+test('a trace that ends early says so in every answer', { skip }, async (t) => {
+  const { store, file, dir } = desk(t);
+  const { call } = harness(store);
+  const [whole, cut] = ['whole', 'cut'].map((name) => path.join(dir, `${name}.c1rec`));
+  const script = file('a.js', source(SEEN));
+  const trace = (out, ...more) =>
+    promisify(execFile)(path.join(HOME, 'run.exe'), [path.join(HOME, 'snapshot_blob.bin'), script, `--trace=${out}`, '--steps', ...more], { cwd: HOME }); // prettier-ignore
+  await trace(whole);
+  const { size } = fs.statSync(whole);
+  await trace(cut, `--max=${Math.floor(size / 2)}`);
+  for (const show of ['summary', 'opcodes', 'listing', 'code', 'values', 'state', 'sent']) {
+    assert.match((await call('vm', { recording: cut, show })).note, /ends there: everything here is at least/, show);
+    assert.doesNotMatch((await call('vm', { recording: whole, show })).note ?? '', /at least/, show);
+  }
+  // One that the V8 test program makes of a script says it as well.
+  assert.deepEqual((await traceOf(source(SEEN))).notes, []);
+  assert.match((await traceOf(source(SEEN), undefined, Math.floor(size / 2))).notes[0], /ends there/);
+  const tests = await call('vm', { recording: whole, show: 'tests', against: cut });
+  assert.match(tests.note, /^the second one: the trace reached/);
 });

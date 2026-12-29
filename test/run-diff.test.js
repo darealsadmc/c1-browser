@@ -52,6 +52,7 @@ test('the first call that gave something else and the first that only one run ma
   assert.deepEqual(said.filter(([is]) => is !== 'changed').length, 1, 'the clock is left out');
   const all = await call('trace_diff', { recording, against, all: true });
   assert.equal(all.total, diff.total + 1);
+  assert.deepEqual([diff.left_out, all.left_out], [1, undefined], 'what is left out is said');
   const only = await call('trace_diff', { recording, against, only: 'added', limit: 1 });
   assert.equal(only.total, 1);
   const same = await call('trace_diff', { recording, against: file('c.c1rec', shop()) });

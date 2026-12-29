@@ -26,6 +26,8 @@ export const OTHER = Symbol('not a value that is kept');
 export const isSame = (mine, v) =>
   Object.is(mine, v) ||
   (typeof mine === 'string' && v instanceof Ref && v.length === mine.length && mine.startsWith(v.about));
+const MOST_CELLS = 50_000; // Places that are known before the old ones are looked through
+const MOST_PASSED = 50; // Entries of a list that apply() passes on
 const PURE =
   /^(imul|fromCharCode|fromCodePoint|charCodeAt|codePointAt|charAt|at|apply|call|abs|ceil|floor|round|trunc|sign|sqrt|pow|min|max|log|exp|sin|cos|tan|atan|atan2|clz32|fround|hypot|cbrt|log2|log10|String|Number|Boolean|parseInt|parseFloat|toString|valueOf|slice|substring|substr|indexOf|join|concat|bind|keys|isArray|from|get|has|hasOwnProperty|split)$/;
 
@@ -143,6 +145,7 @@ const QUESTIONS = {
 const is = (op, a, v) => ({ op, args: [a, constant(v)], v: a.v === v || (op === '==' && a.v === undefined) });
 
 // What the name of a bytecode says, worked out once: a trace runs the same few bytecodes millions of times.
+const ROW = Symbol('the registers it passes');
 const DOES = Symbol('what a bytecode does'); // A symbol, because src/same-code.js compares instructions as JSON
 const doings = new Map();
 function doingOf(name) {
@@ -224,8 +227,11 @@ export class Shadow {
   #frames = [];
   #objects = new Map();
   #texts = new Map();
+  #words = new Map();
   #long; // Texts of the script, for those that the steps have only the beginning of
-  #cells = new Map(); // Place -> { node, epoch }
+  #cells = new Map(); // Place -> { node, epoch }, without `node` when it is only known what was there: { v, epoch }
+  #sweepAt = MOST_CELLS;
+  #aside = []; // Stretches that go on later: { epoch, keep }
   #lengths = new Map(); // Of arrays, by their number
   #epoch = 0;
   #epochs = 0;
@@ -265,21 +271,42 @@ export class Shadow {
   cut(keep = null) {
     this.#epoch = ++this.#epochs;
     this.#keep = keep;
+    if (this.#cells.size > this.#sweepAt) this.#sweep();
   }
   // For a new round of a loop in the function that runs now: only this function and those it calls forget what was
   // calculated before. Its caller goes on where it was.
   cutRound() {
     this.#rounds = true;
     this.#frames.at(-1).since = this.#epoch = ++this.#epochs;
+    if (this.#cells.size > this.#sweepAt) this.#sweep();
   }
   #isOld(held) {
     if (this.#rounds) return held.epoch < this.#frames.at(-1).since;
     return held.epoch !== this.#epoch;
   }
+  // Forgets how the values of earlier stretches were calculated. A read makes a new node of them anyway. Of lists the
+  // values stay, since apply() passes them on, and nothing shows that it reads them.
+  #sweep() {
+    const since = this.#frames[0]?.since ?? 0; // The function on top of the script's is never older than its callers
+    const isNeeded = ({ node, epoch }) => {
+      if (this.#rounds ? epoch >= since : epoch === this.#epoch || this.#keep?.(node)) return true;
+      return this.#aside.some((a) => a.epoch === epoch || a.keep?.(node));
+    };
+    for (const [cell, held] of this.#cells) {
+      if (!held.node || isNeeded(held)) continue;
+      const [list, key] = cell.split('.', 2);
+      if (this.#lengths.has(Number(list)) && Number(key) < MOST_PASSED)
+        this.#cells.set(cell, { v: held.node.v, epoch: -1 });
+      else this.#cells.delete(cell);
+    }
+    this.#sweepAt = Math.max(MOST_CELLS, this.#cells.size * 2);
+  }
   // For what runs in the middle of a stretch and is cut on its own: what was calculated before goes on after it.
   setAside() {
     const [epoch, keep] = [this.#epoch, this.#keep];
+    this.#aside.push({ epoch, keep });
     return () => {
+      this.#aside.pop();
       this.#epoch = epoch;
       this.#keep = keep;
     };
@@ -388,7 +415,11 @@ export class Shadow {
   #define(in_) {
     const text = in_.varint();
     const id = in_.varint();
-    const chars = () => Array.from({ length: in_.varint() }, () => String.fromCharCode(in_.varint())).join('');
+    const chars = () => {
+      const units = new Uint16Array(in_.varint());
+      for (let n = 0; n < units.length; n++) units[n] = in_.varint();
+      return String.fromCharCode.apply(null, units); // The trace cuts texts after 1,024
+    };
     if (text) {
       const length = in_.varint();
       const here = chars();
@@ -397,10 +428,16 @@ export class Shadow {
       this.#texts.set(id, whole ?? Object.assign(new Ref(id, 'text', here), { length }));
       return;
     }
-    const [what, about] = [in_.text().toString('latin1'), in_.text().toString('latin1')];
+    const [what, about] = [this.#once(in_), this.#once(in_)];
     this.#objects.set(id, new Ref(id, what, about));
     this.#newest = Math.max(this.#newest, id);
     if (what === 'Array') this.#lengths.set(id, Number(about));
+  }
+  // Millions of objects have the same few names, so each name is kept once.
+  #once(in_) {
+    const text = in_.text().toString('latin1');
+    if (!this.#words.has(text) && this.#words.size < 10_000) this.#words.set(text, text);
+    return this.#words.get(text) ?? text;
   }
   #value(in_) {
     switch (in_.varint()) {
@@ -494,9 +531,8 @@ export class Shadow {
         ? [self]
         : [
             self,
-            ...Array.from(
-              { length: Math.min(this.#lengths.get(id) ?? 0, 50) },
-              (_, n) => this.#cells.get(`${id}.${n}`)?.node,
+            ...Array.from({ length: Math.min(this.#lengths.get(id) ?? 0, MOST_PASSED) }, (_, n) =>
+              this.#heldIn(list, n),
             ),
           ];
     };
@@ -513,6 +549,14 @@ export class Shadow {
     const above = this.#ghosts;
     this.#leave(above + 1);
     this.#ghosts = top.ghosts + 1 + above;
+  }
+  // What apply() reads out of a list.
+  #heldIn(list, n) {
+    const cell = `${list.v.id}.${n}`;
+    const held = this.#cells.get(cell);
+    if (!held || (held.node && (!this.#isOld(held) || this.#keep?.(held.node)))) return held?.node;
+    const v = held.node ? held.node.v : held.v;
+    return { op: 'cell', args: [list, constant(n)], v, cell, serial: ++this.#serial };
   }
   #leave(count) {
     let gone;
@@ -589,7 +633,11 @@ export class Shadow {
   }
 
   #put(f, name, node) {
-    f.regs.set(name, { node, epoch: this.#epoch });
+    const held = f.regs.get(name);
+    if (held) {
+      held.node = node;
+      held.epoch = this.#epoch;
+    } else f.regs.set(name, { node, epoch: this.#epoch });
     this.#eyes.put?.(f, name, node);
   }
   #get(f, name) {
@@ -618,7 +666,7 @@ export class Shadow {
     let node = held?.node;
     // An earlier read of the same place says how the address was found then. Two operands can name one place by chance.
     const isOther = () => this.precise && node.cell === cell && node.args[1] !== key && key.op !== 'const';
-    if (!held || !isSame(node.v, v) || (this.#isOld(held) && !this.#keep?.(node)) || isOther()) {
+    if (!node || !isSame(node.v, v) || (this.#isOld(held) && !this.#keep?.(node)) || isOther()) {
       node = { op: 'cell', args: [object, key], v, cell, serial: ++this.#serial };
       if (cell) this.#cells.set(cell, { node, epoch: this.#epoch });
     } else if (typeof key.v === 'number' && node.cell !== cell && object.v.what !== 'scope') {
@@ -830,20 +878,20 @@ export class Shadow {
       case 'CallProperty0':
       case 'CallProperty1':
       case 'CallProperty2':
-        this.#call(f, o[0], this.#get(f, o[1]), o.slice(2, 2 + Number(name.at(-1))));
+        this.#call(f, o[0], this.#get(f, o[1]), (i[ROW] ??= o.slice(2, 2 + Number(name.at(-1)))));
         return;
       case 'CallUndefinedReceiver0':
       case 'CallUndefinedReceiver1':
       case 'CallUndefinedReceiver2':
-        this.#call(f, o[0], constant(undefined), o.slice(1, 1 + Number(name.at(-1))));
+        this.#call(f, o[0], constant(undefined), (i[ROW] ??= o.slice(1, 1 + Number(name.at(-1)))));
         return;
       case 'CallUndefinedReceiver':
-        this.#call(f, o[0], constant(undefined), row(o[1], o[2]));
+        this.#call(f, o[0], constant(undefined), (i[ROW] ??= row(o[1], o[2])));
         return;
       case 'CallProperty':
       case 'CallAnyReceiver':
       case 'CallWithSpread': {
-        const [self, ...rest] = row(o[1], o[2]);
+        const [self, ...rest] = (i[ROW] ??= row(o[1], o[2]));
         this.#call(f, o[0], self ? this.#get(f, self) : constant(undefined), rest);
         return;
       }
@@ -857,7 +905,7 @@ export class Shadow {
       default:
     }
     if (name === 'Construct' || name === 'ConstructWithSpread') {
-      const args = row(o[1], o[2]).map((r) => this.#get(f, r));
+      const args = (i[ROW] ??= row(o[1], o[2])).map((r) => this.#get(f, r));
       const callee = this.#get(f, o[0]);
       f.call = { callee, receiver: undefined, args, name: 'new' };
       const native = name === 'Construct' && callee.v instanceof Ref && callee.v.what === 'native';
@@ -887,7 +935,9 @@ export class Shadow {
     const { number: code } = f.code;
     if (!this.#suspended.has(code)) this.#suspended.set(code, new Map());
     const { v } = this.#get(f, register);
-    this.#suspended.get(code).set(v instanceof Ref ? v.id : f.id, new Map(f.regs));
+    this.#suspended
+      .get(code)
+      .set(v instanceof Ref ? v.id : f.id, new Map([...f.regs].map(([name, held]) => [name, { ...held }])));
   }
   #resume(f, register) {
     const all = this.#suspended.get(f.code.number);

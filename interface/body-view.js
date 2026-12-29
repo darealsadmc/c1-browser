@@ -1,0 +1,316 @@
+// One body, to be read: laid out with line numbers and folds, as a tree, a table, plain text, bytes or a picture. Where
+// a value stands that a browser API gave the page, it is marked, and the mark leads to the reading.
+import { CodeView } from './code-view.js';
+import { showMenu } from './column-menu.js';
+import { dump } from './copy.js';
+import { bytes, count, el, plural } from './format.js';
+import { findPath, pathAt, readPath, sayPath } from './json-text.js';
+import { Places } from './places.js';
+
+const LETTER = 7.05; // Pixels of a letter of code, about
+const GUTTER = 104; // Pixels of the line numbers, the fold, the edges and a mark that is cut
+const MOST = 300; // Members of one bracket in the tree
+const LONG = 400; // Letters of a value in the tree
+
+const chosen = new Map(); // Which half and first form -> the form that was chosen last
+const isPlain = (e) => e.how === 'as it is';
+// How the value was changed on the way, and how sure it is that it is the same one.
+const allOf = (e) => `${e.name}${isPlain(e) ? '' : `, ${e.how}`}${e.sure ? '' : ', could be here by accident'}`;
+
+// One mark for a value: the reading that explains it best, or the two that make it up together, and how many more had
+// the same content.
+function noteOf(events, main = 1) {
+  const [first, ...more] = events.slice(0, main);
+  const [of] = first.name.split('.');
+  const names = [first.name, ...more.map((e) => (e.name.startsWith(`${of}.`) ? e.name.slice(of.length + 1) : e.name))];
+  const left = events.length - main;
+  const sure = events.slice(0, main).every((e) => e.sure) ? '' : ' ?';
+  return { text: `${names.join(', ')}${sure}${left ? ` +${left}` : ''}`, title: events.map(allOf).join('\n') };
+}
+// Goes to the reading, or lists them when there are several.
+function follow(events, open, { clientX: x, clientY: y }) {
+  if (events.length === 1) {
+    open(events[0].from);
+    return;
+  }
+  const menu = document.getElementById('menu');
+  const row = (e) => {
+    const go = () => {
+      menu.hidden = true;
+      open(e.from);
+    };
+    return el('button', { type: 'button', class: 'plain', title: allOf(e), onclick: go }, e.name);
+  };
+  showMenu(x, y, ...events.map(row));
+}
+export const note = ({ events, main }, open) => {
+  if (!events?.length) return undefined;
+  const { text, title } = noteOf(events, main);
+  const more = { type: 'button', class: 'note', 'data-kind': 'take', title };
+  return el('button', { ...more, onclick: (e) => follow(events, open, e) }, text);
+};
+
+const shownValue = (value) => {
+  const text = JSON.stringify(value);
+  return text.length > LONG ? `${text.slice(0, LONG)}…` : text;
+};
+const readIn = (marks, way) => {
+  const inside = `${way.join('.')}.`;
+  return [...marks.keys()].filter((key) => key.startsWith(inside)).length;
+};
+function treeOf(value, { path, marks, open, hover, depth = 0 }) {
+  const isList = Array.isArray(value);
+  const members = Object.entries(value);
+  const row = ([key, inner]) => {
+    const way = [...path, isList ? Number(key) : key];
+    const own = marks.get(way.join('.'));
+    const name = el('span', { class: 'name' }, `${key}: `);
+    const more = { onpointerenter: () => hover(way, own) };
+    if (!inner || typeof inner !== 'object')
+      return el(
+        'div',
+        { class: 'leaf', ...more },
+        name,
+        el('span', { class: `is-${typeof inner}` }, shownValue(inner)),
+        note(own ?? {}, open),
+      );
+    const size = Object.keys(inner).length;
+    const read = readIn(marks, way);
+    const about = Array.isArray(inner) ? `[${count(size)}]` : `{${count(size)}}`;
+    const inside = el('div', { class: 'tree' });
+    const fill = () => {
+      if (!inside.childElementCount)
+        inside.append(...treeOf(inner, { path: way, marks, open, hover, depth: depth + 1 }));
+    };
+    const node = el('details', { class: 'branch', open: depth < 1 && size <= MOST }, el('summary', more, name, el('span', { class: 'soft' }, about), read > 0 && el('span', { class: 'read', title: `${plural(read, 'value')} from browser APIs in it` }, count(read))), inside); // prettier-ignore
+    if (node.open) fill();
+    node.ontoggle = () => node.open && fill();
+    return node;
+  };
+  const left = members.length - MOST;
+  return [
+    ...members.slice(0, MOST).map(row),
+    ...(left > 0 ? [el('div', { class: 'leaf soft' }, `${count(left)} more`)] : []),
+  ];
+}
+
+async function drawPicture(canvas, { bytes: data, picture }) {
+  const image = await createImageBitmap(new Blob([data], { type: picture }));
+  canvas.width = image.width;
+  canvas.height = image.height;
+  canvas.getContext('2d').drawImage(image, 0, 0);
+  return `${image.width} × ${image.height}`;
+}
+
+export class BodyView {
+  #ask; // (as, wide, isMarked) -> what src/body-forms.js gives
+  #half;
+  #open;
+  #body = null;
+  #code = null;
+  #wide = 0;
+  #pressed; // The last click, which says where a list opens
+  #box = el('div', { class: 'body-box' });
+  #foot = el('div', { class: 'body-foot soft' });
+  #forms = el('select', { 'aria-label': 'Form of the body' });
+  #count = el('span', { class: 'soft' });
+  #whole = el('button', { type: 'button', class: 'plain whole-body', hidden: true });
+  #find = el('input', {
+    type: 'search',
+    class: 'code-find',
+    placeholder: 'text  /re/  $.path',
+    title: 'Text, /regular expression/ or a path such as $.context.userAgent. Enter and Shift+Enter go on and back',
+    'aria-label': 'Find in body',
+    autocomplete: 'off',
+    spellcheck: 'false',
+  });
+
+  constructor({ app, ask, half, open }) {
+    this.#ask = ask;
+    this.#half = half;
+    this.#open = open;
+    const copy = el('button', { type: 'button', class: 'plain', title: 'Copy the body in this form', onclick: (e) => app.copy(this.#copied(), e.target) }, 'Copy'); // prettier-ignore
+    const bar = el('div', { class: 'body-bar' }, this.#forms, this.#find, this.#count, copy);
+    this.#whole.onclick = () => this.#showAll();
+    this.node = el('div', { class: 'body-view' }, bar, this.#box, this.#whole, this.#foot);
+    this.#box.addEventListener('click', (e) => (this.#pressed = e), true);
+    this.#forms.onchange = () => {
+      chosen.set(this.#key, this.#forms.value);
+      this.#read(this.#forms.value);
+    };
+    this.#find.oninput = () => this.#look();
+    this.#find.onkeydown = (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      this.#code?.step(e.shiftKey ? -1 : 1);
+      this.#comeAlong();
+      this.#counted();
+    };
+    // Lines are as long as the pane is wide.
+    new ResizeObserver(() => {
+      this.#measure();
+      if (this.#body?.text !== undefined && Math.abs(this.#room() - this.#wide) > 3) this.#read(this.#body.as);
+    }).observe(this.#box);
+    this.#read();
+  }
+  get #key() {
+    return `${this.#half} ${this.#body.forms[0]}`;
+  }
+  #room() {
+    return Math.max(30, Math.floor((this.#box.clientWidth - GUTTER) / LETTER));
+  }
+
+  async #read(as) {
+    const wide = this.#room();
+    const isFirst = !this.#body;
+    const body = await this.#ask(as, wide);
+    if (body.error) {
+      this.#box.replaceChildren(el('p', { class: 'soft' }, body.error));
+      return;
+    }
+    this.#wide = wide;
+    this.#body = { ...body };
+    const last = chosen.get(this.#key);
+    // Drawn before anybody saw it, so nothing jumps.
+    if (isFirst && last && last !== body.as && body.forms.includes(last)) {
+      this.#read(last);
+      return;
+    }
+    this.#draw();
+    if (this.#half !== 'upload') return;
+    // What the page had read is compared with the body, which takes a moment the first time.
+    const mine = this.#body;
+    const marked = await this.#ask(body.as, wide, true);
+    if (this.#body !== mine || marked.error) return;
+    Object.assign(mine, { sites: marked.sites, fields: marked.fields });
+    if (this.#code) this.#mark();
+    else this.#box.replaceChildren(...this.#contents());
+    this.#say();
+  }
+
+  #draw() {
+    const { as, forms, text } = this.#body;
+    this.#forms.replaceChildren(...forms.map((f) => el('option', { value: f, selected: f === as }, f)));
+    this.#code = null;
+    this.#find.hidden = text === undefined || as === 'Tree';
+    this.#say();
+    this.#box.classList.remove('whole');
+    this.#box.replaceChildren(...this.#contents());
+    this.#measure();
+    if (this.#find.value) this.#look();
+    this.#counted();
+  }
+  #contents() {
+    const { as, text, layout, sites, fields, hex } = this.#body;
+    if (as === 'Hex') return [el('pre', { class: 'dump' }, dump(hex))];
+    if (as === 'Picture') {
+      const canvas = el('canvas', { class: 'picture' });
+      drawPicture(canvas, this.#body).then((size) => this.#say(size), () => this.#say('not a picture this browser can draw')); // prettier-ignore
+      return [canvas];
+    }
+    if (as === 'Form')
+      return [
+        el('dl', {}, ...fields.flatMap((f) => [el('dt', {}, f.name), el('dd', {}, f.value, note(f, this.#open))])),
+      ];
+    if (as === 'Tree') {
+      const marks = new Map(sites.map((s) => [pathAt(text, layout.tokens, s.at).join('.'), s]));
+      const hover = (path, site) => this.#say(sayPath(path), site?.events);
+      try {
+        return [
+          el(
+            'div',
+            { class: 'tree whole-tree' },
+            ...treeOf(JSON.parse(text), { path: [], marks, open: this.#open, hover }),
+          ),
+        ];
+      } catch {
+        return [el('p', { class: 'soft' }, 'cut in the middle, so there is no tree')];
+      }
+    }
+    return [this.#lines()];
+  }
+  #lines() {
+    const { text, layout } = this.#body;
+    const view = new CodeView({
+      moved: () => {},
+      event: this.#open,
+      site: (site) => site && follow(site.readings, this.#open, this.#pressed),
+      resultOf: () => '',
+      hover: (at) => this.#pointed(at),
+      isInPage: true,
+    });
+    view.show({ id: 0, text, layout, places: new Places(text) });
+    view.scroller.classList.toggle('wide', this.#body.as === 'Code');
+    this.#code = view;
+    this.#mark();
+    return view.scroller;
+  }
+  #mark() {
+    const site = (s) => ({ ...s, readings: s.events, events: [{ kind: 'take' }], note: noteOf(s.events, s.main) });
+    const sites = this.#body.sites.map(site);
+    this.#code.setMarks({ sites, calls: [], functions: [] });
+  }
+
+  // In a narrow window the page scrolls and the body does not, so a long one is cut until somebody asks for all of it.
+  get #isInPage() {
+    return getComputedStyle(this.#box).overflowY === 'hidden' || this.#box.classList.contains('whole');
+  }
+  #measure() {
+    const { scrollHeight, clientHeight } = this.#box;
+    this.#whole.hidden = !this.#isInPage || scrollHeight <= clientHeight + 1;
+    const lines = this.#body?.layout?.pretty.size;
+    this.#whole.textContent = lines ? `Show all ${count(lines)} lines` : 'Show all';
+  }
+  #showAll() {
+    this.#box.classList.add('whole');
+    this.#measure();
+  }
+  // To what was searched for, where the page has to scroll to it.
+  #comeAlong() {
+    if (!this.#code || !this.#isInPage) return;
+    this.#showAll();
+    const around = this.node.closest('#detail');
+    const top = this.#code.scroller.getBoundingClientRect().top + this.#code.chosenTop;
+    if (top < 60 || top > innerHeight - 60) around.scrollTop += top - innerHeight / 3;
+  }
+
+  // What stands under the pointer: its path, and the reading it came from.
+  #pointed(at) {
+    const { text, layout, sites } = this.#body;
+    const site = sites.find((s) => s.at <= at && at < s.end);
+    this.#say(layout.tokens.size ? sayPath(pathAt(text, layout.tokens, at)) : `offset ${at}`, site?.events);
+  }
+  #say(what, events) {
+    const { size, cut, sites = [], fields = [] } = this.#body;
+    const read = sites.length + fields.filter((f) => f.events).length;
+    const facts = [bytes(size), cut && 'cut', read && `${plural(read, 'value')} from browser APIs`]
+      .filter(Boolean)
+      .join('  ');
+    const from = events?.length ? `  ← ${events.map(allOf).join('; ')}` : '';
+    this.#foot.replaceChildren(el('span', { class: 'cut' }, el('strong', {}, what ?? ''), from), el('span', {}, facts));
+  }
+
+  #look() {
+    const { text, layout } = this.#body;
+    const { value } = this.#find;
+    const isPath = value.startsWith('$') && layout?.tokens.size;
+    const path = isPath && readPath(value);
+    const place = path && findPath(text, layout.tokens, path);
+    if (place) this.#code?.goTo(place.at, { size: Math.min(place.end - place.at, LONG) });
+    if (!isPath) this.#code?.find(value);
+    if (value && (place || this.#code?.found.all)) this.#comeAlong();
+    this.#find.classList.toggle('bad', !!isPath && !place);
+    this.#counted();
+  }
+  #counted() {
+    const { now, all } = this.#code?.found ?? {};
+    this.#count.textContent =
+      this.#find.value && !this.#find.value.startsWith('$') && all !== undefined ? `${now}/${all}` : '';
+  }
+  #copied() {
+    const { as, text, fields, hex } = this.#body;
+    if (as === 'Form') return fields.map((f) => `${f.name}\t${f.value}`).join('\n');
+    if (as === 'Hex' || text === undefined) return hex ?? '';
+    return as === 'Text' ? text : (this.#code?.copied() ?? text);
+  }
+}

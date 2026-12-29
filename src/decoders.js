@@ -22,6 +22,24 @@ const READERS = 3; // Different functions that read it
 const PART = 0.1; // Of all steps, for a function that was called less often
 const MANY = 20_000; // Different calls of one function that are kept
 
+// What is known of every object, in one byte each: a large trace has millions of them.
+const USED = 1; // By code that is no decoder
+const CHANGED = 2; // By such code
+const WRITTEN = 4; // By any code
+const NO_LIST = 8; // Of constants
+class Marks {
+  #marks = new Uint8Array(1 << 16);
+  has = (id, mark) => (this.#marks[id] & mark) !== 0;
+  add(id, mark) {
+    if (id >= this.#marks.length) {
+      const more = new Uint8Array(Math.max(this.#marks.length * 2, id + 1));
+      more.set(this.#marks);
+      this.#marks = more;
+    }
+    this.#marks[id] |= mark;
+  }
+}
+
 const isList = (v) => v instanceof Ref && /^(Array|typed)$/.test(v.what);
 const isPlain = (v) => ['string', 'number', 'boolean', 'undefined'].includes(typeof v) || v === null;
 const idOf = (code) => `${code.script}:${code.start}`;
@@ -47,8 +65,12 @@ export function decodersOf(records) {
 function search(records) {
   const functions = new Map(); // Number -> what it was given and gave
   const stacks = new Map(); // Which functions are running, as text -> { codes }
-  const things = new Map(); // Place or object -> { used, changed }: Sets of stacks
-  const lists = new Map(); // Number of an array -> { values, readers }, or null if it is no list of constants
+  // Place or object -> { used, changed }: Sets of stacks. Only those under which something runs that can still be a
+  // decoder: what other code does is in `marks`, and for the variables of closures in `usedOutside`.
+  const things = new Map();
+  const usedOutside = new Set();
+  const marks = new Marks();
+  const lists = new Map(); // Number of an array -> { values, readers }, as long as it can be a list of constants
   const asked = new Map(); // Object -> Map property -> answer
   const none = { codes: new Set() };
   const own = new OwnConstants();
@@ -56,15 +78,45 @@ function search(records) {
   let ending = -1; // The record in which the last function ended, and how many did in it
   let gone = 0;
 
-  const thingOf = (key) => {
-    let thing = things.get(key);
-    if (!thing) things.set(key, (thing = { used: new Set(), changed: new Set() }));
-    return thing;
+  let refused = 0; // Functions that are known to be no decoders. Nothing makes them one again.
+  const refuse = (f) => {
+    if (!f.fits) return;
+    refused++;
+    f.fits = false;
+    f.texts.clear();
+    f.times.clear();
+    f.lists.clear();
+    f.ranges = [];
+  };
+  const canDecode = (s) => {
+    if (s.checked !== refused) {
+      s.checked = refused;
+      s.answer = [...s.codes].some((c) => functions.get(c).fits);
+    }
+    return s.answer;
+  };
+  const note = ({ v }, key, how) => {
+    if (!(v instanceof Ref)) return;
+    const isScope = v.what === 'scope';
+    if (how === 'changed' && !isScope) marks.add(v.id, WRITTEN);
+    const id = isScope ? `${v.id}.${key.v}` : v.id;
+    if (!canDecode(stack)) {
+      if (!isScope) marks.add(v.id, how === 'used' ? USED : CHANGED);
+      else if (how === 'used') usedOutside.add(id);
+      return;
+    }
+    let thing = things.get(id);
+    if (!thing) things.set(id, (thing = { used: new Set(), changed: new Set() }));
+    thing[how].add(stack);
   };
   const under = (codes) => {
     const key = [...codes].sort((a, b) => a - b).join();
     if (!stacks.has(key)) stacks.set(key, { codes });
     return stacks.get(key);
+  };
+  const noList = (id) => {
+    lists.delete(id);
+    marks.add(id, NO_LIST);
   };
   const eyes = {
     at: (_, __, instruction) => own.at(instruction),
@@ -89,7 +141,7 @@ function search(records) {
       const given = frame.given.slice(1);
       f.calls++;
       // Without a parameter there is nothing to decode.
-      f.fits &&= given.length > 0 && given.every(isPlain);
+      if (!given.length || !given.every(isPlain)) refuse(f);
       if (f.fits) {
         frame.key = keyOf(given);
         frame.isFixed = passed.slice(1).every(isFixed);
@@ -97,7 +149,7 @@ function search(records) {
         frame.began = shadow.steps;
         // What it was asked many times already is not followed again.
         const times = (f.times.get(frame.key) ?? 0) + 1;
-        f.times.set(frame.key, times);
+        if (times > 1 || f.times.size < MANY) f.times.set(frame.key, times);
         if (times > REPEATED && f.texts.has(frame.key)) {
           frame.text = f.texts.get(frame.key);
           return;
@@ -123,13 +175,16 @@ function search(records) {
       f.steps += range.steps;
       if (isList(text) && !f.texts.size) {
         // One that was there before belongs to somebody else.
-        f.fits = f.lists.has(text.id) || text.id > frame.newest;
+        if (!f.lists.has(text.id) && text.id <= frame.newest) {
+          refuse(f);
+          return;
+        }
         f.lists.add(text.id);
         f.ranges.push({ ...range, list: text });
         return;
       }
       if (typeof text !== 'string' || f.lists.size) {
-        f.fits = false;
+        refuse(f);
         return;
       }
       // Some scripts first bring their list of texts into the right order. What was decoded before that is no constant.
@@ -145,24 +200,22 @@ function search(records) {
       if (f.texts.size < MANY) f.texts.set(frame.key, text);
       if (frame.isFixed) f.ranges.push({ ...range, text });
     },
-    touch: (object, key) => {
-      if (object.v instanceof Ref) thingOf(object.v.what === 'scope' ? `${object.v.id}.${key.v}` : object.v.id).used.add(stack); // prettier-ignore
-    },
+    touch: (object, key) => note(object, key, 'used'),
     write: (cell, node, object, key) => {
       own.write(node, object, key);
-      if (lists.has(object.v?.id)) lists.set(object.v.id, null);
-      if (object.v instanceof Ref) thingOf(object.v.what === 'scope' ? `${object.v.id}.${key.v}` : object.v.id).changed.add(stack); // prettier-ignore
+      if (lists.has(object.v?.id)) noList(object.v.id);
+      note(object, key, 'changed');
     },
     load(node, object, key) {
       own.load(node, object, key);
       const { v: list } = object;
-      if (!(list instanceof Ref) || list.what !== 'Array' || lists.get(list.id) === null) return;
+      if (!(list instanceof Ref) || list.what !== 'Array' || marks.has(list.id, NO_LIST)) return;
       if (!lists.has(list.id)) lists.set(list.id, { values: new Map(), readers: new Set() });
       const { values, readers } = lists.get(list.id);
       if (key.v === 'length') return;
       readers.add([...stack.codes].at(-1));
       const moved = values.has(key.v) && !Object.is(values.get(key.v), node.v);
-      if (!isFixed(key) || moved) lists.set(list.id, null);
+      if (!isFixed(key) || moved) noList(list.id);
       else values.set(key.v, node.v);
     },
     asked({ args: [key, object], v }) {
@@ -183,14 +236,18 @@ function search(records) {
   );
   const inside = (s) => [...s.codes].some((c) => able.has(c));
   // The lists that it gave are there for others, but only it may write into them.
-  const isAlone = (c) => (id) => [...(things.get(id)?.changed ?? [])].every((s) => s.codes.has(c));
+  const isAlone = (c) => (id) =>
+    !marks.has(id, CHANGED) && [...(things.get(id)?.changed ?? [])].every((s) => s.codes.has(c));
   for (const c of [...able]) if (![...functions.get(c).lists].every(isAlone(c))) able.delete(c);
   const given = new Set([...able].flatMap((c) => [...functions.get(c).lists]));
-  const changed = [...things].filter(([id, t]) => !given.has(id) && [...t.changed].some(inside)).map(([, t]) => t);
+  const isOutside = (id) => (typeof id === 'string' ? usedOutside.has(id) : marks.has(id, USED));
+  const changed = [];
+  for (const [id, { used, changed: by }] of things)
+    if (!given.has(id) && [...by].some(inside)) changed.push({ used, changed: by, outside: isOutside(id) });
   for (let before = Infinity; able.size < before;) {
     before = able.size;
     for (const t of changed) {
-      if ([...t.used].every(inside)) continue;
+      if (!t.outside && [...t.used].every(inside)) continue;
       for (const s of t.changed) for (const c of s.codes) able.delete(c);
     }
   }
@@ -212,7 +269,7 @@ function search(records) {
     const earlier = [...before].map(placesOf);
     tables.set(idOf(code), { name, script, start, end, texts, earlier, isBusy: isBusy(functions.get(n)) });
   }
-  const isConstants = (l) => l && l.values.size >= POSITIONS && l.readers.size >= READERS;
+  const isConstants = (l) => l.values.size >= POSITIONS && l.readers.size >= READERS;
   return {
     numbers,
     tables,
@@ -222,7 +279,7 @@ function search(records) {
     lists: new Set([...lists].filter(([, l]) => isConstants(l)).map(([id]) => id)),
     answers: new Map(
       [...asked]
-        .filter(([id]) => !things.get(id)?.changed.size)
+        .filter(([id]) => !marks.has(id, WRITTEN))
         .flatMap(([id, answers]) => [...answers].map(([key, answer]) => [`${id} ${key}`, answer])),
     ),
   };

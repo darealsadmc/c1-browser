@@ -10,10 +10,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { nothing, scoreFresh } from './analyse.js';
-import { caseNamed, CASES, QUICK } from './cases.js';
+import { caseNamed, CASES, QUICK, UNSOLVED } from './cases.js';
 import { runChild } from './child.js';
 import { exportCases } from './export.js';
-import { changesSince, numbersOf } from './numbers.js';
+import { changesSince, numbersOf, wrongWithoutDoubt } from './numbers.js';
 
 const AT_ONCE = 2;
 const PATIENCE = 60; // Seconds
@@ -145,6 +145,17 @@ function printTotals(results) {
   }
 }
 
+// It has to be 0. As long as it is not, every run says so and names where. Gives whether one is new.
+function printWrong(before, now) {
+  const { total, cases } = wrongWithoutDoubt(before, now);
+  console.log(`\nWrong without doubt, over all cases: ${total}${total ? ', and it has to be 0' : ''}`);
+  for (const { name, count, known, ran } of cases) {
+    const since = count > known ? `NEW, it was ${known}` : 'known';
+    console.log(`  ${name.padEnd(28)} ${String(count).padEnd(4)} ${since}${ran ? '' : ', not run now'}`);
+  }
+  return cases.some(({ count, known }) => count > known);
+}
+
 async function runAll(cases) {
   const results = [];
   const waiting = [...cases.entries()];
@@ -166,7 +177,7 @@ async function runAll(cases) {
   return results;
 }
 
-const cases = CASES.filter(isCheck ? ({ name }) => QUICK.includes(name) : isAsked);
+const cases = CASES.filter(isCheck ? ({ name }) => [...QUICK, ...UNSOLVED].includes(name) : isAsked);
 if (!cases.length) throw new Error(`Nothing is called ${positionals.join(' or ')}`);
 if (values.export) exportCases(cases, values.export);
 else {
@@ -177,8 +188,10 @@ else {
   const against = values.against ?? (isCheck && KEPT);
   if (against) {
     // A busy computer is slow without anybody's mistake, so the check does not judge time and memory.
-    const { lines, worse } = changesSince(JSON.parse(fs.readFileSync(against, 'utf8')), numbers, { isTimed: !isCheck });
+    const before = JSON.parse(fs.readFileSync(against, 'utf8'));
+    const { lines, worse: isLower } = changesSince(before, numbers, { isTimed: !isCheck });
     console.log(`\n${lines.join('\n') || 'No number changed'}`);
+    const worse = printWrong(before, numbers) || isLower;
     if (isCheck) console.log(worse ? 'A number fell.' : 'Nothing fell.');
     process.exitCode = worse ? 1 : 0;
   }

@@ -1,5 +1,5 @@
-// The tools as somebody meets them who has never seen C1: one name for a recording, errors that say what to do next, and
-// a list that can be read.
+// The tools as somebody meets them who has never seen C1: one name for a recording, errors that say what to do next,
+// and a list that can be read.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
@@ -98,4 +98,16 @@ test('long addresses are cut, never two into the same, and whole where one is as
   assert.match(addresses, /left out/);
   assert.ok(JSON.stringify(await call('request', { recording, event: events[0].event })).includes(long(1)));
   assert.deepEqual(shorter('events', { at: 12.3456789, value: 0.123456789 }), { at: 12.3, value: 0.123456789 });
+});
+
+test('an overview shows a few readings of a group with their values, and names the others', async (t) => {
+  const { call, file } = desk(t, { typed: true });
+  const site = new Site();
+  const at = site.script(`${HOME}app.js`, 'function look(){}');
+  const names = ['width', 'height', 'availWidth', 'availHeight', 'colorDepth', 'pixelDepth'];
+  for (const name of names) site.read(at(1), 'Screen', `get ${name}`, 7, { kind: 'number' });
+  const { pages } = await call('overview', { recording: file('screen.c1rec', site.end()) });
+  const rows = pages[0].takes['Screen and window'];
+  assert.deepEqual(rows.slice(0, 4).map((r) => r.api), names.slice(0, 4).map((n) => `Screen.${n}`)); // prettier-ignore
+  assert.deepEqual(rows[4], { more: '2 more', others: ['Screen.colorDepth', 'Screen.pixelDepth'] });
 });

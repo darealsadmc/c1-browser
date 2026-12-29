@@ -26,6 +26,11 @@ test('what the code at that place does decides who asked', () => {
     'style.|getPropertyValue("src")',
     'box.|innerText',
     'box.scrollTop |= 0',
+    // A move within the page works out the style as well.
+    'location.hash |= "#a"',
+    'location.href |= "#a"',
+    'location |= "#a"',
+    'location.|replace("#a")',
     'h|[a(12)]',
     'x |== 3',
     'f |=> 3',
@@ -53,7 +58,7 @@ test('a script that measured is never told as the one who asked', () => {
 
 // Found by the verifier in the browser: moving to a place on the same page makes Blink work out the style as well, so
 // the picture belongs to an earlier change. Each of these was named as the one who asked.
-test('a move to a place on the page is no request for a picture', { todo: 'Callers of delayed requests' }, () => {
+test('a move to a place on the page is no request for a picture', () => {
   for (const code of ['location.hash |= "#a"', 'location.href |= "#a"', 'location.|replace("#a")'])
     assert.equal(loads(code), false, code);
 });

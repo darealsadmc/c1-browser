@@ -12,15 +12,25 @@ import { test } from './verdicts.js';
 import { sentBy } from './vm-sent.js';
 import { VmView } from './vm-view.js';
 
+// The dispatcher of a trace. To find it, the whole trace is read once or twice, so it is kept as long as the trace.
+const dispatchers = new WeakMap(); // Records -> Map of what was asked -> dispatcher or null
+function dispatchOf(records, { which = 1, fetch } = {}) {
+  if (!dispatchers.has(records)) dispatchers.set(records, new Map());
+  const known = dispatchers.get(records);
+  const key = JSON.stringify([which, fetch]);
+  if (!known.has(key)) known.set(key, findDispatch(records, { which, fetch }));
+  return known.get(key);
+}
+
 // Traces twice: the second time with a copy of the program, once it is known which bytecode reads it. `trace` runs
 // the script and gives the records of its threads.
 async function withProgram(trace, { dispatcher = 1, thread = 1, tag } = {}) {
   const threads = await trace();
-  const found = tag ?? (threads[thread - 1] && findDispatch(threads[thread - 1], { which: dispatcher })?.fetch);
+  const found = tag ?? (threads[thread - 1] && dispatchOf(threads[thread - 1], { which: dispatcher })?.fetch);
   if (!found) return threads;
   const again = await trace(found);
   // A script that does something else each time could have no VM in the second trace.
-  const isThere = again[thread - 1] && findDispatch(again[thread - 1], { which: dispatcher, fetch: tag });
+  const isThere = again[thread - 1] && dispatchOf(again[thread - 1], { which: dispatcher, fetch: tag });
   return isThere ? again : threads;
 }
 
@@ -28,7 +38,7 @@ async function withProgram(trace, { dispatcher = 1, thread = 1, tag } = {}) {
 const MOST_DISPATCHERS = 20;
 function dispatcherOf(records, slot) {
   for (let which = 1; which <= MOST_DISPATCHERS; which++) {
-    const dispatch = findDispatch(records, { which });
+    const dispatch = dispatchOf(records, { which });
     if (!dispatch) break;
     const { runs } = lift(records, { dispatch, formulas: 0 });
     if (runs.some((run) => `#${run.program}` === slot)) return dispatch;
@@ -59,7 +69,7 @@ export class TracedVm {
       return;
     }
     const chosen = [...choices].find(([, role]) => role === 'program');
-    const dispatch = chosen ? dispatcherOf(records, chosen[0]) : findDispatch(records, { which, fetch });
+    const dispatch = chosen ? dispatcherOf(records, chosen[0]) : dispatchOf(records, { which, fetch });
     if (!dispatch && fetch) throw new Error('No code is picked with what that bytecode reads');
     if (!dispatch && which > 1) throw new Error(`There is no dispatcher ${which}`);
     if (!dispatch) throw new Error(nothingFound(records));
@@ -118,7 +128,7 @@ async function vmOf(records, { dispatcher, fetch, choices = new Map() }, again) 
     const chosen = await judge(records, vm.lifted.dispatch, runScript, vm);
     return Object.assign(vm, { reading: readingOf({ chosen: { ...chosen, number: dispatcher ?? 1 }, others: [] }) });
   }
-  const choice = await chooseVm(records, runScript);
+  const choice = await chooseVm(records, runScript, dispatchOf(records));
   const { chosen, others } = choice;
   if (!chosen && others.length) throw noProgram(choice);
   const reading = chosen && readingOf(choice);
@@ -163,14 +173,16 @@ export function vmOpener(store, hidden = () => [], alone = (job) => job(), resol
       const again = async (tag) => (await recordsOf(at, { thread, fetch: tag })).records;
       const how = { dispatcher, fetch, choices: layer === 1 ? choices : undefined };
       let vm = await vmOf(records, how, again);
+      const said = new Set(notes);
       for (let n = 1; n < layer; n++) {
         const script = vm.inner(n === 1 ? run : 1);
         const trace = (tag) => traceOf(script, tag);
-        const [inner] = await withProgram(trace);
+        const found = await withProgram(trace);
+        found.notes.forEach((note) => said.add(note));
         const isLast = n + 1 === layer;
-        vm = await vmOf(inner, { choices: isLast ? choices : undefined }, async (tag) => (await trace(tag))[0]);
+        vm = await vmOf(found[0], { choices: isLast ? choices : undefined }, async (tag) => (await trace(tag))[0]);
       }
-      last = { key, vm: Object.assign(vm, { threads, notes }) };
+      last = { key, vm: Object.assign(vm, { threads, notes: [...said] }) };
     }
     return last.vm;
   };
