@@ -136,11 +136,22 @@ export function markedText() {
 }
 
 let pressed; // The list that was pressed last
+// After a click into what is marked the browser has no cursor at all, so Shift and the next click would mark nothing.
+function keepCursor({ target, clientX, clientY, shiftKey }) {
+  const box = boxOf(target);
+  const at = box && !shiftKey && document.caretPositionFromPoint(clientX, clientY);
+  if (!box?.contains(at?.offsetNode)) return;
+  setTimeout(() => {
+    const marked = getSelection();
+    if (!marked.rangeCount && at.offsetNode.isConnected) marked.collapse(at.offsetNode, at.offset);
+  });
+}
 const isField = (node) => /^(INPUT|SELECT|TEXTAREA)$/.test(node?.tagName) || node?.isContentEditable;
 
 /** Copying and Ctrl+A for all lists of the page. */
 export function listenForMarks() {
   addEventListener('pointerdown', (e) => (pressed = boxOf(e.target) ?? undefined), true);
+  addEventListener('click', keepCursor);
   addEventListener('copy', (e) => {
     if (isField(document.activeElement) || !isMarked()) return;
     e.clipboardData.setData('text/plain', markedText());

@@ -79,7 +79,7 @@ export class Runs {
     if (isOther) await readInside(sessionB, this.#other.fields, query);
     // The rows that are kept for detail() are those of the newest question.
     if (mine !== this.#asked) throw new Error('Something else was asked');
-    const { lanes, rows: all } = compareRuns(
+    const { lanes, rows: all, elsewhere } = compareRuns(
       ...[itemsOf(this.#session, runA), itemsOf(sessionB, runB)],
       ...[this.#session, sessionB],
     );
@@ -91,6 +91,7 @@ export class Runs {
     const numberOf = (row) => (row ? rows.indexOf(row) : undefined);
     return {
       lanes,
+      elsewhere: elsewhere.length, // Of the same ones, before the filter
       rows: rows.slice(0, MOST).map(briefly),
       hidden: Math.max(0, rows.length - MOST),
       first: { value: numberOf(first.value), path: numberOf(first.path) },

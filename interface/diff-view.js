@@ -50,14 +50,14 @@ function jumps(app, { first }) {
   return el('div', { class: 'jumps', 'data-key': 'jumps' }, jump(first.value, 'First value', 'The first call that gave something else'), jump(first.path, 'First path', 'The first call that only one run made'));
 }
 
-function table(app, { rows, lanes, hidden }, { only, all }) {
+function table(app, { rows, lanes, hidden, elsewhere }, { only, all }) {
   const fits = rows.filter((r) => (all || !r.restless) && (!only || r.is === only));
   const amount = (is) => rows.filter((r) => r.is === is && (all || !r.restless)).length;
   const chips = [['All', !only, () => app.runDiff({ only: '' }), rows.filter((r) => all || !r.restless).length], ...Object.entries(app.room < 500 ? ONLY_NARROW : ONLY).map(([is, title]) => [title, only === is, () => app.runDiff({ only: is }), amount(is)])];
   const same = lanes.reduce((n, l) => n + l.same, 0);
-  const clocks = el('button', { class: 'plain', type: 'button', 'aria-pressed': String(!!all), title: 'Clocks, random numbers, the mouse and headers such as date differ in any two runs', onclick: () => app.runDiff({ all: !all }) }, 'Clocks');
+  const clocks = el('button', { class: 'plain', type: 'button', 'aria-pressed': String(!!all), title: 'Clocks, random numbers, the mouse, headers such as date, and requests that changed places with calls of other tasks: these differ in any two runs', onclick: () => app.runDiff({ all: !all }) }, 'Clocks');
   return [
-    viewBar(app, 'runs', chips, `${count(same)} the same${app.narrowed() ? ' before the filter' : ''}${hidden ? `  ${count(hidden)} more rows` : ''}`, clocks),
+    viewBar(app, 'runs', chips, `${count(same)} the same${elsewhere ? ` (${count(elsewhere)} from another place in code)` : ''}${app.narrowed() ? ' before the filter' : ''}${hidden ? `  ${count(hidden)} more rows` : ''}`, clocks),
     grid(app, 'runs', {
       rows: fits,
       empty: 'No difference',
