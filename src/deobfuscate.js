@@ -10,7 +10,7 @@ import { bare, Origins, Places, sameNodes } from './origins.js';
 import { readable } from './readable.js';
 import { isListed, listOf, Rewrite } from './rewrite.js';
 import { isFunction, parse, scopesOf, walk } from './scopes.js';
-import { BROWSER, LANGUAGE } from './standard.js';
+import { BROWSER, isAlwaysThere } from './standard.js';
 import { Failures, guarded, Steps } from './steps.js';
 import { straighten } from './straighten.js';
 import { takeApart } from './take-apart.js';
@@ -332,8 +332,6 @@ function putGetters(round) {
     change.set(fn.params[0], () => '');
   }
 }
-const IN_PAGES = new Set(['window', 'self', 'document', 'navigator', 'location']);
-const isAlwaysThere = (name) => LANGUAGE.has(name) || IN_PAGES.has(name) || VALUE_NAMES.includes(name);
 function nameIn(p, scope) {
   const [s, ...more] = p.kind === 'get' && !p.computed ? p.value.body.body : [];
   const isName = s?.type === 'ReturnStatement' && !more.length && scope.of.get(s.argument) === null;

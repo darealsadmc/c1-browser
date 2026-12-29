@@ -16,14 +16,26 @@ const flat = (condition) => `(function (x) {
   }
   return said.join() + ':' + x;
 })(5)`;
+const gives = (code) => {
+  try {
+    return vm.runInNewContext(code);
+  } catch (e) {
+    return e.name;
+  }
+};
 for (const [name, condition] of [
   ['nothing', 'x > 2'],
   ['a call', 'tap(x)'],
   ['a count', 'x++'],
   ['an assignment', '(x = 7)'],
   ['a call behind &&', '(x > 1 && tap(2))'],
+  ['a name that is declared nowhere', 'missing'],
+  ['such a name behind !', '!missing'],
+  ['the type of such a name', 'typeof missing'],
+  ['a comparison that asks an object', '({ valueOf: function () { tap(3); } }) > x'],
 ])
   test(`what a condition does stays: ${name}`, async () => {
     const { code } = await deobfuscate(flat(condition));
-    assert.equal(vm.runInNewContext(code), vm.runInNewContext(flat(condition)), code);
+    assert.equal(gives(code), gives(flat(condition)), code);
+    assert.doesNotMatch(code, /switch/);
   });
