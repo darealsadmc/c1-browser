@@ -256,6 +256,86 @@ index ef74da8..70f9c79 100644
    StyleChangeType existing_change_type = GetStyleChangeType();
    if (change_type > existing_change_type) {
      SetStyleChange(change_type);
+diff --git a/third_party/blink/renderer/core/loader/resource_load_observer_for_frame.cc b/third_party/blink/renderer/core/loader/resource_load_observer_for_frame.cc
+index 383c611..9a2c874 100644
+--- a/third_party/blink/renderer/core/loader/resource_load_observer_for_frame.cc
++++ b/third_party/blink/renderer/core/loader/resource_load_observer_for_frame.cc
+@@ -7,6 +7,7 @@
+ #include <optional>
+ 
+ #include "brave/third_party/blink/renderer/core/c1/recorder.h"
++#include "brave/third_party/blink/renderer/core/c1/turn_order.h"
+ #include "third_party/blink/renderer/core/inspector/identifiers_factory.h"
+ #include "base/numerics/safe_conversions.h"
+ #include "base/types/optional_util.h"
+@@ -346,6 +347,15 @@ void ResourceLoadObserverForFrame::DidFinishLoading(
+   document_->CheckCompleted();
+ }
+ 
++bool ResourceLoadObserverForFrame::C1MustWait(uint64_t identifier,
++                                              base::OnceClosure again) {
++  return C1Replaying() &&
++         C1AnswerMustWait(
++             document_->domWindow(),
++             IdentifiersFactory::RequestId(document_loader_, identifier),
++             std::move(again));
++}
++
+ void ResourceLoadObserverForFrame::DidFailLoading(
+     const KURL&,
+     uint64_t identifier,
+diff --git a/third_party/blink/renderer/core/loader/resource_load_observer_for_frame.h b/third_party/blink/renderer/core/loader/resource_load_observer_for_frame.h
+index c9b7620..b83115d 100644
+--- a/third_party/blink/renderer/core/loader/resource_load_observer_for_frame.h
++++ b/third_party/blink/renderer/core/loader/resource_load_observer_for_frame.h
+@@ -61,6 +61,7 @@ class CORE_EXPORT ResourceLoadObserverForFrame final
+                       const ResourceError&,
+                       int64_t encoded_data_length,
+                       IsInternalRequest) override;
++  bool C1MustWait(uint64_t identifier, base::OnceClosure again) override;
+   void DidChangeRenderBlockingBehavior(Resource* resource,
+                                        const FetchParameters& params) override;
+   bool InterestedInAllRequests() override;
+diff --git a/third_party/blink/renderer/core/loader/resource_load_observer_for_worker.cc b/third_party/blink/renderer/core/loader/resource_load_observer_for_worker.cc
+index 506875c..033b565 100644
+--- a/third_party/blink/renderer/core/loader/resource_load_observer_for_worker.cc
++++ b/third_party/blink/renderer/core/loader/resource_load_observer_for_worker.cc
+@@ -5,6 +5,7 @@
+ #include "third_party/blink/renderer/core/loader/resource_load_observer_for_worker.h"
+ 
+ #include "brave/third_party/blink/renderer/core/c1/recorder.h"
++#include "brave/third_party/blink/renderer/core/c1/turn_order.h"
+ #include "third_party/blink/renderer/core/inspector/identifiers_factory.h"
+ #include "services/network/public/cpp/ip_address_space_util.h"
+ #include "third_party/blink/renderer/core/core_probe_sink.h"
+@@ -138,6 +139,15 @@ void ResourceLoadObserverForWorker::DidFinishLoading(
+                           decoded_body_length);
+ }
+ 
++bool ResourceLoadObserverForWorker::C1MustWait(uint64_t identifier,
++                                               base::OnceClosure again) {
++  auto* context = worker_fetch_context_->GetExecutionContext();
++  return context && C1Replaying() &&
++         C1AnswerMustWait(context,
++                          IdentifiersFactory::RequestId(context, identifier),
++                          std::move(again));
++}
++
+ void ResourceLoadObserverForWorker::DidFailLoading(const KURL&,
+                                                    uint64_t identifier,
+                                                    const ResourceError& error,
+diff --git a/third_party/blink/renderer/core/loader/resource_load_observer_for_worker.h b/third_party/blink/renderer/core/loader/resource_load_observer_for_worker.h
+index 80ade03..7e37270 100644
+--- a/third_party/blink/renderer/core/loader/resource_load_observer_for_worker.h
++++ b/third_party/blink/renderer/core/loader/resource_load_observer_for_worker.h
+@@ -58,6 +58,7 @@ class ResourceLoadObserverForWorker final : public ResourceLoadObserver {
+                       const ResourceError&,
+                       int64_t encoded_data_length,
+                       IsInternalRequest) override;
++  bool C1MustWait(uint64_t identifier, base::OnceClosure again) override;
+   void DidChangeRenderBlockingBehavior(Resource* resource,
+                                        const FetchParameters& params) override {
+   }
 diff --git a/third_party/blink/renderer/modules/websockets/BUILD.gn b/third_party/blink/renderer/modules/websockets/BUILD.gn
 index 551d4ca..04da4dd 100644
 --- a/third_party/blink/renderer/modules/websockets/BUILD.gn
@@ -350,3 +430,90 @@ index f23c7e4..7370466 100644
    } else {
      stream->channel_ = WebSocketChannelImpl::Create(
          execution_context, stream, CaptureSourceLocation(execution_context));
+diff --git a/third_party/blink/renderer/platform/loader/fetch/resource_load_observer.h b/third_party/blink/renderer/platform/loader/fetch/resource_load_observer.h
+index fb10070..26f9ab0 100644
+--- a/third_party/blink/renderer/platform/loader/fetch/resource_load_observer.h
++++ b/third_party/blink/renderer/platform/loader/fetch/resource_load_observer.h
+@@ -8,6 +8,7 @@
+ #include <inttypes.h>
+ 
+ #include "base/containers/span_or_size.h"
++#include "base/functional/callback.h"
+ #include "base/types/strong_alias.h"
+ #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
+ #include "third_party/blink/renderer/platform/loader/fetch/resource.h"
+@@ -96,6 +97,12 @@ class PLATFORM_EXPORT ResourceLoadObserver
+                               int64_t encoded_data_length,
+                               IsInternalRequest) = 0;
+ 
++  // C1, only in a replay: whether the end of this request came sooner than in
++  // the recording and has to wait. Then `again` is kept, and run when it is time.
++  virtual bool C1MustWait(uint64_t identifier, base::OnceClosure again) {
++    return false;
++  }
++
+   // Called when the RenderBlockingBehavior given to WillSendRequest changes.
+   virtual void DidChangeRenderBlockingBehavior(
+       Resource* resource,
+diff --git a/third_party/blink/renderer/platform/loader/fetch/resource_loader.cc b/third_party/blink/renderer/platform/loader/fetch/resource_loader.cc
+index 5a46083..afd1d7c 100644
+--- a/third_party/blink/renderer/platform/loader/fetch/resource_loader.cc
++++ b/third_party/blink/renderer/platform/loader/fetch/resource_loader.cc
+@@ -1127,6 +1127,9 @@ void ResourceLoader::DidFinishLoading(base::TimeTicks response_end_time,
+                                       int64_t encoded_data_length,
+                                       uint64_t encoded_body_length,
+                                       int64_t decoded_body_length) {
++  if (c1_has_waited_ && finished_) {
++    return;  // Cancelled while it waited.
++  }
+   if (resource_->response_.WasFetchedViaServiceWorker()) {
+     encoded_body_length = received_body_length_from_service_worker_;
+     decoded_body_length = received_body_length_from_service_worker_;
+@@ -1152,6 +1155,16 @@ void ResourceLoader::DidFinishLoading(base::TimeTicks response_end_time,
+     return;
+   }
+ 
++  if (auto* observer = fetcher_->GetResourceLoadObserver();
++      observer && !std::exchange(c1_has_waited_, true) &&
++      observer->C1MustWait(
++          resource_->InspectorId(),
++          blink::BindOnce(&ResourceLoader::DidFinishLoading, WrapWeakPersistent(this),
++                   response_end_time, encoded_data_length, encoded_body_length,
++                   decoded_body_length))) {
++    return;
++  }
++
+   Release(ResourceLoadScheduler::ReleaseOption::kReleaseAndSchedule,
+           ResourceLoadScheduler::TrafficReportHints(encoded_data_length,
+                                                     decoded_body_length));
+@@ -1176,6 +1189,18 @@ void ResourceLoader::DidFail(const WebURLError& error,
+                              int64_t encoded_data_length,
+                              uint64_t encoded_body_length,
+                              int64_t decoded_body_length) {
++  if (c1_has_waited_ && finished_) {
++    return;  // Cancelled while it waited.
++  }
++  if (auto* observer = fetcher_->GetResourceLoadObserver();
++      observer && !std::exchange(c1_has_waited_, true) &&
++      observer->C1MustWait(
++          resource_->InspectorId(),
++          blink::BindOnce(&ResourceLoader::DidFail, WrapWeakPersistent(this), error,
++                   response_end_time, encoded_data_length, encoded_body_length,
++                   decoded_body_length))) {
++    return;
++  }
+   response_end_time_for_error_cases_ = response_end_time;
+ 
+   resource_->SetEncodedDataLength(encoded_data_length);
+diff --git a/third_party/blink/renderer/platform/loader/fetch/resource_loader.h b/third_party/blink/renderer/platform/loader/fetch/resource_loader.h
+index 6d3ae35..6929883 100644
+--- a/third_party/blink/renderer/platform/loader/fetch/resource_loader.h
++++ b/third_party/blink/renderer/platform/loader/fetch/resource_loader.h
+@@ -297,6 +297,7 @@ class PLATFORM_EXPORT ResourceLoader final
+   int64_t received_body_length_from_service_worker_ = 0;
+   CnameAliasInfoForTesting cname_alias_info_for_testing_;
+   bool finished_ = false;
++  bool c1_has_waited_ = false;  // See ResourceLoadObserver::C1MustWait().
+ 
+   // This is used to keep the body handle of 304 Not Modified response until
+   // Blink receives the URLLoaderClient's OnComplete IPC.

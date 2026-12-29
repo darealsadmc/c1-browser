@@ -66,10 +66,12 @@ class TurnTape {
     return at == turns_.size() ? When::kUnknown : at == front_ ? When::kNow : When::kLater;
   }
   // Whether an answer is there sooner than in the recording: code that ran before it then has not run yet. Never true for one that the
-  // recording does not have, or not that often.
+  // recording does not have, not that often, or only much later.
   bool IsTooEarly(std::string_view answer) const {
     auto it = arrivals_.find(answer);
-    return it != arrivals_.end() && it->second.next < it->second.behind.size() && it->second.behind[it->second.next] > front_;
+    if (it == arrivals_.end() || it->second.next >= it->second.behind.size()) return false;
+    const size_t behind = it->second.behind[it->second.next];
+    return behind > front_ && behind - front_ <= kLookAhead;
   }
   // Code started for this reason, whether it was its turn or not. Or an answer of the network has arrived.
   void Happened(std::string_view what) {

@@ -1237,6 +1237,11 @@ class Stream : public C1Answers::Recorder {
     base::AutoReset<bool> guard(&inside_, true);
     AddMoment(c1::CauseType::kNetwork, Realm(context), address);
   }
+  bool AnswerMustWait(ExecutionContext* context, const String& id, base::OnceClosure again) {
+    auto it = open_requests_.find(id.Latin1());
+    if (it == open_requests_.end() || !IsMoment(context)) return false;
+    return order_.AnswerMustWait(context, base::StrCat({"network ", it->second, PlaceOf(Realm(context))}), std::move(again));
+  }
   void OnParserStopped(ExecutionContext* context, uint64_t read) {
     if (!IsMoment(context)) return;
     base::AutoReset<bool> guard(&inside_, true);
@@ -1738,6 +1743,7 @@ bool C1MessageMustWait(ExecutionContext* context, const char* api, const std::st
   return Stream::Current().MessageMustWait(context, api, from);
 }
 bool C1ScriptMustWait(ExecutionContext* context, const KURL& url, const void* script) { return Stream::Current().ScriptMustWait(context, url, script); }
+bool C1AnswerMustWait(ExecutionContext* context, const String& id, base::OnceClosure again) { return Stream::Current().AnswerMustWait(context, id, std::move(again)); }
 bool C1EventMustWait(EventTarget& target, const AtomicString& type) {
   // On the way down to a node, those above it hear the event too when they asked for that.
   bool is_heard = target.HasEventListeners(type);

@@ -55,7 +55,8 @@ async function twice(t, site, late = {}) {
   const server = http.createServer(async (q, r) => {
     const [body, wait] = site[q.url] ?? ['', 0];
     await sleep(wait);
-    r.setHeader('content-type', q.url === '/' ? 'text/html' : 'text/javascript');
+    const type = q.url === '/' ? 'text/html' : /\.svg$/.test(q.url) ? 'image/svg+xml' : 'text/javascript';
+    r.setHeader('content-type', type);
     r.end(body);
   });
   await new Promise((r) => {
@@ -125,4 +126,28 @@ test('a timer waits for a script that comes later than the patience', { timeout:
 test('the order is kept before the page asks for its first answer', { timeout: 90000 }, async (t) => {
   const site = { '/': [page(2, TIMERS), 0], '/a.js': [script('a'), 100] };
   same(await twice(t, site, { '/a.js': 3000 }), ['a', 't']);
+});
+
+// The picture came long after the script and after some timers. In the replay both answers are there at once.
+const PICTURE = `const names = (list) => list.getEntries().map((e) => new URL(e.name).pathname).join(' ');
+  new PerformanceObserver((list) => note('entries ' + names(list))).observe({ type: 'resource', buffered: true });
+  const image = Object.assign(new Image(), { src: '/i.svg', onload: () => { note('loaded'); done(); } });
+  load('/a.js');
+  let ticks = 0;
+  const tick = () => { note('tick ' + image.complete); if (++ticks < 5) setTimeout(tick, 100); else done(); };
+  setTimeout(tick, 300);`;
+const HELD = { timeout: 90000, todo: 'comes with build 53' };
+const PIXEL = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>';
+
+test('a picture is not there before the code that ran before it', HELD, async (t) => {
+  const site = { '/': [page(3, PICTURE), 0], '/a.js': [script('a'), 50], '/i.svg': [PIXEL, 1500] };
+  const runs = await twice(t, site);
+  if (runs) assert.equal(runs.recorded.filter((what) => what === 'tick false').length, 5, 'this run shows nothing');
+  same(runs);
+});
+
+test('a picture that never came again does not hold up the page', { timeout: 90000 }, async (t) => {
+  const site = { '/': [page(3, PICTURE), 0], '/a.js': [script('a'), 50], '/i.svg': [PIXEL, 1500] };
+  const runs = await twice(t, site, { '/i.svg': 4000 });
+  if (runs) assert.equal(runs.replayed.filter((what) => what.startsWith('tick')).length, 5, runs.report);
 });

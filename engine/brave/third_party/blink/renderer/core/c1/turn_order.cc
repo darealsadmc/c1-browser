@@ -67,7 +67,32 @@ void C1TurnOrder::Began(const std::string& what) {
 
 void C1TurnOrder::Ended() {
   if (tape_ && !tape_->done()) LookLater(base::TimeDelta());
-  else if (!waiting_.empty()) LookLater(base::TimeDelta());
+  else if (!waiting_.empty() || !answers_.empty()) LookLater(base::TimeDelta());
+}
+
+bool C1TurnOrder::AnswerMustWait(ExecutionContext* context, const std::string& what, base::OnceClosure again) {
+  if (!tape_ || still_ || !context || answers_.size() >= kMostWaiting || !tape_->IsTooEarly(what)) return false;
+  answers_.push_back({context, what, base::TimeTicks::Now(), std::move(again)});
+  LookLater(kPatienceForLost);
+  return true;
+}
+
+// Code that ran before them in the recording has run, or does not come. In the second case all of them go on at once.
+void C1TurnOrder::ReleaseAnswers() {
+  std::erase_if(answers_, [](const Answer& a) { return !a.context || a.context->IsContextDestroyed(); });
+  if (answers_.empty()) return;
+  const bool stuck = base::TimeTicks::Now() - std::max(progress_, answers_.front().since) >= kPatience;
+  std::vector<Answer> ready, held;
+  for (Answer& a : answers_) {
+    // Of one address only the first: whether the next one is too early is known when that has been ticked off.
+    const bool is_behind = std::ranges::any_of(ready, [&](const Answer& other) { return other.what == a.what; });
+    (stuck || (!is_behind && !tape_->IsTooEarly(a.what)) ? ready : held).push_back(std::move(a));
+  }
+  answers_ = std::move(held);
+  // What they bring can be what the order waits for.
+  if (stuck) progress_ = base::TimeTicks::Now();
+  // This runner stands still together with its page.
+  for (Answer& a : ready) a.context->GetTaskRunner(TaskType::kJavascriptTimerImmediate)->PostTask(FROM_HERE, std::move(a.again));
 }
 
 bool C1TurnOrder::MustWait(ExecutionContext* context, const std::string& what, uintptr_t task) {
@@ -103,7 +128,8 @@ int C1TurnOrder::OpenRequests() const {
     if (!parser_waits && window && window->document() && window->document()->Parsing()) open++;
     if (const ResourceFetcher* fetcher = page->Fetcher()) open += fetcher->ActiveRequestCount();
   }
-  return open;
+  // Those that wait here are on their way no more.
+  return std::max(0, open - static_cast<int>(answers_.size()));
 }
 
 bool C1TurnOrder::PassOver(const std::string& what) {
@@ -175,8 +201,10 @@ void C1TurnOrder::Look(uint64_t look) {
   if (still_ || !tape_) return;
   std::erase_if(timers_, [](const Timer& t) { return !t.task; });
   std::erase_if(waiting_, [](const auto& w) { return !w.second.context || (!w.second.again && !w.second.released); });
+  ReleaseAnswers();
   if (tape_->done()) {
     for (auto& [number, w] : waiting_) Release(w);
+    if (!answers_.empty()) LookLater(kPatienceForLost);
     return;
   }
   // One at a time: which one is next is only known when this one has begun.
@@ -185,7 +213,7 @@ void C1TurnOrder::Look(uint64_t look) {
     if (next != waiting_.end()) Release(next->second);
     else if (Fast()) Hurry();
   }
-  if (waiting_.empty()) return;
+  if (waiting_.empty() && answers_.empty()) return;
   stuck_ = std::min(stuck_, OpenRequests());
   // One that was let go already is on its way, or its page stands still.
   auto held = std::views::filter(waiting_, [](const auto& w) { return !w.second.released; });
@@ -276,6 +304,7 @@ void C1TurnOrder::GiveUp(const std::string& instead) {
   tape_.reset();
   tape_.emplace();  // An empty one: nothing waits any more.
   for (auto& [number, w] : waiting_) Release(w);
+  if (!answers_.empty()) LookLater(base::TimeDelta());
 }
 
 }  // namespace blink

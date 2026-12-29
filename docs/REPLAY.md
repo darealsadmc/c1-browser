@@ -230,7 +230,7 @@ next, `core/c1/turn_order.cc`, and only in a replay; all others ask it.
 | scripts with an address: async, in order, blocking the parser, deferred | yes | `ScriptRunner`, `HTMLParserScriptRunner` |
 | the parser | it stops behind the recorded tag and goes on in its turn | `HTMLDocumentParser` |
 | events from a queue (media and others), `load` and `error` of images | yes, when code listens | `EventQueue`, `ImageLoader` |
-| when an answer of the network ended | recorded, not held | `ResourceLoadObserver` |
+| the end of an answer of the network | since build 53, until the code has run that ran before it | `ResourceLoader`, through `ResourceLoadObserver::C1MustWait` |
 | module scripts, scripts without an address, answers given to `fetch` and XMLHttpRequest, all other events, promises, idle callbacks | no | |
 
 - The order is there before the first code of a page runs, and not only with the first answer that it asks for (issue 114).
@@ -251,6 +251,10 @@ next, `core/c1/turn_order.cc`, and only in a replay; all others ask it.
     next, which no answer brings, and not for requests that were open already when something was passed over: they may never end.
   - after 0.1 seconds when something of the same name was passed over before and has not come since.
   - A script more than 256 entries ahead is not let go this way. Only what is next is passed over.
+- An answer that is held is let go when nothing in the order has moved for 1 second, and at once when its recorded place is more than 256
+  entries away. Nothing ever waits for an answer because of this. What the page sees at its end is held with it: `load`, `img.complete`, the
+  entry of a PerformanceObserver. Parts of a picture that are drawn while it loads are not held, nor are answers from the memory cache or
+  those a script stands still for.
 - After five of those in a row, or 30 seconds of such waiting in one thread, the order is given up and nothing is held any more. The report
   says so: which turn it waited for and what went first instead. These are per thread; a page with frames of other sites has several.
 - Between threads nothing else is needed: a message cannot come before it was sent.

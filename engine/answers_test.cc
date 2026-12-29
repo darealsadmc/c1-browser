@@ -173,6 +173,15 @@ void Arriving() {
   CHECK(!tape.IsTooEarly("network /image") && tape.done());
   for (int i = 0; i < 3; i++) tape.Happened("network /image");  // More often than recorded
   CHECK(!tape.IsTooEarly("network /image"));
+  Packer many;
+  for (size_t i = 0; i < TurnTape::kLookAhead + 2; i++) { many.Varint(1); many.Text("timer " + std::to_string(i)); }
+  many.Varint(0);
+  many.Varint(TurnTape::kLookAhead + 1);
+  many.Text("network /late");
+  TurnTape late;
+  CHECK(late.Load(many.out()) && !late.IsTooEarly("network /late"));  // Too far away to be waited for
+  late.Happened("timer 0");
+  CHECK(late.IsTooEarly("network /late"));
   for (size_t cut = turns_alone; cut < p.out().size(); cut++) {
     TurnTape damaged;
     damaged.Load(std::span<const uint8_t>(p.out()).first(cut));
