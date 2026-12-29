@@ -23,7 +23,8 @@ const groupFor = (path) => {
   return groupOf(`${root[0].toUpperCase()}${root.slice(1)}${rest.length ? `.${rest.join('.')}` : ''}`);
 };
 
-// Which objects of the browser the instructions looked into and called: Map path -> { reads, calls }
+// Which objects of the browser the instructions looked into and called: { uses: Map path -> { reads, calls },
+// names: Map number of an object -> its path }
 export function browserUses(lifted) {
   const names = new Map([...lifted.globals].filter(([, name]) => BROWSER.has(name)));
   const uses = new Map();
@@ -50,12 +51,12 @@ export function browserUses(lifted) {
       }
     }
   }
-  return uses;
+  return { uses, names };
 }
 
 // { purpose, reasons, uses: [{ api, group, reads, calls }] }. `algorithms` as src/algorithms.js gives them.
 export function purposeOf(lifted, algorithms = []) {
-  const uses = [...browserUses(lifted)].map(([api, n]) => ({ api, group: groupFor(api), ...n }));
+  const uses = [...browserUses(lifted).uses].map(([api, n]) => ({ api, group: groupFor(api), ...n }));
   const called = (pattern) => uses.filter((u) => u.calls && pattern.test(u.api));
   // A method that was called is no reading by itself.
   const telling = uses.filter((u) => TELLING.has(u.group) && (!u.calls || READS_BACK.test(u.api) || u.group === 'Timing') && !SENDS.test(u.api) && !DRAWS.test(u.api)); // prettier-ignore

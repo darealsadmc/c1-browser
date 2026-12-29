@@ -65,7 +65,7 @@ const HELP = `c1 - web reverse-engineering harness
   cat <hash>               write a stored body to stdout
   search <text>            find text in URLs, headers, bodies, scripts, frames and events
   diff <A> [B] [--all]     A and B are labels or comma-separated ids
-  vm <session>:<script>|<trace> [summary|opcodes|listing|code|tests] [--against <trace>] [--run 1] [--opcode 7] [--dispatcher 1] [--fetch 91.14] [--layer 2]
+  vm <session>:<script>|<trace> [summary|opcodes|listing|code|tests|values|state|value|origin|uses|sent] [--against <trace>|last|here|N] [--step N] [--slot registers[3]] [--as '#17=stack'] [--run 1] [--opcode 7] [--dispatcher 1] [--fetch 91.14] [--layer 2]
                            the VM in a trace of V8's steps: its opcodes, its program as code, and how far each formula
                            was tested on a second trace. A script of a session is replayed offline, a .js file is run
                            in the V8 test program
@@ -173,7 +173,8 @@ try {
   }
   if (verb === 'vm') {
     const [run, opcode, dispatcher, layer, thread, after, limit] = ['run', 'opcode', 'dispatcher', 'layer', 'thread', 'after', 'limit'].map((k) => numbered(o[k]));
-    await say('vm', { recording: rest[0], show: rest[1], against: o.against, fetch: o.fetch, run, opcode, dispatcher, layer, thread, after, limit });
+    const step = numbered(o.step);
+    await say('vm', { recording: rest[0], show: rest[1], against: o.against, fetch: o.fetch, step, slot: o.slot, as: o.as, run, opcode, dispatcher, layer, thread, after, limit });
   }
   if (verb === 'deobfuscate') {
     const limit = o.out ? 100000 : numbered(o.limit);

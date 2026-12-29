@@ -86,7 +86,10 @@ export const WITH_BROWSER = {
   test: (x) => [{ id: x.id, api: 'Screen.width', value: '777', expect: 'changes' }],
   taint: (x) => [{ id: x.id, script: x.script }],
   trace: (x) => [{ id: x.id, script: x.script }],
-  vm: (x) => ['summary', 'listing', 'code', 'tests'].map((show) => ({ recording: `${x.id}:${x.vm}`, show })),
+  vm: (x) => [
+    ...['summary', 'listing', 'code', 'values', 'sent'].map((show) => ({ recording: `${x.id}:${x.vm}`, show })),
+    ...[20, 90, 400].map((step) => ({ recording: `${x.id}:${x.vm}`, show: 'state', step })),
+  ],
   payload: (x) => [
     { recording: String(x.id), event: x.login },
     { recording: String(x.id), event: x.sent },

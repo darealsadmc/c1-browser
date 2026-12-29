@@ -11,7 +11,7 @@ const PASSES = new Set(
   `[Symbol.iterator] abs acos acosh apply Array asin asinh at atan atan2 atanh atob bind Boolean btoa call cbrt ceil
   charAt charCodeAt clz32 codePointAt concat cos cosh decode decodeURIComponent encode encodeURI encodeURIComponent endsWith
   entries escape exec exp expm1 filter find flat floor forEach from fromCharCode fromCodePoint fromEntries fround get
-  has hypot imul includes indexOf isArray isNaN join keys lastIndexOf log log10 log1p log2 map match max min normalize Number
+  has hasOwnProperty hypot imul includes indexOf isArray isNaN join keys lastIndexOf log log10 log1p log2 map match max min normalize Number
   Object of padEnd padStart parse parseFloat parseInt pow reduce repeat replace replaceAll reverse round sign sin sinh
   slice some sort split sqrt startsWith String stringify substr substring tan tanh test toFixed toLowerCase toString
   toUpperCase trim trunc unescape valueOf values`.split(/\s+/),
@@ -45,7 +45,7 @@ export function follow(records, thread = threadsOf(records)[0], { wanted } = {})
   const mine = records.filter((r) => `${r.process}:${r.stream}` === thread);
   const taint = new Taint(mine, wanted);
   taint.shadow.run(stepsOf(mine));
-  return { handed: taint.handed, steps: taint.shadow.steps, odd: taint.shadow.odd };
+  return { handed: taint.handed, read: taint.read, steps: taint.shadow.steps, odd: taint.shadow.odd };
 }
 
 // A literal, or `new` of a class of the browser: src/shadow.js shows them as calls.
@@ -53,6 +53,8 @@ const isNew = ({ op, name }) => op === 'call' && (name === 'fresh' || name === '
 
 class Taint {
   handed = [];
+  read = new Map(); // Name of a source -> the V8 steps at which it was read
+  #when = new WeakMap();
   #fields = new Map(); // Object -> key -> node, as the script wrote them
   #touched = new Map(); // Object -> the last built-in call that made it or could have changed it
   #by = new WeakMap(); // A read nobody wrote here -> that call
@@ -108,6 +110,7 @@ class Taint {
   }
 
   #load(node, { v }, key) {
+    this.#when.set(node, this.shadow.steps);
     if (node.op !== 'cell' || node.from || !(v instanceof Ref) || this.#by.has(node)) return;
     const call = this.#touched.get(v.id);
     if (call) this.#by.set(node, call);
@@ -126,6 +129,7 @@ class Taint {
     if (interfaceOf(v)) this.#hand(`${v.about}.${String(key.v)} =`, node, 0);
   }
   #call(node) {
+    this.#when.set(node, this.shadow.steps);
     // A new object holds nothing yet. What a constructor was given is seen at its bytecode, see #at.
     if (isNew(node)) return;
     // Now, because an object that was given can hold something else later.
@@ -232,6 +236,7 @@ class Taint {
 
   #join(node, inputs) {
     const own = this.#own(node);
+    if (own) this.#readAt(own, this.#when.get(node));
     const sets = inputs.map(([input, how]) => [this.#sources.get(input) ?? NONE, how]).filter(([set]) => set.size);
     if (!own && !sets.length) return NONE;
     if (!own && sets.length === 1 && sets[0][1] === 'value') return sets[0][0];
@@ -243,6 +248,10 @@ class Taint {
       }
     if (own) all.set(own, 'value');
     return all;
+  }
+  #readAt(name, step) {
+    if (!this.read.has(name)) this.read.set(name, new Set());
+    if (step !== undefined) this.read.get(name).add(step);
   }
   // The name of what the browser told here, if this is such a place.
   #own(node) {

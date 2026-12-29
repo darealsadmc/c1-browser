@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import test from 'node:test';
+import zlib from 'node:zlib';
 import { positionOf } from '../src/find.js';
 import { offsetOf } from '../src/overview.js';
 import { desk } from './desk.js';
@@ -121,3 +122,23 @@ test('what a page wrote stays marked, and cookies stay hidden from an agent that
   for (const n of near) assert.match(n.near.text, /^<hidden/);
   assert.equal((await call('find', { recording, text: HOME })).pages, undefined);
 });
+
+// Found by the verifier: every one of these is an ordinary way to send a value, and the search says nothing was found.
+const PACKED = {
+  'gzip in base64': (text) => zlib.gzipSync(text).toString('base64'),
+  hex: (text) => Buffer.from(text).toString('hex'),
+  'a part of a JWT': (text) => `e30.${Buffer.from(JSON.stringify({ v: text })).toString('base64url')}.c2ln`,
+  'a data address': (text) => `data:text/plain;base64,${Buffer.from(text).toString('base64')}`,
+  'a digest in base64': (text) => crypto.createHash('sha256').update(text).digest('base64'),
+  'base64 in a multipart form': (text) =>
+    `--x\r\nContent-Disposition: form-data; name="d"\r\n\r\n${Buffer.from(text).toString('base64')}\r\n--x--\r\n`,
+};
+for (const [name, pack] of Object.entries(PACKED)) {
+  test(`a value is found in ${name}`, { todo: 'Search across code and execution' }, async (t) => {
+    const { call, file } = desk(t);
+    const value = 'only-in-this-body-71';
+    const extra = (site, at) => site.request(at(4), 'https://collect.example/packed', { body: pack(value) });
+    const found = await call('find', { recording: file('shop.c1rec', shop({ extra })), text: value });
+    assert.equal(found.total, 1);
+  });
+}
