@@ -256,28 +256,46 @@ class Fixed {
       return v instanceof Ref && !this.#held.has(v.id) && !this.#held.has(str(f));
     });
   }
-  // Whether a formula, with the operands of an address filled in, asks only about the lists of handlers, and nothing
-  // ever writes there. That makes it a check of the interpreter and not of the program, as long as it never fails. Any
-  // other list that is only read can be the input: that a question about it had one answer so far proves nothing.
+  // Whether a formula, with the operands of an address filled in, asks only about the program and the lists of
+  // handlers, and nothing ever writes there. That makes it a check of the interpreter, as long as it never fails. Any other list
+  // that is only read can be the input: that a question about it had one answer so far proves nothing.
   isTable(f) {
     if (f[0] === 'num' || f[0] === 'object') return true;
     if (f[0] === 'var') return !this.written.has(f[1]);
-    if (f[0] === 'cell') return this.#hasHandlers(f[1]) && f.slice(1).every((a) => this.isTable(a));
+    if (f[0] === 'cell') return this.#isInterpreters(f[1]) && f.slice(1).every((a) => this.isTable(a));
     return COMPARES.has(f[0]) && f.slice(1).every((a) => this.isTable(a));
   }
-  // Whether it asks if some collection has what lies in the place that this way writes: "may this register be
-  // overwritten". The list can have two names, as a proxy and as what is behind it, but the register is the same one.
-  // That is an assumption and no proof, so such a check is named as left out.
-  asksBeforeWriting(f, { effects }) {
-    if (f[0] !== 'call' || f[1] !== 'has' || f.length !== 4 || f[3][0] !== 'cell' || !this.isSet(f[2])) return false;
-    return effects.some((e) => e.target && same(e.target[1], f[3][2]));
-  }
-  #hasHandlers(f) {
+  #isInterpreters(f) {
     const holder = this.#value(f);
     if (!(holder instanceof Ref) || [...this.written].some((p) => p.startsWith(`${holder.id}.`))) return false;
+    if (holder === this.run.memory) return true;
     return [...this.initial.cells].some(([place, v]) => place.startsWith(`${holder.id}.`) && this.isHandler(v));
   }
+  // Whether a question only looks for the place that this way uses then: "is there a variable with this name in the
+  // inner scope, or in the one around it", "may this register be overwritten". A list can have two names, as a proxy
+  // and as what is behind it, so only the key is compared. That an input is never asked like this is an assumption and
+  // no proof. Such a check is named as left out.
+  asksForPlace(f, way) {
+    const [object, key] = MEMBER[f[0] === 'call' ? f[1] : f[0]]?.(f) ?? [];
+    if (!this.isSet(object ?? f)) return false;
+    const used = [
+      ...way.effects.flatMap((e) => [e.f, ...(e.target ? [placeOf(e)] : [])]),
+      ...way.calls.map((c) => c.f),
+      ...[way.next, way.ends?.returns].filter(Array.isArray),
+    ];
+    // Of a register that is asked about by what it holds, the place counts.
+    const place = key?.[0] === 'cell' ? key[2] : key;
+    const isIt = place ? (g) => same(g[2], place) : (g) => same(g[1], f);
+    return used.some((u) => [...walk(u)].some((g) => g[0] === 'cell' && isIt(g)));
+  }
 }
+// What a question about membership asks for: [object, key].
+const MEMBER = {
+  in: (f) => [f[2], f[1]],
+  has: (f) => [f[2], f[3]],
+  hasOwn: (f) => [f[3], f[4]],
+  hasOwnProperty: (f) => [f[2], f[3]],
+};
 function heldIn(steps) {
   const held = new Set();
   const hold = (v) => v instanceof Ref && held.add(v.id);
@@ -443,7 +461,7 @@ export function blockOf(n, { fixed, operands, functions, lists, tables, leave, o
     // A check on tables that never change, which went the same way whenever it was made.
     const isCheck = conditions.map(([f, answer], k) => {
       if (f[0] === 'num' || f[0] === 'threw') return false;
-      if (!tables.isTable(f) && !tables.asksBeforeWriting(w.conditions[k][0], w)) return false;
+      if (!tables.isTable(f) && !tables.asksForPlace(w.conditions[k][0], w)) return false;
       if (n.ways.some((o) => o.conditions.some(([g, other]) => same(fill(g), f) && other !== answer))) return false;
       leave(answer ? text(f) : `!(${text(f)})`, n.pc);
       return true;
