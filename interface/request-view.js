@@ -1,7 +1,8 @@
 // A request as three groups: what was sent, what came back, and what only C1 knows about it. The first two stand side
 // by side; the third opens beside them.
 import { BodyView, note } from './body-view.js';
-import { asCurl, asFetch } from './copy.js';
+import { asCurl, asFetch, plainJson } from './copy.js';
+import { asCmd, asPowerShell } from './copy-windows.js';
 import { bytes, el, failure } from './format.js';
 import { cookiesSent } from './cookie-lines.js';
 import { cookiesSet, timeOf } from './request-parts.js';
@@ -113,6 +114,17 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
     button('×', close, { class: 'plain close', title: 'Close (Esc)' }),
   );
 
+  // The body in the panel can be a part of it, so all of it is asked for.
+  async function copyCommand(name, node) {
+    const whole = await ask({ ask: 'upload', id: item.id });
+    const { make, instead } = COMMANDS[name];
+    const text = whole.isCut || whole.error ? undefined : make(item, { sentHeaders: asked, upload: whole.upload });
+    // A browser lets a page copy for a few seconds after a press.
+    if (text !== undefined) app.copy(text, node).catch(() => app.refuse('press again', node));
+    else if (whole.isCut)
+      app.refuse(whole.missing === undefined ? 'part of the body is missing' : `${whole.missing.toLocaleString('en')} bytes missing`, node); // prettier-ignore
+    else app.refuse(whole.error ?? `take ${instead}`, node);
+  }
   ask({ ask: 'body', id: item.id }).then((b) => {
     const { headers: answered = [] } = b;
     asked = b.sentHeaders ?? [];
@@ -156,12 +168,11 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
     }
     if (!isPeer)
       copies.append(
-        button('cURL', (e) => app.copy(asCurl(item, b), e.target), { title: 'Copy as cURL' }),
-        button('fetch', (e) => app.copy(asFetch(item, b), e.target), { title: 'Copy as fetch' }),
+        ...Object.keys(COMMANDS).map((name) =>
+          button(name, (e) => copyCommand(name, e.target), { title: `Copy as ${name}`, 'data-copy': name }),
+        ),
       );
-    copies.append(
-      button('JSON', (e) => app.copy(JSON.stringify(item, null, 2), e.target), { title: 'Copy the event as JSON' }),
-    );
+    copies.append(button('JSON', (e) => app.copy(plainJson(item, 2), e.target), { title: 'Copy the event as JSON' }));
   });
   const counted = (title, n) => {
     const b = buttons[Object.keys(parts).indexOf(title)];
@@ -170,6 +181,14 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
   };
   return { nodes: [head, halves], counted, marked };
 }
+
+// make() gives nothing for a request that this shell cannot hold; `instead` can.
+const COMMANDS = {
+  'cURL (bash)': { make: asCurl },
+  'cURL (cmd)': { make: asCmd, instead: 'PowerShell' },
+  'cURL (PowerShell)': { make: asPowerShell, instead: 'bash' },
+  fetch: { make: asFetch },
+};
 
 // Line by line as it was recorded. HTTP/2 has no such text, so the first line names no version.
 function rawOf(lines, part) {

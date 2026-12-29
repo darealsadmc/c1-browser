@@ -108,6 +108,16 @@ const app = {
     node.textContent = 'Copied';
     setTimeout(() => { node.textContent = said; }, 900);
   },
+  // Says on the button why nothing was copied.
+  refuse(words, node) {
+    const said = node.textContent;
+    node.textContent = words;
+    node.classList.add('bad');
+    setTimeout(() => {
+      node.textContent = said;
+      node.classList.remove('bad');
+    }, 4000);
+  },
   refused: '', // Why the last order about agents was not taken
   left: null,
   change: null,

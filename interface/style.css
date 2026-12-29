@@ -248,7 +248,7 @@ pre.dump { white-space: pre; }
 .request-head .own { display: flex; gap: 2px; }
 .request-head .own .plain { color: var(--ink); font-weight: 500; }
 .request-head .own [aria-pressed="true"] { color: var(--brand); font-weight: 600; }
-.request-head .copies { display: flex; border-left: 1px solid var(--rule); padding-left: 6px; }
+.request-head .copies { display: flex; flex-wrap: wrap; border-left: 1px solid var(--rule); padding-left: 6px; }
 #detail .request-head .plain { margin: 0; }
 .arrange::before { clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 0 0, 12% 12%, 12% 88%, 88% 88%, 88% 12%, 12% 12%, 0 0, 0 52%, 100% 52%, 100% 64%, 0 64%); }
 body:not(.below) .arrange::before { transform: rotate(-90deg); }
@@ -298,14 +298,17 @@ body:not(.below) .arrange::before { transform: rotate(-90deg); }
 .time-bar i { min-width: 1px; background: var(--send); border-radius: 0 2px 2px 0; }
 .time-bar .wait { background: var(--axis); border-radius: 2px 0 0 2px; }
 
-/* Too narrow for two halves: one above the other. */
-@container request (max-width: 760px) {
-  .halves { flex-direction: column; }
-  .halves > * + * { border-left: 0; border-top: 1px solid var(--rule); }
+/* The address keeps a line of its own as long as the buttons would take its place. */
+@container request (max-width: 1150px) {
   .request-head { flex-wrap: wrap; padding: 6px 8px; }
   .line-one { flex-basis: calc(100% - 80px); }
   .request-head .close { order: 1; }
   .request-head .own, .request-head .copies, .request-head .arrange { order: 2; }
+}
+/* Too narrow for two halves: one above the other. */
+@container request (max-width: 760px) {
+  .halves { flex-direction: column; }
+  .halves > * + * { border-left: 0; border-top: 1px solid var(--rule); }
 }
 @media (max-width: 899px) {
   .request-head { flex-wrap: wrap; padding: 0 0 6px; }
