@@ -36,6 +36,9 @@ const named = f => f.isHidden ? f : ({ ...f, fn: f.fn || (f.range ? '(no name)' 
 const KEPT_ANSWERS = 2000;
 const isOwn = url => /^(chrome|devtools|brave):/.test(url ?? '');
 
+const isDocumentOf = ({ hops, begun }, { at, realm }) =>
+  plain(hops.at(-1).url) === plain(realm.url) && at >= begun && at < begun + 30000;
+
 export class Session {
   items = [];
   pages = new Map(); // By frame number of the outermost frame
@@ -75,6 +78,7 @@ export class Session {
   #forgotten = new Set(); // Keys of askers that had to make room
   #moves = [];
   #lonely = []; // Requests of the browser process that no page is known for yet
+  #unasking = []; // Frames whose document no such request is known for: { at, top, realm }
   #tops = new Map();
   #processPages = new Map();
   #workerPages = new Map();
@@ -263,12 +267,26 @@ export class Session {
       if (!f.world) this.visits.push({ page: top, url: f.url, since: this.#at(at), process });
       this.pages.set(top, { id: top, url: f.url, process, since: f.world && known ? known.since : this.#at(at) });
     }
-    // The document of a frame is asked for before the frame can say anything.
-    const born = this.#lonely.findIndex(({ hops, begun }) => plain(hops.at(-1).url) === plain(f.url) && at >= begun && at < begun + 30000);
-    if (born < 0) return;
-    const [{ hops }] = this.#lonely.splice(born, 1);
-    this.#isAsked(hops[0], f);
+    // The document of a frame is asked for before the frame can say anything. Two processes write these records, so
+    // that of the frame can come first all the same.
+    const born = { at, top, realm: f };
+    const asked = this.#lonely.findIndex((request) => isDocumentOf(request, born));
+    if (asked >= 0) this.#isDocument(this.#lonely.splice(asked, 1)[0], born);
+    else if (!f.world && /^(https?|file):/.test(f.url)) {
+      this.#unasking.push(born);
+      if (this.#unasking.length > 200) this.#unasking.shift();
+    }
+  }
+  #isDocument({ hops }, { top, realm }) {
+    this.#isAsked(hops[0], realm);
     for (const hop of hops) this.#change(hop, { page: top, own: undefined });
+  }
+  // The same for a request that came after its frame.
+  #findDocument(request) {
+    const born = this.#unasking.findIndex((frame) => isDocumentOf(request, frame));
+    if (born < 0) return;
+    this.#lonely.splice(this.#lonely.indexOf(request), 1);
+    this.#isDocument(request, this.#unasking.splice(born, 1)[0]);
   }
 
   #network(r) {
@@ -315,7 +333,11 @@ export class Session {
   }
   #redirected(before, item, task) {
     this.#before.set(item, before);
-    this.#lonely.find(({ hops }) => hops.at(-1) === before)?.hops.push(item);
+    const lonely = this.#lonely.find(({ hops }) => hops.at(-1) === before);
+    if (lonely) {
+      lonely.hops.push(item);
+      this.#findDocument(lonely);
+    }
     if (this.#unasked.has(before)) this.#withhold(item, { task }, before);
     else this.#veil(item, this.#homes.get(before));
   }
@@ -361,8 +383,10 @@ export class Session {
     if (f.process || socket) { item.page = this.#pageOf(undefined, f.process); item.wanted = socket ? plain(f.url) : undefined; return; }
     // The browser asks for documents, but also for itself: updates, lists, its start page.
     item.own = true;
-    this.#lonely.push({ hops: [item], begun: ms });
+    const request = { hops: [item], begun: ms };
+    this.#lonely.push(request);
     if (this.#lonely.length > 200) this.#lonely.shift();
+    this.#findDocument(request);
   }
 
   #asked(item, i) {
