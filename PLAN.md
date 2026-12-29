@@ -172,7 +172,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [ ] Follow a VM value | M4 | 4 | JavaScript | From one slot at one step back over the instructions that made it to browser readings and constants, and forward to what used it, up to the request. Inside the VM's program, where taint follows the page's own code
 - [ ] The same VM in two recordings | M4 | 4 | JavaScript | What a VM held at the same place of its program in two recordings, side by side, such as an automated browser and one a person uses: every field that differs, and which of them the program branched on or sent. Fields that also differ between two runs of one browser are marked as noise
 - [ ] Rival formulas | M4 | 3 | JavaScript | A formula that fits every recorded step can still be one of several, such as r3 and r3 % 129 with small numbers. Each is held against its rivals; where two fit, both are shown as "maybe" and the step does not count as explained
-- [x] vm command | M4 | 2 | JavaScript | Opcode table, disassembly, decompiled code and test results of the VM in a trace, for a person (`c1 vm`) and for agents. Takes a recording with V8's steps, or a script that is run in the V8 test program; recordings of the browser hold no steps yet
+- [~] vm command | M4 | 2 | JavaScript | Opcode table, disassembly, decompiled code and test results of the VM in a trace, for a person (`c1 vm`) and for agents. Takes a recording with V8's steps, or a script that is run in the V8 test program; recordings of the browser hold no steps yet. Missing: with a second recording, code writes values that were the same in both as constants and does not say so there; only summary names them as assumed
 
 ## Deobfuscation
 

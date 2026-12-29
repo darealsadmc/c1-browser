@@ -112,3 +112,16 @@ test('text of the page stays marked, and a recording without steps says so', { s
   await assert.rejects(call('vm', { recording: file('shop.c1rec', shop()) }), /no steps of V8/);
   await assert.rejects(call('vm', { recording: path.join(fs.mkdtempSync(path.join(store.dir, 'x')), 'no.js') }), /No such recording/); // prettier-ignore
 });
+
+// Found by the verifier: with a second recording the end of the loop became 3, and nothing beside the code says why.
+test('code says which numbers in it are only assumed', { skip, todo: 'vm command' }, async (t) => {
+  const { file, call } = desk(t);
+  const program = `function f(a, s) { let n = 0; for (let i = 0; i < s.length; i++) n = n * a + s.charCodeAt(i); return n; }`;
+  const script = (name, input) => file(name, compile(program).source(input));
+  const [recording, against] = [script('a.js', [5, 'abc']), script('b.js', [9, 'xyz'])];
+  const { run } = await call('vm', { recording, against });
+  assert.match(JSON.stringify(run.assumed), /length was the same in every recording/);
+  const { code, ...beside } = await call('vm', { recording, against, show: 'code' });
+  assert.doesNotMatch(code.text, /\.length/);
+  assert.match(JSON.stringify([code.text, beside]), /same in every recording/);
+});
