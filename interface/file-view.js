@@ -27,13 +27,28 @@ export async function drawPicture(canvas, data, file) {
   image.close();
 }
 
+// It fits into its pane, and a click shows every pixel of it.
 function pictureNodes({ bytes, file }, say) {
-  const canvas = el('canvas', { class: 'picture' });
+  const canvas = el('canvas', { class: 'picture', hidden: true });
   const refuse = (e) => {
     canvas.remove();
     say(e.message);
   };
-  drawPicture(canvas, bytes, file).then(() => say(), refuse);
+  const saySize = () => {
+    const share = canvas.clientWidth / canvas.width;
+    const isWhole = canvas.classList.contains('actual');
+    if (canvas.clientWidth) say(share < 0.995 || isWhole ? `${Number((share * 100).toPrecision(2))} %` : undefined);
+    canvas.classList.toggle('turns', share < 0.995 || isWhole);
+  };
+  const show = () => {
+    canvas.hidden = false;
+    new ResizeObserver(saySize).observe(canvas);
+  };
+  canvas.onclick = () => {
+    canvas.classList.toggle('actual', canvas.clientWidth < canvas.width);
+    saySize();
+  };
+  drawPicture(canvas, bytes, file).then(show, refuse);
   return [canvas];
 }
 
