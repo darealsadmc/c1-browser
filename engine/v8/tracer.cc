@@ -10,7 +10,9 @@
 #include <utility>
 
 #include "../access_trace.h"
+#include "build_name.h"
 #include "calls.h"
+#include "known_objects.h"
 #include "program_copies.h"
 #include "steps.h"
 #include "src/execution/frame-constants.h"
@@ -23,6 +25,8 @@
 #include "src/objects/bytecode-array-inl.h"
 #include "src/objects/js-array-buffer-inl.h"
 #include "src/objects/js-function-inl.h"
+#include "src/objects/js-proxy-inl.h"
+#include "src/objects/lookup-inl.h"
 #include "src/objects/script-inl.h"
 #include "src/objects/shared-function-info-inl.h"
 #include "src/objects/string-inl.h"
@@ -70,13 +74,15 @@ thread_local Tracer::Impl* current = nullptr;
 
 struct Tracer::Impl {
   Impl(i::Isolate* isolate, StreamWriter& writer, const Options& options)
-      : isolate(isolate), writer(writer), trace(writer), ids(isolate->heap()), options(options), copies(writer, options.host) {}
+      : isolate(isolate), writer(writer), trace(writer), ids(isolate->heap()), options(options), copies(isolate, writer, options.host) {}
 
   // Nothing here may allocate on V8's heap: the hook runs between two bytecodes, where no garbage collection is expected.
   uint32_t IdOf(Tagged<i::Object> o) {
     if (!i::IsHeapObject(o)) return 0;
+    if (const uint32_t* id = known_ids.Find(isolate, o)) return *id;
     auto found = ids.FindOrInsert(o);
     if (!found.already_exists) *found.entry = ++last_id;
+    known_ids.Keep(o, *found.entry);
     return *found.entry;
   }
   Value Read(Tagged<i::Object> o) {
@@ -112,8 +118,17 @@ struct Tracer::Impl {
   void OnDispatch(Tagged<i::Object> accumulator, int offset, Tagged<i::BytecodeArray> array, Address frame, int scale, Address* saved_accumulator);
 
   bool Chosen(int script, int start) const {
-    return options.everything || std::ranges::any_of(parts, [&](const Part& p) { return p.script == script && p.start <= start && start < p.end; });
+    if (options.everything) return true;
+    const auto [first, last] = parts.equal_range(script);
+    return std::any_of(first, last, [&](const auto& p) { return p.second.start <= start && start < p.second.end; });
   }
+  struct Place { bool chosen = false; uint32_t script = 0, start = 0; };
+  Place PlaceOf(Tagged<i::SharedFunctionInfo> shared) const {
+    if (!i::IsScript(shared->script())) return {};
+    const int script = i::Cast<i::Script>(shared->script())->id(), start = shared->StartPosition();
+    return {Chosen(script, start), static_cast<uint32_t>(script), static_cast<uint32_t>(start)};
+  }
+  static Tagged<i::Object> Behind(i::Isolate* isolate, Tagged<i::Object> callee, bool constructs, std::span<Address> given, uint32_t& count, uint64_t& arguments);
   void OnCall(Tagged<i::Object> accumulator, int offset, Tagged<i::BytecodeArray> array, Tagged<i::JSFunction> function, Address frame, int scale);
   void MaybeCopy(Tagged<i::Object> accumulator, int offset, Tagged<i::BytecodeArray> array, const Site& site, Address frame, int scale);
   struct Seen { std::vector<uint32_t> hits; };
@@ -121,6 +136,7 @@ struct Tracer::Impl {
   StreamWriter& writer;
   AccessTrace trace;
   i::IdentityMap<uint32_t, i::FreeStoreAllocationPolicy> ids;
+  KnownObjects<uint32_t, 1024> known_ids;  // The ones asked for last. `ids` is right without it, and slower
   uint32_t last_id = 0;
   uint64_t steps = 0, loads = 0, steps_after = 0, stop_at = 0;
   std::map<uint64_t, int> overrides;
@@ -128,10 +144,14 @@ struct Tracer::Impl {
   std::unique_ptr<CallRecorder> calls;
   Address looped = 0;  // The frame whose last bytecode went back to its first
   const Options options;
-  std::vector<Part> parts;
+  std::unordered_multimap<int, Part> parts;  // By script: one that makes much of its code with eval has hundreds
+  int fetch_script = 0, fetch_start = 0;     // 0: any script
+  KnownObjects<Place, 256> places;  // Of functions
   ProgramCopies copies;
   Address saved[kTableSize];
   std::unordered_map<uint64_t, Seen> seen;            // Script and function start -> how often each bytecode ran.
+  uint64_t covered = 0;                               // The last function of `seen`, and
+  std::vector<uint32_t>* covering = nullptr;          // its bytecodes
   std::map<int, i::IndirectHandle<i::Script>> scripts;  // Global handles, so WriteCoverage() can list every function.
 };
 
@@ -145,12 +165,16 @@ void Tracer::Impl::OnDispatch(Tagged<i::Object> accumulator, int offset, Tagged<
     OnCall(accumulator, offset, array, function, frame, scale);
     return;
   }
-  if (!i::IsScript(shared->script())) return;
-  Tagged<i::Script> script = i::Cast<i::Script>(shared->script());
-  if (!Chosen(script->id(), shared->StartPosition())) return;
-  const Site site{static_cast<uint32_t>(script->id()), static_cast<uint32_t>(shared->StartPosition()), static_cast<uint32_t>(offset)};
+  const Place* place = places.Find(isolate, function);
+  if (!place) {
+    places.Keep(function, PlaceOf(shared));
+    place = places.Find(isolate, function);
+  }
+  if (!place->chosen) return;
+  const Site site{place->script, place->start, static_cast<uint32_t>(offset)};
   const uint64_t code = uint64_t{site.script} << 32 | site.function;
-  if (trace.Arrive(frame, code, site.offset)) {
+  // Whoever writes every step waits for no value.
+  if (!every_step && trace.Arrive(frame, code, site.offset)) {
     if (trace.waiting_kind() == Kind::kPropertyLoad) {
       if (auto found = overrides.find(loads++); found != overrides.end()) {
         accumulator = i::Smi::FromInt(found->second);
@@ -168,10 +192,15 @@ void Tracer::Impl::OnDispatch(Tagged<i::Object> accumulator, int offset, Tagged<
   if (options.level == Level::kNothing) return;
 
   if (scale == 1 && !options.host.now) {  // Coverage is only for the test program: it keeps every script alive.
-    auto& hits = seen[code].hits;
+    if (code != covered || !covering) {
+      covered = code;
+      covering = &seen[code].hits;
+    }
+    auto& hits = *covering;
     if (hits.empty()) {
       hits.resize(array->length());
-      if (!scripts.contains(script->id())) scripts.emplace(script->id(), isolate->global_handles()->Create(script));
+      const int script = static_cast<int>(site.script);
+      if (!scripts.contains(script)) scripts.emplace(script, isolate->global_handles()->Create(i::Cast<i::Script>(shared->script())));
     }
     if (hits.size() > site.offset) hits[site.offset]++;
   }
@@ -274,10 +303,44 @@ void Tracer::Impl::MaybeCopy(Tagged<i::Object> accumulator, int offset, Tagged<i
   }
   // A prefix belongs to the bytecode, and lists of bytecodes name the place of the prefix.
   const int start = scale == 1 ? offset : offset - 1;
-  const bool fetch = options.fetch.offset == start && options.fetch.start == static_cast<int>(site.function);
+  const bool fetch = options.fetch.offset == start && (fetch_script ? fetch_script == static_cast<int>(site.script) && fetch_start == static_cast<int>(site.function)
+                                                                    : options.fetch.start == static_cast<int>(site.function));
   const uint32_t* known = i::IsHeapObject(object) ? ids.Find(object) : nullptr;
   if (!fetch && !known) return;
   copies.Read(IdOf(object), object, index, fetch, site.script, site.function, static_cast<uint32_t>(start));
+}
+
+// The function that runs when `callee` is called: behind a bound function, which brings its own receiver and first arguments, and behind a
+// Proxy that hands the call on. A Proxy with a trap gives itself back, because then the code of the trap decides what is called.
+Tagged<i::Object> Tracer::Impl::Behind(i::Isolate* isolate, Tagged<i::Object> callee, bool constructs, std::span<Address> given, uint32_t& count, uint64_t& arguments) {
+  constexpr int kDeepest = 100;
+  for (int depth = 0; depth < kDeepest; depth++) {
+    if (i::IsJSBoundFunction(callee)) {
+      const auto bound = i::Cast<i::JSBoundFunction>(callee);
+      const Tagged<i::FixedArray> first = bound->bound_arguments();
+      const uint32_t added = first->ulength().value();
+      // From the last on, so that none is written over before it has moved.
+      count = static_cast<uint32_t>(std::min<size_t>(count + added, given.size()));
+      for (uint32_t n = count; n-- > added + 1;) given[n] = given[n - added];
+      for (uint32_t n = 0; n < added && n + 1 < given.size(); n++) given[n + 1] = first->get(static_cast<int>(n)).ptr();
+      if (!constructs) given[0] = bound->bound_this().ptr();
+      arguments += added;
+      callee = bound->bound_target_function();
+    } else if (i::IsJSProxy(callee)) {
+      const auto proxy = i::Cast<i::JSProxy>(callee);
+      if (!i::IsJSObject(proxy->handler())) return callee;  // Revoked, or a Proxy is the handler and its code is asked
+      i::HandleScope scope(isolate);
+      const i::DirectHandle<i::Name> trap = constructs ? isolate->factory()->construct_string() : isolate->factory()->apply_string();
+      const i::DirectHandle<i::JSObject> handler = i::direct_handle(i::Cast<i::JSObject>(proxy->handler()), isolate);
+      i::LookupIterator found(isolate, handler, trap, handler);
+      const bool is_empty = found.state() == i::LookupIterator::DATA && i::IsNullOrUndefined(*found.GetDataValue());
+      if (found.state() != i::LookupIterator::NOT_FOUND && !is_empty) return callee;
+      callee = proxy->target();
+    } else {
+      break;
+    }
+  }
+  return callee;
 }
 
 void Tracer::Impl::OnCall(Tagged<i::Object> accumulator, int offset, Tagged<i::BytecodeArray> array, Tagged<i::JSFunction> function, Address frame, int scale) {
@@ -331,7 +394,7 @@ void Tracer::Impl::OnCall(Tagged<i::Object> accumulator, int offset, Tagged<i::B
       break;
     default: return;
   }
-  const Tagged<i::Object> callee(o.slot(0));
+  const Tagged<i::Object> callee = Behind(isolate, Tagged<i::Object>(o.slot(0)), o.bytecode == Bytecode::kConstruct, std::span(given), count, arguments);
   if (!i::IsJSFunction(callee) || i::IsScript(i::Cast<i::JSFunction>(callee)->shared()->script())) return;
   calls->Native(frame, scale == 1 ? offset : offset - 1, next, i::Cast<i::JSFunction>(callee), std::span<const Address>(given, count), arguments);
 }
@@ -342,6 +405,7 @@ Tracer::Tracer(v8::Isolate* isolate, StreamWriter& writer, const Options& option
   CHECK(!i::v8_flags.sparkplug && !i::v8_flags.maglev && !i::v8_flags.turbofan);
   CHECK_NULL(current);
   current = impl_.get();
+  WriteBuild(writer, options.host, "ignition");
   if (options.level == Level::kCalls || options.level == Level::kCallsAndNatives) impl_->calls = std::make_unique<CallRecorder>(writer, options.host, options.limit);
   if (options.level == Level::kSteps) RecordSteps(options.limit);
   Address* table = reinterpret_cast<Address*>(impl_->isolate->interpreter()->dispatch_table_address());
@@ -356,7 +420,15 @@ Tracer::Tracer(v8::Isolate* isolate, StreamWriter& writer, const Options& option
     table[n] = reinterpret_cast<Address>(quick && matters && n < kPerScale ? C1DispatchStub1 : stubs[n / kPerScale]);
   }
 }
-void Tracer::Add(Part part) { impl_->parts.push_back(part); }
+void Tracer::Add(Part part) {
+  impl_->parts.emplace(part.script, part);
+  impl_->places.Forget();
+}
+void Tracer::FetchIn(int script, int start) {
+  impl_->fetch_script = script;
+  impl_->fetch_start = start;
+}
+void Tracer::CopyPrograms() { impl_->copies.Look(); }
 void Tracer::Flush() {
   if (impl_->every_step) impl_->every_step->Flush();
   if (impl_->calls) impl_->calls->Flush();

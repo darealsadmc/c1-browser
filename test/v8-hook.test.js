@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { Shadow, stepsOf } from '../src/shadow.js';
 import { answer, generate, referenceTrace, stage2Input } from '../bench/vm.js';
 import { run, skip } from './hook.js';
 import { codeMap, eventsFrom } from '../src/trace.js';
@@ -100,4 +101,27 @@ test('an object keeps its identity when garbage collection moves it', { skip }, 
   const { recording } = await run(`var o=[7],p=[8],s=0;for(var i=0;i<400;i++){s+=o[0];s+=p[0];for(var j=0;j<60;j++)new Array(512).fill(j)}s`, true);
   const loads = eventsFrom(recording).filter(e => e.t === 'load' && e.key === 0), ids = v => new Set(loads.filter(e => e.value === v).map(e => e.obj));
   assert.equal(loads.length, 800); assert.equal(ids(7).size, 1); assert.equal(ids(8).size, 1);
+});
+
+test('a function keeps its number though V8 moves everything around it', { skip }, async () => {
+  const rounds = 20_000;
+  const source = `(() => {
+    let sum = 0;
+    for (let i = 0; i < ${rounds}; i++) {
+      // Each is a new object, and V8 gives it a place where another one was before the last clean-up.
+      const f = [(x) => x + 1, (x) => x * 2, (x) => x ^ 3, (x) => x - 4][i % 4];
+      sum = f(sum) % 1000 + new Array(200).fill(i).length;
+    }
+    return sum;
+  })()`;
+  const { recording, result } = await run(source, true, null, ['--steps']);
+  const calls = new Map(); // Where the function begins in the script -> how often it ran
+  const shadow = new Shadow(recording.records, {
+    enter: ({ code }) => calls.set(code.start, (calls.get(code.start) ?? 0) + 1),
+  });
+  shadow.run(stepsOf(recording.records));
+  assert.equal(shadow.odd, 0);
+  assert.equal(result, (await run(source, false)).result);
+  const small = [...calls].filter(([start]) => /^\(x\) =>/.test(source.slice(start)));
+  assert.deepEqual(small.map(([, n]) => n), Array(4).fill(rounds / 4));
 });

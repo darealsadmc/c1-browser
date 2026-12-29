@@ -4,12 +4,32 @@ import { Unpacker } from './answers.js';
 import { Buffer } from './platform.js';
 
 // Names of CauseType in engine/causes.h.
-const TYPES = { 1: 'task', 2: 'event', 3: 'callback', 4: 'answer', 5: 'message', 6: 'several answers', 7: 'script' };
+const TYPES = {
+  1: 'task',
+  2: 'event',
+  3: 'callback',
+  4: 'answer',
+  5: 'message',
+  6: 'several answers',
+  7: 'script',
+  8: 'parser',
+  9: 'network',
+};
 const UNKNOWN = 'not known';
 
 // The number in a blob's address and the query of any other differ from visit to visit.
 export const withoutNonce = (url) =>
   url.startsWith('blob:') ? url.replace(/\/[^/]*$/, '') : url.replace(/[?#].*$/, '');
+
+// In a replay the engine says how much white space stood before a script now and then. This is the place in the
+// recorded text: the same rule as MadeScripts::Recorded() in engine/made_scripts.h.
+function placeThen({ line, column }, match) {
+  if (!match) return { line, column };
+  const in_ = new Unpacker(match);
+  const [, , lines, columns, linesThen, columnsThen] = Array.from({ length: 6 }, () => in_.varint());
+  const inside = Math.max(0, line - lines);
+  return { line: inside + linesThen, column: inside === 1 ? Math.max(0, column - columns) + columnsThen : column };
+}
 
 export class OrderBook {
   #threads = new Map();
@@ -19,7 +39,14 @@ export class OrderBook {
     const f = r.fields;
     const thread = () => {
       if (!this.#threads.has(at))
-        this.#threads.set(at, { worker: false, scripts: new Map(), causes: new Map(), places: new Map(), turns: [] });
+        this.#threads.set(at, {
+          worker: false,
+          scripts: new Map(),
+          moved: new Map(),
+          causes: new Map(),
+          places: new Map(),
+          turns: [],
+        });
       return this.#threads.get(at);
     };
     if (r.kind === 'StreamBegin') thread().worker = f.type === 'worker';
@@ -32,6 +59,7 @@ export class OrderBook {
       if (f.path && f.path !== '0' && !thread().worker) thread().places.set(r.realm, ` in ${f.path}`);
     } else if (r.kind === 'ScriptCompiled' || r.kind === 'ScriptSeen')
       thread().scripts.set(f.script, f.url || f.name || '');
+    else if (r.kind === 'ScriptMatch') thread().moved.set(f.script, f.value);
     else if (r.kind === 'Cause') {
       const { type, name, script, stack, path: of, cause: because } = f;
       thread().causes.set(f.task, { type, name, script, place: stack?.[0], of, because, realm: r.realm });
@@ -51,8 +79,11 @@ export class OrderBook {
   threads() {
     return [...this.#threads]
       .filter(([, t]) => t.turns.length)
-      .map(([thread, { url = '', path = '', worker, scripts, causes, places, turns }]) => {
-        const where = ({ script, line, column }) => `${withoutNonce(scripts.get(script) ?? '')}:${line}:${column}`;
+      .map(([thread, { url = '', path = '', worker, scripts, moved, causes, places, turns }]) => {
+        const where = (place) => {
+          const { line, column } = placeThen(place, moved.get(place.script));
+          return `${withoutNonce(scripts.get(place.script) ?? '')}:${line}:${column}`;
+        };
         const words = (number) => {
           const c = causes.get(number);
           if (!c) return UNKNOWN;
@@ -90,7 +121,8 @@ export function packTurns(turns) {
     out.push(Buffer.from([n]));
   };
   for (const [what, count] of turns) {
-    if (what === UNKNOWN) continue;
+    // A replay does not wait for the network yet: an answer that never comes would hold up everything behind it.
+    if (what === UNKNOWN || what.startsWith('network ')) continue;
     varint(count);
     const known = texts.get(what);
     if (known === undefined) {
@@ -106,12 +138,28 @@ export function packTurns(turns) {
   return Buffer.concat(out);
 }
 
+// Turns that are no code of the page: where the parser of a document stopped and went on, and when an answer from the
+// network had arrived. They are recorded since the 52nd build.
+const isMoment = ([what]) => /^(parser|network) /.test(what);
+// Without them, and what they stood between is one entry again when it is the same.
+function codeOf(turns) {
+  const out = [];
+  for (const [what, count] of turns.filter((turn) => !isMoment(turn))) {
+    if (out.at(-1)?.[0] === what) out.at(-1)[1] += count;
+    else out.push([what, count]);
+  }
+  return out;
+}
+// Whether the recording says how far each document was read when other code ran. A worker has no document.
+export const knowsParser = (threads) => threads.some((t) => t.turns.some(([what]) => what.startsWith('parser ')));
+
 const total = (turns) => turns.reduce((n, [, count]) => n + count, 0);
 
-// Where each thread of a replay leaves the recorded order.
+// Where each thread of a replay leaves the recorded order of its code.
 export function compareOrder(recorded, replayed) {
-  const left = [...recorded];
-  return replayed.map(({ url, path = '', worker, turns }) => {
+  const left = recorded.map((t) => ({ ...t, turns: codeOf(t.turns) }));
+  return replayed.map(({ url, path = '', worker, turns: all }) => {
+    const turns = codeOf(all);
     const alike = (t) => t.worker === worker && withoutNonce(t.url) === withoutNonce(url);
     const there = path ? left.findIndex((t) => alike(t) && t.path === path) : -1;
     const i = there < 0 ? left.findIndex(alike) : there;

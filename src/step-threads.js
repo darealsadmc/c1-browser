@@ -1,8 +1,9 @@
 // Sorts the records of a trace with every step of V8 by thread, and keeps only what the lifting reads.
 import { endsEarly } from './call-trace.js';
 import { HiddenPlaces } from './hidden-places.js';
+import { buildOf, doubtOf } from './trace-build.js';
 
-const NEEDED = new Set(['FunctionCode', 'Steps', 'ContextNames', 'Program', 'ScriptCompiled']);
+const NEEDED = new Set(['FunctionCode', 'Steps', 'ContextNames', 'Program', 'ScriptCompiled', 'Build']);
 
 // Said with everything that is read out of such a trace, so that nobody takes a part for the whole.
 const ENDS_EARLY =
@@ -40,9 +41,11 @@ export class Threads {
         'This recording has no steps of V8. Name a script of it as well, and it runs again offline with every step written down. payload names the script that made a request, scripts lists them all',
       );
     const isCut = found.some(({ records }) => endsEarly(records));
+    const builds = found.map(({ records }) => buildOf(records));
+    const doubts = new Set(builds.map(doubtOf).filter(Boolean));
     return Object.assign(
       found.map((t) => t.records),
-      { notes: isCut ? [ENDS_EARLY] : [] },
+      { notes: [...(isCut ? [ENDS_EARLY] : []), ...doubts], build: builds[0] },
     );
   }
 }

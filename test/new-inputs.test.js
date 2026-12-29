@@ -40,37 +40,31 @@ const CASES = {
     handler: 'bytes[1] = x[1]',
     program: `${BEGIN} 10 11 2 5`,
     inputs: [[5, 30], [9, 777], [1, -3]],
-    todo: true,
   },
   'an operand of the program is written': {
     handler: 'c[9] = x[1]',
     program: `${BEGIN} 10 3 1 9 1 8 2 5`,
     inputs: [[5, 9], [9, 7], [1, 2]],
-    todo: true,
   },
   'the input says which operand is written': {
     handler: 'c[x[1]] = 40',
     program: `${BEGIN} 10 3 1 9 1 8 2 5`,
     inputs: [[5, 9], [9, 11], [1, 11]],
-    todo: true,
   },
   'an instruction of the program is written': {
     handler: 'c[7] = x[1]',
     program: `${BEGIN} 10 3 1 9 1 8 2 5`,
     inputs: [[5, 3], [9, 2]],
-    todo: true,
   },
   'an entry is deleted': {
     handler: 'delete d[x[1]]',
     program: `${BEGIN} 8 1 10 8 2 8 3 5`,
     inputs: [[5, 9], [9, 2], [9, 3]],
-    todo: true,
   },
   'one instruction writes to two places and reads the first': {
     handler: 'd[x[1]] = 500; d[x[2]] = 600; h = h + d[x[1]] | 0',
     program: `${BEGIN} 10 2 5`,
     inputs: [[5, 4, 7], [9, 3, 3], [9, 3, 2]],
-    todo: true,
   },
   'two instructions write to two places and a third one reads': {
     handler: 'k++; if (k === 1) d[x[1]] = 500; else if (k === 2) d[x[2]] = 600; else h = h + d[x[1]] | 0',
@@ -83,7 +77,6 @@ const CASES = {
     handler: 'if (c[p++]) k = x[1]; else k++',
     program: `${BEGIN} 10 1 10 0 12 2 5`,
     inputs: [[5, 1], [9, 100], [9, '1']],
-    todo: true,
   },
 }; // prettier-ignore
 
@@ -102,7 +95,7 @@ const result = (source) => (0, eval)(source); // Our own code, see above
 const isInput = (f) => f?.[0] === 'cell' && /\.a0$/.test(f[1][1]) && f[2][0] === 'num';
 
 for (const [name, one] of Object.entries(CASES)) {
-  test(`an input that nobody recorded: ${name}`, { skip, todo: one.todo && 'VM decompiler' }, async (t) => {
+  test(`an input that nobody recorded: ${name}`, { skip }, async (t) => {
     const [recorded, ...others] = one.inputs;
     const [records] = await traceOf(script(one, recorded));
     const choice = await chooseVm(records, resultOf);
@@ -130,8 +123,7 @@ for (const [name, one] of Object.entries(CASES)) {
   });
 }
 
-const todo = 'VM decompiler';
-test('a handler that a method replaces, where the input says which one', { skip, todo }, async (t) => {
+test('a handler that a method replaces, where the input says which one', { skip }, async (t) => {
   const [recorded, other] = [[2, 1], [3, 0]]; // prettier-ignore
   assert.notEqual(result(replacing(recorded)), result(replacing([2, 0])));
   const [records] = await traceOf(replacing(recorded));
@@ -147,7 +139,9 @@ test('a handler that a method replaces, where the input says which one', { skip,
   // The list of the handlers holds functions, and the program may only move them.
   const held = Array.from({ length: 9 }, () => () => {});
   const isHandlers = ({ value: v }) => v?.what === 'Array' && Number(v.about) === held.length;
-  const args = params.map((q) => (q.value?.what !== 'Array' ? q.value : isHandlers(q) ? [...held] : [...other]));
+  const isEntry = ({ f, value }) => f?.[0] === 'cell' && f[2][0] === 'num' && typeof value === 'number';
+  const plain = (q) => (isEntry(q) ? other[q.f[2][1]] : q.value); // The program can take the entries one by one
+  const args = params.map((q) => (q.value?.what !== 'Array' ? plain(q) : isHandlers(q) ? [...held] : [...other]));
   try {
     assert.equal(run(...args), result(replacing(other)), code);
   } catch (error) {

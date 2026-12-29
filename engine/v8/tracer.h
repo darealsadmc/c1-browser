@@ -38,7 +38,11 @@ class Tracer {
   };
   Tracer(v8::Isolate* isolate, StreamWriter& writer, const Options& options);
   void Add(Part part);
+  // The fetch is in this script, and its function begins at `start`.
+  void FetchIn(int script, int start);
   void Flush();
+  // What the programs of a VM hold now, see ProgramCopies::Look().
+  void CopyPrograms();
 
   // Records every bytecode instead of property accesses and calls, see steps.h. Up to `limit` bytes; `complete` says whether that was enough.
   void RecordSteps(uint64_t limit, bool every_value = false);

@@ -106,7 +106,7 @@ const digest = (value) =>
 
 for (const [path, name, want, todo] of [
   ['/go', 'a page that needs hints behind a redirect', { isHinted: true }],
-  ['/reload', 'a page that loads itself again', { loads: 2 }, '354'],
+  ['/reload', 'a page that loads itself again', { loads: 2 }, 'needs build 52, seen passing there'],
   ['/around', 'a frame that needs hints', { frame: 'ran true' }],
   ['/itself', 'a page that its server sends to itself', { ran: 'yes' }],
 ])

@@ -11,6 +11,7 @@
 
 #include "base/base_paths.h"
 #include "base/command_line.h"
+#include "base/containers/span.h"
 #include "base/files/file.h"
 #include "base/files/file_util.h"
 #include "base/functional/bind.h"
@@ -23,6 +24,7 @@
 #include "base/strings/escape.h"
 #include "base/strings/string_split.h"
 #include "base/strings/string_util.h"
+#include "base/task/sequenced_task_runner.h"
 #include "base/task/thread_pool.h"
 #include "base/values.h"
 #include "brave/browser/c1/agents.h"
@@ -106,6 +108,39 @@ Answer ReadInterfaceFile(base::FilePath folder, std::string name) {
   return base::ReadFileToString(folder.AppendASCII(name), &text) ? Text(std::move(text)) : nullptr;
 }
 
+// Names that a person gave on the C1 page. The browser adds lines to the first file and never changes one; our tools read them and
+// write the second one, with all names, for the page (src/name-book.js).
+constexpr char kSaidNames[] = "C1 names.jsonl", kAllNames[] = "C1 names.json";
+
+// One after the other, so that no line is written into another one.
+base::SequencedTaskRunner& NameWriter() {
+  static base::NoDestructor<scoped_refptr<base::SequencedTaskRunner>> writer(
+      base::ThreadPool::CreateSequencedTaskRunner({base::MayBlock(), base::TaskShutdownBehavior::BLOCK_SHUTDOWN}));
+  return **writer;
+}
+
+// The line for the file. It says that a person wrote it, whatever the text says: only the page can send one, no agent.
+std::optional<std::string> LineOfName(const std::string& json) {
+  constexpr size_t kLongest = 16 * 1024;
+  std::optional<base::DictValue> name = json.size() <= kLongest ? base::JSONReader::ReadDict(json, base::JSON_PARSE_RFC) : std::nullopt;
+  if (!name) return std::nullopt;
+  name->Set("person", true);
+  std::optional<std::string> line = base::WriteJson(*name);
+  if (line) *line += '\n';
+  return line;
+}
+bool AddLine(const base::FilePath& path, const std::string& line) {
+  base::File file(path, base::File::FLAG_OPEN_ALWAYS | base::File::FLAG_APPEND | base::File::FLAG_WIN_SHARE_DELETE);
+  return file.IsValid() && file.WriteAtCurrentPosAndCheck(base::as_byte_span(line));
+}
+// Empty when nobody named anything yet.
+Answer ReadNames(const base::FilePath& path) {
+  base::File file(path, base::File::FLAG_OPEN | base::File::FLAG_READ | base::File::FLAG_WIN_SHARE_DELETE);
+  if (!file.IsValid()) return file.error_details() == base::File::FILE_ERROR_NOT_FOUND ? Text("") : nullptr;
+  std::string text(static_cast<size_t>(std::max<int64_t>(file.GetLength(), 0)), '\0');
+  return file.ReadAndCheck(0, base::as_writable_byte_span(text)) ? Text(std::move(text)) : nullptr;
+}
+
 // {"pid": 7, "id": 1, "path": [0, "options", "key"]}: the function, counted from the innermost, its variable, and then properties.
 bool Look(Recording& recording, const std::string& json) {
   constexpr size_t kLongest = 16 * 1024, kDeepest = 100;
@@ -160,6 +195,18 @@ void Serve(content::BrowserContext* context, const std::string& request, content
   const auto on_file_thread = [&](base::OnceCallback<Answer()> read) {
     base::ThreadPool::PostTaskAndReplyWithResult(FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE}, std::move(read), std::move(reply));
   };
+  // Names are not among the orders below, because OrderOfAgent() shares those. A private window keeps nothing.
+  if (path == "names" || path == "names/new") {
+    if (context->IsOffTheRecord()) return std::move(reply).Run(Text(""));
+    return on_file_thread(base::BindOnce(&ReadNames, context->GetPath().AppendASCII(path == "names" ? kAllNames : kSaidNames)));
+  }
+  if (path.starts_with("names/")) {
+    const std::optional<std::string> line = LineOfName(base::UnescapeBinaryURLComponent(path.substr(std::string_view("names/").size())));
+    if (!line || context->IsOffTheRecord()) return std::move(reply).Run(nullptr);
+    NameWriter().PostTaskAndReplyWithResult(FROM_HERE, base::BindOnce(&AddLine, context->GetPath().AppendASCII(kSaidNames), *line),
+        base::BindOnce([](content::WebUIDataSource::GotDataCallback reply, bool added) { std::move(reply).Run(added ? State() : nullptr); }, std::move(reply)));
+    return;
+  }
   const std::vector<std::string> words = base::SplitString(path, "/", base::KEEP_WHITESPACE, base::SPLIT_WANT_ALL);
   static constexpr auto kOrders = std::to_array<std::string_view>({"rules", "agents", "notice", "continue", "next", "look", "connect", "replay"});
   if (words.size() == 2 && std::ranges::contains(kOrders, words[0])) {
@@ -216,6 +263,24 @@ std::optional<std::string> OrderOfAgent(const std::string& order) {
     if (slash == order.npos || (name != "rules" && name != "continue" && name != "next" && name != "look") || !Obey(nullptr, name, order.substr(slash + 1))) return std::nullopt;
   }
   return base::WriteJson(StateOf()).value_or("{}");
+}
+
+void WriteOutForAgent(base::OnceCallback<void(std::string)> done) {
+  Recording* recording = Recording::Get();
+  if (!recording) return std::move(done).Run(base::WriteJson(StateOf()).value_or("{}"));
+  recording->WriteOut(base::BindOnce([](base::OnceCallback<void(std::string)> done, Recording::Written written) {
+    base::ListValue processes;
+    for (const auto& [number, state, lost, counting] : written.processes) {
+      processes.Append(base::DictValue()
+          .Set("process", static_cast<double>(number))
+          .Set("state", state)
+          .Set("lost", static_cast<double>(lost))
+          .Set("counting", static_cast<double>(counting)));
+    }
+    base::DictValue state = StateOf();
+    state.Set("written", base::DictValue().Set("failed", written.failed).Set("processes", std::move(processes)));
+    std::move(done).Run(base::WriteJson(state).value_or("{}"));
+  }, std::move(done)));
 }
 
 void RegisterInterface(Surroundings surroundings) {

@@ -37,7 +37,7 @@ What the C++ hooks write and every tool reads. Defined in `engine/record_format.
 | Cause | Cause, Run (see below). TaskSchedule, TaskBegin and TaskEnd are reserved for replay and not written |
 | Replay | Answers, AnswerText, Tape, Divergence, Turns: see [REPLAY.md](REPLAY.md). Looked: a variable somebody opened while script stood still, see [STEPPING.md](STEPPING.md) |
 | Evidence | ScriptCompiled, ScriptSeen (the address of a script on a stack that was not recorded itself), FunctionSeen (the function around a position, the first time it is on a stack; `Offset` and `End` are where it starts and ends in the script's text, absent for code outside a function), CookieWrite, CookieRead, WasmCall (see below), ApiCall, Counts (how often things were called by now, see below), ApiAnswer (what a promise from an ApiCall became; both have the same `Edge`), RequestStart (who asked for something from the network: `Name` is the DevTools request id, `Stack` is empty when the HTML or the browser asked; a redirect is not a new start. Without a `Name` the browser process makes the request, for a new document or a worker's script; `Frame` says for which frame), CookieOutcome (written by the browser process: whether a cookie was stored, and the rule that refused it) |
-| V8 trace | PropertyLoad, PropertyStore, Call, Branch, Coverage, FunctionCode, Steps, Calls, Traced, Program, ContextNames, WasmSteps: only in a replay that was asked for a trace, see [TRACER.md](TRACER.md) |
+| V8 trace | PropertyLoad, PropertyStore, Call, Branch, Coverage, FunctionCode, Steps, Calls, Traced, Program, ContextNames, WasmSteps, Build (which V8 wrote the trace): only in a replay that was asked for a trace, see [TRACER.md](TRACER.md) |
 | Network | NetworkRequest, NetworkResponse, NetworkData, SocketData, NetworkEnd (written by the network service, see below) |
 | File | PartBegin (written by the browser process: what the date was at this moment of the recorder's clock) |
 
@@ -121,6 +121,26 @@ keeps them ([INTERFACE.md](INTERFACE.md)). `--c1-no-record` turns this off.
 1. The page process makes the shared ring at its first record, so nothing waits for a connection, and sends it to the browser.
 2. The browser process empties every ring 20 times a second, checks each record and appends it to the file.
 3. When a page process ends or crashes, the browser reads what is left and writes `RingEnd` with the number of lost records.
+
+### When everything is in the file
+
+The order `written` (`C1.order` of an agent, `Recording::WriteOut()` in the browser) answers when **every record that was begun before the
+browser process got the order is in the file**. The browser notes how far each ring is reserved at that moment and reads until it is there, so this is no
+matter of time. No page has to do anything for it. The answer is the state, whose last part is the one written to, with `written`:
+
+| Field | Meaning |
+|---|---|
+| `failed` | the file cannot be written any more, for example because the disk is full. Then nothing below holds |
+| `process` | the number that its records have. The network service is 4294967295 |
+| `state` | `whole`: every record it had begun is there, except the lost ones. `stopped`: after a second a thread was still in the middle of a record; what came after that is missing. `damaged`: its ring held something that is no record and is not read any more. `ended`: it ended after the question; its `RingEnd` says the rest |
+| `lost` | records it could not write because its ring was full, since it began |
+| `counting` | threads that have counted calls and not written the numbers yet |
+
+- **A page that hangs** in a loop is `whole`: its memory is read without its help. One that was halted while it wrote a record is `stopped`.
+- **A process that had ended before** is not named. Its ring was read to the end and its `RingEnd` is in the file.
+- **Not included** is what a page still holds itself: the last numbers of counted calls (at most a second old, see "Last numbers"),
+  recorded answers and turns (at most 100 ms while script runs), and a process so new that its ring has not reached the browser.
+- "In the file" means given to the system. A computer that loses its power can still lose it.
 
 `--c1-record=FILE` writes one file. An existing file is never overwritten, and a page process never learns the path. With
 `--c1-no-record` nothing is recorded and V8 runs its normal machine code.

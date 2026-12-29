@@ -7,6 +7,7 @@ import { OUTPUTS, ruled, ruleOf } from '../src/bytecodes.js';
 import { Shadow, stepsOf } from '../src/shadow.js';
 import { pieceOf, Program } from '../src/step-check.js';
 import { follow } from '../src/taint.js';
+import { KNOWN_LISTS, buildOf, doubtOf, hashOf } from '../src/trace-build.js';
 import { run, skip as noHook } from './hook.js';
 
 const HEADER = process.env.C1_V8_BYTECODES ?? 'C:/src/c1/src/v8/src/interpreter/bytecodes.h';
@@ -20,7 +21,7 @@ function listOf(header) {
     .replace(/\/\*.*?\*\//gs, '')
     .replaceAll('\\\n', ' ')
     .replaceAll('\\\r\n', ' ');
-  const all = text.matchAll(/\bV(?:_TSA)?\((\w+),\s*ImplicitRegisterUse::k(\w+)((?:,\s*OperandType::\w+)*)\s*\)/g);
+  const all = text.matchAll(/\bV(?:_TSA)?\((\w+),\s*ImplicitRegisterUse::k(\w+)((?:\s*,\s*OperandType::\w+)*)\s*\)/g);
   return new Map([...all].map(([, name, use, types]) => [name, { use, types }]));
 }
 // The names that have a formula in src/shadow.js.
@@ -133,4 +134,34 @@ test('comparing with an object or a BigInt keeps what it was made of', { skip: n
     asked.map(([op]) => op),
     ['==', '==', '===', '===', '==', '==', '==='],
   );
+});
+
+const buildRecord = (more) => [
+  {
+    kind: 'Build',
+    fields: { value: JSON.stringify({ v8: '15.9.1', bytecodes: '0', flags: '0', runs: 'ignition', ...more }) },
+  },
+];
+
+test('the list of this V8 is one that the reader knows', { skip }, () => {
+  const hash = hashOf(listOf(fs.readFileSync(HEADER, 'utf8')));
+  assert.ok(
+    KNOWN_LISTS.has(hash),
+    `the list has the hash ${hash}: compare it with ours, then add it to src/trace-build.js`,
+  );
+});
+
+test('a trace names the V8 that wrote it, with the hash of its own list', { skip: skip || noHook }, async () => {
+  const { recording } = await run('1 + 1', true, null, ['--steps']);
+  const build = buildOf(recording.records);
+  assert.equal(build.bytecodes, hashOf(listOf(fs.readFileSync(HEADER, 'utf8'))));
+  assert.match(build.v8, /^\d+\.\d+\.\d+/);
+  assert.equal(build.runs, 'ignition');
+  assert.equal(doubtOf(build), undefined);
+});
+
+test('a trace of a V8 with other bytecodes says that the results can be wrong', () => {
+  assert.match(doubtOf(buildOf(buildRecord({ bytecodes: 'ffffffff' }))), /V8 15\.9\.1, whose bytecodes are other ones/);
+  assert.equal(doubtOf(buildOf(buildRecord({ runs: 'liftoff' }))), undefined);
+  assert.equal(doubtOf(buildOf([])), undefined); // Written before traces named their build
 });

@@ -38,7 +38,7 @@ const recordOf = async (handler, x) => {
 for (const [name, handler] of Object.entries(HANDLERS)) {
   test(`constants in ${name} that the code spells out are read`, { skip }, async () => {
     const { reading, code, run } = await recordOf(handler, 2);
-    assert.equal(reading.state, 'fits', JSON.stringify(reading));
+    assert.equal(reading.state, 'checked', JSON.stringify(reading));
     assert.doesNotMatch(code, /unexplained/);
     for (const x of [2, 9, -4]) assert.equal(run(x), (0, eval)(vm(handler, x)), code);
   });
@@ -60,7 +60,7 @@ test('an object that a handler makes with constants in it is known, also when it
     return r[c[p + 1]];
   })(${x})`;
   const choice = await chooseVm((await traceOf(pair(2)))[0], resultOf);
-  assert.equal(choice.chosen?.state ?? readingOf(choice).state, 'fits', JSON.stringify(readingOf(choice)));
+  assert.equal(choice.chosen?.state ?? readingOf(choice).state, 'checked', JSON.stringify(readingOf(choice)));
   const { code } = decompile(choice.chosen.lifted, choice.chosen.explained);
   const run = new Function('stopped', `return ${code}`)(assert.fail); // Our own code
   for (const x of [2, 9, 0.5]) assert.equal(run(x), (0, eval)(pair(x)), code);

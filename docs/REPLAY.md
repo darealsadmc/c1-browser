@@ -25,7 +25,15 @@ A replay is for studying what was recorded. It only works in a browser that can 
 ## Matching
 
 Calls are matched by realm, API and order. The recording knows the line where a run of equal answers began, and the replay's call has to
-come from the same line. Numbers of scripts can differ between runs, so they are matched up at the first agreement.
+come from the same line. Which script of the recording a script of the replay is, `engine/made_scripts.h` finds out:
+
+1. One that a script made (eval, new Function, a timer with a text) is known by its maker, the place of that call, and there first by its
+   text and then by how many came before. White space at both ends of a text does not count.
+2. Any other is known by its text, or else by its address without the query.
+
+Lines and columns are then moved to where they were in the recorded text. A script with another text keeps its recorded answers, one after
+the other (type 10). Scripts that are in no table are matched up by their number, at the first line that agrees. Not known: a worker or
+blob with another text, when there are several from the same address.
 
 | Type | What happened | What the page is given |
 |---|---|---|
@@ -39,6 +47,7 @@ come from the same line. Numbers of scripts can differ between runs, so they are
 | 7 | it does not fit: an object instead of a number, a buffer of another size | the real one |
 | 8 | it can only be compared, and is not the same | the real one |
 | 9 | the page's address differs in its query, fragment or blob number | its tape, said once |
+| 10 | the script has another text, so its lines say nothing | the recorded one that is next |
 
 Every one of these is a `Divergence` record with the place in the replay's code, the 1st, 2nd, 4th, 8th... time for each API and type.
 
@@ -137,9 +146,14 @@ the APIs above is made anew. These were found by reading them in a recording and
 | `startTime` and `currentTime` of an animation | come from the clock of the renderer |
 | computed style of something that moves | follows from the moment it is read |
 | the boundary of a `FormData` body, in its text and in `content-type` | random, made by Blink outside of `kAnswered` |
+| names, files, descriptions and types of plugins (`Plugin`, `MimeType`) with Brave's shields on | made up by the key of the shields |
 | session number and `ice-ufrag` of an `RTCPeerConnection` offer, and the `RTCCertificate` | random, made by WebRTC |
 
 The list is what somebody looked for, so it can be longer. The report of a replay names these and says so.
+
+What a page read of its plugins is in both recordings, so the two are compared (`src/unkept.js`). When a page or worker read other values, or
+the same ones in another order, the replay does not count as the same, and the report names what differs. A session that was saved without
+them, and whose recording is gone, says that nobody knows. Only which values there were is compared, not how often each was read.
 
 ## Records
 
@@ -171,6 +185,14 @@ entry that uses it. Together these may take 8 MB a second for each thread; beyon
 `Tape` (62) is `Type` ("page" or "worker"), `Url`, `Path` and `Value`, packed the same way with all texts inside. `Order` holds the turns of the
 thread for the first page of it: how many in a row, length of the reason, the reason; or length 0 and the number of one that came before. Page processes may not write it.
 
+`Scripts` (75), also only written by our tools, is `Type`, `Url`, `Path` and `Value`: twelve varints for each script of that page, frame or
+worker, in the order in which they came. Its number (each script of a recording has its own), those of the maker, line and column of the call
+that made it (0 0 0 for none), FNV-1a of its address (0 for none), length and FNV-1a of its text, the same without the white space at both
+ends, and what stands before that: units, ends of lines, and units on the first line of the code.
+
+`ScriptMatch` (76) is written in a replay: `Script`, and in `Value` the number of the recorded script, whether the text is the same, ends of
+lines and units on the first line before it now and then, and units before it now and then.
+
 `Divergence` (63) is `Type`, `Api`, `Offset` (number of the call), `Count`, `Stack` (the replay's code), `Script`, `Line` and `Column` (what
 the recording has there) and `Value` (what the page was given). One with a `Reason` says why nothing is replayed at all.
 
@@ -194,9 +216,22 @@ of which only the seed is kept.
 ## Order
 
 `Turns` say in which order the browser started code: timers, events, messages, answers. `c1 replay` names the first turn that came in another
-order. On small pages most of it follows by itself. Two things are held until it is their turn: **timers** that are due at nearly the same time,
-and **messages** of dedicated workers, of windows and over ports. `core/c1/turn_order.cc` does it, and only in a replay.
+order. Little of it follows by itself: answers of the network come at once and not after the time the server took, or later when they are
+large, and timers are due at nearly the same time. So a replay holds what comes too early until it is its turn. One place decides who is
+next, `core/c1/turn_order.cc`, and only in a replay; all others ask it.
 
+| what | held | where it asks |
+|---|---|---|
+| timers | yes | `DOMTimer::Fired` |
+| messages of dedicated workers, windows and ports | yes | see below |
+| callbacks for a frame | yes, until the next frame | `FrameRequestCallbackCollection` |
+| scripts with an address: async, in order, blocking the parser, deferred | yes | `ScriptRunner`, `HTMLParserScriptRunner` |
+| the parser | it stops behind the recorded tag and goes on in its turn | `HTMLDocumentParser` |
+| events from a queue (media and others), `load` and `error` of images | yes, when code listens | `EventQueue`, `ImageLoader` |
+| when an answer of the network ended | recorded, not held | `ResourceLoadObserver` |
+| module scripts, scripts without an address, answers given to `fetch` and XMLHttpRequest, all other events, promises, idle callbacks | no | |
+
+- The order is there before the first code of a page runs, and not only with the first answer that it asks for (issue 114).
 - The tape of the first page of a thread carries the turns of the thread, with reasons as text, because their numbers differ between runs.
   `OrderBook` in `src/order.js` and `Describe()` in `recorder.cc` must make the same text. The event that hands over a message goes by the
   text of the message.
@@ -205,12 +240,20 @@ and **messages** of dedicated workers, of windows and over ports. `core/c1/turn_
 - `DOMTimer::Fired`, `PostMessageToWorkerObject`, `WorkerGlobalScope::ReceiveMessage`, `LocalDOMWindow::DispatchPostMessage`,
   `LocalFrame::PostMessageEvent` and `MessagePort::DispatchMessageEvent` ask whether they are next. If not, they are put on a
   list and leave. The list is looked at after every turn. No thread is blocked, so nothing can lock up.
-- What the recording does not have among the next 256 entries is not held. Two that read the same keep their own order.
-- When nothing moves for a second, what waits longest goes first. After five of those in a row this is another run, and nothing is held any more.
+- What the recording does not have among the next 256 entries is not held. Two that read the same keep their own order. A script is looked
+  for in the whole recording, because one that is ready far too early must not run.
+- A callback for a frame that comes too early is kept for the next frame, and nothing is put on the list.
+- What comes next may never come, because this run is another one. So waiting has an end, and what waits and comes first in the recording
+  then goes first:
+  - after 1 second, or after 10 while a page of the thread waits for an answer or its document still comes in. Not after 10 when a timer is
+    next, which no answer brings, and not for requests that were open already when something was passed over: they may never end.
+  - after 0.1 seconds when something of the same name was passed over before and has not come since.
+  - A script more than 256 entries ahead is not let go this way. Only what is next is passed over.
+- After five of those in a row, or 30 seconds of such waiting in one thread, the order is given up and nothing is held any more. The report
+  says so: which turn it waited for and what went first instead. These are per thread; a page with frames of other sites has several.
 - Between threads nothing else is needed: a message cannot come before it was sent.
 
-Not held: redraws, events, promises, network answers and the first run of a script. A large page therefore leaves the recorded order early, and
-at another place in each replay. Each of these is decided by real time, which no tape gives back:
+Why it has to be held. Each of these is decided by real time, which no tape gives back:
 
 - The HTML parser gives the thread back when it has worked for 10 ms (`GetDefaultTimedBudget` in `html_document_parser.cc`). Whether a redraw or an
   event comes between two scripts of the page depends on whether the first ended after 9.8 or 10.1 ms.
@@ -219,16 +262,16 @@ at another place in each replay. Each of these is decided by real time, which no
 
 `same` in the report is the place of the first difference. It does not say how many turns came in order after that.
 
-That is enough for a page to leave the recorded way, and it does so in both directions (`test/replay-arrival.test.js`, issue 31):
+Known limits:
 
-- **Too early.** Answers come at once and not after the time the server took. Three scripts that were answered in the order 2, 3, 1 run as
-  1, 2, 3. The same page keeps its order when each answer is handed over after its recorded wait, so nothing else is to blame.
-- **Too late.** All answers go through one debugging connection as base64. A small script that was asked for together with 20 answers of 1 MB
-  ran after 780 ms in the recording and after 1,350 to 1,440 ms in three replays, with 92 to 173 redraws before it and not none. With answers
-  of 1 KB it is never late. The redraws in between read the clock, so the first difference in the answers is a clock and not the script.
-
-Timers do wait for such a script, but no longer than the second of patience (`kPatience`), also while its answer is still on its way. And
-nothing waits before the page has asked for its first answer, because the order comes with that (issue 114).
+- A script is held by the address it was asked for. After a redirect, or with a `sourceURL` in it, the recording has another name, and it is
+  not held. `c1 replay` still names the first turn that came in another order.
+- An older recording does not say where the parser stopped or when an answer ended. It is replayed with the rest.
+- All answers go through one debugging connection as base64. A small script that was asked for together with 20 answers of 1 MB ran after
+  780 ms in the recording and after 1,350 to 1,440 ms in three replays, with 92 to 173 redraws before it and not none
+  (`test/replay-arrival.test.js`, issue 31). Now the redraws wait for it, so this costs time and no longer the order. Cheaper would be: the
+  browser reads the answers from a file that the replay names, as it reads the tape, so that no byte goes through the connection; or, without
+  a change to the engine, the small ones are handed over before the large ones. Neither is done.
 
 **No waiting.** With `--c1-replay-fast`, which `src/replay.js` gives, a timer that is next in the order and already set goes off at once. The
 clocks say what they said in the recording, so the page cannot tell.

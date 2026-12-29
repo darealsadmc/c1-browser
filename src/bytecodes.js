@@ -8,7 +8,7 @@ const RULES = {
   made: `ArrayDestructure CallJSRuntime CallRuntime CallRuntimeForPair CloneObject ConstructForwardAllArgs
     CreateArrayFromIterable CreateBlockContext CreateCatchContext CreateClosure CreateEvalContext
     CreateFunctionContext CreateFunctionContextWithCells CreateMappedArguments CreateRegExpLiteral CreateRestParameter
-    CreateUnmappedArguments CreateWithContext Debugger DeletePropertySloppy DeletePropertyStrict ForInEnumerate
+    CreateUnmappedArguments CreateWithContext Debugger ForInEnumerate
     ForInNext ForInPrepare ForOfNext GetIterator GetTemplateObject InvokeIntrinsic SetPendingMessage SetPrivateField
     SetPrototypeProperties ToName ToString`,
   outside: `GetNamedPropertyFromSuper GetPrivateField LdaModuleVariable ResumeGenerator`,

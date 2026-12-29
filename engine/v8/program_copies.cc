@@ -10,6 +10,8 @@
 #include <map>
 #include <vector>
 
+#include "src/execution/isolate.h"
+#include "src/handles/global-handles-inl.h"
 #include "src/objects/elements-kind.h"
 #include "src/objects/fixed-array-inl.h"
 #include "src/objects/js-array-buffer-inl.h"
@@ -66,11 +68,18 @@ bool Take(Tagged<i::Object> object, uint64_t first, uint64_t count, Elements& to
   if (i::IsJSTypedArray(object)) {
     Tagged<i::JSTypedArray> array = i::Cast<i::JSTypedArray>(object);
     size_t bytes = 0;
-    const i::ElementsKind kind = array->GetElementsKind();
+    i::ElementsKind kind = array->GetElementsKind();
+    if (i::IsRabGsabTypedArrayElementsKind(kind)) kind = i::GetCorrespondingNonRabGsabElementsKind(kind);
     const char* type = TypeOf(kind, bytes);
-    if (!type || array->WasDetached() || array->IsVariableLength()) return false;
+    if (!type || array->WasDetached()) return false;
+    uint64_t size = array->is_length_tracking() ? 0 : array->byte_length();
+    if (array->IsVariableLength()) {  // V8's own function for this is not exported.
+      const uint64_t all = i::Cast<i::JSArrayBuffer>(array->buffer())->GetByteLength(), from = array->byte_offset();
+      if (from > all || size > all - from) return false;  // The buffer has shrunk.
+      if (array->is_length_tracking()) size = all - from;
+    }
+    to.length = size / bytes;
     to.type = type;
-    to.length = array->byte_length() / bytes;
     const auto* data = static_cast<const uint8_t*>(array->DataPtr());
     for (uint64_t n = first; n < to.length && n - first < count; n++) to.values.push_back(Element(kind, data + n * bytes));
     return true;
@@ -116,13 +125,29 @@ struct ProgramCopies::Impl {
   struct Program {
     std::vector<double> values;  // The last copy
     uint32_t copies = 0;
+    i::IndirectHandle<i::Object> object;  // A global handle: the program is still wanted when the VM has let it go.
+    uint32_t script = 0, function = 0, offset = 0;  // Who read it when it was copied
   };
+  i::Isolate* const isolate;
   StreamWriter& writer;
   const TraceHost host;
   std::map<uint32_t, Program> programs;
+
+  void Write(uint32_t id, Program& program, Elements now, uint64_t place, bool unread) {
+    Packer packed;
+    for (const double v : now.values) packed.Number(v);
+    if (host.wait) host.wait();
+    auto r = writer.Begin(Kind::kProgram, 0, host.now ? host.now() : 0);
+    r.U64(Id::kObject, id).U64(Id::kCount, program.copies).U64(Id::kOffset, place).U64(Id::kTotal, now.length)
+        .U64(Id::kScript, program.script).U64(Id::kFunction, program.function).U64(Id::kSite, program.offset).Latin1(Id::kType, now.type);
+    if (unread) r.U64(Id::kFlags, 1);
+    r.Bytes(Id::kValue, packed.out()).Commit();
+    program.copies++;
+    program.values = std::move(now.values);
+  }
 };
 
-ProgramCopies::ProgramCopies(StreamWriter& writer, const TraceHost& host) : impl_(new Impl{writer, host, {}}) {}
+ProgramCopies::ProgramCopies(i::Isolate* isolate, StreamWriter& writer, const TraceHost& host) : impl_(new Impl{isolate, writer, host, {}}) {}
 ProgramCopies::~ProgramCopies() = default;
 bool ProgramCopies::Knows(uint32_t id) const { return impl_->programs.contains(id); }
 
@@ -134,6 +159,7 @@ void ProgramCopies::Read(uint32_t id, Tagged<i::Object> object, Tagged<i::Object
   if (found == impl_->programs.end()) {
     if (!fetch) return;
     found = impl_->programs.try_emplace(id).first;
+    found->second.object = impl_->isolate->global_handles()->Create(object);
   }
   Impl::Program& program = found->second;
   if (program.copies >= kMostCopies) return;
@@ -145,14 +171,22 @@ void ProgramCopies::Read(uint32_t id, Tagged<i::Object> object, Tagged<i::Object
     now = {};
   }
   if (!Take(object, 0, kMostElements, now)) return;
-  Packer packed;
-  for (const double v : now.values) packed.Number(v);
-  if (impl_->host.wait) impl_->host.wait();
-  impl_->writer.Begin(Kind::kProgram, 0, impl_->host.now ? impl_->host.now() : 0)
-      .U64(Id::kObject, id).U64(Id::kCount, program.copies).U64(Id::kOffset, place).U64(Id::kTotal, now.length)
-      .U64(Id::kScript, script).U64(Id::kFunction, function).U64(Id::kSite, offset).Latin1(Id::kType, now.type).Bytes(Id::kValue, packed.out()).Commit();
-  program.copies++;
-  program.values = std::move(now.values);
+  program.script = script;
+  program.function = function;
+  program.offset = offset;
+  impl_->Write(id, program, std::move(now), place, false);
+}
+
+void ProgramCopies::Look() {
+  for (auto& [id, program] : impl_->programs) {
+    if (!program.copies || program.copies >= kMostCopies) continue;
+    Elements now;
+    if (!Take(*program.object, 0, kMostElements, now)) continue;
+    const auto [before, after] = std::ranges::mismatch(program.values, now.values, Same);
+    if (before == program.values.end() && after == now.values.end()) continue;
+    const uint64_t place = static_cast<uint64_t>(after - now.values.begin());
+    impl_->Write(id, program, std::move(now), place, true);
+  }
 }
 
 }  // namespace c1

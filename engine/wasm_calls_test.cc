@@ -10,10 +10,64 @@ struct Value {
   uint64_t bits;
 };
 
+// Two instances of a module, whose wrappers count as V8's do: -1 tells about the call, anything lower only counts up.
+void CallsThatPass() {
+  WasmCalls calls;
+  int budget[2] = {-1, -1}, told = 0, dropped = 0;
+  std::vector<uint64_t> full;
+  auto left = [&](uintptr_t c) { return static_cast<uint32_t>(-1 - budget[c]); };
+  auto set = [&](uintptr_t c, uint32_t n) { budget[c] = -1 - static_cast<int>(n); };
+  auto call = [&](uintptr_t instance) {
+    if (budget[instance] < -1) { budget[instance]++; return; }
+    told++;
+    WasmCalls::Function* f = calls.Count(5, 1, true, [](auto&) {}, left);
+    if (f->Wanted() && !f->Close()) full.push_back(f->calls);
+    calls.LetPass(*f, [&](uintptr_t c) { return c == instance; }, [&] { return instance; }, set);
+  };
+  uint64_t total = 0;
+  auto sum = [&](const WasmCalls::Function& f) { total = f.calls; };
+
+  // One instance: the same calls are written as if every one had been told.
+  for (int i = 0; i < 100000; i++) call(0);
+  CHECK((full == std::vector<uint64_t>{1024, 2048, 4096, 8192, 16384, 32768, 65536}) && told == 1000 + 7);
+  CHECK(calls.Look(left, set));
+  calls.Totals(sum);
+  CHECK(total == 100000);
+
+  // Nobody calls, so nothing is watched any more, and the next call is told. After that they pass again.
+  CHECK(!calls.Look(left, set) && budget[0] == -1);
+  told = 0;
+  for (int i = 0; i < 500; i++) call(0);
+  CHECK(told == 1 && calls.Look(left, set));
+  calls.Totals(sum);
+  CHECK(total == 100500);
+
+  // Two at once: no call is lost, and records come at most a little late.
+  for (int i = 0; i < 100000; i++) call(i % 3 == 0);
+  CHECK(calls.Look(left, set));
+  calls.Totals(sum);
+  CHECK(total == 200500 && full.size() == 8 && full.back() >= 131072 && full.back() < 2 * 131072);
+
+  // The end of V8. What is asked later must not go there.
+  for (int i = 0; i < 77; i++) call(0);
+  calls.StopPassing(left, set, [&](uintptr_t) { dropped++; });
+  CHECK(dropped == 2 && budget[0] == -1 && budget[1] == -1);
+  auto never = [](auto...) { CHECK(false); return 0u; };
+  CHECK(!calls.Look(never, never));
+  calls.Totals(sum);
+  CHECK(total == 200577);
+  told = 0;
+  call(1);
+  CHECK(told == 1);
+}
+
 int main() {
+  CallsThatPass();
   WasmCalls calls;
   int met = 0;
-  auto call = [&](uint32_t number, bool into) { return calls.Count(5, number, into, [&](auto& f) { met++; f.name = "f"; }); };
+  auto call = [&](uint32_t number, bool into) {
+    return calls.Count(5, number, into, [&](auto& f) { met++; f.name = "f"; }, [](uintptr_t) { return 0u; });
+  };
 
   // A loop leaves few records, but the total is exact.
   uint64_t full = 0, total = 0;

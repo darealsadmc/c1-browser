@@ -24,11 +24,18 @@ const PLACES = {
 };
 for (const [name, script] of Object.entries(PLACES)) {
   test(`an input is an input, given ${name}`, { skip }, async () => {
-    for (const given of ['5', '0', 'null', 'false', "''"]) {
+    // There are only a few other inputs to try for the last two.
+    for (const [given, state] of [
+      ['5', 'checked'],
+      ['0', 'checked'],
+      ["''", 'checked'],
+      ['null', 'fits'],
+      ['false', 'fits'],
+    ]) {
       const [records] = await traceOf(script(given));
       const choice = await chooseVm(records, resultOf);
       const reading = readingOf(choice);
-      assert.equal(reading.state, 'fits', `${given}: ${reading.candidates[0]?.dropped}`);
+      assert.equal(reading.state, state, `${given}: ${reading.candidates[0]?.dropped}`);
       const { code, params } = decompile(choice.chosen.lifted, choice.chosen.explained);
       assert.equal(params.length, 1, code);
       const program = new Function(`return ${code}`)();

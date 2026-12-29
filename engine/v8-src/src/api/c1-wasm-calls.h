@@ -8,8 +8,10 @@
 #include "src/api/c1-wasm-hook.h"
 #include "src/base/atomicops.h"
 #include "src/execution/arguments-inl.h"
+#include "src/handles/global-handles-inl.h"
 #include "src/numbers/conversions-inl.h"
 #include "src/objects/bigint.h"
+#include "src/objects/cell-inl.h"
 #include "src/objects/fixed-array-inl.h"
 #include "src/objects/js-array-inl.h"
 #include "src/objects/oddball-inl.h"
@@ -29,6 +31,7 @@ struct C1WasmMoment {
   const wasm::CanonicalSig* sig;
   const uint8_t* params;        // Arguments already turned into WASM's own numbers, or null
   DirectHandle<Object> values;  // JavaScript values: a single one, or a FixedArray of them
+  DirectHandle<Cell> budget;    // Below 0 while recording. -1 tells the hook; a lower number only counts up by one with each call.
   uint32_t skip = 0;            // How many of that list do not count: the receiver
 };
 
@@ -115,7 +118,7 @@ inline Tagged<Object> C1JSToWasmCall(Isolate* isolate, const RuntimeArguments& a
   HandleScope scope(isolate);
   auto data = SbxCast<WasmExportedFunctionData>(TrustedCast<TrustedObject>(args[0]));
   const C1WasmMoment at{direct_handle(data->instance_data(), isolate), data->internal()->sig(), reinterpret_cast<const uint8_t*>(args[2].ptr()),
-                        direct_handle(args[3], isolate)};
+                        direct_handle(args[3], isolate), direct_handle(data->wrapper_budget(), isolate)};
   return isolate->heap()->ToBoolean(C1TellWasm(isolate, C1PhaseOf(args), args[1].ptr(), true, data->function_index(), &at));
 }
 
@@ -126,7 +129,7 @@ inline Tagged<Object> C1WasmToJSCall(Isolate* isolate, const RuntimeArguments& a
   if (!data->has_importing_instance_data()) return ReadOnlyRoots(isolate).false_value();
   const auto phase = C1PhaseOf(args);
   const C1WasmMoment at{direct_handle(data->importing_instance_data(), isolate), data->sig(), nullptr, direct_handle(args[3], isolate),
-                        phase == v8::c1::WasmCall::kBegin ? 1u : 0u};
+                        direct_handle(data->wrapper_budget(), isolate), phase == v8::c1::WasmCall::kBegin ? 1u : 0u};
   const int import = static_cast<int>(C1ImportNumber::decode(data->bit_field()));
   return isolate->heap()->ToBoolean(C1TellWasm(isolate, phase, args[1].ptr(), false, import, &at));
 }
@@ -140,6 +143,22 @@ bool SetWasmHook(WasmHook hook) {
   i::g_c1_wasm_hook.store(hook, std::memory_order_relaxed);
   return !i::v8_flags.turbo_inline_js_wasm_calls && !i::v8_flags.wasm_in_js_inlining_wrapper && !i::v8_flags.wasm_jitless;
 }
+
+static v8::internal::Tagged<v8::internal::Cell> CellOf(WasmCounter counter) {
+  namespace i = v8::internal;
+  return i::Cast<i::Cell>(i::Tagged<i::Object>(*reinterpret_cast<i::Address*>(counter)));
+}
+WasmCounter NewWasmCounter(const WasmCall& call) {
+  namespace i = v8::internal;
+  auto* isolate = reinterpret_cast<i::Isolate*>(call.isolate);
+  return reinterpret_cast<WasmCounter>(isolate->global_handles()->Create(*static_cast<const i::C1WasmMoment*>(call.inside)->budget).location());
+}
+bool IsWasmCounterOf(WasmCounter counter, const WasmCall& call) {
+  return CellOf(counter) == *static_cast<const v8::internal::C1WasmMoment*>(call.inside)->budget;
+}
+void LetWasmCallsPass(WasmCounter counter, uint32_t calls) { CellOf(counter)->set_value(v8::internal::Smi::FromInt(-1 - static_cast<int>(calls))); }
+uint32_t WasmCallsLeft(WasmCounter counter) { return static_cast<uint32_t>(-1 - v8::internal::Smi::ToInt(CellOf(counter)->value())); }
+void DropWasmCounter(WasmCounter counter) { v8::internal::GlobalHandles::Destroy(reinterpret_cast<v8::internal::Address*>(counter)); }
 
 size_t WasmValues(const WasmCall& call, std::span<WasmValue> out) {
   namespace i = v8::internal;

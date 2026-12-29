@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "answers.h"
+#include "made_scripts.h"
 
 namespace c1 {
 
@@ -33,9 +34,11 @@ enum class Match : uint64_t {
   kOtherKind = 7,    // The recorded answer does not fit: an object instead of a number, a buffer of another size.
   kOtherContent = 8, // Could only be compared, and is not the same.
   kSimilarPage = 9,  // The page has another address, for example another number in it. Said once for a page.
+  kOtherText = 10,   // The recorded answer was given back in the order of the calls, because the script has another text and its lines say nothing.
+  kOrderGivenUp = 11,  // Of a thread and not of an answer: too much of the recorded order never came. Nothing waits from here on.
 };
 // For the others the page was given the browser's own answer.
-constexpr bool HandedBack(Match m) { return m == Match::kSame || m == Match::kOutOfOrder; }
+constexpr bool HandedBack(Match m) { return m == Match::kSame || m == Match::kOutOfOrder || m == Match::kOtherText; }
 
 // Whether a value can be made again from this UTF-16 JSON. The recorder puts these where it left something out; see Inside in recorder.cc.
 inline bool SaysAll(std::string_view json) {
@@ -78,6 +81,8 @@ class AnswerTape {
   };
   struct Found { Match match; C1_RAW const Run* run; };  // `run` is what the recording has here, also when it was not used. Null if nothing.
 
+  // Knows which recorded script a script of this run is. Has to stay where it is.
+  void Follow(const MadeScripts& scripts) { made_ = &scripts; }
   // `tape` has to stay where it is. False when it is damaged; what came before the damage is kept.
   bool Load(std::span<const uint8_t> tape) {
     tape_ = tape;
@@ -139,17 +144,19 @@ class AnswerTape {
     if (it == tracks_.end()) return {Match::kNeverCalled, nullptr};
     Track& t = it->second;
     // Inside a run every answer is the same, so only its beginning is checked.
-    if (t.left) { t.left -= use; return Give(t, t.now, false); }
+    if (t.left) { t.left -= use; return Give(t, t.now); }
     SkipUsed(t);
     if (t.front == t.runs.size()) return {Match::kNoneLeft, t.runs.empty() ? nullptr : &t.runs.back()};
-    if (!t.runs[t.front].has_place) return use ? Take(t, t.front, false) : Give(t, t.front, false);
+    if (!t.runs[t.front].has_place) return use ? Take(t, t.front) : Give(t, t.front);
     const std::optional<StackFrame> here = place();
-    if (!here || Agree(t.runs[t.front].place, *here)) return use ? Take(t, t.front, false, here) : Give(t, t.front, false);
+    const Fit first = here ? FitTo(t.runs[t.front].place, *here) : Fit::kYes;
+    const Match said = first == Fit::kOtherText ? Match::kOtherText : Match::kSame;
+    if (first != Fit::kNo) return use ? Take(t, t.front, said, here) : Give(t, t.front, said);
     size_t seen = 0;
     for (size_t i = t.front + 1; i < t.runs.size() && seen < kLookAhead; i++) {
       if (t.runs[i].used) continue;
       seen++;
-      if (t.runs[i].has_place && Agree(t.runs[i].place, *here)) return use ? Take(t, i, true, here) : Give(t, i, true);
+      if (t.runs[i].has_place && FitTo(t.runs[i].place, *here) != Fit::kNo) return use ? Take(t, i, Match::kOutOfOrder, here) : Give(t, i, Match::kOutOfOrder);
     }
     const Run* expected = &t.runs[t.front];
     // Runs whose line never comes again would fill the window in the end.
@@ -192,22 +199,25 @@ class AnswerTape {
     return true;
   }
   // The number of a script can differ from run to run, so it is learned from the first call that agrees on line and column.
+  Fit FitTo(const StackFrame& recorded, const StackFrame& here) const {
+    return made_ ? FitOf(*made_, recorded, here, Agree(recorded, here)) : Agree(recorded, here) ? Fit::kYes : Fit::kNo;
+  }
   bool Agree(const StackFrame& recorded, const StackFrame& here) const {
     if (recorded.line != here.line || recorded.column != here.column) return false;
     auto it = scripts_.find(recorded.script);
     return it == scripts_.end() || it->second == here.script;
   }
-  Found Take(Track& t, size_t i, bool jumped, std::optional<StackFrame> here = {}) {
+  Found Take(Track& t, size_t i, Match match = Match::kSame, std::optional<StackFrame> here = {}) {
     Run& run = t.runs[i];
     if (here && run.has_place) scripts_.emplace(run.place.script, here->script);
     run.used = true;
     t.now = i;
     t.left = run.count - 1;
-    return Give(t, i, jumped);
+    return Give(t, i, match);
   }
-  static Found Give(const Track& t, size_t i, bool jumped) {
+  static Found Give(const Track& t, size_t i, Match match = Match::kSame) {
     const Run& run = t.runs[i];
-    return {run.kind == AnswerKind::kNotKept ? Match::kNotKept : jumped ? Match::kOutOfOrder : Match::kSame, &run};
+    return {run.kind == AnswerKind::kNotKept ? Match::kNotKept : match, &run};
   }
   static void SkipUsed(Track& t) {
     while (t.front < t.runs.size() && t.runs[t.front].used) t.front++;
@@ -216,6 +226,7 @@ class AnswerTape {
   C1_RAW std::span<const uint8_t> tape_;
   std::unordered_map<std::string, Track, NameHash, std::equal_to<>> tracks_;
   std::unordered_map<uint32_t, uint32_t> scripts_;
+  C1_RAW const MadeScripts* made_ = nullptr;
 };
 inline AnswerTape::AnswerTape() = default;
 inline AnswerTape::~AnswerTape() = default;

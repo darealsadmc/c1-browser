@@ -16,7 +16,7 @@ class ProgramCopies {
   static constexpr uint32_t kMostElements = 4 << 20;  // Of one copy. The record says how long the program is.
   static constexpr uint32_t kMostCopies = 200;        // Of one object
 
-  ProgramCopies(StreamWriter& writer, const TraceHost& host);
+  ProgramCopies(v8::internal::Isolate* isolate, StreamWriter& writer, const TraceHost& host);
   ~ProgramCopies();
 
   // Before an element of `object` is read. `fetch`: this read was named as the one that fetches the VM's instructions, so the object is a
@@ -24,6 +24,9 @@ class ProgramCopies {
   void Read(uint32_t id, v8::internal::Tagged<v8::internal::Object> object, v8::internal::Tagged<v8::internal::Object> index, bool fetch,
             uint32_t script, uint32_t function, uint32_t offset);
   bool Knows(uint32_t id) const;
+  // Copies every program that is not what its last copy says, though nobody has read the change: a VM can write code that never runs, or
+  // wipe it. Between tasks only, and while V8 is there.
+  void Look();
 
  private:
   struct Impl;

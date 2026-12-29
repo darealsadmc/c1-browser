@@ -60,7 +60,7 @@ const working = (o) => `(function (x) { (function (o, y) {
 test('a browser object that the input chooses is no part of the program', { skip }, async () => {
   const [records] = await traceOf(working('x ? Math : { abs: (v) => v * 2 }'));
   const reading = readingOf(await chooseVm(records, resultOf));
-  assert.equal(reading.state, 'assumed');
+  assert.equal(reading.state, 'differs', 'the trial met the other object');
   assert.match(reading.assumed.join(), /being Math/);
 });
 test('a browser object that the script names is a part of the program', { skip }, async () => {

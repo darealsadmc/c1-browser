@@ -55,7 +55,8 @@ async function counted(t) {
   return all;
 }
 
-const todo = 'Storage read as a property'; // For all three: nothing in an answer says that these are missing.
+// Seen passing with build 52. An older one does not count these, and nothing in its answer says so.
+const todo = 'needs build 52';
 test('calls of the same objects are counted', { skip, timeout: 60000 }, async (t) => {
   counts = await counted(t);
   assert.ok(

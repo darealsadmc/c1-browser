@@ -5,6 +5,7 @@ import { cutOf } from './cut-values.js';
 import { packTurns } from './order.js';
 import { Buffer, crc32 } from './platform.js';
 import { readRecording, RecordingReader } from './recording.js';
+import { packScripts } from './script-table.js';
 
 // Numbers of engine/answer_tape.h.
 const WHY = {
@@ -17,8 +18,12 @@ const WHY = {
   7: 'the recorded answer does not fit here',
   8: 'this can only be compared, and it is not the same',
   9: 'the page has a slightly different address',
+  10: 'the script has another text in this run, so its recorded answers were given one after the other',
 };
+const ORDER_GIVEN_UP = 11;
+// The recorded answer was given, but the run was not the same.
 const OUT_OF_ORDER = 6;
+const OTHER_TEXT = 10;
 const SIMILAR_PAGE = 9;
 
 const calls = (runs) => runs.reduce((n, r) => n + r.count, 0);
@@ -43,7 +48,8 @@ export class AnswerBook {
     const at = `${thread}:${r.realm}`;
     const f = r.fields;
     if (r.kind === 'StreamBegin' && f.type === 'worker') this.#workers.add(thread);
-    else if (r.kind === 'Turns') this.#keeps = true; // Every browser that writes these also keeps answers.
+    else if (r.kind === 'Turns')
+      this.#keeps = true; // Every browser that writes these also keeps answers.
     else if (r.kind === 'RealmBegin') {
       this.#urls.set(at, f.url ?? '');
       this.#paths.set(at, f.path ?? '');
@@ -188,35 +194,40 @@ const LATIN1 = 4;
 const BYTES = 3;
 const [TYPE, URL_FIELD, VALUE, PATH, ORDER] = [2, 5, 8, 20, 51];
 const TAPE = 62;
+const SCRIPTS = 75;
 const MAGIC = Buffer.from([0x43, 0x31, 0x52, 0x45, 0x43, 0, 0, 1]);
 
 // The tape file: a recording with nothing but Tape records. `change(run, realm)` may return another run, or
 // several for its parts, to see what follows from it. `threads` are those of an OrderBook; the first realm of a thread
-// carries the order for all of it.
-export function makeTapes(realms, change = (run) => run, threads = []) {
+// carries the order for all of it. `tables` are those of a ScriptBook.
+export function makeTapes(realms, change = (run) => run, threads = [], tables = []) {
   const out = [MAGIC];
-  const orders = new Map(threads.map((t) => [t.thread, packTurns(t.turns)]));
-  for (const realm of realms) {
-    const packed = new AnswerWriter();
-    for (const runs of realm.apis.values()) for (const run of runs)
-      for (const part of [change(run, realm)].flat()) packed.add({ ...part, real: false });
+  const put = (kind, { worker, url, path }, value, more = []) => {
     const fields = [
-      field(TYPE, LATIN1, Buffer.from(realm.worker ? 'worker' : 'page')),
-      field(URL_FIELD, LATIN1, Buffer.from(realm.url, 'latin1')),
-      field(VALUE, BYTES, packed.bytes()),
+      field(TYPE, LATIN1, Buffer.from(worker ? 'worker' : 'page')),
+      field(URL_FIELD, LATIN1, Buffer.from(url, 'latin1')),
+      field(VALUE, BYTES, value),
+      ...(path ? [field(PATH, LATIN1, Buffer.from(path, 'latin1'))] : []),
+      ...more,
     ];
-    if (realm.path) fields.push(field(PATH, LATIN1, Buffer.from(realm.path, 'latin1')));
-    const thread = `${realm.process}:${realm.stream}`;
-    const order = realm.order ?? orders.get(thread);
-    orders.delete(thread);
-    if (order?.length) fields.push(field(ORDER, BYTES, order));
     const rest = Buffer.concat([Buffer.alloc(8 + 24), ...fields]);
-    rest.writeUInt32LE(TAPE, 4); // The process before it and the envelope after it stay 0: no page wrote this.
+    rest.writeUInt32LE(kind, 4); // The process before it and the envelope after it stay 0: no page wrote this.
     const head = Buffer.alloc(8);
     head.writeUInt32LE(rest.length, 0);
     head.writeUInt32LE(crc32(rest), 4);
     out.push(head, rest);
+  };
+  const orders = new Map(threads.map((t) => [t.thread, packTurns(t.turns)]));
+  for (const realm of realms) {
+    const packed = new AnswerWriter();
+    for (const runs of realm.apis.values())
+      for (const run of runs) for (const part of [change(run, realm)].flat()) packed.add({ ...part, real: false });
+    const thread = `${realm.process}:${realm.stream}`;
+    const order = realm.order ?? orders.get(thread);
+    orders.delete(thread);
+    put(TAPE, realm, packed.bytes(), order?.length ? [field(ORDER, BYTES, order)] : []);
   }
+  for (const table of tables) put(SCRIPTS, table, table.packed ?? packScripts(table.scripts));
   return Buffer.concat(out);
 }
 
@@ -233,6 +244,13 @@ export function readTapes(bytes) {
       }
       return { worker: f.type === 'worker', url: f.url ?? '', path: f.path ?? '', order: f.order, apis };
     });
+}
+
+// The tables of scripts in a tape file, as makeTapes() takes them.
+export function readTables(bytes) {
+  return readRecording(bytes)
+    .records.filter((r) => r.kind === 'Scripts')
+    .map(({ fields: f }) => ({ worker: f.type === 'worker', url: f.url ?? '', path: f.path ?? '', packed: f.value }));
 }
 
 // The browser makes every blob address. A replay has it use the recorded one where it can; media sources and older
@@ -257,6 +275,7 @@ export function compareReplay(recorded, replay, { exact = true } = {}) {
   const scripts = new Map();
   const names = new Map();
   const divergences = [];
+  const gaveUp = [];
   let problem = null;
   const where =
     (at) =>
@@ -272,6 +291,7 @@ export function compareReplay(recorded, replay, { exact = true } = {}) {
     else if (r.kind === 'FunctionSeen') names.set(`${at}:${f.script}:${f.line}:${f.column}`, f.name);
     else if (r.kind === 'Divergence') {
       if (f.reason) problem ??= f.reason;
+      else if (f.type === ORDER_GIVEN_UP) gaveUp.push({ thread: at, waitedFor: f.name, instead: f.path });
       else divergences.push(divergence(r, where(at)));
     }
   });
@@ -284,7 +304,14 @@ export function compareReplay(recorded, replay, { exact = true } = {}) {
   const silent = !recorded.some((r) => r.apis.size);
   return {
     // An answer in another order is the recorded one, but the run was not the same.
-    same: exact && !problem && (!!pages.length || silent) && !total.real && !total.left && !differences.length && !problems.length,
+    same:
+      exact &&
+      !problem &&
+      (!!pages.length || silent) &&
+      !total.real &&
+      !total.left &&
+      !differences.length &&
+      !problems.length,
     ...total,
     notKept: sum(notKept(recorded), (x) => x.count),
     renamed: sum(realms, (r) => calls((r.apis.get(RENAMED) ?? []).filter((run) => run.real))),
@@ -292,6 +319,7 @@ export function compareReplay(recorded, replay, { exact = true } = {}) {
     unused: unused.map((r) => ({ url: r.url, worker: r.worker })),
     first: differences.find((d) => d.type !== SIMILAR_PAGE) ?? differences[0],
     divergences: differences,
+    gaveUp,
     problems: [...(problem ? [`nothing was replayed: ${problem}`] : []), ...problems],
   };
 }
@@ -309,7 +337,7 @@ function divergence({ fields: f, time, process, stream, realm }, where) {
     url: f.url ?? '',
     call: f.offset,
     count: f.count ?? 1,
-    given: f.type === OUT_OF_ORDER ? 'recorded' : 'real',
+    given: f.type === OUT_OF_ORDER || f.type === OTHER_TEXT ? 'recorded' : 'real',
     ...(f.line !== undefined && { expected: { line: f.line, column: f.column } }),
     ...(stack.length && { who: stack[0], stack }),
   };
