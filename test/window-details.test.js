@@ -35,4 +35,12 @@ test('one window after another', { skip, timeout: 120_000 }, async (t) => {
     assert.equal(copied.split('\n').length, 3);
     await c1.close();
   });
+
+  await t.test('Recordings: the address names the view that is shown', async () => {
+    const { c1, rows, mouse } = await at('Recordings');
+    await mouse.press((await rows())[2].at);
+    await until('its Overview', () => c1("document.getElementById('view').innerText"), (s) => /API surface/.test(s)); // prettier-ignore
+    assert.equal(await ask(c1, 'view'), 'Overview');
+    await c1.close();
+  });
 });

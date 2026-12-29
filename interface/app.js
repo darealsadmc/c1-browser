@@ -481,6 +481,7 @@ addEventListener('error', e => {
 // Reads the session of this browser, files somebody chose, or a recording that was kept.
 function read(files, recording) {
   const isFile = !!(files || recording);
+  const list = recording && app.state.tab === 'Recordings' && scrollers().map(box => box.scrollTop);
   worker?.terminate();
   items.length = 0;
   forgetEvents({ areReplaced: true });
@@ -529,7 +530,10 @@ function read(files, recording) {
   $('party').value = '';
   $('span').value = '0';
   $('find').value = '';
+  history.replaceState(null, '', `#${app.state.tab}`);
   tabs.clear();
+  // The list of recordings is the same whatever is open, so back leads to it.
+  if (list) tabs.trail.go({ ...stateNow(), tab: 'Recordings', tops: list, key: 'Recordings', said: 'Recordings' });
   arrive();
 }
 
