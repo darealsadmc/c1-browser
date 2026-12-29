@@ -21,6 +21,8 @@ const placeOf = (url) => {
   return u?.host ? `${u.host}${u.pathname}` : String(url).split(/[?#]/)[0].slice(0, 200);
 };
 
+const isCutShort = (kind) => /first part of/.test(kind); // The recording has no more of it
+
 // getParameter(1) and getParameter(2) are two questions, so each has values of its own.
 function note(reading, item, whole, kind = '', event) {
   if (!whole) {
@@ -37,7 +39,7 @@ function note(reading, item, whole, kind = '', event) {
   if (item.value === undefined || values.size > FEW) return;
   // An object, null and an error are all written with empty bytes, and false as 0. What the event shows has the kind.
   // It does not have the sign of -0, nor how long a value was that the recording holds only the first part of.
-  const more = Object.is(value, -0) ? 'negative' : /first part of/.test(kind) ? kind : '';
+  const more = Object.is(value, -0) ? 'negative' : isCutShort(kind) ? kind : '';
   values.set(`${item.value} ${value} ${more}`, {
     whole: String(value),
     shown: more === 'negative' ? '-0' : String(item.value),
@@ -142,7 +144,7 @@ function otherQuestions(a, b, limit) {
 // in one recording changes by itself, so it is only counted.
 function otherValues(a, b, limit) {
   const rows = [];
-  let [changing, isCut, isLost] = [0, false, false];
+  let [changing, inPart, isCut, isLost] = [0, 0, false, false];
   for (const [name, r] of a) {
     const other = b.get(name);
     if (!other || NOISE.has(r.group)) continue;
@@ -151,7 +153,9 @@ function otherValues(a, b, limit) {
     for (const [asked, one] of r.answers) {
       const two = other.answers.get(asked);
       if (!two) continue;
-      const shared = [...one.values.keys()].filter((v) => two.values.has(v)).length;
+      const alike = [...one.values].filter(([v]) => two.values.has(v));
+      const shared = alike.length;
+      if (alike.some(([, { kind }]) => isCutShort(kind))) inPart++;
       if (shared === one.values.size && shared === two.values.size) {
         if (shared <= FEW) continue;
         changing++;
@@ -162,6 +166,8 @@ function otherValues(a, b, limit) {
   const only = (x, y) => ([...x.values].find(([v]) => !y.values.has(v)) ?? [...x.values][0])?.[1] ?? NOTHING;
   const notes = [
     isCut && `Of an API only the first ${QUESTIONS} different arguments were compared.`,
+    inPart &&
+      `Of ${inPart} ${inPart === 1 ? 'question' : 'questions'} an answer counts as the same though only its first part and its length were compared: the recordings hold no more of it.`,
     isLost && 'Calls whose whole value is not kept any more were not compared.',
   ].filter(Boolean);
   return {

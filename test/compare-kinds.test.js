@@ -40,6 +40,7 @@ test('0 and -0 are two answers', async (t) => {
   const { total, items } = await apart(t, [0, undefined], [-0, undefined]);
   assert.equal(total, 1);
   assert.deepEqual(items[0].data.values, ['0', '-0']);
+  assert.equal((await apart(t, ['x', 'string'], ['x', 'string'])).note, undefined);
 });
 for (const [length, name] of [
   [50, 'short'],
@@ -51,7 +52,9 @@ for (const [length, name] of [
     const { total, items } = await apart(t, cut(90_000), cut(90_001));
     assert.equal(total, 1);
     assert.match(items[0].data.values.join(), /90000 .*90001 /);
-    assert.equal((await apart(t, cut(90_000), cut(90_000))).total, 0);
+    const alike = await apart(t, cut(90_000), cut(90_000));
+    assert.equal(alike.total, 0);
+    assert.match(alike.note, /^Of 1 question .* first part and its length/);
   });
 
 test('the same kind twice, and the same text or number, are one answer', async (t) => {
