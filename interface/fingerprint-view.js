@@ -77,9 +77,29 @@ export function hangPictures(app, box, pictures) {
   box.replaceChildren(...shown.map((p) => card(app, p)), ...(pictures.length > FEW ? [more] : []));
 }
 
-// asked: the Latest with what src/surfaces.js gives.
+// Answers that cannot all be true, one row for each topic, as src/identity.js gives them.
+const SIDES = 4; // Answers in sight for each side
+function contradictionRow(app, { topic, sure, why = '', sides }) {
+  const answer = ({ api, where, id }) =>
+    el(
+      'button',
+      { type: 'button', class: 'plain', title: `${api}  ${where}`, onclick: () => app.event(id) },
+      where === 'page' ? api : `${api} (${where.split(' ')[0]})`,
+    );
+  const side = ({ says, answers }) =>
+    el(
+      'span',
+      { class: 'side' },
+      el('b', { class: 'cut', title: says }, says),
+      ...answers.slice(0, SIDES).map(answer),
+      answers.length > SIDES && el('span', { class: 'soft' }, `+${count(answers.length - SIDES)}`),
+    );
+  return el('li', { title: why }, el('span', { class: 'soft' }, sure ? topic : `${topic} ?`), ...sides.map(side));
+}
+
+// asked: the Latest with what src/surfaces.js gives, and the contradictions of src/identity.js.
 export function fingerprint(app, asked) {
-  const { surfaces = [], pictures = [] } = asked.data ?? {};
+  const { surfaces = [], pictures = [], contradictions = [] } = asked.data ?? {};
   const { surface } = app.state;
   const chosen = surfaces.some((s) => s.name === surface) ? surface : '';
   const all = surfaces.flatMap((s) => s.questions.map((q) => ({ ...q, surface: s.name })));
@@ -91,6 +111,7 @@ export function fingerprint(app, asked) {
   const facts = [
     plural(new Set(rows.map((q) => q.name)).size, 'API'),
     `${count(out)} of ${count(rows.length)} answers went out`,
+    contradictions.length > 0 && plural(contradictions.length, 'contradiction'),
     waits && 'comparing with what was sent…',
   ];
   const hasPictures = pictures.length > 0 && (!chosen || chosen === 'Canvas');
@@ -106,6 +127,7 @@ export function fingerprint(app, asked) {
   ]; // prettier-ignore
   return el('div', { class: 'whole fingerprint' },
     viewBar(app, 'questions', chips, facts.filter(Boolean).join('  ')),
+    !chosen && contradictions.length > 0 && el('ul', { class: 'contradictions', 'data-key': 'contradictions' }, ...contradictions.map((c) => contradictionRow(app, c))),
     hasPictures && el('div', { class: 'pictures', 'data-own': true, 'data-key': 'pictures' }),
     grid(app, 'questions', {
       columns, rows, empty: asked.data ? 'No question about the computer' : asked.error || 'Comparing with what was sent…',

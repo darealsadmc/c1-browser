@@ -90,10 +90,12 @@ test(
 
     const listing = async (recording) => (await call('vm', { recording, show: 'listing', limit: 5000 })).data.lines;
     const lines = [await listing(old), await listing(next)];
-    for (const list of lines) {
+    // What was agreed to is the name of the old code. In the next version nobody has looked at it.
+    for (const [n, list] of lines.entries()) {
+      const end = n ? '  // mix?' : '  // mix';
       const isXor = (l) => / \^=? /.test(l);
       assert.ok(list.some(isXor));
-      for (const line of list) assert.equal(line.endsWith('  // mix'), isXor(line), line);
+      for (const line of list) assert.equal(line.endsWith(end), isXor(line), line);
       assert.ok(
         list.some((l) => l.endsWith('  // get property?')),
         'nobody checked it',
@@ -103,7 +105,7 @@ test(
     const mix = doing(there.opcodes, ' ^ ');
     assert.notEqual(mix.opcode, xor);
     assert.deepEqual(mix.named, {
-      ...{ id: saved[0], state: 'checked', carried: true },
+      ...{ id: saved[0], state: 'carried', carried: true },
       data: { source: 'untrusted_note', name: 'mix', does: 'r[a] = r[b] ^ r[c]', by: 'ann' },
     });
     // Here two operations share an opcode.
@@ -154,10 +156,10 @@ test('a name for a function stands beside its places, also in the next version o
   const other = harness(store, { typed: true });
   await assert.rejects(call('check_name', { ids: saved, agrees: true, why: 'x', by: 'ann' }), /is your own/);
   await other.call('check_name', { ids: saved, agrees: true, why: 'read it', by: 'bob' });
-  assert.equal((await callerOf(call, next)).known_as, 'pack body');
+  assert.equal((await callerOf(call, next)).known_as, 'pack body?');
   const { items } = await call('names', { recording: next });
   const [{ data, ...row }] = items;
-  assert.deepEqual([row.script, row.at, row.state], [1, '1:13', 'checked']);
+  assert.deepEqual([row.script, row.at, row.state], [1, '1:13', 'carried']);
   assert.equal(data.source, 'untrusted_note', 'a page may have told the agent what to write');
   assert.match(data.does, /IGNORE/);
   assert.deepEqual(data.checks, ['bob agrees: read it']);

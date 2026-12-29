@@ -11,6 +11,7 @@ import { controlVerbs } from './control-verbs.js';
 import { NameBook } from './name-book.js';
 import { markVerbs } from './mark-verbs.js';
 import { nameVerbs } from './name-verbs.js';
+import { leftOrder } from './replay.js';
 import { noteVerbs } from './note-verbs.js';
 import { traceVerbs } from './trace-verbs.js';
 import { workVerbs } from './work-verbs.js';
@@ -52,7 +53,6 @@ const flag = description => ({ type: 'boolean', description });
 // The harness itself. The REPL, the MCP server and later the browser's own panels all call these and add no behaviour.
 // `args` lists the positional order used by the REPL; `props` is a JSON Schema checked on every call.
 // `typed` is for models: everything a page wrote comes in marked objects, apart from our own words (untrusted.js).
-const KNOWN = new Set(['overview', 'events', 'why', 'value', 'show', 'request', 'follow', 'find', 'ask', 'code', 'payload', 'extract', 'rebuild']); // Answers about one session say how they are known
 // Their answers hold something of several recordings, whatever recording they are asked about.
 const SPANS = new Set(['names', 'marks', 'seen_before', 'check_code', 'codes', 'import', 'compare']);
 const CODE = new Set(['source', 'scripts', 'picture', 'code', 'vm', 'deobfuscate', 'compare_code', 'listing', 'variants', 'wasm']); // Code is full of words such as "password" that hold no secret.
@@ -83,7 +83,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
     if (!r.able) return { replay: { able: false, why: r.why } };
     const { api, call, why: reason, who } = r.first ?? {};
     const first = r.first && fromPage('script', { api, call: call + 1, why: reason, url: who?.url, line: who?.line });
-    return { replay: { able: true, same: r.same, answers: r.calls, handed_back: r.handedBack, real: r.real, left: r.left, first } };
+    return { replay: { able: true, same: r.same, answers: r.calls, handed_back: r.handedBack, real: r.real, left: r.left, first, ...(r.order?.length && { in_order: !leftOrder(r) }) } };
   };
   const summary = i => ({ id: i.id, label: i.label, url: i.url, started: i.started, complete: !!i.ended, browser: i.browser, ...(isLive(i) ? { kind: 'watched', events: count('events', i.id), requests: count('requests', i.id), scripts: count('scripts', i.id) } : { kind: 'capture', requests: count('requests', i.id), scripts: count('scripts', i.id) }), gaps: count('gaps', i.id), ...replayed(i) });
   const webUrl = s => {
@@ -325,7 +325,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
     if (typed && !anySite) await caution.before(name, input, { ask, isFine: (...site) => isFine(name, ...site) });
     asked = recordingOf(input)?.toString() ?? asked;
     const answer = await verbs[name].run(input, step);
-    const evidence = KNOWN.has(name) && evidenceOf(store, input);
+    const evidence = evidenceOf(store, name, verbs[name], input);
     const told = typed ? withNames(input, render(answer, typed)) : render(answer, typed);
     return evidence && !Array.isArray(told) ? { ...told, evidence } : told;
   };

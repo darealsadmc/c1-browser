@@ -29,7 +29,7 @@ const textOf = (v) => {
 };
 
 // What a function does, instruction by instruction: { exact, shape: the same without places in memory, refers?:
-// [kind, number], place? }.
+// [kind, number], place?, low? }.
 function wordsOf(m, f, end) {
   const body = readBody(m, f);
   const isPlace = (n) => n >= PLACE && n < end;
@@ -44,9 +44,23 @@ function wordsOf(m, f, end) {
     const exact = word(i.bits === undefined ? more : { bits: i.bits });
     const isAddress = i.op === 'i32.const' && isPlace(i.value) && !CALCULATES.test(body[n + 1]?.op);
     const place = isAddress ? i.value : isPlace(i.offset) ? i.offset : undefined;
-    if (place === undefined) return { exact, shape: exact, ...(kind && { refers: [kind, i[key]] }) };
+    const low = lowPlace(body, n);
+    if (place === undefined) return { exact, shape: exact, low, ...(kind && { refers: [kind, i[key]] }) };
     return { exact, shape: word({ ...more, [isAddress ? 'value' : 'offset']: 'place' }), place };
   });
+}
+
+// A place below PLACE, where modules that were written by hand often begin their data: { place, isSure }. Most small
+// numbers are none, so it only counts what a load adds to its address: `offset=64`, or 64 right before it.
+function lowPlace(body, n) {
+  const isLoad = (i) => /\.load/.test(i?.op) && Number(i.offset ?? 0) < PLACE;
+  const isSmall = (i) => i?.op === 'i32.const' && i.value >= 0 && i.value < PLACE;
+  const [i, next, afterNext] = body.slice(n, n + 3);
+  if (isSmall(i) && isLoad(next)) return { place: i.value + Number(next.offset ?? 0), isSure: true };
+  if (isSmall(i) && i.value && next?.op === 'i32.add' && isLoad(afterNext))
+    return { place: i.value + Number(afterNext.offset ?? 0), isSure: false };
+  if (!isLoad(i) || !Number(i.offset ?? 0) || isSmall(body[n - 1])) return undefined;
+  return { place: Number(i.offset), isSure: false };
 }
 
 class Side {
@@ -57,7 +71,9 @@ class Side {
     const pages = m.memories.map((x) => Number(x.least) * PAGE);
     this.end = Math.max(0, ...pages, ...this.memory.parts.map((p) => p.from + p.bytes.length));
     this.about = m.functions.map((f) => this.#functionOf(f));
-    this.places = [...new Set(this.about.flatMap((f) => f.words.flatMap((w) => w.place ?? [])))].sort((a, b) => a - b);
+    this.places = [...new Set(this.about.flatMap((f) => f.words.flatMap((w) => w.place ?? w.low?.place ?? [])))].sort(
+      (a, b) => a - b,
+    );
   }
   #functionOf(f) {
     const { m } = this;
@@ -189,7 +205,8 @@ class Refers {
  * { pairs: [{ from, to, state, how, alike, numbers, others, open, data }], removed, added }.
  *   same      the same instructions and numbers, and what they stand for belongs together
  *   moved     only `numbers` that can be places in memory are others, and the same stands there
- *   unclear   nothing tells whether `open` belong together, or whether other `data` is a change, as places moved
+ *   unclear   nothing tells whether `open` belong together, or whether other `data` is a change: places moved, or the
+ *             place is a small number that could also be the distance of a field in an object
  *   changed   anything else: other instructions or `numbers`, `others` that are called or read, or other `data` there
  * `numbers`: [{ was, now, isPlace }], `others` and `open`: [{ kind, was, now }], `data`: [{ was, now, bytes }].
  */
@@ -223,6 +240,7 @@ export function compareModules(first, second) {
   const once = (list) => [...new Map(list.map((x) => [textOf(x), x])).values()];
   const told = pairs.map((p) => {
     const [numbers, others, open, data] = [[], [], [], []];
+    const maybe = []; // Other bytes at a low number that could be a place
     if (a.about[p.from].kind === 'import') return { ...p, numbers, others, open, data };
     const words = beside(p);
     const isSameLength = words.length === b.about[p.to].words.length;
@@ -233,6 +251,10 @@ export function compareModules(first, second) {
       if (v.exact !== w.exact) numbers.push({ was: v.exact, now: w.exact, isPlace: isPlace && v.shape === w.shape });
       const bytes = isPlace ? bytesAt(v.place, w.place) : 0;
       if (bytes) data.push({ was: v.place, now: w.place, bytes });
+      const low = v.low && v.low.place === w.low?.place ? bytesAt(v.low.place, w.low.place) : 0;
+      if (low) {
+        (v.low.isSure ? data : maybe).push({ was: v.low.place, now: w.low.place, bytes: low });
+      }
       if (!v.refers) continue;
       const [kind, was] = v.refers;
       const [, now] = w.refers;
@@ -241,8 +263,21 @@ export function compareModules(first, second) {
     }
     const isChanged =
       p.state === 'changed' || others.length || (data.length && !hasMoved) || numbers.some((x) => !x.isPlace);
-    const state = isChanged ? 'changed' : open.length || data.length ? 'unclear' : numbers.length ? 'moved' : 'same';
-    return { ...p, state, numbers: once(numbers), others: once(others), open: once(open), data: once(data) };
+    const state = isChanged
+      ? 'changed'
+      : open.length || data.length || maybe.length
+        ? 'unclear'
+        : numbers.length
+          ? 'moved'
+          : 'same';
+    return {
+      ...p,
+      state,
+      numbers: once(numbers),
+      others: once(others),
+      open: once(open),
+      data: once([...data, ...maybe]),
+    };
   });
   return { pairs: told, ...rest, memory: memoryOf(a, b), tables: tablesOf(first, second, refers) };
 }

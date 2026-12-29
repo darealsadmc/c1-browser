@@ -25,13 +25,23 @@ const print = (text) => console.log(clear(text, rest));
 const ask = (name, input) => (o.plain ? call : harness(store, { typed: true }).call)(name, input);
 const tell = (result) => console.log(json(o.plain ? result : { about: RULE, result }, 2));
 const say = async (name, input) => tell(await ask(name, input));
-// The code of an answer goes into --out FILE and its source map into --map FILE; the rest is printed.
+// The code of an answer goes into --out FILE and its source map into --map FILE; the rest is printed. An answer without
+// code goes there whole, as JSON.
 async function writeOut({ name, input }) {
-  const { code, map, ...about } = await ask(name, input);
-  if (name === 'wasm' && about.more) throw new Error('The code is longer than 100,000 lines; name a function');
-  if (code) fs.writeFileSync(o.out, map ? `${code.text}\n//# sourceMappingURL=${nameIn(o.map)}\n` : code.text);
+  const answer = await ask(name, input);
+  const { code, map, ...about } = answer;
+  if (name === 'wasm' && code && about.more) throw new Error('The code is longer than 100,000 lines; name a function');
+  if (!code) return writeWhole([name, input.show].filter(Boolean).join(' '), answer);
+  fs.writeFileSync(o.out, map ? `${code.text}\n//# sourceMappingURL=${nameIn(o.map)}\n` : code.text);
   if (map) fs.writeFileSync(o.map, JSON.stringify({ ...JSON.parse(map.text), ...mapped(input.script) }));
   tell(about);
+}
+function writeWhole(name, answer) {
+  const text = `${JSON.stringify(answer, null, 2)}\n`;
+  fs.writeFileSync(o.out, text);
+  const note = 'the answer itself leaves something out, see "more" and "left_out" in the file';
+  const isCut = /"(more|left_out)":/.test(text);
+  tell({ in_the_file: `the answer of ${name} as JSON`, characters: text.length, ...(isCut && { note }) });
 }
 const nameIn = (file) => encodeURI(path.basename(file));
 const mapped = (script) => ({ file: path.basename(o.out), sources: [path.basename(script)] });

@@ -23,6 +23,7 @@ import { difference, jsonLines, slice } from './slice.js';
 import { behindOf, routesOf } from './behind.js';
 import { RequestFields, readField } from './request-fields.js';
 import { surfacesOf } from './surfaces.js';
+import { identityOf } from './identity.js';
 import { differences, Variants } from './variants.js';
 
 let reader;
@@ -161,7 +162,10 @@ const answers = {
     return search(session, { text, exact, page, items: chosen({ page, query, ...o }), scripts }, pause);
   },
   // What was asked by surface, for the Fingerprint view.
-  surfaces: question => surfacesOf(session, chosen(question), question.page),
+  surfaces: async question => ({
+    ...await surfacesOf(session, chosen(question), question.page),
+    contradictions: identityOf(session, question.page).contradictions,
+  }),
   // Fields from inside of the requests, for the columns a person made: { name: [[id, value]] }.
   async fields({ names, ...question }) {
     const items = chosen(question);

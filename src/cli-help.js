@@ -59,7 +59,7 @@ export const HELP = `c1 - web reverse-engineering harness
                            two versions of a script: which functions changed, and the new one with the old names
   vm <session>:<script>|<script.js> --keep FILE
                            the recording of that run with every step, for the VM view of the C1 page
-  deobfuscate <session>:<script>|<script.js> [--out FILE [--map FILE]] [--places] [--place LINE:COLUMN]
+  deobfuscate <session>:<script>|<script.js> [--out FILE [--map FILE]] [--places] [--place LINE:COLUMN] [--only-script]
                            [--after N] [--limit N]
                            the script made readable: texts decoded, constants and conditions worked out, shuffled blocks
                            in order again. It runs once, offline, to learn which functions decode

@@ -25,6 +25,7 @@ export function takeApart(round) {
 function apart(round, variable) {
   const { change, scope, names, constants } = round;
   const { init, writes, declared, refs, kind } = variable;
+  if (round.isShared(variable)) return;
   if (!init || writes.length || declared.length !== 1 || !/^(var|let|const)$/.test(kind)) return;
   const declarator = scope.parents.get(declared[0]);
   const declaration = scope.parents.get(declarator);

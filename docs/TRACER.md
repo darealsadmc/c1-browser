@@ -330,9 +330,14 @@ name stands behind the line where the first constant is used. These signs only s
 of them. What settles it are the numbers of the recording. `src/algorithm-runs.js` calculates what the standard says, and every word it gives
 on the way has to be among the recorded ones; one other constant, turn, order or number of rounds gives other words from that step on.
 
+A changed copy can still have rounds that are right. So the calculation also counts how often its lines ran: a line with a constant of the
+algorithm must give a word of the standard every time, and so must a line for each result of a round. Otherwise the answer is `likely` and says
+`only 1 of 11 rounds in the recording are those of the standard`. Of a text of several blocks each one is calculated, beginning with the sums of
+the one before. If all 16 words of a block are equal, their order does not show, and the answer is `likely` too.
+
 | Answer | Stands on |
 |---|---|
-| `strong` | a whole calculation in the recording. `compared` says which: a block of 80 steps, 32 rounds, 11 letters in a row. Of a table: every entry was read and is right |
+| `strong` | a whole calculation in the recording, and every round of it that ran is right. `compared` says which: a block of 80 steps, 32 rounds, 11 letters in a row. Of a table: every entry was read and is right |
 | `likely` | most signs are there. `missing`: not seen. `changed`: a number close to the right one, with both values. A changed copy can look like this |
 | `possible` | a sign that other code has too |
 
@@ -340,8 +345,8 @@ on the way has to be among the recorded ones; one other constant, turn, order or
 block, or what is done with the result. A program that reads one word wrongly still calculates SHA-1, of another block. For `likely` it says why
 the calculation is open: the recorded numbers are not those of a whole one, there is no recorded run (a WASM module that is only read), or C1
 has no copy of this algorithm to compare with. It has MD4, MD5, SHA-1, SHA-256, RIPEMD-128 and -160, FNV-1 and -1a, MurmurHash3, CRC-32 and
--32C, TEA and XTEA. `test/algorithm-runs.test.js` changes every number in a sample of each, one after the other: no copy that calculates
-something else is ever `strong`.
+-32C, TEA and XTEA. `test/algorithm-runs.test.js` changes every number in a sample of each, one after the other, and
+`test/changed-operators.test.js` every operator and variable: no copy that calculates something else is ever `strong`.
 
 Many hashes begin with the same numbers. MD5, SHA-1, RIPEMD-160, MD4 and RIPEMD-128 share four, SHA-1 and RIPEMD-160 also the fifth and three
 constants of their rounds; SHA-512 holds the start of SHA-256, and BLAKE2 has them too. Such a hash is only named alone if no relative
@@ -514,7 +519,14 @@ recorded, to learn which functions decode texts (`src/decoders.js`). All other w
 - flattened code: a loop in which a state says which block is next becomes loops and branches again (`src/unflatten.js`, below)
 - `f(a = 1, b = 2)` with an empty `f`, `a && b()` and `a, b` as statements
 - scripts inside a text that is only started (`src/unpack.js`)
-- what then nothing uses is removed. Functions that nothing in the script uses go to its end, because another script could call them
+- what then nothing uses is removed, if no other script can see it
+
+**What other scripts see.** Variables and functions at the top of a script are there for the whole page, so they stay with their names. Variables
+stay where they are, functions that nothing here uses and the decoders go to the end, behind `Nothing in this script uses what follows`. A
+decoder that checks its own text would hang there and is removed; the notes say so. With `--only-script` (`only_script` for agents) nothing else
+uses them: then they are removed, and names such as `_0x3f2a` get a short one. In a module this is always so. Values of a global object are also put
+into functions that run later, and the notes count such objects: taken is that no other script changes them. The state of a flattened loop at the
+top of a script keeps its last value. What another script sees while a loop runs, or after an error in it, can differ in that one variable.
 
 Every step keeps what the code does, or is not done: an object that something could change stays. With a direct `eval` or `with` only
 constants, texts and flattened code are worked out. Not covered: states of js-confuser's presets `medium` and `high` that stand for the order
@@ -531,15 +543,19 @@ and where a condition is not known both ways are followed. So it does not matter
 | Writing | a constant, `+=`, `^=`, one of two constants, an entry of a constant list, `5 + (a < b) * 3`, inside of `f(a, (s = 3, b))` |
 | Beginning | a constant, or a parameter when calls in the script give a constant; several beginnings become several branches |
 
-If some calls give something unknown, the known beginnings are opened and the loop itself stays behind them for all others, under the label
-`other_beginnings`. The notes count statements that no state leads to, because they are left out, and name functions of which other scripts or
-`eval` could know. A loop stays as it is when its state comes from a call or an input, is read outside of the loop, or can be seen by `eval` or
+If some calls give something unknown, or another script could call the function, the known beginnings are opened and the loop itself stays behind
+them for all others, under the label `other_beginnings`. The notes count statements that no state leads to, because they are left out, and name functions of which `eval`
+could know. A loop stays as it is when its state comes from a call or an input, is read outside of the loop, or can be seen by `eval` or
 by a function inside, and when blocks jump into the middle of a loop. Measured results are in [BENCHMARK.md](BENCHMARK.md). The answer says
 that the opened code was not run. Of BotGuard's main script 66 of 69 loops are opened, and that it then behaves the same was not checked.
 
 A condition is asked where it stood: `x = (x = 0, x > 4 ? 7 : 8)` is not opened as `if (x > 4)`. `test/random-flattened.test.js` makes 200 random
 flattened programs and compares what each gives, writes down and throws before and after (`C1_SEEDS=from-to` for others). Not seen: a getter or
 a `valueOf` of the page that changes a variable while an expression is worked out.
+
+`test/random-plain.test.js` does the same with 150 ordinary programs: tables, small functions, getters, loops with labels, functions that keep a
+variable of a loop, code that never runs. A second script then calls and reads what the first one declared. Every sixth program also goes through
+each step alone, so a fault names its step.
 
 **A step that fails.** The clean-up goes in rounds, and a round only counts when every step ran, its result is a script, and that reads no name
 from outside that the script before did not read: such a name was a variable that a step removed (`src/steps.js`). Otherwise the round

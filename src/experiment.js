@@ -8,7 +8,7 @@ import { ANSWER, plainName, spokenName } from './answers.js';
 import { capture } from './capture.js';
 import { fields } from './diff.js';
 import { inputsOf, letReal, readBack } from './read-back.js';
-import { tapeOf } from './replay.js';
+import { leftNote, tapeOf } from './replay.js';
 import { Store } from './store.js';
 import { makeTapes, readTapes } from './tape.js';
 import { fromPage } from './untrusted.js';
@@ -320,10 +320,10 @@ export async function experiment(store, id, { api, value, page, call, replays: l
     changed: names(fieldsChanged),
     ...notKnown(out, unsure),
     control: {
-      same: plain.report.same,
-      note: plain.report.same
-        ? 'With nothing changed all recorded answers were given again'
-        : 'Even with nothing changed the replay differed a little from the recording',
+      same: !leftNote(plain.report),
+      note: leftNote(plain.report)
+        ? `Even with nothing changed ${leftNote(plain.report)}`
+        : 'With nothing changed all recorded answers were given again',
     },
     replays,
     note: `${OFFLINE} The test shows what follows from this one answer in this one recording.`,

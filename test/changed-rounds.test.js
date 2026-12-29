@@ -14,13 +14,13 @@ const { code } = programs.murmur3;
 const TURN = '(h << 13) | (h >>> 19)';
 const hash = (source, text) => new Function(`${source}; return f;`)()(text);
 
-for (const [name, other, text, todo] of [
-  ['the original', TURN, 'hello world', false],
-  ['a turn by 12', '(h << 12) | (h >>> 20)', 'hello world', false],
-  ['a turn that takes in another word', '(k << 13) | (h >>> 19)', 'hello world', true],
-  ['a turn that keeps the sign', '(h << 13) | (h >> 19)', 'abc', true],
+for (const [name, other, text, count] of [
+  ['the original', TURN, 'hello world'],
+  ['a turn by 12', '(h << 12) | (h >>> 20)', 'hello world'],
+  ['a turn that takes in another word', '(k << 13) | (h >>> 19)', 'hello world', '1 of 11 rounds'],
+  ['a turn that keeps the sign', '(h << 13) | (h >> 19)', 'abc', '2 of 3 rounds'],
 ])
-  test(`only the original is certain: ${name}`, { skip, todo: todo && 'Known algorithms named' }, async () => {
+  test(`only the original is certain: ${name}`, { skip }, async () => {
     assert.ok(code.includes(TURN));
     const source = code.replace(TURN, other);
     const isOriginal = hash(source, text) === hash(code, text);
@@ -29,4 +29,5 @@ for (const [name, other, text, todo] of [
     const { algorithms } = decompile(chosen.lifted, chosen.explained);
     const found = algorithms.find((a) => a.name === 'MurmurHash3, 32 bit');
     assert.equal(found.sure === 'strong', isOriginal, JSON.stringify(found));
+    if (count) assert.match(found.notCompared.join(), new RegExp(`only ${count} in the recording`));
   });
