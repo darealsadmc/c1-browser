@@ -129,7 +129,7 @@ const CALLS = 64;
 
 // When a jump is taken, by its name: what the accumulator must be. For objects that are turned into true or false the
 // answer is not known, because V8 has objects that count as false.
-const JUMPS = {
+export const JUMPS = {
   True: (a) => a === true,
   False: (a) => a === false,
   ToBooleanTrue: (a) => (isPlain(a) ? CALC.bool(a) : undefined),
