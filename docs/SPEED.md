@@ -134,3 +134,17 @@ known: Blink was asked for the page at every step, and 93 % of the blocks ended 
 What each of them costs is not measured yet.
 
 After that: places in the trace where a reader can begin (all registers, every few million steps), so that several read at once.
+
+## What a lift by ways would save
+
+`src/lift-by-ways.js` against the lift of today, both with the search for decoders, in seconds of computing, three runs each in a process
+of its own, other work beside them. Of 59,985 instructions 258 were read:
+
+| | Steps | Whole walk | By ways |
+|---|---|---|---|
+| a VM over a long text | 3.58 million | 12.2 to 14.4 s, 343 to 366 MB | 3.7 to 4.4 s, 226 to 229 MB |
+
+The index takes 0.7 to 0.8 s of that. It gives the formulas only and no program, and nothing in C1 uses it yet. A program that lets an
+input get near a counter or near its own code has to be read as a whole, see `src/possible-flows.js`. Those are 29 of the 99 small test
+programs, and of the large copies of protections that were tried (krak-plain, confuser-vm-strong) all. A VM inside of a VM saves
+nothing, because its first instruction holds all others.
