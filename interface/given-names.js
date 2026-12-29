@@ -1,5 +1,6 @@
-// What people and agents called functions and VM handlers: the copy of the store that the tools leave in the profile,
-// and the lines this page added that they have not taken yet. See src/known-names.js for what counts.
+// What people and agents called functions and VM handlers, and what they marked: the copy of the store that the
+// tools leave in the profile, and the lines this page added that they have not taken yet. See src/known-names.js for
+// what counts.
 import { KnownNames } from './known-names.js';
 import { readNameLines } from './name-lines.js';
 import { request } from './platform.js';
@@ -15,6 +16,7 @@ const together = (kept = [], fresh = []) => {
 
 export class Names {
   error = '';
+  marks = []; // As they were written; a new list when there is something new. See marks.js
   #ask;
   #later;
   #known = new KnownNames({ names: [], checks: [] });
@@ -52,15 +54,20 @@ export class Names {
       names: together(store.names, fresh.names),
       checks: together(store.checks, fresh.checks),
     });
+    this.marks = together(store.marks, fresh.marks);
     this.#later(0);
   }
 
-  // Both give false when the browser did not take it, for example because it is older than this page.
+  // All give false when the browser did not take it, for example because it is older than this page.
   name(thing, name, note = '') {
     return this.#add({ do: 'name', ...thing, name, ...(note && { note }), refs: [] });
   }
   check(of, agrees, why = '') {
     return this.#add({ do: 'check', of, agrees, ...(why && { why }) });
+  }
+  /** on: see src/name-lines.js. Neither colour nor text takes the mark away. */
+  mark(on, color, text, about) {
+    return this.#add({ do: 'mark', on, color, text, about });
   }
   async #add(entry) {
     const line = { id: crypto.randomUUID(), ...entry, by: BY, created: new Date().toISOString() };
@@ -68,7 +75,7 @@ export class Names {
       await this.#ask(`names/${encodeURIComponent(JSON.stringify(line))}`);
       this.error = '';
     } catch {
-      this.error = 'The browser did not keep this name';
+      this.error = 'The browser did not keep it';
       this.#later(0);
       return false;
     }

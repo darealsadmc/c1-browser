@@ -408,3 +408,21 @@ body:not(.below) .arrange::before { transform: rotate(-90deg); }
 .field-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; padding: 6px 0; }
 .field-form input { font: var(--code); }
 .field-form button:not(:nth-child(2)) { grid-column: 1 / -1; text-align: left; }
+
+/* Marks on rows. The colour is the only one on a row that a person chose. */
+[data-mark="red"] { --mark: light-dark(#d92d20, #f97066); }
+[data-mark="orange"] { --mark: light-dark(#e8590c, #ff922b); }
+[data-mark="yellow"] { --mark: light-dark(#d9a400, #ffd43b); }
+[data-mark="green"] { --mark: light-dark(#2b8a3e, #51cf66); }
+[data-mark="blue"] { --mark: light-dark(#1971c2, #4dabf7); }
+[data-mark="text"] { --mark: var(--soft); }
+.row[data-mark]:not([data-mark=""]) { box-shadow: inset 3px 0 var(--mark); background: color-mix(in srgb, var(--mark) 10%, var(--card)); }
+.row[data-mark][aria-selected="true"] { background: var(--brand-wash); }
+.mark-form { display: grid; gap: 6px; width: 240px; padding: 5px 9px 7px; border-bottom: 1px solid var(--rule); margin-bottom: 4px; }
+.mark-form:last-child { border: 0; margin: 0; }
+#menu .mark-form .plain { margin: 0; }
+.mark-form p { margin: 0; overflow-wrap: anywhere; }
+.swatches { display: flex; gap: 6px; }
+.swatch { width: 20px; height: 20px; border-radius: 4px; background: var(--mark); }
+.swatch[aria-pressed="true"] { outline: 2px solid var(--ink); outline-offset: 1px; }
+.mark-line { margin: 0 0 6px; padding-left: 8px; border-left: 3px solid var(--mark); overflow-wrap: anywhere; }

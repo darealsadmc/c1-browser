@@ -1,12 +1,12 @@
 // The filter field. Words must all fit; a minus excludes. A word can name a field:
 //   host:cloudflare status:4xx down:>10k api:getParameter -type:font fn:apply script:54 /regular expression/
-// `host:=a.com` is exactly that host. func: is the name of a function and the address of its script.
+// `mark:red` is a mark of this colour or with this text, `mark:*` any. `host:=a.com` is exactly that host. func: is the name of a function and the address of its script.
 import { fileOf, failure, host, opOf, reading, targetOf, valueOf } from './format.js';
 
 const FIELDS = {
   op: i => opOf(i), kind: i => i.kind, api: i => (i.kind === 'take' ? reading(i) : ''), value: valueOf, args: i => i.args?.join(' ') ?? '', fn: i => i.who?.fn ?? '', func: i => (i.who ? `${i.who.fn ?? ''} ${i.who.url ?? ''}` : ''),
   script: i => i.who?.script ?? i.who?.url ?? '', src: i => i.who?.url ?? '', host: i => (i.kind === 'send' ? host(i.url) : i.domain ?? ''), url: i => i.url ?? '', path: i => (i.kind === 'send' ? URL.parse(i.url)?.pathname ?? '' : ''),
-  method: i => i.method ?? '', type: i => i.holds ?? i.type ?? '', cat: i => i.group ?? '', worker: i => i.worker ?? '', world: i => i.world ?? '', party: i => i.party ?? '', error: i => failure(i) ?? '',
+  method: i => i.method ?? '', type: i => i.holds ?? i.type ?? '', cat: i => i.group ?? '', worker: i => i.worker ?? '', world: i => i.world ?? '', party: i => i.party ?? '', error: i => failure(i) ?? '', mark: i => i.marked ?? '',
 };
 const NUMBERS = { status: i => i.status, up: i => i.sent, down: i => i.received, took: i => i.took, ms: i => i.ms, n: i => i.count ?? 1, pid: i => i.pid, id: i => i.id, t: (i, start) => i.at - start };
 export const NAMES = [...Object.keys(FIELDS), ...Object.keys(NUMBERS)];
@@ -32,6 +32,7 @@ function understood(text, isQuoted) {
     const fits = numeric(NUMBERS[name], rest);
     return fits ? { fits } : { problem: `${name}: takes a number such as 200, 4xx or >10k` };
   }
+  if (name === 'mark' && rest === '*') return { fits: i => !!i.marked };
   // A number names one script, anything else a part of its address.
   if (name === 'script' && /^\d+$/.test(rest)) return { fits: (i) => i.who?.script === Number(rest) };
   if (name === 'script') return { fits: has(FIELDS.src, rest.toLowerCase()) };

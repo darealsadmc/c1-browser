@@ -72,7 +72,8 @@ function orders(item, app) {
       const on = watch.some(r => inWords(r) === inWords(rule));
       buttons.push([on, on ? 'Unwatch' : 'Watch', { stop, watch: on ? watch.filter(r => inWords(r) !== inWords(rule)) : [...watch, rule] }]);
     }
-    box.replaceChildren(...buttons.map(([on, text, next]) => el('button', { class: 'plain', type: 'button', 'aria-pressed': on === undefined ? undefined : String(on), onclick: () => { typeof next === 'function' ? next() : app.setRules(next); draw(); } }, text)));
+    buttons.push([undefined, 'Mark', e => app.markMenu(item, e)]);
+    box.replaceChildren(...buttons.map(([on, text, next]) => el('button', { class: 'plain', type: 'button', 'aria-pressed': on === undefined ? undefined : String(on), onclick: e => { typeof next === 'function' ? next(e) : app.setRules(next); draw(); } }, text)));
   };
   draw();
   return box;
@@ -190,7 +191,7 @@ export function scriptDetail(box, id, { items, app, ask, choose, close }) {
   const meta = el('div');
   const used = tally(of('take'), reading);
   const functions = tally(mine, i => `${fnOf(i.who)}\n${i.who.line}:${i.who.column}`);
-  box.replaceChildren(back(close), el('h2', { title: url }, known ? codeName(known).join('  ') : file(url, id)), meta,
+  box.replaceChildren(back(close), el('h2', { title: url }, known ? codeName(known).join('  ') : file(url, id)), ...(typeof id === 'number' ? [app.marks.lines({ script: id })] : []), meta,
     pairs({ cpu: app.isSampled ? millis(of('run').reduce((n, i) => n + i.ms, 0)) : 'not sampled', apis: used.length || undefined, requests: of('send').length || undefined, cookies: of('store').length || undefined }),
     el('div', { class: 'orders' }, el('button', { class: 'plain', type: 'button', onclick: () => app.open('Trace', `script:${typeof id === 'number' ? id : url}`) }, 'Show in trace'),
       ...[['Execution tree', 'tree'], ['Call graph', 'graph'], ['Stacks', 'stacks']].map(([title, how]) => el('button', { class: 'plain', type: 'button', onclick: () => app.execute(typeof id === 'number' ? id : url, how) }, title))),
@@ -226,7 +227,7 @@ export function detail(box, item, { app, ask, choose, item: byId, close }) {
   const isSend = item.kind === 'send';
   const request = isSend && requestView(item, {
     app, ask, choose, close,
-    facts: [pairs(facts(item, app.start)), orders(item, app)],
+    facts: [app.marks.lines(item), pairs(facts(item, app.start)), orders(item, app)],
     own: { Values: [went], Caller: [chain, code] },
   });
   const copy = el('button', { class: 'plain', type: 'button', onclick: e => app.copy(JSON.stringify(item, null, 2), e.target) }, 'Copy JSON');
@@ -234,6 +235,7 @@ export function detail(box, item, { app, ask, choose, item: byId, close }) {
     back(close),
     el('h2', { title: targetOf(item) }, say(item)),
     el('div', { class: 'orders' }, copy),
+    app.marks.lines(item),
     pairs(facts(item, app.start)),
     orders(item, app),
     ...(item.kind === 'pause' ? [!item.over && el('button', { class: 'plain', type: 'button', onclick: e => { app.goOn(item.pid); e.target.remove(); } }, 'Resume'), ...variables(item, app)].filter(Boolean) : []),

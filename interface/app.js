@@ -3,7 +3,7 @@ import { agents } from './agents.js';
 import { Lanes, Strip } from './charts.js';
 import { functionDetail, siteDetail, stackDetail } from './calls-detail.js';
 import { Code } from './code-panes.js';
-import { columnMenu, menuCloses } from './column-menu.js';
+import { columnMenu, hideMenu, menuCloses } from './column-menu.js';
 import { isSampled } from './counts.js';
 import { Columns } from './columns.js';
 import { apiDetail, detail, scriptDetail } from './detail.js';
@@ -12,6 +12,7 @@ import { filterOf, only as term, termsOf } from './filter.js';
 import { fingerprint, hangPictures } from './fingerprint-view.js';
 import { keptTable } from './kept.js';
 import { diffView, runDetail } from './diff-view.js';
+import { Digests } from './script-digests.js';
 import { Layout } from './layout.js';
 import { Latest } from './latest.js';
 import { codeNavigator, codeTree } from './navigator.js';
@@ -35,6 +36,7 @@ import { sourceBar, sourceMenu } from './source-bar.js';
 import { FilterPanel } from './filter-panel.js';
 import { RequestColumns } from './request-columns.js';
 import { Names } from './given-names.js';
+import { Marks } from './marks.js';
 import { Tracer } from './tracer.js';
 import { Trail } from './trail.js';
 import { vmValueDetail } from './vm-detail.js';
@@ -194,6 +196,8 @@ const app = {
   event: id => choose(id),
   // One value of the VM at the step the view stands at, or what its call was given.
   get names() { return names; },
+  get marks() { return marks; },
+  markMenu: (thing, e) => markMenu(thing, e),
   get behind() { return backed.data; },
   get requestColumns() { return requestColumns; },
   vmValue: (slot, n = tracer.now.n) => aside(`value ${slot}`, box => vmValueDetail(box, slot, { n, tracer, app, close: () => choose(null) })),
@@ -322,6 +326,8 @@ const tracer = new Tracer(() => new Worker(policy ? policy.createScriptURL('vm-w
 const course = new Course(tracer);
 let bytesTool = null;
 const names = new Names(ms => later(ms));
+const digests = new Digests(ask);
+const marks = new Marks(names, { digests, tell: news => worker?.postMessage(news) });
 const compared = new Latest(ask, ms => later(ms), 5000);
 const found = new Latest(ask, ms => later(ms), 5000);
 const ended = new Latest(ask, ms => later(ms), 5000);
@@ -363,6 +369,7 @@ function hear({ data }) {
     return;
   }
   for (const i of data.items ?? []) items[i.id - 1] = i;
+  if (data.items) marks.add(data.items, items);
   app.isSampled ||= isSampled(data.items ?? []);
   if (data.totals) totals = totals.concat(data.totals);
   if (data.pages) pages = data.pages;
@@ -383,6 +390,8 @@ function read(files, recording) {
   const isFile = !!(files || recording);
   worker?.terminate();
   items.length = 0;
+  marks.forget();
+  digests.forget();
   totals = [];
   app.traced = null;
   app.isSampled = false;
@@ -844,6 +853,9 @@ function drawView() {
     followStep();
     return;
   }
+  names.want();
+  if (marks.refresh(items) && /\bmark:/.test(wanted())) for (const asked of [stacked, surfaced, backed, found, requestColumns]) asked.forget();
+  if (names.hasFunctions || (tab === 'Scripts' && marks.hasScripts)) digests.wantAll(items.length).then(isNew => isNew && later(0));
   const { list, fitting, from, to, start, alone } = chosenItems();
   if (tab === 'Code') {
     findScripts(page === 'all' ? null : current()?.id, items.length, true);
@@ -984,12 +996,19 @@ const fold = () => {
 };
 $('tabs').append(...rail({ open: t => app.open(t), fold }));
 // What a row comes from can be pinned or muted.
+// `sources`: what the thing comes from, which can be pinned or muted.
+async function markMenu(thing, { clientX: x, clientY: y }, sources = []) {
+  sourceMenu(pins.of(siteName()), sources, { toggle: togglePin, x, y, first: await marks.form(thing, hideMenu) });
+}
 $('view').addEventListener('contextmenu', e => {
-  const { id, script } = e.target.closest('.row')?.dataset ?? {};
+  const { id, script, mark } = e.target.closest('.row')?.dataset ?? {};
   const found = id ? sourcesOf(items[id - 1]) : script ? sourcesOf({ who: { url: app.sources.find(s => String(s.id) === script)?.url } }) : [];
-  if (!found.length || getSelection().toString()) return;
+  const isScript = /^\d+$/.test(script);
+  const thing = mark === undefined ? null : id ? items[id - 1] : isScript ? { script: Number(script), url: found[0]?.value } : null;
+  if ((!found.length && !thing) || getSelection().toString()) return;
   e.preventDefault();
-  sourceMenu(pins.of(siteName()), found, { toggle: togglePin, x: e.clientX, y: e.clientY });
+  if (thing) markMenu(thing, e, found);
+  else sourceMenu(pins.of(siteName()), found, { toggle: togglePin, x: e.clientX, y: e.clientY });
 });
 $('view').onclick = e => {
   // Text that was just marked is meant for copying.

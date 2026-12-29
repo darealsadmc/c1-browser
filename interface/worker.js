@@ -197,6 +197,13 @@ const answers = {
     const digest = bytes && globalThis.crypto?.subtle && new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
     return { url, kind, line, column, at, maker, page, size: source?.length, sha256: digest && hex(digest), ...(!text && bytes && { hex: hex(bytes.subarray(0, DUMPED)) }) };
   },
+  // Digests of the texts of all scripts from this number on, by which marks know them.
+  async digests({ from }) {
+    const bytesOf = source => (typeof source === 'string' ? new TextEncoder().encode(source) : source);
+    const count = session.scripts.length;
+    const list = session.scripts.slice(from).filter(s => s.source).map(async s => [s.id, await sha256(bytesOf(s.source))]);
+    return { count, digests: await Promise.all(list) };
+  },
   // The whole text of a script and how it is laid out.
   text({ id }) {
     const s = session.scripts[id];
@@ -242,6 +249,7 @@ const answers = {
     };
   },
 };
+let marked = []; // Numbers of the events that have a mark
 onmessage = async ({ data }) => {
   // The first message says what to read: files, or the session of this browser.
   if (data.begin) {
@@ -252,6 +260,13 @@ onmessage = async ({ data }) => {
     fields = new RequestFields(session);
     // Not awaited: it goes on for as long as the page is open.
     reader.follow(tell, trouble => postMessage({ trouble }), from ? 5000 : 400);
+    return;
+  }
+  // Colour and text of the marks, for the filter.
+  if (data.marked) {
+    for (const id of marked) delete session.items[id - 1].marked;
+    marked = data.marked.map(([id]) => id);
+    for (const [id, words] of data.marked) session.items[id - 1].marked = words;
     return;
   }
   let answer;
