@@ -109,6 +109,7 @@ function taint({ records }, { to = '', limit }) {
         data: fromPage('value', { data: text }),
         made_of: [...from].filter(([, how]) => how === 'value').map(([name]) => name),
         chosen_by: [...from].filter(([, how]) => how === 'choice').map(([name]) => name),
+        maybe_made_of: [...from].filter(([, how]) => how === 'maybe').map(([name]) => name),
       })),
     })),
   };
@@ -125,7 +126,7 @@ export function traceVerbs(store, { str, int, alone, sessionOf }) {
   return {
     taint: {
       about:
-        'Which readings are in what a script hands to the browser, part by part: runs a recorded session again offline with every bytecode of one script watched and follows each value through calculations, joined texts, JSON and base64. made_of went into the part, chosen_by only picked it from a table. A decision such as "if webdriver" is not followed; what_if shows those. Slow for large scripts: choose functions with start and end.',
+        'Which readings are in what a script hands to the browser, part by part: runs a recorded session again offline with every bytecode of one script watched and follows each value through calculations, joined texts, JSON and base64. made_of went into the part, chosen_by only picked it from a table. maybe_made_of is in the same list or object, and the trace does not tell whether it is in this part. A decision such as "if webdriver" is not followed; what_if shows those. Slow for large scripts: choose functions with start and end.',
       args: ['id', 'script', 'to'],
       need: ['id', 'script'],
       props: {

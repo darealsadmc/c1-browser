@@ -215,6 +215,7 @@ const verbs = {
           data: fromPage('value', { data: text }),
           made_of: from.filter((f) => f.how === 'value').map((f) => f.name),
           chosen_by: from.filter((f) => f.how === 'choice').map((f) => f.name),
+          maybe_made_of: from.filter((f) => f.how === 'maybe').map((f) => f.name),
           read_at: [...new Set(from.flatMap((f) => f.steps))].sort((a, b) => a - b).slice(0, limit),
         })),
       })),

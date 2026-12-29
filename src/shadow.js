@@ -511,13 +511,14 @@ export class Shadow {
     const at = (n) => (n < values.length ? values[n] : passed[n] ? passed[n].v : OTHER);
     return Array.from({ length: Math.max(values.length, passed.length) }, (_, n) => at(n));
   }
-  // What the caller gave, when the caller is known: receiver first.
+  // What the caller gave, when the caller is known: receiver first. When it gave a list to be spread, that is `list`,
+  // and its entries begin at `at`.
   #passed(caller, code) {
     const call = caller?.call;
     if (!call) return [];
     const is = (node) =>
       node?.v instanceof Ref && node.v.what === 'function' && node.v.about === `${code.script}:${code.start}`;
-    if (is(call.callee)) return [call.receiver, ...call.args];
+    if (is(call.callee) && !call.isSpread) return [call.receiver, ...call.args];
     if (call.callee.v instanceof Ref && call.callee.v.what === 'bound') {
       const [target, bound = 0] = call.callee.v.about.split('+');
       // What was bound, `this` first, is not known here.
@@ -525,17 +526,14 @@ export class Shadow {
     }
     // Through a built-in that passes a list or its own arguments on.
     const { name } = call;
-    const listed = (list, self) => {
+    const listed = (list, ...before) => {
       const { id } = list?.v ?? {};
-      return id === undefined
-        ? [self]
-        : [
-            self,
-            ...Array.from({ length: Math.min(this.#lengths.get(id) ?? 0, MOST_PASSED) }, (_, n) =>
-              this.#heldIn(list, n),
-            ),
-          ];
+      if (id === undefined) return before;
+      const length = Math.min(this.#lengths.get(id) ?? 0, MOST_PASSED);
+      const passed = [...before, ...Array.from({ length }, (_, n) => this.#heldIn(list, n))];
+      return Object.assign(passed, { list, at: before.length });
     };
+    if (is(call.callee)) return listed(call.args.at(-1), call.receiver, ...call.args.slice(0, -1));
     if (name === 'apply' && is(call.receiver)) return listed(call.args[1], call.args[0]);
     if (name === 'apply' && is(call.args[0])) return listed(call.args[2], call.args[1]);
     if (name === 'call' && is(call.receiver)) return call.args;
@@ -701,13 +699,10 @@ export class Shadow {
     }
     const cell = this.#place(object, key);
     if (cell) this.#cells.set(cell, { node: kept, epoch: this.#epoch });
-    if (
-      target instanceof Ref &&
-      this.#lengths.has(target.id) &&
-      typeof key.v === 'number' &&
-      key.v >= this.#lengths.get(target.id)
-    )
-      this.#lengths.set(target.id, key.v + 1);
+    if (target instanceof Ref && this.#lengths.has(target.id)) {
+      if (typeof key.v === 'number' && key.v >= this.#lengths.get(target.id)) this.#lengths.set(target.id, key.v + 1);
+      if (key.v === 'length' && typeof node.v === 'number') this.#lengths.set(target.id, node.v);
+    }
     this.#eyes.write?.(cell, kept, object, key);
   }
 
@@ -893,6 +888,7 @@ export class Shadow {
       case 'CallWithSpread': {
         const [self, ...rest] = (i[ROW] ??= row(o[1], o[2]));
         this.#call(f, o[0], self ? this.#get(f, self) : constant(undefined), rest);
+        if (name === 'CallWithSpread' && f.call) f.call.isSpread = true;
         return;
       }
       case 'TestIn':
@@ -907,7 +903,7 @@ export class Shadow {
     if (name === 'Construct' || name === 'ConstructWithSpread') {
       const args = (i[ROW] ??= row(o[1], o[2])).map((r) => this.#get(f, r));
       const callee = this.#get(f, o[0]);
-      f.call = { callee, receiver: undefined, args, name: 'new' };
+      f.call = { callee, receiver: undefined, args, name: 'new', isSpread: name === 'ConstructWithSpread' };
       const native = name === 'Construct' && callee.v instanceof Ref && callee.v.what === 'native';
       wait((v) =>
         native
@@ -1018,6 +1014,7 @@ export class Shadow {
         pure,
         serial: ++this.#serial,
       };
+      if (native) this.#resized(name, receiver, args, v);
       this.#eyes.call?.(node, f);
       return node;
     };
@@ -1067,6 +1064,16 @@ export class Shadow {
     return [...v.split('').keys()]
       .map((n) => letterOf(this.#char(text, plus(at, n), v.charCodeAt(n))))
       .reduce((a, b) => ({ op: '+', args: [a, b], v: a.v + b.v }));
+  }
+  // How long a list is after these. push() and pop() are followed entry by entry.
+  #resized(name, list, args, v) {
+    const { id } = list?.v ?? {};
+    if (!/^(shift|splice|unshift)$/.test(name) || !this.#lengths.has(id)) return;
+    const before = this.#lengths.get(id);
+    if (name === 'shift') this.#lengths.set(id, Math.max(before - 1, 0));
+    if (name === 'unshift' && typeof v === 'number') this.#lengths.set(id, v);
+    if (name === 'splice' && v instanceof Ref)
+      this.#lengths.set(id, before - Number(v.about) + Math.max(args.length - 2, 0));
   }
   #push(list, args, v) {
     const { id } = list.v;
