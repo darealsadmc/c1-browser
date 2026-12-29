@@ -92,8 +92,8 @@ const pageNumber = (pages, id) => { const n = pages.findIndex(p => p.id === id);
 
 // Everything the page compiled, with who made the code that was made while running.
 export function scripts(store, { id, kind, after = 0, limit = 50 }) {
-  const { pages } = session(store, id), list = store.all('SELECT * FROM scripts WHERE instance=? AND id>? ORDER BY id', id, after).filter(s => !kind || s.kind === kind);
-  return { total: list.length, scripts: list.slice(0, limit).map(s => ({ script: s.id, page: pageNumber(pages, s.target), kind: s.kind, url: s.url, size: store.get(s.hash).length, hash: s.hash, ...(s.stack && { made_by: by(JSON.parse(s.stack)[0]) }), ...(s.failed && { failed: 'syntax error; it never ran' }), ...(s.world && { extension: s.world }) })), ...(list.length > limit && { more: `after: ${list[limit - 1].id}` }) };
+  const { pages } = session(store, id), all = store.all('SELECT * FROM scripts WHERE instance=? ORDER BY id', id).filter(s => !kind || s.kind === kind), list = all.filter(s => s.id > after);
+  return { total: all.length, scripts: list.slice(0, limit).map(s => ({ script: s.id, page: pageNumber(pages, s.target), kind: s.kind, url: s.url, size: store.get(s.hash).length, hash: s.hash, ...(s.stack && { made_by: by(JSON.parse(s.stack)[0]) }), ...(s.failed && { failed: 'syntax error; it never ran' }), ...(s.world && { extension: s.world }) })), ...(list.length > limit && { more: `after: ${list[limit - 1].id}` }) };
 }
 
 const SENSORS = [['mouse', /mouse|click|contextmenu|drag/i], ['pointer', /pointer/i], ['touch', /touch/i], ['keyboard', /key|input/i], ['scrolling', /scroll|wheel|page[XY]Offset/i], ['motion', /device|motion|orientation|acceleration/i], ['gamepad', /gamepad/i], ['focus', /focus|blur/i]];
@@ -203,8 +203,8 @@ export function overviewOf({ about: which, pages, started, items: everything, sc
 export const events = (store, { id, ...o }) => eventsOf(saved(store, id), o);
 export function eventsOf({ pages, started, items }, { kind, text, page, after = 0, limit = 50 }) {
   const low = text?.toLowerCase();
-  const hits = items.filter(x => x.event > after && (!kind || x.kind === kind) && (!page || pageNumber(pages, x.page) === page) && (!low || `${said(x)} ${place(x.who)} ${x.worker ?? ''}`.toLowerCase().includes(low)));
-  return { total: hits.length, events: hits.slice(0, limit).map(x => line(x, { event: x.event, ms: x.at - started, page: pageNumber(pages, x.page), ...(x.worker && { worker: x.worker }), ...(x.world && { extension: x.world }) })), ...(hits.length > limit && { more: `after: ${hits[limit - 1].event}` }) };
+  const all = items.filter(x => (!kind || x.kind === kind) && (!page || pageNumber(pages, x.page) === page) && (!low || `${said(x)} ${place(x.who)} ${x.worker ?? ''}`.toLowerCase().includes(low))), hits = all.filter(x => x.event > after);
+  return { total: all.length, events: hits.slice(0, limit).map(x => line(x, { event: x.event, ms: x.at - started, page: pageNumber(pages, x.page), ...(x.worker && { worker: x.worker }), ...(x.world && { extension: x.world }) })), ...(hits.length > limit && { more: `after: ${hits[limit - 1].event}` }) };
 }
 
 // The chain runs from the event back to what started it. A gap is a place where the recording does not know.

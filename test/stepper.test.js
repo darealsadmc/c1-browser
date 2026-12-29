@@ -103,6 +103,10 @@ test('the calls of a recorded page are listed with their numbers', async (t) => 
   const { calls } = await call('calls', { id, api: 'date.now', page: 1 });
   assert.deepEqual(calls.map((c) => [c.call, c.times, c.data.value, c.line]), [[1, 2, '100', 2], [3, 1, '101', 2]]);
   await assert.rejects(call('calls', { id, api: 'Screen.width' }), /never asked/);
+  // Page 2 counts its calls from 1 again
+  const asked = [0, 1, 2].map((after) => call('calls', { id, api: 'Date.now', limit: 1, after }));
+  const read = await Promise.all(asked);
+  assert.deepEqual(read.map((r) => [r.total, r.calls[0].page, r.calls[0].call, r.more]), [[3, 1, 1, 'after: 1'], [3, 1, 3, 'after: 2'], [3, 2, 1, undefined]]);
 });
 
 test('a replay stands at a call, and moves on and back', async (t) => {

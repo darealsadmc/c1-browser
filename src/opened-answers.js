@@ -76,8 +76,10 @@ export function source(opened, { event, caller = 1, around }, apart) {
 }
 
 export function scripts(opened, { kind, after = 0, limit = 50 }) {
-  const all = opened.session.scripts.map((s) => ({ s, ...opened.scriptOf(s) }));
-  const list = all.filter((x) => x.script > after && (!kind || x.s.kind === kind));
+  const all = opened.session.scripts
+    .map((s) => ({ s, ...opened.scriptOf(s) }))
+    .filter((x) => !kind || x.s.kind === kind);
+  const list = all.filter((x) => x.script > after);
   const rows = list.slice(0, limit).map(({ s, script }) => ({
     script,
     page: pageNumber(opened, s.page),
@@ -88,7 +90,7 @@ export function scripts(opened, { kind, after = 0, limit = 50 }) {
     ...(s.failed && { failed: 'syntax error; it never ran' }),
     ...(s.world && { extension: s.world }),
   }));
-  return { total: list.length, scripts: rows, ...(list.length > limit && { more: `after: ${rows.at(-1).script}` }) };
+  return { total: all.length, scripts: rows, ...(list.length > limit && { more: `after: ${rows.at(-1).script}` }) };
 }
 
 function sendAt(opened, event) {
