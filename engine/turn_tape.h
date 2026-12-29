@@ -41,6 +41,7 @@ class TurnTape {
       else if (numbers_.emplace(std::string(bytes.begin(), bytes.end()), texts).second) {
         texts_.emplace_back(bytes.begin(), bytes.end());
         stops_.push_back(StopIn(texts_.back()));
+        has_parser_ |= stops_.back().has_value();
         texts++;
       }
       else return false;  // A text is only written once.
@@ -79,23 +80,23 @@ class TurnTape {
   // The parser of a document stops now and then, and other code runs before it goes on. Its turns are "parser stops 1234", with how
   // many tags it has read, and "parser goes on", both followed by where the document is, such as " in 0/1". Text is not counted,
   // because the network cuts it into other pieces each time.
-  bool has_parser() const { return std::ranges::any_of(stops_, [](const auto& stop) { return stop.has_value(); }); }
+  bool has_parser() const { return has_parser_; }
   // How far it reads before it stops next. Nothing when no stop is near.
   std::optional<uint64_t> StopOf(std::string_view where) const {
-    const size_t end = std::min(turns_.size(), front_ + kLookAhead);
-    for (size_t i = front_; i < end; i++) {
-      const auto& stop = stops_[turns_[i].what];
-      if (turns_[i].left && stop && stop->where == where) return stop->read;
-    }
-    return std::nullopt;
+    const size_t at = FindStop(where);
+    return at == turns_.size() ? std::nullopt : std::optional(stops_[turns_[at].what]->read);
   }
   // It has stopped behind `read` tags. Which recorded stop that was, or nothing when it did not get as far as the next one. It can be
   // further, when a script made it read on.
   std::optional<uint64_t> ParserStopped(std::string_view where, uint64_t read) {
+    const std::string goes_on = "parser goes on" + std::string(where);
     std::optional<uint64_t> last;
-    for (auto stop = StopOf(where); stop && *stop <= read; stop = StopOf(where)) {
-      if (last) Happened("parser goes on" + std::string(where));
-      Happened("parser stops " + std::to_string(*stop) + std::string(where));
+    for (size_t at = FindStop(where); at < turns_.size(); at = FindStop(where)) {
+      const uint64_t stop = stops_[turns_[at].what]->read;
+      if (stop > read) break;
+      // A script that let the parser go on by itself left no turn for that, and a later one is not meant.
+      if (last && Find(goes_on) < at) Happened(goes_on);
+      Happened(texts_[turns_[at].what]);
       last = stop;
     }
     return last;
@@ -131,6 +132,14 @@ class TurnTape {
     for (size_t i = front_; i < end; i++) if (turns_[i].left && turns_[i].what == it->second) return i;
     return turns_.size();
   }
+  size_t FindStop(std::string_view where) const {
+    const size_t end = std::min(turns_.size(), front_ + kLookAhead);
+    for (size_t i = front_; i < end; i++) {
+      const auto& stop = stops_[turns_[i].what];
+      if (turns_[i].left && stop && stop->where == where) return i;
+    }
+    return turns_.size();
+  }
   void SkipDone() {
     while (front_ < turns_.size() && !turns_[front_].left) front_++;
   }
@@ -140,6 +149,7 @@ class TurnTape {
   std::vector<std::optional<Stop>> stops_;  // For each text, if it is one
   std::unordered_map<std::string, uint32_t, Hash, std::equal_to<>> numbers_;
   size_t front_ = 0;
+  bool has_parser_ = false;
   uint64_t changes_ = 0;
 };
 inline TurnTape::TurnTape() = default;

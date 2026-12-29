@@ -1159,7 +1159,8 @@ class Stream : public C1Answers::Recorder {
     r.Commit();
     // Until it ends. An address in the text of the page has no answer that arrives.
     constexpr size_t kMostOpen = 5000, kLongestAddress = 500;
-    if (url.StartsWith("data:") || open_requests_.size() >= kMostOpen) return;
+    if (url.StartsWith("data:")) return;
+    if (open_requests_.size() >= kMostOpen) open_requests_.clear();  // Most of those never say that they ended.
     std::string address = WithoutNonce(url.Latin1());
     address.resize(std::min(address.size(), kLongestAddress));
     open_requests_.insert_or_assign(id.Latin1(), std::move(address));
@@ -1541,7 +1542,7 @@ class Stream : public C1Answers::Recorder {
   std::set<uint32_t> tables_ ALLOW_DISCOURAGED_TYPE("as addresses_");  // Realms whose scripts were asked for
   c1::MadeScripts made_;
   C1TurnOrder order_;
-  std::unordered_map<std::string, std::string> open_requests_;  // Number of a request -> its address
+  std::unordered_map<std::string, std::string> open_requests_ ALLOW_DISCOURAGED_TYPE("std::string has no blink hash traits");  // Number of a request -> its address
   int running_ = 0;
   bool inside_ = false;
   bool stopped_ = false;

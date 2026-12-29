@@ -24,6 +24,7 @@ class UnguessableToken;
 
 namespace blink {
 
+class AtomicString;
 class ExecutionContext;
 class Frame;
 

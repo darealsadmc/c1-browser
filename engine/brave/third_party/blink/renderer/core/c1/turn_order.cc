@@ -1,6 +1,7 @@
 #include "brave/third_party/blink/renderer/core/c1/turn_order.h"
 
 #include <algorithm>
+#include <ranges>
 #include <utility>
 
 #include "base/command_line.h"
@@ -139,11 +140,13 @@ void C1TurnOrder::Look(uint64_t look) {
     else if (Fast()) Hurry();
   }
   if (waiting_.empty()) return;
-  if (base::TimeTicks::Now() - progress_ >= Patience()) {
+  // One that was let go already is on its way, or its page stands still.
+  auto held = std::views::filter(waiting_, [](const auto& w) { return !w.second.released; });
+  if (!held.empty() && base::TimeTicks::Now() - progress_ >= Patience()) {
     if (++forced_ > kMostForced) return GiveUp();
     progress_ = base::TimeTicks::Now();
     // The one that comes first in the recording, so that as little as possible is passed over.
-    auto first = std::ranges::min_element(waiting_, {}, [&](const auto& w) { return tape_->DistanceOf(w.second.what).value_or(0); });
+    auto first = std::ranges::min_element(held, {}, [&](const auto& w) { return tape_->DistanceOf(w.second.what).value_or(0); });
     forced_what_ = first->second.what;
     tape_->SkipTo(forced_what_);
     Release(first->second);
@@ -188,7 +191,7 @@ void C1TurnOrder::Hurry() {
 std::optional<bool> C1TurnOrder::ParserStops(const std::string& where, uint64_t read) {
   if (!tape_ || tape_->done() || still_) return std::nullopt;
   if (tape_->has_parser()) {
-    if (!next_stop_ || next_stop_->where != where || next_stop_->changes != tape_->changes()) next_stop_ = {where, tape_->changes(), tape_->StopOf(where)};
+    if (!next_stop_ || next_stop_->where != where || next_stop_->changes != tape_->changes()) next_stop_ = NextStop{where, tape_->changes(), tape_->StopOf(where)};
     return next_stop_->read ? std::optional(read >= *next_stop_->read) : std::nullopt;
   }
   // An older recording does not say where it stopped. What runs next there tells whether it went on until the next script.

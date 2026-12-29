@@ -180,6 +180,14 @@ void Parsers() {
   CHECK(tape.Ask("timer x") == When::kNow && tape.Ask("script b") == When::kLater);
   tape.Happened("timer x");
   CHECK(tape.Ask("script b") == When::kNow);
+  // A script let it go on between the first two, so the only "goes on" belongs to the third stop.
+  Packer q;
+  for (const char* text : {"parser stops 1", "parser stops 2", "timer y", "parser stops 3", "parser goes on"}) {
+    q.Varint(1);
+    q.Text(text);
+  }
+  TurnTape by_script;
+  CHECK(by_script.Load(q.out()) && by_script.ParserStopped("", 2) == 2u && by_script.Ask("parser goes on") == When::kLater);
   // Texts that only look like a stop.
   for (const char* text : {"parser stops ", "parser stops x", "parser stops 99999999999999999999999"}) {
     Packer odd;
