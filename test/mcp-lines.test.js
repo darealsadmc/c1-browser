@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
-import { eachLine, linesOf } from '../src/lines.js';
+import { eachLine, linesOf } from '../src/message-lines.js';
 import { canLock } from '../src/locked-run.js';
 import { serveMcp } from '../src/mcp.js';
 import { desk } from './desk.js';

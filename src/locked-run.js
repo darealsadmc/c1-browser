@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { withSteps } from './count-steps.js';
-import { eachLine } from './lines.js';
+import { eachLine } from './message-lines.js';
 
 const ROOM = fileURLToPath(new URL('locked-room.js', import.meta.url));
 const STEPS = 5_000_000;
