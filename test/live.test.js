@@ -61,7 +61,12 @@ test('the live view shows what a page takes, sends, stores and runs, and why', a
     assert.deepEqual(w.because.map(b => b.what ?? b.unknown), said(collect));
     assert.equal((await call('note', { target: 'shop', text: 'sends the device', refs: [`event:${sent.event}`] })).refs[0], `event:${sent.event}`);
     const [entry] = await call('instances'); assert.equal(entry.kind, 'watched'); assert.equal(entry.events, view.items.length); assert.ok(entry.requests > 3);
-    assert.deepEqual((await call('search', { text: '/collect', limit: 500 })).recordings.flatMap(r => r.items).filter(h => h.group === 'requests').map(h => h.event), [sent.event]);
+    // The code that names the address was the answer to a request, so that request holds it too.
+    const { events: loaded } = await call('events', { id: view.instance, kind: 'send', text: '/a.js' });
+    const code = loaded.find((e) => e.what.includes(`${home}/a.js`));
+    const found = (await call('search', { text: '/collect', limit: 500 })).recordings.flatMap((r) => r.items);
+    const requests = found.filter((h) => h.group === 'requests').map((h) => h.event);
+    assert.deepEqual(requests, view.recorder ? [code.event, sent.event] : [sent.event]);
     assert.equal((await call('search', { text: 'Browser and device' })).total, 0, 'our own words are not search hits');
     await assert.rejects(call('diff', { a: String(view.instance) }), /watched session/); await assert.rejects(call('diff', { a: 'live' }), /No captures/);
     if (view.recorder) {
