@@ -6,7 +6,7 @@ import { decompile } from '../src/decompile.js';
 import { explain } from '../src/explain.js';
 import { lift } from '../src/lift.js';
 import { traceOf } from '../src/step-traces.js';
-import { TracedVm } from '../src/vm-recording.js';
+import { TracedVm } from '../src/traced-vm.js';
 import { skip } from './hook.js';
 
 const SOURCE = `function f(a) {
