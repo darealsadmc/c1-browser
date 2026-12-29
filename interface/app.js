@@ -561,13 +561,20 @@ function countCalls(query, fits, mine, [from, to]) {
   return out;
 }
 
-function chosenItems() {
-  const { page, span, range, head, tab } = app.state;
-  const query = wanted();
+// Whether an event belongs to the page that is shown.
+function isHere() {
   const only = current()?.id;
-  const here = i => page === 'all' || (only ? i.page === only : !!opened); // A file can begin after its page did.
+  if (app.state.page === 'all') return () => true;
+  return i => (only ? i.page === only : !!opened); // A file can begin after its page did.
+}
+const startOf = list => list.reduce((n, i) => Math.min(n, i.at), Infinity);
+const setStart = start => { app.start = start === Infinity ? 0 : start; };
+function chosenItems() {
+  const { span, range, head, tab } = app.state;
+  const query = wanted();
+  const here = isHere();
   const mine = items.filter(i => i && !i.own && here(i));
-  const start = mine.reduce((n, i) => Math.min(n, i.at), Infinity);
+  const start = startOf(mine);
   const end = mine.reduce((n, i) => Math.max(n, i.at + (i.took ?? 0)), 0);
   const [from, to] = span === 'drag' ? range : [Number(span) ? Math.max(start, end - span) : start, end];
   putInside(insideOf(query));
@@ -582,7 +589,7 @@ function chosenItems() {
   drawSources(plain ? mine.filter(i => (!i.world || worlds) && plain(i, start)).length - fitting.length : 0);
   // The network and the page are recorded apart, so their records do not arrive in order.
   if (tab === 'Trace' || tab === 'Network') list.sort((a, b) => a.at - b.at);
-  app.start = start === Infinity ? 0 : start;
+  setStart(start);
   const whole = span === 0 || span === '0';
   app.counts = countCalls(query, fits, i => here(i) && (!i.world || worlds), [whole ? 0 : from, whole && until === to ? Infinity : until]);
   drawStrip(fitting, start, end, span === 0 || span === '0' ? null : [from, to]);
@@ -944,6 +951,7 @@ function markFilter() {
   $('find').title = problems.join('\n') || ABOUT_FILTER;
 }
 
+const OWN_EVENTS = ['Agents', 'Breakpoints']; // They show events without the filter and the time that are chosen
 function drawView() {
   markFilter();
   const view = $('view');
@@ -954,6 +962,10 @@ function drawView() {
   $('docked').setAttribute('aria-pressed', String(layout.isOpen('dock')));
   drawNavigator();
   const { tab, page } = app.state;
+  if (ready && OWN_EVENTS.includes(tab)) {
+    const here = isHere();
+    setStart(startOf(items.filter(i => i && !i.own && here(i))));
+  }
   if (tab === 'Recordings') {
     findKept();
     const choose = el('button', { class: 'plain', type: 'button', onclick: chooseFiles }, 'Choose files');
