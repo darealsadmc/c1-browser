@@ -3,12 +3,14 @@
 // as well. docs/TRACER.md has the levels.
 import fs from 'node:fs';
 import { capture } from './capture.js';
+import { knowsMakers, madeBy } from './made-scripts.js';
 import { Buffer } from './platform.js';
 import { readRecording } from './recording.js';
 import { Store } from './store.js';
 
 export const LEVELS = ['calls', 'calls+natives', 'steps', 'accesses', 'program', 'wasm'];
 const SECONDS = 120;
+const MOST_MADE = 700; // A command line of Windows holds 32,767 characters, and Chromium needs some of them
 const QUIET = 4000; // How long nothing may happen before the replay counts as over, in ms. The interpreter is slow.
 
 // How the engine finds a script again in another run: its length and FNV-1a of its text, or of a WASM module's bytes.
@@ -31,7 +33,8 @@ export function traceSwitch({ level = 'calls', parts = [], fetch, megabytes, mad
     ...(fetch ? [`fetch=${fetch.start}.${fetch.offset}`] : []),
     ...(made ? ['made=1'] : []),
     ...parts.map(
-      ({ source, start, end }) => `script=${scriptKey(source)}${end === undefined ? '' : `.${start}.${end}`}`,
+      ({ source, key = scriptKey(source), start, end }) =>
+        `script=${key}${end === undefined ? '' : `.${start}.${end}`}`,
     ),
   ];
   return `--c1-trace=${rules.join(';')}`;
@@ -47,17 +50,62 @@ const FLAGS = [
 ];
 const WASM_FLAGS = ['--trace-wasm', '--trace-wasm-memory', '--no-wasm-tier-up'];
 
-// The recording of that replay, its bytes, how well it went (`replay`, see replay.js), and `traced`: what the hook
-// found of the chosen parts.
+// The scripts that `script` made in the recorded session, each text once: { key, source, scripts }, `scripts` being
+// their numbers in the session.
+function madeParts(store, id, script) {
+  const texts = Map.groupBy(
+    madeBy(store, id, script).filter((row) => row.kind !== 'wasm'),
+    (row) => row.hash,
+  );
+  return [...texts].map(([hash, rows]) => {
+    const source = store.get(hash).toString();
+    return { key: scriptKey(source), source, scripts: rows.map((row) => row.id) };
+  });
+}
+// What became of them in the replay. `unmet`: those whose exact text did not come again. `unwatched`: scripts that a
+// watched one made in the replay, with a text that the recording does not have.
+function metOf(records, traced, made, left) {
+  const at = (r) => `${r.process}:${r.stream}:${r.fields.script}`;
+  const watched = new Set(traced.map(at));
+  const compiled = records.filter((r) => r.kind === 'ScriptCompiled');
+  const keys = new Set(compiled.filter((r) => watched.has(at(r))).map((r) => scriptKey(r.fields.source ?? '')));
+  const isMade = ({ process, stream, fields: { stack } }) =>
+    stack?.length && watched.has(`${process}:${stream}:${stack[0].script}`);
+  return {
+    texts: made.length + left,
+    unmet: made.filter(({ key }) => !keys.has(key)).flatMap(({ scripts }) => scripts),
+    unwatched: compiled.filter((r) => r.fields.type === 1 && isMade(r) && !watched.has(at(r))).length,
+    left,
+  };
+}
+
+// What somebody has to know about them, as sentences.
+export function madeNotes({ known, texts, unmet, unwatched, left }, all = 'everything: true') {
+  const out = [];
+  if (!known) out.push(`this session does not say which script made which, so what this one made was not watched. ${all} watches every script`); // prettier-ignore
+  const some = (list) => `${list.slice(0, 10).join(', ')}${list.length > 10 ? ' and more' : ''}`;
+  if (left) out.push(`only ${texts - left} of the ${texts} texts that this script made were watched: more do not fit into a command line. ${all} watches every script`); // prettier-ignore
+  if (unmet.length) out.push(`${unmet.length} scripts that it made in the recording did not come again with the same text: ${some(unmet)}`); // prettier-ignore
+  if (unwatched) out.push(`${unwatched} scripts that it made in the replay were not watched, because the recording does not have their text. ${all} watches every script`); // prettier-ignore
+  return out;
+}
+
+// The recording of that replay, its bytes, how well it went (`replay`, see replay.js), and `traced`: what the hook found
+// of the chosen parts. `want.follow` is the number of a script whose made scripts are watched as well; then `made` says what
+// became of them, with `left`: how many texts did not fit into the command line.
 export async function traceRun(store, id, want, { seconds = SECONDS } = {}) {
   const room = Store.temporary();
+  const isFollowed = want.follow !== undefined && want.level !== 'wasm';
+  const all = isFollowed ? madeParts(store, id, want.follow) : [];
+  const followed = all.slice(0, MOST_MADE);
+  const parts = [...(want.parts ?? []), ...followed];
   try {
     const copy = room.instance(store.copyInstance(id, room));
     let bytes = Buffer.alloc(0);
     const made = await capture(room, copy.url, {
       headless: true,
       replay: copy,
-      args: [traceSwitch(want)],
+      args: [traceSwitch({ ...want, parts })],
       flags: want.level === 'wasm' ? [...FLAGS, ...WASM_FLAGS] : FLAGS,
       idle: QUIET,
       timeout: seconds * 1000,
@@ -68,7 +116,18 @@ export async function traceRun(store, id, want, { seconds = SECONDS } = {}) {
     const recording = readRecording(bytes);
     const traced = recording.records.filter((r) => r.kind === 'Traced');
     if (traced.some((r) => !r.fields.result)) throw new Error('V8 would not start the trace');
-    return { recording, bytes, traced, replay: JSON.parse(room.instance(made).config).replay };
+    return {
+      recording,
+      bytes,
+      traced,
+      replay: JSON.parse(room.instance(made).config).replay,
+      ...(isFollowed && {
+        made: {
+          known: knowsMakers(store, id),
+          ...metOf(recording.records, traced, followed, all.length - followed.length),
+        },
+      }),
+    };
   } finally {
     room.remove();
   }

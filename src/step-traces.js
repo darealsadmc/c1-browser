@@ -5,13 +5,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { findRecording } from './opened.js';
-import { RecordingReader } from './recording.js';
+import { recordBytes } from './record-writer.js';
+import { readRecording, RecordingReader } from './recording.js';
 import { leftNote } from './replay.js';
 import { Threads } from './step-threads.js';
-import { traceRun } from './trace-run.js';
+import { madeNotes, traceRun } from './trace-run.js';
 
 const PIECE = 8 << 20;
-const HOOK = () => process.env.C1_HOOK ?? 'C:/src/c1/hook-test';
+const HOOK = () => process.env.C1_HOOK ?? 'C:/src/c1/hook-test-engine';
 const PATIENCE = 60_000;
 const LARGEST = 1 << 28; // Characters the test program may print
 const MEGABYTES = 200; // For each thread of a page. A step takes about 3 bytes
@@ -38,7 +39,7 @@ export async function traceOf(source, fetch, most, keep) {
     });
     // For texts that the steps hold only the beginning of, see src/long-texts.js.
     const compiled = { kind: 'ScriptCompiled', fields: { source } };
-    if (keep) fs.copyFileSync(out, keep);
+    if (keep) fs.writeFileSync(keep, withSource(fs.readFileSync(out), source));
     const threads = threadsOf([out], []);
     return Object.assign(
       threads.map((records) => [...records, compiled]),
@@ -47,6 +48,17 @@ export async function traceOf(source, fetch, most, keep) {
   } finally {
     fs.rmSync(folder, { recursive: true });
   }
+}
+
+// The test program writes no source. A browser does, and what reads the file needs it: for long texts, and to know the
+// script again.
+function withSource(bytes, source) {
+  const { records } = readRecording(bytes);
+  const { process: pid, stream, realm, time, fields } = records.find((r) => r.kind === 'FunctionCode');
+  const sequence = records.reduce((n, r) => Math.max(n, r.stream === stream ? r.sequence : 0), 0) + 1;
+  const place = { script: fields.script, type: 0, url: '', line: 0, column: 0 };
+  const record = { kind: 'ScriptCompiled', process: pid, stream, realm, time, sequence, fields: { ...place, source } };
+  return Buffer.concat([bytes, recordBytes(record)]);
 }
 
 function storedScript(store, { instance, script }) {
@@ -82,18 +94,17 @@ export async function runParts(program, calls) {
 }
 
 // A script of a recorded session, in an offline replay of that session with every step of V8 written down.
-async function replayOf(store, { instance, script, hidden, keep }, fetch) {
+async function replayOf(store, { instance, script, isAll, hidden, keep }, fetch) {
   const source = storedScript(store, { instance, script });
-  const want = { level: 'steps', parts: [{ source }], megabytes: MEGABYTES, fetch };
-  const { recording, bytes, traced, replay } = await traceRun(store, instance, want);
+  const chosen = isAll ? {} : { parts: [{ source }], follow: script };
+  const want = { level: 'steps', megabytes: MEGABYTES, fetch, ...chosen };
+  const { recording, bytes, traced, replay, made } = await traceRun(store, instance, want);
   if (!traced.length) throw new Error('The replay did not reach this script');
   if (keep) fs.writeFileSync(keep, bytes);
   const threads = new Threads(hidden);
   recording.records.forEach((r) => threads.take(r));
   const left = leftNote(replay);
-  const notes = [
-    ...(left ? [left] : []),
-  ];
+  const notes = [...(left ? [left] : []), ...(made ? madeNotes(made, `The name ${instance}:${script}:all`) : [])];
   const found = threads.sorted();
   found.notes.unshift(...notes);
   return found;
@@ -118,14 +129,15 @@ function threadsOf(files, hidden) {
   return threads.sorted();
 }
 
-// What a person or an agent names: `12:3` is script 3 of session 12, a path ending in .js a script, everything else a
+// What a person or an agent names: `12:3` is script 3 of session 12 with all that it made, `12:3:all` watches every
+// script of the page, a path ending in .js a script, everything else a
 // recording. `trace(fetch)` gives the records of every thread, the one with the most steps first; `source()` the text
 // of the script, if it is one; `isRecorded`: it cannot run again. `alone` waits until no other browser of ours runs.
 // `keep`: a file for the recording of the last run.
 export function sourceOf(store, name, { hidden = [], alone = (job) => job(), keep } = {}) {
-  const [, instance, script] = /^(\d+):(\d+)$/.exec(name) ?? [];
+  const [, instance, script, all] = /^(\d+):(\d+)(:all)?$/.exec(name) ?? [];
   if (script) {
-    const about = { instance: Number(instance), script: Number(script), hidden, keep };
+    const about = { instance: Number(instance), script: Number(script), isAll: Boolean(all), hidden, keep };
     return { trace: (fetch) => alone(() => replayOf(store, about, fetch)), source: () => storedScript(store, about) };
   }
   if (/\.[cm]?js$/.test(name) && fs.existsSync(name)) {

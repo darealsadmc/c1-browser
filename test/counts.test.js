@@ -145,6 +145,11 @@ test('numbers that were not written any more stay least numbers', () => {
       .slice(0, 2),
     [128, 'at least'],
   );
+  // One more call after the 1st would have been written at once, so this API is known to the end.
+  const once = page({ lastCounts: false, counting: 1, end: false });
+  once.add('ApiCall', { api: 'Screen', name: 'get height', total: 1, count: 1, value: 1080, stack: [{ script: 1, line: 4, column: 1 }] }, { at: 3000 }); // prettier-ignore
+  once.add('RingEnd', { count: 0, result: 1, total: 1 }, { stream: 0, realm: 0, at: 4000 });
+  assert.deepEqual([...seen(once).session.untold.get(7)], ['Screen.width']);
   const { session } = seen(page({ flags: 0 }));
   assert.deepEqual([...session.least], [[7, 'old']]);
   assert.deepEqual([...seen(page()).session.least], []);

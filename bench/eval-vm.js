@@ -20,7 +20,7 @@ const digest = (text) => {
 };
 
 // `if (o === 9) { r[C[p + 1]] = …; p = p + 4; }` of the interpreter, by opcode, as functions with a name to fill in.
-function handlersOf({ interpreter, opcode }) {
+export function handlersOf({ interpreter, opcode }) {
   const lines = interpreter.split('\n').map((line) => line.replace(/^function vm.*?(?=if \(o ===)/, ''));
   return [...opcode.values()].map((number) => {
     const start = `if (o === ${number}) { `;

@@ -51,6 +51,15 @@ export class Wanted {
     return this;
   }
 
+  /** Every way a text that holds it can spell it, for an index. */
+  get spellings() {
+    const written = [...this.#digests.keys()].flatMap((digest) => {
+      if (!/^(?:[\da-f]{2}){16,}$/.test(digest)) return [digest];
+      const base64 = Buffer.from(digest, 'hex').toString('base64').replace(/=+$/, '');
+      return [digest, base64, base64.replaceAll('+', '-').replaceAll('/', '_')];
+    });
+    return [...new Set([this.text, utf8(this.text), utf16(this.text), ...written])];
+  }
   // The first places in a text, and how many there are.
   placesIn(text, most = 1) {
     return this.#look(this.#text, text, most);

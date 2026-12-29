@@ -1,10 +1,11 @@
 // Takes apart what a site sends: JSON, forms, percent signs, base64, hex, JWTs, data addresses and compressed texts,
 // also inside each other.
+import { bytesIn, bytesOfNumbers, cutAtRuns, fromBase64 } from './byte-text.js';
 import { unpackLater } from './platform.js';
 
 const DEEP = 8;
 /** For whoever has to say what an answer of "nothing found" means. */
-export const OPENED = `JSON, forms with and without parts, percent signs, base64, hex, JWTs, data addresses, gzip and deflate, up to ${DEEP} layers deep`;
+export const OPENED = `JSON, forms with and without parts, percent signs, base64 and hex (also in lines, with 0x and between other text), lists of bytes, JWTs, data addresses, gzip and deflate, up to ${DEEP} layers deep`;
 const SEALED = 32; // A shorter value is an ordinary number or name.
 const NESTED = 60;
 const DEEPEST = 1000;
@@ -19,25 +20,6 @@ export function textOf(bytes) {
   } catch {
     return undefined;
   }
-}
-// base64 in one spelling: sites also use the one for addresses, and leave out the "=" at the end.
-export const plainBase64 = (text) => text.replaceAll('-', '+').replaceAll('_', '/').replace(/=+$/, '');
-export function fromBase64(text) {
-  try {
-    return Uint8Array.from(atob(plainBase64(text)), (c) => c.charCodeAt(0));
-  } catch {
-    return undefined;
-  }
-}
-
-function fromHex(text) {
-  return Uint8Array.from(text.match(/../g), (pair) => parseInt(pair, 16));
-}
-// The bytes that a text of letters and digits stands for.
-function coded(text) {
-  if (/^(?:[\da-f]{2}){6,}$/i.test(text)) return { how: 'hex', bytes: fromHex(text) };
-  if (/^[\w+/-]{12,}={0,2}$/.test(text)) return { how: 'base64', bytes: fromBase64(text) };
-  return undefined;
 }
 const packingOf = ([a, b] = []) =>
   a === 0x1f && b === 0x8b ? 'gzip' : a === 0x78 && [0x01, 0x5e, 0x9c, 0xda].includes(b) ? 'deflate' : undefined;
@@ -72,6 +54,39 @@ function addressOf(text) {
   }
 }
 
+// A "+" in a form is a space. Sites that send base64 without encoding it mean the sign itself.
+function meant(value, sent) {
+  if (!sent.includes('+') || !value.includes(' ')) return value;
+  let whole;
+  try {
+    whole = decodeURIComponent(sent);
+  } catch {
+    return value;
+  }
+  const coded = bytesIn(whole);
+  if (coded?.how !== 'base64') return value;
+  const isLong = whole.length >= SEALED && whole.length % 4 === 0 && isMixed(whole);
+  return textOf(coded.bytes) || packingOf(coded.bytes) || isLong ? whole : value;
+}
+/** The fields of a form or of what stands behind the "?" of an address. */
+export function formFields(text) {
+  const fields = {};
+  for (const pair of text.split('&')) {
+    const [[name, value] = []] = new URLSearchParams(pair);
+    if (name === undefined) continue;
+    fields[name in fields ? `${name} (again)` : name] = meant(value, pair.slice(pair.indexOf('=') + 1));
+  }
+  return fields;
+}
+
+// The base64 that ends with this "=" in the middle of a text.
+function paddedAt(text, end) {
+  if (end < 14 || !/^={1,2}[^\w+/%=&-]/.test(text.slice(end, end + 3))) return undefined;
+  let begin = end;
+  while (begin && /[\w+/-]/.test(text[begin - 1])) begin--;
+  return end - begin < 14 ? undefined : text.slice(begin, text.startsWith('==', end) ? end + 2 : end + 1);
+}
+
 // `packed` maps texts that hold something compressed to what was in them.
 function open(text, packed) {
   if (/^\s*[[{"]/.test(text)) {
@@ -81,39 +96,59 @@ function open(text, packed) {
   }
   const known = text.startsWith('data:') ? addressOf(text) : text.startsWith('--') ? partsOf(text) : tokenOf(text);
   if (known) return known;
+  // The "=" can be the end of base64 and not the sign behind a name.
+  const run = paddedAt(text, text.indexOf('='));
+  const inside = run && between(text, packed);
+  if (inside) return inside;
+  if (run?.length >= SEALED && run.length % 4 === 0 && isMixed(run)) return undefined;
   if (/^[^\s=&{["]+=[^\s]*$/.test(text) && !/^[\w+/-]+=+$/.test(text)) {
-    const fields = {};
-    for (const [name, value] of new URLSearchParams(text)) fields[name in fields ? `${name} (again)` : name] = value;
-    return { value: fields, how: 'form' };
+    return { value: formFields(text), how: 'form' };
   }
   if (/%[0-9a-f]{2}/i.test(text)) {
     try {
       return { value: decodeURIComponent(text), how: 'percent' };
     } catch {}
   }
-  const { how, bytes } = coded(text) ?? {};
-  if (!bytes) return undefined;
+  const coded = bytesIn(text);
+  return coded ? within(text, coded, packed) : between(text, packed);
+}
+// What bytes hold when they are a text or a compressed one. `key` is how they were written.
+function within(key, { how, bytes }, packed) {
   const packing = packingOf(bytes);
-  if (packing) {
-    if (!packed) return undefined;
-    if (!packed.has(text)) packed.set(text, { packing, bytes });
-    const { inner } = packed.get(text);
-    return inner === undefined ? undefined : { value: inner, how: `${how}, ${packing}` };
+  if (packing && packed) {
+    if (!packed.has(key)) packed.set(key, { packing, bytes, packings: [] });
+    const { inner, packings } = packed.get(key);
+    if (inner !== undefined) return { value: inner, how: [how, ...packings].join(', ') };
   }
   const inner = textOf(bytes);
   return inner ? { value: inner, how } : undefined;
+}
+// `v1.<base64>.end`: the text in its pieces, those that open opened. The letters before one can belong to its alphabet
+// too, as in `id_<base64>`; then it does not open.
+function between(text, packed) {
+  const kinds = new Set();
+  const value = cutAtRuns(text).map((piece) => {
+    if (typeof piece === 'string') return piece;
+    const coded = bytesIn(piece.run);
+    const inside = coded && within(piece.run, coded, packed);
+    if (inside) kinds.add(inside.how);
+    return inside ? inside.value : piece.run;
+  });
+  return kinds.size ? { value: value.filter(Boolean), how: `${[...kinds].join(' and ')} inside` } : undefined;
 }
 // Long, in the letters of base64 or hex, and nothing we know how to open: encrypted, or packed by the page's own code.
 // A digest is not: nothing is in it.
 const DIGEST = /^(?:[\da-f]{32}|[\da-f]{40}|[\da-f]{64}|[\da-f]{128})$/i;
 const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i; // A number and nothing more, though its letters are those of base64
-const isSealed = (text) =>
-  text.length >= SEALED &&
-  !DIGEST.test(text) &&
-  !UUID.test(text) &&
-  !!coded(text) &&
-  /\d/.test(text) &&
-  /[a-z]/i.test(text);
+const isMixed = (text) => /\d/.test(text) && /[a-z]/.test(text) && /[A-Z]/.test(text);
+const isTelling = (text) => text.length >= SEALED && !DIGEST.test(text.replace(/^0x/i, '')) && !UUID.test(text);
+function isSealed(text) {
+  if (!isTelling(text)) return false;
+  if (bytesIn(text)) return /\d/.test(text) && /[a-z]/i.test(text);
+  // An address or a sentence has long words too.
+  if (/\s|^[a-z][\w+.-]*:|^\//i.test(text)) return false;
+  return cutAtRuns(text).some(({ run }) => run && isTelling(run) && isMixed(run));
+}
 
 // Whether a body can be read as it is: `as` JSON or form, and `closed` are the fields whose values cannot.
 export function readable(text) {
@@ -124,13 +159,18 @@ export function readable(text) {
 }
 
 // Every value in there with the way to it, such as `data (base64).screen.width`. A wrapped value is listed closed and
-// opened. `sealed` marks what could not be opened. Compressed texts stay closed; leavesLater() opens them too.
+// opened. `sealed` marks what could not be opened, and `numbers` a list that can be bytes or just numbers. Compressed
+// texts stay closed; leavesLater() opens them too.
 // `most` is for whoever must not miss one, however many a page puts before it.
 export function leaves(value, packed, most = MOST) {
   const out = [];
   const walk = (v, at, opened, nested) => {
     if (out.length >= most || nested > (most > MOST ? DEEPEST : NESTED)) return;
     if (v && typeof v === 'object') {
+      const bytes = opened < DEEP && bytesOfNumbers(v);
+      const inside = bytes && within(`numbers ${bytes}`, { how: 'bytes', bytes }, packed);
+      if (inside) walk(inside.value, `${at} (${inside.how})`.trim(), opened + 1, nested + 1);
+      else if (bytes?.length >= SEALED) out.push({ at, text: String(bytes), numbers: true });
       for (const [name, inner] of Object.entries(v)) walk(inner, at ? `${at}.${name}` : name, opened, nested + 1);
       return;
     }
@@ -148,37 +188,57 @@ export function leaves(value, packed, most = MOST) {
 
 // The same as one value: what was wrapped stands opened under its name with the wrapping, `d (base64)`.
 export function decoded(text) {
+  const insideOf = (v, opened) => {
+    if (opened >= DEEP || !v) return undefined;
+    if (typeof v === 'string') return v.length > 3 ? open(v) : undefined;
+    const bytes = typeof v === 'object' && bytesOfNumbers(v);
+    return bytes ? within('', { how: 'bytes', bytes }) : undefined;
+  };
+  // { value } or { value, how } when something was around it.
   const walk = (v, opened, nested) => {
-    if (nested > NESTED) return v;
-    if (Array.isArray(v)) return v.map((inner) => walk(inner, opened, nested + 1));
-    if (v && typeof v === 'object')
-      return Object.fromEntries(Object.entries(v).map(([name, inner]) => named(name, inner, opened, nested + 1)));
-    const inside = typeof v === 'string' && opened < DEEP && v.length > 3 && open(v);
-    if (!inside) return v;
-    const value = walk(inside.value, opened + 1, nested + 1);
-    return isWrapped(inside) ? { [`(${inside.how})`]: value } : value;
+    if (nested > NESTED) return { value: v };
+    const inside = insideOf(v, opened);
+    if (inside) {
+      const { value, how } = walk(inside.value, opened + 1, nested + 1);
+      const inner = how ? { [`(${how})`]: value } : value;
+      return isWrapped(inside) ? { value: inner, how: inside.how } : { value, how };
+    }
+    if (Array.isArray(v)) return { value: v.map((one) => whole(walk(one, opened, nested + 1))) };
+    if (!v || typeof v !== 'object') return { value: v };
+    const fields = Object.entries(v).map(([name, one]) => {
+      // One wrapping is written behind the name, so that the way to a value reads like that of a field.
+      const { value, how } = walk(one, opened, nested + 1);
+      return [how ? `${name} (${how})` : name, value];
+    });
+    return { value: Object.fromEntries(fields) };
   };
-  const named = (name, v, opened, nested) => {
-    const value = walk(v, opened, nested);
-    // One wrapping is written behind the name, so that the way to a value reads like that of a field.
-    const [only] = typeof v === 'string' && value && typeof value === 'object' ? Object.keys(value) : [];
-    return only?.startsWith('(') && Object.keys(value).length === 1 ? [`${name} ${only}`, value[only]] : [name, value];
-  };
-  return walk(text, 0, 0);
+  const whole = ({ value, how }) => (how ? { [`(${how})`]: value } : value);
+  return whole(walk(text, 0, 0));
 }
 const isWrapped = ({ how }) => how !== 'JSON' && how !== 'form';
+
+// What came out of a packing goes in again when it is packed once more.
+function keep(p, bytes) {
+  const next = packingOf(bytes);
+  p.packings.push(p.packing);
+  if (next && p.packings.length < DEEP) Object.assign(p, { bytes, packing: next });
+  else Object.assign(p, { isDone: true, inner: textOf(bytes) });
+}
+const waiting = (packed) => [...packed.values()].filter((p) => !p.isDone);
 
 /** leaves() for callers that can wait: a browser cannot unpack anything without. */
 export async function leavesLater(value) {
   const packed = new Map();
   for (let layer = 0; ; layer++) {
     const out = leaves(value, packed);
-    const closed = [...packed.values()].filter((p) => !p.tried);
+    const closed = waiting(packed);
     if (!closed.length || layer > DEEP) return out;
     for (const p of closed) {
-      p.tried = true;
-      const bytes = await unpackLater(p.packing, p.bytes);
-      p.inner = bytes ? textOf(bytes) : undefined;
+      while (!p.isDone) {
+        const bytes = await unpackLater(p.packing, p.bytes);
+        if (bytes) keep(p, bytes);
+        else p.isDone = true;
+      }
     }
   }
 }
@@ -187,13 +247,26 @@ export function leavesNow(value, unpack, most) {
   const packed = new Map();
   for (let layer = 0; ; layer++) {
     const out = leaves(value, packed, most);
-    const closed = [...packed.values()].filter((p) => !p.tried);
+    const closed = waiting(packed);
     if (!closed.length || layer > DEEP) return out;
     for (const p of closed) {
-      p.tried = true;
-      try {
-        p.inner = textOf(unpack(p.packing, p.bytes));
-      } catch {} // Not packed after all, or damaged
+      while (!p.isDone) {
+        try {
+          keep(p, unpack(p.packing, p.bytes));
+        } catch {
+          p.isDone = true; // Not packed after all, or damaged
+        }
+      }
     }
   }
+}
+/** Bytes without the packings around them, or as they are. */
+export async function unpackedLater(bytes) {
+  let out = bytes;
+  for (let layer = 0; layer < DEEP && packingOf(out); layer++) {
+    const inner = await unpackLater(packingOf(out), out);
+    if (!inner) break;
+    out = inner;
+  }
+  return out;
 }

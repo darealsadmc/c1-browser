@@ -5,7 +5,7 @@
 // is one way for each path that was recorded, with the questions it answered on the path as its conditions.
 import { Buffers } from './buffers.js';
 import { fold, num } from './flow.js';
-import { change, UNKNOWN, walk } from './formula.js';
+import { change, sizeOf, UNKNOWN, walk } from './formula.js';
 import { isEntry } from './operands.js';
 import { Ref } from './shadow.js';
 
@@ -13,6 +13,7 @@ const str = JSON.stringify;
 const MOST = 20000;
 const PATHS = 8; // Recorded at one address
 const ROUNDS = 32; // Of a loop that depends on what the program holds
+const LARGEST = 50_000; // Parts of a formula. Each round can double it, and nobody reads one of this size
 const LOOKS = new Set(['in', 'hasOwn', 'hasOwnProperty']);
 class CannotUnroll extends Error {}
 
@@ -107,7 +108,7 @@ class Run {
   }
   #fill(f, calls = this.#calls.length) {
     const { pc, opcode } = this.at;
-    return fold(
+    const filled = fold(
       change(f, (g) => {
         const [op, a] = g;
         if (op === 'pc') return num(pc + a);
@@ -125,12 +126,18 @@ class Run {
         return this.#read(['cell', fold(g[1]), fold(g[2])]);
       }),
     );
+    if (sizeOf(filled) > LARGEST) throw new CannotUnroll();
+    return filled;
   }
-  // Whether two formulas stand for different objects. A list made by this instruction is none that was there before.
+  // Whether two formulas stand for different objects. A list made by this instruction is none that was there before,
+  // and what is still a place in memory here was read there before the instruction.
   #isApart(a, b) {
     const isNew = ([op, n]) => op === 'result' && isMaking(this.#calls[n]?.f);
     const { tables } = this.at;
-    if (isNew(a) || isNew(b)) return isNew(a) && isNew(b) ? a[1] !== b[1] : tables.isSet(a) || tables.isSet(b);
+    if (isNew(a) && isNew(b)) return a[1] !== b[1];
+    if (isNew(a) || isNew(b)) return ['cell', 'var', 'object'].includes(isNew(a) ? b[0] : a[0]);
+    if (a[0] === 'cell' && tables.isKept(b)) return true;
+    if (b[0] === 'cell' && tables.isKept(a)) return true;
     return tables.isApart(a, b);
   }
   // A question about an object is asked before the instruction, so nothing may have written into it since.

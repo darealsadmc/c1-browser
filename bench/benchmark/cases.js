@@ -13,6 +13,7 @@ import { answerOf, build, PROGRAMS } from '../blind/index.js';
 import { DOES } from '../blind/inner.js';
 import { WAYS } from '../blind/outer.js';
 import { compile } from '../compile.js';
+import { inBoxes } from '../boxed-vm.js';
 import { behindEval } from '../eval-vm.js';
 import { functionVms } from '../function-vms.js';
 import { hard } from '../hard-vm.js';
@@ -190,6 +191,12 @@ export const CASES = [
     ['hard/3', hardened(3)],
     ['hard/21', hardened(21)],
   ]),
+  ...all(
+    'own',
+    5,
+    'the handler stands in a box and is taken out by a function; the loop runs 50 instructions a call',
+    ['fnv1a', 'sort', 'crc32'].map((name) => [`boxed/${name}`, compiled(name, { seed: 16 }, inBoxes)]),
+  ),
   ...all('own', 6, 'a VM inside a VM', own('nested', ['fnv1a', 'sort'], { seed: 14, nested: 1 })),
   ...all(
     'eval',
@@ -253,6 +260,7 @@ export const QUICK = [
   'random-8/1',
   'virtualizer/gcd',
   'virtualizer/fnv',
+  'virtualizer+confuser/fnv',
 ];
 
 /** A quick case of each kind that nothing is known about yet. What must not happen there is a wrong answer. */
@@ -261,6 +269,7 @@ export const UNSOLVED = [
   'guard-plain/gcd',
   'krak-plain/gcd',
   'eval/fnv1a',
+  'boxed/fnv1a',
   'blind/checksum',
   'blind-two/checksum',
 ];

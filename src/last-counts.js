@@ -25,6 +25,9 @@ export class LastCounts {
   #threads = new Map();
   // Processes whose numbers stay least numbers, and why: old, ended or lost.
   least = new Map();
+  // By process, the names of what it can have called more often than it could say. A call is written at once when it is
+  // the 1st, 2nd, 4th, 8th... of its thread, so after 1, 3 or 7 calls one more would be known.
+  untold = new Map();
 
   begin(thread, process, flags) {
     if (flags & COUNTS) this.#threads.set(thread, new Thread());
@@ -76,6 +79,11 @@ export class LastCounts {
     const t = this.#threads.get(thread);
     this.#threads.delete(thread);
     if (!t) return [];
+    const process = Number(thread.split(':')[0]);
+    if (!this.untold.has(process)) this.untold.set(process, new Set());
+    for (const { counted, told, least } of t.apis.values()) {
+      if (!Number.isInteger(Math.log2(Math.max(told, least) + 1))) this.untold.get(process).add(counted.name);
+    }
     return [...t.apis.values()]
       .filter((of) => of.least > of.told)
       .map(({ counted, least, told, where }) => ({ counted, n: least - told, where }));

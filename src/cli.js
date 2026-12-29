@@ -13,6 +13,8 @@ import { harness } from './verbs.js';
 import { startRepl } from './repl.js';
 import { connect, connected, disconnect } from './connect.js';
 import { serveMcp } from './mcp.js';
+import { serveChat } from './chat.js';
+import { namesByRight } from './tool-list.js';
 import { json, printable, RULE } from './untrusted.js';
 import { live } from './live.js';
 import { openSaved } from './screen.js';
@@ -23,6 +25,7 @@ import { findRecording, opener } from './opened.js';
 import { textOf } from './unwrap.js';
 import { jsonLines, VIEWS } from './slice.js';
 import { sliceOf } from './slice-verbs.js';
+import { isBundle } from './bundle.js';
 import { shareRecording, tellShared } from './share.js';
 import { keepTrace } from './vm-recording.js';
 
@@ -33,7 +36,8 @@ const HELP = `c1 - web reverse-engineering harness
   capture <url> --quiet    the same without a debugging interface, so a page has nothing to notice
   browse [url]             everyday browsing with its own profile; everything is recorded, the oldest goes first
   recordings               what everyday browsing has recorded
-  import <recording>       turn one of them into a saved session
+  import <recording>       turn one of them, or a bundle, into a saved session
+  bundle <recording>       one file that can be replayed on another computer, with cookies and all
   share <recording> <file> [--hide <text> ...] [--keep <script> ...]
                            a copy to give away: which code ran and what it called, without what anybody typed, got or stored
   live [url] [--no-open]   browse, and watch what every site runs, takes, sends and stores (saved)
@@ -73,6 +77,8 @@ const HELP = `c1 - web reverse-engineering harness
                            the VM in a trace of V8's steps: its opcodes, its program as code, and how far each formula
                            was tested on a second trace. A script of a session is replayed offline, a .js file is run
                            in the V8 test program
+  compare_code <old> <new> [--show changes|all|code] [--out FILE] [--after N] [--limit N]
+                           two versions of a script: which functions changed, and the new one with the old names
   vm <session>:<script>|<script.js> --keep FILE
                            the recording of that run with every step, for the VM view of the C1 page
   deobfuscate <session>:<script>|<script.js> [--out FILE] [--after N] [--limit N]
@@ -91,14 +97,19 @@ const HELP = `c1 - web reverse-engineering harness
   go <recording> --at P:S:N  replay up to that call in a window; the C1 page starts this for "Replay to here"
   what-if <id> <api> <value> [call]
                            change one answer in a replay and list everything that comes out differently
-  trace <id> <script> [calls|calls+natives|program|wasm] [--from N --to N] [--fetch S.O]
-                           rerun offline and count exactly which functions of one script called which
-  taint <id> <script> [to] [--from N --to N]
+  trace <id> <script> [calls|calls+natives|program|wasm] [--from N --to N] [--fetch S.O] [--all]
+                           rerun offline and count exactly which functions of a script, and of what it made with
+                           eval and the like, called which; --all watches every script
+  taint <id> <script> [to] [--from N --to N] [--all]
                            which readings are in each part of what a script handed to the browser
   try <id:script> [file]   replay with other code in the place of one script, by default the deobfuscated one, and compare
                            what the page sends with the recording
   extract <recording> [event] [field] [--show code|file|steps] [--step N] [--message N] [--script N] [--out F]
                            the code that made a request or one field of it, as a small script that ran and gave the same
+  prove <A> <B> [--kinds 'x=u32, r[3]=u8'] [--solver] [--seconds 10]
+                           whether two formulas give the same: proven, refuted with an input, tested on so many, or open
+  simplify <formula> [--kinds K] [--solver] [--seconds 10]
+                           a shorter formula for mixed bit arithmetic, made only of steps that were proven
   replay <id> [--n 2]      rerun offline: the same network answers and, in our browser, the same answers from every API
 
   note <target> <text> [--ref request:12 ...]   add a finding to a target's notebook
@@ -108,6 +119,9 @@ const HELP = `c1 - web reverse-engineering harness
   repl                     interactive console: capture(url, 20), diff(a, b), replay(id)
   mcp                      serve the same verbs to a model over stdio
       --structure          only structure, counts and digests; every text, body and value is held back
+      --any-site           do not ask before it opens a new site after it has read text of a page
+  chat [--act]             talk to your own Claude Code about C1, one JSON line for each question and each part of an answer;
+                           for a panel beside the page. It only reads, unless --act lets it use the browser and write notes
   connect                  give Claude Code and the Claude desktop app this server; disconnect takes it away again
 
   <recording> is "live" for the C1 browser that is open now, the number of a saved session, a name from "recordings", or a
@@ -143,7 +157,8 @@ try {
   const folder = path.join(store.dir, 'recordings'), parts = () => partsIn(folder);
   if (verb === 'browse') { const b = launchQuiet(rest[0] && new URL(rest[0]).href, { folder, profile: path.join(store.dir, 'profile'), args: o.arg }); console.log(`Recording to ${folder}\nClose the browser to stop.`); await b.closed; }
   if (verb === 'recordings') for (const [name, files] of parts()) console.log(`${name}  ${Math.ceil(files.reduce((n, f) => n + fs.statSync(f).size, 0) / 1048576)} MB in ${files.length} part${files.length > 1 ? 's' : ''}`);
-  if (verb === 'import') { const files = parts().get(rest[0]) ?? (fs.existsSync(rest[0]) ? [rest[0]] : null); if (!files) throw new Error('No such recording'); console.log(line(store.instance(importRecording(store, files, { label: o.label ?? 'browsing' })))); }
+  if (verb === 'bundle' || (verb === 'import' && isBundle(rest[0]))) await say(verb, { recording: rest[0], label: verb === 'import' ? o.label : undefined });
+  else if (verb === 'import') { const files = parts().get(rest[0]) ?? (fs.existsSync(rest[0]) ? [rest[0]] : null); if (!files) throw new Error('No such recording'); console.log(line(store.instance(importRecording(store, files, { label: o.label ?? 'browsing' })))); }
   if (verb === 'share') for (const text of tellShared(shareRecording(findRecording(store, rest[0]).files, rest[1], { hide: o.hide, keep: o.keep?.map(Number) }))) console.log(printable(text));
   if (verb === 'capture') await repeat(() => (o.quiet ? captureQuiet : capture)(store, new URL(rest[0]).href, { ...opts, label: o.label ?? new URL(rest[0]).host }));
   if (verb === 'replay') { const src = store.instance(Number(rest[0])); await repeat(() => capture(store, src.url, { ...opts, label: o.label ?? `replay-${src.id}`, replay: src })); }
@@ -158,7 +173,8 @@ try {
     process.exitCode = ok ? 0 : 1;
   } else if (verb === 'connect') console.log(connect({ data: o.data }));
   if (verb === 'disconnect') console.log(disconnect());
-  if (verb === 'mcp') await serveMcp(store, { structure: o.structure });
+  if (verb === 'chat') await serveChat({ folder: store.dir, data: store.dir, tools: namesByRight(harness(store, { typed: true }).verbs), right: o.act ? 'act' : 'read' });
+  if (verb === 'mcp') await serveMcp(store, { structure: o.structure, anySite: o['any-site'] });
   const say = async (name, input) => { const result = await (o.plain ? call : harness(store, { typed: true }).call)(name, input); console.log(json(o.plain ? result : { about: RULE, result }, 2)); };
   const numbered = (n) => (n === undefined ? undefined : Number(n));
   // A number is a saved session or one of its events. Anything else names a recording, and then the event comes after it.
@@ -179,15 +195,19 @@ try {
   if (verb === 'what-if') await say('what_if', { id: Number(rest[0]), api: rest[1], value: rest[2], call: numbered(rest[3]) });
   if (verb === 'trace') {
     const [from, to] = [o.from, o.to].map(numbered);
-    await say('trace', { id: Number(rest[0]), script: Number(rest[1]), level: rest[2], from, to, fetch: o.fetch, limit: numbered(o.limit) });
+    await say('trace', { id: Number(rest[0]), script: Number(rest[1]), level: rest[2], from, to, fetch: o.fetch, everything: o.all, limit: numbered(o.limit) });
   }
-  if (verb === 'taint') await say('taint', { id: Number(rest[0]), script: Number(rest[1]), to: rest[2], start: numbered(o.from), end: numbered(o.to), limit: numbered(o.limit) });
+  if (verb === 'taint') await say('taint', { id: Number(rest[0]), script: Number(rest[1]), to: rest[2], start: numbered(o.from), end: numbered(o.to), everything: o.all, limit: numbered(o.limit) });
   if (verb === 'go') await go(store, rest[0], o.at);
   if (verb === 'slice') {
     const [from_ms, to_ms, from_ms_b, to_ms_b] = ['from', 'to', 'from-b', 'to-b'].map((k) => numbered(o[k]));
     process.stdout.write(clear(jsonLines(sliceOf(opener(store), { recording: rest[0], view: rest[1], page: numbered(o.page), from_ms, to_ms, from_ms_b, to_ms_b, against: o.against })), rest));
   }
   if (verb === 'try') await say('try_script', { script: rest[0], code: rest[1] && fs.readFileSync(rest[1], 'utf8') });
+  if (verb === 'prove' || verb === 'simplify') {
+    const input = verb === 'prove' ? { first: rest[0], second: rest[1] } : { formula: rest[0] };
+    await say(verb, { ...input, kinds: o.kinds, solver: o.solver, seconds: numbered(o.seconds) });
+  }
   if (verb === 'extract') {
     const input = { recording: rest[0], event: numbered(rest[1]), field: rest[2], script: numbered(o.script), message: numbered(o.message), show: o.show ?? (o.out ? 'file' : undefined), step: o.step, limit: o.out ? 100000 : numbered(o.limit) };
     if (o.out) {
@@ -204,6 +224,14 @@ try {
     const [run, opcode, dispatcher, layer, thread, after, limit] = ['run', 'opcode', 'dispatcher', 'layer', 'thread', 'after', 'limit'].map((k) => numbered(o[k]));
     const step = numbered(o.step);
     await say('vm', { recording: rest[0], show: rest[1], against: o.against, fetch: o.fetch, step, slot: o.slot, as: o.as, run, opcode, dispatcher, layer, thread, after, limit });
+  }
+  if (verb === 'compare_code') {
+    const input = { first: rest[0], second: rest[1], show: o.out ? 'code' : o.show, limit: o.out ? 100000 : numbered(o.limit) };
+    if (o.out) {
+      const { code, ...about } = await call('compare_code', input);
+      fs.writeFileSync(o.out, code.text);
+      process.stdout.write(jsonLines(about));
+    } else await say('compare_code', { ...input, after: numbered(o.after) });
   }
   if (verb === 'deobfuscate') {
     const limit = o.out ? 100000 : numbered(o.limit);
@@ -259,7 +287,7 @@ try {
     const kind = textOf(bytes) === undefined ? 'latin1' : 'utf8';
     process.stdout.write(Buffer.from(clear(bytes.toString(kind), rest), kind));
   }
-  if (verb === 'search') for (const h of store.search(rest[0])) print(`#${h.instance} ${h.in} ${h.id}  ${clip(h.url)}`);
+  if (verb === 'search') await say('search', { text: rest[0], exact: o.exact, limit: numbered(o.limit) });
   if (verb === 'show') {
     const { id } = store.instance(Number(rest[0]));
     for (const r of store.all('SELECT * FROM requests WHERE instance=?', id)) print(`${r.id} ${r.target} ${r.method} ${r.status ?? r.error} ${clip(r.url)}\n    req=${r.req_body ?? '-'} resp=${r.resp_body ?? '-'}`);

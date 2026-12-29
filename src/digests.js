@@ -1,6 +1,6 @@
 // Short numbers that sites make of long values. Knowing the value, one can recognise them.
 import { crc32 } from './platform.js';
-import { fromBase64, plainBase64 } from './unwrap.js';
+import { fromBase64, plainBase64 } from './byte-text.js';
 
 const SHIFTS = [[7, 12, 17, 22], [5, 9, 14, 20], [4, 11, 16, 23], [6, 10, 15, 21]];
 const SINES = Int32Array.from({ length: 64 }, (_, i) => Math.floor(Math.abs(Math.sin(i + 1)) * 2 ** 32));

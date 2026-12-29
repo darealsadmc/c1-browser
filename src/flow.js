@@ -3,36 +3,38 @@
 // A statement is { to: place, f: formula }. `kept` ones do something besides, such as calling into the browser; `fn`
 // runs a function of the VM; `flag` is a variable that says whether the statement threw; `wild` ones are not explained
 // and may read and change everything. Blocks are those of src/structure.js.
-import { change, evaluate, parts, pure, same, UNKNOWN, walk } from './formula.js';
+import { change, evaluate, num, parts, pure, same, sum, UNKNOWN, walk } from './formula.js';
 import { CALC } from './shadow.js';
 
 const str = JSON.stringify;
-export const num = (v) => ['num', v];
+export { num };
 export const isNum = (f) => f[0] === 'num' && typeof f[1] === 'number';
 const isWord = (f) => f[0] === 'num' && typeof f[1] === 'string';
 
-// Calculates what is known.
-export const fold = (f) =>
-  change(f, (g) => {
-    const [op, a, b] = g;
-    if (op === '+' && a[0] === '+') {
-      if (isNum(b) && isNum(a[2])) {
-        const sum = a[2][1] + b[1];
-        return sum ? ['+', a[1], num(sum)] : a[1];
-      }
-      if (isWord(b) && isWord(a[2])) return ['+', a[1], num(a[2][1] + b[1])];
-    }
-    if (op === 'call') {
-      const values = g.slice(3);
-      if (!values.every((x) => x[0] === 'num') || (g[2][0] !== 'num' && op !== 'fromCharCode' && a !== 'fromCharCode'))
-        return g;
-      const v = pure(a, g[2][0] === 'num' ? g[2][1] : undefined, values.map((x) => x[1])); // prettier-ignore
-      return v === UNKNOWN ? g : num(v);
-    }
-    if (op === 'typeof' && a[0] === 'num') return num(evaluate(g, {}));
-    if (!CALC[op] || !parts(g).every((x) => x[0] === 'num')) return g;
-    return num(CALC[op](...parts(g).map((x) => x[1])));
-  });
+// Calculates what is known. Unrolled loops put formulas into formulas, so each part is done once and then known.
+const folded = new WeakMap();
+export function fold(f) {
+  if (!folded.has(f)) {
+    const g = foldOne([f[0], ...f.slice(1).map((a) => (Array.isArray(a) ? fold(a) : a))]);
+    folded.set(f, g).set(g, g);
+  }
+  return folded.get(f);
+}
+const foldOne = (g) => {
+  const [op, a, b] = g;
+  if (op === '+' && a[0] === '+' && isNum(b)) return sum(a, b);
+  if (op === '+' && a[0] === '+' && isWord(b) && isWord(a[2])) return ['+', a[1], num(a[2][1] + b[1])];
+  if (op === 'call') {
+    const values = g.slice(3);
+    if (!values.every((x) => x[0] === 'num') || (g[2][0] !== 'num' && op !== 'fromCharCode' && a !== 'fromCharCode'))
+      return g;
+    const v = pure(a, g[2][0] === 'num' ? g[2][1] : undefined, values.map((x) => x[1])); // prettier-ignore
+    return v === UNKNOWN ? g : num(v);
+  }
+  if (op === 'typeof' && a[0] === 'num') return num(evaluate(g, {}));
+  if (!CALC[op] || !parts(g).every((x) => x[0] === 'num')) return g;
+  return num(CALC[op](...parts(g).map((x) => x[1])));
+};
 
 // Which places can be the same one. `own`: the lists that only the interpreter itself can reach, such as its
 // registers;
@@ -109,6 +111,8 @@ export function inOrder(effects, helper, places) {
   return out;
 }
 
+// The addresses of the instructions that several statements were made of, each once.
+export const madeOf = (...parts) => [...new Set(parts.flatMap((p) => p.pcs ?? []))];
 export const endsOf = (end) => (end.test ? [...endsOf(end.yes), ...endsOf(end.no)] : [end]);
 
 // Joins blocks that always follow each other.
@@ -332,7 +336,7 @@ export function gatherChoices(blocks, entry) {
     const [a, c] = [sideOf(yes), sideOf(no)];
     if (!a || !c || a.goes !== c.goes || !same(a.to, c.to) || size(a.f) + size(c.f) > 40) continue;
     const f = same(c.f, test) ? ['&&', test, a.f] : same(a.f, test) ? ['||', test, c.f] : ['?', test, a.f, c.f];
-    b.body.push({ to: a.to, f, pc: a.pc });
+    b.body.push({ to: a.to, f, pc: a.pc, pcs: madeOf(b.end, a, c) });
     b.end = { go: a.goes };
     changed = true;
   }
@@ -374,6 +378,7 @@ function shortenBlock(b, after, about, places) {
           to: fold(swap(o.to, s.to, s.f, true)),
           f: fold(swap(o.f, s.to, s.f)),
           ...(s.kept && { kept: true }),
+          pcs: madeOf(s, o),
         };
       }
       if (!later) b.body.splice(n, 1);
@@ -385,10 +390,12 @@ function shortenBlock(b, after, about, places) {
       const still = [b.end.yes, b.end.no].some((e) => wanted(after(e), s.to));
       if (still && !isTiny(s.f)) continue;
       b.end.test = condition(fold(swap(b.end.test, s.to, s.f)));
+      b.end.pcs = madeOf(s, b.end);
       if (!still) b.body.splice(n, 1);
       changed = true;
     } else if (b.end.returns && inEnd === 1) {
       b.end.returns = fold(swap(b.end.returns, s.to, s.f));
+      b.end.pcs = madeOf(s, b.end);
       b.body.splice(n, 1);
       changed = true;
     }
@@ -474,4 +481,11 @@ export function gatherArguments(blocks, places) {
 }
 
 // Only whether it is true matters.
-export const condition = (f) => (f[0] === 'number' || f[0] === 'bool' ? condition(f[1]) : f);
+export const condition = (f) => {
+  if (f[0] === 'bool' || (f[0] === 'number' && isYesOrNo(f[1]))) return condition(f[1]);
+  // `x ? 1 : 0` asks for x.
+  const isAsItIs = f[0] === '?' && f[2][0] === 'num' && f[3][0] === 'num' && f[2][1] === 1 && f[3][1] === 0;
+  return isAsItIs ? condition(f[1]) : f;
+};
+const YES_OR_NO = new Set(['===', '!==', '==', '!=', '<', '>', '<=', '>=', '!', 'bool', 'in', 'instanceof']);
+export const isYesOrNo = (f) => YES_OR_NO.has(f[0]) || (f[0] === 'num' && typeof f[1] === 'boolean');

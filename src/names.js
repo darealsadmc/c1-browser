@@ -87,6 +87,9 @@ export const place = (who) => (who ? `${fnOf(who)} ${spot(who)}` : '');
 
 const HOW = {
   read: 'get',
+  'read by name': 'get by name',
+  'set by name': 'set by name',
+  'deleted by name': 'delete by name',
   called: 'call',
   set: 'set',
   'added a': 'listen',

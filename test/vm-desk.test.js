@@ -1,8 +1,11 @@
 // What the VM view is told, against a VM whose registers are known at every step.
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
+import { MAGIC, recordBytes } from '../src/record-writer.js';
+import { readRecording } from '../src/recording.js';
 import { VmDesk } from '../src/vm-desk.js';
 import { skip } from './hook.js';
 import { Site } from './shop.js';
@@ -28,6 +31,8 @@ test('a step has its address, its values, and the steps before and after it at t
   assert.equal(meta.steps, 15);
   assert.deepEqual(meta.runs, [{ run: 1, parent: null, steps: 15, first: 0 }]);
   assert.equal(meta.explained, meta.opcodes);
+  const script = crypto.createHash('sha256').update(LOOP).digest('hex');
+  assert.deepEqual(meta.interpreter, { script, start: LOOP.indexOf('(function') + '(function'.length });
 
   // The addition of the second round: 4 is there already, 3 comes to it.
   const { address, before, after, values } = desk.moment({ n: 5 });
@@ -83,24 +88,69 @@ test('each opcode with its ways, and that nobody checked the program', { skip },
   assert.equal(rows.find((r) => r.opcode === '4').ways.length, 2);
 });
 
+// The trace of LOOP with one step that read opcode 3 while the handler of 2 ran. Then 3 does two different things for
+// the same operands, which no formula can say, whatever C1 learns. Small numbers take one byte, twice their value.
+async function spoiled(t) {
+  const { records } = readRecording(fs.readFileSync(await traceFile(t, LOOP)));
+  const at = records.findLastIndex((r) => r.kind === 'Steps');
+  const { value: steps } = records[at].fields;
+  for (let k = 0; k < steps.length; k++) {
+    if (steps[k] !== 2 * 2) continue;
+    const value = Buffer.from(steps);
+    value[k] = 2 * 3;
+    const all = records.with(at, { ...records[at], fields: { ...records[at].fields, value } });
+    const file = path.join(folderOf(t), 'spoiled.c1rec');
+    fs.writeFileSync(file, Buffer.concat([MAGIC, ...all.map(recordBytes)]));
+    const desk = deskOf(file);
+    // At most other places the trace cannot be read any more.
+    const opened = await desk.open().catch(() => null);
+    const count = (opcode) => desk.opcodes({ run: 1 }).rows.find((r) => r.opcode === opcode)?.count;
+    if (opened && count('2') === 3 && count('3') === 5) return { desk, opened };
+  }
+  throw new Error('No byte of the trace is an opcode');
+}
+
 test('an opcode nothing explains comes first, with what its steps read and wrote', { skip }, async (t) => {
+  const { desk, opened } = await spoiled(t);
+  assert.deepEqual([opened.opcodes, opened.explained], [5, 4]);
+  const [first, ...others] = desk.opcodes({ run: 1 }).rows;
+  assert.deepEqual([first.opcode, first.explained, first.seen.length > 0], ['3', false, true]);
+  for (const step of first.seen) assert.match(step, /^at \d+: read .+; wrote .+; -> /);
+  assert.ok(others.every((r) => r.explained && !r.seen));
+
+  const { rows, read, opcodesRead } = desk.program({ run: 1 });
+  const open = rows.filter((r) => !r.isRead);
+  assert.ok(open.length > 0 && open.every((r) => r.does.startsWith('not explained')));
+  assert.deepEqual([read, opcodesRead], [rows.length - open.length, 4]);
+});
+
+test('js-vm-guard is read whole, although its instructions are lists', { skip }, async (t) => {
   const sample = new URL('../bench/others/js-vm-guard/fnv.plain.js', import.meta.url);
   const desk = deskOf(await traceFile(t, `globalThis.INPUT = ["hello"];\n${fs.readFileSync(sample, 'utf8')}`));
   const { opcodes, explained } = await desk.open();
-  const { rows } = desk.opcodes({ run: 1 });
-  assert.equal(rows.length, opcodes);
-  const program = desk.program({ run: 1 });
-  const isOpen = (r) => r.does.includes('op0[1]');
-  assert.ok(program.rows.some(isOpen), 'its instructions are lists, and what is in them is not worked out');
-  assert.ok(program.rows.filter(isOpen).every((r) => !r.isRead && r.open.includes('op0[1]')));
-  assert.ok(program.read < program.rows.length && program.opcodesRead < explained);
-  const unknown = rows.slice(0, opcodes - explained);
-  assert.ok(unknown.length > 0, 'the sample has some');
-  for (const { explained: isKnown, seen } of unknown) {
-    assert.equal(isKnown, false);
-    assert.match(seen[0], /^at \d+: read .+; wrote .+; -> /);
-  }
-  assert.ok(rows.slice(unknown.length).every((r) => r.explained && !r.seen));
+  const { rows, read, opcodesRead, code, leftOut } = desk.program({ run: 1 });
+  assert.deepEqual([opcodes, explained, opcodesRead], [18, 18, 18]);
+  assert.deepEqual([rows.length, read], [57, 57]);
+  // The line that only counts the checks leads to the list of them.
+  const [said, ...more] = code.filter((l) => l.about === 'leftOut');
+  assert.equal(more.length, 0);
+  assert.match(said.text, new RegExp(`left out: ${leftOut.length} checks`));
+  const known = new Set(rows.map((r) => r.pc));
+  assert.ok(leftOut.every((c) => c.text && c.pcs.length > 0 && c.pcs.every((pc) => known.has(pc))));
+});
+
+test('a line of the code knows every instruction it was made of', { skip }, async (t) => {
+  const desk = deskOf(await traceFile(t, LOOP));
+  await desk.open();
+  const { code, rows } = desk.program({ run: 1 });
+  const of = (text) => code.find((l) => l.text.includes(text)).pcs;
+  assert.deepEqual([of('r2 += r1'), of('r1 -= 1')], [[6], [9]]);
+  const known = new Set(rows.map((r) => r.pc));
+  assert.ok(code.every((l) => (l.pcs ?? []).every((pc) => known.has(pc))));
+  assert.ok(
+    code.filter((l) => /while|return /.test(l.text)).every((l) => l.pcs.length > 0),
+    'conditions and results',
+  );
 });
 
 test('a recording without steps has no threads, and what is asked before a VM is open fails', async (t) => {

@@ -176,7 +176,7 @@ test('every verb with a browser is in a part', () => {
 });
 
 for (const [part, { needs, verbs, sees }] of Object.entries(PARTS)) {
-  test(`no secret in: ${part}`, { skip, timeout: 170_000, todo: 'not seen passing yet' }, async (t) => {
+  test(`no secret in: ${part}`, { skip, timeout: 170_000 }, async (t) => {
     const d = desk(t);
     const began = Date.now();
     const left = () => REST - (Date.now() - began);

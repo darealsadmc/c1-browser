@@ -90,6 +90,7 @@ export function planted({ before, after } = {}) {
       say('Navigator.get userAgent', 'Mozilla/5.0 (Windows NT 10.0) Example/1.0');
       say('Document.get cookie', JAR);
       say('Storage.getItem', SECRETS.stored);
+      say('Storage.getItem', STATE);
       say('Window.btoa', b64(`x${SECRETS.stored}`));
       site.add('Answers', { url: 'https://shop.example/start', task: 1, value: answers.bytes() });
     },

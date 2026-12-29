@@ -2,6 +2,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { launch } from '../src/browser.js';
+import { channel } from '../src/channel.js';
+import { controlVerbs } from '../src/control-verbs.js';
+import { render } from '../src/untrusted.js';
+import { serve } from './c1-page.js';
 
 const flag = async o => {
   const b = await launch(o);
@@ -15,4 +19,28 @@ const args = ['--window-position=-3000,-3000'];
 test('a browser used by a person does not call itself automated, one driven by code does', { timeout: 60000 }, async () => {
   assert.equal(await flag({ person: true, args }), false);
   assert.equal(await flag({ args }), true);
+});
+
+const PAGE = `<!doctype html><title>Flag</title><link rel=icon href="data:,"><button>Press</button><p id=flag></p>
+<script>const say = () => { flag.textContent = 'the flag is ' + navigator.webdriver; }; say(); setInterval(say, 50);</script>`;
+test('an agent that opens and reads a page leaves no sign of it, one that clicks does', { timeout: 60000 }, async (t) => {
+  const home = await serve(t, { '/': ['text/html', PAGE] });
+  const browser = await launch({ person: true, args });
+  t.after(() => browser.close());
+  const type = (name) => (description) => ({ type: name, description });
+  const open = channel({ rights: () => ({ level: 'act', sites: [] }), connect: async () => browser.cdp });
+  const verbs = controlVerbs({ str: type('string'), int: type('integer'), flag: type('boolean') }, open);
+  const call = async (name, input = {}) => render(await verbs[name].run(input), true);
+  const says = async (tab) => /the flag is (\w+)/.exec((await call('look', { tab })).outline.text)?.[1];
+
+  const { tab } = await call('go', { url: `${home}/` });
+  await call('tabs');
+  await call('picture', { tab });
+  assert.equal(await says(tab), 'false');
+
+  const { outline } = await call('look', { tab });
+  await call('click', { tab, element: Number(/\[(\d+)\] [^\n]*Press/.exec(outline.text)[1]) });
+  assert.equal((await call('wait', { tab, text: 'the flag is true', seconds: 5 })).found, true);
+  // Another tab, in which it only reads, is not marked by that.
+  assert.equal(await says((await call('go', { url: `${home}/` })).tab), 'false');
 });

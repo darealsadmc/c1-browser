@@ -42,7 +42,7 @@ export function importRecording(store, files, { label = 'recorded', url, config 
   const wire = new Wire(), requests = [], frames = new Map(), documents = [], tops = new Map(), items = [], pages = new Map(), scripts = [];
   let clock = null, first = null;
   const wall = ms => clock === null ? 0 : Math.round(ms + clock);
-  const engine = new EngineItems(s => { const id = store.insert('scripts', { instance, url: s.url, kind: s.kind, hash: store.put(Buffer.isBuffer(s.source) ? s.source : Buffer.from(s.source)), stack: s.stack.length ? J(s.stack) : null, line: s.line, col: s.column, world: s.world, failed: s.failed ? 1 : null }); scripts.push([id, s.frame, s.mark[0]]); return id; });
+  const engine = new EngineItems(s => { const id = store.insert('scripts', { instance, url: s.url, kind: s.kind, hash: store.put(Buffer.isBuffer(s.source) ? s.source : Buffer.from(s.source)), stack: s.stack.length ? J(s.stack) : null, line: s.line, col: s.column, world: s.world, failed: s.failed ? 1 : null }); scripts.push({ ...s, id, source: undefined, text: s.url.startsWith('about:') ? String(s.source) : undefined }); return id; }, undefined, (id) => store.script(id));
   const answers = new AnswerBook(), order = new OrderBook(), table = new ScriptBook();
   engine.seen = r => {
     answers.add(r); order.add(r); table.add(r);
@@ -64,7 +64,7 @@ export function importRecording(store, files, { label = 'recorded', url, config 
   // A worker is on a page, but does not say which. It is only named when its process has just one.
   const only = process => { const t = tops.get(process); return t?.size === 1 ? [...t][0] : undefined; };
   const pageOf = (frame, process) => frame ? frames.get(frame) ?? frame : only(process);
-  for (const [id, frame, process] of scripts) store.update('scripts', id, { target: pageOf(frame, process) ?? null });
+  for (const s of scripts) store.update('scripts', s.id, { target: pageOf(s.frame, s.mark[0]) ?? null, maker: engine.makerOf(s) ?? null });
 
   // A cookie that a server set, or somebody nobody saw.
   const cookieEvent = ({ stack, deeper, time, mark, answer, unsure, ...i }) => {
