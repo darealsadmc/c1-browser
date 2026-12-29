@@ -32,7 +32,8 @@ import { isMarked, listenForMarks, markedText } from './rows-in-sight.js';
 import { Palette } from './palette.js';
 import { parseRules } from './rules.js';
 import { apis, breakpoints, network, overview, scripts, trace } from './views.js';
-import { forgetEvents, knowEvents } from './word-search.js';
+import { forgetEvents, knowEvents } from './event-groups.js';
+import { Stock } from './stock.js';
 import { timeline } from './timeline-view.js';
 import { SmallPictures } from './small-pictures.js';
 import { stretchBar, stretchDiff } from './stretches.js';
@@ -53,6 +54,7 @@ import { Visits } from './visits.js';
 
 const $ = id => document.getElementById(id);
 const items = [];
+const stock = new Stock(items);
 let totals = []; // The engine's own numbers of calls, without who made them
 let pages = [];
 let status = null;
@@ -440,6 +442,7 @@ function hear({ data }) {
     return;
   }
   for (const i of data.items ?? []) items[i.id - 1] = i;
+  if (data.items) stock.forget();
   if (data.items) marks.add(data.items, items);
   knowEvents(data.items ?? []);
   app.isSampled ||= isSampled(data.items ?? []);
@@ -473,6 +476,7 @@ function read(files, recording) {
   const isFile = !!(files || recording);
   worker?.terminate();
   items.length = 0;
+  stock.forget();
   forgetEvents({ areReplaced: true });
   waiting.clear(); // Nobody answers them any more
   jobs.clear();
@@ -567,22 +571,22 @@ function chosenItems() {
   const query = wanted();
   const only = current()?.id;
   const here = i => page === 'all' || (only ? i.page === only : !!opened); // A file can begin after its page did.
-  const mine = items.filter(i => i && !i.own && here(i));
-  const start = mine.reduce((n, i) => Math.min(n, i.at), Infinity);
-  const end = mine.reduce((n, i) => Math.max(n, i.at + (i.took ?? 0)), 0);
+  const stored = stock.of(`${page} ${only} ${!!opened}`, here);
+  const { start, end } = stored;
+  // The network and the page are recorded apart, so their records do not arrive in order.
+  const mine = tab === 'Trace' || tab === 'Network' ? stored.inOrder : stored.items;
   const [from, to] = span === 'drag' ? range : [Number(span) ? Math.max(start, end - span) : start, end];
   putInside(insideOf(query));
   const fits = filterOf(query);
   // Brave runs scripts of its own in pages, such as its blocker. They are not the site's; `world:` shows them.
   const worlds = /\bworld:/.test(query);
-  const fitting = mine.filter(i => (!i.world || worlds) && (!query || fits(i, start)));
+  const fitting = query || (stored.hasWorlds && !worlds) ? mine.filter(i => (!i.world || worlds) && (!query || fits(i, start))) : mine;
   // At a chosen moment the views show what had happened by then. The trace also shows what came after, paler.
   const until = head !== null && tab !== 'Trace' ? Math.min(head, to) : to;
-  const list = fitting.filter(i => i.at >= from && i.at <= until);
+  const isWhole = from <= start && until >= end;
+  const list = isWhole ? fitting : fitting.filter(i => i.at >= from && i.at <= until);
   const plain = pins.of(siteName()).muted.length > 0 && filterOf(typed());
   drawSources(plain ? mine.filter(i => (!i.world || worlds) && plain(i, start)).length - fitting.length : 0);
-  // The network and the page are recorded apart, so their records do not arrive in order.
-  if (tab === 'Trace' || tab === 'Network') list.sort((a, b) => a.at - b.at);
   app.start = start === Infinity ? 0 : start;
   const whole = span === 0 || span === '0';
   app.counts = countCalls(query, fits, i => here(i) && (!i.world || worlds), [whole ? 0 : from, whole && until === to ? Infinity : until]);
@@ -715,9 +719,9 @@ async function findTrace(count) {
   later(0);
 }
 
-const standing = () => items.filter(i => i?.kind === 'pause' && !i.over);
+const standing = () => stock.open('pause');
 function drawStops() {
-  const crashed = items.filter(i => i?.kind === 'crash' && !i.over && !app.state.dismissed.includes(i.id));
+  const crashed = stock.open('crash').filter(i => !app.state.dismissed.includes(i.id));
   const now = standing();
   const next = stepping && now.findLast(i => i.pid === stepping.pid && i.id !== stepping.from);
   // A page that comes to a stop is shown, unless somebody is looking at something else.
