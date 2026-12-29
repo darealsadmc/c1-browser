@@ -8,6 +8,7 @@ import { DebuggerPlaces } from './debugger-places.js';
 import { importRecording } from './import.js';
 import { NETWORK, networkRecorder } from './network.js';
 import { PageMessages } from './page-messages.js';
+import { isCritical, isRestart } from './request-heads.js';
 import { pageText } from './pagetext.js';
 import { judge, keepTape, leftNote, readRun, replaySwitches, tapeOf, tell } from './replay.js';
 
@@ -208,11 +209,12 @@ export async function captureQuiet(store, url, { label = '', idle = 2500, timeou
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
-function replayer(store, id) {
+export function replayer(store, id) {
   const exact = new Map(), loose = new Map();
   const push = (m, k, r) => m.set(k, [...(m.get(k) ?? []), r]);
   const path = u => u.split(/[?#]/)[0];
   for (const r of store.all("SELECT * FROM requests WHERE instance=? AND status>0 AND type<>'Preflight' ORDER BY id", id)) {
+    if (isRestart(r)) continue;
     push(exact, `${r.method} ${r.url.split('#')[0]}`, r);
     push(loose, `${r.method} ${path(r.url)}`, r);
   }
@@ -222,7 +224,7 @@ function replayer(store, id) {
   for (const { hash } of store.all("SELECT DISTINCT hash FROM scripts WHERE instance=? AND kind<>'wasm' AND hash IS NOT NULL", id)) for (const name of digests(store.get(hash))) scripts.set(name, hash);
   const used = new Set();
   // Same URL in order; then same path (query strings often hold nonces); then repeat the last answer.
-  const serve = ({ request: { method, url }, networkId }) => {
+  const serve = ({ request: { method, url }, networkId, resourceType }) => {
     const a = exact.get(`${method} ${url.split('#')[0]}`) ?? [], b = loose.get(`${method} ${path(url)}`) ?? [];
     const r = a.find(x => !used.has(x.id)) ?? b.find(x => !used.has(x.id)) ?? a.at(-1) ?? b.at(-1);
     if (!r) return null;
@@ -230,6 +232,8 @@ function replayer(store, id) {
     if (networkId && r.resp_body) bodies.set(networkId, r.resp_body);
     const responseHeaders = Object.entries(JSON.parse(r.resp_headers ?? '{}'))
       .filter(([k]) => !/^(:|content-encoding$|content-length$|transfer-encoding$)/i.test(k))
+      // The browser would ask for the page once more and be given the answer to its next visit. No page can read these.
+      .filter(([k]) => resourceType !== 'Document' || !isCritical(k))
       .flatMap(([name, v]) => String(v).split('\n').map(value => ({ name, value })));
     return { responseCode: r.status, responseHeaders, body: store.get(r.resp_body).toString('base64') };
   };
