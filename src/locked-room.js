@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import vm from 'node:vm';
 
-const { code, key, limit, cases } = JSON.parse(fs.readFileSync(0, 'utf8'));
+const { code, key, limit, cases, only } = JSON.parse(fs.readFileSync(0, 'utf8'));
 const say = (line) => fs.writeSync(1, `${JSON.stringify(line)}\n`);
 
 // What only the outside can do. Bytes are texts here, a character for each.
@@ -144,7 +144,11 @@ function world() {
   const call = inside.runInContext(context)(native, key, limit);
   script.runInContext(context);
   const functions = Object.fromEntries(NAMES.map((n, at) => [n, found.runInContext(context)[at]]));
-  return { has: (name) => !!functions[name], run: (name, input) => JSON.parse(call(functions[name], input)) };
+  // `only` leaves functions out that may not see these cases.
+  return {
+    has: (name) => !!functions[name] && (only?.includes(name) ?? true),
+    run: (name, input) => JSON.parse(call(functions[name], input)),
+  };
 }
 
 function begin() {

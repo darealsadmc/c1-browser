@@ -135,6 +135,9 @@ test('wrong code is not kept, and the answer has the smallest payload that shows
   const remembers = 'let last; const decode = (x) => { last = x; return 1; }; const encode = () => last;';
   assert.deepEqual(said(await check(remembers)), ['fail', 'there_and_back'], 'encode starts in a new world');
   assert.deepEqual(said(await check('let n = 0; const decode = () => ++n;')), ['fail', 'same_each_time']);
+  const picky = `const decode = (x) => { if (x.includes('X')) throw new Error('at ' + x.indexOf('X')); return 1; };`;
+  const { smallest } = await check(`${picky} const encode = () => { throw new Error('seen ' + x); };`);
+  assert.deepEqual([smallest.check, smallest.shortest.data.text, smallest.shortest.size], ['runs', 'X', 1]);
   const own = `${RIGHT} const check = (v) => v.w > 5000 || 'too narrow';`;
   const narrow = await check(own);
   assert.deepEqual(said(narrow), ['fail', 'own_check']);

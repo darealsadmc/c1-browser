@@ -49,15 +49,18 @@ const failure = (f) => ({
   payload: fromPage('body', { text: shown(JSON.stringify(f.input)) }),
 });
 
+const bySize = (list) => list.toSorted((a, b) => sizeOf(a) - sizeOf(b));
+/** The payloads that fail, the smallest first. */
+export const failuresOf = (found) => bySize(found.filter((f) => f.wrong?.check));
+
 /**
  * `found` are the payloads with `answers` and what is `wrong`, `has` the functions of the code, `seen` what
  * seenBefore() says about the payloads of the recording that was named.
  */
 export function answerOf(found, { has, rules, seen }) {
   const good = found.filter((f) => !f.wrong);
-  const bySize = (list) => list.toSorted((a, b) => sizeOf(a) - sizeOf(b));
-  const [smallest, ...others] = bySize(found.filter((f) => f.wrong?.check));
-  const bad = smallest ? [smallest, ...others] : [];
+  const bad = failuresOf(found);
+  const [smallest, ...others] = bad;
   const unsure = found.filter((f) => f.wrong?.undecided);
   const proofs = [
     has.includes('encode') && CHECKED.there_and_back,

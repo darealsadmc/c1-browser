@@ -19,10 +19,11 @@ export const canLock = () => process.allowedNodeEnvironmentFlags.has('--allow-ne
 
 /**
  * `code` defines decode(payload), and maybe encode(value) and check(value). `cases` are { id, input }, the input being
- * JSON. Gives { has, results: Map id -> { first, again, encoded, checked } } or { broken, line } when the code does not
- * even load. Each answer is { value: JSON, steps }, { why, line, steps }, { isOver, steps } or { stopped: words }.
+ * JSON. `only` names the functions that may be called.
+ * Gives { has, results: Map id -> { first, again, encoded, checked } }, or { broken, line } when the code does not even
+ * load. Each answer is { value: JSON, steps }, { why, line, steps }, { isOver, steps } or { stopped: words }.
  */
-export async function lockedRun(code, cases, { steps = STEPS, silence = SILENCE } = {}) {
+export async function lockedRun(code, cases, { steps = STEPS, silence = SILENCE, only } = {}) {
   if (!canLock()) throw new Error('Code can only be checked with Node 25 or newer, which can keep it off the network');
   const key = `$${randomBytes(8).toString('hex')}`;
   let counted;
@@ -35,7 +36,7 @@ export async function lockedRun(code, cases, { steps = STEPS, silence = SILENCE 
   let left = cases;
   let has;
   while (left.length) {
-    const job = JSON.stringify({ code: counted, key, limit: steps, cases: left });
+    const job = JSON.stringify({ code: counted, key, limit: steps, cases: left, only });
     const { head, said, begun, ended } = await inside(job, silence);
     if (head?.broken) return { broken: head.broken, line: head.line };
     has ??= head?.has;

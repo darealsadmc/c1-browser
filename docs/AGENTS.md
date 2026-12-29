@@ -96,6 +96,8 @@ shows the smallest one that is not.
   `there_and_back` (`encode` gives exactly the recorded bytes), `own_check`, and `same_fields` for code that is checked again.
 - "pass" needs something that shows the result to be right: the way back, a decoded text that the page itself had before, or `check`.
   `rests_on` says which. Without any of them the answer is "undecided". `check` is a rule of the agent itself and counts the least.
+- When `decode` ends with an error or gives something else each time, the smallest payload that shows it is made shorter for as long as the
+  same thing happens (`shortest`, at most 50 tries). `encode` never sees such a text.
 - With `keep` it is kept for all agents, only if it passed. `codes` lists it, and `kept` runs it again on whatever was recorded since.
 - `codes` says how many payloads were recorded since the last check. Where kept code fails on a newer recording, the answer has the first
   recording it broke in and the last one before it, the form of the payloads that are right and wrong (letters, length, how they begin), and

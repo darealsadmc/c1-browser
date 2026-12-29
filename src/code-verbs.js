@@ -1,7 +1,7 @@
 // The verbs for code that an agent proposes: a decoder, parser or extractor is run on every recorded payload of one
 // sort, and only what was right for all of them is kept. No request is ever made. An encoder only gets what the decoder
 // gave for a recorded payload, so nothing here makes a payload that was not recorded.
-import { answerOf, plural, refOf } from './code-answer.js';
+import { answerOf, failuresOf, plural, refOf } from './code-answer.js';
 import { formOf, scriptChanges } from './code-update.js';
 import { judged, rulesOf, seenBefore } from './code-check.js';
 import { itemLine } from './follow.js';
@@ -12,10 +12,13 @@ import { requestOf } from './payload-verbs.js';
 import { casesOfSession, casesOfStore, PARTS, targetOf } from './payload-cases.js';
 import { spelled } from './sent.js';
 import { isSaved } from './sessions.js';
+import { shrinkText } from './shrink-text.js';
 import { covers } from './sites.js';
 import { fromPage } from './untrusted.js';
 
 const MOST = 200; // Payloads in one check, the newest first
+const SHRUNK = new Set(['runs', 'same_each_time']); // Failures of decode() alone
+const VARIES = /\d+|"[^"]*"|'[^']*'/g; // What a message says of the text itself
 const LONGEST = 200_000; // Characters of code
 
 const HOW =
@@ -120,8 +123,28 @@ export function codeVerbs(store, { str, int, open, hidden, byModel }) {
       ...(different.length > MOST && { left_out: `${different.length - MOST} older payloads` }),
       ...(all.length > there.length && { without_payload: all.length - there.length }),
     };
+    const [worst] = failuresOf(found);
+    if (worst) Object.assign(answer.smallest, await shorterOf(code, worst, steps));
     const ran = found.map((f) => ({ ...refOf(f), digest: f.digest, isRight: !f.wrong }));
     return { answer, ran, found, values: [...values.values()] };
+  }
+
+  // The shortest text that ends in the same way. Only decode() sees it, because encode() works on nothing that was not
+  // recorded. It comes twice, for code that gives something else the second time.
+  async function shorterOf(code, { input, wrong }, steps) {
+    if (!SHRUNK.has(wrong.check) || typeof input !== 'string' || input.length < 2) return undefined;
+    const wayOf = ({ check, why, said = '', line }) => [check, why, said.replace(VARIES, ''), line].join('\n');
+    const still = async (text) => {
+      const cases = [0, 1].map((id) => ({ id, input: JSON.stringify(text) }));
+      const { results } = await lockedRun(code, cases, { steps, only: ['decode'] });
+      const wrongs = cases.map(({ id }) => judged(text, results?.get(id) ?? {}));
+      return wrongs.some((w) => w?.check && wayOf(w) === wayOf(wrong));
+    };
+    if (!(await still(input))) return undefined; // It only happens together with other payloads.
+    const { text, tried, isSmallest } = await shrinkText(input, still);
+    if (text === input) return undefined;
+    const note = isSmallest ? 'Nothing more can be left out' : `Stopped after ${tried} tries`;
+    return { shortest: { data: fromPage('value', { text }), size: text.length, of: input.length, note } };
   }
 
   // Kept code after an update: what is new since the last check, and what is different where it fails.
