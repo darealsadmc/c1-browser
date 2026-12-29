@@ -124,7 +124,8 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [ ] Search in all kept recordings | M4 | 3 | JavaScript | The search looks through the open recording only. Sessions of the command line have `search`; kept ones would need an index, because reading 60 MB takes seconds
 - [x] Ask the recording | M3 | 4 | JavaScript | The search says for every value how the page got it (read, packed, from a server, a message or a module) and which place had it first; with a name it lists the lines that used an API. For agents: `ask` with first, readers and between
 - [ ] Probe map | M5 | 4 | C++, JavaScript | Everything a page checks about the browser, where it checks, and whether the answer changes the output
-- [ ] Trace diff | M4 | 4 | Rust | Lines up two runs and jumps to where they first differ
+- [x] Trace diff | M4 | 4 | JavaScript | Lines up two runs, thread by thread, and jumps to the first call that gave something else and the first that only one of them made. Two visits, a kept recording or a file. For agents: `trace_diff`. Measured: 6,300 events in 0.07 s
+- [ ] Which difference made the others | M4 | 4 | C++, JavaScript | The first difference is not always the reason. Replay run B with the values of run A put back one at a time, and see which one brings the path of A back
 - [ ] Path finder | M8 | 7 | C++, Rust | Works out which input reaches a branch that never ran; research-level
 
 ## VM tracing
@@ -195,7 +196,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [ ] One-click challenge bundle | M2 | 3 | C++, JavaScript | Loader, sub-requests, headers and cookies as one replayable file
 - [ ] Key-matched bundles | M2 | 4 | C++, JavaScript | Pins the per-session key material with the capture, and flags a bundle that lacks any of it
 - [ ] Decoded program in the bundle | M4 | 2 | Rust | Proves the bundle decodes back to the bytecode that ran
-- [ ] Diff panel | M2 | 3 | TypeScript | Green, yellow and red inside the browser
+- [x] Diff panel | M2 | 3 | JavaScript | The Diff view: what only one run did in red and green, what both did with other values in yellow, each with both sides in full
 
 ## Identity
 
@@ -448,3 +449,4 @@ Each is one line: `- [state] Topic | the contradiction | the outcome`. State: `x
 - [x] Prettier or our own layout | Prettier writes nicer code, but takes seconds for a megabyte, stops at broken code and does not say where a character came from | Our own tokenizer and layout that only add spaces and line ends. Prettier stays for the `code` command
 - [x] Two functions that begin at the same character | A script that starts with a function and that function both begin at 0, and were one function in tree, graph and stacks | A function is known by its begin and its end
 - [x] Deleting a kept recording from the page | A page that can delete files needs an order that takes a name, and a mistake there costs evidence | No such order. People delete the files themselves
+- [x] What two runs are lined up by | Values, names of APIs or lines of code | The line of code, then the name. Values made wrong pairs: Brave shuffles the plugin list, and by value 637 of 2,529 calls had no partner instead of 276

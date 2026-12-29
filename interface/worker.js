@@ -9,12 +9,14 @@ import { firstSites, fromKept } from './recordings.js';
 import { unpackLater } from './platform.js';
 import { Places } from './places.js';
 import { Reader } from './reader.js';
+import { Runs } from './runs.js';
 import { search, turns } from './search.js';
 import { difference, jsonLines, slice } from './slice.js';
 import { differences, Variants } from './variants.js';
 
 let reader;
 let session;
+let runs;
 let told = '';
 let pages = '';
 let counted = 0; // Of session.totals, how many the page has
@@ -139,6 +141,10 @@ const answers = {
     const pause = turns(done => postMessage({ searched: done }), () => mine === searches);
     return search(session, { text, exact, page, items: chosen({ page, query, ...o }), scripts }, pause);
   },
+  runs: () => runs.list(),
+  loadRuns: ({ files, recording }) => runs.load({ files, recording }, done => postMessage({ searched: done })),
+  compareRuns: ({ a, b, isOther }) => runs.compare({ a, b, isOther }),
+  runRow: ({ n }) => runs.detail(n),
   firstSites: ({ recording }) => firstSites(recording),
   why: ({ id }) => ({ why: session.items[id - 1].why, stack: session.items[id - 1].stack }),
   // Everything the engine compiled for a page, without the texts. Brave's own scripts are not the site's.
@@ -193,6 +199,7 @@ onmessage = async ({ data }) => {
     const from = (data.files && fromFiles(data.files)) || (data.recording && fromKept(data.recording));
     reader = new Reader(from ? { ask: from } : {});
     session = reader.session;
+    runs = new Runs(session);
     // Not awaited: it goes on for as long as the page is open.
     reader.follow(tell, trouble => postMessage({ trouble }), from ? 5000 : 400);
     return;

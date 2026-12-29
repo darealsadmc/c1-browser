@@ -43,6 +43,20 @@ button { cursor: pointer; border: 0; background: none; padding: 0; text-align: l
 #full::before { clip-path: polygon(50% 5%, 95% 5%, 95% 50%, 81% 50%, 81% 29%, 45% 65%, 35% 55%, 71% 19%, 50% 19%, 50% 5%, 40% 14%, 5% 14%, 5% 95%, 86% 95%, 86% 60%, 72% 60%, 72% 81%, 19% 81%, 19% 28%, 40% 28%, 40% 14%); }
 .plain:hover { background: var(--hover); }
 .plain[aria-pressed="true"] { background: var(--brand-wash); }
+/* Diff */
+.runs { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 5px 8px; }
+.runs label { display: flex; flex: 1 1 240px; gap: 6px; align-items: center; min-width: 0; }
+.runs select { flex: 1; font: var(--code); }
+[data-is] { --is: var(--store); }
+[data-is="gone"] { --is: var(--bad); }
+[data-is="added"] { --is: var(--send); }
+.row[data-is] { box-shadow: inset 2px 0 var(--is); }
+.sign { color: var(--is); }
+.sides { table-layout: fixed; }
+#detail .sides th { width: auto; }
+#detail .sides th:first-child { width: 72px; vertical-align: top; }
+.sides td { vertical-align: top; font: var(--code); white-space: pre-wrap; overflow-wrap: anywhere; }
+.sides .differs td { background: color-mix(in srgb, var(--store) 14%, transparent); }
 :focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
 .soft { color: var(--soft); }
 .bad { color: var(--bad); }

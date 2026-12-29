@@ -9,6 +9,7 @@ import { apiDetail, detail, scriptDetail } from './detail.js';
 import { execution } from './execution-view.js';
 import { filterOf, only as term } from './filter.js';
 import { keptTable } from './kept.js';
+import { diffView, runDetail } from './diff-view.js';
 import { Layout } from './layout.js';
 import { Latest } from './latest.js';
 import { codeTree, navigator } from './navigator.js';
@@ -26,7 +27,7 @@ import { stretchBar, stretchDiff } from './stretches.js';
 import { Visits } from './visits.js';
 
 const $ = id => document.getElementById(id);
-const TABS = ['Overview', 'Network', 'API', 'Scripts', 'Code', 'Execution', 'Trace', 'Search', 'Breakpoints', 'Agents'];
+const TABS = ['Overview', 'Network', 'API', 'Scripts', 'Code', 'Execution', 'Trace', 'Diff', 'Search', 'Breakpoints', 'Agents'];
 const items = [];
 let totals = []; // The engine's own numbers of calls, without who made them
 let pages = [];
@@ -45,11 +46,13 @@ const met = new Set(); // Stops that were shown already
 let stepping = null; // The process that was told to go on to its next call
 let looks = Math.floor(Math.random() * 2 ** 30); // An agent may ask at the same time, so the numbers begin anywhere
 let removing = false;
+let runList = null; // What the Diff view can choose from
+let reading; // The part of a second recording that is read
 let searched = 0; // The part of the recording the search has looked through
 let checked = false; // Whether Claude is connected; that takes a second, so only when somebody looks.
 
 const app = {
-  state: { tab: decodeURIComponent(location.hash.slice(1)) || 'Overview', page: null, span: 0, range: null, head: null, query: '', kind: '', show: 'all', part: 'scripts', party: '', counted: false, how: 'tree', focus: null, closed: new Set(), code: undefined, asked: { text: '', exact: false, group: '' }, unfolded: new Set(), search: '', row: null, a: null, sort: {}, dismissed: [], chosen: null, paused: false, picked: false },
+  state: { tab: decodeURIComponent(location.hash.slice(1)) || 'Overview', page: null, span: 0, range: null, head: null, query: '', kind: '', show: 'all', part: 'scripts', party: '', counted: false, how: 'tree', focus: null, closed: new Set(), code: undefined, runs: { a: undefined, b: undefined, isOther: false, only: '', all: false }, asked: { text: '', exact: false, group: '' }, unfolded: new Set(), search: '', row: null, a: null, sort: {}, dismissed: [], chosen: null, paused: false, picked: false },
   set(more) {
     Object.assign(app.state, more);
     draw();
@@ -165,6 +168,26 @@ const app = {
   // What marks in code are about, and how much there is by now.
   recorded: () => ({ about: about(), count: items.length }),
   code: who => code.open(who),
+  // The Diff view: which two runs, and which rows of them.
+  runDiff(more) {
+    app.state.runs = { ...app.state.runs, ...more };
+    draw();
+  },
+  async runs(side, choice) {
+    const [where, name] = choice.split(' ');
+    if (where === 'file') $('other').click();
+    else if (where === 'kept') await loadRuns({ recording: kept.list.find(r => r.name === name) });
+    else if (name) app.runDiff({ [side]: Number(name), ...(side === 'b' && { isOther: where === 'other' }) });
+  },
+  runRow(n) {
+    const { isOther } = app.state.runs;
+    const at = app.grids.get('runs')?.rows.findIndex(r => r.n === n) ?? -1;
+    if (at >= 0) reveal('runs', at);
+    aside(`run ${n}`, async box => {
+      const row = await ask({ ask: 'runRow', n });
+      if (app.state.chosen === `run ${n}` && !row.error) runDetail(box, row, { app, choose, close: () => choose(null), isOther });
+    });
+  },
   search(question) {
     app.state.asked = { ...app.state.asked, ...question };
     if (app.state.tab === 'Search') later(200);
@@ -230,6 +253,7 @@ const ask = question => new Promise(answer => {
 });
 
 const layout = new Layout(localStorage);
+const compared = new Latest(ask, ms => later(ms), 5000);
 const found = new Latest(ask, ms => later(ms), 5000);
 const stacked = new Latest(ask, ms => later(ms), 2500);
 const code = new Code({ app, ask, dock: $('dock') });
@@ -253,7 +277,8 @@ function hear({ data }) {
   }
   if (data.searched !== undefined) {
     searched = data.searched;
-    if (app.state.tab === 'Search') later(100);
+    if (reading !== undefined) reading = data.searched;
+    if (['Search', 'Diff'].includes(app.state.tab)) later(100);
     return;
   }
   for (const i of data.items ?? []) items[i.id - 1] = i;
@@ -290,6 +315,8 @@ function read(files, recording) {
   code.forget();
   stacked.forget();
   found.forget();
+  compared.forget();
+  runList = null;
   for (const [name, sites] of kept.sites) if (!sites) kept.sites.delete(name); // The worker that was asked is gone
   kept.at = 0;
   Object.assign(trail, { back: [], ahead: [], now: null });
@@ -535,6 +562,37 @@ function fillGrids(pane = $('view')) {
   }
 }
 
+async function listRuns() {
+  if (runList && runList.count === pages.length) return;
+  const count = pages.length;
+  runList = { ...runList, runs: runList?.runs ?? [], count };
+  takeRuns(await ask({ ask: 'runs' }), count);
+}
+function takeRuns(answer, count, isNew) {
+  if (answer.error) return;
+  runList = { ...answer, count };
+  // What was chosen stays, unless another recording came.
+  if (isNew || !app.state.runs.b) Object.assign(app.state.runs, answer.suggested);
+  later(0);
+}
+async function loadRuns(what) {
+  reading = 0;
+  compared.forget();
+  draw();
+  const answer = await ask({ ask: 'loadRuns', ...what });
+  reading = undefined;
+  if (answer.error) trouble = answer.error;
+  takeRuns(answer, pages.length, true);
+}
+function drawDiff() {
+  listRuns();
+  findKept();
+  const { a, b, isOther } = app.state.runs;
+  if (a && b) compared.want({ ask: 'compareRuns', a, b, isOther }, isOther ? 0 : items.length);
+  const isAsking = reading !== undefined || compared.isAsking;
+  const source = { runs: runList?.runs ?? [], other: runList?.other, kept: kept.list, wanted: app.state.runs };
+  show(...diffView(app, source, a && b ? compared.data : null, { ...app.state.runs, isAsking, done: reading, error: compared.error }));
+}
 const LEAST = 2; // Letters somebody has to type
 function drawSearch() {
   chosenItems(); // Sets the start of time and the strip
@@ -609,6 +667,10 @@ function drawView() {
     show(status?.agents ? agents(app, status.agents, { claude: status.claude, did: items.filter(i => i?.kind === 'agent') }) : message('Agents', opened ? 'Only in the live session.' : ''));
     return;
   }
+  if (tab === 'Diff' && ready) {
+    drawDiff();
+    return;
+  }
   if (tab === 'Search' && ready) {
     drawSearch();
     return;
@@ -665,12 +727,13 @@ function choose(id) {
 }
 
 // What a row leads to: an event, a script, an API, or a view with a filter.
-function openRow({ id, script, api, query, function: name, row, stack, kept: wanted, code: place }) {
+function openRow({ id, script, api, query, function: name, row, stack, kept: wanted, code: place, run }) {
   if (id) choose(Number(id));
   else if (script) app.script(/^\d+$/.test(script) ? Number(script) : script);
   else if (api) app.api(api);
   else if (name) app.function(name, row);
   else if (stack) app.stack(stack);
+  else if (run) app.runRow(Number(run));
   else if (place) {
     const [id, offset] = place.split(':').map(Number);
     app.code({ script: id, offset });
@@ -744,6 +807,10 @@ $('keep').onclick = async () => {
 $('open').onclick = () => (innerWidth < 900 ? window.open(new URL('#Open', location.href)) : app.open('Open'));
 $('files').onchange = e => {
   if (e.target.files.length) read(e.target.files);
+  e.target.value = '';
+};
+$('other').onchange = e => {
+  if (e.target.files.length) loadRuns({ files: [...e.target.files] });
   e.target.value = '';
 };
 $('back').onclick = () => read(null);

@@ -29,6 +29,7 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 | Code | a line of a script, laid out, with its line and column in the file and what was recorded at it |
 | Execution | what a script did: numbered steps inside the functions and tasks that led to them, the same as a call graph, or grouped by exact stack with the SHA-256 of what was sent |
 | Trace | an event in order. The same call from the same place again is one row with a number |
+| Diff | a call, request or message that two runs of a page do not have in common: other values, or only in one of them |
 | Search | a place that holds a text, a `/pattern/` or bytes (`hex:0061736d`): a line of code, a call, a request, a message, a cookie. Says how the page got it there, and which place had it first |
 | Breakpoints | where pages stop, what to be notified of, and what was hit |
 | Agents | what agents may do, sites they do not see, and every step they took |
@@ -50,6 +51,10 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 - From 900 pixels on there is room for more panes, each with an edge to drag (a double click gives the first size back), and remembered on
   this computer: the navigator (`b`) with the hosts of a page, their scripts and the functions that led to events, and the code pane (`c`).
   `g` goes to a function or script by its name. `interface/layout.js` keeps the sizes, `interface/navigator.js` makes the tree.
+- Diff (`src/run-diff.js`) compares two visits of this recording, or one of them with a kept recording or a file. Every thread is lined up by
+  itself: first calls from the same line of code, then calls of the same name. `First value` goes to the first call that gave something
+  else, `First path` to the first call that only one run made. Clocks, random numbers and the mouse differ in any two runs, so they are
+  only shown with `Clocks` and are never the first. What a recording lost looks like a call that was not made.
 - Search (`Ctrl+Shift+F`, with what is marked) runs in the worker (`src/search.js`). It gives other work a turn every 12 ms, and a new question
   ends the old one. The filter, the site and the chosen time hold for it too.
 - Keys: `/` filter, up and down or `j` and `k` rows, `Esc` close, `1` to `9` views, `c` the code pane. In the Code view `Ctrl+F` search,
