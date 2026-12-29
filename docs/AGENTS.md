@@ -38,6 +38,17 @@ In a recording the place counts in which something ran, not the address of its s
 the frame or worker they run in. One of which neither origin, address nor maker is known is left out while any site is hidden, and `gaps`
 counts it (`src/hidden-places.js`).
 
+What a hidden place did reaches a shown page: a frame sends it a message, a script of the hidden site calls into it, a server sends a request
+on. There the stack and the chain of causes say `hidden` and nothing else: no name, address, line or function, one word however long the way
+through it was. The same word stands for its address in a header or as the target of a redirect.
+
+A saved session is held to the same list. Its rows in the store do not say which frame each came from, so `overview`, `events`, `why`,
+`value`, `source`, `scripts` and `sensors` answer such a session from its recording. `show`, `request` and `body` by number, `page`, `diff`
+and everything that replays it are refused (`src/held-back.js`). A session that began on a hidden site is in no list.
+
+A shown page can itself know the address of a hidden one: in its HTML, in a value it read, in a list of allowed sites without `https://`.
+That is content of the shown page and is not searched for names. test/hidden-everywhere.test.js asks every verb that answers from a file.
+
 ## Secrets of the person
 
 The person chooses in C1 under Agents: "Redact secrets", On or Off. On is what holds without a choice. The tools read the choice for every

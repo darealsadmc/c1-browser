@@ -5,13 +5,14 @@ import { isFailed } from './counts.js';
 import { show } from './engine.js';
 import { filesOf } from './opened.js';
 import { recordAt } from './record-at.js';
+import { HIDDEN } from './sites.js';
 import { both, fromPage } from './untrusted.js';
 import { DID, parted, readCall, saidOf } from './wasm.js';
 
 const writer = (by) => (by === 'unknown' ? 'somebody not known' : `a ${by}`);
 
 // Reads a saved live session back for an agent: short first, then one event at a time. Whatever is left out is counted.
-export const place = w => w ? `${w.fn ? `${w.fn} ` : ''}${w.url || '(no address)'}:${w.line ?? 0}:${w.column ?? 0}` : null;
+export const place = w => w?.isHidden ? HIDDEN : w ? `${w.fn ? `${w.fn} ` : ''}${w.url || '(no address)'}:${w.line ?? 0}:${w.column ?? 0}` : null;
 const host = u => { try { return new URL(u).host || u.slice(0, 60); } catch { return String(u).slice(0, 60); } };
 const top = (list, n) => list.length > n ? [...list.slice(0, n), both(`${list.length - n} more`, { more: `${list.length - n} more` })] : list;
 
@@ -45,7 +46,7 @@ export function said(i) {
   return `cookie ${i.name || '(no name)'} for ${i.domain} ${i.removes ? 'removed' : i.changed ? 'changed' : 'set'} by ${writer(i.by)}${i.count > 1 ? `, ${i.count} times` : ''}${i.refused ? `, refused${i.because ? `: ${i.because}` : ''}` : i.stored ? ', stored' : i.stored === false ? ', outcome not seen' : ''}`;
 }
 // For an agent: our words, and apart from them everything the page chose, such as names, addresses and values.
-export const by = w => both(place(w), w ? fromPage('script', { ...(w.fn && { fn: w.fn }), url: w.url || '(no address)', line: w.line ?? 0, column: w.column ?? 0 }) : null);
+export const by = w => both(place(w), w?.isHidden ? HIDDEN : w ? fromPage('script', { ...(w.fn && { fn: w.fn }), url: w.url || '(no address)', line: w.line ?? 0, column: w.column ?? 0 }) : null);
 const aboutWasm = i => ({
   did: DID[i.how], module: i.module, function: i.function, count: i.count, total: i.total, ...(i.threw && { threw: true }), ...(i.cut && { note: 'There were more arguments or results than are kept' }),
   data: fromPage('value', { name: i.name, ...(i.args?.length && { arguments: i.args }), ...(i.value !== undefined && { value: i.value }), ...(i.memory && { memory: i.memory }) }),
