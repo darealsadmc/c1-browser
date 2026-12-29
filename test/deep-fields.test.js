@@ -1,7 +1,8 @@
 // Fields that stand inside other codings, and the characters of the whole text that each one stands on.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { deepFields } from '../src/deep-fields.js';
+import { MOST, deepFields } from '../src/deep-fields.js';
+import { fieldsFrom, noField } from '../src/payload.js';
 import { placesOfFields } from '../src/text-fields.js';
 import { leaves } from '../src/unwrap.js';
 
@@ -95,4 +96,16 @@ test('padded base64 is one value and no form', () => {
   assert.match(text, /==$/);
   assert.deepEqual(placesOfFields(text).map((f) => f.name), ['']); // prettier-ignore
   assert.deepEqual(placesOfFields('a=').map((f) => f.name), ['a']); // prettier-ignore
+});
+
+test('a list that is cut says so, and so does the error about a field behind its end', () => {
+  const sent = (length) => JSON.stringify([...Array(length).fill(1), { last: 2 }]);
+  const asHanded = (text) => ({ pieces: [{ text, from: new Map() }] });
+  assert.equal(deepFields(sent(10)).isCut, undefined);
+  const cut = fieldsFrom(asHanded(sent(MOST)));
+  assert.deepEqual([cut.length, cut.isCut], [MOST, true]);
+  const said = noField('5000.last', cut);
+  assert.match(said, /first 5000 fields are looked at/);
+  assert.ok(said.length < 1000, 'not every name');
+  assert.doesNotMatch(noField('x', fieldsFrom(asHanded(sent(3)))), /looked at/);
 });

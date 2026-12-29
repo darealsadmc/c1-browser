@@ -3,7 +3,7 @@
 import { itemLine } from './follow.js';
 import { by } from './overview.js';
 import { eventOf, requestOf, searchSender, sentBy } from './payload-verbs.js';
-import { findSent } from './payload.js';
+import { findSent, noField } from './payload.js';
 import { rebuild } from './rebuild.js';
 import { fromPage } from './untrusted.js';
 
@@ -44,8 +44,7 @@ const fieldLine = ({ name, bytes, state, copied, why }) => ({
 /** What rebuild() found, in the fields of an answer. */
 export function rebuiltSaid(found, { field, limit = FIELDS } = {}) {
   const chosen = found.fields.filter((f) => field === undefined || f.name === field);
-  if (field !== undefined && !chosen.length)
-    throw new Error(`This request has no field ${field}; it has ${found.fields.map((f) => f.name).join(', ')}`);
+  if (field !== undefined && !chosen.length) throw new Error(noField(field, found.fields));
   const verdict = verdictOf(found);
   return {
     verdict,

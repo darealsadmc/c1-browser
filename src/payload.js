@@ -4,18 +4,19 @@
 // which steps of V8 (src/taint.js), which instruction of the VM ran in which step (src/lift.js), and where the fields
 // are (src/deep-fields.js). src/put-by.js adds which function put each one there.
 import { add, follow, threadsOf } from './taint.js';
-import { deepFields } from './deep-fields.js';
+import { MOST, deepFields } from './deep-fields.js';
 import { Buffer } from './platform.js';
 import { PutBy } from './put-by.js';
 
+const NAMED = 60; // Fields that an error names
 const WAYS_OUT = /(fetch|sendBeacon|send|open|set \w+|Request|Blob|postMessage)$/;
 const textOf = (handed) => handed.pieces.map((p) => p.text).join('');
 // Bytes that are no text have a letter for each byte.
 const sentOf = (handed) => (handed.isBytes ? Buffer.from(textOf(handed), 'latin1') : textOf(handed));
 
 /**
- * What went out as the text or bytes that `is` accepts: { handed } with the steps in its pieces, or { others }: names of
- * ways out that took something else made of readings, for telling why there is no answer. `ended` says where it
+ * What went out as the text or bytes that `is` accepts: { handed } with the steps in its pieces, or { others }: names
+ * of ways out that took something else made of readings, for telling why there is no answer. `ended` says where it
  * stopped, when the trace was too much to follow.
  */
 export function findSent(records, is, { limits } = {}) {
@@ -36,7 +37,7 @@ export function findSent(records, is, { limits } = {}) {
 
 /**
  * Each field of the text, also of what is encoded in it: { name, text, opened, from: Map reading -> how it went in, as
- * in src/taint.js, steps, put, reads }. src/put-by.js has the last two.
+ * in src/taint.js, steps, put, reads }. src/put-by.js has the last two. `isCut` on the list: there are more.
  */
 export function fieldsFrom({ pieces, origins }) {
   let at = 0;
@@ -46,13 +47,22 @@ export function fieldsFrom({ pieces, origins }) {
     return { ...p, start: from, end: at };
   });
   const whole = pieces.map((p) => p.text).join('');
-  return (origins ?? deepFields(whole)).map(({ name, text, opened, from, to, sources: own, put, reads }) => {
+  const all = origins ?? deepFields(whole);
+  const fields = all.map(({ name, text, opened, from, to, sources: own, put, reads }) => {
     const mine = placed.filter((p) => p.start < to && p.end > from);
     const sources = new Map();
     for (const p of mine) for (const [reading, how] of p.from) add(sources, reading, how);
     const steps = [...new Set(mine.flatMap((p) => p.steps ?? []))].sort((a, b) => a - b);
     return { name, text, opened, from: own ?? sources, steps, put, reads };
   });
+  return Object.assign(fields, { isCut: all.isCut });
+}
+/** Why there is no field of this name, with those that are there. */
+export function noField(name, fields) {
+  const names = fields.slice(0, NAMED).map((f) => f.name);
+  const more = fields.length > NAMED ? ` and ${fields.length - NAMED} more` : '';
+  const missed = fields.isCut ? `. Only its first ${MOST} fields are looked at, and this can be a later one` : '';
+  return `This request has no field ${name}; it has ${names.join(', ')}${more}${missed}`;
 }
 
 /** The instructions of a lifted VM that ran in these steps of V8: Map run (from 1) -> Map address -> times. */

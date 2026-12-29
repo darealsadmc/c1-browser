@@ -47,7 +47,8 @@ export class PutBy {
   // [{ name, v, by }], or null when there are too many.
   #originsIn(text, node, step) {
     const inside = new Map([[text, node]]);
-    return deepFields(text).map(({ layer, ...field }) => {
+    const fields = deepFields(text);
+    const origins = fields.map(({ layer, ...field }) => {
       // The script may have encoded it in its own way, letter by letter. The text before that is what has the fields.
       if (!inside.has(layer.text)) inside.set(layer.text, this.#taint.textIn(node, layer.text, MOST_NODES));
       const found = inside.get(layer.text);
@@ -62,6 +63,7 @@ export class PutBy {
         reads: reads?.map((r) => ({ ...r, by: this.#where(r.step) })) ?? null,
       };
     });
+    return Object.assign(origins, { isCut: fields.isCut });
   }
   // Reading -> how it went into these characters of a text.
   #sourcesOf(node, { from, to }) {

@@ -4,7 +4,7 @@
 import { by, callersOf } from './overview.js';
 import { itemLine } from './follow.js';
 import { FieldOrigin } from './field-origin.js';
-import { fieldsFrom, findSent, instructionsIn } from './payload.js';
+import { fieldsFrom, findSent, instructionsIn, noField } from './payload.js';
 import { uploadOf } from './sent.js';
 import { fromPage } from './untrusted.js';
 import { listingOf } from './vm-verbs.js';
@@ -189,8 +189,7 @@ export function payloadVerbs({ str, int, open, traces, book }) {
         });
         const all = fieldsFrom(found.handed);
         const wanted = all.filter((f) => field === undefined || isInside(f.name, field));
-        if (!wanted.length)
-          throw new Error(`This request has no field ${field}; it has ${all.map((f) => f.name).join(', ')}`);
+        if (!wanted.length) throw new Error(noField(field, all));
         const fields = wanted.map((one) => {
           const { name, text, steps, opened: isOpened } = one;
           const { put, readings } = origin.of(one);
@@ -218,6 +217,9 @@ export function payloadVerbs({ str, int, open, traces, book }) {
           went_to: found.handed.to,
           part,
           fields,
+          ...(all.isCut && {
+            cut: `Only the first ${all.length} fields of this request are looked at; there are more`,
+          }),
           vm: vm
             ? {
                 opcodes: vm.explained.score.opcodes,

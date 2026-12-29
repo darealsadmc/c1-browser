@@ -9,7 +9,7 @@ import { placesOfFields } from './text-fields.js';
 import { formFields, layerOf, textOf } from './unwrap.js';
 
 const DEEP = 8;
-const MOST = 5000; // Fields
+export const MOST = 5000; // Fields
 const SHORTEST = 4; // Characters that can stand for something else
 
 // A text whose characters stand on `places` of the whole: [{ from, to }], one for each.
@@ -118,7 +118,8 @@ function open(part) {
 /**
  * [{ name, text, from, to, opened }]: `text` is the value as it reads, `from` and `to` the characters of the whole text
  * that it stands on. One that holds fields itself is `opened` and comes before them. `layer` has the place in the
- * innermost text around it that has fields, such as the JSON that became base64: { text, from, to }.
+ * innermost text around it that has fields, such as the JSON that became base64: { text, from, to }. `isCut` on the
+ * list: there are more than MOST.
  */
 export function deepFields(text) {
   const out = [];
@@ -137,7 +138,10 @@ export function deepFields(text) {
       return;
     }
     for (const { name: own, part, at, layer, isPlain } of fields) {
-      if (out.length >= MOST) return;
+      if (out.length >= MOST) {
+        out.isCut = true;
+        return;
+      }
       const called = [name, own].filter(Boolean).join('.');
       const field = put(called, part, at, layer);
       const inside = !isPlain && depth < DEEP && open(part);
