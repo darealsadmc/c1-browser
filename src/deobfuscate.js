@@ -142,17 +142,30 @@ function foldConstants(round) {
       round.replace(node, 'constants', () => (/^\w+$|^"/.test(text) ? text : `(${text})`));
     } else if (node.type === 'ConditionalExpression' && constants.get(node.test)) {
       const taken = constants.get(node.test).v ? node.consequent : node.alternate;
-      round.replace(node, 'branches', () => `(${change.of(taken)})`);
+      round.replace(node, 'branches', () => chosen(round, node, taken));
     } else if (node.type === 'LogicalExpression' && constants.get(node.left)) {
       const { v } = constants.get(node.left);
       const goesOn = node.operator === '&&' ? v : node.operator === '||' ? !v : v === null || v === undefined;
-      round.replace(node, 'branches', () => `(${change.of(goesOn ? node.right : node.left)})`);
+      round.replace(node, 'branches', () => chosen(round, node, goesOn ? node.right : node.left));
     } else if (node.type === 'MemberExpression' && node.computed) {
       const key = constants.get(node.property)?.v;
       if (typeof key === 'string' && NAME.test(key))
         change.set(node, () => `${change.part(node.object)}${node.optional ? '?.' : '.'}${key}`);
     } else if (/^(Property|MethodDefinition|PropertyDefinition)$/.test(node.type)) nameKey(node, round);
   }
+}
+
+// What a choice always gives. The choice gave a value; its part alone can be more than that: `(true ? o.f : 0)()` calls
+// without `this`, `(o.f)()` with it. The same goes for eval, `typeof` of a name that nobody declares, and `delete`.
+function chosen({ scope, change }, node, taken) {
+  const parent = scope.parents.get(node);
+  const isCalled = parent.callee === node ? parent.type === 'CallExpression' : parent.tag === node;
+  const isPlainName = taken.type === 'Identifier' && !change.has(taken);
+  const isWhole =
+    (isCalled && !isFunction(taken) && !(isPlainName && taken.name !== 'eval')) ||
+    (parent.operator === 'typeof' && !(isPlainName && scope.of.get(taken))) ||
+    parent.operator === 'delete';
+  return `(${isWhole ? '0, ' : ''}${change.of(taken)})`;
 }
 
 // `{ 'a': 1, ['b']: 2 }` as `{ a: 1, b: 2 }`.

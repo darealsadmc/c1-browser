@@ -21,6 +21,19 @@ function run(code) {
 
 const HOLDER = "var o = { k: 'mine', f: function () { return this && this.k; } };";
 const CASES = {
+  'a method taken out of its object by a choice stays without this': [
+    `${HOLDER} say((true ? o.f : 0)());`,
+    `${HOLDER} say((!0 && o.f)());`,
+    `${HOLDER} say((0 || o.f)());`,
+    `${HOLDER} say((null ?? o.f)());`,
+    `${HOLDER} say((true ? (0 || o.f) : 0)());`,
+    `${HOLDER} say((false ? 0 : o['f'])());`,
+    `${HOLDER} say((true ? o.f : 0)\`x\`);`,
+    `${HOLDER} function w() { return o.f; } say((true ? w() : 0)());`,
+    `${HOLDER} say(delete (true ? o.f : 0)); say(typeof o.f);`,
+    'try { say(typeof (true ? nobody : 0)); } catch (e) { say(e.name); }',
+    "var k = 1; function g() { var k = 2; return (true ? eval : 0)('k'); } say(g());",
+  ],
   'a text that only looks like use strict does not become it': [
     "function f() { '\\x75se strict'; return this === undefined; } say(f());",
     "'\\x75\\x73\\x65\\x20\\x73\\x74\\x72\\x69\\x63\\x74'; x = 1; say(x);",
