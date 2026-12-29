@@ -7,6 +7,7 @@ export class Latest {
   #known = null; // { text, count, at }
   #asking = '';
   data = null;
+  error = '';
 
   // later(ms) draws the page again after a while
   constructor(ask, later, every = 1500) {
@@ -14,10 +15,14 @@ export class Latest {
     this.#later = later;
     this.#every = every;
   }
+  get isAsking() {
+    return !!this.#asking;
+  }
   forget() {
     this.#known = null;
     this.#asking = '';
     this.data = null;
+    this.error = '';
   }
   async want(question, count) {
     const text = JSON.stringify(question);
@@ -35,6 +40,7 @@ export class Latest {
     if (this.#asking !== text) return; // Something else was asked meanwhile
     this.#asking = '';
     this.#known = { text, count, at: Date.now() };
+    this.error = data.error ?? '';
     this.data = data.error ? null : data;
     this.#later(0);
   }

@@ -8,12 +8,9 @@ import { occurrences } from './occurrences.js';
 import { by, place, step } from './overview.js';
 import { both } from './untrusted.js';
 import { Wanted } from './wanted.js';
+import { inOrder, momentsOf, wayOf } from './ways.js';
 
 const SHOWN = 10;
-const PACKING = 'Packing';
-
-// Two records of one thread are in the order of their numbers, also when the clock did not move between them.
-const inOrder = (a, b) => a.at - b.at || (a.item?.mark?.[2] ?? 0) - (b.item?.mark?.[2] ?? 0);
 
 // What it means that a place had the text. The ways it can come to the page are first; everything else is use of it.
 const CAME = {
@@ -26,31 +23,6 @@ const CAME = {
 const USED =
   'It was used before anything recorded had given it to the page. Its own code made it, or what gave it was not recorded.';
 
-function wayIn({ kind, group, how }, { where }) {
-  if (kind === 'take') return where === 'value' && how !== 'set' ? (group === PACKING ? 'packed' : 'read') : undefined;
-  if (kind === 'send') {
-    if (where === 'message received') return 'message';
-    return where.startsWith('answer') ? 'server' : undefined;
-  }
-  if (kind === 'message') return how === 'received' ? 'message' : undefined;
-  if (kind !== 'wasm') return undefined;
-  const cameOut = how === 'called into' ? where === 'result' : where !== 'result';
-  return cameOut ? 'module' : undefined;
-}
-
-// One entry for each place in time. A request has two: when it was sent and when its answer had come.
-const momentsOf = (list) =>
-  list.flatMap(({ item, at, hits }) => {
-    const values = hits.filter((h) => h.where !== 'name');
-    return [...Map.groupBy(values, (h) => h.came ?? at)].map(([when, same]) => ({ item, at: when, hits: same }));
-  });
-
-// A call that was given the text did not bring it, even if it also gave it back.
-function wayOf(item, hits) {
-  if (item.kind !== 'send' && hits.some((h) => /^argument/.test(h.where) && !wayIn(item, h))) return undefined;
-  return hits.map((h) => wayIn(item, h)).find(Boolean);
-}
-
 function rowOf(opened, { item, at, hits }, secret) {
   const way = wayOf(item, hits);
   return itemLine(opened, item, {
@@ -60,9 +32,9 @@ function rowOf(opened, { item, at, hits }, secret) {
   });
 }
 
-export async function first(opened, { text, exact, page, limit = SHOWN }, secret) {
+export async function first(opened, { text, exact, bytes, page, limit = SHOWN }, secret) {
   if (!text) throw new Error('This question needs a text');
-  const wanted = await new Wanted(text, exact).prepare();
+  const wanted = await new Wanted(text, exact, bytes ? 'bytes' : 'text').prepare();
   const all = await occurrences(opened.session, wanted, pageOption(opened, page));
   const moments = momentsOf(all.filter((o) => o.item)).sort(inOrder);
   const code = all.filter((o) => o.script && (!moments.length || o.at <= moments[0].at));

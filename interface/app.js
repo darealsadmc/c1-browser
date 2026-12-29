@@ -11,6 +11,7 @@ import { filterOf, only as term } from './filter.js';
 import { Layout } from './layout.js';
 import { Latest } from './latest.js';
 import { codeTree, navigator } from './navigator.js';
+import { searchView } from './search-view.js';
 import { hangGraph } from './graph.js';
 import { bytes, clock, el, host, plural, since } from './format.js';
 import { ROW, tsv } from './grid.js';
@@ -23,7 +24,7 @@ import { stretchBar, stretchDiff } from './stretches.js';
 import { Visits } from './visits.js';
 
 const $ = id => document.getElementById(id);
-const TABS = ['Overview', 'Network', 'API', 'Scripts', 'Code', 'Execution', 'Trace', 'Breakpoints', 'Agents'];
+const TABS = ['Overview', 'Network', 'API', 'Scripts', 'Code', 'Execution', 'Trace', 'Search', 'Breakpoints', 'Agents'];
 const items = [];
 let totals = []; // The engine's own numbers of calls, without who made them
 let pages = [];
@@ -42,10 +43,11 @@ const met = new Set(); // Stops that were shown already
 let stepping = null; // The process that was told to go on to its next call
 let looks = Math.floor(Math.random() * 2 ** 30); // An agent may ask at the same time, so the numbers begin anywhere
 let removing = false;
+let searched = 0; // The part of the recording the search has looked through
 let checked = false; // Whether Claude is connected; that takes a second, so only when somebody looks.
 
 const app = {
-  state: { tab: decodeURIComponent(location.hash.slice(1)) || 'Overview', page: null, span: 0, range: null, head: null, query: '', kind: '', show: 'all', part: 'scripts', party: '', counted: false, how: 'tree', focus: null, closed: new Set(), code: undefined, unfolded: new Set(), search: '', row: null, a: null, sort: {}, dismissed: [], chosen: null, paused: false, picked: false },
+  state: { tab: decodeURIComponent(location.hash.slice(1)) || 'Overview', page: null, span: 0, range: null, head: null, query: '', kind: '', show: 'all', part: 'scripts', party: '', counted: false, how: 'tree', focus: null, closed: new Set(), code: undefined, asked: { text: '', exact: false, group: '' }, unfolded: new Set(), search: '', row: null, a: null, sort: {}, dismissed: [], chosen: null, paused: false, picked: false },
   set(more) {
     Object.assign(app.state, more);
     draw();
@@ -161,6 +163,11 @@ const app = {
   // What marks in code are about, and how much there is by now.
   recorded: () => ({ about: about(), count: items.length }),
   code: who => code.open(who),
+  search(question) {
+    app.state.asked = { ...app.state.asked, ...question };
+    if (app.state.tab === 'Search') later(200);
+    else app.open('Search');
+  },
   // The code of a place for the details: small, or below the table when that pane is open.
   small(who) {
     if (!docked()) return code.small(who);
@@ -221,6 +228,7 @@ const ask = question => new Promise(answer => {
 });
 
 const layout = new Layout(localStorage);
+const found = new Latest(ask, ms => later(ms), 5000);
 const stacked = new Latest(ask, ms => later(ms), 2500);
 const code = new Code({ app, ask, dock: $('dock') });
 const docked = () => layout.isOpen('dock') && innerWidth >= 900 && app.state.tab !== 'Code';
@@ -239,6 +247,11 @@ function hear({ data }) {
   if (data.to) {
     waiting.get(data.to)?.(data.answer);
     waiting.delete(data.to);
+    return;
+  }
+  if (data.searched !== undefined) {
+    searched = data.searched;
+    if (app.state.tab === 'Search') later(100);
     return;
   }
   for (const i of data.items ?? []) items[i.id - 1] = i;
@@ -273,6 +286,7 @@ function read(files) {
   app.state.code = undefined;
   code.forget();
   stacked.forget();
+  found.forget();
   Object.assign(trail, { back: [], ahead: [], now: null });
   opened = files ? [...files].map(f => f.name) : null;
   worker = new Worker(policy ? policy.createScriptURL('') : 'worker.js', { type: 'module' });
@@ -500,6 +514,27 @@ function fillGrids(pane = $('view')) {
   }
 }
 
+const LEAST = 2; // Letters somebody has to type
+function drawSearch() {
+  chosenItems(); // Sets the start of time and the strip
+  const { text, exact } = app.state.asked;
+  const isAsked = text.trim().length >= LEAST;
+  const wasAsking = found.isAsking;
+  if (isAsked) found.want({ ask: 'search', text, exact, ...about() }, items.length);
+  if (found.isAsking && !wasAsking) searched = 0;
+  show(...searchView(app, app.state.asked, isAsked ? found.data : null, { isAsking: isAsked && found.isAsking, done: searched, error: isAsked ? found.error : '' }));
+}
+// Opens the search with what is marked anywhere on this page.
+function searchMarked() {
+  const text = String(getSelection()).trim().split('\n')[0].slice(0, 1000);
+  app.search(text ? { text, group: '' } : {});
+  draw();
+  const field = $('everywhere');
+  if (text) field.value = text;
+  field.focus();
+  field.select();
+}
+
 // The tree beside the view. It is about the whole page and what passes the filter.
 function drawNavigator() {
   const isOpen = layout.isOpen('nav') && innerWidth >= 900;
@@ -547,6 +582,10 @@ function drawView() {
       if (!status.claude) app.connect('check');
     }
     show(status?.agents ? agents(app, status.agents, { claude: status.claude, did: items.filter(i => i?.kind === 'agent') }) : message('Agents', opened ? 'Only in the live session.' : ''));
+    return;
+  }
+  if (tab === 'Search' && ready) {
+    drawSearch();
     return;
   }
   if (tab === 'Breakpoints') {
@@ -601,12 +640,16 @@ function choose(id) {
 }
 
 // What a row leads to: an event, a script, an API, or a view with a filter.
-function openRow({ id, script, api, query, function: name, row, stack }) {
+function openRow({ id, script, api, query, function: name, row, stack, code: place }) {
   if (id) choose(Number(id));
   else if (script) app.script(/^\d+$/.test(script) ? Number(script) : script);
   else if (api) app.api(api);
   else if (name) app.function(name, row);
   else if (stack) app.stack(stack);
+  else if (place) {
+    const [id, offset] = place.split(':').map(Number);
+    app.code({ script: id, offset });
+  }
   else if (query) app.open(query.slice(0, query.indexOf(' ')), query.slice(query.indexOf(' ') + 1));
 }
 // Scrolls just so far that this row of a table is in sight.
@@ -693,6 +736,11 @@ onkeydown = e => {
     if (document.activeElement === $('find')) $('find').blur();
     else if ($('detail').hidden && app.state.head !== null) app.set({ head: null });
     else choose(null);
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'f') {
+    e.preventDefault();
+    searchMarked();
     return;
   }
   if ((e.ctrlKey || e.metaKey) && e.key === 'f' && app.state.tab === 'Code') {

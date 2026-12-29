@@ -29,6 +29,7 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 | Code | a line of a script, laid out, with its line and column in the file and what was recorded at it |
 | Execution | what a script did: numbered steps inside the functions and tasks that led to them, the same as a call graph, or grouped by exact stack with the SHA-256 of what was sent |
 | Trace | an event in order. The same call from the same place again is one row with a number |
+| Search | a place that holds a text, a `/pattern/` or bytes (`hex:0061736d`): a line of code, a call, a request, a message, a cookie. Says how the page got it there, and which place had it first |
 | Breakpoints | where pages stop, what to be notified of, and what was hit |
 | Agents | what agents may do, sites they do not see, and every step they took |
 
@@ -49,6 +50,8 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 - From 900 pixels on there is room for more panes, each with an edge to drag (a double click gives the first size back), and remembered on
   this computer: the navigator (`b`) with the hosts of a page, their scripts and the functions that led to events, and the code pane (`c`).
   `g` goes to a function or script by its name. `interface/layout.js` keeps the sizes, `interface/navigator.js` makes the tree.
+- Search (`Ctrl+Shift+F`, with what is marked) runs in the worker (`src/search.js`). It gives other work a turn every 12 ms, and a new question
+  ends the old one. The filter, the site and the chosen time hold for it too.
 - Keys: `/` filter, up and down or `j` and `k` rows, `Esc` close, `1` to `9` views, `c` the code pane. In the Code view `Ctrl+F` search,
   `n` and `p` next and last recorded place, `[` and `]` back and forward; elsewhere these two go through the details that were open.
 - Requests copy as cURL or `fetch` with their cookies, bytes are shown as a hex dump.

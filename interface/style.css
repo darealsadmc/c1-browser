@@ -221,3 +221,8 @@ pre.dump { white-space: pre; }
 #detail .stretch th:first-child { width: 20px; }
 #detail .stretch th:last-child { width: 46%; }
 #detail .chips { margin: 6px 0; }
+.everywhere { display: flex; gap: 4px; padding: 5px 8px; }
+.everywhere input { flex: 1; min-width: 0; height: 26px; font: var(--code); }
+.everywhere [aria-pressed="true"] { background: var(--brand-wash); }
+.rows mark { background: var(--brand-wash); color: var(--brand); }
+.rows .first { color: var(--brand); font-weight: 600; }

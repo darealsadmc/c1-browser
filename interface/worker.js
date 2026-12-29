@@ -8,6 +8,7 @@ import { partyOf } from './parties.js';
 import { unpackLater } from './platform.js';
 import { Places } from './places.js';
 import { Reader } from './reader.js';
+import { search, turns } from './search.js';
 import { difference, jsonLines, slice } from './slice.js';
 import { differences, Variants } from './variants.js';
 
@@ -74,6 +75,7 @@ function chosen({ page, query = '', from = -Infinity, until = Infinity }) {
   return mine.filter(i => i.at >= from && i.at <= until && (!i.world || WORLD.test(query)) && (!query || fits(i, start)));
 }
 const variants = new Variants();
+let searches = 0;
 const GRAPH = 160; // Functions that still make a picture
 const sha256 = async bytes => hex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
 // What was sent, as a digest, so that two requests with the same content are seen at once.
@@ -127,6 +129,14 @@ const answers = {
     const scripts = new Map();
     for (const { stack } of items) for (const id of new Set(stack.map(who => who.script))) scripts.set(id, (scripts.get(id) ?? 0) + 1);
     return { functions: callGraph(items).nodes, scripts: [...scripts] };
+  },
+  // Everything a page did and all of its code. A newer question ends an older one.
+  search({ text, exact, page, query = '', ...o }) {
+    const mine = ++searches;
+    const fits = filterOf(query);
+    const scripts = session.scripts.filter(s => !s.world && !s.veiled && (!query || fits({ kind: 'code', url: s.url, who: { url: s.url, script: s.id } })));
+    const pause = turns(done => postMessage({ searched: done }), () => mine === searches);
+    return search(session, { text, exact, page, items: chosen({ page, query, ...o }), scripts }, pause);
   },
   why: ({ id }) => ({ why: session.items[id - 1].why, stack: session.items[id - 1].stack }),
   // Everything the engine compiled for a page, without the texts. Brave's own scripts are not the site's.

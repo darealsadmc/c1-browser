@@ -14,7 +14,8 @@ import { variantVerbs } from './variant-verbs.js';
 const WHERE =
   'live for the C1 browser that is open now, the number of a watched session, the name of a browsing recording, or the path of a .c1rec file or a folder of them';
 
-export function recordingVerbs(store, { str, int, flag, secret, typed = false, hide = (v) => v, open = opener(store) }) {
+export function recordingVerbs(store, options) {
+  const { str, int, flag, secret, typed = false, hide = (v) => v, open = opener(store) } = options;
   const recording = str(WHERE);
   const news = new News();
   return {
@@ -68,6 +69,7 @@ export function recordingVerbs(store, { str, int, flag, secret, typed = false, h
         text: str('A value, part of one, or a name such as toDataURL'),
         kind: { type: 'string', enum: GROUPS, description: 'Only this kind of place' },
         exact: flag('Tell upper and lower case apart'),
+        bytes: flag('The text is bytes in hex, such as 0061736d. Then nothing that was packed is seen through'),
         page: int('Only this page, by its number'),
         limit: int('Maximum rows of each kind, default 10', 1, 200),
       },
@@ -83,6 +85,7 @@ export function recordingVerbs(store, { str, int, flag, secret, typed = false, h
         question: { type: 'string', enum: Object.keys(QUESTIONS), description: 'first, readers or between' },
         text: str('For first a value or part of one, for readers the name of an API or part of it'),
         exact: flag('Tell upper and lower case apart'),
+        bytes: flag('For first: the text is bytes in hex'),
         from: int('For between: an event'),
         to: int('For between: the other event'),
         from_ms: int('Instead of from: milliseconds since the start', 0),

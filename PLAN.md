@@ -120,8 +120,9 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [~] Cause chain | M2 | 6 | C++, TypeScript | Works live through timers, events, messages and workers; promises, cookies and async replies still show as gaps until Blink records them
 - [~] Code map with coverage | M4 | 4 | C++, Rust | The hook reports how much of each function ran and which never did; no VM bytecode or screen yet
 - [ ] Forced paths | M4 | 6 | C++ | Takes the branch that never ran, in replay only; results are marked forced and never count as evidence
-- [ ] Search across code and execution | M4 | 4 | Rust, TypeScript | Every place that touched a value, or every function that read an API
-- [ ] Ask the recording | M3 | 4 | Rust, JavaScript | Questions such as what first wrote this byte, or which code read the canvas
+- [x] Search across code and execution | M4 | 4 | JavaScript | One field for text, a pattern or bytes: every line of code, call, request, message, cookie and WASM call that holds it, also inside base64, JSON, gzip and digests. For agents: `find`, now with bytes too
+- [ ] Search in all kept recordings | M4 | 3 | JavaScript | The search looks through the open recording only. Sessions of the command line have `search`; kept ones would need an index, because reading 60 MB takes seconds
+- [x] Ask the recording | M3 | 4 | JavaScript | The search says for every value how the page got it (read, packed, from a server, a message or a module) and which place had it first; with a name it lists the lines that used an API. For agents: `ask` with first, readers and between
 - [ ] Probe map | M5 | 4 | C++, JavaScript | Everything a page checks about the browser, where it checks, and whether the answer changes the output
 - [ ] Trace diff | M4 | 4 | Rust | Lines up two runs and jumps to where they first differ
 - [ ] Path finder | M8 | 7 | C++, Rust | Works out which input reaches a branch that never ran; research-level
