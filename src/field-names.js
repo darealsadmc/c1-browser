@@ -261,10 +261,12 @@ next_change
 not_all_reached
 not_called
 not_carried
+not_changed
 not_checked_yet
 not_compared
 not_explained
 not_in_the_code
+not_known
 not_proven
 not_readable
 not_run
@@ -350,6 +352,7 @@ requests
 resp_headers
 restless
 result
+results
 returned
 right
 role

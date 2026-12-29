@@ -100,7 +100,7 @@ export function noteVerbs(store, { str, int, flag, open, byModel, alone, row, se
   const verbs = {
     what_if: {
       about:
-        'Change one answer of the browser in an offline replay and list everything that comes out differently: fields the page sends, APIs it asks more or less often, and the place in the code where it first took another way. For finding out what an answer decides; use test to check a claim.',
+        'Change one answer of the browser in an offline replay and list everything that comes out differently: fields the page sends, APIs it asks more or less often, and the place in the code where it first took another way. not_known has fields that are the same but hold a result that a replay cannot work out anew, such as of encrypting with a new key. For finding out what an answer decides; use test to check a claim.',
       args: ['id', 'api', 'value', 'call'],
       need: ['id', 'api', 'value'],
       props: changeOne,
