@@ -37,7 +37,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] Capture tests on our build | M1 | 1 | JavaScript | All capture, harness and live-view tests pass on the browser we compiled
 - [~] Integrity gate | M2 | 5 | C++, JavaScript | 118,000 properties, errors, values and call depths of a page, a frame and a worker are the same in clean Brave, in C1 and while it records. Without recording the timing is the same too. While recording a page can measure that readings and WASM calls are slower
 - [x] Rebuild time measured | M1 | 1 | Setup | 72 to 81 seconds after changing a few page-engine files; a widely used header can mean thousands of files
-- [ ] Brave update routine | M2 | 3 | Setup | Moves our changes to a new Brave version; upkeep is one of the largest running costs
+- [~] Brave update routine | M2 | 3 | Setup | `node scripts/update.js try <version>` carries our changes over to another version in a folder beside the tree, in half a minute, and names conflicts, files that are gone, and names our code uses that are no longer there. docs/UPDATING.md has the whole order. Tried: to the newest release 1.101.68 all 118 files go over by themselves; to the nightly 1.104.33 with Chromium 160 it is 102, and 15 have conflicts (5 of Brave's sidebar, 4 of V8, 5 of Chromium, 1 build file) and Brave's `cookie_jar.cc` is gone. Missing: a real update, with sync, build and tests
 
 ## Observation
 
