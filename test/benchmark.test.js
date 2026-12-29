@@ -133,6 +133,12 @@ test('what a listing says it does not know is no wrong answer', () => {
   assert.equal(verdict(said('r2 = r0 + other;')), 'not compared');
 });
 
+test('a variable of the interpreter that makes no difference to the registers does not stop the comparison', () => {
+  assert.equal(verdict(said('f2.x = (f2.x ^ 5) * 31 & 65535; r2 = r0 + r1;')), 'right');
+  assert.equal(verdict(said('f2.x = f2.x ^ 5; r2 = r0 - r1;')), 'wrong');
+  assert.equal(verdict(said('r2 = r0 + r1 + f2.x;')), 'not compared');
+});
+
 test('the quick check has every case it names, with numbers to hold it against, and does not judge time', () => {
   const kept = JSON.parse(fs.readFileSync(new URL('../bench/benchmark/kept.json', import.meta.url), 'utf8'));
   for (const name of QUICK) {
