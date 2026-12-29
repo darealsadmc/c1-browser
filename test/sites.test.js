@@ -112,3 +112,22 @@ for (const [name, realms, isShown, left = 0] of [
     assert.equal(said.includes('1 frame or worker of an unknown site left out'), left === 1, said.join());
     assert.equal(JSON.stringify(await call('events', { recording: source })).includes('left out'), false);
   });
+
+test('what a hidden frame sent to a shown page is not told there either', (t) => {
+  const { store, file } = desk(t);
+  const site = new Site('https://shop.example/');
+  const where = { process: 4242, stream: 1, realm: 1 };
+  site.add('StreamBegin', { type: 'page' }, { ...where, realm: 0 });
+  site.add('RealmBegin', BANK, where);
+  const said = { api: 'postMessage', edge: 7, value: 'inside', valueKind: 'string', stack: [] };
+  site.add('MessageSend', said, where);
+  site.add('MessageReceive', { api: 'postMessage', edge: 7, stack: [] });
+  const source = file('message.c1rec', site.end());
+  const seen = (hidden) => {
+    const { items, raws } = openRecording(store, source, hidden).session;
+    return items.filter((i, n) => i.kind === 'message' && JSON.stringify([i, raws.get(n + 1)]).includes('inside'))
+      .length;
+  };
+  assert.equal(seen([]), 2);
+  assert.equal(seen(['bank.example']), 0);
+});

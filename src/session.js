@@ -362,6 +362,7 @@ export class Session {
     const stack = i.kind === 'run' ? [i.who] : i.stack.map(named);
     const told = this.#engine.told(i);
     const item = this.#add({ at: this.#at(time), page: this.#pageOf(frame, i.mark[0]) ?? this.#workerPages.get(i.worker), pid: i.mark[0], ...told, stack }, i.home);
+    this.#veil(item, i.sender?.home); // What a hidden frame said is told nowhere
     this.#keepRaw(item.id, i.raw);
     this.#doubt(item, i);
     if (i.kind === 'take' && i.count) this.#keepCall(item, i.mark);

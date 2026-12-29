@@ -190,7 +190,7 @@ export class EngineItems {
       out.set(key, { kind: 'run', count: f.count, ms, ...where, first: !!f.type, who: { url: '', ...this.#scripts.get(`${at}:${f.script}`), line: f.line, column: f.column, fn } }); return;
     }
     if (r.kind === 'MessageSend' || r.kind === 'MessageReceive') {
-      const mine = { kind: 'message', name: f.api, ...where }, arrived = (m, from) => out.set(`message:${f.edge}:${m.mark}`, { ...m, how: 'received', from: { ...(from.who && { who: from.who }), url: from.url, mark: from.mark }, sender: { stack: from.stack, cause: from.cause }, value: from.value });
+      const mine = { kind: 'message', name: f.api, ...where }, arrived = (m, from) => out.set(`message:${f.edge}:${m.mark}`, { ...m, how: 'received', from: { ...(from.who && { who: from.who }), url: from.url, mark: from.mark }, sender: { stack: from.stack, cause: from.cause, home: from.home }, value: from.value });
       // Sender and receiver write into different streams, so the arrival can be read first.
       if (r.kind === 'MessageReceive') { const from = this.#sent.get(f.edge); if (from) arrived(mine, from); else this.#early.set(f.edge, [...this.#early.get(f.edge) ?? [], mine]); return; }
       mine.value = show(f.value, f.valueKind); mine.raw = { value: f.value, kind: f.valueKind }; this.#sent.set(f.edge, mine); this.#causes.sent(f.edge, at, f.cause, mine.who, stack); out.set(`message:${f.edge}`, { ...mine, how: 'sent' });
