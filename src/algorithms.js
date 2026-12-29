@@ -239,10 +239,16 @@ export function algorithmsIn(functions, initial) {
       for (const t of tables) if (name.startsWith(t.name.split(',')[0])) taken.add(t);
       break;
     }
-    out.push(...singlesIn(use).filter((a) => !out.some((o) => o.in === a.in && o.name === a.name)));
+    out.push(...bothOrders(singlesIn(use)).filter((a) => !out.some((o) => o.in === a.in && o.name === a.name)));
   }
   const label = (name) => (/ table|S-box/.test(name) ? name : `${name} table`);
   return [...best(out), ...tables.filter((t) => !taken.has(t)).map((t) => ({ ...t, name: label(t.name) }))];
+}
+// A loop that was written out several times mixes and multiplies in turns, which is right for both.
+function bothOrders(found) {
+  const [a, b] = ['FNV-1a, 32 bit', 'FNV-1, 32 bit'].map((name) => found.find((f) => f.name === name));
+  if (!a || !b) return found;
+  return found.filter((f) => f !== b).map((f) => (f === a ? { ...a, name: 'FNV-1a or FNV-1, 32 bit' } : f));
 }
 // Algorithms that share no start values with others.
 function singlesIn({ inside, seen, orders }) {
