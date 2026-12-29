@@ -20,7 +20,7 @@ const SCRIPT = `(async () => {
 
 test(
   'a field that depends on the change is named, or said to be unknown',
-  { skip, timeout: 100000, todo: 'What-if replay' },
+  { skip, timeout: 100000 },
   async (t) => {
     const home = await serve(t, {
       '/': ['text/html', '<!doctype html><title>t</title><link rel=icon href="data:,"><script src="/s.js"></script>'],
