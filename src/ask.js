@@ -1,5 +1,6 @@
 // Precise questions about one recording: what first had a value, which code used an API, and what happened between two
 // moments. The first two are searches (occurrences.js) whose answers are put in order.
+import { countedOnly, couldHide } from './blind-spots.js';
 import { callsIn } from './counts.js';
 import { hitOf, pageOption, scriptHit, unsearched } from './find.js';
 import { isSure } from './flows.js';
@@ -50,7 +51,10 @@ export async function first(opened, { text, exact, bytes, page, limit = SHOWN },
       : 'The text is short, so this can be an accident.',
     ...(start
       ? { answer: way ? CAME[way] : USED, first: rowOf(opened, start, secret), because: start.item.why.map(step) }
-      : { answer: 'No value in this recording holds it.' }),
+      : {
+          answer: 'No value in this recording holds it.',
+          could_hide: couldHide(opened.session, { ...pageOption(opened, page), text }),
+        }),
     ...(code.length && {
       in_code_before: limited(
         code.slice(0, limit).map((o) => scriptHit(opened, o)),
@@ -101,6 +105,7 @@ export async function readers(opened, { text, exact, page, limit = SHOWN }) {
   await word.prepare();
   const named = await occurrences(opened.session, word, { ...pageOnly, groups: ['code'] });
   const unused = named.filter((o) => !seen.has(o.script.id));
+  const counted = countedOnly(opened.session, { ...pageOnly, isNamed: (api) => wanted.placesIn(api).count > 0 });
   return {
     ...heading(opened),
     functions: limited(
@@ -108,6 +113,9 @@ export async function readers(opened, { text, exact, page, limit = SHOWN }) {
       limit,
       functions.length,
     ),
+    // Who made these calls is not known.
+    ...(counted.length && { only_counted: counted.slice(0, limit) }),
+    ...(!functions.length && { could_hide: couldHide(opened.session, { ...pageOnly, kind: 'take', text }) }),
     ...(unused.length && {
       only_named_in: limited(
         unused.slice(0, limit).map((o) => scriptHit(opened, o)),

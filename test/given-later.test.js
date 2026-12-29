@@ -92,6 +92,8 @@ for (const [name, body] of Object.entries(ZEROS)) {
     const [records] = await traceOf(`(function (x) { ${body} })(85)`);
     const reading = readingOf(await chooseVm(records, resultOf));
     assert.equal(reading.state, 'fits', reading.candidates[0]?.dropped);
+    // It was worked out before the VM began
+    assert.match(reading.why.join(), /no other input: the program takes something that does not come straight/);
   });
 }
 

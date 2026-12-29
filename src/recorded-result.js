@@ -2,6 +2,7 @@
 // the recorded input. Formulas can fit every step of a loop that is no program at all, so this asks for the result.
 import { NEEDS, peeled } from './peel.js';
 import { Ref } from './shadow.js';
+import { isNoRoom } from './run-script.js';
 import { isStandard } from './standard.js';
 import { TURNS, withTurns } from './turns.js';
 
@@ -285,16 +286,16 @@ async function dependsOnMore(made, lifted, run, runScript) {
 async function missingEntry(made, lifted, runScript) {
   const { lines, call } = peeled(counted(made, lifted), lifted.globals, { isWatched: true });
   const asked = `(() => { try { ${call}; } catch {} return unseen ?? ''; })()`;
-  const text = await runScript(`${lines.join('\n')}\n${inOneLine(asked)}`);
-  return text === NO_MEMORY ? null : text;
+  return runScript(`${lines.join('\n')}\n${inOneLine(asked)}`);
 }
 
 /** JavaScript that gives a text as one line of plain letters, which is all that the test program can print. */
 const inOneLine = (text) =>
   `JSON.stringify(${text}).replace(/[^ -~]/g, (c) => '\\\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))`;
 
-/** What `runScript` gives for a script that needs more memory than it may take. */
-export const NO_MEMORY = 'stopped no memory';
+const NOT_THERE = 'it needs something that is not in the recording';
+const NO_ROOM = 'it needed more memory than the V8 test program may take';
+const stopped = (why, detail) => ({ verdict: 'stopped', why, detail });
 
 /**
  * Runs a decompiled program in the V8 test program and compares. `runScript(source)` gives the text the script gave;
@@ -303,17 +304,12 @@ export const NO_MEMORY = 'stopped no memory';
  * hold text of the page, `why` never does.
  */
 export async function tryOnRecorded(made, lifted, run, runScript) {
-  if (!runScript) return { verdict: 'stopped', why: 'the program was not run here' };
+  if (!runScript) return stopped('the program was not run here');
   const { lines, call, unknown, names, missing, collections } = peeled(counted(made, lifted), lifted.globals);
   const expected = recorded(lifted, run, names);
   const asks = lifted.steps.some((s) => s.run === run.index && s.stretches.some((x) => x.calls.length));
   if (!expected && !asks) return { verdict: 'nothing', why: 'nothing that it gives or leaves is used by the script' };
-  if (unknown.length)
-    return {
-      verdict: 'stopped',
-      why: 'it needs something that is not in the recording',
-      detail: unknown.slice(0, 3).join('; '),
-    };
+  if (unknown.length) return stopped(NOT_THERE, unknown.slice(0, 3).join('; '));
   const source = `${lines.join('\n')}
 ${HELPERS}
 ${inOneLine(`(() => {
@@ -324,68 +320,62 @@ ${inOneLine(`(() => {
     return wrong ? 'ran ' + wrong : more ? 'more ' + more : 'ran same';
   } catch (e) { return (e?.isStop ? 'stopped ' : 'threw ') + String(e?.message ?? e); }
 })()`)}`;
-  const text = await runScript(source);
-  if (text === null) return { verdict: 'stopped', why: 'it did not come to an end in the V8 test program' };
-  if (text === NO_MEMORY) return { verdict: 'stopped', why: 'it needs more memory than a script may take here' };
-  // One that gives nothing is run all the same: it may not throw where the script did not.
-  if (text === 'ran same' && !expected)
-    return { verdict: 'stopped', why: 'it gives nothing back, so only its calls could tell whether it is right' };
-  if (text === 'ran same' && !(await dependsOnMore(made, lifted, run, runScript)))
-    return {
-      verdict: 'stopped',
-      why: 'something wrote the result without being seen, so nothing shows that this program works it out',
-      detail: expected.text,
-    };
-  const more = text.startsWith('more ') ? short(text.slice('more '.length)) : null;
-  if (more || (text === 'ran same' && expected.gaps.length))
-    return {
-      verdict: 'stopped',
-      why: 'it gives the same as far as the recording goes, which does not hold all of the result',
-      detail: more
-        ? `the same up to the last entry that is recorded, but ${more}`
-        : expected.gaps.slice(0, 3).join('; '),
-    };
-  if (text === 'ran same')
-    return {
-      verdict: 'same',
-      why: 'run with the recorded input it gives the recorded result',
-      detail: expected.text,
-      compared: expected.compared,
-    };
+  const how = {};
+  const text = await runScript(source, how);
+  if (text === null && how.why === 'memory') return stopped(NO_ROOM);
+  if (text === null) return stopped('it did not come to an end in the V8 test program');
+  if (/^(ran same$|more )/.test(text))
+    return ranSame(text, expected, () => dependsOnMore(made, lifted, run, runScript));
   const said = short(text.replace(/^\w+ /, ''));
+  if (text.startsWith('threw') && isNoRoom(said)) return stopped(NO_ROOM, said);
   const unseen = text.startsWith('stopped') ? null : await missingEntry(made, lifted, runScript);
   if (unseen)
     return {
-      verdict: 'stopped',
-      why: 'it reads an entry of a list that is not in the recording',
-      detail: `${unseen}, and then ${said}`,
+      ...stopped('it reads an entry of a list that is not in the recording', `${unseen}, and then ${said}`),
       isMissing: true,
     };
   if (said.startsWith(TURNS))
     return { verdict: 'other', why: 'with the recorded input it does not come to an end', detail: said };
-  if (said.startsWith(NEEDS) || (missing.length && !text.startsWith('stopped')))
-    return { verdict: 'stopped', why: 'it needs something that is not in the recording', detail: said };
-  if (text.startsWith('stopped'))
-    return { verdict: 'stopped', why: 'it came to a way that nobody recorded', detail: said };
+  if (said.startsWith(NEEDS) || (missing.length && !text.startsWith('stopped'))) return stopped(NOT_THERE, said);
+  if (text.startsWith('stopped')) return stopped('it came to a way that nobody recorded', said);
   const isFailed = text.startsWith('threw');
   const detail = isFailed ? said : `${said}, but the script got ${expected.text}`;
-  if (isFailed && lacksMethod(said, lifted, run))
-    return { verdict: 'stopped', why: 'it needs something that is not in the recording', detail };
-  if (collections.length)
-    return {
-      verdict: 'stopped',
-      why: 'it needs something that is not in the recording',
-      detail: `what ${collections[0]} held before, and then ${detail}`,
-    };
+  return (
+    outsideOf({ made, lifted, run, collections, isFailed, said, detail }) ?? {
+      verdict: 'other',
+      why: isFailed
+        ? 'it could not run with the recorded input, and the script did'
+        : 'run with the recorded input it gives another result',
+      detail,
+    }
+  );
+}
+
+// It gave what was recorded, as far as that goes.
+async function ranSame(text, expected, dependsOnIt) {
+  const more = text.startsWith('more ') ? short(text.slice('more '.length)) : null;
+  // One that gives nothing is run all the same: it may not throw where the script did not.
+  if (!more && !expected) return stopped('it gives nothing back, so only its calls could tell whether it is right');
+  if (!more && !(await dependsOnIt()))
+    return stopped(
+      'something wrote the result without being seen, so nothing shows that this program works it out',
+      expected.text,
+    );
+  if (more || expected.gaps.length)
+    return stopped(
+      'it gives the same as far as the recording goes, which does not hold all of the result',
+      more ? `the same up to the last entry that is recorded, but ${more}` : expected.gaps.slice(0, 3).join('; '),
+    );
+  const why = 'run with the recorded input it gives the recorded result';
+  return { verdict: 'same', why, detail: expected.text, compared: expected.compared };
+}
+
+// It gave something else, or threw. Whether what is missing around it can be the reason, or null.
+function outsideOf({ made, lifted, run, collections, isFailed, said, detail }) {
+  if (isFailed && lacksMethod(said, lifted, run)) return stopped(NOT_THERE, detail);
+  if (collections.length) return stopped(NOT_THERE, `what ${collections[0]} held before, and then ${detail}`);
   // A name that nothing defines is a fault of the program, unless a browser would have it.
   const [, name] = (isFailed && /^(\S+) is not defined$/.exec(said)) || [];
   const isOurs = name !== undefined && !OUTSIDE.test(name);
-  if (!isOurs && OUTSIDE.test(made.code)) return { verdict: 'stopped', why: 'it asks for things that change', detail };
-  return {
-    verdict: 'other',
-    why: isFailed
-      ? 'it could not run with the recorded input, and the script did'
-      : 'run with the recorded input it gives another result',
-    detail,
-  };
+  return !isOurs && OUTSIDE.test(made.code) ? stopped('it asks for things that change', detail) : null;
 }

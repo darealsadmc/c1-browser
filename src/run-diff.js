@@ -4,6 +4,7 @@ import { align } from './alignment.js';
 import { callsOf } from './counts.js';
 import { md5 } from './digests.js';
 import { host } from './names.js';
+import { askedIn, laneNames, orderApart } from './request-order.js';
 import { cameTheSameWay, headersApart, isOfTheVisit, rulesApart } from './run-parts.js';
 
 const KINDS = new Set(['take', 'store', 'message', 'send', 'wasm']);
@@ -193,8 +194,7 @@ function compareLane(name, a, b) {
     [i, j] = [x + 1, y + 1];
   }
   const rows = [];
-  let same = 0;
-  const elsewhere = []; // The same call, that came through other functions
+  const together = []; // [step in a, step in b, their row or nothing]
   const alone = (is, step) => rows.push({ is, lane: name, [is === 'gone' ? 'a' : 'b']: step });
   [i, j] = [0, 0];
   for (const [x, y] of [...pairs, [a.length, b.length]]) {
@@ -202,16 +202,43 @@ function compareLane(name, a, b) {
     while (j < y) alone('added', b[j++]);
     if (x === a.length && y === b.length) break;
     const fields = changes(a[x], b[y]);
-    if (fields) {
-      const restless = isOfTheVisit(fields) || undefined;
-      rows.push({ is: 'changed', lane: name, a: a[x], b: b[y], fields, restless });
-    } else {
-      same++;
-      if (!cameTheSameWay(a[x].item, b[y].item)) elsewhere.push([a[x].item, b[y].item]);
-    }
+    const row = fields && changedRow(name, [a[x], b[y]], fields, isOfTheVisit(fields));
+    if (row) rows.push(row);
+    together.push([a[x], b[y], row]);
     [i, j] = [x + 1, y + 1];
   }
-  return { name, a: a.length, b: b.length, same, rows, elsewhere };
+  return { name, a: a.length, b: b.length, rows, together };
+}
+const changedRow = (lane, [a, b], fields, restless) => ({
+  is: 'changed',
+  lane,
+  a,
+  b,
+  fields,
+  restless: restless || undefined,
+});
+
+// Requests are a lane of their own. Those that changed sides with a call of the page get that into their row.
+function compareOrder(lanes, a, b) {
+  const [namesA, namesB] = [laneNames(a), laneNames(b)];
+  const calls = new Map(
+    lanes.map(({ name, together }) => [name, together.filter(([{ item }]) => !RESTLESS.has(item.group))]),
+  );
+  const { name, rows, together } = lanes.find((lane) => lane.name === 'network') ?? { together: [] };
+  for (const pair of together) {
+    const [x, y, known] = pair;
+    const lane = askedIn(namesA, x);
+    const apart = lane && lane === askedIn(namesB, y) && orderApart(x, y, calls.get(lane));
+    if (!apart) continue;
+    const { order, isSure } = apart;
+    if (known) {
+      known.fields.order = order;
+      if (isSure) known.restless = undefined;
+    } else {
+      pair[2] = changedRow(name, [x, y], { order }, !isSure);
+      rows.push(pair[2]);
+    }
+  }
 }
 
 // The visits of a recording, oldest first: { n: number from 1, url, page, since, until, events }. A page that was open
@@ -241,7 +268,7 @@ const isRestless = ({ a, b }) => RESTLESS.has((a ?? b).item.group);
 const placeOf = ({ a, b }) => Math.min(a?.since ?? Infinity, b?.since ?? Infinity);
 
 // Gives { lanes: [{ name, a, b, same, changed, gone, added }], rows: what differs by time, first: { value, path },
-// elsewhere: [[item, item]] calls that are the same but came through other functions }.
+// elsewhere: [[item, item]] calls that are the same but came from another line or through other functions }.
 // `first` leaves out clocks, random numbers and the mouse; `value` is a call that gave something else, `path` one that
 // only one run has. The sessions hold bodies and long values; without them those are compared by size and beginning.
 export function compareRuns(itemsA, itemsB, sessionA, sessionB) {
@@ -260,18 +287,24 @@ export function compareRuns(itemsA, itemsB, sessionA, sessionB) {
   });
   for (const name of new Set([...a.keys(), ...b.keys()]))
     lanes.push(compareLane(name, a.get(name) ?? [], b.get(name) ?? []));
+  compareOrder(lanes, a, b);
+  const alike = lanes.map(({ together }) => together.filter(([, , row]) => !row));
   const rows = lanes.flatMap((l) => l.rows).sort((x, y) => placeOf(x) - placeOf(y));
   for (const row of rows) if (isRestless(row)) row.restless = true;
   const count = (list, is) => list.filter((r) => r.is === is).length;
   return {
-    lanes: lanes.map(({ rows: own, elsewhere: _, ...l }) => ({
+    lanes: lanes.map(({ rows: own, together: _, ...l }, n) => ({
       ...l,
+      same: alike[n].length,
       changed: count(own, 'changed'),
       gone: count(own, 'gone'),
       added: count(own, 'added'),
     })),
     rows,
-    elsewhere: lanes.flatMap((l) => l.elsewhere),
+    elsewhere: alike
+      .flat()
+      .map(([x, y]) => [x.item, y.item])
+      .filter(([x, y]) => !cameTheSameWay(x, y)),
     first: firstOf(rows),
   };
 }

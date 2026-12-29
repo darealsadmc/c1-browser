@@ -92,7 +92,8 @@ function runDiff([openedA, openedB], { visit, against_visit: againstVisit, only,
     total: rows.length,
     ...(hidden && {
       left_out: hidden,
-      left_out_are: 'clocks, random numbers, the mouse and headers such as date; all shows them',
+      left_out_are:
+        'clocks, random numbers, the mouse, headers such as date, and requests that only changed places with calls of other tasks, as timers do; all shows them',
     }),
     ...(result.elsewhere.length && { same_through_other_callers: elsewhereOf(pair, result.elsewhere) }),
     items: rows.slice(after, after + limit).map((r) => rowOf(pair, r, hide)),
@@ -104,7 +105,7 @@ export function runDiffVerbs({ int, flag, open, recording, hide }) {
   return {
     trace_diff: {
       about:
-        'Lines up two runs of a page, thread by thread, and says where they first differ: first_value is the first call that gave something else, first_path the first call only one run made. Rows are changed (with both values), gone (only in a) and added (only in b). Headers are compared too, and the rules of cookies. Clocks, random numbers, the mouse and headers such as date always differ: they are left out unless all is set, and are never first. same_through_other_callers counts calls that are the same but came through other functions. Within one recording a is the visit before.',
+        'Lines up two runs of a page, thread by thread, and says where they first differ: first_value is the first call that gave something else, first_path the first call only one run made. Rows are changed (with both values), gone (only in a) and added (only in b). Headers are compared too, and the rules of cookies. Clocks, random numbers, the mouse and headers such as date always differ: they are left out unless all is set, and are never first. A request that was sent before a call in one run and after it in the other is changed, with the part order. same_through_other_callers counts calls that are the same but came from another line or through other functions. Within one recording a is the visit before.',
       args: ['recording', 'against'],
       need: ['recording'],
       props: {

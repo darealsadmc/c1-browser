@@ -20,7 +20,7 @@ const SAID = new Set(['note', 'revise', 'name', 'check_name']); // What the agen
 export const ALLOWED = new Set(
   (
     'start recipe recordings instances import overview events why scripts sensors follow payload vm compare diff show ' +
-    'request execution variants trace_diff probe_map notebook names note revise name check_name'
+    'request execution variants trace_diff probe_map blind_spots notebook names note revise name check_name'
   ).split(' '),
 );
 const REFUSED =
@@ -86,7 +86,7 @@ const LISTED = {
     'table compare switch watched capture url eval anonymous blob data wasm finding question todo diff constant machine signal unknown run take send store message function handler',
   ),
   state: wordsOf(
-    'suggestion stated supported refuted confirmed checked disputed carried fits fixed assumed open wrong none',
+    'suggestion stated supported refuted confirmed checked disputed carried differs fits fixed assumed open wrong none',
   ),
   method: wordsOf('GET POST PUT DELETE HEAD OPTIONS PATCH'),
   level: wordsOf('off structure read ask act'),

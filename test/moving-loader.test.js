@@ -19,6 +19,7 @@ test('a VM that stands at another place in the next run is shown from the first'
     fs.writeFileSync(file, source(seen));
     const vm = await vmOpener(null)(file);
     assert.equal(vm.reading.state, 'fits');
+    assert.match(vm.reading.why.join(), /no other input: the interpreter was made out of a text by the script/);
     assert.ok(vm.lifted.steps.length > 50);
     assert.match(vm.notes.join(), /stood at another place/);
     const made = vm.code(1);

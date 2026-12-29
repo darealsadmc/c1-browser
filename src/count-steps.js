@@ -4,14 +4,19 @@ import { isFunction, parse, walk } from './scopes.js';
 
 const LOOP = /^(For|ForIn|ForOf|While|DoWhile)Statement$/;
 
-/** `step` is an expression, for example "$k()". Throws a SyntaxError when `code` is no script. */
-export function withSteps(code, step) {
+/** Where the first statement of a block can stand: "use strict" has to stay in front. */
+export const beginningOf = (block) =>
+  block.body.filter((s) => s.directive !== undefined).at(-1)?.end ?? block.start + 1;
+
+/**
+ * `step` is an expression, for example "$k()". Throws a SyntaxError when `code` is no script. `more(nodes)` gives what
+ * else is put in, as { at, text }, and stands behind the steps of the same place.
+ */
+export function withSteps(code, step, more = () => []) {
   const put = []; // { at, text }. At one place, what was put first stands first.
-  const inBlock = (block) => {
-    const last = block.body.filter((s) => s.directive !== undefined).at(-1); // "use strict" has to stay in front
-    put.push({ at: last ? last.end : block.start + 1, text: `;${step};` });
-  };
-  for (const node of walk(parse(code))) {
+  const inBlock = (block) => put.push({ at: beginningOf(block), text: `;${step};` });
+  const nodes = [...walk(parse(code))];
+  for (const node of nodes) {
     if (/^(Import|Export)/.test(node.type))
       throw new SyntaxError('Code that is checked cannot import or export anything');
     if (!isFunction(node) && !LOOP.test(node.type)) continue;
@@ -22,6 +27,7 @@ export function withSteps(code, step) {
       put.push({ at: from, text: `(${step},` }, { at: body.end, text: '', close: node.end });
     } else put.push({ at: body.start, text: `{${step};` }, { at: body.end, text: '}' });
   }
+  put.push(...more(nodes));
   // The end of x => (x) is behind its bracket.
   for (const p of put) if (p.close !== undefined) Object.assign(p, { at: p.close, text: ')' });
   return insert(code, put);

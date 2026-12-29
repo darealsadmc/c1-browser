@@ -33,7 +33,7 @@ const wheel = (page, [x, y], deltaY) =>
 const tab = (name) => `[...document.querySelectorAll('#tabs button')].find((b) => b.textContent.startsWith('${name}'))`;
 const rowAt = (n) => `[...document.querySelectorAll('#view .rows .row, #view .lines > *')].filter((r) => {
   const { top } = r.getBoundingClientRect();
-  return top > 250 && top < innerHeight - 100;
+  return top > 250 && top < innerHeight - 100 && r.contains(document.elementFromPoint(400, top + 9));
 })[${n}]`;
 const scrolled = "Math.max(0, ...[...document.querySelectorAll('#view, #view *')].map((e) => e.scrollTop))";
 
@@ -94,6 +94,35 @@ for (const view of ['Network', 'Trace', 'Code'])
         clickCount: 1,
         modifiers: 8,
       });
+    assert.equal(await c1(copiedLines), to - from + 1);
+  });
+
+for (const view of ['Network', 'Code'])
+  test(`${view}: a click into what is marked begins the next mark`, { skip, timeout: 60000 }, async (t) => {
+    const c1 = await opened(t, view);
+    const [, high] = await click(c1, rowAt(0));
+    const first = await c1(numberAt(high));
+    await wait(400); // The details of a request open below the list
+    const [, low] = await c1(middleOf(rowAt(3)));
+    const shiftClick = async (x, y) => {
+      for (const type of ['mousePressed', 'mouseReleased'])
+        await c1.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: 1, clickCount: 1, modifiers: 8 }); // prettier-ignore
+    };
+    const [x, y] = await c1(middleOf(rowAt(1)));
+    const last = await c1(numberAt(low));
+    assert.ok(last - first > 1, `${first} to ${last}`);
+    await shiftClick(x, low);
+    assert.equal(await c1(copiedLines), last - first + 1);
+    await wait(700); // Else it counts as the second of two clicks
+    await click(c1, rowAt(1));
+    const from = await c1(numberAt(y));
+    for (const way of [900, 900]) {
+      await wheel(c1, [x, y], way);
+      await wait(400);
+    }
+    const to = await c1(numberAt(y));
+    await shiftClick(x, y);
+    assert.ok(to - from > 30, `${from} to ${to}`);
     assert.equal(await c1(copiedLines), to - from + 1);
   });
 

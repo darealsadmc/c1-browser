@@ -1,6 +1,7 @@
 // Two recordings side by side: what one page reads, asks for, stores and runs that the other does not. The same site on two days, or two sites.
 import { buildNote, sayBuild } from './build.js';
 import { callsOf } from './counts.js';
+import { cutOf } from './cut-values.js';
 import { md5 } from './digests.js';
 import { choosePages } from './pages-of.js';
 import { wholeOf } from './run-diff.js';
@@ -27,7 +28,6 @@ const placeOf = (url) => {
   return u?.host ? `${u.host}${u.pathname}` : String(url).split(/[?#]/)[0].slice(0, 200);
 };
 
-const isCutShort = (kind) => /first part of/.test(kind); // The recording has no more of it
 
 // getParameter(1) and getParameter(2) are two questions, so each has values of its own.
 function note(reading, item, whole, kind = '', event) {
@@ -45,7 +45,7 @@ function note(reading, item, whole, kind = '', event) {
   if (item.value === undefined || values.size > FEW) return;
   // An object, null and an error are all written with empty bytes, and false as 0. What the event shows has the kind.
   // It does not have the sign of -0, nor how long a value was that the recording holds only the first part of.
-  const more = Object.is(value, -0) ? 'negative' : isCutShort(kind) ? kind : '';
+  const more = Object.is(value, -0) ? 'negative' : cutOf(kind) ? kind : '';
   values.set(`${item.value} ${value} ${more}`, {
     whole: String(value),
     shown: more === 'negative' ? '-0' : String(item.value),
@@ -181,7 +181,7 @@ function otherValues(a, b, limit) {
       if (!two) continue;
       const alike = [...one.values].filter(([v]) => two.values.has(v));
       const shared = alike.length;
-      if (alike.some(([, { kind }]) => isCutShort(kind))) inPart++;
+      if (alike.some(([, { kind }]) => cutOf(kind))) inPart++;
       if (shared === one.values.size && shared === two.values.size) {
         if (shared <= FEW) continue;
         changing++;

@@ -1,5 +1,7 @@
 // One question, every place of a recording that touched a value or a name.
 import { isSure } from './flows.js';
+import { couldHide } from './blind-spots.js';
+import { cutOf } from './cut-values.js';
 import { gapsOf, heading, itemLine, limited, pageAt, pageNumber } from './follow.js';
 import { GROUPS, occurrences } from './occurrences.js';
 import { onlyCounted } from './property-reads.js';
@@ -82,13 +84,15 @@ export function unsearched(opened) {
   const of = (n, what) => (n ? [`${n} ${what}`] : []);
   const sends = items.filter((i) => i.kind === 'send' && !i.own);
   const sum = (list, name) => list.reduce((n, i) => n + (i[name] ?? 0), 0);
-  const isCut = (raw) => /first part of/.test(raw?.kind ?? '');
   return [
     ...of(sends.filter((i) => i.cut || i.sentCut || i.unfinished).length, 'requests of which part was not recorded'),
     ...of(sends.filter((i) => bodies.get(i.id)?.packed).length, 'answers that could not be unpacked'),
     ...of(sum(sends, 'leftMessages'), 'messages of data channels that are no longer in memory'),
     ...of(sum(sends, 'cutMessages'), 'messages of data channels of which only the first part was recorded'),
-    ...of([...raws.values()].filter(isCut).length, 'long values of which only the first part was recorded'),
+    ...of(
+      [...raws.values()].filter((raw) => cutOf(raw?.kind)).length,
+      'long values of which only the first part was recorded',
+    ),
     ...of(onlyCounted(items), 'reads of a storage by name whose value is only counted'),
     ...of(scripts.filter((s) => s.source === undefined).length, 'scripts without a recorded text'),
   ];
@@ -155,6 +159,7 @@ export async function find(opened, { text, exact, bytes, kind, page, limit = SHO
         : `The text as it is and inside ${OPENED}; whole values also as ${DIGESTS}`,
       not_proven: closed.length ? `${NOT_THERE}, or in what could not be opened` : NOT_THERE,
       ...(closed.length && { could_not_open: limited(closed.map(closedRow), limit) }),
+      could_hide: couldHide(opened.session, { ...pageOption(opened, page), kind, text: bytes ? undefined : text }),
     }),
     gaps: gapsOf(opened),
   };
