@@ -142,11 +142,13 @@ const RANK = {
 const literal = (v) =>
   typeof v === 'string'
     ? JSON.stringify(v)
-    : Object.is(v, -0)
-      ? '-0'
-      : isNumberish(v) && v > 99999
-        ? `0x${v.toString(16)}`
-        : String(v);
+    : typeof v === 'bigint'
+      ? `${v}n`
+      : Object.is(v, -0)
+        ? '-0'
+        : isNumberish(v) && v > 99999
+          ? `0x${v.toString(16)}`
+          : String(v);
 const isNumberish = (v) => Number.isInteger(v);
 // Constants of hashes are known by their unsigned number: 0x811c9dc5 and not -2128831035.
 const isWideNegative = (v) => isNumberish(v) && v < -99999 && v >= -(2 ** 31);
@@ -223,6 +225,7 @@ export function text(f, names = {}, outer = 0) {
       );
     case 'call': {
       const [, name, self, ...args] = f;
+      if (/^as(Int|Uint)N$/.test(name)) return `BigInt.${name}(${args.map((a) => t(a)).join(', ')})`;
       const plain = !self || (self[0] === 'num' && self[1] === undefined) || typeof Math[name] === 'function';
       return `${plain ? (typeof Math[name] === 'function' ? 'Math.' : '') : `${t(self, 20)}.`}${name}(${args.map((a) => t(a)).join(', ')})`;
     }

@@ -77,6 +77,8 @@ const HELP = `c1 - web reverse-engineering harness
                            the VM in a trace of V8's steps: its opcodes, its program as code, and how far each formula
                            was tested on a second trace. A script of a session is replayed offline, a .js file is run
                            in the V8 test program
+  compare_code <old> <new> [--show changes|all|code] [--out FILE] [--after N] [--limit N]
+                           two versions of a script: which functions changed, and the new one with the old names
   vm <session>:<script>|<script.js> --keep FILE
                            the recording of that run with every step, for the VM view of the C1 page
   deobfuscate <session>:<script>|<script.js> [--out FILE] [--after N] [--limit N]
@@ -103,6 +105,10 @@ const HELP = `c1 - web reverse-engineering harness
                            what the page sends with the recording
   extract <recording> [event] [field] [--show code|file|steps] [--step N] [--message N] [--script N] [--out F]
                            the code that made a request or one field of it, as a small script that ran and gave the same
+  prove <A> <B> [--kinds 'x=u32, r[3]=u8'] [--solver] [--seconds 10]
+                           whether two formulas give the same: proven, refuted with an input, tested on so many, or open
+  simplify <formula> [--kinds K] [--solver] [--seconds 10]
+                           a shorter formula for mixed bit arithmetic, made only of steps that were proven
   replay <id> [--n 2]      rerun offline: the same network answers and, in our browser, the same answers from every API
 
   note <target> <text> [--ref request:12 ...]   add a finding to a target's notebook
@@ -197,6 +203,10 @@ try {
     process.stdout.write(clear(jsonLines(sliceOf(opener(store), { recording: rest[0], view: rest[1], page: numbered(o.page), from_ms, to_ms, from_ms_b, to_ms_b, against: o.against })), rest));
   }
   if (verb === 'try') await say('try_script', { script: rest[0], code: rest[1] && fs.readFileSync(rest[1], 'utf8') });
+  if (verb === 'prove' || verb === 'simplify') {
+    const input = verb === 'prove' ? { first: rest[0], second: rest[1] } : { formula: rest[0] };
+    await say(verb, { ...input, kinds: o.kinds, solver: o.solver, seconds: numbered(o.seconds) });
+  }
   if (verb === 'extract') {
     const input = { recording: rest[0], event: numbered(rest[1]), field: rest[2], script: numbered(o.script), message: numbered(o.message), show: o.show ?? (o.out ? 'file' : undefined), step: o.step, limit: o.out ? 100000 : numbered(o.limit) };
     if (o.out) {
@@ -213,6 +223,14 @@ try {
     const [run, opcode, dispatcher, layer, thread, after, limit] = ['run', 'opcode', 'dispatcher', 'layer', 'thread', 'after', 'limit'].map((k) => numbered(o[k]));
     const step = numbered(o.step);
     await say('vm', { recording: rest[0], show: rest[1], against: o.against, fetch: o.fetch, step, slot: o.slot, as: o.as, run, opcode, dispatcher, layer, thread, after, limit });
+  }
+  if (verb === 'compare_code') {
+    const input = { first: rest[0], second: rest[1], show: o.out ? 'code' : o.show, limit: o.out ? 100000 : numbered(o.limit) };
+    if (o.out) {
+      const { code, ...about } = await call('compare_code', input);
+      fs.writeFileSync(o.out, code.text);
+      process.stdout.write(jsonLines(about));
+    } else await say('compare_code', { ...input, after: numbered(o.after) });
   }
   if (verb === 'deobfuscate') {
     const limit = o.out ? 100000 : numbered(o.limit);

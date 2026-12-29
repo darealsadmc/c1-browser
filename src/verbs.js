@@ -29,12 +29,14 @@ import { settled } from './settled.js';
 import { shorter } from './shorter.js';
 import { stepVerbs } from './step-verbs.js';
 import { startVerbs } from './start-verbs.js';
+import { versionVerbs } from './version-verbs.js';
 import { deobfuscateVerbs } from './deobfuscate-verbs.js';
 import { vmOpener } from './vm-recording.js';
 import { vmVerbs } from './vm-verbs.js';
 import { ALLOWED, askable, Withheld } from './without-contents.js';
 import { wasmVerbs } from './wasm-verbs.js';
 import { extractVerbs } from './extract-verbs.js';
+import { proofVerbs } from './proof-verbs.js';
 import { payloadVerbs } from './payload-verbs.js';
 import { Sessions } from './sessions.js';
 import { fromPage, render } from './untrusted.js';
@@ -50,7 +52,7 @@ const flag = description => ({ type: 'boolean', description });
 const KNOWN = new Set(['overview', 'events', 'why', 'value', 'show', 'request', 'follow', 'find', 'ask', 'code', 'payload', 'extract']); // Answers about one session say how they are known
 // Their answers hold something of several recordings, whatever recording they are asked about.
 const SPANS = new Set(['names', 'marks', 'seen_before', 'check_code', 'codes', 'import', 'compare']);
-const CODE = new Set(['source', 'scripts', 'picture', 'code', 'vm', 'deobfuscate', 'listing', 'variants', 'wasm']); // Code is full of words such as "password" that hold no secret.
+const CODE = new Set(['source', 'scripts', 'picture', 'code', 'vm', 'deobfuscate', 'compare_code', 'listing', 'variants', 'wasm']); // Code is full of words such as "password" that hold no secret.
 const TAKES_STORED = /cookie|storage|indexeddb|caches/i;
 const HIDES = 'What is marked <hidden is a cookie, stored value, token, password or card number. The person can show them in C1 under Agents';
 const SHOWN = 'off: the person turned redaction off';
@@ -259,7 +261,9 @@ export function harness(store, { mask, typed = false, structure = false, anySite
     ...searchVerbs(store, { str, int, flag, open, hidden, secret }),
     ...codeVerbs(store, { str, int, open, hidden, byModel: typed }),
     ...extractVerbs({ str, int, open, traces }),
+    ...proofVerbs({ str, int, flag }),
     ...deobfuscateVerbs(store, { str, int, hidden, alone, resolve: sessions.resolve }),
+    ...versionVerbs(store, { str, int, hidden, resolve: sessions.resolve }),
     ...wasmVerbs(store, { str, int, resolve: sessions.resolve }),
   };
   const secrets = new Secrets();

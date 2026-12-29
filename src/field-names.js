@@ -99,6 +99,7 @@ dialog
 differences
 different_values
 differs
+differs_for
 dispatcher
 does
 edges
@@ -137,6 +138,7 @@ first_step
 first_value
 followed
 forms
+formula
 found
 found_in
 frame
@@ -169,6 +171,7 @@ hidden_text
 hidden_values
 hits
 holds
+holds_for
 host
 hosts
 how
@@ -191,6 +194,7 @@ is_a_vm_itself
 is_it_a_vm
 items
 kept
+kinds
 known
 known_as
 last
@@ -270,6 +274,7 @@ only_here
 only_in_a
 only_in_b
 only_named_in
+only_tested
 only_there
 opcode
 opcodes
@@ -304,6 +309,7 @@ possible
 problems
 process
 programs
+proven
 ran
 ran_length
 ran_longest_before
@@ -327,6 +333,7 @@ recordings
 redaction
 refuted
 removed
+renamed
 repeated
 replay
 req_headers
@@ -429,6 +436,7 @@ uses
 v8_script
 v8_step
 variables
+variables_known
 verdict
 view
 visible_text

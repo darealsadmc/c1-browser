@@ -227,7 +227,8 @@ whether somebody else's name is right. All agents and people of one data folder 
 **The next version of a script.** A handler is known again by its formulas, without the names of places and numbers of opcodes
 (`src/same-handlers.js`). The name goes over only if at least 70 % of the smaller VM's handlers, and at least 5, are the same, if exactly one
 handler in each version does this, and if it uses the same parts of the VM as the others say. Otherwise `opcodes` lists it under
-`not_carried` with the reason. A function is known again when the same text of at least 40 letters stands exactly once in the other script.
+`not_carried` with the reason. A function is known again when the same text of at least 40 letters stands exactly once in
+the other script, or exactly one function there does the same with other names for its variables (`src/same-function.js`).
 Functions whose variables have new names are not recognised yet.
 
 ## A decoded program in a bundle
