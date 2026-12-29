@@ -12,7 +12,7 @@ import { keptTable } from './kept.js';
 import { diffView, runDetail } from './diff-view.js';
 import { Layout } from './layout.js';
 import { Latest } from './latest.js';
-import { codeTree, navigator } from './navigator.js';
+import { codeNavigator, codeTree } from './navigator.js';
 import { keptList } from './recordings.js';
 import { searchView } from './search-view.js';
 import { hangGraph } from './graph.js';
@@ -633,7 +633,7 @@ function drawNavigator() {
     if (!next.delete(key)) next.add(key);
     app.set({ unfolded: next });
   };
-  const { rows, table } = navigator(app, { tree: codeTree(app.sources, stacked.data ?? { functions: [], scripts: [] }), turned: unfolded, find: search, chosen, turn });
+  const { rows, table } = codeNavigator(app, { tree: codeTree(app.sources, stacked.data ?? { functions: [], scripts: [] }), turned: unfolded, find: search, chosen, turn });
   morphChildren($('nav'), el('div', {}, el('input', { type: 'search', placeholder: 'Go to: function or script', title: 'Key g', 'aria-label': 'Find a function or script', spellcheck: 'false', autocomplete: 'off', oninput: e => app.set({ search: e.target.value }) }), table));
   $('nav').onclick = e => {
     const row = !e.target.closest('.turn') && rows.find(r => r.key === e.target.closest('[data-nav]')?.dataset.nav);

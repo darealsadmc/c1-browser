@@ -87,7 +87,7 @@ test('a recording file opens in the same views, and the live session comes back'
   const browser = await start(t);
   await browser.open(`${home}/`);
   const c1 = await browser.open('chrome://c1/#Open');
-  assert.match(await until('the page for files', () => c1(textOf('view')), s => /Choose files/.test(s)), /Open a recording/);
+  assert.match(await until('the page for files', () => c1(textOf('view')), s => /Choose files/.test(s)), /Kept recordings/);
   // What the file dialog and dropping a file give the page.
   const file = fs.readFileSync(new URL('data/full.c1rec', import.meta.url)).toString('base64');
   await c1(`window.c1.read([new File([Uint8Array.from(atob('${file}'), c => c.charCodeAt(0))], 'full.c1rec')]); location.hash = ''; 1`);
