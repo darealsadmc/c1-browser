@@ -6,7 +6,7 @@ import { packCoverage, START } from './coverage.js';
 import { importRecording } from './import.js';
 import { NETWORK, networkRecorder } from './network.js';
 import { pageText } from './pagetext.js';
-import { judge, keepTape, readRun, replaySwitches, tapeOf, tell } from './replay.js';
+import { judge, keepTape, leftNote, readRun, replaySwitches, tapeOf, tell } from './replay.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const J = JSON.stringify;
@@ -14,16 +14,17 @@ const J = JSON.stringify;
 // Records one page load as an instance. With `replay`, every request is answered from that instance instead of the network, and in our own
 // browser every answer an API gave as well (replay.js). How well that went is in the settings of the new instance, under `replay`.
 // `flags` are for V8, in a replay.
-// `recorded(file)` may read what the engine wrote; then a page is not done while that still grows.
+// `recorded(file)` may read what the engine wrote; then a page is not done while that still grows. `readAfter(file)` is the same without
+// that, so the page takes no longer than otherwise.
 // `steer(run)` takes the browser over: the page is only recorded until its promise ends, and nothing is worked out from that afterwards.
 export async function capture(store, url, opts = {}) {
-  const { label = '', idle = 1500, timeout = 30000, manual = false, headless = false, args = [], shields = false, replay, functions = false, files, steer, recorded, flags } = opts;
+  const { label = '', idle = 1500, timeout = 30000, manual = false, headless = false, args = [], shields = false, replay, functions = false, files, steer, recorded, readAfter, flags } = opts;
   const dir = fs.mkdtempSync(path.join(store.dir, 'engine-')), record = path.join(dir, 'engine.c1rec');
   try {
-    return await captureIn(record, store, url, { label, idle, timeout, manual, headless, args, shields, replay, functions, files, steer, recorded, flags });
+    return await captureIn(record, store, url, { label, idle, timeout, manual, headless, args, shields, replay, functions, files, steer, recorded, readAfter, flags });
   } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 }
-async function captureIn(record, store, url, { label, idle, timeout, manual, headless, args, shields, replay, functions, files, steer, recorded, flags }) {
+async function captureIn(record, store, url, { label, idle, timeout, manual, headless, args, shields, replay, functions, files, steer, recorded, readAfter, flags }) {
   const source = replay && tapeOf(store, replay), tape = source?.tape && path.join(path.dirname(record), 'tape.c1rec');
   if (tape) fs.writeFileSync(tape, store.get(source.tape));
   const browser = await launch({ headless, shields, record, files, args: [...replay ? replaySwitches(tape, source?.exact, flags) : [], ...args] });
@@ -131,6 +132,7 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
   }
   if (browser.recording) {
     recorded?.(record);
+    readAfter?.(record);
     keepEngine();
   }
   return instance;
@@ -154,7 +156,7 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
       const config = JSON.parse(store.instance(instance).config), { realms, threads } = readRun(record);
       const report = replay && judge(store, source, record);
       store.update('instances', instance, { config: J({ ...config, ...keepTape(store, realms, threads()), ...(report && { replay: report }) }) });
-      if (report?.able && !report.same) gap('replay-differs', tell(report).join(' '));
+      if (report?.able && leftNote(report)) gap('replay-differs', tell(report).join(' '));
     } catch (e) { gap('recording', e.message); }
   }
 }

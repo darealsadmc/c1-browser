@@ -42,9 +42,14 @@ function probeRow(opened, probe, tried, hide) {
 }
 
 // What another answer did. `matters` is only said when the replay could tell.
-function testRow({ told, why, changed, gone, added, readings, parted }) {
+function testRow({ told, why, changed, gone, added, readings, parted, open }) {
   if (why) return { ...(told !== undefined && { told: fromPage('value', { value: told }) }), missing: why };
   const fields = [...changed, ...gone, ...added];
+  if (open && !fields.length && !readings && !parted)
+    return {
+      told: fromPage('value', { value: told }),
+      missing: `Nothing became different, but ${open} results, such as of encrypt, a cookie or storage, came from the recording although their input was another one. So whether it matters is not known`,
+    };
   return {
     told: fromPage('value', { value: told }),
     matters: fields.length > 0 || readings > 0 || !!parted,
@@ -97,8 +102,7 @@ export function probeVerbs({ int, str, open, recording, hide, alone, store }) {
           `${p.api} ${p.group}`.toLowerCase().includes(wanted) && (!went || !!p.into.length === (went === 'out'));
         const list = probes.filter(fits);
         const rows = list.slice(after, after + limit);
-        if (tries && opened.instance === undefined)
-          throw new Error('try needs the number of a session saved by watch');
+        if (tries && opened.instance === undefined) throw new Error('try needs the number of a session saved by watch');
         const names = rows.slice(0, tries ?? 0).map((p) => p.api);
         const tests = tries && (await alone(() => tryAnswers(store, opened.instance, names, { step })));
         return {

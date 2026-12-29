@@ -254,3 +254,21 @@ test('one answer can be changed to see what follows from it', () => {
   const runs = new AnswerReader().read(records[1].fields.value);
   assert.equal(runs.find((r) => r.api === 'Navigator.get webdriver').kind, ANSWER.true);
 });
+
+test('a replay whose code started in another order says so, also when every answer was given again', () => {
+  const report = (thread) => ({
+    able: true,
+    exact: true,
+    same: true,
+    problems: [],
+    order: [{ turns: 8, same: 1, ...thread }],
+  });
+  // Three scripts put in by code, whose answers came in another order than they were asked for.
+  const swapped = report({ expected: 'script /s1.js', got: 'script /s0.js' });
+  assert.match(leftNote(swapped), /every recorded answer .* in another order/);
+  // One of the two only ended earlier.
+  for (const thread of [{ expected: 'event load' }, { got: 'event load' }, {}])
+    assert.equal(leftNote(report(thread)), null);
+  // Reports from before the order was compared.
+  assert.equal(leftNote({ ...swapped, order: undefined }), null);
+});

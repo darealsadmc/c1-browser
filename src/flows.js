@@ -5,11 +5,14 @@
 import { digestIn, digests } from './digests.js';
 import { fieldsOf, headFieldsOf, spelled, uploadOf } from './sent.js';
 import { Beginnings, mayBeAddress, wasmFields } from './wasm-fields.js';
-import { fromBase64, plainBase64 } from './byte-text.js';
-import { leaves, readable, textOf } from './unwrap.js';
+import { packersOf } from './packers.js';
+import { leaves, stateOf, textOf } from './unwrap.js';
 
 export const PACKING = 'Packing';
+const RANDOM = 'Crypto.getRandomValues';
+const SHOWN_FIELDS = 40; // Of one request, with the calls that made them
 const BEGINNING = 'its beginning';
+const NAME = 'name of a field'; // {"Arial": 1}
 const MOST_VALUES = 20000; // Of one page
 const LONGEST_DIGESTED = 1 << 20;
 const SOON = 3000; // Milliseconds between packing and sending.
@@ -72,10 +75,14 @@ class Known {
       this.#long.push(text);
       this.#beginnings.add(text);
     }
-    if ((isText || typeof raw.value === 'object') && raw.value.length >= 5 && raw.value.length <= LONGEST_DIGESTED) this.#undigested.push({ bytes: bytesOf(raw.value), text: parts[0]?.text });
+    // A script digests a number as the text of it.
+    const whole = typeof raw.value === 'number' ? String(raw.value) : raw.value;
+    const isBytes = isText || typeof whole === 'string' || typeof whole === 'object';
+    if (isBytes && whole.length >= 5 && whole.length <= LONGEST_DIGESTED) this.#undigested.push({ bytes: bytesOf(whole), text: parts[0]?.text });
   }
 
-  async find(fields, before) {
+  // `names` are those of the fields: only a whole value counts there, and never one that turns up everywhere.
+  async find(fields, before, names = []) {
     const out = new Map();
     const hit = (text, field, how) => {
       for (const from of this.#values.get(text) ?? []) {
@@ -101,6 +108,7 @@ class Known {
         if (found) hit(found.text, field, `as ${found.method}`);
       }
     }
+    for (const name of names) if (isTelling(name.text)) hit(name.text, name, NAME);
     return [...out.values()];
   }
   #inMemory(field, hit) {
@@ -121,6 +129,7 @@ export class Flows {
   #known = new Map(); // By page
   #next = 0;
   #open = new Set(); // Requests that are not finished yet
+  #cut = new Set(); // Items with more values than are compared, and the pages they are of
   #hits = new Map(); // By the item the value went into
   #busy = Promise.resolve();
   constructor(session) { this.#session = session; }
@@ -140,15 +149,17 @@ export class Flows {
         this.#open.delete(item);
         // Headers are written when a request begins; a message on it can come later.
         const head = item.kind === 'send' ? (await headFieldsOf(item)).map(f => ({ ...f, before: item.at })) : [];
-        await this.#search(item, [...await fieldsOf(this.#session, item), ...head]);
+        const fields = await fieldsOf(this.#session, item);
+        await this.#search(item, Object.assign([...fields, ...head], { isCut: fields.isCut, names: fields.names }));
       }
     });
     return this.#busy;
   }
   async #search(item, fields) {
     if (item.kind === 'wasm' && !fields.length) return; // Only counted
-    const hits = await this.#knownTo(item.page).find(fields, item.at + (item.took ?? 0));
+    const hits = await this.#knownTo(item.page).find(fields, item.at + (item.took ?? 0), fields.names);
     if (hits.length || item.kind !== 'wasm') this.#hits.set(item.id, hits);
+    if (fields.isCut) this.#cut.add(item.id).add(item.page);
   }
   #knownTo(page) {
     const known = this.#known.get(page) ?? new Known(this.#session.pages.get(page)?.url ?? '');
@@ -173,7 +184,7 @@ export class Flows {
     const holds = await this.readingsIn(id);
     return {
       into: into.slice(0, 100), holds: holds.slice(0, 200).map(({ text, ...h }) => h), total: { into: into.length, holds: holds.length },
-      ...(this.#known.get(item.page)?.full && { full: true }), ...(item.kind === 'send' && item.sent && { packed: await this.#packed(item) }),
+      ...(this.#known.get(item.page)?.full && { full: true }), ...(this.#cut.has(item.kind === 'take' ? item.page : id) && { cut: true }), ...(item.kind === 'send' && item.sent && { packed: await this.#packed(item) }),
     };
   }
   // A value read several times is remembered once, so what counts is the name and the value, not which of the readings it was.
@@ -237,39 +248,47 @@ export class Flows {
     return [...hosts.values()].map(r => ({ host: r.host, names: [...r.names], requests: [...r.requests] })).sort((a, b) => b.names.length - a.names.length);
   }
 
-  // From the request back to the call that first put the payload together, as far as each step was given what the one before it made.
+  // From the request back to the calls that put its fields together, see packers.js. `steps` are those of the largest packed
+  // field and of the body as a whole, in the order in which they ran.
   async #packed(item) {
     const upload = await uploadOf(this.#session, item);
     if (!upload) return undefined;
-    const wanted = new Set([spelled(upload), plainBase64(spelled(upload))]);
-    for (const { text } of leaves(textOf(upload) ?? '')) {
-      if (text.length < 16) continue;
-      wanted.add(text).add(plainBase64(text));
-      const bytes = /^[\w+/-]+={0,2}$/.test(text) && fromBase64(text);
-      if (bytes) wanted.add(spelled(bytes));
-    }
     const { items, raws } = this.#session;
-    const steps = [];
-    const near = [];
-    const mine = new Set(item.stack.map(s => `${s.url} ${s.fn} ${s.range}`));
+    const isBefore = i => i.page === item.page && i.at <= item.at + (i.how === 'was answered' ? LATE : 0) && item.at - i.at < 60000;
     // By time, not by place in the list: the network's record of a request can arrive before the page's own records.
-    const calls = items.filter(i => i.group === PACKING && i.page === item.page && i.at <= item.at + (i.how === 'was answered' ? LATE : 0) && item.at - i.at < 60000).sort((a, b) => b.at - a.at || b.id - a.id);
-    for (const call of calls) {
-      if (steps.length === 12) break;
-      const raw = raws.get(call.id);
-      if (!raw) continue;
-      const made = [raw.value, ...(call.name === 'TextEncoder.encodeInto' ? [raw.args?.[1]] : [])].filter(v => v?.length >= 16).map(spelled);
-      if (made.some(m => wanted.has(m))) {
-        steps.push({ id: call.id, name: call.name, who: call.who, mark: raw.mark });
-        for (const given of raw.args ?? []) if (given?.length >= 16) wanted.add(spelled(given));
-      } else if (item.at - call.at < SOON && call.stack.some(s => mine.has(`${s.url} ${s.fn} ${s.range}`))) near.unshift({ id: call.id, name: call.name, who: call.who });
-    }
-    if (steps.length) return { sure: true, steps: steps.reverse().sort(byCall) };
-    const plain = readable(textOf(upload) ?? '');
-    if (plain && !plain.closed.length) return { sure: false, steps: [], plain };
-    if (near.length) return { sure: false, steps: near.slice(-6), ...(plain && { plain }) };
+    const before = items.filter(i => (i.group === PACKING || i.name === RANDOM) && raws.has(i.id) && isBefore(i)).sort((a, b) => b.at - a.at || b.id - a.id);
+    const calls = before.filter(i => i.group === PACKING).map(({ id, name, how }) => {
+      const { value, args = [] } = raws.get(id);
+      return { id, name, isLate: how === 'was answered', made: [value, ...(name === 'TextEncoder.encodeInto' ? [args[1]] : [])], given: args };
+    });
+    const chances = before.filter(i => i.name === RANDOM).map(({ id }) => ({ id, value: raws.get(id).value }));
+    const { fields, main, left } = packersOf(upload, calls, chances);
+    const known = stateOf(textOf(upload), upload);
+    // A field that no word explains is no riddle when every byte of it is known to have been made by calls seen here.
+    const isKnown = at => fields.some(f => f.sure && (f.at === at || (f.at === '' && f.isPacked)));
+    const why = known.why.filter(w => !isKnown(w.at));
+    const undecided = known.undecided.filter(w => !isKnown(w.at));
+    const isPacked = known.packed.length > 0 || known.why.length + known.undecided.length > why.length + undecided.length;
+    const state = why.length ? 'unknown' : isPacked ? 'packed' : undecided.length ? 'undecided' : 'readable';
+    const sorted = steps => {
+      const own = [...new Map(steps.map(s => [s.id, s])).values()];
+      return own.map(s => ({ id: s.id, name: s.name, who: items[s.id - 1].who, mark: raws.get(s.id).mark })).sort((a, b) => byCall(a, b) || items[a.id - 1].at - items[b.id - 1].at || a.id - b.id);
+    };
+    const plain = known.as === 'JSON' || known.as === 'form' ? { as: known.as, closed: known.closed } : undefined;
+    const hidden = left + Math.max(0, fields.length - SHOWN_FIELDS);
+    const said = {
+      state, ...(why.length && { why }), ...(undecided.length && { undecided }), ...(state === 'undecided' && known.isAllUndecided && { isAllUndecided: true }), ...(known.packed.length && { opened: known.packed }), ...(hidden && { left: hidden }), ...(plain && { plain }),
+      ...(fields.length && { fields: fields.slice(0, SHOWN_FIELDS).map(f => ({ ...f, steps: sorted(f.steps).map(s => s.id) })) }),
+    };
+    const steps = sorted([...(main?.steps ?? []), ...(fields.find(f => f.at === '')?.steps ?? [])]);
+    if (steps.length) return { sure: main.sure && fields.every(f => f.sure || !f.isPacked) && !left, steps, ...said };
+    if (state === 'readable') return { sure: false, steps: [], ...said };
+    const mine = new Set(item.stack.map(s => `${s.url} ${s.fn} ${s.range}`));
+    const used = new Set(fields.flatMap(f => f.steps.map(s => s.id)));
+    const near = before.filter(i => i.group === PACKING && !used.has(i.id) && item.at - i.at < SOON && i.stack.some(s => mine.has(`${s.url} ${s.fn} ${s.range}`)));
+    if (near.length) return { sure: false, steps: near.slice(0, 6).reverse().map(({ id, name, who }) => ({ id, name, who })), isNear: true, ...said };
     // The site has its own code for this. What kept the computer busy just before is where to look first.
     const busy = items.filter(i => i.kind === 'run' && i.page === item.page && Math.abs(item.at - i.at) < SOON).sort((a, b) => b.ms - a.ms)[0];
-    return { sure: false, steps: [], ...(plain && { plain }), ...(busy && { busy: { id: busy.id, who: busy.who, ms: busy.ms } }) };
+    return { sure: false, steps: [], ...said, ...(busy && { busy: { id: busy.id, who: busy.who, ms: busy.ms } }) };
   }
 }

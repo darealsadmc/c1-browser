@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Buffer } from './platform.js';
+import { isKnownWord } from './own-words.js';
 import { EMPTY, MAGIC, recordBytes } from './record-writer.js';
 import { RecordingReader } from './recording.js';
 import { SecretSources } from './secret-sources.js';
@@ -67,13 +68,38 @@ const NAME = /^[\w$ .:<>()#[\]/,*-]{0,120}$/;
 const IN_TEXT = /(?:https?|wss?):\/\/[^\s"'<>()[\]]+/gi;
 
 // A part of a path can belong to one visitor: a number, a name, the token of a link that resets a password. It stays
-// only if it is made of words and short numbers, such as `jquery-3.7.1.min.js` or `api_v2`. A name of a person is a
-// word as well, so whoever gives the recording away is shown every address that is left.
+// only if it is made of words that C1 knows and short numbers, such as `jquery-3.7.1.min.js` or `api_v2`. More than four
+// digits have to be a date or a version. Random letters can be a known word by accident, and so can a name, so whoever
+// gives the recording away is shown every address that is left.
+const KNOWN = 2 / 3; // Of the words of a part. With fewer, codes in groups such as `sor-tbvf-oqy` stay more often
 const WORD = /^(?:[a-z]+|[A-Z]?[a-z]+(?:[A-Z][a-z]{2,})*|[A-Z]{1,12}|[a-z]{1,8}\d{1,3}|\d{1,4})$/;
 const LONGEST_WORD = 20;
 const NOT_SPOKEN = /[bcdfghjklmnpqrstvwxz]{6}/i; // No vowel for so long
 const isWord = (word) => word.length <= LONGEST_WORD && WORD.test(word) && !NOT_SPOKEN.test(word);
-const isOrdinaryPart = (part) => part.split(/[-_.~]/).every((word) => !word || isWord(word));
+const DATE_OR_VERSION = /(?:19|20)\d\d([-_.])[01]\d\1[0-3]\d(?!\d)|(?<![\d.])\d{1,2}(?:\.\d{1,2}){1,2}(?!\.?\d)/g;
+// Words of addresses that C1 itself hardly says.
+const OF_ADDRESSES = new Set(
+  `ajax api app assets async auth beacon blog bundle cdn cgi chl chunk collect common config core css dist en es fonts
+  home icons images img index js jquery json lib login main media min news npm orchestrate page pages platform prod public
+  react search shop static style styles svg test turnstile umd user users util utils vendor vue web www`.split(/\s+/),
+);
+const isKnown = (word) => {
+  const letters = /^[a-z]+/i.exec(word)[0];
+  if (letters.length === 1) return word.length < 4; // v2
+  return (letters.match(/[A-Z]?[a-z]+|[A-Z]+/g) ?? []).some(
+    (w) => OF_ADDRESSES.has(w.toLowerCase()) || (w.length > 2 && isKnownWord(w)),
+  );
+};
+/** Whether a part of a path can stay in a recording that is given away. */
+export function isOrdinaryPart(part) {
+  const pieces = part.split(/[-_.~]/).filter(Boolean);
+  if (!pieces.every(isWord)) return false;
+  if (part.replace(DATE_OR_VERSION, '').replace(/\D/g, '').length > 4) return false;
+  const words = pieces.filter((piece) => /[a-z]/i.test(piece));
+  // `v2` is a version, `r8-h6-a1-j8` is a code.
+  if (words.filter((word) => /^[a-z]\d+$/i.test(word)).length > 1) return false;
+  return words.filter(isKnown).length >= words.length * KNOWN;
+}
 const partsOf = (url) => new URL(url).pathname.split('/');
 const LEAST = 4;
 const TELLING = 8; // A shorter spelling turns up by accident

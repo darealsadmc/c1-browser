@@ -33,7 +33,8 @@ The engine keeps the rights and writes down what an agent did. The tools (`src/`
   that needs another command adds it there. `Target.attachToTarget` needs `flatten: true`.
 
 What this does not hold back: a hidden site that is reached under another name (its IP address, a translation or proxy service), text of a
-hidden site that a person copied and an agent pastes, and what a site's own code does in its other tabs because of an agent.
+hidden site that a person copied and an agent pastes, and what a site's own code does in its other tabs because of an agent, and in a
+recording a worker from a blob of a frame without an origin (`blob:null/...`) when nothing says which page started it.
 
 ## Secrets of the person
 
@@ -179,6 +180,11 @@ the person said yes. This holds on every level of rights, because an address alo
 - A client without such a dialog, and Claude Code without a person (`claude -p`), gets a refusal that says what the person can do.
   `c1 mcp --any-site` turns the question off, for work that runs alone.
 - What an agent writes into the notebook is a suggestion until a test in a replay supports it or a person confirms it.
+- Both belong to the words and the evidence they were given for. When one of them changes, the entry begins again: `note` says who
+  changed it, when, and what it was before, and `revised` keeps the earlier versions. No test overrules what a person decided.
+- Every answer about a session says in `evidence` whether it was seen live, in a replay, or read from a file, for two recordings one after
+  the other, and whether it was run again offline for this answer. It is added in one place (`src/evidence.js`), so a new tool has it by
+  itself. `search` and `body` with a digest do not have it, because the same text can stand in several sessions.
 
 What this does not hold back: what an agent types into a page or runs in it, on a site it may use, and links it follows there. A page that
 has already talked an agent into something can get it to write down there what it knows from elsewhere.
@@ -214,6 +220,7 @@ whether somebody else's name is right. All agents and people of one data folder 
   its first and last character, for a handler the first character of the interpreter and the opcode.
 - It stands behind `//` in the listings of `vm` and `payload`, as `named` in the list of opcodes, and as `known_as` beside every place in
   code in any answer. A `?` means that nobody else has agreed so far, or that somebody does not.
+- What was agreed to is the name of that code. In another version of the code its state is `carried`, with a `?`, until it is named there.
 - What a person says counts more than what agents say, and among agents the last name counts that nobody disputes. An agent cannot check
   its own name. `by` is what the agent calls itself, and nothing proves it: it keeps agents apart that work together, no more.
 - Nothing is deleted. Earlier names are in the answer of `names`.

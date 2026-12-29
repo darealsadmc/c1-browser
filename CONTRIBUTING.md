@@ -23,6 +23,7 @@ Tests that need our own browser build skip themselves when it is missing. Most o
 | Requests and bodies | `src/wire.js` (from the engine), `src/network.js` (from the debugging interface) |
 | The C1 page and sidebar | `interface/`, then [docs/INTERFACE.md](docs/INTERFACE.md). `src/session.js` gives it its events |
 | What a person or agent can ask | `src/verbs.js`, used by `src/cli.js` and `src/mcp.js` |
+| A command of `c1` | its words in `src/cli-options.js` and `src/cli-help.js`; what it does in `src/cli-ask.js` when it only asks a tool, otherwise in `src/cli-do.js` |
 | Questions about a whole recording | `src/recording-verbs.js`; `src/opened.js` opens the recording |
 | Questions to the browser that is open | `src/running.js` follows its recording, `src/opened-answers.js` answers the verbs of saved sessions from it |
 | "Is it the site or is it us?" | `src/visit.js` looks at a page once, `src/blame.js` compares |

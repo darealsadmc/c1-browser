@@ -77,3 +77,28 @@ test('each field has its readings and only the instructions that made it', { ski
     assert.ok(explain(lifted).score.explained > 0);
   }
 });
+
+test(
+  'each reading is told with the function that asked, also when it is kept and when it is asked twice',
+  { skip },
+  async () => {
+    const source = `const out = (x) => Symbol.for(x);
+    function first() { return Infinity; }
+    function second() { return Infinity; }
+    const a = first();
+    const b = second();
+    function send() { out('{"a":"' + a + '","b":"' + b + '"}'); }
+    send();`;
+    const { handed } = findSent(
+      (await run(source, true, undefined, ['--steps'])).recording.records,
+      (t) => t[0] === '{',
+    );
+    assert.deepEqual(
+      fieldsFrom(handed).map((f) => [f.name, f.reads.map((r) => `${r.name} by ${r.by.name}`)]),
+      [
+        ['a', ['global.Infinity by first']],
+        ['b', ['global.Infinity by second']],
+      ],
+    );
+  },
+);

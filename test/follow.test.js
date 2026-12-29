@@ -1,5 +1,6 @@
 // The follow command on made-up recordings, without a browser.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
@@ -35,6 +36,9 @@ test('a recording file says which readings left, and where each of them went', a
     request.packed.steps.map((s) => s.what),
     ['JSON.stringify'],
   );
+  assert.equal(request.packed.state, 'packed');
+  assert.deepEqual(request.packed.opened, [{ field: 'd', layers: ['base64', 'JSON'] }]);
+  assert.deepEqual(request.packed.fields.map((f) => [f.field, f.sure, f.missing]), [['d', true, undefined]]); // prettier-ignore
   const canvas = request.holds.items.find((h) => h.how === 'as MD5').event;
   const reading = await call('follow', { recording, event: canvas });
   assert.match(reading.reading.who, /^draw https:\/\/cdn\.example/);
@@ -106,6 +110,36 @@ test('what is missing is said', async (t) => {
     assert.match(e.message, /Not a C1 recording/);
     return !e.message.includes('secret');
   });
+});
+
+test('how each field is packed, or that it is too short to tell, is not marked as the words of a page', async (t) => {
+  const { call, file } = desk(t, { typed: true });
+  const site = new Site(HOME);
+  const line = site.script('https://shop.example/a.js', 'function send(){}');
+  const inside = Buffer.from('{"page":"the checkout of this shop"}').toString('base64');
+  const body = JSON.stringify({ d: inside, token: 'a8f3kdQ2', id: createHash('sha1').update('a').digest('hex') });
+  site.request(line(1), 'https://collect.example/x', { method: 'POST', body });
+  const recording = file('a.c1rec', site.end());
+  const { packed } = await call('follow', { recording, event: 1 });
+  assert.equal(packed.state, 'packed');
+  assert.deepEqual(packed.opened[0].layers, ['base64', 'JSON']);
+  const said = packed.undecided.items.map((f) => f.found);
+  assert.deepEqual(said, ['too short to tell', '40 hex digits, as long as a SHA-1 digest']);
+  assert.deepEqual(unknownFields(packed), []);
+});
+
+test('a reading that left through a data channel is found when the recording is over', async (t) => {
+  const { call, file } = desk(t);
+  const site = new Site(HOME);
+  const line = site.script('https://shop.example/a.js', 'function send(){}');
+  site.read(line(1), 'Navigator', 'get userAgent', AGENT);
+  const value = Buffer.from(JSON.stringify({ agent: AGENT }));
+  site.add('PeerData', { channel: 1, name: 'chat', type: 2, flags: 1, value, total: value.length, stack: line(1) });
+  const recording = file('a.c1rec', site.end());
+  const { events } = await call('events', { recording, kind: 'send' });
+  const found = await call('follow', { recording, event: events[0].event });
+  assert.deepEqual(found.holds.items.map((h) => [h.field, h.sure]), [['message agent', true]]); // prettier-ignore
+  assert.match(found.missing, /which calls packed each one is not looked for/);
 });
 
 test('words of the page stay inside their marks', async (t) => {

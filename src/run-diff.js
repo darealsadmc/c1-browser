@@ -2,6 +2,7 @@
 // Every thread is lined up by itself, because threads do not wait for each other in the same way twice.
 import { align } from './alignment.js';
 import { callsOf } from './counts.js';
+import { md5 } from './digests.js';
 import { host } from './names.js';
 
 const KINDS = new Set(['take', 'store', 'message', 'send', 'wasm']);
@@ -67,6 +68,68 @@ function timesOf({ items }) {
     .map(([value, n]) => `${value} ${n}`)
     .join(', ');
 }
+function wholeText(value) {
+  const v = value && typeof value === 'object' && 'kind' in value ? value.value : value;
+  if (v instanceof Uint8Array) return `${v.length} bytes, md5 ${md5(v)}`;
+  return typeof v === 'bigint' ? `${v}n` : v;
+}
+/** What a call was given and gave, whole: an event itself only has the beginning of a long value. */
+export function wholeOf(session, item) {
+  const whole = session?.raws.get(item.id);
+  return whole && [whole.value, ...(whole.args ?? [])].map(wholeText);
+}
+// What a step asked for and got, call by call: [{ said, times }], and the same call twice in a row is one entry.
+function callsInOrder({ items, session }) {
+  const out = [];
+  for (const i of items) {
+    const long = wholeOf(session, i);
+    const said = JSON.stringify([i.args ?? null, i.value ?? null, long]);
+    if (out.at(-1)?.said === said) out.at(-1).times += callsOf(i);
+    else out.push({ said, args: i.args, value: i.value, long, times: callsOf(i) });
+  }
+  return out;
+}
+// The first call that is another one, for steps that agree on everything else.
+function otherCall(a, b) {
+  const [x, y] = [callsInOrder(a), callsInOrder(b)];
+  const n = x.findIndex(({ said, times }, k) => said !== y[k]?.said || times !== y[k]?.times);
+  if (n < 0) return null;
+  const nth = x.slice(0, n).reduce((sum, c) => sum + c.times, 1);
+  const show = (c) => c && { call: nth, ...(c.args !== undefined && { args: c.args }), value: c.value };
+  const [p, q] = [show(x[n]), show(y[n])];
+  // Both begin alike: show the place where they part.
+  const part = x[n]?.long?.findIndex((v, k) => v !== y[n]?.long?.[k]) ?? -1;
+  const [v, w] = [x[n]?.long?.[part], y[n]?.long?.[part]];
+  if (typeof v === 'string' && typeof w === 'string') {
+    let from = 0;
+    while (from < v.length && v[from] === w[from]) from++;
+    Object.assign(p, { from, text: v.slice(from, from + SHOWN) });
+    Object.assign(q, { from, text: w.slice(from, from + SHOWN) });
+  }
+  return [p, q];
+}
+const sameBytes = (a, b) => a.length === b.length && a.every((byte, n) => byte === b[n]);
+const NONE = new Uint8Array();
+const SHOWN = 100; // Letters of a long value behind the place where two part
+// What was sent or answered, by content. A body that was not kept is said, since it can be another one.
+function bodies(a, b) {
+  const out = {};
+  for (const [field, part, size] of [
+    ['sent content', 'upload', 'sent'],
+    ['answer', 'body', 'received'],
+  ]) {
+    // prettier-ignore
+    const [x, y] = [a, b].map(({ item, kept }) => kept?.[part] ?? (item[size] ? null : NONE));
+    if (x && y && sameBytes(x, y)) continue;
+    if (!x && !y && a.item[size] === b.item[size]) out[`${field}, not kept`] = [a.item[size], b.item[size]];
+    else out[field] = [x, y].map((bytes) => (bytes ? `${bytes.length} bytes, md5 ${md5(bytes)}` : 'not kept'));
+  }
+  const [x, y] = [a, b].map(({ kept }) => kept?.messages ?? []);
+  const n = x.findIndex((m, k) => !y[k] || !!m.sent !== !!y[k].sent || !sameBytes(m.bytes, y[k].bytes));
+  if (n >= 0 || x.length !== y.length) out.messages = [x, y].map((all) => `${all.length}, the first other one is ${(n < 0 ? x.length : n) + 1}`); // prettier-ignore
+  return out;
+}
+
 // What two steps with the same word do not have in common: field -> [in a, in b]
 function changes(a, b) {
   const out = {};
@@ -87,7 +150,10 @@ function changes(a, b) {
     compare('status', a.item.status, b.item.status);
     compare('sent', a.item.sent, b.item.sent);
   }
+  if (a.item.kind === 'send' && a.kept !== undefined) Object.assign(out, bodies(a, b));
   if (a.item.kind === 'store') compare('size', a.item.size, b.item.size);
+  const other = Object.keys(out).length ? null : otherCall(a, b);
+  if (other) out['one call'] = other;
   return Object.keys(out).length ? out : undefined;
 }
 
@@ -148,13 +214,19 @@ const placeOf = ({ a, b }) => Math.min(a?.since ?? Infinity, b?.since ?? Infinit
 
 // Gives { lanes: [{ name, a, b, same, changed, gone, added }], rows: what differs by time, first: { value, path } }.
 // `first` leaves out clocks, random numbers and the mouse; `value` is a call that gave something else, `path` one that
-// only one run has.
-export function compareRuns(itemsA, itemsB) {
+// only one run has. The sessions hold bodies and long values; without them those are compared by size and beginning.
+export function compareRuns(itemsA, itemsB, sessionA, sessionB) {
   const lanes = [];
-  const [a, b] = [itemsA, itemsB].map((items) => {
+  const sides = [[itemsA, sessionA], [itemsB, sessionB]]; // prettier-ignore
+  const [a, b] = sides.map(([items, session]) => {
     const start = items.reduce((n, i) => Math.min(n, i.at), Infinity);
     const made = lanesOf(items);
-    for (const steps of made.values()) for (const s of steps) s.since = s.item.at - start;
+    for (const steps of made.values())
+      for (const s of steps) {
+        s.since = s.item.at - start;
+        s.session = session;
+        if (session && s.item.kind === 'send') s.kept = session.bodies.get(s.item.id) ?? null;
+      }
     return made;
   });
   for (const name of new Set([...a.keys(), ...b.keys()]))

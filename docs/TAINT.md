@@ -38,12 +38,77 @@ of the browser, such as `document.cookie`. Objects are opened, and each field is
 
 ## Pieces of a text
 
-These are followed character by character: `+` and templates, `fromCharCode`, `charCodeAt`, `charAt`, `concat`, `slice`, `substring`, `join`, upper
-and lower case, `encodeURIComponent`, `encodeURI`, `btoa` and `JSON.stringify`.
+These are followed character by character: `+` and templates, `fromCharCode`, `charCodeAt`, `charAt`, `at`, `concat`, `slice`, `substring`,
+`substr`, `trim`, `padStart`, `padEnd`, `repeat`, `join`, upper and lower case, `encodeURIComponent`, `encodeURI`, `decodeURIComponent`,
+`decodeURI`, `btoa`, `atob`, `JSON.stringify`, `TextDecoder.decode`, and `replace`, `replaceAll`, `match` and `split` with a text or a
+pattern. `replace` with a function takes what it gave for each place. A number that only says which letters are taken is a `choice`. Not
+followed are `exec`, sticky patterns, and `$` with a name or a quote in what `replace` puts in: such a text has the sources of the whole.
 
 **A split is only believed when it proves itself:** the pieces put together must give exactly the text that V8 had. If they do not, the whole
 text gets all the sources of everything that went in. So an answer can be too coarse, and that is visible; it is not split wrongly. A piece
 that the script cuts out of such a text has them as `maybe`.
+
+## Who put a field there
+
+`c1 payload <recording> [event] [field]` and the verb `payload` name for each field of a request its readings, `read_by` and `put_by`.
+`src/deep-fields.js` finds the fields, also those inside base64, hex, percent signs and forms, with the characters they stand on.
+`src/put-by.js` goes from the whole text back through what it was joined of, until one value covers the field.
+When no traced script handed out the recorded text, `looked_at` says what it handed out instead. `nearly_sent` is the one with the same fields
+and other values, with the names of those fields: then the code ran, and the replay gave it something else. `payload`, `rebuild` and `extract`
+say it. The names have to agree in at least two fields and in half of them.
+
+- `read_by`: the function that ran when the reading was made, for each call that went into this field. Other calls of the same function of
+  the browser are not listed.
+- `put_by`: the function that wrote the value into an object, or else the one that joined it to the text. An object counts as it was when it
+  became a text; what is written later does not show. `{ ...o }` passes on who wrote it.
+- The line is exact when the name of the field stands only once in the code of that function. Otherwise the place is the beginning of the
+  function, because the trace has the bytecode and not the line of each step.
+- A script that encodes by itself, with a table, makes every reading a `choice` of a letter. For a field inside such a text the sources are
+  taken from the text before it was encoded, when that text can be found among the values that went in.
+
+Not covered: a body that is an object (`FormData`, `URLSearchParams`, `Blob` of several parts) has the sources of the whole; compressed or
+encrypted bytes are one field; messages of a WebSocket cannot be traced yet.
+
+## Whether an explanation holds
+
+`c1 rebuild <recording> [event] [field]` and the verb `rebuild` (`src/rebuild.js`) run the calculations behind a request alone, with the
+recorded readings, and compare every byte with what was sent. The verdict is `explained`, `copied` when some bytes rest on a value that no
+calculation gave and that was taken over from the trace, `lost` when a reading went in that the calculations do not use, `other` or
+`failed`. Each field is `calculated`, `constant`, `copied`, or `unclear` when a copied value is in the request and nobody knows whether it
+is in this field. Bytes have no fields.
+
+It is a check and stays one: it uses the readings of the recording it checks and has no option for other values, sends nothing, and gives
+the comparison and not a body that could be sent.
+
+## Promises
+
+A value goes into a promise in one function and comes out in another one that V8 starts by itself. `src/taint-promises.js` notes what each
+promise was settled with: `await`, async functions, `then`, `catch`, `finally`, `new Promise`, `Promise.resolve` and `all`, whose entries stay
+apart. After `race` and `any` each of them is `maybe`. When several runs of a function or callback wait, the value that came
+out and the arguments that the function goes on with say which one it is. If more than one is left, C1 does not choose: what came out, and every
+variable of the run, is `maybe` from each of them, and so is all that is made of it. Only a source that all of them have is a `value`. A
+promise that the browser settles, or code outside of the trace, can give any value, so it is always among them. With more than 32 the answer is
+an unknown source.
+
+A promise of the browser gives what the call that made it gives: `await fetch(url)` is `Window.fetch`. Why a promise was rejected is not
+followed, and neither are async generators and `for await`.
+
+## WebCrypto
+
+What `digest`, `encrypt`, `decrypt`, `sign`, `importKey`, `deriveBits` and the like give is made of all that they were given, key and
+parameters included, and every byte has all of these sources. They are no sources themselves, and what they are given is still listed as handed out.
+`generateKey` and `getRandomValues` are sources. The randomness that RSA-OAEP, RSA-PSS and ECDSA add by themselves is not told.
+
+## Where it ends
+
+A page decides how long its trace is. `src/limit.js` ends the work when it needs 1200 MB more than before, 60% of what Node may use, or ten
+minutes of computing, not of the clock: `Too much to follow, stopped at step N of the trace: ...`. What was handed out before that step is
+answered as always, and the answer says that what came later is missing. Every loop and every list whose size a page decides pays with
+`spend()`, and now and then that looks at the memory in use, after a collection when it seems full. The steps of a VM (`src/lift.js`) do not
+have this end yet.
+
+A text that grew letter by letter hangs on the one before it. Such a row is followed in blocks, so it needs neither the stack nor a list of
+letters for every text on the way.
 
 ## What counts as a constant
 
@@ -58,7 +123,13 @@ functions changed. Everything else is `unknown: ...`, with what it is: a field o
   and `set` and `get` of a Map. After other functions that move entries, such as `sort`, an entry has the sources of the whole list as `maybe`.
 - What a method gives is not in its object afterwards: `Math.random()` leaves no trace on `Math.abs(560)` or `Math.PI`.
 - A function without a rule could have changed the objects it was given. Their entries have it as `maybe` from then on.
-- A typed array, its views made with `subarray()` and its buffer are the same bytes: what goes into one is in all.
+- A byte belongs to its buffer and its place there (`src/taint-bytes.js`). Typed arrays, `DataView` and the buffer are windows onto it, so a
+  number that was written as `Uint32` and is read as `Uint8` has the sources of these four bytes and no others. Followed are reads and writes,
+  `subarray`, `slice`, `set`, `fill`, `copyWithin`, `from`, `of`, `map`, `new` of a list or buffer, `encode`, `encodeInto` and `decode`. A
+  source is only believed when the bytes that were written give exactly the number V8 read.
+- Not followed byte by byte, and then all of a buffer has the sources of everything in it: `BigInt64Array`, `BigUint64Array`,
+  `Float16Array`, `sort`, `reverse`, buffers that nobody saw being made, such as the memory of WebAssembly, and buffers that can grow.
+- A buffer that is handed out is told as one text, in UTF-8 when it is that, otherwise with a letter for each byte (`isBytes`).
 - Objects can hold what was made of them, so values can be each other's sources. All values of such a circle get the sources of the whole circle.
 
 ## When the answer is not whole

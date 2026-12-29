@@ -85,11 +85,11 @@ header { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px 12px; pa
 .filter-foot .name { width: 120px; }
 /* End of the filter as rows */
 /* Pinned and muted sources */
-#sources:not([hidden]) { display: flex; flex-wrap: wrap; gap: 4px; grid-column: 1 / -1; }
+#sources:not([hidden]), #opened:not([hidden]) { display: flex; flex-wrap: wrap; gap: 4px; grid-column: 1 / -1; }
 .pin { display: inline-flex; align-items: center; max-width: 320px; border: 1px solid var(--rule); border-radius: 6px; }
 .pin .plain { height: 22px; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pin .off { flex: none; padding: 0 5px; color: var(--soft); }
-.pin [aria-pressed="true"] { color: var(--brand); background: var(--brand-wash); }
+.pin [aria-pressed="true"], .pin [aria-current] { color: var(--brand); background: var(--brand-wash); }
 #stretches { order: 2; }
 #stretches .plain { font: var(--code); font-weight: 600; }
 .is-gone { color: var(--bad); }
@@ -353,6 +353,12 @@ body:not(.below) .arrange::before { transform: rotate(-90deg); }
 .picture-box { display: grid; place-items: center; height: 118px; padding: 4px; overflow: hidden; border: 1px solid var(--rule); border-radius: 4px; background: repeating-conic-gradient(#8883 0 25%, #fff3 0 50%) 0 0 / 12px 12px; }
 .picture-box canvas { max-width: 100%; max-height: 108px; }
 .goals { display: flex; flex-wrap: wrap; gap: 0 8px; }
+.contradictions { margin: 0; padding: 6px 12px; list-style: none; max-height: 30%; overflow: auto; font: var(--code); }
+.contradictions li { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 0 12px; padding: 3px 0; }
+.contradictions li > :first-child { grid-row: 1 / span 9; }
+.contradictions .side { grid-column: 2; display: flex; flex-wrap: wrap; gap: 0 8px; min-width: 0; }
+.contradictions .side b { max-width: 60ch; font-weight: 600; }
+.contradictions .plain { height: auto; padding: 0; }
 .all-pictures { grid-column: 1 / -1; padding: 6px 12px; background: var(--card); text-align: left; }
 
 /* The VM of a recording with every step of V8: a picture of the steps, and two tables that scroll on their own. */
@@ -411,3 +417,39 @@ body:not(.below) .arrange::before { transform: rotate(-90deg); }
 .field-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; padding: 6px 0; }
 .field-form input { font: var(--code); }
 .field-form button:not(:nth-child(2)) { grid-column: 1 / -1; text-align: left; }
+
+/* Marks on rows. The colour is the only one on a row that a person chose. */
+[data-mark="red"] { --mark: light-dark(#d92d20, #f97066); }
+[data-mark="orange"] { --mark: light-dark(#e8590c, #ff922b); }
+[data-mark="yellow"] { --mark: light-dark(#d9a400, #ffd43b); }
+[data-mark="green"] { --mark: light-dark(#2b8a3e, #51cf66); }
+[data-mark="blue"] { --mark: light-dark(#1971c2, #4dabf7); }
+[data-mark="text"] { --mark: var(--soft); }
+.row[data-mark]:not([data-mark=""]) { box-shadow: inset 3px 0 var(--mark); background: color-mix(in srgb, var(--mark) 10%, var(--card)); }
+.row[data-mark][aria-selected="true"] { background: var(--brand-wash); }
+.mark-form { display: grid; gap: 6px; width: 240px; padding: 5px 9px 7px; border-bottom: 1px solid var(--rule); margin-bottom: 4px; }
+.mark-form:last-child { border: 0; margin: 0; }
+#menu .mark-form .plain { margin: 0; }
+.mark-form p { margin: 0; overflow-wrap: anywhere; }
+.swatches { display: flex; gap: 6px; }
+.swatch { width: 20px; height: 20px; border-radius: 4px; background: var(--mark); }
+.swatch[aria-pressed="true"] { outline: 2px solid var(--ink); outline-offset: 1px; }
+.request-head + .mark-lines:not(:empty) { flex: none; padding: 6px 14px 0; }
+.mark-line { margin: 0 0 6px; padding-left: 8px; border-left: 3px solid var(--mark); overflow-wrap: anywhere; }
+
+/* How a value was made, beside the pointer */
+#provenance { position: fixed; z-index: 9; max-width: min(620px, 94vw); padding: 7px 10px; background: var(--card); border: 1px solid var(--rule); border-radius: 6px; box-shadow: 0 4px 16px rgb(0 0 0 / 0.18); font: var(--code); pointer-events: none; }
+#provenance ol { margin: 4px 0 0; padding: 4px 0 0; border-top: 1px solid var(--rule); list-style: none; }
+#provenance li:has(.num) { display: grid; grid-template-columns: 56px minmax(0, 1fr) minmax(0, max-content); gap: 10px; }
+#provenance .cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The lines of the timeline */
+.track { height: 24px; cursor: crosshair; }
+.track svg { display: block; width: 100%; height: 100%; }
+.track path { fill: var(--kind, var(--soft)); }
+.track path.going { opacity: 0.45; }
+.clock-marks { position: relative; flex: 1; align-self: stretch; }
+.clock-marks span { position: absolute; padding-left: 3px; border-left: 1px solid var(--axis); font-weight: 400; white-space: nowrap; }
+
+/* What takes long, in the last line */
+#job:not([hidden]) { display: flex; gap: 6px; align-items: center; min-width: 0; margin-left: auto; font-variant-numeric: tabular-nums; }

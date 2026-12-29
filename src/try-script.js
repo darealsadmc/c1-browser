@@ -1,8 +1,10 @@
 // Runs a recorded page again offline with another text in the place of one of its scripts, and compares what the page
 // sends with the recording. That shows on the whole page whether readable or changed code still does the same.
+import { spokenName } from './answers.js';
 import { NO_ANSWERS, OFFLINE, names, outcome, partedAt, replaying, sentIn } from './experiment.js';
 import { withoutNonce } from './order.js';
 import { checkSyntax, otherSpacing, putInPlace } from './own-script.js';
+import { readBack } from './read-back.js';
 import { makeTapes, readTapes } from './tape.js';
 
 const SHOWN = 30;
@@ -50,7 +52,7 @@ export async function tryScript(store, id, script, code, { step = () => {}, ...o
     }
     const recorded = sentIn(store, id);
     const out = outcome(recorded, plain, changed);
-    const verdict = judged(out, recorded);
+    const verdict = judged(out, recorded, otherInputs(plain, changed));
     if (verdict.result !== 'different') return { ...verdict, ...about, ...out };
     step(2, 3, 'Replaying the recorded script with other line breaks');
     return { ...verdict, ...about, ...out, reads_itself: await readsItself(old) };
@@ -65,7 +67,11 @@ export async function tryScript(store, id, script, code, { step = () => {}, ...o
   });
 }
 
-function judged({ changed, added, gone, moves }, recorded) {
+// Recorded results that the other code was given although it put something else in. They would hide that it did.
+const otherInputs = (plain, changed) =>
+  plain.inputs && changed.inputs ? readBack(plain.inputs, changed.inputs).filter((r) => r.because === 'input') : [];
+
+function judged({ changed, added, gone, moves }, recorded, inputs = []) {
   const all = Object.keys(recorded).length;
   const steady = all - moves.filter((f) => Object.hasOwn(recorded, f)).length;
   const count = { fields: all, compared: steady };
@@ -77,6 +83,14 @@ function judged({ changed, added, gone, moves }, recorded) {
       ...count,
     };
   if (!steady) return { result: 'undecided', why: all ? 'Every field also differs without the change' : 'The page sent nothing that could be compared', ...count }; // prettier-ignore
+  if (inputs.length) {
+    const apis = [...new Set(inputs.map((r) => spokenName(r.api)))].join(', ');
+    return {
+      result: 'undecided',
+      why: `All ${steady} fields are the same, but the other script put something else into ${apis} and was given the recorded results`,
+      ...count,
+    };
+  }
   return { result: 'same', why: `All ${steady} fields that can be compared are the same`, ...count };
 }
 

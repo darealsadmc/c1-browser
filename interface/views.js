@@ -4,6 +4,7 @@ import { COPIES_FROM, SLICES } from './column-menu.js';
 import { callsIn, callsOf } from './counts.js';
 import { only } from './filter.js';
 import { barred, grid } from './grid.js';
+import { markColumn, markOf } from './mark-menu.js';
 import { mostTelling, PARTIES } from './parties.js';
 import { ON, matches, stopRule } from './rules.js';
 import { KINDS, OTHER_KINDS, bytes, clock, count, el, failure, file, fnOf, host, millis, opOf, reading, codeName, nameAndPlace, resultOf, since, spot, targetOf, valueOf } from './format.js';
@@ -17,6 +18,8 @@ const named = url => inTwo(nameAndPlace(url));
 const narrow = app => app.room < 500;
 const button = (text, onclick, more = {}) => el('button', { class: 'plain', type: 'button', onclick, ...more }, text);
 const itemRow = app => i => ({ 'data-id': i.id, chosen: app.state.chosen === i.id });
+// A row that is one event and can be marked, and not a group that leads to its last one.
+const eventRow = app => i => ({ ...itemRow(app)(i), 'data-mark': markOf(app.marks.of(i)) });
 
 // One line above a table: a choice, numbers, and what can be done with all rows.
 export function viewBar(app, name, choices, facts, ...more) {
@@ -121,13 +124,14 @@ export function network(app, items) {
   const fall = i => el('i', { class: i.error ? 'fall failed' : 'fall', left: `${(i.at - from) / (to - from) * 100}%`, width: `${(i.took ?? to - i.at) / (to - from) * 100}%`, title: i.took === undefined ? 'pending' : millis(i.took) });
   return el('div', { class: 'whole' }, viewBar(app, 'network', Object.entries(SHOW).map(([k, [title, fits]]) => [title, k === app.state.show, () => app.set({ show: k }), all.filter(fits).length]),
     `${bytes(sum(list, i => i.sent))} up  ${bytes(sum(list, i => i.received))} down  ${count(new Set(list.map(i => host(i.url))).size)} hosts`), grid(app, 'network', {
-    rows: list, attributes: itemRow(app), empty: app.state.show === 'all' ? 'No requests' : `No requests of the kind ${SHOW[app.state.show][0]}`,
+    rows: list, attributes: eventRow(app), empty: app.state.show === 'all' ? 'No requests' : `No requests of the kind ${SHOW[app.state.show][0]}`,
     columns: [
       T(app),
       { key: 'method', title: 'Method', width: '58px', from: 500, value: i => i.method },
       { key: 'status', title: 'Status', width: '52px', num: true, value: i => i.status, text: i => failure(i) ?? i.status ?? '…', bad: i => i.error || i.status >= 400 },
       { key: 'host', title: 'Host', width: 'minmax(140px, 0.9fr)', from: APART, value: i => host(i.url) },
       { key: 'path', title: 'Path', width: 'minmax(0, 2fr)', value: pathOf, text: i => (app.room < APART ? file(i.url) : pathOf(i)), cell: i => (app.room < APART ? named(i.url) : pathOf(i)) },
+      ...markColumn(app, i => app.marks.of(i)),
       { key: 'party', title: 'Party', width: '96px', from: 1000, soft: true, value: i => PARTIES[i.party] ?? '' },
       { key: 'type', title: 'Type', width: '52px', from: 700, soft: true, value: i => i.holds ?? i.type },
       { key: 'up', title: 'Up', width: '64px', num: true, from: 450, value: i => i.sent || null, text: i => (i.sent ? bytes(i.sent) : '') },
@@ -179,7 +183,7 @@ function families(all) {
   }
   return [...rows.values()];
 }
-const scriptAttributes = app => s => ({ 'data-script': s.id, chosen: app.state.chosen === `script ${s.id}`, 'data-url': s.url });
+const scriptAttributes = app => s => ({ 'data-script': s.id, 'data-mark': markOf(app.marks.ofScript(s.id)), chosen: app.state.chosen === `script ${s.id}`, 'data-url': s.url });
 const blank = n => (n ? count(n) : '');
 const SCRIPT_COLUMNS = app => {
   const { most } = app;
@@ -198,6 +202,7 @@ const SCRIPT_COLUMNS = app => {
     { key: 't', title: 'Compiled t', width: '76px', num: true, soft: true, from: 900, value: s => s.at, text: s => (s.at === undefined ? '' : since(s.at, app.start)) },
     { key: 'last', title: 'Last compiled t', width: '90px', num: true, soft: true, extra: true, value: s => s.last ?? s.at, text: s => ((s.last ?? s.at) === undefined ? '' : since(s.last ?? s.at, app.start)) },
     { key: 'address', title: 'URL', width: 'minmax(0, 2fr)', soft: true, extra: true, value: s => s.url },
+    ...markColumn(app, s => app.marks.ofScript(s.id)),
     { key: 'maker', title: 'Compiled by', width: 'minmax(0, 1fr)', from: 900, soft: true, value: s => (s.maker ? `${fnOf(s.maker)} ${spot(s.maker)}` : '') },
   ].filter(Boolean);
 };
@@ -248,7 +253,7 @@ export function scripts(app, items) {
 // --- Trace
 // The same call from the same place again and again, such as a script that asks for the time, is one row.
 const ALONE = ['send', 'store', 'pause', 'crash', 'agent'];
-const again = (a, b) => a.kind === b.kind && !ALONE.includes(a.kind) && a.name === b.name && a.how === b.how && a.who?.script === b.who?.script && a.who?.line === b.who?.line && a.who?.column === b.who?.column;
+const again = (a, b) => !a.marked && !b.marked && a.kind === b.kind && !ALONE.includes(a.kind) && a.name === b.name && a.how === b.how && a.who?.script === b.who?.script && a.who?.line === b.who?.line && a.who?.column === b.who?.column;
 function fold(list) {
   const rows = [];
   for (const i of list) {
@@ -266,7 +271,7 @@ export function trace(app, items) {
   const counts = Object.groupBy(items, i => i.kind);
   const choices = [['', 'Default'], ...Object.entries({ ...KINDS, ...OTHER_KINDS }).filter(([k]) => counts[k] || k === wanted), ['all', 'All']].map(([k, title]) => [title, k === wanted, () => app.set({ kind: k }), counts[k]?.length]);
   return el('div', { class: 'whole' }, viewBar(app, 'trace', choices, `${count(rows.length)} rows`), grid(app, 'trace', {
-    rows, empty: 'No events of this kind', attributes: r => ({ ...itemRow(app)(r.i), 'data-kind': r.i.kind, 'data-later': app.state.head !== null && r.at > app.state.head }),
+    rows, empty: 'No events of this kind', attributes: r => ({ ...eventRow(app)(r.i), 'data-kind': r.i.kind, 'data-later': app.state.head !== null && r.at > app.state.head }),
     columns: [
       { key: 'id', title: '#', width: '56px', num: true, soft: true, from: 700, value: r => r.i.id }, { ...T(app), value: r => r.at, text: r => since(r.at, app.start, narrow(app) ? 2 : 4) },
       { key: 'pid', title: 'Pid', width: '44px', num: true, soft: true, from: 1000, value: r => r.i.pid },
@@ -274,6 +279,7 @@ export function trace(app, items) {
       { key: 'target', title: 'Target', width: 'minmax(0, 1.1fr)', value: r => targetOf(r.i), cell: r => (r.i.kind === 'send' ? named(r.i.url) : targetOf(r.i)) },
       { key: 'value', title: 'Arguments → result', width: 'minmax(0, 1.3fr)', value: r => resultOf(r.i) },
       { key: 'n', title: '×', width: '46px', num: true, soft: true, value: r => r.calls, text: r => (r.calls > 1 ? count(r.calls) : '') },
+      ...markColumn(app, r => app.marks.of(r.i)),
       { ...CALLER, value: r => fnOf(r.i.who) }, { ...AT, value: r => spot(r.i.who) },
       { key: 'group', title: 'Category', width: '120px', soft: true, extra: true, value: r => r.i.group ?? '' },
       { key: 'offset', title: 'Function offsets', about: 'Where the text of the function begins and ends in the script', width: '120px', soft: true, extra: true, value: r => r.i.who?.range?.[0], text: r => r.i.who?.range?.join('–') ?? '' },
@@ -372,7 +378,7 @@ export function breakpoints(app, items) {
       el('form', { class: 'rule', onsubmit: watch }, el('input', { name: 'site', placeholder: 'site *', 'aria-label': 'Site', autocomplete: 'off' }), el('select', { name: 'on', 'aria-label': 'Event' }, ...Object.keys(ON).map(v => el('option', { value: v }, KINDS[v] ?? OTHER_KINDS[v]))),
         el('input', { name: 'what', placeholder: 'canvas', 'aria-label': 'Contains', autocomplete: 'off' }), el('button', { class: 'plain', type: 'submit' }, 'Add watch'))),
     block('Hits', count(hits.length), grid(app, 'hits', {
-      rows: hits, attributes: itemRow(app), empty: 'No hits',
+      rows: hits, attributes: eventRow(app), empty: 'No hits',
       columns: [{ key: 't', title: 'Time', width: '96px', soft: true, value: i => i.at, text: i => new Date(i.at).toISOString().slice(11, 23) }, { key: 'site', title: 'Site', width: 'minmax(0, 130px)', value: i => host(app.siteOf(i)) }, { key: 'op', title: 'Op', width: '56px', value: opOf }, { key: 'target', title: 'Target', value: targetOf }, { key: 'value', title: 'Result', from: 700, value: resultOf }, AT],
     })));
 }

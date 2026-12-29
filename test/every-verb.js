@@ -33,6 +33,7 @@ export const FROM_FILES = {
   scripts: (x) => [{ id: x.id }, { recording: x.file }],
   page: (x) => [{ id: x.id }],
   sensors: (x) => [{ id: x.id }, { recording: x.file }],
+  identity: (x) => [{ recording: x.file, limit: 5000 }],
   slice: (x) => x.views.map((view) => ({ recording: x.file, view, limit: 500 })),
   execution: (x) => x.ways.map((how) => ({ recording: x.file, how })),
   variants: (x) => [{ recording: x.file }],
@@ -87,6 +88,10 @@ export const FROM_FILES = {
     return [kept, { kept: 1 }, ...all.flatMap((way) => [back, wrong].map((code) => ({ ...way, code })))];
   },
   bundle: (x) => [{ recording: x.file }],
+  ghidra: (x) => {
+    const program = fileURLToPath(new URL('data/hashes-Os.wasm', import.meta.url));
+    return [{ program: x.file }, { program: String(x.id) }, { program }];
+  },
   check_program: (x) => [{ recording: x.id === undefined ? x.file : String(x.id) }],
   codes: () => [{}, { id: 1 }],
   seen_before: (x) => [{ recording: x.file }, ...x.scripts.map((script) => ({ recording: x.file, script }))],
@@ -117,6 +122,10 @@ export const WITH_BROWSER = {
     ...[20, 90, 400].map((step) => ({ recording: `${x.id}:${x.vm}`, show: 'state', step })),
   ],
   payload: (x) => [
+    { recording: x.saved, event: x.login },
+    { recording: x.saved, event: x.sent },
+  ],
+  rebuild: (x) => [
     { recording: x.saved, event: x.login },
     { recording: x.saved, event: x.sent },
   ],
