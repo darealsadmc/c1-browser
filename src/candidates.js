@@ -42,7 +42,8 @@ export function workOf({ runs, steps, total }) {
 
 // Its first run began with nothing but the list it reads and values that its own code sets, such as `var bits = 0`, and
 // called nobody, so it gives the same for the same list. An input can be 0 or null as well.
-const isList = (value, program) => value === program || (value instanceof Ref && value.id === program);
+// `program` is the number of a list, or a text that is the program itself.
+const isList = (value, program) => (value instanceof Ref ? value.id : typeof value === 'string' && value) === program;
 const isWithoutInput = ({ params }, { steps, runs: [{ asWritten, program }] }) =>
   params.every(({ value, f }) => isList(value, program) || (!value && f?.[0] === 'var' && asWritten.has(f[1]))) &&
   steps.every((s) => s.stretches.every((x) => !x.calls.length));
@@ -155,7 +156,7 @@ async function byItsCalls(records, runScript, number) {
 }
 
 /**
- * How sure the reading is: { state, why, detail, candidates }.
+ * How sure the reading is: { state, why, detail, compared, candidates }.
  *   checked   its program gives the recorded result
  *   fixed     the same, but nothing from outside went into it. That says little: a value that was worked into it by
  *             mistake would look like this too
@@ -164,6 +165,8 @@ async function byItsCalls(records, runScript, number) {
  *   open      that could not be tried, `why` says what for
  *   wrong     something speaks against it, and a person opened it all the same
  *   none      something speaks against every place
+ * `compared` is what was held against the recording: `returned`, what the call gave, or `left`, what the script read
+ * afterwards in its memory or in variables of the page.
  * Only `assumed` and `detail`, here and of each candidate, can hold text of the page.
  */
 export function readingOf({ chosen, others }) {
@@ -180,7 +183,7 @@ export function readingOf({ chosen, others }) {
   if (!chosen)
     return { state: 'none', why: ['no place was found whose program gives what the script got'], candidates };
   const { tried, against, doubts, takesNothing, rests = [] } = chosen;
-  const says = (state, why) => ({ state, why, detail: tried?.detail, candidates });
+  const says = (state, why) => ({ state, why, detail: tried?.detail, compared: tried?.compared, candidates });
   if (against.length) return says('wrong', against);
   if (tried.verdict !== 'same') return says('open', doubts);
   if (takesNothing) return says('fixed', [SAME_EACH_TIME, tried.why, ...doubts]);

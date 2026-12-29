@@ -112,7 +112,7 @@ function toOutside(lifted, run, cells, names) {
 }
 
 /**
- * Tells what the run gave: { checks, more, gaps, text } with what Comparison finds of `result`, or null if the script
+ * Tells what the run gave: { checks, more, gaps, text, compared } with what Comparison finds of `result`, or null if the script
  * got nothing from it that could be compared. `names`: number of an object -> its name in that JavaScript.
  */
 function recorded(lifted, run, names) {
@@ -121,7 +121,7 @@ function recorded(lifted, run, names) {
   if (run.gave !== undefined && typeof run.gave !== 'symbol') {
     found.add(run.gave, 'result');
     return found.checks.length
-      ? { ...found, text: isPlain(run.gave) ? short(literal(run.gave)) : 'a list or an object' }
+      ? { ...found, text: isPlain(run.gave) ? short(literal(run.gave)) : 'a list or an object', compared: 'returned' }
       : null;
   }
   // It gave nothing, but the script read something afterwards that it had left in its memory.
@@ -129,12 +129,12 @@ function recorded(lifted, run, names) {
   const one = left.length === 1;
   left.forEach((v, n) => found.add(v, one ? 'result' : `result?.[${n}]`));
   if (found.checks.length)
-    return { ...found, text: one && isPlain(left[0]) ? short(literal(left[0])) : 'what it left' };
+    return { ...found, text: one && isPlain(left[0]) ? short(literal(left[0])) : 'what it left', compared: 'left' };
   const outside = toOutside(lifted, run, cells, names);
   if (!outside.length) return null;
   const text = outside.map(([, v]) => short(literal(v))).join(', ');
   for (const [it, v] of outside) found.add(v, it);
-  return { ...found, text: short(text) };
+  return { ...found, text: short(text), compared: 'left' };
 }
 
 // Whether it failed because an object of the page is only a plain one here. The trace has no word for a Set or a Date,
@@ -182,7 +182,7 @@ const inOneLine = (text) =>
 /**
  * Runs a decompiled program in the V8 test program and compares. `runScript(source)` gives the text the script gave;
  * without it nothing is run.
- * { verdict, why, detail }: `same`, `other`, `stopped` (it came to code that nobody saw, or to something not recorded),
+ * { verdict, why, detail, compared }: `same`, `other`, `stopped` (it came to code that nobody saw, or to something not recorded),
  * or `nothing` if the run left nothing that the script used. `detail` can hold text of the page, `why` never does.
  */
 export async function tryOnRecorded(made, lifted, run, runScript) {
@@ -230,7 +230,12 @@ ${inOneLine(`(() => {
         : expected.gaps.slice(0, 3).join('; '),
     };
   if (text === 'ran same')
-    return { verdict: 'same', why: 'run with the recorded input it gives the recorded result', detail: expected.text };
+    return {
+      verdict: 'same',
+      why: 'run with the recorded input it gives the recorded result',
+      detail: expected.text,
+      compared: expected.compared,
+    };
   const said = short(text.replace(/^\w+ /, ''));
   const unseen = text.startsWith('stopped') ? null : await missingEntry(made, lifted, runScript);
   if (unseen)

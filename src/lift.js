@@ -17,7 +17,7 @@ import { num, sum, walk } from './formula.js';
 import { GivenValues, isStandardObject } from './given-values.js';
 import { lateCode, WINDOW } from './late-code.js';
 import { withLimit } from './limit.js';
-import { giveOneName } from './one-name.js';
+import { giveOneName, nameOutputs } from './one-name.js';
 import { workOf } from './same-code.js';
 import { isCode, isFixed, mayBeText, OTHER, Ref, Shadow, stepsOf } from './shadow.js';
 import { States } from './vm-states.js';
@@ -1188,6 +1188,7 @@ function cut(records, dispatch, about, most) {
   else shadow.run(stepsOf(records), most);
   finish(null);
   giveOneName(steps);
+  nameOutputs(steps, runs);
   const variables = namesOfVariables(records, runs);
   const programs = programsOf(records); // Copies of what the interpreter read, the newest last
   states?.done();

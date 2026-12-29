@@ -26,6 +26,26 @@ test('a program that gives the recorded result is called checked', { skip }, asy
   }
 });
 
+test('the reading says whether the result was returned or left in the memory', { skip }, async () => {
+  const { reading } = await readingFrom(vm({}));
+  assert.equal(reading.compared, 'returned');
+  const leaves = `(function (x) {
+    const m = [x, 0, 0], c = [1, 1, 3, 2, 1, 0, 3, 0, 1, 1, 900, 3, 4];
+    (function () {
+      let p = 0, a = 0;
+      while (true) switch (c[p++]) {
+        case 1: a = c[p++]; m[a] = c[p++]; break;
+        case 2: a = c[p++]; m[a] += m[c[p++]]; break;
+        case 3: a = c[p++]; m[a] = m[a] * 3 + m[c[p++]]; if (m[c[p++]] < c[p++]) p = c[p]; else p++; break;
+        case 4: return;
+      }
+    })();
+    return m[1] * 2;
+  })(5)`;
+  const left = await readingFrom(leaves);
+  assert.deepEqual([left.reading.state, left.reading.compared], ['checked', 'left'], JSON.stringify(left.reading));
+});
+
 test('without a place to run it, the program is called open and not checked', { skip }, async () => {
   const { reading, chosen } = await readingFrom(vm({}), null);
   assert.ok(chosen);
