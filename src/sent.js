@@ -1,6 +1,7 @@
 // What a request, cookie or message holds, field by field, with everything that wraps it opened.
-import { Buffer, unpackLater } from './platform.js';
-import { leavesLater, plainBase64, textOf } from './unwrap.js';
+import { Buffer } from './platform.js';
+import { plainBase64 } from './byte-text.js';
+import { leavesLater, textOf, unpackedLater } from './unwrap.js';
 
 // One spelling for text and bytes, so that what one call made can be found again in what the next one was given.
 export function spelled(value) {
@@ -14,9 +15,7 @@ export function spelled(value) {
 export async function uploadOf(session, item) {
   const bytes = session.bodies.get(item.id)?.upload;
   if (!bytes?.length) return undefined;
-  // Sites pack bodies with CompressionStream.
-  const packed = bytes[0] === 0x1f && bytes[1] === 0x8b;
-  return packed ? ((await unpackLater('gzip', bytes)) ?? bytes) : bytes;
+  return unpackedLater(bytes); // Sites pack bodies with CompressionStream.
 }
 
 function addressOf(url) {
@@ -33,11 +32,12 @@ async function piecesOf(session, item) {
     return [['', typeof value === 'object' ? spelled(value) : value]];
   }
   const body = await uploadOf(session, item);
-  const messages = (session.bodies.get(item.id)?.messages ?? []).filter((m) => m.sent);
+  const sent = (session.bodies.get(item.id)?.messages ?? []).filter((m) => m.sent);
+  const messages = await Promise.all(sent.map((m) => unpackedLater(m.bytes)));
   return [
     ...addressOf(item.url),
     ...(body ? [['body', textOf(body) ?? '']] : []),
-    ...messages.map((m) => ['message', textOf(m.bytes) ?? '']),
+    ...messages.map((bytes) => ['message', textOf(bytes) ?? '']),
   ];
 }
 

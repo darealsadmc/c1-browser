@@ -127,6 +127,9 @@ test('what a page wrote stays marked, and cookies stay hidden from an agent that
 const PACKED = {
   'gzip in base64': (text) => zlib.gzipSync(text).toString('base64'),
   hex: (text) => Buffer.from(text).toString('hex'),
+  'gzip in gzip': (text) => zlib.gzipSync(zlib.gzipSync(text)),
+  'base64 between other text': (text) => `v1.${Buffer.from(text).toString('base64')}.end`,
+  'a list of bytes': (text) => JSON.stringify({ d: [...Buffer.from(text)] }),
   'a part of a JWT': (text) => `e30.${Buffer.from(JSON.stringify({ v: text })).toString('base64url')}.c2ln`,
   'a data address': (text) => `data:text/plain;base64,${Buffer.from(text).toString('base64')}`,
   'a digest in base64': (text) => crypto.createHash('sha256').update(text).digest('base64'),
@@ -180,6 +183,7 @@ test('an answer of nothing says what was looked for, and what could not be opene
       body: JSON.stringify({ kind: 1, sealed: locked.toString('base64') }),
     });
     site.request(at(4), 'https://collect.example/bytes', { body: locked, answer: locked });
+    site.request(at(4), 'https://collect.example/list', { body: JSON.stringify({ list: [...locked] }) });
   };
   const found = await call('find', { recording: file('shop.c1rec', shop({ extra })), text: 'never-was-there' });
   assert.equal(found.total, 0);
@@ -190,6 +194,7 @@ test('an answer of nothing says what was looked for, and what could not be opene
     ['sent', 'letters in an unknown packing', 'body sealed'],
     ['sent', 'bytes', undefined],
     ['answer', 'bytes', undefined],
+    ['sent', 'numbers that can be bytes', 'body list'],
   ]);
   assert.deepEqual(unknownFields(found), []);
   assert.deepEqual(
