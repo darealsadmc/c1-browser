@@ -60,11 +60,12 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 - A recording without CPU samples says `CPU not sampled` and is sorted by API calls. It never shows a column of zeros.
 - Code has one name in every view (`codeName` in `src/names.js`): file, line and column; `(inline):1:8336` for a script inside a page;
   `VM3` with its maker, `eval by make pack.js:1:1`, for one made at run time.
-- A body is `Not encoded` only when every field was shown to be words, names or numbers (`src/proven-text.js`: pairs of letters as in ten
-  languages and in code, common Chinese and Japanese signs). A stretch of 24 letters that nothing explains, or 32 numbers in a row, makes the
-  field unknown, with what was measured. Short packed texts can pass as readable:
-  of random ones with 40 letters 20% in base64 and 75% with many signs, with 80 letters 1% and 10%, with 300 none. Hex with the length of a
-  digest counts as a digest.
+- A body is `Not encoded` only when every field was shown to be readable (`src/proven-text.js`): by words, whose pairs of letters are far
+  above chance, or by a form such as a number, a date or a language. A stretch that no words explain looks packed from the length on at
+  which 99 of 100 random texts are noticed: 40 letters of one case, 72 for hex, 112 for base32 to base64, 120 for letters of both cases,
+  144 with many signs. Below that it is `too short to tell`, with its length. Hex as long as a digest is said to be that, since it can also
+  be a token. `node test/proven-measure.js` measures it again: at most about 1% of random texts pass as readable at any length. Hex below
+  12 digits is often a plain number, which counts as readable, and so does anything of up to 3 signs.
 - Below 900 px the host stands before the path in one column. Below 800 px the copies of a table are in its `Columns` menu.
 - A request (`interface/request-view.js`) shows what was sent beside what came back, below the list or beside it, one button to change.
   Values, Caller, Time and General are the third group and open beside the two. Below 760 px of room the halves stand above each other.

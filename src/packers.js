@@ -3,7 +3,7 @@
 // seen making is said, with its place.
 import { fromBase64, plainBase64 } from './byte-text.js';
 import { Buffer } from './platform.js';
-import { measured, notProven } from './proven-text.js';
+import { judged, measured } from './proven-text.js';
 import { spelled } from './sent.js';
 import { leaves, textOf } from './unwrap.js';
 
@@ -110,12 +110,16 @@ function missingIn({ givenTo, isMade, inParts, forms: [{ letters }] }, isFirst, 
       const chance = part.length >= LEAST_GAP && chances.find((c) => c.letters === part);
       return { from, to, of: inParts.letters.length, ...given, ...(chance && { made_by: chance.id }) };
     });
-  // A call was given something that looks packed itself, and nobody was seen making it.
+  // A call was given something that is not shown to be readable, and nobody was seen making it.
   const why = !isMade && !isFirst && (chances.some((c) => c.letters === letters) ? null : closedOf(letters));
   return why ? [{ from: 0, to: letters.length, of: letters.length, ...given, why }] : [];
 }
 // Bytes that are no text are never shown to be readable.
-const closedOf = (letters) => (/\p{Cc}/u.test(letters.replace(/\s/g, '')) ? measured(letters) : notProven(letters));
+function closedOf(letters) {
+  if (/\p{Cc}/u.test(letters.replace(/\s/g, ''))) return { is: 'unknown', isBytes: true, ...measured(letters) };
+  const found = judged(letters);
+  return found.is === 'readable' ? null : found;
+}
 
 /**
  * `bytes` are the body. `calls`: [{ id, name, made: [value], given: [value], isLate }] with the newest first, `isLate`
@@ -145,7 +149,11 @@ export function packersOf(bytes, calls, chances) {
   for (const leaf of leaves(body ?? '')) {
     if (inside !== null && leaf.at.startsWith(inside)) continue;
     inside = null;
-    const isPacked = Boolean(leaf.sealed || leaf.why || (leaf.opened && !isPlain(leaf.how) && leaf.how !== 'percent'));
+    const isPacked = Boolean(
+      leaf.sealed ||
+      (leaf.found && leaf.found.is !== 'readable') ||
+      (leaf.opened && !isPlain(leaf.how) && leaf.how !== 'percent'),
+    );
     if (leaf.opened && isPacked) inside = `${leaf.at} (`.trimStart();
     if (leaf.text.length < LEAST) continue;
     const isMade = known.has(spelled(leaf.text)) || known.has(plainBase64(leaf.text));

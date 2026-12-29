@@ -16,6 +16,7 @@ const PACKED = {
   opened:
     'Packed in ways that are known: opened names the layers of each field. No call of the browser was seen making it.',
   closed: 'Not known, looks packed: closed has the numbers.',
+  undecided: 'Too short to tell: undecided has the fields and their length.',
   probably: 'These ran just before in one of the same functions, but what they made is not what was sent.',
   unknown: 'The site used code of its own, not what the browser offers for this.',
 };
@@ -63,13 +64,23 @@ export const limited = (list, limit, total = list.length) => ({
 
 // Why a field does not count as readable: what was measured, and the limits it is compared with.
 const MOST_CLOSED = 40;
-const measuredField = ({ at, isBytes, ...numbers }) => ({
+const measuredField = ({ at, is, isBytes, ...numbers }) => ({
   field: at || 'body',
   ...(isBytes && { bytes: true }),
   ...numbers,
 });
 
-function packedBy(opened, { sure, steps, busy, state, why = [], opened: layers, fields = [], isNear, left }) {
+const undecidedField = ({ at, is, digits, as_long_as: like, length, signs, bits, limit }) => ({
+  field: at || 'body',
+  ...(is === 'short'
+    ? { found: 'too short to tell', length, signs, bits, limit }
+    : { found: `${digits} hex digits, as long as ${like}${is === 'digest' ? ' digest' : ''}`, digits }),
+});
+
+function packedBy(
+  opened,
+  { sure, steps, busy, state, why = [], undecided = [], opened: layers, fields = [], isNear, left },
+) {
   const eventAt = (id) => opened.eventOf(opened.session.items[id - 1]);
   const step = ({ id, name, who }) => {
     const event = eventAt(id);
@@ -77,7 +88,7 @@ function packedBy(opened, { sure, steps, busy, state, why = [], opened: layers, 
   };
   const made = steps.length && !isNear ? 'partly' : undefined;
   const how = sure ? 'sure' : state === 'readable' ? 'open' : (made ?? (isNear ? 'probably' : undefined));
-  const last = state === 'packed' ? 'opened' : why.length ? 'closed' : 'unknown';
+  const last = { packed: 'opened', unknown: 'closed', undecided: 'undecided' }[state] ?? 'unknown';
   return {
     sure,
     state,
@@ -85,6 +96,7 @@ function packedBy(opened, { sure, steps, busy, state, why = [], opened: layers, 
     steps: steps.map(step),
     ...(layers && { opened: layers.map(({ at, how: layer }) => ({ field: at || 'body', layers: layer })) }),
     ...(why.length && { closed: limited(why.map(measuredField), MOST_CLOSED) }),
+    ...(undecided.length && { undecided: limited(undecided.map(undecidedField), MOST_CLOSED) }),
     ...(fields.length && { fields: fields.map((f) => fieldBy(f, eventAt)) }),
     ...(left && { fields_left_out: left }),
     ...(busy && { ran_longest_before: { event: eventAt(busy.id), who: by(busy.who), ms: Math.round(busy.ms) } }),
@@ -97,7 +109,7 @@ function fieldBy({ at, size, sure, steps, missing, isCut }, eventAt) {
     ...{ from, to, of },
     ...(call && { given_to: eventAt(call) }),
     ...(chance && { random_from: eventAt(chance) }),
-    ...(why && { measured: why }),
+    ...(why && { measured: measuredField({ at: '', ...why }) }),
   });
   return {
     ...{ field: at || 'body', size, sure, events: steps.map(eventAt) },

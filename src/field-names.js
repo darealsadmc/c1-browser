@@ -1,7 +1,6 @@
 // The names of fields that C1 itself uses in answers. A page can choose names too, such as those of headers, so whatever is not here (or in
 // OURS and LABELS of untrusted.js) is moved into a value and marked. One name on each line, so that two people can add some.
-export const FIELD_NAMES = `
-a
+export const FIELD_NAMES = `a
 able
 about
 act
@@ -38,6 +37,7 @@ b
 became
 because
 before
+behind_taken_over
 behind_this
 bits
 blob
@@ -53,6 +53,7 @@ bytecode
 bytes
 c1
 c1/picture
+calculated
 calculations
 call
 called_by
@@ -92,6 +93,7 @@ constant
 constants
 control
 cookies
+copied
 copies
 could_not_open
 count
@@ -99,6 +101,7 @@ counts
 cut
 cut_off
 data
+decided_by_inputs
 decisions
 decoded
 depth
@@ -108,6 +111,7 @@ different
 different_values
 differs
 differs_for
+digits
 dispatcher
 does
 edges
@@ -225,6 +229,7 @@ letters
 level
 libraries
 like
+limit
 line
 lines
 listens
@@ -235,6 +240,7 @@ looked_at
 looked_for
 looked_through
 looks_like
+lost_readings
 machine
 made_by
 made_of
@@ -426,6 +432,7 @@ tab
 table
 tables
 take
+taken_over
 takes
 tell
 tests
@@ -448,6 +455,7 @@ totals
 trace_bytes
 trap
 tried
+undecided
 unexplained
 unclear
 unknown

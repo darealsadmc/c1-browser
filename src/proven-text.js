@@ -1,11 +1,30 @@
-// Whether a person could read a text as it stands. That has to be shown piece by piece: words, numbers between signs,
-// ids and digests. What is left over is not called readable, and a long stretch of it looks packed.
-const LEAST = 32; // Letters. A shorter value is an ordinary number or name
+// Whether a person could read a text as it stands. That has to be shown: by words, or by a form that is known, such as
+// a number or a date. The rest looks packed when it is long enough to tell, and otherwise nothing is said of it.
 const LEAST_OPEN = 24; // Letters that nothing explains, less two for each that a word among them does
 const LEAST_BITS = 100; // A long row of zeros and ones says little
+const FEW_OPEN = 8; // So many may stay without an explanation in a text of words that is four times as long
 const MANY_NUMBERS = 32; // In a row. So many can be bytes, whatever they are called
-const DIGEST = /^(?:0x)?(?:[\da-f]{32}|[\da-f]{40}|[\da-f]{64}|[\da-f]{128})$/i; // Nothing is in it
+const TINY = 3; // Signs that hold less than three bytes, such as `en`
+const SURE = 3; // How far above chance the pairs of letters in the words are, in standard deviations
+// From how many signs on a text by chance is noticed in 99 of 100 cases. Measured by test/proven-measure.js.
+const LONG_ENOUGH = { few: 72, 'one case': 40, letters: 120, mixed: 112, many: 144 };
+const DIGESTS = { 32: 'an MD5', 40: 'a SHA-1', 64: 'a SHA-256', 128: 'a SHA-512' }; // By hex digits
 const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+const FORMS = {
+  hex: /^0x[\da-f]{1,16}$/i,
+  number: /^[-+]?\d{1,15}(?:\.\d{1,17})?(?:e[-+]?\d+)?%?$/i,
+  numbers: /^(?:\d{1,13}(?:\.\d+)?[\s.,:;/|x*+()-]{1,3}){1,30}\d{0,13}$/,
+  date: /^\d{4}-\d\d-\d\d(?:T\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[-+]\d\d:?\d\d)?)?$/,
+  colour: /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i,
+  version: /^v?\d+(?:\.\d+){1,4}$/,
+  language: /^[a-z]{2,3}(?:-[A-Z][a-z]{3})?(?:-[A-Z]{2})?(?:,[a-z]{2,3}(?:-[A-Z]{2})?(?:;q=0\.\d)?)*$/,
+};
+// Values that pages send all the time and that are too short to be told from chance by their letters.
+const KNOWN = new Set(
+  `true false null none auto dark light high low left right home page post click load open close view user name type
+  text html json http https utf8 utf-8 win32 linux mobile tablet desktop windows android webkit safari edge brave
+  default prompt denied hidden visible screen window undefined nan`.split(/\s+/),
+);
 
 // How often a letter follows another one in words of European languages, 0 is hardly ever: a row for each first letter.
 // Counted in the texts and names of this repository and in common words of ten languages.
@@ -15,21 +34,28 @@ const FOLLOWS =
   );
 const USUAL = 4.2; // On average in a word. Letters by chance have 3
 const LONGEST_WORD = 30;
+const FEW_LETTERS = /^[acgt]{5,}$/i; // Usual pairs and no words
 // Chinese and Japanese have no blanks between words, but these stand in every longer text.
 const COMMON =
   /[的一是不了在人有我他这中大来上国个到说们为子和你地出道也时年得就那要下以生会自着去之过家学\u3040-\u30ff，。、]/gu;
 const USUAL_COMMON = 0.12;
 
-const usual = (word) => {
+// How much more often its letters follow each other than letters by chance, over the whole word, and for how many pairs.
+const pairsOf = (word) => {
   const plain = word.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
   let sum = 0;
   for (let n = 1; n < plain.length; n++)
     sum += Number(FOLLOWS[plain.charCodeAt(n - 1) - 97]?.[plain.charCodeAt(n) - 97] ?? 3);
-  return sum / (plain.length - 1);
+  return { sum, pairs: plain.length - 1 };
+};
+const usual = (word) => {
+  const { sum, pairs } = pairsOf(word);
+  return sum / pairs;
 };
 // What stands between signs, and how many letters of it are explained: words, also `innerWidth` and `NVIDIA`, and
 // numbers. `isShort`: too short to tell, such as `x64` or `ps`.
 function explainedIn(piece) {
+  if (FORMS.hex.test(piece)) return { explained: piece.length };
   if (/^\d{1,13}$/.test(piece)) return { explained: piece.length, isShort: piece.length < 3 };
   if (/^\p{Script=Han}|^[\u3040-\u30ff]/u.test(piece))
     return { explained: (piece.match(COMMON)?.length ?? 0) >= piece.length * USUAL_COMMON ? piece.length : 0 };
@@ -37,7 +63,7 @@ function explainedIn(piece) {
     return { explained: piece.length, isShort: true };
   let explained = 0;
   for (const [word] of piece.matchAll(/\p{Lu}?\p{Ll}+|\p{Lu}+(?!\p{Ll})|\p{Lo}+/gu)) {
-    if (word.length > LONGEST_WORD) continue;
+    if (word.length > LONGEST_WORD || FEW_LETTERS.test(word)) continue;
     const isLatin = /^\p{Script=Latin}+$/u.test(word);
     if (isLatin ? word.length > 2 && usual(word) >= USUAL : word.length === piece.length) explained += word.length;
   }
@@ -88,22 +114,85 @@ export function measured(text) {
   const { signs, bits } = bitsOf(text);
   return { length: text.length, signs, bits: Math.round(bits * 10) / 10 };
 }
-/**
- * Null when the text can be read as it is, or is too short to hold anything. Otherwise why that is not shown:
- * { from, to, length, signs, bits } for the stretch that no words explain, `signs` being how many different ones it has
- * and `bits` how much one letter of it tells, or { numbers, least, most, different } for a long row of numbers.
- */
-export function notProven(text) {
-  if (text.length < LEAST || DIGEST.test(text) || UUID.test(text)) return null;
-  const numbers = /^[[\s]*-?\d+(?:[\s,;|]+-?\d+)+[\]\s]*$/.test(text) && text.match(/-?\d+/g).map(Number);
-  if (numbers?.length >= MANY_NUMBERS) {
-    const [least, most] = numbers.reduce(([a, b], n) => [Math.min(a, n), Math.max(b, n)], [Infinity, -Infinity]);
-    const different = new Set(numbers).size;
-    if (different > 2) return { numbers: numbers.length, least, most, different, limit: { numbers: MANY_NUMBERS } };
+// In standard deviations, how far the pairs of letters in its words are above those of letters by chance.
+const CHANCE = { mean: 2.54, deviation: 2.46 }; // Of one pair, measured with 200,000
+function aboveChance(text) {
+  let [above, pairs] = [0, 0];
+  for (const [word] of text.matchAll(/\p{Lu}?\p{Ll}+|\p{Lu}+(?!\p{Ll})/gu)) {
+    if (word.length < 3 || word.length > LONGEST_WORD || FEW_LETTERS.test(word)) continue;
+    const one = pairsOf(word);
+    above += one.sum - CHANCE.mean * one.pairs;
+    pairs += one.pairs;
   }
+  return pairs ? above / (CHANCE.deviation * Math.sqrt(pairs)) : 0;
+}
+const KINDS = [
+  ['many', (part) => /[^\w+/=-]/.test(part)],
+  ['few', (part, signs) => signs <= 16],
+  ['one case', (part) => /^(?:[a-z]+|[A-Z]+)$/.test(part)],
+  ['mixed', (part) => /\d/.test(part)],
+  ['letters', () => true],
+];
+const kindOf = (part, signs) => KINDS.find(([, is]) => is(part, signs))[0];
+function rowOf(text) {
+  const numbers = /^[[\s]*-?\d+(?:[\s,;|]+-?\d+)+[\]\s]*$/.test(text) && text.match(/-?\d+/g).map(Number);
+  if (!numbers || numbers.length < MANY_NUMBERS) return undefined;
+  const [least, most] = numbers.reduce(([a, b], n) => [Math.min(a, n), Math.max(b, n)], [Infinity, -Infinity]);
+  const different = new Set(numbers).size;
+  return different > 2 ? { numbers: numbers.length, least, most, different } : undefined;
+}
+const IDEOGRAPHS = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu;
+const OTHER =
+  /[\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Hangul}\p{Script=Thai}]/gu;
+// There are no pairs of letters to count for other scripts, so a single word of them is too short to tell.
+function isWords(text) {
+  const most = text.length / 2;
+  if ((text.match(IDEOGRAPHS)?.length ?? 0) > most) return text.length >= 12;
+  const others = text.match(OTHER)?.length ?? 0;
+  if (others <= most) return aboveChance(text) >= SURE;
+  const words = text.match(/\p{L}+/gu);
+  return words.length >= 3 && others / words.length <= 10;
+}
+
+// By chance a word stands at the end of a packed text. So it is the whole text if there are no words around the stretch,
+// and otherwise all up to the next blank.
+function wholeOf(text, from, to) {
+  if (!isWords(`${text.slice(0, from)} ${text.slice(to)}`)) return { from: 0, to: text.length };
+  const before = text.slice(0, from).search(/\S*$/);
+  const after = text.slice(to).search(/\s/);
+  return { from: before, to: after < 0 ? text.length : to + after };
+}
+
+/**
+ * What can be said of a text as it stands: { is, ... }
+ * - `readable`, `by` words, a form such as `date`, or being `tiny`.
+ * - `unknown`, it looks packed: { from, to, length, signs, bits, unexplained, limit } for the stretch that no words
+ *   explain, `signs` being how many different ones it has and `bits` how much one letter of it tells, or
+ *   { numbers, least, most, different, limit } for a long row of numbers.
+ * - `short`, too short to tell: { length, signs, bits, limit }, the length of that stretch and the one it would need.
+ *   With `unexplained` as many letters as in one that looks packed are not explained.
+ * - `digest` or `uuid`: { digits, as_long_as }. That can also be a token.
+ */
+export function judged(text) {
+  const digits = text.replace(/^0x/i, '');
+  if (/^[\da-f]+$/i.test(digits) && DIGESTS[digits.length] && !/^(.)\1*$/.test(digits))
+    return { is: 'digest', digits: digits.length, as_long_as: DIGESTS[digits.length] };
+  if (UUID.test(text)) return { is: 'uuid', digits: 32, as_long_as: 'a UUID' };
+  const row = rowOf(text);
+  if (row) return { is: 'unknown', ...row, limit: { numbers: MANY_NUMBERS } };
+  if (text.length <= TINY) return { is: 'readable', by: 'tiny' };
+  const [form] = Object.entries(FORMS).find(([, pattern]) => pattern.test(text)) ?? [];
+  if (form) return { is: 'readable', by: form };
+  if (KNOWN.has(text.toLowerCase())) return { is: 'readable', by: 'words' };
   const { from, to, sum } = unexplained(text);
-  const part = text.slice(from, to);
-  const { bits } = bitsOf(part);
-  if (sum < LEAST_OPEN || bits * part.length < LEAST_BITS) return null;
-  return { from, to, ...measured(part), unexplained: sum, limit: { unexplained: LEAST_OPEN, all_bits: LEAST_BITS } };
+  const isMostly = sum < 1 || (sum < FEW_OPEN && sum * 4 <= text.length);
+  if (isMostly && isWords(text)) return { is: 'readable', by: 'words' };
+  const part = sum < 1 ? { from: 0, to: text.length } : wholeOf(text, from, to);
+  const said = measured(text.slice(part.from, part.to));
+  const needed = LONG_ENOUGH[kindOf(text.slice(part.from, part.to), said.signs)];
+  const isOpen = sum >= LEAST_OPEN && said.bits * said.length >= LEAST_BITS;
+  if (!isOpen || said.length < needed)
+    return { is: 'short', ...part, ...said, ...(isOpen && { unexplained: sum }), limit: { length: needed } };
+  const limit = { unexplained: LEAST_OPEN, all_bits: LEAST_BITS, length: needed };
+  return { is: 'unknown', ...part, ...said, unexplained: sum, limit };
 }

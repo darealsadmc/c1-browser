@@ -258,7 +258,9 @@ export class Flows {
     // A field that no word explains is no riddle when every byte of it is known to have been made by calls seen here.
     const isKnown = at => fields.some(f => f.sure && (f.at === at || (f.at === '' && f.isPacked)));
     const why = known.why.filter(w => !isKnown(w.at));
-    const state = why.length ? 'unknown' : known.state === 'readable' ? 'readable' : 'packed';
+    const undecided = known.undecided.filter(w => !isKnown(w.at));
+    const isPacked = known.packed.length > 0 || known.why.length + known.undecided.length > why.length + undecided.length;
+    const state = why.length ? 'unknown' : isPacked ? 'packed' : undecided.length ? 'undecided' : 'readable';
     const sorted = steps => {
       const own = [...new Map(steps.map(s => [s.id, s])).values()];
       return own.map(s => ({ id: s.id, name: s.name, who: items[s.id - 1].who, mark: raws.get(s.id).mark })).sort((a, b) => byCall(a, b) || items[a.id - 1].at - items[b.id - 1].at || a.id - b.id);
@@ -266,7 +268,7 @@ export class Flows {
     const plain = known.as === 'JSON' || known.as === 'form' ? { as: known.as, closed: known.closed } : undefined;
     const hidden = left + Math.max(0, fields.length - SHOWN_FIELDS);
     const said = {
-      state, ...(why.length && { why }), ...(known.packed.length && { opened: known.packed }), ...(hidden && { left: hidden }), ...(plain && { plain }),
+      state, ...(why.length && { why }), ...(undecided.length && { undecided }), ...(known.packed.length && { opened: known.packed }), ...(hidden && { left: hidden }), ...(plain && { plain }),
       ...(fields.length && { fields: fields.slice(0, SHOWN_FIELDS).map(f => ({ ...f, steps: sorted(f.steps).map(s => s.id) })) }),
     };
     const steps = sorted([...(main?.steps ?? []), ...(fields.find(f => f.at === '')?.steps ?? [])]);

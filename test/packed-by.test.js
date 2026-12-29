@@ -128,11 +128,12 @@ test('the states of a body, with numbers', () => {
   const { why } = stateOf(JSON.stringify({ list: bytes.join() }));
   const [{ at, numbers, least, limit }] = why;
   assert.deepEqual([why.length, at, numbers, least, limit], [1, 'list', 600, 0, { numbers: 32 }]);
-  assert.equal(stateOf(inside).state, 'unknown');
+  // It opens as a whole, but C1 is not told here that it is compressed.
+  assert.deepEqual([stateOf(inside).state, stateOf(inside).undecided[0].length], ['undecided', inside.length]);
 });
 
 test('a hundred packed fields are all looked at, and those that are not listed are counted', async () => {
-  const inside = Array.from({ length: 100 }, (_, n) => crypto.createHash('sha512').update(`${n}`).digest());
+  const inside = Array.from({ length: 100 }, (_, n) => crypto.createHash('shake256', { outputLength: 96 }).update(`${n}`).digest()); // prettier-ignore
   const calls = inside.map((b) => ['Window.btoa', b.toString('base64'), [b.toString('latin1')], 'letters']);
   const body = JSON.stringify(Object.fromEntries(inside.map((b, n) => [`k${n}`, b.toString('base64')])));
   const { sure, fields, left, state, why } = await packedBy([...calls, ['JSON.stringify', body, [], 'collect']], body);
