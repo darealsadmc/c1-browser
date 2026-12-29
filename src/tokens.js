@@ -22,7 +22,8 @@ const LONGEST = 10; // Letters of a keyword
 const VALUES = wordsOf('this super null true false');
 const CONTROL = wordsOf('if for while switch with catch'); // What is in their brackets is not a value
 const BEFORE_BLOCK = wordsOf('else do try finally catch');
-const STOPS = wordsOf('break continue return debugger'); // A line that ends after them ends the statement
+const STOPS = wordsOf('break continue return debugger yield'); // A line that ends after them ends the statement
+const GOES_ON = wordsOf(', ; : ? ) ] }'); // The only signs that can follow them, or the body of an arrow function
 const BEFORE_FUNCTION = wordsOf('export default async');
 const SIGNS =
   '>>>= ... === !== **= <<= >>= >>> &&= ||= ??= => == != <= >= && || ?? ?. ++ -- += -= *= /= %= &= |= ^= << >> **';
@@ -142,7 +143,8 @@ class Cutter {
   #frame = { sign: '', brace: BRACE.block };
   #value = false; // A value has just ended, so a slash divides and a bracket calls
   #start = true; // A statement begins here
-  #newline = false; // A line ended since the last token
+  #newline = true; // A line ended since the last token
+  #whole = false; // The body of an arrow function has just ended, which nothing can divide or call
   #fresh = false;
   #last = -1; // The token before, not counting comments, and what it says when it is a sign or a keyword
   #said = '';
@@ -180,6 +182,7 @@ class Cutter {
     if (c === SLASH && next === SLASH) return this.#comment(at, endOfLine(text, at), true);
     // Comments from the days when browsers did not know <script>.
     if (text.startsWith('<!--', at) || (this.#newline && text.startsWith('-->', at))) {
+      this.#fresh ||= text[at] === '-'; // Behind something on its line it would be -- and >
       return this.#comment(at, endOfLine(text, at), true);
     }
     if (c === SLASH && next === STAR) return this.#comment(at, endOfComment(text, at), false);
@@ -187,8 +190,8 @@ class Cutter {
     if (isNumber) return this.#operand(KIND.number, at, endOfNumber(text, at));
     if (kind & WORD || c === HASH) return this.#word(at, endOfWord(text, at + 1));
     if (text[at] === '"' || text[at] === "'") return this.#operand(KIND.string, at, endOfString(text, at));
-    if (c === TICK) return this.#template(at, at + 1, this.#value ? JOINED : 0);
-    if (c === SLASH && !this.#value) return this.#operand(KIND.regexp, at, endOfRegexp(text, at));
+    if (c === TICK) return this.#template(at, at + 1, this.#value && !this.#isOver() ? JOINED : 0);
+    if (c === SLASH && (!this.#value || this.#isOver())) return this.#operand(KIND.regexp, at, endOfRegexp(text, at));
     return this.#sign(at, endOfSign(text, at));
   }
 
@@ -206,6 +209,7 @@ class Cutter {
   }
   #comment(at, end, wholeLine) {
     this.#push(KIND.comment, at, end, this.#start ? STATEMENT : 0);
+    this.#newline ||= /[\r\n\u2028\u2029]/.test(this.#text.slice(at, end));
     this.#fresh = wholeLine;
     return end;
   }
@@ -215,6 +219,7 @@ class Cutter {
     this.#last = n;
     this.#said = said;
     this.#value = value;
+    this.#whole = false;
     this.#start = false;
     this.#newline = false;
     return n;
@@ -232,6 +237,10 @@ class Cutter {
     this.#start = true;
     this.#value = false;
     Object.assign(this.#frame, { choices: 0, body: undefined, label: false, init: false });
+  }
+  // Whether a line ended behind something that nothing on the next line can go on with.
+  #isOver() {
+    return this.#newline && (this.#whole || STOPS.has(this.#said));
   }
   // A line that ends also ends the statement, when the next token cannot go on with it.
   #lineEnded() {
@@ -263,6 +272,11 @@ class Cutter {
   }
   #word(at, end) {
     const words = end - at > LONGEST ? '' : this.#text.slice(at, end);
+    if (words === 'of' && this.#value && this.#frame.isFor) {
+      this.#add(KIND.name, at, end);
+      return end;
+    }
+    if (words === 'yield' && !this.#frame.yields) return this.#operand(KIND.name, at, end);
     if (!KEYWORDS.has(words) || this.#isMember()) return this.#operand(KIND.name, at, end);
     if (words !== 'in' && words !== 'instanceof') this.#lineEnded();
     const begins = this.#start === true;
@@ -286,9 +300,12 @@ class Cutter {
 
   #sign(at, end) {
     const words = this.#text.slice(at, end);
-    if (words === '(' || words === '[' || words === '{') return this.#opens(words, at, end);
+    if (words === '(' || words === '[' || words === '{') {
+      if (this.#isOver()) this.#lineEnded();
+      return this.#opens(words, at, end);
+    }
     if (Object.hasOwn(OPENS, words)) return this.#closes(words, at, end);
-    if (PREFIXES.has(words)) this.#lineEnded();
+    if (PREFIXES.has(words) || (this.#isOver() && !GOES_ON.has(words))) this.#lineEnded();
     if (words === ':') return this.#colon(at, end);
     const step = words === '++' || words === '--';
     const two = this.#value && !step && !PREFIXES.has(words) && !/^(\.|\?\.|\.\.\.|,|;)$/.test(words);
@@ -315,25 +332,30 @@ class Cutter {
   #enter(sign, brace, n, more = {}) {
     this.#columns.braces.set(n, brace);
     this.#open.push({ n, sign, frame: this.#frame, ...more });
-    this.#frame = { sign, brace };
+    const { yields = this.#frame.yields, isFor = false } = more;
+    this.#frame = { sign, brace, yields, isFor };
   }
   #opens(words, at, end) {
     const frame = this.#frame;
     if (words === '{' && !frame.body && this.#said !== ')') this.#lineEnded();
     if (words !== '{') {
-      const control = words === '(' && CONTROL.has(this.#said);
+      const isFor =
+        words === '(' && (this.#said === 'for' || (this.#said === 'await' && this.#is(this.#last - 1, 'for')));
+      const control = isFor || (words === '(' && CONTROL.has(this.#said));
       const flags = this.#value ? CALL : 0;
-      this.#enter(words, BRACE.none, this.#add(KIND.sign, at, end, { flags, said: words }), { control });
+      this.#enter(words, BRACE.none, this.#add(KIND.sign, at, end, { flags, said: words }), { control, isFor });
       return end;
     }
     const brace = this.#braceOf(frame);
     const before = this.#last;
+    const yields = this.#yieldsIn(frame, before);
+    const isArrow = this.#is(before, '=>');
     const n = this.#add(KIND.sign, at, end, { said: words });
     const made = brace === BRACE.block || brace === BRACE.body ? this.#functionAt(before, n) : undefined;
     // A class is a statement or a value. The body of a method ends the member.
     const ends = brace === BRACE.class ? frame.whole : brace === BRACE.block || brace === BRACE.switch;
     frame.body = undefined;
-    this.#enter(words, brace, n, { ends, made });
+    this.#enter(words, brace, n, { ends, made, yields, isArrow });
     this.#start = brace !== BRACE.object;
     return end;
   }
@@ -343,6 +365,19 @@ class Cutter {
     if (frame.sign === '{' && frame.brace === BRACE.class && !frame.init) return BRACE.block;
     if (this.#said === ')') return frame.brace === BRACE.object ? BRACE.body : BRACE.block;
     return this.#start || BEFORE_BLOCK.has(this.#said) ? BRACE.block : BRACE.object;
+  }
+  // Whether `yield` is a word of the language between the braces that open now, behind the token `before`.
+  #yieldsIn(frame, before) {
+    if (this.#is(before, '=>')) return false;
+    if (!this.#is(before, ')') || this.#columns.mates.list[before] < 0) return frame.yields;
+    const isMember = frame.brace === BRACE.class || frame.brace === BRACE.object;
+    let n = this.#columns.mates.list[before] - 1;
+    if (this.#is(n, '*')) return true;
+    if (this.#is(n, 'function') && !isMember) return false;
+    if (!isMember && this.#kind(n) !== KIND.name) return frame.yields; // if (…) {
+    n = this.#is(n, ']') && isMember ? this.#columns.mates.list[n] - 1 : n - 1;
+    if (this.#is(n, '*')) return isMember || this.#is(n - 1, 'function');
+    return isMember || this.#is(n, 'function') ? false : frame.yields;
   }
   // The function whose body opens at `open`, when it is one: { at: its first character, name, open, close }
   #functionAt(before, open) {
@@ -390,13 +425,14 @@ class Cutter {
     }
     const { sign, brace } = this.#frame;
     this.#start = false;
-    const { n: open, frame, control, ends, made } = this.#open.pop();
+    const { n: open, frame, control, ends, made, isArrow } = this.#open.pop();
     const n = this.#add(KIND.sign, at, end, { value: !control && !ends, said: words });
     this.#columns.mates.set(open, n);
     this.#columns.mates.set(n, open);
     this.#columns.braces.set(n, brace);
     this.#frame = frame;
     if (made) made.close = n;
+    this.#whole = !!isArrow;
     if (sign === '${') return this.#template(end, end, JOINED);
     if (ends && holdsStatements(frame)) this.#endStatement();
     return end;
