@@ -1,24 +1,78 @@
 // Two recordings side by side: only what one has and the other does not.
 import { VIEWS } from './chat.js';
-import { bytes, count, el, shortFile, textOf } from './parts.js';
+import { bytes, count, el, more, shortFile, textOf } from './parts.js';
+
+const COMPARED = 'names of APIs, their arguments and values, addresses of requests, names of cookies, scripts';
 
 const label = (r) => r.api ?? shortFile(textOf(r.data));
-const names = (list) => (list.total ? [...list.items.map((r) => el('div', { class: 'cut', title: label(r) }, label(r))), list.total > list.items.length && el('div', { class: 'soft' }, `and ${list.total - list.items.length} more`)] : el('span', { class: 'soft' }, 'nothing'));
-const part = (title, { only_in_a: a, only_in_b: b, in_both: both }) => a.total + b.total > 0 && el('section', { class: 'lines' }, el('h2', {}, title, el('span', { class: 'soft' }, ` · ${count(both)} in both`)), el('div', { class: 'two' }, el('div', {}, names(a)), el('div', {}, names(b))));
-const side = (name, x) => el('div', { class: 'cut' }, el('b', {}, name), ` ${shortFile(textOf(x.sites[0]))}`, el('br'), el('span', { class: 'soft' }, `${count(x.totals.reads)} API calls, ${count(x.totals.requests)} requests, ${bytes(x.totals.sent)} sent`));
+const soft = (text) => text && el('p', { class: 'soft' }, text);
+const section = (title, ...rows) => el('section', { class: 'lines' }, el('h2', {}, title), ...rows);
 
+function names({ total, items }, nameOf) {
+  if (!total) return el('span', { class: 'soft' }, 'nothing');
+  return [...items.map((r) => el('div', { class: 'cut', title: nameOf(r) }, nameOf(r))), more(total, items.length)];
+}
 const differ = (x) => x.only_in_a.total + x.only_in_b.total > 0;
+function part(title, x, nameOf = label) {
+  if (!differ(x)) return undefined;
+  const both = x.in_both !== undefined && el('span', { class: 'soft' }, ` · ${count(x.in_both)} in both`);
+  const sides = [x.only_in_a, x.only_in_b].map((only) => el('div', {}, names(only, nameOf)));
+  return section([title, both], el('div', { class: 'two' }, sides));
+}
 
-VIEWS.compare = ({ a, b, reads, requests, stores, scripts }) => {
-  const values = reads.other_values;
+function side(name, x) {
+  const { reads, requests, sent } = x.totals;
+  const totals = `${count(reads)} API calls, ${count(requests)} requests, ${bytes(sent)} sent`;
+  const site = ` ${shortFile(textOf(x.sites[0]))}`;
+  return el('div', { class: 'cut' }, el('b', {}, name), site, el('br'), el('span', { class: 'soft' }, totals));
+}
+
+// The arguments come as the text of a list, which is cut when it is long.
+function argumentsOf({ asked }) {
+  try {
+    return JSON.parse(asked.value).join(', ');
+  } catch {
+    return asked?.value.replace(/^\[/, '') ?? '';
+  }
+}
+// What storage was asked for is not told, so the event says where to look.
+const question = (r) => (r.asked ? `${r.api}(${argumentsOf(r)})` : `${r.api}, event ${r.event}`);
+const nameOfValue = (r) => (r.asked ? question(r) : r.api);
+const cell = (tag, text) => el(tag, { class: 'cut', title: text }, text);
+const valueRow = (r) =>
+  el('div', { class: 'three' }, cell('span', nameOfValue(r)), ...r.data.values.map((v) => cell('code', v)));
+const sizeRow = (r) =>
+  el('div', { class: 'three' }, cell('span', label(r)), ...r.sizes.map((n) => el('span', { class: 'num' }, bytes(n))));
+
+// What was left out of the comparison: without it nobody can tell "the same" from "not looked at".
+function limits({ a, b, reads, other_browser: browser, note }) {
+  const { left_out: left, left_out_are: which, note: about } = reads.other_values;
+  return [
+    ...[a, b].map((x, n) => x.left_out && `${'AB'[n]}: ${count(x.left_out)} left out, ${x.left_out_are}`),
+    left && `Values left out: ${count(left)} ${which}`,
+    about,
+    textOf(browser),
+    note,
+  ].map(soft);
+}
+
+VIEWS.compare = (shown) => {
+  const { a, b, reads, requests, stores, scripts } = shown;
+  const { other_values: values, other_questions: questions } = reads;
+  const { changed } = scripts;
+  const isAlike = ![reads, questions, requests, stores, scripts].some(differ) && !values.total && !changed.total;
   return [
     el('div', { class: 'two' }, side('A', a), side('B', b)),
-    ![reads, requests, stores, scripts].some(differ) && !values.total && !scripts.changed.total && el('p', { class: 'soft' }, 'No difference'),
+    isAlike && soft(`No difference in what was compared: ${COMPARED}`),
     part('API', reads),
-    values.total > 0 && el('section', { class: 'lines' }, el('h2', {}, 'Same API, different value'), values.items.map((r) => el('div', { class: 'three' }, el('span', { class: 'cut', title: r.api }, r.api), ...r.data.values.map((v) => el('code', { class: 'cut', title: v }, v))))),
+    part('Same API, other arguments', questions, question),
+    values.total > 0 &&
+      section('Same API, different value', values.items.map(valueRow), more(values.total, values.items.length)),
     part('Requests', requests),
     part('Cookies', stores),
     part('Scripts', scripts),
-    scripts.changed.total > 0 && el('section', { class: 'lines' }, el('h2', {}, 'Changed scripts'), scripts.changed.items.map((r) => el('div', { class: 'three' }, el('span', { class: 'cut' }, label(r)), ...r.sizes.map((n) => el('span', { class: 'num' }, bytes(n)))))),
+    changed.total > 0 &&
+      section('Changed scripts', changed.items.map(sizeRow), more(changed.total, changed.items.length)),
+    ...limits(shown),
   ];
 };

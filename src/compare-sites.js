@@ -12,6 +12,13 @@ const NO_PAGE = 'events of no known page, mostly of workers. Without page_a and 
 const NOTHING = { whole: '', shown: '(nothing)' };
 const QUESTIONS = 500; // Different arguments that are remembered of one API
 
+const NOTE = [
+  'Event and script numbers belong to the recording they came from.',
+  'A page that was open longer or was clicked does more, so compare what is there, not only how much.',
+  'Compared are names of APIs, their arguments and values, requests by method and address without the query, cookies and stored names, and scripts by address.',
+  `Not compared: bodies, queries, statuses and answers of requests, stored values, messages, how often something happened, arguments and values of ${[...NOISE].join(', ')}, and values read from storage and cookies. trace_diff compares two runs call by call.`,
+].join(' ');
+
 const add = (map, key, make) => {
   if (!map.has(key)) map.set(key, make());
   return map.get(key);
@@ -238,6 +245,6 @@ export function compareSites(first, second, { page_a: pageA, page_b: pageB, limi
         })),
       },
     },
-    note: 'Event and script numbers belong to the recording they came from. A page that was open longer or was clicked does more, so compare what is there, not only how much. Requests, cookies and stored names are matched by their name only: that a body or a stored value is another one is not told here, but by trace_diff.',
+    note: NOTE,
   };
 }
