@@ -371,6 +371,8 @@ change from outside, or `unknown`. `argument2` stands for what the call of that 
 
 - Calls of functions of the program are followed in and out. A list that is given to `join` or to the browser counts with all it holds.
 - `only picked something` marks a value that chose a cell or a function and was not calculated with.
+  Steps that only moved the top of a stack are such steps. They stand behind the others and count in `only_picked`, not in `total`.
+  What is made of something that a value only picked was not calculated with that value either.
 - A branch that decided whether a step ran at all is listed under `uses`, but `origin` does not count it as part of the value.
 - Steps behind the first 200,000 have no recorded reads. `uses` does not see them, and `origin` goes through
   them only where a known formula fits what the step wrote; what a call gave there is taken from where it was put.

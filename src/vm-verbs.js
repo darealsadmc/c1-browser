@@ -158,11 +158,14 @@ const verbs = {
       }
       return [...at].map(([text, steps]) => `${text}  @${Math.min(...steps)}${steps.length > 1 ? ` and ${steps.length - 1} more` : ''}`); // prettier-ignore
     };
-    const lines = made.map((m) => `@${m.step} ${m.address}  ${m.name || 'it'} = ${m.formula}  (${m.value})${m.from.length ? `  from ${m.from.map((n) => `@${made[n].step}`).join(', ')}` : ''}`); // prettier-ignore
+    // First what went into the value, then what only picked a cell or a function.
+    const told = [...made.filter((m) => m.how === 'value'), ...made.filter((m) => m.how === 'choice')];
+    const lines = told.map((m) => `@${m.step} ${m.address}  ${m.name || 'it'} = ${m.formula}  (${m.value})${m.from.length ? `  from ${m.from.map((n) => `@${made[n].step}`).join(', ')}` : ''}${m.how === 'choice' ? '  only picked something' : ''}`); // prettier-ignore
     const { shown, more } = pageOf(lines, { after, limit });
     return {
       step,
-      total: made.length,
+      total: made.filter((m) => m.how === 'value').length,
+      only_picked: made.filter((m) => m.how === 'choice').length,
       ...(isCut && { cut: 'too long to follow to the end; the readings are at least these' }),
       made_of: fromPage('script', {
         readings: texts('reading'),

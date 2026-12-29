@@ -81,9 +81,9 @@ export class Follower {
 
   // ---- Back
   // { nodes, ends, isCut } of the value that a place held when a step began. `nodes`: the first is the value itself,
-  // each { step, key, v, f, at, from: [{ node | end, how }] }. `ends`: what the VM did not make, each of a
+  // each { step, key, v, f, at, how, from: [{ node | end, how }] }. `ends`: what the VM did not make, each of a
   // kind: reading (of the browser), constant, input (there from the beginning), outside or unknown. `how` is
-  // 'choice' if it only picked something.
+  // 'choice' if it only picked something: the steps that moved the top of a stack, and all that went into them.
   back(key, step) {
     const search = new Search();
     this.#backTo(search, this.#before(key, step, 0), { key, step });
@@ -122,6 +122,7 @@ export class Follower {
         }
       }
     }
+    for (const [n, node] of nodes.entries()) node.how = isDirect.has(n) ? 'value' : 'choice';
     const told = [...ends.values()].filter((end) => !this.#isMachinery(end));
     return { nodes: nodes.slice(0, MOST), ends: told, isCut: nodes.length > MOST };
   }
@@ -265,14 +266,16 @@ export class Follower {
   }
   // { uses, isCut }: what became of the value that a place held when a step began, in the order of the steps. Each use
   // { step, kind, how, ... }: 'made' another value ({ key, f }), 'branch' ({ f, answer }), 'call' ({ name, argument })
-  // or 'returned'. What it made is followed too.
+  // or 'returned'. What it made is followed too. What is made of something that it only picked was not calculated with
+  // it either, so that is all 'choice'.
   forward(key, step) {
     const found = new Forward();
     const first = this.#before(key, step, 0);
     found.next({ key, from: first ? first.step : -1, part: first?.part ?? 0, isFirst: true });
-    for (let n = 0; n < found.places.length && n < MOST; n++) this.#usesOf(found, found.places[n]);
+    let count = 0;
+    for (let place = found.take(); place && count < MOST; place = found.take(), count++) this.#usesOf(found, place);
     const uses = [...found.uses.values()].sort((a, b) => a.step - b.step);
-    return { uses, isCut: found.places.length > MOST || this.lifted.steps.length < this.states.length };
+    return { uses, isCut: count >= MOST || this.lifted.steps.length < this.states.length };
   }
   // Everything that read one write of a place, until something else was written there.
   #usesOf(found, { key, from, part, result }) {
@@ -339,7 +342,7 @@ export class Follower {
       for (const e of effects) {
         if (!how(e.f)) continue;
         found.use({ step, part: p, kind: 'made', how: how(e.f), key: e.key, f: e.f, v: e.v, at });
-        found.next({ key: e.key, from: step, part: p });
+        found.next({ key: e.key, from: step, part: p }, how(e.f));
       }
       if (how(ends?.returns)) this.#returned(found, step, p, how(ends.returns), ends.returns, at);
     }
@@ -353,20 +356,22 @@ export class Follower {
       const isOutside = !inner.length && !isLanguage(c);
       const about = { name: this.nameOf(c, step), argument, f, v: evaluate(f, at), at, isOutside };
       found.use({ step, part: p, kind: 'call', how: how(f), ...about });
-      for (const run of inner) this.#into(found, run, argument, evaluate(f, at));
+      for (const run of inner) this.#into(found, run, argument, evaluate(f, at), how(f));
     }
     // What a function of the language gives is made of what it was given.
-    if (!inner.length && isLanguage(c)) found.next({ key: `result ${n}`, from: step, part: p, result: n });
+    const isValue = given.some(([, f]) => how(f) === 'value');
+    const about = { key: `result ${n}`, from: step, part: p, result: n };
+    if (!inner.length && isLanguage(c)) found.next(about, isValue ? 'value' : 'choice');
   }
   // An argument inside the run that the call started.
-  #into(found, run, argument, v) {
+  #into(found, run, argument, v, how) {
     const begin = this.states.stepAt(run.from);
     for (const { key, first } of this.states.places) {
       if (first < 0) continue;
       const [, holder] = /^(\d+)\./.exec(key) ?? [];
       const isHere = holder ? Number(holder) > run.newest : key.startsWith(`${run.index}:`);
       if (!isHere || this.#argument(run, Number(holder), key, v) !== argument) continue;
-      found.next({ key, from: begin - 1, part: 0 });
+      found.next({ key, from: begin - 1, part: 0 }, how);
     }
   }
   // Out of a run into the instruction that called it.
@@ -376,7 +381,7 @@ export class Follower {
     if (!run.parent) return;
     const { n } = run.parent.step;
     const [p, call] = this.#callOf(n, run) ?? [];
-    if (call) found.next({ key: `result ${n}`, from: n, part: p, result: this.parts(n)[p].calls.indexOf(call) });
+    if (call) found.next({ key: `result ${n}`, from: n, part: p, result: this.parts(n)[p].calls.indexOf(call) }, how);
   }
 }
 
@@ -398,19 +403,39 @@ class Search {
     return { end: this.ends.get(name) };
   }
 }
+// What is left to follow. Everything that the value went into comes first; only then what it picked. So a place that
+// both lead to counts as made of the value.
 class Forward {
-  places = [];
   uses = new Map();
+  #values = [];
+  #choices = [];
   #seen = new Set();
-  next(place) {
-    const name = `${place.from}/${place.part}/${place.key}`;
-    if (this.#seen.has(name)) return;
-    this.#seen.add(name);
-    this.places.push(place);
+  #how = 'value'; // How the place that is being followed was reached
+  next(place, how = 'value') {
+    (this.#how === 'value' && how === 'value' ? this.#values : this.#choices).push(place);
+  }
+  take() {
+    for (const [how, list] of [
+      ['value', this.#values],
+      ['choice', this.#choices],
+    ]) {
+      // prettier-ignore
+      this.#how = how;
+      while (list.length) {
+        const place = list.pop();
+        const name = `${place.from}/${place.part}/${place.key}`;
+        if (this.#seen.has(name)) continue;
+        this.#seen.add(name);
+        return place;
+      }
+    }
+    return undefined;
   }
   use(about) {
     const what = about.key ?? about.name ?? text(about.f);
-    this.uses.set(`${about.step}/${about.part}/${about.kind}/${what}/${about.argument}`, about);
+    const name = `${about.step}/${about.part}/${about.kind}/${what}/${about.argument}`;
+    if (this.uses.get(name)?.how === 'value') return;
+    this.uses.set(name, this.#how === 'value' ? about : { ...about, how: 'choice' });
   }
 }
 
