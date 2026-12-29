@@ -945,6 +945,7 @@ function cut(records, dispatch, about, most) {
     variables,
     programs,
     steps,
+    cut: total, // How many there are. Of a very long program not all get formulas
     runs,
     total: shadow.steps, // Bytecodes of the whole script
     unseen: shadow.unseen,

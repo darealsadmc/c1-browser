@@ -60,6 +60,10 @@ export async function judge(records, dispatch, runScript, known = {}) {
   const { lifted = lift(records, { dispatch }) } = known;
   const one = { dispatch, lifted, against: [], doubts: [], work: 0, tried: null };
   if (!lifted.steps.length) return { ...one, against: ['no instruction could be cut out'] };
+  // What was counted at this place and not cut out has become a part of the instruction before. The formula of that one
+  // is right for the recorded input, so its result says nothing.
+  const missing = dispatch.count - lifted.cut;
+  if (missing > 0) one.against.push(`${missing} of its ${dispatch.count} steps could not be told apart from the one before`); // prettier-ignore
   const signs = isVm(lifted);
   const { verdict, back, isText } = signs;
   one.work = workOf(lifted);
