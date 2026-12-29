@@ -66,6 +66,7 @@ constants
 control
 cookies
 copies
+could_not_open
 count
 counts
 cut
@@ -159,6 +160,7 @@ listens
 live
 loaded
 looked_at
+looked_for
 looks_like
 machine
 made_by
@@ -182,6 +184,7 @@ never_ran
 new
 next_change
 not_explained
+not_proven
 not_searched
 not_the_page
 notes

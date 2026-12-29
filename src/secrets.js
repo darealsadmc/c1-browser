@@ -4,9 +4,10 @@
 //
 // Two rules work together: what stands under a telling name is hidden there, and a value known from any recording is
 // hidden wherever it turns up, however it is written.
+import { unpack } from './platform.js';
 import { isStore, SECRET_HEADER, SecretSources } from './secret-sources.js';
 import { SecretValues } from './secret-values.js';
-import { leaves } from './unwrap.js';
+import { leavesNow } from './unwrap.js';
 
 const NAME = String.raw`[\w.$\-\[\]%]*(?:passw(?:or)?d|passphrase|passcode|pwd|cvv|cvc|card[_-]?num(?:ber)?)[\w\-\]%]*`;
 const KEYED = new RegExp(`^(?:.*[ .])?${NAME}$`, 'i'); // "body user.password"
@@ -61,7 +62,7 @@ export class Secrets {
 
   #learnNamed(text) {
     for (const place of PLACES) for (const { groups } of text.matchAll(place)) this.#values.addNamed(groups.value);
-    for (const { at, text: value } of leaves(text)) if (KEYED.test(at)) this.#values.addNamed(value);
+    for (const { at, text: value } of leavesNow(text, unpack)) if (KEYED.test(at)) this.#values.addNamed(value);
   }
 
   #text(text) {

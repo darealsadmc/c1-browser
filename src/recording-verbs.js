@@ -65,7 +65,7 @@ export function recordingVerbs(store, options) {
     },
     find: {
       about:
-        'Every place of one recording that touched a value or name: code with line and column, API readings by name and value, requests (address, headers, bodies sent and received), messages, cookies and WASM calls, each in order of time. Base64, percent signs, JSON, gzip and digests of the text are seen through in what was sent. A number is only found as a whole number. To look through all sessions use search.',
+        'Every place of one recording that touched a value or name: code with line and column, API readings by name and value, requests (address, headers, bodies sent and received), messages, cookies and WASM calls, each in order of time. Forms, JSON, percent signs, base64, hex, JWTs, data addresses, gzip and digests are seen through, also inside each other. With 0 results it says what was looked for and what could not be opened. A number is only found as a whole number. To look through all sessions use search.',
       args: ['recording', 'text'],
       need: ['recording', 'text'],
       props: {

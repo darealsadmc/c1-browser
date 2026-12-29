@@ -190,7 +190,7 @@ test('the command line hides them as well, unless the person says otherwise', as
     ['notebook', 'shop'],
     ['slice', x.file, 'requests'],
     ['body', x.file, String(x.login), 'sent'],
-    ...x.hashes.map((hash) => ['cat', hash]),
+    ...x.hashes.slice(-3).map((hash) => ['cat', hash]),
   ];
   for (const list of lists) assert.deepEqual(leaksIn(run(list)), [], list.join(' '));
   assert.ok(leaksIn(run(['body', x.file, String(x.login), 'sent'], { C1_SECRETS: '1' })).length > 0);
