@@ -89,8 +89,8 @@ void C1ReplaySocket::Open() {
   response->status_code = 101;
   response->status_text = "Switching Protocols";
   response->headers_text = "";
-  response->selected_protocol = String::FromUTF8(recorded.protocol);
-  response->extensions = String::FromUTF8(recorded.extensions);
+  response->selected_protocol = String::FromUtf8(recorded.protocol);
+  response->extensions = String::FromUtf8(recorded.extensions);
   probe::DidReceiveWebSocketHandshakeResponse(context_, identifier_, nullptr, response.get());
   client_->DidConnect(response->selected_protocol, response->extensions);
 }
@@ -101,7 +101,7 @@ void C1ReplaySocket::Receive(const c1::SocketMessage& message) {
   probe::DidReceiveWebSocketMessage(context_, identifier_, message.binary ? kBinary : kText, false, chunks);
   if (message.binary) return client_->DidReceiveBinaryMessage(chunks);
   // The browser ends a connection with text that is not UTF-8, so the recording has none that a page got.
-  const String text = message.bytes.empty() ? g_empty_string : String::FromUTF8(base::span(message.bytes));
+  const String text = message.bytes.empty() ? g_empty_string : String::FromUtf8(base::span(message.bytes));
   client_->DidReceiveTextMessage(text.IsNull() ? g_empty_string : text);
 }
 
@@ -111,7 +111,7 @@ void C1ReplaySocket::End() {
   const bool as_recorded = recorded.end == (play_->is_closing() ? c1::SocketEnd::kByPage : c1::SocketEnd::kByServer);
   if (!as_recorded && !play_->is_closing()) return Break();
   const uint16_t code = as_recorded ? recorded.code : close_code_.value_or(kCloseEventCodeNoStatusRcvd);
-  const String reason = as_recorded ? String::FromUTF8(recorded.reason) : close_reason_;
+  const String reason = as_recorded ? String::FromUtf8(recorded.reason) : close_reason_;
   const bool is_clean = code != kCloseEventCodeAbnormalClosure;
   if (is_clean && !play_->is_closing()) client_->DidStartClosingHandshake();
   probe::DidCloseWebSocket(context_, identifier_);
