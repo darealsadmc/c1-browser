@@ -9,26 +9,32 @@ const LARGEST = 4_000_000; // Letters of a script that is looked through, which 
 const WAYS = [(t) => `(${t})`, (t) => `({${t}})`, (t) => `(class {${privateIn(t)} ${t}})`];
 const privateIn = (text) => [...new Set(text.match(/(?<=\.)#[\w$]+/g))].map((name) => `${name};`).join(' ');
 
+const GLOBAL = 'global '; // Before a name that no declaration gives
+
 // What is needed of each function: { key, ids, holds, from, to }. `ids` has a number for each use of a variable, and
-// the name for what no declaration gives. With `named` also the names of properties.
+// the name for what no declaration gives. With `named` also the names of properties. The first function is the script
+// itself and has `inside`, all names that no declaration gives.
 function indexOf(text, { named = false } = {}) {
   const { functions, scopes } = readCode(text);
   const numbers = new Map(scopes.variables.map((v, n) => [v, n]));
   const general = ({ word, variable }) => {
     if (word.startsWith('$')) return '$';
     if (word === 'itself') return word;
-    return variable || word.startsWith('global ') ? 'free' : word;
+    return variable || word.startsWith(GLOBAL) ? 'free' : word;
   };
-  return functions.map(({ node, words, holds, size }) => {
+  const globalsOf = ({ word }) => (word.startsWith(GLOBAL) ? [word.slice(GLOBAL.length)] : []);
+  const inside = functions.flatMap((f) => f.words.flatMap(globalsOf));
+  return functions.map(({ node, words, holds, size }, n) => {
     const parent = scopes.parents.get(node);
     const isMethod = parent?.type === 'MethodDefinition' || (parent?.type === 'Property' && parent.value === node && (parent.method || parent.kind !== 'init')); // prettier-ignore
     const { start: from, end: to } = isMethod ? parent : node;
-    const uses = words.filter((w) => w.variable || w.word.startsWith('global '));
+    const uses = words.filter((w) => w.variable || w.word.startsWith(GLOBAL));
     return {
       key: createHash('sha256').update(words.map(general).join('\n')).digest('base64'),
-      ids: uses.map((w) => (w.variable ? numbers.get(w.variable) : w.word.slice('global '.length))),
+      ids: uses.map((w) => (w.variable ? numbers.get(w.variable) : w.word.slice(GLOBAL.length))),
       holds,
       size,
+      ...(!n && { inside }),
       ...(named && { names: words.filter(({ word }) => /^\.[\w$]+$/.test(word)).map(({ word }) => word.slice(1)) }),
       from,
       to,
@@ -72,6 +78,12 @@ export class SameFunctions {
       this.#known.set(text, functions && functions[1].size >= SMALL ? { functions, names } : null);
     }
     return this.#known.get(text);
+  }
+  /** The names that a function takes from outside, without those every script has, or null if it cannot be read. */
+  outsideOf(text) {
+    const functions = WAYS.map((way) => read(way(text))).find((f) => f?.length > 1);
+    if (!functions) return null;
+    return [...new Set(functions[0].inside.filter((name) => !(name in globalThis)))];
   }
   /** Where the function `text` is in a script: { from, to }, or undefined if it is not there or more than once. */
   find(text, script) {

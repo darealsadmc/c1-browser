@@ -5,6 +5,7 @@ import test from 'node:test';
 import { chooseVm, readingOf } from '../src/candidates.js';
 import { decompile } from '../src/decompile.js';
 import { resultOf } from '../src/run-script.js';
+import { traceOf } from '../src/step-traces.js';
 import { run, skip } from './hook.js';
 
 // ((a * b) + 1) * b, ((... + 2) * b and so on: two numbers in, one number out.
@@ -108,4 +109,34 @@ test('a list of objects with one method is no VM', { skip }, async () => {
   })()`;
   const { recording } = await run(source, true, undefined, ['--steps']);
   assert.equal(readingOf(await chooseVm(recording.records, resultOf)).state, 'none');
+});
+
+// (input + 2) * 3 + 4, by handlers that each read the next number themselves. The step `| 0` stands behind each
+// calculation.
+const CHAIN = (input) => `(function (input) {
+  const code = [0, 5, 1, 2, 2, 5, 1, 3, 3, 5, 1, 4, 2, 5, 4], stack = [];
+  let at = 0;
+  const HANDLERS = [
+    () => { stack.push(input); return HANDLERS[code[at++]]; },
+    () => { stack.push(code[at++]); return HANDLERS[code[at++]]; },
+    () => { stack.push(stack.pop() + stack.pop()); return HANDLERS[code[at++]]; },
+    () => { stack.push(stack.pop() * stack.pop()); return HANDLERS[code[at++]]; },
+    () => null,
+    () => { stack.push(stack.pop() | 0); return HANDLERS[code[at++]]; },
+  ];
+  let handler = HANDLERS[code[at++]];
+  while (handler) handler = handler();
+  return stack.pop();
+})(${input})`;
+
+test('handlers that each pick the next one are one dispatcher', { skip }, async () => {
+  const [records] = await traceOf(CHAIN(5));
+  const choice = await chooseVm(records, resultOf);
+  assert.equal(readingOf(choice).state, 'checked');
+  const { dispatch, lifted, explained } = choice.chosen;
+  assert.ok(dispatch.places.size > 3);
+  assert.equal(lifted.steps.length, 12);
+  const { code } = decompile(lifted, explained);
+  const program = new Function(`return ${code}`)();
+  for (const input of [5, -3, 100]) assert.equal(program(input), (input + 2) * 3 + 4, code);
 });

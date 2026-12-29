@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Buffer } from './platform.js';
+import { isKnownWord } from './own-words.js';
 import { EMPTY, MAGIC, recordBytes } from './record-writer.js';
 import { RecordingReader } from './recording.js';
 import { SecretSources } from './secret-sources.js';
@@ -64,8 +65,40 @@ const HOW = {
 const PACKED = { Counts: ['total', 'count'] };
 const HEADERS = /^(?:content-type|content-encoding|content-length|cache-control|sec-fetch-(?:mode|site|dest))$/i;
 const NAME = /^[\w$ .:<>()#[\]/,*-]{0,120}$/;
-// Parts of a path that belong to one visitor: long mixed ones, long numbers, and whatever holds an @.
-const OWN_PART = /@|%40|\d{6}|^(?=.*\d)[\w%~.=+-]{20,}$/i;
+const IN_TEXT = /(?:https?|wss?):\/\/[^\s"'<>()[\]]+/gi;
+
+// A part of a path can belong to one visitor: a number, a name, the token of a link that resets a password. It stays
+// only if it is made of words that C1 knows and short numbers, such as `jquery-3.7.1.min.js` or `api_v2`. More than four
+// digits have to be a date or a version. Random letters can be a known word by accident, and so can a name, so whoever
+// gives the recording away is shown every address that is left.
+const KNOWN = 2 / 3; // Of the words of a part. With fewer, codes in groups such as `sor-tbvf-oqy` stay more often
+const WORD = /^(?:[a-z]+|[A-Z]?[a-z]+(?:[A-Z][a-z]{2,})*|[A-Z]{1,12}|[a-z]{1,8}\d{1,3}|\d{1,4})$/;
+const LONGEST_WORD = 20;
+const NOT_SPOKEN = /[bcdfghjklmnpqrstvwxz]{6}/i; // No vowel for so long
+const isWord = (word) => word.length <= LONGEST_WORD && WORD.test(word) && !NOT_SPOKEN.test(word);
+const DATE_OR_VERSION = /(?:19|20)\d\d([-_.])[01]\d\1[0-3]\d(?!\d)|\d{1,3}(?:\.\d{1,3}){1,3}(?!\d)/g;
+// Words of addresses that C1 itself hardly says.
+const OF_ADDRESSES = new Set(
+  `ajax api app assets async auth beacon blog bundle cdn cgi chl chunk collect common config core css dist en es fonts
+  home icons images img index js jquery json lib login main media min news npm orchestrate page pages platform prod public
+  react search shop static style styles svg test turnstile umd user users util utils vendor vue web www`.split(/\s+/),
+);
+const isKnown = (word) => {
+  const letters = /^[a-z]+/i.exec(word)[0];
+  if (letters.length === 1) return word.length < 4; // v2
+  return (letters.match(/[A-Z]?[a-z]+|[A-Z]+/g) ?? []).some(
+    (w) => OF_ADDRESSES.has(w.toLowerCase()) || (w.length > 2 && isKnownWord(w)),
+  );
+};
+/** Whether a part of a path can stay in a recording that is given away. */
+export function isOrdinaryPart(part) {
+  const pieces = part.split(/[-_.~]/).filter(Boolean);
+  if (!pieces.every(isWord)) return false;
+  if (part.replace(DATE_OR_VERSION, '').replace(/\D/g, '').length > 4) return false;
+  const words = pieces.filter((piece) => /[a-z]/i.test(piece));
+  return words.filter(isKnown).length >= words.length * KNOWN;
+}
+const partsOf = (url) => new URL(url).pathname.split('/');
 const LEAST = 4;
 const TELLING = 8; // A shorter spelling turns up by accident
 const LONGEST = 2048;
@@ -82,6 +115,8 @@ export class Sharer {
   #removed = new SecretValues();
   #pages = new Set();
   #texts = new Map(); // A text that was taken out -> its number
+  #parts = new Map(); // The same for a part of a path
+  addresses = new Set();
   counts = { records: 0, kept: 0, values: 0, code: 0 };
   hosts = new Set();
   scripts = [];
@@ -93,6 +128,11 @@ export class Sharer {
   /** The first time through: everything that will be taken out. */
   learn({ kind, fields }) {
     if (kind === 'RealmBegin') this.#pages.add(withoutHash(fields.url));
+    // What is taken out of an address can stand in a name as well.
+    for (const [name, held] of Object.entries(fields)) {
+      if (HOW[name] !== 'address' || typeof held !== 'string' || !isAddress(held)) continue;
+      for (const part of partsOf(held)) if (!isOrdinaryPart(part)) this.#removed.add(part);
+    }
     const isValue = (name) => !KEPT[kind]?.includes(name) || ['value', 'arguments'].includes(name);
     for (const [name, held] of Object.entries(fields)) {
       if (!isValue(name) || name === 'source') continue;
@@ -133,7 +173,7 @@ export class Sharer {
     if (typeof text !== 'string') return undefined;
     if (how === 'address') return this.#address(text);
     if (how === 'headers') return this.#headers(text);
-    const name = this.#text(text);
+    const name = this.#text(text.replace(IN_TEXT, (url) => this.#address(url)));
     const left = NAME.test(name) ? name : REMOVED;
     return Buffer.isBuffer(held) ? Buffer.from(left) : left;
   }
@@ -167,16 +207,21 @@ export class Sharer {
   // Without what stands behind ? and #, and without parts that belong to one visitor.
   #address(text) {
     if (!isAddress(text)) return `${/^[\w-]{1,20}:/.exec(text)?.[0] ?? ''}${REMOVED}`;
-    const { protocol, host, pathname, search, hash } = new URL(text);
+    const { protocol, host, search, hash } = new URL(text);
     this.hosts.add(this.#text(host));
-    const parts = pathname
-      .split('/')
-      .map((part) => (OWN_PART.test(part) || this.#text(part) !== part ? 'removed' : part));
+    const parts = partsOf(text).map((part) => {
+      if (isOrdinaryPart(part) && this.#text(part) === part) return part;
+      // The same part gets the same number, so that one can see it again.
+      if (!this.#parts.has(part)) this.#parts.set(part, this.#parts.size + 1);
+      return `removed-${this.#parts.get(part)}`;
+    });
     const place = this.#text(`${protocol}//${host}`);
     const end = `${search && '?removed'}${hash && '#removed'}`;
     const left = `${place}${parts.join('/')}`;
     // A secret with a slash in it is in none of the parts alone.
-    return `${this.#text(left) === left ? left : `${place}/removed`}${end}`;
+    const address = this.#text(left) === left ? left : `${place}/removed`;
+    this.addresses.add(address);
+    return `${address}${end}`;
   }
 
   #headers(text) {
@@ -318,11 +363,17 @@ export function shareRecording(files, to, { hide = [], keep } = {}) {
   const out = Buffer.concat([MAGIC, ...recordsOf(files).map((record) => recordBytes(sharer.share(record)))]);
   if (sharer.leftIn(out)) throw new Error('A secret was still in it, so nothing was written. Please report this');
   fs.writeFileSync(to, out, { flag: 'wx' });
-  return { ...sharer.counts, bytes: out.length, hosts: [...sharer.hosts].sort(), scripts: sharer.scripts };
+  return {
+    ...sharer.counts,
+    bytes: out.length,
+    hosts: [...sharer.hosts].sort(),
+    addresses: [...sharer.addresses].sort(),
+    scripts: sharer.scripts,
+  };
 }
 
 /** What was made, in lines for the person who gives it away. */
-export function tellShared({ records, kept, values, bytes, hosts, scripts }) {
+export function tellShared({ records, kept, values, bytes, hosts, addresses, scripts }) {
   const nameOf = ({ script, url, size }) => `    ${script}  ${url || '(no address)'}  ${size} characters`;
   const [stay, gone] = [true, false].map((isKept) => scripts.filter((script) => script.isKept === isKept));
   const changed = stay.filter((script) => script.changed).length;
@@ -330,8 +381,10 @@ export function tellShared({ records, kept, values, bytes, hosts, scripts }) {
     `${kept} of ${records} records are kept, ${Math.ceil(bytes / 1024)} KB. ${values} values were taken out.`,
     'What was sent and got is gone, so "follow" finds nothing in the copy; "events" and "why" work.',
     'Known secrets were looked for in every spelling and none is left. Texts nobody marked as secret can still stand',
-    'in the code that is kept, and the names of the hosts say where you were. Read both before you give it away:',
+    'in the code that is kept, and the addresses say where you were. Read both before you give it away:',
     `  hosts: ${hosts.join(', ') || 'none'}`,
+    '  addresses as they are in the copy, each part that is no word or short number was taken out:',
+    ...addresses.map((address) => `    ${address}`),
     `  code that is kept${changed ? ` (${changed} with secrets written over)` : ''}:`,
     ...stay.map(nameOf),
     '  code that was left out, because it stands in a page or was made while it ran (--keep with its number keeps it):',

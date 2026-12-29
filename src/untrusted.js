@@ -21,7 +21,8 @@ const NAME = /^[\w$.:()# -]{1,80}$/, HEX = /^[0-9a-f]{64}$/, TIME = /^\d{4}-\d\d
 const API_NAME = /^(?!listener for )[\w$.:()# -]{1,80}$/;
 // Strings C1 or the browser wrote itself. A string under any other key, or one that does not fit here, counts as the page's.
 const OURS = {
-  file: /^[A-Za-z]:\\[^\n]*\\bundles\\c1-\d{8}-\d{6}\.c1bundle$/,
+  file: /^[A-Za-z]:\\[^\n]*\\(bundles\\c1-\d{8}-\d{6}\.c1bundle|ghidra\\c1-\w{6}\\(module\.wasm|program\.bin))$/,
+  format: words('WebAssembly PE ELF Mach-O DEX Java'), command: /^analyzeHeadless [^\n]*$/, needs: /^/,
   color: words('red orange yellow green blue'),
   // Of code that is known from other recordings.
   known: words('same version parts new'), does: /^(request [A-Z]+|cookie|message)$/, only_here: API_NAME, only_there: API_NAME,
@@ -34,10 +35,12 @@ const OURS = {
   block: /^0x[\da-f]{4,}$/, end: /^0x[\da-f]{4,}$/, signature: /^\((([if]\d\d|v128|\w*ref)(, )?)*\) -> [\w (),]+$/, experiment: /^/, was: /^[\da-f]*$/, now: /^[\da-f]*$/, trap: /^[\w ,.:()-]{1,120}$/, paired_because: /^/,
   fetch: /^\d+\.\d+$/, is_it_a_vm: words('vm possible list parser'), reasons: /^[\w ,%.]+$/, looks_like: words('protection readings game calculation unclear'), because: /^[\w ,;%.]+$/,
   opcode: /^\d+'\d+$/, first_at: /^\d+:\d+$/, second_at: /^\d+:\d+$/, done: /^\d+ [a-z ]+$/, notes: /^/,
-  rests_on: /^/, can_be: /^/, counts: /^/, gives: /^an error, \w+$/,
+  compared: /^(a block of (twice )?\d+ steps|a round|a whole one|\d+ rounds|(more than )?\d+ letters in a row)$/, not_compared: /^(its calculation|\d+ of its entries|how a text|where its|the number it)[\w ,:]*$/,
+  other_data: /^(0x[\da-f]+ (->|to) 0x[\da-f]+(: \d+ bytes)?|and \d+ more)$/,
+  asked: /^\d+:\d+$/, stands_at: /^\d+:\d+$/, comes_from: /^(\d+:\d+~?|-)$/, can_be: /^/, counts: /^/, gives: /^an error, \w+$/,
   verdict: /^(proven|refuted|tested|untested|passed \d+ cases?|refuted in \d+ steps|not explained|unseen|open|unexplained)(: it only|, \d+ steps)?[a-z ]*$/, columns: /^[a-z ]+$/, algorithm: /^[\w -]+(, [\w ]+)?$/, confidence: words('strong likely possible unsure chosen'), role: words('position program stack registers variables memory output pointer counter key handlers unknown object'),
   signs: /^(([<>^*+&%-]+ )?(0x[0-9a-f]+|\d+)|[-^]|charCodeAt|\d+ of \d+ entries read, all of them right)$/,
-  view: words('site request compare aim'), act: words('click'), result: words('pass fail undecided'), state: words('suggestion stated supported refuted confirmed checked disputed wrong open none same constants changed removed added'), means: /^/, evidence: /^/, expect: words('changes same contains lacks'), level: /^(off|structure|read|ask|act)$/, recipe: /^[a-z-]{3,20}$/, row: /^(reads|host|script)$/,
+  view: words('site request compare aim'), act: words('click'), result: words('pass fail undecided'), state: words('suggestion stated supported refuted confirmed checked disputed wrong open none same unclear constants changed removed added'), means: /^/, evidence: /^/, expect: words('changes same contains lacks'), level: /^(off|structure|read|ask|act)$/, recipe: /^[a-z-]{3,20}$/, row: /^(reads|host|script)$/,
   looked_for: /^/, others: API_NAME, filter: /^/, files: /^\d{8}-\d{6}-\d{3}$/, addresses: /^/, not_proven: /^/, holds: /^(bytes|letters in an unknown packing|numbers that can be bytes)$/,
   about: /^/, next: /^/, note: /^/, more: /^/, failed: /^/, why: /^/, unknown: /^/, cut: /^/, taken: /^/, label: /^/, browser: /^[\w./ -]{1,60}$/, started: TIME, closed: TIME, created: TIME, updated: TIME, hash: HEX, req_body: HEX, resp_body: HEX,
   kind: words('table compare switch watched capture url eval anonymous blob data wasm finding question todo diff constant machine signal unknown run take send store message function handler'), encoding: words('utf8 hex'), in: /^(url|(req|resp)_(headers|body)|script:\w+|ws:\w+|event:\w+)$/,

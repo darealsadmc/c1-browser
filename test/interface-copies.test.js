@@ -63,5 +63,5 @@ test('a request is copied whole or not at all', { skip, timeout: 60000 }, async 
   await open('short');
   await press('fetch');
   await until('the answer after it', () => said('fetch'), (s) => /missing/.test(s)); // prettier-ignore
-  assert.equal(await c1('window.copied'), undefined);
+  assert.equal(await c1('window.copied'), undefined, 'closed before the body came');
 });

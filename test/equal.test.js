@@ -24,14 +24,14 @@ test('a formula reads as it was written, and gives what JavaScript gives', () =>
     ['-x >>> 3 | ~y << 2', (-x >>> 3) | (~y << 2)],
     ['x > y ? x : y && 0 || 5', 5],
     ['Math.imul(x, y) % 1000', Math.imul(x, y) % 1000],
-    ['s.charCodeAt(1) + s.length', NaN],
+    ['s.charCodeAt(1) + s.length', 106],
     ['String(y) + s.slice(1, 3)', '77el'],
     ['typeof s + !y', 'stringfalse'],
     ['BigInt.asUintN(8, BigInt(y) * 7n)', BigInt.asUintN(8, 77n * 7n)],
     ['r[3] ** 2 / 4', 81 / 4],
   ]) {
     const f = formulaOf(source);
-    const got = calculate(f, new Map([...known, ['s.length', undefined]]), { s: 'text' });
+    const got = calculate(f, known, { s: 'text' });
     assert.ok(isEqual(got, expected), `${source}: ${String(got)}`);
     assert.equal(text(formulaOf(text(f))), text(f), source);
   }

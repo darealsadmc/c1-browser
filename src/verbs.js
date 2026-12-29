@@ -35,6 +35,7 @@ import { vmOpener } from './vm-recording.js';
 import { vmVerbs } from './vm-verbs.js';
 import { ALLOWED, askable, Withheld } from './without-contents.js';
 import { wasmVerbs } from './wasm-verbs.js';
+import { ghidraVerbs } from './ghidra-verbs.js';
 import { extractVerbs } from './extract-verbs.js';
 import { proofVerbs } from './proof-verbs.js';
 import { payloadVerbs } from './payload-verbs.js';
@@ -251,7 +252,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
     },
     ...notes.verbs,
     ...workVerbs({ str, int, flag, open, store, typed, sessionOf: id => store.instance(id) }),
-    ...traceVerbs(store, { str, int, alone, sessionOf: id => store.instance(id) }),
+    ...traceVerbs(store, { str, int, flag, alone, sessionOf: id => store.instance(id) }),
     ...steps.verbs,
     ...vmVerbs(store, { str, int, traces, book }),
     ...payloadVerbs({ str, int, open, traces, book }),
@@ -262,9 +263,10 @@ export function harness(store, { mask, typed = false, structure = false, anySite
     ...codeVerbs(store, { str, int, open, hidden, byModel: typed }),
     ...extractVerbs({ str, int, open, traces }),
     ...proofVerbs({ str, int, flag }),
-    ...deobfuscateVerbs(store, { str, int, hidden, alone, resolve: sessions.resolve }),
+    ...deobfuscateVerbs(store, { str, int, flag, hidden, alone, resolve: sessions.resolve }),
     ...versionVerbs(store, { str, int, hidden, resolve: sessions.resolve }),
     ...wasmVerbs(store, { str, int, resolve: sessions.resolve }),
+    ...ghidraVerbs(store, { str, int, sessions }),
   };
   const secrets = new Secrets();
   // The files the open browser writes. Without one, or when the person has turned agents off, there are none.
