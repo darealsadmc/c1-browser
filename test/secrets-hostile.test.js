@@ -224,6 +224,24 @@ test('what a cookie without a name holds is known, and names of cookies stay rea
     }
 });
 
+test('the sign between turned pieces can be one that an answer shows with a letter', () => {
+  const secret = 'q7Zk29vXw4LmT8bNcR3eYp6H';
+  const values = new SecretValues();
+  values.add(secret);
+  const back = (piece) => [...piece].reverse().join('');
+  for (let size = 1; size <= 12; size++)
+    for (const between of ['\n', '\t', '\r\n', '\b']) {
+      const cut = (whole) => whole.match(new RegExp(`.{1,${size}}`, 'g'));
+      const pieces = cut(secret);
+      const ways = { 'as they are': pieces, 'last first': pieces.toReversed(), 'each turned': pieces.map(back), 'backwards': cut(back(secret)) }; // prettier-ignore
+      for (const [way, list] of Object.entries(ways)) {
+        const shown = JSON.stringify(`before ${list.join(between)} after`);
+        const out = values.hide(shown, () => '');
+        assert.equal(out, '"before  after"', `${way}, ${size} letters, ${JSON.stringify(between)}`);
+      }
+    }
+});
+
 test('a secret is hidden when its pieces were turned as well', () => {
   const secret = 'q7Zk29vXw4LmT8bNcR3eYp6H';
   const values = new SecretValues();

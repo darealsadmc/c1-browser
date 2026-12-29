@@ -156,9 +156,9 @@ export class SecretValues {
     if (found.length) yield* this.#originals(joinedView(view), found);
   }
   // The same when the pieces were turned as well. Its first and last letter are not at the ends then.
-  *#turned(root, about) {
-    if (!this.#inPieces.mayHoldTurned(foldOf(root.text))) return;
-    for (const view of turnedViews(root)) {
+  *#turned(written, about) {
+    if (!this.#inPieces.mayHoldTurned(foldOf(written.text))) return;
+    for (const view of turnedViews(written)) {
       const inRow = joinedView(view);
       for (const [begin, end] of this.#inPieces.find(foldOf(inRow.text), about)) {
         const places = Array.from({ length: end - begin }, (_, n) => begin + n);
@@ -181,11 +181,9 @@ export class SecretValues {
   hide(text, put, { about, isFree } = {}) {
     if (text.length < BLOCK || !this.#runs.size) return text;
     const found = [];
-    let isRoot = true;
     for (const view of readings(text)) {
       found.push(...this.#places(view, about));
-      if (isRoot) found.push(...this.#turned(view, about));
-      isRoot = false;
+      if (view.isWritten) found.push(...this.#turned(view, about));
     }
     return withPut(text, isFree ? found.filter(([begin, end]) => !isFree(text, begin, end)) : found, put);
   }
