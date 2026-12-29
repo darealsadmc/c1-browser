@@ -27,7 +27,7 @@ const OURS = {
   opcode: /^\d+'\d+$/, done: /^\d+ [a-z ]+$/, notes: /^/,
   verdict: /^(untested|passed \d+ cases?|refuted in \d+ steps|not explained|unseen|open|unexplained)(: it only|, \d+ steps)?[a-z ]*$/, columns: /^[a-z ]+$/, algorithm: /^[\w -]+(, [\w ]+)?$/, confidence: words('strong likely possible unsure chosen'), role: words('position program stack registers variables memory output pointer counter key handlers unknown object'),
   signs: /^(([<>^*+&%-]+ )?(0x[0-9a-f]+|\d+)|[-^]|charCodeAt|\d+ of \d+ entries read, all of them right)$/,
-  view: words('site request compare aim'), act: words('click'), result: words('pass fail undecided'), state: words('suggestion stated supported refuted confirmed checked disputed'), means: /^/, evidence: /^/, expect: words('changes same contains lacks'), level: /^(off|read|ask|act)$/, recipe: /^[a-z-]{3,20}$/, row: /^(reads|host|script)$/,
+  view: words('site request compare aim'), act: words('click'), result: words('pass fail undecided'), state: words('suggestion stated supported refuted confirmed checked disputed'), means: /^/, evidence: /^/, expect: words('changes same contains lacks'), level: /^(off|structure|read|ask|act)$/, recipe: /^[a-z-]{3,20}$/, row: /^(reads|host|script)$/,
   looked_for: /^/, others: API_NAME, filter: /^/, files: /^\d{8}-\d{6}-\d{3}$/, addresses: /^/, not_proven: /^/, holds: /^(bytes|letters in an unknown packing)$/,
   about: /^/, next: /^/, note: /^/, more: /^/, failed: /^/, why: /^/, unknown: /^/, cut: /^/, taken: /^/, label: /^/, browser: /^[\w./ -]{1,60}$/, started: TIME, closed: TIME, created: TIME, updated: TIME, hash: HEX, req_body: HEX, resp_body: HEX,
   kind: words('table compare switch watched capture url eval anonymous blob data wasm finding question todo diff constant machine signal unknown run take send store message function handler'), encoding: words('utf8 hex'), in: /^(url|(req|resp)_(headers|body)|script:\w+|ws:\w+|event:\w+)$/,
@@ -36,7 +36,7 @@ const OURS = {
 };
 const LABELS = { url: 'url', site: 'url', title: 'dom', before: 'script', here: 'script', data: 'body', field: 'request', values: 'request', name: 'script', by: 'script', for: 'script', value: 'value', arguments: 'value', type: 'value', body: 'request', detail: 'message', mime: 'header', extension: 'extension', text: 'note', unknown_key: 'unknown' };
 // Keys C1 uses. A page can choose names too, such as header names, so an unknown key is moved into a value.
-const KEYS = new Set([...Object.keys(OURS), ...Object.keys(LABELS), ...FIELD_NAMES]);
+export const KEYS = new Set([...Object.keys(OURS), ...Object.keys(LABELS), ...FIELD_NAMES]);
 const GROUP = /^[A-Z][A-Za-z ]{2,30}$/; // Names of what a page takes, such as "Screen and window".
 
 function wrap(key, v) { return Array.isArray(v) ? { source: `untrusted_${LABELS[key] ?? 'data'}`, texts: v } : { source: `untrusted_${LABELS[key] ?? 'data'}`, text: v }; }

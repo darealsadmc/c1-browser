@@ -48,6 +48,7 @@ export const OPTIONS = {
   start: { type: 'boolean' },
   step: { type: 'string' },
   steps: { type: 'string' },
+  structure: { type: 'boolean' },
   text: { type: 'string' },
   thread: { type: 'string' },
   timeout: { type: 'string' },

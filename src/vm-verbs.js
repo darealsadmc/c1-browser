@@ -50,7 +50,7 @@ export function listingOf(vm, run, other, names = new Map()) {
 
 // What a handler is called, and who says so.
 const toldName = (n) => ({
-  id: n.id,
+  id: n.number,
   state: n.state,
   ...(n.carried && { carried: true }),
   data: fromPage('note', { name: n.name, does: n.note ?? undefined, by: n.by }),
@@ -294,7 +294,7 @@ const verbs = {
       })),
       ...(named.unsure.length && {
         not_carried: named.unsure.map(({ entry, why }) => ({
-          id: entry.id,
+          id: entry.number,
           why,
           data: fromPage('note', { name: entry.name }),
         })),

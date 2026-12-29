@@ -45,6 +45,14 @@ const wayOf = (w, numbers) =>
     ),
   );
 
+/** The interpreter a trace shows: { text, start }, the text of its script and where its function begins in there. */
+export function interpreterOf({ records, lifted }) {
+  const code = [...lifted.codes.values()].find((c) => c.number === lifted.dispatch.code);
+  const isIts = (r) => r.kind === 'ScriptCompiled' && (r.fields.script ?? code?.script) === code?.script;
+  const text = records.find(isIts)?.fields.source;
+  return code && typeof text === 'string' ? { text, start: code.start } : undefined;
+}
+
 /** `table` is what opcodeTable() gives. opcode -> { does, places }, only for handlers that are explained. */
 export function shapesOf(table) {
   const shapes = {};
