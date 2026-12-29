@@ -83,6 +83,26 @@ What it does **not** do:
 `test/secrets-everywhere.test.js` and `test/secrets-browser.test.js` call every verb there is on visits full of planted secrets. A new verb
 without arguments in `test/every-verb.js` fails them.
 
+## Names that agents share
+
+`name` gives a function or a VM handler a name, with what it does, the evidence and who says so. `names` lists them, `check_name` says
+whether somebody else's name is right. All agents and people of one data folder see the same ones.
+
+- A name belongs to the SHA-256 of the script's text and a place in it, not to a recording (`src/known-names.js`). For a function that is
+  its first and last character, for a handler the first character of the interpreter and the opcode.
+- It stands behind `//` in the listings of `vm` and `payload`, as `named` in the list of opcodes, and as `known_as` beside every place in
+  code in any answer. A `?` means that nobody else has agreed so far, or that somebody does not.
+- What a person says counts more than what agents say, and among agents the last name counts that nobody disputes. An agent cannot check
+  its own name. `by` is what the agent calls itself, and nothing proves it: it keeps agents apart that work together, no more.
+- Nothing is deleted. Earlier names are in the answer of `names`.
+- The words come from an agent that may have read a hostile page, so they are marked like text of a page (`untrusted_note`).
+
+**The next version of a script.** A handler is known again by its formulas, without the names of places and numbers of opcodes
+(`src/same-handlers.js`). The name goes over only if at least 70 % of the smaller VM's handlers, and at least 5, are the same, if exactly one
+handler in each version does this, and if it uses the same parts of the VM as the others say. Otherwise `opcodes` lists it under
+`not_carried` with the reason. A function is known again when the same text of at least 40 letters stands exactly once in the other script.
+Functions whose variables have new names are not recognised yet.
+
 ## Records
 
 | Kind | Fields | Written |
