@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { shareRecording, tellShared } from '../src/share.js';
+import { isOrdinaryPart, shareRecording, tellShared } from '../src/share.js';
 import { shop } from './shop.js';
 
 function shared(t, place) {
@@ -73,4 +73,35 @@ test('the same part keeps one number, and one inside of a name is taken out too'
   );
   assert.equal(numbers[0], numbers[1]);
   assert.equal(addresses.filter((a) => a.includes('/reset/')).length, 2);
+});
+
+for (const [what, part] of [
+  ['the code of a meeting', 'sor-tbvf-oqy'],
+  ['an invitation in groups of letters', 'VJHP-QNZV-PHZV'],
+  ['a number in groups, like that of a card', '0856-4903-8089-1422'],
+  ['a telephone number', '163-196-2341'],
+])
+  test(`${what} is not in the copy`, (t) => {
+    assert.ok(!shared(t, `join/${part}`).copy.includes(part));
+  });
+
+test('random codes hardly ever stay, however they are written', () => {
+  const [small, large, digits] = ['abcdefghijklmnopqrstuvwxyz', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '0123456789'];
+  let seed = 7;
+  const next = (n) => (seed = (seed * 1103515245 + 12345) % 2 ** 31) % n;
+  const code = (letters, ...groups) =>
+    groups.map((size) => Array.from({ length: size }, () => letters[next(letters.length)]).join('')).join('-');
+  const forms = {
+    'a word of small letters': () => code(small, 10),
+    'a short one': () => code(small, 6),
+    'a meeting': () => code(small, 3, 4, 3),
+    'two groups': () => code(small, 4, 4),
+    'a serial number': () => code(large, 4, 4, 4),
+    'all signs': () => code(small + large + digits, 8),
+    'a card': () => code(digits, 4, 4, 4, 4),
+  };
+  for (const [name, make] of Object.entries(forms)) {
+    const stay = Array.from({ length: 1000 }, make).filter(isOrdinaryPart);
+    assert.ok(stay.length <= 10, `${name}: ${stay.length} of 1000, such as ${stay.slice(0, 5)}`);
+  }
 });

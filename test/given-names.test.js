@@ -45,6 +45,15 @@ test('a person can agree with a name or not', async () => {
   assert.equal(names.of(thing).state, 'confirmed');
 });
 
+test('of many answers in one millisecond the last one counts', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-01-01T00:00:00.000Z') });
+  const { names } = desk();
+  for (let n = 0; n < 20; n++) {
+    await names.check('n1', n % 2 === 1);
+    assert.equal(names.of(thing).state, n % 2 ? 'confirmed' : 'refuted', `answer ${n + 1}`);
+  }
+});
+
 test('a browser that cannot keep names is said, and nothing is shown as kept', async () => {
   const { names } = desk({ refuses: true });
   assert.equal(await names.name(thing, 'xor'), false);
