@@ -20,7 +20,7 @@ const NOWHERE = [{ source: 'function nobody() { return "is this" } nobody();' }]
 
 test(
   'a replay that was still running at its end is told from one that ended by itself',
-  { skip: !ours && 'this browser has no recorder', timeout: 150000, todo: 'not seen passing yet' },
+  { skip: !ours && 'this browser has no recorder', timeout: 150000 },
   async (t) => {
     const server = http.createServer((q, r) => {
       r.writeHead(PAGES[q.url] ? 200 : 404, { 'content-type': 'text/html' });
