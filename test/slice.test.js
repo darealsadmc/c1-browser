@@ -84,3 +84,9 @@ test('questions without an answer say so', () => {
   assert.throws(() => difference(slice(source, 'events'), slice(source, 'events')), /can be compared/);
   assert.throws(() => difference(slice(source, 'apis'), slice(source, 'hosts')), /one view/);
 });
+
+test('events cannot be compared, and the message says why and what can be', () => {
+  const events = { view: 'events', rows: [] };
+  assert.throws(() => difference(events, events), /events is a list in time.*These views can be compared: .*apis/s);
+  assert.throws(() => difference(events, { view: 'apis', rows: [] }), /not events and apis/);
+});
