@@ -21,8 +21,17 @@ function still(files) {
 export function libraryVerbs(store, { str, int, open, held, summary, sessions, traces, book }) {
   const everySession = () => store.all('SELECT * FROM instances ORDER BY id DESC').filter((i) => held.mayName(i.url));
   const told = (instance) => {
-    const { id, url, label, started, kind, requests, scripts, events } = summary(instance);
-    return { recording: String(id), kind, started, requests, scripts, events, site: fromPage('page', { url, label }) };
+    const { id, url, label, started, kind, browser, requests, scripts, events } = summary(instance);
+    return {
+      recording: String(id),
+      kind,
+      started,
+      browser,
+      requests,
+      scripts,
+      events,
+      site: fromPage('page', { url, label }),
+    };
   };
   const openNow = () => {
     try {
@@ -53,14 +62,14 @@ export function libraryVerbs(store, { str, int, open, held, summary, sessions, t
       throw new Error('This trace does not hold the text of its script, so its program would belong to nothing');
     return programOf(vm, own);
   };
-  const saved = (recording, label) => {
+  const saved = (recording, label, known) => {
     const opened = open(recording);
-    const { files, instance } = opened;
+    const { files, instance, build = known } = opened;
     if (instance !== undefined) return { recording: String(instance), note: 'This session is saved already' };
     held.needsAll(opened, 'only they can save it'); // Most verbs would refuse it
     const { copies, remove } = still(files);
     try {
-      return told(store.instance(importRecording(store, copies, { label })));
+      return told(store.instance(importRecording(store, copies, { label, config: { build: known ?? build } })));
     } finally {
       remove();
     }
@@ -89,7 +98,7 @@ export function libraryVerbs(store, { str, int, open, held, summary, sessions, t
             .replace('T', '-');
           const file = path.join(folder, `c1-${time}${ENDING}`);
           const programs = script === undefined ? [] : [await decoded(`${recording}:${script}`)];
-          const { size } = writeBundle(copies, file, { url: from.instance(id).url, programs });
+          const { size } = writeBundle(copies, file, { url: from.instance(id).url, programs, build: opened.build });
           const told = programs.length && { programs: programs.map((p) => ({ script, instructions: lengthOf(p) })) };
           return { file, size, ...told, ...replayable(from, id) };
         } finally {
@@ -123,8 +132,8 @@ export function libraryVerbs(store, { str, int, open, held, summary, sessions, t
       run({ recording, label = 'browsing' }) {
         if (!isBundle(recording)) return saved(recording, label);
         if (/^[\\/]{2}/.test(recording)) throw new Error('A bundle must be on this computer');
-        const { answer, programs } = withBundle(recording, (folder, programs) => ({
-          answer: saved(folder, label),
+        const { answer, programs } = withBundle(recording, (folder, programs, build) => ({
+          answer: saved(folder, label, build),
           programs,
         }));
         const instance = Number(answer.recording);

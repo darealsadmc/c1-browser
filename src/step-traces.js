@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { NOT_RECORDED, sayBuild } from './build.js';
 import { findRecording } from './opened.js';
 import { recordBytes } from './record-writer.js';
 import { readRecording, RecordingReader } from './recording.js';
@@ -44,7 +45,7 @@ export async function traceOf(source, fetch, most, keep) {
     const threads = threadsOf([out], []);
     return Object.assign(
       threads.map((records) => [...records, compiled]),
-      { notes: threads.notes },
+      { notes: threads.notes, browser: 'none, the V8 test program' },
     );
   } finally {
     fs.rmSync(folder, { recursive: true });
@@ -108,7 +109,7 @@ async function replayOf(store, { instance, script, isAll, hidden, keep }, fetch)
   const notes = [killed, left, ...(made ? madeNotes(made, `The name ${instance}:${script}:all`) : [])].filter(Boolean);
   const found = threads.sorted();
   found.notes.unshift(...notes);
-  return found;
+  return Object.assign(found, { browser: sayBuild(replay?.builds?.replayed) });
 }
 function threadsOf(files, hidden) {
   const threads = new Threads(hidden);
@@ -127,7 +128,7 @@ function threadsOf(files, hidden) {
       fs.closeSync(fd);
     }
   }
-  return threads.sorted();
+  return Object.assign(threads.sorted(), { browser: NOT_RECORDED });
 }
 
 // What a person or an agent names: `12:3` is script 3 of session 12 with all that it made, `12:3:all` watches every

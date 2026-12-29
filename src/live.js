@@ -36,7 +36,7 @@ async function watched(url, { headless = false, shields = true, every = 1000, ar
   let next = 1, stopped = false, processes = [], lastCpu = new Map(), blind = 0, watched = 0, clock = null;
   const tell = (type, data) => { for (const w of watchers) w(type, data); };
   const problem = (what, e) => { const text = `${what}: ${e?.message ?? e}`; if (stopped) return; problems.set(text, (problems.get(text) ?? 0) + 1); tell('problems', [...problems]); };
-  const instance = store?.insert('instances', { label: label ?? 'live', url: url ?? '', started: new Date().toISOString(), browser: browser.product, config: JSON.stringify({ live: true, shields, pages: [] }) }), unsaved = new Set();
+  const instance = store?.insert('instances', { label: label ?? 'live', url: url ?? '', started: new Date().toISOString(), browser: browser.product, config: JSON.stringify({ live: true, shields, build: browser.build, pages: [] }) }), unsaved = new Set();
   const save = () => {
     if (!store) return;
     for (const i of unsaved) {
@@ -44,7 +44,7 @@ async function watched(url, { headless = false, shields = true, every = 1000, ar
       owners.add(undefined, sitesOf(i.redirected, i.who?.url, ...[...(i.stack ?? []), ...(i.why ?? []).map(w => w.who)].map(f => f?.url)));
     }
     store.saveEvents(instance, unsaved, i => owners.of(i)); unsaved.clear();
-    store.update('instances', instance, { places: JSON.stringify([...owners.sites]), config: JSON.stringify({ live: true, shields, pages: [...pages.values()] }) });
+    store.update('instances', instance, { places: JSON.stringify([...owners.sites]), config: JSON.stringify({ live: true, shields, build: browser.build, pages: [...pages.values()] }) });
   };
   // Service and shared workers serve a site, not one page.
   const siteOf = url => { try { const { origin } = new URL(url); return origin === 'null' ? undefined : origin; } catch { return undefined; } };
