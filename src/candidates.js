@@ -185,9 +185,11 @@ export function readingOf({ chosen, others }) {
   const { tried, against, doubts, takesNothing, rests = [] } = chosen;
   const says = (state, why) => ({ state, why, detail: tried?.detail, compared: tried?.compared, candidates });
   if (against.length) return says('wrong', against);
-  if (tried.verdict !== 'same') return says('open', doubts);
+  // One that was not run, as in a page, rests on the same things.
+  const assumed = rests.length ? { assumed: rests.slice(0, MOST_NAMED) } : {};
+  if (tried.verdict !== 'same') return { ...says('open', doubts), ...assumed };
   if (takesNothing) return says('fixed', [SAME_EACH_TIME, tried.why, ...doubts]);
-  if (rests.length) return { ...says('assumed', [RESTS, tried.why, ...doubts]), assumed: rests.slice(0, MOST_NAMED) };
+  if (rests.length) return { ...says('assumed', [RESTS, tried.why, ...doubts]), ...assumed };
   return says('checked', [tried.why, ...doubts]);
 }
 
