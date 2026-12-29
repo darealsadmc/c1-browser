@@ -94,3 +94,9 @@ export const request = (path, responseType = 'json') => new Promise((ok, no) => 
   r.onerror = () => no(new Error('the browser did not answer'));
   r.send();
 });
+// Bytes in use, and how many the page can use at all. Not every page is told.
+export function memory() {
+  const { usedJSHeapSize: used = 0, jsHeapSizeLimit: most = Infinity } = performance.memory ?? {};
+  return { used, most };
+}
+export function collect() {} // A page cannot ask for it

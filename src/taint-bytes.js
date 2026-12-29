@@ -4,6 +4,7 @@
 //
 // src/taint.js asks here for one element and compares the value that these bytes give with the one V8 had. A store with
 // `isShared` can change without a write to the object that is looked at.
+import { spend } from './limit.js';
 import { Ref } from './shadow.js';
 
 const MOST_WRITTEN = 1 << 20; // Bytes that one call writes. More than this is not followed byte by byte
@@ -165,6 +166,7 @@ export class Bytes {
     // Read as it was written, which is what most programs do.
     if (first?.start === start + at && first.kind === kind && first.little === little && isStill(store.at, first))
       return { nodes: [first.node], isWhole: true, v: numberOf(first) };
+    spend(size);
     const records = Array.from({ length: size }, (_, n) => store.at.get(start + at + n));
     if (!records.some(Boolean)) return null;
     const bytes = records.map((record, n) => (record ? bytesOf(record)?.[start + at + n - record.start] : 0));
@@ -196,6 +198,7 @@ export class Bytes {
   contentOf({ store, start, length, size }) {
     const count = length * size;
     if (!(count <= MOST_WRITTEN)) return null;
+    spend(count);
     const bytes = new Uint8Array(count);
     const records = Array(count);
     const known = new Map();

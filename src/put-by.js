@@ -1,6 +1,7 @@
 // Who put each value into a text that a script handed out: the function that wrote it into the object, the list or
 // the longer text it was sent in, and the calls that gave the readings in it. It watches while src/taint.js follows the
 // values, because an object can hold something else later.
+import { spend } from './limit.js';
 import { deepFields } from './deep-fields.js';
 import { add } from './taint.js';
 
@@ -77,6 +78,7 @@ export class PutBy {
     let last = { step: node.step ?? step, value: node };
     let isPassed = true; // Whether nothing was put together since: then the whole text is no piece yet
     for (let layer = 0; layer < MOST_LAYERS && typeof last.value?.v === 'string'; layer++) {
+      spend();
       const { value } = last;
       if (!isPassed && from === 0 && to === value.v.length) return last;
       const kid = this.#taint

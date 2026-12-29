@@ -9,12 +9,15 @@ import { parsedJson } from './exact-json.js';
 import { OTHER, Ref, Shadow, isCode, isSame, stepsOf } from './shadow.js';
 import { Bytes, kindOfClass, kindOfMethod, widthOf } from './taint-bytes.js';
 import { Lists, placeIn } from './taint-lists.js';
+import { filled, spend, withLimit } from './limit.js';
 import * as known from './taint-names.js';
 import { INTRINSIC, Promises } from './taint-promises.js';
 import { NOTHING_FROM as NONE, addKid, fromBase64, join, kidsIn, letterwise, placesOf, plain, replaced, unescaped, written } from './text-parts.js'; // prettier-ignore
 
 const NOTHING = new Set();
 const STRENGTH = { value: 3, maybe: 2, choice: 1 };
+const BLOCK = 100; // Texts in a row between two that keep a list of their letters
+const DEEPEST = 400; // Texts made of texts, apart from those in a row
 const NESTED = 300; // Texts made of characters of texts made of characters...
 const MOST_PARTS = 2000; // Entries of a list that was made of a text
 const MOST_FILLED = 1 << 16; // Elements that one call writes, one after the other
@@ -47,13 +50,17 @@ export const threadsOf = (records) => [
 // `wanted(handed)` picks those whose pieces also get `steps`: the steps of V8, in order, that made this piece or
 // something else of nothing but its sources. That costs memory, so it is only noted when it is asked for. `most`: how
 // many values may wait for their sources at the same time. `watch` is told what happens, as Taint says, and before
-// that begin(taint).
-export function follow(records, thread = threadsOf(records)[0], { wanted, most = MOST_OPEN, watch } = {}) {
+// that begin(taint). Throws TooMuch when a trace needs more memory or time than `limits` of src/limit.js allow.
+export function follow(records, thread = threadsOf(records)[0], { wanted, most = MOST_OPEN, watch, limits } = {}) {
   const mine = records.filter((r) => `${r.process}:${r.stream}` === thread);
   const taint = new Taint(mine, wanted, most, watch);
   watch?.begin(taint);
   const { shadow } = taint;
-  shadow.run(stepsOf(mine));
+  withLimit(
+    () => `step ${shadow.steps} of the trace`,
+    () => shadow.run(stepsOf(mine)),
+    limits,
+  );
   const { handed, calls, read, stopped } = taint;
   const { steps, odd, unhandled } = shadow;
   return { handed, calls, read, steps, stopped, odd, unhandled: Object.fromEntries(unhandled) };
@@ -206,7 +213,10 @@ export class Taint {
    * literal has no node.
    */
   kidsOf(node) {
-    if (typeof node.v === 'string') this.#chars(node);
+    if (typeof node.v !== 'string') return undefined;
+    this.#chars(node);
+    const under = !this.#kids.has(node) && this.#under(node); // One of a long row, see #climb()
+    if (under) this.#kids.set(node, kidsIn(under.parts.map((n) => ({ text: String(n.v), node: n }))));
     return this.#kids.get(node);
   }
   /** The nearest other value with this text that went into `node`, or null when it is not among `most` values. */
@@ -224,6 +234,7 @@ export class Taint {
     const seen = new Set([node]);
     const stack = [node];
     while (stack.length) {
+      spend();
       const top = stack.pop();
       if (!this.sources(top).size) continue;
       const name = this.#own(top);
@@ -1301,6 +1312,7 @@ export class Taint {
     const seen = new Set([node]);
     const stack = [node];
     while (stack.length) {
+      spend();
       const top = stack.pop();
       const sources = [...this.sources(top).keys()];
       if (!sources.some((name) => from.has(name))) continue;
@@ -1338,6 +1350,7 @@ export class Taint {
     };
     enter(node);
     while (stack.length) {
+      spend();
       if (members.length > this.#most) {
         this.#stop(members);
         break;
@@ -1462,6 +1475,7 @@ export class Taint {
     const open = nodes.map(({ v }) => v);
     const seen = new Set();
     while (open.length) {
+      spend();
       const v = open.pop();
       if (!(v instanceof Ref) || v.what === 'text' || v.what === 'scope' || seen.has(v.id)) continue;
       seen.add(v.id);
@@ -1534,12 +1548,58 @@ export class Taint {
   // The sources of every single character.
   #chars(node, depth = 0) {
     if (!this.#letters.has(node)) {
-      if (this.#splitting.has(node)) return Array(node.v.length).fill(this.sources(node));
+      if (this.#splitting.has(node)) return filled(node.v.length, this.sources(node));
+      this.#climb(node);
+      if (this.#letters.has(node)) return this.#letters.get(node);
       this.#splitting.add(node);
       this.#letters.set(node, this.#split(node, depth));
       this.#splitting.delete(node);
     }
     return this.#letters.get(node);
+  }
+  // A text that was put together piece by piece hangs on the one before it, thousands of times. So that the calls here
+  // do not, and not every text on the way keeps a list of its letters, it is done from the first one on in blocks.
+  #climb(node) {
+    const row = [];
+    let low = { next: node };
+    while (low && !this.#letters.has(low.next) && !this.#splitting.has(low.next)) {
+      spend();
+      row.push({ node: low.next });
+      low = this.#under(low.next);
+      row.at(-1).under = low;
+    }
+    if (row.length <= BLOCK) return;
+    if (!low) row.pop(); // It was not put together, or nobody knows how
+    let letters = this.#chars(low?.next ?? row.at(-1).under.next);
+    let [before, after] = [[], []];
+    for (let n = row.length - 1; n >= 0; n--) {
+      const { next, parts } = row[n].under;
+      for (const [k, part] of parts.entries()) {
+        if (part === next) continue;
+        const own = this.#text(part, 0).from;
+        if (k) after.push(own);
+        else before.push(own);
+      }
+      if (n && n % BLOCK) continue;
+      spend(row[n].node.v.length);
+      letters = [].concat(...before.reverse(), letters, ...after);
+      [before, after] = [[], []];
+      this.#letters.set(row[n].node, letters);
+    }
+  }
+  // { parts, next }: what this text was joined of or read from, `next` being the longest. Null for anything else.
+  #under(node) {
+    const { op, v, args } = node;
+    if (typeof v !== 'string') return null;
+    if (op === 'cell') {
+      const by = node.from ?? this.#by.get(node);
+      return by?.v === v ? { parts: [by], next: by } : null;
+    }
+    if (op !== '+' || !args.every((n) => typeof n.v === 'string' || typeof n.v === 'number')) return null;
+    const [first, last] = args.map((n) => String(n.v));
+    if (first.length + last.length !== v.length || !v.startsWith(first) || !v.endsWith(last)) return null;
+    const next = first.length >= last.length ? args[0] : args[1];
+    return typeof next.v === 'string' ? { parts: args, next } : null;
   }
   #split(node, depth) {
     const { v, op, args } = node;
@@ -1549,9 +1609,9 @@ export class Taint {
       const isMixed = all.size && op === 'call' && !isNew(node) && known.JOINS.has(this.#target(node).name);
       const from = isMixed ? new Map(all) : all;
       if (isMixed) this.#unsplit.set(from, v.length);
-      return Array(v.length).fill(from);
+      return filled(v.length, from);
     };
-    if (depth > 2000) return whole();
+    if (depth > DEEPEST) return whole();
     const made = this.#rule(node, op, args, depth);
     if (made?.text !== v) return whole();
     if (this.#wanted) this.#kids.set(node, made.kids ?? kidsIn([made]));
@@ -1561,7 +1621,7 @@ export class Taint {
     if (typeof node.v === 'string') return { text: node.v, from: this.#chars(node, depth + 1), node };
     if (node.v instanceof Ref || typeof node.v === 'symbol') return null;
     const text = String(node.v);
-    return { text, from: Array(text.length).fill(this.sources(node)), node };
+    return { text, from: filled(text.length, this.sources(node)), node };
   }
   #rule(node, op, args, depth) {
     const text = (n) => (n ? this.#text(n, depth) : null);
@@ -1629,7 +1689,7 @@ export class Taint {
         return join(target.name === 'padStart' ? [pad, of] : [of, pad]);
       }
       case 'repeat':
-        return of && number(given[0], 0) <= MOST_PARTS ? join(Array(number(given[0], 0)).fill(of)) : null;
+        return of && number(given[0], 0) <= MOST_PARTS ? join(filled(number(given[0], 0), of)) : null;
       case 'String':
       case 'toString':
       case 'valueOf':
@@ -1681,9 +1741,9 @@ export class Taint {
         const isPlainText = texts.length === length && !this.#rest(self.v);
         const parts = [];
         for (let n = 0; n < length; n++) {
-          if (n) parts.push({ text: between, from: given[0] ? this.#text(given[0], depth).from : Array(1).fill(NONE) });
+          if (n) parts.push({ text: between, from: given[0] ? this.#text(given[0], depth).from : filled(1, NONE) });
           if (fields.has(n)) parts.push(text(fields.get(n)));
-          else if (isPlainText) parts.push({ text: texts[n], from: Array(texts[n].length).fill(NONE) });
+          else if (isPlainText) parts.push({ text: texts[n], from: filled(texts[n].length, NONE) });
           else return null;
         }
         return glue(parts);
@@ -1744,7 +1804,7 @@ export class Taint {
   // As JSON.stringify writes it. `is` is what came out. What the script did not write itself while it was watched,
   // such as the constants of a literal, has the sources of the call that made the object, or none.
   #json(node, is, depth, put) {
-    const say = (text, from = NONE) => ({ text, from: Array(text.length).fill(from) });
+    const say = (text, from = NONE) => ({ text, from: filled(text.length, from) });
     const all = () => (node ? this.sources(made([node])) : NONE);
     if (is === null || typeof is !== 'object') {
       if (typeof is !== 'string') return { ...say(JSON.stringify(is), all()), node, put };
@@ -1815,6 +1875,7 @@ const same = (a, b) => a === b || (a.size === b.size && [...a].every(([name, how
 function union(a, b) {
   if (a === b || !b.size) return a;
   if (!a.size) return b;
+  spend(a.size + b.size);
   const all = new Map(a);
   for (const [name, how] of b) add(all, name, how);
   return all;

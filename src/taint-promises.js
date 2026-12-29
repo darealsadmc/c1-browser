@@ -1,6 +1,7 @@
 // What a promise is settled with. A value goes into it in one function and comes out in another one that V8 starts by
 // itself, after `await` or in a callback of then(), and nothing in the trace connects the two. So it is noted here
 // which value every promise got. src/taint.js believes it when it is the value that came out.
+import { spend } from './limit.js';
 import { OTHER, Ref, isSame } from './shadow.js';
 
 /** Numbers of V8's intrinsics, the first operand of InvokeIntrinsic. */
@@ -146,6 +147,7 @@ export class Promises {
    */
   settled(node) {
     for (let n = 0; n < LONGEST && node; n++) {
+      spend();
       const state = isRef(node.v) && this.#states.get(node.v.id);
       if (!state) return node;
       if (!state.node) return state;

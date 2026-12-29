@@ -2,8 +2,10 @@
 // `kids` are the pieces it was put together of, see kidsOf() in src/taint.js. The functions here do on paper what those
 // of the language do. Nothing (null) means that it is not known how a text was made.
 
+import { filled } from './limit.js';
+
 export const NOTHING_FROM = new Map(); // The sources of a constant
-export const plain = (text) => ({ text, from: Array(text.length).fill(NOTHING_FROM) });
+export const plain = (text) => ({ text, from: filled(text.length, NOTHING_FROM) });
 
 export const join = (parts) => ({
   text: parts.map((p) => p.text).join(''),

@@ -11,6 +11,7 @@
 // cut() begins a new stretch: what was calculated before it counts as already there, so nodes never reach further
 // back than that. It may
 // be given a function that picks nodes which keep their history all the same.
+import { spend } from './limit.js';
 import { Unpacker } from './answers.js';
 import { ByName } from './by-name.js';
 import { outputsOf, row, ruleOf } from './bytecodes.js';
@@ -430,6 +431,7 @@ export class Shadow {
       f.next = i.next;
       f.last = i;
       this.steps++;
+      spend();
       if (i[DOES].hasContext) in_.varint();
     }
   }
@@ -515,6 +517,7 @@ export class Shadow {
     }
   }
   #given(v, what) {
+    spend();
     return { op: 'given', args: [], v, what, serial: ++this.#serial };
   }
 
@@ -636,6 +639,7 @@ export class Shadow {
     const i = f.code.at.get(offset);
     if (!i) throw new Error(`No bytecode at ${offset} of ${f.code.name || 'a function'}: the trace cannot be read`);
     this.steps++;
+    spend();
     f.last = i;
     f.next = i.next;
     this.#eyes.at?.(this.steps, f, i);

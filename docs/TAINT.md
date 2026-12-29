@@ -85,6 +85,16 @@ What `digest`, `encrypt`, `decrypt`, `sign`, `importKey`, `deriveBits` and the l
 parameters included, and every byte has all of these sources. They are no sources themselves, and what they are given is still listed as handed out.
 `generateKey` and `getRandomValues` are sources. The randomness that RSA-OAEP, RSA-PSS and ECDSA add by themselves is not told.
 
+## Where it ends
+
+A page decides how long its trace is. `src/limit.js` ends the work when it needs 1200 MB more than before, 60% of what Node may use, or ten
+minutes: `Too much to follow, stopped at step N of the trace: ...`. Every loop and every list whose size a page decides pays with `spend()`, and
+now and then that looks at the memory in use, after a collection when it seems full. `follow`, `findSent` and `cutOut` have this end. The steps
+of a VM (`src/lift.js`) do not have it yet.
+
+A text that grew letter by letter hangs on the one before it. Such a row is followed in blocks, so it needs neither the stack nor a list of
+letters for every text on the way.
+
 ## What counts as a constant
 
 Only what is written in the code, and what objects hold that were made while the trace watched and that only watched code or known built-in

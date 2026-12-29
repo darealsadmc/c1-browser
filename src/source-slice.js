@@ -6,6 +6,7 @@
 // Nothing is guessed. Every calculation is done again while the list is made, and one that does not give what V8 had
 // becomes an input with its recorded value, named as such. So the list always gives the recorded text, and the
 // inputs say how much of it is explained.
+import { spend, withLimit } from './limit.js';
 import { parsedJson } from './exact-json.js';
 import { CALC, isCode, isSame, OTHER, Ref, stepsOf } from './shadow.js';
 import { Taint, threadsOf } from './taint.js';
@@ -76,7 +77,7 @@ class History {
   sizes = new Map(); // Typed array that a function filled -> its length
   bytes = []; // Buffers and views that something outside was given: { to, node, time }
 
-  constructor(records, thread, is) {
+  constructor(records, thread, is, seen) {
     const mine = records.filter((r) => `${r.process}:${r.stream}` === thread);
     this.taint = new Taint(mine, undefined, undefined, {
       everyRead: true,
@@ -115,6 +116,7 @@ class History {
         if (is(text)) this.found.push({ to: handed.to, text, node, time: this.tick() });
       },
     });
+    seen(this);
     this.taint.shadow.run(stepsOf(mine));
   }
   tick() {
@@ -364,6 +366,7 @@ class Slice {
   isFixed(node) {
     const stack = [node];
     while (stack.length) {
+      spend();
       const top = stack.at(-1);
       if (this.#fixed.has(top)) {
         stack.pop();
@@ -447,6 +450,7 @@ class Slice {
       }
     };
     while (open.length) {
+      spend();
       const [node, used] = open.pop();
       if (nodes.has(node)) continue;
       if (isObject(node.v)) {
@@ -568,6 +572,7 @@ class Slice {
   #line(node) {
     const stack = [node];
     while (stack.length) {
+      spend();
       const top = stack.at(-1);
       if (this.#done.has(top)) {
         stack.pop();
@@ -747,7 +752,9 @@ export const valueOf = (a) => ('c' in a ? a.c : a.s.v);
 export function freshOf({ first, isList, kind, size = 0 }) {
   if (kind) {
     const all = Object.entries(first);
-    const out = new KINDS[kind](Math.max(size, ...all.map(([k]) => Number(k) + 1)));
+    const length = Math.max(size, ...all.map(([k]) => Number(k) + 1));
+    spend(length);
+    const out = new KINDS[kind](length);
     return Object.assign(out, first);
   }
   return Object.assign(isList ? [] : {}, first);
@@ -806,9 +813,18 @@ function choose(history, is, sent) {
 // The lines behind the text or the bytes that `is` accepts: { lines, inputs, result, to, text or bytes }, or null
 // when
 // no script handed out such a thing. `sent` are the bytes that are looked for, if they are known.
-export function sliceOf(records, is, { thread, sent } = {}) {
+export function sliceOf(records, is, { thread, sent, limits } = {}) {
+  let shadow;
+  const seen = (history) => ({ shadow } = history.taint);
+  return withLimit(
+    () => `step ${shadow?.steps ?? 0} of the trace`,
+    () => slicedOf(records, is, { thread, sent, seen }),
+    limits,
+  );
+}
+function slicedOf(records, is, { thread, sent, seen }) {
   for (const t of thread ? [thread] : threadsOf(records)) {
-    const history = new History(records, t, is);
+    const history = new History(records, t, is, seen);
     const best = choose(history, is, sent);
     if (!best) continue;
     const { slice, to, text, bytes } = best;

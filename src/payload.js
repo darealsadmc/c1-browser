@@ -17,11 +17,11 @@ const sentOf = (handed) => (handed.isBytes ? Buffer.from(textOf(handed), 'latin1
  * What went out as the text or bytes that `is` accepts: { handed } with the steps in its pieces, or { others }: names of
  * ways out that took something else made of readings, for telling why there is no answer.
  */
-export function findSent(records, is) {
+export function findSent(records, is, { limits } = {}) {
   const others = new Map();
   for (const thread of threadsOf(records)) {
     const wanted = (h) => is(sentOf(h));
-    const { handed, odd } = follow(records, thread, { wanted, watch: new PutBy(wanted) });
+    const { handed, odd } = follow(records, thread, { wanted, watch: new PutBy(wanted), limits });
     const those = handed.filter(wanted);
     // The same text goes through JSON.stringify's result, a Request and fetch; the one that sends says it best.
     const found = those.find((h) => WAYS_OUT.test(h.to)) ?? those.at(-1);
