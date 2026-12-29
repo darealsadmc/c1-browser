@@ -53,7 +53,7 @@ test('a name given in the code stands wherever the same thing does', { skip, tim
   assert.match(renamed, /x\._0x3c\(1\)/, 'a property of something else keeps its name');
 
   // Behind a name that is longer than the one in the file, the pointer still means what it is on.
-  assert.ok(await menuOn('q)', 0));
+  assert.ok(await menuOn('q'));
   assert.match(await until('the form', menu, Boolean), /^q variable, 2 places/);
   await name('address');
   await until('the parameter', code, (text) => /sendEvent\(address\)[\s\S]*fetch\(address\)/.test(text));

@@ -34,7 +34,7 @@ test('the page opens what the agent asks about', { skip, timeout: 60000 }, async
 
   await c1(`document.querySelector('[data-agent=follow]').click()`);
   assert.match(await until('the event', detail, Boolean), /event/);
-  asks('code', { script: 1, line: 2, column: 1 });
+  asks('code', { script: 0, line: 2, column: 1 });
   const line = () => c1(`location.hash.startsWith('#Code') || document.querySelector('#tabs [aria-current]')?.textContent.startsWith('Code') ? document.querySelector('#view .lines')?.innerText ?? '' : ''`); // prettier-ignore
   assert.match(await until('the script', line, Boolean), /function b/);
 
