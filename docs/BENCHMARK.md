@@ -153,6 +153,31 @@ not the right one, and what is compared are pieces of handlers.
 This is a measurement and no feature yet: C1 has no command that carries notes from one version to the next. `carriedByFormula` in
 `bench/benchmark/versions.js` is small enough to become one.
 
+## The next version of an ordinary script
+
+`node bench/benchmark/libraries.js OLD.js NEW.js [--others]` asks how many names `compare_code` brings over. Two published versions of a library
+are read. Every variable of the newer one first loses its name and gets one that says nothing (`$0`, `$1` ..., not in the order of the script).
+Then the functions are paired and the names carried over, and the names that the authors wrote in the newer version are the known answers.
+
+- **Functions, same name**: of the pairs that were found, how many have the same name in both versions. A pair without it can be right all the
+  same: the authors rename functions too (`has` became `hasOwn` in acorn), and many functions have no name of their own.
+- **Variables, back**: how many got the name that the authors gave them, of those whose name stands somewhere in both versions, and how many
+  got another one. That is an upper limit for wrong names, because renamed variables are among them.
+
+| Library | Functions old, new | Paired | Same name | Variables, back | Another name | Time |
+|---|---|---|---|---|---|---|
+| acorn 8.0.5, 8.18.0 | 297, 360 | 293 | 290 | 902 of 1076 | 33 | 0.7 s |
+| less 3.13.1, 4.8.1 | 836, 878 | 740 | 685 | 2209 of 2576 | 40 | 1.3 s |
+| *not seen before:* bignumber.js 9.3.1, 10.0.2 | 71, 72 | 70 | 70 | 374 of 377 | 1 | 0.3 s |
+| *not seen before:* bn.js 4.12.5, 5.2.5 | 191, 197 | 189 | 188 | 823 of 854 | 1 | 0.5 s |
+| *not seen before:* js-yaml 3.15.2, 4.3.2 | 204, 194 | 141 | 112 | 614 of 722 | 56 | 0.6 s |
+| *not seen before:* rxjs 6.6.7, 7.8.2 | 1417, 1057 | 369 | 291 | 717 of 1982 | 136 | 1.1 s |
+
+acorn and less were at hand while the comparison was written, so their rows say little about other scripts. The other four were chosen before any
+of them was tried, and this is their first result. Small steps come back nearly whole. Where a library was rewritten, as js-yaml and rxjs were
+between these versions, one name in twelve to one in six is not the one the authors chose, and most of rxjs is not paired at all. Measured on
+2026-12-29. A minifier that also changes the code, not only the names, is not measured here.
+
 ## Real targets
 
 Two scripts of others that the user chose, measured on 2026-12-29 before anything was built for them. Each page was only loaded and watched, with
