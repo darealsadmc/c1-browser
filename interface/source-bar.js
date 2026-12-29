@@ -40,8 +40,8 @@ export function sourceBar(app, { pinned, muted }, { toggle, hidden }) {
   ];
 }
 
-// The menu of a row: what it comes from can be pinned or muted.
-export function sourceMenu({ pinned, muted }, sources, { toggle, x, y }) {
+// The menu of a row: what it comes from can be pinned or muted. `first` stands above that.
+export function sourceMenu({ pinned, muted }, sources, { toggle, x, y, first }) {
   const isIn = (list, source) => list.some((s) => s.kind === source.kind && s.value === source.value);
   const act = (list, source, words) =>
     button(`${words[Number(isIn(list === 'pinned' ? pinned : muted, source))]} ${WORDS[source.kind]}  ${nameOf(source)}`, () => {
@@ -49,5 +49,5 @@ export function sourceMenu({ pinned, muted }, sources, { toggle, x, y }) {
       document.getElementById('menu').hidden = true;
     }, { title: source.value }); // prettier-ignore
   const rows = sources.flatMap((s) => [act('pinned', s, ['Pin', 'Unpin']), act('muted', s, ['Mute', 'Show again:'])]);
-  showMenu(x, y, ...rows);
+  showMenu(x, y, ...[first, ...rows].filter(Boolean));
 }

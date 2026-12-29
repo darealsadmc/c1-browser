@@ -88,12 +88,14 @@ export function nameVerbs({ str, int, open, traces, book, byModel, checkRefs }) 
         const me = who(by);
         if (!handlers.length && !functions.length)
           throw new Error(`Give handlers (${HANDLER}) or functions (${FUNCTION})`);
-        checkRefs(refs);
+        const seen = checkRefs(refs);
+        // The numbers of the open browser are given again after it was closed, so the time belongs to them.
+        const known = refs.map((ref) => (seen[ref] ? `${ref} at ${JSON.parse(seen[ref]).at}` : ref));
         const named = [
           ...functionsOf(recording, script, linesOf(functions, FUNCTION, /^\d+:\d+$/)),
           ...(await handlersOf(recording, script, linesOf(handlers, HANDLER, /^\d+(?:'\d+)?$/))),
         ];
-        const saved = named.map((n) => book.add({ ...n, refs, by: me, person: !byModel }));
+        const saved = named.map((n) => book.add({ ...n, refs: known, by: me, person: !byModel }));
         return {
           saved,
           note: byModel ? 'Another agent should look at them and say so with check_name' : undefined,

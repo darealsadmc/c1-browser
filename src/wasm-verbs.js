@@ -18,9 +18,9 @@ const BYTES = 64; // Of each change in memory
 const EXPERIMENT = 'An experiment with chosen inputs, not something that was recorded. The outside is cut off: imports only give what was chosen, or 0'; // prettier-ignore
 
 const COMPARED = [
-  'same: the same instructions and numbers, and every function, import, global and piece of data they name belongs to the one in the other module, with the same bytes at the places they name, up to the next place that a function names and at most 4096. What is called there has a state of its own',
+  'same: the same instructions and numbers, and every function, import, global and piece of data they name belongs to the one in the other module, with the same bytes at the places they name, up to the next place that a function names and at most 4096. A number below 1024 only counts as a place where a load adds it. What is called there has a state of its own',
   'moved: only numbers that can be places in memory are others, and the same bytes stand there. They are listed',
-  'unclear: the same instructions, but nothing tells whether what not_compared names belongs together, or, as data moved, whether other_data belongs to what the function reads',
+  'unclear: the same instructions, but nothing tells whether what not_compared names belongs together, or whether other_data belongs to what the function reads, as data moved or the place is a number below 1024',
   'changed: anything else. values: other numbers. outside: something else is called or read. other_data: other bytes at a place. alike: the share of equal pieces of three instructions. A pair that is only "much alike" is a guess',
 ];
 const hex = (n) => `0x${n.toString(16).padStart(6, '0')}`;
@@ -37,7 +37,7 @@ const valueText = (v) =>
 const printed = (bytes) => Buffer.from(bytes).toString('latin1').replace(/[^ -~]/g, '.'); // prettier-ignore
 
 // One module, and what was already found out about it.
-class Module {
+export class Module {
   constructor(bytes) {
     this.bytes = bytes;
     this.m = readModule(bytes);

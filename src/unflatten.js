@@ -7,13 +7,15 @@
 // known both ways are followed. So every state gives one block, however the next state is calculated, and loops and
 // branches are made of the blocks (src/flat-text.js). If anything stays unclear, the loop is left as it is. Nothing
 // here is a guess from a run.
-import { isPlain, written } from './constants.js';
+import { written } from './constants.js';
 import { choiceOf, decisionOf, replaced } from './flat-choice.js';
 import { EVERY_LOOP, FlatStart, statement, Unclear, unclear } from './flat-start.js';
 import { EXIT, textOfBlocks } from './flat-text.js';
 import { bare } from './origins.js';
+import { withParts } from './rewrite.js';
 import { below, isFunction, walk } from './scopes.js';
 import { Unknown } from './small-run.js';
+import { isAlwaysThere } from './standard.js';
 
 const MOST = 3000; // Blocks of one loop
 const LOOP = /^(For|While|DoWhile)Statement$/;
@@ -24,7 +26,7 @@ const NOTHING = { type: 'EmptyStatement' };
 /** `why`, for tests: gets the reason for each loop that is left as it is. */
 export function unflatten(round, why = () => {}) {
   const { change, scope } = round;
-  for (const node of round.nodes) {
+  for (const node of round.each(round.nodes)) {
     if (!LOOP.test(node.type)) continue;
     const labels = [];
     let whole = node;
@@ -47,7 +49,8 @@ export function unflatten(round, why = () => {}) {
       round.state.left = (round.state.left ?? 0) + (machine.start.isPartial ? 0 : left);
       if (calledAs && usesCalls && !machine.start.isPartial) (round.state.calledHere ??= new Set()).add(calledAs);
     } catch (e) {
-      if (!(e instanceof Unclear || e instanceof Unknown)) throw e;
+      if (!(e instanceof Unclear || e instanceof Unknown))
+        round.state.failures.add('unflatten', e, node.start, 'this loop stayed as it was');
       why(node, e.message);
     }
   }
@@ -119,7 +122,29 @@ class Machine {
     const text = textOfBlocks(this.#blocks, entry, this.#labelsTaken());
     if (text === null) unclear('jumps that no loop can stand for');
     const names = this.#hoisted.size ? `let ${[...this.#hoisted].join(', ')};\n` : '';
-    return { text: names ? `{\n${names}${text}\n}` : text, before: this.start.isPartial ? [] : before };
+    const lost = this.#lost();
+    const made = names ? `{\n${names}${text}\n}` : text;
+    // A state that others can see keeps its declaration.
+    const isKept = this.start.isPartial || this.#shared.length > 0;
+    return { text: lost.length ? `var ${lost.join(', ')};\n${made}` : made, before: isKept ? [] : before };
+  }
+  // The state that other scripts of the page can read.
+  get #shared() {
+    return [...this.state].filter((v) => this.round.isShared(v));
+  }
+  // Variables that only something declares which is left out. They exist all the same.
+  #lost() {
+    const isLeft = (id) => {
+      const { parents } = this.scope;
+      for (let x = parents.get(id); x && x !== this.whole; x = parents.get(x))
+        if (this.#passed.has(x) && !/^(Block|If|Switch)/.test(x.type) && !this.#touches(x)) return false;
+      return true;
+    };
+    return this.scope.variables
+      .filter((v) => v.kind === 'var' && v.scope.node === this.home && !this.#hoisted.has(v.name))
+      .filter((v) => (this.state.has(v) ? this.round.isShared(v) : v.refs.length || this.round.isShared(v)))
+      .filter((v) => v.declared.every((id) => this.start.isInside(id) && isLeft(id)))
+      .map((v) => v.name);
   }
   // An ordinary loop with a counter would only be written out round by round, and is easier to read as it is. There the
   // number goes on in the same way whatever was chosen, and rounds with different numbers do the same.
@@ -137,7 +162,8 @@ class Machine {
     const vary = [...ways[0].keys()].filter(
       (v) => this.start.isPartial || new Set(ways.map((way) => way.get(v))).size > 1,
     );
-    if (!vary.every((v) => this.start.isFixed(v))) unclear('a parameter that changes begins with several values');
+    if (!vary.every((v) => this.start.isFixed(v) || this.start.changesOnlyInside(v)))
+      unclear('a parameter that changes begins with several values');
     const testOf = (way) => ['js', vary.map((v) => this.#testFor(v, way.get(v))).join(' && '), true];
     const others = this.start.isPartial
       ? {
@@ -213,7 +239,22 @@ class Machine {
   #next(held, isFirst = false) {
     const { test, update } = this.node;
     if (update && !isFirst) this.run.value(update, held);
-    return test && !this.run.value(test, held) ? this.#exit() : this.#top(held);
+    return test && !this.run.value(test, held) ? this.#leave(held) : this.#top(held);
+  }
+  // Out of the loop. Another script can read a state that stands at the top, so there it gets its last value.
+  #leave(held) {
+    const shared = this.#shared;
+    if (!shared.length) return this.#exit();
+    return this.#block(`left ${this.#keyOf(held)}`, (block) => {
+      for (const v of shared) {
+        const value = held.get(v);
+        const isPlainValue = value === null || typeof value !== 'object';
+        if (!held.has(v) || !isPlainValue || !this.round.canWrite(value))
+          unclear('another script could read the state');
+        block.body.push(`${v.name} = ${written(value)};`);
+      }
+      block.end = { go: this.#exit() };
+    });
   }
   #exit() {
     return this.#block(EXIT, (block) => (block.end = { stop: EXIT }));
@@ -307,7 +348,7 @@ class Machine {
         if (node.type === 'ContinueStatement') return end({ go: this.#next(held) });
         let to = node.label ? null : up;
         while (to && !to.isSwitch) to = to.up;
-        return to ? to.up : end({ go: this.#exit() });
+        return to ? to.up : end({ go: this.#leave(held) });
       }
       case 'Rest':
         block.body.push(this.#restWritten(node, held));
@@ -359,7 +400,8 @@ class Machine {
       const x = node.type === 'ExpressionStatement' ? node.expression : node;
       const rest = (target, value) => {
         const list = value?.type === 'SequenceExpression' ? value.expressions : [value];
-        if (target && this.#isState(target)) return [...list.slice(0, -1), { ...x, right: list.at(-1) }].map(statement);
+        if (target && this.#isState(target))
+          return [...list.slice(0, -1), withParts(x, { right: list.at(-1) })].map(statement);
         return [...list.slice(0, -1).map(statement), { type: 'Rest', of: node, target, value: list.at(-1) }];
       };
       if (x.type === 'VariableDeclaration') {
@@ -393,10 +435,21 @@ class Machine {
       this.#hoisted.add(v.name);
     }
   }
+  // Whether a condition can only give a value. A name that is declared nowhere can fail, and an operator that makes a
+  // number or a text of an object calls what that object says.
+  #onlyGives(x) {
+    if (/^(Literal|ThisExpression|FunctionExpression|ArrowFunctionExpression)$/.test(x.type)) return true;
+    if (x.type === 'Identifier') return !!this.scope.of.get(x) || isAlwaysThere(x.name);
+    if (x.type === 'UnaryExpression' && x.operator === 'typeof' && x.argument.type === 'Identifier') return true;
+    if (x.type === 'UnaryExpression') return /^(!|void|typeof)$/.test(x.operator) && this.#onlyGives(x.argument);
+    if (x.type === 'LogicalExpression' || /^[!=]==$/.test(x.operator))
+      return this.#onlyGives(x.left) && this.#onlyGives(x.right);
+    return false;
+  }
   #fork(test, yes, no, held) {
     if (this.#touches(test)) unclear('a condition changes the state');
     return {
-      test: ['js', this.#written(test, held), isPlain(test)],
+      test: ['js', this.#written(test, held), this.#onlyGives(test)],
       yes: { go: this.#at(yes, held) },
       no: { go: this.#at(no, held) },
     };
@@ -448,9 +501,11 @@ class Machine {
     if (x.type === 'LogicalExpression' && x.operator === '&&') return made(x.left, x.right, null);
     if (x.type === 'LogicalExpression' && x.operator === '||') return made(x.left, null, x.right);
     if (x.type !== 'AssignmentExpression') return null;
-    const found = choiceOf(x.right);
+    // `a += …` and `a[n] = …` read something first.
+    const isRead = x.operator !== '=' || x.left.type !== 'Identifier';
+    const found = choiceOf(x.right, isRead ? [x.left] : []);
     if (!found) return null;
-    const withPart = (to) => ({ ...x, right: replaced(x.right, found.node, to) });
+    const withPart = (to) => withParts(x, { right: replaced(x.right, found.node, to) });
     return made(found.test, withPart(found.yes), withPart(found.no));
   }
 

@@ -17,7 +17,8 @@ export class CodeView {
   #state = this.#fresh();
   #on;
 
-  // on: { event(id), xref(function key), follow(function), site(site, call), resultOf(id), moved(), hover(offset),
+  // on: { menu(offset, event) for a press with the right button,
+  // event(id), xref(function key), follow(function), site(site, call), resultOf(id), moved(), hover(offset),
   // isInPage }. With `isInPage` it can be higher than the window and something around it scrolls.
   constructor(on) {
     this.#on = on;
@@ -26,6 +27,11 @@ export class CodeView {
     this.scroller.onscroll = () => this.#fill();
     this.scroller.onclick = (e) => this.#pressed(e);
     if (on.hover) this.scroller.onpointermove = (e) => this.#over(e);
+    if (on.menu)
+      this.scroller.oncontextmenu = (e) => {
+        const at = this.#offsetAt(e);
+        if (at !== undefined && getSelection().isCollapsed) on.menu(at, e);
+      };
     if (on.isInPage) this.#followPage();
     new ResizeObserver(() => requestAnimationFrame(() => this.#fill())).observe(this.scroller);
   }
@@ -54,6 +60,7 @@ export class CodeView {
       hitSize: 0,
       hit: -1,
       only: false,
+      given: [],
     };
   }
 
@@ -102,6 +109,11 @@ export class CodeView {
       doc: this.#doc,
       at: this.#state.here?.[0] ?? this.#lines.at[this.#rows[Math.floor(this.scroller.scrollTop / ROW)]] ?? 0,
     };
+  }
+  // Names that somebody gave, over those of the file: [{ at, end, name, title, isShort }] in their order.
+  setNames(given) {
+    this.#state.given = given;
+    this.#fill();
   }
   setMarks(marks) {
     this.#marks = marks;
@@ -214,7 +226,7 @@ export class CodeView {
       this.goTo(Number(at));
       return;
     }
-    if (query && !place) state.hits = this.#hits(query);
+    if (query && !place) state.hits = this.#withGiven(query, this.#hits(query));
     state.hitSize = state.hits.reduce((n, h) => Math.max(n, h.end - h.at), 0);
     if (state.hits.length) this.step(0);
     else this.#fill();
@@ -239,6 +251,14 @@ export class CodeView {
     }
     return out;
   }
+  // A name somebody gave is found as well, although it is not in the text.
+  #withGiven(query, hits) {
+    const words = query.toLowerCase();
+    const found = this.#state.given.filter((g) => g.name.toLowerCase().includes(words));
+    if (!found.length) return hits;
+    const known = new Set(hits.map((h) => h.at));
+    return [...hits, ...found.filter((g) => !known.has(g.at))].sort((a, b) => a.at - b.at);
+  }
   // To the next hit, or with 0 to the first one from here on.
   step(by) {
     const { hits, hit, here } = this.#state;
@@ -262,11 +282,15 @@ export class CodeView {
   }
 
   // --- The character under the pointer
-  #over({ clientX, clientY, target }) {
+  #over(e) {
+    const at = this.#offsetAt(e);
+    if (at !== undefined) this.#on.hover(at);
+  }
+  #offsetAt({ clientX, clientY, target }) {
     const node = target.closest?.('.line');
     const spot = document.caretPositionFromPoint(clientX, clientY);
     const code = node?.querySelector('.text');
-    if (!code?.contains(spot?.offsetNode)) return;
+    if (!code?.contains(spot?.offsetNode)) return undefined;
     const range = document.createRange();
     range.setStart(code, 0);
     range.setEnd(spot.offsetNode, spot.offset);
@@ -275,11 +299,21 @@ export class CodeView {
     let left = String(range).length - (indent === CONTINUED ? 0 : indent * INDENT);
     let at = this.#lines.at[line];
     for (const piece of piecesOf(this.#doc.text, this.#doc.layout, line, this.#state)) {
-      if (!piece.added) at = piece.at + Math.max(0, Math.min(left, piece.text.length - 1));
-      left -= piece.text.length;
+      // A given name is longer or shorter than what the file has there.
+      const given = piece.added ? [] : within(this.#state.given, piece.at, piece.at + piece.text.length);
+      let more = 0;
+      for (const g of given) {
+        const long = g.end - g.at;
+        const shown = g.name.length + (g.isShort ? long + 2 : 0);
+        const from = g.at - piece.at + more;
+        if (left >= from && left < from + shown) return g.at;
+        if (left >= from) more += shown - long;
+      }
+      if (!piece.added) at = piece.at + Math.max(0, Math.min(left - more, piece.text.length - 1));
+      left -= piece.text.length + given.reduce((n, g) => n + g.name.length + (g.isShort ? 2 : g.at - g.end), 0);
       if (left < 0) break;
     }
-    this.#on.hover(at);
+    return at;
   }
 
   // --- What was pressed

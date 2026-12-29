@@ -21,8 +21,12 @@ export class Tracer {
   #asked = 0;
   #opened = '';
 
-  // make() starts the worker; later() draws the page again
-  constructor(make, later) {
+  #start;
+  #end = () => {}; // Says that the lifting is over
+
+  // make() starts the worker; later() draws the page again; start() is that of jobs.js
+  constructor(make, later, start = () => () => {}) {
+    this.#start = start;
     this.#make = make;
     this.#later = later;
     const ask = ({ ask: what, ...question }) => this.ask(what, question);
@@ -31,6 +35,7 @@ export class Tracer {
 
   // Another recording. Nothing is read before somebody looks at the view.
   forget(source) {
+    this.#end();
     this.#worker?.terminate();
     this.#worker = null;
     this.#waiting.clear();
@@ -40,6 +45,21 @@ export class Tracer {
     this.error = '';
     this.now = { ...FIRST };
     this.#clear();
+  }
+  // The worker cannot be interrupted, so it goes, and what it knew with it.
+  stop() {
+    this.#end();
+    this.#worker?.terminate();
+    this.#worker = null;
+    this.#waiting.clear();
+    this.stage = this.threads = null;
+    this.error = 'Stopped';
+    this.#later(0);
+  }
+  again() {
+    this.#opened = '';
+    this.error = '';
+    this.#later(0);
   }
   #clear() {
     for (const name of ANSWERS) this[name].forget();
@@ -132,6 +152,9 @@ export class Tracer {
     this.error = '';
     this.since = Date.now();
     this.#clear();
+    this.#end();
+    const done = () => (this.stage?.all ? this.stage.done / this.stage.all : 0);
+    this.#end = this.#start({ name: () => this.stage?.stage ?? 'Reading the steps', done, stop: () => this.stop() });
     const threads = await this.ask('threads');
     if (this.#opened !== key) return;
     if (threads.error) this.error = threads.error;
@@ -143,6 +166,7 @@ export class Tracer {
       else this.meta = meta;
       if (this.meta && this.now.n >= this.meta.steps) this.now.n = 0;
     }
+    this.#end();
     this.stage = null;
     this.#later(0);
   }

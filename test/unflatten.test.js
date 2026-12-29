@@ -5,6 +5,8 @@ import vm from 'node:vm';
 import { asFunctions, CHOOSE, flattened, HOLD, PROGRAMS, WRITE } from '../bench/flattened.js';
 import { deobfuscate } from '../src/deobfuscate.js';
 
+const NOT_RUN = 'flattened loops were opened from the text alone: the code was not run to see that it does the same';
+
 const results = (code, inputs) => {
   const context = vm.createContext({});
   vm.runInContext(code, context);
@@ -26,7 +28,7 @@ for (const [name, program] of Object.entries(PROGRAMS)) {
             const { code, counts, notes } = await deobfuscate(before);
             assert.equal(counts.unflattened, 1, kind);
             assert.doesNotMatch(code, /switch|\b(s|t|now|s_at)\b/, `nothing is left of the state, ${kind}`);
-            assert.deepEqual(notes, [], kind);
+            assert.deepEqual(notes, [NOT_RUN], kind);
             assert.deepEqual(results(code, program.inputs), known, kind);
           }
         }
@@ -88,6 +90,7 @@ test('several functions in one, chosen by the number they begin with', async () 
   assert.match(code, /at === (5|31)/);
   assert.doesNotMatch(code, /never|\bs [=!]/);
   assert.match(notes.join(), /1 statements? .*no state leads to/);
+  assert.ok(notes.includes(NOT_RUN));
   assert.deepEqual(results(code, [0, 1, 2, 7]), results(source, [0, 1, 2, 7]));
 });
 
@@ -165,8 +168,14 @@ test('a parameter that only holds the state, whoever calls the function', async 
   const source = `function run(x, s) { let out = ''; for (s = 5; s != 9; ) { if (s == 5) { out += 'a'; s = x ? 7 : 9; } else if (s == 7) { x--; s = 5; } } return out; }`; // prettier-ignore
   const { code, counts, notes } = await deobfuscate(source);
   assert.equal(counts.unflattened, 1);
-  assert.deepEqual(notes, []);
+  assert.deepEqual(notes, [NOT_RUN]);
   assert.deepEqual(results(code, [0, 3]), ['a', 'aaaa']);
+});
+test('a variable of the loop that is read after it keeps the loop as it was', async () => {
+  const source = `function run(x) { var s = 1; while (s != 9) { var c = s; if (c == 1) { x += 1; s = 2; } else if (c == 2) { x += 3; s = 9; } } return x + c; }`; // prettier-ignore
+  const { code, notes } = await deobfuscate(source);
+  assert.deepEqual(notes, []); // Not only taken back by the guard
+  assert.deepEqual(results(code, [0, 5]), results(source, [0, 5]), code);
 });
 test('beginnings that are not known keep the loop as it was', async () => {
   const source = `const run = (function () {

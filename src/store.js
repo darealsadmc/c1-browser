@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS requests(id INTEGER PRIMARY KEY, instance INTEGER REF
 CREATE TABLE IF NOT EXISTS scripts(id INTEGER PRIMARY KEY, instance INTEGER REFERENCES instances(id), target TEXT, url TEXT, kind TEXT, hash TEXT, stack TEXT, line INTEGER, col INTEGER, world TEXT, failed INTEGER, maker INTEGER);
 CREATE TABLE IF NOT EXISTS frames(id INTEGER PRIMARY KEY, instance INTEGER REFERENCES instances(id), url TEXT, direction TEXT, opcode INTEGER, body TEXT);
 CREATE TABLE IF NOT EXISTS gaps(id INTEGER PRIMARY KEY, instance INTEGER REFERENCES instances(id), what TEXT, detail TEXT);
-CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, target TEXT, kind TEXT, text TEXT, refs TEXT, data TEXT, created TEXT, updated TEXT, state TEXT, tests TEXT);
+CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, target TEXT, kind TEXT, text TEXT, refs TEXT, data TEXT, created TEXT, updated TEXT, state TEXT, tests TEXT, decided TEXT, history TEXT);
 CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, instance INTEGER REFERENCES instances(id), item INTEGER, data TEXT, UNIQUE(instance, item));
 CREATE TABLE IF NOT EXISTS texts(id INTEGER PRIMARY KEY, instance INTEGER REFERENCES instances(id), target TEXT, url TEXT, title TEXT, taken TEXT, moment TEXT, hash TEXT);
 CREATE TABLE IF NOT EXISTS names(id INTEGER PRIMARY KEY, kind TEXT, script TEXT, start INTEGER, stop INTEGER, opcode TEXT, name TEXT, note TEXT, refs TEXT, by TEXT, person INTEGER, created TEXT, code TEXT);
@@ -46,7 +46,7 @@ export class Store {
     patiently(() => this.db.exec(SCHEMA));
     // Stores of earlier versions lack these.
     this.#columns('scripts', { line: 'INTEGER', col: 'INTEGER', world: 'TEXT', failed: 'INTEGER', maker: 'INTEGER' });
-    this.#columns('notes', { state: 'TEXT', tests: 'TEXT' });
+    this.#columns('notes', { state: 'TEXT', tests: 'TEXT', decided: 'TEXT', history: 'TEXT' });
     this.#columns('names', { uid: 'TEXT' });
     this.#columns('name_checks', { uid: 'TEXT', named: 'TEXT' });
     this.db.exec('CREATE UNIQUE INDEX IF NOT EXISTS names_uid ON names(uid); CREATE UNIQUE INDEX IF NOT EXISTS checks_uid ON name_checks(uid);');

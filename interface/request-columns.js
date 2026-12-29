@@ -37,6 +37,9 @@ export class RequestColumns {
     this.#put(this.#names.filter((n) => n !== name));
   }
 
+  forget() {
+    this.#values.forget();
+  }
   want(question, count) {
     if (this.#names.length) this.#values.want({ ask: 'fields', names: this.#names, ...question }, count);
   }

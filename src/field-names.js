@@ -1,7 +1,6 @@
 // The names of fields that C1 itself uses in answers. A page can choose names too, such as those of headers, so whatever is not here (or in
 // OURS and LABELS of untrusted.js) is moved into a value and marked. One name on each line, so that two people can add some.
-export const FIELD_NAMES = `
-a
+export const FIELD_NAMES = `a
 able
 about
 act
@@ -17,6 +16,7 @@ algorithm
 algorithms
 algorithms_left_out
 alike
+all_bits
 allowed
 anonymous
 answer
@@ -28,6 +28,7 @@ apis_left_out
 argument
 arguments
 asked
+asked_in
 askers
 assumed
 at
@@ -37,10 +38,13 @@ b
 became
 because
 before
+behind_taken_over
 behind_this
+bits
 blob
 block
 body
+bookmarks
 both
 branches
 broke_in
@@ -48,11 +52,14 @@ browser_uses
 browsers
 built_in
 bytecode
+bytes
 c1
 c1/picture
+calculated
 calculations
 call
 called_by
+called_from
 caller
 callers
 calls
@@ -88,8 +95,10 @@ confidence
 constant
 constants
 contradicted
+contradictions
 control
 cookies
+copied
 copies
 could_not_open
 count
@@ -97,14 +106,17 @@ counts
 cut
 cut_off
 data
+decided_by_inputs
 decisions
 decoded
 depth
 dialog
 differences
+different
 different_values
 differs
 differs_for
+digits
 dispatcher
 does
 edges
@@ -133,6 +145,7 @@ fetch
 field
 fields
 fields_changed
+fields_left_out
 fields_there
 file
 files
@@ -155,6 +168,7 @@ function_at
 functions
 gaps
 gave
+given_to
 gives
 global
 global_changes
@@ -204,11 +218,14 @@ kept
 kinds
 known
 known_as
+labels
 last
 last_event
 last_ms
 last_seen
 later
+layers
+least
 left
 left_out
 left_out_are
@@ -219,6 +236,7 @@ letters
 level
 libraries
 like
+limit
 line
 lines
 listens
@@ -230,6 +248,7 @@ looked_for
 looked_through
 looks_like
 looks_like_a_dispatcher
+lost_readings
 machine
 made_by
 made_of
@@ -249,6 +268,7 @@ message
 messages
 mime
 missing
+missing_fields
 most
 most_common
 moved
@@ -257,6 +277,7 @@ ms
 named
 names
 near
+nearly_sent
 never
 never_ran
 never_reached
@@ -267,10 +288,13 @@ next_known_from_last
 not_all_reached
 not_called
 not_carried
+not_changed
 not_checked_yet
 not_compared
+not_counted
 not_explained
 not_in_the_code
+not_known
 not_proven
 not_readable
 not_run
@@ -280,6 +304,7 @@ not_the_page
 notes
 now
 number
+numbers
 of
 offset
 only_here
@@ -292,6 +317,7 @@ only_there
 opcode
 opcodes
 opcodes_explained
+opened
 opens
 operands
 other_data
@@ -327,13 +353,16 @@ process
 program
 programs
 proven
+put_by
 ran
 ran_length
 ran_longest_before
 ran_ms
+random_from
 raw
 reached
 read_at
+read_by
 read_there
 readable
 reading
@@ -354,13 +383,16 @@ removed
 renamed
 repeated
 replay
+replays
 req_headers
 request
 requests
 resp_headers
 restless
 result
+results
 returned
+revised
 right
 role
 row
@@ -372,6 +404,7 @@ same
 same_code_elsewhere
 same_readings
 same_text
+same_values
 same_vm
 saved
 schema
@@ -389,6 +422,7 @@ sent
 share
 shortest
 shown
+sides
 signal
 signature
 signs
@@ -402,6 +436,7 @@ size
 sizes
 slot
 smallest
+some
 stack
 stacks
 stands_at
@@ -423,6 +458,7 @@ tab
 table
 tables
 take
+taken_over
 takes
 tell
 tests
@@ -445,6 +481,8 @@ totals
 trace_bytes
 trap
 tried
+undecided
+unexplained
 unclear
 unknown
 unknown_page

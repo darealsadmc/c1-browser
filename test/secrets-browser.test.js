@@ -131,6 +131,11 @@ const NEEDS = {
     const eventOf = (name) => events.find((e) => JSON.stringify(e).includes(name)).event;
     return { ...x, login: eventOf('/login'), sent: eventOf('/sent') };
   },
+  // The same with the scripts of that recording.
+  async savedScripts(t, d) {
+    const x = await NEEDS.saved(t, d);
+    return { ...x, ...(await scriptsOf(d, x.saved)) };
+  },
 };
 async function scriptsOf(d, id) {
   const { scripts } = await d.open('show', { id });
@@ -151,6 +156,9 @@ const PARTS = {
   captured: { needs: 'capture', verbs: ['code', 'calls', 'deobfuscate'], sees: ['calls', 'code'] },
   replays: { needs: 'capture', verbs: ['replay', 'what_if', 'test'], sees: [] },
   traces: { needs: 'capture', verbs: ['taint', 'trace'], sees: [] },
+  parts: { needs: 'capture', verbs: ['compare_code', 'prove', 'simplify'], sees: [] },
+  extracted: { needs: 'saved', verbs: ['extract'], sees: [] },
+  tried: { needs: 'savedScripts', verbs: ['try_script'], sees: [] },
   vm: { needs: 'capture', verbs: ['vm'], sees: ['vm'] },
   stops: {
     needs: 'capture',
@@ -158,6 +166,7 @@ const PARTS = {
     sees: ['step', 'open_variable'],
   },
   payload: { needs: 'saved', verbs: ['payload'], sees: ['payload'] },
+  rebuilt: { needs: 'saved', verbs: ['rebuild'], sees: [] },
   page: {
     needs: 'browser',
     verbs: [

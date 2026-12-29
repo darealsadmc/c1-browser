@@ -4,6 +4,7 @@ import test from 'node:test';
 import { equal } from '../src/equal.js';
 import { formulaOf } from '../src/expression.js';
 import { text } from '../src/formula.js';
+import { proofVerbs } from '../src/proof-verbs.js';
 import { simplify } from '../src/simplify-bits.js';
 import { hasSolver } from '../src/solver.js';
 
@@ -56,6 +57,19 @@ test('what is only tested is told, and never put in the place of the formula', a
   // For fractions it is not true.
   const any = await simplify(mixed, { kinds: { x: 'number', y: 'number' } });
   assert.ok(!any.open.some((o) => text(o.to) === 'x + y'));
+});
+
+test('another sign of zero is told, where a step or the whole has one', async () => {
+  const kinds = { x: 'u8' };
+  const signed = await simplify(formulaOf('(x ^ x) + ~((~x | x) - ~x) + 1'), { kinds });
+  assert.equal(text(signed.formula), '-x');
+  assert.equal(signed.hasSign, true);
+  assert.ok(signed.proven.some((p) => p.hasSign));
+  const plain = await simplify(formulaOf('(x ^ y) + 2 * (x & y)'), { kinds: { x: 'u8', y: 'u8' } });
+  assert.equal(plain.hasSign, undefined);
+  const { simplify: verb } = proofVerbs({ str: () => ({}), int: () => ({}), flag: () => ({}) });
+  const said = await verb.run({ formula: '(x ^ x) + ~((~x | x) - ~x) + 1', kinds: 'x=u8' });
+  assert.match(said.note, /one gives 0 and the other -0/);
 });
 
 test('a BigInt that would fill the memory is left out and not calculated', { timeout: 60000 }, async () => {
