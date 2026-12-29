@@ -182,27 +182,21 @@ export function scriptDetail(box, id, { items, app, ask, choose, close }) {
     source.replaceChildren(el('p', { class: 'soft' }, 'Source not recorded: compiled before recording began.'));
     return;
   }
+  const text = app.small({ script: id });
+  source.replaceChildren(...(text.length ? section('Source', ...text) : []));
   ask({ ask: 'script', id }).then(s => {
     if (s.error) return;
     meta.replaceChildren(pairs({ url: s.url, id, kind: s.kind, size: s.size === undefined ? undefined : `${bytes(s.size)} (${s.size})`, 'sha-256': s.sha256, 'compiled t': `${since(s.at, app.start)} s`, 'compiled by': s.maker && place(s.maker), offset: s.line || s.column ? `${s.line}:${s.column}` : undefined }));
-    source.replaceChildren(...section(`Source${s.cut ? ' (first 200 KB)' : ''}`, s.text !== undefined && el('div', { class: 'orders' }, el('button', { class: 'plain', type: 'button', onclick: e => app.copy(s.text, e.target) }, 'Copy source')),
-      s.text === undefined ? (s.hex ? el('pre', { class: 'dump' }, dump(s.hex)) : el('p', { class: 'soft' }, 'not recorded')) : el('pre', {}, s.text)));
+    if (s.hex) source.replaceChildren(...section('Bytes', el('pre', { class: 'dump' }, dump(s.hex))));
   });
 }
 
 export function detail(box, item, { app, ask, choose, item: byId, close }) {
   const code = el('div');
-  const showCode = async who => {
-    const c = await ask({ ask: 'code', frame: who });
-    if (c.error) {
-      code.replaceChildren(el('p', { class: 'soft' }, c.error));
-      return;
-    }
-    const word = /^[\w$]+|^./.exec(c.text.slice(c.at))?.[0] ?? '';
-    const mark = el('mark', {}, word);
-    const pre = el('pre', {}, el('span', { class: 'soft' }, c.before), c.text.slice(0, c.at), mark, c.text.slice(c.at + word.length), el('span', { class: 'soft' }, c.after));
-    code.replaceChildren(...section(`${fnOf(who)}  ${spot(who)}${c.whole ? '' : '  (part)'}`), pre);
-    pre.scrollTop = mark.offsetTop - pre.offsetTop - pre.clientHeight / 2;
+  // Nothing to put here when the pane below the table shows it.
+  const showCode = who => {
+    const shown = app.small(who);
+    code.replaceChildren(...(shown.length ? section(`${fnOf(who)}  ${spot(who)}`, ...shown) : []));
   };
   const rest = el('div');
   const went = el('div');

@@ -18,7 +18,8 @@ export function morphChildren(old, next) {
     const known = keyOf(want) && byKey.get(keyOf(want));
     if (known && known !== at) old.insertBefore(known, at);
     const have = known || at;
-    if (!have || (!known && keyOf(have))) {
+    // What has a name is never made out of something else.
+    if (!have || (!known && (keyOf(have) || keyOf(want)))) {
       old.insertBefore(want, at);
       continue;
     }

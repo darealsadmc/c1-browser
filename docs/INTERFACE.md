@@ -26,6 +26,7 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 | Network | a request: time, status, host, path, type, sizes, duration, the function that asked, waterfall |
 | API | a browser API: calls, different values, last value, call sites. Opens every value and every call site |
 | Scripts | a compiled script (also `eval`, blob, WASM), a function, or a call between JavaScript and WASM. Opens source, SHA-256, what it used |
+| Code | a line of a script, laid out, with its line and column in the file and what was recorded at it |
 | Execution | what a script did: numbered steps inside the functions and tasks that led to them, the same as a call graph, or grouped by exact stack with the SHA-256 of what was sent |
 | Trace | an event in order. The same call from the same place again is one row with a number |
 | Breakpoints | where pages stop, what to be notified of, and what was hit |
@@ -44,9 +45,27 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   then, and the trace shows the rest paler. `,` and `.` go one event back and on, among those that pass the filter.
 - A page that stops is shown with its variables. They open like in DevTools, without running the page's code. F8 goes on, F10 goes to the
   next recorded call. `Replay to here` on an API call opens a window that stands at that call, see [STEPPING.md](STEPPING.md).
-- Keys: `/` filter, up and down or `j` and `k` rows, `Esc` close, `1` to `8` views.
+- Keys: `/` filter, up and down or `j` and `k` rows, `Esc` close, `1` to `9` views, `c` the code pane. In the Code view `Ctrl+F` search,
+  `n` and `p` next and last recorded place, `[` and `]` back and forward.
 - Requests copy as cURL or `fetch` with their cookies, bytes are shown as a hex dump.
 - Code without an address is named like in DevTools, `VM70:2:5`. Scripts Brave itself runs in a page are left out; `world:` shows them.
+
+## Code
+
+`Code` shows one script. The same view is in the details of every event, and with `c` in a pane below the table that follows the chosen row.
+
+- `src/tokens.js` splits JavaScript into tokens without a parser, `src/code-layout.js` puts them on lines. It only adds spaces and line ends and
+  never changes, drops or orders anything, so every character on the screen has its place in the file. The number before a line is
+  `line:column` in the file. A script of 1.3 MB takes about 0.2 s, in the worker. `As is` shows the text of the file, with long lines cut.
+  Code that already has short lines opens like that.
+- `src/code-marks.js` finds what was recorded at a character. Underlined with a colour: a call of the browser, with its last value and the least
+  number of calls behind the line; it opens the event. Underlined in grey: a function was called there, and `→ name` goes to it. `← name` at a
+  function says who called it and opens its callers. All of it follows the filter and the chosen time.
+- Marks come from call stacks of recorded events. A call without a mark may still have run. Copies of the same text on one page share marks.
+- `Recorded only` closes every function in which nothing was recorded.
+- Search takes text, `/regular expression/`, `line:column` of the file and `@offset`. Capital letters in the search make it exact.
+- Tokens are found by looking back, not with a grammar. Text that is not JavaScript is shown too, but may break in odd places. The line at the
+  top says from where brackets do not match.
 
 ## What it can do besides showing
 

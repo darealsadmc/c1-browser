@@ -294,7 +294,9 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] A filter language | M2 | 2 | JavaScript | host:cloudflare status:4xx down:>10k -type:font script:54 /pattern/ in every view
 - [x] Copy as cURL, fetch, JSON and TSV | M2 | 1 | JavaScript | One request with its headers and body as a command, or a whole table for a spreadsheet; bytes as a hex dump
 - [x] Keys for everything | M2 | 1 | JavaScript | / for the filter, arrows or j and k for rows, 1 to 7 for views
-- [~] Code view for minified code | M3 | 3 | JavaScript | Pretty-printed source with line numbers, folding, search, marks at every recorded call and jumps from caller to callee. The lines and their places are there; the view is missing
+- [x] Code view for minified code | M3 | 3 | JavaScript | Every script laid out by our own tokenizer, each line with its line:column in the file, folding, search (text, pattern, place, offset), marks with the last value at every recorded call, and the way from a call to its function, from a function to its callers, and back
+- [ ] Every use of a name | M3 | 3 | JavaScript | Click a variable and see all its uses in its scope. The tokenizer knows no scopes, so this needs a parser for the function in sight
+- [ ] Names somebody gave in the code view | M3 | 2 | JavaScript | A researcher renames _0x3cf252 once and reads the new name in every view, as in IDA; kept beside the recording, never written into the code
 - [ ] Same code compiled again | M3 | 2 | JavaScript | Turnstile compiled one eval of 1.3 MB once a second; the script list should fold equal texts and show what differs between nearly equal ones
 - [ ] Columns to choose | M5 | 1 | JavaScript | Hide, widen and add columns, remembered per view
 - [ ] Double-click on a recording | M5 | 2 | C++ | Windows opens .c1rec files in C1; comes with the installer
@@ -308,7 +310,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] Kinds of hosts | M2 | 2 | JavaScript | First party, ads and analytics, challenge and login, content delivery, as a tag and a filter (party:challenge) in every view. The list is short and written down with its reason; what it does not know is called third party, never guessed
 - [x] Slices and differences as JSON Lines | M2 | 3 | JavaScript | APIs, hosts, requests, scripts, functions, stacks, cookies and events of a time window as rows in a fixed order with their units, and what differs between two windows or two recordings: in the page, as "slice" command and for agents
 - [ ] Event timeline | M2 | 3 | TypeScript | Everything a page did, in order, on one time axis
-- [ ] Code beside each event | M2 | 3 | TypeScript | From "this function read the canvas" straight to that function
+- [x] Code beside each event | M2 | 3 | JavaScript | The details of an event show its function in the code view, and a pane below every table follows the chosen row
 
 ## Proof
 
@@ -438,3 +440,5 @@ Each is one line: `- [state] Topic | the contradiction | the outcome`. State: `x
 - [x] Whose scripts count | Brave runs scripts of its own in every page, and they were counted as the site's | Left out of all numbers and lists; `world:` in the filter shows them
 - [x] A counter that was called exact | The view called the counter of the engine exact, but it is only written at the 1st, 2nd, 4th, 8th call, so the true number can be almost twice as high | Shown as a least number everywhere until the engine writes last numbers
 - [x] One worker or several | The user asked for three agents at once, while one category at a time was the rule and there is one source tree and 16 GB of memory | Three workers with categories that touch different files. Each still finishes one feature before the next, only one changes the engine, and one heavy job runs at a time
+- [x] Prettier or our own layout | Prettier writes nicer code, but takes seconds for a megabyte, stops at broken code and does not say where a character came from | Our own tokenizer and layout that only add spaces and line ends. Prettier stays for the `code` command
+- [x] Two functions that begin at the same character | A script that starts with a function and that function both begin at 0, and were one function in tree, graph and stacks | A function is known by its begin and its end

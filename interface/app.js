@@ -1,7 +1,8 @@
 // The C1 page: one state and its views. The worker sends what happened; the views show the part that passes the filters.
 import { agents } from './agents.js';
 import { Lanes, Strip } from './charts.js';
-import { functionDetail, stackDetail } from './calls-detail.js';
+import { functionDetail, siteDetail, stackDetail } from './calls-detail.js';
+import { Code } from './code-panes.js';
 import { apiDetail, detail, scriptDetail } from './detail.js';
 import { execution } from './execution-view.js';
 import { filterOf, only as term } from './filter.js';
@@ -17,7 +18,7 @@ import { stretchBar, stretchDiff } from './stretches.js';
 import { Visits } from './visits.js';
 
 const $ = id => document.getElementById(id);
-const TABS = ['Overview', 'Network', 'API', 'Scripts', 'Execution', 'Trace', 'Breakpoints', 'Agents'];
+const TABS = ['Overview', 'Network', 'API', 'Scripts', 'Code', 'Execution', 'Trace', 'Breakpoints', 'Agents'];
 const items = [];
 let totals = []; // The engine's own numbers of calls, without who made them
 let pages = [];
@@ -39,7 +40,7 @@ let removing = false;
 let checked = false; // Whether Claude is connected; that takes a second, so only when somebody looks.
 
 const app = {
-  state: { tab: decodeURIComponent(location.hash.slice(1)) || 'Overview', page: null, span: 0, range: null, head: null, query: '', kind: '', show: 'all', part: 'scripts', party: '', counted: false, how: 'tree', focus: null, closed: new Set(), row: null, a: null, sort: {}, dismissed: [], chosen: null, paused: false, picked: false },
+  state: { tab: decodeURIComponent(location.hash.slice(1)) || 'Overview', page: null, span: 0, range: null, head: null, query: '', kind: '', show: 'all', part: 'scripts', party: '', counted: false, how: 'tree', focus: null, closed: new Set(), code: undefined, dock: false, row: null, a: null, sort: {}, dismissed: [], chosen: null, paused: false, picked: false },
   set(more) {
     Object.assign(app.state, more);
     draw();
@@ -148,6 +149,21 @@ const app = {
     aside(`function ${name}`, box => functionDetail(box, name, { app, ask, about: about(), choose, close: () => choose(null) }));
   },
   stack: key => aside(`stack ${key}`, box => stackDetail(box, app.traced.data.find(g => g.key === key), { app, ask, choose, close: () => choose(null) })),
+  event: id => choose(id),
+  site: (site, call) => aside(`site ${site?.at ?? call?.at}`, box => siteDetail(box, { site, call }, { app, choose, close: () => choose(null) })),
+  // What marks in code are about, and how much there is by now.
+  recorded: () => ({ about: about(), count: items.length }),
+  code: who => code.open(who),
+  // The code of a place for the details: small, or below the table when that pane is open.
+  small(who) {
+    if (!docked()) return code.small(who);
+    code.follow(who);
+    return [];
+  },
+  setDock(dock) {
+    app.set({ dock });
+    if (dock) code.follow(items[app.state.chosen - 1]?.who);
+  },
   api: name => aside(`api ${name}`, box => apiDetail(box, name, { items: ofPage(), app, choose, close: () => choose(null) })),
 };
 const ofPage = () => items.filter(i => i && (app.state.page === 'all' || i.page === current()?.id));
@@ -176,6 +192,15 @@ const ask = question => new Promise(answer => {
   waiting.set(++asked, answer);
   worker.postMessage({ ...question, to: asked });
 });
+
+const code = new Code({ app, ask, dock: $('dock') });
+const docked = () => app.state.dock && innerWidth >= 900 && app.state.tab !== 'Code';
+// The script that did most of what is recorded, until somebody chooses one.
+function busiest() {
+  const n = new Map();
+  for (const { who, world } of ofPage()) if (!world && who?.script !== undefined) n.set(who.script, (n.get(who.script) ?? 0) + 1);
+  return [...n].sort((a, b) => b[1] - a[1])[0]?.[0];
+}
 
 // Not more often than drawing is quick, so that a busy site cannot make the page slow.
 let cost = 0;
@@ -216,6 +241,8 @@ function read(files) {
   sourced = { page: undefined, count: -1, at: 0 };
   app.left = app.change = null;
   app.sources = [];
+  app.state.code = undefined;
+  code.forget();
   opened = files ? [...files].map(f => f.name) : null;
   worker = new Worker(policy ? policy.createScriptURL('') : 'worker.js', { type: 'module' });
   worker.onmessage = hear;
@@ -446,6 +473,8 @@ function drawView() {
   app.room = view.clientWidth;
   app.grids.clear();
   $('strip').hidden = true; // Until a view shows events
+  $('dock').hidden = !docked();
+  $('docked').setAttribute('aria-pressed', String(app.state.dock));
   const { tab, span, page } = app.state;
   if (tab === 'Open') {
     show(message('Open a recording', '.c1rec, one or more parts of a session. Drop them here or choose them. Kept recordings are in "C1 recordings" in the profile folder.',
@@ -471,6 +500,13 @@ function drawView() {
     return;
   }
   const { list, from, to, start } = chosenItems();
+  if (tab === 'Code') {
+    findScripts(page === 'all' ? null : current()?.id, items.length);
+    app.state.code ??= busiest();
+    show(el('div', { class: 'whole code-tab', 'data-own': true, 'data-key': 'code' }));
+    code.draw(view.querySelector('.code-tab'), app.state.code);
+    return;
+  }
   if (!list.length) {
     show(message('No events', opened || pages.length ? (wanted() || span !== '0' && span ? 'Nothing matches the filter or time range.' : 'This page has none yet.') : 'Open a site to record it.'));
     return;
@@ -499,6 +535,7 @@ function choose(id) {
   app.state.chosen = id;
   box.hidden = !id;
   if (id) later(0);
+  if (id && docked() && !items[id - 1]?.who) code.follow();
   if (id) detail(box, items[id - 1], { app, ask, choose, item: id => items[id - 1], close: () => choose(null) });
 }
 
@@ -561,6 +598,7 @@ $('pause').onclick = () => {
   $('pause').setAttribute('aria-label', app.state.paused ? 'Resume' : 'Pause');
   if (!app.state.paused) draw();
 };
+$('docked').onclick = () => app.setDock(!app.state.dock);
 $('head').onclick = () => app.set({ head: null });
 $('keep').onclick = async () => {
   await request('keep');
@@ -581,11 +619,17 @@ ondrop = e => {
 };
 $('full').onclick = () => window.open(location.href);
 $('full').hidden = innerWidth >= 900;
+const CODE_KEYS = { '[': v => v.back(), ']': v => v.forward(), n: v => v.stepMark(1), p: v => v.stepMark(-1) };
 onkeydown = e => {
   if (e.key === 'Escape') {
     if (document.activeElement === $('find')) $('find').blur();
     else if ($('detail').hidden && app.state.head !== null) app.set({ head: null });
     else choose(null);
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key === 'f' && app.state.tab === 'Code') {
+    e.preventDefault();
+    code.focusSearch();
     return;
   }
   if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName)) return;
@@ -595,6 +639,8 @@ onkeydown = e => {
   else if (stands) app[e.key === 'F8' ? 'goOn' : 'stepOn'](stands.pid);
   else if (e.key === '.' || e.key === ',') stepEvent(e.key === '.' ? 1 : -1);
   else if (e.key === '/') $('find').focus();
+  else if (e.key === 'c') app.setDock(!app.state.dock);
+  else if (app.state.tab === 'Code' && CODE_KEYS[e.key]) CODE_KEYS[e.key](code.view);
   else if (TABS[e.key - 1]) app.open(TABS[e.key - 1]);
   else return;
   e.preventDefault();

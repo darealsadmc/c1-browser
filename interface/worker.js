@@ -1,9 +1,12 @@
 // Reads the recording while the browser writes it, and answers questions about it. The page stays quick, whatever a site does.
 import { callGraph, executionTree, functionKey, isStep, stackGroups } from './execution.js';
+import { layoutOf } from './code-layout.js';
+import { marksOf, sameText } from './code-marks.js';
 import { fromFiles } from './files.js';
 import { filterOf } from './filter.js';
 import { partyOf } from './parties.js';
 import { unpackLater } from './platform.js';
+import { Places } from './places.js';
 import { Reader } from './reader.js';
 import { difference, jsonLines, slice } from './slice.js';
 
@@ -124,15 +127,21 @@ const answers = {
     const text = typeof source === 'string';
     const bytes = text ? new TextEncoder().encode(source) : source;
     const digest = bytes && globalThis.crypto?.subtle && new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
-    return { url, kind, line, column, at, maker, page, size: source?.length, sha256: digest && hex(digest), ...(text ? { text: source.slice(0, SHOWN), cut: source.length > SHOWN } : bytes && { hex: hex(bytes.subarray(0, DUMPED)) }) };
+    return { url, kind, line, column, at, maker, page, size: source?.length, sha256: digest && hex(digest), ...(!text && bytes && { hex: hex(bytes.subarray(0, DUMPED)) }) };
   },
+  // The whole text of a script and how it is laid out.
+  text({ id }) {
+    const s = session.scripts[id];
+    if (typeof s?.source !== 'string') throw new Error(s?.kind === 'wasm' ? 'WebAssembly: no text' : 'Source not recorded');
+    return { id, url: s.url, text: s.source, line: s.line, column: s.column, copies: sameText(session.scripts, s).length, layout: layoutOf(s.source) };
+  },
+  marks: ({ id, ...o }) => marksOf(chosen(o), new Map(sameText(session.scripts, session.scripts[id]).map(s => [s.id, new Places(s.source, s)]))),
   mark: ({ id }) => ({ mark: session.raws.get(id)?.mark }),
   // The browser writes the answer into the recording, so it comes a moment after the question.
   async looked({ id }) {
     for (let tries = 0; tries < 50 && !session.looked.has(id); tries++) await new Promise(r => { setTimeout(r, 60); });
     return session.looked.get(id) ?? { error: 'no answer; the page goes on' };
   },
-  code: ({ frame }) => session.code(frame),
   flows: ({ id }) => session.flows(id),
   left: ({ page }) => session.left(page),
   visit: ({ page }) => session.visit(page),
