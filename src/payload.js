@@ -1,27 +1,28 @@
-// From the text a script sent to the readings in each of its fields, and to the instructions of the VM that made
-// them.
+// From the text a script sent to the readings in each of its fields, and to the instructions of the VM that made them.
 //
-// Three things that are known apart are put together here: which characters of the text came from which reading and
-// in
+// Three things that are known apart are put together here: which characters of the text came from which reading and in
 // which steps of V8 (src/taint.js), which instruction of the VM ran in which step (src/lift.js), and where the fields
 // are (src/deep-fields.js). src/put-by.js adds which function put each one there.
 import { add, follow, threadsOf } from './taint.js';
 import { deepFields } from './deep-fields.js';
+import { Buffer } from './platform.js';
 import { PutBy } from './put-by.js';
 
 const WAYS_OUT = /(fetch|sendBeacon|send|open|set \w+|Request|Blob|postMessage)$/;
 const textOf = (handed) => handed.pieces.map((p) => p.text).join('');
+// Bytes that are no text have a letter for each byte.
+const sentOf = (handed) => (handed.isBytes ? Buffer.from(textOf(handed), 'latin1') : textOf(handed));
 
 /**
- * What went out as the text that `is` accepts: { handed } with the steps in its pieces, or { others }: names of ways
+ * What went out as the text or bytes that `is` accepts: { handed } with the steps in its pieces, or { others }: names of ways
  * out that took something else made of readings, for telling why there is no answer.
  */
 export function findSent(records, is) {
   const others = new Map();
   for (const thread of threadsOf(records)) {
-    const wanted = (h) => is(textOf(h));
+    const wanted = (h) => is(sentOf(h));
     const { handed, odd } = follow(records, thread, { wanted, watch: new PutBy(wanted) });
-    const those = handed.filter((h) => is(textOf(h)));
+    const those = handed.filter(wanted);
     // The same text goes through JSON.stringify's result, a Request and fetch; the one that sends says it best.
     const found = those.find((h) => WAYS_OUT.test(h.to)) ?? those.at(-1);
     if (found) return { handed: found, odd };

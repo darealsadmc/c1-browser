@@ -60,8 +60,7 @@ function scriptsOf(opened, item) {
 }
 
 // The first event that is this reading, from one of these scripts if there is one. `values`: what it gave, when that
-// is
-// known, to tell several calls of one function apart.
+// is known, to tell several calls of one function apart.
 export function eventOf(opened, reading, item, scripts, values = []) {
   const name = reading.replace(/^global\./, 'Window.');
   const all = opened.session.items.filter((i) => i.kind === 'take' && i.name === name && i.page === item.page);

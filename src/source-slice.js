@@ -109,6 +109,7 @@ class History {
       branch: (node, answer, frame, { offset }) =>
         this.#branch(node, answer, `${frame.code.number}:${offset}`, frame.code),
       hand: (handed, node) => {
+        if (node.op === 'bytes') return; // They are in this.bytes, with the buffer they stood in
         const text = handed.pieces.map((p) => p.text).join('');
         if (is(text)) this.found.push({ to: handed.to, text, node, time: this.tick() });
       },
@@ -485,7 +486,7 @@ class Slice {
       if (round && key.v === 'value') return { op: 'item', args: [round.of, constant(round.at)] };
       if (own) return input(own);
       const by = this.taint.makerOf(node);
-      if (by && isValue(by.v) && isSame(by.v, node.v)) return { op: 'same', args: [by] };
+      if (by && by.op !== 'made' && isValue(by.v) && isSame(by.v, node.v)) return { op: 'same', args: [by] };
       return isObject(object.v) && this.#canStay(object.v) ? { op: 'item', args: [object, key] } : input(null);
     }
     if (own) return input(own);

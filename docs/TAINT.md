@@ -76,7 +76,13 @@ functions changed. Everything else is `unknown: ...`, with what it is: a field o
   and `set` and `get` of a Map. After other functions that move entries, such as `sort`, an entry has the sources of the whole list as `maybe`.
 - What a method gives is not in its object afterwards: `Math.random()` leaves no trace on `Math.abs(560)` or `Math.PI`.
 - A function without a rule could have changed the objects it was given. Their entries have it as `maybe` from then on.
-- A typed array, its views made with `subarray()` and its buffer are the same bytes: what goes into one is in all.
+- A byte belongs to its buffer and its place there (`src/taint-bytes.js`). Typed arrays, `DataView` and the buffer are windows onto it, so a
+  number that was written as `Uint32` and is read as `Uint8` has the sources of these four bytes and no others. Followed are reads and writes,
+  `subarray`, `slice`, `set`, `fill`, `copyWithin`, `from`, `of`, `map`, `new` of a list or buffer, `encode`, `encodeInto` and `decode`. A
+  source is only believed when the bytes that were written give exactly the number V8 read.
+- Not followed byte by byte, and then all of a buffer has the sources of everything in it: `BigInt64Array`, `BigUint64Array`,
+  `Float16Array`, `sort`, `reverse`, buffers that nobody saw being made, such as the memory of WebAssembly, and buffers that can grow.
+- A buffer that is handed out is told as one text, in UTF-8 when it is that, otherwise with a letter for each byte (`isBytes`).
 - Objects can hold what was made of them, so values can be each other's sources. All values of such a circle get the sources of the whole circle.
 
 ## When the answer is not whole

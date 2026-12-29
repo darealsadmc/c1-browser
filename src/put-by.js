@@ -1,13 +1,12 @@
 // Who put each value into a text that a script handed out: the function that wrote it into the object, the list or
-// the
-// longer text it was sent in, and the calls that gave the readings in it. It watches while src/taint.js follows the
+// the longer text it was sent in, and the calls that gave the readings in it. It watches while src/taint.js follows the
 // values, because an object can hold something else later.
 import { deepFields } from './deep-fields.js';
 import { add } from './taint.js';
 
 const MOST_NODES = 200_000; // Calculations behind one field that are looked through for its readings
 const MOST_CALLERS = 5;
-const MOST_LAYERS = 1000; // Texts inside each other
+const MOST_LAYERS = 1000; // Texts inside each other. Objects can hold each other, so there has to be an end
 
 /** What follow() takes as `watch`. `wanted(handed)` picks the texts; those get `fields`, see originsIn(). */
 export class PutBy {
@@ -43,8 +42,7 @@ export class PutBy {
   }
 
   // For each field of deepFields(text): { ...field, sources, put, reads }. `put` is where() of the step in which it
-  // was put
-  // there, with `writes` when that was a field of an object, `reads` are the calls that gave its readings: [{ name,
+  // was put there, with `writes` when that was a field of an object, `reads` are the calls that gave its readings: [{ name,
   // v, by }], or null when there are too many.
   #originsIn(text, node, step) {
     const inside = new Map([[text, node]]);
@@ -57,8 +55,7 @@ export class PutBy {
       const where = this.#where(put);
       return {
         ...field,
-        // A table that an encoder looks its letters up in makes every reading behind it a choice. Before it they are
-        // not.
+        // A table that an encoder looks its letters up in makes every reading behind it a choice. Before it they are not.
         ...(found && { sources: this.#sourcesOf(found, layer) }),
         put: where && { ...where, writes: !!writes },
         reads: reads?.map((r) => ({ ...r, by: this.#where(r.step) })) ?? null,
@@ -78,22 +75,35 @@ export class PutBy {
   // Goes from the whole text into what it was put together of, until a piece is the field and nothing else.
   #putAt(node, { from, to }, step) {
     let last = { step: node.step ?? step, value: node };
+    let isPassed = true; // Whether nothing was put together since: then the whole text is no piece yet
     for (let layer = 0; layer < MOST_LAYERS && typeof last.value?.v === 'string'; layer++) {
       const { value } = last;
-      if (layer && from === 0 && to === value.v.length) return last;
+      if (!isPassed && from === 0 && to === value.v.length) return last;
       const kid = this.#taint
         .kidsOf(value)
         ?.find((k) => k.start <= from && to <= k.end && (from < to || k.start === k.end));
-      if (!kid) return last;
+      if (!kid) {
+        // It was copied letter by letter, for example into bytes.
+        const same = this.#sameIn(value);
+        if (!same) return last;
+        last = { ...last, value: same };
+        isPassed = true;
+        continue;
+      }
       const [start, end] = [from - kid.start, to - kid.start];
       [from, to] = kid.map ? kid.map(start, end) : [start, end];
       // What only changed the letters or passed the text on did not put anything into it.
       const isAll = kid.start === 0 && kid.end === value.v.length;
       const writes = kid.put !== undefined || (isAll && last.writes);
       last = { step: kid.put ?? (isAll ? last.step : (value.step ?? last.step)), value: kid.node, writes };
-      if (isAll && kid.put === undefined) layer = -1;
+      isPassed = isAll && kid.put === undefined;
     }
     return last;
+  }
+  #same = new WeakMap();
+  #sameIn(value) {
+    if (!this.#same.has(value)) this.#same.set(value, this.#taint.textIn(value, value.v, MOST_NODES));
+    return this.#same.get(value);
   }
   // The function that ran in this step: { script, start, end, name, callers }, the one that called it first.
   #where(step) {

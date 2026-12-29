@@ -114,3 +114,27 @@ Symbol.for('{"id":"' + Date.now() + '-' + dice(4) + '","end":true}');`);
     assert.deepEqual(found.get('end').from, []);
   },
 );
+
+test('a body of bytes has the same fields as the text in it', { skip }, async () => {
+  const found = await originsOf(`
+function collect(o) { o.t = Date.now(); return o; }
+function pack(text) {
+  const b = new Uint8Array(text.length + 4), d = new DataView(b.buffer);
+  for (let i = 0; i < text.length; i++) d.setUint8(i, text.charCodeAt(i));
+  return b.slice(0, text.length);
+}
+Symbol.for(pack(JSON.stringify(collect({ r: Math.random() }))));`);
+  assert.deepEqual([...found.keys()], ['r', 't']);
+  assert.deepEqual(found.get('t').from, ['Date.now value 1x by collect']);
+  assert.equal(found.get('t').put, 'collect < the script');
+  assert.deepEqual(found.get('r').from, ['Math.random value 1x by the script']);
+});
+
+test('bytes that are no text are found as bytes', { skip }, async () => {
+  const source =
+    'const b = new Uint8Array(6); b[1] = 200; b[2] = 128 + Math.random() * 9; b[5] = 255; Symbol.for(b.buffer);';
+  const { recording } = await run(source, true, undefined, ['--steps']);
+  const { handed } = findSent(recording.records, (v) => typeof v !== 'string' && v.length === 6 && v[5] === 255);
+  const letters = handed.pieces.flatMap((p) => [...p.text].map(() => [...p.from.keys()].join()));
+  assert.deepEqual(letters, ['', '', 'Math.random', '', '', '']);
+});

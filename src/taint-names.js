@@ -5,7 +5,7 @@ const words = (text) => new Set(text.split(/\s+/));
 // Functions of the language that ask nobody: what they give is made of what they were given.
 export const PASSES = words(
   `[Symbol.iterator] abs acos acosh apply Array asin asinh assign at atan atan2 atanh atob bind Boolean btoa call cbrt ceil
-  charAt charCodeAt clz32 codePointAt concat cos cosh decode decodeURI decodeURIComponent encode encodeURI
+  charAt charCodeAt clz32 codePointAt concat cos cosh decode decodeURI decodeURIComponent encode encodeInto encodeURI
   encodeURIComponent endsWith entries escape every exec exp expm1 filter find findIndex findLast findLastIndex flat
   flatMap floor forEach freeze from fromCharCode fromCodePoint fromEntries fround get has hasOwn hasOwnProperty hypot
   imul includes indexOf isArray isFinite isInteger isNaN isSafeInteger join keys lastIndexOf log log10 log1p log2 map
