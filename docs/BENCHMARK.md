@@ -117,6 +117,9 @@ be 0. Only stopping or showing no program is a doubt; a remark beside a wrong an
 the cases, those that did not run with the count from `kept.json`. One that is not known yet is called NEW, and the check ends with 1. Today it
 is 56, all in the second blind VM: 13 answers and 43 of new inputs.
 
+**Does not run** is counted beside it: the decompiled program threw an error or did not end. It has to be 0 as well, but everybody sees this
+fault, so a new one is named and does not fail the check by itself. Until 2026-12-29 these counted as wrong; none was among them.
+
 ## The next version of a VM
 
 `npm run benchmark:versions` protects the same program twice, with other opcodes, another order of the handlers and other names for all

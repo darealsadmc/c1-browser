@@ -3,24 +3,33 @@ const KEY = 'c1 layout';
 // name -> [CSS variable, least, most as a share of the window, how a pointer becomes a size]
 const SIZES = {
   aside: ['--aside', 280, 0.7, (e) => innerWidth - e.clientX],
+  below: ['--below', 160, 0.8, (e) => innerHeight - 26 - e.clientY],
   dock: ['--dock', 90, 0.8, (e) => innerHeight - 24 - e.clientY],
   nav: ['--nav', 140, 0.4, (e) => e.clientX - document.getElementById('tabs').offsetWidth],
 };
-const isHigh = (name) => name === 'dock';
+const isHigh = (name) => name === 'dock' || name === 'below';
 
 export class Layout {
   #store;
-  #now = {}; // { nav: open or not, dock: open or not, folded: whether the list of views is, sizes: { name: pixels } }
+  // { nav: open or not, dock: open or not, folded: whether the list of views is, below: whether a request opens below its
+  // list, sizes: { name: pixels } }
+  #now = {};
   constructor(store) {
     this.#store = store;
     try {
-      const { nav, dock, folded, sizes } = JSON.parse(store.getItem(KEY)) ?? {};
+      const { nav, dock, folded, below, sizes } = JSON.parse(store.getItem(KEY)) ?? {};
       const known = Object.entries(sizes ?? {}).filter(([name, n]) => name in SIZES && Number.isFinite(n));
-      this.#now = { nav: nav === true, dock: dock === true, folded: folded === true, sizes: Object.fromEntries(known) };
+      this.#now = {
+        nav: nav === true,
+        dock: dock === true,
+        folded: folded === true,
+        below: below !== false,
+        sizes: Object.fromEntries(known),
+      };
     } catch {
       // Written by another version
     }
-    this.#now = { nav: false, dock: false, folded: false, sizes: {}, ...this.#now };
+    this.#now = { nav: false, dock: false, folded: false, below: true, sizes: {}, ...this.#now };
   }
   isOpen(name) {
     return this.#now[name];

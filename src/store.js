@@ -15,6 +15,9 @@ CREATE TABLE IF NOT EXISTS gaps(id INTEGER PRIMARY KEY, instance INTEGER REFEREN
 CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, target TEXT, kind TEXT, text TEXT, refs TEXT, data TEXT, created TEXT, updated TEXT, state TEXT, tests TEXT);
 CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, instance INTEGER REFERENCES instances(id), item INTEGER, data TEXT, UNIQUE(instance, item));
 CREATE TABLE IF NOT EXISTS texts(id INTEGER PRIMARY KEY, instance INTEGER REFERENCES instances(id), target TEXT, url TEXT, title TEXT, taken TEXT, moment TEXT, hash TEXT);
+CREATE TABLE IF NOT EXISTS names(id INTEGER PRIMARY KEY, kind TEXT, script TEXT, start INTEGER, stop INTEGER, opcode TEXT, name TEXT, note TEXT, refs TEXT, by TEXT, person INTEGER, created TEXT, code TEXT);
+CREATE TABLE IF NOT EXISTS name_checks(id INTEGER PRIMARY KEY, of INTEGER REFERENCES names(id), by TEXT, person INTEGER, agrees INTEGER, why TEXT, created TEXT);
+CREATE TABLE IF NOT EXISTS vm_shapes(id INTEGER PRIMARY KEY, script TEXT, start INTEGER, shapes TEXT, created TEXT);
 CREATE INDEX IF NOT EXISTS req_inst ON requests(instance); CREATE INDEX IF NOT EXISTS scr_inst ON scripts(instance);`;
 
 const LOCKED = 5; // SQLITE_BUSY
@@ -41,6 +44,9 @@ export class Store {
     // Stores of earlier versions lack these.
     this.#columns('scripts', { line: 'INTEGER', col: 'INTEGER', world: 'TEXT', failed: 'INTEGER' });
     this.#columns('notes', { state: 'TEXT', tests: 'TEXT' });
+    this.#columns('names', { uid: 'TEXT' });
+    this.#columns('name_checks', { uid: 'TEXT', named: 'TEXT' });
+    this.db.exec('CREATE UNIQUE INDEX IF NOT EXISTS names_uid ON names(uid); CREATE UNIQUE INDEX IF NOT EXISTS checks_uid ON name_checks(uid);');
   }
   #columns(table, wanted) {
     const has = new Set(this.all(`PRAGMA table_info(${table})`).map(c => c.name));

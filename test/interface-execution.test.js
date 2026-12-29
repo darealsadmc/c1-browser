@@ -93,7 +93,8 @@ test('what a view shows is copied as exact rows', { skip, timeout: 60000 }, asyn
     () => c1(rows),
     (r) => r.some(([, s]) => /Screen\.width/.test(s)),
   );
-  await c1(press('JSONL'));
+  await c1(press('Columns'));
+  await c1(press('Copy JSONL'));
   const text = await until(
     'the rows',
     () => c1('window.copied'),

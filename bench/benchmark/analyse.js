@@ -169,7 +169,8 @@ function tryProgram(made, globals, { seen, given, world, outcome, answer }, args
       ? { verdict: 'right' }
       : { verdict: 'wrong', said: String(said), right: String(right) };
   } catch (error) {
-    return error.isStop ? { verdict: 'unknown', why: error.message } : { verdict: 'wrong', said: String(error) };
+    // A fault, but one that everybody sees: no answer came out.
+    return error.isStop ? { verdict: 'unknown', why: error.message } : { verdict: 'broken', said: String(error) };
   }
 }
 
@@ -177,7 +178,13 @@ export function scoreProgram(made, globals, test, inputs) {
   const runs = inputs.map((args) => tryProgram(made, globals, test, args));
   const count = (verdict) => runs.filter((run) => run.verdict === verdict).length;
   const examples = runs.filter(({ verdict }) => verdict !== 'right').slice(0, EXAMPLES);
-  return { right: count('right'), wrong: count('wrong'), unknown: count('unknown'), examples };
+  return {
+    right: count('right'),
+    wrong: count('wrong'),
+    broken: count('broken'),
+    unknown: count('unknown'),
+    examples,
+  };
 }
 
 // How many inputs nobody recorded stay on ways that recordings took, told by the known answers and not by whether the
@@ -196,7 +203,7 @@ export function scoreFresh(made, globals, test, layer) {
   const score = (some) =>
     made
       ? scoreProgram(made, globals, test, some.map(({ args }) => args)) // prettier-ignore
-      : { right: 0, wrong: 0, unknown: some.length, examples: [] };
+      : { right: 0, wrong: 0, broken: 0, unknown: some.length, examples: [] };
   return {
     inputs: inputs.length,
     stay: Object.fromEntries(RECORDINGS.map((count) => [count, staysOn(count).length])),
@@ -255,7 +262,7 @@ export async function analyse(name) {
       if (n === Math.max(1, layers.length)) {
         // What the analysis takes for granted and says so. A wrong answer can come from one of these.
         result.assumed = made?.assumed ?? [];
-        const none = { right: 0, wrong: 0, unknown: inputs.length, examples: [] };
+        const none = { right: 0, wrong: 0, broken: 0, unknown: inputs.length, examples: [] };
         result.program = made ? scoreProgram(made, one.lifted.globals, test, inputs) : none;
         if (layer) result.fresh = scoreFresh(made, one?.lifted.globals, test, layer);
       }

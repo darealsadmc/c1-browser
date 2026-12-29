@@ -1,6 +1,6 @@
 // The filter field. Words must all fit; a minus excludes. A word can name a field:
 //   host:cloudflare status:4xx down:>10k api:getParameter -type:font fn:apply script:54 /regular expression/
-import { failure, file, host, opOf, reading, targetOf, valueOf } from './format.js';
+import { fileOf, failure, host, opOf, reading, targetOf, valueOf } from './format.js';
 
 const FIELDS = {
   op: i => opOf(i), kind: i => i.kind, api: i => (i.kind === 'take' ? reading(i) : ''), value: valueOf, args: i => i.args?.join(' ') ?? '', fn: i => i.who?.fn ?? '',
@@ -14,37 +14,52 @@ const SIZE = { k: 1e3, m: 1e6, s: 1e3 };
 function numeric(of, text) {
   if (/^[1-5]xx$/i.test(text)) return (i, start) => Math.floor((of(i, start) ?? 0) / 100) === Number(text[0]);
   const [, how = '=', digits, unit] = /^(>=|<=|>|<|=)?(\d+(?:\.\d+)?)(k|m|s)?$/i.exec(text) ?? [];
-  if (digits === undefined) return () => false;
+  if (digits === undefined) return undefined;
   const than = digits * (SIZE[unit?.toLowerCase()] ?? 1);
   const fits = { '>': n => n > than, '<': n => n < than, '>=': n => n >= than, '<=': n => n <= than, '=': n => n === than }[how];
   return (i, start) => fits(of(i, start) ?? NaN);
 }
 
-const everything = i => [opOf(i), targetOf(i), valueOf(i), i.who?.fn, file(i.who?.url, i.who?.script), i.who?.url, i.url, i.group, i.domain].filter(Boolean).join('\n').toLowerCase();
+const everything = i => [opOf(i), targetOf(i), valueOf(i), i.who?.fn, i.who && fileOf(i.who), i.who?.url, i.url, i.group, i.domain].filter(Boolean).join('\n').toLowerCase();
 const has = (of, text) => i => String(of(i)).toLowerCase().includes(text);
 
-function term(text) {
-  const [, name, rest] = /^([a-z]+):(.+)$/s.exec(text) ?? [];
-  if (name in NUMBERS) return numeric(NUMBERS[name], rest);
-  // A number names one script, anything else a part of its address.
-  if (name === 'script' && /^\d+$/.test(rest)) return i => i.who?.script === Number(rest);
-  if (name === 'script') return has(FIELDS.src, rest.toLowerCase());
-  if (name in FIELDS) return has(FIELDS[name], rest.toLowerCase());
-  const [, pattern] = /^\/(.+)\/$/s.exec(text) ?? [];
-  if (pattern) {
-    try {
-      const re = new RegExp(pattern, 'i');
-      return i => re.test(everything(i));
-    } catch { /* Half typed. Until it is whole it is plain text. */ }
+// Gives { fits } or { problem }.
+function understood(text, isQuoted) {
+  const [, name, rest] = (!isQuoted && /^([a-z]+):(.+)$/s.exec(text)) || [];
+  if (name in NUMBERS) {
+    const fits = numeric(NUMBERS[name], rest);
+    return fits ? { fits } : { problem: `${name}: takes a number such as 200, 4xx or >10k` };
   }
-  return has(everything, text.toLowerCase());
+  // A number names one script, anything else a part of its address.
+  if (name === 'script' && /^\d+$/.test(rest)) return { fits: (i) => i.who?.script === Number(rest) };
+  if (name === 'script') return { fits: has(FIELDS.src, rest.toLowerCase()) };
+  if (name in FIELDS) return { fits: has(FIELDS[name], rest.toLowerCase()) };
+  const [, pattern] = (!isQuoted && /^\/(.+)\/$/s.exec(text)) || [];
+  if (!pattern) return { fits: has(everything, text.toLowerCase()) };
+  try {
+    const re = new RegExp(pattern, 'i');
+    return { fits: (i) => re.test(everything(i)) };
+  } catch (e) {
+    return { problem: e.message.replace(/^Invalid regular expression: /, '') };
+  }
 }
 
-// Gives back (item, start of the page) -> whether it fits.
+// A quoted text and a /pattern/ keep their spaces. A quote that is still open goes to the end.
+const TERM = /(-?)(?:([a-z]+:)?"([^"]*)(?:"|$)|(\/(?:\\.|[^\\/])+\/(?=\s|$)|\S+))/g;
+// The words of a filter: [{ text, isNot, fits }], or `problem` in place of `fits` for one that cannot be understood.
+export function termsOf(query) {
+  return [...query.matchAll(TERM)].flatMap(([text, not, name = '', quoted, plain]) => {
+    const value = plain ?? name + quoted;
+    // Only the name of a field so far.
+    if (!value || /^[a-z]+:$/.test(value)) return [];
+    return [{ text, isNot: !!not, ...understood(value, plain === undefined && !name) }];
+  });
+}
+
+// Gives back (item, start of the page) -> whether it fits. What cannot be understood leaves everything as it is.
 export function filterOf(query) {
-  const terms = [...query.matchAll(/(-?)((?:[a-z]+:)?"[^"]*"|\S+)/g)].map(([, not, text]) => [!!not, text.replaceAll('"', '')]).filter(([, t]) => t && !/^[a-z]+:$/.test(t));
-  const tests = terms.map(([not, text]) => [not, term(text)]);
-  return (item, start = 0) => tests.every(([not, fits]) => fits(item, start) !== not);
+  const terms = termsOf(query).filter((t) => t.fits);
+  return (item, start = 0) => terms.every((t) => t.fits(item, start) !== t.isNot);
 }
 // What the filter field has to hold so that only `value` of this field is left.
 export const only = (name, value) => `${name}:${/\s/.test(value) ? `"${value}"` : value}`;

@@ -1,7 +1,7 @@
 // Where code is shown: the view of its own, the pane below a table that follows the chosen row, and small in the
 // details.
 import { CodeView } from './code-view.js';
-import { bytes, el, file, fnOf, resultOf, spot } from './format.js';
+import { bytes, codeName, el, fnOf, resultOf, spot } from './format.js';
 import { morphChildren } from './morph.js';
 import { Places } from './places.js';
 
@@ -83,14 +83,20 @@ export class Code {
 
   // Opens a place, `who` as stacks name it, in the view of its own.
   async open(who) {
+    this.#app.leave();
     this.#app.state.code = who.script;
-    this.#app.open('Code');
-    await this.#put(this.view, who, true);
+    this.#app.open('Code', undefined, false);
+    await this.#put(this.view, who);
+    if (this.#app.state.code === who.script) this.#app.arrive();
   }
-  async #put(view, who, visit) {
+  // The same without a step for back and forward. place: what the view gave as its own.
+  show({ id, at }) {
+    return this.#put(this.view, { script: id, offset: at });
+  }
+  async #put(view, who) {
     try {
       const doc = await this.doc(who.script);
-      view[visit ? 'visit' : 'show'](
+      view.show(
         doc,
         who.line === undefined && who.offset === undefined ? undefined : placeIn(doc, who),
       );
@@ -117,7 +123,7 @@ export class Code {
     if (box.firstChild !== this.#tab) box.replaceChildren(this.#tab);
     if (script === undefined) return;
     if (this.view.doc?.id === script) this.#mark(this.view, this.view.doc);
-    else this.#put(this.view, { script }, !!this.view.doc);
+    else this.#put(this.view, { script });
     this.#drawBar();
   }
   focusSearch() {
@@ -155,15 +161,15 @@ export class Code {
           el(
             'option',
             { value: s.id, selected: s.id === doc?.id },
-            `${s.id}  ${file(s.url, s.id)}  ${bytes(s.size ?? 0)}`,
+            `${s.id}  ${codeName(s).join('  ')}  ${bytes(s.size ?? 0)}`,
           ),
         ),
     );
     const { now, all } = doc ? view.found : { now: 0, all: 0 };
     const parts = doc
       ? [
-          button('◀', () => view.back(), { title: 'Back [', disabled: !view.canGoBack }),
-          button('▶', () => view.forward(), { title: 'Forward ]', disabled: !view.canGoOn }),
+          button('◀', () => this.#app.turn(-1), { title: 'Back [', disabled: !this.#app.canTurn(-1) }),
+          button('▶', () => this.#app.turn(1), { title: 'Forward ]', disabled: !this.#app.canTurn(1) }),
           choose,
           this.#layoutChips(view),
           this.#search,

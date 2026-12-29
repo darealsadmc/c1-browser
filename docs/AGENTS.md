@@ -6,17 +6,19 @@ The engine keeps the rights and writes down what an agent did. The tools (`src/`
 
 `C1 agents.json` in the profile, written by the browser, and the same object as `agents` in `chrome://c1/state` (there with `connected`):
 
-    {"level": "off" | "read" | "ask" | "act", "sites": ["shop.example"], "hidden": ["bank.example"], "redact": true, "pipe": "\\\\.\\pipe\\c1-..."}
+    {"level": "off" | "structure" | "read" | "ask" | "act", "sites": ["shop.example"], "hidden": ["bank.example"], "redact": true, "pipe": "\\\\.\\pipe\\c1-..."}
 
 - `sites`: where an agent may act on `ask`. `hidden`: what an agent never sees, on every level. A name also covers the names under it:
   `example.com` covers `www.example.com`. A port is part of a name only when it is written. The browser spells names the way addresses do
   (small letters, punycode, no dot at the end) and gives them back like that. When one entry is no name of a site, the whole order is
   refused: leaving the entry out would show an agent what somebody wanted to hide. An order without `hidden` keeps the sites that were hidden;
   only `"hidden": []` shows them again. An order without `sites` allows none.
+- `structure`: an agent sees how things hang together and no contents, see "Agents without contents". For the browser it is the same as
+  `read`; the tools hold the contents back. `levels` in `state` lists the levels this build knows, and the page offers no others.
 - `redact`: whether the tools hide secrets in their answers, see "Secrets of the person". The browser only keeps it. An order without it leaves
   it as it was, a file without it means true, and anything but true or false is refused. Changing it ends no connection.
 - A file that cannot be read means `off`, and is kept as `C1 agents.json.broken`: the rights in it may have been strict ones.
-- The pipe is there on every level but `off`. On `read` it takes only `C1.order` with `state` and `step/...`; everything else is refused.
+- The pipe is there on every level but `off`. On `structure` and `read` it takes only `C1.order` with `state` and `step/...`; everything else is refused.
 - On `ask` the browser itself refuses other sites: a tab can be used when its site is in `sites`, or when a person opened that site. A person
   opened it when the document was opened in a tab that no agent was attached to, and the page that led there had never been in the hands of
   an agent either. That counts for exactly this site (not the names under it) and as long as a tab still shows it.
@@ -82,6 +84,53 @@ What it does **not** do:
 
 `test/secrets-everywhere.test.js` and `test/secrets-browser.test.js` call every verb there is on visits full of planted secrets. A new verb
 without arguments in `test/every-verb.js` fails them.
+
+## Agents without contents
+
+On the level `structure` an agent gets events, causes, counts, sizes, places in code and names of browser APIs. Every text, body and value of
+a page is replaced: `<24 characters, 5f3a9c01d2e4>`. That is enough to answer "which request holds, unchanged, what this script read from
+storage" without knowing one word of either. The person chooses it in C1 under Agents, or starts the server with `c1 mcp --structure`; then
+it holds whatever C1 allows. `src/without-contents.js` does it, at the gate every answer, error and step of a long task passes.
+
+- **Nothing passes by default.** Everything in an object marked `untrusted_` is held back, with the names of its fields, because a page
+  chooses the names of headers. Notes and names of other agents are held back too: they may quote a page.
+- **C1's own sentences** often quote a page. Only pieces that stand in C1's source pass, the rest is replaced.
+- **Digests** are HMACs with a key that stays in the data folder (`digest.key`). They are equal for equal texts in all recordings of this
+  folder, and nobody can try out offline what a short text was. Texts under 8 characters get no digest, only their length.
+- **No questions about contents.** Tools that show or search contents refuse, and so do arguments that name a text or a part of one.
+  Otherwise an agent could spell out a value letter by letter.
+
+What it does not hold back: lengths and sizes, which can tell a lot about a short list of possible texts; that two texts are equal; which
+browser APIs a page used, and when; and whatever the agent reaches without C1. An agent that can also read files on this computer reads the
+recordings themselves.
+
+`test/without-contents.test.js` calls every verb on a visit full of planted words, and no word of that recording that C1's own source does
+not contain may be in an answer.
+
+## Names that agents share
+
+`name` gives a function or a VM handler a name, with what it does, the evidence and who says so. `names` lists them, `check_name` says
+whether somebody else's name is right. All agents and people of one data folder see the same ones.
+
+- A name belongs to the SHA-256 of the script's text and a place in it, not to a recording (`src/known-names.js`). For a function that is
+  its first and last character, for a handler the first character of the interpreter and the opcode.
+- It stands behind `//` in the listings of `vm` and `payload`, as `named` in the list of opcodes, and as `known_as` beside every place in
+  code in any answer. A `?` means that nobody else has agreed so far, or that somebody does not.
+- What a person says counts more than what agents say, and among agents the last name counts that nobody disputes. An agent cannot check
+  its own name. `by` is what the agent calls itself, and nothing proves it: it keeps agents apart that work together, no more.
+- Nothing is deleted. Earlier names are in the answer of `names`.
+- The C1 page has no access to the tables of the tools. What a person names there the browser adds as a line to `C1 names.jsonl` in the
+  profile, with `person: true` (`src/name-lines.js` has the form), and refuses the same order from an agent. Before every answer the tools
+  take in new lines and write all names to `C1 names.json`, which the page reads. Every entry has a random `id`, so two data folders that
+  use one profile end up with the same names. The code of a function is not in these files: a function that was named in the page keeps its
+  name in this very script only.
+- The words come from an agent that may have read a hostile page, so they are marked like text of a page (`untrusted_note`).
+
+**The next version of a script.** A handler is known again by its formulas, without the names of places and numbers of opcodes
+(`src/same-handlers.js`). The name goes over only if at least 70 % of the smaller VM's handlers, and at least 5, are the same, if exactly one
+handler in each version does this, and if it uses the same parts of the VM as the others say. Otherwise `opcodes` lists it under
+`not_carried` with the reason. A function is known again when the same text of at least 40 letters stands exactly once in the other script.
+Functions whose variables have new names are not recognised yet.
 
 ## Records
 

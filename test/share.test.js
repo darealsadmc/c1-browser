@@ -13,6 +13,7 @@ import { shareRecording } from '../src/share.js';
 import { desk } from './desk.js';
 import { planted, SECRETS } from './planted.js';
 import { HOME, shop, Site } from './shop.js';
+import { inParts } from './write-recording.js';
 
 const CLI = path.join(import.meta.dirname, '../src/cli.js');
 const own = { ...SECRETS, name: 'Ada Q. Lovelace', mail: 'ada.lovelace@mail.test' };
@@ -159,7 +160,7 @@ for (const [how, write] of Object.entries(spellings)) {
   });
 }
 
-test('packed bodies, long values in pieces and what an API got are not in it', (t) => {
+test('packed bodies and what an API got are not in it', (t) => {
   const page = JSON.stringify({ mail: own.mail, text: `Dear ${own.name}, `.repeat(400) });
   const { bytes } = shared(
     t,
@@ -205,6 +206,21 @@ test('a lost record stays visible as lost', (t) => {
     problems.some((problem) => /lost 1 records/.test(problem)),
     problems.join(),
   );
+});
+
+test('a recording in several files gives the same copy as in one', (t) => {
+  const own = planted();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-share-'));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const files = inParts(own, 4).map((bytes, n) => {
+    const file = path.join(dir, `part${n}.c1rec`);
+    fs.writeFileSync(file, bytes);
+    return file;
+  });
+  assert.ok(files.length > 2);
+  const to = path.join(dir, 'shared.c1rec');
+  shareRecording(files, to, { hide: HIDE });
+  assert.ok(fs.readFileSync(to).equals(shared(t, own).bytes));
 });
 
 test('the shared recording opens like any other', (t) => {

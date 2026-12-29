@@ -35,7 +35,8 @@ function wantedOf(opened, { script, event, caller = 1, line, column = 1 }) {
   return { script: found, who };
 }
 
-function innermost(tokens, at) {
+/** The smallest function around a character: { name, from, to }. */
+export function innermost(tokens, at) {
   const f = tokens.functions.findLast((g) => g.at <= at && tokens.ends[g.close] > at);
   return f && { name: f.name, from: f.at, to: tokens.ends[f.close] };
 }

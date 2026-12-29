@@ -54,6 +54,8 @@ export function grid(app, name, { columns, rows, attributes, most = Infinity, so
   };
   const box = el('div', { class: 'rows', 'data-own': true, 'data-grid': name });
   box.style.height = `${Math.max(1, list.length) * ROW}px`;
+  const narrowed = app.narrowed?.();
+  const none = narrowed ? `${empty} (${narrowed})` : empty;
   const fill = (live, scroller) => {
     const above = scroller.getBoundingClientRect().top - live.getBoundingClientRect().top;
     const from = Math.max(0, Math.floor(above / ROW) - 6);
@@ -63,7 +65,7 @@ export function grid(app, name, { columns, rows, attributes, most = Infinity, so
       node.style.top = `${(from + k) * ROW}px`;
       return node;
     });
-    morphChildren(live, el('div', {}, ...(list.length ? nodes : [el('div', { class: 'none soft' }, empty)])));
+    morphChildren(live, el('div', {}, ...(list.length ? nodes : [el('div', { class: 'none soft' }, none)])));
   };
   app.grids.set(name, { fill, columns: app.columns.wanted(name, columns), every: columns, rows: list, attributes, height: box.style.height });
   const whole = el('div', { class: 'grid', role: 'table', 'data-key': `grid ${name}` }, head, box);

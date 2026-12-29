@@ -9,6 +9,7 @@ import { fromPage } from './untrusted.js';
 
 const LEVEL = {
   off: 'The person has turned agents off. Saved recordings can still be read.',
+  structure: 'You see structure, counts and digests: which event caused which, how many, how long. <24 characters, 5f3a9c01d2e4> stands for a text that is held back. Equal digests are equal texts. Tools that show or search contents refuse.',
   read: 'You can read what C1 records. To click, type or open sites, the person has to allow it in C1 under Agents.',
   ask: 'You can read, and act on sites that are open already or that the person allowed.',
   act: 'You can read, and act on every site.',
@@ -32,15 +33,16 @@ function openNow(open, level) {
   }
 }
 
-export function startVerbs(store, { str, int, open }) {
+export function startVerbs(store, { str, int, open, structure }) {
   return {
     start: {
       about: 'Begin here: whether C1 is open and which sites it shows, what you are allowed to do, and the ways of working that fit common questions.',
       props: {},
       run() {
         const rights = readRights(profileOf(store));
-        const { level, pipe } = rights;
-        const connected = level === 'read' || level === 'off' || !!pipe;
+        const { pipe } = rights;
+        const level = structure && rights.level !== 'off' ? 'structure' : rights.level;
+        const connected = !['ask', 'act'].includes(level) || !!pipe;
         return {
           now: openNow(open, level), allowed: { level, note: connected ? LEVEL[level] : 'The person allowed acting, but C1 is not open' },
           redaction: { note: REDACTION[redacts(rights) ? 'on' : 'off'] },

@@ -20,10 +20,12 @@ const PAGE = `<!doctype html><title>t</title><script>(async () => {
   for (let i = 0; i < ${ROUNDS}; i++) {
     const shared = new SharedArrayBuffer(4), w = new Worker('/w.js?' + i);
     w.postMessage(shared);
+    const count = () => Atomics.load(new Int32Array(shared), 0);
+    // On a busy computer it can take long to start. One that never ran has nothing to lose.
+    while (count() < 1000) await new Promise((r) => setTimeout(r, 20));
     await new Promise((r) => setTimeout(r, 150 + 37 * i));
     w.terminate();
     // A busy worker goes on until the browser loses its patience, two seconds later.
-    const count = () => Atomics.load(new Int32Array(shared), 0);
     for (let before = -1; before !== count(); ) {
       before = count();
       await new Promise((r) => setTimeout(r, 400));
@@ -66,6 +68,7 @@ test(
     const { realms } = readRun(file);
     const kept = counts.map((_, i) => {
       const realm = realms.find((r) => r.url.endsWith(`/w.js?${i}`));
+      assert.ok(realm, `worker ${i} was told ${counts[i]} answers and is not in the recording`);
       return realm.apis.get('Performance.now').reduce((sum, run) => sum + run.count, 0);
     });
     for (const [i, n] of counts.entries()) {

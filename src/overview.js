@@ -13,6 +13,25 @@ export const place = w => w ? `${w.fn ? `${w.fn} ` : ''}${w.url || '(no address)
 const host = u => { try { return new URL(u).host || u.slice(0, 60); } catch { return String(u).slice(0, 60); } };
 const top = (list, n) => list.length > n ? [...list.slice(0, n), both(`${list.length - n} more`, { more: `${list.length - n} more` })] : list;
 
+// The readings of one group. An agent gets a few with their values, and the names of the others: that says more than
+// their number and is shorter than all values.
+const VALUES = 4;
+const NAMES = 12;
+function readingsOf(byName) {
+  const rows = byName.map(([name, list]) => {
+    const [first] = list;
+    const { data, api } = about({ ...first, args: undefined, value: first.value?.slice(0, 80) });
+    const later = list.length > 1 && list.length - 1;
+    const value = first.value === undefined ? '' : ` = ${first.value.slice(0, 80)}`;
+    const line = `${name}${value} (event ${first.event}${later ? ` and ${later} later` : ''})`;
+    return { line, api, told: { api, data, event: first.event, ...(later && { later }) } };
+  });
+  const [shown, others] = [rows.slice(0, VALUES), rows.slice(VALUES)];
+  const rest = others.length > 0 && { more: `${others.length} more`, others: others.slice(0, NAMES).map((r) => r.api) };
+  const lines = rows.map((r) => r.line);
+  return both(top(lines, 12), [...shown.map((r) => r.told), ...(rest ? [rest] : [])]);
+}
+
 export function said(i) {
   if (i.kind === 'wasm') return saidOf(i);
   if (i.kind === 'agent') return `an agent ${i.name}${i.value ? `: ${i.value}` : ''}`;
@@ -158,7 +177,7 @@ export function overviewOf({ about: which, pages, started, items: everything, sc
     for (const t of of('take')) ((takes[t.group] ??= new Map()).get(t.name) ?? takes[t.group].set(t.name, []).get(t.name)).push(t);
     return {
       runs: top([...scripts.values()].sort((a, b) => b.ms - a.ms).map(({ what, ...s }) => { const n = { ...s, ms: Math.round(s.ms * 10) / 10 }; return both({ what: place(what), ...n }, { who: by(what), ...n }); }), 8),
-      takes: Object.fromEntries(Object.entries(takes).map(([k, v]) => [k, top([...v].map(([name, l]) => { const { ms, data, ...a } = about({ ...l[0], args: undefined, value: l[0].value?.slice(0, 80) }); return both(`${name}${l[0].value !== undefined ? ` = ${l[0].value.slice(0, 80)}` : ''} (event ${l[0].event}${l.length > 1 ? ` and ${l.length - 1} later` : ''})`, { api: a.api, data, event: l[0].event, ...(l.length > 1 && { later: l.length - 1 }) }); }), 12)])),
+      takes: Object.fromEntries(Object.entries(takes).map(([group, byName]) => [group, readingsOf([...byName])])),
       sends: top([...hosts.values()].sort((a, b) => b.sent - a.sent || b.requests - a.requests), 12),
       messages: top([...Map.groupBy(of('message'), m => m.how === 'sent' ? `sent by ${place(m.who)}` : `received in ${m.worker ?? m.url} from ${place(m.from.who) ?? m.from.url}`)].map(([k, l]) => both(`${l.length} ${k} (event ${l[0].event})`, { count: l.length, did: l[0].how === 'sent' ? 'sent' : 'received', who: l[0].how === 'sent' ? by(l[0].who) : by(l[0].from.who ?? { url: l[0].from.url }), event: l[0].event })), 12),
       stores: top([...Map.groupBy(of('store'), c => `${c.name}|${c.by}|${place(c.who)}`).values()].map(([c, ...more]) => both(`${c.name} by ${writer(c.by)}${c.who ? `, ${place(c.who)}` : ''} (event ${c.event}${more.length ? ` and ${more.length} later` : ''})`, { data: fromPage('value', { name: c.name }), by: c.by, ...(c.who && { who: by(c.who) }), event: c.event, ...(more.length && { later: more.length }) })), 12),

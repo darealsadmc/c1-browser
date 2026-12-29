@@ -3,7 +3,7 @@
 const WHOLE = new Set(['value', 'request', 'body', 'source', 'show', 'tabs', 'run', 'payload', 'vm', 'recipe', 'page']);
 const ADDRESS = /^(?:https?|wss?|blob|file|chrome-extension):\S+$/;
 const FIRST = [110, 30]; // Characters kept at the beginning and at the end
-const AGAIN = [48, 16];
+const AGAIN = [36, 12];
 const CUT = 12; // Fewer are not worth it
 const TIME = /(?:^|_)(?:ms|at|seconds)$/;
 

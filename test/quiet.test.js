@@ -168,8 +168,8 @@ test('a cookie that comes with a page or a frame is told', COOKIES, async (t) =>
   assert.deepEqual(told.sort(), ['frame', 'page', 'picture']);
 });
 
-// Found by the verifier: 68 of 69 bodies agree with the server byte for byte. This one is empty, and no gap says so.
-const AGAIN = { skip, timeout: 60000, todo: 'Native network recording' };
+// Found by the verifier: 68 of 69 bodies agreed with the server byte for byte. This one was empty, and no gap said so.
+const AGAIN = { skip, timeout: 60000 };
 test('a body that a redirect sends again is recorded at the second address too', AGAIN, async (t) => {
   const got = [];
   const { store, home } = await setup(

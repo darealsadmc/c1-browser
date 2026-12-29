@@ -52,10 +52,10 @@ export function eventOf(opened, reading, item, scripts) {
   return found && opened.eventOf(found);
 }
 
-function instructionsOf(vm, steps, limit) {
+function instructionsOf(vm, steps, limit, names) {
   const runs = [...instructionsIn(vm.lifted, steps)].sort((a, b) => b[1].size - a[1].size);
   return runs.slice(0, 3).map(([run, times]) => {
-    const lines = listingOf(vm, run, null)
+    const lines = listingOf(vm, run, null, names)
       .filter((l) => times.has(l.pc))
       .map((l) => l.line);
     return {
@@ -85,6 +85,7 @@ export async function searchSender(traces, recording, scripts, look) {
         missed.push({
           script: number,
           handed_out_instead: others.slice(0, 5).map((o) => ({ went_to: o.to, times: o.times })),
+          ...(run.notes.length && { notes: run.notes }),
         });
       }
     } catch (e) {
@@ -114,7 +115,7 @@ export function requestOf(opened, { event, script }) {
   return { item, scripts };
 }
 
-export function payloadVerbs({ str, int, open, traces }) {
+export function payloadVerbs({ str, int, open, traces, book }) {
   const vmOf = async (name, thread) => {
     try {
       return { vm: await traces(name, { thread }) };
@@ -155,7 +156,7 @@ export function payloadVerbs({ str, int, open, traces }) {
         const named = (from, how) => [...from].filter(([, h]) => h === how).map(([name]) => reading(name));
         const fields = fieldsFrom(found.handed).map(({ name, text, from, steps }) => {
           const chosen = named(from, 'choice');
-          const through = vm && steps.length ? instructionsOf(vm, steps, limit) : [];
+          const through = vm && steps.length ? instructionsOf(vm, steps, limit, book.handlers(vm).names) : [];
           return {
             data: fromPage('body', { field: name || part, value: cut(text) }),
             made_of: named(from, 'value'),

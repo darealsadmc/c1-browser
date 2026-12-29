@@ -7,10 +7,10 @@ const GROUPS = {
   'Open and list': ['start', 'recipe', 'recordings', 'import', 'capture', 'watch'],
   'What a page did': ['overview', 'events', 'why', 'value', 'source', 'request', 'body', 'scripts', 'page', 'news'],
   'Where a value comes from': ['payload', 'find', 'follow', 'ask'],
-  'Code and VMs': ['vm', 'deobfuscate', 'code'],
+  'Code and VMs': ['vm', 'deobfuscate'],
   'Stand in a replay': ['calls', 'go_to_call', 'step', 'open_variable', 'end_replay'],
   Compare: ['compare', 'diff'],
-  Findings: ['note', 'notebook', 'test'],
+  Findings: ['note', 'notebook', 'name', 'names', 'test'],
   'For the person': ['show_site', 'show_request', 'show_compare'],
   'Act in the open browser': [
     ...['tabs', 'look', 'picture', 'go', 'move', 'click', 'type', 'press', 'scroll', 'answer', 'wait', 'run'],
@@ -21,7 +21,7 @@ const LISTED = new Set(Object.values(GROUPS).flat());
 const REPLACED = new Set(['instances']); // by recordings
 const WRITES = new Set([
   ...['blame', 'capture', 'watch', 'replay', 'taint', 'test', 'trace', 'what_if', 'go_to_call', 'step', 'end_replay'],
-  ...['note', 'revise', 'diff', 'import', 'confirm', 'try_script', 'extract'],
+  ...['note', 'revise', 'diff', 'import', 'confirm', 'name', 'check_name', 'try_script'],
 ]);
 const OUTSIDE = new Set(['blame', 'capture', 'watch']);
 
