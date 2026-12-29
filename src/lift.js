@@ -261,8 +261,10 @@ class Handlers {
   add(v) {
     this.#all.add(v.id);
   }
-  found({ cell, v, args: [object] }) {
-    if (isCode(v) && v.what !== 'native' && object.v instanceof Ref && !this.#written.has(cell)) this.#all.add(v.id);
+  // What was written in this stretch is no read of a place, but the calculation that was written there.
+  found({ op, cell, v, args: [object] }) {
+    if (op !== 'cell' || !isCode(v) || v.what === 'native') return;
+    if (object.v instanceof Ref && !this.#written.has(cell)) this.#all.add(v.id);
   }
   wrote(cell, v) {
     this.#written.add(cell);
