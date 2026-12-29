@@ -219,7 +219,7 @@ struct StepRecorder::Impl {
     // Not by its position: the constructor of a class, what sets its fields and its private methods can begin at the same place.
     const uint64_t key = static_cast<uint64_t>(script->id()) << 32 | static_cast<uint32_t>(shared->function_literal_id(v8::kRelaxedLoad));
     const auto [found, fresh] = codes.try_emplace({key, realm}, static_cast<uint32_t>(codes.size() + 1));
-    if (fresh) WriteCode(found->second, realm, script->id(), shared, array);
+    if (fresh) blocks.Beside([&] { WriteCode(found->second, realm, script->id(), shared, array); });
     if (realm || !host.realm) numbers.Keep(function, found->second);  // A page that has no number yet can get one
     return found->second;
   }
@@ -267,7 +267,7 @@ struct StepRecorder::Impl {
         if (context == Slot::kNamed) for (uint32_t depth = BytecodeDecoder::DecodeUnsignedOperand(operand(2), Bytecodes::GetOperandType(b, 2), scale); depth; depth--) c = c->previous();
         const uint32_t id = id_of(c);
         body.Varint(id);
-        if (host.now && IsFirst(named, id)) WriteNames(id, c);
+        if (host.now && IsFirst(named, id)) blocks.Beside([&] { WriteNames(id, c); });
       } else {
         body.Varint(0);
       }
