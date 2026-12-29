@@ -1,5 +1,5 @@
 // Formulas of a lifted VM, see src/lift.js: what they are made of, what they give, and how they read.
-import { CALC, isCode, OTHER, Ref } from './shadow.js';
+import { CALC, DELETES, isCode, OTHER, Ref } from './shadow.js';
 
 export const UNKNOWN = Symbol('cannot be worked out');
 const isFormula = Array.isArray;
@@ -267,7 +267,7 @@ export function text(f, names = {}, outer = 0) {
       );
     case 'call': {
       const [, name, self, ...args] = f;
-      if (name === 'delete') return wrap(`delete ${t(self, 20)}[${t(args[0])}]`, 14);
+      if (name === DELETES) return wrap(`delete ${t(self, 20)}[${t(args[0])}]`, 14);
       if (/^as(Int|Uint)N$/.test(name)) return `BigInt.${name}(${args.map((a) => t(a)).join(', ')})`;
       const plain = !self || (self[0] === 'num' && self[1] === undefined) || typeof Math[name] === 'function';
       return `${plain ? (typeof Math[name] === 'function' ? 'Math.' : '') : `${t(self, 20)}.`}${name}(${args.map((a) => t(a)).join(', ')})`;

@@ -37,6 +37,8 @@ const PURE =
 
 const number = (n) => (n % 2 ? -(n + 1) / 2 : n / 2);
 export const constant = (v) => ({ op: 'const', args: [], v });
+// The name of the call that stands for `delete list[key]`. A method can be called `delete` as well.
+export const DELETES = 'delete []';
 const primitive = (v) => v !== OTHER && !(v instanceof Ref);
 const isText = (v) => typeof v === 'string' || (v instanceof Ref && v.what === 'text');
 const MOST_LETTERS = 8; // Of a piece that is read letter by letter
@@ -1014,7 +1016,7 @@ export class Shadow {
         wait((v) => {
           const node = {
             op: 'call',
-            name: 'delete',
+            name: DELETES,
             args,
             callee: constant(OTHER),
             v,

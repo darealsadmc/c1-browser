@@ -1,6 +1,6 @@
 // Methods that move the handlers of a list. The trace shows such a call and not what it wrote, but everything that it
 // did follows from the list before and from its arguments.
-import { isCode, Ref } from './shadow.js';
+import { DELETES, isCode, Ref } from './shadow.js';
 
 const FOLLOWED = /^(copyWithin|fill|reverse|shift|splice|unshift)$/;
 const LEAVES = new Set(
@@ -17,7 +17,7 @@ const LEAVES = new Set(
  */
 export function changerOf({ name, callee, args }, lists) {
   if (!args.some((node) => node?.v instanceof Ref && lists.has(node.v.id))) return null;
-  if (name === 'delete') return name;
+  if (name === DELETES) return 'delete';
   const target = /^(apply|call)$/.test(name) ? args[0]?.v : callee?.v;
   const isKnown = target instanceof Ref && target.what === 'native';
   return isKnown && !LEAVES.has(target.about) ? target.about : null;
