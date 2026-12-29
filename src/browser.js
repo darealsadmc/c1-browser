@@ -13,12 +13,15 @@ export const testBuild = () =>
   process.env.C1_BROWSER ?? path.join(process.env.C1_SRC ?? 'C:\\src\\c1', 'src/out/Component/brave.exe');
 
 export function findBrave() {
+  const named = process.env.C1_BROWSER;
+  // Another one in its place would be the person's own, and nobody would notice.
+  if (named && !fs.existsSync(named)) throw new Error(`Brave not found: C1_BROWSER names ${named}, which is not there.`);
   const roots = [process.env.ProgramFiles, process.env.LOCALAPPDATA, process.env['ProgramFiles(x86)']].filter(Boolean);
   const inTest = process.env.NODE_TEST_CONTEXT !== undefined;
   const copy = path.join(process.env.C1_SRC ?? 'C:\\src\\c1', 'browser/brave.exe');
   // Our own last tested build first; the installed Brave is a stand-in without the C++ recorder.
   const found = [
-    process.env.C1_BROWSER,
+    named,
     inTest ? testBuild() : copy,
     ...roots.map((r) => path.join(r, 'BraveSoftware/Brave-Browser/Application/brave.exe')),
   ].find((p) => p && fs.existsSync(p));
