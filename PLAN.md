@@ -46,6 +46,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] WebSocket frames | M1 | 1 | JavaScript | Text and binary, both directions, in captures and live sessions
 - [x] Searchable store on disk | M1 | 3 | JavaScript | SQLite plus bodies named by SHA-256
 - [x] Shared-memory telemetry | M2 | 5 | C++ | Out-of-band ring from each page process to the browser process; keeps its records even when the page process is killed
+- [ ] Everything written before an answer | M5 | 3 | C++ | A command that empties the rings of all processes into the file and answers when every record made before it is written. The secrets filter waits 300 ms today, and on a busy computer a value stored at that moment is missed
 - [x] Native recorder | M2 | 4 | C++ | Runs in our browser and feeds the live view: API calls, cookies, scripts, messages and the network
 - [x] Recording format | M2 | 3 | C++, JavaScript | In use by the browser, readable while it is still being written, and can go on over several files
 - [x] Realm and worker tags | M2 | 3 | C++ | Every record says which process, thread, frame or worker it came from, and messages link the threads into one order
