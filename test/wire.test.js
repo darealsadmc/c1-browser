@@ -33,6 +33,21 @@ test('a redirect is a hop of the same request, and an upload is kept apart from 
   assert.deepEqual(r.hops.map(h => [h.url, h.status, h.cached]), [['http://a/', 302, false], ['http://a/b', 200, true]]); assert.equal(r.upload.bytes.toString(), 'up'); assert.equal(r.body.bytes.toString(), 'down');
 });
 
+test('a body goes to every hop of a redirect that keeps the method, and to no other', () => {
+  const hop = (method, status) => [
+    rec('Request', 1, { url: `http://a/${status}`, process: 0 }),
+    rec('Request', 1, { method, headers: '' }),
+    rec('Response', 1, { result: status, flags: 0, headers: '' }),
+  ];
+  const up = rec('Data', 1, { flags: 1, offset: 0, value: Buffer.from('up') });
+  const end = rec('End', 1, { result: 0, total: 0, count: 2 });
+  const uploads = (...hops) => new Wire().feed([up, ...hops.flat(), end])[0].hops.map((h) => h.uploads);
+  assert.deepEqual(uploads(hop('POST', 307), hop('POST', 200)), [true, true]);
+  assert.deepEqual(uploads(hop('POST', 302), hop('GET', 200)), [true, false]);
+  assert.deepEqual(uploads(hop('PUT', 302), hop('PUT', 303), hop('GET', 200)), [true, true, false]);
+  assert.deepEqual(uploads(hop('POST', 307), hop(undefined, 200)), [true, false], 'a lost record is no promise');
+});
+
 const socket = (offset, type, flags, text) => ({ kind: 'SocketData', time: 1, fields: { task: 1, type, flags, offset, value: Buffer.from(text) } });
 const talk = middle => new Wire().feed([rec('Request', 1, { url: 'ws://a/', process: 5 }), ...middle, rec('End', 1, { result: 0, total: 6, count: 2, flags: 1000, reason: Buffer.from('bye') })])[0];
 

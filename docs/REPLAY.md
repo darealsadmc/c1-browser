@@ -65,6 +65,21 @@ Not covered: promises of other APIs, or with objects of the browser in them (`en
 which names storage has (`'x' in localStorage`, `Object.keys(localStorage)`), input by a person, WebRTC, memory that threads share, and the code of
 extensions, which runs beside the page. A clock read inside a browser function that is not in `kAnswered` is not noticed by any of this.
 
+## What is not recorded
+
+A replay says how many recorded answers it gave again. That is no promise that the page saw nothing else: a value that comes from none of
+the APIs above is made anew. These were found by reading them in a recording and in its replay:
+
+| Value | Why it differs |
+|---|---|
+| `performance.toJSON()` | holds the time origin and the timing of the page |
+| `startTime` and `currentTime` of an animation | come from the clock of the renderer |
+| computed style of something that moves | follows from the moment it is read |
+| the boundary of a `FormData` body, in its text and in `content-type` | random, made by Blink outside of `kAnswered` |
+| session number and `ice-ufrag` of an `RTCPeerConnection` offer, and the `RTCCertificate` | random, made by WebRTC |
+
+The list is what somebody looked for, so it can be longer. The report of a replay names these and says so.
+
 ## Records
 
 `Answers` (60) belongs to a realm and holds packed entries in `Value`. The first of a realm has its address in `Url` and, in a replay, the
