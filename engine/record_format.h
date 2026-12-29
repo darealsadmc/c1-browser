@@ -42,6 +42,7 @@ enum class Kind : uint32_t {
   kCalls = 70, kTraced = 71, kProgram = 72, kContextNames = 73, kWasmSteps = 74,
   // The scripts of a recording, only written by our tools, and which of them a script of a replay is: engine/made_scripts.h.
   kScripts = 75, kScriptMatch = 76,
+  kBuild = 77,  // Before a trace: engine/v8/build_name.h
   kPropertyLoad = 30, kPropertyStore = 31, kCall = 32, kBranch = 33, kCoverage = 34,
   kFunctionCode = 35, kSteps = 36,  // engine/v8/steps.h
 };

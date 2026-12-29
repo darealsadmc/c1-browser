@@ -17,7 +17,7 @@ const common = [variable('defines').replace(' -DUSE_LIBCXX_MODULES', ''), variab
   '/nologo /std:c++23preview /GR- /EHs-c- /MD /O2 /bigobj /utf-8 /Zc:dllexportInlines- /Zc:twoPhase -m64 -msse3 -fmsc-version=1934 -w -D_HAS_EXCEPTIONS=0'];
 for (const name of ['calls', 'program_copies', 'steps', 'tracer', 'run']) {
   const object = path.join(TO, `${name}.obj`).replaceAll('\\', '/'), source = path.join(HERE, `${name}.cc`).replaceAll('\\', '/');
-  const inputs = [source, ...['calls.h', 'program_copies.h', 'steps.h', 'trace_out.h', 'tracer.h', '../answers.h', 'host_inputs.h', '../access_trace.h', '../record_format.h', '../telemetry_ring.h'].map(f => path.join(HERE, f))];
+  const inputs = [source, ...['build_name.h', 'calls.h', 'program_copies.h', 'steps.h', 'trace_out.h', 'tracer.h', '../answers.h', 'host_inputs.h', '../access_trace.h', '../record_format.h', '../telemetry_ring.h'].map(f => path.join(HERE, f))];
   objects.push(`"${object}"`);
   if (fs.existsSync(object) && inputs.every(f => fs.statSync(f).mtimeMs < fs.statSync(object).mtimeMs)) continue;
   run(`${llvm}clang-cl.exe`, ['/c', `"${source}"`, `/Fo"${object}"`, ...common]);

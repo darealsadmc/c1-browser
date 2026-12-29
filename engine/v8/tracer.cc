@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "../access_trace.h"
+#include "build_name.h"
 #include "calls.h"
 #include "program_copies.h"
 #include "steps.h"
@@ -346,6 +347,7 @@ Tracer::Tracer(v8::Isolate* isolate, StreamWriter& writer, const Options& option
   CHECK(!i::v8_flags.sparkplug && !i::v8_flags.maglev && !i::v8_flags.turbofan);
   CHECK_NULL(current);
   current = impl_.get();
+  WriteBuild(writer, options.host, "ignition");
   if (options.level == Level::kCalls || options.level == Level::kCallsAndNatives) impl_->calls = std::make_unique<CallRecorder>(writer, options.host, options.limit);
   if (options.level == Level::kSteps) RecordSteps(options.limit);
   Address* table = reinterpret_cast<Address*>(impl_->isolate->interpreter()->dispatch_table_address());

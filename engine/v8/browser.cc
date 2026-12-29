@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "brave/v8/include/v8-c1-trace.h"
+#include "build_name.h"
 #include "src/api/api-inl.h"
 #include "src/execution/isolate.h"
 #include "tracer.h"
@@ -44,6 +45,7 @@ bool BeginTrace(Isolate* isolate, ::c1::StreamWriter& writer, const TraceHost& h
                                           return p.script == script && p.start <= function && function < p.end;
                                         });
                                });
+    ::c1::WriteBuild(writer, {.now = host.now}, "liftoff");
     internal::c1_wasm_trace_hook = [](internal::Isolate* i, internal::C1WasmStep step, internal::Address detail) {
       if (wasm && reinterpret_cast<Isolate*>(i) == traced) wasm->On(i, step, detail);
     };
