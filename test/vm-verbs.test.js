@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import { compile } from '../bench/compile.js';
 import { hard } from '../bench/hard-vm.js';
 import { programs } from '../bench/programs.js';
+import { traceOf } from '../src/step-traces.js';
 import { harness } from '../src/verbs.js';
 import { desk } from './desk.js';
 import { outside } from './hostile.js';
@@ -141,4 +142,25 @@ test('code never writes what was given as a number, and marks what it only assum
   assert.match(listed, /\/\* assumed \*\//);
   assert.match(listed, /\/\/ assumed: it was the same each time this ran/);
   assert.match(listed, /\.length/);
+});
+
+test('a trace that ends early says so in every answer', { skip }, async (t) => {
+  const { store, file, dir } = desk(t);
+  const { call } = harness(store);
+  const [whole, cut] = ['whole', 'cut'].map((name) => path.join(dir, `${name}.c1rec`));
+  const script = file('a.js', source(SEEN));
+  const trace = (out, ...more) =>
+    promisify(execFile)(path.join(HOME, 'run.exe'), [path.join(HOME, 'snapshot_blob.bin'), script, `--trace=${out}`, '--steps', ...more], { cwd: HOME }); // prettier-ignore
+  await trace(whole);
+  const { size } = fs.statSync(whole);
+  await trace(cut, `--max=${Math.floor(size / 2)}`);
+  for (const show of ['summary', 'opcodes', 'listing', 'code', 'values', 'state', 'sent']) {
+    assert.match((await call('vm', { recording: cut, show })).note, /ends there: everything here is at least/, show);
+    assert.doesNotMatch((await call('vm', { recording: whole, show })).note ?? '', /at least/, show);
+  }
+  // One that the V8 test program makes of a script says it as well.
+  assert.deepEqual((await traceOf(source(SEEN))).notes, []);
+  assert.match((await traceOf(source(SEEN), undefined, Math.floor(size / 2))).notes[0], /ends there/);
+  const tests = await call('vm', { recording: whole, show: 'tests', against: cut });
+  assert.match(tests.note, /^the second one: the trace reached/);
 });

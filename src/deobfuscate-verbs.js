@@ -28,7 +28,7 @@ export function deobfuscateVerbs(store, { str, int, hidden, alone, resolve = (na
     const notes = [];
     try {
       threads = await from.trace();
-      notes.push(...(threads.notes ?? []));
+      notes.push(...threads.notes);
     } catch {
       // Much can be done without a run, but decoders are found by what they do.
       notes.push('its steps could not be recorded, so no decoder was looked for');
