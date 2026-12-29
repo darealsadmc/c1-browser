@@ -1,6 +1,7 @@
 // The VM of a recording with every step of V8: its program, and what it held at one step. A picture of the address over
 // the steps stands above all parts.
 import { colour, hideTip, showTip } from './charts.js';
+import { coloured } from './code-line.js';
 import { bytes, count, el, plural } from './format.js';
 import { barred, grid } from './grid.js';
 import { marked } from './known-names.js';
@@ -46,6 +47,8 @@ const pick = (value, options, onchange, more) =>
 function empty(tracer) {
   const { threads, error, stage, now } = tracer;
   const say = (title, ...more) => el('div', { class: 'empty' }, el('h2', {}, title), ...more);
+  if (error === 'Stopped')
+    return say(error, el('button', { type: 'button', class: 'plain', onclick: () => tracer.again() }, 'Read again'));
   if (error) return say(STATES.none[0], el('p', {}, error), threads?.length > 1 && threadPick(tracer));
   if (threads && !threads.length)
     return say(
@@ -135,9 +138,9 @@ function leftOut(app, tracer) {
 const DEEPEST = 10;
 function shallow(text) {
   const depth = /^ */.exec(text)[0].length / 2;
-  if (depth <= DEEPEST) return text;
+  if (depth <= DEEPEST) return el('span', {}, ...coloured(text));
   const number = el('span', { class: 'soft', title: `${depth} levels deep` }, `${depth}: `);
-  return el('span', {}, ' '.repeat(2 * DEEPEST), number, text.trimStart());
+  return el('span', {}, ' '.repeat(2 * DEEPEST), number, ...coloured(text.trimStart()));
 }
 // What the code is worth as long as a part of the program is not read.
 function caution(tracer) {
@@ -237,6 +240,16 @@ function sent(app, tracer) {
       { key: 'by', title: 'Chosen by', about: 'Readings that only decided which value it became', width: 'minmax(0, 0.7fr)', soft: true, from: 1100, value: (r) => readings(r.pieces, 'choice') },
     ],
   }); // prettier-ignore
+}
+
+/** The opcodes of the open VM for Ctrl+K, with the names somebody gave them. Only what was read for the view already. */
+export function opcodesByName(app, tracer) {
+  const nameOf = ({ opcode }) => tracer.meta?.interpreter && app.names.of(tracer.handler(opcode));
+  return (tracer.opcodes.data?.rows ?? []).map((r) => ({
+    name: ['Opcode', r.opcode, nameOf(r) && marked(nameOf(r))].filter(Boolean).join(' '),
+    about: r.explained ? r.does : 'not explained',
+    opcode: r.opcode,
+  }));
 }
 
 function opcodes(app, tracer) {

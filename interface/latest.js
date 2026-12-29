@@ -25,11 +25,20 @@ export class Latest {
     this.data = null;
     this.error = '';
   }
+  // Somebody does not want to wait. The same question is asked again only after another one.
+  stop() {
+    if (!this.#asking) return;
+    this.#known = { text: this.#asking, isStopped: true };
+    this.#asking = '';
+    this.data = null;
+    this.error = 'Stopped';
+    this.#later(0);
+  }
   async want(question, count) {
     const text = JSON.stringify(question);
     if (this.#asking === text) return;
     if (this.#known?.text === text) {
-      if (this.#known.count === count) return;
+      if (this.#known.isStopped || this.#known.count === count) return;
       const early = this.#known.at + this.#every - Date.now();
       if (early > 0) {
         this.#later(early);

@@ -3,6 +3,7 @@
 // src/name-book.js takes them into the store. Runs in the C1 page as well.
 //
 //   { id, do: 'name', kind, script, start, end | opcode, name, note, refs, by, person, created }
+//     kind: function, handler, or variable with the place of the name in its declaration
 //   { id, do: 'check', of, agrees, why, by, person, created }
 //   { id, do: 'mark', on, color, text, about, by, person, created }
 //
@@ -21,7 +22,7 @@ const isPlace = (v) => Number.isInteger(v) && v >= 0;
 const isThing = ({ kind, script, start, end, opcode }) =>
   /^[0-9a-f]{64}$/.test(script) &&
   isPlace(start) &&
-  ((kind === 'function' && isPlace(end) && end > start) || (kind === 'handler' && isText(opcode, 40)));
+  ((/^(function|variable)$/.test(kind) && isPlace(end) && end > start) || (kind === 'handler' && isText(opcode, 40)));
 const isNote = (v) => v === undefined || v === null || (typeof v === 'string' && v.length <= LONGEST_NOTE);
 const isRecord = (v) => Array.isArray(v) && v.length === 3 && v.every(isPlace);
 const isMarked = (on) =>

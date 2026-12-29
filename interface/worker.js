@@ -1,4 +1,5 @@
 // Reads the recording while the browser writes it, and answers questions about it. The page stays quick, whatever a site does.
+import { Bindings } from './bindings.js';
 import { askedBy } from './asked-by.js';
 import { callGraph, executionTree, functionKey, isStep, stackGroups } from './execution.js';
 import { layoutOf } from './code-layout.js';
@@ -7,7 +8,7 @@ import { wholeUpload } from './whole-upload.js';
 import { marksOf, sameText } from './code-marks.js';
 import { fromFiles } from './files.js';
 import { Finder } from './finder.js';
-import { filterOf } from './filter.js';
+import { filterOf, insideOf } from './filter.js';
 import { partyOf } from './parties.js';
 import { firstSites, fromKept } from './recordings.js';
 import { unpackLater } from './platform.js';
@@ -177,6 +178,11 @@ const answers = {
     return finder.all.find(text, { page, pause: turns(() => {}, () => mine === looks) });
   },
   runs: () => runs.list(),
+  // Ends what lets others have their turn: the search, and the reading of another recording.
+  stop() {
+    searches++;
+    runs.stop();
+  },
   loadRuns: ({ files, recording }) => runs.load({ files, recording }, done => postMessage({ searched: done })),
   compareRuns: ({ a, b, isOther }) => runs.compare({ a, b, isOther }),
   runRow: ({ n }) => runs.detail(n),
@@ -202,6 +208,16 @@ const answers = {
     const digest = bytes && globalThis.crypto?.subtle && new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
     return { url, kind, line, column, at, maker, page, size: source?.length, sha256: digest && hex(digest), ...(!text && bytes && { hex: hex(bytes.subarray(0, DUMPED)) }) };
   },
+  // Digests of the texts of all scripts from this number on, by which marks know them.
+  async digests({ from }) {
+    const bytesOf = source => (typeof source === 'string' ? new TextEncoder().encode(source) : source);
+    const count = session.scripts.length;
+    const list = session.scripts.slice(from).filter(s => s.source).map(async s => [s.id, await sha256(bytesOf(s.source))]);
+    return { count, digests: await Promise.all(list) };
+  },
+  // What a name in a script stands for, and where the things that somebody named stand. The last script stays parsed.
+  binding: ({ id, at }) => bindingsOf(id).at(at) ?? null,
+  places: ({ id, things }) => things.map(thing => bindingsOf(id).placesOf(thing)),
   // The whole text of a script and how it is laid out.
   text({ id }) {
     const s = session.scripts[id];
@@ -248,6 +264,17 @@ const answers = {
     };
   },
 };
+let bound; // { id, bindings }
+function bindingsOf(id) {
+  if (bound?.id !== id) bound = { id, bindings: new Bindings(session.scripts[id].source) };
+  return bound.bindings;
+}
+// What the filter needs from inside of the requests, because it cannot wait itself.
+async function readInside(query) {
+  for (const name of insideOf(query))
+    for (const [id, value] of await fields.values(session.items, readField(name))) (session.items[id - 1].inside ??= {})[name] = value;
+}
+let marked = []; // Numbers of the events that have a mark
 onmessage = async ({ data }) => {
   // The first message says what to read: files, or the session of this browser.
   if (data.begin) {
@@ -260,8 +287,16 @@ onmessage = async ({ data }) => {
     reader.follow(tell, trouble => postMessage({ trouble }), from ? 5000 : 400);
     return;
   }
+  // Colour and text of the marks, for the filter.
+  if (data.marked) {
+    for (const id of marked) delete session.items[id - 1].marked;
+    marked = data.marked.map(([id]) => id);
+    for (const [id, words] of data.marked) session.items[id - 1].marked = words;
+    return;
+  }
   let answer;
   try {
+    if (data.query) await readInside(data.query);
     answer = await answers[data.ask](data);
   } catch (e) {
     answer = { error: e.message };

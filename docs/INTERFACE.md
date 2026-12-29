@@ -48,10 +48,30 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 - The tree holds functions that led to a recorded event. A function that asks the browser for nothing leaves no trace in a recording.
 - A right click on a row pins or mutes its host, script or function (`interface/pins.js`), for this site on this computer. Pinned ones are
   buttons above the view. Muted ones are out of every view, and the bar says how many events that hides and shows them again.
+- Tabs (`interface/view-tabs.js`) hold several places of one recording: view, site, filter, time and what is open, each with its own way back.
+  `t` makes one, `x` closes it; with Ctrl or the middle button a view or a row opens in a new one. The order of tables, the two runs of Diff and
+  the step of the VM are the same in all tabs. The bar is hidden as long as there is one tab.
+- The navigator (`b`) has the code by host, script and function, or every file a page loaded by host and folder (`interface/file-tree.js`). A
+  script opens in Code, anything else as its last request. Scripts that were opened stay as tabs above the code.
+- A word of the code gets a name with the right button (`interface/code-panes.js`, `src/bindings.js`). It is shown wherever the same function or
+  variable stands in this script, and a function has it in every view. The file is not changed: Copy and the offsets are those of the file.
+- What takes longer than a second says in the last line what it does, for how long, and can be stopped if it is a search, the reading of
+  another recording or the lifting of a VM (`interface/jobs.js`). Everything else in the worker runs to its end.
+- Timeline (`interface/timeline-view.js`, `interface/lines.js`) has every event on one clock, in lines by script, host, kind or thread. A bar is
+  how long a request or a run took. A click opens the event at that place, a drag picks the time for all views.
+- In the VM view the pointer on a value, or on what was sent, shows how it was made (`interface/provenance.js`, `interface/value-chain.js`):
+  where it began and the operations up to it. Of a long way the middle is left out, with its number; a click opens the whole.
+- The same menu marks a row of Network, Trace, Scripts or Hits with a colour and a short text (`interface/marks.js`, `interface/mark-menu.js`).
+  Marks are lines of `C1 names.jsonl` and belong to the event or to the text of the script (`src/name-lines.js`, `src/known-marks.js`), so they
+  are there in every copy of the recording. `mark:red`, `mark:odd` and `mark:*` filter by them. A marked event is never folded into another row.
 - The button beside the filter field shows the filter as rows (`interface/filter-panel.js`, `interface/filter-rows.js`): field, comparison,
   value and a switch. Both write the same filter; only a row that is off exists in the rows alone. Filters are kept there under names.
 - The menu of the columns of Network takes a field from inside the requests (`src/request-fields.js`): `query:id`, `header:x-kind`,
   `cookie:sid`, `sent:$.event.type`, `got:$.ok`, `got-header:server`. What wraps a value is opened. Bodies over 4 MB are not.
+  The right button on a value of an open JSON body makes the same column. The words work in the filter too: `sent:$.event.type` finds requests
+  that have the field, `sent:$.event.type=move` those with that value. The second recording of Diff does not know them.
+- `Follow` in Agents opens what the last question of an agent was about, an event or a line of a script (`interface/follow-agent.js`). It does
+  so for the live recording, not for kept ones and not for steps of a VM.
 - `interface/filter.js` is the filter field: `canvas`, `host:cloudflare`, `status:4xx`, `down:>10k`, `api:getParameter`, `script:54`,
   `-type:font`, `"exact text"`, `host:=a.com` (that host and no other), `/regular expression/`. All terms must fit. A term that cannot be understood marks the field, says why in
   its tooltip and is not used. An empty table names the filter, and an empty view lists how many events each term leaves alone.
@@ -80,13 +100,15 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   two that make it up together, as width and height do in `728x491`; `+2` are others with the same content, `?` says it could be there by
   accident. Headers and cookies have marks as well, message frames and parts of multipart bodies do not yet.
 - The chosen row comes into sight when it is chosen and when the room for the table changes, and is left alone while somebody scrolls.
-- `Ctrl+K` (`interface/palette.js`, names from `src/finder.js`) goes to a view, action, site, request, script, function, API or cookie by
+- `Ctrl+K` (`interface/palette.js`, names from `src/finder.js`) goes to a view, action, site, request, script, function, API, cookie or opcode by
   any part of its name; without a word it lists the last places. Arrow functions without `{ }` are not found.
 - `[` and `]` go back and forward (`interface/trail.js`) through views, details and places in code, with filter, time and scroll place.
 - Fingerprint (`interface/fingerprint-view.js`, data in `src/surfaces.js`) has every question to the browser once, by surface: what it was
   asked for, what it gave, and the hosts, cookies and messages the answer went into. A picture that a canvas gave is drawn from its data URL
   with the recorded calls since the last time a picture was read. Only text and measures are recorded, not lines and shapes, and the
   recording does not say on which canvas a call drew. Looking for the answers in what was sent takes 5 s in a recording of 57 MB.
+- When nothing can be read, the page says why in place of the recording: `worker.js` or a file it imports did not load, an answer could not
+  be read, the page failed at its start (file and line), or there was no answer for more than five seconds, with the time.
 - Overview says at its end what is behind a site (`interface/behind-view.js`, data in `src/behind.js`): hosting, delivery, server,
   framework and protection, each with the header, cookie or path that says so, and the API routes. Nothing is asked of the site. What
   other software uses as well has a `?`.

@@ -181,7 +181,7 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
     b.classList.toggle('soft-tab', !n);
     b.replaceChildren(title, ...(n ? [el('span', { class: 'soft' }, ` ${n}`)] : []));
   };
-  return { nodes: [head, halves], counted, marked };
+  return { nodes: [head, app.marks.lines(item), halves], counted, marked };
 }
 
 // make() gives nothing for a request that this shell cannot hold; `instead` can.

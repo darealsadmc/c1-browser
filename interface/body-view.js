@@ -1,7 +1,7 @@
 // One body, to be read: laid out with line numbers and folds, as a tree, a table, plain text, bytes or a picture. Where
 // a value stands that a browser API gave the page, it is marked, and the mark leads to the reading.
 import { CodeView } from './code-view.js';
-import { showMenu } from './column-menu.js';
+import { hideMenu, showMenu } from './column-menu.js';
 import { dump } from './copy.js';
 import { digitsOf, exactJson } from './exact-json.js';
 import { bytes, count, el, plural } from './format.js';
@@ -11,6 +11,7 @@ import { Places } from './places.js';
 const LETTER = 7.05; // Pixels of a letter of code, about
 const GUTTER = 104; // Pixels of the line numbers, the fold, the edges and a mark that is cut
 const MOST = 300; // Members of one bracket in the tree
+const PART = { upload: 'sent', body: 'got' }; // As src/request-fields.js names the halves
 const LONG = 400; // Letters of a value in the tree
 
 const chosen = new Map(); // Which half and first form -> the form that was chosen last
@@ -105,6 +106,7 @@ async function drawPicture(canvas, { bytes: data, picture }) {
 }
 
 export class BodyView {
+  #app;
   #ask; // (as, wide, isMarked) -> what src/body-forms.js gives
   #half;
   #open;
@@ -128,6 +130,7 @@ export class BodyView {
   });
 
   constructor({ app, ask, half, open }) {
+    this.#app = app;
     this.#ask = ask;
     this.#half = half;
     this.#open = open;
@@ -240,6 +243,7 @@ export class BodyView {
       site: (site) => site && follow(site.readings, this.#open, this.#pressed),
       resultOf: () => '',
       hover: (at) => this.#pointed(at),
+      menu: (at, e) => this.#menuAt(at, e),
       isInPage: true,
     });
     view.show({ id: 0, text, layout, places: new Places(text) });
@@ -282,6 +286,20 @@ export class BodyView {
     const { text, layout, sites } = this.#body;
     const site = sites.find((s) => s.at <= at && at < s.end);
     this.#say(layout.tokens.size ? sayPath(pathAt(text, layout.tokens, at)) : `offset ${at}`, site?.events);
+  }
+  // A value of a JSON body can be a column of the table of all requests.
+  #menuAt(at, e) {
+    const { text, layout } = this.#body;
+    if (!layout.tokens.size) return;
+    const path = pathAt(text, layout.tokens, at);
+    if (!path.length) return;
+    e.preventDefault();
+    const field = `${PART[this.#half]}:${sayPath(path)}`;
+    const add = () => {
+      hideMenu();
+      if (this.#app.requestColumns.add(field)) this.#app.set({});
+    };
+    showMenu(e.clientX, e.clientY, el('button', { type: 'button', class: 'plain', onclick: add }, `Column ${field}`));
   }
   #say(what, events) {
     const { size, cut, sites = [], fields = [] } = this.#body;

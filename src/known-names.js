@@ -2,7 +2,7 @@
 // belongs to the text of the script, not to its number in a recording, so it is there again in every recording of the
 // same script. Nothing is deleted: a new name stands before the old one. Runs in the C1 page as well.
 
-/** What a name belongs to: a function by its place in the script, or an opcode of the interpreter at `start`. */
+/** What it belongs to: a place in the script, or an opcode of the interpreter at `start`. */
 export const keyOf = ({ kind, script, start, end, opcode }) =>
   [kind, script, start, kind === 'handler' ? opcode : end].join(' ');
 

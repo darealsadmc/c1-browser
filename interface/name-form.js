@@ -7,9 +7,12 @@ const RULE = 'Up to 60 letters, digits, spaces and . _ $ -, beginning with a let
 const day = (created) => created.slice(0, 16).replace('T', ' ');
 const said = (e) => `${e.by}${e.person ? ' (a person)' : ''}`;
 
-function known(names, entry) {
+function known(names, entry, fault) {
+  const check = async (agrees) => {
+    fault.textContent = (await names.check(entry.id, agrees)) ? '' : names.error;
+  };
   const press = (text, agrees, title) =>
-    el('button', { type: 'button', class: 'plain', title, onclick: () => names.check(entry.id, agrees) }, text);
+    el('button', { type: 'button', class: 'plain', title, onclick: () => check(agrees) }, text);
   return [
     el(
       'p',
@@ -25,8 +28,8 @@ function known(names, entry) {
   ].filter(Boolean); // prettier-ignore
 }
 
-/** names: given-names.js. thing: { kind, script, start, end | opcode }. */
-export function nameForm(names, thing) {
+/** names: given-names.js. thing: { kind, script, start, end | opcode }. saved() is called when the browser took it. */
+export function nameForm(names, thing, saved = () => {}) {
   const entry = names.of(thing);
   const key = `name ${thing.start} ${thing.opcode ?? thing.end} ${entry?.id ?? ''} ${entry?.state ?? ''}`;
   const name = el('input', {
@@ -54,13 +57,14 @@ export function nameForm(names, thing) {
     fault.textContent = isName(text) ? '' : RULE;
     if (!isName(text)) return;
     save.disabled = true;
-    if (!(await names.name(thing, text, note.value.trim()))) fault.textContent = names.error;
+    if (await names.name(thing, text, note.value.trim())) saved();
+    else fault.textContent = names.error;
     save.disabled = false;
   };
   return el(
     'div',
     { 'data-key': key, 'data-own': true },
-    ...(entry ? known(names, entry) : []),
+    ...(entry ? known(names, entry, fault) : []),
     el('form', { class: 'name-form', onsubmit }, name, note, save, fault),
   );
 }
