@@ -43,6 +43,13 @@ const captured = (store, n) => {
   });
   return id;
 };
+// A program that came with a bundle, for the first script of a session.
+function keepProgram(store, instance) {
+  const [{ hash }] = store.all('SELECT hash FROM scripts WHERE instance=? ORDER BY id LIMIT 1', instance);
+  const program = { script: hash, start: 0, runs: [[['0', 'push', SECRETS.cookie, `push ${SECRETS.cookie}`]]] };
+  const kept = store.put(Buffer.from(JSON.stringify(program)));
+  store.insert('programs', { instance, script: hash, start: 0, program: kept });
+}
 const numbers = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
 
 /** `bytes` is the recording; the other one is an ordinary visit. */
@@ -61,6 +68,7 @@ export async function begin(t, options, bytes = planted()) {
     taken: '',
     hash: pageText(store),
   });
+  keepProgram(store, id);
   const { call, verbs } = harness(store, { mask: false });
   const { events } = await call('events', { recording: first, limit: 500 });
   const numbersOf = async (kind) =>
