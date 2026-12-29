@@ -158,7 +158,6 @@ function roleOfList(list, { runs, hasStack }) {
   const isAll = (test) => objects.length > 0 && objects.every(([run, v]) => test(v, runs[run]));
   if (isAll((v, run) => v === run.memory || v === run.handlers)) return null; // Added by themselves
   const { all, writes, reads } = list;
-  if (!all) return null;
   const atTop = list.of('end', 'pointer');
   const isBothWays =
     list.pointers.size > 0 || (list.shrinks > 0 && list.grows > 0) || (list.read.end && list.written.end);
@@ -288,7 +287,7 @@ export function rolesOf(lifted, explained, moments, choices = new Map()) {
   const isStack = (list) => roleOfList(list, { runs, hasStack: false })?.role === 'stack';
   const hasStack = chosenStack || [...merged.values()].some(isStack);
   for (const [slot, list] of merged)
-    if (!isOwn(list))
+    if (!isOwn(list) && list.all)
       add(slot, 'list', roleOfList(list, { runs, hasStack }), {
         uses: list.all,
         objects: list.objects,

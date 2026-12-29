@@ -122,7 +122,12 @@ test('the vm command tells roles, a state and one value', { skip }, async (t) =>
   assert.deepEqual([value.data.value, value.total, value.more], ['4', 5, 'after: 2']);
   await assert.rejects(vm('state', { step: 99 }), /steps 0 to 14/);
   await assert.rejects(vm('values', { as: '#1=nothing' }), /role is one of/);
-  // A wrong position still gives a table, and says that a person chose it.
+  // Position and program are chosen before anything is cut into steps.
+  const program = values.find((v) => v.role === 'program').data.slot;
+  const position = values.find((v) => v.role === 'position').data.slot;
+  const chosen = await vm('values', { as: `${program}=program,${position}=position` });
+  assert.deepEqual([chosen.steps, chosen.values[0].confidence, chosen.values[1].confidence], [15, 'chosen', 'chosen']);
+  await assert.rejects(vm('values', { as: `${slot}=program` }), /No code is picked with numbers from/);
   const { values: other } = await vm('values', { as: `${slot}=memory` });
   assert.equal(other.find((v) => v.data.slot === slot).confidence, 'chosen');
 });
