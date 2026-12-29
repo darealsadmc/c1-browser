@@ -67,6 +67,8 @@ export function targetsOf(node) {
 
 // A variable: { name, kind, scope, at: node that declares it, init, refs: identifiers that use it, writes: those that
 // give it a value after its declaration }. `kind` is var, let, const, class, function, name, param, catch or import.
+// `isCaught`: a `var` with the name of the caught error around it. Both have to keep one name, and what is in it
+// depends on the place, so nothing may be concluded about its value.
 class Scope {
   names = new Map();
   constructor(node, above, isBody) {
@@ -88,6 +90,17 @@ class Scope {
     }
     const variable = { name: id.name, kind, scope: this, at, init, refs: [], writes: [], declared: [id] };
     this.names.set(id.name, variable);
+  }
+  // `catch (e) { var e = 1; }` declares `e` for the function and gives the value to the caught error.
+  shareCaught(name) {
+    let s = this;
+    while (s !== this.body && s.names.get(name)?.kind !== 'catch') s = s.above;
+    if (s === this.body) return;
+    const [caught, variable] = [s.names.get(name), this.body.names.get(name)];
+    variable.declared.push(...caught.declared);
+    variable.writes.push(...caught.declared);
+    Object.assign(variable, { isCaught: true, init: null });
+    s.names.set(name, variable);
   }
 }
 
@@ -133,7 +146,10 @@ export function scopesOf(ast) {
     } else if (node.type === 'VariableDeclaration') {
       const where = node.kind === 'var' ? scope.body : scope;
       for (const d of node.declarations)
-        for (const id of targetsOf(d.id)) where.declare(id, node.kind, d, d.id === id ? d.init : null);
+        for (const id of targetsOf(d.id)) {
+          where.declare(id, node.kind, d, d.id === id ? d.init : null);
+          if (node.kind === 'var') scope.shareCaught(id.name);
+        }
     } else if (/^Import(Default|Namespace)?Specifier$/.test(node.type)) scope.declare(node.local, 'import', node);
     for (const x of below(node)) visit(x, node, params && x !== node.body ? params : inner);
   };
@@ -171,7 +187,7 @@ export function scopesOf(ast) {
       ids.flatMap(targetsOf).forEach(write);
     }
   }
-  const variables = all.flatMap((s) => [...s.names.values()]);
+  const variables = [...new Set(all.flatMap((s) => [...s.names.values()]))];
   return { ast, parents, scopes, variables, of, assigned, isOpen, program };
 }
 // The variables that a node uses and that are declared outside of it, and the names nobody declares.

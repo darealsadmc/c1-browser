@@ -676,9 +676,9 @@ answers of a recorded page.
 
 **A step that fails.** The clean-up goes in rounds, and a round only counts when every step ran, its result is a script, and that reads no name
 from outside that the script before did not read: such a name was a variable that a step removed (`src/steps.js`). Otherwise the round
-begins again and adds its steps one by one. The one that fails is left out from then on, and the notes say so: `the step declareLate failed near
-12:7 of the original (its result read a variable that it had removed)`. A loop that cannot be opened because of a fault only costs that loop. Such a
-note is a fault of C1 and worth a report. Not seen by this: a step that gives other code without a new name, or that never ends.
+begins again with half of its steps, and halving finds the first one that fails in a few rounds, also in a script of some million letters. That
+one is left out from then on, and the notes say so: `the step declareLate failed near 12:7 of the original (its result read a variable that it
+had removed)`. A loop that cannot be opened because of a fault only costs that loop. Such a note is a fault of C1 and worth a report. Not seen by this: a step that gives other code without a new name, or that never ends.
 
 **Built-in names.** `undefined`, `NaN` and `Infinity` are ordinary names, and a script can use them for its own variables. Such variables
 inside functions get another name before anything is worked out; where that is not possible (outside of functions, or when `eval` or `with`
