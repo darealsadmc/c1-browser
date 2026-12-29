@@ -44,3 +44,17 @@ test('a VM that begins late, behind a decoder that is most of the script, is fou
   assert.equal(early?.site.replace(/^\w+:\d+/, ''), all.site.replace(/^\w+:\d+/, ''));
   assert.equal(early.opcodes.size, 4);
 });
+
+test('a search that reads on finds what one finds that reads everything at once', { skip }, async () => {
+  // The name of the operation is given twice, the second time behind everything that is read at first.
+  const source = `const OP = { add: 1 }; ${DECODER} for (let k = 0; k < 9; k++) out += OP.add; ${CALLS} ${VM} OP.add = 2; out`;
+  const [[some], [all]] = [await traceOf(source), await traceOf(source)];
+  const [found, whole] = [decodersOf(some, 3000), decodersOf(all)];
+  assert.ok(found.isWhole && whole.numbers.size === 1);
+  const said = ({ own, left, ...rest }) => ({
+    ...rest,
+    places: own.places,
+    objects: Array.from({ length: 2000 }, (_, id) => own.objects.get(id)),
+  });
+  assert.deepEqual(said(found), said(whole));
+});

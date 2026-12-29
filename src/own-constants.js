@@ -38,6 +38,11 @@ class Times {
     this.know(id);
     this.#steps[id * 2 + 1] = Math.max(this.#steps[id * 2 + 1], step + 1);
   }
+  copy() {
+    const copy = new Times();
+    copy.#steps = this.#steps.slice();
+    return copy;
+  }
   never(id) {
     this.know(id);
     this.#steps[id * 2 + 1] = NEVER;
@@ -62,12 +67,15 @@ class Doubt {
     if (!this.#isOver) this.#ids.add(id);
     else objects.never(id);
     if (this.#ids.size > MOST) this.#isOver = true;
-    if (this.#isOver) this.settle(objects, true);
+    if (this.#isOver) this.settle(objects);
   }
-  settle(objects, isSure = this.isOpen || this.waiting.size > 0) {
-    if (!isSure) return;
+  settle(objects) {
     for (const id of this.#ids) objects.never(id);
     this.#ids.clear();
+  }
+  /** The objects that it speaks against, as far as the trace was read. */
+  get ids() {
+    return this.isOpen || this.waiting.size > 0 ? this.#ids : [];
   }
 }
 
@@ -156,11 +164,14 @@ export class OwnConstants {
   }
   // { objects, places }: `objects.get(number)` is the step from which on it is one, `places` a Set
   get found() {
-    for (const doubt of [...this.#fields.values(), ...this.#variables.values()]) doubt.settle(this.#objects);
-    for (const id of this.#given.chosen) this.#objects.never(id);
+    // The trace can be read on from here, and a doubt can end there.
+    const objects = this.#objects.copy();
+    for (const doubt of new Set([...this.#fields.values(), ...this.#variables.values()]))
+      for (const id of doubt.ids) objects.never(id);
+    for (const id of this.#given.chosen) objects.never(id);
     const places = [...this.#places].filter(([place, times]) => times === 1 && this.#isWrittenOnce(place));
     return {
-      objects: this.#objects,
+      objects,
       places: new Set(places.map(([place]) => place)),
     };
   }

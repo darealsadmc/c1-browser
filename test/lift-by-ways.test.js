@@ -1,0 +1,72 @@
+// The formulas of a VM from some of its instructions are those of the whole walk, for every way of every handler.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { caseNamed } from '../bench/benchmark/cases.js';
+import { explain, isExplained } from '../src/explain.js';
+import { findDispatch, lift } from '../src/lift.js';
+import { coverOf, liftByWays, rangesOf, withEveryWay } from '../src/lift-by-ways.js';
+import { Ref } from '../src/shadow.js';
+import { traceOf } from '../src/step-traces.js';
+import { skip } from './hook.js';
+
+const spell = (f) => JSON.stringify(f, (_, v) => (typeof v === 'symbol' ? String(v) : v instanceof Ref ? v.what : v));
+// Way of a handler -> its formulas as a text, null if nothing explains it.
+function formulasOf(lifted) {
+  const found = new Map();
+  for (const o of explain(lifted).opcodes.values()) {
+    for (const [at, ways] of o.blocks) {
+      for (const w of ways) {
+        const effects = w.effects.map((e) => [e.target ?? e.place, e.f]);
+        const all = [w.conditions, w.next, w.ends, w.calls.map((c) => c.f), effects];
+        found.set(`${o.opcode} ${at} ${w.path}`, isExplained(w) ? spell(all) : null);
+      }
+    }
+  }
+  return found;
+}
+// Scopes and objects get their names in the order in which they are met. `names` holds which stands for which.
+function isSame(a, b, names) {
+  const NAME = /"(?:s\d+(?=\.)|o\d+(?="))/g;
+  if (a === null || b === null) return a === b;
+  if (a.replace(NAME, '') !== b.replace(NAME, '')) return false;
+  const others = b.match(NAME) ?? [];
+  return (a.match(NAME) ?? []).every((name, n) => {
+    if (!names.has(name) && ![...names.values()].includes(others[n])) names.set(name, others[n]);
+    return names.get(name) === others[n];
+  });
+}
+
+for (const name of ['plain/fnv1a', 'functions/stack', 'merged/sort', 'hard/3', 'random-8/1', 'virtualizer/fnv']) {
+  test(`some instructions give the formulas of the whole walk: ${name}`, { skip }, async () => {
+    const { script, seen } = caseNamed(name);
+    const [records] = await traceOf(script(seen));
+    const dispatch = findDispatch(records);
+    const whole = lift(records, { dispatch });
+    const { lifted, visits, read } = liftByWays(records, dispatch);
+    assert.ok(read < visits);
+    assert.equal(visits, whole.cut);
+    const [all, few] = [whole, lifted].map(formulasOf);
+    assert.deepEqual([...few.keys()].sort(), [...all.keys()].sort());
+    const names = new Map();
+    for (const [way, f] of few) assert.ok(isSame(all.get(way), f, names), `${way}\n${all.get(way)}\n${f}`);
+  });
+}
+
+test('a VM whose program is decoded by functions is refused', () => {
+  assert.equal(liftByWays([], { plain: false }), null);
+});
+
+test('few instructions have every way in them so often as they can, the short ones first', () => {
+  const made = [new Set('ab'), new Set('a'), new Set('b'), new Set('bc')];
+  assert.deepEqual(coverOf(made, [10, 1, 1, 5], 1), [1, 2, 3]);
+  assert.deepEqual(coverOf(made, [1, 1, 1, 1], 9), [0, 1, 2, 3]);
+});
+test('instructions that lie close together are read as one part', () => {
+  assert.deepEqual(rangesOf([0, 2, 9]), [
+    [0, 2],
+    [8, 9],
+  ]);
+});
+test('of a way that no chosen instruction went, the cheapest one is read', () => {
+  assert.deepEqual(withEveryWay([1], [0, 0, 1, 2, 1], [9, 1, 5, 3, 4]), [1, 3, 4]);
+});

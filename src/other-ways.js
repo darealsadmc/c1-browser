@@ -180,6 +180,11 @@ function namesGiven({ callee, arguments: [to, ...from] }) {
  * functions whose variables they write }. Of built-ins that write, all are taken: where they stand is not known.
  */
 export function neverRan(records, codes) {
+  if (!silentIn.has(records)) silentIn.set(records, findSilent(records, codes));
+  return silentIn.get(records);
+}
+const silentIn = new WeakMap(); // Records -> the answer, since all scripts are parsed for it
+function findSilent(records, codes) {
   const found = { fields: new Set(), globals: new Set(), within: new Set() };
   let left = MOST_TEXT;
   const scripts = new Set([...codes.values()].map((c) => c.script));
