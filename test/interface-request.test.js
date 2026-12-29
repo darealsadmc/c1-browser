@@ -1,5 +1,8 @@
 // A request is read with both halves in sight, and a value the page had read before is marked where the body has it.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import { serve, skip, start, until } from './c1-page.js';
 
@@ -148,7 +151,15 @@ test(
       return [f.getAttribute('aria-invalid'), f.title]; })()`);
     // Only the rows in sight are drawn, and /collect is the last of many.
     const isWhole = (s) => /All 44\b/.test(s) && s.includes('before');
-    await until('the requests', view, isWhole);
+    try {
+      await until('the requests', view, isWhole);
+    } catch (e) {
+      // Whether the recording or the list has lost one can only be told from the recording.
+      const kept = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-lost-request-'));
+      fs.cpSync(path.join(browser.profile, 'C1 session'), kept, { recursive: true });
+      t.diagnostic(`The recording is kept in ${kept}`);
+      throw e;
+    }
 
     assert.equal((await filter('/no such text/ kind:send'))[0], 'false');
     const empty = await until('the reason', view, (s) => /No events/.test(s));
