@@ -1168,7 +1168,8 @@ export class Shadow {
     this.#eyes.asked?.(node);
     return node;
   }
-  // For `eval(text)` V8 first asks its runtime for the function that the text becomes, with eval itself and the text.
+  // For a direct eval of a text V8 first asks its runtime for the function that the text becomes, with eval itself and
+  // the text.
   #directEval(f, registers) {
     if (registers.length < 2) return;
     const [callee, text] = registers.slice(0, 2).map((r) => this.#get(f, r));
