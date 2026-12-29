@@ -23,12 +23,13 @@ export function scriptKey(source) {
 // `parts`: [{ source, start, end }], functions that begin from `start` to before `end`; for WASM these are numbers of
 // functions. No part means everything.
 // `fetch`: { start, offset }, the function and the bytecode that reads the instructions of a VM.
-export function traceSwitch({ level = 'calls', parts = [], fetch, megabytes }) {
+export function traceSwitch({ level = 'calls', parts = [], fetch, megabytes, made }) {
   if (!LEVELS.includes(level)) throw new Error(`A trace is one of ${LEVELS.join(', ')}`);
   const rules = [
     `level=${level}`,
     ...(megabytes ? [`max=${megabytes}`] : []),
     ...(fetch ? [`fetch=${fetch.start}.${fetch.offset}`] : []),
+    ...(made ? ['made=1'] : []),
     ...parts.map(
       ({ source, start, end }) => `script=${scriptKey(source)}${end === undefined ? '' : `.${start}.${end}`}`,
     ),

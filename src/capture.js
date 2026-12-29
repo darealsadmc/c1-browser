@@ -150,9 +150,9 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
   // What only the C++ recorder knows: the answers for a later replay, and how this one went.
   function keepEngine() {
     try {
-      const config = JSON.parse(store.instance(instance).config), { realms, threads } = readRun(record);
+      const config = JSON.parse(store.instance(instance).config), { realms, threads, scripts } = readRun(record);
       const report = replay && judge(store, source, record);
-      store.update('instances', instance, { config: J({ ...config, ...keepTape(store, realms, threads()), ...(report && { replay: report }) }) });
+      store.update('instances', instance, { config: J({ ...config, ...keepTape(store, realms, threads(), scripts), ...(report && { replay: report }) }) });
       if (report?.able && !report.same) gap('replay-differs', tell(report).join(' '));
     } catch (e) { gap('recording', e.message); }
   }

@@ -64,6 +64,9 @@ void TracePart(Isolate* isolate, int script, int start, int end) {
   if (tracer) tracer->Add({script, start, end});
   if (wasm_parts) wasm_parts->push_back({script, start, end});
 }
+void TraceFetch(Isolate* isolate, int script, int start) {
+  if (tracer) tracer->FetchIn(script, start);
+}
 void FlushTrace() {
   if (tracer) {
     tracer->CopyPrograms();

@@ -3,10 +3,13 @@
 #define BRAVE_THIRD_PARTY_BLINK_RENDERER_CORE_C1_TRACE_H_
 
 #include <cstdint>
+#include <set>
 
+#include "brave/components/c1/made_scripts.h"
 #include "brave/components/c1/record_format.h"
 #include "brave/v8/include/v8-c1-trace.h"
 #include "brave/v8/include/v8-c1.h"
+#include "third_party/blink/renderer/platform/allow_discouraged_type.h"
 
 namespace blink {
 
@@ -21,8 +24,8 @@ class C1Trace {
 
   // Whether anything was chosen for this process.
   static bool On();
-  // Before a new script runs, and after its own record.
-  void OnScript(const v8::c1::ReadyScript& script, uint32_t realm);
+  // Before a new script runs, and after its own record. `known` has already met it. `maker` is the script that made it, or 0.
+  void OnScript(const v8::c1::ReadyScript& script, uint32_t realm, const c1::MadeScripts& known, uint32_t maker);
   // While V8 is there. The destructor can come after it.
   void Flush();
 
@@ -32,6 +35,7 @@ class C1Trace {
   C1_RAW c1::StreamWriter& writer_;  // Of the same thread, which ends the trace first
   const RealmOf realm_;
   bool running_ = false;
+  std::set<uint32_t> watched_ ALLOW_DISCOURAGED_TYPE("0 is a valid key here");
 };
 
 }  // namespace blink

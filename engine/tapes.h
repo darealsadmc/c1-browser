@@ -1,4 +1,4 @@
-// The file a replay reads: one Tape record for each page, frame and worker of the recording, made by src/tape.js. The browser process
+// The file a replay reads: one Tape record for each page, frame and worker of the recording, and one with its scripts, made by src/tape.js. The browser process
 // gives a page process the tape for its address and nothing else. The answers themselves are only unpacked in the page process.
 #ifndef C1_ENGINE_TAPES_H_
 #define C1_ENGINE_TAPES_H_
@@ -44,6 +44,7 @@ class Tapes {
   bool Load(std::vector<uint8_t> file) {
     file_ = std::move(file);
     tapes_.clear();
+    scripts_.clear();
     const std::span<const uint8_t> all(file_);
     if (all.size() < sizeof(kFileMagic) || std::memcmp(all.data(), kFileMagic, sizeof(kFileMagic))) return false;
     Envelope envelope;
@@ -54,7 +55,8 @@ class Tapes {
       std::memcpy(head, all.data() + at, sizeof(head));
       if (head[0] < 8 || head[0] > all.size() - at - 8 || Crc32(all.subspan(at + 8, head[0])) != head[1]) return false;
       if (!ParseRecord(all.subspan(at + 16, head[0] - 8), envelope, fields)) return false;
-      if (head[3] == static_cast<uint32_t>(Kind::kTape)) Add(fields);
+      if (head[3] == static_cast<uint32_t>(Kind::kTape)) Add(tapes_, fields);
+      if (head[3] == static_cast<uint32_t>(Kind::kScripts)) Add(scripts_, fields);
       at += 8 + head[0];
     }
     return true;
@@ -63,12 +65,10 @@ class Tapes {
   // Each tape is given once. `path` is the place of a frame or worker among the others, such as "0/2/w1", or empty when nobody knows. It
   // tells apart those with the same address, such as workers made from text. Without it the one that asks first gets the first tape.
   std::optional<Taken> Take(bool worker, std::string_view address, std::string_view path = {}) {
-    if (!path.empty()) {
-      for (const bool similar : {false, true}) if (auto found = Find(worker, address, similar, &path)) return found;
-    }
-    for (const bool similar : {false, true}) if (auto found = Find(worker, address, similar, nullptr)) return found;
-    return std::nullopt;
+    return Take(tapes_, worker, address, path);
   }
+  // The same for its table of scripts, which is in `answers`. A page that never asked for anything has one too.
+  std::optional<Taken> TakeScripts(bool worker, std::string_view address, std::string_view path = {}) { return Take(scripts_, worker, address, path); }
   size_t size() const { return tapes_.size(); }
 
  private:
@@ -78,7 +78,14 @@ class Tapes {
     bool worker = false, taken = false;
     std::span<const uint8_t> answers = {}, order = {};
   };
-  void Add(const std::vector<Field>& fields) {
+  static std::optional<Taken> Take(std::vector<Tape>& tapes, bool worker, std::string_view address, std::string_view path) {
+    if (!path.empty()) {
+      for (const bool similar : {false, true}) if (auto found = Find(tapes, worker, address, similar, &path)) return found;
+    }
+    for (const bool similar : {false, true}) if (auto found = Find(tapes, worker, address, similar, nullptr)) return found;
+    return std::nullopt;
+  }
+  static void Add(std::vector<Tape>& tapes, const std::vector<Field>& fields) {
     Tape tape;
     for (const Field& f : fields) {
       const std::string_view text(reinterpret_cast<const char*>(f.bytes.data()), f.bytes.size());
@@ -88,11 +95,11 @@ class Tapes {
       else if (f.id == Id::kPath) tape.path = text;
       else if (f.id == Id::kOrder) tape.order = f.bytes;
     }
-    tapes_.push_back(std::move(tape));
+    tapes.push_back(std::move(tape));
   }
-  std::optional<Taken> Find(bool worker, std::string_view address, bool similar, const std::string_view* path) {
-    for (size_t i = 0; i < tapes_.size(); i++) {
-      Tape& t = tapes_[i];
+  static std::optional<Taken> Find(std::vector<Tape>& tapes, bool worker, std::string_view address, bool similar, const std::string_view* path) {
+    for (size_t i = 0; i < tapes.size(); i++) {
+      Tape& t = tapes[i];
       if (t.taken || t.worker != worker || (path && t.path != *path)) continue;
       if (similar ? WithoutNonce(t.address) != WithoutNonce(address) : t.address != address) continue;
       t.taken = true;
@@ -102,7 +109,7 @@ class Tapes {
   }
 
   std::vector<uint8_t> file_;
-  std::vector<Tape> tapes_;
+  std::vector<Tape> tapes_, scripts_;
 };
 inline Tapes::Tapes() = default;
 inline Tapes::~Tapes() = default;

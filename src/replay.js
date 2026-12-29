@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { compareOrder, OrderBook } from './order.js';
+import { ScriptBook } from './script-table.js';
 import { compareReplay, makeTapes, readAnswers, readTapes } from './tape.js';
 
 const PIECE = 8 << 20;
@@ -23,13 +24,19 @@ export function* pieces(files) {
 
 // What to add to a session's settings so that it can be replayed: { tape, order } name stored files. `exact` is false
 // when the recording is from a browser that did not keep every answer.
-export function keepTape(store, realms, threads = []) {
+// `scripts` is a ScriptBook that read the same recording.
+export function keepTape(store, realms, threads = [], scripts = new ScriptBook()) {
   if (!realms.length) return {};
   const order = threads.length ? { order: store.put(Buffer.from(JSON.stringify(threads))) } : {};
   // Which page each tape belongs to, as records name it: so an event leads to its place in the tape.
+  const known = (run, { process, stream }) =>
+    run.place
+      ? { ...run, place: { ...run.place, script: scripts.number(`${process}:${stream}`, run.place.script) } }
+      : run;
   const pages = realms.map((r) => [r.process, r.stream, r.realm]);
   return {
-    tape: store.put(makeTapes(realms, undefined, threads)),
+    tape: store.put(makeTapes(realms, known, threads, scripts.tables())),
+    scripts: true,
     exact: realms.every((r) => !!r.exact),
     realms: pages,
     ...order,
@@ -37,16 +44,22 @@ export function keepTape(store, realms, threads = []) {
 }
 export function readRun(files) {
   const order = new OrderBook();
-  return { ...readAnswers(pieces(files), (r) => order.add(r)), threads: () => order.threads() };
+  const scripts = new ScriptBook();
+  const seen = (r) => {
+    order.add(r);
+    scripts.add(r);
+  };
+  return { ...readAnswers(pieces(files), seen), threads: () => order.threads(), scripts };
 }
 
-// The settings of a session, with a tape made now if its recording was kept but none was made yet.
+// The settings of a session, with a tape made now if its recording was kept but none was made yet, or one that does
+// not say which scripts there are.
 export function tapeOf(store, source) {
   const config = JSON.parse(source.config ?? '{}');
   const file = path.join(store.dir, 'recordings', `${source.id}.c1rec`);
-  if (config.tape || !fs.existsSync(file)) return config;
-  const { realms, threads } = readRun(file);
-  const made = { ...config, ...keepTape(store, realms, threads()) };
+  if ((config.tape && config.scripts) || !fs.existsSync(file)) return config;
+  const { realms, threads, scripts } = readRun(file);
+  const made = { ...config, ...keepTape(store, realms, threads(), scripts) };
   store.update('instances', source.id, { config: JSON.stringify(made) });
   return made;
 }

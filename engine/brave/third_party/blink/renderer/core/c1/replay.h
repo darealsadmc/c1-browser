@@ -55,6 +55,8 @@ class C1Answers {
     virtual std::string PathOf(ExecutionContext*) = 0;
     virtual C1Tape TakeTape(const String& address, bool worker, const std::string& path) = 0;
     virtual void TakeOrder(const mojo_base::BigBuffer& order) = 0;
+    // Which recorded script each script of this thread is. Lives as long as the recorder.
+    virtual const c1::MadeScripts& Scripts() = 0;
   };
   // Who is asked. No script runs while one of these exists.
   struct Asked {

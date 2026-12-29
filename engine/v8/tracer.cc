@@ -112,7 +112,9 @@ struct Tracer::Impl {
   void OnDispatch(Tagged<i::Object> accumulator, int offset, Tagged<i::BytecodeArray> array, Address frame, int scale, Address* saved_accumulator);
 
   bool Chosen(int script, int start) const {
-    return options.everything || std::ranges::any_of(parts, [&](const Part& p) { return p.script == script && p.start <= start && start < p.end; });
+    if (options.everything) return true;
+    const auto [first, last] = parts.equal_range(script);
+    return std::any_of(first, last, [&](const auto& p) { return p.second.start <= start && start < p.second.end; });
   }
   void OnCall(Tagged<i::Object> accumulator, int offset, Tagged<i::BytecodeArray> array, Tagged<i::JSFunction> function, Address frame, int scale);
   void MaybeCopy(Tagged<i::Object> accumulator, int offset, Tagged<i::BytecodeArray> array, const Site& site, Address frame, int scale);
@@ -128,7 +130,8 @@ struct Tracer::Impl {
   std::unique_ptr<CallRecorder> calls;
   Address looped = 0;  // The frame whose last bytecode went back to its first
   const Options options;
-  std::vector<Part> parts;
+  std::unordered_multimap<int, Part> parts;  // By script: one that makes much of its code with eval has hundreds
+  int fetch_script = 0, fetch_start = 0;     // 0: any script
   ProgramCopies copies;
   Address saved[kTableSize];
   std::unordered_map<uint64_t, Seen> seen;            // Script and function start -> how often each bytecode ran.
@@ -274,7 +277,8 @@ void Tracer::Impl::MaybeCopy(Tagged<i::Object> accumulator, int offset, Tagged<i
   }
   // A prefix belongs to the bytecode, and lists of bytecodes name the place of the prefix.
   const int start = scale == 1 ? offset : offset - 1;
-  const bool fetch = options.fetch.offset == start && options.fetch.start == static_cast<int>(site.function);
+  const bool fetch = options.fetch.offset == start && (fetch_script ? fetch_script == static_cast<int>(site.script) && fetch_start == static_cast<int>(site.function)
+                                                                    : options.fetch.start == static_cast<int>(site.function));
   const uint32_t* known = i::IsHeapObject(object) ? ids.Find(object) : nullptr;
   if (!fetch && !known) return;
   copies.Read(IdOf(object), object, index, fetch, site.script, site.function, static_cast<uint32_t>(start));
@@ -356,7 +360,11 @@ Tracer::Tracer(v8::Isolate* isolate, StreamWriter& writer, const Options& option
     table[n] = reinterpret_cast<Address>(quick && matters && n < kPerScale ? C1DispatchStub1 : stubs[n / kPerScale]);
   }
 }
-void Tracer::Add(Part part) { impl_->parts.push_back(part); }
+void Tracer::Add(Part part) { impl_->parts.emplace(part.script, part); }
+void Tracer::FetchIn(int script, int start) {
+  impl_->fetch_script = script;
+  impl_->fetch_start = start;
+}
 void Tracer::CopyPrograms() { impl_->copies.Look(); }
 void Tracer::Flush() {
   if (impl_->every_step) impl_->every_step->Flush();

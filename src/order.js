@@ -11,6 +11,16 @@ const UNKNOWN = 'not known';
 export const withoutNonce = (url) =>
   url.startsWith('blob:') ? url.replace(/\/[^/]*$/, '') : url.replace(/[?#].*$/, '');
 
+// In a replay the engine says how much white space stood before a script now and then. This is the place in the
+// recorded text: the same rule as MadeScripts::Recorded() in engine/made_scripts.h.
+function placeThen({ line, column }, match) {
+  if (!match) return { line, column };
+  const in_ = new Unpacker(match);
+  const [, , lines, columns, linesThen, columnsThen] = Array.from({ length: 6 }, () => in_.varint());
+  const inside = Math.max(0, line - lines);
+  return { line: inside + linesThen, column: inside === 1 ? Math.max(0, column - columns) + columnsThen : column };
+}
+
 export class OrderBook {
   #threads = new Map();
 
@@ -19,7 +29,14 @@ export class OrderBook {
     const f = r.fields;
     const thread = () => {
       if (!this.#threads.has(at))
-        this.#threads.set(at, { worker: false, scripts: new Map(), causes: new Map(), places: new Map(), turns: [] });
+        this.#threads.set(at, {
+          worker: false,
+          scripts: new Map(),
+          moved: new Map(),
+          causes: new Map(),
+          places: new Map(),
+          turns: [],
+        });
       return this.#threads.get(at);
     };
     if (r.kind === 'StreamBegin') thread().worker = f.type === 'worker';
@@ -30,6 +47,7 @@ export class OrderBook {
       if (f.path && f.path !== '0' && !thread().worker) thread().places.set(r.realm, ` in ${f.path}`);
     } else if (r.kind === 'ScriptCompiled' || r.kind === 'ScriptSeen')
       thread().scripts.set(f.script, f.url || f.name || '');
+    else if (r.kind === 'ScriptMatch') thread().moved.set(f.script, f.value);
     else if (r.kind === 'Cause') {
       const { type, name, script, stack, path: of, cause: because } = f;
       thread().causes.set(f.task, { type, name, script, place: stack?.[0], of, because, realm: r.realm });
@@ -49,8 +67,11 @@ export class OrderBook {
   threads() {
     return [...this.#threads]
       .filter(([, t]) => t.turns.length)
-      .map(([thread, { url = '', path = '', worker, scripts, causes, places, turns }]) => {
-        const where = ({ script, line, column }) => `${withoutNonce(scripts.get(script) ?? '')}:${line}:${column}`;
+      .map(([thread, { url = '', path = '', worker, scripts, moved, causes, places, turns }]) => {
+        const where = (place) => {
+          const { line, column } = placeThen(place, moved.get(place.script));
+          return `${withoutNonce(scripts.get(place.script) ?? '')}:${line}:${column}`;
+        };
         const words = (number) => {
           const c = causes.get(number);
           if (!c) return UNKNOWN;

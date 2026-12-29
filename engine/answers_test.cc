@@ -319,6 +319,15 @@ void FromTools(const std::string& file) {
   const auto page = tapes.Take(false, "https://t.example/?n=2"), frame = tapes.Take(false, "https://t.example/frame");
   CHECK(page && page->similar && page->number == 1 && frame && !frame->similar && frame->number == 2);
   CHECK(!tapes.Take(false, "https://t.example/frame"));
+  const auto table = tapes.TakeScripts(false, "https://t.example/?n=2");
+  CHECK(table && table->similar && !tapes.TakeScripts(false, "https://t.example/?n=2"));
+  MadeScripts scripts;
+  CHECK(scripts.Load(table->answers, 1));
+  const std::string_view address = "https://t.example/a.js";
+  const std::u16string changed = u"eval('')", eval = u"\n\u00E9\u4E2D";
+  scripts.Add(8, {}, KeyOf(std::span(address.data(), address.size())).hash, Measure(std::span(changed.data(), changed.size())), 1);
+  scripts.Add(9, StackFrame{8, 1, 1}, 0, Measure(std::span(eval.data(), eval.size())), 1);
+  CHECK(scripts.Of(8) && !scripts.HasSameText(8) && scripts.HasSameText(9) && scripts.Shift(9) == -2 && scripts.Recorded({9, 2, 1})->line == 3);
   AnswerTape tape;
   CHECK(tape.Load(page->answers));
   for (int i = 0; i < 9; i++) {
@@ -334,6 +343,37 @@ void FromTools(const std::string& file) {
   std::vector<uint8_t> cut = ReadFile(file);
   cut.pop_back();
   CHECK(!Tapes().Load(cut));
+}
+
+// Code made with eval that has another number of empty lines this time, and code that has another text.
+void MovedLines() {
+  auto row = [](std::vector<uint8_t>& out, std::initializer_list<uint32_t> numbers) {
+    for (uint32_t n : numbers) {
+      for (; n > 127; n >>= 7) out.push_back(static_cast<uint8_t>(n | 128));
+      out.push_back(static_cast<uint8_t>(n));
+    }
+  };
+  const std::string_view body = "body", moved = "\n\n\nbody", other = "other";
+  const TextKey key = KeyOf(std::span(body.data(), body.size()));
+  std::vector<uint8_t> rows;
+  for (const uint32_t script : {1, 2}) row(rows, {script, 0, 0, 0, script, 4, key.hash, 4, key.hash, 0, 0, 0});
+  MadeScripts scripts;
+  CHECK(scripts.Load(rows));
+  scripts.Add(11, {}, 1, Measure(std::span(moved.data(), moved.size())));
+  scripts.Add(12, {}, 2, Measure(std::span(other.data(), other.size())));
+  Page page;
+  for (int i = 0; i < 3; i++) page.Call("a", Number(i), {{1, 4, static_cast<uint32_t>(i)}});
+  for (int i = 0; i < 2; i++) page.Call("b", Number(i), {{2, 4, static_cast<uint32_t>(i)}});
+  page.log.Flush();
+  AnswerTape tape;
+  tape.Follow(scripts);
+  CHECK(tape.Load(page.sink.bytes));
+  auto next = [&](std::string_view api, StackFrame at) { return tape.Next(api, [&] { return std::optional(at); }); };
+  CHECK(next("a", {11, 4, 0}).match == Match::kOtherPlace);
+  CHECK(next("a", {11, 7, 0}).match == Match::kSame && next("a", {11, 7, 2}).match == Match::kOutOfOrder);
+  CHECK(next("a", {12, 4, 1}).match == Match::kOtherPlace);
+  const auto first = next("b", {12, 4, 0}), second = next("b", {12, 90, 9});
+  CHECK(first.match == Match::kSame && second.match == Match::kOtherText && HandedBack(second.match) && AnswerTape::NumberOf(*second.run) == 1);
 }
 
 void Cost() {
@@ -360,6 +400,7 @@ int main(int argc, char** argv) {
   InPlace();
   Holes();
   Limits();
+  MovedLines();
   if (argc > 1) {
     const std::string folder(argv[1]);
     const auto sample = Sample();

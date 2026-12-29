@@ -9,7 +9,7 @@ import { capture } from './capture.js';
 import { fields } from './diff.js';
 import { tapeOf } from './replay.js';
 import { Store } from './store.js';
-import { makeTapes, readTapes } from './tape.js';
+import { makeTapes, readTables, readTapes } from './tape.js';
 import { fromPage } from './untrusted.js';
 
 export const EXPECT = ['changes', 'same', 'contains', 'lacks'];
@@ -42,25 +42,30 @@ export function changeTape(tape, { api, value, page, call }) {
     throw new Error(`The page never asked ${api}${near.length ? `; it asked ${near.join(', ')}` : ''}`);
   }
   let times = 0;
-  const changed = makeTapes(realms, (run, realm) => {
-    if (!wanted.includes(run.api) || (page && realms[page - 1] !== realm)) return run;
-    const at = call ? call - 1 : run.first;
-    const count = call ? 1 : run.count;
-    if (at < run.first || at >= run.first + run.count) return run;
-    const next = otherAnswer(run, value);
-    if (!next)
-      throw new Error(
-        `${run.api} gave another sort of answer than "${value}"; only numbers, texts, true and false can be changed`,
-      );
-    times += count;
-    // A run only knows the line of its first call.
-    const later = (r, first) => ({ ...r, first, place: first === run.first ? run.place : undefined });
-    return [
-      { ...run, count: at - run.first },
-      { ...later(next, at), count },
-      { ...later(run, at + count), count: run.first + run.count - at - count },
-    ].filter((r) => r.count);
-  });
+  const changed = makeTapes(
+    realms,
+    (run, realm) => {
+      if (!wanted.includes(run.api) || (page && realms[page - 1] !== realm)) return run;
+      const at = call ? call - 1 : run.first;
+      const count = call ? 1 : run.count;
+      if (at < run.first || at >= run.first + run.count) return run;
+      const next = otherAnswer(run, value);
+      if (!next)
+        throw new Error(
+          `${run.api} gave another sort of answer than "${value}"; only numbers, texts, true and false can be changed`,
+        );
+      times += count;
+      // A run only knows the line of its first call.
+      const later = (r, first) => ({ ...r, first, place: first === run.first ? run.place : undefined });
+      return [
+        { ...run, count: at - run.first },
+        { ...later(next, at), count },
+        { ...later(run, at + count), count: run.first + run.count - at - count },
+      ].filter((r) => r.count);
+    },
+    [],
+    readTables(tape),
+  );
   if (!times) throw new Error(`There is no such call of ${api}; see calls`);
   return { tape: changed, api: wanted[0], times };
 }

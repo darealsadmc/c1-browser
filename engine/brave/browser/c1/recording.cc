@@ -186,6 +186,10 @@ class Recording::Files {
       if (!taken->order.empty()) order.emplace(taken->order);
       std::move(callback).Run(mojo_base::BigBuffer(taken->answers), std::move(order), taken->number, taken->similar);
     }
+    void TakeScripts(const std::string& address, bool worker, const std::string& path, TakeScriptsCallback callback) override {
+      std::optional<Tapes::Taken> taken = files->tapes_.TakeScripts(worker, address, path);
+      std::move(callback).Run(taken ? std::make_optional<mojo_base::BigBuffer>(taken->answers) : std::nullopt);
+    }
     void GetStops(GetStopsCallback callback) override { std::move(callback).Run(mojo::Clone(files->stops_)); }
     const raw_ptr<Files> files;
     const uint32_t process;

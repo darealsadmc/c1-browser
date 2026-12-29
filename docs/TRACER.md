@@ -51,8 +51,9 @@ one, so the slowness cannot be measured; the depth can.
 | Rule | Meaning |
 |---|---|
 | level | `calls`, `calls+natives`, `accesses` (level A), `steps` (level B), `program` or `wasm` |
-| script | Length and FNV-1a of the script's text or the module's bytes, then optionally the range in which functions begin. May come more than once; none means everything |
-| fetch | Start of a function and offset of a bytecode in it: this is where the VM reads its program. Your tag, it overrides the finder |
+| script | Length and FNV-1a of the script's text or the module's bytes, then optionally the range in which functions begin. May come more than once; none means everything. All of it is in the recorded text: the script is also found when the page gives it another text in this run, see [REPLAY.md](REPLAY.md), "Matching" |
+| made | `1` adds what these scripts make, at any depth |
+| fetch | Start of a function and offset of a bytecode in it: this is where the VM reads its program, in the first script named. Your tag, it overrides the finder |
 | max | Megabytes for each thread. A trace that reaches it ends early and says so (`Flags` 1 on its last block) |
 
 `src/trace-run.js` writes the switch and runs the replay; `c1 trace` and the verb `trace` give the numbers.

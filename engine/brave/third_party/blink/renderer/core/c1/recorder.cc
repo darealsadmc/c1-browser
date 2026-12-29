@@ -96,6 +96,11 @@ class Ring {
     if (!host_->TakeTape(address, worker, String(path), &tape.answers, &tape.order, &tape.number, &tape.similar)) return {};
     return tape;
   }
+  std::optional<mojo_base::BigBuffer> TakeScripts(const String& address, bool worker, const std::string& path) {
+    std::optional<mojo_base::BigBuffer> scripts;
+    if (!host_->TakeScripts(address, worker, String(path), &scripts)) return std::nullopt;
+    return scripts;
+  }
 
  private:
   friend class base::NoDestructor<Ring>;
@@ -483,7 +488,11 @@ class Stream : public C1Answers::Recorder {
     for (const auto& f : callers) what = c1::ApiCalls::Mix(c1::ApiCalls::Mix(what, static_cast<uint64_t>(f.script) << 32 | f.line), f.column);
     const auto [number, fresh] = causes_.Add(what, because);
     if (!fresh) return number;
-    if (C1Replaying()) Describe(number, realm, type, name, callers, script, sender, because);
+    if (C1Replaying()) {
+      Describe(number, realm, type, name, callers, script, sender, because);
+      if (cause_places_.size() >= c1::Causes::kMost) cause_places_.clear();
+      if (const auto place = callers.empty() ? PlaceOfCause(because) : callers[0]) cause_places_.insert_or_assign(number, *place);
+    }
     auto r = writer_.Begin(Kind::kCause, realm, Now());
     r.U64(Id::kTask, number).U64(Id::kType, static_cast<uint64_t>(type)).Latin1(Id::kName, name);
     if (message) r.U64(Id::kEdge, message);
@@ -505,12 +514,20 @@ class Stream : public C1Answers::Recorder {
     // The event that hands over a message: the message says more, because it names its sender.
     const bool hands_over = type == c1::CauseType::kEvent && TextOf(because).starts_with("message ");
     if (hands_over) text = TextOf(because);
-    if (!callers.empty()) text += " from " + address(callers[0].script) + ":" + base::NumberToString(callers[0].line) + ":" + base::NumberToString(callers[0].column);
+    if (!callers.empty()) {
+      const c1::StackFrame place = made_.Recorded(callers[0]).value_or(callers[0]);
+      text += " from " + address(callers[0].script) + ":" + base::NumberToString(place.line) + ":" + base::NumberToString(place.column);
+    }
     else if (script) text += " " + address(script);
     else if (!sender.empty()) text += " of " + std::string(sender);
     if (!hands_over) text += PlaceOf(realm);
     if (texts_.size() >= c1::Causes::kMost) texts_.clear();  // Those are not waited for any more.
     texts_.insert_or_assign(number, std::move(text));
+  }
+  // Where the script stood that brought this about, directly or not.
+  std::optional<c1::StackFrame> PlaceOfCause(uint64_t cause) const {
+    auto it = cause_places_.find(cause);
+    return it == cause_places_.end() ? std::nullopt : std::optional(it->second);
   }
   // Frames of one page can run the same script. This tells them apart; the outermost page goes without.
   std::string PlaceOf(uint32_t realm) const {
@@ -634,6 +651,7 @@ class Stream : public C1Answers::Recorder {
   }
   C1Tape TakeTape(const String& address, bool worker, const std::string& path) override { return Ring::Get().TakeTape(address, worker, path); }
   void TakeOrder(const mojo_base::BigBuffer& order) override { order_.Load(order); }
+  const c1::MadeScripts& Scripts() override { return made_; }
   std::string PathOf(ExecutionContext* context) override {
     if (!IsA<LocalDOMWindow>(context)) return WorkerPaths::Get().Of(context->GetExecutionContextToken().value());
     return FramePath(To<LocalDOMWindow>(context)->GetFrame());
@@ -819,14 +837,35 @@ class Stream : public C1Answers::Recorder {
     return n;
   }
 
+  // Which recorded script this one is, see made_scripts.h. ScriptBook in src/script-table.js takes the same place and address for it.
+  void Meet(const v8::c1::ReadyScript& script, uint32_t realm, ExecutionContext* context, const std::string& address, const std::optional<c1::StackFrame>& call) {
+    if (realm && context && tables_.insert(realm).second) {
+      const auto rows = Ring::Get().TakeScripts(context->Url().GetString(), !IsMainThread(), PathOf(context));
+      if (rows && !made_.Load(base::span(*rows), realm)) writer_.Begin(Kind::kDivergence, realm, Now()).Latin1(Id::kReason, "a table of scripts is damaged").Commit();
+    }
+    c1::ScriptText text;
+    if (script.kind == v8::c1::ReadyScript::kWasm) {
+      text.whole = text.core = c1::KeyOf(std::span(script.wasm, script.wasm_size));
+    } else if (!script.source.IsEmpty()) {
+      v8::String::ValueView view(script.isolate, script.source);
+      const size_t length = static_cast<size_t>(view.length());
+      text = view.is_one_byte() ? c1::Measure(std::span(view.data8(), length)) : c1::Measure(std::span(view.data16(), length));
+    }
+    const std::string plain(WithoutNonce(address));
+    const uint32_t id = static_cast<uint32_t>(script.id);
+    made_.Add(id, call, plain.empty() ? 0 : c1::KeyOf(std::span(plain.data(), plain.size())).hash, text, realm);
+    if (const std::vector<uint8_t> told = made_.Told(id); !told.empty()) writer_.Begin(Kind::kScriptMatch, realm, Now()).U64(Id::kScript, id).Bytes(Id::kValue, told).Commit();
+  }
+
   void OnScript(const v8::c1::ReadyScript& script) {
     if (inside_ || !compiled_.insert(script.id).second) return;
     base::AutoReset<bool> guard(&inside_, true);
     v8::Isolate* isolate = script.isolate;
     v8::HandleScope scope(isolate);
     uint32_t realm = 0, maker = 0;
+    ExecutionContext* context = nullptr;
     if (isolate->InContext()) {
-      ExecutionContext* context = CurrentExecutionContext(isolate);
+      context = CurrentExecutionContext(isolate);
       realm = Realm(context);
       // Shields and extensions can put a script into the page's own world. V8 leaves them off the page's stack, but knows whose
       // code is running, and a page cannot change that.
@@ -841,7 +880,9 @@ class Stream : public C1Answers::Recorder {
     r.U64(Id::kScript, static_cast<uint64_t>(script.id)).U64(Id::kType, script.kind);
     if (!script.name.IsEmpty()) PutV8(r, Id::kUrl, isolate, script.name);
     if (!script.source_url.IsEmpty()) PutV8(r, Id::kName, isolate, script.source_url);
-    if (std::string url = Latin1(isolate, script.name); C1Replaying()) KnowAddress(static_cast<uint32_t>(script.id), url.empty() ? Latin1(isolate, script.source_url) : std::move(url));
+    std::string address = C1Replaying() ? Latin1(isolate, script.name) : std::string();
+    if (C1Replaying() && address.empty()) address = Latin1(isolate, script.source_url);
+    if (C1Replaying()) KnowAddress(static_cast<uint32_t>(script.id), address);
     r.U64(Id::kLine, static_cast<uint64_t>(script.line)).U64(Id::kColumn, static_cast<uint64_t>(script.column));
     if (maker) r.U64(Id::kParentRealm, maker);
     else if (!depth && C1OutsideCode::Running()) r.U64(Id::kNative, 1);
@@ -851,9 +892,15 @@ class Stream : public C1Answers::Recorder {
     if (script.kind == v8::c1::ReadyScript::kWasm) r.Bytes(Id::kSource, {script.wasm, script.wasm_size});
     else if (!script.source.IsEmpty()) PutV8(r, Id::kSource, isolate, script.source);
     r.Commit();
+    if (!C1Replaying()) return;
+    const auto place = depth ? std::optional(frames[0]) : PlaceOfCause(causes_.Now());
+    // One with an address of its own was loaded. Who asked for it does not say which one it is.
+    Meet(script, realm, context, address, depth || address.empty() ? place : std::nullopt);
     if (C1Trace::On()) {
       if (!trace_) trace_.emplace(writer_, KnownRealm);
-      trace_->OnScript(script, realm);
+      const bool loaded = script.kind != v8::c1::ReadyScript::kWasm && script.kind != v8::c1::ReadyScript::kEval && !address.empty() && !address.starts_with("about:") &&
+                          !(context && address == context->Url().GetString().Utf8());
+      trace_->OnScript(script, realm, made_, place && !loaded ? place->script : 0);
     }
   }
 
@@ -1380,6 +1427,9 @@ class Stream : public C1Answers::Recorder {
   std::map<uint32_t, std::string> addresses_ ALLOW_DISCOURAGED_TYPE("0 is a valid key here: code with no script");
   std::map<uint32_t, std::string> inside_of_ ALLOW_DISCOURAGED_TYPE("as addresses_");
   std::map<uint64_t, std::string> texts_ ALLOW_DISCOURAGED_TYPE("keys use all 64 bits");
+  std::map<uint64_t, c1::StackFrame> cause_places_ ALLOW_DISCOURAGED_TYPE("as texts_");
+  std::set<uint32_t> tables_ ALLOW_DISCOURAGED_TYPE("as addresses_");  // Realms whose scripts were asked for
+  c1::MadeScripts made_;
   C1TurnOrder order_;
   int running_ = 0;
   bool inside_ = false;

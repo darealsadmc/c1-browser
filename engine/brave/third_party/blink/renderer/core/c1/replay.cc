@@ -190,6 +190,7 @@ class C1Answers::Realm : public c1::AnswerSink {
     if (taken.answers) {
       bytes_ = std::move(taken.answers);
       tape_.emplace();
+      tape_->Follow(owner_->recorder_->Scripts());
       // What comes before the damage can still be used; what is missing then is reported call by call.
       if (!tape_->Load(base::span(*bytes_))) tape_damaged_ = true;
     }

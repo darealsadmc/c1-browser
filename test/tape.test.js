@@ -6,6 +6,7 @@ import test from 'node:test';
 import zlib from 'node:zlib';
 import { ANSWER, AnswerReader, AnswerWriter } from '../src/answers.js';
 import { readRecording } from '../src/recording.js';
+import { ScriptBook } from '../src/script-table.js';
 import { AnswerBook, compareReplay, makeTapes, readAnswers, readTapes } from '../src/tape.js';
 
 const data = path.join(import.meta.dirname, 'data');
@@ -45,7 +46,12 @@ test('reads every answer the C++ side packed', () => {
 });
 
 test('the tape the C++ test reads is what this code makes', (t) => {
-  const made = makeTapes(answers().realms);
+  const book = new ScriptBook();
+  const run = (kind, fields) => book.add({ process: 1, stream: 1, realm: 1, kind, fields });
+  run('RealmBegin', { url: 'https://t.example/?n=1' });
+  run('ScriptCompiled', { script: 3, url: 'https://t.example/a.js?v=1', source: 'eval("é中")' });
+  run('ScriptCompiled', { script: 5, source: '\n\n é中\n', stack: [{ script: 3, line: 1, column: 1 }] });
+  const made = makeTapes(answers().realms, undefined, [], book.tables());
   const file = path.join(data, 'tape.c1rec');
   if (process.env.C1_WRITE_DATA) fs.writeFileSync(file, made);
   assert.ok(made.equals(fs.readFileSync(file)), 'run this test with C1_WRITE_DATA=1 after changing the format');
@@ -55,6 +61,7 @@ test('the tape the C++ test reads is what this code makes', (t) => {
     [
       ['Tape', 'page', 'https://t.example/?n=1'],
       ['Tape', 'page', 'https://t.example/frame'],
+      ['Scripts', 'page', 'https://t.example/?n=1'],
     ],
   );
   t.diagnostic(`${made.length} bytes`);

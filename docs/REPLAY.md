@@ -23,7 +23,15 @@ A replay is for studying what was recorded. It only works in a browser that can 
 ## Matching
 
 Calls are matched by realm, API and order. The recording knows the line where a run of equal answers began, and the replay's call has to
-come from the same line. Numbers of scripts can differ between runs, so they are matched up at the first agreement.
+come from the same line. Which script of the recording a script of the replay is, `engine/made_scripts.h` finds out:
+
+1. One that a script made (eval, new Function, a timer with a text) is known by its maker, the place of that call, and there first by its
+   text and then by how many came before. White space at both ends of a text does not count.
+2. Any other is known by its text, or else by its address without the query.
+
+Lines and columns are then moved to where they were in the recorded text. A script with another text keeps its recorded answers, one after
+the other (type 10). Scripts that are in no table are matched up by their number, at the first line that agrees. Not known: a worker or
+blob with another text, when there are several from the same address.
 
 | Type | What happened | What the page is given |
 |---|---|---|
@@ -37,6 +45,7 @@ come from the same line. Numbers of scripts can differ between runs, so they are
 | 7 | it does not fit: an object instead of a number, a buffer of another size | the real one |
 | 8 | it can only be compared, and is not the same | the real one |
 | 9 | the page's address differs in its query, fragment or blob number | its tape, said once |
+| 10 | the script has another text, so its lines say nothing | the recorded one that is next |
 
 Every one of these is a `Divergence` record with the place in the replay's code, the 1st, 2nd, 4th, 8th... time for each API and type.
 
@@ -109,6 +118,14 @@ entry that uses it. Together these may take 8 MB a second for each thread; beyon
 
 `Tape` (62) is `Type` ("page" or "worker"), `Url`, `Path` and `Value`, packed the same way with all texts inside. `Order` holds the turns of the
 thread for the first page of it: how many in a row, length of the reason, the reason; or length 0 and the number of one that came before. Page processes may not write it.
+
+`Scripts` (75), also only written by our tools, is `Type`, `Url`, `Path` and `Value`: twelve varints for each script of that page, frame or
+worker, in the order in which they came. Its number (each script of a recording has its own), those of the maker, line and column of the call
+that made it (0 0 0 for none), FNV-1a of its address (0 for none), length and FNV-1a of its text, the same without the white space at both
+ends, and what stands before that: units, ends of lines, and units on the first line of the code.
+
+`ScriptMatch` (76) is written in a replay: `Script`, and in `Value` the number of the recorded script, whether the text is the same, ends of
+lines and units on the first line before it now and then, and units before it now and then.
 
 `Divergence` (63) is `Type`, `Api`, `Offset` (number of the call), `Count`, `Stack` (the replay's code), `Script`, `Line` and `Column` (what
 the recording has there) and `Value` (what the page was given). One with a `Reason` says why nothing is replayed at all.

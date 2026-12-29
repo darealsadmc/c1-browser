@@ -40,6 +40,8 @@ enum class Kind : uint32_t {
   kProcessGone = 65, kAgentDid = 66, kPageClosed = 67, kLooked = 68, kCounts = 69,
   // What the V8 hook writes in a replay, see docs/TRACER.md.
   kCalls = 70, kTraced = 71, kProgram = 72, kContextNames = 73, kWasmSteps = 74,
+  // The scripts of a recording, only written by our tools, and which of them a script of a replay is: engine/made_scripts.h.
+  kScripts = 75, kScriptMatch = 76,
   kPropertyLoad = 30, kPropertyStore = 31, kCall = 32, kBranch = 33, kCoverage = 34,
   kFunctionCode = 35, kSteps = 36,  // engine/v8/steps.h
 };
