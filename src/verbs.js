@@ -5,7 +5,8 @@ import { capture as run } from './capture.js';
 import { diff as compare, notCompared, pick } from './diff.js';
 import { evidenceOf } from './evidence.js';
 import { live } from './live.js';
-import { channel, readRights, redacts, seesContents } from './channel.js';
+import { channel } from './channel.js';
+import { answerFor, hiddenIn, isAsBefore, readRights, redacts, seesContents } from './rights.js';
 import { codeVerbs } from './code-verbs.js';
 import { controlVerbs } from './control-verbs.js';
 import { NameBook } from './name-book.js';
@@ -112,7 +113,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
 
   const browser = channel({ rights: () => readRights(profileOf(store)) });
   // Commands for a person leave nothing out.
-  const hidden = () => (typed ? readRights(profileOf(store)).hidden : []);
+  const hidden = () => (typed ? hiddenIn(profileOf(store)) : []);
   const open = opener(store, hidden);
   const held = new HeldBack(store, hidden);
   const wholeSession = (id) => held.session(id);
@@ -136,7 +137,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
 
   const sessions = new Sessions(store, open, held);
   const traces = vmOpener(store, hidden, alone, sessions.resolve);
-  const book = new NameBook(store);
+  const book = new NameBook(store, held);
   const notes = noteVerbs(store, { str, int, flag, open, held, byModel: typed, alone, row, sessionOf: wholeSession });
   const steps = stepVerbs(store, { str, int, flag, alone, open, held, sessionOf: wholeSession, sessionWith });
   const verbs = {
@@ -275,7 +276,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
     ...payloadVerbs({ str, int, open, traces, book }),
     ...rebuildVerbs({ str, int, open, traces }),
     ...identityVerbs({ str, int, open }),
-    ...nameVerbs({ str, int, open, held, traces, book, byModel: typed, checkRefs: notes.checkRefs }),
+    ...nameVerbs({ str, int, open, held, traces, book, byModel: typed, checkRefs: notes.checkRefs, placesOf: notes.placesOf }),
     ...markVerbs({ str, int, open, held, book, byModel: typed }),
     ...targetVerbs(store, { str, int, open, held, book }),
     ...searchVerbs(store, { str, int, flag, open, held, secret }),
@@ -315,7 +316,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
   const withNames = (input, answer) => {
     const from = recordingOf(input);
     if (from === undefined) return answer;
-    const isNamed = book.known.all().some(n => n.kind === 'function');
+    const isNamed = book.namesFunctions;
     if (!isNamed && !book.marks.known().length) return answer;
     try {
       const opened = open(String(from));
@@ -345,11 +346,15 @@ export function harness(store, { mask, typed = false, structure = false, anySite
     return evidence && !Array.isArray(told) ? { ...told, evidence } : told;
   };
   // `step(done, total, words)` is told how far a long task is. `ask({ host, message })` asks the person, see caution.js.
-  const call = (...asked) => store.askedBy(hidden, () => answered(...asked));
+  const call = (...asked) => {
+    const run = () => store.askedBy(hidden, () => answered(...asked));
+    return typed ? answerFor(profileOf(store), run) : run();
+  };
   const answered = async (name, input = {}, step = () => {}, ask = () => undefined) => {
     const bare = isBare();
     const said = words => { const { result } = cleared(input, words, { name }); return bare && typeof result === 'string' ? withheld.words(result, input) : result; };
-    const tell = (done, total, words) => step(done, total, said(words));
+    const isStill = () => { try { return !typed || isAsBefore(profileOf(store)); } catch { return false; } };
+    const tell = (done, total, words) => { if (isStill()) step(done, total, said(words)); };
     let answer;
     try {
       answer = await answerOf(name, input, tell, ask);

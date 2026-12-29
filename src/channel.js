@@ -1,42 +1,11 @@
 // The way to a running C1 for whoever wants to control it. It exists only while the person allows it: the browser then writes where its
 // private pipe is, and what is allowed, into a file of its profile.
-import fs from 'node:fs';
-import path from 'node:path';
 import { Cdp } from './cdp.js';
 import { Control } from './control.js';
+import { isOut } from './hidden-places.js';
 import { covers } from './sites.js';
 
-const FILE = 'C1 agents.json';
-export const LEVELS = ['off', 'structure', 'read', 'ask', 'act'];
-
-export function readRights(profile) {
-  let all;
-  try {
-    all = JSON.parse(fs.readFileSync(path.join(profile, FILE), 'utf8'));
-  } catch {
-    return { level: 'read', sites: [], hidden: [], redact: true }; // Nobody chose anything yet, or C1 is closed.
-  }
-  const names = (list) => (Array.isArray(list) ? list.filter((s) => typeof s === 'string') : []);
-  return {
-    level: LEVELS.includes(all.level) ? all.level : 'off',
-    sites: names(all.sites),
-    hidden: names(all.hidden),
-    redact: all.redact !== false, // Files from before there was a choice do not say.
-    pipe: all.pipe,
-  };
-}
-
-/** Whether an agent sees structure alone. Whoever starts the server can ask for that as well, whatever C1 allows. */
-export const seesContents = (rights) => rights.level !== 'structure';
-
-/**
- * Whether cookies, tokens, passwords and the like are hidden in answers. The person chooses it in C1 under Agents. On a
- * command line C1_SECRETS wins: 1 shows them, 0 hides them.
- */
-export function redacts(rights) {
-  const said = process.env.C1_SECRETS;
-  return said === '1' ? false : said === '0' || rights.redact;
-}
+export { readRights } from './rights.js';
 
 // What an agent may do on a site. On "ask" that is where the person already is or what they allowed by name. A page that talks an agent into
 // going somewhere else ends here.
@@ -46,8 +15,9 @@ export function rightsOf(read) {
     opened: (host) => host && visited.add(host),
     wasOpened: (host) => visited.has(host),
     may(host, what) {
-      const { level, sites, hidden } = read();
-      if (covers(hidden ?? [], host)) throw new Error(`Not allowed: the person has hidden ${host} from agents`);
+      const { level, sites, hidden, why } = read();
+      if (why) throw new Error(why);
+      if (isOut([host], hidden ?? [])) throw new Error(`Not allowed: the person has hidden ${host} from agents`);
       if (level === 'act') return;
       if (level !== 'ask') throw new Error('C1 does not allow agents to control it. The person can change that in C1 under Agents');
       if (visited.has(host) || covers(sites, host)) return;

@@ -19,8 +19,6 @@ function still(files) {
 }
 
 export function libraryVerbs(store, { str, int, open, held, summary, sessions, traces, book }) {
-  const HIDES = 'This recording holds sites the person has hidden from agents, so only they can';
-  const hides = ({ session }) => session.items.some((item) => item.veiled);
   const everySession = () => store.all('SELECT * FROM instances ORDER BY id DESC').filter((i) => held.mayName(i.url));
   const told = (instance) => {
     const { id, url, label, started, kind, requests, scripts, events } = summary(instance);
@@ -56,9 +54,10 @@ export function libraryVerbs(store, { str, int, open, held, summary, sessions, t
     return programOf(vm, own);
   };
   const saved = (recording, label) => {
-    const { session, files, instance } = open(recording);
+    const opened = open(recording);
+    const { files, instance } = opened;
     if (instance !== undefined) return { recording: String(instance), note: 'This session is saved already' };
-    if (hides({ session })) throw new Error(`${HIDES} save it`); // Most verbs would refuse it
+    held.needsAll(opened, 'only they can save it'); // Most verbs would refuse it
     const { copies, remove } = still(files);
     try {
       return told(store.instance(importRecording(store, copies, { label })));
@@ -78,7 +77,7 @@ export function libraryVerbs(store, { str, int, open, held, summary, sessions, t
       },
       async run({ recording, script }) {
         const opened = open(recording);
-        if (hides(opened)) throw new Error(`${HIDES} put it into a bundle`);
+        held.needsAll(opened, 'only they can put it into a bundle');
         const { copies, remove } = still(opened.files);
         try {
           const { store: from, id } = sessions.of(recording);
