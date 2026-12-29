@@ -1,7 +1,0 @@
-frame_request_callback_collection.cc, ExecuteFrameCallbacksImpl: after the IsCancelled check, before the trace event:
-+    // C1: another turn came first in the recording. ServiceScriptedAnimations() asks for another frame while a callback is left.
-+    if (C1Replaying() && &callbacks_to_invoke == &callbacks_to_invoke_ && C1FrameMustWait(callback->async_task_context())) {
-+      frame_callbacks_.push_back(callback);
-+      continue;
-+    }
-include brave/.../core/c1/turn_order.h. Check: order of kept callbacks before new ones; cancelAnimationFrame looks in frame_callbacks_ AND callbacks_to_invoke_; ids stay.

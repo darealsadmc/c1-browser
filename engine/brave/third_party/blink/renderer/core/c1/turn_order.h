@@ -78,7 +78,7 @@ class C1TurnOrder {
   struct Timer { uintptr_t task; std::string what; C1Hurry hurry; };
 
   base::TimeDelta Patience() const;  // How long nothing may move before somebody goes first
-  // How many answers these pages wait for, and one more for a document that still comes in.
+  // How many answers these pages wait for, and one more for a document that still comes in. Not when its parser stands still for us.
   int OpenRequests() const;
   // Nothing moved for too long: `what` goes before its turn. False when the order was given up instead.
   bool PassOver(const std::string& what);
@@ -97,6 +97,7 @@ class C1TurnOrder {
   base::TimeTicks progress_;
   int forced_ = 0;  // In a row
   std::string frame_;  // A callback for a frame that has to wait. Empty for none.
+  base::TimeTicks frame_asked_;  // Every frame asks again. One that does not was called off.
   int stuck_ = 0;  // So many requests were open when something was passed over. They are no reason to wait longer again.
   base::TimeDelta waited_;  // For what did not come, in all
   GaveUp gave_up_;

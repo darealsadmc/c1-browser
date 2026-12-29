@@ -96,9 +96,11 @@ void C1TurnOrder::Knows(ExecutionContext* context) {
 
 int C1TurnOrder::OpenRequests() const {
   int open = 0;
+  const bool parser_waits = std::ranges::any_of(waiting_, [](const auto& w) { return w.second.what.starts_with("script ") || w.second.what.starts_with("parser "); });
   for (const auto& page : pages_) {
     if (!page || page->IsContextDestroyed()) continue;
-    if (auto* window = DynamicTo<LocalDOMWindow>(page.Get()); window && window->document() && window->document()->Parsing()) open++;
+    auto* window = DynamicTo<LocalDOMWindow>(page.Get());
+    if (!parser_waits && window && window->document() && window->document()->Parsing()) open++;
     if (const ResourceFetcher* fetcher = page->Fetcher()) open += fetcher->ActiveRequestCount();
   }
   return open;
@@ -119,8 +121,14 @@ bool C1TurnOrder::PassOver(const std::string& what) {
 
 bool C1TurnOrder::NotYet(const std::string& what) {
   if (!tape_ || still_ || what.empty()) return false;
+  const base::TimeTicks now = base::TimeTicks::Now();
+  if (now - frame_asked_ > kPatience) frame_.clear();
+  frame_asked_ = now;
+  // The waiting begins only now, however long ago the last turn was.
+  if (waiting_.empty() && frame_.empty()) progress_ = now;
+  stuck_ = std::min(stuck_, OpenRequests());
   // Look() decides who goes first when others wait as well.
-  if (tape_->Ask(what) == c1::TurnTape::When::kLater && waiting_.empty() && base::TimeTicks::Now() - progress_ >= Patience() && PassOver(what)) forced_what_ = what;
+  if (tape_->Ask(what) == c1::TurnTape::When::kLater && waiting_.empty() && now - progress_ >= Patience() && PassOver(what)) forced_what_ = what;
   if (tape_->Ask(what) != c1::TurnTape::When::kLater) {
     if (frame_ == what) frame_.clear();
     return false;
@@ -184,6 +192,7 @@ void C1TurnOrder::Look(uint64_t look) {
   if (!held.empty() && base::TimeTicks::Now() - progress_ >= Patience()) {
     // The one that comes first in the recording, so that as little as possible is passed over.
     auto first = std::ranges::min_element(held, {}, [&](const auto& w) { return tape_->DistanceOf(w.second.what).value_or(0); });
+    if (base::TimeTicks::Now() - frame_asked_ > kPatience) frame_.clear();
     // A frame asks again by itself, so nobody has to be let go for it.
     const auto before = frame_.empty() ? std::nullopt : tape_->DistanceOf(frame_);
     if (before && *before < tape_->DistanceOf(first->second.what).value_or(0)) {
