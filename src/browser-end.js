@@ -2,6 +2,7 @@
 // computer that took between 6 and 81 seconds, and a browser ended by force before leaves a recording without an end.
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
+import path from 'node:path';
 
 // An ordinary browser is gone by then, and nothing else is looked at.
 const ORDINARY = 3000;
@@ -34,7 +35,15 @@ export function computingTime(pid) {
   });
 }
 
-const sizeOf = (file) => fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0;
+// Of a recording, which is a file or a folder of parts. A part can go away while it is looked at.
+function sizeOf(record) {
+  const found = fs.statSync(record, { throwIfNoEntry: false });
+  if (!found?.isDirectory()) return found?.size ?? 0;
+  const sizes = fs
+    .readdirSync(record)
+    .map((n) => fs.statSync(path.join(record, n), { throwIfNoEntry: false })?.size ?? 0);
+  return sizes.reduce((a, b) => a + b, 0);
+}
 
 // True when the browser ended by itself. False when nothing has moved, or nothing was written, for too long. `ended` is
 // a promise for its end.
