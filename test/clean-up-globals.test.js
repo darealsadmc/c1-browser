@@ -32,6 +32,7 @@ for (const [name, first, second] of [
   ['a state', `var s = 1; ${LOOP.replaceAll('s.at', 's')}`, 'seen(typeof s);'],
   ['a state in the head of the loop', 'for (var s = 1; s != 9; ) { switch (s) { case 1: seen(1); s = 4; break; case 4: seen(4); s = 9; } }', 'seen(s);'], // prettier-ignore
   ['a state that a condition decides', `var s = 1; while (true) { switch (s) { case 1: seen(1); s = this.x ? 4 : 5; continue; case 4: seen(4); s = 9; } break; }`, 'seen(s);'], // prettier-ignore
+  ['a state that the loop declares', 'var more; do { var a = 0; if (!a) seen(1); } while (more);', 'seen(a);'],
   ['a variable of a block that never runs', `var s = 1; ${LOOP.replaceAll('s.at', 's').replace('case 4:', 'case 7: var x; case 4:')}`, 'seen(x);'], // prettier-ignore
   [
     'a function with a loop, for other values',
@@ -52,8 +53,9 @@ for (const [name, first, second] of [
   ['an order of blocks', "var o = '1|0'.split('|'), i = 0; while (true) { switch (o[i++]) { case '0': seen(0); continue; case '1': seen(1); continue; } break; }", 'seen(o.length); seen(i);'], // prettier-ignore
 ])
   test(`another script still finds ${name}`, async () => {
-    const { code } = await deobfuscate(first);
+    const { code, notes } = await deobfuscate(first);
     assert.deepEqual(run(code, second), run(first, second), code);
+    assert.ok(!notes.some((n) => n.startsWith('the step')), notes.join());
   });
 
 test('a function of another script can read them while this one runs', async () => {

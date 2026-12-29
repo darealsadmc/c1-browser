@@ -132,7 +132,8 @@ class Machine {
   get #shared() {
     return [...this.state].filter((v) => this.round.isShared(v));
   }
-  // Variables that only something declares which is left out. They exist all the same.
+  // Variables that only something declares which is left out, as every declaration of the state is. They exist all the
+  // same.
   #lost() {
     const isLeft = (id) => {
       const { parents } = this.scope;
@@ -143,7 +144,7 @@ class Machine {
     return this.scope.variables
       .filter((v) => v.kind === 'var' && v.scope.node === this.home && !this.#hoisted.has(v.name))
       .filter((v) => (this.state.has(v) ? this.round.isShared(v) : v.refs.length || this.round.isShared(v)))
-      .filter((v) => v.declared.every((id) => this.start.isInside(id) && isLeft(id)))
+      .filter((v) => v.declared.every((id) => this.start.isInside(id) && (this.state.has(v) || isLeft(id))))
       .map((v) => v.name);
   }
   // An ordinary loop with a counter would only be written out round by round, and is easier to read as it is. There the
