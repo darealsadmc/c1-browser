@@ -17,7 +17,7 @@ function run(code) {
   return said;
 }
 const around = (body, name = '') =>
-  `(function ${name}(g) { ${body} })({ get a() { return page; }, get b() { return who; }, get c() { return gone; } });`;
+  `(function ${name}(g) { ${body} })({ get a() { return page; }, get b() { return who; }, get c() { return gone; }, get d() { return Math; } });`;
 
 for (const [body, name] of [
   ['g.a = 4; seen(g.a);'],
@@ -45,6 +45,7 @@ for (const body of [
   'seen(g.a);',
   "seen(g['a']);",
   "seen(g['a'], g.a);",
+  'seen(typeof g.d);',
   'seen({ x: g.a }.x, [g.a][0], -g.a);',
   'seen(g.b.name);',
 ])
