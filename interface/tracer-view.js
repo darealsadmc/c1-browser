@@ -24,6 +24,10 @@ const STATES = {
     'Takes nothing',
     'It gives the recorded result, and nothing from outside goes into it, so it gives the same each time',
   ],
+  assumed: [
+    'Assumed',
+    'It gives the recorded result, but rests on something that was the same each time and that nothing proves',
+  ],
   open: [
     'Not checked',
     'Its result was not compared with the recorded one. Another loop than the VM can look like this too',
@@ -153,6 +157,9 @@ function caution(tracer) {
   const left = `${count(rows.length - read)} of ${count(rows.length)} instructions are not read. This is not the program yet`;
   return el('p', { class: 'caution bad' }, left);
 }
+// What the program takes for granted, before the program itself.
+const granted = ({ assumed = [] }) =>
+  assumed.length > 0 && el('p', { class: 'caution' }, `Taken for granted: ${assumed.join('; ')}`);
 // Every value at this step, with what it was in the step it is held against.
 function stateRows({ values = [], changes = [] }, isShort) {
   const before = new Map(changes.map((c) => [c.slot, c.before]));
@@ -314,13 +321,14 @@ function candidates(app, reading, now) {
     ],
   }); // prettier-ignore
 }
-function readingText({ state, why, detail }) {
+function readingText({ state, why, detail, assumed = [] }) {
   const [title, about] = STATES[state];
   const part = (name, ...lines) => [el('h3', {}, name), ...lines.map((l) => el('p', {}, l))];
   return el(
     'div',
     { class: 'texts' },
     ...part(title, about),
+    ...(assumed.length ? part('Taken for granted', ...assumed) : []),
     ...(detail ? part('Recorded, and given by the program', ...detail) : []),
     ...part('Compared', COMPARED),
     ...part('Command', el('code', {}, CHECK)),
@@ -328,7 +336,7 @@ function readingText({ state, why, detail }) {
   );
 }
 // Whether what was lifted may be shown as the program.
-const isShown = ({ state }) => ['checked', 'fixed', 'open'].includes(state);
+const isShown = ({ state }) => ['checked', 'fixed', 'assumed', 'open'].includes(state);
 
 // ---- The whole view
 function stepBar(tracer) {
@@ -395,7 +403,12 @@ export function tracerView(app, tracer) {
     steps: () => [pane('program', program(app, tracer)), pane('state', held(app, tracer))],
     program: () => [
       pane('program', program(app, tracer)),
-      pane('code', ...(isShown(meta.reading) ? [caution(tracer), code(app, tracer)] : [readingText(meta.reading)])),
+      pane(
+        'code',
+        ...(isShown(meta.reading)
+          ? [caution(tracer), granted(meta.reading), code(app, tracer)]
+          : [readingText(meta.reading)]),
+      ),
     ],
     opcodes: () => [pane('opcodes', opcodes(app, tracer)), pane('ways', opcodeText(app, tracer))],
     values: () => [pane('roles', roles(app, tracer)), pane('cells', cells(app, tracer))],

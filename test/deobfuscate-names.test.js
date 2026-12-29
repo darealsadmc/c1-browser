@@ -16,7 +16,7 @@ function resultOf(code) {
   const out = [];
   const context = vm.createContext({ window: 'the window', self: 'the window', out });
   try {
-    vm.runInContext(code, context, { timeout: 5000 });
+    vm.runInContext(code, context); // No loop in any of them, so no end by the clock
   } catch (e) {
     out.push(`threw ${e.name}`);
   }

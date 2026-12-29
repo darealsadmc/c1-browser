@@ -3,7 +3,8 @@
 //
 //   vm         a list that stays the same with other input, whose instructions go different ways and pass values on
 //   possible   some of that was seen but not enough. One recording alone never gives more than this
-//   list       a fixed list that is run straight through, such as flattened code
+//   list       a fixed list whose pieces each stand at one place and always lead to the same next one, such as
+//              flattened code
 //   parser     the numbers are input that is being read, not a program
 import { sameProgram, signs } from './detect.js';
 import { text } from './formula.js';
@@ -85,15 +86,16 @@ export function isVm(lifted, other = null) {
     `${s.own} of ${s.opcodes} opcodes do something that no other does`,
     `${s.reused} appear in more than one position`,
   ];
+  const { isOneByOne, isBackwards, programs } = reading(lifted);
+  const back = isBackwards ? 0 : s.back;
+  const hasOperands = steps.some((x) => x.operands.length > 0);
   let verdict = 'possible';
   if (same !== null && same < 0.9) verdict = 'parser';
   else if (s.own < 2) verdict = 'parser';
-  else if (!s.reused && !s.branches) verdict = 'list';
+  // One loop looks the same, but it goes back in its list, and its instructions take something out of it.
+  else if (!s.reused && !s.branches && !(back && hasOperands)) verdict = 'list';
   else if (same !== null && s.branches && s.shared && s.own >= s.opcodes / 2 && s.path >= 0.75) verdict = 'vm';
-  const { isOneByOne, isBackwards, programs } = reading(lifted);
-  const back = isBackwards ? 0 : s.back;
   // A VM can have several numbers for one instruction, but its programs then jump or have operands.
   const isText = isOneByOne && !back && s.own < s.opcodes / 2;
-  const hasOperands = steps.some((x) => x.operands.length > 0);
   return { verdict, why, same, back, hasOperands, isText, isOneByOne, programs };
 }

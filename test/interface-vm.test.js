@@ -7,6 +7,7 @@ import { skip as noBrowser, start, until } from './c1-page.js';
 import { skip as noHook } from './hook.js';
 import { Site } from './shop.js';
 import { LOOP, folderOf, traceFile } from './vm-loop.js';
+import { PROGRAMS, vm } from './window-vm.js';
 
 const skip = noBrowser || noHook;
 const rows = (name) => `[...document.querySelectorAll('[data-grid="${name}"] .row')].map((r) => r.innerText.replace(/\\s+/g, ' ').trim())`; // prettier-ignore
@@ -126,4 +127,19 @@ test('a line marks its instructions, and what was left out is a list', { skip, t
     checks.every((r) => / \d+( \d+(, \d+)*)?$/.test(r)),
     checks[0],
   );
+});
+
+test('what the program takes for granted stands before it', { skip, timeout: 60000 }, async (t) => {
+  const c1 = await open(t, await traceFile(t, vm(PROGRAMS['called twice'], [48, 18])));
+  await until('the program', () => c1(rows('vm-program')), (r) => r.length > 5); // prettier-ignore
+  await c1(part('Program'));
+  await until('the code', () => c1(rows('vm-code')), (r) => r.some((x) => /function/.test(x))); // prettier-ignore
+  const above = await c1(`(() => {
+    const code = document.querySelector('[data-grid="vm-code"]');
+    const said = [...document.querySelectorAll('.caution')].find((p) => p.innerText.startsWith('Taken for granted: '));
+    return said && said.compareDocumentPosition(code) & Node.DOCUMENT_POSITION_FOLLOWING ? said.innerText : '';
+  })()`);
+  assert.match(above, /^Taken for granted: an address to go back to left alone in /);
+  await c1(`document.querySelector('.sure').click()`);
+  await until('it again beside the state', () => c1(`document.querySelector('.texts')?.innerText`), (s) => /Taken for granted\s+an address to go back to/.test(s)); // prettier-ignore
 });

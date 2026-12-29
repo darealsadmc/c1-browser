@@ -9,7 +9,7 @@ const KINDS = {
   write: 'values given to the browser',
   time: 'questions for the time or a random number',
   back: 'steps of functions that the browser called',
-  global: 'variables at the top',
+  global: 'variables at the top and properties put on window',
   result: 'calls and expressions after it',
   end: 'errors that ended it',
 };
@@ -23,18 +23,36 @@ const ALWAYS = [
   'Functions were compared by what they do when called, not by their text',
 ];
 
-/** `found` comes from twins(). `isAlone`: globals were left out. */
-export function twinSaid({ state, why, counts, missing, first, original, readable }, { isAlone }) {
+// The first line of the answer. It is only a plain `same` when every function ran and something of it could be seen.
+function verdict(state, reach, isEmpty) {
+  const ran = reach ? `${reach.ran} of ${reach.all} functions reached` : 'how many functions ran is not known';
+  if (state === 'undecided') return `undecided, ${ran}`;
+  if (state !== 'same') return state;
+  if (isEmpty) return `same, but nothing that it did shows, ${ran}`;
+  if (reach?.all === 0) return 'same, it has no functions';
+  const isWhole = !!reach && reach.ran === reach.all;
+  return `${isWhole ? 'same' : 'same only where it ran'}, ${ran}`;
+}
+
+/** `found` comes from twins() with `isCounted`. `isAlone`: globals were left out. */
+export function twinSaid({ state, why, counts, missing, first, original, readable, reach }, { isAlone }) {
   if (!original) return { state, why };
   const notes = [...ALWAYS];
   const { functions, functionsLeft, waiting } = original;
   if (functions)
-    notes.push(`${functions} functions at the top were called with nothing, with 1, 2, 3 and with a text and 0`);
-  if (functionsLeft) notes.push(`${functionsLeft} more functions at the top were not called`);
+    notes.push(
+      `${functions} functions at the top or in objects there were called with nothing, with 1, 2, 3 and with a text and 0`,
+    );
+  if (functionsLeft) notes.push(`${functionsLeft} more functions there were not called`);
   if (waiting) notes.push(`${waiting} functions that the browser was given were not called`);
   if (isAlone) notes.push('Variables at the top were not compared, because no other script uses them');
   const isEmpty = counts.size === 0;
-  if (state === 'same' && isEmpty) notes.push('Neither script did anything that shows, so this says little');
+  if (reach?.all)
+    notes.push('A function is reached when it began once. That does not say that every way in it was taken');
+  if (!first && !reach)
+    notes.push(
+      'The run that counts functions did something else than the first, as it does when a script looks at its own text',
+    );
   if (original.lines.some(([kind]) => kind === 'end') && !first)
     notes.push('The original ended with an error here. What comes after that place did not run in either');
   if (first && original.lines[sum(counts)]?.[0] === 'global' && original.lines.some(([kind]) => kind === 'end'))
@@ -42,7 +60,7 @@ export function twinSaid({ state, why, counts, missing, first, original, readabl
       'The original ended with an error, and the first difference is a variable at the top. If it held the state of a flattened loop, deobfuscate does not keep its value there; only_script leaves such variables out',
     );
   return {
-    state,
+    state: verdict(state, reach, isEmpty),
     ...(why && { why }),
     done: Object.keys(KINDS).flatMap((kind) => (counts.has(kind) ? [`${counts.get(kind)} ${KINDS[kind]}`] : [])),
     ...(first && {

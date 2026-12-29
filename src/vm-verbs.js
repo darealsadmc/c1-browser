@@ -1,6 +1,7 @@
 // What a VM in a trace does: its opcodes, its program, and how far the explanation can be trusted. Part of the harness
 // in verbs.js.
 import { doingLikeOne } from './call-sites.js';
+import { MOST_NAMED, RESTS } from './candidates.js';
 import { isVm } from './is-vm.js';
 import { marked } from './known-names.js';
 import { byOpcode } from './operands.js';
@@ -79,18 +80,24 @@ const heldText = ({ key, value, step, outside }) =>
 const listText = (x) => (x.cells ? x.cells.map(heldText) : [x.text]);
 
 // How sure the choice of the dispatcher is, see src/candidates.js.
-const readingRow = ({ state, why, detail, candidates }) => ({
+const readingRow = ({ state, why, detail, assumed, compared, candidates }) => ({
   state,
   why: why.join('; '),
-  ...(detail && { data: fromPage('script', { detail }) }),
+  compared,
+  ...((detail || assumed) && { data: fromPage('script', { detail, assumed }) }),
   left_out: candidates
     .filter((c) => c.dropped)
     .map((c) => ({ dispatcher: c.number, times: c.times, opcodes: c.opcodes, why: c.dropped })),
 });
 
 // Stands before the program itself: whoever asks only for the code has to see that its result was not checked.
-const unlessChecked = ({ reading }) =>
-  !reading || reading.state === 'checked' ? {} : { state: reading.state, why: reading.why.join('; ') };
+// What the program takes for granted comes first, also what it only does with a second recording: `rests`.
+const unlessChecked = ({ reading }, rests) => {
+  if (!reading) return {};
+  const { state, why } = reading.state === 'checked' && rests.length ? { state: 'assumed', why: [RESTS] } : reading;
+  const assumed = rests.length > 0 && { assumed: fromPage('script', { values: rests.slice(0, MOST_NAMED) }) };
+  return state === 'checked' ? {} : { state, why: why.join('; '), ...assumed };
+};
 
 // What looks like a dispatcher by what it does. Whoever has a program that gives the recorded result need not ask.
 const likeOne = (vm) => {
@@ -345,13 +352,19 @@ const verbs = {
     const lines = listingOf(vm, run, other, named.names).map((r) => r.line);
     const { shown, more } = pageOf(lines, { after, limit });
     const columns = 'address opcode operands effect times';
-    return { ...unlessChecked(vm), total: lines.length, columns, data: fromPage('script', { lines: shown }), more };
+    const before = unlessChecked(vm, vm.code(run, other).rests);
+    return { ...before, total: lines.length, columns, data: fromPage('script', { lines: shown }), more };
   },
   code(vm, { run, other, after, limit = 400 }) {
-    const { code } = vm.code(run, other);
+    const { code, rests } = vm.code(run, other);
     const lines = code.split('\n');
     const { shown, more } = pageOf(lines, { after, limit });
-    return { ...unlessChecked(vm), total: lines.length, code: fromPage('script', { text: shown.join('\n') }), more };
+    return {
+      ...unlessChecked(vm, rests),
+      total: lines.length,
+      code: fromPage('script', { text: shown.join('\n') }),
+      more,
+    };
   },
   tests(vm, { tested }) {
     if (!tested) throw new Error('Give against: a trace of the same VM with other input, or a script that makes one');

@@ -1,10 +1,11 @@
 // Runs a recorded page again offline with another text in the place of one of its scripts, and compares what the page
 // sends with the recording. That shows on the whole page whether readable or changed code still does the same.
 import { spokenName } from './answers.js';
-import { NO_ANSWERS, OFFLINE, names, outcome, partedAt, replaying, sentIn } from './experiment.js';
+import { NO_ANSWERS, OFFLINE, names, outcome, partedAt, replaying } from './experiment.js';
 import { withoutNonce } from './order.js';
 import { checkSyntax, otherSpacing, putInPlace } from './own-script.js';
 import { readBack } from './read-back.js';
+import { isValue, sentIn } from './sent-fields.js';
 import { makeTapes, readTapes } from './tape.js';
 
 const SHOWN = 30;
@@ -72,8 +73,8 @@ const otherInputs = (plain, changed) =>
   plain.inputs && changed.inputs ? readBack(plain.inputs, changed.inputs).filter((r) => r.because === 'input') : [];
 
 function judged({ changed, added, gone, moves }, recorded, inputs = []) {
-  const all = Object.keys(recorded).length;
-  const steady = all - moves.filter((f) => Object.hasOwn(recorded, f)).length;
+  const all = Object.keys(recorded).filter(isValue).length;
+  const steady = all - moves.filter((f) => isValue(f) && Object.hasOwn(recorded, f)).length;
   const count = { fields: all, compared: steady };
   const odd = changed.length + added.length + gone.length;
   if (odd)

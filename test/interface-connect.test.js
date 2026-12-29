@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { clear } from './clear.js';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-claude-'));
 process.env.CLAUDE_CONFIG_DIR = dir;
@@ -12,7 +13,7 @@ const { skip, start, until } = await import('./c1-page.js');
 const missing = spawnSync('claude --version', { shell: true }).status !== 0 && 'Claude Code is not installed';
 
 test('one press connects Claude, another takes it away', { skip: skip || missing, timeout: 240000 }, async (t) => {
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  t.after(() => clear(t, dir));
   // The desktop app keeps its settings in here. The claude command itself was found by its path before.
   const before = process.env.APPDATA;
   process.env.APPDATA = path.join(dir, 'app');

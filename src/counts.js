@@ -20,6 +20,21 @@ export const isSampled = (items) => items.some((i) => i?.kind === 'run');
 export const againOf = (item, end = Infinity) => (item.again && item.again.until < end ? item.again.n : 0);
 export const allCallsIn = (items, end) => callsIn(items) + items.reduce((n, i) => n + againOf(i, end), 0);
 
+/**
+ * How many answers were different. An event shows the beginning of a long one, so `digestOf` says which it was, and
+ * nothing for a short one or one that is no longer kept: that counts only when no other one begins like it.
+ */
+export function differentIn(items, digestOf = (item) => item.digest) {
+  const digests = new Map(); // What an event shows -> the digests of the long values that look like it
+  for (const item of items) {
+    if (item.value === undefined) continue;
+    if (!digests.has(item.value)) digests.set(item.value, new Set());
+    const digest = digestOf(item);
+    if (digest) digests.get(item.value).add(digest);
+  }
+  return [...digests.values()].reduce((n, long) => n + Math.max(1, long.size), 0);
+}
+
 // The recorder also counts every call of every API on a thread, whoever called. It writes that number at the 1st,
 // 2nd, 4th,
 // 8th... call. Older recordings have nothing more, so what is known is a least number too, and more than half of the

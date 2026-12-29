@@ -17,7 +17,7 @@ const script = (x, rounds) => `(function (x, n) {
   }
 })(${x}, ${rounds})`;
 
-test('a VM program that is a single loop is not called flattened code', { skip, todo: 'VM decompiler' }, async () => {
+test('a VM program that is a single loop is not called flattened code', { skip }, async () => {
   const [records] = await traceOf(script(5, 30));
   const reading = readingOf(await chooseVm(records, resultOf));
   const why = JSON.stringify([reading.why, reading.candidates]);

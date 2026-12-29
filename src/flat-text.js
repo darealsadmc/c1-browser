@@ -1,5 +1,6 @@
 // Writes the blocks that src/unflatten.js found as JavaScript. A block is { id, body: [text], end }, see
 // src/structure.js. Conditions are ['js', text, whether it only gives a value].
+import { withSingleEntries } from './loop-entries.js';
 import { bare } from './origins.js';
 import { structure } from './structure.js';
 
@@ -9,9 +10,16 @@ export const EXIT = 'exit'; // The block behind the loop
 export function textOfBlocks(blocks, entry, taken) {
   const all = merged(blocks, entry);
   const list = joined(all.blocks, all.entry);
-  const tree = structure(list, all.entry, doing);
-  if (list.length > 1 && [...walkTree(tree)].some((s) => s.cases)) return null;
-  return new Writer(tree, taken).text;
+  const treeOf = (some) => {
+    const tree = structure(some, all.entry, doing);
+    return some.length > 1 && [...walkTree(tree)].some((s) => s.cases) ? null : tree;
+  };
+  let tree = treeOf(list);
+  if (!tree) {
+    const single = withSingleEntries(list, all.entry);
+    tree = single && treeOf(single);
+  }
+  return tree && new Writer(tree, taken).text;
 }
 
 // Different states can lead to the same: 3 + 4 and 5 + 2. Blocks are the same when they do the same and go on to blocks

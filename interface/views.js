@@ -1,13 +1,13 @@
 // The views. Each gets the items that pass the filters and gives back elements; the rows are all made by grid.js.
 import { behindBlocks } from './behind-view.js';
 import { COPIES_FROM, SLICES } from './column-menu.js';
-import { callsIn, callsOf } from './counts.js';
+import { callsIn, callsOf, differentIn } from './counts.js';
 import { only } from './filter.js';
 import { barred, grid } from './grid.js';
 import { markColumn, markOf } from './mark-menu.js';
 import { mostTelling, PARTIES } from './parties.js';
 import { ON, matches, stopRule } from './rules.js';
-import { KINDS, OTHER_KINDS, bytes, clock, count, el, failure, file, fnOf, host, millis, opOf, reading, codeName, nameAndPlace, resultOf, since, spot, targetOf, valueOf } from './format.js';
+import { KINDS, OTHER_KINDS, bytes, clock, count, el, failure, file, fnOf, host, millis, opOf, reading, codeName, nameAndPlace, resultOf, since, spot, targetOf } from './format.js';
 
 const sum = (list, of) => list.reduce((n, i) => n + (of(i) ?? 0), 0);
 const by = (items, kind) => items.filter(i => i.kind === kind);
@@ -63,7 +63,7 @@ function apiRows(app, items) {
     const seen = callsIn(list);
     const known = app.counts?.get(name)?.n;
     return {
-      name, list, last, first: list[0], seen, calls: Math.max(seen, known ?? 0), op: [...new Set(list.map(opOf))].join(' '), values: new Set(list.map(valueOf)).size,
+      name, list, last, first: list[0], seen, calls: Math.max(seen, known ?? 0), op: [...new Set(list.map(opOf))].join(' '), values: differentIn(list),
       into: app.ends?.[name] ?? [],
       sites: new Set(list.map(i => `${i.who?.script} ${i.who?.line}:${i.who?.column}`)).size, scripts: new Set(list.map(i => i.who?.script ?? i.who?.url)).size, group: last.group,
     };

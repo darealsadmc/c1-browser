@@ -13,7 +13,7 @@ import { madeNotes, traceRun, unreached } from './trace-run.js';
 
 const PIECE = 8 << 20;
 const HOOK = () => process.env.C1_HOOK ?? 'C:/src/c1/hook-test-engine';
-const PATIENCE = 60_000;
+const PATIENCE = 600_000; // Milliseconds, only for a script that never ends: a trace has a limit in bytes
 const LARGEST = 1 << 28; // Characters the test program may print
 const MEGABYTES = 200; // For each thread of a page. A step takes about 3 bytes
 
@@ -34,8 +34,9 @@ export async function traceOf(source, fetch, most, keep) {
     if (most) args.push(`--max=${most}`);
     // A script that throws has a trace all the same.
     await promisify(execFile)(program, args, { cwd: HOOK(), timeout: PATIENCE }).catch((e) => {
-      if (!fs.existsSync(out))
-        throw new Error(e.killed ? 'The script ran for too long' : `The script failed: ${e.stdout}`);
+      // What the clock cut off is another trace on another day.
+      if (e.killed) throw new Error('The script ran for too long');
+      if (!fs.existsSync(out)) throw new Error(`The script failed: ${e.stdout}`);
     });
     // For texts that the steps hold only the beginning of, see src/long-texts.js.
     const compiled = { kind: 'ScriptCompiled', fields: { source } };
@@ -98,13 +99,13 @@ async function replayOf(store, { instance, script, isAll, hidden, keep }, fetch)
   const source = storedScript(store, { instance, script });
   const chosen = isAll ? {} : { parts: [{ source }], follow: script };
   const want = { level: 'steps', megabytes: MEGABYTES, fetch, ...chosen };
-  const { recording, bytes, traced, late, replay, made } = await traceRun(store, instance, want);
-  if (!traced.length) throw new Error(unreached({ late, replay }));
+  const { recording, bytes, traced, late, replay, made, killed } = await traceRun(store, instance, want);
+  if (!traced.length) throw new Error(unreached({ late, replay, killed }));
   if (keep) fs.writeFileSync(keep, bytes);
   const threads = new Threads(hidden);
   recording.records.forEach((r) => threads.take(r));
   const left = leftNote(replay);
-  const notes = [...(left ? [left] : []), ...(made ? madeNotes(made, `The name ${instance}:${script}:all`) : [])];
+  const notes = [killed, left, ...(made ? madeNotes(made, `The name ${instance}:${script}:all`) : [])].filter(Boolean);
   const found = threads.sorted();
   found.notes.unshift(...notes);
   return found;

@@ -19,6 +19,9 @@ export const both = (plain, typed) => new Both(plain, typed);
 const words = s => new Set(s.split(' '));
 const NAME = /^[\w$.:()# -]{1,80}$/, HEX = /^[0-9a-f]{64}$/, TIME = /^\d{4}-\d\d-\d\dT[\d:.]+Z$/;
 const API_NAME = /^(?!listener for )[\w$.:()# -]{1,80}$/;
+const STATES = words('suggestion stated supported refuted confirmed checked disputed carried wrong open none same unclear constants changed removed added calculated constant copied readable packed undecided unknown different');
+// The first line of check_readable.
+const REACHED = /^(undecided|same( only where it ran|, but nothing that it did shows)?), (\d+ of \d+ functions reached|how many functions ran is not known|it has no functions)$/;
 // Strings C1 or the browser wrote itself. A string under any other key, or one that does not fit here, counts as the page's.
 const OURS = {
   file: /^[A-Za-z]:\\[^\n]*\\(bundles\\c1-\d{8}-\d{6}\.c1bundle|ghidra\\c1-\w{6}\\(module\.wasm|program\.bin))$/,
@@ -40,7 +43,7 @@ const OURS = {
   asked: /^\d+:\d+$/, stands_at: /^\d+:\d+$/, comes_from: /^(\d+:\d+~?|-)$/, can_be: /^/, counts: /^/, gives: /^an error, \w+$/,
   verdict: /^(proven|refuted|tested|untested|passed \d+ cases?|refuted in \d+ steps|not explained|unseen|open|unexplained|explained|copied|lost|other|failed)(: it only|, \d+ steps)?[a-z ]*$/, columns: /^[a-z ]+$/, algorithm: /^[\w -]+(, [\w ]+)?$/, confidence: words('strong likely possible unsure chosen'), role: words('position program stack registers variables memory output pointer counter key handlers unknown object'),
   signs: /^(([<>^*+&%-]+ )?(0x[0-9a-f]+|\d+)|[-^]|charCodeAt|\d+ of \d+ entries read, all of them right)$/,
-  view: words('site request compare aim'), act: words('click'), result: words('pass fail undecided'), state: words('suggestion stated supported refuted confirmed checked disputed carried wrong open none same unclear constants changed removed added calculated constant copied readable packed undecided unknown different'), means: /^/, evidence: /^/, expect: words('changes same contains lacks'), level: /^(off|structure|read|ask|act)$/, recipe: /^[a-z-]{3,20}$/, row: /^(reads|host|script)$/,
+  view: words('site request compare aim'), act: words('click'), result: words('pass fail undecided'), state: { test: (s) => STATES.has(s) || REACHED.test(s) }, means: /^/, evidence: /^/, expect: words('changes same contains lacks'), level: /^(off|structure|read|ask|act)$/, recipe: /^[a-z-]{3,20}$/, row: /^(reads|host|script)$/,
   // Of what a page was told about the computer.
   topic: /^(system|architecture|platform|engine|mobile|processors|memory|screen|time zone|browser version|user agent|touch points|colour depth|languages?|language of formats|GPU( vendor)?)$/,
   asked_in: /^(page|worker|request header)$/,

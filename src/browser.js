@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { endsByItself } from './browser-end.js';
 import { Cdp } from './cdp.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -12,12 +13,15 @@ export const testBuild = () =>
   process.env.C1_BROWSER ?? path.join(process.env.C1_SRC ?? 'C:\\src\\c1', 'src/out/Component/brave.exe');
 
 export function findBrave() {
+  const named = process.env.C1_BROWSER;
+  // Another one in its place would be the person's own, and nobody would notice.
+  if (named && !fs.existsSync(named)) throw new Error(`Brave not found: C1_BROWSER names ${named}, which is not there.`);
   const roots = [process.env.ProgramFiles, process.env.LOCALAPPDATA, process.env['ProgramFiles(x86)']].filter(Boolean);
   const inTest = process.env.NODE_TEST_CONTEXT !== undefined;
   const copy = path.join(process.env.C1_SRC ?? 'C:\\src\\c1', 'browser/brave.exe');
   // Our own last tested build first; the installed Brave is a stand-in without the C++ recorder.
   const found = [
-    process.env.C1_BROWSER,
+    named,
     inTest ? testBuild() : copy,
     ...roots.map((r) => path.join(r, 'BraveSoftware/Brave-Browser/Application/brave.exe')),
   ].find((p) => p && fs.existsSync(p));
@@ -49,8 +53,12 @@ export function launchQuiet(url, { record, folder, profile, shields = true, args
     async close() {
       if (proc.exitCode !== null) return true;
       spawn('taskkill', ['/PID', String(proc.pid)], { stdio: 'ignore', windowsHide: true });
-      const polite = await Promise.race([closed.then(() => true), sleep(8000).then(() => false)]);
-      if (!polite) { proc.kill(); await closed; } return polite;
+      const wait = record || folder
+        ? endsByItself({ ended: closed, pid: proc.pid, record: record ?? folder })
+        : Promise.race([closed.then(() => true), sleep(8000).then(() => false)]);
+      if (!(await wait)) proc.kill();
+      await closed;
+      return proc.signalCode === null;
     } };
 }
 
@@ -106,8 +114,13 @@ export async function launch({ headless = false, args = [], shields = false, rec
       cdp, product, profile: dir, recording: !!record && fs.existsSync(record),
       async close() {
         await cdp.send('Browser.close').catch(() => {});
-        if (await Promise.race([exited.then(() => false), sleep(5000).then(() => true)])) { proc.kill(); await exited; }
+        const wait = record
+          ? endsByItself({ ended: exited, pid: proc.pid, record })
+          : Promise.race([exited.then(() => true), sleep(5000).then(() => false)]);
+        if (!(await wait)) proc.kill();
+        await exited;
         await cleanup();
+        return proc.signalCode === null; // Not when it was ending already and only its last traces were still there.
       },
     };
   } catch (e) { proc.kill(); await cleanup(); throw e; }

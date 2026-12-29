@@ -153,7 +153,11 @@ const LEARNED = {
 const PARTS = {
   capture: { needs: 'address', verbs: ['capture', 'watch'], sees: [] },
   blame: { needs: 'address', verbs: ['blame'], sees: [] },
-  captured: { needs: 'capture', verbs: ['code', 'calls', 'deobfuscate'], sees: ['calls', 'code'] },
+  captured: {
+    needs: 'capture',
+    verbs: ['code', 'calls', 'deobfuscate', 'check_readable'],
+    sees: ['calls', 'code', 'check_readable'],
+  },
   replays: { needs: 'capture', verbs: ['replay', 'what_if', 'test'], sees: [] },
   traces: { needs: 'capture', verbs: ['taint', 'trace'], sees: [] },
   parts: { needs: 'capture', verbs: ['compare_code', 'prove', 'simplify'], sees: [] },
