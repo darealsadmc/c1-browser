@@ -55,6 +55,9 @@
 #include "third_party/blink/renderer/bindings/core/v8/v8_binding_for_core.h"
 #include "third_party/blink/renderer/core/execution_context/execution_context.h"
 #include "third_party/blink/renderer/core/workers/worker_global_scope.h"
+#include "third_party/blink/renderer/core/dom/document.h"
+#include "third_party/blink/renderer/core/dom/events/event_target.h"
+#include "third_party/blink/renderer/core/dom/node.h"
 #include "third_party/blink/renderer/core/frame/local_dom_window.h"
 #include "third_party/blink/renderer/core/frame/frame.h"
 #include "third_party/blink/renderer/core/frame/local_frame.h"
@@ -1675,7 +1678,15 @@ bool C1TimerMustWait(ExecutionContext* context, const void* task) { return Strea
 bool C1MessageMustWait(ExecutionContext* context, const char* api, const std::string& from) {
   return Stream::Current().MessageMustWait(context, api, from);
 }
-bool C1EventMustWait(ExecutionContext* context, const AtomicString& type) { return Stream::Current().EventMustWait(context, type.GetString().Utf8()); }
+bool C1EventMustWait(EventTarget& target, const AtomicString& type) {
+  // On the way down to a node, those above it hear the event too when they asked for that.
+  bool is_heard = target.HasEventListeners(type);
+  if (Node* node = target.ToNode(); node && !is_heard) {
+    for (Node* above = node->parentNode(); above && !is_heard; above = above->parentNode()) is_heard = above->HasCapturingEventListeners(type);
+    if (LocalDOMWindow* window = node->GetDocument().domWindow()) is_heard |= window->HasCapturingEventListeners(type);
+  }
+  return is_heard && Stream::Current().EventMustWait(target.GetExecutionContext(), type.GetString().Utf8());
+}
 void C1ParserStopped(ExecutionContext* context, uint64_t read) {
   if (C1Recording()) Stream::Current().OnParserStopped(context, read);
 }

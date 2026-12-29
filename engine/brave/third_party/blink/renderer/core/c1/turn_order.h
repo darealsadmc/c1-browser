@@ -25,6 +25,7 @@ class UnguessableToken;
 namespace blink {
 
 class AtomicString;
+class EventTarget;
 class ExecutionContext;
 class Frame;
 
@@ -102,7 +103,8 @@ class C1TurnOrder {
 CORE_EXPORT bool C1Replaying();  // In replay.cc
 CORE_EXPORT bool C1TimerMustWait(ExecutionContext*, const void* task);
 CORE_EXPORT bool C1MessageMustWait(ExecutionContext*, const char* api, const std::string& from);
-CORE_EXPORT bool C1EventMustWait(ExecutionContext*, const AtomicString& type);
+// Only for an event that starts code. The recording names no other, and would take it for the next of its type that does.
+CORE_EXPORT bool C1EventMustWait(EventTarget&, const AtomicString& type);
 CORE_EXPORT void C1WhenItsTurn(base::OnceClosure again);
 // Whether a callback for a frame has to be kept for the next one, because something else came before it in the recording.
 CORE_EXPORT bool C1FrameMustWait(const void* task);
