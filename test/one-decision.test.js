@@ -4,10 +4,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { ANSWER } from '../src/answers.js';
+import { ANSWER, AnswerWriter } from '../src/answers.js';
 import { makeTapes } from '../src/tape.js';
 import { planted } from './planted.js';
 import { shop } from './shop.js';
+import { Recording } from './write-recording.js';
 import { desk } from './desk.js';
 import { FROM_FILES } from './every-verb.js';
 import { begin, saidBy } from './full-desk.js';
@@ -75,7 +76,10 @@ test('calls tells nothing of the pages of a hidden site, and says that it left t
   for (const word of [HIDDEN, ...WORDS]) assert.ok(!JSON.stringify([list, rows]).includes(word), word);
   await assert.rejects(call('calls', { id, api, page: 2 }), /Pages left out: 1/);
   store.update('instances', id, { config: JSON.stringify({ ...JSON.parse(config), tape_places: undefined }) });
-  assert.equal((await call('calls', { id })).left_out, 3, 'saved before the places were');
+  const earlier = await call('calls', { id });
+  assert.deepEqual([earlier.left_out, earlier.pages], [3, []], 'saved before the places were');
+  assert.match(earlier.left_out_are, /saved before C1 wrote down.*open the page again/);
+  await assert.rejects(call('calls', { id, api }), /open the page again/);
 }); // prettier-ignore
 
 // Who asks something else than "whose is this thing", and what. Everything else goes through isOut() with a place.
@@ -132,6 +136,18 @@ test('whether a recording holds anything hidden is asked in one place', () => {
   const asks = files.filter((file) => fs.readFileSync(path.join(SRC, file), 'utf8').includes('.needsAll('));
   assert.deepEqual(asks, ['library-verbs.js', 'sessions.js', 'step-verbs.js']);
 });
+
+function withAnswers() {
+  const r = new Recording();
+  r.add('PartBegin', { value: Date.UTC(2026, 0, 1) }, { process: 0, stream: 0, at: 0 });
+  r.add('StreamBegin', { version: 1, type: 'page', result: 1, flags: 1 }, { at: 1, realm: 0 });
+  r.add('RealmBegin', { url: 'https://shop.example/', frame: 'F1', top: 'F1', path: '0' }, { at: 1 });
+  const tape = new AnswerWriter();
+  tape.add({ api: 'Navigator.language', first: 0, count: 1, kind: ANSWER.latin1, text: Buffer.from('de') });
+  r.add('Answers', { value: tape.bytes() }, { at: 3 });
+  r.add('RingEnd', { count: 0, result: 1, total: 0 }, { stream: 0, realm: 0, at: 5 });
+  return r.bytes;
+}
 
 // A page of a shown site. A frame of which nobody knows whose it is runs code, reads and sends; the page has the same
 // script as the frame.
@@ -298,6 +314,22 @@ test('kept code is told by whose requests it was checked on, not by their addres
   await assert.rejects(call('check_code', { kept: 1 }), /hidden from agents/);
   store.db.exec('UPDATE checked_code SET place=NULL');
   assert.equal((await call('codes', {})).total, 1, 'an earlier version only kept the address');
+});
+
+test('calls tells how to get the pages of an earlier session back, and that works', async (t) => {
+  const { call, dir, file, save, store } = desk(t, { typed: true, mask: true });
+  const id = save([file('shop.c1rec', withAnswers())]);
+  const folder = path.join(store.dir, 'recordings');
+  fs.mkdirSync(folder, { recursive: true });
+  const kept = path.join(folder, `${id}.c1rec`);
+  fs.copyFileSync(path.join(dir, 'shop.c1rec'), kept);
+  const { tape_places: _, ...config } = JSON.parse(store.instance(id).config);
+  store.update('instances', id, { config: JSON.stringify(config) });
+  hide(dir, [HIDDEN]);
+  const { left_out_are: why } = await call('calls', { id });
+  const { recording } = JSON.parse(/import (\{.*\})/.exec(why)[1]);
+  const { recording: again } = await call('import', { recording });
+  assert.equal((await call('calls', { id: Number(again) })).pages.length, 1);
 });
 
 test('a shown visit answers from its rows while another site is hidden', async (t) => {

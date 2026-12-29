@@ -49,9 +49,10 @@ export class HeldBack {
     const row = this.#store.instance(id);
     if (!this.holds(id)) return row;
     if (this.placesOf(id)) throw new Error(REFUSED);
-    throw new Error(`Instance ${id} ${EARLIER}${this.#again(id)}`);
+    throw new Error(`Instance ${id} ${EARLIER}${this.again(id)}`);
   }
-  #again(id) {
+  /** How to save a session once more, so that it says whose each thing in it is. */
+  again(id) {
     const [file] = filesOf(this.#store, id);
     return file
       ? `overview, events and scripts answer from its recording. For the rest save it again: import {"recording": ${JSON.stringify(file)}}`

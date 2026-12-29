@@ -94,6 +94,9 @@ export function stepVerbs(store, { str, int, flag, alone, open, held, sessionOf,
         const all = tapesOf(store, id).map((tape, i) => ({ tape, page: i + 1 })).filter((p) => !only || p.page === only);
         const pages = all.filter(({ tape }) => held.mayTell(tape.place));
         const left = leftOut(all.length - pages.length);
+        if (left.left_out && all.some(({ tape }) => !tape.place)) {
+          left.left_out_are = `saved before C1 wrote down whose the answers of each page are, and a site is hidden from agents now. ${held.again(id)}`;
+        }
         if (!api) {
           return {
             pages: pages.map(({ tape, page: n }) => {
