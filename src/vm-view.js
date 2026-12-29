@@ -6,6 +6,7 @@
 // All texts can hold what a page wrote.
 import { evaluate, text, UNKNOWN } from './formula.js';
 import { isCode, OTHER, Ref } from './shadow.js';
+import { Follower } from './vm-follow.js';
 import { Moments } from './vm-moments.js';
 import { rolesOf } from './vm-roles.js';
 
@@ -143,23 +144,24 @@ export class VmView {
       cells: shown.map(({ key, id, value }) => ({ key, value: show(value.v), ...this.#since(id, n) })),
     };
   }
-  // What a step did: a line for each thing it wrote. Operands stand in it as the values they had.
-  does(n) {
-    const parts = this.moments.parts(n);
-    if (!parts) return [];
+  // A formula of a step as text. Operands stand in it as the values they had.
+  #sayer(at) {
     const naming = this.#naming();
     const { operands } = this.moments.explained;
-    const known = (at) => (f) => {
+    const known = (f) => {
       const v = evaluate(f, at);
       return v === UNKNOWN || v instanceof Ref ? f : ['num', v];
     };
-    return parts.flatMap(({ at, way, effects, calls, next, ends }) => {
-      const say = (f) => text(operands.replace(f, known(at)), naming);
+    return (f) => text(operands.replace(f, known), naming);
+  }
+  // What a step did: a line for each thing it wrote.
+  does(n) {
+    return (this.moments.parts(n) ?? []).flatMap(({ at, way, effects, calls, next, ends }) => {
+      const say = this.#sayer(at);
+      const place = (e) => (e.target ? say(['cell', ...e.target]) : text(['var', e.place], this.#naming()));
       return [
         ...calls.map((c, k) => `result${k} = ${say(c.f)}`),
-        ...effects
-          .filter((e) => e.target || this.lasts(e.place))
-          .map((e) => `${e.target ? say(['cell', ...e.target]) : text(['var', e.place], naming)} = ${say(e.f)}`),
+        ...effects.filter((e) => e.target || this.lasts(e.place)).map((e) => `${place(e)} = ${say(e.f)}`),
         ...(next ? [`position = ${say(next)}`] : []),
         ...(ends?.returns ? [`return ${say(ends.returns)}`] : []),
         ...(way ? [] : ['not explained']),
@@ -244,8 +246,7 @@ export class VmView {
   }
   #depth(run) {
     let depth = 0;
-    for (let r = this.lifted.runs[run]; r.parent !== null && r.parent !== undefined; r = this.lifted.runs[r.parent])
-      depth++;
+    for (let { parent } = this.lifted.runs[run]; parent; { parent } = this.lifted.runs[parent.run]) depth++;
     return depth;
   }
 
@@ -268,5 +269,77 @@ export class VmView {
         .slice(after, after + limit)
         .map((w) => ({ step: w.step, value: show(w.v), ...(w.how === 'outside' && { outside: true }) })),
     };
+  }
+
+  // ---- Where a value came from, and what became of it
+  get follower() {
+    this.followed ??= new Follower(this.lifted, this.moments);
+    return this.followed;
+  }
+  #nameOf(key) {
+    const id = key === null ? undefined : this.states.id(key);
+    return id === undefined ? null : this.describe(id).name;
+  }
+  #keyOf(slot, n) {
+    const ids = this.placesOf(slot, n);
+    if (ids.length !== 1 || /^#\d+$/.test(slot)) throw new Error(`${slot} is not one value that was seen at step ${n}`);
+    return this.states.places[ids[0]].key;
+  }
+  // Back over the instructions that made a value. `slot` can also be `argument2`: what the call of this step was
+  // given. { ends: [{ kind, name, value, step }], made: [{ step, address, name, formula, value, from }], isCut }.
+  // `from` has the positions in `made` that went into it; the first one is the value itself.
+  origin(slot, n) {
+    const { follower } = this;
+    const [, argument] = /^argument(\d+)$/.exec(slot) ?? [];
+    let found;
+    if (argument) {
+      const parts = this.moments.parts(n) ?? [];
+      const part = parts.findIndex((p) => p.calls.length);
+      const f = part < 0 ? undefined : follower.argumentsOf(parts[part].calls[0])[Number(argument) - 1];
+      if (!f) throw new Error(`Step ${n} called nothing with ${argument} arguments`);
+      found = follower.backFrom(f, n, part);
+    } else found = follower.back(this.#keyOf(slot, n), n);
+    const { nodes, ends, isCut } = found;
+    return {
+      ends: ends.map(({ kind, how, name, key, v, step }) => ({
+        kind,
+        how,
+        name: name ?? this.#nameOf(key ?? null),
+        value: show(v),
+        step,
+      })),
+      made: nodes.map((node) => ({
+        step: node.step,
+        address: this.states.step(node.step).pc,
+        name: this.#nameOf(node.key) ?? node.call ?? '',
+        formula: this.#sayer(node.at)(node.f),
+        value: show(node.v),
+        from: [...new Set(node.from.filter((x) => 'node' in x).map((x) => x.node))],
+      })),
+      isCut,
+    };
+  }
+  // Forward to everything a value went into: [{ step, address, kind, how, name, formula, value }]. `kind`: made, call,
+  // branch or returned. `how`: 'value' if it was calculated with, 'choice' if it only picked something.
+  uses(slot, n) {
+    const { uses, isCut } = this.follower.forward(this.#keyOf(slot, n), n);
+    const shown = uses.filter((u) => u.kind !== 'made' || this.#isShown(this.states.id(u.key)));
+    const nameOf = (u) => {
+      if (u.kind === 'made') return this.#nameOf(u.key);
+      const given = u.argument === undefined ? 'inside a list' : u.argument < 0 ? 'this' : `argument ${u.argument + 1}`;
+      if (u.kind === 'call') return `${u.name}(${given})`;
+      return '';
+    };
+    const uses_ = shown.map((u) => ({
+      step: u.step,
+      address: this.states.step(u.step).pc,
+      kind: u.kind,
+      how: u.how,
+      name: nameOf(u),
+      formula: this.#sayer(u.at)(u.f),
+      value: show(u.kind === 'branch' ? u.answer : u.v),
+      ...(u.kind === 'call' && { isOutside: u.isOutside }),
+    }));
+    return { uses: uses_, isCut };
   }
 }

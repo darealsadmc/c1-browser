@@ -6,6 +6,7 @@ import { findDispatch, lift } from './lift.js';
 import { scriptOf } from './peel.js';
 import { sourceOf, traceOf } from './step-traces.js';
 import { test } from './verdicts.js';
+import { sentBy } from './vm-sent.js';
 import { VmView } from './vm-view.js';
 
 // Traces twice: the second time with a copy of the program, once it is known which bytecode reads it. `trace` runs
@@ -63,6 +64,11 @@ class TracedVm {
   get view() {
     this.made ??= new VmView(this.lifted, this.explained, { choices: this.choices });
     return this.made;
+  }
+  // What reached the browser, see src/vm-sent.js.
+  get sent() {
+    this.handed ??= sentBy(this.view, this.records);
+    return this.handed;
   }
   // `run` counts from 1. With another recording of the same VM, its constants can be told from its inputs.
   code(run, other = null) {

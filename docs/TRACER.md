@@ -336,6 +336,24 @@ the trace is cut into steps, the others change what the rest is taken for. Choic
 For a view: `new VmView(lifted, explained, { choices })` in `src/vm-view.js` has `meta`, `step(n)`, `changes(n, against)`, `near(from, to)`
 and `value(slot, n)`.
 
+### Following a value
+
+`origin --step N --slot registers[46]` goes back over the formulas of the steps that made a value, `uses` forward to what it went into, and
+`sent` lists what reached the browser with the step that sent it. `src/vm-follow.js` links one write to the next, so each link gave exactly the
+value that was seen. A search ends at a reading of the browser, a constant of the program, an input that was there from the beginning, a
+change from outside, or `unknown`. `argument2` stands for what the call of that step was given.
+
+- Calls of functions of the program are followed in and out. A list that is given to `join` or to the browser counts with all it holds.
+- `only picked something` marks a value that chose a cell or a function and was not calculated with.
+- A branch that decided whether a step ran at all is listed under `uses`, but `origin` does not count it as part of the value.
+- Steps behind the first 200,000 have no recorded reads. `uses` does not see them, and `origin` goes through
+  them only where a known formula fits what the step wrote; what a call gave there is taken from where it was put.
+- 100,000 instructions are followed at most, then the answer says `cut`.
+
+`src/vm-sent.js` joins this with `src/taint.js`, which follows the values of the whole page and counts the same steps of V8. A field that other
+code sends still names the steps of the VM that made the readings in it (`read_at`). For the 442 instructions behind the hash of
+`bench/browser-vms.js` the way back takes 12 ms, and it finds its nine readings and its input and nothing else.
+
 ## The `vm` command
 
 `c1 vm <trace> [summary|opcodes|listing|code|tests]`, and the verb `vm` for agents, show all of the above (`src/vm-verbs.js`). A trace is a
