@@ -310,6 +310,8 @@ export class Shadow {
   definitions = []; // Where the recording describes objects and texts, which must not be left out
   defined = []; // The same positions, as they were met
   position = 0; // Where the record that is read now begins
+  next = 0; // Where run() goes on, if it stopped before the end
+  #gone = 0; // Functions that end in the next record and were left out
   lists = new Set(); // Arrays of constants, by number
   // For VMs: all ways to read a letter of a text become one, since a program can be kept in one, and every read says
   // how its own address was found.
@@ -410,7 +412,7 @@ export class Shadow {
   run(bytes, until = Infinity, from = 0) {
     const in_ = new Unpacker(bytes);
     in_.goTo(from);
-    let gone = 0; // Functions that end in this record and were left out
+    let gone = from === this.next ? this.#gone : 0;
     while (!in_.done && this.steps - this.skipped < until) {
       this.position = in_.at;
       const head = in_.varint();
@@ -440,6 +442,8 @@ export class Shadow {
         } else this.#step(in_, number(Math.floor(rest / 2)), rest % 2 === 1);
       }
     }
+    this.next = in_.at;
+    this.#gone = gone;
     return this;
   }
 
