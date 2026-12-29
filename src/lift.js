@@ -796,6 +796,10 @@ function cut(records, dispatch, about, most) {
     branch(node, outcome, f, i);
     if (stretch && step === was && !away()) stretch.conditions.push({ node, outcome, key: `${place(f, i)}` });
   };
+  // Taking from an empty list leaves its length as it is. That is another way than taking what is there.
+  shadowEyes.empty = (length) => {
+    if (stretch && !away()) stretch.conditions.push({ node: length, outcome: false, key: 'empty' });
+  };
   shadowEyes.write = (cell, node, object, key) => {
     if (counters.length) counted(placeName({ op: 'cell', args: [object, key] }, names), node.v);
     if (!stretch || !cell) return;
