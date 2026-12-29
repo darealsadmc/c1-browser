@@ -94,6 +94,8 @@ by them. `first.json` keeps the old name of the part as well: it holds the one r
 - Blind is only its first result, on 7985577: 0 of 2,841 instructions, no answer.
 - Everything later is not, that of d23cb41 included. At least e88ac40, a0204c9 and e09d21e were made with a look at it, and later 050c3c0.
   Its good numbers say that the repairs work there, not that they work for a VM that nobody has seen.
+- On the same evening a debug print of the worker who repaired the lifter showed fragments of conditions of `blind/checksum` once more, so
+  this program is not fully blind and its number says no more than that of any known one.
 - Only the second blind VM can still say that. The worker vm has seen none of its code, trace or formulas, only results and one message
   of an error.
 - From now on nobody who changes the lifter prints formulas or code of a blind program, also not from a trace. The benchmark gives numbers.
