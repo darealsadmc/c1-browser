@@ -44,6 +44,9 @@ export class Store {
     // Stores of earlier versions lack these.
     this.#columns('scripts', { line: 'INTEGER', col: 'INTEGER', world: 'TEXT', failed: 'INTEGER' });
     this.#columns('notes', { state: 'TEXT', tests: 'TEXT' });
+    this.#columns('names', { uid: 'TEXT' });
+    this.#columns('name_checks', { uid: 'TEXT', named: 'TEXT' });
+    this.db.exec('CREATE UNIQUE INDEX IF NOT EXISTS names_uid ON names(uid); CREATE UNIQUE INDEX IF NOT EXISTS checks_uid ON name_checks(uid);');
   }
   #columns(table, wanted) {
     const has = new Set(this.all(`PRAGMA table_info(${table})`).map(c => c.name));
