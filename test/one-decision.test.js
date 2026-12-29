@@ -195,3 +195,19 @@ test('a shown visit answers from its rows while another site is hidden', async (
   hide(dir, ['shop.example']);
   await assert.rejects(call('show', { id }), /hidden from agents/);
 });
+
+// What the recorder says when a page takes a frame of another site: the frame first gets an empty document, in the process of
+// that site, and nothing says who made it.
+test('an empty document that nothing ran in does not hold back the session', async (t) => {
+  const { call, dir, save, file, store } = desk(t, { typed: true, mask: true });
+  const empty = (site) => {
+    const at = { process: 4243, stream: 1, realm: 1 };
+    site.add('StreamBegin', { type: 'page' }, at);
+    site.add('RealmBegin', { frame: 'FRAME9', top: 'FRAME1', url: 'about:blank', origin: 'null', path: '0/1' }, at);
+    site.add('Cause', { task: 1, type: 1, name: 'setTimeout', value: 1, stack: [] }, at);
+  };
+  const id = save([file('empty.c1rec', planted({ after: empty }))]);
+  assert.ok(!JSON.parse(store.instance(id).places).includes('unknown'), store.instance(id).places);
+  hide(dir, [HIDDEN]);
+  assert.ok((await call('show', { id })).scripts.length);
+});

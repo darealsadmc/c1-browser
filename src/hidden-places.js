@@ -35,6 +35,12 @@ export const sitesInHeaders = (headers) =>
   sitesOf(...(Array.isArray(headers) ? headers : Object.entries(headers ?? {})).flatMap(([, v]) => addressesIn(v)));
 const both = (...places) => [...new Set(places.flat())];
 
+/** What an address alone says of whose a place is. Undefined for one that says nothing, such as about:srcdoc. */
+export const ownPlace = (url = '', origin = '') => {
+  const known = sitesOf(origin, url);
+  return known.length || !SAYS_NOTHING.test(url) ? known : undefined;
+};
+
 export class RealmPlaces {
   #places = new WeakMap(); // Fields of a RealmBegin -> its place
   #byPath = new Map(); // Process and path -> Map of outermost frame -> place
@@ -60,13 +66,12 @@ export class RealmPlaces {
     this.#byPath.get(key).set(realm.top, place);
   }
   #placeOf(process, realm) {
-    const { url = '', origin = '', world, frame, top } = realm;
-    const known = sitesOf(origin, url);
+    const { url, origin, world, frame, top } = realm;
+    const own = ownPlace(url, origin);
     // Code of an extension or of the browser reads the document of the frame it is in.
     const around = world === undefined ? undefined : this.#byFrame.get(`${process} ${frame}`);
-    if (around) return both(known, around);
-    if (known.length || !SAYS_NOTHING.test(url) || (frame && frame === top)) return known;
-    return this.#makersOf(process, realm);
+    if (around) return both(own ?? [], around);
+    return own ?? (frame && frame === top ? NOTHING : this.#makersOf(process, realm));
   }
   #makersOf(process, { frame, top, path = '' }) {
     const makers = this.#byPath.get(`${process} ${path.replace(/\/?[^/]+$/, '')}`) ?? new Map();
@@ -88,14 +93,15 @@ export class RealmPlaces {
 /** Whose the things of a recording are: each has all sites that were ever named for it. */
 export class Owners {
   #places = new WeakMap();
-  /** Every site that was named, also for no thing. */
+  /** Every site that was named, also for no thing. That nobody knows whose something is needs a thing. */
   sites = new Set();
   /** Outermost frame -> the site of the document in it. */
   pages = new Map();
   add(thing, ...places) {
     let place = thing && this.#places.get(thing);
     for (const sites of places) {
-      for (const site of sites) this.sites.add(site);
+      // An empty document begins in the process of a frame of another site, with nothing in it and no word of its maker.
+      for (const site of sites) if (thing || site !== NOBODY_KNOWN) this.sites.add(site);
       if (!place)
         place = sites; // Shared by all that are of the same place
       else if (sites.some((site) => !place.includes(site))) place = both(place, sites);

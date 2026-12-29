@@ -1,7 +1,7 @@
 // Whose each request and script is, told by the debugging interface: for what is saved while a browser is watched, also
 // one without our recorder. The same rules as for a recording (hidden-places.js), with the frame around in place of the
 // one that made it.
-import { NOBODY_KNOWN, Owners, RealmPlaces, sitesInHeaders, sitesOf } from './hidden-places.js';
+import { NOBODY_KNOWN, ownPlace, Owners, RealmPlaces, sitesInHeaders, sitesOf } from './hidden-places.js';
 
 const PROCESS = 0; // Frames have one name in all processes here
 
@@ -36,10 +36,7 @@ export class DebuggerPlaces {
     else if (type === 'iframe') {
       if (!this.#frames.has(targetId)) this.#document(targetId, parentFrameId, { url });
       this.#sessions.set(sessionId, { top: this.#frames.get(targetId).top });
-    } else {
-      const own = sitesOf(url);
-      this.#sessions.set(sessionId, { sites: own.length ? own : this.#ofSession(from) });
-    }
+    } else this.#sessions.set(sessionId, { sites: ownPlace(url) ?? this.#ofSession(from) });
   }
   // Which frame of a page it was is not always said. Then it is of all of them.
   #ofSession(session) {
