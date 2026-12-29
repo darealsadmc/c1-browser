@@ -8,19 +8,24 @@ import { OTHER, Ref, Shadow, stepsOf } from './shadow.js';
 
 // Functions of the language that ask nobody: what they give is made of what they were given.
 const PASSES = new Set(
-  `Array Boolean Number Object String abs acos apply asin at atan atan2 atob bind btoa call cbrt ceil charAt charCodeAt
-  clz32 codePointAt concat cos decode decodeURIComponent encode encodeURI encodeURIComponent endsWith entries escape
-  exec exp filter find flat floor forEach from fromCharCode fromCodePoint fromEntries fround includes indexOf isArray
-  isNaN [Symbol.iterator] join keys lastIndexOf log log10 log2 map match max min normalize of padEnd padStart parse parseFloat parseInt
-  pow reduce repeat replace replaceAll reverse round sign sin slice some sort split sqrt startsWith stringify substr
-  substring tan test toFixed toLowerCase toString toUpperCase trim trunc unescape valueOf values`.split(/\s+/),
+  `[Symbol.iterator] abs acos apply Array asin at atan atan2 atob bind Boolean btoa call cbrt ceil charAt
+  charCodeAt clz32 codePointAt concat cos decode decodeURIComponent encode encodeURI encodeURIComponent endsWith
+  entries escape exec exp filter find flat floor forEach from fromCharCode fromCodePoint fromEntries fround get
+  has includes indexOf isArray isNaN join keys lastIndexOf log log10 log2 map match max min normalize Number
+  Object of padEnd padStart parse parseFloat parseInt pow reduce repeat replace replaceAll reverse round sign sin
+  slice some sort split sqrt startsWith String stringify substr substring tan test toFixed toLowerCase toString
+  toUpperCase trim trunc unescape valueOf values`.split(/\s+/),
 );
 // And those that change the list they are called on.
-const CHANGES = new Set('copyWithin fill next pop push reverse set shift sort splice unshift'.split(' '));
+const CHANGES = new Set('add copyWithin delete fill next pop push reverse set shift sort splice unshift'.split(' '));
 const NONE = new Map();
 // Bytecodes that Shadow has no formula for, but whose result is made of what they were given.
 const OPAQUE = /^(GetIterator|CloneObject|InvokeIntrinsic|CallRuntime|ToString|ToObject|Construct\w*)$/;
-const PLAIN = new Set('Array ArrayBuffer DataView Date Error Map Object Proxy RegExp Set WeakMap WeakSet'.split(' '));
+// Classes of the language. What they are given goes nowhere, and what they make holds nothing else.
+const PLAIN =
+  /^(\w*Array|ArrayBuffer|SharedArrayBuffer|DataView|Date|\w*Error|Map|Set|WeakMap|WeakSet|WeakRef|Object|Proxy|RegExp|Promise|String|Number|Boolean|Function)$/;
+// Classes of the browser that only hold what they are given.
+const HOLDS = /^(Blob|File|FormData|Headers|Request|Response|TextDecoder|TextEncoder|URL|URLSearchParams)$/;
 const NESTED = 300; // Texts made of characters of texts made of characters...
 // The interface of an object of the browser, such as Navigator.
 const interfaceOf = (v) => (v instanceof Ref && v.what === 'object' ? v.about : '');
@@ -80,7 +85,7 @@ class Taint {
     frame.opaque = { op: 'made', name, args, v: OTHER };
     this.sources(frame.opaque); // Now, as with a call
     const made = held(first)?.v;
-    if (/^Construct/.test(name) && made instanceof Ref && made.what === 'native' && !PLAIN.has(made.about))
+    if (/^Construct/.test(name) && made instanceof Ref && made.what === 'native' && !PLAIN.test(made.about))
       row.forEach((arg, k) => arg && this.#hand(`new ${made.about}`, arg, k));
   }
 
@@ -204,7 +209,10 @@ class Taint {
     if (node.op === 'given' && !this.#by.has(node)) return node.v === undefined ? null : `unknown: ${node.what}`;
     if (node.op !== 'call' || node.name === 'fresh' || this.#passes(node)) return null;
     const { v } = node.callee;
-    if (isNew(node)) return `unknown: new ${v.about}`;
+    if (isNew(node)) {
+      const clock = v.about === 'Date' && !node.args.length;
+      return clock || !(PLAIN.test(v.about) || HOLDS.test(v.about)) ? `new ${v.about}` : null;
+    }
     return v instanceof Ref && v.what === 'native' ? this.#title(node) : null;
   }
   #inputs(node) {
@@ -220,7 +228,6 @@ class Taint {
       return [...value([from]), ...(typeof object.v === 'string' ? value([object]) : []), [key, 'choice']];
     }
     if (node.op === 'given') return value([this.#by.get(node)]);
-    if (isNew(node)) return [];
     if (node.op === 'call' || node.op === 'made')
       return value([...node.args, ...node.args.flatMap((a) => this.#inside(a))]);
     return value(node.args);

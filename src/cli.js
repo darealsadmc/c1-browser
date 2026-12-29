@@ -81,6 +81,8 @@ const HELP = `c1 - web reverse-engineering harness
                            change one answer in a replay and list everything that comes out differently
   trace <id> <script> [calls|calls+natives|program|wasm] [--from N --to N] [--fetch S.O]
                            rerun offline and count exactly which functions of one script called which
+  taint <id> <script> [to] [--from N --to N]
+                           which readings are in each part of what a script handed to the browser
   replay <id> [--n 2]      rerun offline: the same network answers and, in our browser, the same answers from every API
 
   note <target> <text> [--ref request:12 ...]   add a finding to a target's notebook
@@ -100,7 +102,7 @@ const { values: o, positionals: [verb, ...rest] } = parseArgs({ allowPositionals
   from: { type: 'string' }, to: { type: 'string' }, out: { type: 'string' }, 'from-b': { type: 'string' }, 'to-b': { type: 'string' },
   at: { type: 'string' }, n: { type: 'string', default: '1' }, label: { type: 'string' }, manual: { type: 'boolean' }, functions: { type: 'boolean' }, show: { type: 'string' }, text: { type: 'string' }, note: { type: 'string' }, not: { type: 'boolean' }, check: { type: 'boolean' }, quiet: { type: 'boolean' }, 'no-open': { type: 'boolean' }, headless: { type: 'boolean' },
   after: { type: 'string' }, run: { type: 'string' }, opcode: { type: 'string' }, dispatcher: { type: 'string' }, fetch: { type: 'string' }, layer: { type: 'string' }, thread: { type: 'string' }, shields: { type: 'boolean' }, page: { type: 'string' }, against: { type: 'string' }, since: { type: 'string' }, limit: { type: 'string' }, kind: { type: 'string' }, exact: { type: 'boolean' }, plain: { type: 'boolean' }, all: { type: 'boolean' }, seconds: { type: 'string' }, runs: { type: 'string' }, ref: { type: 'string', multiple: true }, arg: { type: 'string', multiple: true }, data: { type: 'string' }, timeout: { type: 'string' } } });
-const verbs = { vm: 1, deobfuscate: 1, slice: 2, trace: 2, 'what-if': 3, calls: 1, go: 1, compare: 2, code: 1, test: 4, confirm: 1, connect: 0, disconnect: 0, browse: 0, recordings: 0, import: 1, live: 0, open: 1, blame: 1, value: 1, source: 1, scripts: 1, page: 1, sensors: 1, request: 2, body: 2, browser: 0, news: 0, follow: 1, find: 2, ask: 3, watch: 1, overview: 1, events: 1, why: 1, capture: 1, ls: 0, show: 1, cat: 1, search: 1, diff: 1, replay: 1, note: 2, notebook: 0, repl: 0, mcp: 0 };
+const verbs = { taint: 2, vm: 1, deobfuscate: 1, slice: 2, trace: 2, 'what-if': 3, calls: 1, go: 1, compare: 2, code: 1, test: 4, confirm: 1, connect: 0, disconnect: 0, browse: 0, recordings: 0, import: 1, live: 0, open: 1, blame: 1, value: 1, source: 1, scripts: 1, page: 1, sensors: 1, request: 2, body: 2, browser: 0, news: 0, follow: 1, find: 2, ask: 3, watch: 1, overview: 1, events: 1, why: 1, capture: 1, ls: 0, show: 1, cat: 1, search: 1, diff: 1, replay: 1, note: 2, notebook: 0, repl: 0, mcp: 0 };
 if (!Object.hasOwn(verbs, verb ?? '') || rest.length < verbs[verb]) { console.log(HELP); process.exit(verb ? 1 : 0); }
 
 const store = new Store(o.data ?? path.join(import.meta.dirname, '../data'));
@@ -159,6 +161,7 @@ try {
     const [from, to] = [o.from, o.to].map(numbered);
     await say('trace', { id: Number(rest[0]), script: Number(rest[1]), level: rest[2], from, to, fetch: o.fetch, limit: numbered(o.limit) });
   }
+  if (verb === 'taint') await say('taint', { id: Number(rest[0]), script: Number(rest[1]), to: rest[2], start: numbered(o.from), end: numbered(o.to), limit: numbered(o.limit) });
   if (verb === 'go') await go(store, rest[0], o.at);
   if (verb === 'slice') {
     const [from_ms, to_ms, from_ms_b, to_ms_b] = ['from', 'to', 'from-b', 'to-b'].map((k) => numbered(o[k]));

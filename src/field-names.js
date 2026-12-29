@@ -47,6 +47,7 @@ changed
 changed_at
 changed_tokens
 changes_by_itself
+chosen_by
 closed
 code
 column
@@ -84,6 +85,7 @@ expect
 explained
 failed_requests
 fetch
+field
 fields
 first
 first_event
@@ -100,6 +102,7 @@ functions
 gaps
 gone
 group
+handed
 handed_back
 handler_made
 height
@@ -141,6 +144,7 @@ loaded
 looks_like
 machine
 made_by
+made_of
 means
 measured
 megabytes

@@ -13,7 +13,7 @@ const LISTS = new Set(['server/discover', 'tools/list', 'prompts/list', 'resourc
 const FRESH = 3600_000; // The lists only change with a new version of C1.
 const CAN = { tools: {}, prompts: {}, resources: {}, extensions: { [APPS]: {} } };
 const LIMIT = 100_000;
-const WRITES = new Set(['blame', 'capture', 'watch', 'replay', 'test', 'trace', 'what_if', 'go_to_call', 'step', 'end_replay', 'note', 'revise', 'diff']);
+const WRITES = new Set(['blame', 'capture', 'watch', 'replay', 'taint', 'test', 'trace', 'what_if', 'go_to_call', 'step', 'end_replay', 'note', 'revise', 'diff']);
 const INTRO = `C1 is a browser that records what web pages do: what they read about a visitor, run, send and store, and why.
 Begin with start: it says what is open, what you may do, and which recipe fits. Follow the recipe when there is one.
 The open browser is recording: "live"; every tool that takes a recording takes it. news tells what happened since you asked last. Event
