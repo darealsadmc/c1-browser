@@ -11,7 +11,8 @@ const ORDINARY = new RegExp(
     '(?:\\u{e0065}\\u{e006e}\\u{e0067}|\\u{e0073}\\u{e0063}\\u{e0074}|\\u{e0077}\\u{e006c}\\u{e0073})\\u{e007f}',
   'gu',
 );
-const CARRIER = /[\p{Variation_Selector}\u{e0020}-\u{e007e}]/gu;
+// Those of Mongolian are left out: four of them carry no bytes, but can stand for bits like any other sign.
+const CARRIER = /[\ufe00-\ufe0f\u{e0100}-\u{e01ef}\u{e0020}-\u{e007e}]/gu;
 const LEAST_BYTES = 8; // Fewer selectors than that are a slip of the keyboard
 const LEAST_ROW = 32; // Characters in one row
 const LEAST_LETTERS = 4;
@@ -26,7 +27,7 @@ function carried(text) {
     const n = c.codePointAt(0);
     if (n >= 0xe0100) bytes.push(n - 0xe0100 + 16);
     else if (n >= 0xe0020) letters += String.fromCharCode(n - 0xe0000);
-    else if (n >= 0xfe00) bytes.push(n - 0xfe00); // Below are the ones of Mongolian
+    else bytes.push(n - 0xfe00);
   }
   return letters + (bytes.length < LEAST_BYTES ? '' : Buffer.from(bytes).toString('utf8'));
 }
@@ -82,17 +83,31 @@ function* readings(row, kinds) {
   for (const between of kinds) {
     const groups = row.split(between).filter(Boolean);
     if (groups.some((g) => g.length > 16)) continue;
-    for (const order of orders(kinds.filter((k) => k !== between)))
-      yield fromNumbers(
-        groups.map((g) => [...g].reduce((n, c) => n * 2 + order.indexOf(c), 0)),
-        16,
-      );
+    for (const width of groups.every((g) => g.length <= 8) ? [8, 16] : [16])
+      yield* inGroups(groups, kinds, between, width);
+  }
+}
+function* inGroups(groups, kinds, between, width) {
+  for (const order of orders(kinds.filter((k) => k !== between))) {
+    const numbers = groups.map((g) => [...g].reduce((n, c) => n * 2 + order.indexOf(c), 0));
+    yield fromNumbers(numbers, width);
+  }
+}
+// One sign between groups of eight others is no accident: such a row is bytes, whatever else it could be read as.
+function* bytesIn(row, kinds) {
+  if (kinds.length !== 3) return;
+  for (const between of kinds) {
+    const groups = row.split(between).filter(Boolean);
+    if (groups.length >= LEAST_LETTERS && groups.every((g) => g.length === 8))
+      yield* inGroups(groups, kinds, between, 8);
   }
 }
 function bitsIn(row) {
   const kinds = [...new Set(row)];
   if (kinds.length < 2) return null; // It says nothing but its length
-  const texts = row.length > MOST_ROW ? [] : [...readings(row, kinds)].filter(isWritten);
+  if (row.length > MOST_ROW) return '';
+  const sure = [...bytesIn(row, kinds)].filter(isWritten);
+  const texts = sure.length ? sure : [...readings(row, kinds)].filter(isWritten);
   return texts.sort((a, b) => lettersIn(b) / b.length - lettersIn(a) / a.length)[0] ?? '';
 }
 
