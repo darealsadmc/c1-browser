@@ -10,10 +10,11 @@ const kept = {
   checks: [],
 }; // prettier-ignore
 
-function desk({ refuses } = {}) {
+function desk({ refuses, isOld } = {}) {
   let text = '';
   const drawn = [];
   const ask = async (question) => {
+    if (isOld) throw new Error('the browser did not answer');
     if (question === 'names') return JSON.stringify(kept);
     if (question === 'names/new') return text;
     if (refuses) throw new Error('no answer');
@@ -58,5 +59,8 @@ test('a browser that cannot keep names is said, and nothing is shown as kept', a
   const { names } = desk({ refuses: true });
   assert.equal(await names.name(thing, 'xor'), false);
   assert.equal(names.of(thing), undefined);
-  assert.match(names.error, /did not keep/);
+  assert.equal(names.error, 'Not kept: no answer');
+  const old = desk({ isOld: true }).names;
+  assert.equal(await old.name(thing, 'xor'), false);
+  assert.equal(old.error, 'Not kept: this build of the browser has no place for names and marks');
 });

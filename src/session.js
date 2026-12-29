@@ -104,6 +104,8 @@ export class Session {
   end() {
     for (const i of this.#engine.rest()) this.#item(i);
     for (const r of this.#wire.rest()) this.#finished(r, this.#at(this.#newest), true);
+    // No record says that a data channel was closed. Nothing more can come now.
+    for (const item of this.#peerItems.values()) this.#change(item, { done: true });
     this.#ending = this.#engine.finish();
     return this.feed(new Uint8Array(0));
   }

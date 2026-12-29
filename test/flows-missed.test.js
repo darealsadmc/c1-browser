@@ -16,19 +16,20 @@ async function follow(value, body) {
     bodies: new Map([[2, { upload, body: Buffer.alloc(0) }]]),
   }).of(2);
 }
-const todo = 'Where a reading ends up';
 
 test('a value among a few others is found', async () => {
   assert.equal((await follow(AGENT, JSON.stringify({ list: [1, 2, 3], agent: AGENT }))).holds.length, 1);
 });
 
-test('a value behind thousands of others is found, or the answer says that it stopped', { todo }, async () => {
-  const list = Array.from({ length: 6000 }, (_, n) => n);
-  const { holds, full, cut } = await follow(AGENT, JSON.stringify({ list, agent: AGENT }));
-  assert.ok(holds.length || full || cut);
+const behind = (length) => JSON.stringify({ list: Array.from({ length }, (_, n) => n), agent: AGENT });
+test('a value behind thousands of others is found, and when there are too many the answer says so', async () => {
+  const { holds, cut } = await follow(AGENT, behind(6000));
+  assert.deepEqual([holds.map((h) => h.field), cut], [['body agent'], undefined]);
+  const over = await follow(AGENT, behind(100_001));
+  assert.deepEqual([over.holds.length, over.cut], [0, true]);
 });
 
-test('the digest of a number is known like that of a text', { todo }, async () => {
+test('the digest of a number is known like that of a text', async () => {
   const digest = crypto.createHash('md5').update('1.7647058823529411').digest('hex');
   assert.equal((await follow(1.7647058823529411, JSON.stringify({ ratio: digest }))).holds.length, 1);
 });

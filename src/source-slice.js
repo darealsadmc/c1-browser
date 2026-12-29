@@ -6,6 +6,8 @@
 // Nothing is guessed. Every calculation is done again while the list is made, and one that does not give what V8 had
 // becomes an input with its recorded value, named as such. So the list always gives the recorded text, and the
 // inputs say how much of it is explained.
+import { spend, untilLimit, withLimit } from './limit.js';
+import { parsedJson } from './exact-json.js';
 import { CALC, isCode, isSame, OTHER, Ref, stepsOf } from './shadow.js';
 import { Taint, threadsOf } from './taint.js';
 
@@ -75,7 +77,7 @@ class History {
   sizes = new Map(); // Typed array that a function filled -> its length
   bytes = []; // Buffers and views that something outside was given: { to, node, time }
 
-  constructor(records, thread, is) {
+  constructor(records, thread, is, limits) {
     const mine = records.filter((r) => `${r.process}:${r.stream}` === thread);
     this.taint = new Taint(mine, undefined, undefined, {
       everyRead: true,
@@ -109,11 +111,14 @@ class History {
       branch: (node, answer, frame, { offset }) =>
         this.#branch(node, answer, `${frame.code.number}:${offset}`, frame.code),
       hand: (handed, node) => {
+        if (node.op === 'bytes') return; // They are in this.bytes, with the buffer they stood in
         const text = handed.pieces.map((p) => p.text).join('');
         if (is(text)) this.found.push({ to: handed.to, text, node, time: this.tick() });
       },
     });
-    this.taint.shadow.run(stepsOf(mine));
+    const { shadow } = this.taint;
+    const run = () => shadow.run(stepsOf(mine));
+    this.ended = untilLimit(() => `step ${shadow.steps} of the trace`, run, limits);
   }
   tick() {
     const { steps } = this.taint.shadow;
@@ -362,6 +367,7 @@ class Slice {
   isFixed(node) {
     const stack = [node];
     while (stack.length) {
+      spend();
       const top = stack.at(-1);
       if (this.#fixed.has(top)) {
         stack.pop();
@@ -445,6 +451,7 @@ class Slice {
       }
     };
     while (open.length) {
+      spend();
       const [node, used] = open.pop();
       if (nodes.has(node)) continue;
       if (isObject(node.v)) {
@@ -485,7 +492,7 @@ class Slice {
       if (round && key.v === 'value') return { op: 'item', args: [round.of, constant(round.at)] };
       if (own) return input(own);
       const by = this.taint.makerOf(node);
-      if (by && isValue(by.v) && isSame(by.v, node.v)) return { op: 'same', args: [by] };
+      if (by && by.op !== 'made' && isValue(by.v) && isSame(by.v, node.v)) return { op: 'same', args: [by] };
       return isObject(object.v) && this.#canStay(object.v) ? { op: 'item', args: [object, key] } : input(null);
     }
     if (own) return input(own);
@@ -566,6 +573,7 @@ class Slice {
   #line(node) {
     const stack = [node];
     while (stack.length) {
+      spend();
       const top = stack.at(-1);
       if (this.#done.has(top)) {
         stack.pop();
@@ -610,7 +618,7 @@ class Slice {
       const v = evaluate(line, line.args.map(valueOf));
       const isJson = line.name === 'JSON.stringify' && typeof node.v === 'string' && line.args.length === 1;
       if (v === node.v || !isJson) return v;
-      if (!this.#complete(line.args[0], JSON.parse(node.v))) return OTHER;
+      if (!this.#complete(line.args[0], parsedJson(node.v))) return OTHER;
       return evaluate(line, line.args.map(valueOf));
     } catch {
       return OTHER;
@@ -745,7 +753,9 @@ export const valueOf = (a) => ('c' in a ? a.c : a.s.v);
 export function freshOf({ first, isList, kind, size = 0 }) {
   if (kind) {
     const all = Object.entries(first);
-    const out = new KINDS[kind](Math.max(size, ...all.map(([k]) => Number(k) + 1)));
+    const length = Math.max(size, ...all.map(([k]) => Number(k) + 1));
+    spend(length);
+    const out = new KINDS[kind](length);
     return Object.assign(out, first);
   }
   return Object.assign(isList ? [] : {}, first);
@@ -775,6 +785,7 @@ function functionNamed(name) {
   return own ? GLOBALS[owner][own].bind(GLOBALS[owner]) : globalThis[name];
 }
 
+const BEHIND = { megabytes: 400, part: 0.8 }; // Room for the calculations, also when the trace has filled its own
 const MOST_BYTES = 12; // Buffers handed out that are looked at, the ones that were sent first
 
 /** The bytes that a buffer or a view shows, also one of another realm; undefined for everything else. */
@@ -804,33 +815,28 @@ function choose(history, is, sent) {
 // The lines behind the text or the bytes that `is` accepts: { lines, inputs, result, to, text or bytes }, or null
 // when
 // no script handed out such a thing. `sent` are the bytes that are looked for, if they are known.
-export function sliceOf(records, is, { thread, sent } = {}) {
+export function sliceOf(records, is, { thread, sent, limits } = {}) {
+  const size = records.reduce((n, r) => n + (r.kind === 'Steps' ? r.fields.value.length : 0), 0);
   for (const t of thread ? [thread] : threadsOf(records)) {
-    const history = new History(records, t, is);
-    const best = choose(history, is, sent);
-    if (!best) continue;
-    const { slice, to, text, bytes } = best;
-    const { lines, inputs, result, limits, decisions } = slice;
-    // What src/taint.js found and no input stands for: a sign that something is missing here.
-    const names = new Set(inputs.flatMap((i) => [i.name, ...i.from]));
-    const lost = [...history.taint.sources(slice.target).keys()].filter((name) => !names.has(name));
-    const { shadow } = history.taint;
-    for (const d of decisions) d.made_of = [...history.taint.sources(d.node).keys()];
-    return {
-      lines,
-      inputs,
-      result,
-      limits,
-      decisions,
-      to,
-      text,
-      bytes,
-      odd: shadow.odd,
-      steps: shadow.steps,
-      size: records.reduce((n, r) => n + (r.kind === 'Steps' ? r.fields.value.length : 0), 0),
-      lost,
-      thread: t,
-    };
+    const history = new History(records, t, is, limits);
+    const part = withLimit(
+      () => 'the calculations behind what was sent',
+      () => partOf(history, is, sent),
+      BEHIND,
+    );
+    if (part) return { ...part, thread: t, size };
   }
   return null;
+}
+function partOf(history, is, sent) {
+  const best = choose(history, is, sent);
+  if (!best) return null;
+  const { slice, to, text, bytes } = best;
+  const { lines, inputs, result, limits, decisions } = slice;
+  // What src/taint.js found and no input stands for: a sign that something is missing here.
+  const names = new Set(inputs.flatMap((i) => [i.name, ...i.from]));
+  const lost = [...history.taint.sources(slice.target).keys()].filter((name) => !names.has(name));
+  const { odd, steps } = history.taint.shadow;
+  for (const d of decisions) d.made_of = [...history.taint.sources(d.node).keys()];
+  return { lines, inputs, result, limits, decisions, to, text, bytes, odd, steps, lost, ended: history.ended };
 }

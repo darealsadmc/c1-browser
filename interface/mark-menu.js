@@ -25,10 +25,11 @@ export function markForm(marks, { save, fault, close }) {
     if (await save(nextColor, nextText)) close();
     else problem.textContent = fault();
   };
-  // One press on a colour is a mark. What was typed so far goes with it.
+  // One press on a colour is a mark. What was typed so far goes with it. Both stay when the browser did not take them.
   const swatch = (name) =>
-    el('button', { type: 'button', class: 'swatch', 'data-mark': name, title: name, 'aria-label': name, 'aria-pressed': String(name === color), onclick: () => {
+    el('button', { type: 'button', class: 'swatch', 'data-mark': name, title: name, 'aria-label': name, 'aria-pressed': String(name === color), onclick: ({ currentTarget }) => {
       color = name === color ? '' : name;
+      for (const s of currentTarget.parentNode.children) s.setAttribute('aria-pressed', String(s.dataset.mark === color));
       keep(color, text.value.trim());
     } }); // prettier-ignore
   const onsubmit = (e) => {

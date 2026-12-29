@@ -171,7 +171,8 @@ test('a body packed with gzip is opened, and an unknown way of packing is said t
   const strange = p.send('https://t.test/', Buffer.from([1, 2, 3, 200, 201]));
   const flows = new Flows(p);
   assert.deepEqual(names(await flows.of(zipped)), ['Navigator.userAgent > body ua: as it is']);
-  assert.deepEqual((await flows.of(strange)).packed, { sure: false, steps: [] });
+  const { sure, steps, state, why } = (await flows.of(strange)).packed;
+  assert.deepEqual([sure, steps, state, why[0].isBytes, why[0].length], [false, [], 'unknown', true, 5]);
 });
 
 test('two visits are compared by names, and the last one is remembered', () => {

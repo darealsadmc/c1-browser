@@ -1,5 +1,6 @@
 // Every place of a recording that holds a text: code, readings, requests, messages, cookies and WASM calls.
 import { Buffer } from './platform.js';
+import { spelledOut } from './letters.js';
 import { fieldsOf } from './sent.js';
 import { leavesLater, textOf, unpackedLater } from './unwrap.js';
 
@@ -28,6 +29,14 @@ async function inOpened(wanted, where, value) {
   return inFields(wanted, where, await leavesLater(text));
 }
 const found = (where, hit) => (hit ? [{ where, ...hit }] : []);
+// The same in what a server sent, which can be HTML or a script that writes a letter in another way.
+async function inAnswer(wanted, where, value) {
+  const hits = await inOpened(wanted, where, value);
+  if (hits.length || wanted.as !== 'text' || !value) return hits;
+  const text = isBytes(value) ? textOf(await unpackedLater(value)) : value;
+  const plain = typeof text === 'string' && text.length <= LONGEST_OPENED ? spelledOut(text) : undefined;
+  return plain === undefined ? [] : found(where, wanted.inValue(plain));
+}
 
 async function inReading(wanted, item, raw) {
   const args = raw?.args ?? [];
@@ -65,8 +74,8 @@ async function inRequest(wanted, item, session) {
   const inPlain = (where, value) => found(where, inAny(wanted, value));
   const received = (kept?.messages ?? []).filter((m) => !m.sent);
   const answered = await Promise.all([
-    inOpened(wanted, 'answer', kept?.body),
-    ...received.map((m) => inOpened(wanted, 'message received', m.bytes)),
+    inAnswer(wanted, 'answer', kept?.body),
+    ...received.map((m) => inAnswer(wanted, 'message received', m.bytes)),
   ]);
   const later = { late: true }; // Known to the page only when the answer had come.
   return [

@@ -8,12 +8,21 @@ import { explained, toolList } from '../src/tool-list.js';
 import { desk } from './desk.js';
 import { HOME, shop, Site } from './shop.js';
 
-const LIST = 42_000; // Characters. It was 63,600 with every tool in it, and it goes into every conversation.
+// Characters. The list goes into every conversation; it was 63,600 with every tool in it. Each tool has room of its
+// own, so that a longer text of one does not take it from the others. A new tool goes behind `more` or `change`, where
+// it costs its name; to list it by itself is a decision about the whole.
+const LIST = 42_000;
+const TOOL = 1600;
+const LARGER = { vm: 3400 }; // Twelve views of one thing
 
 test('the list is short, and no tool asks for a session under another name', (t) => {
   const { verbs } = desk(t);
   const { tools, behind } = toolList(verbs, { all: false });
-  assert.ok(JSON.stringify(tools).length < LIST, `${JSON.stringify(tools).length} characters`);
+  const size = JSON.stringify(tools).length;
+  assert.ok(size < LIST, `${size} characters`);
+  const sizes = tools.map((tool) => [tool.name, JSON.stringify(tool).length]);
+  const tooLong = sizes.filter(([name, n]) => n > (LARGER[name] ?? TOOL));
+  assert.deepEqual(tooLong, [], 'say it shorter, or leave it for the first call');
   const reachable = new Set([...tools.map((x) => x.name), ...Object.values(behind).flatMap(Object.keys)]);
   const missing = Object.keys(verbs).filter((name) => !reachable.has(name));
   assert.deepEqual(missing, ['instances'], 'recordings takes its place');

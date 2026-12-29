@@ -216,8 +216,10 @@ export class VmDesk {
   }
   sent() {
     this.#tell({ stage: 'Following what was sent' });
+    const { handed, ended } = this.#vm.sent;
     return {
-      sent: this.#vm.sent.map((s) => ({ ...s, address: s.step === null ? null : this.#view.states.step(s.step).pc })),
+      ended,
+      sent: handed.map((s) => ({ ...s, address: s.step === null ? null : this.#view.states.step(s.step).pc })),
     };
   }
 }
