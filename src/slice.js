@@ -2,7 +2,7 @@
 // clock of this
 // computer, no language. Two of them can be compared. Written as JSON Lines, the first line says what the numbers
 // count.
-import { allCallsIn, callsIn, isSampled } from './counts.js';
+import { allCallsIn, callsIn, isFailed, isSampled } from './counts.js';
 import { functionKey, isStep, stackGroups } from './execution.js';
 import { fnOf, host, opOf, reading, resultOf, targetOf } from './names.js';
 import { mostTelling, partyOf } from './parties.js';
@@ -72,7 +72,7 @@ export const VIEWS = {
         requests: list.length,
         up: sum(list, (i) => i.sent),
         down: sum(list, (i) => i.received),
-        failed: list.filter((i) => i.error || i.status >= 400).length,
+        failed: list.filter(isFailed).length,
       })),
   },
   requests: {
