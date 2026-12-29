@@ -95,7 +95,28 @@ test('what is left out just before a tab goes to a hidden site is counted', () =
   session.feed(recording.bytes);
   session.end();
   assert.ok(session.items.every((i) => i.veiled));
-  assert.equal(session.justBefore, 1);
+  assert.deepEqual(session.justBefore, { events: 1, scripts: 0 });
   const { detail } = gapsOf({ session }).find((g) => g.what === 'hidden');
   assert.equal(detail, '1 event of shown pages left out, just before their tab went to a hidden site');
+});
+
+test('so is a request whose asker is read only after that', () => {
+  const recording = new Recording();
+  const NETWORK = 4294967295;
+  const [url, id] = ['https://cdn.example/a', 'R1'];
+  const add = (kind, fields, process, at) => recording.add(kind, fields, { process, at });
+  for (const process of [7, 8]) add('StreamBegin', { type: 'page' }, process, 1);
+  add('RealmBegin', page('shop.example'), 7, 2);
+  add('NetworkRequest', { task: 1, request: id, process: 7, url, method: 'GET' }, NETWORK, 900);
+  add('RealmBegin', page('vault.example'), 8, 1000);
+  add('NetworkResponse', { task: 1, url, result: 200, headers: '' }, NETWORK, 1010);
+  const early = recording.bytes;
+  add('RequestStart', { name: id, url, frame: 'F1', stack: [] }, 7, 899);
+  const late = recording.bytes.subarray(early.length);
+  const session = new Session({ hidden: HIDDEN, places: true });
+  session.feed(early);
+  session.feed(late);
+  session.end();
+  assert.ok(session.items.every((i) => i.veiled));
+  assert.deepEqual([session.justBefore.events, session.unasked.requests], [1, 0]);
 });

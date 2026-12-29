@@ -81,3 +81,56 @@ test(
     );
   },
 );
+
+// Each picture has another colour, as equal ones are one card.
+const drawing = (n) => `for (let k = 0; k < ${n}; k++) {
+  const canvas = document.createElement('canvas');
+  const pen = canvas.getContext('2d');
+  pen.fillStyle = 'rgb(' + k * 40 + ', 90, 90)';
+  pen.fillRect(0, 0, 300, 150);
+  canvas.toDataURL();
+}`;
+
+// The colour of the page in the middle of the place after the last card, as it was painted.
+async function paintedAfterLast(c1) {
+  const place = await c1(`(() => {
+    const box = document.querySelector('.pictures').getBoundingClientRect();
+    const last = document.querySelector('.picture-card:last-of-type').getBoundingClientRect();
+    return { x: (last.right + box.right) / 2, y: (last.top + last.bottom) / 2, isFree: box.right - last.right > 40 };
+  })()`);
+  if (!place.isFree) return null;
+  const { data } = await c1.send('Page.captureScreenshot', {
+    format: 'png',
+    clip: { x: place.x, y: place.y, width: 1, height: 1, scale: 1 },
+  });
+  return c1(`(async () => {
+    const bytes = Uint8Array.from(atob('${data}'), (c) => c.charCodeAt(0));
+    const pen = new OffscreenCanvas(1, 1).getContext('2d');
+    pen.drawImage(await createImageBitmap(new Blob([bytes], { type: 'image/png' })), 0, 0);
+    const [r, g, b] = pen.getImageData(0, 0, 1, 1).data;
+    return { painted: 'rgb(' + [r, g, b].join(', ') + ')', page: getComputedStyle(document.body).backgroundColor };
+  })()`);
+}
+
+for (const [n, scheme] of [1, 2, 5].flatMap((n) => [
+  [n, 'light'],
+  [n, 'dark'],
+]))
+  test(
+    `a place without a card looks like the page: ${n} in ${scheme}`,
+    { skip, timeout: 60000, todo: 'not seen passing yet' },
+    async (t) => {
+      const home = await serve(t, {
+        '/': ['text/html', '<title>Pictures</title><script src="/draw.js"></script>'],
+        '/draw.js': ['text/javascript', drawing(n)],
+      });
+      const browser = await start(t, { args: ['--window-size=1700,900'] });
+      await browser.open(`${home}/`);
+      const c1 = await browser.open('chrome://c1/#Fingerprint');
+      await c1.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
+      await until('the cards', () => c1("document.querySelectorAll('.picture-card').length"), (all) => all === n); // prettier-ignore
+      const found = await paintedAfterLast(c1);
+      assert.ok(found, 'at this width the last row has room');
+      assert.equal(found.painted.replace(/\s/g, ''), found.page.replace(/\s/g, ''));
+    },
+  );

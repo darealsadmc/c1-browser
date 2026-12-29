@@ -34,6 +34,8 @@ The engine keeps the rights and writes down what an agent did. The tools (`src/`
   So is an address on a hidden site, and on `ask` one that is not allowed.
 - An agent loses a tab that goes to a hidden site, or on `ask` to one that is not allowed. A tab with a hidden site in a frame is hidden too:
   its text and its picture would show what is in the frame. Hidden tabs and private windows are not in any list an agent gets.
+- When a page goes out of an agent's sight while it works there, the answer comes at once. It says that the page holds something of a hidden
+  site, or that somebody closed the tab, because the two look the same from here. It does not say which site.
 - When rights become narrower, every connection ends, and the pipe gets a new name. An agent connects again and gets the new ones. More
   rights leave the connections as they are.
 - Only the commands in `agent_commands.cc` are passed on, with the parameters listed there. Everything else is refused with "Not allowed".
@@ -60,8 +62,14 @@ when a row that may be shown has them. A verb that forgets to ask can therefore 
 their reason in `test/one-decision.test.js`.
 Each process writes for itself, so the record of a page can stand behind those of a frame in it, in real recordings by up to 68 ms.
 `src/ahead.js` therefore reads 250 ms further than what is decided. In the open browser an event is told that much later, or when
-the newest record is a second old and the file stands still. A frame whose page is still an empty document is of an unknown site. Events of a shown page that are
-left out because its tab was at a hidden site when they were understood are counted under `gaps`.
+the newest record is a second old and the file stands still. A frame whose page is still an empty document is of an unknown site. Events and
+scripts of a shown page that are left out because its tab was at a hidden site when they were understood are counted under `gaps`.
+
+A request without a known page is of nobody that can be named, so it is left out too while any site is hidden, with its cookies and the
+addresses it was sent on to (`src/unasked.js`). `gaps` says how many: in one real recording 28 of 342, most of them images. The page is known by the page's own record of the request, or
+by the document it brought; when that record is read later, the request is there from then on, and `news` tells it then. Its referer and its own
+address never show it. A cookie whose request is not in the recording follows the same rule and is counted apart. In saved rows its place holds `no asker`. That does not count for the session as a whole, because a hidden site that did
+something is in it with its own address, from its document. So a replay may use such requests, and `bundle` leaves them out and says how many.
 
 - `overview`, `events`, `why`, `value`, `source`, `scripts` and `sensors` answer a session with a hidden site from its recording.
 - `show`, `request` and `page` by its number, `diff` and everything that replays it are refused (`src/held-back.js`).
@@ -139,11 +147,15 @@ What it does **not** do:
 
 - A value of fewer than 8 characters, up to four plain words, a number, a date or an address without a telling part is hidden only where it is
   read, not everywhere. Hiding "dark" or "en-US" in every answer would make them useless.
-- Values that a page keeps in IndexedDB or in the Cache API are not collected. When it sends them, they can be read in the body.
+- Values that a page keeps in IndexedDB or in the Cache API are not collected, because the engine does not record what is put into them or
+  read from them, only that they were opened. When a page sends such a value, it can be read in the body.
 - When the recording of a saved session is deleted, only what its page read is still known from the tape. A value that a page wrote into its
   storage and never read again is then no longer hidden, for example in what `search` shows of a body.
-- A page that wants to can take a secret apart, and that is cheap: `value.match(/.{1,7}/g)` sent as a list, with dashes or with invisible
-  characters between the pieces shows the whole value in one answer. So does a calculation of its own: XOR, encryption, a hash, another
+- A page that wants to can take a secret apart. Pieces with dashes, spaces, commas or invisible characters between them are found while at
+  least 12 letters and digits in a row are the secret's, also as a list, backwards, with the last piece first or with each piece turned round. Letters or digits in
+  between, pieces in any other order, turned pieces of a secret that has other signs than letters and digits in it,
+  pieces in different rows of an answer,
+  or a calculation of its own show the whole value: XOR, encryption, a hash, another
   alphabet, brotli or zstd. Redaction is a help against secrets that turn up by chance and not a wall. An agent that reads a hostile page
   must not have the person's profile.
 - A page can make C1 hide **more**: it stores a word it wants to be missing in the answers. `hidden_values` tells, and the person can look
@@ -153,8 +165,16 @@ What it does **not** do:
 - A capture keeps only the answers its page was given. A value the page stored there and never read is not known.
 - A password whose field has a name nobody would expect is not found.
 - `picture` shows what is on the screen, and a secret can be on it.
+- A tab behind another one, or in a window that is minimised or covered, may not draw. `picture` waits 4 seconds for it and then says so.
+  It never brings the tab to the front by itself, because the person may be working in that window.
+- `picture` with `whole` gives a page that is longer than its window another size for a moment, and the page gets a `resize` event. The
+  answer says so. A picture of what is in sight, and of a whole page that fits its window, is not noticed.
 - The files in `data/` and in the profile are not changed. Whoever may read files on this computer can read them.
 
+- A tab behind another one, or in a window that is minimised or covered, may not draw. `picture` waits 4 seconds for it and then says so.
+  It never brings the tab to the front by itself, because the person may be working in that window.
+- `picture` with `whole` gives a page that is longer than its window another size for a moment, and the page gets a `resize` event. The
+  answer says so. A picture of what is in sight, and of a whole page that fits its window, is not noticed.
 `test/secrets-everywhere.test.js` and `test/secrets-browser.test.js` call every verb there is on visits full of planted secrets. A new verb
 without arguments in `test/every-verb.js` fails them.
 
@@ -259,6 +279,7 @@ it holds whatever C1 allows. `src/without-contents.js` does it, at the gate ever
 - **C1's own sentences** often quote a page. Only pieces that stand in C1's source pass, the rest is replaced.
 - **Digests** are HMACs with a key that stays in the data folder (`digest.key`). They are equal for equal texts in all recordings of this
   folder, and nobody can try out offline what a short text was. Texts under 8 characters get no digest, only their length.
+  Notes, names and errors get none either: an agent can put a guess into them, and an equal digest would say that it is right.
 - **No questions about contents.** Tools that show or search contents refuse, and so do arguments that name a text or a part of one.
   Otherwise an agent could spell out a value letter by letter.
 

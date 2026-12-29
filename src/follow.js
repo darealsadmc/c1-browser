@@ -12,7 +12,7 @@ const SAME_VALUE =
   'This compares values, it does not follow them through the code. sure: true means the value is too long to be the same by accident; false means it may be. Neither proves the way it took.';
 const PACKED = {
   sure: 'Every byte of the packed fields came out of these steps, and what each was given is known.',
-  open: 'Nothing in it looks packed: the fields are words, names and numbers. What a number stands for is not checked.',
+  open: 'Nothing in it looks packed: the fields are words, names and numbers. What a number or short name means is not checked.',
   partly: 'These made a part of it. missing says which parts nobody was seen making.',
   opened:
     'Packed in ways that are known: opened names the layers of each field. No call of the browser was seen making it.',
@@ -51,7 +51,7 @@ function messageGaps(items) {
 
 // What a reader has to know before trusting that something is missing.
 export function gapsOf(opened) {
-  const { problems, dropped, items, unknownPlaces: left, justBefore } = opened.session;
+  const { problems, dropped, items, unknownPlaces: left, unasked, justBefore } = opened.session;
   const gaps = (opened.live?.gaps ?? []).map((detail) => ({ what: 'recording', detail }));
   gaps.push(...problems.slice(0, SHOWN).map((detail) => ({ what: 'recording', detail })));
   if (problems.length > SHOWN) gaps.push({ what: 'recording', detail: `${problems.length - SHOWN} more problems` });
@@ -68,11 +68,22 @@ export function gapsOf(opened) {
       what: 'hidden',
       detail: `${left} ${left === 1 ? 'frame or worker' : 'frames or workers'} of an unknown site left out`,
     });
-  if (justBefore)
+  if (unasked?.alone)
     gaps.push({
       what: 'hidden',
-      detail: `${justBefore} ${justBefore === 1 ? 'event' : 'events'} of shown pages left out, just before their tab went to a hidden site`,
+      detail: `${unasked.alone} ${unasked.alone === 1 ? 'cookie' : 'cookies'} left out: no record says which request set it`,
     });
+  if (unasked?.requests)
+    gaps.push({
+      what: 'hidden',
+      detail: `${unasked.requests} ${unasked.requests === 1 ? 'request' : 'requests'} left out: no record says which page asked`,
+    });
+  for (const [name, n] of Object.entries(justBefore ?? {}))
+    if (n)
+      gaps.push({
+        what: 'hidden',
+        detail: `${n} ${n === 1 ? name.slice(0, -1) : name} of shown pages left out, just before their tab went to a hidden site`,
+      });
   gaps.push(...messageGaps(items).map((detail) => ({ what: 'memory', detail })));
   return gaps;
 }
@@ -93,8 +104,9 @@ export const limited = (list, limit, total = list.length) => ({
 
 // Why a field does not count as readable: what was measured, and the limits it is compared with.
 const MOST_CLOSED = 40;
-const measuredField = ({ at, is, isBytes, ...numbers }) => ({
-  field: at || 'body',
+const fieldOf = ({ at, isName }) => ({ field: at || 'body', ...(isName && { in_the_name: true }) });
+const measuredField = ({ at, is, isBytes, isName, ...numbers }) => ({
+  ...fieldOf({ at, isName }),
   ...(isBytes && { bytes: true }),
   ...numbers,
 });
@@ -110,8 +122,8 @@ const foundIn = ({ is, digits, as_long_as: like, looked_at: looked, numbers, bit
     digest: `${digits} hex digits, as long as ${like} digest`,
     uuid: `${digits} hex digits, as long as ${like}`,
   })[is];
-const undecidedField = ({ at, is, as_long_as: like, ...measured }) => ({
-  field: at || 'body',
+const undecidedField = ({ at, is, isName, as_long_as: like, ...measured }) => ({
+  ...fieldOf({ at, isName }),
   found: foundIn({ is, as_long_as: like, ...measured }),
   ...(is === 'short' ? shortOf(measured) : measured),
 });
@@ -134,7 +146,7 @@ function packedBy(
     state,
     note: PACKED[how ?? last],
     steps: steps.map(step),
-    ...(layers && { opened: layers.map(({ at, how: layer }) => ({ field: at || 'body', layers: layer })) }),
+    ...(layers && { opened: layers.map(({ how, ...of }) => ({ ...fieldOf(of), layers: how })) }),
     ...(why.length && { closed: limited(why.map(measuredField), MOST_CLOSED) }),
     ...(undecided.length && { undecided: limited(undecided.map(undecidedField), MOST_CLOSED) }),
     ...(fields.length && { fields: fields.map((f) => fieldBy(f, eventAt)) }),

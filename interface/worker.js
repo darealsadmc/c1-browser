@@ -1,14 +1,17 @@
 // Reads the recording while the browser writes it, and answers questions about it. The page stays quick, whatever a site does.
 import { Bindings } from './bindings.js';
+import { answerFacts } from './answer-facts.js';
 import { askedBy } from './asked-by.js';
 import { callGraph, executionTree, functionKey, isStep, stackGroups } from './execution.js';
 import { layoutOf } from './code-layout.js';
+import { bodyFacts, factsOf } from './body-facts.js';
 import { bodyOf } from './body-forms.js';
 import { wholeUpload } from './whole-upload.js';
 import { marksOf, sameText } from './code-marks.js';
 import { fromFiles } from './files.js';
+import { fileOfCall, partsOf, smallOf } from './file-parts.js';
 import { Finder } from './finder.js';
-import { filterOf, insideOf } from './filter.js';
+import { filterOf } from './filter.js';
 import { endsOf } from './frames.js';
 import { setGiven } from './names.js';
 import { partyOf } from './parties.js';
@@ -17,6 +20,7 @@ import { unpackLater } from './platform.js';
 import { Places } from './places.js';
 import { Reader } from './reader.js';
 import { waysOut } from './probes.js';
+import { readInside } from './read-inside.js';
 import { Runs } from './runs.js';
 import { search, turns } from './search.js';
 import { uploadOf as openedUpload } from './sent.js';
@@ -37,12 +41,6 @@ let told = '';
 let pages = '';
 let counted = 0; // Of session.totals, how many the page has
 
-// What an answer holds, in one word.
-const WORDS = [[/javascript|ecmascript/, 'script'], [/css/, 'style'], [/^image/, 'image'], [/font/, 'font'], [/^(audio|video)/, 'media'], [/html/, 'page'], [/json/, 'JSON'], [/wasm/, 'WASM'], [/^text/, 'text']];
-function kindOf(item) {
-  const type = item.headers?.find(([k]) => k.toLowerCase() === 'content-type')?.[1];
-  return type && (WORDS.find(([r]) => r.test(type))?.[1] ?? 'data');
-}
 // Only what a list needs. The reasons and callers of all events are twenty times as much as everything else together, so they are asked
 // for when somebody looks at one item.
 function brief(whole) {
@@ -50,7 +48,7 @@ function brief(whole) {
   whole.party = partyOf(whole.kind === 'send' ? whole.url : whole.who?.url, session.pages.get(whole.page)?.url);
   if (whole.kind === 'take') whole.digest ??= digestOf(session, whole);
   const { sentHeaders, headers, why, stack, ...item } = whole;
-  return item.kind === 'send' ? { ...item, holds: kindOf({ headers }) ?? item.type } : item;
+  return item.kind === 'send' ? { ...item, ...answerFacts(whole) } : item;
 }
 
 let ended = false;
@@ -194,7 +192,7 @@ const answers = {
     runs.stop();
   },
   loadRuns: ({ files, recording }) => runs.load({ files, recording }, done => postMessage({ searched: done })),
-  compareRuns: ({ a, b, isOther }) => runs.compare({ a, b, isOther }),
+  compareRuns: ({ a, b, isOther, query }) => runs.compare({ a, b, isOther, query }),
   runRow: ({ n }) => runs.detail(n),
   firstSites: ({ recording }) => firstSites(recording),
   why: async ({ id }) => {
@@ -268,9 +266,23 @@ const answers = {
     const isSent = half === 'upload';
     const bytes = isSent ? await openedUpload(session, item) : kept.packed ? await unpackLater(kept.packed, kept.body) : kept.body;
     if (!bytes?.length) return { error: 'none' };
-    const type = isSent ? '' : item.headers?.find(([k]) => k.toLowerCase() === 'content-type')?.[1];
+    const type = isSent ? '' : typeOf(item);
     const holds = isSent && isMarked ? await session.readingsIn(id) : [];
-    return bodyOf(bytes, { as, wide, type, holds });
+    if (!factsAbove.has(kept)) factsAbove.set(kept, {});
+    const facts = (factsAbove.get(kept)[half] ??= bodyFacts(item, isSent, isSent ? kept.upload : bytes, sha256));
+    return shownAs(bytes, { as, wide, type, holds }, await facts);
+  },
+  // The same for a file that a call got or gave, such as the picture of a canvas. Null when it is none.
+  async fileOfCall({ id, as, wide }) {
+    const { bytes, ...about } = fileOfCall(session.raws.get(id)) ?? {};
+    return bytes?.length ? shownAs(bytes, { as, wide, type: about.type }, await factsOf(about, bytes, sha256)) : null;
+  },
+  // What stands in the row of a request: its answer as a small picture, and its format when that is another one.
+  async small({ id }) {
+    const kept = session.bodies.get(id);
+    if (!kept?.body?.length) return null;
+    const bytes = kept.packed ? await unpackLater(kept.packed, kept.body) : kept.body;
+    return bytes && smallOf(bytes, typeOf(session.items[id - 1]));
   },
   upload: ({ id }) => wholeUpload(session, session.items[id - 1]),
   async body({ id }) {
@@ -286,16 +298,18 @@ const answers = {
     };
   },
 };
+const typeOf = item => item.headers?.find(([k]) => k.toLowerCase() === 'content-type')?.[1];
+async function shownAs(bytes, how, facts) {
+  const body = bodyOf(bytes, how);
+  return { ...body, ...(body.file && await partsOf(body.as, body.file, bytes)), facts };
+}
+const factsAbove = new WeakMap(); // What is kept of a request -> { upload, body }: what stands above each
 let bound; // { id, bindings }
 function bindingsOf(id) {
   if (bound?.id !== id) bound = { id, bindings: new Bindings(session.scripts[id].source) };
   return bound.bindings;
 }
-// What the filter needs from inside of the requests, because it cannot wait itself.
-async function readInside(query) {
-  for (const name of insideOf(query))
-    for (const [id, value] of await fields.values(session.items, readField(name))) (session.items[id - 1].inside ??= {})[name] = value;
-}
+
 const readableOf = new Map(); // Script -> its readable form beside it
 let marked = []; // Numbers of the events that have a mark
 onmessage = async ({ data }) => {
@@ -324,7 +338,7 @@ onmessage = async ({ data }) => {
   }
   let answer;
   try {
-    if (data.query) await readInside(data.query);
+    if (data.query) await readInside(session, fields, data.query);
     answer = await answers[data.ask](data);
   } catch (e) {
     answer = { error: e.message };

@@ -1,8 +1,8 @@
 // The one table of this page. Rows have a fixed height and only those in sight exist, so a hundred thousand scroll as easily as ten.
-import { morphChildren } from './morph.js';
 import { columnMenu, grip } from './column-menu.js';
 import { leastWidth, tracksOf, widthsOf } from './columns.js';
 import { el } from './format.js';
+import { fillRows } from './rows-in-sight.js';
 import { ShortNames } from './short-names.js';
 
 export const ROW = 24; // Also in style.css
@@ -89,18 +89,22 @@ export function grid(app, name, { columns, rows, attributes, most = Infinity, so
   const fill = (live, scroller) => {
     const above = scroller.getBoundingClientRect().top - live.getBoundingClientRect().top;
     const from = Math.max(0, Math.floor(above / ROW) - 6);
-    const nodes = list.slice(from, from + Math.ceil(scroller.clientHeight / ROW) + 14).map((row, k) => {
+    const to = Math.min(list.length, from + Math.ceil(scroller.clientHeight / ROW) + 14);
+    const make = n => {
+      const row = list[n];
       const { chosen, ...more } = attributes?.(row) ?? {};
       const node = line({ class: 'row', 'aria-selected': chosen ? 'true' : undefined, ...more }, ...shown.map(c => cell(c, row)));
-      node.style.top = `${(from + k) * ROW}px`;
+      node.style.top = `${n * ROW}px`;
       return node;
-    });
-    morphChildren(live, el('div', {}, ...(list.length ? nodes : [el('div', { class: 'none soft' }, none)])));
+    };
+    const textsOf = n => shown.map(c => text(c, list[n]));
+    if (list.length) fillRows(live, { list, count: list.length, from: Math.min(from, to), to, make, textsOf, partsOf: row => [...row.children] });
+    else fillRows(live, { list, count: 0, from: 0, to: 1, make: () => el('div', { class: 'none soft' }, none), textsOf: () => [none], partsOf: row => [row] });
   };
   app.grids.set(name, { fill, columns: app.columns.wanted(name, columns), every: columns, rows: list, attributes, height: box.style.height });
   const whole = el('div', { class: 'grid', role: 'table', 'data-key': `grid ${name}` }, head, box);
   // More columns than there is room for: the table scrolls sideways.
-  if (app.columns.isChanged(name)) whole.style.minWidth = `${leastWidth(shown)}px`;
+  if (app.columns.isChanged(name) || shown.some(c => c.isMade)) whole.style.minWidth = `${leastWidth(shown)}px`;
   return whole;
 }
 

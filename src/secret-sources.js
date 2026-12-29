@@ -3,12 +3,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { AnswerReader, ANSWER, textOf } from './answers.js';
-import { groupOf, parseCookie } from './engine.js';
+import { groupOf } from './engine.js';
 import { filesOf, findRecording } from './opened.js';
 import { Buffer, unpack } from './platform.js';
 import { RecordingReader } from './recording.js';
+import { SECRET_HEADER } from './secret-headers.js';
 import { readTapes } from './tape.js';
-import { textOf as textIn } from './unwrap.js';
+import { leaves, textOf as textIn } from './unwrap.js';
 
 const PIECE = 8 << 20;
 const MAGIC = 'C1REC';
@@ -16,9 +17,6 @@ const KEEPS_VALUES = /^(?:Storage\.|CookieStore\.|Document\.cookie$|Window\.name
 // A page cannot change what the browser answers here.
 const IS_BROWSER = /^(?:Worker)?Navigator\.(?:userAgent|appVersion|platform|vendor|language)$/;
 const LINES = /^(cookie|set-cookie)$/i;
-// Headers that open an account or a session for whoever has them.
-export const SECRET_HEADER =
-  /^(?:cookie|set-cookie|(?:proxy-)?authorization)$|(?:^|[-_])(?:auth|token|secret|session|csrf|xsrf|jwt|bearer|api-?key)(?:[-_]|$)|session-?id$/i;
 
 /** An API whose answers belong to the person, such as "Storage.getItem". Accepts the names of events and of tapes. */
 export const isStore = (api) => groupOf(spoken(api)) === 'Storage' && KEEPS_VALUES.test(spoken(api));
@@ -37,6 +35,15 @@ export function tagsOf(store, names, live = []) {
     return tagOf(namedBy(store, name));
   });
   return [LIVE, tagOf(live), ...all].filter((tag) => tag !== undefined);
+}
+
+// A cookie need not have a name. What stands before the first = is then the value itself: base64 that ends in =, or a
+// form, whose first field looks like the name of the cookie.
+function* valuesOf(pair) {
+  const behind = (text) => text.slice(text.indexOf('=') + 1);
+  yield behind(pair);
+  if (/&[^=&]+=/.test(pair)) yield* pair.split('&').map(behind);
+  if (/^[^=]+={1,2}$/.test(pair) && leaves(pair)[0].opened) yield pair;
 }
 
 export class SecretSources {
@@ -192,8 +199,8 @@ export class SecretSources {
   // One cookie with its attributes, the value alone, or all cookies of a page.
   #cookie(text, isLine) {
     if (typeof text !== 'string') return;
-    if (isLine) this.#values.add(parseCookie(text).value);
-    else for (const pair of text.split('; ')) this.#values.add(pair.slice(pair.indexOf('=') + 1));
+    const pairs = isLine ? [text.split(';')[0].trim()] : text.split('; ');
+    for (const pair of pairs) for (const value of valuesOf(pair)) this.#values.add(value);
   }
   #header(name, value) {
     if (!name || !SECRET_HEADER.test(name) || typeof value !== 'string') return;

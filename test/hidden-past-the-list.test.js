@@ -157,8 +157,8 @@ for (const [name, place] of Object.entries(FRAMES))
     add('ScriptCompiled', { script: 5, type: 0, url: '', source: `/* ${WORD} */`, line: 0, column: 0 });
     const recording = file('visit.c1rec', site.end());
     hide(dir);
-    const { scripts } = await call('scripts', { recording });
-    assert.deepEqual([scripts[1].size, scripts[1].page], [0, null], 'the list says nothing of the script');
+    const { scripts, total, left_out: left } = await call('scripts', { recording });
+    assert.deepEqual([scripts.map((s) => s.script), total, left], [[1], 1, 1], 'only that there is one');
     const said = JSON.stringify(await call('deobfuscate', { script: `${recording}:2` }).catch((e) => e.message));
     assert.ok(!said.includes(WORD), 'deobfuscate');
     await assert.rejects(call('bundle', { recording }), /hidden from agents/);

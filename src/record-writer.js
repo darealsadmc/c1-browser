@@ -26,7 +26,7 @@ function encoded(value) {
     const isWide = /[^\0-\xff]/.test(value);
     return sized(isWide ? TYPE.utf16 : TYPE.latin1, Buffer.from(value, isWide ? 'utf16le' : 'latin1'));
   }
-  const isWhole = typeof value === 'bigint' || (Number.isSafeInteger(value) && value >= 0);
+  const isWhole = typeof value === 'bigint' || (Number.isSafeInteger(value) && value >= 0 && !Object.is(value, -0));
   if (isWhole) return [Buffer.from([TYPE.integer]), long(value)];
   return [Buffer.from([TYPE.double]), number(8, (out) => out.writeDoubleLE(value))];
 }

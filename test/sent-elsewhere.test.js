@@ -9,14 +9,16 @@ import { Store } from '../src/store.js';
 import { render } from '../src/untrusted.js';
 
 const PAGE = 'https://t.example/a';
+const LOST = Symbol('a body that was not recorded');
 function visits(t) {
   const store = Store.temporary();
   t.after(() => store.remove());
-  return ({ message, headers = {}, cookies }) => {
+  return ({ message, headers = {}, cookies, body: text = '{"steady":"x"}' }) => {
     const about = { url: PAGE, started: '1', ended: '2', config: '{}' };
     const instance = store.insert('instances', { ...about, ...(cookies && { cookies: JSON.stringify(cookies) }) });
     const req_headers = JSON.stringify(headers);
-    const body = store.put(Buffer.from('{"steady":"x"}'));
+    const body = text === LOST ? null : store.put(Buffer.from(text));
+    if (!body) store.insert('gaps', { instance, what: 'request-body', detail: 'No post data available' });
     store.insert('requests', {
       instance,
       target: 't',
@@ -72,7 +74,7 @@ test('messages of the recording that no replay sent are counted and leave the an
     const { result, why, missed } = judge([recorded, plain], visit({}), { expect });
     assert.equal(result, 'undecided');
     assert.match(why, /sent 1 message through a connection that a replay does not open/);
-    assert.deepEqual(missed, { messages: 1, connections: ['WebSocket wss://t.example/s'] });
+    assert.deepEqual(missed, { messages: 1, connections: ['WebSocket wss://t.example/s'], bodies: [] });
   }
   const text = { expect: 'lacks', text: '1920' };
   assert.equal(judge([recorded, plain], visit({}), text).result, 'undecided');
@@ -108,8 +110,32 @@ test('a cookie that a script wrote is told, one of the server is not', (t) => {
 });
 
 test('the names of our own fields are not taken for names of the page', () => {
-  const missed = { messages: 2, connections: ['WebSocket wss://t.example/s'] };
+  const missed = { messages: 2, connections: ['WebSocket wss://t.example/s'], bodies: ['POST https://t.example/a#1'] };
   const { not_compared: told } = render(notCompared(missed), true);
   assert.equal(told.messages, 2);
   assert.equal(told.connections.items[0].name, 'WebSocket wss://t.example/s');
+  assert.equal(told.requests.items[0].name, 'POST https://t.example/a#1');
+});
+
+for (const [name, was, plain, now] of [
+  ['the recorded visit', { body: LOST }, { body: '{"w":1}' }, { body: '{"w":2}' }],
+  ['the run with the change', { body: '{"w":1}' }, { body: '{"w":1}' }, { body: LOST }],
+])
+  test(`a body that ${name} lost is neither the same nor another one`, (t) => {
+    const visit = visits(t);
+    const runs = [visit(was), visit(plain)];
+    const changed = visit(now);
+    const { result, why, changed: fields = [], missed } = judge(runs, changed, { expect: 'same' });
+    assert.deepEqual([result, fields, missed.bodies], ['undecided', [], [`POST ${PAGE}#1`]]);
+    assert.match(why, /the body of 1 request was not recorded/);
+    const run = (sent) => ({ sent, asked: new Map(), report: {} });
+    const out = outcome(runs[0], run(runs[1]), run(changed));
+    assert.deepEqual([out.changed, out.added, out.gone, out.moves], [[], [], [], []]);
+  });
+
+test('a change that shows elsewhere counts although a body was lost', (t) => {
+  const visit = visits(t);
+  const sent = (value, body) => visit({ headers: { 'x-w': value }, body });
+  const { result, changed } = judge([sent('1', LOST), sent('1')], sent('2'), { expect: 'changes' });
+  assert.deepEqual([result, changed], ['pass', [`POST ${PAGE}#1 header.x-w`]]);
 });

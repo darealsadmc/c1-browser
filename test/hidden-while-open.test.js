@@ -15,7 +15,8 @@ const SRC = path.join(import.meta.dirname, '../src');
 const KEPT = {
   'channel.js': 'line control held: the browser ends the connection when a site is hidden (Agents::Narrower)',
   'deobfuscate-verbs.js': 'last: found() opens the script again first',
-  'mcp.js': 'listed questions running: names of tools, and answers that are under way (answerFor in rights.js)',
+  'mcp.js':
+    'listed agreed questions running: names of tools, the version of MCP, and answers that are under way (answerFor in rights.js)',
   'opened.js': 'kept without running: begins anew with another list',
   'recording-verbs.js': 'news: numbers and times only, the recording is opened again',
   'search-verbs.js': 'index: each recording in it says its sites, and is asked at every search',

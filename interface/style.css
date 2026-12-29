@@ -304,14 +304,34 @@ body:not(.below) .arrange::before { transform: rotate(-90deg); }
 .body-box > :not(.code-scroll) { margin: 2px 14px 10px; }
 .body-box .gutter { width: 52px; background: var(--card); border: 0; }
 .body-box .site { background: color-mix(in srgb, var(--kind) 16%, transparent); border-radius: 2px; }
+.body-facts { display: flex; flex: none; gap: 14px; padding: 0 14px 4px; overflow: hidden; font: var(--code); font-size: 11.5px; white-space: nowrap; }
+.body-facts > * { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; }
+.body-facts > .digest { flex: 0 1 auto; min-width: 0; max-width: none; }
 /* A mark takes the room that is left and never makes the text wider. */
 .body-box .code-scroll:not(.wide) .line { width: 100%; }
 .body-box .code-scroll:not(.wide) .text { flex: none; }
 .body-box .note { flex: 0 1 auto; min-width: 0; margin-left: 6px; }
 .whole-body { flex: none; align-self: flex-start; }
-.body-box .picture { width: auto; max-width: 100%; align-self: flex-start; border: 1px solid var(--rule); }
+.body-box .picture { flex: none; width: auto; max-width: calc(100% - 28px); max-height: calc(100% - 12px); align-self: flex-start; border: 1px solid var(--rule); background: repeating-conic-gradient(#8883 0 25%, #fff3 0 50%) 0 0 / 12px 12px; }
+.body-box .picture.turns { cursor: zoom-in; }
+.body-box .picture.actual { max-width: none; max-height: none; cursor: zoom-out; }
+.letters p { margin: 0 0 10px; font-size: 26px; line-height: 1.35; overflow-wrap: anywhere; }
+.wave { display: block; width: 100%; height: 120px; }
+.wave path { fill: var(--brand); stroke: var(--brand); stroke-width: 1px; vector-effect: non-scaling-stroke; }
+#detail .sections { width: calc(100% - 28px); }
+#detail .sections th:last-child { width: auto; }
+#detail .sections .num { padding-right: 24px; text-align: right; }
+.held-file .body-view { height: auto; }
+.held-file .body-box { max-height: 420px; }
+.held-file .picture:not(.actual) { max-height: 400px; }
+/* The answer of a request as a small picture in its row */
+.small.is-image { display: inline-block; min-width: 22px; margin-right: 6px; text-align: center; }
+.small canvas { display: inline-block; width: auto; max-width: 32px; height: auto; max-height: 16px; vertical-align: middle; }
+.small canvas + b { margin-left: 6px; }
+.small:not(.is-image):not(:empty) { margin-right: 6px; }
+.small b { font-weight: 400; }
 .body-foot { white-space: pre; display: flex; flex: none; justify-content: space-between; gap: 12px; padding: 3px 14px; font: var(--code); font-size: 11.5px; border-top: 1px solid var(--rule); }
-.body-foot strong { color: var(--ink); font-weight: 400; }
+.body-foot strong { color: var(--ink); font-weight: 400; white-space: pre; }
 .body-foot > :last-child { flex: none; }
 .whole-tree .read { margin-left: 8px; padding: 0 5px; border-radius: 7px; font-size: 11px; background: color-mix(in srgb, var(--take) 18%, transparent); }
 .whole-tree .name { color: var(--soft); }
@@ -342,11 +362,13 @@ body:not(.below) .arrange::before { transform: rotate(-90deg); }
   /* The page scrolls, never the body in it. */
   .body-box { max-height: 640px; overflow: hidden; }
   .body-box.whole { max-height: none; }
+  .body-box .picture:not(.actual) { max-height: 600px; }
   .body-box > .code-scroll { flex: none; height: calc(var(--lines) * 18px + 14px); overflow-y: hidden; }
 }
 
 /* Pictures a canvas gave. */
-.pictures { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 1px; background: var(--rule); border-bottom: 1px solid var(--rule); }
+.pictures { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 1px; overflow: hidden; border-bottom: 1px solid var(--rule); }
+.pictures > * { box-shadow: 1px 1px var(--rule); } /* The lines. A place without a card stays as the page is */
 .picture-card button:not(.picture-box) { text-align: left; }
 .picture-card { display: grid; grid-template-columns: minmax(0, 170px) minmax(0, 1fr); gap: 12px; padding: 10px 12px; background: var(--card); font: var(--code); }
 .picture-card h3 { margin: 6px 0 1px; font: 600 11.5px/16px "Inter Variable", Inter, system-ui, sans-serif; color: var(--soft); }
@@ -360,7 +382,7 @@ body:not(.below) .arrange::before { transform: rotate(-90deg); }
 .contradictions .side { grid-column: 2; display: flex; flex-wrap: wrap; gap: 0 8px; min-width: 0; }
 .contradictions .side b { max-width: 60ch; font-weight: 600; }
 .contradictions .plain { height: auto; padding: 0; }
-.all-pictures { grid-column: 1 / -1; padding: 6px 12px; background: var(--card); text-align: left; }
+.all-pictures { outline-offset: -2px; grid-column: 1 / -1; padding: 6px 12px; background: var(--card); text-align: left; }
 
 /* The VM of a recording with every step of V8: a picture of the steps, and two tables that scroll on their own. */
 .tracer { display: flex; flex-direction: column; height: 100%; }
@@ -414,8 +436,9 @@ body:not(.below) .arrange::before { transform: rotate(-90deg); }
 .byte-result { flex: 1 0 160px; min-height: 0; margin: 0; overflow: auto; font: var(--code); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* A field of the requests as a column */
-.field-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; padding: 6px 0; }
-.field-form input { font: var(--code); }
+.field-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 4px; padding: 6px 0; }
+.field-form input { min-width: 0; font: var(--code); }
+#menu .field-form input { margin-left: 9px; }
 .field-form button:not(:nth-child(2)) { grid-column: 1 / -1; text-align: left; }
 
 /* Marks on rows. The colour is the only one on a row that a person chose. */

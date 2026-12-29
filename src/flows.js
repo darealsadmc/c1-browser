@@ -11,6 +11,8 @@ import { leaves, stateOf, textOf } from './unwrap.js';
 
 export const PACKING = 'Packing';
 const RANDOM = 'Crypto.getRandomValues';
+// What the browser tells of itself. What it only kept for the page, such as a cookie, was made by somebody else.
+const OWN_ANSWERS = new Set(['Canvas', 'WebGL and GPU', 'Audio', 'Fonts', 'Browser and device', 'Screen and window', 'Permissions and media']);
 const SHOWN_FIELDS = 40; // Of one request, with the calls that made them
 const BEGINNING = 'its beginning';
 const NAME = 'name of a field'; // {"Arial": 1}
@@ -318,12 +320,14 @@ export class Flows {
       return { id, name, isLate: how === 'was answered', made: [value, ...(name === 'TextEncoder.encodeInto' ? [args[1]] : [])], given: args };
     });
     const chances = before.filter(i => i.name === RANDOM).map(({ id }) => ({ id, value: raws.get(id).value }));
-    const { fields, main, left } = packersOf(upload, calls, chances);
+    const isReading = i => i.kind === 'take' && OWN_ANSWERS.has(i.group) && i.how !== 'set' && !i.world && i.page === item.page && i.at <= item.at + (i.how === 'was answered' ? LATE : 0);
+    const readings = items.filter(isReading).map(({ id, name }) => ({ id, name, value: raws.get(id)?.value })).filter(r => typeof r.value === 'string' || ArrayBuffer.isView(r.value)).reverse();
+    const { fields, main, left } = packersOf(upload, calls, chances, readings);
     const known = stateOf(textOf(upload), upload);
     // A field that no word explains is no riddle when every byte of it is known to have been made by calls seen here.
-    const isKnown = at => fields.some(f => f.sure && (f.at === at || (f.at === '' && f.isPacked)));
-    const why = known.why.filter(w => !isKnown(w.at));
-    const undecided = known.undecided.filter(w => !isKnown(w.at));
+    const isKnown = ({ at, isName }) => fields.some(f => f.sure && ((!isName && f.at === at) || (f.at === '' && f.isPacked)));
+    const why = known.why.filter(w => !isKnown(w));
+    const undecided = known.undecided.filter(w => !isKnown(w));
     const isPacked = known.packed.length > 0 || known.why.length + known.undecided.length > why.length + undecided.length;
     const state = why.length ? 'unknown' : isPacked ? 'packed' : undecided.length ? 'undecided' : 'readable';
     const sorted = steps => {

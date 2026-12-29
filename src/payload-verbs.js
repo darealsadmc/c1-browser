@@ -63,14 +63,22 @@ function scriptsOf(opened, item) {
   return [...new Set(all)].map((script) => ({ script, number: opened.scriptOf(script).script }));
 }
 
+// A value with its type, so that the text "1" is not the number 1.
+const typed = (v) => `${v === null ? 'null' : typeof v === 'bigint' ? 'number' : typeof v} ${v}`;
+// The same of an answer. A flag is recorded as 0 or 1, null as nothing, with the kind beside it.
+function typedAnswer({ value, kind } = {}) {
+  if (kind === 'boolean') return typed(!!value);
+  return value && typeof value === 'object' ? `${kind} ${kind}` : typed(value);
+}
+
 // The first event that is this reading, from one of these scripts if there is one. `values`: what it gave, when that
 // is known, to tell several calls of one function apart.
 export function eventOf(opened, reading, item, scripts, values = []) {
   const name = reading.replace(/^global\./, 'Window.');
   const all = opened.session.items.filter((i) => i.kind === 'take' && i.name === name && i.page === item.page);
   const ids = new Set(scripts.map((s) => s.script.id));
-  const texts = new Set(values.map(String));
-  const same = all.filter((i) => texts.has(String(opened.session.raws.get(i.id)?.value)));
+  const wanted = new Set(values.filter((v) => typeof v !== 'symbol').map(typed));
+  const same = all.filter((i) => wanted.has(typedAnswer(opened.session.raws.get(i.id))));
   const found = [same, all].flatMap((list) => [list.find((i) => ids.has(i.who?.script)), list[0]]).find(Boolean);
   return found && opened.eventOf(found);
 }

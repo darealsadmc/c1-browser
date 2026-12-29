@@ -16,6 +16,23 @@ the code that did it. There is nothing to switch on.
 
 There is no debugging connection and no Node. A second browser is only opened for a replay.
 
+## What every view must do
+
+These hold for every view, table and piece of code, also for one that is added later. A view gets them from the shared parts and does not
+write its own. The aim is one test for each rule that goes through all views, and fails for a view that is
+missing there. The last column says how far that is.
+
+| Rule | Shared part | Test |
+| --- | --- | --- |
+| Marked text stays that text while one scrolls and while a site is busy. Copying gives all marked rows, also those that are not drawn. Ctrl+A takes the list that was pressed last | `interface/rows-in-sight.js` | `test/interface-marking.test.js`: Network, Trace, Code |
+| A press arrives at the row that was under the pointer | `held` in `interface/app.js` | `test/interface-steady.test.js`: Network |
+| Going back leads to the same row at the same height | `interface/trail.js` | none for all views yet |
+| Everything can be reached with keys, and one sees where one is | none yet | none yet |
+| From 320 to 1,600 pixels, at 100, 125 and 150 percent, nothing is cut off without a way to read it | `interface/columns.js`, `interface/short-names.js` | none for all views yet |
+| Loading, nothing there, nothing fits the filter, and broken are four different things, and each says which one it is | `message` in `interface/app.js` | none for all views yet |
+| With 300,000 events a letter, a press or a step of the wheel is answered within 100 ms | none yet | none yet |
+| What a site wrote is only ever text | `el` in `interface/format.js` | `test/interface.test.js`: not all views |
+
 ## Views
 
 Dense tables, exact names, no explaining sentences: C1 is a tool for people who read bytecode. What needs a word has it as a tooltip.
@@ -70,7 +87,7 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   `cookie:sid`, `sent:$.event.type`, `got:$.ok`, `got-header:server`. What wraps a value is opened. Bodies over 4 MB are not.
   The right button on a value of an open JSON body makes the same column. The words work in the filter too: `sent:$.event.type` finds requests
   that have the field, `sent:$.event.type=move` those with that value. A value over 300 letters is cut, with
-  its length and digest behind it. The second recording of Diff does not know them.
+  its length and digest behind it.
   A name with a dot in it stands in quotes, here and wherever a field is named: `sent:$["a.b"]` is one name, `sent:$.a.b` is b in a
   (`src/field-way.js`).
 - `Follow` in Agents opens what the last question of an agent was about, an event or a line of a script (`interface/follow-agent.js`). It does
@@ -94,12 +111,28 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   `Too short to tell` when nothing else is in the body, otherwise `Written as JSON`.
 - `Packed fields` (`interface/packed-fields.js`) has one row for each field that is not plain: unknown, undecided, packed or readable, the
   layers C1 opened, the calls that made it, the numbers it was judged by beside their limits, and each stretch nobody was seen making.
+  A name that looks packed itself has a row of its own, `name …`.
+  A closed value that is a whole answer of the browser about itself, such as the picture of a canvas, has that reading as its first step.
+  A value from storage or a cookie has not: the page put it there, so who made it stays unknown.
 - Below 900 px the host stands before the path in one column. Below 800 px the copies of a table are in its `Columns` menu.
 - A request (`interface/request-view.js`) shows what was sent beside what came back, below the list or beside it, one button to change.
   Values, Caller, Time and General are the third group and open beside the two. Below 760 px of room the halves stand above each other.
 - A body (`interface/body-view.js`, data in `src/body-forms.js`) is read as JSON, tree, form, code, text, hex, picture or decoded, which is
   the body with base64, percent signs and texts inside texts opened. The worker lays it out for the width of the pane. The field finds
-  text, `/pattern/` and paths such as `$.context.userAgent`, and the line below says the path under the pointer.
+  text, `/pattern/` and paths such as `$.context.userAgent`, and the line below says the path under the pointer. Above it stand the
+  content type, the encoding and the SHA-256 (`interface/body-facts.js`): of what was sent as it was sent, of an answer after its
+  `content-encoding`, because the recorder keeps it unpacked. When a part is missing, it says that the digest is of a part.
+- A file is shown as what its first bytes say (`src/file-kind.js`), whatever its Content-Type is; `≠ PNG` stands where the two differ, and
+  `+6 B` for bytes behind the end of a PNG or WebP. `interface/file-view.js` draws it from the bytes, since the rules of chrome://c1 let no
+  address of a file be loaded: a picture; a font as its letters, only those it has (`src/font-tables.js`, or measured by
+  `interface/font-characters.js` when the page cannot unpack a WOFF2); a sound as the outline of its first channel; WASM as its sections.
+  A picture over 40 million pixels and a sound over 240 s are not unpacked: a small file can unpack to a huge one. The same view stands in
+  the details of a call that got or gave a data: address or the bytes of a file, such as `toDataURL`.
+  A picture is made to fit its pane, with the percent in the last line, and a click turns between that and its own size.
+- An answer that was not recorded, or only in part, says how many bytes are missing: in place of the body, above it and in Raw. `Down` has all
+  bytes that came; `≥` stands there where nobody knows how many are missing. `none` is an answer without a body.
+- The small pictures in the rows of Network (`interface/small-pictures.js`) are asked for one after the other, for rows in sight only.
+  Below 500 px only the sign `≠` stands there, and its title says the rest.
 - `Bytes` in a body, or `Marked text to Bytes` in Ctrl+K, opens the tool of that name (`interface/bytes-view.js`, `src/byte-chain.js`). A
   chain is a line of text such as `base64 | inflate | json`, with the result of every step below it, and is kept under a name on this
   computer. Block ciphers are missing.
@@ -108,7 +141,7 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   accident. Headers and cookies have marks as well, message frames and parts of multipart bodies do not yet.
 - The chosen row comes into sight when it is chosen and when the room for the table changes, and is left alone while somebody scrolls.
 - `Ctrl+K` (`interface/palette.js`, names from `src/finder.js`) goes to a view, action, site, request, script, function, API, cookie or opcode by
-  any part of its name; without a word it lists the last places.
+  any part of its name; without a word it lists the last places. A function is found by the name somebody gave it and by the one in the file.
 - `[` and `]` go back and forward (`interface/trail.js`) through views, details and places in code, with filter, time and scroll place. In the VM view a
   jump, another part and another VM are places; steps one after another and a drag over the picture are not.
 - Fingerprint (`interface/fingerprint-view.js`, data in `src/surfaces.js`) has every question to the browser once, by surface: what it was
@@ -135,6 +168,8 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
     other. `Sent`: what the VM handed to the browser and the readings in it.
   - A line of the code and the instructions it was made of mark each other, `+4` says how many more than the first there are.
     `// left out: 27 checks` leads to the list of them (`Left out`). Jumps and values nobody used are in no line.
+  - `Taken for granted: 27 conditions` stands above the code as one line and leads to their list: condition, how many are
+    equal but for the register, addresses, and how many steps were there. The number stands in the bar of every part.
   - `Opcodes`: every handler with its ways, the unexplained ones first. It can be given a name and a note, which stand wherever the
     opcode does. They are written as lines (`src/name-lines.js`, `interface/given-names.js`) for the store that agents use as well. No
     browser takes them yet, only the page served from a file.
@@ -155,7 +190,8 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 - Diff (`src/run-diff.js`) compares two visits of this recording, or one of them with a kept recording or a file. Every thread is lined up by
   itself: first calls from the same line of code, then calls of the same name. `First value` goes to the first call that gave something
   else, `First path` to the first call that only one run made. Clocks, random numbers and the mouse differ in any two runs, so they are
-  only shown with `Clocks` and are never the first. What a recording lost looks like a call that was not made.
+  only shown with `Clocks` and are never the first. What a recording lost looks like a call that was not made. The filter leaves the rows
+  of which one side fits, by the fields inside of both recordings; the runs are lined up before that. The chosen time does not count here.
 - The cause of a request without a script (`src/asked-by.js`) is worked out when somebody opens it: the recorder has no stack for it, but
   the HTML, style sheet or `Link` header with its address is in the recording. If none has it, the gap stays.
 - `Goes to` (`src/probes.js`) names hosts, cookies, messages, modules and packing functions. A `?` marks a value that could be there by

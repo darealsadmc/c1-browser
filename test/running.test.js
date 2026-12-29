@@ -9,7 +9,7 @@ import { harness } from '../src/verbs.js';
 import { desk } from './desk.js';
 import { OpenBrowser } from './open-browser.js';
 import { AGENT, shop, Site } from './shop.js';
-import { inParts } from './write-recording.js';
+import { inParts, Recording } from './write-recording.js';
 
 const HOUR = 3_600_000;
 const open = (t, options) => {
@@ -92,6 +92,11 @@ test('an event has the same number however often and in whatever pieces it is re
   assert.equal((await call('follow', { recording: 'live' })).pages[0].went_to.items[0].readings.length, 40);
 });
 
+// As the browser writes a part: it says first which one it is.
+function numbered(bytes, count) {
+  const begin = new Recording().add('PartBegin', { value: Date.now(), count }, { process: 0, stream: 0, at: 0 });
+  return Buffer.concat([begin.bytes, bytes.subarray(8)]);
+}
 test('it goes on across parts, and says when one was removed before it was read', async (t) => {
   const { call, browser } = open(t);
   const [first, second, third] = inParts(shop(), 3);
@@ -109,10 +114,11 @@ test('it goes on across parts, and says when one was removed before it was read'
   const { call: late, browser: old } = open(t);
   old.write(first);
   old.nextPart();
-  old.write(second);
+  old.write(numbered(second, 2));
   fs.rmSync(old.part(1));
   const cut = await late('ask', between);
-  assert.match(cut.gaps[0].detail, /^1 older parts were already removed/);
+  const told = cut.gaps.filter((g) => /beginning is missing/.test(g.detail));
+  assert.deepEqual(told.map((g) => g.detail), ['1 part of the session is missing before part 2, so the beginning is missing']); // prettier-ignore
   assert.equal(cut.gaps.length > 1, true, 'and the records that are missing');
 });
 

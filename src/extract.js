@@ -205,8 +205,12 @@ export function neededBy(lines, result) {
     const isChange = line.effect && (needed.has(line.args[0].s) || memory.has(line.args[0].s?.memory));
     if (!needed.has(line) && !isChange) continue;
     out.push(line);
-    for (const { s } of line.args) if (s && s.op !== 'input') needed.add(s);
-    if (line.memory) memory.add(line.memory);
+    // Its bytes count from here on: another view of them can have written before its own maker is reached.
+    for (const { s } of [{ s: line }, ...line.args]) {
+      if (!s || s.op === 'input') continue;
+      needed.add(s);
+      if (s.memory) memory.add(s.memory);
+    }
   }
   return out.reverse();
 }

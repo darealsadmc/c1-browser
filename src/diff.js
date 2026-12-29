@@ -18,7 +18,7 @@ const summary = b => `<${b.length} bytes sha256:${createHash('sha256').update(b)
 
 const ABSENT = '<absent>';
 // What was sent besides the values: the order of names, and the bytes. Told only where it differs.
-const ORDER = Symbol('order'), BYTES = Symbol('bytes'), HEADERS = Symbol('headers');
+const ORDER = Symbol('order'), BYTES = Symbol('bytes'), HEADERS = Symbol('headers'), LOST = Symbol('lost');
 const LONG = 200; // Letters of an address without a host that are shown
 
 // `a.b` as one name must not look like b in a, and "1" in JSON is not 1.
@@ -47,8 +47,9 @@ function flatten(v, at, out, depth = 0) {
   } else put(out, at, typeof v === 'string' && !(depth ? isAmbiguous(v) : v === ABSENT) ? v : JSON.stringify(v));
 }
 
-// Beside the fields: { order: place -> names in their order, bytes: place -> what identifies the text }.
-export const shapeOf = f => ({ order: f[ORDER], bytes: f[BYTES] });
+// Beside the fields: { order: place -> names in their order, bytes: place -> what identifies the text, lost: places of
+// bodies that were sent and not recorded }.
+export const shapeOf = f => ({ order: f[ORDER], bytes: f[BYTES], lost: f[LOST] });
 
 // The part of an address that names the request, and what is left of it. Not every address has a host.
 function addressOf({ method, url }) {
@@ -60,8 +61,21 @@ function addressOf({ method, url }) {
   return { base: `${method} ${scheme || 'no address'}`, search: '', rest: rest.length > LONG ? summary(Buffer.from(rest)) : rest };
 }
 
+// A body that the page sent and that is not there. A gap does not say of which request it is, so where there is one,
+// every request counts that could have had a body and does not say that it had none.
+function lostBodies(store, instance) {
+  const hasGap = store.all("SELECT 1 FROM gaps WHERE instance=? AND what='request-body' LIMIT 1", instance).length > 0;
+  const without = store.all("SELECT id, method, req_headers FROM requests WHERE instance=? AND type<>'Preflight' AND req_body IS NULL", instance);
+  const isLost = ({ method, req_headers: headers }) => {
+    const size = Object.entries(JSON.parse(headers ?? '{}')).find(([name]) => /^content-length$/i.test(name))?.[1];
+    return size === undefined ? hasGap && !/^(GET|HEAD|OPTIONS)$/.test(method) : Number(size) > 0;
+  };
+  return new Set(without.filter(isLost).map(r => r.id));
+}
+
 export function fields(store, instance) {
-  const out = { [ORDER]: {}, [BYTES]: {}, [HEADERS]: {} }, count = {};
+  const out = { [ORDER]: {}, [BYTES]: {}, [HEADERS]: {}, [LOST]: new Set() }, count = {};
+  const lost = lostBodies(store, instance);
   for (const r of store.all("SELECT * FROM requests WHERE instance=? AND type<>'Preflight' ORDER BY id", instance)) {
     const { base, search, rest } = addressOf(r);
     const n = count[base] = (count[base] ?? 0) + 1, key = `${base}#${n}`;
@@ -72,6 +86,7 @@ export function fields(store, instance) {
     const headers = JSON.parse(r.req_headers ?? '{}');
     out[HEADERS][`${key} headers`] = Object.keys(headers);
     for (const [k, v] of Object.entries(headers)) out[`${key} header.${k.toLowerCase()}`] = String(v);
+    if (lost.has(r.id)) out[LOST].add(`${key} body`);
     if (!r.req_body) continue;
     flattenBody(out, `${key} body`, store.get(r.req_body));
   }
@@ -117,12 +132,18 @@ export function messageOf(field) {
   return message && { connection: at, message };
 }
 
+/** `POST https://a.example/x#1 body` of a field inside of it, or undefined for one of another place. */
+export const bodyOf = field => /^\S+ \S+#\d+ body(?=$|[.( [])/.exec(field)?.[0];
+const isUnknown = (run, field) => run[LOST].size > 0 && run[LOST].has(bodyOf(field));
+
 /** What `diff` does not look at in these runs. */
 export function notCompared(store, ids) {
+  const lost = ids.reduce((n, i) => n + lostBodies(store, i).size, 0);
   const isOrdered = ids.every(i => JSON.parse(store.instance(i)?.config ?? '{}').recorded);
   const hasReceived = ids.some(i => store.all("SELECT 1 FROM frames WHERE instance=? AND direction='received' LIMIT 1", i).length);
   return [
     ...(isOrdered ? [] : ['the order of headers, which was not recorded']),
+    ...(lost ? [`the body of ${lost === 1 ? '1 request' : `${lost} requests`}, which was not recorded`] : []),
     ...(hasReceived ? ['the messages of sockets that the page received'] : []),
   ];
 }
@@ -134,9 +155,12 @@ export function diff(store, a, b = []) {
   // One run in a group gives no noise floor, so a difference there cannot be attributed.
   const floor = groups.every(g => g.length > 1);
   const told = (field, of) => {
-    const values = groups.map(g => [...new Set(g.map(of))]);
+    // A run whose body is not there says nothing about what is in it.
+    const known = groups.map(g => g.filter(run => !isUnknown(run, field)));
+    const values = known.map(g => [...new Set(g.map(of))]);
     const all = new Set(values.flat());
-    const kind = all.size === 1 ? 'constant' : values.some(v => v.length > 1) ? 'signal' : floor ? 'machine' : 'unknown';
+    const hasFloor = floor && known.every(g => g.length > 1);
+    const kind = values.some(v => !v.length) ? 'unknown' : all.size === 1 ? 'constant' : values.some(v => v.length > 1) ? 'signal' : hasFloor ? 'machine' : 'unknown';
     return { field, kind, values };
   };
   const list = keys.map(field => told(field, f => f[field] ?? ABSENT));
@@ -152,7 +176,7 @@ export function diff(store, a, b = []) {
   }
   // Names that came or went are told above, so only the same names in another order count here.
   for (const at of every(ORDER)) {
-    const orders = groups.flat().map(f => f[ORDER][at]);
+    const orders = groups.flat().filter(f => !isUnknown(f, at)).map(f => f[ORDER][at]);
     if (orders.includes(undefined) || new Set(orders.map(o => JSON.stringify(o.toSorted()))).size > 1) continue;
     list.push(...[told(`${at} (order of names)`, f => f[ORDER][at].join(', '))].filter(isOther));
   }

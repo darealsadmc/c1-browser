@@ -3,7 +3,7 @@
 import { isNumber, NAMES, quoted, termsOf } from './filter.js';
 
 export const ANY = ''; // Anywhere in the event
-const TEXT = ['has', 'is'];
+const TEXT = ['has', 'is', 'exactly'];
 const NUMBER = ['=', '>', '>=', '<', '<='];
 export const comparisons = (field) => {
   if (isNumber(field)) return NUMBER;
@@ -14,8 +14,9 @@ function rowOf({ value: word, isNot, isText, inside }) {
   const row = (field, how, value) => ({ field, how, value, isNot, isOn: true });
   if (inside) return row(ANY, 'inside', word);
   // `"host:a.com"` in quotes is a text and not a field.
-  const [, field, rest] = (!isText && /^([a-z]+):(.+)$/s.exec(word)) || [];
+  const [, field, exactly, rest] = (!isText && /^([a-z]+)(-is)?:(.+)$/s.exec(word)) || [];
   const isField = NAMES.includes(field); // An address begins with `https:`, which is none
+  if (exactly) return isField && !isNumber(field) ? row(field, 'exactly', rest) : row(ANY, 'has', word);
   if (isField && isNumber(field)) {
     const [, how, value] = /^(>=|<=|>|<|=)?(.*)$/s.exec(rest);
     return row(field, how ?? '=', value);
@@ -39,6 +40,7 @@ function waysToWrite({ field, how, value }) {
   }
   if (field === ANY) return /^[-/]/.test(text) ? [quoted(text)] : [text, quoted(text)];
   if (isNumber(field)) return [`${field}:${how === '=' ? '' : how}${text}`];
+  if (how === 'exactly') return [text, quoted(text)].map((value) => `${field}-is:${value}`);
   const all = how === 'is' ? `=${text}` : text.replace(/^(?=\\*=)/, '\\');
   return [`${field}:${all}`, `${field}:${quoted(all)}`];
 }

@@ -40,7 +40,7 @@ test('parts in their order are one session, also when the clock was set right by
   const parts = [part(4, { at: 5 * S }), part(5, { at: 9 * S }), part(6, { at: 12 * S, date: 1_800_000_013_000 })];
   assert.deepEqual(
     opened(parts).said.filter((x) => x.includes('part')),
-    [],
+    ['3 parts of the session are missing before part 4, so the beginning is missing'],
   );
 });
 

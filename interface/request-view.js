@@ -1,5 +1,6 @@
 // A request as three groups: what was sent, what came back, and what only C1 knows about it. The first two stand side
 // by side; the third opens beside them.
+import { notRecorded } from './body-facts.js';
 import { BodyView, note } from './body-view.js';
 import { asCurl, asFetch, plainJson } from './copy.js';
 import { asCmd, asPowerShell } from './copy-windows.js';
@@ -13,6 +14,8 @@ import { tabs } from './tabs.js';
 let third = null; // The part of the third group that is open; it stays for the next request
 
 const none = () => el('p', { class: 'soft' }, 'none');
+// An answer of which nothing was recorded is not an empty one.
+const lost = (item) => item.done && item.cut && (item.unfinished ? 'not ended' : notRecorded(item.missing));
 const button = (text, onclick, more = {}) => el('button', { class: 'plain', type: 'button', onclick, ...more }, text);
 const pairsOf = (list, open) =>
   el('dl', {}, ...list.flatMap(([k, v, events]) => [el('dt', {}, k), el('dd', {}, v, note({ events }, open))]));
@@ -151,7 +154,8 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
     );
     put(sent, request, 'Body', b.upload ? 1 : 0, b.upload ? body('upload') : none());
     const unopened = b.body?.packed && el('p', { class: 'soft' }, `content-encoding ${b.body.packed}: no decoder here`);
-    put(got, response, 'Body', b.body ? 1 : 0, unopened || (b.body ? body('body') : none()));
+    const nothing = lost(item) ? el('p', { class: 'bad' }, lost(item)) : none();
+    put(got, response, 'Body', b.body ? 1 : 0, unopened || (b.body ? body('body') : nothing));
     put(
       sent,
       request,
@@ -164,7 +168,11 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
       response,
       'Raw',
       answered.length ? 1 : 0,
-      rawOf([String(item.status ?? failure(item) ?? ''), ...answered.map(([k, v]) => `${k}: ${v}`)], b.body),
+      rawOf(
+        [String(item.status ?? failure(item) ?? ''), ...answered.map(([k, v]) => `${k}: ${v}`)],
+        b.body,
+        lost(item),
+      ),
     );
     if (frames) {
       const list = b.messages ?? [];
@@ -204,13 +212,14 @@ export function titleOf(name, item, details) {
 }
 
 // Line by line as it was recorded. HTTP/2 has no such text, so the first line names no version.
-function rawOf(lines, part) {
+function rawOf(lines, part, missing) {
   const text = part?.text ?? (part?.hex && `(${bytes(part.size)} that are not text)`);
   return el(
     'pre',
     {},
     [...lines, ...(text ? ['', text] : [])].join('\n'),
     part?.cut && el('span', { class: 'soft' }, `\n… of ${bytes(part.size)}`),
+    missing && el('span', { class: 'bad' }, `\n\n${missing}`),
   );
 }
 function withLeftOut(list, total) {

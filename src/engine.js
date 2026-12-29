@@ -5,6 +5,7 @@ import { CookieAnswers } from './cookie-answers.js';
 import { Causes } from './cause.js';
 import { Totals, newCalls } from './counts.js';
 import { LastCounts } from './last-counts.js';
+import { TOOK_AWAY, listening } from './listeners.js';
 import { WrittenTexts, makerOf } from './made-scripts.js';
 import { Buffer } from './platform.js';
 import { Places } from './places.js';
@@ -104,7 +105,7 @@ export class EngineItems {
   }
   /** The number of the script that made this one, which `keep` was given. Call it at the end. */
   makerOf(script) {
-    const starter = (url) => this.#causes.starter(url);
+    const starter = (url) => this.#causes.starter(url, script.mark?.slice(0, 2).join(':'));
     return makerOf(script, { why: () => this.why(script), texts: this.#texts, starter });
   }
   // What started the code an item came from, from the inside out.
@@ -146,6 +147,7 @@ export class EngineItems {
     if (r.kind === 'FunctionSeen') this.#functions.set(`${at}:${f.script}:${f.line}:${f.column}`, { fn: f.name, ...(f.end && { range: [f.offset, f.end] }) });
     if (r.kind === 'RealmBegin') this.#realms.set(`${at}:${r.realm}`, f);
     if (r.kind === 'StreamBegin' && f.type === 'worker') this.#workers.add(at);
+    if (r.kind === 'RealmBegin' && this.#workers.has(at)) this.#causes.workerBegan(at, { url: f.url, place: f.path, time: r.time });
     if (r.kind === 'StreamBegin') {
       this.#last.begin(at, r.process, f.flags ?? 0);
       if (!this.#last.knows(at)) this.#uncounted.add(at);
@@ -173,7 +175,7 @@ export class EngineItems {
     const maker = f.parentRealm && this.#realms.get(`${at}:${f.parentRealm}`), outside = maker ? `${worldName(maker)}, inside the page` : f.native ? 'the browser or an extension, running as the page' : this.#outside.get(`${at}:${f.stack?.[0]?.script}`);
     const stack = this.#named(at, f.stack), realm = this.#realms.get(`${at}:${r.realm}`) ?? {};
     const where = { who: stack[0], stack, cause: [at, f.cause], frame: realm.frame, home: realm, url: realm.url, time: r.time / 1e6, mark: [r.process, r.stream, r.sequence], ...(realm.url && !realm.frame && { worker: realm.url }), ...(realm.world !== undefined ? { world: worldName(realm) } : outside && { world: outside }) };
-    if (r.kind === 'RequestStart' && f.name === undefined) this.#causes.worker(f.url, at, f.cause, stack);
+    if (r.kind === 'RequestStart' && f.name === undefined) this.#causes.worker(f.url, at, f.cause, stack, { realm: `${at}:${r.realm}`, place: realm.path, time: r.time, isFrame: !!f.frame && f.frame !== realm.frame });
     if (r.kind === 'RequestStart') { out.set(`request:${f.name ?? r.sequence}:${at}`, { kind: 'request', request: f.name, address: f.url, target: f.frame, ...where }); return; }
     if (r.kind === 'PeerData') {
       const bytes = Buffer.from(f.value);
@@ -218,8 +220,8 @@ export class EngineItems {
       this.#byName.call(at, r.realm, f);
       this.#texts.add(f, stack[0]?.script);
       // Calls that are only counted say nothing about the visitor; they stay in the recording.
-      const word = /^(get|set) /.exec(f.name)?.[1], made = !f.api || f.api === f.name, listens = f.name === 'addEventListener' ? String(f.arguments?.[0]?.value ?? '') : /^set on(.+)/.exec(f.name)?.[1];
-      const api = listens !== undefined ? `listener for ${listens}` : made ? `new ${f.name}` : `${f.api}.${word ? f.name.slice(4) : f.name}`, group = groupOf(made ? f.name : api);
+      const word = /^(get|set) /.exec(f.name)?.[1], made = !f.api || f.api === f.name, listens = listening(f), isIdle = f.name === 'addEventListener' && !listens;
+      const api = listens ? listens.name : made ? `new ${f.name}` : `${f.api}.${word ? f.name.slice(4) : f.name}`, group = isIdle || listens?.how === TOOK_AWAY ? 'Page events' : groupOf(made ? f.name : api);
       const isNamed = !!(f.flags & BY_NAME);
       const counted = { api: `${f.api}.${f.name}${isNamed ? ' by name' : ''}`, name: f.name === 'addEventListener' ? 'EventTarget.addEventListener' : api, group };
       const known = this.#last.knows(at), fresh = known ? this.#last.call(at, { sequence: r.sequence, ...f }, counted, where) : newCalls(f.count);
@@ -234,7 +236,7 @@ export class EngineItems {
       // Every record is an event of its own: what came between two equal calls is part of the trace.
       const raw = { value: f.value, kind: f.valueKind, args: (f.arguments ?? []).map(a => a.value), kinds: (f.arguments ?? []).map(a => a.kind), mark: where.mark };
       if (f.edge) this.#asked.set(`${at}:${f.edge}`, { kind: 'take', group, name: api, raw, ...where });
-      out.set(`api:${where.mark}`, { kind: 'take', group, name: api, how: isNamed ? (DONE_BY_NAME[f.name] ?? 'read by name') : listens !== undefined ? 'added a' : word === 'set' ? 'set' : word ? 'read' : 'called', count: fresh, raw, ...where,
+      out.set(`api:${where.mark}`, { kind: 'take', group, name: api, how: isNamed ? (DONE_BY_NAME[f.name] ?? 'read by name') : listens ? listens.how : word === 'set' ? 'set' : word ? 'read' : 'called', count: fresh, raw, ...where,
         ...(group !== 'Storage' && { value: show(f.value, f.valueKind), args: (f.arguments ?? []).map(a => show(a.value, a.kind)) }) });
       return;
     }

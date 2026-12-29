@@ -28,10 +28,13 @@ import { morphChildren } from './morph.js';
 import { PARTIES } from './parties.js';
 import { request } from './platform.js';
 import { markView, rail, VIEWS } from './rail.js';
+import { isMarked, listenForMarks, markedText } from './rows-in-sight.js';
 import { Palette } from './palette.js';
 import { parseRules } from './rules.js';
 import { apis, breakpoints, network, overview, scripts, trace } from './views.js';
+import { forgetEvents, knowEvents } from './word-search.js';
 import { timeline } from './timeline-view.js';
+import { SmallPictures } from './small-pictures.js';
 import { stretchBar, stretchDiff } from './stretches.js';
 import { Course, opcodesByName, placeSaid, tracerView } from './tracer-view.js';
 import { BytesView } from './bytes-view.js';
@@ -45,6 +48,7 @@ import { Marks } from './marks.js';
 import { Tracer } from './tracer.js';
 import { tabBar, ViewTabs } from './view-tabs.js';
 import { vmValueDetail } from './vm-detail.js';
+import { Planned } from './planned.js';
 import { Visits } from './visits.js';
 
 const $ = id => document.getElementById(id);
@@ -55,7 +59,6 @@ let status = null;
 let ready = false; // Once what was recorded before this page was opened has been read.
 let held = false; // While a button is down, nothing may move under it.
 let front = null; // The page in the tab in front, which this page follows until somebody chooses a site.
-let due = 0;
 let looked = { page: null, count: -1, at: 0 }; // What the two slow questions of the overview were last asked about.
 let sourced = { page: undefined, count: -1, at: 0 }; // The same for the list of scripts
 const visits = new Visits(localStorage);
@@ -92,6 +95,7 @@ function sayOn(node, words, ms, isBad = false) {
 const app = {
   state: { tab: decodeURIComponent(location.hash.slice(1)) || 'Overview', page: null, span: 0, range: null, head: null, query: '', kind: '', show: 'all', part: 'scripts', lines: 'script', nav: 'code', surface: '', party: '', counted: false, into: false, how: 'tree', focus: null, closed: new Set(), code: undefined, runs: { a: undefined, b: undefined, isOther: false, only: '', all: false }, asked: { text: '', exact: false, group: '' }, unfolded: new Set(), search: '', row: null, a: null, sort: {}, dismissed: [], chosen: null, paused: false, picked: false },
   set(more) {
+    getSelection().removeAllRanges(); // What was marked belongs to what was shown before
     Object.assign(app.state, more);
     draw();
   },
@@ -395,6 +399,7 @@ const surfaced = new Latest(ask, ms => later(ms), 5000);
 const pins = new Sources(localStorage);
 const insides = new Latest(ask, ms => later(ms), 5000);
 const requestColumns = new RequestColumns(localStorage, new Latest(ask, ms => later(ms), 5000));
+app.smallPictures = new SmallPictures(ask);
 const filterPanel = new FilterPanel(query => {
   $('find').value = query;
   app.set({ query, picked: false });
@@ -406,16 +411,20 @@ const code = new Code({ app, ask, dock: $('dock') });
 const isBelow = () => document.body.classList.contains('below') && !$('detail').hidden;
 const arranged = () => document.body.classList.toggle('below', innerWidth >= 900 && layout.isOpen('below') && items[app.state.chosen - 1]?.kind === 'send');
 const docked = () => layout.isOpen('dock') && innerWidth >= 900 && app.state.tab !== 'Code' && !isBelow();
-// The script that did most of what is recorded, until somebody chooses one.
+// The script that did most of what is recorded, until somebody chooses one. The longest, when none did anything: a
+// recording of the steps of V8 has a script and no events.
 function busiest() {
   const n = new Map();
   for (const { who, world } of ofPage()) if (!world && who?.script !== undefined) n.set(who.script, (n.get(who.script) ?? 0) + 1);
-  return [...n].sort((a, b) => b[1] - a[1])[0]?.[0];
+  if (n.size || !ready) return [...n].sort((a, b) => b[1] - a[1])[0]?.[0];
+  return app.sources?.toSorted((a, b) => (b.size ?? 0) - (a.size ?? 0))[0]?.id;
 }
 
-// Not more often than drawing is quick, so that a busy site cannot make the page slow.
+// Not more often than drawing is quick, so that a busy site cannot make the page slow. Nobody waits longer than MOST for it.
+const MOST = 2000;
 let cost = 0;
-function later(ms) { due ||= setTimeout(draw, Math.max(ms, cost * 5)); }
+const nextDraw = new Planned(draw);
+function later(ms) { nextDraw.in(Math.max(ms, Math.min(cost * 5, MOST))); }
 
 function hear({ data }) {
   if (data.to) {
@@ -431,6 +440,7 @@ function hear({ data }) {
   }
   for (const i of data.items ?? []) items[i.id - 1] = i;
   if (data.items) marks.add(data.items, items);
+  knowEvents(data.items ?? []);
   app.isSampled ||= isSampled(data.items ?? []);
   if (data.totals) totals = totals.concat(data.totals);
   if (data.pages) pages = data.pages;
@@ -462,6 +472,7 @@ function read(files, recording) {
   const isFile = !!(files || recording);
   worker?.terminate();
   items.length = 0;
+  forgetEvents({ areReplaced: true });
   waiting.clear(); // Nobody answers them any more
   jobs.clear();
   marks.forget();
@@ -484,6 +495,7 @@ function read(files, recording) {
   ended.forget();
   insides.forget();
   surfaced.forget();
+  app.smallPictures.forget();
   backed.forget();
   tracer.forget({ files: files && [...files], recording });
   provenance.forget();
@@ -534,8 +546,9 @@ const timeSaid = () => {
   return Number(span) ? `the last ${Number(span) / 1000} s` : '';
 };
 // Which filter an empty table was left empty by. These views have none.
-const UNFILTERED = ['Recordings', 'Agents', 'Breakpoints', 'Diff'];
-app.narrowed = () => (UNFILTERED.includes(app.state.tab) ? '' : [wanted() && `filter ${wanted()}`, timeSaid()].filter(Boolean).join(', '));
+const UNFILTERED = ['Recordings', 'Agents', 'Breakpoints'];
+// Diff compares whole runs, whatever time was chosen.
+app.narrowed = () => (UNFILTERED.includes(app.state.tab) ? '' : [wanted() && `filter ${wanted()}`, app.state.tab !== 'Diff' && timeSaid()].filter(Boolean).join(', '));
 // The recorder's own counter knows the API, thread and world of a call, but not who made it.
 const COUNTED = /^\s*(-?(api|cat|pid|worker|world):("[^"]*"|\S+)\s*)*$/;
 function countCalls(query, fits, mine, [from, to]) {
@@ -755,10 +768,15 @@ const message = (title, text, ...more) => el('div', { class: 'empty', 'data-key'
 
 let carded = ''; // The view and step at the last drawing
 let inSight = ''; // With the width
+let isMissed = false; // A drawing that had to wait. It is made up for also in a paused view, which only holds back the site
+const makeUp = () => {
+  if (isMissed || !app.state.paused) later(0);
+};
 function draw() {
-  clearTimeout(due);
-  due = 0;
-  if (held) return;
+  nextDraw.cancel();
+  // What is marked stands still, whatever a site does. A press or a choice takes the mark away.
+  isMissed = held || isMarked();
+  if (isMissed) return;
   const began = performance.now();
   drawSites();
   drawState();
@@ -856,7 +874,7 @@ function drawDiff() {
   listRuns();
   findKept();
   const { a, b, isOther } = app.state.runs;
-  if (a && b) compared.want({ ask: 'compareRuns', a, b, isOther }, isOther ? 0 : items.length);
+  if (a && b) compared.want({ ask: 'compareRuns', a, b, isOther, query: wanted() }, isOther ? 0 : items.length);
   const isAsking = reading !== undefined || compared.isAsking;
   const source = { runs: runList?.runs ?? [], other: runList?.other, kept: kept.list, wanted: app.state.runs };
   show(...diffView(app, source, a && b ? compared.data : null, { ...app.state.runs, isAsking, done: reading, error: compared.error }));
@@ -873,7 +891,7 @@ function drawSearch() {
 }
 // Opens the search with what is marked anywhere on this page.
 function searchMarked() {
-  const text = String(getSelection()).trim().split('\n')[0].slice(0, 1000);
+  const text = markedText().trim().split('\n')[0].slice(0, 1000);
   app.search(text ? { text, group: '' } : {});
   draw();
   const field = $('everywhere');
@@ -1167,14 +1185,14 @@ $('view').addEventListener('contextmenu', e => {
   const found = id ? sourcesOf(items[id - 1]) : script ? sourcesOf({ who: { url: app.sources.find(s => String(s.id) === script)?.url } }) : [];
   const isScript = /^\d+$/.test(script);
   const thing = mark === undefined ? null : id ? items[id - 1] : isScript ? { script: Number(script), url: found[0]?.value } : null;
-  if ((!found.length && !thing) || getSelection().toString()) return;
+  if ((!found.length && !thing) || isMarked()) return;
   e.preventDefault();
   if (thing) markMenu(thing, e, found);
   else sourceMenu(pins.of(siteName()), found, { toggle: togglePin, x: e.clientX, y: e.clientY });
 });
 $('view').onclick = e => {
   // Text that was just marked is meant for copying.
-  if (!getSelection().isCollapsed) return;
+  if (isMarked()) return;
   const row = e.target.closest('.row');
   if (row) openRow(row.dataset);
 };
@@ -1195,9 +1213,13 @@ $('view').addEventListener('scroll', () => fillGrids(), true);
 $('nav').onscroll = () => fillGrids($('nav'));
 $('view').onpointerdown = () => { held = true; };
 // The click comes right after the button is let go, and has to find what was pressed.
+listenForMarks();
+document.addEventListener('selectionchange', () => {
+  if (!isMarked()) makeUp();
+});
 const release = () => setTimeout(() => {
   held = false;
-  if (!app.state.paused) later(0);
+  makeUp();
 }, 30);
 onpointerup = release;
 onpointercancel = release;
@@ -1236,7 +1258,7 @@ const ACTIONS = [
   ['Filter', '/', () => $('find').focus()],
   ['Clear filter and time', '', () => { $('find').value = ''; $('party').value = ''; $('span').value = '0'; app.set({ query: '', party: '', span: 0, range: null, head: null }); }],
   ['Search the recording', 'Ctrl+Shift+F', () => searchMarked()],
-  ['Marked text to Bytes', '', () => app.takeApart(getSelection().toString())],
+  ['Marked text to Bytes', '', () => app.takeApart(markedText())],
   ['Open recording files', '', () => chooseFiles()],
   ['Open in a tab', '', press('full')],
 ].map(([name, about, run]) => ({ name, about, run }));

@@ -20,6 +20,7 @@ import {
 import { change, evaluate, isWhole, same, text, UNKNOWN, walk } from './formula.js';
 import { numbersOf } from './algorithm-runs.js';
 import { algorithmsIn } from './algorithms.js';
+import { EACH_TIME } from './granted.js';
 import { Beginning, cellOf, Guests } from './guests.js';
 import { addressLists, blockOf, functionsOf, instructionsOf } from './instructions.js';
 import { NeverRan } from './never-ran.js';
@@ -564,7 +565,7 @@ export function decompile(lifted, explained, { run: index = 0, others = [] } = {
     pcs: [...new Set(all.flatMap(([, pcs]) => [...pcs]))],
   }));
   // What the program takes for granted because it was the same each time.
-  const rests = [...new Set(parts.flatMap((f) => [...f.rests]))].map((check) => `${check}: so it was each time`);
+  const rests = [...new Set(parts.flatMap((f) => [...f.rests]))].map((check) => check + EACH_TIME);
   const inside = [...declared(starts), ...main.inner.flatMap((f) => f.text()), ...main.lines()];
   if (hasAssumed(inside)) rests.push('a value marked as assumed was the same each time');
   if (lifted.rewrittenBy?.length)

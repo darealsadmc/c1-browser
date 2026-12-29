@@ -4,8 +4,11 @@
 import { ASKED } from './asked-by.js';
 import { KnownSteps, withoutRounds } from './repeated-steps.js';
 import { HIDDEN } from './sites.js';
+import { WorkerStarts } from './worker-starts.js';
 
 const LOST = { gap: 'the record of what started this was lost' };
+const UNSURE = { gap: 'workers with this address were started at several places; which of them started this one is not known' };
+const UNSURE_WHY = { gap: 'this line started several workers with this address, for different reasons; which of them led to this one is not known' };
 const TYPE = { task: 1, event: 2, callback: 3, answer: 4, message: 5, several: 6, script: 7 };
 const DEEPEST = 24; // Steps that are told
 const FARTHEST = 2000; // Records that are followed, for the beginning of a page that polls
@@ -40,7 +43,7 @@ const once = (chain) => chain.filter((c, i) => c.what !== HIDDEN || chain[i - 1]
 export class Causes {
   #known = new Map();
   #sent = new Map();
-  #workers = new Map();
+  #workers = new WorkerStarts();
   #steps = new KnownSteps();
   #walks = 0;
   #last; // { key, chain }: a script asks for much in one go, and all of it has one reason
@@ -56,15 +59,20 @@ export class Causes {
     this.#sent.set(edge, { at, cause, who, stack });
   }
 
-  // The page asks for a worker's script; the worker only knows its own address.
-  worker(url, at, cause, stack) {
+  // The page asks for a worker's script. `where`: { realm, place, time, isFrame }, see worker-starts.js.
+  worker(url, at, cause, stack, where) {
     this.#last = undefined;
-    this.#workers.set(url, { at, cause, stack });
+    this.#workers.asked(url, { at, cause, stack, ...where });
+  }
+  // A worker begins on the thread `at`: { url, place, time }.
+  workerBegan(at, worker) {
+    this.#last = undefined;
+    this.#workers.began(at, worker);
   }
 
-  /** The stack of who started the worker with this address. */
-  starter(url) {
-    return this.#workers.get(url)?.stack;
+  /** The stack of who started the worker with this address, on the thread `at` if it is one. Nothing when it can be several. */
+  starter(url, at) {
+    return this.#workers.of(at, url)?.stack;
   }
 
   /** From the reason itself outwards: [{ what, who } or { gap }]. */
@@ -119,8 +127,10 @@ export class Causes {
     const steps = this.#say(c, before);
     // The first script of a worker, or the fetching of it when it is a module.
     const first = c.type === TYPE.script ? c : before?.type === TYPE.script && c.name === 'ModuleTreeLinker' ? before : null;
-    const starter = !c.cause && first?.script?.inWorker && this.#workers.get(first.script.url);
+    const starter = !c.cause && first?.script?.inWorker && this.#workers.of(first.at, first.script.url);
     if (!starter) return { steps, at: c.at, cause: c.cause };
+    if (starter.isUnsure) return { steps: [...steps, UNSURE] };
+    if (!starter.at) return { steps: [...steps, ...callers('started the worker', starter.stack), UNSURE_WHY] };
     return { steps: [...steps, ...callers('started the worker', starter.stack)], at: starter.at, cause: starter.cause };
   }
 

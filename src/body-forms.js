@@ -1,6 +1,8 @@
 // A body in the forms somebody can read it in, and where in it the values stand that the page had read before.
 import { layoutOf, linesAsTheyAre } from './code-layout.js';
+import { cssLayout } from './css-layout.js';
 import { isInside, step } from './field-way.js';
+import { fileOf } from './file-kind.js';
 import { findField, jsonLayout } from './json-text.js';
 import { explained } from './sources.js';
 import { addressesOf } from './repeated.js';
@@ -8,18 +10,11 @@ import { decoded, isForm as isFormText, leaves } from './unwrap.js';
 
 const WHOLE = 2_000_000; // Bytes of a text that are shown
 const DUMPED = 65_536; // Bytes of anything else
-const PICTURE = 8_000_000;
+const FILE = 8_000_000; // Bytes of a picture, a font or a sound
+const HEAD = 64; // Bytes that say whether something can be a picture
 const WRAPPED = / ?\([a-z0-9 ]+\)/i;
-const PICTURES = [
-  ['image/png', [0x89, 0x50, 0x4e, 0x47]],
-  ['image/jpeg', [0xff, 0xd8, 0xff]],
-  ['image/gif', [0x47, 0x49, 0x46, 0x38]],
-  ['image/webp', [0x52, 0x49, 0x46, 0x46]],
-  ['image/bmp', [0x42, 0x4d]],
-];
 const NOTHING = { size: 0, starts: [], ends: [], kinds: [], spaces: [], mates: [], functions: [] };
 
-const pictureIn = (bytes) => PICTURES.find(([, begin]) => begin.every((b, n) => bytes[n] === b))?.[0];
 // The text of a body. Where it was cut may be the middle of a letter.
 function textIn(bytes) {
   try {
@@ -32,10 +27,21 @@ function textIn(bytes) {
 }
 const isForm = (text) => isFormText(text) && !/^[^=]*</.test(text); // Not a page
 
+/** What src/file-kind.js says of a body, and `isText`. A text can begin with the letters of a file: `GIF89a=1`. */
+export function fileIn(bytes, type) {
+  const isText = !!bytes?.length && textIn(bytes.subarray(0, HEAD)) !== undefined;
+  const file = fileOf(bytes, type);
+  if (!isText || !file || file.format === 'PDF') return file;
+  const other = file.format ? fileOf(bytes.subarray(1), type) : file; // Without its first letter it begins like nothing
+  return other && { ...other, isText };
+}
+const FORM_OF = { image: 'Picture', font: 'Font', WASM: 'Sections' };
+const formOfFile = (file) => (file?.isSound ? 'Sound' : file?.format && FORM_OF[file.kind]);
+
 // Which forms a body has, the best first.
 export function formsOf(bytes, type = '') {
-  const picture = pictureIn(bytes);
-  if (picture) return ['Picture', 'Hex'];
+  const own = formOfFile(fileIn(bytes));
+  if (own) return [own, 'Hex'];
   const text = textIn(bytes);
   if (text === undefined || !text.trim()) return ['Hex'];
   const isWrapped = leaves(text).some((l) => (l.opened && l.at) || WRAPPED.test(l.at));
@@ -44,7 +50,7 @@ export function formsOf(bytes, type = '') {
   // One bracket that is whole, not a line of several or the beginning of a cut one.
   if (json) return ['JSON', ...(json.mates[0] === json.size - 1 && json.size > 1 ? ['Tree'] : []), ...more];
   if (isForm(text)) return ['Form', ...more];
-  if (/script/.test(type)) return ['Code', ...more];
+  if (/script|css/i.test(type)) return ['Code', ...more];
   return isWrapped ? ['Decoded', 'Text', 'Hex'] : more;
 }
 
@@ -105,14 +111,14 @@ function placeOf(text, tokens, form, field) {
 const hexOf = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 
 // as: one of formsOf, wide: how many letters a line has room for. Gives { as, forms, size, cut } with what that form
-// needs: { text, layout, sites }, { fields }, { hex } or { picture, bytes }.
+// needs: { text, layout, sites }, { fields }, { hex } or { file, bytes } for a picture, a font, a sound and WASM.
 export function bodyOf(bytes, { as, type, wide, holds = [] } = {}) {
   const forms = formsOf(bytes, type);
   const form = forms.includes(as) ? as : forms[0];
   const head = { as: form, forms, size: bytes.length };
   if (form === 'Hex') return { ...head, hex: hexOf(bytes.subarray(0, DUMPED)), cut: bytes.length > DUMPED };
-  if (form === 'Picture')
-    return { ...head, picture: pictureIn(bytes), bytes: bytes.slice(0, PICTURE), cut: bytes.length > PICTURE };
+  const file = fileIn(bytes);
+  if (form === formOfFile(file)) return { ...head, file, bytes: bytes.slice(0, FILE), cut: bytes.length > FILE };
   const sent = textIn(bytes);
   const cut = bytes.length > WHOLE;
   const mine = inBody(holds);
@@ -129,7 +135,8 @@ export function bodyOf(bytes, { as, type, wide, holds = [] } = {}) {
   const text = form === 'Decoded' ? textOfValue(decoded(sent)) : sent;
   const layout =
     (form !== 'Text' && form !== 'Code' && jsonLayout(text, wide)) ||
-    (form === 'Code' ? layoutOf(text) : plainLines(text, wide));
+    (form === 'Code' ? codeLayout(text, type) : plainLines(text, wide));
   return { ...head, text, layout, sites: marksIn(text, layout, form, mine), cut };
 }
+const codeLayout = (text, type) => (/css/i.test(type) ? cssLayout(text) : layoutOf(text));
 const textOfValue = (value) => (typeof value === 'string' ? value : JSON.stringify(value));

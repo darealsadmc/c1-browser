@@ -72,8 +72,9 @@ Do not run `sync` again between 2 and 5: it would reset the files.
 2. `npm test` with `C1_BROWSER` on the new build, and `test/integrity.test.js` against the new baseline.
 3. Record a page you know with the old and the new browser, then `c1 compare <old> <new>`. An API that only the old one has is a place where
    Chromium moved the work to another file.
-4. A recording of the old browser has to open. C1 does not say yet that a recording was made with another version, so a replay of it that
-   differs can be the update's doing.
+4. A recording of the old browser has to open. A replay, `compare` and `diff` say when the two sides did not run in the same browser: a
+   difference can be the update's doing. That is known of sessions which C1 opened by itself, and of the open browser. A file alone says
+   "version not recorded". Two builds of the engine with the same version of Brave cannot be told apart yet (PLAN.md).
 
 Only then refresh `C:\src\c1\browser`, the copy for everyday use. The old baseline and the old copy stay until that has worked for some
 days.

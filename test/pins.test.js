@@ -46,7 +46,7 @@ test('lists are kept for each site, and a source is in one of them only', () => 
   sources.toggle('a.com', 'pinned', script);
   const again = new Sources(memory);
   assert.deepEqual(again.of('a.com'), { pinned: [script], muted: [host] });
-  assert.deepEqual(again.hiding('a.com'), ['-host:"=a.com"']);
+  assert.deepEqual(again.hiding('a.com'), ['-host-is:"a.com"']);
   assert.deepEqual(again.of('b.com'), { pinned: [], muted: [] });
   again.toggle('a.com', 'muted', host);
   again.toggle('a.com', 'pinned', script);
@@ -67,5 +67,5 @@ test('what another version wrote does no harm', () => {
 });
 
 test('a source with a quote in it is hidden as itself', () => {
-  assert.equal(termFor({ kind: 'function', value: 'a "b" https://a.com/' }), 'func:"=a \\"b\\" https://a.com/"');
+  assert.equal(termFor({ kind: 'function', value: 'a "b" https://a.com/' }), 'func-is:"a \\"b\\" https://a.com/"');
 });

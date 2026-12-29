@@ -1,6 +1,6 @@
 // What the search box finds in a recording: requests, scripts, functions by their name in the code, APIs and cookies.
 // The names in the code are collected once for each text, a script at a time, so that other work has its turn.
-import { codeName, failure, host, reading } from './names.js';
+import { codeName, failure, givenNames, givenTo, host, reading } from './names.js';
 import { tokenize } from './tokens.js';
 
 const EACH = 8; // Rows of a kind
@@ -33,7 +33,7 @@ export function best(list, words, textOf, limit = EACH) {
 
 export class Finder {
   #session;
-  #functions = new Map(); // Text of a script -> its named functions [{ name, at }]
+  #functions = new Map(); // Text of a script -> its functions [{ name, at }], those without a name as well
   constructor(session) {
     this.#session = session;
   }
@@ -57,7 +57,7 @@ export class Finder {
     return [
       group('request', sends, (i) => `${i.method} ${i.url}`, (i) => ({ id: i.id, name: `${i.method} ${pathOf(i.url)}`, about: `${host(i.url)}  ${failure(i) ?? i.status ?? ''}`.trim() })),
       group('script', scripts, (s) => codeName(s).join(' '), (s) => ({ id: s.id, name: codeName(s)[0], about: codeName(s)[1] })),
-      group('function', functions, (f) => f.name, (f) => ({ id: f.script.id, offset: f.at, name: f.name, about: codeName(f.script)[0] })),
+      group('function', functions, (f) => `${f.given ?? ''} ${f.name}`.trim(), (f) => ({ id: f.script.id, offset: f.at, name: f.given ?? f.name, about: [f.given && (f.name || '(anonymous)'), codeName(f.script)[0]].filter(Boolean).join('  ') })),
       group('API', readings, reading, (i) => ({ id: i.id, name: reading(i), about: i.group })),
       group('cookie', cookies, (i) => `${i.name} ${i.domain}`, (i) => ({ id: i.id, name: i.name, about: i.domain })),
     ].filter((g) => g.total); // prettier-ignore
@@ -75,15 +75,19 @@ export class Finder {
         this.#functions.set(source, namesIn(source));
         await pause();
       }
-      for (const { name, at } of this.#functions.get(source)) out.push({ name, at, script });
+      // A name somebody gave is found, and so is the one in the file behind it.
+      const hasGiven = givenNames().size > 0;
+      for (const { name, at } of this.#functions.get(source)) {
+        const given = hasGiven ? givenTo(script.id, at) : undefined;
+        if (name || given) out.push({ name, given, at, script });
+      }
     }
     return out;
   }
 }
 
 function namesIn(source) {
-  const named = tokenize(source).functions.filter((f) => f.name);
-  return named.map(({ name, at }) => ({ name, at }));
+  return tokenize(source).functions.map(({ name = '', at }) => ({ name, at }));
 }
 function pathOf(url) {
   const { host: isWhole, pathname, search } = URL.parse(url) ?? {};

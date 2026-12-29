@@ -1,13 +1,16 @@
 // One body, to be read: laid out with line numbers and folds, as a tree, a table, plain text, bytes or a picture. Where
 // a value stands that a browser API gave the page, it is marked, and the mark leads to the reading.
+import { factsLine } from './body-facts.js';
 import { CodeView } from './code-view.js';
 import { hideMenu, showMenu } from './column-menu.js';
 import { dump } from './copy.js';
 import { digitsOf, exactJson } from './exact-json.js';
 import { isInside, wayTo } from './field-way.js';
+import { fileNodes, isOfFile } from './file-view.js';
 import { bytes, count, el, plural } from './format.js';
 import { findPath, pathAt, readPath, sayPath } from './json-text.js';
 import { Places } from './places.js';
+import { markedText } from './rows-in-sight.js';
 
 const LETTER = 7.05; // Pixels of a letter of code, about
 const GUTTER = 104; // Pixels of the line numbers, the fold, the edges and a mark that is cut
@@ -98,14 +101,6 @@ function treeOf(value, { path, marks, open, hover, depth = 0 }) {
   ];
 }
 
-async function drawPicture(canvas, { bytes: data, picture }) {
-  const image = await createImageBitmap(new Blob([data], { type: picture }));
-  canvas.width = image.width;
-  canvas.height = image.height;
-  canvas.getContext('2d').drawImage(image, 0, 0);
-  return `${image.width} × ${image.height}`;
-}
-
 export class BodyView {
   #app;
   #ask; // (as, wide, isMarked) -> what src/body-forms.js gives
@@ -116,6 +111,7 @@ export class BodyView {
   #wide = 0;
   #pressed; // The last click, which says where a list opens
   #box = el('div', { class: 'body-box' });
+  #facts = el('div', { class: 'body-facts soft' });
   #foot = el('div', { class: 'body-foot soft' });
   #forms = el('select', { 'aria-label': 'Form of the body' });
   #count = el('span', { class: 'soft' });
@@ -139,7 +135,7 @@ export class BodyView {
     const apart = el('button', { type: 'button', class: 'plain', title: 'Take the marked text or the whole body apart in Bytes', onclick: () => this.#takeApart(app) }, 'Bytes'); // prettier-ignore
     const bar = el('div', { class: 'body-bar' }, this.#forms, this.#find, this.#count, apart, copy);
     this.#whole.onclick = () => this.#showAll();
-    this.node = el('div', { class: 'body-view' }, bar, this.#box, this.#whole, this.#foot);
+    this.node = el('div', { class: 'body-view' }, bar, this.#facts, this.#box, this.#whole, this.#foot);
     this.#box.addEventListener('click', (e) => (this.#pressed = e), true);
     this.#forms.onchange = () => {
       chosen.set(this.#key, this.#forms.value);
@@ -177,6 +173,7 @@ export class BodyView {
     }
     this.#wide = wide;
     this.#body = { ...body };
+    this.#facts.replaceChildren(...factsLine(body.facts, this.#half === 'upload'));
     const last = chosen.get(this.#key);
     // Drawn before anybody saw it, so nothing jumps.
     if (isFirst && last && last !== body.as && body.forms.includes(last)) {
@@ -184,7 +181,7 @@ export class BodyView {
       return;
     }
     this.#draw();
-    if (this.#half !== 'upload') return;
+    if (this.#half !== 'upload' || body.file) return;
     // What the page had read is compared with the body, which takes a moment the first time.
     const mine = this.#body;
     const marked = await this.#ask(body.as, wide, true);
@@ -210,10 +207,9 @@ export class BodyView {
   #contents() {
     const { as, text, layout, sites, fields, hex } = this.#body;
     if (as === 'Hex') return [el('pre', { class: 'dump' }, dump(hex))];
-    if (as === 'Picture') {
-      const canvas = el('canvas', { class: 'picture' });
-      drawPicture(canvas, this.#body).then((size) => this.#say(size), () => this.#say('not a picture this browser can draw')); // prettier-ignore
-      return [canvas];
+    if (isOfFile(as)) {
+      const mine = this.#body;
+      return fileNodes(mine, (what) => this.#body === mine && this.#say(what));
     }
     if (as === 'Form')
       return [
@@ -282,16 +278,20 @@ export class BodyView {
     if (top < 60 || top > innerHeight - 60) around.scrollTop += top - innerHeight / 3;
   }
 
+  // Code has tokens as well, but no paths.
+  get #hasPaths() {
+    return this.#body.as !== 'Code' && !!this.#body.layout?.tokens.size;
+  }
   // What stands under the pointer: its path, and the reading it came from.
   #pointed(at) {
     const { text, layout, sites } = this.#body;
     const site = sites.find((s) => s.at <= at && at < s.end);
-    this.#say(layout.tokens.size ? sayPath(pathAt(text, layout.tokens, at)) : `offset ${at}`, site?.events);
+    this.#say(this.#hasPaths ? sayPath(pathAt(text, layout.tokens, at)) : `offset ${at}`, site?.events);
   }
   // A value of a JSON body can be a column of the table of all requests.
   #menuAt(at, e) {
     const { text, layout } = this.#body;
-    if (!layout.tokens.size) return;
+    if (!this.#hasPaths || !PART[this.#half]) return;
     const path = pathAt(text, layout.tokens, at);
     if (!path.length) return;
     e.preventDefault();
@@ -315,7 +315,7 @@ export class BodyView {
   #look() {
     const { text, layout } = this.#body;
     const { value } = this.#find;
-    const isPath = value.startsWith('$') && layout?.tokens.size;
+    const isPath = value.startsWith('$') && this.#hasPaths;
     const path = isPath && readPath(value);
     const place = path && findPath(text, layout.tokens, path);
     if (place) this.#code?.goTo(place.at, { size: Math.min(place.end - place.at, LONG) });
@@ -332,14 +332,17 @@ export class BodyView {
   #takeApart(app) {
     const marked = getSelection();
     const isHere = marked.rangeCount && this.#box.contains(marked.getRangeAt(0).commonAncestorContainer);
-    const { text, hex } = this.#body;
-    const chosen = isHere ? marked.toString() : '';
-    app.takeApart(chosen || (text ?? hex ?? ''), !chosen && text === undefined);
+    const { text } = this.#body;
+    const chosen = isHere ? markedText() : '';
+    app.takeApart(chosen || (text ?? this.#hex), !chosen && text === undefined);
+  }
+  get #hex() {
+    return this.#body.hex ?? this.#body.bytes?.toHex() ?? '';
   }
   #copied() {
-    const { as, text, fields, hex } = this.#body;
+    const { as, text, fields } = this.#body;
     if (as === 'Form') return fields.map((f) => `${f.name}\t${f.value}`).join('\n');
-    if (as === 'Hex' || text === undefined) return hex ?? '';
+    if (as === 'Hex' || text === undefined) return this.#hex;
     return as === 'Text' ? text : (this.#code?.copied() ?? text);
   }
 }

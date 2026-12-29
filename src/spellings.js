@@ -26,6 +26,7 @@ const next = (i) => i + 1;
 
 // A text with one character for each byte of its UTF-8. `begin(i)` and `end(i)` say where each stood in the original.
 class View {
+  isFirst = false; // The first reading with these letters in this order: others differ only in what stands between them
   constructor(text, begin = same, end = next) {
     Object.assign(this, { text, begin, end });
   }
@@ -190,11 +191,46 @@ function backwards(view) {
   return new View(text, (i) => view.begin(last - i), (i) => view.end(last - i)); // prettier-ignore
 }
 
+const APART = /[^a-z\d]+/gi;
+const NOT_SMALL = /[^a-z\d]+/g;
+
+// The pieces of a text, its rows of letters and digits, from the last to the first, or each from its own end.
+// `placeOf(i)`: where a character stood in the text that was turned.
+function turned(view, change) {
+  const pieces = view.text.split(APART);
+  if (pieces.length < 3) return undefined;
+  const text = change(pieces).join(' ');
+  let places;
+  const placeOf = (i) => {
+    if (!places) {
+      const own = [];
+      for (const { index, 0: piece } of view.text.matchAll(/[a-z\d]+|^(?![a-z\d])|(?<![a-z\d])$/gi))
+        own.push(Array.from(piece, (_, n) => index + n));
+      places = change(own).flatMap((list) => [...list, -1]); // -1 stands for what is between two pieces
+    }
+    return places[i];
+  };
+  return new View(text, (i) => view.begin(placeOf(i)), (i) => view.end(placeOf(i))); // prettier-ignore
+}
+const lastFirst = (pieces) => pieces.toReversed();
+const eachTurned = (pieces) =>
+  pieces.map((piece) => (typeof piece === 'string' ? Array.from(piece).reverse().join('') : piece.toReversed()));
+/** Readings in which only a value that somebody took to pieces can show: its pieces were turned as well. */
+export const turnedViews = (view) => [turned(view, lastFirst), turned(view, eachTurned)].filter(Boolean);
+
+/** The letters and digits of a text in small letters: what is left of a value that somebody took to pieces. */
+export const joined = (text) => text.replace(NOT_SMALL, '');
+/** The same of a reading, with the places in the original. */
+export const joinedView = (view) => view.replaced(APART, () => '');
+
 /** Every reading of a text. `begin(i)` and `end(i)` give the place of its characters in the original. */
 export function* readings(original) {
   const root = View.of(original);
+  root.isFirst = true;
   yield root;
-  yield backwards(root);
+  const back = backwards(root);
+  back.isFirst = true;
+  yield back;
   // The bytes of a text that was read with one character for each
   if (/[\x80-\xff]/.test(original) && !isWide.test(original)) yield new View(original);
   const rest = [[root, DEEP]];
@@ -203,6 +239,7 @@ export function* readings(original) {
     for (const from of [replacements(view), segments(view)]) {
       for (const [next, goesOn] of from) {
         if (!next?.text) continue;
+        next.isFirst = goesOn;
         yield next;
         if (goesOn && deep > 1) rest.push([next, deep - 1]);
       }

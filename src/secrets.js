@@ -6,7 +6,8 @@
 // hidden wherever it turns up, however it is written.
 import { unpack } from './platform.js';
 import { isOwnAt } from './own-words.js';
-import { isStore, SECRET_HEADER, SecretSources, tagsOf } from './secret-sources.js';
+import { SECRET_HEADER } from './secret-headers.js';
+import { isStore, SecretSources, tagsOf } from './secret-sources.js';
 import { SecretValues } from './secret-values.js';
 import { FIELD_NAMES } from './field-names.js';
 import { isOrigin } from './untrusted.js';
@@ -25,6 +26,7 @@ const PLACES = [
 const BESIDE = ['text', 'value', 'values', 'data']; // Where the value stands when another field holds its name
 const STORED = [...BESIDE, 'answer', 'answers', 'gave', 'given', 'got', 'was', 'now', 'before', 'after', 'near'];
 const CODED = 8; // A shorter list of numbers is no text.
+const PIECE = 12; // Characters. Longer ones of a secret are found one by one.
 export const markOf = (length) => `<hidden: ${length} characters>`;
 const MARK = /<hidden: \d+ characters>/g;
 // A page can write a mark as well. Only a text that is nothing else counts as one.
@@ -137,11 +139,11 @@ export class Secrets {
       Object.entries(x).map(([key, v]) => [OWN.has(key) ? key : this.#hidden(key), said(key, v)]),
     );
   }
-  // A text given as a list of its characters or of their codes.
+  // A text given as a list of its characters, of their codes or of short pieces.
   #spelledOut(list) {
-    if (list.length < CODED) return false;
-    const isCodes = list.every((v) => Number.isInteger(v) && v >= 0 && v < 0x10000);
-    if (!isCodes && !list.every((v) => typeof v === 'string' && v.length === 1)) return false;
+    if (list.length < 2) return false;
+    const isCodes = list.length >= CODED && list.every((v) => Number.isInteger(v) && v >= 0 && v < 0x10000);
+    if (!isCodes && !list.every((v) => typeof v === 'string' && v.length < PIECE)) return false;
     const text = isCodes ? list.map((v) => String.fromCharCode(v)).join('') : list.join('');
     return this.#hidden(text) !== text;
   }

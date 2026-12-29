@@ -3,7 +3,8 @@
 // Whether a value is hidden depends on that value alone. Nothing else in a recording may ever make it readable: a page
 // chooses what it stores, sends and names. So there is no list of exceptions here, and there must not be one. The
 // name of the browser is the only thing taken out, because the browser says it and no page can change what it said.
-import { bytesOf, readings } from './spellings.js';
+import { bytesOf, joined, joinedView, readings, turnedViews } from './spellings.js';
+import { ValuesInPieces } from './values-in-pieces.js';
 import { leaves } from './unwrap.js';
 
 const BLOCK = 4; // Characters that are looked up at once
@@ -40,6 +41,7 @@ export class SecretValues {
   #blocks = new Map(); // four characters -> [secret, place] of every secret that holds them there
   #filter = new Uint8Array(FILTER);
   #browser = new Set(); // What the browser calls itself
+  #inPieces = new ValuesInPieces();
 
   /** The user agent and the like, from the browser's own answer. Many sites store it. */
   addBrowser(text) {
@@ -92,6 +94,7 @@ export class SecretValues {
 
   #index(value, run) {
     this.#spelled(foldOf(bytesOf(value)), run);
+    if (!this.#isBrowser(foldOf(bytesOf(value)))) this.#inPieces.add(joined(foldOf(bytesOf(value))), run, this.from);
     // escape() and texts of Windows write such a letter as one byte.
     if (/[\x80-\xff]/.test(value) && !/[^\0-\xff]/.test(value)) this.#spelled(foldOf(value), run);
   }
@@ -144,7 +147,28 @@ export class SecretValues {
 
   // Where the secrets stand in the original of a reading.
   *#places(view, about) {
-    for (const [begin, end] of this.#pieces(foldOf(view.text), about)) {
+    const text = foldOf(view.text);
+    yield* this.#originals(view, this.#pieces(text, about));
+    if (!view.isFirst || !this.#inPieces.mayHold(text)) return;
+    const inRow = joined(text);
+    if (inRow.length === text.length) return;
+    const found = this.#inPieces.find(inRow, about);
+    if (found.length) yield* this.#originals(joinedView(view), found);
+  }
+  // The same when the pieces were turned as well. Its first and last letter are not at the ends then.
+  *#turned(root, about) {
+    if (!this.#inPieces.mayHoldTurned(foldOf(root.text))) return;
+    for (const view of turnedViews(root)) {
+      const inRow = joinedView(view);
+      for (const [begin, end] of this.#inPieces.find(foldOf(inRow.text), about)) {
+        const places = Array.from({ length: end - begin }, (_, n) => begin + n);
+        const ends = places.flatMap((i) => [inRow.begin(i), inRow.end(i)]);
+        yield [Math.min(...ends), Math.max(...ends)];
+      }
+    }
+  }
+  *#originals(view, found) {
+    for (const [begin, end] of found) {
       const ends = [view.begin(begin), view.end(end - 1), view.begin(end - 1), view.end(begin)];
       yield [Math.min(...ends), Math.max(...ends)];
     }
@@ -157,7 +181,12 @@ export class SecretValues {
   hide(text, put, { about, isFree } = {}) {
     if (text.length < BLOCK || !this.#runs.size) return text;
     const found = [];
-    for (const view of readings(text)) found.push(...this.#places(view, about));
+    let isRoot = true;
+    for (const view of readings(text)) {
+      found.push(...this.#places(view, about));
+      if (isRoot) found.push(...this.#turned(view, about));
+      isRoot = false;
+    }
     return withPut(text, isFree ? found.filter(([begin, end]) => !isFree(text, begin, end)) : found, put);
   }
 }

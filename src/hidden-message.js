@@ -11,10 +11,13 @@ const ORDINARY = new RegExp(
     '(?:\\u{e0065}\\u{e006e}\\u{e0067}|\\u{e0073}\\u{e0063}\\u{e0074}|\\u{e0077}\\u{e006c}\\u{e0073})\\u{e007f}',
   'gu',
 );
-const CARRIER = /[\p{Variation_Selector}\u{e0020}-\u{e007e}]/gu;
+// Those of Mongolian are left out: four of them carry no bytes, but can stand for bits like any other sign.
+const CARRIER = /[\ufe00-\ufe0f\u{e0100}-\u{e01ef}\u{e0020}-\u{e007e}]/gu;
+const SELECTOR = /[\ufe00-\ufe0f\u{e0100}-\u{e01ef}]/u;
 const LEAST_BYTES = 8; // Fewer selectors than that are a slip of the keyboard
 const LEAST_ROW = 32; // Characters in one row
 const LEAST_LETTERS = 4;
+const MOST_KINDS = 4; // Signs that stand for bits
 const MOST_ROW = 65536; // More of one row is not read
 const WIDTHS = [8, 7, 16]; // Bits of a letter
 
@@ -26,7 +29,7 @@ function carried(text) {
     const n = c.codePointAt(0);
     if (n >= 0xe0100) bytes.push(n - 0xe0100 + 16);
     else if (n >= 0xe0020) letters += String.fromCharCode(n - 0xe0000);
-    else if (n >= 0xfe00) bytes.push(n - 0xfe00); // Below are the ones of Mongolian
+    else bytes.push(n - 0xfe00);
   }
   return letters + (bytes.length < LEAST_BYTES ? '' : Buffer.from(bytes).toString('utf8'));
 }
@@ -60,7 +63,6 @@ const orders = (list) =>
   list.length < 2 ? [list] : list.flatMap((x) => orders(list.filter((y) => y !== x)).map((rest) => [x, ...rest]));
 
 function* readings(row, kinds) {
-  if (kinds.length > 4) return;
   const base = kinds.length === 2 ? 2 : 4;
   const valueOf = (digits, order, isTurned) => {
     let n = 0;
@@ -82,18 +84,44 @@ function* readings(row, kinds) {
   for (const between of kinds) {
     const groups = row.split(between).filter(Boolean);
     if (groups.some((g) => g.length > 16)) continue;
-    for (const order of orders(kinds.filter((k) => k !== between)))
-      yield fromNumbers(
-        groups.map((g) => [...g].reduce((n, c) => n * 2 + order.indexOf(c), 0)),
-        16,
-      );
+    for (const width of groups.every((g) => g.length <= 8) ? [8, 16] : [16])
+      yield* inGroups(groups, kinds, between, width);
   }
 }
-function bitsIn(row) {
+function* inGroups(groups, kinds, between, width) {
+  for (const order of orders(kinds.filter((k) => k !== between))) {
+    const numbers = groups.map((g) => [...g].reduce((n, c) => n * 2 + order.indexOf(c), 0));
+    yield fromNumbers(numbers, width);
+  }
+}
+// One sign between groups of eight others is no accident: such a row is bytes, whatever else it could be read as.
+function* bytesIn(row, kinds) {
+  if (kinds.length !== 3) return;
+  for (const between of kinds) {
+    const groups = row.split(between).filter(Boolean);
+    if (groups.length >= LEAST_LETTERS && groups.every((g) => g.length === 8))
+      yield* inGroups(groups, kinds, between, 8);
+  }
+}
+function bitsIn(signs) {
+  const all = [...new Set(signs)];
+  if (all.length < 2) return null; // It says nothing but its length
+  if (signs.length > MOST_ROW || all.length > MOST_KINDS) return '';
+  // Some signs are two units of a string, so each gets a letter.
+  const row = Array.from(signs, (c) => 'abcd'[all.indexOf(c)]).join('');
   const kinds = [...new Set(row)];
-  if (kinds.length < 2) return null; // It says nothing but its length
-  const texts = row.length > MOST_ROW ? [] : [...readings(row, kinds)].filter(isWritten);
+  const sure = [...bytesIn(row, kinds)].filter(isWritten);
+  const texts = sure.length ? sure : [...readings(row, kinds)].filter(isWritten);
   return texts.sort((a, b) => lettersIn(b) / b.length - lettersIn(a) / a.length)[0] ?? '';
+}
+
+// Few selectors among few other signs are bits too, and not the bytes that a row of selectors carries.
+function areBits(row) {
+  const signs = [...row];
+  const kinds = new Set(signs).size;
+  return (
+    signs.length >= LEAST_ROW && kinds > 1 && kinds <= MOST_KINDS && SELECTOR.test(row) && !isWritten(carried(row))
+  );
 }
 
 /**
@@ -101,8 +129,11 @@ function bitsIn(row) {
  * drawing that stand together. The bits of a message that is spread between the letters of a text are not found.
  */
 export function hiddenIn(text, rows) {
-  const long = rows.map((row) => row.replace(CARRIER, '')).filter((row) => row.length >= LEAST_ROW);
+  const mixed = rows.filter(areBits);
+  const others = rows.filter((row) => !mixed.includes(row)).map((row) => row.replace(CARRIER, ''));
+  const long = [...mixed, ...others.filter((row) => row.length >= LEAST_ROW)];
+  const rest = mixed.reduce((left, row) => left.replace(row, ''), text);
   const found = long.map((row) => [row, bitsIn(row)]).filter(([, said]) => said !== null);
-  const message = [carried(text), ...found.map(([, said]) => said)].filter(Boolean).join('\n');
+  const message = [carried(rest), ...found.map(([, said]) => said)].filter(Boolean).join('\n');
   return { message, unread: found.filter(([, said]) => !said).map(([row]) => row) };
 }

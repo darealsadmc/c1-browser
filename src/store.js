@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS requests(id INTEGER PRIMARY KEY, instance INTEGER REF
   req_headers TEXT, req_body TEXT, initiator TEXT, status INTEGER, resp_headers TEXT, resp_body TEXT, mime TEXT, error TEXT);
 CREATE TABLE IF NOT EXISTS scripts(id INTEGER PRIMARY KEY, instance INTEGER REFERENCES instances(id), target TEXT, url TEXT, kind TEXT, hash TEXT, stack TEXT, line INTEGER, col INTEGER, world TEXT, failed INTEGER, maker INTEGER);
 CREATE TABLE IF NOT EXISTS frames(id INTEGER PRIMARY KEY, instance INTEGER REFERENCES instances(id), url TEXT, direction TEXT, opcode INTEGER, body TEXT);
+CREATE TABLE IF NOT EXISTS small_bodies(hash TEXT PRIMARY KEY, bytes BLOB) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS gaps(id INTEGER PRIMARY KEY, instance INTEGER REFERENCES instances(id), what TEXT, detail TEXT);
 CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, target TEXT, kind TEXT, text TEXT, refs TEXT, data TEXT, created TEXT, updated TEXT, state TEXT, tests TEXT, decided TEXT, history TEXT);
 CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, instance INTEGER REFERENCES instances(id), item INTEGER, data TEXT, UNIQUE(instance, item));
@@ -29,6 +30,10 @@ CREATE INDEX IF NOT EXISTS req_inst ON requests(instance); CREATE INDEX IF NOT E
 const PLACED = ['events', 'scripts', 'requests', 'frames', 'texts'];
 // What somebody made from sessions says of which places. HeldBack.mayTellMade() asks for it.
 const MADE = ['notes', 'marks', 'names', 'checked_code'];
+
+// A recording that did not say when it was made was once saved with the time 0 for every event.
+const WITHOUT_TIMES = new Date(0).toISOString();
+const NO_TIMES = 'saved without times: times and order of its events are wrong. Saving the recording again repairs it';
 
 const LOCKED = 5; // SQLITE_BUSY
 // SQLite waits for other programs by itself, except while a new store gets its journal.
@@ -136,7 +141,21 @@ export class Store {
   }
   get(hash) {
     if (hash) this.#asker.mayRead(hash);
-    return hash ? fs.readFileSync(this.#file(hash)) : Buffer.alloc(0);
+    if (!hash) return Buffer.alloc(0);
+    try {
+      return fs.readFileSync(this.#file(hash));
+    } catch (e) {
+      // This version writes a file for each. The next one keeps small messages in the database.
+      const small = this.db.prepare('SELECT bytes FROM main.small_bodies WHERE hash=?').get(hash);
+      if (e.code !== 'ENOENT' || !small) throw e;
+      return Buffer.from(small.bytes);
+    }
+  }
+  /** What is known to be missing in a session: [{ what, detail }]. */
+  gapsOf(id) {
+    const gaps = this.all('SELECT what, detail FROM gaps WHERE instance=?', id);
+    const [untimed] = this.all('SELECT id FROM instances WHERE id=? AND ended=?', id, WITHOUT_TIMES);
+    return untimed ? [...gaps, { what: 'recording', detail: NO_TIMES }] : gaps;
   }
   instance(id) {
     const row = this.db.prepare('SELECT * FROM instances WHERE id=?').get(id);

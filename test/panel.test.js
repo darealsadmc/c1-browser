@@ -13,6 +13,7 @@ const RESULT = {
     totals: { events: 900, reads: 850, requests: 12, hosts: 3, sent: 90102, received: 5e6, stores: 4, ms: 2641 },
     pages: [{ page: 1, site: { source: 'untrusted_page', url: 'https://first.example/' } }, { page: 2, site: PAGE }],
     activity: ['run', 'take', 'send', 'store', 'message'].map((kind, k) => ({ kind, counts: Array.from({ length: 48 }, (_, i) => (i * (k + 3)) % 17) })),
+    total: { reads: 9, hosts: 1, scripts: 1 },
     reads: [{ group: 'Canvas', count: 70, event: 3817 }, { group: 'Timing', count: 1840, event: 108 }],
     hosts: [{ host: { source: 'untrusted_request', url: 'collect.example' }, count: 10, event: 727, sent: 73643, received: 5e6, failed: 0 }],
     scripts: [{ script: { source: 'untrusted_script', url: 'https://cdn.example/vm.js' }, ms: 2641, reads: 700, event: 4855 }],
@@ -92,7 +93,7 @@ export const VIEWS = {
   } },
   compare: { structuredContent: {
     view: 'compare', a: side('https://shop.example/'), b: side('https://shop.example/new'),
-    reads: { ...both([{ api: 'Navigator.webdriver', event: 3 }], []), other_values: { total: 1, items: [{ api: 'Screen.width', data: page('value', { values: ['1920', EVIL] }), events: [1, 2] }] } },
+    reads: { ...both([{ api: 'Navigator.webdriver', event: 3 }], []), other_values: { total: 1, items: [{ api: 'Screen.width', data: page('value', { values: ['1920', EVIL] }), events: [1, 2] }] }, other_questions: both([], []) },
     requests: both([], [{ data: page('request', { name: `GET new.example/${EVIL}` }), event: 9 }]), stores: both([], []),
     scripts: { ...both([], []), changed: { total: 1, items: [{ data: page('script', { name: 'cdn.example/vm.js' }), sizes: [48213, 51002] }] }, same_code_elsewhere: none },
   } },

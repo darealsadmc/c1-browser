@@ -3,7 +3,7 @@
 `npm run benchmark` runs the automatic analysis over VMs whose answers are known and prints a table. Nothing is told to the analysis:
 it gets a script, a second one of the same VM with other input, and does what `c1 vm SCRIPT --against OTHER` does.
 
-    npm run benchmark -- own                      one part: own, random, others, known, blind; or a case such as hard/3
+    npm run benchmark -- own                      one part: own, eval, forms, random, others, known, blind; or a case such as hard/3
     npm run benchmark -- --json now.json          writes the numbers down
     npm run benchmark -- --against bench/benchmark/kept.json    which numbers got better or worse; ends with 1 if one got worse
     npm run benchmark -- --export FOLDER          scripts and known answers as files, to measure another tool with them
@@ -40,7 +40,24 @@ worked out by running the known answers, not by whether the decompiled program s
 that could be reached: the analysis takes its ways from the first recording only.
 
 **A formula is right only for registers nobody recorded.** Each instruction is carried out by the known answer and by the listing on the same
-registers: those of real runs, and four changed copies of each. A formula that only fits the recorded values fails there.
+registers: those of real runs, four changed copies of each, and copies in which the registers of this instruction get values that tell close
+formulas apart: equal ones, neighbours, both signs, no common bits, the constants of the formula. A formula that only fits the recorded values
+fails there.
+
+**How surely "right" is right.** `test/benchmark-close-formulas.test.js` makes formulas at random and one place of each wrong on purpose. Whether
+the two really differ is decided by thousands of random registers, without the benchmark. Found out, of 1,500 for each number:
+
+| Recorded states | Before issue 294 | Now, the same formulas | Now, other formulas |
+|---|---|---|---|
+| three | 90.7% | 99.3% | 99.5% |
+| one: 3, 4, 9 | 81.5% | 99.1% | 99.5% |
+| one: 0, 0, 0 | 77.2% | 99.3% | 99.6% |
+
+Neither of the two seeds played a part in the repair. What still gets through:
+
+- Mostly comparisons with a constant that very few numbers tell apart, such as `(8 + r2) < 100` for `(9 + r2) < 100`.
+- What differs only for another kind of value, such as `==` for `===` between two numbers: a register keeps the kind that it had.
+- These formulas have numbers only. For lists, texts and answers there are eight single cases in the test and no share.
 
 **The known answers are tested themselves.** `test/benchmark.test.js` runs them as a machine of their own, and they have to give what the
 script gives, for all inputs. It also gives the scorer wrong formulas, which it has to find.
@@ -54,6 +71,7 @@ script gives, for all inputs. It also gives the scorer wrong formulas, which it 
 | own | 5, 6 | `bench/hard-vm.js` with a rolling key; a VM inside a VM |
 | own | 5 | `bench/boxed-vm.js`: each handler stands in a box with other things and is taken out by a function; 50 instructions a call |
 | eval | 5 | `bench/eval-vm.js`, ours: the machine is made with `eval` behind another number of empty lines each time, makes its handlers with direct `eval`, some anew before each run with other names, and works out the key of its program from its own source |
+| forms | 1 | `bench/forms.js`: one small program behind 16 ways of picking the handler: a list, names, boxes, classes, a Map, a handler that gives the next one and others |
 | random | 2, 3 | functions made at random, with 0, 2, 4 and 8 places where the input decides |
 | others | 4, 6 | js-virtualizer, plain and behind js-confuser |
 | others | 5 to 7 | js-confuser-vm with light, middle and strong settings: registers in one list, a table of handlers |
@@ -167,6 +185,85 @@ not the right one, and what is compared are pieces of handlers.
 This is a measurement and no feature yet: C1 has no command that carries notes from one version to the next. `carriedByFormula` in
 `bench/benchmark/versions.js` is small enough to become one.
 
+## The map of the language
+
+Every VM in a page is built from the same finite set of operations: the bytecodes of V8 and the functions of the language. `npm run
+benchmark:language` gives each of them a small example, puts it as an instruction into a VM of ours (`bench/language`) and sends that through
+the hook, the reader, the formulas and the decompiled code. The marks:
+
+- **exact**: the decompiled program answers inputs that nobody recorded. Where an input takes a way that was not recorded the program stops;
+  that does not count against the operation as long as another new input was answered.
+- **value only**: it gives what was recorded, and says so.
+- **not handled**: there is no program, or it stops or fails at this place.
+- **wrong**: it gives another answer and does not say so. That is a fault of its own.
+- **not tried**: there is no example for it yet.
+
+The lists of names are read from the build, and a mark holds for this build and the place where it was seen only. A function with several names
+is there once. `-- --check` ends with 1 when a mark is lower than in `bench/language/kept.json`; after a new version of the browser it also
+says what is new and what is gone.
+
+<!-- map of the language -->
+
+Chromium 159.1.101.0, Brave 1.101.67, V8 15.9.128.73, C1 61f5475, V8 flags `--no-sparkplug --no-maglev --no-turbofan --no-flush-bytecode --no-enable-lazy-source-positions`.
+Seen in: interpreter. Nothing is known yet for: optimised, after a deopt, inside a builtin, WASM bridge, browser API, worker.
+Not in the table: 14 bytecodes that are prefixes, breakpoints or faults, which no code of a page is made of.
+
+| In the interpreter | There | Exact | Value only | Not handled | Wrong | Not tried |
+|---|---|---|---|---|---|---|
+| Bytecodes that code of a page can reach | 203 | 99 | 4 | 50 | 1 | 49 |
+| Functions | 959 | 183 | 2 | 120 | 11 | 643 |
+| Object | 36 | 19 | 0 | 11 | 0 | 6 |
+| Function | 11 | 2 | 0 | 3 | 0 | 6 |
+| Array | 44 | 16 | 1 | 23 | 2 | 2 |
+| Number | 11 | 8 | 0 | 2 | 0 | 1 |
+| parseFloat | 1 | 1 | 0 | 0 | 0 | 0 |
+| parseInt | 1 | 1 | 0 | 0 | 0 | 0 |
+| Boolean | 3 | 1 | 0 | 0 | 0 | 2 |
+| String | 53 | 30 | 0 | 8 | 2 | 13 |
+| Symbol | 7 | 2 | 0 | 0 | 0 | 5 |
+| Date | 51 | 14 | 0 | 0 | 0 | 37 |
+| RegExp | 60 | 1 | 0 | 2 | 0 | 57 |
+| ArrayBuffer | 11 | 1 | 0 | 0 | 2 | 8 |
+| Uint8Array | 7 | 0 | 0 | 1 | 0 | 6 |
+| Int8Array | 1 | 0 | 0 | 1 | 0 | 0 |
+| Uint16Array | 1 | 0 | 0 | 1 | 0 | 0 |
+| Int16Array | 1 | 0 | 0 | 1 | 0 | 0 |
+| Uint32Array | 1 | 0 | 0 | 1 | 0 | 0 |
+| Int32Array | 1 | 0 | 0 | 1 | 0 | 0 |
+| BigUint64Array | 1 | 1 | 0 | 0 | 0 | 0 |
+| BigInt64Array | 1 | 1 | 0 | 0 | 0 | 0 |
+| Uint8ClampedArray | 1 | 1 | 0 | 0 | 0 | 0 |
+| Float32Array | 1 | 0 | 0 | 1 | 0 | 0 |
+| Float64Array | 1 | 0 | 0 | 1 | 0 | 0 |
+| Float16Array | 1 | 0 | 0 | 1 | 0 | 0 |
+| DataView | 26 | 23 | 0 | 0 | 3 | 0 |
+| Map | 15 | 0 | 0 | 12 | 0 | 3 |
+| BigInt | 6 | 2 | 0 | 2 | 0 | 2 |
+| Set | 17 | 2 | 0 | 13 | 1 | 1 |
+| decodeURI | 1 | 1 | 0 | 0 | 0 | 0 |
+| decodeURIComponent | 1 | 1 | 0 | 0 | 0 | 0 |
+| encodeURI | 1 | 1 | 0 | 0 | 0 | 0 |
+| encodeURIComponent | 1 | 1 | 0 | 0 | 0 | 0 |
+| escape | 1 | 1 | 0 | 0 | 0 | 0 |
+| unescape | 1 | 1 | 0 | 0 | 0 | 0 |
+| isFinite | 1 | 1 | 0 | 0 | 0 | 0 |
+| isNaN | 1 | 1 | 0 | 0 | 0 | 0 |
+| JSON | 4 | 1 | 0 | 1 | 0 | 2 |
+| Math | 37 | 36 | 0 | 0 | 0 | 1 |
+| Reflect | 13 | 7 | 0 | 6 | 0 | 0 |
+| TypedArray | 39 | 5 | 1 | 28 | 1 | 4 |
+| all other functions | 487 | 0 | 0 | 0 | 0 | 487 |
+
+<!-- end of the map -->
+
+What the first map shows, for the interpreter only:
+
+- **Wrong:** the 11 functions have one kind of fault, a length, a size or a first element of something just made from the input, which becomes
+  the recorded number (issue 274). The bytecode is `CreateEvalContext`: code that is made out of the input (issue 276).
+- **Not handled:** that is what C1 says itself, it gives no answer there. The most frequent reasons are a function of the script's own inside an
+  instruction, a call that gets such a function (`map`, `filter`, `find`), and a list from outside that a function of the language reads whole.
+- **Not tried** is most of the functions, `Intl` and `Temporal` with it. Nothing is said about them.
+
 ## The next version of an ordinary script
 
 `node bench/benchmark/libraries.js OLD.js NEW.js [--others]` asks how many names `compare_code` brings over. Two published versions of a library
@@ -247,7 +344,19 @@ What else stops it: the trace. It has to follow what a script makes, keep the co
 94.5% of them in the document of the challenge (817,446 characters), nothing made with `eval`. C1 called the loop that decodes its texts a VM, with
 82 of 82 opcodes explained. **That is wrong**, and an ordinary UTF-8 encoder was taken for one in the same way.
 
-**Turnstile with a real key:** not measured yet.
+**Turnstile with a real key.** One visit to a sign-in page that shows it, only loaded: 21 requests and 258 scripts, 250 of them made with `eval`
+out of 211 different texts. 199 of these texts are longer than a million characters and nearly all blank.
+
+The replay of the recording as it is runs nothing: the browser made the first answer itself, a 307 because of `Critical-CH`, and C1 serves it
+(issue 270). With that answer taken out of a copy, measured on 2026-12-29 with the development build:
+
+| Replay | Calls | From the recording | From this browser | Recorded, not asked for | Requests | Wall time |
+|---|---|---|---|---|---|---|
+| without a trace | 12,538 | 12,390 (98.8%) | 148 | 72 | 20 of 21 | 79 s |
+| 15 scripts, every step | 634 | 629 | 5 | 11,833 | 14 of 21 | 72 s |
+
+Neither is exact: the turns of the page come in another order, and both first differ at the same call. Both were still busy when their 60
+seconds were over, so the second row is only the beginning of the page. The 199 blank texts were not traced.
 
 ## Results
 
@@ -256,6 +365,10 @@ blind VMs is the one from before anybody changed the lifter for them. Later resu
 
 29 December 2026, one recording and a second one for comparison. **First** is the state of 7985577, **then** the one of 559ab68, with
 programs in texts over 1,024 characters (5f4f001), a repaired constant (4f060b4) and steps read faster (8e24243).
+
+**The three columns about formulas are open.** They were measured with a comparison that can count a wrong formula as right, such as `<=` for `<`
+(issue 294): it seldom tries equal registers. The same holds for these numbers in `first.json` and `kept.json`. They are being measured again.
+`first.json` stays as it was. Answers of whole programs are held against known answers and are not concerned.
 
 | Part | | Instructions | Formulas right | partly | wrong | Answers of the decompiled program: right, wrong, not known |
 |---|---|---|---|---|---|---|
@@ -309,3 +422,12 @@ script is shown as its program, without a word of doubt, and every answer of it 
 right one: "No program was found". The worker vm got that whole message, with the place `compare:3:33`, how often it ran, how many numbers it
 read, and the reason "the numbers it reads pick no instructions that differ". How the VM is built was not told. A later result is that of a VM
 whose error message was known, not of an untouched one.
+
+**Second blind VM, on a frozen state** (d23cb41, 2026-12-29, measured once): no program is found, as before on lead-try. Nothing is right and
+nothing is wrong. From now on it is the only blind VM: the formulas of the first one were seen while its analysis was repaired.
+
+| Program | Instructions found, right, wrong, unknown | Answers right, wrong, none | New inputs right, wrong, none | "checked" and wrong | Time, memory |
+|---|---|---|---|---|---|
+| checksum | 0, 0, 0, 79 | 0, 0, 5 | 0, 0, 15 | 0 | 1.6 s, 176 MB |
+| cipher | 0, 0, 0, 333 | 0, 0, 4 | 0, 0, 14 | 0 | 4.8 s, 212 MB |
+| answers | 0, 0, 0, 245 | 0, 0, 4 | 0, 0, 14 | 0 | 2.0 s, 196 MB |

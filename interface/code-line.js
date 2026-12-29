@@ -155,6 +155,7 @@ function notesOf({ sites, calls, functions }, { resultOf }) {
 // The word at a place, to mark it.
 export const wordAt = (text, at) => /^(?:[\w$]+|[^\s\w])/.exec(text.slice(at, at + 200))?.[0].length ?? 1;
 
+const insetOf = (lines, line) => ' '.repeat(lines.indent[line] === CONTINUED ? 0 : lines.indent[line] * INDENT);
 // doc: { text, layout, places }, line: its number, state: { asIs, closed, chosen, here: [at, end], hits }, marks: of
 // code-marks.js, in which a site can have a `note` { text, title } for all of it.
 export function lineOf(doc, line, state, marks, about) {
@@ -200,11 +201,10 @@ export function lineOf(doc, line, state, marks, about) {
   const said = place.said ?? `${place.line}:${place.column}`;
   const closed = state.closed.has(line);
   const kind = here.sites[0]?.events[0].kind ?? (here.calls.length ? 'call' : undefined);
-  const inset = lines.indent[line] === CONTINUED ? 0 : lines.indent[line] * INDENT;
   const code = el(
     'span',
     { class: 'text' },
-    ' '.repeat(inset),
+    insetOf(lines, line),
     ...tokensOf(piecesOf(doc.text, doc.layout, line, state), ranges),
   );
   if (closed) {
