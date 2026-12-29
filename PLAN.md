@@ -92,7 +92,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 
 - [x] Offline replay | M1 | 3 | JavaScript | A recorded page runs again with the server gone
 - [x] Fixed Math.random | M1 | 1 | JavaScript | The same sequence in every replay
-- [x] Frozen clock | M3 | 4 | C++, Torque | A replay hands back every recorded clock reading, Date, performance.now and animation frames alike
+- [~] Frozen clock | M3 | 4 | C++, Torque | A replay hands back every recorded clock reading, Date, performance.now and animation frames alike. Missing: performance.toJSON().timeOrigin, startTime and currentTime of an animation and the style of something in motion run on, and the report still says that the page was told the same
 - [x] Recorded values handed back | M3 | 5 | C++ | A replay gives every call the value it had when it was recorded: clocks, random numbers, canvas, screen. A page built like Turnstile, with frames, workers and WASM, got all 405,410 answers from the recording and computed the same to the last bit. Not tried on a live site
 - [ ] Cheaper recording of readings | M2 | 3 | C++ | Reading browser data in a loop costs 1.6 times as much with recording on, about 0.8 millionths of a second for each reading in the developer build. The code was read without finding a clear win; it needs a profile. Moved to the work on speed after the features
 - [x] Last moments of a worker | M3 | 2 | C++ | Five busy workers ended at different moments: the recording has as many answers as each worker counted
