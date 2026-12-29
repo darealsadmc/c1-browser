@@ -94,18 +94,14 @@ export function noteVerbs(store, { str, int, flag, open, byModel, alone, row, se
     id: int('Instance id of a capture made with C1'),
     api: str('What to change, as events name it, such as Navigator.userAgent'),
     value: str('What the page is told instead'),
-    call: int('Only this call of it, by its number from calls; default is every call'),
+    call: int('Only this call, by its number from calls; default every call'),
     page: int('Only in this page or worker, by its number from calls'),
-    replays: int(
-      `At most this many replays, default ${MOST}. It takes 2, and 2 more at a time while results such as of encrypt, a cookie or a drawing have to be worked out anew. With fewer, fields that stayed the same can be left not known`,
-      2,
-      MOST,
-    ),
+    replays: int(`Most replays. Fewer leave more not_known`, 2, MOST),
   };
   const verbs = {
     what_if: {
       about:
-        'Change one answer of the browser in an offline replay and list everything that comes out differently: fields the page sends, APIs it asks more or less often, and the place in the code where it first took another way. not_known has fields that are the same but hold a result that a replay cannot work out anew, such as of encrypting with a new key. For finding out what an answer decides; use test to check a claim.',
+        'Change one answer of the browser in an offline replay and list everything that comes out differently: fields the page sends, APIs asked more or less often, and where the code first took another way. not_known: the same, maybe only because a result came from the recording. To find out what an answer decides; test checks a claim.',
       args: ['id', 'api', 'value', 'call'],
       need: ['id', 'api', 'value'],
       props: changeOne,
