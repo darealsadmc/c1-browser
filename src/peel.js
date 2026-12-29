@@ -66,14 +66,15 @@ const HELD = `function held(list, name, isInput = false, known = new Set()) {
   });
 }`;
 
-// `made` is what decompile() gives. { lines, call, args, unknown, names, missing, collections }: the script without the
-// call that starts it, and what it calls the objects of the recording, by their numbers. `missing`: functions of the
-// script, such as the handlers of the VM itself. Most programs only hold them or pass them on, so the script stops only
-// if one is called. `collections`: a Map and its like, which are empty here. What was put into them before nobody can
+// `made` is what decompile() gives. { lines, call, args, unknown, cutTexts, names, missing, collections }: the script
+// without the call that starts it, and what it calls the objects of the recording, by their numbers. `missing`:
+// functions of the script, such as the handlers of the VM itself. Most programs only hold them or pass them on, so the
+// script stops only if one is called. `collections`: a Map and its like, which are empty here. What was put into them before nobody can
 // tell. `isWatched`: the variable `unseen` of the script then says which entry of a list was missing. `heldFrom`: the
 // program stops there, see HELD. It is the set of those lists that came in as a whole, by their numbers.
 export function peeled(made, globals = new Map(), { isWatched = false, heldFrom = null } = {}) {
   const unknown = [];
+  const cutTexts = []; // { length, known } of texts that the recording holds only the beginning of
   const lines = [];
   const missing = [];
   const collections = [];
@@ -118,6 +119,7 @@ export function peeled(made, globals = new Map(), { isWatched = false, heldFrom 
       return `missing(${literal(missing.at(-1))})`;
     }
     if (v.what === 'typed' && KINDS[v.about]) return typedOf(v, about);
+    if (v.what === 'text') cutTexts.push({ length: v.length, known: v.about.length });
     if (v.what !== 'Array' && v.what !== 'object') {
       unknown.push(`${about}: a ${v.what} ${v.about}`.trim());
       return 'undefined';
@@ -159,5 +161,14 @@ export function peeled(made, globals = new Map(), { isWatched = false, heldFrom 
     ...(heldFrom ? [HELD] : []),
     withoutDefaults(made.code, made.params),
   ];
-  return { lines: [...before, ...lines], call: `vm(${args.join(', ')})`, args, unknown, names, missing, collections };
+  return {
+    lines: [...before, ...lines],
+    call: `vm(${args.join(', ')})`,
+    args,
+    unknown,
+    cutTexts,
+    names,
+    missing,
+    collections,
+  };
 }

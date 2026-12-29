@@ -1332,9 +1332,15 @@ function cut(records, dispatch, about, most) {
     }
     shadow.cut((node) => node === opcodeNode); // Which instruction this is does not change while it runs.
   };
+  // The outermost function is over: this is what the script gave, or a function that the browser called.
+  const endWith = ({ last, acc }) => {
+    if (last?.name !== 'Return') return;
+    for (let n = runs.length - 1; n >= 0 && !('end' in runs[n]); n--) runs[n].end = acc.v;
+  };
   shadowEyes.leave = (frame, caller) => {
     if (isBefore()) inputs.leave(frame, caller);
     if (frame.started) frame.started.got = frame.acc.v;
+    if (!caller) endWith(frame);
     if (!step || frame.id !== run.frame) return;
     run.gave = frame.acc.v;
     const left = between.get(run);
@@ -1346,6 +1352,7 @@ function cut(records, dispatch, about, most) {
   };
   if (part) shadow.begin(part.state).run(stepsOf(records), part.steps, part.state.position);
   else shadow.run(stepsOf(records), most);
+  if (shadow.frames.length) endWith(shadow.frames[0]); // The last one has nothing behind it that would end it
   finish(null);
   giveOneName(steps);
   nameOutputs(steps, runs);

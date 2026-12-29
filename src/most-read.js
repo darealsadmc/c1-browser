@@ -1,15 +1,22 @@
 // What a script read most, by number: when no VM was found, this is where its program would have to be.
 import { lateCode } from './late-code.js';
 import { LOOKED } from './lift.js';
-import { Ref, Shadow, stepsOf } from './shadow.js';
+import { isText, Ref, Shadow, stepsOf } from './shadow.js';
 import { isCalling, isReading, StepCheck } from './step-check.js';
 
 const MOST = 3; // That are named
 const FEW = 100; // Reads that say nothing
+const TAKES = /^(charCodeAt|codePointAt|charAt|at|slice|substring|substr)$/; // A piece of a text, by its number
 const LISTS = /^(Array|text|typed)$/;
 
-const isText = (v) => typeof v === 'string' || (v instanceof Ref && v.what === 'text');
 const isList = (v) => typeof v === 'string' || (v instanceof Ref && LISTS.test(v.what));
+// { text, at } of a built-in function that takes a piece out of a text: `text.slice(n, n + 2)`, also as
+// `slice.call(text, n, n + 2)`. Nothing for any other one.
+function pieceOf(name, [self, first, second]) {
+  const isBorrowed = name === 'call' && self instanceof Ref;
+  const [method, text, at = 0] = isBorrowed ? [self.about, first, second] : [name, self, first];
+  return TAKES.test(method) && isText(text) ? { text, at } : null;
+}
 
 class Things {
   #all = new Map();
@@ -51,9 +58,9 @@ export function mostRead(records) {
   const read = (f, v, key) => last.set(f, things.add(v, key));
   const check = new StepCheck(records, stepsOf(records), {
     touch: (object, key, isWrite, f) => isWrite || read(f, object, key),
-    call: (target, [text, at = 0], hasReceiver, f) => {
-      const isLetter = hasReceiver && target.what === 'native' && target.about === 'charCodeAt' && isText(text);
-      read(f, isLetter ? text : null, at);
+    call: (target, given, hasReceiver, f) => {
+      const piece = hasReceiver && target.what === 'native' ? pieceOf(target.about, given) : null;
+      read(f, piece?.text, piece?.at);
     },
     resized: (name, list, before) => name === 'pop' && before > 0 && things.add(list, before - 1),
     // A getter of the script gives something else than what lies in the list.
@@ -69,8 +76,10 @@ export function mostReadFollowed(records) {
   const things = new Things();
   const shadow = new Shadow(records, {
     load: (_, object, key) => things.add(object.v, key.v),
-    // A letter that is asked for with a name that was looked up, `text[name](n)`
-    call: ({ name, args: [text, at] }) => name === 'charCodeAt' && isText(text?.v) && things.add(text.v, at ? at.v : 0),
+    call: ({ name, args }) => {
+      const piece = pieceOf(name, args.map((node) => node?.v)); // prettier-ignore
+      if (piece) things.add(piece.text, piece.at);
+    },
     head: () => shadow.cutRound(),
   });
   shadow.run(stepsOf(records));

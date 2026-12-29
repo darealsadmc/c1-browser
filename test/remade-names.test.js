@@ -27,3 +27,34 @@ for (const [name, text] of [
     assert.equal(vm.reading.state, 'fits', code);
     assert.equal(new Function(`return (${code})`)()(text), expected([text]));
   });
+
+// h = h * 31 + 7, xor x, nine times. Every handler is made anew right before it runs, under a number that counts on.
+const BODIES = {
+  1: 'r[0] = Math.imul(r[0], 31) + 7 | 0',
+  2: 'r[0] = r[0] ^ r[1]',
+  3: 'r[2] = r[2] - 1',
+  4: 'if (r[2]) p = 0',
+  5: 'out = r[0]',
+};
+const MAKES = {
+  'its own name': '(0, eval)("(function a" + ++n + "() { " + B[op] + " })")',
+  'its own name, used inside': '(0, eval)("(function a" + ++n + "() { a" + n + ".ran = 1; " + B[op] + " })")',
+  'a variable in it': '(0, eval)("(function () { var a" + ++n + " = 1; " + B[op] + " })")',
+  'a comment in new Function': 'new Function("/* " + ++n + " */" + B[op])',
+};
+const remade = (make, from) => `var n = ${from}, B = ${JSON.stringify(BODIES)}, H = {}, out;
+  var C = [1, 2, 1, 3, 4, 5], r = [1, 5, 9], p = 0;
+  (function () { while (out === undefined) { const op = C[p++]; H[op] = ${make}; H[op](); } return out; })()`;
+for (const [what, make] of Object.entries(MAKES))
+  test(`a number that gets a digit more is no other handler: ${what}`, { skip, timeout: 60000 }, async () => {
+    let expected = 1;
+    for (let k = 0; k < 9; k++) expected = Math.imul(Math.imul(expected, 31) + 7 ^ 5, 31) + 7 | 0; // prettier-ignore
+    for (const from of [500, 95, 9995]) {
+      const file = path.join(folder, `${Object.keys(MAKES).indexOf(what)}-${from}.js`);
+      fs.writeFileSync(file, remade(make, from));
+      const vm = await vmOpener(null)(file);
+      assert.deepEqual([vm.explained.score.opcodes, vm.explained.score.explained], [5, 5]);
+      assert.equal(vm.reading.state, 'fits');
+      assert.equal(vm.reading.detail, String(expected));
+    }
+  });

@@ -25,6 +25,14 @@ const KNOWN = {
       for (let k = 0; k < 300; k++) sum += text[names[k % 1]](k % 20); sum`,
     most: [['string', 300, 20]],
   },
+  'pieces of a text, also with a borrowed function': {
+    script: `const text = 'abcdefghijklmnopqrst', { slice, charCodeAt } = ''; let out = 0;
+      for (let k = 0; k < 100; k++) {
+        out += text.slice(k % 20, (k % 20) + 2).length + slice.call(text, k % 20, (k % 20) + 2).length;
+        out += charCodeAt.call(text, k % 20) + text.charAt(k % 20).length + text.at().length;
+      } out`,
+    most: [['string', 500, 20]],
+  },
   'a list with a getter': {
     script: `${LIST} Object.defineProperty(list, 5, { get() { return sum & 1; } });
       for (let k = 0; k < 200; k++) sum += list[k % 40]; sum`,

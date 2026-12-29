@@ -7,10 +7,10 @@
 //   does the work of the script happen inside of it, or is it only a helper on the way
 //
 // The one that is taken is then tried with inputs that nobody recorded, see src/trial.js.
+import { elsewhereText, signsOf, unexplainedText } from './against.js';
 import { dispatchFrom, doingLikeOne } from './call-sites.js';
 import { decompile } from './decompile.js';
 import { explain } from './explain.js';
-import { isVm } from './is-vm.js';
 import { findDispatch, lift } from './lift.js';
 import { TooMuch } from './limit.js';
 import { tryOnRecorded } from './recorded-result.js';
@@ -22,27 +22,13 @@ const HALF = 0.5;
 const NEARLY = 0.9; // Of its steps, for one that is taken although its result could not be checked
 const LARGEST = 10e6; // Bytes of steps, about 5 million of them, of a trace that is lifted from a place by what it does
 const MOST_READ = 10e6; // Bytes of steps, over all places together, after which no other place is tried
-const percent = (x) => `${Math.round(x * 100)}%`;
-
-const WHY = {
-  parser: 'the numbers it reads pick no instructions that differ',
-  list: 'each number stands at one place of its list and always leads to the same next one, as in flattened code',
-};
-
+const OTHER_ANSWER =
+  'the script gave something else in the end, so this is only a part of what it did, or it did not use it';
+const NO_ANSWER = 'the script itself gave nothing back, so nothing tells whether this is all that it did';
 const SAME_EACH_TIME = 'it takes nothing from outside, gives the same each time';
 const ONLY_THAT = 'it was tried with no other input';
 export const RESTS = 'it takes for granted what was the same each time, and nothing proves that';
 export const MOST_NAMED = 20; // Things that are taken for granted
-const TEXT =
-  'it reads each list once, one piece after another, and most of the numbers do the same, as the letters of a text do';
-
-/** The share of the steps of V8 that ran inside the runs, from the moment when the first of them began. */
-export function workOf({ runs, steps, total }) {
-  const outer = runs.filter((r) => !r.parent);
-  if (!outer.length || !steps.length) return 0;
-  const inside = outer.reduce((sum, r) => sum + Math.min(r.until, total) - r.from, 0);
-  return inside / Math.max(1, total - outer[0].from);
-}
 
 // Its first run began with nothing but the list it reads and values that its own code sets, such as `var bits = 0`, and
 // called nobody, so it gives the same for the same list. An input can be 0 or null as well.
@@ -51,6 +37,13 @@ const isList = (value, program) => (value instanceof Ref ? value.id : typeof val
 const isWithoutInput = ({ params }, { steps, runs: [{ asWritten, program }] }) =>
   params.every(({ value, f }) => isList(value, program) || (!value && f?.[0] === 'var' && asWritten.has(f[1]))) &&
   steps.every((s) => s.stretches.every((x) => !x.calls.length));
+
+// Whether the script gave in the end what a run of the VM gave: null if it gave nothing, as most scripts of a page do.
+const isAnswer = (runs) => {
+  const ends = runs.filter((r) => r.gave !== undefined && r.end !== undefined);
+  if (!ends.length) return null;
+  return ends.some(({ gave, end }) => (gave instanceof Ref ? gave.id === end?.id : Object.is(gave, end)));
+};
 
 // A reader of data goes through its list from one end to the other as well.
 function askStraight(one, { hasOperands, isOneByOne, programs }) {
@@ -81,15 +74,13 @@ export async function judge(records, dispatch, runScript, known = {}) {
   }
   const { lifted } = one;
   if (!lifted.steps.length) return { ...one, against: ['no instruction could be cut out'] };
+  const { signs, work, missing, kind } = signsOf(lifted, dispatch);
+  const { verdict, back } = signs;
   // What was counted at this place and not cut out has become a part of the instruction before. The formula of that one
   // is right for the recorded input, so its result says nothing.
-  const missing = dispatch.count - lifted.cut;
-  if (missing > 0) one.against.push(`${missing} of its ${dispatch.count} steps could not be told apart from the one before`); // prettier-ignore
-  const signs = isVm(lifted);
-  const { verdict, back, isText } = signs;
-  one.work = workOf(lifted);
-  if (isText) return { ...one, verdict, explained: known.explained, against: [TEXT] };
-  if (WHY[verdict]) return { ...one, verdict, explained: known.explained, against: [WHY[verdict]] };
+  if (missing) one.against.push(missing);
+  one.work = work;
+  if (kind) return { ...one, verdict, explained: known.explained, against: [kind] };
   const { explained = explain(lifted) } = known;
   const made = decompile(lifted, explained);
   one.takesNothing = isWithoutInput(made, lifted);
@@ -99,23 +90,30 @@ export async function judge(records, dispatch, runScript, known = {}) {
   if (result === 'other' || result === 'nothing') one.against.push(why);
   if (result === 'stopped') one.doubts.push(`its result could not be checked: ${why}`);
   if (!signs.back) askStraight(one, signs);
-  if (one.work < HALF) {
-    const elsewhere = `${percent(1 - one.work)} of what the script did from then on happened outside of it`;
-    // One that went back in its list is a program, but it can be a small part of a page.
-    (back || result === 'same' ? one.doubts : one.against).push(elsewhere);
-  }
+  // One that went back in its list is a program, but it can be a small part of a page.
+  const elsewhere = elsewhereText(work);
+  if (elsewhere) (back || result === 'same' ? one.doubts : one.against).push(elsewhere);
+  const unexplained = unexplainedText(explained.score);
+  if (unexplained) one.doubts.push(unexplained);
+  one.isAnswer = isAnswer(lifted.runs);
+  if (/^(same|stopped)$/.test(result) && one.isAnswer === false) one.doubts.push(OTHER_ANSWER);
   if (result === 'same' && !one.against.length) one.made = made;
   return { ...one, verdict, explained };
 }
 
-const isEnough = ({ against, doubts, tried, work, explained }) => {
+const isEnough = ({ against, doubts, tried, work, explained, isAnswer: isIt }) => {
   if (against.length || (tried.verdict !== 'same' && doubts.length > 1)) return false;
-  if (tried.verdict === 'same') return work >= HALF;
+  if (tried.verdict === 'same') return work >= HALF && isIt !== false; // Another place may give what the script gave
   const { steps, stepsExplained } = explained.score;
   return work >= HALF && stepsExplained >= steps * NEARLY;
 };
 const RESULT = ['stopped', 'same'];
-const rank = ({ tried, work, dispatch }) => [RESULT.indexOf(tried.verdict), work, dispatch.count];
+const rank = ({ tried, isAnswer: isIt, work, dispatch }) => [
+  RESULT.indexOf(tried.verdict),
+  isIt === false ? 0 : 1,
+  work,
+  dispatch.count,
+];
 const isBetter = (a, b) => {
   const [x, y] = [rank(a), rank(b)];
   const n = x.findIndex((v, k) => v !== y[k]);
@@ -200,7 +198,8 @@ export function readingOf({ chosen, others }) {
   const candidates = all.sort((a, b) => a.number - b.number);
   if (!chosen)
     return { state: 'none', why: ['no place was found whose program gives what the script got'], candidates };
-  const { tried, against, doubts, takesNothing, rests = [] } = chosen;
+  const { tried, against, takesNothing, rests = [] } = chosen;
+  const doubts = chosen.isAnswer === null ? [...chosen.doubts, NO_ANSWER] : chosen.doubts;
   const says = (state, why) => ({ state, why, detail: tried?.detail, compared: tried?.compared, candidates });
   if (against.length) return says('wrong', against);
   // One that was not run, as in a page, rests on the same things.
