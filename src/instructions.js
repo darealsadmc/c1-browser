@@ -182,7 +182,7 @@ class Fixed {
     return false;
   }
 }
-// What the recording says about formulas of a step. In a loop one formula has a value for each round, so it has none here.
+// What the recording says about formulas of a step. In a loop a formula has a value for each round, so it has none here.
 function knownIn(step) {
   const known = new Map();
   for (const s of step.stretches)

@@ -3,8 +3,8 @@
 import { num, isNum } from './flow.js';
 
 const VIEWS = {
-  Uint8Array, Int8Array, Uint8ClampedArray, Uint16Array, Int16Array, Uint32Array, Int32Array, Float32Array, Float64Array,
-  BigInt64Array, BigUint64Array,
+  Uint8Array, Int8Array, Uint8ClampedArray, Uint16Array, Int16Array, Uint32Array, Int32Array,
+  Float32Array, Float64Array, BigInt64Array, BigUint64Array,
 }; // prettier-ignore
 const LARGEST = 1 << 16; // Bytes
 

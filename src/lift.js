@@ -37,8 +37,8 @@ const follow = (node, path) =>
     .split('.')
     .slice(1)
     .reduce((at, n) => at?.args[n], node);
-// A program can lie in pieces, such as `page(p >> 6)[p & 63]`: then the address is `p`, not the place in the piece. Gives
-// { program, address }, the number of the object and the node of the address. All pieces that come from one place, a
+// A program can lie in pieces, such as `page(p >> 6)[p & 63]`: then the address is `p`, not the place in the piece.
+// Gives { program, address }, the number of the object and the node of the address. All pieces that come from one place, a
 // function or a list of lists, are one program.
 function unitOf({ args: [object, key] }, pieces) {
   const id = object.v instanceof Ref ? object.v.id : object.v;
@@ -785,7 +785,7 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions,
   };
   shadow.run(stepsOf(records), most);
   finish(null);
-  giveOneName({ runs, steps });
+  giveOneName(steps);
   const variables = namesOfVariables(records, runs);
   const programs = programsOf(records); // Copies of what the interpreter read, the newest last
   states?.done();

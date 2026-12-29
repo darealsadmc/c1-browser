@@ -6,8 +6,8 @@ import { Ref } from './shadow.js';
 
 const isRegister = (name) => /^f\d+\./.test(name);
 
-/** Rewrites the formulas of all steps. `runs` and `steps` are those of src/lift.js. */
-export function giveOneName({ runs, steps }) {
+/** Rewrites the formulas of all steps. `steps` are those of src/lift.js. */
+export function giveOneName(steps) {
   const held = new Map(); // Variable -> Map run -> the object it held, or null if there were several
   const written = new Set();
   const see = (name, run, v) => {
