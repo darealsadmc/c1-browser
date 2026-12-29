@@ -59,6 +59,9 @@ export function coveredBy(text) {
   return out;
 }
 
+/** Whether this is a word of C1's sentences, of JavaScript or of the browser's interfaces. */
+export const isKnownWord = (word) => !!ownPhrases() && isWord(word.toLowerCase());
+
 const LONGEST = 400; // Characters of a sentence, as far as one is looked for
 const MOST_WORDS = 4;
 let programs;

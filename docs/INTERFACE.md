@@ -129,7 +129,9 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   ends the old one. The filter, the site and the chosen time hold for it too.
 - Keys: `Ctrl+K` go to, `[` and `]` back and forward, `/` filter, up and down or `j` and `k` rows, `Esc` close, `1` to `9` the first nine views, `c` the
   code pane. In the Code view `Ctrl+F` search, `n` and `p` next and last recorded place.
-- Requests copy as cURL or `fetch` with their cookies, bytes are shown as a hex dump.
+- Requests copy as cURL for bash, cmd or PowerShell or as `fetch`, with their cookies and the whole body. When a part of the body was not
+  recorded, or a shell cannot hold it, the button says so and copies nothing (`interface/copy.js`, `interface/copy-windows.js`,
+  `src/whole-upload.js`). Bytes are shown as a hex dump.
 - Code without an address is named like in DevTools, `VM70:2:5`. Scripts Brave itself runs in a page are left out; `world:` shows them.
 
 ## Code

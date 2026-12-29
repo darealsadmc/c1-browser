@@ -148,9 +148,8 @@ of which only the seed is kept.
 ## Order
 
 `Turns` say in which order the browser started code: timers, events, messages, answers. `c1 replay` names the first turn that came in another
-order. Most of it follows by itself, because network answers come from the same machine at once and timers see the recorded clock. Two things
-would still move, and a replay holds them until it is their turn: **timers** that are due at nearly the same time, and **messages** of
-dedicated workers, of windows and over ports. `core/c1/turn_order.cc` does it, and only in a replay.
+order. On small pages most of it follows by itself. Two things are held until it is their turn: **timers** that are due at nearly the same time,
+and **messages** of dedicated workers, of windows and over ports. `core/c1/turn_order.cc` does it, and only in a replay.
 
 - The tape of the first page of a thread carries the turns of the thread, with reasons as text, because their numbers differ between runs.
   `OrderBook` in `src/order.js` and `Describe()` in `recorder.cc` must make the same text. The event that hands over a message goes by the
@@ -164,7 +163,15 @@ dedicated workers, of windows and over ports. `core/c1/turn_order.cc` does it, a
 - When nothing moves for a second, what waits longest goes first. After five of those in a row this is another run, and nothing is held any more.
 - Between threads nothing else is needed: a message cannot come before it was sent.
 
-Not held: redraws, events, promises, network answers and the first run of a script.
+Not held: redraws, events, promises, network answers and the first run of a script. A large page therefore leaves the recorded order early, and
+at another place in each replay. Each of these is decided by real time, which no tape gives back:
+
+- The HTML parser gives the thread back when it has worked for 10 ms (`GetDefaultTimedBudget` in `html_document_parser.cc`). Whether a redraw or an
+  event comes between two scripts of the page depends on whether the first ended after 9.8 or 10.1 ms.
+- The `error` or `load` of an image or script comes when its answer comes. An answer that is faster than the recorded one is as wrong as a slower one.
+- While the head is parsed, Blink sends only two requests of medium priority at once (`resource_load_scheduler.cc`).
+
+`same` in the report is the place of the first difference. It does not say how many turns came in order after that.
 
 **No waiting.** With `--c1-replay-fast`, which `src/replay.js` gives, a timer that is next in the order and already set goes off at once. The
 clocks say what they said in the recording, so the page cannot tell.
