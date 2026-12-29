@@ -12,7 +12,7 @@ const told = ({ tape, api, call }) => ({ page: tape, api: spokenName(api), call:
 const spot = ({ url, line, column, fn }) => fromPage('script', { name: fn, url, line, column });
 const runsOf = (tape, api) => tape.apis.get([...tape.apis.keys()].find((n) => plainName(n) === plainName(api)));
 
-export function stepVerbs(store, { str, int, flag, alone, open, run = replayRun }) {
+export function stepVerbs(store, { str, int, flag, alone, open, sessionOf, run = replayRun }) {
   let stepper = null;
   let borrowed = null; // The store of a recording that is not saved, while it is replayed
   let tapes = [];
@@ -29,10 +29,10 @@ export function stepVerbs(store, { str, int, flag, alone, open, run = replayRun 
   // Where the replay comes from: { from, id, mark }, with the record of the event when one is named.
   const sourceOf = ({ id, recording, event }) => {
     if (recording === undefined) {
-      if (event === undefined) return { from: store, id };
+      if (event === undefined) return { from: store, id: sessionOf(id).id };
       const row = store.all('SELECT instance, data FROM events WHERE id=?', event)[0];
       if (!row) throw new Error(`No event ${event}`);
-      return { from: store, id: row.instance, mark: JSON.parse(row.data).mark };
+      return { from: store, id: sessionOf(row.instance).id, mark: JSON.parse(row.data).mark };
     }
     const { session, files, itemOf } = open(recording);
     // A replay shows everything the page did, so it cannot leave a site out.
