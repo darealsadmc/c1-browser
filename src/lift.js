@@ -91,6 +91,7 @@ const positionOf = (address, moving) => {
   return moving === FRESH || (isIndex(node.args[1].v) && node.args[1].op !== 'const') ? node : null;
 };
 const HALF = 0.5;
+export const LOOKED = 3e7; // Steps in which a dispatcher is looked for, when the first ones have none
 const place = (f, i) => `${f.code.number}:${i.offset}`;
 // A handler has a number, or a name that is no word in the code but was read or put together, such as `'m' + n`.
 const isPicked = (key) => isNumber(key.v) || (typeof key.v === 'string' && key.op !== 'const');
@@ -170,9 +171,11 @@ const isShared = ({ places, count }, sites) =>
 // bytecode that reads the program, if a person knows it.
 export function findDispatch(records, { most = 3e6, which = 1, plain, fetch, isKept } = {}) {
   // The last instruction can read the number of the next one before the loop begins again. Then only a second look
-  // finds it, which forgets nothing between two choices.
+  // finds it, which forgets nothing between two choices. The third goes on where a VM begins late.
   if (isKept === undefined) {
-    for (const how of [{ isKept: false }, { isKept: true }]) {
+    const looks = [{ isKept: false }, { isKept: true }, { isKept: false, plain: true, most: LOOKED }];
+    for (const how of looks) {
+      if (how.most && (most >= LOOKED || decodersOf(records, most).isWhole)) break;
       const found = findDispatch(records, { most, which: 1, plain, fetch, ...how });
       if (!found) continue;
       return which === 1 ? found : findDispatch(records, { most, which, plain, fetch, ...how });
