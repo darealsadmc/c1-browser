@@ -381,7 +381,6 @@ body:not(.below) .arrange::before { transform: rotate(-90deg); }
 .name-form .name { order: -2; grid-column: 1 / -1; max-width: 320px; font: var(--code); }
 .texts p { margin: 0 0 6px; font: var(--code); overflow-wrap: anywhere; }
 .sure { color: var(--ink); }
-.sure[data-state="checked"] { color: var(--good); }
 .sure[data-state="wrong"], .sure[data-state="none"] { color: var(--bad); }
 .row[data-off] { opacity: 0.5; }
 .row[data-together] { box-shadow: inset 2px 0 var(--brand); }

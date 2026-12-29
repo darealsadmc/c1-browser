@@ -246,10 +246,14 @@ export const CASES = [
   ...others(3, 'js-vm-guard', '1.0.16', 'guard', 'plain'),
   ...others(4, 'js-vm-guard', '1.0.16', 'guard', 'packed'),
   ...others(5, 'krakvm', '1.0.0', 'krak', 'plain'),
-  ...all('blind', 7, 'the blind VM: handlers in registers that change place, a rolling key, decoded piece by piece', [
-    ...Object.keys(PROGRAMS).map((name) => [`blind/${name}`, blind(name, { seed: 1, nested: false })]),
-  ]),
-  ...all('blind', 8, 'the blind VM with a second, different VM inside it', [
+  // Blind once. Its formulas were read while the lifter was changed, see docs/BENCHMARK.md.
+  ...all(
+    'known',
+    7,
+    'the first blind VM: handlers in registers that change place, a rolling key, decoded piece by piece',
+    [...Object.keys(PROGRAMS).map((name) => [`blind/${name}`, blind(name, { seed: 1, nested: false })])],
+  ),
+  ...all('known', 8, 'the first blind VM with a second, different VM inside it', [
     ...Object.keys(PROGRAMS).map((name) => [`blind-nested/${name}`, blind(name, { seed: 1, nested: true })]),
   ]),
   ...(second

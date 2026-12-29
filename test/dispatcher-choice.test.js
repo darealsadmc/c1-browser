@@ -71,7 +71,7 @@ for (const input of ['5', '0', 'null', 'false']) {
   test(`a VM that was given ${input} is a VM`, { skip }, async () => {
     const { recording } = await run(simple(input), true, undefined, ['--steps']);
     const reading = readingOf(await chooseVm(recording.records, resultOf));
-    assert.equal(reading.state, 'checked', reading.candidates[0]?.dropped);
+    assert.equal(reading.state, 'fits', reading.candidates[0]?.dropped);
   });
 }
 
@@ -95,7 +95,7 @@ for (const [how, take] of Object.entries({
   test(`a handler in an object is found, ${how}`, { skip }, async () => {
     const { recording } = await run(boxed(take), true, undefined, ['--steps']);
     const reading = readingOf(await chooseVm(recording.records, resultOf));
-    assert.equal(reading.state, 'checked', JSON.stringify(reading));
+    assert.equal(reading.state, 'fits', JSON.stringify(reading));
   });
 }
 
@@ -132,7 +132,7 @@ const CHAIN = (input) => `(function (input) {
 test('handlers that each pick the next one are one dispatcher', { skip }, async () => {
   const [records] = await traceOf(CHAIN(5));
   const choice = await chooseVm(records, resultOf);
-  assert.equal(readingOf(choice).state, 'checked');
+  assert.equal(readingOf(choice).state, 'fits');
   const { dispatch, lifted, explained } = choice.chosen;
   assert.ok(dispatch.places.size > 3);
   assert.equal(lifted.steps.length, 12);

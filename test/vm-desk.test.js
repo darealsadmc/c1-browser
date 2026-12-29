@@ -10,6 +10,7 @@ import { VmDesk } from '../src/vm-desk.js';
 import { skip } from './hook.js';
 import { Site } from './shop.js';
 import { LOOP, folderOf, traceFile } from './vm-loop.js';
+import { PROGRAMS, vm } from './window-vm.js';
 
 const PIECE = 1000; // Smaller than a record, so that the pieces have to be put together
 const deskOf = (file, tell) => {
@@ -47,6 +48,16 @@ test('a step has its address, its values, and the steps before and after it at t
   assert.equal(desk.next({ address: 6, n: 5 }).n, 8);
   assert.equal(desk.next({ address: 6, n: 11 }).n, 2, 'from the beginning again');
   assert.deepEqual([desk.moment({ n: 14 }).before, desk.moment({ n: 14 }).after], [-1, -1]);
+});
+
+test('the program comes with what it takes for granted', { skip }, async (t) => {
+  const desk = deskOf(await traceFile(t, vm(PROGRAMS['called twice'], [48, 18])));
+  await desk.open();
+  const { assumed } = desk.program({ run: 1 });
+  assert.match(assumed.join('; '), /^an address to go back to left alone in /);
+  const plain = deskOf(await traceFile(t, LOOP));
+  await plain.open();
+  assert.deepEqual(plain.program({ run: 1 }).assumed, []);
 });
 
 test('the program, the course of the address, and when each register was written', { skip }, async (t) => {

@@ -1,4 +1,6 @@
 // Saves requests, answers and WebSocket frames of a browser session. Captures and live sessions both use it.
+import { RequestHeads } from './request-heads.js';
+
 const J = JSON.stringify;
 export const NETWORK = { maxTotalBufferSize: 5e8, maxResourceBufferSize: 2e8, maxPostDataSize: 5e7 };
 
@@ -10,16 +12,29 @@ export function networkRecorder({ store, instance, cdp, places, targetOf, track,
   const live = new Map(), sockets = new Map(), asked = new Map();
   // A worker's script or a frame from another site is asked for by the page, but its own session reports the answer. Ids are unique.
   const keyOf = (s, id) => live.get(`${s}:${id}`)?.hops.length ? `${s}:${id}` : asked.get(id) ?? `${s}:${id}`;
-  const entry = key => { let r = live.get(key); if (!r) live.set(key, r = { hops: [], reqX: [], resX: [] }); return r; };
+  const entry = key => { let r = live.get(key); if (!r) live.set(key, r = { hops: [], heads: new RequestHeads(), written: [] }); return r; };
   const placeOf = where => J(places.of({}, where));
-  function finishHead(r, i, res) {
-    places.names({ headers: res.headers });
-    store.update('requests', r.hops[i], { status: res.status, mime: res.mimeType, resp_headers: J(r.resX[i] ?? res.headers) });
+  // Headers that came can also change what belongs to the requests before.
+  function writeHeads(r) {
+    for (const [n, { sent, got }] of r.heads.all().entries()) {
+      const heads = { req_headers: J(sent), ...(got && { resp_headers: J(got) }) };
+      const text = J(heads);
+      if (!r.hops[n] || r.written[n] === text) continue;
+      r.written[n] = text;
+      store.update('requests', r.hops[n], heads);
+    }
   }
-  function extraInfo(p, s, list, column) {
+  function finishHead(r, res, isFromNetwork) {
+    places.names({ headers: res.headers });
+    store.update('requests', r.hops.at(-1), { status: res.status, mime: res.mimeType });
+    r.heads.answer(res, isFromNetwork);
+    writeHeads(r);
+  }
+  function extraInfo(p, s, add) {
     places.names({ headers: p.headers });
-    const r = entry(`${s}:${p.requestId}`), i = r[list].push(p.headers) - 1;
-    if (r.hops[i]) store.update('requests', r.hops[i], { [column]: J(p.headers) });
+    const r = entry(`${s}:${p.requestId}`);
+    add(r.heads);
+    writeHeads(r);
   }
   function frame(p, s, direction) {
     const { opcode, payloadData } = p.response;
@@ -30,11 +45,14 @@ export function networkRecorder({ store, instance, cdp, places, targetOf, track,
   const on = {
     'Network.requestWillBeSent': (p, s) => {
       const key = `${s}:${p.requestId}`, r = entry(key), q = p.request;
-      if (p.redirectResponse) finishHead(r, r.hops.length - 1, p.redirectResponse);
+      if (p.redirectResponse) finishHead(r, p.redirectResponse, p.redirectHasExtraInfo);
       places.names({ headers: q.headers, initiator: p.initiator });
       const place = placeOf({ frame: p.frameId, session: s, urls: [q.url, p.documentURL] });
-      const id = store.insert('requests', { instance, place, target: targetOf(s), url: q.url + (q.urlFragment ?? ''), method: q.method, type: p.type, req_headers: J(r.reqX[r.hops.length] ?? q.headers), initiator: J(p.initiator) });
-      r.hops.push(id); asked.set(p.requestId, key);
+      const id = store.insert('requests', { instance, place, target: targetOf(s), url: q.url + (q.urlFragment ?? ''), method: q.method, type: p.type, initiator: J(p.initiator) });
+      r.heads.ask(q.url, q.headers);
+      r.hops.push(id);
+      writeHeads(r);
+      asked.set(p.requestId, key);
       // The browser's own question before a cross-site request. Its answer is only headers.
       r.headersOnly = p.initiator.type === 'preflight' || q.method === 'HEAD';
       // Worker blob: loads never report completion on the page session; their source is saved as a script instead.
@@ -47,9 +65,9 @@ export function networkRecorder({ store, instance, cdp, places, targetOf, track,
       }
     },
     // ExtraInfo carries the real wire headers (cookies included) and may arrive before or after the main event.
-    'Network.requestWillBeSentExtraInfo': (p, s) => extraInfo(p, s, 'reqX', 'req_headers'),
-    'Network.responseReceivedExtraInfo': (p, s) => extraInfo(p, s, 'resX', 'resp_headers'),
-    'Network.responseReceived': (p, s) => { const r = live.get(keyOf(s, p.requestId)); if (r?.hops.length) finishHead(r, r.hops.length - 1, p.response); },
+    'Network.requestWillBeSentExtraInfo': (p, s) => extraInfo(p, s, heads => heads.addSent(p.headers)),
+    'Network.responseReceivedExtraInfo': (p, s) => extraInfo(p, s, heads => heads.addGot(p.headers, p.statusCode)),
+    'Network.responseReceived': (p, s) => { const r = live.get(keyOf(s, p.requestId)); if (r?.hops.length) finishHead(r, p.response, p.hasExtraInfo); },
     'Network.loadingFinished': (p, s) => {
       const key = keyOf(s, p.requestId), r = live.get(key), id = r?.hops.at(-1);
       inflight.delete(key);
@@ -67,7 +85,8 @@ export function networkRecorder({ store, instance, cdp, places, targetOf, track,
     // As one request, which is how the recording of the engine has it too.
     'Network.webSocketCreated': (p, s) => {
       sockets.set(`${s}:${p.requestId}`, p.url);
-      const row = { instance, target: targetOf(s), url: p.url, method: 'WebSocket', type: 'WebSocket' };
+      const place = placeOf({ session: s, urls: [p.url] });
+      const row = { instance, place, target: targetOf(s), url: p.url, method: 'WebSocket', type: 'WebSocket' };
       entry(`${s}:${p.requestId}`).hops.push(store.insert('requests', { ...row, initiator: J(p.initiator ?? { type: 'other' }) }));
     },
     'Network.webSocketWillSendHandshakeRequest': (p, s) => ofSocket(p, s, { req_headers: J(p.request.headers) }),
