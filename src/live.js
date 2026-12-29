@@ -8,6 +8,7 @@ import path from 'node:path';
 import { whoSet } from './cookie-answers.js';
 import { launch } from './browser.js';
 import { Activity, CATEGORIES } from './activity.js';
+import { Ahead } from './ahead.js';
 import { DebuggerPlaces } from './debugger-places.js';
 import { EngineItems } from './engine.js';
 import { NOBODY_KNOWN, RealmPlaces, sitesOf } from './hidden-places.js';
@@ -151,15 +152,17 @@ async function watched(url, { headless = false, shields = true, every = 1000, ar
   const named = f => ({ ...f, fn: f.fn || (f.range ? '(no name)' : '(top level)') });
   function explain(c) { const r = requests.get(c.request); if (!r) { causes.set(c.request, c); return; } causes.delete(c.request); change(r, { ...(!r.exact && { who: c.who ?? r.who, stack: c.stack }), why: c.why.length ? c.why : r.why, worker: c.worker ?? r.worker, pid: c.pid, page: r.page ?? c.page }); }
 
+  const ahead = new Ahead(r => realms.ahead(r.fields, r.time));
   const engine = browser.recording ? new EngineItems(store && (s => store.insert('scripts', { instance, place: JSON.stringify(ranIn({}, s, s.frame ? activity.pageOf(s.frame) : workerPages.get(s.worker))), target: (s.frame ? activity.pageOf(s.frame) : workerPages.get(s.worker)) ?? null, url: s.url, kind: s.kind,
-    hash: store.put(Buffer.isBuffer(s.source) ? s.source : Buffer.from(s.source)), stack: s.stack.length ? JSON.stringify(s.stack) : null, line: s.line, col: s.column, world: s.world, failed: s.failed ? 1 : null })), undefined, (id) => store?.script(id), (s) => { ranIn(undefined, s); return false; }) : null, unexplained = new Map(); let readTo = 0;
+    hash: store.put(Buffer.isBuffer(s.source) ? s.source : Buffer.from(s.source)), stack: s.stack.length ? JSON.stringify(s.stack) : null, line: s.line, col: s.column, world: s.world, failed: s.failed ? 1 : null })), ahead, (id) => store?.script(id), (s) => { ranIn(undefined, s); return false; }) : null, unexplained = new Map(); let readTo = 0;
   if (engine) engine.seen = r => { const { kind, process, fields: f } = r; if (kind === 'RealmBegin') realms.add(process, f, r.time); if (store) finished.push(...wire.feed([r])); if (kind === 'RealmBegin' && f.frame && !activity.pageOf(f.frame)) activity.frame(f.frame, f.top ?? f.frame, process); };
   const finished = [];
   function readRecorder() {
     const fd = fs.openSync(record), size = fs.fstatSync(fd).size, piece = Buffer.alloc(size - readTo);
     try { fs.readSync(fd, piece, 0, piece.length, readTo); } finally { fs.closeSync(fd); }
     readTo = size; const again = doubts.splice(0);
-    for (const i of [...engine.feed(piece), ...(stopped ? engine.rest() : [])]) {
+    ahead.add(piece);
+    for (const i of [...[...ahead.take(stopped)].flatMap(records => engine.feed(records)), ...(stopped ? engine.rest() : [])]) {
       if (i.kind === 'count' || i.kind === 'later') continue;
       const { frame, time } = i;
       if (i.kind === 'request') { if (i.request !== undefined) asked(i.request, i); else sentTo(i, time); continue; }

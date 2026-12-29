@@ -56,3 +56,16 @@ test('nobody knows what is around a frame whose page was never seen', () => {
   places.add(1, page(SHOP));
   assert.equal(places.isOut(inner), false, 'its page came later');
 });
+
+test('an empty document is around nothing yet, and pages count by their time, however late they are told', () => {
+  const blank = { url: 'about:blank', origin: 'null', frame: 'F1', top: 'F1', path: '0' };
+  const inner = frame(SHOP);
+  assert.deepEqual(placesOf([1, blank, 1], [2, inner, 9])(inner), ['shop.example', NOBODY_KNOWN]);
+  const places = new RealmPlaces();
+  places.add(1, blank, 1);
+  places.add(2, inner, 9);
+  assert.equal(places.unknown, 1);
+  places.ahead(page('https://later.example'), 12);
+  places.ahead(page(VAULT), 5);
+  assert.deepEqual([places.of(inner).toSorted(), places.unknown], [['shop.example', 'vault.example'], 0]);
+});

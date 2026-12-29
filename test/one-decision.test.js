@@ -1,5 +1,9 @@
 // One function decides whether an agent is told something of a site the person has hidden: isOut() in
 // src/hidden-places.js. The store asks it for every row (src/asker.js), so no verb can read one past it.
+//
+// The tests that read the source know the usual ways to write a guard, and no others. They do not see one that takes the
+// function or the list under another name, that is spread over lines or made with a loop, or that stands in a folder of
+// src/. The tests that ask every verb with planted words see what gets out, whatever the code looks like.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';

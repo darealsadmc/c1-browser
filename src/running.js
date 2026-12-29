@@ -154,7 +154,6 @@ export class Running {
     // Until the first piece is read only the name of the file tells the date, and that is when the piece began.
     const date = this.#session.dateAt(newest / 1e6) ?? dateOf(this.#name) + PIECE_MS;
     if (Math.abs(Date.now() - date) < SETTLED) return;
-    const waiting = this.#batches.quiet();
-    if (waiting) this.#session.feed(waiting);
+    this.#session.feed(this.#batches.quiet() ?? Buffer.alloc(0), true);
   }
 }

@@ -11,14 +11,14 @@ const ENDS_EARLY =
 export class Threads {
   #threads = new Map();
   #places;
+  #realms = [];
   constructor(hidden) {
     this.#places = new HiddenPlaces(hidden);
   }
   take(r) {
     if (r.kind === 'RealmBegin') {
       this.#places.add(r.process, r.fields, r.time);
-      if (this.#places.isOut(r.fields))
-        throw new Error('This recording holds a site that is hidden from agents, or a place of an unknown site');
+      this.#realms.push(r.fields);
     }
     if (!NEEDED.has(r.kind)) return;
     const key = `${r.process}:${r.stream}`;
@@ -31,6 +31,9 @@ export class Threads {
     return [...this.#threads.values()].some((t) => t.size);
   }
   sorted() {
+    // Only now every page is known. The record of one can stand behind those of a frame in it.
+    if (this.#realms.some((realm) => this.#places.isOut(realm)))
+      throw new Error('This recording holds a site that is hidden from agents, or a place of an unknown site');
     const found = [...this.#threads.values()].filter((t) => t.size).sort((a, b) => b.size - a.size);
     if (!found.length)
       throw new Error(

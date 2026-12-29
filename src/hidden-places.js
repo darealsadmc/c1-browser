@@ -7,6 +7,7 @@
 import { addressesIn, covers, siteInside } from './sites.js';
 
 export const NOBODY_KNOWN = 'unknown';
+const UNKNOWN = [NOBODY_KNOWN];
 const SAYS_NOTHING = /^(blob:|data:|about:|$)/i;
 
 /**
@@ -45,30 +46,53 @@ export const ownPlace = (url = '', origin = '') => {
 
 /**
  * A frame is of its own site and of every page around it: what runs in it can read their addresses, and what it did was
- * done in them. Records of two processes can come in the other order, so what is around is looked up when somebody asks.
+ * done in them. Records of two processes can come in the other order, so what is around is looked up when somebody asks,
+ * and ahead() takes the pages that are read already but not told yet (ahead.js).
  */
 export class RealmPlaces {
   #places = new WeakMap(); // Fields of a RealmBegin -> { own, top, time, isDeep, last }
   #byPath = new Map(); // Process and path -> Map of outermost frame -> fields
   #byFrame = new Map(); // Process and frame -> fields of the document that is there
   #inPage = new Map(); // Outermost frame -> all sites that ever were in it
-  #outermost = new Map(); // Outermost frame -> [{ time, own }] of the documents that were in it
+  #outermost = new Map(); // Outermost frame -> [{ time, own }] of the documents that were in it, by time
+  #isKnown = new WeakSet(); // Fields that ahead() has taken
+  #inner = []; // What is known of the frames in a page
+  #unknown = 0; // Of the others
   #now = 0;
+
   /** Frames and workers of which nothing says whose they are. */
-  unknown = 0;
+  get unknown() {
+    return this.#unknown + this.#inner.filter((known) => !known.isUnknown && this.#around(known) === UNKNOWN).length;
+  }
+
+  /** The document of a page or frame, before anybody asks whose something is that ran at that time. */
+  ahead(realm, time) {
+    const { url, origin, world, frame, top = frame } = realm;
+    if (world !== undefined || !frame || this.#isKnown.has(realm)) return;
+    this.#isKnown.add(realm);
+    const own = ownPlace(url, origin);
+    if (own) this.#inPage.set(top, both(this.#inPage.get(top) ?? [], own));
+    if (frame !== top) return;
+    // An empty document is around nothing yet: the page that a frame is in is still to come, or was never seen.
+    const documents = [...(this.#outermost.get(top) ?? []), { time, own: own ?? UNKNOWN }];
+    this.#outermost.set(top, documents.sort((a, b) => a.time - b.time)); // prettier-ignore
+  }
 
   /** The fields of a RealmBegin, and when it was. The one that made a place is always told before it. */
   add(process, realm, time = ++this.#now) {
     const { world, frame, top = frame, path } = realm;
+    this.ahead(realm, time);
     const own = this.#ownOf(process, realm);
     const isInner = !!frame && frame !== top;
-    this.#places.set(realm, { own, top: isInner ? top : undefined, time, isDeep: isInner && isNested(path) });
+    const isUnknown = own.includes(NOBODY_KNOWN);
+    const known = { own, top: isInner ? top : undefined, time, isDeep: isInner && isNested(path), isUnknown };
+    this.#places.set(realm, known);
     if (world !== undefined) return;
-    if (own.includes(NOBODY_KNOWN)) this.unknown++;
+    if (isUnknown) this.#unknown++;
+    if (isInner) this.#inner.push(known);
     if (frame) {
       this.#byFrame.set(`${process} ${frame}`, realm);
       this.#inPage.set(top, both(this.#inPage.get(top) ?? [], own));
-      if (!isInner) this.#outermost.set(top, [...(this.#outermost.get(top) ?? []), { time, own }]);
     }
     if (!path) return;
     const key = `${process} ${path}`;
@@ -92,7 +116,7 @@ export class RealmPlaces {
   // The document around it at that time, or the first one when its record is the later one.
   #around({ top, time }) {
     const documents = this.#outermost.get(top);
-    return (documents?.findLast((d) => d.time <= time) ?? documents?.[0])?.own ?? [NOBODY_KNOWN];
+    return (documents?.findLast((d) => d.time <= time) ?? documents?.[0])?.own ?? UNKNOWN;
   }
 
   /** Of a realm that no record began, nobody knows whose it is. Without a realm nothing ran there. */
@@ -152,6 +176,9 @@ export class HiddenPlaces {
   }
   add(process, realm, time) {
     this.#realms.add(process, realm, time);
+  }
+  ahead(realm, time) {
+    this.#realms.ahead(realm, time);
   }
   of(realm) {
     return this.#realms.of(realm);
