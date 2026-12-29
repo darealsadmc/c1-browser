@@ -6,6 +6,7 @@ import { hideMenu, showMenu } from './column-menu.js';
 import { morphChildren } from './morph.js';
 import { nameForm } from './name-form.js';
 import { Places } from './places.js';
+import { ReadablePane } from './readable-pane.js';
 
 const KEPT = 6; // Scripts that stay laid out
 const OPEN = 12; // Tabs of scripts
@@ -31,6 +32,8 @@ export class Code {
   #bar = el('div', { class: 'toolbar code-bar' });
   #tab; // The box of the tab
   #files = []; // Scripts that were opened there and not closed
+  #readable;
+  #both = el('div', { class: 'code-both' });
   #fileBar = el('div', { class: 'bar code-files', hidden: true });
   #dockBar = el('div', { class: 'toolbar code-bar' });
 
@@ -38,8 +41,10 @@ export class Code {
     this.#app = app;
     this.#ask = ask;
     this.#views.tab = this.#newView(() => this.#drawBar());
+    this.#readable = new ReadablePane({ ask, original: this.#views.tab, close: () => this.#drawBar() });
     this.#views.dock = this.#newView(() => this.#drawDock());
-    this.#tab = el('div', { class: 'code-pane' }, this.#fileBar, this.#bar, this.#views.tab.scroller);
+    this.#tab = el('div', { class: 'code-pane' }, this.#fileBar, this.#bar, this.#both);
+    this.#both.append(this.#views.tab.scroller, this.#readable.box);
     dock.append(this.#dockBar, this.#views.dock.scroller);
     this.#search.oninput = () => this.view.doc && this.view.find(this.#search.value);
     this.#search.onkeydown = (e) => {
@@ -86,6 +91,7 @@ export class Code {
     this.#marked.clear();
     this.#given.clear();
     this.#files = [];
+    this.#readable.forget();
     this.#drawFiles();
     for (const v of Object.values(this.#views)) v.clear();
   }
@@ -164,6 +170,10 @@ export class Code {
     else this.#put(this.view, { script });
     this.#drawBar();
   }
+  /** The source map of `c1 deobfuscate`: the script it belongs to, with its readable form beside it. */
+  async openReadable(text) {
+    await this.open({ script: await this.#readable.open(text) });
+  }
   focusSearch() {
     this.#search.focus();
     this.#search.select();
@@ -211,6 +221,7 @@ export class Code {
     this.#drawFiles();
     const { view } = this;
     const { doc } = view;
+    this.#readable.show(doc?.id);
     const known = this.#app.sources;
     const choose = el(
       'select',
@@ -248,6 +259,11 @@ export class Code {
             view.facts,
             digest && `   SHA-256 ${digest.slice(0, 12)}`,
           ),
+          this.#readable.has(doc.id) &&
+            button('Readable', () => this.#readable.toggle(), {
+              'aria-pressed': String(this.#readable.isShown),
+              title: 'The code that c1 deobfuscate made of it, at the same place',
+            }),
           button('Copy', (e) => this.#app.copy(view.copied(), e.target), {
             title: 'Copy the script the way it is shown',
           }),

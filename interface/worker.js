@@ -22,6 +22,7 @@ import { search, turns } from './search.js';
 import { uploadOf as openedUpload } from './sent.js';
 import { difference, jsonLines, slice } from './slice.js';
 import { digestOf } from './whole-values.js';
+import { placesFrom, SyncedSource } from './synced-source.js';
 import { behindOf, routesOf } from './behind.js';
 import { RequestFields, readField } from './request-fields.js';
 import { surfacesOf } from './surfaces.js';
@@ -233,6 +234,18 @@ const answers = {
     if (typeof s?.source !== 'string') throw new Error(s?.kind === 'wasm' ? 'WebAssembly: no text' : 'Source not recorded');
     return { id, url: s.url, text: s.source, line: s.line, column: s.column, copies: sameText(session.scripts, s).length, layout: layoutOf(s.source) };
   },
+  // The source map that `c1 deobfuscate` wrote, with the readable code of one of these scripts in it.
+  readable({ text }) {
+    const places = placesFrom(text), script = session.scripts.find(s => s.source === places.original);
+    if (!script) throw new Error('No script of this recording has the text that this map was made of');
+    readableOf.set(script.id, new SyncedSource(places));
+    return { script: script.id, doc: { id: `readable ${script.id}`, url: '', text: places.readable, line: 0, column: 0, copies: 1, layout: layoutOf(places.readable) } };
+  },
+  // Where a character of one side stands on the other one.
+  beside({ id, side, at }) {
+    const synced = readableOf.get(id);
+    return side === 'original' ? synced.besideOriginal(at) : synced.besideReadable(at);
+  },
   marks: ({ id, ...o }) => marksOf(chosen(o), new Map(sameText(session.scripts, session.scripts[id]).map(s => [s.id, new Places(s.source, s)]))),
   mark: ({ id }) => ({ mark: session.raws.get(id)?.mark }),
   // The browser writes the answer into the recording, so it comes a moment after the question.
@@ -283,6 +296,7 @@ async function readInside(query) {
   for (const name of insideOf(query))
     for (const [id, value] of await fields.values(session.items, readField(name))) (session.items[id - 1].inside ??= {})[name] = value;
 }
+const readableOf = new Map(); // Script -> its readable form beside it
 let marked = []; // Numbers of the events that have a mark
 onmessage = async ({ data }) => {
   // The first message says what to read: files, or the session of this browser.

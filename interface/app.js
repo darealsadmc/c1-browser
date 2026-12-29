@@ -1275,8 +1275,14 @@ $('keep').onclick = async () => {
   status.temporary = false;
   drawState();
 };
+// A source map belongs to a script of what is shown, a recording is shown in its place.
+async function readFiles(files) {
+  const maps = files.filter(f => /\.map$/i.test(f.name));
+  if (maps.length < files.length) read(files.filter(f => !maps.includes(f)));
+  for (const f of maps) try { await code.openReadable(await f.text()); } catch (e) { show(message(f.name, e.message)); }
+}
 $('files').onchange = e => {
-  if (e.target.files.length) read(e.target.files);
+  if (e.target.files.length) readFiles([...e.target.files]);
   e.target.value = '';
 };
 $('other').onchange = e => {
@@ -1287,7 +1293,7 @@ $('back').onclick = () => read(null);
 ondragover = e => e.preventDefault();
 ondrop = e => {
   e.preventDefault();
-  if (e.dataTransfer.files.length) read(e.dataTransfer.files);
+  if (e.dataTransfer.files.length) readFiles([...e.dataTransfer.files]);
 };
 $('full').onclick = () => window.open(location.href);
 $('full').hidden = innerWidth >= 900;

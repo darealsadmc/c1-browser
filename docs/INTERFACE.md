@@ -187,6 +187,8 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 - Search takes text, `/regular expression/`, `line:column` of the file and `@offset`. Capital letters in the search make it exact.
 - Tokens are found by looking back, not with a grammar. Text that is not JavaScript is shown too, but may break in odd places. The line at the
   top says from where brackets do not match.
+- **Readable code beside it.** Drop the map of `c1 deobfuscate <recording>:<script> --out a.js --map a.js.map` on the page. A press on one side
+  brings the other to the same place; `‹ ›` go through the copies, and the bar says when a place is only the nearest one or was written by C1.
 
 ## What it can do besides showing
 

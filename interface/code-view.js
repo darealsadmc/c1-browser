@@ -54,6 +54,7 @@ export class CodeView {
       asIs: false,
       closed: new Set(),
       chosen: -1,
+      pressed: undefined,
       here: null,
       query: '',
       hits: [],
@@ -79,6 +80,11 @@ export class CodeView {
   // Where the reader is, to come back to.
   get place() {
     return this.#doc && { id: this.#doc.id, at: this.#place().at };
+  }
+
+  // The character that was chosen last, by a press or by going there.
+  get chosenAt() {
+    return this.#state.pressed ?? this.#lines?.at[this.#state.chosen];
   }
 
   // Shows a script, at a character when one is given.
@@ -197,7 +203,7 @@ export class CodeView {
   goTo(at, { open = true, size = wordAt(this.#doc.text, at) } = {}) {
     const line = lineAt(this.#lines, at);
     if (open) this.#unfold(line);
-    Object.assign(this.#state, { chosen: line, here: [at, at + size] });
+    Object.assign(this.#state, { chosen: line, here: [at, at + size], pressed: at });
     const top = this.#rowOf(line) * ROW;
     const { scrollTop, clientHeight } = this.scroller;
     if (top < scrollTop + 2 * ROW || top > scrollTop + clientHeight - 4 * ROW)
@@ -335,7 +341,7 @@ export class CodeView {
       this.#arrange();
       return;
     }
-    this.#state.chosen = line;
+    Object.assign(this.#state, { chosen: line, pressed: this.#offsetAt(e) });
     if (at !== undefined) this.#state.here = [Number(at), Number(at) + wordAt(this.#doc.text, Number(at))];
     this.#fill();
     this.#on.moved();

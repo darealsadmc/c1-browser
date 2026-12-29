@@ -689,8 +689,9 @@ taken over carries its old place through all rounds (`src/origins.js`), also thr
 | `is_exact: true` | exactly this place. `false`: what is left of the statement around it; without `stands_at` nothing is left |
 
 A value that was put in stands for the place that used it, not for the list it came from. `--out FILE --map FILE` writes the same as a source map,
-which DevTools and editors read. `src/synced-source.js` is the data for a view of both sides: `lines()`, `toReadable(place)` and
-`toOriginal(place)`. Places count from 1 inside of the script; an inline script of a page begins further down in its file. Of a script that was
+which DevTools and editors read. The C1 page reads it as well: dropped there, it shows
+the readable code beside the original in the Code view (`x_c1` in the map holds what that needs). `src/synced-source.js` is the data behind it:
+`lines()`, `toReadable(place)` and `toOriginal(place)`. Places count from 1 inside of the script; an inline script of a page begins further down in its file. Of a script that was
 packed into a text, the original is the text that was taken out. A script that has the characters U+E8A0 to U+E8A3 itself cannot be followed.
 
 ## Two versions of a script
