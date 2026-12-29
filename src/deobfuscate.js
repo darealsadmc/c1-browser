@@ -407,9 +407,16 @@ function declareLate({ scope, change }) {
     const isSame = functionOf(first, scope.parents) === v.scope.node;
     if (!isFirst || !isSame || e.type !== 'AssignmentExpression' || e.operator !== '=' || e.left !== first) continue;
     if (s.type !== 'ExpressionStatement' || !isListed(s, scope.parents.get(s)) || change.has(s)) continue;
+    // What another step makes of the code around it in this round can be nothing, and the variable would be gone.
+    if (isInChange(s, { change, scope })) continue;
     if (!change.put(list, () => '')) continue;
     change.put(s, () => `var ${v.name} = (${change.of(e.right)});`);
   }
+}
+function isInChange(node, { change, scope }) {
+  let x = scope.parents.get(node);
+  while (x && !change.has(x)) x = scope.parents.get(x);
+  return !!x;
 }
 function functionOf(node, parents) {
   let x = parents.get(node);

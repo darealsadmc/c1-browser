@@ -18,3 +18,15 @@ for (const [name, statement] of Object.entries(BESIDE_UNUSED))
     assert.equal(vm.runInNewContext(code), vm.runInNewContext(source), code);
     assert.match(code, /Nothing in this script uses what follows/);
   });
+
+const DECLARED = {
+  'with another value later': 'var c; if (1 > 2) { c = 5; } if (x) { c = 6; } return typeof c + c;',
+  'with no other value': 'var c; if (1 > 2) { c = 5; } return typeof c + c;',
+  'in a branch that always runs': 'var c; if (2 > 1) { c = x; } else { c = 7; } return typeof c + c;',
+};
+for (const [name, body] of Object.entries(DECLARED))
+  test(`a variable first set in code that is dropped keeps its declaration, ${name}`, async () => {
+    const source = `function run(x) { ${body} } run(0) + run(1) + typeof c;`;
+    const { code } = await deobfuscate(source);
+    assert.equal(vm.runInNewContext(code), vm.runInNewContext(source), code);
+  });
