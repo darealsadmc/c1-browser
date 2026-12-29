@@ -6,6 +6,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { findRecording } from './opened.js';
 import { RecordingReader } from './recording.js';
+import { leftNote } from './replay.js';
 import { Threads } from './step-threads.js';
 import { traceRun } from './trace-run.js';
 
@@ -86,8 +87,9 @@ async function replayOf(store, { instance, script, hidden }, fetch) {
   if (!traced.length) throw new Error('The replay did not reach this script');
   const threads = new Threads(hidden);
   recording.records.forEach((r) => threads.take(r));
+  const left = leftNote(replay);
   const notes = [
-    ...(replay && !replay.same ? ['the replay left the recorded way, so this may not be what ran then'] : []),
+    ...(left ? [left] : []),
   ];
   const found = threads.sorted();
   found.notes.unshift(...notes);
