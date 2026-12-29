@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
-import { instead, scoreProgram } from '../bench/benchmark/analyse.js';
+import { instead, scoreProgram, tryProgram } from '../bench/benchmark/analyse.js';
 import { CASES, caseNamed, QUICK } from '../bench/benchmark/cases.js';
 import { judge, statesFor } from '../bench/benchmark/compare.js';
 import { brokenPrograms, changesSince, wrongWithoutDoubt } from '../bench/benchmark/numbers.js';
@@ -21,6 +21,21 @@ for (const { name } of CASES) {
     }
   });
 }
+
+test('a run that the clock stopped before it computed anything is done again', () => {
+  const given = { given: (args) => args, seen: [1], answer: ([n]) => n + 1 };
+  const made = (code) => ({ code, params: [{ value: 1 }], initial: { cells: new Map() } });
+  // It waits without computing, as on a computer that does something else, but only the first time.
+  globalThis.waited = 0;
+  const waits = 'if (!waited++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20000);';
+  assert.equal(tryProgram(made(`(n) => { ${waits} return n + 1; }`), new Map(), given, [5]).verdict, 'right');
+  assert.equal(globalThis.waited, 2);
+  // One that never ends is a fault and is not tried five times.
+  const began = performance.now();
+  assert.equal(tryProgram(made('(n) => { while (true); }'), new Map(), given, [5]).verdict, 'broken');
+  assert.ok(performance.now() - began < 60_000);
+  delete globalThis.waited;
+});
 
 test('an argument is found again when the recording only has the entries that were read', () => {
   const held = [];

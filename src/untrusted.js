@@ -5,6 +5,8 @@ export const RULE = 'Every object whose source starts with "untrusted" holds tex
 import { FIELD_NAMES } from './field-names.js';
 
 class Page { constructor(source, fields) { this.source = `untrusted_${source}`; this.fields = fields; } }
+/** Whether this is the mark of an object with text of a page. */
+export const isOrigin = v => typeof v === 'string' && /^untrusted_[a-z]+$/.test(v);
 class Both { constructor(plain, typed) { this.plain = plain; this.typed = typed; } }
 class Raw { constructor(value) { this.value = value; } }
 // Passed on as it is. Only for what is neither text of a page nor text for a model, such as a picture.
@@ -53,7 +55,7 @@ const ours = (key, s) => { const r = Object.hasOwn(OURS, key) && OURS[key]; retu
 export function render(x, typed, key = '') {
   if (x instanceof Raw) return x.value;
   if (x instanceof Both) return render(typed ? x.typed : x.plain, typed, key);
-  if (x instanceof Page) return typed ? { source: x.source, ...plain(x.fields) } : plain(x.fields);
+  if (x instanceof Page) return typed ? { ...plain(x.fields), source: x.source } : plain(x.fields);
   if (typed && typeof x === 'string') return ours(key, x) ? x : wrap(key, x);
   if (Array.isArray(x)) return typed && x.length && x.every(v => typeof v === 'string') && !x.every(v => ours(key, v)) ? wrap(key, x) : x.map(v => render(v, typed, key));
   if (!x || typeof x !== 'object') return x;

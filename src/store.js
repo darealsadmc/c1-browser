@@ -52,8 +52,20 @@ export class Store {
     this.db.exec('CREATE UNIQUE INDEX IF NOT EXISTS names_uid ON names(uid); CREATE UNIQUE INDEX IF NOT EXISTS checks_uid ON name_checks(uid);');
   }
   #columns(table, wanted) {
-    const has = new Set(this.all(`PRAGMA table_info(${table})`).map(c => c.name));
-    for (const [c, type] of Object.entries(wanted)) if (!has.has(c)) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${c} ${type}`);
+    const missing = () => {
+      const has = new Set(this.all(`PRAGMA table_info(${table})`).map(c => c.name));
+      return Object.entries(wanted).filter(([c]) => !has.has(c));
+    };
+    if (!missing().length) return;
+    // Another program can add them at the same moment, so what is missing is asked again when nobody else can write.
+    patiently(() => this.db.exec('BEGIN IMMEDIATE'));
+    try {
+      for (const [c, type] of missing()) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${c} ${type}`);
+      this.db.exec('COMMIT');
+    } catch (e) {
+      this.db.exec('ROLLBACK');
+      throw e;
+    }
   }
   insert(table, row) {
     const k = Object.keys(row);

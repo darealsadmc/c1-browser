@@ -82,6 +82,7 @@ const positionOf = (address) => {
   while (isCounted(node) || node.op === 'number') [node] = node.args;
   return node.op === 'cell' && isMemory(...node.args) && node.args[1].op !== 'const' ? node : null;
 };
+const HALF = 0.5;
 const place = (f, i) => `${f.code.number}:${i.offset}`;
 // A handler has a number, or a name that is no word in the code but was read or put together, such as `'m' + n`.
 const isPicked = (key) => isNumber(key.v) || (typeof key.v === 'string' && key.op !== 'const');
@@ -111,12 +112,12 @@ class Selections {
         node.by ??= { script: f.code.script, start: f.code.start, offset: i.offset };
         if (!isCode(node.v) || node.v.what === 'native') return;
         const picker = isPicked(key) ? key : pickerOf(object);
-        if (picker) this.#offer('table', picker);
+        if (picker) this.#offer('table', picker, picker === key ? object.v : null);
       },
       // A Map of handlers.
       call: ({ name, v, args }) => {
         if (name === 'get' && args.length === 2 && isCode(v) && v.what !== 'native' && isPicked(args[1]))
-          this.#offer('table', args[1]);
+          this.#offer('table', args[1], args[0].v);
       },
       pick: (node) => this.#offer('switch', node),
       branch: (node) => {
@@ -129,7 +130,8 @@ class Selections {
       },
     };
   }
-  #offer(kind, value) {
+  // `table`: the list that the function comes from
+  #offer(kind, value, table = null) {
     const reads = memoryReads(value);
     if (!reads.length) return;
     // Of a chain of comparisons with one number only the first counts. It is the number itself that was compared
@@ -137,7 +139,7 @@ class Selections {
     const [{ node }] = reads;
     if (kind === 'compare' && this.#claimed.has(node.serial)) return;
     if (kind === 'compare') this.#claimed.add(node.serial);
-    this.tell(kind, value, reads, ...this.#now);
+    this.tell(kind, value, reads, ...this.#now, table);
   }
 }
 
@@ -148,9 +150,14 @@ function settle(shadow, records, plain) {
   if (!plain) Object.assign(shadow, { calls, definitions, lists, answers });
 }
 
-// { site, kind, path, heads, count, opcodes } of a dispatcher, or null. `which`: 1 is the most used one. `others` are
-// the rest, the most used first. `fetch`: { start, offset } of the bytecode that reads the
-// program, if a person knows it.
+// Each handler can pick the next one by itself, `return H[C[p++]]`. Then no place sees more than a part of the program.
+// One that picks most of the time is the dispatcher alone: the others are then something that its instructions do.
+const isShared = ({ places, count }, sites) =>
+  places.size > 1 && [...places].every((site) => sites.get(site).count < count * HALF);
+
+// { site, places, kind, path, heads, count, opcodes } of a dispatcher, or null. `places`: all sites that pick for it.
+// `which`: 1 is the most used one. `others` are the rest, the most used first. `fetch`: { start, offset } of the
+// bytecode that reads the program, if a person knows it.
 export function findDispatch(records, { most = 3e6, which = 1, plain, fetch } = {}) {
   if (plain === undefined) {
     // First without what decodes texts, which looks like an interpreter and runs far more often.
@@ -162,14 +169,21 @@ export function findDispatch(records, { most = 3e6, which = 1, plain, fetch } = 
   const hits = new Map(); // Beginning of a loop -> the last time it was passed
   const changed = new Map(); // Place in memory -> the last time something was written there
   let time = 0;
-  const selections = new Selections((kind, value, reads, f, i) => {
+  const tables = new Map(); // Number of a list of functions -> all places that take one out of it, as if they were one
+  const selections = new Selections((kind, value, reads, f, i, table) => {
     const site = `${kind}:${place(f, i)}`;
-    let s = sites.get(site);
+    ++time;
+    count(sites, site, { kind, site, f }, value, reads);
+    if (table instanceof Ref) count(tables, table.id, { kind, site, f }, value, reads);
+  });
+  const count = (all, key, { kind, site, f }, value, reads) => {
+    let s = all.get(key);
     if (!s)
-      sites.set(
-        site,
+      all.set(
+        key,
         (s = {
           site,
+          places: new Set(),
           kind,
           code: f.code.number,
           count: 0,
@@ -182,6 +196,7 @@ export function findDispatch(records, { most = 3e6, which = 1, plain, fetch } = 
         }),
       );
     s.count++;
+    s.places.add(site);
     s.opcodes.add(value.v);
     for (const { node, path } of reads) {
       if (!s.paths.has(path)) s.paths.set(path, new Set());
@@ -191,8 +206,8 @@ export function findDispatch(records, { most = 3e6, which = 1, plain, fetch } = 
     }
     const passed = [...hits].filter(([, at]) => at > s.last).map(([head]) => head);
     if (s.count > 1) s.heads = new Set(s.heads ? passed.filter((h) => s.heads.has(h)) : passed);
-    s.last = ++time;
-  });
+    s.last = time;
+  };
   const shadow = new Shadow(records, {
     ...selections.eyes(),
     write: (cell) => changed.set(cell, ++time),
@@ -205,7 +220,7 @@ export function findDispatch(records, { most = 3e6, which = 1, plain, fetch } = 
   shadow.run(stepsOf(records), most);
   const isTagged = (by) => fetch && by?.start === fetch.start && by.offset === fetch.offset;
   const found = [];
-  for (const s of sites.values()) {
+  for (const s of [...sites.values(), ...[...tables.values()].filter((t) => isShared(t, sites))]) {
     if (s.count < 6 || s.opcodes.size < 3) continue;
     // The program is what is read at many addresses. In TABLE[program[pc]] both are, and the inner one is meant. A
     // program is only read: what changes between two selections is a position, one for each open call.
@@ -216,6 +231,7 @@ export function findDispatch(records, { most = 3e6, which = 1, plain, fetch } = 
     if (fetch && !tagged) continue;
     s.path = (tagged ?? moving.sort((a, b) => b[0].length - a[0].length)[0])[0];
     s.fetch = s.fetches.get(s.path); // The bytecode that reads the program
+    if (s.places.size > 1) s.site += `+${s.places.size - 1}`;
     found.push(s);
   }
   found.sort((a, b) => b.count - a.count || b.opcodes.size - a.opcodes.size);
@@ -676,7 +692,7 @@ function cut(records, dispatch, about, most) {
   };
 
   const selections = new Selections((kind, value, reads, f, i) => {
-    if (`${kind}:${place(f, i)}` !== dispatch.site) return;
+    if (!dispatch.places.has(`${kind}:${place(f, i)}`)) return;
     const read = follow(value, dispatch.path);
     if (read?.op !== 'cell' || !isMemory(...read.args)) return;
     const { program: id, address: key, memory = read.args[0].v } = unitAt(read);
@@ -846,7 +862,7 @@ function cut(records, dispatch, about, most) {
     made.push({
       opcode: key.v,
       code: node.v.about,
-      text: texts.at(-1), // What new Function() or eval() was given
+      text: texts.at(-1), // What was given to new Function() or to a direct eval
       at: shadow.steps,
       by: { code: f.code.number, name: f.code.name, script: f.code.script, offset: i.offset },
       during: { step: steps.length, opcode: step.kind, pc: step.pc },
