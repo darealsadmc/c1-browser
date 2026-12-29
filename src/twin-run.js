@@ -28,7 +28,8 @@ export function namesIn(code) {
 
 /** What one script did: { lines: [[kind, text]], isFull, isStopped, missing, functions, … } or { broken: words }. */
 export function watched(code, { names, calls = [], seconds = 10 }) {
-  const job = JSON.stringify({ code, names, calls, browser: [...BROWSER, ...MORE], limit: seconds * 1000 });
+  const declared = namesIn(code).own;
+  const job = JSON.stringify({ code, names, declared, calls, browser: [...BROWSER, ...MORE], limit: seconds * 1000 });
   // The script may use eval, but only its own: nothing of Node outside of its context can make code of a text.
   const rights = ['--permission', `--allow-fs-read=${ROOM}`, '--disallow-code-generation-from-strings'];
   const child = spawn(process.execPath, [...rights, `--max-old-space-size=${MEGABYTES}`, '--no-warnings', ROOM], {
