@@ -83,6 +83,8 @@ const positionOf = (address) => {
   return node.op === 'cell' && isMemory(...node.args) && node.args[1].op !== 'const' ? node : null;
 };
 const place = (f, i) => `${f.code.number}:${i.offset}`;
+// A handler has a number, or a name that is no word in the code but was read or put together, such as `'m' + n`.
+const isPicked = (key) => isNumber(key.v) || (typeof key.v === 'string' && key.op !== 'const');
 
 // Tells of every moment at which a number read from memory picks code. Three kinds: a function out of a table, a
 // switch with a jump
@@ -101,7 +103,12 @@ class Selections {
       load: (node, object, key) => {
         const [f, i] = this.#now;
         node.by ??= { script: f.code.script, start: f.code.start, offset: i.offset };
-        if (isCode(node.v) && node.v.what !== 'native' && isNumber(key.v)) this.#offer('table', key);
+        if (isCode(node.v) && node.v.what !== 'native' && isPicked(key)) this.#offer('table', key);
+      },
+      // A Map of handlers.
+      call: ({ name, v, args }) => {
+        if (name === 'get' && args.length === 2 && isCode(v) && v.what !== 'native' && isPicked(args[1]))
+          this.#offer('table', args[1]);
       },
       pick: (node) => this.#offer('switch', node),
       branch: (node) => {
@@ -687,7 +694,7 @@ function cut(records, dispatch, about, most) {
     shadow.cut(own);
   });
   Object.assign(shadowEyes, selections.eyes());
-  const { at, branch, load, pick } = shadowEyes;
+  const { at, branch, call, load, pick } = shadowEyes;
   // Inside a function that the VM calls but that is no part of it, nothing belongs to the VM's instruction.
   const away = () => now?.[0].outside;
   shadowEyes.outside = ({ callee, receiver, args, name }, code) => {
@@ -841,6 +848,9 @@ function cut(records, dispatch, about, most) {
     stretch.writes.set(`f${f.code.number}.${name}`, { node, v: node.v, since: stretch.calls.length });
   };
   shadowEyes.call = (node, f) => {
+    const was = step;
+    call(node);
+    if (step !== was) return picked(node, node.args[0]);
     if (stretch && !node.pure && !f.outside) stretch.calls.push(node);
   };
   shadowEyes.head = (f, offset) => {
