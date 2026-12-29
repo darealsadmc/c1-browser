@@ -62,6 +62,9 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   two that make it up together, as width and height do in `728x491`; `+2` are others with the same content, `?` says it could be there by
   accident. Headers, cookies, message frames and parts of multipart bodies have no marks yet.
 - The chosen row comes into sight when it is chosen and when the room for the table changes, and is left alone while somebody scrolls.
+- `Ctrl+K` (`interface/palette.js`, names from `src/finder.js`) goes to a view, action, site, request, script, function, API or cookie by
+  any part of its name; without a word it lists the last places. Arrow functions without `{ }` are not found.
+- `[` and `]` go back and forward (`interface/trail.js`) through views, details and places in code, with filter, time and scroll place.
 - Selection has one colour, rows have no lines between them, and everything begins 12 px from the edge.
 - The strip above the view is the whole visit. Dragging picks a range. A click goes to a moment: every view then shows what had happened by
   then, and the trace shows the rest paler. `,` and `.` go one event back and on, among those that pass the filter.
@@ -81,8 +84,8 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   `try` answers that for agents: it replays the page with another answer to one API at a time. The page itself cannot start a replay.
 - Search (`Ctrl+Shift+F`, with what is marked) runs in the worker (`src/search.js`). It gives other work a turn every 12 ms, and a new question
   ends the old one. The filter, the site and the chosen time hold for it too.
-- Keys: `/` filter, up and down or `j` and `k` rows, `Esc` close, `1` to `9` views, `c` the code pane. In the Code view `Ctrl+F` search,
-  `n` and `p` next and last recorded place, `[` and `]` back and forward; elsewhere these two go through the details that were open.
+- Keys: `Ctrl+K` go to, `[` and `]` back and forward, `/` filter, up and down or `j` and `k` rows, `Esc` close, `1` to `9` views, `c` the
+  code pane. In the Code view `Ctrl+F` search, `n` and `p` next and last recorded place.
 - Requests copy as cURL or `fetch` with their cookies, bytes are shown as a hex dump.
 - Code without an address is named like in DevTools, `VM70:2:5`. Scripts Brave itself runs in a page are left out; `world:` shows them.
 

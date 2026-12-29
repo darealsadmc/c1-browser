@@ -17,15 +17,17 @@ import { codeNavigator, codeTree } from './navigator.js';
 import { keptList } from './recordings.js';
 import { searchView } from './search-view.js';
 import { hangGraph } from './graph.js';
-import { bytes, clock, count, el, host, plural, since } from './format.js';
+import { bytes, clock, codeName, count, el, host, plural, say, since } from './format.js';
 import { ROW, tsv } from './grid.js';
 import { morphChildren } from './morph.js';
 import { PARTIES } from './parties.js';
 import { request } from './platform.js';
 import { markView, rail, VIEWS } from './rail.js';
+import { Palette } from './palette.js';
 import { parseRules } from './rules.js';
 import { apis, breakpoints, network, overview, scripts, trace } from './views.js';
 import { stretchBar, stretchDiff } from './stretches.js';
+import { Trail } from './trail.js';
 import { Visits } from './visits.js';
 
 const $ = id => document.getElementById(id);
@@ -59,14 +61,21 @@ const app = {
     draw();
   },
   // With `query`, only what fits it is shown. Such a filter was not typed, so it ends with the view it was made for.
-  open(tab, query) {
+  open(tab, query, isStep = true) {
+    if (isStep) leave();
     history.replaceState(null, '', `#${tab}`);
     $('view').scrollTop = 0;
     if (innerWidth < 900) choose(null);
     const next = query ?? (app.state.picked ? '' : app.state.query);
     $('find').value = next;
     app.set({ tab, query: next, picked: !!query, ...(query && { show: 'all' }) });
+    if (isStep) arrive();
   },
+  // For the code view, which is somewhere else once a script is loaded.
+  leave: () => leave(),
+  arrive: () => arrive(),
+  turn: way => turn(way),
+  canTurn: way => trail.canTurn(way),
   item: id => items[id - 1],
   // What code did, for one script or for all: the tree, the graph or the stacks.
   execute(script, how = 'tree') {
@@ -216,31 +225,56 @@ const app = {
   api: name => aside(`api ${name}`, box => apiDetail(box, name, { items: ofPage(), app, choose, close: () => choose(null) })),
 };
 const ofPage = () => items.filter(i => i && (app.state.page === 'all' || i.page === current()?.id));
-// The details that were open before, to go back and on.
-const trail = { back: [], ahead: [], now: null };
-function remember(open) {
-  if (trail.now) trail.back.push(trail.now);
-  if (trail.back.length > 200) trail.back.shift();
-  trail.ahead = [];
-  trail.now = open;
+// --- Back and forward: every view, detail and place in code is a step, with the filter and the time it had.
+const trail = new Trail();
+const OF_PLACE = ['tab', 'page', 'query', 'picked', 'party', 'show', 'part', 'kind', 'how', 'focus', 'span', 'range', 'head', 'code'];
+let shown = null; // The detail that is open: { name, open }
+let isTurning = false;
+const stateNow = () => ({ ...Object.fromEntries(OF_PLACE.map(k => [k, app.state[k]])), top: $('view').scrollTop, detail: shown, at: app.state.tab === 'Code' ? code.view.place : undefined });
+const leave = () => { if (!isTurning) trail.stay(stateNow()); };
+function arrive() {
+  if (isTurning) return;
+  const { tab, page, query } = app.state;
+  const now = stateNow();
+  const { id, at } = now.at ?? {};
+  const spotted = id !== undefined && code.view.doc.places.placeOf(at);
+  const said = shown?.name ?? (spotted ? `${codeName(app.sources?.find(s => s.id === id) ?? code.view.doc)[0]}:${spotted.line}:${spotted.column}` : tab);
+  trail.go({ ...now, key: JSON.stringify([tab, page, query, shown?.name, id, at]), said });
+  drawTurns();
 }
-function turnDetail(from, to) {
-  const open = trail[from].pop();
-  if (!open) return;
-  const { now } = trail;
-  const kept = { back: trail.back, ahead: trail.ahead };
-  trail.now = null;
-  open();
-  Object.assign(trail, kept, { now: open });
-  if (now) trail[to].push(now);
+function drawTurns() {
+  $('turn-back').disabled = !trail.canTurn(-1);
+  $('turn-on').disabled = !trail.canTurn(1);
+}
+function turn(way) {
+  if (!trail.canTurn(way)) return;
+  leave();
+  const { detail: open, top, at, key, said, ...state } = trail.turn(way);
+  isTurning = true;
+  Object.assign(app.state, state);
+  $('find').value = state.query;
+  $('party').value = state.party;
+  $('span').value = state.span;
+  history.replaceState(null, '', `#${state.tab}`);
+  if (open) open.open();
+  else choose(null);
+  draw();
+  $('view').scrollTop = top;
+  isLost = true;
+  findChosen();
+  if (at) code.show(at);
+  isTurning = false;
+  drawTurns();
 }
 function aside(name, fill) {
-  remember(() => aside(name, fill));
+  leave();
+  shown = { name, open: () => aside(name, fill) };
   app.state.chosen = name;
   arranged();
   $('detail').hidden = false;
   fill($('detail'));
   lose();
+  arrive();
 }
 if (!VIEWS.includes(app.state.tab)) app.state.tab = 'Overview';
 
@@ -341,13 +375,13 @@ function read(files, recording) {
   worker.onmessage = hear;
   worker.onerror = e => { $('state').textContent = `C1 could not start: ${e.message}`; };
   worker.postMessage({ begin: true, files: files && [...files], recording });
-  Object.assign(trail, { back: [], ahead: [], now: null });
   choose(null);
   app.set({ tab: isFile || app.state.tab === 'Recordings' ? 'Overview' : app.state.tab, page: null, span: 0, range: null, head: null, query: '', party: '', focus: null, a: null, closed: new Set(), dismissed: [] });
   $('party').value = '';
   $('span').value = '0';
   $('find').value = '';
-
+  trail.clear();
+  arrive();
 }
 
 const current = () => pages.find(p => p.id === app.state.page) ?? pages.find(p => p.id === front) ?? pages.findLast(p => /^https?:/.test(p.url)) ?? pages.at(-1);
@@ -769,13 +803,15 @@ function drawView() {
 
 function choose(id) {
   const box = $('detail');
-  remember(id ? () => choose(id) : null);
+  leave();
+  shown = id ? { name: say(items[id - 1]), open: () => choose(id) } : null;
   app.state.chosen = id;
   box.hidden = !id;
   arranged();
   if (id) lose();
   if (id && docked() && !items[id - 1]?.who) code.follow();
   if (id) detail(box, items[id - 1], { app, ask, choose, item: id => items[id - 1], close: () => choose(null) });
+  arrive();
 }
 
 // What a row leads to: an event, a script, an API, or a view with a filter.
@@ -865,6 +901,41 @@ $('pause').onclick = () => {
   $('pause').setAttribute('aria-label', app.state.paused ? 'Resume' : 'Pause');
   if (!app.state.paused) draw();
 };
+// --- The box that goes everywhere
+const press = id => () => $(id).click();
+const ACTIONS = [
+  ['Pause or resume the view', '', press('pause')],
+  ['Code pane', 'c', press('docked')],
+  ['Navigator', 'b', () => showNavigator(!layout.isOpen('nav'))],
+  ['List of views: icons or names', 'm', () => fold()],
+  ['Request below or beside the list', '', () => app.arrange()],
+  ['Filter', '/', () => $('find').focus()],
+  ['Clear filter and time', '', () => { $('find').value = ''; $('party').value = ''; $('span').value = '0'; app.set({ query: '', party: '', span: 0, range: null, head: null }); }],
+  ['Search the recording', 'Ctrl+Shift+F', () => searchMarked()],
+  ['Open recording files', '', () => chooseFiles()],
+  ['Open in a tab', '', press('full')],
+].map(([name, about, run]) => ({ name, about, run }));
+const FROM_RECORDING = {
+  request: row => choose(row.id),
+  cookie: row => choose(row.id),
+  API: row => app.api(row.name),
+  script: row => app.script(row.id),
+  function: row => app.code({ script: row.id, offset: row.offset }),
+};
+const palette = new Palette({
+  find: text => ask({ ask: 'names', text, page: app.state.page === 'all' ? undefined : current()?.id }),
+  open: (kind, row) => FROM_RECORDING[kind](row),
+  own: () => [
+    { kind: 'Last places', isFirst: true, rows: trail.last().map(({ place, way }) => ({ name: place.said, about: [place.said === place.tab ? '' : place.tab, place.query].filter(Boolean).join('  '), run: () => turn(way) })) },
+    { kind: 'Views', isFirst: true, rows: VIEWS.map(tab => ({ name: tab, about: '', run: () => app.open(tab) })) },
+    { kind: 'Actions', isFirst: true, rows: ACTIONS },
+    { kind: 'Sites', rows: [...pages].reverse().map(p => ({ name: host(p.url), about: p.url, run: () => app.set({ page: p.id }) })) },
+  ],
+});
+document.body.append(palette.node);
+$('anywhere').onclick = () => palette.show();
+$('turn-back').onclick = () => turn(-1);
+$('turn-on').onclick = () => turn(1);
 $('docked').onclick = () => app.setDock(!layout.isOpen('dock'));
 const showNavigator = isOpen => {
   layout.open('nav', isOpen);
@@ -894,7 +965,7 @@ ondrop = e => {
 $('full').onclick = () => window.open(location.href);
 $('full').hidden = innerWidth >= 900;
 menuCloses();
-const CODE_KEYS = { '[': v => v.back(), ']': v => v.forward(), n: v => v.stepMark(1), p: v => v.stepMark(-1) };
+const CODE_KEYS = { n: v => v.stepMark(1), p: v => v.stepMark(-1) };
 onkeydown = e => {
   if (e.key === 'Escape') {
     if (document.activeElement === $('find')) $('find').blur();
@@ -902,6 +973,12 @@ onkeydown = e => {
     else choose(null);
     return;
   }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    palette.show();
+    return;
+  }
+  if (palette.node.open) return;
   if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'f') {
     e.preventDefault();
     searchMarked();
@@ -926,8 +1003,8 @@ onkeydown = e => {
     $('nav').querySelector('input')?.focus();
   }
   else if (app.state.tab === 'Code' && CODE_KEYS[e.key]) CODE_KEYS[e.key](code.view);
-  else if (e.key === '[') turnDetail('back', 'ahead');
-  else if (e.key === ']') turnDetail('ahead', 'back');
+  else if (e.key === '[') turn(-1);
+  else if (e.key === ']') turn(1);
   else if (e.key === 'm') fold();
   else if (VIEWS[e.key - 1]) app.open(VIEWS[e.key - 1]);
   else return;

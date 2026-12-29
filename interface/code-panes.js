@@ -83,14 +83,20 @@ export class Code {
 
   // Opens a place, `who` as stacks name it, in the view of its own.
   async open(who) {
+    this.#app.leave();
     this.#app.state.code = who.script;
-    this.#app.open('Code');
-    await this.#put(this.view, who, true);
+    this.#app.open('Code', undefined, false);
+    await this.#put(this.view, who);
+    if (this.#app.state.code === who.script) this.#app.arrive();
   }
-  async #put(view, who, visit) {
+  // The same without a step for back and forward. place: what the view gave as its own.
+  show({ id, at }) {
+    return this.#put(this.view, { script: id, offset: at });
+  }
+  async #put(view, who) {
     try {
       const doc = await this.doc(who.script);
-      view[visit ? 'visit' : 'show'](
+      view.show(
         doc,
         who.line === undefined && who.offset === undefined ? undefined : placeIn(doc, who),
       );
@@ -117,7 +123,7 @@ export class Code {
     if (box.firstChild !== this.#tab) box.replaceChildren(this.#tab);
     if (script === undefined) return;
     if (this.view.doc?.id === script) this.#mark(this.view, this.view.doc);
-    else this.#put(this.view, { script }, !!this.view.doc);
+    else this.#put(this.view, { script });
     this.#drawBar();
   }
   focusSearch() {
@@ -162,8 +168,8 @@ export class Code {
     const { now, all } = doc ? view.found : { now: 0, all: 0 };
     const parts = doc
       ? [
-          button('◀', () => view.back(), { title: 'Back [', disabled: !view.canGoBack }),
-          button('▶', () => view.forward(), { title: 'Forward ]', disabled: !view.canGoOn }),
+          button('◀', () => this.#app.turn(-1), { title: 'Back [', disabled: !this.#app.canTurn(-1) }),
+          button('▶', () => this.#app.turn(1), { title: 'Forward ]', disabled: !this.#app.canTurn(1) }),
           choose,
           this.#layoutChips(view),
           this.#search,

@@ -15,8 +15,6 @@ export class CodeView {
   #marks = NOTHING;
   #rows = []; // The lines that no fold hides
   #state = this.#fresh();
-  #trail = []; // Where the reader came from, and where they were when they went back
-  #ahead = [];
   #on;
 
   // on: { event(id), xref(function key), follow(function), site(site, call), resultOf(id), moved(), hover(offset),
@@ -71,11 +69,9 @@ export class CodeView {
   get #lines() {
     return this.#state.asIs ? this.#doc.layout.raw : this.#doc.layout.pretty;
   }
-  get canGoBack() {
-    return this.#trail.length > 0;
-  }
-  get canGoOn() {
-    return this.#ahead.length > 0;
+  // Where the reader is, to come back to.
+  get place() {
+    return this.#doc && { id: this.#doc.id, at: this.#place().at };
   }
 
   // Shows a script, at a character when one is given.
@@ -101,36 +97,12 @@ export class CodeView {
     this.rows.replaceChildren(el('div', { class: 'none soft' }, why));
     this.#on.moved();
   }
-  // The same, so that it can be undone.
-  visit(doc, at) {
-    this.#remember();
-    this.#ahead = [];
-    this.show(doc, at);
-  }
-  #remember() {
-    if (this.#doc) this.#trail.push(this.#place());
-    if (this.#trail.length > 200) this.#trail.shift();
-  }
   #place() {
     return {
       doc: this.#doc,
       at: this.#state.here?.[0] ?? this.#lines.at[this.#rows[Math.floor(this.scroller.scrollTop / ROW)]] ?? 0,
     };
   }
-  back() {
-    this.#turn(this.#trail, this.#ahead);
-  }
-  forward() {
-    this.#turn(this.#ahead, this.#trail);
-  }
-  #turn(from, to) {
-    const place = from.pop();
-    if (!place) return;
-    to.push(this.#place());
-    this.show(place.doc, place.at);
-    this.#on.moved();
-  }
-
   setMarks(marks) {
     this.#marks = marks;
     if (this.#state.only) this.#foldUnmarked();

@@ -5,6 +5,7 @@ import { layoutOf } from './code-layout.js';
 import { bodyOf } from './body-forms.js';
 import { marksOf, sameText } from './code-marks.js';
 import { fromFiles } from './files.js';
+import { Finder } from './finder.js';
 import { filterOf } from './filter.js';
 import { partyOf } from './parties.js';
 import { firstSites, fromKept } from './recordings.js';
@@ -83,6 +84,8 @@ function chosen({ page, query = '', from = -Infinity, until = Infinity }) {
 }
 const variants = new Variants();
 let searches = 0;
+let looks = 0;
+let finder; // { session, all }
 const GRAPH = 160; // Functions that still make a picture
 const sha256 = async bytes => hex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
 // What was sent, as a digest, so that two requests with the same content are seen at once.
@@ -144,6 +147,12 @@ const answers = {
     const scripts = session.scripts.filter(s => !s.world && !s.veiled && (!query || fits({ kind: 'code', url: s.url, who: { url: s.url, script: s.id } })));
     const pause = turns(done => postMessage({ searched: done }), () => mine === searches);
     return search(session, { text, exact, page, items: chosen({ page, query, ...o }), scripts }, pause);
+  },
+  // The names the box that goes everywhere looks through.
+  names({ text, page }) {
+    const mine = ++looks;
+    if (finder?.session !== session) finder = { session, all: new Finder(session) };
+    return finder.all.find(text, { page, pause: turns(() => {}, () => mine === looks) });
   },
   runs: () => runs.list(),
   loadRuns: ({ files, recording }) => runs.load({ files, recording }, done => postMessage({ searched: done })),
