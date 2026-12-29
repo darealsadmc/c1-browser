@@ -163,7 +163,7 @@ function caution(tracer) {
 }
 // How sure the program is, before the program itself.
 const fitsOnly = ({ state }) => state === 'fits' && el('p', { class: 'caution' }, STATES.fits.join('. '));
-const granted = ({ assumed = [] }) =>
+const granted = ({ assumed = [] } = {}) =>
   assumed.length > 0 && el('p', { class: 'caution' }, `Taken for granted: ${assumed.join('; ')}`);
 // Every value at this step, with what it was in the step it is held against.
 function stateRows({ values = [], changes = [] }, isShort) {
@@ -427,7 +427,7 @@ export function tracerView(app, tracer) {
       pane(
         'code',
         ...(isShown(meta.reading)
-          ? [caution(tracer), fitsOnly(meta.reading), granted(meta.reading), code(app, tracer)]
+          ? [caution(tracer), fitsOnly(meta.reading), granted(tracer.program.data), code(app, tracer)]
           : [readingText(meta.reading)]),
       ),
     ],
@@ -438,7 +438,10 @@ export function tracerView(app, tracer) {
       return [pane('sent', ...(ended ? [el('p', { class: 'soft' }, ended)] : []), sent(app, tracer))];
     },
     leftOut: () => [pane('left-out', leftOut(app, tracer))],
-    reading: () => [pane('candidates', candidates(app, meta.reading, now)), pane('why', readingText(meta.reading))],
+    reading: () => [
+      pane('candidates', candidates(app, meta.reading, now)),
+      pane('why', readingText({ ...meta.reading, assumed: tracer.program.data?.assumed })),
+    ],
   }[now.part]();
   return el('div', { class: 'whole tracer', 'data-key': 'tracer' }, bar,
     isNarrow && el('div', { class: 'known soft', 'data-key': 'known' }, known),
