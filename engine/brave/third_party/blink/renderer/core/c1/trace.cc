@@ -98,14 +98,7 @@ c1::StreamWriter*& Writer() {
   return writer;
 }
 uint64_t Now() { return static_cast<uint64_t>(base::TimeTicks::Now().since_origin().InNanoseconds()); }
-void WaitForRoom() {
-  thread_local bool hopeless = false;
-  const base::TimeTicks end = base::TimeTicks::Now() + kLongestWait;
-  while (!hopeless && Writer()->room() < kRoom) {
-    base::PlatformThread::Sleep(base::Milliseconds(1));
-    hopeless = base::TimeTicks::Now() > end;
-  }
-}
+void WaitForRoom() { C1WaitForRoom(*Writer()); }
 // What was seen so far, also while nothing new happens.
 void FlushSoon() {
   if (!base::SequencedTaskRunner::HasCurrentDefault()) return;
@@ -117,6 +110,16 @@ void FlushSoon() {
 }
 
 }  // namespace
+
+void C1WaitForRoom(const c1::StreamWriter& writer) {
+  thread_local bool hopeless = false;
+  if (hopeless || writer.room() >= kRoom) return;
+  const base::TimeTicks end = base::TimeTicks::Now() + kLongestWait;
+  while (!hopeless && writer.room() < kRoom) {
+    base::PlatformThread::Sleep(base::Milliseconds(1));
+    hopeless = base::TimeTicks::Now() > end;
+  }
+}
 
 C1Trace::C1Trace(c1::StreamWriter& writer, RealmOf realm) : writer_(writer), realm_(realm) {
   Writer() = &writer_;

@@ -13,7 +13,9 @@ import { leaves, textOf as textIn } from './unwrap.js';
 
 const PIECE = 8 << 20;
 const MAGIC = 'C1REC';
-const KEEPS_VALUES = /^(?:Storage\.|CookieStore\.|Document\.cookie$|Window\.name$)/;
+const KEEPS_VALUES =
+  /^(?:Storage\.|CookieStore\.|Document\.cookie$|Window\.name$|IDBObjectStore\.(?:put|add)$|IDBRequest\.result$|IDBCursorWithValue\.value$)/;
+const IS_NAME = /\.keys?$/;
 // A page cannot change what the browser answers here.
 const IS_BROWSER = /^(?:Worker)?Navigator\.(?:userAgent|appVersion|platform|vendor|language)$/;
 const LINES = /^(cookie|set-cookie)$/i;
@@ -102,7 +104,7 @@ export class SecretSources {
     try {
       for (const { apis } of readTapes(store.get(tape)))
         for (const [api, runs] of apis)
-          for (const { kind, text } of isStore(api) && !/\.key$/.test(api) ? runs : [])
+          for (const { kind, text } of isStore(api) && !IS_NAME.test(api) ? runs : [])
             if (text && kind !== ANSWER.bytes) this.#kept(api, textOf(kind, text));
     } catch {} // Without the tape no replay can show these answers either.
   }
@@ -177,17 +179,18 @@ export class SecretSources {
   #call(f) {
     const api = `${f.api}.${f.name}`;
     if (IS_BROWSER.test(spoken(api)) && typeof f.value === 'string') this.#values.addBrowser(f.value);
-    if (!isStore(api) || /\.key$/.test(api)) return;
+    if (!isStore(api) || IS_NAME.test(api)) return;
     this.#kept(api, f.value);
-    // The first argument is a name, unless it is the value that is set.
-    const given = (f.arguments ?? []).slice(/\.set /.test(api) ? 0 : 1);
+    // The first argument is a name, unless it is the value that is set. A database gets the value first, then its key.
+    const isDatabase = f.api === 'IDBObjectStore';
+    const given = (f.arguments ?? []).slice(isDatabase || /\.set /.test(api) ? 0 : 1, isDatabase ? 1 : undefined);
     for (const { value } of given) this.#kept(api, value);
   }
   #answers(reader, packed) {
     if (!packed) return;
     try {
       for (const { api, kind, text } of reader.read(packed)) {
-        if (text && kind !== ANSWER.bytes && isStore(api) && !/\.key$/.test(api)) this.#kept(api, textOf(kind, text));
+        if (text && kind !== ANSWER.bytes && isStore(api) && !IS_NAME.test(api)) this.#kept(api, textOf(kind, text));
       }
     } catch {} // Part of it was lost. Whoever reads the recording says so.
   }

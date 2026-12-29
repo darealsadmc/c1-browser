@@ -33,19 +33,21 @@ CORE_EXPORT double C1Answered(ExecutionContext*, const char* api, double real);
 
 // The same for a text that a script asks for, where Blink works it out. A null text is JavaScript's null.
 CORE_EXPORT String C1AnsweredText(ExecutionContext*, const char* api, const String& real);
-// A property that a script read, set or deleted by its name, such as localStorage.id. Call it where Blink does the work: it finds out by
+// A property that a script read, set, deleted or looked for by its name, such as localStorage.id. Call it where Blink does the work: it finds out by
 // itself whether the script called a function instead, which is recorded elsewhere.
 struct C1Named {
   STACK_ALLOCATED();
 
  public:
   const char* api;   // "Storage"
-  const char* name;  // Of the function that does the same: "getItem"
+  const char* name;  // Of the function that does the same: "getItem". There is none for "in" and "keys".
   const String& key;
   String result;               // Null is JavaScript's null
   const char* kind = nullptr;  // Instead of `result`: "undefined", "object Plugin"
   const String* set = nullptr;
+  const bool* found = nullptr;  // Instead of `result`
   bool is_answer = false;  // `result` came from C1AnsweredText().
+  bool is_asked = false;   // Nothing but a script that names or lists properties gets there.
 };
 CORE_EXPORT void C1ByName(ExecutionContext*, const C1Named&);
 // In a replay the text that C1AnsweredText() is going to give for the call that is running. Null when there is none.

@@ -1,8 +1,10 @@
 // Decides which browser API calls are written down. Knows nothing of Blink or V8, so it is tested alone.
 //
-// Some APIs tell a page about its visitor. For those, each calling line and each different result is recorded. All other calls,
-// such as building the page, are counted. Both are written the 1st, 2nd, 4th, 8th... time, so a loop of a million calls leaves
-// twenty records. What was counted since then follows from time to time, so that the numbers are exact in the end.
+// The first calls of every API are looked at closely: each calling line and each different result is recorded. How many that are depends on
+// the API: many for one that tells a page about its visitor, few for building the page, which can happen a million times. When an API has
+// used them up, a line that was not seen before still gets some of its own. All other calls are counted. Both are written the 1st, 2nd,
+// 4th, 8th... time, so a loop of a million calls leaves twenty records. What was counted since then follows from time to time, so that the
+// numbers are exact in the end.
 #ifndef C1_ENGINE_API_CALLS_H_
 #define C1_ENGINE_API_CALLS_H_
 
@@ -21,7 +23,7 @@ namespace c1 {
 struct Watch { std::string_view interface_name, names; };  // Names separated by spaces; empty means all of them.
 inline constexpr Watch kWatched[] = {
     {"Navigator", ""}, {"WorkerNavigator", ""}, {"NavigatorUAData", ""}, {"PluginArray", ""}, {"Plugin", ""}, {"MimeTypeArray", ""}, {"MimeType", ""}, {"GPU", ""}, {"GPUAdapter", ""}, {"GPUAdapterInfo", ""}, {"GPUSupportedLimits", ""},
-    {"Screen", ""}, {"ScreenOrientation", ""}, {"VisualViewport", ""}, {"MediaQueryList", ""}, {"NetworkInformation", ""}, {"BatteryManager", ""},
+    {"Screen", ""}, {"ScreenOrientation", ""}, {"VisualViewport", ""}, {"MediaQueryList", ""}, {"NetworkInformation", ""}, {"BatteryManager", ""}, {"CSSStyleDeclaration", "getPropertyValue in"},
     {"Window", "innerWidth innerHeight outerWidth outerHeight screenX screenY screenLeft screenTop devicePixelRatio matchMedia getComputedStyle localStorage sessionStorage indexedDB caches cookieStore name crossOriginIsolated isSecureContext openDatabase queryLocalFonts scrollX scrollY pageXOffset pageYOffset btoa"}, {"WorkerGlobalScope", "btoa"},
     {"Document", "cookie referrer hidden visibilityState hasFocus fonts featurePolicy lastModified"},
     {"HTMLCanvasElement", "getContext toDataURL toBlob"}, {"OffscreenCanvas", "getContext convertToBlob"}, {"CanvasRenderingContext2D", "measureText getImageData isPointInPath fillText"}, {"OffscreenCanvasRenderingContext2D", "measureText getImageData isPointInPath fillText"}, {"TextMetrics", ""},
@@ -29,8 +31,9 @@ inline constexpr Watch kWatched[] = {
     {"BaseAudioContext", ""}, {"AudioContext", ""}, {"OfflineAudioContext", ""}, {"AnalyserNode", ""}, {"DynamicsCompressorNode", ""}, {"AudioBuffer", ""},
     {"Permissions", ""}, {"PermissionStatus", ""}, {"MediaDevices", ""}, {"MediaDeviceInfo", ""}, {"MediaCapabilities", ""}, {"HTMLMediaElement", "canPlayType"}, {"MediaSource", "isTypeSupported"}, {"MediaRecorder", "isTypeSupported"}, {"SpeechSynthesis", ""}, {"SpeechSynthesisVoice", ""},
     {"RTCPeerConnection", ""}, {"RTCIceCandidate", ""}, {"RTCSessionDescription", ""}, {"Geolocation", ""}, {"GeolocationCoordinates", ""}, {"Gamepad", ""}, {"Keyboard", ""}, {"Notification", ""},
-    {"Storage", ""}, {"StorageManager", ""}, {"CookieStore", ""}, {"IDBFactory", ""}, {"CacheStorage", ""}, {"FontFaceSet", ""}, {"FontFace", ""},
-    {"Performance", ""}, {"PerformanceTiming", ""}, {"PerformanceNavigation", ""}, {"PerformanceObserver", ""}, {"MemoryInfo", ""}, {"Crypto", "getRandomValues randomUUID"},
+    {"Storage", ""}, {"StorageManager", ""}, {"CookieStore", ""}, {"CacheStorage", ""}, {"Cache", ""},
+    {"IDBFactory", ""}, {"IDBDatabase", ""}, {"IDBObjectStore", ""}, {"IDBIndex", ""}, {"IDBCursor", ""}, {"IDBCursorWithValue", ""}, {"IDBRequest", "result error"}, {"FontFaceSet", ""}, {"FontFace", ""},
+    {"chrome", ""}, {"Performance", ""}, {"PerformanceTiming", ""}, {"PerformanceNavigation", ""}, {"PerformanceObserver", ""}, {"MemoryInfo", ""}, {"Crypto", "getRandomValues randomUUID"},
     // Not about the visitor: how a payload is put together before it is sent. JSON.stringify comes from V8.
     {"SubtleCrypto", "encrypt sign digest"}, {"TextEncoder", "encode encodeInto"}, {"CompressionStream", ""},
     {"EventTarget", "addEventListener"}, {"Event", "isTrusted timeStamp"}, {"UIEvent", ""}, {"MouseEvent", ""}, {"PointerEvent", ""}, {"WheelEvent", ""}, {"KeyboardEvent", ""}, {"InputEvent", ""}, {"TouchEvent", ""}, {"Touch", ""}, {"DeviceMotionEvent", ""}, {"DeviceMotionEventAcceleration", ""}, {"DeviceOrientationEvent", ""},
@@ -65,44 +68,115 @@ constexpr bool Watched(std::string_view interface_name, std::string_view name) {
   return Listed(kWatched, interface_name, name);
 }
 
+// Calls that return an IDBRequest, which gets its answer later. They have a number, and what the page then reads from it names that number.
+constexpr bool AsksDatabase(std::string_view interface_name, std::string_view name) {
+  if (name.starts_with("get ") || name.starts_with("set ")) return false;
+  return interface_name == "IDBFactory" || interface_name == "IDBObjectStore" || interface_name == "IDBIndex" || interface_name == "IDBCursor";
+}
+constexpr bool AnswersOfDatabase(std::string_view interface_name, std::string_view name) { return interface_name == "IDBRequest" && (name == "get result" || name == "get error"); }
+
+// What a script gets from one of the browser's lists by its index or its name, told by V8. The name is that of the function that does the
+// same where there is one. Blink tells some of them itself, also those that found nothing.
+enum class Pick : uint8_t { kName = 1, kIndex = 2, kAll = 3 };  // As in C1TellListed()
+constexpr std::string_view NameOf(Pick pick) { return pick == Pick::kName ? "namedItem" : pick == Pick::kIndex ? "item" : "values"; }
+constexpr bool ToldInBlink(std::string_view interface_name, Pick pick) {
+  if (pick == Pick::kAll) return false;
+  if (interface_name == "Storage" || interface_name == "PluginArray" || interface_name == "Plugin" || interface_name == "MimeTypeArray") return true;
+  return pick == Pick::kName && interface_name.starts_with("CSSStyle");
+}
+
+// How closely the calls of an API are looked at.
+enum class Level : uint8_t {
+  kBusy,     // Building and moving the page
+  kOther,    // Everything that has no list
+  kWatched,  // kWatched above
+};
+// Interfaces whose functions a page can call all the time. "HTML" and the like stand for all that begin so.
+inline constexpr std::string_view kBusyKinds[] = {"HTML", "SVG", "MathML", "CSS", "DOM", "WebGL", "GPU", "Intersection", "Resize", "Mutation"};
+inline constexpr std::string_view kBusy[] = {
+    "EventTarget", "Node", "Element", "Document", "DocumentFragment", "ShadowRoot", "Attr", "CharacterData", "Text", "Comment", "NodeList", "NamedNodeMap", "RadioNodeList", "Range", "StaticRange", "Selection",
+    "TreeWalker", "NodeIterator", "StyleSheet", "StyleSheetList", "StylePropertyMap", "StylePropertyMapReadOnly", "Event", "CustomEvent", "CanvasRenderingContext2D", "OffscreenCanvasRenderingContext2D", "CanvasGradient",
+    "CanvasPattern", "Path2D", "ImageData", "AudioParam", "TimeRanges", "IdleDeadline", "PerformanceEntry"};
+constexpr Level LevelOf(std::string_view interface_name, std::string_view name) {
+  if (Watched(interface_name, name)) return Level::kWatched;
+  // `document` and `self` stand in every loop. fetch() and postMessage() do not.
+  if (interface_name == "Window" || interface_name.ends_with("WorkerGlobalScope")) return name.starts_with("get ") ? Level::kBusy : Level::kOther;
+  for (std::string_view kind : kBusyKinds) if (interface_name.starts_with(kind)) return Level::kBusy;
+  for (std::string_view busy : kBusy) if (interface_name == busy) return Level::kBusy;
+  return Level::kOther;
+}
+
 // One per thread.
 class ApiCalls {
  public:
   ApiCalls();
   ~ApiCalls();
 
-  // After this many calls of one watched API, looking at every caller would slow the page: it is then only counted.
-  static constexpr uint64_t kLookClosely = 2000;
+  // After this many calls of one API, looking at every caller would slow the page. After that only a line that has not had `line` calls of
+  // its own is looked at.
+  struct Budget { uint64_t calls, line; size_t long_bytes; };
+  static constexpr Budget BudgetOf(Level level) {
+    switch (level) {
+      case Level::kBusy: return {20, 0, 64 << 10};
+      case Level::kOther: return {200, 50, 256 << 10};
+      case Level::kWatched: break;
+    }
+    return {2000, 2000, 2 << 20};
+  }
+  // To find a new line behind the budget, V8 has to be asked who calls. That costs about as much as a small function, so a thread does it
+  // only this often. It is enough for a loop of a million calls and nothing that a page could feel.
+  static constexpr uint64_t kMostAsked = 1'000'000;
   // Different callers and results kept apart. Past this, calls are still counted per API.
   static constexpr size_t kMaxPlaces = 100000;
 
   struct Calls;
   struct Api {
-    bool watched = false;
+    Level level = Level::kOther;
     uint64_t calls = 0, long_bytes = 0;
     uint64_t record = 0;  // Number of a record that names it, 0 for none.
     C1_RAW Calls* here = nullptr;  // In the realm that called it last.
     bool answered = false;  // Every answer is kept for a replay, see answers.h.
     bool at_source = false;  // The same, but where Blink works it out.
     bool promised = false;  // So is what its promise becomes.
+    bool asks_database = false, database_answer = false;
+    bool told_elsewhere = false;  // See ToldInBlink().
   };
 
-  // Values longer than kShort are kept whole until an API has used up kLongBytes. After that only their start is, so that one API
+  // Values longer than kShort are kept whole until an API has used up its `long_bytes`. After that only their start is, so that one API
   // that returns megabytes cannot push everything else out of the ring.
-  static constexpr size_t kShort = 1024, kLongBytes = 2 << 20;
+  static constexpr size_t kShort = 1024;
   static bool KeepWhole(Api& api, size_t bytes) {
     if (bytes <= kShort) return true;
-    if (api.long_bytes + bytes > kLongBytes) return false;
+    if (api.long_bytes + bytes > BudgetOf(api.level).long_bytes) return false;
     api.long_bytes += bytes;
     return true;
   }
 
   // Null the first time this API is seen; then Add it.
   Api* Find(uint64_t key) { auto it = apis_.find(key); return it == apis_.end() ? nullptr : &it->second; }
-  Api* Add(uint64_t key, bool watched) { return &apis_.try_emplace(key, Api{watched}).first->second; }
+  Api* Add(uint64_t key, Level level) { return &apis_.try_emplace(key, Api{level}).first->second; }
 
   // Counts a call and says whether the caller and result have to be looked at.
-  static bool LookClosely(Api& api) { return ++api.calls <= kLookClosely && api.watched; }
+  static bool LookClosely(Api& api) { return ++api.calls <= BudgetOf(api.level).calls; }
+  // The same for a call behind that budget. `caller()` gives a number for the place in the code that calls, or 0 when nobody knows it. The
+  // same place may have several numbers, and gets a budget for each.
+  template <typename Caller>
+  bool LookAtLine(uint64_t key, const Api& api, Caller caller) {
+    const uint64_t most = BudgetOf(api.level).line;
+    if (!most || asked_ >= kMostAsked) return false;
+    asked_++;
+    const uint64_t who = caller();
+    if (!who) return false;
+    const uint64_t line = Mix(key, who);
+    auto it = lines_.find(line);
+    if (it == lines_.end()) {
+      if (lines_.size() >= kMaxPlaces) return false;
+      it = lines_.emplace(line, 0).first;
+    }
+    if (it->second >= most) return false;
+    it->second++;
+    return true;
+  }
   static bool Write(uint64_t count) { return (count & (count - 1)) == 0; }
 
   // The calls of one API in one realm.
@@ -177,6 +251,8 @@ class ApiCalls {
   std::unordered_map<uint64_t, Api> apis_;
   std::unordered_map<uint64_t, Calls> calls_;
   std::unordered_map<uint64_t, Place> places_;
+  std::unordered_map<uint64_t, uint64_t> lines_;  // API and caller -> calls looked at behind the budget of the API
+  uint64_t asked_ = 0;
   std::vector<Calls*> waiting_calls_;
   std::vector<Place*> waiting_places_;
 };

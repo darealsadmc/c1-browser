@@ -193,8 +193,27 @@ covers functions, getters, setters and constructors in pages, iframes and worker
 
 - **Names** come from the engine's own template, so a page cannot fake them.
 - **Values** are copied without running script. Buffers are read after the call, so a buffer the call filled is seen filled.
-- **Which calls are written** is decided in `engine/api_calls.h`. APIs that reveal the visitor: each calling line and result, for the
-  first 2,000 calls of an API on a thread. All others are counted. Both are written the 1st, 2nd, 4th, 8th... time.
+- **Which calls are written** is decided in `engine/api_calls.h`. Up to build 52: each calling line and result of APIs that reveal the
+  visitor, for the first 2,000 calls of an API on a thread. All others are counted. Both are written the 1st, 2nd, 4th, 8th... time.
+- **Since build 53** the first calls of every API have their line, arguments and result, and the list only decides how many:
+
+  | API | Looked at closely, on a thread | After that, for each line | Long values kept whole |
+  |---|---|---|---|
+  | Reveals the visitor or keeps something of it (`kWatched`) | 2,000 | 2,000 | 2 MB |
+  | Any other | 200 | 50 | 256 KB |
+  | Builds or moves the page (`kBusy`; `Flags` 2) | 20 | none | 64 KB |
+
+  Of one line, calls with another result or other arguments are kept apart. To find a line after the first limit V8 is asked who calls, at
+  most a million times on a thread. A line that V8 compiles again counts as a new one, so it can get its number more than once.
+- **`--c1-record-all=example.com,localhost:8080`**, or without a value for every site: every call of these sites and of the frames in their
+  pages is written, also of WASM, and the page waits when the browser cannot write as fast. Only the limits of a single value stay: 256K
+  characters, 64 KB of bytes. The oldest parts of a recording still go when it is over its size.
+- **Databases** (since 53): `put` and `add` of an `IDBObjectStore` have the value and the key. What a request returns is read from
+  `IDBRequest.result` later; an `ApiAnswer` with the same `Edge` as the call of `get` then has it too. What is stored in a `Cache` is an
+  argument of `new Response` or a body from the network, and what comes out is the answer of `text()` or `json()`.
+- **A call that throws** has the kind `threw` instead of a result. Since build 53 it has its line and arguments too, so it is known who
+  tried `new Navigator()`. Not recorded: what V8 refuses before it asks the browser, such as a getter called on a wrong object.
+- `chrome.loadTimes()` and `chrome.csi()` come from the renderer and not from Blink. Recorded since build 53.
 - `Count` is how often this line got this result in this realm, `Total` how often the API was called on this thread. Without `Count` the
   call was only counted. `Before` is how many of the `Count` were told already, so `Count - Before` calls are new.
 - Measured twice: 68 and 136 ns more per call in a loop of a million calls that V8 had optimised.
@@ -214,8 +233,31 @@ changed, when a frame goes and when a thread ends. `src/last-counts.js` reads th
   gone. More than 0 means that up to a second of calls is missing. A page that was quiet for a second before it closed is complete.
 - While a page is open its numbers are at most a second old, or as old as its longest script run.
 
-**Reads by name.** `localStorage.name` is no call, so no `ApiCall` tells of it. The `Answers` for a replay have it as `Storage.getItem`, and
-`src/property-reads.js` makes events of them, in recordings of any age that hold answers: `read by name`, with the line and the value.
+**Accesses by name.** `localStorage.name` calls no function. Since build 52 it has an `ApiCall` with `Flags` 1 all the same, named after the
+function that does the same, with the key, the value and the line:
+
+| Code | Recorded as | Since |
+|---|---|---|
+| `localStorage.id`, `localStorage['id']`, also of `sessionStorage`, also inside `JSON.stringify` and `{...localStorage}` | `Storage.getItem` | 52 |
+| `localStorage.id = 'x'`, `Reflect.set`, `Object.assign`, `Object.defineProperty` | `Storage.setItem` | 52 |
+| `delete localStorage.id` | `Storage.removeItem` | 52 |
+| `getComputedStyle(x).color`, `x.style.color` | `CSSStyleDeclaration.getPropertyValue` | 52 |
+| `navigator.plugins['...']`, `navigator.mimeTypes['...']` | `namedItem` | 52 |
+| the same of `localStorage` with a number as the name, such as `localStorage[7]` | as above | 53 |
+| `navigator.plugins[0]`, `navigator.mimeTypes[0]`, and the types of one plugin | `item`, `namedItem` | 53 |
+| `'id' in localStorage`, `hasOwnProperty` | `Storage.in`, true or false | 53 |
+| `Object.keys(localStorage)`, `for (k in localStorage)` | `Storage.keys` with all names, then `Storage.in` for each | 53 |
+| `'color' in style` | `CSSStyleDeclaration.in` | 53 |
+| `x.style.color = 'red'` | `CSSStyleDeclaration.setProperty` | 53 |
+| Any other list by its index: `NodeList`, `HTMLCollection`, `document.all`, `DOMTokenList`, `DOMRectList`, `getComputedStyle(x)[0]` | `item` of that interface | 53 |
+| The same by name: `form.email`, `document.name_of_a_form`, `window.name_of_a_frame`, `x.dataset.id` | `namedItem` of that interface | 53 |
+| `[...list]` where V8 asks for the whole list at once | `values` | 53 |
+
+The last three come from V8 (`SetListHook`), so a list that a new version of Chromium brings is covered as well. They only tell what was
+found: `form.nothing` leaves no record. Lists of the page are busy APIs, so a loop leaves its first 20 and then a count.
+
+**In older recordings** the `Answers` for a replay have the reads as `Storage.getItem`, and `src/property-reads.js` makes events of them:
+`read by name`, with the line and the value. For those:
 
 - The name is taken from the code at that line: `.id` and `['id']`. For `[key]` it is not known.
 - Of one line the first 5,000 different values are an event each. All others are one event without a value (`isRest`), and `gaps` counts them.
@@ -223,15 +265,15 @@ changed, when a frame goes and when a thread ends. `src/last-counts.js` reads th
 - A line gets what is surely its own. Equal answers in a row are one entry with the first line, and can hold calls and other lines too, so it
   counts once for that line.
 - The time is the one when the answers were written, up to 0.1 s of running code later. What started the read is not known.
-- A write (`localStorage.id = 'x'`), `getComputedStyle(x).color` and `navigator.plugins['...']` are in no record yet.
+- Writes, styles and plugins are in no record of them.
 - Calls that code of another world makes (Brave, an extension) have a realm, and so a number, of their own.
-- After 2,000 calls of a watched API on a thread, only the API is counted and no longer the line.
+- Up to build 52, after 2,000 calls of a watched API on a thread only the API is counted and no longer the line.
 
 What else is recorded:
 
 - **Plain objects and lists** in results are copied as JSON (kind `json`), up to 64K characters. Properties that would call a function are left
   out, because calling it could be noticed.
-- **Long values** (over 1 KB) are kept whole until an API has used 2 MB on a thread. After that only their first 1 KB is, and the kind says
+- **Long values** (over 1 KB) are kept whole until an API has used its share on a thread (table above). After that only their first 1 KB is, and the kind says
   how long the value really was.
 - **Answers that arrive later:** the recorder keeps the promise and looks at its state after the page's own code has run. It never adds
   a reaction to it. At most 1,000 promises per thread are waited for.

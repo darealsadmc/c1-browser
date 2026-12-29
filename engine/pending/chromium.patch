@@ -1,3 +1,34 @@
+diff --git a/brave/browser/brave_content_browser_client.cc b/brave/browser/brave_content_browser_client.cc
+index 3716fee..542e42f 100644
+--- a/brave/browser/brave_content_browser_client.cc
++++ b/brave/browser/brave_content_browser_client.cc
+@@ -4,6 +4,7 @@
+  * You can obtain one at http://mozilla.org/MPL/2.0/. */
+ 
+ #include "brave/browser/c1/recording.h"
++#include "brave/browser/c1/settings.h"
+ #include "brave/browser/brave_content_browser_client.h"
+ #include "brave/components/c1/record_format.h"
+ #include "brave/components/c1/switches.h"
+@@ -1223,8 +1224,7 @@ void BraveContentBrowserClient::AppendExtraCommandLineSwitches(
+       command_line->GetSwitchValueASCII(switches::kUtilitySubType) ==
+           network::mojom::NetworkService::Name_) {
+     command_line->AppendSwitch(c1::kRecordSwitch);
+-    if (base::CommandLine::ForCurrentProcess()->HasSwitch(
+-            c1::kRecordPrivateSwitch)) {
++    if (c1::Settings::Get().now().private_windows) {
+       command_line->AppendSwitch(c1::kRecordPrivateSwitch);
+     }
+   }
+@@ -1261,7 +1261,7 @@ void BraveContentBrowserClient::AppendExtraCommandLineSwitches(
+         content::RenderProcessHost::FromID(child_process_id);
+     if (c1::Recording::Get() && recorded &&
+         c1::Recording::May(recorded->GetBrowserContext())) {
+-      command_line->AppendSwitch(c1::kRecordSwitch);
++      c1::Recording::TellPage(recorded->GetBrowserContext(), command_line);
+       if (c1::Recording::Get()->replaying()) {
+         command_line->AppendSwitch(c1::kReplaySwitch);
+         if (browser_command_line.HasSwitch(c1::kTraceSwitch)) {
 diff --git a/brave/third_party/blink/renderer/includes.gni b/brave/third_party/blink/renderer/includes.gni
 index 817cf04..02568bf 100644
 --- a/brave/third_party/blink/renderer/includes.gni
@@ -11,6 +42,47 @@ index 817cf04..02568bf 100644
    "//brave/third_party/blink/renderer/core/c1/trace.cc",
    "//brave/third_party/blink/renderer/core/c1/trace.h",
    "//brave/third_party/blink/renderer/core/c1/turn_order.cc",
+diff --git a/chrome/renderer/loadtimes_bindings.cc b/chrome/renderer/loadtimes_bindings.cc
+index e33ce39..f950fc9 100644
+--- a/chrome/renderer/loadtimes_bindings.cc
++++ b/chrome/renderer/loadtimes_bindings.cc
+@@ -28,6 +28,18 @@
+ 
+ namespace {
+ 
++// chrome.loadTimes and chrome.csi, made as v8::Function::New() makes them. The name is for C1's recorder: the function keeps none, so a
++// page sees no difference.
++v8::MaybeLocal<v8::Function> NamedForC1(v8::Local<v8::Context> context,
++                                        v8::FunctionCallback callback,
++                                        v8::Local<v8::Value> data,
++                                        const char* name) {
++  v8::Isolate* isolate = v8::Isolate::GetCurrent();
++  auto made = v8::FunctionTemplate::New(isolate, callback, data);
++  made->SetInterfaceName(gin::StringToV8(isolate, name).As<v8::String>());
++  return made->GetFunction(context);
++}
++
+ // Values for CSI "tran" property
+ constexpr int kTransitionLink = 0;
+ constexpr int kTransitionForwardBack = 6;
+@@ -151,14 +163,15 @@ void LoadTimesBindings::Install(v8::Local<v8::Context> context) {
+       content::GetOrCreateChromeObject(isolate, context);
+ 
+   v8::Local<v8::Function> load_times_func;
+-  if (v8::Function::New(context, LoadTimesCallback, wrapper)
++  if (NamedForC1(context, LoadTimesCallback, wrapper, "chrome.loadTimes")
+           .ToLocal(&load_times_func)) {
+     chrome->Set(context, gin::StringToV8(isolate, "loadTimes"), load_times_func)
+         .Check();
+   }
+ 
+   v8::Local<v8::Function> csi_func;
+-  if (v8::Function::New(context, CSICallback, wrapper).ToLocal(&csi_func)) {
++  if (NamedForC1(context, CSICallback, wrapper, "chrome.csi")
++          .ToLocal(&csi_func)) {
+     chrome->Set(context, gin::StringToV8(isolate, "csi"), csi_func).Check();
+   }
+ }
 diff --git a/content/browser/renderer_host/cookie_utils.cc b/content/browser/renderer_host/cookie_utils.cc
 index 54bffb1..4c0f031 100644
 --- a/content/browser/renderer_host/cookie_utils.cc
@@ -65,6 +137,35 @@ index 71d3ace..3387db1 100644
    if (!pending_send_data_frames_.empty()) {
      // This has only been observed happening on Windows 7, but the Mojo API
      // doesn't guarantee that it won't happen on other platforms.
+diff --git a/third_party/blink/renderer/core/css/css_style_declaration.cc b/third_party/blink/renderer/core/css/css_style_declaration.cc
+index d7cd82d..349e7f9 100644
+--- a/third_party/blink/renderer/core/css/css_style_declaration.cc
++++ b/third_party/blink/renderer/core/css/css_style_declaration.cc
+@@ -199,6 +199,13 @@ NamedPropertySetterResult CSSStyleDeclaration::AnonymousNamedSetter(
+   // TODO(crbug.com/1499981): This should be removed once synchronized scrolling
+   // impact is understood.
+   SyncScrollAttemptHeuristic::DidSetStyle();
++  if (C1Recording()) {
++    // Turning anything else into text can run script.
++    const String text = value->IsString() ? ToCoreString(script_state->GetIsolate(), value.As<v8::String>())
++                        : value->IsNumber() ? String::Number(value.As<v8::Number>()->Value())
++                                            : String();
++    C1ByName(GetExecutionContext(), {.api = "CSSStyleDeclaration", .name = "setProperty", .key = name.GetString(), .kind = "undefined", .set = &text});
++  }
+   if (value->IsNumber()) {
+     double double_value = value.As<v8::Number>()->Value();
+     if (FastPathSetProperty(unresolved_property, double_value)) {
+@@ -291,7 +298,9 @@ void CSSStyleDeclaration::NamedPropertyEnumerator(Vector<String>& names,
+ 
+ bool CSSStyleDeclaration::NamedPropertyQuery(const AtomicString& name,
+                                              ExceptionState&) {
+-  return IsValidCSSPropertyID(CssPropertyInfo(GetExecutionContext(), name));
++  const bool found = IsValidCSSPropertyID(CssPropertyInfo(GetExecutionContext(), name));
++  C1ByName(GetExecutionContext(), {.api = "CSSStyleDeclaration", .name = "in", .key = name.GetString(), .found = &found, .is_asked = true});
++  return found;
+ }
+ 
+ }  // namespace blink
 diff --git a/third_party/blink/renderer/core/css/invalidation/pending_invalidations.cc b/third_party/blink/renderer/core/css/invalidation/pending_invalidations.cc
 index b1d999c..f99c743 100644
 --- a/third_party/blink/renderer/core/css/invalidation/pending_invalidations.cc
@@ -142,7 +243,7 @@ index 3f714f3..ec9cf1c 100644
                            pre_cached_container_sizes_, device_scale_factor_);
    LoadCursorImages(loader, builder, length_resolver);
 diff --git a/third_party/blink/renderer/core/css/style_engine.cc b/third_party/blink/renderer/core/css/style_engine.cc
-index 6424570..2ed357d 100644
+index 6424570..8715dbd 100644
 --- a/third_party/blink/renderer/core/css/style_engine.cc
 +++ b/third_party/blink/renderer/core/css/style_engine.cc
 @@ -33,6 +33,7 @@
@@ -153,7 +254,7 @@ index 6424570..2ed357d 100644
  #include "base/functional/function_ref.h"
  #include "base/hash/hash.h"
  #include "base/rand_util.h"
-@@ -887,6 +888,7 @@ void StyleEngine::UpdateActiveStyle() {
+@@ -887,9 +888,11 @@ void StyleEngine::UpdateActiveStyle() {
    CHECK(GetDocument().IsActive());
    CHECK(IsMainThread());
    TRACE_EVENT0("blink", "Document::updateActiveStyle");
@@ -161,7 +262,11 @@ index 6424570..2ed357d 100644
    UpdateViewport();
    UpdateActiveStyleSheets();
    UpdateGlobalRuleSet();
-@@ -1193,6 +1195,7 @@ void StyleEngine::RemoveFontFaceRules(
++  C1StyleRules(GetDocument(), GetRuleFeatureSet().GetRuleInvalidationData());
+ }
+ 
+ const ActiveStyleSheetVector StyleEngine::ActiveStyleSheetsForInspector() {
+@@ -1193,6 +1196,7 @@ void StyleEngine::RemoveFontFaceRules(
  }
  
  void StyleEngine::MarkTreeScopeDirty(TreeScope& scope) {
@@ -169,21 +274,6 @@ index 6424570..2ed357d 100644
    if (scope == document_) {
      MarkDocumentDirty();
      return;
-diff --git a/third_party/blink/renderer/core/css/style_engine.h b/third_party/blink/renderer/core/css/style_engine.h
-index 491cae5..a505e68 100644
---- a/third_party/blink/renderer/core/css/style_engine.h
-+++ b/third_party/blink/renderer/core/css/style_engine.h
-@@ -385,6 +385,10 @@ class CORE_EXPORT StyleEngine final : public GarbageCollected<StyleEngine>,
-         .GetRuleInvalidationData()
-         .MaxDirectAdjacentSelectors();
-   }
-+  // For core/c1/style_changes.cc: whether :has() is used.
-+  const RuleInvalidationData& C1RuleData() const {
-+    return GetRuleFeatureSet().GetRuleInvalidationData();
-+  }
-   bool UsesFirstLineRules() const {
-     return GetRuleFeatureSet().GetRuleInvalidationData().UsesFirstLineRules();
-   }
 diff --git a/third_party/blink/renderer/core/dom/container_node.cc b/third_party/blink/renderer/core/dom/container_node.cc
 index 7240873..97717d2 100644
 --- a/third_party/blink/renderer/core/dom/container_node.cc
@@ -336,6 +426,101 @@ index 80ade03..7e37270 100644
    void DidChangeRenderBlockingBehavior(Resource* resource,
                                         const FetchParameters& params) override {
    }
+diff --git a/third_party/blink/renderer/modules/plugins/dom_mime_type_array.cc b/third_party/blink/renderer/modules/plugins/dom_mime_type_array.cc
+index eda9756..dd1f3bb 100644
+--- a/third_party/blink/renderer/modules/plugins/dom_mime_type_array.cc
++++ b/third_party/blink/renderer/modules/plugins/dom_mime_type_array.cc
+@@ -54,7 +54,9 @@ unsigned DOMMimeTypeArray::length() const {
+ }
+ 
+ DOMMimeType* DOMMimeTypeArray::item(unsigned index) {
+-  if (index >= dom_mime_types_.size()) {
++  const bool is_there = index < dom_mime_types_.size();
++  C1ByName(CurrentExecutionContext(v8::Isolate::GetCurrent()), {.api = "MimeTypeArray", .name = "item", .key = String::Number(index), .kind = is_there ? "object MimeType" : "null"});
++  if (!is_there) {
+     return nullptr;
+   }
+   return dom_mime_types_[index].Get();
+diff --git a/third_party/blink/renderer/modules/plugins/dom_plugin.cc b/third_party/blink/renderer/modules/plugins/dom_plugin.cc
+index d675d20..7cf5f61 100644
+--- a/third_party/blink/renderer/modules/plugins/dom_plugin.cc
++++ b/third_party/blink/renderer/modules/plugins/dom_plugin.cc
+@@ -19,6 +19,8 @@
+ 
+ #include "third_party/blink/renderer/modules/plugins/dom_plugin.h"
+ 
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
++
+ #include "third_party/blink/renderer/core/frame/local_dom_window.h"
+ #include "third_party/blink/renderer/core/page/plugin_data.h"
+ #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
+@@ -53,6 +55,7 @@ unsigned DOMPlugin::length() const {
+ 
+ DOMMimeType* DOMPlugin::item(unsigned index) {
+   const MimeClassInfo* mime = plugin_info_->GetMimeClassInfo(index);
++  C1ByName(DomWindow(), {.api = "Plugin", .name = "item", .key = String::Number(index), .kind = mime ? "object MimeType" : "null"});
+ 
+   if (!mime)
+     return nullptr;
+@@ -62,6 +65,7 @@ DOMMimeType* DOMPlugin::item(unsigned index) {
+ 
+ DOMMimeType* DOMPlugin::namedItem(const AtomicString& property_name) {
+   const MimeClassInfo* mime = plugin_info_->GetMimeClassInfo(property_name);
++  C1ByName(DomWindow(), {.api = "Plugin", .name = "namedItem", .key = property_name.GetString(), .kind = mime ? "object MimeType" : "null"});
+ 
+   if (!mime)
+     return nullptr;
+diff --git a/third_party/blink/renderer/modules/plugins/dom_plugin_array.cc b/third_party/blink/renderer/modules/plugins/dom_plugin_array.cc
+index 64248b4..1639f0c 100644
+--- a/third_party/blink/renderer/modules/plugins/dom_plugin_array.cc
++++ b/third_party/blink/renderer/modules/plugins/dom_plugin_array.cc
+@@ -81,7 +81,9 @@ unsigned DOMPluginArray::length() const {
+ }
+ 
+ DOMPlugin* DOMPluginArray::item(unsigned index) {
+-  if (index >= dom_plugins_.size()) {
++  const bool is_there = index < dom_plugins_.size();
++  C1ByName(window_, {.api = "PluginArray", .name = "item", .key = String::Number(index), .kind = is_there ? "object Plugin" : "null"});
++  if (!is_there) {
+     return nullptr;
+   }
+   return dom_plugins_[index].Get();
+diff --git a/third_party/blink/renderer/modules/storage/storage_area.cc b/third_party/blink/renderer/modules/storage/storage_area.cc
+index 983eba9..fe53f37 100644
+--- a/third_party/blink/renderer/modules/storage/storage_area.cc
++++ b/third_party/blink/renderer/modules/storage/storage_area.cc
+@@ -45,6 +45,7 @@
+ #include "third_party/blink/renderer/platform/storage/blink_storage_key.h"
+ #include "third_party/blink/renderer/platform/weborigin/security_origin.h"
+ #include "third_party/blink/renderer/platform/wtf/functional.h"
++#include "third_party/blink/renderer/platform/wtf/text/string_builder.h"
+ #include "third_party/blink/renderer/platform/wtf/text/wtf_string.h"
+ 
+ namespace blink {
+@@ -186,6 +187,14 @@ void StorageArea::NamedPropertyEnumerator(Vector<String>& names,
+       return;
+     names[i] = key;
+   }
++  if (C1Recording()) {
++    StringBuilder all;
++    for (const String& name : names) {
++      if (!all.empty()) all.Append('\n');
++      all.Append(name);
++    }
++    C1ByName(DomWindow(), {.api = "Storage", .name = "keys", .key = g_empty_string, .result = all.ToString(), .is_asked = true});
++  }
+ }
+ 
+ bool StorageArea::NamedPropertyQuery(const AtomicString& name,
+@@ -193,6 +202,8 @@ bool StorageArea::NamedPropertyQuery(const AtomicString& name,
+   if (name == "length")
+     return false;
+   bool found = Contains(name, exception_state);
++  if (!exception_state.HadException())
++    C1ByName(DomWindow(), {.api = "Storage", .name = "in", .key = name.GetString(), .found = &found, .is_asked = true});
+   return found && !exception_state.HadException();
+ }
+ 
 diff --git a/third_party/blink/renderer/modules/websockets/BUILD.gn b/third_party/blink/renderer/modules/websockets/BUILD.gn
 index 551d4ca..04da4dd 100644
 --- a/third_party/blink/renderer/modules/websockets/BUILD.gn
@@ -517,3 +702,131 @@ index 6d3ae35..6929883 100644
  
    // This is used to keep the body handle of 304 Not Modified response until
    // Blink receives the URLLoaderClient's OnComplete IPC.
+diff --git a/v8/src/api/api-arguments-inl.h b/v8/src/api/api-arguments-inl.h
+index 0c4a35d..519af8f 100644
+--- a/v8/src/api/api-arguments-inl.h
++++ b/v8/src/api/api-arguments-inl.h
+@@ -326,6 +326,7 @@ DirectHandle<JSAny> PropertyCallbackArguments::CallNamedGetter(
+                                     ExceptionContext::kNamedGetter);
+   v8::Intercepted intercepted = f(v8::Utils::ToLocal(name), callback_info);
+   if (intercepted == v8::Intercepted::kNo) return {};
++  if (C1WatchingLists()) C1TellListed(isolate, holder(), name, GetReturnValue<JSAny>());
+   return GetReturnValue<JSAny>();
+ }
+ 
+@@ -455,6 +456,7 @@ DirectHandle<JSAny> PropertyCallbackArguments::CallIndexedGetter(
+                                     ExceptionContext::kIndexedGetter);
+   v8::Intercepted intercepted = f(index, callback_info);
+   if (intercepted == v8::Intercepted::kNo) return {};
++  if (C1WatchingLists()) C1TellListed(isolate, holder(), isolate->factory()->NewNumberFromUint(index), GetReturnValue<JSAny>());
+   return GetReturnValue<JSAny>();
+ }
+ 
+@@ -598,6 +600,7 @@ DirectHandle<JSAny> PropertyCallbackArguments::CallIndexedIterableToList(
+   PREPARE_CALLBACK_INFO_INTERCEPTOR(isolate, f, v8::Value, interceptor,
+                                     ExceptionContext::kUnknown);
+   f(callback_info);
++  if (C1WatchingLists()) C1TellListed(isolate, holder(), {}, GetReturnValue<JSAny>());
+   return GetReturnValue<JSAny>();
+ }
+ 
+diff --git a/v8/src/api/api.cc b/v8/src/api/api.cc
+index 46b0ed4..5782583 100644
+--- a/v8/src/api/api.cc
++++ b/v8/src/api/api.cc
+@@ -37,6 +37,7 @@
+ #include "src/api/api-arguments.h"
+ #include "src/api/api-inl.h"
+ #include "src/api/api-natives.h"
++#include "brave/v8/include/v8-c1-caller.h"
+ #include "src/api/c1-api-hook.h"
+ #include "src/api/c1-builtin-hook.h"
+ #include "src/api/c1-script-hook.h"
+@@ -12441,6 +12442,10 @@ v8::Intercepted InvokeNamedInterceptorGetterCallback(
+   ExternalCallbackScope call_scope(i_isolate, FUNCTION_ADDR(getter),
+                                    v8::ExceptionContext::kNamedGetter, &info);
+   v8::Intercepted intercepted = getter(property, info);
++  if (C1WatchingLists() && intercepted == v8::Intercepted::kYes) {
++    C1TellListed(i_isolate, Cast<JSObject>(Utils::OpenDirectHandle(*info.Holder())), Utils::OpenDirectHandle(*property),
++                 Utils::OpenDirectHandle(*info.GetReturnValue().Get()));
++  }
+   return intercepted;
+ }
+ 
+@@ -12542,6 +12547,9 @@ void C1ApiCall::Tell(const v8::FunctionCallbackInfo<v8::Value>& info) {
+   v8::c1::ApiCall call{reinterpret_cast<v8::Isolate*>(isolate), &info, 0,
+                        text(fti->interface_name()), text(fti->class_name()),
+                        isolate->has_exception()};
++  // V8 gives no stack while an error is on its way. It waits here, unless it ends the whole script.
++  std::optional<Isolate::ExceptionScope> error_waits;
++  if (call.threw && !isolate->is_execution_terminating()) error_waits.emplace(isolate);
+   for (v8::Local<v8::String> s : {call.interface_name, call.name}) {
+     call.key = (call.key << 32) |
+                (s.IsEmpty() ? 0 : Utils::OpenDirectHandle(*s)->EnsureHash());
+@@ -12549,6 +12557,23 @@ void C1ApiCall::Tell(const v8::FunctionCallbackInfo<v8::Value>& info) {
+   g_c1_api_hook.load(std::memory_order_relaxed)(call);
+ }
+ 
++std::atomic<v8::c1::ListHook> g_c1_list_hook{nullptr};
++
++void C1TellListed(Isolate* isolate, DirectHandle<JSObject> holder, DirectHandle<Object> asked, DirectHandle<Object> value) {
++  if (isolate->has_exception()) return;
++  // Every object of the browser is made by the function of its interface, and that by a template.
++  Tagged<Object> made_by = holder->map()->GetConstructor();
++  Tagged<JSFunction> function;
++  if (TryCast(made_by, &function) && function->shared()->IsApiFunction()) made_by = function->shared()->api_func_data();
++  Tagged<FunctionTemplateInfo> info;
++  Tagged<String> owner;
++  if (!TryCast(made_by, &info) || !TryCast(info->class_name(), &owner)) return;
++  const uint64_t kind = asked.is_null() ? 3 : IsNumber(*asked) ? 2 : 1;
++  const uint64_t key = uint64_t{owner->EnsureHash()} << 32 | kind;
++  g_c1_list_hook.load(std::memory_order_relaxed)({reinterpret_cast<v8::Isolate*>(isolate), key, Utils::ToLocal(direct_handle(owner, isolate)),
++                                                  asked.is_null() ? v8::Local<v8::Value>() : Utils::ToLocal(asked), Utils::ToLocal(value)});
++}
++
+ std::atomic<v8::c1::ScriptHook> g_c1_script_hook{nullptr};
+ 
+ std::atomic<v8::c1::BuiltinHook> g_c1_builtin_hook{nullptr};
+@@ -12908,15 +12933,42 @@ bool IsAskedByName(Isolate* isolate) {
+   if (!scope) return false;
+   switch (scope->exception_context()) {
+     case ExceptionContext::kNamedGetter:
++    case ExceptionContext::kNamedDescriptor:
+     case ExceptionContext::kNamedSetter:
+     case ExceptionContext::kNamedDefiner:
+     case ExceptionContext::kNamedDeleter:
++    // V8 takes localStorage['7'] for an index.
++    case ExceptionContext::kIndexedGetter:
++    case ExceptionContext::kIndexedDescriptor:
++    case ExceptionContext::kIndexedSetter:
++    case ExceptionContext::kIndexedDefiner:
++    case ExceptionContext::kIndexedDeleter:
+       return true;
+     default:
+       return false;
+   }
+ }
+ 
++uint64_t CallerNow(Isolate* isolate) {
++  i::Isolate* i_isolate = reinterpret_cast<i::Isolate*>(isolate);
++  i::DisallowGarbageCollection no_gc;
++  i::JavaScriptStackFrameIterator it(i_isolate);
++  if (it.done()) return 0;
++  const i::JavaScriptFrame* frame = it.frame();
++  i::Tagged<i::SharedFunctionInfo> shared = frame->function()->shared();
++  i::Tagged<i::Script> script;
++  if (!i::TryCast(shared->script(), &script)) return 0;
++  // Compiled code does not carry the place in the function, only its own address.
++  const int at = frame->is_interpreted()
++                     ? i::InterpretedFrame::cast(frame)->GetBytecodeOffset()
++                     : ~frame->LookupCode()->GetOffsetFromInstructionStart(i_isolate, frame->pc());
++  return base::hash_combine(script->id(), shared->function_literal_id(kRelaxedLoad), at) | 1;
++}
++
++void SetListHook(ListHook hook) {
++  i::g_c1_list_hook.store(hook, std::memory_order_relaxed);
++}
++
+ TextRange FunctionRange(Local<StackFrame> frame) {
+   auto info = Utils::OpenDirectHandle(*frame);
+   i::Tagged<i::SharedFunctionInfo> shared;

@@ -38,6 +38,10 @@ class C1Trace {
   std::set<uint32_t> watched_ ALLOW_DISCOURAGED_TYPE("0 is a valid key here");
 };
 
+// Waits until a large record fits into the ring, or for some seconds when nobody empties it. Only where the page cannot notice, or was told
+// to be slow.
+void C1WaitForRoom(const c1::StreamWriter& writer);
+
 }  // namespace blink
 
 #endif  // BRAVE_THIRD_PARTY_BLINK_RENDERER_CORE_C1_TRACE_H_

@@ -33,7 +33,16 @@ export const refusal = text => [...new Set([...text.matchAll(/\bEXCLUDE_([A-Z_]+
 const PEER_DATA = { 1: 'text', 2: 'binary', 3: 'description', 4: 'candidate' }; // Of WebRTC, see engine/record_format.h
 const AT_ONCE = 20;
 const BY_NAME = 1; // In the flags of ApiCall: no function was called, a property was named
-const DONE_BY_NAME = { setItem: 'set by name', removeItem: 'deleted by name' };
+const BUSY = 2; // The same: it builds or moves the page, so only its first calls are told
+const DONE_BY_NAME = {
+  setItem: 'set by name',
+  setProperty: 'set by name',
+  removeItem: 'deleted by name',
+  in: 'looked for by name',
+  item: 'read by index',
+  keys: 'listed',
+  values: 'listed',
+};
 const STORED = { name: 'Storage.getItem', group: 'Storage' };
 const isStored = ({ counted }) => counted.api.replace(' by name', '') === STORED.name;
 const PATIENCE = 3000; // The verdict comes from another process, some 100 ms after the write.
@@ -41,13 +50,13 @@ const PATIENCE = 3000; // The verdict comes from another process, some 100 ms af
 // What the watched interfaces in engine/api_calls.h tell a page about its visitor. The first match wins.
 const GROUPS = [
   ['Packing', /^(JSON|SubtleCrypto|TextEncoder|CompressionStream)\b|^(Window|WorkerGlobalScope)\.btoa$/],
-  ['Storage', /^(Storage|StorageManager|CookieStore|IDBFactory|CacheStorage)(\.|$)|^(Document\.cookie|Window\.(localStorage|sessionStorage|indexedDB|caches|cookieStore|name|openDatabase))$/],
+  ['Storage', /^(Storage|StorageManager|CookieStore|IDB\w+|CacheStorage|Cache)(\.|$)|^(Document\.cookie|Window\.(localStorage|sessionStorage|indexedDB|caches|cookieStore|name|openDatabase))$/],
   ['WebGL and GPU', /^(WebGL|GPU)/], ['Canvas', /Canvas|^TextMetrics/], ['Audio', /Audio|^AnalyserNode|^DynamicsCompressor/], ['Battery', /^BatteryManager|^Navigator\.getBattery/],
   ['Movement and input', /^(UIEvent|MouseEvent|PointerEvent|WheelEvent|KeyboardEvent|InputEvent|Touch|Device(Motion|Orientation)|Gamepad)|^Event\.|^Window\.(scroll[XY]|page[XY]Offset)$|^listener for (mouse|pointer|touch|key|wheel|scroll|click|dblclick|contextmenu|device|input|drag|focus|blur|gamepad)/], ['Page events', /^listener for /],
   ['Screen and window', /^(Screen|VisualViewport|MediaQueryList)|^Window\./], ['Network address', /^RTC|^NetworkInformation|^Navigator\.connection/],
   ['Permissions and media', /^(Permission|MediaDevice|MediaCapabilities|HTMLMediaElement|MediaSource|MediaRecorder|SpeechSynthesis|Geolocation|Notification)/],
   ['Fonts', /^FontFace|^Window\.queryLocalFonts|^Document\.fonts/],
-  ['Time zone and language', /^Intl|^Date\.(get|to)/], ['Timing', /^(Performance|MemoryInfo)|^Date\.now/], ['Randomness', /^Crypto/], ['Element sizes', /^(Element|HTMLElement|Range|SVGTextContentElement)\./], ['Page state', /^Document\./], ['Browser and device', /^/],
+  ['Time zone and language', /^Intl|^Date\.(get|to)/], ['Timing', /^(Performance|MemoryInfo)|^Date\.now|^chrome\.(loadTimes|csi)$/], ['Randomness', /^Crypto/], ['Element sizes', /^(Element|HTMLElement|Range|SVGTextContentElement)\./], ['Page state', /^Document\./], ['Browser and device', /^/],
 ];
 export const groupOf = api => GROUPS.find(([, r]) => r.test(api))[0];
 
@@ -220,9 +229,8 @@ export class EngineItems {
     if (r.kind === 'ApiCall') {
       this.#byName.call(at, r.realm, f);
       this.#texts.add(f, stack[0]?.script);
-      // Calls that are only counted say nothing about the visitor; they stay in the recording.
       const word = /^(get|set) /.exec(f.name)?.[1], made = !f.api || f.api === f.name, listens = listening(f), isIdle = f.name === 'addEventListener' && !listens;
-      const api = listens ? listens.name : made ? `new ${f.name}` : `${f.api}.${word ? f.name.slice(4) : f.name}`, group = isIdle || listens?.how === TOOK_AWAY ? 'Page events' : groupOf(made ? f.name : api);
+      const api = listens ? listens.name : made ? `new ${f.name}` : `${f.api}.${word ? f.name.slice(4) : f.name}`, group = isIdle || listens?.how === TOOK_AWAY ? 'Page events' : f.flags & BUSY ? 'Page building' : groupOf(made ? f.name : api);
       const isNamed = !!(f.flags & BY_NAME);
       const counted = { api: `${f.api}.${f.name}${isNamed ? ' by name' : ''}`, name: f.name === 'addEventListener' ? 'EventTarget.addEventListener' : api, group };
       const known = this.#last.knows(at), fresh = known ? this.#last.call(at, { sequence: r.sequence, ...f }, counted, where) : newCalls(f.count);
