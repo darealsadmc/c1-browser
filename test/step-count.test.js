@@ -1,6 +1,7 @@
 // The counter of steps against what V8 wrote down and what the lifting reads, and behind a hole.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { behindEval } from '../bench/eval-vm.js';
@@ -8,6 +9,7 @@ import { programs } from '../bench/programs.js';
 import { Shadow, stepsOf } from '../src/shadow.js';
 import { countSteps } from '../src/step-count.js';
 import { traceOf } from '../src/step-traces.js';
+import { vmOpener } from '../src/vm-recording.js';
 
 const HOOK = process.env.C1_HOOK ?? 'C:/src/c1/hook-test-engine';
 const options = { skip: !fs.existsSync(path.join(HOOK, 'run.exe')) && 'the V8 test program is not here' };
@@ -47,6 +49,21 @@ test('a trace that reached its length says so in the lifting and in the count', 
     const [all, part] = [count(whole[0]), count(cut[0])];
     assert.deepEqual([all.isCut, part.isCut], [false, true]);
     assert.ok(part.steps > 0 && part.steps < all.steps);
+  }
+});
+
+test('no program found in a trace that was cut is explained by the cut', options, async () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-cut-'));
+  const file = path.join(folder, 'cut.c1rec');
+  try {
+    // Only the loader is in the trace, which decodes the text of the VM.
+    await traceOf(behindEval(programs.fnv1a.code, { seed: 5 }).source(programs.fnv1a.seen), undefined, 60_000, file);
+    await assert.rejects(
+      vmOpener({ dir: folder })(file),
+      /^Error: the trace reached the length .* In the part that is/,
+    );
+  } finally {
+    fs.rmSync(folder, { recursive: true });
   }
 });
 
