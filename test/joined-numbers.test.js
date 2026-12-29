@@ -25,21 +25,33 @@ const vm = (number, code) => `(function (input) {
 async function decompiled(number, program) {
   const { recording, result } = await run(vm(number, program), true, undefined, ['--steps']);
   const lifted = lift(recording.records);
-  const { code } = decompile(lifted, explain(lifted));
-  return { got: new Function(`return (${code})()`)(), code, result };
+  const { code, assumed } = decompile(lifted, explain(lifted));
+  return { got: new Function(`return (${code})()`)(), code, result, assumed };
 }
 
 test('a number joined to a text stays joined', { skip }, async () => {
-  const { got, code, result } = await decompiled('5', APART);
+  const { got, code, result, assumed } = await decompiled('5', APART);
   assert.equal(got, result, code);
+  assert.deepEqual(assumed, []);
 });
 
-test('a negative number joined to a text stays joined', { skip, todo: 'VM decompiler' }, async () => {
+test('a negative number joined to a text stays joined', { skip }, async () => {
   const { got, code, result } = await decompiled('-5', APART);
   assert.equal(got, result, code);
 });
 
-test('two numbers joined to a text are not added up', { skip, todo: 'VM decompiler' }, async () => {
+test('two numbers joined to a text are not added up', { skip }, async () => {
   const { got, code, result } = await decompiled('5', TOGETHER);
   assert.equal(got, result, code);
+});
+
+// With numbers alone the recorded result is right either way, so nothing but the rule itself can keep them apart.
+test('what was only seen with numbers is right for a text too', { skip }, async () => {
+  const { recording } = await run(vm('5', [0, 1, 3, 1, 3, 1, 3, 4]), true, undefined, ['--steps']);
+  const lifted = lift(recording.records);
+  const { code, assumed } = decompile(lifted, explain(lifted));
+  assert.deepEqual(assumed, ['+ was only seen with numbers, in opcode 3: with a text it joins']);
+  const again = new Function(`return (${code})`)();
+  assert.equal(again('a'), 'a555', code);
+  assert.equal(again(0.7), 0.7 + 5 + 5 + 5, code);
 });

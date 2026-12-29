@@ -11,10 +11,7 @@ const RULES = {
     CreateUnmappedArguments CreateWithContext Debugger DeletePropertySloppy DeletePropertyStrict ForInEnumerate
     ForInNext ForInPrepare ForOfNext GetIterator GetTemplateObject InvokeIntrinsic SetPendingMessage SetPrivateField
     SetPrototypeProperties ToName ToString`,
-  outside: `GetNamedPropertyFromSuper GetPrivateField LdaLookupContextSlot LdaLookupContextSlotInsideTypeof
-    LdaLookupContextSlotNoCell LdaLookupContextSlotNoCellInsideTypeof LdaLookupGlobalSlot
-    LdaLookupGlobalSlotInsideTypeof LdaLookupSlot LdaLookupSlotInsideTypeof LdaModuleVariable ResumeGenerator
-    StaLookupSlot`,
+  outside: `GetNamedPropertyFromSuper GetPrivateField LdaModuleVariable ResumeGenerator`,
   nothing: `Abort FindNonDefaultConstructorOrConstruct GetSuperConstructor Illegal IncBlockCounter JumpIfForInDone
     JumpIfForInDoneConstant ReThrow StaModuleVariable SuspendGenerator SwitchOnGeneratorState Throw
     ThrowIfNotSuperConstructor ThrowSuperAlreadyCalledIfNotTdzHole ThrowSuperNotCalledIfTdzHole ToObject`,
