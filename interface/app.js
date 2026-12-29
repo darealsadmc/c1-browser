@@ -768,10 +768,15 @@ const message = (title, text, ...more) => el('div', { class: 'empty', 'data-key'
 
 let carded = ''; // The view and step at the last drawing
 let inSight = ''; // With the width
+let isMissed = false; // A drawing that had to wait. It is made up for also in a paused view, which only holds back the site
+const makeUp = () => {
+  if (isMissed || !app.state.paused) later(0);
+};
 function draw() {
   nextDraw.cancel();
   // What is marked stands still, whatever a site does. A press or a choice takes the mark away.
-  if (held || isMarked()) return;
+  isMissed = held || isMarked();
+  if (isMissed) return;
   const began = performance.now();
   drawSites();
   drawState();
@@ -1210,11 +1215,11 @@ $('view').onpointerdown = () => { held = true; };
 // The click comes right after the button is let go, and has to find what was pressed.
 listenForMarks();
 document.addEventListener('selectionchange', () => {
-  if (!isMarked() && !app.state.paused) later(0);
+  if (!isMarked()) makeUp();
 });
 const release = () => setTimeout(() => {
   held = false;
-  if (!app.state.paused) later(0);
+  makeUp();
 }, 30);
 onpointerup = release;
 onpointercancel = release;
