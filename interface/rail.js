@@ -5,7 +5,7 @@ import { el } from './format.js';
 export const GROUPS = {
   Evidence: [
     ['Overview'],
-    ['Network', 'Scripts', 'Code', 'Execution', 'Trace'],
+    ['Network', 'Scripts', 'Code', 'Execution', 'Trace', 'VM'],
     ['API'],
     ['Diff', 'Search'],
     ['Recordings'],
@@ -23,6 +23,7 @@ const ICONS = {
   Code: 'M5.5 4 1.5 8l4 4M10.5 4l4 4-4 4',
   Execution: 'M3 1.5v11h4M3 6.5h4M9.5 6.5h4.5M9.5 12.5h4.5M5.5 2.5H11',
   Trace: 'M2 3.5h1.5M6 3.5h8M2 8h1.5M6 8h5M2 12.5h1.5M6 12.5h7',
+  VM: 'M4.5 4.5h7v7h-7zM6.5 1.5v3M9.5 1.5v3M6.5 11.5v3M9.5 11.5v3M1.5 6.5h3M1.5 9.5h3M11.5 6.5h3M11.5 9.5h3',
   Diff: 'M5 2.5v6M2 5.5h6M8.5 12.5H14',
   Search: 'M11 6.7a4.3 4.3 0 1 1-8.6 0 4.3 4.3 0 0 1 8.6 0M9.9 9.9l4 4',
   Recordings: 'M1.5 3.5h4.5l1.5 2h7v7.5h-13z',

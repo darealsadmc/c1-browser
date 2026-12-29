@@ -27,7 +27,11 @@ import { Palette } from './palette.js';
 import { parseRules } from './rules.js';
 import { apis, breakpoints, network, overview, scripts, trace } from './views.js';
 import { stretchBar, stretchDiff } from './stretches.js';
+import { Course, tracerView } from './tracer-view.js';
+import { Names } from './given-names.js';
+import { Tracer } from './tracer.js';
 import { Trail } from './trail.js';
+import { vmValueDetail } from './vm-detail.js';
 import { Visits } from './visits.js';
 
 const $ = id => document.getElementById(id);
@@ -176,6 +180,9 @@ const app = {
   },
   stack: key => aside(`stack ${key}`, box => stackDetail(box, app.traced.data.find(g => g.key === key), { app, ask, choose, close: () => choose(null) })),
   event: id => choose(id),
+  // One value of the VM at the step the view stands at, or what its call was given.
+  get names() { return names; },
+  vmValue: (slot, n = tracer.now.n) => aside(`value ${slot}`, box => vmValueDetail(box, slot, { n, tracer, app, close: () => choose(null) })),
   site: (site, call) => aside(`site ${site?.at ?? call?.at}`, box => siteDetail(box, { site, call }, { app, choose, close: () => choose(null) })),
   // What marks in code are about, and how much there is by now.
   recorded: () => ({ about: about(), count: items.length }),
@@ -287,7 +294,7 @@ const lanes = new Lanes(pickTime, goTo);
 const strip = new Strip(pickTime, goTo);
 $('strip').append(strip.node);
 
-const policy = window.trustedTypes?.createPolicy('c1-worker', { createScriptURL: () => 'worker.js' });
+const policy = window.trustedTypes?.createPolicy('c1-worker', { createScriptURL: name => (name === 'vm-worker.js' ? name : 'worker.js') });
 const waiting = new Map();
 let worker;
 let asked = 0;
@@ -297,6 +304,9 @@ const ask = question => new Promise(answer => {
 });
 
 const layout = new Layout(localStorage);
+const tracer = new Tracer(() => new Worker(policy ? policy.createScriptURL('vm-worker.js') : 'vm-worker.js', { type: 'module' }), ms => later(ms));
+const course = new Course(tracer);
+const names = new Names(ms => later(ms));
 const compared = new Latest(ask, ms => later(ms), 5000);
 const found = new Latest(ask, ms => later(ms), 5000);
 const ended = new Latest(ask, ms => later(ms), 5000);
@@ -365,13 +375,14 @@ function read(files, recording) {
   code.forget();
   stacked.forget();
   ended.forget();
+  tracer.forget({ files: files && [...files], recording });
   found.forget();
   compared.forget();
   runList = null;
   for (const [name, sites] of kept.sites) if (!sites) kept.sites.delete(name); // The worker that was asked is gone
   kept.at = 0;
   opened = files ? [...files].map(f => f.name) : recording && [recording.name];
-  worker = new Worker(policy ? policy.createScriptURL('') : 'worker.js', { type: 'module' });
+  worker = new Worker(policy ? policy.createScriptURL('worker.js') : 'worker.js', { type: 'module' });
   worker.onmessage = hear;
   worker.onerror = e => { $('state').textContent = `C1 could not start: ${e.message}`; };
   worker.postMessage({ begin: true, files: files && [...files], recording });
@@ -460,11 +471,24 @@ function stepEvent(way) {
   draw();
 }
 
+// The VM that is open, for the place where otherwise the page stands.
+function shownVm() {
+  if (app.state.tab !== 'VM' || !tracer.meta || current()) return null;
+  const { thread, dispatcher } = tracer.now;
+  const { script, name, from, to } = tracer.meta.reading.candidates[dispatcher - 1] ?? {};
+  const trace = tracer.threads.length > 1 ? ` trace ${thread}/${tracer.threads.length}` : '';
+  return {
+    text: `${name || '(no name)'} ${script}:${from}${trace} layer 1`,
+    title: `Function ${name || '(no name)'}, script ${script}, characters ${from} to ${to}, trace ${thread} of ${tracer.threads.length}, layer 1`,
+  };
+}
 function drawSites() {
   const now = current();
+  const vm = shownVm();
+  $('site').title = vm?.title ?? '';
   const label = p => `${host(p.url)}${new URL(p.url, 'http://x').pathname.slice(0, 40)}`;
   const options = [...pages].reverse().map(p => el('option', { value: p.id, selected: p.id === app.state.page }, label(p)));
-  const next = [el('option', { value: '', selected: !app.state.page }, now ? label(now) : opened ? 'No page known' : 'No site opened yet'), ...options, el('option', { value: 'all', selected: app.state.page === 'all' }, 'All sites')];
+  const next = [el('option', { value: '', selected: !app.state.page }, vm?.text ?? (now ? label(now) : opened ? 'No page known' : 'No site opened yet')), ...options, el('option', { value: 'all', selected: app.state.page === 'all' }, 'All sites')];
   const same = next.length === $('site').options.length && next.every((o, i) => o.text === $('site').options[i].text && o.selected === $('site').options[i].selected);
   if (!same && document.activeElement !== $('site')) $('site').replaceChildren(...next);
 }
@@ -621,12 +645,14 @@ async function findKept() {
   }
 }
 
+// Tables side by side scroll on their own, everything else with the view.
+const scrollerOf = box => box.closest('.pane');
 // The rows in sight of every table.
 function fillGrids(pane = $('view')) {
   for (const box of pane.querySelectorAll('[data-grid]')) {
     const grid = app.grids.get(box.dataset.grid);
     if (box.style.height !== grid.height) box.style.height = grid.height;
-    grid.fill(box, pane);
+    grid.fill(box, scrollerOf(box) ?? pane);
   }
 }
 
@@ -762,6 +788,16 @@ function drawView() {
     show(message('Loading recording', whole ? `${bytes(read)} / ${bytes(whole)}` : '', el('div', { class: 'progress' }, el('i', { width: `${whole ? read / whole * 100 : 0}%` }))));
     return;
   }
+  if (tab === 'VM') {
+    tracer.want(view.clientWidth);
+    names.want();
+    show(tracerView(app, tracer));
+    const box = view.querySelector('.course');
+    if (box && course.node.parentNode !== box) box.append(course.node);
+    course.draw();
+    followStep();
+    return;
+  }
   const { list, fitting, from, to, start, alone } = chosenItems();
   if (tab === 'Code') {
     findScripts(page === 'all' ? null : current()?.id, items.length, true);
@@ -815,23 +851,50 @@ function choose(id) {
 }
 
 // What a row leads to: an event, a script, an API, or a view with a filter.
-function openRow({ id, script, api, query, function: name, row, stack, kept: wanted, code: place, run }) {
+function openRow({ id, script, api, query, function: name, row, stack, kept: wanted, code: place, run, address, slot, role, opcode, dispatcher, sent, vmPart }) {
   if (id) choose(Number(id));
   else if (script) app.script(/^\d+$/.test(script) ? Number(script) : script);
   else if (api) app.api(api);
   else if (name) app.function(name, row);
   else if (stack) app.stack(stack);
   else if (run) app.runRow(Number(run));
+  else if (vmPart) tracer.set({ part: vmPart });
+  else if (address) tracer.goAddress(Number(address));
+  else if (slot) app.vmValue(slot);
+  else if (role) tracer.set({ role });
+  else if (opcode) tracer.set({ opcode });
+  else if (dispatcher) tracer.set({ dispatcher: Number(dispatcher), choices: {}, n: 0, opcode: '' });
+  else if (sent) openSent(Number(sent));
   else if (place) {
     const [id, offset] = place.split(':').map(Number);
     app.code({ script: id, offset });
   } else if (wanted) read(null, kept.list.find(r => r.name === wanted));
   else if (query) app.open(query.slice(0, query.indexOf(' ')), query.slice(query.indexOf(' ') + 1));
 }
+// What the VM gave the browser: the step that did it, and where that value came from.
+function openSent(k) {
+  const { step: n, argument } = tracer.sent.data.sent[k];
+  if (n === null) return;
+  tracer.go(n);
+  app.vmValue(`argument${argument + 1}`, n);
+}
+// The instruction and the line of the step are in sight after the step changed.
+let stoodAt;
+function followStep() {
+  const { n, address } = tracer.moment.data ?? {};
+  const key = `${tracer.now.part} ${n} ${address} ${!!tracer.program.data}`;
+  if (stoodAt === key) return;
+  stoodAt = key;
+  for (const name of ['vm-program', 'vm-code']) {
+    const at = app.grids.get(name)?.rows.findIndex((r, k) => app.grids.get(name).attributes(r, k).chosen) ?? -1;
+    if (at >= 0) reveal(name, at);
+  }
+}
 // Scrolls just so far that this row of a table is in sight.
 function reveal(name, row) {
-  const view = $('view');
-  const top = view.querySelector(`[data-grid="${name}"]`).getBoundingClientRect().top - view.getBoundingClientRect().top + row * ROW;
+  const box = $('view').querySelector(`[data-grid="${name}"]`);
+  const view = scrollerOf(box) ?? $('view');
+  const top = box.getBoundingClientRect().top - view.getBoundingClientRect().top + row * ROW;
   if (top < 60) view.scrollTop += top - 60;
   else if (top > view.clientHeight - 2 * ROW) view.scrollTop += top - view.clientHeight / 2;
 }
@@ -876,7 +939,8 @@ $('view').onclick = e => {
   const row = e.target.closest('.row');
   if (row) openRow(row.dataset);
 };
-$('view').onscroll = () => fillGrids();
+// Scrolling does not bubble, so the panes are heard on the way down.
+$('view').addEventListener('scroll', () => fillGrids(), true);
 $('nav').onscroll = () => fillGrids($('nav'));
 $('view').onpointerdown = () => { held = true; };
 // The click comes right after the button is let go, and has to find what was pressed.
@@ -925,9 +989,10 @@ const FROM_RECORDING = {
 const palette = new Palette({
   find: text => ask({ ask: 'names', text, page: app.state.page === 'all' ? undefined : current()?.id }),
   open: (kind, row) => FROM_RECORDING[kind](row),
+  where: () => (app.state.page === 'all' || !current() ? '' : host(current().url)),
   own: () => [
     { kind: 'Last places', isFirst: true, rows: trail.last().map(({ place, way }) => ({ name: place.said, about: [place.said === place.tab ? '' : place.tab, place.query].filter(Boolean).join('  '), run: () => turn(way) })) },
-    { kind: 'Views', isFirst: true, rows: VIEWS.map(tab => ({ name: tab, about: '', run: () => app.open(tab) })) },
+    { kind: 'Views', isFirst: true, rows: VIEWS.map((tab, n) => ({ name: tab, about: n < 9 ? String(n + 1) : '', run: () => app.open(tab) })) },
     { kind: 'Actions', isFirst: true, rows: ACTIONS },
     { kind: 'Sites', rows: [...pages].reverse().map(p => ({ name: host(p.url), about: p.url, run: () => app.set({ page: p.id }) })) },
   ],
@@ -965,6 +1030,7 @@ ondrop = e => {
 $('full').onclick = () => window.open(location.href);
 $('full').hidden = innerWidth >= 900;
 menuCloses();
+const VM_KEYS = { ',': () => tracer.go(tracer.now.n - 1), '.': () => tracer.go(tracer.now.n + 1), '<': () => tracer.goSame(-1), '>': () => tracer.goSame(1) };
 const CODE_KEYS = { n: v => v.stepMark(1), p: v => v.stepMark(-1) };
 onkeydown = e => {
   if (e.key === 'Escape') {
@@ -994,6 +1060,7 @@ onkeydown = e => {
   const stands = /^F(8|10)$/.test(e.key) && standing().at(-1);
   if (way) step(way);
   else if (stands) app[e.key === 'F8' ? 'goOn' : 'stepOn'](stands.pid);
+  else if (app.state.tab === 'VM' && VM_KEYS[e.key]) VM_KEYS[e.key]();
   else if (e.key === '.' || e.key === ',') stepEvent(e.key === '.' ? 1 : -1);
   else if (e.key === '/') $('find').focus();
   else if (e.key === 'c') app.setDock(!layout.isOpen('dock'));
