@@ -66,11 +66,11 @@ function inside(job, silence) {
     ended = why;
     child.kill();
   };
-  const wait = () => {
+  const wait = (most = silence) => {
     clearTimeout(timer);
-    timer = setTimeout(() => stop(`no answer within ${silence / 1000} seconds`), silence);
+    timer = setTimeout(() => stop(`no answer within ${most / 1000} seconds`), most);
   };
-  wait();
+  wait(SILENCE); // The process has to start first.
   readline.createInterface({ input: child.stdout }).on('line', (text) => {
     wait();
     size += text.length;

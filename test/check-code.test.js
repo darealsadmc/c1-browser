@@ -2,6 +2,7 @@
 // what passed is kept.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { scriptChanges } from '../src/code-update.js';
 import { withSteps } from '../src/count-steps.js';
 import { canLock, lockedRun } from '../src/locked-run.js';
 import { desk } from './desk.js';
@@ -104,9 +105,14 @@ test('a right decoder passes on all recordings, is kept, and is checked again', 
   });
   later.request(at(1), 'https://collect.example/in', { method: 'POST', body });
   x.save([x.file('later.c1rec', later.end())]);
+  assert.equal((await x.call('codes')).items[0].not_checked_yet, 1);
   const again = await x.call('check_code', { kept: 1 });
   assert.deepEqual([again.result, again.passed, again.total], ['fail', 2, 3]);
   assert.equal(again.smallest.recording, '3');
+  assert.deepEqual(again.since_last_check, { passed: 0, total: 1 });
+  assert.deepEqual([again.broke_in.recording, again.was_right_in.recording], ['3', '2']);
+  assert.deepEqual([again.scripts[0].change, again.forms.right.data.begins.slice(0, 4)], ['code', 'eyJ1']);
+  assert.match(again.next, /a: "2", b: "3"/);
   assert.equal((await x.call('codes', { id: 1 })).checks.length, 2);
 });
 
@@ -138,4 +144,25 @@ test('wrong code is not kept, and the answer has the smallest payload that shows
     const { error } = await check('const decode = 5;');
     throw new Error(error);
   }, /no function decode/);
+});
+
+test('the scripts behind a request are paired by text, address and shape', () => {
+  // A store with two sessions: the scripts that sent the request, as [address, text].
+  const pair = (before, after) => {
+    const scripts = [before, after].map((list, n) =>
+      list.map(([url, text], k) => ({ id: 10 * n + k + 1, url, hash: text })),
+    );
+    const all = (sql, a) => {
+      if (/FROM scripts/.test(sql)) return scripts.flat().filter((s) => s.id === a);
+      return [{ data: JSON.stringify({ stack: scripts[a - 1].map((s) => ({ script: s.id })) }) }];
+    };
+    const store = { all, get: (hash) => Buffer.from(hash) };
+    const changes = scriptChanges(store, { recording: '1', request: 1 }, { recording: '2', request: 2 });
+    return changes.map(({ was, now, change }) => [change, was?.id, now?.id]);
+  };
+  const [send, pack] = [['https://a.test/send.js', 'send(x)'], ['https://a.test/pack.1f.js', 'var a=b+1']]; // prettier-ignore
+  assert.deepEqual(pair([send, pack], [['https://b.test/moved.js', 'send(x)'], pack]), [['same', 1, 11], ['same', 2, 12]]); // prettier-ignore
+  assert.deepEqual(pair([pack], [['https://a.test/pack.2e.js', 'var c=d+7']]), [['text', 1, 11]]);
+  assert.deepEqual(pair([send], [['https://a.test/send.js?v=2', 'send(x,y)']]), [['code', 1, 11]]);
+  assert.deepEqual(pair([pack], [send]), [['new', undefined, 11], ['gone', 1, undefined]]); // prettier-ignore
 });

@@ -21,6 +21,7 @@ const API_NAME = /^(?!listener for )[\w$.:()# -]{1,80}$/;
 const OURS = {
   // Of code that was checked on recorded payloads.
   check: words('runs same_each_time opens_it there_and_back own_check same_fields'), rests_on: /^/,
+  letters: words('hex digits base64 base64url json bytes other'), change: words('same text code new gone'),
   // What the code of a field is worth.
   checked: /^/, only_for_this_recording: /^/,
   // Of WebAssembly modules: bytes, signatures and what an experiment changed.

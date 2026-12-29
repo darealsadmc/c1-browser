@@ -2,6 +2,7 @@
 // sort, and only what was right for all of them is kept. No request is ever made. An encoder only gets what the decoder
 // gave for a recorded payload, so nothing here makes a payload that was not recorded.
 import { answerOf, plural, refOf } from './code-answer.js';
+import { formOf, scriptChanges } from './code-update.js';
 import { judged, rulesOf, seenBefore } from './code-check.js';
 import { itemLine } from './follow.js';
 import { digestOf } from './name-book.js';
@@ -46,11 +47,12 @@ export function codeVerbs(store, { str, int, open, hidden, byModel }) {
     return { ...row, target: JSON.parse(row.target), rules: JSON.parse(row.rules), checks: JSON.parse(row.checks) };
   };
 
+  const savedIds = () => store.all('SELECT id FROM instances ORDER BY id DESC').map((r) => String(r.id));
+
   // All payloads of this sort, those of the named recording first, then the newest
   async function gather(target, named, recordings) {
     const only = recordings?.map(String);
-    const ids = store.all('SELECT id FROM instances ORDER BY id DESC').map((r) => String(r.id));
-    const wanted = [...new Set([...(named ? [named] : []), ...(only ?? ids)])];
+    const wanted = [...new Set([...(named ? [named] : []), ...(only ?? savedIds())])];
     const lists = [];
     for (const name of wanted) {
       const list =
@@ -119,7 +121,37 @@ export function codeVerbs(store, { str, int, open, hidden, byModel }) {
       ...(all.length > there.length && { without_payload: all.length - there.length }),
     };
     const ran = found.map((f) => ({ ...refOf(f), digest: f.digest, isRight: !f.wrong }));
-    return { answer, ran, values: [...values.values()] };
+    return { answer, ran, found, values: [...values.values()] };
+  }
+
+  // Kept code after an update: what is new since the last check, and what is different where it fails.
+  function sinceLast({ checks }, found) {
+    const known = new Set(checks.flatMap((c) => c.ran.map((r) => r.digest)));
+    const added = found.filter((f) => !known.has(f.digest));
+    const good = found.filter((f) => !f.wrong);
+    const bad = found.filter((f) => f.wrong?.check);
+    const news = { since_last_check: { passed: added.filter((f) => !f.wrong).length, total: added.length } };
+    if (!good.length || !bad.length) return news;
+    return { ...news, forms: { right: form(good), wrong: form(bad) }, ...behind(good, bad) };
+  }
+  const form = (list) => {
+    const { begins, ...f } = formOf(list.map((x) => x.input));
+    return { ...f, data: fromPage('value', { begins }) };
+  };
+  // The two recordings closest to each other: the first that failed, and the last before it that did not.
+  function behind(good, bad) {
+    const saved = (list) => list.filter((f) => f.request).sort((a, b) => a.recording - b.recording);
+    const [broke] = saved(bad);
+    const last = broke && (saved(good).findLast((f) => +f.recording < +broke.recording) ?? saved(good).at(-1));
+    if (!last) return {};
+    const side = (s) => s && { script: s.id, data: fromPage('script', { url: s.url }) };
+    const scripts = scriptChanges(store, last, broke);
+    return {
+      broke_in: refOf(broke),
+      was_right_in: refOf(last),
+      scripts: scripts.map(({ was, now, change }) => ({ change, was: side(was), now: side(now) })),
+      next: `compare(a: "${last.recording}", b: "${broke.recording}") tells which readings changed`,
+    };
   }
 
   const checkOf = (ran, result) => ({ created: new Date().toISOString(), result, ran });
@@ -162,7 +194,7 @@ export function codeVerbs(store, { str, int, open, hidden, byModel }) {
           const { target, rules } = row;
           const text = store.get(row.code).toString();
           const opened = recording === undefined ? undefined : open(recording);
-          const { answer, ran } = await verdict({
+          const { answer, ran, found } = await verdict({
             code: text,
             rules,
             target,
@@ -176,7 +208,12 @@ export function codeVerbs(store, { str, int, open, hidden, byModel }) {
             store.update('checked_code', row.id, {
               checks: JSON.stringify([...row.checks, checkOf(ran, answer.result)]),
             });
-          return { kept: { id: row.id, name: row.name }, about: about(target), ...answer };
+          return {
+            kept: { id: row.id, name: row.name },
+            about: about(target),
+            ...answer,
+            ...(found && sinceLast(row, found)),
+          };
         }
         const { target, item, opened, choose } = targetFrom({ recording, ...where });
         if (choose) return choose;
@@ -205,12 +242,19 @@ export function codeVerbs(store, { str, int, open, hidden, byModel }) {
       run({ id }) {
         const isHidden = ({ target }) => covers(hidden(), target.like.split('/')[0]);
         const rows = store.all('SELECT id FROM checked_code ORDER BY id DESC').map((r) => keptCode(r.id));
+        const waiting = ({ target, checks }) => {
+          const known = new Set(checks.flatMap((c) => c.ran.map((r) => r.digest)));
+          const now = savedIds().flatMap((name) => casesOfStore(store, Number(name), target, hidden()));
+          const digests = now.filter((c) => c.input !== undefined).map((c) => digestOf(JSON.stringify(c.input)));
+          return new Set(digests).difference(known).size;
+        };
         const told = (row) => ({
           id: row.id,
           name: row.name,
           by: row.by,
           created: row.created,
           about: about(row.target),
+          not_checked_yet: waiting(row),
           checks: row.checks.map((c) => ({
             created: c.created,
             result: c.result,

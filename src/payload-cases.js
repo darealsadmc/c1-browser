@@ -76,10 +76,13 @@ export function casesOfStore(store, id, target, hidden) {
   if (isHidden(store.instance(id).url)) return [];
   const column = target.part === 'answer' ? 'resp_body' : 'req_body';
   const rows = store.all(`SELECT id, url, method, ${column} body FROM requests WHERE instance=? ORDER BY id`, id);
-  return rows
-    .filter((r) => isOne(r.url, r.method) && !isHidden(r.url))
-    .map((r) => {
-      const bytes = r.body ? plain(store.get(r.body)) : undefined;
-      return { recording: String(id), request: r.id, ...payloadIn({ url: r.url, bytes }, target) };
-    });
+  const mine = rows.filter((r) => isOne(r.url, r.method) && !isHidden(r.url));
+  if (!mine.length) return [];
+  const sql = "SELECT id, json_extract(data, '$.request') request FROM events WHERE instance=?";
+  const events = new Map(store.all(sql, id).map((e) => [e.request, e.id]));
+  return mine.map((r) => {
+    const bytes = r.body ? plain(store.get(r.body)) : undefined;
+    const where = { recording: String(id), request: r.id, event: events.get(r.id) };
+    return { ...where, ...payloadIn({ url: r.url, bytes }, target) };
+  });
 }

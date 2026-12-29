@@ -97,6 +97,9 @@ shows the smallest one that is not.
 - "pass" needs something that shows the result to be right: the way back, a decoded text that the page itself had before, or `check`.
   `rests_on` says which. Without any of them the answer is "undecided". `check` is a rule of the agent itself and counts the least.
 - With `keep` it is kept for all agents, only if it passed. `codes` lists it, and `kept` runs it again on whatever was recorded since.
+- `codes` says how many payloads were recorded since the last check. Where kept code fails on a newer recording, the answer has the first
+  recording it broke in and the last one before it, the form of the payloads that are right and wrong (letters, length, how they begin), and
+  which of the scripts that sent the request changed: `text` when only names, numbers or texts are different, `code` when more is.
 - It runs in a process of its own, which Node allows no file, no network and no other process, and in a context without anything of Node
   (`src/locked-run.js`). The limit counts rounds of loops and calls of functions, so it is the same on every computer. There is no clock
   and no `Math.random`. Node 25 or newer is needed, because older versions cannot take away the network.

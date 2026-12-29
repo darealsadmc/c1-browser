@@ -40,6 +40,7 @@ block
 body
 both
 branches
+broke_in
 browser_uses
 browsers
 built_in
@@ -126,6 +127,7 @@ first_event
 first_path
 first_value
 followed
+forms
 found
 found_in
 frame
@@ -188,6 +190,7 @@ left_out_are
 left_the_vm
 length
 lengths
+letters
 level
 libraries
 line
@@ -195,6 +198,7 @@ lines
 listens
 live
 loaded
+longest
 looked_at
 looked_for
 looked_through
@@ -229,6 +233,7 @@ new
 next_change
 not_called
 not_carried
+not_checked_yet
 not_explained
 not_in_the_code
 not_proven
@@ -308,6 +313,7 @@ resp_headers
 restless
 result
 returned
+right
 role
 row
 rows
@@ -329,11 +335,13 @@ send
 sends
 sensors
 sent
+shortest
 shown
 signal
 signature
 signs
 since
+since_last_check
 since_last_visit
 site
 site_workers
@@ -394,6 +402,7 @@ visit
 visits
 vm
 was
+was_right_in
 wasm
 wasm_calls
 ways_reached
