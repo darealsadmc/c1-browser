@@ -3,6 +3,7 @@
 import { CodeView } from './code-view.js';
 import { showMenu } from './column-menu.js';
 import { dump } from './copy.js';
+import { digitsOf, exactJson } from './exact-json.js';
 import { bytes, count, el, plural } from './format.js';
 import { findPath, pathAt, readPath, sayPath } from './json-text.js';
 import { Places } from './places.js';
@@ -66,12 +67,13 @@ function treeOf(value, { path, marks, open, hover, depth = 0 }) {
     const own = marks.get(way.join('.'));
     const name = el('span', { class: 'name' }, `${key}: `);
     const more = { onpointerenter: () => hover(way, own) };
-    if (!inner || typeof inner !== 'object')
+    const digits = digitsOf(inner);
+    if (!inner || typeof inner !== 'object' || digits !== undefined)
       return el(
         'div',
         { class: 'leaf', ...more },
         name,
-        el('span', { class: `is-${typeof inner}` }, shownValue(inner)),
+        el('span', { class: `is-${digits === undefined ? typeof inner : 'number'}` }, shownValue(inner)),
         note(own ?? {}, open),
       );
     const size = Object.keys(inner).length;
@@ -220,7 +222,7 @@ export class BodyView {
           el(
             'div',
             { class: 'tree whole-tree' },
-            ...treeOf(JSON.parse(text), { path: [], marks, open: this.#open, hover }),
+            ...treeOf(exactJson(text), { path: [], marks, open: this.#open, hover }),
           ),
         ];
       } catch {

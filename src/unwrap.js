@@ -1,7 +1,9 @@
 // Takes apart what a site sends: JSON, forms, percent signs, base64, hex, JWTs, data addresses and compressed texts,
 // also inside each other.
 import { bytesIn, bytesOfNumbers, cutAtRuns, fromBase64 } from './byte-text.js';
+import { digitsOf, exactJson } from './exact-json.js';
 import { unpackLater } from './platform.js';
+import { addressed, SENT } from './repeated.js';
 
 const DEEP = 8;
 /** For whoever has to say what an answer of "nothing found" means. */
@@ -27,13 +29,13 @@ const packingOf = ([a, b] = []) =>
 function partsOf(text) {
   const [, boundary] = /^--([^\r\n]+)\r?\n/.exec(text) ?? [];
   if (!boundary) return undefined;
-  const fields = {};
+  const fields = [];
   for (const part of text.split(`--${boundary}`)) {
     const [, head, value] = /^\r?\n([^]*?)\r?\n\r?\n([^]*?)(?:\r?\n)?$/.exec(part) ?? [];
     const name = /name="([^"]*)"/.exec(head)?.[1];
-    if (name !== undefined) fields[name in fields ? `${name} (again)` : name] = value;
+    if (name !== undefined) fields.push([name, value]);
   }
-  return Object.keys(fields).length ? { value: fields, how: 'form' } : undefined;
+  return fields.length ? { value: addressed(fields), how: 'form' } : undefined;
 }
 function tokenOf(text) {
   const parts = /^([\w-]{2,})\.([\w-]{2,})\.([\w-]*)$/
@@ -68,15 +70,15 @@ function meant(value, sent) {
   const isLong = whole.length >= SEALED && whole.length % 4 === 0 && isMixed(whole);
   return textOf(coded.bytes) || packingOf(coded.bytes) || isLong ? whole : value;
 }
-/** The fields of a form or of what stands behind the "?" of an address. */
+/** The fields of a form or of what stands behind the "?" of an address, by address: v[0] and v[1] for v=1&v=2. */
 export function formFields(text) {
-  const fields = {};
+  const fields = [];
   for (const pair of text.split('&')) {
     const [[name, value] = []] = new URLSearchParams(pair);
     if (name === undefined) continue;
-    fields[name in fields ? `${name} (again)` : name] = meant(value, pair.slice(pair.indexOf('=') + 1));
+    fields.push([name, meant(value, pair.slice(pair.indexOf('=') + 1))]);
   }
-  return fields;
+  return addressed(fields);
 }
 
 // The base64 that ends with this "=" in the middle of a text.
@@ -87,11 +89,14 @@ function paddedAt(text, end) {
   return end - begin < 14 ? undefined : text.slice(begin, text.startsWith('==', end) ? end + 2 : end + 1);
 }
 
+// Names can have brackets, ids[]=1&user[name]=ann. JSON was tried before. The "=" can also be the end of base64.
+export const isForm = (text) => /^[^\s=&{"]+=[^\s]*$/.test(text) && !/^[\w+/-]+=+$/.test(text);
+
 // `packed` maps texts that hold something compressed to what was in them.
 function open(text, packed) {
   if (/^\s*[[{"]/.test(text)) {
     try {
-      return { value: JSON.parse(text), how: 'JSON' };
+      return { value: exactJson(text), how: 'JSON' };
     } catch {}
   }
   const known = text.startsWith('data:') ? addressOf(text) : text.startsWith('--') ? partsOf(text) : tokenOf(text);
@@ -101,9 +106,7 @@ function open(text, packed) {
   const inside = run && between(text, packed);
   if (inside) return inside;
   if (run?.length >= SEALED && run.length % 4 === 0 && isMixed(run)) return undefined;
-  if (/^[^\s=&{["]+=[^\s]*$/.test(text) && !/^[\w+/-]+=+$/.test(text)) {
-    return { value: formFields(text), how: 'form' };
-  }
+  if (isForm(text)) return { value: formFields(text), how: 'form' };
   if (/%[0-9a-f]{2}/i.test(text)) {
     try {
       return { value: decodeURIComponent(text), how: 'percent' };
@@ -123,7 +126,8 @@ function within(key, { how, bytes }, packed) {
   const inner = textOf(bytes);
   return inner ? { value: inner, how } : undefined;
 }
-// `v1.<base64>.end`: the text in its pieces, those that open opened. The letters before one can belong to its alphabet
+// `v1.<base64>.end`: the text in its pieces, those that open opened. The letters before one can belong to its
+// alphabet
 // too, as in `id_<base64>`; then it does not open.
 function between(text, packed) {
   const kinds = new Set();
@@ -136,7 +140,8 @@ function between(text, packed) {
   });
   return kinds.size ? { value: value.filter(Boolean), how: `${[...kinds].join(' and ')} inside` } : undefined;
 }
-// Long, in the letters of base64 or hex, and nothing we know how to open: encrypted, or packed by the page's own code.
+// Long, in the letters of base64 or hex, and nothing we know how to open: encrypted, or packed by the page's own
+// code.
 // A digest is not: nothing is in it.
 const DIGEST = /^(?:[\da-f]{32}|[\da-f]{40}|[\da-f]{64}|[\da-f]{128})$/i;
 const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i; // A number and nothing more, though its letters are those of base64
@@ -150,6 +155,9 @@ function isSealed(text) {
   return cutAtRuns(text).some(({ run }) => run && isTelling(run) && isMixed(run));
 }
 
+/** What the outermost layer of a text is: JSON, form, percent, base64... Nothing for a text that stands for itself. */
+export const layerOf = (text) => open(text)?.how;
+
 // Whether a body can be read as it is: `as` JSON or form, and `closed` are the fields whose values cannot.
 export function readable(text) {
   const how = open(text)?.how;
@@ -159,24 +167,28 @@ export function readable(text) {
 }
 
 // Every value in there with the way to it, such as `data (base64).screen.width`. A wrapped value is listed closed and
-// opened. `sealed` marks what could not be opened, and `numbers` a list that can be bytes or just numbers. Compressed
+// opened. `name` is the name that was sent, where several values share one and `at` counts them. `sealed` marks what
+// could not be opened, and `numbers` a list that can be bytes or just numbers. Compressed
 // texts stay closed; leavesLater() opens them too.
 // `most` is for whoever must not miss one, however many a page puts before it.
 export function leaves(value, packed, most = MOST) {
   const out = [];
-  const walk = (v, at, opened, nested) => {
+  const walk = (v, at, opened, nested, name) => {
     if (out.length >= most || nested > (most > MOST ? DEEPEST : NESTED)) return;
-    if (v && typeof v === 'object') {
+    const digits = digitsOf(v);
+    if (v && typeof v === 'object' && digits === undefined) {
       const bytes = opened < DEEP && bytesOfNumbers(v);
       const inside = bytes && within(`numbers ${bytes}`, { how: 'bytes', bytes }, packed);
       if (inside) walk(inside.value, `${at} (${inside.how})`.trim(), opened + 1, nested + 1);
       else if (bytes?.length >= SEALED) out.push({ at, text: String(bytes), numbers: true });
-      for (const [name, inner] of Object.entries(v)) walk(inner, at ? `${at}.${name}` : name, opened, nested + 1);
+      for (const [own, inner] of Object.entries(v))
+        walk(inner, at ? `${at}.${own}` : own, opened, nested + 1, v[SENT]?.get(own));
       return;
     }
-    const text = String(v);
+    const text = digits ?? String(v);
     const inside = typeof v === 'string' && opened < DEEP && v.length > 3 && open(v, packed);
-    out.push({ at, text, ...(inside ? { opened: true } : typeof v === 'string' && isSealed(v) && { sealed: true }) });
+    const said = { at, ...(name !== undefined && { name }), text };
+    out.push({ ...said, ...(inside ? { opened: true } : typeof v === 'string' && isSealed(v) && { sealed: true }) });
     if (inside) {
       const isPlain = inside.how === 'JSON' || inside.how === 'form';
       walk(inside.value, isPlain ? at : `${at} (${inside.how})`.trim(), opened + 1, nested + 1);
@@ -204,7 +216,7 @@ export function decoded(text) {
       return isWrapped(inside) ? { value: inner, how: inside.how } : { value, how };
     }
     if (Array.isArray(v)) return { value: v.map((one) => whole(walk(one, opened, nested + 1))) };
-    if (!v || typeof v !== 'object') return { value: v };
+    if (!v || typeof v !== 'object' || digitsOf(v) !== undefined) return { value: v };
     const fields = Object.entries(v).map(([name, one]) => {
       // One wrapping is written behind the name, so that the way to a value reads like that of a field.
       const { value, how } = walk(one, opened, nested + 1);

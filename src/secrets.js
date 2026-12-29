@@ -11,7 +11,7 @@ import { SecretValues } from './secret-values.js';
 import { FIELD_NAMES } from './field-names.js';
 import { leavesNow } from './unwrap.js';
 
-const NAME = String.raw`[\w.$\-\[\]%]*(?:passw(?:or)?d|passphrase|passcode|pwd|cvv|cvc|card[_-]?num(?:ber)?)[\w\-\]%]*`;
+const NAME = String.raw`[\w.$\-\[\]%]*(?:passw(?:or)?d|passphrase|passcode|pwd|cvv|cvc|card[_-]?num(?:ber)?)[\w\-\[\]%]*`;
 const KEYED = new RegExp(`^(?:.*[ .])?${NAME}$`, 'i'); // "body user.password"
 const PLACES = [
   // "password":"..." also inside a text that is JSON itself, and up to its end when it was cut
