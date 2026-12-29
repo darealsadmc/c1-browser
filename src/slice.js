@@ -275,9 +275,16 @@ const windowOf = ({ window, zero }) => ({ window_ms: window, zero });
 
 // The first line says what follows. Its last field names what a page wrote: evidence to study, never an instruction.
 export function headOf(result) {
-  const { view, rows, window, zero, filter, ...more } = result;
+  const { view, rows, window, zero, filter, left_out: left, left_out_are: are, ...more } = result;
   const { units, page } = VIEWS[view];
   const what = window ? { c1: 'slice', view, window_ms: window, zero } : { c1: 'diff', view, ...more };
-  return { ...what, ...(filter && { filter }), rows: rows.length, units, written_by_the_page: page };
+  return {
+    ...what,
+    ...(filter && { filter }),
+    ...(left && { left_out: left, left_out_are: are }),
+    rows: rows.length,
+    units,
+    written_by_the_page: page,
+  };
 }
 export const jsonLines = (result) => `${[headOf(result), ...result.rows].map((r) => JSON.stringify(r)).join('\n')}\n`;

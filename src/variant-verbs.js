@@ -12,11 +12,8 @@ const COMPARED = 12; // Texts whose values are listed
 const WORDS = Object.fromEntries(Object.entries(KIND).map(([word, n]) => [n, word]));
 
 function familiesOf(opened, page) {
-  const pages = new Set(choosePages(opened, page).chosen.map((p) => p.id));
   const variants = new Variants();
-  const mine = opened.session.scripts.filter(
-    (s) => pages.has(s.page) && !s.world && !s.veiled && s.source !== undefined,
-  );
+  const mine = choosePages(opened, page).scripts.filter((s) => !s.veiled && s.source !== undefined);
   return Map.groupBy(
     mine.map((s) => ({ script: s, ...variants.of(s) })),
     (s) => s.family,
@@ -40,7 +37,13 @@ function overviewOf(opened, { page, limit, after }) {
       ...(script.maker && { made_by: by(script.maker) }),
     };
   });
-  return { total: all.length, items: rows, ...(all.length > after + limit && { more: `after: ${after + limit}` }) };
+  const { leftOutScripts: left } = choosePages(opened, page);
+  return {
+    total: all.length,
+    ...left,
+    items: rows,
+    ...(all.length > after + limit && { more: `after: ${after + limit}` }),
+  };
 }
 
 function familyOf(opened, { script: number, page, limit, after }) {
