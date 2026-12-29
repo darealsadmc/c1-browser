@@ -7,6 +7,7 @@ import { pageModule } from './page-files.js';
 const { asCurl, asFetch, dump } = await pageModule('copy.js');
 const { filterOf, insideOf, only, termsOf } = await pageModule('filter.js');
 const { spot } = await pageModule('format.js');
+const { setGiven } = await pageModule('names.js');
 
 const who = { url: 'https://cdn.example/a/chunk.js', script: 54, line: 1, column: 246220, fn: 'apply' };
 const items = [
@@ -27,6 +28,17 @@ test('a filter takes words, fields, numbers, patterns and exclusions', () => {
     'status:abc': [1, 2, 3, 4], '/[/': [1, 2, 3, 4], '/[/ kind:store': [4],
   })) assert.deepEqual(ids(query), expected, query);
   assert.equal(only('cat', 'WebGL and GPU'), 'cat:"=WebGL and GPU"');
+});
+
+test('a function is found by its name in the file and by the one somebody gave it', (t) => {
+  t.after(() => setGiven([]));
+  items[0].who = { ...who, range: [246000, 246300] };
+  assert.deepEqual(ids('fn:readScreen'), []);
+  setGiven([{ script: 54, start: 246000, name: 'readScreen' }]);
+  for (const query of ['fn:readscreen', 'fn:=readScreen', 'func:readscreen', 'readscreen'])
+    assert.deepEqual(ids(query), [1], query);
+  assert.deepEqual(ids('fn:=apply'), [1, 2], 'the name in the file still counts');
+  items[0].who = who;
 });
 
 test('a filter says which of its words it does not understand', () => {

@@ -92,6 +92,8 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   decimal number counts as readable, and so does anything of up to 3 signs. At least 32 whole
   numbers in fields of one name that lie evenly in their bits are undecided (`src/random-numbers.js`): ids, or the words of a cipher. Agents get every short value with its length. The page only says
   `Too short to tell` when nothing else is in the body, otherwise `Written as JSON`.
+- `Packed fields` (`interface/packed-fields.js`) has one row for each field that is not plain: unknown, undecided, packed or readable, the
+  layers C1 opened, the calls that made it, the numbers it was judged by beside their limits, and each stretch nobody was seen making.
 - Below 900 px the host stands before the path in one column. Below 800 px the copies of a table are in its `Columns` menu.
 - A request (`interface/request-view.js`) shows what was sent beside what came back, below the list or beside it, one button to change.
   Values, Caller, Time and General are the third group and open beside the two. Below 760 px of room the halves stand above each other.
@@ -106,8 +108,9 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   accident. Headers and cookies have marks as well, message frames and parts of multipart bodies do not yet.
 - The chosen row comes into sight when it is chosen and when the room for the table changes, and is left alone while somebody scrolls.
 - `Ctrl+K` (`interface/palette.js`, names from `src/finder.js`) goes to a view, action, site, request, script, function, API, cookie or opcode by
-  any part of its name; without a word it lists the last places. Arrow functions without `{ }` are not found.
-- `[` and `]` go back and forward (`interface/trail.js`) through views, details and places in code, with filter, time and scroll place.
+  any part of its name; without a word it lists the last places.
+- `[` and `]` go back and forward (`interface/trail.js`) through views, details and places in code, with filter, time and scroll place. In the VM view a
+  jump, another part and another VM are places; steps one after another and a drag over the picture are not.
 - Fingerprint (`interface/fingerprint-view.js`, data in `src/surfaces.js`) has every question to the browser once, by surface: what it was
   asked for, what it gave, and the hosts, cookies and messages the answer went into. A picture that a canvas gave is drawn from its data URL
   with the recorded calls since the last time a picture was read. Only text and measures are recorded, not lines and shapes, and the
@@ -126,7 +129,8 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   - The picture is the address over the steps. A click goes to a step, the wheel comes nearer, a double click shows all.
   - `Steps`: the program beside all values at this step. Changed ones have a colour, against the step before, the last time at this
     address or a pinned step. `Program`: the same beside the code as JavaScript. `Values`: the role of each list and variable, which can be
-    corrected, and when each cell was written. `Sent`: what the VM handed to the browser and the readings in it.
+    corrected, and when each cell was written, over the steps in the picture; `Every slot` has all of them below each
+    other. `Sent`: what the VM handed to the browser and the readings in it.
   - A line of the code and the instructions it was made of mark each other, `+4` says how many more than the first there are.
     `// left out: 27 checks` leads to the list of them (`Left out`). Jumps and values nobody used are in no line.
   - `Opcodes`: every handler with its ways, the unexplained ones first. It can be given a name and a note, which stand wherever the

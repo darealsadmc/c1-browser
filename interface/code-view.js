@@ -138,6 +138,7 @@ export class CodeView {
     const { tokens, pretty } = this.#doc.layout;
     const { closed } = this.#state;
     for (const f of tokens.functions) {
+      if (f.isShort) continue; // The fold of its line can belong to another one
       const end = tokens.ends[f.close];
       if (within(this.#marks.sites, f.at, end).length || within(this.#marks.calls, f.at, end).length) continue;
       const line = lineAt(pretty, tokens.starts[f.open]);

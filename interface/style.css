@@ -387,6 +387,7 @@ body:not(.below) .arrange::before { transform: rotate(-90deg); }
 .row[data-changed] > :nth-child(2) { color: var(--take); }
 .row select { height: 20px; }
 .ticks { display: block; width: 100%; height: 14px; fill: var(--soft); }
+.ticks .now { fill: none; stroke: var(--brand); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
 .tracer .barred { --kind: var(--soft); }
 .known { flex: none; padding: 0 12px 4px; background: var(--card); }
 .caution { margin: 0; padding: 6px 12px; }

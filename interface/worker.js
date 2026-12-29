@@ -9,6 +9,7 @@ import { marksOf, sameText } from './code-marks.js';
 import { fromFiles } from './files.js';
 import { Finder } from './finder.js';
 import { filterOf, insideOf } from './filter.js';
+import { setGiven } from './names.js';
 import { partyOf } from './parties.js';
 import { firstSites, fromKept } from './recordings.js';
 import { unpackLater } from './platform.js';
@@ -66,8 +67,9 @@ function tell({ state, items, more }) {
   if (text !== pages) postMessage({ pages: list });
   pages = text;
   const { read, behind } = reader;
-  const news = [read, behind, state.recording, state.temporary, state.front, state.rules, JSON.stringify([state.agents, state.claude, state.replay])].join(' ');
-  if (news !== told) postMessage({ state: { ...state, read, behind, problems: session.problems.slice(0, 50) } });
+  const { stepBytes } = session;
+  const news = [read, behind, stepBytes, state.recording, state.temporary, state.front, state.rules, JSON.stringify([state.agents, state.claude, state.replay])].join(' ');
+  if (news !== told) postMessage({ state: { ...state, read, behind, stepBytes, problems: session.problems.slice(0, 50) } });
   told = news;
 }
 
@@ -291,6 +293,11 @@ onmessage = async ({ data }) => {
     fields = new RequestFields(session);
     // Not awaited: it goes on for as long as the page is open.
     reader.follow(tell, trouble => postMessage({ trouble }), from ? 5000 : 400);
+    return;
+  }
+  // The names somebody gave to functions, for the filter and for what is said of a function.
+  if (data.given) {
+    setGiven(data.given);
     return;
   }
   // Colour and text of the marks, for the filter.

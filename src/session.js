@@ -36,6 +36,7 @@ const isOwn = url => /^(chrome|devtools|brave):/.test(url ?? '');
 export class Session {
   items = [];
   pages = new Map(); // By frame number of the outermost frame
+  stepBytes = 0; // Of the steps of V8 in the recording, which src/vm-desk.js reads
   visits = []; // Every document that was opened in a tab: { page, url, since, process }
   ended = new Set(); // Page processes that are gone
   totals = []; // Calls of every API by the engine's counter, without who made them; see counts.js
@@ -163,6 +164,7 @@ export class Session {
     if (r.kind === 'PartBegin') this.#clock ??= f.value - r.time / 1e6;
     else if (r.kind === 'RealmBegin' && f.frame) this.#realm(r.process, f, r.time / 1e6);
     else if (r.kind === 'RingEnd') this.#gone(r.process);
+    else if (r.kind === 'Steps') this.stepBytes += f.value?.length ?? 0;
     else if (r.kind === 'AgentDid') {
       const deed = deedOf(f.name ?? '', f.value);
       if (deed) this.#add({ kind: 'agent', at: this.#at(r.time / 1e6), page: this.#pageOf(f.frame), ...deed, stack: [], why: [] });
