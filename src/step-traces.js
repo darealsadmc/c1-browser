@@ -4,14 +4,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { endsEarly } from './call-trace.js';
 import { findRecording } from './opened.js';
 import { RecordingReader } from './recording.js';
-import { covers, siteOf } from './sites.js';
+import { Threads } from './step-threads.js';
 import { traceRun } from './trace-run.js';
 
 const PIECE = 8 << 20;
-const NEEDED = new Set(['FunctionCode', 'Steps', 'ContextNames', 'Program', 'ScriptCompiled']);
 const HOOK = () => process.env.C1_HOOK ?? 'C:/src/c1/hook-test';
 const PATIENCE = 60_000;
 const LARGEST = 1 << 28; // Characters the test program may print
@@ -94,39 +92,6 @@ async function replayOf(store, { instance, script, hidden }, fetch) {
   const found = threads.sorted();
   found.notes.unshift(...notes);
   return found;
-}
-// Said with everything that is read out of such a trace, so that nobody takes a part for the whole.
-const ENDS_EARLY =
-  'the trace reached the length it may have and ends there: everything here is at least, and what ran later is missing';
-// The records of each thread that has steps, the one with the most first. `notes` says what is wrong with them.
-class Threads {
-  #threads = new Map();
-  constructor(hidden) {
-    this.hidden = hidden;
-  }
-  take(r) {
-    if (r.kind === 'RealmBegin' && this.hidden.length && covers(this.hidden, siteOf(r.fields.url))) {
-      throw new Error('This recording holds a site that is hidden from agents');
-    }
-    if (!NEEDED.has(r.kind)) return;
-    const key = `${r.process}:${r.stream}`;
-    if (!this.#threads.has(key)) this.#threads.set(key, { records: [], size: 0 });
-    const t = this.#threads.get(key);
-    t.records.push(r);
-    if (r.kind === 'Steps') t.size += r.fields.value.length;
-  }
-  sorted() {
-    const found = [...this.#threads.values()].filter((t) => t.size).sort((a, b) => b.size - a.size);
-    if (!found.length)
-      throw new Error(
-        'This recording has no steps of V8. Name a script of it as well, and it runs again offline with every step written down. payload names the script that made a request, scripts lists them all',
-      );
-    const isCut = found.some(({ records }) => endsEarly(records));
-    return Object.assign(
-      found.map((t) => t.records),
-      { notes: isCut ? [ENDS_EARLY] : [] },
-    );
-  }
 }
 function threadsOf(files, hidden) {
   const threads = new Threads(hidden);
