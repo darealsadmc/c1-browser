@@ -114,7 +114,7 @@ test(
 // An old build refuses the order from everybody, so the page has to get a name in first.
 test(
   'a person gives a name on the page, and an agent cannot do that on any level',
-  { skip, timeout: 60000, todo: 'the order names/ comes with the next engine build' },
+  { skip, timeout: 60000, todo: 'needs build 52, seen passing there' },
   async (t) => {
     const browser = await start(t);
     const c1 = await browser.open('chrome://c1/#Agents');

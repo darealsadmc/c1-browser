@@ -155,16 +155,12 @@ test('a constant is never taken for a reading', { skip, concurrency: 4 }, async 
   await Promise.all(all);
 });
 
-// V8 begins the constructor of a class and the function that fills its fields at the same place, and the recorder takes
-// them for one function.
-test(
-  'private methods',
-  { skip, todo: 'two functions that begin at the same place, in engine/v8/steps.cc' },
-  async () => {
-    const source = `class A { #m() { return Date.now(); } get() { return this.#m(); } } Symbol.for(new A().get());`;
-    assert.match(await said(source), /Date\.now/);
-  },
-);
+// V8 begins the constructor of a class and the function that fills its fields at the same place. Before build 52 the
+// recorder took them for one function.
+test('private methods', { skip }, async () => {
+  const source = `class A { #m() { return Date.now(); } get() { return this.#m(); } } Symbol.for(new A().get());`;
+  assert.match(await said(source), /Date\.now/);
+});
 
 // Every page that calls Math.random once also calculates with Math.
 for (const [name, code] of Object.entries({
