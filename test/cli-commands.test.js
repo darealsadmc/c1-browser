@@ -31,8 +31,8 @@ test('every command does one thing, and the help explains it', () => {
 test('what a command asks is known to the tool, with every option', async (t) => {
   const { verbs } = desk(t);
   for (const command of ASKING) {
-    for (const from of ['live', '7']) {
-      const { name, input } = askedBy(command, WORDS[command] ?? [from, '1'], { ...EVERY_OPTION, out: undefined });
+    for (const [from, files] of [['live'], ['7'], ['7', { out: undefined, map: undefined }]]) {
+      const { name, input } = askedBy(command, WORDS[command] ?? [from, '1'], { ...EVERY_OPTION, ...files });
       assert.ok(verbs[name], `${command} asks ${name}`);
       const given = Object.keys(input).filter((key) => input[key] !== undefined);
       assert.deepEqual(given.filter((key) => !Object.hasOwn(verbs[name].props, key)), [], command); // prettier-ignore
