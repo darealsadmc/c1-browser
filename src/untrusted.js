@@ -20,7 +20,7 @@ export const both = (plain, typed) => new Both(plain, typed);
 const words = s => new Set(s.split(' '));
 const NAME = /^[\w$.:()# -]{1,80}$/, HEX = /^[0-9a-f]{64}$/, TIME = /^\d{4}-\d\d-\d\dT[\d:.]+Z$/;
 const API_NAME = /^(?!listener for )[\w$.:()# -]{1,80}$/;
-const STATES = words('suggestion stated supported refuted confirmed checked disputed carried wrong open none same unclear constants changed removed added calculated constant copied readable packed undecided unknown different fits fixed assumed');
+const STATES = words('suggestion stated supported refuted confirmed checked disputed carried wrong open none same unclear constants changed removed added calculated constant copied readable packed undecided unknown different differs fits fixed assumed');
 // What check_readable did not compare.
 const LEFT_OUT = /^(what is inside of an object of the kind [\w .]+|an object that is too large or too deep|a promise that did not settle|a call of a function that is known, behind the first 1,000|a function that the browser was given|what comes after the error that ended it|Variables at the top, because no other script uses them)(, \d+ times)?$/;
 // The first line of check_readable.

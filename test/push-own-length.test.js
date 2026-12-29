@@ -23,8 +23,8 @@ const stateOf = async (script) => {
 };
 
 test('two values, the second from another entry', { skip }, async () => {
-  assert.equal(await stateOf(vm('q[1] + 1')), 'fits');
+  assert.equal(await stateOf(vm('q[1] + 1')), 'checked');
 });
 test('two values, the second is the length', { skip, todo: 'VM decompiler' }, async () => {
-  assert.equal(await stateOf(vm('q.length')), 'fits');
+  assert.equal(await stateOf(vm('q.length')), 'checked');
 });
