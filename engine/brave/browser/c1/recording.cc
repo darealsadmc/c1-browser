@@ -78,7 +78,13 @@ void OnCookies(content::RenderFrameHost& frame, const network::mojom::CookieAcce
       record.Utf16(Id::kSource, base::UTF8ToUTF16(std::string_view(line).substr(0, kLongestLine))).U64(Id::kTotal, line.size());
     }
     record.Utf16(Id::kUrl, base::UTF8ToUTF16(details.url.possibly_invalid_spec()));
-    if (details.devtools_request_id) record.Latin1(Id::kRequest, *details.devtools_request_id);
+    // Pages, frames and moves to an address have no such id without a debugging interface. The network service puts its own number there.
+    // Without either, a script wrote the cookie.
+    constexpr std::string_view kOwn = "c1:";
+    const std::string id = details.devtools_request_id.value_or("");
+    uint64_t number;
+    if (id.starts_with(kOwn) && base::StringToUint64(std::string_view(id).substr(kOwn.size()), &number)) record.U64(Id::kTask, number);
+    else if (!id.empty()) record.Latin1(Id::kRequest, id);
     recording->Add(static_cast<uint32_t>(frame.GetProcess()->GetDeprecatedID()), static_cast<uint32_t>(Kind::kCookieOutcome), record.Take());
   }
 }

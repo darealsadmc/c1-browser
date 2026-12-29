@@ -205,7 +205,8 @@ struct StepRecorder::Impl {
     Tagged<i::Script> script = i::Cast<i::Script>(shared->script());
     // Pages of one process can share a script, and then each has its own functions made of the same code.
     const uint32_t realm = host.realm ? host.realm(i::Isolate::Current(), function->native_context().ptr()) : 0;
-    const uint64_t key = static_cast<uint64_t>(script->id()) << 32 | static_cast<uint32_t>(shared->StartPosition());
+    // Not by its position: the constructor of a class, what sets its fields and its private methods can begin at the same place.
+    const uint64_t key = static_cast<uint64_t>(script->id()) << 32 | static_cast<uint32_t>(shared->function_literal_id(v8::kRelaxedLoad));
     const auto [found, fresh] = codes.try_emplace({key, realm}, static_cast<uint32_t>(codes.size() + 1));
     if (fresh) WriteCode(found->second, realm, script->id(), shared, array);
     return found->second;
