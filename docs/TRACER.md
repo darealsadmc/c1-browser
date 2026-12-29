@@ -526,7 +526,8 @@ and where a condition is not known both ways are followed. So it does not matter
 If some calls give something unknown, the known beginnings are opened and the loop itself stays behind them for all others, under the label
 `other_beginnings`. The notes count statements that no state leads to, because they are left out, and name functions of which other scripts or
 `eval` could know. A loop stays as it is when its state comes from a call or an input, is read outside of the loop, or can be seen by `eval` or
-by a function inside, and when blocks jump into the middle of a loop. Measured results are in [BENCHMARK.md](BENCHMARK.md).
+by a function inside, and when blocks jump into the middle of a loop. Measured results are in [BENCHMARK.md](BENCHMARK.md). The answer says
+that the opened code was not run. Of BotGuard's main script 66 of 69 loops are opened, and that it then behaves the same was not checked.
 
 **Built-in names.** `undefined`, `NaN` and `Infinity` are ordinary names, and a script can use them for its own variables. Such variables
 inside functions get another name before anything is worked out; where that is not possible (outside of functions, or when `eval` or `with`
