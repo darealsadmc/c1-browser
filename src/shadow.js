@@ -218,6 +218,8 @@ export const isCode = (v) => v instanceof Ref && /^(function|native|bound)$/.tes
 //   oneOf(nodes)                             a node for what is one of these, `isOpen` when they have other values
 //   isShared(v)                              whether this object can change without a write that is seen, so that nothing
 //                                            that was read there before counts
+//   isAsked(v)                               whether this object is the browser's, so that each read of a field that
+//                                            the script did not write is a reading of its own
 //   empty(length)                            the last entry of a list without any was taken
 //   load(node, object, key)                  what a read gave, also when it was known already
 //   write(cell, node, object, key)           `cell` is null for a place that has no name
@@ -719,6 +721,9 @@ export class Shadow {
     const cell = this.#place(object, key);
     const held = cell && this.#cells.get(cell);
     let node = this.#eyes.isShared?.(object.v) ? undefined : held?.node;
+    // Nobody wrote it, so what the browser says there is asked for again.
+    if (node?.op === 'cell' && node.cell === cell && !node.from && primitive(v) && this.#eyes.isAsked?.(object.v))
+      node = undefined;
     if (node && primitive(v) && !isSame(node.v, v) && this.unseen.size < MOST_CELLS) this.unseen.add(v);
     // An earlier read of the same place says how the address was found then. Two operands can name one place by chance.
     const isOther = () => this.precise && node.cell === cell && node.args[1] !== key && key.op !== 'const';

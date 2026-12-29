@@ -212,6 +212,7 @@ export class Taint {
       runsWith: (generators, v) => this.#promises.runsWith(generators, v),
       oneOf: (nodes) => this.#oneOf(nodes),
       isShared: (v) => Boolean(this.#raw.viewOf(v)?.store.isShared),
+      isAsked: (v) => Boolean(this.#ownerOf(v)),
     });
   }
 
@@ -600,7 +601,8 @@ export class Taint {
   }
 
   #load(node, object, key) {
-    this.#when.set(node, this.shadow.steps);
+    // Reading a variable that a reading was kept in gives the same node, long after the browser was asked.
+    if (!this.#when.has(node)) this.#when.set(node, this.shadow.steps);
     if (node.op !== 'cell' || node.from || this.#seen.has(node)) return;
     this.#seen.add(node);
     // A function that nobody watched is told when it is called.
