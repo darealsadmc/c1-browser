@@ -190,6 +190,10 @@ class Recording::Files {
       std::optional<Tapes::Taken> taken = files->tapes_.TakeScripts(worker, address, path);
       std::move(callback).Run(taken ? std::make_optional<mojo_base::BigBuffer>(taken->answers) : std::nullopt);
     }
+    void TakeSockets(const std::string& address, bool worker, const std::string& path, TakeSocketsCallback callback) override {
+      std::optional<Tapes::Taken> taken = files->tapes_.TakeSockets(worker, address, path);
+      std::move(callback).Run(taken ? std::make_optional<mojo_base::BigBuffer>(taken->answers) : std::nullopt);
+    }
     void GetStops(GetStopsCallback callback) override { std::move(callback).Run(mojo::Clone(files->stops_)); }
     const raw_ptr<Files> files;
     const uint32_t process;

@@ -1,0 +1,106 @@
+diff --git a/services/network/websocket.cc b/services/network/websocket.cc
+index 71d3ace..3387db1 100644
+--- a/services/network/websocket.cc
++++ b/services/network/websocket.cc
+@@ -727,6 +727,7 @@ void WebSocket::StartClosingHandshake(uint16_t code,
+   DCHECK(channel_) << "WebSocket::StartClosingHandshake is called but there is "
+                       "no active channel.";
+   DCHECK(handshake_succeeded_);
++  C1SocketClosedByPage(net_log_source_id_);
+   if (!pending_send_data_frames_.empty()) {
+     // This has only been observed happening on Windows 7, but the Mojo API
+     // doesn't guarantee that it won't happen on other platforms.
+diff --git a/third_party/blink/renderer/modules/websockets/BUILD.gn b/third_party/blink/renderer/modules/websockets/BUILD.gn
+index 551d4ca..04da4dd 100644
+--- a/third_party/blink/renderer/modules/websockets/BUILD.gn
++++ b/third_party/blink/renderer/modules/websockets/BUILD.gn
+@@ -6,6 +6,8 @@ import("//third_party/blink/renderer/modules/modules.gni")
+ 
+ blink_modules_sources("websockets") {
+   sources = [
++    "//brave/third_party/blink/renderer/modules/c1/replay_socket.cc",
++    "//brave/third_party/blink/renderer/modules/c1/replay_socket.h",
+     "close_event.cc",
+     "close_event.h",
+     "dom_websocket.cc",
+diff --git a/third_party/blink/renderer/modules/websockets/dom_websocket.cc b/third_party/blink/renderer/modules/websockets/dom_websocket.cc
+index 8cbcf7f..6689d35 100644
+--- a/third_party/blink/renderer/modules/websockets/dom_websocket.cc
++++ b/third_party/blink/renderer/modules/websockets/dom_websocket.cc
+@@ -30,6 +30,9 @@
+ 
+ #include "third_party/blink/renderer/modules/websockets/dom_websocket.h"
+ 
++#include "brave/third_party/blink/renderer/core/c1/replay.h"
++#include "brave/third_party/blink/renderer/modules/c1/replay_socket.h"
++
+ #include <optional>
+ #include <string>
+ #include <utility>
+@@ -272,6 +275,7 @@ WebSocketChannel* DOMWebSocket::CreateChannel(ExecutionContext* context,
+   if (GetChannelCreateFunction()) {
+     return GetChannelCreateFunction().Run(context, client);
+   }
++  if (C1Replaying()) return MakeGarbageCollected<C1ReplaySocket>(context, client);
+   return WebSocketChannelImpl::Create(context, client,
+                                       CaptureSourceLocation(context));
+ }
+@@ -709,6 +713,10 @@ void DOMWebSocket::DidStartClosingHandshake() {
+   common_.SetState(kClosing);
+ }
+ 
++bool DOMWebSocket::C1HasEventsLeft() const {
++  return !event_queue_->IsEmpty();
++}
++
+ void DOMWebSocket::DidClose(
+     ClosingHandshakeCompletionStatus closing_handshake_completion,
+     uint16_t code,
+diff --git a/third_party/blink/renderer/modules/websockets/dom_websocket.h b/third_party/blink/renderer/modules/websockets/dom_websocket.h
+index d77cb5d..daf71fb 100644
+--- a/third_party/blink/renderer/modules/websockets/dom_websocket.h
++++ b/third_party/blink/renderer/modules/websockets/dom_websocket.h
+@@ -151,6 +151,7 @@ class MODULES_EXPORT DOMWebSocket
+   void DidError() override;
+   void DidConsumeBufferedAmount(uint64_t) override;
+   void DidStartClosingHandshake() override;
++  bool C1HasEventsLeft() const override;
+   void DidClose(ClosingHandshakeCompletionStatus,
+                 uint16_t code,
+                 const String& reason) override;
+diff --git a/third_party/blink/renderer/modules/websockets/websocket_channel_client.h b/third_party/blink/renderer/modules/websockets/websocket_channel_client.h
+index 0d170fa..5350112 100644
+--- a/third_party/blink/renderer/modules/websockets/websocket_channel_client.h
++++ b/third_party/blink/renderer/modules/websockets/websocket_channel_client.h
+@@ -59,6 +59,8 @@ class MODULES_EXPORT WebSocketChannelClient : public GarbageCollectedMixin {
+   virtual void DidClose(ClosingHandshakeCompletionStatus,
+                         uint16_t /* code */,
+                         const String& /* reason */) {}
++  // C1: whether something it was told has not reached the page yet. Only asked in a replay.
++  virtual bool C1HasEventsLeft() const { return false; }
+   void Trace(Visitor* visitor) const override {}
+ 
+  protected:
+diff --git a/third_party/blink/renderer/modules/websockets/websocket_stream.cc b/third_party/blink/renderer/modules/websockets/websocket_stream.cc
+index f23c7e4..7370466 100644
+--- a/third_party/blink/renderer/modules/websockets/websocket_stream.cc
++++ b/third_party/blink/renderer/modules/websockets/websocket_stream.cc
+@@ -4,6 +4,9 @@
+ 
+ #include "third_party/blink/renderer/modules/websockets/websocket_stream.h"
+ 
++#include "brave/third_party/blink/renderer/core/c1/replay.h"
++#include "brave/third_party/blink/renderer/modules/c1/replay_socket.h"
++
+ #include <ios>
+ #include <memory>
+ #include <ostream>
+@@ -472,6 +475,8 @@ WebSocketStream* WebSocketStream::CreateInternal(
+       MakeGarbageCollected<WebSocketStream>(execution_context, script_state);
+   if (channel) {
+     stream->channel_ = channel;
++  } else if (C1Replaying()) {
++    stream->channel_ = MakeGarbageCollected<C1ReplaySocket>(execution_context, stream);
+   } else {
+     stream->channel_ = WebSocketChannelImpl::Create(
+         execution_context, stream, CaptureSourceLocation(execution_context));

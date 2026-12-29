@@ -2,11 +2,13 @@
 #ifndef BRAVE_THIRD_PARTY_BLINK_RENDERER_CORE_C1_RECORDER_H_
 #define BRAVE_THIRD_PARTY_BLINK_RENDERER_CORE_C1_RECORDER_H_
 
+#include <optional>
 #include <string>
 
 #include "base/containers/span.h"
 #include "brave/components/c1/cookie_recorder.h"
 #include "brave/components/c1/record_format.h"
+#include "brave/components/c1/socket_tape.h"
 #include "third_party/blink/renderer/core/core_export.h"
 #include "third_party/blink/renderer/platform/wtf/allocator/allocator.h"
 #include "third_party/blink/renderer/platform/wtf/text/wtf_string.h"
@@ -62,6 +64,9 @@ inline void C1RecordDocumentCookie(ExecutionContext* context, const String& valu
 CORE_EXPORT void C1RecordRequest(ExecutionContext*, const String& id, const String& url);
 // The same request has its whole answer, or failed.
 CORE_EXPORT void C1RecordRequestEnd(ExecutionContext*, const String& id);
+
+// Only in a replay: the next connection of this page or worker to that address. Its messages live as long as the thread.
+CORE_EXPORT std::optional<c1::RecordedSocket> C1TakeSocket(ExecutionContext*, const String& url);
 
 // The browser process makes the request itself, for a new document or the script of a worker, so its id is not known here. Recorded with the
 // frame it is for, and only when a script asked.

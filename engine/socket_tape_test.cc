@@ -37,10 +37,10 @@ void Finds() {
   SocketTape tape;
   CHECK(tape.Load(out.out()) && tape.size() == 2);
   // The right address wins over one that comes first.
-  const RecordedSocket* second = tape.Take("wss://a.example/s?w=2");
+  const auto second = tape.Take("wss://a.example/s?w=2");
   CHECK(second && second->messages.size() == 1 && second->protocol == "chat" && second->reason == "bye");
   CHECK(!tape.Take("wss://a.example/other") && !tape.Take("wss://b.example/s?w=1"));
-  const RecordedSocket* similar = tape.Take("wss://a.example/s?w=3");
+  const auto similar = tape.Take("wss://a.example/s?w=3");
   CHECK(similar && similar->address == "wss://a.example/s?w=1");
   CHECK(!tape.Take("wss://a.example/s?w=1"));
   // Every cut is noticed or ends between two connections.
@@ -51,9 +51,9 @@ void Finds() {
   CHECK(tape.Load({}) && tape.size() == 0);
 }
 
-const RecordedSocket& One(SocketTape& tape, Packer& out) {
+RecordedSocket One(SocketTape& tape, Packer& out) {
   CHECK(tape.Load(out.out()));
-  const RecordedSocket* found = tape.Take("ws://a/");
+  const auto found = tape.Take("ws://a/");
   CHECK(found);
   return *found;
 }
@@ -114,11 +114,11 @@ void ReadsOurTools(const std::string& folder) {
   CHECK(taken);
   SocketTape tape;
   CHECK(tape.Load(taken->answers) && tape.size() == 2);
-  const RecordedSocket* chat = tape.Take("wss://t.example/chat?w=1");
+  const auto chat = tape.Take("wss://t.example/chat?w=1");
   CHECK(chat && chat->opened && chat->protocol == "v2" && chat->code == 1000 && chat->reason == "bye");
   CHECK(chat->end == SocketEnd::kByServer && chat->end_after == 2 && chat->messages.size() == 2);
   CHECK(chat->messages[1].binary && chat->messages[1].after == 2 && chat->messages[1].bytes.size() == 5);
-  const RecordedSocket* none = tape.Take("wss://t.example/none");
+  const auto none = tape.Take("wss://t.example/none");
   CHECK(none && !none->opened && none->end == SocketEnd::kBroken);
 }
 

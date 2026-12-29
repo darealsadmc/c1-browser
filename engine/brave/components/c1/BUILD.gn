@@ -10,6 +10,7 @@ source_set("c1") {
     "cookie_recorder.h",
     "made_scripts.h",
     "record_format.h",
+    "socket_tape.h",
     "switches.h",
     "tapes.h",
     "telemetry_ring.h",

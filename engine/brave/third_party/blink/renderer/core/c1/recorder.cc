@@ -37,6 +37,7 @@
 #include "brave/components/c1/c1.mojom-blink.h"
 #include "brave/components/c1/causes.h"
 #include "brave/components/c1/record_format.h"
+#include "brave/components/c1/socket_tape.h"
 #include "brave/components/c1/switches.h"
 #include "brave/components/c1/telemetry_ring.h"
 #include "brave/components/c1/turns.h"
@@ -105,6 +106,11 @@ class Ring {
     std::optional<mojo_base::BigBuffer> scripts;
     if (!host_->TakeScripts(address, worker, String(path), &scripts)) return std::nullopt;
     return scripts;
+  }
+  std::optional<mojo_base::BigBuffer> TakeSockets(const String& address, bool worker, const std::string& path) {
+    std::optional<mojo_base::BigBuffer> sockets;
+    if (!host_->TakeSockets(address, worker, String(path), &sockets)) return std::nullopt;
+    return sockets;
   }
 
  private:
@@ -1172,6 +1178,18 @@ class Stream : public C1Answers::Recorder {
     writer_.Begin(Kind::kLooked, 0, Now()).U64(Id::kTask, asked.id).Bytes(Id::kValue, base::as_byte_span(found)).Commit();
   }
 
+  std::optional<c1::RecordedSocket> TakeSocket(ExecutionContext* context, const String& url) {
+    if (!context) return std::nullopt;
+    const uint32_t realm = Realm(context);
+    const auto [found, is_new] = sockets_.try_emplace(realm);
+    Sockets& sockets = found->second;
+    if (is_new) sockets.table = Ring::Get().TakeSockets(context->Url().GetString(), !IsMainThread(), PathOf(context));
+    if (is_new && sockets.table && !sockets.tape.Load(base::span(*sockets.table))) {
+      writer_.Begin(Kind::kDivergence, realm, Now()).Latin1(Id::kReason, "a table of WebSockets is damaged").Commit();
+    }
+    return sockets.tape.Take(url.Utf8());
+  }
+
   void OnRequest(ExecutionContext* context, const String& id, const String& url) {
     if (inside_ || !context) return;
     base::AutoReset<bool> guard(&inside_, true);
@@ -1569,6 +1587,11 @@ class Stream : public C1Answers::Recorder {
   std::map<uint64_t, c1::StackFrame> cause_places_ ALLOW_DISCOURAGED_TYPE("as texts_");
   std::set<uint32_t> tables_ ALLOW_DISCOURAGED_TYPE("as addresses_");  // Realms whose scripts were asked for
   c1::MadeScripts made_;
+  struct Sockets {
+    std::optional<mojo_base::BigBuffer> table;
+    c1::SocketTape tape;  // Points into `table`
+  };
+  std::map<uint32_t, Sockets> sockets_ ALLOW_DISCOURAGED_TYPE("as addresses_, and what is in it never moves");
   C1TurnOrder order_;
   std::unordered_map<std::string, std::string> open_requests_ ALLOW_DISCOURAGED_TYPE("std::string has no blink hash traits");  // Number of a request -> its address
   std::set<uint32_t> prepared_ ALLOW_DISCOURAGED_TYPE("as addresses_");
@@ -1613,6 +1636,9 @@ void C1RecordNavigation(ExecutionContext* asker, const String& frame, const KURL
 
 void C1RecordRequest(ExecutionContext* context, const String& id, const String& url) {
   if (C1Recording()) Stream::Current().OnRequest(context, id, url);
+}
+std::optional<c1::RecordedSocket> C1TakeSocket(ExecutionContext* context, const String& url) {
+  return C1Replaying() ? Stream::Current().TakeSocket(context, url) : std::nullopt;
 }
 void C1RecordRequestEnd(ExecutionContext* context, const String& id) {
   if (C1Recording()) Stream::Current().OnRequestEnd(context, id);
