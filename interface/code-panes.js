@@ -171,7 +171,7 @@ export class Code {
   // The scripts that are open, above the code. The one in sight is closed for its neighbour.
   #drawFiles() {
     // The one that is wanted, which the view may still be waiting for.
-    const now = this.view.doc && (this.#app.state.code ?? this.view.doc.id);
+    const now = this.view.doc ? (this.#app.state.code ?? this.view.doc.id) : undefined;
     if (now !== undefined && !this.#files.includes(now)) this.#files = [...this.#files, now].slice(-OPEN);
     const nameOf = (id) => codeName(this.#app.sources.find((s) => s.id === id) ?? this.view.doc);
     const close = (id) => {
