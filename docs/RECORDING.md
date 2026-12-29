@@ -62,7 +62,8 @@ The network service decides. It reports to the browser process, where a hook in 
 `services/network` make it report all.
 
 - `Process` is the page process, `Stream` and `Sequence` are 0: the browser does not number its own records, and a page cannot write this kind.
-- `Request` is there when a server set the cookie. Otherwise a script did, and the reader joins the outcome to the `CookieWrite` of the
+- `Request` or `Task` is there when a server set the cookie. `Task` is the number of the network service, for pages, frames and moves to an
+  address, which have no other one without a debugger (since build 53; before that, neither was there). Otherwise a script did, and the reader joins the outcome to the `CookieWrite` of the
   same process with the same name and value. The outcome comes about 100 ms later; after 3 seconds a write is shown as "outcome not seen".
 - `Source` replaces name, value, domain and path when the cookie could not even be read.
 

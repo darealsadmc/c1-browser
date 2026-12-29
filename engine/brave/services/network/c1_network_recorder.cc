@@ -10,6 +10,7 @@
 #include "base/command_line.h"
 #include "base/memory/unsafe_shared_memory_region.h"
 #include "base/no_destructor.h"
+#include "base/strings/string_number_conversions.h"
 #include "base/synchronization/lock.h"
 #include "base/time/time.h"
 #include "brave/components/c1/c1.mojom.h"
@@ -220,6 +221,12 @@ void C1NetworkEnd(const net::URLRequest& request, int error) {
     r.U64(Id::kResult, static_cast<uint64_t>(-static_cast<int64_t>(error))).U64(Id::kTotal, (*sizes)[0]).U64(Id::kCount, (*sizes)[1]);
   });
   recorder->Close(Number(request));
+}
+
+std::optional<std::string> C1CookieRequest(const net::URLRequest& request) {
+  Recorder* recorder = Get();
+  if (!recorder || !recorder->Sizes(Number(request))) return std::nullopt;
+  return "c1:" + base::NumberToString(Number(request));
 }
 
 void C1SocketHeaders(uint32_t number, const std::vector<std::pair<std::string, std::string>>& headers) {

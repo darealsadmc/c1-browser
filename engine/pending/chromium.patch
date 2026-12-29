@@ -1,3 +1,45 @@
+diff --git a/content/browser/renderer_host/cookie_utils.cc b/content/browser/renderer_host/cookie_utils.cc
+index 54bffb1..4c0f031 100644
+--- a/content/browser/renderer_host/cookie_utils.cc
++++ b/content/browser/renderer_host/cookie_utils.cc
+@@ -271,6 +271,10 @@ void EmitCookieWarningsAndMetrics(
+   if (c1::g_cookie_hook) {
+     c1::g_cookie_hook(*rfh, *cookie_details);
+   }
++  // An id of the recorder says nothing to the developer tools.
++  const bool c1_own_id =
++      cookie_details->devtools_request_id &&
++      cookie_details->devtools_request_id->starts_with(c1::kOwnRequest);
+   RenderFrameHostImpl* root_frame_host = rfh->GetMainFrame();
+ 
+   if (!root_frame_host->IsActive())
+@@ -317,7 +321,8 @@ void EmitCookieWarningsAndMetrics(
+           cookie_details->type == CookieAccessDetails::Type::kRead
+               ? blink::mojom::CookieOperation::kReadCookie
+               : blink::mojom::CookieOperation::kSetCookie,
+-          cookie_details->devtools_request_id, devtools_issue_id);
++          c1_own_id ? std::nullopt : cookie_details->devtools_request_id,
++          devtools_issue_id);
+     }
+ 
+     if (cookie->access_result.status.ShouldWarn()) {
+diff --git a/services/network/url_loader.cc b/services/network/url_loader.cc
+index 0a82471..2d5a973 100644
+--- a/services/network/url_loader.cc
++++ b/services/network/url_loader.cc
+@@ -2646,7 +2646,11 @@ void URLLoader::ReportFlaggedResponseCookies(bool call_cookie_observer) {
+         url_request_->isolation_info().top_frame_origin().value_or(
+             url::Origin()),
+         url_request_->site_for_cookies(), std::move(reported_cookies),
+-        devtools_request_id(), url_request_->ad_tagged(),
++        // C1: without a debugger, pages and frames have no id. This one is only
++        // for the recorder; the loader itself goes on without one.
++        devtools_request_id() ? devtools_request_id()
++                              : C1CookieRequest(*url_request_),
++        url_request_->ad_tagged(),
+         url_request_->cookie_setting_overrides()));
+     if (call_cookie_observer) {
+       cookie_observer_->OnCookiesAccessed(std::move(cookie_access_details_));
 diff --git a/services/network/websocket.cc b/services/network/websocket.cc
 index 71d3ace..3387db1 100644
 --- a/services/network/websocket.cc

@@ -348,11 +348,18 @@ export class EngineItems {
     const { name, value, ...line } = f.source === undefined ? f : parseCookie(f.source);
     const verdict = { stored: !!f.result, ...(!f.result && { refused: true, because: refusal(f.reason) }) };
     const time = r.time / 1e6;
-    const told = { process: r.process, name, value, url: f.url, time, verdict, since: performance.now() };
-    const mine = f.request ? [] : this.#undecided.filter((w) => w.process === r.process && w.name === name);
+    const told = { process: r.process, name, value, url: f.url, task: f.task, time, verdict, since: performance.now() };
+    const isServer = f.request !== undefined || f.task !== undefined;
+    const mine = isServer ? [] : this.#undecided.filter((w) => w.process === r.process && w.name === name);
     // Every page of a service worker's site is told the same at once.
     const isSame = (t) =>
-      t && t.name === name && t.value === value && t.url === f.url && Math.abs(t.time - time) < AT_ONCE;
+      t &&
+      t.name === name &&
+      t.value === value &&
+      t.url === f.url &&
+      t.task === f.task &&
+      (f.task === undefined || t.process !== r.process) && // One request can set the same cookie at two of its hops
+      Math.abs(t.time - time) < AT_ONCE;
     const write = mine.find((w) => w.value === value) ?? mine[0];
     if (write) {
       this.#undecided.splice(this.#undecided.indexOf(write), 1);
@@ -387,16 +394,19 @@ export class EngineItems {
     if (![this.#decided, ...this.#strays].some(isSame)) this.#strays.push(told);
   }
   // A cookie nobody was seen writing. When an answer of its address set it, it is that one. Otherwise it is not known.
-  #stray(out, { item, verdict, process, name, value }) {
-    const write = this.#undecided.find((w) => w.process === process && w.name === name && w.value === value);
+  #stray(out, { item, verdict, process, name, value, task }) {
+    const write =
+      task === undefined &&
+      this.#undecided.find((w) => w.process === process && w.name === name && w.value === value);
     if (write) {
       this.#undecided.splice(this.#undecided.indexOf(write), 1);
       this.#cookie(out, { ...write.item, ...verdict });
       return;
     }
     this.cookies.add(name);
-    const answer = this.#answers.find(item.url, name, item.time);
-    // Scripts cannot write an HttpOnly cookie, so then it was a server all the same.
-    this.#cookie(out, { ...item, ...(answer ? { answer } : { unsure: item.httpOnly ? 'request' : 'writer' }) });
+    const answer = this.#answers.find(item.url, name, item.time, task);
+    // Scripts cannot write an HttpOnly cookie, and have no request, so then it was a server all the same.
+    const unsure = item.httpOnly || task !== undefined ? 'request' : 'writer';
+    this.#cookie(out, { ...item, ...(answer ? { answer } : { unsure }) });
   }
 }

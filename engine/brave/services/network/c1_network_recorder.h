@@ -43,6 +43,8 @@ void C1NetworkResponse(const net::URLRequest& request, const net::HttpResponseHe
 void C1NetworkEncoding(const net::URLRequest& request, const std::string& encoding);
 void C1NetworkBody(const net::URLRequest& request, base::span<const uint8_t> bytes);
 void C1NetworkEnd(const net::URLRequest& request, int error);
+// Names the request in what the browser process is told of its cookies: "c1:" and its number. Nothing when it is not recorded.
+std::optional<std::string> C1CookieRequest(const net::URLRequest& request);
 
 // A WebSocket starts as a request and keeps that request's number, which outlives the request itself.
 void C1SocketHeaders(uint32_t number, const std::vector<std::pair<std::string, std::string>>& headers);

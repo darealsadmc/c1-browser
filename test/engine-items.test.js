@@ -165,3 +165,45 @@ test('a cookie whose request is not told goes to the answer that set it, or its 
   ]);
   assert.deepEqual(items.problems, []);
 });
+
+test('a cookie with the number of its request goes to that request, whatever else fits better', () => {
+  const record = (kind, ms, fields, process = 0) => ({
+    process,
+    stream: 0,
+    realm: 0,
+    time: ms * 1e6,
+    sequence: ms,
+    kind,
+    fields,
+  });
+  const url = 'https://a.example/';
+  const answer = (task, ms) => [
+    record('NetworkRequest', ms, { task, url }),
+    record('NetworkResponse', ms + 1, { task, result: 200, headers: 'Set-Cookie: id=1' }),
+  ];
+  const outcome = (ms, task, process = 7) =>
+    record('CookieOutcome', ms, { name: 'id', value: '1', url, result: 1, task }, process);
+  let next = [];
+  const items = new EngineItems(undefined, { problems: [], feed: () => next });
+  const feed = (...r) => {
+    next = r;
+    return items.feed(Buffer.alloc(0));
+  };
+  const write = { api: 'document.cookie', value: 'id=1', count: 0, stack: [] };
+  feed(
+    { ...record('CookieWrite', 5, write, 7), stream: 1, realm: 1 },
+    ...answer(1, 10),
+    ...answer(1, 20), // The server sent it back to the same address
+    ...answer(2, 30),
+  );
+  feed(outcome(31, 1), outcome(12, 1), outcome(32, 2), outcome(32, 2, 8), outcome(33, 9));
+  const told = items.rest().map((i) => [i.by ?? 'script', i.answer, i.unsure, i.count]);
+  assert.deepEqual(told, [
+    ['server', '1:1', undefined, 1],
+    ['server', '1:0', undefined, 1],
+    ['server', '2:0', undefined, 1], // Told to two pages, and only one cookie
+    ['server', undefined, 'request', 1],
+    ['script', undefined, undefined, 1],
+  ]);
+  assert.deepEqual(items.problems, []);
+});
