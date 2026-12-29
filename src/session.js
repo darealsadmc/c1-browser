@@ -251,6 +251,8 @@ export class Session {
       this.#sends.set(f.task, item);
       this.#remember(f.task, item, before);
       if (before) this.#before.set(item, before);
+      const same = this.#byRequest.get(f.request);
+      if (same && same !== before && same.pid === item.pid) this.#sentBefore.set(item, same);
       if (f.request !== undefined) this.#byRequest.set(f.request, item);
       if (!before) this.#findAsker(item, f, ms, socket);
     } else if (item && r.kind === 'NetworkRequest') {
@@ -277,6 +279,7 @@ export class Session {
   }
   #hops = new WeakMap();
   #before = new WeakMap(); // Request -> the one that the server redirected to it
+  #sentBefore = new WeakMap(); // Request -> the same one, which the browser had sent already
   // What a server's answer, or somebody nobody saw, did to a cookie.
   #serverCookie(i) {
     const r = this.#byRequest.get(i.request) ?? this.#byAnswer.get(i.answer);
@@ -295,8 +298,7 @@ export class Session {
 
   #findAsker(item, f, ms, socket) {
     const key = `${f.process}:${f.request}`;
-    let asker = this.#askers.get(key);
-    this.#askers.delete(key);
+    let asker = this.#askers.get(key); // It stays: the browser can send the same request again
     if (!asker) {
       const near = m => plain(m.address) === plain(f.url) && Math.abs(m.time - ms) < MOVE_TIME;
       if (socket) {
@@ -544,10 +546,16 @@ export class Session {
       return;
     }
     const known = this.#byRequest.get(i.request);
-    if (known) { this.#asked(known, i); return; }
+    for (let item = known; item; item = this.#sentBefore.get(item)) this.#asked(item, i);
+    if (known) { this.#keepAsker(i); return; }
     const socket = /^(wss?:|webtransport )/.test(`${i.request?.startsWith?.('webtransport ') ? i.request : i.address}`) && this.items.slice(-500).find(x => x.wanted === plain(i.address) && (x.pid === i.mark[0] || x.method === 'WebTransport'));
     if (socket) { this.#asked(socket, i); return; }
-    this.#askers.set(`${i.mark[0]}:${i.request}`, i);
+    this.#keepAsker(i);
+  }
+  #keepAsker(i) {
+    const key = `${i.mark[0]}:${i.request}`;
+    this.#askers.delete(key); // The newest stands last
+    this.#askers.set(key, i);
     // Answers from a page's own memory never reach the network, so their askers wait for nothing.
     if (this.#askers.size > 2000) this.#askers.delete(this.#askers.keys().next().value);
   }
