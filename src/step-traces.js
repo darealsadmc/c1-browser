@@ -103,9 +103,7 @@ async function replayOf(store, { instance, script, hidden, keep }, fetch) {
   const threads = new Threads(hidden);
   recording.records.forEach((r) => threads.take(r));
   const left = leftNote(replay);
-  const notes = [
-    ...(left ? [left] : []),
-  ];
+  const notes = [...(left ? [left] : [])];
   const found = threads.sorted();
   found.notes.unshift(...notes);
   return found;
