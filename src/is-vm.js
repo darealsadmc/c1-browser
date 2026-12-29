@@ -9,6 +9,7 @@ import { sameProgram, signs } from './detect.js';
 import { text } from './formula.js';
 import { Ref } from './shadow.js';
 
+const ONE_BY_ONE = 0.9; // Of the steps, for a list that is read piece by piece. An operand would be stepped over
 const percent = (x) => `${Math.round(x * 100)}%`;
 
 // Lifted steps in the form that signs() takes. What code an opcode has of its own is told by its formulas.
@@ -44,8 +45,24 @@ function stepsOf(lifted) {
   });
 }
 
-// { verdict, why, same, back, hasOperands }. `back`: how often it went back in its list. `other`: a recording with
-// other input, lifted with `like: lifted`.
+// How the lists are read. `isOneByOne`: from each piece on to the one behind it, as text is read by its characters.
+// `programs`: how many different lists there are.
+function reading({ steps, runs }) {
+  let went = 0;
+  let toNext = 0;
+  for (const [n, s] of steps.entries()) {
+    const next = steps[n + 1];
+    if (next?.run !== s.run) continue;
+    went++;
+    if (next.pc === s.pc + 1) toNext++;
+  }
+  const programs = new Set(runs.map(({ program }) => (program instanceof Ref ? program.id : program))).size;
+  return { isOneByOne: went > 0 && toNext >= went * ONE_BY_ONE, programs };
+}
+
+// { verdict, why, same, back, hasOperands, isText, isOneByOne, programs }. `back`: how often it went back in its list.
+// `isText`: it only looks at each piece of a list, and most of them are treated alike, as the characters of a text are.
+// `other`: a recording with other input, lifted with `like: lifted`.
 export function isVm(lifted, other = null) {
   const steps = stepsOf(lifted);
   const s = signs(steps);
@@ -69,5 +86,9 @@ export function isVm(lifted, other = null) {
   else if (!s.reused && !s.branches) verdict = 'list';
   else if (same !== null && s.branches && s.shared && s.own >= s.opcodes / 2 && s.path >= 0.75) verdict = 'vm';
   const { back } = s;
-  return { verdict, why, same, back, hasOperands: steps.some((x) => x.operands.length > 0) };
+  const { isOneByOne, programs } = reading(lifted);
+  // A VM can have several numbers for one instruction, but its programs then jump or have operands.
+  const isText = isOneByOne && !back && s.own < s.opcodes / 2;
+  const hasOperands = steps.some((x) => x.operands.length > 0);
+  return { verdict, why, same, back, hasOperands, isText, isOneByOne, programs };
 }

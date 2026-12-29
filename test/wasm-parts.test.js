@@ -145,7 +145,8 @@ test('hashes in compiled code are named, whatever the compiler made of them', ()
     list.join(),
   );
   // Without optimisation turning around is a function of its own, and the signs are spread over several.
-  assert.deepEqual([of.get('SHA-1').sure, of.get('SHA-1').missing], ['likely', ['<< 1']]);
+  const turns = ['turn by 1', 'turn by 5', 'turn by 30'];
+  assert.deepEqual([of.get('SHA-1').sure, of.get('SHA-1').missing], ['likely', turns]);
   const m = hashes('O2');
   const nothing = nameIn(m, 'nothing');
   assert.ok(!knownIn(m).algorithms.some((a) => a.function === nothing));

@@ -165,7 +165,11 @@ export const VIEWS = {
         domain: list[0].domain ?? '',
         writes: callsIn(list),
         size: list.at(-1).size ?? 0,
-        by: sorted(list.map((i) => (i.by === 'server' ? 'a server' : i.by === 'unknown' ? 'not known' : i.who ? frameOf(i.who) : 'a script'))),
+        by: sorted(
+          list.map((i) =>
+            i.by === 'server' ? 'a server' : i.by === 'unknown' ? 'not known' : i.who ? frameOf(i.who) : 'a script',
+          ),
+        ),
       })),
   },
   // In order of time and not by name; two lists of events are not compared.
@@ -215,7 +219,9 @@ export function slice(source, view, { from = 0, to = Infinity } = {}) {
   const open = source.totals.filter(
     (t) => t.since !== undefined && t.since < zero + to && t.at >= zero + from && !totals.includes(t),
   );
-  const rows = VIEWS[view].rows({ ...source, items, totals, open, end: zero + to, cpu: isSampled(source.items) }).map(drop);
+  const rows = VIEWS[view]
+    .rows({ ...source, items, totals, open, end: zero + to, cpu: isSampled(source.items) })
+    .map(drop);
   if (VIEWS[view].key) rows.sort((a, b) => byText(keyOf(view, a), keyOf(view, b)));
   return { view, window: [from, Number.isFinite(to) ? to : null], zero: new Date(zero).toISOString(), rows };
 }
@@ -223,8 +229,12 @@ export function slice(source, view, { from = 0, to = Infinity } = {}) {
 // What is only in b, only in a, or in both with other numbers. Of the last, the fields that differ.
 export function difference(a, b) {
   const { view } = a;
-  if (view !== b.view || !VIEWS[view].key)
-    throw new Error(`Only two slices of one view can be compared: ${COMPARED.join(', ')}`);
+  if (view !== b.view) throw new Error(`Only two slices of one view can be compared, not ${view} and ${b.view}`);
+  if (!VIEWS[view].key)
+    throw new Error(
+      `${view} is a list in time, and nothing says which row of one slice is which of the other. ` +
+        `These views can be compared: ${COMPARED.join(', ')}`,
+    );
   const before = new Map(a.rows.map((r) => [keyOf(view, r), r]));
   const after = new Map(b.rows.map((r) => [keyOf(view, r), r]));
   const rows = [];

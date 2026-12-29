@@ -109,3 +109,40 @@ test(
     );
   },
 );
+
+// An old build refuses the order from everybody, so the page has to get a name in first.
+test(
+  'a person gives a name on the page, and an agent cannot do that on any level',
+  { skip, timeout: 60000, todo: 'the order names/ comes with the next engine build' },
+  async (t) => {
+    const browser = await start(t);
+    const c1 = await browser.open('chrome://c1/#Agents');
+    const line = (id, name) => {
+      const thing = { kind: 'handler', script: 'a'.repeat(64), start: 1, opcode: '2' };
+      return JSON.stringify({ id, do: 'name', ...thing, name, refs: [], by: 'test', created: '2026-01-01T00:00:00.000Z' });
+    };
+    const order = (text) => `names/${encodeURIComponent(text)}`;
+    const fromPage = (what) =>
+      c1(`import('/platform.js').then(({ request }) => request(${JSON.stringify(what)}, 'text')).then(String)`);
+    await fromPage(order(line('one', 'add')));
+    const kept = await fromPage('names/new');
+    const [first, ...more] = kept.trim().split('\n').map((l) => JSON.parse(l));
+    assert.deepEqual([first.name, first.person, more.length], ['add', true, 0]);
+
+    const levels = await c1("[...document.querySelectorAll('[data-level]')].map((b) => b.dataset.level)");
+    assert.ok(levels.includes('act'), 'the highest level is among them');
+    for (const level of levels.filter((name) => name !== 'off')) {
+      await c1(`document.querySelector('[data-level=${level}]').click()`);
+      const { pipe } = await until(
+        `the pipe at ${level}`,
+        async () => readRights(browser.profile),
+        (r) => r.pipe && r.level === level,
+      );
+      const agent = await Cdp.overPipe(pipe);
+      t.after(() => agent.disconnect());
+      await agent.send('C1.order', { order: 'state' });
+      await assert.rejects(agent.send('C1.order', { order: order(line(level, 'wrong')) }), level);
+    }
+    assert.equal(await fromPage('names/new'), kept, 'nothing was added');
+  },
+);
