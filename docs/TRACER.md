@@ -360,6 +360,38 @@ change from outside, or `unknown`. `argument2` stands for what the call of that 
 code sends still names the steps of the VM that made the readings in it (`read_at`). For the 442 instructions behind the hash of
 `bench/browser-vms.js` the way back takes 12 ms, and it finds its nine readings and its input and nothing else.
 
+### The code of one field
+
+`c1 extract <recording> [event] [field]`, verb `extract`: the calculation behind a request or one field of it, as a function that is given
+the readings. Nothing of the VM, the obfuscation or the other fields is in it. An FNV-1a hash inside a VM comes out as
+
+    function made({ now }) {
+      const text = "hello " + now;
+      let x = 0x811c9dc5;
+      for (let i = 0; i < text.length; i++) {
+        x = Math.imul(x ^ text.charCodeAt(i), 0x1000193);
+      }
+      return String(x >>> 0);
+    }
+
+1. `src/source-slice.js` goes back from the value through every calculation that src/shadow.js did again, and lists them in their order. What
+   is the same for all inputs becomes a constant. Objects stay objects only where an input decides what is read or written in them, or where a
+   built-in takes them whole. Each line is calculated once more; one that does not give what V8 had becomes an input called `recorded`.
+2. `src/reroll.js` finds the same operations again and again and makes loops of them, also inside each other. The order never changes. An
+   argument may count with the loop, come from a table, or be a value of one or more rounds before.
+3. `src/source-text.js` writes it down, and `src/extract.js` runs it alone with the recorded inputs and compares. If the form with loops does
+   not give the value, the plain list is used and the answer says so.
+
+A loop gets the condition of the script, such as `i < text.length`, when that condition was seen once in each round and ended it. Otherwise it
+has the recorded number of rounds.
+
+What it cannot do, and says in `only_for_this_recording`: only the ways that were taken are in the code. CRC-32 calculated bit by bit asks each
+bit, so its code is right for this recording and for nothing else. A value that came back from a cipher of the browser, from a callback of
+`sort` or `replace`, or from a class nobody watched is an input called `recorded`.
+
+`test/extract.test.js` has the proof: SHA-1, MD5, TEA, XTEA, MurmurHash3, FNV and others, plain and inside a VM, give what the original gives
+for inputs that were never recorded, for texts also of other lengths. So do two VMs that others wrote.
+
 ## The `vm` command
 
 `c1 vm <trace> [summary|opcodes|listing|code|tests]`, and the verb `vm` for agents, show all of the above (`src/vm-verbs.js`). A trace is a

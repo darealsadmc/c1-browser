@@ -196,6 +196,7 @@ export const isCode = (v) => v instanceof Ref && /^(function|native|bound)$/.tes
 //   caught(frame)                            an error arrived in this function
 //   head(frame, offset)                      the beginning of a round of a loop
 //   enter(frame, caller, passed), leave(frame, caller)
+//   everyRead                                 set for one node for each way to a place, not only for each place
 //   glanced(frame, range)                    a function that enter() gave a `text`, its result, was passed over
 export class Shadow {
   steps = 0;
@@ -635,6 +636,9 @@ export class Shadow {
     } else if (typeof key.v === 'number' && node.cell !== cell && object.v.what !== 'scope') {
       // Known, because it was written in this stretch. That it was read all the same matters when a VM runs code it
       // just wrote.
+      node = { op: 'cell', args: [object, key], v, cell, from: node, serial: ++this.#serial };
+    } else if (this.#eyes.everyRead && node.op === 'cell' && node.args[1] !== key && key.op !== 'const') {
+      // The same place, but found in another way.
       node = { op: 'cell', args: [object, key], v, cell, from: node, serial: ++this.#serial };
     }
     this.#eyes.load?.(node, object, key);
