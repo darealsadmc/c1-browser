@@ -255,8 +255,11 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions 
   // ---- Formulas
   // -----------------------------------------------------------------------------------------------------------------
   // `next`: the read that fetched the next opcode, when the stretch ends with one.
+  let size = 0;
   const formula = (node, next, depth = 0) => {
-    if (depth > 60) return ['given', 'too long'];
+    // A value that is used twice doubles its formula, so few steps can make one that fills the memory.
+    size = depth ? size + 1 : 0;
+    if (depth > 60 || size > MOST_PARTS) return ['given', 'too long'];
     if (node === opcodeNode) return ['opcode'];
     if (next && node === next.args[1] && node.op !== 'const' && !relative(node)) return ['to'];
     const of = (n) => formula(n, next, depth + 1);
@@ -657,6 +660,7 @@ function alwaysApart(a, b) {
   const [[x], [y]] = [parted(a), parted(b)];
   return (a[0] === 'num' && b[0] === 'num') || JSON.stringify(x) === JSON.stringify(y);
 }
+const MOST_PARTS = 3000;
 const THREW = { op: 'threw', args: [], v: true };
 const ATOMS = new Set(['threw', 'to', 'var', 'cell', 'char', 'call', 'result', 'given', 'object', 'op', 'at']);
 const hasAtom = (f) => [...walk(f)].some(([op]) => ATOMS.has(op));

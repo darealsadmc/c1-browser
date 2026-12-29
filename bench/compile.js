@@ -5,6 +5,7 @@
 //   seed      shuffles the opcodes and the order of the handlers
 //   merged    operations share an opcode, and an operand picks one; the most common pair becomes one instruction
 //   junk      calculations that lead nowhere, in the handlers and in the program, and conditions that always hold
+//   inText    the program is a text and its constants are in a list of their own
 //   nested    how many more VMs are around it
 import { parse } from 'acorn';
 
@@ -207,7 +208,7 @@ class Compiler {
 
 // What each instruction does, in the part of JavaScript that can be compiled. $1 is its first operand.
 const HANDLERS = {
-  NUM: [2, 'r[$1] = $2;'],
+  NUM: [2, 'r[$1] = #2;'], // #2 is a constant that $2 names
   MOVE: [2, 'r[$1] = r[$2];'],
   GET: [3, 'r[$1] = r[$2][r[$3]];'],
   SET: [3, 'r[$1][r[$2]] = r[$3];'],
@@ -221,7 +222,7 @@ const HANDLERS = {
 };
 for (const op of BINARY) HANDLERS[`BIN ${op}`] = [3, `r[$1] = r[$2] ${op} r[$3];`];
 
-export function compile(source, { seed = 1, merged = false, junk = false, nested = 0 } = {}) {
+export function compile(source, { seed = 1, merged = false, junk = false, inText = false, nested = 0 } = {}) {
   const pick = random(seed);
   const compiler = new Compiler(source);
   const { params, free } = compiler;
@@ -239,21 +240,29 @@ export function compile(source, { seed = 1, merged = false, junk = false, nested
     if (i.label !== undefined) at.set(i.label, length);
     else length += i.length;
   }
+  const constants = [];
+  const valueOf = (v) => {
+    if (!inText) return v;
+    if (!constants.includes(v)) constants.push(v);
+    return constants.indexOf(v);
+  };
   const program = code.flatMap((i) => {
     if (i.label !== undefined) return [];
-    return [opcode.get(i[0]), ...i.slice(1).map((o) => (typeof o !== 'object' ? o : 'to' in o ? at.get(o.to) : o.value))];
+    return [opcode.get(i[0]), ...i.slice(1).map((o) => (typeof o !== 'object' ? o : 'to' in o ? at.get(o.to) : valueOf(o.value)))];
   }); // prettier-ignore
 
+  const byte = (at) => (inText ? `C.charCodeAt(${at})` : `C[${at}]`);
   const body = shuffled(used, pick).map((name) => {
     const [size, does, goes = `p = p + ${size + 1};`] = handlers.get(name);
-    const operand = (text) => text.replace(/\$(\d)/g, 'C[p + $1]');
-    const waste = junk && does ? 'x = (x ^ C[p + 1]) * 31 & 65535;' : ''; // x * x + x is always even
+    const operand = (t) => t.replace(/#(\d)/g, inText ? 'K[$$$1]' : '$$$1').replace(/\$(\d)/g, byte('p + $1'));
+    const waste = junk && does ? 'x = (x ^ $1) * 31 & 65535;' : ''; // x * x + x is always even
     const never = waste && `if ((x * x + x) % 2 === 0) { x = x + ${pick(99)}; } else { r[0] = x; }`;
     return `if (o === ${opcode.get(name)}) { ${operand([waste, does, goes, never].filter(Boolean).join(' '))} }`;
   });
   const head = junk ? 'let p = 0; let x = 7;' : 'let p = 0;';
-  let interpreter = `function vm(C, r) { ${head} while (true) { const o = C[p]; ${body.join('\nelse ')} } }`;
-  let start = (list) => `[${program.map(literal)}], [${list}]`;
+  let interpreter = `function vm(C, r, K) { ${head} while (true) { const o = ${byte('p')}; ${body.join('\nelse ')} } }`;
+  const words = inText ? literal(String.fromCharCode(...program)) : `[${program.map(literal)}]`;
+  let start = (list) => `${words}, [${list}]${inText ? `, [${constants.map(literal)}]` : ''}`;
   for (let n = 0; n < nested; n++) {
     const outer = compile(interpreter, { seed: seed + n + 1 });
     const inner = start;
@@ -304,7 +313,7 @@ function merge(code, handlers, pick) {
   }
   const one = code.map((i) => (groups.has(i[0]) ? [groups.get(i[0])[0], ...i.slice(1), groups.get(i[0])[1]] : i));
   const out = [];
-  handlers.set('NUM GET', [5, 'r[$1] = $2; r[$3] = r[$4][r[$5]];']);
+  handlers.set('NUM GET', [5, 'r[$1] = #2; r[$3] = r[$4][r[$5]];']);
   for (const i of one) {
     const last = out.at(-1);
     if (i[0] === 'GET' && last?.[0] === 'NUM') out[out.length - 1] = ['NUM GET', ...last.slice(1), ...i.slice(1)];

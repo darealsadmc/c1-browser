@@ -321,7 +321,9 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
   }
   for (const [id, blocks] of bodies) bodies.set(id, join(blocks, id === 'main' ? entry : id));
   let live = shortest(bodies, places, entry);
-  if (nameGlobals(bodies, live, (f) => globalOf(f, starts, lifted.globals))) live = shortest(bodies, places, entry);
+  const elsewhere = guest === guests.main ? guests.elsewhere : [];
+  const known = (f) => globalOf(f, starts, lifted.globals) ?? sameEverywhere(f, starts, elsewhere, assumed);
+  if (settle(bodies, live, known)) live = shortest(bodies, places, entry);
   const formulas = [...bodies.values()].flatMap(formulasOf);
   const names = namesFor(formulas, places, run.memory, initial, fixed, naming);
   return {
@@ -368,8 +370,8 @@ function linesOf(bodies, entry, names) {
 }
 
 // { code, lines: [{ text, pc }], params: [{ name, value }], listing, missing, functions }
-export function decompile(lifted, explained, { run: index = 0 } = {}) {
-  const guests = new Guests(lifted, index);
+export function decompile(lifted, explained, { run: index = 0, others = [] } = {}) {
+  const guests = new Guests(lifted, index, others);
   const naming = { taken: new Set(), common: new Map() };
   const about = { lifted, explained, guests, naming };
   const main = functionOf(about, guests.main);
@@ -535,21 +537,32 @@ const STANDARD = new Set([
 ]);
 // The name of an object of the browser, such as Math, that every run found in this place.
 function globalOf(f, starts, globals) {
-  const names = starts.map(({ run, initial }) => evaluate(f, initial.at({ program: run.memory })));
-  const known = new Set(
-    names.filter((v) => v !== UNKNOWN).map((v) => (v instanceof Ref ? globals.get(v.id) : undefined)),
-  );
+  const values = starts.map(({ run, initial }) => evaluate(f, initial.at({ program: run.memory })));
+  const nameOf = (v) => (v instanceof Ref ? globals.get(v.id) : undefined);
+  const known = new Set(values.filter((v) => v !== UNKNOWN).map(nameOf));
   const [name] = known;
-  return known.size === 1 ? name : undefined;
+  return known.size === 1 && STANDARD.has(name) ? ['global', name] : undefined;
 }
-// Such an object stands in the code by its name, unless its place gets another value later.
-function nameGlobals(bodies, live, nameFor) {
+// A plain value that was the same when the program began in every recording is a constant that the interpreter keeps
+// in a list of its own. It could still be an input that nobody changed, so it is said to be assumed.
+function sameEverywhere(f, starts, elsewhere, assumed) {
+  if (!elsewhere.length || f[0] !== 'cell') return undefined;
+  const values = [...starts, ...elsewhere].map(({ run, initial }) => evaluate(f, initial.at({ program: run.memory })));
+  const known = values.filter((v) => v !== UNKNOWN);
+  const seenThere = values.slice(starts.length).some((v) => v !== UNKNOWN);
+  const [v] = known;
+  if (!seenThere || v instanceof Ref || typeof v === 'symbol' || !known.every((x) => Object.is(x, v))) return undefined;
+  assumed.add(`${text(num(v))} is a constant: ${text(f)} was the same in every recording`);
+  return num(v);
+}
+// Such a value stands in the code itself, unless its place gets another value later.
+function settle(bodies, live, know) {
   const blocks = [...bodies.values()].flat();
   const written = new Set(blocks.flatMap((b) => b.body.map((s) => str(s.to))));
-  const names = new Map();
+  const names = new Map(); // Text of a place -> the formula for what it always holds
   for (const [key, f] of live) {
-    const name = written.has(key) ? undefined : nameFor(f);
-    if (STANDARD.has(name)) names.set(key, ['global', name]);
+    const known = written.has(key) ? undefined : know(f);
+    if (known) names.set(key, known);
   }
   if (!names.size) return false;
   const swap = (f) => change(f, (g) => names.get(str(g)) ?? g);

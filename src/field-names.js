@@ -104,6 +104,7 @@ instance
 instructions
 invisible_characters
 is_a_vm_itself
+is_it_a_vm
 items
 kept
 last_event
@@ -174,6 +175,7 @@ reading
 readings
 reads
 real
+reasons
 received
 recipe
 recipes

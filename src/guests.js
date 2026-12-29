@@ -3,6 +3,7 @@
 // All runs that began at the same address are one function. What it is called with, what it makes for itself and what
 // it shares with others is read off the runs: a rule counts only if it holds in every one of them.
 import { evaluate, UNKNOWN } from './formula.js';
+import { beginningOf } from './instructions.js';
 import { Ref } from './shadow.js';
 
 const isHeld = (place, id) => place?.startsWith(`${id}.`);
@@ -16,7 +17,8 @@ export class Guests {
   #called = new Map(); // Program and address -> Map which call of the instruction -> [guests]
   #touched = new Map(); // Number of an object -> runs that used what is in it
   #programs = new Map();
-  constructor(lifted, index) {
+  // `others` are recordings with other input, lifted with `like: lifted`.
+  constructor(lifted, index, others = []) {
     this.#lifted = lifted;
     this.#inTime = [...lifted.steps].sort((a, b) => a.at - b.at);
     for (const run of lifted.runs) this.#add(run);
@@ -24,6 +26,12 @@ export class Guests {
     this.main = { ...this.of(lifted.runs[index]), name: 'vm' };
     this.#see();
     this.shared = this.#sharedVariables();
+    // The same function in the other recordings: what it found when it began.
+    this.elsewhere = others.flatMap((other) => {
+      const guests = new Guests(other, 0);
+      const runs = other.runs.filter((r) => !r.parent && r.entry === this.main.runs[0].entry);
+      return runs.map((r) => beginningOf(r, guests.inTime));
+    });
   }
   #at(run, pc) {
     if (!this.#programs.has(run.program)) this.#programs.set(run.program, this.#programs.size);

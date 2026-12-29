@@ -3,6 +3,7 @@
 import { printer } from './decompile.js';
 import { isExplained } from './explain.js';
 import { UNKNOWN } from './formula.js';
+import { isVm } from './is-vm.js';
 import { byOpcode, opcodeTable } from './operands.js';
 import { isCode, Ref } from './shadow.js';
 import { fromPage } from './untrusted.js';
@@ -123,7 +124,7 @@ const algorithmRow = (a) => ({
 });
 
 const verbs = {
-  summary(vm, { run }) {
+  summary(vm, { run, other }) {
     const { dispatch, runs, steps, codes } = vm.lifted;
     const { score } = vm.explained;
     const place = (d) => {
@@ -136,8 +137,11 @@ const verbs = {
         function: code && fromPage('script', { name: code.name || '(no name)', from: code.start, to: code.end }),
       };
     };
-    const { code, functions, missing, assumed, params, listing, isInterpreter, algorithms } = vm.code(run);
+    const { code, functions, missing, assumed, params, listing, isInterpreter, algorithms } = vm.code(run, other);
+    const { verdict, why } = isVm(vm.lifted, other && vm.like(other));
     return {
+      is_it_a_vm: verdict,
+      reasons: why,
       dispatcher: place(dispatch),
       other_dispatchers: dispatch.others.slice(0, 5).map(place),
       threads: vm.threads,
@@ -161,8 +165,8 @@ const verbs = {
       },
     };
   },
-  opcodes(vm, { run, opcode, tested, after, limit = 100 }) {
-    const made = vm.code(run);
+  opcodes(vm, { run, other, opcode, tested, after, limit = 100 }) {
+    const made = vm.code(run, other);
     const text = printer(made.names);
     const makings = makingsOf(vm);
     const nameOf = placeNames(made, vm.lifted.runs[run - 1].memory);
@@ -186,8 +190,8 @@ const verbs = {
       more,
     };
   },
-  listing(vm, { run, after, limit }) {
-    const { listing } = vm.code(run);
+  listing(vm, { run, other, after, limit }) {
+    const { listing } = vm.code(run, other);
     const letters = new Map(opcodeTable(vm.explained).map((o) => [o.opcode, o.letters]));
     const lines = listing.map((r) => {
       const operands = [...r.operands]
@@ -205,8 +209,8 @@ const verbs = {
     const { shown, more } = pageOf(lines, { after, limit });
     return { total: lines.length, columns: 'address opcode operands effect times', data: fromPage('script', { lines: shown }), more }; // prettier-ignore
   },
-  code(vm, { run, after, limit = 400 }) {
-    const { code } = vm.code(run);
+  code(vm, { run, other, after, limit = 400 }) {
+    const { code } = vm.code(run, other);
     const lines = code.split('\n');
     const { shown, more } = pageOf(lines, { after, limit });
     return { total: lines.length, code: fromPage('script', { text: shown.join('\n') }), more };
@@ -236,7 +240,9 @@ export function vmVerbs(store, { str, int, hidden }) {
       props: {
         recording: str('Path of a trace (.c1rec), or of a script (.js) that is run in the V8 test program first'),
         show: { type: 'string', enum: PARTS, description: 'Default summary' },
-        against: str('A second trace or script of the same VM with other input, for tests and the verdicts in opcodes'),
+        against: str(
+          'A second trace or script of the same VM with other input. tests and the verdicts in opcodes need it, summary can then say whether it is a VM, and code tells constants from inputs',
+        ),
         run: int('Which run of the VM, from 1. Default 1'),
         opcode: int('Only this opcode', 0),
         dispatcher: int('Which dispatcher when there are several, from 1, the most used first. Default 1', 1, 100),
@@ -251,9 +257,10 @@ export function vmVerbs(store, { str, int, hidden }) {
       },
       async run({ recording, show = 'summary', against, run = 1, dispatcher, thread, layer = 1, ...o }) {
         const vm = await open(recording, { dispatcher, thread, layer, run });
-        const tested = against === undefined ? null : vm.testOn((await open(against, { layer })).records);
+        const other = against === undefined ? null : (await open(against, { layer })).records;
+        const tested = other && ['tests', 'opcodes'].includes(show) ? vm.testOn(other) : null;
         // Inside, the code of one run was run once.
-        return verbs[show](vm, { run: layer > 1 ? 1 : run, tested, ...o });
+        return verbs[show](vm, { run: layer > 1 ? 1 : run, other, tested, ...o });
       },
     },
   };

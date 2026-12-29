@@ -77,6 +77,7 @@ function threadsOf(files, hidden) {
 // One VM of a trace: what was lifted, what explains it, and the code of each run.
 class TracedVm {
   #codes = new Map();
+  #like = null;
   constructor(records, which) {
     this.records = records;
     const dispatch = findDispatch(records, { which });
@@ -88,11 +89,20 @@ class TracedVm {
   get runs() {
     return this.lifted.runs.length;
   }
-  // `run` counts from 1.
-  code(run) {
+  // `run` counts from 1. With another recording of the same VM, its constants can be told from its inputs.
+  code(run, other = null) {
     if (run > this.runs) throw new Error(`The VM ran ${this.runs} times`);
-    if (!this.#codes.has(run)) this.#codes.set(run, decompile(this.lifted, this.explained, { run: run - 1 }));
-    return this.#codes.get(run);
+    const key = `${run} ${other ? 'both' : ''}`;
+    if (other !== this.other) this.#codes.clear();
+    this.other = other;
+    const others = other ? [this.like(other)] : [];
+    if (!this.#codes.has(key)) this.#codes.set(key, decompile(this.lifted, this.explained, { run: run - 1, others }));
+    return this.#codes.get(key);
+  }
+  // Another recording, lifted with the names of this one.
+  like(other) {
+    if (this.#like?.other !== other) this.#like = { other, lifted: lift(other, { like: this.lifted }) };
+    return this.#like.lifted;
   }
   // The code of a run as a script, if that code is an interpreter with a program of its own.
   inner(run) {
@@ -103,7 +113,7 @@ class TracedVm {
     return source;
   }
   testOn(other) {
-    return test(this.explained, this.lifted, [lift(other, { like: this.lifted })]);
+    return test(this.explained, this.lifted, [this.like(other)]);
   }
 }
 

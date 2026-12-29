@@ -9,7 +9,7 @@ const str = JSON.stringify;
 export const placeOf = (e) => (e.target ? ['cell', ...e.target] : ['var', e.place]);
 
 // What one run found when it began, and which places were written until it ended, also by runs inside it.
-function beginningOf(run, inTime) {
+export function beginningOf(run, inTime) {
   const initial = new Memory(run.things);
   const written = new Set();
   for (const s of inTime(run).flatMap((step) => step.stretches.map((x) => ({ ...x, own: step.run === run.index })))) {
