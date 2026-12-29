@@ -97,7 +97,13 @@ test('a VM inside a VM is one layer further in', { skip }, async (t) => {
   const inner = await call('vm', { recording, layer: 2 });
   assert.equal(inner.run.is_a_vm_itself, false);
   assert.deepEqual(inner.run.algorithms, [
-    { algorithm: 'FNV-1a, 32 bit', confidence: 'strong', address: 0, signs: ['0x811c9dc5', '* 0x1000193'], missing: [] },
+    {
+      algorithm: 'FNV-1a, 32 bit',
+      confidence: 'strong',
+      address: 0,
+      signs: ['0x811c9dc5', '* 0x1000193'],
+      missing: [],
+    },
   ]);
   const { code } = await call('vm', { recording, layer: 2, show: 'code' });
   assert.equal(new Function(`return ${code.text}`)()('c1'), vm.expected(['c1']));

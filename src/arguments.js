@@ -32,6 +32,7 @@ function withRecording(name, verb, input) {
 
 function inType(value, { type }) {
   if (type === 'string' && Number.isFinite(value)) return String(value);
+  if (type === 'array' && Array.isArray(value)) return value.map((v) => (Number.isFinite(v) ? String(v) : v));
   if (type === 'integer' && typeof value === 'string' && /^-?\d{1,15}$/.test(value)) return Number(value);
   return value;
 }

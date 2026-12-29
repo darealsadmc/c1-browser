@@ -97,7 +97,7 @@ export function noteVerbs(store, { str, int, flag, open, byModel, alone, row, se
     call: int('Only this call of it, by its number from calls; default is every call'),
     page: int('Only in this page or worker, by its number from calls'),
   };
-  return {
+  const verbs = {
     what_if: {
       about:
         'Change one answer of the browser in an offline replay and list everything that comes out differently: fields the page sends, APIs it asks more or less often, and the place in the code where it first took another way. For finding out what an answer decides; use test to check a claim.',
@@ -212,4 +212,5 @@ export function noteVerbs(store, { str, int, flag, open, byModel, alone, row, se
       },
     }),
   };
+  return { verbs, checkRefs };
 }
