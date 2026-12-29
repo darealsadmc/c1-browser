@@ -1005,7 +1005,8 @@ function drawView() {
   }
   if (tab === 'Bytes') {
     bytesTool ??= new BytesView(app);
-    show(bytesTool.node);
+    // An element that is taken out and put back loses its height and the keyboard.
+    if (bytesTool.node.parentNode !== view) show(bytesTool.node);
     return;
   }
   if (tab === 'Breakpoints') {
