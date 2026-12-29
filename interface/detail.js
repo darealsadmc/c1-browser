@@ -227,7 +227,7 @@ export function detail(box, item, { app, ask, choose, item: byId, close }) {
   const isSend = item.kind === 'send';
   const request = isSend && requestView(item, {
     app, ask, choose, close,
-    facts: [app.marks.lines(item), pairs(facts(item, app.start)), orders(item, app)],
+    facts: [pairs(facts(item, app.start)), orders(item, app)],
     own: { Values: [went], Caller: [chain, code] },
   });
   const copy = el('button', { class: 'plain', type: 'button', onclick: e => app.copy(JSON.stringify(item, null, 2), e.target) }, 'Copy JSON');

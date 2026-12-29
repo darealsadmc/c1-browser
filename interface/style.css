@@ -428,6 +428,7 @@ body:not(.below) .arrange::before { transform: rotate(-90deg); }
 .swatches { display: flex; gap: 6px; }
 .swatch { width: 20px; height: 20px; border-radius: 4px; background: var(--mark); }
 .swatch[aria-pressed="true"] { outline: 2px solid var(--ink); outline-offset: 1px; }
+.request-head + .mark-lines:not(:empty) { flex: none; padding: 6px 14px 0; }
 .mark-line { margin: 0 0 6px; padding-left: 8px; border-left: 3px solid var(--mark); overflow-wrap: anywhere; }
 
 /* How a value was made, beside the pointer */
