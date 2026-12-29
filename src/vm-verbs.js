@@ -407,7 +407,7 @@ export function vmVerbs(store, { str, int, hidden, alone, traces: open = vmOpene
         recording: str(
           'live, the number of a saved session or a file, with script. Or a trace that holds every step already',
         ),
-        script: int('It runs again offline with every step written down, which takes a while the first time'),
+        script: int('Runs again offline with every step written down, which takes a while at first'),
         show: { type: 'string', enum: PARTS, description: 'Default summary' },
         against: str(
           'For state: last (the step before, the default), here (the last time at the same address) or the number of a step. Otherwise a second trace or script of the same VM with other input: for tests, verdicts in opcodes, and constants told from inputs in code',
@@ -417,15 +417,19 @@ export function vmVerbs(store, { str, int, hidden, alone, traces: open = vmOpene
           'A value as values names it, such as registers[3] or variable2, or #17.3 for a cell of object 17. For origin and uses also argument2, what the call of that step was given. For state: objects to open, such as #17,#20',
         ),
         as: str('What a value is, if values is wrong: SLOT=ROLE, several with commas, such as #17=stack,s0.4=position'),
-        run: int('Which run of the VM, from 1. Default 1'),
+        run: int('Which run of the VM, from 1'),
         opcode: str('Only this opcode: its number, or the name of its handler'),
-        dispatcher: int('Which dispatcher when there are several, from 1, the most used first. Default 1', 1, 100),
+        dispatcher: int('Which dispatcher, from 1, the most used first', 1, 100),
         fetch: str(
           'Where the VM reads its program, if the finder is wrong: START.OFFSET, the begin of the function in the script and the bytecode in it, as summary shows it',
         ),
         layer: int('2 for the VM inside the VM, when is_a_vm_itself is true. Default 1', 1, 10),
-        thread: int('Which thread, the one with the most steps first. Default 1', 1, 1000),
-        after: int('Leave out this many rows, to read on', 0),
+        more_ways: {
+          type: 'boolean',
+          description: 'Adds the ways of other inputs',
+        },
+        thread: int('Which thread, from 1, the most steps first', 1, 1000),
+        after: int('Rows to leave out, to read on', 0),
         limit: int('Maximum rows', 1, 5000),
       },
       async run({
@@ -439,6 +443,7 @@ export function vmVerbs(store, { str, int, hidden, alone, traces: open = vmOpene
         thread,
         layer = 1,
         as,
+        more_ways: ways,
         ...o
       }) {
         const vm = await open(script === undefined ? recording : `${recording}:${script}`, {
@@ -448,6 +453,7 @@ export function vmVerbs(store, { str, int, hidden, alone, traces: open = vmOpene
           run,
           fetch: tagOf(fetch),
           choices: choicesOf(as),
+          ways,
         });
         const said = (answer, notes) => {
           const all = [...notes, answer.note].filter(Boolean);
