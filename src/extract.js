@@ -112,7 +112,7 @@ function tried(slice, value) {
   const out = { code: written.code, call, given, value };
   try {
     const got = runInNewContext(`${written.code}\n${call}`, { TextEncoder }, { timeout: MOST_MS });
-    return { ...out, ...compared(got, value) };
+    return { ...out, got, ...compared(got, value) };
   } catch (e) {
     return { ...out, isRight: false, why: `It ends with a ${e.name}` };
   }
