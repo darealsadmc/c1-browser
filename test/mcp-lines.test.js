@@ -32,12 +32,29 @@ test('a text with U+2028 or U+2029 is one message', async (t) => {
   assert.deepEqual(answers.map((a) => a.id).sort(), [1, 2]); // prettier-ignore
 });
 
-test('version 2025-03-26 takes several messages in one', { todo: 'Newest MCP protocol' }, async (t) => {
-  const hello = { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'x', version: '1' } };
-  const pings = ['a', 'b'].map((id) => ({ jsonrpc: '2.0', id, method: 'ping' }));
-  const answers = await answersTo(t, [{ jsonrpc: '2.0', id: 1, method: 'initialize', params: hello }, pings]);
-  const ids = answers.flat().map((a) => a.id);
-  assert.deepEqual(ids.sort(), [1, 'a', 'b']);
+const hello = (protocolVersion) => {
+  const params = { protocolVersion, capabilities: {}, clientInfo: { name: 'x', version: '1' } };
+  return { jsonrpc: '2.0', id: 1, method: 'initialize', params };
+};
+const ping = (id) => ({ jsonrpc: '2.0', id, method: 'ping' });
+
+test('version 2025-03-26 takes several messages in one, and answers them in one', async (t) => {
+  const several = [ping('a'), { jsonrpc: '2.0', method: 'notifications/initialized' }, 7, ping('b')];
+  const answers = await answersTo(t, [hello('2025-03-26'), several, [several[1]]]);
+  assert.equal(answers.length, 2, 'notifications alone get no answer');
+  const [, together] = answers;
+  assert.deepEqual(together.map((a) => a.id).sort(), ['a', 'b', null]); // prettier-ignore
+  assert.equal(together.find((a) => a.id === null).error.code, -32600);
+});
+
+test('other versions have no such messages', async (t) => {
+  const [, answer] = await answersTo(t, [hello('2025-06-18'), [ping('a')]]);
+  assert.equal(answer.error.code, -32600);
+});
+
+test('an unknown prompt is a wrong parameter', async (t) => {
+  const [answer] = await answersTo(t, [{ jsonrpc: '2.0', id: 1, method: 'prompts/get', params: { name: 'x' } }]);
+  assert.equal(answer.error.code, -32602);
 });
 
 const skip = canLock() ? false : 'needs Node 25 or newer';
