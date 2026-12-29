@@ -46,7 +46,7 @@ test('a request becomes a command that survives a hostile address, header or bod
   const upload = { text: "it's $(touch x) `y` \\ \n\"z\"" };
   const curl = asCurl({ method: 'POST', url: "https://a.example/?q='$(id)" }, { sentHeaders: [['X-Mine', "a'b"], ['Content-Length', '5'], [':path', '/']], upload });
   const { stdout, stderr } = spawnSync('bash', ['-s'], { input: `curl() { printf '%s\\0' "$@"; }\n${curl}\n`, encoding: 'utf8' });
-  assert.deepEqual(stdout.split('\0').slice(0, -1), ["https://a.example/?q='$(id)", '-X', 'POST', '-H', "X-Mine: a'b", '--compressed', '--data-raw', upload.text], stderr);
+  assert.deepEqual(stdout.split('\0').slice(0, -1), ['--globoff', "https://a.example/?q='$(id)", '-X', 'POST', '-H', "X-Mine: a'b", '-H', 'Content-Type:', '--compressed', '--data-raw', upload.text], stderr);
   const raw = asCurl({ method: 'PUT', url: 'https://a.example/' }, { upload: { hex: '00ff27' } });
   assert.match(raw, /^printf '\\x00\\xff\\x27' \| curl/);
   assert.doesNotThrow(() => new Function(`return async () => { ${asFetch({ method: 'POST', url: "https://a.example/'\"" }, { sentHeaders: [['a', '`${1}`']], upload })} }`));
