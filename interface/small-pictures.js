@@ -23,10 +23,12 @@ export class SmallPictures {
   }
 
   /** The element for a row. It fills itself, and morph.js leaves it alone as long as the row is of the same answer. */
-  of(item) {
+  // isNarrow: there is only room for the sign of a false Content-Type.
+  of(item, isNarrow) {
     if (!item.received) return undefined;
     const key = `small ${item.id} ${item.received}`;
-    const box = el('span', { class: isImage(item) ? 'small is-image' : 'small', 'data-key': key, 'data-own': true });
+    const kind = isNarrow ? 'small is-narrow' : isImage(item) ? 'small is-image' : 'small';
+    const box = el('span', { class: kind, 'data-key': `${key}${isNarrow ? ' narrow' : ''}`, 'data-own': true });
     const known = this.#known.get(key);
     if (known) this.#fill(box, known);
     else if (!this.#known.has(key)) {
@@ -41,7 +43,7 @@ export class SmallPictures {
 
   async #work() {
     const known = this.#known;
-    const boxes = (key) => document.querySelectorAll(`.small[data-key="${key}"]`);
+    const boxes = (key) => document.querySelectorAll(`.small:is([data-key="${key}"], [data-key="${key} narrow"])`);
     while (this.#waiting.length) {
       const { key, id } = this.#waiting.shift();
       if (!boxes(key).length) {
@@ -60,14 +62,22 @@ export class SmallPictures {
   #fill(box, found) {
     const { picture, says, isOther } = found;
     const nodes = [];
-    if (picture) {
+    const isNarrow = box.classList.contains('is-narrow');
+    if (picture && !isNarrow) {
       const canvas = el('canvas');
       canvas.width = picture.width;
       canvas.height = picture.height;
       canvas.getContext('2d').drawImage(picture, 0, 0);
       nodes.push(canvas);
     }
-    if (isOther) nodes.push(el('b', { class: 'bad', title: `content-type ${says}` }, `≠ ${isReally(found)}`));
+    if (isOther)
+      nodes.push(
+        el(
+          'b',
+          { class: 'bad', title: `${isReally(found)}, content-type ${says}` },
+          isNarrow ? '≠' : `≠ ${isReally(found)}`,
+        ),
+      );
     box.replaceChildren(...nodes);
   }
 }

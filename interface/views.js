@@ -139,7 +139,7 @@ export function network(app, items) {
       { key: 'method', title: 'Method', width: narrow(app) ? '46px' : '58px', value: i => i.method },
       { key: 'status', title: 'Status', width: narrow(app) ? '40px' : '52px', num: true, value: i => i.status, text: i => failure(i) ?? i.status ?? '…', bad: i => i.error || i.status >= 400 },
       { key: 'host', title: 'Host', width: 'minmax(140px, 0.9fr)', from: APART, value: i => host(i.url) },
-      { key: 'path', title: 'Path', width: 'minmax(0, 2fr)', value: pathOf, apart: i => (app.room < APART ? requestName(i.url) : pathOf(i)), cell: (i, name) => el('span', { class: 'with-small' }, app.smallPictures.of(i), app.room < APART ? inTwo(name) : name) },
+      { key: 'path', title: 'Path', width: 'minmax(0, 2fr)', value: pathOf, apart: i => (app.room < APART ? requestName(i.url) : pathOf(i)), cell: (i, name) => el('span', { class: 'with-small' }, app.smallPictures.of(i, narrow(app)), app.room < APART ? inTwo(name) : name) },
       ...markColumn(app, i => app.marks.of(i)),
       { key: 'party', title: 'Party', width: '96px', from: 1000, soft: true, value: i => PARTIES[i.party] ?? '' },
       { key: 'type', title: 'Type', width: '52px', from: 700, soft: true, value: i => i.holds ?? i.type },
