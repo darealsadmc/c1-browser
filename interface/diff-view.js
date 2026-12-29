@@ -35,7 +35,7 @@ const columns = (app) => {
     { key: 'op', title: 'Op', width: '78px', from: 560, value: (r) => r.op },
     { key: 'target', title: 'Target', width: 'minmax(0, 1fr)', value: (r) => r.target },
     { key: 'a', title: 'A', about: 'Arguments → result in run A', width: 'minmax(0, 1fr)', value: (r) => r.a ?? '' },
-    { key: 'b', title: 'B', about: 'Arguments → result in run B', width: 'minmax(0, 1fr)', value: (r) => r.b ?? '' },
+    { key: 'b', title: 'B', about: 'Arguments → result in run B', width: 'minmax(0, 1fr)', value: (r) => [r.unseen && `≠ ${r.unseen}`, r.b].filter(Boolean).join('  ') },
     { key: 'src', title: 'Location', width: 'minmax(0, 180px)', soft: true, from: 760, value: (r) => spot(r.who) },
     { key: 'fn', title: 'Function', width: 'minmax(0, 110px)', soft: true, from: 1100, value: (r) => (r.who ? fnOf(r.who) : '') },
     { key: 'lane', title: 'Thread', width: 'minmax(0, 120px)', soft: true, extra: true, value: (r) => r.lane },

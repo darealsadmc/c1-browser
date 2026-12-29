@@ -98,6 +98,8 @@ function otherCall(a, b) {
   const nth = x.slice(0, n).reduce((sum, c) => sum + c.times, 1);
   const show = (c) => c && { call: nth, ...(c.args !== undefined && { args: c.args }), value: c.value };
   const [p, q] = [show(x[n]), show(y[n])];
+  // The same call, but not as often one after the other.
+  if (x[n].said === y[n]?.said) return [{ ...p, times: x[n].times }, { ...q, times: y[n].times }];
   // Both begin alike: show the place where they part.
   const part = x[n]?.long?.findIndex((v, k) => v !== y[n]?.long?.[k]) ?? -1;
   const [v, w] = [x[n]?.long?.[part], y[n]?.long?.[part]];

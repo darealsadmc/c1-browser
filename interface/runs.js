@@ -1,4 +1,5 @@
 // The worker's part of the Diff view: the runs of this recording and of a second one, and the last comparison.
+import { apart } from './apart.js';
 import { fromFiles } from './files.js';
 import { opOf, resultOf, targetOf } from './names.js';
 import { Reader } from './reader.js';
@@ -75,21 +76,15 @@ export class Runs {
   }
 
   detail(n) {
-    const { is, a, b, fields = {} } = this.#rows[n];
-    const { item } = a ?? b;
-    return { is, op: opOf(item), target: targetOf(item), a: a && sideOf(a), b: b && sideOf(b), more: moreOf(fields) };
+    const row = this.#rows[n];
+    const { item } = row.a ?? row.b;
+    const [a, b] = [row.a, row.b].map((side) => side && sideOf(side));
+    return { is: row.is, op: opOf(item), target: targetOf(item), a, b, more: apart(row, [a, b]) };
   }
 }
 
-// What differs and has no line of its own in the table of both sides: [[name, in a, in b]].
-const HAVE_LINES = new Set(['value', 'args', 'calls', 'status', 'address']);
-const moreOf = (fields) =>
-  Object.entries(fields)
-    .filter(([name]) => !HAVE_LINES.has(name))
-    .map(([name, pair]) => [name, ...pair]);
-
 const shown = (step) => step && `${resultOf(step.item)}${step.calls > 1 ? `  ×≥${step.calls}` : ''}`;
-function briefly({ is, lane, a, b, restless }, n) {
+function briefly({ is, lane, a, b, fields, restless }, n) {
   const { item } = a ?? b;
   const at = Math.min(a?.since ?? Infinity, b?.since ?? Infinity);
   return {
@@ -104,6 +99,8 @@ function briefly({ is, lane, a, b, restless }, n) {
     target: targetOf(item),
     a: shown(a),
     b: shown(b),
+    // What the table cannot show, by name
+    unseen: is === 'changed' && shown(a) === shown(b) ? Object.keys(fields).join(', ') : undefined,
     who: item.who,
     kind: item.kind,
   };
