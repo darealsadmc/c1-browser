@@ -214,7 +214,7 @@ export function instructionsOf(lifted, explained, runs, guests) {
 // Objects that are found the same way during the whole run, such as the registers in `this.registers`, get one name,
 // and conditions on tables that never change are recognised.
 class Fixed {
-  #held = null; // Numbers of the objects that were in a place in memory, or that went to a call or came from one
+  #held = null; // Which objects were in a place in memory, or went to a call or came from one, see heldIn()
   constructor(starts, written, { steps, isHandler, listed }) {
     this.steps = steps;
     this.listed = listed;
@@ -280,12 +280,15 @@ class Fixed {
     });
   }
   // Whether only the interpreter has this object, such as its stack: then no value of the program can be it.
+  // It can lie in an object of the interpreter, `context.stack`, but in no other place.
   isKept(f) {
-    if (f[0] === 'cell' || !this.isSet(f)) return false;
+    if (!this.isSet(f) || (f[0] === 'cell' && !this.isKept(f[1]))) return false;
     this.#held ??= heldIn(this.steps);
+    if (this.#held.has(str(f))) return false;
     return this.starts.every((start) => {
       const v = this.#value(f, start);
-      return v instanceof Ref && !this.#held.has(v.id) && !this.#held.has(str(f));
+      const own = f[0] === 'cell' ? `${this.#value(f[1], start).id}.${f[2][1]}` : null;
+      return v instanceof Ref && [...(this.#held.get(v.id) ?? [])].every((place) => place === own);
     });
   }
   // Whether it lay in a list under a number at any time.
@@ -353,22 +356,28 @@ const MEMBER = {
   hasOwn: (f) => [f[3], f[4]],
   hasOwnProperty: (f) => [f[2], f[3]],
 };
+// Number of an object, or the text of a formula that a call was given -> the places where it was seen.
 function heldIn(steps) {
-  const held = new Set();
-  const hold = (v) => v instanceof Ref && held.add(v.id);
+  const held = new Map();
+  const add = (key, place) => {
+    if (!held.has(key)) held.set(key, new Set());
+    held.get(key).add(place);
+  };
+  const hold = (v, place) => v instanceof Ref && add(v.id, place);
   for (const { stretches } of steps) {
     for (const s of stretches) {
-      for (const [place, v] of s.reads) if (/^(\d|global)/.test(place ?? '')) hold(v);
-      for (const e of s.effects) if (e.target) hold(e.v);
-      for (const [, v] of s.aside) hold(v);
+      for (const [place, v] of s.reads) if (/^(\d|global)/.test(place ?? '')) hold(v, place);
+      for (const e of s.effects) if (e.target) hold(e.v, e.place);
+      for (const [, v] of s.aside) hold(v, IN_CALL);
       for (const { f, v } of s.calls) {
-        hold(v);
-        for (const given of f.slice(3)) held.add(str(given));
+        hold(v, IN_CALL);
+        for (const given of f.slice(3)) add(str(given), IN_CALL);
       }
     }
   }
   return held;
 }
+const IN_CALL = 'in a call';
 const pathsOf = (n) => (n.paths ??= new Map());
 class Numbers {
   #all = new Map();
