@@ -111,5 +111,5 @@ test('the names of our own fields are not taken for names of the page', () => {
   const missed = { messages: 2, connections: ['WebSocket wss://t.example/s'] };
   const { not_compared: told } = render(notCompared(missed), true);
   assert.equal(told.messages, 2);
-  assert.equal(told.connections.items[0].fields.name, 'WebSocket wss://t.example/s');
+  assert.equal(told.connections.items[0].name, 'WebSocket wss://t.example/s');
 });
