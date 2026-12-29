@@ -13,7 +13,9 @@ export const isCritical = (name) => /^critical-(ch|origin-trial)$/i.test(name);
 
 // ThrottlingURLLoader::StartNow() writes such an answer: a 307 to the same address and nothing else in it.
 const isMadeRestart = (url, status, headers) =>
-  status === REDIRECT && Object.keys(headers).length === 1 && withoutHash(locationOf(headers) ?? '') === withoutHash(url);
+  status === REDIRECT &&
+  Object.keys(headers).length === 1 &&
+  withoutHash(locationOf(headers) ?? '') === withoutHash(url);
 
 /**
  * Whether a saved answer is no answer of a server but the mark that the browser asked again. Older captures have the
@@ -26,6 +28,14 @@ export function isRestart({ url, status, resp_headers: text, error }) {
   if (status !== REDIRECT) return isAskedFor && !!error;
   return isAskedFor || isMadeRestart(url, status, headers);
 }
+
+// Older captures saved the few headers of a 304 with an answer that the cache gave. A capture begins with an empty
+// cache, so the same body came before, with all its headers.
+const hasType = ({ resp_headers: text }) => /"content-type":/i.test(text ?? '');
+export const isShort = (row, earlier) =>
+  row.status === 200 &&
+  !hasType(row) &&
+  earlier.some((r) => r.url === row.url && r.resp_body === row.resp_body && hasType(r));
 
 export class RequestHeads {
   #hops = []; // { url, sent, head }: what was asked, and { status, headers, isFromNetwork } once it is known

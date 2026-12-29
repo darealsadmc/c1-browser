@@ -61,7 +61,7 @@ test('an entry of the cache that the server confirmed keeps its own headers', ()
   assert.deepEqual(own.all()[0].got, { etag: '1' });
 });
 
-function replayOf(t, rows) {
+function replayerOf(t, rows) {
   const store = Store.temporary();
   t.after(() => store.remove());
   const instance = store.insert('instances', { url: PAGE, started: '1', ended: '2', config: '{}' });
@@ -69,7 +69,10 @@ function replayOf(t, rows) {
     const resp = { resp_headers: JSON.stringify(headers), resp_body: body && store.put(Buffer.from(body)) };
     store.insert('requests', { instance, url: PAGE, method: 'GET', type: 'Document', ...row, ...resp });
   }
-  const { serve } = replayer(store, instance);
+  return replayer(store, instance);
+}
+function replayOf(t, rows) {
+  const { serve } = replayerOf(t, rows);
   return (resourceType = 'Document', url = PAGE) => {
     const answer = serve({ request: { method: 'GET', url }, resourceType });
     return answer && [answer.responseCode, Buffer.from(answer.body, 'base64').toString(), answer.responseHeaders];
@@ -107,4 +110,13 @@ test('a script that asks for the page is given all headers', (t) => {
     headers.map((h) => h.name),
     ['Critical-CH', 'content-type'],
   );
+});
+
+test('an answer of the cache with the headers of a 304 is named, one that never had a type is not', (t) => {
+  const answer = (headers, url = PAGE) => ({ url, status: 200, headers, body: 'x' });
+  const full = answer({ 'Content-Type': 'text/html', etag: '1' });
+  const other = `${PAGE}/b`;
+  const rows = [full, answer({ etag: '1' }), answer({}, other), answer({}, other)];
+  assert.deepEqual([...replayerOf(t, rows).short], [PAGE]);
+  assert.equal(replayerOf(t, [full, full]).short.size, 0);
 });
