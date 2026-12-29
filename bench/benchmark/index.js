@@ -1,6 +1,6 @@
 // How well the analysis of VMs works, measured on VMs whose answers are known. docs/BENCHMARK.md says what is counted.
 //
-//   node bench/benchmark/index.js [PART or CASE …]      own, eval, forms, random, others, blind; without one all of them
+//   node bench/benchmark/index.js [PART or CASE …]   own, eval, forms, random, others, blind; without one all of them
 //     check             the quick cases against kept.json: what must never fall, in less than a minute
 //     --json FILE       writes the numbers down
 //     --against FILE    says which numbers got better or worse since that file, and ends with 1 if one got worse

@@ -16,6 +16,7 @@
     "benchmark": "node bench/benchmark/index.js",
     "benchmark:check": "node bench/benchmark/index.js check",
     "benchmark:sizes": "node bench/benchmark/sizes.js",
+    "benchmark:language": "node bench/language/index.js",
     "benchmark:versions": "node bench/benchmark/versions.js",
     "lint": "eslint .",
     "format": "prettier --write .",

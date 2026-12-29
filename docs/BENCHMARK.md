@@ -154,6 +154,25 @@ not the right one, and what is compared are pieces of handlers.
 This is a measurement and no feature yet: C1 has no command that carries notes from one version to the next. `carriedByFormula` in
 `bench/benchmark/versions.js` is small enough to become one.
 
+## The map of the language
+
+Every VM in a page is built from the same finite set of operations: the bytecodes of V8 and the functions of the language. `npm run
+benchmark:language` gives each of them a small example, puts it as an instruction into a VM of ours (`bench/language`) and sends that through
+the hook, the reader, the formulas and the decompiled code. The marks:
+
+- **exact**: the decompiled program answers inputs that nobody recorded.
+- **value only**: it gives what was recorded, and says so.
+- **not handled**: there is no program, or it stops or fails at this place.
+- **wrong**: it gives another answer and does not say so. That is a fault of its own.
+- **not tried**: there is no example for it yet.
+
+The lists of names are read from the build, and a mark holds for this build and the place where it was seen only. A function with several names
+is there once. `-- --check` ends with 1 when a mark is lower than in `bench/language/kept.json`; after a new version of the browser it also
+says what is new and what is gone.
+
+<!-- map of the language -->
+<!-- end of the map -->
+
 ## Real targets
 
 Two scripts of others that the user chose, measured on 2026-12-29 before anything was built for them. Each page was only loaded and watched, with

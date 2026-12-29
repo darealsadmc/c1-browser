@@ -149,7 +149,8 @@ function compile(code) {
   }
 }
 
-function tryProgram(made, globals, { seen, given, world, outcome, answer }, args) {
+/** Runs a decompiled program with other arguments than the recorded ones: { said }, { unknown: why } or { error }. */
+export function runProgram(made, globals, { seen, given, world, outcome }, args) {
   const stop = (why) => {
     throw Object.assign(new Error(why), { isStop: true });
   };
@@ -157,22 +158,27 @@ function tryProgram(made, globals, { seen, given, world, outcome, answer }, args
     Object.assign(globalThis, world?.(given(structuredClone(args))));
     const recorded = made.params.map(({ value }) => valueOf(value, made.initial, globals));
     const mine = recorded.map((value) => instead(value, given(seen), given(structuredClone(args))));
-    if (mine.some((value) => holds(value, NOT_HELD)))
-      return { verdict: 'unknown', why: 'a parameter is not in the recording' };
+    if (mine.some((value) => holds(value, NOT_HELD))) return { unknown: 'a parameter is not in the recording' };
     globalThis.$run = { stop, mine };
     const code = `((stopped, unexplained) => (${made.code})(...$run.mine))($run.stop, $run.stop)`;
     const compiled = compile(code);
-    if (!compiled) return { verdict: 'unknown', why: 'the code is no valid JavaScript' };
+    if (!compiled) return { unknown: 'the code is no valid JavaScript' };
     const returned = compiled.runInThisContext({ timeout: PATIENCE });
-    const said = outcome ? outcome() : returned;
-    const right = answer(args);
-    return isDeepStrictEqual(said, right)
-      ? { verdict: 'right' }
-      : { verdict: 'wrong', said: String(said), right: String(right) };
+    return { said: outcome ? outcome() : returned };
   } catch (error) {
-    // A fault, but one that everybody sees: no answer came out.
-    return error.isStop ? { verdict: 'unknown', why: error.message } : { verdict: 'broken', said: String(error) };
+    return error.isStop ? { unknown: error.message } : { error: String(error) };
   }
+}
+
+function tryProgram(made, globals, test, args) {
+  const { said, unknown, error } = runProgram(made, globals, test, args);
+  if (unknown) return { verdict: 'unknown', why: unknown };
+  // A fault, but one that everybody sees: no answer came out.
+  if (error) return { verdict: 'broken', said: error };
+  const right = test.answer(args);
+  return isDeepStrictEqual(said, right)
+    ? { verdict: 'right' }
+    : { verdict: 'wrong', said: String(said), right: String(right) };
 }
 
 export function scoreProgram(made, globals, test, inputs) {
