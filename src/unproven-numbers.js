@@ -18,7 +18,7 @@ export class UnprovenNumbers {
   #isProgram;
   /** Place in the code that counts up something unproven -> name of a variable -> a node of it. */
   sites = new Map();
-  /** `isProgram(object)` says whether the VM reads its program there. */
+  /** `isProgram(object, node)` says whether the VM reads its program there, `node` is this read. */
   constructor(isProgram) {
     this.#isProgram = isProgram;
   }
@@ -29,7 +29,7 @@ export class UnprovenNumbers {
     if (isNumeric(node)) return true;
     const known = this.#isProven.get(placeOf(node));
     if (typeof known === 'boolean') return known;
-    return node.op === 'cell' && (node.as === 'char' || this.#isProgram(node.args[0].v));
+    return node.op === 'cell' && (node.as === 'char' || this.#isProgram(node.args[0].v, node));
   }
   // A sum can be the last one of a very long row, so what was found out about a part of it is kept.
   #ofSum(node) {

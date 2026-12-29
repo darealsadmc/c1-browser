@@ -527,7 +527,12 @@ function cut(records, dispatch, about, most) {
   const began = new Map(); // Cell that got its first value beside the VM -> whether it is one of the code itself
   const listed = new Set(); // Objects that were put into a list, before the VM began as well
   const inputs = new GivenValues();
-  const isProgram = (object) => object instanceof Ref && object.id === run?.program;
+  const partOf = new Map(); // Number of a list that is a piece of a program -> the number of that
+  // `node`: the read or write of the object, which tells it of a piece from which no instruction came yet.
+  const isProgram = (object, node) => {
+    if (!run || !(object instanceof Ref)) return false;
+    return [object.id, partOf.get(object.id)].includes(run.program) || (!!node && unitAt(node).program === run.program);
+  };
   const unproven = new UnprovenNumbers(isProgram);
   const incoming = new FromInput(isProgram);
   // Those that hold what the code itself says: `var bits = 0`, and not what was given.
@@ -851,6 +856,7 @@ function cut(records, dispatch, about, most) {
     const read = follow(value, dispatch.path);
     if (read?.op !== 'cell' || !isMemory(...read.args)) return;
     const { program: id, address: key, memory = read.args[0].v } = unitAt(read);
+    if (memory !== read.args[0].v) partOf.set(read.args[0].v.id, id);
     select({ value, read, id, key, memory, opcode: value.v }, f);
   });
   // An instruction begins. `value` is what picked its code, `read` how that was read at the address `key` of the
@@ -1082,10 +1088,7 @@ function cut(records, dispatch, about, most) {
     const name = changerOf(node, tables);
     if (!name) return;
     const [list, ...args] = node.args;
-    for (const arg of args) {
-      if (!isCode(arg.v)) asksFor(arg);
-      else if (arg.op === 'cell') asksFor(arg.args[1]);
-    }
+    asksIfGiven(args.map((arg) => (isCode(arg.v) ? placeIn(arg) : arg)));
     if (first) return;
     const cellOf = (n) => `${list.v.id}.${n}`;
     const moved = movedBy(node, tables, (n) => placed.get(cellOf(n)), shadow.lengthOf(list?.v));
@@ -1120,34 +1123,34 @@ function cut(records, dispatch, about, most) {
       during: { step: steps.length, opcode: step.kind, pc: step.pc },
     });
   };
-  // One that writes something of its input into itself is another program for another input. What the instructions
-  // behind it mean is known for the recorded one only.
-  const rewrites = (key, node) => {
-    const site = place(...now);
-    if (first && (incoming.has(key) || incoming.has(node))) incoming.sites.add(site);
-    if (rewriting.has(site)) [key, node].forEach(asksFor);
-  };
   // With the same arguments a method leaves the same program. Of an object among them nobody knows that.
   const rewritesByCall = (node) => {
-    const name = changerOf(node, { has: (id) => id === run.program });
+    const name = changerOf(node, { has: (id) => [id, partOf.get(id)].includes(run.program) });
     if (!name) return;
-    const site = place(...now);
     const args = node.args.filter((a) => a && !isProgram(a.v));
-    if (first && args.some((a) => incoming.has(a))) incoming.sites.add(site);
-    if (!rewriting.has(site)) return;
-    args.forEach(asksFor);
+    if (!asksIfGiven(args)) return;
     if (!first && args.some(({ v }) => v instanceof Ref && !isCode(v))) rewrittenBy.add(name);
   };
-  // Where a handler is put decides what the instructions behind it mean. If it is no number of the program, the way is
-  // the recorded one only for the same number.
+  // What the instructions behind this place mean depends on these values: which handler goes where, or what the program
+  // is from now on. If something that came in is in them, that is known for the recorded ones only. A place in the code
+  // that never got such a value works with numbers of the program, also where a rolling key hides them.
+  const asksIfGiven = (nodes) => {
+    const site = place(...now);
+    if (first && nodes.some((node) => incoming.has(node))) incoming.sites.add(site);
+    if (!rewriting.has(site)) return false;
+    nodes.forEach(asksFor);
+    return true;
+  };
+  const placeIn = (node) => (node.op === 'cell' ? node.args[1] : undefined);
   const asksFor = (node) => {
+    if (!node) return;
     if (isOfProgram(node) || node.v instanceof Ref || Number.isNaN(node.v)) return;
     const is = { op: '===', args: [node, { op: 'const', args: [], v: node.v }], v: true };
     stretch.conditions.push({ node: is, outcome: true, key: `${place(...now)}#${node.v} ` });
   };
   const isOfProgram = (node) => {
     if (node.op === 'const') return true;
-    if (node.op === 'cell') return node.args[0].v?.id === run.program || node.as === 'char';
+    if (node.op === 'cell') return isProgram(node.args[0].v, node) || node.as === 'char';
     return node.op !== 'reg' && node.args.length > 0 && node.args.every(isOfProgram);
   };
   // Whether a read finds what this stretch wrote depends on operands that can differ in another step.
@@ -1173,7 +1176,8 @@ function cut(records, dispatch, about, most) {
   shadowEyes.write = (cell, node, object, key) => {
     if (first && cell) unproven.write(cell, node, object, !run);
     if (first && cell) incoming.write(cell, node, object, !run);
-    if (step && !away() && isProgram(object.v)) rewrites(key, node);
+    // A program that writes something of its input into itself is another one for another input.
+    if (step && !away() && isProgram(object.v, { args: [object, key] })) asksIfGiven([key, node]);
     if (literals.isTable(object)) return; // What it holds stands in the formula that reads it
     movedIn(object, key);
     if (node.v instanceof Ref && node.v.id && !isScope(object.v) && isIndex(key.v)) listed.add(node.v.id);
@@ -1192,10 +1196,7 @@ function cut(records, dispatch, about, most) {
       return;
     }
     if (first && run) handlers.wrote(cell, node.v);
-    if (table && object.v === table && isCode(node.v)) {
-      asksFor(key);
-      if (node.op === 'cell') asksFor(node.args[1]);
-    }
+    if (table && object.v === table && isCode(node.v)) asksIfGiven([key, placeIn(node)]);
     if (table && object.v === table && handlers.has(table, node.v)) {
       // One that was in the list before only gets another place there. The listing tells that, as any other effect.
       const isMoved = node.op === 'cell' && node.args[0].v === table;
@@ -1227,7 +1228,7 @@ function cut(records, dispatch, about, most) {
   shadowEyes.enter = (f, caller, passed) => {
     for (const node of passed) if (node) passedOn.add(node);
     if (first) unproven.enter(f, passed, !run);
-    if (first) incoming.enter(f, passed, !run);
+    if (first) incoming.enter(f, caller, passed, !run);
     if (!isBefore()) return;
     inputs.enter(f, caller, passed);
     passed.forEach((node, n) => n && node && outside.set(`f${f.code.number}.a${n - 1}`, node));
