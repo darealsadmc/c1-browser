@@ -7,7 +7,7 @@
 //              flattened code
 //   apart      each number picks something that has nothing to do with the others, such as a template for each row
 //   parser     the numbers are input that is being read, not a program
-import { isApart } from './apart.js';
+import { isApart } from './ordinary-picks.js';
 import { sameProgram, signs } from './detect.js';
 import { text } from './formula.js';
 import { Ref } from './shadow.js';
