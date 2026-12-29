@@ -85,6 +85,26 @@ What it does **not** do:
 `test/secrets-everywhere.test.js` and `test/secrets-browser.test.js` call every verb there is on visits full of planted secrets. A new verb
 without arguments in `test/every-verb.js` fails them.
 
+## Code that an agent proposes
+
+An agent can write a decoder, parser or extractor and has to show that it is right. `check_code` runs it on every payload of the same sort in
+all saved recordings: the body, the answer or the address of a request, or one field of it. It answers how many of how many are right, and
+shows the smallest one that is not.
+
+- The code defines `decode(payload)`, and if possible `encode(value)` and `check(value)`. It is judged by these checks, in this order:
+  `runs`, `same_each_time` (called again, alone and in another order), `opens_it` (the payload does not come back as it was),
+  `there_and_back` (`encode` gives exactly the recorded bytes), `own_check`, and `same_fields` for code that is checked again.
+- "pass" needs something that shows the result to be right: the way back, a decoded text that the page itself had before, or `check`.
+  `rests_on` says which. Without any of them the answer is "undecided". `check` is a rule of the agent itself and counts the least.
+- With `keep` it is kept for all agents, only if it passed. `codes` lists it, and `kept` runs it again on whatever was recorded since.
+- It runs in a process of its own, which Node allows no file, no network and no other process, and in a context without anything of Node
+  (`src/locked-run.js`). The limit counts rounds of loops and calls of functions, so it is the same on every computer. There is no clock
+  and no `Math.random`. Node 25 or newer is needed, because older versions cannot take away the network.
+- No request is ever made, and `encode` only gets what `decode` gave for a recorded payload.
+
+Not covered: payloads in headers, cookies and WebSocket messages, code that has to wait for a promise, and recordings that are only files,
+unless `recordings` names them. The lock of Node is no promise against code that attacks Node itself.
+
 ## Agents that have read a page
 
 A page can hold text that is meant for the agent. Marks say whose words they are, but they cannot force a model. So the tools change what an

@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, instance INTEGER REFER
 CREATE TABLE IF NOT EXISTS texts(id INTEGER PRIMARY KEY, instance INTEGER REFERENCES instances(id), target TEXT, url TEXT, title TEXT, taken TEXT, moment TEXT, hash TEXT);
 CREATE TABLE IF NOT EXISTS names(id INTEGER PRIMARY KEY, kind TEXT, script TEXT, start INTEGER, stop INTEGER, opcode TEXT, name TEXT, note TEXT, refs TEXT, by TEXT, person INTEGER, created TEXT, code TEXT);
 CREATE TABLE IF NOT EXISTS name_checks(id INTEGER PRIMARY KEY, of INTEGER REFERENCES names(id), by TEXT, person INTEGER, agrees INTEGER, why TEXT, created TEXT);
+CREATE TABLE IF NOT EXISTS checked_code(id INTEGER PRIMARY KEY, name TEXT, by TEXT, created TEXT, code TEXT, target TEXT, rules TEXT, checks TEXT);
 CREATE TABLE IF NOT EXISTS vm_shapes(id INTEGER PRIMARY KEY, script TEXT, start INTEGER, shapes TEXT, created TEXT);
 CREATE INDEX IF NOT EXISTS req_inst ON requests(instance); CREATE INDEX IF NOT EXISTS scr_inst ON scripts(instance);`;
 

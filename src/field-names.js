@@ -65,6 +65,7 @@ changes
 changes_by_itself
 characters
 characters_before
+checks
 chosen_by
 closed
 code
@@ -85,6 +86,7 @@ counts
 cut
 cut_off
 data
+decoded
 depth
 dialog
 differences
@@ -105,6 +107,7 @@ event
 event_b
 events
 evidence
+example
 examples
 expect
 expected
@@ -116,6 +119,7 @@ fetch
 field
 fields
 fields_changed
+fields_there
 files
 first
 first_event
@@ -183,6 +187,7 @@ left_out
 left_out_are
 left_the_vm
 length
+lengths
 level
 libraries
 line
@@ -192,6 +197,7 @@ live
 loaded
 looked_at
 looked_for
+looked_through
 looks_like
 machine
 made_by
@@ -233,6 +239,7 @@ not_the_page
 notes
 now
 number
+of
 offset
 only_in_a
 only_in_b
@@ -244,6 +251,7 @@ opens
 operands
 other_dispatchers
 other_values
+others
 outline
 outside_calls
 own
@@ -255,9 +263,11 @@ panel
 part
 parted
 parts
+parts_at
 parts_never_run
 passed
 pause
+payload
 picture
 place
 places
@@ -285,6 +295,7 @@ recipe
 recipes
 recorded
 recording
+recordings
 redaction
 refuted
 removed
@@ -310,6 +321,7 @@ schema
 scope
 script
 scripts
+second
 seconds
 seen
 seen_ms
@@ -328,6 +340,7 @@ site_workers
 sites
 size
 sizes
+smallest
 stack
 stacks
 start
@@ -349,6 +362,7 @@ takes
 tell
 tests
 texts
+texts_seen_before
 then
 thread
 threads
@@ -391,6 +405,7 @@ who
 why
 width
 with_formulas
+without_payload
 worker
 written_by
 wrong

@@ -6,6 +6,7 @@ import { diff as compare, pick } from './diff.js';
 import { evidenceOf } from './evidence.js';
 import { live } from './live.js';
 import { channel, readRights, redacts, seesContents } from './channel.js';
+import { codeVerbs } from './code-verbs.js';
 import { controlVerbs } from './control-verbs.js';
 import { NameBook } from './name-book.js';
 import { nameVerbs } from './name-verbs.js';
@@ -253,6 +254,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
     ...vmVerbs(store, { str, int, traces, book }),
     ...payloadVerbs({ str, int, open, traces, book }),
     ...nameVerbs({ str, int, open, traces, book, byModel: typed, checkRefs: notes.checkRefs }),
+    ...codeVerbs(store, { str, int, open, hidden, byModel: typed }),
     ...extractVerbs({ str, int, open, traces }),
     ...deobfuscateVerbs(store, { str, int, hidden, alone, resolve: sessions.resolve }),
     ...wasmVerbs(store, { str, int, resolve: sessions.resolve }),

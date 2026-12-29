@@ -1,0 +1,54 @@
+// Puts a call at the beginning of every function and every round of a loop, so that a run can be ended after a number
+// of steps. Steps are the same on every computer; time is not. Lines stay where they were.
+import { isFunction, parse, walk } from './scopes.js';
+
+const LOOP = /^(For|ForIn|ForOf|While|DoWhile)Statement$/;
+
+/** `step` is an expression, for example "$k()". Throws a SyntaxError when `code` is no script. */
+export function withSteps(code, step) {
+  const put = []; // { at, text }. At one place, what was put first stands first.
+  const inBlock = (block) => {
+    const last = block.body.filter((s) => s.directive !== undefined).at(-1); // "use strict" has to stay in front
+    put.push({ at: last ? last.end : block.start + 1, text: `;${step};` });
+  };
+  for (const node of walk(parse(code))) {
+    if (/^(Import|Export)/.test(node.type))
+      throw new SyntaxError('Code that is checked cannot import or export anything');
+    if (!isFunction(node) && !LOOP.test(node.type)) continue;
+    const { body } = node;
+    if (body.type === 'BlockStatement') inBlock(body);
+    else if (isFunction(node)) {
+      const from = startOf(code, node);
+      put.push({ at: from, text: `(${step},` }, { at: body.end, text: '', close: node.end });
+    } else put.push({ at: body.start, text: `{${step};` }, { at: body.end, text: '}' });
+  }
+  // The end of x => (x) is behind its bracket.
+  for (const p of put) if (p.close !== undefined) Object.assign(p, { at: p.close, text: ')' });
+  return insert(code, put);
+}
+
+// Behind the arrow, because `x => (y)` has a bracket that is in no node.
+function startOf(code, { params, start, body }) {
+  let at = params.length ? params.at(-1).end : start;
+  while (at < body.start) {
+    if (code.startsWith('/*', at)) at = code.indexOf('*/', at) + 2;
+    else if (code.startsWith('//', at)) at = code.indexOf('\n', at) + 1;
+    else if (code.startsWith('=>', at)) return at + 2;
+    else at++;
+  }
+  throw new Error('An arrow function without an arrow');
+}
+
+function insert(code, put) {
+  const closes = (p) => /^[)}]$/.test(p.text);
+  // Inner ones end first: they were found later, so what closes at one place goes in the other order.
+  const order = put.map((p, n) => ({ ...p, n }));
+  order.sort((a, b) => a.at - b.at || closes(b) - closes(a) || (closes(a) ? b.n - a.n : a.n - b.n));
+  let from = 0;
+  let out = '';
+  for (const { at, text } of order) {
+    out += code.slice(from, at) + text;
+    from = at;
+  }
+  return out + code.slice(from);
+}

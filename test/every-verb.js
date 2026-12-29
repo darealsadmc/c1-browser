@@ -76,6 +76,15 @@ export const FROM_FILES = {
   name: (x) => [{ recording: x.file, script: 1, functions: [`1:1=shop: keeps ${x.guesses[0]}`], by: 'ann' }],
   names: (x) => [{}, { recording: x.file }],
   check_name: (x) => [{ ids: ['1'], agrees: true, why: `It keeps ${x.guesses[1]}`, by: 'bob' }],
+  check_code: (x) => {
+    const back = 'const decode = (x) => [...x].reverse().join(""); const encode = (x) => decode(x) + "";';
+    const wrong = 'const decode = (x) => x.slice(3); const check = (x) => x;';
+    const ways = ['body', 'address', 'answer'].map((part) => ({ recording: x.file, part }));
+    const all = x.sends.flatMap((event) => ways.map((way) => ({ ...way, event })));
+    const kept = { recording: x.file, event: x.sends.at(-1), part: 'address', code: back, keep: 'turned', by: 'ann' };
+    return [kept, { kept: 1 }, ...all.flatMap((way) => [back, wrong].map((code) => ({ ...way, code })))];
+  },
+  codes: () => [{}, { id: 1 }],
   compare: (x) => [{ a: x.file, b: x.other }],
   calls: (x) => [{ id: x.id }, { id: x.id, api: 'Document.cookie' }, { id: x.id, api: 'Storage.getItem' }],
   show_site: () => [{}, { row: 'reads', name: 'Storage' }, { row: 'host', name: 'shop.example' }],

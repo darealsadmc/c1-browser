@@ -19,6 +19,8 @@ const NAME = /^[\w$.:()# -]{1,80}$/, HEX = /^[0-9a-f]{64}$/, TIME = /^\d{4}-\d\d
 const API_NAME = /^(?!listener for )[\w$.:()# -]{1,80}$/;
 // Strings C1 or the browser wrote itself. A string under any other key, or one that does not fit here, counts as the page's.
 const OURS = {
+  // Of code that was checked on recorded payloads.
+  check: words('runs same_each_time opens_it there_and_back own_check same_fields'), rests_on: /^/,
   // What the code of a field is worth.
   checked: /^/, only_for_this_recording: /^/,
   // Of WebAssembly modules: bytes, signatures and what an experiment changed.
