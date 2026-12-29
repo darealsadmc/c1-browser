@@ -537,6 +537,16 @@ If some calls give something unknown, the known beginnings are opened and the lo
 by a function inside, and when blocks jump into the middle of a loop. Measured results are in [BENCHMARK.md](BENCHMARK.md). The answer says
 that the opened code was not run. Of BotGuard's main script 66 of 69 loops are opened, and that it then behaves the same was not checked.
 
+A condition is asked where it stood: `x = (x = 0, x > 4 ? 7 : 8)` is not opened as `if (x > 4)`. `test/random-flattened.test.js` makes 200 random
+flattened programs and compares what each gives, writes down and throws before and after (`C1_SEEDS=from-to` for others). Not seen: a getter or
+a `valueOf` of the page that changes a variable while an expression is worked out.
+
+**A step that fails.** The clean-up goes in rounds, and a round only counts when every step ran, its result is a script, and that reads no name
+from outside that the script before did not read: such a name was a variable that a step removed (`src/steps.js`). Otherwise the round
+begins again and adds its steps one by one. The one that fails is left out from then on, and the notes say so: `the step declareLate failed near
+12:7 of the original (its result read a variable that it had removed)`. A loop that cannot be opened because of a fault only costs that loop. Such a
+note is a fault of C1 and worth a report. Not seen by this: a step that gives other code without a new name, or that never ends.
+
 **Built-in names.** `undefined`, `NaN` and `Infinity` are ordinary names, and a script can use them for its own variables. Such variables
 inside functions get another name before anything is worked out; where that is not possible (outside of functions, or when `eval` or `with`
 can see them) `void 0`, `0 / 0` and `1 / 0` stay as they are. A `var` outside of functions with the name of something the page has, such as

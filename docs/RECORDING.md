@@ -297,7 +297,7 @@ characters. It looks for them with code of its own. `test/share-browser.test.js`
 
 What it cannot do:
 
-- A code or a name that happens to be a known word stays in a path; of random codes in seven forms at most 1 in 100 does. Harmless words C1
+- A code or a name that happens to be a known word stays in a path; of random codes in ten forms at most 1 in 100 does. Harmless words C1
   does not know are taken out too. The command lists every address as it is in the copy, so that a person can read them first.
 - A text in a kept file that nobody marked as a secret stays, for example a name in a script that a server made for one person. The command
   lists the kept files and hosts so that a person can read them first.
