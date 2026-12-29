@@ -4,6 +4,7 @@ import { CookieAnswers } from './cookie-answers.js';
 import { Causes } from './cause.js';
 import { Totals, newCalls } from './counts.js';
 import { LastCounts } from './last-counts.js';
+import { WrittenTexts, makerOf } from './made-scripts.js';
 import { Buffer } from './platform.js';
 import { Places } from './places.js';
 import { PropertyReads, nameAt } from './property-reads.js';
@@ -64,6 +65,7 @@ const worldName = r => r.name || `${r.world <= 11 ? "Brave itself" : "an extensi
 export class EngineItems {
   #reader; #bad = []; #scripts = new Map(); #realms = new Map(); #functions = new Map(); #outside = new Map(); #asked = new Map(); #sampled = new Set(); #sent = new Map(); #early = new Map(); #undecided = []; #newest = 0; #causes = new Causes(); #workers = new Set(); #totals = new Totals(); #last = new LastCounts(); #keep;
   #byName = new PropertyReads();
+  #texts = new WrittenTexts();
   #uncounted = new Set(); // Threads of an older browser, whose last numbers of calls are not written
   #scriptOf;
   #namesRead = new Map(); // By place
@@ -91,6 +93,11 @@ export class EngineItems {
     for (const r of this.#reader.feed(bytes)) try { this.#newest = Math.max(this.#newest, r.time / 1e6); this.seen(r); this.#one(r, out); } catch (e) { if (this.#bad.length < 100) this.#bad.push(`${r.kind} ${r.process}:${r.stream}:${r.sequence} was not understood: ${e.message}`); }
     this.#release(out);
     return [...out.values()];
+  }
+  /** The number of the script that made this one, which `keep` was given. Call it at the end. */
+  makerOf(script) {
+    const starter = (url) => this.#causes.starter(url);
+    return makerOf(script, { why: () => this.why(script), texts: this.#texts, starter });
   }
   // What started the code an item came from, from the inside out.
   why({ cause, first, sender }) {
@@ -200,6 +207,7 @@ export class EngineItems {
     }
     if (r.kind === 'ApiCall') {
       this.#byName.call(at, r.realm, f);
+      this.#texts.add(f, stack[0]?.script);
       // Calls that are only counted say nothing about the visitor; they stay in the recording.
       const word = /^(get|set) /.exec(f.name)?.[1], made = !f.api || f.api === f.name, listens = f.name === 'addEventListener' ? String(f.arguments?.[0]?.value ?? '') : /^set on(.+)/.exec(f.name)?.[1];
       const api = listens !== undefined ? `listener for ${listens}` : made ? `new ${f.name}` : `${f.api}.${word ? f.name.slice(4) : f.name}`, group = groupOf(made ? f.name : api);

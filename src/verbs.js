@@ -247,7 +247,7 @@ export function harness(store, { mask, typed = false, structure = false } = {}) 
     },
     ...notes.verbs,
     ...workVerbs({ str, int, flag, open, store, typed, sessionOf: id => store.instance(id) }),
-    ...traceVerbs(store, { str, int, alone, sessionOf: id => store.instance(id) }),
+    ...traceVerbs(store, { str, int, flag, alone, sessionOf: id => store.instance(id) }),
     ...steps.verbs,
     ...vmVerbs(store, { str, int, traces, book }),
     ...payloadVerbs({ str, int, open, traces, book }),
