@@ -191,8 +191,9 @@ export function instructionsOf(lifted, explained, runs, guests) {
 // and conditions on tables that never change are recognised.
 class Fixed {
   #held = null; // Numbers of the objects that were in a place in memory, or that went to a call or came from one
-  constructor(starts, written, { steps, isHandler }) {
+  constructor(starts, written, { steps, isHandler, listed }) {
     this.steps = steps;
+    this.listed = listed;
     this.isHandler = (v) => v instanceof Ref && isHandler(v);
     [{ run: this.run, initial: this.initial }] = starts;
     this.starts = starts;
@@ -261,6 +262,10 @@ class Fixed {
       const v = this.#value(f, start);
       return v instanceof Ref && !this.#held.has(v.id) && !this.#held.has(str(f));
     });
+  }
+  // Whether it lay in a list under a number at any time.
+  wasListed(f) {
+    return this.starts.some((start) => this.listed.has(this.#value(f, start)?.id));
   }
   // Whether a formula, with the operands of an address filled in, asks only about the program and the lists of
   // handlers, and nothing ever writes there. That makes it a check of the interpreter, as long as it never fails.
@@ -369,6 +374,8 @@ function operandsOf(opcode, operands) {
   return [...all.values()];
 }
 
+const placeIn = ([op]) => op === 'cell' || op === 'var';
+
 // Functions of the VM: an instruction that stores the address behind itself and goes away, and one that later takes
 // such an address and goes there. Null if calls and returns do not fit together on the recorded run.
 export function functionsOf(visits, operands) {
@@ -386,6 +393,8 @@ export function functionsOf(visits, operands) {
       continue;
     }
     if (operands.is(way.next)) continue;
+    // With anything added to it, the address behind the call was only the same this time.
+    if (!placeIn(way.next)) return null;
     if (stack.at(-1)?.address !== step.next) {
       if (way.conditions.some(([f]) => f[0] === 'threw')) continue; // On its way to a handler of errors
       return null;
@@ -397,6 +406,7 @@ export function functionsOf(visits, operands) {
   if (!calls.size) return null;
   for (const { node, way } of visits) {
     if (!way || !storesAddress(way)) continue;
+    if (!operands.is(way.next)) return null; // Something else than the program chooses the function
     const [to, ...more] = node.next.get(way) ?? [];
     if (!to || more.length || returns.has(node.id)) return null;
     calls.set(node.id, { back: null, ...calls.get(node.id), to });
@@ -554,8 +564,8 @@ function endOf(n, w, fill, functions, operands, outputs) {
   const went = [...(n.next.get(w) ?? [])];
   if (to[0] === 'num') return { go: went.find((id) => id.split("'")[0] === `${to[1]}`) ?? `${to[1]}` };
   if (!went.length) return { stop: `never ran: goes to ${text(to)}` };
-  // To one of several places, chosen by a value.
-  return went
-    .slice(1)
-    .reduce((no, id) => ({ test: ['===', to, num(Number(id.split("'")[0]))], yes: { go: id }, no }), { go: went[0] });
+  // To a place chosen by a value. That it was always one of these is no reason why another input goes there as well.
+  return went.reduce((no, id) => ({ test: ['===', to, num(Number(id.split("'")[0]))], yes: { go: id }, no }), {
+    stop: `never went to another place than ${went.map((id) => id.split("'")[0]).join(', ')} from ${n.pc}`,
+  });
 }

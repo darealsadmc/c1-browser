@@ -108,8 +108,10 @@ function asBlocks(b, helper, places) {
     const at = { id, pc: b.pc, body: body.map((s) => ({ ...s, pc: b.pc, pcs: [b.pc] })) };
     blocks.push(at);
     const split = (e) => {
-      if (e.test) return { test: condition(e.test), yes: split(e.yes), no: split(e.no), pcs: [b.pc] };
-      if (!e.body?.length) return e.returns ? { ...e, pcs: [b.pc] } : e;
+      if (!e.body?.length) {
+        if (e.test) return { test: condition(e.test), yes: split(e.yes), no: split(e.no), pcs: [b.pc] };
+        return e.returns ? { ...e, pcs: [b.pc] } : e;
+      }
       const side = `${b.id}/${blocks.length}`;
       block(side, e);
       return { go: side };
@@ -249,6 +251,17 @@ function ownLists(instructions) {
     }
   }
   return new Set([...own].filter(([, only]) => only).map(([key]) => key));
+}
+
+// Whether a list can only be reached by its own name. `current = lists[x]` may find each list that was once put into
+// another one, so writing to `current` can change it.
+function othersOf(instructions, tables) {
+  const formulas = instructions.flatMap(({ ways }) =>
+    ways.flatMap((w) => [...w.conditions.map(([f]) => f), ...w.calls, ...w.effects.flatMap((e) => [e.f, e.to])]),
+  );
+  const holders = formulas.flatMap((f) => [...walk(f)]).flatMap((g) => (g[0] === 'cell' ? [g[1]] : []));
+  const isOpen = holders.some((f) => !tables.isSet(f));
+  return (list) => tables.isSet(list) && (!isOpen || !tables.wasListed(list));
 }
 
 // Short names: Map text of a formula -> { name, kind, f }. `kind` is own (r3 is a variable), list, or variable.
@@ -402,7 +415,8 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
     }
   }
   const own = ownLists(written);
-  for (const key of own) if (isShared(JSON.parse(key))) own.delete(key);
+  const isOther = othersOf(written, tables);
+  for (const key of own) if (isShared(JSON.parse(key)) || !isOther(JSON.parse(key))) own.delete(key);
   const places = new Places(own, guests.shared);
   const instructions = written.map((b) => withoutNameless(b, places));
   let helpers = 0;
@@ -437,7 +451,7 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
     return typeof v === 'number' && others.every((x) => x === v) ? num(v) : undefined;
   };
   const known = (f) =>
-    globalOf(f, starts, lifted.globals) ??
+    globalOf(f, starts, lifted.globals, rests) ??
     (changing.has(str(f[1])) ? undefined : ofProgram(f)) ??
     (changing.has(str(f[1])) ? undefined : sameEverywhere(f, starts, elsewhere, assumed));
   if (settle(bodies, live, known)) live = shortest(bodies, places, entry);
@@ -689,13 +703,21 @@ function joinedListing(listings) {
   return [...rows.values()].sort((a, b) => a.pc - b.pc || (a.id < b.id ? -1 : 1));
 }
 
+// The name of the place that a formula reads, as src/lift.js has it.
+function cellOf([op, holder, key], at) {
+  return op === 'var' ? holder : op === 'cell' ? `${evaluate(holder, at)?.id}.${evaluate(key, at)}` : undefined;
+}
 // The name of an object of the browser, such as Math, that every run found in this place.
-function globalOf(f, starts, globals) {
+// One that was given to the interpreter can be another one next time.
+function globalOf(f, starts, globals, rests) {
   const values = starts.map(({ run, initial }) => evaluate(f, initial.at({ program: run.memory })));
   const nameOf = (v) => (v instanceof Ref ? globals.get(v.id) : undefined);
   const known = new Set(values.filter((v) => v !== UNKNOWN).map(nameOf));
   const [name] = known;
-  return known.size === 1 && isStandard(name) ? ['global', name] : undefined;
+  if (known.size !== 1 || !isStandard(name)) return undefined;
+  const isOwn = ({ run, initial }) => run.asNamed.has(cellOf(f, initial.at({ program: run.memory })));
+  if (!starts.every(isOwn)) rests.add(`${text(f)} being ${name}`);
+  return ['global', name];
 }
 // An interpreter can keep the constants of its program in a list of their own. An entry of a list that no instruction
 // writes to is taken for one if it was the same in every recording. Nothing proves that, so it is marked in the code.

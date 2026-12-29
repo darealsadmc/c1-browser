@@ -1152,7 +1152,7 @@ export class Shadow {
     const callee = this.#get(f, target);
     const args = names.map((r) => this.#get(f, r));
     // A function that was looked up by a name from somewhere is not known by what it was this time.
-    const lookedUp = callee.op === 'cell' && callee.args[1].op !== 'const';
+    const lookedUp = (callee.op === 'cell' && callee.args[1].op !== 'const') || !!this.#eyes.isChosen?.(callee);
     const native = callee.v instanceof Ref && callee.v.what === 'native';
     const name = native ? callee.v.about : '';
     f.call = { callee, receiver, args, name };

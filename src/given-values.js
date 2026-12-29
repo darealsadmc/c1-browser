@@ -4,8 +4,13 @@
 //
 // Not followed: a value that an exception picked, `try { f(x); y = 1 } catch { y = 2 }`.
 import { isFixed, Ref } from './shadow.js';
+import { isStandard } from './standard.js';
 
 const isObject = (v) => v instanceof Ref && v.what !== 'scope';
+// `Math` in `(function (m) { … })(Math)`: the script itself says which object it is. One that a branch picked is known
+// from the branch.
+export const isStandardObject = ({ op, args, v }) =>
+  op === 'cell' && v instanceof Ref && args[0].v?.about === 'global' && args[1].op === 'const' && isStandard(args[1].v);
 
 // Collects them while a Shadow goes through a recording. The methods are called with what its eyes of the same name
 // are called with.
@@ -34,7 +39,7 @@ export class GivenValues {
     this.#frame = frame;
     // The newest object there was when a function above it chose for the last time.
     frame.before = caller?.choice?.newest ?? caller?.before ?? 0;
-    for (const node of passed) if (node) this.#nodes.add(node);
+    for (const node of passed) if (node && !isStandardObject(node)) this.#nodes.add(node);
   }
   // What a function gives was chosen if one of its other ends hangs on a branch.
   leave(frame, caller) {
