@@ -27,7 +27,7 @@ const PAGE = `<!doctype html><meta charset=utf-8><title>t</title><script src=/fi
 
 test(
   'other code in the place of a recorded script',
-  { skip: !ours && 'this browser has no recorder', timeout: 600000, todo: 'not seen passing yet' },
+  { skip: !ours && 'this browser has no recorder', timeout: 600000 },
   async (t) => {
     const server = http.createServer((q, r) => {
       r.setHeader('content-type', q.url === '/' ? 'text/html' : 'text/javascript');

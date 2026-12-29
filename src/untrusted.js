@@ -20,7 +20,7 @@ const API_NAME = /^(?!listener for )[\w$.:()# -]{1,80}$/;
 // Strings C1 or the browser wrote itself. A string under any other key, or one that does not fit here, counts as the page's.
 const OURS = {
   // What the code of a field is worth.
-  checked: /^/, only_for_this_recording: /^/,
+  checked: /^/, only_for_this_recording: /^/, step: /^\d+(\.\d+)?$/,
   // Of WebAssembly modules: bytes, signatures and what an experiment changed.
   block: /^0x[\da-f]{4,}$/, end: /^0x[\da-f]{4,}$/, signature: /^\((([if]\d\d|v128|\w*ref)(, )?)*\) -> [\w (),]+$/, experiment: /^/, was: /^[\da-f]*$/, now: /^[\da-f]*$/, trap: /^[\w ,.:()-]{1,120}$/, paired_because: /^/,
   fetch: /^\d+\.\d+$/, is_it_a_vm: words('vm possible list parser'), reasons: /^[\w ,%.]+$/, looks_like: words('protection readings game calculation unclear'), because: /^[\w ,;%.]+$/,
