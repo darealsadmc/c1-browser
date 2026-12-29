@@ -104,7 +104,7 @@ export class EngineItems {
   }
   /** The number of the script that made this one, which `keep` was given. Call it at the end. */
   makerOf(script) {
-    const starter = (url) => this.#causes.starter(url);
+    const starter = (url) => this.#causes.starter(url, script.mark?.slice(0, 2).join(':'));
     return makerOf(script, { why: () => this.why(script), texts: this.#texts, starter });
   }
   // What started the code an item came from, from the inside out.
@@ -146,6 +146,7 @@ export class EngineItems {
     if (r.kind === 'FunctionSeen') this.#functions.set(`${at}:${f.script}:${f.line}:${f.column}`, { fn: f.name, ...(f.end && { range: [f.offset, f.end] }) });
     if (r.kind === 'RealmBegin') this.#realms.set(`${at}:${r.realm}`, f);
     if (r.kind === 'StreamBegin' && f.type === 'worker') this.#workers.add(at);
+    if (r.kind === 'RealmBegin' && this.#workers.has(at)) this.#causes.workerBegan(at, { url: f.url, place: f.path, time: r.time });
     if (r.kind === 'StreamBegin') {
       this.#last.begin(at, r.process, f.flags ?? 0);
       if (!this.#last.knows(at)) this.#uncounted.add(at);
@@ -173,7 +174,7 @@ export class EngineItems {
     const maker = f.parentRealm && this.#realms.get(`${at}:${f.parentRealm}`), outside = maker ? `${worldName(maker)}, inside the page` : f.native ? 'the browser or an extension, running as the page' : this.#outside.get(`${at}:${f.stack?.[0]?.script}`);
     const stack = this.#named(at, f.stack), realm = this.#realms.get(`${at}:${r.realm}`) ?? {};
     const where = { who: stack[0], stack, cause: [at, f.cause], frame: realm.frame, home: realm, url: realm.url, time: r.time / 1e6, mark: [r.process, r.stream, r.sequence], ...(realm.url && !realm.frame && { worker: realm.url }), ...(realm.world !== undefined ? { world: worldName(realm) } : outside && { world: outside }) };
-    if (r.kind === 'RequestStart' && f.name === undefined) this.#causes.worker(f.url, at, f.cause, stack);
+    if (r.kind === 'RequestStart' && f.name === undefined) this.#causes.worker(f.url, at, f.cause, stack, { realm: `${at}:${r.realm}`, place: realm.path, time: r.time, isFrame: !!f.frame && f.frame !== realm.frame });
     if (r.kind === 'RequestStart') { out.set(`request:${f.name ?? r.sequence}:${at}`, { kind: 'request', request: f.name, address: f.url, target: f.frame, ...where }); return; }
     if (r.kind === 'PeerData') {
       const bytes = Buffer.from(f.value);
