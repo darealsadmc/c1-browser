@@ -7,6 +7,19 @@ const constantsOf = ({ constants, start }) =>
   constants.map((c) => (c && typeof c === 'object' && 'function' in c ? { function: c.function - start } : c));
 export const contentOf = (code) =>
   JSON.stringify([code.params, code.end - code.start, [...code.at.values()], constantsOf(code)]);
+// What a function does, without how long its text is: one that is made anew under a longer name, a100 after a99, is the
+// same. `find` gives the function that begins at a place of the script; one that never ran has no bytecode, and there
+// its place has to do.
+export const workOf = (code, find) => {
+  const inside = (at) => {
+    const inner = find(code.script, at);
+    return inner && inner !== code ? workOf(inner, find) : at - code.start;
+  };
+  const constants = code.constants.map((c) =>
+    c && typeof c === 'object' && 'function' in c ? { function: inside(c.function) } : c,
+  );
+  return JSON.stringify([code.params, [...code.at.values()], constants]);
+};
 const bytecodeOf = (code) => JSON.stringify([code.params, [...code.at.values()]]);
 // Small numbers of the input stand in the bytecode itself. A short function could look like another one without them.
 const namesOf = (code) => (code.at.size < 30 ? null : JSON.stringify([...code.at.values()].map((i) => i.name)));

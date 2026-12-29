@@ -15,7 +15,7 @@ import { decodersOf } from './decoders.js';
 import { num, sum, walk } from './formula.js';
 import { GivenValues } from './given-values.js';
 import { giveOneName } from './one-name.js';
-import { contentOf as contentsOf } from './same-code.js';
+import { workOf } from './same-code.js';
 import { isCode, isFixed, mayBeText, OTHER, Ref, Shadow, stepsOf } from './shadow.js';
 import { States } from './vm-states.js';
 
@@ -958,8 +958,9 @@ function cut(records, dispatch, about, most) {
   const contents = new Map(); // Which function -> its bytecode
   const contentOf = (v) => {
     if (!contents.has(v.about)) {
-      const code = [...shadow.codes.values()].find((c) => `${c.script}:${c.start}` === v.about);
-      contents.set(v.about, code ? contentsOf(code) : `${v.what} ${v.about}`);
+      const find = (script, start) => [...shadow.codes.values()].find((c) => c.script === script && c.start === start);
+      const code = find(...v.about.split(':').map(Number));
+      contents.set(v.about, code ? workOf(code, find) : `${v.what} ${v.about}`);
     }
     return contents.get(v.about);
   };
