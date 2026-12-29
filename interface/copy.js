@@ -3,8 +3,8 @@
 // quotes, and none may hold a character that a terminal acts on when it is pasted.
 
 /* eslint-disable no-control-regex */
-// Characters that end a paste or a line, start a completion, or show a text in another order than it has.
-const ACTS = /[\0-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/;
+// Characters that end a paste or a line, start a completion, or are not seen and can show a text in another order.
+const ACTS = /[\0-\x1f\x7f-\x9f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/;
 const each = new RegExp(ACTS, 'g');
 // Bytes as \x00\xff. Written as bytes itself, because a body can have twenty million of them.
 function numbers(bytes) {
@@ -26,7 +26,7 @@ const signOf = (c) => known.get(c) ?? known.set(c, bytesOf(c)).get(c);
 // that a quote behind a \ ends nothing.
 const quoted = (s) => (ACTS.test(s) ? `$'${s.replaceAll('\\', '\\\\').replaceAll(/['!]/g, signOf).replaceAll(each, signOf)}'` : `'${s.replaceAll("'", `'\\''`)}'`); // prettier-ignore
 /** A value as JSON in which no character is left that a terminal acts on. */
-export const plainJson = (value, space) => JSON.stringify(value, null, space).replaceAll(/[\x7f-\x9f\u2028-\u202e\u2066-\u2069]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`); // prettier-ignore
+export const plainJson = (value, space) => JSON.stringify(value, null, space).replaceAll(/[\x7f-\x9f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`); // prettier-ignore
 
 // Set by the program that sends them.
 const LEFT_OUT = /^(:|content-length$|connection$|host$|accept-encoding$)/i;

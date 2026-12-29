@@ -84,6 +84,13 @@ test('a copied command holds no character that a terminal acts on', () => {
   const curl = asCurl(item, { sentHeaders: [['x-a', 'a\x1b[201~\x03b\x0f\x9b\x7f']] });
   // eslint-disable-next-line no-control-regex
   assert.doesNotMatch(curl, /[\x00-\x08\x0b-\x1f\x7f-\x9f]/);
+  const marks = '\u200b\u200e\u200f\u061c\u2060\ufeff';
+  const hidden = /[\u200b-\u200f\u061c\u2060\ufeff]/;
+  const details = { sentHeaders: [['x-a', marks]], upload: { text: marks } };
+  assert.doesNotMatch(asCurl(item, details), hidden);
+  const code = asFetch({ ...item, method: 'POST' }, details);
+  assert.doesNotMatch(code, hidden);
+  assert.equal(new Function('fetch', `return ${code.replace(/^await /, '').replace(/;$/, '')}`)((_, o) => o.body), marks);
 });
 
 // A shell that gets the line pasted reads a carriage return as a line end, and Git Bash drops it.
