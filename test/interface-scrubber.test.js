@@ -56,7 +56,7 @@ test('the views show the state at a chosen moment, and events can be stepped thr
 
   await c1(tab('Trace'));
   await until('what came later, paler', () => c1("document.querySelectorAll('.row[data-later]').length"), n => n > 0);
-  const chosen = () => c1("document.querySelector('.row[aria-selected=true]')?.innerText.replaceAll('\\n', ' ')");
+  const chosen = () => c1("[...document.querySelector('.row[aria-selected=true]')?.children ?? []].map(c => c.title || c.innerText).join(' ')");
   await c1(key('.'));
   assert.match(await until('the next event', chosen, Boolean), /Screen\.width/);
   await c1(key(','));
