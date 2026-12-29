@@ -3,7 +3,7 @@
 // All runs that began at the same address are one function. What it is called with, what it makes for itself and what
 // it shares with others is read off the runs: a rule counts only if it holds in every one of them.
 import { evaluate, UNKNOWN } from './formula.js';
-import { beginningOf } from './instructions.js';
+import { beginningOf, callPlace } from './instructions.js';
 import { Ref } from './shadow.js';
 
 const isHeld = (place, id) => place?.startsWith(`${id}.`);
@@ -80,7 +80,11 @@ export class Guests {
       if (!this.#called.has(at)) this.#called.set(at, new Map());
       if (run.parent.callee) this.#viaObject.add(at);
       const calls = this.#called.get(at);
-      calls.set(run.parent.call, new Set([...(calls.get(run.parent.call) ?? []), this.of(run)]));
+      const { step, nth, call } = run.parent;
+      const stretch = step.stretches[nth];
+      if (!stretch) continue; // The trace ended inside of it
+      const place = callPlace(stretch.at, stretch, call);
+      calls.set(place, new Set([...(calls.get(place) ?? []), this.of(run)]));
     }
   }
   of(run) {
@@ -104,7 +108,7 @@ export class Guests {
     const names = [...(this.#made.get(this.#at(run, pc)) ?? [])].filter(([, name]) => name);
     return names.length ? new Map(names) : null;
   }
-  // The calls of an instruction that ran the interpreter: Map which call -> { name, self, isDirect }. `isDirect`: it
+  // The calls of an instruction that ran the interpreter: Map callPlace() -> { name, self, isDirect }. `isDirect`: it
   // called the interpreter itself with an address, and no function that the program made.
   calledAt(run, pc) {
     const calls = this.#called.get(this.#at(run, pc));

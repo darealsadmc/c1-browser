@@ -762,7 +762,9 @@ function cut(records, dispatch, about, most) {
     const inside = shadow.frames.slice(Math.max(from, entered, 0));
     const outer = inside.find(isHead) ?? (dispatch.heads.size || from < 0 || entered >= 0 ? f : inside[0]);
     const frames = entered < 0 ? [] : shadow.frames.slice(entered);
-    const parent = frames.length ? { run: run.index, step, callee: leaving, call: stretch.calls.length } : null;
+    const parent = frames.length
+      ? { run: run.index, step, callee: leaving, nth: step.stretches.length, call: stretch.calls.length }
+      : null;
     if (parent) pause();
     else if (step && (run.program !== id || run.frame !== outer.id)) finish(null);
     if (step) {

@@ -62,7 +62,7 @@ export function instructionsOf(lifted, explained, runs, guests) {
   const blocksOf = new Map(
     [...explained.opcodes].map(([opcode, { blocks }]) => [
       opcode,
-      new Map([...blocks].map(([at, ways]) => [at, ways.map((w) => fixed.way(w))])),
+      new Map([...blocks].map(([at, ways]) => [at, ways.map((w) => withPlaces(at, fixed.way(w)))])),
     ]),
   );
   const keys = explained.operands.nameKeys((f) => fixed.formula(f));
@@ -425,7 +425,7 @@ export function blockOf(n, { fixed, operands, functions, lists, tables, leave, o
       effects,
       end: endOf(n, w, fill, functions, operands, outputs),
       way: w,
-      calls: w.calls.map((c, k) => callOf(fill(c.f), n.runs?.get(k))),
+      calls: w.calls.map((c) => callOf(fill(c.f), n.runs?.get(c.place))),
       seen: n.seen.has(w),
     };
     // Ways that only differ in how they read the program are one.
@@ -434,6 +434,10 @@ export function blockOf(n, { fixed, operands, functions, lists, tables, leave, o
   }
   return { id: n.id, pc: n.pc, opcode: n.opcode, ways: [...ways.values()], count: n.count };
 }
+// The `n`th call on one way through a handler.
+export const callPlace = (at, { path }, n) => `${at} | ${path} | ${n}`;
+// Where each call stands in its handler. It keeps that name when the loops around it are opened later.
+const withPlaces = (at, way) => ({ ...way, calls: way.calls.map((c, n) => ({ ...c, place: callPlace(at, way, n) })) });
 // A call that ran the interpreter again: `name` is the function of the program that ran, if it is always the same one,
 // and `self` whether that needs to know what it was called on.
 function callOf(f, guest) {
