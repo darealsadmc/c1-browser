@@ -109,6 +109,16 @@ const DIGEST = /^(?:[\da-f]{32}|[\da-f]{40}|[\da-f]{64}|[\da-f]{128})$/i;
 const isSealed = (text) =>
   text.length >= SEALED && !DIGEST.test(text) && !!coded(text) && /\d/.test(text) && /[a-z]/i.test(text);
 
+// 40 letters that nothing opened: base64 or hex of something, or a random name.
+const CLOSED = /^[\w+/-]{40,}={0,2}$/;
+// Whether a body can be read as it is: `as` JSON or form, and `closed` are the fields whose values cannot.
+export function readable(text) {
+  const how = open(text)?.how;
+  if (how !== 'JSON' && how !== 'form') return undefined;
+  const closed = leaves(text).filter((l) => !l.opened && CLOSED.test(l.text));
+  return { as: how, closed: closed.map((l) => l.at) };
+}
+
 // Every value in there with the way to it, such as `data (base64).screen.width`. A wrapped value is listed closed and
 // opened. `sealed` marks what could not be opened. Compressed texts stay closed; leavesLater() opens them too.
 // `most` is for whoever must not miss one, however many a page puts before it.
@@ -132,7 +142,29 @@ export function leaves(value, packed, most = MOST) {
   return out;
 }
 
-/** The same for callers that can wait: a browser cannot unpack anything without. */
+// The same as one value: what was wrapped stands opened under its name with the wrapping, `d (base64)`.
+export function decoded(text) {
+  const walk = (v, opened, nested) => {
+    if (nested > NESTED) return v;
+    if (Array.isArray(v)) return v.map((inner) => walk(inner, opened, nested + 1));
+    if (v && typeof v === 'object')
+      return Object.fromEntries(Object.entries(v).map(([name, inner]) => named(name, inner, opened, nested + 1)));
+    const inside = typeof v === 'string' && opened < DEEP && v.length > 3 && open(v);
+    if (!inside) return v;
+    const value = walk(inside.value, opened + 1, nested + 1);
+    return isWrapped(inside) ? { [`(${inside.how})`]: value } : value;
+  };
+  const named = (name, v, opened, nested) => {
+    const value = walk(v, opened, nested);
+    // One wrapping is written behind the name, so that the way to a value reads like that of a field.
+    const [only] = typeof v === 'string' && value && typeof value === 'object' ? Object.keys(value) : [];
+    return only?.startsWith('(') && Object.keys(value).length === 1 ? [`${name} ${only}`, value[only]] : [name, value];
+  };
+  return walk(text, 0, 0);
+}
+const isWrapped = ({ how }) => how !== 'JSON' && how !== 'form';
+
+/** leaves() for callers that can wait: a browser cannot unpack anything without. */
 export async function leavesLater(value) {
   const packed = new Map();
   for (let layer = 0; ; layer++) {

@@ -1,0 +1,66 @@
+{
+  "code": "function f(s) { var h = 0x811c9dc5; for (var i = 0; i < s.length; i++) {\n      h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return h >>> 0; }",
+  "inputs": [
+    [
+      "hello"
+    ],
+    [
+      "c1"
+    ],
+    [
+      "a longer text"
+    ]
+  ],
+  "seed": 1,
+  "options": {
+    "randomizeOpcodes": true,
+    "shuffleOpcodes": true,
+    "encodeBytecode": true,
+    "macroOpcodes": true,
+    "specializedOpcodes": true,
+    "aliasedOpcodes": true,
+    "handlerTable": true
+  },
+  "instructions": [
+    {"at":0,"number":9263,"name":"LOAD_THIS_1","operands":[],"means":"undefined"},
+    {"at":1,"number":40777,"name":"MAKE_CLOSURE","operands":[3,20,1,9,0,0],"means":"reg[3] PC=fn_1_1 (params=1 regs=9 upvalues=0)"},
+    {"at":8,"number":4418,"name":"MOVE_2_3","operands":[],"means":"[, ]"},
+    {"at":9,"number":19714,"name":"LOAD_GLOBAL_3_0_0","operands":[],"means":"[, , ]"},
+    {"at":10,"number":44276,"name":"LOAD_CONST_4_1_0","operands":[],"means":"[, , ]"},
+    {"at":11,"number":42692,"name":"GET_PROP_5_3_4","operands":[],"means":"[, , ]"},
+    {"at":12,"number":47586,"name":"CALL","operands":[3,2,1,5],"means":"reg[3] = reg[2](reg[5])"},
+    {"at":17,"number":7657,"name":"STORE_GLOBAL_2_0_3","operands":[],"means":"[, , ]"},
+    {"at":18,"number":33303,"name":"LOAD_CONST_3_3_0","operands":[],"means":"[, , ]"},
+    {"at":19,"number":34290,"name":"RETURN_3","operands":[],"means":"undefined"},
+    {"at":20,"number":13883,"name":"LOAD_THIS_2","operands":[],"means":"undefined"},
+    {"at":21,"number":51917,"name":"LOAD_CONST_5_4_0","operands":[],"means":"[, , ]"},
+    {"at":22,"number":16537,"name":"MOVE_3_5","operands":[],"means":"[, ]"},
+    {"at":23,"number":64989,"name":"LOAD_CONST_5_1_0","operands":[],"means":"[, , ]"},
+    {"at":24,"number":62521,"name":"MOVE_4_5","operands":[],"means":"[, ]"},
+    {"at":25,"number":14470,"name":"ALIAS_LOAD_CONST_1_2_0","operands":[5,0,5],"means":"[5, 0, 5]"},
+    {"at":29,"number":57016,"name":"GET_PROP_6_0_5","operands":[],"means":"[, , ]"},
+    {"at":30,"number":242,"name":"LT_5_4_6","operands":[],"means":"[, , ]"},
+    {"at":31,"number":11991,"name":"JUMP_IF_FALSE_5_77","operands":[],"means":"[, for_exit_3]"},
+    {"at":32,"number":14470,"name":"ALIAS_LOAD_CONST_1_2_0","operands":[6,0,5],"means":"[6, 0, 5]"},
+    {"at":36,"number":1857,"name":"GET_PROP_6_0_5","operands":[],"means":"[, , ]"},
+    {"at":37,"number":37771,"name":"CALL_METHOD","operands":[5,0,6,1,4],"means":"reg[5] = reg[6](recv=reg[0], 1 args)"},
+    {"at":43,"number":64503,"name":"BXOR_6_3_5","operands":[],"means":"[, , ]"},
+    {"at":44,"number":21608,"name":"MOVE_3_6","operands":[],"means":"[, ]"},
+    {"at":45,"number":47230,"name":"LOAD_GLOBAL_5_7_0","operands":[],"means":"[, , ]"},
+    {"at":46,"number":14470,"name":"ALIAS_LOAD_CONST_1_2_0","operands":[8,0,6],"means":"[8, 0, 6]"},
+    {"at":50,"number":56715,"name":"GET_PROP_7_5_6","operands":[],"means":"[, , ]"},
+    {"at":51,"number":14470,"name":"ALIAS_LOAD_CONST_1_2_0","operands":[9,0,6],"means":"[9, 0, 6]"},
+    {"at":55,"number":37771,"name":"CALL_METHOD","operands":[8,5,7,2,3,6],"means":"reg[8] = reg[7](recv=reg[5], 2 args)"},
+    {"at":62,"number":26782,"name":"ALIAS_MOVE_1_0","operands":[8,3],"means":"[8, 3]"},
+    {"at":65,"number":26782,"name":"ALIAS_MOVE_1_0","operands":[4,5],"means":"[4, 5]"},
+    {"at":68,"number":14470,"name":"ALIAS_LOAD_CONST_1_2_0","operands":[10,0,5],"means":"[10, 0, 5]"},
+    {"at":72,"number":6150,"name":"ADD_6_4_5","operands":[],"means":"[, , ]"},
+    {"at":73,"number":26782,"name":"ALIAS_MOVE_1_0","operands":[6,4],"means":"[6, 4]"},
+    {"at":76,"number":16423,"name":"JUMP_25","operands":[],"means":"for_top_2"},
+    {"at":77,"number":14470,"name":"ALIAS_LOAD_CONST_1_2_0","operands":[1,0,5],"means":"[1, 0, 5]"},
+    {"at":81,"number":57001,"name":"USHR_6_3_5","operands":[],"means":"[, , ]"},
+    {"at":82,"number":52115,"name":"RETURN_6","operands":[],"means":"undefined"},
+    {"at":83,"number":14470,"name":"ALIAS_LOAD_CONST_1_2_0","operands":[3,0,5],"means":"[3, 0, 5]"},
+    {"at":87,"number":51892,"name":"RETURN_5","operands":[],"means":"undefined"}
+  ]
+}

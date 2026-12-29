@@ -89,6 +89,7 @@ class Scope {
 
 // { ast, parents: Map node -> node above, scopes: Map node -> Scope, variables: all of them,
 //   of: Map identifier -> variable or null for a name that no declaration in the script gives,
+//   assigned: names of that kind that the script gives a value to, so they may no longer be what they were,
 //   isOpen: whether code that is not here can see the variables (`eval`, `with`) }
 export function scopesOf(ast) {
   const parents = new Map();
@@ -145,7 +146,11 @@ export function scopesOf(ast) {
     for (const x of below(node)) resolve(x, inner);
   };
   resolve(ast, program);
-  const write = (id) => of.get(id)?.writes.push(id);
+  const assigned = new Set();
+  const write = (id) => {
+    if (of.get(id)) of.get(id).writes.push(id);
+    else if (of.has(id)) assigned.add(id.name);
+  };
   for (const node of parents.keys()) {
     if (node.type === 'AssignmentExpression') targetsOf(node.left).forEach(write);
     else if (node.type === 'UpdateExpression') targetsOf(node.argument).forEach(write);
@@ -156,7 +161,7 @@ export function scopesOf(ast) {
     }
   }
   const variables = all.flatMap((s) => [...s.names.values()]);
-  return { ast, parents, scopes, variables, of, isOpen, program };
+  return { ast, parents, scopes, variables, of, assigned, isOpen, program };
 }
 // The variables that a node uses and that are declared outside of it, and the names nobody declares.
 export function usedBy(node, { of }) {

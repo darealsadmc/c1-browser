@@ -14,7 +14,10 @@ const hex = (n) => (n > 255 ? `0x${n.toString(16)}` : String(n));
 
 // `needs`: a constant, or [operator, constant] for one that has to be used that way. `any`: one of several spellings.
 // `steps`: what has to be an operand of what. `weak`: without the whole shape it says nothing.
+// `own`: what only this member of a `family` has. Without any of it, only the family can be named.
 const mul = (n) => ['*', n];
+const MD_START = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476];
+const MD_FAMILY = 'MD5 or SHA-1';
 const KNOWN = [
   { name: 'FNV-1a, 32 bit', needs: [0x811c9dc5], any: [[mul(0x1000193)], shifts(1, 4, 7, 8, 24)], order: ['^', '*'] },
   { name: 'FNV-1, 32 bit', needs: [0x811c9dc5], any: [[mul(0x1000193)], shifts(1, 4, 7, 8, 24)], order: ['*', '^'] },
@@ -59,8 +62,13 @@ const KNOWN = [
       ['<<', 16],
     ],
   },
-  { name: 'MD5', needs: [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476], table: 'MD5', not: [0xc3d2e1f0] },
-  { name: 'SHA-1', needs: [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0, 0x5a827999, 0x6ed9eba1] },
+  { name: 'MD5', needs: MD_START, table: 'MD5', not: [0xc3d2e1f0], family: MD_FAMILY },
+  {
+    name: 'SHA-1',
+    needs: [...MD_START, 0xc3d2e1f0, 0x5a827999, 0x6ed9eba1],
+    own: [0xc3d2e1f0, 0x8f1bbcdc, 0xca62c1d6],
+    family: MD_FAMILY,
+  },
   { name: 'SHA-256', needs: [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a], table: 'SHA-256' },
   { name: 'ChaCha or Salsa20', needs: [0x61707865, 0x3320646e, 0x79622d32, 0x6b206574] },
   {
@@ -120,6 +128,7 @@ const TABLES = [
   ['SHA-256', () => fractions(Math.cbrt, 64)],
 ].map(([name, make]) => ({ name, make, values: null }));
 const NEEDED = 8; // Entries of a table that have to be right
+const valuesOf = (table) => (table.values ??= table.make());
 
 // Tables that the program read from: [{ name, sure, found, object }]
 export function tablesIn(initial) {
@@ -134,8 +143,7 @@ export function tablesIn(initial) {
   for (const [id, entries] of lists) {
     if (entries.length < NEEDED) continue;
     for (const table of TABLES) {
-      table.values ??= table.make();
-      if (!entries.every(([n, v]) => table.values[n] === v)) continue;
+      if (!entries.every(([n, v]) => valuesOf(table)[n] === v)) continue;
       const read = `${entries.length} of ${table.values.length} entries read, all of them right`;
       out.push({ name: table.name, sure: 'strong', found: [read], object: Number(id) });
     }
@@ -225,12 +233,30 @@ function ordersIn(blocks, valueOf) {
   return orders;
 }
 
+// Which member of a family the start values in one function belong to, or null. The numbers of the rounds can stand in
+// another function or in a table; but a function that has start values of its own has its rounds for itself.
+function memberOf(family, { seen }, used, tables) {
+  const members = KNOWN.filter((k) => k.family === family);
+  const isIn = (places, { own = [], table }) => {
+    const has = (n) => places.some((u) => u.seen.has(String(n)));
+    // A copy can have the numbers of its table one by one in the code.
+    return own.some(has) || (!!table && valuesOf(TABLES.find((t) => t.name === table)).filter(has).length >= NEEDED);
+  };
+  const here = members.filter((k) => isIn([{ seen }], k));
+  if (here.length) return here.length === 1 ? here[0].name : null;
+  const others = used.filter((u) => !MD_START.every((n) => u.seen.has(String(n))));
+  const elsewhere = members.filter((k) => isIn(others, k) || tables.some((t) => t.name === k.table));
+  return elsewhere.length === 1 ? elsewhere[0].name : null;
+}
+
 // `functions`: [{ name, blocks }], `initial`: what the program found. [{ name, sure, found, missing, pc, in }]
 export function algorithmsIn(functions, initial) {
   const tables = initial ? tablesIn(initial) : [];
   const out = [];
-  for (const { name: inside, blocks } of functions) {
-    const { seen, orders } = usesIn(blocks);
+  const used = functions.map(({ name: inside, blocks }) => ({ inside, ...usesIn(blocks) }));
+  for (const { inside, seen, orders } of used) {
+    const has = (n) => seen.has(String(n));
+    const member = memberOf(MD_FAMILY, { seen }, used, tables);
     const placeOf = (need) => {
       if (need.either) return need.either.map(placeOf).find((x) => x) ?? null;
       const key = Array.isArray(need) ? need.join(' ') : String(need);
@@ -245,13 +271,17 @@ export function algorithmsIn(functions, initial) {
       const table = known.table ? tables.find((t) => t.name === known.table) : null;
       const missing = needs.length - found.length;
       const isOrdered = !known.order || orders.has(known.order.join(''));
-      const sure = judge({ known, found, missing, isOrdered, hasTable: !known.table || !!table });
+      const isWhole = !!table || TABLES.some((t) => t.name === known.table && valuesOf(t).every(has));
+      const sure = judge({ known, found, missing, isOrdered, hasTable: !known.table || isWhole });
       if (!sure) continue;
+      const name = known.family ? (member ?? known.family) : known.name;
+      const isOther = known.family && member && member !== known.name;
+      if (isOther || out.some((o) => o.in === inside && o.name === name)) continue;
       out.push({
-        name: known.name,
+        name,
         sure,
         found: found.map(({ key }) => key.replace(/\d+$/, (n) => hex(Number(n)))),
-        missing: missing + (isOrdered ? 0 : 1) + (known.table && !table ? 1 : 0),
+        missing: missing + (isOrdered ? 0 : 1) + (known.table && !isWhole ? 1 : 0),
         pc: Math.min(...found.map((f) => f.pc)),
         in: inside,
       });

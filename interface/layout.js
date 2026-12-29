@@ -4,23 +4,23 @@ const KEY = 'c1 layout';
 const SIZES = {
   aside: ['--aside', 280, 0.7, (e) => innerWidth - e.clientX],
   dock: ['--dock', 90, 0.8, (e) => innerHeight - 24 - e.clientY],
-  nav: ['--nav', 140, 0.4, (e) => e.clientX],
+  nav: ['--nav', 140, 0.4, (e) => e.clientX - document.getElementById('tabs').offsetWidth],
 };
 const isHigh = (name) => name === 'dock';
 
 export class Layout {
   #store;
-  #now = {}; // { nav: open or not, dock: open or not, sizes: { name: pixels } }
+  #now = {}; // { nav: open or not, dock: open or not, folded: whether the list of views is, sizes: { name: pixels } }
   constructor(store) {
     this.#store = store;
     try {
-      const { nav, dock, sizes } = JSON.parse(store.getItem(KEY)) ?? {};
+      const { nav, dock, folded, sizes } = JSON.parse(store.getItem(KEY)) ?? {};
       const known = Object.entries(sizes ?? {}).filter(([name, n]) => name in SIZES && Number.isFinite(n));
-      this.#now = { nav: nav === true, dock: dock === true, sizes: Object.fromEntries(known) };
+      this.#now = { nav: nav === true, dock: dock === true, folded: folded === true, sizes: Object.fromEntries(known) };
     } catch {
       // Written by another version
     }
-    this.#now = { nav: false, dock: false, sizes: {}, ...this.#now };
+    this.#now = { nav: false, dock: false, folded: false, sizes: {}, ...this.#now };
   }
   isOpen(name) {
     return this.#now[name];

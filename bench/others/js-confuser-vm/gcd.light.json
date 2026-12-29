@@ -1,0 +1,50 @@
+{
+  "code": "function f(a, b) { while (b !== 0) { var t = a % b; a = b; b = t; } return a; }",
+  "inputs": [
+    [
+      1071,
+      462
+    ],
+    [
+      17,
+      5
+    ],
+    [
+      100,
+      75
+    ]
+  ],
+  "seed": 1,
+  "options": {
+    "randomizeOpcodes": true,
+    "shuffleOpcodes": true,
+    "encodeBytecode": true
+  },
+  "instructions": [
+    {"at":0,"number":63463,"name":"LOAD_THIS","operands":[1],"means":"reg[1] = this"},
+    {"at":2,"number":40777,"name":"MAKE_CLOSURE","operands":[3,52,2,7,0,0],"means":"reg[3] PC=fn_1_1 (params=2 regs=7 upvalues=0)"},
+    {"at":9,"number":18422,"name":"MOVE","operands":[2,3],"means":"reg[2] = reg[3]"},
+    {"at":12,"number":34566,"name":"LOAD_GLOBAL","operands":[3,0,0],"means":"reg[3] = INPUT"},
+    {"at":16,"number":41095,"name":"LOAD_CONST","operands":[4,1,0],"means":"reg[4] = 0"},
+    {"at":20,"number":27905,"name":"GET_PROP","operands":[5,3,4],"means":"reg[5] = reg[3][reg[4]]"},
+    {"at":24,"number":34566,"name":"LOAD_GLOBAL","operands":[3,0,0],"means":"reg[3] = INPUT"},
+    {"at":28,"number":41095,"name":"LOAD_CONST","operands":[4,2,0],"means":"reg[4] = 1"},
+    {"at":32,"number":27905,"name":"GET_PROP","operands":[6,3,4],"means":"reg[6] = reg[3][reg[4]]"},
+    {"at":36,"number":47586,"name":"CALL","operands":[3,2,2,5,6],"means":"reg[3] = reg[2](reg[5], reg[6])"},
+    {"at":42,"number":40163,"name":"STORE_GLOBAL","operands":[3,0,3],"means":"OUTPUT = reg[3]"},
+    {"at":46,"number":41095,"name":"LOAD_CONST","operands":[3,4,0],"means":"reg[3] = undefined"},
+    {"at":50,"number":17344,"name":"RETURN","operands":[3],"means":"reg[3]"},
+    {"at":52,"number":63463,"name":"LOAD_THIS","operands":[3],"means":"reg[3] = this"},
+    {"at":54,"number":41095,"name":"LOAD_CONST","operands":[5,1,0],"means":"reg[5] = 0"},
+    {"at":58,"number":43131,"name":"NEQ","operands":[6,1,5],"means":"reg[6] = reg[1] !== reg[5]"},
+    {"at":62,"number":16332,"name":"JUMP_IF_FALSE","operands":[6,80],"means":"if (!reg[6]) goto while_exit_3"},
+    {"at":65,"number":10124,"name":"MOD","operands":[5,0,1],"means":"reg[5] = reg[0] % reg[1]"},
+    {"at":69,"number":18422,"name":"MOVE","operands":[4,5],"means":"reg[4] = reg[5]"},
+    {"at":72,"number":18422,"name":"MOVE","operands":[0,1],"means":"reg[0] = reg[1]"},
+    {"at":75,"number":18422,"name":"MOVE","operands":[1,4],"means":"reg[1] = reg[4]"},
+    {"at":78,"number":27079,"name":"JUMP","operands":[54],"means":"goto while_top_2"},
+    {"at":80,"number":17344,"name":"RETURN","operands":[0],"means":"reg[0]"},
+    {"at":82,"number":41095,"name":"LOAD_CONST","operands":[5,4,0],"means":"reg[5] = undefined"},
+    {"at":86,"number":17344,"name":"RETURN","operands":[5],"means":"reg[5]"}
+  ]
+}

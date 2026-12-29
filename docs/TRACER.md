@@ -303,6 +303,10 @@ name stands behind the line where the first constant is used. `strong`: everythi
 is not. `possible`: a sign that other code has too. A copy that somebody changed in one more place can still be called strong; only its
 results prove that it is the original.
 
+MD5 and SHA-1 begin with the same four numbers. SHA-1 is named by its fifth one or by a constant of its rounds that no relative has, MD5 by
+its table, in memory or number by number in the code. With only the four, the answer is `MD5 or SHA-1`. MD4 has them too and is not told
+apart.
+
 ### What the VM is for
 
 `src/purpose.js` follows the objects of the browser through the steps, so `navigator.languages` is known by its name wherever the program
@@ -388,6 +392,12 @@ recorded, to learn which functions decode texts (`src/decoders.js`). All other w
 Every step keeps what the code does, or is not done: an object that something could change stays. With a direct `eval` or `with` only
 constants and texts are worked out. Not covered: states of js-confuser's presets `medium` and `high` that stand for the order of blocks,
 lists that a function shuffles, names. A script that checks its own text is named, not repaired.
+
+**Built-in names.** `undefined`, `NaN` and `Infinity` are ordinary names, and a script can use them for its own variables. Such variables
+inside functions get another name before anything is worked out; where that is not possible (outside of functions, or when `eval` or `with`
+can see them) `void 0`, `0 / 0` and `1 / 0` stay as they are. A `var` outside of functions with the name of something the page has, such as
+`name` or `navigator`, is not looked through, because a browser keeps its own value. `test/deobfuscate-names.test.js` runs sixteen ways to
+shadow a name before and after. Still assumed: that nobody changed the methods of texts and lists, such as `String.prototype.split`.
 
 ## What works today
 

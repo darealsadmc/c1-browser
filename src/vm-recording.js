@@ -106,7 +106,7 @@ export function vmOpener(store, hidden = () => [], alone = (job) => job(), resol
   let traced = null; // { key, threads } of the last trace: following a payload and reading its VM need the same one
   const stamp = (source) => (fs.existsSync(source) ? fs.statSync(source).mtimeMs : 0);
   // The browser that is open now goes on recording, and then its session is another one.
-  const keyOf = (at, ...how) => JSON.stringify([at.store.dir, at.name, stamp(at.name), ...how, hidden()]);
+  const keyOf = (at, ...how) => JSON.stringify([at.store?.dir, at.name, stamp(at.name), ...how, hidden()]);
   const threadsOf = async (at, how) => {
     const key = keyOf(at, how);
     if (traced?.key === key) return traced.threads;

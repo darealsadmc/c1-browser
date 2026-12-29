@@ -10,8 +10,9 @@ import readline from 'node:readline';
 import test from 'node:test';
 import { setTimeout } from 'node:timers/promises';
 import { CANARY, outside, unknownFields } from './hostile.js';
+import { testBuild } from '../src/browser.js';
 
-const BROWSER = process.env.C1_BROWSER ?? 'C:\\src\\c1\\browser\\brave.exe';
+const BROWSER = testBuild();
 const skip = !fs.existsSync(BROWSER) && 'needs our own browser build';
 const AWAY = ['--window-position=-32000,-32000', '--disable-features=CalculateNativeWinOcclusion'];
 const QUIET = ['--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--disable-sync'];

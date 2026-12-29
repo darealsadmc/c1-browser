@@ -37,6 +37,7 @@ test('a request says what it holds and which functions packed it', { skip, timeo
   // What a request holds is known once it is finished.
   await until('its answer', () => c1(`${row('closed')}.innerText`), s => /200/.test(s));
   await c1(`${row('closed')}.click()`);
+  await c1(press('Payload'));
   await until('how it was packed', () => c1(textOf('detail')), s => /Encoded by/.test(s));
   const detail = await c1(textOf('detail'));
   const steps = [...detail.matchAll(/^(\w[\w.]+) (\w+) a\.js:/gm)].map(m => `${m[1]} in ${m[2]}`);
