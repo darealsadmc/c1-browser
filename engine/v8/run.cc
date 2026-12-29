@@ -5,6 +5,7 @@
 //   --calls[=all]   with --trace: every call and return, see calls.h; `all`: also those of built-in functions
 //   --fetch=S.O     with --trace: copies of the program read by the bytecode at offset O of the function that begins at S
 //   --setup=FILE    a script to run first, in the same page, without tracing it
+//   --memory=MB     the most this program may take, 2048 without it. Then it prints "out of memory" and ends with 77
 #include <cstdio>
 #include <fstream>
 #include <iterator>
@@ -14,6 +15,11 @@
 #include "libplatform/libplatform.h"
 #include "tracer.h"
 #include "v8.h"
+
+// Last, because of its macros
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
 
 namespace {
 c1::HostInputs inputs;
@@ -35,12 +41,35 @@ struct Output {
     std::ofstream(name, std::ios::binary).write(reinterpret_cast<const char*>(file.data()), static_cast<std::streamsize>(file.size()));
   }
 };
+
+constexpr int kOutOfMemory = 77;
+
+// Nothing here may ask for memory.
+[[noreturn]] void EndWithoutMemory() {
+  static constexpr char kText[] = "out of memory\n";
+  DWORD written = 0;
+  WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), kText, sizeof(kText) - 1, &written, nullptr);
+  TerminateProcess(GetCurrentProcess(), kOutOfMemory);
+  __assume(false);
+}
+
+// A script can ask for as much as the computer has. Windows refuses what is over the limit to this process alone.
+bool LimitMemory(size_t megabytes) {
+  const HANDLE job = CreateJobObjectW(nullptr, nullptr);  // Kept until the process ends
+  JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+  limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+  limits.ProcessMemoryLimit = megabytes << 20;
+  std::set_new_handler(EndWithoutMemory);
+  return job && SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits)) && AssignProcessToJobObject(job, GetCurrentProcess());
+}
 }  // namespace
 
 int main(int argc, char** argv) {
   if (argc < 3) return 2;
   std::map<std::string, std::string> options;
   for (int n = 3; n < argc; n++) { const std::string a = argv[n]; const size_t eq = a.find('='); options[a.substr(0, eq)] = eq == a.npos ? "" : a.substr(eq + 1); }
+  const size_t memory = options.contains("--memory") ? std::strtoull(options["--memory"].c_str(), nullptr, 10) : 2048;
+  if (!memory || !LimitMemory(memory)) { std::puts("cannot limit the memory"); return 2; }
   if (options.contains("--record")) inputs.mode = c1::HostInputs::kRecord;
   if (options.contains("--replay")) {
     inputs.mode = c1::HostInputs::kReplay;
@@ -51,12 +80,14 @@ int main(int argc, char** argv) {
   v8::V8::InitializeICUDefaultLocation(argv[0]);
   v8::V8::InitializeExternalStartupDataFromFile(argv[1]);
   c1::RecordingPlatform platform(inputs);
+  v8::V8::SetFatalMemoryErrorCallback([](const char*, const v8::OOMDetails&) { EndWithoutMemory(); });
   v8::V8::InitializePlatform(&platform);
   v8::V8::Initialize();
   const std::vector<uint8_t> source = ReadFile(argv[2]);
   v8::Isolate::CreateParams params;
   params.array_buffer_allocator = v8::ArrayBuffer::Allocator::NewDefaultAllocator();
   v8::Isolate* isolate = v8::Isolate::New(params);
+  isolate->SetOOMErrorHandler([](const char*, const v8::OOMDetails&) { EndWithoutMemory(); });
   int status = 0;
   {
     v8::Isolate::Scope isolate_scope(isolate); v8::HandleScope handles(isolate);
