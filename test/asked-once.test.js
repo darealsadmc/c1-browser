@@ -2,6 +2,7 @@
 // `checked` gives the right result for it, or stops and says that nobody recorded this way.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { asm, calling, LIST, placing } from '../bench/input-choices.js';
 import { chooseVm, readingOf } from '../src/candidates.js';
 import { decompile } from '../src/decompile.js';
 import { findDispatch } from '../src/lift.js';
@@ -9,7 +10,6 @@ import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
 import { skip } from './hook.js';
 
-const LIST = [3, 14, 15, 92, 65, 35, 89, 79, 32, 38, 46];
 // `x` is the input. `k` moves up and down and finds entries of a list, and `s` is a
 // stack with `q` as its height.
 const script = (code, x, begin) => `(function (x) {
@@ -27,15 +27,6 @@ const script = (code, x, begin) => `(function (x) {
     case 8: h = Math.imul(h, 31) + s[q--] | 0; break;
   }
 })(${JSON.stringify(x)})`;
-// Words that end with a colon are places.
-function asm(text) {
-  const words = text.split(' ');
-  const at = new Map();
-  let n = 0;
-  for (const word of words) if (word.endsWith(':')) at.set(word.slice(0, -1), n);
-    else n++; // prettier-ignore
-  return words.filter((w) => !w.endsWith(':')).map((w) => at.get(w) ?? Number(w));
-}
 // The question of handler 4 goes both ways in here, so that what it does is known.
 const BOTH = '4 one 0 one: 4 two 200 7 two two:';
 const PROGRAMS = {
@@ -132,20 +123,6 @@ for (const [name, text] of Object.entries(SWAPS)) {
   });
 }
 
-// `d` is a list of the VM, and two of its places are named by the input or by the program: they can be the same one.
-// `y` is a number of the input in a variable of its own.
-const placing = (code, x) => `(function (x) {
-  const y = x[2], c = ${JSON.stringify(code)}, d = ${JSON.stringify(LIST)}; let p = 0, h = 77, t = 0, a = 0, b = 0;
-  while (true) switch (c[p++]) {
-    case 0: d[x[0]] = c[p++]; h = Math.imul(h, 31) + d[x[1]] | 0; break;
-    case 1: h = h ^ x[2]; break;
-    case 2: a = c[p++]; b = c[p++]; d[a] = c[p++]; h = Math.imul(h, 31) + d[b] | 0; break;
-    case 3: h = h * 3 | 0; break;
-    case 4: t = c[p++]; if (y > c[p++]) p = t; break;
-    case 5: return h;
-    case 7: p = c[p]; break;
-  }
-})(${JSON.stringify(x)})`;
 const PLACES = {
   'two places that the input names': ['0 50 1 0 51 3 1 5', [1, 2, 9]],
   'one place that the input names twice': ['0 50 1 0 51 3 1 5', [2, 2, 9]],
@@ -156,7 +133,7 @@ const OTHER_PLACES = [[1, 2, 7], [1, 1, 9], [2, 2, 3], [3, 4, 3], [0, 0, 120], [
 
 for (const [name, [text, recorded]] of Object.entries(PLACES)) {
   test(`an answer that was the same each time is asked for: ${name}`, { skip }, async () => {
-    const source = placing(asm(text), recorded);
+    const source = placing(text, recorded);
     const [first] = await traceOf(source);
     const [records] = await traceOf(source, findDispatch(first).fetch);
     const choice = await chooseVm(records, resultOf);
@@ -177,7 +154,7 @@ for (const [name, [text, recorded]] of Object.entries(PLACES)) {
     for (const x of [recorded, ...OTHER_PLACES]) {
       try {
         const said = program(...made.params.map(valueFor(x)));
-        assert.equal(said, result(placing(asm(text), x)), `recorded with ${recorded}, tried with ${x}\n${made.code}`);
+        assert.equal(said, result(placing(text, x)), `recorded with ${recorded}, tried with ${x}\n${made.code}`);
         right++;
       } catch (error) {
         if (!error.isStop) throw error;
@@ -187,26 +164,13 @@ for (const [name, [text, recorded]] of Object.entries(PLACES)) {
   });
 }
 
-// Each function of the program begins with its argument and with 6. `f` gives argument * 6 + 3.
-const calling = (x) => `(function (x) {
-  const c = ${JSON.stringify(asm('6 1 f 2 6 4 0 2 3 5 f: 6 7 3 0 3 4 5'))};
-  function run(p, a, isFirst) { const s = [a, isFirst ? 0 : 6];
-    while (true) switch (c[p++]) {
-      case 0: s.push(c[p++]); break;
-      case 1: { const n = c[p++]; s.push((v) => run(n, v, false)); break; }
-      case 2: { const f = s.pop(), v = s.pop(); s.push(f(v)); break; }
-      case 3: { const y = s.pop(); s.push(s.pop() * y); break; }
-      case 4: { const y = s.pop(); s.push(s.pop() + y); break; }
-      case 5: return s.pop();
-      case 6: s.push(s[0]); break;
-      case 7: s.push(s[1]); break;
-    } }
-  return run(0, x, true);
-})(${x})`;
 test('a constant that was the same as the argument is not called checked', { skip }, async () => {
   assert.equal(result(calling(6)), 90);
   const [records] = await traceOf(calling(6));
-  const reading = readingOf(await chooseVm(records, resultOf));
+  const choice = await chooseVm(records, resultOf);
+  const reading = readingOf(choice);
   assert.equal(reading.state, 'assumed');
   assert.match(reading.assumed.join(), /being what it was called with/);
+  const { code } = decompile(choice.chosen.lifted, choice.chosen.explained);
+  for (const x of [6, 0, 9]) assert.equal(new Function(`return ${code}`)()(x), result(calling(x)), code);
 });
