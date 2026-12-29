@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { compile } from '../bench/compile.js';
 import { programs } from '../bench/programs.js';
-import { chooseVm } from '../src/candidates.js';
+import { chooseVm, noProgram } from '../src/candidates.js';
 import { decompile } from '../src/decompile.js';
+import { lift } from '../src/lift.js';
+import { TooMuch } from '../src/limit.js';
 import { tryOnRecorded } from '../src/recorded-result.js';
 import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
@@ -36,4 +38,14 @@ test('a program that goes round for ever is wrong, and not only slow', { skip },
   assert.notEqual(endless.code, made.code);
   const { verdict, why } = await tryOnRecorded(endless, lifted, lifted.runs[0], resultOf);
   assert.deepEqual([verdict, why], ['other', 'with the recorded input it does not come to an end']);
+});
+
+test('a trace that is too much to follow ends with words, and no other place is tried', { skip }, async () => {
+  const { code, seen } = programs.md5;
+  const [records] = await traceOf(compile(code, { seed: 3 }).source(seen));
+  assert.throws(() => lift(records, { limits: { seconds: 0 } }), TooMuch);
+  const { chosen, others } = await chooseVm(records, resultOf, undefined, { seconds: 0 });
+  assert.equal(chosen, null);
+  assert.equal(others.length, 1);
+  assert.match(noProgram({ chosen, others }).message, /stopped at step \d+ of the trace: it takes more than 0 seconds/);
 });

@@ -127,6 +127,11 @@ export function evaluate(f, at) {
       const v = evaluate(f[1], at);
       return v === UNKNOWN ? v : v instanceof Ref;
     }
+    case 'pick': {
+      const key = evaluate(f[1], at);
+      const n = f.findIndex((a, k) => k > 1 && k % 2 === 0 && Object.is(a[1], key));
+      return n < 0 ? UNKNOWN : f[n + 1][1];
+    }
     case 'threw':
       return at.threw ?? UNKNOWN;
     case 'invoke':
@@ -280,6 +285,11 @@ export function text(f, names = {}, outer = 0) {
       return wrap(`typeof ${t(f[1], 15)}`, 14);
     case 'imul':
       return `Math.imul(${t(f[1])}, ${t(f[2])})`;
+    case 'pick': {
+      const known = [];
+      for (let n = 2; n < f.length; n += 2) known.push(`${t(f[1], 9)} === ${t(f[n], 9)} ? ${t(f[n + 1], 2)} : `);
+      return wrap(`${known.join('')}stopped("never read this entry of a list in the code")`, 2);
+    }
     case '?':
       return wrap(`${t(f[1], 3)} ? ${t(f[2], 2)} : ${t(f[3], 2)}`, 2);
     default:

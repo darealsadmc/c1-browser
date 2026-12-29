@@ -10,12 +10,15 @@
 // ['given', what] came from outside  ['call', name, this, ...]  ['invoke', function, this, ...]
 // ['here', n], ['at', n] the same as pc and op, but counted from where a loop inside the handler is now
 // ['threw'] whether an error was caught, or [operator, ...].
+import { areSame } from './always.js';
 import { programsOf } from './call-trace.js';
+import { CodeLiterals } from './code-literals.js';
 import { decodersOf } from './decoders.js';
 import { num, sum, walk } from './formula.js';
 import { GivenValues, isStandardObject } from './given-values.js';
 import { lateCode, WINDOW } from './late-code.js';
-import { giveOneName } from './one-name.js';
+import { withLimit } from './limit.js';
+import { giveOneName, nameOutputs } from './one-name.js';
 import { workOf } from './same-code.js';
 import { isCode, isFixed, mayBeText, OTHER, Ref, Shadow, stepsOf } from './shadow.js';
 import { States } from './vm-states.js';
@@ -381,16 +384,19 @@ class Stretch {
 // Steps behind the first `formulas` ones have no formulas, only what they wrote: `states` holds that for every step.
 // `part`: { state, steps } reads only so many steps, from what StepCheck.stateAt() gave. A long trace does not fit into
 // the memory as a whole. What decodes texts is not known then.
-export function lift(
+// `limits` as in src/limit.js: it throws TooMuch instead of using up all memory of the process.
+export function lift(records, { limits = { megabytes: Infinity }, ...options } = {}) {
+  const far = { steps: () => 0 };
+  return withLimit(
+    () => `step ${far.steps()} of the trace`,
+    () => liftWith(records, options, far),
+    limits,
+  );
+}
+function liftWith(
   records,
-  {
-    like,
-    dispatch = like?.dispatch ?? findDispatch(records),
-    most = Infinity,
-    formulas = FORMULAS,
-    position,
-    part,
-  } = {},
+  { like, dispatch = like?.dispatch ?? findDispatch(records), most = Infinity, formulas = FORMULAS, position, part },
+  far,
 ) {
   if (!dispatch) return null;
   const names = new Names(like?.names);
@@ -398,7 +404,8 @@ export function lift(
   const versions = new Map([...(like?.versions ?? [])].map(([opcode, list]) => [opcode, [...list]]));
   const handlers = new Handlers();
   const chosen = new Set(); // Variables that an instruction put a function into, see variableOf()
-  const looking = { names, first: true, counters: [], codes, versions: new Map(), handlers, chosen };
+  const literals = new CodeLiterals();
+  const looking = { names, first: true, counters: [], codes, versions: new Map(), handlers, chosen, far, literals };
   const { runs, position: found } = cut(records, dispatch, { ...looking, part }, most);
   names.settle();
   // A dispatcher that was found by what it does has its position in a place that is known.
@@ -431,7 +438,7 @@ export function lift(
   return cut(
     records,
     dispatch,
-    { names, counters, codes, versions, formulas, handlers, moving, isApart, part, chosen },
+    { names, counters, codes, versions, formulas, handlers, moving, isApart, part, chosen, far, literals },
     most,
   );
 }
@@ -442,6 +449,7 @@ const countOf = (list) => {
 };
 function cut(records, dispatch, about, most) {
   const {
+    far,
     names,
     first,
     counters,
@@ -453,6 +461,7 @@ function cut(records, dispatch, about, most) {
     isApart,
     part,
     chosen,
+    literals,
   } = about;
   const steps = [];
   const states = first ? null : new States();
@@ -526,6 +535,7 @@ function cut(records, dispatch, about, most) {
   const globals = new Map(); // Number of an object -> its name, if the script found it by that name
   const shadowEyes = {};
   const shadow = new Shadow(records, shadowEyes, like);
+  far.steps = () => shadow.steps;
   if (part) shadow.precise = true;
   else settle(shadow, records, dispatch.plain);
 
@@ -589,6 +599,7 @@ function cut(records, dispatch, about, most) {
           return variable(placeName(node, names), v);
         }
         if (relative(node)) return address(v, ['pc', 'here']);
+        if (literals.isTable(object)) return literals.pick(object, of(key));
         const { program, address: from, memory } = unitAt(node);
         if (program === run.program && isIndex(from.v)) {
           const cell = memory ? `${program}.${from.v}` : node.cell;
@@ -682,6 +693,8 @@ function cut(records, dispatch, about, most) {
   const close = (next, ends) => {
     worked = new Map();
     if (stretch.makes.length) withoutMaking();
+    if (first) literals.look(stretch, [next && goalOf(next), ends?.returned]);
+    else withoutTables();
     const moved = moving && next ? moveTo(positionOf(unitAt(next).address, moving)) : null;
     const isPosition = (name) => name === run.pc || name === moved?.name;
     if (first || step.n >= formulas) {
@@ -714,7 +727,7 @@ function cut(records, dispatch, about, most) {
     const aliases = new Map(); // Text of "is it the same place" -> [formula, answer]
     for (const { read, written } of stretch.meetings) {
       const keys = [formula(read, next), formula(written, next)];
-      if (dependsOnNext(read) || dependsOnNext(written) || alwaysApart(...keys)) continue;
+      if (dependsOnNext(read) || dependsOnNext(written) || areSame(...keys) !== null) continue;
       aliases.set(JSON.stringify(keys), [['===', ...keys], read.v === written.v]);
     }
     const calls = stretch.calls.map((node) => ({
@@ -750,9 +763,20 @@ function cut(records, dispatch, about, most) {
       if (/^f\d/.test(name) && !name.startsWith(own) && stretch.makes.some((m) => contains(node, m))) stretch.writes.delete(name); // prettier-ignore
     const writes = [...stretch.writes.values()];
     const gone = new Set(stretch.makes.filter((node) => !writes.some((w) => contains(w.node, node))));
-    const left = (count) => stretch.calls.slice(0, count).filter((c) => !gone.has(c)).length;
-    for (const w of writes) w.since = left(w.since);
-    stretch.calls = stretch.calls.filter((c) => !gone.has(c));
+    withoutCalls((c) => gone.has(c));
+  };
+  // A list of the code that is only read has no place in the program: its entries are constants.
+  const withoutTables = () => {
+    const isTable = (node) => literals.isTable(node);
+    if (!stretch.calls.some(isTable)) return;
+    for (const [place, { node, target }] of stretch.writes)
+      if (isTable(node) || isTable(target?.[0])) stretch.writes.delete(place);
+    withoutCalls(isTable);
+  };
+  const withoutCalls = (isGone) => {
+    const left = (count) => stretch.calls.slice(0, count).filter((c) => !isGone(c)).length;
+    for (const w of stretch.writes.values()) w.since = left(w.since);
+    stretch.calls = stretch.calls.filter((c) => !isGone(c));
   };
   const contains = (node, what, seen = new Set()) => {
     if (node === what) return true;
@@ -1054,6 +1078,7 @@ function cut(records, dispatch, about, most) {
     if (stretch && !away()) stretch.conditions.push({ node: length, outcome: false, key: 'empty' });
   };
   shadowEyes.write = (cell, node, object, key) => {
+    if (literals.isTable(object)) return; // What it holds stands in the formula that reads it
     movedIn(object, key);
     if (node.v instanceof Ref && node.v.id && !isScope(object.v) && isIndex(key.v)) listed.add(node.v.id);
     if (!first && cell && isCode(node.v)) putsHandler(cell, object, key, node);
@@ -1117,6 +1142,7 @@ function cut(records, dispatch, about, most) {
     stretch.writes.set(`f${f.code.number}.${name}`, { node, v: node.v, since: stretch.calls.length });
   };
   shadowEyes.call = (node, f) => {
+    if (stretch && !f.outside) literals.made(node, f);
     const was = step;
     call(node);
     if (step !== was) return picked(node, node.args[0]);
@@ -1164,6 +1190,7 @@ function cut(records, dispatch, about, most) {
   else shadow.run(stepsOf(records), most);
   finish(null);
   giveOneName(steps);
+  nameOutputs(steps, runs);
   const variables = namesOfVariables(records, runs);
   const programs = programsOf(records); // Copies of what the interpreter read, the newest last
   states?.done();
@@ -1202,12 +1229,6 @@ function namesOfVariables(records, runs) {
     }
   }
   return variables;
-}
-// Whether two keys are the same in every step, or in none: a number and another one, or places at a fixed distance.
-function alwaysApart(a, b) {
-  const parted = (f) => (f[0] === '+' && f[2][0] === 'num' && isNumber(f[2][1]) ? [f[1], f[2][1]] : [f, 0]);
-  const [[x], [y]] = [parted(a), parted(b)];
-  return (a[0] === 'num' && b[0] === 'num') || JSON.stringify(x) === JSON.stringify(y);
 }
 const MOST_PARTS = 12_000; // Of a formula: eight reads with a key that moves on at each need about 8,000
 const DEEPEST = 200;
