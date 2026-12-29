@@ -5,7 +5,7 @@ import { Places } from './places.js';
 
 // Calls that load something, put something into the page or write a style.
 const LOADS = new Set(
-  `after append appendChild appendRule before createContextualFragment decode importNode 
+  `after append appendChild appendRule before createContextualFragment decode importNode
   insertBefore insertRule load parseFromString prepend replace replaceChild replaceChildren
   replaceSync replaceWith setAttribute setAttributeNS setAttributeNode setHTMLUnsafe setProperty write writeln`.split(
     /\s+/,
