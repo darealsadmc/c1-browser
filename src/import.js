@@ -55,9 +55,9 @@ export function importRecording(store, files, { label = 'recorded', url, config 
   for (const [i, file] of files.entries()) {
     if (i) engine.nextPart();
     const fd = fs.openSync(file), piece = Buffer.alloc(PIECE);
-    try { for (let n; (n = fs.readSync(fd, piece, 0, PIECE, null));) items.push(...engine.feed(Buffer.from(piece.subarray(0, n))).filter(i => i.kind !== 'count')); } finally { fs.closeSync(fd); }
+    try { for (let n; (n = fs.readSync(fd, piece, 0, PIECE, null));) items.push(...engine.feed(Buffer.from(piece.subarray(0, n))).filter(i => i.kind !== 'count' && i.kind !== 'later')); } finally { fs.closeSync(fd); }
   }
-  items.push(...engine.rest()); requests.push(...wire.rest());
+  items.push(...engine.rest().filter(i => i.kind !== 'count')); requests.push(...wire.rest());
   // A worker is on a page, but does not say which. It is only named when its process has just one.
   const only = process => { const t = tops.get(process); return t?.size === 1 ? [...t][0] : undefined; };
   const pageOf = (frame, process) => frame ? frames.get(frame) ?? frame : only(process);

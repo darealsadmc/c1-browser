@@ -6,6 +6,7 @@ import { live } from './live.js';
 import { channel, readRights } from './channel.js';
 import { controlVerbs } from './control-verbs.js';
 import { noteVerbs } from './note-verbs.js';
+import { traceVerbs } from './trace-verbs.js';
 import { workVerbs } from './work-verbs.js';
 import { toolVerbs } from './tool-verbs.js';
 import { opener } from './opened.js';
@@ -218,6 +219,7 @@ export function harness(store, { mask = false, typed = false } = {}) {
     },
     ...noteVerbs(store, { str, int, flag, open, byModel: typed, alone, row, sessionOf: id => store.instance(id) }),
     ...workVerbs({ str, int, flag, open, store, typed, sessionOf: id => store.instance(id) }),
+    ...traceVerbs(store, { str, int, alone, sessionOf: id => store.instance(id) }),
     ...steps.verbs,
   };
   const secrets = new Secrets();

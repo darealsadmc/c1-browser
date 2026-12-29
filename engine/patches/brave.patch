@@ -131,7 +131,7 @@ index b4555c64f1..c049b61d4f 100644
  };
  
 diff --git a/browser/brave_content_browser_client.cc b/browser/brave_content_browser_client.cc
-index c2510a7cf8..21a35034a6 100644
+index c2510a7cf8..3716feeb67 100644
 --- a/browser/brave_content_browser_client.cc
 +++ b/browser/brave_content_browser_client.cc
 @@ -3,7 +3,11 @@
@@ -198,7 +198,7 @@ index c2510a7cf8..21a35034a6 100644
    if (process_type == switches::kRendererProcess) {
  #if BUILDFLAG(BRAVE_V8_ENABLE_DRUMBRAKE)
      if (base::FeatureList::IsEnabled(features::kBraveWebAssemblyJitless)) {
-@@ -1215,6 +1257,27 @@ void BraveContentBrowserClient::AppendExtraCommandLineSwitches(
+@@ -1215,6 +1257,44 @@ void BraveContentBrowserClient::AppendExtraCommandLineSwitches(
          translate::switches::kBraveTranslateUseGoogleEndpoint,
      };
      command_line->CopySwitchesFrom(browser_command_line, kSwitchNames);
@@ -209,6 +209,23 @@ index c2510a7cf8..21a35034a6 100644
 +      command_line->AppendSwitch(c1::kRecordSwitch);
 +      if (c1::Recording::Get()->replaying()) {
 +        command_line->AppendSwitch(c1::kReplaySwitch);
++        if (browser_command_line.HasSwitch(c1::kTraceSwitch)) {
++          const std::string traced =
++              browser_command_line.GetSwitchValueASCII(c1::kTraceSwitch);
++          command_line->AppendSwitchASCII(c1::kTraceSwitch, traced);
++          // The hook sees what the interpreter does and nothing else.
++          command_line->AppendSwitchASCII(
++              blink::switches::kJavaScriptFlags,
++              base::StrCat({command_line->GetSwitchValueASCII(
++                                blink::switches::kJavaScriptFlags),
++                            " --no-sparkplug --no-maglev --no-turbofan "
++                            "--no-flush-bytecode "
++                            "--no-enable-lazy-source-positions",
++                            traced.starts_with("level=wasm")
++                                ? " --trace-wasm --trace-wasm-memory "
++                                  "--no-wasm-tier-up"
++                                : ""}));
++        }
 +        if (browser_command_line.HasSwitch(c1::kReplayFastSwitch)) {
 +          command_line->AppendSwitch(c1::kReplayFastSwitch);
 +        }
@@ -450,7 +467,7 @@ index cff20abde2..2210022f41 100644
        break;
    }
 diff --git a/third_party/blink/renderer/includes.gni b/third_party/blink/renderer/includes.gni
-index bcff68b059..2160809e59 100644
+index bcff68b059..817cf04e80 100644
 --- a/third_party/blink/renderer/includes.gni
 +++ b/third_party/blink/renderer/includes.gni
 @@ -24,6 +24,7 @@ brave_blink_renderer_core_visibility =
@@ -461,7 +478,7 @@ index bcff68b059..2160809e59 100644
    "//brave/components/brave_page_graph/common:buildflags",
    "//brave/third_party/blink/renderer",
  ]
-@@ -31,6 +32,16 @@ brave_blink_renderer_core_public_deps = [
+@@ -31,6 +32,18 @@ brave_blink_renderer_core_public_deps = [
  brave_blink_renderer_core_sources = [
    "//brave/third_party/blink/renderer/bindings/core/webgl/webgl_farbled_extension_handler.cc",
    "//brave/third_party/blink/renderer/bindings/core/webgl/webgl_farbled_extension_handler.h",
@@ -473,12 +490,14 @@ index bcff68b059..2160809e59 100644
 +  "//brave/third_party/blink/renderer/core/c1/replay.h",
 +  "//brave/third_party/blink/renderer/core/c1/stops.cc",
 +  "//brave/third_party/blink/renderer/core/c1/stops.h",
++  "//brave/third_party/blink/renderer/core/c1/trace.cc",
++  "//brave/third_party/blink/renderer/core/c1/trace.h",
 +  "//brave/third_party/blink/renderer/core/c1/turn_order.cc",
 +  "//brave/third_party/blink/renderer/core/c1/turn_order.h",
    "//brave/third_party/blink/renderer/core/farbling/brave_session_cache.cc",
    "//brave/third_party/blink/renderer/core/farbling/brave_session_cache.h",
    "//brave/third_party/blink/renderer/core/resource_pool_limiter/resource_pool_limiter.cc",
-@@ -38,6 +49,7 @@ brave_blink_renderer_core_sources = [
+@@ -38,6 +51,7 @@ brave_blink_renderer_core_sources = [
  ]
  
  brave_blink_renderer_core_deps = [

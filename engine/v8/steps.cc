@@ -1,8 +1,12 @@
+#ifdef UNSAFE_BUFFERS_BUILD
+#pragma allow_unsafe_buffers  // Reads bytecode where V8 keeps it.
+#endif
+
 #include "steps.h"
 
 #include <cstdio>
+#include <map>
 #include <string>
-#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -18,6 +22,7 @@
 #include "src/objects/js-array-inl.h"
 #include "src/objects/js-function-inl.h"
 #include "src/objects/oddball-inl.h"
+#include "src/objects/scope-info-inl.h"
 #include "src/objects/script-inl.h"
 #include "src/objects/shared-function-info-inl.h"
 #include "src/objects/string-inl.h"
@@ -34,7 +39,6 @@ using i::interpreter::OperandType;
 using i::interpreter::Register;
 
 namespace {
-constexpr size_t kPiece = 64 * 1024;
 constexpr int kMostText = 1024;           // Of a text a script makes while it runs. How long it really is, is always said.
 constexpr int kMostConstant = 4 << 20;    // Of a text written in the script: a VM can keep its whole program there.
 
@@ -115,7 +119,8 @@ Gives WhatItGives(Bytecode b) {
 }  // namespace
 
 struct StepRecorder::Impl {
-  Impl(StreamWriter& writer, IdOf id_of, uint64_t limit, bool every_value) : writer(writer), id_of(std::move(id_of)), limit(limit), every_value(every_value) {}
+  Impl(StreamWriter& writer, IdOf id_of, uint64_t limit, bool every_value, const TraceHost& host)
+      : writer(writer), id_of(std::move(id_of)), every_value(every_value), host(host), blocks(writer, host, Kind::kSteps, limit) {}
 
   struct Frame { Address address; uint32_t code; int next; Bytecode last; bool wants; };
 
@@ -185,6 +190,11 @@ struct StepRecorder::Impl {
     } else if (i::IsJSTypedArray(o)) {
       what = "typed";
       about = ElementOf(i::Cast<i::JSTypedArray>(o)->GetElementsKind());
+    } else if (i::IsJSReceiver(o)) {
+      // An object of the browser goes by its interface, such as Navigator.
+      Tagged<i::Object> made = i::Cast<i::JSReceiver>(o)->map()->GetConstructor();
+      if (i::IsJSFunction(made) && i::Cast<i::JSFunction>(made)->shared()->IsApiFunction())
+        for (const char16_t c : TextOf(i::Cast<i::JSFunction>(made)->shared()->Name(), 100)) about += static_cast<char>(c);
     }
     out.Text(what);
     out.Text(about);
@@ -193,18 +203,21 @@ struct StepRecorder::Impl {
   uint32_t NumberOf(Tagged<i::BytecodeArray> array, Tagged<i::JSFunction> function) {
     Tagged<i::SharedFunctionInfo> shared = function->shared();
     Tagged<i::Script> script = i::Cast<i::Script>(shared->script());
+    // Pages of one process can share a script, and then each has its own functions made of the same code.
+    const uint32_t realm = host.realm ? host.realm(i::Isolate::Current(), function->native_context().ptr()) : 0;
     const uint64_t key = static_cast<uint64_t>(script->id()) << 32 | static_cast<uint32_t>(shared->StartPosition());
-    const auto [found, fresh] = codes.try_emplace(key, static_cast<uint32_t>(codes.size() + 1));
-    if (fresh) WriteCode(found->second, script->id(), shared, array);
+    const auto [found, fresh] = codes.try_emplace({key, realm}, static_cast<uint32_t>(codes.size() + 1));
+    if (fresh) WriteCode(found->second, realm, script->id(), shared, array);
     return found->second;
   }
-  void WriteCode(uint32_t number, int script, Tagged<i::SharedFunctionInfo> shared, Tagged<i::BytecodeArray> array);
+  void WriteCode(uint32_t number, uint32_t realm, int script, Tagged<i::SharedFunctionInfo> shared, Tagged<i::BytecodeArray> array);
 
   template <typename Read>
   void Step(Tagged<i::Object> accumulator, int offset, Tagged<i::BytecodeArray> array, Tagged<i::JSFunction> function, Address address, int width, Read slot) {
     const uint8_t* at = reinterpret_cast<const uint8_t*>(array->GetFirstBytecodeAddress()) + offset;
     const Bytecode b = Bytecodes::FromByte(*at);
     if (Bytecodes::IsPrefixScalingBytecode(b)) return;  // The next dispatch brings its operands.
+    blocks.Turn();
     const OperandScale scale = static_cast<OperandScale>(width);
     const int start = width == 1 ? offset : offset - 1;  // With its prefix, which is also where jumps go to
     const uint32_t code = NumberOf(array, function);
@@ -240,6 +253,7 @@ struct StepRecorder::Impl {
         Tagged<i::Context> c = i::Cast<i::Context>(where);
         if (context == Slot::kNamed) for (uint32_t depth = BytecodeDecoder::DecodeUnsignedOperand(operand(2), Bytecodes::GetOperandType(b, 2), scale); depth; depth--) c = c->previous();
         body.Varint(id_of(c));
+        if (host.now && named.insert(id_of(c)).second) WriteNames(id_of(c), c);
       } else {
         body.Varint(0);
       }
@@ -256,30 +270,40 @@ struct StepRecorder::Impl {
       const bool two = Bytecodes::NumberOfOperands(b) && Bytecodes::GetOperandType(b, 0) == OperandType::kReg;
       frame.wants = !i::IsNumber(accumulator) || (two && !i::IsNumber(reg(0)));
     }
-    if (out.out().size() >= kPiece) Flush();
+    if (blocks.size() >= TraceOut::kPiece) Flush();
+  }
+  // What the script calls the variables that closures share. V8 forgets the names of all others.
+  void WriteNames(uint32_t id, Tagged<i::Context> context) {
+    i::DisallowGarbageCollection no_gc;
+    Tagged<i::ScopeInfo> scope = context->scope_info();
+    std::string json = "[";
+    for (auto it : i::ScopeInfo::IterateLocalNames(scope, no_gc)) {
+      if (json.size() > 1) json += ',';
+      json += "[" + std::to_string(scope->ContextHeaderLength() + it->index()) + ",";
+      AppendJson(json, TextOf(it->name(), 200));
+      json += "]";
+    }
+    if (json.size() == 1) return;
+    writer.Begin(Kind::kContextNames, 0, host.now()).U64(Id::kObject, id).Latin1(Id::kValue, json + "]").Commit();
   }
   void Append(Packer& body) { out.out().insert(out.out().end(), body.out().begin(), body.out().end()); }
-  void Flush() {
-    const std::vector<uint8_t> bytes = std::exchange(out.out(), {});
-    if (bytes.empty()) return;
-    written += bytes.size();
-    writer.Begin(Kind::kSteps, 0, 0).Bytes(Id::kValue, bytes).Commit();
-  }
+  void Flush() { blocks.Flush(); }
 
   StreamWriter& writer;
   IdOf id_of;
-  const uint64_t limit;
   const bool every_value;
-  uint64_t written = 0;
-  Packer out;
+  const TraceHost host;
+  TraceOut blocks;
+  Packer& out = blocks.out();
   std::vector<Frame> frames;
-  std::unordered_map<uint64_t, uint32_t> codes;
+  std::map<std::pair<uint64_t, uint32_t>, uint32_t> codes;
   std::unordered_set<uint32_t> defined;
+  std::unordered_set<uint32_t> named;  // Contexts
 };
 
 // The bytecode of one function as JSON: {"params", "length", "code": [[offset, name, operands...]], "constants"}. Registers are texts such as "r1",
 // "a0" or "<this>"; a row of registers is its first and how many. A jump ends with its target.
-void StepRecorder::Impl::WriteCode(uint32_t number, int script, Tagged<i::SharedFunctionInfo> shared, Tagged<i::BytecodeArray> array) {
+void StepRecorder::Impl::WriteCode(uint32_t number, uint32_t realm, int script, Tagged<i::SharedFunctionInfo> shared, Tagged<i::BytecodeArray> array) {
   std::string json = "{\"params\":" + std::to_string(array->parameter_count()) + ",\"length\":" + std::to_string(array->length()) + ",\"code\":[";
   const uint8_t* first = reinterpret_cast<const uint8_t*>(array->GetFirstBytecodeAddress());
   Tagged<i::TrustedFixedArray> pool = array->constant_pool();
@@ -323,15 +347,16 @@ void StepRecorder::Impl::WriteCode(uint32_t number, int script, Tagged<i::Shared
   json += "]}";
   std::string name;
   for (const char16_t c : TextOf(shared->Name(), 200)) name += c < 128 ? static_cast<char>(c) : '?';
-  writer.Begin(Kind::kFunctionCode, 0, 0).U64(Id::kObject, number).U64(Id::kScript, script).U64(Id::kFunction, shared->StartPosition())
+  if (host.wait) host.wait();
+  writer.Begin(Kind::kFunctionCode, realm, host.now ? host.now() : 0).U64(Id::kObject, number).U64(Id::kScript, script).U64(Id::kFunction, shared->StartPosition())
       .U64(Id::kEnd, shared->EndPosition()).Latin1(Id::kName, name).Latin1(Id::kValue, json).Commit();
 }
 
-StepRecorder::StepRecorder(StreamWriter& writer, IdOf id_of, uint64_t limit, bool every_value)
-    : impl_(std::make_unique<Impl>(writer, std::move(id_of), limit, every_value)) {}
+StepRecorder::StepRecorder(StreamWriter& writer, IdOf id_of, uint64_t limit, bool every_value, const TraceHost& host)
+    : impl_(std::make_unique<Impl>(writer, std::move(id_of), limit, every_value, host)) {}
 StepRecorder::~StepRecorder() = default;
 void StepRecorder::Flush() { impl_->Flush(); }
-bool StepRecorder::full() const { return impl_->written > impl_->limit; }
+bool StepRecorder::full() { return impl_->blocks.full(); }
 void StepRecorder::OnDispatch(Tagged<i::Object> accumulator, int offset, Tagged<i::BytecodeArray> array, Tagged<i::JSFunction> function, Address frame, int width) {
   impl_->Step(accumulator, offset, array, function, frame, width, [frame](int from) { return Tagged<i::Object>(*reinterpret_cast<Address*>(frame + from)); });
 }

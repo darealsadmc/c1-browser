@@ -34,12 +34,14 @@ export class AnswerBook {
   #workers = new Set();
   #worlds = new Set();
   #old = new Map();
+  #keeps = false;
 
   add(r) {
     const thread = `${r.process}:${r.stream}`;
     const at = `${thread}:${r.realm}`;
     const f = r.fields;
     if (r.kind === 'StreamBegin' && f.type === 'worker') this.#workers.add(thread);
+    else if (r.kind === 'Turns') this.#keeps = true; // Every browser that writes these also keeps answers.
     else if (r.kind === 'RealmBegin') {
       this.#urls.set(at, f.url ?? '');
       this.#paths.set(at, f.path ?? '');
@@ -116,10 +118,20 @@ export class AnswerBook {
     this.#old.clear();
   }
 
+  // Nobody asked for anything. There is still something to replay: what ran, and in which order.
+  #silent() {
+    for (const at of this.#urls.keys()) {
+      const [process, stream, realm] = at.split(':').map(Number);
+      if (!this.#worlds.has(at)) this.#realm({ process, stream, realm }, at).exact = true;
+    }
+    return [...this.#realms.values()].filter((realm) => /^https?:/.test(realm.url));
+  }
+
   realms() {
     const exact = [...this.#realms.values()].filter((realm) => realm.exact);
     // A browser that keeps answers keeps all of them. A realm without any then never asked for one.
     if (exact.length) return exact.filter((realm) => realm.apis.size);
+    if (this.#keeps) return this.#silent();
     this.#fromCalls();
     return [...this.#realms.values()].filter((realm) => realm.apis.size);
   }
@@ -253,9 +265,10 @@ export function compareReplay(recorded, replay, { exact = true } = {}) {
   const differences = divergences.filter((d) => !isRename(d)).sort((a, b) => a.time - b.time);
   const total = Object.fromEntries(['calls', 'handedBack', 'real', 'left'].map((k) => [k, sum(pages, (p) => p[k])]));
   total.left = exact ? total.left + sum(unused, (r) => sum([...r.apis.values()], calls)) : 0;
+  const silent = !recorded.some((r) => r.apis.size);
   return {
     // An answer in another order is the recorded one, but the run was not the same.
-    same: exact && !problem && !!pages.length && !total.real && !total.left && !differences.length && !problems.length,
+    same: exact && !problem && (!!pages.length || silent) && !total.real && !total.left && !differences.length && !problems.length,
     ...total,
     renamed: sum(realms, (r) => calls((r.apis.get(RENAMED) ?? []).filter((run) => run.real))),
     pages,

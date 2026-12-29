@@ -60,7 +60,8 @@ class WasmCalls {
 
   // Which time this line gave the function these values, and whether that is worth a record. The time is 0 when it is not known.
   std::pair<uint64_t, bool> Same(const Function& f, uint64_t place, uint64_t values) {
-    const uint64_t count = same_.Count(reinterpret_cast<uintptr_t>(&f), place, values);
+    const ApiCalls::Place* same = same_.Count(reinterpret_cast<uintptr_t>(&f), place, values);
+    const uint64_t count = same ? same->count : 0;
     return {count, ApiCalls::Write(count ? count : f.calls)};
   }
 

@@ -20,7 +20,7 @@
 #include <vector>
 
 // Marks pointers into shared memory and short-lived references, which Chromium's checked pointers are not for.
-#if __has_include("base/memory/raw_ptr_exclusion.h")
+#if __has_include("base/memory/raw_ptr_exclusion.h") && __has_include("partition_alloc/pointers/raw_ptr_exclusion.h")
 #include "base/memory/raw_ptr_exclusion.h"
 #define C1_RAW RAW_PTR_EXCLUSION
 #else
@@ -33,6 +33,7 @@ struct RingHeader {
   alignas(64) std::atomic<uint64_t> head;  // Next byte to reserve; moved by writers.
   alignas(64) std::atomic<uint64_t> tail;  // Next byte to read; moved by the reader.
   alignas(64) std::atomic<uint64_t> dropped;
+  alignas(64) std::atomic<uint64_t> counting;  // Threads that have counted calls and not written the numbers yet.
 };
 
 struct RecordHeader {
@@ -90,6 +91,15 @@ class RingWriter {
     record->commit.store(kCommitted | static_cast<uint32_t>(payload.size()), std::memory_order_release);
     return true;
   }
+  // How many bytes the reader has made free. Others may use them first.
+  uint64_t room() const {
+    const uint64_t used = header_->head.load(std::memory_order_relaxed) - header_->tail.load(std::memory_order_acquire);
+    return used > capacity_ ? 0 : capacity_ - used;
+  }
+  void Counting(bool begins) {
+    if (begins) header_->counting.fetch_add(1, std::memory_order_relaxed);
+    else header_->counting.fetch_sub(1, std::memory_order_relaxed);
+  }
 
  private:
   bool Drop() {
@@ -136,6 +146,7 @@ class RingReader {
     return ReadResult::kCorrupt;
   }
   uint64_t dropped() const { return header_->dropped.load(std::memory_order_relaxed); }
+  uint64_t counting() const { return header_->counting.load(std::memory_order_relaxed); }
 
  private:
   C1_RAW RingHeader* const header_;
