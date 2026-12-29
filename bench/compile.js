@@ -256,6 +256,19 @@ export function compile(source, { seed = 1, merged = false, junk = false, inText
     return [opcode.get(i[0]), ...i.slice(1).map((o) => (typeof o !== 'object' ? o : 'to' in o ? at.get(o.to) : valueOf(o.value)))];
   }); // prettier-ignore
 
+  // Known answers: what stands at each address, in the words of the handlers.
+  const instructions = new Map();
+  let start = 0;
+  for (const i of code) {
+    if (i.label !== undefined) continue;
+    const [size, does, goes] = handlers.get(i[0]);
+    const operands = i.slice(1).map((o) => (typeof o === 'object' && 'to' in o ? at.get(o.to) : o));
+    instructions.set(start, { number: opcode.get(i[0]), name: i[0], length: size + 1, operands, does, goes });
+    start += size + 1;
+  }
+  // The registers at the beginning. Behind the arguments stand the names that the function uses and did not declare.
+  const registersFor = (args) => [...args, ...free.map((name) => globalThis[name])];
+
   const byte = (at) => (inText ? `C.charCodeAt(${at})` : `C[${at}]`);
   const body = shuffled(used, pick).map((name) => {
     const [size, does, goes = `p = p + ${size + 1};`] = handlers.get(name);
@@ -267,21 +280,33 @@ export function compile(source, { seed = 1, merged = false, junk = false, inText
   const head = junk ? 'let p = 0; let x = 7;' : 'let p = 0;';
   let interpreter = `function vm(C, r, K) { ${head} while (true) { const o = ${byte('p')}; ${body.join('\nelse ')} } }`;
   const words = inText ? literal(String.fromCharCode(...program)) : `[${program.map(literal)}]`;
-  let start = (list) => `${words}, [${list}]${inText ? `, [${constants.map(literal)}]` : ''}`;
+  const text = inText ? String.fromCharCode(...program) : program;
+  const given = (args) => [text, registersFor(args), ...(inText ? [constants] : [])]; // What vm() is called with
+  let layers = [{ instructions, registersFor, given }];
+  let call = (list) => `${words}, [${list}]${inText ? `, [${constants.map(literal)}]` : ''}`;
   for (let n = 0; n < nested; n++) {
     const outer = compile(interpreter, { seed: seed + n + 1 });
-    const inner = start;
+    const inner = call;
+    const [own] = outer.layers;
+    const [inside] = layers;
     ({ interpreter } = outer);
-    start = (list) => outer.start(inner(list));
+    const around = {
+      instructions: own.instructions,
+      registersFor: (args) => own.registersFor(inside.given(args)),
+      given: (args) => own.given(inside.given(args)),
+    };
+    layers = [around, ...layers];
+    call = (list) => outer.start(inner(list));
   }
-  const text = (v) => (typeof v === 'function' ? v.name : JSON.stringify(v));
+  const written = (v) => (typeof v === 'function' ? v.name : JSON.stringify(v));
   return {
     interpreter,
-    start,
+    start: call,
     program,
     params: [...params, ...free],
     opcode,
-    source: (args) => `${interpreter}\nvm(${start([...args.map(text), ...free].join(', '))})`,
+    layers, // The outermost VM first: { instructions, registersFor(args) }
+    source: (args) => `${interpreter}\nvm(${call([...args.map(written), ...free].join(', '))})`,
     expected: (args) => new Function(`return ${source}`)()(...structuredClone(args)),
   };
 }

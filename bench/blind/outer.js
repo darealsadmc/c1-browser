@@ -13,7 +13,7 @@ const ENDS_BLOCK = new Set(['jump', 'jumpfalse', 'jumptrue', 'return']);
 // What a handler does with its operands. Several ways to write one operation become several handlers with numbers of
 // their own.
 // `reads` names the operands in the order of the first way; every build shuffles the order for each handler.
-const WAYS = {
+export const WAYS = {
   add: ['r[d]=r[a]+r[b]', 'r[d]=r[a]+r[b]'],
   sub: ['r[d]=r[a]-r[b]', null],
   mul: ['r[d]=r[a]*r[b]'],

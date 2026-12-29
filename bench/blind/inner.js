@@ -8,7 +8,7 @@ const FIRST_LETTER = 35;
 const JUMPS = new Set(['jump', 'jumpfalse', 'jumptrue', 'return']);
 
 // What each instruction does, in the language of frontend.js. `w` is the number made of the last two letters.
-const DOES = {
+export const DOES = {
   add: 'r[a] = r[b] + r[c];',
   sub: 'r[a] = r[b] - r[c];',
   mul: 'r[a] = r[b] * r[c];',
