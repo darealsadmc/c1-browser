@@ -207,7 +207,30 @@ export function codesOf(records) {
   }
   return codes;
 }
-export const stepsOf = (records) => Buffer.concat(records.filter((r) => r.kind === 'Steps').map((r) => r.fields.value));
+/**
+ * All steps in one piece. The records then are views of that piece, so a trace of 200 MB is in memory once, however
+ * often this is asked.
+ */
+export function stepsOf(records) {
+  const all = records.filter((r) => r.kind === 'Steps').map((r) => r.fields);
+  if (!all.length) return Buffer.alloc(0);
+  const [{ value: first }] = all;
+  let end = first.byteOffset;
+  const isOne = all.every(({ value: { buffer, byteOffset, length } }) => {
+    const isNext = buffer === first.buffer && byteOffset === end;
+    end += length;
+    return isNext;
+  });
+  if (isOne) return Buffer.from(first.buffer, first.byteOffset, end - first.byteOffset);
+  const whole = Buffer.concat(all.map(({ value }) => value));
+  let at = 0;
+  for (const fields of all) {
+    const { length } = fields.value;
+    fields.value = whole.subarray(at, at + length);
+    at += length;
+  }
+  return whole;
+}
 
 export const isPureName = (name) => PURE.test(name) && !/^(apply|call)$/.test(name);
 const isPure = (v) => v instanceof Ref && v.what === 'native' && isPureName(v.about);
@@ -244,6 +267,13 @@ export const isCode = (v) => v instanceof Ref && /^(function|native|bound)$/.tes
 //   enter(frame, caller, passed), leave(frame, caller)
 //   everyRead                                 set for one node for each way to a place, not only for each place
 //   glanced(frame, range)                    a function that enter() gave a `text`, its result, was passed over
+// Objects or texts by the numbers that V8 gave them one after another. `isKept`: the first one with a number stays.
+const numbered = (list = [], isKept = false) => ({
+  get: (id) => list[id],
+  set(id, v) {
+    if (!isKept || list[id] === undefined) list[id] = v;
+  },
+});
 export class Shadow {
   steps = 0;
   skipped = 0; // Those of functions that were left out
@@ -253,8 +283,8 @@ export class Shadow {
   #codes;
   #eyes;
   #frames = [];
-  #objects = new Map();
-  #texts = new Map();
+  #objects = numbered();
+  #texts = numbered();
   #words = new Map();
   #long; // Texts of the script, for those that the steps have only the beginning of
   #cells = new Map(); // Place -> { node, epoch }, without `node` when it is only known what was there: { v, epoch }
@@ -355,9 +385,8 @@ export class Shadow {
   // already there, as after cut(). Then call run() with its position.
   begin({ frames, suspended, ghosts, lengths, objects, texts }) {
     // Shared with the check, which has read everything already.
-    const shared = (list) => ({ get: (id) => list[id], set: (id, v) => (list[id] ??= v) });
-    this.#objects = shared(objects);
-    this.#texts = shared(texts);
+    this.#objects = numbered(objects, true);
+    this.#texts = numbered(texts, true);
     this.#lengths = new Map(lengths);
     this.#ghosts = ghosts;
     this.#epoch = ++this.#epochs;
