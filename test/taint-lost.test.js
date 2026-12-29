@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Worker } from 'node:worker_threads';
+import { Shadow, stepsOf } from '../src/shadow.js';
 import { doubts, follow } from '../src/taint.js';
 import { run, skip } from './hook.js';
 
@@ -178,9 +179,9 @@ test('an answer of nothing beside a request is doubted', () => {
   assert.equal(doubts(records, [{ ...run, handed: [{}], odd: 2, unhandled: { New: 1 } }]).length, 2);
 });
 
-// Found by the verifier: following a view made with subarray() does not end and takes all memory. It runs in a thread
-// with a small heap, so that only the thread ends.
-test('a part of a typed array can be followed', { skip, timeout: 60000, todo: 'taint command' }, async () => {
+// A view and its buffer are each a reason for the other. Followed in a thread with a small heap, so that only the thread
+// ends if this never does.
+test('a part of a typed array can be followed', { skip, timeout: 60000 }, async () => {
   const { recording } = await run('Symbol.for(new Uint8Array(8).subarray(1, 4).join())', true, undefined, ['--steps']);
   const follower = `const { workerData: w } = require('node:worker_threads');
     import(w.taint).then(({ follow }) => follow(w.records));`;
@@ -193,10 +194,58 @@ test('a part of a typed array can be followed', { skip, timeout: 60000, todo: 't
   assert.equal(failed, null);
 });
 
-// Found by the verifier: the function lets the object through first and replaces its field afterwards.
-test('a field replaced while JSON is written', { skip, todo: 'taint command' }, async () => {
+// The function lets the object through first and replaces its field afterwards.
+test('a field replaced while JSON is written', { skip }, async () => {
   const source = `const d = 'k' + Date.now(); Symbol.for(JSON.stringify({ a: 1 }, (k, v) => (k ? d : v)));`;
   const { recording } = await run(source, true, undefined, ['--steps']);
   const names = follow(recording.records).handed.flatMap((h) => h.pieces.flatMap((p) => [...p.from.keys()]));
   assert.match(names.join(), /Date\.now|unknown/);
+});
+
+// Objects that hold what was made of them: each must have the sources of all, whichever is asked for first.
+const CIRCLES = {
+  'a list that holds its own text': "const o = [d, 'x']; o[1] = o.join(); o[2] = o.join(); Symbol.for(o[2] + o.length)",
+  'two objects that hold each other':
+    'const a = { n: 1 }, b = { n: 2 }; a.b = b; b.a = a; b.n = d; Object.assign(a, b); Symbol.for(String(Object.keys(a)) + a.n)',
+  'a view and its buffer':
+    'const b = new Uint8Array(8), v = b.subarray(1, 4); v[0] = d.charCodeAt(1); v.set(b.subarray(0, 2)); Symbol.for(b.join())',
+  'views of views':
+    'let v = new Uint8Array(64); v[9] = d.charCodeAt(1); for (let i = 0; i < 40; i++) v = v.subarray(0); Symbol.for(v.join())',
+  'lists sorted into each other':
+    'const l = [[d], [1]]; for (let i = 0; i < 30; i++) l[i % 2].push(l[(i + 1) % 2].slice().join()); Symbol.for(l[1].join())',
+};
+for (const [name, code] of Object.entries(CIRCLES)) {
+  test(`${name} ends, and the reading is there`, { skip, timeout: 30000 }, async () => {
+    const { recording } = await run(`const d = 'k' + Date.now(); ${code};`, true, undefined, ['--steps']);
+    const { handed, stopped } = follow(recording.records);
+    assert.equal(stopped, false);
+    const names = handed.flatMap((h) => h.pieces.flatMap((p) => [...p.from.keys()]));
+    assert.match(names.join(), /Date\.now/);
+  });
+}
+
+test('too many open values stop the search, and the answer says so', { skip }, async () => {
+  const source = 'let h = Date.now(); for (let i = 0; i < 500; i++) h = h * 31 | 0; Symbol.for(String(h))';
+  const { recording } = await run(source, true, undefined, ['--steps']);
+  const cut = follow(recording.records, undefined, { most: 100 });
+  const names = cut.handed.flatMap((h) => h.pieces.flatMap((p) => [...p.from.keys()]));
+  assert.deepEqual([cut.stopped, names], [true, ['unknown: stopped, more sources may exist']]);
+  assert.match(doubts(recording.records, [cut]).join(), /stopped, more sources may exist/);
+  assert.equal(follow(recording.records).stopped, false);
+});
+
+// V8's trace shows such a function as if the one before had called it, because it starts deeper in the machine's stack.
+test('callbacks that a built-in runs from deeper inside are not callbacks of each other', { skip }, async () => {
+  const code = `const seen = [];
+    function each(k, v) { seen.push(k); return v; }
+    function twice(x) { return JSON.stringify({ x }, each).length * 2; }
+    JSON.stringify({ a: { b: [1, 2] }, c: 3 }, each) + [3, 1, 2].map(twice) + seen.length`;
+  const { recording, result } = await run(code, true, undefined, ['--steps']);
+  const callers = [];
+  const enter = (frame, caller) => callers.push(`${caller?.code.name ?? 'nobody'} > ${frame.code.name}`);
+  const shadow = new Shadow(recording.records, { enter }).run(stepsOf(recording.records));
+  assert.equal(result, '{"a":{"b":[1,2]},"c":3}14,14,1412');
+  assert.deepEqual([shadow.odd, shadow.frames.length], [0, 1]);
+  const counts = Object.fromEntries([...Map.groupBy(callers, (c) => c)].map(([c, all]) => [c, all.length]));
+  assert.deepEqual(counts, { 'nobody > ': 1, ' > each': 6, ' > twice': 3, 'twice > each': 6 });
 });

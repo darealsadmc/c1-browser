@@ -10,6 +10,8 @@ import * as known from './taint-names.js';
 
 const NONE = new Map();
 const NESTED = 300; // Texts made of characters of texts made of characters...
+const MOST_OPEN = 1_000_000; // Values that wait for their sources at the same time, about 300 MB
+const STOPPED = 'unknown: stopped, more sources may exist';
 // The interface of an object of the browser, such as Navigator.
 const interfaceOf = (v) => (v instanceof Ref && v.what === 'object' ? v.about : '');
 const isList = (v) => v instanceof Ref && /^(Array|typed)$/.test(v.what);
@@ -26,27 +28,30 @@ export const threadsOf = (records) => [
 // What reached the outside. Each: { step, to, argument, path, pieces }, `pieces`: [{ text, from }] in order. `from`
 // maps the name of each source to 'value' (it went into the calculation) or 'choice' (it only picked what was read).
 // `calls`: how often something was handed to the outside at all, also constants. `odd` and `unhandled`: results that
-// came out differently on paper, and bytecodes nobody knows. With either, the answer can lack something.
+// came out differently on paper, and bytecodes nobody knows. `stopped`: a value had more sources than were looked for.
+// With any of these, the answer can lack something.
 // `read`: source -> the steps at which it was read.
 //
 // `wanted(handed)` picks those whose pieces also get `steps`: the steps of V8, in order, that made this piece or
-// something else of nothing but its sources. That costs memory, so it is only noted when it is asked for.
-export function follow(records, thread = threadsOf(records)[0], { wanted } = {}) {
+// something else of nothing but its sources. That costs memory, so it is only noted when it is asked for. `most`: how
+// many values may wait for their sources at the same time.
+export function follow(records, thread = threadsOf(records)[0], { wanted, most = MOST_OPEN } = {}) {
   const mine = records.filter((r) => `${r.process}:${r.stream}` === thread);
-  const taint = new Taint(mine, wanted);
+  const taint = new Taint(mine, wanted, most);
   const { shadow } = taint;
   shadow.run(stepsOf(mine));
-  const { handed, calls, read } = taint;
+  const { handed, calls, read, stopped } = taint;
   const { steps, odd, unhandled } = shadow;
-  return { handed, calls, read, steps, odd, unhandled: Object.fromEntries(unhandled) };
+  return { handed, calls, read, steps, stopped, odd, unhandled: Object.fromEntries(unhandled) };
 }
 
 // Why an answer can lack something, one sentence each. "Nothing left" is only true when this is empty.
 export function doubts(records, runs) {
   const out = [];
-  for (const { thread, odd, unhandled, handed } of runs) {
+  for (const { thread, odd, unhandled, stopped, handed } of runs) {
     const names = Object.keys(unhandled);
     if (names.length) out.push(`bytecodes that C1 does not know ran: ${names.join(', ')}`);
+    if (stopped) out.push('the search for sources was stopped, more sources may exist');
     if (odd) out.push(`${odd} results came out differently than in V8, so their sources can be wrong`);
     const mine = records.filter((r) => `${r.process}:${r.stream}` === thread);
     const scripts = new Set(mine.filter((r) => r.kind === 'FunctionCode').map((r) => r.fields.script));
@@ -62,6 +67,8 @@ export function doubts(records, runs) {
 const isNew = ({ op, name }) => op === 'call' && (name === 'fresh' || name === 'new');
 // Nodes of this file. A source is a place the browser told something, an unknown is one that nobody saw being written.
 const made = (args, name = '') => ({ op: 'made', name, args: args.filter(Boolean), v: OTHER });
+// Several reasons for one object: what they were made of counts, and not once more what the object itself holds.
+const together = (args) => ({ op: 'together', args, v: OTHER });
 const source = (name) => ({ op: 'source', args: [], v: OTHER, name });
 const unknown = (what) => source(`unknown: ${what}`);
 const SOME_OBJECT = unknown('a field of an object');
@@ -70,6 +77,7 @@ const SOME_FUNCTION = unknown('a function');
 class Taint {
   handed = [];
   calls = 0;
+  stopped = false; // Whether something had too many sources to look for all of them
   read = new Map(); // Name of a source -> the V8 steps at which it was read
   #when = new WeakMap();
   #fields = new Map(); // Object -> key -> node, as the script wrote them
@@ -92,9 +100,12 @@ class Taint {
   #caught = new Map(); // Value -> node, for the variable of a `catch`
   #nested = 0;
   #wanted;
+  #most;
+  #splitting = new Set();
 
-  constructor(records, wanted) {
+  constructor(records, wanted, most) {
     this.#wanted = wanted;
+    this.#most = most;
     this.#watched = new Set(
       records.filter((r) => r.kind === 'FunctionCode').map(({ fields: f }) => `${f.script}:${f.function}`),
     );
@@ -484,39 +495,70 @@ class Taint {
 
   // --- Where a value came from ---
 
-  // The chain of a hash is as long as its loop, so this keeps its own stack.
+  // The chain of a hash is as long as its loop, so this keeps its own stack. Objects can hold what was made of them, so
+  // nodes can form a circle: all that are in one are finished together, or one of them would lack what came later.
   sources(node) {
     const done = this.#sources.get(node);
     if (done) return done;
-    const stack = [{ node, inputs: null }];
+    const stack = [];
+    const open = new Map(); // Node -> its entry, until its sources are known
+    const members = []; // The open ones that are no more on the stack come after the one that they wait for
+    const enter = (next) => {
+      const letter = this.#letter(next);
+      const inputs = letter ? null : this.#inputs(next);
+      if (letter || inputs.every(([input]) => this.#sources.has(input))) {
+        this.#sources.set(next, letter ?? this.#join(next, inputs));
+        return;
+      }
+      const entry = { node: next, inputs, at: 0, index: members.length, low: members.length };
+      open.set(next, entry);
+      members.push(entry);
+      stack.push(entry);
+    };
+    enter(node);
     while (stack.length) {
+      if (members.length > this.#most) {
+        this.#stop(members);
+        break;
+      }
       const top = stack.at(-1);
-      if (this.#sources.has(top.node)) {
-        stack.pop();
+      if (top.at < top.inputs.length) {
+        const [input] = top.inputs[top.at++];
+        if (this.#sources.has(input)) continue;
+        const met = open.get(input);
+        if (met) top.low = Math.min(top.low, met.low);
+        else enter(input);
         continue;
       }
-      if (!top.inputs) {
-        const letter = this.#letter(top.node);
-        if (letter) {
-          this.#sources.set(top.node, letter);
-          continue;
-        }
-        top.inputs = this.#inputs(top.node);
-      }
-      // A value that is made of itself, through an object that holds its own maker, adds nothing new.
-      const open = top.inputs.filter(([input]) => !this.#sources.has(input) && !this.#open.has(input));
-      if (open.length) {
-        this.#open.add(top.node);
-        for (const [input] of open) stack.push({ node: input, inputs: null });
-        continue;
-      }
-      this.#sources.set(top.node, this.#join(top.node, top.inputs));
-      this.#open.delete(top.node);
       stack.pop();
+      if (top.low < top.index) {
+        const before = stack.at(-1);
+        before.low = Math.min(before.low, top.low);
+        continue;
+      }
+      const circle = members.splice(top.index);
+      this.#close(circle);
+      for (const { node: one } of circle) open.delete(one);
     }
     return this.#sources.get(node);
   }
-  #open = new Set();
+  #close(circle) {
+    for (let isNew = true; isNew;) {
+      isNew = false;
+      for (const { node, inputs } of circle) {
+        const from = this.#join(node, inputs);
+        if (circle.length > 1 && !same(from, this.#sources.get(node) ?? NONE)) isNew = true;
+        this.#sources.set(node, from);
+      }
+    }
+  }
+  // Better an answer that says that it is not whole than one that takes all memory.
+  #stop(members) {
+    this.stopped = true;
+    let all = new Map([[STOPPED, 'value']]);
+    for (const { inputs } of members) for (const [input] of inputs) all = union(all, this.#sources.get(input) ?? NONE);
+    for (const { node } of members) this.#sources.set(node, all);
+  }
 
   #join(node, inputs) {
     const own = this.#own(node);
@@ -573,6 +615,7 @@ class Taint {
       return [...value([from]), ...(typeof object.v === 'string' ? value([object]) : []), [key, 'choice']];
     }
     if (node.op === 'given') return value([this.#by.get(node)]);
+    if (node.op === 'together') return value(node.args);
     const args = [...node.args, ...(this.#back.get(node) ?? [])];
     if (!args.some(({ v }) => v instanceof Ref)) return value(args);
     // A calculation with an object asks it for a value; a typeof or a comparison of two objects does not.
@@ -608,7 +651,7 @@ class Taint {
   #rest(v) {
     const all = [this.#touched.get(v.id), this.#bytes.get(v.id)?.node, this.#known(v) ? null : SOME_OBJECT];
     const some = all.filter(Boolean);
-    return some.length > 1 ? made(some) : some[0];
+    return some.length > 1 ? together(some) : some[0];
   }
   #namesOf(node) {
     const { v } = node ?? {};
@@ -644,7 +687,12 @@ class Taint {
   }
   // The sources of every single character.
   #chars(node, depth = 0) {
-    if (!this.#letters.has(node)) this.#letters.set(node, this.#split(node, depth));
+    if (!this.#letters.has(node)) {
+      if (this.#splitting.has(node)) return Array(node.v.length).fill(this.sources(node));
+      this.#splitting.add(node);
+      this.#letters.set(node, this.#split(node, depth));
+      this.#splitting.delete(node);
+    }
     return this.#letters.get(node);
   }
   #split(node, depth) {

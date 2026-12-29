@@ -3,7 +3,7 @@ import { capture as run } from './capture.js';
 import { diff as compare, pick } from './diff.js';
 import { evidenceOf } from './evidence.js';
 import { live } from './live.js';
-import { channel, readRights } from './channel.js';
+import { channel, readRights, redacts } from './channel.js';
 import { controlVerbs } from './control-verbs.js';
 import { noteVerbs } from './note-verbs.js';
 import { traceVerbs } from './trace-verbs.js';
@@ -16,6 +16,7 @@ import { recordingVerbs } from './recording-verbs.js';
 import { profileOf } from './running.js';
 import { SECRET_HEADER } from './secret-sources.js';
 import { markOf, Secrets } from './secrets.js';
+import { settled } from './settled.js';
 import { stepVerbs } from './step-verbs.js';
 import { startVerbs } from './start-verbs.js';
 import { deobfuscateVerbs } from './deobfuscate-verbs.js';
@@ -37,12 +38,12 @@ const flag = description => ({ type: 'boolean', description });
 const KNOWN = new Set(['overview', 'events', 'why', 'value', 'show', 'request', 'follow', 'find', 'ask', 'code', 'payload']); // Answers about one session say how they are known
 const CODE = new Set(['source', 'scripts', 'picture', 'code', 'vm', 'deobfuscate', 'listing', 'variants', 'wasm']); // Code is full of words such as "password" that hold no secret.
 const TAKES_STORED = /cookie|storage|indexeddb|caches/i;
-const WRITTEN = 300; // Milliseconds
-const HIDES = 'What is marked <hidden is a cookie, stored value, token, password or card number of the person. C1_SECRETS=1 shows it';
-// Whoever wants the secrets of the person shown has to say so.
-export const hidesSecrets = () => process.env.C1_SECRETS !== '1';
-export function harness(store, { mask = hidesSecrets(), typed = false } = {}) {
-  const secret = v => mask ? markOf(String(v).length) : v;
+const HIDES = 'What is marked <hidden is a cookie, stored value, token, password or card number. The person can show them in C1 under Agents';
+const SHOWN = 'off: the person turned redaction off';
+// `mask` is for tests. Otherwise the setting is read for every answer, so that a click in C1 counts from the next one on.
+export function harness(store, { mask, typed = false } = {}) {
+  const masks = () => mask ?? redacts(readRights(profileOf(store)));
+  const secret = v => masks() ? markOf(String(v).length) : v;
   const headers = json => fromPage('header', { ...Object.fromEntries(Object.entries(JSON.parse(json ?? '{}')).map(([k, v]) => [k, SECRET_HEADER.test(k) ? secret(v) : v])) });
   // What kind of text a stored body is, for the comments in it.
   const written = hash => store.all("SELECT 1 FROM scripts WHERE hash=? AND kind<>'wasm'", hash).length ? 'script' : /(html|css|script)/.exec(store.all('SELECT mime FROM requests WHERE resp_body=? AND mime IS NOT NULL', hash)[0]?.mime ?? '')?.[1];
@@ -182,7 +183,7 @@ export function harness(store, { mask = hidesSecrets(), typed = false } = {}) {
       props: { id: int('Instance id'), recording: RECORDING },
       run: either('id', ({ id }) => sensors(store, id), unsaved.sensors),
     },
-    ...recordingVerbs(store, { str, int, flag, secret, typed, alone, hide: v => (mask ? secrets.hide(v).result : v), open }),
+    ...recordingVerbs(store, { str, int, flag, secret, typed, alone, hide: v => (masks() ? secrets.hide(v).result : v), open }),
     ...controlVerbs({ str, int, flag }, browser),
     ...toolVerbs({ str, int }, browser),
     show: {
@@ -252,7 +253,7 @@ export function harness(store, { mask = hidesSecrets(), typed = false } = {}) {
   // Everything that leaves passes here: answers, errors and what is told on the way. No verb can go around it, because
   // nobody outside gets a verb that can be run.
   const cleared = (input, answer, options) => {
-    if (!mask) return { result: answer, count: 0 };
+    if (!masks()) return { result: answer, count: 0 };
     secrets.learn(store, input, liveFiles());
     return secrets.hide(answer, options);
   };
@@ -274,12 +275,13 @@ export function harness(store, { mask = hidesSecrets(), typed = false } = {}) {
       e.message = cleared(input, e.message).result;
       throw e;
     }
-    // What stands on an open page now, the recorder may write down a moment later: it does so 20 times a second.
-    if (mask && verbs[name].acts !== undefined) await new Promise((r) => setTimeout(r, WRITTEN));
+    const isOpen = masks() && (verbs[name].acts !== undefined || input?.recording === 'live');
+    const filter = isOpen ? await settled() : undefined;
     const isStored = TAKES_STORED.test(input?.code ?? input?.api ?? ''); // All its values are the person's, also short ones and those the recorder has not written down yet.
     const { result, count } = cleared(input, answer, { isCode: CODE.has(name), isStored });
-    if (!count || Array.isArray(result) || typeof result !== 'object' || result.picture) return result;
-    const note = { hidden_values: count, hidden_note: HIDES };
+    if (!result || Array.isArray(result) || typeof result !== 'object' || result.picture) return result;
+    const isShown = typed && mask === undefined && !masks();
+    const note = { ...(count && { hidden_values: count, hidden_note: HIDES }), ...(filter && { filter }), ...(isShown && { hidden_values: SHOWN }) };
     return result.panel ? { ...result, told: { ...result.told, ...note } } : { ...result, ...note };
   };
   const step = (name, { text, code, ...input } = {}) => browser.step(name, J(input).slice(1, 160));

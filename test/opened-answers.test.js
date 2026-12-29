@@ -31,7 +31,8 @@ test('events, why, value and source say the same as for a saved session', async 
     // For requests the recording also has the step from the script to the network.
     assert.deepEqual(mine.because.slice(-theirs.because.length), theirs.because, what);
     if (!/^(read|called [A-Z])/.test(what)) continue;
-    const { event: a, ...value } = await call('value', { ...live, event });
+    const { event: a, filter, ...value } = await call('value', { ...live, event });
+    assert.match(filter, /last moment/, 'only an open page can keep something new');
     const { event: b, ...kept } = await call('value', { event: there.get(what) });
     assert.notEqual(a, undefined, b);
     assert.deepEqual(value, kept, what);
