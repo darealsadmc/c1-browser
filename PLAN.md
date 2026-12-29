@@ -314,7 +314,7 @@ Built on what exists: exact formulas of handlers, `what_if`, `probe_map`, `extra
 - [x] Live view saved in recordings | M2 | 3 | JavaScript | Every live session is stored and can be read back, with the exact recorder file beside it
 - [x] Reopen a saved session | M2 | 1 | JavaScript | The same screen for a past session, with the event number to give to an agent or cite in a note
 - [x] Shared data model | M2 | 3 | JavaScript | One number for each event, script, function, request and note in every command. A note can also hold an event of the open browser, whose number ends with it, in words
-- [x] Evidence labels | M2 | 2 | JavaScript | Every answer about a session says whether it was seen live or in a replay, and every note whether it is a suggestion, tested or confirmed
+- [x] Evidence labels | M2 | 2 | JavaScript | Every answer about a session says whether it was seen live or in a replay, for both when it compares two, and every note whether it is a suggestion, tested or confirmed. Not yet: the hits of `search`, which can stand in several sessions
 - [x] overview command | M2 | 1 | JavaScript | A short summary, page by page, so an agent never starts from thousands of raw events
 - [x] events command | M2 | 1 | JavaScript | What ran, was read, sent or stored, filtered by page, kind or any text in the event
 - [x] why command | M2 | 2 | JavaScript | The chain of causes behind any event, with unknown links marked

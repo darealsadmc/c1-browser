@@ -181,6 +181,9 @@ the person said yes. This holds on every level of rights, because an address alo
 - What an agent writes into the notebook is a suggestion until a test in a replay supports it or a person confirms it.
 - Both belong to the words and the evidence they were given for. When one of them changes, the entry begins again: `note` says who
   changed it, when, and what it was before, and `revised` keeps the earlier versions. No test overrules what a person decided.
+- Every answer about a session says in `evidence` whether it was seen live, in a replay, or read from a file, for two recordings one after
+  the other, and whether it was run again offline for this answer. It is added in one place (`src/evidence.js`), so a new tool has it by
+  itself. `search` and `body` with a digest do not have it, because the same text can stand in several sessions.
 
 What this does not hold back: what an agent types into a page or runs in it, on a site it may use, and links it follows there. A page that
 has already talked an agent into something can get it to write down there what it knows from elsewhere.

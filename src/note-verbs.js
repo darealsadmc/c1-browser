@@ -1,7 +1,7 @@
 // The notebook. What a model writes is a suggestion until a test in a replay supports it or a person confirms it; the
 // note says which. Both belong to the words and the evidence they were given for: when one of these changes, the entry
 // begins again and says who changed it, when, and what it was before. What a person decided stands above any test.
-import { evidenceOf } from './evidence.js';
+import { EVIDENCE, evidenceOfSession, sessionWith } from './evidence.js';
 import { experiment, EXPECT, MOST, whatIf } from './experiment.js';
 import * as unsaved from './opened-answers.js';
 import { fromPage, render } from './untrusted.js';
@@ -56,13 +56,8 @@ export function noteVerbs(store, { str, int, flag, open, byModel, alone, row, se
       list
         .map((r) => {
           const [kind, id] = r.split(':');
-          if (kind === 'live') return evidenceOf(store, { recording: 'live' });
-          return evidenceOf(store, {
-            id:
-              kind === 'instance'
-                ? Number(id)
-                : store.all(`SELECT instance FROM ${TABLES[kind]} WHERE id=?`, Number(id))[0]?.instance,
-          });
+          if (kind === 'live') return EVIDENCE.live;
+          return evidenceOfSession(store, kind === 'instance' ? Number(id) : sessionWith(store, TABLES[kind], id));
         })
         .filter(Boolean),
     ),
