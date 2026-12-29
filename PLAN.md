@@ -207,7 +207,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 ## Deobfuscation
 
 - [~] String decoder resolving | M4 | 4 | JavaScript | `c1 deobfuscate` puts decoded strings in their places, also those of calls that never ran. Tested on javascript-obfuscator with rc4 and base64 lists and on js-confuser. Missing: a decoder that looks at arguments.length, or whose name later gets another function, is taken for a pure one, and the code then gives other texts than the original
-- [x] Opaque constant folding | M4 | 3 | JavaScript | Disguised constants, conditions with one answer, values kept in objects and lists, functions that only do one operation
+- [~] Opaque constant folding | M4 | 3 | JavaScript | Disguised constants, conditions with one answer, values kept in objects and lists, functions that only do one operation. Right in 191 of 204 hostile small programs. Wrong: a default value that reads an outer name the body declares too, and an object or list that is read before it exists
 - [~] Control-flow unflattening | M4 | 7 | JavaScript | Blocks ordered by a text (`3|0|1|2`) stand in order again. Missing: state machines, such as js-confuser's, whose next block is a sum of many numbers
 - [ ] Synced source view | M4 | 4 | TypeScript | Readable code beside the original, following execution
 - [~] Slice to source | M5 | 6 | JavaScript | Only the code that produced one output field, as a small script that was run and gave the recorded value (`extract`). Hashes and ciphers come out of a VM as loops that are right for other inputs too. Missing: both ways of a decision that hung on an input (a bitwise CRC-32 is one long way through it), and values from callbacks of built-ins
@@ -257,7 +257,7 @@ Built on what exists: exact formulas of handlers, `what_if`, `probe_map`, `extra
 
 - [x] Labelled repeat captures | M1 | 1 | JavaScript | capture(site, 20)
 - [x] Diff with a noise floor | M1 | 3 | JavaScript | Constant, machine-specific or signal
-- [x] Nested payload fields | M1 | 1 | JavaScript | Looks inside JSON and base64
+- [~] Nested payload fields | M1 | 1 | JavaScript | Looks inside JSON, forms, base64, hex, JWTs and compressed texts, up to 8 layers. Wrong: of a name that comes three times or more, values are lost; forms whose first name has brackets stay closed; whole numbers with more than 15 digits are shown rounded
 - [~] One-click challenge bundle | M2 | 3 | C++, JavaScript | `bundle` puts a recording into one file: pages, scripts, requests with headers, cookies and the answers of the browser. `import` reads it on another computer, checks every part against its digest and passes the same door as any recording. Tested with recordings written by a test. Missing: a button in the C1 page, a replay of an imported bundle on a second computer, and only one page of a visit instead of all of it
 - [~] Key-matched bundles | M2 | 4 | C++, JavaScript | A bundle says for each page how many random values, times and other answers it gives back, and lists what a replay will lack: the seed and keys of a session that kept none, answers of the server that are not there, lost parts. It is looked up again on import and never believed. Missing: keys the browser made itself (`generateKey`) are not recorded, only what they gave; a real protected page
 - [ ] Decoded program in the bundle | M4 | 2 | Rust | Proves the bundle decodes back to the bytecode that ran
@@ -366,7 +366,7 @@ Built on what exists: exact formulas of handlers, `what_if`, `probe_map`, `extra
 - [~] List of kept recordings | M2 | 2 | C++, JavaScript | The page lists them with date, first sites and size, and opens one with one press. Missing: the engine does not answer `kept` and `kept/<name>/<part>/<offset>` yet, see docs/INTERFACE.md; until then the page only opens files
 - [x] Views for researchers | M2 | 3 | JavaScript | Cards and sentences are gone. Dense sortable tables with exact API names, arguments, values, script:line:column, offsets and digests, and a detail page for every API and script
 - [x] A filter language | M2 | 2 | JavaScript | host:cloudflare status:4xx down:>10k -type:font script:54 /pattern/ in every view
-- [x] Copy as cURL, fetch, JSON and TSV | M2 | 1 | JavaScript | One request with its headers and body as a command, or a whole table for a spreadsheet; bytes as a hex dump
+- [~] Copy as cURL, fetch, JSON and TSV | M2 | 1 | JavaScript | One request with its headers and body as a command, or a whole table for a spreadsheet; bytes as a hex dump. Wrong: curl reads {a,b} and [1-3] in an address as a list, so another address is sent, or two
 - [x] Keys for everything | M2 | 1 | JavaScript | / for the filter, arrows or j and k for rows, 1 to 7 for views
 - [x] Code view for minified code | M3 | 3 | JavaScript | Every script laid out by our own tokenizer, each line with its line:column in the file, folding, search (text, pattern, place, offset), marks with the last value at every recorded call, and the way from a call to its function, from a function to its callers, and back
 - [ ] Every use of a name | M3 | 3 | JavaScript | Click a variable and see all its uses in its scope. The tokenizer knows no scopes, so this needs a parser for the function in sight
