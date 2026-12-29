@@ -27,13 +27,16 @@ blob
 body
 both
 browsers
+built_in
 c1
 c1/picture
 call
 caller
+callers
 calls
 change
 changed
+changed_at
 changes_by_itself
 closed
 code
@@ -52,6 +55,7 @@ differences
 different_values
 differs
 element
+elements
 encoding
 ended
 ended_later
@@ -109,6 +113,8 @@ made_by
 means
 measured
 megabytes
+memory_reads
+memory_writes
 message
 messages
 mime
@@ -144,6 +150,7 @@ picture
 place
 places
 plain
+position
 process
 ran
 ran_length
@@ -165,6 +172,7 @@ request
 requests
 resp_headers
 result
+returned
 row
 run
 running
@@ -194,6 +202,7 @@ stack
 state
 status
 steps
+still_open
 stops
 store
 stores

@@ -49,6 +49,28 @@ test('reads turns and says in words what each was', () => {
   ]);
 });
 
+test('frames that run the same script are told apart', () => {
+  const book = new OrderBook();
+  const stack = [{ script: 7, line: 3, column: 9 }];
+  const inside = (realm, kind, fields) => ({ ...record(kind, fields), realm });
+  [
+    record('StreamBegin', { type: 'page' }),
+    record('RealmBegin', { url: 'https://t.example/', path: '0' }),
+    inside(2, 'RealmBegin', { url: 'https://t.example/ad', path: '0/0' }),
+    inside(3, 'RealmBegin', { url: 'https://t.example/ad', path: '0/1' }),
+    record('Cause', { task: 1, type: 5, name: 'Window.onmessage', path: '0/1' }),
+    inside(2, 'Cause', { task: 2, type: 1, name: 'setTimeout', stack }),
+    inside(3, 'Cause', { task: 3, type: 1, name: 'setTimeout', stack }),
+    record('Cause', { task: 4, type: 2, name: 'message', cause: 1 }),
+    record('Turns', { offset: 0, value: varints([4, 1, 5, 2, 1, 5, 3, 1, 5]) }),
+  ].forEach((r) => book.add(r));
+  const [{ turns }] = book.threads();
+  assert.deepEqual(
+    turns.map(([what]) => what),
+    ['message Window.onmessage of 0/1', 'task setTimeout from :3:9 in 0/0', 'task setTimeout from :3:9 in 0/1'],
+  );
+});
+
 test('reads the turns the C++ side packed', () => {
   const book = new OrderBook();
   const { records } = readRecording(fs.readFileSync(path.join(import.meta.dirname, 'data/answers.c1rec')));

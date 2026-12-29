@@ -20,7 +20,7 @@
 #include <vector>
 
 // Marks pointers into shared memory and short-lived references, which Chromium's checked pointers are not for.
-#if __has_include("base/memory/raw_ptr_exclusion.h")
+#if __has_include("base/memory/raw_ptr_exclusion.h") && __has_include("partition_alloc/pointers/raw_ptr_exclusion.h")
 #include "base/memory/raw_ptr_exclusion.h"
 #define C1_RAW RAW_PTR_EXCLUSION
 #else
@@ -90,6 +90,11 @@ class RingWriter {
     if (!payload.empty()) std::memcpy(record + 1, payload.data(), payload.size());
     record->commit.store(kCommitted | static_cast<uint32_t>(payload.size()), std::memory_order_release);
     return true;
+  }
+  // How many bytes the reader has made free. Others may use them first.
+  uint64_t room() const {
+    const uint64_t used = header_->head.load(std::memory_order_relaxed) - header_->tail.load(std::memory_order_acquire);
+    return used > capacity_ ? 0 : capacity_ - used;
   }
   void Counting(bool begins) {
     if (begins) header_->counting.fetch_add(1, std::memory_order_relaxed);

@@ -25,6 +25,7 @@ class UnguessableToken;
 namespace blink {
 
 class ExecutionContext;
+class Frame;
 
 // Says how long a timer still waits, or makes it go off at once. Nothing when it is gone.
 using C1Hurry = base::RepeatingCallback<std::optional<base::TimeDelta>(bool now)>;
@@ -90,6 +91,11 @@ CORE_EXPORT void C1TimerSet(const void* task, C1Hurry hurry);
 // for shared workers and service workers.
 CORE_EXPORT void C1WorkerMade(ExecutionContext* maker, const base::UnguessableToken& worker);
 CORE_EXPORT std::string C1WorkerPath(const base::UnguessableToken& worker);
+// The same for a frame, whichever process it lives in. Empty when it is gone.
+CORE_EXPORT std::string C1FramePath(const Frame* frame);
+// Ports have no place among the frames, so they are counted in the order their page or worker got them: "port 3".
+CORE_EXPORT void C1PortMade(ExecutionContext* owner, const void* port);
+CORE_EXPORT std::string C1PortName(const void* port);
 
 }  // namespace blink
 

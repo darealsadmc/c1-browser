@@ -22,6 +22,8 @@ inline constexpr char kRecordPrivateSwitch[] = "c1-record-private";
 inline constexpr char kReplaySwitch[] = "c1-replay";
 // Browser and page processes: do not wait for a timer that comes next in the recording.
 inline constexpr char kReplayFastSwitch[] = "c1-replay-fast";
+// Browser and page processes, with a replay: what V8's interpreter hook writes, see core/c1/trace.cc. Everything then runs in the interpreter.
+inline constexpr char kTraceSwitch[] = "c1-trace";
 inline constexpr char kResolverSwitch[] = "host-resolver-rules";  // Chromium's
 inline constexpr char kNoServers[] = "MAP * ~NOTFOUND";
 inline constexpr uint64_t kRingCapacity = 16 << 20;

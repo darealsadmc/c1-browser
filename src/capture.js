@@ -12,18 +12,20 @@ const J = JSON.stringify;
 
 // Records one page load as an instance. With `replay`, every request is answered from that instance instead of the network, and in our own
 // browser every answer an API gave as well (replay.js). How well that went is in the settings of the new instance, under `replay`.
+// `flags` are for V8, in a replay.
+// `recorded(file)` may read what the engine wrote; then a page is not done while that still grows.
 // `steer(run)` takes the browser over: the page is only recorded until its promise ends, and nothing is worked out from that afterwards.
 export async function capture(store, url, opts = {}) {
-  const { label = '', idle = 1500, timeout = 30000, manual = false, headless = false, args = [], shields = false, replay, functions = false, files, steer } = opts;
+  const { label = '', idle = 1500, timeout = 30000, manual = false, headless = false, args = [], shields = false, replay, functions = false, files, steer, recorded, flags } = opts;
   const dir = fs.mkdtempSync(path.join(store.dir, 'engine-')), record = path.join(dir, 'engine.c1rec');
   try {
-    return await captureIn(record, store, url, { label, idle, timeout, manual, headless, args, shields, replay, functions, files, steer });
+    return await captureIn(record, store, url, { label, idle, timeout, manual, headless, args, shields, replay, functions, files, steer, recorded, flags });
   } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 }
-async function captureIn(record, store, url, { label, idle, timeout, manual, headless, args, shields, replay, functions, files, steer }) {
+async function captureIn(record, store, url, { label, idle, timeout, manual, headless, args, shields, replay, functions, files, steer, recorded, flags }) {
   const source = replay && tapeOf(store, replay), tape = source?.tape && path.join(path.dirname(record), 'tape.c1rec');
   if (tape) fs.writeFileSync(tape, store.get(source.tape));
-  const browser = await launch({ headless, shields, record, files, args: [...replay ? replaySwitches(tape, source?.exact) : [], ...args] });
+  const browser = await launch({ headless, shields, record, files, args: [...replay ? replaySwitches(tape, source?.exact, flags) : [], ...args] });
   const { cdp } = browser;
   const instance = store.insert('instances', { label, url, started: new Date().toISOString(), browser: browser.product, config: J({ args, shields, replayOf: replay?.id }) });
   const gap = (what, detail) => store.insert('gaps', { instance, what, detail: String(detail) });
@@ -102,7 +104,16 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
     if (manual) await cdp.closed;
     else {
       const end = Date.now() + timeout;
-      while (Date.now() < end && !((loaded || nav.errorText) && !inflight.size && !pending.size && Date.now() - lastActivity > idle)) await sleep(50);
+      let written = 0;
+      const grows = () => {
+        const { size } = fs.statSync(record);
+        if (size !== written) lastActivity = Date.now();
+        written = size;
+      };
+      while (Date.now() < end && !((loaded || nav.errorText) && !inflight.size && !pending.size && Date.now() - lastActivity > idle)) {
+        await sleep(50);
+        if (recorded) grows();
+      }
       if (Date.now() >= end) gap('timeout', `page still active after ${timeout}ms (${inflight.size} requests open)`);
       const { cookies } = await cdp.send('Storage.getCookies');
       store.update('instances', instance, { cookies: J(cookies) });
@@ -117,7 +128,10 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
     await Promise.all(pending);
     store.update('instances', instance, { ended: new Date().toISOString() });
   }
-  if (browser.recording) keepEngine();
+  if (browser.recording) {
+    recorded?.(record);
+    keepEngine();
+  }
   return instance;
 
   // How often each function ran. A worker that has ended takes its count with it.

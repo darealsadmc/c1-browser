@@ -43,7 +43,9 @@
 #include "brave/third_party/blink/renderer/core/c1/look.h"
 #include "brave/third_party/blink/renderer/core/c1/replay.h"
 #include "brave/third_party/blink/renderer/core/c1/stops.h"
+#include "brave/third_party/blink/renderer/core/c1/trace.h"
 #include "brave/third_party/blink/renderer/core/c1/turn_order.h"
+#include "brave/v8/include/v8-c1-locals.h"
 #include "brave/v8/include/v8-c1-replay.h"
 #include "brave/v8/include/v8-c1.h"
 #include "mojo/public/cpp/bindings/shared_remote.h"
@@ -389,6 +391,7 @@ class Stream : public C1Answers::Recorder {
   }
   ~Stream() override {
     Existing() = nullptr;
+    trace_.reset();
     answers_.Flush();
     WriteTurns();
     WriteCounts();
@@ -432,6 +435,14 @@ class Stream : public C1Answers::Recorder {
     last_realm_key_ = key;
     return last_realm_ = it->second;
   }
+  // For the V8 hook, which may write nothing about a realm that is new here.
+  static uint32_t KnownRealm(v8::Isolate* isolate, v8::Local<v8::Context> of) {
+    ExecutionContext* context = Existing() ? ToExecutionContext(of) : nullptr;
+    if (!context) return 0;
+    const DOMWrapperWorld* world = SeparateWorld(isolate, of);
+    const auto found = Existing()->realms_.find(std::pair(context->GetExecutionContextToken().value(), world ? world->GetWorldId() : 0));
+    return found == Existing()->realms_.end() ? 0 : found->second;
+  }
   // Where script is running now, 0 for nowhere.
   uint32_t RealmHere(v8::Isolate* isolate) {
     if (!isolate->InContext()) return 0;
@@ -445,7 +456,10 @@ class Stream : public C1Answers::Recorder {
     // The same frame number the debugging interface uses, so records and pages can be matched.
     if (auto* window = DynamicTo<LocalDOMWindow>(context); window && window->GetFrame())
       r.Latin1(Id::kFrame, window->GetFrame()->GetDevToolsFrameToken().ToString()).Latin1(Id::kTop, window->GetFrame()->Tree().Top().GetDevToolsFrameToken().ToString());
-    if (const std::string path = world ? std::string() : PathOf(context); !path.empty()) r.Latin1(Id::kPath, path);
+    if (const std::string path = world ? std::string() : PathOf(context); !path.empty()) {
+      r.Latin1(Id::kPath, path);
+      if (C1Replaying() && path != "0" && context->IsWindow()) inside_of_.insert_or_assign(realm, " in " + path);
+    }
     if (world) {
       r.U64(Id::kWorld, static_cast<uint64_t>(world->GetWorldId()));
       PutText(r, Id::kName, world->IsIsolatedWorld() ? world->NonMainWorldHumanReadableName() : String());
@@ -469,7 +483,7 @@ class Stream : public C1Answers::Recorder {
     for (const auto& f : callers) what = c1::ApiCalls::Mix(c1::ApiCalls::Mix(what, static_cast<uint64_t>(f.script) << 32 | f.line), f.column);
     const auto [number, fresh] = causes_.Add(what, because);
     if (!fresh) return number;
-    if (C1Replaying()) Describe(number, type, name, callers, script, sender, because);
+    if (C1Replaying()) Describe(number, realm, type, name, callers, script, sender, because);
     auto r = writer_.Begin(Kind::kCause, realm, Now());
     r.U64(Id::kTask, number).U64(Id::kType, static_cast<uint64_t>(type)).Latin1(Id::kName, name);
     if (message) r.U64(Id::kEdge, message);
@@ -483,18 +497,28 @@ class Stream : public C1Answers::Recorder {
     return number;
   }
   // Keeps a reason as the same text that OrderBook in order.js makes of its record, because the recorded order is told in those.
-  void Describe(uint64_t number, c1::CauseType type, std::string_view name, std::span<const c1::StackFrame> callers, uint32_t script, std::string_view sender, uint64_t because) {
+  void Describe(uint64_t number, uint32_t realm, c1::CauseType type, std::string_view name, std::span<const c1::StackFrame> callers, uint32_t script, std::string_view sender, uint64_t because) {
     static constexpr auto kTypes = std::to_array<std::string_view>({"", "task", "event", "callback", "answer", "message", "several answers", "script"});
     auto address = [this](uint32_t id) { auto it = addresses_.find(id); return it == addresses_.end() ? std::string() : it->second; };
     std::string text(kTypes[static_cast<size_t>(type)]);
     if (!name.empty()) text += " " + std::string(name);
     // The event that hands over a message: the message says more, because it names its sender.
-    if (type == c1::CauseType::kEvent && TextOf(because).starts_with("message ")) text = TextOf(because);
+    const bool hands_over = type == c1::CauseType::kEvent && TextOf(because).starts_with("message ");
+    if (hands_over) text = TextOf(because);
     if (!callers.empty()) text += " from " + address(callers[0].script) + ":" + base::NumberToString(callers[0].line) + ":" + base::NumberToString(callers[0].column);
     else if (script) text += " " + address(script);
     else if (!sender.empty()) text += " of " + std::string(sender);
+    if (!hands_over) text += PlaceOf(realm);
     if (texts_.size() >= c1::Causes::kMost) texts_.clear();  // Those are not waited for any more.
     texts_.insert_or_assign(number, std::move(text));
+  }
+  // Frames of one page can run the same script. This tells them apart; the outermost page goes without.
+  std::string PlaceOf(uint32_t realm) const {
+    auto it = inside_of_.find(realm);
+    return it == inside_of_.end() ? std::string() : it->second;
+  }
+  bool MessageMustWait(ExecutionContext* context, const char* api, const std::string& from) {
+    return order_.MustWait(context, base::StrCat({"message ", api, from.empty() ? "" : " of ", from, PlaceOf(Realm(context))}), 0);
   }
   std::string TextOf(uint64_t cause) const {
     auto it = texts_.find(cause);
@@ -584,7 +608,7 @@ class Stream : public C1Answers::Recorder {
   }
 
   static bool ScriptRunning(v8::Isolate* isolate) {
-    if (!isolate || !isolate->InContext()) return false;
+    if (!isolate || !isolate->InContext() || !v8::c1::MayBeRunning(isolate)) return false;
     v8::HandleScope scope(isolate);
     return v8::StackTrace::CurrentStackTrace(isolate, 1)->GetFrameCount() > 0;
   }
@@ -612,7 +636,9 @@ class Stream : public C1Answers::Recorder {
   void TakeOrder(const mojo_base::BigBuffer& order) override { order_.Load(order); }
   std::string PathOf(ExecutionContext* context) override {
     if (!IsA<LocalDOMWindow>(context)) return WorkerPaths::Get().Of(context->GetExecutionContextToken().value());
-    const Frame* frame = To<LocalDOMWindow>(context)->GetFrame();
+    return FramePath(To<LocalDOMWindow>(context)->GetFrame());
+  }
+  static std::string FramePath(const Frame* frame) {
     if (!frame) return {};
     std::string path;
     for (; const Frame* parent = frame->Tree().Parent(); frame = parent) {
@@ -621,6 +647,14 @@ class Stream : public C1Answers::Recorder {
       path = "/" + base::NumberToString(number) + path;
     }
     return "0" + path;
+  }
+  void AddPort(ExecutionContext* owner, const void* port) {
+    static constexpr size_t kMostPorts = 20000;
+    if (ports_.size() < kMostPorts || ports_.contains(Address(port))) ports_[Address(port)] = ++port_numbers_[owner->GetExecutionContextToken().value()];
+  }
+  std::string PortName(const void* port) const {
+    auto it = ports_.find(Address(port));
+    return it == ports_.end() ? std::string() : base::StrCat({"port ", base::NumberToString(it->second)});
   }
   void AddWorker(ExecutionContext* maker, const base::UnguessableToken& worker) {
     const std::string path = PathOf(maker);
@@ -817,6 +851,10 @@ class Stream : public C1Answers::Recorder {
     if (script.kind == v8::c1::ReadyScript::kWasm) r.Bytes(Id::kSource, {script.wasm, script.wasm_size});
     else if (!script.source.IsEmpty()) PutV8(r, Id::kSource, isolate, script.source);
     r.Commit();
+    if (C1Trace::On()) {
+      if (!trace_) trace_.emplace(writer_, KnownRealm);
+      trace_->OnScript(script, realm);
+    }
   }
 
   void OnApiCall(const v8::c1::ApiCall& call) {
@@ -839,12 +877,16 @@ class Stream : public C1Answers::Recorder {
       Expect(Realm(CurrentExecutionContext(isolate)), base::StrCat({Latin1(isolate, call.interface_name), ".", Latin1(isolate, call.name)}), reinterpret_cast<const void*>(resolver));
     }
     if (!api->at_source) answers_.Forget();
-    // First, so that a replay also records what the page was really told.
-    if (api->answered && isolate->InContext()) {
+    uint32_t realm = 0;
+    if (isolate->InContext()) {
       v8::HandleScope scope(isolate);
-      if (const auto asked = Ask(isolate, isolate->GetCurrentContext(), call.key, !call.threw)) answers_.OnCall(*asked, call);
+      v8::Local<v8::Context> context = isolate->GetCurrentContext();
+      ExecutionContext* page = ToExecutionContext(context);
+      const DOMWrapperWorld* world = SeparateWorld(isolate, context);
+      realm = page ? Realm(page, world) : 0;
+      // First, so that a replay also records what the page was really told. Not for code of another world, see Ask().
+      if (api->answered && realm && !world) answers_.OnCall({isolate, page, realm, call.key, !call.threw}, call);
     }
-    const uint32_t realm = RealmHere(isolate);
     calls_.CountIn(realm, call.key, *api);
     CountsChanged();
     const bool close = c1::ApiCalls::LookClosely(*api);
@@ -1311,9 +1353,12 @@ class Stream : public C1Answers::Recorder {
   uintptr_t unnamed_ = 0;  // Address of a resolver, only compared.
   std::map<const void*, std::string> promised_ ALLOW_DISCOURAGED_TYPE("addresses only, never traced");
   std::map<std::pair<uint32_t, std::string>, uint64_t> promises_asked_ ALLOW_DISCOURAGED_TYPE("few, and 0 is a valid key");
+  std::map<base::UnguessableToken, int> port_numbers_ ALLOW_DISCOURAGED_TYPE("as workers_");
+  std::map<uintptr_t, int> ports_ ALLOW_DISCOURAGED_TYPE("addresses that may be used again, compared and never followed");
   std::map<base::UnguessableToken, int> workers_ ALLOW_DISCOURAGED_TYPE("tokens have no blink hash traits, and there are few");
   // Only in a replay: the addresses of scripts and the texts of reasons.
   std::map<uint32_t, std::string> addresses_ ALLOW_DISCOURAGED_TYPE("0 is a valid key here: code with no script");
+  std::map<uint32_t, std::string> inside_of_ ALLOW_DISCOURAGED_TYPE("as addresses_");
   std::map<uint64_t, std::string> texts_ ALLOW_DISCOURAGED_TYPE("keys use all 64 bits");
   C1TurnOrder order_;
   int running_ = 0;
@@ -1330,6 +1375,7 @@ class Stream : public C1Answers::Recorder {
   using RealmKey = std::pair<base::UnguessableToken, int32_t>;
   RealmKey last_realm_key_;
   uint32_t last_realm_ = 0;
+  std::optional<C1Trace> trace_;  // Only in a replay that somebody wants to see from inside
   std::map<RealmKey, uint32_t> realms_ ALLOW_DISCOURAGED_TYPE("tokens have no blink hash traits, and there are few");
   std::set<uint32_t> scripts_ ALLOW_DISCOURAGED_TYPE("0 is a valid key here: code with no script");
   std::set<int> compiled_ ALLOW_DISCOURAGED_TYPE("filled while V8 is compiling; must not touch the garbage collector");
@@ -1442,13 +1488,18 @@ v8::Local<v8::Value> C1PromiseResult(ScriptState* state, const void* resolver, v
 
 bool C1TimerMustWait(ExecutionContext* context, const void* task) { return Stream::Current().TimerMustWait(context, task); }
 bool C1MessageMustWait(ExecutionContext* context, const char* api, const std::string& from) {
-  return Stream::Current().order().MustWait(context, base::StrCat({"message ", api, from.empty() ? "" : " of ", from}), 0);
+  return Stream::Current().MessageMustWait(context, api, from);
 }
 void C1WhenItsTurn(base::OnceClosure again) { Stream::Current().order().WhenItsTurn(std::move(again)); }
 void C1TimerSet(const void* task, C1Hurry hurry) { Stream::Current().SetTimer(task, std::move(hurry)); }
 void C1WorkerMade(ExecutionContext* maker, const base::UnguessableToken& worker) {
   if (C1Recording() && maker) Stream::Current().AddWorker(maker, worker);
 }
+std::string C1FramePath(const Frame* frame) { return C1Recording() ? Stream::FramePath(frame) : std::string(); }
+void C1PortMade(ExecutionContext* owner, const void* port) {
+  if (C1Recording()) Stream::Current().AddPort(owner, port);
+}
+std::string C1PortName(const void* port) { return C1Recording() ? Stream::Current().PortName(port) : std::string(); }
 std::string C1WorkerPath(const base::UnguessableToken& worker) { return C1Recording() ? WorkerPaths::Get().Of(worker) : std::string(); }
 
 C1Because::C1Because(ExecutionContext* context, const AtomicString& event) {

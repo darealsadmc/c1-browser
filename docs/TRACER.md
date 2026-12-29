@@ -39,6 +39,48 @@ and picks out level A itself, which gives the result without a second hook.
 - **The stub is written in assembly,** outside V8, so the hook needs no change to V8's own files and no rebuild of V8. macOS on ARM
   needs its own version.
 
+**In the browser.** `engine/v8/` is compiled into V8 through Brave's override of `interpreter.cc`, so no file of V8 has to change for it.
+`c1/trace.cc` in Blink starts it. Only the browser process can ask for a trace, with `--c1-trace`, and it passes the switch on only in a
+replay. The table is replaced when the first chosen script arrives in a page or worker. Without the switch nothing is replaced and no
+flag of V8 changes, so an ordinary replay costs nothing more. In a traced replay the browser process also turns off the compilers, the
+flushing of bytecode and lazy source positions. That makes the page slower and changes how deep it can recurse. The clock is the recorded
+one, so the slowness cannot be measured; the depth can.
+
+    --c1-trace=level=calls;max=64;fetch=120.34;script=5120.2166136261.300.900
+
+| Rule | Meaning |
+|---|---|
+| level | `calls`, `calls+natives`, `accesses` (level A), `steps` (level B), `program` or `wasm` |
+| script | Length and FNV-1a of the script's text or the module's bytes, then optionally the range in which functions begin. May come more than once; none means everything |
+| fetch | Start of a function and offset of a bytecode in it: this is where the VM reads its program. Your tag, it overrides the finder |
+| max | Megabytes for each thread. A trace that reaches it ends early and says so (`Flags` 1 on its last block) |
+
+`src/trace-run.js` writes the switch and runs the replay; `c1 trace` and the verb `trace` give the numbers.
+
+**Records of a trace**
+
+| Kind | Holds |
+|---|---|
+| Traced | A chosen script arrived: its number, the range, the level, and `Result` 0 if V8 would not start |
+| Calls | Every call and return of chosen functions with their values, packed as `engine/v8/calls.h` says; `src/call-trace.js` reads it |
+| FunctionCode, Steps | Level B, see below |
+| Program | A copy of the VM's program: when the fetch reads it first, and each time it reads an element that is not what the last copy said, which is fresh code. `Count` numbers the copies, `Offset` is the changed element |
+| ContextNames | Names of the variables that closures share, by slot, for one context |
+| WasmSteps | Calls, returns and memory accesses of chosen functions of a module, packed as `engine/v8/wasm_trace.h` says |
+
+`Before` in a block is the number of the record that came right before it on that thread, so the calls inside a script and the calls of
+browser APIs have one order. Each function also says to which page or worker it belongs, so one trace covers frames and workers.
+
+**Limits of the trace in the browser**
+
+- Windows on x64 only: the stub is assembly.
+- `steps` and `accesses` give objects numbers and keep them alive for that. `WeakRef` and `FinalizationRegistry` then behave differently.
+- What a built-in function does inside, such as `Array.prototype.sort`, is one call. Calls it makes back into chosen functions are there
+  and marked as not direct.
+- A program kept in a typed array whose length can change is not copied. There is no copy at the end of the run, only at the first read and
+  at fresh code, so what was written and never read is missing.
+- WASM: calls and memory accesses, not every instruction, and not the arguments of a call.
+
 **Correctness check:** V8 has its own slow tracer (`V8_TRACE_UNOPTIMIZED`). In a d8 test build both run on the same script, and
 the two traces must agree.
 
@@ -198,7 +240,10 @@ behaviour, not by opcode number, so they survive a reshuffle.
 - The clock and `Math.random` replay exactly, traced or not. A replay that asks for more or less than was recorded says so.
 - Cost: about 40 ns for each V8 bytecode in one short loop (2 ms became 48 ms), in a build with V8's debug checks on.
 
-**What this does not show.** It is not in the browser: no page, no worker, no replay. It has not been compared with V8's own tracer.
+In the browser, `test/engine-trace.test.js` records a page with a frame and a worker and runs it again with the hook: exact calls in all three,
+one chosen function, every bytecode, copies of a small VM's program, and the memory accesses of a WASM module.
+
+**What this does not show.** It has not been compared with V8's own tracer.
 The same author wrote the VM and the tool, and the VM is small with clean handlers, so this says nothing yet about BotGuard-class
 VMs. Objects seen while tracing are kept alive, so memory grows and `WeakRef` and `FinalizationRegistry` behave differently.
 
@@ -206,7 +251,7 @@ VMs. Objects seen while tracing are kept alive, so memory grows and `WeakRef` an
 
 ## Build order
 
-1. Start the hook in a renderer, for replay only, and give workers one each.
+1. Done: the hook in a page process, for replay only, with one for each worker.
 2. VMs written by others: public obfuscators, then a recorded protection.
 3. Level B and data-flow expressions.
 4. Oracle on recorded pages, with checkpoints.

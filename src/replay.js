@@ -58,11 +58,12 @@ const FLAGS = [
 
 // What the browser is started with. No name leads to a server, and WebRTC may not go around that: a replay is for
 // looking at what happened, and recorded values must not reach anybody as if they were new.
-export function replaySwitches(tapeFile, exact) {
+// `flags`: more for V8, which have to be repeated for the same reason.
+export function replaySwitches(tapeFile, exact, flags = []) {
   return [
     '--host-resolver-rules=MAP * ~NOTFOUND',
     '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
-    ...(exact ? [] : [`--js-flags=${FLAGS.join(' ')}`]),
+    ...(exact ? [] : [`--js-flags=${[...FLAGS, ...flags].join(' ')}`]),
     // Nobody has to wait for a timer again: the clocks say what they said then.
     ...(tapeFile ? [`--c1-replay=${tapeFile}`, '--c1-replay-fast'] : []),
   ];

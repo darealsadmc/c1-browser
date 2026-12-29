@@ -38,6 +38,8 @@ enum class Kind : uint32_t {
   // For replay, see docs/REPLAY.md. A Tape is only written by our tools.
   kAnswers = 60, kAnswerText = 61, kTape = 62, kDivergence = 63, kTurns = 64,
   kProcessGone = 65, kAgentDid = 66, kPageClosed = 67, kLooked = 68, kCounts = 69,
+  // What the V8 hook writes in a replay, see docs/TRACER.md.
+  kCalls = 70, kTraced = 71, kProgram = 72, kContextNames = 73, kWasmSteps = 74,
   kPropertyLoad = 30, kPropertyStore = 31, kCall = 32, kBranch = 33, kCoverage = 34,
   kFunctionCode = 35, kSteps = 36,  // engine/v8/steps.h
 };
@@ -127,6 +129,7 @@ class StreamWriter {
   Record Begin(Kind kind, uint32_t realm, uint64_t time_ns) { return Record(*this, kind, realm, time_ns); }
   // The number of the record that was begun last.
   uint64_t last() const { return next_ - 1; }
+  uint64_t room() const { return ring_.room(); }
 
  private:
   uint64_t WriteBlob(std::span<const uint8_t> v, uint32_t realm, uint64_t time_ns) {

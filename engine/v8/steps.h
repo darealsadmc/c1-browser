@@ -6,7 +6,7 @@
 #include <functional>
 #include <memory>
 
-#include "../record_format.h"
+#include "trace_out.h"
 #include "src/execution/isolate.h"
 #include "src/interpreter/bytecodes.h"
 #include "src/objects/js-function.h"
@@ -27,14 +27,14 @@ class StepRecorder {
  public:
   using IdOf = std::function<uint32_t(v8::internal::Tagged<v8::internal::Object>)>;
   // `limit` is how many bytes it may write. With `every_value` it also writes the values that can be worked out, to check those who do.
-  StepRecorder(StreamWriter& writer, IdOf id_of, uint64_t limit, bool every_value = false);
+  StepRecorder(StreamWriter& writer, IdOf id_of, uint64_t limit, bool every_value = false, const TraceHost& host = {});
   ~StepRecorder();
 
   // Before each bytecode. `width` is the width of its operands: 1, 2 or 4.
   void OnDispatch(v8::internal::Tagged<v8::internal::Object> accumulator, int offset, v8::internal::Tagged<v8::internal::BytecodeArray> array,
                   v8::internal::Tagged<v8::internal::JSFunction> function, v8::internal::Address frame, int width);
   void Flush();
-  bool full() const;
+  bool full();
 
  private:
   struct Impl;
