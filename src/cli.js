@@ -81,7 +81,7 @@ const HELP = `c1 - web reverse-engineering harness
                            two versions of a script: which functions changed, and the new one with the old names
   vm <session>:<script>|<script.js> --keep FILE
                            the recording of that run with every step, for the VM view of the C1 page
-  deobfuscate <session>:<script>|<script.js> [--out FILE] [--after N] [--limit N]
+  deobfuscate <session>:<script>|<script.js> [--out FILE [--map FILE]] [--places] [--place LINE:COLUMN] [--after N] [--limit N]
                            the script made readable: texts decoded, constants and conditions worked out, shuffled blocks
                            in order again. It runs once, offline, to learn which functions decode
   wasm <session>:<script>|<module.wasm> [summary|functions|code|graph|calls|compare|check|run] [function] [--out FILE] [--against <module>] [--after N] [--limit N]
@@ -175,7 +175,9 @@ try {
   if (verb === 'disconnect') console.log(disconnect());
   if (verb === 'chat') await serveChat({ folder: store.dir, data: store.dir, tools: namesByRight(harness(store, { typed: true }).verbs), right: o.act ? 'act' : 'read' });
   if (verb === 'mcp') await serveMcp(store, { structure: o.structure, anySite: o['any-site'] });
-  const say = async (name, input) => { const result = await (o.plain ? call : harness(store, { typed: true }).call)(name, input); console.log(json(o.plain ? result : { about: RULE, result }, 2)); };
+  const told = (result) => console.log(json(o.plain ? result : { about: RULE, result }, 2));
+  const asked = (name, input) => (o.plain ? call : harness(store, { typed: true }).call)(name, input);
+  const say = async (name, input) => told(await asked(name, input));
   const numbered = (n) => (n === undefined ? undefined : Number(n));
   // A number is a saved session or one of its events. Anything else names a recording, and then the event comes after it.
   const isSaved = /^\d+$/.test(rest[0] ?? '');
@@ -211,9 +213,9 @@ try {
   if (verb === 'extract') {
     const input = { recording: rest[0], event: numbered(rest[1]), field: rest[2], script: numbered(o.script), message: numbered(o.message), show: o.show ?? (o.out ? 'file' : undefined), step: o.step, limit: o.out ? 100000 : numbered(o.limit) };
     if (o.out) {
-      const { code, ...about } = await call('extract', input);
+      const { code, ...about } = await asked('extract', input);
       if (code) fs.writeFileSync(o.out, code.text);
-      process.stdout.write(jsonLines(about));
+      told(about);
     } else await say('extract', input);
   }
   if (verb === 'vm' && o.keep) {
@@ -228,27 +230,29 @@ try {
   if (verb === 'compare_code') {
     const input = { first: rest[0], second: rest[1], show: o.out ? 'code' : o.show, limit: o.out ? 100000 : numbered(o.limit) };
     if (o.out) {
-      const { code, ...about } = await call('compare_code', input);
+      const { code, ...about } = await asked('compare_code', input);
       fs.writeFileSync(o.out, code.text);
-      process.stdout.write(jsonLines(about));
+      told(about);
     } else await say('compare_code', { ...input, after: numbered(o.after) });
   }
   if (verb === 'deobfuscate') {
     const limit = o.out ? 100000 : numbered(o.limit);
     if (o.out) {
-      const { code, ...about } = await call('deobfuscate', { script: rest[0], limit });
-      fs.writeFileSync(o.out, code.text);
-      process.stdout.write(jsonLines(about));
-    } else await say('deobfuscate', { script: rest[0], after: numbered(o.after), limit });
+      const { code, map, ...about } = await asked('deobfuscate', { script: rest[0], limit, place: o.place, map: !!o.map });
+      const [file, source] = [path.basename(o.out), path.basename(rest[0])];
+      fs.writeFileSync(o.out, o.map ? `${code.text}\n//# sourceMappingURL=${encodeURI(path.basename(o.map))}\n` : code.text);
+      if (o.map) fs.writeFileSync(o.map, JSON.stringify({ ...JSON.parse(map.text), file, sources: [source] }));
+      told(about);
+    } else await say('deobfuscate', { script: rest[0], after: numbered(o.after), limit, place: o.place, places: o.places });
   }
   if (verb === 'wasm') {
     const [after, steps, pages, seconds] = ['after', 'steps', 'pages', 'seconds'].map((k) => numbered(o[k]));
     const input = { module: rest[0], show: rest[1], function: rest[2], against: o.against, arguments: o.arg, memory: o.memory, first: o.first, answers: o.answer, start: o.start, after, steps, pages, seconds };
     if (o.out) {
-      const { code, ...about } = await call('wasm', { ...input, show: 'code', limit: 1e5 });
+      const { code, ...about } = await asked('wasm', { ...input, show: 'code', limit: 1e5 });
       if (about.more) throw new Error('The code is longer than 100,000 lines; name a function');
       fs.writeFileSync(o.out, code.text);
-      process.stdout.write(jsonLines(about));
+      told(about);
     } else await say('wasm', { ...input, limit: numbered(o.limit) });
   }
   if (verb === 'compare') await say('compare', { a: rest[0], b: rest[1], limit: numbered(o.limit) });

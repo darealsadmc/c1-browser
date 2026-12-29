@@ -103,6 +103,8 @@ test('a VM inside a VM is one layer further in', { skip }, async (t) => {
       address: 0,
       signs: ['0x811c9dc5', '* 0x1000193'],
       missing: [],
+      compared: '5 letters in a row',
+      not_compared: ['where its letters come from, and what is done with the result'],
     },
   ]);
   const { code } = await call('vm', { recording, layer: 2, show: 'code' });
