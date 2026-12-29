@@ -3,9 +3,10 @@
 // looked at them.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { judge, outcome } from '../src/experiment.js';
+import { judge, notCompared, outcome } from '../src/experiment.js';
 import { sentIn } from '../src/sent-fields.js';
 import { Store } from '../src/store.js';
+import { render } from '../src/untrusted.js';
 
 const PAGE = 'https://t.example/a';
 function visits(t) {
@@ -104,4 +105,11 @@ test('a cookie that a script wrote is told, one of the server is not', (t) => {
     assert.deepEqual([result, changed], ['fail', ['(cookie) t.example/ w']]);
     assert.equal(judge(before, visit({ cookies: cookies('1') }), { expect: 'same' }).result, 'pass');
   }
+});
+
+test('the names of our own fields are not taken for names of the page', () => {
+  const missed = { messages: 2, connections: ['WebSocket wss://t.example/s'] };
+  const { not_compared: told } = render(notCompared(missed), true);
+  assert.equal(told.messages, 2);
+  assert.equal(told.connections.items[0].fields.name, 'WebSocket wss://t.example/s');
 });
