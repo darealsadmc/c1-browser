@@ -577,7 +577,8 @@ and where a condition is not known both ways are followed. So it does not matter
 If some calls give something unknown, or another script could call the function, the known beginnings are opened and the loop itself stays behind
 them for all others, under the label `other_beginnings`. The notes count statements that no state leads to, because they are left out, and name functions of which `eval`
 could know. A loop stays as it is when its state comes from a call or an input, is read outside of the loop, or can be seen by `eval` or
-by a function inside, and when blocks jump into the middle of a loop. Measured results are in [BENCHMARK.md](BENCHMARK.md). The answer says
+by a function inside. When blocks jump into the middle of a loop, the part of it that they reach before its beginning is written a second time
+(`src/loop-entries.js`), and only a loop that would grow to more than about three times its size stays. Measured results are in [BENCHMARK.md](BENCHMARK.md). The answer says
 that the opened code was not run. Of BotGuard's main script 66 of 69 loops are opened, and that it then behaves the same was not checked.
 
 A condition is asked where it stood: `x = (x = 0, x > 4 ? 7 : 8)` is not opened as `if (x > 4)`. `test/random-flattened.test.js` makes 200 random
