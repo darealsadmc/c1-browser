@@ -165,7 +165,11 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [~] WASM trace | M4 | 5 | C++ | Every call, return and memory access of a chosen module. Missing: single instructions and the arguments of a call
 - [x] What goes in and out of WASM | M4 | 3 | C++ | Every call between JavaScript and a WASM module with arguments, results, the caller and the text it points at; 100,000 optimised calls each way were counted exactly. Not covered: calls between modules, suspending imports
 - [ ] Readings followed into WASM | M5 | 2 | JavaScript | The same search for values, but in the arguments and memory a WASM module gets: "this module was given the canvas"
-- [ ] Tracer panel | M4 | 4 | TypeScript | Live view inside the browser
+- [ ] Tracer panel | M4 | 5 | JavaScript | The VM view of C1 in three parts: Values (every value of the VM by its role, with its course over the whole run), Program (instructions, how often each ran, jumps, decompiled code beside it) and Steps (one moment: what ran, what the VM held, what changed, a time line of every slot)
+- [ ] VM state at every step | M4 | 6 | JavaScript | What the VM held at any step: position, stack, registers, variables, output, objects opened. What changed since the step before, since the last time at this address, or since a pinned step. Long runs stay on disk and only the steps in sight are read
+- [ ] Roles of a VM's values | M4 | 4 | JavaScript | Names each value of the interpreter as position, program, stack, registers, variables or output from how it changes, with the reason and how sure it is. A person can overrule it, and everything is worked out again from that choice
+- [ ] Follow a VM value | M4 | 4 | JavaScript | From one slot at one step back over the instructions that made it to browser readings and constants, and forward to what used it, up to the request. Inside the VM's program, where taint follows the page's own code
+- [ ] Rival formulas | M4 | 3 | JavaScript | A formula that fits every recorded step can still be one of several, such as r3 and r3 % 129 with small numbers. Each is held against its rivals; where two fit, both are shown as "maybe" and the step does not count as explained
 - [x] vm command | M4 | 2 | JavaScript | Opcode table, disassembly, decompiled code and test results of the VM in a trace, for a person (`c1 vm`) and for agents. Takes a recording with V8's steps, or a script that is run in the V8 test program; recordings of the browser hold no steps yet
 
 ## Deobfuscation
@@ -177,6 +181,8 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [ ] Slice to source | M5 | 6 | Rust | Only the code that produced one output field, as a small script checked against the recording
 - [ ] Names that survive a new version | M4 | 5 | Rust | Recognises ordinary functions by what they do, so names and notes carry over when a site ships new code
 - [ ] Export to Ghidra | M4 | 3 | JavaScript | Hands WASM modules and downloaded programs to Ghidra
+- [ ] Readable WASM functions | M5 | 5 | JavaScript | A function of a module as folded expressions with every line tied to its bytes, its flow graph, known libraries and constants named, two modules compared
+- [ ] Run one WASM function alone | M5 | 4 | JavaScript | One function of a recorded module with chosen inputs and memory, imports cut off, limits on time and memory; only on request, and marked as an experiment
 
 ## Taint and provenance
 
@@ -270,6 +276,9 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] Checked claims | M4 | 4 | JavaScript | What a model notes is a suggestion. A test in a replay makes it supported or refuted, only a person can confirm it, and new words begin again
 - [x] Shared session with an agent | M4 | 4 | C++, JavaScript | You and the agent look at the same recording, and the Agents view lists each question it asks and each thing it does, while it happens
 - [ ] Follow the agent | M4 | 1 | JavaScript | One switch that opens in your view whatever event, script or request the agent is looking at
+- [ ] Agent panel | M4 | 4 | JavaScript, C++ | Talk to the connected agent beside the page. What it says points at events, requests and VM steps that open with a click. Runs on the person's own Claude Code
+- [ ] Names and notes shared by agents | M4 | 3 | JavaScript | Several agents work on one VM or module: who has which handler, what it does, checked by whom. Names appear in every view and carry over to the next version
+- [ ] Agents without page contents | M4 | 2 | JavaScript | One more level of rights: an agent sees structure, counts and digests, and every text, body and value is held back
 - [~] Secrets hidden in bodies and URLs | M2 | 3 | JavaScript | Cookies, login headers, passwords and card numbers are hidden from an agent, found by the names of their fields and then wherever the same value turns up. Not found: what a page encrypts, packs or names strangely
 - [x] Sites an agent may read | M4 | 2 | JavaScript, C++ | Reading live shows every site that is open, also private ones; a list of sites to leave out, or to read only, set under Agents
 - [x] Closed tabs in the recording | M2 | 1 | C++ | A record when a page is closed, not only the end of its whole process
@@ -317,6 +326,12 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] Slices and differences as JSON Lines | M2 | 3 | JavaScript | APIs, hosts, requests, scripts, functions, stacks, cookies and events of a time window as rows in a fixed order with their units, and what differs between two windows or two recordings: in the page, as "slice" command and for agents
 - [ ] Event timeline | M2 | 3 | TypeScript | Everything a page did, in order, on one time axis
 - [x] Code beside each event | M2 | 3 | JavaScript | The details of an event show its function in the code view, and a pane below every table follows the chosen row
+- [ ] Navigation on the left | M2 | 3 | JavaScript | Evidence (Network, Code, VM, Fingerprint, Execution, Recordings) and tools (Notebook, Agents) as a list at the side that folds to icons, instead of a row of tabs that runs out of room. The details of a request get tabs: headers, payload, response, cookies, caller, time
+- [ ] Search box from everywhere | M2 | 2 | JavaScript | Ctrl K opens one field for views, actions, requests, scripts, functions, names and opcodes
+- [ ] Back and forward | M2 | 1 | JavaScript | Returns to the exact row, script line or VM step that was open, with a list of the last ones
+- [ ] Fingerprint view | M2 | 3 | JavaScript | What a page asked by surface: canvas, WebGL, audio, fonts, device, permissions, storage, WebRTC. Canvas results as pictures with the calls that drew them, and which request each reading went into
+- [ ] What is behind a site | M2 | 3 | JavaScript | Hosting, delivery network, server, framework, protection product and API routes, each with the header, cookie name or path that says so. Only from the recording, nothing is asked of the site
+- [ ] Byte tools | M2 | 2 | JavaScript | A chain of decoders for a chosen value, JWT, float lists; the chain can be kept and named in the notebook
 
 ## Proof
 
@@ -463,3 +478,6 @@ Each is one line: `- [state] Topic | the contradiction | the outcome`. State: `x
 - [?] Recording can be measured | A page that times a reading in a loop sees 1.4 instead of 0.9 millionths of a second, in a worker 0.56 instead of 0.12, and a WASM call 0.09 instead of 0.01, in the developer build | Known and named in test/integrity.test.js; anything else that differs fails the test. The release build has to be measured, and "Cheaper recording of readings" and "Cheaper messages and WASM calls" stay open
 - [x] Labels in V8 or from the trace | Labels beside V8's values need a rule in C++ for each bytecode and a build for each mistake | The trace already holds every value and every bytecode, so labels are worked out from it afterwards. One trace answers every question about a script. docs/TAINT.md
 - [x] A payload split into its parts, or a guess | A wrong split would name the wrong reading | A split is only shown when the parts put together give exactly the text V8 had. Otherwise the whole text gets all sources. What the trace does not show is a source called unknown, never a constant
+- [x] What Origin Trace does better | Seen in its video for 0.6.2 and its public repository: VM states step by step, a calm layout with navigation at the side, WASM tools, pictures of canvases, 101 operations for agents where C1 has 67 | All of it goes into the plan as our own design and code. Its files mostly carry no licence, and our decision to write everything ourselves stays
+- [x] Fewer or more commands for agents | Origin Trace has 101 operations, C1 67, and each one costs an agent reading before it starts | The number is not the point. Missing are answers about VM states and WASM; they come as few commands with a choice inside, like vm and slice
+- [x] Answers of a real browser given to a live page | The video ends with a script that gives a page other answers for webdriver, graphics and time zone until the shop lets the visitor in | C1 changes answers only in a replay (what_if), where it shows which field a check depends on. It does not get anybody past a live check

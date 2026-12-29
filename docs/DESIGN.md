@@ -225,6 +225,10 @@ github.com/sunghoojung/reverse-engineering-browser, read at commit 3928d99. A ma
   collection and injected hooks were removed. JavaScript enters a page only through its opt-in console and start scripts.
 - **What it already has:** native network, script, cookie and worker recording; JavaScript and WASM dispatch traces at chosen
   sites; a V8-level recording with an offline replay program; a parity check against official Brave.
+- **Origin Trace,** its Mac app, reads what the browser recorded. Version 0.6.2 finds a page's VM by how values change, names position,
+  program, stack, registers and output with a degree of certainty, and shows what the VM held at every step, forward and backward.
+  In its own demonstration 6 of 22 instructions of a made-up VM were worked out. It has no decompiler that gives running code, and it
+  removed its trace of request fields together with the debugging interface.
 - **What it lacks for us:** a Windows build, taint tracking and a full opcode oracle. Cookie records carry the frame, not a call stack.
 - **Its measured leaks:** slower layout and WASM than official Brave, a shallower stack limit, and missing Shields lists.
 - **Licence:** there is no licence file at the root, but its engine files carry an MPL-2.0 header (all 192 C++ and Mojo files in
