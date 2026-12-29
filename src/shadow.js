@@ -219,8 +219,8 @@ export const isCode = (v) => v instanceof Ref && /^(function|native|bound)$/.tes
 //   touch(object, key)                       an object is about to be read or written
 //   runsWith(generators, v)                  which runs of a function can go on with this value, when several wait
 //   oneOf(nodes)                             a node for what is one of these, `isOpen` when they have other values
-//   isShared(v)                              whether this object can change without a write that is seen, so that nothing
-//                                            that was read there before counts
+//   isShared(v)                              whether this object can change without a write that is seen, so that
+//                                            nothing that was read there before counts
 //   isAsked(v)                               whether this object is the browser's, so that each read of a field that
 //                                            the script did not write is a reading of its own
 //   empty(length)                            the last entry of a list without any was taken
@@ -999,6 +999,27 @@ export class Shadow {
         this.#store(this.#get(f, o[0]), pool(1), acc);
         f.acc = constant(OTHER);
         return;
+      // As if it were a method of the object: it changes it, and gives whether it could.
+      case 'DeletePropertySloppy':
+      case 'DeletePropertyStrict': {
+        const args = [this.#get(f, o[0]), acc];
+        const cell = this.#place(...args);
+        wait((v) => {
+          const node = {
+            op: 'call',
+            name: 'delete',
+            args,
+            callee: constant(OTHER),
+            v,
+            pure: false,
+            serial: ++this.#serial,
+          };
+          if (cell) this.#cells.delete(cell);
+          this.#eyes.call?.(node, f);
+          return node;
+        });
+        return;
+      }
       case 'SetKeyedProperty':
       case 'DefineKeyedOwnProperty':
       case 'StaInArrayLiteral':

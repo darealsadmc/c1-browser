@@ -63,7 +63,6 @@ const CASES = {
     handler: 'delete d[x[1]]',
     program: `${BEGIN} 8 1 10 8 2 8 3 5`,
     inputs: [[5, 9], [9, 2], [9, 3]],
-    todo: true,
   },
   'one instruction writes to two places and reads the first': {
     handler: 'd[x[1]] = 500; d[x[2]] = 600; h = h + d[x[1]] | 0',
