@@ -1,7 +1,7 @@
 // Drives the tabs of a running browser: what a person could do with mouse and keyboard, and running script on top.
 //
-// Reading a page this way asks the browser, not the page: no script of ours runs for `look`. As soon as a tab is acted in, it says that it
-// is automated (navigator.webdriver), so that a site is not made to believe that a person did it.
+// Reading a page this way asks the browser, not the page: no script of ours runs for `look`. A tab that is acted in
+// does not say so in navigator.webdriver: the user wants to see what a site does with an ordinary visitor.
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const WAIT = 15000; // For a page to load
 const MOST = 400; // Lines of an outline
@@ -38,7 +38,7 @@ export class Control {
   #cdp;
   #may;
   #opened;
-  #tabs = new Map(); // Target id -> { number, session, elements, acted, dialog }
+  #tabs = new Map(); // Target id -> { number, session, elements, dialog }
   #numbers = 0;
 
   // `may(host, what)` throws when an agent has no right to act on this site.
@@ -52,7 +52,7 @@ export class Control {
 
   #happened(method, params, session) {
     if (method === 'Target.detachedFromTarget') {
-      for (const t of this.#tabs.values()) if (t.session === params.sessionId) Object.assign(t, { session: null, elements: [], acted: false, dialog: null });
+      for (const t of this.#tabs.values()) if (t.session === params.sessionId) Object.assign(t, { session: null, elements: [], dialog: null });
       return;
     }
     const tab = [...this.#tabs.values()].find((t) => t.session === session);
@@ -74,7 +74,7 @@ export class Control {
     return targetInfos.filter((t) => t.type === 'page' && !/^(devtools|chrome-extension|chrome:\/\/c1|brave:\/\/c1)/.test(t.url));
   }
   #known(id) {
-    if (!this.#tabs.has(id)) this.#tabs.set(id, { number: ++this.#numbers, session: null, elements: [], acted: false, dialog: null, loads: 0 });
+    if (!this.#tabs.has(id)) this.#tabs.set(id, { number: ++this.#numbers, session: null, elements: [], dialog: null, loads: 0 });
     return this.#tabs.get(id);
   }
 
@@ -114,8 +114,6 @@ export class Control {
   async #acting(number, what) {
     const open = await this.#tab(number);
     this.#may(hostOf(open.url), what);
-    if (!open.tab.acted) await open.send('Emulation.setAutomationOverride', { enabled: true });
-    open.tab.acted = true;
     return open;
   }
 
