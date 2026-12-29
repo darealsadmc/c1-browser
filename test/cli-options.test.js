@@ -14,7 +14,7 @@ test('every option in the help is taken', () => {
   assert.deepEqual([...new Set(named)].filter((name) => !Object.hasOwn(OPTIONS, name)), []); // prettier-ignore
 });
 
-for (const verb of ['payload', 'rebuild'])
+for (const verb of ['payload', 'rebuild', 'identity'])
   test(`${verb} is a command that needs a recording`, () => {
     assert.equal(VERBS[verb], 1);
     assert.match(help, new RegExp(`^ {2}${verb} <recording>`, 'm'));

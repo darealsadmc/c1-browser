@@ -57,6 +57,8 @@ const HELP = `c1 - web reverse-engineering harness
   page <id> [page]         the text of a page as a person sees it, and apart from it what is hidden
   ls                       list captures and watched sessions
   sensors <id>             which mouse, touch, key and motion data the pages sample
+  identity <recording> [--page 1]
+                           what pages and servers were told about the computer, and which of it cannot all be true
   browser                  the C1 browser that is open now: is it recording, which pages, what failed
   news [recording] [--since <event>]    what is new, by default in the open browser
   follow <recording> [event] [--page 1] [--against <recording>]
@@ -202,6 +204,7 @@ try {
   if (verb === 'scripts') await say('scripts', { ...session, kind: rest[1] });
   if (verb === 'page') await say('page', { id: Number(rest[0]), page: rest[1] === undefined ? undefined : Number(rest[1]) });
   if (verb === 'sensors') await say('sensors', session);
+  if (verb === 'identity') await say('identity', { recording: rest[0], page: numbered(o.page), limit: numbered(o.limit) });
   if (verb === 'calls') await say('calls', { id: Number(rest[0]), api: rest[1], limit: numbered(o.limit) });
   if (verb === 'what-if') await say('what_if', { id: Number(rest[0]), api: rest[1], value: rest[2], call: numbered(rest[3]) });
   if (verb === 'trace') {

@@ -41,6 +41,9 @@ const OURS = {
   verdict: /^(proven|refuted|tested|untested|passed \d+ cases?|refuted in \d+ steps|not explained|unseen|open|unexplained|explained|copied|lost|other|failed)(: it only|, \d+ steps)?[a-z ]*$/, columns: /^[a-z ]+$/, algorithm: /^[\w -]+(, [\w ]+)?$/, confidence: words('strong likely possible unsure chosen'), role: words('position program stack registers variables memory output pointer counter key handlers unknown object'),
   signs: /^(([<>^*+&%-]+ )?(0x[0-9a-f]+|\d+)|[-^]|charCodeAt|\d+ of \d+ entries read, all of them right)$/,
   view: words('site request compare aim'), act: words('click'), result: words('pass fail undecided'), state: words('suggestion stated supported refuted confirmed checked disputed wrong open none same unclear constants changed removed added calculated constant copied readable packed undecided unknown'), means: /^/, evidence: /^/, expect: words('changes same contains lacks'), level: /^(off|structure|read|ask|act)$/, recipe: /^[a-z-]{3,20}$/, row: /^(reads|host|script)$/,
+  // Of what a page was told about the computer.
+  topic: /^(system|architecture|platform|engine|mobile|processors|memory|screen|time zone|browser version|user agent|touch points|colour depth|languages?|language of formats|GPU( vendor)?)$/,
+  asked_in: /^(page|worker|request header)$/,
   // Of the fields of a request: how each is packed, and what is said of one that is too short to tell.
   layers: /^(?:(?:JSON|form|percent|bytes|JWT|data address|gzip|deflate|zlib|br|zstd|base64(?:url)?|hex)(?: and (?=\w)| inside$|$))+$/,
   found: /^(too short to tell|\d+ hex digits, as long as an? (MD5 digest|SHA-\d+ digest|UUID))$/,

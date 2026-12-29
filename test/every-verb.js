@@ -33,6 +33,7 @@ export const FROM_FILES = {
   scripts: (x) => [{ id: x.id }, { recording: x.file }],
   page: (x) => [{ id: x.id }],
   sensors: (x) => [{ id: x.id }, { recording: x.file }],
+  identity: (x) => [{ recording: x.file, limit: 5000 }],
   slice: (x) => x.views.map((view) => ({ recording: x.file, view, limit: 500 })),
   execution: (x) => x.ways.map((how) => ({ recording: x.file, how })),
   variants: (x) => [{ recording: x.file }],

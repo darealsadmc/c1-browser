@@ -122,6 +122,7 @@ export const VERBS = {
   value: 1,
   vm: 1,
   ghidra: 1,
+  identity: 1,
   wasm: 1,
   watch: 1,
   'what-if': 3,

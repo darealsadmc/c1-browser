@@ -40,6 +40,7 @@ import { extractVerbs } from './extract-verbs.js';
 import { proofVerbs } from './proof-verbs.js';
 import { payloadVerbs } from './payload-verbs.js';
 import { rebuildVerbs } from './rebuild-verbs.js';
+import { identityVerbs } from './identity-verbs.js';
 import { Sessions } from './sessions.js';
 import { fromPage, render } from './untrusted.js';
 
@@ -258,6 +259,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
     ...vmVerbs(store, { str, int, traces, book }),
     ...payloadVerbs({ str, int, open, traces, book }),
     ...rebuildVerbs({ str, int, open, traces }),
+    ...identityVerbs({ str, int, open }),
     ...nameVerbs({ str, int, open, traces, book, byModel: typed, checkRefs: notes.checkRefs }),
     ...markVerbs({ str, int, open, book, byModel: typed }),
     ...targetVerbs(store, { str, int, open, hidden, book }),

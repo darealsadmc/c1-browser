@@ -274,7 +274,7 @@ Built on what exists: exact formulas of handlers, `what_if`, `probe_map`, `extra
 
 ## Identity
 
-- [ ] Profile file and coherence checker | M6 | 4 | C++ | Lists every identity value a page read and flags contradictions between them
+- [~] Profile file and coherence checker | M6 | 4 | JavaScript | Lists every identity value a page read and flags contradictions between them. `identity <recording>` does that for user agent, client hints, platform, architecture, screen, time zone, languages and graphics, in pages, workers and request headers. Missing: a profile file, fonts against the system, and the table in the interface
 - [ ] Network identity report | M6 | 3 | C++ | Records JA3/JA4, HTTP/2 and client hints and compares them with the page's view
 - [ ] Screen, timezone and language in replay | M6 | 3 | C++ | Matching in pages, iframes and workers
 - [ ] Canvas, WebGL, audio and fonts in replay | M6 | 4 | C++ | Readbacks recorded on another real machine can be swapped in
@@ -627,3 +627,4 @@ Each is one line: `- [state] Topic | the contradiction | the outcome`. State: `x
 - [x] What makes a known algorithm certain | Its constants and turns were called strong, but a set of numbers does not say where each one is used: MD4 with one other turn had them all | The recorded numbers decide. Signs alone give likely at most, and the answer names what was not compared
 - [x] Two searches for the dispatcher | Formulas prove a place exactly but miss some; what a place does finds more but proves nothing | The quick reader proposes places over the whole trace, the formulas and the recorded result decide. A place that was only proposed is called "looks like a dispatcher", with its numbers
 - [x] What holds a replay in order | Faster answers, held redraws or a repaired tape alone, against holding every turn that real time decides | All of them together, in C++: each alone was tried and only moved the first difference. Stopping C1 from reading 40 MB back during a replay is in already, it saves time and does not mend the order
+- [x] When two answers contradict each other | One value for each topic, or all that an answer can mean | All that it can mean: "Linux armv81" is also Android, a Mac can be an iPad. Only when nothing is left that all answers can mean is it a contradiction. What Brave changes for each site is told as not sure
