@@ -29,6 +29,7 @@ import { parseRules } from './rules.js';
 import { apis, breakpoints, network, overview, scripts, trace } from './views.js';
 import { stretchBar, stretchDiff } from './stretches.js';
 import { Course, tracerView } from './tracer-view.js';
+import { BytesView } from './bytes-view.js';
 import { Names } from './given-names.js';
 import { Tracer } from './tracer.js';
 import { Trail } from './trail.js';
@@ -107,6 +108,12 @@ const app = {
   tsv: name => tsv(app.grids.get(name)),
   columns: new Columns(localStorage),
   chooseColumns: (name, at) => columnMenu(app, name, app.grids.get(name).every, at),
+  // A value or a body, to be taken apart step by step. What is no text comes as hex.
+  takeApart(text, isHex) {
+    bytesTool ??= new BytesView(app);
+    bytesTool.set(text, isHex ? 'hex' : '');
+    app.open('Bytes');
+  },
   async copy(text, node) {
     await navigator.clipboard.writeText(text);
     const said = node.textContent;
@@ -308,6 +315,7 @@ const ask = question => new Promise(answer => {
 const layout = new Layout(localStorage);
 const tracer = new Tracer(() => new Worker(policy ? policy.createScriptURL('vm-worker.js') : 'vm-worker.js', { type: 'module' }), ms => later(ms));
 const course = new Course(tracer);
+let bytesTool = null;
 const names = new Names(ms => later(ms));
 const compared = new Latest(ask, ms => later(ms), 5000);
 const found = new Latest(ask, ms => later(ms), 5000);
@@ -784,6 +792,11 @@ function drawView() {
     drawSearch();
     return;
   }
+  if (tab === 'Bytes') {
+    bytesTool ??= new BytesView(app);
+    show(bytesTool.node);
+    return;
+  }
   if (tab === 'Breakpoints') {
     show(breakpoints(app, items.filter(Boolean)));
     return;
@@ -985,6 +998,7 @@ const ACTIONS = [
   ['Filter', '/', () => $('find').focus()],
   ['Clear filter and time', '', () => { $('find').value = ''; $('party').value = ''; $('span').value = '0'; app.set({ query: '', party: '', span: 0, range: null, head: null }); }],
   ['Search the recording', 'Ctrl+Shift+F', () => searchMarked()],
+  ['Marked text to Bytes', '', () => app.takeApart(getSelection().toString())],
   ['Open recording files', '', () => chooseFiles()],
   ['Open in a tab', '', press('full')],
 ].map(([name, about, run]) => ({ name, about, run }));

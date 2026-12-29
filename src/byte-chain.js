@@ -209,7 +209,10 @@ const looks = {
 /** Steps that fit these bytes, tried, the likeliest first: [name]. */
 export async function fittingSteps(bytes) {
   const text = textOf(bytes);
-  const packed = { gunzip: bytes[0] === 0x1f && bytes[1] === 0x8b, inflate: (bytes[0] & 15) === 8 && ((bytes[0] << 8) | bytes[1]) % 31 === 0 }; // prettier-ignore
+  const packed = {
+    gunzip: bytes[0] === 0x1f && bytes[1] === 0x8b,
+    inflate: (bytes[0] & 15) === 8 && ((bytes[0] << 8) | bytes[1]) % 31 === 0,
+  };
   const names = [
     ...Object.keys(packed).filter((name) => packed[name]),
     ...(text === undefined ? [] : Object.keys(looks).filter((name) => looks[name](text))),

@@ -10,7 +10,7 @@ export const GROUPS = {
     ['Diff', 'Search'],
     ['Recordings'],
   ],
-  Tools: [['Breakpoints', 'Agents']],
+  Tools: [['Bytes', 'Breakpoints', 'Agents']],
 };
 export const VIEWS = Object.values(GROUPS).flat(2);
 
@@ -28,6 +28,7 @@ const ICONS = {
   Diff: 'M5 2.5v6M2 5.5h6M8.5 12.5H14',
   Search: 'M11 6.7a4.3 4.3 0 1 1-8.6 0 4.3 4.3 0 0 1 8.6 0M9.9 9.9l4 4',
   Recordings: 'M1.5 3.5h4.5l1.5 2h7v7.5h-13z',
+  Bytes: 'M2.5 3.5v3.5M2 13h1M2.5 9.5v3.5M6 3.5h2.5V7H6zM11.5 3.5V7M6.5 9.5V13M9.5 9.5H12V13H9.5z',
   Breakpoints: 'M5.5 2h5L14 5.5v5L10.5 14h-5L2 10.5v-5zM5.5 8h5',
   Agents: 'M3 5.5h10V13H3zM8 5.5V2.5M6 8.5V10M10 8.5V10M1 8.5V10M15 8.5V10',
   Fold: 'M2 3h12v10H2zM6.5 3v10',
