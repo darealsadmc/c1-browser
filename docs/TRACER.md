@@ -308,6 +308,31 @@ browsers, and a hash, a cipher or something sent), `readings` (the same, but nei
 back), `calculation` (nothing of the browser), or `unclear`. It is a guess with reasons, no proof. Whether the caller of the VM sends its
 result is not looked at yet; that needs steps in a recording of the browser.
 
+### What the VM held at every step
+
+`c1 vm <trace> values`, `state` and `value` show the data beside the code. `src/vm-states.js` keeps every write of every step in packed
+arrays, in order and sorted by place, so a value at any step is found by halving and nothing is replayed. A run of 325,725 VM steps with
+1.4 million writes takes 35 MB. One state takes 0.1 ms, the changes since the step before 0.01 ms, since step 0 up to 23 ms. Reading the
+trace is what costs: 54 s for that run, 3 s for 16,295 steps. Formulas are made for the first 200,000 steps only; later steps have their
+state, and their formula is looked up among those already known.
+
+`state --step N --against last|here|M` compares with the step before, the last time this run was at the same address, or a chosen step.
+`@5` behind a value is the step that wrote it. Limits:
+
+- What nobody saw being written, such as by a built-in function that is not followed, shows at the next instruction that reads it, marked
+  `from outside`. Until then the old value is shown.
+- A cell that was read before anything wrote it counts as there from the beginning, also if its list was made later.
+- `here` compares within one run. Another call of the same function has other lists.
+
+`src/vm-roles.js` says what each value is: position, program, stack, registers, variables, memory, output, pointer, counter, key, handlers
+or unknown. It counts how the formulas reach it, never a name: a list whose cells are named by operands holds registers, one that is reached
+at its moving end is a stack. Beside a stack, a list that is mostly moved and seldom calculated with holds variables. Each has its count.
+`strong` needs 95% of at least 8 uses, `likely` 60%. `--as '#17=stack,s0.4=position'` overrules it: position and program are chosen before
+the trace is cut into steps, the others change what the rest is taken for. Choices are not kept with the recording yet.
+
+For a view: `new VmView(lifted, explained, { choices })` in `src/vm-view.js` has `meta`, `step(n)`, `changes(n, against)`, `near(from, to)`
+and `value(slot, n)`.
+
 ## The `vm` command
 
 `c1 vm <trace> [summary|opcodes|listing|code|tests]`, and the verb `vm` for agents, show all of the above (`src/vm-verbs.js`). A trace is a

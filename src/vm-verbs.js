@@ -9,8 +9,9 @@ import { purposeOf } from './purpose.js';
 import { isCode, Ref } from './shadow.js';
 import { fromPage } from './untrusted.js';
 import { vmOpener } from './vm-recording.js';
+import { ROLES } from './vm-roles.js';
 
-const PARTS = ['summary', 'opcodes', 'listing', 'code', 'tests'];
+const PARTS = ['summary', 'opcodes', 'listing', 'code', 'tests', 'values', 'state', 'value'];
 const EXAMPLES = 3;
 const LONG = 60;
 
@@ -132,7 +133,74 @@ const algorithmRow = (a) => ({
   missing: a.missing,
 });
 
+// `#17=stack,s0.4=position`: what a person says a value is.
+function choicesOf(text) {
+  const pairs = (text ?? '').split(',').filter(Boolean).map((p) => p.trim().split('=')); // prettier-ignore
+  for (const [slot, role] of pairs)
+    if (!slot || !ROLES.includes(role)) throw new Error(`as is SLOT=ROLE, and a role is one of ${ROLES.join(', ')}`);
+  return new Map(pairs);
+}
+const heldText = ({ key, value, step, outside }) =>
+  `[${key}] = ${value}${step === undefined ? '' : `  @${step}${outside ? ' from outside' : ''}`}`;
+const listText = (x) => (x.cells ? x.cells.map(heldText) : [x.text]);
+
 const verbs = {
+  values(vm) {
+    const { steps, with_formulas, runs, changes, roles } = vm.view.meta;
+    const rows = roles.map(({ role, name, slot, sure, why, uses }) => ({ role, confidence: sure, uses, why, data: fromPage('script', { name, slot }) })); // prettier-ignore
+    return { steps, with_formulas, runs, changes, values: rows };
+  },
+  state(vm, { step = 0, against = 'last', slot, after = 0, limit = 40 }) {
+    const { view } = vm;
+    const to = /^\d+$/.test(against) ? Number(against) : against;
+    if (typeof to === 'string' && !['last', 'here'].includes(to)) throw new Error('against is last, here or the number of a step'); // prettier-ignore
+    const open = (slot ?? '').split(',').filter(Boolean).map((s) => Number(/^#(\d+)$/.exec(s)?.[1])); // prettier-ignore
+    if (open.some(Number.isNaN)) throw new Error('slot is the number of an object here, such as #17');
+    const now = view.step(step, { open, after, cells: limit });
+    const { from, changes } = view.changes(step, to);
+    const { shown, more } = pageOf(changes, { limit });
+    const longest = Math.max(0, ...[...now.values, ...now.opened].map((v) => v.known ?? 0));
+    return {
+      step,
+      address: now.address,
+      run: now.run,
+      v8_step: now.v8_step,
+      data: fromPage('script', {
+        opcode: now.opcode,
+        does: now.does,
+        wrote: now.wrote.map((w) => `${w.name} = ${w.value}`),
+        values: now.values.map((v) => ({
+          name: v.name,
+          slot: v.slot,
+          ...(v.cells || v.text ? { size: v.length ?? v.size, cells: listText(v) } : { value: v.value, since: v.step }),
+        })),
+        ...(now.opened.length && { opened: now.opened.map((v) => ({ slot: v.slot, size: v.length, cells: listText(v) })) }), // prettier-ignore
+      }),
+      against: from ? { step: from.n, address: from.address } : null,
+      changes: fromPage('script', { lines: shown.map((c) => `${c.name}: ${c.before} -> ${c.after}${c.step === undefined ? '' : `  @${c.step}`}`) }), // prettier-ignore
+      ...(more && { note: `${changes.length - limit} more changes, raise limit` }),
+      more: longest > after + limit ? `after: ${after + limit}` : undefined,
+    };
+  },
+  value(vm, { step = 0, slot, after = 0, limit = 40 }) {
+    if (!slot) throw new Error('Give slot: a name from values, such as registers[3], or #17.3');
+    const v = vm.view.value(slot, step, { after, limit });
+    return {
+      step,
+      address: v.step.address,
+      written_by: v.written_by,
+      next_change: v.next_change,
+      total: v.times,
+      role: v.role,
+      data: fromPage('script', {
+        name: v.name,
+        slot: v.slot,
+        value: v.value,
+        history: v.history.map((h) => `@${h.step} ${h.value}${h.outside ? ' from outside' : ''}`),
+      }),
+      more: v.times > after + limit ? `after: ${after + limit}` : undefined,
+    };
+  },
   summary(vm, { run, other }) {
     const { dispatch, runs, steps, codes } = vm.lifted;
     const { score } = vm.explained;
@@ -251,7 +319,7 @@ export function vmVerbs(store, { str, int, hidden, alone }) {
   return {
     vm: {
       about:
-        "The VM in a trace, a recording that holds every step of V8. summary: its dispatcher, runs and how much is explained. opcodes: what each one does, as formulas that predict every recorded step. listing: its program, instruction by instruction. code: the program as JavaScript; unexplained(opcode, address) stands for what has no formula. 9'1 is opcode 9 after its handler was replaced. tests: the formulas tried on a second trace with other input (against). untested means that no step had new values.",
+        "The VM in a trace, a recording that holds every step of V8. summary: its dispatcher, runs and how much is explained. opcodes: what each one does, as formulas that predict every recorded step. listing: its program, instruction by instruction. code: the program as JavaScript; unexplained(opcode, address) stands for what has no formula. 9'1 is opcode 9 after its handler was replaced. tests: the formulas tried on a second trace with other input (against). untested means that no step had new values. values: what each value the VM keeps is, and why. state: what the VM held when a step began (step), what that step did, and what changed against last, here or another step; @5 is the step that wrote it. value: one value (slot) at a step and all it was.",
       args: ['recording', 'show'],
       need: ['recording'],
       props: {
@@ -260,7 +328,14 @@ export function vmVerbs(store, { str, int, hidden, alone }) {
         ),
         show: { type: 'string', enum: PARTS, description: 'Default summary' },
         against: str(
-          'A second trace or script of the same VM with other input. tests and the verdicts in opcodes need it, summary can then say whether it is a VM, and code tells constants from inputs',
+          'For state: last (the step before, the default), here (the last time this run was at the same address) or the number of a step. Otherwise a second trace or script of the same VM with other input: tests and the verdicts in opcodes need it, summary can then say whether it is a VM, and code tells constants from inputs',
+        ),
+        step: int('For state and value: which step of the VM, from 0. Default 0', 0),
+        slot: str(
+          'For value: a value as values names it, such as registers[3] or variable2, or #17.3 for a cell of object 17. For state: objects to open as well, such as #17,#20',
+        ),
+        as: str(
+          'What you say a value is, if values is wrong: SLOT=ROLE, several with commas, such as #17=stack,s0.4=position. The rest is worked out again around it',
         ),
         run: int('Which run of the VM, from 1. Default 1'),
         opcode: int('Only this opcode', 0),
@@ -277,8 +352,16 @@ export function vmVerbs(store, { str, int, hidden, alone }) {
         after: int('Leave out this many rows, to read on', 0),
         limit: int('Maximum rows', 1, 5000),
       },
-      async run({ recording, show = 'summary', against, run = 1, dispatcher, fetch, thread, layer = 1, ...o }) {
-        const vm = await open(recording, { dispatcher, thread, layer, run, fetch: tagOf(fetch) });
+      async run({ recording, show = 'summary', against, run = 1, dispatcher, fetch, thread, layer = 1, as, ...o }) {
+        const vm = await open(recording, {
+          dispatcher,
+          thread,
+          layer,
+          run,
+          fetch: tagOf(fetch),
+          choices: choicesOf(as),
+        });
+        if (['values', 'state', 'value'].includes(show)) return verbs[show](vm, { against, ...o });
         const other = against === undefined ? null : (await open(against, { layer })).records;
         const tested = other && ['tests', 'opcodes'].includes(show) ? vm.testOn(other) : null;
         // Inside, the code of one run was run once.
