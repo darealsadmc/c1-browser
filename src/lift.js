@@ -19,6 +19,7 @@ import { FromInput } from './from-input.js';
 import { GivenValues, isStandardObject } from './given-values.js';
 import { lateCode, WINDOW } from './late-code.js';
 import { withLimit } from './limit.js';
+import { CopiedLists } from './copied-lists.js';
 import { changerOf, movedBy } from './moved-handlers.js';
 import { giveOneName, nameOutputs } from './one-name.js';
 import { joinCopies, workOf } from './same-code.js';
@@ -527,6 +528,7 @@ function cut(records, dispatch, about, most) {
   // What got a value outside of any run -> its node: variables, and cells like `12.3` with an object of the browser.
   const outside = new Map();
   const passedOn = new WeakSet(); // Values that a function was called with, and what was calculated from them
+  const copied = new CopiedLists();
   const began = new Map(); // Cell that got its first value beside the VM -> OWN, WORKED_OUT or null
   const workedOut = new Map(); // Variable in a scope -> whether it holds what the code calculated from no argument
   const listed = new Set(); // Objects that were put into a list, before the VM began as well
@@ -1201,6 +1203,7 @@ function cut(records, dispatch, about, most) {
     if (stretch && !away()) stretch.conditions.push({ node: length, outcome: false, key: 'empty' });
   };
   shadowEyes.write = (cell, node, object, key) => {
+    if (!/^Create\w*Literal$/.test(now?.[1].name)) copied.write(object); // Else the literal itself fills it
     if (first && cell) unproven.write(cell, node, object, !run);
     if (first && cell) incoming.write(cell, node, object, !run);
     // A program that writes something of its input into itself is another one for another input.
@@ -1278,6 +1281,7 @@ function cut(records, dispatch, about, most) {
   // What an instruction makes with a constructor or as a function of its own is a new object each time.
   shadowEyes.isNew = () => !!stretch && !away();
   shadowEyes.call = (node, f) => {
+    copied.call(node, f);
     if (stretch && !f.outside) literals.made(node, f);
     if (step && !away()) movesHandlers(node);
     if (step && !away()) rewritesByCall(node);
@@ -1353,6 +1357,7 @@ function cut(records, dispatch, about, most) {
     rewrittenBy: [...rewrittenBy],
     listed,
     began,
+    literalOf: (id) => copied.siteOf(id),
     made,
     versions,
     codes: shadow.codes,

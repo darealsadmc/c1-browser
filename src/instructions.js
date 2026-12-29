@@ -84,7 +84,8 @@ export function instructionsOf(lifted, explained, runs, guests) {
     if (!memory) continue;
     memory.found(step.stretches[0].reads);
     const known = knownIn(step);
-    const here = memory.at({ pc: step.pc, opcode: step.opcode, program: run.memory, known });
+    const own = lifted.runs[step.run]; // Its list can be another one with the same program
+    const here = memory.at({ pc: step.pc, opcode: step.opcode, program: own.memory, known });
     const operands = new Map(wanted.get(step.kind).map((f) => [str(f), evaluate(f, here)]));
     const key = new Map(keys.map((f) => [str(f), evaluate(f, here)])); // What the key was before this instruction
     const code = str([step.kind, ...[...operands.values()].map(String)]);
@@ -100,7 +101,7 @@ export function instructionsOf(lifted, explained, runs, guests) {
     const path = [];
     for (const s of step.stretches) {
       memory.found(s.reads);
-      const now = memory.at({ pc: step.pc, opcode: step.opcode, program: run.memory });
+      const now = memory.at({ pc: step.pc, opcode: step.opcode, program: own.memory });
       const node = s.at === 'start' ? id : `${id}@${s.at}`;
       if (!found.has(node)) {
         found.set(node, {
@@ -122,10 +123,10 @@ export function instructionsOf(lifted, explained, runs, guests) {
       n.key ??= key;
       if (n.key !== key) for (const [f, v] of key) if (n.key.get(f) !== v) n.key.set(f, UNKNOWN);
       for (const [place, v] of s.reads) {
-        if (!place?.startsWith(`${run.program}.`)) continue;
-        const own = found.get(id).bytes;
-        const address = Number(place.slice(String(run.program).length + 1));
-        if (!own.has(address)) own.set(address, v);
+        if (!place?.startsWith(`${own.program}.`)) continue;
+        const read = found.get(id).bytes;
+        const address = Number(place.slice(String(own.program).length + 1));
+        if (!read.has(address)) read.set(address, v);
         bytes.set(address, bytes.has(address) && bytes.get(address) !== v ? UNKNOWN : v);
       }
       const way = n.ways.find((w) => wentBy(w, s, now));
