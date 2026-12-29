@@ -49,6 +49,27 @@ export function grip(app, table, columns, k) {
   return node;
 }
 
+// A field from inside of the requests becomes a column. `again` draws the menu after the table has it.
+function fieldForm(app, again) {
+  const made = app.requestColumns;
+  const change = () => {
+    app.set({});
+    again();
+  };
+  const input = el('input', { type: 'text', placeholder: 'sent:$.event.type', 'aria-label': 'Field as a column', spellcheck: 'false', title: 'query:id  header:x-kind  cookie:sid  sent:$.path  got:$.path  got-header:server' }); // prettier-ignore
+  const onsubmit = (e) => {
+    e.preventDefault();
+    if (made.add(input.value)) change();
+    else input.setAttribute('aria-invalid', 'true');
+  };
+  const remove = (name) => () => {
+    made.remove(name);
+    change();
+  };
+  const own = made.names.map((name) => el('button', { type: 'button', class: 'plain', onclick: remove(name) }, `× ${name}`)); // prettier-ignore
+  return el('form', { class: 'field-form', onsubmit }, input, el('button', { class: 'plain' }, 'Add'), ...own);
+}
+
 // The list of all columns of a table, to switch them on and off.
 export function columnMenu(app, table, columns, { x, y }) {
   const box = document.getElementById('menu');
@@ -73,7 +94,7 @@ export function columnMenu(app, table, columns, { x, y }) {
       SLICES[table] && copy('Copy JSONL', () => app.slice(SLICES[table])),
       copy('Copy TSV', () => app.tsv(table)),
     ].filter(Boolean);
-    box.replaceChildren(...columns.map(line), ...(room < COPIES_FROM ? copies : []), el('button', { type: 'button', class: 'plain', disabled: !app.columns.isChanged(table), onclick: reset }, 'Reset columns')); // prettier-ignore
+    box.replaceChildren(...columns.map(line), ...(table === 'network' ? [fieldForm(app, draw)] : []), ...(room < COPIES_FROM ? copies : []), el('button', { type: 'button', class: 'plain', disabled: !app.columns.isChanged(table), onclick: reset }, 'Reset columns')); // prettier-ignore
   };
   draw();
   placeMenu(x, y);

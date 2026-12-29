@@ -193,6 +193,26 @@ test('nothing of the page gets into a generated function', { skip }, async () =>
   assert.equal(globalThis.wasHere, undefined);
 });
 
+test('a long text that was put together stays known, in Shadow too', { skip }, async () => {
+  const source = `(() => {
+    let all = '';
+    const add = (piece) => { all += piece; };
+    for (let i = 0; i < 40; i++) add('piece ' + i + ' '.repeat(90));
+    return all.length;
+  })()`;
+  const records = await recordsOf(source, '--steps');
+  const joined = [];
+  const shadow = new Shadow(records, {
+    head: () => shadow.cutRound(),
+    at: (step, { acc }, { name }) => name.startsWith('Sta') && acc.op === '+' && joined.push(typeof acc.v),
+  });
+  shadow.run(stepsOf(records));
+  assert.ok(joined.length >= 40);
+  assert.deepEqual(new Set(joined), new Set(['string']));
+  const check = new StepCheck(records).run().end();
+  assert.deepEqual([shadow.compared, shadow.odd], [check.compared, 0]);
+});
+
 test('a value that does not follow from the code is noticed', { skip }, async () => {
   const records = await recordsOf(programs.mixed, '--steps=all');
   const swapped = records.map((r) =>

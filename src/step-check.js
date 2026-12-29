@@ -88,6 +88,7 @@ const CALL = 14; // function in register x, `lists` has the receiver and the arg
 const CONTEXT = 15; // the number of a scope follows
 const SPOIL = 16; // the registers of `lists` get something that is not known
 const GET = 17; // object in register x, key in register y, or in constant z, or in the accumulator
+const PUT_KEPT = 18; // like PUT, and the accumulator stays
 const VALUES = [undefined, null, true, false, OTHER];
 const ONES = ['neg', 'not', 'number', 'bool', '!'];
 const SIMPLE = {
@@ -99,6 +100,7 @@ const SIMPLE = {
   LdaTheHole: [FIXED, 4],
   LdaTdzHole: [FIXED, 4],
   JumpLoop: [FIXED, 4],
+  StaGlobal: [FIXED, 4],
   Inc: [WITH_NUMBER, ADD, 1],
   Dec: [WITH_NUMBER, SUB, 1],
   Negate: [CHANGE, 0],
@@ -112,8 +114,7 @@ const SIMPLE = {
   TestNull: [COMPARE, 1],
   TypeOf: [TYPE, -1],
 };
-const LEAVES =
-  /^(PushContext|PopContext|Return|Jump(Constant)?|ThrowReferenceErrorIfTdzHole|StaGlobal|SwitchOnSmiNoFeedback)$/;
+const LEAVES = /^(PushContext|PopContext|Return|Jump(Constant)?|ThrowReferenceErrorIfTdzHole|SwitchOnSmiNoFeedback)$/;
 const STORES = /^(Set(Named|Keyed)Property|Define(Named|Keyed)OwnProperty(InLiteral)?|StaInArrayLiteral)$/;
 const RESIZES = /^(push|pop|shift|splice|unshift)$/; // Built-in functions that make a list longer or shorter
 
@@ -221,7 +222,8 @@ export class Program {
       return [CONTEXT, name.startsWith('Sta') ? 1 : 0, name.includes('Current') ? o[0] : o[1]];
     if (/^(Call(Property|UndefinedReceiver|AnyReceiver|WithSpread)|Construct(WithSpread)?\d*$)/.test(name))
       return this.#call(offset, name, o);
-    if (STORES.test(name)) return [PUT, this.slot(o[0]), /Named/.test(name) ? -1 : this.slot(o[1]), o[1]];
+    const put = name === 'DefineKeyedOwnPropertyInLiteral' ? PUT_KEPT : PUT;
+    if (STORES.test(name)) return [put, this.slot(o[0]), /Named/.test(name) ? -1 : this.slot(o[1]), o[1]];
     switch (name) {
       case 'Star':
         return [STORE, this.slot(o[0])];
@@ -230,6 +232,9 @@ export class Program {
       case 'Mov':
         if (o[0] !== '<closure>' && o[0] !== '<context>') return [MOVE, this.slot(o[0]), this.slot(o[1])];
         this.lists.set(offset, [this.slot(o[1])]);
+        return [SPOIL];
+      case 'PushContext': // The scope from before goes into the register
+        this.lists.set(offset, [this.slot(o[0])]);
         return [SPOIL];
       case 'GetNamedProperty':
         return [GET, this.slot(o[0]), -1, o[1]];
@@ -260,10 +265,12 @@ export class Program {
     const { name, operands: o } = i;
     const isRegister = (x) => typeof x === 'string' && /^(r\d+|a\d+|<this>)$/.test(x);
     const isShort = /^Star\d+$/.test(name);
-    const writes = { Star: [o[0]], Mov: [o[1]] }[name] ?? (isShort ? [`r${name.slice(4)}`] : outputsOf(i));
-    const hasRow = /^(Call|Construct|InvokeIntrinsic|SuspendGenerator)/.test(name) && !/\d$/.test(name);
+    const writes =
+      { Star: [o[0]], Mov: [o[1]], PushContext: [o[0]] }[name] ?? (isShort ? [`r${name.slice(4)}`] : outputsOf(i));
+    const hasRow =
+      /^(Call|Construct|InvokeIntrinsic|SuspendGenerator)(?!ForwardAllArgs)/.test(name) && !/\d$/.test(name);
     const reads = o.flatMap((x, n) => {
-      if (!isRegister(x) || name === 'Star' || (name === 'Mov' && n === 1)) return [];
+      if (!isRegister(x) || /^(Star|PushContext)$/.test(name) || (name === 'Mov' && n === 1)) return [];
       if (hasRow && typeof o[n + 1] === 'number') return row(x, o[n + 1]);
       if (name === 'ForInNext' && n === 2) return row(x, 2);
       return name !== 'Mov' && writes.includes(x) ? [] : [x];
@@ -287,6 +294,8 @@ export class Program {
 //   enter(frame), leave(frame)        a function begins or has ended; frame.acc is then what it gave, if it returned
 //   resume(frame, before)             a generator goes on; `before` is its frame when it stopped
 //   call(target, given, hasReceiver, frame)  something is called; the receiver is the first of `given`, if it has one
+//   resized(name, list, before, given, frame)  push, pop, shift, splice or unshift is over; `before` is how long the
+//                                     list was, or undefined, and `given` how many values were given
 //   touch(object, key, isWrite, frame)  a property is read or written
 //   scope(number, slot, isWrite, frame)  the same for a variable of a closure
 // What an instruction does, as JavaScript with the registers `R` and the accumulator `a`. Everything that is put in is
@@ -325,7 +334,10 @@ function wordsOf(program, offset, isWatched) {
     case COUNT:
       return `R[${x}] = two('+', R[${x}], 1);`;
     case PUT:
-      return `x = R[${x}]; ${isWatched ? '' : 'if (x instanceof Ref) '}{ f.acc = a; S.put(x, P, ${offset}, f); } a = OTHER;`;
+    case PUT_KEPT: {
+      const put = `${isWatched ? '' : 'if (x instanceof Ref) '}{ f.acc = a; S.put(x, P, ${offset}, f); }`;
+      return `x = R[${x}]; ${put}${program.does[offset] === PUT ? ' a = OTHER;' : ''}`;
+    }
     case CALL:
       if (!isWatched && !program.z[offset]) return '';
       return `x = R[${x}]; if (x instanceof Ref) S.call(x, P, ${offset}, f);`;
@@ -780,6 +792,9 @@ export class StepCheck {
         this.put(R[x], program, offset, f);
         f.acc = OTHER;
         return;
+      case PUT_KEPT:
+        this.put(R[x], program, offset, f);
+        return;
       case CALL:
         this.call(R[x], program, offset, f);
         return;
@@ -857,6 +872,7 @@ export class StepCheck {
     const { name, list, given } = f.resizes;
     f.resizes = null;
     const before = this.#lengths.get(list?.id);
+    if (list instanceof Ref) this.eyes.resized?.(name, list, before, given, f);
     if (before === undefined) return;
     const after = {
       push: () => (typeof f.acc === 'number' ? f.acc : before + given),
