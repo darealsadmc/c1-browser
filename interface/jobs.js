@@ -39,7 +39,7 @@ export class Jobs {
    */
   start({ name, done, stop }) {
     const id = ++this.#count;
-    this.#open.set(id, { name, done, stop, since: Date.now() });
+    this.#open.set(id, { id, name, done, stop, since: Date.now() });
     this.#timer ??= setInterval(() => this.#draw(), TICK);
     return () => {
       if (this.#open.delete(id)) this.#draw();
@@ -75,8 +75,8 @@ export class Jobs {
     ];
     const text = words.filter(Boolean).join('  ');
     // The button stays the same element, else a press could miss it.
-    if (this.#box.dataset.job !== String(first.since)) {
-      this.#box.dataset.job = first.since;
+    if (this.#box.dataset.job !== String(first.id)) {
+      this.#box.dataset.job = first.id;
       this.#box.replaceChildren(
         el('span', { class: 'cut' }),
         ...(first.stop ? [el('button', { type: 'button', class: 'plain', onclick: first.stop }, 'Stop')] : []),
