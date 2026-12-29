@@ -26,7 +26,7 @@ export async function vmValueDetail(box, slot, { n, tracer, app, close }) {
       ...text,
     );
   const fill = (...parts) => {
-    if (app.state.chosen === name) box.replaceChildren(head, ...parts);
+    if (app.state.chosen === name) box.replaceChildren(head, ...parts.filter(Boolean));
   };
   const title = el('h2', {}, slot);
   const head = el('div', { class: 'detail-head' }, button('Close', close), title);
