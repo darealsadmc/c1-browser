@@ -148,6 +148,45 @@ void Turning() {
   CHECK(!tape.has_parser());
 }
 
+// Answers of the network do not come before the code that ran before them, and nothing waits for them.
+void Arriving() {
+  Packer p;
+  auto turn = [&](std::string_view text) { p.Varint(1); p.Text(text); };
+  auto arrival = [&](uint64_t more, std::string_view text) { p.Varint(more); p.Text(text); };
+  for (const char* what : {"script a", "timer x", "timer y"}) turn(what);
+  const size_t turns_alone = p.out().size();
+  p.Varint(0);
+  arrival(0, "network /first");
+  arrival(2, "network /image");
+  arrival(1, "network /image");
+  using When = TurnTape::When;
+  TurnTape tape;
+  CHECK(tape.Load(p.out()) && tape.Ask("script a") == When::kNow && tape.Ask("network /image") == When::kUnknown);
+  CHECK(!tape.IsTooEarly("network /first") && tape.IsTooEarly("network /image") && !tape.IsTooEarly("network /other"));
+  tape.Happened("script a");
+  CHECK(tape.IsTooEarly("network /image"));
+  tape.Happened("timer x");
+  CHECK(!tape.IsTooEarly("network /image") && tape.Ask("timer y") == When::kNow);
+  tape.Happened("network /image");
+  CHECK(tape.IsTooEarly("network /image") && tape.Ask("timer y") == When::kNow);
+  tape.Happened("timer y");
+  CHECK(!tape.IsTooEarly("network /image") && tape.done());
+  for (int i = 0; i < 3; i++) tape.Happened("network /image");  // More often than recorded
+  CHECK(!tape.IsTooEarly("network /image"));
+  for (size_t cut = turns_alone; cut < p.out().size(); cut++) {
+    TurnTape damaged;
+    damaged.Load(std::span<const uint8_t>(p.out()).first(cut));
+    CHECK(damaged.Ask("timer y") == When::kLater);
+  }
+  Packer far;
+  far.Varint(1);
+  far.Text("script a");
+  far.Varint(0);
+  far.Varint(2);  // There is only one entry.
+  far.Text("network /a");
+  CHECK(!TurnTape().Load(far.out()));
+}
+
 // Where a parser stopped, in two documents of one thread.
 // A turn tape of these texts, each once.
 std::vector<uint8_t> TapeOf(std::initializer_list<std::string> turns) {
@@ -512,6 +551,7 @@ int main(int argc, char** argv) {
   Slow();
   Peeking();
   Turning();
+  Arriving();
   Missing();
   Parsers();
   OtherWay();

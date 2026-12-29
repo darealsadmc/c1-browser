@@ -112,17 +112,24 @@ export class OrderBook {
 
 // The turns of one thread as engine/turn_tape.h reads them: how many in a row, and the text, or nothing and the number
 // of a text that came before. What has no known reason cannot be waited for. The engine makes the same texts; both have
-// to change together.
+// to change together. Nothing waits for the network either, since an answer that never comes would hold up all that is
+// behind it. But no answer should be there before the code that ran before it: its place is written behind the turns.
 export function packTurns(turns) {
   const out = [];
   const texts = new Map();
+  const arrivals = []; // [behind how many entries, text]
+  let entries = 0;
   const varint = (n) => {
     for (; n >= 128; n = Math.floor(n / 128)) out.push(Buffer.from([(n % 128) + 128]));
     out.push(Buffer.from([n]));
   };
   for (const [what, count] of turns) {
-    // A replay does not wait for the network yet: an answer that never comes would hold up everything behind it.
-    if (what === UNKNOWN || what.startsWith('network ')) continue;
+    if (what === UNKNOWN) continue;
+    if (what.startsWith('network ')) {
+      for (let i = 0; i < count; i++) arrivals.push([entries, what]);
+      continue;
+    }
+    entries++;
     varint(count);
     const known = texts.get(what);
     if (known === undefined) {
@@ -134,6 +141,15 @@ export function packTurns(turns) {
       varint(0);
       varint(known);
     }
+  }
+  if (arrivals.length && entries) varint(0);
+  let last = 0;
+  for (const [behind, what] of entries ? arrivals : []) {
+    const text = Buffer.from(what, 'latin1');
+    varint(behind - last);
+    varint(text.length);
+    out.push(text);
+    last = behind;
   }
   return Buffer.concat(out);
 }

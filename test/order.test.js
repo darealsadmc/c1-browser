@@ -124,9 +124,12 @@ test('the parser and the network have their place in the order, but are no code 
   // The older recording has neither, and is the same all the same.
   const [report] = compareOrder([before], [now]);
   assert.deepEqual([report.turns, report.same, report.expected, report.got], [4, 4, undefined, undefined]);
-  // A replay waits for the parser and not for the network.
+  // A replay waits for the parser and not for the network, whose place is written behind all turns: no turns, behind 3.
   const tape = packTurns(turns).toString('latin1');
-  assert.ok(tape.includes('parser stops 100') && tape.includes('parser goes on') && !tape.includes('network'));
+  assert.ok(tape.includes('parser stops 100') && tape.includes('parser goes on'));
+  const address = 'network https://t.example/b';
+  assert.ok(tape.endsWith(`script b\0\x03${String.fromCharCode(address.length)}${address}`));
+  assert.ok(!packTurns(before.turns).includes(0));
 });
 
 test('a page in a tab that began empty is compared with the page, a frame that stays empty is not renamed', () => {
