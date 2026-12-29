@@ -31,7 +31,7 @@ const CASTS = {
 const SIZES = { bool: 2, u8: 256, u16: 65536 };
 
 // Numerical Recipes' "quick" generator, whitened. Good enough to choose inputs, and the same everywhere.
-function randomFrom(seed) {
+export function randomFrom(seed) {
   let x = seed >>> 0;
   return () => {
     x = (Math.imul(x, 1664525) + 1013904223) >>> 0;

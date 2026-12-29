@@ -1,0 +1,392 @@
+// Whether a decompiled program does what its script does with inputs that nobody recorded. Both run in the V8 test
+// program with the same changed inputs, and what the function of the interpreter gives is compared. An input that
+// leads to code which the recording does not hold stops the program: that is counted, and says nothing.
+//
+// A trial finds what is wrong for one of its inputs. What is wrong only in a small range that none of them meets stays
+// unseen, so an agreement is no proof.
+import { peeled } from './peel.js';
+import { Ref } from './shadow.js';
+import { entryOf, placeText } from './trial-entry.js';
+import { changesFor, isChanged, valueAt } from './trial-inputs.js';
+import { KEY, withEntry } from './trial-source.js';
+import { withTurns } from './turns.js';
+
+export const LEAST = 8; // Inputs that have to stay on the recorded ways
+const MOST = 240; // Inputs
+const WORK = 20_000_000; // Instructions of the VM, over all inputs
+const MORE = 10; // Times what the recorded input needs
+const MOST_ENTRIES = 64; // Of one list or object that are changed
+const LONG = 60; // Characters of a value in a message
+const MOST_UNUSED = 100; // Inputs in which only something changes that the program does not use
+const MOST_AGAIN = 5; // Differences that are looked at again
+
+const literal = (v) => {
+  if (typeof v === 'string')
+    return JSON.stringify(v).replace(/[^ -~]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+  if (typeof v === 'bigint') return `${v}n`;
+  return Object.is(v, -0) ? '-0' : String(v);
+};
+const isPlain = (v) => !(v instanceof Ref) && typeof v !== 'symbol';
+const short = (text) => (text.length > LONG ? `${text.slice(0, LONG)}…` : text);
+
+// A value as a text that is the same exactly if the values are. What was taken from the platform before the script ran
+// is used, since the script can change it.
+const SPELL = `const $c1spell = (() => {
+  const { isArray } = Array, { isView } = ArrayBuffer, { ownKeys, getPrototypeOf } = Reflect, { stringify } = JSON;
+  const [Text, is, imul, tag] = [String, Object.is, Math.imul, Function.prototype.call.bind(Object.prototype.toString)];
+  const [codeAt, slice] = ['charCodeAt', 'slice'].map((name) => Function.prototype.call.bind(''[name]));
+  const MOST = 100000;
+  let left = MOST;
+  const show = (v, open) => {
+    if (--left < 0) return '…';
+    if (typeof v === 'string') return stringify(v);
+    if (typeof v === 'number') return is(v, -0) ? '-0' : Text(v);
+    if (typeof v === 'bigint') return Text(v) + 'n';
+    if (v === null || typeof v !== 'object') return typeof v === 'function' || typeof v === 'symbol' ? 'a ' + typeof v : Text(v);
+    if (open.includes(v)) return 'itself ' + open.indexOf(v);
+    const inside = [...open, v];
+    if (isArray(v) || isView(v)) {
+      let out = isArray(v) ? '[' : tag(v) + '[';
+      for (let n = 0; n < v.length && left > 0; n++) out += (n ? ',' : '') + (n in v ? show(v[n], inside) : '');
+      return out + ']';
+    }
+    const name = tag(v);
+    if (name !== '[object Object]') return name;
+    return '{' + ownKeys(v).filter((k) => typeof k === 'string').sort().map((k) => stringify(k) + ':' + show(v[k], inside)).join() + '}';
+  };
+  return (v) => {
+    left = MOST;
+    const text = show(v, []);
+    let h = 0x811c9dc5, g = 77;
+    for (let n = 0; n < text.length; n++) { h = imul(h ^ codeAt(text, n), 0x01000193); g = imul(g + codeAt(text, n), 0x5bd1e995) ^ (g >>> 13); }
+    return text.length > 200 ? slice(text, 0, 200) + '… ' + text.length + ' ' + (h >>> 0) + ' ' + (g >>> 0) : text;
+  };
+})();`;
+
+/** JavaScript that gives a text as one line of plain letters, which is all that the test program can print. */
+const inOneLine = (text) =>
+  `JSON.stringify(${text}).replace(/[^ -~]/g, (c) => '\\\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))`;
+const changeText = ({ path, value, length }) =>
+  `[${JSON.stringify(path.map(String))}, ${length === undefined ? literal(value) : 'undefined'}, ${length}]`;
+
+// The script, once for each input. Each is over when the interpreter has given something. `most`: rounds and calls that
+// one input may take; the first one says how many it needs.
+const scriptFor = (source, all, { nth, loop, objects = [] }) => `${SPELL}
+var ${KEY} = (() => {
+  const text = ${literal(source)};
+  const all = [${all.map((changes) => `[${changes.map(changeText)}]`).join(',\n')}];
+  const { stringify } = JSON, { is } = Object;
+  const evaluate = eval, OVER = {}, held = [];
+  // What the objects that came in held then: [[path, [[key, kind, text]]]].
+  const contents = (n, v) => {
+    for (const path of ${JSON.stringify(objects)}) {
+      if (+path[0] !== n) continue;
+      let holder = v;
+      for (let k = 1; k < path.length; k++) holder = holder?.[path[k]];
+      if (holder === null || typeof holder !== 'object') continue;
+      const own = [];
+      for (const key in holder) {
+        const x = holder[key];
+        if (own.length >= ${MOST_ENTRIES}) break;
+        if (typeof x !== 'object' && typeof x !== 'function' && typeof x !== 'symbol' || x === null)
+          own[own.length] = [key, x === null ? 'null' : typeof x, is(x, -0) ? '-0' : '' + x];
+      }
+      held[held.length] = [path, own];
+    }
+  };
+  let steps, most, calls, runs, isIn, isOver, turned, out, changes, isTaken;
+  const put = (holder, key, value) => { holder[key] = value; if (!is(holder[key], value)) isTaken = false; };
+  const me = {
+    step() { if (isOver || ++steps > most) { isOver = true; throw OVER; } },
+    enter() { if (isIn || ++calls !== ${nth}) return false; isIn = true; return true; },
+    in(n, v) {
+      let mine = v;
+      if (${objects.length > 0}) contents(n, v);
+      for (const [path, value, length] of changes) {
+        if (+path[0] !== n) continue;
+        if (length === undefined && path.length === 1) { mine = value; continue; }
+        let holder = v;
+        const last = length === undefined ? path.length - 1 : path.length;
+        for (let k = 1; k < last; k++) holder = holder?.[path[k]];
+        if (holder === null || typeof holder !== 'object') { isTaken = false; continue; }
+        if (length === undefined) put(holder, path[last], value); else put(holder, 'length', length);
+      }
+      return mine;
+    },
+    begin() { return isIn ? ++runs : 0; },
+    turn(run) { if (run === ${loop}) turned = true; },
+    gave(run, v) {
+      if (run !== ${loop} || out || isOver) return v;
+      out = turned ? ['gave', $c1spell(v)] : ['beside'];
+      isOver = true;
+      throw OVER;
+    },
+  };
+  me.all = () => {
+    const said = [];
+    most = 1e8;
+    for (const one of all) {
+      [steps, calls, runs, isIn, isOver, turned, out, changes, isTaken] = [0, 0, 0, false, false, false, null, one, true];
+      let error = null;
+      try { evaluate(text); } catch (e) { error = e; }
+      if (!said.length) most = ${MORE} * (steps + 1000);
+      if (!isTaken) out = ['kept'];
+      let name = 'something';
+      try { name = String(error.name); } catch {}
+      said[said.length] = out ?? (isOver ? ['endless'] : error && turned ? ['threw', name] : ['beside']);
+    }
+    return stringify(${objects.length ? '[said, held]' : 'said'});
+  };
+  return me;
+})();
+${inOneLine(`${KEY}.all()`)}`;
+
+// The decompiled program, once for each input.
+function programFor(made, lifted, entry, all, rounds) {
+  const listOf = new Map(entry.objects.map(({ path, id }) => [JSON.stringify(path.map(String)), id]));
+  const whole = new Set(listOf.values());
+  // Without what each parameter was, or `undefined` could not be given.
+  const heading = `function vm(${made.params.map(({ name }) => name).join(', ')}) {`;
+  const code = withTurns(
+    made.code.replace(/^function vm\(.*\) \{$/m, () => heading),
+    rounds,
+  );
+  const { lines, args, unknown, names } = peeled({ ...made, code }, lifted.globals, { heldFrom: whole });
+  if (unknown.length) return null;
+  const at = new Map(entry.inputs.flatMap(({ params }, n) => params.map((name) => [name, n])));
+  const given = made.params.map(({ name }, n) => (at.has(name) ? `$c1in[${at.get(name)}]` : args[n]));
+  const cells = entry.inputs.flatMap(({ cells: own }, n) =>
+    own.filter(([id]) => names.has(id)).map(([id, key]) => ({ id, key, n })),
+  );
+  const nameOf = (id) => names.get(id);
+  const objects = [...names.values()].join(', ');
+  // Also those entries that nobody read when it was recorded.
+  const entered = cells
+    .filter(({ id }) => whole.has(id))
+    .map(({ id, key, n }) => `${nameOf(id)}[${JSON.stringify(key)}] = ${literal(entry.inputs[n].value)};`);
+  const inputs = all.map((changes) => {
+    const values = entry.inputs.map(({ path, value }) => literal(valueAt(path, value, changes)));
+    const does = changes.flatMap(({ path, length, value }) => {
+      const id = listOf.get(JSON.stringify((length === undefined ? path.slice(0, -1) : path).map(String)));
+      if (!names.has(id)) return [];
+      if (length !== undefined) return [`${nameOf(id)}.length = ${length};`];
+      return [`${nameOf(id)}[${JSON.stringify(String(path.at(-1)))}] = ${literal(value)};`];
+    });
+    // Other lists that hold the same value.
+    const rest = cells
+      .filter(({ id, n }) => !whole.has(id) && isChanged(entry.inputs[n].path, entry.inputs[n].value, changes))
+      .map(({ id, key, n }) => `${nameOf(id)}[${JSON.stringify(key)}] = $c1in[${n}];`);
+    const all = [...entered, ...does, ...rest].join(' ');
+    return `[[${values}], ({ ${objects} }, $c1in) => { ${all} }]`;
+  });
+  return `${SPELL}
+const $c1all = [${inputs.join(',\n')}];
+const $c1said = [];
+for (const [$c1in, $c1change] of $c1all) {
+  let $c1stopped = false;
+  $c1said.push((() => {
+    try {
+      const said = (() => {
+${lines.join('\n').replace('function stopped(why) {', 'function stopped(why) { $c1stopped = true;')}
+$c1change({ ${objects} }, $c1in);
+return $c1spell(vm(${given.join(', ')}));
+      })();
+      return $c1stopped ? ['stopped'] : ['gave', said];
+    } catch (e) {
+      if ($c1stopped) return ['stopped', String(e?.message)];
+      if (/^went round more often/.test(e?.message)) return ['endless'];
+      return ['threw', String(e?.name), String(e?.message)];
+    }
+  })());
+}
+${inOneLine('JSON.stringify($c1said)')}`;
+}
+
+const read = (text) => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+};
+const isEqual = (a, b) => a[0] === b[0] && a[1] === b[1];
+const textOf = ([kind, v]) => (kind === 'gave' ? short(v) : kind === 'threw' ? `the error ${v}` : 'nothing');
+// The one that is the easiest to read: few changes, and short ones.
+const sizeOf = (changes) =>
+  changes.length * 1000 + changes.reduce((n, c) => n + literal(c.value ?? c.length).length, 0);
+export const inputText = (changes) =>
+  changes
+    .map(({ path, value, length }) =>
+      length === undefined
+        ? `${placeText(path)} = ${short(literal(value))}`
+        : `${placeText(path)} with ${length} entries`,
+    )
+    .join('; ');
+
+/**
+ * { why, detail } if nothing could be tried. Otherwise { tried, stayed, left, beside, differs, unchanged, isEnough }:
+ *   stayed     inputs with which both gave the same
+ *   left       those that led the program to something nobody recorded
+ *   beside     those that say nothing for another reason: the script did not reach its VM, did not end, or both failed
+ *   differs    null, or { input, script, program, count, isUnused } for the smallest input with which they gave
+ *              something else. `isUnused`: the program does not use what was changed there
+ *   unchanged  [{ name, why, isInput }]: what no trial changed, or what was changed without an effect
+ *   isEnough   whether at least LEAST stayed, with every input changed in one of them or without effect
+ * `detail`, `differs` and `unchanged` can hold text of the page, everything else never does.
+ */
+export async function tryNewInputs(records, lifted, made, runScript) {
+  const trial = prepare(records, lifted, made);
+  if (trial.why) return trial;
+  const { entry, source, names, most } = trial;
+  const scriptSays = async (some, more = {}) =>
+    read(await runScript(scriptFor(source, some, { nth: entry.frame.nth, loop: entry.loop.nth, ...more })));
+  const objects = entry.objects.map(({ path }) => path.map(String));
+  if (objects.length) {
+    const [, contents = []] = (await scriptSays([[]], { objects })) ?? [];
+    addEntries(entry, contents, names);
+  }
+  const used = entry.inputs.filter(({ params, cells }) => params.length + cells.length);
+  const unused = entry.inputs.filter((i) => !used.includes(i));
+  const lists = entry.objects.filter((l) => l.isHeld && l.isList);
+  const inputs = changesFor({ inputs: used, lists }, most);
+  const beside = unused.length ? changesFor({ inputs: unused, lists: [] }, Math.min(most, MOST_UNUSED)).slice(1) : [];
+  // Once more without a change at the end: what one input leaves behind must not change the next one.
+  const script = await scriptSays([...inputs, ...beside, []]);
+  if (!script) return { why: 'the script does not run outside of its page' };
+  const program = programFor(made, lifted, entry, inputs, MORE * (lifted.steps.length + 1000));
+  const said = program && read(await runScript(program));
+  if (!said) return { why: 'the program could not be run' };
+  const fault = unlikeRecorded(lifted.runs[0], script, said[0]);
+  if (fault) return fault;
+  const found = compare(inputs, script, said);
+  const others = withoutProgram(unused, beside, script[0], script.slice(inputs.length));
+  const again = async (changes) => (await scriptSays([[], changes]))?.[1];
+  const [first, second] = [await confirmed(found.differing, again), await confirmed(others.differing, again)];
+  const differs = first ?? (second && { ...second, isUnused: true });
+  const wasChanged = ({ path, value }) => found.stayed.some((changes) => isChanged(path, value, changes));
+  const never = used.filter((one) => !wasChanged(one));
+  const unchanged = [
+    ...entry.unchanged,
+    ...never.map(({ path }) => ({
+      name: placeText(path),
+      why: 'every change of it left the recorded ways',
+      isInput: true,
+    })),
+    ...others.unchanged,
+    ...entry.others.map((path) => ({ name: placeText(path), why: 'it is no value that can be written down' })),
+  ];
+  return {
+    tried: inputs.length - 1,
+    stayed: found.stayed.length,
+    left: found.left,
+    beside: found.beside,
+    differs,
+    unchanged,
+    isEnough: !differs && found.stayed.length >= LEAST && !unchanged.some((u) => u.isInput),
+  };
+}
+
+// { entry, source, names, most }: where the input goes in, the script with room for another one, the objects of the
+// program, and how many inputs there is time for. Or { why }.
+function prepare(records, lifted, made) {
+  const [run] = lifted.runs;
+  if (run.gave === undefined || typeof run.gave === 'symbol')
+    return { why: 'the function of the interpreter gives nothing back that could be compared' };
+  const text = sourceOf(records, lifted);
+  if (text.why) return text;
+  const { names, unknown } = peeled(made, lifted.globals);
+  if (unknown.length) return { why: 'the program holds something that is not in the recording' };
+  const entry = entryOf(records, lifted, made, names);
+  if (entry.why) return entry;
+  const most = Math.min(MOST, Math.floor(WORK / (MORE * Math.max(1, lifted.cut))));
+  if (most < 2 * LEAST) return { why: `it is too long to be run ${2 * LEAST} times` };
+  const { code } = entry.loop;
+  const heads = [...code.heads].sort((a, b) => a - b);
+  const head = heads.find((h) => lifted.dispatch.heads.has(`${code.number}:${h}`));
+  try {
+    return { entry, names, most, ...withEntry(text.source, { ...entry, heads, head }) };
+  } catch {
+    return { why: 'the script could not be read' };
+  }
+}
+// Both have to give what was recorded with the recorded input, or a difference says nothing.
+function unlikeRecorded({ gave }, script, program) {
+  const recorded = isPlain(gave) ? spelled(gave) : null;
+  const [first] = script;
+  if (first[0] !== 'gave' || (recorded !== null && short(first[1]) !== short(recorded)))
+    return { why: 'with a changed function the script does not give the recorded result again' };
+  if (!isEqual(first, script.at(-1))) return { why: 'the script gives something else each time it runs' };
+  if (isEqual(first, program)) return null;
+  return { why: 'run with its lists held, the program does not give the recorded result', detail: program[1] };
+}
+function compare(inputs, script, said) {
+  const found = { stayed: [], left: 0, beside: 0, differing: [] };
+  for (let n = 1; n < inputs.length; n++) {
+    const [s, p] = [script[n], said[n]];
+    if (p[0] === 'stopped') found.left++;
+    else if (s[0] === 'gave' && isEqual(s, p)) found.stayed.push(inputs[n]);
+    else if ((s[0] === 'gave' && p[0] !== 'endless') || (s[0] === 'threw' && p[0] === 'gave'))
+      found.differing.push({ changes: inputs[n], script: s, program: p });
+    else found.beside++;
+  }
+  return found;
+}
+// Inputs that the program does not use. It gives what was recorded for each value of them, and never stops there.
+function withoutProgram(unused, inputs, recorded, script) {
+  const differing = [];
+  const same = [];
+  inputs.forEach((changes, n) => {
+    if (isEqual(script[n], recorded)) same.push(changes);
+    else if (script[n][0] === 'gave') differing.push({ changes, script: script[n], program: recorded });
+  });
+  const unchanged = unused.map(({ path, value }) => {
+    const times = same.filter((changes) => isChanged(path, value, changes)).length;
+    if (times >= LEAST) return { name: placeText(path), why: `changed ${times} times without effect` };
+    return { name: placeText(path), why: 'the program does not use it, and it was not tried', isInput: true };
+  });
+  return { differing, unchanged };
+}
+// The smallest input with a difference that is there too in a process of its own, where no other input ran before.
+async function confirmed(differing, again) {
+  const all = differing.toSorted((a, b) => sizeOf(a.changes) - sizeOf(b.changes)).slice(0, MOST_AGAIN);
+  for (const { changes, script, program } of all) {
+    const now = await again(changes);
+    if (now && isEqual(now, script))
+      return { input: inputText(changes), script: textOf(script), program: textOf(program), count: differing.length };
+  }
+  return null;
+}
+// What the script says that the objects held which came in. The recording has only what was read of them.
+function addEntries(entry, contents, names) {
+  const known = new Set(entry.inputs.map(({ path }) => JSON.stringify(path.map(String))));
+  for (const [path, own] of contents) {
+    const { id } = entry.objects.find((o) => JSON.stringify(o.path.map(String)) === JSON.stringify(path));
+    if (id === entry.program) continue;
+    for (const [key, kind, text] of own) {
+      const mine = [Number(path[0]), ...path.slice(1), key];
+      if (known.has(JSON.stringify(mine.map(String)))) continue;
+      entry.inputs.push({ path: mine, value: VALUES[kind](text), params: [], cells: names.has(id) ? [[id, key]] : [] });
+    }
+  }
+}
+const VALUES = {
+  number: Number,
+  string: String,
+  boolean: (text) => text === 'true',
+  bigint: BigInt,
+  undefined: () => undefined,
+  null: () => null,
+};
+// The same words that SPELL has for a plain value.
+const spelled = (v) => (typeof v === 'string' ? JSON.stringify(v) : literal(v));
+
+// { source }: the text of the script with the interpreter, if it was recorded and is no text made by the script.
+function sourceOf(records, { codes, dispatch }) {
+  const sources = records.filter(({ kind, fields }) => kind === 'ScriptCompiled' && typeof fields.source === 'string');
+  if (!sources.length) return { why: 'the recording does not hold the text of the script' };
+  const { script } = [...codes.values()].find((c) => c.number === dispatch.code) ?? {};
+  // The test program writes no number to the one script it runs.
+  const { fields: first } = records.find((r) => r.kind === 'FunctionCode');
+  const own = sources.find(({ fields }) => (fields.script ?? first.script) === script);
+  return own ? { source: own.fields.source } : { why: 'the interpreter was made out of a text by the script itself' };
+}

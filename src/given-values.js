@@ -16,6 +16,7 @@ export const isStandardObject = ({ op, args, v }) =>
 // are called with.
 export class GivenValues {
   #nodes = new WeakSet();
+  #picked = new WeakSet(); // Those of them that a branch picked
   #holding = new Set(); // Objects that such a value was put into
   #choices = new Map(); // Function -> offset of a branch -> { end, returns }, see choiceAt()
   #frame = null; // The function that runs
@@ -30,6 +31,10 @@ export class GivenValues {
     seen.add(node);
     return node.args.some((a) => this.has(a, seen));
   }
+  /** Whether another way of a branch would have left another value there. */
+  isPicked(node) {
+    return this.#picked.has(node);
+  }
   /** Whether an object was there before a branch that decided about what is done now. */
   isChosen(id) {
     return id <= (this.#frame?.choice?.newest ?? this.#frame?.before ?? 0);
@@ -43,7 +48,7 @@ export class GivenValues {
   }
   // What a function gives was chosen if one of its other ends hangs on a branch.
   leave(frame, caller) {
-    if (frame.choice || frame.isChosen) this.#nodes.add(frame.acc);
+    if (frame.choice || frame.isChosen) this.#pick(frame.acc);
     this.#frame = caller;
   }
   at(_, frame, { offset }) {
@@ -78,12 +83,17 @@ export class GivenValues {
     if (isObject(object) && this.#holding.has(object.id)) this.#nodes.add(node);
   }
 
+  #pick(node) {
+    this.#nodes.add(node);
+    this.#picked.add(node);
+  }
+
   // Both ways met again: what was put somewhere since could be something else.
   #settle(frame) {
-    this.#nodes.add(frame.acc);
+    this.#pick(frame.acc);
     for (const name of frame.choice.puts) {
       const node = frame.regs.get(name)?.node;
-      if (node) this.#nodes.add(node);
+      if (node) this.#pick(node);
     }
     frame.choice = null;
   }
