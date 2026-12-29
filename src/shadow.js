@@ -322,8 +322,36 @@ export class Shadow {
     };
   }
 
-  run(bytes, until = Infinity) {
+  // Begins in the middle of a recording, with what StepCheck.stateAt() gives. What was calculated before counts as
+  // already there, as after cut(). Then call run() with its position.
+  begin({ frames, suspended, ghosts, lengths, objects, texts }) {
+    // Shared with the check, which has read everything already.
+    const shared = (list) => ({ get: (id) => list[id], set: (id, v) => (list[id] ??= v) });
+    this.#objects = shared(objects);
+    this.#texts = shared(texts);
+    this.#lengths = new Map(lengths);
+    this.#ghosts = ghosts;
+    this.#epoch = ++this.#epochs;
+    for (const { code, generator, registers } of suspended) {
+      const held = registers.map(([name, v]) => [name, { node: this.#given(v, 'before'), epoch: -1 }]);
+      if (!this.#suspended.has(code)) this.#suspended.set(code, new Map());
+      this.#suspended.get(code).set(typeof generator === 'number' ? generator : ++this.#serial, new Map(held));
+    }
+    this.#frames = frames.map(({ code: number, registers, acc, next, last, waits, ghosts: above }) => {
+      const code = this.#codes.get(number);
+      const i = code.at.get(last) ?? null;
+      const regs = new Map(registers.map(([name, v]) => [name, { node: constant(v), epoch: -1 }]));
+      const given = this.#given(acc, 'before');
+      const pending = waits ? (v) => this.#given(v, i.name) : null;
+      const old = { outside: false, id: ++this.#serial, given: [], newest: this.#newest, since: 0 };
+      return { ...old, code, regs, acc: given, next, last: i, pending, ghosts: above };
+    });
+    return this;
+  }
+
+  run(bytes, until = Infinity, from = 0) {
     const in_ = new Unpacker(bytes);
+    in_.goTo(from);
     let gone = 0; // Functions that end in this record and were left out
     while (!in_.done && this.steps - this.skipped < until) {
       this.position = in_.at;
