@@ -163,6 +163,16 @@ const heldText = ({ key, value, step, outside }) =>
   `[${key}] = ${value}${step === undefined ? '' : `  @${step}${outside ? ' from outside' : ''}`}`;
 const listText = (x) => (x.cells ? x.cells.map(heldText) : [x.text]);
 
+// How sure the choice of the dispatcher is, see src/candidates.js.
+const readingRow = ({ state, why, detail, candidates }) => ({
+  state,
+  why: why.join('; '),
+  ...(detail && { data: fromPage('script', { detail }) }),
+  left_out: candidates
+    .filter((c) => c.dropped)
+    .map((c) => ({ dispatcher: c.number, times: c.times, opcodes: c.opcodes, why: c.dropped })),
+});
+
 const verbs = {
   values(vm) {
     const { steps, with_formulas, runs, changes, roles } = vm.view.meta;
@@ -318,6 +328,7 @@ const verbs = {
     return {
       is_it_a_vm: verdict,
       reasons: why,
+      reading: readingRow(vm.reading),
       looks_like: purpose,
       because: reasons,
       browser_uses: fromPage('script', {
@@ -438,7 +449,19 @@ export function vmVerbs(store, { str, int, hidden, alone, traces: open = vmOpene
         after: int('Leave out this many rows, to read on', 0),
         limit: int('Maximum rows', 1, 5000),
       },
-      async run({ recording, script, show = 'summary', against, run = 1, dispatcher, fetch, thread, layer = 1, as, ...o }) {
+      async run({
+        recording,
+        script,
+        show = 'summary',
+        against,
+        run = 1,
+        dispatcher,
+        fetch,
+        thread,
+        layer = 1,
+        as,
+        ...o
+      }) {
         const vm = await open(script === undefined ? recording : `${recording}:${script}`, {
           dispatcher,
           thread,
@@ -448,7 +471,9 @@ export function vmVerbs(store, { str, int, hidden, alone, traces: open = vmOpene
           choices: choicesOf(as),
         });
         if (DATA.has(show)) return verbs[show](vm, { against, ...o });
-        const other = against === undefined ? null : (await open(against, { layer })).records;
+        // Of the second recording only the steps are needed, unless they are those of a VM inside.
+        const second = layer > 1 ? open : open.records;
+        const other = against === undefined ? null : (await second(against, { layer })).records;
         const tested = other && ['tests', 'opcodes'].includes(show) ? vm.testOn(other) : null;
         // Inside, the code of one run was run once.
         return verbs[show](vm, { run: layer > 1 ? 1 : run, other, tested, ...o });

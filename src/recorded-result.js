@@ -68,8 +68,8 @@ const inOneLine = (text) =>
 /**
  * Runs a decompiled program in the V8 test program and compares. `runScript(source)` gives the text the script gave;
  * without it nothing is run.
- * { verdict, why }: `same`, `other`, `stopped` (it came to code that nobody saw, or to something not recorded), or
- * `nothing` if the run left nothing that the script used.
+ * { verdict, why, detail }: `same`, `other`, `stopped` (it came to code that nobody saw, or to something not recorded),
+ * or `nothing` if the run left nothing that the script used. `detail` can hold text of the page, `why` never does.
  */
 export async function tryOnRecorded(made, lifted, run, runScript) {
   if (!runScript) return { verdict: 'stopped', why: 'the program was not run here' };
@@ -81,7 +81,12 @@ export async function tryOnRecorded(made, lifted, run, runScript) {
       : { verdict: 'nothing', why: 'nothing that it gives or leaves is used by the script' };
   }
   const { lines, call, unknown } = peeled(made, lifted.globals);
-  if (unknown.length) return { verdict: 'stopped', why: `not in the recording: ${unknown.slice(0, 3).join('; ')}` };
+  if (unknown.length)
+    return {
+      verdict: 'stopped',
+      why: 'it needs something that is not in the recording',
+      detail: unknown.slice(0, 3).join('; '),
+    };
   const source = `${lines.join('\n')}
 function differs(is, was, at) {
   return Object.is(is, was) ? null : at.replace('result', 'it') + ' is ' + String(is).slice(0, ${LONG});
@@ -95,10 +100,12 @@ ${inOneLine(`(() => {
   const text = await runScript(source);
   if (text === null) return { verdict: 'stopped', why: 'it did not come to an end in the V8 test program' };
   if (text === 'ran same')
-    return { verdict: 'same', why: `run with the recorded input it gives ${expected.text} again` };
-  const why = text.replace(/^\w+ /, '');
-  if (text.startsWith('stopped')) return { verdict: 'stopped', why };
-  if (OUTSIDE.test(made.code)) return { verdict: 'stopped', why: `it asks for things that change: ${short(why)}` };
-  const said = text.startsWith('threw') ? `it fails with ${why}` : why;
-  return { verdict: 'other', why: `run with the recorded input ${said}, but the script got ${expected.text}` };
+    return { verdict: 'same', why: 'run with the recorded input it gives the recorded result', detail: expected.text };
+  const said = short(text.replace(/^\w+ /, ''));
+  if (text.startsWith('stopped'))
+    return { verdict: 'stopped', why: 'it came to a way that nobody recorded', detail: said };
+  const detail = `${said}, but the script got ${expected.text}`;
+  if (OUTSIDE.test(made.code)) return { verdict: 'stopped', why: 'it asks for things that change', detail };
+  const does = text.startsWith('threw') ? 'fails' : 'gives another result';
+  return { verdict: 'other', why: `run with the recorded input it ${does}`, detail };
 }
