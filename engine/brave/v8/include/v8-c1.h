@@ -30,6 +30,10 @@ using ApiHook = void (*)(const ApiCall&);
 // skip it, which happens when V8 was not started with --no-turbo-fast-api-calls.
 V8_EXPORT bool SetApiHook(Isolate* isolate, ApiHook hook);
 
+// Whether the browser's code that runs now answers a property a script named, such as localStorage.id, reads, sets or deletes it. No
+// function was called then, so the hook above does not hear of it.
+V8_EXPORT bool IsAskedByName(Isolate* isolate);
+
 struct ReadyScript {
   enum Kind { kFile, kEval, kWasm };  // kEval also covers new Function and code given to a timer as text.
   Isolate* isolate;

@@ -298,6 +298,21 @@ struct Plain {
     return out;
   }
 
+  static Plain Of(const String& s) {
+    if (s.IsNull()) return {"null", {}};
+    const wtf_size_t whole = s.length(), n = std::min<wtf_size_t>(whole, kMaxText);
+    Plain out;
+    if (n < whole) out.kind = "first part of " + base::NumberToString(whole) + " characters";
+    if (s.Is8Bit()) {
+      const auto text = base::as_chars(s.Span8().first(n));
+      out.value = std::string(text.begin(), text.end());
+    } else {
+      const auto text = s.Span16().first(n);
+      out.value = std::u16string(text.begin(), text.end());
+    }
+    return out;
+  }
+
   uint64_t Hash() const {
     const uint64_t h = c1::ApiCalls::Mix(value.index(), std::hash<std::string>()(kind));
     return c1::ApiCalls::Mix(h, std::visit([](const auto& x) -> uint64_t {
@@ -975,6 +990,45 @@ class Stream : public C1Answers::Recorder {
       argument.Put(r, Id::kArgument);
     }
     if (info.Length() > 8) r.U64(Id::kOffset, static_cast<uint64_t>(info.Length()));
+    Finish(r, *api, place);
+  }
+
+  // What a page read, set or deleted by naming it: localStorage.id. `api` and `name` are those of the function that does the same.
+  void OnByName(ExecutionContext* context, const C1Named& named) {
+    v8::Isolate* isolate = context->GetIsolate();
+    if (inside_ || !isolate->InContext() || !v8::c1::IsAskedByName(isolate)) return;
+    base::AutoReset<bool> guard(&inside_, true);
+    v8::HandleScope scope(isolate);
+    // One place in Blink asks for each, so the addresses of the two names stand for them.
+    const uint64_t id = c1::ApiCalls::Mix(BuiltinKey(named.api), reinterpret_cast<uintptr_t>(named.name));
+    if (!named.is_answer) answers_.Forget();
+    c1::ApiCalls::Api* api = calls_.Find(id);
+    if (!api) api = calls_.Add(id, true);
+    const uint32_t realm = RealmHere(isolate);
+    calls_.CountIn(realm, id, *api);
+    CountsChanged();
+    const bool close = c1::ApiCalls::LookClosely(*api);
+    if (!close && !c1::ApiCalls::Write(api->calls)) return;
+    Plain answer = named.kind ? Plain{named.kind, {}} : Plain::Of(named.result);
+    c1::ApiCalls::Place* place = nullptr;
+    // One line often goes through many names.
+    if (!Due(isolate, *api, id, realm, close, true, c1::ApiCalls::Mix(answer.Hash(), Plain::Of(named.key).Hash()), place)) return;
+    std::array<c1::StackFrame, 32> frames;
+    const size_t depth = Stack(isolate, realm, frames);
+    answer.Fit(*api);
+    auto r = writer_.Begin(Kind::kApiCall, realm, Now());
+    r.Latin1(Id::kApi, named.api).Latin1(Id::kName, named.name).U64(Id::kFlags, 1).U64(Id::kTotal, api->calls);
+    PutCount(r, place);
+    if (const C1Place* here = answers_.current()) r.U64(Id::kCall, here->call);
+    PutCause(r, causes_.Now());
+    r.Stack(std::span(frames).first(depth));
+    answer.Put(r, Id::kValue);
+    for (const String* argument : {&named.key, named.set}) {
+      if (!argument) continue;
+      Plain text = Plain::Of(*argument);
+      text.Fit(*api);
+      text.Put(r, Id::kArgument);
+    }
     Finish(r, *api, place);
   }
 
@@ -1656,6 +1710,13 @@ String C1AnsweredText(ExecutionContext* context, const char* api, const String& 
   // Reading a property of localStorage comes by here and nowhere else.
   if (std::string_view(api) == c1::kStorageItem && stream.MayStop() && context) stream.MaybeStop(context->GetIsolate(), "Storage", "getItem");
   return given;
+}
+void C1ByName(ExecutionContext* context, const C1Named& named) {
+  if (!C1Recording() || !context) return;
+  Stream& stream = Stream::Current();
+  stream.OnByName(context, named);
+  // One that C1AnsweredText() gave has stopped there.
+  if (!named.is_answer && stream.MayStop() && v8::c1::IsAskedByName(context->GetIsolate())) stream.MaybeStop(context->GetIsolate(), named.api, named.name);
 }
 String C1NextText(ExecutionContext* context, const char* api) { return C1Replaying() ? Stream::Current().NextText(context, api) : String(); }
 
