@@ -111,7 +111,7 @@ detector scores changed input is for detectors the researcher runs or has permis
 `src/verbs.js` is the harness. The browser's panels, the REPL and MCP are all ways into it and add no behaviour of their
 own. MCP is optional. A model may send what it reads to its provider, so every answer, error and progress message of every verb passes one
 gate (`src/secrets.js`) before it leaves the harness, on the command line as well. docs/AGENTS.md says what it hides and what it cannot find.
-`C1_SECRETS=1`, set by the person, opens it.
+The person can turn it off in C1 under Agents, or with `C1_SECRETS=1` on a command line.
 
 ## An agent and the browser that is open
 

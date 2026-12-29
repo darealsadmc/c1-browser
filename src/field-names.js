@@ -8,6 +8,7 @@ act
 activity
 added
 address
+addresses
 after
 against
 agent
@@ -95,6 +96,7 @@ fetch
 field
 fields
 fields_changed
+files
 first
 first_event
 first_path
@@ -239,6 +241,7 @@ recipe
 recipes
 recorded
 recording
+redaction
 refuted
 repeated
 replay
@@ -257,6 +260,8 @@ running
 runs
 same
 same_code_elsewhere
+saved
+schema
 scope
 script
 scripts
@@ -303,6 +308,8 @@ times
 to
 token
 told
+tool
+tools
 top
 total
 totals

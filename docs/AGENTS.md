@@ -6,13 +6,15 @@ The engine keeps the rights and writes down what an agent did. The tools (`src/`
 
 `C1 agents.json` in the profile, written by the browser, and the same object as `agents` in `chrome://c1/state` (there with `connected`):
 
-    {"level": "off" | "read" | "ask" | "act", "sites": ["shop.example"], "hidden": ["bank.example"], "pipe": "\\\\.\\pipe\\c1-..."}
+    {"level": "off" | "read" | "ask" | "act", "sites": ["shop.example"], "hidden": ["bank.example"], "redact": true, "pipe": "\\\\.\\pipe\\c1-..."}
 
 - `sites`: where an agent may act on `ask`. `hidden`: what an agent never sees, on every level. A name also covers the names under it:
   `example.com` covers `www.example.com`. A port is part of a name only when it is written. The browser spells names the way addresses do
   (small letters, punycode, no dot at the end) and gives them back like that. When one entry is no name of a site, the whole order is
   refused: leaving the entry out would show an agent what somebody wanted to hide. An order without `hidden` keeps the sites that were hidden;
   only `"hidden": []` shows them again. An order without `sites` allows none.
+- `redact`: whether the tools hide secrets in their answers, see "Secrets of the person". The browser only keeps it. An order without it leaves
+  it as it was, a file without it means true, and anything but true or false is refused. Changing it ends no connection.
 - A file that cannot be read means `off`, and is kept as `C1 agents.json.broken`: the rights in it may have been strict ones.
 - The pipe is there on every level but `off`. On `read` it takes only `C1.order` with `state` and `step/...`; everything else is refused.
 - On `ask` the browser itself refuses other sites: a tab can be used when its site is in `sites`, or when a person opened that site. A person
@@ -32,6 +34,13 @@ What this does not hold back: a hidden site that is reached under another name (
 hidden site that a person copied and an agent pastes, and what a site's own code does in its other tabs because of an agent.
 
 ## Secrets of the person
+
+The person chooses in C1 under Agents: "Redact secrets", On or Off. On is what holds without a choice. The tools read the choice for every
+answer, so a click counts from the next one on. No tool sets it, the browser refuses the order `agents` from an agent, and C1's own page is
+closed to them. On a command line `C1_SECRETS` wins over it: `1` shows secrets, `0` hides them. An agent that may change files or its own
+configuration on this computer could still set either; that is not in C1's hands. `start` says what holds, and with Off every answer carries
+`hidden_values: "off: ..."`, nothing is replaced and nothing waits. A browser built before this setting always redacts, and its buttons are
+shown as not usable.
 
 `harness()` in `src/verbs.js` gives nobody a verb to run, only `call()`. Every answer, error and progress message leaves through it, and there
 `src/secrets.js` hides:
@@ -63,9 +72,10 @@ What it does **not** do:
 - A page that wants to can take a secret apart, into pieces of fewer than 8 characters or by a calculation of its own: XOR, encryption, a hash,
   another alphabet, brotli or zstd. No filter recognises that. An agent that reads a hostile page must not have the person's profile.
 - A page can make C1 hide **more**: it stores a word it wants to be missing in the answers. `hidden_values` tells, and the person can look
-  with `C1_SECRETS=1`.
-- For an open page an answer waits 300 ms, so that the recorder, which writes 20 times a second, has written down what the page just stored.
-  On a computer that is too busy for that, a value stored in this very moment can be missed once.
+  with redaction off.
+- For an open page an answer waits 300 ms (`src/settled.js`), so that the recorder, which writes 20 times a second, has written down what the
+  page just stored. On a computer that is too busy for that, a value stored in this very moment can be missed once. `filter` says so.
+- A capture keeps only the answers its page was given. A value the page stored there and never read is not known.
 - A password whose field has a name nobody would expect is not found.
 - `picture` shows what is on the screen, and a secret can be on it.
 - The files in `data/` and in the profile are not changed. Whoever may read files on this computer can read them.
