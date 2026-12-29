@@ -103,6 +103,7 @@ Why did this code run? `engine/causes.h` keeps the numbers, `recorder.cc` fills 
 - A `Run` says that the browser started a function or script: where it is (`Script`, `Line`, `Column`, `Name`), how often since the last such record (`Count`) and how many nanoseconds that took (`Total`). `Type` 1 is a script's first run. The first run is written at once, the rest within a second; when a page process is killed, its last second can be missing (`ended`, see API calls).
 - The first script of a worker has no `Cause`; `src/cause.js` joins it to the `RequestStart` of the page by its address.
 - After an `await` the reason is what let the code go on. Promises of the page's own in between are not listed.
+- A page that polls has one round of its chain many times. From three equal rounds on (up to 8 records each) the first is told, then `the last 2 steps, 39 more times`, then what was before them (`src/repeated-steps.js`). Rounds whose timers waited for another time count as equal, and the line says so. At most 24 steps are told and 2,000 records followed; a longer chain ends in a gap that says it goes on.
 
 ## Recording into a folder
 
@@ -141,6 +142,14 @@ matter of time. No page has to do anything for it. The answer is the state, whos
 
 `--c1-record=FILE` writes one file. An existing file is never overwritten, and a page process never learns the path. With
 `--c1-no-record` nothing is recorded and V8 runs its normal machine code.
+
+## The end
+
+The processes of the browser write the last records while it closes. That took 0.5 to 1.6 seconds on a calm computer and 6, 20 and 81 with 16
+busy processes beside it. A browser that is ended by force before leaves streams without an end. So `src/browser-end.js` waits as long as the
+recording grows or the browser and its processes use computing time (1 % of a processor or more, asked from Windows after the first three
+seconds). It is ended by force after 20 seconds without either, or when it has only computed and written nothing for 3 minutes. The session, the
+trace or the import then says so and names the streams without an end. A recording that goes on growing is waited for without a limit.
 
 ## Stops
 

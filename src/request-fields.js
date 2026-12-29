@@ -1,6 +1,7 @@
 // One field out of the inside of every request, to tell requests with the same address apart:
 //   query:id   header:x-kind   cookie:sid   sent:$.event.type   got:$.ok   got-header:server
 // What wraps a value is opened as everywhere else: sent:"d (base64).ua" is the name src/sent.js gives it.
+import { isInside, nextName, step, wayAsSent, wayTo } from './field-way.js';
 import { readPath } from './json-text.js';
 import { unpackLater } from './platform.js';
 import { fieldsOf, headFieldsOf } from './sent.js';
@@ -27,19 +28,19 @@ export const sayField = ({ part, name }) => `${part}:${name}`;
 const headerValue = (list = [], name) => list.find(([key]) => key.toLowerCase() === name.toLowerCase())?.[1];
 
 // A path as src/unwrap.js writes the way to a value: `$.a[0].b` is a.0.b.
-const wayOf = (name) => (/^\$|^[^() ]*$/.test(name) ? (readPath(name)?.join('.') ?? name) : name);
+const wayOf = (name) => (/^\$|^[^() ]*$/.test(name) ? ((readPath(name) && wayTo(readPath(name))) ?? name) : name);
 
 // Whether a value was sent under this name: "body v" for v[0] and v[1], when v came twice.
 const wasSentAs = ({ at, name: own }, name) =>
-  own !== undefined && name === at.slice(0, at.lastIndexOf(own) + own.length);
+  own !== undefined && name === wayAsSent(at, own);
 
 // The value of one name among { at, name, text }. With members, what they are is said and not all they hold.
 function pick(fields, name) {
   const exact = fields.filter((f) => (f.at === name || wasSentAs(f, name)) && !f.opened);
   if (exact.length) return exact.map((f) => f.text).join(', ');
-  const inside = fields.filter((f) => f.at.startsWith(`${name}.`) || f.at.startsWith(`${name} (`));
+  const inside = fields.filter((f) => isInside(f.at, name));
   if (!inside.length) return fields.find((f) => f.at === name)?.text;
-  const names = new Set(inside.map((f) => /^[.\s]*([^.]+)/.exec(f.at.slice(name.length))[1]));
+  const names = new Set(inside.map((f) => nextName(f.at, name)));
   return `{${[...names].join(', ')}}`;
 }
 
@@ -59,8 +60,8 @@ async function read(session, item, { part, name }) {
   if (part === 'got') return pick(await answerOf(session, item.id), wayOf(name));
   if ((session.bodies.get(item.id)?.upload?.length ?? 0) > LARGEST) return undefined;
   const fields = await fieldsOf(session, item);
-  // Brackets can belong to the name itself, as in a form with user[name].
-  return pick(fields, `body ${name}`) ?? pick(fields, `body ${wayOf(name)}`);
+  // Brackets and points can belong to the name itself, as in a form with user[name] or user.name.
+  return [name, wayOf(name), step(name)].reduce((found, way) => found ?? pick(fields, `body ${way}`), undefined);
 }
 
 /** The values of one field, remembered for requests that are over. */

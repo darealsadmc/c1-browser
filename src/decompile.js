@@ -15,6 +15,7 @@ import {
   num,
   Places,
   shorten,
+  fold,
 } from './flow.js';
 import { change, evaluate, isWhole, same, text, UNKNOWN, walk } from './formula.js';
 import { numbersOf } from './algorithm-runs.js';
@@ -325,15 +326,31 @@ export function printer(names) {
 function pushes(body) {
   const out = [];
   for (const s of body) {
-    const last = out.at(-1);
-    const length =
-      s.to[0] === 'cell' && s.to[2][1] === 'length' && s.f[0] === '+' && same(s.f[1], s.to) && s.f[2][1] === 1;
-    if (length && last?.to?.[0] === 'cell' && same(last.to[1], s.to[1]) && same(last.to[2], s.to))
-      out[out.length - 1] = { ...last, push: s.to[1], pcs: madeOf(last, s) };
-    else out.push(s);
+    const count = isLonger(s) ? s.f[2][1] : 0;
+    const last = out.slice(-count);
+    if (count && last.length === count && last.every((x, n) => isPushed(x, n, s))) {
+      out.length -= count;
+      out.push(...last.map((x) => ({ ...x, push: s.to[1], pcs: madeOf(x, s) })));
+    } else out.push(s);
   }
   return out;
 }
+// `list.length += 2`
+const isLonger = ({ to, f }) =>
+  to[0] === 'cell' &&
+  to[2][1] === 'length' &&
+  f[0] === '+' &&
+  same(f[1], to) &&
+  Number.isInteger(f[2][1]) &&
+  f[2][1] > 0;
+// Whether this is the n-th value that was put behind the end of the list, which gets longer in `s`. The first push
+// makes it longer already, so no later value may ask how long it is.
+const isPushed = ({ to, f, push }, n, s) =>
+  to?.[0] === 'cell' &&
+  !push &&
+  same(to[1], s.to[1]) &&
+  (n ? to[2][0] === '+' && same(to[2][1], s.to) && to[2][2][1] === n : same(to[2], s.to)) &&
+  (!n || ![...walk(f)].some((g) => g[0] === 'cell' && same(g[1], s.to[1])));
 
 // Code of the program from one place on: what a run did, and all others that began there. Functions that the program
 // calls by running the interpreter again are only named in it.
@@ -398,8 +415,17 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
   let live = shortest(bodies, places, entry);
   const elsewhere = guest === guests.main ? guests.elsewhere : [];
   const changing = listsWritten(explained);
+  // Entries of the program, where its operands are put together from pieces of them.
+  const ofProgram = (f) => {
+    if (f[0] !== 'cell' || !isNum(f[2]) || !(run.memory instanceof Ref)) return undefined;
+    const at = starts.map((s) => s.initial.at({ program: s.run.memory }));
+    if (!at.every((x) => evaluate(f[1], x) === run.memory)) return undefined;
+    const [v, ...others] = at.map((x) => evaluate(f, x));
+    return typeof v === 'number' && others.every((x) => x === v) ? num(v) : undefined;
+  };
   const known = (f) =>
     globalOf(f, starts, lifted.globals) ??
+    (changing.has(str(f[1])) ? undefined : ofProgram(f)) ??
     (changing.has(str(f[1])) ? undefined : sameEverywhere(f, starts, elsewhere, assumed));
   if (settle(bodies, live, known)) live = shortest(bodies, places, entry);
   const formulas = [...bodies.values()].flatMap(formulasOf);
@@ -415,7 +441,7 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
     missing,
     assumed,
     leftOut,
-    needs: needsOf(formulas, names, live),
+    needs: needsOf(formulas, names, live, writtenIn(bodies)),
     listing: () => listing(instructions, found, names),
     subroutines: bodies.size - 1,
     inner: [], // Functions that can only stand inside this one
@@ -671,17 +697,18 @@ function listsWritten(explained) {
   const ways = [...explained.opcodes.values()].flatMap((o) => [...o.blocks.values()].flat());
   return new Set(ways.flatMap((w) => w.effects.filter((e) => e.target).map((e) => str(e.target[0]))));
 }
+const writtenIn = (bodies) => new Set([...bodies.values()].flat().flatMap((b) => b.body.map((s) => str(s.to))));
 // Such a value stands in the code itself, unless its place gets another value later.
 function settle(bodies, live, know) {
   const blocks = [...bodies.values()].flat();
-  const written = new Set(blocks.flatMap((b) => b.body.map((s) => str(s.to))));
+  const written = writtenIn(bodies);
   const names = new Map(); // Text of a place -> the formula for what it always holds
   for (const [key, f] of live) {
     const known = written.has(key) ? undefined : know(f);
     if (known) names.set(key, known);
   }
   if (!names.size) return false;
-  const swap = (f) => change(f, (g) => names.get(str(g)) ?? g);
+  const swap = (f) => fold(change(f, (g) => names.get(str(g)) ?? g));
   const inEnd = (end) => {
     if (end.test) return { ...end, test: swap(end.test), yes: inEnd(end.yes), no: inEnd(end.no) };
     return end.returns ? { ...end, returns: swap(end.returns) } : end;
@@ -722,15 +749,17 @@ function reachable(all, entry) {
   return [...out.values()];
 }
 
-// The places a function finds something in when it begins: [{ name, f, kind, live }].
-function needsOf(formulas, names, live) {
+// The places a function finds something in when it begins: [{ name, f, kind, live }]. A variable for a list that the
+// program sets each time before it reads it is none of them.
+function needsOf(formulas, names, live, written) {
   const needs = new Map();
+  const isLive = (f) => live.has(str(f)) || !written.has(str(f));
   const add = (name, f, kind) => needs.has(name) || needs.set(name, { name, f, kind, live: live.has(str(f)) });
   for (const g of formulas.flatMap((f) => [...walk(f)])) {
     const h = names.get(str(g[0] === 'cell' ? g[1] : g));
     if (g[0] === 'cell' && h?.kind === 'own') add(`${h.name}${g[2][1]}`, g, 'value');
     else if (h?.kind === 'variable') add(h.name, g, 'value');
-    else if (h?.kind === 'list' && !needs.has(h.name)) needs.set(h.name, { name: h.name, f: h.f, kind: 'list', live: true }); // prettier-ignore
+    else if (h?.kind === 'list' && !needs.has(h.name)) needs.set(h.name, { name: h.name, f: h.f, kind: 'list', live: isLive(h.f) }); // prettier-ignore
   }
   return [...needs.values()];
 }
@@ -742,7 +771,7 @@ function startOfMain({ needs, starts: runs }) {
   for (const { name, f, kind, live } of needs) {
     const values = runs.map(({ run, initial }) => evaluate(f, initial.at({ program: run.memory })));
     const value = values.find((v) => v !== UNKNOWN && v !== undefined) ?? values[0];
-    if (kind === 'list') params.push({ name, value });
+    if (kind === 'list' && live) params.push({ name, value });
     else if (!live || value === UNKNOWN) starts.push(name);
     else if (value instanceof Ref) params.push({ name, value });
     // What it began with came from outside, so it can be another value next time, also where it was nothing.

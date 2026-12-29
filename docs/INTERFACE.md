@@ -70,6 +70,8 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   `cookie:sid`, `sent:$.event.type`, `got:$.ok`, `got-header:server`. What wraps a value is opened. Bodies over 4 MB are not.
   The right button on a value of an open JSON body makes the same column. The words work in the filter too: `sent:$.event.type` finds requests
   that have the field, `sent:$.event.type=move` those with that value. The second recording of Diff does not know them.
+  A name with a dot in it stands in quotes, here and wherever a field is named: `sent:$["a.b"]` is one name, `sent:$.a.b` is b in a
+  (`src/field-way.js`).
 - `Follow` in Agents opens what the last question of an agent was about, an event or a line of a script (`interface/follow-agent.js`). It does
   so for the live recording, not for kept ones and not for steps of a VM.
 - `interface/filter.js` is the filter field: `canvas`, `host:cloudflare`, `status:4xx`, `down:>10k`, `api:getParameter`, `script:54`,
@@ -85,7 +87,8 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   which 99 of 100 random texts are noticed: 40 letters of one case, 72 for hex, 112 for base32 to base64, 120 for letters of both cases,
   144 with many signs. Below that it is `too short to tell`, with its length. Hex as long as a digest is said to be that, since it can also
   be a token. `node test/proven-measure.js` measures it again: at most about 1% of random texts pass as readable at any length. A plain
-  decimal number counts as readable, and so does anything of up to 3 signs. Agents get every short value with its length. The page only says
+  decimal number counts as readable, and so does anything of up to 3 signs. At least 32 whole
+  numbers in fields of one name that lie evenly in their bits are undecided (`src/random-numbers.js`): ids, or the words of a cipher. Agents get every short value with its length. The page only says
   `Too short to tell` when nothing else is in the body, otherwise `Written as JSON`.
 - Below 900 px the host stands before the path in one column. Below 800 px the copies of a table are in its `Columns` menu.
 - A request (`interface/request-view.js`) shows what was sent beside what came back, below the list or beside it, one button to change.
@@ -107,6 +110,8 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   asked for, what it gave, and the hosts, cookies and messages the answer went into. A picture that a canvas gave is drawn from its data URL
   with the recorded calls since the last time a picture was read. Only text and measures are recorded, not lines and shapes, and the
   recording does not say on which canvas a call drew. Looking for the answers in what was sent takes 5 s in a recording of 57 MB.
+  Above stand the answers that cannot all be true (`src/identity.js`): a row for each topic, its sides, and the event of each answer. A
+  topic with `?` can have an innocent reason, which its title says.
 - When nothing can be read, the page says why in place of the recording: `worker.js` or a file it imports did not load, an answer could not
   be read, the page failed at its start (file and line), or there was no answer for more than five seconds, with the time.
 - Overview says at its end what is behind a site (`interface/behind-view.js`, data in `src/behind.js`): hosting, delivery, server,
@@ -125,7 +130,7 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   - `Opcodes`: every handler with its ways, the unexplained ones first. It can be given a name and a note, which stand wherever the
     opcode does. They are written as lines (`src/name-lines.js`, `interface/given-names.js`) for the store that agents use as well. No
     browser takes them yet, only the page served from a file.
-  - `Not checked`, `Checked` or `No program found` leads to `Reading`: what was compared, the command that does it, and the candidates with
+  - `Not checked`, `Checked`, `Takes nothing` or `No program found` leads to `Reading`: what was compared, the command that does it, and the candidates with
     the reason each was dropped.
   - A value opens with what made it, down to readings and constants, what it went into, and all it was.
   - `,` and `.` go one step, `<` and `>` to the last and next time at this address. A row of the program goes to its next step.

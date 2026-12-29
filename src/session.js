@@ -8,7 +8,8 @@ import { howItEnded } from './endings.js';
 import { EngineItems } from './engine.js';
 import { Flows } from './flows.js';
 import { Peers } from './peers.js';
-import { covers, siteInside } from './sites.js';
+import { HiddenPlaces } from './hidden-places.js';
+import { covers, HIDDEN, siteInside } from './sites.js';
 import { md5 } from './digests.js';
 import { summary } from './visits.js';
 import { Wire } from './wire.js';
@@ -28,7 +29,7 @@ const headerLines = text => (text ?? '').split('\n').filter(Boolean).map(l => {
   return [l.slice(0, i), l.slice(i + 2)];
 });
 const plain = url => (url ?? '').split('#')[0];
-const named = f => ({ ...f, fn: f.fn || (f.range ? '(no name)' : '(top level)') });
+const named = f => f.isHidden ? f : ({ ...f, fn: f.fn || (f.range ? '(no name)' : '(top level)') });
 const KEPT_ANSWERS = 2000;
 const isOwn = url => /^(chrome|devtools|brave):/.test(url ?? '');
 
@@ -45,12 +46,13 @@ export class Session {
   #rawSize = 0;
   #light;
   #hidden; // Sites whose doings are not to be told
+  #places; // Whose the frames and workers are
   #veiled = new Set(); // Pages that show such a site now
   #pauses = new Map();
   #calls = new Map(); // Events of API calls by thread and number of their record
   #crashes = new Map(); // By page, until it is loaded again
   #flows = new Flows(this);
-  #engine = new EngineItems(s => this.#keepScript(s), undefined, (id) => this.scripts[id]);
+  #engine = new EngineItems(s => this.#keepScript(s), undefined, (id) => this.scripts[id], (s) => this.#hides(s));
   #wire = new Wire();
   #peers = new Peers();
   #peerItems = new Map();
@@ -77,6 +79,7 @@ export class Session {
   // Of `hidden` sites only the places in the list remain, empty, so that the numbers of events stay the same for everybody.
   constructor({ light = false, room = {}, hidden = [] } = {}) {
     this.#hidden = hidden;
+    this.#places = new HiddenPlaces(hidden);
     this.#light = light;
     this.#room = { bodies: BODY_ROOM, values: RAW_ROOM, ...room };
     this.#engine.seen = r => this.#record(r);
@@ -109,15 +112,18 @@ export class Session {
     return this.feed(new Uint8Array(0));
   }
 
+  /** Frames and workers that are left out while a site is hidden, because nothing says whose they are. */
+  get unknownPlaces() { return this.#places.unknown; }
   // The date of the newest record.
   get now() { return this.#at(this.#newest); }
   // The date of a moment on the recorder's clock, once a record has told it.
   dateAt(ms) { return this.#clock === null ? undefined : this.#at(ms); }
   #at(ms) { return Math.round((ms + (this.#clock ?? 0)) * 10) / 10; }
-  #add(item) {
+  // `home`: the place it happened in, as the engine names it.
+  #add(item, home) {
     item.id = this.items.push(item);
     this.#changed.add(item);
-    this.#veil(item);
+    this.#veil(item, home);
     return item;
   }
   #change(item, more) {
@@ -131,10 +137,13 @@ export class Session {
     for (const c of cookies) this.#change(c, { page: item.page });
   }
   #isHidden(url) { return !!this.#hidden.length && covers(this.#hidden, siteInside(url)); }
-  #veil(item) {
+  #veil(item, home) {
     // An agent may have opened a site that was hidden only later.
     const address = item.kind === 'agent' ? item.value : item.url;
-    if (item.veiled || !(this.#veiled.has(item.page) || this.#isHidden(address))) return;
+    if (item.veiled || !(this.#veiled.has(item.page) || this.#isHidden(address) || this.#places.isOut(home))) return;
+    this.#hide(item);
+  }
+  #hide(item) {
     const { id, at, kind } = item;
     for (const key of Object.keys(item)) delete item[key];
     Object.assign(item, { id, at, kind, name: '', own: true, veiled: true, stack: [], why: [] });
@@ -149,6 +158,7 @@ export class Session {
 
   #record(r) {
     const f = r.fields;
+    if (r.kind === 'RealmBegin') this.#places.add(r.process, f);
     this.#newest = Math.max(this.#newest, r.time / 1e6);
     if (r.kind === 'PartBegin') this.#clock ??= f.value - r.time / 1e6;
     else if (r.kind === 'RealmBegin' && f.frame) this.#realm(r.process, f, r.time / 1e6);
@@ -195,12 +205,12 @@ export class Session {
     let item = this.#sends.get(f.task);
     if (r.kind === 'NetworkRequest' && f.url !== undefined) {
       const before = item;
-      if (before) this.#change(before, { redirected: f.url });
+      if (before) this.#change(before, { redirected: this.#isHidden(f.url) ? HIDDEN : f.url });
       const socket = /^wss?:/.test(f.url) || f.method === 'WebTransport';
       item = this.#add({
         kind: 'send', at: this.#at(ms), method: f.method ?? (socket ? 'WebSocket' : 'GET'), url: f.url, sent: 0, received: 0, stack: [], page: before?.page,
         ...(f.process && { pid: f.process }),
-        why: before ? [{ what: 'the server redirected here', who: { url: before.url } }] : [{ gap: 'no script initiator: parser, browser or user' }],
+        why: before ? [before.veiled ? { what: HIDDEN } : { what: 'the server redirected here', who: { url: before.url } }] : [{ gap: 'no script initiator: parser, browser or user' }],
       });
       this.#sends.set(f.task, item);
       this.#remember(f.task, item, before);
@@ -208,14 +218,14 @@ export class Session {
       if (f.request !== undefined) this.#byRequest.set(f.request, item);
       if (!before) this.#findAsker(item, f, ms, socket);
     } else if (item && r.kind === 'NetworkRequest') {
-      const sentHeaders = headerLines(f.headers);
+      const sentHeaders = this.#headers(f.headers);
       const type = TYPES[header(sentHeaders, 'sec-fetch-dest')];
       this.#change(item, { ...(!item.wanted && !['WebSocket', 'WebTransport'].includes(item.method) && { method: f.method }), sentHeaders, type, own: type || item.page || item.stack.length ? undefined : item.own });
       const asker = type && this.#untyped.get(item);
       if (asker && afterStyle(type, item.stack, this.scripts[item.stack[0]?.script])) this.#change(item, this.#whoAsked(item, asker, item.stack));
       this.#untyped.delete(item);
     } else if (item && r.kind === 'NetworkResponse' && f.encoding === undefined) {
-      this.#change(item, { status: f.result, waited: Math.max(0, this.#at(ms) - item.at), cached: !!f.flags || undefined, headers: headerLines(f.headers) });
+      this.#change(item, { status: f.result, waited: Math.max(0, this.#at(ms) - item.at), cached: !!f.flags || undefined, headers: this.#headers(f.headers) });
     } else if (item && r.kind === 'NetworkData' && f.flags) item.sent += f.value.length;
     else if (item && r.kind === 'SocketData') {
       this.#change(item, f.flags & 1 ? { sent: item.sent + f.value.length } : { received: item.received + f.value.length });
@@ -240,6 +250,7 @@ export class Session {
       kind: 'store', at: this.#at(i.time), page: r ? r.page : this.#pageOf(undefined, i.mark[0]), from: r?.url ?? url,
       by: unsure === 'writer' ? 'unknown' : 'server', name, domain, size, removes, count, stored, refused, because, httpOnly, stack: [], why,
     });
+    if (r?.veiled || this.#isHidden(url)) this.#hide(item);
     if (!r || r.page !== undefined) return;
     if (!this.#gave.has(r)) this.#gave.set(r, []);
     this.#gave.get(r).push(item);
@@ -270,6 +281,7 @@ export class Session {
   }
 
   #asked(item, i) {
+    this.#veil(item, i.home);
     const stack = i.stack.map(named);
     this.#change(item, {
       own: undefined, wanted: undefined, page: this.#pageOf(i.target ?? i.frame, i.mark[0]) ?? this.#workerPages.get(i.worker), pid: i.mark[0], ...(i.worker && { worker: i.worker }), ...(i.world && { world: i.world }),
@@ -327,9 +339,20 @@ export class Session {
     }
   }
 
+  // A server names the next address in its answer, and a browser the last one in what it asks.
+  #headers(text) {
+    const lines = headerLines(text);
+    if (!this.#hidden.length) return lines;
+    const shown = (address) => (this.#isHidden(address.replace(/^\/\//, 'https://')) ? HIDDEN : address);
+    return lines?.map(([name, value]) => [name, value.replace(/(?:[a-z]+:)?\/\/[^\s"',;<>]+/gi, shown)]);
+  }
+  #hides({ url, home, frame, mark }) {
+    if (!this.#hidden.length) return false;
+    return this.#isHidden(url) || this.#places.isOut(home) || this.#veiled.has(this.#pageOf(frame, mark[0]));
+  }
   #keepScript(s) {
     // It keeps its number.
-    if (this.#isHidden(s.url) || this.#veiled.has(this.#pageOf(s.frame, s.mark[0]))) {
+    if (this.#hides(s)) {
       this.scripts.push({ id: this.scripts.length, url: '', kind: s.kind, at: this.#at(s.time), veiled: true });
       return this.scripts.length - 1;
     }
@@ -353,7 +376,8 @@ export class Session {
     if (i.by === 'server') { this.#serverCookie(i); return; }
     const stack = i.kind === 'run' ? [i.who] : i.stack.map(named);
     const told = this.#engine.told(i);
-    const item = this.#add({ at: this.#at(time), page: this.#pageOf(frame, i.mark[0]) ?? this.#workerPages.get(i.worker), pid: i.mark[0], ...told, stack });
+    const item = this.#add({ at: this.#at(time), page: this.#pageOf(frame, i.mark[0]) ?? this.#workerPages.get(i.worker), pid: i.mark[0], ...told, stack }, i.home);
+    this.#veil(item, i.sender?.home); // What a hidden frame said is told nowhere
     this.#keepRaw(item.id, i.raw);
     this.#doubt(item, i);
     if (i.kind === 'take' && i.count) this.#keepCall(item, i.mark);
@@ -364,9 +388,9 @@ export class Session {
     this.#calls.get(thread).set(sequence, item);
   }
 
-  #count({ name, group, n, time, since, frame, url, worker, world, mark }) {
+  #count({ name, group, n, time, since, frame, home, url, worker, world, mark }) {
     const page = this.#pageOf(frame, mark[0]) ?? this.#workerPages.get(worker);
-    if (this.#veiled.has(page) || this.#isHidden(worker)) return;
+    if (this.#veiled.has(page) || this.#isHidden(worker) || this.#places.isOut(home)) return;
     this.totals.push({ kind: 'count', name, group, n, at: this.#at(time), ...(since !== undefined && { since: this.#at(since) }), page, url, pid: mark[0], ...(worker && { worker }), ...(world && { world }) });
   }
 
@@ -401,7 +425,7 @@ export class Session {
     const stack = i.stack.map(named);
     this.#pauses.set(i.key, this.#add({
       kind: 'pause', at: this.#at(i.time), page: this.#pageOf(i.frame, i.mark[0]) ?? this.#workerPages.get(i.worker), pid: i.mark[0], name: i.name, vars: i.vars, place: i.place, before: i.before, stack, who: stack[0], why: this.#whyAsked(i, stack),
-    }));
+    }, i.home));
   }
   // A page process ended although nobody asked it to. What it did last is where to look.
   #crash(pid, { result, value }, at) {
@@ -462,7 +486,7 @@ export class Session {
     if (isNew) {
       const stack = i.stack.map(named);
       const page = this.#pageOf(i.frame, i.mark[0]) ?? this.#workerPages.get(i.worker);
-      this.#peerItems.set(key, this.#add({ at: this.#at(i.time), page, pid: i.mark[0], ...item, stack, ...(stack.length && { who: stack[0] }), why: this.#whyAsked(i, stack) }));
+      this.#peerItems.set(key, this.#add({ at: this.#at(i.time), page, pid: i.mark[0], ...item, stack, ...(stack.length && { who: stack[0] }), why: this.#whyAsked(i, stack) }, i.home));
     }
     const shown = this.#peerItems.get(key);
     this.#change(shown, item);

@@ -4,6 +4,7 @@ import { CodeView } from './code-view.js';
 import { hideMenu, showMenu } from './column-menu.js';
 import { dump } from './copy.js';
 import { digitsOf, exactJson } from './exact-json.js';
+import { isInside, wayTo } from './field-way.js';
 import { bytes, count, el, plural } from './format.js';
 import { findPath, pathAt, readPath, sayPath } from './json-text.js';
 import { Places } from './places.js';
@@ -57,15 +58,15 @@ const shownValue = (value) => {
   return text.length > LONG ? `${text.slice(0, LONG)}…` : text;
 };
 const readIn = (marks, way) => {
-  const inside = `${way.join('.')}.`;
-  return [...marks.keys()].filter((key) => key.startsWith(inside)).length;
+  const outside = wayTo(way);
+  return [...marks.keys()].filter((key) => isInside(key, outside)).length;
 };
 function treeOf(value, { path, marks, open, hover, depth = 0 }) {
   const isList = Array.isArray(value);
   const members = Object.entries(value);
   const row = ([key, inner]) => {
     const way = [...path, isList ? Number(key) : key];
-    const own = marks.get(way.join('.'));
+    const own = marks.get(wayTo(way));
     const name = el('span', { class: 'name' }, `${key}: `);
     const more = { onpointerenter: () => hover(way, own) };
     const digits = digitsOf(inner);
@@ -219,7 +220,7 @@ export class BodyView {
         el('dl', {}, ...fields.flatMap((f) => [el('dt', {}, f.name), el('dd', {}, f.value, note(f, this.#open))])),
       ];
     if (as === 'Tree') {
-      const marks = new Map(sites.map((s) => [pathAt(text, layout.tokens, s.at).join('.'), s]));
+      const marks = new Map(sites.map((s) => [wayTo(pathAt(text, layout.tokens, s.at)), s]));
       const hover = (path, site) => this.#say(sayPath(path), site?.events);
       try {
         return [

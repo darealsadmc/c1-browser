@@ -1,0 +1,97 @@
+// Runs two scripts that should do the same, each in a locked process of its own (src/twin-room.js is its inside), and
+// compares line by line what they ask the browser, give it, leave in their globals and throw. Both get the same
+// answers.
+import { spawn } from 'node:child_process';
+import os from 'node:os';
+import { fileURLToPath } from 'node:url';
+import { canLock } from './locked-run.js';
+import { parse, scopesOf } from './scopes.js';
+import { BROWSER, isAlwaysThere, isStandard } from './standard.js';
+
+const ROOM = fileURLToPath(new URL('twin-room.js', import.meta.url));
+const MEGABYTES = 512;
+const LARGEST = 64 << 20; // Characters of an answer
+const START = 10_000; // Milliseconds until the process must be there and gone, beside those of the script
+const MORE =
+  'console alert confirm prompt clearTimeout clearInterval cancelAnimationFrame removeEventListener dispatchEvent Event CustomEvent Node Element HTMLElement HTMLCanvasElement DOMParser getSelection open close focus blur print scroll scrollTo innerWidth innerHeight outerWidth outerHeight devicePixelRatio requestIdleCallback'.split(
+    ' ',
+  );
+
+/** Names of a script: { own: that it declares or makes at its top, free: that it only uses }. */
+export function namesIn(code) {
+  const { variables, of, assigned, program } = scopesOf(parse(code));
+  const own = variables.filter((v) => v.scope === program).map((v) => v.name);
+  const free = new Set();
+  for (const [id, v] of of) if (!v && !assigned.has(id.name)) free.add(id.name);
+  return { own: [...new Set([...own, ...assigned])], free: [...free] };
+}
+
+/** What one script did: { lines: [[kind, text]], isFull, isStopped, missing, functions, … } or { broken: words }. */
+export function watched(code, { names, calls = [], seconds = 10 }) {
+  const job = JSON.stringify({ code, names, calls, browser: [...BROWSER, ...MORE], limit: seconds * 1000 });
+  // The script may use eval, but only its own: nothing of Node outside of its context can make code of a text.
+  const rights = ['--permission', `--allow-fs-read=${ROOM}`, '--disallow-code-generation-from-strings'];
+  const child = spawn(process.execPath, [...rights, `--max-old-space-size=${MEGABYTES}`, '--no-warnings', ROOM], {
+    cwd: os.tmpdir(),
+    env: { TZ: 'UTC' },
+    stdio: ['pipe', 'pipe', 'ignore'],
+    windowsHide: true,
+  });
+  const { promise, resolve } = Promise.withResolvers();
+  let said = '';
+  let broken = 'its process ended by itself, perhaps for lack of memory';
+  const stop = (why) => {
+    broken = why;
+    child.kill();
+  };
+  const timer = setTimeout(() => stop(`it did not end within ${seconds} seconds`), seconds * 1000 + START);
+  child.stdout.setEncoding('utf8').on('data', (text) => {
+    said += text;
+    if (said.length > LARGEST) stop('what it did is too long');
+  });
+  child.stdin.on('error', () => {}); // It ended before it had read everything.
+  child.stdin.end(job);
+  child.on('error', (e) => stop(e.message));
+  child.on('close', () => {
+    clearTimeout(timer);
+    resolve(said.endsWith('\n') ? JSON.parse(said) : { broken });
+  });
+  return promise;
+}
+
+const AROUND = 3; // Lines before the first difference
+/**
+ * Compares two scripts. `calls` are expressions that both work out afterwards, `isAlone` says that their globals may be
+ * others. Gives { state: 'same' | 'different' | 'undecided', why?, counts: Map kind -> lines, missing, first?,
+ * original, readable }, where `first` is { before, original, readable }.
+ */
+export async function twins(original, readable, { calls = [], seconds = 10, isAlone = false } = {}) {
+  if (!canLock())
+    throw new Error('Two scripts can only be run with Node 25 or newer, which can keep them off the network');
+  const names = namesIn(original);
+  if (isAlone) names.own = [];
+  const how = { names, calls, seconds };
+  const [a, b] = await Promise.all([original, readable].map((code) => watched(code, how)));
+  const broken = a.broken ?? b.broken;
+  if (broken) return { state: 'undecided', why: `${a.broken ? 'the original' : 'the readable script'}: ${broken}` };
+  const isCut = (x) => x.isStopped || x.isFull;
+  const shorter = Math.min(a.lines.length, b.lines.length);
+  let same = 0;
+  while (same < shorter && a.lines[same][0] === b.lines[same][0] && a.lines[same][1] === b.lines[same][1]) same++;
+  const counts = new Map();
+  for (const [kind] of a.lines.slice(0, same)) counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  const about = { counts, same, missing: a.missing.filter((name) => !isStandard(name) && !isAlwaysThere(name)) };
+  const told = { ...about, original: a, readable: b };
+  const ends = [a, b].map((x) => x.lines.length === same);
+  // A script whose lines are over because its time was over says nothing about the next line of the other.
+  const isOpen = (ends[0] && isCut(a)) || (ends[1] && isCut(b));
+  if (ends[0] && ends[1] && !isCut(a) && !isCut(b)) return { ...told, state: 'same' };
+  if (isOpen) {
+    const who = isCut(a) && isCut(b) ? 'both scripts were' : isCut(a) ? 'the original was' : 'the readable script was';
+    const why = `${who} stopped after ${seconds} seconds or 50,000 lines, and until then nothing differs`;
+    return { ...told, state: 'undecided', why };
+  }
+  const line = (x) => x.lines[same]?.[1] ?? null;
+  const before = a.lines.slice(Math.max(0, same - AROUND), same).map(([, text]) => text);
+  return { ...told, state: 'different', first: { before, original: line(a), readable: line(b) } };
+}

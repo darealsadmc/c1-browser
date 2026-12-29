@@ -46,6 +46,43 @@ test('only what every run of one browser has and no run of the other counts as o
   assert.equal(compareRuns(HOME, [run(), run()], [run(), run()]).answer, 'Nothing differed.');
 });
 
+// A number that a site makes up for each visit changes between two runs of one browser. These do not.
+for (const [name, plain, c1] of [
+  ['another status in the text', { text: ['Status: 200'] }, { text: ['Status: 403'] }],
+  ['another number in the title', { title: 'Error 200' }, { title: 'Error 503' }],
+  ['another digest', { text: ['canvas 3fa9c1d27788'] }, { text: ['canvas 99bbc1d20011'] }],
+  [
+    'another word behind 300 letters',
+    { text: [`${'a word '.repeat(60)}yes`] },
+    { text: [`${'a word '.repeat(60)}no`] },
+  ],
+])
+  test(`what differs in every run is told: ${name}`, () => {
+    assert.notEqual(compareRuns(HOME, [run(plain), run(plain)], [run(c1), run(c1)]).answer, 'Nothing differed.');
+  });
+
+test('both sides of such a difference are shown, and numbers that change are called that', () => {
+  const both = (a, b) =>
+    compareRuns(
+      HOME,
+      a.map((text) => run({ text: [text] })),
+      b.map((text) => run({ text: [text] })),
+    );
+  const texts = (found) => found.differences.items.map((r) => [r.in_plain, r.in_c1, render(r, false).data.text]);
+  const status = both(['Status: 200', 'Status: 200'], ['Status: 403', 'Status: 403']);
+  assert.deepEqual(texts(status), [
+    ['2 of 2', '0 of 2', 'Status: 200'],
+    ['0 of 2', '2 of 2', 'Status: 403'],
+  ]);
+  const long = 'a word '.repeat(60);
+  for (const [, , text] of texts(both([`${long}200`, `${long}200`], [`${long}403`, `${long}403`])))
+    assert.match(text, /^….*(200|403)$/);
+  const changing = both(['id 111', 'id 222'], ['id 333', 'id 444']);
+  assert.equal(changing.differences.total, 0);
+  assert.match(changing.answer, /also change between two runs/);
+  assert.match(both(['id 111'], ['id 333']).answer, /One run cannot say/);
+});
+
 test('a page that dies is said in one line, and a crash that came once is not blamed on anybody', () => {
   const dead = run({ died: ['the page'], text: undefined, title: undefined, finished: false });
   const always = compareRuns(HOME, [run({ text: ['a', 'b'] }), run({ text: ['a', 'b'] })], [dead, dead]);

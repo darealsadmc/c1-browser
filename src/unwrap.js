@@ -1,10 +1,11 @@
 // Takes apart what a site sends: JSON, forms, percent signs, base64, hex, JWTs, data addresses and compressed texts,
 // also inside each other.
-import { bytesIn, bytesOfNumbers, cutAtRuns, fromBase64, listIn } from './byte-text.js';
+import { bytesIn, bytesOfNumbers, cutAtRuns, fromBase64 } from './byte-text.js';
 import { digitsOf, exactJson } from './exact-json.js';
 import { Buffer, unpackLater } from './platform.js';
 import { judged, measured } from './proven-text.js';
-import { looksRandom } from './random-numbers.js';
+import { chanceNumbers } from './random-numbers.js';
+import { below } from './field-way.js';
 import { addressed, SENT } from './repeated.js';
 
 const DEEP = 8;
@@ -169,7 +170,8 @@ export function readable(text) {
  * - `state` is `readable` when every field was shown to be a text that a person can read, `packed` when some were
  *   packed in ways that C1 opened, `undecided` when one is too short to tell, or as long as a digest, and `unknown`
  *   when one looks packed and nobody knows how. A body with more values than are looked at is never `readable`: then
- *   `undecided` has { at: '', is: 'cut', looked_at }.
+ *   `undecided` has { at: '', is: 'cut', looked_at }. Whole
+ *   numbers that can be the words of a cipher are there as { at, is: 'numbers', numbers, bits }.
  * - `as` is how the whole is written, if that is known.
  * - `why` has the numbers for each field that looks packed, `undecided` for each that is too short: { at, ... } of
  *   judged(). `closed` are the names of fields in the letters of base64 or hex that do not open.
@@ -193,6 +195,8 @@ export function stateOf(text, bytes) {
   const those = (isOne) => all.filter((l) => l.found && isOne(l.found.is)).map((l) => ({ at: l.at, ...l.found }));
   const why = those((is) => is === 'unknown');
   const undecided = those((is) => is !== 'unknown' && is !== 'readable');
+  const single = all.filter((l) => !l.numbers && !l.opened);
+  undecided.push(...chanceNumbers(single).map((f) => ({ ...f, is: 'numbers' })));
   if (all.isCut) undecided.push({ at: '', is: 'cut', looked_at: all.length });
   const isPacked = (l) => l.opened && !UNPACKED.has(l.how);
   // The layers of a field in their order: base64, gzip, JSON. Those further in stand behind it in the list.
@@ -217,7 +221,8 @@ export function stateOf(text, bytes) {
   }
   const state = why.length ? 'unknown' : packed.length ? 'packed' : undecided.length ? 'undecided' : 'readable';
   // Nothing in it is known, not even a number beside it.
-  const isAllUndecided = state === 'undecided' && !all.isCut && all.every((l) => l.opened || (l.found && l.found.is !== 'readable'));
+  const isAllUndecided =
+    state === 'undecided' && !all.isCut && all.every((l) => l.opened || (l.found && l.found.is !== 'readable'));
   const closed = all.filter((l) => l.sealed).map((l) => l.at);
   return { state, as, closed, why, undecided, packed, ...(isAllUndecided && { isAllUndecided }) };
 }
@@ -242,13 +247,9 @@ export function leaves(value, packed, most = MOST, names = undefined) {
       if (inside) walk(inside.value, `${at} (${inside.how})`.trim(), opened + 1, nested + 1);
       else if (bytes?.length >= SEALED)
         out.push({ at, text: String(bytes), numbers: true, found: judged(String(bytes)) });
-      else if (!bytes) {
-        const list = listIn(v)?.map((n) => Number(digitsOf(n) ?? (typeof n === 'number' ? n : NaN)));
-        if (list && looksRandom(list)) out.push({ at, text: list.join(), numbers: true, found: judged(list.join()) });
-      }
       const isList = Array.isArray(v);
       for (const [own, inner] of Object.entries(v)) {
-        const [way, sent] = [at ? `${at}.${own}` : own, v[SENT]?.get(own)];
+        const [way, sent] = [below(at, own), v[SENT]?.get(own)];
         if (!isList && names?.length < most) names.push({ at: way, text: sent ?? own });
         walk(inner, way, opened, nested + 1, sent);
       }

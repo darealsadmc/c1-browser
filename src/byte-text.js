@@ -46,18 +46,15 @@ export function bytesIn(text) {
   return bytes && { how: 'base64', bytes };
 }
 
-/** The values of a list, or of an object with the keys 0, 1, 2... as JSON writes a typed array. */
-export function listIn(value) {
-  if (Array.isArray(value)) return value.length < FEWEST ? undefined : value;
-  const keys = Object.keys(value);
-  const isList = keys.length >= FEWEST && keys[0] === '0' && keys.at(-1) === String(keys.length - 1);
-  return isList ? Object.values(value) : undefined;
-}
-
-/** The bytes of such a list of numbers. */
+/** The bytes of a list of numbers, or of an object with the keys 0, 1, 2... as JSON writes a typed array. */
 export function bytesOfNumbers(value) {
-  const list = listIn(value);
-  if (!list || !list.every((n) => Number.isInteger(n) && n >= -128 && n <= 255)) return undefined;
+  let list = value;
+  if (!Array.isArray(value)) {
+    const keys = Object.keys(value);
+    if (keys.length < FEWEST || keys[0] !== '0' || keys.at(-1) !== String(keys.length - 1)) return undefined;
+    list = Object.values(value);
+  }
+  if (list.length < FEWEST || !list.every((n) => Number.isInteger(n) && n >= -128 && n <= 255)) return undefined;
   return Uint8Array.from(list, (n) => n & 255);
 }
 

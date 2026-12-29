@@ -98,13 +98,13 @@ async function replayOf(store, { instance, script, isAll, hidden, keep }, fetch)
   const source = storedScript(store, { instance, script });
   const chosen = isAll ? {} : { parts: [{ source }], follow: script };
   const want = { level: 'steps', megabytes: MEGABYTES, fetch, ...chosen };
-  const { recording, bytes, traced, late, replay, made } = await traceRun(store, instance, want);
-  if (!traced.length) throw new Error(unreached({ late, replay }));
+  const { recording, bytes, traced, late, replay, made, killed } = await traceRun(store, instance, want);
+  if (!traced.length) throw new Error(unreached({ late, replay, killed }));
   if (keep) fs.writeFileSync(keep, bytes);
   const threads = new Threads(hidden);
   recording.records.forEach((r) => threads.take(r));
   const left = leftNote(replay);
-  const notes = [...(left ? [left] : []), ...(made ? madeNotes(made, `The name ${instance}:${script}:all`) : [])];
+  const notes = [killed, left, ...(made ? madeNotes(made, `The name ${instance}:${script}:all`) : [])].filter(Boolean);
   const found = threads.sorted();
   found.notes.unshift(...notes);
   return found;

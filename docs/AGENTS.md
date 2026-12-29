@@ -33,8 +33,21 @@ The engine keeps the rights and writes down what an agent did. The tools (`src/`
   that needs another command adds it there. `Target.attachToTarget` needs `flatten: true`.
 
 What this does not hold back: a hidden site that is reached under another name (its IP address, a translation or proxy service), text of a
-hidden site that a person copied and an agent pastes, and what a site's own code does in its other tabs because of an agent, and in a
-recording a worker from a blob of a frame without an origin (`blob:null/...`) when nothing says which page started it.
+hidden site that a person copied and an agent pastes, and what a site's own code does in its other tabs because of an agent.
+In a recording the place counts in which something ran, not the address of its script: code from `eval`, `about:srcdoc` and blobs belong to
+the frame or worker they run in. One of which neither origin, address nor maker is known is left out while any site is hidden, and `gaps`
+counts it (`src/hidden-places.js`).
+
+What a hidden place did reaches a shown page: a frame sends it a message, a script of the hidden site calls into it, a server sends a request
+on. There the stack and the chain of causes say `hidden` and nothing else: no name, address, line or function, one word however long the way
+through it was. The same word stands for its address in a header or as the target of a redirect.
+
+A saved session is held to the same list. Its rows in the store do not say which frame each came from, so `overview`, `events`, `why`,
+`value`, `source`, `scripts` and `sensors` answer such a session from its recording. `show`, `request` and `body` by number, `page`, `diff`
+and everything that replays it are refused (`src/held-back.js`). A session that began on a hidden site is in no list.
+
+A shown page can itself know the address of a hidden one: in its HTML, in a value it read, in a list of allowed sites without `https://`.
+That is content of the shown page and is not searched for names. test/hidden-everywhere.test.js asks every verb that answers from a file.
 
 ## Secrets of the person
 

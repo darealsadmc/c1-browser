@@ -105,7 +105,13 @@ function answersOf({ store, name, session, files, instance, older, begun, live }
     itemOf(event) {
       const item = numbers ? numbers.item(event) : session.items[event - 1];
       if (!item) throw new Error(`${numbers ? `Instance ${instance}` : 'This recording'} has no event ${event}`);
+      if (item.veiled) throw new Error('The person has hidden this site from agents');
       return item;
+    },
+    // For a question about time a hidden event is a moment like any other: { id, at }.
+    momentOf(event) {
+      const item = numbers ? numbers.item(event) : session.items[event - 1];
+      return item ? { id: item.id, at: item.at } : this.itemOf(event);
     },
   };
 }

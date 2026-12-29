@@ -15,7 +15,7 @@ const OTHERWISE = words(
   'import replay bundle ghidra note revise confirm name check_name check_code check_program mark names marks codes seen_before',
 );
 const STANDS_IN_REPLAY = words('step open_variable');
-const RUNS_AGAIN = words('vm deobfuscate payload rebuild extract go_to_call test what_if trace taint try_script');
+const RUNS_AGAIN = words('vm deobfuscate payload rebuild extract go_to_call test what_if trace taint try_script check_readable');
 const SCRIPT_IN = /^(.+):\d+(:all)?$/; // RECORDING:SCRIPT
 const isSaved = (recording) => /^\d+$/.test(String(recording));
 
@@ -41,7 +41,7 @@ function sidesOf(store, name, verb, input) {
   if (name === 'compare') return [named(a), named(b)];
   if (name === 'compare_code') return [inScript(first), inScript(second)];
   if (name === 'wasm') return [inScript(module), inScript(against)];
-  if (name === 'deobfuscate' || name === 'try_script') return [inScript(script)];
+  if (/^(deobfuscate|try_script|check_readable)$/.test(name)) return [inScript(script)];
   if (recording !== undefined) {
     // A trace is named like a script. For vm `against` can be a step as well.
     const one = SCRIPT_IN.test(recording) ? inScript(recording) : named(recording);

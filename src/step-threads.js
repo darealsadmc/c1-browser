@@ -1,6 +1,6 @@
 // Sorts the records of a trace with every step of V8 by thread, and keeps only what the lifting reads.
 import { endsEarly } from './call-trace.js';
-import { covers, siteInside } from './sites.js';
+import { HiddenPlaces } from './hidden-places.js';
 import { buildOf, doubtOf } from './trace-build.js';
 
 const NEEDED = new Set(['FunctionCode', 'Steps', 'ContextNames', 'Program', 'ScriptCompiled', 'Build']);
@@ -11,12 +11,15 @@ const ENDS_EARLY =
 // The records of each thread that has steps, the one with the most first. `notes` says what is wrong with them.
 export class Threads {
   #threads = new Map();
+  #places;
   constructor(hidden) {
-    this.hidden = hidden;
+    this.#places = new HiddenPlaces(hidden);
   }
   take(r) {
-    if (r.kind === 'RealmBegin' && this.hidden.length && covers(this.hidden, siteInside(r.fields.url))) {
-      throw new Error('This recording holds a site that is hidden from agents');
+    if (r.kind === 'RealmBegin') {
+      this.#places.add(r.process, r.fields);
+      if (this.#places.isOut(r.fields))
+        throw new Error('This recording holds a site that is hidden from agents, or a place of an unknown site');
     }
     if (!NEEDED.has(r.kind)) return;
     const key = `${r.process}:${r.stream}`;

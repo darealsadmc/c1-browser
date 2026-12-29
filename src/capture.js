@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { cutNote } from './browser-end.js';
 import { launch, launchQuiet } from './browser.js';
 import { packCoverage, START } from './coverage.js';
 import { importRecording } from './import.js';
@@ -11,20 +12,25 @@ import { judge, keepTape, leftNote, readRun, replaySwitches, tapeOf, tell } from
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const J = JSON.stringify;
 
+// Ends when the thread has time for it: this command never interrupts a script (ShouldInterruptForMethod in Blink), runs
+// nothing, and fails, since there is no such object.
+const isFree = (cdp, sid) => cdp.send('Runtime.getProperties', { objectId: 'none' }, sid).catch(() => {});
+
 // Records one page load as an instance. With `replay`, every request is answered from that instance instead of the network, and in our own
 // browser every answer an API gave as well (replay.js). How well that went is in the settings of the new instance, under `replay`.
 // `flags` are for V8, in a replay.
-// `recorded(file)` may read what the engine wrote; then a page is not done while that still grows. `readAfter(file)` is the same without
+// `recorded(file, { killed })` may read what the engine wrote; then a page is not done while that still grows. `readAfter(file)` is the same without
 // that, so the page takes no longer than otherwise.
+// `soonest`: a page that did nothing for so long is done already when every thread of it is free, and after `idle` in any case.
 // `steer(run)` takes the browser over: the page is only recorded until its promise ends, and nothing is worked out from that afterwards.
 export async function capture(store, url, opts = {}) {
-  const { label = '', idle = 1500, timeout = 30000, manual = false, headless = false, args = [], shields = false, replay, functions = false, files, steer, recorded, readAfter, flags } = opts;
+  const { label = '', idle = 1500, timeout = 30000, manual = false, headless = false, args = [], shields = false, replay, functions = false, files, steer, recorded, readAfter, flags, soonest = idle } = opts;
   const dir = fs.mkdtempSync(path.join(store.dir, 'engine-')), record = path.join(dir, 'engine.c1rec');
   try {
-    return await captureIn(record, store, url, { label, idle, timeout, manual, headless, args, shields, replay, functions, files, steer, recorded, readAfter, flags });
+    return await captureIn(record, store, url, { label, idle, timeout, manual, headless, args, shields, replay, functions, files, steer, recorded, readAfter, flags, soonest });
   } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 }
-async function captureIn(record, store, url, { label, idle, timeout, manual, headless, args, shields, replay, functions, files, steer, recorded, readAfter, flags }) {
+async function captureIn(record, store, url, { label, idle, timeout, manual, headless, args, shields, replay, functions, files, steer, recorded, readAfter, flags, soonest }) {
   const source = replay && tapeOf(store, replay), tape = source?.tape && path.join(path.dirname(record), 'tape.c1rec');
   if (tape) fs.writeFileSync(tape, store.get(source.tape));
   const browser = await launch({ headless, shields, record, files, args: [...replay ? replaySwitches(tape, source?.exact, flags) : [], ...args] });
@@ -33,7 +39,7 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
   const gap = (what, detail) => store.insert('gaps', { instance, what, detail: String(detail) });
   const hashes = new Map(); // Of the text of each script, by session and number
   const targets = new Map(), inflight = new Set(), pending = new Set();
-  let lastActivity = Date.now(), loaded = false;
+  let lastActivity = Date.now(), loaded = false, killed = false;
   const track = (what, p) => { const q = p.catch(e => gap(what, e.message)).finally(() => pending.delete(q)); pending.add(q); };
 
   const again = replay && replayer(store, replay.id);
@@ -112,7 +118,19 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
         if (size !== written) lastActivity = Date.now();
         written = size;
       };
-      while (Date.now() < end && !((loaded || nav.errorText) && !inflight.size && !pending.size && Date.now() - lastActivity > idle)) {
+      let asked = 0;
+      let free = 0; // The last activity after which every thread answered
+      const askThreads = async () => {
+        asked = lastActivity;
+        await Promise.all([...targets.keys()].map((sid) => isFree(cdp, sid)));
+        free = asked;
+      };
+      const isQuiet = () => {
+        const quiet = Date.now() - lastActivity;
+        if (quiet > soonest && asked !== lastActivity) askThreads();
+        return quiet > idle || (quiet > soonest && free === lastActivity);
+      };
+      while (Date.now() < end && !((loaded || nav.errorText) && !inflight.size && !pending.size && isQuiet())) {
         await sleep(50);
         if (recorded) grows();
       }
@@ -126,12 +144,13 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
     await Promise.race([Promise.all(pending), sleep(5000)]);
     if (functions) await Promise.race([keepFunctions(), sleep(10000)]);
   } finally {
-    await browser.close();
+    killed = !(await browser.close());
     await Promise.all(pending);
     store.update('instances', instance, { ended: new Date().toISOString() });
   }
+  if (killed && !browser.recording) gap('browser', 'it did not close and was ended by force');
   if (browser.recording) {
-    recorded?.(record);
+    recorded?.(record, { killed });
     readAfter?.(record);
     keepEngine();
   }
@@ -153,11 +172,12 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
   // What only the C++ recorder knows: the answers for a later replay, and how this one went.
   function keepEngine() {
     try {
-      const config = JSON.parse(store.instance(instance).config), { realms, threads, scripts } = readRun(record);
+      const config = JSON.parse(store.instance(instance).config), { realms, threads, scripts, problems } = readRun(record);
+      if (killed) gap('recording', cutNote(problems));
       const report = replay && judge(store, source, record);
       store.update('instances', instance, { config: J({ ...config, ...keepTape(store, realms, threads(), scripts), ...(report && { replay: report }) }) });
       if (report?.able && leftNote(report)) gap('replay-differs', tell(report).join(' '));
-    } catch (e) { gap('recording', e.message); }
+    } catch (e) { gap('recording', killed ? `${e.message}; the browser was ended by force` : e.message); }
   }
 }
 
@@ -168,9 +188,10 @@ export async function captureQuiet(store, url, { label = '', idle = 2500, timeou
     const browser = launchQuiet(url, { record, args, shields }), end = Date.now() + timeout; let last = 0, since = Date.now(), gone = false; browser.closed.then(() => { gone = true; }, () => { gone = true; });
     while (!gone && Date.now() < end && !(last > 0 && Date.now() - since > idle)) { await sleep(100); const now = size(); if (now !== last) { last = now; since = Date.now(); } }
     const late = Date.now() >= end, polite = await browser.close(); if (!size()) throw new Error('This browser has no recorder. Set C1_BROWSER to the C1 build.');
+    const cut = polite ? null : cutNote(readRun(record).problems);
     const id = importRecording(store, record, { label, url, config: { quiet: true, shields, args } });
     if (late) store.insert('gaps', { instance: id, what: 'timeout', detail: `page still active after ${timeout}ms` });
-    if (!polite) store.insert('gaps', { instance: id, what: 'recording', detail: 'the browser had to be stopped, so the end may be cut' });
+    if (!polite) store.insert('gaps', { instance: id, what: 'recording', detail: cut });
     return id;
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }

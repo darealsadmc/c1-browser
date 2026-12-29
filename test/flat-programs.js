@@ -166,6 +166,94 @@ const LOOPS = {
   'do while': (state, inner, end) => `do { ${inner} } while (${state} !== ${end});`,
 };
 
+// As js-confuser keeps it: a list of numbers whose sum says which block is next. Most of the numbers never change and
+// hide what is added to the others. One function holds the blocks of several, and begins where its list says.
+class Sums {
+  constructor(r, count) {
+    const length = 8 + r.below(5);
+    this.r = r;
+    this.first = Array.from({ length }, () => r.below(1000) - 500);
+    this.moving = r.shuffled(this.first.map((_, n) => n)).slice(0, 3);
+    this.still = this.first.map((_, n) => n).filter((n) => !this.moving.includes(n));
+    const wanted = r.shuffled(Array.from({ length: count }, (_, n) => 100 + n * 7));
+    this.lists = wanted.map((sum) => {
+      const list = [...this.first];
+      const [a, b, c] = this.moving;
+      list[a] = r.below(900) - 450;
+      list[b] = r.below(900) - 450;
+      list[c] += sum - list.reduce((x, y) => x + y, 0);
+      return list;
+    });
+  }
+  sumOf(n) {
+    return this.lists[n].reduce((x, y) => x + y, 0);
+  }
+  // A number as it stands in the code: itself, or with one of the list that never changes.
+  hidden(value) {
+    const { r } = this;
+    if (r.chance(50)) return String(value);
+    const n = r.of(this.still);
+    return `s[${n}] - ${this.first[n] - value}`.replace('- -', '+ ');
+  }
+  set(to, from) {
+    const [a, b] = [this.lists[from], this.lists[to]];
+    return this.moving.map((n) => `s[${n}] += ${this.hidden(b[n] - a[n])}`).join(', ');
+  }
+  // `[...part(0, 3), 512, ...part(4, 9)]`
+  written(n) {
+    const out = [];
+    let from = 0;
+    this.lists[n].forEach((x, at) => {
+      if (x === this.first[at]) return;
+      if (at > from) out.push(`...part(${from}, ${at})`);
+      out.push(x);
+      from = at + 1;
+    });
+    if (from < this.first.length) out.push(`...part(${from}, ${this.first.length})`);
+    return `[${out.join(', ')}]`;
+  }
+}
+/** The same programs with such a state. Two of the blocks are beginnings. */
+export function sumProgram(seed) {
+  const r = new Random(seed);
+  const body = new Body(r);
+  const { blocks, entry, counters } = blocksOf(r, body);
+  const sums = new Sums(r, blocks.length);
+  const goOn = ({ body: list, next, test, yes, no, end }, from) => {
+    if (end) return [...list, end];
+    if (next !== undefined) return [...list, `${sums.set(next, from)};`, 'break;'];
+    return [...list, `if (${test}) { ${sums.set(yes, from)}; break; }`, `${sums.set(no, from)};`, 'break;'];
+  };
+  const cases = r.shuffled(blocks.map((b, n) => `case ${sums.hidden(sums.sumOf(n))}: ${goOn(b, n).join(' ')}`));
+  const others = blocks.map((_, n) => n).filter((n) => n !== entry && blocks[n].end);
+  const own = ['a = 1', "b = 'b'", 'c', ...Array.from({ length: counters }, (_, n) => `i${n}`)];
+  const second = others.length && r.chance(50) ? ` + '/' + main(${sums.written(r.of(others))}, 3)` : '';
+  const source = `var shared = [${sums.first.join(', ')}];
+function part(from, to) { return shared.slice(from, to); }
+function sum(list) { for (var all = 0, n = 0; n < list['length']; n++) all += list[n]; return all; }
+var log = [];
+function f(y) { log.push('f' + y); return y === undefined ? 0 : y + 1; }
+function g(y) { if (y > 4) { throw new Error('g ' + y); } return y; }
+function program(x) {
+  function main(s, x) {
+    var ${own.join(', ')};
+    while (sum(s) !== 9000) { switch (sum(s)) { ${cases.join('\n')} } }
+  }
+  return main(${sums.written(entry)}, x)${second};
+}
+${runs('')}`;
+  return { source, kind: `sum, ${second ? 'two beginnings' : 'one beginning'}` };
+}
+
+const runs = (more) => `var made = [];
+for (var n = 0; n < 6; n++) {
+  log = [];
+  try { made.push('gives ' + program([0, 1, 5, 12, 'q', undefined][n]${more})); }
+  catch (e) { made.push('throws ' + (e && e.name) + ' ' + (e && e.message) + ' ' + e); }
+  made.push(log.join());
+}
+made.join('\\n');`;
+
 /** { source, kind }: a script whose last value is what the program gives, as a text. */
 export function flatProgram(seed) {
   const r = new Random(seed);
@@ -213,13 +301,6 @@ function program(x${given ? ', s' : ''}) {
   var ${own.join(', ')};
   ${LOOPS[loop](shown, inner, key(8000))}
 }
-var made = [];
-for (var n = 0; n < 6; n++) {
-  log = [];
-  try { made.push('gives ' + program([0, 1, 5, 12, 'q', undefined][n]${given ? `, ${given(first)}` : ''})); }
-  catch (e) { made.push('throws ' + (e && e.name) + ' ' + (e && e.message) + ' ' + e); }
-  made.push(log.join());
-}
-made.join('\\n');`;
+${runs(given ? `, ${given(first)}` : '')}`;
   return { source, kind: `${kind}, ${loop}` };
 }
