@@ -1,7 +1,7 @@
 // Changes parts of a script and leaves the rest of its text as it is. What a node becomes is made when it is asked
 // for, so it holds what became of the nodes inside of it.
 import { written } from './constants.js';
-import { bare, kept, madeFor } from './origins.js';
+import { bare, beginsWithLetter, endsWithLetter, isLetter, kept, madeFor } from './origins.js';
 import { below } from './scopes.js';
 
 const SINGLE =
@@ -38,6 +38,13 @@ const MADE = {
   ExpressionStatement: ({ expression }, of) => `(${of(expression)});`,
   AssignmentExpression: ({ operator, left, right }, of) => `${of(left)} ${operator} (${of(right)})`,
 };
+
+// A text that was put there and would now be the directive.
+const isStrictText = ({ type, directive }, made) =>
+  type === 'ExpressionStatement' &&
+  directive === undefined &&
+  made.length < 60 &&
+  /^(["'])use strict\1$/.test(bare(made));
 
 export class Rewrite {
   #made = new Map();
@@ -100,10 +107,19 @@ export class Rewrite {
     for (const x of below(copy ? copy.from : node)) {
       if (x.start < at) continue;
       const part = copy?.parts.get(x);
-      out += this.piece(at, x.start) + (part ? `(${this.of(part)})` : this.of(x));
+      const made = part ? `(${this.of(part)})` : this.of(x);
+      out += this.piece(at, x.start) + (isStrictText(node, made) ? `(${made})` : this.apart(x, made));
       at = x.end;
     }
     return out + this.piece(at, node.end);
+  }
+  // What is made of a node, with a space where it would grow together with a word beside it: `return!0`
+  apart({ type, start, end }, made) {
+    if (type === 'TemplateElement') return made; // Text, and no word
+    const [before, after] = [this.text.charAt(start - 1), this.text.charAt(end)];
+    const left = isLetter(before) && beginsWithLetter(made) ? ' ' : '';
+    const right = isLetter(after) && endsWithLetter(made) ? ' ' : '';
+    return left + made + right;
   }
   // As a part of a larger expression.
   part(node) {
