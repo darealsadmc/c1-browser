@@ -122,6 +122,17 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   text, `/pattern/` and paths such as `$.context.userAgent`, and the line below says the path under the pointer. Above it stand the
   content type, the encoding and the SHA-256 (`interface/body-facts.js`): of what was sent as it was sent, of an answer after its
   `content-encoding`, because the recorder keeps it unpacked. When a part is missing, it says that the digest is of a part.
+- A file is shown as what its first bytes say (`src/file-kind.js`), whatever its Content-Type is; `≠ PNG` stands where the two differ, and
+  `+6 B` for bytes behind the end of a PNG or WebP. `interface/file-view.js` draws it from the bytes, since the rules of chrome://c1 let no
+  address of a file be loaded: a picture; a font as its letters, only those it has (`src/font-tables.js`, or measured by
+  `interface/font-characters.js` when the page cannot unpack a WOFF2); a sound as the outline of its first channel; WASM as its sections.
+  A picture over 40 million pixels and a sound over 240 s are not unpacked: a small file can unpack to a huge one. The same view stands in
+  the details of a call that got or gave a data: address or the bytes of a file, such as `toDataURL`.
+  A picture is made to fit its pane, with the percent in the last line, and a click turns between that and its own size.
+- An answer that was not recorded, or only in part, says how many bytes are missing: in place of the body, above it and in Raw. `Down` has all
+  bytes that came; `≥` stands there where nobody knows how many are missing. `none` is an answer without a body.
+- The small pictures in the rows of Network (`interface/small-pictures.js`) are asked for one after the other, for rows in sight only.
+  Below 500 px only the sign `≠` stands there, and its title says the rest.
 - `Bytes` in a body, or `Marked text to Bytes` in Ctrl+K, opens the tool of that name (`interface/bytes-view.js`, `src/byte-chain.js`). A
   chain is a line of text such as `base64 | inflate | json`, with the result of every step below it, and is kept under a name on this
   computer. Block ciphers are missing.

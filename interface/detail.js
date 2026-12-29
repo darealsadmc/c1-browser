@@ -3,6 +3,7 @@ import { dump } from './copy.js';
 import { callsIn, callsOf } from './counts.js';
 import { ON, inWords, stopNames, stopRule, subject } from './rules.js';
 import { bytes, clock, codeName, count, el, failure, file, fnOf, host, millis, opOf, place, plural, reading, resultOf, say, since, spot, targetOf, valueOf } from './format.js';
+import { BodyView } from './body-view.js';
 import { headOf, packedFields } from './packed-fields.js';
 import { requestView } from './request-view.js';
 import { KIND } from './tokens.js';
@@ -19,7 +20,8 @@ const facts = (item, start) => ({
   type: item.type,
   content: item.kind === 'send' ? item.holds : undefined,
   up: item.sent ? `${bytes(item.sent)} (${item.sent})` : undefined,
-  down: item.received ? `${bytes(item.received)} (${item.received})` : undefined,
+  down: item.received ? `${item.cut && !item.missing ? '≥' : ''}${bytes(item.received)} (${item.received})` : undefined,
+  'not recorded': item.missing ? `${count(item.missing)} B` : undefined,
   duration: item.took === undefined ? undefined : millis(item.took),
   frames: item.messages,
   'local candidates': item.ownAddresses?.join(', '),
@@ -231,6 +233,7 @@ export function detail(box, item, { app, ask, choose, item: byId, close }) {
     code.replaceChildren(...(shown.length ? section(`${fnOf(who)}  ${spot(who)}`, ...shown) : []));
   };
   const went = el('div');
+  const held = el('div', { class: 'held-file' });
   const chain = el('div');
   const isSend = item.kind === 'send';
   const request = isSend && requestView(item, {
@@ -247,7 +250,7 @@ export function detail(box, item, { app, ask, choose, item: byId, close }) {
     pairs(facts(item, app.start)),
     orders(item, app),
     ...(item.kind === 'pause' ? [!item.over && el('button', { class: 'plain', type: 'button', onclick: e => { app.goOn(item.pid); e.target.remove(); } }, 'Resume'), ...variables(item, app)].filter(Boolean) : []),
-    went, chain, code,
+    held, went, chain, code,
   ]));
   box.scrollTop = 0;
   if (item.who?.script !== undefined) showCode(item.who);
@@ -255,6 +258,9 @@ export function detail(box, item, { app, ask, choose, item: byId, close }) {
     chain.replaceChildren(...section(w.why?.length ? 'Cause' : 'Stack', chainOf(w, showCode)));
     if (!item.who && w.stack?.[0]?.script !== undefined) showCode(w.stack[0]);
   });
+  // A picture of a canvas, or another file that a call got or gave.
+  const readFile = (as, wide) => ask({ ask: 'fileOfCall', id: item.id, as, wide });
+  if (item.kind === 'take') readFile().then(file => file && !file.error && held.replaceChildren(...section('File', new BodyView({ app, ask: readFile, half: 'value', open: choose }).node)));
   if (item.kind === 'crash') went.replaceChildren(...lastDeed(byId(item.last), item.maybeLater, choose));
   if (['run', 'pause', 'wasm', 'crash'].includes(item.kind)) return;
   ask({ ask: 'flows', id: item.id }).then(f => {

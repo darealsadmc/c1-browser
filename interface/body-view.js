@@ -6,6 +6,7 @@ import { hideMenu, showMenu } from './column-menu.js';
 import { dump } from './copy.js';
 import { digitsOf, exactJson } from './exact-json.js';
 import { isInside, wayTo } from './field-way.js';
+import { fileNodes, isOfFile } from './file-view.js';
 import { bytes, count, el, plural } from './format.js';
 import { findPath, pathAt, readPath, sayPath } from './json-text.js';
 import { Places } from './places.js';
@@ -100,14 +101,6 @@ function treeOf(value, { path, marks, open, hover, depth = 0 }) {
   ];
 }
 
-async function drawPicture(canvas, { bytes: data, picture }) {
-  const image = await createImageBitmap(new Blob([data], { type: picture }));
-  canvas.width = image.width;
-  canvas.height = image.height;
-  canvas.getContext('2d').drawImage(image, 0, 0);
-  return `${image.width} × ${image.height}`;
-}
-
 export class BodyView {
   #app;
   #ask; // (as, wide, isMarked) -> what src/body-forms.js gives
@@ -188,7 +181,7 @@ export class BodyView {
       return;
     }
     this.#draw();
-    if (this.#half !== 'upload') return;
+    if (this.#half !== 'upload' || body.file) return;
     // What the page had read is compared with the body, which takes a moment the first time.
     const mine = this.#body;
     const marked = await this.#ask(body.as, wide, true);
@@ -214,10 +207,9 @@ export class BodyView {
   #contents() {
     const { as, text, layout, sites, fields, hex } = this.#body;
     if (as === 'Hex') return [el('pre', { class: 'dump' }, dump(hex))];
-    if (as === 'Picture') {
-      const canvas = el('canvas', { class: 'picture' });
-      drawPicture(canvas, this.#body).then((size) => this.#say(size), () => this.#say('not a picture this browser can draw')); // prettier-ignore
-      return [canvas];
+    if (isOfFile(as)) {
+      const mine = this.#body;
+      return fileNodes(mine, (what) => this.#body === mine && this.#say(what));
     }
     if (as === 'Form')
       return [
@@ -299,7 +291,7 @@ export class BodyView {
   // A value of a JSON body can be a column of the table of all requests.
   #menuAt(at, e) {
     const { text, layout } = this.#body;
-    if (!this.#hasPaths) return;
+    if (!this.#hasPaths || !PART[this.#half]) return;
     const path = pathAt(text, layout.tokens, at);
     if (!path.length) return;
     e.preventDefault();
@@ -340,14 +332,17 @@ export class BodyView {
   #takeApart(app) {
     const marked = getSelection();
     const isHere = marked.rangeCount && this.#box.contains(marked.getRangeAt(0).commonAncestorContainer);
-    const { text, hex } = this.#body;
+    const { text } = this.#body;
     const chosen = isHere ? markedText() : '';
-    app.takeApart(chosen || (text ?? hex ?? ''), !chosen && text === undefined);
+    app.takeApart(chosen || (text ?? this.#hex), !chosen && text === undefined);
+  }
+  get #hex() {
+    return this.#body.hex ?? this.#body.bytes?.toHex() ?? '';
   }
   #copied() {
-    const { as, text, fields, hex } = this.#body;
+    const { as, text, fields } = this.#body;
     if (as === 'Form') return fields.map((f) => `${f.name}\t${f.value}`).join('\n');
-    if (as === 'Hex' || text === undefined) return hex ?? '';
+    if (as === 'Hex' || text === undefined) return this.#hex;
     return as === 'Text' ? text : (this.#code?.copied() ?? text);
   }
 }
