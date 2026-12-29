@@ -75,8 +75,10 @@ for (const [name, was, now, expected] of [
 
 test('what the browser and the server decide is not compared', (t) => {
   const visit = visits(t);
-  const before = [visit({ ...BODY, headers: { Cookie: 'a' } }), visit(BODY)];
-  const after = visit({ ...BODY, status: 404, headers: { 'User-Agent': 'x', 'sec-ch-ua': 'y', Accept: '*/*' } });
+  // What went to a server has more headers than what a replay kept back.
+  const wire = { Cookie: 'a', Accept: '*/*', 'Accept-Language': 'de', 'Cache-Control': 'max-age=0', Priority: 'u=1' };
+  const before = [visit({ ...BODY, headers: wire }), visit(BODY)];
+  const after = visit({ ...BODY, status: 404, headers: { 'User-Agent': 'x', 'sec-ch-ua': 'y' } });
   assert.deepEqual(judge(before, after, { expect: 'same' }).result, 'pass');
   // A recording without headers says nothing about them.
   const bare = [visit(BODY), visit({ ...BODY, headers: { 'X-Sig': '1' } })];

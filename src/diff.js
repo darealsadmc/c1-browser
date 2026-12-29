@@ -52,7 +52,7 @@ export const shapeOf = f => ({ order: f[ORDER], bytes: f[BYTES] });
 export function fields(store, instance) {
   const out = { [ORDER]: {}, [BYTES]: {} }, count = {};
   for (const r of store.all("SELECT * FROM requests WHERE instance=? AND type<>'Preflight' ORDER BY id", instance)) {
-    if (!/^https?:/.test(r.url)) continue;
+    if (!/^(https?|wss?):/.test(r.url)) continue;
     const u = new URL(r.url), base = `${r.method} ${u.origin}${u.pathname}`;
     const n = count[base] = (count[base] ?? 0) + 1, key = `${base}#${n}`;
     out[`${key} status`] = String(r.status ?? r.error);
@@ -60,14 +60,48 @@ export function fields(store, instance) {
     for (const [k, v] of Object.entries(formFields(u.search.slice(1)))) flatten(v, `${key} query.${k}`, out);
     for (const [k, v] of Object.entries(JSON.parse(r.req_headers ?? '{}'))) out[`${key} header.${k.toLowerCase()}`] = String(v);
     if (!r.req_body) continue;
-    const body = store.get(r.req_body);
-    if (!isText(body)) { out[`${key} body`] = summary(body); continue; }
-    out[BYTES][`${key} body`] = summary(body);
-    const s = body.toString();
-    if (isForm(s)) for (const [k, v] of Object.entries(formFields(s))) flatten(v, `${key} body.${k}`, out);
-    else flatten(s, `${key} body`, out);
+    flattenBody(out, `${key} body`, store.get(r.req_body));
+  }
+  for (const { at, body } of messages(store, instance)) flattenBody(out, at, body);
+  return out;
+}
+function flattenBody(out, at, body) {
+  if (!isText(body)) {
+    out[at] = summary(body);
+    return;
+  }
+  out[BYTES][at] = summary(body);
+  const s = body.toString();
+  if (isForm(s)) for (const [k, v] of Object.entries(formFields(s))) flatten(v, `${at}.${k}`, out);
+  else flatten(s, at, out);
+}
+
+const CONTROL = '(8,9,10)'; // Close, ping and pong, which no page sends
+// How the two computers of WebRTC found each other. The page does not send it, or sends it itself as something else.
+const isSetup = (url, body) => url === 'webrtc:connection' && /^(v=0|candidate:|$)/.test(body.subarray(0, 10).toString());
+// What the page sent through WebSockets, WebTransport and data channels, each message with its place in its connection.
+function messages(store, instance) {
+  const count = {}, out = [];
+  for (const f of store.all(`SELECT * FROM frames WHERE instance=? AND direction='sent' AND opcode NOT IN ${CONTROL} ORDER BY id`, instance)) {
+    const url = f.url ?? '', body = store.get(f.body);
+    if (isSetup(url, body)) continue;
+    const base = connection(url);
+    count[base] = (count[base] ?? 0) + 1;
+    out.push({ at: `${base} message#${count[base]} data`, body });
   }
   return out;
+}
+function connection(url) {
+  if (url.startsWith('webrtc:')) return `WebRTC webrtc:${encodeURIComponent(url.slice('webrtc:'.length))}`;
+  if (!url) return 'WebSocket (unknown)'; // Opened before the recording began
+  const { protocol, host, pathname } = new URL(url);
+  return `${/^wss?:$/.test(protocol) ? 'WebSocket' : 'WebTransport'} ${protocol}//${host}${pathname}`;
+}
+const MESSAGE = /^(Web(?:Socket|Transport|RTC) \S+) message#\d+(?= data)/;
+/** { connection, message } of a field that came from messages(), otherwise undefined. */
+export function messageOf(field) {
+  const [message, at] = MESSAGE.exec(field) ?? [];
+  return message && { connection: at, message };
 }
 
 // constant: same everywhere. machine: stable within each group, differs between them. signal: changes from run to run.

@@ -21,6 +21,7 @@ export function networkRecorder({ store, instance, cdp, targetOf, track, infligh
     const { opcode, payloadData } = p.response;
     store.insert('frames', { instance, url: sockets.get(`${s}:${p.requestId}`), direction, opcode, body: store.put(Buffer.from(payloadData, opcode === 1 ? 'utf8' : 'base64')) });
   }
+  const ofSocket = (p, s, found) => store.update('requests', live.get(`${s}:${p.requestId}`).hops[0], found);
   const on = {
     'Network.requestWillBeSent': (p, s) => {
       const key = `${s}:${p.requestId}`, r = entry(key), q = p.request;
@@ -56,7 +57,15 @@ export function networkRecorder({ store, instance, cdp, targetOf, track, infligh
       inflight.delete(key);
       if (id) store.update('requests', id, { error: p.blockedReason ?? p.errorText });
     },
-    'Network.webSocketCreated': (p, s) => sockets.set(`${s}:${p.requestId}`, p.url),
+    // As one request, which is how the recording of the engine has it too.
+    'Network.webSocketCreated': (p, s) => {
+      sockets.set(`${s}:${p.requestId}`, p.url);
+      const row = { instance, target: targetOf(s), url: p.url, method: 'WebSocket', type: 'WebSocket' };
+      entry(`${s}:${p.requestId}`).hops.push(store.insert('requests', { ...row, initiator: J(p.initiator ?? { type: 'other' }) }));
+    },
+    'Network.webSocketWillSendHandshakeRequest': (p, s) => ofSocket(p, s, { req_headers: J(p.request.headers) }),
+    'Network.webSocketHandshakeResponseReceived': (p, s) => ofSocket(p, s, { status: p.response.status, resp_headers: J(p.response.headers) }),
+    'Network.webSocketFrameError': (p, s) => ofSocket(p, s, { error: p.errorMessage }),
     'Network.webSocketFrameSent': (p, s) => frame(p, s, 'sent'),
     'Network.webSocketFrameReceived': (p, s) => frame(p, s, 'received'),
   };

@@ -35,9 +35,14 @@ export function keepTape(store, realms, threads = []) {
     ...order,
   };
 }
-export function readRun(files) {
+/** `seen` gets each record once more. */
+export function readRun(files, seen = () => {}) {
   const order = new OrderBook();
-  return { ...readAnswers(pieces(files), (r) => order.add(r)), threads: () => order.threads() };
+  const each = (r) => {
+    order.add(r);
+    seen(r);
+  };
+  return { ...readAnswers(pieces(files), each), threads: () => order.threads() };
 }
 
 // The settings of a session, with a tape made now if its recording was kept but none was made yet.
