@@ -10,7 +10,21 @@ import { Store } from '../src/store.js';
 import { harness } from '../src/verbs.js';
 
 const root = path.join(import.meta.dirname, '..');
-const NEEDED = ['package.json', 'LICENSE', 'src', 'node_modules/prettier/package.json', 'node_modules/prettier/LICENSE', 'node_modules/prettier/standalone.js', 'node_modules/prettier/standalone.mjs', 'node_modules/prettier/plugins/babel.js', 'node_modules/prettier/plugins/babel.mjs', 'node_modules/prettier/plugins/estree.js', 'node_modules/prettier/plugins/estree.mjs'];
+// Files of prettier that src/ imports, as both kinds of module. Read from the imports, so that none is left out.
+const srcDir = path.join(root, 'src');
+const ofPrettier = fs
+  .readdirSync(srcDir)
+  .filter((name) => name.endsWith('.js'))
+  .flatMap((name) => [...fs.readFileSync(path.join(srcDir, name), 'utf8').matchAll(/from '(prettier\/[\w/]+)'/g)])
+  .flatMap(([, name]) => [`node_modules/${name}.js`, `node_modules/${name}.mjs`]);
+const NEEDED = [
+  'package.json',
+  'LICENSE',
+  'src',
+  'node_modules/prettier/package.json',
+  'node_modules/prettier/LICENSE',
+  ...new Set(ofPrettier),
+];
 
 const filesOf = (name) => {
   const full = path.join(root, name);
