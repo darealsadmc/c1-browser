@@ -127,4 +127,11 @@ test('clean-up comes to rest and counts nothing twice', async () => {
   assert.match(code, /return a === -0;/);
   assert.deepEqual(counts, { constants: 1, branches: 2 });
   assert.deepEqual(notes, []);
+  const values = { '-0': 0, '+-0': 1, '-Infinity': 0, '1 / -0': 1, '-(1 / 0)': 1, '-1e400': 0, '-1e21': 0, '-NaN': 1, '-"3"': 1, '-5n': 0, '- -5': 1, 'void 0': 1 }; // prettier-ignore
+  for (const [text, times] of Object.entries(values)) {
+    const made = await deobfuscate(`function f(a) { return a === ${text}; }`);
+    assert.equal(made.counts.constants ?? 0, times, `${text}: ${made.code}`);
+    assert.deepEqual(made.notes, [], text);
+    assert.deepEqual((await deobfuscate(made.code)).counts, {}, made.code);
+  }
 });

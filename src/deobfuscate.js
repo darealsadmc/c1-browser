@@ -117,11 +117,12 @@ function foldConstants(round) {
     }
     const found = /^(Unary|Binary)Expression$/.test(node.type) && constants.get(node);
     if (found) {
-      const isDone =
-        node.operator === '-' && node.argument?.type === 'Literal' && (found.v < 0 || Object.is(found.v, -0));
+      const text = written(found.v);
+      // `-1e3` is finished too, though it would be written in another way.
+      const isNegative = node.operator === '-' && typeof node.argument?.value === 'number';
+      const isDone = isNegative || round.text.slice(node.start, node.end) === text;
       const isInside = parent && constants.get(parent) && /^(Unary|Binary)Expression$/.test(parent.type);
       if (isDone || isInside || !round.canWrite(found.v)) continue;
-      const text = written(found.v);
       round.replace(node, 'constants', () => (/^\w+$|^"/.test(text) ? text : `(${text})`));
     } else if (node.type === 'ConditionalExpression' && constants.get(node.test)) {
       const taken = constants.get(node.test).v ? node.consequent : node.alternate;
