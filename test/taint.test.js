@@ -75,6 +75,26 @@ test('templates, copies of objects and callbacks', { skip }, async () => {
   assert.ok(names(mapped).join().includes('unknown: parameter') || names(mapped).join().includes('Date.now'));
 });
 
+test('what `new` makes is only a source where it reads something', { skip }, async () => {
+  const from = async (code) => [...new Set(names(await pieces(code)).filter(Boolean))].join();
+  assert.equal(await from('const b = new Uint8Array(2); Symbol.for(String.fromCharCode(b[0], 65));'), '');
+  assert.equal(
+    await from('const b = new Uint8Array(2); b[1] = Math.random() * 9; Symbol.for(b.join());'),
+    'Math.random',
+  );
+  assert.equal(await from('Symbol.for(new Uint8Array([Date.now() & 255]).join());'), 'Date.now');
+  assert.equal(await from('Symbol.for(JSON.stringify({ a: [1, 2], m: new Map() }));'), '');
+  assert.equal(await from('Symbol.for(JSON.stringify([new Date()]));'), 'new Date');
+  assert.equal(await from('Symbol.for(JSON.stringify([new Date(5)]));'), '');
+});
+
+test('Map and Set keep what they are given and are no way out', { skip }, async () => {
+  const list = await pieces(`const m = new Map(); m.set('t', Date.now()); const s = new Set(); s.add(Math.random());
+    if (s.has(3) || m.has('q')) h = 1; Symbol.for('' + m.get('t'));`);
+  assert.equal(list.length, 1);
+  assert.ok(names(list)[0].split('+').includes('Date.now'));
+});
+
 test('an object counts as it was when it was used', { skip }, async () => {
   const list = await pieces(`
     const data = { t: 1 }; data.t = Date.now(); const text = JSON.stringify(data);

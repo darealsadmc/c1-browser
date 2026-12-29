@@ -4,7 +4,7 @@
 import { bytes, count, el, file, fnOf, millis, nameAndPlace, opOf, resultOf, since, spot, targetOf } from './format.js';
 import { fitGraph } from './graph.js';
 import { grid } from './grid.js';
-import { toolbar } from './views.js';
+import { viewBar } from './views.js';
 
 const PARTS = [['tree', 'Tree'], ['graph', 'Graph'], ['stacks', 'Stacks']]; // prettier-ignore
 const INDENT = 9;
@@ -117,7 +117,7 @@ export function execution(app) {
     how === 'graph' && data && el('button', { class: 'plain', type: 'button', onclick: fitGraph }, 'Fit'),
     how === 'tree' && data && el('button', { class: 'plain', type: 'button', onclick: () => app.set({ closed: app.state.closed.size ? new Set() : new Set(data.filter((r) => r.depth === (focus === null ? 0 : 1)).map((r) => r.key)) }) }, app.state.closed.size ? 'Expand all' : 'Collapse all'),
   ];
-  const bar = toolbar(app, how === 'graph' ? null : how, choices, data ? FACTS[how](data) : 'reading stacks', ...foot);
+  const bar = viewBar(app, how === 'graph' ? null : how, choices, data ? FACTS[how](data) : 'reading stacks', ...foot);
   if (!data) return el('div', { class: 'whole' }, bar);
   if (how === 'graph') return el('div', { class: 'whole graphs' }, bar, el('div', { class: 'graph-box', 'data-own': true, 'data-key': 'graph' }));
   return el('div', { class: 'whole' }, bar, how === 'tree' ? tree(app, data) : stacks(app, data));

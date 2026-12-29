@@ -9,6 +9,7 @@ import test from 'node:test';
 import { findBrave } from '../src/browser.js';
 import { capture } from '../src/capture.js';
 import { Store } from '../src/store.js';
+import { harness } from '../src/verbs.js';
 import { follow, threadsOf } from '../src/taint.js';
 import { traceRun } from '../src/trace-run.js';
 
@@ -79,5 +80,12 @@ test(
       'Screen.width',
     ]);
     assert.deepEqual(sourcesOf('{"v":1'), [], 'what is constant has no source');
+
+    // The same for people and agents.
+    const [{ id: script }] = store.all("SELECT id FROM scripts WHERE instance=? AND url LIKE '%/pack.js'", id);
+    const told = await harness(store, { typed: true }).call('taint', { id, script, to: 'fetch' });
+    assert.equal(told.total, 1);
+    assert.deepEqual(new Set(told.handed[0].parts.flatMap((p) => p.made_of.texts ?? p.made_of)), all);
+    assert.equal(told.handed[0].parts[0].data.source, 'untrusted_value');
   },
 );

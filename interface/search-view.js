@@ -1,7 +1,7 @@
 // One text, and every place of the recording that holds it. The work is in src/search.js, here are field and table.
 import { count, el, file, fnOf, opOf, since, spot, targetOf } from './format.js';
 import { grid } from './grid.js';
-import { toolbar } from './views.js';
+import { viewBar } from './views.js';
 
 const GROUPS = { code: 'Code', readings: 'API', requests: 'Network', messages: 'Messages', cookies: 'Cookies', wasm_calls: 'WASM' };
 const KIND = { readings: 'take', requests: 'send', messages: 'message', cookies: 'store', wasm_calls: 'wasm' };
@@ -82,7 +82,7 @@ export function searchView(app, question, found, { isAsking, done, error }) {
   const letters = el('button', { type: 'button', class: 'plain', title: 'Tell upper and lower case apart', 'aria-pressed': String(!!exact), onclick: () => set({ exact: !exact }) }, 'Aa');
   return [
     el('div', { class: 'everywhere', 'data-key': 'field' }, field, letters),
-    toolbar(app, 'search', choices || null, facts),
+    viewBar(app, 'search', choices || null, facts),
     text ? grid(app, 'search', {
       rows,
       empty: isAsking || !found ? '' : error || 'Nowhere in what was recorded',

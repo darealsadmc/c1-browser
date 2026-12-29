@@ -1,4 +1,5 @@
 // Reads the recording while the browser writes it, and answers questions about it. The page stays quick, whatever a site does.
+import { askedBy } from './asked-by.js';
 import { callGraph, executionTree, functionKey, isStep, stackGroups } from './execution.js';
 import { layoutOf } from './code-layout.js';
 import { marksOf, sameText } from './code-marks.js';
@@ -9,6 +10,7 @@ import { firstSites, fromKept } from './recordings.js';
 import { unpackLater } from './platform.js';
 import { Places } from './places.js';
 import { Reader } from './reader.js';
+import { waysOut } from './probes.js';
 import { Runs } from './runs.js';
 import { search, turns } from './search.js';
 import { difference, jsonLines, slice } from './slice.js';
@@ -146,7 +148,10 @@ const answers = {
   compareRuns: ({ a, b, isOther }) => runs.compare({ a, b, isOther }),
   runRow: ({ n }) => runs.detail(n),
   firstSites: ({ recording }) => firstSites(recording),
-  why: ({ id }) => ({ why: session.items[id - 1].why, stack: session.items[id - 1].stack }),
+  why: async ({ id }) => {
+    const item = session.items[id - 1];
+    return { why: (await askedBy(session, item)) ?? item.why, stack: item.stack };
+  },
   // Everything the engine compiled for a page, without the texts. Brave's own scripts are not the site's.
   // `families` also says which of them are the same code compiled again.
   scripts: ({ page, families }) => session.scripts.filter(s => !s.world && !s.veiled && (!page || s.page === page)).map(s => ({ id: s.id, url: s.url, kind: s.failed ? 'failed' : s.kind, size: s.source?.length, at: s.at, maker: s.maker, party: partyOf(s.url, session.pages.get(page)?.url), ...(families && variants.of(s)) })),
@@ -179,6 +184,10 @@ const answers = {
   },
   flows: ({ id }) => session.flows(id),
   left: ({ page }) => session.left(page),
+  ends: async ({ page }) => {
+    const all = [...(await session.ends(page))].map(([api, list]) => [api, waysOut(session, list)]);
+    return { ends: Object.fromEntries(all) };
+  },
   visit: ({ page }) => session.visit(page),
   async body({ id }) {
     const { sentHeaders, headers } = session.items[id - 1];
