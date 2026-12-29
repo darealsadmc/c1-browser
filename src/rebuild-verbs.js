@@ -92,7 +92,7 @@ export function rebuildVerbs({ str, int, open, traces }) {
         if (part === 'message') return { request, missing: NO_SOCKETS };
         const look = (records) => {
           const handed = rebuild(records, is, { sent });
-          return handed ? { handed } : findSent(records, is);
+          return handed ? { handed } : findSent(records, is, { sent });
         };
         const found = await searchSender(traces, recording, scripts, look);
         if (!found.handed) {

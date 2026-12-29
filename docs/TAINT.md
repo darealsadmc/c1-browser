@@ -53,6 +53,9 @@ that the script cuts out of such a text has them as `maybe`.
 `c1 payload <recording> [event] [field]` and the verb `payload` name for each field of a request its readings, `read_by` and `put_by`.
 `src/deep-fields.js` finds the fields, also those inside base64, hex, percent signs and forms, with the characters they stand on.
 `src/put-by.js` goes from the whole text back through what it was joined of, until one value covers the field.
+When no traced script handed out the recorded text, `looked_at` says what it handed out instead. `nearly_sent` is the one with the same fields
+and other values, with the names of those fields: then the code ran, and the replay gave it something else. `payload`, `rebuild` and `extract`
+say it. The names have to agree in at least two fields and in half of them.
 
 - `read_by`: the function that ran when the reading was made, for each call that went into this field. Other calls of the same function of
   the browser are not listed.

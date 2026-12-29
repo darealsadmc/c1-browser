@@ -5,6 +5,7 @@
 // are (src/deep-fields.js). src/put-by.js adds which function put each one there.
 import { add, follow, threadsOf } from './taint.js';
 import { MOST, deepFields } from './deep-fields.js';
+import { Nearest } from './nearest-text.js';
 import { Buffer } from './platform.js';
 import { PutBy } from './put-by.js';
 
@@ -17,10 +18,11 @@ const sentOf = (handed) => (handed.isBytes ? Buffer.from(textOf(handed), 'latin1
 /**
  * What went out as the text or bytes that `is` accepts: { handed } with the steps in its pieces, or { others }: names
  * of ways out that took something else made of readings, for telling why there is no answer. `ended` says where it
- * stopped, when the trace was too much to follow.
+ * stopped, when the trace was too much to follow. With `sent`, `near` is the text that is most like it.
  */
-export function findSent(records, is, { limits } = {}) {
+export function findSent(records, is, { limits, sent } = {}) {
   const others = new Map();
+  const nearest = new Nearest(sent);
   let ended;
   for (const thread of threadsOf(records)) {
     const wanted = (h) => is(sentOf(h));
@@ -30,9 +32,13 @@ export function findSent(records, is, { limits } = {}) {
     const found = those.find((h) => WAYS_OUT.test(h.to)) ?? those.at(-1);
     ended ??= stop;
     if (found) return { handed: found, odd, ended };
-    for (const h of handed) others.set(h.to, (others.get(h.to) ?? 0) + 1);
+    for (const h of handed) {
+      others.set(h.to, (others.get(h.to) ?? 0) + 1);
+      nearest.take(textOf(h), h.to);
+    }
   }
-  return { others: [...others].map(([to, times]) => ({ to, times })), ended };
+  const near = nearest.found;
+  return { others: [...others].map(([to, times]) => ({ to, times })), ...(near && { near }), ended };
 }
 
 /**
