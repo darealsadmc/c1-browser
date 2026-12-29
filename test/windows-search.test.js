@@ -1,3 +1,3 @@
 import { rulesIn } from './window-rules.js';
 
-rulesIn('Search', 'Recordings');
+rulesIn('Search');

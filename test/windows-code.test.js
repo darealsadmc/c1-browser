@@ -1,3 +1,3 @@
 import { rulesIn } from './window-rules.js';
 
-rulesIn('Scripts, WASM', 'Code');
+rulesIn('Code', 'Diff', 'Recordings');
