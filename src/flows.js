@@ -52,6 +52,7 @@ class Known {
   #undigested = [];
   #address;
   full = false; // Later values were not kept.
+  missed = new Set(); // The APIs that gave them
   constructor(address) { this.#address = address; }
 
   add(item, raw) {
@@ -61,6 +62,7 @@ class Known {
     for (const { at, text } of parts) {
       if (this.#values.size > MOST_VALUES) {
         this.full = true;
+        this.missed.add(item.name);
         return;
       }
       // The page's own address is in nearly every request, whoever read it.
@@ -68,7 +70,9 @@ class Known {
       const from = { id: item.id, at: item.at, name: item.name, part: at };
       const same = this.#values.get(text);
       if (same) {
-        if (same.length < 20 && !same.some(s => s.name === from.name)) same.push(from);
+        if (same.some(s => s.name === from.name)) continue;
+        if (same.length < 20) same.push(from);
+        else this.missed.add(item.name);
         continue;
       }
       this.#values.set(text, [from]);
@@ -215,9 +219,14 @@ export class Flows {
   }
 
   // Where the values of each API went on a page: name -> [{ to: the item, field, how, sure }], one for each field.
+  // `missed` has the APIs of which some values were not compared, `isCut`: something sent held more than is looked at.
   async ends(page) {
     await this.#catchUp();
-    const out = new Map();
+    const mine = [...this.#known].filter(([id]) => !page || id === page);
+    const out = Object.assign(new Map(), {
+      missed: new Set(mine.flatMap(([, known]) => [...known.missed])),
+      isCut: mine.some(([id]) => this.#cut.has(id)),
+    });
     for (const [to, hits] of this.#hits) {
       const target = this.#session.items[to - 1];
       if (page && target.page !== page) continue;
