@@ -39,10 +39,12 @@ const constant = (n, w) => `(_ bv${BigInt.asUintN(w, n)} ${w})`;
 
 /**
  * { question, names }: the text for the solver, and the name of each unknown value in it with its kind. `kinds` says
- * for each unknown value which numbers it can be: i32, u32, u16, u8, bool, and i64 or u64 for a BigInt.
+ * for each unknown value which numbers it can be: i32, u32, u16, u8, bool, and i64 or u64 for a BigInt. `rules`:
+ * unknown values that are one value when their keys are the same, [[f, g, keys of f, keys of g]].
  */
-export function asQuestion(a, b, unknowns, kinds) {
+export function asQuestion(a, b, unknowns, kinds, rules = []) {
   const writer = new Writer(unknowns, kinds);
+  for (const rule of rules) writer.relate(...rule);
   const [x, y] = [writer.part(a), writer.part(b)];
   if (x.kind !== y.kind) no(`one is a ${x.kind} and the other a ${y.kind}`);
   return {
@@ -90,6 +92,20 @@ class Writer {
     const sort = p.kind === 'bool' ? 'Bool' : `(_ BitVec ${widthOf(p.lo, p.hi)})`;
     this.lines.push(`(define-fun ${name} () ${sort} ${p.t})`);
     return { ...p, t: name };
+  }
+  // A rule that cannot be written is left out. Then an answer of the solver can be an input that does not exist, which
+  // is seen when it is calculated, and a proof is still one.
+  relate(f, g, first, second) {
+    const plain = (k) => (k[0] === 'num' && String(Number(k[1])) === k[1] ? ['num', Number(k[1])] : k);
+    try {
+      const [x, y] = [this.part(f), this.part(g)];
+      const keys = first.map((k, n) => [this.part(plain(k)), this.part(plain(second[n]))]);
+      if ([[x, y], ...keys].some(([p, q]) => (p.kind === 'bool') !== (q.kind === 'bool'))) return;
+      const isOne = keys.map(([p, q]) => this.areEqual(p, q)).join(' ');
+      this.lines.push(`(assert (=> (and true ${isOne}) ${this.areEqual(x, y)}))`);
+    } catch (e) {
+      if (!(e instanceof Unprovable)) throw e;
+    }
   }
   areEqual(x, y) {
     if (x.kind === 'bool') return `(= ${x.t} ${y.t})`;

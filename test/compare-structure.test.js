@@ -24,7 +24,6 @@ test('other names of variables change nothing, another constant does', () => {
   assert.equal(stateOf('log(list[1]);', 'log(list[2]);'), 'moved');
 });
 
-const todo = 'Names that survive a new version';
 for (const [name, first, second] of [
   ['a statement leaves the if', 'if (list[0]) { log(1); } send(list);', 'if (list[0]) { log(1); send(list); }'],
   ['an argument moves into the inner call', 'log(parseInt(list[0]), 16);', 'log(parseInt(list[0], 16));'],
@@ -36,10 +35,10 @@ for (const [name, first, second] of [
   ['a list has a hole', 'log([list, , 2, 3, 4]);', 'log([list, 2, 3, 4]);'],
   ['a part of a for is another one', 'for (; list[0]; ) list.pop();', 'for (list[0]; ; ) list.pop();'],
 ]) {
-  test(`${name}: not the same function`, { todo }, () => assert.notEqual(stateOf(first, second), 'same'));
-  test(`${name}: a name does not go over`, { todo }, () => assert.equal(isCarried(first, second), false));
+  test(`${name}: not the same function`, () => assert.notEqual(stateOf(first, second), 'same'));
+  test(`${name}: a name does not go over`, () => assert.equal(isCarried(first, second), false));
 }
-test('another variable or function from outside is used: not the same function', { todo }, () => {
+test('another variable or function from outside is used: not the same function', () => {
   assert.notEqual(stateOf('log(list[0] + keyOne);', 'log(list[0] + keyTwo);'), 'same');
   assert.notEqual(stateOf('log(list[0] + keyOne);', 'send(list[0] + keyOne);'), 'same');
 });

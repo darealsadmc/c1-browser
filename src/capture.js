@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { launch, launchQuiet } from './browser.js';
@@ -34,7 +35,8 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
   let lastActivity = Date.now(), loaded = false;
   const track = (what, p) => { const q = p.catch(e => gap(what, e.message)).finally(() => pending.delete(q)); pending.add(q); };
 
-  const network = networkRecorder({ store, instance, cdp, targetOf: s => targets.get(s), track, inflight });
+  const again = replay && replayer(store, replay.id);
+  const network = networkRecorder({ store, instance, cdp, targetOf: s => targets.get(s), track, inflight, known: id => again?.bodyOf(id) });
 
   const inner = [];
   async function setup(sid, type, frame, parent) {
@@ -57,9 +59,8 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
     await Promise.all(jobs);
   }
 
-  const serve = replay && replayer(store, replay.id);
   async function answer(p, sid) {
-    const hit = serve(p.request.method, p.request.url);
+    const hit = again.serve(p);
     if (!hit) {
       gap('replay-miss', `${p.request.method} ${p.request.url}`);
       return cdp.send('Fetch.failRequest', { requestId: p.requestId, errorReason: 'InternetDisconnected' }, sid);
@@ -75,11 +76,11 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
     ...network.on,
   };
   async function saveScript(p, s) {
-    const x = await cdp.send('Debugger.getScriptSource', { scriptId: p.scriptId }, s);
-    const wasm = p.scriptLanguage === 'WebAssembly';
+    const wasm = p.scriptLanguage === 'WebAssembly', known = !wasm && again?.scriptOf(p.hash);
+    const x = known ? {} : await cdp.send('Debugger.getScriptSource', { scriptId: p.scriptId }, s);
     // No URL plus a creation stack means the engine compiled it from a string: eval, Function, or a string timer.
     const kind = wasm ? 'wasm' : p.url.startsWith('blob:') ? 'blob' : p.url.startsWith('data:') ? 'data' : p.url ? 'url' : p.stackTrace ? 'eval' : 'anonymous';
-    const hash = store.put(wasm ? Buffer.from(x.bytecode, 'base64') : Buffer.from(x.scriptSource));
+    const hash = known || store.put(wasm ? Buffer.from(x.bytecode, 'base64') : Buffer.from(x.scriptSource));
     if (!wasm) hashes.set(`${s}:${p.scriptId}`, hash);
     store.insert('scripts', { instance, target: targets.get(s), url: p.url, kind, hash, stack: p.stackTrace && J(p.stackTrace) });
   }
@@ -180,16 +181,24 @@ function replayer(store, id) {
     push(exact, `${r.method} ${r.url.split('#')[0]}`, r);
     push(loose, `${r.method} ${path(r.url)}`, r);
   }
+  // What the page is given again is not read back from the browser: tens of megabytes would go through the connection that also has to tell
+  // of every held request, and the page would wait for its answers that long.
+  const bodies = new Map(), scripts = new Map();
+  for (const { hash } of store.all("SELECT DISTINCT hash FROM scripts WHERE instance=? AND kind<>'wasm' AND hash IS NOT NULL", id)) for (const name of digests(store.get(hash))) scripts.set(name, hash);
   const used = new Set();
   // Same URL in order; then same path (query strings often hold nonces); then repeat the last answer.
-  return (method, url) => {
+  const serve = ({ request: { method, url }, networkId }) => {
     const a = exact.get(`${method} ${url.split('#')[0]}`) ?? [], b = loose.get(`${method} ${path(url)}`) ?? [];
     const r = a.find(x => !used.has(x.id)) ?? b.find(x => !used.has(x.id)) ?? a.at(-1) ?? b.at(-1);
     if (!r) return null;
     used.add(r.id);
+    if (networkId && r.resp_body) bodies.set(networkId, r.resp_body);
     const responseHeaders = Object.entries(JSON.parse(r.resp_headers ?? '{}'))
       .filter(([k]) => !/^(:|content-encoding$|content-length$|transfer-encoding$)/i.test(k))
       .flatMap(([name, v]) => String(v).split('\n').map(value => ({ name, value })));
     return { responseCode: r.status, responseHeaders, body: store.get(r.resp_body).toString('base64') };
   };
+  return { serve, bodyOf: networkId => bodies.get(networkId), scriptOf: hash => scripts.get(hash) };
 }
+// How V8 names the text of a script: SHA-256 of its UTF-8 or of its UTF-16, depending on the version. A script with another name is read.
+const digests = text => [text, Buffer.from(text.toString('utf8'), 'utf16le')].map(b => createHash('sha256').update(b).digest('hex'));

@@ -1,14 +1,15 @@
-// Which functions of two versions of a program belong together. Knows nothing of the language: src/wasm-compare.js
-// and
-// src/code-compare.js say what a function does.
+// Which functions of two versions of a program belong together. Knows nothing of the language: what a function does is
+// said by src/wasm-compare.js and src/code-compare.js.
 //
-// A function is { exact, shape, size, pieces, calls, kind }: `exact` is a text that is equal only when it does the
-// same,
+// A function is { exact, shape, size, pieces, calls, kind }: `exact` is a text that is equal only for equal code,
 // `shape` leaves out what moves from build to build, `pieces` counts its short parts, `calls` are the numbers of the
 // functions it calls or holds, in their order, and only functions of one `kind` can belong together.
 const ALIKE = 0.6; // Of the pieces of two functions that have to be the same for one to be a changed other
 const NEAR = 8; // So many of the most alike are looked at
 const COMMON = 50; // A piece that so many have says nothing
+
+/** Why two functions were paired when nothing certain speaks for it. */
+export const GUESS = 'much alike';
 
 export function piecesOf(list, length = 3) {
   const pieces = new Map();
@@ -113,7 +114,7 @@ export class Pairing {
     }
     for (const { x, y, share } of found.sort((s, t) => t.share - s.share)) {
       if (share < ALIKE) break;
-      this.pair(x, y, 'much alike');
+      this.pair(x, y, GUESS);
       this.spread();
     }
   }

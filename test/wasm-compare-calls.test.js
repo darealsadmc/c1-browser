@@ -34,7 +34,6 @@ test('the same function is the same, and another small constant is a change', ()
   assert.equal(stateOf('i32.const 99; i32.xor', 'i32.const 98; i32.xor'), 'changed');
 });
 
-const todo = 'Readable WASM functions';
 for (const [name, a, b, not] of [
   ['another import is called', 'call 0', 'call 1', 'same'],
   ['another function of the module is called', 'call 3', 'call 4', 'same'],
@@ -42,4 +41,4 @@ for (const [name, a, b, not] of [
   ['another global is read', 'global.get 0; i32.xor', 'global.get 1; i32.xor', 'same'],
   ['a factor of a hash changes', 'i32.const -1640531527; i32.mul', 'i32.const -2048144789; i32.mul', 'moved'],
 ])
-  test(`${name}: this is a change`, { todo }, () => assert.notEqual(stateOf(a, b), not));
+  test(`${name}: this is a change`, () => assert.notEqual(stateOf(a, b), not));
