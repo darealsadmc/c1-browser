@@ -8,6 +8,7 @@ import { leaves } from './unwrap.js';
 
 const BLOCK = 4; // Characters that are looked up at once
 const RUN = 8; // So many characters of a longer secret in a row are hidden, wherever the text was cut.
+const CERTAIN = 16; // So many are hidden in answers that have nothing to do with where the secret comes from
 const PLAIN_RUN = 24; // The same for sentences and code, whose parts are found everywhere.
 const TELLING = 8; // A shorter value turns up by accident. It is hidden where it stands, see secrets.js.
 const FILTER = 1 << 20;
@@ -28,9 +29,14 @@ const hashAt = (text, i) =>
   (text.charCodeAt(i) + 31 * text.charCodeAt(i + 1) + 961 * text.charCodeAt(i + 2) + 29791 * text.charCodeAt(i + 3)) &
   (FILTER - 1);
 
+// Most values come from one place, and there can be hundreds of thousands of them.
+const alsoFrom = (list, name) => (list.includes(name) ? list : [...list, name]);
+
 export class SecretValues {
-  #seen = new Set(); // What was already added
-  #runs = new Map(); // secret -> [its number, how many characters in a row give it away]
+  #seen = new Map(); // What was already added -> where it came from
+  #runs = new Map(); // secret -> { id, least: how many characters in a row give it away, from: where it came from }
+  /** The recording whose values are added now. Without one they count in every answer. */
+  from;
   #blocks = new Map(); // four characters -> [secret, place] of every secret that holds them there
   #filter = new Uint8Array(FILTER);
   #browser = new Set(); // What the browser calls itself
@@ -42,8 +48,7 @@ export class SecretValues {
 
   /** What a cookie, a store of the page or a header holds. Parts of JSON, forms and addresses count one by one. */
   add(value) {
-    if (typeof value !== 'string' || value.length < TELLING || this.#seen.has(value)) return;
-    this.#seen.add(value);
+    if (typeof value !== 'string' || value.length < TELLING || !this.#isNew(value)) return;
     const parts = leaves(value, undefined, Infinity);
     const isForm = parts[0]?.opened && /^[^=]+=.*&/s.test(value);
     for (const { text, opened } of parts.slice(1)) if (!opened || !/^\s*[[{"]/.test(text)) this.#part(text);
@@ -52,13 +57,24 @@ export class SecretValues {
   }
   /** A password or the like: also a short one is hidden everywhere. */
   addNamed(value) {
-    if (typeof value !== 'string' || value.length < BLOCK || TRIVIAL.test(value) || this.#seen.has(`named ${value}`))
-      return;
-    this.#seen.add(`named ${value}`);
-    this.#index(value, RUN);
+    if (typeof value !== 'string' || value.length < BLOCK || TRIVIAL.test(value)) return;
+    const { from } = this;
+    this.from = undefined; // People use one password in many places.
     try {
+      if (!this.#isNew(`named ${value}`)) return;
+      this.#index(value, RUN);
       this.#index(decodeURIComponent(value.replaceAll('+', ' ')), RUN);
-    } catch {}
+    } catch {
+      // Not an encoded one
+    } finally {
+      this.from = from;
+    }
+  }
+  #isNew(value) {
+    const known = this.#seen.get(value);
+    if (known?.includes(this.from)) return false;
+    this.#seen.set(value, known ? alsoFrom(known, this.from) : [this.from]);
+    return true;
   }
 
   #part(value) {
@@ -85,10 +101,11 @@ export class SecretValues {
     const known = this.#runs.get(secret);
     if (known) {
       // A second time can only hide more of it.
+      known.from = alsoFrom(known.from, this.from);
       const wasWhole = known.least === secret.length;
       known.least = Math.min(known.least, least);
       if (!wasWhole || least === secret.length) return;
-    } else this.#runs.set(secret, { id: this.#runs.size, least });
+    } else this.#runs.set(secret, { id: this.#runs.size, least, from: [this.from] });
     // Whoever looks at every place of a text needs only every fourth place of the secret.
     const last = least === secret.length ? 0 : secret.length - BLOCK;
     for (let at = known ? BLOCK : 0; at <= last; at += BLOCK) {
@@ -102,12 +119,14 @@ export class SecretValues {
 
   // Every piece of a secret in one reading of a text. They can overlap, and each counts: a page could store the first
   // half of a secret to have the second half left over.
-  *#pieces(text) {
+  *#pieces(text, about) {
     const done = new Map(); // The same piece is met again at each of its blocks
     for (let at = 0; at + BLOCK <= text.length; at++) {
       if (!this.#filter[hashAt(text, at)]) continue;
       for (const [secret, place] of this.#blocks.get(text.slice(at, at + BLOCK)) ?? []) {
-        const { id, least } = this.#runs.get(secret);
+        const { id, least: usual, from } = this.#runs.get(secret);
+        const isNear = !about || from.includes(undefined) || about.some((name) => from.includes(name));
+        const least = isNear ? usual : Math.max(usual, CERTAIN);
         const line = id * 0x4000000 + (at - place) + 0x2000000;
         if (done.get(line) > at) continue;
         let [begin, end] = [at, at + BLOCK];
@@ -124,19 +143,22 @@ export class SecretValues {
   }
 
   // Where the secrets stand in the original of a reading.
-  *#places(view) {
-    for (const [begin, end] of this.#pieces(foldOf(view.text))) {
+  *#places(view, about) {
+    for (const [begin, end] of this.#pieces(foldOf(view.text), about)) {
       const ends = [view.begin(begin), view.end(end - 1), view.begin(end - 1), view.end(begin)];
       yield [Math.min(...ends), Math.max(...ends)];
     }
   }
 
-  /** The text with `put(length)` in place of every secret. */
-  hide(text, put) {
+  /**
+   * The text with `put(length)` in place of every secret. `about` are the recordings the text is about, if that is
+   * known. `isFree(text, begin, end)` tells what may stay.
+   */
+  hide(text, put, { about, isFree } = {}) {
     if (text.length < BLOCK || !this.#runs.size) return text;
     const found = [];
-    for (const view of readings(text)) found.push(...this.#places(view));
-    return withPut(text, found, put);
+    for (const view of readings(text)) found.push(...this.#places(view, about));
+    return withPut(text, isFree ? found.filter(([begin, end]) => !isFree(text, begin, end)) : found, put);
   }
 }
 

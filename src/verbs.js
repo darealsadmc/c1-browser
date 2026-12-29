@@ -46,6 +46,8 @@ const flag = description => ({ type: 'boolean', description });
 // `args` lists the positional order used by the REPL; `props` is a JSON Schema checked on every call.
 // `typed` is for models: everything a page wrote comes in marked objects, apart from our own words (untrusted.js).
 const KNOWN = new Set(['overview', 'events', 'why', 'value', 'show', 'request', 'follow', 'find', 'ask', 'code', 'payload', 'extract']); // Answers about one session say how they are known
+// Their answers hold something of several recordings, whatever recording they are asked about.
+const SPANS = new Set(['names', 'seen_before', 'check_code', 'codes', 'import', 'compare']);
 const CODE = new Set(['source', 'scripts', 'picture', 'code', 'vm', 'deobfuscate', 'listing', 'variants', 'wasm']); // Code is full of words such as "password" that hold no secret.
 const TAKES_STORED = /cookie|storage|indexeddb|caches/i;
 const HIDES = 'What is marked <hidden is a cookie, stored value, token, password or card number. The person can show them in C1 under Agents';
@@ -270,11 +272,18 @@ export function harness(store, { mask, typed = false, structure = false, anySite
       return [];
     }
   };
+  // The recordings and files an answer is about. Nothing for a verb that looks through all of them, and nothing when it is
+  // asked by the number of an event or by a digest: then every secret counts.
+  const aboutOf = (name, input) => {
+    const from = input?.recording ?? input?.module;
+    if (from === undefined || !Object.hasOwn(verbs, name) || SPANS.has(name)) return undefined;
+    return [from, ...(input.against === undefined ? [] : [input.against])].map(String);
+  };
   // Everything that leaves passes here: answers, errors and what is told on the way. No verb can go around it, because
   // nobody outside gets a verb that can be run.
-  const cleared = (input, answer, options) => {
+  const cleared = (input, answer, { name, ...options } = {}) => {
     if (!masks()) return { result: answer, count: 0 };
-    secrets.learn(store, input, liveFiles());
+    secrets.learn(store, input, liveFiles(), aboutOf(name, input));
     return secrets.hide(answer, options);
   };
   // The recording an answer is about, if it is one that says who did something in code.
@@ -310,7 +319,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
   // `step(done, total, words)` is told how far a long task is. `ask({ host, message })` asks the person, see caution.js.
   const call = async (name, input = {}, step = () => {}, ask = () => undefined) => {
     const bare = isBare();
-    const said = words => { const { result } = cleared(input, words); return bare && typeof result === 'string' ? withheld.words(result, input) : result; };
+    const said = words => { const { result } = cleared(input, words, { name }); return bare && typeof result === 'string' ? withheld.words(result, input) : result; };
     const tell = (done, total, words) => step(done, total, said(words));
     let answer;
     try {
@@ -322,7 +331,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
     const isOpen = masks() && (verbs[name].acts !== undefined || input?.recording === 'live');
     const filter = isOpen ? await settled() : undefined;
     const isStored = TAKES_STORED.test(input?.code ?? input?.api ?? ''); // All its values are the person's, also short ones and those the recorder has not written down yet.
-    const { result: found, count } = cleared(input, answer, { isCode: CODE.has(name), isStored });
+    const { result: found, count } = cleared(input, answer, { name, isCode: CODE.has(name), isStored });
     const whole = bare || isBare() ? withheld.answer(found) : found; // The person may have changed it meanwhile
     // Only after the secrets are out: cut in two, one could not be recognised any more.
     if (typed) caution.heard(name, whole);

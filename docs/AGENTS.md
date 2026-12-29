@@ -60,10 +60,19 @@ in capitals, backwards, in gzip or deflate, and several of these inside each oth
 least 8 characters in a row are left, 24 for sentences and code. Names of cookies and keys stay readable: they explain a page and open
 nothing. `hidden_values` in an answer says how many places were hidden.
 
-**Nothing a page can write, send, store or name may ever make C1 hide less.** Whether a value is hidden depends on that value alone, never on
-what else is in a recording. So there is no list of texts that may be shown, not even for addresses: a page chooses which hosts it asks and
+**Nothing a page can write, send, store or name may ever make C1 hide less.** Whether a value is hidden depends on that value and on which
+recording it is from, never on what else a page did. So there is no list of texts that may be shown, not even for addresses: a page chooses which hosts it asks and
 where it sends the main frame. When a host name holds a secret, only that part is hidden, and the rest still says where it went. The one
 exception is what the browser calls itself (`navigator.userAgent` and the like), because no page can change what the recorder wrote there.
+Three rules keep answers readable, and no page can use them either:
+
+- What C1 says itself is never changed: its sentences, the names of its fields, and up to four whole words that stand in its own source, in
+  JavaScript or in the browser's interfaces (`src/own-words.js`). A stored `a1function9x-22` does not hide the word `function`.
+- A value is looked for in answers about its own recording from 8 characters on. In answers about another recording or a file it takes 16
+  characters, so a short value can be read there. Passwords, card numbers and what the open browser keeps count everywhere. So does everything
+  when an answer covers several recordings, or was asked for by the number of an event.
+- Names in what a page wrote are hidden like any other text.
+
 There is no limit on how many values are known. `test/secrets-hostile.test.js` tries to break this rule; whoever adds an exception adds an
 attack there first.
 
@@ -71,8 +80,11 @@ What it does **not** do:
 
 - A value of fewer than 8 characters, up to four plain words, a number, a date or an address without a telling part is hidden only where it is
   read, not everywhere. Hiding "dark" or "en-US" in every answer would make them useless.
-- A page that wants to can take a secret apart, into pieces of fewer than 8 characters or by a calculation of its own: XOR, encryption, a hash,
-  another alphabet, brotli or zstd. No filter recognises that. An agent that reads a hostile page must not have the person's profile.
+- Values that a page keeps in IndexedDB or in the Cache API are not collected. When it sends them, they can be read in the body.
+- A page that wants to can take a secret apart, and that is cheap: `value.match(/.{1,7}/g)` sent as a list, with dashes or with invisible
+  characters between the pieces shows the whole value in one answer. So does a calculation of its own: XOR, encryption, a hash, another
+  alphabet, brotli or zstd. Redaction is a help against secrets that turn up by chance and not a wall. An agent that reads a hostile page
+  must not have the person's profile.
 - A page can make C1 hide **more**: it stores a word it wants to be missing in the answers. `hidden_values` tells, and the person can look
   with redaction off.
 - For an open page an answer waits 300 ms (`src/settled.js`), so that the recorder, which writes 20 times a second, has written down what the
