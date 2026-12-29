@@ -7,6 +7,8 @@ import { CASES, caseNamed } from '../bench/benchmark/cases.js';
 import { judge, statesFor } from '../bench/benchmark/compare.js';
 import { changesSince } from '../bench/benchmark/numbers.js';
 import { walk } from '../bench/benchmark/truth.js';
+import { firstBreak } from '../bench/benchmark/sizes.js';
+import { FORMS, sizedVm } from '../bench/benchmark/size-vm.js';
 
 for (const { name } of CASES) {
   test(`the known answers of ${name} give what the script gives`, () => {
@@ -28,6 +30,37 @@ test('an argument is found again when the recording only has the entries that we
   held[1] = 1001;
   assert.equal(instead(held, seen, [1, [9, 9]])[1], 1001);
   assert.equal(instead(16, seen, [1, [9, 9]]), 1);
+
+  // Registers that begin with the arguments; the second one is overwritten before anything reads it.
+  const registers = [5, , 0, 0]; // eslint-disable-line no-sparse-arrays
+  assert.deepEqual(instead(registers, [5, 9], [70, 80]), [70, 80, 0, 0]);
+  assert.deepEqual(instead([6, 9, 0, 0], [5, 9], [70, 80]), [6, 9, 0, 0], 'another list');
+});
+
+test('a VM of any size gives what its known answers give, however its program is kept', () => {
+  for (const form of FORMS) {
+    for (const size of [
+      { length: 1000, opcodes: 20 },
+      { length: 20_000, opcodes: 250 },
+    ]) {
+      const made = sizedVm({ ...size, steps: 10_000, form });
+      const right = vm.runInNewContext(made.script([5, 9]));
+      assert.equal(walk(made.layer, [5, 9]).returns, right);
+      assert.ok(Math.abs(made.bytes.length / size.length - 1) < 0.05, `${made.bytes.length} bytes`);
+      assert.equal(new Set(made.bytes.filter((_, at) => made.layer.instructions.has(at))).size, size.opcodes);
+    }
+  }
+});
+
+test('what broke first is told from where a measurement ended', () => {
+  const layer = { dispatcher: 'right', missed: 0, formulas: { wrong: 0 } };
+  const good = { stage: 'done', failed: null, layer, program: { right: 3, wrong: 0, unknown: 0 } };
+  assert.equal(firstBreak(good), null);
+  assert.match(firstBreak({ ...good, isCut: true }), /^trace size/);
+  assert.equal(firstBreak({ stage: 'lift', failed: 'memory' }), 'memory: finding and lifting');
+  assert.equal(firstBreak({ stage: 'trace', failed: 'Error: The script ran for too long' }), 'time: writing the trace');
+  assert.match(firstBreak({ ...good, layer: { ...layer, dispatcher: 'none' } }), /^analysis/);
+  assert.match(firstBreak({ ...good, program: { right: 2, wrong: 1, unknown: 0 } }), /^analysis: answers 1 wrong/);
 });
 
 // One instruction, r2 = r0 + r1 at 5, and what a listing could say about it.

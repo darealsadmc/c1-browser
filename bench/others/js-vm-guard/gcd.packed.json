@@ -1,0 +1,58 @@
+{
+  "code": "function f(a, b) { while (b !== 0) { var t = a % b; a = b; b = t; } return a; }",
+  "inputs": [
+    [
+      1071,
+      462
+    ],
+    [
+      17,
+      5
+    ],
+    [
+      100,
+      75
+    ]
+  ],
+  "seed": 1,
+  "options": {
+    "level": 4
+  },
+  "instructions": [
+    {"at":0,"number":43,"name":"LOAD_GLOBAL","operands":["globalThis"]},
+    {"at":1,"number":18,"name":"LOAD_CONST","operands":["INPUT"]},
+    {"at":2,"number":40,"name":"GET_PROP","operands":[]},
+    {"at":3,"number":18,"name":"LOAD_CONST","operands":[0]},
+    {"at":4,"number":40,"name":"GET_PROP","operands":[]},
+    {"at":5,"number":1,"name":"STORE_VAR","operands":["a"]},
+    {"at":6,"number":43,"name":"LOAD_GLOBAL","operands":["globalThis"]},
+    {"at":7,"number":18,"name":"LOAD_CONST","operands":["INPUT"]},
+    {"at":8,"number":40,"name":"GET_PROP","operands":[]},
+    {"at":9,"number":18,"name":"LOAD_CONST","operands":[1]},
+    {"at":10,"number":40,"name":"GET_PROP","operands":[]},
+    {"at":11,"number":1,"name":"STORE_VAR","operands":["b"]},
+    {"at":12,"number":54,"name":"LOAD_VAR","operands":["b"]},
+    {"at":13,"number":18,"name":"LOAD_CONST","operands":[0]},
+    {"at":14,"number":38,"name":"NEQ","operands":[]},
+    {"at":15,"number":27,"name":"JUMP_IF_FALSE","operands":[29]},
+    {"at":16,"number":54,"name":"LOAD_VAR","operands":["a"]},
+    {"at":17,"number":54,"name":"LOAD_VAR","operands":["b"]},
+    {"at":18,"number":5,"name":"MOD","operands":[]},
+    {"at":19,"number":1,"name":"STORE_VAR","operands":["t"]},
+    {"at":20,"number":54,"name":"LOAD_VAR","operands":["b"]},
+    {"at":21,"number":8,"name":"DUP","operands":[]},
+    {"at":22,"number":1,"name":"STORE_VAR","operands":["a"]},
+    {"at":23,"number":39,"name":"POP","operands":[]},
+    {"at":24,"number":54,"name":"LOAD_VAR","operands":["t"]},
+    {"at":25,"number":8,"name":"DUP","operands":[]},
+    {"at":26,"number":1,"name":"STORE_VAR","operands":["b"]},
+    {"at":27,"number":39,"name":"POP","operands":[]},
+    {"at":28,"number":22,"name":"JUMP","operands":[12]},
+    {"at":29,"number":43,"name":"LOAD_GLOBAL","operands":["globalThis"]},
+    {"at":30,"number":54,"name":"LOAD_VAR","operands":["a"]},
+    {"at":31,"number":18,"name":"LOAD_CONST","operands":["OUTPUT"]},
+    {"at":32,"number":2,"name":"SET_PROP","operands":[]},
+    {"at":33,"number":39,"name":"POP","operands":[]},
+    {"at":34,"number":26,"name":"HALT","operands":[]}
+  ]
+}

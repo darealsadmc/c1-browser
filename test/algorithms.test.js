@@ -136,3 +136,18 @@ test('one changed constant is named, and nothing with one is strong', () => {
   // Gone, and nothing like it is there: what is left is in both.
   assert.deepEqual(names([SHA1.slice(0, -1)]), ['f0 SHA-1 or RIPEMD-160, likely']);
 });
+
+// Found by the verifier with whole programs, checked against known digests. RIPEMD-160 has all five start values of
+// SHA-1 and three of its four round constants, so neither the fifth nor 0x8f1bbcdc belongs to SHA-1 alone.
+const SHARED = [...START, 0xc3d2e1f0, ...ROUNDS];
+const NOT_SHA1 = {
+  'RIPEMD-160': [0xa953fd4e, 0x50a28be6, 0x5c4dd124, 0x6d703ef3, 0x7a6d76e9],
+  'SHA-1 with another last constant': [0xca62c1d7],
+};
+for (const [name, more] of Object.entries(NOT_SHA1)) {
+  test(`${name} is not called SHA-1 for certain`, () => {
+    const body = [...SHARED, ...more].map((n, pc) => ({ pc, to: ['var', `v${pc}`], f: ['num', n | 0] }));
+    const found = algorithmsIn([{ name: 'f', blocks: [{ pc: 0, end: {}, body }] }]);
+    assert.ok(!found.some((a) => a.name === 'SHA-1' && a.sure === 'strong'));
+  });
+}

@@ -1,5 +1,5 @@
 // The text somebody looks for, and where it is in what a recording holds.
-import { digests, looksLikeDigest } from './digests.js';
+import { digestIn, digests } from './digests.js';
 import { Buffer } from './platform.js';
 
 const AROUND = 40;
@@ -84,7 +84,7 @@ export class Wanted {
       const whole = text.length === place.length;
       return { how: whole ? 'as it is' : 'inside a longer text', whole, near: place.near };
     }
-    const method = looksLikeDigest(text) && this.#digests.get(text.toLowerCase());
+    const method = this.#digests.size ? this.#digests.get(digestIn(text)) : undefined;
     return method ? { how: `as ${method}`, whole: true, near: text } : undefined;
   }
 }

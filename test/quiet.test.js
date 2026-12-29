@@ -153,9 +153,9 @@ setTimeout(function(){fetch('/end')},2500)`],
   assert.deepEqual(frames.filter(f => f[1] === 2).map(f => [f[0], f[2].length]), [['sent', 300], ['received', 300]]);
 });
 
-// Found by the verifier: the file has these cookies, but without a debugging interface they name no request and are
-// dropped. A login or a protection mostly sets its cookie with the page itself.
-const COOKIES = { skip, timeout: 60000, todo: 'Cookie stored or refused' };
+// Without a debugging interface these cookies name no request. A login or a protection mostly sets its cookie with the
+// page itself.
+const COOKIES = { skip, timeout: 60000 };
 test('a cookie that comes with a page or a frame is told', COOKIES, async (t) => {
   const { store, home } = await setup(t, {
     '/': ['text/html', '<!doctype html><iframe src="/inner"></iframe><img src="/pic">', { 'set-cookie': 'page=1' }],

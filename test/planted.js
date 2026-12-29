@@ -28,10 +28,12 @@ const APP = `function begin(){ return document.cookie + localStorage.getItem('si
 function sent(){ var embedded = ${JSON.stringify(SECRETS.cookie)}; return embedded + "${encodeURIComponent(SECRETS.password)}" }
 function socket(){ return new WebSocket('wss://shop.example/live') }`;
 
-export function planted() {
+/** `before` and `after` are what a page does before and after it uses them: (site, at) => {...} */
+export function planted({ before, after } = {}) {
   return shop({
     extra(site) {
       const at = site.script('https://shop.example/app.js', APP);
+      before?.(site, at);
       const jar = `cookie: ${JAR}; srv=${SECRETS.server_cookie}\n`;
       const open = `authorization: Bearer ${SECRETS.bearer}\nx-auth-token: ${SECRETS.token_header}\n`;
       site.read(at(1), 'Document', 'get cookie', JAR);
@@ -78,6 +80,7 @@ export function planted() {
           memory: Buffer.from(inner).subarray(0, 256),
         },
       );
+      after?.(site, at);
       const answers = new AnswerWriter();
       const say = (api, value) => {
         const isWide = /[^\0-\xff]/.test(value);

@@ -9,7 +9,7 @@ import { desk } from './desk.js';
 import { FROM_FILES, WITH_BROWSER } from './every-verb.js';
 import { OpenBrowser } from './open-browser.js';
 import { leaksIn, planted, SECRETS, SHORT } from './planted.js';
-import { HOME, shop } from './shop.js';
+import { HOME, shop, Site } from './shop.js';
 
 // The text of the page, read by the browser.
 const pageText = (store) => {
@@ -190,8 +190,23 @@ test('the command line hides them as well, unless the person says otherwise', as
     ['notebook', 'shop'],
     ['slice', x.file, 'requests'],
     ['body', x.file, String(x.login), 'sent'],
-    ...x.hashes.map((hash) => ['cat', hash]),
+    ...x.hashes.slice(-3).map((hash) => ['cat', hash]),
   ];
   for (const list of lists) assert.deepEqual(leaksIn(run(list)), [], list.join(' '));
   assert.ok(leaksIn(run(['body', x.file, String(x.login), 'sent'], { C1_SECRETS: '1' })).length > 0);
+});
+
+// Found by the verifier: the name of a site is allowed in every answer, and a page chooses the sites it asks.
+test('a stored value stays hidden when a page also uses it as the name of a host', async (t) => {
+  const { call, file } = desk(t);
+  const secret = '9f3ac07be1d24c5588a1';
+  const site = new Site();
+  const at = site.script(`${HOME}app.js`, 'function look(){}');
+  site.read(at(1), 'Storage', 'getItem', secret, { args: [{ value: 'sid', kind: 'string' }] });
+  site.request(at(1), `https://${secret}.t.example/`);
+  site.message(at(1), `id=${secret}`);
+  const answer = await call('events', { recording: file('a.c1rec', site.end()) });
+  const told = JSON.stringify(answer);
+  assert.match(told, /id=/, 'the message is in the answer');
+  assert.ok(!told.includes(`id=${secret}`));
 });

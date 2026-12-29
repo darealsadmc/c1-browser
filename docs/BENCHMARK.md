@@ -7,7 +7,8 @@ it gets a script, a second one of the same VM with other input, and does what `c
     npm run benchmark -- --json now.json          writes the numbers down
     npm run benchmark -- --against bench/benchmark/kept.json    which numbers got better or worse; ends with 1 if one got worse
     npm run benchmark -- --export FOLDER          scripts and known answers as files, to measure another tool with them
-    npm run benchmark -- hard --wrong             examples of what was wrong or not known
+    npm run benchmark -- hard/3 --wrong           examples of what was wrong or not known
+    npm run benchmark:sizes                       what breaks first when a VM gets larger, see below
 
 It needs the V8 test program (`C1_HOOK`). Two analyses run at once, each with at most 1.2 GB and one minute; `own`, `random` and `others`
 take about half a minute each, `blind` takes longer because nearly everything in it runs into a limit.
@@ -50,14 +51,29 @@ script gives, for all inputs. It also gives the scorer wrong formulas, which it 
 | own | 5, 6 | `bench/hard-vm.js` with a rolling key; a VM inside a VM |
 | random | 2, 3 | functions made at random, with 0, 2, 4 and 8 places where the input decides |
 | others | 4, 6 | js-virtualizer, plain and behind js-confuser |
-| others | 5 to 7 | js-confuser-vm with light, middle and strong settings |
+| others | 5 to 7 | js-confuser-vm with light, middle and strong settings: registers in one list, a table of handlers |
+| others | 3, 4 | js-vm-guard, plain and with its program packed: a stack, instructions that are lists, variables by name |
+| others | 5 | KrakVM: registers, every byte mixed with a rolling key, handlers that the program itself brings as text for `eval` |
 | blind | 7, 8 | `bench/blind`: written before its author had read the lifter; alone, and with another VM inside |
 
 The known programs of `own` have hardly any choices, so all new inputs stay on recorded ways there. `random` exists because of that.
 
+**A second blind VM** is of another kind and not in this repository yet, so that nobody can suit the analysis to it. Only its results are
+here. Its file has the SHA-256 `e1db1a679ec9a39fe6efcdc9036a0c3250ac094455203519c63cee1fbfbff74d`; when the first one is read, it is added,
+and shows whether the repairs hold for more than the VM they were made for.
+
 Limits: time and memory depend on the computer, and on a busy one a case can run into the minute that it did not need before. The known
 answers of js-virtualizer hold only the instructions that one of the inputs reaches, since the tool does not list them. For js-confuser-vm
 the places and opcodes of instructions are compared, but not what they do.
+
+## Size
+
+`npm run benchmark:sizes` makes one easy VM larger in one direction at a time and says what breaks first: the size of the trace, time,
+memory or the analysis. Each size comes in five forms: the program as a list, a typed array, a text, base64 that the script decodes first,
+and packed. A quarter of the program is in a loop, spread over its whole length; the rest never runs. The limits are one minute, 1.2 GB of
+objects and 1.5 GB in all. `size-kept.json` has the numbers, and `--json` and `--against` work as above.
+
+SIZES
 
 ## Results
 

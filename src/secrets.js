@@ -4,9 +4,10 @@
 //
 // Two rules work together: what stands under a telling name is hidden there, and a value known from any recording is
 // hidden wherever it turns up, however it is written.
+import { unpack } from './platform.js';
 import { isStore, SECRET_HEADER, SecretSources } from './secret-sources.js';
 import { SecretValues } from './secret-values.js';
-import { leaves } from './unwrap.js';
+import { leavesNow } from './unwrap.js';
 
 const NAME = String.raw`[\w.$\-\[\]%]*(?:passw(?:or)?d|passphrase|passcode|pwd|cvv|cvc|card[_-]?num(?:ber)?)[\w\-\]%]*`;
 const KEYED = new RegExp(`^(?:.*[ .])?${NAME}$`, 'i'); // "body user.password"
@@ -21,12 +22,14 @@ const PLACES = [
 const BESIDE = ['text', 'value', 'values', 'data']; // Where the value stands when another field holds its name
 const STORED = [...BESIDE, 'answer', 'answers', 'gave', 'given', 'got', 'was', 'now', 'before', 'after', 'near'];
 const CODED = 8; // A shorter list of numbers is no text.
-const MARK = '<hidden: ';
-export const markOf = (length) => `${MARK}${length} characters>`;
+export const markOf = (length) => `<hidden: ${length} characters>`;
+const MARK = /<hidden: \d+ characters>/g;
+// A page can write a mark as well. Only a text that is nothing else counts as one.
+const isMark = (text) => text.replace(MARK, '') === '';
 
 const marksIn = (x) =>
   typeof x === 'string'
-    ? x.split(MARK).length - 1
+    ? (x.match(MARK)?.length ?? 0)
     : x && typeof x === 'object'
       ? Object.values(x).reduce((n, v) => n + marksIn(v), 0)
       : 0;
@@ -61,7 +64,8 @@ export class Secrets {
 
   #learnNamed(text) {
     for (const place of PLACES) for (const { groups } of text.matchAll(place)) this.#values.addNamed(groups.value);
-    for (const { at, text: value } of leaves(text)) if (KEYED.test(at)) this.#values.addNamed(value);
+    for (const { at, text: value } of leavesNow(text, unpack, Infinity))
+      if (KEYED.test(at)) this.#values.addNamed(value);
   }
 
   #text(text) {
@@ -69,7 +73,7 @@ export class Secrets {
     for (const place of PLACES) {
       out = out.replace(place, (all, before, ...rest) => {
         const { value } = rest.at(-1);
-        if (!value || value.includes(MARK)) return all;
+        if (!value || isMark(value)) return all;
         this.#values.addNamed(value);
         return before + markOf(value.length);
       });
@@ -90,7 +94,7 @@ export class Secrets {
   }
   #whole(x, learns) {
     if (typeof x === 'string') {
-      if (!x || x.startsWith(MARK)) return x;
+      if (!x || isMark(x)) return x;
       if (learns) this.#values.addNamed(x);
       return markOf(x.length);
     }
