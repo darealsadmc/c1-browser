@@ -51,11 +51,16 @@ const opened = (pieces) => Promise.all(pieces.map(([, value]) => leavesLater(val
 const named = (pieces, lists) =>
   lists.flatMap((list, n) => list.map((leaf) => ({ ...leaf, at: [pieces[n][0], leaf.at].filter(Boolean).join(' ') })));
 
-// Each is { at, text }, where `at` is the way to it, such as "body d (base64).ua". `isCut` on the list: there are more.
+// Each is { at, text }, where `at` is the way to it, such as "body d (base64).ua". On the list: `isCut`, there are
+// more, and `names`, the names of the fields in the same form.
 export async function fieldsOf(session, item) {
   const pieces = await piecesOf(session, item);
   const lists = await opened(pieces);
-  return Object.assign(named(pieces, lists), lists.some((list) => list.isCut) && { isCut: true });
+  const names = named(
+    pieces,
+    lists.map((list) => list.names),
+  );
+  return Object.assign(named(pieces, lists), { names }, lists.some((list) => list.isCut) && { isCut: true });
 }
 
 /** The same for the headers a page gave a request, and for its cookies: "header x-id", "cookie sid (base64).ua". */

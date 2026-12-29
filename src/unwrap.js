@@ -223,8 +223,9 @@ export function stateOf(text, bytes) {
 // opened. `name` is the name that was sent, where several values share one and `at` counts them. `sealed` marks what
 // could not be opened, `found` is what judged() says of a text, and `numbers` a list that can be bytes or just numbers. Compressed
 // texts stay closed; leavesLater() opens them too.
-// `most` is for whoever must not miss one, however many a page puts before it.
-export function leaves(value, packed, most = MOST) {
+// `most` is for whoever must not miss one, however many a page puts before it. `names`: a list that gets the names of
+// all fields as { at, text }, for whoever looks for values there too, as in {"Arial": 1}.
+export function leaves(value, packed, most = MOST, names = undefined) {
   const out = [];
   const walk = (v, at, opened, nested, name) => {
     if (out.length >= most || nested > (most > MOST ? DEEPEST : NESTED)) {
@@ -238,8 +239,12 @@ export function leaves(value, packed, most = MOST) {
       if (inside) walk(inside.value, `${at} (${inside.how})`.trim(), opened + 1, nested + 1);
       else if (bytes?.length >= SEALED)
         out.push({ at, text: String(bytes), numbers: true, found: judged(String(bytes)) });
-      for (const [own, inner] of Object.entries(v))
-        walk(inner, at ? `${at}.${own}` : own, opened, nested + 1, v[SENT]?.get(own));
+      const isList = Array.isArray(v);
+      for (const [own, inner] of Object.entries(v)) {
+        const [way, sent] = [at ? `${at}.${own}` : own, v[SENT]?.get(own)];
+        if (!isList && names?.length < most) names.push({ at: way, text: sent ?? own });
+        walk(inner, way, opened, nested + 1, sent);
+      }
       return;
     }
     const text = digits ?? String(v);
@@ -297,11 +302,15 @@ function keep(p, bytes) {
 }
 const waiting = (packed) => [...packed.values()].filter((p) => !p.isDone);
 
-/** leaves() for callers that can wait: a browser cannot unpack anything without. `isCut` on it: there are more. */
+/**
+ * leaves() for callers that can wait: a browser cannot unpack anything without. On the list: `isCut`, there are more,
+ * and `names` of the fields.
+ */
 export async function leavesLater(value) {
   const packed = new Map();
   for (let layer = 0; ; layer++) {
-    const out = leaves(value, packed, MOST_LATER);
+    const names = [];
+    const out = Object.assign(leaves(value, packed, MOST_LATER, names), { names });
     const closed = waiting(packed);
     if (!closed.length || layer > DEEP) return out;
     for (const p of closed) {
