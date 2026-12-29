@@ -4,11 +4,12 @@ import { answerFacts } from './answer-facts.js';
 import { askedBy } from './asked-by.js';
 import { callGraph, executionTree, functionKey, isStep, stackGroups } from './execution.js';
 import { layoutOf } from './code-layout.js';
-import { bodyFacts } from './body-facts.js';
+import { bodyFacts, factsOf } from './body-facts.js';
 import { bodyOf } from './body-forms.js';
 import { wholeUpload } from './whole-upload.js';
 import { marksOf, sameText } from './code-marks.js';
 import { fromFiles } from './files.js';
+import { fileOfCall, partsOf, smallOf } from './file-parts.js';
 import { Finder } from './finder.js';
 import { filterOf } from './filter.js';
 import { endsOf } from './frames.js';
@@ -265,11 +266,23 @@ const answers = {
     const isSent = half === 'upload';
     const bytes = isSent ? await openedUpload(session, item) : kept.packed ? await unpackLater(kept.packed, kept.body) : kept.body;
     if (!bytes?.length) return { error: 'none' };
-    const type = isSent ? '' : item.headers?.find(([k]) => k.toLowerCase() === 'content-type')?.[1];
+    const type = isSent ? '' : typeOf(item);
     const holds = isSent && isMarked ? await session.readingsIn(id) : [];
-    if (!factsOf.has(kept)) factsOf.set(kept, {});
-    const facts = (factsOf.get(kept)[half] ??= bodyFacts(item, isSent, isSent ? kept.upload : bytes, sha256));
-    return { ...bodyOf(bytes, { as, wide, type, holds }), facts: await facts };
+    if (!factsAbove.has(kept)) factsAbove.set(kept, {});
+    const facts = (factsAbove.get(kept)[half] ??= bodyFacts(item, isSent, isSent ? kept.upload : bytes, sha256));
+    return shownAs(bytes, { as, wide, type, holds }, await facts);
+  },
+  // The same for a file that a call got or gave, such as the picture of a canvas. Null when it is none.
+  async fileOfCall({ id, as, wide }) {
+    const { bytes, ...about } = fileOfCall(session.raws.get(id)) ?? {};
+    return bytes?.length ? shownAs(bytes, { as, wide, type: about.type }, await factsOf(about, bytes, sha256)) : null;
+  },
+  // What stands in the row of a request: its answer as a small picture, and its format when that is another one.
+  async small({ id }) {
+    const kept = session.bodies.get(id);
+    if (!kept?.body?.length) return null;
+    const bytes = kept.packed ? await unpackLater(kept.packed, kept.body) : kept.body;
+    return bytes && smallOf(bytes, typeOf(session.items[id - 1]));
   },
   upload: ({ id }) => wholeUpload(session, session.items[id - 1]),
   async body({ id }) {
@@ -285,7 +298,12 @@ const answers = {
     };
   },
 };
-const factsOf = new WeakMap(); // What is kept of a request -> { upload, body }: what stands above each
+const typeOf = item => item.headers?.find(([k]) => k.toLowerCase() === 'content-type')?.[1];
+async function shownAs(bytes, how, facts) {
+  const body = bodyOf(bytes, how);
+  return { ...body, ...(body.file && await partsOf(body.as, body.file, bytes)), facts };
+}
+const factsAbove = new WeakMap(); // What is kept of a request -> { upload, body }: what stands above each
 let bound; // { id, bindings }
 function bindingsOf(id) {
   if (bound?.id !== id) bound = { id, bindings: new Bindings(session.scripts[id].source) };

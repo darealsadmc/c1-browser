@@ -4,9 +4,10 @@ import { Buffer, unpack } from './platform.js';
 const lines = text => (text ?? '').split('\n').filter(Boolean).map(l => { const i = l.indexOf(': '); return [l.slice(0, i), l.slice(i + 2)]; });
 
 class Body {
-  parts = []; size = 0; whole = true;
-  add(offset, bytes) { if (offset !== this.size) this.whole = false; this.parts.push(Buffer.from(bytes)); this.size = offset + bytes.length; }
-  end(total) { if (total !== this.size) this.whole = false; }
+  parts = []; size = 0; held = 0; whole = true;
+  add(offset, bytes) { if (offset !== this.size) this.whole = false; this.parts.push(Buffer.from(bytes)); this.size = offset + bytes.length; this.held += bytes.length; }
+  // `missing`: how many bytes were not recorded, where the end says how many there were.
+  end(total) { if (total !== this.size) this.whole = false; if (total > this.held) this.missing = total - this.held; }
 }
 
 // A WebSocket is one long request. Its messages come in pieces, and each direction counts its own bytes. WebTransport is the same with
@@ -87,5 +88,5 @@ function finish({ task, id, process, method, hops, sent, got, encoding, socket, 
   let bytes = Buffer.concat(got.parts), packed = '';
   // Packed bytes with a hole cannot be unpacked, so they are kept as they are and say so.
   if (encoding.length) try { if (!got.whole) throw new Error('incomplete'); for (const e of encoding) bytes = unpack(e, bytes); } catch { bytes = Buffer.concat(got.parts); packed = encoding.join(','); }
-  return { ...out, body: { bytes, whole: got.whole, ...(packed && { packed }) } };
+  return { ...out, body: { bytes, whole: got.whole, ...(got.missing && { missing: got.missing }), ...(packed && { packed }) } };
 }
