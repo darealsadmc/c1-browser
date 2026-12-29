@@ -17,6 +17,7 @@ import { Runs } from './runs.js';
 import { search, turns } from './search.js';
 import { uploadOf as openedUpload } from './sent.js';
 import { difference, jsonLines, slice } from './slice.js';
+import { behindOf, routesOf } from './behind.js';
 import { surfacesOf } from './surfaces.js';
 import { differences, Variants } from './variants.js';
 
@@ -151,6 +152,11 @@ const answers = {
   },
   // What was asked by surface, for the Fingerprint view.
   surfaces: question => surfacesOf(session, chosen(question), question.page),
+  // What the answers say about the servers, for the Overview.
+  behind(question) {
+    const items = chosen(question);
+    return { behind: behindOf(items), routes: routesOf(items) };
+  },
   // The names the box that goes everywhere looks through.
   names({ text, page }) {
     const mine = ++looks;

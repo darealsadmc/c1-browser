@@ -183,6 +183,7 @@ const app = {
   event: id => choose(id),
   // One value of the VM at the step the view stands at, or what its call was given.
   get names() { return names; },
+  get behind() { return backed.data; },
   vmValue: (slot, n = tracer.now.n) => aside(`value ${slot}`, box => vmValueDetail(box, slot, { n, tracer, app, close: () => choose(null) })),
   site: (site, call) => aside(`site ${site?.at ?? call?.at}`, box => siteDetail(box, { site, call }, { app, choose, close: () => choose(null) })),
   // What marks in code are about, and how much there is by now.
@@ -312,6 +313,7 @@ const compared = new Latest(ask, ms => later(ms), 5000);
 const found = new Latest(ask, ms => later(ms), 5000);
 const ended = new Latest(ask, ms => later(ms), 5000);
 const surfaced = new Latest(ask, ms => later(ms), 5000);
+const backed = new Latest(ask, ms => later(ms), 5000);
 const stacked = new Latest(ask, ms => later(ms), 2500);
 const code = new Code({ app, ask, dock: $('dock') });
 // A request can take the place below the table, where the pane for code is otherwise.
@@ -378,6 +380,7 @@ function read(files, recording) {
   stacked.forget();
   ended.forget();
   surfaced.forget();
+  backed.forget();
   tracer.forget({ files: files && [...files], recording });
   found.forget();
   compared.forget();
@@ -824,6 +827,7 @@ function drawView() {
     ended.want({ ask: 'ends', page: only }, items.length);
     app.ends = ended.data?.ends;
   }
+  if (tab === 'Overview') backed.want({ ask: 'behind', ...about() }, items.length);
   if (tab === 'Fingerprint') surfaced.want({ ask: 'surfaces', ...about() }, items.length);
   const { scrollTop, scrollHeight, clientHeight } = view;
   const atEnd = scrollTop > 0 && scrollTop + clientHeight > scrollHeight - ROW;
