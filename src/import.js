@@ -10,6 +10,7 @@ import { Peers } from './peers.js';
 import { keepTape } from './replay.js';
 import { afterStyle } from './style-askers.js';
 import { ScriptBook } from './script-table.js';
+import { SocketBook } from './socket-table.js';
 import { AnswerBook } from './tape.js';
 import { Wire } from './wire.js';
 
@@ -50,9 +51,9 @@ function imported(store, files, { label = 'recorded', url, config = {} } = {}) {
   const wall = ms => clock === null ? 0 : Math.round(ms + clock);
   const engine = new EngineItems(s => { const id = store.insert('scripts', { instance, url: s.url, kind: s.kind, hash: store.put(Buffer.isBuffer(s.source) ? s.source : Buffer.from(s.source)), stack: s.stack.length ? J(s.stack) : null, line: s.line, col: s.column, world: s.world, failed: s.failed ? 1 : null }); scripts.push({ ...s, id, source: undefined, text: s.url.startsWith('about:') ? String(s.source) : undefined }); return id; }, undefined, (id) => store.script(id),
     (s) => { owners.add(undefined, realms.of(s.home), sitesOf(s.url)); return false; });
-  const answers = new AnswerBook(), order = new OrderBook(), table = new ScriptBook();
+  const answers = new AnswerBook(), order = new OrderBook(), table = new ScriptBook(), sockets = new SocketBook();
   engine.seen = r => {
-    answers.add(r); order.add(r); table.add(r);
+    answers.add(r); order.add(r); table.add(r); sockets.add(r);
     const f = r.fields, ms = r.time / 1e6;
     if (r.kind === 'RealmBegin') { realms.add(r.process, f, r.time); owners.add(undefined, realms.of(f)); }
     if (r.kind === 'PartBegin') { clock ??= f.value - ms; first ??= f.value; }
@@ -152,6 +153,6 @@ function imported(store, files, { label = 'recorded', url, config = {} } = {}) {
   store.saveEvents(instance, events, e => owners.of(e));
   keep(store, instance, files);
   for (const p of [...engine.finish(), ...answers.problems]) store.insert('gaps', { instance, what: 'recording', detail: p });
-  store.update('instances', instance, { places: J([...owners.sites]), url: url ?? [...pages.values()][0]?.url ?? '', ...(first && { started: new Date(first).toISOString() }), ended: new Date(events.length ? events.at(-1).at : Date.now()).toISOString(), config: J({ live: true, recorded: true, ...config, ...keepTape(store, answers.realms(), order.threads(), { places: realms, scripts: table }), pages: [...pages.values()] }) });
+  store.update('instances', instance, { places: J([...owners.sites]), url: url ?? [...pages.values()][0]?.url ?? '', ...(first && { started: new Date(first).toISOString() }), ended: new Date(events.length ? events.at(-1).at : Date.now()).toISOString(), config: J({ live: true, recorded: true, ...config, ...keepTape(store, answers.realms(), order.threads(), { places: realms, scripts: table, sockets }), pages: [...pages.values()] }) });
   return instance;
 }

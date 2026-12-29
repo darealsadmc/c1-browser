@@ -186,12 +186,12 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
     try {
       const config = JSON.parse(store.instance(instance).config);
       const messages = new PageMessages();
-      const { realms, threads, problems, places: whose, scripts } = readRun(record, (r) => messages.add(r));
+      const { realms, threads, problems, places: whose, scripts, sockets } = readRun(record, (r) => messages.add(r));
       messages.keep(store, instance, whose);
       if (killed) gap('recording', cutNote(problems));
       const report = replay && judge(store, source, record);
       if (report) report.builds = { recorded: buildOf(replay), replayed: buildOf(store.instance(instance)) };
-      store.update('instances', instance, { config: J({ ...config, ...keepTape(store, realms, threads(), { places: whose, scripts }), ...(report && { replay: report }) }) });
+      store.update('instances', instance, { config: J({ ...config, ...keepTape(store, realms, threads(), { places: whose, scripts, sockets }), ...(report && { replay: report }) }) });
       if (report?.able && leftNote(report)) gap('replay-differs', tell(report).join(' '));
     } catch (e) { gap('recording', killed ? `${e.message}; the browser was ended by force` : e.message); }
   }

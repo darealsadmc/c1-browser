@@ -50,6 +50,8 @@ void C1SocketResponse(uint32_t number, const net::HttpResponseHeaders* headers);
 // `opcode` as in the WebSocket protocol: 1 text, 2 binary, 0 more of the message before. `stream` is for WebTransport, whose streams run
 // side by side.
 void C1SocketData(uint32_t number, bool sent, int opcode, bool last, base::span<const uint8_t> bytes, std::optional<uint32_t> stream = std::nullopt);
+// The page began to close it. Without this the recording says that the page did not.
+void C1SocketClosedByPage(uint32_t number);
 // `code` and `reason` are what closed it. Only the first call for a socket counts.
 void C1SocketEnd(uint32_t number, int error, uint32_t code, const std::string& reason);
 

@@ -71,6 +71,16 @@ class Recorder {
     base::AutoLock lock(lock_);
     std::erase_if(followed_, [&](const auto& f) { return f.second == number; });
     sizes_.erase(number);
+    closed_by_page_.erase(number);
+  }
+
+  void ClosedByPage(uint32_t number) {
+    base::AutoLock lock(lock_);
+    if (sizes_.contains(number)) closed_by_page_.insert(number);
+  }
+  bool IsClosedByPage(uint32_t number) {
+    base::AutoLock lock(lock_);
+    return closed_by_page_.contains(number);
   }
 
   void Follow(uint32_t number, const net::UploadDataStream* upload) {
@@ -93,6 +103,7 @@ class Recorder {
   uint64_t next_ GUARDED_BY(lock_) = 0;
   std::map<uint32_t, std::array<uint64_t, 2>> sizes_ GUARDED_BY(lock_);  // Received and sent, of requests that are still running
   std::map<const void*, uint32_t> followed_ GUARDED_BY(lock_);
+  std::set<uint32_t> closed_by_page_ GUARDED_BY(lock_);  // Of the sockets in `sizes_`
 };
 
 std::atomic<Recorder*> g_recorder{nullptr};
@@ -240,13 +251,18 @@ void C1SocketData(uint32_t number, bool sent, int opcode, bool last, base::span<
   } while (!bytes.empty());
 }
 
+void C1SocketClosedByPage(uint32_t number) {
+  if (Recorder* recorder = Get()) recorder->ClosedByPage(number);
+}
+
 void C1SocketEnd(uint32_t number, int error, uint32_t code, const std::string& reason) {
   Recorder* recorder = Get();
   if (!recorder) return;
   const auto sizes = recorder->Sizes(number);
   if (!sizes) return;
+  const uint64_t by_page = recorder->IsClosedByPage(number) ? 1 : 0;  // Not below: Write() holds the lock.
   recorder->Write(Kind::kNetworkEnd, number, [&](BrowserRecord& r) {
-    r.U64(Id::kResult, static_cast<uint64_t>(-static_cast<int64_t>(error))).U64(Id::kTotal, (*sizes)[0]).U64(Id::kCount, (*sizes)[1]).U64(Id::kFlags, code).Bytes(Id::kReason, base::as_byte_span(reason));
+    r.U64(Id::kResult, static_cast<uint64_t>(-static_cast<int64_t>(error))).U64(Id::kTotal, (*sizes)[0]).U64(Id::kCount, (*sizes)[1]).U64(Id::kFlags, code).Bytes(Id::kReason, base::as_byte_span(reason)).U64(Id::kType, by_page);
   });
   recorder->Close(number);
 }

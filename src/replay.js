@@ -5,6 +5,7 @@ import path from 'node:path';
 import { NOBODY_KNOWN, RealmPlaces } from './hidden-places.js';
 import { compareOrder, knowsParser, OrderBook } from './order.js';
 import { ScriptBook } from './script-table.js';
+import { SocketBook } from './socket-table.js';
 import { compareReplay, makeTapes, readAnswers, readTapes } from './tape.js';
 
 const PIECE = 8 << 20;
@@ -26,9 +27,14 @@ export function* pieces(files) {
 
 // What to add to a session's settings so that it can be replayed: { tape, order } name stored files. `exact` is false
 // when the recording is from a browser that did not keep every answer.
-// `places` (RealmPlaces) says whose each page and worker is, for the answers that an agent may be told. `scripts` is a
-// ScriptBook that read the same recording.
-export function keepTape(store, realms, threads = [], { places, scripts = new ScriptBook() } = {}) {
+// `places` (RealmPlaces) says whose each page and worker is, for the answers that an agent may be told. `scripts` and
+// `sockets` are a ScriptBook and a SocketBook that read the same recording.
+export function keepTape(
+  store,
+  realms,
+  threads = [],
+  { places, scripts = new ScriptBook(), sockets = new SocketBook() } = {},
+) {
   if (!realms.length) return {};
   const order = threads.length ? { order: store.put(Buffer.from(JSON.stringify(threads))) } : {};
   // Which page each tape belongs to, as records name it: so an event leads to its place in the tape.
@@ -38,8 +44,9 @@ export function keepTape(store, realms, threads = [], { places, scripts = new Sc
       : run;
   const pages = realms.map((r) => [r.process, r.stream, r.realm]);
   return {
-    tape: store.put(makeTapes(realms, known, threads, scripts.tables())),
+    tape: store.put(makeTapes(realms, known, threads, [...scripts.tables(), ...sockets.tables()])),
     scripts: true,
+    sockets: true,
     exact: realms.every((r) => !!r.exact),
     realms: pages,
     tape_places: realms.map(({ home }) => (home ? places.of(home) : [NOBODY_KNOWN])),
@@ -49,24 +56,25 @@ export function keepTape(store, realms, threads = [], { places, scripts = new Sc
 
 /** `seen` gets each record once more. */
 export function readRun(files, seen = () => {}) {
-  const [order, places, scripts] = [new OrderBook(), new RealmPlaces(), new ScriptBook()];
+  const [order, places, scripts, sockets] = [new OrderBook(), new RealmPlaces(), new ScriptBook(), new SocketBook()];
   const each = (r) => {
     order.add(r);
     scripts.add(r);
+    sockets.add(r);
     if (r.kind === 'RealmBegin') places.add(r.process, r.fields, r.time);
     seen(r);
   };
-  return { ...readAnswers(pieces(files), each), threads: () => order.threads(), places, scripts };
+  return { ...readAnswers(pieces(files), each), threads: () => order.threads(), places, scripts, sockets };
 }
 
 // The settings of a session, with a tape made now if its recording was kept but none was made yet, or one that does
-// not say which scripts there are.
+// not say which scripts or WebSockets there are.
 export function tapeOf(store, source) {
   const config = JSON.parse(source.config ?? '{}');
   const file = path.join(store.dir, 'recordings', `${source.id}.c1rec`);
-  if ((config.tape && config.scripts) || !fs.existsSync(file)) return config;
-  const { realms, threads, places, scripts } = readRun(file);
-  const made = { ...config, ...keepTape(store, realms, threads(), { places, scripts }) };
+  if ((config.tape && config.scripts && config.sockets) || !fs.existsSync(file)) return config;
+  const { realms, threads, places, scripts, sockets } = readRun(file);
+  const made = { ...config, ...keepTape(store, realms, threads(), { places, scripts, sockets }) };
   store.update('instances', source.id, { config: JSON.stringify(made) });
   return made;
 }

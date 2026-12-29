@@ -12,7 +12,7 @@ class Body {
 // A WebSocket is one long request. Its messages come in pieces, and each direction counts its own bytes. WebTransport is the same with
 // streams that run side by side; each of them is one message here, and what has no stream is a datagram.
 class Socket {
-  messages = [];
+  messages = []; // `hole`: something of the same direction was lost before it
   whole = true;
   #next = [0, 0];
   #open = new Map();
@@ -27,7 +27,7 @@ class Socket {
     if (!this.#open.has(key)) {
       // The empty end of a stream whose last bytes were already closed by a hole is not a message.
       if (channel !== undefined && !value.length && (hole || this.messages.some(m => m.stream === channel && m.sent === !!sent))) return;
-      this.#open.set(key, { sent: !!sent, opcode: type, at: time, ...(channel !== undefined && { stream: channel }), parts: [], whole: type !== 0 && !(hole && channel !== undefined) });
+      this.#open.set(key, { sent: !!sent, opcode: type, at: time, ...(channel !== undefined && { stream: channel }), ...(hole && { hole }), parts: [], whole: type !== 0 && !(hole && channel !== undefined) });
     }
     const m = this.#open.get(key);
     m.parts.push(Buffer.from(value));
