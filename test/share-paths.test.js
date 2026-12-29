@@ -74,3 +74,13 @@ test('the same part keeps one number, and one inside of a name is taken out too'
   assert.equal(numbers[0], numbers[1]);
   assert.equal(addresses.filter((a) => a.includes('/reset/')).length, 2);
 });
+
+for (const [what, part] of [
+  ['the code of a meeting', 'sor-tbvf-oqy'],
+  ['an invitation in groups of letters', 'VJHP-QNZV-PHZV'],
+  ['a number in groups, like that of a card', '0856-4903-8089-1422'],
+  ['a telephone number', '163-196-2341'],
+])
+  test(`${what} is not in the copy`, { todo: 'A shared recording keeps tokens' }, (t) => {
+    assert.ok(!shared(t, `join/${part}`).copy.includes(part));
+  });
