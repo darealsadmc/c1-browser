@@ -56,7 +56,11 @@ export function isSameEvent(on, item) {
   return on.kind === item.kind && on.name === nameOf(item);
 }
 
+// Only a store writes places. What is no list of sites must not count as one that names none.
+const isPlaces = (v) => v === undefined || (Array.isArray(v) && v.every((site) => isText(site, 260)));
+
 const isEntry = (e) =>
+  isPlaces(e.place) &&
   isText(e.id, 64) &&
   isText(e.by, 60) &&
   !Number.isNaN(Date.parse(e.created)) &&

@@ -317,6 +317,18 @@ channel that listens.
 
 Not covered: memory shared between threads.
 
+## Brave's shields
+
+No record says yet how the shields stood in a page, and none holds the key by which they change canvas, audio and some names. Both are
+planned for the next batch of the engine (PLAN.md). What will hold for the key:
+
+- It is as private as the cookies in the same file. It goes into an offline replay and nowhere else: no page on the network gets it, no
+  verb, export, bundle or agent shows it, and the filter for secrets knows it.
+- Brave makes it of two parts. The one for the site stays in the profile with the settings of the site. The other is made anew at each
+  start of the browser, so a recorded key is of no use after the next start. With the feature `BraveFarblingTokenReset` turned off the
+  second part is missing, and the key lasts as long as the settings of the site.
+- `AudioBuffer.getChannelData` multiplies the buffer in place at every read. A page that reads one buffer twice sees two results.
+
 ## Giving a recording away
 
 `c1 share RECORDING FILE` writes a copy in which other people can check a finding: which code ran, what it called, in which order, and

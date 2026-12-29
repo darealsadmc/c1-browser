@@ -12,7 +12,9 @@ A replay is for studying what was recorded. It only works in a browser that can 
    moment, on chance or on the computer. What follows from the page's own doing is left out, because the page does it again.
 2. `src/tape.js` turns the recording into a tape: a file with one `Tape` record for each page, frame and worker.
 3. The browser is started with `--c1-replay=FILE`, `--host-resolver-rules="MAP * ~NOTFOUND"` and a recording switch. The network
-   answers come from `src/capture.js`, as before.
+   answers come from `src/capture.js`, as before. Brave's shields are on or off as they were in the recording (`hadShields()` in
+   `src/replay.js`): they change answers, and they run code of Brave in each page before its own. A session says it in its settings. The
+   recording of a person does not, so there the scripts of Brave itself tell it.
 4. When a page first asks something, its process asks the browser process for the tape of its address (`TakeTape` in `c1.mojom`) and waits
    for it. Page processes never learn where the file is, and get no other page's tape.
 5. After each API call, and before the page sees the result, `core/c1/replay.cc` puts the recorded answer in place of the real one.

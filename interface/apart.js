@@ -22,7 +22,7 @@ export function whereTheyPart(name, a, b) {
   const [x, y] = isText ? texts : [a, b];
   let at = 0;
   while (at < x.length && x[at] === y[at]) at++;
-  return [`${name}, from ${isText ? 'letter' : 'byte'} ${at + 1}`, partOf(x, at), partOf(y, at)];
+  return [`${name}, differs from ${isText ? 'letter' : 'byte'} ${at + 1}`, partOf(x, at), partOf(y, at)];
 }
 
 const callSaid = (call) =>
@@ -35,7 +35,7 @@ function callsApart(pair) {
   if (x !== y) return [name, x, y];
   if (pair[0].times) return [name, ...pair.map(({ times }) => `${x}  ${times} times`)];
   // Long ones that begin alike: only the letters from where they part.
-  return [`${name}, from letter ${pair[0].from + 1}`, ...pair.map(({ text }) => text)];
+  return [`${name}, differs from letter ${pair[0].from + 1}`, ...pair.map(({ text }) => text)];
 }
 // Of many values the first that is another one, with those behind it.
 function valuesApart(a, b) {

@@ -54,7 +54,7 @@ function imported(store, files, { label = 'recorded', url, config = {} } = {}) {
   engine.seen = r => {
     answers.add(r); order.add(r); table.add(r);
     const f = r.fields, ms = r.time / 1e6;
-    if (r.kind === 'RealmBegin') realms.add(r.process, f);
+    if (r.kind === 'RealmBegin') { realms.add(r.process, f, r.time); owners.add(undefined, realms.of(f)); }
     if (r.kind === 'PartBegin') { clock ??= f.value - ms; first ??= f.value; }
     // Brave's own code can be the first to run in a frame, or the only one. It still says that the frame is there.
     if (r.kind === 'RealmBegin' && f.frame) {
@@ -151,6 +151,6 @@ function imported(store, files, { label = 'recorded', url, config = {} } = {}) {
   store.saveEvents(instance, events, e => owners.of(e));
   keep(store, instance, files);
   for (const p of [...engine.finish(), ...answers.problems]) store.insert('gaps', { instance, what: 'recording', detail: p });
-  store.update('instances', instance, { places: J([...owners.sites]), url: url ?? [...pages.values()][0]?.url ?? '', ...(first && { started: new Date(first).toISOString() }), ended: new Date(events.length ? events.at(-1).at : Date.now()).toISOString(), config: J({ live: true, recorded: true, ...config, ...keepTape(store, answers.realms(), order.threads(), table), pages: [...pages.values()] }) });
+  store.update('instances', instance, { places: J([...owners.sites]), url: url ?? [...pages.values()][0]?.url ?? '', ...(first && { started: new Date(first).toISOString() }), ended: new Date(events.length ? events.at(-1).at : Date.now()).toISOString(), config: J({ live: true, recorded: true, ...config, ...keepTape(store, answers.realms(), order.threads(), { places: realms, scripts: table }), pages: [...pages.values()] }) });
   return instance;
 }

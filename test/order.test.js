@@ -128,3 +128,19 @@ test('the parser and the network have their place in the order, but are no code 
   const tape = packTurns(turns).toString('latin1');
   assert.ok(tape.includes('parser stops 100') && tape.includes('parser goes on') && !tape.includes('network'));
 });
+
+test('a page in a tab that began empty is compared with the page, a frame that stays empty is not renamed', () => {
+  const threadOf = (...realms) => {
+    const book = new OrderBook();
+    book.add(record('StreamBegin', { type: 'page' }));
+    realms.forEach(([url, path], n) => book.add({ ...record('RealmBegin', { url, path }), realm: n + 1 }));
+    book.add(record('ScriptCompiled', { script: 7, url: 'https://t.example/a.js' }));
+    book.add(record('Cause', { task: 1, type: 7, script: 7 }));
+    book.add(record('Turns', { offset: 0, value: varints([1, 1, 5000]) }));
+    return book.threads();
+  };
+  const [page, blank] = [['https://t.example/', '0'], ['about:blank', '0']]; // prettier-ignore
+  const [report] = compareOrder(threadOf(page), threadOf(blank, page));
+  assert.deepEqual([report.recorded, report.same, report.turns], [1, 1, 1]);
+  assert.equal(threadOf(blank, ['https://t.example/ad', '0/1'])[0].url, 'about:blank');
+});

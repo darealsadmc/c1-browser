@@ -51,8 +51,10 @@ export class OrderBook {
     };
     if (r.kind === 'StreamBegin') thread().worker = f.type === 'worker';
     else if (r.kind === 'RealmBegin') {
-      thread().url ??= f.url;
-      thread().path ??= f.path;
+      const t = thread();
+      t.path ??= f.path;
+      // A replay opens the page in a tab that is there already, so its thread begins with an empty document.
+      if (!t.url || (t.url === 'about:blank' && t.path === f.path)) t.url = f.url;
       // Frames of one page can run the same script. This tells them apart; the outermost page goes without.
       if (f.path && f.path !== '0' && !thread().worker) thread().places.set(r.realm, ` in ${f.path}`);
     } else if (r.kind === 'ScriptCompiled' || r.kind === 'ScriptSeen')

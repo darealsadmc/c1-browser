@@ -51,7 +51,7 @@ function messageGaps(items) {
 
 // What a reader has to know before trusting that something is missing.
 export function gapsOf(opened) {
-  const { problems, dropped, items, unknownPlaces: left } = opened.session;
+  const { problems, dropped, items, unknownPlaces: left, justBefore } = opened.session;
   const gaps = (opened.live?.gaps ?? []).map((detail) => ({ what: 'recording', detail }));
   gaps.push(...problems.slice(0, SHOWN).map((detail) => ({ what: 'recording', detail })));
   if (problems.length > SHOWN) gaps.push({ what: 'recording', detail: `${problems.length - SHOWN} more problems` });
@@ -67,6 +67,11 @@ export function gapsOf(opened) {
     gaps.push({
       what: 'hidden',
       detail: `${left} ${left === 1 ? 'frame or worker' : 'frames or workers'} of an unknown site left out`,
+    });
+  if (justBefore)
+    gaps.push({
+      what: 'hidden',
+      detail: `${justBefore} ${justBefore === 1 ? 'event' : 'events'} of shown pages left out, just before their tab went to a hidden site`,
     });
   gaps.push(...messageGaps(items).map((detail) => ({ what: 'memory', detail })));
   return gaps;

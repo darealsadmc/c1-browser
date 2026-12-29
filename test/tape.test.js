@@ -8,7 +8,7 @@ import { ANSWER, AnswerReader, AnswerWriter } from '../src/answers.js';
 import { readRecording } from '../src/recording.js';
 import { leftNote, tell } from '../src/replay.js';
 import { ScriptBook } from '../src/script-table.js';
-import { AnswerBook, compareReplay, makeTapes, readAnswers, readTapes } from '../src/tape.js';
+import { AnswerBook, compareReplay, makeTapes, notKept, readAnswers, readTapes } from '../src/tape.js';
 
 const data = path.join(import.meta.dirname, 'data');
 const load = (name) => fs.readFileSync(path.join(data, name));
@@ -291,4 +291,20 @@ test('a replay whose code started in another order says so, also when every answ
     assert.equal(leftNote(report(thread)), null);
   // Reports from before the order was compared.
   assert.equal(leftNote({ ...swapped, order: undefined }), null);
+});
+
+test('answers the recorder did not keep are counted for each API, and a replay without them says so', () => {
+  const api = 'AudioBuffer.getChannelData';
+  const runs = [
+    { api, first: 0, count: 2, kind: ANSWER.bytes, text: Buffer.from('12345678') },
+    { api, first: 2, count: 5, kind: ANSWER.notKept },
+    { api: 'Date.now', first: 0, count: 1, kind: ANSWER.number, number: 5 },
+  ];
+  const tape = { url: 'https://t.example/', worker: false, apis: Map.groupBy(runs, (r) => r.api) };
+  const recorded = readTapes(makeTapes([tape]));
+  assert.deepEqual(notKept(recorded), [{ api, count: 5, of: 7 }]);
+  const given = runs.map((r) => (r.kind === ANSWER.notKept ? { ...runs[0], first: 2, count: 5, real: true } : r));
+  const report = compareReplay(recorded, [{ bytes: replayFile([{ url: tape.url, tape: 1, runs: given }]) }]);
+  assert.deepEqual([report.same, report.real, report.notKept], [false, 5, 5]);
+  assert.match(leftNote({ able: true, exact: true, ...report }), /5 from this browser; the recorder did not keep 5/);
 });
