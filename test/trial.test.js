@@ -51,6 +51,17 @@ test('a program that is wrong for one kind of value is found, with the smallest 
   assert.equal(said.differs.program, '1');
 });
 
+test('a program that goes round for ever where the script gives something is wrong', { skip }, async () => {
+  const change = (made) => {
+    const code = made.code.replace(/\breturn (.+);/, 'let k = 0;\n  while (($1) < 0) {\n    k += 1;\n  }\n  return $1;');
+    assert.notEqual(code, made.code);
+    return { ...made, code };
+  };
+  const said = await tried(vm({ program: PROGRAM, call: '(5)' }), change);
+  assert.equal(said.isEnough, false);
+  assert.equal(said.differs?.program, 'no end', JSON.stringify(said));
+});
+
 test('an input that the program does not use, and that matters, is a difference', { skip }, async () => {
   // The recorded input is worked into the program.
   const change = (made) => ({

@@ -117,7 +117,7 @@ var ${KEY} = (() => {
     turn(run) { if (run === ${loop}) turned = true; },
     gave(run, v) {
       if (run !== ${loop} || out || isOver) return v;
-      out = turned ? ['gave', $c1spell(v)] : ['beside'];
+      out = turned ? ['gave', $c1spell(v), steps] : ['beside'];
       isOver = true;
       throw OVER;
     },
@@ -210,7 +210,8 @@ const read = (text) => {
   }
 };
 const isEqual = (a, b) => a[0] === b[0] && a[1] === b[1];
-const textOf = ([kind, v]) => (kind === 'gave' ? short(v) : kind === 'threw' ? `the error ${v}` : 'nothing');
+const textOf = ([kind, v]) =>
+  kind === 'gave' ? short(v) : kind === 'threw' ? `the error ${v}` : kind === 'endless' ? 'no end' : 'nothing';
 // The one that is the easiest to read: few changes, and short ones.
 const sizeOf = (changes) =>
   changes.length * 1000 + changes.reduce((n, c) => n + literal(c.value ?? c.length).length, 0);
@@ -253,9 +254,15 @@ export async function tryNewInputs(records, lifted, made, runScript) {
   // Once more without a change at the end: what one input leaves behind must not change the next one.
   const script = await scriptSays([...inputs, ...beside, []]);
   if (!script) return { why: 'the script does not run outside of its page' };
-  const program = programFor(made, lifted, entry, inputs, MORE * (lifted.steps.length + 1000));
-  const said = program && read(await runScript(program));
-  if (!said) return { why: 'the program could not be run' };
+  // Where the script did not come to an end, or not to its VM, the program has nothing to be compared with.
+  const isAnswer = (n) => n === 0 || /^(gave|threw)$/.test(script[n]?.[0]);
+  const asked = inputs.filter((_, n) => isAnswer(n));
+  // Each round of the program is at least one step of the script, so with this limit an endless one is a fault.
+  const rounds = Math.max(...script.map(([, , steps = 0]) => steps)) + 1000;
+  const program = programFor(made, lifted, entry, asked, rounds);
+  const answers = program && read(await runScript(program));
+  if (!answers) return { why: 'the program could not be run' };
+  const said = inputs.map((changes) => answers[asked.indexOf(changes)] ?? ['not run']);
   const fault = unlikeRecorded(lifted.runs[0], script, said[0]);
   if (fault) return fault;
   const found = compare(inputs, script, said);
@@ -336,7 +343,7 @@ function compare(inputs, script, said) {
     const [s, p] = [script[n], said[n]];
     if (p[0] === 'stopped') found.left++;
     else if (s[0] === 'gave' && isEqual(s, p)) found.stayed.push(inputs[n]);
-    else if ((s[0] === 'gave' && p[0] !== 'endless') || (s[0] === 'threw' && p[0] === 'gave'))
+    else if (s[0] === 'gave' || (s[0] === 'threw' && p[0] === 'gave'))
       found.differing.push({ changes: inputs[n], script: s, program: p });
     else found.beside++;
   }
