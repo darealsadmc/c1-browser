@@ -72,6 +72,18 @@ class Body {
     if (r.chance(15)) return `(${this.known()})`;
     return `${this.name()} ${r.of(['<', '>', '==', '!==', '<=', '==='])} ${r.of([this.name(), String(r.below(20))])}`;
   }
+  /** A condition between two blocks: a third of them also do something. */
+  asking() {
+    const { r } = this;
+    if (r.chance(67)) return this.test();
+    return r.of([
+      () => `f(${this.name()})`,
+      () => `${this.name()}++`,
+      () => `(${this.name()} = ${this.value(1)})`,
+      () => `(${this.test()} && f(${this.name()}))`,
+      () => `!f(${this.name()})`,
+    ])();
+  }
   statement() {
     const { r } = this;
     const name = this.name();
@@ -116,8 +128,10 @@ function blocksOf(r, body) {
     const kind = depth ? r.below(5) : 0;
     if (kind <= 1) return add({ body: some(), next: after });
     if (kind === 2) {
-      const [yes, no] = [part(depth - 1, after), r.chance(60) ? part(depth - 1, after) : after];
-      return add({ body: some(), test: body.test(), yes, no });
+      // Both ways can do the same: one goes to the next block over an empty one.
+      const yes = r.chance(20) ? add({ body: [], next: after }) : part(depth - 1, after);
+      const no = r.chance(60) ? part(depth - 1, after) : after;
+      return add({ body: some(), test: body.asking(), yes, no });
     }
     if (kind === 3) {
       const counter = `i${counters++}`;
