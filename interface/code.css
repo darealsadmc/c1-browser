@@ -39,7 +39,7 @@ button.note:hover { color: var(--ink); border-color: var(--axis); }
 .code-find { height: 22px; font: var(--code); }
 .code-script { height: 22px; }
 .code-bar button:disabled { color: var(--axis); }
-.code-small { display: flex; height: min(380px, 50vh); border: 1px solid var(--rule); border-radius: 4px; overflow: hidden; }
+.code-small { display: flex; height: min(calc(var(--lines, 20) * 18px + 18px), 380px, 50vh); border: 1px solid var(--rule); border-radius: 4px; overflow: hidden; }
 #detail .code-small .note { max-width: 200px; }
 
 @media (max-width: 899px) {
@@ -51,4 +51,6 @@ button.note:hover { color: var(--ink); border-color: var(--axis); }
 /* A name somebody gave, where the file has another one */
 .given { border-bottom: 1px dotted var(--brand); }
 .name-menu { width: 300px; padding: 4px 10px; }
+.name-menu > p { margin-bottom: 6px; }
+#menu .name-menu .plain { justify-self: start; margin: 0; }
 .code-files:not([hidden]) { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 12px 0; }

@@ -1,7 +1,7 @@
 // Where code is shown: the view of its own, the pane below a table that follows the chosen row, and small in the
 // details.
 import { CodeView } from './code-view.js';
-import { bytes, codeName, count, el, fnOf, resultOf, spot } from './format.js';
+import { bytes, codeName, el, fnOf, plural, resultOf, spot } from './format.js';
 import { hideMenu, showMenu } from './column-menu.js';
 import { morphChildren } from './morph.js';
 import { nameForm } from './name-form.js';
@@ -150,7 +150,7 @@ export class Code {
     if (!found || found.error) return;
     const { name, uses, kind, start, end } = found;
     const thing = { kind, script: await this.#app.digests.of(doc.id), start, end };
-    const head = el('p', { class: 'soft' }, `${name}  ${kind}, ${count(uses)} places`);
+    const head = el('p', { class: 'soft' }, `${name}  ${kind}, ${plural(uses, 'place')}`);
     const form = nameForm(this.#app.names, thing, hideMenu);
     showMenu(e.clientX, e.clientY, el('div', { class: 'name-menu' }, head, form));
     form.querySelector('.name').focus();
@@ -291,6 +291,7 @@ export class Code {
       button('Open in Code', () => this.open(who)),
     );
     this.#put(view, who, false).then(() => {
+      box.style.setProperty('--lines', view.scroller.style.getPropertyValue('--lines') || 20);
       if (view.doc) view.goTo(placeIn(view.doc, who));
       else orders.remove();
     });
