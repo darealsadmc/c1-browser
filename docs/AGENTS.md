@@ -179,6 +179,8 @@ the person said yes. This holds on every level of rights, because an address alo
 - A client without such a dialog, and Claude Code without a person (`claude -p`), gets a refusal that says what the person can do.
   `c1 mcp --any-site` turns the question off, for work that runs alone.
 - What an agent writes into the notebook is a suggestion until a test in a replay supports it or a person confirms it.
+- Both belong to the words and the evidence they were given for. When one of them changes, the entry begins again: `note` says who
+  changed it, when, and what it was before, and `revised` keeps the earlier versions. No test overrules what a person decided.
 
 What this does not hold back: what an agent types into a page or runs in it, on a site it may use, and links it follows there. A page that
 has already talked an agent into something can get it to write down there what it knows from elsewhere.
@@ -214,6 +216,7 @@ whether somebody else's name is right. All agents and people of one data folder 
   its first and last character, for a handler the first character of the interpreter and the opcode.
 - It stands behind `//` in the listings of `vm` and `payload`, as `named` in the list of opcodes, and as `known_as` beside every place in
   code in any answer. A `?` means that nobody else has agreed so far, or that somebody does not.
+- What was agreed to is the name of that code. In another version of the code its state is `carried`, with a `?`, until it is named there.
 - What a person says counts more than what agents say, and among agents the last name counts that nobody disputes. An agent cannot check
   its own name. `by` is what the agent calls itself, and nothing proves it: it keeps agents apart that work together, no more.
 - Nothing is deleted. Earlier names are in the answer of `names`.
