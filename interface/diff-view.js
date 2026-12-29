@@ -2,6 +2,7 @@
 // src/run-diff.js.
 import { bytes, clock, count, el, fnOf, host, since, spot } from './format.js';
 import { back } from './detail.js';
+import { firstApart } from './first-apart.js';
 import { grid } from './grid.js';
 import { viewBar } from './views.js';
 
@@ -79,11 +80,22 @@ export function diffView(app, source, result, state) {
 const said = (value) =>
   Array.isArray(value) && value.every((v) => typeof v === 'string') ? value.join('\n') : asText(value);
 const asText = (value) => (value === undefined ? '' : typeof value === 'string' ? value : JSON.stringify(value, null, 1));
+const SUM = /^\d+ bytes, md5 /; // Every letter of a checksum differs, which says nothing
+// Both sides with the first letter that is another one marked.
+function marked(title, x, y) {
+  const sides = !SUM.test(x) && x && y && firstApart(x, y, / from byte \d+$/.test(title));
+  if (!sides) return [[x], [y]];
+  // Neither the end of a text nor a new line can be seen by itself.
+  const unseen = { '': 'Ends here', '\n': 'New line' };
+  return sides.map(([before, letter, after]) => [before, el('mark', { class: unseen[letter] && 'end', title: unseen[letter] }, letter), after]);
+}
 // One row: both sides in full.
 export function runDetail(box, { is, op, target, a, b, more = [] }, { app, choose, close, isOther }) {
   const line = (title, of, isApart) => {
     const [x, y] = [a, b].map((s) => (s ? said(of(s)) : ''));
-    return (x || y) && el('tr', { class: x === y || isApart || !a || !b ? undefined : 'differs' }, el('th', {}, title), el('td', {}, x), el('td', {}, y));
+    const differs = x !== y && !isApart && a && b;
+    const [left, right] = differs ? marked(title, x, y) : [[x], [y]];
+    return (x || y) && el('tr', { class: differs ? 'differs' : undefined }, el('th', {}, title), el('td', {}, ...left), el('td', {}, ...right));
   };
   const stack = ({ stack: frames = [] }) => frames.map((who) => `${fnOf(who)} ${spot(who)}`).join('\n');
   const open = (side, title, isHere) => side && isHere && el('button', { class: 'plain', type: 'button', onclick: () => choose(side.id) }, title);
