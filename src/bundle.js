@@ -11,7 +11,7 @@ import path from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { isProgram } from './kept-program.js';
 import { tapeOf } from './replay.js';
-import { readTapes } from './tape.js';
+import { notKept, readTapes } from './tape.js';
 
 export const ENDING = '.c1bundle';
 const FORMAT = 'c1-bundle';
@@ -111,15 +111,14 @@ const pageOf = (url) => url.split('#')[0];
 export function completeness(store, id) {
   const instance = store.instance(id);
   const config = tapeOf(store, instance);
-  const kept = !config.tape
-    ? []
-    : readTapes(store.get(config.tape)).map(({ url, apis }) => {
-        const count = (wanted) =>
-          [...apis]
-            .filter(([api]) => wanted.test(api))
-            .reduce((n, [, runs]) => n + runs.reduce((m, r) => m + r.count, 0), 0);
-        return { page: url, chance: count(CHANCE), clock: count(CLOCK), answers: count(/./) };
-      });
+  const tapes = config.tape ? readTapes(store.get(config.tape)) : [];
+  const kept = tapes.map(({ url, apis }) => {
+    const count = (wanted) =>
+      [...apis]
+        .filter(([api]) => wanted.test(api))
+        .reduce((n, [, runs]) => n + runs.reduce((m, r) => m + r.count, 0), 0);
+    return { page: url, chance: count(CHANCE), clock: count(CLOCK), answers: count(/./) };
+  });
   const requests = store.all('SELECT url, method, status, error, resp_body FROM requests WHERE instance=?', id);
   const web = requests.filter((r) => /^https?:/.test(r.url));
   const page = pageOf(instance.url ?? '');
@@ -128,6 +127,9 @@ export function completeness(store, id) {
   const parts = {
     'the answers of the browser: times, random numbers and keys will be others': config.tape ? [] : [page],
     'some answers of the browser, which were only counted': config.tape && !config.exact ? [page] : [],
+    'answers of the browser that were too many or too large at once': notKept(tapes).map(
+      ({ api, count, of }) => `${api}: ${count} of ${of}`,
+    ),
     'the page itself': web.some((r) => pageOf(r.url) === page && r.resp_body) ? [] : [page],
     'answers of the server': web.filter((r) => !r.status && !r.error).map(address),
     'parts of what was sent or received': gaps.map((g) => `${g.what}: ${g.detail}`),

@@ -117,6 +117,8 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   recording does not say on which canvas a call drew. Looking for the answers in what was sent takes 5 s in a recording of 57 MB.
   Above stand the answers that cannot all be true (`src/identity.js`): a row for each topic, its sides, and the event of each answer. A
   topic with `?` can have an innocent reason, which its title says.
+  A page can read more values than are compared with what it sent. APIs with such answers say "not all answers compared", so that an empty
+  "Went into" is not taken for an answer that stayed in the page.
 - When nothing can be read, the page says why in place of the recording: `worker.js` or a file it imports did not load, an answer could not
   be read, the page failed at its start (file and line), or there was no answer for more than five seconds, with the time.
 - Overview says at its end what is behind a site (`interface/behind-view.js`, data in `src/behind.js`): hosting, delivery, server,
@@ -136,7 +138,7 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   - `Opcodes`: every handler with its ways, the unexplained ones first. It can be given a name and a note, which stand wherever the
     opcode does. They are written as lines (`src/name-lines.js`, `interface/given-names.js`) for the store that agents use as well. No
     browser takes them yet, only the page served from a file.
-  - `Not checked`, `Checked`, `Takes nothing`, `Assumed` or `No program found` leads to `Reading`: what is taken
+  - `Not compared`, `Fits the recording`, `Takes nothing`, `Assumed` or `No program found` leads to `Reading`: what is taken
     for granted, what was compared, the command that does it, and the candidates with the reason each was dropped. The code of a
     program that takes something for granted has the same list above its first line.
   - A value opens with what made it, down to readings and constants, what it went into, and all it was.

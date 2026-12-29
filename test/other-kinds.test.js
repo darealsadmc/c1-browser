@@ -59,7 +59,7 @@ for (const [n, [name, program]] of Object.entries(PROGRAMS).entries()) {
   const recorded = recordedWith[n % recordedWith.length];
   test(`${name}, recorded with ${text(recorded)}, is right for every kind of value`, { skip }, async () => {
     const choice = await chooseVm((await traceOf(vm(program, recorded)))[0], resultOf);
-    assert.equal(readingOf(choice).state, 'checked');
+    assert.equal(readingOf(choice).state, 'fits');
     const { code } = decompile(choice.chosen.lifted, choice.chosen.explained);
     // Without what each parameter was, or undefined could not be given.
     const plain = code.replace(/^function vm\((\w+) = .*\) \{/, 'function vm($1) {');

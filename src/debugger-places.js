@@ -14,7 +14,7 @@ export class DebuggerPlaces {
   #document(frame, parent, { url, origin } = {}) {
     const around = this.#frames.get(parent);
     const at = this.#frames.get(frame) ?? {
-      path: `${around?.path ?? ''}/${frame}`,
+      path: around ? `${around.path}/${frame}` : frame,
       top: around?.top ?? parent ?? frame,
     };
     at.realm = { url, origin, frame, top: at.top, path: at.path };

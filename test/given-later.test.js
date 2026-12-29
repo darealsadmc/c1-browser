@@ -91,11 +91,11 @@ for (const [name, body] of Object.entries(ZEROS)) {
   test(`a VM is not refused when it takes a 0 that ${name}`, { skip }, async () => {
     const [records] = await traceOf(`(function (x) { ${body} })(85)`);
     const reading = readingOf(await chooseVm(records, resultOf));
-    assert.equal(reading.state, 'checked', reading.candidates[0]?.dropped);
+    assert.equal(reading.state, 'fits', reading.candidates[0]?.dropped);
   });
 }
 
-test('a program that takes nothing from outside does not count as checked', { skip }, async () => {
+test('a program that takes nothing from outside does not count as fitting', { skip }, async () => {
   const [records] = await traceOf(`(function () { ${vm('7')} })()`);
   const reading = readingOf(await chooseVm(records, resultOf));
   assert.equal(reading.state, 'fixed');

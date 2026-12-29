@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { ANSWER, AnswerWriter } from '../src/answers.js';
-import { copyToReplay, judge, leftNote } from '../src/replay.js';
+import { copyToReplay, hadShields, judge, leftNote } from '../src/replay.js';
 import { Store } from '../src/store.js';
 import { readTapes } from '../src/tape.js';
 import { harness } from '../src/verbs.js';
@@ -71,4 +71,19 @@ test('payload explains a request of a watched session', { skip, timeout: 120000 
     ['Screen.width'],
     JSON.stringify(answer).slice(0, 600),
   );
+});
+
+test('a replay has the shields of its recording, and those of a person show by the code they ran', (t) => {
+  const [store] = stores(t);
+  const session = (config, world) => {
+    const id = store.insert('instances', { label: 'a', url: 'https://a.example/', started: '', config });
+    if (world)
+      store.insert('scripts', { instance: id, url: '', kind: 'url', hash: store.put(Buffer.from('1')), world });
+    return hadShields(store, store.instance(id));
+  };
+  assert.equal(session('{"shields":true}'), true);
+  assert.equal(session('{"shields":false}', 'Brave itself (world 7)'), false, 'what is written down counts first');
+  assert.equal(session('{}', 'Brave itself (world 7)'), true);
+  assert.equal(session('{}', 'an extension'), false);
+  assert.equal(session('{}'), false);
 });

@@ -11,6 +11,7 @@ import { tokenize } from './tokens.js';
 
 const LINE = /^\s*([\d:']+)\s*=\s*([^:]+?)\s*(?::\s*(.+))?$/s;
 const SHOWN = 100;
+const IS_SCRIPT = /\.[cm]?js$/;
 const ELSEWHERE = 'Handlers named in another version of a VM stand in the answers of vm, which has to run it for that';
 
 // `18=add: r[a] = r[b] + r[c]` -> { at, name, note }
@@ -34,7 +35,7 @@ function functionAt(script, at) {
   return found;
 }
 
-export function nameVerbs({ str, int, open, held, traces, book, byModel, checkRefs }) {
+export function nameVerbs({ str, int, open, held, traces, book, byModel, checkRefs, placesOf }) {
   const strings = (description) => ({ type: 'array', items: { type: 'string' }, description });
   const BY = str('Who you are, the same words each time, so that others can tell you apart');
   const who = (by) => {
@@ -42,9 +43,8 @@ export function nameVerbs({ str, int, open, held, traces, book, byModel, checkRe
     return (by ?? 'a person').slice(0, 60);
   };
 
-  const shownNames = () => book.known.all().filter((n) => held.mayTellScript(n.script));
   const everyName = () => {
-    const all = shownNames().flatMap(({ earlier, ...n }) => [n, ...earlier]);
+    const all = book.known.all().flatMap(({ earlier, ...n }) => [n, ...earlier]);
     return new Map(all.map((n) => [String(n.number), n]));
   };
 
@@ -59,6 +59,12 @@ export function nameVerbs({ str, int, open, held, traces, book, byModel, checkRe
     if (missing.length) throw new Error(`Opcode ${missing.join(', ')} did not run here. These did: ${ran.join(', ')}`);
     book.keepShapes(own, shapesOf(table));
     return lines.map(({ at, ...l }) => ({ ...l, thing: { kind: 'handler', ...own, opcode: at } }));
+  };
+  const placesOfScript = (recording, digest) => {
+    if (IS_SCRIPT.test(recording)) return undefined; // A file of its own is of no recording
+    const { session } = open(recording);
+    const same = session.scripts.filter((s) => book.digest(s) === digest);
+    return same.length ? same.map((s) => session.placeOf(s)) : [undefined];
   };
   const functionsOf = (recording, number, lines) => {
     if (!lines.length) return [];
@@ -97,7 +103,12 @@ export function nameVerbs({ str, int, open, held, traces, book, byModel, checkRe
           ...functionsOf(recording, script, linesOf(functions, FUNCTION, /^\d+:\d+$/)),
           ...(await handlersOf(recording, script, linesOf(handlers, HANDLER, /^\d+(?:'\d+)?$/))),
         ];
-        const saved = named.map((n) => book.add({ ...n, refs: known, by: me, person: !byModel }));
+        const from = placesOf(refs, seen);
+        const placeOf = (n) => {
+          const own = placesOfScript(recording, n.thing.script);
+          return own && held.madeFrom([...own, ...from]);
+        };
+        const saved = named.map((n) => book.add({ ...n, refs: known, by: me, person: !byModel, place: placeOf(n) }));
         return {
           saved,
           note: byModel ? 'Another agent should look at them and say so with check_name' : undefined,
@@ -117,9 +128,9 @@ export function nameVerbs({ str, int, open, held, traces, book, byModel, checkRe
       run({ recording, script, after = 0, limit = SHOWN }) {
         if (recording === undefined && script !== undefined) throw new Error('Give recording with script');
         const isAll = recording === undefined;
-        const all = isAll ? shownNames().map((entry) => ({ entry })) : inRecording(open(recording), script);
-        const out = isAll ? book.known.all().filter((n) => !held.mayTellScript(n.script)) : [];
-        const nowhere = out.filter((n) => !held.isSaved(n.script)).length;
+        const all = isAll ? book.known.all().map((entry) => ({ entry })) : inRecording(open(recording), script);
+        const out = isAll ? book.heldBack() : [];
+        const nowhere = out.filter((n) => !n.place && !held.isSaved(n.script)).length;
         const rows = all.slice(after, after + limit).map(({ entry, ...where }) => ({ ...where, ...book.told(entry) }));
         return {
           total: all.length,
@@ -161,7 +172,10 @@ export function nameVerbs({ str, int, open, held, traces, book, byModel, checkRe
   function inRecording(opened, number) {
     const scripts = opened.session.scripts.filter((s) => number === undefined || opened.scriptOf(s).script === number);
     if (!scripts.length) throw new Error(`No script ${number}; see scripts`);
-    const handlers = book.known.all().filter((n) => n.kind === 'handler');
+    const handlers = book
+      .knownIn(opened)
+      .all()
+      .filter((n) => n.kind === 'handler');
     const functions = book.functions(opened).filter((f) => scripts.includes(f.script));
     return [
       ...functions.map(({ script, places, from, entry }) => {

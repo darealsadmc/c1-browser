@@ -10,7 +10,7 @@ import { NETWORK, networkRecorder } from './network.js';
 import { PageMessages } from './page-messages.js';
 import { isCritical, isRestart, isShort } from './request-heads.js';
 import { pageText } from './pagetext.js';
-import { judge, keepTape, leftNote, readRun, replaySwitches, tapeOf, tell } from './replay.js';
+import { hadShields, judge, keepTape, leftNote, readRun, replaySwitches, tapeOf, tell } from './replay.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const J = JSON.stringify;
@@ -28,7 +28,7 @@ const isFree = (cdp, sid) => cdp.send('Runtime.getProperties', { objectId: 'none
 // `steer(run)` takes the browser over: the page is only recorded until its promise ends, and nothing is worked out from that afterwards.
 export const capture = (store, url, opts) => store.whole(() => captured(store, url, opts));
 async function captured(store, url, opts = {}) {
-  const { label = '', idle = 1500, timeout = 30000, manual = false, headless = false, args = [], shields = false, replay, functions = false, files, steer, recorded, readAfter, flags, soonest = idle } = opts;
+  const { label = '', idle = 1500, timeout = 30000, manual = false, headless = false, args = [], replay, shields = !!replay && hadShields(store, replay), functions = false, files, steer, recorded, readAfter, flags, soonest = idle } = opts;
   const dir = fs.mkdtempSync(path.join(store.dir, 'engine-')), record = path.join(dir, 'engine.c1rec');
   try {
     return await captureIn(record, store, url, { label, idle, timeout, manual, headless, args, shields, replay, functions, files, steer, recorded, readAfter, flags, soonest });
@@ -185,11 +185,11 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
     try {
       const config = JSON.parse(store.instance(instance).config);
       const messages = new PageMessages();
-      const { realms, threads, problems } = readRun(record, (r) => messages.add(r));
-      messages.keep(store, instance);
+      const { realms, threads, problems, places: whose } = readRun(record, (r) => messages.add(r));
+      messages.keep(store, instance, whose);
       if (killed) gap('recording', cutNote(problems));
       const report = replay && judge(store, source, record);
-      store.update('instances', instance, { config: J({ ...config, ...keepTape(store, realms, threads()), ...(report && { replay: report }) }) });
+      store.update('instances', instance, { config: J({ ...config, ...keepTape(store, realms, threads(), whose), ...(report && { replay: report }) }) });
       if (report?.able && leftNote(report)) gap('replay-differs', tell(report).join(' '));
     } catch (e) { gap('recording', killed ? `${e.message}; the browser was ended by force` : e.message); }
   }
