@@ -54,7 +54,7 @@ button { cursor: pointer; border: 0; background: none; padding: 0; text-align: l
 .row[data-is] { box-shadow: inset 2px 0 var(--is); }
 .sign { color: var(--is); }
 .sides { table-layout: fixed; }
-#detail .sides th { width: auto; }
+#detail .sides thead th { width: auto; }
 #detail .sides th:first-child { width: 72px; vertical-align: top; }
 .sides td { vertical-align: top; font: var(--code); white-space: pre-wrap; overflow-wrap: anywhere; }
 .sides .differs td { background: color-mix(in srgb, var(--store) 14%, transparent); }

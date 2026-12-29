@@ -7,12 +7,13 @@ import { viewBar } from './views.js';
 
 const SIGN = { changed: '~', gone: '−', added: '+' };
 const ONLY = { changed: 'Changed', gone: 'Only A', added: 'Only B' };
+const ONLY_NARROW = { changed: 'Changed', gone: '− A', added: '+ B' }; // With the sign of the rows
 
 const runName = (r) => `#${r.n}  ${host(r.url)}  ${clock(r.since).slice(0, 8)}  ${count(r.events)} events`;
 
 // Runs of this recording for A; for B also those of the other recording, kept ones, and a file.
 function choices(app, { runs, other, kept, wanted }, ...more) {
-  const options = (list, side, chosen) => list.map((r) => el('option', { value: `${side} ${r.n}`, selected: chosen === `${side} ${r.n}` }, runName(r)));
+  const options = (list, side, chosen) => list.map((r) => el('option', { value: `${side} ${r.n}`, selected: chosen === `${side} ${r.n}` }, [side === 'other' && other.name, runName(r)].filter(Boolean).join('  ')));
   const groupOf = (label, list) => list.length > 0 && el('optgroup', { label }, ...list);
   const a = `here ${wanted.a}`;
   const b = `${wanted.isOther ? 'other' : 'here'} ${wanted.b}`;
@@ -33,7 +34,7 @@ const columns = (app) => {
     { key: 'tb', title: 't B (s)', width: '72px', num: true, soft: true, from: 900, value: (r) => r.sinceB ?? null, text: (r) => (r.sinceB === undefined ? '' : since(r.sinceB, 0)) },
     { key: 'is', title: '±', width: '22px', value: (r) => r.is, text: (r) => SIGN[r.is], cell: (r) => el('b', { class: 'sign' }, SIGN[r.is]) },
     { key: 'op', title: 'Op', width: '78px', from: 560, value: (r) => r.op },
-    { key: 'target', title: 'Target', width: 'minmax(0, 1fr)', value: (r) => r.target },
+    { key: 'target', title: 'Target', width: 'minmax(0, 1fr)', value: (r) => r.target, apart: (r) => r.target },
     { key: 'a', title: 'A', about: 'Arguments → result in run A', width: 'minmax(0, 1fr)', value: (r) => r.a ?? '' },
     { key: 'b', title: 'B', about: 'Arguments → result in run B', width: 'minmax(0, 1fr)', value: (r) => [r.unseen && `≠ ${r.unseen}`, r.b].filter(Boolean).join('  ') },
     { key: 'src', title: 'Location', width: 'minmax(0, 180px)', soft: true, from: 760, value: (r) => spot(r.who) },
@@ -51,7 +52,7 @@ function jumps(app, { first }) {
 function table(app, { rows, lanes, hidden }, { only, all }) {
   const fits = rows.filter((r) => (all || !r.restless) && (!only || r.is === only));
   const amount = (is) => rows.filter((r) => r.is === is && (all || !r.restless)).length;
-  const chips = [['All', !only, () => app.runDiff({ only: '' }), rows.filter((r) => all || !r.restless).length], ...Object.entries(ONLY).map(([is, title]) => [title, only === is, () => app.runDiff({ only: is }), amount(is)])];
+  const chips = [['All', !only, () => app.runDiff({ only: '' }), rows.filter((r) => all || !r.restless).length], ...Object.entries(app.room < 500 ? ONLY_NARROW : ONLY).map(([is, title]) => [title, only === is, () => app.runDiff({ only: is }), amount(is)])];
   const same = lanes.reduce((n, l) => n + l.same, 0);
   const clocks = el('button', { class: 'plain', type: 'button', 'aria-pressed': String(!!all), title: 'Clocks, random numbers, the mouse and headers such as date differ in any two runs', onclick: () => app.runDiff({ all: !all }) }, 'Clocks');
   return [
