@@ -8,7 +8,7 @@ the code that did it. There is nothing to switch on.
 1. The recorder writes every session into `C1 session` in the profile folder ([RECORDING.md](RECORDING.md)).
 2. `engine/brave/browser/c1/interface.cc` serves the page. It answers `state` (which parts exist, and their size),
    `data/<part>/<offset>` (the next bytes, at most 4 MB) and `keep`. It takes a few orders, and only from the browser's own page:
-   `rules/<text>`, `notice/<text>`, `agents/<text>` and `connect/<what>` ([AGENTS.md](AGENTS.md)), and `continue/<process>`,
+   `rules/<text>`, `notice/<text>`, `agents/<text>`, `settings/<text>` ([RECORDING.md](RECORDING.md)) and `connect/<what>` ([AGENTS.md](AGENTS.md)), and `continue/<process>`,
    `next/<process>`, `look/<json>` and `replay/<place>` ([STEPPING.md](STEPPING.md)).
 3. `interface/reader.js` asks for new bytes and gives them to `src/session.js`, which turns them into one list of events. The same
    reading code runs in Node; only `platform.js` differs.
@@ -283,4 +283,4 @@ browser has to answer two more questions, which the engine does not do yet; unti
 
 There is no question that removes one. `node scripts/interface.js serve <recording>` answers both, to work on the list.
 
-Private, guest and Tor windows are not recorded, and the page says so when one is in front. `--c1-record-private` changes that.
+Private, guest and Tor windows are not recorded, and the page says so when one is in front. `--c1-record-private` or the setting `private` changes that.

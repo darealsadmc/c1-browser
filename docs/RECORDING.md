@@ -112,6 +112,22 @@ Why did this code run? `engine/causes.h` keeps the numbers, `recorder.cc` fills 
 
 `--c1-record-folder=FOLDER` records into parts named `c1-<start>-<number>.c1rec`, 128 MB each (`--c1-record-part-mb`). When all of them are over 4096 MB (`--c1-record-keep-mb`), the oldest are removed; other files in the folder are never touched. A part never ends inside a record. Scripts and pages are only described the first time, so parts are read together, and what a removed part described is missing.
 
+**Settings** (since build 53) are in `C1 settings.json` beside the profiles. They hold from the next start on, and a switch wins over them.
+`chrome://c1/settings/<JSON>` changes those that are named, and `settings` in `chrome://c1/state` has all of them, with `restart` when they
+differ from what the browser goes by now. Agents see neither.
+
+| Name | Meaning | Usually |
+|---|---|---|
+| `private` | Private, guest and Tor windows are recorded too; like `--c1-record-private` | `false` |
+| `session_mb` | Size of a session; its oldest parts go first. 128 to 1048576 | `1024` |
+| `keep` | Each session is moved to "C1 recordings" when the browser closes, and after a crash at the next start | `false` |
+| `kept_mb` | Size of all sessions kept in this way; the oldest go first, the newest stays. What somebody kept by hand is never removed | `10240` |
+| `every_call` | A list of sites, or `true` for all; like `--c1-record-all` | `[]` |
+
+- `automatic` in the state says that this session is kept because of `keep`. `keep/` makes it one that somebody kept by hand.
+- The beginning of a session is gone when the first of `parts` has a number above 1.
+- A page, frame or worker of a private window has `Flags` 1 in its `RealmBegin`.
+
 ## Without any switch
 
 C1 then records into `C1 session` in the profile folder: parts of 64 MB, at most 1024 MB, removed when the browser closes unless somebody

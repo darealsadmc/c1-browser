@@ -31,6 +31,7 @@
 #include "brave/browser/c1/connect.h"
 #include "brave/browser/c1/recording.h"
 #include "brave/browser/c1/rules.h"
+#include "brave/browser/c1/settings.h"
 #include "brave/components/c1/switches.h"
 #include "content/public/browser/browser_context.h"
 #include "content/public/browser/web_contents.h"
@@ -64,6 +65,7 @@ base::DictValue StateOf() {
   }
   state.Set("recording", !!recording);
   state.Set("temporary", recording && recording->temporary());
+  state.Set("automatic", recording && recording->automatic());
   state.Set("parts", std::move(parts));
   state.Set("front", Around().front.Run());
   state.Set("rules", Rules::Get().json());
@@ -73,6 +75,7 @@ base::DictValue StateOf() {
 // With what only the C1 page may ask for.
 Answer State() {
   base::DictValue state = StateOf();
+  state.Set("settings", Settings::Get().State());
   if (Connect::Get().state()) state.Set("claude", Connect::Get().state()->Clone());
   if (Connect::Get().replay()) state.Set("replay", Connect::Get().replay()->Clone());
   return Text(base::WriteJson(state).value_or("{}"));
@@ -167,6 +170,7 @@ bool Obey(content::BrowserContext* context, std::string_view order, const std::s
     return true;
   }
   if (order == "agents") return Agents::Get().Set(what);
+  if (order == "settings") return Settings::Get().Set(what);
   if (order == "connect") return Connect::Get().Ask(what, InterfaceFolder());
   if (order == "notice") {
     Around().notify.Run(context, what.substr(0, 400));
@@ -208,7 +212,7 @@ void Serve(content::BrowserContext* context, const std::string& request, content
     return;
   }
   const std::vector<std::string> words = base::SplitString(path, "/", base::KEEP_WHITESPACE, base::SPLIT_WANT_ALL);
-  static constexpr auto kOrders = std::to_array<std::string_view>({"rules", "agents", "notice", "continue", "next", "look", "connect", "replay"});
+  static constexpr auto kOrders = std::to_array<std::string_view>({"rules", "agents", "settings", "notice", "continue", "next", "look", "connect", "replay"});
   if (words.size() == 2 && std::ranges::contains(kOrders, words[0])) {
     const std::string what = base::UnescapeBinaryURLComponent(words[1]);
     return std::move(reply).Run(Obey(context, words[0], what) ? State() : nullptr);
