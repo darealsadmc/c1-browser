@@ -62,3 +62,23 @@ test('a copied command keeps braces and brackets of the address', { todo: 'Copy 
   const curl = asCurl({ method: 'GET', url: 'https://a.example/?filter={%22a%22:1,%22b%22:2}&ids[0]=1' }, {});
   assert.match(curl, /\s(-g|--globoff)\s/);
 });
+
+test('a command made of a body that was cut does not look like a complete one', { todo: 'Copy as cURL, fetch, JSON and TSV' }, () => {
+  const item = { method: 'POST', url: 'https://a.example/' };
+  const [whole, part] = [{ size: 4, text: 'aaaa' }, { size: 9000, text: 'aaaa', cut: true }];
+  assert.notEqual(asCurl(item, { upload: part }), asCurl(item, { upload: whole }));
+  assert.notEqual(asFetch(item, { upload: part }), asFetch(item, { upload: whole }));
+});
+
+test('a copied command holds no character that a terminal acts on', { todo: 'Copy as cURL, fetch, JSON and TSV' }, () => {
+  const item = { method: 'GET', url: 'https://a.example/' };
+  const curl = asCurl(item, { sentHeaders: [['x-a', 'a\x1b[201~\x03b\x0f\x9b\x7f']] });
+  // eslint-disable-next-line no-control-regex
+  assert.doesNotMatch(curl, /[\x00-\x08\x0b-\x1f\x7f-\x9f]/);
+});
+
+// A shell that gets the line pasted reads a carriage return as a line end, and Git Bash drops it.
+test('a copied form with a file keeps its line ends', { todo: 'Copy as cURL, fetch, JSON and TSV' }, () => {
+  const text = '--X\r\nContent-Disposition: form-data; name="f"; filename="a.txt"\r\n\r\nhi\r\n--X--\r\n';
+  assert.doesNotMatch(asCurl({ method: 'POST', url: 'https://a.example/' }, { upload: { text } }), /\r/);
+});
