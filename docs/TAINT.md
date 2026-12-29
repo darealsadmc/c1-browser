@@ -22,7 +22,11 @@ all of them, and rules can be mended without a build.
 - `unknown: ...`: the trace does not show where the value came from, such as the parameter of a callback that a built-in function calls. It is
   reported like any other source. Leaving it out would read as "a constant".
 
-Every source is a `value`, when it went into the calculation, or a `choice`, when it only picked which element of a table was read.
+Every source is one of three kinds:
+
+- `value`: it went into the calculation.
+- `choice`: it only picked which element of a table was read.
+- `maybe`: it is in the same list, Map or object, and the trace does not tell whether it is in this entry. The verbs show it as `maybe_made_of`.
 
 `new Date()` and `new` of a class of the browser are sources by that name. `new Uint8Array(4)`, `new Date(5)` or `new URL(text)` are not: they
 hold only what they were given.
@@ -38,7 +42,8 @@ These are followed character by character: `+` and templates, `fromCharCode`, `c
 and lower case, `encodeURIComponent`, `encodeURI`, `btoa` and `JSON.stringify`.
 
 **A split is only believed when it proves itself:** the pieces put together must give exactly the text that V8 had. If they do not, the whole
-text gets all the sources of everything that went in. So an answer can be too coarse, and that is visible; it is not split wrongly.
+text gets all the sources of everything that went in. So an answer can be too coarse, and that is visible; it is not split wrongly. A piece
+that the script cuts out of such a text has them as `maybe`.
 
 ## What counts as a constant
 
@@ -48,6 +53,11 @@ functions changed. Everything else is `unknown: ...`, with what it is: a field o
 - `undefined` is told as nothing, since it holds nothing that could be sent.
 - Callbacks, getters, `toString()`, generators and async functions of the script are followed. What a built-in function gives after it ran them
   has the sources of all that they returned.
+- A source belongs to the entry it was written to, and not to the list, Map or object around it. Entries are followed through `push`, `pop`,
+  `shift`, `unshift`, `splice`, `slice`, `concat`, `reverse`, `map`, `filter`, `find`, `at`, spreading, taking apart, iterating, `split` with a text
+  and `set` and `get` of a Map. After other functions that move entries, such as `sort`, an entry has the sources of the whole list as `maybe`.
+- What a method gives is not in its object afterwards: `Math.random()` leaves no trace on `Math.abs(560)` or `Math.PI`.
+- A function without a rule could have changed the objects it was given. Their entries have it as `maybe` from then on.
 - A typed array, its views made with `subarray()` and its buffer are the same bytes: what goes into one is in all.
 - Objects can hold what was made of them, so values can be each other's sources. All values of such a circle get the sources of the whole circle.
 

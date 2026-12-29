@@ -75,6 +75,16 @@ const heldText = ({ key, value, step, outside }) =>
   `[${key}] = ${value}${step === undefined ? '' : `  @${step}${outside ? ' from outside' : ''}`}`;
 const listText = (x) => (x.cells ? x.cells.map(heldText) : [x.text]);
 
+// How sure the choice of the dispatcher is, see src/candidates.js.
+const readingRow = ({ state, why, detail, candidates }) => ({
+  state,
+  why: why.join('; '),
+  ...(detail && { data: fromPage('script', { detail }) }),
+  left_out: candidates
+    .filter((c) => c.dropped)
+    .map((c) => ({ dispatcher: c.number, times: c.times, opcodes: c.opcodes, why: c.dropped })),
+});
+
 const verbs = {
   values(vm) {
     const { steps, with_formulas, runs, changes, roles } = vm.view.meta;
@@ -205,6 +215,7 @@ const verbs = {
           data: fromPage('value', { data: text }),
           made_of: from.filter((f) => f.how === 'value').map((f) => f.name),
           chosen_by: from.filter((f) => f.how === 'choice').map((f) => f.name),
+          maybe_made_of: from.filter((f) => f.how === 'maybe').map((f) => f.name),
           read_at: [...new Set(from.flatMap((f) => f.steps))].sort((a, b) => a - b).slice(0, limit),
         })),
       })),
@@ -231,6 +242,7 @@ const verbs = {
     return {
       is_it_a_vm: verdict,
       reasons: why,
+      reading: readingRow(vm.reading),
       looks_like: purpose,
       because: reasons,
       browser_uses: fromPage('script', {
@@ -369,7 +381,9 @@ export function vmVerbs(store, { str, int, hidden, alone, traces: open = vmOpene
         };
         const named = book?.handlers(vm) ?? NAMELESS;
         if (DATA.has(show)) return said(verbs[show](vm, { against, ...o, named }), vm.notes);
-        const second = against === undefined ? null : await open(against, { layer });
+        // Of the second recording only the steps are needed, unless they are those of a VM inside.
+        const opened = layer > 1 ? open : open.records;
+        const second = against === undefined ? null : await opened(against, { layer });
         const notes = [...vm.notes, ...(second?.notes ?? []).map((note) => `the second one: ${note}`)];
         const other = second && second.records;
         const tested = other && ['tests', 'opcodes'].includes(show) ? vm.testOn(other) : null;

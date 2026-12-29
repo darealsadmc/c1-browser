@@ -30,11 +30,30 @@ export const isSame = (mine, v) =>
 const MOST_CELLS = 50_000; // Places that are known before the old ones are looked through
 const MOST_PASSED = 50; // Entries of a list that apply() passes on
 const PURE =
-  /^(imul|fromCharCode|fromCodePoint|charCodeAt|codePointAt|charAt|at|apply|call|abs|ceil|floor|round|trunc|sign|sqrt|pow|min|max|log|exp|sin|cos|tan|atan|atan2|clz32|fround|hypot|cbrt|log2|log10|String|Number|Boolean|parseInt|parseFloat|toString|valueOf|slice|substring|substr|indexOf|join|concat|bind|keys|isArray|from|get|has|hasOwnProperty|split)$/;
+  /^(imul|fromCharCode|fromCodePoint|charCodeAt|codePointAt|charAt|at|apply|call|abs|ceil|floor|round|trunc|sign|sqrt|pow|min|max|log|exp|sin|cos|tan|atan|atan2|clz32|fround|hypot|cbrt|log2|log10|String|Number|Boolean|parseInt|parseFloat|toString|valueOf|slice|substring|substr|indexOf|join|concat|bind|keys|isArray|from|get|has|hasOwn|hasOwnProperty|split)$/;
 
 const number = (n) => (n % 2 ? -(n + 1) / 2 : n / 2);
 export const constant = (v) => ({ op: 'const', args: [], v });
 const primitive = (v) => v !== OTHER && !(v instanceof Ref);
+const isText = (v) => typeof v === 'string' || (v instanceof Ref && v.what === 'text');
+const MOST_LETTERS = 8; // Of a piece that is read letter by letter
+const letterOf = (char) => ({
+  op: 'call',
+  args: [constant(undefined), char],
+  callee: constant(undefined),
+  v: String.fromCharCode(char.v),
+  name: 'fromCharCode',
+  pure: true,
+});
+// The number that a letter was made of, or null.
+const numberOf = (node) => (node.op === 'call' && node.name === 'fromCharCode' && node.args.length === 2 ? node.args[1] : null); // prettier-ignore
+// How far one address is behind another, if that is so in every step.
+const gap = (a, b) => {
+  const parted = (node, n = 0) => (node.op === '+' && node.args[1].op === 'const' ? parted(node.args[0], n + node.args[1].v) : [node, n]); // prettier-ignore
+  const [[x, n], [y, m]] = [parted(a), parted(b)];
+  if (x.op === 'const' && y.op === 'const') return b.v - a.v;
+  return x === y || (x.op === 'reg' && y.op === 'reg' && x.code === y.code && x.name === y.name) ? m - n : NaN;
+};
 
 const TWO = {
   Add: '+',
@@ -141,9 +160,10 @@ function doingOf(name) {
     isJumpIf: name.startsWith('JumpIf'),
     moves: /^(Jump|Switch)/.test(name),
     ends: /^(Return|SuspendGenerator|Throw|ReThrow)$/.test(name),
-    hasContext: /ContextSlot/.test(name),
-    loadsContext: /^Lda.*ContextSlot/.test(name),
-    storesContext: /^Sta.*ContextSlot/.test(name),
+    // Not the ones with Lookup, which code beside a direct eval has: the hook does not say which scope they found.
+    hasContext: /^(Lda|Sta)(Immutable)?(Current)?ContextSlot/.test(name),
+    loadsContext: /^Lda(Immutable)?(Current)?ContextSlot/.test(name),
+    storesContext: /^Sta(Current)?ContextSlot/.test(name),
     isCurrent: /Current/.test(name),
   };
   doings.set(name, doing);
@@ -184,6 +204,7 @@ export const isCode = (v) => v instanceof Ref && /^(function|native|bound)$/.tes
 // Watches nothing by itself. `eyes` may have:
 //   at(step, frame, instruction)             every bytecode
 //   touch(object, key)                       an object is about to be read or written
+//   empty(length)                            the last entry of a list without any was taken
 //   load(node, object, key)                  what a read gave, also when it was known already
 //   write(cell, node, object, key)           `cell` is null for a place that has no name
 //   put(frame, name, node)                   a variable of a function
@@ -197,6 +218,7 @@ export const isCode = (v) => v instanceof Ref && /^(function|native|bound)$/.tes
 //   caught(frame)                            an error arrived in this function
 //   head(frame, offset)                      the beginning of a round of a loop
 //   enter(frame, caller, passed), leave(frame, caller)
+//   everyRead                                 set for one node for each way to a place, not only for each place
 //   glanced(frame, range)                    a function that enter() gave a `text`, its result, was passed over
 export class Shadow {
   steps = 0;
@@ -232,6 +254,10 @@ export class Shadow {
   defined = []; // The same positions, as they were met
   position = 0; // Where the record that is read now begins
   lists = new Set(); // Arrays of constants, by number
+  // For VMs: all ways to read a letter of a text become one, since a program can be kept in one, and every read says
+  // how its own address was found.
+  precise = false;
+  own = null; // And what the script gives names to and never changes is a constant, see src/own-constants.js
   answers = new Map(); // Questions with only one answer, "object property" -> true or false
 
   // `like`: functions of another recording of the same code, whose numbers these get.
@@ -362,10 +388,9 @@ export class Shadow {
       if (i[DOES].hasContext) in_.varint();
     }
   }
-  #skip(in_, { to, text, steps, isGhost }) {
+  #skip(in_, { to, text, steps, list, isGhost }) {
     if (isGhost) this.#ghosts++;
-    let n = this.definitions.findIndex((at) => at > this.position);
-    for (; n >= 0 && this.definitions[n] < to; n++) {
+    for (let n = after(this.definitions, this.position); this.definitions[n] < to; n++) {
       in_.goTo(this.definitions[n]);
       in_.varint();
       this.#define(in_);
@@ -376,7 +401,20 @@ export class Shadow {
     const caller = this.#frames.at(-1);
     if (!caller) return;
     caller.entered = true;
-    caller.returned = constant(text);
+    caller.returned = list ? this.#handed(caller.call, this.#objects.get(list.id)) : constant(text);
+  }
+  // What a function gave that was left out and does nothing but hand out lists, such as pages of a program.
+  #handed({ callee, receiver, args, name }, v) {
+    const about = callee.v instanceof Ref ? callee.v.about : '';
+    return {
+      op: 'call',
+      args: [receiver, ...args],
+      callee,
+      v,
+      name: name || about,
+      pure: true,
+      serial: ++this.#serial,
+    };
   }
   #define(in_) {
     const text = in_.varint();
@@ -477,13 +515,14 @@ export class Shadow {
     const at = (n) => (n < values.length ? values[n] : passed[n] ? passed[n].v : OTHER);
     return Array.from({ length: Math.max(values.length, passed.length) }, (_, n) => at(n));
   }
-  // What the caller gave, when the caller is known: receiver first.
+  // What the caller gave, when the caller is known: receiver first. When it gave a list to be spread, that is `list`,
+  // and its entries begin at `at`.
   #passed(caller, code) {
     const call = caller?.call;
     if (!call) return [];
     const is = (node) =>
       node?.v instanceof Ref && node.v.what === 'function' && node.v.about === `${code.script}:${code.start}`;
-    if (is(call.callee)) return [call.receiver, ...call.args];
+    if (is(call.callee) && !call.isSpread) return [call.receiver, ...call.args];
     if (call.callee.v instanceof Ref && call.callee.v.what === 'bound') {
       const [target, bound = 0] = call.callee.v.about.split('+');
       // What was bound, `this` first, is not known here.
@@ -491,17 +530,14 @@ export class Shadow {
     }
     // Through a built-in that passes a list or its own arguments on.
     const { name } = call;
-    const listed = (list, self) => {
+    const listed = (list, ...before) => {
       const { id } = list?.v ?? {};
-      return id === undefined
-        ? [self]
-        : [
-            self,
-            ...Array.from({ length: Math.min(this.#lengths.get(id) ?? 0, MOST_PASSED) }, (_, n) =>
-              this.#heldIn(list, n),
-            ),
-          ];
+      if (id === undefined) return before;
+      const length = Math.min(this.#lengths.get(id) ?? 0, MOST_PASSED);
+      const passed = [...before, ...Array.from({ length }, (_, n) => this.#heldIn(list, n))];
+      return Object.assign(passed, { list, at: before.length });
     };
+    if (is(call.callee)) return listed(call.args.at(-1), call.receiver, ...call.args.slice(0, -1));
     if (name === 'apply' && is(call.receiver)) return listed(call.args[1], call.args[0]);
     if (name === 'apply' && is(call.args[0])) return listed(call.args[2], call.args[1]);
     if (name === 'call' && is(call.receiver)) return call.args;
@@ -625,21 +661,32 @@ export class Shadow {
   }
   // Reads a place. `v` is what V8 got there.
   #load(object, key, v) {
-    if (key.op === 'const' && this.lists.has(object.v?.id) && primitive(v)) return constant(v);
+    if (key.op === 'const' && primitive(v) && (this.lists.has(object.v?.id) || this.#isOwn(object, key))) return constant(v); // prettier-ignore
     this.#eyes.touch?.(object, key);
     const cell = this.#place(object, key);
     const held = cell && this.#cells.get(cell);
     let node = held?.node;
-    if (!node || !isSame(node.v, v) || (this.#isOld(held) && !this.#keep?.(node))) {
+    // An earlier read of the same place says how the address was found then. Two operands can name one place by chance.
+    const isOther = () => this.precise && node.cell === cell && node.args[1] !== key && key.op !== 'const';
+    if (!node || !isSame(node.v, v) || (this.#isOld(held) && !this.#keep?.(node)) || isOther()) {
       node = { op: 'cell', args: [object, key], v, cell, serial: ++this.#serial };
       if (cell) this.#cells.set(cell, { node, epoch: this.#epoch });
     } else if (typeof key.v === 'number' && node.cell !== cell && object.v.what !== 'scope') {
       // Known, because it was written in this stretch. That it was read all the same matters when a VM runs code it
       // just wrote.
       node = { op: 'cell', args: [object, key], v, cell, from: node, serial: ++this.#serial };
+    } else if (this.#eyes.everyRead && node.op === 'cell' && node.args[1] !== key && key.op !== 'const') {
+      // The same place, but found in another way.
+      node = { op: 'cell', args: [object, key], v, cell, from: node, serial: ++this.#serial };
     }
     this.#eyes.load?.(node, object, key);
     return node;
+  }
+  #isOwn({ v: object }, { v: key }) {
+    if (!this.own || !(object instanceof Ref)) return false;
+    if (object.what === 'scope') return this.own.places.has(`${object.id}.${key}`);
+    // Only by name: a number that is known now can be the address of the next instruction.
+    return typeof key === 'string' && this.own.objects.get(object.id) < this.steps;
   }
   #place(object, key) {
     const { v } = object;
@@ -659,13 +706,10 @@ export class Shadow {
     }
     const cell = this.#place(object, key);
     if (cell) this.#cells.set(cell, { node: kept, epoch: this.#epoch });
-    if (
-      target instanceof Ref &&
-      this.#lengths.has(target.id) &&
-      typeof key.v === 'number' &&
-      key.v >= this.#lengths.get(target.id)
-    )
-      this.#lengths.set(target.id, key.v + 1);
+    if (target instanceof Ref && this.#lengths.has(target.id)) {
+      if (typeof key.v === 'number' && key.v >= this.#lengths.get(target.id)) this.#lengths.set(target.id, key.v + 1);
+      if (key.v === 'length' && typeof node.v === 'number') this.#lengths.set(target.id, node.v);
+    }
     this.#eyes.write?.(cell, kept, object, key);
   }
 
@@ -851,6 +895,7 @@ export class Shadow {
       case 'CallWithSpread': {
         const [self, ...rest] = (i[ROW] ??= row(o[1], o[2]));
         this.#call(f, o[0], self ? this.#get(f, self) : constant(undefined), rest);
+        if (name === 'CallWithSpread' && f.call) f.call.isSpread = true;
         return;
       }
       case 'TestIn':
@@ -865,7 +910,7 @@ export class Shadow {
     if (name === 'Construct' || name === 'ConstructWithSpread') {
       const args = (i[ROW] ??= row(o[1], o[2])).map((r) => this.#get(f, r));
       const callee = this.#get(f, o[0]);
-      f.call = { callee, receiver: undefined, args, name: 'new' };
+      f.call = { callee, receiver: undefined, args, name: 'new', isSpread: name === 'ConstructWithSpread' };
       const native = name === 'Construct' && callee.v instanceof Ref && callee.v.what === 'native';
       wait((v) =>
         native
@@ -951,7 +996,8 @@ export class Shadow {
     if (f.returned && isSame(f.returned.v, v)) return f.returned; // A getter of the script
     if (key.v === 'length' && object.v instanceof Ref && this.#lengths.has(object.v.id))
       this.#lengths.set(object.v.id, v);
-    return this.#load(object, key, v);
+    const isLetter = this.precise && isText(object.v) && Number.isInteger(key.v) && typeof v === 'string';
+    return (isLetter && this.#letters(object, key, v)) || this.#load(object, key, v);
   }
 
   #call(f, target, receiver, names) {
@@ -975,6 +1021,7 @@ export class Shadow {
         pure,
         serial: ++this.#serial,
       };
+      if (native) this.#resized(name, receiver, args, v);
       this.#eyes.call?.(node, f);
       return node;
     };
@@ -987,23 +1034,53 @@ export class Shadow {
       if (native && list !== undefined && name === 'pop') return this.#pop(receiver, v);
       if (native && !lookedUp && name === 'imul') return { op: 'imul', args, v };
       // A program can be kept in a text.
-      const { v: self } = receiver;
-      const isText = typeof self === 'string' || (self instanceof Ref && self.what === 'text');
-      if (native && !lookedUp && name === 'charCodeAt' && isText) {
-        const at = args[0] ?? constant(0);
-        const node = {
-          op: 'cell',
-          as: 'char',
-          args: [receiver, at],
-          v,
-          cell: this.#place(receiver, at),
-          serial: ++this.#serial,
-        };
-        this.#eyes.load?.(node, receiver, node.args[1]);
-        return node;
+      if (native && !lookedUp && isText(receiver.v)) {
+        const read = this.#ofText(name, receiver, args, v);
+        if (read) return read;
       }
       return called(v);
     };
+  }
+  // The number of a letter of a text. V8 says what it is, also where only the beginning of the text is known.
+  #char(text, at, v) {
+    if (typeof text.v === 'string' && !Number.isNaN(v) && text.v.charCodeAt(at.v) !== v) this.#long.refute(text.v);
+    const node = { op: 'cell', as: 'char', args: [text, at], v, cell: this.#place(text, at), serial: ++this.#serial };
+    this.#eyes.load?.(node, text, at);
+    return node;
+  }
+  // What a function gives that takes letters out of a text, or null. With `precise` all of them are one and the same:
+  // the numbers of the letters, put together again.
+  #ofText(name, text, args, v) {
+    const at = args[0] ?? constant(0);
+    if (name === 'charCodeAt') return (this.precise && at.v === 0 && numberOf(text)) || this.#char(text, at, v);
+    if (!this.precise || !Number.isInteger(at.v) || at.v < 0) return null;
+    if (name === 'codePointAt') {
+      if (!(v < 0xd800 || (v > 0xdfff && v < 0x10000))) return null;
+      return (at.v === 0 && numberOf(text)) || this.#char(text, at, v);
+    }
+    const isPiece = /^(charAt|at|slice|substring|substr)$/.test(name);
+    // Where a piece ends has to follow from where it begins: a fixed number of letters behind it.
+    const isFar = args[1] && !/^(charAt|at)$/.test(name) && (name === 'substr' ? args[1].op !== 'const' : gap(at, args[1]) !== v?.length); // prettier-ignore
+    if (!isPiece || typeof v !== 'string' || isFar) return null;
+    if (args.length < 2 && !/^(charAt|at)$/.test(name)) return null;
+    return this.#letters(text, at, v);
+  }
+  #letters(text, at, v) {
+    if (!v || v.length > MOST_LETTERS) return null;
+    if (at.v === 0 && v.length === 1 && numberOf(text)) return text;
+    return [...v.split('').keys()]
+      .map((n) => letterOf(this.#char(text, plus(at, n), v.charCodeAt(n))))
+      .reduce((a, b) => ({ op: '+', args: [a, b], v: a.v + b.v }));
+  }
+  // How long a list is after these. push() and pop() are followed entry by entry.
+  #resized(name, list, args, v) {
+    const { id } = list?.v ?? {};
+    if (!/^(shift|splice|unshift)$/.test(name) || !this.#lengths.has(id)) return;
+    const before = this.#lengths.get(id);
+    if (name === 'shift') this.#lengths.set(id, Math.max(before - 1, 0));
+    if (name === 'unshift' && typeof v === 'number') this.#lengths.set(id, v);
+    if (name === 'splice' && v instanceof Ref)
+      this.#lengths.set(id, before - Number(v.about) + Math.max(args.length - 2, 0));
   }
   #push(list, args, v) {
     const { id } = list.v;
@@ -1018,13 +1095,26 @@ export class Shadow {
   #pop(list, v) {
     const { id } = list.v;
     const before = this.#load(list, LENGTH, this.#lengths.get(id));
-    if (!before.v) return constant(undefined);
+    if (!before.v) {
+      this.#eyes.empty?.(before);
+      return constant(undefined);
+    }
     const last = plus(before, -1);
     const node = this.#load(list, last, v);
     this.#lengths.set(id, last.v);
     this.#store(list, LENGTH, last);
     return node;
   }
+}
+// The place of the first number behind this one, in a list that goes up.
+function after(list, number) {
+  let [low, high] = [0, list.length];
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (list[middle] > number) high = middle;
+    else low = middle + 1;
+  }
+  return low;
 }
 // Written in the code, or read from a list of constants by a number that is written in the code.
 export const isFixed = (node) => {

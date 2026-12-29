@@ -24,6 +24,19 @@ export const CALLS = words(
   `every filter find findIndex findLast findLastIndex flatMap from map parse reduce reduceRight replace replaceAll some
   sort stringify toSorted`,
 );
+// The text these give holds several things side by side.
+export const JOINS = words('concat join replace replaceAll stringify toString');
+// These call a function they are given with one entry of a list after the other.
+export const EACH = words('every filter find findIndex flatMap forEach map some');
+// These give one entry of a list or Map, and nobody can say which one without following every entry.
+export const TAKES = words('at find findLast get pop shift');
+// Everything in what these give is made of the one text or list that they are given.
+export const WHOLE = words('decode encode exec filter from match matchAll parse slice split toReversed toSorted');
+// They write what the browser knows over all that was in a list.
+export const FILLS =
+  /^(getRandomValues|readPixels|get(Float|Byte)(Frequency|TimeDomain)Data|copyFromChannel|encodeInto)$/;
+export const DEFINES = words('assign defineProperties defineProperty set setPrototypeOf');
+export const MAPS = /^(Map|WeakMap)$/;
 // Classes of the language. What they are given goes nowhere, and what they make holds nothing else.
 export const PLAIN =
   /^(\w*Array|ArrayBuffer|SharedArrayBuffer|DataView|Date|\w*Error|Map|Set|WeakMap|WeakSet|WeakRef|Object|Proxy|RegExp|Promise|String|Number|Boolean|Function|Symbol|BigInt)$/;

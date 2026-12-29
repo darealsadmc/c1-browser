@@ -9,6 +9,10 @@ const INPUT = [9, 14, 3, 27];
 const programs = Object.fromEntries(Object.entries(yes).map(([name, make]) => [name, make(INPUT)]));
 for (const dispatch of ['table', 'switch', 'jump'])
   programs[dispatch] = `${generate({ seed: 7, dispatch, worker: false }).script};solve([102,114,49])`;
+// What a text given to eval finds outside is looked up by its name, and the hook writes no scope for that.
+programs['made by a direct eval'] = `const ops = []; let sum = 0; function load(text) { eval(text); }
+  load('ops[2] = function (a) { sum += a; return typeof missing + sum; };'); load('var sum = 5; ops[3] = sum;');
+  for (let i = 0; i < 20; i++) ops[2](i); ops[2](ops[3])`;
 const steps = async (source, option) => (await run(source, true, null, [option])).recording.records;
 
 for (const [name, source] of Object.entries(programs)) {

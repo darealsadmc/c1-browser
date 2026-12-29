@@ -22,7 +22,7 @@ const candidates = (opened) =>
     .sort((a, b) => (b.sent ?? 0) - (a.sent ?? 0));
 
 /** Whether a text that a script handed out is what this request sent. */
-async function sentBy(opened, item) {
+export async function sentBy(opened, item) {
   if (!item.sent) {
     return {
       part: 'address',
@@ -44,7 +44,7 @@ function scriptsOf(opened, item) {
 }
 
 // The first event that is this reading, from one of these scripts if there is one.
-function eventOf(opened, reading, item, scripts) {
+export function eventOf(opened, reading, item, scripts) {
   const name = reading.replace(/^global\./, 'Window.');
   const all = opened.session.items.filter((i) => i.kind === 'take' && i.name === name && i.page === item.page);
   const ids = new Set(scripts.map((s) => s.script.id));
@@ -67,6 +67,54 @@ function instructionsOf(vm, steps, limit, names) {
   });
 }
 
+/**
+ * Runs the scripts again, one after the other, until one is seen handing out what was sent. `look` gets the records and
+ * gives { handed, ... } or { others }, as findSent does.
+ */
+export async function searchSender(traces, recording, scripts, look) {
+  const missed = [];
+  for (const { number } of scripts.slice(0, MOST_SCRIPTS)) {
+    const name = `${recording}:${number}`;
+    try {
+      let threads = 1;
+      for (let thread = 1; thread <= threads; thread++) {
+        const run = await traces.records(name, { thread });
+        ({ threads } = run);
+        const { others = [], ...found } = look(run.records);
+        if (found.handed) return { name, number, thread, ...found, notes: run.notes };
+        missed.push({
+          script: number,
+          handed_out_instead: others.slice(0, 5).map((o) => ({ went_to: o.to, times: o.times })),
+          ...(run.notes.length && { notes: run.notes }),
+        });
+      }
+    } catch (e) {
+      missed.push({ script: number, failed: e.message });
+    }
+  }
+  return { missed };
+}
+function chooseRequest(opened) {
+  const all = candidates(opened);
+  return {
+    note: all.length
+      ? 'Several requests hold something a script sent. Name one with event'
+      : 'No script sent anything in this recording',
+    requests: { total: all.length, items: all.slice(0, CHOICES).map((i) => itemLine(opened, i)) },
+  };
+}
+/** The request that was asked for and the scripts that sent it, or { choose } when it has to be named. */
+export function requestOf(opened, { event, script }) {
+  const all = event === undefined ? candidates(opened) : [opened.itemOf(event)];
+  if (event === undefined && all.length !== 1) return { choose: chooseRequest(opened) };
+  const [item] = all;
+  if (item.kind !== 'send') throw new Error(`Event ${event} is not a request. Leave event out to get a list`);
+  const scripts = script === undefined ? scriptsOf(opened, item) : [{ script: { id: -1 }, number: script }];
+  if (!scripts.length)
+    throw new Error('No script asked for this request, so nothing calculated it. why tells what did');
+  return { item, scripts };
+}
+
 export function payloadVerbs({ str, int, open, traces, book }) {
   const vmOf = async (name, thread) => {
     try {
@@ -74,39 +122,6 @@ export function payloadVerbs({ str, int, open, traces, book }) {
     } catch (e) {
       return { why: e.message };
     }
-  };
-  // Runs the scripts again, one after the other, until one is seen handing out what was sent.
-  const search = async (recording, scripts, is) => {
-    const missed = [];
-    for (const { number } of scripts.slice(0, MOST_SCRIPTS)) {
-      const name = `${recording}:${number}`;
-      try {
-        let threads = 1;
-        for (let thread = 1; thread <= threads; thread++) {
-          const run = await traces.records(name, { thread });
-          ({ threads } = run);
-          const { handed, others, odd } = findSent(run.records, is);
-          if (handed) return { name, number, thread, handed, odd, notes: run.notes };
-          missed.push({
-            script: number,
-            handed_out_instead: others.slice(0, 5).map((o) => ({ went_to: o.to, times: o.times })),
-            ...(run.notes.length && { notes: run.notes }),
-          });
-        }
-      } catch (e) {
-        missed.push({ script: number, failed: e.message });
-      }
-    }
-    return { missed };
-  };
-  const choose = (opened) => {
-    const all = candidates(opened);
-    return {
-      note: all.length
-        ? 'Several requests hold something a script sent. Name one with event'
-        : 'No script sent anything in this recording',
-      requests: { total: all.length, items: all.slice(0, CHOICES).map((i) => itemLine(opened, i)) },
-    };
   };
 
   return {
@@ -123,15 +138,10 @@ export function payloadVerbs({ str, int, open, traces, book }) {
       },
       async run({ recording, event, script, limit = 40 }) {
         const opened = open(recording);
-        const all = event === undefined ? candidates(opened) : [opened.itemOf(event)];
-        if (event === undefined && all.length !== 1) return choose(opened);
-        const [item] = all;
-        if (item.kind !== 'send') throw new Error(`Event ${event} is not a request. Leave event out to get a list`);
-        const scripts = script === undefined ? scriptsOf(opened, item) : [{ script: { id: -1 }, number: script }];
-        if (!scripts.length)
-          throw new Error('No script asked for this request, so nothing calculated it. why tells what did');
+        const { item, scripts, choose } = requestOf(opened, { event, script });
+        if (choose) return choose;
         const { part, is } = await sentBy(opened, item);
-        const found = await search(recording, scripts, is);
+        const found = await searchSender(traces, recording, scripts, (records) => findSent(records, is));
         const request = itemLine(opened, item);
         if (!found.handed) {
           return {
@@ -146,11 +156,13 @@ export function payloadVerbs({ str, int, open, traces, book }) {
         const named = (from, how) => [...from].filter(([, h]) => h === how).map(([name]) => reading(name));
         const fields = fieldsFrom(found.handed).map(({ name, text, from, steps }) => {
           const chosen = named(from, 'choice');
+          const maybe = named(from, 'maybe');
           const through = vm && steps.length ? instructionsOf(vm, steps, limit, book.handlers(vm).names) : [];
           return {
             data: fromPage('body', { field: name || part, value: cut(text) }),
             made_of: named(from, 'value'),
             ...(chosen.length && { chosen_by: chosen }),
+            ...(maybe.length && { maybe_made_of: maybe }),
             ...(through.length && { vm: through }),
           };
         });
@@ -169,9 +181,9 @@ export function payloadVerbs({ str, int, open, traces, book }) {
               }
             : { missing: `No VM was found in this script: ${why}` },
           ...(found.notes.length && { notes: found.notes }),
-          note: 'made_of went into the calculation, chosen_by only picked it from a table. A field without either is a constant, or was decided by a branch: what_if shows those. Seen in one replay of one recording.',
+          note: 'made_of went into the calculation, chosen_by only picked it from a table, maybe_made_of is in the same list or object and may not be in this field. A field without any is a constant, or was decided by a branch: what_if shows those. Seen in one replay of one recording.',
           next: vm
-            ? 'vm(recording, script, show: "code") is the whole program, and at once now. test changes one reading and checks that its field follows'
+            ? 'vm(recording, script, show: "code") is the whole program, and at once now. extract(recording, event, field) writes the code of one field as a small script. test changes one reading and checks that its field follows'
             : 'source(recording, event) shows the code. test changes one reading and checks that its field follows',
         };
       },

@@ -2,6 +2,7 @@
 import { decodersOf } from './decoders.js';
 import { deobfuscate } from './deobfuscate.js';
 import { runParts, sourceOf } from './step-traces.js';
+import { told, tryScript } from './try-script.js';
 import { fromPage } from './untrusted.js';
 
 const NAMES = {
@@ -47,7 +48,9 @@ export function deobfuscateVerbs(store, { str, int, hidden, alone, resolve = (na
       args: ['script'],
       need: ['script'],
       props: {
-        script: str('RECORDING:SCRIPT, such as 12:3 or live:3, or the path of a script (.js), which is run in the V8 test program'),
+        script: str(
+          'RECORDING:SCRIPT, such as 12:3 or live:3, or the path of a script (.js), which is run in the V8 test program',
+        ),
         after: int('Leave out this many lines, to read on', 0),
         limit: int('Maximum lines, default 400', 1, 100000),
       },
@@ -65,6 +68,23 @@ export function deobfuscateVerbs(store, { str, int, hidden, alone, resolve = (na
           code: fromPage('script', { text: lines.slice(after, end).join('\n') }),
           ...(lines.length > end && { more: `after: ${end}` }),
         };
+      },
+    },
+    try_script: {
+      about:
+        'Run a recorded page again offline with other code in the place of one of its scripts, and compare every field the page then sends with the recording. Without code, the script as deobfuscate writes it is tried: it proves on the whole page that the readable code still does the same. With code, it shows what a change does. The answer is same, different or undecided. Not for code made while the page ran, such as eval.',
+      args: ['script'],
+      need: ['script'],
+      props: {
+        script: str('RECORDING:SCRIPT of a saved session made with C1, such as 12:3'),
+        code: str('The whole text to run instead. Default: what deobfuscate makes of the recorded one'),
+      },
+      async run({ script, code }, step) {
+        const at = resolve(script);
+        const [, id, row] = /^(\d+):(\d+)$/.exec(at.name) ?? [];
+        if (!row) throw new Error('Give RECORDING:SCRIPT of a saved session, such as 12:3');
+        const text = code ?? (await open(script)).code;
+        return told(await alone(() => tryScript(at.store, Number(id), Number(row), text, { step })));
       },
     },
   };

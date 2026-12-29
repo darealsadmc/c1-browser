@@ -45,6 +45,7 @@ browsers
 built_in
 c1
 c1/picture
+calculations
 call
 called_by
 caller
@@ -196,6 +197,7 @@ machine
 made_by
 made_of
 matters
+maybe_made_of
 means
 measured
 megabytes
@@ -223,6 +225,7 @@ next_change
 not_called
 not_carried
 not_explained
+not_in_the_code
 not_proven
 not_readable
 not_run
