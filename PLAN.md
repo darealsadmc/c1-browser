@@ -188,7 +188,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 
 ## Taint and provenance
 
-- [x] Byte labels in V8 | M5 | 8 | JavaScript | Labels follow values through XOR, joined texts, tables and arithmetic, character by character. Worked out from the trace of every bytecode instead of inside V8: 5.5 million steps in 11 seconds and 460 MB
+- [~] Byte labels in V8 | M5 | 8 | JavaScript | Labels follow values through XOR, joined texts, tables and arithmetic, character by character. Worked out from the trace of every bytecode instead of inside V8: 5.5 million steps in 11 seconds and 460 MB. Missing: fields written in an object literal ({ a: x }), text spread into letters, arguments[0], computed keys, thrown values, generators, getters and private fields of the script lose their source without a word, as if they were constants; DataView and typedArray.set end in an error
 - [~] Rules for native calls | M5 | 6 | JavaScript | btoa, JSON, encodeURIComponent, join, slice and others are followed by character. Missing: WebCrypto, TextEncoder, typed arrays by byte, canvas
 - [ ] Cross-realm taint | M5 | 5 | C++ | Labels survive postMessage, structured clone and shared memory
 - [ ] Payload field origin | M5 | 3 | TypeScript | Click a field to see where it came from
@@ -229,7 +229,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] Page words never mixed with ours | M2 | 3 | JavaScript | Agents get everything a page could have written in marked objects; a hostile test page checks every reading command
 - [ ] Agent rights while reading a hostile page | M4 | 2 | JavaScript | Marks cannot force a model; an agent that has read untrusted text should have to ask before it opens another site or writes a note as fact
 - [ ] trace command | M4 | 1 | JavaScript | trace(vm)
-- [x] taint command | M5 | 1 | JavaScript | `c1 taint` and the verb `taint`: which readings are in each part of what a script handed to the browser
+- [~] taint command | M5 | 1 | JavaScript | `c1 taint` and the verb `taint`: which readings are in each part of what a script handed to the browser. Missing: it says that nothing left when a body is sent with fetch(url, { method, body }), because the literal loses its fields
 - [?] escalate command | M4 | 1 | JavaScript | Proposed: record deeper in steps, from network to scripts to VM trace
 - [ ] Browser home panel | M2 | 3 | TypeScript | Recordings, requests and scripts
 - [ ] Notebook panel | M2 | 2 | TypeScript | Notes beside the page being studied
