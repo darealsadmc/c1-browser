@@ -49,3 +49,14 @@ test('a trace that is too much to follow ends with words, and no other place is 
   assert.equal(others.length, 1);
   assert.match(noProgram({ chosen, others }).message, /stopped at step \d+ of the trace: it takes more than 0 seconds/);
 });
+
+test('functions of a program that call themselves come to an end', () => {
+  const heads = ['const f1 = function (n) {', 'const f1 = (n) => { // takes n; gives a number'];
+  for (const head of heads) {
+    const code = `function vm(n = INPUT) {\n  ${head}\n    if (n < 2) return n;\n    return f1(n - 1) + f1(n - 2);\n  };\n  return f1(n);\n}`;
+    const of = (n) => code.replace('INPUT', n);
+    assert.equal(run(withTurns(of(5), 15)), 5);
+    assert.throws(() => run(withTurns(of(5), 14)), { message: `${TURNS} 14 times` });
+    assert.throws(() => run(withTurns(of(2 ** 32), 1000)), { message: `${TURNS} 1000 times` });
+  }
+});

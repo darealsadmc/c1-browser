@@ -23,7 +23,15 @@ const PARTS = {
 const LISTS = ['leftOut', 'granted']; // Only there if something stands in them
 // How sure it is that this is the program of the page, see readingOf in src/vm-desk.js.
 const STATES = {
-  fits: ['Fits the recording', 'With the recorded input it gives the recorded result. No other input was tried'],
+  checked: [
+    'Checked',
+    'It gives the recorded result, and the same as the script for other inputs that stayed on the recorded ways',
+  ],
+  differs: [
+    'Wrong for new inputs',
+    'It gives the recorded result, and for another input something else than the script',
+  ],
+  fits: ['Fits the recording', 'It gives the recorded result. Too few other inputs say anything about it'],
   fixed: [
     'Takes nothing',
     'It gives the recorded result, and nothing from outside goes into it, so it gives the same each time',
@@ -164,7 +172,9 @@ function caution(tracer) {
   return el('p', { class: 'caution bad' }, left);
 }
 // How sure the program is, before the program itself.
-const fitsOnly = ({ state }) => state === 'fits' && el('p', { class: 'caution' }, STATES.fits.join('. '));
+const fitsOnly = ({ state, differs }) =>
+  /^(fits|differs)$/.test(state) &&
+  el('p', { class: 'caution' }, [...STATES[state], ...(differs ? [differs] : [])].join('. '));
 // Its result depends on them, so their number is always in sight. The list is a part of its own.
 const grantedCount = ({ granted = [] } = {}) => granted.reduce((sum, { alike }) => sum + alike, 0);
 function grantedLine(tracer) {
@@ -360,14 +370,16 @@ function candidates(app, reading, now) {
     ],
   }); // prettier-ignore
 }
-function readingText({ state, why, detail, compared }, taken) {
+function readingText({ state, why, detail, compared, differs, unchanged = [] }, taken) {
   const [title, about] = STATES[state];
   const part = (name, ...lines) => [el('h3', {}, name), ...lines.map((l) => el('p', {}, l))];
   return el(
     'div',
     { class: 'texts' },
     ...part(title, about),
+    ...(differs ? part('Wrong for this input', differs) : []),
     taken,
+    ...(unchanged.length ? part('Not changed in the trial', ...unchanged) : []),
     ...(detail ? part('Recorded, and given by the program', ...detail) : []),
     ...part('Compared', comparedText(compared)),
     ...part('Command', el('code', {}, CHECK)),
@@ -375,7 +387,7 @@ function readingText({ state, why, detail, compared }, taken) {
   );
 }
 // Whether what was lifted may be shown as the program.
-const isShown = ({ state }) => ['fits', 'fixed', 'assumed', 'open'].includes(state);
+const isShown = ({ state }) => ['checked', 'fits', 'fixed', 'assumed', 'differs', 'open'].includes(state);
 
 // ---- The whole view
 function stepBar(tracer) {

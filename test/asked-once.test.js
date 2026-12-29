@@ -59,6 +59,8 @@ const OTHERS = [[55, 2, 3], [55, 9, 3], [55, 2, 6], [55, 9, 2], [55, 120, 3], [1
 const result = (source) => (0, eval)(source); // Our own code, see above
 
 for (const [name, [begin, text]] of Object.entries(PROGRAMS)) {
+  // Another number for the cursor leads to another entry, so every trial of it leaves the recorded ways.
+  const state = begin === 'x[2]' ? 'fits' : 'checked';
   test(`what was the same each time is not taken for proven: ${name}`, { skip }, async () => {
     const code = asm(text);
     for (const recorded of RECORDED) {
@@ -67,7 +69,7 @@ for (const [name, [begin, text]] of Object.entries(PROGRAMS)) {
       // The second trace has a copy of the program, which shows what no step reached.
       const [records] = await traceOf(source, findDispatch(first).fetch);
       const choice = await chooseVm(records, resultOf);
-      assert.equal(readingOf(choice).state, 'fits');
+      assert.equal(readingOf(choice).state, state);
       const { lifted, explained } = choice.chosen;
       const made = decompile(lifted, explained);
       const stop = (why) => {
@@ -101,7 +103,7 @@ for (const [name, text] of Object.entries(SWAPS)) {
     for (const recorded of ENTRIES) {
       const [records] = await traceOf(swapping(code, recorded));
       const choice = await chooseVm(records, resultOf);
-      assert.equal(readingOf(choice).state, 'fits');
+      assert.equal(readingOf(choice).state, 'checked');
       const made = decompile(choice.chosen.lifted, choice.chosen.explained);
       const stop = (why) => {
         throw Object.assign(new Error(why), { isStop: true });
@@ -137,7 +139,7 @@ for (const [name, [text, recorded]] of Object.entries(PLACES)) {
     const [first] = await traceOf(source);
     const [records] = await traceOf(source, findDispatch(first).fetch);
     const choice = await chooseVm(records, resultOf);
-    assert.equal(readingOf(choice).state, 'fits');
+    assert.equal(readingOf(choice).state, 'checked');
     const made = decompile(choice.chosen.lifted, choice.chosen.explained);
     const stop = (why) => {
       throw Object.assign(new Error(why), { isStop: true });

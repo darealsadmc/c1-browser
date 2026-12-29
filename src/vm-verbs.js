@@ -80,11 +80,14 @@ const heldText = ({ key, value, step, outside }) =>
 const listText = (x) => (x.cells ? x.cells.map(heldText) : [x.text]);
 
 // How sure the choice of the dispatcher is, see src/candidates.js.
-const readingRow = ({ state, why, detail, assumed, compared, candidates }) => ({
+const readingRow = ({ state, why, detail, assumed, compared, trial, differs, unchanged, candidates }) => ({
   state,
   why: why.join('; '),
   compared,
-  ...((detail || assumed) && { data: fromPage('script', { detail, assumed }) }),
+  ...(trial && { trial }),
+  ...((detail || assumed || differs || unchanged) && {
+    data: fromPage('script', { detail, assumed, differs, unchanged }),
+  }),
   left_out: candidates
     .filter((c) => c.dropped)
     .map((c) => ({ dispatcher: c.number, times: c.times, opcodes: c.opcodes, why: c.dropped })),
@@ -92,16 +95,28 @@ const readingRow = ({ state, why, detail, assumed, compared, candidates }) => ({
 
 // Stands before the program itself: whoever asks only for the code has to see how sure it is.
 // What the program takes for granted comes first, also what it only does with a second recording: `rests`.
-const sureness = ({ reading }, rests) => {
+// What was tried with other inputs is the program of the first run and of one recording: `isTried`.
+const sureness = ({ reading }, rests, isTried) => {
   if (!reading) return {};
-  const { state, why } = reading.state === 'fits' && rests.length ? { state: 'assumed', why: [RESTS] } : reading;
-  const assumed = rests.length > 0 && { assumed: fromPage('script', { values: rests.slice(0, MOST_NAMED) }) };
-  return { state, why: why.join('; '), ...assumed };
+  const isGood = /^(checked|fits)$/.test(reading.state);
+  const other = isGood && rests.length ? { state: 'assumed', why: [RESTS] } : null;
+  const only = reading.state === 'checked' && !isTried ? { state: 'fits', why: [NOT_THIS_ONE] } : null;
+  const { state, why } = other ?? only ?? reading;
+  const { trial, differs, unchanged } = isTried ? reading : {};
+  return {
+    state,
+    why: why.join('; '),
+    ...(trial && { trial }),
+    ...(differs && { differs: fromPage('script', { text: differs }) }),
+    ...(rests.length && { assumed: fromPage('script', { values: rests.slice(0, MOST_NAMED) }) }),
+    ...(unchanged && { unchanged: fromPage('script', { values: unchanged }) }),
+  };
 };
+const NOT_THIS_ONE = 'only the program of the first run, from one recording, was tried with other inputs';
 
 // What looks like a dispatcher by what it does. Whoever has a program that gives the recorded result need not ask.
 const likeOne = (vm) => {
-  if (vm.reading?.state === 'fits') return [];
+  if (/^(fits|checked|differs)$/.test(vm.reading?.state)) return [];
   const share = (x) => (x === null ? null : Math.round(x * 100) / 100);
   return doingLikeOne(vm.records)
     .filter((place) => place.position)
@@ -352,7 +367,7 @@ const verbs = {
     const lines = listingOf(vm, run, other, named.names).map((r) => r.line);
     const { shown, more } = pageOf(lines, { after, limit });
     const columns = 'address opcode operands effect times';
-    const before = sureness(vm, vm.code(run, other).rests);
+    const before = sureness(vm, vm.code(run, other).rests, run === 1 && !other);
     return { ...before, total: lines.length, columns, data: fromPage('script', { lines: shown }), more };
   },
   code(vm, { run, other, after, limit = 400 }) {
@@ -360,7 +375,7 @@ const verbs = {
     const lines = code.split('\n');
     const { shown, more } = pageOf(lines, { after, limit });
     return {
-      ...sureness(vm, rests),
+      ...sureness(vm, rests, run === 1 && !other),
       total: lines.length,
       code: fromPage('script', { text: shown.join('\n') }),
       more,
@@ -385,7 +400,7 @@ export function vmVerbs(store, { str, int, hidden, alone, traces: open = vmOpene
   return {
     vm: {
       about:
-        "A VM in a page's script, with every step it ran. show picks the part. summary: dispatcher, runs, how much is explained. opcodes: what each handler does, as formulas that predict every recorded step; 9'1 is opcode 9 after its handler was replaced. listing: the program by instruction. code: the program as JavaScript; unexplained(opcode, address) has no formula. Its state says how sure it is: fits means that it gives the recorded result and that no other input was tried. tests: the formulas on a second trace with other input (against); untested means that no step had new values. values: what each value the VM keeps is. state: what it held at a step, what the step did and what changed; @5 is the step that wrote a value. value: one slot and all it was. origin: how it was made, back to readings, inputs and constants. uses: what it went into. sent: what reached the browser, with the steps that made it. A name after // was given with the tool name; ? means nobody else has checked it.",
+        "A VM in a page's script, with every step it ran. show picks the part. summary: dispatcher, runs, how much is explained. opcodes: what each handler does, as formulas that predict every recorded step; 9'1 is opcode 9 after its handler was replaced. listing: the program by instruction. code: the program as JavaScript; unexplained(opcode, address) has no formula. Its state says how sure it is: checked means that it gave the same as the script for at least 8 other inputs too, fits that it gives the recorded result and too few others say anything, differs names an input for which it is wrong. tests: the formulas on a second trace with other input (against); untested means that no step had new values. values: what each value the VM keeps is. state: what it held at a step, what the step did and what changed; @5 is the step that wrote a value. value: one slot and all it was. origin: how it was made, back to readings, inputs and constants. uses: what it went into. sent: what reached the browser, with the steps that made it. A name after // was given with the tool name; ? means nobody else has checked it.",
       args: ['recording', 'show'],
       need: ['recording'],
       props: {

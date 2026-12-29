@@ -634,7 +634,12 @@ export class StepCheck {
     if (isText) {
       this.varint();
       for (let n = this.varint(); n; n--) this.varint();
-    } else for (let n = 0; n < 2; n++) this.p += this.varint();
+    } else {
+      for (let n = 0; n < 2; n++) {
+        const size = this.varint(); // Not in one statement with `p`, which varint() moves as well
+        this.p += size;
+      }
+    }
     return isText < 2 && this.p <= this.bytes.length;
   }
   // Nothing more comes.
