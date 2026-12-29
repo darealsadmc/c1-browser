@@ -1,5 +1,5 @@
 // The verb that runs a recorded session again with V8's hook on and tells what a script did inside (src/trace-run.js).
-import { callEvents, callGraph, endsEarly, programsOf, wasmEvents } from './call-trace.js';
+import { callEvents, callGraph, endsEarly, leavesOutBound, programsOf, wasmEvents } from './call-trace.js';
 import { leftNote } from './replay.js';
 import { doubts, follow, threadsOf } from './taint.js';
 import { madeNotes, traceRun } from './trace-run.js';
@@ -8,6 +8,8 @@ import { fromPage } from './untrusted.js';
 const LEVELS = ['calls', 'calls+natives', 'program', 'wasm'];
 const MOST = 200;
 const MODULE = 'wasm';
+const BOUND =
+  'this engine does not count calls of a built-in function that is bound, as in Math.imul.bind(null), or behind a Proxy';
 
 // Addresses of the scripts of a replay, by thread and number, to name what the hook only knows by number.
 function scriptsOf(records) {
@@ -204,6 +206,7 @@ export function traceVerbs(store, { str, int, flag, alone, sessionOf }) {
             ...(endsEarly(recording.records) && {
               cut: 'the trace became too long and ends early; these are lower bounds',
             }),
+            ...(level === 'calls+natives' && leavesOutBound(recording.records) && { not_counted: BOUND }),
             ...about(replay, made),
           };
         }),
