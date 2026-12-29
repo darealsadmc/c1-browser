@@ -114,8 +114,7 @@ export class Running {
     this.#number = first;
     this.#offset = 0;
     this.#read = 0;
-    this.#gaps =
-      first > 1 ? [`${first - 1} older parts were already removed to save room, so the beginning is missing`] : [];
+    this.#gaps = []; // Parts that were removed before the first one: the part itself says which one it is
   }
 
   // The browser only begins a part when it has written the one before to its end.
