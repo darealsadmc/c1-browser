@@ -11,6 +11,7 @@
 #include "third_party/blink/renderer/core/execution_context/agent.h"
 #include "third_party/blink/renderer/core/execution_context/execution_context.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_map.h"
+#include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_set.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_vector.h"
 #include "third_party/blink/renderer/platform/heap/persistent.h"
 #include "third_party/blink/renderer/platform/wtf/std_lib_extras.h"
@@ -136,9 +137,13 @@ uint64_t g_call = 1;  // Main thread only
 C1StyleUpdate* g_update = nullptr;
 const C1StyleAsks* g_asks = nullptr;
 
-// With :has() a change can reach any element.
-bool ReachesEverything(const Document& document) {
-  const RuleInvalidationData& rules = document.GetStyleEngine().C1RuleData();
+// Documents whose rules use :has(). There a change can reach any element.
+using Reaching = GCedHeapHashSet<WeakMember<const Document>>;
+Reaching& WithHas() {
+  DEFINE_STATIC_LOCAL(Persistent<Reaching>, documents, (MakeGarbageCollected<Reaching>()));
+  return *documents;
+}
+bool UsesHas(const RuleInvalidationData& rules) {
   return rules.NeedsHasInvalidationForClassChange() || rules.NeedsHasInvalidationForAttributeChange() || rules.NeedsHasInvalidationForIdChange() ||
          rules.NeedsHasInvalidationForPseudoStateChange() || rules.NeedsHasInvalidationForInsertionOrRemoval();
 }
@@ -152,6 +157,12 @@ void C1StyleChanged(Node& node) {
   auto result = TheBook().insert(&document, nullptr);
   if (result.is_new_entry) result.stored_value->value = MakeGarbageCollected<Changes>();
   result.stored_value->value->Add(node, g_call);
+}
+
+void C1StyleRules(const Document& document, const RuleInvalidationData& rules) {
+  if (!C1Recording() || !IsMainThread()) return;
+  if (UsesHas(rules)) WithHas().insert(&document);
+  else WithHas().erase(&document);
 }
 
 void C1StyleCallOver() {
@@ -188,7 +199,7 @@ std::optional<C1StyleAuthor> C1WhoStyled(const C1Asker* writer) {
   if (!C1StyleUpdate::Runs(document)) return C1StyleAuthor{Sure::kOneOf, writer ? *writer : C1Asker(), 0};
   const auto it = TheBook().find(&document);
   if (it == TheBook().end()) return C1StyleAuthor{writer ? Sure::kCertain : Sure::kNoScript, writer ? *writer : C1Asker(), writer ? 1u : 0u};
-  return it->value->WhoStyled(*element, writer, ReachesEverything(document));
+  return it->value->WhoStyled(*element, writer, WithHas().Contains(&document));
 }
 
 }  // namespace blink

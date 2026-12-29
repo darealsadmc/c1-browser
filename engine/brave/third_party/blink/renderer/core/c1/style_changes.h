@@ -15,10 +15,14 @@ namespace blink {
 class Document;
 class Element;
 class Node;
+class RuleInvalidationData;
 
 // The style of `node`, or of what is below or beside it, has to be worked out again. Call it where that is noted down. Who runs now did it;
 // without a running script it was the parser, the person or the browser.
 CORE_EXPORT void C1StyleChanged(Node& node);
+
+// The rules of the document were put together again.
+void C1StyleRules(const Document&, const RuleInvalidationData&);
 
 // While styles are worked out. The browser marks more elements then, which are no changes of their own. After the whole of it the changes are
 // done with.
