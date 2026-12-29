@@ -99,6 +99,9 @@ test('random codes hardly ever stay, however they are written', () => {
     'a serial number': () => code(large, 4, 4, 4),
     'all signs': () => code(small + large + digits, 8),
     'a card': () => code(digits, 4, 4, 4, 4),
+    'the address of a computer': () => `${100 + next(156)}.${next(256)}.${next(256)}.${next(256)}`,
+    'letters and digits by turns': () => Array.from({ length: 4 }, () => code(small, 1) + code(digits, 1)).join('-'),
+    'a telephone number with dots': () => code(digits, 2, 2, 2, 2, 2).replaceAll('-', '.'),
   };
   for (const [name, make] of Object.entries(forms)) {
     const stay = Array.from({ length: 1000 }, make).filter(isOrdinaryPart);
@@ -113,6 +116,6 @@ for (const [what, place] of [
   ['a long number with dots', 'pay/411.111.222.333'],
   ['a code of letters and digits by turns', 'join/r8-h6-a1-j8'],
 ])
-  test(`${what} is not in the copy`, { todo: 'What a shared recording keeps' }, (t) => {
+  test(`${what} is not in the copy`, (t) => {
     assert.ok(!shared(t, place).copy.includes(place.split('/')[1]));
   });

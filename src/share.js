@@ -76,7 +76,7 @@ const WORD = /^(?:[a-z]+|[A-Z]?[a-z]+(?:[A-Z][a-z]{2,})*|[A-Z]{1,12}|[a-z]{1,8}\
 const LONGEST_WORD = 20;
 const NOT_SPOKEN = /[bcdfghjklmnpqrstvwxz]{6}/i; // No vowel for so long
 const isWord = (word) => word.length <= LONGEST_WORD && WORD.test(word) && !NOT_SPOKEN.test(word);
-const DATE_OR_VERSION = /(?:19|20)\d\d([-_.])[01]\d\1[0-3]\d(?!\d)|\d{1,3}(?:\.\d{1,3}){1,3}(?!\d)/g;
+const DATE_OR_VERSION = /(?:19|20)\d\d([-_.])[01]\d\1[0-3]\d(?!\d)|(?<![\d.])\d{1,2}(?:\.\d{1,2}){1,2}(?!\.?\d)/g;
 // Words of addresses that C1 itself hardly says.
 const OF_ADDRESSES = new Set(
   `ajax api app assets async auth beacon blog bundle cdn cgi chl chunk collect common config core css dist en es fonts
@@ -96,6 +96,8 @@ export function isOrdinaryPart(part) {
   if (!pieces.every(isWord)) return false;
   if (part.replace(DATE_OR_VERSION, '').replace(/\D/g, '').length > 4) return false;
   const words = pieces.filter((piece) => /[a-z]/i.test(piece));
+  // `v2` is a version, `r8-h6-a1-j8` is a code.
+  if (words.filter((word) => /^[a-z]\d+$/i.test(word)).length > 1) return false;
   return words.filter(isKnown).length >= words.length * KNOWN;
 }
 const partsOf = (url) => new URL(url).pathname.split('/');
