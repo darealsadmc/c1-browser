@@ -1,5 +1,5 @@
 // What was the same each time it was recorded does not have to be the same for another input. A program that is called
-// `checked` gives the right result for it, or stops and says that nobody recorded this way.
+// `fits` gives the right result for it, or stops and says that nobody recorded this way.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { asm, calling, LIST, placing } from '../bench/input-choices.js';
@@ -67,7 +67,7 @@ for (const [name, [begin, text]] of Object.entries(PROGRAMS)) {
       // The second trace has a copy of the program, which shows what no step reached.
       const [records] = await traceOf(source, findDispatch(first).fetch);
       const choice = await chooseVm(records, resultOf);
-      assert.equal(readingOf(choice).state, 'checked');
+      assert.equal(readingOf(choice).state, 'fits');
       const { lifted, explained } = choice.chosen;
       const made = decompile(lifted, explained);
       const stop = (why) => {
@@ -101,7 +101,7 @@ for (const [name, text] of Object.entries(SWAPS)) {
     for (const recorded of ENTRIES) {
       const [records] = await traceOf(swapping(code, recorded));
       const choice = await chooseVm(records, resultOf);
-      assert.equal(readingOf(choice).state, 'checked');
+      assert.equal(readingOf(choice).state, 'fits');
       const made = decompile(choice.chosen.lifted, choice.chosen.explained);
       const stop = (why) => {
         throw Object.assign(new Error(why), { isStop: true });
@@ -137,7 +137,7 @@ for (const [name, [text, recorded]] of Object.entries(PLACES)) {
     const [first] = await traceOf(source);
     const [records] = await traceOf(source, findDispatch(first).fetch);
     const choice = await chooseVm(records, resultOf);
-    assert.equal(readingOf(choice).state, 'checked');
+    assert.equal(readingOf(choice).state, 'fits');
     const made = decompile(choice.chosen.lifted, choice.chosen.explained);
     const stop = (why) => {
       throw Object.assign(new Error(why), { isStop: true });
@@ -164,7 +164,7 @@ for (const [name, [text, recorded]] of Object.entries(PLACES)) {
   });
 }
 
-test('a constant that was the same as the argument is not called checked', { skip }, async () => {
+test('a constant that was the same as the argument is called assumed', { skip }, async () => {
   assert.equal(result(calling(6)), 90);
   const [records] = await traceOf(calling(6));
   const choice = await chooseVm(records, resultOf);

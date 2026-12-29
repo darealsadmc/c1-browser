@@ -8,6 +8,7 @@ import { DebuggerPlaces } from './debugger-places.js';
 import { importRecording } from './import.js';
 import { NETWORK, networkRecorder } from './network.js';
 import { PageMessages } from './page-messages.js';
+import { isCritical, isRestart, isShort } from './request-heads.js';
 import { pageText } from './pagetext.js';
 import { hadShields, judge, keepTape, leftNote, readRun, replaySwitches, tapeOf, tell } from './replay.js';
 
@@ -46,6 +47,7 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
   const track = (what, p) => { const q = p.catch(e => gap(what, e.message)).finally(() => pending.delete(q)); pending.add(q); };
 
   const again = replay && replayer(store, replay.id);
+  for (const u of again?.short ?? []) gap('replay-headers', `${u}: the capture kept only the headers of a 304 for an answer of the cache, so its content-type is missing. The page can come out differently`);
   const places = new DebuggerPlaces();
   const network = networkRecorder({ store, instance, cdp, places, targetOf: s => targets.get(s), track, inflight, known: id => again?.bodyOf(id) });
 
@@ -208,11 +210,13 @@ export async function captureQuiet(store, url, { label = '', idle = 2500, timeou
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
-function replayer(store, id) {
-  const exact = new Map(), loose = new Map();
+export function replayer(store, id) {
+  const exact = new Map(), loose = new Map(), short = new Set();
   const push = (m, k, r) => m.set(k, [...(m.get(k) ?? []), r]);
   const path = u => u.split(/[?#]/)[0];
   for (const r of store.all("SELECT * FROM requests WHERE instance=? AND status>0 AND type<>'Preflight' ORDER BY id", id)) {
+    if (isRestart(r)) continue;
+    if (isShort(r, exact.get(`${r.method} ${r.url.split('#')[0]}`) ?? [])) short.add(r.url);
     push(exact, `${r.method} ${r.url.split('#')[0]}`, r);
     push(loose, `${r.method} ${path(r.url)}`, r);
   }
@@ -222,7 +226,7 @@ function replayer(store, id) {
   for (const { hash } of store.all("SELECT DISTINCT hash FROM scripts WHERE instance=? AND kind<>'wasm' AND hash IS NOT NULL", id)) for (const name of digests(store.get(hash))) scripts.set(name, hash);
   const used = new Set();
   // Same URL in order; then same path (query strings often hold nonces); then repeat the last answer.
-  const serve = ({ request: { method, url }, networkId }) => {
+  const serve = ({ request: { method, url }, networkId, resourceType }) => {
     const a = exact.get(`${method} ${url.split('#')[0]}`) ?? [], b = loose.get(`${method} ${path(url)}`) ?? [];
     const r = a.find(x => !used.has(x.id)) ?? b.find(x => !used.has(x.id)) ?? a.at(-1) ?? b.at(-1);
     if (!r) return null;
@@ -230,10 +234,12 @@ function replayer(store, id) {
     if (networkId && r.resp_body) bodies.set(networkId, r.resp_body);
     const responseHeaders = Object.entries(JSON.parse(r.resp_headers ?? '{}'))
       .filter(([k]) => !/^(:|content-encoding$|content-length$|transfer-encoding$)/i.test(k))
+      // The browser would ask for the page once more and be given the answer to its next visit. No page can read these.
+      .filter(([k]) => resourceType !== 'Document' || !isCritical(k))
       .flatMap(([name, v]) => String(v).split('\n').map(value => ({ name, value })));
     return { responseCode: r.status, responseHeaders, body: store.get(r.resp_body).toString('base64') };
   };
-  return { serve, bodyOf: networkId => bodies.get(networkId), scriptOf: hash => scripts.get(hash) };
+  return { serve, short, bodyOf: networkId => bodies.get(networkId), scriptOf: hash => scripts.get(hash) };
 }
 // How V8 names the text of a script: SHA-256 of its UTF-8 or of its UTF-16, depending on the version. A script with another name is read.
 const digests = text => [text, Buffer.from(text.toString('utf8'), 'utf16le')].map(b => createHash('sha256').update(b).digest('hex'));

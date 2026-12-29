@@ -3,7 +3,7 @@
 `npm run benchmark` runs the automatic analysis over VMs whose answers are known and prints a table. Nothing is told to the analysis:
 it gets a script, a second one of the same VM with other input, and does what `c1 vm SCRIPT --against OTHER` does.
 
-    npm run benchmark -- own                      one part: own, random, others, blind; or a case such as hard/3
+    npm run benchmark -- own                      one part: own, random, others, known, blind; or a case such as hard/3
     npm run benchmark -- --json now.json          writes the numbers down
     npm run benchmark -- --against bench/benchmark/kept.json    which numbers got better or worse; ends with 1 if one got worse
     npm run benchmark -- --export FOLDER          scripts and known answers as files, to measure another tool with them
@@ -13,7 +13,7 @@ it gets a script, a second one of the same VM with other input, and does what `c
     npm run benchmark:versions                    what survives the next version of a VM, see below
 
 It needs the V8 test program (`C1_HOOK`). Two analyses run at once, each with at most 1.2 GB and one minute; `own`, `random` and `others`
-take about half a minute each, `blind` takes longer because nearly everything in it runs into a limit.
+take about half a minute each, `known` takes longer because nearly everything in it runs into a limit.
 A case ends after 60 s of computing. Other work on the computer does not change that. On the clock it has 5 minutes.
 
 ## What is counted
@@ -59,13 +59,27 @@ script gives, for all inputs. It also gives the scorer wrong formulas, which it 
 | others | 5 to 7 | js-confuser-vm with light, middle and strong settings: registers in one list, a table of handlers |
 | others | 3, 4 | js-vm-guard, plain and with its program packed: a stack, instructions that are lists, variables by name |
 | others | 5 | KrakVM: registers, every byte mixed with a rolling key, handlers that the program itself brings as text for `eval` |
-| blind | 7, 8 | `bench/blind`: written before its author had read the lifter; alone, and with another VM inside |
+| known | 7, 8 | `bench/blind`, the first blind VM: written before its author had read the lifter; alone, and with another VM inside. Its formulas were read since, see below |
 
 The known programs of `own` have hardly any choices, so all new inputs stay on recorded ways there. `random` exists because of that.
 
-**A second blind VM** is of another kind and not in this repository yet, so that nobody can suit the analysis to it. Only its results are
+**A second blind VM**, the part `blind`, is of another kind and not in this repository yet, so that nobody can suit the analysis to it. Only its results are
 here. Its file has the SHA-256 `e1db1a679ec9a39fe6efcdc9036a0c3250ac094455203519c63cee1fbfbff74d`; when the first one is read, it is added,
 and shows whether the repairs hold for more than the VM they were made for.
+
+**The first blind VM is not blind any more**, since 2026-12-29, 03:31 (+01:00). The worker vm, who writes the lifter, printed the formulas
+and the made code of `blind/checksum`, `blind/cipher` and `blind/answers` from traces of its own, to find out why they were not read. Its
+source files were not opened, but formulas show how a VM is built as well as the source does. So all of `bench/blind`, with `blind-nested`, which
+holds the same VM, counts as known, and so its part is called. The cases keep their names, `blind/checksum`, because issues and commits go
+by them. `first.json` keeps the old name of the part as well: it holds the one result that was blind.
+
+- Blind is only its first result, on 7985577: 0 of 2,841 instructions, no answer.
+- Everything later is not, that of d23cb41 included. At least e88ac40, a0204c9 and e09d21e were made with a look at it, and later 050c3c0.
+  Its good numbers say that the repairs work there, not that they work for a VM that nobody has seen.
+- Only the second blind VM can still say that. The worker vm has seen none of its code, trace or formulas, only results and one message
+  of an error.
+- From now on nobody who changes the lifter prints formulas or code of a blind program, also not from a trace. The benchmark gives numbers.
+  Faults are looked for with programs of our own.
 
 Limits: time and memory depend on the computer, and on a busy one a case can run into the minute that it did not need before. The known
 answers of js-virtualizer hold only the instructions that one of the inputs reaches, since the tool does not list them. For js-confuser-vm
@@ -238,7 +252,7 @@ What else stops it: the trace. It has to follow what a script makes, keep the co
 ## Results
 
 `bench/benchmark/first.json` has the numbers of the first run and stays as it is. `kept.json` has the newest ones. The first result of the
-blind VMs is the one from before anybody changed the lifter for them.
+blind VMs is the one from before anybody changed the lifter for them. Later results of the first one are those of a known VM.
 
 29 December 2026, one recording and a second one for comparison. **First** is the state of 7985577, **then** the one of 559ab68, with
 programs in texts over 1,024 characters (5f4f001), a repaired constant (4f060b4) and steps read faster (8e24243).
@@ -255,8 +269,8 @@ programs in texts over 1,024 characters (5f4f001), a repaired constant (4f060b4)
 | | then | 753 | 0 | 0 | 0 | 0, 0, 21 |
 | js-vm-guard | first | 408 | 0 | 0 | 0 | 0, 0, 18 |
 | KrakVM | first | 309 | 0 | 0 | 0 | 0, 0, 9 |
-| blind | first | 2841 | 0 | 0 | 0 | 0, 0, 24 |
-| | then | 2841 | 0 | 0 | 0 | 0, 0, 24 |
+| known, blind then | first | 2841 | 0 | 0 | 0 | 0, 0, 24 |
+| known | then | 2841 | 0 | 0 | 0 | 0, 0, 24 |
 | second blind VM | first | 657 | 0 | 0 | 0 | 0, **13**, 0 |
 
 What is not explained in `own` is code that none of the inputs runs. In `random` a part of it is run by other inputs than the recorded one.

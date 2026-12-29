@@ -139,7 +139,7 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   - `Opcodes`: every handler with its ways, the unexplained ones first. It can be given a name and a note, which stand wherever the
     opcode does. They are written as lines (`src/name-lines.js`, `interface/given-names.js`) for the store that agents use as well. No
     browser takes them yet, only the page served from a file.
-  - `Not checked`, `Checked`, `Takes nothing`, `Assumed` or `No program found` leads to `Reading`: what is taken
+  - `Not compared`, `Fits the recording`, `Takes nothing`, `Assumed` or `No program found` leads to `Reading`: what is taken
     for granted, what was compared, the command that does it, and the candidates with the reason each was dropped. The code of a
     program that takes something for granted has the same list above its first line.
   - A value opens with what made it, down to readings and constants, what it went into, and all it was.
