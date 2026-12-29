@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { cutOut } from '../src/extract.js';
-import { collect, filled, memory, spend, TooMuch, withLimit } from '../src/limit.js';
+import { filled, spend, TooMuch, withLimit } from '../src/limit.js';
+import { collect, memory } from '../src/platform.js';
 import { findSent } from '../src/payload.js';
 import { doubts, follow, threadsOf } from '../src/taint.js';
 import { sentBy } from '../src/vm-sent.js';

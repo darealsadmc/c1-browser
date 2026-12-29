@@ -1,8 +1,7 @@
 // An end for whatever follows values through a trace. A page decides how long its trace is and what is in it, so no
 // analysis may use as much memory or time as the page likes. Everything that loops or fills lists for a page calls
 // spend(); now and then that looks at the memory that is really in use.
-import v8 from 'node:v8';
-import vm from 'node:vm';
+import { collect, computed, memory } from './platform.js';
 
 const MEGABYTE = 1 << 20;
 const MOST_MEGABYTES = 1200; // More than before the analysis began. 8 million steps took 400
@@ -14,26 +13,6 @@ const LETTER = 8; // Bytes for one entry of a list
 
 export class TooMuch extends Error {
   name = 'TooMuch';
-}
-
-/** Bytes in use, and how many this process can use at all. */
-export function memory() {
-  const { used_heap_size: heap, external_memory: outside, heap_size_limit: most } = v8.getHeapStatistics();
-  return { used: heap + outside, most };
-}
-let gc;
-// Gives back what nobody uses any more, so that memory() tells what is really needed.
-export function collect() {
-  if (!gc) {
-    v8.setFlagsFromString('--expose-gc');
-    gc = globalThis.gc ?? vm.runInNewContext('gc');
-  }
-  gc();
-}
-// Seconds that this thread has computed.
-function computed() {
-  const { user, system } = process.threadCpuUsage?.() ?? process.cpuUsage();
-  return (user + system) / 1e6;
 }
 
 let run = null; // { before, most, until, seconds, where }
