@@ -116,7 +116,7 @@ const app = {
     }
     draw();
   },
-  rights: () => ({ level: 'read', sites: [], hidden: [], ...status?.agents, connected: undefined }),
+  rights: () => ({ level: 'read', sites: [], hidden: [], ...status?.agents, connected: undefined, levels: undefined }),
   // check, on or off. The browser says in its state how it went.
   async connect(what) {
     if (status?.claude) status.claude = { ...status.claude, doing: true };
@@ -538,7 +538,7 @@ function drawAgent() {
   const { connected, level } = status?.agents ?? {};
   const acts = level === 'ask' || level === 'act';
   $('agent').hidden = !connected;
-  if (connected) morphChildren($('agent'), el('div', {}, el('b', { class: 'cut' }, `agent attached  ${level === 'act' ? 'all sites' : acts ? 'allowed sites' : 'read only'}`), el('button', { class: 'plain', type: 'button', onclick: () => app.setAgents({ ...app.rights(), level: acts ? 'read' : 'off' }) }, 'Detach')));
+  if (connected) morphChildren($('agent'), el('div', {}, el('b', { class: 'cut' }, `agent attached  ${level === 'act' ? 'all sites' : acts ? 'allowed sites' : level === 'structure' ? 'structure only' : 'read only'}`), el('button', { class: 'plain', type: 'button', onclick: () => app.setAgents({ ...app.rights(), level: acts ? 'read' : 'off' }) }, 'Detach')));
 }
 
 // A sidebar cannot ask for a file, so it does that in a tab.

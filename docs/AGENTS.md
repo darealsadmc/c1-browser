@@ -6,17 +6,19 @@ The engine keeps the rights and writes down what an agent did. The tools (`src/`
 
 `C1 agents.json` in the profile, written by the browser, and the same object as `agents` in `chrome://c1/state` (there with `connected`):
 
-    {"level": "off" | "read" | "ask" | "act", "sites": ["shop.example"], "hidden": ["bank.example"], "redact": true, "pipe": "\\\\.\\pipe\\c1-..."}
+    {"level": "off" | "structure" | "read" | "ask" | "act", "sites": ["shop.example"], "hidden": ["bank.example"], "redact": true, "pipe": "\\\\.\\pipe\\c1-..."}
 
 - `sites`: where an agent may act on `ask`. `hidden`: what an agent never sees, on every level. A name also covers the names under it:
   `example.com` covers `www.example.com`. A port is part of a name only when it is written. The browser spells names the way addresses do
   (small letters, punycode, no dot at the end) and gives them back like that. When one entry is no name of a site, the whole order is
   refused: leaving the entry out would show an agent what somebody wanted to hide. An order without `hidden` keeps the sites that were hidden;
   only `"hidden": []` shows them again. An order without `sites` allows none.
+- `structure`: an agent sees how things hang together and no contents, see "Agents without contents". For the browser it is the same as
+  `read`; the tools hold the contents back. `levels` in `state` lists the levels this build knows, and the page offers no others.
 - `redact`: whether the tools hide secrets in their answers, see "Secrets of the person". The browser only keeps it. An order without it leaves
   it as it was, a file without it means true, and anything but true or false is refused. Changing it ends no connection.
 - A file that cannot be read means `off`, and is kept as `C1 agents.json.broken`: the rights in it may have been strict ones.
-- The pipe is there on every level but `off`. On `read` it takes only `C1.order` with `state` and `step/...`; everything else is refused.
+- The pipe is there on every level but `off`. On `structure` and `read` it takes only `C1.order` with `state` and `step/...`; everything else is refused.
 - On `ask` the browser itself refuses other sites: a tab can be used when its site is in `sites`, or when a person opened that site. A person
   opened it when the document was opened in a tab that no agent was attached to, and the page that led there had never been in the hands of
   an agent either. That counts for exactly this site (not the names under it) and as long as a tab still shows it.
@@ -82,6 +84,28 @@ What it does **not** do:
 
 `test/secrets-everywhere.test.js` and `test/secrets-browser.test.js` call every verb there is on visits full of planted secrets. A new verb
 without arguments in `test/every-verb.js` fails them.
+
+## Agents without contents
+
+On the level `structure` an agent gets events, causes, counts, sizes, places in code and names of browser APIs. Every text, body and value of
+a page is replaced: `<24 characters, 5f3a9c01d2e4>`. That is enough to answer "which request holds, unchanged, what this script read from
+storage" without knowing one word of either. The person chooses it in C1 under Agents, or starts the server with `c1 mcp --structure`; then
+it holds whatever C1 allows. `src/without-contents.js` does it, at the gate every answer, error and step of a long task passes.
+
+- **Nothing passes by default.** Everything in an object marked `untrusted_` is held back, with the names of its fields, because a page
+  chooses the names of headers. Notes and names of other agents are held back too: they may quote a page.
+- **C1's own sentences** often quote a page. Only pieces that stand in C1's source pass, the rest is replaced.
+- **Digests** are HMACs with a key that stays in the data folder (`digest.key`). They are equal for equal texts in all recordings of this
+  folder, and nobody can try out offline what a short text was. Texts under 8 characters get no digest, only their length.
+- **No questions about contents.** Tools that show or search contents refuse, and so do arguments that name a text or a part of one.
+  Otherwise an agent could spell out a value letter by letter.
+
+What it does not hold back: lengths and sizes, which can tell a lot about a short list of possible texts; that two texts are equal; which
+browser APIs a page used, and when; and whatever the agent reaches without C1. An agent that can also read files on this computer reads the
+recordings themselves.
+
+`test/without-contents.test.js` calls every verb on a visit full of planted words, and no word of that recording that C1's own source does
+not contain may be in an answer.
 
 ## Names that agents share
 
