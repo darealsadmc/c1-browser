@@ -2,6 +2,7 @@
 import { isSure } from './flows.js';
 import { gapsOf, heading, itemLine, limited, pageAt, pageNumber } from './follow.js';
 import { GROUPS, occurrences } from './occurrences.js';
+import { onlyCounted } from './property-reads.js';
 import { SECRET_HEADER } from './secret-sources.js';
 import { fromPage } from './untrusted.js';
 import { DIGESTS } from './digests.js';
@@ -83,6 +84,7 @@ export function unsearched(opened) {
     ...of(sends.filter((i) => i.cut || i.sentCut || i.unfinished).length, 'requests of which part was not recorded'),
     ...of(sends.filter((i) => bodies.get(i.id)?.packed).length, 'answers that could not be unpacked'),
     ...of([...raws.values()].filter(isCut).length, 'long values of which only the first part was recorded'),
+    ...of(onlyCounted(items), 'reads of a storage by name whose value is only counted'),
     ...of(scripts.filter((s) => s.source === undefined).length, 'scripts without a recorded text'),
   ];
 }

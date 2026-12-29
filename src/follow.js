@@ -3,6 +3,7 @@
 import { by, line, place } from './overview.js';
 import { LIVE } from './running.js';
 import { both } from './untrusted.js';
+import { MOST_VALUES, onlyCounted } from './property-reads.js';
 import { compare, MOST_NAMES, Visits } from './visits.js';
 
 const SHOWN = 20;
@@ -39,12 +40,18 @@ export const itemLine = (opened, item, more) =>
 
 // What a reader has to know before trusting that something is missing.
 export function gapsOf(opened) {
-  const { problems, dropped, unknownPlaces: left } = opened.session;
+  const { items, problems, dropped, unknownPlaces: left } = opened.session;
   const gaps = (opened.live?.gaps ?? []).map((detail) => ({ what: 'recording', detail }));
   gaps.push(...problems.slice(0, SHOWN).map((detail) => ({ what: 'recording', detail })));
   if (problems.length > SHOWN) gaps.push({ what: 'recording', detail: `${problems.length - SHOWN} more problems` });
   if (dropped.values) gaps.push({ what: 'memory', detail: `${dropped.values} old values had to make room` });
   if (dropped.bodies) gaps.push({ what: 'memory', detail: `${dropped.bodies} old request bodies had to make room` });
+  const rest = onlyCounted(items);
+  if (rest)
+    gaps.push({
+      what: 'recording',
+      detail: `${rest} reads by name gave values that are only counted: of one line the first ${MOST_VALUES} different ones are told`,
+    });
   if (left)
     gaps.push({
       what: 'hidden',

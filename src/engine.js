@@ -269,7 +269,7 @@ export class EngineItems {
     const realm = this.#realms.get(`${at}:${r.realm}`) ?? {};
     const place = { frame: realm.frame, home: realm, url: realm.url, time: r.time / 1e6 };
     const isWorker = realm.url && !realm.frame;
-    for (const { id, place: line, count, value, again } of this.#byName.answers(at, r.realm, r.fields.value, r.sequence)) {
+    for (const { id, place: line, count, value, again, isRest } of this.#byName.answers(at, r.realm, r.fields.value, r.sequence)) {
       const mark = [r.process, r.stream, id];
       if (again) {
         const key = `later:${mark}:${r.sequence}`;
@@ -292,7 +292,7 @@ export class EngineItems {
         name: STORED.name,
         how: 'read by name',
         count,
-        raw,
+        ...(isRest ? { isRest, value: '(more values of this line, only counted)' } : { raw }),
         who: stack[0],
         stack,
         cause: [at, 0],

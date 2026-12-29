@@ -179,6 +179,7 @@ changed, when a frame goes and when a thread ends. `src/last-counts.js` reads th
 `src/property-reads.js` makes events of them, in recordings of any age that hold answers: `read by name`, with the line and the value.
 
 - The name is taken from the code at that line: `.id` and `['id']`. For `[key]` it is not known.
+- Of one line the first 5,000 different values are an event each. All others are one event without a value (`isRest`), and `gaps` counts them.
 - How often: the answers minus the counted calls of `getItem()`, so the total of an API is exact where the counter is.
 - A line gets what is surely its own. Equal answers in a row are one entry with the first line, and can hold calls and other lines too, so it
   counts once for that line.
