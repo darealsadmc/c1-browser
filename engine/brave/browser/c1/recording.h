@@ -4,9 +4,11 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "base/files/file_path.h"
+#include "base/functional/callback.h"
 #include "base/no_destructor.h"
 #include "base/synchronization/lock.h"
 #include "base/threading/thread.h"
@@ -51,6 +53,24 @@ class Recording {
     uint64_t size;
   };
   std::vector<Part> parts() const;
+  // What is in the file after WriteOut(). `state` of a process, whose number is the one in the records:
+  //   whole     every record it had begun is in the file, except the `lost` ones, for which its ring was full
+  //   stopped   a thread of it stays in the middle of a record. What came after that record is missing
+  //   damaged   its ring held something that is no record, and is not read any more
+  //   ended     it ended meanwhile. Its RingEnd says the rest
+  // `counting`: threads that have counted calls and not written the numbers yet.
+  struct Written {
+    struct Process {
+      uint32_t number;
+      std::string_view state;
+      uint64_t lost, counting;
+    };
+    bool failed = false;  // The file cannot be written any more.
+    std::vector<Process> processes;
+  };
+  // Answers when every record that was begun before this call is in the file, or after a second with those that did not get there. No
+  // page has to do anything for it, so one that hangs does not hold it up. The answer comes to the sequence that asked.
+  void WriteOut(base::OnceCallback<void(Written)> done);
   // The file it is written to, or the folder with its parts.
   const base::FilePath& path() const { return path_; }
 

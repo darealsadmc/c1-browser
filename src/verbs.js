@@ -280,7 +280,7 @@ export function harness(store, { mask, typed = false } = {}) {
       throw e;
     }
     const isOpen = masks() && (verbs[name].acts !== undefined || input?.recording === 'live');
-    const filter = isOpen ? await settled() : undefined;
+    const filter = isOpen ? await settled(browser.written) : undefined;
     const isStored = TAKES_STORED.test(input?.code ?? input?.api ?? ''); // All its values are the person's, also short ones and those the recorder has not written down yet.
     const { result: whole, count } = cleared(input, answer, { isCode: CODE.has(name), isStored });
     // Only after the secrets are out: cut in two, one could not be recognised any more.

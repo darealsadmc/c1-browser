@@ -44,6 +44,7 @@ class AgentSession : public content::DevToolsAgentHostClient {
   };
   void Refuse(const Call& call, std::string_view why);
   void Order(const Call& call, const base::DictValue& params);
+  void SendState(int id, std::string state);
   // Why this may not be done, or nothing. Changes what Chromium should not have to guess.
   std::string Check(std::string_view method, base::DictValue& params, content::WebContents* contents);
   std::string CheckTarget(std::string_view method, const base::DictValue& params);

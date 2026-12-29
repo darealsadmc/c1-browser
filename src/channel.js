@@ -91,5 +91,16 @@ export function channel({ rights, connect = (r) => Cdp.overPipe(r.pipe) } = {}) 
     if (!rights().pipe) return;
     linked().then((cdp) => cdp.send('C1.order', { order: `step/${JSON.stringify({ tool, note })}` })).catch(() => {});
   };
+  // Everything recorded so far goes into the file. Nothing when no browser is open, or when it does not know this order.
+  open.written = async () => {
+    if (!rights().pipe) return undefined;
+    try {
+      const cdp = await linked();
+      const { state } = await cdp.send('C1.order', { order: 'written' });
+      return JSON.parse(state).written;
+    } catch {
+      return undefined;
+    }
+  };
   return open;
 }

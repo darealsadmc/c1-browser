@@ -119,6 +119,26 @@ keeps them ([INTERFACE.md](INTERFACE.md)). `--c1-no-record` turns this off.
 2. The browser process empties every ring 20 times a second, checks each record and appends it to the file.
 3. When a page process ends or crashes, the browser reads what is left and writes `RingEnd` with the number of lost records.
 
+### When everything is in the file
+
+The order `written` (`C1.order` of an agent, `Recording::WriteOut()` in the browser) answers when **every record that was begun before the
+browser process got the order is in the file**. The browser notes how far each ring is reserved at that moment and reads until it is there, so this is no
+matter of time. No page has to do anything for it. The answer is the state, whose last part is the one written to, with `written`:
+
+| Field | Meaning |
+|---|---|
+| `failed` | the file cannot be written any more, for example because the disk is full. Then nothing below holds |
+| `process` | the number that its records have. The network service is 4294967295 |
+| `state` | `whole`: every record it had begun is there, except the lost ones. `stopped`: after a second a thread was still in the middle of a record; what came after that is missing. `damaged`: its ring held something that is no record and is not read any more. `ended`: it ended after the question; its `RingEnd` says the rest |
+| `lost` | records it could not write because its ring was full, since it began |
+| `counting` | threads that have counted calls and not written the numbers yet |
+
+- **A page that hangs** in a loop is `whole`: its memory is read without its help. One that was halted while it wrote a record is `stopped`.
+- **A process that had ended before** is not named. Its ring was read to the end and its `RingEnd` is in the file.
+- **Not included** is what a page still holds itself: the last numbers of counted calls (at most a second old, see "Last numbers"),
+  recorded answers and turns (at most 100 ms while script runs), and a process so new that its ring has not reached the browser.
+- "In the file" means given to the system. A computer that loses its power can still lose it.
+
 `--c1-record=FILE` writes one file. An existing file is never overwritten, and a page process never learns the path. With
 `--c1-no-record` nothing is recorded and V8 runs its normal machine code.
 

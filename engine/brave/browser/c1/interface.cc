@@ -218,6 +218,24 @@ std::optional<std::string> OrderOfAgent(const std::string& order) {
   return base::WriteJson(StateOf()).value_or("{}");
 }
 
+void WriteOutForAgent(base::OnceCallback<void(std::string)> done) {
+  Recording* recording = Recording::Get();
+  if (!recording) return std::move(done).Run(base::WriteJson(StateOf()).value_or("{}"));
+  recording->WriteOut(base::BindOnce([](base::OnceCallback<void(std::string)> done, Recording::Written written) {
+    base::ListValue processes;
+    for (const auto& [number, state, lost, counting] : written.processes) {
+      processes.Append(base::DictValue()
+          .Set("process", static_cast<double>(number))
+          .Set("state", state)
+          .Set("lost", static_cast<double>(lost))
+          .Set("counting", static_cast<double>(counting)));
+    }
+    base::DictValue state = StateOf();
+    state.Set("written", base::DictValue().Set("failed", written.failed).Set("processes", std::move(processes)));
+    std::move(done).Run(base::WriteJson(state).value_or("{}"));
+  }, std::move(done)));
+}
+
 void RegisterInterface(Surroundings surroundings) {
   Around() = std::move(surroundings);
   Rules::Get().Load();

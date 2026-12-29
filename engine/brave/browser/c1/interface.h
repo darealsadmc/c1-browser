@@ -44,6 +44,9 @@ void RegisterInterface(Surroundings surroundings);
 // JSON, or nothing when the order is refused. An agent cannot change what agents may do, nor connect Claude, nor open a replay in
 // a second browser.
 std::optional<std::string> OrderOfAgent(const std::string& order);
+// The order "written": waits for Recording::WriteOut() and gives the same state, with {"written": {"failed", "processes": [{"process", "state",
+// "lost", "counting"}]}}. The last of its parts is the one that was written to.
+void WriteOutForAgent(base::OnceCallback<void(std::string)> done);
 
 }  // namespace c1
 
