@@ -16,8 +16,9 @@ export function measured({ isBytes, length, bits, signs, unexplained, numbers, l
   if (numbers !== undefined)
     return `${count(numbers)} numbers from ${least} to ${most}, ${count(different)} different, limit ${limit.numbers}`;
   if (isBytes) return `${count(length)} bytes that are no text`;
-  const letters = `${count(length)} letters, ${signs} different, ${bits} bits each`;
-  if (limit.length) return `${letters}; told from ${count(limit.length)} letters on`;
+  const at = more.from > 0 ? `from letter ${count(more.from + 1)}: ` : '';
+  const letters = `${at}${count(length)} letters, ${signs} different, ${bits} bits each`;
+  if (limit.unexplained === undefined) return `${letters}; told from ${count(limit.length)} letters on`;
   return [
     letters,
     `${count(unexplained)} not part of words, limit ${limit.unexplained} letters and ${limit.all_bits} bits in all`,

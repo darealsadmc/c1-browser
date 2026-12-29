@@ -6,6 +6,7 @@ import { pageModule } from './page-files.js';
 
 const { fieldRows, gapOf, headOf, measured } = await pageModule('packed-fields.js');
 const nameOf = (id) => `call ${id}`;
+const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
 test('a field is one row, whichever lists it stands in, and the unknown ones come first', () => {
   const letters = { at: 'd', length: 800, signs: 64, bits: 5.9, unexplained: 493, limit: { unexplained: 24, all_bits: 100 } }; // prettier-ignore
@@ -51,6 +52,11 @@ test('what is too short to tell, or as long as a digest, is not called unknown',
     ['sum', 'undecided', '32 hex digits, as long as an MD5'],
   ]); // prettier-ignore
   assert.equal(headOf({ state: 'undecided' }), 'Packed fields: undecided');
+  // One that looks packed has the length it could be told from as well, and is told by the letters no word explains.
+  const odd = Array.from({ length: 420 }, (_, i) => LETTERS[(i * i * 31 + i * 17 + (i >> 3) * 7) % 64]).join('');
+  const [unknown] = fieldRows(stateOf(JSON.stringify({ sig: odd })));
+  assert.equal(unknown.state, 'unknown');
+  assert.match(measured(unknown.measured[0]), /^420 letters, \d+ different.*; \d+ not part of words, limit \d+ letters and \d+ bits in all$/); // prettier-ignore
   // Made by calls that were seen, but only in part: what is measured does not decide it.
   const [part] = fieldRows({ undecided, fields: [{ at: 'id', isPacked: true, sure: false, steps: [1], missing: [] }] });
   assert.equal(part.state, 'undecided');
