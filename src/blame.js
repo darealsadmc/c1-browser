@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { testBuild } from './browser.js';
+import { leftOut } from './held-back.js';
 import { fromPage } from './untrusted.js';
 import { visit } from './visit.js';
 
@@ -139,6 +140,12 @@ function verdict({ ours, same, unsteady }, numbers, runs) {
     : 'Only numbers or addresses in the text differ, and they also change between two runs of the same browser.';
 }
 
+// What was left out can be the reason for anything that is seen, so nobody is blamed then.
+const partly = (said) =>
+  /^(Nothing|Only)/.test(said)
+    ? 'What may be told does not say whose fault it is, because something was left out. See left_out_are.'
+    : `Something was left out, so this is about the rest and does not say whose fault that is. ${said.split(', so ')[0]}.`;
+
 const rowsOf = (runs) => (list) => ({
   total: list.length,
   items: list.slice(0, SHOWN).map(({ what, text, why, plain, c1 }) => ({
@@ -154,13 +161,15 @@ const rowsOf = (runs) => (list) => ({
 // `plain` and `c1` are the visits of each browser.
 export function compareRuns(url, plain, c1) {
   const signs = sorted(plain, c1);
+  const left = [...plain, ...c1].reduce((n, r) => n + (r.left_out ?? 0), 0);
   const numbers = measured(plain, c1);
   const rows = rowsOf(plain.length);
   // Text and titles that are the same everywhere are what one expects.
   const shared = signs.same.filter((s) => PROBLEMS.has(s.what));
   return {
     url,
-    answer: verdict(signs, numbers, plain.length),
+    answer: left ? partly(verdict(signs, numbers, plain.length)) : verdict(signs, numbers, plain.length),
+    ...leftOut(left),
     runs: plain.length,
     differences: rows(signs.ours),
     measured: numbers,
@@ -174,7 +183,7 @@ export function compareRuns(url, plain, c1) {
 
 export async function blame(
   url,
-  { runs = 2, seconds = 5, timeout = 30000, headless = false, args = [], step = () => {} } = {},
+  { runs = 2, seconds = 5, timeout = 30000, headless = false, args = [], step = () => {}, mayTell } = {},
 ) {
   const { plain, c1 } = programs();
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-blame-'));
@@ -184,7 +193,7 @@ export async function blame(
     // By turns, so that a site that changes meanwhile changes for both.
     for (let n = 0; n < runs; n++) {
       step(n, runs, `Visit ${n + 1} of ${runs} in both browsers`);
-      const shared = { headless, args: all, seconds, timeout };
+      const shared = { headless, args: all, seconds, timeout, mayTell };
       seen.plain.push(await visit(url, { program: plain, ...shared }));
       seen.c1.push(await visit(url, { program: c1, record: path.join(folder, `${n}.c1rec`), ...shared }));
     }

@@ -181,7 +181,11 @@ export function harness(store, { mask, typed = false, structure = false, anySite
       about: 'Is it the site or is it us? Opens a page in unmodified Brave and in C1 by turns, each with an empty profile, and says what differs: errors, failed requests, processes that died, text, size and load time. What also changes between two runs of the same browser is listed apart. It only looks: nothing is clicked or solved, and nothing is saved.',
       args: ['url', 'runs'], need: ['url'],
       props: { url: str('http or https URL'), runs: int('Runs of each browser, default 2', 2, 5), seconds: int('How long to look at least, default 5', 1, 120), timeout: int('Limit per run in ms, default 30000', 1000, 180000), headless: flag('Run without windows. Otherwise they open outside the screen') },
-      run: ({ url, ...o }, step) => alone(() => blame(webUrl(url).href, { ...o, step })),
+      run: ({ url, ...o }, step) => {
+        const { href } = webUrl(url);
+        if (!held.mayName(href)) throw new Error(REFUSED);
+        return alone(() => blame(href, { ...o, step, mayTell: (place) => held.mayTell(place) }));
+      },
     },
     overview: { about: 'Summary of a watched session, page by page. Start here, then use events and why.', args: ['id'], props: { id: int('Instance id'), recording: RECORDING }, run: either('id', ({ id }) => overview(store, id), unsaved.overview) },
     events: {
