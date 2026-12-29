@@ -51,6 +51,7 @@ script gives, for all inputs. It also gives the scorer wrong formulas, which it 
 | own | 1 to 3 | `bench/compile.js`: shuffled opcodes; merged opcodes and junk; a program in a text |
 | own | 4 | programs with functions of their own. Only results are known, no single instructions |
 | own | 5, 6 | `bench/hard-vm.js` with a rolling key; a VM inside a VM |
+| eval | 5 | `bench/eval-vm.js`, ours: the machine is made with `eval` behind another number of empty lines each time, makes its handlers with direct `eval`, some anew before each run with other names, and works out the key of its program from its own source |
 | random | 2, 3 | functions made at random, with 0, 2, 4 and 8 places where the input decides |
 | others | 4, 6 | js-virtualizer, plain and behind js-confuser |
 | others | 5 to 7 | js-confuser-vm with light, middle and strong settings: registers in one list, a table of handlers |
@@ -205,3 +206,8 @@ a minute, and with a VM inside none ends within a minute. Nothing of it is expla
 
 **Second blind VM, first result:** another place is taken for the dispatcher in all three programs, in three to ten seconds. A loop of the
 script is shown as its program, without a word of doubt, and every answer of it is wrong. That is the worst result in this table.
+
+**Second blind VM, what vm knows of it:** since 2026-12-29 not nothing any more. On lead-try (ef02d7c) C1 gives no wrong answer there, and no
+right one: "No program was found". The worker vm got that whole message, with the place `compare:3:33`, how often it ran, how many numbers it
+read, and the reason "the numbers it reads pick no instructions that differ". How the VM is built was not told. A later result is that of a VM
+whose error message was known, not of an untouched one.
