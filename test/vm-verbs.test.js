@@ -76,7 +76,7 @@ test('a script that threw before its VM ran is told by how little ran', { skip }
 
 test('what an opcode without a formula did is shown as it was', { skip }, async (t) => {
   const { store, file } = desk(t);
-  const script = `var C=[1,1,3,2,0,0,1,3,2,2,1,0,1,1,3,2,0,0,1,4];(function(q){var r=[q,3,2,8],p=0,on=1,a;var H=[0,function(){a=C[p++];r[a]=C[p++]},function(){a=C[p++];r[a]=r[C[p++]]+r[C[p++]]},function(){r[2]=[7,8]},function(){on=0}];while(on)H[C[p++]]();return r[0]})(4)`;
+  const script = `var C=[1,1,3,2,0,0,1,3,2,2,1,0,1,1,3,2,0,0,1,4];(function(q){var r=[q,3,2,8],p=0,on=1,a;var H=[0,function(){a=C[p++];r[a]=C[p++]},function(){a=C[p++];r[a]=r[C[p++]]+r[C[p++]]},function(){r[2]=[7,[8]]},function(){on=0}];while(on)H[C[p++]]();return r[0]})(4)`;
   const { call } = harness(store);
   const recording = file('a.js', script);
   const summary = await call('vm', { recording });

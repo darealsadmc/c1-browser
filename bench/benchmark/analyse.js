@@ -8,6 +8,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { isDeepStrictEqual } from 'node:util';
 import { Ref } from '../../src/shadow.js';
+import { KINDS } from '../../src/source-slice.js';
 import { vmOpener } from '../../src/vm-recording.js';
 import { caseNamed } from './cases.js';
 import { watchMemory } from './child.js';
@@ -75,6 +76,9 @@ export function scoreLayer(layer, inputs, lifted, { listing, initial }) {
 
 const NOT_HELD = Symbol('not in the recording');
 
+const stop = (why) => {
+  throw Object.assign(new Error(why), { isStop: true });
+};
 // Something of the platform by its name. The script's own global names are not here.
 function platform(name) {
   try {
@@ -94,8 +98,24 @@ function valueOf(v, { cells }, globals, built = new Map()) {
   const known = globals.has(v.id) ? platform(globals.get(v.id)) : NOT_HELD;
   if (known !== NOT_HELD) return known;
   if (v.what === 'text') return v.about;
-  if (v.what !== 'Array' && v.what !== 'object') return NOT_HELD;
   if (built.has(v.id)) return built.get(v.id);
+  if (v.what === 'typed' && KINDS[v.about]) {
+    const own = [...cells].filter(([place]) => place.startsWith?.(`${v.id}.`));
+    const entries = own.map(([place, held]) => [Number(place.slice(`${v.id}.`.length)), held]);
+    const known = entries.filter(([key]) => Number.isInteger(key));
+    const list = new KINDS[v.about](cells.get(`${v.id}.length`) ?? known.reduce((n, [key]) => Math.max(n, key + 1), 0));
+    for (const [key, held] of known) list[key] = held;
+    built.set(v.id, list);
+    return list;
+  }
+  if (v.collection) {
+    built.set(v.id, new globalThis[v.collection]());
+    return built.get(v.id);
+  }
+  // Most programs only hold a function of the interpreter or compare it, so it matters only once it is called.
+  if (v.what === 'function') built.set(v.id, () => stop(`the function ${v.about} is not in the recording`));
+  if (v.what === 'function') return built.get(v.id);
+  if (v.what !== 'Array' && v.what !== 'object') return NOT_HELD;
   const made = v.what === 'Array' ? [] : {};
   built.set(v.id, made);
   if (v.what === 'Array') made.length = Number(v.about) || 0;
@@ -174,9 +194,6 @@ const MACHINE = {
 export function tryProgram(made, globals, test, args, { machine = MACHINE, tries = MOST_TRIES } = {}) {
   const { seen, given, world, outcome, answer } = test;
   const before = machine.computed();
-  const stop = (why) => {
-    throw Object.assign(new Error(why), { isStop: true });
-  };
   try {
     Object.assign(globalThis, world?.(given(structuredClone(args))));
     const [built, others] = [new Map(), new Map()];

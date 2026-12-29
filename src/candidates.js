@@ -10,6 +10,7 @@ import { decompile } from './decompile.js';
 import { explain } from './explain.js';
 import { isVm } from './is-vm.js';
 import { findDispatch, lift } from './lift.js';
+import { TooMuch } from './limit.js';
 import { tryOnRecorded } from './recorded-result.js';
 import { Ref, stepsOf } from './shadow.js';
 
@@ -41,17 +42,20 @@ export function workOf({ runs, steps, total }) {
 
 // Its first run began with nothing but the list it reads and values that its own code sets, such as `var bits = 0`, and
 // called nobody, so it gives the same for the same list. An input can be 0 or null as well.
-const isList = (value, program) => value === program || (value instanceof Ref && value.id === program);
+// `program` is the number of a list, or a text that is the program itself.
+const isList = (value, program) => (value instanceof Ref ? value.id : typeof value === 'string' && value) === program;
 const isWithoutInput = ({ params }, { steps, runs: [{ asWritten, program }] }) =>
   params.every(({ value, f }) => isList(value, program) || (!value && f?.[0] === 'var' && asWritten.has(f[1]))) &&
   steps.every((s) => s.stretches.every((x) => !x.calls.length));
 
 // A reader of data goes through its list from one end to the other as well.
 function askStraight(one, { hasOperands, isOneByOne, programs }) {
-  const { verdict: result, why } = one.tried;
+  const { verdict: result, why, isMissing } = one.tried;
   const straight = 'it read its list once from one end to the other';
   if (one.takesNothing)
     one.against.push(`${straight} and took nothing from outside, so it only unpacks what the list holds`);
+  // Something of what decodes a text is mostly missing, and what it gives without it is another text.
+  else if (isMissing) one.against.push(`${straight}, and ${why}`);
   else if (result === 'stopped' && !hasOperands)
     one.against.push(`${straight}, no instruction took an operand, and ${why}`);
   else if (result === 'stopped') one.doubts.push(straight);
@@ -64,8 +68,14 @@ function askStraight(one, { hasOperands, isOneByOne, programs }) {
  * are reasons why it is no VM. Give `lifted` and `explained` if they are known.
  */
 export async function judge(records, dispatch, runScript, known = {}) {
-  const { lifted = lift(records, { dispatch }) } = known;
-  const one = { dispatch, lifted, against: [], doubts: [], work: 0, tried: null };
+  const one = { dispatch, against: [], doubts: [], work: 0, tried: null };
+  try {
+    one.lifted = known.lifted ?? lift(records, { dispatch, limits: known.limits });
+  } catch (e) {
+    if (!(e instanceof TooMuch)) throw e;
+    return { ...one, against: [e.message], isTooMuch: true };
+  }
+  const { lifted } = one;
   if (!lifted.steps.length) return { ...one, against: ['no instruction could be cut out'] };
   // What was counted at this place and not cut out has become a part of the instruction before. The formula of that one
   // is right for the recorded input, so its result says nothing.
@@ -109,25 +119,26 @@ const isBetter = (a, b) => {
 
 /**
  * Tries the places that look like a dispatcher, the most used first, and gives { chosen, others }: the best one that
- * nothing speaks against, or null, and all others with the reasons why not.
+ * nothing speaks against, or null, and all others with the reasons why not. `limits` of each lift, see src/limit.js.
  */
-export async function chooseVm(records, runScript, first = findDispatch(records)) {
-  const all = first ? await judgeAll(records, runScript, first) : [];
+export async function chooseVm(records, runScript, first = findDispatch(records), limits) {
+  const all = first ? await judgeAll(records, runScript, first, limits) : [];
   const [best] = all.filter((one) => !one.against.length).sort(isBetter);
   const isSure = best?.tried?.verdict === 'same';
   const chosen = isSure ? best : ((await byItsCalls(records, runScript, all.length + 1)) ?? best ?? null);
   return { chosen, others: all.filter((one) => one !== chosen) };
 }
-async function judgeAll(records, runScript, first) {
+async function judgeAll(records, runScript, first, limits) {
   const { others, plain } = first;
   const all = [];
   const length = stepsOf(records).length;
   const places = [first, ...others.map((d) => ({ ...d, plain }))].slice(0, MOST);
   for (const [n, dispatch] of places.entries()) {
-    const one = { ...(await judge(records, dispatch, runScript)), number: n + 1 };
+    const one = { ...(await judge(records, dispatch, runScript, { limits })), number: n + 1 };
     all.push(one);
     // What picks code inside of a program that is understood is a part of it.
-    if (isEnough(one) || length * all.length > MOST_READ) break;
+    // Another place needs as much as this one.
+    if (isEnough(one) || one.isTooMuch || length * all.length > MOST_READ) break;
   }
   return all;
 }
@@ -145,7 +156,7 @@ async function byItsCalls(records, runScript, number) {
 }
 
 /**
- * How sure the reading is: { state, why, detail, candidates }.
+ * How sure the reading is: { state, why, detail, compared, candidates }.
  *   checked   its program gives the recorded result
  *   fixed     the same, but nothing from outside went into it. That says little: a value that was worked into it by
  *             mistake would look like this too
@@ -154,6 +165,8 @@ async function byItsCalls(records, runScript, number) {
  *   open      that could not be tried, `why` says what for
  *   wrong     something speaks against it, and a person opened it all the same
  *   none      something speaks against every place
+ * `compared` is what was held against the recording: `returned`, what the call gave, or `left`, what the script read
+ * afterwards in its memory or in variables of the page.
  * Only `assumed` and `detail`, here and of each candidate, can hold text of the page.
  */
 export function readingOf({ chosen, others }) {
@@ -170,11 +183,13 @@ export function readingOf({ chosen, others }) {
   if (!chosen)
     return { state: 'none', why: ['no place was found whose program gives what the script got'], candidates };
   const { tried, against, doubts, takesNothing, rests = [] } = chosen;
-  const says = (state, why) => ({ state, why, detail: tried?.detail, candidates });
+  const says = (state, why) => ({ state, why, detail: tried?.detail, compared: tried?.compared, candidates });
   if (against.length) return says('wrong', against);
-  if (tried.verdict !== 'same') return says('open', doubts);
+  // One that was not run, as in a page, rests on the same things.
+  const assumed = rests.length ? { assumed: rests.slice(0, MOST_NAMED) } : {};
+  if (tried.verdict !== 'same') return { ...says('open', doubts), ...assumed };
   if (takesNothing) return says('fixed', [SAME_EACH_TIME, tried.why, ...doubts]);
-  if (rests.length) return { ...says('assumed', [RESTS, tried.why, ...doubts]), assumed: rests.slice(0, MOST_NAMED) };
+  if (rests.length) return { ...says('assumed', [RESTS, tried.why, ...doubts]), ...assumed };
   return says('checked', [tried.why, ...doubts]);
 }
 
