@@ -13,7 +13,7 @@ const SITE = {
 const key = (name) => `document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '${name}', bubbles: true }))`;
 const text = (id) => `document.getElementById('${id}').innerText`;
 const row = (box, words) =>
-  `[...document.querySelectorAll('${box} .row')].find((r) => r.innerText.includes(${JSON.stringify(words)}))`;
+  `[...document.querySelectorAll('${box} .row')].find((r) => [r, ...r.querySelectorAll('[title]')].some((e) => (e.innerText + ' ' + e.title).includes(${JSON.stringify(words)})))`;
 
 test(
   'the navigator leads to code, the pane follows a row, and details go back',
@@ -54,3 +54,23 @@ test(
     await until('the panes', () => next(`!document.getElementById('nav').hidden && !document.getElementById('dock').hidden`), (x) => x); // prettier-ignore
   },
 );
+
+test('a name that is shown shorter is copied whole, a piece of it as it is', { skip, timeout: 60000 }, async (t) => {
+  const code = 'navigator.hardwareConcurrency; navigator.language;';
+  const home = await serve(t, { ...SITE, '/a.js': ['text/javascript', code] });
+  const browser = await start(t, { args: ['--window-size=1400,900'] });
+  await browser.open(`${home}/`);
+  const c1 = await browser.open('chrome://c1/#Trace');
+  await until('events', () => c1(`!!${row('#view', 'hardwareConcurrency')}`), Boolean);
+  await c1(key('g'));
+  const cell = `[...document.querySelectorAll('#view .row > *')].find((c) => c.title === 'Navigator.hardwareConcurrency')`;
+  const shown = await until('a shorter name', () => c1(`${cell}?.innerText`), (s) => s?.includes('…')); // prettier-ignore
+  const copied = (to) =>
+    c1(`(async () => {
+      const text = document.createTreeWalker(${cell}, NodeFilter.SHOW_TEXT).nextNode();
+      getSelection().setBaseAndExtent(text, 0, text, ${to});
+      return (await import('./rows-in-sight.js')).markedText();
+    })()`);
+  assert.equal(await copied(shown.length), 'Navigator.hardwareConcurrency');
+  assert.equal(await copied(3), 'Nav');
+});

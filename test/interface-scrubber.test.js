@@ -13,6 +13,9 @@ later(1200,()=>{screen.width;fetch('/end').then(()=>document.title='done')});`],
   '/end': ['text/plain', 'ok'],
 };
 const textOf = id => `document.getElementById('${id}').innerText`;
+// With the whole names, of which a narrow column shows only a part.
+const seen = `(() => { const names = [...document.querySelectorAll('#view .row')].map(r => [...r.children].map(c => c.title || c.innerText).join(' '));
+  return [document.querySelector('#view [role=columnheader]')?.parentElement.innerText, ...names].join(' '); })()`;
 const tab = name => `[...document.querySelectorAll('#tabs button')].find(b => b.textContent === '${name}').click()`;
 const key = k => `document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '${k}', bubbles: true }))`;
 // Presses the strip at a share of its width, and lets go at another.
@@ -26,7 +29,7 @@ test('the views show the state at a chosen moment, and events can be stepped thr
   await until('the site to finish', () => site('document.title'), s => s === 'done');
   const c1 = await browser.open('chrome://c1/#Trace');
   await c1("document.getElementById('find').value = 'kind:take'; document.getElementById('find').oninput({ target: document.getElementById('find') })");
-  await until('all readings', () => c1(textOf('view')), s => /language[^]*hardwareConcurrency[^]*Screen\.width/.test(s));
+  await until('all readings', () => c1(seen), s => /language[^]*hardwareConcurrency[^]*Screen\.width/.test(s));
   // Nobody knows how long the page took to load, so the places on the strip come from the times of the readings.
   const [first, middle, last] = await c1("[...document.querySelectorAll('#view .row')].map(r => Number(r.children[0].innerText))");
   // The strip says which second is under the pointer; at its right edge the end, which grows with the recording.
@@ -36,7 +39,7 @@ test('the views show the state at a chosen moment, and events can be stepped thr
     return time / Number.parseFloat(await c1(textOf('tip')));
   };
   await c1(tab('API'));
-  await until('the table', () => c1(textOf('view')), s => /Calls[^]*Screen\.width/.test(s));
+  await until('the table', () => c1(seen), s => /Calls[^]*Screen\.width/.test(s));
   assert.equal(await c1("document.getElementById('strip').hidden"), false);
 
   // Three pixels before the second reading it is not there yet, three after it is. The last one is in neither.
@@ -44,10 +47,10 @@ test('the views show the state at a chosen moment, and events can be stepped thr
   const place = await share(middle);
   t.diagnostic(`readings at ${[first, middle, last].join(', ')} s, the second at ${place.toFixed(3)} of the strip, 3 pixels are ${near.toFixed(4)}`);
   await c1(drag(place - near));
-  const before = await until('the moment before', () => c1(textOf('view')), s => !/Screen\.width|hardwareConcurrency/.test(s));
+  const before = await until('the moment before', () => c1(seen), s => !/Screen\.width|hardwareConcurrency/.test(s));
   assert.match(before, /language/);
   await c1(drag(place + near));
-  const then = await until('the moment after', () => c1(textOf('view')), s => /hardwareConcurrency/.test(s));
+  const then = await until('the moment after', () => c1(seen), s => /hardwareConcurrency/.test(s));
   assert.doesNotMatch(then, /Screen\.width/);
   assert.match(await c1("document.getElementById('head').textContent"), /^t \d+\.\d+ ×$/);
 
@@ -64,6 +67,6 @@ test('the views show the state at a chosen moment, and events can be stepped thr
   await c1("document.getElementById('head').click()");
   await until('the end again', () => c1("document.querySelectorAll('.row[data-later]').length"), n => n === 0);
   await c1(drag(await share((first + middle) / 2), await share((middle + last) / 2)));
-  await until('only the range', () => c1(textOf('view')), s => /hardwareConcurrency/.test(s) && !/language|Screen\.width/.test(s));
+  await until('only the range', () => c1(seen), s => /hardwareConcurrency/.test(s) && !/language|Screen\.width/.test(s));
   assert.equal(await c1("document.getElementById('span').value"), 'drag');
 });

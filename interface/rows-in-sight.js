@@ -2,6 +2,7 @@
 // for as long as it is there: what somebody marked stays that text while they scroll, and copying takes it from the
 // list, so rows that are not drawn are in it too.
 import { morph } from './morph.js';
+import { CUT } from './short-names.js';
 
 const lists = new WeakMap(); // Box -> { list, count, textsOf, partsOf, nameOf }
 const numbers = new WeakMap(); // Element of a row -> its place in the list
@@ -135,7 +136,10 @@ function textOf(box, range) {
   const start = pointIn(box, range.startContainer, range.startOffset, false);
   const end = pointIn(box, range.endContainer, range.endOffset, true);
   const isOneCell = start.n === end.n && start.part === end.part;
-  if (isOneCell && isShort(box, start, textsOf(start.n))) return undefined;
+  if (isOneCell && isShort(box, start, textsOf(start.n))) {
+    // With the place where letters are left out in it, the name is meant and not what is drawn of it.
+    return String(range).includes(CUT) ? lineOf([textsOf(start.n)[start.part]], 2) : undefined;
+  }
   const lines = [];
   for (let n = start.n; n <= end.n; n++) {
     const texts = textsOf(n);

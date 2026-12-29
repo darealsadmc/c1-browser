@@ -1,7 +1,7 @@
 // Names in a column that is too narrow for them. What tells two of them apart stays, and two names that differ never
 // look the same. A name can have two parts with two spaces between them: its own, and where it is from. Its own part
 // stays whole as long as it fits.
-const CUT = '…';
+export const CUT = '…';
 const FEWEST = 4; // Letters of the second part, the two spaces with them, below which it says nothing
 
 // Of what is left the end gets more: that is where a file or a property is named.
