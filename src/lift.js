@@ -392,6 +392,12 @@ function cut(records, dispatch, about, most) {
     isAsRead = false;
   };
   const pieces = new Map(); // Where pieces of a program come from -> the program
+  // Asked for every part of every formula, and a node never changes, so each is worked out once.
+  const units = new WeakMap();
+  const unitAt = (node) => {
+    if (!units.has(node)) units.set(node, unitOf(node, pieces));
+    return units.get(node);
+  };
   const waiting = []; // Runs that stand still because one of their instructions started the interpreter again
   const held = new Map(); // Place in a list -> the last number in it, for runs whose position moves in a list
   const counted = (name, v) => {
@@ -413,16 +419,44 @@ function cut(records, dispatch, about, most) {
   // -----------------------------------------------------------------------------------------------------------------
   // The address of the next instruction. `C[p++]` makes a number of it first, which it is anyway.
   const goalOf = (next) => {
-    const { address } = unitOf(next, pieces);
+    const { address } = unitAt(next);
     return address.op === 'number' ? address.args[0] : address;
   };
   // `next`: the read that fetched the next opcode, when the stretch ends with one.
   let size = 0;
   let isAsRead = false; // Name the places that a value was read from, not what was written there before
+  let deepest = 0;
+  let isTooLong = false;
+  // Formulas of this stretch by their node, one map with a next instruction and one without. A value that is used many
+  // times is worked out once, but counts for the limits each time.
+  let worked = new Map();
   const formula = (node, next, depth = 0) => {
     // A value that is used twice doubles its formula, so few steps can make one that fills the memory.
     size = depth ? size + 1 : 0;
-    if (depth > DEEPEST || size > MOST_PARTS) return ['given', 'too long'];
+    deepest = depth ? Math.max(deepest, depth) : 0;
+    if (depth > DEEPEST || size > MOST_PARTS) {
+      isTooLong = true;
+      return ['given', 'too long'];
+    }
+    if (isAsRead || !node.args.length) return formulaOf(node, next, depth);
+    if (!worked.has(next)) worked.set(next, new Map());
+    const mine = worked.get(next);
+    const known = mine.get(node);
+    if (known && size + known.parts <= MOST_PARTS && depth + known.height <= DEEPEST) {
+      size += known.parts;
+      deepest = Math.max(deepest, depth + known.height);
+      return known.f;
+    }
+    const before = { size, deepest, isTooLong };
+    deepest = depth;
+    isTooLong = false;
+    const f = formulaOf(node, next, depth);
+    if (!isTooLong) mine.set(node, { f, parts: size - before.size, height: deepest - depth });
+    deepest = Math.max(deepest, before.deepest);
+    isTooLong ||= before.isTooLong;
+    return f;
+  };
+  const formulaOf = (node, next, depth) => {
     if (node === opcodeNode) return ['opcode'];
     if (next && node === goalOf(next) && node.op !== 'const' && !relative(node)) return ['to'];
     const of = (n) => formula(n, next, depth + 1);
@@ -441,12 +475,12 @@ function cut(records, dispatch, about, most) {
           return variable(placeName(node, names), v);
         }
         if (relative(node)) return address(v, ['pc', 'here']);
-        const { program, address: from, memory } = unitOf(node, pieces);
+        const { program, address: from, memory } = unitAt(node);
         if (program === run.program && isIndex(from.v)) {
           const cell = memory ? `${program}.${from.v}` : node.cell;
           if (next && contains(node, next)) {
             stretch.reads.set(cell, v);
-            return ['next', from.v - unitOf(next, pieces).address.v];
+            return ['next', from.v - unitAt(next).address.v];
           }
           if (relative(from) || node === step.read) {
             stretch.reads.set(cell, v);
@@ -454,7 +488,8 @@ function cut(records, dispatch, about, most) {
           }
         }
         if (node.from && !isAsRead) return of(node.from);
-        stretch.reads.set(node.cell, v);
+        // A value that was decoded from the program has no place of its own.
+        if (node.cell) stretch.reads.set(node.cell, v);
         const f = [node.as ?? 'cell', of(object), of(key)];
         if (typeof object.v === 'string' && typeof key.v === 'string') stretch.known.set(JSON.stringify(f), v);
         return f;
@@ -530,8 +565,9 @@ function cut(records, dispatch, about, most) {
     states.isKind(step.n, step.kind);
   };
   const close = (next, ends) => {
+    worked = new Map();
     if (stretch.makes.length) withoutMaking();
-    const moved = moving && next ? moveTo(positionOf(unitOf(next, pieces).address)) : null;
+    const moved = moving && next ? moveTo(positionOf(unitAt(next).address)) : null;
     const isPosition = (name) => name === run.pc || name === moved?.name;
     if (first || step.n >= formulas) {
       if (states) keep(stretch.reads);
@@ -635,7 +671,7 @@ function cut(records, dispatch, about, most) {
     if (`${kind}:${place(f, i)}` !== dispatch.site) return;
     const read = follow(value, dispatch.path);
     if (read?.op !== 'cell' || !isMemory(...read.args)) return;
-    const { program: id, address: key, memory = read.args[0].v } = unitOf(read, pieces);
+    const { program: id, address: key, memory = read.args[0].v } = unitAt(read);
     // Behind a call that left the VM, the interpreter that runs now is another one.
     const from = step ? shadow.frames.findIndex((frame) => frame.id === run.frame) : -1;
     const entered = from < 0 ? -1 : shadow.frames.findIndex((frame, n) => n > from && frame.outside);

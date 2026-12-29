@@ -11,23 +11,30 @@ export { num };
 export const isNum = (f) => f[0] === 'num' && typeof f[1] === 'number';
 const isWord = (f) => f[0] === 'num' && typeof f[1] === 'string';
 
-// Calculates what is known.
-export const fold = (f) =>
-  change(f, (g) => {
-    const [op, a, b] = g;
-    if (op === '+' && a[0] === '+' && isNum(b)) return sum(a, b);
-    if (op === '+' && a[0] === '+' && isWord(b) && isWord(a[2])) return ['+', a[1], num(a[2][1] + b[1])];
-    if (op === 'call') {
-      const values = g.slice(3);
-      if (!values.every((x) => x[0] === 'num') || (g[2][0] !== 'num' && op !== 'fromCharCode' && a !== 'fromCharCode'))
-        return g;
-      const v = pure(a, g[2][0] === 'num' ? g[2][1] : undefined, values.map((x) => x[1])); // prettier-ignore
-      return v === UNKNOWN ? g : num(v);
-    }
-    if (op === 'typeof' && a[0] === 'num') return num(evaluate(g, {}));
-    if (!CALC[op] || !parts(g).every((x) => x[0] === 'num')) return g;
-    return num(CALC[op](...parts(g).map((x) => x[1])));
-  });
+// Calculates what is known. Unrolled loops put formulas into formulas, so each part is done once and then known.
+const folded = new WeakMap();
+export function fold(f) {
+  if (!folded.has(f)) {
+    const g = foldOne([f[0], ...f.slice(1).map((a) => (Array.isArray(a) ? fold(a) : a))]);
+    folded.set(f, g).set(g, g);
+  }
+  return folded.get(f);
+}
+const foldOne = (g) => {
+  const [op, a, b] = g;
+  if (op === '+' && a[0] === '+' && isNum(b)) return sum(a, b);
+  if (op === '+' && a[0] === '+' && isWord(b) && isWord(a[2])) return ['+', a[1], num(a[2][1] + b[1])];
+  if (op === 'call') {
+    const values = g.slice(3);
+    if (!values.every((x) => x[0] === 'num') || (g[2][0] !== 'num' && op !== 'fromCharCode' && a !== 'fromCharCode'))
+      return g;
+    const v = pure(a, g[2][0] === 'num' ? g[2][1] : undefined, values.map((x) => x[1])); // prettier-ignore
+    return v === UNKNOWN ? g : num(v);
+  }
+  if (op === 'typeof' && a[0] === 'num') return num(evaluate(g, {}));
+  if (!CALC[op] || !parts(g).every((x) => x[0] === 'num')) return g;
+  return num(CALC[op](...parts(g).map((x) => x[1])));
+};
 
 // Which places can be the same one. `own`: the lists that only the interpreter itself can reach, such as its
 // registers;

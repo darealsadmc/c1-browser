@@ -61,6 +61,16 @@ export function sum(a, b) {
 }
 const isRef = (v) => v instanceof Ref || typeof v === 'symbol';
 export const change = (f, make) => make([f[0], ...f.slice(1).map((a) => (isFormula(a) ? change(a, make) : a))]);
+const sizes = new WeakMap();
+/** How many parts a formula has. One that is used twice counts twice, as it does for whoever walks or prints it. */
+export function sizeOf(f) {
+  if (!sizes.has(f))
+    sizes.set(
+      f,
+      f.reduce((sum, a) => (isFormula(a) ? sum + sizeOf(a) : sum), 1),
+    );
+  return sizes.get(f);
+}
 export const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // `at`: { read(object, key), variable(name), object(name), pc, next, program, opcode, results }
