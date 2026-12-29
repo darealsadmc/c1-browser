@@ -101,6 +101,27 @@ test('a read behind a built-in function that can change the object says so', { s
   assert.ok(kinds.get(MAYBE).length > 0 && kinds.get(READ).length > kinds.get(MAYBE).length);
 });
 
+// `make` is a statement, and the function reads `key` of `it` once behind it.
+const kindBehind = async (make, key) => {
+  const links = new Links(await recordsOf(`(() => { ${make}; return it.${key}; })()`)).run();
+  const kinds = [];
+  for (let n = 0; n < links.events; n++) {
+    const { place, kind } = links.event(n);
+    if (kind !== WRITE && links.placeOf(place).key === key) kinds.push(kind);
+  }
+  return kinds.at(-1);
+};
+
+test(
+  'a pattern that was tested can have another lastIndex, and what Number and create were given stays',
+  { skip },
+  async () => {
+    assert.equal(await kindBehind(`const it = /x/g; it.lastIndex = 0; it.test('axb')`, 'lastIndex'), MAYBE);
+    assert.equal(await kindBehind(`const it = { a: 1 }; it.a = 2; Number(it)`, 'a'), READ);
+    assert.equal(await kindBehind(`const it = { a: 1 }; it.a = 2; Object.create(it)`, 'a'), READ);
+  },
+);
+
 test('registers come from a stretch of the same function, or from its caller', { skip }, async () => {
   const records = await recordsOf(programs.mixed);
   const links = new Links(records).run();
