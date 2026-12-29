@@ -83,7 +83,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] Pages survive recording | M2 | 2 | C++ | WASM compiled in the background ended the page, found on a Turnstile page that then hung for 48 seconds; such cases are now tests
 - [x] Crash notice | M2 | 2 | C++, JavaScript | When a page process dies, C1 says so with the last thing the site did and how the process ended. Before, a crash looked like a page that stopped by itself
 - [ ] Same page in plain Brave | M2 | 2 | JavaScript | One command opens a page in unmodified Brave and in C1 and says what differs, to answer "is it the site or is it us?"
-- [~] Build for daily use | M2 | 2 | C++ | Without Chromium's debug checks and with its speed tuning. Begun and stopped before it finished; waits until the planned features are done
+- [~] Build for daily use | M2 | 2 | C++ | Without Chromium's debug checks and with its speed tuning. Runs beside the work on features; about 8,500 of 50,000 files were compiled when it was taken up again
 - [x] Why C1 feels slower than Brave | M2 | 1 | JavaScript | Measured: our unmodified developer build is as slow as C1, up to 30 times slower than the released Brave at building pages. The build type is the cause, not the recording, which only shows in message storms
 - [x] Test windows out of sight | M2 | 1 | JavaScript | Browsers opened by tests stay off the screen, and a browser opened for a person starts on the ordinary start page instead of about:blank
 - [ ] Cheaper messages and WASM calls | M5 | 3 | C++ | The two places where recording costs most
@@ -438,3 +438,4 @@ Each is one line: `- [state] Topic | the contradiction | the outcome`. State: `x
 - [x] Whose scripts count | Brave runs scripts of its own in every page, and they were counted as the site's | Left out of all numbers and lists; `world:` in the filter shows them
 - [x] A counter that was called exact | The view called the counter of the engine exact, but it is only written at the 1st, 2nd, 4th, 8th call, so the true number can be almost twice as high | Shown as a least number everywhere until the engine writes last numbers
 - [x] One worker or several | The user asked for three agents at once, while one category at a time was the rule and there is one source tree and 16 GB of memory | Three workers with categories that touch different files. Each still finishes one feature before the next, only one changes the engine, and one heavy job runs at a time
+- [x] Release build now or after the features | It was stopped so that features come first, but the user wanted it to finish beside them | It runs at low priority. The engine worker writes code without touching the source tree meanwhile, because both builds read the same files
