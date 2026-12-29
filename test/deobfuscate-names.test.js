@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
 import { deobfuscate } from '../src/deobfuscate.js';
+import { machineryOf } from '../src/machinery.js';
+import { parse, scopesOf } from '../src/scopes.js';
 import { BROWSER, LANGUAGE } from '../src/standard.js';
 
 const VALUES = ['undefined', 'NaN', 'Infinity'];
@@ -93,4 +95,20 @@ test('a variable of the script that the page keeps for itself is not looked thro
   }
   const { code } = await deobfuscate('var list = [1, 2]; out.push(list[0]);');
   assert.match(code, /out\.push\(1\)/);
+});
+
+test('code that changes something built in stays when the decoders go', () => {
+  const source = (more) => `
+    var list = ['b', 'a'];
+    function decode(n) { return list[n]; }
+    (function (l) { l.push(l.shift()); ${more} })(list);
+    use('a');`;
+  const restOf = (more) => {
+    const text = source(more);
+    return machineryOf(scopesOf(parse(text)), text, new Set(['decode'])).rest;
+  };
+  assert.doesNotMatch(restOf(''), /shift|decode|list/);
+  assert.doesNotMatch(restOf('var o = {}; o.x = parseInt("1"); l[0] = l[0];'), /shift|decode|list/);
+  const changes = ['window.flag = 1;', 'parseInt = l;', 'String.prototype.x = 1;', 'self["a" + 1]++;', 'delete Math.imul;', '[Array.x] = l;']; // prettier-ignore
+  for (const more of changes) assert.ok(restOf(more).includes(more), more);
 });
