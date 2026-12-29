@@ -190,7 +190,9 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 - Diff (`src/run-diff.js`) compares two visits of this recording, or one of them with a kept recording or a file. Every thread is lined up by
   itself: first calls from the same line of code, then calls of the same name. `First value` goes to the first call that gave something
   else, `First path` to the first call that only one run made. Clocks, random numbers and the mouse differ in any two runs, so they are
-  only shown with `Clocks` and are never the first. What a recording lost looks like a call that was not made. The filter leaves the rows
+  only shown with `Clocks` and are never the first. Requests are lined up by themselves; one that was sent before a call of the page in one
+  run and after it in the other is a changed row with `order` (`src/request-order.js`). When no such call is of the same task, a timer can
+  be the reason, and the row is only shown with `Clocks`. Calls that are the same but came from another line are counted beside `the same`. What a recording lost looks like a call that was not made. The filter leaves the rows
   of which one side fits, by the fields inside of both recordings; the runs are lined up before that. The chosen time does not count here.
 - The cause of a request without a script (`src/asked-by.js`) is worked out when somebody opens it: the recorder has no stack for it, but
   the HTML, style sheet or `Link` header with its address is in the recording. If none has it, the gap stays.
