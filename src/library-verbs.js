@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { completeness, ENDING, isBundle, withBundle, writeBundle } from './bundle.js';
 import { importRecording } from './import.js';
+import { comparePrograms, lengthOf, programOf } from './kept-program.js';
 import { partsIn } from './opened.js';
 import { fromPage } from './untrusted.js';
 
@@ -17,7 +18,7 @@ function still(files) {
   return { copies, remove: () => fs.rmSync(folder, { recursive: true, force: true }) };
 }
 
-export function libraryVerbs(store, { str, int, open, summary, sessions }) {
+export function libraryVerbs(store, { str, int, open, summary, sessions, traces, book }) {
   const HIDES = 'This recording holds sites the person has hidden from agents, so only they can';
   const hides = ({ session }) => session.items.some((item) => item.veiled);
   const everySession = () => store.all('SELECT * FROM instances ORDER BY id DESC');
@@ -46,6 +47,14 @@ export function libraryVerbs(store, { str, int, open, summary, sessions }) {
       })),
     };
   };
+  // The decoded program of the VM in a script, with the text of the script it stands for.
+  const decoded = async (name) => {
+    const vm = await traces(name);
+    const own = book.interpreter(vm);
+    if (!own)
+      throw new Error('This trace does not hold the text of its script, so its program would belong to nothing');
+    return programOf(vm, own);
+  };
   const saved = (recording, label) => {
     const { session, files, instance } = open(recording);
     if (instance !== undefined) return { recording: String(instance), note: 'This session is saved already' };
@@ -64,8 +73,11 @@ export function libraryVerbs(store, { str, int, open, summary, sessions }) {
         'Put a recording into one file that can be replayed on another computer: pages, scripts, requests, cookies, and the answers the browser gave. Says what a replay will lack. The file holds secrets of the visit, so tell the person where it is and that share makes one without them. import reads it.',
       args: ['recording'],
       need: ['recording'],
-      props: { recording: str('live, the number of a saved session, or the name or path of a recording') },
-      run({ recording }) {
+      props: {
+        recording: str('live, the number of a saved session, or the name or path of a recording'),
+        script: int('A script with a VM: its decoded program goes in too, and check_program proves it elsewhere'),
+      },
+      async run({ recording, script }) {
         const opened = open(recording);
         if (hides(opened)) throw new Error(`${HIDES} put it into a bundle`);
         const { copies, remove } = still(opened.files);
@@ -78,8 +90,10 @@ export function libraryVerbs(store, { str, int, open, summary, sessions }) {
             .replace(/[-:]|\..*/g, '')
             .replace('T', '-');
           const file = path.join(folder, `c1-${time}${ENDING}`);
-          const { size } = writeBundle(copies, file, { url: from.instance(id).url });
-          return { file, size, ...replayable(from, id) };
+          const programs = script === undefined ? [] : [await decoded(`${recording}:${script}`)];
+          const { size } = writeBundle(copies, file, { url: from.instance(id).url, programs });
+          const told = programs.length && { programs: programs.map((p) => ({ script, instructions: lengthOf(p) })) };
+          return { file, size, ...told, ...replayable(from, id) };
         } finally {
           remove();
         }
@@ -111,8 +125,44 @@ export function libraryVerbs(store, { str, int, open, summary, sessions }) {
       run({ recording, label = 'browsing' }) {
         if (!isBundle(recording)) return saved(recording, label);
         if (/^[\\/]{2}/.test(recording)) throw new Error('A bundle must be on this computer');
-        const answer = withBundle(recording, (folder) => saved(folder, label));
-        return { ...answer, ...replayable(store, Number(answer.recording)) };
+        const { answer, programs } = withBundle(recording, (folder, programs) => ({
+          answer: saved(folder, label),
+          programs,
+        }));
+        const instance = Number(answer.recording);
+        for (const p of programs) {
+          const row = {
+            instance,
+            script: p.script,
+            start: p.start,
+            program: store.put(Buffer.from(JSON.stringify(p))),
+          };
+          store.insert('programs', row);
+        }
+        const next = programs.length && { next: 'check_program says whether the VM really runs the program in it' };
+        return { ...answer, ...next, ...replayable(store, instance) };
+      },
+    },
+    check_program: {
+      about:
+        'Prove the decoded program that came with a bundle: runs the script again offline here, decodes its VM, and compares every instruction. Without script, the scripts it has programs for.',
+      args: ['recording', 'script'],
+      need: ['recording'],
+      props: { recording: str('The number import gave'), script: int('The script with the VM') },
+      async run({ recording, script }) {
+        const opened = open(recording);
+        const kept = store.all('SELECT script, start, program FROM programs WHERE instance=?', opened.instance ?? -1);
+        if (!kept.length) throw new Error('No program came with this recording');
+        if (script === undefined) {
+          const items = opened.session.scripts.filter((s) => kept.some((k) => k.script === book.digest(s)));
+          return { total: kept.length, scripts: items.map((s) => ({ script: opened.scriptOf(s).script })) };
+        }
+        const now = await decoded(`${recording}:${script}`);
+        const own = kept.find((k) => k.script === now.script && k.start === now.start);
+        if (!own) throw new Error('The program that came with it is of another script or of another place in it');
+        const { differs, ...result } = comparePrograms(JSON.parse(store.get(own.program).toString()), now);
+        const rows = differs.map(({ run, address, ...words }) => ({ run, address, data: fromPage('script', words) }));
+        return { ...result, ...(rows.length && { items: rows }) };
       },
     },
   };

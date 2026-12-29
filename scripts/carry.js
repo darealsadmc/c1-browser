@@ -47,7 +47,18 @@ export class Folder {
   /** { text, conflicts } of our changes and theirs, both made to the same old text. */
   merged(old, ours, theirs) {
     const files = [this.#write('ours', ours), this.#write('old', old), this.#write('theirs', theirs)];
-    const { status, stdout } = this.#git(['merge-file', '-p', '--diff3', '-L', 'C1', '-L', 'before', '-L', 'new version', ...files]);
+    const { status, stdout } = this.#git([
+      'merge-file',
+      '-p',
+      '--diff3',
+      '-L',
+      'C1',
+      '-L',
+      'before',
+      '-L',
+      'new version',
+      ...files,
+    ]);
     if (status === null || status > 127) throw new Error('git merge-file could not read these files');
     return { text: stdout.toString(), conflicts: status };
   }
