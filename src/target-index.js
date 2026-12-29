@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS signed_texts(id INTEGER PRIMARY KEY, hash TEXT UNIQUE
 CREATE TABLE IF NOT EXISTS signs(id INTEGER PRIMARY KEY, text INTEGER, start INTEGER, stop INTEGER, size INTEGER, exact TEXT, form TEXT);
 CREATE TABLE IF NOT EXISTS sign_parts(part TEXT, sign INTEGER, PRIMARY KEY(part, sign)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS signs_text ON signs(text); CREATE INDEX IF NOT EXISTS signs_exact ON signs(exact);
-CREATE INDEX IF NOT EXISTS signs_form ON signs(form); CREATE INDEX IF NOT EXISTS scripts_hash ON scripts(hash);`;
+CREATE INDEX IF NOT EXISTS signs_form ON signs(form); CREATE INDEX IF NOT EXISTS main.scripts_hash ON scripts(hash);`;
 
 export class TargetIndex {
   #store;
