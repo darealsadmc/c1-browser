@@ -51,10 +51,14 @@ test('the program of a VM in a recorded page', options, async (t) => {
   assert.match(code.text, /navigator\.userAgent/);
   assert.match(code.text, /\/\/ never ran/);
   assert.doesNotMatch(code.text, /stopped/);
-  // What the VM held when it sent the hash is what it sent.
+  // The VM held the text that the recorded page sent, in the register that it gave to sendBeacon.
+  const [{ req_body: body }] = store.all("SELECT req_body FROM requests WHERE instance=? AND url LIKE '%/v'", id);
+  const sent = store.get(body).toString();
+  assert.match(sent, /^-?\d+$/);
   const { values, steps } = await call('vm', { recording: `${id}:${number}`, show: 'values' });
   const { name } = values.find((v) => v.role === 'registers').data;
   const last = await call('vm', { recording: `${id}:${number}`, show: 'state', step: steps - 1, limit: 100 });
   const { cells } = last.data.values.find((v) => v.name === name);
-  assert.ok(cells.some((c) => /^\[\d+\] = "-?\d+" /.test(c)));
+  const texts = cells.map((c) => /= "(-?\d+)" /.exec(c)?.[1]).filter(Boolean);
+  assert.deepEqual(texts, [sent]);
 });
