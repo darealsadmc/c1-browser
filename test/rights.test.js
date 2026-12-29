@@ -88,7 +88,7 @@ test('one answer has one list: what is hidden meanwhile stays hidden, and the an
   await assert.rejects(during(one, open), { message: CHANGED });
   write({ level: 'read', hidden: one });
   await assert.rejects(during(two), { message: CHANGED });
-  write({ level: 'read', hidden: one });
+  write({ level: 'read', hidden: [...one, ...one] });
   assert.equal(await during(open), 'told');
   assert.deepEqual(seen, ['one.example', 'one.example', 'one.example,two.example', 'one.example']);
   assert.deepEqual(hiddenIn(dir), open, 'and the next answer has the new one');

@@ -27,7 +27,7 @@ function namesIn(list, what) {
   if (list === undefined) return [];
   const names = Array.isArray(list) ? list.map((name) => (typeof name === 'string' ? asHost(name) : undefined)) : [];
   if (!Array.isArray(list) || names.includes(undefined)) throw new Error(`"${what}" is no list of sites`);
-  return names;
+  return [...new Set(names)];
 }
 function rightsIn(text) {
   const all = JSON.parse(text);

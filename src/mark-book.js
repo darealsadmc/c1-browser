@@ -38,16 +38,15 @@ export class MarkBook {
     if (place) row.place = JSON.stringify(place);
     this.#store.insert('marks', row);
   }
-  /** Every mark that was ever made, for the copy the page reads. */
-  all() {
-    return this.#store
-      .all('SELECT * FROM marks ORDER BY id')
-      .map(({ id: _, uid, thing, person, place: _place, ...m }) => ({
-        ...m,
-        id: uid,
-        on: JSON.parse(thing),
-        person: !!person,
-      }));
+  /** Every mark that was ever made. `places`: with whose it is, for the copy that other stores read. */
+  all({ places = false } = {}) {
+    return this.#store.all('SELECT * FROM marks ORDER BY id').map(({ id: _, uid, thing, person, place, ...m }) => ({
+      ...m,
+      ...(places && place && { place: JSON.parse(place) }),
+      id: uid,
+      on: JSON.parse(thing),
+      person: !!person,
+    }));
   }
 
   /** Those that count: the newest of the person and the newest of an agent on each thing, unless it was taken away. */

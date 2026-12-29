@@ -79,9 +79,9 @@ export class NameBook {
     const said = this.#fresh(path.join(profile, SAID), readNameLines);
     const copy = this.#fresh(path.join(profile, COPY), copiedIn);
     for (const { names, checks, marks } of [said, copy].filter(Boolean)) {
-      names.forEach((n) => this.#insertName(n));
+      names.forEach((n) => this.#insertName(n, n.place && JSON.stringify(n.place)));
       checks.forEach((c) => this.#insertCheck(c));
-      marks.forEach((m) => this.marks.insert(m));
+      marks.forEach((m) => this.marks.insert(m, m.place));
     }
     const [{ n }] = this.#store.all('SELECT (SELECT count(*) FROM names) + (SELECT count(*) FROM name_checks) n');
     if (copy) this.#copied = copy.size;
@@ -95,12 +95,16 @@ export class NameBook {
     this.#read.set(file, stamp);
     return read(fs.readFileSync(file, 'utf8'));
   }
+  // The places go with it, because another store does not have the sessions that an entry was made from.
   // The page never sees half of it, because the file is written beside and then takes the place of the old one.
   #writeCopy(file) {
     const { names, checks } = this.#all();
-    const marks = this.marks.all();
+    const marks = this.marks.all({ places: true });
     const beside = `${file}.${process.pid}`;
-    const plain = names.map(({ number: _, code: _code, place: _place, ...n }) => n);
+    const plain = names.map(({ number: _, code: _code, place, ...n }) => ({
+      ...n,
+      ...(place && { place: JSON.parse(place) }),
+    }));
     fs.writeFileSync(beside, JSON.stringify({ names: plain, checks, marks }));
     try {
       fs.renameSync(beside, file);
