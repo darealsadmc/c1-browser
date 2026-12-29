@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { whoSet } from './cookie-answers.js';
 import { launch } from './browser.js';
 import { Activity, CATEGORIES } from './activity.js';
 import { EngineItems } from './engine.js';
@@ -150,7 +151,8 @@ export async function live(url, { headless = false, shields = true, every = 1000
       if (i.kind === 'request') { if (i.request !== undefined) asked(i.request, i); else sentTo(i, time); continue; }
       if (i.kind === 'peer') { talked(i); continue; }
       if (i.kind === 'pause') continue; // Only the C1 page can stop a page, and shows it itself.
-      if (i.by === 'server') { delete i.time; delete i.stack; delete i.deeper; const r = requests.get(i.request); add({ at: clock === null ? Date.now() : wall(time), ...i, page: r?.page, worker: r?.worker, request: r?.request, why: [] }); continue; }
+      if (i.by === 'server') { delete i.time; delete i.stack; delete i.deeper; const r = requests.get(i.request); const { mark, answer, unsure, ...rest } = i;
+        add({ at: clock === null ? Date.now() : wall(time), ...rest, by: unsure === 'writer' ? 'unknown' : 'server', page: r?.page, worker: r?.worker, request: r?.request, why: r ? [] : [{ gap: whoSet(unsure) }] }); continue; }
       const item = add({ at: clock === null ? Date.now() : wall(time), page: frame ? activity.pageOf(frame) : workerPages.get(i.worker), pid: i.mark[0], ...engine.told(i) }); doubt(item, i);
     }
     if (store) keepAnswers([...finished.splice(0), ...(stopped ? wire.rest() : [])]);

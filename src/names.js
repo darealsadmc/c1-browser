@@ -129,7 +129,7 @@ const RESULT = {
       `${i.size ?? 0} B`,
       i.domain,
       i.httpOnly && 'HttpOnly',
-      i.by === 'server' ? 'Set-Cookie' : i.api,
+      i.by === 'server' ? 'Set-Cookie' : i.by === 'unknown' ? 'writer not known' : i.api,
       i.refused && `rejected ${i.because ?? ''}`,
     ]
       .filter(Boolean)

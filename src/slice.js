@@ -165,7 +165,7 @@ export const VIEWS = {
         domain: list[0].domain ?? '',
         writes: callsIn(list),
         size: list.at(-1).size ?? 0,
-        by: sorted(list.map((i) => (i.by === 'server' ? 'a server' : i.who ? frameOf(i.who) : 'a script'))),
+        by: sorted(list.map((i) => (i.by === 'server' ? 'a server' : i.by === 'unknown' ? 'not known' : i.who ? frameOf(i.who) : 'a script'))),
       })),
   },
   // In order of time and not by name; two lists of events are not compared.
