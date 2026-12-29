@@ -42,12 +42,30 @@ What a hidden place did reaches a shown page: a frame sends it a message, a scri
 on. There the stack and the chain of causes say `hidden` and nothing else: no name, address, line or function, one word however long the way
 through it was. The same word stands for its address in a header or as the target of a redirect.
 
-A saved session is held to the same list. Its rows in the store do not say which frame each came from, so `overview`, `events`, `why`,
-`value`, `source`, `scripts` and `sensors` answer such a session from its recording. `show`, `request` and `body` by number, `page`, `diff`
-and everything that replays it are refused (`src/held-back.js`). A session that began on a hidden site is in no list.
+A saved session is held to the same list. When it is saved, every event, script, request, message of a socket and text of a page gets a
+column `place`: the sites it is of, `[]` for none, and `unknown` in it when nothing says whose it is. That does not depend on what is hidden,
+so hiding a site later counts for what is saved already. `places` of the session lists all sites that have anything to do with it, also those
+that are only named: a caller, a header, a redirect. One function decides, `isOut()` in `src/hidden-places.js`, and the store asks it itself
+(`src/asker.js`): while an agent asks and a site is hidden, no query gives a row of a hidden place, and the bytes of a digest are read only
+when a row that may be shown has them. A verb that forgets to ask can therefore tell nothing. The few files that read all rows are named with
+their reason in `test/one-decision.test.js`.
+
+- `overview`, `events`, `why`, `value`, `source`, `scripts` and `sensors` answer a session with a hidden site from its recording.
+- `show`, `request` and `page` by its number, `diff` and everything that replays it are refused (`src/held-back.js`).
+- `body` by digest gives what a shown place has too, and refuses what only a hidden one has.
+- A session that began on a hidden site is in no list.
+- A session saved by an earlier version has no places. While any site is hidden it answers from its recording, and where that cannot answer, or is
+  not there, the refusal says how to save it again: `import` its `.c1rec` file, or open the page once more.
+- `marks`, `names` and `notebook` leave out what points to something hidden, and `left_out` counts it: a mark on such an event or script, a name in
+  such a script, a note that refers to such an event, request, script or session, now or before it was revised, and a note whose target is a
+  hidden site. What a person or an agent wrote elsewhere is not searched: a note without a reference that merely mentions the site is shown.
+
+What a browser without the recorder saves gets its places from the debugging interface (`src/debugger-places.js`): from the frame of each request
+and script. Where it does not name the frame, the thing is of all frames of that page.
 
 A shown page can itself know the address of a hidden one: in its HTML, in a value it read, in a list of allowed sites without `https://`.
-That is content of the shown page and is not searched for names. test/hidden-everywhere.test.js asks every verb that answers from a file.
+That is content of the shown page and is not searched for names. test/hidden-everywhere.test.js asks every verb that answers from a file,
+test/hidden-browser.test.js every one that acts in the open browser or starts one.
 
 ## Secrets of the person
 

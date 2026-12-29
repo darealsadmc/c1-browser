@@ -14,7 +14,6 @@ import { casesOfSession, casesOfStore, PARTS, targetOf } from './payload-cases.j
 import { spelled } from './sent.js';
 import { isSaved } from './sessions.js';
 import { shrinkText } from './shrink-text.js';
-import { covers } from './sites.js';
 import { fromPage } from './untrusted.js';
 
 const MOST = 200; // Payloads in one check, the newest first
@@ -44,7 +43,7 @@ function textsOf(session) {
   return all;
 }
 
-export function codeVerbs(store, { str, int, open, hidden, byModel }) {
+export function codeVerbs(store, { str, int, open, held, byModel }) {
   const keptCode = (id) => {
     const [row] = store.all('SELECT * FROM checked_code WHERE id=?', id);
     if (!row) throw new Error(`No kept code ${id}. codes lists what there is`);
@@ -61,7 +60,7 @@ export function codeVerbs(store, { str, int, open, hidden, byModel }) {
     for (const name of wanted) {
       const list =
         isSaved(name) && name !== named
-          ? casesOfStore(store, Number(name), target, hidden())
+          ? casesOfStore(store, Number(name), target)
           : await casesOfSession(open(name), target);
       lists.push(list);
     }
@@ -264,11 +263,11 @@ export function codeVerbs(store, { str, int, open, hidden, byModel }) {
       args: ['id'],
       props: { id: int('One of them, with its code') },
       run({ id }) {
-        const isHidden = ({ target }) => covers(hidden(), target.like.split('/')[0]);
+        const isHidden = ({ target }) => !held.mayName(`https://${target.like}`);
         const rows = store.all('SELECT id FROM checked_code ORDER BY id DESC').map((r) => keptCode(r.id));
         const waiting = ({ target, checks }) => {
           const known = new Set(checks.flatMap((c) => c.ran.map((r) => r.digest)));
-          const now = savedIds().flatMap((name) => casesOfStore(store, Number(name), target, hidden()));
+          const now = savedIds().flatMap((name) => casesOfStore(store, Number(name), target));
           const digests = now.filter((c) => c.input !== undefined).map((c) => digestOf(JSON.stringify(c.input)));
           return new Set(digests).difference(known).size;
         };

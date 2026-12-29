@@ -2,8 +2,11 @@
 // note says which. Both belong to the words and the evidence they were given for: when one of these changes, the entry
 // begins again and says who changed it, when, and what it was before. What a person decided stands above any test.
 import { EVIDENCE, evidenceOfSession, sessionWith } from './evidence.js';
+import { REFUSED } from './asker.js';
 import { experiment, EXPECT, MOST, whatIf } from './experiment.js';
+import { leftOut } from './held-back.js';
 import * as unsaved from './opened-answers.js';
+import { sitesOf } from './hidden-places.js';
 import { fromPage, render } from './untrusted.js';
 
 const KINDS = ['finding', 'question', 'todo', 'diff'];
@@ -26,7 +29,7 @@ export function stateAfter(n, tests) {
 const REFS =
   'Evidence: instance:3, request:12, script:4, frame:7, event:90, or live:90 for an event of the open browser, which is written into the note';
 
-export function noteVerbs(store, { str, int, flag, open, byModel, alone, row, sessionOf }) {
+export function noteVerbs(store, { str, int, flag, open, held, byModel, alone, row, sessionOf }) {
   const refs = { type: 'array', items: { type: 'string' }, description: REFS };
   const targetOf = (s) => {
     const t = (/^https?:/.test(s) ? new URL(s).host : s).trim().toLowerCase();
@@ -35,11 +38,34 @@ export function noteVerbs(store, { str, int, flag, open, byModel, alone, row, se
   };
   // The numbers of the open browser are gone when it closes, so what they meant is kept in words.
   const seenLive = (event) => {
+    const opened = open('live');
     const {
       events: [e],
-    } = render(unsaved.events(open('live'), { after: event - 1, limit: 1 }), false);
+    } = render(unsaved.events(opened, { after: event - 1, limit: 1 }), false);
     if (e?.event !== event) throw new Error(`The open browser has no event ${event} that can be noted`);
-    return JSON.stringify({ at: new Date().toISOString(), ...e });
+    const place = opened.session.placeOf(opened.itemOf(event));
+    return JSON.stringify({ at: new Date().toISOString(), ...e, place });
+  };
+  // Whose the thing is that a reference names. What somebody wrote without one is not searched for sites.
+  const placeOf = (ref, seen) => {
+    const [kind, id] = ref.split(':');
+    if (kind === 'live') return seen?.[ref] && JSON.parse(seen[ref]).place;
+    if (kind === 'instance') return sitesOf(store.instance(Number(id)).url);
+    const sql = `SELECT place FROM ${TABLES[kind]} WHERE id=?`;
+    const place = store.whole(() => store.all(sql, Number(id)))[0]?.place;
+    return place ? JSON.parse(place) : undefined;
+  };
+  const isShown = (n) => {
+    const seen = n.data && JSON.parse(store.get(n.data)).seen;
+    const refs = [n, ...JSON.parse(n.history ?? '[]')].flatMap((v) =>
+      Array.isArray(v.refs) ? v.refs : JSON.parse(v.refs),
+    );
+    return held.mayName(`https://${n.target}`) && refs.every((ref) => held.mayTell(() => placeOf(ref, seen)));
+  };
+  const entry = (id) => {
+    const n = row('notes', id);
+    if (!isShown(n)) throw new Error(REFUSED);
+    return n;
   };
   const checkRefs = (list) => {
     const seen = {};
@@ -75,11 +101,18 @@ export function noteVerbs(store, { str, int, flag, open, byModel, alone, row, se
       ...(before.length && { revised: before.map(revisionOf) }),
       ...(from.length && { evidence: from }),
       ...(seen && {
-        seen: Object.entries(seen).map(([ref, what]) => ({ refs: [ref], data: fromPage('value', { data: what }) })),
+        seen: Object.entries(seen).map(([ref, what]) => ({
+          refs: [ref],
+          data: fromPage('value', { data: withoutPlace(what) }),
+        })),
       }),
       ...(Object.keys(rest).length && { data: rest }),
       ...(tests && { tests: JSON.parse(tests) }),
     };
+  };
+  const withoutPlace = (what) => {
+    const { place: _, ...said } = JSON.parse(what);
+    return JSON.stringify(said);
   };
   const revisionOf = ({ created, state, text, refs: old, by }) => ({
     created,
@@ -94,14 +127,14 @@ export function noteVerbs(store, { str, int, flag, open, byModel, alone, row, se
     const change = `${person ? 'A person' : 'An agent'} changed its ${what} at ${created}.`;
     return lost ? `${change} Before, it was ${state}: ${STATES[state]}. That does not hold for what it says now.` : change; // prettier-ignore
   };
-  const read = (id) => shown(row('notes', id));
+  const read = (id) => shown(entry(id));
   const first = byModel ? 'suggestion' : 'stated';
   const now = () => new Date().toISOString();
   const keep = (data) => (data && Object.keys(data).length ? store.put(Buffer.from(JSON.stringify(data))) : null);
 
   function remember(id, asked, result) {
     if (result.result === 'undecided') return;
-    const n = row('notes', id);
+    const n = entry(id);
     const tests = [
       ...JSON.parse(n.tests ?? '[]'),
       { created: now(), ...asked, result: result.result, why: result.why },
@@ -193,7 +226,7 @@ export function noteVerbs(store, { str, int, flag, open, byModel, alone, row, se
         by: str('Who you are, the same words each time'),
       },
       run({ id, text, refs: list, by }) {
-        const n = row('notes', id);
+        const n = entry(id);
         const { seen: old = {}, ...data } = n.data ? JSON.parse(store.get(n.data)) : {};
         const had = JSON.parse(n.refs);
         const seen = list ? checkRefs(list) : old;
@@ -226,13 +259,25 @@ export function noteVerbs(store, { str, int, flag, open, byModel, alone, row, se
         target: str('Site host or project name'),
         state: { type: 'string', enum: Object.keys(STATES), description: 'Only entries in this state' },
       },
-      run: ({ target, state }) =>
-        target === undefined
-          ? store.all('SELECT target, count(*) notes, max(updated) updated FROM notes GROUP BY target ORDER BY target')
-          : store
-              .all('SELECT * FROM notes WHERE target=? ORDER BY id', targetOf(target))
-              .filter((n) => !state || n.state === state)
-              .map(shown),
+      run({ target, state }) {
+        const all =
+          target === undefined
+            ? store.all('SELECT * FROM notes ORDER BY target, id')
+            : store.all('SELECT * FROM notes WHERE target=? ORDER BY id', targetOf(target));
+        const told = all.filter(isShown);
+        const left = all.length > told.length ? [leftOut(all.length - told.length)] : [];
+        if (target !== undefined) return [...told.filter((n) => !state || n.state === state).map(shown), ...left];
+        const books = Map.groupBy(told, (n) => n.target);
+        const last = (notes) =>
+          notes
+            .map((n) => n.updated)
+            .toSorted()
+            .at(-1);
+        return [
+          ...[...books].map(([name, notes]) => ({ target: name, notes: notes.length, updated: last(notes) })),
+          ...left,
+        ];
+      },
     },
     // Only a person can say that a person agrees.
     ...(!byModel && {
@@ -242,7 +287,7 @@ export function noteVerbs(store, { str, int, flag, open, byModel, alone, row, se
         need: ['id'],
         props: { id: int('Note id'), not: flag('It is wrong') },
         run({ id, not }) {
-          row('notes', id);
+          entry(id);
           const at = now();
           store.update('notes', id, { state: not ? 'refuted' : 'confirmed', decided: at, updated: at });
           return read(id);

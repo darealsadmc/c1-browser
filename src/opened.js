@@ -81,7 +81,7 @@ function readInto(session, files) {
 
 export function openRecording(store, source, hidden = []) {
   const { files, instance, older } = findRecording(store, source);
-  const session = readInto(new Session({ room: ROOM, hidden }), files);
+  const session = readInto(new Session({ room: ROOM, hidden, places: true }), files);
   const first = session.items.reduce((n, i) => Math.min(n, i.at), Infinity);
   const begun = instance === undefined ? first : Date.parse(store.instance(instance).started);
   return answersOf({ store, name: String(source), session, files, instance, older, begun });
@@ -127,7 +127,7 @@ export function opener(store, hidden = () => []) {
   const begin = (sites) => {
     without = sites;
     kept.clear();
-    running = new Running(store, () => new Session({ room: ROOM, hidden: sites }));
+    running = new Running(store, () => new Session({ room: ROOM, hidden: sites, places: true }));
   };
   begin(hidden());
   const open = (source) => {

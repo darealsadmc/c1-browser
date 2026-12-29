@@ -27,16 +27,23 @@ export class MarkBook {
     return this.#store.all('SELECT count(*) n FROM marks')[0].n;
   }
   // Each field by its name: whatever else stands in a line must not get near the table.
-  insert({ id = randomUUID(), on, color, text, about, by, person, created }) {
+  // `place` is whose the marked thing is, when the one who marks it knows (hidden-places.js).
+  insert({ id = randomUUID(), on, color, text, about, by, person, created }, place) {
     if (this.#store.all('SELECT 1 FROM marks WHERE uid=?', id).length) return;
     const row = { uid: id, thing: JSON.stringify(on), color, text, about, by, person: person ? 1 : 0, created };
+    if (place) row.place = JSON.stringify(place);
     this.#store.insert('marks', row);
   }
   /** Every mark that was ever made, for the copy the page reads. */
   all() {
     return this.#store
       .all('SELECT * FROM marks ORDER BY id')
-      .map(({ id: _, uid, thing, person, ...m }) => ({ ...m, id: uid, on: JSON.parse(thing), person: !!person }));
+      .map(({ id: _, uid, thing, person, place: _place, ...m }) => ({
+        ...m,
+        id: uid,
+        on: JSON.parse(thing),
+        person: !!person,
+      }));
   }
 
   /** Those that count: the newest of the person and the newest of an agent on each thing, unless it was taken away. */
@@ -51,6 +58,24 @@ export class MarkBook {
     }
     this.#known = { stamp, marks: marks.sort(byPerson) };
     return this.#known.marks;
+  }
+
+  /**
+   * Whose the marked event is. A mark from the C1 page does not say it, so the saved session with that event does, and
+   * then the mark keeps it. Undefined when no session has the event.
+   */
+  placeOf({ id, on }) {
+    const [{ place }] = this.#store.all('SELECT place FROM marks WHERE uid=?', id);
+    if (place) return JSON.parse(place);
+    const written = on.mark ? `"mark":${JSON.stringify(on.mark)}` : JSON.stringify(on.name);
+    const rows = this.#store.whole(() =>
+      this.#store.all('SELECT data, place FROM events WHERE instr(data, ?)', written),
+    );
+    const found = rows.filter((r) => r.place && isSameEvent(on, JSON.parse(r.data))).map((r) => JSON.parse(r.place));
+    if (!found.length) return undefined;
+    const sites = [...new Set(found.flat())];
+    this.#store.db.prepare('UPDATE marks SET place=? WHERE uid=?').run(JSON.stringify(sites), id);
+    return sites;
   }
 
   /** The marks in an open recording: { items: Map item -> marks, scripts: Map script -> marks }. */

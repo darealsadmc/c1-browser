@@ -2,7 +2,6 @@
 // worked on it, and what is new since the last version. src/target-index.js keeps the digests.
 import { scriptAt } from './execution-verbs.js';
 import { Places } from './places.js';
-import { covers, siteInside } from './sites.js';
 import { TargetIndex } from './target-index.js';
 import { fromPage } from './untrusted.js';
 
@@ -18,10 +17,9 @@ const LONG = 200;
 const percent = (share) => Math.round(share * 100);
 const cut = (text) => (text.length > LONG ? `${text.slice(0, LONG)}…` : text);
 
-export function targetVerbs(store, { str, int, open, hidden, book }) {
+export function targetVerbs(store, { str, int, open, held, book }) {
   const index = new TargetIndex(store);
-  const isShown = ({ url, page }) => ![url, page].some((u) => covers(hidden(), siteInside(u)));
-  const placesOf = (hash) => index.places(hash).filter(isShown);
+  const placesOf = (hash) => index.places(hash).filter(({ page }) => held.mayName(page));
   const place = ({ recording, script, url, started }) => ({
     recording: String(recording),
     script,

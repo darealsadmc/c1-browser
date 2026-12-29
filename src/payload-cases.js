@@ -1,6 +1,5 @@
 // Finds the same payload in every recording: what a page sent to one address, or got from there, or one field of it.
 import { gunzipSync } from 'node:zlib';
-import { covers, siteInside } from './sites.js';
 import { namedAs, numbered } from './field-way.js';
 import { uploadOf } from './sent.js';
 import { placesOfFields } from './text-fields.js';
@@ -73,14 +72,12 @@ const plain = (bytes) => {
   }
 };
 
-/** The same from a saved session, without opening its recording. `hidden` are sites an agent may not know about. */
-export function casesOfStore(store, id, target, hidden) {
+/** The same from a saved session, without opening its recording. */
+export function casesOfStore(store, id, target) {
   const isOne = matcher(target);
-  const isHidden = (url) => covers(hidden, siteInside(url));
-  if (isHidden(store.instance(id).url)) return [];
   const column = target.part === 'answer' ? 'resp_body' : 'req_body';
   const rows = store.all(`SELECT id, url, method, ${column} body FROM requests WHERE instance=? ORDER BY id`, id);
-  const mine = rows.filter((r) => isOne(r.url, r.method) && !isHidden(r.url));
+  const mine = rows.filter((r) => isOne(r.url, r.method));
   if (!mine.length) return [];
   const sql = "SELECT id, json_extract(data, '$.request') request FROM events WHERE instance=?";
   const events = new Map(store.all(sql, id).map((e) => [e.request, e.id]));

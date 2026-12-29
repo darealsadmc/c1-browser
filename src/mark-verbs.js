@@ -1,5 +1,6 @@
 // Marks for agents: put one on a request, a call or a script, and list them all. Part of the harness in verbs.js.
 import { scriptAt } from './execution-verbs.js';
+import { leftOut } from './held-back.js';
 import { LONGEST_NOTE, MARK_COLORS, markedAs } from './name-lines.js';
 import { fromPage } from './untrusted.js';
 
@@ -44,7 +45,8 @@ export function markVerbs({ str, int, open, held, book, byModel }) {
         if (code && !digest) throw new Error('This script has no recorded text');
         const on = item ? markedAs(item) : { script: digest };
         const about = item ? aboutOf(item) : code.url;
-        book.mark({ on, color, text, about, by: (by ?? 'a person').slice(0, 60), person: !byModel });
+        const place = opened.session.placeOf(item ?? code);
+        book.mark({ on, color, text, about, by: (by ?? 'a person').slice(0, 60), person: !byModel, place });
         return { ...(item ? { event } : { script }), ...(color || text ? { is: 'added' } : { is: 'gone' }) };
       },
     },
@@ -60,11 +62,14 @@ export function markVerbs({ str, int, open, held, book, byModel }) {
       run({ recording, after = 0, limit = SHOWN }) {
         book.refresh();
         let rows;
+        let left = 0;
         if (recording === undefined) {
-          rows = marks
-            .known()
-            .filter((m) => held.mayName(m.about))
-            .map((m) => toldOf(m));
+          const all = marks.known();
+          const told = all.filter((m) =>
+            m.on.script ? held.mayTellScript(m.on.script) : held.mayTell(() => marks.placeOf(m)),
+          );
+          left = all.length - told.length;
+          rows = told.map((m) => toldOf(m));
         } else {
           const opened = open(recording);
           const { items, scripts } = marks.in(opened, (s) => book.digest(s));
@@ -77,6 +82,7 @@ export function markVerbs({ str, int, open, held, book, byModel }) {
           total: rows.length,
           items: rows.slice(after, after + limit),
           ...(rows.length > after + limit && { more: `after: ${after + limit}` }),
+          ...leftOut(left),
         };
       },
     },

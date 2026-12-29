@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { launch, launchQuiet } from './browser.js';
 import { packCoverage, START } from './coverage.js';
+import { DebuggerPlaces } from './debugger-places.js';
 import { importRecording } from './import.js';
 import { NETWORK, networkRecorder } from './network.js';
 import { pageText } from './pagetext.js';
@@ -22,7 +23,8 @@ const isFree = (cdp, sid) => cdp.send('Runtime.getProperties', { objectId: 'none
 // that, so the page takes no longer than otherwise.
 // `soonest`: a page that did nothing for so long is done already when every thread of it is free, and after `idle` in any case.
 // `steer(run)` takes the browser over: the page is only recorded until its promise ends, and nothing is worked out from that afterwards.
-export async function capture(store, url, opts = {}) {
+export const capture = (store, url, opts) => store.whole(() => captured(store, url, opts));
+async function captured(store, url, opts = {}) {
   const { label = '', idle = 1500, timeout = 30000, manual = false, headless = false, args = [], shields = false, replay, functions = false, files, steer, recorded, readAfter, flags, soonest = idle } = opts;
   const dir = fs.mkdtempSync(path.join(store.dir, 'engine-')), record = path.join(dir, 'engine.c1rec');
   try {
@@ -42,7 +44,8 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
   const track = (what, p) => { const q = p.catch(e => gap(what, e.message)).finally(() => pending.delete(q)); pending.add(q); };
 
   const again = replay && replayer(store, replay.id);
-  const network = networkRecorder({ store, instance, cdp, targetOf: s => targets.get(s), track, inflight, known: id => again?.bodyOf(id) });
+  const places = new DebuggerPlaces();
+  const network = networkRecorder({ store, instance, cdp, places, targetOf: s => targets.get(s), track, inflight, known: id => again?.bodyOf(id) });
 
   const inner = [];
   async function setup(sid, type, frame, parent) {
@@ -82,15 +85,18 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
     ...network.on,
   };
   async function saveScript(p, s) {
+    const place = J(places.of({}, { frame: p.executionContextAuxData?.frameId, session: s, urls: [p.url] }));
+    places.names({ initiator: { stack: p.stackTrace } });
     const wasm = p.scriptLanguage === 'WebAssembly', known = !wasm && again?.scriptOf(p.hash);
     const x = known ? {} : await cdp.send('Debugger.getScriptSource', { scriptId: p.scriptId }, s);
     // No URL plus a creation stack means the engine compiled it from a string: eval, Function, or a string timer.
     const kind = wasm ? 'wasm' : p.url.startsWith('blob:') ? 'blob' : p.url.startsWith('data:') ? 'data' : p.url ? 'url' : p.stackTrace ? 'eval' : 'anonymous';
     const hash = known || store.put(wasm ? Buffer.from(x.bytecode, 'base64') : Buffer.from(x.scriptSource));
     if (!wasm) hashes.set(`${s}:${p.scriptId}`, hash);
-    store.insert('scripts', { instance, target: targets.get(s), url: p.url, kind, hash, stack: p.stackTrace && J(p.stackTrace) });
+    store.insert('scripts', { instance, place, target: targets.get(s), url: p.url, kind, hash, stack: p.stackTrace && J(p.stackTrace) });
   }
   cdp.onEvent((m, p, s) => {
+    places.hear(m, p, s);
     if (!on[m]) return;
     lastActivity = Date.now();
     try { on[m](p, s); } catch (e) { gap(m, e.message); }
@@ -138,14 +144,14 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
       store.update('instances', instance, { cookies: J(cookies) });
       // Last, because reading the text makes the page work out its layout.
       const found = nav.errorText ? null : await Promise.race([pageText(cdp, sessionId, inner), sleep(5000)]).catch(e => gap('page text', e.message));
-      if (found) store.insert('texts', { instance, target: 'page', url: found.frames[0].url, title: found.frames[0].title, taken: new Date().toISOString(), moment: 'at the end', hash: store.put(Buffer.from(J(found))) });
+      if (found) store.insert('texts', { instance, place: J(places.inPage(sessionId, found.frames[0].url)), target: 'page', url: found.frames[0].url, title: found.frames[0].title, taken: new Date().toISOString(), moment: 'at the end', hash: store.put(Buffer.from(J(found))) });
     }
     await Promise.race([Promise.all(pending), sleep(5000)]);
     if (functions) await Promise.race([keepFunctions(), sleep(10000)]);
   } finally {
     await browser.close();
     await Promise.all(pending);
-    store.update('instances', instance, { ended: new Date().toISOString() });
+    store.update('instances', instance, { ended: new Date().toISOString(), places: J([...places.owners.sites]) });
   }
   if (browser.recording) {
     recorded?.(record);
