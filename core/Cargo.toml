@@ -1,0 +1,24 @@
+[package]
+name = "c1-core"
+version = "0.1.0"
+edition = "2021"
+license = "MPL-2.0"
+publish = false
+
+# No crates from outside: see "Which language" in PLAN.md.
+[dependencies]
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[[bin]]
+name = "c1-core"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+
+[workspace]
