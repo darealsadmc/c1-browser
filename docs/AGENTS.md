@@ -152,7 +152,9 @@ What it does **not** do:
 - When the recording of a saved session is deleted, only what its page read is still known from the tape. A value that a page wrote into its
   storage and never read again is then no longer hidden, for example in what `search` shows of a body.
 - A page that wants to can take a secret apart. Pieces with dashes, spaces, commas or invisible characters between them are found while at
-  least 12 letters and digits in a row are the secret's, also as a list. Letters or digits in between, pieces in different rows of an answer,
+  least 12 letters and digits in a row are the secret's, also as a list, backwards, with the last piece first or with each piece turned round. Letters or digits in
+  between, pieces in any other order, turned pieces of a secret that has other signs than letters and digits in it,
+  pieces in different rows of an answer,
   or a calculation of its own show the whole value: XOR, encryption, a hash, another
   alphabet, brotli or zstd. Redaction is a help against secrets that turn up by chance and not a wall. An agent that reads a hostile page
   must not have the person's profile.

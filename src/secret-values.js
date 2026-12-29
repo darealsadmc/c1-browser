@@ -3,7 +3,7 @@
 // Whether a value is hidden depends on that value alone. Nothing else in a recording may ever make it readable: a page
 // chooses what it stores, sends and names. So there is no list of exceptions here, and there must not be one. The
 // name of the browser is the only thing taken out, because the browser says it and no page can change what it said.
-import { bytesOf, joined, joinedView, readings } from './spellings.js';
+import { bytesOf, joined, joinedView, readings, turnedViews } from './spellings.js';
 import { ValuesInPieces } from './values-in-pieces.js';
 import { leaves } from './unwrap.js';
 
@@ -155,6 +155,18 @@ export class SecretValues {
     const found = this.#inPieces.find(inRow, about);
     if (found.length) yield* this.#originals(joinedView(view), found);
   }
+  // The same when the pieces were turned as well. Its first and last letter are not at the ends then.
+  *#turned(root, about) {
+    if (!this.#inPieces.mayHoldTurned(foldOf(root.text))) return;
+    for (const view of turnedViews(root)) {
+      const inRow = joinedView(view);
+      for (const [begin, end] of this.#inPieces.find(foldOf(inRow.text), about)) {
+        const places = Array.from({ length: end - begin }, (_, n) => begin + n);
+        const ends = places.flatMap((i) => [inRow.begin(i), inRow.end(i)]);
+        yield [Math.min(...ends), Math.max(...ends)];
+      }
+    }
+  }
   *#originals(view, found) {
     for (const [begin, end] of found) {
       const ends = [view.begin(begin), view.end(end - 1), view.begin(end - 1), view.end(begin)];
@@ -169,7 +181,12 @@ export class SecretValues {
   hide(text, put, { about, isFree } = {}) {
     if (text.length < BLOCK || !this.#runs.size) return text;
     const found = [];
-    for (const view of readings(text)) found.push(...this.#places(view, about));
+    let isRoot = true;
+    for (const view of readings(text)) {
+      found.push(...this.#places(view, about));
+      if (isRoot) found.push(...this.#turned(view, about));
+      isRoot = false;
+    }
     return withPut(text, isFree ? found.filter(([begin, end]) => !isFree(text, begin, end)) : found, put);
   }
 }

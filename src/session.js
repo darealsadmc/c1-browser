@@ -187,8 +187,10 @@ export class Session {
     const isOutItself = this.#isHidden(address) || this.#places.isOut(home);
     if (!isOutItself && !this.#veiled.has(item.page)) return;
     if (!isOutItself && this.#homes.has(item) && !this.#places.isOut(this.#homes.get(item))) this.justBefore.events++;
+    if (!isOutItself) this.#withTab.add(item);
     this.#hide(item);
   }
+  #withTab = new WeakSet(); // Hidden for no other reason than where their tab was
   // No record says who asked for it. `record` and `first` as in unasked.js.
   #withhold(item, record, first) {
     const isHeld = this.#hidden.length > 0 && !item.veiled;
@@ -207,6 +209,8 @@ export class Session {
     for (const known of this.#unasked.take(item)) {
       if (known.isHeld) this.#show(known.item.id, known.item);
       if (known.isHeld) this.late.push(known.item);
+      // It was hidden while nobody knew who asked, and counted as that. Now it is known to be of a shown page.
+      if (known.isHeld && this.#withTab.has(known.item) && home && !this.#places.isOut(home)) this.justBefore.events++;
       this.#veil(known.item, home);
       if (known.body) this.#keepBody(known.item.id, known.body);
     }

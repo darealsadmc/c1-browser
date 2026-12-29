@@ -2,15 +2,21 @@
 import { buildNote, sayBuild } from './build.js';
 import { callsOf } from './counts.js';
 import { md5 } from './digests.js';
-import { choosePages, ofNoPage } from './pages-of.js';
+import { choosePages } from './pages-of.js';
 import { wholeOf } from './run-diff.js';
 import { fromPage } from './untrusted.js';
 
 const NOISE = new Set(['Timing', 'Packing', 'Page events', 'Movement and input']); // Their values differ on every visit
 const FEW = 3; // Different values that are remembered of one question to an API
-const NO_PAGE = 'events of no known page, mostly of workers. Without page_a and page_b they are compared too';
 const NOTHING = { whole: '', shown: '(nothing)' };
 const QUESTIONS = 500; // Different arguments that are remembered of one API
+
+const NOTE = [
+  'Event and script numbers belong to the recording they came from.',
+  'A page that was open longer or was clicked does more, so compare what is there, not only how much.',
+  'Compared are names of APIs, their arguments and values, requests by method and address without the query, cookies and stored names, and the code of scripts by address.',
+  `Not compared: bodies, queries, statuses and answers of requests, stored values, messages, how often something happened, arguments and values of ${[...NOISE].join(', ')}, values read from storage and cookies, and code without an address, such as that of eval. trace_diff compares two runs call by call.`,
+].join(' ');
 
 const add = (map, key, make) => {
   if (!map.has(key)) map.set(key, make());
@@ -48,10 +54,7 @@ function note(reading, item, whole, kind = '', event) {
 }
 
 function sideOf(opened, page) {
-  const { chosen, items: theirs } = choosePages(opened, page);
-  const loose = ofNoPage(opened);
-  const isAll = page === undefined;
-  const items = isAll ? [...theirs, ...loose.items] : theirs;
+  const { chosen, items, scripts: ran, leftOut } = choosePages(opened, page);
   const [readings, requests, stores, scripts] = [new Map(), new Map(), new Map(), new Map()];
   for (const i of items) {
     if (i.kind === 'take') {
@@ -74,12 +77,12 @@ function sideOf(opened, page) {
     } else if (i.kind === 'store' && i.name)
       add(stores, i.name, () => ({ count: 0, event: opened.eventOf(i) })).count++;
   }
-  const ids = new Set(chosen.map((p) => p.id));
-  const ran = opened.session.scripts.filter((s) => ids.has(s.page) && !s.world);
-  for (const s of isAll ? [...ran, ...loose.scripts] : ran) {
+  for (const s of ran) {
     if (typeof s.source !== 'string' || !/^https?:/.test(s.url ?? '')) continue;
     s.digest ??= md5(new TextEncoder().encode(s.source)).slice(0, 12);
-    scripts.set(placeOf(s.url), { digest: s.digest, size: s.source.length, script: opened.scriptOf(s).script });
+    // Every inline script of a page has the address of the page.
+    const { codes } = add(scripts, placeOf(s.url), () => ({ codes: new Map() }));
+    if (!codes.has(s.digest)) codes.set(s.digest, { size: s.source.length, script: opened.scriptOf(s).script });
   }
   const sum = (map, of) => [...map.values()].reduce((n, r) => n + of(r), 0);
   return {
@@ -98,9 +101,32 @@ function sideOf(opened, page) {
         stores: stores.size,
         scripts: scripts.size,
       },
-      ...(!isAll && loose.items.length && { left_out: loose.items.length, left_out_are: NO_PAGE }),
+      ...leftOut,
     },
   };
+}
+
+// Code at an address of both that only one of them has, side by side in the order in which it came.
+function changedCode(a, b) {
+  const rows = [];
+  for (const [name, { codes }] of a) {
+    const others = b.get(name)?.codes;
+    if (!others) continue;
+    const only = (x, y) => [...x].filter(([digest]) => !y.has(digest)).map(([, code]) => code);
+    const [left, right] = [only(codes, others), only(others, codes)];
+    for (let n = 0; n < Math.max(left.length, right.length); n++) rows.push({ name, a: left[n], b: right[n] });
+  }
+  return rows;
+}
+// Scripts that `b` has at another address: { name, elsewhere, script }
+function movedCode(a, b) {
+  const places = new Map([...b].flatMap(([name, { codes }]) => [...codes.keys()].map((digest) => [digest, name])));
+  return [...a]
+    .filter(([name]) => !b.has(name))
+    .flatMap(([name, { codes }]) =>
+      [...codes].map(([digest, code]) => ({ name, elsewhere: places.get(digest), ...code })),
+    )
+    .filter((row) => row.elsewhere !== undefined);
 }
 
 function lists(a, b, limit, show) {
@@ -186,9 +212,8 @@ function otherValues(a, b, limit) {
 
 export function compareSites(first, second, { page_a: pageA, page_b: pageB, limit = 25 }) {
   const [a, b] = [sideOf(first, pageA), sideOf(second, pageB)];
-  const digests = new Map([...b.scripts].map(([name, s]) => [s.digest, name]));
-  const changed = [...a.scripts].filter(([name, s]) => b.scripts.has(name) && b.scripts.get(name).digest !== s.digest);
-  const moved = [...a.scripts].filter(([name, s]) => !b.scripts.has(name) && digests.has(s.digest));
+  const changed = changedCode(a.scripts, b.scripts);
+  const moved = movedCode(a.scripts, b.scripts);
   const other = buildNote(first.build ?? {}, second.build ?? {}, ['a', 'b']);
   return {
     ...(other && { other_browser: other }),
@@ -216,28 +241,27 @@ export function compareSites(first, second, { page_a: pageA, page_b: pageB, limi
       event: r.event,
     })),
     scripts: {
-      ...lists(a.scripts, b.scripts, limit, (name, s) => ({
-        data: fromPage('script', { name }),
-        size: s.size,
-        script: s.script,
-      })),
+      ...lists(a.scripts, b.scripts, limit, (name, { codes }) => {
+        const [{ size, script }] = codes.values();
+        return { data: fromPage('script', { name }), size, script, ...(codes.size > 1 && { codes: codes.size }) };
+      }),
       changed: {
         total: changed.length,
-        items: changed.slice(0, limit).map(([name, s]) => ({
-          data: fromPage('script', { name }),
-          a: s.script,
-          b: b.scripts.get(name).script,
-          sizes: [s.size, b.scripts.get(name).size],
+        items: changed.slice(0, limit).map((row) => ({
+          data: fromPage('script', { name: row.name }),
+          a: row.a?.script,
+          b: row.b?.script,
+          sizes: [row.a?.size ?? null, row.b?.size ?? null], // null: the other one has no such code there
         })),
       },
       same_code_elsewhere: {
         total: moved.length,
-        items: moved.slice(0, limit).map(([name, s]) => ({
-          data: fromPage('script', { values: [name, digests.get(s.digest)] }),
-          script: s.script,
+        items: moved.slice(0, limit).map(({ name, elsewhere, script }) => ({
+          data: fromPage('script', { values: [name, elsewhere] }),
+          script,
         })),
       },
     },
-    note: 'Event and script numbers belong to the recording they came from. A page that was open longer or was clicked does more, so compare what is there, not only how much. Requests, cookies and stored names are matched by their name only: that a body or a stored value is another one is not told here, but by trace_diff.',
+    note: NOTE,
   };
 }

@@ -51,7 +51,7 @@ function take({ structuredContent, isError, content, _meta: meta }) {
   tell('');
   $('view').replaceChildren(...VIEWS[shown.view ?? 'site'](shown, meta).filter(Boolean));
 }
-export // Asks the tool that made this view again, with something else in its question.
+// Asks the tool that made this view again, with something else in its question.
 export async function again(more) {
   document.body.setAttribute('aria-busy', 'true');
   try {
