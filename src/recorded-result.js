@@ -112,8 +112,8 @@ function toOutside(lifted, run, cells, names) {
 }
 
 /**
- * Tells what the run gave: { checks, more, gaps, text, compared } with what Comparison finds of `result`, or null if the script
- * got nothing from it that could be compared. `names`: number of an object -> its name in that JavaScript.
+ * Tells what the run gave: { checks, more, gaps, text, compared } with what Comparison finds of `result`, or null if
+ * the script got nothing from it that could be compared. `names`: number of an object -> its name in that JavaScript.
  */
 function recorded(lifted, run, names) {
   const cells = memoryAfter(lifted, run);
@@ -181,13 +181,13 @@ const inOneLine = (text) =>
 
 /**
  * Runs a decompiled program in the V8 test program and compares. `runScript(source)` gives the text the script gave;
- * without it nothing is run.
- * { verdict, why, detail, compared }: `same`, `other`, `stopped` (it came to code that nobody saw, or to something not recorded),
- * or `nothing` if the run left nothing that the script used. `detail` can hold text of the page, `why` never does.
+ * without it nothing is run. { verdict, why, detail, compared }: `same`, `other`, `stopped` (it came to code that
+ * nobody saw, or to something not recorded), or `nothing` if the run left nothing that the script used. `detail` can
+ * hold text of the page, `why` never does.
  */
 export async function tryOnRecorded(made, lifted, run, runScript) {
   if (!runScript) return { verdict: 'stopped', why: 'the program was not run here' };
-  const { lines, call, unknown, names, missing } = peeled(counted(made, lifted), lifted.globals);
+  const { lines, call, unknown, names, missing, collections } = peeled(counted(made, lifted), lifted.globals);
   const expected = recorded(lifted, run, names);
   const asks = lifted.steps.some((s) => s.run === run.index && s.stretches.some((x) => x.calls.length));
   if (!expected && !asks) return { verdict: 'nothing', why: 'nothing that it gives or leaves is used by the script' };
@@ -255,6 +255,12 @@ ${inOneLine(`(() => {
   const detail = isFailed ? said : `${said}, but the script got ${expected.text}`;
   if (isFailed && lacksMethod(said, lifted, run))
     return { verdict: 'stopped', why: 'it needs something that is not in the recording', detail };
+  if (collections.length)
+    return {
+      verdict: 'stopped',
+      why: 'it needs something that is not in the recording',
+      detail: `what ${collections[0]} held before, and then ${detail}`,
+    };
   // A name that nothing defines is a fault of the program, unless a browser would have it.
   const [, name] = (isFailed && /^(\S+) is not defined$/.exec(said)) || [];
   const isOurs = name !== undefined && !OUTSIDE.test(name);

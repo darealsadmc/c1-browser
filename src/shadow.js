@@ -210,6 +210,8 @@ export const stepsOf = (records) => Buffer.concat(records.filter((r) => r.kind =
 export const isPureName = (name) => PURE.test(name) && !/^(apply|call)$/.test(name);
 const isPure = (v) => v instanceof Ref && v.what === 'native' && isPureName(v.about);
 // Whether a value can be called.
+// What a script makes with `new` and only its methods can look into. The object says then which one it is.
+const COLLECTIONS = new Set(['Map', 'WeakMap', 'Set', 'WeakSet']);
 export const isCode = (v) => v instanceof Ref && /^(function|native|bound)$/.test(v.what);
 
 // Watches nothing by itself. `eyes` may have:
@@ -1038,11 +1040,11 @@ export class Shadow {
       const callee = this.#get(f, o[0]);
       f.call = { callee, receiver: undefined, args, name: 'new', isSpread: name === 'ConstructWithSpread' };
       const native = name === 'Construct' && callee.v instanceof Ref && callee.v.what === 'native';
-      wait((v) =>
-        native
-          ? this.#made(f, { name: 'new', callee, args }, v)
-          : this.#given(v, `new ${callee.v instanceof Ref ? callee.v.about : ''}`),
-      );
+      wait((v) => {
+        if (!native) return this.#given(v, `new ${callee.v instanceof Ref ? callee.v.about : ''}`);
+        if (v instanceof Ref && COLLECTIONS.has(callee.v.about)) v.collection = callee.v.about;
+        return this.#made(f, { name: 'new', callee, args }, v);
+      });
       return;
     }
     if (/^Create(Empty)?(Array|Object)Literal$/.test(name)) {
