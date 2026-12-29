@@ -55,7 +55,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] Broadcast and service worker messages | M2 | 1 | C++ | BroadcastChannel to every channel that listens, and both ways between a page and its service worker
 - [x] Callers of delayed requests | M2 | 2 | C++ | Frames, workers, forms, page moves, EventSource, style images, fonts and nested modules name every function that asked, even when the request starts later. Not covered: video, and a class change that activates an existing style rule names whoever wrote the rule
 - [x] Cookie writes with stacks | M2 | 3 | C++ | document.cookie and CookieStore: exact value, calling lines and frame, tested in the real browser
-- [x] Cookie stored or refused | M2 | 2 | C++ | Every cookie of a script or server says whether it was stored, or which rule refused it
+- [~] Cookie stored or refused | M2 | 2 | C++ | Every cookie of a script or server says whether it was stored, or which rule refused it. Missing: cookies that come with a page or a frame itself are in the file without a request number and are dropped without a word, unless a debugging interface is attached
 - [x] API reads with values | M2 | 5 | C++ | Every browser API call in pages, iframes and workers, with arguments, result and calling line; one hook in V8, 70 to 140 ns per call
 - [x] Answers that arrive later | M2 | 3 | C++ | Battery, detailed browser version, permissions and every other watched promise, without touching the page's promise
 - [x] Service workers under their site | M2 | 1 | JavaScript | Listed per site with everything they read and send
