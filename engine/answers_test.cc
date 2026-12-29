@@ -388,7 +388,19 @@ void Limits() {
   page.Call("HTMLCanvasElement.toDataURL", Text(std::string(100000, 'x')));
   CHECK(page.sink.texts == 1);  // The same picture again costs nothing.
   for (int i = 0; i < 100; i++) page.Call("HTMLCanvasElement.toDataURL", Text(std::string(200000, static_cast<char>('A' + i % 50)) + std::to_string(i)));
-  CHECK(page.sink.texts > 30 && page.sink.texts < 45);  // 8 MB, then the rest is only counted.
+  CHECK(page.sink.texts > 30 && page.sink.texts < 45);  // 8 MB, then only the digest is written.
+  Page late;
+  const std::string text(200000, 'x');
+  CHECK(late.allowance.Afford(Allowance::kBytesPerSecond, 0));
+  late.Call("HTMLCanvasElement.toDataURL", Text(text));
+  late.log.Flush();
+  CHECK(late.sink.texts == 0);
+  AnswerTape tape;
+  CHECK(tape.Load(late.sink.bytes));
+  const auto found = tape.Next("HTMLCanvasElement.toDataURL", At(1, 1));
+  CHECK(found.match == Match::kNotKept && AnswerTape::IsDigestOf(*found.run, Text(text)));
+  CHECK(!AnswerTape::IsDigestOf(*found.run, Text(std::string(200000, 'y'))) && !AnswerTape::IsDigestOf(*found.run, Text(text + "x")));
+  CHECK(!AnswerTape::IsDigestOf(*found.run, {AnswerKind::kBytes, 0, text}));
   Allowance a;
   CHECK(a.Afford(8 << 20, 0) && !a.Afford(1, 0) && a.Afford(4 << 20, 500'000'000) && !a.Afford(1 << 20, 500'000'000));
 }

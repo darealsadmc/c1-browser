@@ -270,7 +270,7 @@ const isRename = (d) => d.api === RENAMED || (d.type === SIMILAR_PAGE && d.url.s
 export function notKept(tapes) {
   const found = new Map();
   for (const [api, runs] of tapes.flatMap((t) => [...t.apis])) {
-    const lost = calls(runs.filter((r) => r.kind === ANSWER.notKept));
+    const lost = calls(runs.filter((r) => r.kind === ANSWER.notKept || r.kind === ANSWER.digest));
     const old = found.get(api) ?? { api, count: 0, of: 0 };
     found.set(api, { api, count: old.count + lost, of: old.of + calls(runs) });
   }

@@ -94,6 +94,7 @@ enum class AnswerKind : uint8_t {
   kObject = 11,   // Something of the browser's. What is read from it has answers of its own.
   kThrew = 12,
   kNotKept = 13,  // Too long, or too much at once
+  kDigest = 14,   // The same for a text whose kind, size and HashText() are known, so a replay can say whether it is given that one again
 };
 constexpr bool HasText(AnswerKind k) { return k >= AnswerKind::kLatin1 && k <= AnswerKind::kJson; }
 
@@ -121,9 +122,10 @@ class Packer {
       return;
     }
     Byte(static_cast<uint8_t>(AnswerKind::kNumber));
-    std::array<uint8_t, 8> bytes;
-    std::memcpy(bytes.data(), &v, 8);
-    out_.insert(out_.end(), bytes.begin(), bytes.end());
+    Eight(std::bit_cast<uint64_t>(v));
+  }
+  void Eight(uint64_t v) {
+    for (int i = 0; i < 64; i += 8) out_.push_back(static_cast<uint8_t>(v >> i));
   }
   std::vector<uint8_t>& out() { return out_; }
 
@@ -301,7 +303,13 @@ class AnswerLog {
     PutAnswer(run);
   }
   void PutAnswer(const Run& run) {
-    if (!run.kept) { packed_.Byte(static_cast<uint8_t>(AnswerKind::kNotKept)); return; }
+    if (!run.kept) {
+      packed_.Byte(static_cast<uint8_t>(AnswerKind::kDigest));
+      packed_.Byte(static_cast<uint8_t>(run.kind));
+      packed_.Varint(run.size);
+      packed_.Eight(run.hash);
+      return;
+    }
     if (run.kind == AnswerKind::kNumber) { packed_.Number(run.number); return; }
     if (HasText(run.kind)) {
       if (auto it = texts_.find(TextKey(run)); it != texts_.end()) {
