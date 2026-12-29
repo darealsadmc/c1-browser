@@ -742,11 +742,12 @@ function cut(records, dispatch, about, most) {
       const since = stretch.calls.length;
       effects.unshift({ place: cell, target, f: intern(address(counter, ['pc', 'here'])), v: counter, since });
     }
-    const aliases = new Map(); // Text of "is it the same place" -> [formula, answer]
-    for (const { read, written } of stretch.meetings) {
+    const aliases = new Map(); // Text of "is it the same place" -> [formula, answer, isOver]
+    for (const { read, written, isOver } of stretch.meetings) {
       const keys = [formula(read, next), formula(written, next)];
       if (dependsOnNext(read) || dependsOnNext(written) || areSame(...keys) !== null) continue;
-      aliases.set(JSON.stringify(keys), [['===', ...keys], read.v === written.v]);
+      const text = JSON.stringify(keys);
+      aliases.set(text, [['===', ...keys], read.v === written.v, isOver || !!aliases.get(text)?.[2]]);
     }
     const calls = stretch.calls.map((node) => ({
       f: intern(called(node, (a) => formula(a, next), false)),
@@ -1112,11 +1113,14 @@ function cut(records, dispatch, about, most) {
     return node.op !== 'reg' && node.args.length > 0 && node.args.every(isOfProgram);
   };
   // Whether a read finds what this stretch wrote depends on operands that can differ in another step.
+  // `isOver`: the read found what a write put there, and this is a later write, which would have replaced it.
   const meet = (object, key) => {
-    for (const { target } of stretch.writes.values()) {
-      if (!target || target[0].v !== object.v || !isIndex(target[1].v) || target[1] === key) continue;
-      if (stretch.meetings.length < 100) stretch.meetings.push({ read: key, written: target[1] });
-    }
+    const inIt = [...stretch.writes.values()].map(({ target }) => target).filter((t) => t && t[0].v === object.v);
+    const found = inIt.findLastIndex((target) => target[1].v === key.v);
+    inIt.forEach((target, n) => {
+      if (!isIndex(target[1].v) || target[1] === key || stretch.meetings.length >= 100) return;
+      stretch.meetings.push({ read: key, written: target[1], isOver: found >= 0 && n > found });
+    });
   };
   shadowEyes.branch = (node, outcome, f, i) => {
     if (isBefore()) inputs.branch(node, outcome, f, i);

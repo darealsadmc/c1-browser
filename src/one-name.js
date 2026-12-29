@@ -62,7 +62,7 @@ export function giveOneName(steps) {
         if (home) s.reads.set(home, held.get(home).get(run));
       }
       s.conditions = s.conditions.map(([f, answer]) => [rename(f), answer]);
-      s.aliases = s.aliases.map(([f, answer]) => [rename(f), answer]);
+      s.aliases = s.aliases.map(([f, ...rest]) => [rename(f), ...rest]);
       s.effects = s.effects
         .filter((e) => e.target || !names.has(e.place))
         .map((e) => ({ ...e, target: e.target?.map(rename) ?? null, f: rename(e.f) }));

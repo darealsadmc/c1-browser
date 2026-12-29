@@ -68,7 +68,6 @@ const CASES = {
     handler: 'd[x[1]] = 500; d[x[2]] = 600; h = h + d[x[1]] | 0',
     program: `${BEGIN} 10 2 5`,
     inputs: [[5, 4, 7], [9, 3, 3], [9, 3, 2]],
-    todo: true,
   },
   'two instructions write to two places and a third one reads': {
     handler: 'k++; if (k === 1) d[x[1]] = 500; else if (k === 2) d[x[2]] = 600; else h = h + d[x[1]] | 0',
