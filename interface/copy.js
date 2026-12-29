@@ -2,14 +2,17 @@
 const quoted = s => `'${s.replaceAll("'", `'\\''`)}'`;
 // Set by the program that sends them.
 const LEFT_OUT = /^(:|content-length$|connection$|host$|accept-encoding$)/i;
-const kept = headers => (headers ?? []).filter(([k]) => !LEFT_OUT.test(k));
+// A name with other characters is no header. One that begins with @ would make curl send a file of this computer.
+const TOKEN = /^[\w!#$%&'*+.^`|~-]+$/;
+const kept = headers => (headers ?? []).filter(([k]) => TOKEN.test(k) && !LEFT_OUT.test(k));
 
 export function asCurl({ method, url }, { sentHeaders, upload } = {}) {
   const headers = kept(sentHeaders).map(([k, v]) => (v === '' ? `${k};` : `${k}: ${v}`));
   // curl would name a type of its own.
   if (upload && sentHeaders && !sentHeaders.some(([k]) => /^content-type$/i.test(k))) headers.push('Content-Type:');
+  // A page chooses the method itself, and `|` is allowed in it.
   // Without --globoff a `{a,b}` or `[1-3]` in the address stands for several addresses.
-  const parts = [`curl --globoff ${quoted(url)}`, method !== 'GET' && (method === 'HEAD' ? '--head' : `-X ${method}`), ...headers.map(h => `-H ${quoted(h)}`), '--compressed'];
+  const parts = [`curl --globoff ${quoted(url)}`, method !== 'GET' && (method === 'HEAD' ? '--head' : `-X ${quoted(method)}`), ...headers.map(h => `-H ${quoted(h)}`), '--compressed'];
   // A shell cannot hold a zero byte in an argument.
   const isText = upload?.text !== undefined && !upload.text.includes('\0');
   if (upload) parts.push(isText ? `--data-raw ${quoted(upload.text)}` : '--data-binary @-');

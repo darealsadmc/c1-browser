@@ -40,6 +40,12 @@ test('one request arrives with its address, headers and body', { skip: missing, 
   assert.equal((await send({ url: '/', method: 'HEAD' })).method, 'HEAD');
   assert.equal((await send({ url: '/' }, { sentHeaders: [['X-Empty', '']] })).headers['x-empty'], '');
 
+  // A page may name a method like this one, and the shell must not run what stands in it.
+  const method = new Request(home, { method: 'X`ran`' }).method;
+  const { said } = await run(`ran() { echo it ran >&2; }\n${asCurl({ method, url: 'http://127.0.0.1:1/' })}`);
+  assert.doesNotMatch(said, /it ran/);
+  assert.doesNotMatch(asCurl({ method: 'GET', url: home }, { sentHeaders: [['@file', '']] }), /@file/);
+
   const post = { url: '/', method: 'POST' };
   const typed = [['Content-Type', 'text/plain']];
   const none = await send(post, { sentHeaders: [], upload: { text: 'a=1' } });
