@@ -4,9 +4,9 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import os from 'node:os';
-import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { withSteps } from './count-steps.js';
+import { eachLine } from './lines.js';
 
 const ROOM = fileURLToPath(new URL('locked-room.js', import.meta.url));
 const STEPS = 5_000_000;
@@ -72,7 +72,7 @@ function inside(job, silence) {
     timer = setTimeout(() => stop(`no answer within ${most / 1000} seconds`), most);
   };
   wait(SILENCE); // The process has to start first.
-  readline.createInterface({ input: child.stdout }).on('line', (text) => {
+  eachLine(child.stdout, (text) => {
     wait();
     size += text.length;
     if (size > LARGEST) return stop('its answers are too long');

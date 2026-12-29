@@ -14,6 +14,18 @@ const SECONDS = 120;
 const MOST_MADE = 700; // A command line of Windows holds 32,767 characters, and Chromium needs some of them
 const QUIET = 4000; // How long nothing may happen before the replay counts as over, in ms. The interpreter is slow.
 
+const SOONEST = 1000;
+
+/** The shortest quiet time after which a replay can be over: a page that once paused for long can do it again. */
+export function soonestEnd(store, id) {
+  const rows = store.all('SELECT data FROM events WHERE instance=?', id);
+  const times = rows.map((row) => JSON.parse(row.data).at).filter(Number.isFinite);
+  if (times.length < 2) return QUIET; // Nothing is known of its pauses
+  times.sort((a, b) => a - b);
+  const longest = times.reduce((most, at, n) => Math.max(most, n ? at - times[n - 1] : 0), 0);
+  return Math.min(QUIET, Math.max(SOONEST, 3 * longest + 500));
+}
+
 // How the engine finds a script again in another run: its length and FNV-1a of its text, or of a WASM module's bytes.
 export function scriptKey(source) {
   let hash = 2166136261;
@@ -119,6 +131,7 @@ export async function traceRun(store, id, want, { seconds = SECONDS } = {}) {
       args: [traceSwitch({ ...want, parts })],
       flags: want.level === 'wasm' ? [...FLAGS, ...WASM_FLAGS] : FLAGS,
       idle: QUIET,
+      soonest: soonestEnd(store, id),
       timeout: seconds * 1000,
       recorded: (file) => {
         bytes = fs.readFileSync(file);

@@ -85,7 +85,8 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   which 99 of 100 random texts are noticed: 40 letters of one case, 72 for hex, 112 for base32 to base64, 120 for letters of both cases,
   144 with many signs. Below that it is `too short to tell`, with its length. Hex as long as a digest is said to be that, since it can also
   be a token. `node test/proven-measure.js` measures it again: at most about 1% of random texts pass as readable at any length. A plain
-  decimal number counts as readable, and so does anything of up to 3 signs. Agents get every short value with its length. The page only says
+  decimal number counts as readable, and so does anything of up to 3 signs. At least 32 whole
+  numbers in fields of one name that lie evenly in their bits are undecided (`src/random-numbers.js`): ids, or the words of a cipher. Agents get every short value with its length. The page only says
   `Too short to tell` when nothing else is in the body, otherwise `Written as JSON`.
 - Below 900 px the host stands before the path in one column. Below 800 px the copies of a table are in its `Columns` menu.
 - A request (`interface/request-view.js`) shows what was sent beside what came back, below the list or beside it, one button to change.
@@ -107,6 +108,8 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   asked for, what it gave, and the hosts, cookies and messages the answer went into. A picture that a canvas gave is drawn from its data URL
   with the recorded calls since the last time a picture was read. Only text and measures are recorded, not lines and shapes, and the
   recording does not say on which canvas a call drew. Looking for the answers in what was sent takes 5 s in a recording of 57 MB.
+  Above stand the answers that cannot all be true (`src/identity.js`): a row for each topic, its sides, and the event of each answer. A
+  topic with `?` can have an innocent reason, which its title says.
 - When nothing can be read, the page says why in place of the recording: `worker.js` or a file it imports did not load, an answer could not
   be read, the page failed at its start (file and line), or there was no answer for more than five seconds, with the time.
 - Overview says at its end what is behind a site (`interface/behind-view.js`, data in `src/behind.js`): hosting, delivery, server,

@@ -12,9 +12,9 @@ const MOVED =
   'when the script ran again its VM stood at another place, so there is no copy of the program: instructions that never ran are missing'; // prettier-ignore
 
 // Traces twice: the second time with a copy of the program, once it is known which bytecode reads it. `trace` runs
-// the script and gives the records of its threads.
-async function withProgram(trace, { dispatcher = 1, thread = 1, tag } = {}) {
-  const threads = await trace();
+// the script and gives the records of its threads; `first` is what it gave before.
+async function withProgram(trace, { dispatcher = 1, thread = 1, tag } = {}, first = undefined) {
+  const threads = first ?? (await trace());
   const found = tag ?? (threads[thread - 1] && dispatchOf(threads[thread - 1], { which: dispatcher })?.fetch);
   if (!found) return threads;
   const again = await trace(found);
@@ -85,21 +85,27 @@ export async function keepTrace(store, name, to) {
 // that is not saved, see src/sessions.js.
 export function vmOpener(store, hidden = () => [], alone = (job) => job(), resolve = (name) => ({ store, name })) {
   let last = null;
-  let traced = null; // { key, threads } of the last trace: following a payload and reading its VM need the same one
+  // { key, threads, whole, isRecorded } of the last trace: following a payload and reading its VM need the same one.
+  let traced = null;
   const stamp = (source) => (fs.existsSync(source) ? fs.statSync(source).mtimeMs : 0);
   // The browser that is open now goes on recording, and then its session is another one.
   const keyOf = (at, ...how) => JSON.stringify([at.store?.dir, at.name, stamp(at.name), ...how, hidden()]);
-  const threadsOf = async (at, how) => {
-    const key = keyOf(at, how);
-    if (traced?.key === key) return traced.threads;
+  // `once`: without a copy of the program, which needs a second run.
+  const threadsOf = async (at, how, once) => {
+    // Which place reads the program plays no part in the first run.
+    const key = keyOf(at);
+    const whole = JSON.stringify(how);
+    const known = traced?.key === key ? traced : null;
+    if (known && (once || known.whole === whole || known.isRecorded)) return known.threads;
+    const first = known?.whole === undefined ? known?.threads : undefined;
     last = traced = null; // Two of them may not fit into memory
-    const from = sourceOf(at.store, at.name, { hidden: hidden(), alone });
-    const threads = await (from.isRecorded ? from.trace() : withProgram(from.trace, how));
-    traced = { key, threads };
+    const { trace, isRecorded } = sourceOf(at.store, at.name, { hidden: hidden(), alone });
+    const threads = await (once || isRecorded ? (first ?? trace()) : withProgram(trace, how, first));
+    traced = { key, threads, isRecorded, ...(!once && { whole }) };
     return threads;
   };
-  const recordsOf = async (at, { thread = 1, dispatcher = 1, fetch } = {}) => {
-    const threads = await threadsOf(at, { dispatcher, thread, tag: fetch });
+  const recordsOf = async (at, { thread = 1, dispatcher = 1, fetch, once } = {}) => {
+    const threads = await threadsOf(at, { dispatcher, thread, tag: fetch }, once);
     if (!threads[thread - 1]) throw new Error(`Only ${threads.length} threads have steps`);
     return { records: threads[thread - 1], threads: threads.length, notes: threads.notes ?? [] };
   };

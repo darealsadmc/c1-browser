@@ -2,6 +2,7 @@
 // This follows those numbers back: an answer was sent by a function, which a timer started, which another function set, and so on.
 // Where the recording cannot say, the chain ends in { gap } instead of a guess.
 import { ASKED } from './asked-by.js';
+import { HIDDEN } from './sites.js';
 
 const TYPE = { task: 1, event: 2, callback: 3, answer: 4, message: 5, several: 6, script: 7 };
 const DEEPEST = 24;
@@ -20,14 +21,17 @@ const TASKS = {
 };
 const HTML = 'the HTML asked for it';
 const DELAY = /, first for \d+ ms$/;
-const FIXED = new Set([...ASKED, ...Object.values(TASKS).flat(), HTML, 'called from', 'asked for it', 'had asked', 'brought it about', 'a message arrived', 'sent the message', 'started the worker',
+const FIXED = new Set([HIDDEN, ...ASKED, ...Object.values(TASKS).flat(), HTML, 'called from', 'asked for it', 'had asked', 'brought it about', 'a message arrived', 'sent the message', 'started the worker',
   'the script ran for the first time', 'a script asked for it', 'something the script waited for was answered']);
 // Whether a step is worded by us from beginning to end. A step that holds a name is not: a page can choose names.
 export const isOurs = what => FIXED.has(what.replace(DELAY, ''));
 
 // Code outside any function, and functions without a name, are said to be that.
 const named = who => ({ ...who, fn: who.fn || (who.range ? '(no name)' : '(top level)') });
-const callers = (what, stack) => stack.map((who, i) => ({ what: i ? 'called from' : what, who: named(who) }));
+// Of what ran in a hidden place only that it did is told, however long the way through it was.
+const step = { what: HIDDEN };
+const callers = (what, stack) => stack.map((who, i) => (who.isHidden ? step : { what: i ? 'called from' : what, who: named(who) }));
+const once = (chain) => chain.filter((c, i) => c.what !== HIDDEN || chain[i - 1]?.what !== HIDDEN);
 
 export class Causes {
   #known = new Map();
@@ -35,8 +39,8 @@ export class Causes {
   #workers = new Map();
 
   // `at` is the process and thread, because numbers are only unique inside one. `stack` has names and addresses already.
-  add(at, { task, type, name, edge, cause, value }, stack, script) {
-    this.#known.set(`${at}:${task}`, { at, type, name, edge, cause, stack, script, delay: value });
+  add(at, { task, type, name, edge, cause, value }, stack, script, isHidden) {
+    this.#known.set(`${at}:${task}`, { at, type, name, edge, cause, stack, script, delay: value, isHidden });
   }
   // A message connects two threads: what happens on arrival goes on with the reasons of the sender.
   sent(edge, at, cause, who, stack) {
@@ -84,10 +88,11 @@ export class Causes {
       }
       before = c;
     }
-    return out.slice(0, DEEPEST);
+    return once(out).slice(0, DEEPEST);
   }
 
   #say(c, before) {
+    if (c.isHidden || (c.type === TYPE.script && c.script?.isHidden)) return [step];
     if (c.type === TYPE.event) return [{ what: `the "${c.name}" event fired` }];
     if (c.type === TYPE.callback) return [{ what: `the browser called the page back (${c.name})` }];
     if (c.type === TYPE.script) return [{ what: 'the script ran for the first time', who: { url: c.script?.url ?? '', line: 1, column: 1, fn: '(top level)' } }];

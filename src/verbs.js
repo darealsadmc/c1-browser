@@ -41,6 +41,7 @@ import { extractVerbs } from './extract-verbs.js';
 import { proofVerbs } from './proof-verbs.js';
 import { payloadVerbs } from './payload-verbs.js';
 import { rebuildVerbs } from './rebuild-verbs.js';
+import { HeldBack } from './held-back.js';
 import { identityVerbs } from './identity-verbs.js';
 import { Sessions } from './sessions.js';
 import { fromPage, render } from './untrusted.js';
@@ -111,23 +112,33 @@ export function harness(store, { mask, typed = false, structure = false, anySite
   // Commands for a person leave nothing out.
   const hidden = () => (typed ? readRights(profileOf(store)).hidden : []);
   const open = opener(store, hidden);
+  const held = new HeldBack(store, hidden);
+  const wholeSession = (id) => held.session(id);
   // These answer from a saved session by its number, or from any recording, also the one that is being written now.
   const RECORDING = str('Instead of a saved session: live for the C1 browser that is open now, or any other recording');
   const either = (name, fromStore, fromRecording) => ({ recording, ...o }) => {
     if ((recording === undefined) === (o[name] === undefined)) throw new Error(`Give either ${name} or recording, and not both`);
-    return recording === undefined ? fromStore(o) : fromRecording(open(recording), o);
+    if (recording !== undefined) return fromRecording(open(recording), o);
+    if (name !== 'id' || !held.holds(o.id)) return fromStore(o);
+    const { id, ...rest } = o;
+    return fromRecording(open(id), rest);
   };
+  const sessionWith = (event) => store.all('SELECT instance FROM events WHERE id=?', event)[0]?.instance;
   // An event of a saved session needs no more than its number.
-  const eventIn = (fromStore, fromRecording) => ({ recording, ...o }) => recording === undefined ? fromStore(o) : fromRecording(open(recording), o);
+  const eventIn = (fromStore, fromRecording) => ({ recording, ...o }) => {
+    if (recording !== undefined) return fromRecording(open(recording), o);
+    const from = sessionWith(o.event);
+    return from !== undefined && held.holds(from) ? fromRecording(open(from), o) : fromStore(o);
+  };
 
-  const sessions = new Sessions(store, open);
+  const sessions = new Sessions(store, open, held);
   const traces = vmOpener(store, hidden, alone, sessions.resolve);
   const book = new NameBook(store);
-  const notes = noteVerbs(store, { str, int, flag, open, byModel: typed, alone, row, sessionOf: id => store.instance(id) });
-  const steps = stepVerbs(store, { str, int, flag, alone, open });
+  const notes = noteVerbs(store, { str, int, flag, open, byModel: typed, alone, row, sessionOf: wholeSession });
+  const steps = stepVerbs(store, { str, int, flag, alone, open, sessionOf: wholeSession });
   const verbs = {
     ...startVerbs(store, { str, int, open, structure }),
-    ...libraryVerbs(store, { str, int, open, summary, sessions, traces, book }),
+    ...libraryVerbs(store, { str, int, open, held, summary, sessions, traces, book }),
     capture: {
       about: 'Open a page in a fresh browser profile and record it n times. Each run is stored as an instance.',
       args: ['url', 'n'], need: ['url'],
@@ -138,9 +149,9 @@ export function harness(store, { mask, typed = false, structure = false, anySite
       about: 'Run a recorded instance again offline. Every request is answered from the recording and, in our own browser, every API gives the recorded answer. `replay` in the result says how much really came from the recording and where the first difference was.',
       args: ['id', 'n'], need: ['id'],
       props: { id: int('Instance id'), n: int('Number of runs', 1, 20), label: str('Group name; default is replay-<id>'), functions: flag('Also count how often each function runs, for code'), headless: flag('Run without a window') },
-      run: ({ id, n, ...o }, step) => { const src = store.instance(id); if (isLive(src) && !(src.url && count('requests', id))) throw new Error(`Instance ${id} is a watched session without a starting address or saved answers, so it cannot be replayed`); return repeat(n, () => run(store, src.url, { ...o, label: o.label ?? `replay-${id}`, replay: src }), step); },
+      run: ({ id, n, ...o }, step) => { const src = wholeSession(id); if (isLive(src) && !(src.url && count('requests', id))) throw new Error(`Instance ${id} is a watched session without a starting address or saved answers, so it cannot be replayed`); return repeat(n, () => run(store, src.url, { ...o, label: o.label ?? `replay-${id}`, replay: src }), step); },
     },
-    instances: { about: 'List recorded instances. kind is capture (start with show) or watched (start with overview).', args: [], props: {}, run: () => store.all('SELECT * FROM instances ORDER BY id').map(summary) },
+    instances: { about: 'List recorded instances. kind is capture (start with show) or watched (start with overview).', args: [], props: {}, run: () => store.all('SELECT * FROM instances ORDER BY id').filter(i => held.mayName(i.url)).map(summary) },
     watch: {
       about: 'Open a page and watch it for some seconds: what it runs, takes, sends and stores, and why. Returns an overview.',
       args: ['url', 'seconds'], need: ['url'],
@@ -200,7 +211,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
       about: 'Read the text of a page as a person sees it. Text that nobody can see, comments and attributes are listed apart, with the reason.',
       args: ['id', 'page'], need: ['id'],
       props: { id: int('Instance id'), page: int('Page number from overview; default is the first with text'), part: { type: 'string', enum: ['visible_text', 'hidden_text', 'comments', 'attributes'], description: 'Only this part, in full' }, moment: int('Which reading, from 1; default is the last'), after: int('Skip this many items', 0), limit: int('Maximum items', 1, 500), offset: int('First character of the visible text', 0), length: int('Characters of visible text, default 20000', 1, 50000) },
-      run: o => pageOf(store, o),
+      run: o => pageOf(store, { ...o, id: wholeSession(o.id).id }),
     },
     sensors: {
       about: 'Show which mouse, touch, key, scroll and motion data each page of a watched session samples: what it listens for, which fields it reads, how often and from which line.',
@@ -215,7 +226,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
       about: 'List the requests, scripts and known gaps of one instance.',
       args: ['id'], need: ['id'], props: { id: int('Instance id') },
       run: ({ id }) => ({
-        ...summary(store.instance(id)),
+        ...summary(wholeSession(id)),
         requests: store.all('SELECT id,target,method,url,type,status,error,mime,req_body,resp_body FROM requests WHERE instance=? ORDER BY id', id),
         scripts: store.all('SELECT id,target,kind,url,hash FROM scripts WHERE instance=? ORDER BY id', id),
         gaps: store.all('SELECT what,detail FROM gaps WHERE instance=?', id),
@@ -227,14 +238,14 @@ export function harness(store, { mask, typed = false, structure = false, anySite
       run: ({ recording, event, id }) => {
         if ((recording === undefined) !== (event === undefined) || (id === undefined) === (event === undefined)) throw new Error('Give either id, or recording and event');
         if (recording !== undefined) return unsaved.request(open(recording), { event }, secret);
-         const r = row('requests', id); return { ...r, req_headers: headers(r.req_headers), resp_headers: headers(r.resp_headers), initiator: r.initiator ? fromPage('script', JSON.parse(r.initiator)) : null }; },
+         const r = row('requests', id); wholeSession(r.instance); return { ...r, req_headers: headers(r.req_headers), resp_headers: headers(r.resp_headers), initiator: r.initiator ? fromPage('script', JSON.parse(r.initiator)) : null }; },
     },
     body: {
       about: 'Read part of a stored body or script by hash. For a recording that is not saved, such as the open browser, give recording and the event of the request or the number of the script. Binary data comes back as hex. Comments in code are listed apart from it; for the text of a page use page.',
       args: ['hash', 'offset', 'length'],
       props: { hash: { ...str('SHA-256 from show or request'), pattern: '^[0-9a-f]{64}$' }, recording: RECORDING, event: int('With recording: the event of a request'), script: int('With recording: a script, from scripts'), part: { type: 'string', enum: ['answer', 'sent'], description: 'With event: the answer, or what was sent. Default answer' }, offset: int('First byte', 0), length: int('Bytes to read, default 8000', 1, 50000), raw: flag('Leave the comments in the code') },
       run: ({ raw, ...input }) => either('hash', ({ hash, offset = 0, length = 8000 }) => {
-        const all = store.get(hash);
+        const all = held.bytes(hash);
         return unsaved.bodyPart(all, { language: typed && !raw ? written(hash) : undefined, offset, length });
       }, (opened, o) => unsaved.body(opened, o, typed && !raw))(input),
     },
@@ -243,7 +254,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
       args: ['a', 'b'], need: ['a'],
       props: { a: str('Label, or instance ids separated by commas'), b: str('Second group'), all: flag('Include constant fields'), limit: int('Maximum fields, default 200', 1, 5000), save: str('Also save the result to this target notebook') },
       run: ({ a, b, all, limit = 200, save }) => {
-        const A = pick(store, a), B = pick(store, b), d = compare(store, A, B), totals = {};
+        const A = pick(store, a), B = pick(store, b), d = compare(store, ...[A, B].map(ids => ids.map(id => wholeSession(id).id))), totals = {};
         for (const x of d) totals[x.kind] = (totals[x.kind] ?? 0) + 1;
         const secretField = f => SECRET_HEADER.test(f.split(' header.')[1] ?? '');
         const kept = d.filter(x => all || x.kind !== 'constant');
@@ -253,15 +264,15 @@ export function harness(store, { mask, typed = false, structure = false, anySite
       },
     },
     ...notes.verbs,
-    ...workVerbs({ str, int, flag, open, store, typed, sessionOf: id => store.instance(id) }),
-    ...traceVerbs(store, { str, int, flag, alone, sessionOf: id => store.instance(id) }),
+    ...workVerbs({ str, int, flag, open, store, typed, sessionOf: wholeSession }),
+    ...traceVerbs(store, { str, int, flag, alone, sessionOf: wholeSession }),
     ...steps.verbs,
     ...vmVerbs(store, { str, int, traces, book }),
     ...payloadVerbs({ str, int, open, traces, book }),
     ...rebuildVerbs({ str, int, open, traces }),
     ...identityVerbs({ str, int, open }),
     ...nameVerbs({ str, int, open, traces, book, byModel: typed, checkRefs: notes.checkRefs }),
-    ...markVerbs({ str, int, open, book, byModel: typed }),
+    ...markVerbs({ str, int, open, held, book, byModel: typed }),
     ...targetVerbs(store, { str, int, open, hidden, book }),
     ...searchVerbs(store, { str, int, flag, open, hidden, secret }),
     ...codeVerbs(store, { str, int, open, hidden, byModel: typed }),
@@ -296,7 +307,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
     return secrets.hide(answer, options);
   };
   // The recording an answer is about, if it is one that says who did something in code.
-  const recordingOf = ({ recording, id, event }) => recording ?? (event === undefined ? id : store.all('SELECT instance FROM events WHERE id=?', event)[0]?.instance);
+  const recordingOf = ({ recording, id, event }) => recording ?? (event === undefined ? id : sessionWith(event));
   const withNames = (input, answer) => {
     const from = recordingOf(input);
     if (from === undefined) return answer;
