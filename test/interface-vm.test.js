@@ -97,6 +97,9 @@ test('a line marks its instructions, and what was left out is a list', { skip, t
   await until('the program', () => c1(rows('vm-program')), (r) => r.length > 20); // prettier-ignore
   await c1(part('Program'));
   await until('the code', () => c1(rows('vm-code')), (r) => r.some((x) => /while/.test(x))); // prettier-ignore
+  const inColour = (as) => c1(`[...document.querySelectorAll('[data-grid="vm-code"] .is-${as}')].map((e) => e.innerText)`); // prettier-ignore
+  assert.ok((await inColour('keyword')).includes('while'));
+  assert.ok((await inColour('number')).length > 0);
 
   // `mem2.i += 1` was made of five instructions.
   const marked = () => c1(`[...document.querySelectorAll('[data-grid="vm-program"] [data-together]')].map((r) => Number(r.dataset.address))`); // prettier-ignore

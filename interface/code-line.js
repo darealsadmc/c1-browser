@@ -1,7 +1,7 @@
 // One line of code as elements: its place in the file, the tokens in their colours, and what was recorded there.
 import { CONTINUED, INDENT, piecesOf } from './code-layout.js';
 import { count, el, fnOf, plural } from './format.js';
-import { KIND } from './tokens.js';
+import { KIND, tokenize } from './tokens.js';
 
 const COLOURS = {
   [KIND.keyword]: 'keyword',
@@ -70,6 +70,20 @@ function tokensOf(pieces, ranges) {
   const left = pieces.reduce((n, p) => n + p.text.length, 0) - MOST;
   if (left > 0) out.push(el('span', { class: 'more' }, `… ${count(left)} more characters`));
   return out;
+}
+
+/** One line of code that has no script behind it, in the same colours: a list of texts and elements. */
+export function coloured(text) {
+  const { size, starts, ends, kinds } = tokenize(text);
+  const out = [];
+  let from = 0;
+  for (let n = 0; n < size; n++) {
+    const kind = COLOURS[kinds[n]];
+    if (!kind) continue;
+    out.push(text.slice(from, starts[n]), el('span', { class: `is-${kind}` }, text.slice(starts[n], ends[n])));
+    from = ends[n];
+  }
+  return [...out, text.slice(from)].filter((part) => part !== '');
 }
 
 const times = (n) => (n > 1 ? ` ×≥${count(n)}` : '');

@@ -1,6 +1,7 @@
 // The VM of a recording with every step of V8: its program, and what it held at one step. A picture of the address over
 // the steps stands above all parts.
 import { colour, hideTip, showTip } from './charts.js';
+import { coloured } from './code-line.js';
 import { bytes, count, el, plural } from './format.js';
 import { barred, grid } from './grid.js';
 import { marked } from './known-names.js';
@@ -137,9 +138,9 @@ function leftOut(app, tracer) {
 const DEEPEST = 10;
 function shallow(text) {
   const depth = /^ */.exec(text)[0].length / 2;
-  if (depth <= DEEPEST) return text;
+  if (depth <= DEEPEST) return el('span', {}, ...coloured(text));
   const number = el('span', { class: 'soft', title: `${depth} levels deep` }, `${depth}: `);
-  return el('span', {}, ' '.repeat(2 * DEEPEST), number, text.trimStart());
+  return el('span', {}, ' '.repeat(2 * DEEPEST), number, ...coloured(text.trimStart()));
 }
 // What the code is worth as long as a part of the program is not read.
 function caution(tracer) {
