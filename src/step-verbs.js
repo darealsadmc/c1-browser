@@ -87,7 +87,7 @@ export function stepVerbs(store, { str, int, flag, alone, open, held, sessionOf,
         id: int('Instance id of a session recorded with C1'),
         api: str('As events name it, such as Navigator.userAgent'),
         page,
-        after: int('Continue after this call', 0),
+        after: int('Leave out this many rows, to read on', 0),
         limit: int('Maximum rows, default 50', 1, 1000),
       },
       run({ id, api, page: only, after = 0, limit = 50 }) {
@@ -113,8 +113,8 @@ export function stepVerbs(store, { str, int, flag, alone, open, held, sessionOf,
           const where = left.left_out ? `What may be told of the recording never asked ${api}. Pages left out: ${left.left_out}, ${left.left_out_are}` : `The recording never asked ${api}`;
           throw new Error(`${where}; calls without api lists what it did ask`);
         }
-        const rest = rows.filter((r) => r.call > after);
-        return { total: rows.length, calls: rest.slice(0, limit), ...left, ...(rest.length > limit && { more: `after: ${rest[limit - 1].call}` }) };
+        const end = after + limit; // Each page counts its calls from 1, so the number of a call is no place in this list
+        return { total: rows.length, calls: rows.slice(after, end), ...left, ...(rows.length > end && { more: `after: ${end}` }) };
       },
     },
     go_to_call: {

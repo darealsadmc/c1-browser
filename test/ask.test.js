@@ -138,3 +138,24 @@ for (const [how, body] of [
     });
     assert.match(answer, /answer of a server/);
   });
+
+test('the name of a cookie and the address of a script are places too', async (t) => {
+  const { call, file } = desk(t);
+  const site = new Site();
+  const at = site.script('https://cdn.example/plainly-named.js', 'function a(){}');
+  site.cookie(at(1), 'only_a_name=5; path=/');
+  const recording = file('a.c1rec', site.end());
+  const ask = question(recording, call);
+  const cookie = await ask('first', { text: 'only_a_name' });
+  assert.match(cookie.answer, /used before anything recorded/);
+  assert.match(cookie.first.what, /only_a_name/);
+  const script = await ask('first', { text: 'plainly-named' });
+  assert.deepEqual(script.in_code_before.items.map((s) => [s.in_address, s.count]), [[true, 0]]); // prettier-ignore
+  const { total, code } = await call('find', { recording, text: 'plainly-named' });
+  assert.deepEqual([total, code.total, code.items[0].in_address], [1, 1, true]);
+  const asked = new Site();
+  asked.script('https://cdn.example/plainly-named.js', 'function a(){}');
+  asked.request(null, 'https://cdn.example/plainly-named.js', { answer: 'function a(){}' });
+  const both = await call('find', { recording: file('b.c1rec', asked.end()), text: 'plainly-named' });
+  assert.deepEqual([both.code, both.requests.total], [undefined, 1], 'the request says it already');
+});

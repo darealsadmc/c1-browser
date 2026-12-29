@@ -4,7 +4,7 @@
 // that turn up everywhere, such as 8 or "true", only count when the field has the name of what was read.
 import { digestIn, digests } from './digests.js';
 import { lastName } from './field-way.js';
-import { fieldsOf, headFieldsOf, spelled, uploadOf } from './sent.js';
+import { fieldsOf, fieldsOfAddress, fieldsOfMessages, headFieldsOf, spelled, uploadOf } from './sent.js';
 import { Beginnings, mayBeAddress, wasmFields } from './wasm-fields.js';
 import { packersOf } from './packers.js';
 import { leaves, stateOf, textOf } from './unwrap.js';
@@ -18,6 +18,9 @@ const MOST_VALUES = 20000; // Of one page
 const LONGEST_DIGESTED = 1 << 20;
 const SOON = 3000; // Milliseconds between packing and sending.
 const LATE = 1000; // The answer of a promise is written down after the code that was waiting for it has run.
+const AT_ONCE = 500; // Messages that wait before they are looked through without anybody asking
+const MOST_WAITING = 64 << 20; // Bytes of them
+const MOST_HITS = 5000; // Of one channel
 const EMPTY = new Set(['undefined', 'null', 'true', 'false', 'object', 'function', '[object Object]']);
 
 const letters = text => text.toLowerCase().replace(/[^a-z]/g, '');
@@ -93,7 +96,7 @@ class Known {
       for (const from of this.#values.get(text) ?? []) {
         if (from.at > (field.before ?? before) || (!how && !isTelling(text) && !sameName(field.at, from.part || from.name))) continue;
         const key = `${from.id} ${field.at}`;
-        if (!out.has(key)) out.set(key, { from: from.id, name: from.name, field: field.at, how: how ?? 'as it is', sure: isSure(text, how) && !(field.number && mayBeAddress(text)), text, recorded: field.recorded });
+        if (!out.has(key)) out.set(key, { from: from.id, name: from.name, field: field.at, how: how ?? 'as it is', sure: isSure(text, how) && !(field.number && mayBeAddress(text)), text, recorded: field.recorded, ...(field.message && { message: field.message }) });
       }
     };
     const all = fields.filter(f => !f.opened && !f.number && !f.memory).map(f => f.text).join('\n');
@@ -129,6 +132,9 @@ class Known {
   }
 }
 
+// Its messages are looked through one after the other as they come, see message().
+const isChannel = item => item.method === 'WebRTC';
+
 export class Flows {
   #session;
   #known = new Map(); // By page
@@ -137,7 +143,32 @@ export class Flows {
   #cut = new Set(); // Items with more values than are compared, and the pages they are of
   #hits = new Map(); // By the item the value went into
   #busy = Promise.resolve();
+  #messages = []; // Of data channels, not looked through yet: { item, m, at }
+  #waiting = 0; // Bytes of them
   constructor(session) { this.#session = session; }
+
+  // A message that was sent over a data channel. A page can send so many that the session does not keep them all, so the
+  // readings in it are looked for soon and only those are kept.
+  message(item, m, at) {
+    this.#messages.push({ item, m, at });
+    this.#waiting += m.bytes.length;
+    while (this.#waiting > MOST_WAITING && this.#messages.length > 1) {
+      const old = this.#messages.shift();
+      this.#waiting -= old.m.bytes.length;
+      old.item.unreadMessages = (old.item.unreadMessages ?? 0) + 1;
+    }
+    if (this.#messages.length === AT_ONCE) this.#catchUp();
+  }
+  async #lookThrough(item, list) {
+    const all = Object.assign([], { names: [] });
+    for (const { m, at } of list) {
+      const fields = await fieldsOfMessages([m]);
+      all.push(...fields.map(f => ({ ...f, before: at, message: m.n })));
+      all.names.push(...fields.names.map(name => ({ ...name, before: at, message: m.n })));
+      all.isCut ||= fields.isCut;
+    }
+    await this.#search(item, all);
+  }
 
   // Looks at everything new, one caller after the other.
   #catchUp() {
@@ -149,9 +180,16 @@ export class Flows {
         if (item.kind === 'wasm') await this.#search(item, wasmFields(item));
         if (item.kind === 'send' ? !item.own : item.kind === 'store' || item.kind === 'message' || item.group === PACKING) this.#open.add(item);
       }
+      const messages = this.#messages.splice(0);
+      this.#waiting = 0;
+      for (const [item, list] of Map.groupBy(messages, m => m.item)) await this.#lookThrough(item, list);
       for (const item of this.#open) {
-        if (item.kind === 'send' && !item.done) continue;
+        if (item.kind === 'send' && !item.done && !isChannel(item)) continue;
         this.#open.delete(item);
+        if (isChannel(item)) {
+          await this.#search(item, await fieldsOfAddress(item));
+          continue;
+        }
         // Headers are written when a request begins; a message on it can come later.
         const head = item.kind === 'send' ? (await headFieldsOf(item)).map(f => ({ ...f, before: item.at })) : [];
         const fields = await fieldsOf(this.#session, item);
@@ -163,8 +201,16 @@ export class Flows {
   async #search(item, fields) {
     if (item.kind === 'wasm' && !fields.length) return; // Only counted
     const hits = await this.#knownTo(item.page).find(fields, item.at + (item.took ?? 0), fields.names);
-    if (hits.length || item.kind !== 'wasm') this.#hits.set(item.id, hits);
+    if (hits.length || item.kind !== 'wasm') this.#hits.set(item.id, isChannel(item) ? this.#withEarlier(item, hits) : hits);
     if (fields.isCut) this.#cut.add(item.id).add(item.page);
+  }
+  // One reading in one field is told once, with the first message that had it.
+  #withEarlier(item, hits) {
+    const all = this.#hits.get(item.id) ?? [];
+    const known = new Set(all.map(h => `${h.from} ${h.field}`));
+    const fresh = hits.filter(h => !known.has(`${h.from} ${h.field}`));
+    if (all.length + fresh.length > MOST_HITS) this.#cut.add(item.id).add(item.page);
+    return [...all, ...fresh].slice(0, MOST_HITS);
   }
   #knownTo(page) {
     const known = this.#known.get(page) ?? new Known(this.#session.pages.get(page)?.url ?? '');

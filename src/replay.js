@@ -38,13 +38,16 @@ export function keepTape(store, realms, threads, places) {
     ...order,
   };
 }
-export function readRun(files) {
+
+/** `seen` gets each record once more. */
+export function readRun(files, seen = () => {}) {
   const [order, places] = [new OrderBook(), new RealmPlaces()];
-  const read = readAnswers(pieces(files), (r) => {
+  const each = (r) => {
     order.add(r);
     if (r.kind === 'RealmBegin') places.add(r.process, r.fields, r.time);
-  });
-  return { ...read, threads: () => order.threads(), places };
+    seen(r);
+  };
+  return { ...readAnswers(pieces(files), each), threads: () => order.threads(), places };
 }
 
 // The settings of a session, with a tape made now if its recording was kept but none was made yet.
@@ -57,6 +60,7 @@ export function tapeOf(store, source) {
   store.update('instances', source.id, { config: JSON.stringify(made) });
   return made;
 }
+
 /**
  * Whether Brave's shields were on in a session. They change answers and run code of their own in every page before the
  * page's, so a replay without them begins in another way. The recording of a person does not say it, but has that code.

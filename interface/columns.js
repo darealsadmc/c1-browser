@@ -68,4 +68,15 @@ export class Columns {
 }
 
 export const tracksOf = (columns) => columns.map((c) => c.width ?? 'minmax(0, 1fr)').join(' ');
+/** How many pixels each column gets in a table of this width: what the browser works out from the same tracks. */
+export function widthsOf(columns, room) {
+  const tracks = columns.map(({ width = 'minmax(0, 1fr)' }) => {
+    const [, least = 0, most, unit] = /^(?:minmax\((\d+)(?:px)?, )?([\d.]+)(px|fr)\)?$/.exec(width) ?? [, 0, 1, 'fr'];
+    return { least: Number(least), most: Number(most), unit };
+  });
+  const isFixed = (t) => t.unit === 'px';
+  const left = tracks.filter(isFixed).reduce((n, t) => n - t.most, room - 24 - 12 * (columns.length - 1));
+  const shares = tracks.filter((t) => !isFixed(t)).reduce((n, t) => n + t.most, 0);
+  return tracks.map((t) => (isFixed(t) ? t.most : Math.max(t.least, (left * t.most) / shares)));
+}
 export const leastWidth = (columns) => columns.reduce((n, c) => n + pixels(c.width) + 10, 16);

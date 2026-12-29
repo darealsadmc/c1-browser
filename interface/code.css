@@ -5,6 +5,10 @@
 }
 .code-tab, .code-pane { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .code-scroll { position: relative; flex: 1; min-height: 0; overflow: auto; background: var(--card); outline-offset: -2px; }
+.code-both { display: flex; flex: 1; min-height: 0; }
+.code-both > * { flex: 1 1 0; min-width: 0; height: auto; }
+.code-both > .readable { border-left: 1px solid var(--rule); }
+.code-both > [hidden] { display: none; }
 .lines { position: relative; min-width: 100%; width: max-content; font: var(--code); }
 .line { position: absolute; display: flex; align-items: center; min-width: 100%; height: 18px; white-space: pre; }
 .line:hover { background: var(--hover); }
@@ -39,10 +43,12 @@ button.note:hover { color: var(--ink); border-color: var(--axis); }
 .code-find { height: 22px; font: var(--code); }
 .code-script { height: 22px; }
 .code-bar button:disabled { color: var(--axis); }
-.code-small { display: flex; height: min(380px, 50vh); border: 1px solid var(--rule); border-radius: 4px; overflow: hidden; }
+.code-small { display: flex; height: min(calc(var(--lines, 20) * 18px + 18px), 380px, 50vh); border: 1px solid var(--rule); border-radius: 4px; overflow: hidden; }
 #detail .code-small .note { max-width: 200px; }
 
 @media (max-width: 899px) {
+  .code-both { flex-direction: column; }
+  .code-both > .readable { border-left: 0; border-top: 1px solid var(--rule); }
   .code-bar { flex-wrap: wrap; height: auto; padding: 3px 8px; gap: 4px 8px; }
   .code-bar .code-find, .code-bar .code-script { flex: 1 1 140px; }
   .code-bar .facts { flex: 1 1 100%; text-align: left; }
@@ -51,4 +57,6 @@ button.note:hover { color: var(--ink); border-color: var(--axis); }
 /* A name somebody gave, where the file has another one */
 .given { border-bottom: 1px dotted var(--brand); }
 .name-menu { width: 300px; padding: 4px 10px; }
+.name-menu > p { margin-bottom: 6px; }
+#menu .name-menu .plain { justify-self: start; margin: 0; }
 .code-files:not([hidden]) { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 12px 0; }

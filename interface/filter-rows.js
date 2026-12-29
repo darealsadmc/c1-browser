@@ -1,17 +1,18 @@
 // The filter as rows: a field, a comparison and a value, each with a switch. The filter field stays the filter, and the
 // rows are another way to write it. Only a row that is switched off exists here alone.
-import { isNumber, NAMES, termsOf } from './filter.js';
+import { isNumber, NAMES, quoted, termsOf } from './filter.js';
 
 export const ANY = ''; // Anywhere in the event
-const TEXT = { has: '', is: '=' };
+const TEXT = ['has', 'is'];
 const NUMBER = ['=', '>', '>=', '<', '<='];
 export const comparisons = (field) => {
   if (isNumber(field)) return NUMBER;
-  return field === ANY ? ['has', 'matches'] : Object.keys(TEXT);
+  return field === ANY ? ['has', 'matches', 'inside'] : TEXT;
 };
 
-function rowOf({ value: word, isNot, isText }) {
+function rowOf({ value: word, isNot, isText, inside }) {
   const row = (field, how, value) => ({ field, how, value, isNot, isOn: true });
+  if (inside) return row(ANY, 'inside', word);
   // `"host:a.com"` in quotes is a text and not a field.
   const [, field, rest] = (!isText && /^([a-z]+):(.+)$/s.exec(word)) || [];
   const isField = NAMES.includes(field); // An address begins with `https:`, which is none
@@ -19,26 +20,43 @@ function rowOf({ value: word, isNot, isText }) {
     const [, how, value] = /^(>=|<=|>|<|=)?(.*)$/s.exec(rest);
     return row(field, how ?? '=', value);
   }
-  if (isField) return rest.length > 1 && rest[0] === '=' ? row(field, 'is', rest.slice(1)) : row(field, 'has', rest);
+  if (isField && /^=./s.test(rest)) return row(field, 'is', rest.slice(1));
+  if (isField) return row(field, 'has', /^\\+=/.test(rest) ? rest.slice(1) : rest);
   const [, pattern] = (!isText && /^\/(.+)\/$/s.exec(word)) || [];
-  return pattern ? row(ANY, 'matches', pattern) : row(ANY, 'has', word);
+  return pattern ? row(ANY, 'matches', pattern.replace(/\\(.)/gs, (all, c) => (c === '/' ? c : all))) : row(ANY, 'has', word); // prettier-ignore
 }
 
 /** The rows of a filter: [{ field, how, value, isNot, isOn }]. */
 export const rowsOf = (query) => termsOf(query).map(rowOf);
 
-/** One row in the language of the filter field, or '' when it has no value yet. */
-export function wordOf({ field, how, value, isNot }) {
-  // The language has no way to write a quote inside of quotes.
-  const text = value.replaceAll('"', '').trim();
-  if (!text) return '';
-  const not = isNot ? '-' : '';
-  if (how === 'matches') return `${not}/${value}/`;
-  if (field !== ANY && isNumber(field)) return `${not}${field}:${how === '=' ? '' : how}${text}`;
-  const all = `${TEXT[how] ?? ''}${text}`;
-  const looksLikeMore = field === ANY && (/^[-/]/.test(all) || NAMES.includes(/^[a-z]+(?=:)/.exec(all)?.[0]));
-  const mustQuote = /\s/.test(all) || looksLikeMore;
-  return `${not}${field === ANY ? '' : `${field}:`}${mustQuote ? `"${all}"` : all}`;
+// The ways to write a row, the plainest first.
+function waysToWrite({ field, how, value }) {
+  if (how === 'matches') return [value, value.replace(/\\.|\//gs, (c) => (c === '/' ? '\\/' : c))].map((p) => `/${p}/`);
+  const text = value.trim();
+  if (how === 'inside') {
+    const [, part, rest] = /^([a-z-]+:)(.*)$/s.exec(text) ?? [text, '', text];
+    return [text, part + quoted(rest)];
+  }
+  if (field === ANY) return /^[-/]/.test(text) ? [quoted(text)] : [text, quoted(text)];
+  if (isNumber(field)) return [`${field}:${how === '=' ? '' : how}${text}`];
+  const all = how === 'is' ? `=${text}` : text.replace(/^(?=\\*=)/, '\\');
+  return [`${field}:${all}`, `${field}:${quoted(all)}`];
+}
+const NEXT = ' z/'; // Another word behind it, which a word with an open end would take in
+function saysThis(word, { field, how, value, isNot }) {
+  const [row, next, ...more] = rowsOf(word + NEXT);
+  const wanted = how === 'matches' ? value : value.trim();
+  const isSame = row.field === field && row.how === how && row.value === wanted && row.isNot === isNot;
+  return isSame && next?.value === NEXT.trim() && !more.length;
+}
+
+/** One row in the language of the filter field, or '' when it has no value that can be used yet. */
+export function wordOf(row) {
+  if (!row.value.trim()) return '';
+  const ways = waysToWrite(row).map((word) => `${row.isNot ? '-' : ''}${word}`);
+  const word = ways.find((w) => saysThis(w, row));
+  // The filter field says what is wrong with a number. A pattern or a field with an open end is not written.
+  return word ?? (isNumber(row.field) && !/\s/.test(ways[0]) ? ways[0] : '');
 }
 
 /** The filter that the rows say. Those that are off are not in it. */
@@ -58,9 +76,12 @@ export function merged(rows, query) {
 }
 
 // Filters somebody kept under a name on this computer, with the rows that are off.
-const KEY = 'c1 filters';
+const KEY = 'c1 filter rows';
+const BEFORE = 'c1 filters'; // Rows as they were when a field of a request was written as a text
 const isRow = (r) =>
   r && [r.field, r.how, r.value].every((v) => typeof v === 'string') && (r.field === ANY || NAMES.includes(r.field));
+
+const asNow = (r) => (r.field === ANY && r.how === 'has' && termsOf(r.value)[0]?.inside ? { ...r, how: 'inside' } : r);
 
 export class KeptFilters {
   #store;
@@ -68,8 +89,9 @@ export class KeptFilters {
   constructor(store) {
     this.#store = store;
     try {
-      for (const [name, rows] of Object.entries(JSON.parse(store.getItem(KEY)) ?? {}))
-        if (Array.isArray(rows) && rows.length && rows.every(isRow)) this.#all[name] = rows;
+      const kept = store.getItem(KEY);
+      for (const [name, rows] of Object.entries(JSON.parse(kept ?? store.getItem(BEFORE)) ?? {}))
+        if (Array.isArray(rows) && rows.length && rows.every(isRow)) this.#all[name] = kept ? rows : rows.map(asNow);
     } catch {
       this.#all = {}; // Written by another version, or by nobody
     }

@@ -4,7 +4,7 @@ import { bytesIn, bytesOfNumbers, cutAtRuns, fromBase64 } from './byte-text.js';
 import { digitsOf, exactJson } from './exact-json.js';
 import { Buffer, unpackLater } from './platform.js';
 import { judged, measured } from './proven-text.js';
-import { chanceNumbers } from './random-numbers.js';
+import { chanceNumbers, fillBytes } from './random-numbers.js';
 import { below } from './field-way.js';
 import { addressed, SENT } from './repeated.js';
 
@@ -171,7 +171,8 @@ export function readable(text) {
  *   packed in ways that C1 opened, `undecided` when one is too short to tell, or as long as a digest, and `unknown`
  *   when one looks packed and nobody knows how. A body with more values than are looked at is never `readable`: then
  *   `undecided` has { at: '', is: 'cut', looked_at }. Whole
- *   numbers that can be the words of a cipher are there as { at, is: 'numbers', numbers, bits }.
+ *   numbers that can be the words of a cipher are there as { at, is: 'numbers', numbers, bits }, and so is a list of
+ *   random ones below 256 that lie as no cipher gives them.
  * - `as` is how the whole is written, if that is known.
  * - `why` has the numbers for each field that looks packed, `undecided` for each that is too short: { at, ... } of
  *   judged(). `closed` are the names of fields in the letters of base64 or hex that do not open.
@@ -227,10 +228,17 @@ export function stateOf(text, bytes) {
   return { state, as, closed, why, undecided, packed, ...(isAllUndecided && { isAllUndecided }) };
 }
 
+// A list of numbers that could be bytes. Those that change by chance, but not as a cipher does it, are only numbers.
+function judgedList(bytes) {
+  const found = judged(String(bytes));
+  return found.is !== 'unknown' || fillBytes(bytes) ? found : { is: 'numbers', numbers: bytes.length, bits: 8 };
+}
+
 // Every value in there with the way to it, such as `data (base64).screen.width`. A wrapped value is listed closed and
 // opened. `name` is the name that was sent, where several values share one and `at` counts them. `sealed` marks what
 // could not be opened, `found` is what judged() says of a text, and `numbers` a list that can be bytes or just numbers. Compressed
 // texts stay closed; leavesLater() opens them too.
+// On the list: `empty`, the lists and objects with nothing in them, as { at, text }.
 // `most` is for whoever must not miss one, however many a page puts before it. `names`: a list that gets the names of
 // all fields as { at, text }, for whoever looks for values there too, as in {"Arial": 1}.
 export function leaves(value, packed, most = MOST, names = undefined) {
@@ -246,8 +254,9 @@ export function leaves(value, packed, most = MOST, names = undefined) {
       const inside = bytes && within(`numbers ${bytes}`, { how: 'bytes', bytes }, packed);
       if (inside) walk(inside.value, `${at} (${inside.how})`.trim(), opened + 1, nested + 1);
       else if (bytes?.length >= SEALED)
-        out.push({ at, text: String(bytes), numbers: true, found: judged(String(bytes)) });
+        out.push({ at, text: String(bytes), numbers: true, found: judgedList(bytes) });
       const isList = Array.isArray(v);
+      if (!Object.keys(v).length) (out.empty ??= []).push({ at, text: isList ? '[]' : '{}' });
       for (const [own, inner] of Object.entries(v)) {
         const [way, sent] = [below(at, own), v[SENT]?.get(own)];
         if (!isList && names?.length < most) names.push({ at: way, text: sent ?? own });

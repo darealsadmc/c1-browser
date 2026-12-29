@@ -655,15 +655,20 @@ each step alone, so a fault names its step.
 **Does the readable script do the same?** `c1 check-readable <session>:<script>|<script.js> [file]`, verb `check_readable`, runs the script and
 what the clean-up makes of it, or the code in the file, each in a locked process of its own (`src/twin-run.js`, `src/twin-room.js`): no network,
 no files, a fixed clock and fixed random numbers. The browser is a stand-in that writes down what is read, called and written, with the values,
-and gives both scripts the same made-up answers. Functions that the script gave to the browser are called afterwards, then the variables at the
-top and what the script put on `window` are shown, the expressions of `--call` are worked out, and up to 40 functions there, also in objects,
-are called with three sets of arguments. The lines are compared in their order. The answer is `same`, `different` with the first difference and
-the three lines before it, or `undecided` when a script was stopped by the time or by 50,000 lines before anything differed. `same` means the
-same on the ways that were taken, so the first line also says how many functions began: `same only where it ran, 78 of 294 functions reached`.
-They are counted in a third run, of the original with a mark in each function (`src/reached.js`); when that run does something else, as with a
-script that looks at its own text, the number is not known. Not compared: ways that need a real answer of the browser, the words of errors that
-V8 makes (they hold names of variables), and the text of functions, so a script that reads its own text can be called different although the
-clean-up is right. `try_script` compares with the real answers of a recorded page.
+and gives both scripts the same made-up answers. Functions that the script gave to the browser are called afterwards. Then everything is written
+down that the script leaves: its variables at the top, what is new, changed or deleted on `window` and in every object of the language, with all
+names, flags, prototypes and what a Map, a buffer or a promise holds. The expressions of `--call` are worked out, and every function that was
+seen on the way, also methods of classes, getters and functions that functions return, is called with three sets of arguments, up to 1,000
+calls. After that all is written down once more. The lines are compared in their order. The answer is `same`, `different` with the first
+difference and the three lines before it, or `undecided` when a script was stopped by the time or by 50,000 lines before anything differed.
+`same` means the same on the ways that were taken, so the first line also says how many functions began: `same only where it ran, 78 of 294
+functions reached`. They are counted in a third run, of the original with a mark in each function (`src/reached.js`); when that run does
+something else, as with a script that looks at its own text, the number is not known. What nobody could look at is named under `not_compared`,
+and then the first line is `same only in what was compared`: a WeakMap or a generator, an object with more than 100,000 parts, a promise that
+did not settle, calls behind the first 1,000, and what comes after an error that ended the script. Never compared, and said in every answer:
+ways that need a real answer of the browser, the words of errors that V8 makes (they hold names of variables), and the names and the text of
+functions, so a script that reads its own text can be called different although the clean-up is right. `try_script` compares with the real
+answers of a recorded page.
 
 **A step that fails.** The clean-up goes in rounds, and a round only counts when every step ran, its result is a script, and that reads no name
 from outside that the script before did not read: such a name was a variable that a step removed (`src/steps.js`). Otherwise the round
@@ -689,8 +694,9 @@ taken over carries its old place through all rounds (`src/origins.js`), also thr
 | `is_exact: true` | exactly this place. `false`: what is left of the statement around it; without `stands_at` nothing is left |
 
 A value that was put in stands for the place that used it, not for the list it came from. `--out FILE --map FILE` writes the same as a source map,
-which DevTools and editors read. `src/synced-source.js` is the data for a view of both sides: `lines()`, `toReadable(place)` and
-`toOriginal(place)`. Places count from 1 inside of the script; an inline script of a page begins further down in its file. Of a script that was
+which DevTools and editors read. The C1 page reads it as well: dropped there, it shows
+the readable code beside the original in the Code view (`x_c1` in the map holds what that needs). `src/synced-source.js` is the data behind it:
+`lines()`, `toReadable(place)` and `toOriginal(place)`. Places count from 1 inside of the script; an inline script of a page begins further down in its file. Of a script that was
 packed into a text, the original is the text that was taken out. A script that has the characters U+E8A0 to U+E8A3 itself cannot be followed.
 
 ## Two versions of a script

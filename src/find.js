@@ -2,6 +2,7 @@
 import { isSure } from './flows.js';
 import { gapsOf, heading, itemLine, limited, pageAt, pageNumber } from './follow.js';
 import { GROUPS, occurrences } from './occurrences.js';
+import { onlyCounted } from './property-reads.js';
 import { SECRET_HEADER } from './secret-sources.js';
 import { fromPage } from './untrusted.js';
 import { DIGESTS } from './digests.js';
@@ -26,7 +27,7 @@ export function positionOf(text, offset, { line = 0, column = 0 } = {}) {
   return { line: (line || 0) + lines + 1, column: offset - start + 1 + (lines ? 0 : column || 0) };
 }
 
-export function scriptHit(opened, { script, count, more, places, copies }) {
+export function scriptHit(opened, { script, count, more, places, copies, inAddress }) {
   const isText = typeof script.source === 'string';
   return {
     ...opened.scriptOf(script),
@@ -34,6 +35,7 @@ export function scriptHit(opened, { script, count, more, places, copies }) {
     kind: script.kind,
     url: script.url,
     count,
+    ...(inAddress && { in_address: true }),
     ...(more && { note: 'There are more; counting stopped' }),
     ...(copies && { copies }),
     places: places.map(({ offset, near }) => ({
@@ -78,11 +80,15 @@ export function unsearched(opened) {
   const { items, bodies, raws, scripts } = opened.session;
   const of = (n, what) => (n ? [`${n} ${what}`] : []);
   const sends = items.filter((i) => i.kind === 'send' && !i.own);
+  const sum = (list, name) => list.reduce((n, i) => n + (i[name] ?? 0), 0);
   const isCut = (raw) => /first part of/.test(raw?.kind ?? '');
   return [
     ...of(sends.filter((i) => i.cut || i.sentCut || i.unfinished).length, 'requests of which part was not recorded'),
     ...of(sends.filter((i) => bodies.get(i.id)?.packed).length, 'answers that could not be unpacked'),
+    ...of(sum(sends, 'leftMessages'), 'messages of data channels that are no longer in memory'),
+    ...of(sum(sends, 'cutMessages'), 'messages of data channels of which only the first part was recorded'),
     ...of([...raws.values()].filter(isCut).length, 'long values of which only the first part was recorded'),
+    ...of(onlyCounted(items), 'reads of a storage by name whose value is only counted'),
     ...of(scripts.filter((s) => s.source === undefined).length, 'scripts without a recorded text'),
   ];
 }
@@ -123,7 +129,7 @@ export const pageOption = (opened, page) => (page === undefined ? {} : { page: p
 export async function find(opened, { text, exact, bytes, kind, page, limit = SHOWN }, secret = (v) => v) {
   const wanted = await new Wanted(text, exact, bytes ? 'bytes' : 'text').prepare();
   const groups = kind ? [kind] : GROUPS;
-  const all = await occurrences(opened.session, wanted, { groups, ...pageOption(opened, page) });
+  const all = await occurrences(opened.session, wanted, { groups, addresses: true, ...pageOption(opened, page) });
   const sorted = Map.groupBy(
     all.sort((a, b) => a.at - b.at),
     (o) => o.group,

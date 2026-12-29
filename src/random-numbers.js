@@ -12,6 +12,7 @@ const BEFORE = 3; // Numbers. Fields that take turns, such as x, y and time, are
 const MOST_OF = 0.9; // The others are a time or a version before the words
 const PARTS = 4;
 const UNEVEN = 21.1; // Chi-square of four parts: 1 in 10,000 lists by chance is above
+const RARE = 1e-4; // How seldom the bytes of a cipher leave so many values out side by side
 const WHOLE = /^-?\d{1,20}$/;
 
 /**
@@ -37,6 +38,18 @@ export function chanceNumbers(values) {
     if (bits) found.push({ at, numbers: all.length, bits });
   }
   return found;
+}
+
+/**
+ * Whether bytes lie as those of a cipher do: evenly, and without a wide range of values that none of them has. Pauses
+ * between keys and steps of scrolling are below 256 too, but keep to a part of it.
+ */
+export function fillBytes(bytes) {
+  if (!isEven([...bytes].map((n) => n / 256))) return false;
+  const seen = [...new Set(bytes)].sort((a, b) => a - b);
+  // Below zero they are at the end, so the values stand in a circle.
+  const gaps = seen.map((n, i) => (i ? n - seen[i - 1] : n + 256 - seen.at(-1)) - 1);
+  return 256 * (1 - Math.max(...gaps) / 256) ** bytes.length > RARE;
 }
 
 function isNear(all, place, n) {

@@ -1,6 +1,6 @@
 // The probe map for an agent: what a page asks about the browser, where, what became of the answers, and whether
 // another answer changes anything. Part of the harness in verbs.js.
-import { tryAnswers } from './experiment.js';
+import { missedNote, tryAnswers } from './experiment.js';
 import { gapsOf, heading } from './follow.js';
 import { by } from './overview.js';
 import { choosePages } from './pages-of.js';
@@ -43,7 +43,7 @@ function probeRow(opened, probe, tried, hide) {
 }
 
 // What another answer did. `matters` is only said when the replay could tell.
-function testRow({ told, why, changed, gone, added, readings, parted, open }) {
+function testRow({ told, why, changed, gone, added, readings, parted, open, missed }) {
   if (why) return { ...(told !== undefined && { told: fromPage('value', { value: told }) }), missing: why };
   const fields = [...changed, ...gone, ...added];
   if (open && !fields.length && !readings && !parted)
@@ -51,6 +51,8 @@ function testRow({ told, why, changed, gone, added, readings, parted, open }) {
       told: fromPage('value', { value: told }),
       missing: `Nothing became different, but ${open} results, such as of encrypt, a cookie or storage, came from the recording although their input was another one. So whether it matters is not known`,
     };
+  if (missed.messages && !fields.length && !readings && !parted)
+    return { told: fromPage('value', { value: told }), missing: `Nothing became different, but ${missedNote(missed)}` };
   return {
     told: fromPage('value', { value: told }),
     matters: fields.length > 0 || readings > 0 || !!parted,
