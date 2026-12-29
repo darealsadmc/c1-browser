@@ -153,8 +153,9 @@ What it does **not** do:
 
 - A value of fewer than 8 characters, up to four plain words, a number, a date or an address without a telling part is hidden only where it is
   read, not everywhere. Hiding "dark" or "en-US" in every answer would make them useless.
-- Values that a page keeps in IndexedDB or in the Cache API are not collected, because the engine does not record what is put into them or
-  read from them, only that they were opened. When a page sends such a value, it can be read in the body.
+- What a page puts into the Cache API is known when the page made it itself, with `new Response(text)`. An answer of the network that goes into
+  a cache, and what an earlier visit put there, is not taken for a secret: a recording does not say which answer went into a cache.
+- IndexedDB and the Cache API need a recording of build 53 or later. An earlier one says only that they were opened.
 - When the recording of a saved session is deleted, only what its page read is still known from the tape. A value that a page wrote into its
   storage and never read again is then no longer hidden, for example in what `search` shows of a body.
 - A page that wants to can take a secret apart. Pieces with dashes, spaces, commas or invisible characters between them are found while at

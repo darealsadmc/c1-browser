@@ -15,6 +15,8 @@ const PIECE = 8 << 20;
 const MAGIC = 'C1REC';
 const KEEPS_VALUES =
   /^(?:Storage\.|CookieStore\.|Document\.cookie$|Window\.name$|IDBObjectStore\.(?:put|add)$|IDBRequest\.result$|IDBCursorWithValue\.value$)/;
+const INTO_CACHE = /^Cache\.put$/;
+const RESPONSES = 1000; // Made by one page before it puts the first one into a cache
 const IS_NAME = /\.keys?$/;
 // A page cannot change what the browser answers here.
 const IS_BROWSER = /^(?:Worker)?Navigator\.(?:userAgent|appVersion|platform|vendor|language)$/;
@@ -116,6 +118,7 @@ export class SecretSources {
       reader: new RecordingReader(),
       realms: new Map(),
       sent: new Map(),
+      caches: new Map(), // Page or worker -> whether it puts anything into a cache, and the responses it made before
       at: new Map(),
     };
     this.#files.set(files[0], known);
@@ -151,8 +154,8 @@ export class SecretSources {
     return read;
   }
 
-  #record({ realms, sent }, { kind, process, stream, realm, fields: f }) {
-    if (kind === 'ApiCall' && f.api) this.#call(f);
+  #record({ realms, sent, caches }, { kind, process, stream, realm, fields: f }) {
+    if (kind === 'ApiCall') this.#call(f, caches, `${process}:${stream}:${realm}`);
     else if (kind === 'AnswerText' || kind === 'Answers') {
       const at = `${process}:${stream}:${realm}`;
       if (!realms.has(at)) realms.set(at, new AnswerReader());
@@ -160,7 +163,10 @@ export class SecretSources {
       else this.#answers(realms.get(at), f.value);
     } else if (kind === 'CookieWrite') this.#cookie(f.value, f.api === 'document.cookie');
     else if (kind === 'CookieOutcome') this.#cookie(f.source ?? f.value, f.source !== undefined);
-    else if (kind === 'NetworkRequest' || kind === 'NetworkResponse') {
+    else this.#network(sent, kind, f);
+  }
+  #network(sent, kind, f) {
+    if (kind === 'NetworkRequest' || kind === 'NetworkResponse') {
       if (f.url) this.#named(f.url);
       for (const line of (f.headers ?? '').split('\n'))
         this.#header(line.slice(0, line.indexOf(': ')), line.slice(line.indexOf(': ') + 2));
@@ -176,7 +182,9 @@ export class SecretSources {
   #upload(parts) {
     if (parts?.length) this.#body(Buffer.concat(parts));
   }
-  #call(f) {
+  #call(f, caches, at) {
+    this.#cache(caches, at, f);
+    if (!f.api) return;
     const api = `${f.api}.${f.name}`;
     if (IS_BROWSER.test(spoken(api)) && typeof f.value === 'string') this.#values.addBrowser(f.value);
     if (!isStore(api) || IS_NAME.test(api)) return;
@@ -185,6 +193,19 @@ export class SecretSources {
     const isDatabase = f.api === 'IDBObjectStore';
     const given = (f.arguments ?? []).slice(isDatabase || /\.set /.test(api) ? 0 : 1, isDatabase ? 1 : undefined);
     for (const { value } of given) this.#kept(api, value);
+  }
+  // Which response goes into a cache is not recorded. In a page that has one, every text it made a response of counts.
+  // Those of the network are not taken: nearly every page reads answers, and nothing of them would be shown then.
+  #cache(caches, at, { api, name, arguments: given = [] }) {
+    const isMade = name === 'Response' && (!api || api === name);
+    const isStored = INTO_CACHE.test(`${api}.${name}`);
+    if (!isMade && !isStored) return;
+    if (!caches.has(at)) caches.set(at, { isUsed: false, made: [] });
+    const cache = caches.get(at);
+    cache.isUsed ||= isStored;
+    if (isMade && typeof given[0]?.value === 'string') cache.made.push(given[0].value);
+    if (!cache.isUsed && cache.made.length > RESPONSES) cache.made.shift();
+    if (cache.isUsed) for (const text of cache.made.splice(0)) this.#kept('Cache.put', text);
   }
   #answers(reader, packed) {
     if (!packed) return;
