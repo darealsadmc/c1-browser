@@ -383,6 +383,7 @@ export function functionsOf(visits, operands) {
   let run = null;
   const calls = new Map(); // Id of the calling instruction -> { to, back }
   const returns = new Set();
+  const from = new Set(); // Lists and variables that an address to go back to was taken out of
   const storesAddress = (w) => w.effects.find((e) => e.target && e.f[0] === 'pc');
   for (const { node, way, step } of visits) {
     if (step.run !== run) [stack, run] = [[], step.run];
@@ -402,6 +403,7 @@ export function functionsOf(visits, operands) {
     const { node: caller } = stack.pop();
     calls.set(caller, { back: `${step.next}` });
     returns.add(node.id);
+    from.add(str(way.next[0] === 'cell' ? way.next[1] : way.next));
   }
   if (!calls.size) return null;
   for (const { node, way } of visits) {
@@ -412,7 +414,7 @@ export function functionsOf(visits, operands) {
     calls.set(node.id, { back: null, ...calls.get(node.id), to });
   }
   // Lists that hold nothing but such addresses are no memory of the program.
-  return { calls, returns };
+  return { calls, returns, from };
 }
 export function addressLists(explained) {
   const lists = new Map();

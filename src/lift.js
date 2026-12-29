@@ -480,6 +480,8 @@ function cut(records, dispatch, about, most) {
   let leaving = null; // The function that a call led to, out of the VM
   // What got a value outside of any run -> its node: variables, and cells like `12.3` with an object of the browser.
   const outside = new Map();
+  const passedOn = new WeakSet(); // Values that a function was called with, and what was calculated from them
+  const began = new Map(); // Cell that got its first value beside the VM -> whether it is one of the code itself
   const listed = new Set(); // Objects that were put into a list, before the VM began as well
   const inputs = new GivenValues();
   // Those that hold what the code itself says: `var bits = 0`, and not what was given.
@@ -939,6 +941,7 @@ function cut(records, dispatch, about, most) {
   };
   shadowEyes.folded = (node, a, b) => {
     if (isBefore()) inputs.folded(node, a, b);
+    if (passedOn.has(a) || passedOn.has(b)) passedOn.add(node);
   };
   shadowEyes.at = (n, f, i) => {
     if (isBefore()) inputs.at(n, f, i);
@@ -1064,6 +1067,7 @@ function cut(records, dispatch, about, most) {
     if (!stretch || !cell) return;
     if (away()) {
       stretch.aside.push([cell, node.v]);
+      if (!began.has(cell)) began.set(cell, isFixed(node) && !passedOn.has(node));
       return;
     }
     if (first && run) handlers.wrote(cell, node.v);
@@ -1096,6 +1100,7 @@ function cut(records, dispatch, about, most) {
     if (from ? chosen.has(from) : !isNamed(node)) chosen.add(variableOf(place));
   };
   shadowEyes.enter = (f, caller, passed) => {
+    for (const node of passed) if (node) passedOn.add(node);
     if (!isBefore()) return;
     inputs.enter(f, caller, passed);
     passed.forEach((node, n) => n && node && outside.set(`f${f.code.number}.a${n - 1}`, node));
@@ -1178,6 +1183,7 @@ function cut(records, dispatch, about, most) {
     // Whether a function is one of those that carry out the instructions.
     isHandler: (v) => handlers.wasPicked(v),
     listed,
+    began,
     made,
     versions,
     codes: shadow.codes,

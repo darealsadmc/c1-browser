@@ -20,7 +20,7 @@ import {
 import { change, evaluate, isWhole, same, text, UNKNOWN, walk } from './formula.js';
 import { numbersOf } from './algorithm-runs.js';
 import { algorithmsIn } from './algorithms.js';
-import { Beginning, Guests } from './guests.js';
+import { Beginning, cellOf, Guests } from './guests.js';
 import { addressLists, blockOf, functionsOf, instructionsOf } from './instructions.js';
 import { NeverRan } from './never-ran.js';
 import { openParts } from './open-parts.js';
@@ -392,6 +392,9 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
     leftOut.set(check, (leftOut.get(check) ?? new Set()).add(pc));
   };
   const outputs = [...run.outputs.values()];
+  // A place that holds other things as well can be written over, and then a return goes somewhere else.
+  for (const key of functions?.from ?? [])
+    if (!lists.has(key)) rests.add(`an address to go back to left alone in ${text(JSON.parse(key))}`);
   const written = nodes.map((n) => blockOf(n, { fixed, operands, functions, lists, tables, leave, outputs }));
   // Where no step went, as far as the copy of the program tells.
   const unseen = new NeverRan(lifted, explained, made);
@@ -629,7 +632,7 @@ function guestText(f, { all, guests, main, start, naming }) {
       continue;
     }
     const at = place[0] === 'cell' && isNum(place[2]) ? place[2][1] : undefined;
-    const from = beginning.find(beginning.valuesOf(place), name, { at });
+    const from = beginning.find(beginning.valuesOf(place), name, { at, cells: beginning.cellsOf(place) });
     if (from === null) unclear.push(name);
     // The same list has the same name everywhere.
     if (kind === 'list' && naming.taken.has(from)) f.names.get(str(place)).name = from;
@@ -703,10 +706,6 @@ function joinedListing(listings) {
   return [...rows.values()].sort((a, b) => a.pc - b.pc || (a.id < b.id ? -1 : 1));
 }
 
-// The name of the place that a formula reads, as src/lift.js has it.
-function cellOf([op, holder, key], at) {
-  return op === 'var' ? holder : op === 'cell' ? `${evaluate(holder, at)?.id}.${evaluate(key, at)}` : undefined;
-}
 // The name of an object of the browser, such as Math, that every run found in this place.
 // One that was given to the interpreter can be another one next time.
 function globalOf(f, starts, globals, rests) {

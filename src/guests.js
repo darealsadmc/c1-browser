@@ -158,6 +158,10 @@ export class Guests {
     if (!(v instanceof Ref)) return false;
     return [...(this.#touched.get(String(v.id)) ?? [])].some((r) => r !== run && this.root(r) === this.root(run));
   }
+  // Whether the interpreter began a memory with this number, which stands in its code.
+  isOwnNumber(cell) {
+    return this.#lifted.began.get(cell) === true;
+  }
   // Variables of the interpreter that are the same ones for a run and the runs inside it.
   #sharedVariables() {
     const users = new Map(); // Name and scope -> runs
@@ -173,6 +177,11 @@ export class Guests {
     const isShared = ({ name, runs }) => written.has(name) && runs.length > 1 && runs.some((r) => r.parent);
     return new Set([...users.values()].filter(isShared).map(({ name }) => name));
   }
+}
+
+// The name of the place that a formula reads, as src/lift.js has it.
+export function cellOf([op, holder, key], at) {
+  return op === 'var' ? holder : op === 'cell' ? `${evaluate(holder, at)?.id}.${String(evaluate(key, at))}` : undefined;
 }
 
 // Works out where a function finds its values when it begins. `starts`: its runs with what each found, see
@@ -191,9 +200,14 @@ export class Beginning {
   valuesOf(f) {
     return this.#starts.map(({ run, initial }) => evaluate(f, initial.at({ program: run.memory })));
   }
+  cellsOf(f) {
+    return this.#starts.map(({ run, initial }) => cellOf(f, initial.at({ program: run.memory })));
+  }
   // Text of what stands for these values, one for each run, or null. `name`: what an argument would be called.
-  find(values, name, { at } = {}) {
-    const known = this.#starts.map((start, n) => ({ ...start, v: values[n] })).filter(({ v }) => v !== UNKNOWN);
+  find(values, name, { at, cells = [] } = {}) {
+    const known = this.#starts
+      .map((start, n) => ({ ...start, v: values[n], cell: cells[n] }))
+      .filter(({ v }) => v !== UNKNOWN);
     if (!known.length) return 'undefined';
     const outside = this.#argument(known, name, at) ?? this.#constant(known) ?? this.#outside(known);
     if (outside) return outside;
@@ -201,6 +215,8 @@ export class Beginning {
     return this.#ownList(known);
   }
   #argument(known, name, at) {
+    // A number of the interpreter's own code is no argument, even if it was the same each time.
+    if (known.every(({ cell }) => this.#guests.isOwnNumber(cell))) return null;
     const fits = (k) => known.every(({ run, v }) => k < run.values.length && Object.is(run.values[k], v));
     const most = Math.max(...known.map(({ run }) => run.values.length));
     const all = Array.from({ length: most }, (_, k) => k).filter((k) => k > 0 && fits(k));
@@ -233,7 +249,7 @@ export class Beginning {
     if (!known.every(({ run, v }) => v instanceof Ref && v.id > run.newest)) return null;
     const contents = known.map(({ run, initial, v }) => {
       const cells = [...initial.cells].filter(([place]) => isHeld(place, v.id));
-      return { run, cells: new Map(cells.map(([place, x]) => [place.slice(String(v.id).length + 1), x])) };
+      return { run, id: v.id, cells: new Map(cells.map(([place, x]) => [place.slice(String(v.id).length + 1), x])) };
     });
     const isArguments = ({ run, cells }) =>
       [...cells].every(([k, x]) => (k === 'length' ? x === run.values.length - 1 : Object.is(run.values[Number(k) + 1], x))); // prettier-ignore
@@ -244,7 +260,8 @@ export class Beginning {
         const own = contents.find((c) => c.run === run)?.cells;
         return own?.has(key) ? own.get(key) : UNKNOWN;
       });
-      return this.find(values, /^\d+$/.test(key) ? `a${key}` : 'a');
+      const cells = this.#starts.map(({ run }) => `${contents.find((c) => c.run === run)?.id}.${key}`);
+      return this.find(values, /^\d+$/.test(key) ? `a${key}` : 'a', { cells });
     };
     if (known[0].v.what !== 'Array') {
       // What the interpreter put into a new memory before the program began. Its handlers are not the program's:
