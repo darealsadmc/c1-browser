@@ -54,6 +54,31 @@ function addressOf(text) {
   }
 }
 
+// A "+" in a form is a space. Sites that send base64 without encoding it mean the sign itself.
+function meant(value, sent) {
+  if (!sent.includes('+') || !value.includes(' ')) return value;
+  let whole;
+  try {
+    whole = decodeURIComponent(sent);
+  } catch {
+    return value;
+  }
+  const coded = bytesIn(whole);
+  if (coded?.how !== 'base64') return value;
+  const isLong = whole.length >= SEALED && whole.length % 4 === 0 && isMixed(whole);
+  return textOf(coded.bytes) || packingOf(coded.bytes) || isLong ? whole : value;
+}
+/** The fields of a form or of what stands behind the "?" of an address. */
+export function formFields(text) {
+  const fields = {};
+  for (const pair of text.split('&')) {
+    const [[name, value] = []] = new URLSearchParams(pair);
+    if (name === undefined) continue;
+    fields[name in fields ? `${name} (again)` : name] = meant(value, pair.slice(pair.indexOf('=') + 1));
+  }
+  return fields;
+}
+
 // The base64 that ends with this "=" in the middle of a text.
 function paddedAt(text, end) {
   if (end < 14 || !/^={1,2}[^\w+/%=&-]/.test(text.slice(end, end + 3))) return undefined;
@@ -77,9 +102,7 @@ function open(text, packed) {
   if (inside) return inside;
   if (run?.length >= SEALED && run.length % 4 === 0 && isMixed(run)) return undefined;
   if (/^[^\s=&{["]+=[^\s]*$/.test(text) && !/^[\w+/-]+=+$/.test(text)) {
-    const fields = {};
-    for (const [name, value] of new URLSearchParams(text)) fields[name in fields ? `${name} (again)` : name] = value;
-    return { value: fields, how: 'form' };
+    return { value: formFields(text), how: 'form' };
   }
   if (/%[0-9a-f]{2}/i.test(text)) {
     try {

@@ -1,7 +1,7 @@
 // What a request, cookie or message holds, field by field, with everything that wraps it opened.
 import { Buffer } from './platform.js';
 import { plainBase64 } from './byte-text.js';
-import { leavesLater, textOf, unpackedLater } from './unwrap.js';
+import { formFields, leavesLater, textOf, unpackedLater } from './unwrap.js';
 
 // One spelling for text and bytes, so that what one call made can be found again in what the next one was given.
 export function spelled(value) {
@@ -20,9 +20,9 @@ export async function uploadOf(session, item) {
 
 function addressOf(url) {
   if (!URL.canParse(url)) return [];
-  const { pathname, searchParams } = new URL(url);
+  const { pathname, search } = new URL(url);
   const parts = pathname.split('/').filter((part) => part.length > 4);
-  return [['address', Object.fromEntries(searchParams)], ...parts.map((part) => ['path', part])];
+  return [['address', formFields(search.slice(1))], ...parts.map((part) => ['path', part])];
 }
 
 async function piecesOf(session, item) {

@@ -48,6 +48,17 @@ test('what stands around an opened piece is kept', () => {
 });
 const b = (text) => Buffer.from(text).toString('base64');
 
+test('a plus in a form is a space, except in base64 that was sent as it is', () => {
+  const coded = b('>>>?only-in-this-body-71?>>>~~~');
+  assert.ok(coded.includes('+'));
+  const inside = leaves(`a=1&d=${coded}`).find((l) => l.at === 'd (base64)');
+  assert.equal(inside.text, '>>>?only-in-this-body-71?>>>~~~');
+  assert.deepEqual(decoded('q=hello+world+and+everybody&b=%2B+x'), { q: 'hello world and everybody', b: '+ x' });
+  const locked = crypto.createHash('sha512').update('x').digest('base64');
+  assert.ok(locked.includes('+'));
+  assert.deepEqual(readable(`a=1&d=${locked}`), { as: 'form', closed: ['d'] });
+});
+
 test('ordinary texts stay as they are', () => {
   const PLAIN = [
     'https://cdn.example/static/chunks/pages/checkout-6f1c9b2ad3e4f501.js?v=20260101',
