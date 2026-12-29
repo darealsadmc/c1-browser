@@ -71,6 +71,13 @@ for (const [site, width] of [
         await strike('v');
         const now = '[window.field.value, document.activeElement === window.field]';
         assert.deepEqual(await c1(now), ['canvas', true], `${view}, ${name}`);
+        // Windows can also deliver a letter as text. The cursor has to stand behind it then, or the next one is lost.
+        for (const letter of 'xy') {
+          await c1.send('Input.insertText', { text: letter });
+          await wait(60);
+          assert.equal(await c1('getSelection().type'), 'Caret', `${view}, ${name}: the cursor after ${letter}`);
+        }
+        assert.deepEqual(await c1(now), ['canvxyas', true], `${view}, ${name}`);
         await c1(`(() => {
           window.field.value = '';
           window.field.dispatchEvent(new Event('input', { bubbles: true }));

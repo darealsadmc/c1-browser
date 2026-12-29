@@ -97,7 +97,8 @@ function sayOn(node, words, ms, isBad = false) {
 const app = {
   state: { tab: decodeURIComponent(location.hash.slice(1)) || 'Overview', page: null, span: 0, range: null, head: null, query: '', kind: '', show: 'all', part: 'scripts', lines: 'script', nav: 'code', surface: '', party: '', counted: false, into: false, how: 'tree', focus: null, closed: new Set(), code: undefined, runs: { a: undefined, b: undefined, isOther: false, only: '', all: false }, asked: { text: '', exact: false, group: '' }, unfolded: new Set(), search: '', row: null, a: null, sort: {}, dismissed: [], chosen: null, paused: false, picked: false },
   set(more) {
-    getSelection().removeAllRanges(); // What was marked belongs to what was shown before
+    // What was marked belongs to what was shown before. In a field the selection is the cursor of whoever types there.
+    if (!document.activeElement?.matches('input, textarea')) getSelection().removeAllRanges();
     Object.assign(app.state, more);
     draw();
   },
