@@ -11,6 +11,7 @@ import { NETWORK, networkRecorder } from './network.js';
 import { PageMessages } from './page-messages.js';
 import { isCritical, isRestart, isShort } from './request-heads.js';
 import { pageText } from './pagetext.js';
+import { Wire } from './wire.js';
 import { hadShields, judge, keepTape, leftNote, readRun, replaySwitches, tapeOf, tell } from './replay.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -50,7 +51,8 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
   const again = replay && replayer(store, replay.id);
   for (const u of again?.short ?? []) gap('replay-headers', `${u}: the capture kept only the headers of a 304 for an answer of the cache, so its content-type is missing. The page can come out differently`);
   const places = new DebuggerPlaces();
-  const network = networkRecorder({ store, instance, cdp, places, targetOf: s => targets.get(s), track, inflight, known: id => again?.bodyOf(id) });
+  const dropped = new Map(); // Network id -> { row, why } of answers that Chromium let go when the page went on
+  const network = networkRecorder({ store, instance, cdp, places, targetOf: s => targets.get(s), track, inflight, known: id => again?.bodyOf(id), lost: (id, why, row) => !!dropped.set(id, { row, why }) });
 
   const inner = [];
   async function setup(sid, type, frame, parent) {
@@ -79,7 +81,9 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
       gap('replay-miss', `${p.request.method} ${p.request.url}`);
       return cdp.send('Fetch.failRequest', { requestId: p.requestId, errorReason: 'InternetDisconnected' }, sid);
     }
-    return cdp.send('Fetch.fulfillRequest', { requestId: p.requestId, ...hit }, sid);
+    const { isEmpty, ...given } = hit;
+    if (isEmpty) gap('replay-body', `${p.request.url}: the recording has no content of it, so nothing in it runs`);
+    return cdp.send('Fetch.fulfillRequest', { requestId: p.requestId, ...given }, sid);
   }
 
   const on = {
@@ -160,6 +164,8 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
     await Promise.all(pending);
     store.update('instances', instance, { ended: new Date().toISOString(), places: J([...places.owners.sites]) });
   }
+  if (browser.recording) fillDropped();
+  for (const { row, why } of dropped.values()) gap('response-body', `request ${row}: ${why}`);
   if (killed && !browser.recording) gap('browser', 'it did not close and was ended by force');
   if (browser.recording) {
     recorded?.(record, { killed });
@@ -167,6 +173,20 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
     keepEngine();
   }
   return instance;
+
+  // Our own recorder sits where the bytes come in, so it still has them.
+  function fillDropped() {
+    if (!dropped.size) return;
+    const wire = new Wire();
+    const keep = (finished) => {
+      for (const { id, body } of finished) {
+        if (!dropped.has(id) || !body.whole || body.packed) continue;
+        store.update('requests', dropped.get(id).row, { resp_body: store.put(body.bytes) });
+        dropped.delete(id);
+      }
+    };
+    try { readRun(record, (r) => keep(wire.feed([r]))); } catch (e) { gap('recording', e.message); }
+  }
 
   // How often each function ran. A worker that has ended takes its count with it.
   async function keepFunctions() {
@@ -240,7 +260,9 @@ export function replayer(store, id) {
       // The browser would ask for the page once more and be given the answer to its next visit. No page can read these.
       .filter(([k]) => resourceType !== 'Document' || !isCritical(k))
       .flatMap(([name, v]) => String(v).split('\n').map(value => ({ name, value })));
-    return { responseCode: r.status, responseHeaders, body: store.get(r.resp_body).toString('base64') };
+    // An imported recording has no body for an answer that was empty, which a page or script seldom is.
+    const isEmpty = !r.resp_body && r.status === 200 && ['Document', 'Script'].includes(resourceType);
+    return { responseCode: r.status, responseHeaders, body: store.get(r.resp_body).toString('base64'), isEmpty };
   };
   return { serve, short, bodyOf: networkId => bodies.get(networkId), scriptOf: hash => scripts.get(hash) };
 }
