@@ -153,6 +153,8 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
     other. `Sent`: what the VM handed to the browser and the readings in it.
   - A line of the code and the instructions it was made of mark each other, `+4` says how many more than the first there are.
     `// left out: 27 checks` leads to the list of them (`Left out`). Jumps and values nobody used are in no line.
+  - `Taken for granted: 27 conditions` stands above the code as one line and leads to their list: condition, how many are
+    equal but for the register, addresses, and how many steps were there. The number stands in the bar of every part.
   - `Opcodes`: every handler with its ways, the unexplained ones first. It can be given a name and a note, which stand wherever the
     opcode does. They are written as lines (`src/name-lines.js`, `interface/given-names.js`) for the store that agents use as well. No
     browser takes them yet, only the page served from a file.

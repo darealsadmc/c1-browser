@@ -175,9 +175,19 @@ test('what the program takes for granted stands before it', { skip, timeout: 600
   const above = await c1(`(() => {
     const code = document.querySelector('[data-grid="vm-code"]');
     const said = [...document.querySelectorAll('.caution')].find((p) => p.innerText.startsWith('Taken for granted: '));
-    return said && said.compareDocumentPosition(code) & Node.DOCUMENT_POSITION_FOLLOWING ? said.innerText : '';
+    const { height } = said?.getBoundingClientRect() ?? {};
+    const isAbove = said && said.compareDocumentPosition(code) & Node.DOCUMENT_POSITION_FOLLOWING;
+    return isAbove ? { text: said.innerText, height } : {};
   })()`);
-  assert.match(above, /^Taken for granted: an address to go back to left alone in /);
+  assert.match(above.text, /^Taken for granted: \d+ conditions?$/);
+  assert.ok(above.height <= 40, `one line above the program, not ${above.height} px`);
+
+  // The number stays in sight in every part, and leads to the list.
   await c1(`document.querySelector('.sure').click()`);
-  await until('it again beside the state', () => c1(`document.querySelector('.texts')?.innerText`), (s) => /Taken for granted\s+an address to go back to/.test(s)); // prettier-ignore
+  await until('it again beside the state', () => c1(`document.querySelector('.texts')?.innerText`), (s) => /Taken for granted: \d+ condition/.test(s)); // prettier-ignore
+  const chip = `[...document.querySelectorAll('.chips button')].find((b) => /^Taken for granted \\d+$/.test(b.innerText))`;
+  assert.ok(await c1(`!!${chip}`));
+  await c1(`document.querySelector('.texts .caution button').click()`);
+  const all = await until('the list', () => c1(rows('vm-granted')), (r) => r.length > 0); // prettier-ignore
+  assert.match(all[0], /^an address to go back to left alone in .* 1$/);
 });
