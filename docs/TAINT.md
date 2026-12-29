@@ -88,9 +88,10 @@ parameters included, and every byte has all of these sources. They are no source
 ## Where it ends
 
 A page decides how long its trace is. `src/limit.js` ends the work when it needs 1200 MB more than before, 60% of what Node may use, or ten
-minutes: `Too much to follow, stopped at step N of the trace: ...`. Every loop and every list whose size a page decides pays with `spend()`, and
-now and then that looks at the memory in use, after a collection when it seems full. `follow`, `findSent` and `cutOut` have this end. The steps
-of a VM (`src/lift.js`) do not have it yet.
+minutes of computing, not of the clock: `Too much to follow, stopped at step N of the trace: ...`. What was handed out before that step is
+answered as always, and the answer says that what came later is missing. Every loop and every list whose size a page decides pays with
+`spend()`, and now and then that looks at the memory in use, after a collection when it seems full. The steps of a VM (`src/lift.js`) do not
+have this end yet.
 
 A text that grew letter by letter hangs on the one before it. Such a row is followed in blocks, so it needs neither the stack nor a list of
 letters for every text on the way.

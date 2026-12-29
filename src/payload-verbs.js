@@ -100,11 +100,12 @@ export async function searchSender(traces, recording, scripts, look) {
         const run = await traces.records(name, { thread });
         ({ threads } = run);
         const { others = [], ...found } = look(run.records);
-        if (found.handed) return { name, number, thread, ...found, notes: run.notes };
+        const notes = [...run.notes, found.ended ?? found.handed?.ended].filter(Boolean);
+        if (found.handed) return { name, number, thread, ...found, notes };
         missed.push({
           script: number,
           handed_out_instead: others.slice(0, 5).map((o) => ({ went_to: o.to, times: o.times })),
-          ...(run.notes.length && { notes: run.notes }),
+          ...(notes.length && { notes }),
         });
       }
     } catch (e) {

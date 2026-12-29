@@ -6,7 +6,7 @@
 // Nothing is guessed. Every calculation is done again while the list is made, and one that does not give what V8 had
 // becomes an input with its recorded value, named as such. So the list always gives the recorded text, and the
 // inputs say how much of it is explained.
-import { spend, withLimit } from './limit.js';
+import { spend, untilLimit, withLimit } from './limit.js';
 import { parsedJson } from './exact-json.js';
 import { CALC, isCode, isSame, OTHER, Ref, stepsOf } from './shadow.js';
 import { Taint, threadsOf } from './taint.js';
@@ -77,7 +77,7 @@ class History {
   sizes = new Map(); // Typed array that a function filled -> its length
   bytes = []; // Buffers and views that something outside was given: { to, node, time }
 
-  constructor(records, thread, is, seen) {
+  constructor(records, thread, is, limits) {
     const mine = records.filter((r) => `${r.process}:${r.stream}` === thread);
     this.taint = new Taint(mine, undefined, undefined, {
       everyRead: true,
@@ -116,8 +116,9 @@ class History {
         if (is(text)) this.found.push({ to: handed.to, text, node, time: this.tick() });
       },
     });
-    seen(this);
-    this.taint.shadow.run(stepsOf(mine));
+    const { shadow } = this.taint;
+    const run = () => shadow.run(stepsOf(mine));
+    this.ended = untilLimit(() => `step ${shadow.steps} of the trace`, run, limits);
   }
   tick() {
     const { steps } = this.taint.shadow;
@@ -784,6 +785,7 @@ function functionNamed(name) {
   return own ? GLOBALS[owner][own].bind(GLOBALS[owner]) : globalThis[name];
 }
 
+const BEHIND = { megabytes: 400, part: 0.8 }; // Room for the calculations, also when the trace has filled its own
 const MOST_BYTES = 12; // Buffers handed out that are looked at, the ones that were sent first
 
 /** The bytes that a buffer or a view shows, also one of another realm; undefined for everything else. */
@@ -814,41 +816,27 @@ function choose(history, is, sent) {
 // when
 // no script handed out such a thing. `sent` are the bytes that are looked for, if they are known.
 export function sliceOf(records, is, { thread, sent, limits } = {}) {
-  let shadow;
-  const seen = (history) => ({ shadow } = history.taint);
-  return withLimit(
-    () => `step ${shadow?.steps ?? 0} of the trace`,
-    () => slicedOf(records, is, { thread, sent, seen }),
-    limits,
-  );
-}
-function slicedOf(records, is, { thread, sent, seen }) {
+  const size = records.reduce((n, r) => n + (r.kind === 'Steps' ? r.fields.value.length : 0), 0);
   for (const t of thread ? [thread] : threadsOf(records)) {
-    const history = new History(records, t, is, seen);
-    const best = choose(history, is, sent);
-    if (!best) continue;
-    const { slice, to, text, bytes } = best;
-    const { lines, inputs, result, limits, decisions } = slice;
-    // What src/taint.js found and no input stands for: a sign that something is missing here.
-    const names = new Set(inputs.flatMap((i) => [i.name, ...i.from]));
-    const lost = [...history.taint.sources(slice.target).keys()].filter((name) => !names.has(name));
-    const { shadow } = history.taint;
-    for (const d of decisions) d.made_of = [...history.taint.sources(d.node).keys()];
-    return {
-      lines,
-      inputs,
-      result,
-      limits,
-      decisions,
-      to,
-      text,
-      bytes,
-      odd: shadow.odd,
-      steps: shadow.steps,
-      size: records.reduce((n, r) => n + (r.kind === 'Steps' ? r.fields.value.length : 0), 0),
-      lost,
-      thread: t,
-    };
+    const history = new History(records, t, is, limits);
+    const part = withLimit(
+      () => 'the calculations behind what was sent',
+      () => partOf(history, is, sent),
+      BEHIND,
+    );
+    if (part) return { ...part, thread: t, size };
   }
   return null;
+}
+function partOf(history, is, sent) {
+  const best = choose(history, is, sent);
+  if (!best) return null;
+  const { slice, to, text, bytes } = best;
+  const { lines, inputs, result, limits, decisions } = slice;
+  // What src/taint.js found and no input stands for: a sign that something is missing here.
+  const names = new Set(inputs.flatMap((i) => [i.name, ...i.from]));
+  const lost = [...history.taint.sources(slice.target).keys()].filter((name) => !names.has(name));
+  const { odd, steps } = history.taint.shadow;
+  for (const d of decisions) d.made_of = [...history.taint.sources(d.node).keys()];
+  return { lines, inputs, result, limits, decisions, to, text, bytes, odd, steps, lost, ended: history.ended };
 }

@@ -9,7 +9,7 @@ import { parsedJson } from './exact-json.js';
 import { OTHER, Ref, Shadow, isCode, isSame, stepsOf } from './shadow.js';
 import { Bytes, kindOfClass, kindOfMethod, widthOf } from './taint-bytes.js';
 import { Lists, placeIn } from './taint-lists.js';
-import { filled, spend, withLimit } from './limit.js';
+import { filled, spend, untilLimit } from './limit.js';
 import * as known from './taint-names.js';
 import { INTRINSIC, Promises } from './taint-promises.js';
 import { NOTHING_FROM as NONE, addKid, fromBase64, join, kidsIn, letterwise, placesOf, plain, replaced, unescaped, written } from './text-parts.js'; // prettier-ignore
@@ -50,27 +50,38 @@ export const threadsOf = (records) => [
 // `wanted(handed)` picks those whose pieces also get `steps`: the steps of V8, in order, that made this piece or
 // something else of nothing but its sources. That costs memory, so it is only noted when it is asked for. `most`: how
 // many values may wait for their sources at the same time. `watch` is told what happens, as Taint says, and before
-// that begin(taint). Throws TooMuch when a trace needs more memory or time than `limits` of src/limit.js allow.
+// that begin(taint). `ended`, in words, says where it stopped when a trace needs more memory or time than `limits` of
+// src/limit.js allow. What was handed out before that is all there.
 export function follow(records, thread = threadsOf(records)[0], { wanted, most = MOST_OPEN, watch, limits } = {}) {
   const mine = records.filter((r) => `${r.process}:${r.stream}` === thread);
   const taint = new Taint(mine, wanted, most, watch);
   watch?.begin(taint);
   const { shadow } = taint;
-  withLimit(
+  const ended = untilLimit(
     () => `step ${shadow.steps} of the trace`,
     () => shadow.run(stepsOf(mine)),
     limits,
   );
   const { handed, calls, read, stopped } = taint;
   const { steps, odd, unhandled } = shadow;
-  return { handed, calls, read, steps, stopped, odd, unhandled: Object.fromEntries(unhandled) };
+  return {
+    handed,
+    calls,
+    read,
+    steps,
+    stopped,
+    odd,
+    unhandled: Object.fromEntries(unhandled),
+    ...(ended && { ended }),
+  };
 }
 
 // Why an answer can lack something, one sentence each. "Nothing left" is only true when this is empty.
 export function doubts(records, runs) {
   const out = [];
-  for (const { thread, odd, unhandled, stopped, handed } of runs) {
+  for (const { thread, odd, unhandled, stopped, handed, ended } of runs) {
     const names = Object.keys(unhandled);
+    if (ended) out.push(ended);
     if (names.length) out.push(`bytecodes that C1 does not know ran: ${names.join(', ')}`);
     if (stopped) out.push('the search for sources was stopped, more sources may exist');
     if (odd) out.push(`${odd} results came out differently than in V8, so their sources can be wrong`);

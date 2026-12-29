@@ -2,17 +2,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { cutOut } from '../src/extract.js';
-import { filled, spend, TooMuch, withLimit } from '../src/limit.js';
+import { filled, memory, spend, TooMuch, withLimit } from '../src/limit.js';
 import { findSent } from '../src/payload.js';
-import { memory } from '../src/platform.js';
-import { follow } from '../src/taint.js';
+import { doubts, follow, threadsOf } from '../src/taint.js';
 import { run, skip } from './hook.js';
 
 const traced = async (source) => (await run(source, true, undefined, ['--steps'])).recording.records;
 const grows = (rounds) => `let s = '' + Date.now(); const kept = [];
   for (let i = 0; i < ${rounds}; i++) { s += String.fromCharCode(97 + (i & 15)); kept.push(s); }
   Symbol.for(s);`;
-const WORDS = /^Too much to follow, stopped at step \d+ of the trace: it needs more than \d+ MB/;
+const WORDS =
+  /^Too much to follow, stopped at step \d+ of the trace: it needs more than \d+ MB\. Everything before that is answered/;
 
 test('the counter looks at the memory and says where it stopped', () => {
   const kept = [];
@@ -30,20 +30,30 @@ test('the counter looks at the memory and says where it stopped', () => {
   const forever = () => {
     for (;;) spend();
   };
-  assert.throws(() => withLimit(() => 'there', forever, { seconds: 0.05 }), /stopped at there: it takes too long/);
+  assert.throws(
+    () => withLimit(() => 'there', forever, { seconds: 0.05 }),
+    /stopped at there: it takes more than 0.05 seconds of computing/,
+  );
   spend(1e9); // Nobody asked for an end here
 });
 
-test('following, the way of a payload and its code end at the limit', { skip }, async () => {
-  const records = await traced(grows(12000));
-  const limits = { megabytes: 10 };
-  for (const [name, work] of Object.entries({
-    follow: () => follow(records, undefined, { limits }),
-    payload: () => findSent(records, () => true, { limits }),
-    extract: () => cutOut(records, () => true, { limits }),
-  }))
-    assert.throws(work, { name: 'TooMuch', message: WORDS }, name);
-  assert.equal(follow(records).handed.length, 1, 'without so small a limit it is followed');
+test('what was found before the end is answered, and what came later is said to be missing', { skip }, async () => {
+  const records = await traced(`Symbol.for('first=' + Date.now()); ${grows(12000)}`);
+  const options = { limits: { megabytes: 10 } };
+  const all = follow(records, undefined, options);
+  assert.match(all.ended, WORDS);
+  assert.deepEqual([all.handed.length, [...all.handed[0].pieces[1].from.keys()]], [1, ['Date.now']]);
+  assert.deepEqual(doubts(records, [{ thread: threadsOf(records)[0], ...all }])[0], all.ended);
+  const first = (v) => typeof v === 'string' && v.startsWith('first=');
+  const found = findSent(records, first, options);
+  assert.equal(found.handed.pieces.length, 2);
+  assert.match(found.ended, WORDS);
+  const missed = findSent(records, (v) => v.length > 10000, options);
+  assert.equal(missed.handed, undefined);
+  assert.match(missed.ended, WORDS);
+  const code = cutOut(records, first, options);
+  assert.match(code.ended, WORDS);
+  assert.deepEqual(code.inputs.map((i) => i.name), ['Date.now']); // prettier-ignore
 });
 
 test('a text that grew ten thousand times does not fill the stack', { skip }, async () => {
