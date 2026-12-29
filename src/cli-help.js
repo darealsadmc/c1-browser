@@ -57,7 +57,8 @@ export const HELP = `c1 - web reverse-engineering harness
                            two versions of a script: which functions changed, and the new one with the old names
   vm <session>:<script>|<script.js> --keep FILE
                            the recording of that run with every step, for the VM view of the C1 page
-  deobfuscate <session>:<script>|<script.js> [--out FILE] [--after N] [--limit N]
+  deobfuscate <session>:<script>|<script.js> [--out FILE [--map FILE]] [--places] [--place LINE:COLUMN]
+                           [--after N] [--limit N]
                            the script made readable: texts decoded, constants and conditions worked out, shuffled blocks
                            in order again. It runs once, offline, to learn which functions decode
   wasm <session>:<script>|<module.wasm> [summary|functions|code|graph|calls|compare|check|run] [function] [--out FILE] [--against <module>] [--after N] [--limit N]
@@ -73,9 +74,10 @@ export const HELP = `c1 - web reverse-engineering harness
   go <recording> --at P:S:N  replay up to that call in a window; the C1 page starts this for "Replay to here"
   what-if <id> <api> <value> [call]
                            change one answer in a replay and list everything that comes out differently
-  trace <id> <script> [calls|calls+natives|program|wasm] [--from N --to N] [--fetch S.O]
-                           rerun offline and count exactly which functions of one script called which
-  taint <id> <script> [to] [--from N --to N]
+  trace <id> <script> [calls|calls+natives|program|wasm] [--from N --to N] [--fetch S.O] [--all]
+                           rerun offline and count exactly which functions of a script, and of what it made with
+                           eval and the like, called which; --all watches every script
+  taint <id> <script> [to] [--from N --to N] [--all]
                            which readings are in each part of what a script handed to the browser
   try <id:script> [file]   replay with other code in the place of one script, by default the deobfuscated one, and compare
                            what the page sends with the recording

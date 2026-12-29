@@ -1,7 +1,8 @@
 // The verb that runs a recorded session again with V8's hook on and tells what a script did inside (src/trace-run.js).
 import { callEvents, callGraph, endsEarly, programsOf, wasmEvents } from './call-trace.js';
+import { leftNote } from './replay.js';
 import { doubts, follow, threadsOf } from './taint.js';
-import { traceRun } from './trace-run.js';
+import { madeNotes, traceRun } from './trace-run.js';
 import { fromPage } from './untrusted.js';
 
 const LEVELS = ['calls', 'calls+natives', 'program', 'wasm'];
@@ -115,7 +116,19 @@ function taint({ records }, { to = '', limit }) {
   };
 }
 
-export function traceVerbs(store, { str, int, alone, sessionOf }) {
+// Which scripts are watched: the chosen one with all that it made, or some of its functions, or everything.
+function partsFor(source, script, { start = 0, end, everything }) {
+  if (everything) return {};
+  if (end !== undefined) return { parts: [{ source, start, end }] };
+  return { parts: [{ source }], follow: script };
+}
+const about = (replay, made) => {
+  const left = leftNote(replay);
+  const notes = [...(left ? [left] : []), ...(made ? madeNotes(made) : [])];
+  return notes.length ? { notes } : {};
+};
+
+export function traceVerbs(store, { str, int, flag, alone, sessionOf }) {
   const sourceOf = (id, script) => {
     const { id: instance } = sessionOf(id);
     const [row] = store.all('SELECT hash, kind FROM scripts WHERE id=? AND instance=?', script, instance);
@@ -126,7 +139,7 @@ export function traceVerbs(store, { str, int, alone, sessionOf }) {
   return {
     taint: {
       about:
-        'Which readings are in what a script hands to the browser, part by part: runs a recorded session again offline with every bytecode of one script watched and follows each value through calculations, joined texts, JSON and base64. made_of went into the part, chosen_by only picked it from a table. maybe_made_of is in the same list or object, and the trace does not tell whether it is in this part. A decision such as "if webdriver" is not followed; what_if shows those. Slow for large scripts: choose functions with start and end.',
+        'Which readings are in what a script hands to the browser, part by part: runs a recorded session again offline with every bytecode of one script, and of what it made with eval and the like, watched and follows each value through calculations, joined texts, JSON and base64. made_of went into the part, chosen_by only picked it from a table. maybe_made_of is in the same list or object, and the trace does not tell whether it is in this part. A decision such as "if webdriver" is not followed; what_if shows those. Slow for large scripts: choose functions with start and end.',
       args: ['id', 'script', 'to'],
       need: ['id', 'script'],
       props: {
@@ -135,27 +148,29 @@ export function traceVerbs(store, { str, int, alone, sessionOf }) {
         to: str('Only what went to functions or properties with this in their name, such as fetch or cookie'),
         start: int('Only functions that begin here or later in the script', 0),
         end: int('Only functions that begin before this position', 0),
+        everything: flag(
+          'Watch every script of the page and not only this one with what it made. For code that is made with another text each time. Slow, and a long trace is cut',
+        ),
         limit: int('Maximum rows, default 25', 1, MOST),
       },
-      run: ({ id, script, to, start = 0, end, limit = 25 }) =>
+      run: ({ id, script, to, start = 0, end, everything, limit = 25 }) =>
         alone(async () => {
           const { instance, source } = sourceOf(id, script);
-          const want = { level: 'steps', parts: [{ source, ...(end !== undefined && { start, end }) }] };
-          const { recording, traced, replay } = await traceRun(store, instance, want);
+          const want = { level: 'steps', ...partsFor(source, script, { start, end, everything }) };
+          const { recording, traced, replay, made } = await traceRun(store, instance, want);
           if (!traced.length) throw new Error(missed(replay));
           return {
             ...taint(recording, { to, limit }),
             ...(endsEarly(recording.records) && {
               cut: 'the trace became too long and ends early; the rest is missing',
             }),
-            ...(replay &&
-              !replay.same && { note: 'the replay left the recorded way, so this may not be what ran then' }),
+            ...about(replay, made),
           };
         }),
     },
     trace: {
       about:
-        'Run a recorded session again offline with the interpreter of V8 watched, for one script, and count exactly which functions called which and how often. calls+natives adds built-in functions such as Math.imul, program copies the program of a VM each time its code changed, wasm counts calls and memory accesses inside a module. The page cannot notice it, because no page is live. Take from and to out of a first answer to watch a single function.',
+        'Run a recorded session again offline with the interpreter of V8 watched, for one script and what it made with eval and the like, and count exactly which functions called which and how often. calls+natives adds built-in functions such as Math.imul, program copies the program of a VM each time its code changed, wasm counts calls and memory accesses inside a module. The page cannot notice it, because no page is live. Take from and to out of a first answer to watch a single function.',
       args: ['id', 'script', 'level'],
       need: ['id', 'script'],
       props: {
@@ -165,19 +180,22 @@ export function traceVerbs(store, { str, int, alone, sessionOf }) {
         from: int('Only functions that begin here or later in the script; for wasm the first function', 0),
         to: int('Only functions that begin before this position', 0),
         fetch: str('For program: function start and bytecode offset where the VM reads its program, such as 120.34'),
+        everything: flag(
+          'Watch every script of the page and not only this one with what it made. For code that is made with another text each time. Slow, and a long trace is cut',
+        ),
         limit: int(`Maximum rows of each list, default 25`, 1, MOST),
       },
-      run: ({ id, script, level = 'calls', from = 0, to, fetch, limit = 25 }) =>
+      run: ({ id, script, level = 'calls', from = 0, to, fetch, everything, limit = 25 }) =>
         alone(async () => {
           const { instance, source } = sourceOf(id, script);
           if ((level === 'program') !== (fetch !== undefined)) throw new Error('fetch goes with level program');
           const [start, offset] = (fetch ?? '').split('.').map(Number);
           const want = {
             level,
-            parts: [{ source, ...(to !== undefined && { start: from, end: to }) }],
+            ...partsFor(source, script, { start: from, end: to, everything }),
             ...(fetch && { fetch: { start, offset } }),
           };
-          const { recording, traced, replay } = await traceRun(store, instance, want);
+          const { recording, traced, replay, made } = await traceRun(store, instance, want);
           if (!traced.length) throw new Error(missed(replay));
           const read = { program, wasm }[level] ?? calls;
           return {
@@ -186,8 +204,7 @@ export function traceVerbs(store, { str, int, alone, sessionOf }) {
             ...(endsEarly(recording.records) && {
               cut: 'the trace became too long and ends early; these are lower bounds',
             }),
-            ...(replay &&
-              !replay.same && { note: 'the replay left the recorded way, so this may not be what ran then' }),
+            ...about(replay, made),
           };
         }),
     },

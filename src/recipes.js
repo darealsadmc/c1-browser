@@ -74,7 +74,7 @@ export const RECIPES = [
       'news once, so that the next one only tells what is new.', 'tabs and look find the element. Do the one thing with click, type or press.',
       'When C1 does not allow it, tell the person to allow the site in C1 under Agents. Do not try another way.',
       'news again: the code that ran, what was read, sent and stored since. why on the requests says which of them come from the press.',
-      'Answer in the order things happened. The tab now tells the site that it is automated, which can change what the site does; say so.',
+      'Answer in the order things happened.',
     ],
   },
 ];

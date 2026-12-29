@@ -6,7 +6,6 @@ import path from 'node:path';
 import { askedBy } from './cli-ask.js';
 import { doneBy } from './cli-do.js';
 import { wordsOf } from './cli-words.js';
-import { jsonLines } from './slice.js';
 import { Store } from './store.js';
 import { json, printable, RULE } from './untrusted.js';
 import { harness } from './verbs.js';
@@ -23,17 +22,19 @@ const store = new Store(o.data ?? path.join(import.meta.dirname, '../data'));
 const { call, clear, close } = harness(store, { typed: false });
 const print = (text) => console.log(clear(text, rest));
 // Everything a page wrote is marked, unless a person asked for --plain.
-async function say(name, input) {
-  const result = await (o.plain ? call : harness(store, { typed: true }).call)(name, input);
-  console.log(json(o.plain ? result : { about: RULE, result }, 2));
-}
-// The code of an answer goes into --out FILE, and the rest is printed.
+const ask = (name, input) => (o.plain ? call : harness(store, { typed: true }).call)(name, input);
+const tell = (result) => console.log(json(o.plain ? result : { about: RULE, result }, 2));
+const say = async (name, input) => tell(await ask(name, input));
+// The code of an answer goes into --out FILE and its source map into --map FILE; the rest is printed.
 async function writeOut({ name, input }) {
-  const { code, ...about } = await call(name, input);
+  const { code, map, ...about } = await ask(name, input);
   if (name === 'wasm' && about.more) throw new Error('The code is longer than 100,000 lines; name a function');
-  if (code) fs.writeFileSync(o.out, code.text);
-  process.stdout.write(jsonLines(about));
+  if (code) fs.writeFileSync(o.out, map ? `${code.text}\n//# sourceMappingURL=${nameIn(o.map)}\n` : code.text);
+  if (map) fs.writeFileSync(o.map, JSON.stringify({ ...JSON.parse(map.text), ...mapped(input.script) }));
+  tell(about);
 }
+const nameIn = (file) => encodeURI(path.basename(file));
+const mapped = (script) => ({ file: path.basename(o.out), sources: [path.basename(script)] });
 
 try {
   const run = doneBy(command, o);

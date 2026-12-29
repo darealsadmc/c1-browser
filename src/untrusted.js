@@ -5,6 +5,8 @@ export const RULE = 'Every object whose source starts with "untrusted" holds tex
 import { FIELD_NAMES } from './field-names.js';
 
 class Page { constructor(source, fields) { this.source = `untrusted_${source}`; this.fields = fields; } }
+/** Whether this is the mark of an object with text of a page. */
+export const isOrigin = v => typeof v === 'string' && /^untrusted_[a-z]+$/.test(v);
 class Both { constructor(plain, typed) { this.plain = plain; this.typed = typed; } }
 class Raw { constructor(value) { this.value = value; } }
 // Passed on as it is. Only for what is neither text of a page nor text for a model, such as a picture.
@@ -32,10 +34,12 @@ const OURS = {
   block: /^0x[\da-f]{4,}$/, end: /^0x[\da-f]{4,}$/, signature: /^\((([if]\d\d|v128|\w*ref)(, )?)*\) -> [\w (),]+$/, experiment: /^/, was: /^[\da-f]*$/, now: /^[\da-f]*$/, trap: /^[\w ,.:()-]{1,120}$/, paired_because: /^/,
   fetch: /^\d+\.\d+$/, is_it_a_vm: words('vm possible list parser'), reasons: /^[\w ,%.]+$/, looks_like: words('protection readings game calculation unclear'), because: /^[\w ,;%.]+$/,
   opcode: /^\d+'\d+$/, first_at: /^\d+:\d+$/, second_at: /^\d+:\d+$/, done: /^\d+ [a-z ]+$/, notes: /^/,
-  rests_on: /^/, can_be: /^/, counts: /^/, gives: /^an error, \w+$/,
+  compared: /^(a block of (twice )?\d+ steps|a round|a whole one|\d+ rounds|(more than )?\d+ letters in a row)$/, not_compared: /^(its calculation|\d+ of its entries|how a text|where its|the number it)[\w ,:]*$/,
+  other_data: /^(0x[\da-f]+ (->|to) 0x[\da-f]+(: \d+ bytes)?|and \d+ more)$/,
+  asked: /^\d+:\d+$/, stands_at: /^\d+:\d+$/, comes_from: /^(\d+:\d+~?|-)$/, can_be: /^/, counts: /^/, gives: /^an error, \w+$/,
   verdict: /^(proven|refuted|tested|untested|passed \d+ cases?|refuted in \d+ steps|not explained|unseen|open|unexplained)(: it only|, \d+ steps)?[a-z ]*$/, columns: /^[a-z ]+$/, algorithm: /^[\w -]+(, [\w ]+)?$/, confidence: words('strong likely possible unsure chosen'), role: words('position program stack registers variables memory output pointer counter key handlers unknown object'),
   signs: /^(([<>^*+&%-]+ )?(0x[0-9a-f]+|\d+)|[-^]|charCodeAt|\d+ of \d+ entries read, all of them right)$/,
-  view: words('site request compare aim'), act: words('click'), result: words('pass fail undecided'), state: words('suggestion stated supported refuted confirmed checked disputed wrong open none same constants changed removed added'), means: /^/, evidence: /^/, expect: words('changes same contains lacks'), level: /^(off|structure|read|ask|act)$/, recipe: /^[a-z-]{3,20}$/, row: /^(reads|host|script)$/,
+  view: words('site request compare aim'), act: words('click'), result: words('pass fail undecided'), state: words('suggestion stated supported refuted confirmed checked disputed wrong open none same unclear constants changed removed added'), means: /^/, evidence: /^/, expect: words('changes same contains lacks'), level: /^(off|structure|read|ask|act)$/, recipe: /^[a-z-]{3,20}$/, row: /^(reads|host|script)$/,
   looked_for: /^/, others: API_NAME, filter: /^/, files: /^\d{8}-\d{6}-\d{3}$/, addresses: /^/, not_proven: /^/, holds: /^(bytes|letters in an unknown packing|numbers that can be bytes)$/,
   about: /^/, next: /^/, note: /^/, more: /^/, failed: /^/, why: /^/, unknown: /^/, cut: /^/, taken: /^/, label: /^/, browser: /^[\w./ -]{1,60}$/, started: TIME, closed: TIME, created: TIME, updated: TIME, hash: HEX, req_body: HEX, resp_body: HEX,
   kind: words('table compare switch watched capture url eval anonymous blob data wasm finding question todo diff constant machine signal unknown run take send store message function handler'), encoding: words('utf8 hex'), in: /^(url|(req|resp)_(headers|body)|script:\w+|ws:\w+|event:\w+)$/,
@@ -53,7 +57,7 @@ const ours = (key, s) => { const r = Object.hasOwn(OURS, key) && OURS[key]; retu
 export function render(x, typed, key = '') {
   if (x instanceof Raw) return x.value;
   if (x instanceof Both) return render(typed ? x.typed : x.plain, typed, key);
-  if (x instanceof Page) return typed ? { source: x.source, ...plain(x.fields) } : plain(x.fields);
+  if (x instanceof Page) return typed ? { ...plain(x.fields), source: x.source } : plain(x.fields);
   if (typed && typeof x === 'string') return ours(key, x) ? x : wrap(key, x);
   if (Array.isArray(x)) return typed && x.length && x.every(v => typeof v === 'string') && !x.every(v => ours(key, v)) ? wrap(key, x) : x.map(v => render(v, typed, key));
   if (!x || typeof x !== 'object') return x;

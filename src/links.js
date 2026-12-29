@@ -15,10 +15,11 @@ export const [READ, WRITE, MAYBE] = [0, 1, 2]; // MAYBE: a read, and `writer` ca
 const FIRST = 1 << 12;
 const MOST_ENTRIES = 1 << 22; // Of a list that is kept as a list
 // Built-in functions that do not change what they are given. `about` is the name that V8 itself has for it.
+// The ones that use a pattern are not here (test, exec, match, replace): they write its lastIndex.
 const QUIET = new Set(
-  `at charAt charCodeAt codePointAt concat endsWith entries fromCharCode get has hasOwnProperty includes indexOf isArray
+  `Number at charAt charCodeAt codePointAt concat create endsWith entries fromCharCode get has hasOwnProperty includes indexOf isArray
   join keys lastIndexOf map forEach filter reduce some every find findIndex slice startsWith subarray substr substring
-  test toString valueOf values`.split(/\s+/),
+  toString valueOf values`.split(/\s+/),
 );
 
 class Column {
@@ -54,10 +55,13 @@ export class Links {
   constructor(records, bytes = stepsOf(records), options = {}) {
     const eyes = {
       touch: (object, key, isWrite, f) => {
-        if (object instanceof Ref) this.#event(f.stretch, this.#place(object.id, key), object.id, isWrite);
+        if (!(object instanceof Ref)) return;
+        this.#event(f.stretch, this.#place(object.id, key), object.id, isWrite);
+        if (isWrite && key === 'length') this.#change(object, f); // Entries can be gone
       },
       scope: (number, slot, isWrite, f) => this.#event(f.stretch, this.#place(number, slot), number, isWrite),
-      call: (target, given, hasReceiver, f) => this.#call(target, given, f),
+      call: (target, given, hasReceiver, f) => this.#call(target, given, hasReceiver, f),
+      resized: (name, list, before, given, f) => this.#resized(name, list, before, given, f),
       resume: (f, before) => (f.writers = before.writers),
       close: (stretch, way, f) => this.#close(stretch, way, f),
     };
@@ -136,13 +140,30 @@ export class Links {
     this.#last.data[place] = events + 1;
     this.#writer.data[place] = stretch;
   }
-  #call(target, given, f) {
+  #call(target, given, hasReceiver, f) {
     if (!(target instanceof Ref) || target.what === 'function' || QUIET.has(target.about)) return;
-    for (const v of given) {
-      if (!(v instanceof Ref)) continue;
-      this.#changed[v.id] = this.events;
-      this.#changer[v.id] = f.stretch;
+    // What these two do to a list is known, see #resized(). What they are given they leave alone.
+    const isExact = hasReceiver && target.what === 'native' && /^(push|pop)$/.test(target.about);
+    if (isExact && given[0] instanceof Ref && given[0].what === 'Array') return;
+    for (const v of given) if (v instanceof Ref) this.#change(v, f);
+  }
+  #change({ id }, f) {
+    this.#changed[id] = this.events;
+    this.#changer[id] = f.stretch;
+  }
+  #resized(name, list, before, given, f) {
+    if (list.what !== 'Array' || !/^(push|pop)$/.test(name)) return;
+    if (before === undefined) {
+      this.#change(list, f);
+      return;
     }
+    const touch = (key, isWrite) => this.#event(f.stretch, this.#place(list.id, key), list.id, isWrite);
+    if (name === 'push') for (let n = 0; n < given; n++) touch(before + n, true);
+    else if (before > 0) {
+      touch(before - 1, false);
+      touch(before - 1, true); // It is gone afterwards
+    }
+    touch('length', true);
   }
 
   // Which registers a way reads before it writes them, and which it writes.

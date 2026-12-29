@@ -1,10 +1,12 @@
 // The verb that makes obfuscated code readable. Part of the harness in verbs.js.
 import { decodersOf } from './decoders.js';
 import { deobfuscate } from './deobfuscate.js';
+import { sourceMapOf, SyncedSource } from './synced-source.js';
 import { runParts, sourceOf } from './step-traces.js';
 import { told, tryScript } from './try-script.js';
 import { fromPage } from './untrusted.js';
 
+const NAMED = { file: 'readable.js', source: 'original.js' };
 const NAMES = {
   unpacked: 'scripts taken out of a text',
   texts: 'texts decoded',
@@ -17,7 +19,10 @@ const NAMES = {
   removed: 'pieces nothing uses any more',
 };
 
-export function deobfuscateVerbs(store, { str, int, hidden, alone, resolve = (name) => ({ store, name }) }) {
+// For each line shown: where in the original it comes from.
+const comesFrom = (line) => (line ? `${line.from}${line.isMade ? '~' : ''}` : '-');
+
+export function deobfuscateVerbs(store, { str, int, flag, hidden, alone, resolve = (name) => ({ store, name }) }) {
   let last = null;
   const open = async (name) => {
     const at = resolve(name);
@@ -35,7 +40,10 @@ export function deobfuscateVerbs(store, { str, int, hidden, alone, resolve = (na
       notes.push('its steps could not be recorded, so no decoder was looked for');
     }
     const tables = threads.flatMap((records) => [...decodersOf(records).tables.values()]);
-    const made = await deobfuscate(source, { tables, decode: runParts });
+    const made = await deobfuscate(source, { tables, decode: runParts, places: true });
+    if (made.places) made.synced = new SyncedSource(made.places);
+    if (made.places && made.places.original !== source)
+      notes.push('places are those in the script that was taken out of a text');
     made.notes.unshift(...notes);
     made.before = source.length;
     last = { name, source, made };
@@ -53,9 +61,14 @@ export function deobfuscateVerbs(store, { str, int, hidden, alone, resolve = (na
         ),
         after: int('Leave out this many lines, to read on', 0),
         limit: int('Maximum lines, default 400', 1, 100000),
+        place: str('LINE:COLUMN in the original, both from 1, such as a recorded call: where it stands in this code'),
+        places: flag('Also say for each line where in the original it comes from'),
+        map: flag('Also give all places as a source map. Long; meant for --map of the command'),
       },
-      async run({ script, after = 0, limit = 400 }) {
-        const { code, counts, notes, decoders, before } = await open(script);
+      async run({ script, after = 0, limit = 400, place, places, map }) {
+        const { code, counts, notes, decoders, before, synced } = await open(script);
+        if (!synced && (place || places || map)) throw new Error('The places of this script cannot be followed');
+        const became = place && synced.toReadable(place);
         const lines = code.split('\n');
         const end = after + limit;
         return {
@@ -65,6 +78,9 @@ export function deobfuscateVerbs(store, { str, int, hidden, alone, resolve = (na
           ...(notes.length && { notes }),
           ...(decoders.length && { decoders: fromPage('script', { values: decoders }) }),
           total: lines.length,
+          ...(became && { became: { asked: place, stands_at: became.places.slice(0, 20), is_exact: became.isExact } }),
+          ...(places && { comes_from: synced.lines().slice(after, end).map(comesFrom) }),
+          ...(map && { map: fromPage('script', { text: JSON.stringify(sourceMapOf(synced.places, NAMED)) }) }),
           code: fromPage('script', { text: lines.slice(after, end).join('\n') }),
           ...(lines.length > end && { more: `after: ${end}` }),
         };

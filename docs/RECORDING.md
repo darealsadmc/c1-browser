@@ -165,6 +165,16 @@ changed, when a frame goes and when a thread ends. `src/last-counts.js` reads th
 - `ended`: the ring counts the threads that have not written their numbers yet, and `Total` in `RingEnd` is that count when the process was
   gone. More than 0 means that up to a second of calls is missing. A page that was quiet for a second before it closed is complete.
 - While a page is open its numbers are at most a second old, or as old as its longest script run.
+
+**Reads by name.** `localStorage.name` is no call, so no `ApiCall` tells of it. The `Answers` for a replay have it as `Storage.getItem`, and
+`src/property-reads.js` makes events of them, in recordings of any age that hold answers: `read by name`, with the line and the value.
+
+- The name is taken from the code at that line: `.id` and `['id']`. For `[key]` it is not known.
+- How often: the answers minus the counted calls of `getItem()`, so the total of an API is exact where the counter is.
+- A line gets what is surely its own. Equal answers in a row are one entry with the first line, and can hold calls and other lines too, so it
+  counts once for that line.
+- The time is the one when the answers were written, up to 0.1 s of running code later. What started the read is not known.
+- A write (`localStorage.id = 'x'`), `getComputedStyle(x).color` and `navigator.plugins['...']` are in no record yet.
 - Calls that code of another world makes (Brave, an extension) have a realm, and so a number, of their own.
 - After 2,000 calls of a watched API on a thread, only the API is counted and no longer the line.
 
@@ -273,7 +283,8 @@ whom it wrote to. `src/share.js` makes it with two rules that do not rest on eac
 1. **Only what is named is kept.** Each kind of record has a list of the fields that stay. Values, arguments, texts, bodies, messages,
    cookie values and WASM memory are replaced by `<removed>`, or `<removed 7>` for a longer text, so that the same one can be seen again in
    another place. Bodies keep their length. A kind that nobody has put on the list leaves only its number. Addresses lose
-   everything behind `?` and `#` and the parts of the path that belong to one visitor. Of headers the names stay, and the values of a few
+   everything behind `?` and `#`, and a part of a path stays only if it is made of words and numbers of up to four digits. Any other becomes
+   `removed-3`, with the same number for the same part. Of headers the names stay, and the values of a few
    such as `content-type`. Code stays if it is a file of its own. Code in a page, `eval` and `new Function` can hold what a server wrote for
    one person, so it is left out until somebody names it with `--keep NUMBER`.
 2. **What is known to be secret is looked for in all that is kept**, and once more in the finished file, read in four ways. If something is
@@ -286,6 +297,8 @@ characters. It looks for them with code of its own. `test/share-browser.test.js`
 
 What it cannot do:
 
+- A name of a person or a token that looks like a word stays in a path, for example `users/anna-meier`. The command lists every address as
+  it is in the copy, so that a person can read them first.
 - A text in a kept file that nobody marked as a secret stays, for example a name in a script that a server made for one person. The command
   lists the kept files and hosts so that a person can read them first.
 - A secret that was hashed, encrypted or cut into pieces shorter than eight characters is not found in code. In values it is gone anyway.

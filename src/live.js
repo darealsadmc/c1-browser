@@ -141,7 +141,7 @@ export async function live(url, { headless = false, shields = true, every = 1000
   function explain(c) { const r = requests.get(c.request); if (!r) { causes.set(c.request, c); return; } causes.delete(c.request); change(r, { ...(!r.exact && { who: c.who ?? r.who, stack: c.stack }), why: c.why.length ? c.why : r.why, worker: c.worker ?? r.worker, pid: c.pid, page: r.page ?? c.page }); }
 
   const engine = browser.recording ? new EngineItems(store && (s => store.insert('scripts', { instance, target: (s.frame ? activity.pageOf(s.frame) : workerPages.get(s.worker)) ?? null, url: s.url, kind: s.kind,
-    hash: store.put(Buffer.isBuffer(s.source) ? s.source : Buffer.from(s.source)), stack: s.stack.length ? JSON.stringify(s.stack) : null, line: s.line, col: s.column, world: s.world, failed: s.failed ? 1 : null }))) : null, unexplained = new Map(); let readTo = 0;
+    hash: store.put(Buffer.isBuffer(s.source) ? s.source : Buffer.from(s.source)), stack: s.stack.length ? JSON.stringify(s.stack) : null, line: s.line, col: s.column, world: s.world, failed: s.failed ? 1 : null })), undefined, (id) => store?.script(id)) : null, unexplained = new Map(); let readTo = 0;
   if (engine) engine.seen = r => { const { kind, process, fields: f } = r; if (store) finished.push(...wire.feed([r])); if (kind === 'RealmBegin' && f.frame && !activity.pageOf(f.frame)) activity.frame(f.frame, f.top ?? f.frame, process); };
   const finished = [];
   function readRecorder() {

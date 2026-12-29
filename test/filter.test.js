@@ -58,19 +58,19 @@ test('bytes are shown as offset, hex and text', () => {
 });
 
 // curl reads {a,b} and [1-3] in an address as a list of addresses, unless it is told not to.
-test('a copied command keeps braces and brackets of the address', { todo: 'Copy as cURL, fetch, JSON and TSV' }, () => {
+test('a copied command keeps braces and brackets of the address', () => {
   const curl = asCurl({ method: 'GET', url: 'https://a.example/?filter={%22a%22:1,%22b%22:2}&ids[0]=1' }, {});
   assert.match(curl, /\s(-g|--globoff)\s/);
 });
 
-test('a command made of a body that was cut does not look like a complete one', { todo: 'Copy as cURL, fetch, JSON and TSV' }, () => {
+test('a command made of a body that was cut does not look like a complete one', () => {
   const item = { method: 'POST', url: 'https://a.example/' };
   const [whole, part] = [{ size: 4, text: 'aaaa' }, { size: 9000, text: 'aaaa', cut: true }];
   assert.notEqual(asCurl(item, { upload: part }), asCurl(item, { upload: whole }));
   assert.notEqual(asFetch(item, { upload: part }), asFetch(item, { upload: whole }));
 });
 
-test('a copied command holds no character that a terminal acts on', { todo: 'Copy as cURL, fetch, JSON and TSV' }, () => {
+test('a copied command holds no character that a terminal acts on', () => {
   const item = { method: 'GET', url: 'https://a.example/' };
   const curl = asCurl(item, { sentHeaders: [['x-a', 'a\x1b[201~\x03b\x0f\x9b\x7f']] });
   // eslint-disable-next-line no-control-regex
@@ -78,7 +78,15 @@ test('a copied command holds no character that a terminal acts on', { todo: 'Cop
 });
 
 // A shell that gets the line pasted reads a carriage return as a line end, and Git Bash drops it.
-test('a copied form with a file keeps its line ends', { todo: 'Copy as cURL, fetch, JSON and TSV' }, () => {
+test('a copied form with a file keeps its line ends', () => {
   const text = '--X\r\nContent-Disposition: form-data; name="f"; filename="a.txt"\r\n\r\nhi\r\n--X--\r\n';
   assert.doesNotMatch(asCurl({ method: 'POST', url: 'https://a.example/' }, { upload: { text } }), /\r/);
+});
+
+test('a copied fetch keeps headers of one name and every character', () => {
+  const sentHeaders = [['a', '1'], ['a', '2'], ['__proto__', 'x\x9b\u202e']];
+  const code = asFetch({ method: 'POST', url: 'https://a.example/' }, { sentHeaders, upload: { text: '\x7f\u2028' } });
+  assert.doesNotMatch(code, /[\x7f-\x9f\u2028-\u202e]/);
+  const [, options] = new Function('fetch', `return ${code.replace(/^await /, '').replace(/;$/, '')}`)((...all) => all);
+  assert.deepEqual([options.headers, options.body], [sentHeaders, '\x7f\u2028']);
 });

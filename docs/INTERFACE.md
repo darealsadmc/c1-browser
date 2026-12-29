@@ -29,8 +29,11 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 | Code | a line of a script, laid out, with its line and column in the file and what was recorded at it |
 | Execution | what a script did: numbered steps inside the functions and tasks that led to them, the same as a call graph, or grouped by exact stack with the SHA-256 of what was sent |
 | Trace | an event in order. The same call from the same place again is one row with a number |
+| VM | an instruction of the VM in a recording with every step of V8, a line of its code, or a value it held at a step |
+| Fingerprint | a question to the browser, by surface, with where the answer went. Pictures of canvases stand above |
 | Diff | a call, request or message that two runs of a page do not have in common: other values, or only in one of them |
 | Search | a place that holds a text, a `/pattern/` or bytes (`hex:0061736d`): a line of code, a call, a request, a message, a cookie. Says how the page got it there, and which place had it first |
+| Bytes | a step of a chain that takes a value apart |
 | Breakpoints | where pages stop, what to be notified of, and what was hit |
 | Agents | what agents may do, sites they do not see, and every step they took |
 
@@ -43,8 +46,14 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 - Numbers of calls are least numbers and carry `≥`: the engine writes its counter at the 1st, 2nd, 4th, 8th call. The last
   number follows a second later, and `calls_are` of the API rows says `exact` where it arrived; the sign does not follow that yet.
 - The tree holds functions that led to a recorded event. A function that asks the browser for nothing leaves no trace in a recording.
+- A right click on a row pins or mutes its host, script or function (`interface/pins.js`), for this site on this computer. Pinned ones are
+  buttons above the view. Muted ones are out of every view, and the bar says how many events that hides and shows them again.
+- The button beside the filter field shows the filter as rows (`interface/filter-panel.js`, `interface/filter-rows.js`): field, comparison,
+  value and a switch. Both write the same filter; only a row that is off exists in the rows alone. Filters are kept there under names.
+- The menu of the columns of Network takes a field from inside the requests (`src/request-fields.js`): `query:id`, `header:x-kind`,
+  `cookie:sid`, `sent:$.event.type`, `got:$.ok`, `got-header:server`. What wraps a value is opened. Bodies over 4 MB are not.
 - `interface/filter.js` is the filter field: `canvas`, `host:cloudflare`, `status:4xx`, `down:>10k`, `api:getParameter`, `script:54`,
-  `-type:font`, `"exact text"`, `/regular expression/`. All terms must fit. A term that cannot be understood marks the field, says why in
+  `-type:font`, `"exact text"`, `host:=a.com` (that host and no other), `/regular expression/`. All terms must fit. A term that cannot be understood marks the field, says why in
   its tooltip and is not used. An empty table names the filter, and an empty view lists how many events each term leaves alone.
 - The views stand in a list at the side (`interface/rail.js`): evidence, then tools. `m` folds it to icons, which is remembered; in the
   sidebar it always is. A view gets its entry there when it exists.
@@ -58,13 +67,41 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 - A body (`interface/body-view.js`, data in `src/body-forms.js`) is read as JSON, tree, form, code, text, hex, picture or decoded, which is
   the body with base64, percent signs and texts inside texts opened. The worker lays it out for the width of the pane. The field finds
   text, `/pattern/` and paths such as `$.context.userAgent`, and the line below says the path under the pointer.
+- `Bytes` in a body, or `Marked text to Bytes` in Ctrl+K, opens the tool of that name (`interface/bytes-view.js`, `src/byte-chain.js`). A
+  chain is a line of text such as `base64 | inflate | json`, with the result of every step below it, and is kept under a name on this
+  computer. Block ciphers are missing.
 - A value that a browser API gave the page before has one mark at its place. `src/sources.js` picks the reading that explains it best, or
   two that make it up together, as width and height do in `728x491`; `+2` are others with the same content, `?` says it could be there by
-  accident. Headers, cookies, message frames and parts of multipart bodies have no marks yet.
+  accident. Headers and cookies have marks as well, message frames and parts of multipart bodies do not yet.
 - The chosen row comes into sight when it is chosen and when the room for the table changes, and is left alone while somebody scrolls.
 - `Ctrl+K` (`interface/palette.js`, names from `src/finder.js`) goes to a view, action, site, request, script, function, API or cookie by
   any part of its name; without a word it lists the last places. Arrow functions without `{ }` are not found.
 - `[` and `]` go back and forward (`interface/trail.js`) through views, details and places in code, with filter, time and scroll place.
+- Fingerprint (`interface/fingerprint-view.js`, data in `src/surfaces.js`) has every question to the browser once, by surface: what it was
+  asked for, what it gave, and the hosts, cookies and messages the answer went into. A picture that a canvas gave is drawn from its data URL
+  with the recorded calls since the last time a picture was read. Only text and measures are recorded, not lines and shapes, and the
+  recording does not say on which canvas a call drew. Looking for the answers in what was sent takes 5 s in a recording of 57 MB.
+- Overview says at its end what is behind a site (`interface/behind-view.js`, data in `src/behind.js`): hosting, delivery, server,
+  framework and protection, each with the header, cookie or path that says so, and the API routes. Nothing is asked of the site. What
+  other software uses as well has a `?`.
+- VM (`interface/tracer-view.js`) shows the VM in a recording that holds every step of V8. `c1 vm 12:3 --keep trace.c1rec` makes one from a
+  script of a session or a `.js` file; the page opens it like any other recording. A worker of its own (`interface/vm-worker.js`, answers in
+  `src/vm-desk.js`) reads and lifts it with the code the command line uses, 0.2 to 0.5 ms for each step of the VM. Once that is done, going to
+  another step takes under 30 ms with 120,000 steps, and following a value 2 to 4 s.
+  - The picture is the address over the steps. A click goes to a step, the wheel comes nearer, a double click shows all.
+  - `Steps`: the program beside all values at this step. Changed ones have a colour, against the step before, the last time at this
+    address or a pinned step. `Program`: the same beside the code as JavaScript. `Values`: the role of each list and variable, which can be
+    corrected, and when each cell was written. `Sent`: what the VM handed to the browser and the readings in it.
+  - A line of the code and the instructions it was made of mark each other, `+4` says how many more than the first there are.
+    `// left out: 27 checks` leads to the list of them (`Left out`). Jumps and values nobody used are in no line.
+  - `Opcodes`: every handler with its ways, the unexplained ones first. It can be given a name and a note, which stand wherever the
+    opcode does. They are written as lines (`src/name-lines.js`, `interface/given-names.js`) for the store that agents use as well. No
+    browser takes them yet, only the page served from a file.
+  - `Not checked`, `Checked` or `No program found` leads to `Reading`: what was compared, the command that does it, and the candidates with
+    the reason each was dropped.
+  - A value opens with what made it, down to readings and constants, what it went into, and all it was.
+  - `,` and `.` go one step, `<` and `>` to the last and next time at this address. A row of the program goes to its next step.
+  - The page cannot make such a recording by itself yet. Up to 5,000 cells and 500 rows of an origin are shown.
 - Selection has one colour, rows have no lines between them, and everything begins 12 px from the edge.
 - The strip above the view is the whole visit. Dragging picks a range. A click goes to a moment: every view then shows what had happened by
   then, and the trace shows the rest paler. `,` and `.` go one event back and on, among those that pass the filter.
@@ -84,9 +121,11 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   `try` answers that for agents: it replays the page with another answer to one API at a time. The page itself cannot start a replay.
 - Search (`Ctrl+Shift+F`, with what is marked) runs in the worker (`src/search.js`). It gives other work a turn every 12 ms, and a new question
   ends the old one. The filter, the site and the chosen time hold for it too.
-- Keys: `Ctrl+K` go to, `[` and `]` back and forward, `/` filter, up and down or `j` and `k` rows, `Esc` close, `1` to `9` views, `c` the
+- Keys: `Ctrl+K` go to, `[` and `]` back and forward, `/` filter, up and down or `j` and `k` rows, `Esc` close, `1` to `9` the first nine views, `c` the
   code pane. In the Code view `Ctrl+F` search, `n` and `p` next and last recorded place.
-- Requests copy as cURL or `fetch` with their cookies, bytes are shown as a hex dump.
+- Requests copy as cURL for bash, cmd or PowerShell or as `fetch`, with their cookies and the whole body. When a part of the body was not
+  recorded, or a shell cannot hold it, the button says so and copies nothing (`interface/copy.js`, `interface/copy-windows.js`,
+  `src/whole-upload.js`). Bytes are shown as a hex dump.
 - Code without an address is named like in DevTools, `VM70:2:5`. Scripts Brave itself runs in a page are left out; `world:` shows them.
 
 ## Code

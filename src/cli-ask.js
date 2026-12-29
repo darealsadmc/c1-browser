@@ -55,14 +55,17 @@ const ASK = {
   simplify: ([text], o) => ({ formula: text, ...formula(o) }),
   source: (rest) => ({ ...single(rest), caller: numbered(after(rest)) }),
   taint: (rest, o) => ({
-    ...{ ...scriptOf(rest), to: rest[2], start: numbered(o.from), end: numbered(o.to) },
+    ...{ ...scriptOf(rest), to: rest[2], start: numbered(o.from), end: numbered(o.to), everything: o.all },
     ...all(o, ['limit']),
   }),
   test: ([id, api, value, expect, where], o) => ({
     ...{ id: Number(id), api, value, expect, where, text: o.text },
     ...all(o, ['note']),
   }),
-  trace: (rest, o) => ({ ...scriptOf(rest), level: rest[2], fetch: o.fetch, ...all(o, ['from', 'to', 'limit']) }),
+  trace: (rest, o) => ({
+    ...{ ...scriptOf(rest), level: rest[2], fetch: o.fetch, everything: o.all },
+    ...all(o, ['from', 'to', 'limit']),
+  }),
   try: ([script, file]) => ({ script, code: file && fs.readFileSync(file, 'utf8') }),
   value: (rest) => ({ ...single(rest), argument: numbered(after(rest)) }),
   vm: ([recording, show], o) => ({
@@ -79,7 +82,10 @@ const RENAMED = { 'check-program': 'check_program', try: 'try_script', 'what-if'
 const MOST = 100_000; // Lines
 const CODE = {
   compare_code: ([first, second], o) => ({ first, second, show: o.out ? 'code' : o.show, ...all(o, ['after']) }),
-  deobfuscate: ([script], o) => ({ script, ...all(o, ['after']) }),
+  deobfuscate: ([script], o) => {
+    if (o.map && !o.out) throw new Error('--map needs --out, the file it is the map of');
+    return { script, map: o.map && true, place: o.place, places: o.places, ...all(o, ['after']) };
+  },
   extract: ([recording, event, field], o) => ({
     ...{ recording, event: numbered(event), field, show: o.show ?? (o.out ? 'file' : undefined), step: o.step },
     ...all(o, ['script', 'message']),

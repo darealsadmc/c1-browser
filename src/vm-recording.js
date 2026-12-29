@@ -54,6 +54,16 @@ async function withItsProgram({ site, fetch }, again) {
   return lifted.steps.length ? asTraced(records, { lifted, explained: explain(lifted) }) : null;
 }
 
+// What is wrong with a trace explains why nothing was found in it, better than what speaks against each place.
+async function telling(notes, job) {
+  try {
+    return await job();
+  } catch (error) {
+    if (notes.length) error.message = `${notes.join('. ')}. In the part that is there: ${error.message}`;
+    throw error;
+  }
+}
+
 // Writes the recording with every step of a script, and the program of its VM, to a file: what the VM view of the C1
 // page opens. Only for the command line, since an agent may not say where a file goes. Gives its size.
 export async function keepTrace(store, name, to) {
@@ -95,7 +105,7 @@ export function vmOpener(store, hidden = () => [], alone = (job) => job(), resol
       const { records, threads, notes } = await recordsOf(at, { thread, dispatcher, fetch });
       const again = async (tag) => (await recordsOf(at, { thread, fetch: tag })).records;
       const how = { dispatcher, fetch, choices: layer === 1 ? choices : undefined };
-      let vm = await vmOf(records, how, again);
+      let vm = await telling(notes, () => vmOf(records, how, again));
       const said = new Set(notes);
       for (let n = 1; n < layer; n++) {
         const script = vm.inner(n === 1 ? run : 1);
@@ -103,7 +113,8 @@ export function vmOpener(store, hidden = () => [], alone = (job) => job(), resol
         const found = await withProgram(trace);
         found.notes.forEach((note) => said.add(note));
         const isLast = n + 1 === layer;
-        vm = await vmOf(found[0], { choices: isLast ? choices : undefined }, async (tag) => (await trace(tag))[0]);
+        const next = async (tag) => (await trace(tag))[0];
+        vm = await telling(found.notes, () => vmOf(found[0], { choices: isLast ? choices : undefined }, next));
       }
       if (vm.isWithoutCopy) said.add(MOVED);
       last = { key, vm: Object.assign(vm, { threads, notes: [...said] }) };
