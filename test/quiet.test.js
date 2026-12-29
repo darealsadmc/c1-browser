@@ -7,13 +7,13 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import zlib from 'node:zlib';
-import { launchQuiet } from '../src/browser.js';
+import { launchQuiet, testBuild } from '../src/browser.js';
 import { captureQuiet } from '../src/capture.js';
 import { importRecording } from '../src/import.js';
 import { RecordingReader } from '../src/recording.js';
 import { Store } from '../src/store.js';
 
-const OURS = process.env.C1_BROWSER ?? 'C:\\src\\c1\\browser\\brave.exe', skip = !fs.existsSync(OURS) && 'needs our own browser build', AWAY = ['--window-position=-32000,-32000', '--disable-features=CalculateNativeWinOcclusion'];
+const OURS = testBuild(), skip = !fs.existsSync(OURS) && 'needs our own browser build', AWAY = ['--window-position=-32000,-32000', '--disable-features=CalculateNativeWinOcclusion'];
 const BIG = Buffer.alloc(3_000_000, 'c1 '), PACK = { gzip: zlib.gzipSync, br: zlib.brotliCompressSync, zstd: zlib.zstdCompressSync, deflate: zlib.deflateSync };
 function setup(t, pages, seen = []) {
   const site = http.createServer((q, r) => {

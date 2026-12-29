@@ -193,7 +193,7 @@ export async function experiment(store, id, { api, value, page, call, ...expecte
     control: {
       same: plain.report.same,
       note: plain.report.same
-        ? 'With nothing changed the page was told exactly what it was told before'
+        ? 'With nothing changed all recorded answers were given again'
         : 'Even with nothing changed the replay differed a little from the recording',
     },
     note: `${OFFLINE} The test shows what follows from this one answer in this one recording.`,

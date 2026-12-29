@@ -121,7 +121,7 @@ test('constants alone are not reported', { skip }, async () => {
   assert.deepEqual(await handedBy(`Symbol.for('a' + 'b'.toUpperCase() + 3)`), []);
 });
 
-// Found by the verifier: each of these hands out the clock, and the answer names no source at all, as if it were a
+// Found by the verifier: each of these hands out the clock, and once the answer named no source at all, as if it were a
 // constant.
 const LOST = {
   'a field of an object literal': `const o = { a: Date.now() }; Symbol.for(o.a);`,
@@ -134,7 +134,7 @@ const LOST = {
   'a getter of the script': `const o = { get a() { return Date.now(); } }; Symbol.for(o.a);`,
 };
 for (const [name, source] of Object.entries(LOST)) {
-  test(`a reading is not taken for a constant: ${name}`, { skip, todo: 'Byte labels in V8' }, async () => {
+  test(`a reading is not taken for a constant: ${name}`, { skip }, async () => {
     const said = names(await pieces(source)).join();
     assert.match(said, /Date\.now|unknown/);
   });
