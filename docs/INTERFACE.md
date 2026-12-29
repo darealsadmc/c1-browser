@@ -120,4 +120,13 @@ brave.exe --c1-interface=FOLDER                                               an
 A session is at most 1 GB and is removed when the browser closes. After a crash it is removed at the next start. "Keep recording" moves it to
 `C1 recordings` in the profile folder instead. `--c1-no-record` turns recording off.
 
+The folder button lists kept recordings with their date, first sites and size, and one press opens one in the same views. For that the
+browser has to answer two more questions, which the engine does not do yet; until then the page says so and only opens files:
+
+- `kept` gives JSON: `[{ "name": "20261228-171302-406", "parts": [{ "number": 1, "size": 268435456 }] }]`, one entry for each session in
+  `C1 recordings`, from file names `c1-<name>-<number, 5 digits>.c1rec`. Other files are left out.
+- `kept/<name>/<number>/<offset>` gives the next bytes of that part, at most 4 MB, as `data/` does. `<name>` is digits and dashes only.
+
+There is no question that removes one. `node scripts/interface.js serve <recording>` answers both, to work on the list.
+
 Private, guest and Tor windows are not recorded, and the page says so when one is in front. `--c1-record-private` changes that.

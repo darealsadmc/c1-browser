@@ -5,6 +5,7 @@ import { marksOf, sameText } from './code-marks.js';
 import { fromFiles } from './files.js';
 import { filterOf } from './filter.js';
 import { partyOf } from './parties.js';
+import { firstSites, fromKept } from './recordings.js';
 import { unpackLater } from './platform.js';
 import { Places } from './places.js';
 import { Reader } from './reader.js';
@@ -138,6 +139,7 @@ const answers = {
     const pause = turns(done => postMessage({ searched: done }), () => mine === searches);
     return search(session, { text, exact, page, items: chosen({ page, query, ...o }), scripts }, pause);
   },
+  firstSites: ({ recording }) => firstSites(recording),
   why: ({ id }) => ({ why: session.items[id - 1].why, stack: session.items[id - 1].stack }),
   // Everything the engine compiled for a page, without the texts. Brave's own scripts are not the site's.
   // `families` also says which of them are the same code compiled again.
@@ -188,10 +190,11 @@ const answers = {
 onmessage = async ({ data }) => {
   // The first message says what to read: files, or the session of this browser.
   if (data.begin) {
-    reader = new Reader(data.files ? { ask: fromFiles(data.files) } : {});
+    const from = (data.files && fromFiles(data.files)) || (data.recording && fromKept(data.recording));
+    reader = new Reader(from ? { ask: from } : {});
     session = reader.session;
     // Not awaited: it goes on for as long as the page is open.
-    reader.follow(tell, trouble => postMessage({ trouble }), data.files ? 5000 : 400);
+    reader.follow(tell, trouble => postMessage({ trouble }), from ? 5000 : 400);
     return;
   }
   let answer;

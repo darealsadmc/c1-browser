@@ -8,9 +8,11 @@ import { Columns } from './columns.js';
 import { apiDetail, detail, scriptDetail } from './detail.js';
 import { execution } from './execution-view.js';
 import { filterOf, only as term } from './filter.js';
+import { keptTable } from './kept.js';
 import { Layout } from './layout.js';
 import { Latest } from './latest.js';
 import { codeTree, navigator } from './navigator.js';
+import { keptList } from './recordings.js';
 import { searchView } from './search-view.js';
 import { hangGraph } from './graph.js';
 import { bytes, clock, el, host, plural, since } from './format.js';
@@ -269,8 +271,9 @@ function hear({ data }) {
   if (!app.state.paused) later(300);
 }
 
-// Reads the session of this browser, or files somebody chose.
-function read(files) {
+// Reads the session of this browser, files somebody chose, or a recording that was kept.
+function read(files, recording) {
+  const isFile = !!(files || recording);
   worker?.terminate();
   items.length = 0;
   totals = [];
@@ -287,14 +290,16 @@ function read(files) {
   code.forget();
   stacked.forget();
   found.forget();
+  for (const [name, sites] of kept.sites) if (!sites) kept.sites.delete(name); // The worker that was asked is gone
+  kept.at = 0;
   Object.assign(trail, { back: [], ahead: [], now: null });
-  opened = files ? [...files].map(f => f.name) : null;
+  opened = files ? [...files].map(f => f.name) : recording && [recording.name];
   worker = new Worker(policy ? policy.createScriptURL('') : 'worker.js', { type: 'module' });
   worker.onmessage = hear;
   worker.onerror = e => { $('state').textContent = `C1 could not start: ${e.message}`; };
-  worker.postMessage({ begin: true, files: files && [...files] });
+  worker.postMessage({ begin: true, files: files && [...files], recording });
   choose(null);
-  app.set({ tab: files || app.state.tab === 'Open' ? 'Overview' : app.state.tab, page: null, span: 0, range: null, head: null, query: '', party: '', focus: null, a: null, closed: new Set(), dismissed: [] });
+  app.set({ tab: isFile || app.state.tab === 'Open' ? 'Overview' : app.state.tab, page: null, span: 0, range: null, head: null, query: '', party: '', focus: null, a: null, closed: new Set(), dismissed: [] });
   $('party').value = '';
   $('span').value = '0';
   $('find').value = '';
@@ -505,6 +510,22 @@ function drawAgent() {
   if (connected) morphChildren($('agent'), el('div', {}, el('b', { class: 'cut' }, `agent attached  ${level === 'act' ? 'all sites' : acts ? 'allowed sites' : 'read only'}`), el('button', { class: 'plain', type: 'button', onclick: () => app.setAgents({ ...app.rights(), level: acts ? 'read' : 'off' }) }, 'Detach')));
 }
 
+// The recordings in the folder of this browser. Their sites come one after another, because each takes a look into the file.
+const kept = { list: undefined, sites: new Map(), at: 0 };
+async function findKept() {
+  if (Date.now() - kept.at < 5000) return;
+  kept.at = Date.now();
+  kept.list = await keptList();
+  later(0);
+  for (const recording of kept.list ?? []) {
+    if (kept.sites.has(recording.name)) continue;
+    kept.sites.set(recording.name, undefined);
+    const sites = await ask({ ask: 'firstSites', recording });
+    kept.sites.set(recording.name, Array.isArray(sites) ? sites : []);
+    later(0);
+  }
+}
+
 // The rows in sight of every table.
 function fillGrids(pane = $('view')) {
   for (const box of pane.querySelectorAll('[data-grid]')) {
@@ -572,8 +593,12 @@ function drawView() {
   drawNavigator();
   const { tab, span, page } = app.state;
   if (tab === 'Open') {
-    show(message('Open a recording', '.c1rec, one or more parts of a session. Drop them here or choose them. Kept recordings are in "C1 recordings" in the profile folder.',
-      el('p', {}, el('button', { class: 'plain', type: 'button', onclick: () => $('files').click() }, 'Choose files'))));
+    findKept();
+    const choose = el('button', { class: 'plain', type: 'button', onclick: () => $('files').click() }, 'Choose files');
+    show(
+      el('div', { class: 'toolbar' }, el('span', { class: 'cut soft' }, '.c1rec files: choose or drop all parts of one session'), choose),
+      kept.list ? keptTable(app, kept.list, name => kept.sites.get(name)) : message('Kept recordings', 'In "C1 recordings" in the profile folder. This browser cannot list them.'),
+    );
     return;
   }
   if (tab === 'Agents') {
@@ -640,7 +665,7 @@ function choose(id) {
 }
 
 // What a row leads to: an event, a script, an API, or a view with a filter.
-function openRow({ id, script, api, query, function: name, row, stack, code: place }) {
+function openRow({ id, script, api, query, function: name, row, stack, kept: wanted, code: place }) {
   if (id) choose(Number(id));
   else if (script) app.script(/^\d+$/.test(script) ? Number(script) : script);
   else if (api) app.api(api);
@@ -649,7 +674,7 @@ function openRow({ id, script, api, query, function: name, row, stack, code: pla
   else if (place) {
     const [id, offset] = place.split(':').map(Number);
     app.code({ script: id, offset });
-  }
+  } else if (wanted) read(null, kept.list.find(r => r.name === wanted));
   else if (query) app.open(query.slice(0, query.indexOf(' ')), query.slice(query.indexOf(' ') + 1));
 }
 // Scrolls just so far that this row of a table is in sight.
