@@ -3,6 +3,8 @@ import { asCurl, asFetch, dump } from './copy.js';
 import { callsIn, callsOf } from './counts.js';
 import { ON, inWords, stopNames, stopRule, subject } from './rules.js';
 import { bytes, clock, count, el, failure, file, fnOf, host, millis, opOf, place, reading, resultOf, say, since, spot, targetOf, valueOf } from './format.js';
+import { cookiesSent, cookiesSet, timeOf } from './request-parts.js';
+import { tabs } from './tabs.js';
 import { KIND } from './tokens.js';
 
 const facts = (item, start) => ({
@@ -15,6 +17,7 @@ const facts = (item, start) => ({
   'memory at pointer': item.memory && (item.memory.text ?? item.memory.hex),
   status: failure(item) ?? item.status,
   type: item.type,
+  content: item.kind === 'send' ? item.holds : undefined,
   up: item.sent ? `${bytes(item.sent)} (${item.sent})` : undefined,
   down: item.received ? `${bytes(item.received)} (${item.received})` : undefined,
   duration: item.took === undefined ? undefined : millis(item.took),
@@ -230,14 +233,19 @@ export function detail(box, item, { app, ask, choose, item: byId, close }) {
   copies.append(copying('Copy JSON', () => JSON.stringify(item, null, 2)));
   if (item.kind === 'send') copies.append(copying('Copy URL', () => item.url));
   const chain = el('div');
+  const query = el('div');
+  const isSend = item.kind === 'send';
+  const parts = isSend && requestTabs(item, { app, query, went, rest, chain, code });
   box.replaceChildren(
     back(close),
     el('h2', { title: targetOf(item) }, say(item)),
     copies,
-    pairs(facts(item, app.start)),
-    orders(item, app),
-    ...(item.kind === 'pause' ? [!item.over && el('button', { class: 'plain', type: 'button', onclick: e => { app.goOn(item.pid); e.target.remove(); } }, 'Resume'), ...variables(item, app)].filter(Boolean) : []),
-    went, chain, code, rest,
+    ...(isSend ? [parts.node] : [
+      pairs(facts(item, app.start)),
+      orders(item, app),
+      ...(item.kind === 'pause' ? [!item.over && el('button', { class: 'plain', type: 'button', onclick: e => { app.goOn(item.pid); e.target.remove(); } }, 'Resume'), ...variables(item, app)].filter(Boolean) : []),
+      went, chain, code, rest,
+    ]),
   );
   box.scrollTop = 0;
   if (item.who?.script !== undefined) showCode(item.who);
@@ -247,18 +255,42 @@ export function detail(box, item, { app, ask, choose, item: byId, close }) {
   });
   if (item.kind === 'crash') went.replaceChildren(...lastDeed(byId(item.last), item.maybeLater, choose));
   if (!['run', 'pause', 'wasm', 'crash'].includes(item.kind)) ask({ ask: 'flows', id: item.id }).then(f => f.error || went.replaceChildren(...flows(f, { item: byId, choose })));
-  if (item.kind === 'send') {
-    const fields = fieldsOf(item.url);
-    if (fields.length) code.before(...section('Query', headers(fields)));
-    ask({ ask: 'body', id: item.id }).then(b => {
-      if (/^https?:/.test(item.url)) copies.append(copying('Copy as cURL', () => asCurl(item, b)), copying('Copy as fetch', () => asFetch(item, b)));
-      rest.replaceChildren(
-      ...(b.upload ? section(`Request body, ${bytes(b.upload.size)}`, shown(b.upload)) : []),
-      ...(b.messages ? section('Frames', ...b.messages.map(m => el('div', {}, el('span', { class: 'soft' }, `${m.sent ? 'sent' : 'received'}${m.what && !['text', 'binary'].includes(m.what) ? ` ${m.what}` : ''}${m.stream === undefined ? '' : ` on stream ${m.stream}`}, ${bytes(m.size)}`), shown(m)))) : []),
-      ...(b.body ? section(`Response body, ${bytes(b.body.size)}${b.body.cut ? ', first 200 KB' : ''}`, shown(b.body)) : []),
-      ...(b.sentHeaders?.length ? section('Request headers', headers(b.sentHeaders)) : []),
-      ...(b.headers?.length ? section('Response headers', headers(b.headers)) : []),
-      );
-    });
-  }
+  if (!isSend) return;
+  const fields = fieldsOf(item.url);
+  if (fields.length) query.replaceChildren(...section('Query', headers(fields)));
+  ask({ ask: 'body', id: item.id }).then(b => {
+    if (/^https?:/.test(item.url)) copies.append(copying('Copy as cURL', () => asCurl(item, b)), copying('Copy as fetch', () => asFetch(item, b)));
+    parts.fill(b, fields.length);
+  });
+}
+
+// One part of a request in sight at a time. `fill` takes what the worker knows of its bodies and headers.
+function requestTabs(item, { app, query, went, rest, chain, code }) {
+  const none = () => el('p', { class: 'soft' }, 'none');
+  const [sent, answer, cookies] = [el('div'), el('div'), el('div')];
+  const parts = tabs('request', {
+    General: [pairs(facts(item, app.start)), orders(item, app)],
+    Headers: [sent],
+    Payload: [query, went, rest],
+    Response: [answer],
+    Cookies: [cookies],
+    Caller: [chain, code],
+    Time: timeOf(item, app.start),
+  });
+  const cookieTable = (heads, rows) => el('div', {}, ...list(heads, rows.map(r => [r])));
+  const fill = (b, fields) => {
+    const [asked = [], got = []] = [b.sentHeaders, b.headers];
+    sent.replaceChildren(...(asked.length ? section(`Request headers (${asked.length})`, headers(asked)) : []), ...(got.length ? section(`Response headers (${got.length})`, headers(got)) : []), ...(asked.length + got.length ? [] : [none()]));
+    parts.count('Headers', asked.length + got.length);
+    rest.replaceChildren(...(b.upload ? section(`Request body, ${bytes(b.upload.size)}`, shown(b.upload)) : fields ? [] : [none()]));
+    parts.count('Payload', b.upload || fields ? 1 : 0);
+    const frames = m => el('div', {}, el('span', { class: 'soft' }, `${m.sent ? 'sent' : 'received'}${m.what && !['text', 'binary'].includes(m.what) ? ` ${m.what}` : ''}${m.stream === undefined ? '' : ` on stream ${m.stream}`}, ${bytes(m.size)}`), shown(m));
+    answer.replaceChildren(...(b.messages ? section('Frames', ...b.messages.map(frames)) : []), ...(b.body ? section(`Response body, ${bytes(b.body.size)}${b.body.cut ? ', first 200 KB' : ''}`, shown(b.body)) : []), ...(b.body || b.messages ? [] : [none()]));
+    parts.count('Response', b.messages?.length ?? (b.body ? 1 : 0));
+    const [out, set] = [cookiesSent(asked), cookiesSet(got)];
+    cookies.replaceChildren(...(out.length ? section(`Sent (${out.length})`, cookieTable([['Name', '40%'], 'Value'], out)) : []),
+      ...(set.length ? section(`Set-Cookie (${set.length})`, cookieTable([['Name', '30%'], 'Value', ['Attributes', '36%']], set.map(c => [c.name, c.value, c.more]))) : []), ...(out.length + set.length ? [] : [none()]));
+    parts.count('Cookies', out.length + set.length);
+  };
+  return { node: parts.node, fill };
 }

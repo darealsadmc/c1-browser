@@ -5,23 +5,41 @@
 #nav input { position: sticky; top: 0; z-index: 2; display: block; width: calc(100% - 8px); height: 24px; margin: 3px 4px; }
 #nav .head { top: 30px; }
 #naved::before { clip-path: polygon(0 5%, 34% 5%, 34% 95%, 0 95%, 0 5%, 46% 5%, 46% 21%, 100% 21%, 100% 5%, 46% 5%, 46% 42%, 100% 42%, 100% 58%, 46% 58%, 46% 42%, 46% 79%, 100% 79%, 100% 95%, 46% 95%, 46% 5%); }
+/* The list of views. Folded and in the sidebar only its icons are there. */
+#tabs { grid-area: 1 / 1 / -1 / 2; display: flex; flex-direction: column; gap: 14px; width: 40px; padding: 8px 5px; overflow: hidden auto; scrollbar-width: none; border-right: 1px solid var(--rule); }
+#tabs [role="group"] { display: grid; gap: 2px; }
+#tabs h2 { display: none; padding: 0 9px 4px; color: var(--soft); font: 600 11px/16px "Inter Variable", Inter, system-ui, sans-serif; }
+#tabs button { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 7px; border-radius: 7px; color: var(--soft); font-weight: 500; white-space: nowrap; }
+#tabs button span { display: none; }
+#tabs svg { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+#tabs button:hover { background: var(--hover); color: var(--ink); }
+#tabs [aria-current] { background: var(--brand-wash); color: var(--brand); font-weight: 600; }
+#fold { margin-top: auto; }
 @media (min-width: 900px) {
-  body { grid-template: auto minmax(0, 1fr) auto auto / auto minmax(0, 1fr) auto auto; }
-  body > header { grid-area: 1 / 1 / 2 / -1; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; }
-  #tabs, #stopped, #back { grid-column: 1 / -1; }
-  #nav { grid-area: 2 / 1 / 4 / 2; width: var(--nav, 260px); }
-  main { grid-area: 2 / 2; }
-  #dock { grid-area: 3 / 2; height: var(--dock, 42vh); }
-  #detail { grid-area: 2 / 4 / 4 / 5; width: var(--aside, min(520px, 42vw)); border-left: 1px solid var(--rule); }
+  #tabs:not(.folded) h2, #tabs:not(.folded) button span { display: block; }
+  #tabs:not(.folded) button { padding: 0 9px; }
+}
+@media (min-width: 900px) {
+  body { grid-template: auto minmax(0, 1fr) auto auto / auto auto minmax(0, 1fr) auto auto; }
+  body > header { grid-area: 1 / 2 / 2 / -1; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: center; }
+  #stopped, #back { grid-column: 1 / -1; }
+  #tabs:not(.folded) { width: 172px; padding: 10px 8px; }
+  #nav { grid-area: 2 / 2 / 4 / 3; width: var(--nav, 260px); }
+  main { grid-area: 2 / 3; }
+  #dock { grid-area: 3 / 3; height: var(--dock, 42vh); }
+  #detail { grid-area: 2 / 5 / 4 / 6; width: var(--aside, min(520px, 42vw)); border-left: 1px solid var(--rule); }
   #detail .back { display: none; }
-  footer { grid-area: 4 / 1 / 5 / -1; }
-  #split:not(:has(+ [hidden])) { display: block; grid-area: 2 / 3 / 4 / 4; width: 5px; margin: 0 -2px; z-index: 3; cursor: col-resize; }
-  #nav:not([hidden]) + .edge { display: block; grid-area: 2 / 2 / 4 / 3; justify-self: start; width: 5px; margin-left: -3px; z-index: 3; cursor: col-resize; }
-  #dock-edge:has(+ #dock:not([hidden])) { display: block; grid-area: 3 / 2; align-self: start; height: 5px; margin-top: -2px; z-index: 3; cursor: row-resize; }
+  footer { grid-area: 4 / 2 / 5 / -1; }
+  #split:not(:has(+ [hidden])) { display: block; grid-area: 2 / 4 / 4 / 5; width: 5px; margin: 0 -2px; z-index: 3; cursor: col-resize; }
+  #nav:not([hidden]) + .edge { display: block; grid-area: 2 / 3 / 4 / 4; justify-self: start; width: 5px; margin-left: -3px; z-index: 3; cursor: col-resize; }
+  #dock-edge:has(+ #dock:not([hidden])) { display: block; grid-area: 3 / 3; align-self: start; height: 5px; margin-top: -2px; z-index: 3; cursor: row-resize; }
 }
 @media (max-width: 899px) {
-  #docked, #naved { display: none; }
-  main, #detail { grid-area: 2 / 1; }
+  #docked, #naved, #tabs #fold { display: none; }
+  .tabs { gap: 0; }
+  .tabs button { padding-inline: 4px; }
+  body > header { grid-area: 1 / 2; }
+  main, #detail { grid-area: 2 / 2; }
   #detail { z-index: 2; }
-  footer { grid-area: 3 / 1; }
+  footer { grid-area: 3 / 2; }
 }

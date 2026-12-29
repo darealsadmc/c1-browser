@@ -13,13 +13,13 @@
   <script type="module" src="app.js"></script>
 </head>
 <body>
+  <nav id="tabs" aria-label="Views"></nav>
   <header>
     <div class="bar">
       <button id="naved" class="icon" type="button" aria-pressed="false" aria-label="Navigator" title="Navigator: hosts, scripts and functions (b)"></button>
       <select id="site" aria-label="Site"></select>
       <button id="pause" class="icon" type="button" aria-pressed="false" aria-label="Pause" title="Freeze view (recording continues)"></button>
       <button id="docked" class="icon" type="button" aria-pressed="false" aria-label="Code pane" title="Code pane: the function behind the chosen row (c)"></button>
-      <button id="open" class="icon" type="button" aria-label="Open a recording" title="Open a recording"></button>
       <button id="full" class="icon" type="button" aria-label="Open in a tab" title="Open in a tab"></button>
     </div>
     <div class="bar">
@@ -37,7 +37,6 @@
     <input id="other" type="file" accept=".c1rec" multiple hidden>
     <div id="stopped" role="alert" hidden></div>
     <div id="agent" class="bar" role="status" hidden></div>
-    <div id="tabs" role="tablist"></div>
     <div id="strip" hidden><span id="stretches" class="bar" hidden></span><button id="head" class="plain" type="button" title="The views show what had happened by then. , and . go one event back and on. Press to go back to the end" hidden></button></div>
   </header>
   <nav id="nav" aria-label="Code of the page" hidden></nav>

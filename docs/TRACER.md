@@ -192,6 +192,9 @@ What that took, none of it made for this tool: loops of a handler that only the 
 that are found the same way in the whole run get one name, arguments put into an array for `apply()` become a call, what the program
 began with becomes a parameter, and what is read from its memory afterwards becomes the result. Checks of the interpreter on tables that
 never change are left out if they never failed; `decompile()` lists them as `assumed`, because another input could still fail one.
+With a second recording, an entry of a list that no instruction writes to becomes a constant if it was the same both times. In the code it
+is marked, `3 /* assumed */`, and the first lines say what is assumed and how many checks are left out. A field such as `s.length` or a value
+that was given always stays under the name of its source.
 
 ## 6. Lifted program
 
@@ -300,6 +303,10 @@ name stands behind the line where the first constant is used. `strong`: everythi
 is not. `possible`: a sign that other code has too. A copy that somebody changed in one more place can still be called strong; only its
 results prove that it is the original.
 
+MD5 and SHA-1 begin with the same four numbers. SHA-1 is named by its fifth one or by a constant of its rounds that no relative has, MD5 by
+its table, in memory or number by number in the code. With only the four, the answer is `MD5 or SHA-1`. MD4 has them too and is not told
+apart.
+
 ### What the VM is for
 
 `src/purpose.js` follows the objects of the browser through the steps, so `navigator.languages` is known by its name wherever the program
@@ -307,6 +314,49 @@ keeps it. The summary lists what was read and called, and says what the program 
 browsers, and a hash, a cipher or something sent), `readings` (the same, but neither was seen), `game` (it draws and never reads the picture
 back), `calculation` (nothing of the browser), or `unclear`. It is a guess with reasons, no proof. Whether the caller of the VM sends its
 result is not looked at yet; that needs steps in a recording of the browser.
+
+### What the VM held at every step
+
+`c1 vm <trace> values`, `state` and `value` show the data beside the code. `src/vm-states.js` keeps every write of every step in packed
+arrays, in order and sorted by place, so a value at any step is found by halving and nothing is replayed. A run of 325,725 VM steps with
+1.4 million writes takes 35 MB. One state takes 0.1 ms, the changes since the step before 0.01 ms, since step 0 up to 23 ms. Reading the
+trace is what costs: 54 s for that run, 3 s for 16,295 steps. Formulas are made for the first 200,000 steps only; later steps have their
+state, and their formula is looked up among those already known.
+
+`state --step N --against last|here|M` compares with the step before, the last time this run was at the same address, or a chosen step.
+`@5` behind a value is the step that wrote it. Limits:
+
+- What nobody saw being written, such as by a built-in function that is not followed, shows at the next instruction that reads it, marked
+  `from outside`. Until then the old value is shown.
+- A cell that was read before anything wrote it counts as there from the beginning, also if its list was made later.
+- `here` compares within one run. Another call of the same function has other lists.
+
+`src/vm-roles.js` says what each value is: position, program, stack, registers, variables, memory, output, pointer, counter, key, handlers
+or unknown. It counts how the formulas reach it, never a name: a list whose cells are named by operands holds registers, one that is reached
+at its moving end is a stack. Beside a stack, a list that is mostly moved and seldom calculated with holds variables. Each has its count.
+`strong` needs 95% of at least 8 uses, `likely` 60%. `--as '#17=stack,s0.4=position'` overrules it: position and program are chosen before
+the trace is cut into steps, the others change what the rest is taken for. Choices are not kept with the recording yet.
+
+For a view: `new VmView(lifted, explained, { choices })` in `src/vm-view.js` has `meta`, `step(n)`, `changes(n, against)`, `near(from, to)`
+and `value(slot, n)`.
+
+### Following a value
+
+`origin --step N --slot registers[46]` goes back over the formulas of the steps that made a value, `uses` forward to what it went into, and
+`sent` lists what reached the browser with the step that sent it. `src/vm-follow.js` links one write to the next, so each link gave exactly the
+value that was seen. A search ends at a reading of the browser, a constant of the program, an input that was there from the beginning, a
+change from outside, or `unknown`. `argument2` stands for what the call of that step was given.
+
+- Calls of functions of the program are followed in and out. A list that is given to `join` or to the browser counts with all it holds.
+- `only picked something` marks a value that chose a cell or a function and was not calculated with.
+- A branch that decided whether a step ran at all is listed under `uses`, but `origin` does not count it as part of the value.
+- Steps behind the first 200,000 have no recorded reads. `uses` does not see them, and `origin` goes through
+  them only where a known formula fits what the step wrote; what a call gave there is taken from where it was put.
+- 100,000 instructions are followed at most, then the answer says `cut`.
+
+`src/vm-sent.js` joins this with `src/taint.js`, which follows the values of the whole page and counts the same steps of V8. A field that other
+code sends still names the steps of the VM that made the readings in it (`read_at`). For the 442 instructions behind the hash of
+`bench/browser-vms.js` the way back takes 12 ms, and it finds its nine readings and its input and nothing else.
 
 ## The `vm` command
 
@@ -342,6 +392,12 @@ recorded, to learn which functions decode texts (`src/decoders.js`). All other w
 Every step keeps what the code does, or is not done: an object that something could change stays. With a direct `eval` or `with` only
 constants and texts are worked out. Not covered: states of js-confuser's presets `medium` and `high` that stand for the order of blocks,
 lists that a function shuffles, names. A script that checks its own text is named, not repaired.
+
+**Built-in names.** `undefined`, `NaN` and `Infinity` are ordinary names, and a script can use them for its own variables. Such variables
+inside functions get another name before anything is worked out; where that is not possible (outside of functions, or when `eval` or `with`
+can see them) `void 0`, `0 / 0` and `1 / 0` stay as they are. A `var` outside of functions with the name of something the page has, such as
+`name` or `navigator`, is not looked through, because a browser keeps its own value. `test/deobfuscate-names.test.js` runs sixteen ways to
+shadow a name before and after. Still assumed: that nobody changed the methods of texts and lists, such as `String.prototype.split`.
 
 ## What works today
 

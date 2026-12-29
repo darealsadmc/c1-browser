@@ -4,7 +4,7 @@ import { columnMenu, grip } from './column-menu.js';
 import { leastWidth, tracksOf } from './columns.js';
 import { el } from './format.js';
 
-export const ROW = 22;
+export const ROW = 24; // Also in style.css
 const text = (column, row) => String((column.text ?? column.value)(row) ?? '');
 
 // columns: { key, title, width: a CSS track, value(row) to sort by, text(row) to show and copy, cell(row) instead of text, num, soft,

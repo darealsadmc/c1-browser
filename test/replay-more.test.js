@@ -168,3 +168,21 @@ test('a replay does not wait for timers, and the page cannot tell', { timeout: 1
   t.diagnostic(`${first.took} ms, then ${again.took} ms`);
   assert.ok(again.took < first.took - 3000, `${first.took} ms, then ${again.took} ms`);
 });
+
+// Found by the verifier: these clocks run on in a replay, and the report still says that the page was told the same.
+const HIDDEN_CLOCKS = page(`(async () => {
+  out.json = performance.toJSON().timeOrigin;
+  const moving = document.body.animate([{ marginLeft: '0px' }, { marginLeft: '1000px' }], 1000);
+  await moving.ready;
+  out.began = moving.startTime;
+  await new Promise((r) => setTimeout(r, 40));
+  out.style = getComputedStyle(document.body).marginLeft;
+  send();
+})();`);
+test('clocks inside other answers are told again', { timeout: 60000, todo: 'Frozen clock' }, async (t) => {
+  const visit = await site(t, HIDDEN_CLOCKS);
+  const first = await visit();
+  if (old(t, first)) return;
+  const again = await visit(first.source);
+  assert.deepEqual(again.given, first.given, tell(again.config.replay).join('\n'));
+});

@@ -65,6 +65,13 @@ test('one command tells the opcodes, the program, the code and what was tested',
   assert.deepEqual(JSON.parse((await promisify(execFile)(process.execPath, typed)).stdout), summary);
 });
 
+test('a script that threw before its VM ran is told by how little ran', { skip }, async (t) => {
+  const { store, file } = desk(t);
+  const recording = file('threw.js', 'globalThis.x = function vm(C) { return C[0]; }\nvm([1]);');
+  const { call } = harness(store);
+  await assert.rejects(call('vm', { recording }), /The trace has 1 function and \d+ bytes of steps/);
+});
+
 test('what an opcode without a formula did is shown as it was', { skip }, async (t) => {
   const { store, file } = desk(t);
   const script = `var C=[1,1,3,2,0,0,1,3,2,2,1,0,1,1,3,2,0,0,1,4];(function(q){var r=[q,3,2,8],p=0,on=1,a;var H=[0,function(){a=C[p++];r[a]=C[p++]},function(){a=C[p++];r[a]=r[C[p++]]+r[C[p++]]},function(){r[2]=[7,8]},function(){on=0}];while(on)H[C[p++]]();return r[0]})(4)`;
@@ -111,4 +118,27 @@ test('text of the page stays marked, and a recording without steps says so', { s
   }
   await assert.rejects(call('vm', { recording: file('shop.c1rec', shop()) }), /no steps of V8/);
   await assert.rejects(call('vm', { recording: path.join(fs.mkdtempSync(path.join(store.dir, 'x')), 'no.js') }), /No such recording/); // prettier-ignore
+});
+
+// Found by the verifier: with a second recording the end of a loop over a text became the number 3.
+test('code never writes what was given as a number, and marks what it only assumes', { skip }, async (t) => {
+  const { file, call } = desk(t);
+  const program = `function f(a, s) { let n = 0; for (let i = 0; i < s.length; i++) n = n * a + s.charCodeAt(i); return n; }`;
+  const both = async (options) => {
+    const script = (name, input) => file(name, compile(program, options).source(input));
+    const [recording, against] = [script('a.js', [5, 'abc']), script('b.js', [9, 'xyz'])];
+    const { code } = await call('vm', { recording, against, show: 'code' });
+    return code.text;
+  };
+  const plain = await both();
+  assert.match(plain, /< r\d+\.length/);
+  const run = (text, ...input) => new Function('stopped', `return ${text}`)(assert.fail)(...input);
+  const expected = new Function(`return ${program}`)();
+  const texts = plain.match(/^function vm\((.*)\) \{/)[1].split(', ').map((p) => (p.includes('"') ? 'four' : 2)); // prettier-ignore
+  assert.equal(run(plain, ...texts), expected(2, 'four'));
+  // Constants in a list of their own could be an input that was the same twice.
+  const listed = await both({ seed: 2, inText: true });
+  assert.match(listed, /\/\* assumed \*\//);
+  assert.match(listed, /\/\/ assumed: it was the same each time this ran/);
+  assert.match(listed, /\.length/);
 });

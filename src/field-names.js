@@ -9,6 +9,7 @@ activity
 added
 address
 after
+against
 agent
 algorithm
 algorithms
@@ -33,6 +34,7 @@ before
 blob
 body
 both
+branches
 browser_uses
 browsers
 built_in
@@ -46,7 +48,9 @@ cases
 change
 changed
 changed_at
+changed_outside
 changed_tokens
+changes
 changes_by_itself
 chosen_by
 closed
@@ -58,6 +62,7 @@ compared
 complete
 confidence
 constant
+constants
 control
 cookies
 copies
@@ -105,15 +110,19 @@ gaps
 goes
 gone
 group
-handed
 groups
+handed
 handed_back
+handed_out_instead
 handed_over
 handler_made
 height
 here
 hex
+hidden
+hidden_note
 hidden_text
+hidden_values
 hits
 holds
 host
@@ -126,6 +135,7 @@ in_c1
 in_code_before
 in_plain
 initiator
+inputs
 instance
 instructions
 into
@@ -141,6 +151,7 @@ last_ms
 later
 left
 left_out
+left_the_vm
 length
 level
 line
@@ -148,6 +159,7 @@ lines
 listens
 live
 loaded
+looked_at
 looks_like
 machine
 made_by
@@ -169,6 +181,7 @@ near
 never
 never_ran
 new
+next_change
 not_explained
 not_searched
 not_the_page
@@ -210,6 +223,7 @@ ran_length
 ran_longest_before
 ran_ms
 raw
+read_at
 readable
 reading
 readings
@@ -232,6 +246,7 @@ resp_headers
 restless
 result
 returned
+role
 row
 rows
 run
@@ -263,6 +278,7 @@ stack
 stacks
 state
 status
+step
 steps
 steps_explained
 still_open
@@ -294,12 +310,14 @@ unseen
 untested
 until
 uses
+v8_step
 variables
 verdict
 view
 visible_text
 visit
 visits
+vm
 wasm
 wasm_calls
 went_into
@@ -309,7 +327,9 @@ where
 who
 why
 width
+with_formulas
 worker
+written_by
 x
 y
 `.trim().split('\n');

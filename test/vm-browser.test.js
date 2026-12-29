@@ -21,7 +21,7 @@ const PROGRAM = `function f(salt) { const s = navigator.userAgent + navigator.pl
   if (h === salt) { h = h ^ 1234; } navigator.sendBeacon('/v', '' + h); return h; }`;
 
 test('the program of a VM in a recorded page', options, async (t) => {
-  const script = `globalThis.result = ${compile(PROGRAM, { seed: 4 }).source([7])};`;
+  const script = compile(PROGRAM, { seed: 4 }).source([7]);
   const server = http.createServer((q, r) => {
     r.setHeader('content-type', q.url === '/vm.js' ? 'text/javascript' : 'text/html');
     r.end(q.url === '/vm.js' ? script : '<!doctype html><title>t</title><script src=/vm.js></script>');
@@ -51,4 +51,14 @@ test('the program of a VM in a recorded page', options, async (t) => {
   assert.match(code.text, /navigator\.userAgent/);
   assert.match(code.text, /\/\/ never ran/);
   assert.doesNotMatch(code.text, /stopped/);
+  // The VM held the text that the recorded page sent, in the register that it gave to sendBeacon.
+  const [{ req_body: body }] = store.all("SELECT req_body FROM requests WHERE instance=? AND url LIKE '%/v'", id);
+  const sent = store.get(body).toString();
+  assert.match(sent, /^-?\d+$/);
+  const { values, steps } = await call('vm', { recording: `${id}:${number}`, show: 'values' });
+  const { name } = values.find((v) => v.role === 'registers').data;
+  const last = await call('vm', { recording: `${id}:${number}`, show: 'state', step: steps - 1, limit: 100 });
+  const { cells } = last.data.values.find((v) => v.name === name);
+  const texts = cells.map((c) => /= "(-?\d+)" /.exec(c)?.[1]).filter(Boolean);
+  assert.deepEqual(texts, [sent]);
 });

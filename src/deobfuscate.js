@@ -1,11 +1,12 @@
 // Turns obfuscated code back into code a person can read, step by step, until nothing changes any more. Every step
 // keeps what the code does. What a step needs to be sure of and cannot find in the text comes from the recording:
 // which functions decode texts, and what they gave.
-import { Constants, isPlain, relayOf, written } from './constants.js';
+import { Constants, isPlain, nameNeeded, relayOf, VALUE_NAMES, written } from './constants.js';
 import { arranging, machineryOf } from './machinery.js';
 import { readable } from './readable.js';
 import { isListed, listOf, Rewrite } from './rewrite.js';
 import { isFunction, parse, scopesOf, usedBy, walk } from './scopes.js';
+import { BROWSER } from './standard.js';
 import { straighten } from './straighten.js';
 import { unpack } from './unpack.js';
 
@@ -13,6 +14,10 @@ const ROUNDS = 60;
 const NAME = /^[\p{ID_Start}$_][\p{ID_Continue}$]*$/u;
 const JUMP = /^(Return|Throw|Break|Continue)Statement$/;
 const READING = /^(slice|join|indexOf|lastIndexOf|includes|concat|at|length)$/; // They leave a list as it is
+
+// `var name = [1]` outside of a function gives no new variable: the page has one already, and that keeps its own value
+// or makes a text of the new one.
+const KEPT_BY_PAGE = new Set([...VALUE_NAMES, ...BROWSER, 'name', 'status', 'closed', 'opener', 'event', 'origin']);
 
 // The number V8 has for a function: where its parameters begin.
 const beginOf = (fn, text) =>
@@ -24,13 +29,21 @@ class Round {
     this.scope = scopesOf(parse(text));
     this.nodes = [...this.scope.parents.keys()];
     this.change = new Rewrite(text, this.scope.parents);
-    this.constants = new Constants(this.scope.of);
+    this.constants = new Constants(this.scope);
     // For the arguments of a decoder also through variables that never change.
-    this.deep = new Constants(this.scope.of, (v) => this.valueOf(v));
+    this.deep = new Constants(this.scope, (v) => this.valueOf(v));
+    this.names = new Set(this.scope.variables.map((v) => v.name));
+  }
+  // Whether a value can be written down: `undefined` is no longer the value where a variable is called so.
+  canWrite(v) {
+    const name = nameNeeded(v);
+    return !name || (!this.scope.isOpen && !this.names.has(name));
   }
   // The only value a variable ever has, or null.
   valueOf(variable) {
     if (variable.kind === 'param' || variable.kind === 'catch' || variable.kind === 'import') return null;
+    if (variable.kind === 'var' && variable.scope === this.scope.program && KEPT_BY_PAGE.has(variable.name))
+      return null;
     if (!variable.writes.length) return variable.init;
     if (variable.init || variable.writes.length > 1) return null;
     const above = this.scope.parents.get(variable.writes[0]);
@@ -54,6 +67,8 @@ class Round {
 // Every variable gets a name of its own, so that code can move without a name meaning something else afterwards.
 function nameApart({ scope, change }) {
   const taken = new Set([...scope.of].filter(([, v]) => !v).map(([id]) => id.name));
+  // The steps after this one put these names into the code.
+  for (const name of VALUE_NAMES) taken.add(name);
   for (const name of scope.program.names.keys()) taken.add(name);
   const names = new Map();
   for (const v of scope.variables) {
@@ -80,7 +95,7 @@ function foldConstants(round) {
     if (found) {
       const isDone = node.operator === '-' && node.argument?.type === 'Literal' && found.v < 0;
       const isInside = parent && constants.get(parent) && /^(Unary|Binary)Expression$/.test(parent.type);
-      if (isDone || isInside) continue;
+      if (isDone || isInside || !round.canWrite(found.v)) continue;
       const text = written(found.v);
       round.replace(node, 'constants', () => (/^\w+$|^"/.test(text) ? text : `(${text})`));
     } else if (node.type === 'ConditionalExpression' && constants.get(node.test)) {

@@ -15,6 +15,7 @@ import { decodersOf } from './decoders.js';
 import { walk } from './formula.js';
 import { contentOf as contentsOf } from './same-code.js';
 import { isCode, OTHER, Ref, Shadow, stepsOf } from './shadow.js';
+import { States } from './vm-states.js';
 
 const isNumber = (v) => typeof v === 'number';
 const isIndex = (v) => Number.isInteger(v) && v >= 0;
@@ -237,7 +238,11 @@ class Stretch {
 // step needs it too.
 // `like` is another recording of the same VM that is lifted already: functions and variables get the names they have
 // there, so that what was explained there can be tried here.
-export function lift(records, { like, dispatch = like?.dispatch ?? findDispatch(records), most = Infinity } = {}) {
+// Steps behind the first `formulas` ones have no formulas, only what they wrote: `states` holds that for every step.
+export function lift(
+  records,
+  { like, dispatch = like?.dispatch ?? findDispatch(records), most = Infinity, formulas = FORMULAS, position } = {},
+) {
   if (!dispatch) return null;
   const names = new Names(like?.names);
   const codes = like?.codes;
@@ -248,16 +253,24 @@ export function lift(records, { like, dispatch = like?.dispatch ?? findDispatch(
   const total = countOf([]);
   for (const [name, n] of votes.flatMap((v) => [...v])) total.set(name, (total.get(name) ?? 0) + n);
   // A short run says little, so among its own candidates the one that all runs prefer is taken.
-  const counters = votes.map((v) => [...v.keys()].sort((a, b) => total.get(b) - total.get(a))[0]);
-  return cut(records, dispatch, { names, counters, codes, versions }, most);
+  const counters = votes.map((v) => position ?? [...v.keys()].sort((a, b) => total.get(b) - total.get(a))[0]);
+  return cut(records, dispatch, { names, counters, codes, versions, formulas }, most);
 }
 const countOf = (list) => {
   const counts = new Map();
   for (const x of list) if (x) counts.set(x, (counts.get(x) ?? 0) + 1);
   return counts;
 };
-function cut(records, dispatch, { names, first, counters, codes: like, versions }, most) {
+function cut(records, dispatch, { names, first, counters, codes: like, versions, formulas = 0 }, most) {
   const steps = [];
+  const states = first ? null : new States();
+  const shared = new Map(); // Text of a formula -> the one that all steps with it use
+  const intern = (f) => {
+    if (!f) return f;
+    const key = JSON.stringify(f);
+    if (!shared.has(key)) shared.set(key, f);
+    return shared.get(key);
+  };
   const runs = [];
   const made = []; // Handlers that were made while the VM ran
   let table = null; // The list that the last handler came from
@@ -270,6 +283,7 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions 
   let ended = null; // The last run that is over
   let counter; // What the program counter holds now
   let upcoming; // The same for a run that has not begun yet
+  let total = 0; // Steps so far
   let leaving = null; // The function that a call led to, out of the VM
   const waiting = []; // Runs that stand still because one of their instructions started the interpreter again
   const counted = (name, v) => {
@@ -388,23 +402,40 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions 
 
   // ---- Cutting ----------------------------------------------------------------------------------------------------
   // --------------
+  // The number of a place for `states`: a variable that functions share is the same one in every run that uses it.
+  const keyOf = (name, isCell) => {
+    if (isCell) return name;
+    const scope = run.scopes.get(name);
+    return scope === undefined ? `${run.index}:${name}` : `${scope}${name.slice(name.lastIndexOf('.'))}`;
+  };
+  const isCellName = (name) => /^\d/.test(name) || name.startsWith('global.');
+  const keep = (reads) => {
+    for (const [name, v] of reads) if (name) states.read(keyOf(name, isCellName(name)), name, run.index, v);
+    for (const [name, { v, target }] of stretch.writes) states.write(keyOf(name, !!target), name, run.index, v, step.n);
+    for (const [cell, v] of stretch.aside) states.write(cell, cell, run.index, v, step.n);
+    states.isKind(step.n, step.kind);
+  };
   const close = (next, ends) => {
     if (stretch.makes.length) withoutMaking();
+    if (first || step.n >= formulas) {
+      if (states) keep(stretch.reads);
+      return;
+    }
     const taken = [];
     const dependsOnNext = (node) => next && contains(node, next);
     for (const { node, outcome, key } of stretch.conditions) {
       if (dependsOnNext(node)) continue;
       const f = formula(node, next);
       if (!hasAtom(f)) continue;
-      taken.push({ f, outcome, key });
+      taken.push({ f: intern(f), outcome, key });
     }
     const effects = [];
     for (const [name, { node, target, v, since }] of stretch.writes) {
       if (target) run.written.add(name);
       if (name === run.pc) continue;
       if (target && placeName({ op: 'cell', args: target }, names) === run.pc) continue;
-      const f = formula(node, next);
-      const to = target ? [formula(target[0], next), formula(target[1], next)] : null;
+      const f = intern(formula(node, next));
+      const to = target ? [intern(formula(target[0], next)), intern(formula(target[1], next))] : null;
       effects.push({ place: name, target: to, f, v, since }); // `since`: how many calls were made before
     }
     const aliases = new Map(); // Text of "is it the same place" -> [formula, answer]
@@ -414,12 +445,12 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions 
       aliases.set(JSON.stringify(keys), [['===', ...keys], read.v === written.v]);
     }
     const calls = stretch.calls.map((node) => ({
-      f: called(node, (a) => formula(a, next), false),
+      f: intern(called(node, (a) => formula(a, next), false)),
       v: node.v,
       callee: node.callee?.v,
     }));
-    const to = next ? formula(next.args[1], null) : null;
-    if (ends?.returned) ends = { returns: formula(ends.returned, null) };
+    const to = next ? intern(formula(next.args[1], null)) : null;
+    if (ends?.returned) ends = { returns: intern(formula(ends.returned, null)) };
     step.stretches.push({
       at: stretch.at,
       path: taken.map((t) => `${t.key}${t.outcome}`).join(' '),
@@ -435,6 +466,7 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions 
       known: stretch.known,
       aside: stretch.aside,
     });
+    keep(stretch.reads);
   };
   // The call that made a handler goes with it, unless something else uses the function too.
   const withoutMaking = () => {
@@ -454,10 +486,13 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions 
     seen.add(node);
     return node.args.some((a) => contains(a, what, seen));
   };
+  const push = () => {
+    if (!first && step.n < formulas) steps.push(step);
+  };
   const finish = (result) => {
     if (!step) return;
     close(null, result);
-    steps.push(step);
+    push();
     ended = run;
     run.until = shadow.steps;
     step = stretch = run = null;
@@ -491,7 +526,7 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions 
     if (step) {
       close(read, null);
       step.next = key.v;
-      steps.push(step);
+      push();
     }
     if (!run) {
       for (const frame of frames) frame.outside = false;
@@ -512,6 +547,7 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions 
         frame: outer.id,
         memory: program.v,
         things: new Map(),
+        handlers: null, // The list that functions for opcodes came from
         written: new Set(),
         outputs: new Map(),
         pc: counters[runs.length],
@@ -522,6 +558,8 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions 
     }
     if (first && run.counters.length < 1000) run.counters.push(base(key));
     step = { run: run.index, read, pc: key.v, opcode: value.v, kind: value.v, stretches: [], at: shadow.steps };
+    step.n = states ? states.begin(step) : total;
+    total++;
     stretch = new Stretch('start');
     opcodeNode = value;
     // The numbers of this instruction stay known as what they are; everything else is now what was there before.
@@ -601,6 +639,7 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions 
   const picked = (node, object) => {
     handler = node.v;
     table = object.v;
+    run.handlers = table;
     if (!versions.has(step.opcode)) versions.set(step.opcode, []);
     const list = versions.get(step.opcode);
     const content = contentOf(node.v);
@@ -695,8 +734,10 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions 
   finish(null);
   const variables = namesOfVariables(records, runs);
   const programs = programsOf(records); // Copies of what the interpreter read, the newest last
+  states?.done();
   return {
     dispatch,
+    states,
     variables,
     programs,
     steps,
@@ -728,6 +769,7 @@ function alwaysApart(a, b) {
   return (a[0] === 'num' && b[0] === 'num') || JSON.stringify(x) === JSON.stringify(y);
 }
 const MOST_PARTS = 3000;
+const FORMULAS = 200_000; // Steps that are explained. Each takes about a kilobyte
 const THREW = { op: 'threw', args: [], v: true };
 const ATOMS = new Set(['threw', 'to', 'var', 'cell', 'char', 'call', 'result', 'given', 'object', 'op', 'at']);
 const hasAtom = (f) => [...walk(f)].some(([op]) => ATOMS.has(op));

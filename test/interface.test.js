@@ -24,7 +24,9 @@ test('the page shows what a site does, without any setting', { skip, timeout: 60
   assert.match(text, /POST/);
 
   await c1("[...document.querySelectorAll('.row[data-id]')].find(r => r.innerText.includes('collect')).click()");
-  const detail = await until('the detail', () => c1("document.getElementById('detail').innerText"), s => s?.includes('<b>stored</b>'));
+  // Each part of the request, one after another.
+  const parts = `[...document.querySelectorAll('.tabs button')].map(b => (b.click(), document.getElementById('detail').innerText)).join('\\n')`;
+  const detail = await until('the detail', () => c1(parts), s => s?.includes('<b>stored</b>') && /the script ran/.test(s));
   assert.match(detail, /seen \d+/, 'the body it sent');
   assert.match(detail, /<img src=x onerror=alert\(1\)>/, 'a hostile address is text');
   assert.equal(await c1("document.querySelectorAll('#detail img, #detail b').length"), 0);

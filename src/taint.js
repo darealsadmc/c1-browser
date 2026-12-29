@@ -27,13 +27,18 @@ export const threadsOf = (records) => [
 // maps the name of each source to 'value' (it went into the calculation) or 'choice' (it only picked what was read).
 // `calls`: how often something was handed to the outside at all, also constants. `odd` and `unhandled`: results that
 // came out differently on paper, and bytecodes nobody knows. With either, the answer can lack something.
-export function follow(records, thread = threadsOf(records)[0]) {
+// `read`: source -> the steps at which it was read.
+//
+// `wanted(handed)` picks those whose pieces also get `steps`: the steps of V8, in order, that made this piece or
+// something else of nothing but its sources. That costs memory, so it is only noted when it is asked for.
+export function follow(records, thread = threadsOf(records)[0], { wanted } = {}) {
   const mine = records.filter((r) => `${r.process}:${r.stream}` === thread);
-  const taint = new Taint(mine);
+  const taint = new Taint(mine, wanted);
   const { shadow } = taint;
   shadow.run(stepsOf(mine));
-  const { handed, calls } = taint;
-  return { handed, calls, steps: shadow.steps, odd: shadow.odd, unhandled: Object.fromEntries(shadow.unhandled) };
+  const { handed, calls, read } = taint;
+  const { steps, odd, unhandled } = shadow;
+  return { handed, calls, read, steps, odd, unhandled: Object.fromEntries(unhandled) };
 }
 
 // Why an answer can lack something, one sentence each. "Nothing left" is only true when this is empty.
@@ -65,6 +70,8 @@ const SOME_FUNCTION = unknown('a function');
 class Taint {
   handed = [];
   calls = 0;
+  read = new Map(); // Name of a source -> the V8 steps at which it was read
+  #when = new WeakMap();
   #fields = new Map(); // Object -> key -> node, as the script wrote them
   #names = new Map(); // Object -> the sources of the names of its fields
   #symbols = new Map(); // Object -> what was written under symbols and private names
@@ -84,15 +91,30 @@ class Taint {
   #thrown = null;
   #caught = new Map(); // Value -> node, for the variable of a `catch`
   #nested = 0;
+  #wanted;
 
-  constructor(records) {
+  constructor(records, wanted) {
+    this.#wanted = wanted;
     this.#watched = new Set(
       records.filter((r) => r.kind === 'FunctionCode').map(({ fields: f }) => `${f.script}:${f.function}`),
     );
+    const seen = (node) => {
+      if (wanted) node.step ??= this.shadow.steps;
+    };
     this.shadow = new Shadow(records, {
-      load: (node, object, key) => this.#load(node, object, key),
-      write: (cell, node, object, key) => this.#write(node, object, key),
-      call: (node, frame) => this.#call(node, frame),
+      load: (node, object, key) => {
+        seen(node);
+        this.#load(node, object, key);
+      },
+      write: (cell, node, object, key) => {
+        seen(node);
+        this.#write(node, object, key);
+      },
+      put: (frame, name, node) => seen(node),
+      call: (node, frame) => {
+        seen(node);
+        this.#call(node, frame);
+      },
       at: (step, frame, instruction) => this.#at(frame, instruction),
       enter: (frame, caller, passed) => {
         frame.passed = passed;
@@ -200,6 +222,7 @@ class Taint {
   }
 
   #load(node, object, key) {
+    this.#when.set(node, this.shadow.steps);
     if (node.op !== 'cell' || node.from || this.#seen.has(node)) return;
     this.#seen.add(node);
     // A function that nobody watched is told when it is called.
@@ -236,7 +259,7 @@ class Taint {
     }
     const field = this.#fields.get(id)?.get(key.v);
     if (field && isSame(field.v, node.v)) return field;
-    if (key.v === 'stack') return source('Error.stack');
+    if (key.v === 'stack') return this.#told('Error.stack');
     if (isCode(v)) return this.#ofFunction(node, v, key, field);
     const rest = this.#rest(v);
     if (rest) return rest;
@@ -258,7 +281,7 @@ class Taint {
     // RegExp.$1 and the like tell of the last search.
     return known.PLAIN.test(v.about) && v.about !== 'RegExp'
       ? null
-      : source(`${v.about || 'a built-in function'}.${nameOf(key)}`);
+      : this.#told(`${v.about || 'a built-in function'}.${nameOf(key)}`);
   }
   #inherited(key) {
     const found = [...this.#parents].map((id) => this.#fields.get(id)?.get(key.v)).filter(Boolean);
@@ -272,6 +295,11 @@ class Taint {
   }
   #known = (v) => this.#born.has(v.id);
 
+  #told(name) {
+    const node = source(name);
+    this.#when.set(node, this.shadow.steps);
+    return node;
+  }
   #put(id, key, node) {
     if (!this.#fields.has(id)) this.#fields.set(id, new Map());
     this.#fields.get(id).set(key, node);
@@ -324,6 +352,7 @@ class Taint {
     }
   }
   #call(node, frame) {
+    this.#when.set(node, this.shadow.steps);
     // A new object holds nothing yet. What a constructor was given is seen at its bytecode, see #at.
     if (isNew(node)) {
       if (node.name === 'fresh' && node.v instanceof Ref) this.#born.add(node.v.id);
@@ -404,7 +433,10 @@ class Taint {
   #hand(to, node, argument) {
     const put = (path, value) => {
       const pieces = this.pieces(value);
-      if (pieces.some((p) => p.from.size)) this.handed.push({ step: this.shadow.steps, to, argument, path, pieces });
+      if (!pieces.some((p) => p.from.size)) return;
+      const handed = { step: this.shadow.steps, to, argument, path, pieces };
+      if (this.#wanted?.(handed)) this.#addSteps(value, pieces);
+      this.handed.push(handed);
     };
     const seen = new Set();
     const visit = (path, value) => {
@@ -421,6 +453,33 @@ class Taint {
       return undefined;
     };
     visit([], node);
+  }
+
+  #addSteps(node, pieces) {
+    const done = new Map(); // Pieces of the same sources have the same steps
+    for (const piece of pieces) {
+      if (!piece.from.size) continue;
+      const names = [...piece.from.keys()].sort().join('\n');
+      if (!done.has(names)) done.set(names, this.#stepsOf(node, piece.from));
+      piece.steps = done.get(names);
+    }
+  }
+  #stepsOf(node, from) {
+    const steps = new Set();
+    const seen = new Set([node]);
+    const stack = [node];
+    while (stack.length) {
+      const top = stack.pop();
+      const sources = [...this.sources(top).keys()];
+      if (!sources.some((name) => from.has(name))) continue;
+      if (top.step !== undefined && sources.every((name) => from.has(name))) steps.add(top.step);
+      for (const [input] of this.#inputs(top)) {
+        if (seen.has(input)) continue;
+        seen.add(input);
+        stack.push(input);
+      }
+    }
+    return [...steps].sort((a, b) => a - b);
   }
 
   // --- Where a value came from ---
@@ -461,6 +520,7 @@ class Taint {
 
   #join(node, inputs) {
     const own = this.#own(node);
+    if (own) this.#readAt(own, this.#when.get(node));
     const sets = inputs.map(([input, how]) => [this.#sources.get(input) ?? NONE, how]).filter(([set]) => set.size);
     if (node.op === 'fixed') return node.from;
     if (!own && !sets.length) return NONE;
@@ -473,6 +533,10 @@ class Taint {
       }
     if (own) all.set(own, 'value');
     return all;
+  }
+  #readAt(name, step) {
+    if (!this.read.has(name)) this.read.set(name, new Set());
+    if (step !== undefined) this.read.get(name).add(step);
   }
   #ownerOf = (v) => (v instanceof Ref && v.what === 'scope' && v.about ? 'global' : interfaceOf(v));
   // The name of what the browser told here, if this is such a place.
