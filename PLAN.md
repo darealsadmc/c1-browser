@@ -135,7 +135,7 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 ## VM tracing
 
 - [x] V8 interpreter hook | M4 | 6 | C++, Torque | Runs in page processes, only in a replay that asks for a trace: the same recorded page with a frame and a worker gives the same results with it. A replay without it leaves V8's table and flags alone. Windows on x64 only
-- [x] Math functions | M4 | 3 | C++ | `c1 trace ... calls+natives` writes every call of a built-in function made by a chosen script, with arguments and result
+- [~] Math functions | M4 | 3 | C++ | `c1 trace ... calls+natives` writes every call of a built-in function made by a chosen script, with arguments and result. Missing: calls of a bound built-in function and of one behind a Proxy
 - [~] VM or not check | M4 | 4 | Rust, JavaScript | Says vm, possible, parser, state machine or plain list, with reasons. No false alarm in 34 ordinary programs, none of 11 VMs missed; test program only, not in the browser
 - [ ] VM suspects while browsing | M2 | 3 | C++, JavaScript | Cheap live signs, such as a small function that runs very often or a large block of numbers, choose which scripts the replay should trace
 - [~] Programs hidden in strings | M4 | 3 | JavaScript | Characters read from a text count as reads, so such a VM is lifted like any other, and the check "is it a VM" works on the lifted steps and knows it too. Ten functions put into a VM of this kind come back right. Missing: a text of more than 1,024 characters is not in the trace whole, so no VM is found at all, and the message does not name the reason
