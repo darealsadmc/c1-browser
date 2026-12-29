@@ -63,6 +63,7 @@ test('calls of the same objects are counted', { skip, timeout: 60000 }, async (t
     JSON.stringify(counts),
   );
 });
-test('localStorage.name is counted, read and written', { skip, todo }, () => assert.equal(counts.Storage, 15));
+test('localStorage.name is counted when it is read', { skip }, () => assert.ok(counts.Storage >= 10));
+test('localStorage.name is counted when it is written', { skip, todo }, () => assert.equal(counts.Storage, 15));
 test('getComputedStyle().color is counted', { skip, todo }, () => assert.equal(counts.CSSStyleDeclaration, 24));
 test('a plugin asked for by its name is counted', { skip, todo }, () => assert.equal(counts.PluginArray, 36));

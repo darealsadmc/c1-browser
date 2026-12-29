@@ -165,6 +165,16 @@ changed, when a frame goes and when a thread ends. `src/last-counts.js` reads th
 - `ended`: the ring counts the threads that have not written their numbers yet, and `Total` in `RingEnd` is that count when the process was
   gone. More than 0 means that up to a second of calls is missing. A page that was quiet for a second before it closed is complete.
 - While a page is open its numbers are at most a second old, or as old as its longest script run.
+
+**Reads by name.** `localStorage.name` is no call, so no `ApiCall` tells of it. The `Answers` for a replay have it as `Storage.getItem`, and
+`src/property-reads.js` makes events of them, in recordings of any age that hold answers: `read by name`, with the line and the value.
+
+- The name is taken from the code at that line: `.id` and `['id']`. For `[key]` it is not known.
+- How often: the answers minus the counted calls of `getItem()`, so the total of an API is exact where the counter is.
+- A line gets what is surely its own. Equal answers in a row are one entry with the first line, and can hold calls and other lines too, so it
+  counts once for that line.
+- The time is the one when the answers were written, up to 0.1 s of running code later. What started the read is not known.
+- A write (`localStorage.id = 'x'`), `getComputedStyle(x).color` and `navigator.plugins['...']` are in no record yet.
 - Calls that code of another world makes (Brave, an extension) have a realm, and so a number, of their own.
 - After 2,000 calls of a watched API on a thread, only the API is counted and no longer the line.
 

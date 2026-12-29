@@ -650,6 +650,8 @@ export class Shadow {
       f.call = null;
     } else if (hasValue) {
       const same = isSame(f.acc.v, v);
+      // The trace has only the beginning of a long text, and now it is known whole.
+      if (same && typeof f.acc.v === 'string' && v instanceof Ref) this.#texts.set(v.id, f.acc.v);
       if (f.last && v !== OTHER && f.acc.v !== OTHER) {
         this.compared++;
         if (!same) this.odd++;
@@ -887,6 +889,8 @@ export class Shadow {
         f.acc = this.#typeOf(acc);
         return;
       case 'PushContext':
+        f.regs.delete(o[0]); // It holds the scope from before now
+        return;
       case 'PopContext':
       case 'Return':
       case 'Jump':
@@ -928,6 +932,7 @@ export class Shadow {
       }
       case 'StaGlobal':
         this.#store(GLOBAL, pool(0), acc);
+        f.acc = constant(OTHER);
         return;
       case 'GetNamedProperty': {
         const [object, key] = [this.#get(f, o[0]), pool(1)];
@@ -949,9 +954,11 @@ export class Shadow {
       case 'SetKeyedProperty':
       case 'DefineKeyedOwnProperty':
       case 'StaInArrayLiteral':
-      case 'DefineKeyedOwnPropertyInLiteral':
         this.#store(this.#get(f, o[0]), this.#get(f, o[1]), acc);
         f.acc = constant(OTHER);
+        return;
+      case 'DefineKeyedOwnPropertyInLiteral':
+        this.#store(this.#get(f, o[0]), this.#get(f, o[1]), acc);
         return;
       case 'CallProperty0':
       case 'CallProperty1':
