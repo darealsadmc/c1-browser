@@ -8,14 +8,17 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.join(import.meta.dirname, '..');
 
+// Files of packages that the page needs: name there -> what the package calls it.
+const PACKAGED = { 'acorn.js': 'prettier/plugins/acorn' };
+
 // Our own files, and what they need of src/. A file in interface/ goes before one of the same name in src/.
 export function interfaceFiles() {
   const own = path.join(root, 'interface');
   const files = new Map(fs.readdirSync(own).map(n => [n, path.join(own, n)]));
   for (const [, from] of files) {
     if (!from.endsWith('.js')) continue;
-    for (const [, name] of fs.readFileSync(from, 'utf8').matchAll(/^(?:import|export)[^'\n]* from '\.\/([\w-]+\.js)';/gm)) {
-      if (!files.has(name)) files.set(name, path.join(root, 'src', name));
+    for (const [, name] of fs.readFileSync(from, 'utf8').matchAll(/^(?:import|export)[^';]* from '\.\/([\w-]+\.js)';/gm)) {
+      if (!files.has(name)) files.set(name, PACKAGED[name] ? fileURLToPath(import.meta.resolve(PACKAGED[name])) : path.join(root, 'src', name));
     }
   }
   return files;

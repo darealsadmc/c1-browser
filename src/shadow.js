@@ -14,6 +14,7 @@
 import { Unpacker } from './answers.js';
 import { outputsOf, row, ruleOf } from './bytecodes.js';
 import { longTexts } from './long-texts.js';
+import { Buffer } from './platform.js';
 import { numberLike } from './same-code.js';
 
 export class Ref {
