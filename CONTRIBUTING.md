@@ -28,7 +28,7 @@ Tests that need our own browser build skip themselves when it is missing. Most o
 | "Is it the site or is it us?" | `src/visit.js` looks at a page once, `src/blame.js` compares |
 | Recordings for tests, without a browser | `test/shop.js` and `test/write-recording.js`; `test/open-browser.js` plays an open browser |
 | Code on lines, with places and marks | `src/tokens.js`, `src/code-layout.js`, `src/places.js`, `src/code-marks.js`; `interface/code-view.js` shows it |
-| Exact rows for a tool or a comparison | `src/slice.js`; `src/execution.js` for trees, graphs and stacks |
+| Exact rows for a tool or a comparison | `src/slice.js`; `src/execution.js` for trees, graphs and stacks; `src/execution-verbs.js` and `src/listing-verbs.js` for agents |
 | What is planned, and why a decision was made | [PLAN.md](PLAN.md), then `node tools/progress.js` |
 
 ## Change the engine

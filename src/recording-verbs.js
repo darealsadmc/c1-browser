@@ -1,7 +1,9 @@
 // The questions that need the whole recording and not only the saved events. Part of the harness in verbs.js.
 import { ask, QUESTIONS } from './ask.js';
+import { executionVerbs } from './execution-verbs.js';
 import { find } from './find.js';
 import { followAll, followEvent } from './follow.js';
+import { listingVerbs } from './listing-verbs.js';
 import { browserNow, News } from './now.js';
 import { GROUPS } from './occurrences.js';
 import { opener } from './opened.js';
@@ -11,11 +13,13 @@ import { sliceVerbs } from './slice-verbs.js';
 const WHERE =
   'live for the C1 browser that is open now, the number of a watched session, the name of a browsing recording, or the path of a .c1rec file or a folder of them';
 
-export function recordingVerbs(store, { str, int, flag, secret, open = opener(store) }) {
+export function recordingVerbs(store, { str, int, flag, secret, typed = false, hide = (v) => v, open = opener(store) }) {
   const recording = str(WHERE);
   const news = new News();
   return {
     ...sliceVerbs({ str, int, open, recording }),
+    ...executionVerbs({ int, open, recording }),
+    ...listingVerbs({ int, flag, open, recording, typed, hide }),
     browser: {
       about:
         'The C1 browser that is open now: whether it runs and records, which pages were opened, how much each did, what failed, which stand still at a stop, and what is missing. Start here when somebody is browsing.',
