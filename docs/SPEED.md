@@ -14,20 +14,24 @@ costs much is done once for each way. What remains for each step is reading it a
 | | What it is | BotGuard, 23.6 million | At 100 million, if the kind of work stays the same |
 |---|---|---|---|
 | S | steps | 23,630,048 | 100,000,000 |
-| r | steps one reader reads and checks in a second | 9.4 million, measured | the same |
+| r | steps one reader reads and checks in a second | 7.9 million, measured, with jumps checked too | the same |
 | p | readers at once | 1 | 1 to 4, limited by memory |
 | D | steps in all different ways | 15,468, measured | grows with new code, not with time |
 | l | steps that get formulas in a second | 252,000, measured with `Shadow` | the same |
 | E | stretches | 699,806, measured | about 3 million |
-| k | values that go into a stretch from outside | not measured | |
-| c | values compared in a second in one loop over a column | not measured | |
+| k | values that go into a stretch from outside | 12.0, measured: 4.6 registers and 7.4 told by V8 | the same |
+| c | values compared in a second in one loop over a column | 125 million, measured on a busy computer | the same |
 | Q | the question itself, on the index | not measured | |
 
 The formula leaves out work that is done for every step today and is no comparison: keeping every write for the view of the VM's state, the
 operands of every step, and reading the trace again for the dispatcher and the decoders. These have to become questions to layers 1 and 4.
 
-With one reader the first term is 2.5 s for BotGuard and would be about 11 s for 100 million. The second is less than 0.1 s, where the way
-of today needs 40 s. The third and fourth are open and have to be measured before anybody promises a total.
+With one reader the first term is 3.0 s for BotGuard and would be about 13 s for 100 million. The second is less than 0.1 s, where the way
+of today needs 40 s. The third is 0.07 s, and 0.3 s at 100 million. The fourth is open and has to be measured before anybody promises a total.
+
+**Where the 3.0 s go**, roughly, measured on a busy computer: 65 % reading the numbers of the trace and following the way, 19 % doing the
+work of the bytecodes, 16 % comparing with what V8 wrote. So fewer records help more than faster arithmetic. Without generated code the
+same pass takes 3.9 s, and 1.3 to 1.5 times as long as with it on a busy computer. The results are the same.
 
 ## Five layers
 
@@ -41,8 +45,11 @@ Each layer reads only the one below. Everything is in arrays of numbers; objects
 3. **Columns.** All stretches of one way are a table: a row for each, a column for each hole, and a column for each question whether two
    places are the same one ("is what read 2 looked at what write 1 changed"). The template is checked against the whole table in one
    generated loop. **A column can only prove a template wrong.** That a value never changed, or was always equal to another, proves nothing.
-4. **Links.** For every read, the stretch that wrote the value last, as one number. Where a value comes from, where it goes, what a request
-   was made of and who else touched an object are walks over these numbers. They cost what the answer is long, not what the trace is long.
+4. **Links** (`src/links.js`). For every read, the stretch that wrote the value last, as one number. Where a value comes from, where it goes,
+   what a request was made of and who else touched an object are walks over these numbers. They cost what the answer is long, not what the
+   trace is long. BotGuard has 3,475,802 reads and writes, 78 MB of arrays, and the pass takes about a sixth longer than the index alone.
+   At 100 million steps that would be about 330 MB. A read behind a built-in function that may have changed the object says so (`MAYBE`): it
+   means "not known", never "nobody".
 5. **Full walk, only where somebody looks.** `Shadow` starts at a chosen stretch with the values of the index.
 
 ## What has to be known before the templates

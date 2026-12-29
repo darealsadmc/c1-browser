@@ -97,9 +97,10 @@ const HELP = `c1 - web reverse-engineering harness
   go <recording> --at P:S:N  replay up to that call in a window; the C1 page starts this for "Replay to here"
   what-if <id> <api> <value> [call]
                            change one answer in a replay and list everything that comes out differently
-  trace <id> <script> [calls|calls+natives|program|wasm] [--from N --to N] [--fetch S.O]
-                           rerun offline and count exactly which functions of one script called which
-  taint <id> <script> [to] [--from N --to N]
+  trace <id> <script> [calls|calls+natives|program|wasm] [--from N --to N] [--fetch S.O] [--all]
+                           rerun offline and count exactly which functions of a script, and of what it made with
+                           eval and the like, called which; --all watches every script
+  taint <id> <script> [to] [--from N --to N] [--all]
                            which readings are in each part of what a script handed to the browser
   try <id:script> [file]   replay with other code in the place of one script, by default the deobfuscated one, and compare
                            what the page sends with the recording
@@ -194,9 +195,9 @@ try {
   if (verb === 'what-if') await say('what_if', { id: Number(rest[0]), api: rest[1], value: rest[2], call: numbered(rest[3]) });
   if (verb === 'trace') {
     const [from, to] = [o.from, o.to].map(numbered);
-    await say('trace', { id: Number(rest[0]), script: Number(rest[1]), level: rest[2], from, to, fetch: o.fetch, limit: numbered(o.limit) });
+    await say('trace', { id: Number(rest[0]), script: Number(rest[1]), level: rest[2], from, to, fetch: o.fetch, everything: o.all, limit: numbered(o.limit) });
   }
-  if (verb === 'taint') await say('taint', { id: Number(rest[0]), script: Number(rest[1]), to: rest[2], start: numbered(o.from), end: numbered(o.to), limit: numbered(o.limit) });
+  if (verb === 'taint') await say('taint', { id: Number(rest[0]), script: Number(rest[1]), to: rest[2], start: numbered(o.from), end: numbered(o.to), everything: o.all, limit: numbered(o.limit) });
   if (verb === 'go') await go(store, rest[0], o.at);
   if (verb === 'slice') {
     const [from_ms, to_ms, from_ms_b, to_ms_b] = ['from', 'to', 'from-b', 'to-b'].map((k) => numbered(o[k]));

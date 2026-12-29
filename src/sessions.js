@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import { borrow } from './stepper.js';
 
-const SCRIPT_IN = /^(.+):(\d+)$/;
+const SCRIPT_IN = /^(.+):(\d+)(:all)?$/;
 export const isSaved = (recording) => /^\d+$/.test(String(recording));
 
 export class Sessions {
@@ -43,10 +43,10 @@ export class Sessions {
 
   /** For src/vm-recording.js: "RECORDING:SCRIPT" as { store, name }, the name being one that store knows. */
   resolve = (name) => {
-    const [, recording, script] = SCRIPT_IN.exec(name) ?? [];
+    const [, recording, script, all = ''] = SCRIPT_IN.exec(name) ?? [];
     if (script === undefined || isSaved(recording)) return { store: this.#store, name };
     const { store, id, row } = this.script(recording, Number(script));
-    return { store, name: `${id}:${row}` };
+    return { store, name: `${id}:${row}${all}` };
   };
 
   end() {

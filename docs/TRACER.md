@@ -57,6 +57,14 @@ one, so the slowness cannot be measured; the depth can.
 
 `src/trace-run.js` writes the switch and runs the replay; `c1 trace` and the verb `trace` give the numbers.
 
+**What a script makes is traced with it**: code from eval, new Function, a timer with a text, a blob, a worker or a frame written from a
+text, at any depth (`src/made-scripts.js`). The switch names each of these texts, at most 700 of them, because a command line has an end.
+The answer says how many were left out, which did not come again with the same text, and how many new ones nobody watched. `--all`, or
+`12:3:all` in place of `12:3`, watches every script of the page. A session of the debugging interface does not say who made what, and one
+that was imported before this knows it only for code with a stack, so not for timers, blobs, workers and frames. A blob belongs to the script
+that called `createObjectURL`, a script in a frame to the one that wrote the HTML with exactly this text; when two scripts wrote the same
+HTML, no maker is named.
+
 **Records of a trace**
 
 | Kind | Holds |
