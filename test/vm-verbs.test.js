@@ -143,8 +143,13 @@ test('code never writes what was given as a number, and marks what it only assum
   const both = async (options) => {
     const script = (name, input) => file(name, compile(program, options).source(input));
     const [recording, against] = [script('a.js', [5, 'abc']), script('b.js', [9, 'xyz'])];
-    const { code } = await call('vm', { recording, against, show: 'code' });
-    return code.text;
+    const answer = await call('vm', { recording, against, show: 'code' });
+    // What it takes for granted stands before the program.
+    const fields = Object.keys(answer);
+    assert.equal(answer.state === 'assumed', /assumed \*\//.test(answer.code.text));
+    assert.equal(answer.assumed?.values.length > 0, answer.state === 'assumed');
+    if (answer.assumed) assert.ok(fields.indexOf('assumed') < fields.indexOf('code'));
+    return answer.code.text;
   };
   const plain = await both();
   assert.match(plain, /< r\d+\.length/);

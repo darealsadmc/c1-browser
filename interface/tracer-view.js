@@ -157,6 +157,9 @@ function caution(tracer) {
   const left = `${count(rows.length - read)} of ${count(rows.length)} instructions are not read. This is not the program yet`;
   return el('p', { class: 'caution bad' }, left);
 }
+// What the program takes for granted, before the program itself.
+const granted = ({ assumed = [] }) =>
+  assumed.length > 0 && el('p', { class: 'caution' }, `Taken for granted: ${assumed.join('; ')}`);
 // Every value at this step, with what it was in the step it is held against.
 function stateRows({ values = [], changes = [] }, isShort) {
   const before = new Map(changes.map((c) => [c.slot, c.before]));
@@ -325,11 +328,11 @@ function readingText({ state, why, detail, assumed = [] }) {
     'div',
     { class: 'texts' },
     ...part(title, about),
+    ...(assumed.length ? part('Taken for granted', ...assumed) : []),
     ...(detail ? part('Recorded, and given by the program', ...detail) : []),
     ...part('Compared', COMPARED),
     ...part('Command', el('code', {}, CHECK)),
     ...part('Signs', ...why),
-    ...(assumed.length ? part('Taken for granted', ...assumed) : []),
   );
 }
 // Whether what was lifted may be shown as the program.
@@ -400,7 +403,12 @@ export function tracerView(app, tracer) {
     steps: () => [pane('program', program(app, tracer)), pane('state', held(app, tracer))],
     program: () => [
       pane('program', program(app, tracer)),
-      pane('code', ...(isShown(meta.reading) ? [caution(tracer), code(app, tracer)] : [readingText(meta.reading)])),
+      pane(
+        'code',
+        ...(isShown(meta.reading)
+          ? [caution(tracer), granted(meta.reading), code(app, tracer)]
+          : [readingText(meta.reading)]),
+      ),
     ],
     opcodes: () => [pane('opcodes', opcodes(app, tracer)), pane('ways', opcodeText(app, tracer))],
     values: () => [pane('roles', roles(app, tracer)), pane('cells', cells(app, tracer))],
