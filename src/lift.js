@@ -153,8 +153,10 @@ const MOST_PIECES = 100; // Of a text that becomes code
 export class Selections {
   #claimed = new Set();
   #now;
-  constructor(tell) {
+  // `isWanted`: whether a choice is asked for now. What it was made of takes long to find in a deep formula.
+  constructor(tell, isWanted = () => true) {
     this.tell = tell;
+    this.isWanted = isWanted;
   }
   eyes() {
     return {
@@ -190,6 +192,7 @@ export class Selections {
   }
   // `table`: the list that the function comes from
   #offer(kind, value, table = null) {
+    if (!this.isWanted()) return;
     const reads = memoryReads(value);
     if (!reads.length) return;
     // Of a chain of comparisons with one number only the first counts. It is the number itself that was compared

@@ -21,6 +21,7 @@ const isFixedCell = (key) => /^\["cell",\["(var|object)","[^"]*"\],\["num",[^[\]
 export const isEntry = (f) => f[0] === 'cell' && f[2][0] === 'num' && (READ.has(f[1][0]) || isEntry(f[1]));
 
 export class Operands {
+  #asked = { size: -1, answers: null }; // Keys are only dropped, or get a second name, so their number tells a change
   // `shapes` are all ways of all opcodes. `varied`: places in memory that an instruction found by a calculated address.
   // The last one is the lift: `steps` show what was in a key each time.
   constructor(shapes, lasting, varied = new Set(), { steps, runs } = { steps: [], runs: [] }) {
@@ -97,8 +98,15 @@ export class Operands {
     for (const f of places) this.keys.add(f[0] === 'var' ? f[1] : JSON.stringify(f));
     return this.keys.size ? [...places, ...[...this.constants].map((name) => ['var', name])] : places;
   }
-  // Whether a formula depends on nothing but the instruction and the key.
+  // Whether a formula depends on nothing but the instruction and the key. Formulas share their parts, and one that
+  // carries a key through many reads is deep, so each part is asked once for as long as the keys stay.
   is(f) {
+    if (this.#asked.size !== this.keys.size) this.#asked = { size: this.keys.size, answers: new WeakMap() };
+    const { answers } = this.#asked;
+    if (!answers.has(f)) answers.set(f, this.#isOne(f));
+    return answers.get(f);
+  }
+  #isOne(f) {
     if (FROM_PROGRAM.has(f[0])) return true;
     if (f[0] === 'var') return this.keys.has(f[1]) || this.constants.has(f[1]);
     if (f[0] === 'cell' && this.keys.has(fixedCell(f))) return true;
@@ -118,13 +126,18 @@ export class Operands {
   #isConstant(f) {
     return [...walk(f)].every(([op, name]) => !READ.has(op) && (op !== 'var' || this.constants.has(name)));
   }
+  // The largest parts of a formula that are operands, each once.
   *in(f) {
-    const found = [];
-    this.replace(f, (g) => {
-      found.push(g);
-      return g;
-    });
-    yield* found;
+    const left = [f];
+    const seen = new Set();
+    while (left.length) {
+      const g = left.pop();
+      if (seen.has(g)) continue;
+      seen.add(g);
+      if (this.is(g)) {
+        if (g[0] !== 'num' && !this.#isConstant(g)) yield g;
+      } else for (let n = g.length - 1; n > 0; n--) if (Array.isArray(g[n])) left.push(g[n]);
+    }
   }
 }
 
