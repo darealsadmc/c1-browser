@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { digitsOf, exactJson } from './exact-json.js';
+import { formFields, isForm } from './unwrap.js';
 
 // Turns a label or "1,2,3" into captures. Watched sessions often share a label with captures of the same site but have no requests to compare.
 export function pick(store, s) {
@@ -18,14 +20,14 @@ const summary = b => `<${b.length} bytes sha256:${createHash('sha256').update(b)
 function flatten(v, at, out, depth = 0) {
   if (typeof v === 'string' && depth < 8) {
     let inner;
-    if (/^\s*[[{]/.test(v)) try { inner = JSON.parse(v); } catch {}
+    if (/^\s*[[{]/.test(v)) try { inner = exactJson(v); } catch {}
     if (inner) return flatten(inner, `${at}(json)`, out, depth + 1);
     if (v.length > 7 && /^[\w+/-]+=*$/.test(v)) {
       const d = Buffer.from(v, 'base64').toString();
-      if (/^\s*[[{]/.test(d)) try { return flatten(JSON.parse(d), `${at}(b64)`, out, depth + 1); } catch {}
+      if (/^\s*[[{]/.test(d)) try { return flatten(exactJson(d), `${at}(b64)`, out, depth + 1); } catch {}
     }
   }
-  if (v && typeof v === 'object' && Object.keys(v).length) for (const [k, x] of Object.entries(v)) flatten(x, `${at}.${k}`, out, depth + 1);
+  if (v && typeof v === 'object' && digitsOf(v) === undefined && Object.keys(v).length) for (const [k, x] of Object.entries(v)) flatten(x, `${at}.${k}`, out, depth + 1);
   else out[at] = typeof v === 'string' ? v : JSON.stringify(v);
 }
 
@@ -36,13 +38,13 @@ export function fields(store, instance) {
     const u = new URL(r.url), base = `${r.method} ${u.origin}${u.pathname}`;
     const n = count[base] = (count[base] ?? 0) + 1, key = `${base}#${n}`;
     out[`${key} status`] = String(r.status ?? r.error);
-    for (const [k, v] of u.searchParams) flatten(v, `${key} query.${k}`, out);
+    for (const [k, v] of Object.entries(formFields(u.search.slice(1)))) flatten(v, `${key} query.${k}`, out);
     for (const [k, v] of Object.entries(JSON.parse(r.req_headers ?? '{}'))) out[`${key} header.${k.toLowerCase()}`] = String(v);
     if (!r.req_body) continue;
     const body = store.get(r.req_body);
     if (!isText(body)) { out[`${key} body`] = summary(body); continue; }
     const s = body.toString();
-    if (/^[^\s=&{[]+=[^\s]*$/.test(s)) for (const [k, v] of new URLSearchParams(s)) flatten(v, `${key} body.${k}`, out);
+    if (isForm(s)) for (const [k, v] of Object.entries(formFields(s))) flatten(v, `${key} body.${k}`, out);
     else flatten(s, `${key} body`, out);
   }
   return out;

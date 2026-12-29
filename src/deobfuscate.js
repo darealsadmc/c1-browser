@@ -11,12 +11,12 @@ import { readable } from './readable.js';
 import { isListed, listOf, Rewrite } from './rewrite.js';
 import { isFunction, parse, scopesOf, walk } from './scopes.js';
 import { BROWSER } from './standard.js';
+import { Failures, guarded, Steps } from './steps.js';
 import { straighten } from './straighten.js';
 import { takeApart } from './take-apart.js';
 import { unflatten } from './unflatten.js';
 import { unpack } from './unpack.js';
 
-const ROUNDS = 60;
 const NAME = /^[\p{ID_Start}$_][\p{ID_Continue}$]*$/u;
 const JUMP = /^(Return|Throw|Break|Continue)Statement$/;
 const READING = /^(slice|join|indexOf|lastIndexOf|includes|concat|at|length)$/; // They leave a list as it is
@@ -36,6 +36,14 @@ class Round {
     this.deep = new Constants(this.scope, (v) => this.valueOf(v));
     this.names = new Set(this.scope.variables.map((v) => v.name));
     this.existing = new Existing(this.scope);
+  }
+  /** The names that no variable of the script has, each with the place where it stands first. */
+  get outside() {
+    if (!this.outer) {
+      this.outer = new Map();
+      for (const [id, v] of this.scope.of) if (!v && !this.outer.has(id.name)) this.outer.set(id.name, id.start);
+    }
+    return this.outer;
   }
   // Whether a value can be written down: `undefined` is no longer the value where a variable is called so.
   canWrite(v) {
@@ -57,6 +65,13 @@ class Round {
     if (variable.kind === 'function') return true;
     const [first] = variable.init ? variable.declared : variable.writes;
     return this.existing.at(this.scope.parents.get(first), id);
+  }
+  /** Goes through a list of nodes or variables, and keeps where it is, for the note if a step fails there. */
+  *each(list) {
+    for (const x of list) {
+      this.at = x.start ?? x.declared[0]?.start;
+      yield x;
+    }
   }
   count(what, n = 1) {
     this.state.counts[what] = (this.state.counts[what] ?? 0) + n;
@@ -93,7 +108,7 @@ function nameApart({ scope, change }) {
 
 function foldConstants(round) {
   const { change, constants, scope } = round;
-  for (const node of round.nodes) {
+  for (const node of round.each(round.nodes)) {
     const parent = scope.parents.get(node);
     if (node.type === 'Literal') {
       const isOdd = typeof node.value === 'string' ? /\\[xu]/.test(node.raw) : /^0[xob]/i.test(node.raw);
@@ -137,7 +152,7 @@ function nameKey(node, { change, constants }) {
 function putTexts(round) {
   const { scope, change, deep, state } = round;
   const apart = arranging(scope, new Set(state.decoders.keys()));
-  for (const node of round.nodes) {
+  for (const node of round.each(round.nodes)) {
     if (node.type !== 'CallExpression') continue;
     const table = round.tableOf(round.named(node.callee));
     if (!table || apart.some((s) => s.start <= node.start && node.end <= s.end)) continue;
@@ -154,7 +169,7 @@ function putTexts(round) {
     else state.wanted.set(`${node.callee.name} ${key}`, { name: node.callee.name, key });
   }
   // `const d = decode;` only gives it another name.
-  for (const v of scope.variables) {
+  for (const v of round.each(scope.variables)) {
     const value = round.valueOf(v);
     if (!round.tableOf(round.named(value)) || state.decoders.has(v.name)) continue;
     for (const id of v.refs) if (!v.writes.includes(id)) change.set(id, () => value.name);
@@ -165,7 +180,7 @@ function putTexts(round) {
 // Numbers, texts and small functions that stand in an object or a list are put where they are used.
 function putParts(round) {
   const { scope, change, constants, state } = round;
-  for (const v of scope.variables) {
+  for (const v of round.each(scope.variables)) {
     const value = round.valueOf(v);
     const parts = value && partsOf(value, constants);
     if (!parts) continue;
@@ -263,7 +278,7 @@ function putCall(round, call, fn) {
 // A function around a decoder that only changes the numbers it is given.
 function putWrappers(round) {
   const { scope, state } = round;
-  for (const v of scope.variables) {
+  for (const v of round.each(scope.variables)) {
     const fn = round.valueOf(v);
     const relay = fn && relayOf(fn);
     if (relay?.body.type !== 'CallExpression' || !round.tableOf(round.named(relay.body.callee))) continue;
@@ -279,7 +294,7 @@ function putWrappers(round) {
 // `(function (g) { g.a })({ get a() { return window; } })` uses names of the page through an object.
 function putGetters(round) {
   const { scope, change } = round;
-  for (const v of scope.variables) {
+  for (const v of round.each(scope.variables)) {
     const fn = v.kind === 'param' && !v.writes.length && v.at;
     const call = fn && scope.parents.get(fn);
     if (call?.type !== 'CallExpression' || call.callee !== fn || fn.params.length !== 1) continue;
@@ -326,7 +341,7 @@ const hasOwnNames = (block) =>
 function splitStatements(round) {
   const { change, scope, state, constants } = round;
   const { parents } = scope;
-  for (const node of round.nodes) {
+  for (const node of round.each(round.nodes)) {
     const parent = parents.get(node);
     const e = node.type === 'ExpressionStatement' && node.expression;
     if (e) {
@@ -395,8 +410,9 @@ function keptOf(node, { scope }) {
 }
 
 // `var a; ... a = 1;` declares the variable where it gets its first value.
-function declareLate({ scope, change }) {
-  for (const v of scope.variables) {
+function declareLate(round) {
+  const { scope, change } = round;
+  for (const v of round.each(scope.variables)) {
     if (v.kind !== 'var' || v.init || v.declared.length > 1 || !v.writes.length) continue;
     const list = scope.parents.get(v.at);
     if (list.declarations.length > 1 || !isListed(list, scope.parents.get(list))) continue;
@@ -407,9 +423,16 @@ function declareLate({ scope, change }) {
     const isSame = functionOf(first, scope.parents) === v.scope.node;
     if (!isFirst || !isSame || e.type !== 'AssignmentExpression' || e.operator !== '=' || e.left !== first) continue;
     if (s.type !== 'ExpressionStatement' || !isListed(s, scope.parents.get(s)) || change.has(s)) continue;
+    // What another step makes of the code around it in this round can be nothing, and the variable would be gone.
+    if (isInChange(s, round)) continue;
     if (!change.put(list, () => '')) continue;
     change.put(s, () => `var ${v.name} = (${change.of(e.right)});`);
   }
+}
+function isInChange(node, { change, scope }) {
+  let x = scope.parents.get(node);
+  while (x && !change.has(x)) x = scope.parents.get(x);
+  return !!x;
 }
 function functionOf(node, parents) {
   let x = parents.get(node);
@@ -420,7 +443,7 @@ function functionOf(node, parents) {
 // `var a; if (!a) { a = 1; }`: where a variable is asked for the first time it holds nothing yet.
 function answerFirst(round) {
   const { scope, change } = round;
-  for (const v of scope.variables) {
+  for (const v of round.each(scope.variables)) {
     if (v.kind !== 'var' || v.init || v.declared.length > 1 || v.scope === scope.program) continue;
     const body = listOf(v.scope.node.body);
     const first = body?.find((s) => v.refs.some((id) => id.start >= s.start && id.end <= s.end));
@@ -432,7 +455,7 @@ function answerFirst(round) {
 function dropParams(round) {
   const { scope, change } = round;
   const { parents } = scope;
-  for (const v of scope.variables) {
+  for (const v of round.each(scope.variables)) {
     const { at: fn } = v;
     if (v.kind !== 'function' || v.writes.length || v.declared.length > 1 || !fn.params.length) continue;
     const calls = v.refs.map((id) => parents.get(id));
@@ -454,7 +477,7 @@ function dropParams(round) {
 // A function inside of another one that nothing there uses.
 function dropUnused(round) {
   const { scope, change } = round;
-  for (const v of scope.variables) {
+  for (const v of round.each(scope.variables)) {
     if (
       v.kind === 'var' &&
       v.scope !== scope.program &&
@@ -475,7 +498,7 @@ function dropUnused(round) {
 // What nothing uses any more because its parts were put elsewhere.
 function dropSpent(round) {
   const { scope, change, state } = round;
-  for (const v of scope.variables) {
+  for (const v of round.each(scope.variables)) {
     if (!state.spent.has(v.name)) continue;
     const isInside = (id) => id.start >= v.at.start && id.end <= v.at.end;
     if (!v.refs.every(isInside) || v.declared.length > 1) continue;
@@ -512,20 +535,19 @@ const STEPS = [
 ];
 const CAREFUL = [foldConstants, putTexts, unflatten, splitStatements];
 
-function rounds(text, state, steps) {
-  let now = text;
-  for (let n = 0; n < ROUNDS; n++) {
-    state.wanted.clear();
-    const round = new Round(now, state);
-    // One step after the other, but those that do not touch the same nodes share a round.
-    steps.forEach((step) => step(round));
-    if (!round.change.size) return now;
-    const next = state.origins.take(round.change.of(round.scope.ast));
-    if (next === now) return now;
-    now = next;
+// Reads a script that was made here out of that of the round `before`. A fault in it is one of the step that made it.
+function roundOf(text, state, before = null) {
+  let round;
+  try {
+    round = new Round(text, state);
+  } catch (error) {
+    if (error instanceof SyntaxError) Object.assign(error, { fault: 'its result was no script', at: error.cause?.pos });
+    throw error;
   }
-  state.notes.push(`stopped after ${ROUNDS} rounds, more could be done`);
-  return now;
+  const fault = 'its result read a variable that it had removed';
+  for (const [name, at] of before ? round.outside : [])
+    if (!before.outside.has(name) && !VALUE_NAMES.includes(name)) throw Object.assign(new Error(fault), { fault, at });
+  return round;
 }
 
 // `_0x3f2a` says nothing; `v7`, `fn2` and `p1` are at least short.
@@ -545,62 +567,124 @@ function nameShort({ scope, change }) {
 // { code, counts, notes, decoders }. `tables`: from src/decoders.js, for a script that began at the same position.
 // `decode(program, calls)` runs the part of the script that decodes, for calls that never happened, and gives a list
 // of texts.
-/** `places`: also say where each part of the readable code comes from, as `places` of src/origins.js. */
-export async function deobfuscate(source, { tables = [], decode, places = false } = {}) {
+/**
+ * `places`: also say where each part of the readable code comes from, as `places` of src/origins.js. `more`: further
+ * steps, for the test of what happens when one fails.
+ */
+export async function deobfuscate(source, { tables = [], decode, places = false, more = [] } = {}) {
   const state = { decoders: new Map(), wanted: new Map(), spent: new Set(), unsure: new Set(), counts: {}, notes: [] };
-  const { text, layers, whereIs } = unpack(source);
+  state.failures = new Failures(state);
+  state.origins = new Origins(source, places);
+  const guard = (name, work, other) => guarded(state, name, work, other);
+  const { text, layers, whereIs } = await guard(
+    'unpack',
+    () => {
+      const made = unpack(source);
+      if (made.layers) roundOf(made.text, state);
+      return made;
+    },
+    () => ({ text: source, layers: 0, whereIs: (at) => at }),
+  );
   if (layers) state.counts.unpacked = layers;
   state.origins = new Origins(text, places);
   const first = new Round(text, state);
   const isOpen = first.scope.isOpen;
   if (isOpen) state.notes.push('eval or with can see the variables, so none was moved, renamed or removed');
-  const renamed = isOpen ? new Map() : nameApart(first);
-  const chosen = chooseDecoders(first, whereIs, tables);
-  state.notes.push(...chosen.notes);
-  for (const [v, decoder] of chosen.decoders) state.decoders.set(renamed.get(v) ?? v.name, decoder);
-  const steps = isOpen ? CAREFUL : STEPS;
-  const named = state.origins.take(first.change.of(first.scope.ast));
-  const machinery = (code) => {
-    const { scope, change } = new Round(code, state);
-    return machineryOf(scope, code, new Set(state.decoders.keys()), (start, end) => change.piece(start, end));
-  };
-  const apart = state.decoders.size ? machinery(named) : null;
-  if (apart?.reads.length)
-    state.notes.push(`the decoders also read ${apart.reads.join(', ')}: in another run the texts could be others`);
-  await countArguments(apart, state, decode);
-  let now = rounds(named, state, steps);
-  if (!isOpen && state.decoders.size) {
-    if (state.wanted.size && decode && (await decodeRest(apart, state, decode))) now = rounds(now, state, steps);
-    const { rest, removed } = machinery(now);
-    if (removed) {
-      now = rounds(state.origins.take(rest), state, steps);
-      state.counts.removed = (state.counts.removed ?? 0) + removed;
-    }
-  }
-  if (!isOpen) now = unusedLast(now, state);
+  const begun = await guard(
+    'nameApart',
+    () => {
+      const renamed = isOpen ? new Map() : nameApart(first);
+      return { renamed, named: roundOf(state.origins.take(first.change.of(first.scope.ast)), state, first).text };
+    },
+    () => null,
+  );
+  // Without names of their own nothing can be moved.
+  let now = begun ? await cleaned(first, begun, { state, guard, tables, decode, whereIs, more }) : text;
   for (const name of state.unsure)
     state.notes.push(`${name} can tell how many arguments it got, so calls with fewer were left as they are`);
   if (state.wanted.size) state.notes.push(`${state.wanted.size} calls of a decoder never ran and are not decoded`);
+  if (state.counts.unflattened)
+    state.notes.push(
+      'flattened loops were opened from the text alone: the code was not run to see that it does the same',
+    );
   if (state.left)
     state.notes.push(`${state.left} statements of flattened loops were left out, because no state leads to them`);
   if (state.calledHere)
     state.notes.push(`taken to be called from this script only: ${[...state.calledHere].slice(0, 20).join(', ')}`);
   if (now.includes('(((.+)+)+)+$')) state.notes.push('it checks its own text and would hang after a change');
-  if (!isOpen) {
-    const last = new Round(now, state);
-    nameShort(last);
-    now = state.origins.take(last.change.of(last.scope.ast));
-  }
+  if (!isOpen && begun)
+    now = await guard(
+      'nameShort',
+      () => {
+        const last = new Round(now, state);
+        nameShort(last);
+        return roundOf(state.origins.take(last.change.of(last.scope.ast)), state, last).text;
+      },
+      () => now,
+    );
   const { code } = await readable(now);
-  const nodes = state.origins.isOn ? sameNodes(now, code) : null;
+  const nodes = state.origins.isOn
+    ? await guard(
+        'sameNodes',
+        () => sameNodes(now, code),
+        () => null,
+      )
+    : null;
   const made = nodes && new Places({ original: text, readable: code, nodes, pieces: state.origins.pieces });
   return {
     ...(places && { places: made }),
     code,
     counts: state.counts,
-    notes: state.notes,
+    notes: [...state.failures.notes, ...state.notes],
     decoders: [...state.decoders.keys()],
   };
+}
+
+// All rounds, and what the decoders need between them. `named`: the script in which each variable has its own name.
+async function cleaned(first, { renamed, named }, { state, guard, tables, decode, whereIs, more }) {
+  const { isOpen } = first.scope;
+  const chosen = await guard(
+    'chooseDecoders',
+    () => chooseDecoders(first, whereIs, tables),
+    () => ({ decoders: new Map(), notes: [] }),
+  );
+  state.notes.push(...chosen.notes);
+  for (const [v, decoder] of chosen.decoders) state.decoders.set(renamed.get(v) ?? v.name, decoder);
+  const machinery = (code) => {
+    const { scope, change } = new Round(code, state);
+    return machineryOf(scope, code, new Set(state.decoders.keys()), (start, end) => change.piece(start, end));
+  };
+  const none = () => null;
+  const apart = state.decoders.size ? await guard('machinery', () => machinery(named), none) : null;
+  if (apart?.reads.length)
+    state.notes.push(`the decoders also read ${apart.reads.join(', ')}: in another run the texts could be others`);
+  await guard('countArguments', () => countArguments(apart, state, decode), none);
+  const run = new Steps((code, before) => roundOf(code, state, before), state);
+  const steps = [...(isOpen ? CAREFUL : STEPS), ...more];
+  let now = run.rounds(named, steps);
+  if (isOpen) return now;
+  if (state.decoders.size) {
+    const canDecode = apart && state.wanted.size && decode;
+    if (canDecode && (await guard('decodeRest', () => decodeRest(apart, state, decode), none)))
+      now = run.rounds(now, steps);
+    const made = await guard(
+      'machinery',
+      () => {
+        const { rest, removed } = machinery(now);
+        return removed ? { removed, text: roundOf(state.origins.take(rest), state, new Round(now, state)).text } : null;
+      },
+      none,
+    );
+    if (made) {
+      now = run.rounds(made.text, steps);
+      state.counts.removed = (state.counts.removed ?? 0) + made.removed;
+    }
+  }
+  return guard(
+    'unusedLast',
+    () => roundOf(unusedLast(now, state), state, new Round(now, state)).text,
+    () => now,
+  );
 }
 
 // Functions that nothing in the script uses go to the end, with all that only they use. Another script could still

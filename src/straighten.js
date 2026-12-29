@@ -7,7 +7,7 @@ const LOOP = /^(For(In|Of)?|While|DoWhile)Statement$/;
 
 export function straighten(round) {
   const { change, scope, state } = round;
-  for (const node of round.nodes) {
+  for (const node of round.each(round.nodes)) {
     const found = shuffled(node, round);
     if (!found) continue;
     const { list, index, text } = found;

@@ -22,10 +22,12 @@ const native = (what, text) => {
 // Runs inside of the context, before the code. Whatever it needs later is taken now, since the code can change it.
 function prelude(outside, stepKey, most) {
   'use strict'; // Without it the code could reach these functions through the stack of an error.
-  const { parse, stringify } = JSON;
+  const { parse: parseFast, stringify } = JSON;
   const { apply, defineProperty, ownKeys } = Reflect;
   const { fromCharCode } = String;
-  const { charCodeAt } = String.prototype;
+  const { charCodeAt, slice } = String.prototype;
+  const { exec } = RegExp.prototype;
+  const { isArray } = Array;
   const [Text, Bytes, Broken, isView] = [String, Uint8Array, RangeError, ArrayBuffer.isView];
   const MARK = '\0bytes';
   const everything = globalThis;
@@ -40,6 +42,50 @@ function prelude(outside, stepKey, most) {
       }
     },
   });
+  // JSON.parse without its fault, see src/exact-json.js: `{"a":1}` is read as `{"o":["a",1]}`, where the names are
+  // values.
+  const ESCAPED_NAME = /\\(?:.[^"\\]*)"\s*:/s;
+  const TOKEN = /"[^"\\]*(?:\\.[^"\\]*)*"|[{}:]/g;
+  const SPELLED = { __proto__: null, '{': '{"o":[', '}': ']}', ':': ',' };
+  const put = (where, name, value) =>
+    defineProperty(where, name, { value, enumerable: true, configurable: true, writable: true });
+  const rebuilt = (_, x) => {
+    if (x === null || typeof x !== 'object' || isArray(x)) return x;
+    const out = {};
+    for (let n = 0; n < x.o.length; n += 2) put(out, x.o[n], x.o[n + 1]);
+    return out;
+  };
+  const parseSafely = (text) => {
+    let out = '';
+    let at = 0;
+    TOKEN.lastIndex = 0;
+    for (let m = apply(exec, TOKEN, [text]); m; m = apply(exec, TOKEN, [text])) {
+      out += apply(slice, text, [at, m.index]) + (SPELLED[m[0]] ?? m[0]);
+      at = TOKEN.lastIndex;
+    }
+    return parseFast(out + apply(slice, text, [at]), rebuilt);
+  };
+  const revived = (holder, name, reviver) => {
+    const x = holder[name];
+    if (x !== null && typeof x === 'object') {
+      const names = ownKeys(x);
+      for (let n = 0; n < names.length; n++) {
+        if (isArray(x) && names[n] === 'length') continue;
+        const value = revived(x, names[n], reviver);
+        if (value === undefined) delete x[names[n]];
+        else put(x, names[n], value);
+      }
+    }
+    return apply(reviver, holder, [name, x]);
+  };
+  const parse = (given, reviver) => {
+    const text = `${given}`;
+    const plain = parseFast(text); // Throws when it is no JSON
+    const isRight = !apply(exec, ESCAPED_NAME, [text]);
+    if (typeof reviver !== 'function') return isRight ? plain : parseSafely(text);
+    return isRight ? parseFast(text, reviver) : revived({ '': parseSafely(text) }, '', reviver);
+  };
+  own(JSON, 'parse', parse);
   const texted = (bytes) => {
     let out = '';
     for (let n = 0; n < bytes.length; n++) out += fromCharCode(bytes[n]);

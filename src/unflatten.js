@@ -12,6 +12,7 @@ import { choiceOf, decisionOf, replaced } from './flat-choice.js';
 import { EVERY_LOOP, FlatStart, statement, Unclear, unclear } from './flat-start.js';
 import { EXIT, textOfBlocks } from './flat-text.js';
 import { bare } from './origins.js';
+import { withParts } from './rewrite.js';
 import { below, isFunction, walk } from './scopes.js';
 import { Unknown } from './small-run.js';
 
@@ -24,7 +25,7 @@ const NOTHING = { type: 'EmptyStatement' };
 /** `why`, for tests: gets the reason for each loop that is left as it is. */
 export function unflatten(round, why = () => {}) {
   const { change, scope } = round;
-  for (const node of round.nodes) {
+  for (const node of round.each(round.nodes)) {
     if (!LOOP.test(node.type)) continue;
     const labels = [];
     let whole = node;
@@ -47,7 +48,8 @@ export function unflatten(round, why = () => {}) {
       round.state.left = (round.state.left ?? 0) + (machine.start.isPartial ? 0 : left);
       if (calledAs && usesCalls && !machine.start.isPartial) (round.state.calledHere ??= new Set()).add(calledAs);
     } catch (e) {
-      if (!(e instanceof Unclear || e instanceof Unknown)) throw e;
+      if (!(e instanceof Unclear || e instanceof Unknown))
+        round.state.failures.add('unflatten', e, node.start, 'this loop stayed as it was');
       why(node, e.message);
     }
   }
@@ -359,7 +361,8 @@ class Machine {
       const x = node.type === 'ExpressionStatement' ? node.expression : node;
       const rest = (target, value) => {
         const list = value?.type === 'SequenceExpression' ? value.expressions : [value];
-        if (target && this.#isState(target)) return [...list.slice(0, -1), { ...x, right: list.at(-1) }].map(statement);
+        if (target && this.#isState(target))
+          return [...list.slice(0, -1), withParts(x, { right: list.at(-1) })].map(statement);
         return [...list.slice(0, -1).map(statement), { type: 'Rest', of: node, target, value: list.at(-1) }];
       };
       if (x.type === 'VariableDeclaration') {
@@ -448,9 +451,11 @@ class Machine {
     if (x.type === 'LogicalExpression' && x.operator === '&&') return made(x.left, x.right, null);
     if (x.type === 'LogicalExpression' && x.operator === '||') return made(x.left, null, x.right);
     if (x.type !== 'AssignmentExpression') return null;
-    const found = choiceOf(x.right);
+    // `a += …` and `a[n] = …` read something first.
+    const isRead = x.operator !== '=' || x.left.type !== 'Identifier';
+    const found = choiceOf(x.right, isRead ? [x.left] : []);
     if (!found) return null;
-    const withPart = (to) => ({ ...x, right: replaced(x.right, found.node, to) });
+    const withPart = (to) => withParts(x, { right: replaced(x.right, found.node, to) });
     return made(found.test, withPart(found.yes), withPart(found.no));
   }
 

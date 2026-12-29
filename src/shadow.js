@@ -11,6 +11,7 @@
 // cut() begins a new stretch: what was calculated before it counts as already there, so nodes never reach further
 // back than that. It may
 // be given a function that picks nodes which keep their history all the same.
+import { spend } from './limit.js';
 import { Unpacker } from './answers.js';
 import { ByName } from './by-name.js';
 import { outputsOf, row, ruleOf } from './bytecodes.js';
@@ -213,6 +214,12 @@ export const isCode = (v) => v instanceof Ref && /^(function|native|bound)$/.tes
 // Watches nothing by itself. `eyes` may have:
 //   at(step, frame, instruction)             every bytecode
 //   touch(object, key)                       an object is about to be read or written
+//   runsWith(generators, v)                  which runs of a function can go on with this value, when several wait
+//   oneOf(nodes)                             a node for what is one of these, `isOpen` when they have other values
+//   isShared(v)                              whether this object can change without a write that is seen, so that nothing
+//                                            that was read there before counts
+//   isAsked(v)                               whether this object is the browser's, so that each read of a field that
+//                                            the script did not write is a reading of its own
 //   empty(length)                            the last entry of a list without any was taken
 //   load(node, object, key)                  what a read gave, also when it was known already
 //   write(cell, node, object, key)           `cell` is null for a place that has no name
@@ -426,6 +433,7 @@ export class Shadow {
       f.next = i.next;
       f.last = i;
       this.steps++;
+      spend();
       if (i[DOES].hasContext) in_.varint();
     }
   }
@@ -511,6 +519,7 @@ export class Shadow {
     }
   }
   #given(v, what) {
+    spend();
     return { op: 'given', args: [], v, what, serial: ++this.#serial };
   }
 
@@ -546,7 +555,9 @@ export class Shadow {
           ? passed[n]
           : v instanceof Ref || v === undefined
             ? constant(v)
-            : this.#given(v, `parameter ${n}`);
+            : passed[n]?.isOpen
+              ? { ...passed[n], v }
+              : this.#given(v, `parameter ${n}`);
       this.#put(frame, n ? `a${n - 1}` : '<this>', node);
     });
     return frame;
@@ -630,6 +641,7 @@ export class Shadow {
     const i = f.code.at.get(offset);
     if (!i) throw new Error(`No bytecode at ${offset} of ${f.code.name || 'a function'}: the trace cannot be read`);
     this.steps++;
+    spend();
     f.last = i;
     f.next = i.next;
     this.#eyes.at?.(this.steps, f, i);
@@ -708,7 +720,10 @@ export class Shadow {
     this.#eyes.touch?.(object, key);
     const cell = this.#place(object, key);
     const held = cell && this.#cells.get(cell);
-    let node = held?.node;
+    let node = this.#eyes.isShared?.(object.v) ? undefined : held?.node;
+    // Nobody wrote it, so what the browser says there is asked for again.
+    if (node?.op === 'cell' && node.cell === cell && !node.from && primitive(v) && this.#eyes.isAsked?.(object.v))
+      node = undefined;
     if (node && primitive(v) && !isSame(node.v, v) && this.unseen.size < MOST_CELLS) this.unseen.add(v);
     // An earlier read of the same place says how the address was found then. Two operands can name one place by chance.
     const isOther = () => this.precise && node.cell === cell && node.args[1] !== key && key.op !== 'const';
@@ -1012,7 +1027,17 @@ export class Shadow {
     for (const register of outputsOf(i))
       this.#put(f, register, name === 'ToObject' && acc.v instanceof Ref ? acc : this.#given(OTHER, name));
     if (name === 'SuspendGenerator') this.#suspend(f, o[0]);
-    if (name === 'ResumeGenerator') this.#resume(f, o[0]);
+    if (name === 'ResumeGenerator' && !this.#resume(f, o[0])) {
+      // Which run of the function this is can be known by the value that it goes on with.
+      wait((v) => {
+        const all = this.#suspended.get(f.code.number);
+        const those = this.#eyes.runsWith?.(this.#withArguments(f, all), v) ?? [];
+        if (those.length > 1) this.#mix(all, those, o[0]);
+        this.#resume(f, o[0], those[0]);
+        return v === undefined || v instanceof Ref ? constant(v) : this.#given(v, name);
+      });
+      return;
+    }
     if (rule === 'nothing') return;
     wait((v) => (v === undefined ? constant(undefined) : v instanceof Ref ? constant(v) : this.#given(v, name)));
   }
@@ -1025,19 +1050,41 @@ export class Shadow {
       .get(code)
       .set(v instanceof Ref ? v.id : f.id, new Map([...f.regs].map(([name, held]) => [name, { ...held }])));
   }
-  #resume(f, register) {
+  // The runs that stopped with the arguments that this one goes on with.
+  #withArguments(f, all) {
+    const known = [...f.regs].filter(([name, { node }]) => /^a\d/.test(name) && node.v !== OTHER);
+    const isLike = (held) =>
+      known.every(([name, { node }]) => {
+        const old = held.get(name)?.node;
+        return !old || old.v === OTHER || isSame(old.v, node.v);
+      });
+    return [...all].filter(([, held]) => isLike(held)).map(([id]) => id);
+  }
+  // Nothing tells these runs apart, so a variable of each can be that of any. Only its generator stays its own.
+  #mix(all, those, generator) {
+    const names = new Set(those.flatMap((id) => [...all.get(id).keys()]));
+    names.delete(generator);
+    for (const name of names) {
+      const held = those.map((id) => all.get(id).get(name)).filter(Boolean);
+      const node = this.#eyes.oneOf(held.map((h) => h.node));
+      for (const id of those) all.get(id).set(name, { ...held[0], node });
+    }
+  }
+  // False when several runs of it wait and `known` does not say which one this is.
+  #resume(f, register, known) {
     const all = this.#suspended.get(f.code.number);
-    if (!all) return;
+    if (!all) return true;
     const asked = this.#frames.at(-2)?.call?.receiver?.v?.id;
     // Without a call to next() it is only certain when no other one waits.
-    const id = all.has(asked) ? asked : all.size === 1 ? [...all.keys()][0] : undefined;
-    if (id === undefined) return;
+    const id = all.has(asked) ? asked : all.size === 1 ? [...all.keys()][0] : known;
+    if (id === undefined) return false;
     for (const [name, { node }] of all.get(id)) {
       const now = f.regs.get(name)?.node;
       if (!/^a\d|^</.test(name) || (now && Object.is(now.v, node.v))) this.#put(f, name, node);
     }
     all.delete(id);
     if (!f.regs.has(register)) this.#put(f, register, this.#given(OTHER, 'ResumeGenerator'));
+    return true;
   }
   #asked(node) {
     const [key, object] = node.args;

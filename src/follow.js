@@ -10,8 +10,13 @@ const KINDS = new Set(['take', 'send', 'store', 'message', 'wasm']);
 const SAME_VALUE =
   'This compares values, it does not follow them through the code. sure: true means the value is too long to be the same by accident; false means it may be. Neither proves the way it took.';
 const PACKED = {
-  sure: 'What the last step made is in the request, and each step was given what the one before it made.',
-  open: 'Not packed: the body can be read as it is, and no field in it looks like packed bytes.',
+  sure: 'Every byte of the packed fields came out of these steps, and what each was given is known.',
+  open: 'Not packed: every field was shown to be words, names or numbers that can be read.',
+  partly: 'These made a part of it. missing says which parts nobody was seen making.',
+  opened:
+    'Packed in ways that are known: opened names the layers of each field. No call of the browser was seen making it.',
+  closed: 'Not known, looks packed: closed has the numbers.',
+  undecided: 'Too short to tell: undecided has the fields and their length.',
   probably: 'These ran just before in one of the same functions, but what they made is not what was sent.',
   unknown: 'The site used code of its own, not what the browser offers for this.',
 };
@@ -57,18 +62,59 @@ export const limited = (list, limit, total = list.length) => ({
   ...(total > limit && { left_out: total - Math.min(limit, list.length) }),
 });
 
-function packedBy(opened, { sure, steps, busy, plain }) {
+// Why a field does not count as readable: what was measured, and the limits it is compared with.
+const MOST_CLOSED = 40;
+const measuredField = ({ at, is, isBytes, ...numbers }) => ({
+  field: at || 'body',
+  ...(isBytes && { bytes: true }),
+  ...numbers,
+});
+
+const undecidedField = ({ at, is, digits, as_long_as: like, length, signs, bits, limit }) => ({
+  field: at || 'body',
+  ...(is === 'short'
+    ? { found: 'too short to tell', length, signs, bits, limit }
+    : { found: `${digits} hex digits, as long as ${like}${is === 'digest' ? ' digest' : ''}`, digits }),
+});
+
+function packedBy(
+  opened,
+  { sure, steps, busy, state, why = [], undecided = [], opened: layers, fields = [], isNear, left },
+) {
   const eventAt = (id) => opened.eventOf(opened.session.items[id - 1]);
   const step = ({ id, name, who }) => {
     const event = eventAt(id);
     return both({ event, what: name, who: place(who) }, { event, api: name, who: by(who) });
   };
-  const how = sure ? 'sure' : plain && !plain.closed.length ? 'open' : steps.length ? 'probably' : 'unknown';
+  const made = steps.length && !isNear ? 'partly' : undefined;
+  const how = sure ? 'sure' : state === 'readable' ? 'open' : (made ?? (isNear ? 'probably' : undefined));
+  const last = { packed: 'opened', unknown: 'closed', undecided: 'undecided' }[state] ?? 'unknown';
   return {
     sure,
-    note: PACKED[how],
+    state,
+    note: PACKED[how ?? last],
     steps: steps.map(step),
+    ...(layers && { opened: layers.map(({ at, how: layer }) => ({ field: at || 'body', layers: layer })) }),
+    ...(why.length && { closed: limited(why.map(measuredField), MOST_CLOSED) }),
+    ...(undecided.length && { undecided: limited(undecided.map(undecidedField), MOST_CLOSED) }),
+    ...(fields.length && { fields: fields.map((f) => fieldBy(f, eventAt)) }),
+    ...(left && { fields_left_out: left }),
     ...(busy && { ran_longest_before: { event: eventAt(busy.id), who: by(busy.who), ms: Math.round(busy.ms) } }),
+  };
+}
+
+// The calls that made one field, and the stretches of it, or of what a call was given, that none of them made.
+function fieldBy({ at, size, sure, steps, missing, isCut }, eventAt) {
+  const gap = ({ from, to, of, given_to: call, made_by: chance, why }) => ({
+    ...{ from, to, of },
+    ...(call && { given_to: eventAt(call) }),
+    ...(chance && { random_from: eventAt(chance) }),
+    ...(why && { measured: measuredField({ at: '', ...why }) }),
+  });
+  return {
+    ...{ field: at || 'body', size, sure, events: steps.map(eventAt) },
+    ...(missing.length && { missing: missing.slice(0, SHOWN).map(gap) }),
+    ...(isCut && { cut: `Only the last ${steps.length} steps are here` }),
   };
 }
 
@@ -78,11 +124,19 @@ function holeOfCall({ args, memory, cut }) {
   if (!memory) return 'No memory was recorded with this call, so a text that it was given would not show';
   return 'Memory is recorded for one pair of arguments that looks like address and length, and only its first 256 bytes';
 }
+// Pages and requests decide how many values they have, so there is an end to what is compared.
+function cutBy(full, { kind }) {
+  if (full) return 'This page read more values than are compared; later ones are missing here';
+  if (kind === 'take') return 'Something this page sent holds more values than are compared; this reading can be among the later ones'; // prettier-ignore
+  return 'This holds more values than are compared; readings in the later ones are missing here';
+}
 // What stood in the way of a full answer about this one event.
 function holesOf(opened, item) {
   const { raws, bodies } = opened.session;
   if (item.kind === 'send') {
     if (!item.done) return 'The request has not ended yet, so what it holds is not compared; ask again';
+    if (bodies.get(item.id)?.messages)
+      return 'What was sent here are messages. holds has the readings in them; which calls packed each one is not looked for';
     if (item.unfinished) return 'The request had not ended when the recording did, so its body can be cut';
     if (item.sentCut) return 'Part of what was sent was lost, so more can be in it';
     return item.sent && !bodies.has(item.id) ? 'What was sent is no longer in memory' : undefined;
@@ -97,7 +151,7 @@ export async function followEvent(opened, { event, limit = SHOWN }) {
   const item = opened.itemOf(event);
   if (!KINDS.has(item.kind))
     throw new Error('Only readings, requests, cookies, messages and WASM calls can be followed');
-  const { into, holds, total, packed, full } = await session.flows(item.id);
+  const { into, holds, total, packed, full, cut } = await session.flows(item.id);
   const target = ({ to, ...hit }) => itemLine(opened, session.items[to - 1], hit);
   const reading = ({ from, field, how, sure, recorded }) =>
     itemLine(opened, session.items[from - 1], { field, how, sure, recorded });
@@ -109,7 +163,7 @@ export async function followEvent(opened, { event, limit = SHOWN }) {
     ...(holds.length || item.kind !== 'take' ? { holds: limited(holds.map(reading), limit, total.holds) } : {}),
     ...(packed && { packed: packedBy(opened, packed) }),
     ...(hole && { missing: hole }),
-    ...(full && { cut: 'This page read more values than are compared; later ones are missing here' }),
+    ...((full || cut) && { cut: cutBy(full, item) }),
     note: SAME_VALUE,
     gaps: gapsOf(opened),
   };

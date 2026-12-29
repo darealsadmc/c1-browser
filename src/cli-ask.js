@@ -22,6 +22,10 @@ const asking = ([recording, question, first, second]) => ({
   ...(question === 'between' ? { ...moment('from', first), ...moment('to', second) } : { text: first }),
 });
 
+const field = ([recording, event, name], o) => ({
+  ...{ recording, event: numbered(event), field: name },
+  ...all(o, ['script', 'limit']),
+});
 const formula = (o) => ({ kinds: o.kinds, solver: o.solver, ...all(o, ['seconds']) });
 
 // Command -> its arguments, from the words behind it and its options. The verb has the same name, except in RENAMED.
@@ -44,9 +48,13 @@ const ASK = {
     ...{ recording, event: numbered(event), against: o.against },
     ...all(o, ['page', 'limit']),
   }),
+  identity: ([recording], o) => ({ recording, ...all(o, ['page', 'limit']) }),
+  ghidra: ([program, request], o) => ({ program, request: numbered(request), ...all(o, ['after', 'limit']) }),
   news: ([recording], o) => ({ recording, ...all(o, ['since', 'page', 'limit']) }),
   overview: session,
   page: ([id, page]) => ({ id: Number(id), page: numbered(page) }),
+  payload: field,
+  rebuild: field,
   prove: ([first, second], o) => ({ first, second, ...formula(o) }),
   request: single,
   scripts: (rest) => ({ ...session(rest), kind: rest[1] }),

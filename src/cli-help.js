@@ -32,6 +32,8 @@ export const HELP = `c1 - web reverse-engineering harness
                            overview, events, why, value, source, scripts and sensors take a recording too: c1 why live 12
   page <id> [page]         the text of a page as a person sees it, and apart from it what is hidden
   ls                       list captures and watched sessions
+  identity <recording> [--page 1]
+                           what pages and servers were told about the computer, and which of it cannot all be true
   sensors <id>             which mouse, touch, key and motion data the pages sample
   browser                  the C1 browser that is open now: is it recording, which pages, what failed
   news [recording] [--since <event>]    what is new, by default in the open browser
@@ -65,6 +67,9 @@ export const HELP = `c1 - web reverse-engineering harness
                            a WebAssembly module: known hashes, functions as JavaScript that runs, who calls whom, what
                            changed in another build. run calls one function alone, as an experiment: --arg 5000 --arg 3
                            [--memory 5000=text:abc] [--first 'malloc(16)'] [--answer env.now=5] [--start] [--steps N] [--pages N] [--seconds N]
+  ghidra <recording>       the programs in a recording: WebAssembly, and answers that are PE, ELF, Mach-O, DEX or Java
+  ghidra <session>:<script>|<module.wasm>|<recording> [request]
+                           a folder for Ghidra with one of them, and with what C1 knows about a WebAssembly module
   compare <A> <B>          two recordings side by side: what one reads, asks for, stores and runs that the other does not
   code <id> [script] [function] [--show ran|never|all]
                            which functions ran and which never did, for a session made with --functions
@@ -83,6 +88,12 @@ export const HELP = `c1 - web reverse-engineering harness
                            what the page sends with the recording
   extract <recording> [event] [field] [--show code|file|steps] [--step N] [--message N] [--script N] [--out F]
                            the code that made a request or one field of it, as a small script that ran and gave the same
+  payload <recording> [event] [field] [--script N]
+                           each field of a request, also inside base64: its readings, who read them and who put it there
+  rebuild <recording> [event] [field] [--script N]
+                           calculates a request again from its recorded readings and compares every byte: calculated,
+                           constant, taken over from the trace or unclear, field by field. A check of this recording:
+                           it takes no other values, sends nothing and gives the comparison, not a body
   prove <A> <B> [--kinds 'x=u32, r[3]=u8'] [--solver] [--seconds 10]
                            whether two formulas give the same: proven, refuted with an input, tested on so many, or open
   simplify <formula> [--kinds K] [--solver] [--seconds 10]

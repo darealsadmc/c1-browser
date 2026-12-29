@@ -29,9 +29,13 @@ const headerValue = (list = [], name) => list.find(([key]) => key.toLowerCase() 
 // A path as src/unwrap.js writes the way to a value: `$.a[0].b` is a.0.b.
 const wayOf = (name) => (/^\$|^[^() ]*$/.test(name) ? (readPath(name)?.join('.') ?? name) : name);
 
-// The value of one name among { at, text }. With members, what they are is said and not all they hold.
+// Whether a value was sent under this name: "body v" for v[0] and v[1], when v came twice.
+const wasSentAs = ({ at, name: own }, name) =>
+  own !== undefined && name === at.slice(0, at.lastIndexOf(own) + own.length);
+
+// The value of one name among { at, name, text }. With members, what they are is said and not all they hold.
 function pick(fields, name) {
-  const exact = fields.filter((f) => f.at === name && !f.opened);
+  const exact = fields.filter((f) => (f.at === name || wasSentAs(f, name)) && !f.opened);
   if (exact.length) return exact.map((f) => f.text).join(', ');
   const inside = fields.filter((f) => f.at.startsWith(`${name}.`) || f.at.startsWith(`${name} (`));
   if (!inside.length) return fields.find((f) => f.at === name)?.text;
@@ -54,7 +58,9 @@ async function read(session, item, { part, name }) {
   if (part === 'cookie') return pick(await headFieldsOf(item), `cookie ${name}`);
   if (part === 'got') return pick(await answerOf(session, item.id), wayOf(name));
   if ((session.bodies.get(item.id)?.upload?.length ?? 0) > LARGEST) return undefined;
-  return pick(await fieldsOf(session, item), `body ${wayOf(name)}`);
+  const fields = await fieldsOf(session, item);
+  // Brackets can belong to the name itself, as in a form with user[name].
+  return pick(fields, `body ${name}`) ?? pick(fields, `body ${wayOf(name)}`);
 }
 
 /** The values of one field, remembered for requests that are over. */
