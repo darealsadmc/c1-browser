@@ -54,7 +54,6 @@ const WHERE = [
   { key: 'task', title: 'Task', width: '96px', soft: true, extra: true, value: i => i.task ?? '' },
   { key: 'worker', title: 'Worker', width: 'minmax(0, 120px)', soft: true, extra: true, value: i => (i.worker ? file(i.worker) : '') },
 ];
-const headerOf = (i, name) => i.headers?.find(([k]) => k.toLowerCase() === name)?.[1] ?? '';
 const N = { key: 'n', title: 'Calls', width: '58px', num: true, value: r => r.calls, text: r => count(r.calls) };
 // The engine counts every call of an API, but looks at the caller only so often. What is known of single callers is therefore a least number.
 const ATLEAST = 'Recorded calls with their caller. A repeat is written the 1st, 2nd, 4th, 8th time, and after 2,000 calls of an API on a thread only its total goes on';
@@ -152,8 +151,8 @@ export function network(app, items) {
       { key: 'url', title: 'URL', width: 'minmax(0, 2fr)', extra: true, soft: true, value: i => i.url },
       { key: 'id', title: '#', about: 'Event', width: '56px', num: true, soft: true, extra: true, value: i => i.id },
       { key: 'end', title: 'End t', width: '76px', num: true, soft: true, extra: true, value: i => (i.took === undefined ? null : i.at + i.took), text: i => (i.took === undefined ? '' : since(i.at + i.took, app.start)) },
-      { key: 'mime', title: 'Content-Type', width: 'minmax(0, 160px)', soft: true, extra: true, value: i => headerOf(i, 'content-type') },
-      { key: 'server', title: 'Server', width: 'minmax(0, 120px)', soft: true, extra: true, value: i => headerOf(i, 'server') },
+      { key: 'mime', title: 'Content-Type', width: 'minmax(0, 160px)', soft: true, extra: true, value: i => i.mime ?? '' },
+      { key: 'server', title: 'Server', width: 'minmax(0, 120px)', soft: true, extra: true, value: i => i.server ?? '' },
       ...app.requestColumns.columns(),
       { key: 'cached', title: 'Cache', width: '52px', soft: true, extra: true, value: i => (i.cached ? 'hit' : '') },
       ...WHERE,
