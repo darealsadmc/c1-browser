@@ -128,9 +128,29 @@ test('js-vm-guard is read whole, although its instructions are lists', { skip },
   const sample = new URL('../bench/others/js-vm-guard/fnv.plain.js', import.meta.url);
   const desk = deskOf(await traceFile(t, `globalThis.INPUT = ["hello"];\n${fs.readFileSync(sample, 'utf8')}`));
   const { opcodes, explained } = await desk.open();
-  const { rows, read, opcodesRead } = desk.program({ run: 1 });
+  const { rows, read, opcodesRead, code, leftOut } = desk.program({ run: 1 });
   assert.deepEqual([opcodes, explained, opcodesRead], [18, 18, 18]);
   assert.deepEqual([rows.length, read], [57, 57]);
+  // The line that only counts the checks leads to the list of them.
+  const [said, ...more] = code.filter((l) => l.about === 'leftOut');
+  assert.equal(more.length, 0);
+  assert.match(said.text, new RegExp(`left out: ${leftOut.length} checks`));
+  const known = new Set(rows.map((r) => r.pc));
+  assert.ok(leftOut.every((c) => c.text && c.pcs.length > 0 && c.pcs.every((pc) => known.has(pc))));
+});
+
+test('a line of the code knows every instruction it was made of', { skip }, async (t) => {
+  const desk = deskOf(await traceFile(t, LOOP));
+  await desk.open();
+  const { code, rows } = desk.program({ run: 1 });
+  const of = (text) => code.find((l) => l.text.includes(text)).pcs;
+  assert.deepEqual([of('r2 += r1'), of('r1 -= 1')], [[6], [9]]);
+  const known = new Set(rows.map((r) => r.pc));
+  assert.ok(code.every((l) => (l.pcs ?? []).every((pc) => known.has(pc))));
+  assert.ok(
+    code.filter((l) => /while|return /.test(l.text)).every((l) => l.pcs.length > 0),
+    'conditions and results',
+  );
 });
 
 test('a recording without steps has no threads, and what is asked before a VM is open fails', async (t) => {

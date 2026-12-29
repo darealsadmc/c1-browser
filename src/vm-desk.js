@@ -106,7 +106,7 @@ export class VmDesk {
 
   program({ run }) {
     const top = this.#topOf(run);
-    const { lines, algorithms, missing } = this.#vm.code(top);
+    const { lines, algorithms, missing, leftOut } = this.#vm.code(top);
     const rows = listingRows(this.#vm, top);
     const opcodesOf = (list) => new Set(list.map((r) => r.opcode));
     const notRead = opcodesOf(rows.filter((r) => !r.isRead));
@@ -117,7 +117,8 @@ export class VmDesk {
       read: rows.filter((r) => r.isRead).length,
       opcodes,
       opcodesRead: opcodes - notRead.size,
-      code: lines.map(({ text, pc, pcs }) => ({ text, pc, pcs })),
+      code: lines.map(({ text, pc, pcs, about }) => ({ text, pc, pcs, about })),
+      leftOut, // Checks of the interpreter that the code does not show: [{ text, pcs }]
       algorithms: algorithms.map((a) => ({ name: a.name, sure: a.sure, address: a.pc })),
       missing: missing.length,
     };

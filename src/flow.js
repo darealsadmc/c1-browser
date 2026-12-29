@@ -109,6 +109,8 @@ export function inOrder(effects, helper, places) {
   return out;
 }
 
+// The addresses of the instructions that several statements were made of, each once.
+export const madeOf = (...parts) => [...new Set(parts.flatMap((p) => p.pcs ?? []))];
 export const endsOf = (end) => (end.test ? [...endsOf(end.yes), ...endsOf(end.no)] : [end]);
 
 // Joins blocks that always follow each other.
@@ -332,7 +334,7 @@ export function gatherChoices(blocks, entry) {
     const [a, c] = [sideOf(yes), sideOf(no)];
     if (!a || !c || a.goes !== c.goes || !same(a.to, c.to) || size(a.f) + size(c.f) > 40) continue;
     const f = same(c.f, test) ? ['&&', test, a.f] : same(a.f, test) ? ['||', test, c.f] : ['?', test, a.f, c.f];
-    b.body.push({ to: a.to, f, pc: a.pc });
+    b.body.push({ to: a.to, f, pc: a.pc, pcs: madeOf(b.end, a, c) });
     b.end = { go: a.goes };
     changed = true;
   }
@@ -374,6 +376,7 @@ function shortenBlock(b, after, about, places) {
           to: fold(swap(o.to, s.to, s.f, true)),
           f: fold(swap(o.f, s.to, s.f)),
           ...(s.kept && { kept: true }),
+          pcs: madeOf(s, o),
         };
       }
       if (!later) b.body.splice(n, 1);
@@ -385,10 +388,12 @@ function shortenBlock(b, after, about, places) {
       const still = [b.end.yes, b.end.no].some((e) => wanted(after(e), s.to));
       if (still && !isTiny(s.f)) continue;
       b.end.test = condition(fold(swap(b.end.test, s.to, s.f)));
+      b.end.pcs = madeOf(s, b.end);
       if (!still) b.body.splice(n, 1);
       changed = true;
     } else if (b.end.returns && inEnd === 1) {
       b.end.returns = fold(swap(b.end.returns, s.to, s.f));
+      b.end.pcs = madeOf(s, b.end);
       b.body.splice(n, 1);
       changed = true;
     }

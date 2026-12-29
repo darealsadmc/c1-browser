@@ -179,7 +179,7 @@ its opcodes. Decompiled, they are the original functions again and right for inp
 
     function vm(r195, r210 = "hello") {        // r195 is Math, which the VM was given
       let r20, r117;
-      r20 = -2128831035;
+      r20 = 0x811c9dc5 | 0;
       r117 = 0;
       while (r117 < r210.length) {
         r20 = r195.imul(r20 ^ r210.charCodeAt(r117), 0x1000193);
@@ -339,8 +339,8 @@ at its moving end is a stack. Beside a stack, a list that is mostly moved and se
 `strong` needs 95% of at least 8 uses, `likely` 60%. `--as '#17=stack,s0.4=position'` overrules it: position and program are chosen before
 the trace is cut into steps, the others change what the rest is taken for. Choices are not kept with the recording yet.
 
-For a view: `new VmView(lifted, explained, { choices })` in `src/vm-view.js` has `meta`, `step(n)`, `changes(n, against)`, `near(from, to)`
-and `value(slot, n)`.
+The VM view of the C1 page (docs/INTERFACE.md) asks `src/vm-desk.js`. Below it, `new VmView(lifted, explained, { choices })` in
+`src/vm-view.js` has `meta`, `step(n)`, `changes(n, against)`, `near(from, to)` and `value(slot, n)`.
 
 ### Following a value
 

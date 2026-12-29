@@ -10,6 +10,7 @@ import {
   interfaces,
   isNum,
   join,
+  madeOf,
   num,
   Places,
   shorten,
@@ -100,11 +101,11 @@ function asBlocks(b, helper, places) {
   if (before.length) end.body = [...before, ...(end.body ?? [])];
   const blocks = [];
   const block = (id, { body = [], ...rest }) => {
-    const at = { id, pc: b.pc, body: body.map((s) => ({ ...s, pc: b.pc })) };
+    const at = { id, pc: b.pc, body: body.map((s) => ({ ...s, pc: b.pc, pcs: [b.pc] })) };
     blocks.push(at);
     const split = (e) => {
-      if (e.test) return { test: condition(e.test), yes: split(e.yes), no: split(e.no) };
-      if (!e.body?.length) return e;
+      if (e.test) return { test: condition(e.test), yes: split(e.yes), no: split(e.no), pcs: [b.pc] };
+      if (!e.body?.length) return e.returns ? { ...e, pcs: [b.pc] } : e;
       const side = `${b.id}/${blocks.length}`;
       block(side, e);
       return { go: side };
@@ -190,7 +191,7 @@ function unexplainedBlock({ id, pc, unexplained: { opcode, next } }, helper) {
   return {
     id,
     pc,
-    body: [{ to: next.length > 1 ? to : ['unused'], f, kept: true, wild: true, pc }],
+    body: [{ to: next.length > 1 ? to : ['unused'], f, kept: true, wild: true, pc, pcs: [pc] }],
     end: next.length ? end : { stop: 'the recording ends here' },
   };
 }
@@ -324,7 +325,7 @@ function pushes(body) {
     const length =
       s.to[0] === 'cell' && s.to[2][1] === 'length' && s.f[0] === '+' && same(s.f[1], s.to) && s.f[2][1] === 1;
     if (length && last?.to?.[0] === 'cell' && same(last.to[1], s.to[1]) && same(last.to[2], s.to))
-      out[out.length - 1] = { ...last, push: s.to[1] };
+      out[out.length - 1] = { ...last, push: s.to[1], pcs: madeOf(last, s) };
     else out.push(s);
   }
   return out;
@@ -443,7 +444,9 @@ function linesOf(bodies, entry, names) {
   return lines;
 }
 
-// { code, lines: [{ text, pc }], params: [{ name, value }], listing, missing, functions }
+// `pcs` of a line: the addresses of every instruction it was made of. An instruction whose value stands in several
+// lines is in each of them, and one that only jumps, or that nothing uses, is in none.
+// { code, lines: [{ text, pc, pcs }], params: [{ name, value }], listing, missing, functions }
 export function decompile(lifted, explained, { run: index = 0, others = [] } = {}) {
   const guests = new Guests(lifted, index, others);
   const naming = { taken: new Set(), common: new Map(), variables: lifted.variables };
@@ -509,11 +512,12 @@ export function decompile(lifted, explained, { run: index = 0, others = [] } = {
 // What the code takes for granted, at its top. The summary of the vm command names each check.
 function assumptions(checks, lines) {
   const isMarked = lines.some((l) => l.text.includes('/* assumed */'));
-  const says = [
-    isMarked && 'assumed: it was the same each time this ran, but nothing proves that it is a constant',
-    checks && `left out: ${checks} check${checks > 1 ? 's' : ''} of the interpreter that never went another way`,
-  ];
-  return says.filter(Boolean).map((line) => ({ text: `  // ${line}` }));
+  const assumed = 'assumed: it was the same each time this ran, but nothing proves that it is a constant';
+  const left = `left out: ${checks} check${checks > 1 ? 's' : ''} of the interpreter that never went another way`;
+  // `about` tells a view that this line stands for the list `leftOut`.
+  return [isMarked && { text: `  // ${assumed}` }, checks && { text: `  // ${left}`, about: 'leftOut' }].filter(
+    Boolean,
+  );
 }
 const inOrderOfName = (a, b) => a.localeCompare(b, 'en', { numeric: true });
 const declared = (starts) => (starts.length ? [{ text: `  let ${[...starts].sort(inOrderOfName).join(', ')};` }] : []);
@@ -667,7 +671,7 @@ function settle(bodies, live, know) {
   if (!names.size) return false;
   const swap = (f) => change(f, (g) => names.get(str(g)) ?? g);
   const inEnd = (end) => {
-    if (end.test) return { test: swap(end.test), yes: inEnd(end.yes), no: inEnd(end.no) };
+    if (end.test) return { ...end, test: swap(end.test), yes: inEnd(end.yes), no: inEnd(end.no) };
     return end.returns ? { ...end, returns: swap(end.returns) } : end;
   };
   for (const b of blocks) {
@@ -751,14 +755,14 @@ function labels(tree) {
 
 // `inner`: the loop that a plain `break` or `continue` means.
 function write(list, depth, out, to, inner = null) {
-  const put = (t, pc) => out.push({ text: '  '.repeat(depth) + t, pc });
+  const put = (t, { pc, pcs } = {}) => out.push({ text: '  '.repeat(depth) + t, pc, ...(pcs?.length && { pcs }) });
   const named = (kind, label) => {
     const own = inner && (kind === 'break' ? inner.breaks : inner.continues) === label;
     put(own ? `${kind};` : `${kind} ${to.names.get(label)};`);
   };
   for (const s of list) {
-    if (s.plain) put(to.statement(s.plain), s.plain.pc);
-    else if (s.returns) put(`return ${to.show(s.returns)};`);
+    if (s.plain) put(to.statement(s.plain), s.plain);
+    else if (s.returns) put(`return ${to.show(s.returns)};`, { pcs: s.pcs });
     else if (s.back) put('return;');
     else if (s.stop !== undefined) put(`return stopped(${str(s.stop)});`);
     else if (s.leave !== undefined) named('break', s.leave);
@@ -776,11 +780,11 @@ function write(list, depth, out, to, inner = null) {
       put('  }');
       put('}');
     } else if (s.test) {
-      put(`if (${to.show(s.test)}) {`);
+      put(`if (${to.show(s.test)}) {`, { pcs: s.pcs });
       write(s.yes, depth + 1, out, to, inner);
       for (let no = s.no; no.length;) {
         if (no.length === 1 && no[0].test) {
-          put(`} else if (${to.show(no[0].test)}) {`);
+          put(`} else if (${to.show(no[0].test)}) {`, { pcs: no[0].pcs });
           write(no[0].yes, depth + 1, out, to, inner);
           no = no[0].no;
         } else {
@@ -794,9 +798,9 @@ function write(list, depth, out, to, inner = null) {
       const mine = { breaks: s.label, continues: s.label };
       const start = out.length;
       const head = s.until ? 'do {' : `while (${s.while ? to.show(s.while) : 'true'}) {`;
-      put(head);
+      put(head, { pcs: s.while && s.pcs });
       write(s.loop, depth + 1, out, to, mine);
-      put(s.until ? `} while (${to.show(s.until)});` : '}');
+      put(s.until ? `} while (${to.show(s.until)});` : '}', { pcs: s.until && s.pcs });
       const label = to.names.get(s.label);
       if (out.slice(start).some((l) => new RegExp(`(break|continue) ${label};`).test(l.text)))
         out[start].text = `${'  '.repeat(depth)}${label}: ${head}`;

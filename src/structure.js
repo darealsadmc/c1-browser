@@ -8,7 +8,7 @@
 // list, label }
 // { leave: label }  { again: label }  { returns }  { stop }  { choose: id } with { cases } for the fallback.
 
-const leaving = ({ returns, back, stop }) => (returns ? { returns } : back ? { back } : { stop });
+const leaving = ({ returns, back, stop, pcs }) => (returns ? { returns, pcs } : back ? { back } : { stop });
 const targets = (end) => (end.test ? [...targets(end.yes), ...targets(end.no)] : end.go !== undefined ? [end.go] : []);
 
 export function structure(blocks, entry) {
@@ -49,7 +49,7 @@ export function structure(blocks, entry) {
     return [{ block: within(id, rest), label: `to ${last}` }, ...tree(last)];
   };
   const ending = (id, end) => {
-    if (end.test) return [{ test: end.test, yes: ending(id, end.yes), no: ending(id, end.no) }];
+    if (end.test) return [{ test: end.test, yes: ending(id, end.yes), no: ending(id, end.no), pcs: end.pcs }];
     if (end.go === undefined) return [leaving(end)];
     if (back(id, end.go)) return [{ again: end.go }];
     return merges.has(end.go) ? [{ leave: `to ${end.go}` }] : tree(end.go);
@@ -100,7 +100,7 @@ function dominators(order, at, before) {
 
 function asSwitch(order, all, entry) {
   const ending = (end) => {
-    if (end.test) return [{ test: end.test, yes: ending(end.yes), no: ending(end.no) }];
+    if (end.test) return [{ test: end.test, yes: ending(end.yes), no: ending(end.no), pcs: end.pcs }];
     if (end.go !== undefined) return [{ choose: end.go }];
     return [leaving(end)];
   };
@@ -149,13 +149,14 @@ function pass(list, falls) {
     if (out.length && leaves(out)) return;
     const next = n === list.length - 1 ? falls : null;
     if (s.test) {
+      const { pcs } = s;
       const yes = pass(s.yes, next);
       const no = pass(s.no, next);
       if (!yes.length && !no.length) return;
-      if (!yes.length) out.push({ test: not(s.test), yes: no, no: [] });
-      else if (no.length && leaves(yes)) out.push({ test: s.test, yes, no: [] }, ...no);
-      else if (no.length && leaves(no)) out.push({ test: not(s.test), yes: no, no: [] }, ...yes);
-      else out.push({ test: s.test, yes, no });
+      if (!yes.length) out.push({ test: not(s.test), yes: no, no: [], pcs });
+      else if (no.length && leaves(yes)) out.push({ test: s.test, yes, no: [], pcs }, ...no);
+      else if (no.length && leaves(no)) out.push({ test: not(s.test), yes: no, no: [], pcs }, ...yes);
+      else out.push({ test: s.test, yes, no, pcs });
     } else if (s.block) {
       const inner = pass(s.block, { leave: s.label });
       if (uses(inner, 'leave', s.label)) out.push({ block: inner, label: s.label });
@@ -180,22 +181,22 @@ function loop(s) {
     const goesOn = body.findIndex((x) => x.test && !x.no.length && last(x.yes)?.again === s.label);
     const rest = body.slice(goesOn + 1);
     if (goesOn >= 0 && rest.length && leaves(rest) && !uses(rest, 'again', s.label)) {
-      const { test, yes } = body[goesOn];
-      body = [...body.slice(0, goesOn), { test: not(test), yes: rest, no: [] }, ...yes.slice(0, -1)];
+      const { test, yes, pcs } = body[goesOn];
+      body = [...body.slice(0, goesOn), { test: not(test), yes: rest, no: [], pcs }, ...yes.slice(0, -1)];
     }
     const n = body.findIndex((x) => x.test && !x.no.length && leaves(x.yes) && !uses(x.yes, 'again', s.label));
     const exits = body.filter((x) => x.test && !x.no.length && leaves(x.yes) && !uses(x.yes, 'again', s.label));
     const plainExit = (x) => x.yes.length === 1 && x.yes[0].leave === s.label;
     if (n >= 0 && !plainExit(body[n]) && !uses(body, 'leave', s.label) && exits.length === 1 && endless(body, n)) {
       after.push(...body[n].yes);
-      body = body.with(n, { test: body[n].test, yes: [{ leave: s.label }], no: [] });
+      body = body.with(n, { ...body[n], yes: [{ leave: s.label }], no: [] });
     }
     const [first] = body;
     if (first?.test && plainExit(first))
-      return [{ loop: body.slice(1), label: s.label, while: not(first.test) }, ...after];
+      return [{ loop: body.slice(1), label: s.label, while: not(first.test), pcs: first.pcs }, ...after];
     const end = last(body);
     if (end?.test && !end.no.length && plainExit(end) && !uses(body, 'again', s.label))
-      return [{ loop: body.slice(0, -1), label: s.label, until: not(end.test) }, ...after];
+      return [{ loop: body.slice(0, -1), label: s.label, until: not(end.test), pcs: end.pcs }, ...after];
   }
   return [{ ...s, loop: body }, ...after];
 }
