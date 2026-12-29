@@ -1,5 +1,5 @@
 // The code of a page as a tree beside the view: hosts, their scripts, and the functions that led to recorded events.
-import { bytes, count, el, file, fnOf, host, nameAndPlace } from './format.js';
+import { bytes, codeName, count, el, fnOf, host } from './format.js';
 import { grid } from './grid.js';
 import { PARTIES } from './parties.js';
 
@@ -23,7 +23,7 @@ export function codeTree(sources, stacks) {
       scripts.set(id, {
         key: `s${id}`,
         id,
-        url: s.url,
+        name: codeName(s),
         size: s.size,
         home: homeOf(s),
         party: s.party,
@@ -60,7 +60,7 @@ export function codeRows(tree, { turned = new Set(), find = '' } = {}) {
     const isHost = fits(h.title);
     const scripts = [];
     for (const s of h.scripts) {
-      const isScript = isHost || fits(`${s.id} ${file(s.url, s.id)}`);
+      const isScript = isHost || fits(`${s.id} ${s.name.join(' ')}`);
       const functions = s.functions.filter((f) => isScript || fits(fnOf(f.who)));
       if (!isScript && !functions.length) continue;
       const isOpen = wanted && !isScript ? true : turned.has(s.key);
@@ -77,13 +77,13 @@ export function codeRows(tree, { turned = new Set(), find = '' } = {}) {
 
 const words = {
   host: (r) => r.title,
-  script: (r) => `${r.id} ${file(r.url, r.id)}`,
+  script: (r) => `${r.id} ${r.name.join('  ')}`,
   function: (r) => `${fnOf(r.who)} ${r.who.line}:${r.who.column}`,
 };
 const DRAW = {
   host: (r) => [el('b', {}, r.title), r.party && el('span', { class: 'soft' }, `  ${PARTIES[r.party]}`)],
   script: (r) => [
-    nameAndPlace(r.url, r.id)[0],
+    r.name[0],
     el(
       'span',
       { class: 'soft' },

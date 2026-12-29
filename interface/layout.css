@@ -4,10 +4,26 @@
 #nav { overflow: auto; background: var(--card); border-right: 1px solid var(--rule); }
 #nav input { position: sticky; top: 0; z-index: 2; display: block; width: calc(100% - 8px); height: 24px; margin: 3px 4px; }
 #nav .head { top: 30px; }
+#turn-back::before, #turn-on::before { clip-path: polygon(62% 6%, 76% 18%, 42% 50%, 76% 82%, 62% 94%, 18% 50%); }
+#turn-on::before { transform: scaleX(-1); }
+#anywhere::before { width: 13px; height: 13px; border: 2px solid currentColor; border-radius: 3px; background: linear-gradient(currentColor, currentColor) center / 6px 2px no-repeat; }
+.bar .icon:disabled { opacity: 0.35; }
+#palette { width: min(640px, calc(100vw - 24px)); max-height: 72vh; margin: 9vh auto auto; padding: 0; overflow: hidden; color: var(--ink); background: var(--card); border: 1px solid var(--rule); border-radius: 10px; box-shadow: 0 12px 40px #0006; }
+#palette[open] { display: flex; flex-direction: column; }
+#palette::backdrop { background: #0003; }
+#palette input { flex: none; height: 42px; padding: 0 16px; border: 0; border-bottom: 1px solid var(--rule); border-radius: 0; outline: 0; font: var(--code); font-size: 13px; background: none; }
+.found { overflow: auto; padding: 4px 0 8px; }
+.found h3 { display: flex; justify-content: space-between; margin: 0; padding: 8px 16px 3px; font-size: 11.5px; font-weight: 600; color: var(--soft); }
+.found p { padding: 10px 16px; }
+.found [role="option"] { display: flex; justify-content: space-between; gap: 20px; padding: 3px 16px; font: var(--code); cursor: default; }
+.found [role="option"] > :first-child { flex: 0 1 auto; }
+.found [role="option"] > :last-child { flex: 0 1 auto; max-width: 55%; }
+.found [aria-selected="true"] { background: var(--brand-wash); }
 #naved::before { clip-path: polygon(0 5%, 34% 5%, 34% 95%, 0 95%, 0 5%, 46% 5%, 46% 21%, 100% 21%, 100% 5%, 46% 5%, 46% 42%, 100% 42%, 100% 58%, 46% 58%, 46% 42%, 46% 79%, 100% 79%, 100% 95%, 46% 95%, 46% 5%); }
 /* The list of views. Folded and in the sidebar only its icons are there. */
 #tabs { grid-area: 1 / 1 / -1 / 2; display: flex; flex-direction: column; gap: 14px; width: 40px; padding: 8px 5px; overflow: hidden auto; scrollbar-width: none; border-right: 1px solid var(--rule); }
-#tabs [role="group"] { display: grid; gap: 2px; }
+#tabs .part { display: grid; gap: 1px; }
+#tabs .part + .part { margin-top: 9px; }
 #tabs h2 { display: none; padding: 0 9px 4px; color: var(--soft); font: 600 11px/16px "Inter Variable", Inter, system-ui, sans-serif; }
 #tabs button { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 7px; border-radius: 7px; color: var(--soft); font-weight: 500; white-space: nowrap; }
 #tabs button span { display: none; }
@@ -33,9 +49,16 @@
   #split:not(:has(+ [hidden])) { display: block; grid-area: 2 / 4 / 4 / 5; width: 5px; margin: 0 -2px; z-index: 3; cursor: col-resize; }
   #nav:not([hidden]) + .edge { display: block; grid-area: 2 / 3 / 4 / 4; justify-self: start; width: 5px; margin-left: -3px; z-index: 3; cursor: col-resize; }
   #dock-edge:has(+ #dock:not([hidden])) { display: block; grid-area: 3 / 3; align-self: start; height: 5px; margin-top: -2px; z-index: 3; cursor: row-resize; }
+  /* A request below its list: the whole width, so that both halves fit beside each other. */
+  .below:has(#detail:not([hidden])) #detail { grid-area: 3 / 3 / 4 / -1; width: auto; height: var(--below, 50vh); border: 0; border-top: 1px solid var(--rule); }
+  .below:has(#detail:not([hidden])) main { grid-column: 3 / -1; }
+  .below:has(#detail:not([hidden])) #split { display: none; }
+  .below:has(#detail:not([hidden])) #below-edge { display: block; grid-area: 3 / 3 / 4 / -1; align-self: start; height: 5px; margin-top: -2px; z-index: 3; cursor: row-resize; }
+  #detail:has(.halves) { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+  #detail[hidden] { display: none; }
 }
 @media (max-width: 899px) {
-  #docked, #naved, #tabs #fold { display: none; }
+  #docked, #naved, #tabs #fold, .arrange, .request-head .close { display: none; }
   .tabs { gap: 0; }
   .tabs button { padding-inline: 4px; }
   body > header { grid-area: 1 / 2; }

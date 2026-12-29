@@ -1,6 +1,7 @@
 // A body in the forms somebody can read it in, and where in it the values stand that the page had read before.
 import { layoutOf, linesAsTheyAre } from './code-layout.js';
 import { findField, jsonLayout } from './json-text.js';
+import { explained } from './sources.js';
 import { decoded, leaves } from './unwrap.js';
 
 const WHOLE = 2_000_000; // Bytes of a text that are shown
@@ -37,7 +38,9 @@ export function formsOf(bytes, type = '') {
   if (text === undefined || !text.trim()) return ['Hex'];
   const isWrapped = leaves(text).some((l) => (l.opened && l.at) || WRAPPED.test(l.at));
   const more = [...(isWrapped ? ['Decoded'] : []), 'Text', 'Hex'];
-  if (jsonLayout(text)) return ['JSON', 'Tree', ...more];
+  const json = jsonLayout(text)?.tokens;
+  // One bracket that is whole, not a line of several or the beginning of a cut one.
+  if (json) return ['JSON', ...(json.mates[0] === json.size - 1 && json.size > 1 ? ['Tree'] : []), ...more];
   if (isForm(text)) return ['Form', ...more];
   if (/script/.test(type)) return ['Code', ...more];
   return isWrapped ? ['Decoded', 'Text', 'Hex'] : more;
@@ -58,6 +61,11 @@ export const inBody = (holds = []) =>
     return field === undefined ? [] : [{ ...h, field }];
   });
 
+// events: all readings of a value, the first `main` of them being what explains it.
+function told(value, events) {
+  const { best, others } = explained(value, events);
+  return { events: [...best, ...others], main: best.length };
+}
 const isOutside = (field) => field.split(WRAPPED)[0];
 // Marks for the view of code: several readings can have the same place.
 function marksIn(text, { tokens }, form, holds) {
@@ -68,7 +76,8 @@ function marksIn(text, { tokens }, form, holds) {
     if (!sites.has(place.at)) sites.set(place.at, { ...place, events: [] });
     sites.get(place.at).events.push(h);
   }
-  return [...sites.values()].sort((a, b) => a.at - b.at);
+  const value = ({ at, end }) => text.slice(at, end).replace(/^"(.*)"$/s, '$1');
+  return [...sites.values()].map((s) => ({ ...s, ...told(value(s), s.events) })).sort((a, b) => a.at - b.at);
 }
 function placeOf(text, tokens, form, field) {
   if (tokens.size) return findField(text, tokens, field);
@@ -109,6 +118,7 @@ export function bodyOf(bytes, { as, type, wide, holds = [] } = {}) {
       const field = fields.find(({ name }) => outside === name || outside.startsWith(`${name}.`));
       if (field) (field.events ??= []).push(h);
     }
+    for (const field of fields) if (field.events) Object.assign(field, told(field.value, field.events));
     return { ...head, fields, cut };
   }
   const text = form === 'Decoded' ? textOfValue(decoded(sent)) : sent;

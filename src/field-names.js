@@ -12,6 +12,7 @@ addresses
 after
 against
 agent
+agrees
 algorithm
 algorithms
 algorithms_left_out
@@ -51,6 +52,7 @@ callers
 calls
 calls_by_table
 can_be_called_by_table_from
+carried
 cases
 change
 changed
@@ -170,6 +172,7 @@ is_a_vm_itself
 is_it_a_vm
 items
 kept
+known_as
 last
 last_event
 last_ms
@@ -193,6 +196,7 @@ machine
 made_by
 made_of
 matters
+maybe_made_of
 means
 measured
 megabytes
@@ -209,6 +213,7 @@ most
 moved
 moves_by_itself
 ms
+named
 names
 near
 never
@@ -217,6 +222,7 @@ never_reached
 new
 next_change
 not_called
+not_carried
 not_explained
 not_proven
 not_readable

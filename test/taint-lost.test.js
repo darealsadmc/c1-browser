@@ -166,6 +166,16 @@ test(
   },
 );
 
+// Every page that calls Math.random once also calculates with Math.
+for (const [name, code] of Object.entries({
+  'Math.abs(560)': 'String(Math.abs(560))',
+  'Math.PI': 'String(Math.PI)',
+})) {
+  test(`${name} does not come from an earlier Math.random()`, { skip }, async () =>
+    assert.equal(await said(`Math.random(); Symbol.for('a' + ${code});`), ''),
+  );
+}
+
 test('an answer of nothing beside a request is doubted', () => {
   const at = { process: 1, stream: 1 };
   const records = [

@@ -11,6 +11,7 @@ const SAME_VALUE =
   'This compares values, it does not follow them through the code. sure: true means the value is too long to be the same by accident; false means it may be. Neither proves the way it took.';
 const PACKED = {
   sure: 'What the last step made is in the request, and each step was given what the one before it made.',
+  open: 'Not packed: the body can be read as it is, and no field in it looks like packed bytes.',
   probably: 'These ran just before in one of the same functions, but what they made is not what was sent.',
   unknown: 'The site used code of its own, not what the browser offers for this.',
 };
@@ -56,13 +57,13 @@ export const limited = (list, limit, total = list.length) => ({
   ...(total > limit && { left_out: total - Math.min(limit, list.length) }),
 });
 
-function packedBy(opened, { sure, steps, busy }) {
+function packedBy(opened, { sure, steps, busy, plain }) {
   const eventAt = (id) => opened.eventOf(opened.session.items[id - 1]);
   const step = ({ id, name, who }) => {
     const event = eventAt(id);
     return both({ event, what: name, who: place(who) }, { event, api: name, who: by(who) });
   };
-  const how = sure ? 'sure' : steps.length ? 'probably' : 'unknown';
+  const how = sure ? 'sure' : plain && !plain.closed.length ? 'open' : steps.length ? 'probably' : 'unknown';
   return {
     sure,
     note: PACKED[how],

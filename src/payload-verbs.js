@@ -52,10 +52,10 @@ function eventOf(opened, reading, item, scripts) {
   return found && opened.eventOf(found);
 }
 
-function instructionsOf(vm, steps, limit) {
+function instructionsOf(vm, steps, limit, names) {
   const runs = [...instructionsIn(vm.lifted, steps)].sort((a, b) => b[1].size - a[1].size);
   return runs.slice(0, 3).map(([run, times]) => {
-    const lines = listingOf(vm, run, null)
+    const lines = listingOf(vm, run, null, names)
       .filter((l) => times.has(l.pc))
       .map((l) => l.line);
     return {
@@ -67,7 +67,7 @@ function instructionsOf(vm, steps, limit) {
   });
 }
 
-export function payloadVerbs({ str, int, open, traces }) {
+export function payloadVerbs({ str, int, open, traces, book }) {
   const vmOf = async (name, thread) => {
     try {
       return { vm: await traces(name, { thread }) };
@@ -146,11 +146,13 @@ export function payloadVerbs({ str, int, open, traces }) {
         const named = (from, how) => [...from].filter(([, h]) => h === how).map(([name]) => reading(name));
         const fields = fieldsFrom(found.handed).map(({ name, text, from, steps }) => {
           const chosen = named(from, 'choice');
-          const through = vm && steps.length ? instructionsOf(vm, steps, limit) : [];
+          const maybe = named(from, 'maybe');
+          const through = vm && steps.length ? instructionsOf(vm, steps, limit, book.handlers(vm).names) : [];
           return {
             data: fromPage('body', { field: name || part, value: cut(text) }),
             made_of: named(from, 'value'),
             ...(chosen.length && { chosen_by: chosen }),
+            ...(maybe.length && { maybe_made_of: maybe }),
             ...(through.length && { vm: through }),
           };
         });
@@ -169,7 +171,7 @@ export function payloadVerbs({ str, int, open, traces }) {
               }
             : { missing: `No VM was found in this script: ${why}` },
           ...(found.notes.length && { notes: found.notes }),
-          note: 'made_of went into the calculation, chosen_by only picked it from a table. A field without either is a constant, or was decided by a branch: what_if shows those. Seen in one replay of one recording.',
+          note: 'made_of went into the calculation, chosen_by only picked it from a table, maybe_made_of is in the same list or object and may not be in this field. A field without any is a constant, or was decided by a branch: what_if shows those. Seen in one replay of one recording.',
           next: vm
             ? 'vm(recording, script, show: "code") is the whole program, and at once now. test changes one reading and checks that its field follows'
             : 'source(recording, event) shows the code. test changes one reading and checks that its field follows',

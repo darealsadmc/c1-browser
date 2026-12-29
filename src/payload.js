@@ -3,14 +3,14 @@
 // Three things that are known apart are put together here: which characters of the text came from which reading and in
 // which steps of V8 (src/taint.js), which instruction of the VM ran in which step (src/lift.js), and where the fields
 // are (src/text-fields.js).
-import { follow, threadsOf } from './taint.js';
+import { add, follow, threadsOf } from './taint.js';
 import { placesOfFields } from './text-fields.js';
 
 const WAYS_OUT = /(fetch|sendBeacon|send|open|set \w+|Request|Blob|postMessage)$/;
 const textOf = (handed) => handed.pieces.map((p) => p.text).join('');
 
 /**
- * What went out as the text that `is` accepts: { handed } with the steps in its pieces, or { others }: names of the ways
+ * What went out as the text that `is` accepts: { handed } with the steps in its pieces, or { others }: names of ways
  * out that took something else made of readings, for telling why there is no answer.
  */
 export function findSent(records, is) {
@@ -26,7 +26,7 @@ export function findSent(records, is) {
   return { others: [...others].map(([to, times]) => ({ to, times })) };
 }
 
-/** Each field of the text: { name, text, from: Map reading -> 'value' or 'choice', steps }. */
+/** Each field of the text: { name, text, from: Map reading -> how it went in, as in src/taint.js, steps }. */
 export function fieldsFrom({ pieces }) {
   let at = 0;
   const placed = pieces.map((p) => {
@@ -38,8 +38,7 @@ export function fieldsFrom({ pieces }) {
   return placesOfFields(whole).map(({ name, from, to }) => {
     const mine = placed.filter((p) => p.start < to && p.end > from);
     const sources = new Map();
-    for (const p of mine)
-      for (const [reading, how] of p.from) if (sources.get(reading) !== 'value') sources.set(reading, how);
+    for (const p of mine) for (const [reading, how] of p.from) add(sources, reading, how);
     const steps = [...new Set(mine.flatMap((p) => p.steps ?? []))].sort((a, b) => a - b);
     return { name, text: whole.slice(from, to), from: sources, steps };
   });

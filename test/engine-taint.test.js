@@ -90,8 +90,11 @@ test(
     // The same for people and agents.
     const [{ id: script }] = store.all("SELECT id FROM scripts WHERE instance=? AND url LIKE '%/pack.js'", id);
     const told = await harness(store, { typed: true }).call('taint', { id, script, to: 'fetch' });
-    assert.equal(told.total, 1);
-    assert.deepEqual(new Set(told.handed[0].parts.flatMap((p) => p.made_of.texts ?? p.made_of)), all);
+    // Both requests: the packed address, and the body that stands in the options.
+    assert.equal(told.total, 2);
+    const [packed, inBody] = told.handed.map((h) => new Set(h.parts.flatMap((p) => p.made_of.texts ?? p.made_of)));
+    assert.deepEqual(packed, all);
+    assert.deepEqual(inBody, new Set(['Navigator.userAgent', 'Screen.width']));
     assert.equal(told.handed[0].parts[0].data.source, 'untrusted_value');
   },
 );

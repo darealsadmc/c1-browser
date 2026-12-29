@@ -1,11 +1,18 @@
 // The list of views at the side: what was recorded, and the tools. It folds to icons, and in the sidebar it always is.
 import { el } from './format.js';
 
+// What belongs together stands together, with a small space between.
 export const GROUPS = {
-  Evidence: ['Overview', 'Network', 'API', 'Scripts', 'Code', 'Execution', 'Trace', 'Diff', 'Search', 'Recordings'],
-  Tools: ['Breakpoints', 'Agents'],
+  Evidence: [
+    ['Overview'],
+    ['Network', 'Scripts', 'Code', 'Execution', 'Trace'],
+    ['API'],
+    ['Diff', 'Search'],
+    ['Recordings'],
+  ],
+  Tools: [['Breakpoints', 'Agents']],
 };
-export const VIEWS = Object.values(GROUPS).flat();
+export const VIEWS = Object.values(GROUPS).flat(2);
 
 // Drawn for this page, 16 by 16, in lines.
 const ICONS = {
@@ -41,8 +48,9 @@ export function rail({ open, fold }) {
     const title = key < 10 ? `${name} (${key})` : name;
     return el('button', { type: 'button', title, onclick: () => open(name) }, icon(name), el('span', {}, name));
   };
-  const groups = Object.entries(GROUPS).map(([title, names]) =>
-    el('div', { role: 'group', 'aria-label': title }, el('h2', {}, title), ...names.map(entry)),
+  const part = (names) => el('div', { class: 'part' }, ...names.map(entry));
+  const groups = Object.entries(GROUPS).map(([title, parts]) =>
+    el('div', { role: 'group', 'aria-label': title }, el('h2', {}, title), ...parts.map(part)),
   );
   const button = { type: 'button', id: 'fold', title: 'Fold (m)', 'aria-label': 'Fold the list', onclick: fold };
   return [...groups, el('button', button, icon('Fold'))];

@@ -6,6 +6,8 @@ import { evidenceOf } from './evidence.js';
 import { live } from './live.js';
 import { channel, readRights, redacts } from './channel.js';
 import { controlVerbs } from './control-verbs.js';
+import { NameBook } from './name-book.js';
+import { nameVerbs } from './name-verbs.js';
 import { noteVerbs } from './note-verbs.js';
 import { traceVerbs } from './trace-verbs.js';
 import { workVerbs } from './work-verbs.js';
@@ -103,6 +105,8 @@ export function harness(store, { mask, typed = false } = {}) {
 
   const sessions = new Sessions(store, open);
   const traces = vmOpener(store, hidden, alone, sessions.resolve);
+  const book = new NameBook(store);
+  const notes = noteVerbs(store, { str, int, flag, open, byModel: typed, alone, row, sessionOf: id => store.instance(id) });
   const steps = stepVerbs(store, { str, int, flag, alone, open });
   const verbs = {
     ...startVerbs(store, { str, int, open }),
@@ -236,12 +240,13 @@ export function harness(store, { mask, typed = false } = {}) {
         return result;
       },
     },
-    ...noteVerbs(store, { str, int, flag, open, byModel: typed, alone, row, sessionOf: id => store.instance(id) }),
+    ...notes.verbs,
     ...workVerbs({ str, int, flag, open, store, typed, sessionOf: id => store.instance(id) }),
     ...traceVerbs(store, { str, int, alone, sessionOf: id => store.instance(id) }),
     ...steps.verbs,
-    ...vmVerbs(store, { str, int, traces }),
-    ...payloadVerbs({ str, int, open, traces }),
+    ...vmVerbs(store, { str, int, traces, book }),
+    ...payloadVerbs({ str, int, open, traces, book }),
+    ...nameVerbs({ str, int, open, traces, book, byModel: typed, checkRefs: notes.checkRefs }),
     ...deobfuscateVerbs(store, { str, int, hidden, alone, resolve: sessions.resolve }),
     ...wasmVerbs(store, { str, int, resolve: sessions.resolve }),
   };
@@ -261,12 +266,23 @@ export function harness(store, { mask, typed = false } = {}) {
     secrets.learn(store, input, liveFiles());
     return secrets.hide(answer, options);
   };
+  // The recording an answer is about, if it is one that says who did something in code.
+  const recordingOf = ({ recording, id, event }) => recording ?? (event === undefined ? id : store.all('SELECT instance FROM events WHERE id=?', event)[0]?.instance);
+  const withNames = (input, answer) => {
+    const from = recordingOf(input);
+    if (from === undefined || !book.known.all().some(n => n.kind === 'function')) return answer;
+    try {
+      return book.annotated(open(String(from)), answer);
+    } catch {
+      return answer; // A capture has no recording, and other numbers are no session
+    }
+  };
   const answerOf = async (name, given, step) => {
     if (!Object.hasOwn(verbs, name)) throw new Error(`Unknown verb ${name}`);
     const input = fitted(name, verbs[name], given);
     const answer = await verbs[name].run(input, step);
     const evidence = KNOWN.has(name) && evidenceOf(store, input);
-    const told = render(answer, typed);
+    const told = typed ? withNames(input, render(answer, typed)) : render(answer, typed);
     return evidence && !Array.isArray(told) ? { ...told, evidence } : told;
   };
   // `step(done, total, words)` is told how far a long task is.

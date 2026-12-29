@@ -73,6 +73,9 @@ export const FROM_FILES = {
   revise: (x) => [{ id: x.note, text: `It really is ${x.guesses[1]}` }],
   notebook: () => [{}, { target: 'shop' }],
   confirm: (x) => [{ id: x.note }],
+  name: (x) => [{ recording: x.file, script: 1, functions: [`1:1=shop: keeps ${x.guesses[0]}`], by: 'ann' }],
+  names: (x) => [{}, { recording: x.file }],
+  check_name: (x) => [{ ids: ['1'], agrees: true, why: `It keeps ${x.guesses[1]}`, by: 'bob' }],
   compare: (x) => [{ a: x.file, b: x.other }],
   calls: (x) => [{ id: x.id }, { id: x.id, api: 'Document.cookie' }, { id: x.id, api: 'Storage.getItem' }],
   show_site: () => [{}, { row: 'reads', name: 'Storage' }, { row: 'host', name: 'shop.example' }],
@@ -86,11 +89,7 @@ export const WITH_BROWSER = {
   watch: (x) => [{ url: x.address, seconds: 3, headless: true }],
   blame: (x) => [{ url: x.address, headless: true, seconds: 1 }],
   replay: (x) => [{ id: x.id, headless: true }],
-  code: (x) => [
-    { id: x.id },
-    { id: x.id, script: x.script, show: 'all' },
-    { id: x.id, script: x.script, function: 1 },
-  ],
+  code: (x) => [{ id: x.id }, { id: x.id, script: x.script, show: 'all' }, { id: x.id, script: x.script, function: 1 }],
   calls: (x) => [
     { id: x.id, api: 'Document.cookie' },
     { id: x.id, api: 'Storage.getItem' },
