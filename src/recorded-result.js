@@ -2,6 +2,7 @@
 // the recorded input. Formulas can fit every step of a loop that is no program at all, so this asks for the result.
 import { NEEDS, peeled } from './peel.js';
 import { Ref } from './shadow.js';
+import { isNoRoom } from './run-script.js';
 import { isStandard } from './standard.js';
 import { TURNS, withTurns } from './turns.js';
 
@@ -293,6 +294,7 @@ const inOneLine = (text) =>
   `JSON.stringify(${text}).replace(/[^ -~]/g, (c) => '\\\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))`;
 
 const NOT_THERE = 'it needs something that is not in the recording';
+const NO_ROOM = 'it needed more memory than the V8 test program may take';
 const stopped = (why, detail) => ({ verdict: 'stopped', why, detail });
 
 /**
@@ -318,11 +320,14 @@ ${inOneLine(`(() => {
     return wrong ? 'ran ' + wrong : more ? 'more ' + more : 'ran same';
   } catch (e) { return (e?.isStop ? 'stopped ' : 'threw ') + String(e?.message ?? e); }
 })()`)}`;
-  const text = await runScript(source);
+  const how = {};
+  const text = await runScript(source, how);
+  if (text === null && how.why === 'memory') return stopped(NO_ROOM);
   if (text === null) return stopped('it did not come to an end in the V8 test program');
   if (/^(ran same$|more )/.test(text))
     return ranSame(text, expected, () => dependsOnMore(made, lifted, run, runScript));
   const said = short(text.replace(/^\w+ /, ''));
+  if (text.startsWith('threw') && isNoRoom(said)) return stopped(NO_ROOM, said);
   const unseen = text.startsWith('stopped') ? null : await missingEntry(made, lifted, runScript);
   if (unseen)
     return {

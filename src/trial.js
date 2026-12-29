@@ -5,7 +5,9 @@
 // A trial finds what is wrong for one of its inputs. What is wrong only in a small range that none of them meets stays
 // unseen, so an agreement is no proof.
 import { peeled } from './peel.js';
+import { isNoRoom } from './run-script.js';
 import { Ref } from './shadow.js';
+import { takesMemory } from './takes-memory.js';
 import { entryOf, placeText } from './trial-entry.js';
 import { changesFor, comparedIn, isChanged, valueAt } from './trial-inputs.js';
 import { KEY, withEntry } from './trial-source.js';
@@ -18,6 +20,7 @@ const MORE = 10; // Times what the recorded input needs
 const MOST_ENTRIES = 64; // Of one list or object that are changed
 const LONG = 60; // Characters of a value in a message
 const MOST_UNUSED = 100; // Inputs in which only something changes that the program does not use
+const LARGEST = 65535; // Of the numbers for a program that makes something as large as a value says
 const MOST_AGAIN = 5; // Differences that are looked at again
 
 const literal = (v) => {
@@ -132,8 +135,9 @@ var ${KEY} = (() => {
       if (!said.length) most = ${MORE} * (steps + 1000);
       if (!isTaken) out = ['kept'];
       let name = 'something';
-      try { name = String(error.name); } catch {}
-      said[said.length] = out ?? (isOver ? ['endless'] : error && turned ? ['threw', name] : ['beside']);
+      let isFull = false;
+      try { name = String(error.name); isFull = (${isNoRoom})(String(error.message)); } catch {}
+      said[said.length] = out ?? (isOver ? ['endless'] : isFull ? ['memory'] : error && turned ? ['threw', name] : ['beside']);
     }
     return stringify(${objects.length ? '[said, held]' : 'said'});
   };
@@ -195,6 +199,7 @@ return $c1spell(vm(${given.join(', ')}));
     } catch (e) {
       if ($c1stopped) return ['stopped', String(e?.message)];
       if (/^went round more often/.test(e?.message)) return ['endless'];
+      if ((${isNoRoom})(String(e?.message))) return ['memory'];
       return ['threw', String(e?.name), String(e?.message)];
     }
   })());
@@ -234,6 +239,7 @@ export const inputText = (changes) =>
  *   unchanged  [{ name, why, isInput }]: what no trial changed, or what was changed without an effect
  *   answers    how many different ones the script gave for those that stayed
  *   isConstant whether the script gave the recorded answer for all that stayed, which proves next to nothing
+ *   largest    if there is one, no larger number was tried, because of the memory
  *   isEnough   whether at least LEAST stayed, with different answers, and with every input changed in one of them or
  *              without effect
  * `detail`, `differs` and `unchanged` can hold text of the page, everything else never does.
@@ -242,8 +248,17 @@ export async function tryNewInputs(records, lifted, made, runScript) {
   const trial = prepare(records, lifted, made);
   if (trial.why) return trial;
   const { entry, source, names, most } = trial;
-  const scriptSays = async (some, more = {}) =>
-    read(await runScript(scriptFor(source, some, { nth: entry.frame.nth, loop: entry.loop.nth, ...more })));
+  let how = {}; // Of the last run
+  const ask = async (text) => read(await runScript(text, (how = {})));
+  const scriptSays = (some, more = {}) =>
+    ask(scriptFor(source, some, { nth: entry.frame.nth, loop: entry.loop.nth, ...more }));
+  const large = takesMemory(made.code, source);
+  if (large?.isBuffer) {
+    // The recorded input first, which tells whether this test program has a limit.
+    await scriptSays([[]]);
+    if (!how.isLimited)
+      return { why: `it makes ${large.name} as large as a value says, and nothing limits the memory` };
+  }
   const objects = entry.objects.map(({ path }) => path.map(String));
   if (objects.length) {
     const [, contents = []] = (await scriptSays([[]], { objects })) ?? [];
@@ -252,10 +267,14 @@ export async function tryNewInputs(records, lifted, made, runScript) {
   const used = entry.inputs.filter(({ params, cells }) => params.length + cells.length);
   const unused = entry.inputs.filter((i) => !used.includes(i));
   const lists = entry.objects.filter((l) => l.isHeld && l.isList);
-  const inputs = changesFor({ inputs: used, lists, compared: comparedIn(made.code) }, most);
-  const beside = unused.length ? changesFor({ inputs: unused, lists: [] }, Math.min(most, MOST_UNUSED)).slice(1) : [];
+  const largest = large ? LARGEST : undefined;
+  const inputs = changesFor({ inputs: used, lists, compared: comparedIn(made.code), largest }, most);
+  const beside = unused.length
+    ? changesFor({ inputs: unused, lists: [], largest }, Math.min(most, MOST_UNUSED)).slice(1)
+    : [];
   // Once more without a change at the end: what one input leaves behind must not change the next one.
   const script = await scriptSays([...inputs, ...beside, []]);
+  if (!script && how.why === 'memory') return { why: 'with other inputs the script needed more memory than allowed' };
   if (!script) return { why: 'the script does not run outside of its page' };
   // Where the script did not come to an end, or not to its VM, the program has nothing to be compared with.
   const isAnswer = (n) => n === 0 || /^(gave|threw)$/.test(script[n]?.[0]);
@@ -263,7 +282,8 @@ export async function tryNewInputs(records, lifted, made, runScript) {
   // Each round of the program is at least one step of the script, so with this limit an endless one is a fault.
   const rounds = Math.max(...script.map(([, , steps = 0]) => steps)) + 1000;
   const program = programFor(made, lifted, entry, asked, rounds);
-  const answers = program && read(await runScript(program));
+  const answers = program && (await ask(program));
+  if (!answers && how.why === 'memory') return { why: 'with other inputs the program needed more memory than allowed' };
   if (!answers) return { why: 'the program could not be run' };
   const said = inputs.map((changes) => answers[asked.indexOf(changes)] ?? ['not run']);
   const fault = unlikeRecorded(lifted.runs[0], script, said[0]);
@@ -273,7 +293,7 @@ export async function tryNewInputs(records, lifted, made, runScript) {
   const rare = unused.filter((_, n) => others.unchanged[n].isInput).slice(0, MOST_ENTRIES);
   if (rare.length && !others.differing.length) {
     // Each of them alone, as often as it takes.
-    const more = rare.flatMap((one) => changesFor({ inputs: [one], lists: [] }, 2 * LEAST + 1).slice(1));
+    const more = rare.flatMap((one) => changesFor({ inputs: [one], lists: [], largest }, 2 * LEAST + 1).slice(1));
     const again = (await scriptSays([[], ...more, []])) ?? [];
     if (again.length > more.length)
       others = withoutProgram(unused, [...beside, ...more], script[0], [
@@ -306,6 +326,7 @@ export async function tryNewInputs(records, lifted, made, runScript) {
     unchanged,
     answers: found.answers.size,
     isConstant,
+    largest,
     isEnough: !differs && !isConstant && found.stayed.length >= LEAST && !unchanged.some((u) => u.isInput),
   };
 }
@@ -348,6 +369,7 @@ function compare(inputs, script, said) {
   for (let n = 1; n < inputs.length; n++) {
     const [s, p] = [script[n], said[n]];
     if (p[0] === 'stopped') found.left++;
+    else if (p[0] === 'memory') found.beside++;
     else if (s[0] === 'gave' && isEqual(s, p)) {
       found.stayed.push(inputs[n]);
       found.answers.add(s[1]);

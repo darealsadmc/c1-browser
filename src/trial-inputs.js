@@ -81,13 +81,15 @@ export function comparedIn(code) {
 
 /**
  * `inputs` and `lists` are those of src/trial-entry.js, `compared` what comparedIn() gives. The first one changes
- * nothing. At most `most` of them.
+ * nothing. At most `most` of them, without numbers beyond `largest`.
  */
-export function changesFor({ inputs, lists, compared = [] }, most) {
+export function changesFor({ inputs, lists, compared = [], largest = Infinity }, most) {
   const random = new Choice(SEED);
   const out = [[]];
   const known = new Set(['[]']);
+  const isLarge = ({ value: v }) => (isNumber(v) || typeof v === 'bigint') && (v > largest || v < -largest);
   const add = (changes) => {
+    if (changes.some(isLarge)) return;
     const key = JSON.stringify(
       changes.map(({ path, value, length }) => [
         path.map(String),

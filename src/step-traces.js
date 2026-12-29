@@ -8,6 +8,7 @@ import { findRecording } from './opened.js';
 import { recordBytes } from './record-writer.js';
 import { readRecording, RecordingReader } from './recording.js';
 import { leftNote } from './replay.js';
+import { NO_MEMORY } from './run-script.js';
 import { Threads } from './step-threads.js';
 import { madeNotes, traceRun, unreached } from './trace-run.js';
 
@@ -36,6 +37,7 @@ export async function traceOf(source, fetch, most, keep) {
     await promisify(execFile)(program, args, { cwd: HOOK(), timeout: PATIENCE }).catch((e) => {
       // What the clock cut off is another trace on another day.
       if (e.killed) throw new Error('The script ran for too long');
+      if (e.code === NO_MEMORY) throw new Error('The script needed more memory than the V8 test program may take');
       if (!fs.existsSync(out)) throw new Error(`The script failed: ${e.stdout}`);
     });
     // For texts that the steps hold only the beginning of, see src/long-texts.js.

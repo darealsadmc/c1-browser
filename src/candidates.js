@@ -238,18 +238,19 @@ const countsOf = (trial) =>
 function whyOf(trial) {
   if (!trial) return ONLY_THAT;
   if (trial.why) return `${ONLY_THAT}: ${trial.why}`;
-  const { tried, stayed, answers, left, differs, beside } = trial;
+  const { tried, stayed, answers, left, differs, beside, largest } = trial;
   if (differs?.isUnused) return 'it does not use an input that decides about the result';
   if (differs) return `for ${differs.count} of ${tried} other inputs it gives something else than the script`;
   if (!tried) return 'nothing that it takes could be changed';
   const rest = [left && `${left} led to something nobody recorded`, beside && `${beside} say nothing`].filter(Boolean);
+  const small = largest ? `. No number beyond ${largest} was tried, because it makes something that large` : '';
   const said = `for ${stayed} of ${tried} other inputs it gives the same as the script, ${answers} different answer${answers === 1 ? '' : 's'}${rest.map((r) => `, ${r}`).join('')}`;
-  if (trial.isEnough) return said;
-  if (stayed < LEAST) return `${said}. ${LEAST} would have to`;
+  if (trial.isEnough) return said + small;
+  if (stayed < LEAST) return `${said}. ${LEAST} would have to${small}`;
   const but = trial.isConstant
     ? 'every one gave the recorded answer'
     : 'a part of the input was changed in none of them';
-  return `${said}. But ${but}`;
+  return `${said}. But ${but}${small}`;
 }
 
 const reasonOf = ({ against, doubts, tried }) =>
