@@ -5,6 +5,8 @@ import { Causes } from './cause.js';
 import { Totals, newCalls } from './counts.js';
 import { LastCounts } from './last-counts.js';
 import { Buffer } from './platform.js';
+import { Places } from './places.js';
+import { PropertyReads, nameAt } from './property-reads.js';
 import { RecordingReader } from './recording.js';
 import { didOf, readCall } from './wasm.js';
 
@@ -26,6 +28,10 @@ const REFUSED = {
 export const refusal = text => [...new Set([...text.matchAll(/\bEXCLUDE_([A-Z_]+)/g)].map(m => REFUSED[m[1]] ?? `the browser's rule ${m[1]}`))].join('; ');
 const PEER_DATA = { 1: 'text', 2: 'binary', 3: 'description', 4: 'candidate' }; // Of WebRTC, see engine/record_format.h
 const AT_ONCE = 20;
+const BY_NAME = 1; // In the flags of ApiCall: no function was called, a property was named
+const DONE_BY_NAME = { setItem: 'set by name', removeItem: 'deleted by name' };
+const STORED = { name: 'Storage.getItem', group: 'Storage' };
+const isStored = ({ counted }) => counted.api.replace(' by name', '') === STORED.name;
 const PATIENCE = 3000; // The verdict comes from another process, some 100 ms after the write.
 
 // What the watched interfaces in engine/api_calls.h tell a page about its visitor. The first match wins.
@@ -57,8 +63,16 @@ const worldName = r => r.name || `${r.world <= 11 ? "Brave itself" : "an extensi
 
 export class EngineItems {
   #reader; #bad = []; #scripts = new Map(); #realms = new Map(); #functions = new Map(); #outside = new Map(); #asked = new Map(); #sampled = new Set(); #sent = new Map(); #early = new Map(); #undecided = []; #newest = 0; #causes = new Causes(); #workers = new Set(); #totals = new Totals(); #last = new LastCounts(); #keep;
-  // `keep` stores a script and returns its number in the store.
-  constructor(keep = () => undefined, reader = new RecordingReader()) { this.#keep = keep; this.#reader = reader; }
+  #byName = new PropertyReads();
+  #uncounted = new Set(); // Threads of an older browser, whose last numbers of calls are not written
+  #scriptOf;
+  #namesRead = new Map(); // By place
+  // `keep` stores a script and returns its number in the store, `scriptOf` gives what has a number: { source, line, column }.
+  constructor(keep = () => undefined, reader = new RecordingReader(), scriptOf = () => undefined) {
+    this.#keep = keep;
+    this.#reader = reader;
+    this.#scriptOf = scriptOf;
+  }
   seen = () => {}; // Hears every record before it is understood.
   nextPart() { this.#reader.nextPart(); }
   finish() { return [...this.#reader.finish(), ...this.#bad]; }
@@ -94,7 +108,12 @@ export class EngineItems {
     return { ...i, why: [{ what: did, who: i.who }, ...(i.from ? [{ what: 'sent by', who: i.from.who ?? { url: i.from.url } }] : []), ...stack.slice(1).map(who => ({ what: 'called from', who })), ...(deeper ? [{ gap: 'more callers than are kept' }] : []), ...why] };
   }
   // What was still waiting for a verdict when the recording ended.
-  rest() { const out = new Map(); this.#release(out, true); this.#untold(out, this.#last.rest()); return [...out.values()]; }
+  rest() { const out = new Map(); this.#release(out, true); this.#restOver(out); return [...out.values()]; }
+  #restOver(out) {
+    const left = this.#last.rest();
+    this.#untold(out, left);
+    for (const at of this.#byName.threads) this.#threadOver(out, at, [], undefined, left);
+  }
   // Time is measured in the recording: a busy computer can hand us the verdict late, although it came at once. When the recording says
   // nothing more, our own clock decides.
   #release(out, all = false) {
@@ -111,9 +130,19 @@ export class EngineItems {
     if (r.kind === 'FunctionSeen') this.#functions.set(`${at}:${f.script}:${f.line}:${f.column}`, { fn: f.name, ...(f.end && { range: [f.offset, f.end] }) });
     if (r.kind === 'RealmBegin') this.#realms.set(`${at}:${r.realm}`, f);
     if (r.kind === 'StreamBegin' && f.type === 'worker') this.#workers.add(at);
-    if (r.kind === 'StreamBegin') this.#last.begin(at, r.process, f.flags ?? 0);
-    if (r.kind === 'StreamEnd') { this.#untold(out, this.#last.end(at)); return; }
-    if (r.kind === 'RingEnd') { this.#untold(out, this.#last.gone(r.process, { counting: f.total, lost: f.count })); return; }
+    if (r.kind === 'StreamBegin') {
+      this.#last.begin(at, r.process, f.flags ?? 0);
+      if (!this.#last.knows(at)) this.#uncounted.add(at);
+    }
+    if (r.kind === 'StreamEnd') { this.#threadOver(out, at, this.#last.end(at), r); return; }
+    if (r.kind === 'RingEnd') {
+      const left = this.#last.gone(r.process, { counting: f.total, lost: f.count });
+      this.#untold(out, left);
+      for (const thread of this.#byName.threads) if (thread.startsWith(`${r.process}:`)) this.#threadOver(out, thread, [], r, left);
+      return;
+    }
+    if (r.kind === 'AnswerText') { this.#byName.text(at, r.realm, f); return; }
+    if (r.kind === 'Answers') { this.#readByName(out, r, at); return; }
     if (r.kind === 'Counts') { this.#counts(out, r, at); return; }
     if (r.kind === 'Cause') { this.#causes.add(at, f, this.#named(at, f.stack), { ...this.#scripts.get(`${at}:${f.script}`), inWorker: this.#workers.has(at) }); return; }
     if (r.kind === 'CookieOutcome') { this.#verdict(r, out); return; }
@@ -170,10 +199,12 @@ export class EngineItems {
       return;
     }
     if (r.kind === 'ApiCall') {
+      this.#byName.call(at, r.realm, f);
       // Calls that are only counted say nothing about the visitor; they stay in the recording.
       const word = /^(get|set) /.exec(f.name)?.[1], made = !f.api || f.api === f.name, listens = f.name === 'addEventListener' ? String(f.arguments?.[0]?.value ?? '') : /^set on(.+)/.exec(f.name)?.[1];
       const api = listens !== undefined ? `listener for ${listens}` : made ? `new ${f.name}` : `${f.api}.${word ? f.name.slice(4) : f.name}`, group = groupOf(made ? f.name : api);
-      const counted = { api: `${f.api}.${f.name}`, name: f.name === 'addEventListener' ? 'EventTarget.addEventListener' : api, group };
+      const isNamed = !!(f.flags & BY_NAME);
+      const counted = { api: `${f.api}.${f.name}${isNamed ? ' by name' : ''}`, name: f.name === 'addEventListener' ? 'EventTarget.addEventListener' : api, group };
       const known = this.#last.knows(at), fresh = known ? this.#last.call(at, { sequence: r.sequence, ...f }, counted, where) : newCalls(f.count);
       const total = !known && this.#totals.add(at, counted.api, f.total, r.time / 1e6);
       if (total) this.#count(out, counted, { ...total, ...where, time: total.time });
@@ -186,7 +217,7 @@ export class EngineItems {
       // Every record is an event of its own: what came between two equal calls is part of the trace.
       const raw = { value: f.value, kind: f.valueKind, args: (f.arguments ?? []).map(a => a.value), kinds: (f.arguments ?? []).map(a => a.kind), mark: where.mark };
       if (f.edge) this.#asked.set(`${at}:${f.edge}`, { kind: 'take', group, name: api, raw, ...where });
-      out.set(`api:${where.mark}`, { kind: 'take', group, name: api, how: listens !== undefined ? 'added a' : word === 'set' ? 'set' : word ? 'read' : 'called', count: fresh, raw, ...where,
+      out.set(`api:${where.mark}`, { kind: 'take', group, name: api, how: isNamed ? (DONE_BY_NAME[f.name] ?? 'read by name') : listens !== undefined ? 'added a' : word === 'set' ? 'set' : word ? 'read' : 'called', count: fresh, raw, ...where,
         ...(group !== 'Storage' && { value: show(f.value, f.valueKind), args: (f.arguments ?? []).map(a => show(a.value, a.kind)) }) });
       return;
     }
@@ -208,7 +239,79 @@ export class EngineItems {
     const { calls, lines } = this.#last.counts(at, r.realm, f);
     const where = { time, since, frame: realm.frame, url: realm.url, mark: [r.process, r.stream, r.sequence], ...(realm.url && !realm.frame && { worker: realm.url }), ...(realm.world !== undefined && { world: worldName(realm) }) };
     for (const { counted, n } of calls) this.#count(out, counted, { ...where, n });
+    const called = calls.filter(isStored).reduce((sum, { n }) => sum + n, 0);
+    this.#countByName(out, this.#byName.counted(at, r.realm, called), where);
     for (const { sequence, n } of lines) out.set(`later:${at}:${sequence}:${r.sequence}`, { kind: 'later', of: [r.process, r.stream, sequence], n, time });
+  }
+  #countByName(out, n, where) {
+    if (n) this.#count(out, STORED, { ...where, n });
+  }
+  // Values that a page read as localStorage.name. The recording has them among the answers for a replay, with the line but
+  // without what started it, and the time is the one when they were written down.
+  #readByName(out, r, at) {
+    const realm = this.#realms.get(`${at}:${r.realm}`) ?? {};
+    const place = { frame: realm.frame, url: realm.url, time: r.time / 1e6 };
+    const isWorker = realm.url && !realm.frame;
+    for (const { id, place: line, count, value, again } of this.#byName.answers(at, r.realm, r.fields.value, r.sequence)) {
+      const mark = [r.process, r.stream, id];
+      if (again) {
+        const key = `later:${mark}:${r.sequence}`;
+        const n = again + (out.get(key)?.n ?? 0);
+        out.set(key, { kind: 'later', of: mark, n, time: place.time });
+        continue;
+      }
+      const stack = this.#named(at, [line]);
+      const name = this.#nameRead(stack[0]);
+      const raw = {
+        value,
+        kind: value === undefined ? 'null' : 'string',
+        args: name === undefined ? [] : [name],
+        kinds: name === undefined ? [] : ['string'],
+        mark,
+      };
+      out.set(`api:${mark}`, {
+        kind: 'take',
+        group: STORED.group,
+        name: STORED.name,
+        how: 'read by name',
+        count,
+        raw,
+        who: stack[0],
+        stack,
+        cause: [at, 0],
+        ...place,
+        mark,
+        ...(isWorker && { worker: realm.url }),
+        ...(realm.world !== undefined && { world: worldName(realm) }),
+      });
+    }
+  }
+  // Written there as .name or ['name'], or nothing when the name was worked out.
+  #nameRead(who) {
+    const place = `${who.script}:${who.line}:${who.column}`;
+    if (!this.#namesRead.has(place)) {
+      const script = this.#scriptOf(who.script);
+      const isText = typeof script?.source === 'string';
+      const offset = isText ? new Places(script.source, script).offsetOf(who) : undefined;
+      this.#namesRead.set(place, isText ? nameAt(script.source, offset) : undefined);
+    }
+    return this.#namesRead.get(place);
+  }
+  #threadOver(out, at, left, r, all = left) {
+    this.#untold(out, left);
+    const unsaid = all.filter(isStored).reduce((sum, { n }) => sum + n, 0);
+    for (const [number, n] of this.#byName.end(at, { unsaid, counts: !this.#uncounted.has(at) })) {
+      const realm = this.#realms.get(`${at}:${number}`) ?? {};
+      const isWorker = realm.url && !realm.frame;
+      this.#countByName(out, n, {
+        time: r ? r.time / 1e6 : this.#newest,
+        frame: realm.frame,
+        url: realm.url,
+        mark: [...at.split(':').map(Number), 0],
+        ...(isWorker && { worker: realm.url }),
+        ...(realm.world !== undefined && { world: worldName(realm) }),
+      });
+    }
   }
   // What a thread could not say itself any more, but its other records do.
   #untold(out, list) {

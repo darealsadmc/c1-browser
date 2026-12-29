@@ -50,7 +50,7 @@ export class Session {
   #calls = new Map(); // Events of API calls by thread and number of their record
   #crashes = new Map(); // By page, until it is loaded again
   #flows = new Flows(this);
-  #engine = new EngineItems(s => this.#keepScript(s));
+  #engine = new EngineItems(s => this.#keepScript(s), undefined, (id) => this.scripts[id]);
   #wire = new Wire();
   #peers = new Peers();
   #peerItems = new Map();
