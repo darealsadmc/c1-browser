@@ -48,7 +48,7 @@ function checkText(x) {
 }
 
 test('a hostile page cannot put its words outside the marks, in any command', { timeout: 110000 }, async t => {
-  const { store, home } = await hostile(t), h = harness(store, { mask: false, typed: true }), id = r => JSON.parse(JSON.stringify(r));
+  const { store, home } = await hostile(t), h = harness(store, { mask: true, typed: true }), id = r => JSON.parse(JSON.stringify(r));
   const [run] = await h.call('capture', { url: home, headless: true, label: 'x' }), o = await h.call('watch', { url: home, seconds: 6, headless: true, shields: false, label: 'y' });
   const answers = { capture: run, watch: o, show: await h.call('show', { id: run.id }), search: await h.call('search', { text: CANARY, limit: 500 }), instances: await h.call('instances') };
   assert.equal(run.gaps, 0, 'a page with a worker and frames of another site is captured without waiting for the time limit');
