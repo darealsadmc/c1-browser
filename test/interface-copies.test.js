@@ -13,7 +13,7 @@ const LONG = 'long body '.repeat(30_000);
 test('a request is copied whole or not at all', { skip, timeout: 60000 }, async (t) => {
   const site = new Site();
   site.request(null, `${HOME}whole`, { method: 'POST', body: LONG });
-  site.request(null, `${HOME}part`, { method: 'POST', body: 'abc', headers: 'Content-Length: 1240\n' });
+  site.request(null, `${HOME}short`, { method: 'POST', body: 'abc', headers: 'Content-Length: 1240\n' });
   const file = `${folderOf(t)}/a.c1rec`;
   fs.writeFileSync(file, site.end());
   const server = await serveInterface(file);
@@ -48,8 +48,20 @@ test('a request is copied whole or not at all', { skip, timeout: 60000 }, async 
   await press('cURL (cmd)');
   await until('where to go instead', () => said('cURL (cmd)'), (s) => /PowerShell/.test(s)); // prettier-ignore
 
-  await open('part');
+  await open('short');
   await press('cURL (bash)');
   await until('what is missing', () => said('cURL (bash)'), (s) => s === '1,237 bytes missing'); // prettier-ignore
+  assert.equal(await c1('window.copied'), undefined);
+  await press('cURL (bash)');
+  await until('its name again', () => said('cURL (bash)'), (s) => s === 'cURL (bash)'); // prettier-ignore
+
+  // Closed before the body came: nothing is copied any more.
+  await open('whole');
+  await c1(
+    `(document.querySelector('[data-copy="fetch"]').click(), document.querySelector('.request-head .close').click())`,
+  );
+  await open('short');
+  await press('fetch');
+  await until('the answer after it', () => said('fetch'), (s) => /missing/.test(s)); // prettier-ignore
   assert.equal(await c1('window.copied'), undefined);
 });

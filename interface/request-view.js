@@ -114,9 +114,11 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
     button('×', close, { class: 'plain close', title: 'Close (Esc)' }),
   );
 
-  // The body in the panel can be a part of it, so all of it is asked for.
+  // The body in the panel can be a part of it, so all of it is asked for. Another request opened meanwhile ends it:
+  // the clipboard does not change behind the back of somebody who went on.
   async function copyCommand(name, node) {
     const whole = await ask({ ask: 'upload', id: item.id });
+    if (!node.isConnected) return;
     const { make, instead } = COMMANDS[name];
     const text = whole.isCut || whole.error ? undefined : make(item, { sentHeaders: asked, upload: whole.upload });
     // A browser lets a page copy for a few seconds after a press.

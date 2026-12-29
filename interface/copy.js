@@ -6,11 +6,25 @@
 // Characters that end a paste or a line, start a completion, or show a text in another order than it has.
 const ACTS = /[\0-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/;
 const each = new RegExp(ACTS, 'g');
-const byteOf = (b) => `\\x${b.toString(16).padStart(2, '0')}`;
-const bytesOf = (text) => Array.from(new TextEncoder().encode(text), byteOf).join('');
+// Bytes as \x00\xff. Written as bytes itself, because a body can have twenty million of them.
+function numbers(bytes) {
+  const digits = new TextEncoder().encode('0123456789abcdef');
+  const out = new Uint8Array(4 * bytes.length);
+  let at = 0;
+  for (const b of bytes) {
+    out[at++] = 0x5c;
+    out[at++] = 0x78;
+    out[at++] = digits[b >> 4];
+    out[at++] = digits[b & 15];
+  }
+  return new TextDecoder().decode(out);
+}
+const bytesOf = (text) => numbers(new TextEncoder().encode(text));
+const known = new Map(); // Sign -> its bytes. A long body has the same few signs a million times
+const signOf = (c) => known.get(c) ?? known.set(c, bytesOf(c)).get(c);
 // In $'...' the quote and the ! are written as numbers, because the history of bash looks for a ! and does not know
 // that a quote behind a \ ends nothing.
-const quoted = (s) => (ACTS.test(s) ? `$'${s.replaceAll('\\', '\\\\').replaceAll(/['!]/g, bytesOf).replaceAll(each, bytesOf)}'` : `'${s.replaceAll("'", `'\\''`)}'`); // prettier-ignore
+const quoted = (s) => (ACTS.test(s) ? `$'${s.replaceAll('\\', '\\\\').replaceAll(/['!]/g, signOf).replaceAll(each, signOf)}'` : `'${s.replaceAll("'", `'\\''`)}'`); // prettier-ignore
 /** A value as JSON in which no character is left that a terminal acts on. */
 export const plainJson = (value, space) => JSON.stringify(value, null, space).replaceAll(/[\x7f-\x9f\u2028-\u202e\u2066-\u2069]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`); // prettier-ignore
 
@@ -50,7 +64,7 @@ export function asCurl({ method, url }, details = {}) {
   const curl = parts.filter(Boolean).join(' \\\n  ');
   if (!upload || isShort) return curl;
   if (isText) return `printf %s ${quoted(upload.text)} | ${curl}`;
-  const all = upload.text === undefined ? upload.hex.replaceAll(/../g, '\\x$&') : bytesOf(upload.text);
+  const all = upload.text === undefined ? numbers(Uint8Array.fromHex(upload.hex)) : bytesOf(upload.text);
   return `printf '${all}' | ${curl}`;
 }
 export function asFetch({ method, url }, { sentHeaders, upload } = {}) {
