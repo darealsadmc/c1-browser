@@ -28,6 +28,18 @@ const same = (a, b) => fs.existsSync(b) && fs.readFileSync(a).equals(fs.readFile
 const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, '-c', 'core.autocrlf=false', ...args], { encoding: 'utf8', maxBuffer: 1 << 28 });
 const patches = () => ({ 'brave.patch': git(brave, 'diff', '--no-color'), 'chromium.patch': git(src, 'diff', '--no-color', '--', ...CHROMIUM), 'v8.patch': git(path.join(src, 'v8'), 'diff', '--no-color', '--', ...V8), 'perfetto.patch': git(path.join(src, 'third_party/perfetto'), 'diff', '--no-color', '--', ...PERFETTO) });
 
+// One line of V8's build file that a release build needs. Brave changes other lines of that file,
+// so `save` leaves this patch alone.
+const RELEASE = path.join(here, 'patches/v8-release.patch');
+function hasReleaseLine() {
+  try {
+    execFileSync('git', ['-C', path.join(src, 'v8'), '-c', 'core.autocrlf=false', 'apply', '--reverse', '--check', RELEASE], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const what = process.argv[2];
 if (what === 'copy') {
   const changed = ours.filter(([a, b]) => !same(a, b));
@@ -46,5 +58,6 @@ if (what === 'copy') {
 } else if (what === 'check') {
   const off = ours.filter(([a, b]) => !same(a, b)).map(([a]) => path.relative(here, a));
   for (const [name, text] of Object.entries(patches())) { const f = path.join(here, 'patches', name); if (!fs.existsSync(f) || fs.readFileSync(f, 'utf8') !== text) off.push(`patches/${name}`); }
+  if (!hasReleaseLine()) off.push('patches/v8-release.patch, which is not in the tree');
   console.log(off.length ? `out of step: ${off.join(', ')}` : 'in step'); process.exitCode = off.length ? 1 : 0;
 } else throw new Error('usage: engine.js copy | save | check');

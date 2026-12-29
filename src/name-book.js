@@ -26,6 +26,18 @@ function onlyPlace(text, part) {
   return at >= 0 && text.indexOf(part, at + 1) < 0 ? at : undefined;
 }
 
+// What is known about a name that was given somewhere else. The same code can still call something else there.
+// What somebody agreed to is the name of the old code, so its state stays `there`.
+const carriedTo = (entry) => ({ ...entry, carried: true, state: 'carried', there: entry.state });
+
+function carriedNote(kind, { script, outside, there }) {
+  const state = there ? `, where it is ${there}` : '';
+  const from = `carried over from ${script ? `script ${script.slice(0, 8)}` : 'another version'}${state}, not proven here`;
+  if (kind === 'handler') return `${from}: the handler looks the same`;
+  const names = outside?.length ? `. ${outside.length} names it takes from outside were not compared` : '';
+  return `${from}: the code is the same${outside ? names || ', and it takes nothing from outside' : ''}`;
+}
+
 // The copy has the same entries as the lines, sorted into names, checks and marks. An older one has no marks.
 function copiedIn(text) {
   try {
@@ -153,9 +165,9 @@ export class NameBook {
   }
 
   /** Keeps a mark: { on, color, text, about, by, person }, see name-lines.js. */
-  mark(m) {
+  mark({ place, ...m }) {
     this.refresh();
-    this.marks.insert({ ...m, created: this.#now() });
+    this.marks.insert({ ...m, created: this.#now() }, place);
     this.#exchange();
   }
   /** Takes in what others wrote since the last look. */
@@ -203,7 +215,7 @@ export class NameBook {
       for (const entry of list) {
         const { opcode, why = 'it was not explained when it was named' } = match.handlers.get(entry.opcode) ?? {};
         if (opcode === undefined) unsure.push({ entry, why });
-        else if (!names.has(opcode)) names.set(opcode, { ...entry, carried: true });
+        else if (!names.has(opcode)) names.set(opcode, carriedTo(entry));
       }
     }
     return { names, unsure };
@@ -244,7 +256,8 @@ export class NameBook {
         const range = at === undefined ? this.#same.find(text, script) : { from: at, to: at + text.length };
         if (!range) continue;
         if (functions.some((f) => f.script === script && f.from === range.from && f.to === range.to)) continue;
-        functions.push({ script, places, ...range, entry: { ...entry, carried: true } });
+        const outside = this.#same.outsideOf(text);
+        functions.push({ script, places, ...range, entry: { ...carriedTo(entry), outside } });
       }
     }
     this.#placed.set(session, { stamp, functions });
@@ -289,7 +302,7 @@ export class NameBook {
   }
 
   /** An entry as an agent reads it. What agents wrote may have been put into their mouth by a page. */
-  told({ number, kind, opcode, state, created, by, person, name, note, refs, checks, earlier = [], carried }) {
+  told({ number, kind, opcode, state, created, by, person, name, note, refs, checks, earlier = [], carried, ...more }) {
     return {
       id: number,
       kind,
@@ -298,7 +311,7 @@ export class NameBook {
       state,
       means: NAME_STATES[state],
       created,
-      ...(carried && { note: 'given to another version of this code, where it does the same' }),
+      ...(carried && { note: carriedNote(kind, more) }),
       data: fromPage('note', {
         name,
         does: note ?? undefined,

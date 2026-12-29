@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { choosePages } from './pages-of.js';
 import { COMPARED, difference, headOf, slice, VIEWS } from './slice.js';
 import { fromPage } from './untrusted.js';
+import { differentValues } from './whole-values.js';
 
 // What slice.js reads: the events of the chosen pages, and digests of what was sent.
 export function sliceSource(opened, page) {
@@ -17,7 +18,8 @@ export function sliceSource(opened, page) {
   const numbered = items.map((i) => ({ ...i, event: opened.eventOf(i) }));
   const totals = opened.session.totals.filter((t) => !t.world && ids.has(t.page));
   const { least, untold } = opened.session;
-  return { items: numbered, totals, least, untold, site: chosen[0].url, uploads, zero: opened.started };
+  const different = (list) => differentValues(opened.session, list);
+  return { items: numbered, totals, least, untold, site: chosen[0].url, uploads, zero: opened.started, different };
 }
 
 // The rows of one question: a slice, or a difference when a second stretch or recording is named.

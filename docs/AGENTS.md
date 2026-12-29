@@ -34,6 +34,42 @@ The engine keeps the rights and writes down what an agent did. The tools (`src/`
 
 What this does not hold back: a hidden site that is reached under another name (its IP address, a translation or proxy service), text of a
 hidden site that a person copied and an agent pastes, and what a site's own code does in its other tabs because of an agent.
+In a recording the place counts in which something ran, not the address of its script: code from `eval`, `about:srcdoc` and blobs belong to
+the frame or worker they run in. One of which neither origin, address nor maker is known is left out while any site is hidden, and `gaps`
+counts it (`src/hidden-places.js`).
+
+What a hidden place did reaches a shown page: a frame sends it a message, a script of the hidden site calls into it, a server sends a request
+on. There the stack and the chain of causes say `hidden` and nothing else: no name, address, line or function, one word however long the way
+through it was. The same word stands for its address in a header or as the target of a redirect.
+
+A saved session is held to the same list. When it is saved, every event, script, request, message of a socket and text of a page gets a
+column `place`: the sites it is of, `[]` for none, and `unknown` in it when nothing says whose it is. That does not depend on what is hidden,
+so hiding a site later counts for what is saved already. `places` of the session lists all sites that have anything to do with it, also those
+that are only named: a caller, a header, a redirect. One function decides, `isOut()` in `src/hidden-places.js`, and the store asks it itself
+(`src/asker.js`): while an agent asks and a site is hidden, no query gives a row of a hidden place, and the bytes of a digest are read only
+when a row that may be shown has them. A verb that forgets to ask can therefore tell nothing. The few files that read all rows are named with
+their reason in `test/one-decision.test.js`.
+
+- `overview`, `events`, `why`, `value`, `source`, `scripts` and `sensors` answer a session with a hidden site from its recording.
+- `show`, `request` and `page` by its number, `diff` and everything that replays it are refused (`src/held-back.js`).
+- `calls` leaves out the pages and workers of a hidden site by the address that stands with their recorded answers, and counts them.
+- `body` by digest gives what a shown place has too, and refuses what only a hidden one has.
+- A session that began on a hidden site is in no list.
+- A session saved by an earlier version has no places. While any site is hidden it answers from its recording, and where that cannot answer, or is
+  not there, the refusal says how to save it again: `import` its `.c1rec` file, or open the page once more.
+- `marks`, `names` and `notebook` leave out what points to something hidden, and `left_out` counts it: a mark on such an event or script, a name
+  in such a script, a note that refers to such an event, request, script or session, now or before it was revised, and a note whose target is a
+  hidden site. `in_no_session` counts apart the marks and names on a script or an event that no saved session has. What a person or an agent
+  wrote elsewhere is not searched: a note without a reference that merely mentions the site is shown.
+- `seen_before`, `codes` and `check_code` read the rows of all sessions. `sessions_left_out` counts those they could not read, or not whole, so
+  that "new" is not taken for "never seen". `search` says it in `not_searched`.
+
+What a browser without the recorder saves gets its places from the debugging interface (`src/debugger-places.js`): from the frame of each request
+and script. Where it does not name the frame, the thing is of all frames of that page.
+
+A shown page can itself know the address of a hidden one: in its HTML, in a value it read, in a list of allowed sites without `https://`.
+That is content of the shown page and is not searched for names. test/hidden-everywhere.test.js asks every verb that answers from a file,
+test/hidden-browser.test.js every one that acts in the open browser or starts one.
 
 ## Secrets of the person
 
@@ -179,6 +215,11 @@ the person said yes. This holds on every level of rights, because an address alo
 - A client without such a dialog, and Claude Code without a person (`claude -p`), gets a refusal that says what the person can do.
   `c1 mcp --any-site` turns the question off, for work that runs alone.
 - What an agent writes into the notebook is a suggestion until a test in a replay supports it or a person confirms it.
+- Both belong to the words and the evidence they were given for. When one of them changes, the entry begins again: `note` says who
+  changed it, when, and what it was before, and `revised` keeps the earlier versions. No test overrules what a person decided.
+- Every answer about a session says in `evidence` whether it was seen live, in a replay, or read from a file, for two recordings one after
+  the other, and whether it was run again offline for this answer. It is added in one place (`src/evidence.js`), so a new tool has it by
+  itself. `search` and `body` with a digest do not have it, because the same text can stand in several sessions.
 
 What this does not hold back: what an agent types into a page or runs in it, on a site it may use, and links it follows there. A page that
 has already talked an agent into something can get it to write down there what it knows from elsewhere.
@@ -214,6 +255,7 @@ whether somebody else's name is right. All agents and people of one data folder 
   its first and last character, for a handler the first character of the interpreter and the opcode.
 - It stands behind `//` in the listings of `vm` and `payload`, as `named` in the list of opcodes, and as `known_as` beside every place in
   code in any answer. A `?` means that nobody else has agreed so far, or that somebody does not.
+- What was agreed to is the name of that code. In another version of the code its state is `carried`, with a `?`, until it is named there.
 - What a person says counts more than what agents say, and among agents the last name counts that nobody disputes. An agent cannot check
   its own name. `by` is what the agent calls itself, and nothing proves it: it keeps agents apart that work together, no more.
 - Nothing is deleted. Earlier names are in the answer of `names`.

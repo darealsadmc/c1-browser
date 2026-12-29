@@ -13,6 +13,7 @@ const { siteName } = await pageModule('agents.js');
 test('a site is named the way people write it', () => {
   assert.equal(siteName(' https://Shop.example/login?x=1 '), 'shop.example');
   assert.equal(siteName('localhost:8080'), 'localhost:8080');
+  for (const same of ['.shop.example', '*.shop.example', 'shop.example.']) assert.equal(siteName(same), 'shop.example', same);
   for (const wrong of ['', '   ', 'file:///C:/x', 'a b']) assert.equal(siteName(wrong), '', wrong);
 });
 
@@ -48,7 +49,7 @@ test('the person opens and closes the way in, and an agent cannot reach the sett
   await agent.send('Page.navigate', { url: 'chrome://settings/' }, sessionId).catch(() => {});
   await assert.rejects(until('the settings', async () => (await agent.send('Runtime.evaluate', { expression: 'location.href', returnByValue: true }, sessionId)).result.value, s => /settings/.test(s)));
 
-  await c1("document.querySelector('#agent button').click()");
+  await c1("document.querySelector('[data-agent=detach]').click()");
   await agent.closed;
   const after = await until('another pipe', async () => readRights(browser.profile), r => r.pipe && r.pipe !== pipe && r.level === 'read');
   assert.deepEqual(after.hidden, ['bank.example'], 'what is hidden stays hidden');

@@ -2,7 +2,7 @@
 // second recording, others…]. The test asks the trace whether these bytecodes really ran.
 const TWO = [[7, 3], [9, 4], [12, 5], [-8, 3], [6.5, 2]]; // prettier-ignore
 const ONE = [[7], [9], [-12], [6.5]];
-const TRUTH = [[1, 'a', 'b'], [0, 'c', 'd'], [2, 'e', 'f'], [0, 'g', 'h'], ['', 'i', 'j']]; // prettier-ignore
+const TRUTH = [[1, 'a', 'b'], [0, 'c', 'd'], [2, 'e', 'f'], [0, 'g', 'h'], ['', 'i', 'j'], [1, 'k', 'l']]; // prettier-ignore
 const NOTHING = [[null, 'a', 'b'], [5, 'c', 'd'], [0, 'e', 'f'], [null, 'g', 'h'], ['', 'i', 'j']]; // prettier-ignore
 const ENTRY = [[{ a: 1, b: 2 }, 'a'], [{ a: 3, b: 4 }, 'b'], [{ a: 5, b: 6 }, 'b'], [{ a: 7, b: 8 }, 'a']]; // prettier-ignore
 const LIST = [[[5, 3, 9], 'l'], [[2, 8, 4], 'm'], [[6, 1], 'n'], [[4, 0, 3, 2], 'o']]; // prettier-ignore

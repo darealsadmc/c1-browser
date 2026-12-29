@@ -185,11 +185,21 @@ export function explain(lifted) {
   const explained = [...opcodes.values()].filter((o) => o.explained);
   dropGuards(opcodes);
   const all = [...opcodes.values()].flatMap((o) => [...o.blocks.values()].flat());
-  const operands = new Operands(all, state.lasting, variedPlaces(lifted));
+  const operands = new Operands(all, state.lasting, variedPlaces(lifted), lifted);
   // "Where it goes next" has a name of its own only for the key. Everywhere else the formula for it says more.
+  const asked = new Map(); // Way -> the questions that ways of the same handler ask without going on
+  for (const o of opcodes.values()) {
+    for (const ways of o.blocks.values()) {
+      const last = ways.filter((w) => !w.next).flatMap((w) => w.conditions.map(([f]) => JSON.stringify(f)));
+      for (const w of ways) asked.set(w, new Set(w.next ? last : []));
+    }
+  }
   for (const w of all) {
     const spell = (f) => (w.next ? change(f, (g) => (g[0] === 'to' ? w.next : g)) : f);
-    w.conditions = w.conditions.map(([f, answer]) => [operands.is(f) ? f : spell(f), answer]);
+    // What an instruction asks about the place it goes to is said by the program, unless another way ends there: then
+    // an address in the memory of the VM decides it, such as the one that the first function would go back to.
+    const isAsked = (f) => asked.get(w).has(JSON.stringify(f));
+    w.conditions = w.conditions.map(([f, answer]) => [operands.is(f) && !isAsked(spell(f)) ? f : spell(f), answer]);
     w.effects = w.effects.map((e) => (operands.isKey(e) ? e : { ...e, target: e.target?.map(spell), f: spell(e.f) }));
   }
   return {
@@ -364,10 +374,13 @@ export function predicts(shape, { at: before, real }, s, step) {
 
 // "Go on while running" is asked in every step and belongs to the loop around the handlers, not to them.
 function dropGuards(opcodes) {
-  const lasting = [...opcodes.values()].flatMap((o) => [...o.blocks.values()].flat()).filter((w) => w.next && w.proven);
+  const all = [...opcodes.values()].flatMap((o) => [...o.blocks.values()].flat());
+  const lasting = all.filter((w) => w.next && w.proven);
   const [first] = lasting;
   const guards = (first?.conditions ?? [])
     .filter((c) => lasting.every((w) => w.conditions.some((d) => text(c) === text(d))))
+    // The end of a loop that every instruction reads its opcode in tells that way from the next round.
+    .filter((c) => !all.some((w) => w.conditions.some((d) => d[1] !== c[1] && text(c[0]) === text(d[0]))))
     .map(text);
   if (lasting.length < 2) return;
   for (const o of opcodes.values())

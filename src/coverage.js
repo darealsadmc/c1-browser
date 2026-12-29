@@ -22,6 +22,47 @@ export function packCoverage(result, hashOf) {
     .filter((s) => s.hash);
 }
 
+// The stretches that never ran, in order and apart from each other. V8 tells parts inside of parts, the outer one first,
+// and the innermost says it.
+function neverIn(parts) {
+  const out = [];
+  const open = [];
+  let at = 0;
+  const tellUpTo = (to) => {
+    if (open.length && !open.at(-1)[2] && to > at) {
+      if (out.at(-1)?.[1] === at) out.at(-1)[1] = to;
+      else out.push([at, to]);
+    }
+    at = to;
+  };
+  const closeUpTo = (from) => {
+    while (open.length && open.at(-1)[1] <= from) {
+      tellUpTo(open.at(-1)[1]);
+      open.pop();
+    }
+  };
+  for (const part of parts) {
+    closeUpTo(part[0]);
+    tellUpTo(part[0]);
+    open.push(part);
+  }
+  closeUpTo(Infinity);
+  return out;
+}
+
+// What two such lists have in common. A part that one thread left out can be larger than that of another.
+function inBoth(one, other) {
+  const out = [];
+  for (let i = 0, k = 0; i < one.length && k < other.length;) {
+    const from = Math.max(one[i][0], other[k][0]);
+    const to = Math.min(one[i][1], other[k][1]);
+    if (to > from) out.push([from, to]);
+    if (one[i][1] < other[k][1]) i++;
+    else k++;
+  }
+  return out;
+}
+
 // The same script can run in a page, its frames and its workers. Together they say what ran.
 function byScript(all) {
   const scripts = new Map();
@@ -36,14 +77,11 @@ function byScript(all) {
           from,
           to,
           count,
-          never: parts.filter((p) => !p[2]).map(([a, b]) => [a, b]),
+          never: neverIn(parts),
         });
       else {
         // A branch only counts as never run when it did in no thread.
-        if (count)
-          f.never = f.count
-            ? f.never.filter(([a, b]) => parts.some((p) => !p[2] && p[0] <= a && p[1] >= b))
-            : parts.filter((p) => !p[2]).map(([x, y]) => [x, y]);
+        if (count) f.never = f.count ? inBoth(f.never, neverIn(parts)) : neverIn(parts);
         f.count += count;
       }
     }
@@ -112,16 +150,14 @@ export class Code {
       .map((f, n) => ({ ...f, number: n + 1 }))
       .filter((f) => show === 'all' || (show === 'ran') === !!f.count);
     if (show === 'ran') list.sort((a, b) => b.count - a.count);
-    const rows = list
-      .slice(after, after + limit)
-      .map((f) => ({
-        function: f.number,
-        data: fromPage('script', { name: f.name || '(no name)' }),
-        offset: f.from,
-        size: f.to - f.from,
-        times: f.count,
-        ...(f.count && f.never.length && { parts_never_run: f.never.length }),
-      }));
+    const rows = list.slice(after, after + limit).map((f) => ({
+      function: f.number,
+      data: fromPage('script', { name: f.name || '(no name)' }),
+      offset: f.from,
+      size: f.to - f.from,
+      times: f.count,
+      ...(f.count && f.never.length && { parts_never_run: f.never.length }),
+    }));
     return {
       script,
       page: fromPage('script', { url }),
@@ -132,7 +168,7 @@ export class Code {
     };
   }
   // One function, laid out to be read, with a mark at each part that never ran. `apart` takes the comments out of code.
-  async read(script, number, { raw = false }, apart = (code) => ({ code, comments: [] })) {
+  async read(script, number, { raw = false, after = 0, limit = 30 }, apart = (code) => ({ code, comments: [] })) {
     const { functions, hash } = this.#script(script);
     const f = functions[number - 1];
     if (!f) throw new Error(`Script ${script} has no function ${number}`);
@@ -147,13 +183,13 @@ export class Code {
       times: f.count,
       readable: shown.readable,
       data: fromPage('script', { name: f.name || '(no name)', data: shown.code.slice(0, 60000) }),
-      never_ran: never
-        .slice(0, 30)
-        .map(([a, b]) => ({
-          offset: a,
-          size: b - a,
-          data: fromPage('script', { data: this.#text(hash).slice(a, Math.min(b, a + 160)) }),
-        })),
+      parts_never_run: never.length,
+      ...(never.length > after + limit && { more: `after: ${after + limit}` }),
+      never_ran: never.slice(after, after + limit).map(([a, b]) => ({
+        offset: a,
+        size: b - a,
+        data: fromPage('script', { data: this.#text(hash).slice(a, Math.min(b, a + 160)) }),
+      })),
       ...(comments.length && { comments: comments.map((c) => fromPage('script', { data: c.text })) }),
       ...(shown.code.length > 60000 && { cut: `${shown.code.length} characters; use body for the rest` }),
     };

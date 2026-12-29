@@ -3,23 +3,25 @@
 import fs from 'node:fs';
 import { borrow } from './stepper.js';
 
-const SCRIPT_IN = /^(.+):(\d+)$/;
+const SCRIPT_IN = /^(.+):(\d+)(:all)?$/;
 export const isSaved = (recording) => /^\d+$/.test(String(recording));
 
 export class Sessions {
   #store;
   #open;
+  #held;
   #borrowed = null; // { key, store, id } of the last one. They can be large.
-  constructor(store, open) {
+  /** `held` is a HeldBack: a replay does everything the page did, so it cannot leave a site out. */
+  constructor(store, open, held) {
     this.#store = store;
+    this.#held = held;
     this.#open = open;
   }
 
   /** { store, id } of a session that can be replayed. `recording` is whatever tools take under that name. */
   of(recording) {
-    if (isSaved(recording)) return { store: this.#store, id: this.#store.instance(Number(recording)).id };
+    if (isSaved(recording)) return { store: this.#store, id: this.#held.session(Number(recording)).id };
     const { session, files } = this.#open(recording);
-    // A replay does everything the page did, so it cannot leave a site out.
     if (session.items.some((i) => i.veiled)) {
       throw new Error('This recording holds sites the person has hidden from agents, so it cannot be replayed');
     }
@@ -43,10 +45,11 @@ export class Sessions {
 
   /** For src/vm-recording.js: "RECORDING:SCRIPT" as { store, name }, the name being one that store knows. */
   resolve = (name) => {
-    const [, recording, script] = SCRIPT_IN.exec(name) ?? [];
-    if (script === undefined || isSaved(recording)) return { store: this.#store, name };
+    const [, recording, script, all = ''] = SCRIPT_IN.exec(name) ?? [];
+    if (script === undefined) return { store: this.#store, name };
+    if (isSaved(recording)) return { store: this.of(recording).store, name };
     const { store, id, row } = this.script(recording, Number(script));
-    return { store, name: `${id}:${row}` };
+    return { store, name: `${id}:${row}${all}` };
   };
 
   end() {

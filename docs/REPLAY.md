@@ -65,6 +65,48 @@ Not covered: promises of other APIs, or with objects of the browser in them (`en
 which names storage has (`'x' in localStorage`, `Object.keys(localStorage)`), input by a person, WebRTC, memory that threads share, and the code of
 extensions, which runs beside the page. A clock read inside a browser function that is not in `kAnswered` is not noticed by any of this.
 
+## One answer changed
+
+`what_if` and `test` (`src/experiment.js`) replay a page with another answer to one API, next to a replay with nothing changed. Then a
+recorded result can be the wrong one: the page encrypts another text, writes another cookie, draws something else, and would be given what
+came of the old one. `src/read-back.js` finds these results:
+
+| Why | Found by |
+|---|---|
+| the page put something else in | the records of both replays: arguments of `encrypt` and `sign`, writes of storage and cookies, `fillText`, arguments of `getParameter` and the like |
+| the recording does not hold everything that goes in | the API, from the changed answer on: keys, storage written by name, other drawing, sound, sizes of elements |
+
+From the first of them on, the browser works out the results of that API by itself. That needs two more replays, one with the change and one
+with nothing changed:
+
+- the one with nothing changed sends what was recorded: then the changed one is right, and its field is `changed` or the same;
+- it does not: a field that did not change is in `not_known`. A key made with `generateKey` is new each time, so nothing that was encrypted
+  with it can be told. `test` says `undecided` for such a field.
+
+More results can follow from the new ones, so this goes on for at most three rounds. After that every field that stayed the same is not known.
+`replays` in the answer says how many it took, 2 to 8, and `--replays N` gives a limit.
+
+`try_script` looks at the inputs too and says `undecided` instead of `same` when the other script put something else in. `probe_map` with
+`try` then says that it is not known whether an API matters.
+
+What is compared (`src/sent-fields.js`):
+
+| What | How |
+|---|---|
+| address, body, order of names, bytes of a request | as sent |
+| messages of WebSockets, WebTransport and data channels | by connection and place: `WebSocket wss://host/path message#3 data` |
+| headers that no script can set (`Cookie`, `User-Agent`, `Origin`, `Sec-*` and the rest of Chromium's list) | not compared |
+| headers that a script can set and the browser sets too (`Accept`, `Range`, `Cache-Control` ...) | only where a replay has them. No request of a replay goes to a server, and the browser adds its own on that way, so what a replay has was set in the page |
+| `Referer` | between the two replays: on the way to a server it can be made shorter |
+| cookies that a script can read | their values at the end of the run |
+
+A replay opens no connection of its own. The address of a WebSocket is compared, but its messages are missing: `not_compared` counts those of the
+recording and names the connections, and "same" becomes `undecided`, also in `try_script` and `probe_map`. With `where`, `test` still decides about
+fields that are in no message.
+
+Not covered: the answers of servers are the recorded ones, also to a request with other contents. A worker asks `WorkerNavigator`, which is
+another API; `change.not_changed` names it.
+
 ## Another script in the place of a recorded one
 
 `c1 try <session:script> [file]`, verb `try_script`: the page runs again with other code where one of its scripts stood, and every field it
@@ -148,9 +190,8 @@ of which only the seed is kept.
 ## Order
 
 `Turns` say in which order the browser started code: timers, events, messages, answers. `c1 replay` names the first turn that came in another
-order. Most of it follows by itself, because network answers come from the same machine at once and timers see the recorded clock. Two things
-would still move, and a replay holds them until it is their turn: **timers** that are due at nearly the same time, and **messages** of
-dedicated workers, of windows and over ports. `core/c1/turn_order.cc` does it, and only in a replay.
+order. On small pages most of it follows by itself. Two things are held until it is their turn: **timers** that are due at nearly the same time,
+and **messages** of dedicated workers, of windows and over ports. `core/c1/turn_order.cc` does it, and only in a replay.
 
 - The tape of the first page of a thread carries the turns of the thread, with reasons as text, because their numbers differ between runs.
   `OrderBook` in `src/order.js` and `Describe()` in `recorder.cc` must make the same text. The event that hands over a message goes by the
@@ -164,7 +205,26 @@ dedicated workers, of windows and over ports. `core/c1/turn_order.cc` does it, a
 - When nothing moves for a second, what waits longest goes first. After five of those in a row this is another run, and nothing is held any more.
 - Between threads nothing else is needed: a message cannot come before it was sent.
 
-Not held: redraws, events, promises, network answers and the first run of a script.
+Not held: redraws, events, promises, network answers and the first run of a script. A large page therefore leaves the recorded order early, and
+at another place in each replay. Each of these is decided by real time, which no tape gives back:
+
+- The HTML parser gives the thread back when it has worked for 10 ms (`GetDefaultTimedBudget` in `html_document_parser.cc`). Whether a redraw or an
+  event comes between two scripts of the page depends on whether the first ended after 9.8 or 10.1 ms.
+- The `error` or `load` of an image or script comes when its answer comes. An answer that is faster than the recorded one is as wrong as a slower one.
+- While the head is parsed, Blink sends only two requests of medium priority at once (`resource_load_scheduler.cc`).
+
+`same` in the report is the place of the first difference. It does not say how many turns came in order after that.
+
+That is enough for a page to leave the recorded way, and it does so in both directions (`test/replay-arrival.test.js`, issue 31):
+
+- **Too early.** Answers come at once and not after the time the server took. Three scripts that were answered in the order 2, 3, 1 run as
+  1, 2, 3. The same page keeps its order when each answer is handed over after its recorded wait, so nothing else is to blame.
+- **Too late.** All answers go through one debugging connection as base64. A small script that was asked for together with 20 answers of 1 MB
+  ran after 780 ms in the recording and after 1,350 to 1,440 ms in three replays, with 92 to 173 redraws before it and not none. With answers
+  of 1 KB it is never late. The redraws in between read the clock, so the first difference in the answers is a clock and not the script.
+
+Timers do wait for such a script, but no longer than the second of patience (`kPatience`), also while its answer is still on its way. And
+nothing waits before the page has asked for its first answer, because the order comes with that (issue 114).
 
 **No waiting.** With `--c1-replay-fast`, which `src/replay.js` gives, a timer that is next in the order and already set goes off at once. The
 clocks say what they said in the recording, so the page cannot tell.

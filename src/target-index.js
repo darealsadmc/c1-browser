@@ -44,8 +44,12 @@ export class TargetIndex {
     this.#given.set(hash, text);
   }
 
+  // The digests are of all scripts, whoever asks: places() says which may be told.
   /** Adds one script. Gives its number in the index. */
   add(hash) {
+    return this.#store.whole(() => this.#add(hash));
+  }
+  #add(hash) {
     const db = this.#db();
     const [old] = this.#store.all('SELECT * FROM signed_texts WHERE hash=?', hash);
     if (old?.version === VERSION) return old.id;
@@ -86,7 +90,7 @@ export class TargetIndex {
     this.#db();
     const sql = `SELECT hash, max(id) last FROM scripts WHERE world IS NULL AND kind<>'wasm' AND failed IS NULL
       AND hash NOT IN (SELECT hash FROM signed_texts WHERE version=?) GROUP BY hash ORDER BY last DESC`;
-    const missing = this.#store.all(sql, VERSION);
+    const missing = this.#store.whole(() => this.#store.all(sql, VERSION));
     const end = Date.now() + ms;
     let done = 0;
     for (const { hash } of missing) {
@@ -170,7 +174,10 @@ export class TargetIndex {
           ${field('group')} part, ${field('world')} world FROM events WHERE instance=?) e
       JOIN scripts s ON s.id=e.script WHERE e.world IS NULL AND e.part IS NOT 'Page events'
       GROUP BY s.hash, e.kind, e.name, e.method`;
-    const byHash = Map.groupBy(this.#store.all(sql, instance), (r) => r.hash);
+    const byHash = Map.groupBy(
+      this.#store.whole(() => this.#store.all(sql, instance)),
+      (r) => r.hash,
+    );
     const put = this.#db().prepare('INSERT OR IGNORE INTO doings VALUES(?,?,?,?)');
     const listed = (list) => JSON.stringify([...new Set(list)].sort());
     for (const [hash, rows] of byHash) {

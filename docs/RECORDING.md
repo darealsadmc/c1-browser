@@ -89,6 +89,8 @@ A page process writes `PeerData`, because outside of it everything is encrypted.
 - `Type`: 1 text, 2 binary, 3 a connection description, 4 an address candidate. `Flags` 1 means it is this side's own.
 - `Value` holds at most 64 KB of a message; `Total` is its real size.
 - `src/peers.js` makes one conversation per channel, and one per connection for how it was set up.
+- Of one conversation 2,000 messages and 32 MB stay in memory, the first and the newest. Readings are looked for in each
+  message when it comes, so one that made room is not lost for `follow`.
 - Not covered: picture and sound.
 
 ## Causes
@@ -103,6 +105,7 @@ Why did this code run? `engine/causes.h` keeps the numbers, `recorder.cc` fills 
 - A `Run` says that the browser started a function or script: where it is (`Script`, `Line`, `Column`, `Name`), how often since the last such record (`Count`) and how many nanoseconds that took (`Total`). `Type` 1 is a script's first run. The first run is written at once, the rest within a second; when a page process is killed, its last second can be missing (`ended`, see API calls).
 - The first script of a worker has no `Cause`; `src/cause.js` joins it to the `RequestStart` of the page by its address.
 - After an `await` the reason is what let the code go on. Promises of the page's own in between are not listed.
+- A page that polls has one round of its chain many times. From three equal rounds on (up to 8 records each) the first is told, then `the last 2 steps, 39 more times`, then what was before them (`src/repeated-steps.js`). Rounds whose timers waited for another time count as equal, and the line says so. At most 24 steps are told and 2,000 records followed; a longer chain ends in a gap that says it goes on.
 
 ## Recording into a folder
 
@@ -121,6 +124,14 @@ keeps them ([INTERFACE.md](INTERFACE.md)). `--c1-no-record` turns this off.
 
 `--c1-record=FILE` writes one file. An existing file is never overwritten, and a page process never learns the path. With
 `--c1-no-record` nothing is recorded and V8 runs its normal machine code.
+
+## The end
+
+The processes of the browser write the last records while it closes. That took 0.5 to 1.6 seconds on a calm computer and 6, 20 and 81 with 16
+busy processes beside it. A browser that is ended by force before leaves streams without an end. So `src/browser-end.js` waits as long as the
+recording grows or the browser and its processes use computing time (1 % of a processor or more, asked from Windows after the first three
+seconds). It is ended by force after 20 seconds without either, or when it has only computed and written nothing for 3 minutes. The session, the
+trace or the import then says so and names the streams without an end. A recording that goes on growing is waited for without a limit.
 
 ## Stops
 
@@ -165,6 +176,17 @@ changed, when a frame goes and when a thread ends. `src/last-counts.js` reads th
 - `ended`: the ring counts the threads that have not written their numbers yet, and `Total` in `RingEnd` is that count when the process was
   gone. More than 0 means that up to a second of calls is missing. A page that was quiet for a second before it closed is complete.
 - While a page is open its numbers are at most a second old, or as old as its longest script run.
+
+**Reads by name.** `localStorage.name` is no call, so no `ApiCall` tells of it. The `Answers` for a replay have it as `Storage.getItem`, and
+`src/property-reads.js` makes events of them, in recordings of any age that hold answers: `read by name`, with the line and the value.
+
+- The name is taken from the code at that line: `.id` and `['id']`. For `[key]` it is not known.
+- Of one line the first 5,000 different values are an event each. All others are one event without a value (`isRest`), and `gaps` counts them.
+- How often: the answers minus the counted calls of `getItem()`, so the total of an API is exact where the counter is.
+- A line gets what is surely its own. Equal answers in a row are one entry with the first line, and can hold calls and other lines too, so it
+  counts once for that line.
+- The time is the one when the answers were written, up to 0.1 s of running code later. What started the read is not known.
+- A write (`localStorage.id = 'x'`), `getComputedStyle(x).color` and `navigator.plugins['...']` are in no record yet.
 - Calls that code of another world makes (Brave, an extension) have a realm, and so a number, of their own.
 - After 2,000 calls of a watched API on a thread, only the API is counted and no longer the line.
 
@@ -179,6 +201,16 @@ What else is recorded:
 - **What V8 itself tells a page** is written as an ApiCall too: `Date.now` and `new Date()`, the time zone offset, dates as text, every
   `Intl` `resolvedOptions`, `Intl.supportedValuesOf`, error stacks and `JSON.stringify`.
 - **Listening for input** (`addEventListener`, `onmousemove = ...`) counts per kind of event. `sensors` builds its map from this.
+- **What was told about the computer** is listed by `identity <recording>` (`src/identity.js`), with the answers that cannot all be true.
+  Each answer claims all that it can mean: "Linux armv81" is Linux, Android or Chrome OS. A topic contradicts itself when nothing is left
+  that all its answers can mean. What Brave changes for each site (processors, memory), a language list that is shorter in the header, and
+  an offset that is none of the zone in that year are told as not sure. Compared are user agent, client hints in headers and from
+  `getHighEntropyValues`, platform, architecture, engine, version, languages, time zone, screen and WebGL renderer. Fonts and audio are
+  listed only. The extra blanks that Brave puts into the user agent do not count.
+- **Processors and memory can differ inside one visit, and that is Brave.** It makes both numbers up from a token of a site. The page,
+  frames of every site, sandboxed frames and dedicated workers (`blob:`, `data:`, module, nested) use the token of the site in the address
+  bar; a shared or a service worker uses that of its own origin. So in a frame of another site these two are told other numbers than the
+  frame that started them. Two visits each in plain Brave and in C1, with Shields on, gave the same split of 34 contexts.
 
 Not covered: `Math`, whose last digits differ between machines, clock reads that V8 has optimised into the page's own code, single date fields
 such as `getHours`, and answers inside answers (a promise's result that is itself an API object).
@@ -273,7 +305,8 @@ whom it wrote to. `src/share.js` makes it with two rules that do not rest on eac
 1. **Only what is named is kept.** Each kind of record has a list of the fields that stay. Values, arguments, texts, bodies, messages,
    cookie values and WASM memory are replaced by `<removed>`, or `<removed 7>` for a longer text, so that the same one can be seen again in
    another place. Bodies keep their length. A kind that nobody has put on the list leaves only its number. Addresses lose
-   everything behind `?` and `#` and the parts of the path that belong to one visitor. Of headers the names stay, and the values of a few
+   everything behind `?` and `#`, and a part of a path stays only if it is made of words that C1 knows, a date, a version or a
+   number of up to four digits. Any other becomes `removed-3`, with the same number for the same part. Of headers the names stay, and the values of a few
    such as `content-type`. Code stays if it is a file of its own. Code in a page, `eval` and `new Function` can hold what a server wrote for
    one person, so it is left out until somebody names it with `--keep NUMBER`.
 2. **What is known to be secret is looked for in all that is kept**, and once more in the finished file, read in four ways. If something is
@@ -286,6 +319,8 @@ characters. It looks for them with code of its own. `test/share-browser.test.js`
 
 What it cannot do:
 
+- A code or a name that happens to be a known word stays in a path; of random codes in ten forms at most 1 in 100 does. Harmless words C1
+  does not know are taken out too. The command lists every address as it is in the copy, so that a person can read them first.
 - A text in a kept file that nobody marked as a secret stays, for example a name in a script that a server made for one person. The command
   lists the kept files and hosts so that a person can read them first.
 - A secret that was hashed, encrypted or cut into pieces shorter than eight characters is not found in code. In values it is gone anyway.

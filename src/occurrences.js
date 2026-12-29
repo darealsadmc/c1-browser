@@ -1,10 +1,12 @@
 // Every place of a recording that holds a text: code, readings, requests, messages, cookies and WASM calls.
 import { Buffer } from './platform.js';
+import { spelledOut } from './letters.js';
 import { fieldsOf } from './sent.js';
 import { leavesLater, textOf, unpackedLater } from './unwrap.js';
 
 export const GROUPS = ['code', 'readings', 'requests', 'messages', 'cookies', 'wasm_calls'];
 const GROUP_OF = { take: 'readings', send: 'requests', message: 'messages', store: 'cookies', wasm: 'wasm_calls' };
+const LAYERS = 3; // Of signs that stand for a letter: a script in a JSON text in a script
 const PLACES = 3; // Told of each script, if nobody asks for more
 
 const isBytes = (value) => Buffer.isBuffer(value) || value instanceof Uint8Array;
@@ -28,6 +30,19 @@ async function inOpened(wanted, where, value) {
   return inFields(wanted, where, await leavesLater(text));
 }
 const found = (where, hit) => (hit ? [{ where, ...hit }] : []);
+// The same in what a server sent, which can be HTML or a script that writes a letter in another way.
+async function inAnswer(wanted, where, value) {
+  const hits = await inOpened(wanted, where, value);
+  if (hits.length || wanted.as !== 'text' || !value) return hits;
+  const text = isBytes(value) ? textOf(await unpackedLater(value)) : value;
+  let plain = typeof text === 'string' && text.length <= LONGEST_OPENED ? text : undefined;
+  for (let layer = 0; layer < LAYERS && plain !== undefined; layer++) {
+    plain = spelledOut(plain);
+    const hit = plain !== undefined && wanted.inValue(plain);
+    if (hit) return found(where, hit);
+  }
+  return [];
+}
 
 async function inReading(wanted, item, raw) {
   const args = raw?.args ?? [];
@@ -65,8 +80,8 @@ async function inRequest(wanted, item, session) {
   const inPlain = (where, value) => found(where, inAny(wanted, value));
   const received = (kept?.messages ?? []).filter((m) => !m.sent);
   const answered = await Promise.all([
-    inOpened(wanted, 'answer', kept?.body),
-    ...received.map((m) => inOpened(wanted, 'message received', m.bytes)),
+    inAnswer(wanted, 'answer', kept?.body),
+    ...received.map((m) => inAnswer(wanted, 'message received', m.bytes)),
   ]);
   const later = { late: true }; // Known to the page only when the answer had come.
   return [
@@ -121,10 +136,29 @@ function* inScripts(wanted, scripts, places) {
   }
 }
 
-// `page` and `groups` leave out the rest, and `items` and `scripts` can be a choice somebody made. Requests the browser
+// Scripts whose address holds it and that no request brought, such as one the page named with sourceURL.
+function inAddresses(wanted, scripts, out) {
+  const asked = new Set(out.filter((o) => o.item?.kind === 'send').map((o) => o.item.url));
+  for (const script of scripts) {
+    if (!script.url || asked.has(script.url) || !wanted.inValue(script.url)) continue;
+    const known = out.find((o) => o.script === script);
+    if (known) known.inAddress = true;
+    else out.push({ group: 'code', at: script.at, script, copies: 0, count: 0, places: [], inAddress: true });
+  }
+}
+
+// `addresses` looks at those of the scripts as well. `page` and `groups` leave out the rest, and `items` and `scripts` can be a choice somebody made. Requests the browser
 // made for itself never count. `pause` is called again and again with the part that is done, and may take its time.
 export async function occurrences(session, wanted, options = {}) {
-  const { page, groups = GROUPS, items = session.items, scripts = session.scripts, places = PLACES, pause } = options;
+  const {
+    page,
+    groups = GROUPS,
+    items = session.items,
+    scripts = session.scripts,
+    places = PLACES,
+    pause,
+    addresses,
+  } = options;
   const allowed = (x) => page === undefined || x.page === page;
   const out = [];
   const code = groups.includes('code') ? scripts.filter(allowed) : [];
@@ -150,5 +184,6 @@ export async function occurrences(session, wanted, options = {}) {
       hits: hits.map(({ late, ...h }) => ({ ...h, ...(late && { came: item.at + (item.took ?? 0) }) })),
     });
   }
+  if (addresses && wanted.as !== 'bytes') inAddresses(wanted, code, out);
   return out;
 }

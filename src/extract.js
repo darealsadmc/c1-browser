@@ -4,6 +4,7 @@ import { runInNewContext } from 'node:vm';
 import { reroll } from './reroll.js';
 import { bytesOf, sliceOf } from './source-slice.js';
 import { literal, writeSource } from './source-text.js';
+import { namedAs } from './field-way.js';
 import { placesOfFields } from './text-fields.js';
 
 const MOST_MS = 5000;
@@ -21,8 +22,8 @@ export function extract(records, is, options = {}) {
 }
 
 /** The lines behind it alone, in the order in which they ran, as src/layers.js wants them. */
-export function cutOut(records, is, { thread, field, sent } = {}) {
-  const found = sliceOf(records, is, { thread, sent });
+export function cutOut(records, is, { thread, field, sent, limits } = {}) {
+  const found = sliceOf(records, is, { thread, sent, limits });
   if (!found) return null;
   if (field === undefined) return { ...found, value: found.bytes ?? found.text, others: 0 };
   if (found.bytes) throw new Error('It was sent as bytes, which have no fields. Leave field out');
@@ -112,7 +113,7 @@ function tried(slice, value) {
   const out = { code: written.code, call, given, value };
   try {
     const got = runInNewContext(`${written.code}\n${call}`, { TextEncoder }, { timeout: MOST_MS });
-    return { ...out, ...compared(got, value) };
+    return { ...out, got, ...compared(got, value) };
   } catch (e) {
     return { ...out, isRight: false, why: `It ends with a ${e.name}` };
   }
@@ -157,7 +158,7 @@ function usedInputs(lines, result) {
 // meant:
 // `others` counts them.
 function partOf(found, field) {
-  const place = placesOfFields(found.text).find((f) => f.name === field);
+  const place = namedAs(placesOfFields(found.text), field)[0];
   if (!place) throw new Error(`The text has no field ${field}`);
   const whole = found.text.slice(place.from, place.to);
   const texts = new Set([whole, unescaped(whole)]);

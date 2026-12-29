@@ -1,18 +1,19 @@
 import { DatabaseSync } from 'node:sqlite';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { Asker } from './asker.js';
 
 const SCHEMA = `
 PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;
 CREATE TABLE IF NOT EXISTS instances(id INTEGER PRIMARY KEY, label TEXT, url TEXT, started TEXT, ended TEXT, browser TEXT, config TEXT, cookies TEXT);
 CREATE TABLE IF NOT EXISTS requests(id INTEGER PRIMARY KEY, instance INTEGER REFERENCES instances(id), target TEXT, url TEXT, method TEXT, type TEXT,
   req_headers TEXT, req_body TEXT, initiator TEXT, status INTEGER, resp_headers TEXT, resp_body TEXT, mime TEXT, error TEXT);
-CREATE TABLE IF NOT EXISTS scripts(id INTEGER PRIMARY KEY, instance INTEGER REFERENCES instances(id), target TEXT, url TEXT, kind TEXT, hash TEXT, stack TEXT, line INTEGER, col INTEGER, world TEXT, failed INTEGER);
+CREATE TABLE IF NOT EXISTS scripts(id INTEGER PRIMARY KEY, instance INTEGER REFERENCES instances(id), target TEXT, url TEXT, kind TEXT, hash TEXT, stack TEXT, line INTEGER, col INTEGER, world TEXT, failed INTEGER, maker INTEGER);
 CREATE TABLE IF NOT EXISTS frames(id INTEGER PRIMARY KEY, instance INTEGER REFERENCES instances(id), url TEXT, direction TEXT, opcode INTEGER, body TEXT);
 CREATE TABLE IF NOT EXISTS gaps(id INTEGER PRIMARY KEY, instance INTEGER REFERENCES instances(id), what TEXT, detail TEXT);
-CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, target TEXT, kind TEXT, text TEXT, refs TEXT, data TEXT, created TEXT, updated TEXT, state TEXT, tests TEXT);
+CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, target TEXT, kind TEXT, text TEXT, refs TEXT, data TEXT, created TEXT, updated TEXT, state TEXT, tests TEXT, decided TEXT, history TEXT);
 CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, instance INTEGER REFERENCES instances(id), item INTEGER, data TEXT, UNIQUE(instance, item));
 CREATE TABLE IF NOT EXISTS texts(id INTEGER PRIMARY KEY, instance INTEGER REFERENCES instances(id), target TEXT, url TEXT, title TEXT, taken TEXT, moment TEXT, hash TEXT);
 CREATE TABLE IF NOT EXISTS names(id INTEGER PRIMARY KEY, kind TEXT, script TEXT, start INTEGER, stop INTEGER, opcode TEXT, name TEXT, note TEXT, refs TEXT, by TEXT, person INTEGER, created TEXT, code TEXT);
@@ -22,6 +23,10 @@ CREATE TABLE IF NOT EXISTS vm_shapes(id INTEGER PRIMARY KEY, script TEXT, start 
 CREATE TABLE IF NOT EXISTS programs(id INTEGER PRIMARY KEY, instance INTEGER, script TEXT, start INTEGER, program TEXT);
 CREATE TABLE IF NOT EXISTS marks(id INTEGER PRIMARY KEY, uid TEXT UNIQUE, thing TEXT, color TEXT, text TEXT, about TEXT, by TEXT, person INTEGER, created TEXT);
 CREATE INDEX IF NOT EXISTS req_inst ON requests(instance); CREATE INDEX IF NOT EXISTS scr_inst ON scripts(instance);`;
+
+// Each row of these says whose it is, and `places` of a session all sites in it: src/hidden-places.js. The column is
+// empty in what an earlier version saved.
+const PLACED = ['events', 'scripts', 'requests', 'frames', 'texts'];
 
 const LOCKED = 5; // SQLITE_BUSY
 // SQLite waits for other programs by itself, except while a new store gets its journal.
@@ -36,8 +41,24 @@ function patiently(run) {
   }
 }
 
+const sizeOf = (file) => fs.statSync(file, { throwIfNoEntry: false })?.size;
+// A file with the name is always complete: when the disk is full, only one with another name is cut.
+function writeWhole(file, bytes) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const draft = `${file}.${randomUUID()}`;
+  try {
+    fs.writeFileSync(draft, bytes);
+    fs.renameSync(draft, file);
+  } catch (e) {
+    fs.rmSync(draft, { force: true });
+    // Another program can have written the same body meanwhile, and Windows replaces no file that somebody reads.
+    if (sizeOf(file) !== bytes.byteLength) throw e;
+  }
+}
+
 // SQLite holds metadata; bodies are files named by SHA-256, so identical bytes are stored once.
 export class Store {
+  #asker; // Leaves out what the one who asks may not see
   constructor(dir) {
     this.dir = dir;
     fs.mkdirSync(path.join(dir, 'blobs'), { recursive: true });
@@ -45,35 +66,61 @@ export class Store {
     this.db.exec('PRAGMA busy_timeout = 10000'); // A model's server and a command can use the same store.
     patiently(() => this.db.exec(SCHEMA));
     // Stores of earlier versions lack these.
-    this.#columns('scripts', { line: 'INTEGER', col: 'INTEGER', world: 'TEXT', failed: 'INTEGER' });
-    this.#columns('notes', { state: 'TEXT', tests: 'TEXT' });
+    this.#columns('scripts', { line: 'INTEGER', col: 'INTEGER', world: 'TEXT', failed: 'INTEGER', maker: 'INTEGER' });
+    this.#columns('notes', { state: 'TEXT', tests: 'TEXT', decided: 'TEXT', history: 'TEXT' });
     this.#columns('names', { uid: 'TEXT' });
     this.#columns('name_checks', { uid: 'TEXT', named: 'TEXT' });
+    this.#columns('instances', { places: 'TEXT' });
+    this.#columns('marks', { place: 'TEXT' });
+    for (const table of PLACED) this.#columns(table, { place: 'TEXT' });
+    this.#asker = new Asker(this.db, PLACED);
     this.db.exec('CREATE UNIQUE INDEX IF NOT EXISTS names_uid ON names(uid); CREATE UNIQUE INDEX IF NOT EXISTS checks_uid ON name_checks(uid);');
   }
   #columns(table, wanted) {
-    const has = new Set(this.all(`PRAGMA table_info(${table})`).map(c => c.name));
-    for (const [c, type] of Object.entries(wanted)) if (!has.has(c)) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${c} ${type}`);
+    const missing = () => {
+      const has = new Set(this.all(`PRAGMA table_info(${table})`).map(c => c.name));
+      return Object.entries(wanted).filter(([c]) => !has.has(c));
+    };
+    if (!missing().length) return;
+    // Another program can add the same ones right now, so it is asked again when nobody else can write.
+    patiently(() => this.db.exec('BEGIN IMMEDIATE'));
+    try {
+      for (const [c, type] of missing()) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${c} ${type}`);
+      this.db.exec('COMMIT');
+    } catch (e) {
+      this.db.exec('ROLLBACK');
+      throw e;
+    }
   }
   insert(table, row) {
     const k = Object.keys(row);
-    return Number(this.db.prepare(`INSERT INTO ${table}(${k}) VALUES(${k.map(() => '?')})`).run(...k.map(x => row[x] ?? null)).lastInsertRowid);
+    return Number(this.db.prepare(`INSERT INTO main.${table}(${k}) VALUES(${k.map(() => '?')})`).run(...k.map(x => row[x] ?? null)).lastInsertRowid);
   }
   update(table, id, row) {
     const k = Object.keys(row);
-    this.db.prepare(`UPDATE ${table} SET ${k.map(x => `${x}=?`)} WHERE id=?`).run(...k.map(x => row[x] ?? null), id);
+    this.db.prepare(`UPDATE main.${table} SET ${k.map(x => `${x}=?`)} WHERE id=?`).run(...k.map(x => row[x] ?? null), id);
   }
   // Items of a live session change while they are being watched (a request gets its answer), so each is written again as a whole.
-  saveEvents(instance, items) {
-    const put = this.db.prepare('INSERT INTO events(instance,item,data) VALUES(?,?,?) ON CONFLICT(instance,item) DO UPDATE SET data=excluded.data');
+  // `placeOf(item)` says whose it is.
+  saveEvents(instance, items, placeOf = () => undefined) {
+    const put = this.db.prepare('INSERT INTO main.events(instance,item,data,place) VALUES(?,?,?,?) ON CONFLICT(instance,item) DO UPDATE SET data=excluded.data, place=excluded.place');
+    const place = (i) => { const sites = placeOf(i); return sites ? JSON.stringify(sites) : null; };
     this.db.exec('BEGIN');
-    try { for (const i of items) put.run(instance, i.id, JSON.stringify(i)); this.db.exec('COMMIT'); } catch (e) { this.db.exec('ROLLBACK'); throw e; }
+    try { for (const i of items) put.run(instance, i.id, JSON.stringify(i), place(i)); this.db.exec('COMMIT'); } catch (e) { this.db.exec('ROLLBACK'); throw e; }
   }
-  all(sql, ...args) { return this.db.prepare(sql).all(...args); }
+  all(sql, ...args) {
+    this.#asker?.begin(); // There is none yet while a store of an earlier version gets its columns
+    return this.db.prepare(sql).all(...args);
+  }
+  /** What `run` and all it calls read here is left out as src/asker.js says, for the sites that `hidden()` gives. */
+  askedBy(hidden, run) { return this.#asker.during(hidden, run); }
+  /** What `run` reads is whole again. For the few places that sort the rows themselves; test/one-decision.test.js names them. */
+  whole(run) { return this.#asker.during(undefined, run); }
   #file(hash) { return path.join(this.dir, 'blobs', hash.slice(0, 2), hash); }
-  put(buf) {
-    const hash = createHash('sha256').update(buf).digest('hex'), file = this.#file(hash);
-    if (!fs.existsSync(file)) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, buf); }
+  put(body) {
+    const bytes = typeof body === 'string' ? Buffer.from(body) : body;
+    const hash = createHash('sha256').update(bytes).digest('hex'), file = this.#file(hash);
+    if (sizeOf(file) !== bytes.byteLength) writeWhole(file, bytes);
     return hash;
   }
   #lastScript = {};
@@ -85,7 +132,10 @@ export class Store {
     this.#lastScript = { ...row, source: this.get(row.hash).toString('utf8') };
     return this.#lastScript;
   }
-  get(hash) { return hash ? fs.readFileSync(this.#file(hash)) : Buffer.alloc(0); }
+  get(hash) {
+    if (hash) this.#asker.mayRead(hash);
+    return hash ? fs.readFileSync(this.#file(hash)) : Buffer.alloc(0);
+  }
   instance(id) {
     const row = this.db.prepare('SELECT * FROM instances WHERE id=?').get(id);
     if (!row) throw new Error(`No instance ${id}; recordings lists the saved sessions`);
@@ -95,10 +145,12 @@ export class Store {
   copyInstance(id, to) {
     const { id: _, ...row } = this.instance(id);
     const instance = to.insert('instances', row);
+    const ids = new Map(); // Of the scripts, for the numbers of their makers
     for (const table of ['requests', 'scripts']) {
-      for (const { id: _old, ...r } of this.all(`SELECT * FROM ${table} WHERE instance=? ORDER BY id`, id)) {
+      for (const { id: _old, ...r } of this.all(`SELECT * FROM main.${table} WHERE instance=? ORDER BY id`, id)) {
         for (const hash of [r.req_body, r.resp_body, r.hash]) if (hash) to.put(this.get(hash));
-        to.insert(table, { ...r, instance });
+        const copy = to.insert(table, { ...r, instance, ...(r.maker && { maker: ids.get(r.maker) }) });
+        if (table === 'scripts') ids.set(_old, copy);
       }
     }
     const { tape, order } = JSON.parse(row.config ?? '{}');

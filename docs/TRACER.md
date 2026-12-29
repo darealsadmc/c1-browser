@@ -57,6 +57,18 @@ one, so the slowness cannot be measured; the depth can.
 
 `src/trace-run.js` writes the switch and runs the replay; `c1 trace` and the verb `trace` give the numbers.
 
+**What a script makes is traced with it**: code from eval, new Function, a timer with a text, a blob, a worker or a frame written from a
+text, at any depth (`src/made-scripts.js`). The switch names each of these texts, at most 700 of them, because a command line has an end.
+The answer says how many were left out, which did not come again with the same text, and how many new ones nobody watched. `--all`, or
+`12:3:all` in place of `12:3`, watches every script of the page. A session of the debugging interface does not say who made what, and one
+that was imported before this knows it only for code with a stack, so not for timers, blobs, workers and frames. A blob belongs to the script
+that called `createObjectURL`, a script in a frame to the one that wrote the HTML with exactly this text; when two scripts wrote the same
+HTML, no maker is named.
+
+**When the replay is over**: nothing was asked, loaded or written for a while, and every thread of the page has time to answer a command
+that runs no script. The while is 1 to 4 s: three times the longest pause between two events of the recording, plus 0.5 s
+(`soonestEnd` in `src/trace-run.js`). After 4 s it is over whatever the threads say, and after 120 s in any case.
+
 **Records of a trace**
 
 | Kind | Holds |
@@ -114,6 +126,35 @@ opcode fetches that go through several array sites, VMs in WASM, dispatch withou
 - **Manual tag:** you give the dispatch and fetch positions. This always overrides the finder.
 
 If nothing qualifies, the tool says so and asks for a tag.
+
+**By what it does.** A VM that puts its opcodes together from single bits, or that gets its handlers out of a getter, reads no number from an
+array that picks code. `src/call-sites.js` then goes over the whole trace with `src/step-check.js`, without formulas, and looks for a call
+that runs a program: many functions, and one number (a register of V8, a variable, a field) that tells which function comes next.
+
+- The same number leads to the same function, also when the program comes back to it. 2% may contradict.
+- There are more numbers than functions, since a program uses an instruction at more than one address. A list of listeners has one each.
+- The number jumps, or goes on in steps of different length. Going up one by one from the beginning is what every loop over a list does.
+
+Then `src/site-program.js` follows up to 40 of its calls back: the check gives the state at the round of the loop, and `Shadow` walks with
+formulas from there to the call, through all loops. Where these formulas read one list at the number divided by 1, 2, 4 … 32, that list is
+named as the program.
+
+Such a place `looks like a dispatcher`. That is no proof, and the answer says `proven: false` beside the counts. When no other place stands
+and the trace is smaller than about 5 million steps, the VM is lifted from there: each call begins an instruction, the function is its opcode
+and the number its address. A handler that runs without a new number, because the instruction before put it in place, belongs to that one.
+Only a program that gives the recorded result is taken; everything else stays a hint. In a recorded page with
+26.2 million steps one place of all passes: 5,564 calls of 53 functions, 3,315 numbers, 2,249 calls that came back to one of them and 13 of
+these that called something else (0.2%). In 38 of 40 calls the choice was read from one list at the number divided by 8, so the opcodes are
+read bit by bit. All of it takes 17 s. These counts take every call for an instruction that was fetched. Read by hand, 523 of them are not:
+there the loop runs handlers from a stored list, and the register holds something else. Of the 5,041 others 2,234 came back to one of 2,807
+numbers and none contradicts. The tool does not tell the two kinds apart. It stays quiet on all decoys and look-alikes of `bench/`. Missed: handlers in a
+`switch`, fewer than 30 calls or 5 functions, and a program whose instructions all have one length and that only goes back to its beginning.
+
+What "gives the recorded result" means (`src/recorded-result.js`): the same kind, all recorded entries and names, and the length. Everything
+that the recording does not hold makes the verdict `stopped`, which says neither right nor wrong: what a function in the result does, objects
+of the browser, a name more than recorded, how many bytes there are when the script did not read it, and a list or an object that a function
+such as `splice`, `sort` or `Object.assign` changed. An object that a function was only asked about, as by `join` or `JSON.stringify`, counts as
+unchanged; the names of these functions are a list in that file.
 
 ## 3. Guest steps
 
@@ -210,7 +251,7 @@ its opcodes. Decompiled, they are the original functions again and right for inp
 What that took, none of it made for this tool: loops of a handler that only the program decides are carried out (`src/unroll.js`), objects
 that are found the same way in the whole run get one name, arguments put into an array for `apply()` become a call, what the program
 began with becomes a parameter, and what is read from its memory afterwards becomes the result. Checks of the interpreter on tables that
-never change are left out if they never failed; `decompile()` lists them as `assumed`, because another input could still fail one.
+never change are left out if they never failed. The program is then called `assumed`, because another input could still fail one.
 With a second recording, an entry of a list that no instruction writes to becomes a constant if it was the same both times. In the code it
 is marked, `3 /* assumed */`, and the first lines say what is assumed and how many checks are left out. A field such as `s.length` or a value
 that was given always stays under the name of its source.
@@ -274,6 +315,55 @@ A program calls its own functions in one of two ways.
 Limits: a number that a function object keeps from where it was made is not found. A list that a function finds empty is taken for a new one if it
 was never seen before the call. A function that never ran is not in the code.
 
+### Constants in the code of a handler
+
+A handler can look its constant up in a list that its code spells out: `r[a] = [true, false, null][c[p++]]`. V8 copies such a list from
+the constants of the function, and the trace does not hold them. `src/literal-contents.js` reads them in the text of the script, if the
+recording has it: the literal that fits is the one whose other entries are exactly those that the bytecodes behind it write. If two of
+them fit and hold different constants, or V8 could treat an entry in two ways, nothing is said.
+
+What is left goes by what was read. `src/code-literals.js` collects in the first walk what was read from the copies of one place. Each copy begins the same, so an entry that was read once is a constant of the code; that is a rule of the language
+and no guess. It holds only for a list that is never handed on, kept or compared. An entry that nobody read stops the program:
+`stopped("never read this entry of a list in the code")`.
+
+### What was the same each time
+
+A recording shows what happened, not what must happen. "It was the same in all recorded visits" is no reason to build a
+value into the program, and neither is "it was so most of the time": one visit that differs is enough. What the lift does
+with each thing that never changed:
+
+| What was the same | What the lift does | State |
+| --- | --- | --- |
+| The key of an address, the number of a handler | Taken only if it never differs at that address and nothing the input chose is in it | `checked` |
+| The answer to a question | The question goes only if its formula always says the same, for every value. Otherwise it stays, and the other way stops | `checked` |
+| Which of two places of a list were meant | They are compared in the code. If they are the same one, or another one than recorded, it stops | `checked` |
+| Where a jump, a call or a return goes | Built in only if the address is an operand of the program. A calculated one is asked for, others stop | `checked` |
+| An object, list or function | Built in only if the input did not choose it. Then its identity is asked for | `checked` |
+| Key and stack height where a way that never ran joins another | Not joined if they are not known to be the same. The way stops there | `checked` |
+| A constant that is equal to an argument | It is a constant if it stands in the interpreter's own code, see `began` in `src/lift.js` | `checked` |
+| The same, where nobody knows where the number came from | Taken for the argument | `assumed` |
+| A check of the interpreter on a place it computes | Left out, and named | `assumed` |
+| An entry of a list that no instruction can write to, in two recordings | A constant, marked in the code | `assumed` |
+| An argument that was the same number at each call | A constant, marked in the code | `assumed` |
+| An object of the browser that lay in a place of the program | Its name, unless the script itself names it there: then nothing is assumed | `assumed` |
+| An address to go back to, in a list that holds other things as well | Taken to be untouched | `assumed` |
+
+`assumed` is a program that gave the recorded result, with a list of what it rests on. The list stands before the program.
+
+These go by what was recorded as well, and are right:
+
+- Bytes of the program: the list is never written to, or the lift does not call it the program.
+- The opcode a byte stands for on a way that never ran: it was seen elsewhere with the same byte, and with one meaning only.
+- What chooses a place to look at, such as "most steps", "half of the visits" or "one after another" in `src/lift.js`,
+  `src/call-sites.js` and `src/is-vm.js`. The result of the program judges that choice.
+
+Limits. The height a real stack begins with and the entry address of the main program are those of the recorded call; the
+parameters of the program show them. An error of the browser that nobody caught in the recording leaves the program as an
+error. A variable that was `undefined` at the beginning is not marked. A function whose memory is variables of the
+interpreter, and not a list, still tells arguments by their value.
+
+The small VMs in `bench/input-choices.js` have one such thing each and are in the quick check of the benchmark.
+
 ### Code that never ran
 
 A recording of steps only holds the parts of the program that were read. With a copy of the program (`--fetch`, see section 1), or when the
@@ -317,12 +407,28 @@ name of that value.
 
 ### Known algorithms
 
-`src/algorithms.js` names hashes, ciphers and generators by their constants, by what is done with them, and by tables that were read. The
-name stands behind the line where the first constant is used. `strong`: every constant that tells it from its relatives is there. `likely`:
-most of it is; `missing` names what was not seen, and `changed` a constant that is close to the right one (a few bits or one byte), with
-both values. `possible`: a sign that other code has too. For the hashes below, every distance by which they turn words belongs to the signs
-as well, in the code or in a list: SHA-1 with a turn by 6 in the place of 5 is `likely`, and both numbers are named. Not noticed are another
-number of rounds and turns that changed places in the code; only the results of a program prove that it is the original.
+`src/algorithms.js` finds hashes, ciphers and generators by their constants, by what is done with them, and by tables that were read. The
+name stands behind the line where the first constant is used. These signs only say what it can be: a copy with one other turn has nearly all
+of them. What settles it are the numbers of the recording. `src/algorithm-runs.js` calculates what the standard says, and every word it gives
+on the way has to be among the recorded ones; one other constant, turn, order or number of rounds gives other words from that step on.
+
+A changed copy can still have rounds that are right. So the calculation also counts how often its lines ran: a line with a constant of the
+algorithm must give a word of the standard every time, and so must a line for each result of a round. Otherwise the answer is `likely` and says
+`only 1 of 11 rounds in the recording are those of the standard`. Of a text of several blocks each one is calculated, beginning with the sums of
+the one before. If all 16 words of a block are equal, their order does not show, and the answer is `likely` too.
+
+| Answer | Stands on |
+|---|---|
+| `strong` | a whole calculation in the recording, and every round of it that ran is right. `compared` says which: a block of 80 steps, 32 rounds, 11 letters in a row. Of a table: every entry was read and is right |
+| `likely` | most signs are there. `missing`: not seen. `changed`: a number close to the right one, with both values. A changed copy can look like this |
+| `possible` | a sign that other code has too |
+
+`not_compared` is there for both of the first two. For `strong` it names what stands around the calculation: how a text becomes the words of a
+block, or what is done with the result. A program that reads one word wrongly still calculates SHA-1, of another block. For `likely` it says why
+the calculation is open: the recorded numbers are not those of a whole one, there is no recorded run (a WASM module that is only read), or C1
+has no copy of this algorithm to compare with. It has MD4, MD5, SHA-1, SHA-256, RIPEMD-128 and -160, FNV-1 and -1a, MurmurHash3, CRC-32 and
+-32C, TEA and XTEA. `test/algorithm-runs.test.js` changes every number in a sample of each, one after the other, and
+`test/changed-operators.test.js` every operator and variable: no copy that calculates something else is ever `strong`.
 
 Many hashes begin with the same numbers. MD5, SHA-1, RIPEMD-160, MD4 and RIPEMD-128 share four, SHA-1 and RIPEMD-160 also the fifth and three
 constants of their rounds; SHA-512 holds the start of SHA-256, and BLAKE2 has them too. Such a hash is only named alone if no relative
@@ -371,6 +477,8 @@ change from outside, or `unknown`. `argument2` stands for what the call of that 
 
 - Calls of functions of the program are followed in and out. A list that is given to `join` or to the browser counts with all it holds.
 - `only picked something` marks a value that chose a cell or a function and was not calculated with.
+  Steps that only moved the top of a stack are such steps. They stand behind the others and count in `only_picked`, not in `total`.
+  What is made of something that a value only picked was not calculated with that value either.
 - A branch that decided whether a step ran at all is listed under `uses`, but `origin` does not count it as part of the value.
 - Steps behind the first 200,000 have no recorded reads. `uses` does not see them, and `origin` goes through
   them only where a known formula fits what the step wrote; what a call gave there is taken from where it was put.
@@ -436,11 +544,18 @@ for inputs that were never recorded, for texts also of other lengths. So do two 
 | `refuted` | there is an input for which they differ. The simplest one found is in the answer |
 | `proven` | for every input of the named kinds: all of them were tried, or the solver Z3 found that no other can exist |
 | `tested` | no difference in so many cases, and `why` there is no proof |
-| `open` | no difference in so many cases, and the solver had no answer in its time |
+| `open` | no difference in so many cases, and the solver had no answer in its time; or nobody can tell whether the input that differs exists |
 
 Unknown values are 32-bit numbers with a sign unless `--kinds` says something else. Parts that need the page, such as `r[3]`, are unknown
 values too. First come the numbers at which computers change their behaviour, the constants of the formulas and their neighbours, and random
 ones, 5000 cases, the same on every computer.
+
+Unknown values can depend on each other (`src/readings.js`). `r[x]` and `r[y]` are one value when `x` and `y` are the same, `r['1']` is `r[1]`,
+and a letter that was read lies inside the length of its text. So `x` and `y` are chosen too when that matters, one place gets one value, and
+an input for which that is impossible is left out. The test builds real objects from the inputs that refute, and plain JavaScript has to differ
+for them. Where it is not known which object is read, as in `(r || q)[x]`, or a text is read with several methods, the answer is `open`.
+A call that C1 does not know, or `Math.random()`, can give something else each time: with one in it nothing is `proven`, only `tested`, and
+`simplify` changes nothing around it. That `r[x]` runs no code of the page, such as a getter, is taken for granted.
 
 With `--solver` Z3 is asked. JavaScript calculates with fractions, so `src/formula-smt.js` works out the lowest and highest value of every part
 and gives it as many bits as that needs. Where a result could pass 2 ** 53, be a fraction or be an error, it gives no question to the solver and
@@ -483,15 +598,83 @@ recorded, to learn which functions decode texts (`src/decoders.js`). All other w
 - a function only counts as a decoder if its name stands for nothing else, and if it always gave the same for the same values once its list
   was in order. If it uses `arguments`, calls with fewer of them are only decoded after it gave the same both ways. What it reads from the
   page is named in the notes, because another run could give other texts
+- a function that makes a text from numbers and one constant text, `text(445628, 21, 6)`, is worked out from its code alone, by the interpreter
+  below. If a part of it is not certain, the call stays
 - constants, conditions with one answer, numbers and small functions kept in an object or a list, names in brackets
 - blocks that a text such as `3|0|1|2` puts in order (`src/straighten.js`)
+- flattened code: a loop in which a state says which block is next becomes loops and branches again (`src/unflatten.js`, below)
 - `f(a = 1, b = 2)` with an empty `f`, `a && b()` and `a, b` as statements
 - scripts inside a text that is only started (`src/unpack.js`)
-- what then nothing uses is removed. Functions that nothing in the script uses go to its end, because another script could call them
+- what then nothing uses is removed, if no other script can see it
+
+**What other scripts see.** Variables and functions at the top of a script are there for the whole page, so they stay with their names. Variables
+stay where they are, functions that nothing here uses and the decoders go to the end, behind `Nothing in this script uses what follows`. A
+decoder that checks its own text would hang there and is removed; the notes say so. With `--only-script` (`only_script` for agents) nothing else
+uses them: then they are removed, and names such as `_0x3f2a` get a short one. In a module this is always so. Values of a global object are also put
+into functions that run later, and the notes count such objects: taken is that no other script changes them. The state of a flattened loop at the
+top of a script keeps its last value. What another script sees while a loop runs, or after an error in it, can differ in that one variable.
 
 Every step keeps what the code does, or is not done: an object that something could change stays. With a direct `eval` or `with` only
-constants and texts are worked out. Not covered: states of js-confuser's presets `medium` and `high` that stand for the order of blocks,
-lists that a function shuffles, names. A script that checks its own text is named, not repaired.
+constants, texts and flattened code are worked out. Not covered: lists that a function shuffles, names.
+A script that checks its own text is named, not repaired.
+
+**Flattened code.** `while (s != 9) if (s == 4) ... else if (s == 7) ...` is followed with the state in hand, without running the script. What
+only changes the state is carried out by a small interpreter for numbers, texts and lists (`src/small-run.js`), what does something else is kept,
+and where a condition is not known both ways are followed. So it does not matter how the next state is written:
+
+| Part | Kinds that are followed |
+|---|---|
+| Choosing | `switch`, one comparison after the other, halving with `<`, `?:` and `&&`, a list of functions |
+| Holding | one or several variables, an entry of a list, a property of an object that never leaves its function, a list of numbers whose sum counts (js-confuser) |
+| Writing | a constant, `+=`, `^=`, one of two constants, an entry of a constant list, `5 + (a < b) * 3`, inside of `f(a, (s = 3, b))` |
+| Beginning | a constant, or a parameter when calls in the script give a constant; several beginnings become several branches, and for a list one copy of the function each |
+
+If some calls give something unknown, or another script could call the function, the known beginnings are opened and the loop itself stays behind
+them for all others, under the label `other_beginnings`. The notes count statements that no state leads to, because they are left out, and name functions of which `eval`
+could know. A loop stays as it is when its state comes from a call or an input, is read outside of the loop, or can be seen by `eval` or
+by a function inside. When blocks jump into the middle of a loop, the part of it that they reach before its beginning is written a second time
+(`src/loop-entries.js`), and only a loop that would grow to more than about three times its size stays. Measured results are in [BENCHMARK.md](BENCHMARK.md). The answer says
+that the opened code was not run. Of BotGuard's main script 66 of 69 loops are opened, and that it then behaves the same was not checked.
+
+A condition is asked where it stood: `x = (x = 0, x > 4 ? 7 : 8)` is not opened as `if (x > 4)`. `test/random-flattened.test.js` makes 200 random
+flattened programs and compares what each gives, writes down and throws before and after (`C1_SEEDS=from-to` for others). Not seen: a getter or
+a `valueOf` of the page that changes a variable while an expression is worked out.
+
+A list for a state has to be written in the call itself, `main([...part(0, 11), 815, 7])`, so that nobody else holds it, and a function that gets it
+may only read its numbers. When one function holds the blocks of several and each call begins elsewhere, every beginning gets a copy of it, if
+the function is only called and never given away. For a function inside of a flattened one, js-confuser sends the list through a list of arguments,
+an object in an object, and a function that is a property. Where every call of such a function is known, these become ordinary parameters and
+variables first (`src/closed-calls.js`). An object that the page or another function could get stays. Measured with js-confuser's flattening
+alone, six small programs with three seeds each: all 18 give the same as before, and all 21 machines are gone. Of seven programs with the presets
+`medium` and `high` none gives anything else; 62 loops are opened, and 21 with such a state stay. `test/random-flattened.test.js` makes 200 programs of this kind too.
+
+`test/random-plain.test.js` does the same with 150 ordinary programs: tables, small functions, getters, loops with labels, functions that keep a
+variable of a loop, code that never runs. A second script then calls and reads what the first one declared. Every sixth program also goes through
+each step alone, so a fault names its step.
+
+**Does the readable script do the same?** `c1 check-readable <session>:<script>|<script.js> [file]`, verb `check_readable`, runs the script and
+what the clean-up makes of it, or the code in the file, each in a locked process of its own (`src/twin-run.js`, `src/twin-room.js`): no network,
+no files, a fixed clock and fixed random numbers. The browser is a stand-in that writes down what is read, called and written, with the values,
+and gives both scripts the same made-up answers. Functions that the script gave to the browser are called afterwards. Then everything is written
+down that the script leaves: its variables at the top, what is new, changed or deleted on `window` and in every object of the language, with all
+names, flags, prototypes and what a Map, a buffer or a promise holds. The expressions of `--call` are worked out, and every function that was
+seen on the way, also methods of classes, getters and functions that functions return, is called with three sets of arguments, up to 1,000
+calls. After that all is written down once more. The lines are compared in their order. The answer is `same`, `different` with the first
+difference and the three lines before it, or `undecided` when a script was stopped by the time or by 50,000 lines before anything differed.
+`same` means the same on the ways that were taken, so the first line also says how many functions began: `same only where it ran, 78 of 294
+functions reached`. They are counted in a third run, of the original with a mark in each function (`src/reached.js`); when that run does
+something else, as with a script that looks at its own text, the number is not known. What nobody could look at is named under `not_compared`,
+and then the first line is `same only in what was compared`: a WeakMap or a generator, an object with more than 100,000 parts, a promise that
+did not settle, calls behind the first 1,000, and what comes after an error that ended the script. Never compared, and said in every answer:
+ways that need a real answer of the browser, the words of errors that V8 makes (they hold names of variables), and the names and the text of
+functions, so a script that reads its own text can be called different although the clean-up is right. `try_script` compares with the real
+answers of a recorded page.
+
+**A step that fails.** The clean-up goes in rounds, and a round only counts when every step ran, its result is a script, and that reads no name
+from outside that the script before did not read: such a name was a variable that a step removed (`src/steps.js`). Otherwise the round
+begins again and adds its steps one by one. The one that fails is left out from then on, and the notes say so: `the step declareLate failed near
+12:7 of the original (its result read a variable that it had removed)`. A loop that cannot be opened because of a fault only costs that loop. Such a
+note is a fault of C1 and worth a report. Not seen by this: a step that gives other code without a new name, or that never ends.
 
 **Built-in names.** `undefined`, `NaN` and `Infinity` are ordinary names, and a script can use them for its own variables. Such variables
 inside functions get another name before anything is worked out; where that is not possible (outside of functions, or when `eval` or `with`
@@ -499,28 +682,52 @@ can see them) `void 0`, `0 / 0` and `1 / 0` stay as they are. A `var` outside of
 `name` or `navigator`, is not looked through, because a browser keeps its own value. `test/deobfuscate-names.test.js` runs sixteen ways to
 shadow a name before and after. Still assumed: that nobody changed the methods of texts and lists, such as `String.prototype.split`.
 
+**Beside the original.** `--places` says for each line of the readable code where in the original it comes from, and `--place LINE:COLUMN` where a
+place of the original went, such as that of a recorded call. Nothing is compared or guessed: while the text is rewritten, every piece that is
+taken over carries its old place through all rounds (`src/origins.js`), also through flattened code, moved functions and copies.
+
+| Answer | Meaning |
+|---|---|
+| `3:12` | the first part taken over on this line stood there |
+| `3:12~` | C1 wrote the line, for what stood there |
+| `-` | nothing of its own, such as `}` |
+| `is_exact: true` | exactly this place. `false`: what is left of the statement around it; without `stands_at` nothing is left |
+
+A value that was put in stands for the place that used it, not for the list it came from. `--out FILE --map FILE` writes the same as a source map,
+which DevTools and editors read. The C1 page reads it as well: dropped there, it shows
+the readable code beside the original in the Code view (`x_c1` in the map holds what that needs). `src/synced-source.js` is the data behind it:
+`lines()`, `toReadable(place)` and `toOriginal(place)`. Places count from 1 inside of the script; an inline script of a page begins further down in its file. Of a script that was
+packed into a text, the original is the text that was taken out. A script that has the characters U+E8A0 to U+E8A3 itself cannot be followed.
+
 ## Two versions of a script
 
 `c1 compare_code <old> <new> [--show changes|all|code] [--out FILE]`, and the verb `compare_code` for agents. Each side is
 `RECORDING:SCRIPT` or a `.js` file. `src/code-compare.js` reads a function as its syntax tree, in which its own variables are numbers and
 those from outside only places; names of properties and globals, constants and operators stay. So another run of a minifier changes nothing.
+Every node also says which parts it has and how many, so a statement that leaves an `if` or a hole in a list is seen.
 `src/pairing.js`, which also compares WebAssembly modules, pairs what is equal, then what the pairs call or hold, then what is much alike.
+
+After the pairing, everything that two functions take from outside is compared as well (`src/belongs.js`): functions belong together when they
+are a pair, classes when their methods are, variables when they are declared at the same place of a function with the same tree, or else by a
+name that nobody shortened, by what they begin with, or by all other functions that use them. A pair that is only "much alike" never says no.
 
 | State | Meaning |
 |---|---|
-| `same` | does the same; at most its variables have other names |
+| `same` | the same tree and constants, and everything from outside belongs together. What is called there is listed for itself |
+| `unclear` | the same tree and constants, but nothing tells whether the variables in `not_compared` belong together. Shown like a change |
 | `constants` | the same code with other constants, which are listed as old -> new |
-| `changed` | most of it is the same; `alike` says how much, 1 being all |
+| `changed` | most of it is the same; `alike` says how much, 1 being all. `outside` names what it takes from there that is something else |
 | `removed`, `added` | nothing on the other side is like it |
 
 With `--show code` the new version is given with the names of the old one. Each place where a variable stands in both is a vote, and a name
 goes over when six of ten agree. Only names change, never one that another module or `eval` can see, and a name that is taken gets a number.
 
 Names given with `name` go over by a stricter rule (`src/same-function.js`): all operations, constants and names of properties have to be
-equal, each variable has to stand for one variable everywhere, and the function has to be in the script exactly once.
+equal, each variable has to stand for one variable everywhere, and the function has to be in the script exactly once. Such a name is told as
+"carried over, not proven here", with the number of names from outside that were not compared: the same text can call something else there.
 
 Measured with public libraries whose newer version lost all its names first: of the functions that were paired between acorn 8.0.5 and
-8.18.0, 290 of 293 had the same name in both, and between less 3.13.1 and 4.8.1 it was 685 of 740. The other ones are mostly functions that
+8.18.0, 290 of 293 had the same name in both, and between less 3.13.1 and 4.8.1 it was 681 of 740. The other ones are mostly functions that
 the authors renamed. Of the variables whose name is in both versions of acorn, 902 of 1076 got it back. Two versions of a script of
 1 MB take about three seconds.
 

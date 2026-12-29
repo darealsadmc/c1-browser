@@ -45,6 +45,12 @@ function rowOf([openedA, openedB], { is, lane, a, b, fields, restless }, hide) {
   });
 }
 
+// Told and not counted as a difference: code that gets new names on every visit has other callers every time.
+function elsewhereOf([openedA, openedB], all) {
+  const [[a, b]] = all;
+  return { total: all.length, event: openedA.eventOf(a), event_b: openedB.eventOf(b) };
+}
+
 function runDiff([openedA, openedB], { visit, against_visit: againstVisit, only, all, limit, after }, hide) {
   const isOne = openedA === openedB;
   const [runsA, runsB] = [runsOf(openedA.session), runsOf(openedB.session)];
@@ -53,7 +59,10 @@ function runDiff([openedA, openedB], { visit, against_visit: againstVisit, only,
   const runA = isOne && visit === undefined ? runBefore(runsA, runB) : visitAt(openedA.name, runsA, visit);
   if (!runA) throw new Error('This recording has no visit before to the same address: name another recording');
   if (isOne && runA.n === runB.n) throw new Error('These are the same visit');
-  const result = compareRuns(itemsOf(openedA.session, runA), itemsOf(openedB.session, runB));
+  const result = compareRuns(
+    ...[itemsOf(openedA.session, runA), itemsOf(openedB.session, runB)],
+    ...[openedA.session, openedB.session],
+  );
   const pair = [openedA, openedB];
   const chosen = result.rows.filter((r) => !only || r.is === only);
   const rows = chosen.filter((r) => all || !r.restless);
@@ -67,7 +76,11 @@ function runDiff([openedA, openedB], { visit, against_visit: againstVisit, only,
     ...(value && { first_value: rowOf(pair, value, hide) }),
     ...(path && { first_path: rowOf(pair, path, hide) }),
     total: rows.length,
-    ...(hidden && { left_out: hidden, left_out_are: 'clocks, random numbers and the mouse; all shows them' }),
+    ...(hidden && {
+      left_out: hidden,
+      left_out_are: 'clocks, random numbers, the mouse and headers such as date; all shows them',
+    }),
+    ...(result.elsewhere.length && { same_through_other_callers: elsewhereOf(pair, result.elsewhere) }),
     items: rows.slice(after, after + limit).map((r) => rowOf(pair, r, hide)),
     ...(rows.length > after + limit && { more: `after: ${after + limit}` }),
   };
@@ -77,7 +90,7 @@ export function runDiffVerbs({ int, flag, open, recording, hide }) {
   return {
     trace_diff: {
       about:
-        'Lines up two runs of a page, thread by thread, and says where they first differ: first_value is the first call that gave something else, first_path the first call only one run made. Rows are changed (with both values), gone (only in a) and added (only in b). Clocks, random numbers and the mouse always differ: they are left out unless all is set, and are never first. Within one recording a is the visit before.',
+        'Lines up two runs of a page, thread by thread, and says where they first differ: first_value is the first call that gave something else, first_path the first call only one run made. Rows are changed (with both values), gone (only in a) and added (only in b). Headers are compared too, and the rules of cookies. Clocks, random numbers, the mouse and headers such as date always differ: they are left out unless all is set, and are never first. same_through_other_callers counts calls that are the same but came through other functions. Within one recording a is the visit before.',
       args: ['recording', 'against'],
       need: ['recording'],
       props: {
@@ -89,7 +102,7 @@ export function runDiffVerbs({ int, flag, open, recording, hide }) {
         ),
         against_visit: int('Which visit of b, the same way', 1),
         only: { type: 'string', enum: ['changed', 'gone', 'added'], description: 'Only such rows' },
-        all: flag('Also clocks, random numbers and the mouse'),
+        all: flag('Also clocks, random numbers, the mouse and headers such as date'),
         limit: int('Maximum rows, default 30', 1, 300),
         after: int('Leave out this many rows, to read on', 0),
       },

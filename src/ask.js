@@ -9,6 +9,7 @@ import { by, place, step } from './overview.js';
 import { both } from './untrusted.js';
 import { Wanted } from './wanted.js';
 import { inOrder, momentsOf, wayOf } from './ways.js';
+import { differentValues } from './whole-values.js';
 
 const SHOWN = 10;
 
@@ -35,7 +36,7 @@ function rowOf(opened, { item, at, hits }, secret) {
 export async function first(opened, { text, exact, bytes, page, limit = SHOWN }, secret) {
   if (!text) throw new Error('This question needs a text');
   const wanted = await new Wanted(text, exact, bytes ? 'bytes' : 'text').prepare();
-  const all = await occurrences(opened.session, wanted, pageOption(opened, page));
+  const all = await occurrences(opened.session, wanted, { addresses: true, ...pageOption(opened, page) });
   const moments = momentsOf(all.filter((o) => o.item)).sort(inOrder);
   const code = all.filter((o) => o.script && (!moments.length || o.at <= moments[0].at));
   const [start, ...later] = moments;
@@ -73,11 +74,11 @@ const functionOf = ({ who }) => JSON.stringify([who?.url, who?.fn, who?.range ??
 
 function readerRow(opened, items) {
   const [one] = items;
-  const values = new Set(items.map((i) => i.value).filter((v) => v !== undefined));
+  const different = differentValues(opened.session, items);
   const rest = {
     readings: [...new Set(items.map((i) => i.name))],
     at_least: callsIn(items),
-    ...(values.size && { different_values: values.size }),
+    ...(different && { different_values: different }),
     event: opened.eventOf(one),
     ...(items.length > 1 && { last_event: opened.eventOf(items.at(-1)) }),
     page: pageNumber(opened, one.page),
@@ -121,7 +122,7 @@ export async function readers(opened, { text, exact, page, limit = SHOWN }) {
 
 function momentOf(opened, name, event, ms) {
   if ((event === undefined) === (ms === undefined)) throw new Error(`Give either ${name} or ${name}_ms`);
-  return event === undefined ? opened.started + ms : opened.itemOf(event).at;
+  return event === undefined ? opened.started + ms : opened.momentOf(event).at;
 }
 
 export function between(opened, { from, to, from_ms: fromMs, to_ms: toMs, page, limit = 50 }) {

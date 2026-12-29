@@ -1,6 +1,8 @@
 // JSON to read: laid out one member a line, without changing a character of it, and with the way to every value. A text
 // that was cut in the middle is laid out as far as it goes.
 import { INDENT, linesAsTheyAre } from './code-layout.js';
+import { step } from './field-way.js';
+import { addressesOf } from './repeated.js';
 import { KIND } from './tokens.js';
 
 const WIDE = 100; // Letters of a line, when nobody says how many fit
@@ -16,7 +18,7 @@ const matched = (pattern, text, at) => {
   return pattern.exec(text)?.[0] ?? '';
 };
 // Where a text that begins at `at` ends: behind its last quote, or where everything ends.
-function endOfString(text, at) {
+export function endOfString(text, at) {
   for (let quote = text.indexOf('"', at + 1); quote >= 0; quote = text.indexOf('"', quote + 1)) {
     let before = quote;
     while (text[before - 1] === '\\') before--;
@@ -179,19 +181,22 @@ const keyAt = (text, { starts, ends }, n) => {
     return raw.replaceAll('"', '');
   }
 };
-// The token a value begins with, for every member of the bracket `n`.
-function* membersOf(text, tokens, n) {
+// The token a value begins with, for every member of the bracket `n`. Names that come twice are told apart.
+function membersOf(text, tokens, n) {
   const { size, kinds, signs, mates } = tokens;
   const end = mates[n] < 0 ? size : mates[n];
-  let index = 0;
+  const out = [];
   for (let k = n + 1; k < end; k++) {
     if (signs[k] === ',') continue;
     const isKey = kinds[k] === KIND.name;
     const value = isKey ? k + 2 : k;
-    if (value >= end) return;
-    yield { step: isKey ? keyAt(text, tokens, k) : index++, value, key: isKey ? k : undefined };
+    if (value >= end) break;
+    out.push({ step: isKey ? keyAt(text, tokens, k) : out.length, value, key: isKey ? k : undefined });
     k = mates[value] > value ? mates[value] : value;
   }
+  if (signs[n] !== '{') return out;
+  const steps = addressesOf(out.map((m) => m.step));
+  return out.map((m, k) => ({ ...m, step: steps[k] }));
 }
 const placeOf = ({ starts, ends, mates }, { value, key }) => ({
   at: starts[value],
@@ -203,22 +208,22 @@ const placeOf = ({ starts, ends, mates }, { value, key }) => ({
 export function findPath(text, tokens, path) {
   let found = { value: 0 };
   for (const step of path) {
-    found = [...membersOf(text, tokens, found.value)].find((m) => String(m.step) === String(step));
+    found = membersOf(text, tokens, found.value).find((m) => String(m.step) === String(step));
     if (!found) return undefined;
   }
   return placeOf(tokens, found);
 }
 
-// The same for a way as src/unwrap.js writes it, "data.d (base64).screen", in which a name can hold points itself.
+// The same for a way as src/unwrap.js writes it, "data.d (base64).screen", in which a name with a point stands in quotes.
 // What is inside something wrapped stands where its wrapping does.
 export function findField(text, tokens, field) {
   const outside = field.replace(/(^| )\([a-z0-9 ]+\).*$/i, '');
   const look = (value, rest) => {
     if (!rest) return { value };
     for (const m of membersOf(text, tokens, value)) {
-      const name = String(m.step);
+      const name = step(m.step);
       if (rest === name) return m;
-      const deeper = rest.startsWith(`${name}.`) && look(m.value, rest.slice(name.length + 1));
+      const deeper = /^(\.|\[")/.test(rest.slice(name.length)) && rest.startsWith(name) && look(m.value, rest.slice(name.length).replace(/^\./, ''));
       if (deeper) return deeper;
     }
     return undefined;
@@ -233,7 +238,7 @@ export function pathAt(text, tokens, at) {
   const path = [];
   let value = 0;
   while (mates[value] !== value && value < size) {
-    const inside = [...membersOf(text, tokens, value)].find((m) => {
+    const inside = membersOf(text, tokens, value).find((m) => {
       const { at: from, end, key } = placeOf(tokens, m);
       const isOpen = mates[m.value] < 0 && /[{[]/.test(tokens.signs[m.value]);
       return at >= (key ?? from) && (isOpen || at < end);

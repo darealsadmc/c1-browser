@@ -4,29 +4,32 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { testBuild } from './browser.js';
 import { fromPage } from './untrusted.js';
 import { visit } from './visit.js';
 
 const AWAY = ['--window-position=-32000,-32000', '--disable-features=CalculateNativeWinOcclusion'];
 const SIZE = '--window-size=1280,900'; // The same room for both, or their pages would have different heights.
 const SHOWN = 20;
+const [TEXT, BEFORE] = [300, 100]; // Letters of a text that are shown, and of those before a difference
 
 const source = () => process.env.C1_SRC ?? 'C:\\src\\c1';
 export function programs() {
   const plain = process.env.C1_BASELINE ?? path.join(source(), 'baseline/brave.exe');
-  const c1 = process.env.C1_BROWSER ?? path.join(source(), 'browser/brave.exe');
+  const isTest = process.env.NODE_TEST_CONTEXT !== undefined;
+  const c1 = isTest ? testBuild() : (process.env.C1_BROWSER ?? path.join(source(), 'browser/brave.exe'));
   if (!fs.existsSync(plain)) throw new Error('Unmodified Brave was not found. Set C1_BASELINE to its brave.exe');
   if (!fs.existsSync(c1)) throw new Error('The C1 browser was not found. Set C1_BROWSER to its brave.exe');
   return { plain, c1 };
 }
 
-// Numbers that a site makes up for each visit must not make two equal things look different.
+// Numbers that a site makes up for each visit must not make two equal things look different. So these are the same at
+// first, and apart() looks whether their numbers really change from run to run.
 const steady = (text) =>
   text
     .replace(/https?:\/\/[^\s"')]+/g, (url) => url.split(/[?#]/)[0])
     .replace(/\b(?=[0-9a-f-]*\d)[0-9a-f-]{8,}\b/gi, '#')
-    .replace(/\d{3,}/g, '#')
-    .slice(0, 300);
+    .replace(/\d{3,}/g, '#');
 
 // Everything one run can be told by: kind -> what makes two of them the same -> an example.
 function signsOf(run) {
@@ -44,11 +47,33 @@ function signsOf(run) {
         : []),
     ],
   };
-  return new Map(
-    Object.entries(signs).flatMap(([what, list]) =>
-      list.map(([key, text, why]) => [`${what} ${key}`, { what, text, why }]),
-    ),
-  );
+  const seen = new Map();
+  for (const [what, list] of Object.entries(signs)) {
+    for (const [key, text, why] of list) {
+      const name = `${what} ${key}`;
+      if (!seen.has(name)) seen.set(name, { what, text, why, texts: [] });
+      seen.get(name).texts.push(text);
+    }
+  }
+  return seen;
+}
+
+// What only its numbers or addresses tell apart: `ours` when each browser has the same in all its runs and the other
+// has something else, `varies` when they change by themselves or one run cannot tell.
+function apart(key, ofPlain, ofC1) {
+  const [a, b] = [ofPlain, ofC1].map((runs) => runs.map((r) => r.get(key).texts));
+  const [inA, inB] = [a, b].map((runs) => new Set(runs.map((texts) => JSON.stringify(texts))));
+  if (inA.size === 1 && inB.size === 1 && [...inA][0] === [...inB][0]) return undefined;
+  if (inA.size > 1 || inB.size > 1 || a.length < 2 || b.length < 2) return { varies: true };
+  const at = a[0].findIndex((text, n) => text !== b[0][n]);
+  const place = at < 0 ? a[0].length : at; // One has it more often
+  return { ours: [a[0][place], b[0][place]] };
+}
+// So that the place where two long texts part is in what is shown of them.
+function shownFrom(text, other) {
+  let at = 0;
+  while (at < text.length && text[at] === other?.[at]) at++;
+  return at < TEXT - BEFORE ? text : `…${text.slice(at - BEFORE)}`;
 }
 
 function sorted(plain, c1) {
@@ -62,7 +87,12 @@ function sorted(plain, c1) {
     const [a, b] = [ofPlain, ofC1].map((runs) => runs.filter((r) => r.has(key)).length);
     const every = [a === plain.length, b === c1.length];
     const row = { ...sign, plain: a, c1: b };
-    if (every[0] && every[1]) out.same.push(row);
+    const parted = every[0] && every[1] && apart(key, ofPlain, ofC1);
+    if (parted?.ours) {
+      const [ours, theirs] = parted.ours;
+      if (ours !== undefined) out.ours.push({ ...row, text: shownFrom(ours, theirs), c1: 0 });
+      if (theirs !== undefined) out.ours.push({ ...row, text: shownFrom(theirs, ours), plain: 0 });
+    } else if (every[0] && every[1]) out.same.push({ ...row, ...parted });
     else if ((every[0] && !b) || (every[1] && !a)) out.ours.push(row);
     else out.unsteady.push(row);
   }
@@ -89,7 +119,7 @@ function measured(plain, c1) {
 }
 
 const PROBLEMS = new Set(['error', 'failed request', 'died', 'did not finish']);
-function verdict({ ours, same, unsteady }, numbers) {
+function verdict({ ours, same, unsteady }, numbers, runs) {
   const differs = numbers.filter((n) => n.differs).map((n) => n.what);
   if (ours.length || differs.some((what) => what !== 'load_ms')) {
     return 'C1 and plain Brave differ in every run, so this points to C1. See differences and measured.';
@@ -102,9 +132,11 @@ function verdict({ ours, same, unsteady }, numbers) {
   }
   if (same.some((s) => PROBLEMS.has(s.what)))
     return 'Both browsers have the same problems, so these come from the site.';
-  return unsteady.length
-    ? 'Only things differ that also change between two runs of the same browser.'
-    : 'Nothing differed.';
+  if (unsteady.length) return 'Only things differ that also change between two runs of the same browser.';
+  if (!same.some((s) => s.varies)) return 'Nothing differed.';
+  return runs < 2
+    ? 'Only numbers or addresses in the text differ. One run cannot say whether they change by themselves; try more runs.'
+    : 'Only numbers or addresses in the text differ, and they also change between two runs of the same browser.';
 }
 
 const rowsOf = (runs) => (list) => ({
@@ -112,7 +144,7 @@ const rowsOf = (runs) => (list) => ({
   items: list.slice(0, SHOWN).map(({ what, text, why, plain, c1 }) => ({
     what,
     ...(why && { why }),
-    ...(text !== undefined && { data: fromPage('page', { text: text.slice(0, 300) }) }),
+    ...(text !== undefined && { data: fromPage('page', { text: text.slice(0, TEXT) }) }),
     in_plain: `${plain} of ${runs}`,
     in_c1: `${c1} of ${runs}`,
   })),
@@ -128,7 +160,7 @@ export function compareRuns(url, plain, c1) {
   const shared = signs.same.filter((s) => PROBLEMS.has(s.what));
   return {
     url,
-    answer: verdict(signs, numbers),
+    answer: verdict(signs, numbers, plain.length),
     runs: plain.length,
     differences: rows(signs.ours),
     measured: numbers,
@@ -140,7 +172,10 @@ export function compareRuns(url, plain, c1) {
   };
 }
 
-export async function blame(url, { runs = 2, seconds = 5, timeout = 30000, headless = false, args = [], step = () => {} } = {}) {
+export async function blame(
+  url,
+  { runs = 2, seconds = 5, timeout = 30000, headless = false, args = [], step = () => {} } = {},
+) {
   const { plain, c1 } = programs();
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-blame-'));
   const all = [...(headless ? [] : AWAY), SIZE, ...args];

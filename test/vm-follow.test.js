@@ -93,8 +93,9 @@ test('what is sent names the step of the VM, and the steps that read what is in 
   const code = `function f(n) { const t = Date.now(); const s = 'a' + t; Symbol.for(s); return t % 1000 + n; }`;
   const around = `const got = ${compile(code, { seed: 4 }).source([5]).replace(/^([\s\S]*)\n(vm\()/, '(() => { $1\nreturn $2').replace(/;?\s*$/, '')} })(); Symbol.for('b=' + got + '&c=' + Math.random());`; // prettier-ignore
   const { view, records } = await viewOf(around);
-  const [inside, outside, ...rest] = sentBy(view, records);
-  assert.deepEqual(rest, []);
+  const { handed, ended } = sentBy(view, records);
+  const [inside, outside, ...rest] = handed;
+  assert.deepEqual([rest, ended], [[], undefined]);
   const clock = stepWhere(view, /^result0 = registers.*\(\)$/);
   assert.match(view.does(inside.step)[0], /^result0 = /);
   assert.deepEqual(inside.pieces.map((p) => p.from), [[], [{ name: 'Date.now', how: 'value', steps: [clock] }]]); // prettier-ignore

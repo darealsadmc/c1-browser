@@ -8,6 +8,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { isDeepStrictEqual } from 'node:util';
 import { Ref } from '../../src/shadow.js';
+import { KINDS } from '../../src/source-slice.js';
 import { vmOpener } from '../../src/vm-recording.js';
 import { caseNamed } from './cases.js';
 import { watchMemory } from './child.js';
@@ -15,6 +16,7 @@ import { judge, statesFor } from './compare.js';
 import { walk } from './truth.js';
 
 const PATIENCE = 3000; // Milliseconds for one run of a decompiled program
+const MOST_TRIES = 5; // For a run that was stopped by the clock while the computer did something else
 const EXAMPLES = 3;
 export const MOST_SECONDS = 60; // Of computing, for one case
 const MOST_HELD = 1500; // Megabytes with what is outside of V8's heap
@@ -74,6 +76,9 @@ export function scoreLayer(layer, inputs, lifted, { listing, initial }) {
 
 const NOT_HELD = Symbol('not in the recording');
 
+const stop = (why) => {
+  throw Object.assign(new Error(why), { isStop: true });
+};
 // Something of the platform by its name. The script's own global names are not here.
 function platform(name) {
   try {
@@ -83,20 +88,41 @@ function platform(name) {
   }
 }
 
-/** What a parameter was in the recording, built again from what the analysis knows about it. */
-function valueOf(v, { cells }, globals, depth = 0) {
-  if (typeof v === 'symbol' || depth > 6) return NOT_HELD;
+/**
+ * What a parameter was in the recording, built again from what the analysis knows about it. `built`: number of an
+ * object -> what stands for it, so that one list in two places stays one.
+ */
+function valueOf(v, { cells }, globals, built = new Map()) {
+  if (typeof v === 'symbol') return NOT_HELD;
   if (!(v instanceof Ref)) return v;
   const known = globals.has(v.id) ? platform(globals.get(v.id)) : NOT_HELD;
   if (known !== NOT_HELD) return known;
   if (v.what === 'text') return v.about;
+  if (built.has(v.id)) return built.get(v.id);
+  if (v.what === 'typed' && KINDS[v.about]) {
+    const own = [...cells].filter(([place]) => place.startsWith?.(`${v.id}.`));
+    const entries = own.map(([place, held]) => [Number(place.slice(`${v.id}.`.length)), held]);
+    const known = entries.filter(([key]) => Number.isInteger(key));
+    const list = new KINDS[v.about](cells.get(`${v.id}.length`) ?? known.reduce((n, [key]) => Math.max(n, key + 1), 0));
+    for (const [key, held] of known) list[key] = held;
+    built.set(v.id, list);
+    return list;
+  }
+  if (v.collection) {
+    built.set(v.id, new globalThis[v.collection]());
+    return built.get(v.id);
+  }
+  // Most programs only hold a function of the interpreter or compare it, so it matters only once it is called.
+  if (v.what === 'function') built.set(v.id, () => stop(`the function ${v.about} is not in the recording`));
+  if (v.what === 'function') return built.get(v.id);
   if (v.what !== 'Array' && v.what !== 'object') return NOT_HELD;
   const made = v.what === 'Array' ? [] : {};
+  built.set(v.id, made);
   if (v.what === 'Array') made.length = Number(v.about) || 0;
   for (const [place, held] of cells) {
     if (!place.startsWith?.(`${v.id}.`)) continue;
     const key = place.slice(`${v.id}.`.length);
-    if (key !== 'length') made[key] = valueOf(held, { cells }, globals, depth + 1);
+    if (key !== 'length') made[key] = valueOf(held, { cells }, globals, built);
   }
   return made;
 }
@@ -121,12 +147,13 @@ function isLike(part, whole) {
   return Object.keys(part).every((key) => part[key] === NOT_HELD || isLike(part[key], whole[key]));
 }
 
-/** Puts the arguments of another input where those of the recording were. */
-export function instead(value, seen, args) {
+/** Puts the arguments of another input where those of the recording were. `made`: list -> what stands for it. */
+export function instead(value, seen, args, made = new Map()) {
   const same = seen.findIndex((arg) => isDeepStrictEqual(value, arg));
   const at = same >= 0 ? same : seen.findIndex((arg) => typeof arg === 'object' && isLike(value, arg));
   if (at >= 0) return args[at];
   if (!Array.isArray(value)) return value;
+  if (made.has(value)) return made.get(value);
   // The list that the registers of an outer VM begin with: the arguments, and more behind them.
   // One that is written before it is read is not in the recording, and what stands there makes no difference.
   const isHeld = (_, n) => n in value && value[n] !== NOT_HELD;
@@ -134,7 +161,12 @@ export function instead(value, seen, args) {
   if (value.length >= seen.length && seen.some(isHeld) && seen.every(isSame)) {
     return [...args, ...value.slice(seen.length)];
   }
-  return value.map((one) => (typeof one === 'object' && one !== null ? instead(one, seen, args) : one));
+  const list = value.slice(); // With its holes
+  made.set(value, list);
+  value.forEach((one, n) => {
+    if (typeof one === 'object' && one !== null) list[n] = instead(one, seen, args, made);
+  });
+  return list;
 }
 
 const holds = (value, what, depth = 0) =>
@@ -149,36 +181,43 @@ function compile(code) {
   }
 }
 
-/** Runs a decompiled program with other arguments than the recorded ones: { said }, { unknown: why } or { error }. */
-export function runProgram(made, globals, { seen, given, world, outcome }, args) {
-  const stop = (why) => {
-    throw Object.assign(new Error(why), { isStop: true });
-  };
+// How a program is run, and how long it has computed. A test gives its own, so that the computer has no say in it.
+const MACHINE = {
+  run: (script) => script.runInThisContext({ timeout: PATIENCE }),
+  // Milliseconds of computing so far, which other work on the computer does not change.
+  computed() {
+    const { user, system } = process.cpuUsage();
+    return (user + system) / 1000;
+  },
+};
+
+export function tryProgram(made, globals, test, args, { machine = MACHINE, tries = MOST_TRIES } = {}) {
+  const { seen, given, world, outcome, answer } = test;
+  const before = machine.computed();
   try {
     Object.assign(globalThis, world?.(given(structuredClone(args))));
-    const recorded = made.params.map(({ value }) => valueOf(value, made.initial, globals));
-    const mine = recorded.map((value) => instead(value, given(seen), given(structuredClone(args))));
-    if (mine.some((value) => holds(value, NOT_HELD))) return { unknown: 'a parameter is not in the recording' };
+    const [built, others] = [new Map(), new Map()];
+    const recorded = made.params.map(({ value }) => valueOf(value, made.initial, globals, built));
+    const mine = recorded.map((value) => instead(value, given(seen), given(structuredClone(args)), others));
+    if (mine.some((value) => holds(value, NOT_HELD)))
+      return { verdict: 'unknown', why: 'a parameter is not in the recording' };
     globalThis.$run = { stop, mine };
     const code = `((stopped, unexplained) => (${made.code})(...$run.mine))($run.stop, $run.stop)`;
     const compiled = compile(code);
-    if (!compiled) return { unknown: 'the code is no valid JavaScript' };
-    const returned = compiled.runInThisContext({ timeout: PATIENCE });
-    return { said: outcome ? outcome() : returned };
+    if (!compiled) return { verdict: 'unknown', why: 'the code is no valid JavaScript' };
+    const returned = machine.run(compiled);
+    const said = outcome ? outcome() : returned;
+    const right = answer(args);
+    return isDeepStrictEqual(said, right)
+      ? { verdict: 'right' }
+      : { verdict: 'wrong', said: String(said), right: String(right) };
   } catch (error) {
-    return error.isStop ? { unknown: error.message } : { error: String(error) };
+    const hadItsTime = machine.computed() - before >= PATIENCE / 2;
+    if (error.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT' && !hadItsTime && tries > 1)
+      return tryProgram(made, globals, test, args, { machine, tries: tries - 1 });
+    // A fault, but one that everybody sees: no answer came out.
+    return error.isStop ? { verdict: 'unknown', why: error.message } : { verdict: 'broken', said: String(error) };
   }
-}
-
-function tryProgram(made, globals, test, args) {
-  const { said, unknown, error } = runProgram(made, globals, test, args);
-  if (unknown) return { verdict: 'unknown', why: unknown };
-  // A fault, but one that everybody sees: no answer came out.
-  if (error) return { verdict: 'broken', said: error };
-  const right = test.answer(args);
-  return isDeepStrictEqual(said, right)
-    ? { verdict: 'right' }
-    : { verdict: 'wrong', said: String(said), right: String(right) };
 }
 
 export function scoreProgram(made, globals, test, inputs) {

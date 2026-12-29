@@ -35,9 +35,9 @@ export const operationsOf = (list) => list.map(([of, code, ...inputs]) => ({ of,
 const worst = (marks) => marks.reduce((a, b) => (MARKS.indexOf(b.mark) > MARKS.indexOf(a.mark) ? b : a));
 
 // An example can be there for several names, and a name can have several examples.
-async function marksFor(list, isAsked) {
+async function marksFor(list, namesIn, isAsked) {
   const operations = operationsOf(list)
-    .map((one, n) => ({ ...one, names: one.of.split(/ (?=[A-Z])/), of: `${n}` }))
+    .map((one, n) => ({ ...one, names: namesIn(one.of), of: `${n}` }))
     .filter(({ names }) => names.some(isAsked));
   const marks = await measure(operations);
   const byName = new Map();
@@ -82,11 +82,11 @@ if (!build.isHere) throw new Error('The build and its V8 test program are not he
 const isAsked = (name) => !positionals.length || positionals.some((one) => name.startsWith(one));
 const commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim();
 const found = { build: { ...build.versions(), flags: FLAGS, commit }, place: PLACES[0], why: {} };
-for (const [kind, names, list] of [
-  ['bytecodes', build.bytecodes(), BYTECODES],
-  ['functions', build.functions(), FUNCTIONS],
+for (const [kind, names, list, namesIn] of [
+  ['bytecodes', build.bytecodes(), BYTECODES, (of) => of.split(' ')],
+  ['functions', build.functions(), FUNCTIONS, (of) => [of]],
 ]) {
-  const marks = await marksFor(list, isAsked);
+  const marks = await marksFor(list, namesIn, isAsked);
   const unknown = [...marks.keys()].filter((name) => !names.includes(name));
   if (unknown.length) console.log(`examples for ${kind} that this build does not have: ${unknown.join(', ')}`);
   const asked = names.filter(isAsked);

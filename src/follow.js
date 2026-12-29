@@ -3,6 +3,7 @@
 import { by, line, place } from './overview.js';
 import { LIVE } from './running.js';
 import { both } from './untrusted.js';
+import { MOST_VALUES, onlyCounted } from './property-reads.js';
 import { compare, MOST_NAMES, Visits } from './visits.js';
 
 const SHOWN = 20;
@@ -10,8 +11,13 @@ const KINDS = new Set(['take', 'send', 'store', 'message', 'wasm']);
 const SAME_VALUE =
   'This compares values, it does not follow them through the code. sure: true means the value is too long to be the same by accident; false means it may be. Neither proves the way it took.';
 const PACKED = {
-  sure: 'What the last step made is in the request, and each step was given what the one before it made.',
-  open: 'Not packed: the body can be read as it is, and no field in it looks like packed bytes.',
+  sure: 'Every byte of the packed fields came out of these steps, and what each was given is known.',
+  open: 'Nothing in it looks packed: the fields are words, names and numbers. What a number stands for is not checked.',
+  partly: 'These made a part of it. missing says which parts nobody was seen making.',
+  opened:
+    'Packed in ways that are known: opened names the layers of each field. No call of the browser was seen making it.',
+  closed: 'Not known, looks packed: closed has the numbers.',
+  undecided: 'It cannot be told whether some fields are packed: undecided has them and why.',
   probably: 'These ran just before in one of the same functions, but what they made is not what was sent.',
   unknown: 'The site used code of its own, not what the browser offers for this.',
 };
@@ -32,14 +38,37 @@ export const itemLine = (opened, item, more) =>
     ...more,
   });
 
+const sumOf = (items, name) => items.reduce((n, i) => n + (i[name] ?? 0), 0);
+// What is missing of the messages of data channels, in one or in all of them.
+function messageGaps(items) {
+  const [left, unread, cut] = ['leftMessages', 'unreadMessages', 'cutMessages'].map((name) => sumOf(items, name));
+  return [
+    left && `${left} messages of data channels had to make room; readings were looked for in them when they came`,
+    unread && `${unread} messages of data channels came too fast and were not looked through for readings`,
+    cut && `Only the first part was recorded of ${cut} messages of data channels`,
+  ].filter(Boolean);
+}
+
 // What a reader has to know before trusting that something is missing.
 export function gapsOf(opened) {
-  const { problems, dropped } = opened.session;
+  const { problems, dropped, items, unknownPlaces: left } = opened.session;
   const gaps = (opened.live?.gaps ?? []).map((detail) => ({ what: 'recording', detail }));
   gaps.push(...problems.slice(0, SHOWN).map((detail) => ({ what: 'recording', detail })));
   if (problems.length > SHOWN) gaps.push({ what: 'recording', detail: `${problems.length - SHOWN} more problems` });
   if (dropped.values) gaps.push({ what: 'memory', detail: `${dropped.values} old values had to make room` });
   if (dropped.bodies) gaps.push({ what: 'memory', detail: `${dropped.bodies} old request bodies had to make room` });
+  const rest = onlyCounted(items);
+  if (rest)
+    gaps.push({
+      what: 'recording',
+      detail: `${rest} reads by name gave values that are only counted: of one line the first ${MOST_VALUES} different ones are told`,
+    });
+  if (left)
+    gaps.push({
+      what: 'hidden',
+      detail: `${left} ${left === 1 ? 'frame or worker' : 'frames or workers'} of an unknown site left out`,
+    });
+  gaps.push(...messageGaps(items).map((detail) => ({ what: 'memory', detail })));
   return gaps;
 }
 export function heading(opened) {
@@ -57,18 +86,70 @@ export const limited = (list, limit, total = list.length) => ({
   ...(total > limit && { left_out: total - Math.min(limit, list.length) }),
 });
 
-function packedBy(opened, { sure, steps, busy, plain }) {
+// Why a field does not count as readable: what was measured, and the limits it is compared with.
+const MOST_CLOSED = 40;
+const measuredField = ({ at, is, isBytes, ...numbers }) => ({
+  field: at || 'body',
+  ...(isBytes && { bytes: true }),
+  ...numbers,
+});
+
+const foundIn = ({ is, digits, as_long_as: like, looked_at: looked, numbers, bits }) =>
+  ({
+    short: 'too short to tell',
+    cut: `only the first ${looked} values were looked at`,
+    numbers:
+      bits === 8
+        ? `${numbers} whole numbers below 256 that change by chance, but not as the bytes of a cipher do`
+        : `${numbers} whole numbers that lie evenly in ${bits} bits: ids, or the words of a cipher`,
+    digest: `${digits} hex digits, as long as ${like} digest`,
+    uuid: `${digits} hex digits, as long as ${like}`,
+  })[is];
+const undecidedField = ({ at, is, as_long_as: like, ...measured }) => ({
+  field: at || 'body',
+  found: foundIn({ is, as_long_as: like, ...measured }),
+  ...(is === 'short' ? shortOf(measured) : measured),
+});
+const shortOf = ({ length, signs, bits, limit }) => ({ length, signs, bits, limit });
+
+function packedBy(
+  opened,
+  { sure, steps, busy, state, why = [], undecided = [], opened: layers, fields = [], isNear, left },
+) {
   const eventAt = (id) => opened.eventOf(opened.session.items[id - 1]);
   const step = ({ id, name, who }) => {
     const event = eventAt(id);
     return both({ event, what: name, who: place(who) }, { event, api: name, who: by(who) });
   };
-  const how = sure ? 'sure' : plain && !plain.closed.length ? 'open' : steps.length ? 'probably' : 'unknown';
+  const made = steps.length && !isNear ? 'partly' : undefined;
+  const how = sure ? 'sure' : state === 'readable' ? 'open' : (made ?? (isNear ? 'probably' : undefined));
+  const last = { packed: 'opened', unknown: 'closed', undecided: 'undecided' }[state] ?? 'unknown';
   return {
     sure,
-    note: PACKED[how],
+    state,
+    note: PACKED[how ?? last],
     steps: steps.map(step),
+    ...(layers && { opened: layers.map(({ at, how: layer }) => ({ field: at || 'body', layers: layer })) }),
+    ...(why.length && { closed: limited(why.map(measuredField), MOST_CLOSED) }),
+    ...(undecided.length && { undecided: limited(undecided.map(undecidedField), MOST_CLOSED) }),
+    ...(fields.length && { fields: fields.map((f) => fieldBy(f, eventAt)) }),
+    ...(left && { fields_left_out: left }),
     ...(busy && { ran_longest_before: { event: eventAt(busy.id), who: by(busy.who), ms: Math.round(busy.ms) } }),
+  };
+}
+
+// The calls that made one field, and the stretches of it, or of what a call was given, that none of them made.
+function fieldBy({ at, size, sure, steps, missing, isCut }, eventAt) {
+  const gap = ({ from, to, of, given_to: call, made_by: chance, why }) => ({
+    ...{ from, to, of },
+    ...(call && { given_to: eventAt(call) }),
+    ...(chance && { random_from: eventAt(chance) }),
+    ...(why && { measured: measuredField({ at: '', ...why }) }),
+  });
+  return {
+    ...{ field: at || 'body', size, sure, events: steps.map(eventAt) },
+    ...(missing.length && { missing: missing.slice(0, SHOWN).map(gap) }),
+    ...(isCut && { cut: `Only the last ${steps.length} steps are here` }),
   };
 }
 
@@ -78,11 +159,21 @@ function holeOfCall({ args, memory, cut }) {
   if (!memory) return 'No memory was recorded with this call, so a text that it was given would not show';
   return 'Memory is recorded for one pair of arguments that looks like address and length, and only its first 256 bytes';
 }
+// Pages and requests decide how many values they have, so there is an end to what is compared.
+function cutBy(full, { kind }) {
+  if (full) return 'This page read more values than are compared; later ones are missing here';
+  if (kind === 'take') return 'Something this page sent holds more values than are compared; this reading can be among the later ones'; // prettier-ignore
+  return 'This holds more values than are compared; readings in the later ones are missing here';
+}
+const MESSAGES =
+  'What was sent here are messages. holds has the readings in them; which calls packed each one is not looked for';
 // What stood in the way of a full answer about this one event.
 function holesOf(opened, item) {
   const { raws, bodies } = opened.session;
   if (item.kind === 'send') {
-    if (!item.done) return 'The request has not ended yet, so what it holds is not compared; ask again';
+    if (!item.done && item.method !== 'WebRTC')
+      return 'The request has not ended yet, so what it holds is not compared; ask again';
+    if (bodies.get(item.id)?.messages) return [MESSAGES, ...messageGaps([item])].join('. ');
     if (item.unfinished) return 'The request had not ended when the recording did, so its body can be cut';
     if (item.sentCut) return 'Part of what was sent was lost, so more can be in it';
     return item.sent && !bodies.has(item.id) ? 'What was sent is no longer in memory' : undefined;
@@ -97,10 +188,10 @@ export async function followEvent(opened, { event, limit = SHOWN }) {
   const item = opened.itemOf(event);
   if (!KINDS.has(item.kind))
     throw new Error('Only readings, requests, cookies, messages and WASM calls can be followed');
-  const { into, holds, total, packed, full } = await session.flows(item.id);
+  const { into, holds, total, packed, full, cut } = await session.flows(item.id);
   const target = ({ to, ...hit }) => itemLine(opened, session.items[to - 1], hit);
-  const reading = ({ from, field, how, sure, recorded }) =>
-    itemLine(opened, session.items[from - 1], { field, how, sure, recorded });
+  const reading = ({ from, field, how, sure, recorded, message }) =>
+    itemLine(opened, session.items[from - 1], { field, how, sure, recorded, ...(message && { message }) });
   const hole = holesOf(opened, item);
   return {
     ...heading(opened),
@@ -109,7 +200,7 @@ export async function followEvent(opened, { event, limit = SHOWN }) {
     ...(holds.length || item.kind !== 'take' ? { holds: limited(holds.map(reading), limit, total.holds) } : {}),
     ...(packed && { packed: packedBy(opened, packed) }),
     ...(hole && { missing: hole }),
-    ...(full && { cut: 'This page read more values than are compared; later ones are missing here' }),
+    ...((full || cut) && { cut: cutBy(full, item) }),
     note: SAME_VALUE,
     gaps: gapsOf(opened),
   };
@@ -144,17 +235,19 @@ function visitBefore(store, open, opened, page, against) {
   return null;
 }
 
+/** Of lists too long to be kept: what is behind their first names. */
+export const behindTheList = (others) =>
+  `Too many ${others.join(' and ')} to keep them all: behind the first ${MOST_NAMES} there are other ones than last time, and which is not known`;
+
 function changeSince(store, open, opened, page, against) {
   const before = visitBefore(store, open, opened, page, against);
   if (!before) return { note: 'No earlier recording of this page was found' };
   const [old, now] = [before.opened.session.visit(before.page.id).summary, opened.session.visit(page.id).summary];
-  const { since, same, ...lists } = compare(old, now);
-  const namesIn = (s) => [s.hosts, s.readings, s.cookies, Object.keys(s.scripts)];
-  const cut = [...namesIn(old), ...namesIn(now)].some((l) => l.length >= MOST_NAMES);
+  const { since, same, others, ...lists } = compare(old, now);
   return {
     since: new Date(since).toISOString(),
     ...(before.opened.instance && { instance: before.opened.instance }),
-    ...(cut && { cut: `Only the first ${MOST_NAMES} names of each kind are compared` }),
+    ...(others && { cut: behindTheList(others) }),
     same,
     ...lists,
   };

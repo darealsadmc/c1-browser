@@ -1,4 +1,5 @@
 // For browsers without our recorder: turns Chromium's own trace into "who did what, and why". No page code is touched and the script debugger stays off.
+import { GOES_ON } from './cause.js';
 import fs from 'node:fs';
 import path from 'node:path';
 const NAMES = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'web-features.json'), 'utf8'));
@@ -78,6 +79,6 @@ export class Activity {
     }
     // A function never starts itself: if nothing around it was seen, say so.
     if (out.at(-1)?.who) out.push({ gap: 'what started this was not seen' });
-    return out.slice(0, DEEPEST);
+    return out.length > DEEPEST ? [...out.slice(0, DEEPEST), GOES_ON] : out;
   }
 }

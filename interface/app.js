@@ -3,21 +3,26 @@ import { agents } from './agents.js';
 import { Lanes, Strip } from './charts.js';
 import { functionDetail, siteDetail, stackDetail } from './calls-detail.js';
 import { Code } from './code-panes.js';
-import { columnMenu, menuCloses } from './column-menu.js';
+import { columnMenu, hideMenu, menuCloses } from './column-menu.js';
 import { isSampled } from './counts.js';
 import { Columns } from './columns.js';
 import { apiDetail, detail, scriptDetail } from './detail.js';
 import { execution } from './execution-view.js';
-import { filterOf, only as term, termsOf } from './filter.js';
+import { filterOf, insideOf, only as term, termsOf } from './filter.js';
+import { fingerprint, hangPictures } from './fingerprint-view.js';
 import { keptTable } from './kept.js';
 import { diffView, runDetail } from './diff-view.js';
+import { Digests } from './script-digests.js';
+import { Jobs } from './jobs.js';
 import { Layout } from './layout.js';
 import { Latest } from './latest.js';
 import { codeNavigator, codeTree } from './navigator.js';
+import { fileNavigator, filesOf } from './file-tree.js';
+import { FollowAgent } from './follow-agent.js';
 import { keptList } from './recordings.js';
 import { searchView } from './search-view.js';
 import { hangGraph } from './graph.js';
-import { bytes, clock, codeName, count, el, host, plural, say, since } from './format.js';
+import { bytes, clock, codeName, count, el, host, plural, say, setGiven, since } from './format.js';
 import { ROW, tsv } from './grid.js';
 import { morphChildren } from './morph.js';
 import { PARTIES } from './parties.js';
@@ -26,8 +31,20 @@ import { markView, rail, VIEWS } from './rail.js';
 import { Palette } from './palette.js';
 import { parseRules } from './rules.js';
 import { apis, breakpoints, network, overview, scripts, trace } from './views.js';
+import { timeline } from './timeline-view.js';
 import { stretchBar, stretchDiff } from './stretches.js';
-import { Trail } from './trail.js';
+import { Course, opcodesByName, placeSaid, tracerView } from './tracer-view.js';
+import { BytesView } from './bytes-view.js';
+import { Sources, sourcesOf } from './pins.js';
+import { sourceBar, sourceMenu } from './source-bar.js';
+import { FilterPanel } from './filter-panel.js';
+import { RequestColumns } from './request-columns.js';
+import { Names } from './given-names.js';
+import { Provenance } from './provenance.js';
+import { Marks } from './marks.js';
+import { Tracer } from './tracer.js';
+import { tabBar, ViewTabs } from './view-tabs.js';
+import { vmValueDetail } from './vm-detail.js';
 import { Visits } from './visits.js';
 
 const $ = id => document.getElementById(id);
@@ -44,6 +61,9 @@ let sourced = { page: undefined, count: -1, at: 0 }; // The same for the list of
 const visits = new Visits(localStorage);
 let opened = null; // The names of the files that are shown instead of this browser's session.
 let trouble = '';
+let broken = ''; // Why the worker that reads the recording can say nothing any more
+let begun = 0; // When it was started
+const PATIENCE = 5000; // Milliseconds without a word from it before the page says so
 let seen = null; // The moment the trace was last scrolled to
 const met = new Set(); // Stops that were shown already
 let stepping = null; // The process that was told to go on to its next call
@@ -54,8 +74,23 @@ let reading; // The part of a second recording that is read
 let searched = 0; // The part of the recording the search has looked through
 let checked = false; // Whether Claude is connected; that takes a second, so only when somebody looks.
 
+const labels = new WeakMap(); // Button -> { text, back }: what it says when it does not answer a press
+// A button says for a moment what came of a press. A second press before that is over does not lose its name.
+function sayOn(node, words, ms, isBad = false) {
+  const label = labels.get(node) ?? { text: node.textContent };
+  clearTimeout(label.back);
+  node.textContent = words;
+  node.classList.toggle('bad', isBad);
+  label.back = setTimeout(() => {
+    node.textContent = label.text;
+    node.classList.remove('bad');
+    labels.delete(node);
+  }, ms);
+  labels.set(node, label);
+}
+
 const app = {
-  state: { tab: decodeURIComponent(location.hash.slice(1)) || 'Overview', page: null, span: 0, range: null, head: null, query: '', kind: '', show: 'all', part: 'scripts', party: '', counted: false, into: false, how: 'tree', focus: null, closed: new Set(), code: undefined, runs: { a: undefined, b: undefined, isOther: false, only: '', all: false }, asked: { text: '', exact: false, group: '' }, unfolded: new Set(), search: '', row: null, a: null, sort: {}, dismissed: [], chosen: null, paused: false, picked: false },
+  state: { tab: decodeURIComponent(location.hash.slice(1)) || 'Overview', page: null, span: 0, range: null, head: null, query: '', kind: '', show: 'all', part: 'scripts', lines: 'script', nav: 'code', surface: '', party: '', counted: false, into: false, how: 'tree', focus: null, closed: new Set(), code: undefined, runs: { a: undefined, b: undefined, isOther: false, only: '', all: false }, asked: { text: '', exact: false, group: '' }, unfolded: new Set(), search: '', row: null, a: null, sort: {}, dismissed: [], chosen: null, paused: false, picked: false },
   set(more) {
     Object.assign(app.state, more);
     draw();
@@ -75,7 +110,7 @@ const app = {
   leave: () => leave(),
   arrive: () => arrive(),
   turn: way => turn(way),
-  canTurn: way => trail.canTurn(way),
+  canTurn: way => tabs.trail.canTurn(way),
   item: id => items[id - 1],
   // What code did, for one script or for all: the tree, the graph or the stacks.
   execute(script, how = 'tree') {
@@ -102,12 +137,18 @@ const app = {
   tsv: name => tsv(app.grids.get(name)),
   columns: new Columns(localStorage),
   chooseColumns: (name, at) => columnMenu(app, name, app.grids.get(name).every, at),
+  // A value or a body, to be taken apart step by step. What is no text comes as hex.
+  takeApart(text, isHex) {
+    bytesTool ??= new BytesView(app);
+    bytesTool.set(text, isHex ? 'hex' : '');
+    app.open('Bytes');
+  },
   async copy(text, node) {
     await navigator.clipboard.writeText(text);
-    const said = node.textContent;
-    node.textContent = 'Copied';
-    setTimeout(() => { node.textContent = said; }, 900);
+    sayOn(node, 'Copied', 900);
   },
+  // Says on the button why nothing was copied.
+  refuse: (words, node) => sayOn(node, words, 4000, true),
   refused: '', // Why the last order about agents was not taken
   left: null,
   change: null,
@@ -176,6 +217,15 @@ const app = {
   },
   stack: key => aside(`stack ${key}`, box => stackDetail(box, app.traced.data.find(g => g.key === key), { app, ask, choose, close: () => choose(null) })),
   event: id => choose(id),
+  // One value of the VM at the step the view stands at, or what its call was given.
+  get names() { return names; },
+  pickTime: (from, to) => pickTime(from, to),
+  get marks() { return marks; },
+  get digests() { return digests; },
+  markMenu: (thing, e) => markMenu(thing, e),
+  get behind() { return backed.data; },
+  get requestColumns() { return requestColumns; },
+  vmValue: (slot, n = tracer.now.n) => aside(`value ${slot}`, box => vmValueDetail(box, slot, { n, tracer, app, close: () => choose(null) })),
   site: (site, call) => aside(`site ${site?.at ?? call?.at}`, box => siteDetail(box, { site, call }, { app, choose, close: () => choose(null) })),
   // What marks in code are about, and how much there is by now.
   recorded: () => ({ about: about(), count: items.length }),
@@ -226,31 +276,39 @@ const app = {
 };
 const ofPage = () => items.filter(i => i && (app.state.page === 'all' || i.page === current()?.id));
 // --- Back and forward: every view, detail and place in code is a step, with the filter and the time it had.
-const trail = new Trail();
-const OF_PLACE = ['tab', 'page', 'query', 'picked', 'party', 'show', 'part', 'kind', 'how', 'focus', 'span', 'range', 'head', 'code'];
+const tabs = new ViewTabs(); // Each has a history of its own
+const OF_PLACE = ['tab', 'page', 'query', 'picked', 'party', 'show', 'part', 'lines', 'kind', 'how', 'focus', 'surface', 'span', 'range', 'head', 'code'];
 let shown = null; // The detail that is open: { name, open }
 let isTurning = false;
-const stateNow = () => ({ ...Object.fromEntries(OF_PLACE.map(k => [k, app.state[k]])), top: $('view').scrollTop, detail: shown, at: app.state.tab === 'Code' ? code.view.place : undefined });
-const leave = () => { if (!isTurning) trail.stay(stateNow()); };
+const stateNow = () => ({ ...Object.fromEntries(OF_PLACE.map(k => [k, app.state[k]])), top: $('view').scrollTop, detail: shown, at: app.state.tab === 'Code' ? code.view.place : undefined, vm: app.state.tab === 'VM' ? tracer.place : undefined });
+const leave = () => { if (!isTurning) tabs.trail.stay(stateNow()); };
 function arrive() {
   if (isTurning) return;
   const { tab, page, query } = app.state;
   const now = stateNow();
   const { id, at } = now.at ?? {};
   const spotted = id !== undefined && code.view.doc.places.placeOf(at);
-  const said = shown?.name ?? (spotted ? `${codeName(app.sources?.find(s => s.id === id) ?? code.view.doc)[0]}:${spotted.line}:${spotted.column}` : tab);
-  trail.go({ ...now, key: JSON.stringify([tab, page, query, shown?.name, id, at]), said });
+  const script = tab === 'Code' && app.sources?.find(s => s.id === code.view.doc?.id);
+  const said = shown?.name ?? (!spotted && script ? codeName(script)[0] : spotted ? `${codeName(app.sources?.find(s => s.id === id) ?? code.view.doc)[0]}:${spotted.line}:${spotted.column}` : now.vm ? placeSaid(now.vm) : tab);
+  tabs.trail.go({ ...now, key: JSON.stringify([tab, page, query, shown?.name, id, at, now.vm]), said });
   drawTurns();
 }
 function drawTurns() {
-  $('turn-back').disabled = !trail.canTurn(-1);
-  $('turn-on').disabled = !trail.canTurn(1);
+  $('turn-back').disabled = !tabs.trail.canTurn(-1);
+  $('turn-on').disabled = !tabs.trail.canTurn(1);
+  const bar = el('div', {}, ...tabBar(tabs, { go: goTab, close: closeTab, open: openTab }));
+  $('opened').hidden = !bar.childElementCount;
+  morphChildren($('opened'), bar);
 }
 function turn(way) {
-  if (!trail.canTurn(way)) return;
+  if (!tabs.trail.canTurn(way)) return;
   leave();
-  const { detail: open, top, at, key, said, ...state } = trail.turn(way);
+  stand(tabs.trail.turn(way));
+}
+// Puts everything the way it was at a place.
+function stand({ detail: open, top, at, vm, key, said, ...state }) {
   isTurning = true;
+  if (vm) tracer.stand(vm);
   Object.assign(app.state, state);
   $('find').value = state.query;
   $('party').value = state.party;
@@ -265,6 +323,25 @@ function turn(way) {
   if (at) code.show(at);
   isTurning = false;
   drawTurns();
+}
+function goTab(at) {
+  leave();
+  tabs.go(at);
+  stand(tabs.trail.now);
+}
+function openTab() {
+  if (!tabs.trail.now) arrive();
+  leave();
+  tabs.open();
+  drawTurns();
+}
+function closeTab(at = tabs.at) {
+  if (tabs.places.length < 2) return;
+  leave();
+  const isShown = at === tabs.at;
+  tabs.close(at);
+  if (isShown) stand(tabs.trail.now);
+  else drawTurns();
 }
 function aside(name, fill) {
   leave();
@@ -287,19 +364,42 @@ const lanes = new Lanes(pickTime, goTo);
 const strip = new Strip(pickTime, goTo);
 $('strip').append(strip.node);
 
-const policy = window.trustedTypes?.createPolicy('c1-worker', { createScriptURL: () => 'worker.js' });
+const policy = window.trustedTypes?.createPolicy('c1-worker', { createScriptURL: name => (name === 'vm-worker.js' ? name : 'worker.js') });
 const waiting = new Map();
 let worker;
 let asked = 0;
+const jobs = new Jobs($('job'));
+const stopWorker = () => { ask({ ask: 'stop' }); };
+const STOPS = {
+  search: { done: () => searched, stop: () => { stopWorker(); found.stop(); } },
+  loadRuns: { done: () => reading ?? 0, stop: stopWorker },
+};
 const ask = question => new Promise(answer => {
-  waiting.set(++asked, answer);
+  const end = jobs.ask(question, STOPS[question.ask]);
+  waiting.set(++asked, given => { end(); answer(given); });
   worker.postMessage({ ...question, to: asked });
 });
 
 const layout = new Layout(localStorage);
+const tracer = new Tracer(() => new Worker(policy ? policy.createScriptURL('vm-worker.js') : 'vm-worker.js', { type: 'module' }), ms => later(ms), job => jobs.start(job), change => { leave(); change(); arrive(); });
+const course = new Course(tracer);
+const provenance = new Provenance((slot, n) => tracer.ask('origin', { slot, n }));
+let bytesTool = null;
+const names = new Names(ms => later(ms));
+const digests = new Digests(ask);
+const marks = new Marks(names, { digests, tell: news => worker?.postMessage(news) });
 const compared = new Latest(ask, ms => later(ms), 5000);
 const found = new Latest(ask, ms => later(ms), 5000);
 const ended = new Latest(ask, ms => later(ms), 5000);
+const surfaced = new Latest(ask, ms => later(ms), 5000);
+const pins = new Sources(localStorage);
+const insides = new Latest(ask, ms => later(ms), 5000);
+const requestColumns = new RequestColumns(localStorage, new Latest(ask, ms => later(ms), 5000));
+const filterPanel = new FilterPanel(query => {
+  $('find').value = query;
+  app.set({ query, picked: false });
+});
+const backed = new Latest(ask, ms => later(ms), 5000);
 const stacked = new Latest(ask, ms => later(ms), 2500);
 const code = new Code({ app, ask, dock: $('dock') });
 // A request can take the place below the table, where the pane for code is otherwise.
@@ -330,6 +430,7 @@ function hear({ data }) {
     return;
   }
   for (const i of data.items ?? []) items[i.id - 1] = i;
+  if (data.items) marks.add(data.items, items);
   app.isSampled ||= isSampled(data.items ?? []);
   if (data.totals) totals = totals.concat(data.totals);
   if (data.pages) pages = data.pages;
@@ -345,11 +446,27 @@ function hear({ data }) {
   if (!app.state.paused) later(300);
 }
 
+// Stays in the page until something else is read, because nothing else will come.
+function breakOff(why) {
+  broken ||= why;
+  later(0);
+}
+
+// Without a worker nothing more will come, so the reason has to stand in the page.
+addEventListener('error', e => {
+  if (!worker) breakOff(`${e.message}  ${e.filename?.split('/').pop() ?? ''}:${e.lineno}`);
+});
+
 // Reads the session of this browser, files somebody chose, or a recording that was kept.
 function read(files, recording) {
   const isFile = !!(files || recording);
   worker?.terminate();
   items.length = 0;
+  waiting.clear(); // Nobody answers them any more
+  jobs.clear();
+  marks.forget();
+  digests.forget();
+  named = null;
   totals = [];
   app.traced = null;
   app.isSampled = false;
@@ -365,29 +482,51 @@ function read(files, recording) {
   code.forget();
   stacked.forget();
   ended.forget();
+  insides.forget();
+  surfaced.forget();
+  backed.forget();
+  tracer.forget({ files: files && [...files], recording });
+  provenance.forget();
   found.forget();
   compared.forget();
   runList = null;
   for (const [name, sites] of kept.sites) if (!sites) kept.sites.delete(name); // The worker that was asked is gone
   kept.at = 0;
   opened = files ? [...files].map(f => f.name) : recording && [recording.name];
-  worker = new Worker(policy ? policy.createScriptURL('') : 'worker.js', { type: 'module' });
+  worker = new Worker(policy ? policy.createScriptURL('worker.js') : 'worker.js', { type: 'module' });
   worker.onmessage = hear;
-  worker.onerror = e => { $('state').textContent = `C1 could not start: ${e.message}`; };
+  begun = Date.now();
+  broken = '';
+  // An import without a file ends a worker with an event that has no message.
+  worker.onerror = e => breakOff(e.message ? `${e.message}  ${e.filename?.split('/').pop() ?? ''}:${e.lineno}` : 'worker.js or a file it imports did not load');
+  worker.onmessageerror = () => breakOff('a message of the worker could not be read');
   worker.postMessage({ begin: true, files: files && [...files], recording });
   choose(null);
   app.set({ tab: isFile || app.state.tab === 'Recordings' ? 'Overview' : app.state.tab, page: null, span: 0, range: null, head: null, query: '', party: '', focus: null, a: null, closed: new Set(), dismissed: [] });
   $('party').value = '';
   $('span').value = '0';
   $('find').value = '';
-  trail.clear();
+  tabs.clear();
   arrive();
 }
 
 const current = () => pages.find(p => p.id === app.state.page) ?? pages.find(p => p.id === front) ?? pages.findLast(p => /^https?:/.test(p.url)) ?? pages.at(-1);
 
 // What was typed and what was picked beside it are one filter.
-const wanted = () => [app.state.query, app.state.party && term('party', app.state.party)].filter(Boolean).join(' ');
+const typed = () => [app.state.query, app.state.party && term('party', app.state.party)].filter(Boolean).join(' ');
+// What a person pinned or muted belongs to the site, also in another recording of it.
+const siteName = () => (app.state.page === 'all' || !current() ? '' : host(current().url));
+const wanted = () => [typed(), ...pins.hiding(siteName())].filter(Boolean).join(' ');
+function togglePin(list, source) {
+  pins.toggle(siteName(), list, source);
+  app.set({});
+}
+function drawSources(hidden) {
+  const box = $('sources');
+  const nodes = el('div', {}, ...sourceBar(app, pins.of(siteName()), { toggle: togglePin, hidden }));
+  box.hidden = !nodes.childElementCount;
+  morphChildren(box, nodes);
+}
 const timeSaid = () => {
   const { span, range, head } = app.state;
   if (head !== null) return `the time up to t ${since(head, app.start)}`;
@@ -418,6 +557,7 @@ function chosenItems() {
   const start = mine.reduce((n, i) => Math.min(n, i.at), Infinity);
   const end = mine.reduce((n, i) => Math.max(n, i.at + (i.took ?? 0)), 0);
   const [from, to] = span === 'drag' ? range : [Number(span) ? Math.max(start, end - span) : start, end];
+  putInside(insideOf(query));
   const fits = filterOf(query);
   // Brave runs scripts of its own in pages, such as its blocker. They are not the site's; `world:` shows them.
   const worlds = /\bworld:/.test(query);
@@ -425,6 +565,8 @@ function chosenItems() {
   // At a chosen moment the views show what had happened by then. The trace also shows what came after, paler.
   const until = head !== null && tab !== 'Trace' ? Math.min(head, to) : to;
   const list = fitting.filter(i => i.at >= from && i.at <= until);
+  const plain = pins.of(siteName()).muted.length > 0 && filterOf(typed());
+  drawSources(plain ? mine.filter(i => (!i.world || worlds) && plain(i, start)).length - fitting.length : 0);
   // The network and the page are recorded apart, so their records do not arrive in order.
   if (tab === 'Trace' || tab === 'Network') list.sort((a, b) => a.at - b.at);
   app.start = start === Infinity ? 0 : start;
@@ -460,11 +602,24 @@ function stepEvent(way) {
   draw();
 }
 
+// The VM that is open, for the place where otherwise the page stands.
+function shownVm() {
+  if (app.state.tab !== 'VM' || !tracer.meta || current()) return null;
+  const { thread, dispatcher } = tracer.now;
+  const { script, name, from, to } = tracer.meta.reading.candidates[dispatcher - 1] ?? {};
+  const trace = tracer.threads.length > 1 ? ` trace ${thread}/${tracer.threads.length}` : '';
+  return {
+    text: `${name || '(no name)'} ${script}:${from}${trace} layer 1`,
+    title: `Function ${name || '(no name)'}, script ${script}, characters ${from} to ${to}, trace ${thread} of ${tracer.threads.length}, layer 1`,
+  };
+}
 function drawSites() {
   const now = current();
+  const vm = shownVm();
+  $('site').title = vm?.title ?? '';
   const label = p => `${host(p.url)}${new URL(p.url, 'http://x').pathname.slice(0, 40)}`;
   const options = [...pages].reverse().map(p => el('option', { value: p.id, selected: p.id === app.state.page }, label(p)));
-  const next = [el('option', { value: '', selected: !app.state.page }, now ? label(now) : opened ? 'No page known' : 'No site opened yet'), ...options, el('option', { value: 'all', selected: app.state.page === 'all' }, 'All sites')];
+  const next = [el('option', { value: '', selected: !app.state.page }, vm?.text ?? (now ? label(now) : opened ? 'No page known' : 'No site opened yet')), ...options, el('option', { value: 'all', selected: app.state.page === 'all' }, 'All sites')];
   const same = next.length === $('site').options.length && next.every((o, i) => o.text === $('site').options[i].text && o.selected === $('site').options[i].selected);
   if (!same && document.activeElement !== $('site')) $('site').replaceChildren(...next);
 }
@@ -488,6 +643,25 @@ async function look(page, count) {
   later(300);
 }
 
+// What the filter needs from inside of the requests, as soon as the worker has read it.
+function putInside(names) {
+  if (!names.length) return;
+  insides.want({ ask: 'fields', names }, items.length);
+  for (const name of names) for (const [id, value] of insides.data?.[name] ?? []) (items[id - 1].inside ??= {})[name] = value;
+}
+
+// Every view says a function by the name somebody gave it.
+let named = null; // { known, scripts } the names in use were made of
+function giveNames() {
+  const all = digests.all();
+  if (named?.known === names.known && named.scripts === all.length) return;
+  named = { known: names.known, scripts: all.length };
+  const given = all.flatMap(([script, digest]) => names.ofScript(digest).filter(n => n.kind === 'function').map(({ start, name }) => ({ script, start, name })));
+  setGiven(given);
+  worker?.postMessage({ given });
+  if (wanted()) for (const asked of [stacked, surfaced, backed, found, requestColumns]) asked.forget();
+}
+
 async function findScripts(page, count, families) {
   if (sourced.page === page && sourced.count === count && (sourced.families || !families)) return;
   const early = sourced.page === page && sourced.families === families ? sourced.at + 1000 - Date.now() : 0;
@@ -500,6 +674,7 @@ async function findScripts(page, count, families) {
   const list = await ask({ ask: 'scripts', page, families });
   if (sourced !== mine || !Array.isArray(list)) return;
   app.sources = list;
+  mine.isKnown = true;
   later(0);
 }
 
@@ -553,8 +728,8 @@ function drawStops() {
 function drawState() {
   $('back').hidden = !opened;
   $('back').textContent = opened ? `${opened[0]}${opened.length > 1 ? ` and ${opened.length - 1} more` : ''} · back to live session` : '';
-  if (trouble) {
-    $('state').textContent = `The recording cannot be read: ${trouble}`;
+  if (broken || trouble) {
+    $('state').textContent = `The recording cannot be read: ${broken || trouble}`;
     return;
   }
   if (!status) return;
@@ -578,6 +753,8 @@ function show(...nodes) {
 }
 const message = (title, text, ...more) => el('div', { class: 'empty', 'data-key': 'empty' }, el('h2', {}, title), el('p', {}, text), ...more);
 
+let carded = ''; // The view and step at the last drawing
+let inSight = ''; // With the width
 function draw() {
   clearTimeout(due);
   due = 0;
@@ -587,11 +764,30 @@ function draw() {
   drawState();
   drawStops();
   drawAgent();
+  if (!$('filter-panel').hidden) filterPanel.follow(app.state.query);
   markView($('tabs'), app.state.tab);
   $('tabs').classList.toggle('folded', layout.isOpen('folded'));
   drawView();
+  // The card belongs to a value of the step that was in sight.
+  const place = `${app.state.tab} ${tracer.now?.part} ${tracer.now?.n}`;
+  if (place !== carded) provenance.hide();
+  carded = place;
+  // A row of choices scrolls when it is too long, and the one that counts is always in sight.
+  const choice = `${place} ${app.room}`;
+  if (choice !== inSight) for (const b of document.querySelectorAll('.chips [aria-pressed="true"]')) b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  inSight = choice;
   findChosen();
   cost = performance.now() - began;
+  followAgent();
+}
+
+const follow = new FollowAgent();
+function followAgent() {
+  if (!follow.isOn || opened || !ready) return;
+  findScripts(app.state.page === 'all' ? null : current()?.id, items.length, true);
+  const target = follow.next({ items, sources: app.sources });
+  if (target?.event) choose(target.event);
+  else if (target) app.code(target);
 }
 
 // Whoever is at the screen always sees that an agent has a hand on the browser, and can end it from every view.
@@ -599,7 +795,9 @@ function drawAgent() {
   const { connected, level } = status?.agents ?? {};
   const acts = level === 'ask' || level === 'act';
   $('agent').hidden = !connected;
-  if (connected) morphChildren($('agent'), el('div', {}, el('b', { class: 'cut' }, `agent attached  ${level === 'act' ? 'all sites' : acts ? 'allowed sites' : level === 'structure' ? 'structure only' : 'read only'}`), el('button', { class: 'plain', type: 'button', onclick: () => app.setAgents({ ...app.rights(), level: acts ? 'read' : 'off' }) }, 'Detach')));
+  if (connected) morphChildren($('agent'), el('div', {}, el('b', { class: 'cut' }, `agent attached  ${level === 'act' ? 'all sites' : acts ? 'allowed sites' : level === 'structure' ? 'structure only' : 'read only'}`), el('div', { class: 'bar' },
+    el('button', { class: 'plain', type: 'button', 'data-agent': 'follow', 'aria-pressed': String(follow.isOn), title: 'Open here what the agent asks about', onclick: () => { follow.turn(!follow.isOn); later(0); } }, 'Follow'),
+    el('button', { class: 'plain', type: 'button', 'data-agent': 'detach', onclick: () => app.setAgents({ ...app.rights(), level: acts ? 'read' : 'off' }) }, 'Detach'))));
 }
 
 // A sidebar cannot ask for a file, so it does that in a tab.
@@ -621,12 +819,14 @@ async function findKept() {
   }
 }
 
+// Tables side by side scroll on their own, everything else with the view.
+const scrollerOf = box => box.closest('.pane');
 // The rows in sight of every table.
 function fillGrids(pane = $('view')) {
   for (const box of pane.querySelectorAll('[data-grid]')) {
     const grid = app.grids.get(box.dataset.grid);
     if (box.style.height !== grid.height) box.style.height = grid.height;
-    grid.fill(box, pane);
+    grid.fill(box, scrollerOf(box) ?? pane);
   }
 }
 
@@ -649,7 +849,7 @@ async function loadRuns(what) {
   draw();
   const answer = await ask({ ask: 'loadRuns', ...what });
   reading = undefined;
-  if (answer.error) trouble = answer.error;
+  if (answer.error && answer.error !== 'Stopped') trouble = answer.error;
   takeRuns(answer, pages.length, true);
 }
 function drawDiff() {
@@ -698,12 +898,21 @@ function drawNavigator() {
     if (!next.delete(key)) next.add(key);
     app.set({ unfolded: next });
   };
-  const { rows, table } = codeNavigator(app, { tree: codeTree(app.sources, stacked.data ?? { functions: [], scripts: [] }), turned: unfolded, find: search, chosen, turn });
-  morphChildren($('nav'), el('div', {}, el('input', { type: 'search', placeholder: 'Go to: function or script', title: 'Key g', 'aria-label': 'Find a function or script', spellcheck: 'false', autocomplete: 'off', oninput: e => app.set({ search: e.target.value }) }), table));
+  const isFiles = app.state.nav === 'files';
+  const how = { turned: unfolded, find: search, turn };
+  const { rows, table } = isFiles
+    ? fileNavigator(app, { ...how, hosts: filesOf(ofPage(), app.sources), chosen: { ...chosen, id: app.state.chosen } })
+    : codeNavigator(app, { ...how, tree: codeTree(app.sources, stacked.data ?? { functions: [], scripts: [] }), chosen });
+  const chips = [['code', 'Code'], ['files', 'Files']].map(([key, title]) =>
+    el('button', { type: 'button', 'aria-pressed': String(key === app.state.nav), onclick: () => app.set({ nav: key }) }, title));
+  const sought = isFiles ? 'file or folder' : 'function or script';
+  morphChildren($('nav'), el('div', {}, el('div', { class: 'chips', role: 'group', 'data-key': 'chips' }, ...chips), el('input', { type: 'search', 'data-key': 'find', placeholder: `Go to: ${sought}`, title: 'Key g', 'aria-label': `Find a ${sought}`, spellcheck: 'false', autocomplete: 'off', oninput: e => app.set({ search: e.target.value }) }), table));
   $('nav').onclick = e => {
     const row = !e.target.closest('.turn') && rows.find(r => r.key === e.target.closest('[data-nav]')?.dataset.nav);
     if (!row) return;
-    if (row.type === 'host') turn(row.key);
+    if (row.type === 'host' || row.type === 'folder') turn(row.key);
+    else if (row.type === 'file' && row.script === undefined) choose(row.ids.at(-1));
+    else if (row.type === 'file') app.code({ script: row.script });
     else app.code(row.type === 'script' ? { script: row.id } : { ...row.who, offset: row.who.range?.[0] });
   };
   fillGrids($('nav'));
@@ -752,30 +961,58 @@ function drawView() {
     drawSearch();
     return;
   }
+  if (tab === 'Bytes') {
+    bytesTool ??= new BytesView(app);
+    show(bytesTool.node);
+    return;
+  }
   if (tab === 'Breakpoints') {
     show(breakpoints(app, items.filter(Boolean)));
     return;
   }
   if (!ready) {
+    if (broken) {
+      show(message('The recording cannot be read', broken));
+      return;
+    }
+    const silent = status ? 0 : Date.now() - begun;
+    later(1000);
     const read = status?.read ?? 0;
     const whole = read + (status?.behind ?? 0);
-    show(message('Loading recording', whole ? `${bytes(read)} / ${bytes(whole)}` : '', el('div', { class: 'progress' }, el('i', { width: `${whole ? read / whole * 100 : 0}%` }))));
+    show(message('Loading recording', whole ? `${bytes(read)} / ${bytes(whole)}` : silent > PATIENCE ? `No answer from worker.js for ${Math.round(silent / 1000)} s` : '', el('div', { class: 'progress' }, el('i', { width: `${whole ? read / whole * 100 : 0}%` }))));
     return;
   }
+  if (tab === 'VM') {
+    tracer.want(view.clientWidth);
+    names.want();
+    show(tracerView(app, tracer));
+    const box = view.querySelector('.course');
+    if (box && course.node.parentNode !== box) box.append(course.node);
+    course.draw();
+    followStep();
+    return;
+  }
+  names.want();
+  if (marks.refresh(items) && /\bmark:/.test(wanted())) for (const asked of [stacked, surfaced, backed, found, requestColumns]) asked.forget();
+  if (names.hasFunctions || (tab === 'Scripts' && marks.hasScripts)) digests.wantAll(items.length).then(isNew => isNew && later(0));
+  giveNames();
   const { list, fitting, from, to, start, alone } = chosenItems();
   if (tab === 'Code') {
     findScripts(page === 'all' ? null : current()?.id, items.length, true);
     app.state.code ??= busiest();
+    if (app.state.code === undefined && sourced.isKnown && !app.sources.length) {
+      nothing('No scripts');
+      return;
+    }
     show(el('div', { class: 'whole code-tab', 'data-own': true, 'data-key': 'code' }));
     code.draw(view.querySelector('.code-tab'), app.state.code);
     return;
   }
   if (!list.length) {
-    const isRecorded = opened || pages.length;
     const why = fitting.length ? `${count(fitting.length)} fit the filter, none in ${timeSaid()}` : wanted() ? 'Events that fit each part of the filter alone' : 'This page has none yet.';
     const parts = fitting.length ? [] : alone();
     const rows = el('dl', {}, ...parts.flatMap(([text, n]) => [el('dt', {}, text), el('dd', {}, n)]));
-    show(message('No events', isRecorded ? why : 'Open a site to record it.', parts.length > 0 && rows));
+    nothing('No events', why, parts.length > 0 && rows);
     return;
   }
   const only = page === 'all' ? null : current()?.id;
@@ -785,9 +1022,13 @@ function drawView() {
     ended.want({ ask: 'ends', page: only }, items.length);
     app.ends = ended.data?.ends;
   }
+  if (tab === 'Network') requestColumns.want(about(), items.length);
+  if (tab === 'Overview') backed.want({ ask: 'behind', ...about() }, items.length);
+  if (tab === 'Fingerprint') surfaced.want({ ask: 'surfaces', ...about() }, items.length);
   const { scrollTop, scrollHeight, clientHeight } = view;
   const atEnd = scrollTop > 0 && scrollTop + clientHeight > scrollHeight - ROW;
-  show({ Overview: overview, Network: network, API: apis, Scripts: scripts, Execution: execution, Trace: trace }[tab](app, list));
+  show({ Overview: overview, Network: network, API: apis, Scripts: scripts, Execution: execution, Trace: trace, Timeline: () => timeline(app, list, { from, to }), Fingerprint: () => fingerprint(app, surfaced) }[tab](app, list));
+  if (tab === 'Fingerprint') hangPictures(app, view.querySelector('.pictures'), surfaced.data?.pictures ?? []);
   if (tab === 'Execution') hangGraph(app, view.querySelector('.graph-box'));
   // Somebody at the end of a list follows it.
   if (atEnd && ['Trace', 'Network'].includes(tab)) view.scrollTop = view.scrollHeight;
@@ -799,6 +1040,12 @@ function drawView() {
     lanes.set({ items: list, from, to, start, head: app.state.head, isSampled: app.isSampled });
     look(only, items.length);
   }
+}
+
+// What an empty view can say: nothing was opened yet, or only the steps of a VM are there, or `why`.
+function nothing(title, why = '', ...more) {
+  if (status?.stepBytes && !items.length) show(message(title, `Only steps of V8, ${bytes(status.stepBytes)}`, el('button', { type: 'button', class: 'plain', onclick: () => app.open('VM') }, 'VM')));
+  else show(message(title, opened || pages.length ? why : 'Open a site to record it.', ...more));
 }
 
 function choose(id) {
@@ -815,23 +1062,50 @@ function choose(id) {
 }
 
 // What a row leads to: an event, a script, an API, or a view with a filter.
-function openRow({ id, script, api, query, function: name, row, stack, kept: wanted, code: place, run }) {
+function openRow({ id, script, api, query, function: name, row, stack, kept: wanted, code: place, run, address, slot, role, opcode, dispatcher, sent, vmPart }) {
   if (id) choose(Number(id));
   else if (script) app.script(/^\d+$/.test(script) ? Number(script) : script);
   else if (api) app.api(api);
   else if (name) app.function(name, row);
   else if (stack) app.stack(stack);
   else if (run) app.runRow(Number(run));
+  else if (vmPart) tracer.set({ part: vmPart });
+  else if (address) tracer.goAddress(Number(address));
+  else if (slot) app.vmValue(slot);
+  else if (role) tracer.set({ role });
+  else if (opcode) tracer.set({ opcode });
+  else if (dispatcher) tracer.set({ dispatcher: Number(dispatcher), choices: {}, n: 0, opcode: '' });
+  else if (sent) openSent(Number(sent));
   else if (place) {
     const [id, offset] = place.split(':').map(Number);
     app.code({ script: id, offset });
   } else if (wanted) read(null, kept.list.find(r => r.name === wanted));
   else if (query) app.open(query.slice(0, query.indexOf(' ')), query.slice(query.indexOf(' ') + 1));
 }
+// What the VM gave the browser: the step that did it, and where that value came from.
+function openSent(k) {
+  const { step: n, argument } = tracer.sent.data.sent[k];
+  if (n === null) return;
+  tracer.go(n);
+  app.vmValue(`argument${argument + 1}`, n);
+}
+// The instruction and the line of the step are in sight after the step changed.
+let stoodAt;
+function followStep() {
+  const { n, address } = tracer.moment.data ?? {};
+  const key = `${tracer.now.part} ${n} ${address} ${!!tracer.program.data}`;
+  if (stoodAt === key) return;
+  stoodAt = key;
+  for (const name of ['vm-program', 'vm-code']) {
+    const at = app.grids.get(name)?.rows.findIndex((r, k) => app.grids.get(name).attributes(r, k).chosen) ?? -1;
+    if (at >= 0) reveal(name, at);
+  }
+}
 // Scrolls just so far that this row of a table is in sight.
 function reveal(name, row) {
-  const view = $('view');
-  const top = view.querySelector(`[data-grid="${name}"]`).getBoundingClientRect().top - view.getBoundingClientRect().top + row * ROW;
+  const box = $('view').querySelector(`[data-grid="${name}"]`);
+  const view = scrollerOf(box) ?? $('view');
+  const top = box.getBoundingClientRect().top - view.getBoundingClientRect().top + row * ROW;
   if (top < 60) view.scrollTop += top - 60;
   else if (top > view.clientHeight - 2 * ROW) view.scrollTop += top - view.clientHeight / 2;
 }
@@ -870,13 +1144,54 @@ const fold = () => {
   draw();
 };
 $('tabs').append(...rail({ open: t => app.open(t), fold }));
+// With Ctrl or the middle button a view or a row opens in a tab of its own: a new one is made, and the click acts there.
+const LEADS = '#tabs [role=group] button, #view .row';
+addEventListener('click', e => {
+  if ((e.ctrlKey || e.metaKey) && e.target.closest(LEADS)) openTab();
+}, true);
+addEventListener('mousedown', e => {
+  if (e.button === 1 && e.target.closest(LEADS)) e.preventDefault(); // Else the page begins to scroll
+});
+addEventListener('auxclick', e => {
+  if (e.button !== 1 || !e.target.closest(LEADS)) return;
+  openTab();
+  e.target.click();
+});
+// What a row comes from can be pinned or muted.
+// `sources`: what the thing comes from, which can be pinned or muted.
+async function markMenu(thing, { clientX: x, clientY: y }, sources = []) {
+  sourceMenu(pins.of(siteName()), sources, { toggle: togglePin, x, y, first: await marks.form(thing, hideMenu) });
+}
+$('view').addEventListener('contextmenu', e => {
+  const { id, script, mark } = e.target.closest('.row')?.dataset ?? {};
+  const found = id ? sourcesOf(items[id - 1]) : script ? sourcesOf({ who: { url: app.sources.find(s => String(s.id) === script)?.url } }) : [];
+  const isScript = /^\d+$/.test(script);
+  const thing = mark === undefined ? null : id ? items[id - 1] : isScript ? { script: Number(script), url: found[0]?.value } : null;
+  if ((!found.length && !thing) || getSelection().toString()) return;
+  e.preventDefault();
+  if (thing) markMenu(thing, e, found);
+  else sourceMenu(pins.of(siteName()), found, { toggle: togglePin, x: e.clientX, y: e.clientY });
+});
 $('view').onclick = e => {
   // Text that was just marked is meant for copying.
   if (!getSelection().isCollapsed) return;
   const row = e.target.closest('.row');
   if (row) openRow(row.dataset);
 };
-$('view').onscroll = () => fillGrids();
+// How the value under the pointer was made: one the VM held, or one it gave to the browser.
+$('view').addEventListener('pointerover', e => {
+  const row = e.target.closest('.row');
+  const { slot, sent } = row?.dataset ?? {};
+  const given = sent && tracer.sent.data?.sent[sent];
+  const value = given ? given.step !== null && { slot: `argument${given.argument + 1}`, n: given.step } : slot && { slot, n: tracer.now.n };
+  if (value) provenance.point({ ...value, title: row.firstElementChild.textContent }, { x: e.clientX, y: e.clientY });
+  else provenance.hide();
+});
+$('view').addEventListener('pointerleave', () => provenance.hide());
+addEventListener('pointerdown', () => provenance.hide());
+addEventListener('resize', () => provenance.hide());
+// Scrolling does not bubble, so the panes are heard on the way down.
+$('view').addEventListener('scroll', () => fillGrids(), true);
 $('nav').onscroll = () => fillGrids($('nav'));
 $('view').onpointerdown = () => { held = true; };
 // The click comes right after the button is let go, and has to find what was pressed.
@@ -894,6 +1209,13 @@ $('find').oninput = e => {
   isLost = !!app.state.chosen;
   app.set({ query: e.target.value, picked: false });
 };
+$('filter-panel').append(filterPanel.node);
+$('rowed').onclick = () => {
+  const isOpen = $('filter-panel').hidden;
+  $('filter-panel').hidden = !isOpen;
+  $('rowed').setAttribute('aria-pressed', String(isOpen));
+  if (isOpen) filterPanel.follow(app.state.query);
+};
 $('pause').onclick = () => {
   app.state.paused = !app.state.paused;
   $('pause').setAttribute('aria-pressed', String(app.state.paused));
@@ -905,6 +1227,8 @@ $('pause').onclick = () => {
 const press = id => () => $(id).click();
 const ACTIONS = [
   ['Pause or resume the view', '', press('pause')],
+  ['New tab from here', 't', () => openTab()],
+  ['Close the tab', 'x', () => closeTab()],
   ['Code pane', 'c', press('docked')],
   ['Navigator', 'b', () => showNavigator(!layout.isOpen('nav'))],
   ['List of views: icons or names', 'm', () => fold()],
@@ -912,6 +1236,7 @@ const ACTIONS = [
   ['Filter', '/', () => $('find').focus()],
   ['Clear filter and time', '', () => { $('find').value = ''; $('party').value = ''; $('span').value = '0'; app.set({ query: '', party: '', span: 0, range: null, head: null }); }],
   ['Search the recording', 'Ctrl+Shift+F', () => searchMarked()],
+  ['Marked text to Bytes', '', () => app.takeApart(getSelection().toString())],
   ['Open recording files', '', () => chooseFiles()],
   ['Open in a tab', '', press('full')],
 ].map(([name, about, run]) => ({ name, about, run }));
@@ -925,10 +1250,12 @@ const FROM_RECORDING = {
 const palette = new Palette({
   find: text => ask({ ask: 'names', text, page: app.state.page === 'all' ? undefined : current()?.id }),
   open: (kind, row) => FROM_RECORDING[kind](row),
+  where: () => (app.state.page === 'all' || !current() ? '' : host(current().url)),
   own: () => [
-    { kind: 'Last places', isFirst: true, rows: trail.last().map(({ place, way }) => ({ name: place.said, about: [place.said === place.tab ? '' : place.tab, place.query].filter(Boolean).join('  '), run: () => turn(way) })) },
-    { kind: 'Views', isFirst: true, rows: VIEWS.map(tab => ({ name: tab, about: '', run: () => app.open(tab) })) },
+    { kind: 'Last places', isFirst: true, rows: tabs.trail.last().map(({ place, way }) => ({ name: place.said, about: [place.said === place.tab ? '' : place.tab, place.query].filter(Boolean).join('  '), run: () => turn(way) })) },
+    { kind: 'Views', isFirst: true, rows: VIEWS.map((tab, n) => ({ name: tab, about: n < 9 ? String(n + 1) : '', run: () => app.open(tab) })) },
     { kind: 'Actions', isFirst: true, rows: ACTIONS },
+    { kind: 'Opcodes', rows: opcodesByName(app, tracer).map(({ opcode, ...row }) => ({ ...row, run: () => { app.open('VM'); tracer.set({ part: 'opcodes', opcode }); } })) },
     { kind: 'Sites', rows: [...pages].reverse().map(p => ({ name: host(p.url), about: p.url, run: () => app.set({ page: p.id }) })) },
   ],
 });
@@ -948,8 +1275,14 @@ $('keep').onclick = async () => {
   status.temporary = false;
   drawState();
 };
+// A source map belongs to a script of what is shown, a recording is shown in its place.
+async function readFiles(files) {
+  const maps = files.filter(f => /\.map$/i.test(f.name));
+  if (maps.length < files.length) read(files.filter(f => !maps.includes(f)));
+  for (const f of maps) try { await code.openReadable(await f.text()); } catch (e) { show(message(f.name, e.message)); }
+}
 $('files').onchange = e => {
-  if (e.target.files.length) read(e.target.files);
+  if (e.target.files.length) readFiles([...e.target.files]);
   e.target.value = '';
 };
 $('other').onchange = e => {
@@ -960,11 +1293,12 @@ $('back').onclick = () => read(null);
 ondragover = e => e.preventDefault();
 ondrop = e => {
   e.preventDefault();
-  if (e.dataTransfer.files.length) read(e.dataTransfer.files);
+  if (e.dataTransfer.files.length) readFiles([...e.dataTransfer.files]);
 };
 $('full').onclick = () => window.open(location.href);
 $('full').hidden = innerWidth >= 900;
 menuCloses();
+const VM_KEYS = { ',': () => tracer.go(tracer.now.n - 1, true), '.': () => tracer.go(tracer.now.n + 1, true), '<': () => tracer.goSame(-1), '>': () => tracer.goSame(1) };
 const CODE_KEYS = { n: v => v.stepMark(1), p: v => v.stepMark(-1) };
 onkeydown = e => {
   if (e.key === 'Escape') {
@@ -994,6 +1328,7 @@ onkeydown = e => {
   const stands = /^F(8|10)$/.test(e.key) && standing().at(-1);
   if (way) step(way);
   else if (stands) app[e.key === 'F8' ? 'goOn' : 'stepOn'](stands.pid);
+  else if (app.state.tab === 'VM' && VM_KEYS[e.key]) VM_KEYS[e.key]();
   else if (e.key === '.' || e.key === ',') stepEvent(e.key === '.' ? 1 : -1);
   else if (e.key === '/') $('find').focus();
   else if (e.key === 'c') app.setDock(!layout.isOpen('dock'));
@@ -1006,6 +1341,8 @@ onkeydown = e => {
   else if (e.key === '[') turn(-1);
   else if (e.key === ']') turn(1);
   else if (e.key === 'm') fold();
+  else if (e.key === 't') openTab();
+  else if (e.key === 'x') closeTab();
   else if (VIEWS[e.key - 1]) app.open(VIEWS[e.key - 1]);
   else return;
   e.preventDefault();

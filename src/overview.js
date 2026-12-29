@@ -1,15 +1,19 @@
+import { FOLDED, foldChain } from './fold-chain.js';
 import { separate } from './comments.js';
 import { isOurs } from './cause.js';
+import { differentIn, isFailed } from './counts.js';
 import { show } from './engine.js';
 import { filesOf } from './opened.js';
 import { recordAt } from './record-at.js';
+import { REPEATED } from './repeated-steps.js';
+import { HIDDEN } from './sites.js';
 import { both, fromPage } from './untrusted.js';
 import { DID, parted, readCall, saidOf } from './wasm.js';
 
 const writer = (by) => (by === 'unknown' ? 'somebody not known' : `a ${by}`);
 
 // Reads a saved live session back for an agent: short first, then one event at a time. Whatever is left out is counted.
-export const place = w => w ? `${w.fn ? `${w.fn} ` : ''}${w.url || '(no address)'}:${w.line ?? 0}:${w.column ?? 0}` : null;
+export const place = w => w?.isHidden ? HIDDEN : w ? `${w.fn ? `${w.fn} ` : ''}${w.url || '(no address)'}:${w.line ?? 0}:${w.column ?? 0}` : null;
 const host = u => { try { return new URL(u).host || u.slice(0, 60); } catch { return String(u).slice(0, 60); } };
 const top = (list, n) => list.length > n ? [...list.slice(0, n), both(`${list.length - n} more`, { more: `${list.length - n} more` })] : list;
 
@@ -43,7 +47,7 @@ export function said(i) {
   return `cookie ${i.name || '(no name)'} for ${i.domain} ${i.removes ? 'removed' : i.changed ? 'changed' : 'set'} by ${writer(i.by)}${i.count > 1 ? `, ${i.count} times` : ''}${i.refused ? `, refused${i.because ? `: ${i.because}` : ''}` : i.stored ? ', stored' : i.stored === false ? ', outcome not seen' : ''}`;
 }
 // For an agent: our words, and apart from them everything the page chose, such as names, addresses and values.
-export const by = w => both(place(w), w ? fromPage('script', { ...(w.fn && { fn: w.fn }), url: w.url || '(no address)', line: w.line ?? 0, column: w.column ?? 0 }) : null);
+export const by = w => both(place(w), w?.isHidden ? HIDDEN : w ? fromPage('script', { ...(w.fn && { fn: w.fn }), url: w.url || '(no address)', line: w.line ?? 0, column: w.column ?? 0 }) : null);
 const aboutWasm = i => ({
   did: DID[i.how], module: i.module, function: i.function, count: i.count, total: i.total, ...(i.threw && { threw: true }), ...(i.cut && { note: 'There were more arguments or results than are kept' }),
   data: fromPage('value', { name: i.name, ...(i.args?.length && { arguments: i.args }), ...(i.value !== undefined && { value: i.value }), ...(i.memory && { memory: i.memory }) }),
@@ -58,7 +62,7 @@ const about = i => {
 };
 export const line = (x, rest) => both({ ...rest, what: said(x), who: place(x.who) }, { ...rest, ...(({ ms, ...a }) => ({ ...a, ...(ms !== undefined && { length: ms }) }))(about(x)), who: by(x.who) });
 // Only sentences on this list are ours. The name of a function or an event in one is taken out, and any other sentence is the page's.
-const API = String.raw`(?:new )?[A-Z]\w*(?:\.[\w$]+)*(?: constructor)?`, OUR_STEPS = new RegExp(`^(?:called from|sent by|a timer went off|a message arrived|the browser was idle|the HTML asked for it|the page was being read|the screen was about to redraw|the server redirected here|the script ran for the first time|the (?:page|worker) sent a message|set a (?:[\\d.]+ ms )?timer|a script sent a message with ${API}|a script used (?:document\\.cookie|CookieStore\\.\\w+)|a script (?:read|set|called|made|created|kept reading) ${API}|${API} was (?:answered|refused); a script had asked)$`);
+const API = String.raw`(?:new )?[A-Z]\w*(?:\.[\w$]+)*(?: constructor)?`, OUR_STEPS = new RegExp(`^(?:called from|${FOLDED}|${REPEATED}|sent by|a timer went off|a message arrived|the browser was idle|the HTML asked for it|the page was being read|the screen was about to redraw|the server redirected here|the script ran for the first time|the (?:page|worker) sent a message|set a (?:[\\d.]+ ms )?timer|a script sent a message with ${API}|a script used (?:document\\.cookie|CookieStore\\.\\w+)|a script (?:read|set|called|made|created|kept reading) ${API}|${API} was (?:answered|refused); a script had asked)$`);
 export const step = w => {
   if (w.gap) return { unknown: w.gap };
   const event = /^the "([^]*)" event fired$/.exec(w.what)?.[1], heard = /^a script added a listener for ([^]*)$/.exec(w.what)?.[1], ran = w.who && w.what === `${w.who.fn} ran`;
@@ -88,19 +92,33 @@ const pageNumber = (pages, id) => { const n = pages.findIndex(p => p.id === id);
 
 // Everything the page compiled, with who made the code that was made while running.
 export function scripts(store, { id, kind, after = 0, limit = 50 }) {
-  const { pages } = session(store, id), list = store.all('SELECT * FROM scripts WHERE instance=? AND id>? ORDER BY id', id, after).filter(s => !kind || s.kind === kind);
-  return { total: list.length, scripts: list.slice(0, limit).map(s => ({ script: s.id, page: pageNumber(pages, s.target), kind: s.kind, url: s.url, size: store.get(s.hash).length, hash: s.hash, ...(s.stack && { made_by: by(JSON.parse(s.stack)[0]) }), ...(s.failed && { failed: 'syntax error; it never ran' }), ...(s.world && { extension: s.world }) })), ...(list.length > limit && { more: `after: ${list[limit - 1].id}` }) };
+  const { pages } = session(store, id), all = store.all('SELECT * FROM scripts WHERE instance=? ORDER BY id', id).filter(s => !kind || s.kind === kind), list = all.filter(s => s.id > after);
+  return { total: all.length, scripts: list.slice(0, limit).map(s => ({ script: s.id, page: pageNumber(pages, s.target), kind: s.kind, url: s.url, size: store.get(s.hash).length, hash: s.hash, ...(s.stack && { made_by: by(JSON.parse(s.stack)[0]) }), ...(s.failed && { failed: 'syntax error; it never ran' }), ...(s.world && { extension: s.world }) })), ...(list.length > limit && { more: `after: ${list[limit - 1].id}` }) };
 }
 
-const SENSORS = [['mouse', /mouse|click|contextmenu|drag/i], ['pointer', /pointer/i], ['touch', /touch/i], ['keyboard', /key|input/i], ['scrolling', /scroll|wheel|page[XY]Offset/i], ['motion', /device|motion|orientation|acceleration/i], ['gamepad', /gamepad/i], ['focus', /focus|blur/i]];
+const SENSORS = [
+  ['clipboard', /^listener for (copy|cut|paste)$/],
+  ['scrolling', /scroll|wheel|page[XY]Offset/i],
+  ['mouse', /mouse|click|contextmenu|drag|^listener for drop/i],
+  ['pointer', /pointer/i],
+  ['touch', /touch|gesture/i],
+  ['keyboard', /key|input|composition/i],
+  ['selection', /select/i],
+  ['motion', /device|motion|orientation|acceleration/i],
+  ['gamepad', /gamepad/i],
+  ['focus', /focus|blur/i],
+];
+const sensorOf = ({ name }) => SENSORS.find(([, r]) => r.test(name))?.[0];
+// The group of an event names most of them. Some listeners stand under "Page events" there, also in saved sessions.
+const isOfVisitor = (x) => x.group === 'Movement and input' || (x.group === 'Page events' && !!sensorOf(x));
 // What a page samples of its visitor's movements: what it listens for, which fields it reads, and which line does it.
 export const sensors = (store, id) => sensorsOf(saved(store, id));
-export function sensorsOf({ pages, items }) {
-  const of = items.filter(x => x.kind === 'take' && x.group === 'Movement and input' && !x.world);
+export function sensorsOf({ pages, items }, different = differentIn) {
+  const of = items.filter(x => x.kind === 'take' && !x.world && isOfVisitor(x));
   return {
     pages: [...Map.groupBy(of, x => pageNumber(pages, x.page) ?? x.site ?? null)].map(([page, list]) => ({
       page, ...(typeof page === 'number' && { url: pages[page - 1].url }),
-      sensors: [...Map.groupBy(list, x => SENSORS.find(([, r]) => r.test(x.name))?.[0] ?? 'any event')].map(([sensor, takes]) => {
+      sensors: [...Map.groupBy(list, x => sensorOf(x) ?? 'any event')].map(([sensor, takes]) => {
         const reads = Map.groupBy(takes.filter(x => !x.name.startsWith('listener for ')), x => x.name);
         return {
           sensor,
@@ -109,7 +127,7 @@ export function sensorsOf({ pages, items }) {
             const lines = new Map(), read = l.filter(x => x.how !== 'kept reading'), total = Math.max(0, ...l.filter(x => x.how === 'kept reading').map(x => x.count));
             for (const x of read) lines.set(place(x.who), (lines.get(place(x.who)) ?? 0) + x.count);
             const seen = [...lines.values()].reduce((a, b) => a + b, 0);
-            return { field, at_least: Math.max(seen, total), values: new Set(read.map(x => x.value)).size, by: top([...lines].sort((a, b) => b[1] - a[1]).map(([w, n]) => both(`${w} (${n})`, { count: n, who: fromPage('script', { where: w }) })), 5), event: l[0].event };
+            return { field, at_least: Math.max(seen, total), values: different(read), by: top([...lines].sort((a, b) => b[1] - a[1]).map(([w, n]) => both(`${w} (${n})`, { count: n, who: fromPage('script', { where: w }) })), 5), event: l[0].event };
           }).sort((a, b) => b.at_least - a.at_least),
         };
       }),
@@ -173,7 +191,7 @@ export function overviewOf({ about: which, pages, started, items: everything, sc
   const describe = list => {
     const of = k => list.filter(x => x.kind === k), scripts = new Map(), hosts = new Map(), takes = {};
     for (const r of of('run')) { const k = place(r.who), s = scripts.get(k) ?? { what: r.who, times: 0, ms: 0, event: r.event }; s.times += r.count; s.ms += r.ms; scripts.set(k, s); }
-    for (const s of of('send')) { const k = host(s.url), h = hosts.get(k) ?? { host: k, requests: 0, sent: 0, received: 0, failed: 0, event: s.event }; h.requests++; h.sent += s.sent ?? 0; h.received += s.received ?? 0; if (s.error) h.failed++; hosts.set(k, h); }
+    for (const s of of('send')) { const k = host(s.url), h = hosts.get(k) ?? { host: k, requests: 0, sent: 0, received: 0, failed: 0, event: s.event }; h.requests++; h.sent += s.sent ?? 0; h.received += s.received ?? 0; if (isFailed(s)) h.failed++; hosts.set(k, h); }
     for (const t of of('take')) ((takes[t.group] ??= new Map()).get(t.name) ?? takes[t.group].set(t.name, []).get(t.name)).push(t);
     return {
       runs: top([...scripts.values()].sort((a, b) => b.ms - a.ms).map(({ what, ...s }) => { const n = { ...s, ms: Math.round(s.ms * 10) / 10 }; return both({ what: place(what), ...n }, { who: by(what), ...n }); }), 8),
@@ -199,8 +217,8 @@ export function overviewOf({ about: which, pages, started, items: everything, sc
 export const events = (store, { id, ...o }) => eventsOf(saved(store, id), o);
 export function eventsOf({ pages, started, items }, { kind, text, page, after = 0, limit = 50 }) {
   const low = text?.toLowerCase();
-  const hits = items.filter(x => x.event > after && (!kind || x.kind === kind) && (!page || pageNumber(pages, x.page) === page) && (!low || `${said(x)} ${place(x.who)} ${x.worker ?? ''}`.toLowerCase().includes(low)));
-  return { total: hits.length, events: hits.slice(0, limit).map(x => line(x, { event: x.event, ms: x.at - started, page: pageNumber(pages, x.page), ...(x.worker && { worker: x.worker }), ...(x.world && { extension: x.world }) })), ...(hits.length > limit && { more: `after: ${hits[limit - 1].event}` }) };
+  const all = items.filter(x => (!kind || x.kind === kind) && (!page || pageNumber(pages, x.page) === page) && (!low || `${said(x)} ${place(x.who)} ${x.worker ?? ''}`.toLowerCase().includes(low))), hits = all.filter(x => x.event > after);
+  return { total: all.length, events: hits.slice(0, limit).map(x => line(x, { event: x.event, ms: x.at - started, page: pageNumber(pages, x.page), ...(x.worker && { worker: x.worker }), ...(x.world && { extension: x.world }) })), ...(hits.length > limit && { more: `after: ${hits[limit - 1].event}` }) };
 }
 
 // The chain runs from the event back to what started it. A gap is a place where the recording does not know.
@@ -210,8 +228,16 @@ export function why(store, id, secret = v => v) {
   return whyOf(load(r), { instance: r.instance, ...session(store, r.instance) }, secret);
 }
 export function whyOf(x, { instance, pages, started }, secret) {
-  return line(x, { event: x.event, instance, ms: x.at - started, page: pageNumber(pages, x.page), process: x.pid ?? null, ...(x.worker && { worker: x.worker }), ...(x.stack && { stack: x.stack.map(by) }),
-    ...(x.site && { site: x.site }), ...(x.request && { request: x.request }), ...(x.vars && { variables: fromPage('value', { functions: x.vars }) }), ...(x.body && { body: secret(x.body) }), because: x.why.map(step) });
+  return line(x, {
+    ...{ event: x.event, instance, ms: x.at - started, page: pageNumber(pages, x.page), process: x.pid ?? null },
+    ...(x.worker && { worker: x.worker }),
+    ...(x.stack && { stack: x.stack.map(by) }),
+    ...(x.site && { site: x.site }),
+    ...(x.request && { request: x.request }),
+    ...(x.vars && { variables: fromPage('value', { functions: x.vars }) }),
+    ...(x.body && { body: secret(x.body) }),
+    because: foldChain(x.stack, x.why).map(step),
+  });
 }
 
 const isPrivate = x => x.kind === 'store' || x.group === 'Storage';

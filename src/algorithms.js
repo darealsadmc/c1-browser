@@ -1,14 +1,15 @@
 // Names known hashes, ciphers and generators in decompiled code, by their constants and by what is done with them.
 //
 // How sure an answer is:
-//   strong     every constant that tells it from its relatives is there, and every distance by which it turns words.
-//              A copy with another number of rounds, or with its turns in other places, can look the same, so only
-//              its
-//              results prove that it is the original
-//   likely     most of it is there. `missing` names what was not seen, `changed` a constant that is close to the
-//              right one
+//   strong     the recorded run calculated it: a whole block, or some rounds of one without blocks, gave every word
+//              that the standard gives on the way, so each constant, turn and order was compared by what it does.
+//              `notCompared` names what stands around it. Of a table every entry was read and is right. See
+//              src/algorithm-runs.js
+//   likely     most of its signs are there. `missing` names what was not seen, `changed` a constant that is close to
+//              the right one, `notCompared` what nobody can say yet. A changed copy can look like this
 //   possible   only a sign that other code can have as well
 import { FAMILIES, KNOWN, TABLES, tableNamed, valuesOf } from './algorithm-list.js';
+import { compareRun } from './algorithm-runs.js';
 import { isNum } from './flow.js';
 import { same, walk } from './formula.js';
 
@@ -43,8 +44,10 @@ export function tablesIn(initial) {
         continue;
       const read = `${entries.length} of ${values.length} entries read, ${wrong.length ? right : 'all'} of them right`;
       const changed = wrong.map(([n, v]) => ({ entry: n, expected: hex(values[n]), is: hex(v) }));
-      const sure = wrong.length ? 'likely' : 'strong';
-      out.push({ name: table.name, sure, found: [read], missing: [], changed, object: Number(id) });
+      const unread = values.length - entries.length;
+      const sure = wrong.length || unread ? 'likely' : 'strong';
+      const open = unread && { notCompared: [`${unread} of its entries, which were not read`] };
+      out.push({ name: table.name, sure, found: [read], missing: [], changed, ...open, object: Number(id) });
     }
   }
   return out;
@@ -86,7 +89,12 @@ function usesIn(blocks) {
     return g && isNum(g) && Number.isInteger(g[1]) ? u32(g[1]) : undefined;
   };
   const seen = new Map(); // "constant", "operator constant" or "operator" -> address
-  const note = (key, pc) => seen.has(key) || seen.set(key, pc);
+  const addresses = new Map(); // The same with all addresses
+  const note = (key, pc) => {
+    if (!seen.has(key)) seen.set(key, pc);
+    if (!addresses.has(key)) addresses.set(key, new Set());
+    addresses.get(key).add(pc);
+  };
   const look = (f, pc) => {
     for (const g of walk(f)) {
       const n = isNum(g) ? valueOf(g) : undefined;
@@ -113,7 +121,7 @@ function usesIn(blocks) {
     for (const s of b.body) [look(s.f, s.pc), look(s.to, s.pc)];
     ending(b.end, b.pc);
   }
-  return { seen, orders: ordersIn(blocks, valueOf), ...turnsIn(blocks, { seen, valueOf }) };
+  return { seen, addresses, orders: ordersIn(blocks, valueOf), ...turnsIn(blocks, { seen, valueOf }) };
 }
 
 // Turning a word to the left by n is `x << n | x >>> 32 - n`. Adds "turn n" to what was seen, and gives
@@ -249,7 +257,7 @@ function familyOf(family, use, used, { tables, listed, distances }) {
       hasUses: uses.length + turn.count > 0 && !unseen.length && !turn.missing.length,
     };
   });
-  return chosen(looked);
+  return { ...chosen(looked), places };
 }
 // Whole bytes are turned to change their order, which says nothing about a hash.
 const SWAPS = new Set([8, 16, 24]);
@@ -289,8 +297,38 @@ function chosen(looked) {
   return { name: `${names.slice(0, -1).join(', ')} or ${names.at(-1)}`, sure: 'likely', missing, changed: [] };
 }
 
-// `functions`: [{ name, blocks }], `initial`: what the program found.
-// [{ name, sure, found, missing: what was not seen, changed: [{ expected, is }], pc, in }]
+// What the recorded runs of some functions hold together, in the form of compareRun().
+function joined(places) {
+  const values = new Set();
+  const lines = new Map();
+  const withConstant = new Map();
+  for (const [n, { numbers, addresses }] of places.entries()) {
+    const run = numbers?.();
+    if (!run) continue;
+    for (const v of run.values) values.add(v);
+    for (const [pc, times] of run.lines) lines.set(`${n} ${pc}`, times);
+    for (const [key, pcs] of addresses) {
+      if (!withConstant.has(key)) withConstant.set(key, new Set());
+      for (const pc of pcs) withConstant.get(key).add(`${n} ${pc}`);
+    }
+  }
+  return { values, lines, withConstant };
+}
+// What a recorded run says about something that was found by its signs. `names`: what it can be, `places`: the
+// functions it can stand in.
+function settled(found, names, places) {
+  if (found.sure === 'possible') return found;
+  const run = joined(places);
+  const looked = names.map((name) => ({ name, ...compareRun(name, run) }));
+  const whole = looked.find((x) => x.compared);
+  if (whole) return { ...found, ...whole, sure: 'strong', missing: [] };
+  const { notCompared } = looked.find((x) => x.name === found.name) ?? looked[0];
+  return { ...found, sure: 'likely', notCompared };
+}
+
+// `functions`: [{ name, blocks, numbers: () => numbersOf() of its recorded run, if there is one }],
+// `initial`: what the program found.
+// [{ name, sure, found, missing: what was not seen, changed: [{ expected, is }], compared, notCompared, pc, in }]
 export function algorithmsIn(functions, initial) {
   const tables = initial ? tablesIn(initial) : [];
   const listed = initial
@@ -298,7 +336,7 @@ export function algorithmsIn(functions, initial) {
     : [];
   const distances = distancesIn(functions, initial);
   const out = [];
-  const used = functions.map(({ name: inside, blocks }) => ({ inside, ...usesIn(blocks) }));
+  const used = functions.map(({ name: inside, blocks, numbers }) => ({ inside, numbers, ...usesIn(blocks) }));
   const taken = new Set();
   for (const use of used) {
     for (const family of FAMILIES) {
@@ -306,12 +344,15 @@ export function algorithmsIn(functions, initial) {
       if (!found) continue;
       const here = family.start.filter((n) => use.seen.has(String(n)));
       const pc = Math.min(...here.map((n) => use.seen.get(String(n))));
-      const { name, sure, missing, changed } = found;
-      out.push({ name, sure, found: here.map(hex), missing, changed, pc, in: use.inside });
+      const { name, sure, missing, changed, places } = found;
+      const signs = { name, sure, found: here.map(hex), missing, changed, pc, in: use.inside };
+      const names = family.members.map((m) => m.name).toSorted((a, b) => (b === name) - (a === name));
+      out.push(settled(signs, names, places));
       for (const t of tables) if (name.startsWith(t.name.split(',')[0])) taken.add(t);
       break;
     }
-    out.push(...bothOrders(singlesIn(use)).filter((a) => !out.some((o) => o.in === a.in && o.name === a.name)));
+    const singles = singlesIn(use).map((a) => settled(a, [a.name], [use]));
+    out.push(...bothOrders(singles).filter((a) => !out.some((o) => o.in === a.in && o.name === a.name)));
   }
   const label = (name) => (/ table|S-box/.test(name) ? name : `${name} table`);
   return [...best(out), ...tables.filter((t) => !taken.has(t)).map((t) => ({ ...t, name: label(t.name) }))];
@@ -320,6 +361,7 @@ export function algorithmsIn(functions, initial) {
 function bothOrders(found) {
   const [a, b] = ['FNV-1a, 32 bit', 'FNV-1, 32 bit'].map((name) => found.find((f) => f.name === name));
   if (!a || !b) return found;
+  if (a.sure !== b.sure) return found.filter((f) => f !== (a.sure === 'strong' ? b : a));
   return found.filter((f) => f !== b).map((f) => (f === a ? { ...a, name: 'FNV-1a or FNV-1, 32 bit' } : f));
 }
 // Algorithms that share no start values with others.
@@ -378,9 +420,12 @@ function judge({ known, found, missing, isOrdered }) {
   if (rare >= 2) return 'likely';
   return rare === 1 && missing <= 1 ? 'possible' : null;
 }
-// One place in a function has one name: the surest, and only what is as sure as that.
+// One place in a function has one name: the surest, and only what is as sure as that. All signs are more than some.
 function best(list) {
-  const RANK = ['possible', 'likely', 'strong'];
-  const isBetter = (b, a) => b.in === a.in && RANK.indexOf(b.sure) > RANK.indexOf(a.sure);
+  const rankOf = ({ sure, missing, changed }) => {
+    if (sure === 'likely') return missing.length || changed.length ? 1 : 2;
+    return sure === 'strong' ? 3 : 0;
+  };
+  const isBetter = (b, a) => b.in === a.in && rankOf(b) > rankOf(a);
   return list.filter((a) => !list.some((b) => isBetter(b, a) && a.found.some((f) => b.found.includes(f))));
 }

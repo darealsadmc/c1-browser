@@ -3,7 +3,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createInterface } from 'node:readline';
+import { eachLine, linesOf } from './message-lines.js';
 import { HOW_TO_POINT, pointsIn } from './points.js';
 
 const SERVER = 'c1';
@@ -112,7 +112,7 @@ export class Chat {
     child.stdin.on('error', () => {}); // It has ended; `close` says why.
     child.on('error', (e) => this.#over(child, e.message));
     child.on('close', () => this.#over(child, this.#errors.trim() || 'Claude Code ended'));
-    createInterface({ input: child.stdout }).on('line', (text) => this.#line(child, text));
+    eachLine(child.stdout, (text) => this.#line(child, text));
   }
   #line(child, text) {
     if (child !== this.#child) return; // The end of one that was stopped
@@ -163,7 +163,7 @@ export async function serveChat(options, { input = process.stdin, output = proce
   const tell = (line) => output.write(`${JSON.stringify(line)}\n`);
   const chat = new Chat({ ...options, tell });
   try {
-    for await (const text of createInterface({ input })) {
+    for await (const text of linesOf(input)) {
       try {
         const line = JSON.parse(text);
         if (line.stop) chat.stop();

@@ -2,7 +2,7 @@
 // clock of this
 // computer, no language. Two of them can be compared. Written as JSON Lines, the first line says what the numbers
 // count.
-import { allCallsIn, callsIn, isSampled } from './counts.js';
+import { allCallsIn, callsIn, differentIn, isFailed, isSampled } from './counts.js';
 import { functionKey, isStep, stackGroups } from './execution.js';
 import { fnOf, host, opOf, reading, resultOf, targetOf } from './names.js';
 import { mostTelling, partyOf } from './parties.js';
@@ -31,7 +31,7 @@ export const VIEWS = {
       call_sites: 'different lines that called it; absent when the calls were only counted',
     },
     page: [],
-    rows({ items, totals, open, least, untold, end }) {
+    rows({ items, totals, open, least, untold, end, different = differentIn }) {
       const counted = new Map(group(totals, (t) => t.name).map(([name, list]) => [name, sum(list, (t) => t.n)]));
       const isLeast = ({ pid, name }) =>
         least?.has(pid) && (least.get(pid) !== 'ended' || !untold?.has(pid) || untold.get(pid).has(name));
@@ -49,7 +49,7 @@ export const VIEWS = {
           calls_are: exact ? 'exact' : 'at least',
           calls_with_caller: seen,
           ...(list.length && {
-            values: new Set(list.map((i) => i.value)).size,
+            values: different(list),
             call_sites: new Set(list.map((i) => whereOf(i.who))).size,
           }),
         };
@@ -72,7 +72,7 @@ export const VIEWS = {
         requests: list.length,
         up: sum(list, (i) => i.sent),
         down: sum(list, (i) => i.received),
-        failed: list.filter((i) => i.error || i.status >= 400).length,
+        failed: list.filter(isFailed).length,
       })),
   },
   requests: {

@@ -1,4 +1,5 @@
 // What check_code answers about the payloads it ran the code on. src/code-check.js has judged them.
+import { notCompared } from './code-check.js';
 import { fromPage } from './untrusted.js';
 
 const FAILED = 10;
@@ -70,6 +71,8 @@ export function answerOf(found, { has, rules, seen }) {
     has.includes('check') && 'Your own check(value) said true. Nobody else has looked at that rule',
   ].filter(Boolean);
   const isAsked = { there_and_back: has.includes('encode'), own_check: has.includes('check'), same_fields: !!rules };
+  const open = rules && notCompared(rules);
+  const noteOf = (check, note) => (check === 'same_fields' && open ? `${note}; ${open}` : note);
   const [example] = bySize(good);
   const sum = (key) => seen.reduce((n, s) => n + s[key], 0);
   const end = outcome({ found, good, bad, unsure, proofs });
@@ -79,8 +82,12 @@ export function answerOf(found, { has, rules, seen }) {
     total: found.length,
     checks: Object.entries(CHECKED)
       .filter(([check]) => isAsked[check] ?? true)
-      .map(([check, note]) => ({ check, note, failed: bad.filter((f) => f.wrong.check === check).length }))
-      .map(({ note, ...c }) => (c.failed ? { ...c, note } : c)),
+      .map(([check, note]) => ({
+        check,
+        note: noteOf(check, note),
+        failed: bad.filter((f) => f.wrong.check === check).length,
+      }))
+      .map(({ note, ...c }) => (c.failed || (c.check === 'same_fields' && open) ? { ...c, note } : c)),
     ...(end.result === 'pass' && { rests_on: proofs }),
     ...(seen.length && { texts_seen_before: { found: sum('found'), of: sum('of') } }),
     steps: Math.max(...found.map((f) => f.answers.first?.steps ?? 0)),

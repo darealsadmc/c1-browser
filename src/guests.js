@@ -3,7 +3,7 @@
 // All runs that began at the same address are one function. What it is called with, what it makes for itself and what
 // it shares with others is read off the runs: a rule counts only if it holds in every one of them.
 import { evaluate, UNKNOWN } from './formula.js';
-import { beginningOf } from './instructions.js';
+import { beginningOf, callPlace } from './instructions.js';
 import { Ref } from './shadow.js';
 
 const isHeld = (place, id) => place?.startsWith(`${id}.`);
@@ -15,6 +15,7 @@ export class Guests {
   #closures = new Map(); // Number of a function object -> { guest, maker }
   #made = new Map(); // Program and address -> Map name of the function's code -> name of the guest, or null
   #called = new Map(); // Program and address -> Map which call of the instruction -> [guests]
+  #viaObject = new Set(); // Program and address of instructions that called a function object, not the interpreter
   #touched = new Map(); // Number of an object -> runs that used what is in it
   #programs = new Map();
   // `others` are recordings with other input, lifted with `like: lifted`.
@@ -77,8 +78,13 @@ export class Guests {
       if (!run.parent) continue;
       const at = this.#at(this.#lifted.runs[run.parent.run], run.parent.step.pc);
       if (!this.#called.has(at)) this.#called.set(at, new Map());
+      if (run.parent.callee) this.#viaObject.add(at);
       const calls = this.#called.get(at);
-      calls.set(run.parent.call, new Set([...(calls.get(run.parent.call) ?? []), this.of(run)]));
+      const { step, nth, call } = run.parent;
+      const stretch = step.stretches[nth];
+      if (!stretch) continue; // The trace ended inside of it
+      const place = callPlace(stretch.at, stretch, call);
+      calls.set(place, new Set([...(calls.get(place) ?? []), this.of(run)]));
     }
   }
   of(run) {
@@ -102,14 +108,19 @@ export class Guests {
     const names = [...(this.#made.get(this.#at(run, pc)) ?? [])].filter(([, name]) => name);
     return names.length ? new Map(names) : null;
   }
-  // The calls of an instruction that ran the interpreter: Map which call -> { name, self }
+  // The calls of an instruction that ran the interpreter: Map callPlace() -> { name, self, isDirect }. `isDirect`: it
+  // called the interpreter itself with an address, and no function that the program made.
   calledAt(run, pc) {
     const calls = this.#called.get(this.#at(run, pc));
     if (!calls) return null;
+    const isDirect = !this.#viaObject.has(this.#at(run, pc));
     return new Map(
       [...calls].map(([n, those]) => {
         const [guest, ...more] = those;
-        return [n, { name: more.length ? null : guest.name, self: [...those].some((g) => this.#usesThis(g)) }];
+        return [
+          n,
+          { name: more.length ? null : guest.name, self: [...those].some((g) => this.#usesThis(g)), isDirect },
+        ];
       }),
     );
   }
@@ -121,6 +132,9 @@ export class Guests {
       return this.inTime(run).some((s) => s.run === run.index && s.stretches.some((x) => [...x.reads].some(uses)));
     });
     return guest.usesThis;
+  }
+  isHandler(v) {
+    return v instanceof Ref && this.#lifted.isHandler(v);
   }
   root(run) {
     return run.parent ? this.root(this.#lifted.runs[run.parent.run]) : run;
@@ -144,6 +158,10 @@ export class Guests {
     if (!(v instanceof Ref)) return false;
     return [...(this.#touched.get(String(v.id)) ?? [])].some((r) => r !== run && this.root(r) === this.root(run));
   }
+  // Whether the interpreter began a memory with this number, which stands in its code.
+  isOwnNumber(cell) {
+    return this.#lifted.began.get(cell) === true;
+  }
   // Variables of the interpreter that are the same ones for a run and the runs inside it.
   #sharedVariables() {
     const users = new Map(); // Name and scope -> runs
@@ -161,6 +179,11 @@ export class Guests {
   }
 }
 
+// The name of the place that a formula reads, as src/lift.js has it.
+export function cellOf([op, holder, key], at) {
+  return op === 'var' ? holder : op === 'cell' ? `${evaluate(holder, at)?.id}.${String(evaluate(key, at))}` : undefined;
+}
+
 // Works out where a function finds its values when it begins. `starts`: its runs with what each found, see
 // src/instructions.js. `outer(run)`: [{ value(f), names }] for the functions around it, innermost first.
 export class Beginning {
@@ -168,6 +191,7 @@ export class Beginning {
   #guests;
   #around;
   taken = new Map(); // Which argument -> its name in the code
+  guessed = new Set(); // Names of what may be an argument, or a constant that was the same as it each time
   constructor(starts, guests, around) {
     this.#starts = starts;
     this.#guests = guests;
@@ -176,9 +200,14 @@ export class Beginning {
   valuesOf(f) {
     return this.#starts.map(({ run, initial }) => evaluate(f, initial.at({ program: run.memory })));
   }
+  cellsOf(f) {
+    return this.#starts.map(({ run, initial }) => cellOf(f, initial.at({ program: run.memory })));
+  }
   // Text of what stands for these values, one for each run, or null. `name`: what an argument would be called.
-  find(values, name, { at } = {}) {
-    const known = this.#starts.map((start, n) => ({ ...start, v: values[n] })).filter(({ v }) => v !== UNKNOWN);
+  find(values, name, { at, cells = [] } = {}) {
+    const known = this.#starts
+      .map((start, n) => ({ ...start, v: values[n], cell: cells[n] }))
+      .filter(({ v }) => v !== UNKNOWN);
     if (!known.length) return 'undefined';
     const outside = this.#argument(known, name, at) ?? this.#constant(known) ?? this.#outside(known);
     if (outside) return outside;
@@ -186,12 +215,17 @@ export class Beginning {
     return this.#ownList(known);
   }
   #argument(known, name, at) {
+    // A number of the interpreter's own code is no argument, even if it was the same each time.
+    if (known.every(({ cell }) => this.#guests.isOwnNumber(cell))) return null;
     const fits = (k) => known.every(({ run, v }) => k < run.values.length && Object.is(run.values[k], v));
     const most = Math.max(...known.map(({ run }) => run.values.length));
     const all = Array.from({ length: most }, (_, k) => k).filter((k) => k > 0 && fits(k));
     // The entry of a list of arguments is that argument; elsewhere it has to be clear which one it is.
     const k = all.includes(at + 1) ? at + 1 : all.length === 1 ? all[0] : undefined;
     if (k === undefined) return null;
+    // An object is no coincidence, and two values that both fit are none either.
+    const [{ v }] = known;
+    if (!(v instanceof Ref) && known.every((x) => Object.is(x.v, v))) this.guessed.add(name);
     if (!this.taken.has(k)) this.taken.set(k, name);
     return this.taken.get(k);
   }
@@ -215,24 +249,31 @@ export class Beginning {
     if (!known.every(({ run, v }) => v instanceof Ref && v.id > run.newest)) return null;
     const contents = known.map(({ run, initial, v }) => {
       const cells = [...initial.cells].filter(([place]) => isHeld(place, v.id));
-      return { run, cells: new Map(cells.map(([place, x]) => [place.slice(String(v.id).length + 1), x])) };
+      return { run, id: v.id, cells: new Map(cells.map(([place, x]) => [place.slice(String(v.id).length + 1), x])) };
     });
     const isArguments = ({ run, cells }) =>
       [...cells].every(([k, x]) => (k === 'length' ? x === run.values.length - 1 : Object.is(run.values[Number(k) + 1], x))); // prettier-ignore
     if (contents.some(({ cells }) => cells.size) && contents.every(isArguments)) return '[...arguments]';
     const keys = [...new Set(contents.flatMap(({ cells }) => [...cells.keys()]))].filter((k) => k !== 'length');
-    if (known[0].v.what !== 'Array') return keys.length ? null : '{}';
-    const list = [];
-    for (let n = 0; n < keys.length; n++) {
-      if (!keys.includes(`${n}`)) return null;
+    const entryAt = (key) => {
       const values = this.#starts.map(({ run }) => {
         const own = contents.find((c) => c.run === run)?.cells;
-        return own?.has(`${n}`) ? own.get(`${n}`) : UNKNOWN;
+        return own?.has(key) ? own.get(key) : UNKNOWN;
       });
-      const entry = this.find(values, `a${n}`);
-      if (entry === null) return null;
-      list.push(entry);
+      const cells = this.#starts.map(({ run }) => `${contents.find((c) => c.run === run)?.id}.${key}`);
+      return this.find(values, /^\d+$/.test(key) ? `a${key}` : 'a', { cells });
+    };
+    if (known[0].v.what !== 'Array') {
+      // What the interpreter put into a new memory before the program began. Its handlers are not the program's:
+      // calls of a handler were followed.
+      const isOfVm = (key) => contents.every(({ cells }) => !cells.has(key) || this.#guests.isHandler(cells.get(key)));
+      const entries = keys
+        .filter((key) => !isOfVm(key))
+        .map((key) => [/^\d+$/.test(key) ? key : JSON.stringify(key), entryAt(key)]);
+      if (entries.some(([, entry]) => entry === null)) return null;
+      return entries.length ? `{ ${entries.map(([key, entry]) => `${key}: ${entry}`).join(', ')} }` : '{}';
     }
-    return `[${list.join(', ')}]`;
+    const list = keys.map((_, n) => (keys.includes(`${n}`) ? entryAt(`${n}`) : null));
+    return list.includes(null) ? null : `[${list.join(', ')}]`;
   }
 }

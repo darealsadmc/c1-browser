@@ -2,15 +2,18 @@ import { Buffer, crc32 } from './platform.js';
 
 // Reader for engine/record_format.h. It never guesses: whatever is missing or damaged is listed in `problems`.
 // A file can be read while the browser is still writing it: give `feed` each new piece.
+// `time` is in nanoseconds since the computer started. After 104 days a number is exact to two of them, not to one.
+// `time` is in nanoseconds since the computer started. After 104 days a number is exact to two of them, not to one.
 export const KINDS = { 1: 'StreamBegin', 2: 'StreamEnd', 3: 'RealmBegin', 4: 'RealmEnd', 5: 'BlobPart', 6: 'RingEnd', 10: 'ClockRead', 11: 'RandomRead', 12: 'HostRead', 13: 'TaskBegin', 14: 'TaskEnd', 15: 'MessageSend', 16: 'MessageReceive', 17: 'TaskSchedule', 20: 'ScriptCompiled', 21: 'CookieWrite', 22: 'CookieRead', 23: 'ScriptSeen', 24: 'ApiCall', 25: 'FunctionSeen', 26: 'ApiAnswer', 27: 'RequestStart', 28: 'CookieOutcome', 40: 'NetworkRequest', 41: 'NetworkResponse', 42: 'NetworkData', 43: 'NetworkEnd', 44: 'PartBegin', 45: 'Cause', 46: 'Run', 47: 'SocketData', 48: 'PeerData', 49: 'WasmCall', 50: 'Pause', 30: 'PropertyLoad', 31: 'PropertyStore', 32: 'Call', 33: 'Branch', 34: 'Coverage', 35: 'FunctionCode', 36: 'Steps', 60: 'Answers', 61: 'AnswerText', 62: 'Tape', 63: 'Divergence', 64: 'Turns', 65: 'ProcessGone', 66: 'AgentDid', 67: 'PageClosed', 68: 'Looked', 69: 'Counts', 70: 'Calls', 71: 'Traced', 72: 'Program', 73: 'ContextNames', 74: 'WasmSteps' };
 export const IDS = { 1: 'Version', 2: 'Type', 3: 'ParentStream', 4: 'ParentRealm', 5: 'Url', 6: 'Origin', 7: 'Source', 8: 'Value', 9: 'Api', 10: 'Name', 11: 'Stack', 12: 'Script', 13: 'Task', 14: 'Edge', 15: 'Blob', 16: 'Offset', 17: 'Total', 18: 'Count', 19: 'Domain', 20: 'Path', 21: 'Expires', 22: 'Result', 23: 'Function', 24: 'Site', 25: 'Object', 26: 'Key', 27: 'ValueObject', 28: 'End', 29: 'Native', 30: 'Ran', 31: 'Frame', 32: 'Argument', 33: 'ValueKind', 34: 'Line', 35: 'Column', 36: 'World', 37: 'Reason', 38: 'Request', 39: 'Flags', 40: 'Method', 41: 'Headers', 42: 'Encoding', 43: 'Process', 44: 'Top', 45: 'Cause', 46: 'Channel', 47: 'Module', 48: 'Memory', 49: 'Locals', 50: 'Call', 51: 'Order', 52: 'Before' };
 const MAGIC = Buffer.from([0x43, 0x31, 0x52, 0x45, 0x43, 0, 0, 1]);
+const CLOCK_MOVES = 60_000; // The date of a computer can be set right while it records, in ms
 const number = v => v <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(v) : v;
 const lower = s => s[0].toLowerCase() + s.slice(1);
 const decode = (type, b) => type === 4 ? b.toString('latin1') : type === 5 ? b.toString('utf16le') : b;
 
 export class RecordingReader {
-  problems = []; #streams = new Map(); #blobs = new Map(); #lost = new Map(); #rest = Buffer.alloc(0); #at = 0; #started = false; #broken = false; #sent = new Set(); #received = [];
+  problems = []; #streams = new Map(); #blobs = new Map(); #lost = new Map(); #rest = Buffer.alloc(0); #at = 0; #started = false; #broken = false; #sent = new Set(); #received = []; #part;
 
   // Returns the records completed by these bytes.
   feed(bytes) {
@@ -33,7 +36,7 @@ export class RecordingReader {
   }
   #parse(file, at, end) {
     const kind = file.readUInt32LE(at + 12);
-    const r = { process: file.readUInt32LE(at + 8), kind: KINDS[kind] ?? `kind ${kind}`, sequence: number(file.readBigUInt64LE(at + 16)), time: number(file.readBigUInt64LE(at + 24)), stream: file.readUInt32LE(at + 32), realm: file.readUInt32LE(at + 36), fields: {} };
+    const r = { process: file.readUInt32LE(at + 8), kind: KINDS[kind] ?? `kind ${kind}`, sequence: number(file.readBigUInt64LE(at + 16)), time: Number(file.readBigUInt64LE(at + 24)), stream: file.readUInt32LE(at + 32), realm: file.readUInt32LE(at + 36), fields: {} };
     for (let p = at + 40; p < end;) {
       const id = lower(IDS[file[p]] ?? `field${file[p]}`), type = file[p + 1]; p += 2;
       let v;
@@ -48,6 +51,24 @@ export class RecordingReader {
     }
     return r;
   }
+  // Files that are read together count as one session, so it is said when they are not. The browser numbers the parts of
+  // a session from 1; a recording in one file has 0, and older ones have no number. `value` is the date at `time`.
+  #begin({ time, fields: { count, value } }) {
+    const now = { count, time, clock: value - time / 1e6 };
+    const last = this.#part;
+    this.#part = now;
+    if (!last) return;
+    const isLater = count === undefined || last.count === undefined ? time > last.time : count > Math.max(1, last.count);
+    const isSameClock = Math.abs(now.clock - last.clock) < CLOCK_MOVES;
+    if (isLater && isSameClock) {
+      const missing = count - last.count - 1;
+      if (missing > 0) this.problems.push(`${missing} parts of the session are missing before part ${count}`);
+      return;
+    }
+    const day = new Date(value);
+    const from = Number.isNaN(day.getTime()) ? '' : ` from ${day.toISOString()}`;
+    this.problems.push(`the part${from} is of another recording, or is there twice; it is shown as if it were one session`);
+  }
   #take(r) {
     const { fields: f, process } = r, key = `${process}:${r.stream}`;
     if (r.kind === 'RingEnd') { // Written by the browser process when the page process is gone.
@@ -57,6 +78,7 @@ export class RecordingReader {
       for (const [k, s] of this.#streams) if (k.startsWith(`${process}:`)) s.ended = true;
       return r;
     }
+    if (r.kind === 'PartBegin') this.#begin(r);
     if (r.stream === 0) return r; // The browser process does not number its records: it writes them straight to the file.
     let s = this.#streams.get(key); if (!s || (s.ended && r.sequence === 0)) this.#streams.set(key, s = { next: 0, ended: false });
     if (r.sequence !== s.next) { this.#lost.set(process, (this.#lost.get(process) ?? 0) + r.sequence - s.next); this.problems.push(`stream ${key} lost ${r.sequence - s.next} records before ${r.sequence}`); }

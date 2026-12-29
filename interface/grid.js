@@ -1,13 +1,15 @@
 // The one table of this page. Rows have a fixed height and only those in sight exist, so a hundred thousand scroll as easily as ten.
 import { morphChildren } from './morph.js';
 import { columnMenu, grip } from './column-menu.js';
-import { leastWidth, tracksOf } from './columns.js';
+import { leastWidth, tracksOf, widthsOf } from './columns.js';
 import { el } from './format.js';
+import { ShortNames } from './short-names.js';
 
 export const ROW = 24; // Also in style.css
 const text = (column, row) => String((column.text ?? column.value)(row) ?? '');
 
-// columns: { key, title, width: a CSS track, value(row) to sort by, text(row) to show and copy, cell(row) instead of text, num, soft,
+// columns: { key, title, width: a CSS track, value(row) to sort by, text(row) to show and copy, cell(row) instead of text, head() instead of the title, num, soft,
+//            apart(row): the whole name, which in a narrow view is cut in the middle, so that two rows never look the same; cell(row, name) gets it,
 //            from: the least width of the view that has room for it, extra: only there when somebody switched it on }
 // Click a head to sort: first down for numbers and up for text, then the other way, then as it came.
 function sorted(rows, columns, sort) {
@@ -29,12 +31,38 @@ function turn([key, down] = [], column) {
 
 export const tsv = ({ columns, rows }) => [columns.map(c => c.title), ...rows.map(r => columns.map(c => text(c, r).replaceAll(/[\t\r\n]+/g, ' ')))].map(line => line.join('\t')).join('\n');
 
+const NARROW = 500; // A view of less than this cuts names itself
+const shorts = new Map(); // table and column -> its names
+let letterWidth = 0;
+function lettersIn(width) {
+  if (!letterWidth) {
+    const probe = el('span', { class: 'mono' }, 'm'.repeat(100));
+    document.body.append(probe);
+    letterWidth = probe.getBoundingClientRect().width / 100 || 6.5;
+    probe.remove();
+  }
+  return Math.floor(width / letterWidth);
+}
+// Gives cut(column, row, text): the name of a row as it fits.
+function cutter(app, table, columns) {
+  if (app.room >= NARROW) return (c, row, words) => c.apart?.(row) ?? words;
+  // A pane that scrolls has its bar inside.
+  const letters = new Map(widthsOf(columns, app.room - 16).map((width, k) => [columns[k].key, lettersIn(width)]));
+  return (c, row, words) => {
+    if (!c.apart) return words;
+    const key = `${table} ${c.key}`;
+    if (!shorts.has(key)) shorts.set(key, new ShortNames());
+    return shorts.get(key).of(c.apart(row), letters.get(c.key));
+  };
+}
+
 // `fixed` rows have an order that is part of what they say, so nobody can sort them.
 export function grid(app, name, { columns, rows, attributes, most = Infinity, sort: first, fixed, empty = 'No rows' }) {
   const sort = !fixed && name in app.state.sort ? app.state.sort[name] : first;
   const list = sorted(rows, columns, sort).slice(0, most);
   const shown = app.columns.shown(name, columns, app.room);
   const tracks = tracksOf(shown);
+  const cut = cutter(app, name, shown);
   const line = (props, ...cells) => {
     const node = el('div', { role: 'row', ...props }, ...cells);
     node.style.gridTemplateColumns = tracks;
@@ -47,10 +75,12 @@ export function grid(app, name, { columns, rows, attributes, most = Infinity, so
   const head = line({ class: 'head', oncontextmenu: menu }, ...shown.map((c, k) => el('button', {
     type: 'button', role: 'columnheader', class: c.num && 'num', title: c.about ?? c.title, 'aria-sort': sort?.[0] === c.key ? (sort[1] ? 'descending' : 'ascending') : undefined,
     onclick: !fixed && (() => app.set({ sort: { ...app.state.sort, [name]: turn(sort, c) } })),
-  }, el('span', {}, c.title), grip(app, name, shown, k))));
+  }, c.head?.() ?? el('span', {}, c.title), grip(app, name, shown, k))));
   const cell = (c, row) => {
     const words = text(c, row);
-    return el('span', { role: 'cell', class: [c.num && 'num', c.soft && 'soft', c.bad?.(row) && 'bad'].filter(Boolean).join(' ') || undefined, title: words.length > 12 ? words.slice(0, 2000) : undefined }, c.cell ? c.cell(row) : words.slice(0, 400));
+    const short = cut(c, row, words);
+    const whole = c.apart?.(row) ?? words;
+    return el('span', { role: 'cell', class: [c.num && 'num', c.soft && 'soft', c.bad?.(row) && 'bad'].filter(Boolean).join(' ') || undefined, title: whole.length > 12 ? whole.slice(0, 2000) : undefined }, c.cell ? c.cell(row, short) : short.slice(0, 400));
   };
   const box = el('div', { class: 'rows', 'data-own': true, 'data-grid': name });
   box.style.height = `${Math.max(1, list.length) * ROW}px`;

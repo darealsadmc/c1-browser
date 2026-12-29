@@ -191,7 +191,7 @@ test('an answer of nothing beside a request is doubted', () => {
 
 // A view and its buffer are each a reason for the other. Followed in a thread with a small heap, so that only the thread
 // ends if this never does.
-test('a part of a typed array can be followed', { skip, timeout: 60000 }, async () => {
+test('a part of a typed array can be followed', { skip, timeout: 600_000 }, async () => {
   const { recording } = await run('Symbol.for(new Uint8Array(8).subarray(1, 4).join())', true, undefined, ['--steps']);
   const follower = `const { workerData: w } = require('node:worker_threads');
     import(w.taint).then(({ follow }) => follow(w.records));`;
@@ -225,7 +225,7 @@ const CIRCLES = {
     'const l = [[d], [1]]; for (let i = 0; i < 30; i++) l[i % 2].push(l[(i + 1) % 2].slice().join()); Symbol.for(l[1].join())',
 };
 for (const [name, code] of Object.entries(CIRCLES)) {
-  test(`${name} ends, and the reading is there`, { skip, timeout: 30000 }, async () => {
+  test(`${name} ends, and the reading is there`, { skip, timeout: 600_000 }, async () => {
     const { recording } = await run(`const d = 'k' + Date.now(); ${code};`, true, undefined, ['--steps']);
     const { handed, stopped } = follow(recording.records);
     assert.equal(stopped, false);

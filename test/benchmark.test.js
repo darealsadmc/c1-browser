@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
-import { instead, scoreProgram } from '../bench/benchmark/analyse.js';
+import { instead, scoreProgram, tryProgram } from '../bench/benchmark/analyse.js';
 import { CASES, caseNamed, QUICK } from '../bench/benchmark/cases.js';
 import { judge, statesFor } from '../bench/benchmark/compare.js';
 import { brokenPrograms, changesSince, wrongWithoutDoubt } from '../bench/benchmark/numbers.js';
@@ -21,6 +21,44 @@ for (const { name } of CASES) {
     }
   });
 }
+
+test('a run that the clock stopped before it computed anything is done again', () => {
+  const given = { given: (args) => args, seen: [1], answer: ([n]) => n + 1 };
+  const made = (code) => ({ code, params: [{ value: 1 }], initial: { cells: new Map() } });
+  // The clock is the test's own: `each` says for how long each run computes, and whether it is stopped.
+  const machineWith = (each) => {
+    let [runs, computed] = [0, 0];
+    return {
+      computed: () => computed,
+      run(script) {
+        const { ms, isStopped } = each(runs++);
+        computed += ms;
+        if (isStopped) throw Object.assign(new Error('timed out'), { code: 'ERR_SCRIPT_EXECUTION_TIMEOUT' });
+        return script.runInThisContext();
+      },
+      runs: () => runs,
+    };
+  };
+  const tried = (each) => {
+    const machine = machineWith(each);
+    const { verdict } = tryProgram(made('(n) => n + 1'), new Map(), given, [5], { machine });
+    return [verdict, machine.runs()];
+  };
+  // The computer did something else the first time.
+  assert.deepEqual(
+    tried((n) => ({ ms: 1, isStopped: n === 0 })),
+    ['right', 2],
+  );
+  // One that never ends is a fault and is not tried five times.
+  assert.deepEqual(
+    tried(() => ({ ms: 3000, isStopped: true })),
+    ['broken', 1],
+  );
+  assert.deepEqual(
+    tried(() => ({ ms: 1, isStopped: true })),
+    ['broken', 5],
+  );
+});
 
 test('an argument is found again when the recording only has the entries that were read', () => {
   const held = [];
@@ -93,6 +131,14 @@ test('what a listing says it does not know is no wrong answer', () => {
   assert.equal(verdict(said('r2 = r0 + r1;', { ran: false })), 'unknown');
   assert.equal(verdict(said('r2 = r0 + r1;', { when: 'r0 === 3' })), 'partly');
   assert.equal(verdict(said('r2 = r0 + other;')), 'not compared');
+});
+
+test('a variable of the interpreter that makes no difference to the registers does not stop the comparison', () => {
+  assert.equal(verdict(said('f2.x = (f2.x ^ 5) * 31 & 65535; r2 = r0 + r1;')), 'right');
+  assert.equal(verdict(said('f2.x = f2.x ^ 5; r2 = r0 - r1;')), 'wrong');
+  assert.equal(verdict(said('r2 = r0 + r1 + f2.x;')), 'not compared');
+  assert.equal(verdict(said('r2 = f2.x.Math;')), 'not compared', 'a field of it');
+  assert.equal(verdict(said('r2 = f2.x ? r0 + r1 : r0;')), 'not compared');
 });
 
 test('the quick check has every case it names, with numbers to hold it against, and does not judge time', () => {

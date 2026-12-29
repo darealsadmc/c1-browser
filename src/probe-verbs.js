@@ -1,6 +1,6 @@
 // The probe map for an agent: what a page asks about the browser, where, what became of the answers, and whether
 // another answer changes anything. Part of the harness in verbs.js.
-import { tryAnswers } from './experiment.js';
+import { missedNote, tryAnswers } from './experiment.js';
 import { gapsOf, heading } from './follow.js';
 import { by } from './overview.js';
 import { choosePages } from './pages-of.js';
@@ -37,14 +37,22 @@ function probeRow(opened, probe, tried, hide) {
     lines: probe.lines.slice(0, LINES).map(({ who, n }) => ({ events: n, who: by(who) })),
     ...(probe.lines.length > LINES && { left_out: probe.lines.length - LINES }),
     ...(probe.into.length && { into: probe.into.map(wayRow(opened)) }),
+    ...(probe.isMissed && { missing: NOT_COMPARED }),
     ...(test && { tried: testRow(test) }),
   };
 }
 
 // What another answer did. `matters` is only said when the replay could tell.
-function testRow({ told, why, changed, gone, added, readings, parted }) {
+function testRow({ told, why, changed, gone, added, readings, parted, open, missed }) {
   if (why) return { ...(told !== undefined && { told: fromPage('value', { value: told }) }), missing: why };
   const fields = [...changed, ...gone, ...added];
+  if (open && !fields.length && !readings && !parted)
+    return {
+      told: fromPage('value', { value: told }),
+      missing: `Nothing became different, but ${open} results, such as of encrypt, a cookie or storage, came from the recording although their input was another one. So whether it matters is not known`,
+    };
+  if (missed.messages && !fields.length && !readings && !parted)
+    return { told: fromPage('value', { value: told }), missing: `Nothing became different, but ${missedNote(missed)}` };
   return {
     told: fromPage('value', { value: told }),
     matters: fields.length > 0 || readings > 0 || !!parted,
@@ -57,6 +65,9 @@ function testRow({ told, why, changed, gone, added, readings, parted }) {
   };
 }
 
+const NOT_COMPARED = 'Some of its answers were not compared with what was sent';
+const FULL = 'This page read more values than are compared; `missing` marks the APIs that gave the later ones';
+const CUT = 'Something sent holds more values than are compared; an answer can be among the later ones';
 const NOTE =
   'into is what was recognised: a value that was encrypted or packed by the code of the page goes unseen, so its absence proves nothing. sure is false when the same value could be there by accident.';
 
@@ -87,7 +98,7 @@ export function probeVerbs({ int, str, open, recording, hide, alone, store }) {
       async run({ recording: source, api = '', went, page, try: tries, limit = 25, after = 0 }, step) {
         const opened = open(source);
         const { chosen, items } = choosePages(opened, page);
-        const { probes, functions } = await probesOf(
+        const { probes, functions, isCut } = await probesOf(
           opened.session,
           items,
           chosen.length === 1 ? chosen[0].id : undefined,
@@ -97,8 +108,7 @@ export function probeVerbs({ int, str, open, recording, hide, alone, store }) {
           `${p.api} ${p.group}`.toLowerCase().includes(wanted) && (!went || !!p.into.length === (went === 'out'));
         const list = probes.filter(fits);
         const rows = list.slice(after, after + limit);
-        if (tries && opened.instance === undefined)
-          throw new Error('try needs the number of a session saved by watch');
+        if (tries && opened.instance === undefined) throw new Error('try needs the number of a session saved by watch');
         const names = rows.slice(0, tries ?? 0).map((p) => p.api);
         const tests = tries && (await alone(() => tryAnswers(store, opened.instance, names, { step })));
         return {
@@ -109,7 +119,11 @@ export function probeVerbs({ int, str, open, recording, hide, alone, store }) {
           items: rows.map((p) => probeRow(opened, p, tests && new Map(tests.map((t) => [t.api, t])), hide)),
           ...(list.length > after + limit && { more: `after: ${after + limit}` }),
           note: NOTE,
-          gaps: gapsOf(opened),
+          gaps: [
+            ...(probes.some((p) => p.isMissed) ? [{ what: 'values', detail: FULL }] : []),
+            ...(isCut ? [{ what: 'values', detail: CUT }] : []),
+            ...gapsOf(opened),
+          ],
         };
       },
     },

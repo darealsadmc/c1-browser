@@ -6,6 +6,7 @@ import { decoys } from '../bench/decoys.js';
 import { no, yes } from '../bench/lookalikes.js';
 import { programs } from '../bench/programs.js';
 import { chooseVm, judge, readingOf } from '../src/candidates.js';
+import { decompile } from '../src/decompile.js';
 import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
 import { skip } from './hook.js';
@@ -23,6 +24,26 @@ test('a program that gives the recorded result is called checked', { skip }, asy
     const { reading } = await readingFrom(vm(options));
     assert.equal(reading.state, 'checked', `${JSON.stringify(options)}: ${reading.why}`);
   }
+});
+
+test('the reading says whether the result was returned or left in the memory', { skip }, async () => {
+  const { reading } = await readingFrom(vm({}));
+  assert.equal(reading.compared, 'returned');
+  const leaves = `(function (x) {
+    const m = [x, 0, 0], c = [1, 1, 3, 2, 1, 0, 3, 0, 1, 1, 900, 3, 4];
+    (function () {
+      let p = 0, a = 0;
+      while (true) switch (c[p++]) {
+        case 1: a = c[p++]; m[a] = c[p++]; break;
+        case 2: a = c[p++]; m[a] += m[c[p++]]; break;
+        case 3: a = c[p++]; m[a] = m[a] * 3 + m[c[p++]]; if (m[c[p++]] < c[p++]) p = c[p]; else p++; break;
+        case 4: return;
+      }
+    })();
+    return m[1] * 2;
+  })(5)`;
+  const left = await readingFrom(leaves);
+  assert.deepEqual([left.reading.state, left.reading.compared], ['checked', 'left'], JSON.stringify(left.reading));
 });
 
 test('without a place to run it, the program is called open and not checked', { skip }, async () => {
@@ -85,3 +106,92 @@ for (const [name, source] of Object.entries(decoys)) {
     assert.equal(chosen.lifted.runs[0].gave, (await readingFrom(vm({}))).chosen.lifted.runs[0].gave);
   });
 }
+
+// Readers of a list whose result depends on nothing else. The first gets the list as its argument, the second goes
+// through it from its end.
+const READERS = {
+  'a UTF-8 decoder': `(function (bytes) {
+    let out = '', i = 0;
+    while (i < bytes.length) {
+      const c = bytes[i++];
+      if (c < 128) out += String.fromCharCode(c);
+      else if (c < 224) out += String.fromCharCode(((c & 31) << 6) | (bytes[i++] & 63));
+      else out += String.fromCharCode(((c & 15) << 12) | ((bytes[i++] & 63) << 6) | (bytes[i++] & 63));
+    }
+    return out;
+  })([97, 98, 195, 188, 99, 228, 189, 160, 100, 195, 159, 101, 97, 98])`,
+  'a reader of Roman numerals': `(function (text) {
+    let sum = 0, last = 0;
+    for (let i = text.length - 1; i >= 0; i--) {
+      let v;
+      switch (text.charCodeAt(i)) {
+        case 73: v = 1; break;
+        case 86: v = 5; break;
+        case 88: v = 10; break;
+        case 76: v = 50; break;
+        default: v = 100;
+      }
+      sum += v < last ? -v : v;
+      last = v;
+    }
+    return sum;
+  })('XLIVXCIXLXVIII')`,
+};
+for (const [name, source] of Object.entries(READERS)) {
+  test(`${name} is not a VM`, { skip }, async () => {
+    const { reading } = await readingFrom(source);
+    assert.equal(reading.state, 'none', JSON.stringify(reading));
+    assert.match(reading.candidates[0].dropped, /only unpacks/);
+  });
+}
+
+// Both lists are run from the end, the second without an operand or a jump.
+const BACKWARDS = {
+  'with operands and a jump': `(function (input) {
+    var code = [9, 5, 11, 4, 3, 3, 2, 1, 1], at = code.length - 1, a = input, n = 0;
+    while (true) switch (code[at--]) {
+      case 1: a += 1; break;
+      case 2: a += 0; break;
+      case 3: a += a === null ? 0 : a >> 1; break;
+      case 4: at--; if (++n < 3) at = code.length - 1; break;
+      case 5: a ^= 77; break;
+      case 9: return a;
+    }
+  })(5)`,
+  'straight, with an input': `(function (input) {
+    var code = [9, 2, 1, 3, 1, 2, 3, 1], at = code.length - 1, a = input;
+    while (true) switch (code[at--]) {
+      case 1: a += 2; break;
+      case 2: a *= 3; break;
+      case 3: a ^= 77; break;
+      case 9: return a;
+    }
+  })(5)`,
+};
+for (const [name, source] of Object.entries(BACKWARDS)) {
+  test(`a VM that runs its list from the end is still a VM: ${name}`, { skip }, async () => {
+    const { reading } = await readingFrom(source);
+    assert.equal(reading.state, 'checked', JSON.stringify(reading));
+  });
+}
+
+test('a VM whose list began with entries nobody recorded is open, and not refused as wrong', { skip }, async () => {
+  const joined = (input) => `(function (x) {
+    const c = [1, 0, 3, 2, 2, 0, 0, 6, 3, 5, 3], r = [x], q = [1, 2];
+    let p = 0, d = 0;
+    while (true) switch (c[p++]) {
+      case 1: q.push(r[c[p++]], c[p++]); break;
+      case 2: d = c[p++]; r[c[p++]] += d; if (r[0] < 20) p = c[p]; else p++; break;
+      case 6: d = c[p++]; r[d] = q.join('-'); break;
+      case 5: return r[c[p++]];
+    }
+  })(${input})`;
+  const { reading, chosen } = await readingFrom(joined(13));
+  assert.equal(reading.state, 'open', JSON.stringify(reading));
+  assert.match(reading.why.join(), /reads an entry of a list that is not in the recording/);
+  assert.match(reading.detail, /^o\d+\[0\]/);
+  // The formulas are right: with the two entries it gives the same.
+  const { code } = decompile(chosen.lifted, chosen.explained);
+  const made = new Function('stopped', `return ${code}`)(assert.fail);
+  assert.equal(made([1, 2], 13), (0, eval)(joined(13)));
+});

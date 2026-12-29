@@ -45,6 +45,7 @@ test('one command tells the opcodes, the program, the code and what was tested',
   );
 
   const listing = await vm('listing', { limit: 3, after: 1 });
+  assert.equal(listing.state, summary.reading.state);
   assert.equal(listing.total, summary.run.instructions);
   assert.equal(listing.more, 'after: 4');
   assert.match(listing.data.lines[1], /^ +9 +70 +a=2 b="n" +r2 \+= "n"; -> 12 +1x$/);
@@ -75,7 +76,7 @@ test('a script that threw before its VM ran is told by how little ran', { skip }
 
 test('what an opcode without a formula did is shown as it was', { skip }, async (t) => {
   const { store, file } = desk(t);
-  const script = `var C=[1,1,3,2,0,0,1,3,2,2,1,0,1,1,3,2,0,0,1,4];(function(q){var r=[q,3,2,8],p=0,on=1,a;var H=[0,function(){a=C[p++];r[a]=C[p++]},function(){a=C[p++];r[a]=r[C[p++]]+r[C[p++]]},function(){r[2]=[7,8]},function(){on=0}];while(on)H[C[p++]]();return r[0]})(4)`;
+  const script = `var C=[1,1,3,2,0,0,1,3,2,2,1,0,1,1,3,2,0,0,1,4];(function(q){var r=[q,3,2,8],p=0,on=1,a;var H=[0,function(){a=C[p++];r[a]=C[p++]},function(){a=C[p++];r[a]=r[C[p++]]+r[C[p++]]},function(){r[2]=[7,[8]]},function(){on=0}];while(on)H[C[p++]]();return r[0]})(4)`;
   const { call } = harness(store);
   const recording = file('a.js', script);
   const summary = await call('vm', { recording });
@@ -84,7 +85,13 @@ test('what an opcode without a formula did is shown as it was', { skip }, async 
   assert.equal(opcodes[0].explained, false);
   assert.deepEqual(opcodes[0].data.ways, ['1x not explained']);
   assert.match(opcodes[0].data.seen[0], /^at 7: read program\[8\] = 2.*; wrote \w+\[2\] = <Array 2>; -> 8$/);
-  assert.match((await call('vm', { recording, show: 'code' })).code.text, /unexplained\(3, 7\);/);
+  // Whoever asks only for the program has to see that its result was not checked.
+  for (const show of ['code', 'listing']) {
+    const answer = await call('vm', { recording, show });
+    assert.equal(answer.state, 'open');
+    assert.ok(answer.why.length > 0);
+    if (answer.code) assert.match(answer.code.text, /unexplained\(3, 7\);/);
+  }
 });
 
 test('a VM inside a VM is one layer further in', { skip }, async (t) => {
@@ -103,6 +110,8 @@ test('a VM inside a VM is one layer further in', { skip }, async (t) => {
       address: 0,
       signs: ['0x811c9dc5', '* 0x1000193'],
       missing: [],
+      compared: '5 letters in a row',
+      not_compared: ['where its letters come from, and what is done with the result'],
     },
   ]);
   const { code } = await call('vm', { recording, layer: 2, show: 'code' });
@@ -134,8 +143,13 @@ test('code never writes what was given as a number, and marks what it only assum
   const both = async (options) => {
     const script = (name, input) => file(name, compile(program, options).source(input));
     const [recording, against] = [script('a.js', [5, 'abc']), script('b.js', [9, 'xyz'])];
-    const { code } = await call('vm', { recording, against, show: 'code' });
-    return code.text;
+    const answer = await call('vm', { recording, against, show: 'code' });
+    // What it takes for granted stands before the program.
+    const fields = Object.keys(answer);
+    assert.equal(answer.state === 'assumed', /assumed \*\//.test(answer.code.text));
+    assert.equal(answer.assumed?.values.length > 0, answer.state === 'assumed');
+    if (answer.assumed) assert.ok(fields.indexOf('assumed') < fields.indexOf('code'));
+    return answer.code.text;
   };
   const plain = await both();
   assert.match(plain, /< r\d+\.length/);

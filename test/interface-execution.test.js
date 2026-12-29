@@ -27,12 +27,12 @@ const named = (list, type) => list.filter(([t]) => t === type).map(([, text]) =>
 async function open(t) {
   const home = await serve(t, SITE);
   const browser = await start(t);
-  await browser.open(`${home}/`);
-  return browser.open('chrome://c1/#Execution');
+  const page = await browser.open(`${home}/`);
+  return { page, c1: await browser.open('chrome://c1/#Execution') };
 }
 
 test('the tree numbers what a script did inside the functions that did it', { skip, timeout: 60000 }, async (t) => {
-  const c1 = await open(t);
+  const { c1 } = await open(t);
   const all = await until('both tasks', () => c1(rows), (r) => Array.isArray(r) && named(r, 'task').length === 2 && named(r, 'step').length > 5); // prettier-ignore
   const functions = named(all, 'function').map((f) => /(cores|width|gather|post|main|later)\b/.exec(f)?.[0]).filter(Boolean); // prettier-ignore
   assert.deepEqual(functions, ['main', 'gather', 'cores', 'width', 'post', 'later', 'cores']);
@@ -57,7 +57,7 @@ test(
   'stacks lead to the digest of what was sent, and the graph draws the functions',
   { skip, timeout: 60000 },
   async (t) => {
-    const c1 = await open(t);
+    const { c1 } = await open(t);
     await until(
       'the tree',
       () => c1(rows),
@@ -80,7 +80,7 @@ test(
 );
 
 test('what a view shows is copied as exact rows', { skip, timeout: 60000 }, async (t) => {
-  const c1 = await open(t);
+  const { page, c1 } = await open(t);
   await until(
     'the tree',
     () => c1(rows),
@@ -93,17 +93,33 @@ test('what a view shows is copied as exact rows', { skip, timeout: 60000 }, asyn
     () => c1(rows),
     (r) => r.some(([, s]) => /Screen\.width/.test(s)),
   );
-  await c1(press('Columns'));
-  await c1(press('Copy JSONL'));
-  const text = await until(
-    'the rows',
-    () => c1('window.copied'),
-    (s) => typeof s === 'string',
-  );
-  const [head, ...list] = text.trimEnd().split('\n').map((l) => JSON.parse(l)); // prettier-ignore
+  const copy = async () => {
+    await c1(press('Columns'));
+    await c1(press('Copy JSONL'));
+    const text = await c1('window.copied');
+    return (text ?? '').split('\n').filter(Boolean).map((l) => JSON.parse(l)); // prettier-ignore
+  };
+  // The fifth call has no record of its own, but the number of all calls comes a second later. Until then a copy says
+  // so: a number that is too small never stands there as exact.
+  const untilExact = async (api) => {
+    const seen = [];
+    const said = async () => {
+      const all = await copy();
+      const { calls, calls_are } = all.find((r) => r.api === api);
+      seen.push(`${calls} ${calls_are}`);
+      return all;
+    };
+    const all = await until('the last count', said, () => / exact$/.test(seen.at(-1)));
+    t.diagnostic(`copies said of ${api}: ${seen.join(', ')}`);
+    for (const text of seen) assert.match(text, /^([1-5] at least|5 exact)$/);
+    return all;
+  };
+  const [head, ...list] = await untilExact('Screen.width');
   assert.deepEqual([head.c1, head.view, head.rows], ['slice', 'apis', list.length]);
   const width = list.find((r) => r.api === 'Screen.width');
-  // The fifth call has no record of its own, but the number of all calls comes a second later.
   assert.deepEqual([width.calls, width.calls_are, width.calls_with_caller, width.values], [5, 'exact', 5, 1]);
   assert.match(head.units.calls, /^calls_are says how good/);
+  // The same while it happens: the page calls something else five times, and the table is copied from then on.
+  await page('for (let i = 0; i < 5; i++) screen.height');
+  await untilExact('Screen.height');
 });

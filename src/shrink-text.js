@@ -1,4 +1,5 @@
 // Makes a payload shorter that code fails on, as long as it fails in the same way: entries of JSON first, then letters.
+import { digitsOf, exactJson } from './exact-json.js';
 import { shrink } from './shrink.js';
 
 const TRIES = 50; // Each can start a process
@@ -27,7 +28,7 @@ export async function shrinkText(text, still, { tries = TRIES } = {}) {
   // `whole(value)` puts a part back where it belongs.
   const value = async (x, whole) => {
     if (typeof x === 'string') return (await part([...x], (some) => whole(some.join('')))).join('');
-    if (x === null || typeof x !== 'object') return x;
+    if (x === null || typeof x !== 'object' || digitsOf(x) !== undefined) return x;
     const isList = Array.isArray(x);
     const made = (entries) => (isList ? entries.map(([, v]) => v) : Object.fromEntries(entries));
     const entries = await part(Object.entries(x), (some) => whole(made(some)));
@@ -40,7 +41,7 @@ export async function shrinkText(text, still, { tries = TRIES } = {}) {
 
   let json;
   try {
-    json = JSON.parse(text);
+    json = exactJson(text);
   } catch {} // Then it is made shorter letter by letter.
   const isJson = json !== null && typeof json === 'object' && (await ask(JSON.stringify(json)));
   const left = isJson ? JSON.stringify(await value(json, JSON.stringify)) : (await part([...text], (some) => some.join(''))).join(''); // prettier-ignore

@@ -35,9 +35,14 @@ export function keepTape(store, realms, threads = []) {
     ...order,
   };
 }
-export function readRun(files) {
+/** `seen` gets each record once more. */
+export function readRun(files, seen = () => {}) {
   const order = new OrderBook();
-  return { ...readAnswers(pieces(files), (r) => order.add(r)), threads: () => order.threads() };
+  const each = (r) => {
+    order.add(r);
+    seen(r);
+  };
+  return { ...readAnswers(pieces(files), each), threads: () => order.threads() };
 }
 
 // The settings of a session, with a tape made now if its recording was kept but none was made yet.
@@ -49,6 +54,11 @@ export function tapeOf(store, source) {
   const made = { ...config, ...keepTape(store, realms, threads()) };
   store.update('instances', source.id, { config: JSON.stringify(made) });
   return made;
+}
+/** A copy of a session in another store, to be replayed there. Its recording stays behind: the tape is made first. */
+export function copyToReplay(store, id, room) {
+  tapeOf(store, store.instance(id));
+  return room.instance(store.copyInstance(id, room));
 }
 
 // For recordings that did not keep the seed of Math.random. Flags given here take the place of those that the browser
@@ -85,11 +95,16 @@ export function judge(store, source, file) {
   return { able: true, exact: source.exact, ...report, order };
 }
 
+// Whether code started in another order than in the recording. One of the two may simply go on for longer.
+export const leftOrder = (report) => (report.order ?? []).some((t) => t.expected && t.got);
+
 // For everything that is read out of a replay which did not go as the recording, in numbers only. Null when it did.
 export function leftNote(report) {
-  if (!report || report.same) return null;
   const so = 'so this may not be what ran then';
-  if (!report.able) return `the replay could not give back recorded answers, ${so}`;
+  if (report?.same && leftOrder(report))
+    return `the replay gave every recorded answer again, but the page's code started in another order, ${so}`;
+  if (!report || report.same) return null;
+  if (!report.able) return `the replay could not give back recorded answers (${report.why}), ${so}`;
   const { handedBack, calls, real, left, exact } = report;
   if (!real && !left) return `the replay left the recorded way, ${so}`;
   const old = exact ? '' : '; the recording is from an older browser and does not hold every answer';

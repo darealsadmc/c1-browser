@@ -1,4 +1,5 @@
 // The worker's part of the Diff view: the runs of this recording and of a second one, and the last comparison.
+import { apart } from './apart.js';
 import { fromFiles } from './files.js';
 import { opOf, resultOf, targetOf } from './names.js';
 import { Reader } from './reader.js';
@@ -16,6 +17,7 @@ export class Runs {
   #session;
   #other = null; // { name, session }
   #rows = [];
+  #loads = 0;
   constructor(session) {
     this.#session = session;
   }
@@ -23,14 +25,21 @@ export class Runs {
   // Reads a second recording. `tell` gets the part that is done.
   async load({ files, recording }, tell) {
     const reader = new Reader({ ask: files ? fromFiles(files) : fromKept(recording) });
+    const mine = ++this.#loads;
     for (let more = true; more;) {
       more = (await reader.step()).more;
       tell(reader.read / (reader.read + reader.behind));
       await pause();
+      if (mine !== this.#loads) throw new Error('Stopped');
     }
     reader.session.end();
     this.#other = { name: files?.[0].name ?? recording.name, session: reader.session };
     return this.list();
+  }
+
+  // Ends the reading of a second recording.
+  stop() {
+    this.#loads++;
   }
 
   // The runs to choose from, and which two somebody means who chose none.
@@ -52,7 +61,10 @@ export class Runs {
     const sessionB = isOther ? this.#other?.session : this.#session;
     const [runA, runB] = [runsOf(this.#session)[a - 1], sessionB && runsOf(sessionB)[b - 1]];
     if (!runA || !runB) throw new Error('This run is not there any more');
-    const { lanes, rows, first } = compareRuns(itemsOf(this.#session, runA), itemsOf(sessionB, runB));
+    const { lanes, rows, first } = compareRuns(
+      ...[itemsOf(this.#session, runA), itemsOf(sessionB, runB)],
+      ...[this.#session, sessionB],
+    );
     this.#rows = rows;
     const numberOf = (row) => (row ? rows.indexOf(row) : undefined);
     return {
@@ -64,14 +76,15 @@ export class Runs {
   }
 
   detail(n) {
-    const { is, a, b } = this.#rows[n];
-    const { item } = a ?? b;
-    return { is, op: opOf(item), target: targetOf(item), a: a && sideOf(a), b: b && sideOf(b) };
+    const row = this.#rows[n];
+    const { item } = row.a ?? row.b;
+    const [a, b] = [row.a, row.b].map((side) => side && sideOf(side));
+    return { is: row.is, op: opOf(item), target: targetOf(item), a, b, more: apart(row, [a, b]) };
   }
 }
 
 const shown = (step) => step && `${resultOf(step.item)}${step.calls > 1 ? `  ×≥${step.calls}` : ''}`;
-function briefly({ is, lane, a, b, restless }, n) {
+function briefly({ is, lane, a, b, fields, restless }, n) {
   const { item } = a ?? b;
   const at = Math.min(a?.since ?? Infinity, b?.since ?? Infinity);
   return {
@@ -86,6 +99,8 @@ function briefly({ is, lane, a, b, restless }, n) {
     target: targetOf(item),
     a: shown(a),
     b: shown(b),
+    // What the table cannot show, by name
+    unseen: is === 'changed' && shown(a) === shown(b) ? Object.keys(fields).join(', ') : undefined,
     who: item.who,
     kind: item.kind,
   };

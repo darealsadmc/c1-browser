@@ -2,7 +2,7 @@
 // occurrences.js and writing down what it looks through, so that a search over all recordings sees what `find` sees.
 import { occurrences } from './occurrences.js';
 import { Buffer } from './platform.js';
-import { siteOf } from './sites.js';
+import { NOBODY_KNOWN } from './hidden-places.js';
 import { leavesLater, textOf } from './unwrap.js';
 
 const NOTHING = { count: 0, places: [] };
@@ -13,7 +13,6 @@ export const LEAST = 3; // Characters. Shorter texts are not kept
 class Texts {
   as = 'text';
   #texts = { false: new Map(), true: new Map() };
-  sites = new Set();
   /** What the next texts belong to. */
   at(place) {
     this.place = place;
@@ -42,13 +41,10 @@ class Texts {
     if (same) same.times++;
     else places.push({ ...this.place, times: 1 });
   }
-  site(url) {
-    const site = siteOf(url);
-    if (site) this.sites.add(site);
-  }
-  get all() {
+  /** With all `sites` of the recording, see hidden-places.js. */
+  from(sites) {
     const of = (isBytes) => [...this.#texts[isBytes]].map(([text, places]) => ({ text, isBytes, places }));
-    return { texts: [...of(false), ...of(true)], sites: [...this.sites] };
+    return { texts: [...of(false), ...of(true)], sites: [...sites] };
   }
 }
 
@@ -56,9 +52,7 @@ class Texts {
 export async function textsOf(opened) {
   const out = new Texts();
   const { session } = opened;
-  for (const { url } of session.pages.values()) out.site(url);
   for (const script of session.scripts) {
-    out.site(script.url);
     if (!script.source) continue;
     out.at({ group: 'code', ...opened.scriptOf(script) });
     delete out.place.hash;
@@ -68,13 +62,11 @@ export async function textsOf(opened) {
   for (const item of session.items) {
     const group = GROUP_OF[item.kind];
     if (!group || item.own) continue;
-    if (item.kind === 'send') out.site(item.url);
-    out.site(item.who?.url);
     const isPrivate = item.kind === 'store' || item.group === 'Storage';
     out.at({ group, event: opened.eventOf(item), ...(isPrivate && { isPrivate }) });
     await occurrences(session, out, { items: [item], scripts: [] });
   }
-  return out.all;
+  return out.from(session.sites);
 }
 
 /** Of a saved session without such a recording: what a capture keeps in the store, and events that were watched. */
@@ -90,9 +82,7 @@ export async function textsInStore(store, id) {
     if (text === undefined) out.placesInBytes(bytes);
     else await opened(text);
   };
-  out.site(store.instance(id).url);
   for (const r of store.all('SELECT * FROM requests WHERE instance=?', id)) {
-    out.site(r.url);
     out.at({ group: 'requests', request: r.id });
     out.inValue(r.url ?? '');
     for (const headers of [r.req_headers, r.resp_headers]) {
@@ -105,21 +95,17 @@ export async function textsInStore(store, id) {
     await body(r.resp_body);
   }
   for (const s of store.all('SELECT id, url, hash FROM scripts WHERE instance=?', id)) {
-    out.site(s.url);
     out.at({ group: 'code', script: s.id });
     if (s.hash) out.inValue(store.get(s.hash).toString());
   }
   for (const f of store.all('SELECT * FROM frames WHERE instance=?', id)) {
-    out.site(f.url);
     out.at({ group: 'messages' });
     await body(f.body);
   }
   for (const e of store.all('SELECT id, data FROM events WHERE instance=?', id)) {
     const { kind, group, page: _, ...said } = JSON.parse(e.data);
     out.at({ group: GROUP_OF[kind] ?? 'readings', event: e.id, ...((kind === 'store' || group === 'Storage') && { isPrivate: true }) }); // prettier-ignore
-    out.site(said.url);
-    out.site(said.who?.url);
     for (const { text } of await leavesLater(said)) out.inValue(text);
   }
-  return out.all;
+  return out.from(JSON.parse(store.instance(id).places ?? `["${NOBODY_KNOWN}"]`));
 }

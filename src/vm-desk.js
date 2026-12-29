@@ -13,6 +13,7 @@ import { show } from './vm-view.js';
 const USES = 500; // Rows of one answer
 const HISTORY = 1000;
 const CELLS = 5000;
+const EVERY_SLOT = '*'; // The same in interface/tracer.js
 
 // The interpreter as names are kept for it, see known-names.js: { script: SHA-256 of its text, start }.
 async function placeOf(vm) {
@@ -157,16 +158,24 @@ export class VmDesk {
     return { from, to, size, low, high };
   }
   // When the values of a role were written: a row for each cell with its last value, and in which of `wide` equal
-  // parts of the run that was.
-  cells({ slot, run, wide }) {
-    const { states } = this.#view;
+  // parts of the steps from `from` to `to` that was. EVERY_SLOT: those of all roles that were ever written.
+  cells({ slot, run, wide, from = 0, to = this.#view.states.length }) {
+    const { states, roles } = this.#view;
     const first = this.#firstOf(run);
-    const ids = this.#view.placesOf(slot, first).filter((id) => !states.places[id].key.endsWith('.length'));
+    const placesOf = (name) =>
+      this.#view.placesOf(name, first).filter((id) => !states.places[id].key.endsWith('.length'));
+    const isEvery = slot === EVERY_SLOT;
+    const once = new Set(); // Two roles can be the same list
+    const ids = !isEvery
+      ? placesOf(slot)
+      : roles.flatMap((r) =>
+          placesOf(r.slot).filter((id) => states.timesWritten(id) > 0 && !once.has(id) && once.add(id)),
+        );
     const rows = ids.map((id) => {
       const parts = new Set();
       let [last, begin, end] = [null, null, null];
       for (const w of states.history(id)) {
-        parts.add(Math.floor((w.step * wide) / states.length));
+        if (w.step >= from && w.step < to) parts.add(Math.floor(((w.step - from) * wide) / (to - from)));
         begin ??= w.step;
         end = w.step;
         last = w.v;
@@ -182,7 +191,7 @@ export class VmDesk {
       };
     });
     rows.sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
-    return { slot, wide, rows: rows.slice(0, CELLS), all: rows.length };
+    return { slot, wide, from, to, rows: rows.slice(0, CELLS), all: rows.length };
   }
   #firstOf(run) {
     const { states } = this.#view;
@@ -202,11 +211,12 @@ export class VmDesk {
     return this.#view.value(slot, n, { after, limit: HISTORY });
   }
   origin({ slot, n }) {
-    const { ends, made, isCut } = this.#view.origin(slot, n);
+    const { ends, made: all, isCut } = this.#view.origin(slot, n);
+    const made = all.filter((m) => m.how === 'value');
     return {
       ends: ends.slice(0, USES),
       made: made.slice(0, USES),
-      all: { ends: ends.length, made: made.length },
+      all: { ends: ends.length, made: made.length, picked: all.length - made.length },
       isCut,
     };
   }
@@ -216,8 +226,10 @@ export class VmDesk {
   }
   sent() {
     this.#tell({ stage: 'Following what was sent' });
+    const { handed, ended } = this.#vm.sent;
     return {
-      sent: this.#vm.sent.map((s) => ({ ...s, address: s.step === null ? null : this.#view.states.step(s.step).pc })),
+      ended,
+      sent: handed.map((s) => ({ ...s, address: s.step === null ? null : this.#view.states.step(s.step).pc })),
     };
   }
 }

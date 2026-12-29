@@ -8,7 +8,9 @@ import path from 'node:path';
 import { whoSet } from './cookie-answers.js';
 import { launch } from './browser.js';
 import { Activity, CATEGORIES } from './activity.js';
+import { DebuggerPlaces } from './debugger-places.js';
 import { EngineItems } from './engine.js';
+import { NOBODY_KNOWN, RealmPlaces, sitesOf } from './hidden-places.js';
 import { NETWORK, networkRecorder } from './network.js';
 import { codeOf } from './overview.js';
 import { pageText } from './pagetext.js';
@@ -21,18 +23,26 @@ const sleep = ms => new Promise(r => setTimeout(r, ms)), KEEP = 20000, BODY = 40
 const HTML = 'the HTML asked for it';
 const cookieKey = c => `${c.domain}|${c.path}|${c.name}`;
 
-export async function live(url, { headless = false, shields = true, every = 1000, args = [], store, label, person = false } = {}) {
+export const live = (url, opts = {}) => opts.store ? opts.store.whole(() => watched(url, opts)) : watched(url, opts);
+async function watched(url, { headless = false, shields = true, every = 1000, args = [], store, label, person = false } = {}) {
   const scratch = fs.mkdtempSync(path.join(store?.dir ?? os.tmpdir(), 'live-')), record = path.join(scratch, 'engine.c1rec');
   const browser = await launch({ headless, shields, args, record, person }).catch(e => { fs.rmSync(scratch, { recursive: true, force: true }); throw e; }), { cdp } = browser, activity = new Activity(), items = [], watchers = new Set();
   const pages = new Map(), sessions = new Map(), workers = new Map(), requests = new Map(), setByServer = new Map(), cookies = new Map(), problems = new Map(), workerPages = new Map();
+  // Whose each thing is: what the recorder saw by its realms, and the rest by the frame the debugging interface names.
+  const places = new DebuggerPlaces(), realms = new RealmPlaces(), { owners } = places;
+  const ranIn = (thing, { home, url, sender }, page) => { owners.add(thing, realms.of(home), sitesOf(url), realms.of(sender?.home), owners.pages.get(page) ?? []); return owners.of(thing); };
   let next = 1, stopped = false, processes = [], lastCpu = new Map(), blind = 0, watched = 0, clock = null;
   const tell = (type, data) => { for (const w of watchers) w(type, data); };
   const problem = (what, e) => { const text = `${what}: ${e?.message ?? e}`; if (stopped) return; problems.set(text, (problems.get(text) ?? 0) + 1); tell('problems', [...problems]); };
   const instance = store?.insert('instances', { label: label ?? 'live', url: url ?? '', started: new Date().toISOString(), browser: browser.product, config: JSON.stringify({ live: true, shields, pages: [] }) }), unsaved = new Set();
   const save = () => {
     if (!store) return;
-    store.saveEvents(instance, unsaved); unsaved.clear();
-    store.update('instances', instance, { config: JSON.stringify({ live: true, shields, pages: [...pages.values()] }) });
+    for (const i of unsaved) {
+      if (!owners.of(i)) owners.add(i, [NOBODY_KNOWN]);
+      owners.add(undefined, sitesOf(i.redirected, i.who?.url, ...[...(i.stack ?? []), ...(i.why ?? []).map(w => w.who)].map(f => f?.url)));
+    }
+    store.saveEvents(instance, unsaved, i => owners.of(i)); unsaved.clear();
+    store.update('instances', instance, { places: JSON.stringify([...owners.sites]), config: JSON.stringify({ live: true, shields, pages: [...pages.values()] }) });
   };
   // Service and shared workers serve a site, not one page.
   const siteOf = url => { try { const { origin } = new URL(url); return origin === 'null' ? undefined : origin; } catch { return undefined; } };
@@ -57,7 +67,7 @@ export async function live(url, { headless = false, shields = true, every = 1000
     if (t.type === 'page') { ready.set(t.targetId, s); opened.get(t.targetId)?.(s); }
   }
   const pending = new Set(), track = (what, p) => { const q = p.catch(e => problem(what, String(e.message).replace(/^request \d+: /, ''))).finally(() => pending.delete(q)); pending.add(q); };
-  const network = store && networkRecorder({ store, instance, cdp, recorded: id => !!browser.recording && !elsewhere.has(id) && /^https?:/.test(requests.get(id)?.url), targetOf: s => sessions.get(s) ?? null, track, lost: (id, why) => { const r = requests.get(id); if (r) change(r, { lost: why }); } });
+  const network = store && networkRecorder({ store, instance, cdp, places, recorded: id => !!browser.recording && !elsewhere.has(id) && /^https?:/.test(requests.get(id)?.url), targetOf: s => sessions.get(s) ?? null, track, lost: (id, why) => { const r = requests.get(id); if (r) change(r, { lost: why }); } });
   const opened = new Map(), ready = new Map();
   // Answers from the memory of a page process or from a service worker never pass the network service, where our recorder sits.
   const elsewhere = new Set(), wire = new Wire(), peers = new Peers(), channels = new Map(), answers = new Map();
@@ -77,7 +87,7 @@ export async function live(url, { headless = false, shields = true, every = 1000
     const p = pages.get(sessions.get(s)); if (!store || !p || p.closed || !/^https?:/.test(p.url)) return;
     const { url, title } = p, found = await pageText(cdp, s, [...inner].filter(([, f]) => f.page === s).map(([session, f]) => ({ session, ...f })));
     if (pages.get(p.id)?.url !== url) return; // It went elsewhere meanwhile, so this may be the text of either.
-    store.insert('texts', { instance, target: p.id, url, title, taken: new Date().toISOString(), moment, hash: store.put(Buffer.from(JSON.stringify(found))) });
+    store.insert('texts', { instance, place: JSON.stringify(places.inPage(s, url)), target: p.id, url, title, taken: new Date().toISOString(), moment, hash: store.put(Buffer.from(JSON.stringify(found))) });
   }
   const batch = []; let flushed = () => {};
   const on = {
@@ -96,6 +106,7 @@ export async function live(url, { headless = false, shields = true, every = 1000
       requests.set(p.requestId, add({ kind: 'send', at: Math.round(p.wallTime * 1000), page: activity.pageOf(p.frameId) ?? sessions.get(s), ...(workers.has(s) && { worker: workers.get(s) }), ...(network && { request: network.idOf(s, p.requestId) }), method: q.method, url: q.url, type: p.type,
         sent: body?.length ?? 0, body: body?.subarray(0, BODY).toString('utf8'), who: top && { url: top.url, line: top.lineNumber + 1, column: top.columnNumber + 1, fn: top.functionName || '(top level)' },
         why: old ? [{ what: 'the server redirected here', who: { url: old.url } }] : p.initiator.type === 'parser' ? [{ what: HTML, who: { url: p.initiator.url ?? p.documentURL, line: (p.initiator.lineNumber ?? 0) + 1, fn: '' } }] : [] }));
+      places.of(requests.get(p.requestId), { frame: p.frameId, session: s, urls: [q.url, p.documentURL] });
       if (!old) { starts.push({ id: p.requestId, key: placeKey(p.frameId, q.url), at: p.timestamp * 1000 }); if (starts.length > 500) starts.shift(); pair(); }
       if (!old && askers.has(p.requestId)) asked(p.requestId, ...askers.get(p.requestId));
       const early = causes.get(p.requestId); if (early) explain(early);
@@ -105,13 +116,13 @@ export async function live(url, { headless = false, shields = true, every = 1000
     'Network.responseReceivedExtraInfo': p => { for (const [k, v] of Object.entries(p.headers)) if (k.toLowerCase() === 'set-cookie') for (const line of v.split('\n')) setByServer.set(line.split('=')[0].trim(), p.requestId); },
     'Network.loadingFinished': p => { const r = requests.get(p.requestId); if (r) change(r, { received: p.encodedDataLength }); },
     'Network.loadingFailed': p => { const r = requests.get(p.requestId); if (r) change(r, { error: p.blockedReason ?? p.errorText }); },
-    'Network.webSocketCreated': (p, s) => { requests.set(p.requestId, add({ kind: 'send', at: Date.now(), page: sessions.get(s), method: 'WebSocket', url: p.url, sent: 0, received: 0, why: [] })); if (askers.has(p.requestId)) asked(p.requestId, ...askers.get(p.requestId)); },
+    'Network.webSocketCreated': (p, s) => { requests.set(p.requestId, add({ kind: 'send', at: Date.now(), page: sessions.get(s), method: 'WebSocket', url: p.url, sent: 0, received: 0, why: [] })); places.of(requests.get(p.requestId), { session: s, urls: [p.url] }); if (askers.has(p.requestId)) asked(p.requestId, ...askers.get(p.requestId)); },
     'Network.webSocketFrameSent': p => { const r = requests.get(p.requestId); if (r) change(r, { sent: r.sent + p.response.payloadData.length, body: p.response.payloadData.slice(0, BODY) }); },
     'Network.webSocketFrameReceived': p => { const r = requests.get(p.requestId); if (r) change(r, { received: r.received + p.response.payloadData.length }); },
     'Tracing.dataCollected': p => { for (const e of p.value) batch.push(e); },
     'Tracing.tracingComplete': p => { if (p.dataLossOccurred) problem('trace', 'the browser ran out of room and dropped activity'); flushed(); },
   };
-  cdp.onEvent((m, p, s) => { try { network?.on[m]?.(p, s); on[m]?.(p, s); } catch (e) { problem(m, e); } });
+  cdp.onEvent((m, p, s) => { try { places.hear(m, p, s); network?.on[m]?.(p, s); on[m]?.(p, s); } catch (e) { problem(m, e); } });
 
   // The trace may name a request before or after the network report does.
   const causes = new Map();
@@ -119,7 +130,7 @@ export async function live(url, { headless = false, shields = true, every = 1000
   const askers = new Map();
   function asked(id, i) {
     const r = requests.get(id); if (!r) { askers.set(id, [i]); return; }
-    const { stack } = i, pid = i.mark[0]; askers.delete(id); 
+    const { stack } = i, pid = i.mark[0]; askers.delete(id); ranIn(r, i, r.page);
     change(r, stack.length ? { pid, who: named(stack[0]), stack: stack.map(named), exact: true, ...(!r.redirected && { why: engine.why(i) }) } : { pid });
     const late = !r.redirected && afterStyle(r.type, stack.map(named), store?.script(stack[0]?.script));
     if (late) change(r, { ...late, stack: undefined, exact: undefined, why: [...late.why, ...engine.why(i)] });
@@ -140,9 +151,9 @@ export async function live(url, { headless = false, shields = true, every = 1000
   const named = f => ({ ...f, fn: f.fn || (f.range ? '(no name)' : '(top level)') });
   function explain(c) { const r = requests.get(c.request); if (!r) { causes.set(c.request, c); return; } causes.delete(c.request); change(r, { ...(!r.exact && { who: c.who ?? r.who, stack: c.stack }), why: c.why.length ? c.why : r.why, worker: c.worker ?? r.worker, pid: c.pid, page: r.page ?? c.page }); }
 
-  const engine = browser.recording ? new EngineItems(store && (s => store.insert('scripts', { instance, target: (s.frame ? activity.pageOf(s.frame) : workerPages.get(s.worker)) ?? null, url: s.url, kind: s.kind,
-    hash: store.put(Buffer.isBuffer(s.source) ? s.source : Buffer.from(s.source)), stack: s.stack.length ? JSON.stringify(s.stack) : null, line: s.line, col: s.column, world: s.world, failed: s.failed ? 1 : null }))) : null, unexplained = new Map(); let readTo = 0;
-  if (engine) engine.seen = r => { const { kind, process, fields: f } = r; if (store) finished.push(...wire.feed([r])); if (kind === 'RealmBegin' && f.frame && !activity.pageOf(f.frame)) activity.frame(f.frame, f.top ?? f.frame, process); };
+  const engine = browser.recording ? new EngineItems(store && (s => store.insert('scripts', { instance, place: JSON.stringify(ranIn({}, s, s.frame ? activity.pageOf(s.frame) : workerPages.get(s.worker))), target: (s.frame ? activity.pageOf(s.frame) : workerPages.get(s.worker)) ?? null, url: s.url, kind: s.kind,
+    hash: store.put(Buffer.isBuffer(s.source) ? s.source : Buffer.from(s.source)), stack: s.stack.length ? JSON.stringify(s.stack) : null, line: s.line, col: s.column, world: s.world, failed: s.failed ? 1 : null })), undefined, (id) => store?.script(id), (s) => { ranIn(undefined, s); return false; }) : null, unexplained = new Map(); let readTo = 0;
+  if (engine) engine.seen = r => { const { kind, process, fields: f } = r; if (kind === 'RealmBegin') realms.add(process, f); if (store) finished.push(...wire.feed([r])); if (kind === 'RealmBegin' && f.frame && !activity.pageOf(f.frame)) activity.frame(f.frame, f.top ?? f.frame, process); };
   const finished = [];
   function readRecorder() {
     const fd = fs.openSync(record), size = fs.fstatSync(fd).size, piece = Buffer.alloc(size - readTo);
@@ -155,8 +166,8 @@ export async function live(url, { headless = false, shields = true, every = 1000
       if (i.kind === 'peer') { talked(i); continue; }
       if (i.kind === 'pause') continue; // Only the C1 page can stop a page, and shows it itself.
       if (i.by === 'server') { delete i.time; delete i.stack; delete i.deeper; const r = requests.get(i.request); const { mark, answer, unsure, ...rest } = i;
-        add({ at: clock === null ? Date.now() : wall(time), ...rest, by: unsure === 'writer' ? 'unknown' : 'server', page: r?.page, worker: r?.worker, request: r?.request, why: r ? [] : [{ gap: whoSet(unsure) }] }); continue; }
-      const item = add({ at: clock === null ? Date.now() : wall(time), page: frame ? activity.pageOf(frame) : workerPages.get(i.worker), pid: i.mark[0], ...engine.told(i) }); doubt(item, i);
+        const set = add({ at: clock === null ? Date.now() : wall(time), ...rest, by: unsure === 'writer' ? 'unknown' : 'server', page: r?.page, worker: r?.worker, request: r?.request, why: r ? [] : [{ gap: whoSet(unsure) }] }); owners.add(set, sitesOf(i.url), (r && owners.of(r)) ?? []); continue; }
+      const item = add({ at: clock === null ? Date.now() : wall(time), page: frame ? activity.pageOf(frame) : workerPages.get(i.worker), pid: i.mark[0], ...engine.told(i) }); ranIn(item, i, item.page); doubt(item, i);
     }
     if (store) keepAnswers([...finished.splice(0), ...(stopped ? wire.rest() : [])]);
     for (const [item, i] of again) change(item, { why: item.kind === 'send' ? engine.why(i) : engine.told(i).why });
@@ -166,7 +177,8 @@ export async function live(url, { headless = false, shields = true, every = 1000
     const { item, messages, key, isNew } = peers.add(i), stack = i.stack.map(named), m = messages.at(-1);
     if (isNew) channels.set(key, add({ at: clock === null ? Date.now() : wall(i.time), page: i.frame ? activity.pageOf(i.frame) : workerPages.get(i.worker), pid: i.mark[0], ...item, stack, ...(stack.length && { who: stack[0], exact: true }), why: engine.why(i) }));
     else change(channels.get(key), item);
-    store?.insert('frames', { instance, url: item.url, direction: m.sent ? 'sent' : 'received', opcode: m.opcode, body: store.put(m.bytes) });
+    const place = ranIn(channels.get(key), i, channels.get(key).page);
+    store?.insert('frames', { instance, place: JSON.stringify(place), url: item.url, direction: m.sent ? 'sent' : 'received', opcode: m.opcode, body: store.put(m.bytes) });
   }
   async function readCookies() {
     // The recorder's file runs up to 50 ms behind, so a change nobody has explained gets one more round before it is shown.
@@ -177,6 +189,7 @@ export async function live(url, { headless = false, shields = true, every = 1000
       // Values stay out of the screen. Which script wrote it needs our own cookie hook.
       if (seen) continue; // Already listed, with the script or the request that set it.
       const item = { kind: 'store', at: Date.now(), name: c.name, domain: c.domain, size: c.value.length, changed: known, httpOnly: c.httpOnly, by: server ? 'server' : 'script', url: server, why: server ? [] : [{ gap: 'no server set it, so a script did; ' + (engine ? 'the recorder did not see it' : 'naming the script needs our own browser build') }] };
+      owners.add(item, sitesOf(server, `https://${c.domain.replace(/^\./, '')}`));
       if (!engine) add(item); else unexplained.set(k, item);
     }
   }
@@ -207,7 +220,7 @@ export async function live(url, { headless = false, shields = true, every = 1000
         await cdp.send('Tracing.end'); await Promise.race([done, cdp.closed]); if (stopped) break;
         const events = batch.splice(0); if (!last) await start();
         const again = performance.now(); took = again - ended; watched += ended - began; if (!last) blind += took; began = again; unread = 0;
-        for (const i of activity.read(events)) { i.at = wall(i.at); if (i.kind === 'cause') explain(i); else add(i); }
+        for (const i of activity.read(events)) { i.at = wall(i.at); if (i.kind === 'cause') explain(i); else places.of(add(i), { page: i.page, urls: [i.worker, i.who?.url] }); }
         await Promise.all([readCookies(), readProcesses((again - ended + every) / 1000)]);
         tell('blind', blind / (blind + watched)); if (store) save(); else unsaved.clear();
         if (last) break;

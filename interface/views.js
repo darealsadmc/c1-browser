@@ -1,27 +1,41 @@
 // The views. Each gets the items that pass the filters and gives back elements; the rows are all made by grid.js.
+import { behindBlocks } from './behind-view.js';
 import { COPIES_FROM, SLICES } from './column-menu.js';
-import { callsIn, callsOf } from './counts.js';
+import { callsIn, callsOf, differentIn } from './counts.js';
 import { only } from './filter.js';
 import { barred, grid } from './grid.js';
+import { markColumn, markOf } from './mark-menu.js';
 import { mostTelling, PARTIES } from './parties.js';
 import { ON, matches, stopRule } from './rules.js';
-import { KINDS, OTHER_KINDS, bytes, clock, count, el, failure, file, fnOf, host, millis, opOf, reading, codeName, nameAndPlace, resultOf, since, spot, targetOf, valueOf } from './format.js';
+import { MOST_NAMES } from './visits.js';
+import { KINDS, OTHER_KINDS, bytes, clock, count, el, failure, file, fnOf, host, millis, opOf, plural, reading, codeName, nameAndPlace, resultOf, since, spot, targetOf } from './format.js';
 
 const sum = (list, of) => list.reduce((n, i) => n + (of(i) ?? 0), 0);
 const by = (items, kind) => items.filter(i => i.kind === kind);
 const maximum = (rows, of) => rows.reduce((n, r) => Math.max(n, of(r)), 0) || 1;
 // Its own name first: in a narrow column the end of a long address is what tells two apart.
-const inTwo = ([name, from]) => el('span', {}, name, el('span', { class: 'soft' }, `  ${from}`));
-const named = url => inTwo(nameAndPlace(url));
+const inOne = parts => parts.filter(Boolean).join('  ');
+const inTwo = (words) => {
+  const at = words.indexOf('  ');
+  return at < 0 ? words : el('span', {}, words.slice(0, at), el('span', { class: 'soft' }, words.slice(at)));
+};
+// With what was asked for, because that is often all that differs.
+const requestName = url => {
+  const [name, from] = nameAndPlace(url);
+  return inOne([`${name}${/^https?:/.test(url) ? URL.parse(url)?.search.slice(0, 300) ?? '' : ''}`, from]);
+};
 const narrow = app => app.room < 500;
 const button = (text, onclick, more = {}) => el('button', { class: 'plain', type: 'button', onclick, ...more }, text);
 const itemRow = app => i => ({ 'data-id': i.id, chosen: app.state.chosen === i.id });
+// A row that is one event and can be marked, and not a group that leads to its last one.
+const eventRow = app => i => ({ ...itemRow(app)(i), 'data-mark': markOf(app.marks.of(i)) });
 
 // One line above a table: a choice, numbers, and what can be done with all rows.
 export function viewBar(app, name, choices, facts, ...more) {
   const small = app.room < COPIES_FROM; // Then the menu of the columns has the copies
+  const inSight = e => e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'center' });
   return el('div', { class: 'toolbar', 'data-key': 'toolbar' },
-    choices && el('div', { class: 'chips', role: 'group' }, ...choices.map(([title, on, choose, n]) => el('button', { type: 'button', 'aria-pressed': String(on), onclick: choose }, title, n !== undefined && el('span', { class: 'soft' }, ` ${count(n)}`)))),
+    choices && el('div', { class: 'chips', role: 'group' }, ...choices.map(([title, on, choose, n]) => el('button', { type: 'button', 'aria-pressed': String(on), onfocus: inSight, onclick: choose }, title, n !== undefined && el('span', { class: 'soft' }, ` ${count(n)}`)))),
     el('span', { class: 'facts cut soft', title: facts }, facts), ...more.filter(Boolean),
     !small && SLICES[name] && button('JSONL', async e => app.copy(await app.slice(SLICES[name]), e.target), { title: 'Copy the rows of the chosen time as JSON Lines: fixed order and fields, units in the first line' }),
     !small && name && button('TSV', e => app.copy(app.tsv(name), e.target), { title: 'Copy all rows with the chosen columns' }),
@@ -30,7 +44,7 @@ export function viewBar(app, name, choices, facts, ...more) {
 const block = (title, note, ...children) => el('section', { class: 'block', 'data-key': title }, el('header', {}, el('h2', {}, title), el('span', { class: 'soft' }, note)), ...children);
 
 // --- Columns that more than one table has
-const T = app => ({ key: 't', title: 't (s)', width: narrow(app) ? '52px' : '76px', num: true, soft: true, value: i => i.at, text: i => since(i.at, app.start, narrow(app) ? 2 : 4) });
+const T = app => ({ key: 't', title: 't (s)', width: narrow(app) ? '44px' : '76px', num: true, soft: true, value: i => i.at, text: i => since(i.at, app.start, narrow(app) ? 2 : 4) });
 const CALLER = { key: 'fn', title: 'Function', width: 'minmax(0, 110px)', from: 900, value: i => fnOf(i.who) };
 const AT = { key: 'src', title: 'Location', width: 'minmax(0, 190px)', from: 700, soft: true, value: i => spot(i.who) };
 const WHERE = [
@@ -59,7 +73,7 @@ function apiRows(app, items) {
     const seen = callsIn(list);
     const known = app.counts?.get(name)?.n;
     return {
-      name, list, last, first: list[0], seen, calls: Math.max(seen, known ?? 0), op: [...new Set(list.map(opOf))].join(' '), values: new Set(list.map(valueOf)).size,
+      name, list, last, first: list[0], seen, calls: Math.max(seen, known ?? 0), op: [...new Set(list.map(opOf))].join(' '), values: differentIn(list),
       into: app.ends?.[name] ?? [],
       sites: new Set(list.map(i => `${i.who?.script} ${i.who?.line}:${i.who?.column}`)).size, scripts: new Set(list.map(i => i.who?.script ?? i.who?.url)).size, group: last.group,
     };
@@ -120,17 +134,18 @@ export function network(app, items) {
   const fall = i => el('i', { class: i.error ? 'fall failed' : 'fall', left: `${(i.at - from) / (to - from) * 100}%`, width: `${(i.took ?? to - i.at) / (to - from) * 100}%`, title: i.took === undefined ? 'pending' : millis(i.took) });
   return el('div', { class: 'whole' }, viewBar(app, 'network', Object.entries(SHOW).map(([k, [title, fits]]) => [title, k === app.state.show, () => app.set({ show: k }), all.filter(fits).length]),
     `${bytes(sum(list, i => i.sent))} up  ${bytes(sum(list, i => i.received))} down  ${count(new Set(list.map(i => host(i.url))).size)} hosts`), grid(app, 'network', {
-    rows: list, attributes: itemRow(app), empty: app.state.show === 'all' ? 'No requests' : `No requests of the kind ${SHOW[app.state.show][0]}`,
+    rows: list, attributes: eventRow(app), empty: app.state.show === 'all' ? 'No requests' : `No requests of the kind ${SHOW[app.state.show][0]}`,
     columns: [
       T(app),
-      { key: 'method', title: 'Method', width: '58px', from: 500, value: i => i.method },
-      { key: 'status', title: 'Status', width: '52px', num: true, value: i => i.status, text: i => failure(i) ?? i.status ?? '…', bad: i => i.error || i.status >= 400 },
+      { key: 'method', title: 'Method', width: narrow(app) ? '46px' : '58px', value: i => i.method },
+      { key: 'status', title: 'Status', width: narrow(app) ? '40px' : '52px', num: true, value: i => i.status, text: i => failure(i) ?? i.status ?? '…', bad: i => i.error || i.status >= 400 },
       { key: 'host', title: 'Host', width: 'minmax(140px, 0.9fr)', from: APART, value: i => host(i.url) },
-      { key: 'path', title: 'Path', width: 'minmax(0, 2fr)', value: pathOf, text: i => (app.room < APART ? file(i.url) : pathOf(i)), cell: i => (app.room < APART ? named(i.url) : pathOf(i)) },
+      { key: 'path', title: 'Path', width: 'minmax(0, 2fr)', value: pathOf, apart: i => (app.room < APART ? requestName(i.url) : pathOf(i)), cell: (i, name) => (app.room < APART ? inTwo(name) : name) },
+      ...markColumn(app, i => app.marks.of(i)),
       { key: 'party', title: 'Party', width: '96px', from: 1000, soft: true, value: i => PARTIES[i.party] ?? '' },
       { key: 'type', title: 'Type', width: '52px', from: 700, soft: true, value: i => i.holds ?? i.type },
       { key: 'up', title: 'Up', width: '64px', num: true, from: 450, value: i => i.sent || null, text: i => (i.sent ? bytes(i.sent) : '') },
-      { key: 'down', title: 'Down', width: '66px', num: true, value: i => i.received, text: i => bytes(i.received) },
+      { key: 'down', title: 'Down', width: narrow(app) ? '56px' : '66px', num: true, value: i => i.received, text: i => bytes(i.received) },
       { key: 'took', title: 'Time', width: '60px', num: true, from: 500, value: i => i.took, text: i => (i.took === undefined ? '' : millis(i.took)) },
       { key: 'by', title: 'Initiator', width: 'minmax(0, 1fr)', from: 900, soft: true, value: i => (i.who ? `${fnOf(i.who)} ${spot(i.who)}` : '') },
       { key: 'fall', title: 'Waterfall', width: 'minmax(0, 150px)', from: 1000, value: i => i.at, text: i => since(i.at, from), cell: fall },
@@ -139,6 +154,7 @@ export function network(app, items) {
       { key: 'end', title: 'End t', width: '76px', num: true, soft: true, extra: true, value: i => (i.took === undefined ? null : i.at + i.took), text: i => (i.took === undefined ? '' : since(i.at + i.took, app.start)) },
       { key: 'mime', title: 'Content-Type', width: 'minmax(0, 160px)', soft: true, extra: true, value: i => headerOf(i, 'content-type') },
       { key: 'server', title: 'Server', width: 'minmax(0, 120px)', soft: true, extra: true, value: i => headerOf(i, 'server') },
+      ...app.requestColumns.columns(),
       { key: 'cached', title: 'Cache', width: '52px', soft: true, extra: true, value: i => (i.cached ? 'hit' : '') },
       ...WHERE,
     ],
@@ -177,13 +193,13 @@ function families(all) {
   }
   return [...rows.values()];
 }
-const scriptAttributes = app => s => ({ 'data-script': s.id, chosen: app.state.chosen === `script ${s.id}`, 'data-url': s.url });
+const scriptAttributes = app => s => ({ 'data-script': s.id, 'data-mark': markOf(app.marks.ofScript(s.id)), chosen: app.state.chosen === `script ${s.id}`, 'data-url': s.url });
 const blank = n => (n ? count(n) : '');
 const SCRIPT_COLUMNS = app => {
   const { most } = app;
   return [
     { key: 'id', title: 'Id', width: '46px', num: true, soft: true, from: 500, value: s => (typeof s.id === 'number' ? s.id : null), text: s => (typeof s.id === 'number' ? s.id : '') },
-    { key: 'url', title: 'Script', width: 'minmax(0, 2fr)', value: s => codeName(s).join('  '), cell: s => inTwo(codeName(s)) },
+    { key: 'url', title: 'Script', width: 'minmax(0, 2fr)', value: s => codeName(s).join('  '), apart: s => inOne(codeName(s)), cell: (s, name) => inTwo(name) },
     { key: 'kind', title: 'Kind', width: '66px', from: 700, soft: true, value: s => s.kind },
     app.state.part === 'scripts' && { key: 'copies', title: '×', about: 'How often it was compiled, and how many different texts that were', width: '44px', num: true, from: 500, value: s => (s.copies > 1 ? s.copies : null), text: s => (s.copies > 1 ? `${s.copies}${s.texts.size > 1 ? `/${s.texts.size}` : ''}` : '') },
     { key: 'size', title: 'Size', width: '62px', num: true, value: s => s.size, text: s => (s.size === undefined ? '' : bytes(s.size)) },
@@ -196,6 +212,7 @@ const SCRIPT_COLUMNS = app => {
     { key: 't', title: 'Compiled t', width: '76px', num: true, soft: true, from: 900, value: s => s.at, text: s => (s.at === undefined ? '' : since(s.at, app.start)) },
     { key: 'last', title: 'Last compiled t', width: '90px', num: true, soft: true, extra: true, value: s => s.last ?? s.at, text: s => ((s.last ?? s.at) === undefined ? '' : since(s.last ?? s.at, app.start)) },
     { key: 'address', title: 'URL', width: 'minmax(0, 2fr)', soft: true, extra: true, value: s => s.url },
+    ...markColumn(app, s => app.marks.ofScript(s.id)),
     { key: 'maker', title: 'Compiled by', width: 'minmax(0, 1fr)', from: 900, soft: true, value: s => (s.maker ? `${fnOf(s.maker)} ${spot(s.maker)}` : '') },
   ].filter(Boolean);
 };
@@ -246,7 +263,7 @@ export function scripts(app, items) {
 // --- Trace
 // The same call from the same place again and again, such as a script that asks for the time, is one row.
 const ALONE = ['send', 'store', 'pause', 'crash', 'agent'];
-const again = (a, b) => a.kind === b.kind && !ALONE.includes(a.kind) && a.name === b.name && a.how === b.how && a.who?.script === b.who?.script && a.who?.line === b.who?.line && a.who?.column === b.who?.column;
+const again = (a, b) => !a.marked && !b.marked && a.kind === b.kind && !ALONE.includes(a.kind) && a.name === b.name && a.how === b.how && a.who?.script === b.who?.script && a.who?.line === b.who?.line && a.who?.column === b.who?.column;
 function fold(list) {
   const rows = [];
   for (const i of list) {
@@ -264,14 +281,15 @@ export function trace(app, items) {
   const counts = Object.groupBy(items, i => i.kind);
   const choices = [['', 'Default'], ...Object.entries({ ...KINDS, ...OTHER_KINDS }).filter(([k]) => counts[k] || k === wanted), ['all', 'All']].map(([k, title]) => [title, k === wanted, () => app.set({ kind: k }), counts[k]?.length]);
   return el('div', { class: 'whole' }, viewBar(app, 'trace', choices, `${count(rows.length)} rows`), grid(app, 'trace', {
-    rows, empty: 'No events of this kind', attributes: r => ({ ...itemRow(app)(r.i), 'data-kind': r.i.kind, 'data-later': app.state.head !== null && r.at > app.state.head }),
+    rows, empty: 'No events of this kind', attributes: r => ({ ...eventRow(app)(r.i), 'data-kind': r.i.kind, 'data-later': app.state.head !== null && r.at > app.state.head }),
     columns: [
       { key: 'id', title: '#', width: '56px', num: true, soft: true, from: 700, value: r => r.i.id }, { ...T(app), value: r => r.at, text: r => since(r.at, app.start, narrow(app) ? 2 : 4) },
       { key: 'pid', title: 'Pid', width: '44px', num: true, soft: true, from: 1000, value: r => r.i.pid },
-      { key: 'op', title: 'Op', width: narrow(app) ? '62px' : '78px', value: r => opOf(r.i), cell: r => el('span', {}, el('span', { class: 'dot' }), opOf(r.i)) },
-      { key: 'target', title: 'Target', width: 'minmax(0, 1.1fr)', value: r => targetOf(r.i), cell: r => (r.i.kind === 'send' ? named(r.i.url) : targetOf(r.i)) },
-      { key: 'value', title: 'Arguments → result', width: 'minmax(0, 1.3fr)', value: r => resultOf(r.i) },
-      { key: 'n', title: '×', width: '46px', num: true, soft: true, value: r => r.calls, text: r => (r.calls > 1 ? count(r.calls) : '') },
+      { key: 'op', title: 'Op', width: narrow(app) ? '58px' : '78px', value: r => opOf(r.i), cell: r => el('span', {}, el('span', { class: 'dot' }), opOf(r.i)) },
+      { key: 'target', title: 'Target', width: narrow(app) ? 'minmax(0, 1.4fr)' : 'minmax(0, 1.1fr)', value: r => targetOf(r.i), apart: r => (r.i.kind === 'send' ? requestName(r.i.url) : targetOf(r.i)), cell: (r, name) => (r.i.kind === 'send' ? inTwo(name) : name) },
+      { key: 'value', title: 'Arguments → result', width: narrow(app) ? 'minmax(0, 1fr)' : 'minmax(0, 1.3fr)', value: r => resultOf(r.i) },
+      { key: 'n', title: '×', width: narrow(app) ? '34px' : '46px', num: true, soft: true, from: rows.some(r => r.calls > 1) ? 0 : 500, value: r => r.calls, text: r => (r.calls > 1 ? count(r.calls) : '') },
+      ...markColumn(app, r => app.marks.of(r.i)),
       { ...CALLER, value: r => fnOf(r.i.who) }, { ...AT, value: r => spot(r.i.who) },
       { key: 'group', title: 'Category', width: '120px', soft: true, extra: true, value: r => r.i.group ?? '' },
       { key: 'offset', title: 'Function offsets', about: 'Where the text of the function begins and ends in the script', width: '120px', soft: true, extra: true, value: r => r.i.who?.range?.[0], text: r => r.i.who?.range?.join('–') ?? '' },
@@ -286,7 +304,8 @@ const WHAT = { scripts: 'script', hosts: 'host', readings: 'api', cookies: 'cook
 function changes(app) {
   const c = app.change;
   if (!c) return null;
-  const rows = Object.keys(WHAT).flatMap(k => Object.keys(DIFF).flatMap(h => (c[k][h] ?? []).map(name => ({ how: DIFF[h], what: WHAT[k], name }))));
+  const behind = (c.others ?? []).map(k => ({ how: '~', what: WHAT[k], name: `(others behind the first ${MOST_NAMES}, not known which)` }));
+  const rows = behind.concat(Object.keys(WHAT).flatMap(k => Object.keys(DIFF).flatMap(h => (c[k][h] ?? []).map(name => ({ how: DIFF[h], what: WHAT[k], name })))));
   return block('Diff to previous visit', new Date(c.since).toLocaleString([], { dateStyle: 'short', timeStyle: 'medium' }), grid(app, 'diff', {
     rows, most: 40, empty: 'Same scripts, hosts, APIs and cookies',
     columns: [{ key: 'how', title: '±', width: '24px', value: r => r.how, bad: r => r.how === '-' }, { key: 'what', title: 'Kind', width: '54px', soft: true, value: r => r.what }, { key: 'name', title: 'Name', value: r => r.name }],
@@ -317,20 +336,21 @@ export function overview(app, items) {
       fact('processes', count(new Set(items.map(i => i.pid).filter(Boolean)).size), 'Trace'), fact('workers', count(new Set(items.map(i => i.worker).filter(Boolean)).size), 'Trace')),
     el('section', { class: 'lanes', 'data-key': 'Activity', 'data-own': true }),
     el('div', { class: 'blocks' },
-      block(app.isSampled ? 'Scripts by CPU' : 'Scripts by API calls', `${count(list.length)} scripts`, grid(app, 'top scripts', { rows: list, most: 12, sort: [costOf(app), true], attributes: scriptAttributes(app), columns: topColumns(app) })),
-      block('API surface', `${count(api.length)} APIs  ${atLeast(every)} calls`, grid(app, 'groups', {
+      block(app.isSampled ? 'Scripts by CPU' : 'Scripts by API calls', plural(list.length, 'script'), grid(app, 'top scripts', { rows: list, most: 12, sort: [costOf(app), true], attributes: scriptAttributes(app), columns: topColumns(app) })),
+      block('API surface', `${plural(api.length, 'API')}  ${atLeast(every)} calls`, grid(app, 'groups', {
         rows: groups, most: 14, attributes: g => ({ 'data-query': `API ${only('cat', g.name)}` }),
         columns: [{ key: 'name', title: 'Category', width: narrow(app) ? undefined : 'minmax(0, 130px)', value: g => g.name }, { key: 'apis', title: 'APIs', width: '80px', num: true, value: g => g.apis, cell: g => barred('take', g.apis / wideGroup, count(g.apis)) }, EVERY, { key: 'names', title: 'Most used', soft: true, from: 450, value: g => g.names }],
       })),
-      block('Hosts', `${count(hosts.length)} hosts  ${count(sends.length)} requests`, grid(app, 'hosts', {
+      block('Hosts', `${plural(hosts.length, 'host')}  ${plural(sends.length, 'request')}`, grid(app, 'hosts', {
         rows: hosts, most: 14, sort: ['up', true], attributes: h => ({ 'data-query': `Network ${only('host', h.name)}` }),
-        columns: [{ key: 'name', title: 'Host', value: h => h.name }, { key: 'party', title: 'Party', width: '96px', soft: true, from: 450, value: h => h.party }, { key: 'n', title: 'Req', width: '44px', num: true, value: h => h.n }, { key: 'up', title: 'Up', width: '90px', num: true, value: h => h.up, text: h => bytes(h.up), cell: h => barred('send', h.up / wideHost, bytes(h.up)) }, { key: 'down', title: 'Down', width: '70px', num: true, value: h => h.down, text: h => bytes(h.down) }, { key: 'bad', title: 'Err', width: '34px', num: true, value: h => h.bad || null, bad: () => true }],
+        columns: [{ key: 'name', title: 'Host', value: h => h.name, apart: h => h.name }, { key: 'party', title: 'Party', width: '96px', soft: true, from: 450, value: h => h.party }, { key: 'n', title: 'Req', width: narrow(app) ? '30px' : '44px', num: true, value: h => h.n }, { key: 'up', title: 'Up', width: narrow(app) ? '62px' : '90px', num: true, value: h => h.up, text: h => bytes(h.up), cell: h => barred('send', h.up / wideHost, bytes(h.up)) }, { key: 'down', title: 'Down', width: narrow(app) ? '56px' : '70px', num: true, value: h => h.down, text: h => bytes(h.down) }, { key: 'bad', title: 'Err', width: narrow(app) ? '26px' : '34px', num: true, value: h => h.bad || null, bad: () => true }],
       })),
-      app.left?.length > 0 && block('API values found in uploads', `${count(app.left.length)} hosts`, grid(app, 'left', {
+      ...(app.behind ? behindBlocks(app, app.behind, block) : []),
+      app.left?.length > 0 && block('API values found in uploads', plural(app.left.length, 'host'), grid(app, 'left', {
         rows: app.left, most: 12, attributes: r => ({ 'data-query': `Network ${only('host', r.host)}` }),
-        columns: [{ key: 'host', title: 'Host', width: 'minmax(0, 170px)', value: r => r.host }, { key: 'n', title: 'APIs', width: '44px', num: true, value: r => r.names.length }, { key: 'names', title: 'Names', soft: true, value: r => r.names.join(', ') }],
+        columns: [{ key: 'host', title: 'Host', width: 'minmax(0, 170px)', value: r => r.host, apart: r => r.host }, { key: 'n', title: 'APIs', width: '44px', num: true, value: r => r.names.length }, { key: 'names', title: 'Names', soft: true, value: r => r.names.join(', ') }],
       })),
-      cookies.length > 0 && block('Cookies', `${count(cookies.length)} cookies  ${count(callsIn(stores))} writes`, grid(app, 'cookies', {
+      cookies.length > 0 && block('Cookies', `${plural(cookies.length, 'cookie')}  ${plural(callsIn(stores), 'write')}`, grid(app, 'cookies', {
         rows: cookies, most: 14, attributes: r => itemRow(app)(r.last),
         columns: [{ key: 'name', title: 'Name', value: r => targetOf(r.last) }, { key: 'domain', title: 'Domain', width: 'minmax(0, 130px)', soft: true, value: r => r.last.domain }, { key: 'size', title: 'Size', width: '46px', num: true, value: r => r.last.size }, { ...N, title: 'Writes' }, { key: 'by', title: 'Set by', width: 'minmax(0, 1fr)', soft: true, value: r => (r.last.by === 'server' ? 'Set-Cookie' : r.last.by === 'unknown' ? 'not known' : `${fnOf(r.last.who)} ${spot(r.last.who)}`) }],
       })),
@@ -369,7 +389,7 @@ export function breakpoints(app, items) {
       el('form', { class: 'rule', onsubmit: watch }, el('input', { name: 'site', placeholder: 'site *', 'aria-label': 'Site', autocomplete: 'off' }), el('select', { name: 'on', 'aria-label': 'Event' }, ...Object.keys(ON).map(v => el('option', { value: v }, KINDS[v] ?? OTHER_KINDS[v]))),
         el('input', { name: 'what', placeholder: 'canvas', 'aria-label': 'Contains', autocomplete: 'off' }), el('button', { class: 'plain', type: 'submit' }, 'Add watch'))),
     block('Hits', count(hits.length), grid(app, 'hits', {
-      rows: hits, attributes: itemRow(app), empty: 'No hits',
+      rows: hits, attributes: eventRow(app), empty: 'No hits',
       columns: [{ key: 't', title: 'Time', width: '96px', soft: true, value: i => i.at, text: i => new Date(i.at).toISOString().slice(11, 23) }, { key: 'site', title: 'Site', width: 'minmax(0, 130px)', value: i => host(app.siteOf(i)) }, { key: 'op', title: 'Op', width: '56px', value: opOf }, { key: 'target', title: 'Target', value: targetOf }, { key: 'value', title: 'Result', from: 700, value: resultOf }, AT],
     })));
 }

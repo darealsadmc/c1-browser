@@ -1,8 +1,11 @@
 // A request as three groups: what was sent, what came back, and what only C1 knows about it. The first two stand side
 // by side; the third opens beside them.
 import { BodyView, note } from './body-view.js';
-import { asCurl, asFetch } from './copy.js';
-import { bytes, el, failure } from './format.js';
+import { asCurl, asFetch, plainJson } from './copy.js';
+import { asCmd, asPowerShell } from './copy-windows.js';
+import { isInside, step } from './field-way.js';
+import { bytes, count, el, failure } from './format.js';
+import { aroundTheGap } from './frames.js';
 import { cookiesSent } from './cookie-lines.js';
 import { cookiesSet, timeOf } from './request-parts.js';
 import { tabs } from './tabs.js';
@@ -62,8 +65,9 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
   let holds = [];
   let asked = [];
   const eventsIn = (where, name) => {
-    const field = `${where} ${where === 'header' ? name.toLowerCase() : name}`;
-    return holds.filter((h) => [`${field}.`, `${field} (`].some((s) => `${h.field}.`.startsWith(s)));
+    const own = { header: name.toLowerCase(), address: step(name) }[where] ?? name;
+    const field = `${where} ${own}`;
+    return holds.filter((h) => h.field === field || isInside(h.field, field));
   };
   const withMarks = (where, list) =>
     list.length ? pairsOf(list.map(([k, v]) => [k, v, eventsIn(where, k)]), choose) : none(); // prettier-ignore
@@ -113,6 +117,19 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
     button('×', close, { class: 'plain close', title: 'Close (Esc)' }),
   );
 
+  // The body in the panel can be a part of it, so all of it is asked for. Another request opened meanwhile ends it:
+  // the clipboard does not change behind the back of somebody who went on.
+  async function copyCommand(name, node) {
+    const whole = await ask({ ask: 'upload', id: item.id });
+    if (!node.checkVisibility()) return; // A closed panel is hidden, not gone
+    const { make, instead } = COMMANDS[name];
+    const text = whole.isCut || whole.error ? undefined : make(item, { sentHeaders: asked, upload: whole.upload });
+    // A browser lets a page copy for a few seconds after a press.
+    if (text !== undefined) app.copy(text, node).catch(() => app.refuse('press again', node));
+    else if (whole.isCut)
+      app.refuse(whole.missing === undefined ? 'part of the body is missing' : `${whole.missing.toLocaleString('en')} bytes missing`, node); // prettier-ignore
+    else app.refuse(whole.error ?? `take ${instead}`, node);
+  }
   ask({ ask: 'body', id: item.id }).then((b) => {
     const { headers: answered = [] } = b;
     asked = b.sentHeaders ?? [];
@@ -151,24 +168,39 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
     );
     if (frames) {
       const list = b.messages ?? [];
-      frames.replaceChildren(...(list.length ? list.map(frameOf) : [none()]));
-      response.count('Frames', list.length);
+      frames.replaceChildren(...(list.length ? withLeftOut(list, item.messages) : [none()]));
+      response.count('Frames', Math.max(list.length, item.messages));
     }
     if (!isPeer)
       copies.append(
-        button('cURL', (e) => app.copy(asCurl(item, b), e.target), { title: 'Copy as cURL' }),
-        button('fetch', (e) => app.copy(asFetch(item, b), e.target), { title: 'Copy as fetch' }),
+        ...Object.keys(COMMANDS).map((name) =>
+          button(name, (e) => copyCommand(name, e.target), { title: titleOf(name, item, b), 'data-copy': name }),
+        ),
       );
-    copies.append(
-      button('JSON', (e) => app.copy(JSON.stringify(item, null, 2), e.target), { title: 'Copy the event as JSON' }),
-    );
+    copies.append(button('JSON', (e) => app.copy(plainJson(item, 2), e.target), { title: 'Copy the event as JSON' }));
   });
   const counted = (title, n) => {
     const b = buttons[Object.keys(parts).indexOf(title)];
     b.classList.toggle('soft-tab', !n);
     b.replaceChildren(title, ...(n ? [el('span', { class: 'soft' }, ` ${n}`)] : []));
   };
-  return { nodes: [head, halves], counted, marked };
+  return { nodes: [head, app.marks.lines(item), halves], counted, marked };
+}
+
+// make() gives nothing for a request that this shell cannot hold; `instead` can.
+const COMMANDS = {
+  'cURL (bash)': { make: asCurl },
+  'cURL (cmd)': { make: asCmd, instead: 'PowerShell' },
+  'cURL (PowerShell)': { make: asPowerShell, instead: 'bash' },
+  fetch: { make: asFetch },
+};
+
+// Nothing keeps both kinds of cmd from reading a `!`: where delayed expansion is on, !PATH! is a variable.
+export function titleOf(name, item, details) {
+  const title = `Copy as ${name}`;
+  const { make, instead } = COMMANDS[name];
+  const isRead = make === asCmd && make(item, details)?.includes('!');
+  return isRead ? `${title}. cmd /v:on replaces !NAME!; ${instead} does not` : title;
 }
 
 // Line by line as it was recorded. HTTP/2 has no such text, so the first line names no version.
@@ -180,6 +212,11 @@ function rawOf(lines, part) {
     [...lines, ...(text ? ['', text] : [])].join('\n'),
     part?.cut && el('span', { class: 'soft' }, `\n… of ${bytes(part.size)}`),
   );
+}
+function withLeftOut(list, total) {
+  const { first, last, left } = aroundTheGap(list, total);
+  const gap = left > 0 && el('p', { class: 'soft' }, `${count(left)} messages between these are not shown`);
+  return [...first.map(frameOf), gap, ...last.map(frameOf)].filter(Boolean);
 }
 function frameOf(m) {
   const kind = m.what && !['text', 'binary'].includes(m.what) ? ` ${m.what}` : '';

@@ -11,11 +11,13 @@
 // cut() begins a new stretch: what was calculated before it counts as already there, so nodes never reach further
 // back than that. It may
 // be given a function that picks nodes which keep their history all the same.
+import { spend } from './limit.js';
 import { Unpacker } from './answers.js';
 import { ByName } from './by-name.js';
 import { outputsOf, row, ruleOf } from './bytecodes.js';
 import { longTexts } from './long-texts.js';
 import { Buffer } from './platform.js';
+import { literalReader } from './literal-contents.js';
 import { numberLike } from './same-code.js';
 
 export class Ref {
@@ -208,16 +210,25 @@ export const stepsOf = (records) => Buffer.concat(records.filter((r) => r.kind =
 export const isPureName = (name) => PURE.test(name) && !/^(apply|call)$/.test(name);
 const isPure = (v) => v instanceof Ref && v.what === 'native' && isPureName(v.about);
 // Whether a value can be called.
+// What a script makes with `new` and only its methods can look into. The object says then which one it is.
+const COLLECTIONS = new Set(['Map', 'WeakMap', 'Set', 'WeakSet']);
 export const isCode = (v) => v instanceof Ref && /^(function|native|bound)$/.test(v.what);
 
 // Watches nothing by itself. `eyes` may have:
 //   at(step, frame, instruction)             every bytecode
 //   touch(object, key)                       an object is about to be read or written
+//   runsWith(generators, v)                  which runs of a function can go on with this value, when several wait
+//   oneOf(nodes)                             a node for what is one of these, `isOpen` when they have other values
+//   isShared(v)                              whether this object can change without a write that is seen, so that nothing
+//                                            that was read there before counts
+//   isAsked(v)                               whether this object is the browser's, so that each read of a field that
+//                                            the script did not write is a reading of its own
 //   empty(length)                            the last entry of a list without any was taken
 //   load(node, object, key)                  what a read gave, also when it was known already
 //   write(cell, node, object, key)           `cell` is null for a place that has no name
 //   put(frame, name, node)                   a variable of a function
 //   branch(node, answer, frame, instruction)
+//   folded(node, a, b)                       the constant that came out of a calculation with two others
 //   pick(node, frame, instruction)           a switch with a jump table
 //   asked(node)                              `key in object`
 //   call(node, frame                         a function whose code is not in the recording, or one that counts as
@@ -275,6 +286,7 @@ export class Shadow {
   constructor(records, eyes = {}, like = null) {
     this.#codes = like ? numberLike(codesOf(records), like) : codesOf(records);
     this.#eyes = eyes;
+    this.#literalsOf = literalReader(records);
     this.#long = longTexts(records);
     const isByName = [...this.#codes.values()].some((c) => [...c.at.values()].some((i) => i.name === 'StaLookupSlot'));
     this.#byName = isByName ? new ByName(records, isSame) : null;
@@ -284,6 +296,10 @@ export class Shadow {
   }
   get frames() {
     return this.#frames;
+  }
+  /** The highest number an object had so far: they count up in the order V8 meets them. */
+  get newest() {
+    return this.#newest;
   }
   cut(keep = null) {
     this.#epoch = ++this.#epochs;
@@ -426,6 +442,7 @@ export class Shadow {
       f.next = i.next;
       f.last = i;
       this.steps++;
+      spend();
       if (i[DOES].hasContext) in_.varint();
     }
   }
@@ -511,6 +528,7 @@ export class Shadow {
     }
   }
   #given(v, what) {
+    spend();
     return { op: 'given', args: [], v, what, serial: ++this.#serial };
   }
 
@@ -546,7 +564,9 @@ export class Shadow {
           ? passed[n]
           : v instanceof Ref || v === undefined
             ? constant(v)
-            : this.#given(v, `parameter ${n}`);
+            : passed[n]?.isOpen
+              ? { ...passed[n], v }
+              : this.#given(v, `parameter ${n}`);
       this.#put(frame, n ? `a${n - 1}` : '<this>', node);
     });
     return frame;
@@ -593,6 +613,20 @@ export class Shadow {
     this.#leave(above + 1);
     this.#ghosts = top.ghosts + 1 + above;
   }
+  /** An object of the recording, by its number. */
+  object(id) {
+    return this.#objects.get(id);
+  }
+  /** What a place of an object holds now, as a read of it, or null. */
+  peek(id, key) {
+    const object = this.#objects.get(id);
+    const cell = `${id}.${key}`;
+    const held = this.#cells.get(cell);
+    if (!object || !held) return null;
+    const v = held.node ? held.node.v : held.v;
+    const from = held.node && !this.#isOld(held) ? held.node : undefined;
+    return { op: 'cell', args: [constant(object), constant(key)], v, cell, from, serial: ++this.#serial };
+  }
   // What apply() reads out of a list.
   #heldIn(list, n) {
     const cell = `${list.v.id}.${n}`;
@@ -630,6 +664,7 @@ export class Shadow {
     const i = f.code.at.get(offset);
     if (!i) throw new Error(`No bytecode at ${offset} of ${f.code.name || 'a function'}: the trace cannot be read`);
     this.steps++;
+    spend();
     f.last = i;
     f.next = i.next;
     this.#eyes.at?.(this.steps, f, i);
@@ -650,6 +685,8 @@ export class Shadow {
       f.call = null;
     } else if (hasValue) {
       const same = isSame(f.acc.v, v);
+      // The trace has only the beginning of a long text, and now it is known whole.
+      if (same && typeof f.acc.v === 'string' && v instanceof Ref) this.#texts.set(v.id, f.acc.v);
       if (f.last && v !== OTHER && f.acc.v !== OTHER) {
         this.compared++;
         if (!same) this.odd++;
@@ -706,16 +743,23 @@ export class Shadow {
     this.#eyes.touch?.(object, key);
     const cell = this.#place(object, key);
     const held = cell && this.#cells.get(cell);
-    let node = held?.node;
+    let node = this.#eyes.isShared?.(object.v) ? undefined : held?.node;
+    // Nobody wrote it, so what the browser says there is asked for again.
+    if (node?.op === 'cell' && node.cell === cell && !node.from && primitive(v) && this.#eyes.isAsked?.(object.v))
+      node = undefined;
     if (node && primitive(v) && !isSame(node.v, v) && this.unseen.size < MOST_CELLS) this.unseen.add(v);
     // An earlier read of the same place says how the address was found then. Two operands can name one place by chance.
     const isOther = () => this.precise && node.cell === cell && node.args[1] !== key && key.op !== 'const';
     if (!node || !isSame(node.v, v) || (this.#isOld(held) && !this.#keep?.(node)) || isOther()) {
       node = { op: 'cell', args: [object, key], v, cell, serial: ++this.#serial };
       if (cell) this.#cells.set(cell, { node, epoch: this.#epoch });
-    } else if (typeof key.v === 'number' && node.cell !== cell && object.v.what !== 'scope') {
+    } else if (
+      (typeof key.v === 'number' || typeof v === 'number') &&
+      node.cell !== cell &&
+      object.v.what !== 'scope'
+    ) {
       // Known, because it was written in this stretch. That it was read all the same matters when a VM runs code it
-      // just wrote.
+      // just wrote, or keeps its position as `machine.at`.
       node = { op: 'cell', args: [object, key], v, cell, from: node, serial: ++this.#serial };
     } else if (this.#eyes.everyRead && node.op === 'cell' && node.args[1] !== key && key.op !== 'const') {
       // The same place, but found in another way.
@@ -761,7 +805,10 @@ export class Shadow {
       return { op, args: [a, b], v };
     }
     const v = CALC[op](a.v, b.v);
-    return a.op === 'const' && b.op === 'const' ? constant(v) : { op, args: [a, b], v };
+    if (a.op !== 'const' || b.op !== 'const') return { op, args: [a, b], v };
+    const node = constant(v);
+    this.#eyes.folded?.(node, a, b);
+    return node;
   }
   // What `++` adds one to. A variable of the interpreter that held a number counts something; what lies in memory can
   // be a text the next time, which becomes a number first.
@@ -887,6 +934,8 @@ export class Shadow {
         f.acc = this.#typeOf(acc);
         return;
       case 'PushContext':
+        f.regs.delete(o[0]); // It holds the scope from before now
+        return;
       case 'PopContext':
       case 'Return':
       case 'Jump':
@@ -928,6 +977,7 @@ export class Shadow {
       }
       case 'StaGlobal':
         this.#store(GLOBAL, pool(0), acc);
+        f.acc = constant(OTHER);
         return;
       case 'GetNamedProperty': {
         const [object, key] = [this.#get(f, o[0]), pool(1)];
@@ -949,9 +999,11 @@ export class Shadow {
       case 'SetKeyedProperty':
       case 'DefineKeyedOwnProperty':
       case 'StaInArrayLiteral':
-      case 'DefineKeyedOwnPropertyInLiteral':
         this.#store(this.#get(f, o[0]), this.#get(f, o[1]), acc);
         f.acc = constant(OTHER);
+        return;
+      case 'DefineKeyedOwnPropertyInLiteral':
+        this.#store(this.#get(f, o[0]), this.#get(f, o[1]), acc);
         return;
       case 'CallProperty0':
       case 'CallProperty1':
@@ -988,16 +1040,23 @@ export class Shadow {
       const callee = this.#get(f, o[0]);
       f.call = { callee, receiver: undefined, args, name: 'new', isSpread: name === 'ConstructWithSpread' };
       const native = name === 'Construct' && callee.v instanceof Ref && callee.v.what === 'native';
-      wait((v) =>
-        native
-          ? this.#made(f, { name: 'new', callee, args }, v)
-          : this.#given(v, `new ${callee.v instanceof Ref ? callee.v.about : ''}`),
-      );
+      wait((v) => {
+        if (!native) return this.#given(v, `new ${callee.v instanceof Ref ? callee.v.about : ''}`);
+        if (v instanceof Ref && COLLECTIONS.has(callee.v.about)) v.collection = callee.v.about;
+        return this.#made(f, { name: 'new', callee, args }, v);
+      });
       return;
     }
     if (/^Create(Empty)?(Array|Object)Literal$/.test(name)) {
       const kind = name.includes('Array') ? 'array' : name === 'CreateEmptyObjectLiteral' ? 'object' : 'filled object';
-      wait((v) => this.#made(f, { name: 'fresh', kind, args: [] }, v));
+      const { offset } = i;
+      wait((v) => {
+        const length = kind === 'array' ? this.#lengths.get(v?.id) : undefined;
+        const own = name.includes('Empty') ? null : this.#literalsOf(f.code, offset, length);
+        const node = this.#made(f, { name: 'fresh', kind: own && !length ? 'object' : kind, args: [] }, v);
+        for (const [key, value] of own ?? []) this.#store(node, constant(key), constant(value));
+        return node;
+      });
       return;
     }
     const rule = ruleOf(name);
@@ -1005,7 +1064,17 @@ export class Shadow {
     for (const register of outputsOf(i))
       this.#put(f, register, name === 'ToObject' && acc.v instanceof Ref ? acc : this.#given(OTHER, name));
     if (name === 'SuspendGenerator') this.#suspend(f, o[0]);
-    if (name === 'ResumeGenerator') this.#resume(f, o[0]);
+    if (name === 'ResumeGenerator' && !this.#resume(f, o[0])) {
+      // Which run of the function this is can be known by the value that it goes on with.
+      wait((v) => {
+        const all = this.#suspended.get(f.code.number);
+        const those = this.#eyes.runsWith?.(this.#withArguments(f, all), v) ?? [];
+        if (those.length > 1) this.#mix(all, those, o[0]);
+        this.#resume(f, o[0], those[0]);
+        return v === undefined || v instanceof Ref ? constant(v) : this.#given(v, name);
+      });
+      return;
+    }
     if (rule === 'nothing') return;
     wait((v) => (v === undefined ? constant(undefined) : v instanceof Ref ? constant(v) : this.#given(v, name)));
   }
@@ -1018,19 +1087,41 @@ export class Shadow {
       .get(code)
       .set(v instanceof Ref ? v.id : f.id, new Map([...f.regs].map(([name, held]) => [name, { ...held }])));
   }
-  #resume(f, register) {
+  // The runs that stopped with the arguments that this one goes on with.
+  #withArguments(f, all) {
+    const known = [...f.regs].filter(([name, { node }]) => /^a\d/.test(name) && node.v !== OTHER);
+    const isLike = (held) =>
+      known.every(([name, { node }]) => {
+        const old = held.get(name)?.node;
+        return !old || old.v === OTHER || isSame(old.v, node.v);
+      });
+    return [...all].filter(([, held]) => isLike(held)).map(([id]) => id);
+  }
+  // Nothing tells these runs apart, so a variable of each can be that of any. Only its generator stays its own.
+  #mix(all, those, generator) {
+    const names = new Set(those.flatMap((id) => [...all.get(id).keys()]));
+    names.delete(generator);
+    for (const name of names) {
+      const held = those.map((id) => all.get(id).get(name)).filter(Boolean);
+      const node = this.#eyes.oneOf(held.map((h) => h.node));
+      for (const id of those) all.get(id).set(name, { ...held[0], node });
+    }
+  }
+  // False when several runs of it wait and `known` does not say which one this is.
+  #resume(f, register, known) {
     const all = this.#suspended.get(f.code.number);
-    if (!all) return;
+    if (!all) return true;
     const asked = this.#frames.at(-2)?.call?.receiver?.v?.id;
     // Without a call to next() it is only certain when no other one waits.
-    const id = all.has(asked) ? asked : all.size === 1 ? [...all.keys()][0] : undefined;
-    if (id === undefined) return;
+    const id = all.has(asked) ? asked : all.size === 1 ? [...all.keys()][0] : known;
+    if (id === undefined) return false;
     for (const [name, { node }] of all.get(id)) {
       const now = f.regs.get(name)?.node;
       if (!/^a\d|^</.test(name) || (now && Object.is(now.v, node.v))) this.#put(f, name, node);
     }
     all.delete(id);
     if (!f.regs.has(register)) this.#put(f, register, this.#given(OTHER, 'ResumeGenerator'));
+    return true;
   }
   #asked(node) {
     const [key, object] = node.args;
@@ -1054,6 +1145,7 @@ export class Shadow {
     return [constant(this.#context(context)), constant(slot)];
   }
   #contexts = new Map();
+  #literalsOf;
   #suspended = new Map(); // Code -> generator -> its registers
   #context(id) {
     if (!this.#contexts.has(id)) this.#contexts.set(id, new Ref(`c${id}`, 'scope', ''));
@@ -1072,7 +1164,7 @@ export class Shadow {
     const callee = this.#get(f, target);
     const args = names.map((r) => this.#get(f, r));
     // A function that was looked up by a name from somewhere is not known by what it was this time.
-    const lookedUp = callee.op === 'cell' && callee.args[1].op !== 'const';
+    const lookedUp = (callee.op === 'cell' && callee.args[1].op !== 'const') || !!this.#eyes.isChosen?.(callee);
     const native = callee.v instanceof Ref && callee.v.what === 'native';
     const name = native ? callee.v.about : '';
     f.call = { callee, receiver, args, name };

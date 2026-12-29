@@ -33,6 +33,7 @@ export const FROM_FILES = {
   scripts: (x) => [{ id: x.id }, { recording: x.file }],
   page: (x) => [{ id: x.id }],
   sensors: (x) => [{ id: x.id }, { recording: x.file }],
+  identity: (x) => [{ recording: x.file, limit: 5000 }],
   slice: (x) => x.views.map((view) => ({ recording: x.file, view, limit: 500 })),
   execution: (x) => x.ways.map((how) => ({ recording: x.file, how })),
   variants: (x) => [{ recording: x.file }],
@@ -87,6 +88,10 @@ export const FROM_FILES = {
     return [kept, { kept: 1 }, ...all.flatMap((way) => [back, wrong].map((code) => ({ ...way, code })))];
   },
   bundle: (x) => [{ recording: x.file }],
+  ghidra: (x) => {
+    const program = fileURLToPath(new URL('data/hashes-Os.wasm', import.meta.url));
+    return [{ program: x.file }, { program: String(x.id) }, { program }];
+  },
   check_program: (x) => [{ recording: x.id === undefined ? x.file : String(x.id) }],
   codes: () => [{}, { id: 1 }],
   seen_before: (x) => [{ recording: x.file }, ...x.scripts.map((script) => ({ recording: x.file, script }))],
@@ -120,6 +125,10 @@ export const WITH_BROWSER = {
     { recording: x.saved, event: x.login },
     { recording: x.saved, event: x.sent },
   ],
+  rebuild: (x) => [
+    { recording: x.saved, event: x.login },
+    { recording: x.saved, event: x.sent },
+  ],
   extract: (x) => [
     { recording: x.saved, event: x.login },
     ...['code', 'file', 'steps'].map((show) => ({ recording: x.saved, event: x.sent, show })),
@@ -131,7 +140,15 @@ export const WITH_BROWSER = {
   simplify: () => [{ formula: '(x ^ y) + 2 * (x & y)', kinds: 'x=u8, y=u8' }],
   compare_code: (x) =>
     ['changes', 'all', 'code'].map((show) => ({ first: `${x.id}:${x.script}`, second: `${x.id}:${x.script}`, show })),
-  deobfuscate: (x) => [{ script: `${x.id}:${x.script}` }],
+  deobfuscate: (x) => [
+    { script: `${x.id}:${x.script}` },
+    { script: `${x.id}:${x.script}`, place: '1:1', places: true, map: true },
+  ],
+  check_readable: (x) => [
+    { script: `${x.id}:${x.script}`, calls: ['1 + 1'] },
+    // It begins alike and then stores something else, so the answer shows what the script stores.
+    { script: `${x.id}:${x.script}`, code: "localStorage.setItem('sid', 'x');" },
+  ],
   try_script: (x) => [{ script: `${x.id}:${x.script}`, code: ';' }],
   go_to_call: (x) => [{ id: x.id, api: 'Screen.width' }],
   open_variable: () => [{ path: ['kept'] }, { path: ['kept', 'bytes'] }],

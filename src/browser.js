@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { endsByItself } from './browser-end.js';
 import { Cdp } from './cdp.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -11,16 +12,31 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 export const testBuild = () =>
   process.env.C1_BROWSER ?? path.join(process.env.C1_SRC ?? 'C:\\src\\c1', 'src/out/Component/brave.exe');
 
+// Not a folder either, which is there and cannot be started.
+const isProgram = (file) => !!fs.statSync(file, { throwIfNoEntry: false })?.isFile();
+
+// The scripts for whoever works on C1 itself, not the commands of `c1`.
+const OURS = ['scripts', 'bench', 'tools'].map((folder) => path.join(import.meta.dirname, '..', folder) + path.sep);
+const isOurScript = () => OURS.some((folder) => path.resolve(process.argv[1] ?? '').startsWith(folder));
+
 export function findBrave() {
+  const named = process.env.C1_BROWSER;
+  // The copy of the person is only for the person.
+  if (!named && isOurScript()) {
+    console.error('Set C1_BROWSER to the browser that this script is to start');
+    process.exit(1);
+  }
+  // Another one in its place would be the person's own, and nobody would notice.
+  if (named && !isProgram(named)) throw new Error(`Brave not found: C1_BROWSER names ${named}, which is not there.`);
   const roots = [process.env.ProgramFiles, process.env.LOCALAPPDATA, process.env['ProgramFiles(x86)']].filter(Boolean);
   const inTest = process.env.NODE_TEST_CONTEXT !== undefined;
   const copy = path.join(process.env.C1_SRC ?? 'C:\\src\\c1', 'browser/brave.exe');
   // Our own last tested build first; the installed Brave is a stand-in without the C++ recorder.
   const found = [
-    process.env.C1_BROWSER,
+    named,
     inTest ? testBuild() : copy,
     ...roots.map((r) => path.join(r, 'BraveSoftware/Brave-Browser/Application/brave.exe')),
-  ].find((p) => p && fs.existsSync(p));
+  ].find((p) => p && isProgram(p));
   if (!found) throw new Error('Brave not found. Set C1_BROWSER to its path.');
   return found;
 }
@@ -36,9 +52,10 @@ const quietly = (wanted, args) => (wanted.some(Boolean) || args.some(a => a.star
 // A browser with no debugging interface at all: nothing can steer it, and there is nothing for a page to notice. All that is known comes
 // from the recorder. `folder` keeps recording into parts; `profile` is kept afterwards when it is named. It ends when its window is closed.
 export function launchQuiet(url, { record, folder, profile, shields = true, args = [] } = {}) {
+  const browser = findBrave();
   const dir = profile ?? fs.mkdtempSync(path.join(os.tmpdir(), 'c1-profile-')), settings = path.join(dir, 'Default/Preferences');
   if (!shields && !fs.existsSync(settings)) { fs.mkdirSync(path.join(dir, 'Default'), { recursive: true }); fs.writeFileSync(settings, JSON.stringify({ profile: { default_content_setting_values: { braveShields: 2, fingerprintingV2: 1 } } })); }
-  const proc = spawn(findBrave(), [`--user-data-dir=${dir}`, '--no-first-run', '--no-default-browser-check', ...(profile ? [] : ['--disable-background-networking', '--disable-component-update', '--disable-sync']),
+  const proc = spawn(browser, [`--user-data-dir=${dir}`, '--no-first-run', '--no-default-browser-check', ...(profile ? [] : ['--disable-background-networking', '--disable-component-update', '--disable-sync']),
     ...(record ? [`--c1-record=${record}`] : []), ...(folder ? [`--c1-record-folder=${folder}`] : []), ...quietly([record, folder], args), ...args, ...(url ? [url] : [])], { stdio: 'ignore' });
   const closed = new Promise((ok, no) => { proc.once('error', no); proc.once('exit', ok); }).finally(async () => {
     if (!profile) for (let i = 0; i < 20; i++) try { fs.rmSync(dir, { recursive: true, force: true }); return; } catch { await sleep(150); }
@@ -49,18 +66,25 @@ export function launchQuiet(url, { record, folder, profile, shields = true, args
     async close() {
       if (proc.exitCode !== null) return true;
       spawn('taskkill', ['/PID', String(proc.pid)], { stdio: 'ignore', windowsHide: true });
-      const polite = await Promise.race([closed.then(() => true), sleep(8000).then(() => false)]);
-      if (!polite) { proc.kill(); await closed; } return polite;
+      const wait = record || folder
+        ? endsByItself({ ended: closed, pid: proc.pid, record: record ?? folder })
+        : Promise.race([closed.then(() => true), sleep(8000).then(() => false)]);
+      if (!(await wait)) proc.kill();
+      await closed;
+      return proc.signalCode === null;
     } };
 }
 
 // Always a throwaway profile: runs must not share state, and must never touch the user's own Brave profile.
-// `person`: somebody uses this browser by hand. Chromium sets navigator.webdriver when it is asked for any free debugging port, because
-// ChromeDriver does that; with a port that is named it does not. A browser that code drives keeps saying that it is automated.
+// `person`: somebody uses this browser by hand and gets the ordinary start page.
+// navigator.webdriver is false however it is driven, so that a researcher sees what a script does with an ordinary visitor. Chromium sets
+// it for any free debugging port, because ChromeDriver asks for that, so the port is named; and for a browser without a window, where only
+// a switch turns it off. With a window that switch would show a warning above the page and change its height.
 // `program` is another browser than ours or the installed one; it gets no switches that only C1 knows.
 // `files` are put into the profile before it starts.
 // `record` names a file for the C++ recorder; `recording` in the result says whether this browser really writes it.
 export async function launch({ headless = false, args = [], shields = false, record, person = false, program, files = {} } = {}) {
+  const browser = program ?? findBrave();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-profile-'));
   for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), text);
   if (!shields) {
@@ -70,11 +94,11 @@ export async function launch({ headless = false, args = [], shields = false, rec
       profile: { default_content_setting_values: { braveShields: 2, fingerprintingV2: 1 } },
     }));
   }
-  const port = person ? await freePort() : 0;
-  const proc = spawn(program ?? findBrave(), [
+  const port = await freePort();
+  const proc = spawn(browser, [
     `--user-data-dir=${dir}`, `--remote-debugging-port=${port}`, '--no-first-run', '--no-default-browser-check',
     '--disable-background-networking', '--disable-component-update', '--disable-sync',
-    ...(headless ? ['--headless=new'] : outOfSight()), ...(record ? [`--c1-record=${record}`] : []), ...(program ? [] : quietly([record], args)), ...args,
+    ...(headless ? ['--headless=new', '--disable-blink-features=AutomationControlled'] : outOfSight()), ...(record ? [`--c1-record=${record}`] : []), ...(program ? [] : quietly([record], args)), ...args,
     ...(person ? [] : ['about:blank']), // A person gets the ordinary start page.
   ], { stdio: 'ignore' });
   let spawnError;
@@ -87,14 +111,12 @@ export async function launch({ headless = false, args = [], shields = false, rec
     console.error(`warning: could not remove temporary profile ${dir}`);
   };
   try {
-    const portFile = path.join(dir, 'DevToolsActivePort');
-    // Only written for a port that Chromium picked itself.
     const ask = async () => { try { const { webSocketDebuggerUrl: u } = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json(); return [String(port), new URL(u).pathname]; } catch { return []; } };
     let lines = [];
     for (let i = 0; i < 200 && lines.length < 2; i++) {
       if (spawnError) throw spawnError;
       if (proc.exitCode !== null) throw new Error(`Brave exited early (${proc.exitCode})`);
-      if (port) lines = await ask(); else try { lines = fs.readFileSync(portFile, 'utf8').trim().split('\n'); } catch {}
+      lines = await ask();
       if (lines.length < 2) await sleep(100);
     }
     if (lines.length < 2) throw new Error('Brave did not open its debugging port');
@@ -106,8 +128,13 @@ export async function launch({ headless = false, args = [], shields = false, rec
       cdp, product, profile: dir, recording: !!record && fs.existsSync(record),
       async close() {
         await cdp.send('Browser.close').catch(() => {});
-        if (await Promise.race([exited.then(() => false), sleep(5000).then(() => true)])) { proc.kill(); await exited; }
+        const wait = record
+          ? endsByItself({ ended: exited, pid: proc.pid, record })
+          : Promise.race([exited.then(() => true), sleep(5000).then(() => false)]);
+        if (!(await wait)) proc.kill();
+        await exited;
         await cleanup();
+        return proc.signalCode === null; // Not when it was ending already and only its last traces were still there.
       },
     };
   } catch (e) { proc.kill(); await cleanup(); throw e; }

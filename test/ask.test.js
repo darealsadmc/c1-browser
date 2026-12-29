@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { desk } from './desk.js';
 import { CANARY, outside, unknownFields } from './hostile.js';
-import { AGENT, PICTURE, shop, Site } from './shop.js';
+import { AGENT, HOME, PICTURE, shop, Site } from './shop.js';
 
 const SESSION = 'q8c1-77aa-visitor';
 const question = (recording, call) => (name, input) => call('ask', { recording, question: name, ...input });
@@ -119,4 +119,43 @@ test('words of the page stay inside their marks', async (t) => {
     );
     assert.deepEqual(unknownFields(a), []);
   }
+});
+
+for (const [how, body] of [
+  ['a name in HTML', '<p>Z&uuml;rich-77aa-token-91</p>'],
+  ['a number in HTML', '<p>Z&#252;rich-77aa-token-91 &#xFC;</p>'],
+  ['two digits in a script', 'const t = "Z\\xfcrich-77aa-token-91";'],
+  ['four digits in a script', "const t = 'Z\\u00fcrich-77aa-token-91';"],
+])
+  test(`what a server wrote in another spelling is found: ${how}`, async (t) => {
+    const { call, file } = desk(t);
+    const site = new Site(HOME);
+    const at = site.script('https://shop.example/a.js', 'send()');
+    site.request(at(1), 'https://shop.example/page', { answer: body });
+    site.read(at(1), 'Element', 'get textContent', 'Zürich-77aa-token-91');
+    const { answer } = await question(file('spelled.c1rec', site.end()), call)('first', {
+      text: 'Zürich-77aa-token-91',
+    });
+    assert.match(answer, /answer of a server/);
+  });
+
+test('the name of a cookie and the address of a script are places too', async (t) => {
+  const { call, file } = desk(t);
+  const site = new Site();
+  const at = site.script('https://cdn.example/plainly-named.js', 'function a(){}');
+  site.cookie(at(1), 'only_a_name=5; path=/');
+  const recording = file('a.c1rec', site.end());
+  const ask = question(recording, call);
+  const cookie = await ask('first', { text: 'only_a_name' });
+  assert.match(cookie.answer, /used before anything recorded/);
+  assert.match(cookie.first.what, /only_a_name/);
+  const script = await ask('first', { text: 'plainly-named' });
+  assert.deepEqual(script.in_code_before.items.map((s) => [s.in_address, s.count]), [[true, 0]]); // prettier-ignore
+  const { total, code } = await call('find', { recording, text: 'plainly-named' });
+  assert.deepEqual([total, code.total, code.items[0].in_address], [1, 1, true]);
+  const asked = new Site();
+  asked.script('https://cdn.example/plainly-named.js', 'function a(){}');
+  asked.request(null, 'https://cdn.example/plainly-named.js', { answer: 'function a(){}' });
+  const both = await call('find', { recording: file('b.c1rec', asked.end()), text: 'plainly-named' });
+  assert.deepEqual([both.code, both.requests.total], [undefined, 1], 'the request says it already');
 });

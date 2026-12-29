@@ -1,13 +1,16 @@
-// The verb that leads from a request to the readings in each of its fields and to the instructions of the VM that made
+// The verb that leads from a request to the readings in each of its fields and to the instructions of the VM that
+// made
 // them. src/payload.js has the method; here is what an agent gives and gets.
 import { by, callersOf } from './overview.js';
 import { itemLine } from './follow.js';
-import { fieldsFrom, findSent, instructionsIn } from './payload.js';
+import { FieldOrigin } from './field-origin.js';
+import { fieldsFrom, findSent, instructionsIn, noField } from './payload.js';
 import { uploadOf } from './sent.js';
 import { fromPage } from './untrusted.js';
 import { listingOf } from './vm-verbs.js';
 
 const MOST_SCRIPTS = 3; // Each may need two replays
+const NEAR = 20; // Names of fields that differ from what was sent
 const CHOICES = 20;
 const LONG = 200;
 
@@ -38,11 +41,14 @@ export async function sentBy(opened, item, message) {
   return { part: 'body', ...sameAs(bytes) };
 }
 function messageOf(messages, number) {
-  if (number === undefined && messages.length > 1)
-    throw new Error(`${messages.length} messages were sent here. Name one with message, from 1`);
-  const found = messages[(number ?? 1) - 1];
-  if (!found) throw new Error(`There is no message ${number}; ${messages.length} were sent`);
-  return found;
+  const numberOf = (m, at) => m.n ?? at + 1; // A channel does not keep all of them
+  const last = numberOf(messages.at(-1), messages.length - 1);
+  if (number === undefined && last > 1)
+    throw new Error(`${last} messages were sent here. Name one with message, from 1`);
+  const found = messages.find((m, at) => numberOf(m, at) === (number ?? numberOf(messages[0], 0)));
+  if (found) return found;
+  if (number > last || number < 1) throw new Error(`There is no message ${number}; ${last} were sent`);
+  throw new Error(`Message ${number} is no longer in memory. The first and the newest are`);
 }
 function sameAs(sent) {
   const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(sent);
@@ -57,12 +63,15 @@ function scriptsOf(opened, item) {
   return [...new Set(all)].map((script) => ({ script, number: opened.scriptOf(script).script }));
 }
 
-// The first event that is this reading, from one of these scripts if there is one.
-export function eventOf(opened, reading, item, scripts) {
+// The first event that is this reading, from one of these scripts if there is one. `values`: what it gave, when that
+// is known, to tell several calls of one function apart.
+export function eventOf(opened, reading, item, scripts, values = []) {
   const name = reading.replace(/^global\./, 'Window.');
   const all = opened.session.items.filter((i) => i.kind === 'take' && i.name === name && i.page === item.page);
   const ids = new Set(scripts.map((s) => s.script.id));
-  const found = all.find((i) => ids.has(i.who?.script)) ?? all[0];
+  const texts = new Set(values.map(String));
+  const same = all.filter((i) => texts.has(String(opened.session.raws.get(i.id)?.value)));
+  const found = [same, all].flatMap((list) => [list.find((i) => ids.has(i.who?.script)), list[0]]).find(Boolean);
   return found && opened.eventOf(found);
 }
 
@@ -81,25 +90,46 @@ function instructionsOf(vm, steps, limit, names) {
   });
 }
 
+// The same fields with other values: the code is the right one, and the replay gave it something else.
+const nearlySaid = ({ to, fields, equal, other, missing }) => ({
+  went_to: to,
+  fields,
+  same_values: equal,
+  data: fromPage('script', { other_values: other.slice(0, NEAR), missing_fields: missing.slice(0, NEAR) }),
+});
+
+const OTHER_WAY = 'The script handed out something else when it ran once more for the program of its VM';
+// What `look` finds in the trace that also has the program. It is the same trace when no VM was found.
+async function withProgram(traces, name, thread, run, look) {
+  const { records } = await traces.records(name, { thread });
+  if (records === run.records) return {};
+  const { handed, ended } = look(records);
+  return handed && { handed, ended };
+}
+
 /**
  * Runs the scripts again, one after the other, until one is seen handing out what was sent. `look` gets the records and
- * gives { handed, ... } or { others }, as findSent does.
+ * gives { handed, ... } or { others }, as findSent does. Only the script that is found runs a second time, for a copy
+ * of the program of its VM, and only with `program`; `hasProgram` is false when it then handed out something else.
  */
-export async function searchSender(traces, recording, scripts, look) {
+export async function searchSender(traces, recording, scripts, look, { program = false } = {}) {
   const missed = [];
   for (const { number } of scripts.slice(0, MOST_SCRIPTS)) {
     const name = `${recording}:${number}`;
     try {
       let threads = 1;
       for (let thread = 1; thread <= threads; thread++) {
-        const run = await traces.records(name, { thread });
+        const run = await traces.records(name, { thread, once: true });
         ({ threads } = run);
-        const { others = [], ...found } = look(run.records);
-        if (found.handed) return { name, number, thread, ...found, notes: run.notes };
+        const { others = [], near, ...found } = look(run.records);
+        const again = program && found.handed && (await withProgram(traces, name, thread, run, look));
+        const notes = [...run.notes, found.ended ?? found.handed?.ended].filter(Boolean);
+        if (found.handed) return { name, number, thread, ...found, hasProgram: !!again, ...again, notes };
         missed.push({
           script: number,
           handed_out_instead: others.slice(0, 5).map((o) => ({ went_to: o.to, times: o.times })),
-          ...(run.notes.length && { notes: run.notes }),
+          ...(near && { nearly_sent: nearlySaid(near) }),
+          ...(notes.length && { notes }),
         });
       }
     } catch (e) {
@@ -108,6 +138,7 @@ export async function searchSender(traces, recording, scripts, look) {
   }
   return { missed };
 }
+const isInside = (name, field) => name === field || (name.startsWith(field) && /^[. ]/.test(name.slice(field.length)));
 function chooseRequest(opened) {
   const all = candidates(opened);
   return {
@@ -141,21 +172,24 @@ export function payloadVerbs({ str, int, open, traces, book }) {
   return {
     payload: {
       about:
-        'What a request is made of, in one step: each field of its body or address, the readings it was calculated from with their events, and the instructions of the VM that did it. Replays the page offline with every step of its script recorded, so it follows values also through hashes, ciphers and a VM, which follow cannot. Takes 10 seconds to a few minutes. Without event: explains the only request that sent something, or lists them.',
-      args: ['recording', 'event'],
+        'What a request is made of: each field of its body or address, also inside base64 and forms, who put it there, the readings behind it, and the instructions of the VM that did it. Replays the page offline and records every step, so unlike follow it goes through hashes, ciphers and a VM. Takes 10 seconds to a few minutes. Without event: the only request that sent something, or a list.',
+      args: ['recording', 'event', 'field'],
       need: ['recording'],
       props: {
         recording: str('live, the number of a saved session, or the name or path of a recording'),
         event: int('The request, by its event number'),
+        field: str('Only this field and what is in it, as this answer names it: d (base64).screen'),
         script: int('Look only at this script. Default: those that sent the request'),
         limit: int('Maximum instructions for each field, default 40', 1, 2000),
       },
-      async run({ recording, event, script, limit = 40 }) {
+      async run({ recording, event, field, script, limit = 40 }) {
         const opened = open(recording);
         const { item, scripts, choose } = requestOf(opened, { event, script });
         if (choose) return choose;
-        const { part, is } = await sentBy(opened, item);
-        const found = await searchSender(traces, recording, scripts, (records) => findSent(records, is));
+        const { part, is, sent } = await sentBy(opened, item);
+        const found = await searchSender(traces, recording, scripts, (records) => findSent(records, is, { sent }), {
+          program: true,
+        });
         const request = itemLine(opened, item);
         if (!found.handed) {
           return {
@@ -165,18 +199,40 @@ export function payloadVerbs({ str, int, open, traces, book }) {
             next: 'It may be bytes, or put together elsewhere: taint(recording, script) lists all a script handed out; script names another script here',
           };
         }
-        const { vm, why } = await vmOf(found.name, found.thread);
-        const reading = (name) => ({ api: name, event: eventOf(opened, name, item, scripts) });
-        const named = (from, how) => [...from].filter(([, h]) => h === how).map(([name]) => reading(name));
-        const fields = fieldsFrom(found.handed).map(({ name, text, from, steps }) => {
-          const chosen = named(from, 'choice');
-          const maybe = named(from, 'maybe');
+        const { vm, why } = found.hasProgram ? await vmOf(found.name, found.thread) : { why: OTHER_WAY };
+        const origin = new FieldOrigin(opened.session.scripts.find((s) => opened.scriptOf(s)?.script === found.number));
+        const reading = ({ name, calls, by: readers }) => ({
+          api: name,
+          event: eventOf(
+            opened,
+            name,
+            item,
+            scripts,
+            calls?.map((c) => c.v),
+          ),
+          ...(calls?.length > 1 && { times: calls.length }),
+          ...(readers.length && { read_by: readers.map(by) }),
+        });
+        const all = fieldsFrom(found.handed);
+        const wanted = all.filter((f) => field === undefined || isInside(f.name, field));
+        if (!wanted.length) throw new Error(noField(field, all));
+        const fields = wanted.map((one) => {
+          const { name, text, steps, opened: isOpened } = one;
+          const { put, readings } = origin.of(one);
+          const named = (how) => readings.filter((r) => r.how === how).map(reading);
+          const chosen = named('choice');
+          const maybe = named('maybe');
           const through = vm && steps.length ? instructionsOf(vm, steps, limit, book.handlers(vm).names) : [];
           return {
             data: fromPage('body', { field: name || part, value: cut(text) }),
-            made_of: named(from, 'value'),
+            ...(isOpened && { opened: true }),
+            made_of: named('value'),
             ...(chosen.length && { chosen_by: chosen }),
             ...(maybe.length && { maybe_made_of: maybe }),
+            ...(put && {
+              put_by: by(put.by),
+              ...(put.callers.length && { called_from: put.callers.map(by) }),
+            }),
             ...(through.length && { vm: through }),
           };
         });
@@ -187,6 +243,9 @@ export function payloadVerbs({ str, int, open, traces, book }) {
           went_to: found.handed.to,
           part,
           fields,
+          ...(all.isCut && {
+            cut: `Only the first ${all.length} fields of this request are looked at; there are more`,
+          }),
           vm: vm
             ? {
                 opcodes: vm.explained.score.opcodes,
@@ -195,7 +254,7 @@ export function payloadVerbs({ str, int, open, traces, book }) {
               }
             : { missing: `No VM was found in this script: ${why}` },
           ...(found.notes.length && { notes: found.notes }),
-          note: 'made_of went into the calculation, chosen_by only picked it from a table, maybe_made_of is in the same list or object and may not be in this field. A field without any is a constant, or was decided by a branch: what_if shows those. Seen in one replay of one recording.',
+          note: 'made_of went into the calculation, chosen_by only picked it from a table, maybe_made_of is in the same list or object and may not be in this field. read_by are the functions that read it, put_by the one that wrote the value into the object or text that was sent, with the line of its name where that is the only one, else where the function begins. An opened field holds the ones below it. A field without any is a constant, or was decided by a branch: what_if shows those. Seen in one replay of one recording.',
           next: vm
             ? 'vm(recording, script, show: "code") is the whole program, and at once now. extract(recording, event, field) writes the code of one field as a small script. test changes one reading and checks that its field follows'
             : 'source(recording, event) shows the code. test changes one reading and checks that its field follows',

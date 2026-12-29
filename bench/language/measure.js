@@ -1,6 +1,6 @@
 // Puts operations of the language through the hook, the reader, the formulas and the decompiled code, as `c1 vm` does,
 // and gives each a mark:
-//   exact         the decompiled program answers inputs that nobody recorded
+//   exact         the decompiled program answers inputs that nobody recorded and that take a recorded way
 //   value only    it gives what was recorded, and says so
 //   not handled   there is no program, or it stops or fails where the operation is
 //   wrong         it gives another answer and does not say so
@@ -9,14 +9,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { vmOpener } from '../../src/vm-recording.js';
-import { runProgram } from '../benchmark/analyse.js';
+import { tryProgram } from '../benchmark/analyse.js';
 import { answerOf, hostOf } from './host.js';
 
 export const MARKS = ['exact', 'value only', 'not handled', 'wrong'];
+const PATIENCE = 3000; // Milliseconds for one run of a decompiled program
+const OTHER_WAY = /never went another way/;
 const AT_ONCE = 8; // Operations that share a VM as long as all of them are exact
 
 // A remark in the code or beside it that something in it is not proven.
-const saysSo = ({ code, assumed, leftOut, missing }) =>
+const saysSo = ({ code, assumed, leftOut, missing }, reading) =>
+  (reading && reading.state !== 'checked') ||
   [assumed, leftOut, missing].some((some) => some?.length ?? some?.size ?? some) ||
   /\/\* assumed \*\/|unexplained\(|stopped\(/.test(code);
 
@@ -30,10 +33,22 @@ async function decompiled(operations) {
     });
     const one = await vmOpener(null)(seen);
     const other = await vmOpener(null)(second);
-    return { made: one.code(1, other.records), globals: one.lifted.globals };
+    return { made: one.code(1, other.records), globals: one.lifted.globals, reading: one.reading };
   } finally {
     fs.rmSync(folder, { recursive: true });
   }
+}
+
+// What the decompiled program gives for these inputs, as { said } or { why }.
+function answersOf(made, globals, given, input) {
+  let said;
+  const machine = {
+    run: (script) => (said = script.runInThisContext({ timeout: PATIENCE })),
+    computed: () => performance.now(),
+  };
+  const test = { seen: given, given: (args) => args, answer: () => null };
+  const { verdict, why, said: error } = tryProgram(made, globals, test, input, { machine });
+  return Array.isArray(said) ? { said } : { why: why ?? (verdict === 'broken' ? error : 'no answer') };
 }
 
 const reasonOf = ({ reading, message }) => {
@@ -49,25 +64,37 @@ async function marksTogether(operations) {
   } catch (error) {
     return operations.map(() => ({ mark: 'not handled', why: reasonOf(error) }));
   }
-  const { made, globals } = result;
+  const { made, globals, reading } = result;
   const marks = operations.map(() => ({ mark: 'exact' }));
   const worse = (n, mark, why) => {
     if (MARKS.indexOf(mark) > MARKS.indexOf(marks[n].mark)) marks[n] = { mark, why };
   };
-  const test = { seen: hostOf(operations, 0).given, given: (args) => args };
+  const { given } = hostOf(operations, 0);
+  // A program stops where an input takes a way that was not recorded. That says nothing about the operation, as long as
+  // another new input was answered.
+  const others = operations.map(() => null);
+  const right = operations.map(() => 0);
   const most = Math.max(...operations.map(({ inputs }) => inputs.length));
   for (let which = 2; which < most; which++) {
     const inputs = operations.map((one) => ({ ...one, inputs: [one.inputs[Math.min(which, one.inputs.length - 1)]] }));
-    const { said, unknown, error } = runProgram(made, globals, test, hostOf(inputs, 0).given);
+    const { said, why: reason } = answersOf(made, globals, given, hostOf(inputs, 0).given);
     operations.forEach((operation, n) => {
       const [input] = inputs[n].inputs;
-      if (!Array.isArray(said) || !(n in said)) return worse(n, 'not handled', unknown ?? error ?? 'no answer');
-      const right = answerOf(operation, input);
-      if (isDeepStrictEqual(said[n], right)) return;
-      const why = `for ${JSON.stringify(input)} it gives ${JSON.stringify(said[n])}, not ${JSON.stringify(right)}`;
-      worse(n, saysSo(made) ? 'value only' : 'wrong', why);
+      if (!said || !(n in said)) {
+        if (OTHER_WAY.test(reason)) others[n] = reason;
+        else worse(n, 'not handled', reason ?? 'no answer');
+        return;
+      }
+      const known = answerOf(operation, input);
+      if (isDeepStrictEqual(said[n], known)) return right[n]++;
+      const why = `for ${JSON.stringify(input)} it gives ${JSON.stringify(said[n])}, not ${JSON.stringify(known)}`;
+      worse(n, saysSo(made, reading) ? 'value only' : 'wrong', why);
     });
   }
+  operations.forEach((_, n) => {
+    if (!right[n] && others[n]) worse(n, 'not handled', others[n]);
+    marks[n].isOpen = others[n] !== null;
+  });
   return marks;
 }
 
@@ -78,7 +105,8 @@ export async function measure(operations, tell = () => {}) {
     const some = operations.slice(from, from + AT_ONCE);
     const together = await marksTogether(some);
     for (const [n, one] of some.entries()) {
-      const { mark, why } = together[n].mark === 'exact' ? together[n] : (await marksTogether([one]))[0];
+      const { mark, why } =
+        together[n].mark === 'exact' && !together[n].isOpen ? together[n] : (await marksTogether([one]))[0];
       marks.set(one.of, { mark, why });
       if (mark !== 'exact') tell(`${one.of}: ${mark}: ${String(why).slice(0, 200)}`);
     }

@@ -18,6 +18,7 @@ import { behindEval } from '../eval-vm.js';
 import { formAnswer, formNames, formOf } from '../forms.js';
 import { functionVms } from '../function-vms.js';
 import { hard } from '../hard-vm.js';
+import { calling, CHOICES, choosing, placing } from '../input-choices.js';
 import { programs } from '../programs.js';
 import { inputsLike } from './inputs.js';
 import { randomProgram } from './random-programs.js';
@@ -141,6 +142,16 @@ const picking = (name) => () => ({
   layers: [],
 });
 
+// `isList`: the program sees the list of all arguments, and not each one that a step before took out of it.
+const chosen = (script, [seen, second, ...unseen], { isList = false } = {}) => {
+  const given = (args) => (isList ? [args] : args);
+  const answer = (args) => vm.runInThisContext(script(args));
+  return () => ({ script, answer, given, seen, second, unseen, layers: [] });
+};
+// What is read is always the same place: the recording does not hold what stands in the others.
+const PLACES = [[1, 2, 9], [3, 2, 120], [2, 2, 9], [0, 2, 5], [2, 2, 7]]; // prettier-ignore
+const CONSTANTS = [[6], [9], [0], [-4]]; // prettier-ignore
+
 const madeAtRandom = (seed, choices) => () => {
   const { code, seen } = randomProgram(seed, choices);
   const made = compile(code, { seed, merged: seed % 2 === 1, junk: seed % 4 > 1 });
@@ -196,6 +207,14 @@ export const CASES = [
     ['functions/closures', withFunctions('closures')],
     ['functions/direct', withFunctions('direct')],
     ['functions/captured', withFunctions('captured')],
+  ]),
+  ...all('own', 4, 'the input chooses more than the recording shows: it may be right or stop, but never wrong', [
+    ['chosen/places', chosen((args) => placing('0 50 1 0 51 3 1 5', args), PLACES)],
+    ['chosen/constant', chosen(([x]) => calling(x), CONSTANTS)],
+    ...Object.entries(CHOICES).map(([name, [program, inputs]]) => [
+      `chosen/${name}`,
+      chosen((args) => choosing(program, args), inputs, { isList: /^(jump|subroutine)/.test(name) }),
+    ]),
   ]),
   ...all('own', 5, 'a key that rolls, functions, caught errors, opcodes with two meanings', [
     ['hard/3', hardened(3)],
@@ -269,6 +288,13 @@ export const QUICK = [
   'functions/closures',
   'functions/direct',
   'functions/captured',
+  'chosen/places',
+  'chosen/constant',
+  'chosen/list',
+  'chosen/other-list-written',
+  'chosen/jump',
+  'chosen/jump-each-round',
+  'chosen/subroutine',
   'hard/3',
   'nested/fnv1a',
   'random-2/2',
@@ -277,16 +303,17 @@ export const QUICK = [
   'virtualizer/gcd',
   'virtualizer/fnv',
   'virtualizer+confuser/fnv',
+  'guard-plain/gcd',
+  'eval/fnv1a',
+  'blind/checksum',
 ];
 
 /** A quick case of each kind that nothing is known about yet. What must not happen there is a wrong answer. */
 export const UNSOLVED = [
   'confuser-vm-middle/gcd',
-  'guard-plain/gcd',
   'krak-plain/gcd',
-  'eval/fnv1a',
   'boxed/fnv1a',
-  'blind/checksum',
+  'chosen/function',
   'blind-two/checksum',
 ];
 

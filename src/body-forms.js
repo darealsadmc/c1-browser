@@ -1,8 +1,10 @@
 // A body in the forms somebody can read it in, and where in it the values stand that the page had read before.
 import { layoutOf, linesAsTheyAre } from './code-layout.js';
+import { isInside, step } from './field-way.js';
 import { findField, jsonLayout } from './json-text.js';
 import { explained } from './sources.js';
-import { decoded, leaves } from './unwrap.js';
+import { addressesOf } from './repeated.js';
+import { decoded, isForm as isFormText, leaves } from './unwrap.js';
 
 const WHOLE = 2_000_000; // Bytes of a text that are shown
 const DUMPED = 65_536; // Bytes of anything else
@@ -28,7 +30,7 @@ function textIn(bytes) {
     return undefined;
   }
 }
-const isForm = (text) => /^[^\s=&{["<]+=[^\s]*$/.test(text) && !/^[\w+/-]+=+$/.test(text);
+const isForm = (text) => isFormText(text) && !/^[^=]*</.test(text); // Not a page
 
 // Which forms a body has, the best first.
 export function formsOf(bytes, type = '') {
@@ -66,7 +68,11 @@ function told(value, events) {
   const { best, others } = explained(value, events);
   return { events: [...best, ...others], main: best.length };
 }
-const isOutside = (field) => field.split(WRAPPED)[0];
+// Whether a way leads to this field of a form, or into it.
+function isIn(way, address) {
+  const outside = way.split(WRAPPED)[0];
+  return outside === step(address) || isInside(outside, step(address));
+}
 // Marks for the view of code: several readings can have the same place.
 function marksIn(text, { tokens }, form, holds) {
   const sites = new Map();
@@ -86,12 +92,11 @@ function placeOf(text, tokens, form, field) {
   if (asJson) return findField(text, asJson.tokens, field);
   if (!isForm(text)) return undefined;
   // Name and value as they were sent, with their percent signs.
+  const pairs = text.split('&');
+  const addresses = addressesOf(pairs.map((pair) => [...new URLSearchParams(pair).keys()][0]));
   let at = 0;
-  for (const pair of text.split('&')) {
-    const [name] = new URLSearchParams(pair).keys();
-    const value = at + pair.indexOf('=') + 1;
-    if (name === isOutside(field) || isOutside(field).startsWith(`${name}.`))
-      return { at: value, end: at + pair.length };
+  for (const [n, pair] of pairs.entries()) {
+    if (isIn(field, addresses[n])) return { at: at + pair.indexOf('=') + 1, end: at + pair.length };
     at += pair.length + 1;
   }
   return undefined;
@@ -113,9 +118,9 @@ export function bodyOf(bytes, { as, type, wide, holds = [] } = {}) {
   const mine = inBody(holds);
   if (form === 'Form') {
     const fields = [...new URLSearchParams(sent)].map(([name, value]) => ({ name, value }));
+    const addresses = addressesOf(fields.map((f) => f.name));
     for (const h of mine) {
-      const outside = isOutside(h.field);
-      const field = fields.find(({ name }) => outside === name || outside.startsWith(`${name}.`));
+      const field = fields.find((_, n) => isIn(h.field, addresses[n]));
       if (field) (field.events ??= []).push(h);
     }
     for (const field of fields) if (field.events) Object.assign(field, told(field.value, field.events));

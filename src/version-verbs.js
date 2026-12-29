@@ -5,11 +5,14 @@ import { sourceOf } from './step-traces.js';
 import { fromPage } from './untrusted.js';
 
 const MEANS = {
-  same: 'does the same; at most its variables have other names. Functions inside of it are listed for themselves',
+  same: 'the same code with the same constants, and every variable and function it takes from outside belongs to the one in the other version. What those do, and functions inside of it, are listed for themselves',
+  unclear:
+    'the same code, but nothing tells whether the variables from outside that are named belong to each other. Look at them before you take it for the same',
   constants: 'the same code with other constants',
-  changed: 'most of it is the same',
+  changed: 'most of it is the same, or it takes something else from outside: `outside` names what',
 };
-const STATE = { same: 'same', moved: 'constants', changed: 'changed' };
+const STATE = { same: 'same', unclear: 'unclear', moved: 'constants', changed: 'changed' };
+const MOST = 10; // Constants or variables in one row
 const GIVEN = 'RECORDING:SCRIPT, such as 12:3 or live:3, or the path of a script (.js)';
 const LONG = 100; // Letters of a constant that are shown
 
@@ -17,7 +20,8 @@ const shorten = (s) => (s.length > LONG ? `${s.slice(0, LONG)}... (${s.length} c
 
 // The constants that differ in two functions of the same shape: [{ was, now }].
 function otherConstants(p, q) {
-  const pairs = p.words.map((w, n) => [w.word, q.words[n].word]).filter(([x, y]) => x !== y);
+  const isOther = (w, n) => w.shape === 'constant' && w.word !== q.words[n].word;
+  const pairs = p.words.flatMap((w, n) => (isOther(w, n) ? [[w.word, q.words[n].word]] : []));
   const value = (word) => shorten(word.slice(word.indexOf(' ') + 1));
   return [...new Map(pairs.map(([x, y]) => [`${x}\n${y}`, { was: value(x), now: value(y) }])).values()];
 }
@@ -40,14 +44,20 @@ export function versionVerbs(store, { str, int, hidden, resolve = (name) => ({ s
     return last;
   };
 
-  const lineOf = ({ a, b, places }, { from, to, state, how, alike }) => {
+  const lineOf = ({ a, b, places }, { from, to, state, how, alike, isSameShape, other = [], open = [] }) => {
     const [p, q] = [a.functions[from], b.functions[to]];
     const at = (side, f) => {
       const { line, column } = side.placeOf(f.node.start);
       return `${line}:${column}`;
     };
     const kind = STATE[state] ?? (p ? 'removed' : 'added');
-    const constants = state === 'moved' ? otherConstants(p, q) : [];
+    const constants = isSameShape ? otherConstants(p, q) : [];
+    const named = (list) => list.slice(0, MOST).map(({ was, now }) => `${was.name} -> ${now.name}`);
+    const cut = [
+      [constants, 'constants differ'],
+      [other, 'variables are other ones'],
+      [open, 'variables are unclear'],
+    ].flatMap(([list, what]) => (list.length > MOST ? [`${list.length - MOST} more ${what}`] : []));
     return {
       state: kind,
       ...(p && { first_at: at(places[0], p) }),
@@ -56,9 +66,11 @@ export function versionVerbs(store, { str, int, hidden, resolve = (name) => ({ s
       ...(state === 'changed' && { alike: Number(alike.toFixed(2)) }),
       data: fromPage('script', {
         name: p?.name ?? q?.name,
-        ...(constants.length && { values: constants.slice(0, 10).map((c) => `${c.was} -> ${c.now}`) }),
+        ...(constants.length && { values: constants.slice(0, MOST).map((c) => `${c.was} -> ${c.now}`) }),
+        ...(other.length && { outside: named(other) }),
+        ...(open.length && { not_compared: named(open) }),
       }),
-      ...(constants.length > 10 && { cut: `${constants.length - 10} more constants differ` }),
+      ...(cut.length && { cut: cut.join('; ') }),
     };
   };
 
@@ -103,6 +115,7 @@ export function versionVerbs(store, { str, int, hidden, resolve = (name) => ({ s
         return {
           functions: [a.functions.length, b.functions.length],
           same: count('same'),
+          unclear: count('unclear'),
           constants: count('moved'),
           changed: count('changed'),
           removed: found.removed.length,

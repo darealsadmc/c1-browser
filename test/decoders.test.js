@@ -1,0 +1,46 @@
+// The search for functions that only decode texts, on a trace that is longer than what is asked for.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { decodersOf } from '../src/decoders.js';
+import { findDispatch } from '../src/lift.js';
+import { traceOf } from '../src/step-traces.js';
+import { skip } from './hook.js';
+
+const DECODER = `const T = ['bnVt', 'dGV4dA', 'b3V0', 'aXRlbQ', 'bGlzdA', 'cm93', 'Y2VsbA', 'a2V5'];
+  function d(n) { let s = '', t = T[n]; for (let i = 0; i < t.length; i++) s += String.fromCharCode(t.charCodeAt(i) ^ n); return s; }
+  let out = '';`;
+const VM = `out += (function (x) {
+  const code = [0, 3, 1, 5, 2, 7, 3, 40, 0], stack = [x]; let at = 0, turns = 0;
+  while (true) switch (code[at++]) {
+    case 0: stack.push(stack.pop() + code[at++]); break;
+    case 1: stack.push(stack.pop() * code[at++]); break;
+    case 2: stack.push(stack.pop() ^ code[at++]); break;
+    case 3: if (++turns === code[at++]) return stack.pop(); at = 0; break;
+  }
+})(5);`;
+// Only calls with constants in the code are left out, as obfuscated scripts have them.
+const CALLS = Array.from({ length: 400 }, (_, i) => `out += d(${i % 8});`).join(' ');
+
+test('a search that stops early finds the same decoder', { skip }, async () => {
+  // Between the calls something else runs, so the search has seen enough before the end.
+  const between = CALLS.replaceAll(';', '; for (let k = 0; k < 40; k++) x += k;');
+  const [records] = await traceOf(`let x = 0; ${DECODER} ${between} out + x`);
+  const early = decodersOf(records, 20_000);
+  const whole = decodersOf(records);
+  assert.equal(early.isWhole, false);
+  assert.equal(whole.isWhole, true);
+  assert.deepEqual([...early.numbers], [...whole.numbers]);
+  assert.equal(whole.numbers.size, 1);
+  assert.ok(early.calls.size < whole.calls.size);
+  assert.equal(decodersOf(records, 20_000), whole, 'who has seen everything is not asked again');
+});
+
+test('a VM that begins late, behind a decoder that is most of the script, is found', { skip }, async () => {
+  const [records] = await traceOf(`${DECODER} ${CALLS} ${VM} out`);
+  const all = findDispatch(records);
+  assert.ok(all);
+  const [again] = await traceOf(`${DECODER} ${CALLS} ${VM} out`);
+  const early = findDispatch(again, { most: 6000 });
+  assert.equal(early?.site.replace(/^\w+:\d+/, ''), all.site.replace(/^\w+:\d+/, ''));
+  assert.equal(early.opcodes.size, 4);
+});

@@ -5,15 +5,16 @@ import { explain } from './explain.js';
 import { lift } from './lift.js';
 import { canRun, resultOf } from './run-script.js';
 import { sourceOf, traceOf } from './step-traces.js';
+import { callSitesText, doingLikeOne } from './call-sites.js';
 import { TracedVm, dispatchOf } from './traced-vm.js';
 
 const MOVED =
   'when the script ran again its VM stood at another place, so there is no copy of the program: instructions that never ran are missing'; // prettier-ignore
 
 // Traces twice: the second time with a copy of the program, once it is known which bytecode reads it. `trace` runs
-// the script and gives the records of its threads.
-async function withProgram(trace, { dispatcher = 1, thread = 1, tag } = {}) {
-  const threads = await trace();
+// the script and gives the records of its threads; `first` is what it gave before.
+async function withProgram(trace, { dispatcher = 1, thread = 1, tag } = {}, first = undefined) {
+  const threads = first ?? (await trace());
   const found = tag ?? (threads[thread - 1] && dispatchOf(threads[thread - 1], { which: dispatcher })?.fetch);
   if (!found) return threads;
   const again = await trace(found);
@@ -33,7 +34,12 @@ async function vmOf(records, { dispatcher, fetch, choices = new Map() }, again) 
   }
   const choice = await chooseVm(records, runScript, dispatchOf(records));
   const { chosen, others } = choice;
-  if (!chosen && others.length) throw noProgram(choice);
+  if (!chosen && others.length) {
+    const error = noProgram(choice);
+    const places = callSitesText(doingLikeOne(records));
+    if (places) error.message += `. ${places}`;
+    throw error;
+  }
   const reading = chosen && readingOf(choice);
   // The copy in the trace is of the program of the first place.
   const isOther = chosen?.number > 1 && chosen.dispatch.fetch;
@@ -54,6 +60,16 @@ async function withItsProgram({ site, fetch }, again) {
   return lifted.steps.length ? asTraced(records, { lifted, explained: explain(lifted) }) : null;
 }
 
+// What is wrong with a trace explains why nothing was found in it, better than what speaks against each place.
+async function telling(notes, job) {
+  try {
+    return await job();
+  } catch (error) {
+    if (notes.length) error.message = `${notes.join('. ')}. In the part that is there: ${error.message}`;
+    throw error;
+  }
+}
+
 // Writes the recording with every step of a script, and the program of its VM, to a file: what the VM view of the C1
 // page opens. Only for the command line, since an agent may not say where a file goes. Gives its size.
 export async function keepTrace(store, name, to) {
@@ -69,21 +85,27 @@ export async function keepTrace(store, name, to) {
 // that is not saved, see src/sessions.js.
 export function vmOpener(store, hidden = () => [], alone = (job) => job(), resolve = (name) => ({ store, name })) {
   let last = null;
-  let traced = null; // { key, threads } of the last trace: following a payload and reading its VM need the same one
+  // { key, threads, whole, isRecorded } of the last trace: following a payload and reading its VM need the same one.
+  let traced = null;
   const stamp = (source) => (fs.existsSync(source) ? fs.statSync(source).mtimeMs : 0);
   // The browser that is open now goes on recording, and then its session is another one.
   const keyOf = (at, ...how) => JSON.stringify([at.store?.dir, at.name, stamp(at.name), ...how, hidden()]);
-  const threadsOf = async (at, how) => {
-    const key = keyOf(at, how);
-    if (traced?.key === key) return traced.threads;
+  // `once`: without a copy of the program, which needs a second run.
+  const threadsOf = async (at, how, once) => {
+    // Which place reads the program plays no part in the first run.
+    const key = keyOf(at);
+    const whole = JSON.stringify(how);
+    const known = traced?.key === key ? traced : null;
+    if (known && (once || known.whole === whole || known.isRecorded)) return known.threads;
+    const first = known?.whole === undefined ? known?.threads : undefined;
     last = traced = null; // Two of them may not fit into memory
-    const from = sourceOf(at.store, at.name, { hidden: hidden(), alone });
-    const threads = await (from.isRecorded ? from.trace() : withProgram(from.trace, how));
-    traced = { key, threads };
+    const { trace, isRecorded } = sourceOf(at.store, at.name, { hidden: hidden(), alone });
+    const threads = await (once || isRecorded ? (first ?? trace()) : withProgram(trace, how, first));
+    traced = { key, threads, isRecorded, ...(!once && { whole }) };
     return threads;
   };
-  const recordsOf = async (at, { thread = 1, dispatcher = 1, fetch } = {}) => {
-    const threads = await threadsOf(at, { dispatcher, thread, tag: fetch });
+  const recordsOf = async (at, { thread = 1, dispatcher = 1, fetch, once } = {}) => {
+    const threads = await threadsOf(at, { dispatcher, thread, tag: fetch }, once);
     if (!threads[thread - 1]) throw new Error(`Only ${threads.length} threads have steps`);
     return { records: threads[thread - 1], threads: threads.length, notes: threads.notes ?? [] };
   };
@@ -95,7 +117,7 @@ export function vmOpener(store, hidden = () => [], alone = (job) => job(), resol
       const { records, threads, notes } = await recordsOf(at, { thread, dispatcher, fetch });
       const again = async (tag) => (await recordsOf(at, { thread, fetch: tag })).records;
       const how = { dispatcher, fetch, choices: layer === 1 ? choices : undefined };
-      let vm = await vmOf(records, how, again);
+      let vm = await telling(notes, () => vmOf(records, how, again));
       const said = new Set(notes);
       for (let n = 1; n < layer; n++) {
         const script = vm.inner(n === 1 ? run : 1);
@@ -103,7 +125,8 @@ export function vmOpener(store, hidden = () => [], alone = (job) => job(), resol
         const found = await withProgram(trace);
         found.notes.forEach((note) => said.add(note));
         const isLast = n + 1 === layer;
-        vm = await vmOf(found[0], { choices: isLast ? choices : undefined }, async (tag) => (await trace(tag))[0]);
+        const next = async (tag) => (await trace(tag))[0];
+        vm = await telling(found.notes, () => vmOf(found[0], { choices: isLast ? choices : undefined }, next));
       }
       if (vm.isWithoutCopy) said.add(MOVED);
       last = { key, vm: Object.assign(vm, { threads, notes: [...said] }) };

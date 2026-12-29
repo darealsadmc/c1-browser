@@ -14,10 +14,12 @@ const MOST = 20000;
 const PATHS = 8; // Recorded at one address
 const ROUNDS = 32; // Of a loop that depends on what the program holds
 const LARGEST = 50_000; // Parts of a formula. Each round can double it, and nobody reads one of this size
+export const SAME_PLACE = 'asks if two places are the same';
 const LOOKS = new Set(['in', 'hasOwn', 'hasOwnProperty']);
 class CannotUnroll extends Error {}
 
-// The ways of the instruction at one address without its loops, or null if a loop depends on more than the program.
+// { ways } of the instruction at one address without its loops, and { ways, known } if some stay, see firstRounds().
+// null if nothing can be done.
 // `key`: text of the places of a key that moves on at each read -> what they held before the instruction.
 // `blocks`: beginning of a loop -> its ways. `lasting`: variables that outlive an instruction. `paths`: the lists of
 // ways that were recorded here, one behind the other.
@@ -27,6 +29,7 @@ const isCount = (f) =>
   (f[0] === 'num' && typeof f[1] === 'number') ||
   (f[0] === 'cell' && f[2][1] === 'length') ||
   (f[0] === '+' ? isCount(f[1]) && isCount(f[2]) : COUNTS.has(f[0]));
+const mentions = (f, g) => [...walk(f)].some((x) => str(x) === str(g));
 const isName = (f) => f[0] === 'num' && typeof f[1] === 'string';
 const offsetOf = (f) => (f[0] === '+' && f[2][0] === 'num' ? [str(f[1]), f[2][1]] : [str(f), 0]);
 // Whether two keys of one object never name the same place.
@@ -40,7 +43,13 @@ function isOtherKey(a, b) {
 export function unroll(n, blocks, lasting, tables) {
   if (!n.ways.some((w) => typeof w.ends === 'string')) return null;
   if (n.ways.some((w) => !w.proven)) return null;
-  return orNull(() => decided(n, blocks, lasting, tables)) ?? orNull(() => recorded(n, lasting, tables));
+  const ways = orNull(() => decided(n, blocks, lasting, tables));
+  if (ways) return { ways };
+  const first = orNull(() => firstRounds(n, blocks, tables));
+  // A loop that stays is good for every input, the paths of a recording only for the rounds that it had.
+  if (first?.isWhole) return first;
+  const paths = orNull(() => recorded(n, lasting, tables));
+  return paths ? { ways: paths } : first;
 }
 function orNull(make) {
   try {
@@ -56,11 +65,12 @@ function decided(n, blocks, lasting, tables) {
 
   for (const way of n.ways) {
     const run = new Run(n, tables);
-    if (!run.goes(way, true)) continue;
+    if (!run.goes(way)) continue;
     let now = way;
     run.does(now);
     for (let n = 0; typeof now.ends === 'string'; n++) {
       if (n > MOST) throw new CannotUnroll();
+      // Two of them fit if one depends on more than the program and both answers were recorded.
       const fits = (blocks.get(now.ends) ?? []).filter((w) => run.goes(w));
       if (fits.length !== 1 || !fits[0].proven) throw new CannotUnroll();
       [now] = fits;
@@ -70,14 +80,86 @@ function decided(n, blocks, lasting, tables) {
   }
   return out;
 }
+// The rounds that the program alone decides are done here, such as reading the operands of a call. The loops behind
+// them stay: { ways, known: Map block -> Map formula -> number }, which says what each of them finds at this address
+// however it is reached: where in the program it goes on reading, and the variables that nothing changes.
+function firstRounds(n, blocks, tables) {
+  const known = new Map();
+  const left = [];
+  let isShorter = false;
+  const reach = (at, now) => {
+    const before = known.get(at);
+    const kept = new Map([...(before ?? now)].filter(([f, v]) => Object.is(now.get(f), v)));
+    if (before?.size === kept.size) return;
+    known.set(at, kept);
+    left.push(at);
+  };
+  const ways = n.ways.flatMap((way) => {
+    const run = new Run(n, tables);
+    if (!run.goes(way)) return [];
+    let now = way;
+    run.does(now);
+    for (let k = 0; typeof now.ends === 'string'; k++) {
+      if (k > MOST) throw new CannotUnroll();
+      const next = (blocks.get(now.ends) ?? []).filter((w) => run.goes(w));
+      if (next.length !== 1 || !next[0].proven) break;
+      [now] = next;
+      run.does(now);
+      isShorter = true;
+    }
+    if (typeof now.ends === 'string') reach(now.ends, run.numbers());
+    return [run.result(way, now, { has: () => true })];
+  });
+  while (left.length) {
+    const at = left.pop();
+    for (const way of blocks.get(at) ?? [])
+      if (typeof way.ends === 'string') reach(way.ends, after(way, known.get(at)));
+  }
+  const isKnown = ([at, now]) =>
+    blocks.get(at)?.every((w) => w.proven && (now.has(HERE) || !formulasOf(w).some(isPositioned)));
+  return { ways, known: known, isWhole: isShorter && [...known].every(isKnown) };
+}
+/** Fills in what a block of a loop finds at one address. */
+export const withKnown = (f, { known, bytes }) =>
+  change(f, (g) => {
+    if (g[0] === 'var') return known.has(str(g)) ? num(known.get(str(g))) : g;
+    if ((g[0] !== 'here' && g[0] !== 'at') || !known.has(HERE)) return g;
+    const address = known.get(HERE) + g[1];
+    if (g[0] === 'here') return num(address);
+    const v = bytes.get(address);
+    return v === undefined || v === UNKNOWN || v instanceof Ref ? g : num(v);
+  });
+const HERE = 'here';
+// What is known when a block is through, by what was known before.
+function after(way, before) {
+  const now = new Map(before);
+  now.delete(HERE);
+  if (way.here?.[0] === 'here' && before.has(HERE)) now.set(HERE, before.get(HERE) + way.here[1]);
+  for (const { target, place, f } of way.effects) {
+    if (target) continue;
+    const key = str(['var', place]);
+    const [op, v] = fold(change(f, (g) => (g[0] === 'var' && before.has(str(g)) ? num(before.get(str(g))) : g)));
+    if (op === 'num') now.set(key, v);
+    else now.delete(key);
+  }
+  return now;
+}
+const formulasOf = (w) => [
+  ...w.conditions.map(([f]) => f),
+  ...w.effects.flatMap((e) => [e.f, ...(e.target ?? [])]),
+  ...w.calls.map((c) => c.f),
+  ...[w.next, w.ends?.returns].filter(Boolean),
+];
+const isPositioned = (f) => [...walk(f)].some(([op]) => op === 'here' || op === 'at');
 function recorded(n, lasting, tables) {
   const paths = [...(n.paths?.values() ?? [])];
   if (!paths.length || paths.length > PATHS) return null;
   return paths.map((path) => {
     if (path.length > ROUNDS || path.some((w) => !w?.proven)) throw new CannotUnroll();
     const run = new Run(n, tables);
+    run.asks = true;
     for (const way of path) {
-      if (!run.goes(way, true)) throw new CannotUnroll();
+      if (!run.goes(way)) throw new CannotUnroll();
       run.does(way);
     }
     return { ...run.result(path[0], path.at(-1), lasting), wasRecorded: true };
@@ -89,6 +171,7 @@ class Run {
   #calls = [];
   #buffers = new Buffers();
   #conditions = [];
+  #apart = new Map(); // Two keys that were not the same -> the question that asks for it
   #end = null;
   constructor({ pc, opcode, bytes, key, operands }, tables) {
     this.at = { pc, opcode, bytes, key, operands, tables };
@@ -129,13 +212,21 @@ class Run {
     if (sizeOf(filled) > LARGEST) throw new CannotUnroll();
     return filled;
   }
+  // Whether something else can have come by an object that this instruction made.
+  #isHandedOn(made) {
+    return [...this.#calls, ...this.#writes.values()].some(({ f, target }) => target !== null && mentions(f, made));
+  }
   // Whether two formulas stand for different objects. A list made by this instruction is none that was there before,
   // and what is still a place in memory here was read there before the instruction.
   #isApart(a, b) {
     const isNew = ([op, n]) => op === 'result' && isMaking(this.#calls[n]?.f);
     const { tables } = this.at;
     if (isNew(a) && isNew(b)) return a[1] !== b[1];
-    if (isNew(a) || isNew(b)) return ['cell', 'var', 'object'].includes(isNew(a) ? b[0] : a[0]);
+    if (isNew(a) || isNew(b)) {
+      const [made, other] = isNew(a) ? [a, b] : [b, a];
+      if (other[0] === 'call') return !this.#isHandedOn(made) && !mentions(other, made);
+      return ['cell', 'var', 'object'].includes(other[0]);
+    }
     if (a[0] === 'cell' && tables.isKept(b)) return true;
     if (b[0] === 'cell' && tables.isKept(a)) return true;
     return tables.isApart(a, b);
@@ -158,24 +249,34 @@ class Run {
       if (!target || this.at.key?.has(place)) continue;
       const [object, key] = target;
       const isOther = str(object) === str(g[1]) ? isOtherKey(key, g[2]) : this.#isApart(object, g[1]);
-      if (!isOther) throw new CannotUnroll();
+      if (isOther) continue;
+      // Two places of one list, such as in the registers of the caller and of what it calls.
+      if (!this.asks || str(object) !== str(g[1])) throw new CannotUnroll();
+      this.#apart.set(str([key, g[2]]), [['===', key, g[2]], false, SAME_PLACE]);
     }
     return g;
   }
-  // Whether it can go this way. Only the first way of all may depend on more than the program.
-  goes(way, mayBeOpen) {
+  /** Map text of a variable -> the constant that it holds now, and where in the program it goes on reading. */
+  numbers() {
+    const held = [...this.#writes].filter(([, { target, f }]) => !target && f[0] === 'num');
+    return new Map([
+      ...held.map(([key, { f }]) => [key, f[1]]),
+      ...(this.here === undefined ? [] : [[HERE, this.here]]),
+    ]);
+  }
+  // Whether it can go this way. What depends on more than the program, such as a check of the interpreter itself, is
+  // kept as a condition of the whole instruction.
+  goes(way) {
     for (const [f, answer] of way.conditions) {
       if (f[0] === 'threw') return false;
       const g = this.#fill(f);
       if (g[0] === 'num' && !!g[1] !== answer) return false;
-      // Checks of the interpreter itself are kept as conditions of the whole instruction.
-      if (g[0] !== 'num' && !mayBeOpen && !this.at.tables.isTable(this.at.tables.formula(g))) throw new CannotUnroll();
     }
     return true;
   }
   does(way) {
     const before = this.#calls.length;
-    const conditions = way.conditions.map(([f, answer]) => [this.#fill(f, before), answer]);
+    const conditions = way.conditions.map(([f, ...rest]) => [this.#fill(f, before), ...rest]);
     this.#conditions.push(...conditions.filter(([f]) => f[0] !== 'num'));
     const calls = way.calls.map((c, n) => {
       const f = this.#fill(c.f, before);
@@ -204,7 +305,7 @@ class Run {
       ...last,
       first,
       path: first.path,
-      conditions: this.#conditions.map(([f, answer]) => [renumber(f), answer]),
+      conditions: [...this.#conditions, ...this.#apart.values()].map(([f, ...rest]) => [renumber(f), ...rest]),
       effects,
       calls,
       next: this.#end.next && renumber(this.#end.next),
@@ -223,7 +324,7 @@ class Run {
       }
     };
     this.#calls.forEach(({ f }, n) => !this.#buffers.has(n) && use(f));
-    for (const [f] of this.#conditions) use(f);
+    for (const [f] of [...this.#conditions, ...this.#apart.values()]) use(f);
     use(this.#end.next);
     use(this.#end.ends?.returns);
     for (const e of effects) if (!madeIn(e.target?.[0])) [e.f, ...(e.target ?? [])].forEach(use);

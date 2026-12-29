@@ -5,23 +5,30 @@
 //   does it run a program, with instructions that differ and pass values on (src/is-vm.js)
 //   does its program give what the script got, when it runs with the recorded input (src/recorded-result.js)
 //   does the work of the script happen inside of it, or is it only a helper on the way
+import { dispatchFrom, doingLikeOne } from './call-sites.js';
 import { decompile } from './decompile.js';
 import { explain } from './explain.js';
 import { isVm } from './is-vm.js';
 import { findDispatch, lift } from './lift.js';
+import { TooMuch } from './limit.js';
 import { tryOnRecorded } from './recorded-result.js';
+import { Ref, stepsOf } from './shadow.js';
 
 const MOST = 5; // Places that are tried
 const HALF = 0.5;
 const NEARLY = 0.9; // Of its steps, for one that is taken although its result could not be checked
-const PATIENCE = 30_000; // Milliseconds after which no other place is tried
+const LARGEST = 10e6; // Bytes of steps, about 5 million of them, of a trace that is lifted from a place by what it does
+const MOST_READ = 10e6; // Bytes of steps, over all places together, after which no other place is tried
 const percent = (x) => `${Math.round(x * 100)}%`;
 
 const WHY = {
   parser: 'the numbers it reads pick no instructions that differ',
-  list: 'it goes through a list once and straight on, as flattened code does',
+  list: 'each number stands at one place of its list and always leads to the same next one, as in flattened code',
 };
 
+const SAME_EACH_TIME = 'it takes nothing from outside, gives the same each time';
+export const RESTS = 'it takes for granted what was the same each time, and nothing proves that';
+export const MOST_NAMED = 20; // Things that are taken for granted
 const TEXT =
   'it reads each list once, one piece after another, and most of the numbers do the same, as the letters of a text do';
 
@@ -33,18 +40,22 @@ export function workOf({ runs, steps, total }) {
   return inside / Math.max(1, total - outer[0].from);
 }
 
-// Its first run began with nothing but values that its own code sets, such as `var bits = 0`, and called nobody, so it
-// gives the same each time. An input can be 0 or null as well.
-const takesNothing = ({ params }, { steps, runs: [{ asWritten }] }) =>
-  params.every(({ value, f }) => !value && f?.[0] === 'var' && asWritten.has(f[1])) &&
+// Its first run began with nothing but the list it reads and values that its own code sets, such as `var bits = 0`, and
+// called nobody, so it gives the same for the same list. An input can be 0 or null as well.
+// `program` is the number of a list, or a text that is the program itself.
+const isList = (value, program) => (value instanceof Ref ? value.id : typeof value === 'string' && value) === program;
+const isWithoutInput = ({ params }, { steps, runs: [{ asWritten, program }] }) =>
+  params.every(({ value, f }) => isList(value, program) || (!value && f?.[0] === 'var' && asWritten.has(f[1]))) &&
   steps.every((s) => s.stretches.every((x) => !x.calls.length));
 
-// A reader of data goes through its list from the beginning to the end as well.
-function askStraight(one, { hasOperands, isOneByOne, programs }, made) {
-  const { verdict: result, why } = one.tried;
-  const straight = 'it read its list once from the beginning to the end';
-  if (takesNothing(made, one.lifted))
+// A reader of data goes through its list from one end to the other as well.
+function askStraight(one, { hasOperands, isOneByOne, programs }) {
+  const { verdict: result, why, isMissing } = one.tried;
+  const straight = 'it read its list once from one end to the other';
+  if (one.takesNothing)
     one.against.push(`${straight} and took nothing from outside, so it only unpacks what the list holds`);
+  // Something of what decodes a text is mostly missing, and what it gives without it is another text.
+  else if (isMissing) one.against.push(`${straight}, and ${why}`);
   else if (result === 'stopped' && !hasOperands)
     one.against.push(`${straight}, no instruction took an operand, and ${why}`);
   else if (result === 'stopped') one.doubts.push(straight);
@@ -57,8 +68,14 @@ function askStraight(one, { hasOperands, isOneByOne, programs }, made) {
  * are reasons why it is no VM. Give `lifted` and `explained` if they are known.
  */
 export async function judge(records, dispatch, runScript, known = {}) {
-  const { lifted = lift(records, { dispatch }) } = known;
-  const one = { dispatch, lifted, against: [], doubts: [], work: 0, tried: null };
+  const one = { dispatch, against: [], doubts: [], work: 0, tried: null };
+  try {
+    one.lifted = known.lifted ?? lift(records, { dispatch, limits: known.limits });
+  } catch (e) {
+    if (!(e instanceof TooMuch)) throw e;
+    return { ...one, against: [e.message], isTooMuch: true };
+  }
+  const { lifted } = one;
   if (!lifted.steps.length) return { ...one, against: ['no instruction could be cut out'] };
   // What was counted at this place and not cut out has become a part of the instruction before. The formula of that one
   // is right for the recorded input, so its result says nothing.
@@ -71,11 +88,13 @@ export async function judge(records, dispatch, runScript, known = {}) {
   if (WHY[verdict]) return { ...one, verdict, explained: known.explained, against: [WHY[verdict]] };
   const { explained = explain(lifted) } = known;
   const made = decompile(lifted, explained);
+  one.takesNothing = isWithoutInput(made, lifted);
+  one.rests = made.rests;
   one.tried = await tryOnRecorded(made, lifted, lifted.runs[0], runScript);
   const { verdict: result, why } = one.tried;
   if (result === 'other' || result === 'nothing') one.against.push(why);
   if (result === 'stopped') one.doubts.push(`its result could not be checked: ${why}`);
-  if (!signs.back) askStraight(one, signs, made);
+  if (!signs.back) askStraight(one, signs);
   if (one.work < HALF) {
     const elsewhere = `${percent(1 - one.work)} of what the script did from then on happened outside of it`;
     // One that went back in its list is a program, but it can be a small part of a page.
@@ -100,31 +119,55 @@ const isBetter = (a, b) => {
 
 /**
  * Tries the places that look like a dispatcher, the most used first, and gives { chosen, others }: the best one that
- * nothing speaks against, or null, and all others with the reasons why not.
+ * nothing speaks against, or null, and all others with the reasons why not. `limits` of each lift, see src/limit.js.
  */
-export async function chooseVm(records, runScript, first = findDispatch(records)) {
-  if (!first) return { chosen: null, others: [] };
+export async function chooseVm(records, runScript, first = findDispatch(records), limits) {
+  const all = first ? await judgeAll(records, runScript, first, limits) : [];
+  const [best] = all.filter((one) => !one.against.length).sort(isBetter);
+  const isSure = best?.tried?.verdict === 'same';
+  const chosen = isSure ? best : ((await byItsCalls(records, runScript, all.length + 1)) ?? best ?? null);
+  return { chosen, others: all.filter((one) => one !== chosen) };
+}
+async function judgeAll(records, runScript, first, limits) {
   const { others, plain } = first;
   const all = [];
-  const began = performance.now();
+  const length = stepsOf(records).length;
   const places = [first, ...others.map((d) => ({ ...d, plain }))].slice(0, MOST);
   for (const [n, dispatch] of places.entries()) {
-    const one = { ...(await judge(records, dispatch, runScript)), number: n + 1 };
+    const one = { ...(await judge(records, dispatch, runScript, { limits })), number: n + 1 };
     all.push(one);
     // What picks code inside of a program that is understood is a part of it.
-    if (isEnough(one) || performance.now() - began > PATIENCE) break;
+    // Another place needs as much as this one.
+    if (isEnough(one) || one.isTooMuch || length * all.length > MOST_READ) break;
   }
-  const [chosen = null] = all.filter((one) => !one.against.length).sort(isBetter);
-  return { chosen, others: all.filter((one) => one !== chosen) };
+  return all;
+}
+// No number from memory picks code, or no program of such a place was seen to give the recorded result. A call that
+// looks like a dispatcher by what it does is only a guess, so its program has to give that result.
+async function byItsCalls(records, runScript, number) {
+  if (stepsOf(records).length > LARGEST) return null;
+  for (const place of doingLikeOne(records)) {
+    const dispatch = dispatchFrom(place, records);
+    if (!dispatch) continue;
+    const one = await judge(records, dispatch, runScript);
+    if (!one.against.length && one.tried?.verdict === 'same') return { ...one, number };
+  }
+  return null;
 }
 
 /**
- * How sure the reading is: { state, why, detail, candidates }.
+ * How sure the reading is: { state, why, detail, compared, candidates }.
  *   checked   its program gives the recorded result
+ *   fixed     the same, but nothing from outside went into it. That says little: a value that was worked into it by
+ *             mistake would look like this too
+ *   assumed   the same, but it rests on something that nothing proves: that it was so each time. Another input can show
+ *             that it is not. `assumed` says what it is
  *   open      that could not be tried, `why` says what for
  *   wrong     something speaks against it, and a person opened it all the same
  *   none      something speaks against every place
- * Only `detail`, here and of each candidate, can hold text of the page.
+ * `compared` is what was held against the recording: `returned`, what the call gave, or `left`, what the script read
+ * afterwards in its memory or in variables of the page.
+ * Only `assumed` and `detail`, here and of each candidate, can hold text of the page.
  */
 export function readingOf({ chosen, others }) {
   const all = [...(chosen ? [chosen] : []), ...others].map((one) => ({
@@ -139,13 +182,15 @@ export function readingOf({ chosen, others }) {
   const candidates = all.sort((a, b) => a.number - b.number);
   if (!chosen)
     return { state: 'none', why: ['no place was found whose program gives what the script got'], candidates };
-  const { tried, against, doubts } = chosen;
-  const [state, why] = against.length
-    ? ['wrong', against]
-    : tried.verdict === 'same'
-      ? ['checked', [tried.why, ...doubts]]
-      : ['open', doubts];
-  return { state, why, detail: tried?.detail, candidates };
+  const { tried, against, doubts, takesNothing, rests = [] } = chosen;
+  const says = (state, why) => ({ state, why, detail: tried?.detail, compared: tried?.compared, candidates });
+  if (against.length) return says('wrong', against);
+  // One that was not run, as in a page, rests on the same things.
+  const assumed = rests.length ? { assumed: rests.slice(0, MOST_NAMED) } : {};
+  if (tried.verdict !== 'same') return { ...says('open', doubts), ...assumed };
+  if (takesNothing) return says('fixed', [SAME_EACH_TIME, tried.why, ...doubts]);
+  if (rests.length) return { ...says('assumed', [RESTS, tried.why, ...doubts]), ...assumed };
+  return says('checked', [tried.why, ...doubts]);
 }
 
 const reasonOf = ({ against, doubts, tried }) =>

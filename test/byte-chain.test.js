@@ -79,3 +79,14 @@ test('only steps that work are offered', async () => {
   assert.deepEqual(await fit('68656c6c6f'), ['hex', 'base64']);
   assert.deepEqual(await fit('a plain sentence'), []);
 });
+
+test('JSON is laid out with every digit and every member that was sent', async () => {
+  const sent = '{"id":12345678901234567890,"p":1.10,"a":1,"a":2,"2":[],"1":[{},"\\u0061"]}';
+  const lines = ['{', '  "id": 12345678901234567890,', '  "p": 1.10,', '  "a": 1,', '  "a": 2,', '  "2": [],', '  "1": [', '    {},', '    "a"', '  ]', '}']; // prettier-ignore
+  assert.equal(await text(sent, 'json'), lines.join('\n'));
+  const plain = { a: [1, { b: null, c: 'x"y' }], d: {}, e: [[]], f: 'é' };
+  assert.equal(await text(JSON.stringify(plain), 'json'), JSON.stringify(plain, null, 2));
+  const part = (value) => Buffer.from(value).toString('base64url');
+  const token = `${part('{"alg":"none"}')}.${part('{"sub":9007199254740993}')}.${part('sig')}`;
+  assert.match(await text(token, 'jwt'), /"sub": 9007199254740993\n/);
+});
