@@ -52,6 +52,7 @@ their reason in `test/one-decision.test.js`.
 
 - `overview`, `events`, `why`, `value`, `source`, `scripts` and `sensors` answer a session with a hidden site from its recording.
 - `show`, `request` and `page` by its number, `diff` and everything that replays it are refused (`src/held-back.js`).
+- `calls` leaves out the pages and workers of a hidden site by the address that stands with their recorded answers, and counts them.
 - `body` by digest gives what a shown place has too, and refuses what only a hidden one has.
 - A session that began on a hidden site is in no list.
 - A session saved by an earlier version has no places. While any site is hidden it answers from its recording, and where that cannot answer, or is

@@ -138,7 +138,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
   const traces = vmOpener(store, hidden, alone, sessions.resolve);
   const book = new NameBook(store);
   const notes = noteVerbs(store, { str, int, flag, open, held, byModel: typed, alone, row, sessionOf: wholeSession });
-  const steps = stepVerbs(store, { str, int, flag, alone, open, sessionOf: wholeSession, sessionWith });
+  const steps = stepVerbs(store, { str, int, flag, alone, open, held, sessionOf: wholeSession, sessionWith });
   const verbs = {
     ...startVerbs(store, { str, int, open, structure }),
     ...libraryVerbs(store, { str, int, open, held, summary, sessions, traces, book }),

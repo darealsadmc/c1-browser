@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { ANSWER } from '../src/answers.js';
+import { makeTapes } from '../src/tape.js';
 import { planted } from './planted.js';
 import { shop } from './shop.js';
 import { desk } from './desk.js';
@@ -36,6 +38,43 @@ test('only the named files read rows past the decision', () => {
   const past = files.filter((file) => PAST.test(fs.readFileSync(path.join(SRC, file), 'utf8')));
   assert.deepEqual(past.toSorted(), Object.keys(WHOLE).toSorted());
 });
+
+// The answers of the browser stand with the settings of a session, for all its pages and with the address of each.
+const TAPES = {
+  'replay.js': 'keeps and finds them',
+  'stepper.js': 'reads them for a replay, which is refused, and for calls',
+  'step-verbs.js': 'calls leaves pages out by their address; the rest replays',
+  'go.js': 'replays for the person, in C1',
+  'secret-sources.js': 'collects secrets, to hide them',
+  'try-script.js': 'replays; its verb asks Sessions first',
+  'capture.js': 'replays',
+  'experiment.js': 'replays',
+  'bundle.js': 'says what a bundle lacks, which is refused before',
+  'tape.js': 'has the function',
+};
+test('only the named files read the recorded answers of a session', () => {
+  const reads = (file) => /\b(?:readTapes|tapesOf|tapeOf)\(/.test(fs.readFileSync(path.join(SRC, file), 'utf8'));
+  const files = fs.readdirSync(SRC).filter((file) => file.endsWith('.js') && reads(file));
+  assert.deepEqual(files.toSorted(), Object.keys(TAPES).toSorted());
+});
+
+test('calls tells nothing of the pages of a hidden site, and says that it left them out', async (t) => {
+  const { call, dir, store } = desk(t, { typed: true, mask: true });
+  const api = 'Navigator.language';
+  const said = (value) => ({ api, first: 0, count: 1, kind: ANSWER.latin1, text: Buffer.from(value) });
+  const tape = (url, value) => ({ url, worker: false, apis: new Map([['Navigator.language', [said(value)]]]) });
+  const pages = [tape('https://shop.example/', 'de'), tape(`https://${HIDDEN}/`, WORDS[0]), tape('about:blank', WORDS[1])];
+  const config = JSON.stringify({ tape: store.put(makeTapes(pages)), exact: true });
+  const id = store.insert('instances', { label: 'x', url: 'https://shop.example/', started: '', config });
+  const both = async () => [await call('calls', { id }), await call('calls', { id, api })];
+  const [before, values] = await both();
+  assert.deepEqual([before.pages.length, values.total, values.left_out], [3, 3, undefined]);
+  hide(dir, [HIDDEN]);
+  const [list, rows] = await both();
+  assert.deepEqual([list.pages.map((p) => p.page), list.left_out, rows.total, rows.left_out], [[1], 2, 1, 2]);
+  for (const word of [HIDDEN, ...WORDS]) assert.ok(!JSON.stringify([list, rows]).includes(word), word);
+  await assert.rejects(call('calls', { id, api, page: 2 }), /Pages left out: 1/);
+}); // prettier-ignore
 
 // A page of a shown site. A frame of which nobody knows whose it is runs code, reads and sends; the page has the same
 // script as the frame.
