@@ -1,6 +1,5 @@
 // What the search box finds in a recording: requests, scripts, functions by their name in the code, APIs and cookies.
 // The names in the code are collected once for each text, a script at a time, so that other work has its turn.
-// An arrow function without { } is not among them.
 import { codeName, failure, host, reading } from './names.js';
 import { tokenize } from './tokens.js';
 

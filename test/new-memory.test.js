@@ -54,7 +54,9 @@ for (const [name, form] of Object.entries(FORMS)) {
   test(`a position in memory that is new for each call: ${name}`, { skip }, async () => {
     const [records] = await traceOf(vm(form)(4, 3));
     const choice = await chooseVm(records, resultOf);
-    assert.equal(readingOf(choice).state, 'checked');
+    // The address to go back to lies in the memory of the program, which could write over it.
+    assert.equal(readingOf(choice).state, 'assumed');
+    assert.match(readingOf(choice).assumed.join(), /address to go back to/);
     const { lifted, explained } = choice.chosen;
     assert.equal(explained.score.stepsExplained, lifted.steps.length);
     const { code, params } = decompile(lifted, explained);
@@ -98,7 +100,8 @@ const STARTED = (a, b) => `(function (d) {
 test('an interpreter that starts itself with new memory gives functions', { skip }, async () => {
   const [records] = await traceOf(STARTED(4, 3));
   const choice = await chooseVm(records, resultOf);
-  assert.equal(readingOf(choice).state, 'checked');
+  // What the memory of each function begins with was the same each time, and nothing proves that it is constant.
+  assert.equal(readingOf(choice).state, 'assumed');
   const { lifted, explained } = choice.chosen;
   assert.ok(lifted.runs.length > 5);
   assert.equal(explained.score.stepsExplained, lifted.steps.length);

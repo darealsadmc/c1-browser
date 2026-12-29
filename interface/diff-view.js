@@ -35,7 +35,7 @@ const columns = (app) => {
     { key: 'op', title: 'Op', width: '78px', from: 560, value: (r) => r.op },
     { key: 'target', title: 'Target', width: 'minmax(0, 1fr)', value: (r) => r.target },
     { key: 'a', title: 'A', about: 'Arguments → result in run A', width: 'minmax(0, 1fr)', value: (r) => r.a ?? '' },
-    { key: 'b', title: 'B', about: 'Arguments → result in run B', width: 'minmax(0, 1fr)', value: (r) => r.b ?? '' },
+    { key: 'b', title: 'B', about: 'Arguments → result in run B', width: 'minmax(0, 1fr)', value: (r) => [r.unseen && `≠ ${r.unseen}`, r.b].filter(Boolean).join('  ') },
     { key: 'src', title: 'Location', width: 'minmax(0, 180px)', soft: true, from: 760, value: (r) => spot(r.who) },
     { key: 'fn', title: 'Function', width: 'minmax(0, 110px)', soft: true, from: 1100, value: (r) => (r.who ? fnOf(r.who) : '') },
     { key: 'lane', title: 'Thread', width: 'minmax(0, 120px)', soft: true, extra: true, value: (r) => r.lane },
@@ -53,7 +53,7 @@ function table(app, { rows, lanes, hidden }, { only, all }) {
   const amount = (is) => rows.filter((r) => r.is === is && (all || !r.restless)).length;
   const chips = [['All', !only, () => app.runDiff({ only: '' }), rows.filter((r) => all || !r.restless).length], ...Object.entries(ONLY).map(([is, title]) => [title, only === is, () => app.runDiff({ only: is }), amount(is)])];
   const same = lanes.reduce((n, l) => n + l.same, 0);
-  const clocks = el('button', { class: 'plain', type: 'button', 'aria-pressed': String(!!all), title: 'Clocks, random numbers and the mouse differ in any two runs', onclick: () => app.runDiff({ all: !all }) }, 'Clocks');
+  const clocks = el('button', { class: 'plain', type: 'button', 'aria-pressed': String(!!all), title: 'Clocks, random numbers, the mouse and headers such as date differ in any two runs', onclick: () => app.runDiff({ all: !all }) }, 'Clocks');
   return [
     viewBar(app, 'runs', chips, `${count(same)} the same${hidden ? `  ${count(hidden)} more rows` : ''}`, clocks),
     grid(app, 'runs', {
@@ -75,9 +75,11 @@ export function diffView(app, source, result, state) {
   ].filter(Boolean);
 }
 
-const said = (value) => (value === undefined ? '' : typeof value === 'string' ? value : JSON.stringify(value, null, 1));
+const said = (value) =>
+  Array.isArray(value) && value.every((v) => typeof v === 'string') ? value.join('\n') : asText(value);
+const asText = (value) => (value === undefined ? '' : typeof value === 'string' ? value : JSON.stringify(value, null, 1));
 // One row: both sides in full.
-export function runDetail(box, { is, op, target, a, b }, { app, choose, close, isOther }) {
+export function runDetail(box, { is, op, target, a, b, more = [] }, { app, choose, close, isOther }) {
   const line = (title, of, isApart) => {
     const [x, y] = [a, b].map((s) => (s ? said(of(s)) : ''));
     return (x || y) && el('tr', { class: x === y || isApart || !a || !b ? undefined : 'differs' }, el('th', {}, title), el('td', {}, x), el('td', {}, y));
@@ -97,6 +99,7 @@ export function runDetail(box, { is, op, target, a, b }, { app, choose, close, i
       line('result', (s) => s.values.join('\n')),
       line('status', (s) => s.status),
       line('url', (s) => s.url),
+      ...more.map(([name, x, y]) => line(name, (s) => (s === a ? x : y))),
       line('location', (s) => (s.who ? `${fnOf(s.who)} ${spot(s.who)}` : '')),
       line('stack', stack),
     ].filter(Boolean))),

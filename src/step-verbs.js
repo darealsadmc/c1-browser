@@ -1,5 +1,6 @@
 // The verbs for moving through a recorded page: what it asked call by call, and standing at one of those calls in a replay.
 import { plainName, spokenName } from './answers.js';
+import { leftOut } from './held-back.js';
 import { borrow, placeIn, placeOfMark, replayRun, Stepper, tapesOf } from './stepper.js';
 import { showAnswer } from './tape.js';
 import { fromPage } from './untrusted.js';
@@ -12,7 +13,7 @@ const told = ({ tape, api, call }) => ({ page: tape, api: spokenName(api), call:
 const spot = ({ url, line, column, fn }) => fromPage('script', { name: fn, url, line, column });
 const runsOf = (tape, api) => tape.apis.get([...tape.apis.keys()].find((n) => plainName(n) === plainName(api)));
 
-export function stepVerbs(store, { str, int, flag, alone, open, sessionOf, run = replayRun }) {
+export function stepVerbs(store, { str, int, flag, alone, open, held, sessionOf, sessionWith, run = replayRun }) {
   let stepper = null;
   let borrowed = null; // The store of a recording that is not saved, while it is replayed
   let tapes = [];
@@ -30,9 +31,11 @@ export function stepVerbs(store, { str, int, flag, alone, open, sessionOf, run =
   const sourceOf = ({ id, recording, event }) => {
     if (recording === undefined) {
       if (event === undefined) return { from: store, id: sessionOf(id).id };
-      const row = store.all('SELECT instance, data FROM events WHERE id=?', event)[0];
-      if (!row) throw new Error(`No event ${event}`);
-      return { from: store, id: sessionOf(row.instance).id, mark: JSON.parse(row.data).mark };
+      const instance = sessionWith(event);
+      if (instance === undefined) throw new Error(`No event ${event}`);
+      const { id: own } = sessionOf(instance);
+      const [row] = store.all('SELECT data FROM events WHERE id=?', event);
+      return { from: store, id: own, mark: JSON.parse(row.data).mark };
     }
     const { session, files, itemOf } = open(recording);
     // A replay shows everything the page did, so it cannot leave a site out.
@@ -77,25 +80,31 @@ export function stepVerbs(store, { str, int, flag, alone, open, sessionOf, run =
         id: int('Instance id of a session recorded with C1'),
         api: str('As events name it, such as Navigator.userAgent'),
         page,
-        after: int('Continue after this call', 0),
+        after: int('Leave out this many rows, to read on', 0),
         limit: int('Maximum rows, default 50', 1, 1000),
       },
       run({ id, api, page: only, after = 0, limit = 50 }) {
-        const pages = tapesOf(store, id).map((tape, i) => ({ tape, page: i + 1 })).filter((p) => !only || p.page === only);
+        const all = tapesOf(store, id).map((tape, i) => ({ tape, page: i + 1 })).filter((p) => !only || p.page === only);
+        const pages = all.filter(({ tape }) => held.mayTellPage(tape.url));
+        const left = leftOut(all.length - pages.length);
         if (!api) {
           return {
             pages: pages.map(({ tape, page: n }) => {
               const asked = [...tape.apis].map(([name, runs]) => ({ api: spokenName(name), calls: runs.reduce((sum, r) => sum + r.count, 0) }));
               return { page: n, worker: tape.worker, url: tape.url, total: asked.length, apis: asked.sort((a, b) => b.calls - a.calls).slice(0, limit) };
             }),
+            ...left,
           };
         }
         const rows = pages.flatMap(({ tape, page: n }) => (runsOf(tape, api) ?? []).toSorted((a, b) => a.first - b.first).map((r) => ({
           page: n, call: r.first + 1, times: r.count, data: fromPage('value', { value: short(showAnswer(r)) }), ...(r.place && { line: r.place.line, column: r.place.column }),
         })));
-        if (!rows.length) throw new Error(`The recording never asked ${api}; calls without api lists what it did ask`);
-        const rest = rows.filter((r) => r.call > after);
-        return { total: rows.length, calls: rest.slice(0, limit), ...(rest.length > limit && { more: `after: ${rest[limit - 1].call}` }) };
+        if (!rows.length) {
+          const where = left.left_out ? `What may be told of the recording never asked ${api}. Pages left out: ${left.left_out}, ${left.left_out_are}` : `The recording never asked ${api}`;
+          throw new Error(`${where}; calls without api lists what it did ask`);
+        }
+        const end = after + limit; // Each page counts its calls from 1, so the number of a call is no place in this list
+        return { total: rows.length, calls: rows.slice(after, end), ...left, ...(rows.length > end && { more: `after: ${end}` }) };
       },
     },
     go_to_call: {

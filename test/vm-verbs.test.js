@@ -76,7 +76,7 @@ test('a script that threw before its VM ran is told by how little ran', { skip }
 
 test('what an opcode without a formula did is shown as it was', { skip }, async (t) => {
   const { store, file } = desk(t);
-  const script = `var C=[1,1,3,2,0,0,1,3,2,2,1,0,1,1,3,2,0,0,1,4];(function(q){var r=[q,3,2,8],p=0,on=1,a;var H=[0,function(){a=C[p++];r[a]=C[p++]},function(){a=C[p++];r[a]=r[C[p++]]+r[C[p++]]},function(){r[2]=[7,8]},function(){on=0}];while(on)H[C[p++]]();return r[0]})(4)`;
+  const script = `var C=[1,1,3,2,0,0,1,3,2,2,1,0,1,1,3,2,0,0,1,4];(function(q){var r=[q,3,2,8],p=0,on=1,a;var H=[0,function(){a=C[p++];r[a]=C[p++]},function(){a=C[p++];r[a]=r[C[p++]]+r[C[p++]]},function(){r[2]=[7,[8]]},function(){on=0}];while(on)H[C[p++]]();return r[0]})(4)`;
   const { call } = harness(store);
   const recording = file('a.js', script);
   const summary = await call('vm', { recording });
@@ -143,8 +143,13 @@ test('code never writes what was given as a number, and marks what it only assum
   const both = async (options) => {
     const script = (name, input) => file(name, compile(program, options).source(input));
     const [recording, against] = [script('a.js', [5, 'abc']), script('b.js', [9, 'xyz'])];
-    const { code } = await call('vm', { recording, against, show: 'code' });
-    return code.text;
+    const answer = await call('vm', { recording, against, show: 'code' });
+    // What it takes for granted stands before the program.
+    const fields = Object.keys(answer);
+    assert.equal(answer.state === 'assumed', /assumed \*\//.test(answer.code.text));
+    assert.equal(answer.assumed?.values.length > 0, answer.state === 'assumed');
+    if (answer.assumed) assert.ok(fields.indexOf('assumed') < fields.indexOf('code'));
+    return answer.code.text;
   };
   const plain = await both();
   assert.match(plain, /< r\d+\.length/);

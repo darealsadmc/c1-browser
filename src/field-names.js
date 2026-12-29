@@ -92,6 +92,7 @@ comments
 compared
 complete
 confidence
+connections
 constant
 constants
 contradicted
@@ -116,6 +117,7 @@ different
 different_values
 differs
 differs_for
+digests_renewed
 digits
 dispatcher
 does
@@ -200,9 +202,13 @@ id
 imported
 imports
 in
+in_address
 in_both
 in_c1
 in_code_before
+in_no_session
+in_no_session_are
+in_place
 in_plain
 initiator
 inputs
@@ -323,6 +329,7 @@ opens
 operands
 other_data
 other_dispatchers
+other_questions
 other_values
 others
 outline
@@ -370,6 +377,7 @@ reading
 readings
 readings_changed
 reads
+reads_itself
 real
 reasons
 received
@@ -405,6 +413,7 @@ same
 same_code_elsewhere
 same_readings
 same_text
+same_through_other_callers
 same_until
 same_values
 same_vm
@@ -421,6 +430,8 @@ send
 sends
 sensors
 sent
+sessions_left_out
+sessions_left_out_are
 share
 shortest
 shown

@@ -3,6 +3,7 @@
 import { by, line, place } from './overview.js';
 import { LIVE } from './running.js';
 import { both } from './untrusted.js';
+import { MOST_VALUES, onlyCounted } from './property-reads.js';
 import { compare, MOST_NAMES, Visits } from './visits.js';
 
 const SHOWN = 20;
@@ -37,19 +38,37 @@ export const itemLine = (opened, item, more) =>
     ...more,
   });
 
+const sumOf = (items, name) => items.reduce((n, i) => n + (i[name] ?? 0), 0);
+// What is missing of the messages of data channels, in one or in all of them.
+function messageGaps(items) {
+  const [left, unread, cut] = ['leftMessages', 'unreadMessages', 'cutMessages'].map((name) => sumOf(items, name));
+  return [
+    left && `${left} messages of data channels had to make room; readings were looked for in them when they came`,
+    unread && `${unread} messages of data channels came too fast and were not looked through for readings`,
+    cut && `Only the first part was recorded of ${cut} messages of data channels`,
+  ].filter(Boolean);
+}
+
 // What a reader has to know before trusting that something is missing.
 export function gapsOf(opened) {
-  const { problems, dropped, unknownPlaces: left } = opened.session;
+  const { problems, dropped, items, unknownPlaces: left } = opened.session;
   const gaps = (opened.live?.gaps ?? []).map((detail) => ({ what: 'recording', detail }));
   gaps.push(...problems.slice(0, SHOWN).map((detail) => ({ what: 'recording', detail })));
   if (problems.length > SHOWN) gaps.push({ what: 'recording', detail: `${problems.length - SHOWN} more problems` });
   if (dropped.values) gaps.push({ what: 'memory', detail: `${dropped.values} old values had to make room` });
   if (dropped.bodies) gaps.push({ what: 'memory', detail: `${dropped.bodies} old request bodies had to make room` });
+  const rest = onlyCounted(items);
+  if (rest)
+    gaps.push({
+      what: 'recording',
+      detail: `${rest} reads by name gave values that are only counted: of one line the first ${MOST_VALUES} different ones are told`,
+    });
   if (left)
     gaps.push({
       what: 'hidden',
       detail: `${left} ${left === 1 ? 'frame or worker' : 'frames or workers'} of an unknown site left out`,
     });
+  gaps.push(...messageGaps(items).map((detail) => ({ what: 'memory', detail })));
   return gaps;
 }
 export function heading(opened) {
@@ -79,7 +98,10 @@ const foundIn = ({ is, digits, as_long_as: like, looked_at: looked, numbers, bit
   ({
     short: 'too short to tell',
     cut: `only the first ${looked} values were looked at`,
-    numbers: `${numbers} whole numbers that lie evenly in ${bits} bits: ids, or the words of a cipher`,
+    numbers:
+      bits === 8
+        ? `${numbers} whole numbers below 256 that change by chance, but not as the bytes of a cipher do`
+        : `${numbers} whole numbers that lie evenly in ${bits} bits: ids, or the words of a cipher`,
     digest: `${digits} hex digits, as long as ${like} digest`,
     uuid: `${digits} hex digits, as long as ${like}`,
   })[is];
@@ -143,13 +165,15 @@ function cutBy(full, { kind }) {
   if (kind === 'take') return 'Something this page sent holds more values than are compared; this reading can be among the later ones'; // prettier-ignore
   return 'This holds more values than are compared; readings in the later ones are missing here';
 }
+const MESSAGES =
+  'What was sent here are messages. holds has the readings in them; which calls packed each one is not looked for';
 // What stood in the way of a full answer about this one event.
 function holesOf(opened, item) {
   const { raws, bodies } = opened.session;
   if (item.kind === 'send') {
-    if (!item.done) return 'The request has not ended yet, so what it holds is not compared; ask again';
-    if (bodies.get(item.id)?.messages)
-      return 'What was sent here are messages. holds has the readings in them; which calls packed each one is not looked for';
+    if (!item.done && item.method !== 'WebRTC')
+      return 'The request has not ended yet, so what it holds is not compared; ask again';
+    if (bodies.get(item.id)?.messages) return [MESSAGES, ...messageGaps([item])].join('. ');
     if (item.unfinished) return 'The request had not ended when the recording did, so its body can be cut';
     if (item.sentCut) return 'Part of what was sent was lost, so more can be in it';
     return item.sent && !bodies.has(item.id) ? 'What was sent is no longer in memory' : undefined;
@@ -166,8 +190,8 @@ export async function followEvent(opened, { event, limit = SHOWN }) {
     throw new Error('Only readings, requests, cookies, messages and WASM calls can be followed');
   const { into, holds, total, packed, full, cut } = await session.flows(item.id);
   const target = ({ to, ...hit }) => itemLine(opened, session.items[to - 1], hit);
-  const reading = ({ from, field, how, sure, recorded }) =>
-    itemLine(opened, session.items[from - 1], { field, how, sure, recorded });
+  const reading = ({ from, field, how, sure, recorded, message }) =>
+    itemLine(opened, session.items[from - 1], { field, how, sure, recorded, ...(message && { message }) });
   const hole = holesOf(opened, item);
   return {
     ...heading(opened),
@@ -211,17 +235,19 @@ function visitBefore(store, open, opened, page, against) {
   return null;
 }
 
+/** Of lists too long to be kept: what is behind their first names. */
+export const behindTheList = (others) =>
+  `Too many ${others.join(' and ')} to keep them all: behind the first ${MOST_NAMES} there are other ones than last time, and which is not known`;
+
 function changeSince(store, open, opened, page, against) {
   const before = visitBefore(store, open, opened, page, against);
   if (!before) return { note: 'No earlier recording of this page was found' };
   const [old, now] = [before.opened.session.visit(before.page.id).summary, opened.session.visit(page.id).summary];
-  const { since, same, ...lists } = compare(old, now);
-  const namesIn = (s) => [s.hosts, s.readings, s.cookies, Object.keys(s.scripts)];
-  const cut = [...namesIn(old), ...namesIn(now)].some((l) => l.length >= MOST_NAMES);
+  const { since, same, others, ...lists } = compare(old, now);
   return {
     since: new Date(since).toISOString(),
     ...(before.opened.instance && { instance: before.opened.instance }),
-    ...(cut && { cut: `Only the first ${MOST_NAMES} names of each kind are compared` }),
+    ...(others && { cut: behindTheList(others) }),
     same,
     ...lists,
   };

@@ -20,13 +20,14 @@ import {
 import { change, evaluate, isWhole, same, text, UNKNOWN, walk } from './formula.js';
 import { numbersOf } from './algorithm-runs.js';
 import { algorithmsIn } from './algorithms.js';
-import { Beginning, Guests } from './guests.js';
+import { Beginning, cellOf, Guests } from './guests.js';
 import { addressLists, blockOf, functionsOf, instructionsOf } from './instructions.js';
 import { NeverRan } from './never-ran.js';
 import { openParts } from './open-parts.js';
 import { Ref } from './shadow.js';
 import { isStandard } from './standard.js';
 import { structure } from './structure.js';
+import { joined } from './untried-ways.js';
 
 const str = JSON.stringify;
 
@@ -107,8 +108,10 @@ function asBlocks(b, helper, places) {
     const at = { id, pc: b.pc, body: body.map((s) => ({ ...s, pc: b.pc, pcs: [b.pc] })) };
     blocks.push(at);
     const split = (e) => {
-      if (e.test) return { test: condition(e.test), yes: split(e.yes), no: split(e.no), pcs: [b.pc] };
-      if (!e.body?.length) return e.returns ? { ...e, pcs: [b.pc] } : e;
+      if (!e.body?.length) {
+        if (e.test) return { test: condition(e.test), yes: split(e.yes), no: split(e.no), pcs: [b.pc] };
+        return e.returns ? { ...e, pcs: [b.pc] } : e;
+      }
       const side = `${b.id}/${blocks.length}`;
       block(side, e);
       return { go: side };
@@ -250,6 +253,17 @@ function ownLists(instructions) {
   return new Set([...own].filter(([, only]) => only).map(([key]) => key));
 }
 
+// Whether a list can only be reached by its own name. `current = lists[x]` may find each list that was once put into
+// another one, so writing to `current` can change it.
+function othersOf(instructions, tables) {
+  const formulas = instructions.flatMap(({ ways }) =>
+    ways.flatMap((w) => [...w.conditions.map(([f]) => f), ...w.calls, ...w.effects.flatMap((e) => [e.f, e.to])]),
+  );
+  const holders = formulas.flatMap((f) => [...walk(f)]).flatMap((g) => (g[0] === 'cell' ? [g[1]] : []));
+  const isOpen = holders.some((f) => !tables.isSet(f));
+  return (list) => tables.isSet(list) && (!isOpen || !tables.wasListed(list));
+}
+
 // Short names: Map text of a formula -> { name, kind, f }. `kind` is own (r3 is a variable), list, or variable.
 // `taken` are the names of lists and variables in all functions, `common` the variables that all of them share.
 function namesFor(formulas, places, program, initial, fixed, { taken, common, variables }) {
@@ -371,11 +385,16 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
   const lists = functions ? addressLists(explained) : new Set();
   const assumed = new Set();
   const leftOut = new Map(); // Check of the interpreter that never failed -> the addresses where it stands
-  const leave = (check, pc) => {
+  const rests = new Set(); // Those of them that nothing proves to be the interpreter's
+  const leave = (check, pc, isSure) => {
     assumed.add(check);
+    if (!isSure) rests.add(check);
     leftOut.set(check, (leftOut.get(check) ?? new Set()).add(pc));
   };
   const outputs = [...run.outputs.values()];
+  // A place that holds other things as well can be written over, and then a return goes somewhere else.
+  for (const key of functions?.from ?? [])
+    if (!lists.has(key)) rests.add(`an address to go back to left alone in ${text(JSON.parse(key))}`);
   const written = nodes.map((n) => blockOf(n, { fixed, operands, functions, lists, tables, leave, outputs }));
   // Where no step went, as far as the copy of the program tells.
   const unseen = new NeverRan(lifted, explained, made);
@@ -388,8 +407,19 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
       written.push(blockOf(n, { fixed, operands, functions, lists, tables, leave, outputs }));
     }
   }
+  const built = [...fixed, ...made.keys]; // What stands in the code as a number, or not at all
+  for (const b of written) {
+    for (const w of b.ways) {
+      const [from, to] = [found.get(b.id), found.get(w.end.go)];
+      if (!to || w.end.call || typeof w.way.ends === 'string') continue;
+      const entry = joined(from, w.way, to, built, made.untried);
+      if (entry) w.end = { ...w.end, go: entry.id };
+      else w.end = { stop: `never went from ${from.pc} to ${to.pc}, where something can be different` };
+    }
+  }
   const own = ownLists(written);
-  for (const key of own) if (isShared(JSON.parse(key))) own.delete(key);
+  const isOther = othersOf(written, tables);
+  for (const key of own) if (isShared(JSON.parse(key)) || !isOther(JSON.parse(key))) own.delete(key);
   const places = new Places(own, guests.shared);
   const instructions = written.map((b) => withoutNameless(b, places));
   let helpers = 0;
@@ -414,7 +444,10 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
   for (const [id, blocks] of bodies) bodies.set(id, join(blocks, id === 'main' ? entry : id));
   let live = shortest(bodies, places, entry);
   const elsewhere = guest === guests.main ? guests.elsewhere : [];
-  const changing = listsWritten(explained);
+  const targets = listsWritten(explained);
+  // Writing to `lists[x]` can change any list that lies in another one.
+  const reachesOthers = [...targets].some((key) => !tables.isSet(JSON.parse(key)));
+  const isChanging = (list) => targets.has(str(list)) || (reachesOthers && tables.wasListed(list));
   // Entries of the program, where its operands are put together from pieces of them.
   const ofProgram = (f) => {
     if (f[0] !== 'cell' || !isNum(f[2]) || !(run.memory instanceof Ref)) return undefined;
@@ -424,9 +457,10 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
     return typeof v === 'number' && others.every((x) => x === v) ? num(v) : undefined;
   };
   const known = (f) =>
-    globalOf(f, starts, lifted.globals) ??
-    (changing.has(str(f[1])) ? undefined : ofProgram(f)) ??
-    (changing.has(str(f[1])) ? undefined : sameEverywhere(f, starts, elsewhere, assumed));
+    globalOf(f, starts, lifted.globals, rests) ??
+    (f[0] === 'cell' && isChanging(f[1])
+      ? undefined
+      : (ofProgram(f) ?? sameEverywhere(f, starts, elsewhere, { assumed, rests })));
   if (settle(bodies, live, known)) live = shortest(bodies, places, entry);
   const formulas = [...bodies.values()].flatMap(formulasOf);
   const names = namesFor(formulas, places, run.memory, initial, fixed, naming);
@@ -440,6 +474,7 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
     lines: () => linesOf(bodies, entry, names),
     missing,
     assumed,
+    rests,
     leftOut,
     needs: needsOf(formulas, names, live, writtenIn(bodies)),
     listing: () => listing(instructions, found, names),
@@ -514,7 +549,10 @@ export function decompile(lifted, explained, { run: index = 0, others = [] } = {
     text: check,
     pcs: [...new Set(all.flatMap(([, pcs]) => [...pcs]))],
   }));
+  // What the program takes for granted because it was the same each time.
+  const rests = [...new Set(parts.flatMap((f) => [...f.rests]))].map((check) => `${check}: so it was each time`);
   const inside = [...declared(starts), ...main.inner.flatMap((f) => f.text()), ...main.lines()];
+  if (hasAssumed(inside)) rests.push('a value marked as assumed was the same each time');
   const lines = [
     { text: `function vm(${heading}) {` },
     ...assumptions(leftOut.length, inside),
@@ -535,6 +573,7 @@ export function decompile(lifted, explained, { run: index = 0, others = [] } = {
     listing: listed,
     missing: [...new Set(parts.flatMap((f) => f.missing))],
     assumed,
+    rests,
     leftOut,
     functions: parts.reduce((sum, f) => sum + f.subroutines, parts.length - 1),
   };
@@ -542,9 +581,10 @@ export function decompile(lifted, explained, { run: index = 0, others = [] } = {
 // The code joins texts with + as the script would, but whoever reads it has to know that this was never recorded.
 const onlyNumbers = ({ onlyAdded = [] }) =>
   onlyAdded.length ? [`+ was only seen with numbers, in opcode ${onlyAdded.join(', ')}: with a text it joins`] : [];
+const hasAssumed = (lines) => lines.some((l) => l.text.includes('/* assumed */'));
 // What the code takes for granted, at its top. The summary of the vm command names each check.
 function assumptions(checks, lines) {
-  const isMarked = lines.some((l) => l.text.includes('/* assumed */'));
+  const isMarked = hasAssumed(lines);
   const assumed = 'assumed: it was the same each time this ran, but nothing proves that it is a constant';
   const left = `left out: ${checks} check${checks > 1 ? 's' : ''} of the interpreter that never went another way`;
   // `about` tells a view that this line stands for the list `leftOut`.
@@ -596,14 +636,15 @@ function guestText(f, { all, guests, main, start, naming }) {
       continue;
     }
     const at = place[0] === 'cell' && isNum(place[2]) ? place[2][1] : undefined;
-    const from = beginning.find(beginning.valuesOf(place), name, { at });
+    const from = beginning.find(beginning.valuesOf(place), name, { at, cells: beginning.cellsOf(place) });
     if (from === null) unclear.push(name);
     // The same list has the same name everywhere.
     if (kind === 'list' && naming.taken.has(from)) f.names.get(str(place)).name = from;
     else if (from !== name) starts.push(from === 'undefined' || from === null ? name : `${name} = ${from}`);
   }
   if (f.guest.runs.some((r) => !Object.is(r.gave, r.got))) unclear.push('the result');
-  const { taken } = beginning;
+  const { taken, guessed } = beginning;
+  for (const name of guessed) f.rests.add(`${name} of ${f.guest.name} being what it was called with`);
   const count = Math.max(0, ...taken.keys());
   const args = Array.from({ length: count }, (_, k) => taken.get(k + 1) ?? `_${k + 1}`);
   home.inner.push(f);
@@ -670,17 +711,21 @@ function joinedListing(listings) {
 }
 
 // The name of an object of the browser, such as Math, that every run found in this place.
-function globalOf(f, starts, globals) {
+// One that was given to the interpreter can be another one next time.
+function globalOf(f, starts, globals, rests) {
   const values = starts.map(({ run, initial }) => evaluate(f, initial.at({ program: run.memory })));
   const nameOf = (v) => (v instanceof Ref ? globals.get(v.id) : undefined);
   const known = new Set(values.filter((v) => v !== UNKNOWN).map(nameOf));
   const [name] = known;
-  return known.size === 1 && isStandard(name) ? ['global', name] : undefined;
+  if (known.size !== 1 || !isStandard(name)) return undefined;
+  const isOwn = ({ run, initial }) => run.asNamed.has(cellOf(f, initial.at({ program: run.memory })));
+  if (!starts.every(isOwn)) rests.add(`${text(f)} being ${name}`);
+  return ['global', name];
 }
 // An interpreter can keep the constants of its program in a list of their own. An entry of a list that no instruction
 // writes to is taken for one if it was the same in every recording. Nothing proves that, so it is marked in the code.
 // Everything else, such as the length of a text that was given, stays what it is: where it came from is known.
-function sameEverywhere(f, starts, elsewhere, assumed) {
+function sameEverywhere(f, starts, elsewhere, { assumed, rests }) {
   if (!elsewhere.length || f[0] !== 'cell' || !isNum(f[2]) || typeof f[2][1] !== 'number') return undefined;
   const isList = f[1][0] === 'var' || f[1][0] === 'object' || (f[1][0] === 'cell' && f[1][1][0] === 'object');
   if (!isList) return undefined;
@@ -690,6 +735,7 @@ function sameEverywhere(f, starts, elsewhere, assumed) {
   const [v] = known;
   if (!seenThere || v instanceof Ref || typeof v === 'symbol' || !known.every((x) => Object.is(x, v))) return undefined;
   assumed.add(`${text(num(v))} is a constant: ${text(f)} was the same in every recording`);
+  rests.add(`${text(f)} being ${text(num(v))}`); // The mark in the code goes when it is calculated with
   return Object.assign(num(v), { 2: 'assumed' });
 }
 // The lists that any instruction of the VM writes to: registers, stacks and memory.

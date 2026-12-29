@@ -10,6 +10,7 @@
 // protected function gives without a VM.
 import vm from 'node:vm';
 
+const GUARD = 120_000; // Milliseconds, only for a sample that never ends
 const MOST_STEPS = 400_000;
 const KEPT = 3; // States kept for each address and input
 
@@ -325,7 +326,7 @@ export function watchedLayer(tool, about, script) {
     walk(args) {
       globalThis.$ran = Object.assign([], { size: about.size ?? last.at + 1 });
       // In a function, because the sample gets a platform of its own.
-      vm.runInThisContext(`(() => { ${WATCHED[tool](script(args))} })()`, { timeout: 5000 });
+      vm.runInThisContext(`(() => { ${WATCHED[tool](script(args))} })()`, { timeout: GUARD });
       delete globalThis.window;
       const ran = globalThis.$ran.filter(([at]) => instructions.has(at));
       for (const [at, number] of ran) if (number !== undefined) note(at, number);

@@ -7,7 +7,7 @@ import { channel, readRights } from './channel.js';
 import { importRecording } from './import.js';
 import { filesOf } from './opened.js';
 import { recordAt } from './record-at.js';
-import { readRun, tapeOf } from './replay.js';
+import { copyToReplay, readRun, tapeOf } from './replay.js';
 import { Session } from './session.js';
 import { Store } from './store.js';
 import { readTapes } from './tape.js';
@@ -65,7 +65,7 @@ export function borrow(files) {
 // One replay in a browser of its own, with a store of its own that is removed afterwards.
 export async function replayRun(store, id, { stop, visible = false }) {
   const room = Store.temporary();
-  const copy = room.instance(store.copyInstance(id, room));
+  const copy = copyToReplay(store, id, room);
   const files = {
     'C1 rules.json': JSON.stringify({ watch: [], stop }),
     'C1 agents.json': JSON.stringify({ level: 'act', sites: [], hidden: [] }),

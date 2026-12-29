@@ -7,6 +7,12 @@ export function siteOf(url) {
 export const HIDDEN = 'hidden';
 /** Whose the content of an address is: that of a blob names the site inside. For what is hidden from agents. */
 export const siteInside = (url) => siteOf(String(url ?? '').replace(/^(blob:|filesystem:)+/i, ''));
+const IN_HEADER = /(?:[a-z]+:)?\/\/[^\s"',;<>]+/gi;
+const whole = (address) => address.replace(/^\/\//, 'https://');
+/** The addresses a header names: a server the next one, and a browser the last one. */
+export const addressesIn = (value) => (String(value).match(IN_HEADER) ?? []).map(whole);
+/** The header with `other(address)` in place of each of them that has another. */
+export const readdressed = (value, other) => value.replace(IN_HEADER, (address) => other(whole(address)) ?? address);
 // A browser opens shop.example. with its last dot as the same site, so that no list can be got past with it.
 const plain = (host) => host.replace(/\.+(?=:|$)/, '').toLowerCase();
 // People also write ".example.com" and "*.example.com" for a site and all names under it.

@@ -18,7 +18,8 @@ const summary = b => `<${b.length} bytes sha256:${createHash('sha256').update(b)
 
 const ABSENT = '<absent>';
 // What was sent besides the values: the order of names, and the bytes. Told only where it differs.
-const ORDER = Symbol('order'), BYTES = Symbol('bytes');
+const ORDER = Symbol('order'), BYTES = Symbol('bytes'), HEADERS = Symbol('headers');
+const LONG = 200; // Letters of an address without a host that are shown
 
 // `a.b` as one name must not look like b in a, and "1" in JSON is not 1.
 const below = (at, name) => /[.(]/.test(name) ? `${at}[${JSON.stringify(name)}]` : `${at}.${name}`;
@@ -46,25 +47,84 @@ function flatten(v, at, out, depth = 0) {
   } else put(out, at, typeof v === 'string' && !(depth ? isAmbiguous(v) : v === ABSENT) ? v : JSON.stringify(v));
 }
 
+// Beside the fields: { order: place -> names in their order, bytes: place -> what identifies the text }.
+export const shapeOf = f => ({ order: f[ORDER], bytes: f[BYTES] });
+
+// The part of an address that names the request, and what is left of it. Not every address has a host.
+function addressOf({ method, url }) {
+  const u = URL.parse(url);
+  if (/^(https?|wss?):$/.test(u?.protocol)) return { base: `${method} ${u.origin}${u.pathname}`, search: u.search };
+  const scheme = /^[a-z][\w+.-]*:/i.exec(url)?.[0] ?? '';
+  // The rest of a blob: address is a random number.
+  const rest = scheme === 'blob:' ? `${u?.origin}` : url.slice(scheme.length);
+  return { base: `${method} ${scheme || 'no address'}`, search: '', rest: rest.length > LONG ? summary(Buffer.from(rest)) : rest };
+}
+
 export function fields(store, instance) {
-  const out = { [ORDER]: {}, [BYTES]: {} }, count = {};
+  const out = { [ORDER]: {}, [BYTES]: {}, [HEADERS]: {} }, count = {};
   for (const r of store.all("SELECT * FROM requests WHERE instance=? AND type<>'Preflight' ORDER BY id", instance)) {
-    if (!/^https?:/.test(r.url)) continue;
-    const u = new URL(r.url), base = `${r.method} ${u.origin}${u.pathname}`;
+    const { base, search, rest } = addressOf(r);
     const n = count[base] = (count[base] ?? 0) + 1, key = `${base}#${n}`;
     out[`${key} status`] = String(r.status ?? r.error);
-    out[BYTES][`${key} query`] = summary(Buffer.from(u.search));
-    for (const [k, v] of Object.entries(formFields(u.search.slice(1)))) flatten(v, `${key} query.${k}`, out);
-    for (const [k, v] of Object.entries(JSON.parse(r.req_headers ?? '{}'))) out[`${key} header.${k.toLowerCase()}`] = String(v);
+    if (rest !== undefined) out[`${key} address`] = rest;
+    else out[BYTES][`${key} query`] = summary(Buffer.from(search));
+    for (const [k, v] of Object.entries(formFields(search.slice(1)))) flatten(v, `${key} query.${k}`, out);
+    const headers = JSON.parse(r.req_headers ?? '{}');
+    out[HEADERS][`${key} headers`] = Object.keys(headers);
+    for (const [k, v] of Object.entries(headers)) out[`${key} header.${k.toLowerCase()}`] = String(v);
     if (!r.req_body) continue;
-    const body = store.get(r.req_body);
-    if (!isText(body)) { out[`${key} body`] = summary(body); continue; }
-    out[BYTES][`${key} body`] = summary(body);
-    const s = body.toString();
-    if (isForm(s)) for (const [k, v] of Object.entries(formFields(s))) flatten(v, `${key} body.${k}`, out);
-    else flatten(s, `${key} body`, out);
+    flattenBody(out, `${key} body`, store.get(r.req_body));
+  }
+  for (const { at, body } of messages(store, instance)) flattenBody(out, at, body);
+  return out;
+}
+function flattenBody(out, at, body) {
+  if (!isText(body)) {
+    out[at] = summary(body);
+    return;
+  }
+  out[BYTES][at] = summary(body);
+  const s = body.toString();
+  if (isForm(s)) for (const [k, v] of Object.entries(formFields(s))) flatten(v, `${at}.${k}`, out);
+  else flatten(s, at, out);
+}
+
+const CONTROL = '(8,9,10)'; // Close, ping and pong, which no page sends
+// How the two computers of WebRTC found each other. The page does not send it, or sends it itself as something else.
+const isSetup = (url, body) => url === 'webrtc:connection' && /^(v=0|candidate:|$)/.test(body.subarray(0, 10).toString());
+// What the page sent through WebSockets, WebTransport and data channels, each message with its place in its connection.
+function messages(store, instance) {
+  const count = {}, out = [];
+  for (const f of store.all(`SELECT * FROM frames WHERE instance=? AND direction='sent' AND opcode NOT IN ${CONTROL} ORDER BY id`, instance)) {
+    const url = f.url ?? '', body = store.get(f.body);
+    if (isSetup(url, body)) continue;
+    const base = connection(url);
+    count[base] = (count[base] ?? 0) + 1;
+    out.push({ at: `${base} message#${count[base]} data`, body });
   }
   return out;
+}
+function connection(url) {
+  if (url.startsWith('webrtc:')) return `WebRTC webrtc:${encodeURIComponent(url.slice('webrtc:'.length))}`;
+  if (!url) return 'WebSocket (unknown)'; // Opened before the recording began
+  const { protocol, host, pathname } = new URL(url);
+  return `${/^wss?:$/.test(protocol) ? 'WebSocket' : 'WebTransport'} ${protocol}//${host}${pathname}`;
+}
+const MESSAGE = /^(Web(?:Socket|Transport|RTC) \S+) message#\d+(?= data)/;
+/** { connection, message } of a field that came from messages(), otherwise undefined. */
+export function messageOf(field) {
+  const [message, at] = MESSAGE.exec(field) ?? [];
+  return message && { connection: at, message };
+}
+
+/** What `diff` does not look at in these runs. */
+export function notCompared(store, ids) {
+  const isOrdered = ids.every(i => JSON.parse(store.instance(i)?.config ?? '{}').recorded);
+  const hasReceived = ids.some(i => store.all("SELECT 1 FROM frames WHERE instance=? AND direction='received' LIMIT 1", i).length);
+  return [
+    ...(isOrdered ? [] : ['the order of headers, which was not recorded']),
+    ...(hasReceived ? ['the messages of sockets that the page received'] : []),
+  ];
 }
 
 // constant: same everywhere. machine: stable within each group, differs between them. signal: changes from run to run.
@@ -82,6 +142,14 @@ export function diff(store, a, b = []) {
   const list = keys.map(field => told(field, f => f[field] ?? ABSENT));
   const every = what => [...new Set(groups.flat().flatMap(f => Object.keys(f[what])))].sort();
   const isOther = f => f.kind !== 'constant';
+  // Only our own recorder keeps the order in which headers were sent; the debugging protocol sorts them.
+  const isOrdered = [...a, ...b].every(i => JSON.parse(store.instance(i)?.config ?? '{}').recorded);
+  for (const at of every(HEADERS)) {
+    const lists = groups.flat().map(f => f[HEADERS][at]?.map(name => name.toLowerCase()).toSorted().join('\n'));
+    if (new Set(lists).size > 1) continue; // One that came or went is told above
+    const sent = f => isOrdered ? f[HEADERS][at] : f[HEADERS][at].toSorted((x, y) => x.toLowerCase() < y.toLowerCase() ? -1 : 1);
+    list.push(...[told(`${at} (${isOrdered ? 'order and case' : 'case'} of names)`, f => sent(f).join(', '))].filter(isOther));
+  }
   // Names that came or went are told above, so only the same names in another order count here.
   for (const at of every(ORDER)) {
     const orders = groups.flat().map(f => f[ORDER][at]);

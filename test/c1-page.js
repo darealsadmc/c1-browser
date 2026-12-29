@@ -7,6 +7,7 @@ import path from 'node:path';
 import { Cdp } from '../src/cdp.js';
 import { findBrave } from '../src/browser.js';
 import { copyInterface } from '../scripts/interface.js';
+import { clear } from './clear.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 export const skip = !fs.existsSync(path.join(path.dirname(findBrave()), 'c1-interface')) && 'this browser has no C1 page';
@@ -36,21 +37,7 @@ export async function start(t, { profile: given, args = [], url = 'about:blank' 
   t.after(async () => {
     proc.kill();
     await exited;
-    // Its helper processes end a little later, and hold on to their files until then. The retries of rmSync() do not
-    // cover that: on Windows it gives up at the first EPERM.
-    for (let left = 80; ; left--) {
-      try {
-        fs.rmSync(profile, { recursive: true, force: true });
-        return;
-      } catch (e) {
-        // On a full computer they can take over a minute. What the test found stands all the same.
-        if (!left) {
-          t.diagnostic(`Left behind, still in use: ${profile} (${e.code})`);
-          return;
-        }
-        await sleep(250);
-      }
-    }
+    await clear(t, profile);
   });
   const portFile = path.join(profile, 'DevToolsActivePort');
   for (let i = 0; i < 100 && !fs.existsSync(portFile); i++) await sleep(100);
@@ -80,12 +67,21 @@ export async function start(t, { profile: given, args = [], url = 'about:blank' 
   };
   return { profile, open, close, attach, targets };
 }
+// While a page loads there can be nothing yet, and `wanted` asks that for a field.
+function isThere(wanted, value) {
+  if (value !== undefined && value !== null) return wanted(value);
+  try {
+    return wanted(value);
+  } catch {
+    return false;
+  }
+}
 // Asks again and again, for 12 seconds if nobody says otherwise.
 export async function until(what, ask, wanted, seconds = 12) {
   let last;
   for (let i = 0; i < 5 * seconds; i++) {
     last = await ask().catch(e => e.message);
-    if (wanted(last)) return last;
+    if (isThere(wanted, last)) return last;
     await sleep(200);
   }
   throw new Error(`${what}: ${JSON.stringify(last)}`);

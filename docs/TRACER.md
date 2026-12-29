@@ -251,7 +251,7 @@ its opcodes. Decompiled, they are the original functions again and right for inp
 What that took, none of it made for this tool: loops of a handler that only the program decides are carried out (`src/unroll.js`), objects
 that are found the same way in the whole run get one name, arguments put into an array for `apply()` become a call, what the program
 began with becomes a parameter, and what is read from its memory afterwards becomes the result. Checks of the interpreter on tables that
-never change are left out if they never failed; `decompile()` lists them as `assumed`, because another input could still fail one.
+never change are left out if they never failed. The program is then called `assumed`, because another input could still fail one.
 With a second recording, an entry of a list that no instruction writes to becomes a constant if it was the same both times. In the code it
 is marked, `3 /* assumed */`, and the first lines say what is assumed and how many checks are left out. A field such as `s.length` or a value
 that was given always stays under the name of its source.
@@ -314,6 +314,55 @@ A program calls its own functions in one of two ways.
 
 Limits: a number that a function object keeps from where it was made is not found. A list that a function finds empty is taken for a new one if it
 was never seen before the call. A function that never ran is not in the code.
+
+### Constants in the code of a handler
+
+A handler can look its constant up in a list that its code spells out: `r[a] = [true, false, null][c[p++]]`. V8 copies such a list from
+the constants of the function, and the trace does not hold them. `src/literal-contents.js` reads them in the text of the script, if the
+recording has it: the literal that fits is the one whose other entries are exactly those that the bytecodes behind it write. If two of
+them fit and hold different constants, or V8 could treat an entry in two ways, nothing is said.
+
+What is left goes by what was read. `src/code-literals.js` collects in the first walk what was read from the copies of one place. Each copy begins the same, so an entry that was read once is a constant of the code; that is a rule of the language
+and no guess. It holds only for a list that is never handed on, kept or compared. An entry that nobody read stops the program:
+`stopped("never read this entry of a list in the code")`.
+
+### What was the same each time
+
+A recording shows what happened, not what must happen. "It was the same in all recorded visits" is no reason to build a
+value into the program, and neither is "it was so most of the time": one visit that differs is enough. What the lift does
+with each thing that never changed:
+
+| What was the same | What the lift does | State |
+| --- | --- | --- |
+| The key of an address, the number of a handler | Taken only if it never differs at that address and nothing the input chose is in it | `checked` |
+| The answer to a question | The question goes only if its formula always says the same, for every value. Otherwise it stays, and the other way stops | `checked` |
+| Which of two places of a list were meant | They are compared in the code. If they are the same one, or another one than recorded, it stops | `checked` |
+| Where a jump, a call or a return goes | Built in only if the address is an operand of the program. A calculated one is asked for, others stop | `checked` |
+| An object, list or function | Built in only if the input did not choose it. Then its identity is asked for | `checked` |
+| Key and stack height where a way that never ran joins another | Not joined if they are not known to be the same. The way stops there | `checked` |
+| A constant that is equal to an argument | It is a constant if it stands in the interpreter's own code, see `began` in `src/lift.js` | `checked` |
+| The same, where nobody knows where the number came from | Taken for the argument | `assumed` |
+| A check of the interpreter on a place it computes | Left out, and named | `assumed` |
+| An entry of a list that no instruction can write to, in two recordings | A constant, marked in the code | `assumed` |
+| An argument that was the same number at each call | A constant, marked in the code | `assumed` |
+| An object of the browser that lay in a place of the program | Its name, unless the script itself names it there: then nothing is assumed | `assumed` |
+| An address to go back to, in a list that holds other things as well | Taken to be untouched | `assumed` |
+
+`assumed` is a program that gave the recorded result, with a list of what it rests on. The list stands before the program.
+
+These go by what was recorded as well, and are right:
+
+- Bytes of the program: the list is never written to, or the lift does not call it the program.
+- The opcode a byte stands for on a way that never ran: it was seen elsewhere with the same byte, and with one meaning only.
+- What chooses a place to look at, such as "most steps", "half of the visits" or "one after another" in `src/lift.js`,
+  `src/call-sites.js` and `src/is-vm.js`. The result of the program judges that choice.
+
+Limits. The height a real stack begins with and the entry address of the main program are those of the recorded call; the
+parameters of the program show them. An error of the browser that nobody caught in the recording leaves the program as an
+error. A variable that was `undefined` at the beginning is not marked. A function whose memory is variables of the
+interpreter, and not a list, still tells arguments by their value.
+
+The small VMs in `bench/input-choices.js` have one such thing each and are in the quick check of the benchmark.
 
 ### Code that never ran
 
@@ -645,8 +694,9 @@ taken over carries its old place through all rounds (`src/origins.js`), also thr
 | `is_exact: true` | exactly this place. `false`: what is left of the statement around it; without `stands_at` nothing is left |
 
 A value that was put in stands for the place that used it, not for the list it came from. `--out FILE --map FILE` writes the same as a source map,
-which DevTools and editors read. `src/synced-source.js` is the data for a view of both sides: `lines()`, `toReadable(place)` and
-`toOriginal(place)`. Places count from 1 inside of the script; an inline script of a page begins further down in its file. Of a script that was
+which DevTools and editors read. The C1 page reads it as well: dropped there, it shows
+the readable code beside the original in the Code view (`x_c1` in the map holds what that needs). `src/synced-source.js` is the data behind it:
+`lines()`, `toReadable(place)` and `toOriginal(place)`. Places count from 1 inside of the script; an inline script of a page begins further down in its file. Of a script that was
 packed into a text, the original is the text that was taken out. A script that has the characters U+E8A0 to U+E8A3 itself cannot be followed.
 
 ## Two versions of a script

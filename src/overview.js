@@ -1,7 +1,7 @@
 import { FOLDED, foldChain } from './fold-chain.js';
 import { separate } from './comments.js';
 import { isOurs } from './cause.js';
-import { isFailed } from './counts.js';
+import { differentIn, isFailed } from './counts.js';
 import { show } from './engine.js';
 import { filesOf } from './opened.js';
 import { recordAt } from './record-at.js';
@@ -92,19 +92,33 @@ const pageNumber = (pages, id) => { const n = pages.findIndex(p => p.id === id);
 
 // Everything the page compiled, with who made the code that was made while running.
 export function scripts(store, { id, kind, after = 0, limit = 50 }) {
-  const { pages } = session(store, id), list = store.all('SELECT * FROM scripts WHERE instance=? AND id>? ORDER BY id', id, after).filter(s => !kind || s.kind === kind);
-  return { total: list.length, scripts: list.slice(0, limit).map(s => ({ script: s.id, page: pageNumber(pages, s.target), kind: s.kind, url: s.url, size: store.get(s.hash).length, hash: s.hash, ...(s.stack && { made_by: by(JSON.parse(s.stack)[0]) }), ...(s.failed && { failed: 'syntax error; it never ran' }), ...(s.world && { extension: s.world }) })), ...(list.length > limit && { more: `after: ${list[limit - 1].id}` }) };
+  const { pages } = session(store, id), all = store.all('SELECT * FROM scripts WHERE instance=? ORDER BY id', id).filter(s => !kind || s.kind === kind), list = all.filter(s => s.id > after);
+  return { total: all.length, scripts: list.slice(0, limit).map(s => ({ script: s.id, page: pageNumber(pages, s.target), kind: s.kind, url: s.url, size: store.get(s.hash).length, hash: s.hash, ...(s.stack && { made_by: by(JSON.parse(s.stack)[0]) }), ...(s.failed && { failed: 'syntax error; it never ran' }), ...(s.world && { extension: s.world }) })), ...(list.length > limit && { more: `after: ${list[limit - 1].id}` }) };
 }
 
-const SENSORS = [['mouse', /mouse|click|contextmenu|drag/i], ['pointer', /pointer/i], ['touch', /touch/i], ['keyboard', /key|input/i], ['scrolling', /scroll|wheel|page[XY]Offset/i], ['motion', /device|motion|orientation|acceleration/i], ['gamepad', /gamepad/i], ['focus', /focus|blur/i]];
+const SENSORS = [
+  ['clipboard', /^listener for (copy|cut|paste)$/],
+  ['scrolling', /scroll|wheel|page[XY]Offset/i],
+  ['mouse', /mouse|click|contextmenu|drag|^listener for drop/i],
+  ['pointer', /pointer/i],
+  ['touch', /touch|gesture/i],
+  ['keyboard', /key|input|composition/i],
+  ['selection', /select/i],
+  ['motion', /device|motion|orientation|acceleration/i],
+  ['gamepad', /gamepad/i],
+  ['focus', /focus|blur/i],
+];
+const sensorOf = ({ name }) => SENSORS.find(([, r]) => r.test(name))?.[0];
+// The group of an event names most of them. Some listeners stand under "Page events" there, also in saved sessions.
+const isOfVisitor = (x) => x.group === 'Movement and input' || (x.group === 'Page events' && !!sensorOf(x));
 // What a page samples of its visitor's movements: what it listens for, which fields it reads, and which line does it.
 export const sensors = (store, id) => sensorsOf(saved(store, id));
-export function sensorsOf({ pages, items }) {
-  const of = items.filter(x => x.kind === 'take' && x.group === 'Movement and input' && !x.world);
+export function sensorsOf({ pages, items }, different = differentIn) {
+  const of = items.filter(x => x.kind === 'take' && !x.world && isOfVisitor(x));
   return {
     pages: [...Map.groupBy(of, x => pageNumber(pages, x.page) ?? x.site ?? null)].map(([page, list]) => ({
       page, ...(typeof page === 'number' && { url: pages[page - 1].url }),
-      sensors: [...Map.groupBy(list, x => SENSORS.find(([, r]) => r.test(x.name))?.[0] ?? 'any event')].map(([sensor, takes]) => {
+      sensors: [...Map.groupBy(list, x => sensorOf(x) ?? 'any event')].map(([sensor, takes]) => {
         const reads = Map.groupBy(takes.filter(x => !x.name.startsWith('listener for ')), x => x.name);
         return {
           sensor,
@@ -113,7 +127,7 @@ export function sensorsOf({ pages, items }) {
             const lines = new Map(), read = l.filter(x => x.how !== 'kept reading'), total = Math.max(0, ...l.filter(x => x.how === 'kept reading').map(x => x.count));
             for (const x of read) lines.set(place(x.who), (lines.get(place(x.who)) ?? 0) + x.count);
             const seen = [...lines.values()].reduce((a, b) => a + b, 0);
-            return { field, at_least: Math.max(seen, total), values: new Set(read.map(x => x.value)).size, by: top([...lines].sort((a, b) => b[1] - a[1]).map(([w, n]) => both(`${w} (${n})`, { count: n, who: fromPage('script', { where: w }) })), 5), event: l[0].event };
+            return { field, at_least: Math.max(seen, total), values: different(read), by: top([...lines].sort((a, b) => b[1] - a[1]).map(([w, n]) => both(`${w} (${n})`, { count: n, who: fromPage('script', { where: w }) })), 5), event: l[0].event };
           }).sort((a, b) => b.at_least - a.at_least),
         };
       }),
@@ -203,8 +217,8 @@ export function overviewOf({ about: which, pages, started, items: everything, sc
 export const events = (store, { id, ...o }) => eventsOf(saved(store, id), o);
 export function eventsOf({ pages, started, items }, { kind, text, page, after = 0, limit = 50 }) {
   const low = text?.toLowerCase();
-  const hits = items.filter(x => x.event > after && (!kind || x.kind === kind) && (!page || pageNumber(pages, x.page) === page) && (!low || `${said(x)} ${place(x.who)} ${x.worker ?? ''}`.toLowerCase().includes(low)));
-  return { total: hits.length, events: hits.slice(0, limit).map(x => line(x, { event: x.event, ms: x.at - started, page: pageNumber(pages, x.page), ...(x.worker && { worker: x.worker }), ...(x.world && { extension: x.world }) })), ...(hits.length > limit && { more: `after: ${hits[limit - 1].event}` }) };
+  const all = items.filter(x => (!kind || x.kind === kind) && (!page || pageNumber(pages, x.page) === page) && (!low || `${said(x)} ${place(x.who)} ${x.worker ?? ''}`.toLowerCase().includes(low))), hits = all.filter(x => x.event > after);
+  return { total: all.length, events: hits.slice(0, limit).map(x => line(x, { event: x.event, ms: x.at - started, page: pageNumber(pages, x.page), ...(x.worker && { worker: x.worker }), ...(x.world && { extension: x.world }) })), ...(hits.length > limit && { more: `after: ${hits[limit - 1].event}` }) };
 }
 
 // The chain runs from the event back to what started it. A gap is a place where the recording does not know.

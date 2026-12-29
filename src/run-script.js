@@ -7,7 +7,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 
 const HOOK = () => process.env.C1_HOOK ?? 'C:/src/c1/hook-test-engine';
-const PATIENCE = 10_000;
+const PATIENCE = 120_000; // Milliseconds, only for what never ends: a program that is checked counts its rounds
 const LARGEST = 1 << 24; // Characters it may print
 
 /** Whether the V8 test program is there. */
@@ -15,7 +15,7 @@ export const canRun = () => fs.existsSync(path.join(HOOK(), 'run.exe'));
 
 /**
  * `source` ends with a text in one line of plain letters, see src/recorded-result.js.
- * Gives that text, or null if the script failed or took too long.
+ * Gives that text, or null if the script failed or did not end.
  */
 export async function resultOf(source) {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-run-'));

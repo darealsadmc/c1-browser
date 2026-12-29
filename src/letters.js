@@ -1,5 +1,5 @@
-// The other ways in which a server can write a letter: \xfc and \u00fc in a script, &uuml; and &#252; in HTML. For a
-// whole text and one layer; src/spellings.js reads every layer of any piece.
+// The other ways in which a server can write a letter: \xfc, \u00fc, \374 and \/ in a script, &uuml; and &#252; in
+// HTML. For a whole text and one layer; src/spellings.js reads every layer of any piece.
 
 // Names of U+00A0 to U+00FF, in their order, as HTML has them.
 const LATIN =
@@ -34,14 +34,21 @@ export const NAMED = new Map([
 ]);
 const MOST = 0x10ffff;
 const letter = (code) => (code <= MOST ? String.fromCodePoint(code) : undefined);
-const SIGN = /\\x([\da-f]{2})|\\u([\da-f]{4})|\\u\{([\da-f]{1,6})\}|&#(\d{1,7});|&#x([\da-f]{1,6});|&(\w{2,8});/gi;
+const BEHIND = { b: '\b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v' }; // Any other sign behind a \ is itself
+const SIGN =
+  /\\x([\da-f]{2})|\\u([\da-f]{4})|\\u\{([\da-f]{1,6})\}|&#(\d{1,7});|&#x([\da-f]{1,6});|&(\w{2,8});|\\([0-3][0-7]{2})|\\(["'`/\\bfnrtv])/gi;
+
+const codeOf = (hex, decimal, octal) => (decimal ? Number(decimal) : octal ? parseInt(octal, 8) : parseInt(hex, 16));
 
 /** The text with these letters written as themselves, or undefined when it has none. */
 export function spelledOut(text) {
   let isOther = false;
-  const out = text.replace(SIGN, (sign, x, u, braces, decimal, hex, name) => {
-    const code = x ?? u ?? braces ?? hex;
-    const made = name ? NAMED.get(name) : letter(decimal ? Number(decimal) : parseInt(code, 16));
+  const out = text.replace(SIGN, (sign, x, u, braces, decimal, hex, name, octal, own) => {
+    const made = own
+      ? (BEHIND[own] ?? own)
+      : name
+        ? NAMED.get(name)
+        : letter(codeOf(x ?? u ?? braces ?? hex, decimal, octal));
     if (made === undefined) return sign;
     isOther = true;
     return made;

@@ -8,10 +8,11 @@ import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { Store } from '../src/store.js';
+import { clear } from './clear.js';
 
 test('programs that open and write one new store at once wait for each other', { timeout: 60000 }, async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-store-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  t.after(() => clear(t, dir));
   const code = `import { Store } from ${JSON.stringify(pathToFileURL(path.join(import.meta.dirname, '../src/store.js')).href)};
     while (Date.now() < Number(process.argv[2])); // All at the same moment
     const s = new Store(process.argv[1]);
@@ -32,7 +33,7 @@ test('programs that open and write one new store at once wait for each other', {
 
 test('a column that another program adds at the same moment is no error', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-store-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  t.after(() => clear(t, dir));
   let other = null;
   // The other program is quicker: it writes between the first look at the table and what follows from it.
   class Slower extends Store {

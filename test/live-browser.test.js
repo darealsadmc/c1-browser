@@ -9,6 +9,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import test from 'node:test';
 import { setTimeout } from 'node:timers/promises';
+import { clear } from './clear.js';
 import { CANARY, outside, unknownFields } from './hostile.js';
 import { testBuild } from '../src/browser.js';
 
@@ -116,7 +117,7 @@ test('an agent reads a browser that is open, over the protocol', { skip, timeout
   const profile = path.join(dir, 'profile');
   fs.mkdirSync(profile);
   const later = cleaner(t);
-  later(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 }));
+  later(() => clear(t, dir));
   const { home, go } = await serve(later);
   const { ask, call, answers } = connect(later, path.join(dir, 'data'), profile);
   const { instructions } = await ask('initialize', { protocolVersion: '2025-11-25' });
