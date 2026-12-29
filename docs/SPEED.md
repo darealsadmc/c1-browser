@@ -52,6 +52,19 @@ Each layer reads only the one below. Everything is in arrays of numbers; objects
    means "not known", never "nobody".
 5. **Full walk, only where somebody looks.** `Shadow` starts at a chosen stretch with the values of the index.
 
+## What uses the index today
+
+Without formulas, in `vm`: what a script without a VM read most (`src/most-read.js`), code that begins late (`src/late-code.js`) and the
+call sites of a dispatcher (`src/call-sites.js`). With formulas for every step, still: the search for decoders and both passes of the lift.
+
+What a script read most, alone, three runs each in a process of its own. The engine was being built beside it, so these have to be
+measured again:
+
+| | Steps | Following every value | On the index |
+|---|---|---|---|
+| virtualized and then confused | 9.7 million | 3.56 to 3.60 s, 266 to 271 MB | 0.70 to 0.71 s, 150 to 156 MB |
+| a VM over a long list | 3.46 million | 0.62 to 0.65 s, 130 MB | 0.14 s, 75 MB |
+
 ## What has to be known before the templates
 
 Four things come from the whole trace and not from one stretch: which variable is the position in the program, what the functions that decode
