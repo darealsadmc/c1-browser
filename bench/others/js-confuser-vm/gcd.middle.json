@@ -1,0 +1,54 @@
+{
+  "code": "function f(a, b) { while (b !== 0) { var t = a % b; a = b; b = t; } return a; }",
+  "inputs": [
+    [
+      1071,
+      462
+    ],
+    [
+      17,
+      5
+    ],
+    [
+      100,
+      75
+    ]
+  ],
+  "seed": 1,
+  "options": {
+    "randomizeOpcodes": true,
+    "shuffleOpcodes": true,
+    "encodeBytecode": true,
+    "macroOpcodes": true,
+    "specializedOpcodes": true,
+    "aliasedOpcodes": true,
+    "handlerTable": true
+  },
+  "instructions": [
+    {"at":0,"number":9263,"name":"LOAD_THIS_1","operands":[],"means":"undefined"},
+    {"at":1,"number":40777,"name":"MAKE_CLOSURE","operands":[3,24,2,7,0,0],"means":"reg[3] PC=fn_1_1 (params=2 regs=7 upvalues=0)"},
+    {"at":8,"number":4418,"name":"MOVE_2_3","operands":[],"means":"[, ]"},
+    {"at":9,"number":19714,"name":"LOAD_GLOBAL_3_0_0","operands":[],"means":"[, , ]"},
+    {"at":10,"number":44276,"name":"LOAD_CONST_4_1_0","operands":[],"means":"[, , ]"},
+    {"at":11,"number":42692,"name":"GET_PROP_5_3_4","operands":[],"means":"[, , ]"},
+    {"at":12,"number":7657,"name":"LOAD_GLOBAL_3_0_0","operands":[],"means":"[, , ]"},
+    {"at":13,"number":33303,"name":"LOAD_CONST_4_2_0","operands":[],"means":"[, , ]"},
+    {"at":14,"number":34290,"name":"GET_PROP_6_3_4","operands":[],"means":"[, , ]"},
+    {"at":15,"number":47586,"name":"CALL","operands":[3,2,2,5,6],"means":"reg[3] = reg[2](reg[5], reg[6])"},
+    {"at":21,"number":13883,"name":"STORE_GLOBAL_3_0_3","operands":[],"means":"[, , ]"},
+    {"at":22,"number":51917,"name":"LOAD_CONST_3_4_0","operands":[],"means":"[, , ]"},
+    {"at":23,"number":16537,"name":"RETURN_3","operands":[],"means":"undefined"},
+    {"at":24,"number":64989,"name":"LOAD_THIS_3","operands":[],"means":"undefined"},
+    {"at":25,"number":62521,"name":"LOAD_CONST_5_1_0","operands":[],"means":"[, , ]"},
+    {"at":26,"number":57016,"name":"NEQ_6_1_5","operands":[],"means":"[, , ]"},
+    {"at":27,"number":242,"name":"JUMP_IF_FALSE_6_33","operands":[],"means":"[, while_exit_3]"},
+    {"at":28,"number":11991,"name":"MOD_5_0_1","operands":[],"means":"[, , ]"},
+    {"at":29,"number":1857,"name":"MOVE_4_5","operands":[],"means":"[, ]"},
+    {"at":30,"number":64503,"name":"MOVE_0_1","operands":[],"means":"[, ]"},
+    {"at":31,"number":21608,"name":"MOVE_1_4","operands":[],"means":"[, ]"},
+    {"at":32,"number":47230,"name":"JUMP_25","operands":[],"means":"while_top_2"},
+    {"at":33,"number":56715,"name":"RETURN_0","operands":[],"means":"undefined"},
+    {"at":34,"number":16423,"name":"ALIAS_LOAD_CONST_1_0_2","operands":[4,5,0],"means":"[4, 5, 0]"},
+    {"at":38,"number":6150,"name":"RETURN_5","operands":[],"means":"undefined"}
+  ]
+}

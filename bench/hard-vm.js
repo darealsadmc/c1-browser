@@ -169,5 +169,5 @@ vm(host)`;
     mix(`t${name.length}`);
     return h;
   };
-  return { source, expected, opcode, length: code.length };
+  return { source, expected, opcode, code, length: code.length };
 }
