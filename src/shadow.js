@@ -42,6 +42,7 @@ export const DELETES = 'delete []';
 const primitive = (v) => v !== OTHER && !(v instanceof Ref);
 export const isText = (v) => typeof v === 'string' || (v instanceof Ref && v.what === 'text');
 const MOST_ALIKE = 6; // Levels of two calculations that are compared
+const MOST_PARTS = 8; // Of a sum that is taken apart
 const MOST_LETTERS = 16; // Of a piece that is read letter by letter
 const letterOf = (char) => ({
   op: 'call',
@@ -60,26 +61,41 @@ const numberOf = (node) => {
   if (isLetter) return made;
   return { op: '&', args: [made, constant(65535)], v: made.v & 65535 };
 };
-// How far one address is behind another, if that is so in every step: 2 for `(n + 1) * 2` and `n * 2`.
+// How far one address is behind another, if that is so in every step: 2 for `(n + 1) * 2 + from` and `from + n * 2`.
 const gap = (a, b) => {
-  const [one, other] = [partsOf(a), partsOf(b)];
-  if (one.of.op === 'const' && other.of.op === 'const') return b.v - a.v;
-  return one.times === other.times && isAlike(one.of, other.of) ? other.more - one.more : NaN;
-};
-// A number as `of * times + more`.
-const partsOf = (node) => {
-  let [of, times, more] = [node, 1, 0];
-  for (;;) {
-    const [next, by] = of.args;
-    if (by?.op !== 'const' || !Number.isInteger(by.v) || typeof next.v !== 'number') break;
-    if (of.op === '+') more += times * by.v;
-    else if (of.op === '-') more -= times * by.v;
-    else if (of.op === '*') times *= by.v;
-    else if (of.op === '<<' && by.v >= 0 && by.v < 8) times *= 2 ** by.v;
-    else break;
-    of = next;
+  const [one, other] = [sumOf(a), sumOf(b)];
+  const left = [...other.parts];
+  for (const [node, times] of one.parts) {
+    const n = left.findIndex(([is, by]) => by === times && isAlike(is, node));
+    if (n < 0) return NaN;
+    left.splice(n, 1);
   }
-  return { of, times, more };
+  return left.length ? NaN : other.more - one.more;
+};
+// A number as `parts` that are added up, each [node, how many times], and a constant `more`.
+const sumOf = (whole) => {
+  const parts = [];
+  let more = 0;
+  const todo = [[whole, 1]];
+  while (todo.length) {
+    const [node, times] = todo.pop();
+    const { op, args } = node;
+    const isWhole = (n) => n?.op === 'const' && Number.isInteger(n.v);
+    const by = args.findIndex(isWhole);
+    if (isWhole(node)) more += times * node.v;
+    else if (
+      args.length !== 2 ||
+      args.some(({ v }) => typeof v !== 'number') ||
+      parts.length + todo.length > MOST_PARTS
+    )
+      parts.push([node, times]);
+    else if (op === '+') todo.push([args[0], times], [args[1], times]);
+    else if (op === '-') todo.push([args[0], times], [args[1], -times]);
+    else if (op === '*' && by >= 0) todo.push([args[1 - by], times * args[by].v]);
+    else if (op === '<<' && by === 1 && args[1].v >= 0 && args[1].v < 8) todo.push([args[0], times * 2 ** args[1].v]);
+    else parts.push([node, times]);
+  }
+  return { parts, more };
 };
 // Whether two nodes are the same calculation with the same places, such as `at * 2` that was worked out twice.
 const isAlike = (a, b, depth = 0) => {
