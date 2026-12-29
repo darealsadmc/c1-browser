@@ -325,6 +325,10 @@ meanings, objects and texts in registers. For those:
 
 - **Operands** (`src/operands.js`). What is made only of program bytes, addresses and a key that itself is made of nothing else is one
   operand with one value at each address. The key disappears, and ways that differ only in how they decode become one.
+- **Positions that count whole instructions** (`src/counted-from.js`). In `code[p * 4 + 1]` or `text.slice(p * 8 + 2, p * 8 + 4)` one step
+  of `p` is several places of the program. Formulas keep the address, and the position is the address divided by that.
+- **Operands that are read ahead** (`src/carried-numbers.js`) lie in variables when their instruction begins. A variable of the interpreter
+  that holds the same number on every way into a block is that number there. A program that writes over its own instructions keeps the reads.
 - **Functions.** An instruction that stores the address behind itself is a call if a later one goes back there. Calls and returns have to
   fit together over the whole recorded run, otherwise nothing is shown as a function.
 - **Calls out of the VM.** A function that the VM looked up in its own memory is not part of the instruction: the call stays in the code.
