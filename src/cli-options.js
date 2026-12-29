@@ -100,6 +100,7 @@ export const VERBS = {
   overview: 1,
   page: 1,
   payload: 1,
+  rebuild: 1,
   recordings: 0,
   repl: 0,
   prove: 2,

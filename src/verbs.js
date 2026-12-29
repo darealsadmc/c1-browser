@@ -38,6 +38,7 @@ import { wasmVerbs } from './wasm-verbs.js';
 import { extractVerbs } from './extract-verbs.js';
 import { proofVerbs } from './proof-verbs.js';
 import { payloadVerbs } from './payload-verbs.js';
+import { rebuildVerbs } from './rebuild-verbs.js';
 import { Sessions } from './sessions.js';
 import { fromPage, render } from './untrusted.js';
 
@@ -49,7 +50,7 @@ const flag = description => ({ type: 'boolean', description });
 // The harness itself. The REPL, the MCP server and later the browser's own panels all call these and add no behaviour.
 // `args` lists the positional order used by the REPL; `props` is a JSON Schema checked on every call.
 // `typed` is for models: everything a page wrote comes in marked objects, apart from our own words (untrusted.js).
-const KNOWN = new Set(['overview', 'events', 'why', 'value', 'show', 'request', 'follow', 'find', 'ask', 'code', 'payload', 'extract']); // Answers about one session say how they are known
+const KNOWN = new Set(['overview', 'events', 'why', 'value', 'show', 'request', 'follow', 'find', 'ask', 'code', 'payload', 'extract', 'rebuild']); // Answers about one session say how they are known
 // Their answers hold something of several recordings, whatever recording they are asked about.
 const SPANS = new Set(['names', 'marks', 'seen_before', 'check_code', 'codes', 'import', 'compare']);
 const CODE = new Set(['source', 'scripts', 'picture', 'code', 'vm', 'deobfuscate', 'compare_code', 'listing', 'variants', 'wasm']); // Code is full of words such as "password" that hold no secret.
@@ -255,6 +256,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
     ...steps.verbs,
     ...vmVerbs(store, { str, int, traces, book }),
     ...payloadVerbs({ str, int, open, traces, book }),
+    ...rebuildVerbs({ str, int, open, traces }),
     ...nameVerbs({ str, int, open, traces, book, byModel: typed, checkRefs: notes.checkRefs }),
     ...markVerbs({ str, int, open, book, byModel: typed }),
     ...targetVerbs(store, { str, int, open, hidden, book }),

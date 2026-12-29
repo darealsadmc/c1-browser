@@ -66,6 +66,14 @@ that the script cuts out of such a text has them as `maybe`.
 Not covered: a body that is an object (`FormData`, `URLSearchParams`, `Blob` of several parts) has the sources of the whole; compressed or
 encrypted bytes are one field; messages of a WebSocket cannot be traced yet.
 
+## Whether an explanation holds
+
+`c1 rebuild <recording> [event] [field]` and the verb `rebuild` (`src/rebuild.js`) run the calculations behind a request alone, with the
+recorded readings, and compare every byte with what was sent. The verdict is `explained`, `copied` when some bytes rest on a value that no
+calculation gave and that was taken over from the trace, `lost` when a reading went in that the calculations do not use, `other` or
+`failed`. Each field is `calculated`, `constant`, `copied`, or `unclear` when a copied value is in the request and nobody knows whether it
+is in this field. Bytes have no fields. Nothing is sent, and it holds for one recording.
+
 ## Promises
 
 A value goes into a promise in one function and comes out in another one that V8 starts by itself. `src/taint-promises.js` notes what each

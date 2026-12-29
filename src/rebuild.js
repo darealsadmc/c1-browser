@@ -48,7 +48,8 @@ function fieldOf(records, is, whole, hasCopied, { name, from, to }, options) {
 
 /**
  * null when no script handed out what `is` accepts. `sent` are the recorded bytes. Otherwise
- * { size, same, stretches, isSame, isExplained, copied, fields, states, lost, decisions, to, why }.
+ * { size, same, stretches, isSame, isExplained, copied, fields, states, lost, decisions, to, why, ended }, `ended` in
+ * words when the trace was too much to follow to its end.
  */
 export function rebuild(records, is, options = {}) {
   const part = cutOut(records, is, options);
@@ -80,5 +81,6 @@ export function rebuild(records, is, options = {}) {
     decisions: run.decisions.times,
     to: run.to,
     why: run.why,
+    ended: part.ended,
   };
 }

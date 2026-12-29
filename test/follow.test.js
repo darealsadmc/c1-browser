@@ -1,5 +1,6 @@
 // The follow command on made-up recordings, without a browser.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
@@ -109,6 +110,22 @@ test('what is missing is said', async (t) => {
     assert.match(e.message, /Not a C1 recording/);
     return !e.message.includes('secret');
   });
+});
+
+test('how each field is packed, or that it is too short to tell, is not marked as the words of a page', async (t) => {
+  const { call, file } = desk(t, { typed: true });
+  const site = new Site(HOME);
+  const line = site.script('https://shop.example/a.js', 'function send(){}');
+  const inside = Buffer.from('{"page":"the checkout of this shop"}').toString('base64');
+  const body = JSON.stringify({ d: inside, token: 'a8f3kdQ2', id: createHash('sha1').update('a').digest('hex') });
+  site.request(line(1), 'https://collect.example/x', { method: 'POST', body });
+  const recording = file('a.c1rec', site.end());
+  const { packed } = await call('follow', { recording, event: 1 });
+  assert.equal(packed.state, 'packed');
+  assert.deepEqual(packed.opened[0].layers, ['base64', 'JSON']);
+  const said = packed.undecided.items.map((f) => f.found);
+  assert.deepEqual(said, ['too short to tell', '40 hex digits, as long as a SHA-1 digest']);
+  assert.deepEqual(unknownFields(packed), []);
 });
 
 test('words of the page stay inside their marks', async (t) => {
