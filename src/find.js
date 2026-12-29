@@ -82,8 +82,8 @@ export function unsearched(opened) {
 
 export const pageOption = (opened, page) => (page === undefined ? {} : { page: pageAt(opened, page).id });
 
-export async function find(opened, { text, exact, kind, page, limit = SHOWN }, secret = (v) => v) {
-  const wanted = await new Wanted(text, exact).prepare();
+export async function find(opened, { text, exact, bytes, kind, page, limit = SHOWN }, secret = (v) => v) {
+  const wanted = await new Wanted(text, exact, bytes ? 'bytes' : 'text').prepare();
   const groups = kind ? [kind] : GROUPS;
   const all = await occurrences(opened.session, wanted, { groups, ...pageOption(opened, page) });
   const sorted = Map.groupBy(

@@ -14,6 +14,7 @@ export class Buffer extends Uint8Array {
   static from(source, encoding, length) {
     if (source instanceof ArrayBuffer) return new Buffer(source, encoding, length); // A view, like Node's
     if (typeof source !== 'string') return new Buffer(source);
+    if (encoding === 'hex') return new Buffer(Uint8Array.fromHex(source).buffer);
     if (encoding && encoding !== 'utf8') throw new Error(`cannot read ${encoding}`);
     const bytes = new TextEncoder().encode(source);
     return new Buffer(bytes.buffer, bytes.byteOffset, bytes.length);

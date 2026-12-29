@@ -1185,18 +1185,19 @@ index fe5581a402..dad29fc7d0 100644
    scoped_refptr<SerializedScriptValue> serialized_message =
        PostMessageHelper::SerializeMessageByMove(isolate, message, options,
 diff --git a/third_party/blink/renderer/core/frame/local_dom_window.cc b/third_party/blink/renderer/core/frame/local_dom_window.cc
-index 89ce52fd86..b9f82c4445 100644
+index 89ce52fd86..76575b287c 100644
 --- a/third_party/blink/renderer/core/frame/local_dom_window.cc
 +++ b/third_party/blink/renderer/core/frame/local_dom_window.cc
-@@ -30,6 +30,7 @@
+@@ -30,6 +30,8 @@
  #include <optional>
  #include <utility>
  
 +#include "brave/third_party/blink/renderer/core/c1/recorder.h"
++#include "brave/third_party/blink/renderer/core/c1/turn_order.h"
  #include "base/command_line.h"
  #include "base/metrics/histogram_macros.h"
  #include "base/task/single_thread_task_runner.h"
-@@ -499,6 +500,7 @@ bool LocalDOMWindow::CanExecuteScripts(
+@@ -499,6 +501,7 @@ bool LocalDOMWindow::CanExecuteScripts(
      return false;
    }
    bool script_enabled = GetFrame()->ScriptEnabled();
@@ -1204,7 +1205,7 @@ index 89ce52fd86..b9f82c4445 100644
    if (!script_enabled && reason == kAboutToExecuteScript) {
      WebContentSettingsClient* settings_client =
          GetFrame()->GetContentSettingsClient();
-@@ -1326,6 +1328,7 @@ void LocalDOMWindow::SchedulePostMessage(PostedMessage* posted_message) {
+@@ -1326,6 +1329,7 @@ void LocalDOMWindow::SchedulePostMessage(PostedMessage* posted_message) {
    event->async_task_context()->Schedule(this, "postMessage");
    uint64_t trace_id = base::trace_event::GetNextGlobalTraceId();
    event->SetTraceId(trace_id);
@@ -1212,32 +1213,75 @@ index 89ce52fd86..b9f82c4445 100644
    TRACE_EVENT_INSTANT(
        "devtools.timeline", "SchedulePostMessage", "data",
        [&](perfetto::TracedValue context) {
-@@ -1347,6 +1350,7 @@ void LocalDOMWindow::DispatchPostMessage(
+@@ -1341,12 +1345,26 @@ void LocalDOMWindow::DispatchPostMessage(
+     SourceLocation* location,
+     const base::UnguessableToken& source_agent_cluster_id,
+     scheduler::TaskAttributionInfo* task_state) {
++  const DOMWindow* const c1_source =
++      event->source() ? event->source()->ToDOMWindow() : nullptr;
++  const std::string c1_sender =
++      C1FramePath(c1_source ? c1_source->GetFrame() : nullptr);
++  if (C1Replaying() && C1MessageMustWait(this, "Window.onmessage", c1_sender)) {
++    C1WhenItsTurn(blink::BindOnce(&LocalDOMWindow::DispatchPostMessage,
++                           WrapWeakPersistent(this), WrapPersistent(event),
++                           std::move(intended_target_origin),
++                           WrapPersistent(location), source_agent_cluster_id,
++                           WrapPersistent(task_state)));
++    return;
++  }
+   probe::AsyncTask async_task(this, event->async_task_context());
+   if (!IsCurrentlyDisplayedInFrame()) {
+     return;
    }
  
    event->EntangleMessagePorts(this);
-+  const C1Received received(this, "Window.onmessage", event->GetTraceId());
++  const C1Received received(this, "Window.onmessage", event->GetTraceId(),
++                            c1_sender);
  
    TRACE_EVENT(
        "devtools.timeline", "HandlePostMessage", "data",
 diff --git a/third_party/blink/renderer/core/frame/local_frame.cc b/third_party/blink/renderer/core/frame/local_frame.cc
-index 9804aa2011..c73a8413e7 100644
+index 9804aa2011..a8b26f116c 100644
 --- a/third_party/blink/renderer/core/frame/local_frame.cc
 +++ b/third_party/blink/renderer/core/frame/local_frame.cc
-@@ -37,6 +37,7 @@
+@@ -37,6 +37,9 @@
  #include <utility>
  #include <vector>
  
++#include "brave/third_party/blink/renderer/core/c1/cause_scopes.h"
++#include "brave/third_party/blink/renderer/core/c1/turn_order.h"
 +#include "brave/third_party/blink/renderer/core/c1/recorder.h"
  #include "base/check_deref.h"
  #include "base/debug/crash_logging.h"
  #include "base/debug/dump_without_crashing.h"
-@@ -4110,6 +4111,8 @@ void LocalFrame::PostMessageEvent(
+@@ -812,6 +815,8 @@ bool LocalFrame::DetachImpl(FrameDetachType type) {
+   // !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+   DCHECK(!IsDetached());
+ 
++  C1FrameGone();
++
+   if (frame_color_overlay_) {
+     frame_color_overlay_.Release()->Destroy();
+   }
+@@ -4108,8 +4113,21 @@ void LocalFrame::PostMessageEvent(
+     scoped_refptr<const SecurityOrigin> source_origin,
+     scoped_refptr<const SecurityOrigin> target_origin,
      BlinkTransferableMessage message) {
++  const std::string c1_sender =
++      C1FramePath(SourceFrameForOptionalToken(source_frame_token));
++  if (C1Replaying() && DomWindow() &&
++      C1MessageMustWait(DomWindow(), "Window.onmessage", c1_sender)) {
++    C1WhenItsTurn(blink::BindOnce(&LocalFrame::PostMessageEvent,
++                           WrapWeakPersistent(this), source_frame_token,
++                           std::move(source_origin), std::move(target_origin),
++                           std::move(message)));
++    return;
++  }
    probe::FrameRelatedTask probe(DomWindow());
    TRACE_EVENT0("blink", "LocalFrame::PostMessageEvent");
 +  const C1Received received(DomWindow(), "Window.onmessage",
-+                            C1TakeNumber(message.sender_stack_trace_id));
++                            C1TakeNumber(message.sender_stack_trace_id),
++                            c1_sender);
    RemoteFrame* source_frame = SourceFrameForOptionalToken(source_frame_token);
  
    // Preparation of the MessageEvent.
@@ -1657,18 +1701,30 @@ index 0c6724a03d..d569236c5d 100644
    SetFirstPartyCookie(out_request);
  }
 diff --git a/third_party/blink/renderer/core/messaging/message_port.cc b/third_party/blink/renderer/core/messaging/message_port.cc
-index 747ee273eb..85c7971c42 100644
+index 747ee273eb..e2af47143d 100644
 --- a/third_party/blink/renderer/core/messaging/message_port.cc
 +++ b/third_party/blink/renderer/core/messaging/message_port.cc
-@@ -29,6 +29,7 @@
+@@ -29,6 +29,8 @@
  #include <memory>
  #include <optional>
  
 +#include "brave/third_party/blink/renderer/core/c1/recorder.h"
++#include "brave/third_party/blink/renderer/core/c1/turn_order.h"
  #include "base/feature_list.h"
  #include "base/trace_event/trace_event.h"
  #include "mojo/public/cpp/base/big_buffer_mojom_traits.h"
-@@ -141,6 +142,7 @@ void MessagePort::postMessage(ScriptState* script_state,
+@@ -111,7 +113,9 @@ MessagePort::MessagePort(ExecutionContext& execution_context)
+       dispatch_event_task_runner_(
+           execution_context.GetTaskRunner(TaskType::kPostedMessage)),
+       post_message_task_container_(
+-          MakeGarbageCollected<PostMessageTaskContainer>()) {}
++          MakeGarbageCollected<PostMessageTaskContainer>()) {
++  C1PortMade(&execution_context, this);
++}
+ 
+ void MessagePort::Dispose() {
+   DCHECK(!started_ || !IsEntangled());
+@@ -141,6 +145,7 @@ void MessagePort::postMessage(ScriptState* script_state,
    DCHECK(GetExecutionContext());
    DCHECK(!IsNeutered());
  
@@ -1676,7 +1732,7 @@ index 747ee273eb..85c7971c42 100644
    BlinkTransferableMessage msg;
    Transferables transferables;
    msg.message = PostMessageHelper::SerializeMessageByMove(
-@@ -174,6 +176,7 @@ void MessagePort::postMessage(ScriptState* script_state,
+@@ -174,6 +179,7 @@ void MessagePort::postMessage(ScriptState* script_state,
    ThreadDebugger* debugger = ThreadDebugger::From(script_state->GetIsolate());
    if (debugger)
      msg.sender_stack_trace_id = debugger->StoreCurrentStackTrace("postMessage");
@@ -1684,12 +1740,21 @@ index 747ee273eb..85c7971c42 100644
  
    msg.sender_agent_cluster_id = GetExecutionContext()->GetAgentClusterID();
    msg.locked_to_sender_agent_cluster = msg.message->IsLockedToAgentCluster();
-@@ -419,6 +422,8 @@ void MessagePort::DispatchMessageEvent(BlinkTransferableMessage message) {
+@@ -418,7 +424,17 @@ void MessagePort::DispatchMessageEvent(BlinkTransferableMessage message) {
+     if (scope->IsClosing())
        return;
    }
++  const std::string c1_port = C1PortName(this);
++  if (C1Replaying() &&
++      C1MessageMustWait(context, "MessagePort.onmessage", c1_port)) {
++    C1WhenItsTurn(BindOnce(&MessagePort::DispatchMessageEvent,
++                           WrapWeakPersistent(this), std::move(message)));
++    return;
++  }
  
 +  const C1Received received(context, "MessagePort.onmessage",
-+                            C1TakeNumber(message.sender_stack_trace_id));
++                            C1TakeNumber(message.sender_stack_trace_id),
++                            c1_port);
    Event* evt = CreateMessageEvent(message);
    std::optional<scheduler::TaskAttributionTracker::TaskScope>
        task_attribution_scope;

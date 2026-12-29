@@ -1,14 +1,22 @@
 // Reads the recording while the browser writes it, and answers questions about it. The page stays quick, whatever a site does.
 import { callGraph, executionTree, functionKey, isStep, stackGroups } from './execution.js';
+import { layoutOf } from './code-layout.js';
+import { marksOf, sameText } from './code-marks.js';
 import { fromFiles } from './files.js';
 import { filterOf } from './filter.js';
 import { partyOf } from './parties.js';
+import { firstSites, fromKept } from './recordings.js';
 import { unpackLater } from './platform.js';
+import { Places } from './places.js';
 import { Reader } from './reader.js';
+import { Runs } from './runs.js';
+import { search, turns } from './search.js';
 import { difference, jsonLines, slice } from './slice.js';
+import { differences, Variants } from './variants.js';
 
 let reader;
 let session;
+let runs;
 let told = '';
 let pages = '';
 let counted = 0; // Of session.totals, how many the page has
@@ -69,6 +77,8 @@ function chosen({ page, query = '', from = -Infinity, until = Infinity }) {
   const fits = filterOf(query);
   return mine.filter(i => i.at >= from && i.at <= until && (!i.world || WORLD.test(query)) && (!query || fits(i, start)));
 }
+const variants = new Variants();
+let searches = 0;
 const GRAPH = 160; // Functions that still make a picture
 const sha256 = async bytes => hex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
 // What was sent, as a digest, so that two requests with the same content are seen at once.
@@ -93,7 +103,7 @@ async function sliceSource(o) {
     if (sent) uploads.set(id, sent.sha256);
   }
   const totals = o.query ? [] : session.totals.filter(t => !t.world && (o.page === undefined || t.page === o.page));
-  return { items, totals, uploads, site: session.pages.get(o.page)?.url, zero: items.reduce((n, i) => Math.min(n, i.at), Infinity) };
+  return { items, totals, least: session.least, uploads, site: session.pages.get(o.page)?.url, zero: items.reduce((n, i) => Math.min(n, i.at), Infinity) };
 }
 
 const answers = {
@@ -116,23 +126,57 @@ const answers = {
     const own = items.filter(i => isStep(i) && functionKey(i.stack[0]) === key).map(i => i.id);
     return { node: byKey.get(key), callers: side('to', 'from'), callees: side('from', 'to'), own, ms: items.reduce((n, i) => n + (i.kind === 'run' ? i.ms : 0), 0) };
   },
+  // Everything that was on a stack: the functions, and in how many events each script had a part.
+  stacked(o) {
+    const items = chosen(o).filter(isStep);
+    const scripts = new Map();
+    for (const { stack } of items) for (const id of new Set(stack.map(who => who.script))) scripts.set(id, (scripts.get(id) ?? 0) + 1);
+    return { functions: callGraph(items).nodes, scripts: [...scripts] };
+  },
+  // Everything a page did and all of its code. A newer question ends an older one.
+  search({ text, exact, page, query = '', ...o }) {
+    const mine = ++searches;
+    const fits = filterOf(query);
+    const scripts = session.scripts.filter(s => !s.world && !s.veiled && (!query || fits({ kind: 'code', url: s.url, who: { url: s.url, script: s.id } })));
+    const pause = turns(done => postMessage({ searched: done }), () => mine === searches);
+    return search(session, { text, exact, page, items: chosen({ page, query, ...o }), scripts }, pause);
+  },
+  runs: () => runs.list(),
+  loadRuns: ({ files, recording }) => runs.load({ files, recording }, done => postMessage({ searched: done })),
+  compareRuns: ({ a, b, isOther }) => runs.compare({ a, b, isOther }),
+  runRow: ({ n }) => runs.detail(n),
+  firstSites: ({ recording }) => firstSites(recording),
   why: ({ id }) => ({ why: session.items[id - 1].why, stack: session.items[id - 1].stack }),
   // Everything the engine compiled for a page, without the texts. Brave's own scripts are not the site's.
-  scripts: ({ page }) => session.scripts.filter(s => !s.world && !s.veiled && (!page || s.page === page)).map(({ id, url, kind, source, at, maker, failed }) => ({ id, url, kind: failed ? 'failed' : kind, size: source?.length, at, maker, party: partyOf(url, session.pages.get(page)?.url) })),
+  // `families` also says which of them are the same code compiled again.
+  scripts: ({ page, families }) => session.scripts.filter(s => !s.world && !s.veiled && (!page || s.page === page)).map(s => ({ id: s.id, url: s.url, kind: s.failed ? 'failed' : s.kind, size: s.source?.length, at: s.at, maker: s.maker, party: partyOf(s.url, session.pages.get(page)?.url), ...(families && variants.of(s)) })),
+  // What changes between scripts of one family, each with another text.
+  differences({ ids }) {
+    const texts = ids.map(id => session.scripts[id].source);
+    const places = new Places(texts[0], session.scripts[ids[0]]);
+    const { rows, ...rest } = differences(texts);
+    return { ...rest, rows: rows.map(r => ({ ...r, ...places.placeOf(r.at) })) };
+  },
   async script({ id }) {
     const { url, kind, source, line, column, at, maker, page } = session.scripts[id];
     const text = typeof source === 'string';
     const bytes = text ? new TextEncoder().encode(source) : source;
     const digest = bytes && globalThis.crypto?.subtle && new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
-    return { url, kind, line, column, at, maker, page, size: source?.length, sha256: digest && hex(digest), ...(text ? { text: source.slice(0, SHOWN), cut: source.length > SHOWN } : bytes && { hex: hex(bytes.subarray(0, DUMPED)) }) };
+    return { url, kind, line, column, at, maker, page, size: source?.length, sha256: digest && hex(digest), ...(!text && bytes && { hex: hex(bytes.subarray(0, DUMPED)) }) };
   },
+  // The whole text of a script and how it is laid out.
+  text({ id }) {
+    const s = session.scripts[id];
+    if (typeof s?.source !== 'string') throw new Error(s?.kind === 'wasm' ? 'WebAssembly: no text' : 'Source not recorded');
+    return { id, url: s.url, text: s.source, line: s.line, column: s.column, copies: sameText(session.scripts, s).length, layout: layoutOf(s.source) };
+  },
+  marks: ({ id, ...o }) => marksOf(chosen(o), new Map(sameText(session.scripts, session.scripts[id]).map(s => [s.id, new Places(s.source, s)]))),
   mark: ({ id }) => ({ mark: session.raws.get(id)?.mark }),
   // The browser writes the answer into the recording, so it comes a moment after the question.
   async looked({ id }) {
     for (let tries = 0; tries < 50 && !session.looked.has(id); tries++) await new Promise(r => { setTimeout(r, 60); });
     return session.looked.get(id) ?? { error: 'no answer; the page goes on' };
   },
-  code: ({ frame }) => session.code(frame),
   flows: ({ id }) => session.flows(id),
   left: ({ page }) => session.left(page),
   visit: ({ page }) => session.visit(page),
@@ -152,10 +196,12 @@ const answers = {
 onmessage = async ({ data }) => {
   // The first message says what to read: files, or the session of this browser.
   if (data.begin) {
-    reader = new Reader(data.files ? { ask: fromFiles(data.files) } : {});
+    const from = (data.files && fromFiles(data.files)) || (data.recording && fromKept(data.recording));
+    reader = new Reader(from ? { ask: from } : {});
     session = reader.session;
+    runs = new Runs(session);
     // Not awaited: it goes on for as long as the page is open.
-    reader.follow(tell, trouble => postMessage({ trouble }), data.files ? 5000 : 400);
+    reader.follow(tell, trouble => postMessage({ trouble }), from ? 5000 : 400);
     return;
   }
   let answer;

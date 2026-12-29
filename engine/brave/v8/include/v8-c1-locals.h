@@ -20,6 +20,9 @@ using LocalVisitor = void (*)(void* data, const LocalVariable&);
 // Tells `visit` about the variables of the innermost `frames` functions. Runs no script. Call only while script is running.
 V8_EXPORT void VisitLocals(Isolate* isolate, int frames, LocalVisitor visit, void* data);
 
+// False when certainly no function is running. Quick, unlike asking for a stack.
+V8_EXPORT bool MayBeRunning(Isolate* isolate);
+
 }  // namespace v8::c1
 
 #endif  // BRAVE_V8_INCLUDE_V8_C1_LOCALS_H_

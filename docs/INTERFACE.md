@@ -25,18 +25,23 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 | Overview | numbers, activity over time, and the top of every other table |
 | Network | a request: time, status, host, path, type, sizes, duration, the function that asked, waterfall |
 | API | a browser API: calls, different values, last value, call sites. Opens every value and every call site |
-| Scripts | a compiled script (also `eval`, blob, WASM), a function, or a call between JavaScript and WASM. Opens source, SHA-256, what it used |
+| Scripts | a script (also `eval`, blob, WASM) with every time it was compiled again, one compilation, a function, or a call between JavaScript and WASM. Opens source, SHA-256, what it used |
+| Code | a line of a script, laid out, with its line and column in the file and what was recorded at it |
 | Execution | what a script did: numbered steps inside the functions and tasks that led to them, the same as a call graph, or grouped by exact stack with the SHA-256 of what was sent |
 | Trace | an event in order. The same call from the same place again is one row with a number |
+| Diff | a call, request or message that two runs of a page do not have in common: other values, or only in one of them |
+| Search | a place that holds a text, a `/pattern/` or bytes (`hex:0061736d`): a line of code, a call, a request, a message, a cookie. Says how the page got it there, and which place had it first |
 | Breakpoints | where pages stop, what to be notified of, and what was hit |
 | Agents | what agents may do, sites they do not see, and every step they took |
 
 - `interface/grid.js` makes every table: rows of 22 px, only those in sight exist, a click on a head sorts, columns leave when the view is
-  narrow. `TSV` copies all rows. `JSONL` copies the exact rows of `src/slice.js` for the chosen time: fixed fields and order, with the
+  narrow. `Columns`, or a right click on a head, switches columns on and off, also ones that are not there at first (`extra`); the edge of a
+  head changes its width. `interface/columns.js` remembers both for each table. `TSV` copies all rows with the chosen columns. `JSONL` copies the exact rows of `src/slice.js` for the chosen time: fixed fields and order, with the
   units and the window in the first line. The command `slice` gives the same.
 - Drag a stretch of time and press `Set A`, drag another one, and `Diff A → selection` lists what came, went and changed.
 - `src/parties.js` says whose host it is: first party, challenge, ads, analytics, delivery, or only third party. `party:ads` filters.
-- Numbers of calls are least numbers and carry `≥`: the engine writes its counter at the 1st, 2nd, 4th, 8th call.
+- Numbers of calls are least numbers and carry `≥`: the engine writes its counter at the 1st, 2nd, 4th, 8th call. The last
+  number follows a second later, and `calls_are` of the API rows says `exact` where it arrived; the sign does not follow that yet.
 - The tree holds functions that led to a recorded event. A function that asks the browser for nothing leaves no trace in a recording.
 - `interface/filter.js` is the filter field: `canvas`, `host:cloudflare`, `status:4xx`, `down:>10k`, `api:getParameter`, `script:54`,
   `-type:font`, `/regular expression/`. All terms must fit.
@@ -44,9 +49,39 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   then, and the trace shows the rest paler. `,` and `.` go one event back and on, among those that pass the filter.
 - A page that stops is shown with its variables. They open like in DevTools, without running the page's code. F8 goes on, F10 goes to the
   next recorded call. `Replay to here` on an API call opens a window that stands at that call, see [STEPPING.md](STEPPING.md).
-- Keys: `/` filter, up and down or `j` and `k` rows, `Esc` close, `1` to `8` views.
+- From 900 pixels on there is room for more panes, each with an edge to drag (a double click gives the first size back), and remembered on
+  this computer: the navigator (`b`) with the hosts of a page, their scripts and the functions that led to events, and the code pane (`c`).
+  `g` goes to a function or script by its name. `interface/layout.js` keeps the sizes, `interface/navigator.js` makes the tree.
+- Diff (`src/run-diff.js`) compares two visits of this recording, or one of them with a kept recording or a file. Every thread is lined up by
+  itself: first calls from the same line of code, then calls of the same name. `First value` goes to the first call that gave something
+  else, `First path` to the first call that only one run made. Clocks, random numbers and the mouse differ in any two runs, so they are
+  only shown with `Clocks` and are never the first. What a recording lost looks like a call that was not made.
+- Search (`Ctrl+Shift+F`, with what is marked) runs in the worker (`src/search.js`). It gives other work a turn every 12 ms, and a new question
+  ends the old one. The filter, the site and the chosen time hold for it too.
+- Keys: `/` filter, up and down or `j` and `k` rows, `Esc` close, `1` to `9` views, `c` the code pane. In the Code view `Ctrl+F` search,
+  `n` and `p` next and last recorded place, `[` and `]` back and forward; elsewhere these two go through the details that were open.
 - Requests copy as cURL or `fetch` with their cookies, bytes are shown as a hex dump.
 - Code without an address is named like in DevTools, `VM70:2:5`. Scripts Brave itself runs in a page are left out; `world:` shows them.
+
+## Code
+
+`Code` shows one script. The same view is in the details of every event, and with `c` in a pane below the table that follows the chosen row.
+
+- `src/tokens.js` splits JavaScript into tokens without a parser, `src/code-layout.js` puts them on lines. It only adds spaces and line ends and
+  never changes, drops or orders anything, so every character on the screen has its place in the file. The number before a line is
+  `line:column` in the file. A script of 1.3 MB takes about 0.2 s, in the worker. `As is` shows the text of the file, with long lines cut.
+  Code that already has short lines opens like that.
+- `src/code-marks.js` finds what was recorded at a character. Underlined with a colour: a call of the browser, with its last value and the least
+  number of calls behind the line; it opens the event. Underlined in grey: a function was called there, and `→ name` goes to it. `← name` at a
+  function says who called it and opens its callers. All of it follows the filter and the chosen time.
+- `src/variants.js` finds code that was compiled again with other names, numbers or keys: the same tokens in the same order, and at most 60 % of
+  the letters differ. `×` in the Scripts view says how often and with how many different texts. The details list every copy with its own values
+  and what else differs. A copy with one more statement in it is other code and gets a row of its own.
+- Marks come from call stacks of recorded events. A call without a mark may still have run. Copies of the same text on one page share marks.
+- `Recorded only` closes every function in which nothing was recorded.
+- Search takes text, `/regular expression/`, `line:column` of the file and `@offset`. Capital letters in the search make it exact.
+- Tokens are found by looking back, not with a grammar. Text that is not JavaScript is shown too, but may break in odd places. The line at the
+  top says from where brackets do not match.
 
 ## What it can do besides showing
 
@@ -90,5 +125,14 @@ brave.exe --c1-interface=FOLDER                                               an
 
 A session is at most 1 GB and is removed when the browser closes. After a crash it is removed at the next start. "Keep recording" moves it to
 `C1 recordings` in the profile folder instead. `--c1-no-record` turns recording off.
+
+The folder button lists kept recordings with their date, first sites and size, and one press opens one in the same views. For that the
+browser has to answer two more questions, which the engine does not do yet; until then the page says so and only opens files:
+
+- `kept` gives JSON: `[{ "name": "20261228-171302-406", "parts": [{ "number": 1, "size": 268435456 }] }]`, one entry for each session in
+  `C1 recordings`, from file names `c1-<name>-<number, 5 digits>.c1rec`. Other files are left out.
+- `kept/<name>/<number>/<offset>` gives the next bytes of that part, at most 4 MB, as `data/` does. `<name>` is digits and dashes only.
+
+There is no question that removes one. `node scripts/interface.js serve <recording>` answers both, to work on the list.
 
 Private, guest and Tor windows are not recorded, and the page says so when one is in front. `--c1-record-private` changes that.

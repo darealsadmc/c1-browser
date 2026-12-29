@@ -54,6 +54,23 @@ const ORDER = page(`
   setTimeout(() => came('t0'), 5); setTimeout(() => came('t1'), 5.4);
 ${Array.from({ length: 38 }, (_, i) => `  setTimeout(() => came('u${i}'), 5 + Math.random() * 40);`).join('\n')}`);
 
+// The same for frames that write to their page, and for workers that write to a port. Each has something of its own to say when.
+const say = (where) =>
+  `let n = 0; const say = () => { ${where}.postMessage(n); if (++n < 15) setTimeout(say, Math.random() * 4); }; say();`;
+const PORTS = page(`
+  out.order = [];
+  let left = 4 * 15 + 20;
+  const came = (what) => { out.order.push(what); if (!--left) send(); };
+  const frames = [0, 1].map(() => Object.assign(document.createElement('iframe'), { srcdoc: ${JSON.stringify(`<script>${say('parent')}</script>`).replaceAll('</', '<\\/')} }));
+  onmessage = (e) => came('f' + frames.findIndex((f) => f.contentWindow === e.source) + e.data);
+  document.body.append(...frames);
+  for (const name of ['a', 'b']) {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = (e) => came(name + e.data);
+    new Worker(URL.createObjectURL(new Blob([${JSON.stringify(`onmessage = ({ ports: [port] }) => { ${say('port')} }`)}]))).postMessage(0, [port2]);
+  }
+  for (let i = 0; i < 20; i++) setTimeout(() => came('t' + i), 5 + Math.random() * 60);`);
+
 const SLOW = page(`
   const began = Date.now(), at = [];
   let n = 0;
@@ -124,6 +141,16 @@ test('promises, lists, storage and blobs are told again', { timeout: 120000 }, a
 
 test('timers and the messages of workers come in the recorded order', { timeout: 150000 }, async (t) => {
   const visit = await site(t, ORDER);
+  const first = await visit();
+  if (old(t, first)) return;
+  for (let i = 0; i < 3; i++) {
+    const again = await visit(first.source);
+    assert.deepEqual(again.given.order, first.given.order, tell(again.config.replay).join('\n'));
+  }
+});
+
+test('so do the messages of frames and of ports', { timeout: 150000 }, async (t) => {
+  const visit = await site(t, PORTS);
   const first = await visit();
   if (old(t, first)) return;
   for (let i = 0; i < 3; i++) {

@@ -1,0 +1,46 @@
+# Where a value came from
+
+A payload is a long text or a row of bytes. The question is which part of it holds which reading, also when a VM packed, hashed or
+encrypted it. This file says how that is answered, and what the answer is worth.
+
+    recording -> replay with --c1-trace=level=steps -> src/shadow.js -> src/taint.js -> pieces of a text, each with its sources
+
+## The plan and what changed
+
+The plan spoke of labels kept beside V8's values while a page runs. Level B of the trace ([TRACER.md](TRACER.md)) already writes every
+bytecode with every value that cannot be calculated, and `src/shadow.js` runs that again on paper. So labels need no change in V8: they are
+worked out afterwards, from the calculation of each value. That is slower for one question and better for many, because the same trace answers
+all of them, and rules can be mended without a build.
+
+## What a source is
+
+- A property read from an object of the browser, named by its interface: `Navigator.userAgent`. A global the script did not set itself is
+  `global.name`.
+- What a function of the browser returned: `Performance.now`. `Date.now` and `Math.random` count too.
+- `unknown: ...`: the trace does not show where the value came from, such as the parameter of a callback that a built-in function calls. It is
+  reported like any other source. Leaving it out would read as "a constant".
+
+Every source is a `value`, when it went into the calculation, or a `choice`, when it only picked which element of a table was read.
+
+## What a way out is
+
+Arguments of functions of the browser and of any built-in function without a rule, arguments of `new` for them, and properties set on objects
+of the browser, such as `document.cookie`. Objects are opened, and each field is told by its path.
+
+## Pieces of a text
+
+These are followed character by character: `+` and templates, `fromCharCode`, `charCodeAt`, `charAt`, `concat`, `slice`, `substring`, `join`, upper
+and lower case, `encodeURIComponent`, `encodeURI`, `btoa` and `JSON.stringify`.
+
+**A split is only believed when it proves itself:** the pieces put together must give exactly the text that V8 had. If they do not, the whole
+text gets all the sources of everything that went in. So an answer can be too coarse, and that is visible; it is not split wrongly.
+
+## What is not followed
+
+- **Decisions.** `if (navigator.webdriver) x = 1` makes `x` depend on the reading, but its value is a constant and is told as one. Only a test
+  shows such a dependency: change the reading in a replay and see what moves (`c1 what-if`).
+- **Texts longer than 1,024 characters** that a script makes while it runs are not in the trace whole. They get all sources, unsplit.
+- **WebCrypto, workers and WASM.** What comes out of them has the sources of what went in only when both ends are in the same call. Messages
+  between threads are not followed yet.
+- **Untraced scripts.** What they put into an object counts as a constant of that object, or as `unknown` where it was passed on.
+- Memory: every value keeps its history, so this is for one script and not for a whole site.

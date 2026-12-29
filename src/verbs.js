@@ -6,6 +6,7 @@ import { live } from './live.js';
 import { channel, readRights } from './channel.js';
 import { controlVerbs } from './control-verbs.js';
 import { noteVerbs } from './note-verbs.js';
+import { traceVerbs } from './trace-verbs.js';
 import { workVerbs } from './work-verbs.js';
 import { toolVerbs } from './tool-verbs.js';
 import { opener } from './opened.js';
@@ -29,7 +30,7 @@ const flag = description => ({ type: 'boolean', description });
 // `args` lists the positional order used by the REPL; `props` is a JSON Schema checked on every call.
 // `typed` is for models: everything a page wrote comes in marked objects, apart from our own words (untrusted.js).
 const KNOWN = new Set(['overview', 'events', 'why', 'value', 'show', 'request', 'follow', 'find', 'ask', 'code']); // Answers about one session say how they are known
-const CODE = new Set(['source', 'scripts', 'picture', 'code', 'vm']); // Code is full of words such as "password" that hold no secret.
+const CODE = new Set(['source', 'scripts', 'picture', 'code', 'vm', 'listing', 'variants']); // Code is full of words such as "password" that hold no secret.
 export function harness(store, { mask = false, typed = false } = {}) {
   const secret = v => mask ? `<masked: ${String(v).length} chars; set C1_SECRETS=1 to show>` : v;
   const headers = json => fromPage('header', { ...Object.fromEntries(Object.entries(JSON.parse(json ?? '{}')).map(([k, v]) => [k, SECRET.test(k) ? secret(v) : v])) });
@@ -169,7 +170,7 @@ export function harness(store, { mask = false, typed = false } = {}) {
       props: { id: int('Instance id'), recording: RECORDING },
       run: either('id', ({ id }) => sensors(store, id), unsaved.sensors),
     },
-    ...recordingVerbs(store, { str, int, flag, secret, open }),
+    ...recordingVerbs(store, { str, int, flag, secret, typed, hide: v => mask ? secrets.hide(v) : v, open }),
     ...controlVerbs({ str, int, flag }, browser),
     ...toolVerbs({ str, int }, browser),
     show: {
@@ -220,6 +221,7 @@ export function harness(store, { mask = false, typed = false } = {}) {
     },
     ...noteVerbs(store, { str, int, flag, open, byModel: typed, alone, row, sessionOf: id => store.instance(id) }),
     ...workVerbs({ str, int, flag, open, store, typed, sessionOf: id => store.instance(id) }),
+    ...traceVerbs(store, { str, int, alone, sessionOf: id => store.instance(id) }),
     ...steps.verbs,
     ...vmVerbs(store, { str, int, hidden }),
   };

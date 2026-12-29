@@ -44,6 +44,7 @@ export class Session {
   #hidden; // Sites whose doings are not to be told
   #veiled = new Set(); // Pages that show such a site now
   #pauses = new Map();
+  #calls = new Map(); // Events of API calls by thread and number of their record
   #crashes = new Map(); // By page, until it is loaded again
   #flows = new Flows(this);
   #engine = new EngineItems(s => this.#keepScript(s));
@@ -77,6 +78,8 @@ export class Session {
   }
 
   get problems() { return this.#ending ?? this.#engine.problems; }
+  // Page processes whose numbers of calls are only least numbers: pid -> old, ended or lost. All others are exact.
+  get least() { return this.#engine.least; }
   nextPart() { this.#engine.nextPart(); }
 
   // Returns the items that are new or changed, oldest first.
@@ -283,6 +286,7 @@ export class Session {
     if (i.kind === 'request') { this.#request(i); return; }
     if (i.kind === 'peer') { this.#peer(i); return; }
     if (i.kind === 'count') { this.#count(i); return; }
+    if (i.kind === 'later') { this.#later(i); return; }
     if (i.kind === 'pause') { this.#pause(i); return; }
     if (i.kind === 'looked') {
       this.looked.set(i.id, i.answer);
@@ -301,12 +305,24 @@ export class Session {
     const item = this.#add({ at: this.#at(time), page: this.#pageOf(frame, i.mark[0]) ?? this.#workerPages.get(i.worker), pid: i.mark[0], ...told, stack });
     this.#keepRaw(item.id, i.raw);
     this.#doubt(item, i);
+    if (i.kind === 'take' && i.count) this.#keepCall(item, i.mark);
+  }
+  #keepCall(item, [process, stream, sequence]) {
+    const thread = `${process}:${stream}`;
+    if (!this.#calls.has(thread)) this.#calls.set(thread, new Map());
+    this.#calls.get(thread).set(sequence, item);
   }
 
-  #count({ name, group, n, time, frame, worker, world, mark }) {
+  #count({ name, group, n, time, since, frame, url, worker, world, mark }) {
     const page = this.#pageOf(frame, mark[0]) ?? this.#workerPages.get(worker);
     if (this.#veiled.has(page) || this.#isHidden(worker)) return;
-    this.totals.push({ kind: 'count', name, group, n, at: this.#at(time), page, pid: mark[0], ...(worker && { worker }), ...(world && { world }) });
+    this.totals.push({ kind: 'count', name, group, n, at: this.#at(time), ...(since !== undefined && { since: this.#at(since) }), page, url, pid: mark[0], ...(worker && { worker }), ...(world && { world }) });
+  }
+
+  // The line of an event did the same again and nothing was written each time: `again` is how often, until when.
+  #later({ of: [process, stream, sequence], n, time }) {
+    const item = this.#calls.get(`${process}:${stream}`)?.get(sequence);
+    if (item) this.#change(item, { again: { n: (item.again?.n ?? 0) + n, until: this.#at(time) } });
   }
 
   // The oldest values go first, like bodies.
@@ -408,24 +424,5 @@ export class Session {
     this.#askers.set(`${i.mark[0]}:${i.request}`, i);
     // Answers from a page's own memory never reach the network, so their askers wait for nothing.
     if (this.#askers.size > 2000) this.#askers.delete(this.#askers.keys().next().value);
-  }
-
-  // The code around one caller: the function it is in when that is known, and the exact place.
-  code({ script, line, column, range }) {
-    const s = this.scripts[script];
-    if (!s) return { error: 'This script was not recorded: it was loaded before the recording began.' };
-    if (typeof s.source !== 'string') return { error: 'This is WebAssembly; it has no text.' };
-    let at = 0;
-    for (let n = line - (s.line ?? 0); n > 1; n--) {
-      const next = s.source.indexOf('\n', at);
-      if (next < 0) break;
-      at = next + 1;
-    }
-    const place = Math.min(s.source.length, at + Math.max(0, column - 1));
-    const around = 1500;
-    const [from, to] = range ?? [Math.max(0, place - around), Math.min(s.source.length, place + around)];
-    const start = Math.max(from, place - 20000);
-    const end = Math.min(to, place + 20000);
-    return { url: s.url, kind: s.kind, exact: !!range, whole: start === from && end === to, before: s.source.slice(Math.max(0, start - 200), start), text: s.source.slice(start, end), after: s.source.slice(end, end + 200), at: place - start };
   }
 }

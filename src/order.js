@@ -19,19 +19,20 @@ export class OrderBook {
     const f = r.fields;
     const thread = () => {
       if (!this.#threads.has(at))
-        this.#threads.set(at, { worker: false, scripts: new Map(), causes: new Map(), turns: [] });
+        this.#threads.set(at, { worker: false, scripts: new Map(), causes: new Map(), places: new Map(), turns: [] });
       return this.#threads.get(at);
     };
     if (r.kind === 'StreamBegin') thread().worker = f.type === 'worker';
     else if (r.kind === 'RealmBegin') {
       thread().url ??= f.url;
       thread().path ??= f.path;
-    }
-    else if (r.kind === 'ScriptCompiled' || r.kind === 'ScriptSeen')
+      // Frames of one page can run the same script. This tells them apart; the outermost page goes without.
+      if (f.path && f.path !== '0' && !thread().worker) thread().places.set(r.realm, ` in ${f.path}`);
+    } else if (r.kind === 'ScriptCompiled' || r.kind === 'ScriptSeen')
       thread().scripts.set(f.script, f.url || f.name || '');
     else if (r.kind === 'Cause') {
       const { type, name, script, stack, path: of, cause: because } = f;
-      thread().causes.set(f.task, { type, name, script, place: stack?.[0], of, because });
+      thread().causes.set(f.task, { type, name, script, place: stack?.[0], of, because, realm: r.realm });
     } else if (r.kind === 'Turns' && f.value) this.#turns(thread().turns, f.value);
   }
   #turns(turns, bytes) {
@@ -48,7 +49,7 @@ export class OrderBook {
   threads() {
     return [...this.#threads]
       .filter(([, t]) => t.turns.length)
-      .map(([thread, { url = '', path = '', worker, scripts, causes, turns }]) => {
+      .map(([thread, { url = '', path = '', worker, scripts, causes, places, turns }]) => {
         const where = ({ script, line, column }) => `${withoutNonce(scripts.get(script) ?? '')}:${line}:${column}`;
         const words = (number) => {
           const c = causes.get(number);
@@ -62,7 +63,7 @@ export class OrderBook {
               : c.of
                 ? ` of ${c.of}`
                 : '';
-          return `${TYPES[c.type] ?? c.type} ${c.name ?? ''}`.trim() + from;
+          return `${TYPES[c.type] ?? c.type} ${c.name ?? ''}`.trim() + from + (places.get(c.realm) ?? '');
         };
         const out = [];
         // Two reasons can read the same: the numbers also tell apart what brought them about.

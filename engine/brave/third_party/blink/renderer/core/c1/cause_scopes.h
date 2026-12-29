@@ -75,6 +75,8 @@ class CORE_EXPORT C1Run {
 
 // A new document is in its frame. Without this, a frame in which no script runs would not be known.
 CORE_EXPORT void C1DocumentOpened(LocalDOMWindow*);
+// A frame is on its way out, and perhaps its process with it: what was counted is written now.
+CORE_EXPORT void C1FrameGone();
 
 }  // namespace blink
 

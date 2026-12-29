@@ -2,6 +2,7 @@
 // Values of cookies and stored data stay in the recording and are not put on the screen or in the item.
 import { Causes } from './cause.js';
 import { Totals, newCalls } from './counts.js';
+import { LastCounts } from './last-counts.js';
 import { Buffer } from './platform.js';
 import { RecordingReader } from './recording.js';
 import { didOf, readCall } from './wasm.js';
@@ -53,13 +54,15 @@ export function show(value, kind = '') {
 const worldName = r => r.name || `${r.world <= 11 ? "Brave itself" : "an extension"} (world ${r.world})`;
 
 export class EngineItems {
-  #reader; #bad = []; #scripts = new Map(); #realms = new Map(); #functions = new Map(); #outside = new Map(); #asked = new Map(); #sampled = new Set(); #sent = new Map(); #early = new Map(); #undecided = []; #newest = 0; #causes = new Causes(); #workers = new Set(); #totals = new Totals(); #keep;
+  #reader; #bad = []; #scripts = new Map(); #realms = new Map(); #functions = new Map(); #outside = new Map(); #asked = new Map(); #sampled = new Set(); #sent = new Map(); #early = new Map(); #undecided = []; #newest = 0; #causes = new Causes(); #workers = new Set(); #totals = new Totals(); #last = new LastCounts(); #keep;
   // `keep` stores a script and returns its number in the store.
   constructor(keep = () => undefined, reader = new RecordingReader()) { this.#keep = keep; this.#reader = reader; }
   seen = () => {}; // Hears every record before it is understood.
   nextPart() { this.#reader.nextPart(); }
   finish() { return [...this.#reader.finish(), ...this.#bad]; }
   cookies = new Set(); // Every cookie name a script has written so far.
+  // Processes whose numbers of calls are only least numbers, and why; see last-counts.js.
+  get least() { return this.#last.least; }
   get problems() { return [...this.#reader.problems, ...this.#bad]; }
 
   // The same line doing the same thing again in one piece becomes a count.
@@ -86,7 +89,7 @@ export class EngineItems {
     return { ...i, why: [{ what: did, who: i.who }, ...(i.from ? [{ what: 'sent by', who: i.from.who ?? { url: i.from.url } }] : []), ...stack.slice(1).map(who => ({ what: 'called from', who })), ...(deeper ? [{ gap: 'more callers than are kept' }] : []), ...why] };
   }
   // What was still waiting for a verdict when the recording ended.
-  rest() { const out = new Map(); this.#release(out, true); return [...out.values()]; }
+  rest() { const out = new Map(); this.#release(out, true); this.#untold(out, this.#last.rest()); return [...out.values()]; }
   // Time is measured in the recording: a busy computer can hand us the verdict late, although it came at once. When the recording says
   // nothing more, our own clock decides.
   #release(out, all = false) {
@@ -100,6 +103,10 @@ export class EngineItems {
     if (r.kind === 'FunctionSeen') this.#functions.set(`${at}:${f.script}:${f.line}:${f.column}`, { fn: f.name, ...(f.end && { range: [f.offset, f.end] }) });
     if (r.kind === 'RealmBegin') this.#realms.set(`${at}:${r.realm}`, f);
     if (r.kind === 'StreamBegin' && f.type === 'worker') this.#workers.add(at);
+    if (r.kind === 'StreamBegin') this.#last.begin(at, r.process, f.flags ?? 0);
+    if (r.kind === 'StreamEnd') { this.#untold(out, this.#last.end(at)); return; }
+    if (r.kind === 'RingEnd') { this.#untold(out, this.#last.gone(r.process, { counting: f.total, lost: f.count })); return; }
+    if (r.kind === 'Counts') { this.#counts(out, r, at); return; }
     if (r.kind === 'Cause') { this.#causes.add(at, f, this.#named(at, f.stack), { ...this.#scripts.get(`${at}:${f.script}`), inWorker: this.#workers.has(at) }); return; }
     if (r.kind === 'CookieOutcome') { this.#verdict(r, out); return; }
     if (r.kind === 'ApiAnswer') {
@@ -157,8 +164,10 @@ export class EngineItems {
       // Calls that are only counted say nothing about the visitor; they stay in the recording.
       const word = /^(get|set) /.exec(f.name)?.[1], made = !f.api || f.api === f.name, listens = f.name === 'addEventListener' ? String(f.arguments?.[0]?.value ?? '') : /^set on(.+)/.exec(f.name)?.[1];
       const api = listens !== undefined ? `listener for ${listens}` : made ? `new ${f.name}` : `${f.api}.${word ? f.name.slice(4) : f.name}`, group = groupOf(made ? f.name : api);
-      const counted = this.#totals.add(at, `${f.api}.${f.name}`, f.total, r.time / 1e6);
-      if (counted) this.#count(out, r, { name: f.name === 'addEventListener' ? 'EventTarget.addEventListener' : api, group }, { ...counted, ...where });
+      const counted = { api: `${f.api}.${f.name}`, name: f.name === 'addEventListener' ? 'EventTarget.addEventListener' : api, group };
+      const known = this.#last.knows(at), fresh = known ? this.#last.call(at, { sequence: r.sequence, ...f }, counted, where) : newCalls(f.count);
+      const total = !known && this.#totals.add(at, counted.api, f.total, r.time / 1e6);
+      if (total) this.#count(out, counted, { ...total, ...where, time: total.time });
       if (f.count === undefined) {
         // Except input: how often it is sampled is the point.
         if (group === 'Movement and input' && this.#sampled.has(`${at}:${api}`)) out.set(`${at}:total:${api}`, { kind: 'take', group, name: api, how: 'kept reading', count: f.total, ...where });
@@ -168,7 +177,7 @@ export class EngineItems {
       // Every record is an event of its own: what came between two equal calls is part of the trace.
       const raw = { value: f.value, kind: f.valueKind, args: (f.arguments ?? []).map(a => a.value), kinds: (f.arguments ?? []).map(a => a.kind), mark: where.mark };
       if (f.edge) this.#asked.set(`${at}:${f.edge}`, { kind: 'take', group, name: api, raw, ...where });
-      out.set(`api:${where.mark}`, { kind: 'take', group, name: api, how: listens !== undefined ? 'added a' : word === 'set' ? 'set' : word ? 'read' : 'called', count: newCalls(f.count), raw, ...where,
+      out.set(`api:${where.mark}`, { kind: 'take', group, name: api, how: listens !== undefined ? 'added a' : word === 'set' ? 'set' : word ? 'read' : 'called', count: fresh, raw, ...where,
         ...(group !== 'Storage' && { value: show(f.value, f.valueKind), args: (f.arguments ?? []).map(a => show(a.value, a.kind)) }) });
       return;
     }
@@ -178,11 +187,23 @@ export class EngineItems {
     if (f.result === 0) this.#cookie(out, { ...item, stored: false, refused: true, because: 'this page may not use cookies' });
     else this.#undecided.push({ process: r.process, name: c.name, value: c.value, item, since: performance.now() });
   }
-  #count(out, r, { name, group }, { n, time, frame, url, worker, world }) {
-    const key = `count:${r.process}:${r.stream}:${r.realm}:${name}:${time}`;
+  #count(out, { name, group }, { n, time, since, frame, url, worker, world, mark }) {
+    const key = `count:${mark[0]}:${mark[1]}:${frame}:${url}:${world}:${name}:${time}`;
     const same = out.get(key);
     if (same) same.n += n;
-    else out.set(key, { kind: 'count', name, group, n, time, frame, url, mark: [r.process, r.stream, r.sequence], ...(worker && { worker }), ...(world && { world }) });
+    else out.set(key, { kind: 'count', name, group, n, time, ...(since !== undefined && { since }), frame, url, mark, ...(worker && { worker }), ...(world && { world }) });
+  }
+  // How often things were called since the thread said so last. `later` is for an event that came before: its line did the same again.
+  #counts(out, r, at) {
+    const f = r.fields, realm = this.#realms.get(`${at}:${r.realm}`) ?? {}, time = r.time / 1e6, since = (r.time - f.offset) / 1e6;
+    const { calls, lines } = this.#last.counts(at, r.realm, f);
+    const where = { time, since, frame: realm.frame, url: realm.url, mark: [r.process, r.stream, r.sequence], ...(realm.url && !realm.frame && { worker: realm.url }), ...(realm.world !== undefined && { world: worldName(realm) }) };
+    for (const { counted, n } of calls) this.#count(out, counted, { ...where, n });
+    for (const { sequence, n } of lines) out.set(`later:${at}:${sequence}:${r.sequence}`, { kind: 'later', of: [r.process, r.stream, sequence], n, time });
+  }
+  // What a thread could not say itself any more, but its other records do.
+  #untold(out, list) {
+    for (const { counted, n, where } of list) this.#count(out, counted, { ...where, n });
   }
   // The same line writing the same cookie again in one piece becomes a count.
   #cookie(out, item) {

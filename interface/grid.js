@@ -1,12 +1,14 @@
 // The one table of this page. Rows have a fixed height and only those in sight exist, so a hundred thousand scroll as easily as ten.
 import { morphChildren } from './morph.js';
+import { columnMenu, grip } from './column-menu.js';
+import { leastWidth, tracksOf } from './columns.js';
 import { el } from './format.js';
 
 export const ROW = 22;
 const text = (column, row) => String((column.text ?? column.value)(row) ?? '');
 
 // columns: { key, title, width: a CSS track, value(row) to sort by, text(row) to show and copy, cell(row) instead of text, num, soft,
-//            from: the least width of the view that has room for it }
+//            from: the least width of the view that has room for it, extra: only there when somebody switched it on }
 // Click a head to sort: first down for numbers and up for text, then the other way, then as it came.
 function sorted(rows, columns, sort) {
   const column = columns.find(c => c.key === sort?.[0]);
@@ -31,17 +33,21 @@ export const tsv = ({ columns, rows }) => [columns.map(c => c.title), ...rows.ma
 export function grid(app, name, { columns, rows, attributes, most = Infinity, sort: first, fixed, empty = 'No rows' }) {
   const sort = !fixed && name in app.state.sort ? app.state.sort[name] : first;
   const list = sorted(rows, columns, sort).slice(0, most);
-  const shown = columns.filter(c => !c.from || app.room >= c.from);
-  const tracks = shown.map(c => c.width ?? 'minmax(0, 1fr)').join(' ');
+  const shown = app.columns.shown(name, columns, app.room);
+  const tracks = tracksOf(shown);
   const line = (props, ...cells) => {
     const node = el('div', { role: 'row', ...props }, ...cells);
     node.style.gridTemplateColumns = tracks;
     return node;
   };
-  const head = line({ class: 'head' }, ...shown.map(c => el('button', {
+  const menu = e => {
+    e.preventDefault();
+    columnMenu(app, name, columns, { x: e.clientX, y: e.clientY });
+  };
+  const head = line({ class: 'head', oncontextmenu: menu }, ...shown.map((c, k) => el('button', {
     type: 'button', role: 'columnheader', class: c.num && 'num', title: c.about ?? c.title, 'aria-sort': sort?.[0] === c.key ? (sort[1] ? 'descending' : 'ascending') : undefined,
     onclick: !fixed && (() => app.set({ sort: { ...app.state.sort, [name]: turn(sort, c) } })),
-  }, c.title)));
+  }, el('span', {}, c.title), grip(app, name, shown, k))));
   const cell = (c, row) => {
     const words = text(c, row);
     return el('span', { role: 'cell', class: [c.num && 'num', c.soft && 'soft', c.bad?.(row) && 'bad'].filter(Boolean).join(' ') || undefined, title: words.length > 12 ? words.slice(0, 2000) : undefined }, c.cell ? c.cell(row) : words.slice(0, 400));
@@ -59,8 +65,11 @@ export function grid(app, name, { columns, rows, attributes, most = Infinity, so
     });
     morphChildren(live, el('div', {}, ...(list.length ? nodes : [el('div', { class: 'none soft' }, empty)])));
   };
-  app.grids.set(name, { fill, columns, rows: list, attributes, height: box.style.height });
-  return el('div', { class: 'grid', role: 'table', 'data-key': `grid ${name}` }, head, box);
+  app.grids.set(name, { fill, columns: app.columns.wanted(name, columns), every: columns, rows: list, attributes, height: box.style.height });
+  const whole = el('div', { class: 'grid', role: 'table', 'data-key': `grid ${name}` }, head, box);
+  // More columns than there is room for: the table scrolls sideways.
+  if (app.columns.isChanged(name)) whole.style.minWidth = `${leastWidth(shown)}px`;
+  return whole;
 }
 
 // A share of the largest, behind the number it belongs to.

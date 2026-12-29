@@ -4,8 +4,9 @@
 
 #include <map>
 #include <memory>
+#include <vector>
 
-#include "../record_format.h"
+#include "trace_out.h"
 
 namespace v8 { class Isolate; }
 
@@ -23,6 +24,21 @@ class Tracer {
   // An experiment: the n-th recorded property load (from 0) gives this integer instead of the real value. `steps` interpreter steps
   // after the last one, the script is terminated, because it is no longer the run that was recorded.
   void Override(std::map<uint64_t, int> loads, uint64_t steps);
+
+  // In the browser. Only functions that lie in one of `parts` are written, or all of them without any.
+  struct Part { int script = 0, start = 0, end = 0; };
+  enum class Level { kAccesses, kSteps, kCalls, kCallsAndNatives, kNothing };
+  struct Fetch { int start = 0, offset = -1; };  // The bytecode that reads a VM's instructions, see program_copies.h
+  struct Options {
+    Level level = Level::kAccesses;
+    bool everything = true;
+    uint64_t limit = 0;  // Bytes
+    Fetch fetch;
+    TraceHost host;
+  };
+  Tracer(v8::Isolate* isolate, StreamWriter& writer, const Options& options);
+  void Add(Part part);
+  void Flush();
 
   // Records every bytecode instead of property accesses and calls, see steps.h. Up to `limit` bytes; `complete` says whether that was enough.
   void RecordSteps(uint64_t limit, bool every_value = false);

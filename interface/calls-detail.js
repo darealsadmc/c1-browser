@@ -2,21 +2,22 @@
 import { count, el, file, fnOf, millis, opOf, bytes, place, resultOf, spot, targetOf } from './format.js';
 import { back, list, pairs, section } from './detail.js';
 
-// The text of a function, with the place inside it that is asked for.
-function codeOf(ask, who) {
-  const box = el('div');
-  ask({ ask: 'code', frame: who }).then((c) => {
-    if (c.error) {
-      box.replaceChildren(el('p', { class: 'soft' }, c.error));
-      return;
-    }
-    const word = /^[\w$]+|^./.exec(c.text.slice(c.at))?.[0] ?? '';
-    const mark = el('mark', {}, word);
-    const pre = el('pre', {}, c.text.slice(0, c.at), mark, c.text.slice(c.at + word.length));
-    box.replaceChildren(...section(`${fnOf(who)}  ${spot(who)}${c.whole ? '' : '  (part)'}`), pre);
-    pre.scrollTop = mark.offsetTop - pre.offsetTop - pre.clientHeight / 2;
-  });
-  return box;
+function codeOf(app, who) {
+  const shown = app.small(who);
+  return shown.length ? section(`${fnOf(who)}  ${spot(who)}`, ...shown) : [];
+}
+
+// One place in the code that did more than one thing: every call made there, and every function called from there.
+export function siteDetail(box, { site, call }, { app, choose, close }) {
+  const events = site?.events ?? [];
+  const to = call?.to ?? [];
+  box.replaceChildren(
+    back(close),
+    el('h2', {}, `offset ${site?.at ?? call.at}`),
+    ...(events.length ? section(`Calls (${count(events.length)})`, ...list(['Call', 'Last result', 'Calls ≥'], events.map((e) => [[`${e.op} ${e.target}`, app.item(e.id) ? resultOf(app.item(e.id)) : '', count(e.calls)], e.id]), choose)) : []),
+    ...(to.length ? section(`Functions called here (${count(to.length)})`, ...list(['Function', 'Events'], to.map((c) => [[place(c.who), count(c.n)], c.key]), (key) => app.function(key))) : []),
+  );
+  box.scrollTop = 0;
 }
 
 export async function functionDetail(box, name, { app, ask, about, choose, close }) {
@@ -37,15 +38,15 @@ export async function functionDetail(box, name, { app, ask, about, choose, close
     ...(callers.length ? links('Called by', callers, 'Called at') : []),
     ...(callees.length ? links('Calls', callees, 'Called at') : []),
     ...(events.length ? section(`Events of its own (${count(events.length)})`, ...list(['Call', 'Result', '#'], events.map((i) => [[`${opOf(i)} ${targetOf(i)}`, resultOf(i), i.id], i.id]), choose)) : []),
-    codeOf(ask, who),
+    ...codeOf(app, who),
   );
   box.scrollTop = 0;
 }
 
-export function stackDetail(box, group, { app, ask, choose, close }) {
+export function stackDetail(box, group, { app, choose, close }) {
   if (!group) return;
   const code = el('div');
-  const show = (who) => code.replaceChildren(codeOf(ask, who));
+  const show = (who) => code.replaceChildren(...codeOf(app, who));
   const events = group.events.map((id) => app.item(id)).filter(Boolean);
   const uploads = new Map(group.uploads.map((u) => [u.id, u]));
   const sends = events.filter((i) => i.kind === 'send');

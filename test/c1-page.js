@@ -36,8 +36,17 @@ export async function start(t, { profile: given, args = [], url = 'about:blank' 
   t.after(async () => {
     proc.kill();
     await exited;
-    // Its helper processes end a little later, and hold on to their files until then.
-    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+    // Its helper processes end a little later, and hold on to their files until then. The retries of rmSync() do not
+    // cover that: on Windows it gives up at the first EPERM.
+    for (let left = 80; ; left--) {
+      try {
+        fs.rmSync(profile, { recursive: true, force: true });
+        return;
+      } catch (e) {
+        if (!left) throw e;
+        await sleep(250);
+      }
+    }
   });
   const portFile = path.join(profile, 'DevToolsActivePort');
   for (let i = 0; i < 100 && !fs.existsSync(portFile); i++) await sleep(100);

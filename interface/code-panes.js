@@ -1,0 +1,226 @@
+// Where code is shown: the view of its own, the pane below a table that follows the chosen row, and small in the
+// details.
+import { CodeView } from './code-view.js';
+import { bytes, el, file, fnOf, resultOf, spot } from './format.js';
+import { morphChildren } from './morph.js';
+import { Places } from './places.js';
+
+const KEPT = 6; // Scripts that stay laid out
+const button = (text, onclick, more = {}) => el('button', { class: 'plain', type: 'button', onclick, ...more }, text);
+const placeIn = (doc, who) => who.offset ?? doc.places.offsetOf(who) ?? who.range?.[0] ?? 0;
+
+export class Code {
+  #app;
+  #ask;
+  #docs = new Map();
+  #views = {}; // tab and dock
+  #marked = new Map(); // What the marks of each were asked for
+  #search = el('input', {
+    type: 'search',
+    class: 'code-find',
+    placeholder: 'Find: text  /re/  1:24620  @24619',
+    title:
+      'Text in the script, /regular expression/, line:column of the file, or @offset. Enter and Shift+Enter go on and back. Ctrl+F',
+    'aria-label': 'Find in code',
+    autocomplete: 'off',
+    spellcheck: 'false',
+  });
+  #bar = el('div', { class: 'toolbar code-bar' });
+  #tab; // The box of the tab
+  #dockBar = el('div', { class: 'toolbar code-bar' });
+
+  constructor({ app, ask, dock }) {
+    this.#app = app;
+    this.#ask = ask;
+    this.#views.tab = this.#newView(() => this.#drawBar());
+    this.#views.dock = this.#newView(() => this.#drawDock());
+    this.#tab = el('div', { class: 'code-pane' }, this.#bar, this.#views.tab.scroller);
+    dock.append(this.#dockBar, this.#views.dock.scroller);
+    this.#search.oninput = () => this.view.doc && this.view.find(this.#search.value);
+    this.#search.onkeydown = (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      this.view.step(e.shiftKey ? -1 : 1);
+    };
+  }
+  get view() {
+    return this.#views.tab;
+  }
+
+  #newView(moved) {
+    const app = this.#app;
+    const view = new CodeView({
+      moved,
+      event: app.event,
+      xref: app.function,
+      site: app.site,
+      follow: (who) => this.open(who.range ? { ...who, offset: who.range[0] } : who),
+      resultOf: (id) => (app.item(id) ? resultOf(app.item(id)) : ''),
+    });
+    return view;
+  }
+
+  // The text of a script and how it is laid out; made by the worker, because that takes a moment for a large one.
+  async doc(id) {
+    const known = this.#docs.get(id);
+    this.#docs.delete(id);
+    const doc =
+      known ??
+      this.#ask({ ask: 'text', id }).then((d) => {
+        if (d.error) throw new Error(d.error);
+        return { ...d, places: new Places(d.text, d) };
+      });
+    this.#docs.set(id, doc);
+    if (this.#docs.size > KEPT) this.#docs.delete(this.#docs.keys().next().value);
+    doc.catch?.(() => this.#docs.delete(id));
+    return doc;
+  }
+  forget() {
+    this.#docs.clear();
+    this.#marked.clear();
+    for (const v of Object.values(this.#views)) v.clear();
+  }
+
+  // Opens a place, `who` as stacks name it, in the view of its own.
+  async open(who) {
+    this.#app.state.code = who.script;
+    this.#app.open('Code');
+    await this.#put(this.view, who, true);
+  }
+  async #put(view, who, visit) {
+    try {
+      const doc = await this.doc(who.script);
+      view[visit ? 'visit' : 'show'](
+        doc,
+        who.line === undefined && who.offset === undefined ? undefined : placeIn(doc, who),
+      );
+      this.#mark(view, doc);
+    } catch (e) {
+      view.clear(e.message);
+    }
+  }
+  // Marks grow with the recording, and follow the filter and the chosen time.
+  async #mark(view, doc) {
+    const { about, count } = this.#app.recorded();
+    const question = JSON.stringify([doc.id, about]);
+    const last = this.#marked.get(view);
+    if (last?.question === question && (last.count === count || Date.now() - last.at < 1500)) return;
+    this.#marked.set(view, { question, count, at: Date.now() });
+    const marks = await this.#ask({ ask: 'marks', id: doc.id, ...about });
+    if (view.doc !== doc || marks.error) return;
+    view.setMarks(marks);
+    this.#drawBar();
+  }
+
+  // --- The view of its own
+  draw(box, script) {
+    if (box.firstChild !== this.#tab) box.replaceChildren(this.#tab);
+    if (script === undefined) return;
+    if (this.view.doc?.id === script) this.#mark(this.view, this.view.doc);
+    else this.#put(this.view, { script }, !!this.view.doc);
+    this.#drawBar();
+  }
+  focusSearch() {
+    this.#search.focus();
+    this.#search.select();
+  }
+  #layoutChips(view) {
+    const { asIs, only } = view.state;
+    const chip = (title, on, onclick, about) =>
+      el('button', { type: 'button', 'aria-pressed': String(on), title: about, onclick }, title);
+    return el(
+      'div',
+      { class: 'chips', role: 'group' },
+      chip(
+        'Pretty',
+        !asIs,
+        () => view.setLayout(false),
+        'Laid out: only spaces and line ends are added. The numbers are line:column in the file',
+      ),
+      chip('As is', asIs, () => view.setLayout(true), 'The text of the file; long lines are cut'),
+      !asIs &&
+        chip('Recorded only', only, () => view.setOnly(!only), 'Close every function in which nothing was recorded'),
+    );
+  }
+  #drawBar() {
+    const { view } = this;
+    const { doc } = view;
+    const known = this.#app.sources;
+    const choose = el(
+      'select',
+      { class: 'code-script', 'aria-label': 'Script', onchange: (e) => this.open({ script: Number(e.target.value) }) },
+      ...known
+        .filter((s) => s.kind !== 'wasm' && (s.family === undefined || s.family === s.id || s.id === doc?.id))
+        .map((s) =>
+          el(
+            'option',
+            { value: s.id, selected: s.id === doc?.id },
+            `${s.id}  ${file(s.url, s.id)}  ${bytes(s.size ?? 0)}`,
+          ),
+        ),
+    );
+    const { now, all } = doc ? view.found : { now: 0, all: 0 };
+    const parts = doc
+      ? [
+          button('◀', () => view.back(), { title: 'Back [', disabled: !view.canGoBack }),
+          button('▶', () => view.forward(), { title: 'Forward ]', disabled: !view.canGoOn }),
+          choose,
+          this.#layoutChips(view),
+          this.#search,
+          el(
+            'span',
+            { class: 'soft' },
+            this.#search.value && !/^(\d+:\d+|@\d+)$/.test(this.#search.value) ? `${now}/${all}` : '',
+          ),
+          button('↓', () => view.stepMark(1), { title: 'Next recorded place n' }),
+          button('↑', () => view.stepMark(-1), { title: 'Recorded place before p' }),
+          el('span', { class: 'facts cut soft', title: view.facts }, view.facts),
+          button('Copy', (e) => this.#app.copy(view.copied(), e.target), {
+            title: 'Copy the script the way it is shown',
+          }),
+        ]
+      : [choose];
+    morphChildren(this.#bar, el('div', {}, ...parts));
+  }
+
+  // --- The pane that follows what was chosen
+  async follow(who) {
+    if (who?.script !== undefined) await this.#put(this.#views.dock, who, false);
+    else this.#views.dock.clear(who ? 'Source not recorded' : 'No code behind this');
+    this.#dockWho = who;
+    this.#drawDock();
+  }
+  #dockWho = null;
+  #drawDock() {
+    const { dock } = this.#views;
+    const who = this.#dockWho;
+    morphChildren(
+      this.#dockBar,
+      el(
+        'div',
+        {},
+        who && el('b', { class: 'cut' }, `${fnOf(who)} ${spot(who)}`),
+        dock.doc && this.#layoutChips(dock),
+        el('span', { class: 'facts cut soft' }, dock.doc ? dock.facts : ''),
+        dock.doc && button('Open in Code', () => this.open({ script: dock.doc.id, offset: dock.state.here?.[0] ?? 0 })),
+        button('×', () => this.#app.setDock(false), { title: 'Close c' }),
+      ),
+    );
+  }
+
+  // --- Small, in the details
+  small(who) {
+    const view = this.#newView(() => {});
+    const box = el('div', { class: 'code-small' }, view.scroller);
+    const orders = el(
+      'div',
+      { class: 'orders' },
+      button('Open in Code', () => this.open(who)),
+    );
+    this.#put(view, who, false).then(() => {
+      if (view.doc) view.goTo(placeIn(view.doc, who));
+      else orders.remove();
+    });
+    return [orders, box];
+  }
+}

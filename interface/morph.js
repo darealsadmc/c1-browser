@@ -1,6 +1,6 @@
 // Turns what is on the page into what should be there, touching only what differs. A click, an open menu or a scrolled box survives that,
 // which it would not if the page were made anew each time a site does something.
-const HANDLERS = ['onclick', 'onchange', 'oninput', 'onsubmit'];
+const HANDLERS = ['onclick', 'ondblclick', 'oncontextmenu', 'onpointerdown', 'onchange', 'oninput', 'onsubmit'];
 const keyOf = node => node.dataset?.key;
 
 function attributes(old, next) {
@@ -18,7 +18,8 @@ export function morphChildren(old, next) {
     const known = keyOf(want) && byKey.get(keyOf(want));
     if (known && known !== at) old.insertBefore(known, at);
     const have = known || at;
-    if (!have || (!known && keyOf(have))) {
+    // What has a name is never made out of something else.
+    if (!have || (!known && (keyOf(have) || keyOf(want)))) {
       old.insertBefore(want, at);
       continue;
     }
