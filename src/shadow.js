@@ -50,8 +50,15 @@ const letterOf = (char) => ({
   name: 'fromCharCode',
   pure: true,
 });
-// The number that a letter was made of, or null.
-const numberOf = (node) => (node.op === 'call' && node.name === 'fromCharCode' && node.args.length === 2 ? node.args[1] : null); // prettier-ignore
+// The number of a letter that was made of one, or null. A letter has 16 bits, whatever it was made of.
+const numberOf = (node) => {
+  if (node.op !== 'call' || node.name !== 'fromCharCode' || node.args.length !== 2) return null;
+  const [, made] = node.args;
+  if (!/^(number|string)$/.test(typeof made.v)) return null;
+  const isLetter = made.op === 'const' ? made.v === (made.v & 65535) : made.as === 'char' || fits(made, 'u16');
+  if (isLetter) return made;
+  return { op: '&', args: [made, constant(65535)], v: made.v & 65535 };
+};
 // How far one address is behind another, if that is so in every step.
 const gap = (a, b) => {
   const isFar = ({ op, args }) => op === '+' && args[1].op === 'const' && typeof args[1].v === 'number';
@@ -1296,7 +1303,8 @@ export class Shadow {
   // the numbers of the letters, put together again.
   #ofText(name, text, args, v) {
     const at = args[0] ?? constant(0);
-    if (name === 'charCodeAt') return (this.precise && at.v === 0 && numberOf(text)) || this.#char(text, at, v);
+    if (name === 'charCodeAt')
+      return (this.precise && at.v === 0 && !Number.isNaN(v) && numberOf(text)) || this.#char(text, at, v);
     if (!this.precise || !Number.isInteger(at.v) || at.v < 0) return null;
     if (name === 'codePointAt') {
       if (!(v < 0xd800 || (v > 0xdfff && v < 0x10000))) return null;
