@@ -63,6 +63,9 @@ export const HELP = `c1 - web reverse-engineering harness
                            [--after N] [--limit N]
                            the script made readable: texts decoded, constants and conditions worked out, shuffled blocks
                            in order again. It runs once, offline, to learn which functions decode
+  check-readable <session>:<script>|<script.js> [file] [--call 'run(5)' ...] [--only-script] [--seconds N]
+                           runs a script and its readable form, or the one in the file, apart from everything with the
+                           same made-up browser, and compares what both ask it, give it, throw and leave behind
   wasm <session>:<script>|<module.wasm> [summary|functions|code|graph|calls|compare|check|run] [function] [--out FILE] [--against <module>] [--after N] [--limit N]
                            a WebAssembly module: known hashes, functions as JavaScript that runs, who calls whom, what
                            changed in another build. run calls one function alone, as an experiment: --arg 5000 --arg 3

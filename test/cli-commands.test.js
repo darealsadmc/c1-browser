@@ -16,7 +16,7 @@ const EVERY_OPTION = Object.fromEntries(
   Object.entries(OPTIONS).map(([name, { type, multiple }]) => [name, type === 'boolean' || (multiple ? ['1'] : '1')]),
 );
 // Words that some commands need in a certain form
-const WORDS = { ask: ['live', 'between', '1', '2ms'], blame: ['https://a.example/'], try: ['1:2'], watch: ['https://a.example/'] }; // prettier-ignore
+const WORDS = { ask: ['live', 'between', '1', '2ms'], blame: ['https://a.example/'], try: ['1:2'], 'check-readable': ['1:2'], watch: ['https://a.example/'] }; // prettier-ignore
 
 test('every command does one thing, and the help explains it', () => {
   assert.deepEqual([...ASKING, ...DOING].sort(), Object.keys(VERBS).sort());

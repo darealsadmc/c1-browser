@@ -1,11 +1,22 @@
 // The verb that makes obfuscated code readable. Part of the harness in verbs.js.
 import { decodersOf } from './decoders.js';
 import { deobfuscate } from './deobfuscate.js';
+import { parse } from './scopes.js';
 import { sourceMapOf, SyncedSource } from './synced-source.js';
 import { runParts, sourceOf } from './step-traces.js';
 import { told, tryScript } from './try-script.js';
+import { twinSaid } from './twin-answer.js';
+import { twins } from './twin-run.js';
 import { fromPage } from './untrusted.js';
 
+const isExpression = (text) => {
+  try {
+    parse(`(${text}\n)`);
+    return true;
+  } catch {
+    return false;
+  }
+};
 const NAMED = { file: 'readable.js', source: 'original.js' };
 /** What each count of deobfuscate() means. */
 export const NAMES = {
@@ -29,10 +40,15 @@ const comesFrom = (line) => (line ? `${line.from}${line.isMade ? '~' : ''}` : '-
 
 export function deobfuscateVerbs(store, { str, int, flag, hidden, alone, resolve = (name) => ({ store, name }) }) {
   let last = null;
-  const open = async (name, isAlone = false) => {
+  const found = (name) => {
     const at = resolve(name);
     const from = sourceOf(at.store, at.name, { hidden: hidden(), alone });
     if (!from.source) throw new Error('Give RECORDING:SCRIPT, such as 12:3 or live:3, or the path of a script (.js)');
+    return from;
+  };
+  const sourceOfScript = (name) => found(name).source();
+  const open = async (name, isAlone = false) => {
+    const from = found(name);
     const source = from.source();
     if (last?.name === name && last.source === source && last.isAlone === isAlone) return last.made;
     let threads = [];
@@ -90,6 +106,32 @@ export function deobfuscateVerbs(store, { str, int, flag, hidden, alone, resolve
           code: fromPage('script', { text: lines.slice(after, end).join('\n') }),
           ...(lines.length > end && { more: `after: ${end}` }),
         };
+      },
+    },
+    check_readable: {
+      about:
+        'Run a script and its readable form apart from everything, with the same made-up browser, and compare step by step what both ask it, give it, throw and leave in their globals. Functions given to the browser are called too. The answer is same, different with the first difference, or undecided, and says what was compared and what was not. Quick and for any script; try_script does it with a recorded page and its real answers.',
+      args: ['script'],
+      need: ['script'],
+      props: {
+        script: str('RECORDING:SCRIPT, such as 12:3 or live:3, or the path of a script (.js)'),
+        code: str('Another text to compare with the script. Default: what deobfuscate makes of it'),
+        calls: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Expressions that both work out afterwards, such as run(5). Their results are compared',
+        },
+        only_script: flag('No other script uses its globals: they are not compared'),
+        seconds: int('For each of the two, default 10', 1, 120),
+      },
+      async run({ script, code, calls = [], only_script, seconds = 10 }) {
+        const isAlone = !!only_script;
+        for (const text of calls)
+          if (!isExpression(text)) throw new Error('calls holds JavaScript expressions, such as run(5)');
+        const original = code === undefined ? null : sourceOfScript(script);
+        const made = original === null ? await open(script, isAlone) : null;
+        const found = await twins(original ?? last.source, code ?? made.code, { calls, seconds, isAlone });
+        return twinSaid(found, { isAlone });
       },
     },
     try_script: {
