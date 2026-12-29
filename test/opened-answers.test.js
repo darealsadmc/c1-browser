@@ -98,7 +98,7 @@ test('a request with its headers, what it sent and what came back', async (t) =>
 
 test('either a saved session or a recording, and never a guess which', async (t) => {
   const { call, id } = both(t);
-  await assert.rejects(call('events', {}), /Give either id or recording/);
+  await assert.rejects(call('events', {}), /Missing recording: "live"/);
   await assert.rejects(call('events', { id, ...live }), /Give either id or recording/);
   await assert.rejects(call('request', live), /Give either id/);
   await assert.rejects(call('body', live), /Give an event or a script/);

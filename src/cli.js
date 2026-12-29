@@ -19,10 +19,11 @@ import { openSaved } from './screen.js';
 import { partsIn } from './opened.js';
 import { go } from './go.js';
 import { tell } from './replay.js';
-import { opener } from './opened.js';
+import { findRecording, opener } from './opened.js';
 import { textOf } from './unwrap.js';
 import { jsonLines, VIEWS } from './slice.js';
 import { sliceOf } from './slice-verbs.js';
+import { shareRecording, tellShared } from './share.js';
 
 const HELP = `c1 - web reverse-engineering harness
 
@@ -32,6 +33,8 @@ const HELP = `c1 - web reverse-engineering harness
   browse [url]             everyday browsing with its own profile; everything is recorded, the oldest goes first
   recordings               what everyday browsing has recorded
   import <recording>       turn one of them into a saved session
+  share <recording> <file> [--hide <text> ...] [--keep <script> ...]
+                           a copy to give away: which code ran and what it called, without what anybody typed, got or stored
   live [url] [--no-open]   browse, and watch what every site runs, takes, sends and stores (saved)
   open <id>                a saved session on the same screen
   watch <url> [--seconds 15]   the same without a screen; prints an overview
@@ -72,6 +75,10 @@ const HELP = `c1 - web reverse-engineering harness
   deobfuscate <session>:<script>|<script.js> [--out FILE] [--after N] [--limit N]
                            the script made readable: texts decoded, constants and conditions worked out, shuffled blocks
                            in order again. It runs once, offline, to learn which functions decode
+  wasm <session>:<script>|<module.wasm> [summary|functions|code|graph|calls|compare|check|run] [function] [--out FILE] [--against <module>] [--after N] [--limit N]
+                           a WebAssembly module: known hashes, functions as JavaScript that runs, who calls whom, what
+                           changed in another build. run calls one function alone, as an experiment: --arg 5000 --arg 3
+                           [--memory 5000=text:abc] [--first 'malloc(16)'] [--answer env.now=5] [--start] [--steps N] [--pages N] [--seconds N]
   compare <A> <B>          two recordings side by side: what one reads, asks for, stores and runs that the other does not
   code <id> [script] [function] [--show ran|never|all]
                            which functions ran and which never did, for a session made with --functions
@@ -129,6 +136,7 @@ try {
   if (verb === 'browse') { const b = launchQuiet(rest[0] && new URL(rest[0]).href, { folder, profile: path.join(store.dir, 'profile'), args: o.arg }); console.log(`Recording to ${folder}\nClose the browser to stop.`); await b.closed; }
   if (verb === 'recordings') for (const [name, files] of parts()) console.log(`${name}  ${Math.ceil(files.reduce((n, f) => n + fs.statSync(f).size, 0) / 1048576)} MB in ${files.length} part${files.length > 1 ? 's' : ''}`);
   if (verb === 'import') { const files = parts().get(rest[0]) ?? (fs.existsSync(rest[0]) ? [rest[0]] : null); if (!files) throw new Error('No such recording'); console.log(line(store.instance(importRecording(store, files, { label: o.label ?? 'browsing' })))); }
+  if (verb === 'share') for (const text of tellShared(shareRecording(findRecording(store, rest[0]).files, rest[1], { hide: o.hide, keep: o.keep?.map(Number) }))) console.log(printable(text));
   if (verb === 'capture') await repeat(() => (o.quiet ? captureQuiet : capture)(store, new URL(rest[0]).href, { ...opts, label: o.label ?? new URL(rest[0]).host }));
   if (verb === 'replay') { const src = store.instance(Number(rest[0])); await repeat(() => capture(store, src.url, { ...opts, label: o.label ?? `replay-${src.id}`, replay: src })); }
   if (verb === 'note') { const n = await call('note', { target: rest[0], text: rest[1], refs: o.ref ?? [] }); console.log(`note ${n.id} saved to ${n.target}`); }
@@ -183,6 +191,16 @@ try {
       fs.writeFileSync(o.out, code.text);
       process.stdout.write(jsonLines(about));
     } else await say('deobfuscate', { script: rest[0], after: numbered(o.after), limit });
+  }
+  if (verb === 'wasm') {
+    const [after, steps, pages, seconds] = ['after', 'steps', 'pages', 'seconds'].map((k) => numbered(o[k]));
+    const input = { module: rest[0], show: rest[1], function: rest[2], against: o.against, arguments: o.arg, memory: o.memory, first: o.first, answers: o.answer, start: o.start, after, steps, pages, seconds };
+    if (o.out) {
+      const { code, ...about } = await call('wasm', { ...input, show: 'code', limit: 1e5 });
+      if (about.more) throw new Error('The code is longer than 100,000 lines; name a function');
+      fs.writeFileSync(o.out, code.text);
+      process.stdout.write(jsonLines(about));
+    } else await say('wasm', { ...input, limit: numbered(o.limit) });
   }
   if (verb === 'compare') await say('compare', { a: rest[0], b: rest[1], limit: numbered(o.limit) });
   if (verb === 'code') await say('code', { id: Number(rest[0]), script: numbered(rest[1]), function: numbered(rest[2]), show: o.show, limit: numbered(o.limit) });

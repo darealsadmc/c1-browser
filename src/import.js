@@ -87,8 +87,8 @@ export function importRecording(store, files, { label = 'recorded', url, config 
     r.hops.forEach((h, n) => {
       const end = n === r.hops.length - 1, got = headers(h.got), method = r.method ?? (socket ? 'WebSocket' : h.method ?? 'GET'), type = socket ? r.method ?? 'WebSocket' : header(h.sent, 'access-control-request-method') ? 'Preflight' : TYPES[dest] ?? (own ? 'Browser' : 'Other');
       const row = store.insert('requests', { instance, target: own ? 'browser' : page ?? null, url: h.url, method, type, req_headers: J(headers(h.sent)), initiator: J({ type: stack.length ? 'script' : 'other' }), status: h.status ?? null, mime: header(h.got, 'content-type')?.split(';')[0] ?? null, resp_headers: J(got),
-        ...(!n && r.upload.bytes.length && { req_body: store.put(r.upload.bytes) }), ...(end && r.body.bytes.length && { resp_body: store.put(r.body.bytes) }), ...(end && r.error && { error: `net error ${r.error}` }) });
-      if (!n && !r.upload.whole) store.insert('gaps', { instance, what: 'upload', detail: `request ${row}: part of what was sent was lost` });
+        ...(h.uploads && r.upload.bytes.length && { req_body: store.put(r.upload.bytes) }), ...(end && r.body.bytes.length && { resp_body: store.put(r.body.bytes) }), ...(end && r.error && { error: `net error ${r.error}` }) });
+      if (h.uploads && !r.upload.whole) store.insert('gaps', { instance, what: 'upload', detail: `request ${row}: part of what was sent was lost` });
       if (end && socket) {
         for (const m of socket.messages) store.insert('frames', { instance, url: h.url, direction: m.sent ? 'sent' : 'received', opcode: m.opcode, body: store.put(m.bytes) });
         if (!socket.whole) store.insert('gaps', { instance, what: 'socket', detail: `request ${row}: part of its messages was lost` });
@@ -96,7 +96,7 @@ export function importRecording(store, files, { label = 'recorded', url, config 
       if (end && r.body.packed) store.insert('gaps', { instance, what: 'response-body', detail: `request ${row}: still packed as ${r.body.packed}` });
       byAnswer.set(`${r.task}:${n}`, { page, ...(own ? {} : { request: row }) });
       if (own) return; // The browser asked for itself. Kept as a request, but no page did it.
-      const item = { kind: 'send', at: wall(h.at / 1e6), page, request: row, method, url: h.url, type, status: h.status, cached: h.cached || undefined, sent: n ? 0 : r.upload.bytes.length, ...(!n && r.upload.bytes.length && { body: r.upload.bytes.subarray(0, BODY).toString('utf8') }), received: end ? r.body.bytes.length : 0, ...(end && r.error && { error: `net error ${r.error}` }),
+      const item = { kind: 'send', at: wall(h.at / 1e6), page, request: row, method, url: h.url, type, status: h.status, cached: h.cached || undefined, sent: h.uploads ? r.upload.bytes.length : 0, ...(h.uploads && r.upload.bytes.length && { body: r.upload.bytes.subarray(0, BODY).toString('utf8') }), received: end ? r.body.bytes.length : 0, ...(end && r.error && { error: `net error ${r.error}` }),
         ...(socket && talk(socket)), ...(stack.length && { who: stack[0], stack, exact: true }), why: n ? [{ what: 'the server redirected here', who: { url: r.hops[n - 1].url } }] : stack.length ? engine.why(asker) : [{ gap: 'no script initiator: parser, browser or user' }] };
       const late = n ? null : afterStyle(type, stack, store.script(stack[0]?.script));
       if (late) Object.assign(item, late, { stack: undefined, exact: undefined, why: [...late.why, ...item.why] });
