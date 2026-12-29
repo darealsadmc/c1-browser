@@ -97,6 +97,15 @@ using WasmHook = bool (*)(const WasmCall&);
 // --no-wasm-in-js-inlining-wrapper. Not covered: imports that suspend WASM (JSPI) and the interpreter used without a compiler.
 V8_EXPORT bool SetWasmHook(WasmHook hook);
 
+// V8 counts the calls of one function of one instance by itself for as long as it is told to let them pass without calling the hook. A
+// counter is made during the hook, belongs to the isolate and has to be dropped before that ends.
+using WasmCounter = uintptr_t;
+V8_EXPORT WasmCounter NewWasmCounter(const WasmCall& call);
+V8_EXPORT bool IsWasmCounterOf(WasmCounter counter, const WasmCall& call);
+V8_EXPORT void LetWasmCallsPass(WasmCounter counter, uint32_t calls);  // 0 to hear of the next one. At most 1 << 28.
+V8_EXPORT uint32_t WasmCallsLeft(WasmCounter counter);                 // How many of them are still to come
+V8_EXPORT void DropWasmCounter(WasmCounter counter);
+
 // These answer during the hook, not after a throw. The first gives the arguments or the results, and returns how many there are.
 V8_EXPORT size_t WasmValues(const WasmCall& call, std::span<WasmValue> out);
 struct WasmNames { std::string_view module, name; };  // From the module's bytes, so the page chose them. Empty when it has none.

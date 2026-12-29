@@ -23,6 +23,8 @@ class C1Trace {
   static bool On();
   // Before a new script runs, and after its own record.
   void OnScript(const v8::c1::ReadyScript& script, uint32_t realm);
+  // While V8 is there. The destructor can come after it.
+  void Flush();
 
  private:
   void Start(v8::Isolate* isolate);

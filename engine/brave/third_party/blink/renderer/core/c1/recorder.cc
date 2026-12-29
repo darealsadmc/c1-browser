@@ -975,10 +975,13 @@ class Stream : public C1Answers::Recorder {
       const v8::c1::WasmNames names = v8::c1::NamesOf(call);
       f.from = c1::WasmCalls::Short(names.module);
       f.name = c1::WasmCalls::Short(names.name);
-    });
+    }, v8::c1::WasmCallsLeft);
     if (!function) return false;
     CountsChanged();
-    if (!function->Wanted()) return false;
+    const bool wanted = function->Wanted();
+    wasm_.LetPass(*function, [&](uintptr_t counter) { return v8::c1::IsWasmCounterOf(counter, call); },
+                  [&] { return v8::c1::NewWasmCounter(call); }, v8::c1::LetWasmCallsPass);
+    if (!wanted) return false;
 
     // A call that suspends WASM and never comes back stays here.
     if (wasm_open_.size() >= kMostOpen) wasm_open_.erase(wasm_open_.begin(), wasm_open_.begin() + kMostOpen / 2);
@@ -1241,6 +1244,9 @@ class Stream : public C1Answers::Recorder {
     counting_ = true;
     counting_since_ = Now();
     ring_.Counting(true);
+    WriteCountsLater();
+  }
+  static void WriteCountsLater() {
     if (!base::SequencedTaskRunner::HasCurrentDefault()) return;
     base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(FROM_HERE, base::BindOnce([] {
       if (Stream* stream = Existing()) stream->WriteCounts();
@@ -1248,8 +1254,16 @@ class Stream : public C1Answers::Recorder {
   }
 
  public:
+  // The page or worker goes, and V8 perhaps with it. Its counters cannot be asked after that.
+  void WriteLastCounts() {
+    if (trace_) trace_->Flush();
+    wasm_.StopPassing(v8::c1::WasmCallsLeft, v8::c1::LetWasmCallsPass, v8::c1::DropWasmCounter);
+    WriteCounts();
+  }
   void WriteCounts() {
     if (!counting_) return;
+    // A destructor comes after V8 is gone.
+    const bool more = Existing() && wasm_.Look(v8::c1::WasmCallsLeft, v8::c1::LetWasmCallsPass);
     runs_.Flush([this](const RunPlace& place, uint64_t count, uint64_t ns) { WriteRun(place, count, ns); });
     wasm_.Totals([this](c1::WasmCalls::Function& f) { BeginWasmRecord(f, f.realm, Now()).Commit(); });
 
@@ -1268,6 +1282,12 @@ class Stream : public C1Answers::Recorder {
       if (auto& calls = packed.first.out(); !calls.empty()) r.Bytes(Id::kTotal, calls);
       if (auto& places = packed.second.out(); !places.empty()) r.Bytes(Id::kCount, places);
       r.Commit();
+    }
+    // Calls of WASM can pass without a word, so while there are some the numbers stay unfinished.
+    if (more) {
+      counting_since_ = now;
+      WriteCountsLater();
+      return;
     }
     counting_ = false;
     ring_.Counting(false);
@@ -1522,7 +1542,7 @@ C1Run::~C1Run() {
 }
 
 void C1FrameGone() {
-  if (Stream* stream = Stream::Existing()) stream->WriteCounts();
+  if (Stream* stream = Stream::Existing()) stream->WriteLastCounts();
 }
 void C1DocumentOpened(LocalDOMWindow* window) {
   if (C1Recording() && window) Stream::Current().OnDocument(window);

@@ -260,7 +260,7 @@ index 1ed282fb..12c4be80 100644
  namespace internal {
  
 diff --git a/src/builtins/js-to-wasm.tq b/src/builtins/js-to-wasm.tq
-index fb4ab5de..7f69ebad 100644
+index fb4ab5d..6981eaf 100644
 --- a/src/builtins/js-to-wasm.tq
 +++ b/src/builtins/js-to-wasm.tq
 @@ -13,7 +13,21 @@ extern runtime WasmAllocateSuspender(Context): JSAny;
@@ -285,12 +285,17 @@ index fb4ab5de..7f69ebad 100644
  extern builtin JSToWasmWrapperAsm(
      RawPtr<intptr>, WasmImportData|WasmTrustedInstanceData, JSAny): JSAny;
  extern builtin WasmReturnPromiseOnSuspendAsm(
-@@ -515,13 +529,16 @@ macro JSToWasmWrapperHelper(
+@@ -515,13 +529,21 @@ macro JSToWasmWrapperHelper(
    // Trigger a wrapper tier-up when this function got called often enough.
    const switchStack =
        promise == Promise::kPromise || promise == Promise::kStressSwitch;
 +  let budget: Smi = UnsafeCast<Smi>(functionData.wrapper_budget.value);
-+  const c1Recorded = budget < 0;
++  // C1: below 0 this function is recorded. At -1 the recorder is told, and
++  // before that calls are only counted. See src/api/c1-wasm-hook.h.
++  const c1Recorded = budget == -1;
++  if (budget < -1) {
++    functionData.wrapper_budget.value = budget + 1;
++  }
    if constexpr (!switchStack) {
 -    let budget: Smi = UnsafeCast<Smi>(functionData.wrapper_budget.value);
 -    dcheck(budget > 0);
@@ -298,7 +303,7 @@ index fb4ab5de..7f69ebad 100644
 -    functionData.wrapper_budget.value = budget;
 -    if (budget == 0) {
 -      runtime::TierUpJSToWasmWrapper(kNoContext, functionData);
-+    if (!c1Recorded) {
++    if (budget >= 0) {
 +      dcheck(budget > 0);
 +      budget -= 1;
 +      functionData.wrapper_budget.value = budget;
@@ -308,7 +313,7 @@ index fb4ab5de..7f69ebad 100644
      }
    }
  
-@@ -777,6 +794,14 @@ macro JSToWasmWrapperHelper(
+@@ -777,6 +799,14 @@ macro JSToWasmWrapperHelper(
        runtime::ClearWasmSuspenderResumeField(context, suspender);
      }
    }
@@ -323,7 +328,7 @@ index fb4ab5de..7f69ebad 100644
    // TODO(ahaas): Ideally we would enter a `DisallowGarbageCollection` scope
    // here and leave it in the assembly builtin just before we call to wasm.
    if (hasRefParam) {
-@@ -833,6 +858,10 @@ macro JSToWasmWrapperHelper(
+@@ -833,6 +863,10 @@ macro JSToWasmWrapperHelper(
    } else {
      unreachable;
    }
@@ -335,10 +340,10 @@ index fb4ab5de..7f69ebad 100644
  }
  
 diff --git a/src/builtins/wasm-to-js.tq b/src/builtins/wasm-to-js.tq
-index c1938e93..308ee1dd 100644
+index c1938e9..cd1cd1a 100644
 --- a/src/builtins/wasm-to-js.tq
 +++ b/src/builtins/wasm-to-js.tq
-@@ -69,11 +69,14 @@ transitioning macro WasmToJSWrapper(data: WasmImportData): WasmToJSResult {
+@@ -69,11 +69,18 @@ transitioning macro WasmToJSWrapper(data: WasmImportData): WasmToJSResult {
  
    // Trigger a wrapper tier-up when this function got called often enough.
    let budget: Smi = UnsafeCast<Smi>(data.wrapper_budget.value);
@@ -347,8 +352,12 @@ index c1938e93..308ee1dd 100644
 -  data.wrapper_budget.value = budget;
 -  if (budget == 0) {
 -    runtime::TierUpWasmToJSWrapper(kNoContext, data);
-+  const c1Recorded = budget < 0;
-+  if (!c1Recorded) {
++  // C1: below 0 this function is recorded. At -1 the recorder is told, and
++  // before that calls are only counted. See src/api/c1-wasm-hook.h.
++  const c1Recorded = budget == -1;
++  if (budget < -1) {
++    data.wrapper_budget.value = budget + 1;
++  } else if (budget >= 0) {
 +    dcheck(budget > 0);
 +    budget -= 1;
 +    data.wrapper_budget.value = budget;
@@ -358,7 +367,7 @@ index c1938e93..308ee1dd 100644
    }
  
    const returnCount = *torque_internal::unsafe::NewOffHeapReference(
-@@ -190,9 +193,19 @@ transitioning macro WasmToJSWrapper(data: WasmImportData): WasmToJSResult {
+@@ -190,9 +197,19 @@ transitioning macro WasmToJSWrapper(data: WasmImportData): WasmToJSResult {
    // scanned anymore.
    *GetRefAt<intptr>(sigSlot, 0) = 0;
  

@@ -70,7 +70,7 @@ thread_local Tracer::Impl* current = nullptr;
 
 struct Tracer::Impl {
   Impl(i::Isolate* isolate, StreamWriter& writer, const Options& options)
-      : isolate(isolate), writer(writer), trace(writer), ids(isolate->heap()), options(options), copies(writer, options.host) {}
+      : isolate(isolate), writer(writer), trace(writer), ids(isolate->heap()), options(options), copies(isolate, writer, options.host) {}
 
   // Nothing here may allocate on V8's heap: the hook runs between two bytecodes, where no garbage collection is expected.
   uint32_t IdOf(Tagged<i::Object> o) {
@@ -357,6 +357,7 @@ Tracer::Tracer(v8::Isolate* isolate, StreamWriter& writer, const Options& option
   }
 }
 void Tracer::Add(Part part) { impl_->parts.push_back(part); }
+void Tracer::CopyPrograms() { impl_->copies.Look(); }
 void Tracer::Flush() {
   if (impl_->every_step) impl_->every_step->Flush();
   if (impl_->calls) impl_->calls->Flush();

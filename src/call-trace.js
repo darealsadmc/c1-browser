@@ -133,7 +133,8 @@ export function callGraph(events) {
 }
 
 // The copies the hook made of a VM's program, oldest first. `fresh` is the element that was not what the copy before
-// it said; the first copy has none. NaN stands for what is no number.
+// it said; the first copy has none. With `unread` no code
+// has read that element: it is what was found between two tasks. NaN stands for what is no number.
 export function programsOf(records) {
   return records
     .filter((r) => r.kind === 'Program')
@@ -150,6 +151,7 @@ export function programsOf(records) {
         object: f.object,
         copy: f.count,
         fresh: f.count ? f.offset : null,
+        unread: !!f.flags,
         type: f.type,
         length: f.total,
         by: { script: f.script, start: f.function, offset: f.site },

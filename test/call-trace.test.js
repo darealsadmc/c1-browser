@@ -100,6 +100,38 @@ test('the program of a VM is copied when it is first read and when fresh code ru
   );
 });
 
+test('code that a VM writes and never runs, or wipes, is copied at the end', { skip }, async () => {
+  const vm =
+    'function vm() { let pc = 0, sum = 0; for (;;) { const op = program[pc++]; if (!op) return sum; sum += op; } }';
+  const copiesOf = async (source) => {
+    const { recording } = await run(source, true, undefined, ['--steps']);
+    const code = [...codesOf(recording.records).values()].find((c) => c.name === 'vm');
+    const fetch = [...code.at.values()].find((i) => i.name === 'GetKeyedProperty');
+    const traced = await run(source, true, undefined, ['--steps', `--fetch=${code.start}.${fetch.offset}`]);
+    return programsOf(traced.recording.records).map((c) => [c.copy, c.fresh, c.unread, c.elements.join()]);
+  };
+  assert.deepEqual(
+    await copiesOf(`const program = new Uint8Array([1, 2, 0, 0, 0]); ${vm} vm(); program.set([7, 8], 3);`),
+    [
+      [0, null, false, '1,2,0,0,0'],
+      [1, 3, true, '1,2,0,7,8'],
+    ],
+  );
+  // Nothing changed, so there is one copy.
+  assert.equal((await copiesOf(`const program = [1, 2, 0]; ${vm} vm();`)).length, 1);
+  // A buffer that grows, and one that is let go.
+  assert.deepEqual(
+    await copiesOf(
+      `const b = new ArrayBuffer(3, { maxByteLength: 8 }); let program = new Uint8Array(b); program.set([4, 5]); ${vm}
+       vm(); b.resize(5); program[4] = 9; program = null;`,
+    ),
+    [
+      [0, null, false, '4,5,0'],
+      [1, 3, true, '4,5,0,0,9'],
+    ],
+  );
+});
+
 test('a trace that became too long says that it ends early', { skip }, async () => {
   const source = 'function f(x) { return x; } let n = 0; for (let i = 0; i < 5000; i++) n += f(i); n';
   const whole = await run(source, true, undefined, ['--calls']);

@@ -35,7 +35,7 @@ struct Page {
   Allowance allowance;
   AnswerLog log{sink, allowance};
   void Call(std::string_view api, Answer a, std::optional<StackFrame> place = {}, bool real = false) {
-    log.Add(HashText(api), std::move(a), real, 1, [&] { return api; }, [&] { return place; });
+    log.Add(HashText(api), std::move(a), real, [] { return 1; }, [&] { return api; }, [&] { return place; });
   }
 };
 auto At(uint32_t script, uint32_t line) { return [=] { return std::optional<StackFrame>({script, line, 1}); }; }
@@ -100,7 +100,7 @@ void Endless() {
 // Slow code that never ends must not keep answers back for long, however little it asks.
 void Slow() {
   Page page;
-  for (uint64_t i = 0; i < 10; i++) page.log.Add(1, Number(static_cast<double>(i)), false, 1'000'000'000 + i * 30'000'000, [] { return "Performance.now"; }, [] { return std::optional<StackFrame>(); });
+  for (uint64_t i = 0; i < 10; i++) page.log.Add(1, Number(static_cast<double>(i)), false, [i] { return 1'000'000'000 + i * 30'000'000; }, [] { return "Performance.now"; }, [] { return std::optional<StackFrame>(); });
   CHECK(page.sink.records == 2);
 }
 
@@ -264,7 +264,7 @@ std::vector<uint8_t> Sample() {
   Allowance room;
   AnswerLog main(one, room), frame(two, room);
   auto call = [](AnswerLog& log, std::string_view api, Answer a, uint32_t line) {
-    log.Add(HashText(api), std::move(a), false, 1, [&] { return api; }, [&] { return std::optional<StackFrame>({7, line, 5}); });
+    log.Add(HashText(api), std::move(a), false, [] { return 1; }, [&] { return api; }, [&] { return std::optional<StackFrame>({7, line, 5}); });
   };
   for (int i = 0; i < 9; i++) call(main, "Performance.now", Number(i / 3 + 0.5), 1);
   call(main, "HTMLCanvasElement.toDataURL", Text("data:" + std::string(5000, 'p')), 2);

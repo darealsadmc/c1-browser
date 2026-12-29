@@ -132,6 +132,9 @@ C1Trace::~C1Trace() {
   if (running_) v8::c1::EndTrace(nullptr);
   Writer() = nullptr;
 }
+void C1Trace::Flush() {
+  if (running_) v8::c1::FlushTrace();
+}
 bool C1Trace::On() { return Chosen().level.has_value(); }
 
 void C1Trace::Start(v8::Isolate* isolate) {

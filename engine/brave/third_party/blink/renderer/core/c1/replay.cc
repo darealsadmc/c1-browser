@@ -152,7 +152,7 @@ class C1Answers::Realm : public c1::AnswerSink {
 
   template <typename Place>
   uint64_t Keep(const Asked& asked, const Api& api, c1::Answer answer, bool real, Place place) {
-    return log_.Add(asked.key, std::move(answer), real, Now(), [&] { return std::string_view(api.name); }, place);
+    return log_.Add(asked.key, std::move(answer), real, Now, [&] { return std::string_view(api.name); }, place);
   }
   void Flush() { log_.Flush(); changed = false; }
 
@@ -330,13 +330,14 @@ void C1Answers::OnCall(const Asked& asked, const v8::c1::ApiCall& call) {
     it = apis_.find(asked.key);
   }
   const Api& api = it->second;
-  // Looking at an object counts as a call into V8, which wants to know what to do with waiting promises: leave them.
-  v8::MicrotasksScope leave(isolate->GetCurrentContext(), v8::MicrotasksScope::kDoNotRunMicrotasks);
   if (call.threw) {
     Answer(asked, api, {AnswerKind::kThrew, 0, {}}, [](const c1::Answer&) { return false; });
     return;
   }
   const auto& info = *call.info;
+  // Looking at an object or making one counts as a call into V8, which wants to know what to do with waiting promises: leave them.
+  std::optional<v8::MicrotasksScope> leave;
+  if (C1Replaying() || info.GetReturnValue().Get()->IsObject()) leave.emplace(isolate->GetCurrentContext(), v8::MicrotasksScope::kDoNotRunMicrotasks);
   std::optional<base::span<uint8_t>> filled = Filled(isolate, info, api.filled, api.image);
   Answer(asked, api, filled ? Bytes(*filled) : Read(isolate, info.GetReturnValue().Get()), [&](const c1::Answer& recorded) {
     if (filled) {

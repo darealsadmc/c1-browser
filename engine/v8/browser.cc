@@ -65,12 +65,17 @@ void TracePart(Isolate* isolate, int script, int start, int end) {
   if (wasm_parts) wasm_parts->push_back({script, start, end});
 }
 void FlushTrace() {
-  if (tracer) tracer->Flush();
+  if (tracer) {
+    tracer->CopyPrograms();
+    tracer->Flush();
+  }
   if (wasm) wasm->Flush();
 }
 void EndTrace(Isolate* isolate) {
   if (isolate && isolate != traced) return;
-  FlushTrace();
+  // Not FlushTrace(): V8's objects are gone by now.
+  if (tracer) tracer->Flush();
+  if (wasm) wasm->Flush();
   delete std::exchange(tracer, nullptr);
   delete std::exchange(wasm, nullptr);
   delete std::exchange(wasm_parts, nullptr);

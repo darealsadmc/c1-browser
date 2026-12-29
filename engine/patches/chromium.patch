@@ -2023,6 +2023,26 @@ index 604734634f..30cdca7844 100644
      TRACE_EVENT(
          "devtools.timeline", "HandlePostMessage", "data",
          [&](perfetto::TracedValue context) {
+diff --git a/third_party/blink/renderer/core/workers/worker_thread.cc b/third_party/blink/renderer/core/workers/worker_thread.cc
+index 112a413..76a31d0 100644
+--- a/third_party/blink/renderer/core/workers/worker_thread.cc
++++ b/third_party/blink/renderer/core/workers/worker_thread.cc
+@@ -32,6 +32,7 @@
+ #include <thread>
+ #include <utility>
+ 
++#include "brave/third_party/blink/renderer/core/c1/cause_scopes.h"
+ #include "base/memory/raw_ptr.h"
+ #include "base/metrics/histogram_functions.h"
+ #include "base/synchronization/lock.h"
+@@ -831,6 +832,7 @@ void WorkerThread::PrepareForShutdownOnWorkerThread() {
+   // are observer of the |GlobalScope()| (see the DedicatedWorker class) and
+   // they initiate thread termination on destruction of the parent context.
+   GlobalScope()->NotifyContextDestroyed();
++  C1FrameGone();
+   GetIsolate()->ContextDisposedNotification(
+       v8::ContextDependants::kNoDependants);
+ 
 diff --git a/third_party/blink/renderer/modules/broadcastchannel/broadcast_channel.cc b/third_party/blink/renderer/modules/broadcastchannel/broadcast_channel.cc
 index f99574125d..5dcf42e3f2 100644
 --- a/third_party/blink/renderer/modules/broadcastchannel/broadcast_channel.cc
