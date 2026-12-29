@@ -102,6 +102,7 @@ export const VERBS = {
   taint: 2,
   test: 4,
   trace: 2,
+  try: 1,
   value: 1,
   vm: 1,
   wasm: 1,

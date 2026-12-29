@@ -19,6 +19,7 @@ import { algorithmsIn } from './algorithms.js';
 import { Beginning, Guests } from './guests.js';
 import { addressLists, blockOf, functionsOf, instructionsOf } from './instructions.js';
 import { NeverRan } from './never-ran.js';
+import { openParts } from './open-parts.js';
 import { Ref } from './shadow.js';
 import { isStandard } from './standard.js';
 import { structure } from './structure.js';
@@ -841,7 +842,9 @@ function listing(instructions, found, names) {
         : w.end.go !== undefined
           ? `-> ${w.end.go}`
           : w.end.stop;
-      return { when, does, go, ran: w.seen, calls: w.calls.map((f) => show(f)) };
+      const effects = w.effects.flatMap((s) => [s.f, s.to, s.push, s.flag]);
+      const all = [...w.conditions.map(([f]) => f), ...effects, ...w.calls, w.end.returns].filter(Array.isArray);
+      return { when, does, go, ran: w.seen, calls: w.calls.map((f) => show(f)), open: openParts(all, names) };
     });
     rows.push({
       id: b.id,

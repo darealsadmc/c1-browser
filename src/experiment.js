@@ -66,7 +66,7 @@ export function changeTape(tape, { api, value, page, call }) {
 }
 
 // What the page sent in one run: field -> value. Headers are the browser's, not the page's.
-const sentIn = (store, id) =>
+export const sentIn = (store, id) =>
   Object.fromEntries(Object.entries(fields(store, id)).filter(([f]) => !/ (status|header\.\S+)$/.test(f)));
 
 // `before` are the recorded visit and the run with nothing changed: what differs between those moves by itself.
@@ -123,24 +123,33 @@ const asked = (tape) => {
 };
 
 // Gives `use` a way to replay a session with other answers: `again(asks)` for a changed run, `again()` for one with
-// nothing
-// changed; each { sent, report, asked, change }. The runs are gone when `use` is done.
-async function replaying(store, id, options, use) {
+// nothing changed; each { sent, report, asked, change, scripts }. The runs are gone when `use` is done.
+// `again(null, prepare)` lets prepare(room, id) change the copy that is replayed, and `tape(recorded, config)` makes
+// the answers for every run.
+export async function replaying(store, id, { tape: retape, ...options }, use) {
   const source = store.instance(id);
   const config = tapeOf(store, source);
   if (!config.tape || !config.exact)
     throw new Error(
       `Session ${id} does not hold every answer its page was given, so nothing in it can be changed. Capture it with the C1 browser`,
     );
-  const recorded = store.get(config.tape);
+  const kept = store.get(config.tape);
+  const recorded = retape?.(kept, config) ?? kept;
   const room = Store.temporary();
-  const again = async (asks) => {
-    const { tape, ...change } = asks ? changeTape(recorded, asks) : {};
+  const again = async (asks, prepare) => {
+    const { tape = retape && recorded, ...change } = asks ? changeTape(recorded, asks) : {};
     const from = store.copyInstance(id, room);
     if (tape) room.update('instances', from, { config: JSON.stringify({ ...config, tape: room.put(tape) }) });
+    prepare?.(room, from);
     const made = await capture(room, source.url, { headless: true, ...options, replay: room.instance(from) });
     const { replay: report, tape: got } = JSON.parse(room.instance(made).config);
-    return { sent: sentIn(room, made), report, asked: got ? asked(room.get(got)) : new Map(), change };
+    return {
+      sent: sentIn(room, made),
+      report,
+      asked: got ? asked(room.get(got)) : new Map(),
+      change,
+      scripts: textsOf(room, made),
+    };
   };
   try {
     return await use(again, recorded);
@@ -148,6 +157,9 @@ async function replaying(store, id, options, use) {
     room.remove();
   }
 }
+
+const textsOf = (room, id) =>
+  new Set(room.all('SELECT hash FROM scripts WHERE instance=?', id).map((s) => room.get(s.hash).toString()));
 
 // Why a changed run says nothing, if it does not.
 function useless(changed) {
@@ -157,7 +169,8 @@ function useless(changed) {
   const left = asks.reduce((n, a) => n + a.left, 0);
   return left >= times ? 'In the replay the page did not ask this' : undefined;
 }
-const NO_ANSWERS = (report) => `The replay got no recorded answers: ${report?.why ?? 'this browser cannot replay'}`;
+export const NO_ANSWERS = (report) =>
+  `The replay got no recorded answers: ${report?.why ?? 'this browser cannot replay'}`;
 
 // Replays a session as it was and with the change: { change, plain, changed }, each as above. `why` instead of the
 // last two
@@ -175,8 +188,8 @@ function bothWays(store, id, asks, { step = () => {}, ...options }) {
   });
 }
 
-const OFFLINE = 'Offline: no server saw any of this.';
-const names = (list) => ({
+export const OFFLINE = 'Offline: no server saw any of this.';
+export const names = (list) => ({
   total: list.length,
   items: list.slice(0, SHOWN).map((name) => fromPage('request', { name })),
 });
@@ -202,7 +215,7 @@ export async function experiment(store, id, { api, value, page, call, ...expecte
 
 // What came out differently: names of fields, APIs asked more or less often, and where the page first took another
 // way.
-function outcome(recorded, plain, changed) {
+export function outcome(recorded, plain, changed) {
   const before = [recorded, plain.sent];
   const all = [...new Set([...before, changed.sent].flatMap(Object.keys))];
   const moves = all.filter((f) => before[0][f] !== before[1][f]);
@@ -223,7 +236,7 @@ function outcome(recorded, plain, changed) {
     parted: first?.who && !plain.report.first ? first : undefined,
   };
 }
-const partedAt = ({ api, call, who }) => ({
+export const partedAt = ({ api, call, who }) => ({
   api: spokenName(api),
   call: call + 1,
   place: fromPage('script', { name: who.fn, url: who.url, line: who.line, column: who.column }),
