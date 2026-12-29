@@ -25,7 +25,7 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 | Overview | numbers, activity over time, and the top of every other table |
 | Network | a request: time, status, host, path, type, sizes, duration, the function that asked, waterfall |
 | API | a browser API: calls, different values, last value, call sites. Opens every value and every call site |
-| Scripts | a compiled script (also `eval`, blob, WASM), a function, or a call between JavaScript and WASM. Opens source, SHA-256, what it used |
+| Scripts | a script (also `eval`, blob, WASM) with every time it was compiled again, one compilation, a function, or a call between JavaScript and WASM. Opens source, SHA-256, what it used |
 | Code | a line of a script, laid out, with its line and column in the file and what was recorded at it |
 | Execution | what a script did: numbered steps inside the functions and tasks that led to them, the same as a call graph, or grouped by exact stack with the SHA-256 of what was sent |
 | Trace | an event in order. The same call from the same place again is one row with a number |
@@ -61,6 +61,9 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 - `src/code-marks.js` finds what was recorded at a character. Underlined with a colour: a call of the browser, with its last value and the least
   number of calls behind the line; it opens the event. Underlined in grey: a function was called there, and `→ name` goes to it. `← name` at a
   function says who called it and opens its callers. All of it follows the filter and the chosen time.
+- `src/variants.js` finds code that was compiled again with other names, numbers or keys: the same tokens in the same order, and at most 60 % of
+  the letters differ. `×` in the Scripts view says how often and with how many different texts. The details list every copy with its own values
+  and what else differs. A copy with one more statement in it is other code and gets a row of its own.
 - Marks come from call stacks of recorded events. A call without a mark may still have run. Copies of the same text on one page share marks.
 - `Recorded only` closes every function in which nothing was recorded.
 - Search takes text, `/regular expression/`, `line:column` of the file and `@offset`. Capital letters in the search make it exact.

@@ -101,6 +101,22 @@ test('the tree, the graph and the stacks hold the same steps', async (t) => {
   await assert.rejects(call('execution', { recording, how: 'graph', row: 1 }), /for the tree/);
 });
 
+test('code compiled again is one group, with what changes in it', async (t) => {
+  const { call, file } = desk(t, { typed: true });
+  const site = new Site();
+  const code = (key, n) => `var ${CANARY}=load("${key}");${CANARY}(${n},"${'-'.repeat(500)}")`;
+  site.script('https://cdn.example/other.js', 'let one = 1');
+  for (const n of [10, 11, 11]) site.script('', code(`key ${n}`, n), { type: 1 });
+  const recording = file('v.c1rec', site.end());
+  const all = await call('variants', { recording });
+  assert.deepEqual(all.items.map((r) => [r.script, r.times, r.texts]), [[2, 3, 2]]); // prettier-ignore
+  const one = await call('variants', { recording, script: 4 });
+  assert.deepEqual([one.scripts, one.compared], [[2, 3, 4], [2, 3]]); // prettier-ignore
+  assert.deepEqual(one.items.map((r) => [r.token, r.data.values]), [['string', ['"key 10"', '"key 11"']], ['number', ['10', '11']]]); // prettier-ignore
+  assert.deepEqual([...unknownFields(all), ...unknownFields(one)], []);
+  await assert.rejects(call('variants', { recording, script: 9 }), /No script 9/);
+});
+
 test('for a model everything a page wrote is marked, and comments stand apart from the code', async (t) => {
   const { call, file } = desk(t, { typed: true, mask: true });
   const recording = file('shop.c1rec', shop({ words: CANARY }));

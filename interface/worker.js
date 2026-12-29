@@ -9,6 +9,7 @@ import { unpackLater } from './platform.js';
 import { Places } from './places.js';
 import { Reader } from './reader.js';
 import { difference, jsonLines, slice } from './slice.js';
+import { differences, Variants } from './variants.js';
 
 let reader;
 let session;
@@ -72,6 +73,7 @@ function chosen({ page, query = '', from = -Infinity, until = Infinity }) {
   const fits = filterOf(query);
   return mine.filter(i => i.at >= from && i.at <= until && (!i.world || WORLD.test(query)) && (!query || fits(i, start)));
 }
+const variants = new Variants();
 const GRAPH = 160; // Functions that still make a picture
 const sha256 = async bytes => hex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
 // What was sent, as a digest, so that two requests with the same content are seen at once.
@@ -121,7 +123,15 @@ const answers = {
   },
   why: ({ id }) => ({ why: session.items[id - 1].why, stack: session.items[id - 1].stack }),
   // Everything the engine compiled for a page, without the texts. Brave's own scripts are not the site's.
-  scripts: ({ page }) => session.scripts.filter(s => !s.world && !s.veiled && (!page || s.page === page)).map(({ id, url, kind, source, at, maker, failed }) => ({ id, url, kind: failed ? 'failed' : kind, size: source?.length, at, maker, party: partyOf(url, session.pages.get(page)?.url) })),
+  // `families` also says which of them are the same code compiled again.
+  scripts: ({ page, families }) => session.scripts.filter(s => !s.world && !s.veiled && (!page || s.page === page)).map(s => ({ id: s.id, url: s.url, kind: s.failed ? 'failed' : s.kind, size: s.source?.length, at: s.at, maker: s.maker, party: partyOf(s.url, session.pages.get(page)?.url), ...(families && variants.of(s)) })),
+  // What changes between scripts of one family, each with another text.
+  differences({ ids }) {
+    const texts = ids.map(id => session.scripts[id].source);
+    const places = new Places(texts[0], session.scripts[ids[0]]);
+    const { rows, ...rest } = differences(texts);
+    return { ...rest, rows: rows.map(r => ({ ...r, ...places.placeOf(r.at) })) };
+  },
   async script({ id }) {
     const { url, kind, source, line, column, at, maker, page } = session.scripts[id];
     const text = typeof source === 'string';

@@ -348,16 +348,17 @@ async function look(page, count) {
   later(300);
 }
 
-async function findScripts(page, count) {
-  if (sourced.page === page && sourced.count === count) return;
-  const early = sourced.page === page ? sourced.at + 1000 - Date.now() : 0;
+async function findScripts(page, count, families) {
+  if (sourced.page === page && sourced.count === count && (sourced.families || !families)) return;
+  const early = sourced.page === page && sourced.families === families ? sourced.at + 1000 - Date.now() : 0;
   if (early > 0) {
     later(early);
     return;
   }
-  sourced = { page, count, at: Date.now() };
-  const list = await ask({ ask: 'scripts', page });
-  if (sourced.page !== page || !Array.isArray(list)) return;
+  const mine = { page, count, families, at: Date.now() };
+  sourced = mine;
+  const list = await ask({ ask: 'scripts', page, families });
+  if (sourced !== mine || !Array.isArray(list)) return;
   app.sources = list;
   later(0);
 }
@@ -501,7 +502,7 @@ function drawView() {
   }
   const { list, from, to, start } = chosenItems();
   if (tab === 'Code') {
-    findScripts(page === 'all' ? null : current()?.id, items.length);
+    findScripts(page === 'all' ? null : current()?.id, items.length, true);
     app.state.code ??= busiest();
     show(el('div', { class: 'whole code-tab', 'data-own': true, 'data-key': 'code' }));
     code.draw(view.querySelector('.code-tab'), app.state.code);
@@ -512,7 +513,7 @@ function drawView() {
     return;
   }
   const only = page === 'all' ? null : current()?.id;
-  if (['Overview', 'Scripts', 'Execution'].includes(tab)) findScripts(only, items.length);
+  if (['Overview', 'Scripts', 'Execution'].includes(tab)) findScripts(only, items.length, tab === 'Scripts');
   if (tab === 'Execution') findTrace(items.length);
   const { scrollTop, scrollHeight, clientHeight } = view;
   const atEnd = scrollTop > 0 && scrollTop + clientHeight > scrollHeight - ROW;

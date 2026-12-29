@@ -37,11 +37,13 @@ callers
 calls
 change
 changed
+changed_tokens
 changes_by_itself
 closed
 code
 column
 comments
+compared
 complete
 constant
 control
@@ -102,6 +104,7 @@ items
 kept
 last
 last_event
+last_ms
 later
 left
 left_out
@@ -215,10 +218,12 @@ take
 takes
 tell
 tests
+texts
 then
 threw
 times
 to
+token
 told
 top
 total

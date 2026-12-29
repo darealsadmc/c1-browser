@@ -19,7 +19,7 @@ const button = (text, onclick, more = {}) => el('button', { class: 'plain', type
 const itemRow = app => i => ({ 'data-id': i.id, chosen: app.state.chosen === i.id });
 
 // The tables that can be written as exact rows, see src/slice.js.
-const SLICES = { api: 'apis', network: 'requests', scripts: 'scripts', functions: 'functions', trace: 'events', tree: 'events', stacks: 'stacks' };
+const SLICES = { api: 'apis', network: 'requests', scripts: 'scripts', compiled: 'scripts', functions: 'functions', trace: 'events', tree: 'events', stacks: 'stacks' };
 // One line above a table: a choice, numbers, and what can be done with all rows.
 export function toolbar(app, name, choices, facts, ...more) {
   return el('div', { class: 'toolbar', 'data-key': 'toolbar' },
@@ -131,6 +131,21 @@ function scriptRows(app, items) {
   }
   return [...all.values()];
 }
+// The same code compiled again is one row, with everything its copies did.
+function families(all) {
+  const rows = new Map();
+  for (const s of all) {
+    const row = rows.get(s.family ?? s.id);
+    if (!row) {
+      rows.set(s.family ?? s.id, { ...s, apis: new Set(s.apis), copies: 1, texts: new Set([s.text]) });
+      continue;
+    }
+    for (const k of ['ms', 'calls', 'sends', 'writes', 'copies']) row[k] += s[k] ?? 1;
+    for (const a of s.apis) row.apis.add(a);
+    row.texts.add(s.text);
+  }
+  return [...rows.values()];
+}
 const scriptAttributes = app => s => ({ 'data-script': s.id, chosen: app.state.chosen === `script ${s.id}`, 'data-url': s.url });
 const blank = n => (n ? count(n) : '');
 const SCRIPT_COLUMNS = app => {
@@ -139,6 +154,7 @@ const SCRIPT_COLUMNS = app => {
     { key: 'id', title: 'Id', width: '46px', num: true, soft: true, from: 500, value: s => (typeof s.id === 'number' ? s.id : null), text: s => (typeof s.id === 'number' ? s.id : '') },
     { key: 'url', title: 'Script', width: 'minmax(0, 2fr)', value: s => file(s.url, s.id), cell: s => named(s.url, s.id) },
     { key: 'kind', title: 'Kind', width: '66px', from: 700, soft: true, value: s => s.kind },
+    app.state.part === 'scripts' && { key: 'copies', title: '×', about: 'How often it was compiled, and how many different texts that were', width: '44px', num: true, value: s => (s.copies > 1 ? s.copies : null), text: s => (s.copies > 1 ? `${s.copies}${s.texts.size > 1 ? `/${s.texts.size}` : ''}` : '') },
     { key: 'size', title: 'Size', width: '62px', num: true, value: s => s.size, text: s => (s.size === undefined ? '' : bytes(s.size)) },
     { key: 'ms', title: 'CPU', width: narrow(app) ? '60px' : '96px', num: true, value: s => s.ms || null, text: s => (s.ms ? millis(s.ms) : ''), cell: s => barred('run', s.ms / most, s.ms ? millis(s.ms) : '') },
     { key: 'apis', title: 'APIs', width: '38px', num: true, value: s => s.apis.size || null, text: s => blank(s.apis.size) },
@@ -148,7 +164,7 @@ const SCRIPT_COLUMNS = app => {
     { key: 'writes', title: 'Cookies', width: '56px', num: true, from: 700, value: s => s.writes || null, text: s => blank(s.writes) },
     { key: 't', title: 'Compiled t', width: '76px', num: true, soft: true, from: 900, value: s => s.at, text: s => (s.at === undefined ? '' : since(s.at, app.start)) },
     { key: 'maker', title: 'Compiled by', width: 'minmax(0, 1fr)', from: 900, soft: true, value: s => (s.maker ? `${fnOf(s.maker)} ${spot(s.maker)}` : '') },
-  ];
+  ].filter(Boolean);
 };
 const functionRows = items => [...Map.groupBy(items.filter(i => i.who), i => `${keyOf(i.who)}|${i.who.fn}|${i.who.range?.[0] ?? i.who.line}`).values()].map(list => ({
   who: list[0].who, last: list.at(-1), ms: sum(by(list, 'run'), i => i.ms), runs: sum(by(list, 'run'), i => i.count ?? 1), apis: new Set(by(list, 'take').map(reading)).size, calls: callsIn(by(list, 'take')), sends: by(list, 'send').length,
@@ -159,9 +175,11 @@ const wasmRows = items => [...Map.groupBy(by(items, 'wasm'), i => `${i.pid} ${i.
 export function scripts(app, items) {
   const { part, query } = app.state;
   const [all, functions, wasm] = [scriptRows(app, items).filter(s => !(query || app.state.party) || s.ms || s.apis.size || s.sends || s.writes), functionRows(items), wasmRows(items)];
-  const choices = [['Scripts', 'scripts', all], ['Functions', 'functions', functions], ['WASM boundary', 'wasm', wasm]].map(([title, key, rows]) => [title, part === key, () => app.set({ part: key }), rows.length]);
+  const distinct = families(all);
+  const choices = [['Scripts', 'scripts', distinct], ['Compilations', 'compiled', all], ['Functions', 'functions', functions], ['WASM boundary', 'wasm', wasm]].map(([title, key, rows]) => [title, part === key, () => app.set({ part: key }), rows.length]);
   const whole = (facts, table) => el('div', { class: 'whole' }, toolbar(app, part, choices, facts), table);
-  app.most = maximum(part === 'functions' ? functions : all, r => r.ms);
+  const shown = part === 'compiled' ? all : distinct;
+  app.most = maximum(part === 'functions' ? functions : shown, r => r.ms);
   if (part === 'wasm') {
     return whole(`${count(sum(wasm, r => r.calls))} calls`, grid(app, 'wasm', {
       rows: wasm, sort: ['n', true], empty: 'No calls between JavaScript and WASM', attributes: r => itemRow(app)(r.last),
@@ -185,7 +203,7 @@ export function scripts(app, items) {
       ],
     }));
   }
-  return whole(`${bytes(sum(all, s => s.size))} source  ${millis(sum(all, s => s.ms))} CPU`, grid(app, 'scripts', { rows: all, sort: ['ms', true], attributes: scriptAttributes(app), columns: SCRIPT_COLUMNS(app) }));
+  return whole(`${bytes(sum(all, s => s.size))} source  ${millis(sum(all, s => s.ms))} CPU`, grid(app, part, { rows: shown, sort: ['ms', true], attributes: scriptAttributes(app), columns: SCRIPT_COLUMNS(app) }));
 }
 
 // --- Trace

@@ -9,6 +9,7 @@ import { GROUPS } from './occurrences.js';
 import { opener } from './opened.js';
 import { LIVE } from './running.js';
 import { sliceVerbs } from './slice-verbs.js';
+import { variantVerbs } from './variant-verbs.js';
 
 const WHERE =
   'live for the C1 browser that is open now, the number of a watched session, the name of a browsing recording, or the path of a .c1rec file or a folder of them';
@@ -19,6 +20,7 @@ export function recordingVerbs(store, { str, int, flag, secret, typed = false, h
   return {
     ...sliceVerbs({ str, int, open, recording }),
     ...executionVerbs({ int, open, recording }),
+    ...variantVerbs({ int, open, recording }),
     ...listingVerbs({ int, flag, open, recording, typed, hide }),
     browser: {
       about:
