@@ -33,7 +33,8 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 | Agents | what agents may do, sites they do not see, and every step they took |
 
 - `interface/grid.js` makes every table: rows of 22 px, only those in sight exist, a click on a head sorts, columns leave when the view is
-  narrow. `TSV` copies all rows. `JSONL` copies the exact rows of `src/slice.js` for the chosen time: fixed fields and order, with the
+  narrow. `Columns`, or a right click on a head, switches columns on and off, also ones that are not there at first (`extra`); the edge of a
+  head changes its width. `interface/columns.js` remembers both for each table. `TSV` copies all rows with the chosen columns. `JSONL` copies the exact rows of `src/slice.js` for the chosen time: fixed fields and order, with the
   units and the window in the first line. The command `slice` gives the same.
 - Drag a stretch of time and press `Set A`, drag another one, and `Diff A → selection` lists what came, went and changed.
 - `src/parties.js` says whose host it is: first party, challenge, ads, analytics, delivery, or only third party. `party:ads` filters.

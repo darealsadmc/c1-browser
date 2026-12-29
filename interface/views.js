@@ -4,7 +4,7 @@ import { only } from './filter.js';
 import { barred, grid } from './grid.js';
 import { mostTelling, PARTIES } from './parties.js';
 import { ON, matches, stopRule } from './rules.js';
-import { KINDS, OTHER_KINDS, bytes, count, el, failure, file, fnOf, host, millis, opOf, reading, nameAndPlace, resultOf, since, spot, targetOf, valueOf } from './format.js';
+import { KINDS, OTHER_KINDS, bytes, clock, count, el, failure, file, fnOf, host, millis, opOf, reading, nameAndPlace, resultOf, since, spot, targetOf, valueOf } from './format.js';
 
 const sum = (list, of) => list.reduce((n, i) => n + (of(i) ?? 0), 0);
 const by = (items, kind) => items.filter(i => i.kind === kind);
@@ -26,7 +26,8 @@ export function toolbar(app, name, choices, facts, ...more) {
     choices && el('div', { class: 'chips', role: 'group' }, ...choices.map(([title, on, choose, n]) => el('button', { type: 'button', 'aria-pressed': String(on), onclick: choose }, title, n !== undefined && el('span', { class: 'soft' }, ` ${count(n)}`)))),
     el('span', { class: 'facts cut soft', title: facts }, facts), ...more.filter(Boolean),
     SLICES[name] && button('JSONL', async e => app.copy(await app.slice(SLICES[name]), e.target), { title: 'Copy the rows of the chosen time as JSON Lines: fixed order and fields, units in the first line' }),
-    name && button('TSV', e => app.copy(app.tsv(name), e.target)));
+    name && button('TSV', e => app.copy(app.tsv(name), e.target), { title: 'Copy all rows with the chosen columns' }),
+    name && button('Columns', e => app.chooseColumns(name, { x: e.clientX, y: e.target.getBoundingClientRect().bottom + 2 }), { title: 'Choose columns. Drag the edge of a head for its width' }));
 }
 const block = (title, note, ...children) => el('section', { class: 'block', 'data-key': title }, el('header', {}, el('h2', {}, title), el('span', { class: 'soft' }, note)), ...children);
 
@@ -34,6 +35,14 @@ const block = (title, note, ...children) => el('section', { class: 'block', 'dat
 const T = app => ({ key: 't', title: 't (s)', width: narrow(app) ? '52px' : '76px', num: true, soft: true, value: i => i.at, text: i => since(i.at, app.start, narrow(app) ? 2 : 4) });
 const CALLER = { key: 'fn', title: 'Function', width: 'minmax(0, 110px)', from: 900, value: i => fnOf(i.who) };
 const AT = { key: 'src', title: 'Location', width: 'minmax(0, 190px)', from: 700, soft: true, value: i => spot(i.who) };
+const WHERE = [
+  { key: 'clock', title: 'Clock', width: '96px', soft: true, extra: true, value: i => i.at, text: i => clock(i.at) },
+  { key: 'depth', title: 'Depth', about: 'Functions on the stack', width: '48px', num: true, soft: true, extra: true, value: i => i.stack?.length || null, text: i => i.stack?.length || '' },
+  { key: 'entry', title: 'Entry', about: 'Outermost function on the stack', width: 'minmax(0, 1fr)', soft: true, extra: true, value: i => (i.stack?.length ? `${fnOf(i.stack.at(-1))} ${spot(i.stack.at(-1))}` : '') },
+  { key: 'task', title: 'Task', width: '96px', soft: true, extra: true, value: i => i.task ?? '' },
+  { key: 'worker', title: 'Worker', width: 'minmax(0, 120px)', soft: true, extra: true, value: i => (i.worker ? file(i.worker) : '') },
+];
+const headerOf = (i, name) => i.headers?.find(([k]) => k.toLowerCase() === name)?.[1] ?? '';
 const N = { key: 'n', title: 'Calls', width: '58px', num: true, value: r => r.calls, text: r => count(r.calls) };
 // The engine counts every call of an API, but looks at the caller only so often. What is known of single callers is therefore a least number.
 const ATLEAST = 'Recorded calls with their caller. A repeat is written the 1st, 2nd, 4th, 8th time, and after 2,000 calls of an API on a thread only its total goes on';
@@ -79,6 +88,9 @@ export const apis = (app, items) => {
       { ...AT, value: r => spot(r.last.who), text: r => `${fnOf(r.last.who)} ${spot(r.last.who)}`, width: 'minmax(0, 1fr)' },
       { key: 't', title: 'First t', width: '76px', num: true, soft: true, from: 700, value: r => r.first.at, text: r => since(r.first.at, app.start) },
       { key: 'group', title: 'Category', width: '130px', from: 1000, soft: true, value: r => r.group },
+      { key: 'scripts', title: 'Scripts', about: 'Different scripts that used it', width: '56px', num: true, extra: true, value: r => r.scripts },
+      { key: 'last', title: 'Last t', width: '76px', num: true, soft: true, extra: true, value: r => r.last.at, text: r => since(r.last.at, app.start) },
+      { key: 'events', title: 'Events', about: 'Recorded events behind this row', width: '56px', num: true, soft: true, extra: true, value: r => r.list.length, text: r => count(r.list.length) },
     ],
   }));
 };
@@ -111,6 +123,13 @@ export function network(app, items) {
       { key: 'took', title: 'Time', width: '60px', num: true, from: 500, value: i => i.took, text: i => (i.took === undefined ? '' : millis(i.took)) },
       { key: 'by', title: 'Initiator', width: 'minmax(0, 1fr)', from: 900, soft: true, value: i => (i.who ? `${fnOf(i.who)} ${spot(i.who)}` : '') },
       { key: 'fall', title: 'Waterfall', width: 'minmax(0, 150px)', from: 1000, value: i => i.at, text: i => since(i.at, from), cell: fall },
+      { key: 'url', title: 'URL', width: 'minmax(0, 2fr)', extra: true, soft: true, value: i => i.url },
+      { key: 'id', title: '#', about: 'Event', width: '56px', num: true, soft: true, extra: true, value: i => i.id },
+      { key: 'end', title: 'End t', width: '76px', num: true, soft: true, extra: true, value: i => (i.took === undefined ? null : i.at + i.took), text: i => (i.took === undefined ? '' : since(i.at + i.took, app.start)) },
+      { key: 'mime', title: 'Content-Type', width: 'minmax(0, 160px)', soft: true, extra: true, value: i => headerOf(i, 'content-type') },
+      { key: 'server', title: 'Server', width: 'minmax(0, 120px)', soft: true, extra: true, value: i => headerOf(i, 'server') },
+      { key: 'cached', title: 'Cache', width: '52px', soft: true, extra: true, value: i => (i.cached ? 'hit' : '') },
+      ...WHERE,
     ],
   }));
 }
@@ -143,6 +162,7 @@ function families(all) {
     for (const k of ['ms', 'calls', 'sends', 'writes', 'copies']) row[k] += s[k] ?? 1;
     for (const a of s.apis) row.apis.add(a);
     row.texts.add(s.text);
+    row.last = s.at;
   }
   return [...rows.values()];
 }
@@ -163,6 +183,8 @@ const SCRIPT_COLUMNS = app => {
     { key: 'sends', title: 'Req', width: '30px', num: true, value: s => s.sends || null, text: s => blank(s.sends) },
     { key: 'writes', title: 'Cookies', width: '56px', num: true, from: 700, value: s => s.writes || null, text: s => blank(s.writes) },
     { key: 't', title: 'Compiled t', width: '76px', num: true, soft: true, from: 900, value: s => s.at, text: s => (s.at === undefined ? '' : since(s.at, app.start)) },
+    { key: 'last', title: 'Last compiled t', width: '90px', num: true, soft: true, extra: true, value: s => s.last ?? s.at, text: s => ((s.last ?? s.at) === undefined ? '' : since(s.last ?? s.at, app.start)) },
+    { key: 'address', title: 'URL', width: 'minmax(0, 2fr)', soft: true, extra: true, value: s => s.url },
     { key: 'maker', title: 'Compiled by', width: 'minmax(0, 1fr)', from: 900, soft: true, value: s => (s.maker ? `${fnOf(s.maker)} ${spot(s.maker)}` : '') },
   ].filter(Boolean);
 };
@@ -236,6 +258,9 @@ export function trace(app, items) {
       { key: 'value', title: 'Arguments → result', width: 'minmax(0, 1.3fr)', value: r => resultOf(r.i) },
       { key: 'n', title: '×', width: '46px', num: true, soft: true, value: r => r.calls, text: r => (r.calls > 1 ? count(r.calls) : '') },
       { ...CALLER, value: r => fnOf(r.i.who) }, { ...AT, value: r => spot(r.i.who) },
+      { key: 'group', title: 'Category', width: '120px', soft: true, extra: true, value: r => r.i.group ?? '' },
+      { key: 'offset', title: 'Function offsets', about: 'Where the text of the function begins and ends in the script', width: '120px', soft: true, extra: true, value: r => r.i.who?.range?.[0], text: r => r.i.who?.range?.join('–') ?? '' },
+      ...WHERE.map(c => ({ ...c, value: r => c.value(r.i), text: r => (c.text ?? c.value)(r.i) })),
     ],
   }));
 }

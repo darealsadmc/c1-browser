@@ -3,6 +3,8 @@ import { agents } from './agents.js';
 import { Lanes, Strip } from './charts.js';
 import { functionDetail, siteDetail, stackDetail } from './calls-detail.js';
 import { Code } from './code-panes.js';
+import { columnMenu, menuCloses } from './column-menu.js';
+import { Columns } from './columns.js';
 import { apiDetail, detail, scriptDetail } from './detail.js';
 import { execution } from './execution-view.js';
 import { filterOf, only as term } from './filter.js';
@@ -76,6 +78,8 @@ const app = {
   sources: [], // All scripts of the page, from the worker
   grids: new Map(), // The tables in sight
   tsv: name => tsv(app.grids.get(name)),
+  columns: new Columns(localStorage),
+  chooseColumns: (name, at) => columnMenu(app, name, app.grids.get(name).every, at),
   async copy(text, node) {
     await navigator.clipboard.writeText(text);
     const said = node.textContent;
@@ -620,6 +624,7 @@ ondrop = e => {
 };
 $('full').onclick = () => window.open(location.href);
 $('full').hidden = innerWidth >= 900;
+menuCloses();
 const CODE_KEYS = { '[': v => v.back(), ']': v => v.forward(), n: v => v.stepMark(1), p: v => v.stepMark(-1) };
 onkeydown = e => {
   if (e.key === 'Escape') {

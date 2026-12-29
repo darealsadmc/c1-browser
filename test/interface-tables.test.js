@@ -1,4 +1,5 @@
-// The Scripts view of the C1 page: code compiled again is one row. V8 itself compiles an equal text only once.
+// The tables of the C1 page: code compiled again is one row (V8 compiles an equal text once), and columns somebody
+// chose stay. In our own browser.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { serve, skip, start, until } from './c1-page.js';
@@ -13,20 +14,21 @@ const SITE = {
 const press = (text) =>
   `[...document.querySelectorAll('button')].find((b) => b.textContent.startsWith(${JSON.stringify(text)})).click()`;
 const table = `[...document.querySelectorAll('#view .row')].map((r) => [...r.children].map((c) => c.innerText).join(' '))`;
+const heads = `[...document.querySelectorAll('#view .head button')].map((b) => b.innerText)`;
 const detail = `document.getElementById('detail').innerText`;
 
 async function open(t) {
   const home = await serve(t, SITE);
   const browser = await start(t);
   await browser.open(`${home}/`);
-  return browser.open('chrome://c1/#Scripts');
+  return { browser, c1: await browser.open('chrome://c1/#Scripts') };
 }
 
 test(
   'the same code compiled again is one row, and its details say what differs',
   { skip, timeout: 60000 },
   async (t) => {
-    const c1 = await open(t);
+    const { c1 } = await open(t);
     const rows = await until('the row', () => c1(table), (r) => r.some?.((s) => /3\/3/.test(s))); // prettier-ignore
     assert.equal(rows.filter((r) => /\beval\b/.test(r)).length, 1);
     await c1(`[...document.querySelectorAll('.row')].find((r) => /3\\/3/.test(r.innerText)).click()`);
@@ -38,3 +40,16 @@ test(
     await until('all of them', () => c1(table), (r) => r.filter((s) => /\beval\b/.test(s)).length === 3); // prettier-ignore
   },
 );
+
+test('a chosen column stays, also on the next page', { skip, timeout: 60000 }, async (t) => {
+  const { browser, c1 } = await open(t);
+  await until('the table', () => c1(heads), (h) => h.length > 3); // prettier-ignore
+  await c1(press('Columns'));
+  const box = (name) => `[...document.querySelectorAll('#menu label')].find((l) => l.textContent === '${name}')`;
+  await c1(`${box('URL')}.querySelector('input').click()`);
+  await c1(`${box('Kind')}.querySelector('input').click()`);
+  const isRight = (h) => h.includes('URL') && !h.includes('Kind');
+  await until('the change', () => c1(heads), isRight);
+  const next = await browser.open('chrome://c1/#Scripts');
+  await until('the same there', () => next(heads), (h) => h.length > 3 && isRight(h)); // prettier-ignore
+});
