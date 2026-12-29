@@ -42,17 +42,7 @@ button.note:hover { color: var(--ink); border-color: var(--axis); }
 .code-small { display: flex; height: min(380px, 50vh); border: 1px solid var(--rule); border-radius: 4px; overflow: hidden; }
 #detail .code-small .note { max-width: 200px; }
 
-#dock { display: flex; flex-direction: column; min-height: 0; height: var(--dock, 42vh); border-top: 1px solid var(--rule); }
-@media (min-width: 900px) {
-  body { grid-template-rows: auto minmax(0, 1fr) auto auto; }
-  main { grid-area: 2 / 1; }
-  #dock { grid-area: 3 / 1; }
-  #split { grid-area: 2 / 2 / 4 / 3; }
-  #detail { grid-area: 2 / 3 / 4 / 4; }
-  footer { grid-row: 4; }
-}
 @media (max-width: 899px) {
-  #docked { display: none; }
   .code-bar { flex-wrap: wrap; height: auto; padding: 3px 8px; gap: 4px 8px; }
   .code-bar .code-find, .code-bar .code-script { flex: 1 1 140px; }
   .code-bar .facts { flex: 1 1 100%; text-align: left; }

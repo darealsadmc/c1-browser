@@ -8,6 +8,9 @@ import { Columns } from './columns.js';
 import { apiDetail, detail, scriptDetail } from './detail.js';
 import { execution } from './execution-view.js';
 import { filterOf, only as term } from './filter.js';
+import { Layout } from './layout.js';
+import { Latest } from './latest.js';
+import { codeTree, navigator } from './navigator.js';
 import { hangGraph } from './graph.js';
 import { bytes, clock, el, host, plural, since } from './format.js';
 import { ROW, tsv } from './grid.js';
@@ -42,7 +45,7 @@ let removing = false;
 let checked = false; // Whether Claude is connected; that takes a second, so only when somebody looks.
 
 const app = {
-  state: { tab: decodeURIComponent(location.hash.slice(1)) || 'Overview', page: null, span: 0, range: null, head: null, query: '', kind: '', show: 'all', part: 'scripts', party: '', counted: false, how: 'tree', focus: null, closed: new Set(), code: undefined, dock: false, row: null, a: null, sort: {}, dismissed: [], chosen: null, paused: false, picked: false },
+  state: { tab: decodeURIComponent(location.hash.slice(1)) || 'Overview', page: null, span: 0, range: null, head: null, query: '', kind: '', show: 'all', part: 'scripts', party: '', counted: false, how: 'tree', focus: null, closed: new Set(), code: undefined, unfolded: new Set(), search: '', row: null, a: null, sort: {}, dismissed: [], chosen: null, paused: false, picked: false },
   set(more) {
     Object.assign(app.state, more);
     draw();
@@ -164,14 +167,34 @@ const app = {
     code.follow(who);
     return [];
   },
-  setDock(dock) {
-    app.set({ dock });
-    if (dock) code.follow(items[app.state.chosen - 1]?.who);
+  setDock(isOpen) {
+    layout.open('dock', isOpen);
+    draw();
+    if (isOpen) code.follow(items[app.state.chosen - 1]?.who);
   },
   api: name => aside(`api ${name}`, box => apiDetail(box, name, { items: ofPage(), app, choose, close: () => choose(null) })),
 };
 const ofPage = () => items.filter(i => i && (app.state.page === 'all' || i.page === current()?.id));
+// The details that were open before, to go back and on.
+const trail = { back: [], ahead: [], now: null };
+function remember(open) {
+  if (trail.now) trail.back.push(trail.now);
+  if (trail.back.length > 200) trail.back.shift();
+  trail.ahead = [];
+  trail.now = open;
+}
+function turnDetail(from, to) {
+  const open = trail[from].pop();
+  if (!open) return;
+  const { now } = trail;
+  const kept = { back: trail.back, ahead: trail.ahead };
+  trail.now = null;
+  open();
+  Object.assign(trail, kept, { now: open });
+  if (now) trail[to].push(now);
+}
 function aside(name, fill) {
+  remember(() => aside(name, fill));
   app.state.chosen = name;
   $('detail').hidden = false;
   fill($('detail'));
@@ -197,8 +220,10 @@ const ask = question => new Promise(answer => {
   worker.postMessage({ ...question, to: asked });
 });
 
+const layout = new Layout(localStorage);
+const stacked = new Latest(ask, ms => later(ms), 2500);
 const code = new Code({ app, ask, dock: $('dock') });
-const docked = () => app.state.dock && innerWidth >= 900 && app.state.tab !== 'Code';
+const docked = () => layout.isOpen('dock') && innerWidth >= 900 && app.state.tab !== 'Code';
 // The script that did most of what is recorded, until somebody chooses one.
 function busiest() {
   const n = new Map();
@@ -247,6 +272,8 @@ function read(files) {
   app.sources = [];
   app.state.code = undefined;
   code.forget();
+  stacked.forget();
+  Object.assign(trail, { back: [], ahead: [], now: null });
   opened = files ? [...files].map(f => f.name) : null;
   worker = new Worker(policy ? policy.createScriptURL('') : 'worker.js', { type: 'module' });
   worker.onmessage = hear;
@@ -465,12 +492,39 @@ function drawAgent() {
 }
 
 // The rows in sight of every table.
-function fillGrids() {
-  for (const box of $('view').querySelectorAll('[data-grid]')) {
+function fillGrids(pane = $('view')) {
+  for (const box of pane.querySelectorAll('[data-grid]')) {
     const grid = app.grids.get(box.dataset.grid);
     if (box.style.height !== grid.height) box.style.height = grid.height;
-    grid.fill(box, $('view'));
+    grid.fill(box, pane);
   }
+}
+
+// The tree beside the view. It is about the whole page and what passes the filter.
+function drawNavigator() {
+  const isOpen = layout.isOpen('nav') && innerWidth >= 900;
+  $('nav').hidden = !isOpen;
+  $('naved').setAttribute('aria-pressed', String(layout.isOpen('nav')));
+  if (!isOpen || !ready) return;
+  findScripts(app.state.page === 'all' ? null : current()?.id, items.length, true);
+  stacked.want({ ask: 'stacked', ...about(), script: undefined }, items.length);
+  const { unfolded, search, tab } = app.state;
+  const { around } = code.view;
+  const chosen = tab === 'Code' ? { script: app.state.code, function: around?.from } : {};
+  const turn = key => {
+    const next = new Set(unfolded);
+    if (!next.delete(key)) next.add(key);
+    app.set({ unfolded: next });
+  };
+  const { rows, table } = navigator(app, { tree: codeTree(app.sources, stacked.data ?? { functions: [], scripts: [] }), turned: unfolded, find: search, chosen, turn });
+  morphChildren($('nav'), el('div', {}, el('input', { type: 'search', placeholder: 'Go to: function or script', title: 'Key g', 'aria-label': 'Find a function or script', spellcheck: 'false', autocomplete: 'off', oninput: e => app.set({ search: e.target.value }) }), table));
+  $('nav').onclick = e => {
+    const row = !e.target.closest('.turn') && rows.find(r => r.key === e.target.closest('[data-nav]')?.dataset.nav);
+    if (!row) return;
+    if (row.type === 'host') turn(row.key);
+    else app.code(row.type === 'script' ? { script: row.id } : { ...row.who, offset: row.who.range?.[0] });
+  };
+  fillGrids($('nav'));
 }
 
 function drawView() {
@@ -479,7 +533,8 @@ function drawView() {
   app.grids.clear();
   $('strip').hidden = true; // Until a view shows events
   $('dock').hidden = !docked();
-  $('docked').setAttribute('aria-pressed', String(app.state.dock));
+  $('docked').setAttribute('aria-pressed', String(layout.isOpen('dock')));
+  drawNavigator();
   const { tab, span, page } = app.state;
   if (tab === 'Open') {
     show(message('Open a recording', '.c1rec, one or more parts of a session. Drop them here or choose them. Kept recordings are in "C1 recordings" in the profile folder.',
@@ -537,6 +592,7 @@ function drawView() {
 
 function choose(id) {
   const box = $('detail');
+  remember(id ? () => choose(id) : null);
   app.state.chosen = id;
   box.hidden = !id;
   if (id) later(0);
@@ -582,7 +638,8 @@ $('view').onclick = e => {
   const row = e.target.closest('.row');
   if (row) openRow(row.dataset);
 };
-$('view').onscroll = fillGrids;
+$('view').onscroll = () => fillGrids();
+$('nav').onscroll = () => fillGrids($('nav'));
 $('view').onpointerdown = () => { held = true; };
 // The click comes right after the button is let go, and has to find what was pressed.
 const release = () => setTimeout(() => {
@@ -603,7 +660,12 @@ $('pause').onclick = () => {
   $('pause').setAttribute('aria-label', app.state.paused ? 'Resume' : 'Pause');
   if (!app.state.paused) draw();
 };
-$('docked').onclick = () => app.setDock(!app.state.dock);
+$('docked').onclick = () => app.setDock(!layout.isOpen('dock'));
+const showNavigator = isOpen => {
+  layout.open('nav', isOpen);
+  draw();
+};
+$('naved').onclick = () => showNavigator(!layout.isOpen('nav'));
 $('head').onclick = () => app.set({ head: null });
 $('keep').onclick = async () => {
   await request('keep');
@@ -645,19 +707,24 @@ onkeydown = e => {
   else if (stands) app[e.key === 'F8' ? 'goOn' : 'stepOn'](stands.pid);
   else if (e.key === '.' || e.key === ',') stepEvent(e.key === '.' ? 1 : -1);
   else if (e.key === '/') $('find').focus();
-  else if (e.key === 'c') app.setDock(!app.state.dock);
+  else if (e.key === 'c') app.setDock(!layout.isOpen('dock'));
+  else if (e.key === 'b') showNavigator(!layout.isOpen('nav'));
+  else if (e.key === 'g') {
+    showNavigator(true);
+    $('nav').querySelector('input')?.focus();
+  }
   else if (app.state.tab === 'Code' && CODE_KEYS[e.key]) CODE_KEYS[e.key](code.view);
+  else if (e.key === '[') turnDetail('back', 'ahead');
+  else if (e.key === ']') turnDetail('ahead', 'back');
   else if (TABS[e.key - 1]) app.open(TABS[e.key - 1]);
   else return;
   e.preventDefault();
 };
-// The line between the view and the details can be moved.
-$('split').onpointerdown = e => {
-  e.preventDefault();
-  $('split').setPointerCapture(e.pointerId);
-  $('split').onpointermove = m => document.body.style.setProperty('--aside', `${Math.max(280, Math.min(innerWidth - 360, innerWidth - m.clientX))}px`);
-};
-$('split').onpointerup = () => { $('split').onpointermove = null; };
+layout.apply();
+layout.edge($('split'), 'aside');
+layout.edge($('dock-edge'), 'dock');
+layout.edge($('nav-edge'), 'nav');
+addEventListener('resize', () => layout.apply());
 new ResizeObserver(() => { if ($('view').clientWidth !== app.room) later(0); }).observe($('view'));
 matchMedia('(prefers-color-scheme: dark)').onchange = draw;
 window.c1 = { choose, clock, read }; // For tests

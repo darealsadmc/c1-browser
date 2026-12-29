@@ -46,8 +46,11 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   then, and the trace shows the rest paler. `,` and `.` go one event back and on, among those that pass the filter.
 - A page that stops is shown with its variables. They open like in DevTools, without running the page's code. F8 goes on, F10 goes to the
   next recorded call. `Replay to here` on an API call opens a window that stands at that call, see [STEPPING.md](STEPPING.md).
+- From 900 pixels on there is room for more panes, each with an edge to drag (a double click gives the first size back), and remembered on
+  this computer: the navigator (`b`) with the hosts of a page, their scripts and the functions that led to events, and the code pane (`c`).
+  `g` goes to a function or script by its name. `interface/layout.js` keeps the sizes, `interface/navigator.js` makes the tree.
 - Keys: `/` filter, up and down or `j` and `k` rows, `Esc` close, `1` to `9` views, `c` the code pane. In the Code view `Ctrl+F` search,
-  `n` and `p` next and last recorded place, `[` and `]` back and forward.
+  `n` and `p` next and last recorded place, `[` and `]` back and forward; elsewhere these two go through the details that were open.
 - Requests copy as cURL or `fetch` with their cookies, bytes are shown as a hex dump.
 - Code without an address is named like in DevTools, `VM70:2:5`. Scripts Brave itself runs in a page are left out; `world:` shows them.
 

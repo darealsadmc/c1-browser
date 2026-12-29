@@ -1,0 +1,71 @@
+// The panes around the view: which are open and how large, remembered on this computer.
+const KEY = 'c1 layout';
+// name -> [CSS variable, least, most as a share of the window, how a pointer becomes a size]
+const SIZES = {
+  aside: ['--aside', 280, 0.7, (e) => innerWidth - e.clientX],
+  dock: ['--dock', 90, 0.8, (e) => innerHeight - 24 - e.clientY],
+  nav: ['--nav', 140, 0.4, (e) => e.clientX],
+};
+const isHigh = (name) => name === 'dock';
+
+export class Layout {
+  #store;
+  #now = {}; // { nav: open or not, dock: open or not, sizes: { name: pixels } }
+  constructor(store) {
+    this.#store = store;
+    try {
+      const { nav, dock, sizes } = JSON.parse(store.getItem(KEY)) ?? {};
+      const known = Object.entries(sizes ?? {}).filter(([name, n]) => name in SIZES && Number.isFinite(n));
+      this.#now = { nav: nav === true, dock: dock === true, sizes: Object.fromEntries(known) };
+    } catch {
+      // Written by another version
+    }
+    this.#now = { nav: false, dock: false, sizes: {}, ...this.#now };
+  }
+  isOpen(name) {
+    return this.#now[name];
+  }
+  open(name, isOpen) {
+    this.#put({ [name]: isOpen });
+  }
+  #put(more) {
+    Object.assign(this.#now, more);
+    this.#store.setItem(KEY, JSON.stringify(this.#now));
+  }
+  // A window can be smaller than the last one.
+  sizeOf(name) {
+    const [, least, share] = SIZES[name];
+    const wanted = this.#now.sizes[name];
+    const most = (isHigh(name) ? innerHeight : innerWidth) * share;
+    return wanted === undefined ? undefined : Math.round(Math.max(least, Math.min(most, wanted)));
+  }
+  resize(name, pixels) {
+    this.#put({ sizes: { ...this.#now.sizes, [name]: pixels } });
+  }
+  apply() {
+    for (const [name, [variable]] of Object.entries(SIZES)) {
+      const size = this.sizeOf(name);
+      if (size === undefined) document.body.style.removeProperty(variable);
+      else document.body.style.setProperty(variable, `${size}px`);
+    }
+  }
+  // An edge between two panes that can be dragged. A double click gives the first size back.
+  edge(node, name) {
+    const [, , , sizeAt] = SIZES[name];
+    node.onpointerdown = (e) => {
+      e.preventDefault();
+      node.setPointerCapture(e.pointerId);
+      node.onpointermove = (m) => {
+        this.resize(name, sizeAt(m));
+        this.apply();
+      };
+    };
+    node.onpointerup = () => {
+      node.onpointermove = null;
+    };
+    node.ondblclick = () => {
+      this.resize(name);
+      this.apply();
+    };
+  }
+}

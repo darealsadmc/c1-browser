@@ -300,6 +300,7 @@ export class CodeView {
   // --- What is told about it
   // The innermost function around the chosen line.
   get around() {
+    if (!this.#doc) return undefined;
     const { tokens } = this.#doc.layout;
     const at = this.#state.here?.[0] ?? this.#lines.at[this.#state.chosen];
     if (at === undefined) return undefined;

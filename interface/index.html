@@ -8,12 +8,14 @@
   <link rel="stylesheet" href="//resources/brave/fonts/inter.css">
   <link rel="stylesheet" href="//resources/brave/fonts/poppins.css">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="layout.css">
   <link rel="stylesheet" href="code.css">
   <script type="module" src="app.js"></script>
 </head>
 <body>
   <header>
     <div class="bar">
+      <button id="naved" class="icon" type="button" aria-pressed="false" aria-label="Navigator" title="Navigator: hosts, scripts and functions (b)"></button>
       <select id="site" aria-label="Site"></select>
       <button id="pause" class="icon" type="button" aria-pressed="false" aria-label="Pause" title="Freeze view (recording continues)"></button>
       <button id="docked" class="icon" type="button" aria-pressed="false" aria-label="Code pane" title="Code pane: the function behind the chosen row (c)"></button>
@@ -37,7 +39,10 @@
     <div id="tabs" role="tablist"></div>
     <div id="strip" hidden><span id="stretches" class="bar" hidden></span><button id="head" class="plain" type="button" title="The views show what had happened by then. , and . go one event back and on. Press to go back to the end" hidden></button></div>
   </header>
+  <nav id="nav" aria-label="Code of the page" hidden></nav>
+  <div id="nav-edge" class="edge" role="separator" aria-orientation="vertical"></div>
   <main id="view"></main>
+  <div id="dock-edge" class="edge" role="separator" aria-orientation="horizontal"></div>
   <div id="dock" hidden></div>
   <div id="menu" hidden></div>
   <div id="split" role="separator" aria-orientation="vertical"></div>

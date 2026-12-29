@@ -121,6 +121,13 @@ const answers = {
     const own = items.filter(i => isStep(i) && functionKey(i.stack[0]) === key).map(i => i.id);
     return { node: byKey.get(key), callers: side('to', 'from'), callees: side('from', 'to'), own, ms: items.reduce((n, i) => n + (i.kind === 'run' ? i.ms : 0), 0) };
   },
+  // Everything that was on a stack: the functions, and in how many events each script had a part.
+  stacked(o) {
+    const items = chosen(o).filter(isStep);
+    const scripts = new Map();
+    for (const { stack } of items) for (const id of new Set(stack.map(who => who.script))) scripts.set(id, (scripts.get(id) ?? 0) + 1);
+    return { functions: callGraph(items).nodes, scripts: [...scripts] };
+  },
   why: ({ id }) => ({ why: session.items[id - 1].why, stack: session.items[id - 1].stack }),
   // Everything the engine compiled for a page, without the texts. Brave's own scripts are not the site's.
   // `families` also says which of them are the same code compiled again.

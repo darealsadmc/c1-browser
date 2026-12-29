@@ -287,7 +287,8 @@ Each feature is one line: `- [state] Name | milestone | size | language | detail
 - [x] A new tab without zeros | M2 | 1 | JavaScript | Before a site is open the panel says so, and Brave's own background requests are not counted as a site's
 - [x] One script, everything about it | M2 | 2 | JavaScript | Clicking a script shows what it cost, read and sent, and its code
 - [~] Quick first look at long sessions | M2 | 2 | JavaScript | A 68 MB session opened in 7.3 seconds, now 5.0, both while a build kept the computer busy, with progress shown meanwhile. Next: read the newest part first
-- [ ] Full-size research page | M2 | 4 | JavaScript | The same data with room for deep work
+- [x] Full-size research page | M2 | 4 | JavaScript | From 900 pixels on: a navigator with hosts, scripts and the functions behind recorded events, the view, the details, and a code pane below. Every edge can be dragged, sizes are remembered, details go back and on
+- [ ] Two views side by side | M3 | 2 | JavaScript | Execution beside Trace, or the code of two scripts, each with its own filter. The panes there are now always follow the one view
 - [x] Open a recording file | M2 | 2 | JavaScript | Choose or drop a .c1rec file on the C1 page and see it with the same views as a live site; several parts together are one session
 - [ ] List of kept recordings | M2 | 2 | C++, JavaScript | What "Keep it" saved, with site, date and size, opened with one press
 - [x] Views for researchers | M2 | 3 | JavaScript | Cards and sentences are gone. Dense sortable tables with exact API names, arguments, values, script:line:column, offsets and digests, and a detail page for every API and script

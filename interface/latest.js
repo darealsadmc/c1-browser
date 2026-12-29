@@ -1,0 +1,41 @@
+// The last answer to a slow question. It is asked again when the question changes, and when more was recorded, but then
+// only now and then. Until the new answer is there the old one stays.
+export class Latest {
+  #ask;
+  #later;
+  #every;
+  #known = null; // { text, count, at }
+  #asking = '';
+  data = null;
+
+  // later(ms) draws the page again after a while
+  constructor(ask, later, every = 1500) {
+    this.#ask = ask;
+    this.#later = later;
+    this.#every = every;
+  }
+  forget() {
+    this.#known = null;
+    this.#asking = '';
+    this.data = null;
+  }
+  async want(question, count) {
+    const text = JSON.stringify(question);
+    if (this.#asking === text) return;
+    if (this.#known?.text === text) {
+      if (this.#known.count === count) return;
+      const early = this.#known.at + this.#every - Date.now();
+      if (early > 0) {
+        this.#later(early);
+        return;
+      }
+    }
+    this.#asking = text;
+    const data = await this.#ask(question);
+    if (this.#asking !== text) return; // Something else was asked meanwhile
+    this.#asking = '';
+    this.#known = { text, count, at: Date.now() };
+    this.data = data.error ? null : data;
+    this.#later(0);
+  }
+}

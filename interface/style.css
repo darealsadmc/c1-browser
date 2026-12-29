@@ -176,7 +176,6 @@ th { padding: 2px 6px; color: var(--soft); font-weight: 400; font-size: 12px; te
 tbody tr:last-child td { border-bottom: 0; }
 td { padding: 2px 6px; border-bottom: 1px solid var(--rule); vertical-align: top; }
 
-#split { display: none; }
 #detail { overflow: auto; padding: 8px 10px; background: var(--card); }
 #detail h2 { font: 600 12px/18px "Cascadia Code", "Cascadia Mono", Consolas, monospace; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
 #detail h3 { margin: 12px 0 3px; padding-bottom: 2px; font: 600 11.5px/16px "Inter Variable", Inter, system-ui, sans-serif; color: var(--soft); border-bottom: 1px solid var(--rule); }
@@ -217,20 +216,6 @@ pre.dump { white-space: pre; }
 #tip div { display: flex; align-items: center; gap: 6px; }
 #tip .key { flex: none; width: 10px; height: 2px; background: var(--kind); }
 
-@media (min-width: 900px) {
-  body { grid-template-columns: minmax(0, 1fr) auto auto; }
-  #split:not(:has(+ [hidden])) { display: block; width: 5px; margin: 0 -2px; z-index: 3; cursor: col-resize; }
-  body > header, footer { grid-column: 1 / -1; }
-  body > header { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; }
-  #tabs, #stopped, #back { grid-column: 1 / -1; }
-  #detail { width: var(--aside, min(520px, 42vw)); border-left: 1px solid var(--rule); }
-  #detail .back { display: none; }
-}
-@media (max-width: 899px) {
-  main, #detail { grid-area: 2 / 1; }
-  #detail { z-index: 2; }
-  footer { grid-area: 3 / 1; }
-}
 .fall { display: block; height: 6px; margin-top: 8px; min-width: 2px; border-radius: 1px; background: var(--send); }
 .fall.failed { background: var(--bad); }
 #detail .stretch th:first-child { width: 20px; }
