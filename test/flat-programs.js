@@ -3,7 +3,7 @@
 // same program. Every program ends: its loops count.
 const WORDS = ['ab', 'x', '', '7', 'on'];
 
-class Random {
+export class Random {
   constructor(seed) {
     this.now = (seed * 2654435761) >>> 0;
   }
