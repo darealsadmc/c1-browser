@@ -26,6 +26,8 @@ const WHY = {
 };
 
 const SAME_EACH_TIME = 'it takes nothing from outside, gives the same each time';
+const RESTS = 'it takes for granted what was the same each time, and nothing proves that';
+const MOST_NAMED = 20; // Things that are taken for granted
 const TEXT =
   'it reads each list once, one piece after another, and most of the numbers do the same, as the letters of a text do';
 
@@ -77,6 +79,7 @@ export async function judge(records, dispatch, runScript, known = {}) {
   const { explained = explain(lifted) } = known;
   const made = decompile(lifted, explained);
   one.takesNothing = isWithoutInput(made, lifted);
+  one.rests = made.rests;
   one.tried = await tryOnRecorded(made, lifted, lifted.runs[0], runScript);
   const { verdict: result, why } = one.tried;
   if (result === 'other' || result === 'nothing') one.against.push(why);
@@ -146,10 +149,12 @@ async function byItsCalls(records, runScript, number) {
  *   checked   its program gives the recorded result
  *   fixed     the same, but nothing from outside went into it. That says little: a value that was worked into it by
  *             mistake would look like this too
+ *   assumed   the same, but it rests on something that nothing proves: that it was so each time. Another input can show
+ *             that it is not. `assumed` says what it is
  *   open      that could not be tried, `why` says what for
  *   wrong     something speaks against it, and a person opened it all the same
  *   none      something speaks against every place
- * Only `detail`, here and of each candidate, can hold text of the page.
+ * Only `assumed` and `detail`, here and of each candidate, can hold text of the page.
  */
 export function readingOf({ chosen, others }) {
   const all = [...(chosen ? [chosen] : []), ...others].map((one) => ({
@@ -164,11 +169,12 @@ export function readingOf({ chosen, others }) {
   const candidates = all.sort((a, b) => a.number - b.number);
   if (!chosen)
     return { state: 'none', why: ['no place was found whose program gives what the script got'], candidates };
-  const { tried, against, doubts, takesNothing } = chosen;
+  const { tried, against, doubts, takesNothing, rests = [] } = chosen;
   const says = (state, why) => ({ state, why, detail: tried?.detail, candidates });
   if (against.length) return says('wrong', against);
   if (tried.verdict !== 'same') return says('open', doubts);
   if (takesNothing) return says('fixed', [SAME_EACH_TIME, tried.why, ...doubts]);
+  if (rests.length) return { ...says('assumed', [RESTS, tried.why, ...doubts]), assumed: rests.slice(0, MOST_NAMED) };
   return says('checked', [tried.why, ...doubts]);
 }
 

@@ -372,8 +372,10 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
   const lists = functions ? addressLists(explained) : new Set();
   const assumed = new Set();
   const leftOut = new Map(); // Check of the interpreter that never failed -> the addresses where it stands
-  const leave = (check, pc) => {
+  const rests = new Set(); // Those of them that nothing proves to be the interpreter's
+  const leave = (check, pc, isSure) => {
     assumed.add(check);
+    if (!isSure) rests.add(check);
     leftOut.set(check, (leftOut.get(check) ?? new Set()).add(pc));
   };
   const outputs = [...run.outputs.values()];
@@ -451,6 +453,7 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
     lines: () => linesOf(bodies, entry, names),
     missing,
     assumed,
+    rests,
     leftOut,
     needs: needsOf(formulas, names, live, writtenIn(bodies)),
     listing: () => listing(instructions, found, names),
@@ -525,7 +528,10 @@ export function decompile(lifted, explained, { run: index = 0, others = [] } = {
     text: check,
     pcs: [...new Set(all.flatMap(([, pcs]) => [...pcs]))],
   }));
+  // What the program takes for granted because it was the same each time.
+  const rests = [...new Set(parts.flatMap((f) => [...f.rests]))].map((check) => `${check} was so each time`);
   const inside = [...declared(starts), ...main.inner.flatMap((f) => f.text()), ...main.lines()];
+  if (hasAssumed(inside)) rests.push('a value marked as assumed was the same each time');
   const lines = [
     { text: `function vm(${heading}) {` },
     ...assumptions(leftOut.length, inside),
@@ -546,6 +552,7 @@ export function decompile(lifted, explained, { run: index = 0, others = [] } = {
     listing: listed,
     missing: [...new Set(parts.flatMap((f) => f.missing))],
     assumed,
+    rests,
     leftOut,
     functions: parts.reduce((sum, f) => sum + f.subroutines, parts.length - 1),
   };
@@ -553,9 +560,10 @@ export function decompile(lifted, explained, { run: index = 0, others = [] } = {
 // The code joins texts with + as the script would, but whoever reads it has to know that this was never recorded.
 const onlyNumbers = ({ onlyAdded = [] }) =>
   onlyAdded.length ? [`+ was only seen with numbers, in opcode ${onlyAdded.join(', ')}: with a text it joins`] : [];
+const hasAssumed = (lines) => lines.some((l) => l.text.includes('/* assumed */'));
 // What the code takes for granted, at its top. The summary of the vm command names each check.
 function assumptions(checks, lines) {
-  const isMarked = lines.some((l) => l.text.includes('/* assumed */'));
+  const isMarked = hasAssumed(lines);
   const assumed = 'assumed: it was the same each time this ran, but nothing proves that it is a constant';
   const left = `left out: ${checks} check${checks > 1 ? 's' : ''} of the interpreter that never went another way`;
   // `about` tells a view that this line stands for the list `leftOut`.

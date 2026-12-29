@@ -79,10 +79,10 @@ const heldText = ({ key, value, step, outside }) =>
 const listText = (x) => (x.cells ? x.cells.map(heldText) : [x.text]);
 
 // How sure the choice of the dispatcher is, see src/candidates.js.
-const readingRow = ({ state, why, detail, candidates }) => ({
+const readingRow = ({ state, why, detail, assumed, candidates }) => ({
   state,
   why: why.join('; '),
-  ...(detail && { data: fromPage('script', { detail }) }),
+  ...((detail || assumed) && { data: fromPage('script', { detail, assumed }) }),
   left_out: candidates
     .filter((c) => c.dropped)
     .map((c) => ({ dispatcher: c.number, times: c.times, opcodes: c.opcodes, why: c.dropped })),

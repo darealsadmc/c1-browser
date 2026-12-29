@@ -24,6 +24,10 @@ const STATES = {
     'Takes nothing',
     'It gives the recorded result, and nothing from outside goes into it, so it gives the same each time',
   ],
+  assumed: [
+    'Assumed',
+    'It gives the recorded result, but rests on something that was the same each time and that nothing proves',
+  ],
   open: [
     'Not checked',
     'Its result was not compared with the recorded one. Another loop than the VM can look like this too',
@@ -314,7 +318,7 @@ function candidates(app, reading, now) {
     ],
   }); // prettier-ignore
 }
-function readingText({ state, why, detail }) {
+function readingText({ state, why, detail, assumed = [] }) {
   const [title, about] = STATES[state];
   const part = (name, ...lines) => [el('h3', {}, name), ...lines.map((l) => el('p', {}, l))];
   return el(
@@ -325,10 +329,11 @@ function readingText({ state, why, detail }) {
     ...part('Compared', COMPARED),
     ...part('Command', el('code', {}, CHECK)),
     ...part('Signs', ...why),
+    ...(assumed.length ? part('Taken for granted', ...assumed) : []),
   );
 }
 // Whether what was lifted may be shown as the program.
-const isShown = ({ state }) => ['checked', 'fixed', 'open'].includes(state);
+const isShown = ({ state }) => ['checked', 'fixed', 'assumed', 'open'].includes(state);
 
 // ---- The whole view
 function stepBar(tracer) {

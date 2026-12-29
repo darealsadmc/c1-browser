@@ -63,6 +63,20 @@ texts gave, which names never change, and which variable a name in eval code sta
 is told apart by whether two operands named the same place. In `blind/checksum` 380 of 547 values never change within their way and 132 pairs
 are equal in every row, and most of them are inputs that happened to be the same. That is why columns prove nothing.
 
+## Looking for a dispatcher where there is none
+
+The usual script has no VM and pays for the search all the same. The first 3 million steps are read with formulas. Behind them
+`src/step-check.js` goes through the rest (about 0.08 s for a million steps) and only the beginnings of code that did not run before are
+read with formulas: 200,000 steps in at most 8 places (`src/late-code.js`). A script of ordinary work with 10.1 million steps:
+
+| | Processor | Most memory of the process |
+|---|---|---|
+| first 3 million steps only | 6.4 s | 368 MB |
+| 30 million steps with formulas | 31.8 s | 509 MB |
+| new code only | 9.9 s | 459 MB |
+
+Each measured once, on a busy computer. 30 million steps are not measured.
+
 ## Rules
 
 - No step is left out and nothing is estimated. A row that does not fit its template gets a template of its own. Each opcode says how many
