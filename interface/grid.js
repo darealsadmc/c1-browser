@@ -31,7 +31,7 @@ function turn([key, down] = [], column) {
 
 export const tsv = ({ columns, rows }) => [columns.map(c => c.title), ...rows.map(r => columns.map(c => text(c, r).replaceAll(/[\t\r\n]+/g, ' ')))].map(line => line.join('\t')).join('\n');
 
-const NARROW = 500; // A list of less than this cuts names itself
+const NAMES = ['data-id', 'data-script', 'data-url', 'data-api', 'data-function', 'data-row', 'data-stack', 'data-query', 'data-code', 'data-run', 'data-kept', 'data-nav'];
 const shorts = new Map(); // table and column -> its names
 let letterWidth = 0;
 function lettersIn(width) {

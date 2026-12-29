@@ -37,6 +37,16 @@ test('one window after another', { skip, timeout: 120_000 }, async (t) => {
     await c1.close();
   });
 
+  await t.test('Fingerprint: the end of a name is seen, as it says which call it is', async () => {
+    const { c1 } = await at('Fingerprint');
+    const names =
+      await c1(`[...document.querySelectorAll('[data-grid="questions"] .row')].slice(2, 12).map((r) => r.children[1])
+      .map((e) => ({ text: e.textContent, isWhole: e.scrollWidth <= e.clientWidth }))`);
+    assert.equal(names.length, 10);
+    for (const { text, isWhole } of names) assert.ok(isWhole && /Parameter$/.test(text), text);
+    await c1.close();
+  });
+
   await t.test('Recordings: the address names the view that is shown', async () => {
     const { c1, rows, mouse } = await at('Recordings');
     await mouse.press((await rows())[2].at);
