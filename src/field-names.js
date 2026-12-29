@@ -150,6 +150,7 @@ fields_there
 file
 files
 first
+first_difference
 first_event
 first_path
 first_step
@@ -404,6 +405,7 @@ same
 same_code_elsewhere
 same_readings
 same_text
+same_until
 same_values
 same_vm
 saved
@@ -481,9 +483,9 @@ totals
 trace_bytes
 trap
 tried
+unclear
 undecided
 unexplained
-unclear
 unknown
 unknown_page
 unknown_sources

@@ -594,6 +594,17 @@ and a function value, which is not followed. `test/random-flattened.test.js` mak
 variable of a loop, code that never runs. A second script then calls and reads what the first one declared. Every sixth program also goes through
 each step alone, so a fault names its step.
 
+**Does the readable script do the same?** `c1 check-readable <session>:<script>|<script.js> [file]`, verb `check_readable`, runs the script and what
+the clean-up makes of it, or the code in the file, each in a locked process of its own (`src/twin-run.js`, `src/twin-room.js`): no network, no
+files, a fixed clock and fixed random numbers. The browser is a stand-in that writes down what is read, called and written, with the values, and
+gives both scripts the same made-up answers. Functions that the script gave to the browser are called afterwards, then the variables at the top
+are shown, the expressions of `--call` are worked out, and up to 40 functions at the top are called with three sets of arguments. The lines are
+compared in their order. The answer is `same`, `different` with the first difference and the three lines before it, or `undecided` when a script
+was stopped by the time or by 50,000 lines before anything differed. `same` means the same on the ways that were taken: the answer counts what
+was compared. Not compared: ways that need a real answer of the browser, the words of errors that V8 makes (they hold names of variables), and
+the text of functions, so a script that reads its own text can be called different although the clean-up is right. `try_script` compares with
+the real answers of a recorded page.
+
 **A step that fails.** The clean-up goes in rounds, and a round only counts when every step ran, its result is a script, and that reads no name
 from outside that the script before did not read: such a name was a variable that a step removed (`src/steps.js`). Otherwise the round
 begins again and adds its steps one by one. The one that fails is left out from then on, and the notes say so: `the step declareLate failed near

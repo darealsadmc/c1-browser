@@ -670,7 +670,7 @@ export async function deobfuscate(source, options = {}) {
   if (state.wanted.size) state.notes.push(`${state.wanted.size} calls of a decoder never ran and are not decoded`);
   if (state.counts.unflattened)
     state.notes.push(
-      'flattened loops were opened from the text alone: the code was not run to see that it does the same',
+      'flattened loops were opened from the text alone: the code was not run to see that it does the same (check_readable does that)',
     );
   if (state.left)
     state.notes.push(`${state.left} statements of flattened loops were left out, because no state leads to them`);
