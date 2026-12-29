@@ -242,6 +242,16 @@ function sent(app, tracer) {
   }); // prettier-ignore
 }
 
+/** The opcodes of the open VM for Ctrl+K, with the names somebody gave them. Only what was read for the view already. */
+export function opcodesByName(app, tracer) {
+  const nameOf = ({ opcode }) => tracer.meta?.interpreter && app.names.of(tracer.handler(opcode));
+  return (tracer.opcodes.data?.rows ?? []).map((r) => ({
+    name: ['Opcode', r.opcode, nameOf(r) && marked(nameOf(r))].filter(Boolean).join(' '),
+    about: r.explained ? r.does : 'not explained',
+    opcode: r.opcode,
+  }));
+}
+
 function opcodes(app, tracer) {
   const { rows = [] } = tracer.opcodes.data ?? {};
   const chosen = shownOpcode(tracer);

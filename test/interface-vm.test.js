@@ -75,6 +75,14 @@ test('a step shows its instruction, what was held and what changed', { skip, tim
   await c1(part('Program'));
   await until('the name in the program', () => c1(rows('vm-program')), (r) => /^6 2 add (r2, r1 )?r2 \+= r1/.test(r[2])); // prettier-ignore
 
+  // Ctrl+K finds it by that name.
+  await c1(`document.getElementById('anywhere').click()`);
+  await c1(`(() => { const i = document.querySelector('#palette input'); i.value = 'opcode add'; i.dispatchEvent(new Event('input')); })()`); // prettier-ignore
+  const found = await until('the opcode', () => c1(`document.querySelector('#palette [role="option"]')?.innerText`), Boolean); // prettier-ignore
+  assert.match(found, /^Opcode 2 add\s+.*\+/);
+  await c1(`document.querySelector('#palette [role="option"]').click()`);
+  await until('its handler', () => c1(`document.querySelector('.texts')?.innerText`), (s) => /Opcode 2\b/.test(s)); // prettier-ignore
+
   await c1(`document.querySelector('.sure').click()`);
   const reading = await until('the candidates', () => c1(`document.getElementById('view').innerText`), (s) => /Signs/.test(s)); // prettier-ignore
   assert.match(reading, /Not checked\s+Its result was not compared[^]+Compared[^]+Command\s+c1 vm/);

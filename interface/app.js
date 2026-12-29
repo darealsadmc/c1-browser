@@ -33,7 +33,7 @@ import { parseRules } from './rules.js';
 import { apis, breakpoints, network, overview, scripts, trace } from './views.js';
 import { timeline } from './timeline-view.js';
 import { stretchBar, stretchDiff } from './stretches.js';
-import { Course, tracerView } from './tracer-view.js';
+import { Course, opcodesByName, tracerView } from './tracer-view.js';
 import { BytesView } from './bytes-view.js';
 import { Sources, sourcesOf } from './pins.js';
 import { sourceBar, sourceMenu } from './source-bar.js';
@@ -1229,6 +1229,7 @@ const palette = new Palette({
     { kind: 'Last places', isFirst: true, rows: tabs.trail.last().map(({ place, way }) => ({ name: place.said, about: [place.said === place.tab ? '' : place.tab, place.query].filter(Boolean).join('  '), run: () => turn(way) })) },
     { kind: 'Views', isFirst: true, rows: VIEWS.map((tab, n) => ({ name: tab, about: n < 9 ? String(n + 1) : '', run: () => app.open(tab) })) },
     { kind: 'Actions', isFirst: true, rows: ACTIONS },
+    { kind: 'Opcodes', rows: opcodesByName(app, tracer).map(({ opcode, ...row }) => ({ ...row, run: () => { app.open('VM'); tracer.set({ part: 'opcodes', opcode }); } })) },
     { kind: 'Sites', rows: [...pages].reverse().map(p => ({ name: host(p.url), about: p.url, run: () => app.set({ page: p.id }) })) },
   ],
 });
