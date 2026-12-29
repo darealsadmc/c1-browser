@@ -302,6 +302,7 @@ recording
 redaction
 refuted
 removed
+renamed
 repeated
 replay
 req_headers
@@ -392,6 +393,7 @@ uses
 v8_script
 v8_step
 variables
+variables_known
 verdict
 view
 visible_text

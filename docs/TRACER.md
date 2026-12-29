@@ -480,6 +480,34 @@ can see them) `void 0`, `0 / 0` and `1 / 0` stay as they are. A `var` outside of
 `name` or `navigator`, is not looked through, because a browser keeps its own value. `test/deobfuscate-names.test.js` runs sixteen ways to
 shadow a name before and after. Still assumed: that nobody changed the methods of texts and lists, such as `String.prototype.split`.
 
+## Two versions of a script
+
+`c1 compare_code <old> <new> [--show changes|all|code] [--out FILE]`, and the verb `compare_code` for agents. Each side is
+`RECORDING:SCRIPT` or a `.js` file. `src/code-compare.js` reads a function as its syntax tree, in which its own variables are numbers and
+those from outside only places; names of properties and globals, constants and operators stay. So another run of a minifier changes nothing.
+`src/pairing.js`, which also compares WebAssembly modules, pairs what is equal, then what the pairs call or hold, then what is much alike.
+
+| State | Meaning |
+|---|---|
+| `same` | does the same; at most its variables have other names |
+| `constants` | the same code with other constants, which are listed as old -> new |
+| `changed` | most of it is the same; `alike` says how much, 1 being all |
+| `removed`, `added` | nothing on the other side is like it |
+
+With `--show code` the new version is given with the names of the old one. Each place where a variable stands in both is a vote, and a name
+goes over when six of ten agree. Only names change, never one that another module or `eval` can see, and a name that is taken gets a number.
+
+Names given with `name` go over by a stricter rule (`src/same-function.js`): all operations, constants and names of properties have to be
+equal, each variable has to stand for one variable everywhere, and the function has to be in the script exactly once.
+
+Measured with public libraries whose newer version lost all its names first: of the functions that were paired between acorn 8.0.5 and
+8.18.0, 290 of 293 had the same name in both, and between less 3.13.1 and 4.8.1 it was 685 of 740. The other ones are mostly functions that
+the authors renamed. Of the variables whose name is in both versions of acorn, 902 of 1076 got it back. Two versions of a script of
+1 MB take about three seconds.
+
+A script that an obfuscator writes anew for each visitor has to go through `deobfuscate` first. Private names such as `#a` count as names of
+properties, so a minifier that shortens them makes a function look changed.
+
 ## What works today
 
 `engine/v8/tracer.cc` is the hook. `scripts/build-v8-hook.js` builds it with a small program, `engine/v8/run.cc`, against the

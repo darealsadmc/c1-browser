@@ -24,11 +24,11 @@ const OURS = {
   // Of WebAssembly modules: bytes, signatures and what an experiment changed.
   block: /^0x[\da-f]{4,}$/, end: /^0x[\da-f]{4,}$/, signature: /^\((([if]\d\d|v128|\w*ref)(, )?)*\) -> [\w (),]+$/, experiment: /^/, was: /^[\da-f]*$/, now: /^[\da-f]*$/, trap: /^[\w ,.:()-]{1,120}$/, paired_because: /^/,
   fetch: /^\d+\.\d+$/, is_it_a_vm: words('vm possible list parser'), reasons: /^[\w ,%.]+$/, looks_like: words('protection readings game calculation unclear'), because: /^[\w ,;%.]+$/,
-  opcode: /^\d+'\d+$/, done: /^\d+ [a-z ]+$/, notes: /^/,
+  opcode: /^\d+'\d+$/, first_at: /^\d+:\d+$/, second_at: /^\d+:\d+$/, done: /^\d+ [a-z ]+$/, notes: /^/,
   rests_on: /^/, can_be: /^/, counts: /^/, gives: /^an error, \w+$/,
   verdict: /^(proven|refuted|tested|untested|passed \d+ cases?|refuted in \d+ steps|not explained|unseen|open|unexplained)(: it only|, \d+ steps)?[a-z ]*$/, columns: /^[a-z ]+$/, algorithm: /^[\w -]+(, [\w ]+)?$/, confidence: words('strong likely possible unsure chosen'), role: words('position program stack registers variables memory output pointer counter key handlers unknown object'),
   signs: /^(([<>^*+&%-]+ )?(0x[0-9a-f]+|\d+)|[-^]|charCodeAt|\d+ of \d+ entries read, all of them right)$/,
-  view: words('site request compare aim'), act: words('click'), result: words('pass fail undecided'), state: words('suggestion stated supported refuted confirmed checked disputed wrong open none'), means: /^/, evidence: /^/, expect: words('changes same contains lacks'), level: /^(off|structure|read|ask|act)$/, recipe: /^[a-z-]{3,20}$/, row: /^(reads|host|script)$/,
+  view: words('site request compare aim'), act: words('click'), result: words('pass fail undecided'), state: words('suggestion stated supported refuted confirmed checked disputed wrong open none same constants changed removed added'), means: /^/, evidence: /^/, expect: words('changes same contains lacks'), level: /^(off|structure|read|ask|act)$/, recipe: /^[a-z-]{3,20}$/, row: /^(reads|host|script)$/,
   looked_for: /^/, others: API_NAME, filter: /^/, files: /^\d{8}-\d{6}-\d{3}$/, addresses: /^/, not_proven: /^/, holds: /^(bytes|letters in an unknown packing)$/,
   about: /^/, next: /^/, note: /^/, more: /^/, failed: /^/, why: /^/, unknown: /^/, cut: /^/, taken: /^/, label: /^/, browser: /^[\w./ -]{1,60}$/, started: TIME, closed: TIME, created: TIME, updated: TIME, hash: HEX, req_body: HEX, resp_body: HEX,
   kind: words('table compare switch watched capture url eval anonymous blob data wasm finding question todo diff constant machine signal unknown run take send store message function handler'), encoding: words('utf8 hex'), in: /^(url|(req|resp)_(headers|body)|script:\w+|ws:\w+|event:\w+)$/,

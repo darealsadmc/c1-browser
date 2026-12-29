@@ -71,6 +71,7 @@ export const VERBS = {
   cat: 1,
   code: 1,
   compare: 2,
+  compare_code: 2,
   confirm: 1,
   connect: 0,
   deobfuscate: 1,

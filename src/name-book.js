@@ -8,6 +8,7 @@ import { readNameLines } from './name-lines.js';
 import { opcodeTable } from './operands.js';
 import { Places } from './places.js';
 import { profileOf } from './running.js';
+import { SameFunctions } from './same-function.js';
 import { interpreterOf, matchHandlers, shapesOf } from './same-handlers.js';
 import { fromPage } from './untrusted.js';
 
@@ -42,7 +43,8 @@ export class NameBook {
   #digests = new WeakMap(); // script -> digest of its text
   #read = new Map(); // file -> size and time when it was read
   #copied = 0; // Entries in the copy
-  #placed = new WeakMap(); // session -> { stamp, byUrl }
+  #placed = new WeakMap(); // session -> { stamp, functions }
+  #same = new SameFunctions();
   constructor(store) {
     this.#store = store;
   }
@@ -211,10 +213,13 @@ export class NameBook {
           continue;
         }
         const text = this.#store.get(entry.code).toString();
-        const at = text.length < SHORTEST ? undefined : onlyPlace(script.source, text);
-        if (at === undefined) continue;
-        if (functions.some((f) => f.script === script && f.from === at && f.to === at + text.length)) continue;
-        functions.push({ script, places, from: at, to: at + text.length, entry: { ...entry, carried: true } });
+        if (text.length < SHORTEST) continue;
+        const at = onlyPlace(script.source, text);
+        // Another run of a minifier gives all variables other names, and the function is still the same.
+        const range = at === undefined ? this.#same.find(text, script) : { from: at, to: at + text.length };
+        if (!range) continue;
+        if (functions.some((f) => f.script === script && f.from === range.from && f.to === range.to)) continue;
+        functions.push({ script, places, ...range, entry: { ...entry, carried: true } });
       }
     }
     this.#placed.set(session, { stamp, functions });

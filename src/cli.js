@@ -72,6 +72,8 @@ const HELP = `c1 - web reverse-engineering harness
                            the VM in a trace of V8's steps: its opcodes, its program as code, and how far each formula
                            was tested on a second trace. A script of a session is replayed offline, a .js file is run
                            in the V8 test program
+  compare_code <old> <new> [--show changes|all|code] [--out FILE] [--after N] [--limit N]
+                           two versions of a script: which functions changed, and the new one with the old names
   deobfuscate <session>:<script>|<script.js> [--out FILE] [--after N] [--limit N]
                            the script made readable: texts decoded, constants and conditions worked out, shuffled blocks
                            in order again. It runs once, offline, to learn which functions decode
@@ -205,6 +207,14 @@ try {
     const [run, opcode, dispatcher, layer, thread, after, limit] = ['run', 'opcode', 'dispatcher', 'layer', 'thread', 'after', 'limit'].map((k) => numbered(o[k]));
     const step = numbered(o.step);
     await say('vm', { recording: rest[0], show: rest[1], against: o.against, fetch: o.fetch, step, slot: o.slot, as: o.as, run, opcode, dispatcher, layer, thread, after, limit });
+  }
+  if (verb === 'compare_code') {
+    const input = { first: rest[0], second: rest[1], show: o.out ? 'code' : o.show, limit: o.out ? 100000 : numbered(o.limit) };
+    if (o.out) {
+      const { code, ...about } = await call('compare_code', input);
+      fs.writeFileSync(o.out, code.text);
+      process.stdout.write(jsonLines(about));
+    } else await say('compare_code', { ...input, after: numbered(o.after) });
   }
   if (verb === 'deobfuscate') {
     const limit = o.out ? 100000 : numbered(o.limit);
