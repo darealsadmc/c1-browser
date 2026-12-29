@@ -85,6 +85,12 @@ const positionOf = (address) => {
 const place = (f, i) => `${f.code.number}:${i.offset}`;
 // A handler has a number, or a name that is no word in the code but was read or put together, such as `'m' + n`.
 const isPicked = (key) => isNumber(key.v) || (typeof key.v === 'string' && key.op !== 'const');
+// What picked the object that a handler was taken out of, such as `handlers[n].run`, also when the object went through
+// other variables on the way. Otherwise null.
+const pickerOf = (object) => {
+  for (let node = object; node?.op === 'cell'; node = node.from) if (isPicked(node.args[1])) return node.args[1];
+  return null;
+};
 
 // Tells of every moment at which a number read from memory picks code. Three kinds: a function out of a table, a
 // switch with a jump
@@ -103,7 +109,9 @@ class Selections {
       load: (node, object, key) => {
         const [f, i] = this.#now;
         node.by ??= { script: f.code.script, start: f.code.start, offset: i.offset };
-        if (isCode(node.v) && node.v.what !== 'native' && isPicked(key)) this.#offer('table', key);
+        if (!isCode(node.v) || node.v.what === 'native') return;
+        const picker = isPicked(key) ? key : pickerOf(object);
+        if (picker) this.#offer('table', picker);
       },
       // A Map of handlers.
       call: ({ name, v, args }) => {
