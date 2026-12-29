@@ -1,19 +1,25 @@
 // What is known about each field of a request that is not plain text: how it was packed, which calls made it, and the
-// part that nobody was seen to make. src/flows.js and src/unwrap.js give it.
+// part that nobody was seen to make. src/flows.js and src/unwrap.js give it. Undecided is what is too short to tell, or as
+// long as a digest.
 import { bytes, count, el } from './format.js';
 
 const WHOLE = 'whole body';
-const STATES = { readable: 'Readable', packed: 'Packed', unknown: 'Unknown' };
+const STATES = { readable: 'Readable', packed: 'Packed', undecided: 'Undecided', unknown: 'Unknown' };
+const ORDER = ['unknown', 'undecided', 'packed', 'readable'];
 /** The words above the rows: the state of the whole body. */
 export const headOf = ({ state }) => `Packed fields: ${(STATES[state] ?? STATES.unknown).toLowerCase()}`;
 
 /** What was measured on a field, with the limits it is compared with. */
-export function measured({ isBytes, length, bits, signs, unexplained, numbers, least, most, different, limit = {} }) {
+export function measured({ isBytes, length, bits, signs, unexplained, numbers, least, most, different, ...more }) {
+  const { limit = {}, digits, as_long_as: like } = more;
+  if (digits !== undefined) return `${count(digits)} hex digits, as long as ${like}`;
   if (numbers !== undefined)
     return `${count(numbers)} numbers from ${least} to ${most}, ${count(different)} different, limit ${limit.numbers}`;
   if (isBytes) return `${count(length)} bytes that are no text`;
+  const letters = `${count(length)} letters, ${signs} different, ${bits} bits each`;
+  if (limit.length) return `${letters}; told from ${count(limit.length)} letters on`;
   return [
-    `${count(length)} letters, ${signs} different, ${bits} bits each`,
+    letters,
     `${count(unexplained)} not part of words, limit ${limit.unexplained} letters and ${limit.all_bits} bits in all`,
   ].join('; ');
 }
@@ -30,7 +36,7 @@ export function gapOf({ from, to, of, given_to: call, made_by: chance, why }, na
  * One row for each field, the unknown ones first: { at, state, size, layers, steps, measured, missing }. A field stands
  * in up to three lists of `packed`: what was opened, what made it, and why it does not count as readable.
  */
-export function fieldRows({ opened = [], fields = [], why = [] }) {
+export function fieldRows({ opened = [], fields = [], why = [], undecided = [] }) {
   const rows = new Map();
   const row = (at) => {
     if (!rows.has(at)) rows.set(at, { at: at || WHOLE, layers: [], steps: [], measured: [], missing: [] });
@@ -40,15 +46,17 @@ export function fieldRows({ opened = [], fields = [], why = [] }) {
   for (const { at, isPacked, size, sure, steps, missing } of fields)
     Object.assign(row(at), { isPacked, size, sure, steps, missing });
   for (const { at, ...numbers } of why) row(at).measured.push(numbers);
-  const stateIn = ({ sure, isPacked, layers, measured: numbers }) => {
+  for (const { at, ...numbers } of undecided) Object.assign(row(at), { isOpen: true }).measured.push(numbers);
+  const looks = new Set(why.map(({ at }) => at || WHOLE));
+  const stateIn = ({ at, sure, isPacked, isOpen, layers, measured: numbers }) => {
     if (sure || (layers.length && !numbers.length)) return 'packed';
+    if (isOpen && !looks.has(at)) return 'undecided';
     return numbers.length || isPacked ? 'unknown' : 'readable';
   };
-  const all = [...rows.values()].map(({ sure, isPacked, ...r }) => ({
+  const all = [...rows.values()].map(({ sure, isPacked, isOpen, ...r }) => ({
     ...r,
-    state: stateIn({ sure, isPacked, ...r }),
+    state: stateIn({ sure, isPacked, isOpen, ...r }),
   }));
-  const ORDER = ['unknown', 'packed', 'readable'];
   return all.sort((x, y) => ORDER.indexOf(x.state) - ORDER.indexOf(y.state));
 }
 

@@ -1,9 +1,10 @@
 // The rows about packed fields in the details of a request. The shapes are those that src/flows.js gives.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { stateOf } from '../src/unwrap.js';
 import { pageModule } from './page-files.js';
 
-const { fieldRows, gapOf, measured } = await pageModule('packed-fields.js');
+const { fieldRows, gapOf, headOf, measured } = await pageModule('packed-fields.js');
 const nameOf = (id) => `call ${id}`;
 
 test('a field is one row, whichever lists it stands in, and the unknown ones come first', () => {
@@ -40,4 +41,17 @@ test('a gap says where it is, what was given it and where it can be from', () =>
   assert.equal(gapOf(gap, nameOf), '0–12 of 90 given to call 4: no call seen that made it');
   assert.match(gapOf({ ...gap, made_by: 1 }, nameOf), /random, from call 1$/);
   assert.equal(measured({ numbers: 600, least: 0, most: 255, different: 239, limit: { numbers: 32 } }), '600 numbers from 0 to 255, 239 different, limit 32'); // prettier-ignore
+});
+
+test('what is too short to tell, or as long as a digest, is not called unknown', () => {
+  const { undecided } = stateOf(JSON.stringify({ id: 'k3J9x', sum: 'd41d8cd98f00b204e9800998ecf8427e' }));
+  const rows = fieldRows({ undecided });
+  assert.deepEqual(rows.map((r) => [r.at, r.state, measured(r.measured[0])]), [
+    ['id', 'undecided', '5 letters, 5 different, 2.3 bits each; told from 72 letters on'],
+    ['sum', 'undecided', '32 hex digits, as long as an MD5'],
+  ]); // prettier-ignore
+  assert.equal(headOf({ state: 'undecided' }), 'Packed fields: undecided');
+  // Made by calls that were seen, but only in part: what is measured does not decide it.
+  const [part] = fieldRows({ undecided, fields: [{ at: 'id', isPacked: true, sure: false, steps: [1], missing: [] }] });
+  assert.equal(part.state, 'undecided');
 });

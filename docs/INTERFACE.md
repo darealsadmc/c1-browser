@@ -87,6 +87,8 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   be a token. `node test/proven-measure.js` measures it again: at most about 1% of random texts pass as readable at any length. A plain
   decimal number counts as readable, and so does anything of up to 3 signs. Agents get every short value with its length. The page only says
   `Too short to tell` when nothing else is in the body, otherwise `Written as JSON`.
+- `Packed fields` (`interface/packed-fields.js`) has one row for each field that is not plain: unknown, undecided, packed or readable, the
+  layers C1 opened, the calls that made it, the numbers it was judged by beside their limits, and each stretch nobody was seen making.
 - Below 900 px the host stands before the path in one column. Below 800 px the copies of a table are in its `Columns` menu.
 - A request (`interface/request-view.js`) shows what was sent beside what came back, below the list or beside it, one button to change.
   Values, Caller, Time and General are the third group and open beside the two. Below 760 px of room the halves stand above each other.
