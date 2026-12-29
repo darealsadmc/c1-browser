@@ -13,7 +13,7 @@ import { Store } from '../src/store.js';
 import { harness } from '../src/verbs.js';
 
 const ours = fs.existsSync(path.join(path.dirname(findBrave()), 'c1-interface'));
-const options = { skip: !ours && 'this browser has no recorder', timeout: 160_000, todo: 'not seen passing yet' };
+const options = { skip: !ours && 'this browser has no recorder', timeout: 160_000 };
 
 const PROGRAM = `function f(salt) { const s = 'k' + Math.random() + navigator.language;
   let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
