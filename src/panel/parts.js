@@ -24,3 +24,5 @@ export const shortFile = (url) => {
 export const tile = (name, value) => el('div', {}, el('dt', {}, name), el('dd', { class: 'num' }, value));
 export const whoOf = (who) => (who?.fn || who?.url ? `${textOf(who.fn) || '(anonymous)'} ${shortFile(textOf(who.url))}:${who.line}:${who.column ?? 0}` : '');
 export const plainButton = (text, onclick) => el('button', { class: 'plain', type: 'button', onclick }, text);
+/** The line under a list that does not show everything. */
+export const more = (total, shown) => total > shown && el('div', { class: 'soft' }, `and ${count(total - shown)} more`);
