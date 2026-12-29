@@ -300,6 +300,10 @@ name stands behind the line where the first constant is used. `strong`: everythi
 is not. `possible`: a sign that other code has too. A copy that somebody changed in one more place can still be called strong; only its
 results prove that it is the original.
 
+MD5 and SHA-1 begin with the same four numbers. SHA-1 is named by its fifth one or by a constant of its rounds that no relative has, MD5 by
+its table, in memory or number by number in the code. With only the four, the answer is `MD5 or SHA-1`. MD4 has them too and is not told
+apart.
+
 ### What the VM is for
 
 `src/purpose.js` follows the objects of the browser through the steps, so `navigator.languages` is known by its name wherever the program
