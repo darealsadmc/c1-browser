@@ -22,8 +22,8 @@ export const isEntry = (f) => f[0] === 'cell' && f[2][0] === 'num' && (READ.has(
 
 export class Operands {
   // `shapes` are all ways of all opcodes. `varied`: places in memory that an instruction found by a calculated address.
-  // `steps`: all that ran, to see what was in a key each time.
-  constructor(shapes, lasting, varied = new Set(), steps = []) {
+  // The last one is the lift: `steps` show what was in a key each time.
+  constructor(shapes, lasting, varied = new Set(), { steps, runs } = { steps: [] }) {
     const written = new Map(); // Variable, or place in memory with a fixed address -> the formulas it gets
     const lost = new Set();
     for (const s of shapes) {
@@ -41,7 +41,7 @@ export class Operands {
       [...written.keys()].filter((name) => lasting.has(name) || (isFixedCell(name) && !lost.has(name))),
     );
     this.#keepKeys(written, shapes);
-    const varying = keysThatVary(this.keys, steps);
+    const varying = keysThatVary(this.keys, steps, runs);
     for (const name of varying) this.keys.delete(name);
     if (varying.size) this.#keepKeys(written, shapes);
   }
@@ -118,24 +118,36 @@ export class Operands {
   }
 }
 
-// The program is the same each time an address is reached, so its key is as well. What differs there from one round of
-// a loop to the next is a value that the program calculates, also when it does that with nothing but its own numbers.
-function keysThatVary(keys, steps) {
-  if (!keys.size) return new Set();
-  const runs = new Map(); // Run -> { now: key -> what it holds, before: address and key -> what it held there first }
-  const met = new Map([...keys].map((name) => [name, { same: 0, other: 0 }]));
-  for (const { run, pc, kind, stretches } of steps) {
-    if (!runs.has(run)) runs.set(run, { now: new Map(), before: new Map() });
-    const { now, before } = runs.get(run);
-    for (const [name, v] of now) {
-      const at = `${pc} ${kind} ${name}`;
-      if (!before.has(at)) before.set(at, v);
-      else met.get(name)[Object.is(before.get(at), v) ? 'same' : 'other']++;
+// The program is the same each time an address is reached, so its key is as well, over whichever way it came. A place
+// that ever held something else there is a value that the program calculates, also when it does that with nothing but
+// its own numbers: `m = 5` on one way and `m = 9` on the other. If each address always had the same, that holds for all
+// ways that can be put together from the recorded ones.
+function keysThatVary(keys, steps, runs) {
+  const varying = new Set();
+  if (!keys.size) return varying;
+  const writesIn = ({ stretches }) => stretches.flatMap((s) => s.effects.filter((e) => keys.has(keyOf(e))));
+  const inRuns = new Map(); // Run -> Map key -> { place, v }: where it lies, and what it holds
+  const inRun = (run) => {
+    if (!inRuns.has(run)) inRuns.set(run, new Map([...keys].map((name) => [name, { place: name, v: UNSEEN }])));
+    return inRuns.get(run);
+  };
+  for (const step of steps) for (const e of writesIn(step)) inRun(step.run).get(keyOf(e)).place = e.place;
+  const before = new Map(); // Program, address, opcode and key -> what it held there
+  for (const step of steps) {
+    const { run, pc, kind, stretches } = step;
+    const { reads } = stretches[0];
+    for (const [name, held] of inRun(run)) {
+      // Before anything wrote it, only a read shows what is in there.
+      if (reads.has(held.place)) held.v = reads.get(held.place);
+      const at = `${runs[run].program} ${pc} ${kind} ${name}`;
+      if (!before.has(at)) before.set(at, held.v);
+      else if (!Object.is(before.get(at), held.v)) varying.add(name);
     }
-    for (const e of stretches.flatMap((s) => s.effects)) if (keys.has(keyOf(e))) now.set(keyOf(e), e.v);
+    for (const e of writesIn(step)) inRun(run).get(keyOf(e)).v = e.v;
   }
-  return new Set([...keys].filter((name) => met.get(name).other > met.get(name).same));
+  return varying;
 }
+const UNSEEN = Symbol('nothing wrote or read it yet');
 
 const leavesInstructions = ({ effects, calls }) =>
   effects.every(({ target }) => !target || !(READ.has(target[0][0]) || isEntry(target[0]))) &&
