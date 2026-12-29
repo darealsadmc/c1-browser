@@ -45,7 +45,7 @@ class Round {
   }
   /** Whether the other scripts of the page see this variable. What it is called and that it is there has to stay. */
   isShared(variable) {
-    return variable.scope === this.scope.program && !this.isAlone;
+    return variable.isCaught || (variable.scope === this.scope.program && !this.isAlone);
   }
   /** The names that no variable of the script has, each with the place where it stands first. */
   get outside() {
@@ -126,6 +126,8 @@ function foldConstants(round) {
     const parent = scope.parents.get(node);
     if (node.type === 'Literal') {
       const isOdd = typeof node.value === 'string' ? /\\[xu]/.test(node.raw) : /^0[xob]/i.test(node.raw);
+      // A directive counts by how it is written: '\x75se strict' is none.
+      if (parent.directive !== undefined) continue;
       if (isOdd && !node.bigint && written(node.value) !== node.raw) change.set(node, () => written(node.value));
       continue;
     }
@@ -140,17 +142,30 @@ function foldConstants(round) {
       round.replace(node, 'constants', () => (/^\w+$|^"/.test(text) ? text : `(${text})`));
     } else if (node.type === 'ConditionalExpression' && constants.get(node.test)) {
       const taken = constants.get(node.test).v ? node.consequent : node.alternate;
-      round.replace(node, 'branches', () => `(${change.of(taken)})`);
+      round.replace(node, 'branches', () => chosen(round, node, taken));
     } else if (node.type === 'LogicalExpression' && constants.get(node.left)) {
       const { v } = constants.get(node.left);
       const goesOn = node.operator === '&&' ? v : node.operator === '||' ? !v : v === null || v === undefined;
-      round.replace(node, 'branches', () => `(${change.of(goesOn ? node.right : node.left)})`);
+      round.replace(node, 'branches', () => chosen(round, node, goesOn ? node.right : node.left));
     } else if (node.type === 'MemberExpression' && node.computed) {
       const key = constants.get(node.property)?.v;
       if (typeof key === 'string' && NAME.test(key))
         change.set(node, () => `${change.part(node.object)}${node.optional ? '?.' : '.'}${key}`);
     } else if (/^(Property|MethodDefinition|PropertyDefinition)$/.test(node.type)) nameKey(node, round);
   }
+}
+
+// What a choice always gives. The choice gave a value; its part alone can be more than that: `(true ? o.f : 0)()` calls
+// without `this`, `(o.f)()` with it. The same goes for eval, `typeof` of a name that nobody declares, and `delete`.
+function chosen({ scope, change }, node, taken) {
+  const parent = scope.parents.get(node);
+  const isCalled = parent.callee === node ? parent.type === 'CallExpression' : parent.tag === node;
+  const isPlainName = taken.type === 'Identifier' && !change.has(taken);
+  const isWhole =
+    (isCalled && !isFunction(taken) && !(isPlainName && taken.name !== 'eval')) ||
+    (parent.operator === 'typeof' && !(isPlainName && scope.of.get(taken))) ||
+    parent.operator === 'delete';
+  return `(${isWhole ? '0, ' : ''}${change.of(taken)})`;
 }
 
 // `{ 'a': 1, ['b']: 2 }` as `{ a: 1, b: 2 }`.
@@ -372,6 +387,7 @@ function nameIn(p, scope) {
 function isNothing(variable) {
   const fn = variable?.init;
   if (!isFunction(fn) || fn.body.type !== 'BlockStatement') return false;
+  if (fn.params.some((p) => p.type !== 'Identifier')) return false; // A default or a pattern can do something
   const { body } = fn.body;
   if (!variable.writes.every((id) => id.start > fn.start && id.end < fn.end)) return false;
   if (!body.length) return true;
@@ -407,7 +423,7 @@ function splitStatements(round) {
         change.put(node, () => `if (${change.of(e.test)}) {${change.statement(e.consequent)}} else {${change.statement(e.alternate)}}`); // prettier-ignore
       else if (e.type === 'LogicalExpression' && e.operator !== '??')
         change.put(node, () => `if (${e.operator === '||' ? '!' : ''}(${change.of(e.left)})) {${change.statement(e.right)}}`); // prettier-ignore
-      else if (constants.get(e) && !node.directive && !isDirective(node, parent)) change.put(node, () => '');
+      else if (constants.get(e) && node.directive === undefined) change.put(node, () => '');
     } else if (/^(Return|Throw|If|Switch)Statement$/.test(node.type)) {
       const place = { ReturnStatement: 'argument', ThrowStatement: 'argument', SwitchStatement: 'discriminant' };
       const s = node[place[node.type] ?? 'test'];
@@ -446,8 +462,6 @@ function splitStatements(round) {
   }
 }
 const isBare = (s) => s.kind === 'var' && s.declarations.every((d) => !d.init);
-const isDirective = (node, parent) =>
-  typeof node.expression.value === 'string' && listOf(parent)?.[0] === node && !/Case/.test(parent.type);
 // The variables that a statement declares for the code around it. They exist also when it never runs.
 function keptOf(node, round) {
   if (!node) return '';
@@ -541,6 +555,7 @@ function dropUnused(round) {
     ) {
       const list = scope.parents.get(v.at);
       const canGo = list.declarations.length === 1 && isListed(list, scope.parents.get(list));
+      if (v.at.id.type !== 'Identifier') continue; // A pattern reads, and can throw
       if (canGo && (!v.init || isFunction(v.init)) && change.put(list, () => '')) round.count('removed');
       continue;
     }
@@ -559,7 +574,8 @@ function dropSpent(round) {
     if (v.kind === 'function') change.put(v.at, () => '');
     else {
       const list = scope.parents.get(v.at);
-      const canGo = list.type === 'VariableDeclaration' && list.declarations.length === 1;
+      const isName = v.at.id?.type === 'Identifier';
+      const canGo = isName && list.type === 'VariableDeclaration' && list.declarations.length === 1;
       if (!canGo || !isListed(list, scope.parents.get(list)) || !isHarmless(v.init, round)) continue;
       change.put(list, () => '');
     }

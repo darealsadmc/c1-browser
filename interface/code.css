@@ -49,6 +49,8 @@ button.note:hover { color: var(--ink); border-color: var(--axis); }
 @media (max-width: 899px) {
   .code-both { flex-direction: column; }
   .code-both > .readable { border-left: 0; border-top: 1px solid var(--rule); }
+  .readable > .code-bar { flex-wrap: nowrap; }
+  .readable > .code-bar .facts { flex: 1 1 0; text-align: right; }
   .code-bar { flex-wrap: wrap; height: auto; padding: 3px 8px; gap: 4px 8px; }
   .code-bar .code-find, .code-bar .code-script { flex: 1 1 140px; }
   .code-bar .facts { flex: 1 1 100%; text-align: left; }

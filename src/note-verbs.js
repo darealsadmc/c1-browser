@@ -6,7 +6,6 @@ import { REFUSED } from './asker.js';
 import { experiment, EXPECT, MOST, whatIf } from './experiment.js';
 import { leftOut } from './held-back.js';
 import * as unsaved from './opened-answers.js';
-import { sitesOf } from './hidden-places.js';
 import { fromPage, render } from './untrusted.js';
 
 const KINDS = ['finding', 'question', 'todo', 'diff'];
@@ -50,20 +49,29 @@ export function noteVerbs(store, { str, int, flag, open, held, byModel, alone, r
   const placeOf = (ref, seen) => {
     const [kind, id] = ref.split(':');
     if (kind === 'live') return seen?.[ref] && JSON.parse(seen[ref]).place;
-    if (kind === 'instance') return sitesOf(store.instance(Number(id)).url);
-    const sql = `SELECT place FROM ${TABLES[kind]} WHERE id=?`;
-    const place = store.whole(() => store.all(sql, Number(id)))[0]?.place;
-    return place ? JSON.parse(place) : undefined;
+    return kind === 'instance' ? held.placesOf(id) : held.placeOfRow(TABLES[kind], id);
   };
-  const isShown = (n) => {
+  const placesOf = (list, seen) => list.map((ref) => placeOf(ref, seen));
+  // For a note that was saved without its places: what it names now, named before it was revised, and was tested on.
+  const placesNow = (n) => {
     const seen = n.data && JSON.parse(store.get(n.data)).seen;
-    const refs = [n, ...JSON.parse(n.history ?? '[]')].flatMap((v) =>
+    const written = [n, ...JSON.parse(n.history ?? '[]')].flatMap((v) =>
       Array.isArray(v.refs) ? v.refs : JSON.parse(v.refs),
     );
-    return held.mayName(`https://${n.target}`) && refs.every((ref) => held.mayTell(() => placeOf(ref, seen)));
+    const refs = [...written, ...JSON.parse(n.tests ?? '[]').map((test) => `instance:${test.instance}`)];
+    return placesOf(refs, seen);
+  };
+  const madeFrom = (n, more) => held.madeFrom([...(n.place ? [JSON.parse(n.place)] : placesNow(n)), ...more]);
+  const isShown = (n) =>
+    held.mayName(`https://${n.target}`) &&
+    held.mayTellMade(n.place, () => placesNow(n).every((place) => held.mayTell(place)));
+  const saved = (id) => {
+    const [n] = store.all('SELECT * FROM notes WHERE id=?', id);
+    if (!n) throw new Error(`No note ${id}`);
+    return n;
   };
   const entry = (id) => {
-    const n = row('notes', id);
+    const n = saved(id);
     if (!isShown(n)) throw new Error(REFUSED);
     return n;
   };
@@ -73,6 +81,7 @@ export function noteVerbs(store, { str, int, flag, open, held, byModel, alone, r
       const [, kind, id] = /^(\w+):(\d+)$/.exec(r) ?? [];
       if (kind === 'live') seen[r] = seenLive(Number(id));
       else if (!Object.hasOwn(TABLES, kind ?? '')) throw new Error(`Bad reference "${r}"`);
+      else if (kind === 'instance') sessionOf(Number(id));
       else row(TABLES[kind], Number(id));
     }
     return seen;
@@ -88,7 +97,7 @@ export function noteVerbs(store, { str, int, flag, open, held, byModel, alone, r
         .filter(Boolean),
     ),
   ];
-  const shown = ({ data, tests, state, decided, history, ...n }) => {
+  const shown = ({ data, tests, state, decided, history, place: _place, ...n }) => {
     const before = JSON.parse(history ?? '[]');
     const { seen, ...rest } = data ? JSON.parse(store.get(data)) : {};
     const list = JSON.parse(n.refs);
@@ -140,7 +149,8 @@ export function noteVerbs(store, { str, int, flag, open, held, byModel, alone, r
       { created: now(), ...asked, result: result.result, why: result.why },
     ];
     const state = stateAfter(n, tests);
-    store.update('notes', id, { tests: JSON.stringify(tests), state, updated: now() });
+    const place = madeFrom(n, [held.placesOf(asked.instance)]); // A test says what the page of its session sent
+    store.update('notes', id, { tests: JSON.stringify(tests), state, updated: now(), place });
   }
 
   const changeOne = {
@@ -179,10 +189,10 @@ export function noteVerbs(store, { str, int, flag, open, held, byModel, alone, r
       },
       run: ({ id, note, ...o }, step) =>
         alone(async () => {
-          if (note !== undefined) row('notes', note);
+          if (note !== undefined) entry(note);
           const result = await experiment(store, sessionOf(id).id, o, { step });
           if (note !== undefined) remember(note, { instance: id, ...o }, result);
-          return { ...result, ...(note !== undefined && { state: row('notes', note).state }) };
+          return { ...result, ...(note !== undefined && { state: saved(note).state }) };
         }),
     },
     note: {
@@ -210,6 +220,7 @@ export function noteVerbs(store, { str, int, flag, open, held, byModel, alone, r
             created: now(),
             updated: now(),
             state: first,
+            place: held.madeFrom(placesOf(list, seen)),
           }),
         );
       },
@@ -246,6 +257,7 @@ export function noteVerbs(store, { str, int, flag, open, held, byModel, alone, r
           data: keep({ ...data, ...(Object.keys(seen).length && { seen }) }),
           updated: said.created,
           history: JSON.stringify(history),
+          place: madeFrom(n, placesOf(list ?? had, seen)),
           ...{ state: first, tests: null, decided: null },
         });
         return read(id);
@@ -295,5 +307,5 @@ export function noteVerbs(store, { str, int, flag, open, held, byModel, alone, r
       },
     }),
   };
-  return { verbs, checkRefs };
+  return { verbs, checkRefs, placesOf };
 }

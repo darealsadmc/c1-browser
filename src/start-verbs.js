@@ -1,8 +1,8 @@
 // Where a model and a person begin: what C1 can do right now, the ways of working, and the panel.
-import { readRights, redacts } from './channel.js';
 import { compareSites } from './compare-sites.js';
 import { followEvent } from './follow.js';
 import { RECIPES, recipeOf, recipeText } from './recipes.js';
+import { readRights, redacts } from './rights.js';
 import { profileOf } from './running.js';
 import { ROW_KINDS, sitePanel } from './site-panel.js';
 import { fromPage } from './untrusted.js';
