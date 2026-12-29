@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { canLock } from './locked-run.js';
+import { printedAnew } from './own-script.js';
 import { withMarks } from './reached.js';
 import { parse, scopesOf } from './scopes.js';
 import { BROWSER, isAlwaysThere, isStandard } from './standard.js';
@@ -79,12 +80,22 @@ async function reachOf(code, how, plain) {
   return { ran: run.reached, all: marks.all };
 }
 
+// The numbers of the lines that are others in the second run, and all of them when it has more or fewer.
+function apart(a, b) {
+  const found = new Set();
+  if (a.lines.length !== b.lines.length) return null;
+  a.lines.forEach((line, n) => isAlike(line, b.lines[n]) || found.add(n));
+  return found;
+}
+
 const AROUND = 3; // Lines before the first difference
 /**
  * Compares two scripts. `calls` are expressions that both work out afterwards, `isAlone` says that their globals may be
- * others. Gives { state: 'same' | 'different' | 'undecided', why?, counts: Map kind -> lines, missing, first?,
- * original, readable, reach? }, where `first` is { before, original, readable }. With `isCounted`, and when nothing
- * differs, `reach` is { ran, all }: how many functions of the original began.
+ * others. Gives { state: 'same' | 'same so far' | 'different' | 'undecided', why?, gaps, counts: Map kind -> lines,
+ * missing, first?, original, readable, reach? }, where `first` is { before, original, readable }. `gaps` says what was
+ * not compared as [what, how often], and with one of them it is only `same so far`. With `isCounted`, and when nothing
+ * differs, `reach` is { ran, all }: how many functions of the original began. Where something differs, a third run has
+ * the original only printed anew: lines that differ there too are left out, and `byText` counts them.
  */
 export async function twins(original, readable, { calls = [], seconds = 10, isAlone = false, isCounted = false } = {}) {
   if (!canLock())
@@ -107,13 +118,27 @@ export async function twins(original, readable, { calls = [], seconds = 10, isAl
   const isOpen = (ends[0] && isCut(a)) || (ends[1] && isCut(b));
   const isSame = ends[0] && ends[1] && !isCut(a) && !isCut(b);
   if (isCounted && (isSame || isOpen)) told.reach = await reachOf(original, how, a);
-  if (isSame) return { ...told, state: 'same' };
+  // Only a plain `same` when nothing was left out: `gaps` names all that was, as [what, how often].
+  told.gaps = [...a.gaps];
+  if (a.waiting) told.gaps.push(['a function that the browser was given', a.waiting]);
+  if (a.lines.some(([kind]) => kind === 'end')) told.gaps.push(['what comes after the error that ended it', 1]);
+  if (isSame) return { ...told, state: told.gaps.length ? 'same so far' : 'same' };
   if (isOpen) {
     const who = isCut(a) && isCut(b) ? 'both scripts were' : isCut(a) ? 'the original was' : 'the readable script was';
     const why = `${who} stopped after ${seconds} seconds or 50,000 lines, and until then nothing differs`;
     return { ...told, state: 'undecided', why };
   }
-  const line = (x) => x.lines[same]?.[1] ?? null;
-  const before = a.lines.slice(Math.max(0, same - AROUND), same).map(([, text]) => text);
-  return { ...told, state: 'different', first: { before, original: line(a), readable: line(b) } };
+  // A script that looks at its own text or at places in it differs from every other form of itself.
+  const [theirs, anew] = [apart(a, b), await watched(await printedAnew(original), how)];
+  const byText = anew.broken ? null : apart(a, anew);
+  const own = theirs && byText ? [...theirs].find((n) => !byText.has(n)) : same;
+  if (own === undefined) {
+    const why = `All ${theirs.size} lines that differ also differ when the original is only printed anew, so it looks at its own text or places in it, and they say nothing about the other script`;
+    if (isCounted) told.reach = await reachOf(original, how, a);
+    return { ...told, state: 'undecided', why };
+  }
+  const line = (x) => x.lines[own]?.[1] ?? null;
+  const before = a.lines.slice(Math.max(0, own - AROUND), own).map(([, text]) => text);
+  const first = { before, original: line(a), readable: line(b), at: own };
+  return { ...told, state: 'different', first, ...(byText?.size && { byText: byText.size }) };
 }
