@@ -42,14 +42,16 @@ function listed(found, { after = 0, limit = ROWS }) {
   };
 }
 
-export function ghidraVerbs(store, { str, int, sessions }) {
+export function ghidraVerbs(store, { str, int, sessions, held }) {
   const bytesOf = (program, request) => {
     if (/\.wasm$/i.test(program) && fs.existsSync(program)) return fs.readFileSync(program);
     if (request !== undefined) {
       const at = sessions.of(program);
-      const [row] = at.store.all('SELECT resp_body FROM requests WHERE id=? AND instance=?', request, at.id);
-      if (!row?.resp_body) throw new Error(`There is no request ${request} with an answer in this recording`);
-      return at.store.get(row.resp_body);
+      return held.askIn(at.store, () => {
+        const [row] = at.store.all('SELECT resp_body FROM requests WHERE id=? AND instance=?', request, at.id);
+        if (!row?.resp_body) throw new Error(`There is no request ${request} with an answer in this recording`);
+        return at.store.get(row.resp_body);
+      });
     }
     const at = sessions.resolve(program);
     const [, instance, script] = /^(\d+):(\d+)$/.exec(at.name) ?? [];
@@ -72,7 +74,10 @@ export function ghidraVerbs(store, { str, int, sessions }) {
       },
       async run({ program, request, ...rest }) {
         const bytes = bytesOf(program, request);
-        if (!bytes) return listed(sessions.of(program), rest);
+        if (!bytes) {
+          const found = sessions.of(program);
+          return held.askIn(found.store, () => listed(found, rest));
+        }
         const format = programKind(bytes);
         if (!format) throw new Error('These bytes are no program that is known here: WebAssembly, PE, ELF, Mach-O, DEX or a Java class'); // prettier-ignore
         const isModule = format === 'WebAssembly';

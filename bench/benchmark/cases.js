@@ -15,6 +15,7 @@ import { WAYS } from '../blind/outer.js';
 import { compile } from '../compile.js';
 import { inBoxes } from '../boxed-vm.js';
 import { behindEval } from '../eval-vm.js';
+import { formAnswer, formNames, formOf } from '../forms.js';
 import { functionVms } from '../function-vms.js';
 import { hard } from '../hard-vm.js';
 import { calling, CHOICES, choosing, placing } from '../input-choices.js';
@@ -132,6 +133,15 @@ const withFunctions = (name) => () => {
   };
 };
 
+const picking = (name) => () => ({
+  script: ([input]) => formOf(name, input),
+  answer: ([input]) => formAnswer(input),
+  seen: ['hello world, this is a text'],
+  second: ['another'],
+  unseen: [['z'], ['a longer text than the one that was recorded'], ['é and ü']],
+  layers: [],
+});
+
 // `isList`: the program sees the list of all arguments, and not each one that a step before took out of it.
 const chosen = (script, [seen, second, ...unseen], { isList = false } = {}) => {
   const given = (args) => (isList ? [args] : args);
@@ -223,6 +233,12 @@ export const CASES = [
     'the machine is made with eval, with other empty lines each time; it makes its handlers with eval and reads its own source',
     ['fnv1a', 'sort', 'crc32'].map((name) => [`eval/${name}`, compiled(name, { seed: 15 }, behindEval)]),
   ),
+  ...all(
+    'forms',
+    1,
+    'one small program behind different ways of picking the handler',
+    formNames.map((name) => [`forms/${name}`, picking(name)]),
+  ),
   ...[0, 2, 4, 8].flatMap((choices) =>
     all(
       'random',
@@ -246,10 +262,14 @@ export const CASES = [
   ...others(3, 'js-vm-guard', '1.0.16', 'guard', 'plain'),
   ...others(4, 'js-vm-guard', '1.0.16', 'guard', 'packed'),
   ...others(5, 'krakvm', '1.0.0', 'krak', 'plain'),
-  ...all('blind', 7, 'the blind VM: handlers in registers that change place, a rolling key, decoded piece by piece', [
-    ...Object.keys(PROGRAMS).map((name) => [`blind/${name}`, blind(name, { seed: 1, nested: false })]),
-  ]),
-  ...all('blind', 8, 'the blind VM with a second, different VM inside it', [
+  // Blind once. Its formulas were read while the lifter was changed, see docs/BENCHMARK.md.
+  ...all(
+    'known',
+    7,
+    'the first blind VM: handlers in registers that change place, a rolling key, decoded piece by piece',
+    [...Object.keys(PROGRAMS).map((name) => [`blind/${name}`, blind(name, { seed: 1, nested: false })])],
+  ),
+  ...all('known', 8, 'the first blind VM with a second, different VM inside it', [
     ...Object.keys(PROGRAMS).map((name) => [`blind-nested/${name}`, blind(name, { seed: 1, nested: true })]),
   ]),
   ...(second

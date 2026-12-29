@@ -6,6 +6,7 @@ import { only } from './filter.js';
 import { barred, grid } from './grid.js';
 import { markColumn, markOf } from './mark-menu.js';
 import { mostTelling, PARTIES } from './parties.js';
+import { SHOW, choicesOf } from './request-kinds.js';
 import { ON, matches, stopRule } from './rules.js';
 import { MOST_NAMES } from './visits.js';
 import { KINDS, OTHER_KINDS, bytes, clock, count, el, failure, file, fnOf, host, millis, opOf, plural, reading, codeName, nameAndPlace, resultOf, since, spot, targetOf } from './format.js';
@@ -120,7 +121,6 @@ export const apis = (app, items) => {
 };
 
 // --- Network
-const SHOW = { all: ['All', () => true], script: ['Script', i => i.who], sent: ['Upload', i => i.sent > 0], code: ['JS/WASM', i => ['script', 'WASM'].includes(i.holds)], bad: ['Failed', i => i.error || i.status >= 400] };
 const pathOf = i => {
   const u = URL.parse(i.url);
   return u ? `${u.pathname}${u.search}` : i.url;
@@ -132,7 +132,7 @@ export function network(app, items) {
   const from = list.reduce((n, i) => Math.min(n, i.at), Infinity);
   const to = list.reduce((n, i) => Math.max(n, i.at + (i.took ?? 0)), from + 1);
   const fall = i => el('i', { class: i.error ? 'fall failed' : 'fall', left: `${(i.at - from) / (to - from) * 100}%`, width: `${(i.took ?? to - i.at) / (to - from) * 100}%`, title: i.took === undefined ? 'pending' : millis(i.took) });
-  return el('div', { class: 'whole' }, viewBar(app, 'network', Object.entries(SHOW).map(([k, [title, fits]]) => [title, k === app.state.show, () => app.set({ show: k }), all.filter(fits).length]),
+  return el('div', { class: 'whole' }, viewBar(app, 'network', choicesOf(all, app.state.show).map(([k, title, n]) => [title, k === app.state.show, () => app.set({ show: k }), n]),
     `${bytes(sum(list, i => i.sent))} up  ${bytes(sum(list, i => i.received))} down  ${count(new Set(list.map(i => host(i.url))).size)} hosts`), grid(app, 'network', {
     rows: list, attributes: eventRow(app), empty: app.state.show === 'all' ? 'No requests' : `No requests of the kind ${SHOW[app.state.show][0]}`,
     columns: [

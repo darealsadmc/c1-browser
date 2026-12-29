@@ -107,14 +107,19 @@ export function vmOpener(store, hidden = () => [], alone = (job) => job(), resol
   const recordsOf = async (at, { thread = 1, dispatcher = 1, fetch, once } = {}) => {
     const threads = await threadsOf(at, { dispatcher, thread, tag: fetch }, once);
     if (!threads[thread - 1]) throw new Error(`Only ${threads.length} threads have steps`);
-    return { records: threads[thread - 1], threads: threads.length, notes: threads.notes ?? [] };
+    return {
+      records: threads[thread - 1],
+      threads: threads.length,
+      notes: threads.notes ?? [],
+      browser: threads.browser,
+    };
   };
   // `layer` 2 is the VM that the program of the first one is, and so on; `run` says which run of it.
   const open = async (source, { dispatcher, thread = 1, layer = 1, run = 1, fetch, choices = new Map() } = {}) => {
     const at = resolve(source);
     const key = keyOf(at, dispatcher, thread, layer, layer > 1 ? run : 0, fetch, [...choices]);
     if (last?.key !== key) {
-      const { records, threads, notes } = await recordsOf(at, { thread, dispatcher, fetch });
+      const { records, threads, notes, browser } = await recordsOf(at, { thread, dispatcher, fetch });
       const again = async (tag) => (await recordsOf(at, { thread, fetch: tag })).records;
       const how = { dispatcher, fetch, choices: layer === 1 ? choices : undefined };
       let vm = await telling(notes, () => vmOf(records, how, again));
@@ -129,7 +134,7 @@ export function vmOpener(store, hidden = () => [], alone = (job) => job(), resol
         vm = await telling(found.notes, () => vmOf(found[0], { choices: isLast ? choices : undefined }, next));
       }
       if (vm.isWithoutCopy) said.add(MOVED);
-      last = { key, vm: Object.assign(vm, { threads, notes: [...said] }) };
+      last = { key, vm: Object.assign(vm, { threads, browser, notes: [...said] }) };
     }
     return last.vm;
   };

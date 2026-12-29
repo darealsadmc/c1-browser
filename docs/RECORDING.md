@@ -317,6 +317,16 @@ channel that listens.
 
 Not covered: memory shared between threads.
 
+## The browser it was made with
+
+No record holds a version or a flag of V8 yet; the number in `StreamBegin` is that of this format. Counts depend on both, so whoever opens the
+browser writes them beside the recording (`build` in the settings of a session, src/build.js): Chrome, Brave, V8, and the flags. For the
+browser that is open now, Brave writes its version into the profile. Everything else is "version not recorded".
+
+- Flags: every page that is recorded runs with four flags against inlined calls, and one that is traced without Sparkplug, Maglev and
+  Turbofan. `--js-flags` takes the place of all of them.
+- A bundle carries what is known, and only what looks like a version or a flag is read from it.
+
 ## Brave's shields
 
 No record says yet how the shields stood in a page, and none holds the key by which they change canvas, audio and some names. Both are

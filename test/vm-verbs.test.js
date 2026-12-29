@@ -25,6 +25,7 @@ test('one command tells the opcodes, the program, the code and what was tested',
   const vm = (show, more) => call('vm', { recording, show, ...more });
 
   const summary = await vm();
+  assert.equal(summary.browser, 'none, the V8 test program');
   assert.equal(summary.opcodes, 13);
   assert.equal(summary.opcodes_explained, 13);
   assert.equal(summary.steps, summary.steps_explained);
@@ -64,7 +65,8 @@ test('one command tells the opcodes, the program, the code and what was tested',
   const trace = path.join(dir, 'a.c1rec');
   await promisify(execFile)(path.join(HOME, 'run.exe'), [path.join(HOME, 'snapshot_blob.bin'), recording, `--trace=${trace}`, '--steps'], { cwd: HOME }); // prettier-ignore
   const typed = [path.join(import.meta.dirname, '../src/cli.js'), 'vm', trace, 'summary', '--plain', '--data', path.join(dir, 'd')]; // prettier-ignore
-  assert.deepEqual(JSON.parse((await promisify(execFile)(process.execPath, typed)).stdout), summary);
+  const stored = JSON.parse((await promisify(execFile)(process.execPath, typed)).stdout);
+  assert.deepEqual(stored, { ...summary, browser: 'version not recorded' });
 });
 
 test('a script that threw before its VM ran is told by how little ran', { skip }, async (t) => {
@@ -85,7 +87,7 @@ test('what an opcode without a formula did is shown as it was', { skip }, async 
   assert.equal(opcodes[0].explained, false);
   assert.deepEqual(opcodes[0].data.ways, ['1x not explained']);
   assert.match(opcodes[0].data.seen[0], /^at 7: read program\[8\] = 2.*; wrote \w+\[2\] = <Array 2>; -> 8$/);
-  // Whoever asks only for the program has to see that its result was not checked.
+  // Whoever asks only for the program has to see that its result was not compared.
   for (const show of ['code', 'listing']) {
     const answer = await call('vm', { recording, show });
     assert.equal(answer.state, 'open');
@@ -144,7 +146,8 @@ test('code never writes what was given as a number, and marks what it only assum
     const script = (name, input) => file(name, compile(program, options).source(input));
     const [recording, against] = [script('a.js', [5, 'abc']), script('b.js', [9, 'xyz'])];
     const answer = await call('vm', { recording, against, show: 'code' });
-    // What it takes for granted stands before the program.
+    // How sure it is stands before the program.
+    assert.match(answer.state, /^(fits|assumed)$/);
     const fields = Object.keys(answer);
     assert.equal(answer.state === 'assumed', /assumed \*\//.test(answer.code.text));
     assert.equal(answer.assumed?.values.length > 0, answer.state === 'assumed');

@@ -9,6 +9,11 @@ import { partsIn } from './opened.js';
 import { fromPage } from './untrusted.js';
 
 const NEWEST = 20;
+const NAMELESS = 'requests, and cookies without one, of which no record says which page they are of';
+const leftIn = ({ session: { unasked } }) => {
+  const n = unasked.requests + unasked.alone;
+  return n ? { left_out: n, left_out_are: NAMELESS } : {};
+};
 
 // The open browser goes on writing into its file, and a session is saved as a link to it.
 function still(files) {
@@ -21,8 +26,17 @@ function still(files) {
 export function libraryVerbs(store, { str, int, open, held, summary, sessions, traces, book }) {
   const everySession = () => store.all('SELECT * FROM instances ORDER BY id DESC').filter((i) => held.mayName(i.url));
   const told = (instance) => {
-    const { id, url, label, started, kind, requests, scripts, events } = summary(instance);
-    return { recording: String(id), kind, started, requests, scripts, events, site: fromPage('page', { url, label }) };
+    const { id, url, label, started, kind, browser, requests, scripts, events } = summary(instance);
+    return {
+      recording: String(id),
+      kind,
+      started,
+      browser,
+      requests,
+      scripts,
+      events,
+      site: fromPage('page', { url, label }),
+    };
   };
   const openNow = () => {
     try {
@@ -35,7 +49,7 @@ export function libraryVerbs(store, { str, int, open, held, summary, sessions, t
   };
   // What a replay has and lacks, the addresses in it marked as the page's.
   const replayable = (from, id) => {
-    const { kept, missing } = completeness(from, id);
+    const { kept, missing } = held.askIn(from, () => completeness(from, id));
     return {
       kept: kept.map(({ page, ...n }) => ({ ...n, data: fromPage('page', { url: page }) })),
       missing: missing.map(({ what, total, items }) => ({
@@ -53,14 +67,14 @@ export function libraryVerbs(store, { str, int, open, held, summary, sessions, t
       throw new Error('This trace does not hold the text of its script, so its program would belong to nothing');
     return programOf(vm, own);
   };
-  const saved = (recording, label) => {
+  const saved = (recording, label, known) => {
     const opened = open(recording);
-    const { files, instance } = opened;
+    const { files, instance, build = known } = opened;
     if (instance !== undefined) return { recording: String(instance), note: 'This session is saved already' };
     held.needsAll(opened, 'only they can save it'); // Most verbs would refuse it
     const { copies, remove } = still(files);
     try {
-      return told(store.instance(importRecording(store, copies, { label })));
+      return told(store.instance(importRecording(store, copies, { label, config: { build: known ?? build } })));
     } finally {
       remove();
     }
@@ -89,9 +103,14 @@ export function libraryVerbs(store, { str, int, open, held, summary, sessions, t
             .replace('T', '-');
           const file = path.join(folder, `c1-${time}${ENDING}`);
           const programs = script === undefined ? [] : [await decoded(`${recording}:${script}`)];
-          const { size } = writeBundle(copies, file, { url: from.instance(id).url, programs });
+          const { size } = writeBundle(copies, file, {
+            url: from.instance(id).url,
+            programs,
+            build: opened.build,
+            without: opened.session.unasked,
+          });
           const told = programs.length && { programs: programs.map((p) => ({ script, instructions: lengthOf(p) })) };
-          return { file, size, ...told, ...replayable(from, id) };
+          return { file, size, ...leftIn(opened), ...told, ...replayable(from, id) };
         } finally {
           remove();
         }
@@ -123,8 +142,8 @@ export function libraryVerbs(store, { str, int, open, held, summary, sessions, t
       run({ recording, label = 'browsing' }) {
         if (!isBundle(recording)) return saved(recording, label);
         if (/^[\\/]{2}/.test(recording)) throw new Error('A bundle must be on this computer');
-        const { answer, programs } = withBundle(recording, (folder, programs) => ({
-          answer: saved(folder, label),
+        const { answer, programs } = withBundle(recording, (folder, programs, build) => ({
+          answer: saved(folder, label, build),
           programs,
         }));
         const instance = Number(answer.recording);

@@ -10,6 +10,42 @@ const CHANGES = 4; // Changed copies of each state
 const NUMBERS = [0, 1, -1, 7, 255, 65536, 2 ** 31, -(2 ** 31), 2 ** 32 - 1, 0.5, 123456789];
 const TEXTS = ['', 'a', 'other text', '0'];
 
+// Two registers at a time get these. Chosen one by one they are seldom equal, and `<` and `<=` differ only then. There
+// are also neighbours, both signs, numbers without common bits, fractions, and numbers that 32 bits do not hold.
+const U32 = 2 ** 32 - 1;
+const I32 = 2 ** 31;
+// prettier-ignore
+const NUMBER_PAIRS = [
+  [0, 0], [1, 1], [5, 5], [-5, -5], [0.5, 0.5], [U32, U32], [I32 - 1, I32 - 1], [NaN, NaN], [0, 1], [1, 0], [5, 6],
+  [6, 5], [-5, -6], [0, -5], [-5, 0], [-5, 3], [3, -5], [12, 10], [0x55, 0xaa], [2.5, 2], [2, 2.5], [-9, 2], [-1, 31],
+  [-1, 32], [5, 33], [I32, 1], [1, I32], [2 ** 53, 3], [1e10, 7], [NaN, 1],
+];
+// prettier-ignore
+const TEXT_PAIRS = [
+  ['', ''], ['a', 'a'], ['a', 'b'], ['b', 'a'], ['', 'a'], ['a', ''], ['ab', 'a'], ['1', '01'], ['10', '9'],
+];
+// prettier-ignore
+const TEXT_AND_NUMBER = [
+  ['', 0], ['abc', 0], ['abc', 2], ['abc', 3], ['abc', -1], ['5', 5], ['07', 7], ['abc', 0.5],
+];
+const ANSWER_PAIRS = [true, false].flatMap((a) => [true, false].map((b) => [a, b]));
+const turned = (pairs) => pairs.map(([a, b]) => [b, a]);
+const TOGETHER = {
+  'number number': NUMBER_PAIRS,
+  'string string': TEXT_PAIRS,
+  'string number': TEXT_AND_NUMBER,
+  'number string': turned(TEXT_AND_NUMBER),
+  'boolean boolean': ANSWER_PAIRS,
+};
+// prettier-ignore
+const NUMBERS_ALONE = [
+  0, -0, 1, -1, 2, 31, 32, 33, 255, 256, -129, 0.5, -1.5, I32 - 1, I32, -I32, U32, U32 + 1, 1e10, NaN,
+];
+const ALONE = { number: NUMBERS_ALONE, string: [...TEXTS, '-1.5'], boolean: [true, false] };
+const MOST_NAMED = 6; // Registers of one instruction that are paired
+const AT_RANDOM = 100; // Copies in which all of them change at once
+const MOST_CONSTANTS = 8; // Of a formula: each is tried with its neighbours
+
 class Unknown extends Error {} // The analysis says itself that it does not know
 class Unnamed extends Error {} // It uses a name that is no register, so there is nothing to compare
 
@@ -47,7 +83,8 @@ const thing = new Proxy(
   { counts: 7 },
   { get: (_, field) => (field === Symbol.toPrimitive ? () => 7 : fail(String(field))) },
 );
-// For a variable of the interpreter that is no register. If the registers come out the same with each, it does not matter.
+// For a variable of the interpreter that is no register. If the registers come out the same with each, it does not
+// matter.
 const ANYTHING = [7, 0, -123457, thing];
 
 const runs = new Map();
@@ -156,6 +193,65 @@ function tryOnce(layer, at, row, state, lists) {
   return said.next === undefined ? 'unknown' : 'right';
 }
 
+const kindOf = (v) => (typeof v === 'string' && v.startsWith('handler ') ? 'handler' : typeof v);
+
+// The registers that the known answer reads there, and those that the listing names.
+function registersOf(layer, at, rows, state) {
+  const named = new Set();
+  const r = new Proxy(copyOf(state), {
+    get(registers, name) {
+      if (typeof name === 'string' && /^\d+$/.test(name)) named.add(name);
+      return registers[name];
+    },
+  });
+  try {
+    layer.step(at, r);
+  } catch {
+    // What it read until then counts.
+  }
+  for (const [, name] of JSON.stringify(rows.map(({ ways }) => ways)).matchAll(/\br(\d+)\b/g)) named.add(name);
+  const hidden = layer.hidden ?? [];
+  return [...named].filter((name) => !hidden.includes(Number(name)));
+}
+
+const constantsOf = (rows) => {
+  const code = rows
+    .flatMap(({ ways }) => ways ?? [])
+    .flatMap(({ when, calls, does }) => [when, ...(calls ?? []), does]);
+  const numbers = code.join(' ').match(/(?<![\w.$])\d+(\.\d+)?\b/g) ?? [];
+  return [...new Set(numbers.map(Number))].slice(0, MOST_CONSTANTS);
+};
+
+// Copies of a state in which close formulas give something else. A register keeps the kind of value that it had.
+function* telling(layer, at, rows, state) {
+  const all = registersOf(layer, at, rows, state);
+  const names = all.filter((name) => ALONE[kindOf(state[name])]).slice(0, MOST_NAMED);
+  const lengths = all.map((name) => state[name]?.length).filter(Number.isInteger);
+  const near = [...constantsOf(rows), ...lengths].flatMap((n) => [n - 1, n, n + 1, -n]);
+  const withThese = (values) => Object.assign(copyOf(state), values);
+  for (const [n, one] of names.entries()) {
+    const kind = kindOf(state[one]);
+    for (const v of kind === 'number' ? [...ALONE.number, ...near] : ALONE[kind]) yield withThese({ [one]: v });
+    for (const other of names.slice(n + 1)) {
+      const pairs = TOGETHER[`${kind} ${kindOf(state[other])}`] ?? [];
+      for (const [a, b] of pairs) yield withThese({ [one]: a, [other]: b });
+    }
+  }
+  // What depends on three things at once: a constant in one register, small or equal numbers in the others.
+  const random = randomFrom(at + 1);
+  const valueFor = (kind, before) => {
+    if (kind !== 'number') return random.pick(ALONE[kind]);
+    const kinds = [random.below(12) - 3, random.pick(NUMBERS_ALONE), ...before.filter((v) => typeof v === 'number')];
+    if (near.length) kinds.push(random.pick(near), random.pick(near));
+    return random.pick(kinds);
+  };
+  for (let n = 0; n < AT_RANDOM && names.length > 1; n++) {
+    const values = {};
+    for (const name of names) values[name] = valueFor(kindOf(state[name]), Object.values(values));
+    yield withThese(values);
+  }
+}
+
 /**
  * What a listing says about one instruction:
  *   right          the same as the known answer on all states
@@ -169,7 +265,10 @@ export function judge(layer, at, rows, states, lists) {
   if (!layer.step) return { verdict: rows.every((row) => row.explained) ? 'not compared' : 'unknown' };
   const seen = new Set();
   let example;
-  for (const state of states) {
+  // The first and the last recorded state: a register can hold something else later.
+  const recorded = [...new Set([states[0], states.at(-1 - CHANGES)])].filter(Boolean);
+  const more = recorded.flatMap((state) => [...telling(layer, at, rows, state)]);
+  for (const state of [...states, ...more]) {
     for (const row of rows) {
       const answer = tryOnce(layer, at, row, state, lists);
       if (answer === 'wrong' && !seen.has('wrong')) example = { row: row.ways, state };

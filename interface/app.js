@@ -28,6 +28,7 @@ import { morphChildren } from './morph.js';
 import { PARTIES } from './parties.js';
 import { request } from './platform.js';
 import { markView, rail, VIEWS } from './rail.js';
+import { isMarked, listenForMarks, markedText } from './rows-in-sight.js';
 import { Palette } from './palette.js';
 import { parseRules } from './rules.js';
 import { apis, breakpoints, network, overview, scripts, trace } from './views.js';
@@ -92,6 +93,7 @@ function sayOn(node, words, ms, isBad = false) {
 const app = {
   state: { tab: decodeURIComponent(location.hash.slice(1)) || 'Overview', page: null, span: 0, range: null, head: null, query: '', kind: '', show: 'all', part: 'scripts', lines: 'script', nav: 'code', surface: '', party: '', counted: false, into: false, how: 'tree', focus: null, closed: new Set(), code: undefined, runs: { a: undefined, b: undefined, isOther: false, only: '', all: false }, asked: { text: '', exact: false, group: '' }, unfolded: new Set(), search: '', row: null, a: null, sort: {}, dismissed: [], chosen: null, paused: false, picked: false },
   set(more) {
+    getSelection().removeAllRanges(); // What was marked belongs to what was shown before
     Object.assign(app.state, more);
     draw();
   },
@@ -406,11 +408,13 @@ const code = new Code({ app, ask, dock: $('dock') });
 const isBelow = () => document.body.classList.contains('below') && !$('detail').hidden;
 const arranged = () => document.body.classList.toggle('below', innerWidth >= 900 && layout.isOpen('below') && items[app.state.chosen - 1]?.kind === 'send');
 const docked = () => layout.isOpen('dock') && innerWidth >= 900 && app.state.tab !== 'Code' && !isBelow();
-// The script that did most of what is recorded, until somebody chooses one.
+// The script that did most of what is recorded, until somebody chooses one. The longest, when none did anything: a
+// recording of the steps of V8 has a script and no events.
 function busiest() {
   const n = new Map();
   for (const { who, world } of ofPage()) if (!world && who?.script !== undefined) n.set(who.script, (n.get(who.script) ?? 0) + 1);
-  return [...n].sort((a, b) => b[1] - a[1])[0]?.[0];
+  if (n.size || !ready) return [...n].sort((a, b) => b[1] - a[1])[0]?.[0];
+  return app.sources?.toSorted((a, b) => (b.size ?? 0) - (a.size ?? 0))[0]?.id;
 }
 
 // Not more often than drawing is quick, so that a busy site cannot make the page slow.
@@ -758,7 +762,8 @@ let inSight = ''; // With the width
 function draw() {
   clearTimeout(due);
   due = 0;
-  if (held) return;
+  // What is marked stands still, whatever a site does. A press or a choice takes the mark away.
+  if (held || isMarked()) return;
   const began = performance.now();
   drawSites();
   drawState();
@@ -873,7 +878,7 @@ function drawSearch() {
 }
 // Opens the search with what is marked anywhere on this page.
 function searchMarked() {
-  const text = String(getSelection()).trim().split('\n')[0].slice(0, 1000);
+  const text = markedText().trim().split('\n')[0].slice(0, 1000);
   app.search(text ? { text, group: '' } : {});
   draw();
   const field = $('everywhere');
@@ -1167,14 +1172,14 @@ $('view').addEventListener('contextmenu', e => {
   const found = id ? sourcesOf(items[id - 1]) : script ? sourcesOf({ who: { url: app.sources.find(s => String(s.id) === script)?.url } }) : [];
   const isScript = /^\d+$/.test(script);
   const thing = mark === undefined ? null : id ? items[id - 1] : isScript ? { script: Number(script), url: found[0]?.value } : null;
-  if ((!found.length && !thing) || getSelection().toString()) return;
+  if ((!found.length && !thing) || isMarked()) return;
   e.preventDefault();
   if (thing) markMenu(thing, e, found);
   else sourceMenu(pins.of(siteName()), found, { toggle: togglePin, x: e.clientX, y: e.clientY });
 });
 $('view').onclick = e => {
   // Text that was just marked is meant for copying.
-  if (!getSelection().isCollapsed) return;
+  if (isMarked()) return;
   const row = e.target.closest('.row');
   if (row) openRow(row.dataset);
 };
@@ -1195,6 +1200,10 @@ $('view').addEventListener('scroll', () => fillGrids(), true);
 $('nav').onscroll = () => fillGrids($('nav'));
 $('view').onpointerdown = () => { held = true; };
 // The click comes right after the button is let go, and has to find what was pressed.
+listenForMarks();
+document.addEventListener('selectionchange', () => {
+  if (!isMarked() && !app.state.paused) later(0);
+});
 const release = () => setTimeout(() => {
   held = false;
   if (!app.state.paused) later(0);
@@ -1236,7 +1245,7 @@ const ACTIONS = [
   ['Filter', '/', () => $('find').focus()],
   ['Clear filter and time', '', () => { $('find').value = ''; $('party').value = ''; $('span').value = '0'; app.set({ query: '', party: '', span: 0, range: null, head: null }); }],
   ['Search the recording', 'Ctrl+Shift+F', () => searchMarked()],
-  ['Marked text to Bytes', '', () => app.takeApart(getSelection().toString())],
+  ['Marked text to Bytes', '', () => app.takeApart(markedText())],
   ['Open recording files', '', () => chooseFiles()],
   ['Open in a tab', '', press('full')],
 ].map(([name, about, run]) => ({ name, about, run }));

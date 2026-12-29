@@ -260,6 +260,16 @@ With a second recording, an entry of a list that no instruction writes to become
 is marked, `3 /* assumed */`, and the first lines say what is assumed and how many checks are left out. A field such as `s.length` or a value
 that was given always stays under the name of its source.
 
+**How sure a program is** stands before it, in `summary`, `listing` and `code`, and in the interface:
+
+| State | Meaning |
+|---|---|
+| `fits` | It gives the recorded result. Nobody tried it with another input, and it can be wrong for one, also on a way that was recorded |
+| `fixed` | The same, but nothing from outside went into it, so it gives the same each time |
+| `assumed` | The same, but it rests on what was the same each time and nothing proves. `assumed` names it |
+| `open` | Its result could not be compared, `why` says what for |
+| `wrong`, `none` | Something speaks against it, or against every place that picks code |
+
 ## 6. Lifted program
 
 `src/decompile.js` fills the operands of each instruction into its formulas, which gives a listing, and turns the listing into code:
@@ -338,13 +348,13 @@ with each thing that never changed:
 
 | What was the same | What the lift does | State |
 | --- | --- | --- |
-| The key of an address, the number of a handler | Taken only if it never differs at that address and nothing the input chose is in it | `checked` |
-| The answer to a question | The question goes only if its formula always says the same, for every value. Otherwise it stays, and the other way stops | `checked` |
-| Which of two places of a list were meant | They are compared in the code. If they are the same one, or another one than recorded, it stops | `checked` |
-| Where a jump, a call or a return goes | Built in only if the address is an operand of the program. A calculated one is asked for, others stop | `checked` |
-| An object, list or function | Built in only if the input did not choose it. Then its identity is asked for | `checked` |
-| Key and stack height where a way that never ran joins another | Not joined if they are not known to be the same. The way stops there | `checked` |
-| A constant that is equal to an argument | It is a constant if it stands in the interpreter's own code, see `began` in `src/lift.js` | `checked` |
+| The key of an address, the number of a handler | Taken only if it never differs at that address and nothing the input chose is in it | `fits` |
+| The answer to a question | The question goes only if its formula always says the same, for every value. Otherwise it stays, and the other way stops | `fits` |
+| Which of two places of a list were meant | They are compared in the code. If they are the same one, or another one than recorded, it stops | `fits` |
+| Where a jump, a call or a return goes | Built in only if the address is an operand of the program. A calculated one is asked for, others stop | `fits` |
+| An object, list or function | Built in only if the input did not choose it. Then its identity is asked for | `fits` |
+| Key and stack height where a way that never ran joins another | Not joined if they are not known to be the same. The way stops there | `fits` |
+| A constant that is equal to an argument | It is a constant if it stands in the interpreter's own code, see `began` in `src/lift.js` | `fits` |
 | The same, where nobody knows where the number came from | Taken for the argument | `assumed` |
 | A check of the interpreter on a place it computes | Left out, and named | `assumed` |
 | An entry of a list that no instruction can write to, in two recordings | A constant, marked in the code | `assumed` |

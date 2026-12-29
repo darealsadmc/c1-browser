@@ -11,7 +11,7 @@ import { Activity, CATEGORIES } from './activity.js';
 import { Ahead } from './ahead.js';
 import { DebuggerPlaces } from './debugger-places.js';
 import { EngineItems } from './engine.js';
-import { NOBODY_KNOWN, RealmPlaces, sitesOf } from './hidden-places.js';
+import { NO_ASKER, NOBODY_KNOWN, RealmPlaces, sitesOf } from './hidden-places.js';
 import { NETWORK, networkRecorder } from './network.js';
 import { codeOf } from './overview.js';
 import { pageText } from './pagetext.js';
@@ -36,7 +36,7 @@ async function watched(url, { headless = false, shields = true, every = 1000, ar
   let next = 1, stopped = false, processes = [], lastCpu = new Map(), blind = 0, watched = 0, clock = null;
   const tell = (type, data) => { for (const w of watchers) w(type, data); };
   const problem = (what, e) => { const text = `${what}: ${e?.message ?? e}`; if (stopped) return; problems.set(text, (problems.get(text) ?? 0) + 1); tell('problems', [...problems]); };
-  const instance = store?.insert('instances', { label: label ?? 'live', url: url ?? '', started: new Date().toISOString(), browser: browser.product, config: JSON.stringify({ live: true, shields, pages: [] }) }), unsaved = new Set();
+  const instance = store?.insert('instances', { label: label ?? 'live', url: url ?? '', started: new Date().toISOString(), browser: browser.product, config: JSON.stringify({ live: true, shields, build: browser.build, pages: [] }) }), unsaved = new Set();
   const save = () => {
     if (!store) return;
     for (const i of unsaved) {
@@ -44,7 +44,7 @@ async function watched(url, { headless = false, shields = true, every = 1000, ar
       owners.add(undefined, sitesOf(i.redirected, i.who?.url, ...[...(i.stack ?? []), ...(i.why ?? []).map(w => w.who)].map(f => f?.url)));
     }
     store.saveEvents(instance, unsaved, i => owners.of(i)); unsaved.clear();
-    store.update('instances', instance, { places: JSON.stringify([...owners.sites]), config: JSON.stringify({ live: true, shields, pages: [...pages.values()] }) });
+    store.update('instances', instance, { places: JSON.stringify([...owners.sites]), config: JSON.stringify({ live: true, shields, build: browser.build, pages: [...pages.values()] }) });
   };
   // Service and shared workers serve a site, not one page.
   const siteOf = url => { try { const { origin } = new URL(url); return origin === 'null' ? undefined : origin; } catch { return undefined; } };
@@ -172,7 +172,7 @@ async function watched(url, { headless = false, shields = true, every = 1000, ar
       if (i.kind === 'peer') { talked(i); continue; }
       if (i.kind === 'pause') continue; // Only the C1 page can stop a page, and shows it itself.
       if (i.by === 'server') { delete i.time; delete i.stack; delete i.deeper; const r = requests.get(i.request); const { mark, answer, unsure, ...rest } = i;
-        const set = add({ at: clock === null ? Date.now() : wall(time), ...rest, by: unsure === 'writer' ? 'unknown' : 'server', page: r?.page, worker: r?.worker, request: r?.request, why: r ? [] : [{ gap: whoSet(unsure) }] }); owners.add(set, sitesOf(i.url), (r && owners.of(r)) ?? []); continue; }
+        const set = add({ at: clock === null ? Date.now() : wall(time), ...rest, by: unsure === 'writer' ? 'unknown' : 'server', page: r?.page, worker: r?.worker, request: r?.request, why: r ? [] : [{ gap: whoSet(unsure) }] }); owners.add(set, sitesOf(i.url), r ? owners.of(r) ?? [] : [NO_ASKER]); continue; }
       const item = add({ at: clock === null ? Date.now() : wall(time), page: frame ? activity.pageOf(frame) : workerPages.get(i.worker), pid: i.mark[0], ...engine.told(i) }); ranIn(item, i, item.page); doubt(item, i);
     }
     if (store) keepAnswers([...finished.splice(0), ...(stopped ? wire.rest() : [])]);

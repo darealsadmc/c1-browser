@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import { serveInterface } from '../scripts/interface.js';
+import { readRecording } from '../src/recording.js';
+import { recordBytes } from '../src/record-writer.js';
 import { skip as noBrowser, start, until } from './c1-page.js';
 import { skip as noHook } from './hook.js';
 import { Site } from './shop.js';
@@ -13,6 +15,7 @@ const skip = noBrowser || noHook;
 const rows = (name) => `[...document.querySelectorAll('[data-grid="${name}"] .row')].map((r) => r.innerText.replace(/\\s+/g, ' ').trim())`; // prettier-ignore
 const part = (name) =>
   `[...document.querySelectorAll('.chips button')].find((b) => b.textContent.startsWith('${name}')).click()`;
+const tab = (name) => `[...document.querySelectorAll('#tabs button')].find((b) => b.textContent.startsWith('${name}')).click()`; // prettier-ignore
 const key = (k) => `dispatchEvent(new KeyboardEvent('keydown', { key: '${k}' }))`;
 
 async function open(t, file, tab = 'VM') {
@@ -102,7 +105,7 @@ test('a step shows its instruction, what was held and what changed', { skip, tim
 
   await c1(`document.querySelector('.sure').click()`);
   const reading = await until('the candidates', () => c1(`document.getElementById('view').innerText`), (s) => /Signs/.test(s)); // prettier-ignore
-  assert.match(reading, /Not checked\s+Its result was not compared[^]+Compared[^]+Command\s+c1 vm/);
+  assert.match(reading, /Not compared\s+Its result was not compared[^]+Compared[^]+Command\s+c1 vm/);
   await c1(part('Values'));
   const cells = await until('the registers', () => c1(rows('vm-cells')), (r) => r.length > 1); // prettier-ignore
   assert.match(cells.at(-1), /^registers\[2\] 5 10$/);
@@ -118,16 +121,28 @@ test('a step shows its instruction, what was held and what changed', { skip, tim
 });
 
 test('a recording with nothing but steps leads to them from an empty view', { skip, timeout: 60000 }, async (t) => {
-  const c1 = await open(t, await traceFile(t, LOOP), 'Trace');
+  const file = await traceFile(t, LOOP);
+  // Files from before the source was kept beside the steps, which is the last record.
+  const bytes = fs.readFileSync(file);
+  const last = readRecording(bytes).records.at(-1);
+  assert.equal(last.kind, 'ScriptCompiled');
+  fs.writeFileSync(file, bytes.subarray(0, -recordBytes(last).length));
+  const c1 = await open(t, file, 'Trace');
   const view = () => c1(`document.getElementById('view').innerText`);
   assert.match(
     await until('the empty view', view, (s) => /Only steps/.test(s)),
     /No events\s+Only steps of V8, [\d.]+ K?B/,
   );
-  await c1(`[...document.querySelectorAll('#tabs button')].find((b) => /^Code/.test(b.textContent)).click()`);
+  await c1(tab('Code'));
   await until('the reason under Code', view, (s) => /No scripts\s+Only steps/.test(s));
   await c1(`document.querySelector('#view .empty button').click()`);
   await until('the program', () => c1(rows('vm-program')), (r) => r.length === 6); // prettier-ignore
+});
+
+test('the code of a script that caused no event is shown', { skip, timeout: 60000 }, async (t) => {
+  const c1 = await open(t, await traceFile(t, LOOP), 'Code');
+  const view = () => c1(`document.getElementById('view').innerText`);
+  await until('the script', view, (s) => /switch/.test(s));
 });
 
 test('a recording without steps says how to get one', { skip: noBrowser, timeout: 60000 }, async (t) => {
@@ -157,6 +172,9 @@ test('a line marks its instructions, and what was left out is a list', { skip, t
   const chosen = () => c1(`document.querySelector('[data-grid="vm-code"] [aria-selected]')?.innerText ?? ''`);
   assert.match(await until('the line', chosen, (s) => /\+= 1/.test(s)), /41 \+4/);
 
+  // The line was chosen before that click too. Once the step has come, the page scrolls to it a last time.
+  const address = () => c1(`document.querySelector('[data-grid="vm-program"] [aria-selected]')?.dataset.address`);
+  await until('the step', address, (a) => a === '42');
   await c1(`document.querySelector('[data-grid="vm-code"]').closest('.pane').scrollTop = 0`);
   await until('the line that counts them', () => c1(`!!document.querySelector('[data-vm-part="leftOut"]')`), Boolean);
   await c1(`document.querySelector('[data-vm-part="leftOut"]').click()`);

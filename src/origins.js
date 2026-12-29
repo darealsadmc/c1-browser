@@ -15,13 +15,10 @@ export const kept = (text, at) => `${SAME}${at.toString(36)}${END}${text}${OVER}
 export const madeFor = (text, at) => `${MADE}${at.toString(36)}${END}${text}`;
 export const bare = (text) => text.replace(MARK, '');
 
-// A letter of a name, a keyword or a number. Of two that meet, one word would become of two.
-const LETTER = /[\w$\\]|[^\0-\x7f\uE8A0-\uE8A3]/;
-const BEGINS = new RegExp(`^(?:[\uE8A0\uE8A1][\\da-z]+\uE8A2|\uE8A3)*(?:${LETTER.source})`);
-const ENDS = new RegExp(`(?:${LETTER.source})\uE8A3*$`);
-export const isLetter = (char) => LETTER.test(char);
-export const beginsWithLetter = (text) => BEGINS.test(text);
-export const endsWithLetter = (text) => ENDS.test(text.slice(-20));
+const LEADING = /^(?:[\uE8A0\uE8A1][\da-z]+\uE8A2|\uE8A3)*/;
+/** The first characters of a text without the marks before them, and its last one. */
+export const firstOf = (text, count = 1) => text.replace(LEADING, '').slice(0, count);
+export const lastOf = (text) => /([^\uE8A3])\uE8A3*$/.exec(text.slice(-20))?.[1] ?? '';
 
 /** Pieces in order: from `starts[n]` on, the text comes from `from[n]`. `made[n]`: it stands for what was there. */
 class Pieces {

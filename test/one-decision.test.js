@@ -138,7 +138,7 @@ test('whether a recording holds anything hidden is asked in one place', () => {
   const files = fs.readdirSync(SRC).filter((file) => file.endsWith('.js'));
   assert.deepEqual(files.filter((file) => counts.test(fs.readFileSync(path.join(SRC, file), 'utf8'))), []); // prettier-ignore
   const asks = files.filter((file) => fs.readFileSync(path.join(SRC, file), 'utf8').includes('.needsAll('));
-  assert.deepEqual(asks, ['library-verbs.js', 'sessions.js', 'step-verbs.js']);
+  assert.deepEqual(asks, ['library-verbs.js', 'probe-verbs.js', 'sessions.js', 'step-verbs.js']);
 });
 
 function withAnswers() {
@@ -196,7 +196,9 @@ test('no query of an agent sees a row of a hidden place, nor its bytes', (t) => 
   store.askedBy(() => [HIDDEN], () => {
     const seen = rows();
     assert.equal(seen.events.length, 0, 'an event also names callers, so it comes from the recording');
-    assert.equal(seen.requests.length, whole.requests.length - 1);
+    const asked = whole.requests.filter((r) => !r.place.includes('no asker'));
+    assert.equal(whole.requests.length - asked.length, 1, 'of one only the network says something');
+    assert.equal(seen.requests.length, asked.length - 1);
     assert.equal(seen.scripts.length, whole.scripts.length - 2);
     assert.throws(() => store.get(only), /hidden from agents/);
     assert.throws(() => store.get(sent), /hidden from agents/);
