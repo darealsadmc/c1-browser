@@ -85,7 +85,7 @@ test('what an opcode without a formula did is shown as it was', { skip }, async 
   assert.equal(opcodes[0].explained, false);
   assert.deepEqual(opcodes[0].data.ways, ['1x not explained']);
   assert.match(opcodes[0].data.seen[0], /^at 7: read program\[8\] = 2.*; wrote \w+\[2\] = <Array 2>; -> 8$/);
-  // Whoever asks only for the program has to see that its result was not checked.
+  // Whoever asks only for the program has to see that its result was not compared.
   for (const show of ['code', 'listing']) {
     const answer = await call('vm', { recording, show });
     assert.equal(answer.state, 'open');
@@ -144,7 +144,8 @@ test('code never writes what was given as a number, and marks what it only assum
     const script = (name, input) => file(name, compile(program, options).source(input));
     const [recording, against] = [script('a.js', [5, 'abc']), script('b.js', [9, 'xyz'])];
     const answer = await call('vm', { recording, against, show: 'code' });
-    // What it takes for granted stands before the program.
+    // How sure it is stands before the program.
+    assert.match(answer.state, /^(fits|assumed)$/);
     const fields = Object.keys(answer);
     assert.equal(answer.state === 'assumed', /assumed \*\//.test(answer.code.text));
     assert.equal(answer.assumed?.values.length > 0, answer.state === 'assumed');

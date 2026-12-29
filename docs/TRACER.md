@@ -250,6 +250,16 @@ With a second recording, an entry of a list that no instruction writes to become
 is marked, `3 /* assumed */`, and the first lines say what is assumed and how many checks are left out. A field such as `s.length` or a value
 that was given always stays under the name of its source.
 
+**How sure a program is** stands before it, in `summary`, `listing` and `code`, and in the interface:
+
+| State | Meaning |
+|---|---|
+| `fits` | It gives the recorded result. Nobody tried it with another input, and it can be wrong for one, also on a way that was recorded |
+| `fixed` | The same, but nothing from outside went into it, so it gives the same each time |
+| `assumed` | The same, but it rests on what was the same each time and nothing proves. `assumed` names it |
+| `open` | Its result could not be compared, `why` says what for |
+| `wrong`, `none` | Something speaks against it, or against every place that picks code |
+
 ## 6. Lifted program
 
 `src/decompile.js` fills the operands of each instruction into its formulas, which gives a listing, and turns the listing into code:

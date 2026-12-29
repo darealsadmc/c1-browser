@@ -19,7 +19,7 @@ const PARTS = {
 };
 // How sure it is that this is the program of the page, see readingOf in src/vm-desk.js.
 const STATES = {
-  checked: ['Checked', 'With the recorded input the program gives the recorded result'],
+  fits: ['Fits the recording', 'With the recorded input it gives the recorded result. No other input was tried'],
   fixed: [
     'Takes nothing',
     'It gives the recorded result, and nothing from outside goes into it, so it gives the same each time',
@@ -29,7 +29,7 @@ const STATES = {
     'It gives the recorded result, but rests on something that was the same each time and that nothing proves',
   ],
   open: [
-    'Not checked',
+    'Not compared',
     'Its result was not compared with the recorded one. Another loop than the VM can look like this too',
   ],
   wrong: ['Wrong result', 'With the recorded input this program gives another result than was recorded'],
@@ -157,7 +157,8 @@ function caution(tracer) {
   const left = `${count(rows.length - read)} of ${count(rows.length)} instructions are not read. This is not the program yet`;
   return el('p', { class: 'caution bad' }, left);
 }
-// What the program takes for granted, before the program itself.
+// How sure the program is, before the program itself.
+const fitsOnly = ({ state }) => state === 'fits' && el('p', { class: 'caution' }, STATES.fits.join('. '));
 const granted = ({ assumed = [] }) =>
   assumed.length > 0 && el('p', { class: 'caution' }, `Taken for granted: ${assumed.join('; ')}`);
 // Every value at this step, with what it was in the step it is held against.
@@ -336,7 +337,7 @@ function readingText({ state, why, detail, assumed = [] }) {
   );
 }
 // Whether what was lifted may be shown as the program.
-const isShown = ({ state }) => ['checked', 'fixed', 'assumed', 'open'].includes(state);
+const isShown = ({ state }) => ['fits', 'fixed', 'assumed', 'open'].includes(state);
 
 // ---- The whole view
 function stepBar(tracer) {
@@ -406,7 +407,7 @@ export function tracerView(app, tracer) {
       pane(
         'code',
         ...(isShown(meta.reading)
-          ? [caution(tracer), granted(meta.reading), code(app, tracer)]
+          ? [caution(tracer), fitsOnly(meta.reading), granted(meta.reading), code(app, tracer)]
           : [readingText(meta.reading)]),
       ),
     ],

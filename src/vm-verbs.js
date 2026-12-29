@@ -89,18 +89,18 @@ const readingRow = ({ state, why, detail, assumed, candidates }) => ({
     .map((c) => ({ dispatcher: c.number, times: c.times, opcodes: c.opcodes, why: c.dropped })),
 });
 
-// Stands before the program itself: whoever asks only for the code has to see that its result was not checked.
+// Stands before the program itself: whoever asks only for the code has to see how sure it is.
 // What the program takes for granted comes first, also what it only does with a second recording: `rests`.
-const unlessChecked = ({ reading }, rests) => {
+const sureness = ({ reading }, rests) => {
   if (!reading) return {};
-  const { state, why } = reading.state === 'checked' && rests.length ? { state: 'assumed', why: [RESTS] } : reading;
+  const { state, why } = reading.state === 'fits' && rests.length ? { state: 'assumed', why: [RESTS] } : reading;
   const assumed = rests.length > 0 && { assumed: fromPage('script', { values: rests.slice(0, MOST_NAMED) }) };
-  return state === 'checked' ? {} : { state, why: why.join('; '), ...assumed };
+  return { state, why: why.join('; '), ...assumed };
 };
 
 // What looks like a dispatcher by what it does. Whoever has a program that gives the recorded result need not ask.
 const likeOne = (vm) => {
-  if (vm.reading?.state === 'checked') return [];
+  if (vm.reading?.state === 'fits') return [];
   const share = (x) => (x === null ? null : Math.round(x * 100) / 100);
   return doingLikeOne(vm.records)
     .filter((place) => place.position)
@@ -351,7 +351,7 @@ const verbs = {
     const lines = listingOf(vm, run, other, named.names).map((r) => r.line);
     const { shown, more } = pageOf(lines, { after, limit });
     const columns = 'address opcode operands effect times';
-    const before = unlessChecked(vm, vm.code(run, other).rests);
+    const before = sureness(vm, vm.code(run, other).rests);
     return { ...before, total: lines.length, columns, data: fromPage('script', { lines: shown }), more };
   },
   code(vm, { run, other, after, limit = 400 }) {
@@ -359,7 +359,7 @@ const verbs = {
     const lines = code.split('\n');
     const { shown, more } = pageOf(lines, { after, limit });
     return {
-      ...unlessChecked(vm, rests),
+      ...sureness(vm, rests),
       total: lines.length,
       code: fromPage('script', { text: shown.join('\n') }),
       more,
@@ -384,7 +384,7 @@ export function vmVerbs(store, { str, int, hidden, alone, traces: open = vmOpene
   return {
     vm: {
       about:
-        "A VM in a page's script, with every step it ran. show picks the part. summary: dispatcher, runs, how much is explained. opcodes: what each handler does, as formulas that predict every recorded step; 9'1 is opcode 9 after its handler was replaced. listing: the program by instruction. code: the program as JavaScript; unexplained(opcode, address) has no formula. tests: the formulas on a second trace with other input (against); untested means that no step had new values. values: what each value the VM keeps is. state: what it held at a step, what the step did and what changed; @5 is the step that wrote a value. value: one slot and all it was. origin: how it was made, back to readings, inputs and constants. uses: what it went into. sent: what reached the browser, with the steps that made it. A name after // was given with the tool name; ? means nobody else has checked it.",
+        "A VM in a page's script, with every step it ran. show picks the part. summary: dispatcher, runs, how much is explained. opcodes: what each handler does, as formulas that predict every recorded step; 9'1 is opcode 9 after its handler was replaced. listing: the program by instruction. code: the program as JavaScript; unexplained(opcode, address) has no formula. Its state says how sure it is: fits means that it gives the recorded result and that no other input was tried. tests: the formulas on a second trace with other input (against); untested means that no step had new values. values: what each value the VM keeps is. state: what it held at a step, what the step did and what changed; @5 is the step that wrote a value. value: one slot and all it was. origin: how it was made, back to readings, inputs and constants. uses: what it went into. sent: what reached the browser, with the steps that made it. A name after // was given with the tool name; ? means nobody else has checked it.",
       args: ['recording', 'show'],
       need: ['recording'],
       props: {

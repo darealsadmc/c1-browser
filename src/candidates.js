@@ -26,6 +26,7 @@ const WHY = {
 };
 
 const SAME_EACH_TIME = 'it takes nothing from outside, gives the same each time';
+const ONLY_THAT = 'it was tried with no other input';
 export const RESTS = 'it takes for granted what was the same each time, and nothing proves that';
 export const MOST_NAMED = 20; // Things that are taken for granted
 const TEXT =
@@ -146,7 +147,7 @@ async function byItsCalls(records, runScript, number) {
 
 /**
  * How sure the reading is: { state, why, detail, candidates }.
- *   checked   its program gives the recorded result
+ *   fits      its program gives the recorded result. Nobody tried it with another input
  *   fixed     the same, but nothing from outside went into it. That says little: a value that was worked into it by
  *             mistake would look like this too
  *   assumed   the same, but it rests on something that nothing proves: that it was so each time. Another input can show
@@ -175,7 +176,7 @@ export function readingOf({ chosen, others }) {
   if (tried.verdict !== 'same') return says('open', doubts);
   if (takesNothing) return says('fixed', [SAME_EACH_TIME, tried.why, ...doubts]);
   if (rests.length) return { ...says('assumed', [RESTS, tried.why, ...doubts]), assumed: rests.slice(0, MOST_NAMED) };
-  return says('checked', [tried.why, ...doubts]);
+  return says('fits', [tried.why, ONLY_THAT, ...doubts]);
 }
 
 const reasonOf = ({ against, doubts, tried }) =>

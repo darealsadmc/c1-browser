@@ -18,7 +18,7 @@ test('a VM that stands at another place in the next run is shown from the first'
   try {
     fs.writeFileSync(file, source(seen));
     const vm = await vmOpener(null)(file);
-    assert.equal(vm.reading.state, 'checked');
+    assert.equal(vm.reading.state, 'fits');
     assert.ok(vm.lifted.steps.length > 50);
     assert.match(vm.notes.join(), /stood at another place/);
     const made = vm.code(1);
