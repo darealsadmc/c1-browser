@@ -669,6 +669,7 @@ async function findScripts(page, count, families) {
   const list = await ask({ ask: 'scripts', page, families });
   if (sourced !== mine || !Array.isArray(list)) return;
   app.sources = list;
+  mine.isKnown = true;
   later(0);
 }
 
@@ -984,16 +985,19 @@ function drawView() {
   if (tab === 'Code') {
     findScripts(page === 'all' ? null : current()?.id, items.length, true);
     app.state.code ??= busiest();
+    if (app.state.code === undefined && sourced.isKnown && !app.sources.length) {
+      nothing('No scripts');
+      return;
+    }
     show(el('div', { class: 'whole code-tab', 'data-own': true, 'data-key': 'code' }));
     code.draw(view.querySelector('.code-tab'), app.state.code);
     return;
   }
   if (!list.length) {
-    const isRecorded = opened || pages.length;
     const why = fitting.length ? `${count(fitting.length)} fit the filter, none in ${timeSaid()}` : wanted() ? 'Events that fit each part of the filter alone' : 'This page has none yet.';
     const parts = fitting.length ? [] : alone();
     const rows = el('dl', {}, ...parts.flatMap(([text, n]) => [el('dt', {}, text), el('dd', {}, n)]));
-    show(message('No events', isRecorded ? why : 'Open a site to record it.', parts.length > 0 && rows));
+    nothing('No events', why, parts.length > 0 && rows);
     return;
   }
   const only = page === 'all' ? null : current()?.id;
@@ -1021,6 +1025,12 @@ function drawView() {
     lanes.set({ items: list, from, to, start, head: app.state.head, isSampled: app.isSampled });
     look(only, items.length);
   }
+}
+
+// What an empty view can say: nothing was opened yet, or only the steps of a VM are there, or `why`.
+function nothing(title, why = '', ...more) {
+  if (status?.stepBytes && !items.length) show(message(title, `Only steps of V8, ${bytes(status.stepBytes)}`, el('button', { type: 'button', class: 'plain', onclick: () => app.open('VM') }, 'VM')));
+  else show(message(title, opened || pages.length ? why : 'Open a site to record it.', ...more));
 }
 
 function choose(id) {

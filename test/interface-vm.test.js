@@ -14,11 +14,11 @@ const part = (name) =>
   `[...document.querySelectorAll('.chips button')].find((b) => b.textContent.startsWith('${name}')).click()`;
 const key = (k) => `dispatchEvent(new KeyboardEvent('keydown', { key: '${k}' }))`;
 
-async function open(t, file) {
+async function open(t, file, tab = 'VM') {
   const server = await serveInterface(file);
   t.after(server.close);
   const browser = await start(t, { args: ['--window-size=1400,900'] });
-  return Object.assign(await browser.open(`${server.url}#VM`), { server });
+  return Object.assign(await browser.open(`${server.url}#${tab}`), { server });
 }
 
 test('a step shows its instruction, what was held and what changed', { skip, timeout: 60000 }, async (t) => {
@@ -89,6 +89,19 @@ test('a step shows its instruction, what was held and what changed', { skip, tim
   await c1(part('Values'));
   const cells = await until('the registers', () => c1(rows('vm-cells')), (r) => r.length > 1); // prettier-ignore
   assert.match(cells.at(-1), /^registers\[2\] 5 10$/);
+});
+
+test('a recording with nothing but steps leads to them from an empty view', { skip, timeout: 60000 }, async (t) => {
+  const c1 = await open(t, await traceFile(t, LOOP), 'Trace');
+  const view = () => c1(`document.getElementById('view').innerText`);
+  assert.match(
+    await until('the empty view', view, (s) => /Only steps/.test(s)),
+    /No events\s+Only steps of V8, [\d.]+ KB/,
+  );
+  await c1(`[...document.querySelectorAll('#tabs button')].find((b) => /^Code/.test(b.textContent)).click()`);
+  await until('the reason under Code', view, (s) => /No scripts\s+Only steps/.test(s));
+  await c1(`document.querySelector('#view .empty button').click()`);
+  await until('the program', () => c1(rows('vm-program')), (r) => r.length === 6); // prettier-ignore
 });
 
 test('a recording without steps says how to get one', { skip: noBrowser, timeout: 60000 }, async (t) => {
