@@ -2,9 +2,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { cutOut } from '../src/extract.js';
-import { filled, memory, spend, TooMuch, withLimit } from '../src/limit.js';
+import { collect, filled, memory, spend, TooMuch, withLimit } from '../src/limit.js';
 import { findSent } from '../src/payload.js';
 import { doubts, follow, threadsOf } from '../src/taint.js';
+import { sentBy } from '../src/vm-sent.js';
 import { run, skip } from './hook.js';
 
 const traced = async (source) => (await run(source, true, undefined, ['--steps'])).recording.records;
@@ -48,6 +49,12 @@ test('what was found before the end is answered, and what came later is said to 
   const found = findSent(records, first, options);
   assert.equal(found.handed.pieces.length, 2);
   assert.match(found.ended, WORDS);
+  // The way out of a VM, here with none that ran.
+  const noVm = { states: { stepAt: () => -1 }, lifted: { runs: [] } };
+  collect(); // What is garbage before would count as room
+  const sent = sentBy(noVm, records, { megabytes: 20 });
+  assert.match(sent.ended, WORDS);
+  assert.deepEqual(sent.handed.map((h) => h.pieces[1].from[0].name), ['Date.now']); // prettier-ignore
   const missed = findSent(records, (v) => v.length > 10000, options);
   assert.equal(missed.handed, undefined);
   assert.match(missed.ended, WORDS);
@@ -79,4 +86,15 @@ test('letters keep their sources in a long row that grows at both ends', { skip 
   }
   const got = pieces.flatMap((p) => Array(p.text.length).fill([...p.from.keys()].join() || '.'));
   assert.deepEqual(got, want);
+});
+
+// crypto.getRandomValues() gives back the buffer it filled. This program has none, so another function has its name.
+test('a buffer that is in what made its own bytes is followed once', { skip }, async () => {
+  const records = await traced(`const raw = new Uint8Array(16); raw.getRandomValues = raw.fill;
+    const same = raw.getRandomValues(raw);
+    Symbol.for(Array.from(same, (b) => b.toString(16).padStart(2, '0')).join('') + Date.now());`);
+  const { handed, ended } = follow(records, undefined, { limits: { megabytes: 200 } });
+  assert.equal(ended, undefined);
+  assert.equal(handed.length, 1);
+  assert.ok(handed[0].pieces.some((p) => p.from.has('Date.now')));
 });

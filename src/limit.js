@@ -23,7 +23,7 @@ export function memory() {
 }
 let gc;
 // Gives back what nobody uses any more, so that memory() tells what is really needed.
-function collect() {
+export function collect() {
   if (!gc) {
     v8.setFlagsFromString('--expose-gc');
     gc = globalThis.gc ?? vm.runInNewContext('gc');

@@ -111,6 +111,7 @@ const unknown = (what) => source(`unknown: ${what}`);
 const SOME_OBJECT = unknown('a field of an object');
 const SOME_FUNCTION = unknown('a function');
 const CONSTANT = { op: 'fixed', args: [], v: OTHER, from: NONE };
+const JOINED = Symbol('joined');
 
 // `watch` may have load, write, put, call, at, branch, enter and leave, as src/shadow.js calls them, and
 // hand(handed, node) for what goes to the outside. src/source-slice.js uses it to keep the order of what happened.
@@ -773,8 +774,21 @@ export class Taint {
   // The node has the value of the element: it can be one byte of a larger number.
   #madeOf({ nodes, isWhole, v = OTHER }, rest) {
     if (nodes.length === 1 && (isWhole || !rest) && isSame(nodes[0].v, v)) return nodes[0];
-    return { ...made([...nodes, isWhole ? null : rest], 'bytes'), v };
+    // The same parts give the same node each time. A buffer can be in what made its own bytes, and a walk that meets a
+    // new node every time it reads the buffer never ends.
+    const parts = [...nodes, isWhole ? null : rest];
+    let place = this.#joined;
+    for (const part of [...parts, v]) {
+      if (!place.has(part)) {
+        spend();
+        place.set(part, new Map());
+      }
+      place = place.get(part);
+    }
+    if (!place.has(JOINED)) place.set(JOINED, { ...made(parts, 'bytes'), v });
+    return place.get(JOINED);
   }
+  #joined = new Map(); // Part -> the next part -> ... -> value -> JOINED -> node
   // What V8 read there as `is`. Nothing means that it is a constant.
   #byteAt(v, at, kind, little, is) {
     const found = this.#raw.read(this.#raw.viewOf(v), at, kind, little);
