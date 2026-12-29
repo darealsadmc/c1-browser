@@ -34,7 +34,7 @@ namespace c1 {
 // APIs whose answer depends on the moment, on chance or on the computer. What follows from the page's own doing is left out: the
 // replayed page does it again. An object is never kept, only what is read from it.
 inline constexpr Watch kAnswered[] = {
-    {"Navigator", ""}, {"WorkerNavigator", ""}, {"NavigatorUAData", ""}, {"PluginArray", "length"}, {"MimeTypeArray", "length"}, {"GPUAdapterInfo", ""}, {"GPUSupportedLimits", ""},
+    {"Navigator", ""}, {"WorkerNavigator", ""}, {"NavigatorUAData", ""}, {"PluginArray", "length"}, {"Plugin", "length name filename description"}, {"MimeTypeArray", "length"}, {"MimeType", "type suffixes description"}, {"GPUAdapterInfo", ""}, {"GPUSupportedLimits", ""},
     {"Screen", ""}, {"ScreenOrientation", ""}, {"VisualViewport", ""}, {"MediaQueryList", ""}, {"NetworkInformation", ""}, {"BatteryManager", ""},
     {"Window", "innerWidth innerHeight outerWidth outerHeight screenX screenY screenLeft screenTop devicePixelRatio crossOriginIsolated isSecureContext scrollX scrollY pageXOffset pageYOffset"},
     {"Document", "cookie referrer hidden visibilityState hasFocus lastModified"},
