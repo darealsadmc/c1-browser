@@ -3,12 +3,13 @@ import readline from 'node:readline';
 import { APPS, PANEL, panels, readPanel } from './panel.js';
 import { NotYetAsked, Questions } from './questions.js';
 import { RECIPES, recipeOf, recipeText } from './recipes.js';
-import { explained, toolList } from './tool-list.js';
+import { explained, toolList, withOldTitles } from './tool-list.js';
 import { json, RULE } from './untrusted.js';
 import { harness } from './verbs.js';
 
 const STATELESS = '2026-07-28'; // Each request says its version; there is no beginning to agree on one.
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
+const TITLES = '2025-06-18'; // Since then a tool has a title of its own
 const META = 'io.modelcontextprotocol/';
 const ME = { name: 'c1-browser', title: 'C1 Browser', version: '0.1.0' };
 const LISTS = new Set(['server/discover', 'tools/list', 'prompts/list', 'resources/list', 'resources/templates/list', 'resources/read']);
@@ -57,6 +58,7 @@ export async function serveMcp(store, { input = process.stdin, output = process.
   const { verbs, call, step, close } = harness(store, { typed: true, structure, anySite });
   const send = (m) => output.write(`${JSON.stringify({ jsonrpc: '2.0', ...m })}\n`);
   const { tools, behind } = toolList(verbs, { panel: PANEL });
+  let listed = tools;
   // Tells a client that asked for it how far a long task is.
   const questions = new Questions(send, STATELESS);
   const stepper = (token) => (token === undefined ? undefined : (progress, total, message) => send({ method: 'notifications/progress', params: { progressToken: token, progress, total, message } }));
@@ -74,10 +76,11 @@ export async function serveMcp(store, { input = process.stdin, output = process.
     initialize(p) {
       questions.agreed(p.capabilities);
       const protocolVersion = VERSIONS.includes(p.protocolVersion) ? p.protocolVersion : VERSIONS[0];
+      listed = protocolVersion < TITLES ? withOldTitles(tools) : tools;
       return { protocolVersion, capabilities: CAN, serverInfo: ME, instructions: INTRO };
     },
     ping: () => ({}),
-    'tools/list': () => ({ tools }),
+    'tools/list': () => ({ tools: listed }),
     'tools/call': (p) => {
       const { name, arguments: args, _meta: meta } = p;
       return run(name, args, stepper(meta?.progressToken), questions.asker(p)).then(answerOf, (e) => e instanceof NotYetAsked ? e.result : ({ content: [{ type: 'text', text: json({ error: e.message }) }], isError: true }));
