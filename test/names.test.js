@@ -121,10 +121,10 @@ test(
 );
 
 const PACK = 'function a(b){var c=JSON.stringify(b);return btoa(c)+"."+c.length}';
-function visit(code) {
+function visit(code, there = 'var c') {
   const site = new Site();
   site.script(`${HOME}app.js`, code);
-  site.read([{ script: 1, line: 1, column: 1 + code.indexOf('var c') }], 'Screen', 'get width', 1920, {
+  site.read([{ script: 1, line: 1, column: 1 + code.indexOf(there) }], 'Screen', 'get width', 1920, {
     kind: 'number',
   });
   return site.end();
@@ -142,6 +142,13 @@ test('a name for a function stands beside its places, also in the next version o
   assert.equal((await callerOf(call, first)).known_as, 'pack body?');
   assert.equal((await callerOf(call, next)).known_as, 'pack body?');
   assert.equal((await callerOf(call, twice)).known_as, undefined, 'the same text stands there twice');
+  // Another run of the minifier: every variable has another name, or the code is another one.
+  const again = PACK.replace('a(b)', 'q(k)').replaceAll('(b)', '(k)').replaceAll('var c', 'var c,z').replace('c,z', 'z').replace('(c)', '(z)').replace('c.length', 'z.length'); // prettier-ignore
+  assert.equal(again, 'function q(k){var z=JSON.stringify(k);return btoa(z)+"."+z.length}');
+  const renamed = (code) => visit(`var newer=1;${code};q({})`, 'var z');
+  assert.equal((await callerOf(call, file('4.c1rec', renamed(again)))).known_as, 'pack body?');
+  const changed = file('5.c1rec', renamed(again.replace('"."', '","')));
+  assert.equal((await callerOf(call, changed)).known_as, undefined, 'one constant is another one');
 
   // Another agent has its own harness on the same store.
   const other = harness(store, { typed: true });

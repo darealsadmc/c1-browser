@@ -353,7 +353,8 @@ function splitStatements(round) {
       change.put(node, () => node.body.map((s) => change.of(s)).join('\n'));
     const other = node.type === 'IfStatement' && node.alternate;
     if (other?.type === 'BlockStatement' && other.body.length === 1 && other.body[0].type === 'IfStatement')
-      change.set(other, () => ` ${change.of(other.body[0])}`);
+      // What replaces that `if` in this round can be several statements, and then the brackets are needed.
+      change.set(other, () => (change.has(other.body[0]) ? change.inside(other) : ` ${change.of(other.body[0])}`));
     const list = listOf(node);
     const end = list?.findIndex((s) => JUMP.test(s.type)) ?? -1;
     if (end < 0) continue;

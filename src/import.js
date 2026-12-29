@@ -41,7 +41,7 @@ export function importRecording(store, files, { label = 'recorded', url, config 
   const wire = new Wire(), requests = [], frames = new Map(), documents = [], tops = new Map(), items = [], pages = new Map(), scripts = [];
   let clock = null, first = null;
   const wall = ms => clock === null ? 0 : Math.round(ms + clock);
-  const engine = new EngineItems(s => { const id = store.insert('scripts', { instance, url: s.url, kind: s.kind, hash: store.put(Buffer.isBuffer(s.source) ? s.source : Buffer.from(s.source)), stack: s.stack.length ? J(s.stack) : null, line: s.line, col: s.column, world: s.world, failed: s.failed ? 1 : null }); scripts.push([id, s.frame, s.mark[0]]); return id; });
+  const engine = new EngineItems(s => { const id = store.insert('scripts', { instance, url: s.url, kind: s.kind, hash: store.put(Buffer.isBuffer(s.source) ? s.source : Buffer.from(s.source)), stack: s.stack.length ? J(s.stack) : null, line: s.line, col: s.column, world: s.world, failed: s.failed ? 1 : null }); scripts.push([id, s.frame, s.mark[0]]); return id; }, undefined, (id) => store.script(id));
   const answers = new AnswerBook(), order = new OrderBook();
   engine.seen = r => {
     answers.add(r); order.add(r);

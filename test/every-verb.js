@@ -87,6 +87,7 @@ export const FROM_FILES = {
     return [kept, { kept: 1 }, ...all.flatMap((way) => [back, wrong].map((code) => ({ ...way, code })))];
   },
   bundle: (x) => [{ recording: x.file }],
+  check_program: (x) => [{ recording: x.id === undefined ? x.file : String(x.id) }],
   codes: () => [{}, { id: 1 }],
   seen_before: (x) => [{ recording: x.file }, ...x.scripts.map((script) => ({ recording: x.file, script }))],
   compare: (x) => [{ a: x.file, b: x.other }],
@@ -123,6 +124,13 @@ export const WITH_BROWSER = {
     { recording: x.saved, event: x.login },
     ...['code', 'file', 'steps'].map((show) => ({ recording: x.saved, event: x.sent, show })),
   ],
+  prove: () => [
+    { first: 'x | y', second: 'x + y' },
+    { first: 'x & x', second: 'x', kinds: 'x=u8' },
+  ],
+  simplify: () => [{ formula: '(x ^ y) + 2 * (x & y)', kinds: 'x=u8, y=u8' }],
+  compare_code: (x) =>
+    ['changes', 'all', 'code'].map((show) => ({ first: `${x.id}:${x.script}`, second: `${x.id}:${x.script}`, show })),
   deobfuscate: (x) => [{ script: `${x.id}:${x.script}` }],
   try_script: (x) => [{ script: `${x.id}:${x.script}`, code: ';' }],
   go_to_call: (x) => [{ id: x.id, api: 'Screen.width' }],

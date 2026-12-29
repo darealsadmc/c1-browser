@@ -86,7 +86,7 @@ test(
     await until(
       'nothing',
       () => c1(FOUND),
-      (s) => /Nothing has this in its name/.test(s),
+      (s) => /Nothing on 127\.0\.0\.1:\d+ has this in its name/.test(s),
     );
   },
 );

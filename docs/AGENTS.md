@@ -81,6 +81,8 @@ What it does **not** do:
 - A value of fewer than 8 characters, up to four plain words, a number, a date or an address without a telling part is hidden only where it is
   read, not everywhere. Hiding "dark" or "en-US" in every answer would make them useless.
 - Values that a page keeps in IndexedDB or in the Cache API are not collected. When it sends them, they can be read in the body.
+- When the recording of a saved session is deleted, only what its page read is still known from the tape. A value that a page wrote into its
+  storage and never read again is then no longer hidden, for example in what `search` shows of a body.
 - A page that wants to can take a secret apart, and that is cheap: `value.match(/.{1,7}/g)` sent as a list, with dashes or with invisible
   characters between the pieces shows the whole value in one answer. So does a calculation of its own: XOR, encryption, a hash, another
   alphabet, brotli or zstd. Redaction is a help against secrets that turn up by chance and not a wall. An agent that reads a hostile page
@@ -225,8 +227,40 @@ whether somebody else's name is right. All agents and people of one data folder 
 **The next version of a script.** A handler is known again by its formulas, without the names of places and numbers of opcodes
 (`src/same-handlers.js`). The name goes over only if at least 70 % of the smaller VM's handlers, and at least 5, are the same, if exactly one
 handler in each version does this, and if it uses the same parts of the VM as the others say. Otherwise `opcodes` lists it under
-`not_carried` with the reason. A function is known again when the same text of at least 40 letters stands exactly once in the other script.
+`not_carried` with the reason. A function is known again when the same text of at least 40 letters stands exactly once in
+the other script, or exactly one function there does the same with other names for its variables (`src/same-function.js`).
 Functions whose variables have new names are not recognised yet.
+
+## A decoded program in a bundle
+
+`bundle` with `script` traces that script, decodes its VM, and puts the program into the file: address, opcode, operands and meaning of every
+instruction, for each run. The bundle then has version 2, which an older C1 refuses. Where it was imported, `check_program` runs the script
+again offline, decodes the VM there, and compares address, opcode and operands of every instruction. `same: true` therefore means: this is
+what the interpreter really read on this computer too. The meaning of an instruction is our explanation and is not compared, because a newer
+C1 can explain more. A program covers only what ran; code that never ran is not in it.
+
+## Talking to an agent beside the page
+
+`c1 chat` is the part of the Agent panel outside the page. It starts the Claude Code that the person has installed, once for a conversation,
+and passes lines on. One JSON object a line goes in: `{"ask":"…"}` or `{"stop":true}`. These come out:
+
+| `is` | With | Meaning |
+|---|---|---|
+| `ready` | `model` | It runs and has the tools of C1 |
+| `part` | `text` | The next letters of the answer, while it is written |
+| `said` | `pieces` | A finished part of the answer: `[{ text, point }]`, where `point` is `{ event }`, `{ script, line, column }`, `{ step }` or `{ page }` |
+| `asks` | `tool`, `about` | A question to C1, cut after 300 characters |
+| `waits` | `why` | Its server is busy and it tries again |
+| `done` | `cost`, `ms`, `refused` | The answer is complete. `cost` is what Claude Code estimates in dollars, `refused` the tools it was not allowed to use |
+| `stopped` | | The person stopped it. The next question goes on with the same conversation |
+| `failed`, `refused` | `why` | It ended, or the line that came in was none |
+
+- It gets the tools of C1 and nothing else: no files, no commands, no web, no other servers, and none of the person's settings, hooks or
+  `CLAUDE.md` files. Without `--act` it also does not see the tools that change something.
+- C1 never sees a key or a login. The program uses the one it has, and the conversation costs what it costs there.
+- Everything in `pieces` is drawn as text. A page can put words into an agent's mouth, so no HTML, and addresses are not made into links.
+- Checked with Claude Code 2.1.358 on an empty configuration: it takes these switches, connects to C1, has only our tools, and says that it is
+  not signed in. A conversation with a model has not been tried.
 
 ## Marks on rows
 

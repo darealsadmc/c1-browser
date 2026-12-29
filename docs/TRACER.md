@@ -154,6 +154,20 @@ calculated from what was already there: results of loads, calls and allocations.
 `src/shadow.js` runs that recording again on paper. It knows every value and the calculation it came from, down to the places that were
 read. With `--steps=all` V8 writes every value, and the test compares them: no difference on nine test VMs.
 
+`src/step-check.js` goes through the same recording without formulas, about ten times faster, and lists the ways it went. `Shadow.begin()`
+then starts at any round of a loop with the values that the check gives for it.
+
+**What "0 odd" means.** Without `--steps=all` V8 leaves out what follows from other values. Of the 23,630,048 steps of a BotGuard trace only
+80,828 values were written although they could be worked out. These are compared directly, and so is where 1,435,307 jumps went, which
+follows from the values. Nothing else is checked by the trace itself: a wrong value that no jump and no written value depends on would not
+be noticed. Apart from that, the check and `Shadow` were run side by side over the first 5 million steps of that trace and all 2,172,129 of
+js-confuser-vm "strong": the place and the accumulator at every step, and all registers at each loop head, are the same. Both read the same
+trace with the same table of what a bytecode does, so an error in that table would be in both.
+
+**A trace with a hole** (the code of a function is missing, or a part was cut out): with `goesOn` the check begins again behind it. `holes`
+lists what was passed over, `firstBehind` is the first stretch after the first hole, and `isWhole` is false. "Nobody else wrote this" must not
+be concluded then.
+
 This replaces guessing from a fixed list of explanations (section 4) by reading off the exact one:
 
 1. **Cut at the dispatcher.** The run is cut each time a number read from memory picks the next code. Between two cuts lies one guest
@@ -413,6 +427,34 @@ bit, so its code is right for this recording and for nothing else. A value that 
 `test/extract.test.js` has the proof: SHA-1, MD5, TEA, XTEA, MurmurHash3, FNV and others, plain and inside a VM, give what the original gives
 for inputs that were never recorded, for texts also of other lengths. So do two VMs that others wrote.
 
+### Whether two formulas are the same
+
+`c1 prove <A> <B>`, verb `prove` (`src/equal.js`). The answer names what it rests on, and never says more:
+
+| Verdict | Means |
+| --- | --- |
+| `refuted` | there is an input for which they differ. The simplest one found is in the answer |
+| `proven` | for every input of the named kinds: all of them were tried, or the solver Z3 found that no other can exist |
+| `tested` | no difference in so many cases, and `why` there is no proof |
+| `open` | no difference in so many cases, and the solver had no answer in its time |
+
+Unknown values are 32-bit numbers with a sign unless `--kinds` says something else. Parts that need the page, such as `r[3]`, are unknown
+values too. First come the numbers at which computers change their behaviour, the constants of the formulas and their neighbours, and random
+ones, 5000 cases, the same on every computer.
+
+With `--solver` Z3 is asked. JavaScript calculates with fractions, so `src/formula-smt.js` works out the lowest and highest value of every part
+and gives it as many bits as that needs. Where a result could pass 2 ** 53, be a fraction or be an error, it gives no question to the solver and
+says why. `Math.imul(x, y)` and `(x * y) | 0` are therefore not the same, and the answer shows an input. The test asks the solver about random
+formulas with fixed inputs: it has to know the result of JavaScript as the only one, and wrong results have to be refused.
+
+Z3 is the npm package `z3-solver` 5.5.0 (MIT, 41 MB) and not part of C1. It is loaded only when asked, from `node_modules` or from the folder in
+`C1_Z3`, and only if its files have the known digests. It runs in a process of its own that may read that folder and nothing else, without
+network, and is ended when the time is up.
+
+`c1 simplify <formula>`, verb `simplify` (`src/simplify-bits.js`), looks for a shorter form: `(x ^ y) + 2 * (x & y)` is `x + y`. Guesses come from
+building every small formula, and from reading the constants of a sum of bitwise parts off its values for 0 and -1. Only what is proven is put into
+the answer. What is shorter and only tested stands apart in `only_tested`.
+
 ## The `vm` command
 
 `c1 vm <trace> [summary|opcodes|listing|code|tests]`, and the verb `vm` for agents, show all of the above (`src/vm-verbs.js`). A trace is a
@@ -456,6 +498,34 @@ inside functions get another name before anything is worked out; where that is n
 can see them) `void 0`, `0 / 0` and `1 / 0` stay as they are. A `var` outside of functions with the name of something the page has, such as
 `name` or `navigator`, is not looked through, because a browser keeps its own value. `test/deobfuscate-names.test.js` runs sixteen ways to
 shadow a name before and after. Still assumed: that nobody changed the methods of texts and lists, such as `String.prototype.split`.
+
+## Two versions of a script
+
+`c1 compare_code <old> <new> [--show changes|all|code] [--out FILE]`, and the verb `compare_code` for agents. Each side is
+`RECORDING:SCRIPT` or a `.js` file. `src/code-compare.js` reads a function as its syntax tree, in which its own variables are numbers and
+those from outside only places; names of properties and globals, constants and operators stay. So another run of a minifier changes nothing.
+`src/pairing.js`, which also compares WebAssembly modules, pairs what is equal, then what the pairs call or hold, then what is much alike.
+
+| State | Meaning |
+|---|---|
+| `same` | does the same; at most its variables have other names |
+| `constants` | the same code with other constants, which are listed as old -> new |
+| `changed` | most of it is the same; `alike` says how much, 1 being all |
+| `removed`, `added` | nothing on the other side is like it |
+
+With `--show code` the new version is given with the names of the old one. Each place where a variable stands in both is a vote, and a name
+goes over when six of ten agree. Only names change, never one that another module or `eval` can see, and a name that is taken gets a number.
+
+Names given with `name` go over by a stricter rule (`src/same-function.js`): all operations, constants and names of properties have to be
+equal, each variable has to stand for one variable everywhere, and the function has to be in the script exactly once.
+
+Measured with public libraries whose newer version lost all its names first: of the functions that were paired between acorn 8.0.5 and
+8.18.0, 290 of 293 had the same name in both, and between less 3.13.1 and 4.8.1 it was 685 of 740. The other ones are mostly functions that
+the authors renamed. Of the variables whose name is in both versions of acorn, 902 of 1076 got it back. Two versions of a script of
+1 MB take about three seconds.
+
+A script that an obfuscator writes anew for each visitor has to go through `deobfuscate` first. Private names such as `#a` count as names of
+properties, so a minifier that shortens them makes a function look changed.
 
 ## What works today
 
