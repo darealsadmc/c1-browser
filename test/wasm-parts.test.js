@@ -137,7 +137,16 @@ test('hashes in compiled code are named, whatever the compiler made of them', ()
   for (const how of ['O2', 'Os']) {
     const { of, list } = names(hashes(how));
     assert.deepEqual(list, expected, how);
-    for (const a of of.values()) assert.equal(a.sure, 'strong', `${how} ${a.name}`);
+    for (const a of of.values()) {
+      const isTable = a.address !== undefined;
+      // All signs are there, but nothing was run that could be compared.
+      assert.deepEqual(
+        [a.sure, a.missing ?? [], a.changed],
+        [isTable ? 'strong' : 'likely', [], []],
+        `${how} ${a.name}`,
+      );
+      if (!isTable) assert.match(a.notCompared[0], /no recorded run/);
+    }
   }
   const { of, list } = names(hashes('O0'));
   assert.ok(

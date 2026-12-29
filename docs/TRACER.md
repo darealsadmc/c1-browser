@@ -317,12 +317,23 @@ name of that value.
 
 ### Known algorithms
 
-`src/algorithms.js` names hashes, ciphers and generators by their constants, by what is done with them, and by tables that were read. The
-name stands behind the line where the first constant is used. `strong`: every constant that tells it from its relatives is there. `likely`:
-most of it is; `missing` names what was not seen, and `changed` a constant that is close to the right one (a few bits or one byte), with
-both values. `possible`: a sign that other code has too. For the hashes below, every distance by which they turn words belongs to the signs
-as well, in the code or in a list: SHA-1 with a turn by 6 in the place of 5 is `likely`, and both numbers are named. Not noticed are another
-number of rounds and turns that changed places in the code; only the results of a program prove that it is the original.
+`src/algorithms.js` finds hashes, ciphers and generators by their constants, by what is done with them, and by tables that were read. The
+name stands behind the line where the first constant is used. These signs only say what it can be: a copy with one other turn has nearly all
+of them. What settles it are the numbers of the recording. `src/algorithm-runs.js` calculates what the standard says, and every word it gives
+on the way has to be among the recorded ones; one other constant, turn, order or number of rounds gives other words from that step on.
+
+| Answer | Stands on |
+|---|---|
+| `strong` | a whole calculation in the recording. `compared` says which: a block of 80 steps, 32 rounds, 11 letters in a row. Of a table: every entry was read and is right |
+| `likely` | most signs are there. `missing`: not seen. `changed`: a number close to the right one, with both values. A changed copy can look like this |
+| `possible` | a sign that other code has too |
+
+`not_compared` is there for both of the first two. For `strong` it names what stands around the calculation: how a text becomes the words of a
+block, or what is done with the result. A program that reads one word wrongly still calculates SHA-1, of another block. For `likely` it says why
+the calculation is open: the recorded numbers are not those of a whole one, there is no recorded run (a WASM module that is only read), or C1
+has no copy of this algorithm to compare with. It has MD4, MD5, SHA-1, SHA-256, RIPEMD-128 and -160, FNV-1 and -1a, MurmurHash3, CRC-32 and
+-32C, TEA and XTEA. `test/algorithm-runs.test.js` changes every number in a sample of each, one after the other: no copy that calculates
+something else is ever `strong`.
 
 Many hashes begin with the same numbers. MD5, SHA-1, RIPEMD-160, MD4 and RIPEMD-128 share four, SHA-1 and RIPEMD-160 also the fifth and three
 constants of their rounds; SHA-512 holds the start of SHA-256, and BLAKE2 has them too. Such a hash is only named alone if no relative

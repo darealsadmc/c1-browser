@@ -92,6 +92,8 @@ const algorithmRow = (a) => ({
   signs: a.found,
   ...(a.missing?.length && { missing: a.missing }),
   ...(a.changed.length && { changed: a.changed }),
+  ...(a.compared && { compared: a.compared }),
+  ...(a.notCompared && { not_compared: a.notCompared }),
 });
 
 const tableRow = (t) => ({
