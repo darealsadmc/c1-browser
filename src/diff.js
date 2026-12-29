@@ -16,6 +16,19 @@ export function pick(store, s) {
 const isText = b => !b.includes(0) && Buffer.from(b.toString('utf8')).equals(b);
 const summary = b => `<${b.length} bytes sha256:${createHash('sha256').update(b).digest('hex').slice(0, 16)}>`;
 
+const ABSENT = '<absent>';
+// What was sent besides the values: the order of names, and the bytes. Told only where it differs.
+const ORDER = Symbol('order'), BYTES = Symbol('bytes');
+
+// `a.b` as one name must not look like b in a, and "1" in JSON is not 1.
+const below = (at, name) => /[.(]/.test(name) ? `${at}[${JSON.stringify(name)}]` : `${at}.${name}`;
+const isAmbiguous = v => v === ABSENT || /^(-?\d[\d.eE+-]*|true|false|null)$/.test(v);
+function put(out, at, text) {
+  let name = at;
+  for (let n = 2; Object.hasOwn(out, name); n++) name = `${at} (${n})`;
+  out[name] = text;
+}
+
 // Flattens a value to path -> string, looking inside JSON strings and base64-wrapped JSON.
 function flatten(v, at, out, depth = 0) {
   if (typeof v === 'string' && depth < 8) {
@@ -27,22 +40,26 @@ function flatten(v, at, out, depth = 0) {
       if (/^\s*[[{]/.test(d)) try { return flatten(exactJson(d), `${at}(b64)`, out, depth + 1); } catch {}
     }
   }
-  if (v && typeof v === 'object' && digitsOf(v) === undefined && Object.keys(v).length) for (const [k, x] of Object.entries(v)) flatten(x, `${at}.${k}`, out, depth + 1);
-  else out[at] = typeof v === 'string' ? v : JSON.stringify(v);
+  if (v && typeof v === 'object' && digitsOf(v) === undefined && Object.keys(v).length) {
+    if (!Array.isArray(v)) out[ORDER][at] = Object.keys(v);
+    for (const [k, x] of Object.entries(v)) flatten(x, below(at, k), out, depth + 1);
+  } else put(out, at, typeof v === 'string' && !(depth ? isAmbiguous(v) : v === ABSENT) ? v : JSON.stringify(v));
 }
 
 export function fields(store, instance) {
-  const out = {}, count = {};
+  const out = { [ORDER]: {}, [BYTES]: {} }, count = {};
   for (const r of store.all("SELECT * FROM requests WHERE instance=? AND type<>'Preflight' ORDER BY id", instance)) {
     if (!/^https?:/.test(r.url)) continue;
     const u = new URL(r.url), base = `${r.method} ${u.origin}${u.pathname}`;
     const n = count[base] = (count[base] ?? 0) + 1, key = `${base}#${n}`;
     out[`${key} status`] = String(r.status ?? r.error);
+    out[BYTES][`${key} query`] = summary(Buffer.from(u.search));
     for (const [k, v] of Object.entries(formFields(u.search.slice(1)))) flatten(v, `${key} query.${k}`, out);
     for (const [k, v] of Object.entries(JSON.parse(r.req_headers ?? '{}'))) out[`${key} header.${k.toLowerCase()}`] = String(v);
     if (!r.req_body) continue;
     const body = store.get(r.req_body);
     if (!isText(body)) { out[`${key} body`] = summary(body); continue; }
+    out[BYTES][`${key} body`] = summary(body);
     const s = body.toString();
     if (isForm(s)) for (const [k, v] of Object.entries(formFields(s))) flatten(v, `${key} body.${k}`, out);
     else flatten(s, `${key} body`, out);
@@ -56,10 +73,24 @@ export function diff(store, a, b = []) {
   const keys = [...new Set(groups.flat().flatMap(Object.keys))].sort();
   // One run in a group gives no noise floor, so a difference there cannot be attributed.
   const floor = groups.every(g => g.length > 1);
-  return keys.map(field => {
-    const values = groups.map(g => [...new Set(g.map(f => f[field] ?? '<absent>'))]);
+  const told = (field, of) => {
+    const values = groups.map(g => [...new Set(g.map(of))]);
     const all = new Set(values.flat());
     const kind = all.size === 1 ? 'constant' : values.some(v => v.length > 1) ? 'signal' : floor ? 'machine' : 'unknown';
     return { field, kind, values };
-  });
+  };
+  const list = keys.map(field => told(field, f => f[field] ?? ABSENT));
+  const every = what => [...new Set(groups.flat().flatMap(f => Object.keys(f[what])))].sort();
+  const isOther = f => f.kind !== 'constant';
+  // Names that came or went are told above, so only the same names in another order count here.
+  for (const at of every(ORDER)) {
+    const orders = groups.flat().map(f => f[ORDER][at]);
+    if (orders.includes(undefined) || new Set(orders.map(o => JSON.stringify(o.toSorted()))).size > 1) continue;
+    list.push(...[told(`${at} (order of names)`, f => f[ORDER][at].join(', '))].filter(isOther));
+  }
+  for (const at of every(BYTES)) {
+    if (list.some(f => isOther(f) && f.field.startsWith(at))) continue;
+    list.push(...[told(`${at} (bytes)`, f => f[BYTES][at] ?? ABSENT)].filter(isOther));
+  }
+  return list;
 }
