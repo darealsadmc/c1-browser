@@ -1,6 +1,7 @@
 #include "brave/third_party/blink/renderer/core/c1/turn_order.h"
 
 #include <algorithm>
+#include <ranges>
 #include <utility>
 
 #include "base/command_line.h"
@@ -11,14 +12,24 @@
 #include "base/task/single_thread_task_runner.h"
 #include "brave/components/c1/switches.h"
 #include "third_party/blink/public/platform/task_type.h"
+#include "third_party/blink/renderer/core/dom/document.h"
 #include "third_party/blink/renderer/core/execution_context/execution_context.h"
+#include "third_party/blink/renderer/core/frame/local_dom_window.h"
+#include "third_party/blink/renderer/platform/loader/fetch/resource_fetcher.h"
 
 namespace blink {
 namespace {
 
 // Without any progress. Then what waits longest goes first. A busy computer needs some time for the same work.
 constexpr base::TimeDelta kPatience = base::Seconds(1);
+// While an answer of the network is on its way. A large one takes long to be handed over, and what comes next may need it.
+constexpr base::TimeDelta kPatienceWhileLoading = base::Seconds(10);
+// For what did not come the last time either.
+constexpr base::TimeDelta kPatienceForLost = base::Milliseconds(100);
+// For all that never comes, in one thread. Then the order is given up, and the report says so.
+constexpr base::TimeDelta kMostWaited = base::Seconds(30);
 constexpr int kMostForced = 5;  // So often in a row; then this is another run, and waiting would only make it slow.
+constexpr int kMostStops = 200;  // Of a parser, while the same turn is next
 constexpr size_t kMostWaiting = 1000, kMostTimers = 1000, kMostEarly = 10000;
 
 bool Fast() {
@@ -46,7 +57,9 @@ void C1TurnOrder::Began(const std::string& what) {
     return;
   }
   if (tape_->Ask(what) == c1::TurnTape::When::kNow) {
-    forced_ = 0;
+    // What was let go before its turn is no sign that the page follows the recording again.
+    if (what != forced_what_) forced_ = 0;
+    forced_what_.clear();
     progress_ = base::TimeTicks::Now();
   }
   tape_->Happened(what);
@@ -67,6 +80,60 @@ bool C1TurnOrder::MustWait(ExecutionContext* context, const std::string& what, u
   if (waiting_.empty()) progress_ = base::TimeTicks::Now();
   waiting_.emplace_back(++numbers_, Waiting{context, what, task, {}});
   LookLater(base::TimeDelta());
+  return true;
+}
+
+base::TimeDelta C1TurnOrder::Patience() const {
+  if (tape_->IsNextLost()) return kPatienceForLost;
+  // A timer that is next was set by code that ran already, so no answer brings it.
+  return !tape_->next().starts_with("task ") && OpenRequests() > stuck_ ? kPatienceWhileLoading : kPatience;
+}
+
+void C1TurnOrder::Knows(ExecutionContext* context) {
+  std::erase_if(pages_, [](const auto& page) { return !page; });
+  pages_.emplace_back(context);
+}
+
+int C1TurnOrder::OpenRequests() const {
+  int open = 0;
+  const bool parser_waits = std::ranges::any_of(waiting_, [](const auto& w) { return w.second.what.starts_with("script ") || w.second.what.starts_with("parser "); });
+  for (const auto& page : pages_) {
+    if (!page || page->IsContextDestroyed()) continue;
+    auto* window = DynamicTo<LocalDOMWindow>(page.Get());
+    if (!parser_waits && window && window->document() && window->document()->Parsing()) open++;
+    if (const ResourceFetcher* fetcher = page->Fetcher()) open += fetcher->ActiveRequestCount();
+  }
+  return open;
+}
+
+bool C1TurnOrder::PassOver(const std::string& what) {
+  const bool was_lost = tape_->IsNextLost();
+  waited_ += base::TimeTicks::Now() - progress_;
+  if ((!was_lost && ++forced_ > kMostForced) || waited_ > kMostWaited) {
+    GiveUp(what);
+    return false;
+  }
+  progress_ = base::TimeTicks::Now();
+  stuck_ = OpenRequests();
+  tape_->SkipTo(what);
+  return true;
+}
+
+bool C1TurnOrder::NotYet(const std::string& what) {
+  if (!tape_ || still_ || what.empty()) return false;
+  const base::TimeTicks now = base::TimeTicks::Now();
+  if (now - frame_asked_ > kPatience) frame_.clear();
+  frame_asked_ = now;
+  // The waiting begins only now, however long ago the last turn was.
+  if (waiting_.empty() && frame_.empty()) progress_ = now;
+  stuck_ = std::min(stuck_, OpenRequests());
+  // Look() decides who goes first when others wait as well.
+  if (tape_->Ask(what) == c1::TurnTape::When::kLater && waiting_.empty() && now - progress_ >= Patience() && PassOver(what)) forced_what_ = what;
+  if (tape_->Ask(what) != c1::TurnTape::When::kLater) {
+    if (frame_ == what) frame_.clear();
+    return false;
+  }
+  frame_ = what;
   return true;
 }
 
@@ -119,13 +186,28 @@ void C1TurnOrder::Look(uint64_t look) {
     else if (Fast()) Hurry();
   }
   if (waiting_.empty()) return;
-  if (base::TimeTicks::Now() - progress_ >= kPatience) {
-    if (++forced_ > kMostForced) return GiveUp();
-    progress_ = base::TimeTicks::Now();
-    tape_->SkipTo(waiting_.front().second.what);
-    Release(waiting_.front().second);
+  stuck_ = std::min(stuck_, OpenRequests());
+  // One that was let go already is on its way, or its page stands still.
+  auto held = std::views::filter(waiting_, [](const auto& w) { return !w.second.released; });
+  if (!held.empty() && base::TimeTicks::Now() - progress_ >= Patience()) {
+    // The one that comes first in the recording, so that as little as possible is passed over.
+    auto first = std::ranges::min_element(held, {}, [&](const auto& w) { return tape_->DistanceOf(w.second.what).value_or(0); });
+    if (base::TimeTicks::Now() - frame_asked_ > kPatience) frame_.clear();
+    // A frame asks again by itself, so nobody has to be let go for it.
+    const auto before = frame_.empty() ? std::nullopt : tape_->DistanceOf(frame_);
+    if (before && *before < tape_->DistanceOf(first->second.what).value_or(0)) {
+      if (!PassOver(frame_)) return;
+      forced_what_ = std::exchange(frame_, {});
+      return LookLater(kPatienceForLost);
+    }
+    if (!PassOver(first->second.what)) return;
+    // It is still later when it is far away. Then only what never comes was passed over.
+    if (tape_->Ask(first->second.what) != When::kLater) {
+      forced_what_ = first->second.what;
+      Release(first->second);
+    }
   }
-  LookLater(kPatience / 10);
+  LookLater(kPatienceForLost);
 }
 
 void C1TurnOrder::Release(Waiting& w) {
@@ -162,7 +244,35 @@ void C1TurnOrder::Hurry() {
   if (first && shortest->is_positive()) first->hurry.Run(true);
 }
 
-void C1TurnOrder::GiveUp() {
+std::optional<bool> C1TurnOrder::ParserStops(const std::string& where, uint64_t read) {
+  if (!tape_ || tape_->done() || still_) return std::nullopt;
+  if (tape_->has_parser()) {
+    if (!next_stop_ || next_stop_->where != where || next_stop_->changes != tape_->changes()) next_stop_ = NextStop{where, tape_->changes(), tape_->StopOf(where)};
+    return next_stop_->read ? std::optional(read >= *next_stop_->read) : std::nullopt;
+  }
+  // An older recording does not say where it stopped. What runs next there tells whether it went on until the next script.
+  if (tape_->next().starts_with("script ")) return false;
+  if (std::exchange(stops_at_, tape_->changes()) != tape_->changes()) stops_ = 0;
+  return ++stops_ > kMostStops ? std::nullopt : std::optional(true);
+}
+
+std::optional<uint64_t> C1TurnOrder::ParserStopped(const std::string& where, uint64_t read) {
+  if (!FollowsParser()) return read;
+  const std::optional<uint64_t> recorded = tape_->ParserStopped(where, read);
+  std::erase(free_parsers_, where);
+  if (!recorded) {
+    free_parsers_.push_back(where);
+  } else {
+    forced_ = 0;
+    progress_ = base::TimeTicks::Now();
+  }
+  return recorded;
+}
+bool C1TurnOrder::ParserIsFree(const std::string& where) const { return std::ranges::contains(free_parsers_, where); }
+
+void C1TurnOrder::GiveUp(const std::string& instead) {
+  if (gave_up_) gave_up_.Run(std::string(tape_->next()), instead);
+  frame_.clear();
   tape_.reset();
   tape_.emplace();  // An empty one: nothing waits any more.
   for (auto& [number, w] : waiting_) Release(w);

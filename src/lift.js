@@ -104,7 +104,8 @@ const positionOf = (address, moving) => {
 };
 const HALF = 0.5;
 /** What a memory began with: a constant of the interpreter's code, or what that calculated, such as a counter. */
-export const [OWN, WORKED_OUT] = ['own', 'worked out'];
+export const OWN = 'own';
+export const WORKED_OUT = 'worked out';
 export const LOOKED = 3e6; // Steps in which a dispatcher is looked for. Behind them only new code is read
 const place = (f, i) => `${f.code.number}:${i.offset}`;
 // A variable of the interpreter whatever its scope is called: what the first pass finds holds for the second.

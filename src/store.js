@@ -174,8 +174,8 @@ export class Store {
         if (table === 'scripts') ids.set(_old, copy);
       }
     }
-    const { tape, order } = JSON.parse(row.config ?? '{}');
-    for (const hash of [tape, order]) if (hash) to.put(this.get(hash));
+    const { tape, order, unkept } = JSON.parse(row.config ?? '{}');
+    for (const hash of [tape, order, unkept]) if (hash) to.put(this.get(hash));
     return instance;
   }
   search(text) {

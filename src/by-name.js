@@ -6,8 +6,8 @@
 // write was seen, and just one name was given this value since, then the name means that slot. The first time this
 // shows only at the next read. A recording is read several times, so what was found is kept for the next pass.
 //
-// A variable that a direct eval made, `eval('var q = r * 2')`, has no slot at all. A name whose value is read by the
-// name again, with no slot known for it, is taken for one of these from the next pass on.
+// A variable that a direct eval made (`var q = r * 2` in its text) has no slot at all. A name whose value is read by
+// the name again, with no slot known for it, is taken for one of these from the next pass on.
 const VARIABLES = 'eval'; // The context that these are said to be in
 const made = new WeakMap(); // Records -> names of such variables
 const found = new WeakMap(); // Records -> Map position of the write in the trace -> { context, slot }

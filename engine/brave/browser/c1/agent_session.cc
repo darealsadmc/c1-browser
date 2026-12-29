@@ -115,6 +115,8 @@ void AgentSession::Order(const Call& call, const base::DictValue& params) {
   const std::string order = given ? *given : std::string();
   const size_t slash = order.find('/');
   const std::string name = order.substr(0, slash), what = slash == order.npos ? std::string() : order.substr(slash + 1);
+  // Whoever may read may also know that everything is there.
+  if (order == "written") return WriteOutForAgent(base::BindOnce(&AgentSession::SendState, weak_.GetWeakPtr(), call.id));
   if (order != "state") {
     if (name != "step" && !Agents::Get().control()) return Refuse(call, NotAllowed("agents may only read"));
     // Steps and rules are JSON already.
@@ -126,7 +128,11 @@ void AgentSession::Order(const Call& call, const base::DictValue& params) {
   }
   const std::optional<std::string> state = OrderOfAgent(name == "step" ? "state" : order);
   if (!state) return Refuse(call, "C1 does not take this order");
-  peer_->Send(Json(base::DictValue().Set("id", call.id).Set("result", base::DictValue().Set("state", *state))));
+  SendState(call.id, *state);
+}
+
+void AgentSession::SendState(int id, std::string state) {
+  peer_->Send(Json(base::DictValue().Set("id", id).Set("result", base::DictValue().Set("state", std::move(state)))));
 }
 
 void AgentSession::Refuse(const Call& call, std::string_view why) {

@@ -40,12 +40,13 @@ export function scriptKey(source) {
 // `parts`: [{ source, start, end }], functions that begin from `start` to before `end`; for WASM these are numbers of
 // functions. No part means everything.
 // `fetch`: { start, offset }, the function and the bytecode that reads the instructions of a VM.
-export function traceSwitch({ level = 'calls', parts = [], fetch, megabytes }) {
+export function traceSwitch({ level = 'calls', parts = [], fetch, megabytes, made }) {
   if (!LEVELS.includes(level)) throw new Error(`A trace is one of ${LEVELS.join(', ')}`);
   const rules = [
     `level=${level}`,
     ...(megabytes ? [`max=${megabytes}`] : []),
     ...(fetch ? [`fetch=${fetch.start}.${fetch.offset}`] : []),
+    ...(made ? ['made=1'] : []),
     ...parts.map(
       ({ source, key = scriptKey(source), start, end }) =>
         `script=${key}${end === undefined ? '' : `.${start}.${end}`}`,
@@ -92,6 +93,18 @@ export function madeNotes({ known, texts, unmet, unwatched, left }, all = 'every
   if (unmet.length) out.push(`${unmet.length} scripts that it made in the recording did not come again with the same text: ${some(unmet)}`); // prettier-ignore
   if (unwatched) out.push(`${unwatched} scripts that it made in the replay were not watched, because the recording does not have their text. ${all} watches every script`); // prettier-ignore
   return out;
+}
+
+/**
+ * How a replay went that was ended when it had done enough: what it did not come to is no difference. What it did read
+ * and was told otherwise is one (`others` and `unsure`, see unkept.js). Nothing ends a replay early yet (#168).
+ */
+export function soFar(report) {
+  if (!report?.able || report.same || report.real || report.exact === false) return report;
+  const { left, first, problems, unsure = [] } = report;
+  const others = (report.others ?? []).filter((x) => !x.isCut);
+  if (!left && others.length === (report.others ?? []).length) return report;
+  return { ...report, left: 0, others, same: !first && !problems.length && !others.length && !unsure.length };
 }
 
 /** Why a replay has no trace of the script, for its error. */

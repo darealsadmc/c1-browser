@@ -47,6 +47,14 @@ class TraceOut {
     if (host_.now && writer_.last() != after_) Flush();
     after_ = size() ? after_ : writer_.last();
   }
+  // For a record of the hook that belongs to no moment, such as the names of a scope: the block goes on behind it. A page makes tens of
+  // thousands of scopes, and each would end a block otherwise.
+  template <typename Write>
+  void Beside(Write write) {
+    const bool goes_on = writer_.last() == after_;
+    write();
+    if (goes_on) after_ = writer_.last();
+  }
   void Flush() {
     const std::vector<uint8_t> bytes = std::exchange(out_.out(), {});
     if (!bytes.empty() || (ended_ && !said_)) {

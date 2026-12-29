@@ -51,8 +51,9 @@ one, so the slowness cannot be measured; the depth can.
 | Rule | Meaning |
 |---|---|
 | level | `calls`, `calls+natives`, `accesses` (level A), `steps` (level B), `program` or `wasm` |
-| script | Length and FNV-1a of the script's text or the module's bytes, then optionally the range in which functions begin. May come more than once; none means everything |
-| fetch | Start of a function and offset of a bytecode in it: this is where the VM reads its program. Your tag, it overrides the finder |
+| script | Length and FNV-1a of the script's text or the module's bytes, then optionally the range in which functions begin. May come more than once; none means everything. All of it is in the recorded text: the script is also found when the page gives it another text in this run, see [REPLAY.md](REPLAY.md), "Matching" |
+| made | `1` adds what these scripts make, at any depth |
+| fetch | Start of a function and offset of a bytecode in it: this is where the VM reads its program, in the first script named. Your tag, it overrides the finder |
 | max | Megabytes for each thread. A trace that reaches it ends early and says so (`Flags` 1 on its last block) |
 
 `src/trace-run.js` writes the switch and runs the replay; `c1 trace` and the verb `trace` give the numbers.
@@ -92,6 +93,9 @@ entries fit exactly, and says how many bytes it passed over (`src/step-count.js`
 
 - Windows on x64 only: the stub is assembly.
 - `steps` and `accesses` give objects numbers and keep them alive for that. `WeakRef` and `FinalizationRegistry` then behave differently.
+- A built-in function that is bound or behind a Proxy has the name of the function that runs, with the receiver and arguments that it gets.
+  Not when the Proxy has a trap for calls: then the code of the trap decides. A trap that is a built-in function itself, such as
+  `{ apply: Reflect.apply }`, is not written.
 - What a built-in function does inside, such as `Array.prototype.sort`, is one call. Calls it makes back into chosen functions are there
   and marked as not direct.
 - A program kept in a typed array whose length can change is not copied. There is no copy at the end of the run, only at the first read and

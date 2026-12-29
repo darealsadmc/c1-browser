@@ -14,6 +14,7 @@
 #include "base/memory/raw_ptr.h"
 #include "base/memory/raw_ref.h"
 #include "brave/components/c1/answers.h"
+#include "brave/components/c1/made_scripts.h"
 #include "brave/components/c1/record_format.h"
 #include "brave/third_party/blink/renderer/core/c1/stops.h"
 #include "brave/v8/include/v8-c1.h"
@@ -55,6 +56,8 @@ class C1Answers {
     virtual std::string PathOf(ExecutionContext*) = 0;
     virtual C1Tape TakeTape(const String& address, bool worker, const std::string& path) = 0;
     virtual void TakeOrder(const mojo_base::BigBuffer& order) = 0;
+    // Which recorded script each script of this thread is. Lives as long as the recorder.
+    virtual const c1::MadeScripts& Scripts() = 0;
   };
   // Who is asked. No script runs while one of these exists.
   struct Asked {
@@ -71,6 +74,8 @@ class C1Answers {
   explicit C1Answers(Recorder& recorder);
   ~C1Answers();
 
+  // Takes the tape of a page that has not asked for anything yet.
+  void Prepare(const Asked&);
   void OnCall(const Asked&, const v8::c1::ApiCall&);
   void OnBuiltin(const Asked&, std::string_view api, v8::c1::BuiltinRead&);
   double OnNumber(const Asked&, std::string_view api, double real);

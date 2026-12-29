@@ -145,6 +145,13 @@ class RingReader {
     corrupt_ = true;
     return ReadResult::kCorrupt;
   }
+  // Everything that was begun up to now ends before this place, unless the page lies about it: then the place is at most one ring away.
+  uint64_t begun() const {
+    const uint64_t ahead = header_->head.load(std::memory_order_acquire) - tail_;
+    return tail_ + (ahead > capacity_ ? capacity_ : ahead);
+  }
+  // Whether everything before a place has been read.
+  bool HasRead(uint64_t place) const { return tail_ >= place; }
   uint64_t dropped() const { return header_->dropped.load(std::memory_order_relaxed); }
   uint64_t counting() const { return header_->counting.load(std::memory_order_relaxed); }
 

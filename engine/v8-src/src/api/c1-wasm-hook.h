@@ -10,7 +10,8 @@
 
 // Calls between JavaScript and WebAssembly. V8 has one shared wrapper for each direction, and compiles faster ones for functions that are
 // called often. Every function has a budget of calls until then. A function made while recording gets a negative budget instead: it
-// keeps the shared wrapper, and that wrapper tells the recorder. Without recording the wrappers only compare a number they load anyway.
+// keeps the shared wrapper, and that wrapper tells the recorder. The recorder can let calls pass, see LetWasmCallsPass(): then the wrapper
+// only counts the budget up to -1. Without recording the wrappers only compare a number they load anyway.
 namespace v8::internal {
 
 class Isolate;

@@ -8,6 +8,7 @@ source_set("c1") {
     "api_calls.h",
     "causes.h",
     "cookie_recorder.h",
+    "made_scripts.h",
     "record_format.h",
     "switches.h",
     "tapes.h",

@@ -54,9 +54,35 @@ void Hostile() {
   auto big = w.Begin(Kind::kHostRead, 1, 6); for (int i = 0; i < 600; i++) big.U64(Id::kCount, i); CHECK(!big.Commit());
 }
 
+// A value that is longer than the ring arrives whole when somebody waits for the reader. Without that, most of it is lost.
+RingReader* emptied = nullptr;
+size_t arrived = 0;
+void Empty() {
+  uint32_t kind; std::vector<uint8_t> record;
+  while (emptied->Read(kind, record) == ReadResult::kRecord) {
+    Envelope e; std::vector<Field> fields;
+    CHECK(ParseRecord(record, e, fields));
+    if (static_cast<Kind>(kind) == Kind::kBlobPart) arrived += fields.back().bytes.size();
+  }
+}
+void LongValues() {
+  constexpr uint64_t kCapacity = 4 << 20;
+  const std::string code(10 << 20, 'c');
+  for (const bool waits : {false, true}) {
+    Memory m(kCapacity); RingReader reader(m.p, kCapacity);
+    StreamWriter writer(RingWriter(m.p, kCapacity), 1);
+    emptied = &reader; arrived = 0;
+    if (waits) writer.WaitBetween(Empty);
+    writer.Begin(Kind::kFunctionCode, 1, 1).Latin1(Id::kValue, code).Commit();
+    Empty();
+    CHECK((arrived == code.size()) == waits);
+  }
+}
+
 int main(int argc, char** argv) {
   CHECK(Crc32(std::vector<uint8_t>{'1', '2', '3', '4', '5', '6', '7', '8', '9'}) == 0xCBF43926u);
   Hostile();
+  LongValues();
   const auto full = Sample(1 << 16), lossy = Sample(1 << 11);
   CHECK(lossy.size() < full.size());
   if (argc > 1) for (auto& [name, data] : {std::pair<const char*, const std::vector<uint8_t>&>{"full.c1rec", full}, {"lossy.c1rec", lossy}}) {

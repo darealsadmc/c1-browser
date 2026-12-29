@@ -10,7 +10,7 @@ import { findBrave } from '../src/browser.js';
 import { callEvents, callGraph, leavesOutBound, programsOf, wasmEvents } from '../src/call-trace.js';
 import { capture } from '../src/capture.js';
 import { readRecording } from '../src/recording.js';
-import { codesOf } from '../src/shadow.js';
+import { Shadow, codesOf, stepsOf } from '../src/shadow.js';
 import { Store } from '../src/store.js';
 import { harness } from '../src/verbs.js';
 import { traceRun } from '../src/trace-run.js';
@@ -144,6 +144,31 @@ test('only the chosen function, with every bytecode and the names closures share
       [3, [3, 3, 1, 3, 4, 0]],
     ],
   );
+});
+
+// The page and its frame share one script in one thread, so V8 has the code once and each has functions of its own.
+test('every step belongs to the page, the frame or the worker that ran it', options, async () => {
+  const { store, id } = await record();
+  const { recording } = await traceRun(store, id, { level: 'steps', parts: [{ source: VM }] });
+  const threadOf = (r) => `${r.process}:${r.stream}`;
+  const urls = new Map();
+  for (const r of recording.records)
+    // Code of the browser itself has a realm without an address.
+    if (r.kind === 'RealmBegin' && r.fields.url) urls.set(`${threadOf(r)}:${r.realm}`, new URL(r.fields.url).pathname);
+  const calls = {};
+  for (const [thread, records] of Map.groupBy(recording.records, threadOf)) {
+    if (!records.some((r) => r.kind === 'Steps')) continue;
+    const pages = new Map(records.filter((r) => r.kind === 'FunctionCode').map((r) => [r.fields.object, r.realm]));
+    const shadow = new Shadow(records, {
+      enter: ({ code }) => {
+        const url = urls.get(`${thread}:${pages.get(code.number)}`);
+        if (code.name === 'fib') calls[url] = (calls[url] ?? 0) + 1;
+      },
+    });
+    shadow.run(stepsOf(records));
+    assert.equal(shadow.odd, 0);
+  }
+  assert.deepEqual(calls, { '/': 1973, '/frame': 1973, '/worker.js': 1973 });
 });
 
 test('calls and memory of a WASM module', options, async () => {

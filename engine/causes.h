@@ -24,6 +24,9 @@ enum class CauseType : uint64_t {
   kMessage = 5,   // Another window, worker or port sent something
   kSeveral = 6,   // Several answers came at once; which of them let the code go on is not known
   kScript = 7,    // A script ran for the first time
+  // No code of the page. These two stand in the order of its turns, so that a replay can do them at the same moment.
+  kParser = 8,    // "stops 1234": it has read so many tags of the document and lets other work go first. "goes on"
+  kNetwork = 9,   // An answer has arrived as a whole, or failed: its address
 };
 
 // One per thread.

@@ -129,6 +129,7 @@ class C1Answers::Realm : public c1::AnswerSink {
   // Says whether the page is given the recorded one.
   template <typename Place, typename Put>
   bool Replay(const Asked& asked, const Api& api, c1::Answer& answer, Place place, Put put, bool anything) {
+    TellOfTape();
     if (!tape_) return false;
     auto [match, run] = tape_->Next(api.name, place);
     const double real = answer.number;
@@ -152,7 +153,7 @@ class C1Answers::Realm : public c1::AnswerSink {
 
   template <typename Place>
   uint64_t Keep(const Asked& asked, const Api& api, c1::Answer answer, bool real, Place place) {
-    return log_.Add(asked.key, std::move(answer), real, Now(), [&] { return std::string_view(api.name); }, place);
+    return log_.Add(asked.key, std::move(answer), real, Now, [&] { return std::string_view(api.name); }, place);
   }
   void Flush() { log_.Flush(); changed = false; }
 
@@ -190,14 +191,21 @@ class C1Answers::Realm : public c1::AnswerSink {
     if (taken.answers) {
       bytes_ = std::move(taken.answers);
       tape_.emplace();
+      tape_->Follow(owner_->recorder_->Scripts());
       // What comes before the damage can still be used; what is missing then is reported call by call.
       if (!tape_->Load(base::span(*bytes_))) tape_damaged_ = true;
     }
-    if (!tape_ || taken.similar) {
+    similar_ = taken.similar;
+    if (tape_damaged_) owner_->recorder_->writer().Begin(Kind::kDivergence, number_, Now()).Latin1(Id::kReason, "a tape is damaged").Commit();
+  }
+
+  // Only when the page asks: one that never does is no difference.
+  void TellOfTape() {
+    if (std::exchange(told_, true)) return;
+    if (!tape_ || similar_) {
       auto r = owner_->recorder_->writer().Begin(Kind::kDivergence, number_, Now());
       r.U64(Id::kType, static_cast<uint64_t>(tape_ ? Match::kSimilarPage : Match::kUnknownPage)).Latin1(Id::kApi, "").Latin1(Id::kUrl, url_.Utf8()).Commit();
     }
-    if (tape_damaged_) owner_->recorder_->writer().Begin(Kind::kDivergence, number_, Now()).Latin1(Id::kReason, "a tape is damaged").Commit();
   }
 
   // Once the recorded readings are used up, a clock goes on from the last one. Real time can lie before it, and code that waits for a
@@ -246,7 +254,7 @@ class C1Answers::Realm : public c1::AnswerSink {
   const uint32_t number_;
   const String url_;
   const std::string path_;
-  bool introduced_ = false, tape_damaged_ = false;
+  bool introduced_ = false, tape_damaged_ = false, similar_ = false, told_ = false;
   uint32_t taken_ = 0;
   std::optional<mojo_base::BigBuffer> bytes_;  // The tape reads from here.
   std::optional<c1::AnswerTape> tape_;
@@ -283,6 +291,8 @@ C1Answers::Realm& C1Answers::RealmOf(const Asked& asked) {
   if (!std::exchange(realm.changed, true)) changed_.push_back(&realm);
   return realm;
 }
+
+void C1Answers::Prepare(const Asked& asked) { RealmOf(asked); }
 
 auto C1Answers::PlaceOf(const Asked& asked) {
   return [this, &asked, known = std::optional<std::optional<c1::StackFrame>>()]() mutable {
@@ -330,13 +340,14 @@ void C1Answers::OnCall(const Asked& asked, const v8::c1::ApiCall& call) {
     it = apis_.find(asked.key);
   }
   const Api& api = it->second;
-  // Looking at an object counts as a call into V8, which wants to know what to do with waiting promises: leave them.
-  v8::MicrotasksScope leave(isolate->GetCurrentContext(), v8::MicrotasksScope::kDoNotRunMicrotasks);
   if (call.threw) {
     Answer(asked, api, {AnswerKind::kThrew, 0, {}}, [](const c1::Answer&) { return false; });
     return;
   }
   const auto& info = *call.info;
+  // Looking at an object or making one counts as a call into V8, which wants to know what to do with waiting promises: leave them.
+  std::optional<v8::MicrotasksScope> leave;
+  if (C1Replaying() || info.GetReturnValue().Get()->IsObject()) leave.emplace(isolate->GetCurrentContext(), v8::MicrotasksScope::kDoNotRunMicrotasks);
   std::optional<base::span<uint8_t>> filled = Filled(isolate, info, api.filled, api.image);
   Answer(asked, api, filled ? Bytes(*filled) : Read(isolate, info.GetReturnValue().Get()), [&](const c1::Answer& recorded) {
     if (filled) {
