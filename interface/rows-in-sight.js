@@ -39,6 +39,13 @@ export function fillRows(box, { list, count, from, to, make, textsOf, partsOf })
     const row = box.contains(node) && rowIn(box, node);
     if (row && (node === document.activeElement || !marked.isCollapsed)) rows.set(numbers.get(row), row);
   }
+  // So does the row that was clicked last, also when a site adds rows: Shift and a click mark from there.
+  const clicked = marked.isCollapsed && box.contains(marked.anchorNode) && rowIn(box, marked.anchorNode);
+  const at = numbers.get(clicked);
+  if (at < count && (at < from || at >= to)) {
+    if (!isSame) morph(clicked, make(at));
+    rows.set(at, clicked);
+  }
   for (let n = from; n < to; n++) {
     const old = had.get(n);
     if (old && isKept(old)) rows.set(n, old);
@@ -53,10 +60,10 @@ export function fillRows(box, { list, count, from, to, make, textsOf, partsOf })
   }
   for (const [n, row] of had) if (rows.get(n) !== row) row.remove();
   // An element that is taken out and put back loses its mark, so those that stay are not moved.
-  let at = box.firstChild;
+  let next = box.firstChild;
   for (const n of [...rows.keys()].sort((a, b) => a - b)) {
-    if (rows.get(n) === at) at = at.nextSibling;
-    else box.insertBefore(rows.get(n), at);
+    if (rows.get(n) === next) next = next.nextSibling;
+    else box.insertBefore(rows.get(n), next);
   }
   if (all) selectAll(box);
 }

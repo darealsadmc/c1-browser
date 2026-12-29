@@ -20,7 +20,7 @@ const middleOf = (find) => `(() => {
   const node = ${find};
   if (!node) return null;
   const { left, top, width, height } = node.getBoundingClientRect();
-  return width ? [Math.round(left + Math.min(width / 2, 60)), Math.round(top + height / 2)] : null;
+  return width ? [Math.round(left + Math.min(width / 2, 200)), Math.round(top + height / 2)] : null;
 })()`;
 async function click(page, find) {
   const [x, y] = await until(find, () => page(middleOf(find)), Array.isArray);
@@ -61,6 +61,40 @@ for (const view of ['Network', 'Trace', 'Code'])
       assert.equal(await c1('String(getSelection()).length'), 0, `after ${way}`);
     }
     assert.ok((await c1(scrolled)) > 1000, 'it did scroll');
+  });
+
+// The number of the row at a height, and how many rows are marked, as they would be copied.
+const numberAt = (y) => `(() => {
+  const box = document.elementFromPoint(400, ${y}).closest('#view .rows, #view .lines');
+  return Math.floor((${y} - box.getBoundingClientRect().top) / (box.matches('.lines') ? 18 : 24));
+})()`;
+const copiedLines = `(() => {
+  const data = new DataTransfer();
+  dispatchEvent(new ClipboardEvent('copy', { clipboardData: data }));
+  return data.getData('text/plain').split('\\n').length;
+})()`;
+for (const view of ['Network', 'Trace', 'Code'])
+  test(`${view}: Shift and a click mark from the last click on`, { skip, timeout: 60000 }, async (t) => {
+    const c1 = await opened(t, view);
+    const [x, y] = await click(c1, rowAt(2));
+    const from = await c1(numberAt(y));
+    for (const way of [1200, 1200]) {
+      await wheel(c1, [x, y], way);
+      await wait(400); // Requests of the site as well
+    }
+    const to = await c1(numberAt(y));
+    assert.ok(to - from > 45, `${from} to ${to}`);
+    for (const type of ['mousePressed', 'mouseReleased'])
+      await c1.send('Input.dispatchMouseEvent', {
+        type,
+        x,
+        y,
+        button: 'left',
+        buttons: 1,
+        clickCount: 1,
+        modifiers: 8,
+      });
+    assert.equal(await c1(copiedLines), to - from + 1);
   });
 
 test('a paused view does what the person asks for, and only that', { skip, timeout: 60000 }, async (t) => {
