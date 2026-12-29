@@ -1,9 +1,9 @@
 // Code to read: laid out, with folds, search, and marks where something was recorded. Only the lines in sight exist, so
 // a script of megabytes scrolls like a short one. A place is always a place in the file.
-import { CONTINUED, INDENT, lineAt, piecesOf, textOf } from './code-layout.js';
+import { CONTINUED, INDENT, lineAt, piecesOf, textOf, textOfLine } from './code-layout.js';
 import { lineOf, within, wordAt } from './code-line.js';
 import { bytes, count, el } from './format.js';
-import { morphChildren } from './morph.js';
+import { fillRows } from './rows-in-sight.js';
 
 const ROW = 18;
 const NOTHING = { sites: [], calls: [], functions: [] };
@@ -173,13 +173,18 @@ export class CodeView {
     const above = Math.max(0, -top);
     const high = Math.max(0, Math.min(clientHeight, innerHeight - top) - above);
     const first = Math.max(0, Math.floor((scrollTop + above) / ROW) - 4);
-    const shown = this.#rows.slice(first, first + Math.ceil(high / ROW) + 8);
-    const lines = shown.map((line, k) => {
-      const node = lineOf(this.#doc, line, this.#state, this.#marks, this.#on);
-      node.style.top = `${(first + k) * ROW}px`;
+    const rows = this.#rows;
+    const to = Math.min(rows.length, first + Math.ceil(high / ROW) + 8);
+    const make = (n) => {
+      const node = lineOf(this.#doc, rows[n], this.#state, this.#marks, this.#on);
+      node.style.top = `${n * ROW}px`;
       return node;
+    };
+    fillRows(this.rows, {
+      ...{ list: rows, count: rows.length, from: Math.min(first, to), to, make },
+      textsOf: (n) => [textOfLine(this.#doc.text, this.#doc.layout, rows[n], this.#state)],
+      partsOf: (node) => [node.querySelector('.text')],
     });
-    morphChildren(this.rows, el('div', {}, ...lines));
   }
   // The row a line is in; one inside a fold is where the fold is.
   #rowOf(line) {
