@@ -5,12 +5,18 @@ import path from 'node:path';
 import test from 'node:test';
 import globals from 'globals';
 import { interfaceFiles } from '../scripts/interface.js';
+import { parse } from '../src/scopes.js';
 
 const TAKEN = { ...globals.browser, ...globals.worker };
 
-test('nothing the page exports or imports hides something of the browser', () => {
-  const files = [...interfaceFiles().values()].map(String).filter((f) => f.endsWith('.js'));
+const files = [...interfaceFiles().values()].map(String).filter((f) => f.endsWith('.js'));
+
+test('every file of the page can be read, also with what it imports', () => {
   assert.ok(files.length > 20);
+  for (const file of files) assert.doesNotThrow(() => parse(fs.readFileSync(file, 'utf8')), path.basename(file));
+});
+
+test('nothing the page exports or imports hides something of the browser', () => {
   const hidden = files.flatMap((file) => {
     const code = fs.readFileSync(file, 'utf8');
     const exported = [...code.matchAll(/^export (?:async )?(?:const|let|function\*?|class) (\w+)/gm)].map((m) => m[1]);

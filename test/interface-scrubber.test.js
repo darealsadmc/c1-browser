@@ -46,7 +46,13 @@ test('the views show the state at a chosen moment, and events can be stepped thr
 
   await c1("document.getElementById('head').click()");
   await until('the end again', () => c1("document.querySelectorAll('.row[data-later]').length"), n => n === 0);
-  await c1(drag(0.3, 0.7));
+  // Halfway between two readings on each side, since nobody knows how long the page took to load.
+  const [first, middle, last] = await c1("[...document.querySelectorAll('#view .row')].map(r => Number(r.children[0].innerText))");
+  // The strip says which second is under the pointer; at its right edge that is the end.
+  await c1(`(() => { const c = document.getElementById('strip-chart'), r = c.getBoundingClientRect();
+    c.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: r.right, clientY: r.top + 5 })); })()`);
+  const end = Number.parseFloat(await c1(textOf('tip')));
+  await c1(drag((first + middle) / 2 / end, (middle + last) / 2 / end));
   await until('only the range', () => c1(textOf('view')), s => /hardwareConcurrency/.test(s) && !/language|Screen\.width/.test(s));
   assert.equal(await c1("document.getElementById('span').value"), 'drag');
 });

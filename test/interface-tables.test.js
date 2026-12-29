@@ -17,9 +17,10 @@ const table = `[...document.querySelectorAll('#view .row')].map((r) => [...r.chi
 const heads = `[...document.querySelectorAll('#view .head button')].map((b) => b.innerText)`;
 const detail = `document.getElementById('detail').innerText`;
 
+// Wide enough for every column that is there without being asked for.
 async function open(t) {
   const home = await serve(t, SITE);
-  const browser = await start(t);
+  const browser = await start(t, { args: ['--window-size=1400,900'] });
   await browser.open(`${home}/`);
   return { browser, c1: await browser.open('chrome://c1/#Scripts') };
 }

@@ -1,5 +1,5 @@
 // One text, and every place of the recording that holds it. The work is in src/search.js, here are field and table.
-import { count, el, file, fnOf, opOf, since, spot, targetOf } from './format.js';
+import { fileOf, count, el, fnOf, opOf, since, spot, targetOf } from './format.js';
 import { grid } from './grid.js';
 import { viewBar } from './views.js';
 
@@ -26,7 +26,7 @@ function marked(near = '', { asked, exact, before }) {
   return el('span', {}, `${at > before ? '…' : ''}${lead}`, el('mark', {}, near.slice(at, at + wanted.length)), near.slice(at + wanted.length));
 }
 
-const targetIn = (r, item) => (r.group === 'code' ? file(r.who.url, r.who.script) : targetOf(item));
+const targetIn = (r, item) => (r.group === 'code' ? fileOf(r.who) : targetOf(item));
 const whereIn = (r) => [r.where, r.field].filter(Boolean).join(' ');
 const callerOf = (r, item) => (r.group === 'code' ? r.who : item?.who);
 

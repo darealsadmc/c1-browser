@@ -5,7 +5,7 @@ import test from 'node:test';
 import { pageModule } from './page-files.js';
 
 const { asCurl, asFetch, dump } = await pageModule('copy.js');
-const { filterOf, only } = await pageModule('filter.js');
+const { filterOf, only, termsOf } = await pageModule('filter.js');
 const { spot } = await pageModule('format.js');
 
 const who = { url: 'https://cdn.example/a/chunk.js', script: 54, line: 1, column: 246220, fn: 'apply' };
@@ -21,9 +21,20 @@ test('a filter takes words, fields, numbers, patterns and exclusions', () => {
   for (const [query, expected] of Object.entries({
     '': [1, 2, 3, 4], webgl: [1], 'example get': [1, 3], 'host:collect': [2], 'host:collect -status:4xx': [], 'status:4xx': [2], 'status:200': [3], 'down:>10k': [3], 'up:>=12k': [2], 'took:<10': [3],
     'script:54': [1, 2], 'script:chunk': [1, 2], 'fn:apply -kind:take': [2], 't:>=3000': [3, 4], 'cat:"webgl and"': [1], '-type:font kind:send': [2], '/get(Parameter|Extension)/': [1], 'value:nvidia': [1], 'args:37446': [1], 'op:post': [2],
-    'kind:': [1, 2, 3, 4], 'status:abc': [], 'https://shop': [3], '/[/': [], 'VM70': [4],
+    'kind:': [1, 2, 3, 4], 'https://shop': [3], 'VM70': [4],
+    '/WebGL and/': [1], '/webgl and gpu$/ /angle \\(/': [1], '-/webgl and/ kind:send': [2, 3], '"webgl and"': [1], '-"webgl and"': [2, 3, 4], '"webgl and': [1], 'cat:"webgl and': [1], '"kind:send"': [], '/v1 /font': [], '/font.woff2': [3],
+    // What cannot be understood leaves everything as it is.
+    'status:abc': [1, 2, 3, 4], '/[/': [1, 2, 3, 4], '/[/ kind:store': [4],
   })) assert.deepEqual(ids(query), expected, query);
   assert.equal(only('cat', 'WebGL and GPU'), 'cat:"WebGL and GPU"');
+});
+
+test('a filter says which of its words it does not understand', () => {
+  const said = query => termsOf(query).map(t => [t.text, t.problem]);
+  assert.deepEqual(said('kind:send status:abc'), [['kind:send', undefined], ['status:abc', 'status: takes a number such as 200, 4xx or >10k']]);
+  const [[text, problem], ...rest] = said('/a (b/ x');
+  assert.deepEqual([text, rest.length], ['/a (b/', 1]);
+  assert.match(problem, /Unterminated group/);
 });
 
 test('code is named by file, line and column, or like DevTools when it has no address', () => {

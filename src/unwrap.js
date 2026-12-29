@@ -109,13 +109,11 @@ const DIGEST = /^(?:[\da-f]{32}|[\da-f]{40}|[\da-f]{64}|[\da-f]{128})$/i;
 const isSealed = (text) =>
   text.length >= SEALED && !DIGEST.test(text) && !!coded(text) && /\d/.test(text) && /[a-z]/i.test(text);
 
-// 40 letters that nothing opened: base64 or hex of something, or a random name.
-const CLOSED = /^[\w+/-]{40,}={0,2}$/;
 // Whether a body can be read as it is: `as` JSON or form, and `closed` are the fields whose values cannot.
 export function readable(text) {
   const how = open(text)?.how;
   if (how !== 'JSON' && how !== 'form') return undefined;
-  const closed = leaves(text).filter((l) => !l.opened && CLOSED.test(l.text));
+  const closed = leaves(text).filter((l) => l.sealed);
   return { as: how, closed: closed.map((l) => l.at) };
 }
 
