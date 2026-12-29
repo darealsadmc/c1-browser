@@ -7,7 +7,8 @@
 #naved::before { clip-path: polygon(0 5%, 34% 5%, 34% 95%, 0 95%, 0 5%, 46% 5%, 46% 21%, 100% 21%, 100% 5%, 46% 5%, 46% 42%, 100% 42%, 100% 58%, 46% 58%, 46% 42%, 46% 79%, 100% 79%, 100% 95%, 46% 95%, 46% 5%); }
 /* The list of views. Folded and in the sidebar only its icons are there. */
 #tabs { grid-area: 1 / 1 / -1 / 2; display: flex; flex-direction: column; gap: 14px; width: 40px; padding: 8px 5px; overflow: hidden auto; scrollbar-width: none; border-right: 1px solid var(--rule); }
-#tabs [role="group"] { display: grid; gap: 2px; }
+#tabs .part { display: grid; gap: 1px; }
+#tabs .part + .part { margin-top: 9px; }
 #tabs h2 { display: none; padding: 0 9px 4px; color: var(--soft); font: 600 11px/16px "Inter Variable", Inter, system-ui, sans-serif; }
 #tabs button { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 7px; border-radius: 7px; color: var(--soft); font-weight: 500; white-space: nowrap; }
 #tabs button span { display: none; }

@@ -1,6 +1,6 @@
 // The filter field. Words must all fit; a minus excludes. A word can name a field:
 //   host:cloudflare status:4xx down:>10k api:getParameter -type:font fn:apply script:54 /regular expression/
-import { failure, file, host, opOf, reading, targetOf, valueOf } from './format.js';
+import { fileOf, failure, host, opOf, reading, targetOf, valueOf } from './format.js';
 
 const FIELDS = {
   op: i => opOf(i), kind: i => i.kind, api: i => (i.kind === 'take' ? reading(i) : ''), value: valueOf, args: i => i.args?.join(' ') ?? '', fn: i => i.who?.fn ?? '',
@@ -20,7 +20,7 @@ function numeric(of, text) {
   return (i, start) => fits(of(i, start) ?? NaN);
 }
 
-const everything = i => [opOf(i), targetOf(i), valueOf(i), i.who?.fn, file(i.who?.url, i.who?.script), i.who?.url, i.url, i.group, i.domain].filter(Boolean).join('\n').toLowerCase();
+const everything = i => [opOf(i), targetOf(i), valueOf(i), i.who?.fn, i.who && fileOf(i.who), i.who?.url, i.url, i.group, i.domain].filter(Boolean).join('\n').toLowerCase();
 const has = (of, text) => i => String(of(i)).toLowerCase().includes(text);
 
 function term(text) {

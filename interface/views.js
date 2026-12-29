@@ -1,27 +1,25 @@
 // The views. Each gets the items that pass the filters and gives back elements; the rows are all made by grid.js.
-import { SLICES } from './column-menu.js';
+import { COPIES_FROM, SLICES } from './column-menu.js';
 import { callsIn, callsOf } from './counts.js';
 import { only } from './filter.js';
 import { barred, grid } from './grid.js';
 import { mostTelling, PARTIES } from './parties.js';
 import { ON, matches, stopRule } from './rules.js';
-import { KINDS, OTHER_KINDS, bytes, clock, count, el, failure, file, fnOf, host, millis, opOf, reading, nameAndPlace, resultOf, since, spot, targetOf, valueOf } from './format.js';
+import { KINDS, OTHER_KINDS, bytes, clock, count, el, failure, file, fnOf, host, millis, opOf, reading, codeName, nameAndPlace, resultOf, since, spot, targetOf, valueOf } from './format.js';
 
 const sum = (list, of) => list.reduce((n, i) => n + (of(i) ?? 0), 0);
 const by = (items, kind) => items.filter(i => i.kind === kind);
 const maximum = (rows, of) => rows.reduce((n, r) => Math.max(n, of(r)), 0) || 1;
 // Its own name first: in a narrow column the end of a long address is what tells two apart.
-const named = (url, script) => {
-  const [name, from] = nameAndPlace(url, script);
-  return el('span', {}, name, el('span', { class: 'soft' }, `  ${from}`));
-};
+const inTwo = ([name, from]) => el('span', {}, name, el('span', { class: 'soft' }, `  ${from}`));
+const named = url => inTwo(nameAndPlace(url));
 const narrow = app => app.room < 500;
 const button = (text, onclick, more = {}) => el('button', { class: 'plain', type: 'button', onclick, ...more }, text);
 const itemRow = app => i => ({ 'data-id': i.id, chosen: app.state.chosen === i.id });
 
 // One line above a table: a choice, numbers, and what can be done with all rows.
 export function viewBar(app, name, choices, facts, ...more) {
-  const small = app.room < 500; // Then the menu of the columns has the copies
+  const small = app.room < COPIES_FROM; // Then the menu of the columns has the copies
   return el('div', { class: 'toolbar', 'data-key': 'toolbar' },
     choices && el('div', { class: 'chips', role: 'group' }, ...choices.map(([title, on, choose, n]) => el('button', { type: 'button', 'aria-pressed': String(on), onclick: choose }, title, n !== undefined && el('span', { class: 'soft' }, ` ${count(n)}`)))),
     el('span', { class: 'facts cut soft', title: facts }, facts), ...more.filter(Boolean),
@@ -113,6 +111,7 @@ const pathOf = i => {
   const u = URL.parse(i.url);
   return u ? `${u.pathname}${u.search}` : i.url;
 };
+const APART = 900; // Host and path have a column of their own from here
 export function network(app, items) {
   const all = by(items, 'send');
   const list = all.filter(SHOW[app.state.show][1]);
@@ -126,8 +125,8 @@ export function network(app, items) {
       T(app),
       { key: 'method', title: 'Method', width: '58px', from: 500, value: i => i.method },
       { key: 'status', title: 'Status', width: '52px', num: true, value: i => i.status, text: i => failure(i) ?? i.status ?? '…', bad: i => i.error || i.status >= 400 },
-      { key: 'host', title: 'Host', width: 'minmax(0, 0.8fr)', from: 700, value: i => host(i.url) },
-      { key: 'path', title: 'Path', width: 'minmax(0, 2fr)', value: pathOf, text: i => (app.room < 700 ? file(i.url) : pathOf(i)), cell: i => (app.room < 700 ? named(i.url) : pathOf(i)) },
+      { key: 'host', title: 'Host', width: 'minmax(0, 0.8fr)', from: APART, value: i => host(i.url) },
+      { key: 'path', title: 'Path', width: 'minmax(0, 2fr)', value: pathOf, text: i => (app.room < APART ? file(i.url) : pathOf(i)), cell: i => (app.room < APART ? named(i.url) : pathOf(i)) },
       { key: 'party', title: 'Party', width: '96px', from: 1000, soft: true, value: i => PARTIES[i.party] ?? '' },
       { key: 'type', title: 'Type', width: '52px', from: 700, soft: true, value: i => i.holds ?? i.type },
       { key: 'up', title: 'Up', width: '64px', num: true, from: 450, value: i => i.sent || null, text: i => (i.sent ? bytes(i.sent) : '') },
@@ -184,11 +183,11 @@ const SCRIPT_COLUMNS = app => {
   const { most } = app;
   return [
     { key: 'id', title: 'Id', width: '46px', num: true, soft: true, from: 500, value: s => (typeof s.id === 'number' ? s.id : null), text: s => (typeof s.id === 'number' ? s.id : '') },
-    { key: 'url', title: 'Script', width: 'minmax(0, 2fr)', value: s => file(s.url, s.id), cell: s => named(s.url, s.id) },
+    { key: 'url', title: 'Script', width: 'minmax(0, 2fr)', value: s => codeName(s).join('  '), cell: s => inTwo(codeName(s)) },
     { key: 'kind', title: 'Kind', width: '66px', from: 700, soft: true, value: s => s.kind },
     app.state.part === 'scripts' && { key: 'copies', title: '×', about: 'How often it was compiled, and how many different texts that were', width: '44px', num: true, value: s => (s.copies > 1 ? s.copies : null), text: s => (s.copies > 1 ? `${s.copies}${s.texts.size > 1 ? `/${s.texts.size}` : ''}` : '') },
     { key: 'size', title: 'Size', width: '62px', num: true, value: s => s.size, text: s => (s.size === undefined ? '' : bytes(s.size)) },
-    { key: 'ms', title: 'CPU', width: narrow(app) ? '60px' : '96px', num: true, value: s => s.ms || null, text: s => (s.ms ? millis(s.ms) : ''), cell: s => barred('run', s.ms / most, s.ms ? millis(s.ms) : '') },
+    app.isSampled && { key: 'ms', title: 'CPU', width: narrow(app) ? '60px' : '96px', num: true, value: s => s.ms || null, text: s => (s.ms ? millis(s.ms) : ''), cell: s => barred('run', s.ms / most, s.ms ? millis(s.ms) : '') },
     { key: 'apis', title: 'APIs', width: '38px', num: true, value: s => s.apis.size || null, text: s => blank(s.apis.size) },
     { key: 'party', title: 'Party', width: '92px', soft: true, from: 1000, value: s => PARTIES[s.party] ?? '' },
     { key: 'calls', title: 'Calls ≥', about: ATLEAST, width: '58px', num: true, from: 700, value: s => s.calls || null, text: s => blank(s.calls) },
@@ -206,6 +205,8 @@ const functionRows = items => [...Map.groupBy(items.filter(i => i.who), i => `${
 // Totals only grow, so the last event of a function has the right one.
 const wasmRows = items => [...Map.groupBy(by(items, 'wasm'), i => `${i.pid} ${i.worker} ${i.module} ${i.how} ${i.function}`).values()].map(list => ({ last: list.findLast(i => i.args) ?? list.at(-1), calls: maximum(list, i => i.total) }));
 
+const cpuOf = (app, rows) => (app.isSampled ? `${millis(sum(rows, r => r.ms))} CPU` : 'CPU not sampled');
+const costOf = app => (app.isSampled ? 'ms' : 'calls'); // What scripts are sorted by
 export function scripts(app, items) {
   const { part, query } = app.state;
   const [all, functions, wasm] = [scriptRows(app, items).filter(s => !(query || app.state.party) || s.ms || s.apis.size || s.sends || s.writes), functionRows(items), wasmRows(items)];
@@ -225,19 +226,21 @@ export function scripts(app, items) {
     }));
   }
   if (part === 'functions') {
-    return whole(`${millis(sum(functions, f => f.ms))} CPU`, grid(app, 'functions', {
+    return whole(cpuOf(app, functions), grid(app, 'functions', {
       rows: functions, sort: ['calls', true], attributes: f => itemRow(app)(f.last),
       columns: [
         { key: 'fn', title: 'Function', value: f => fnOf(f.who) }, { key: 'src', title: 'Location', width: 'minmax(0, 1.4fr)', soft: true, value: f => spot(f.who) },
         { key: 'range', title: 'Offsets', about: 'Where its text begins and ends in the script', width: '120px', from: 900, soft: true, value: f => f.who.range?.[0], text: f => f.who.range?.join('–') ?? '' },
-        { key: 'ms', title: 'CPU', width: '96px', num: true, value: f => f.ms || null, text: f => (f.ms ? millis(f.ms) : ''), cell: f => barred('run', f.ms / app.most, f.ms ? millis(f.ms) : '') },
-        { key: 'runs', title: 'Entries', about: 'How often the browser called it', width: '58px', num: true, from: 700, value: f => f.runs || null, text: f => blank(f.runs) },
+        ...(app.isSampled ? [
+          { key: 'ms', title: 'CPU', width: '96px', num: true, value: f => f.ms || null, text: f => (f.ms ? millis(f.ms) : ''), cell: f => barred('run', f.ms / app.most, f.ms ? millis(f.ms) : '') },
+          { key: 'runs', title: 'Entries', about: 'How often the browser called it', width: '58px', num: true, from: 700, value: f => f.runs || null, text: f => blank(f.runs) },
+        ] : []),
         { key: 'apis', title: 'APIs', width: '48px', num: true, value: f => f.apis || null, text: f => blank(f.apis) }, { key: 'calls', title: 'Calls ≥', about: ATLEAST, width: '58px', num: true, value: f => f.calls || null, text: f => blank(f.calls) },
         { key: 'sends', title: 'Req', width: '40px', num: true, value: f => f.sends || null, text: f => blank(f.sends) },
       ],
     }));
   }
-  return whole(`${bytes(sum(all, s => s.size))} source  ${millis(sum(all, s => s.ms))} CPU`, grid(app, part, { rows: shown, sort: ['ms', true], attributes: scriptAttributes(app), columns: SCRIPT_COLUMNS(app) }));
+  return whole(`${bytes(sum(all, s => s.size))} source  ${cpuOf(app, all)}`, grid(app, part, { rows: shown, sort: [costOf(app), true], attributes: scriptAttributes(app), columns: SCRIPT_COLUMNS(app) }));
 }
 
 // --- Trace
@@ -290,6 +293,11 @@ function changes(app) {
   }), button('Clear visit history', app.forgetVisits));
 }
 
+// The few columns the overview has room for, with the one it is sorted by at any width.
+const topColumns = app => {
+  const keys = ['url', 'size', costOf(app), 'apis', 'sends'];
+  return SCRIPT_COLUMNS(app).filter(c => keys.includes(c.key)).map(c => (c.key === 'calls' ? { ...c, from: 0 } : c));
+};
 export function overview(app, items) {
   const [runs, takes, sends, stores] = ['run', 'take', 'send', 'store'].map(k => by(items, k));
   const api = apiRows(app, items);
@@ -303,13 +311,13 @@ export function overview(app, items) {
   const cookies = [...Map.groupBy(stores, i => `${i.name} ${i.domain}`).values()].map(l => ({ last: l.at(-1), calls: sum(l, i => i.count ?? 1) }));
   const fact = (name, value, tab) => el('button', { type: 'button', onclick: () => app.open(tab) }, el('span', { class: 'soft' }, name), ' ', el('b', {}, value));
   return el('div', {},
-    el('div', { class: 'strip', 'data-key': 'strip' }, fact('cpu', millis(sum(runs, i => i.ms)), 'Scripts'), fact('APIs', count(api.length), 'API'), fact('API calls', atLeast(every), 'API'), fact('requests', count(sends.length), 'Network'), fact('hosts', count(hosts.length), 'Network'),
+    el('div', { class: 'strip', 'data-key': 'strip' }, fact('cpu', app.isSampled ? millis(sum(runs, i => i.ms)) : 'not sampled', 'Scripts'), fact('APIs', count(api.length), 'API'), fact('API calls', atLeast(every), 'API'), fact('requests', count(sends.length), 'Network'), fact('hosts', count(hosts.length), 'Network'),
       fact('up', bytes(sum(sends, i => i.sent)), 'Network'), fact('down', bytes(sum(sends, i => i.received)), 'Network'), fact('cookies', count(cookies.length), 'Trace'), fact('cookie writes', count(callsIn(stores)), 'Trace'), fact('scripts', count(list.length), 'Scripts'),
       fact('made at run time', count(list.filter(s => ['eval', 'anonymous', 'blob', 'data'].includes(s.kind)).length), 'Scripts'), fact('WASM modules', count(list.filter(s => s.kind === 'wasm').length), 'Scripts'),
       fact('processes', count(new Set(items.map(i => i.pid).filter(Boolean)).size), 'Trace'), fact('workers', count(new Set(items.map(i => i.worker).filter(Boolean)).size), 'Trace')),
     el('section', { class: 'lanes', 'data-key': 'Activity', 'data-own': true }),
     el('div', { class: 'blocks' },
-      block('Scripts by CPU', `${count(list.length)} scripts`, grid(app, 'top scripts', { rows: list, most: 12, sort: ['ms', true], attributes: scriptAttributes(app), columns: SCRIPT_COLUMNS(app).filter(c => ['url', 'size', 'ms', 'apis', 'sends'].includes(c.key)) })),
+      block(app.isSampled ? 'Scripts by CPU' : 'Scripts by API calls', `${count(list.length)} scripts`, grid(app, 'top scripts', { rows: list, most: 12, sort: [costOf(app), true], attributes: scriptAttributes(app), columns: topColumns(app) })),
       block('API surface', `${count(api.length)} APIs  ${atLeast(every)} calls`, grid(app, 'groups', {
         rows: groups, most: 14, attributes: g => ({ 'data-query': `API ${only('cat', g.name)}` }),
         columns: [{ key: 'name', title: 'Category', width: narrow(app) ? undefined : 'minmax(0, 130px)', value: g => g.name }, { key: 'apis', title: 'APIs', width: '80px', num: true, value: g => g.apis, cell: g => barred('take', g.apis / wideGroup, count(g.apis)) }, EVERY, { key: 'names', title: 'Most used', soft: true, from: 450, value: g => g.names }],

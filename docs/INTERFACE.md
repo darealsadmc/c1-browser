@@ -47,6 +47,11 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   `-type:font`, `/regular expression/`. All terms must fit.
 - The views stand in a list at the side (`interface/rail.js`): evidence, then tools. `m` folds it to icons, which is remembered; in the
   sidebar it always is. A view gets its entry there when it exists.
+- A recording without CPU samples says `CPU not sampled` and is sorted by API calls. It never shows a column of zeros.
+- Code has one name in every view (`codeName` in `src/names.js`): file, line and column; `(inline):1:8336` for a script inside a page;
+  `VM3` with its maker, `eval by make pack.js:1:1`, for one made at run time.
+- A body that parses as JSON or as form fields is `Not encoded`. Values in it that nothing here can open are listed as opaque.
+- Below 900 px the host stands before the path in one column. Below 800 px the copies of a table are in its `Columns` menu.
 - A request opens in parts, one in sight at a time (`interface/tabs.js`): General, Headers, Payload, Response, Cookies, Caller, Time. The
   chosen part stays for the next request. A part with nothing in it is dimmed and keeps its place.
 - Selection has one colour, rows have no lines between them, and everything begins 12 px from the edge.

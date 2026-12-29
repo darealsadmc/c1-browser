@@ -161,7 +161,7 @@ button.turn[aria-expanded="true"]::before { margin: 5px 0 0 1px; border-color: c
 [data-kind="crash"] { --kind: var(--bad); }
 
 canvas { display: block; width: 100%; touch-action: none; }
-#lanes { height: 170px; cursor: crosshair; }
+#lanes { cursor: crosshair; }
 
 .rule { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.4fr) auto; gap: 6px; margin: 6px 12px; }
 #agent:not([hidden]) { display: flex; grid-column: 1 / -1; align-items: center; justify-content: space-between; padding: 6px 10px; background: var(--page); border: 1px solid var(--rule); border-radius: 8px; }

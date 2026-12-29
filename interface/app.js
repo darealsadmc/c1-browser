@@ -4,6 +4,7 @@ import { Lanes, Strip } from './charts.js';
 import { functionDetail, siteDetail, stackDetail } from './calls-detail.js';
 import { Code } from './code-panes.js';
 import { columnMenu, menuCloses } from './column-menu.js';
+import { isSampled } from './counts.js';
 import { Columns } from './columns.js';
 import { apiDetail, detail, scriptDetail } from './detail.js';
 import { execution } from './execution-view.js';
@@ -82,6 +83,7 @@ const app = {
   compare: view => aside('diff', box => stretchDiff(box, view, { app, close: () => choose(null) })),
   traced: null, // The last answer of the worker for that view
   ends: undefined, // API -> where its values were recognised, see src/probes.js; undefined until the worker answered
+  isSampled: false, // Whether the recording has CPU time
   counts: null, // API -> the engine's number of calls in what is shown, or null when the filter asks for more than the recorder counts
   rules: { watch: [], stop: [] },
   start: 0, // When the chosen page began; all times count from there.
@@ -284,6 +286,7 @@ function hear({ data }) {
     return;
   }
   for (const i of data.items ?? []) items[i.id - 1] = i;
+  app.isSampled ||= isSampled(data.items ?? []);
   if (data.totals) totals = totals.concat(data.totals);
   if (data.pages) pages = data.pages;
   if (data.state) {
@@ -305,6 +308,7 @@ function read(files, recording) {
   items.length = 0;
   totals = [];
   app.traced = null;
+  app.isSampled = false;
   pages = [];
   status = front = null;
   ready = false;
@@ -722,7 +726,7 @@ function drawView() {
   if (tab === 'Overview') {
     const box = view.querySelector('.lanes');
     if (lanes.node.parentNode !== box) box.append(lanes.node);
-    lanes.set({ items: list, from, to, start, head: app.state.head });
+    lanes.set({ items: list, from, to, start, head: app.state.head, isSampled: app.isSampled });
     look(only, items.length);
   }
 }

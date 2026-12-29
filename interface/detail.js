@@ -2,7 +2,7 @@
 import { asCurl, asFetch, dump } from './copy.js';
 import { callsIn, callsOf } from './counts.js';
 import { ON, inWords, stopNames, stopRule, subject } from './rules.js';
-import { bytes, clock, count, el, failure, file, fnOf, host, millis, opOf, place, reading, resultOf, say, since, spot, targetOf, valueOf } from './format.js';
+import { bytes, clock, codeName, count, el, failure, file, fnOf, host, millis, opOf, place, reading, resultOf, say, since, spot, targetOf, valueOf } from './format.js';
 import { cookiesSent, cookiesSet, timeOf } from './request-parts.js';
 import { tabs } from './tabs.js';
 import { KIND } from './tokens.js';
@@ -114,6 +114,8 @@ function branch(item, app, path, { name, value, scope, opens }) {
 // Not what ended it, only the last thing that was recorded.
 const lastDeed = (last, choose) => (last ? section('Last event', el('ol', { class: 'chain plainlist' }, el('li', {}, el('button', { type: 'button', onclick: () => choose(last.id) }, say(last), el('span', { class: 'soft' }, ` ${clock(last.at)}`)))), el('p', { class: 'soft' }, 'This can be the reason or only the moment.')) : []);
 
+const FORM = { JSON: 'JSON', form: 'form fields' };
+const FIELDS = 20; // Names in a line
 // Where a value went, or which readings a request holds and how it was put together.
 function flows({ into, holds, packed }, { item, choose }) {
   const link = (id, text, note) => el('li', {}, el('button', { type: 'button', onclick: () => choose(id) }, text, el('span', { class: 'soft' }, ` ${note}`)));
@@ -123,8 +125,11 @@ function flows({ into, holds, packed }, { item, choose }) {
   if (holds.length) out.push(...section('Contains API values', list(holds.map(h => link(h.from, h.name, `${h.field}, ${h.how}`)))));
   if (packed) {
     // Without proof that their output is what was sent, they are only the calls just before it in the same functions.
-    const title = packed.sure ? 'Encoded by' : packed.steps.length ? 'Encoder candidates' : 'Encoder unknown (no built-in used)';
-    const steps = packed.steps.map(s => link(s.id, s.name, place(s.who)));
+    const { plain, steps: found } = packed;
+    const title = packed.sure ? 'Encoded by' : plain && !plain.closed.length ? `Not encoded: ${FORM[plain.as]}` : found.length ? 'Encoder candidates' : 'Encoder unknown (no built-in used)';
+    const steps = found.map(s => link(s.id, s.name, place(s.who)));
+    const closed = plain?.closed.slice(0, FIELDS).join(', ');
+    if (closed) out.push(...section(`${FORM[plain.as]} with opaque values (${count(plain.closed.length)})`, el('p', { class: 'mono' }, closed)));
     out.push(...section(title, list([...steps, ...(packed.busy ? [link(packed.busy.id, place(packed.busy.who), `longest run before send, ${millis(packed.busy.ms)}`)] : [])])));
   }
   return out;
@@ -195,8 +200,8 @@ export function scriptDetail(box, id, { items, app, ask, choose, close }) {
   const meta = el('div');
   const used = tally(of('take'), reading);
   const functions = tally(mine, i => `${fnOf(i.who)}\n${i.who.line}:${i.who.column}`);
-  box.replaceChildren(back(close), el('h2', { title: url }, file(url, id)), meta,
-    pairs({ cpu: millis(of('run').reduce((n, i) => n + i.ms, 0)), apis: used.length || undefined, requests: of('send').length || undefined, cookies: of('store').length || undefined }),
+  box.replaceChildren(back(close), el('h2', { title: url }, known ? codeName(known).join('  ') : file(url, id)), meta,
+    pairs({ cpu: app.isSampled ? millis(of('run').reduce((n, i) => n + i.ms, 0)) : 'not sampled', apis: used.length || undefined, requests: of('send').length || undefined, cookies: of('store').length || undefined }),
     el('div', { class: 'orders' }, el('button', { class: 'plain', type: 'button', onclick: () => app.open('Trace', `script:${typeof id === 'number' ? id : url}`) }, 'Show in trace'),
       ...[['Execution tree', 'tree'], ['Call graph', 'graph'], ['Stacks', 'stacks']].map(([title, how]) => el('button', { class: 'plain', type: 'button', onclick: () => app.execute(typeof id === 'number' ? id : url, how) }, title))),
     ...(of('send').length ? section('Requests', ...list(['URL', 'Status'], of('send').map(i => [[`${i.method} ${file(i.url)}`, i.status], i.id]), choose)) : []),

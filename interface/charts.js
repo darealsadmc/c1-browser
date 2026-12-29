@@ -123,11 +123,14 @@ export class Strip {
   }
 }
 
-// Five rows of columns over one clock: what happened when. Dragging picks a time.
+const LANE = 30; // Pixels
+const AXIS = 18;
+// Rows of columns over one clock: what happened when. Dragging picks a time. CPU has a row when it was recorded.
 export class Lanes {
   node = el('canvas', { id: 'lanes', tabindex: 0, role: 'img' });
   #data = { items: [], from: 0, to: 1, start: 0 };
   #bins = {};
+  #kinds = Object.keys(KINDS);
   #hover = null;
   #drag = null;
   #picked;
@@ -161,12 +164,14 @@ export class Lanes {
 
   set(data) {
     this.#data = data;
+    this.#kinds = Object.keys(KINDS).filter(k => k !== 'run' || data.isSampled);
+    this.node.style.height = `${this.#kinds.length * LANE + AXIS}px`;
     const n = Math.max(20, Math.floor(this.node.clientWidth / 6));
     const long = data.to - data.from || 1;
-    this.#bins = Object.fromEntries(Object.keys(KINDS).map(k => [k, new Float64Array(n)]));
+    this.#bins = Object.fromEntries(this.#kinds.map(k => [k, new Float64Array(n)]));
     for (const i of data.items) {
       const at = Math.floor((i.at - data.from) / long * n);
-      if (at >= 0 && i.kind in KINDS) this.#bins[i.kind][Math.min(n - 1, at)] += weigh[i.kind](i);
+      if (at >= 0 && i.kind in this.#bins) this.#bins[i.kind][Math.min(n - 1, at)] += weigh[i.kind](i);
     }
     this.node.setAttribute('aria-label', `Activity over time: ${Object.entries(this.#bins).map(([k, b]) => `${KINDS[k]} ${sayWeight[k](b.reduce((x, y) => x + y, 0))}`).join(', ')}`);
     this.#draw();
@@ -175,9 +180,9 @@ export class Lanes {
   #time(x) { return this.#data.from + x / this.node.clientWidth * (this.#data.to - this.#data.from); }
 
   #tell(e) {
-    const n = this.#bins.run.length;
+    const n = this.#bins.take.length;
     const at = Math.max(0, Math.min(n - 1, Math.floor(e.offsetX / this.node.clientWidth * n)));
-    showTip(e, el('b', {}, clock(this.#time(e.offsetX))), ...Object.keys(KINDS).map(k =>
+    showTip(e, el('b', {}, clock(this.#time(e.offsetX))), ...this.#kinds.map(k =>
       el('div', { 'data-kind': k }, el('span', { class: 'key' }), el('b', {}, sayWeight[k](this.#bins[k][at])), el('span', { class: 'soft' }, KINDS[k]))));
   }
 
@@ -185,7 +190,7 @@ export class Lanes {
     const { node } = this;
     const width = node.clientWidth;
     const height = node.clientHeight;
-    if (!width || !this.#bins.run) return;
+    if (!width || !this.#bins.take) return;
     node.width = width * devicePixelRatio;
     node.height = height * devicePixelRatio;
     const g = node.getContext('2d');
@@ -193,9 +198,9 @@ export class Lanes {
     g.font = '11px "Inter Variable", "Segoe UI", sans-serif';
     const soft = colour('soft');
     const rule = colour('rule');
-    const bottom = 18;
-    const lane = (height - bottom) / 5;
-    Object.keys(KINDS).forEach((kind, row) => {
+    const bottom = AXIS;
+    const lane = (height - bottom) / this.#kinds.length;
+    this.#kinds.forEach((kind, row) => {
       const bins = this.#bins[kind];
       const top = row * lane;
       const base = Math.round(top + lane) - 0.5;

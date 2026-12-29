@@ -5,7 +5,7 @@
 import { digests, looksLikeDigest } from './digests.js';
 import { fieldsOf, spelled, uploadOf } from './sent.js';
 import { Beginnings, mayBeAddress, wasmFields } from './wasm-fields.js';
-import { fromBase64, leaves, plainBase64, textOf } from './unwrap.js';
+import { fromBase64, leaves, plainBase64, readable, textOf } from './unwrap.js';
 
 export const PACKING = 'Packing';
 const BEGINNING = 'its beginning';
@@ -255,9 +255,11 @@ export class Flows {
       } else if (item.at - call.at < SOON && call.stack.some(s => mine.has(`${s.url} ${s.fn} ${s.range}`))) near.unshift({ id: call.id, name: call.name, who: call.who });
     }
     if (steps.length) return { sure: true, steps: steps.reverse().sort(byCall) };
-    if (near.length) return { sure: false, steps: near.slice(-6) };
+    const plain = readable(textOf(upload) ?? '');
+    if (plain && !plain.closed.length) return { sure: false, steps: [], plain };
+    if (near.length) return { sure: false, steps: near.slice(-6), ...(plain && { plain }) };
     // The site has its own code for this. What kept the computer busy just before is where to look first.
     const busy = items.filter(i => i.kind === 'run' && i.page === item.page && Math.abs(item.at - i.at) < SOON).sort((a, b) => b.ms - a.ms)[0];
-    return { sure: false, steps: [], ...(busy && { busy: { id: busy.id, who: busy.who, ms: busy.ms } }) };
+    return { sure: false, steps: [], ...(plain && { plain }), ...(busy && { busy: { id: busy.id, who: busy.who, ms: busy.ms } }) };
   }
 }

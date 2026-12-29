@@ -59,6 +59,12 @@ test('the list folds and stays so, and a request shows one part at a time', { sk
   await c1(`${rows}[1].click()`);
   await until('the same part of the next one', () => c1(detail), (s) => /second answer/.test(s)); // prettier-ignore
 
+  // Nobody recorded CPU time here, and 0 ms would be a lie.
+  await c1(`[...document.querySelectorAll('#tabs button')].find((b) => b.textContent === 'Overview').click()`);
+  const overview = await until('the overview', () => c1(`document.getElementById('view').innerText`), (s) => /Scripts by API calls/.test(s)); // prettier-ignore
+  assert.match(overview, /cpu not sampled/);
+  assert.doesNotMatch(await c1(`document.getElementById('lanes').getAttribute('aria-label')`), /CPU/);
+
   await c1('location.reload()').catch(() => {});
   await until('the list as it was left', () => c1(width).catch(() => 0), (n) => n === 40); // prettier-ignore
 });

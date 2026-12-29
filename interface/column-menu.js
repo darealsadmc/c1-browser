@@ -2,6 +2,8 @@
 import { LEAST, tracksOf } from './columns.js';
 import { el } from './format.js';
 
+// Below this width of the view the menu of the columns has the copies, so that the numbers above a table stay readable.
+export const COPIES_FROM = 800;
 // The tables that can be written as exact rows, see src/slice.js.
 export const SLICES = {
   api: 'apis',
@@ -71,7 +73,7 @@ export function columnMenu(app, table, columns, { x, y }) {
       SLICES[table] && copy('Copy JSONL', () => app.slice(SLICES[table])),
       copy('Copy TSV', () => app.tsv(table)),
     ].filter(Boolean);
-    box.replaceChildren(...columns.map(line), ...(room < 500 ? copies : []), el('button', { type: 'button', class: 'plain', disabled: !app.columns.isChanged(table), onclick: reset }, 'Reset columns')); // prettier-ignore
+    box.replaceChildren(...columns.map(line), ...(room < COPIES_FROM ? copies : []), el('button', { type: 'button', class: 'plain', disabled: !app.columns.isChanged(table), onclick: reset }, 'Reset columns')); // prettier-ignore
   };
   draw();
   box.hidden = false;

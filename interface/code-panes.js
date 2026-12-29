@@ -1,7 +1,7 @@
 // Where code is shown: the view of its own, the pane below a table that follows the chosen row, and small in the
 // details.
 import { CodeView } from './code-view.js';
-import { bytes, el, file, fnOf, resultOf, spot } from './format.js';
+import { bytes, codeName, el, fnOf, resultOf, spot } from './format.js';
 import { morphChildren } from './morph.js';
 import { Places } from './places.js';
 
@@ -155,7 +155,7 @@ export class Code {
           el(
             'option',
             { value: s.id, selected: s.id === doc?.id },
-            `${s.id}  ${file(s.url, s.id)}  ${bytes(s.size ?? 0)}`,
+            `${s.id}  ${codeName(s).join('  ')}  ${bytes(s.size ?? 0)}`,
           ),
         ),
     );
