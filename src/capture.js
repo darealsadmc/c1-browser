@@ -184,7 +184,7 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
       const config = JSON.parse(store.instance(instance).config);
       const messages = new PageMessages();
       const { realms, threads, problems, places: whose } = readRun(record, (r) => messages.add(r));
-      messages.keep(store, instance);
+      messages.keep(store, instance, whose);
       if (killed) gap('recording', cutNote(problems));
       const report = replay && judge(store, source, record);
       store.update('instances', instance, { config: J({ ...config, ...keepTape(store, realms, threads(), whose), ...(report && { replay: report }) }) });
