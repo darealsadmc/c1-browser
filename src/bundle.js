@@ -9,12 +9,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
+import { isProgram } from './kept-program.js';
 import { tapeOf } from './replay.js';
 import { readTapes } from './tape.js';
 
 export const ENDING = '.c1bundle';
 const FORMAT = 'c1-bundle';
-const VERSION = 1;
+const VERSIONS = [1, 2]; // 2 has decoded programs behind the recording
 const LARGEST = 1 << 30; // Bytes, unpacked
 const LONGEST_HEAD = 1 << 20;
 const LINE_END = 10;
@@ -22,20 +23,36 @@ const LINE_END = 10;
 const digestOf = (bytes) => createHash('sha256').update(bytes).digest('hex');
 export const isBundle = (file) => path.extname(String(file)).toLowerCase() === ENDING;
 
-/** `files` are the parts of a recording. Gives { size, parts }. */
-export function writeBundle(files, to, { url = '' } = {}) {
+/** `files` are the parts of a recording, `programs` are from kept-program.js. Gives { size, parts }. */
+export function writeBundle(files, to, { url = '', programs = [] } = {}) {
   const parts = files.map((file) => fs.readFileSync(file));
-  const total = parts.reduce((n, p) => n + p.length, 0);
+  const decoded = programs.length ? Buffer.from(JSON.stringify(programs)) : undefined;
+  const total = parts.reduce((n, p) => n + p.length, decoded?.length ?? 0);
   if (total + LONGEST_HEAD > LARGEST)
     throw new Error('The recording is larger than 1 GB, which is too much for one file');
-  const about = parts.map((p) => ({ size: p.length, sha256: digestOf(p) }));
-  const head = { format: FORMAT, version: VERSION, made: new Date().toISOString(), url, parts: about };
-  const bytes = gzipSync(Buffer.concat([Buffer.from(`${JSON.stringify(head)}\n`), ...parts]));
+  const about = (p) => ({ size: p.length, sha256: digestOf(p) });
+  const head = {
+    ...{ format: FORMAT, version: decoded ? 2 : 1, made: new Date().toISOString(), url, parts: parts.map(about) },
+    ...(decoded && { programs: about(decoded) }),
+  };
+  const bytes = gzipSync(
+    Buffer.concat([Buffer.from(`${JSON.stringify(head)}\n`), ...parts, ...(decoded ? [decoded] : [])]),
+  );
   fs.writeFileSync(to, bytes, { flag: 'wx' }); // Never over another file
   return { size: bytes.length, parts: parts.length };
 }
 
-/** Takes a bundle apart: { made, url, parts: [bytes] }. Throws when it is none, or when a part was changed. */
+function programsIn(bytes) {
+  let programs;
+  try {
+    programs = JSON.parse(bytes.toString());
+  } catch {} // Then they are none.
+  if (!Array.isArray(programs) || !programs.every(isProgram))
+    throw new Error('The programs in this bundle are damaged');
+  return programs;
+}
+
+/** Takes a bundle apart: { made, url, parts: [bytes], programs }. Throws when it is none, or when it was changed. */
 export function readBundle(file) {
   let all;
   try {
@@ -49,23 +66,26 @@ export function readBundle(file) {
     head = JSON.parse(all.toString('utf8', 0, Math.max(0, end)));
   } catch {} // Then it is none.
   if (head?.format !== FORMAT) throw new Error('This is no bundle');
-  if (head.version !== VERSION)
-    throw new Error(`This bundle has version ${Number(head.version)}, this C1 knows ${VERSION}`);
+  if (!VERSIONS.includes(head.version))
+    throw new Error(`This bundle has version ${Number(head.version)}, this C1 knows ${VERSIONS.join(' and ')}`);
   if (!Array.isArray(head.parts) || !head.parts.length) throw new Error('This bundle has no recording in it');
   let at = end + 1;
-  const parts = head.parts.map(({ size, sha256 } = {}) => {
+  const next = ({ size, sha256 } = {}) => {
     const part = Number.isInteger(size) && size >= 0 ? all.subarray(at, at + size) : undefined;
-    if (part?.length !== size || digestOf(part) !== sha256) throw new Error('The recording in this bundle was changed');
+    if (!part || part.length !== size || digestOf(part) !== sha256)
+      throw new Error('The recording in this bundle was changed');
     at += size;
     return part;
-  });
+  };
+  const parts = head.parts.map(next);
+  const programs = head.version === 2 ? programsIn(next(head.programs ?? undefined)) : [];
   if (at !== all.length) throw new Error('This bundle has something behind its recording');
-  return { made: String(head.made), url: String(head.url), parts };
+  return { made: String(head.made), url: String(head.url), parts, programs };
 }
 
-/** Calls `use(folder)` with a folder that holds the recording of a bundle, and removes it afterwards. */
+/** Calls `use(folder, programs)` with a folder that holds the recording of a bundle, and removes it afterwards. */
 export function withBundle(file, use) {
-  const { parts } = readBundle(file);
+  const { parts, programs } = readBundle(file);
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-bundle-'));
   try {
     for (const [n, bytes] of parts.entries()) {
@@ -73,7 +93,7 @@ export function withBundle(file, use) {
       const number = String(n + 1).padStart(5, '0');
       fs.writeFileSync(path.join(folder, `c1-00000000-000000-000-${number}.c1rec`), bytes);
     }
-    return use(folder);
+    return use(folder, programs);
   } finally {
     fs.rmSync(folder, { recursive: true, force: true });
   }

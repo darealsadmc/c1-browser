@@ -61,6 +61,10 @@ export function connected() {
   return { ok: apps.length > 0, text: apps.length ? `Connected to ${apps.join(' and ')}.` : 'Not connected to a Claude app.' };
 }
 export function disconnect() {
-  const there = [claude(['mcp', 'remove', '--scope', 'user', NAME]).status === 0, changeDesktop(desktopFolder(), null)].some(Boolean);
-  return there ? 'C1 was removed from your Claude apps.' : 'No Claude app had C1.';
+  const { status, stderr } = claude(['mcp', 'remove', '--scope', 'user', NAME]);
+  const wasInDesktop = changeDesktop(desktopFolder(), null);
+  // It also fails when there was nothing to remove, so ask whether C1 is still there.
+  if (status !== 0 && claude(['mcp', 'get', NAME]).status === 0)
+    throw new Error(`Claude Code still has C1: ${stderr.trim() || 'it gave no reason'}`);
+  return status === 0 || wasInDesktop ? 'C1 was removed from your Claude apps.' : 'No Claude app had C1.';
 }

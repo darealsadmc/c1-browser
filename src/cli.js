@@ -13,6 +13,8 @@ import { harness } from './verbs.js';
 import { startRepl } from './repl.js';
 import { connect, connected, disconnect } from './connect.js';
 import { serveMcp } from './mcp.js';
+import { serveChat } from './chat.js';
+import { namesByRight } from './tool-list.js';
 import { json, printable, RULE } from './untrusted.js';
 import { live } from './live.js';
 import { openSaved } from './screen.js';
@@ -117,6 +119,8 @@ const HELP = `c1 - web reverse-engineering harness
   mcp                      serve the same verbs to a model over stdio
       --structure          only structure, counts and digests; every text, body and value is held back
       --any-site           do not ask before it opens a new site after it has read text of a page
+  chat [--act]             talk to your own Claude Code about C1, one JSON line for each question and each part of an answer;
+                           for a panel beside the page. It only reads, unless --act lets it use the browser and write notes
   connect                  give Claude Code and the Claude desktop app this server; disconnect takes it away again
 
   <recording> is "live" for the C1 browser that is open now, the number of a saved session, a name from "recordings", or a
@@ -168,6 +172,7 @@ try {
     process.exitCode = ok ? 0 : 1;
   } else if (verb === 'connect') console.log(connect({ data: o.data }));
   if (verb === 'disconnect') console.log(disconnect());
+  if (verb === 'chat') await serveChat({ folder: store.dir, data: store.dir, tools: namesByRight(harness(store, { typed: true }).verbs), right: o.act ? 'act' : 'read' });
   if (verb === 'mcp') await serveMcp(store, { structure: o.structure, anySite: o['any-site'] });
   const told = (result) => console.log(json(o.plain ? result : { about: RULE, result }, 2));
   const asked = (name, input) => (o.plain ? call : harness(store, { typed: true }).call)(name, input);

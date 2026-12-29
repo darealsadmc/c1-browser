@@ -11,7 +11,9 @@ test('a large negative constant is written unsigned where it stands alone or amo
   assert.equal(text(['^', ['var', 'a'], num(FNV)]), 'a ^ (0x811c9dc5 | 0)');
   assert.equal(text(['^', num(FNV), ['var', 'a']]), '(0x811c9dc5 | 0) ^ a');
   assert.equal(text(['imul', ['var', 'a'], num(FNV)]), 'Math.imul(a, 0x811c9dc5 | 0)');
-  assert.equal(text(['+', ['var', 'a'], num(-123456)]), 'a - 0x1e240');
+  assert.equal(text(['+', ['|', ['var', 'a'], num(0)], num(-123456)]), '(a | 0) - 0x1e240');
+  // `a` can be a text, which a minus sign would make a number of.
+  assert.equal(text(['+', ['var', 'a'], num(-123456)]), 'a + (-123456)');
   assert.equal(text(['*', ['var', 'a'], num(-123456)]), 'a * (-123456)');
   assert.equal(text(num(-5)), '-5');
 });

@@ -46,7 +46,7 @@ test('a request becomes a command that survives a hostile address, header or bod
   const upload = { text: "it's $(touch x) `y` \\ \n\"z\"" };
   const curl = asCurl({ method: 'POST', url: "https://a.example/?q='$(id)" }, { sentHeaders: [['X-Mine', "a'b"], ['Content-Length', '5'], [':path', '/']], upload });
   const { stdout, stderr } = spawnSync('bash', ['-s'], { input: `curl() { printf '%s\\0' "$@"; }\n${curl}\n`, encoding: 'utf8' });
-  assert.deepEqual(stdout.split('\0').slice(0, -1), ["https://a.example/?q='$(id)", '-X', 'POST', '-H', "X-Mine: a'b", '--compressed', '--data-raw', upload.text], stderr);
+  assert.deepEqual(stdout.split('\0').slice(0, -1), ['--globoff', "https://a.example/?q='$(id)", '-X', 'POST', '-H', "X-Mine: a'b", '-H', 'Content-Type:', '--compressed', '--data-raw', upload.text], stderr);
   const raw = asCurl({ method: 'PUT', url: 'https://a.example/' }, { upload: { hex: '00ff27' } });
   assert.match(raw, /^printf '\\x00\\xff\\x27' \| curl/);
   assert.doesNotThrow(() => new Function(`return async () => { ${asFetch({ method: 'POST', url: "https://a.example/'\"" }, { sentHeaders: [['a', '`${1}`']], upload })} }`));
@@ -55,4 +55,10 @@ test('a request becomes a command that survives a hostile address, header or bod
 test('bytes are shown as offset, hex and text', () => {
   assert.equal(dump('0061736d01000000'), '00000000  00 61 73 6d 01 00 00 00                           |.asm....|');
   assert.equal(dump('41'.repeat(17)).split('\n')[1].slice(0, 12), '00000010  41');
+});
+
+// curl reads {a,b} and [1-3] in an address as a list of addresses, unless it is told not to.
+test('a copied command keeps braces and brackets of the address', { todo: 'Copy as cURL, fetch, JSON and TSV' }, () => {
+  const curl = asCurl({ method: 'GET', url: 'https://a.example/?filter={%22a%22:1,%22b%22:2}&ids[0]=1' }, {});
+  assert.match(curl, /\s(-g|--globoff)\s/);
 });
