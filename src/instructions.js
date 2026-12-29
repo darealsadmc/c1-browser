@@ -59,7 +59,7 @@ export function instructionsOf(lifted, explained, runs, guests) {
   const ways = new Numbers();
   const visits = []; // One for each step: { node, way, step, id }
   const unexplained = new Set(); // Ids of the instructions that no formula explains
-  const fixed = new Fixed(starts, written, lifted.steps);
+  const fixed = new Fixed(starts, written, lifted);
   const blocksOf = new Map(
     [...explained.opcodes].map(([opcode, { blocks }]) => [
       opcode,
@@ -157,8 +157,9 @@ export function instructionsOf(lifted, explained, runs, guests) {
 // and conditions on tables that never change are recognised.
 class Fixed {
   #held = null; // Numbers of the objects that were in a place in memory, or that went to a call or came from one
-  constructor(starts, written, steps) {
+  constructor(starts, written, { steps, isHandler }) {
     this.steps = steps;
+    this.isHandler = (v) => v instanceof Ref && isHandler(v);
     [{ run: this.run, initial: this.initial }] = starts;
     this.starts = starts;
     this.written = written;
@@ -227,18 +228,26 @@ class Fixed {
       return v instanceof Ref && !this.#held.has(v.id) && !this.#held.has(str(f));
     });
   }
-  // Whether a formula, with the operands of an address filled in, reads only what nothing ever writes. That makes it
-  // a check of the interpreter and not of the program, as long as it never fails.
+  // Whether a formula, with the operands of an address filled in, asks only about the lists of handlers, and nothing
+  // ever writes there. That makes it a check of the interpreter and not of the program, as long as it never fails. Any
+  // other list that is only read can be the input: that a question about it had one answer so far proves nothing.
   isTable(f) {
     if (f[0] === 'num' || f[0] === 'object') return true;
     if (f[0] === 'var') return !this.written.has(f[1]);
-    if (f[0] === 'cell') {
-      const holder = this.#value(f[1]);
-      const own = holder instanceof Ref && ![...this.written].some((p) => p.startsWith(`${holder.id}.`));
-      return own && f.slice(1).every((a) => this.isTable(a));
-    }
-    if (f[0] === 'call') return f.slice(2).every((a) => !Array.isArray(a) || this.isTable(a));
+    if (f[0] === 'cell') return this.#hasHandlers(f[1]) && f.slice(1).every((a) => this.isTable(a));
     return COMPARES.has(f[0]) && f.slice(1).every((a) => this.isTable(a));
+  }
+  // Whether it asks if some collection has what lies in the place that this way writes: "may this register be
+  // overwritten". The list can have two names, as a proxy and as what is behind it, but the register is the same one.
+  // That is an assumption and no proof, so such a check is named as left out.
+  asksBeforeWriting(f, { effects }) {
+    if (f[0] !== 'call' || f[1] !== 'has' || f.length !== 4 || f[3][0] !== 'cell' || !this.isSet(f[2])) return false;
+    return effects.some((e) => e.target && same(e.target[1], f[3][2]));
+  }
+  #hasHandlers(f) {
+    const holder = this.#value(f);
+    if (!(holder instanceof Ref) || [...this.written].some((p) => p.startsWith(`${holder.id}.`))) return false;
+    return [...this.initial.cells].some(([place, v]) => place.startsWith(`${holder.id}.`) && this.isHandler(v));
   }
 }
 function heldIn(steps) {
@@ -404,8 +413,9 @@ export function blockOf(n, { fixed, operands, functions, lists, tables, leave, o
     // An operand decides this one: it can never go this way here.
     if (conditions.some(([f, answer]) => f[0] === 'num' && !!f[1] !== answer)) continue;
     // A check on tables that never change, which went the same way whenever it was made.
-    const isCheck = conditions.map(([f, answer]) => {
-      if (f[0] === 'num' || f[0] === 'threw' || !tables.isTable(f)) return false;
+    const isCheck = conditions.map(([f, answer], k) => {
+      if (f[0] === 'num' || f[0] === 'threw') return false;
+      if (!tables.isTable(f) && !tables.asksBeforeWriting(w.conditions[k][0], w)) return false;
       if (n.ways.some((o) => o.conditions.some(([g, other]) => same(fill(g), f) && other !== answer))) return false;
       leave(answer ? text(f) : `!(${text(f)})`, n.pc);
       return true;
