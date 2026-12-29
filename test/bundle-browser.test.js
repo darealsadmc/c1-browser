@@ -13,7 +13,7 @@ import { Store } from '../src/store.js';
 import { harness } from '../src/verbs.js';
 
 const ours = fs.existsSync(path.join(path.dirname(findBrave()), 'c1-interface'));
-const options = { skip: !ours && 'this browser has no recorder', timeout: 160_000, todo: 'not seen passing yet' };
+const options = { skip: !ours && 'this browser has no recorder', timeout: 160_000 };
 
 const PROGRAM = `function f(salt) { const s = 'k' + Math.random() + navigator.language;
   let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
@@ -40,7 +40,7 @@ test('a bundle runs again in another store, and proves the program in it', optio
   const recording = String(await captureQuiet(here.store, `http://127.0.0.1:${server.address().port}/`, { headless: true })); // prettier-ignore
   server.closeAllConnections();
   server.close(); // Nothing can be asked again
-  const vm = async (x, name) => (await x.call('scripts', { recording: name })).scripts.find((s) => s.url?.endsWith('/vm.js')).script; // prettier-ignore
+  const vm = async (x, name) => (await x.call('scripts', { recording: name })).scripts.find((s) => s.url?.text.endsWith('/vm.js')).script; // prettier-ignore
   const { file, programs } = await here.call('bundle', { recording, script: await vm(here, recording) });
   assert.ok(programs[0].instructions > 20);
 
