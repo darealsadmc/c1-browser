@@ -84,20 +84,25 @@ function platform(name) {
   }
 }
 
-/** What a parameter was in the recording, built again from what the analysis knows about it. */
-function valueOf(v, { cells }, globals, depth = 0) {
-  if (typeof v === 'symbol' || depth > 6) return NOT_HELD;
+/**
+ * What a parameter was in the recording, built again from what the analysis knows about it. `built`: number of an
+ * object -> what stands for it, so that one list in two places stays one.
+ */
+function valueOf(v, { cells }, globals, built = new Map()) {
+  if (typeof v === 'symbol') return NOT_HELD;
   if (!(v instanceof Ref)) return v;
   const known = globals.has(v.id) ? platform(globals.get(v.id)) : NOT_HELD;
   if (known !== NOT_HELD) return known;
   if (v.what === 'text') return v.about;
   if (v.what !== 'Array' && v.what !== 'object') return NOT_HELD;
+  if (built.has(v.id)) return built.get(v.id);
   const made = v.what === 'Array' ? [] : {};
+  built.set(v.id, made);
   if (v.what === 'Array') made.length = Number(v.about) || 0;
   for (const [place, held] of cells) {
     if (!place.startsWith?.(`${v.id}.`)) continue;
     const key = place.slice(`${v.id}.`.length);
-    if (key !== 'length') made[key] = valueOf(held, { cells }, globals, depth + 1);
+    if (key !== 'length') made[key] = valueOf(held, { cells }, globals, built);
   }
   return made;
 }
@@ -122,12 +127,13 @@ function isLike(part, whole) {
   return Object.keys(part).every((key) => part[key] === NOT_HELD || isLike(part[key], whole[key]));
 }
 
-/** Puts the arguments of another input where those of the recording were. */
-export function instead(value, seen, args) {
+/** Puts the arguments of another input where those of the recording were. `made`: list -> what stands for it. */
+export function instead(value, seen, args, made = new Map()) {
   const same = seen.findIndex((arg) => isDeepStrictEqual(value, arg));
   const at = same >= 0 ? same : seen.findIndex((arg) => typeof arg === 'object' && isLike(value, arg));
   if (at >= 0) return args[at];
   if (!Array.isArray(value)) return value;
+  if (made.has(value)) return made.get(value);
   // The list that the registers of an outer VM begin with: the arguments, and more behind them.
   // One that is written before it is read is not in the recording, and what stands there makes no difference.
   const isHeld = (_, n) => n in value && value[n] !== NOT_HELD;
@@ -135,7 +141,12 @@ export function instead(value, seen, args) {
   if (value.length >= seen.length && seen.some(isHeld) && seen.every(isSame)) {
     return [...args, ...value.slice(seen.length)];
   }
-  return value.map((one) => (typeof one === 'object' && one !== null ? instead(one, seen, args) : one));
+  const list = value.slice(); // With its holes
+  made.set(value, list);
+  value.forEach((one, n) => {
+    if (typeof one === 'object' && one !== null) list[n] = instead(one, seen, args, made);
+  });
+  return list;
 }
 
 const holds = (value, what, depth = 0) =>
@@ -168,8 +179,9 @@ export function tryProgram(made, globals, test, args, { machine = MACHINE, tries
   };
   try {
     Object.assign(globalThis, world?.(given(structuredClone(args))));
-    const recorded = made.params.map(({ value }) => valueOf(value, made.initial, globals));
-    const mine = recorded.map((value) => instead(value, given(seen), given(structuredClone(args))));
+    const [built, others] = [new Map(), new Map()];
+    const recorded = made.params.map(({ value }) => valueOf(value, made.initial, globals, built));
+    const mine = recorded.map((value) => instead(value, given(seen), given(structuredClone(args)), others));
     if (mine.some((value) => holds(value, NOT_HELD)))
       return { verdict: 'unknown', why: 'a parameter is not in the recording' };
     globalThis.$run = { stop, mine };

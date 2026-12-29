@@ -2,8 +2,8 @@
 // what each opcode does is known from other places, so these can be read as well. They were never tested.
 import { evaluate, UNKNOWN } from './formula.js';
 import { isExplained } from './explain.js';
-import { placeOf } from './instructions.js';
 import { Ref } from './shadow.js';
+import { heldBehind } from './untried-ways.js';
 
 const str = JSON.stringify;
 const MOST = 5000;
@@ -32,7 +32,8 @@ export class NeverRan {
     if (byte === undefined || Number.isNaN(byte) || !Number.isInteger(address) || !this.left) return null;
     const kind = this.#kinds.get(byte);
     const about = kind === undefined || kind === null ? null : this.explained.opcodes.get(kind);
-    if (!about?.explained) return null;
+    // What a number leads to is a state if the program puts handlers into other places.
+    if (!about?.explained || !this.made.untried.handlers.isFixed) return null;
     const { blocksOf, wantedOf, run, starts, pointers, found } = this.made;
     const memory = starts[0].initial.copy();
     const here = memory.at({ pc: address, program: run.memory, opcode: Number.parseFloat(kind) });
@@ -41,22 +42,17 @@ export class NeverRan {
     const operands = new Map(wantedOf(kind).map((f) => [str(f), evaluate(f, here)]));
     // Something that only a run would tell.
     if ([...operands.values()].some((v) => v === UNKNOWN || v instanceof Ref || Number.isNaN(v))) return null;
-    const heights = new Map(pointers.map((p) => [p, new Set([...from.pointers.get(p)].map((v) => v + moves(way, p)))]));
+    const program = { byteAt: (n) => this.#program(n) ?? UNKNOWN, program: run.memory };
+    const holds = new Map(pointers.map((p) => [str(p), heldBehind(from, way, p, program)]));
+    const heights = new Map(pointers.map((p) => [p, new Set([holds.get(str(p))])]));
     const node = {
       id: `${address}`, base: `${address}`, pc: address, at: 'start', opcode: Number.parseFloat(kind), kind, operands,
       count: 0, ways: blocksOf(kind).get('start'), bytes: { get: this.#program }, makes: null, runs: null,
-      seen: new Set(), next: new Map(), pointers: heights,
+      seen: new Set(), next: new Map(), pointers: heights, holds, handlers: null, leads: [], several: [],
     }; // prettier-ignore
     if (!node.ways?.every(isExplained)) return null;
     found.set(node.id, node);
     this.left--;
     return node;
   }
-}
-// How far a way moves the top of a stack.
-function moves(way, pointer) {
-  const effect = way.effects.find((e) => str(placeOf(e)) === str(pointer));
-  if (!effect) return 0;
-  const [op, , by] = effect.f;
-  return op === '+' && by[0] === 'num' ? by[1] : NaN;
 }

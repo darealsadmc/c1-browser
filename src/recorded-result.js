@@ -2,6 +2,7 @@
 // the recorded input. Formulas can fit every step of a loop that is no program at all, so this asks for the result.
 import { NEEDS, peeled } from './peel.js';
 import { Ref } from './shadow.js';
+import { TURNS, withTurns } from './turns.js';
 
 const MOST = 50_000; // Values that are compared, in all lists together
 const LONG = 60; // Characters of a value in a message
@@ -149,6 +150,10 @@ function lacksMethod(said, lifted, run) {
     .some((s) => s.stretches.some((x) => x.calls.some(isIt) || x.effects.some((e) => inFormula(e.f))));
 }
 
+// Each round of a loop is at least one recorded step. With another value it may go round more often.
+const MORE = 10;
+const counted = (made, { steps }) => ({ ...made, code: withTurns(made.code, MORE * (steps.length + 1000)) });
+
 // A result that the interpreter wrote without being seen looks as if it had been there from the beginning:
 // `function vm(v = 3582672807) { return v; }`. Then another value there comes out unchanged, and the program shows
 // nothing. One that did stand there from the beginning may be handed on.
@@ -157,7 +162,7 @@ async function dependsOnMore(made, lifted, run, runScript) {
   if (!lifted.unseen?.has(run.gave) || !made.params.some(isResult)) return true;
   const other = typeof run.gave === 'number' ? run.gave + 1 : `${String(run.gave)}~`;
   const params = made.params.map((p) => (isResult(p) ? { ...p, value: other } : p));
-  const { lines, call } = peeled({ ...made, params }, lifted.globals);
+  const { lines, call } = peeled({ ...counted(made, lifted), params }, lifted.globals);
   const again = `(() => { try { return Object.is(${call}, ${literal(other)}); } catch { return false; } })()`;
   return (await runScript(`${lines.join('\n')}\n${inOneLine(`String(${again})`)}`)) !== 'true';
 }
@@ -174,7 +179,7 @@ const inOneLine = (text) =>
  */
 export async function tryOnRecorded(made, lifted, run, runScript) {
   if (!runScript) return { verdict: 'stopped', why: 'the program was not run here' };
-  const { lines, call, unknown, names, missing } = peeled(made, lifted.globals);
+  const { lines, call, unknown, names, missing } = peeled(counted(made, lifted), lifted.globals);
   const expected = recorded(lifted, run, names);
   const asks = lifted.steps.some((s) => s.run === run.index && s.stretches.some((x) => x.calls.length));
   if (!expected && !asks) return { verdict: 'nothing', why: 'nothing that it gives or leaves is used by the script' };
@@ -219,6 +224,8 @@ ${inOneLine(`(() => {
   if (text === 'ran same')
     return { verdict: 'same', why: 'run with the recorded input it gives the recorded result', detail: expected.text };
   const said = short(text.replace(/^\w+ /, ''));
+  if (said.startsWith(TURNS))
+    return { verdict: 'other', why: 'with the recorded input it does not come to an end', detail: said };
   if (said.startsWith(NEEDS) || (missing.length && !text.startsWith('stopped')))
     return { verdict: 'stopped', why: 'it needs something that is not in the recording', detail: said };
   if (text.startsWith('stopped'))

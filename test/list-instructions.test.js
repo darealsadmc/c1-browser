@@ -1,7 +1,7 @@
 // VMs whose program is a list of lists, `[opcode, a, b]`, and instructions with loops that depend on the memory.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm } from '../src/candidates.js';
+import { chooseVm, readingOf } from '../src/candidates.js';
 import { decompile } from '../src/decompile.js';
 import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
@@ -60,7 +60,8 @@ const answer = (text) => {
 
 test('a program of lists is read with its operands, scopes and calls', { skip }, async () => {
   const [records] = await traceOf(source('c1 browser'));
-  const { chosen } = await chooseVm(records, resultOf);
+  const choice = await chooseVm(records, resultOf);
+  const { chosen } = choice;
   assert.ok(chosen);
   assert.equal(chosen.tried.verdict, 'same', JSON.stringify(chosen.tried));
   const { opcodes, explained, steps, stepsExplained } = chosen.explained.score;
@@ -70,6 +71,10 @@ test('a program of lists is read with its operands, scopes and calls', { skip },
   assert.match(code, /% 65521/);
   assert.match(code, /charCodeAt/);
   assert.ok(leftOut.every(({ text, pcs }) => text && pcs.length));
+  // In which scope a variable was found was the same each time, and nothing proves that it has to be.
+  const reading = readingOf(choice);
+  assert.equal(reading.state, 'assumed');
+  assert.match(reading.assumed.join(), /hasOwn/);
   // The stack is empty at `drop`, which takes nothing from it.
   assert.ok(listing.find((r) => r.opcode === at('drop')).explained);
 });
