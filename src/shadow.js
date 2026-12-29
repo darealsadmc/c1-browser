@@ -191,6 +191,8 @@ const is = (op, a, v) => ({ op, args: [a, constant(v)], v: a.v === v || (op === 
 
 // What the name of a bytecode says, worked out once: a trace runs the same few bytecodes millions of times.
 const ROW = Symbol('the registers it passes');
+const LIST = Symbol('bytecodes by offset');
+const HEAD = Symbol('a loop begins here');
 const DOES = Symbol('what a bytecode does'); // A symbol, because src/same-code.js compares instructions as JSON
 const doings = new Map();
 function doingOf(name) {
@@ -225,7 +227,14 @@ export function codesOf(records) {
         { offset, name, operands, next: code[n + 1]?.[0] ?? length, [DOES]: doingOf(name) },
       ]),
     );
+    const heads = new Set(code.filter(([, name]) => name === 'JumpLoop').map((i) => i.at(-1)));
+    const list = [];
+    for (const i of at.values()) {
+      list[i.offset] = i;
+      i[HEAD] = heads.has(i.offset);
+    }
     codes.set(f.object, {
+      [LIST]: list,
       number: f.object,
       script: f.script,
       start: f.function,
@@ -233,7 +242,7 @@ export function codesOf(records) {
       name: f.name,
       params,
       at,
-      heads: new Set(code.filter(([, name]) => name === 'JumpLoop').map((i) => i.at(-1))),
+      heads,
       constants: constants.map((c) => (c && typeof c === 'object' && 'number' in c ? Number(c.number) : c)),
     });
   }
@@ -748,14 +757,14 @@ export class Shadow {
     const v = hasValue ? this.#value(in_) : undefined;
     const offset = f.next + moved;
     this.#finish(f, hasValue, v, offset);
-    const i = f.code.at.get(offset);
+    const i = f.code[LIST][offset];
     if (!i) throw new Error(`No bytecode at ${offset} of ${f.code.name || 'a function'}: the trace cannot be read`);
     this.steps++;
     spend();
     f.last = i;
     f.next = i.next;
     this.#eyes.at?.(this.steps, f, i);
-    if (f.code.heads.has(offset)) this.#eyes.head?.(f, offset);
+    if (i[HEAD]) this.#eyes.head?.(f, offset);
     this.#execute(f, i, i[DOES].hasContext ? in_.varint() : 0);
   }
   // What the last bytecode of this function gave is known now.
@@ -791,7 +800,7 @@ export class Shadow {
   // Gives the register that it stored into.
   #between(f, offset) {
     if (offset === f.next || f.last?.[DOES].moves) return null;
-    const i = f.code.at.get(f.next);
+    const i = f.code[LIST][f.next];
     return i && i.next === offset ? i[DOES].star : null;
   }
   // The function goes on somewhere else, and no jump took it there.

@@ -4,17 +4,18 @@
 // Proven are constants of the code, what a calculation gives, and the numbers of the program, and each place that got
 // one of them. What a function was called with before the VM began is not, and neither is what lies in memory and
 // nobody wrote while it was recorded.
+import { noteBook } from './node-notes.js';
+import { Registers } from './registers.js';
 import { isNumeric, Ref } from './shadow.js';
 
 const PASSED = 'passed'; // In an object that came in, and not changed since
 
-const placeOf = ({ op, frame, name, cell }) => (op === 'reg' ? `${frame}.${name}` : cell);
-
 export class UnprovenNumbers {
-  #isProven = new Map(); // Place -> whether what was put there last is proven, or PASSED
+  // Whether what was put into a place last is proven, or PASSED
+  #registers = new Registers(false);
+  #cells = new Map();
   #within = new Map(); // Number of an object -> place -> what was put there before the VM ran
-  #sums = new WeakMap();
-  #passed = new WeakSet(); // Values from outside
+  #known = noteBook(); // Of a sum whether it is proven, and false of values from outside
   #isProgram;
   /** Place in the code that counts up something unproven -> name of a variable -> a node of it. */
   sites = new Map();
@@ -23,48 +24,48 @@ export class UnprovenNumbers {
     this.#isProgram = isProgram;
   }
   #has(node) {
-    if (this.#passed.has(node)) return false;
     if (typeof node.v !== 'number') return false;
+    const noted = this.#known.get(node);
+    if (noted !== undefined) return noted;
     if (node.op === '+') return this.#ofSum(node);
     if (isNumeric(node)) return true;
-    const known = this.#isProven.get(placeOf(node));
+    if (node.op === 'reg') return this.#registers.get(node.frame, node.name);
+    if (node.op !== 'cell') return false;
+    const known = this.#cells.get(node.cell);
     if (typeof known === 'boolean') return known;
-    return node.op === 'cell' && (node.as === 'char' || this.#isProgram(node.args[0].v, node));
+    return node.as === 'char' || this.#isProgram(node.args[0].v, node);
   }
   // A sum can be the last one of a very long row, so what was found out about a part of it is kept.
   #ofSum(node) {
-    if (!this.#sums.has(node))
-      this.#sums.set(
-        node,
-        node.args.every((a) => this.#has(a)),
-      );
-    return this.#sums.get(node);
+    const isProven = node.args.every((a) => this.#has(a));
+    this.#known.set(node, isProven);
+    return isProven;
   }
-  put(place, node) {
-    this.#isProven.set(place, this.#has(node));
+  put(frame, name, node) {
+    this.#registers.set(frame.id, name, this.#has(node));
   }
   /** The same for an entry of an object. `isOutside`: the VM did not run yet. */
-  write(place, node, { v: object }, isOutside) {
-    this.put(place, node);
+  write(cell, node, { v: object }, isOutside) {
+    this.#cells.set(cell, this.#has(node));
     if (!isOutside || !(object instanceof Ref) || object.what === 'scope') return;
     if (!this.#within.has(object.id)) this.#within.set(object.id, new Map());
-    this.#within.get(object.id).set(place, node.v);
+    this.#within.get(object.id).set(cell, node.v);
   }
   // What is in it came in too, and what is in that.
   #pass(object, seen = new Set()) {
     if (!(object instanceof Ref) || seen.has(object.id)) return;
     seen.add(object.id);
     for (const [place, v] of this.#within.get(object.id) ?? []) {
-      this.#isProven.set(place, PASSED);
+      this.#cells.set(place, PASSED);
       this.#pass(v, seen);
     }
   }
   enter(frame, passed, isOutside) {
     passed.forEach((node, n) => {
       if (!node || !n) return;
-      if (isOutside) this.#passed.add(node);
+      if (isOutside) this.#known.set(node, false);
       if (isOutside) this.#pass(node.v);
-      this.put(`${frame.id}.a${n - 1}`, node);
+      this.put(frame, `a${n - 1}`, node);
     });
   }
   counts(node, site, variable) {
