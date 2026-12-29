@@ -68,7 +68,7 @@ const ASK = {
   }),
   test: ([id, api, value, expect, where], o) => ({
     ...{ id: Number(id), api, value, expect, where, text: o.text },
-    ...all(o, ['note']),
+    ...all(o, ['note', 'replays']),
   }),
   trace: (rest, o) => ({
     ...{ ...scriptOf(rest), level: rest[2], fetch: o.fetch, everything: o.all },
@@ -81,7 +81,10 @@ const ASK = {
     ...all(o, ['step', 'run', 'opcode', 'dispatcher', 'layer', 'thread', 'after', 'limit']),
   }),
   watch: ([url], o) => ({ url, seconds: Number(o.seconds ?? 15), headless: o.headless }),
-  'what-if': ([id, api, value, call]) => ({ id: Number(id), api, value, call: numbered(call) }),
+  'what-if': ([id, api, value, call], o) => ({
+    ...{ id: Number(id), api, value, call: numbered(call) },
+    ...all(o, ['replays']),
+  }),
   why: single,
 };
 const RENAMED = { 'check-program': 'check_program', try: 'try_script', 'what-if': 'what_if' };

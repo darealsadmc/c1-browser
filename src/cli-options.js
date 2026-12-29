@@ -46,6 +46,7 @@ export const OPTIONS = {
   plain: { type: 'boolean' },
   quiet: { type: 'boolean' },
   ref: { type: 'string', multiple: true },
+  replays: { type: 'string' },
   run: { type: 'string' },
   runs: { type: 'string' },
   script: { type: 'string' },

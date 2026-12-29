@@ -73,12 +73,13 @@ export const HELP = `c1 - web reverse-engineering harness
   compare <A> <B>          two recordings side by side: what one reads, asks for, stores and runs that the other does not
   code <id> [script] [function] [--show ran|never|all]
                            which functions ran and which never did, for a session made with --functions
-  test <id> <api> <value> <changes|same|contains|lacks> [where] [--text T] [--note 3]
+  test <id> <api> <value> <changes|same|contains|lacks> [where] [--text T] [--note 3] [--replays N]
                            change one answer in a replay and see whether what you expect comes true
   calls <id> [api]         what a recorded page asked the browser, call by call
   go <recording> --at P:S:N  replay up to that call in a window; the C1 page starts this for "Replay to here"
-  what-if <id> <api> <value> [call]
-                           change one answer in a replay and list everything that comes out differently
+  what-if <id> <api> <value> [call] [--replays N]
+                           change one answer in a replay and list everything that comes out differently;
+                           2 replays, or up to 8 when a changed value was encrypted, stored or drawn
   trace <id> <script> [calls|calls+natives|program|wasm] [--from N --to N] [--fetch S.O] [--all]
                            rerun offline and count exactly which functions of a script, and of what it made with
                            eval and the like, called which; --all watches every script
