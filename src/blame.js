@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { testBuild } from './browser.js';
 import { fromPage } from './untrusted.js';
 import { visit } from './visit.js';
 
@@ -14,7 +15,8 @@ const SHOWN = 20;
 const source = () => process.env.C1_SRC ?? 'C:\\src\\c1';
 export function programs() {
   const plain = process.env.C1_BASELINE ?? path.join(source(), 'baseline/brave.exe');
-  const c1 = process.env.C1_BROWSER ?? path.join(source(), 'browser/brave.exe');
+  const isTest = process.env.NODE_TEST_CONTEXT !== undefined;
+  const c1 = isTest ? testBuild() : (process.env.C1_BROWSER ?? path.join(source(), 'browser/brave.exe'));
   if (!fs.existsSync(plain)) throw new Error('Unmodified Brave was not found. Set C1_BASELINE to its brave.exe');
   if (!fs.existsSync(c1)) throw new Error('The C1 browser was not found. Set C1_BROWSER to its brave.exe');
   return { plain, c1 };

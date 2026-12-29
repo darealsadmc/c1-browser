@@ -85,6 +85,20 @@ test('words of the page stay inside their marks', () => {
   }
 });
 
+test('a test never takes the copy a person works with', (t) => {
+  const before = process.env.C1_BROWSER;
+  t.after(() => {
+    if (before === undefined) delete process.env.C1_BROWSER;
+    else process.env.C1_BROWSER = before;
+  });
+  delete process.env.C1_BROWSER;
+  try {
+    assert.match(programs().c1, /Component/);
+  } catch (e) {
+    assert.match(e.message, /not found/); // Here is no browser at all
+  }
+});
+
 const skip = (() => {
   try {
     return fs.existsSync(programs().c1) ? false : 'needs our own browser build';
