@@ -7,9 +7,9 @@
 //              flattened code
 //   apart      each number picks something that has nothing to do with the others, such as a template for each row
 //   parser     the numbers are input that is being read, not a program
-import { tieOf } from './apart.js';
 import { sameProgram, signs } from './detect.js';
 import { text } from './formula.js';
+import { tieOf } from './ordinary-picks.js';
 import { Ref } from './shadow.js';
 
 /** Why even a program that gives the right result may be none of a VM. */
