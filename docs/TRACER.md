@@ -548,23 +548,30 @@ packed into a text, the original is the text that was taken out. A script that h
 `c1 compare_code <old> <new> [--show changes|all|code] [--out FILE]`, and the verb `compare_code` for agents. Each side is
 `RECORDING:SCRIPT` or a `.js` file. `src/code-compare.js` reads a function as its syntax tree, in which its own variables are numbers and
 those from outside only places; names of properties and globals, constants and operators stay. So another run of a minifier changes nothing.
+Every node also says which parts it has and how many, so a statement that leaves an `if` or a hole in a list is seen.
 `src/pairing.js`, which also compares WebAssembly modules, pairs what is equal, then what the pairs call or hold, then what is much alike.
+
+After the pairing, everything that two functions take from outside is compared as well (`src/belongs.js`): functions belong together when they
+are a pair, classes when their methods are, variables when they are declared at the same place of a function with the same tree, or else by a
+name that nobody shortened, by what they begin with, or by all other functions that use them. A pair that is only "much alike" never says no.
 
 | State | Meaning |
 |---|---|
-| `same` | does the same; at most its variables have other names |
+| `same` | the same tree and constants, and everything from outside belongs together. What is called there is listed for itself |
+| `unclear` | the same tree and constants, but nothing tells whether the variables in `not_compared` belong together. Shown like a change |
 | `constants` | the same code with other constants, which are listed as old -> new |
-| `changed` | most of it is the same; `alike` says how much, 1 being all |
+| `changed` | most of it is the same; `alike` says how much, 1 being all. `outside` names what it takes from there that is something else |
 | `removed`, `added` | nothing on the other side is like it |
 
 With `--show code` the new version is given with the names of the old one. Each place where a variable stands in both is a vote, and a name
 goes over when six of ten agree. Only names change, never one that another module or `eval` can see, and a name that is taken gets a number.
 
 Names given with `name` go over by a stricter rule (`src/same-function.js`): all operations, constants and names of properties have to be
-equal, each variable has to stand for one variable everywhere, and the function has to be in the script exactly once.
+equal, each variable has to stand for one variable everywhere, and the function has to be in the script exactly once. Such a name is told as
+"carried over, not proven here", with the number of names from outside that were not compared: the same text can call something else there.
 
 Measured with public libraries whose newer version lost all its names first: of the functions that were paired between acorn 8.0.5 and
-8.18.0, 290 of 293 had the same name in both, and between less 3.13.1 and 4.8.1 it was 685 of 740. The other ones are mostly functions that
+8.18.0, 290 of 293 had the same name in both, and between less 3.13.1 and 4.8.1 it was 681 of 740. The other ones are mostly functions that
 the authors renamed. Of the variables whose name is in both versions of acorn, 902 of 1076 got it back. Two versions of a script of
 1 MB take about three seconds.
 

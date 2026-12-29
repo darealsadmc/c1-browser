@@ -167,16 +167,21 @@ Then the functions are paired and the names carried over, and the names that the
 | Library | Functions old, new | Paired | Same name | Variables, back | Another name | Time |
 |---|---|---|---|---|---|---|
 | acorn 8.0.5, 8.18.0 | 297, 360 | 293 | 290 | 902 of 1076 | 33 | 0.7 s |
-| less 3.13.1, 4.8.1 | 836, 878 | 740 | 685 | 2209 of 2576 | 40 | 1.3 s |
+| less 3.13.1, 4.8.1 | 836, 878 | 740 | 681 | 2198 of 2576 | 40 | 1.4 s |
 | *not seen before:* bignumber.js 9.3.1, 10.0.2 | 71, 72 | 70 | 70 | 374 of 377 | 1 | 0.3 s |
 | *not seen before:* bn.js 4.12.5, 5.2.5 | 191, 197 | 189 | 188 | 823 of 854 | 1 | 0.5 s |
 | *not seen before:* js-yaml 3.15.2, 4.3.2 | 204, 194 | 141 | 112 | 614 of 722 | 56 | 0.6 s |
-| *not seen before:* rxjs 6.6.7, 7.8.2 | 1417, 1057 | 369 | 291 | 717 of 1982 | 136 | 1.1 s |
+| *not seen before:* rxjs 6.6.7, 7.8.2 | 1417, 1057 | 367 | 288 | 714 of 1982 | 137 | 1.0 s |
 
 acorn and less were at hand while the comparison was written, so their rows say little about other scripts. The other four were chosen before any
 of them was tried, and this is their first result. Small steps come back nearly whole. Where a library was rewritten, as js-yaml and rxjs were
 between these versions, one name in twelve to one in six is not the one the authors chose, and most of rxjs is not paired at all. Measured on
 2026-12-29. A minifier that also changes the code, not only the names, is not measured here.
+
+The rows of less and rxjs were measured again after a repair on the same day: functions with another structure, or with something else from
+outside, had been called the same. less had 685 and 2209, rxjs 369, 291 and 717. Of the functions called `same` in five of these libraries,
+every variable from outside was looked at by the names of the authors: those with another name are renamed ones (`has` and `hasOwn`, or the
+`$1` that a bundler adds), none is another variable.
 
 ## Real targets
 
