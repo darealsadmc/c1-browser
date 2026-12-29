@@ -48,6 +48,14 @@ test('a recording that grows is waited for, much longer than the limit', async (
   assert.equal((await wait(record, ended, () => 50)).polite, true);
 });
 
+test('a folder of parts that grows is waited for as well', async (t) => {
+  const folder = path.dirname(file(t));
+  let n = 0;
+  const growing = setInterval(() => fs.writeFileSync(path.join(folder, `part-${n++}`), 'x'), 30);
+  const ended = sleep(1200).finally(() => clearInterval(growing));
+  assert.equal((await wait(folder, ended, () => 50)).polite, true);
+});
+
 test('so is a process that uses computing time, and one of several that ends', async (t) => {
   assert.equal((await wait(file(t), sleep(1200), (n) => n * 30)).polite, true);
   assert.equal((await wait(file(t), sleep(1200), (n) => 1e6 - n * 30)).polite, true);

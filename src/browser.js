@@ -50,8 +50,8 @@ export function launchQuiet(url, { record, folder, profile, shields = true, args
     async close() {
       if (proc.exitCode !== null) return true;
       spawn('taskkill', ['/PID', String(proc.pid)], { stdio: 'ignore', windowsHide: true });
-      const wait = record
-        ? endsByItself({ ended: closed, pid: proc.pid, record })
+      const wait = record || folder
+        ? endsByItself({ ended: closed, pid: proc.pid, record: record ?? folder })
         : Promise.race([closed.then(() => true), sleep(8000).then(() => false)]);
       if (!(await wait)) proc.kill();
       await closed;
