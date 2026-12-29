@@ -213,7 +213,8 @@ export const isCode = (v) => v instanceof Ref && /^(function|native|bound)$/.tes
 // Watches nothing by itself. `eyes` may have:
 //   at(step, frame, instruction)             every bytecode
 //   touch(object, key)                       an object is about to be read or written
-//   runWith(generators, v)                   which run of a function goes on with this value, when several wait
+//   runsWith(generators, v)                  which runs of a function can go on with this value, when several wait
+//   oneOf(nodes)                             a node for what is one of these, `isOpen` when they have other values
 //   isShared(v)                              whether this object can change without a write that is seen, so that nothing
 //                                            that was read there before counts
 //   empty(length)                            the last entry of a list without any was taken
@@ -549,7 +550,9 @@ export class Shadow {
           ? passed[n]
           : v instanceof Ref || v === undefined
             ? constant(v)
-            : this.#given(v, `parameter ${n}`);
+            : passed[n]?.isOpen
+              ? { ...passed[n], v }
+              : this.#given(v, `parameter ${n}`);
       this.#put(frame, n ? `a${n - 1}` : '<this>', node);
     });
     return frame;
@@ -1018,7 +1021,10 @@ export class Shadow {
     if (name === 'ResumeGenerator' && !this.#resume(f, o[0])) {
       // Which run of the function this is can be known by the value that it goes on with.
       wait((v) => {
-        this.#resume(f, o[0], this.#eyes.runWith?.([...this.#suspended.get(f.code.number).keys()], v));
+        const all = this.#suspended.get(f.code.number);
+        const those = this.#eyes.runsWith?.(this.#withArguments(f, all), v) ?? [];
+        if (those.length > 1) this.#mix(all, those, o[0]);
+        this.#resume(f, o[0], those[0]);
         return v === undefined || v instanceof Ref ? constant(v) : this.#given(v, name);
       });
       return;
@@ -1034,6 +1040,26 @@ export class Shadow {
     this.#suspended
       .get(code)
       .set(v instanceof Ref ? v.id : f.id, new Map([...f.regs].map(([name, held]) => [name, { ...held }])));
+  }
+  // The runs that stopped with the arguments that this one goes on with.
+  #withArguments(f, all) {
+    const known = [...f.regs].filter(([name, { node }]) => /^a\d/.test(name) && node.v !== OTHER);
+    const isLike = (held) =>
+      known.every(([name, { node }]) => {
+        const old = held.get(name)?.node;
+        return !old || old.v === OTHER || isSame(old.v, node.v);
+      });
+    return [...all].filter(([, held]) => isLike(held)).map(([id]) => id);
+  }
+  // Nothing tells these runs apart, so a variable of each can be that of any. Only its generator stays its own.
+  #mix(all, those, generator) {
+    const names = new Set(those.flatMap((id) => [...all.get(id).keys()]));
+    names.delete(generator);
+    for (const name of names) {
+      const held = those.map((id) => all.get(id).get(name)).filter(Boolean);
+      const node = this.#eyes.oneOf(held.map((h) => h.node));
+      for (const id of those) all.get(id).set(name, { ...held[0], node });
+    }
   }
   // False when several runs of it wait and `known` does not say which one this is.
   #resume(f, register, known) {

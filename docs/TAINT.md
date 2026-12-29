@@ -70,8 +70,11 @@ encrypted bytes are one field; messages of a WebSocket cannot be traced yet.
 
 A value goes into a promise in one function and comes out in another one that V8 starts by itself. `src/taint-promises.js` notes what each
 promise was settled with: `await`, async functions, `then`, `catch`, `finally`, `new Promise`, `Promise.resolve` and `all`, whose entries stay
-apart. After `race` and `any` each of them is `maybe`. When several runs of a function or callback wait, the one goes on whose value is the
-one that came out; if two wait for the same value, they can be mistaken for each other.
+apart. After `race` and `any` each of them is `maybe`. When several runs of a function or callback wait, the value that came
+out and the arguments that the function goes on with say which one it is. If more than one is left, C1 does not choose: what came out, and every
+variable of the run, is `maybe` from each of them, and so is all that is made of it. Only a source that all of them have is a `value`. A
+promise that the browser settles, or code outside of the trace, can give any value, so it is always among them. With more than 32 the answer is
+an unknown source.
 
 A promise of the browser gives what the call that made it gives: `await fetch(url)` is `Window.fetch`. Why a promise was rejected is not
 followed, and neither are async generators and `for await`.

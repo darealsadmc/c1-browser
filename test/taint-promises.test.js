@@ -67,3 +67,49 @@ f('t', Date.now()); f('m', Math.random()); f('c', 5);`);
   assert.deepEqual([found.t, found.m], [NOW, DICE]);
   assert.equal(found.c, undefined);
 });
+
+// Both wait for 5, so nothing says which of the two goes on. Each answer has to name both.
+const EITHER = 'Date.now maybe, Math.random maybe';
+const SAME = `const five = (x) => (x > 0 ? 5 : 5) + (x - x), t = five(Date.now()), m = five(Math.random());\n`;
+const BOTH = {
+  'two runs of an async function': `let n = 0; const f = async (x) => { const y = await x; out('tm'[n++], y); }; f(t); f(m);`,
+  'and what they wait for next': `let n = 0;
+    const f = async (x) => { const y = await x; const z = await (y + 1); out('tm'[n++], z); }; f(t); f(m);`,
+  'what they give': `const f = async (x) => { const y = await x; return y + 1; }; const p = f(t), q = f(m);
+    p.then((v) => out('t', v)); q.then((v) => out('m', v));`,
+  'variables of a run': `let n = 0; const f = async (get) => { const own = get[0](); await 5; out('tm'[n++], own); };
+    const get = [() => Date.now()]; f(get); get[0] = Math.random; f(get);`,
+  'a callback given to two promises': `const show = (n) => (v) => 0; let n = 0; const f = (v) => out('tm'[n++], v);
+    Promise.resolve(t).then(f); Promise.resolve(m).then(f);`,
+  'what the callback gave': `const f = (v) => v + 1; const p = Promise.resolve(t).then(f), q = Promise.resolve(m).then(f);
+    p.then((v) => out('t', v)); q.then((v) => out('m', v));`,
+};
+for (const [name, code] of Object.entries(BOTH))
+  test(`the same value twice: ${name}`, { skip }, async () => {
+    assert.deepEqual(await said(START + SAME + code), { t: EITHER, m: EITHER });
+  });
+
+test('the same value and the same source is sure', { skip }, async () => {
+  const code = `const f = async (name, x) => { out(name, await x); }; f('a', t); f('b', t);`;
+  assert.deepEqual(await said(START + SAME + code), { a: NOW, b: NOW });
+});
+
+test('other arguments tell two runs apart', { skip }, async () => {
+  const code = `const f = async (name, x) => { out(name, await x); }; f('t', t); f('m', m);`;
+  assert.deepEqual(await said(START + SAME + code), { t: NOW, m: DICE });
+});
+
+test('a promise whose value nobody knows can be the one as well', { skip }, async () => {
+  const code = `let n = 0, later; const f = async (box) => { const y = await box[0]; out('ab'[n++], y); };
+    const other = Reflect.construct(Promise, [(ok) => { later = ok; }]), box = [t];
+    f(box); box[0] = other; f(box); later(m);`;
+  const both = 'Date.now maybe, construct maybe';
+  const { a, b } = await said(START + SAME + code); // later(5) is in it too
+  assert.deepEqual([a, b], [both, both]);
+});
+
+test('a variable that can be that of either run, in a calculation', { skip }, async () => {
+  const code = `let n = 0; const f = async (get) => { const own = get[0](); await 5; out('tm'[n++], own * 3 + '!'); };
+    const get = [() => Date.now()]; f(get); get[0] = Math.random; f(get);`;
+  assert.deepEqual(await said(START + code), { t: EITHER, m: EITHER });
+});

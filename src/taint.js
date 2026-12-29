@@ -190,7 +190,8 @@ export class Taint {
       branch: watch.branch,
       everyRead: watch.everyRead,
       caught: (frame) => this.#catch(frame),
-      runWith: (generators, v) => this.#promises.runWith(generators, v),
+      runsWith: (generators, v) => this.#promises.runsWith(generators, v),
+      oneOf: (nodes) => this.#oneOf(nodes),
       isShared: (v) => Boolean(this.#raw.viewOf(v)?.store.isShared),
     });
   }
@@ -245,7 +246,7 @@ export class Taint {
 
   // A function gave something to a built-in or to a bytecode that ran it, such as a callback, a getter or toString().
   #leave(gone, caller) {
-    if (gone.reaction && gone.last?.name === 'Return') gone.reaction.state.node = gone.acc;
+    if (gone.reaction && gone.last?.name === 'Return') this.#promises.gives(gone.reaction, gone.acc);
     if (!caller || !/^(Return|SuspendGenerator)$/.test(gone.last?.name)) return;
     caller.ran = true;
     const { v } = caller.call?.callee ?? {};
@@ -301,7 +302,7 @@ export class Taint {
     if (each?.settles && /^a[01]$/.test(name)) this.#promises.resolver(each.settles, node.v);
     if (each?.reacts && name === 'a0' && !frame.reaction) {
       frame.reaction = this.#promises.reaction(frame.code, node.v);
-      this.#comesOut(node, frame.reaction?.node);
+      this.#comesOut(node, frame.reaction?.nodes ?? []);
     }
     if (each?.settles || each?.reacts) return;
     const [, number] = (node.op === 'given' && /^parameter (\d+)$/.exec(node.what)) || [];
@@ -438,7 +439,7 @@ export class Taint {
   #finishAsync({ acc, regs, code }, { instruction: { name, operands }, listed }) {
     if (name === 'ResumeGenerator') {
       const from = this.#promises.goesOn(regs.get(operands[0])?.node, code, acc.v);
-      if (from) this.#comesOut(acc, from);
+      this.#comesOut(acc, from);
       return true; // Without an answer it stays unknown
     }
     if (name !== 'InvokeIntrinsic') return false;
@@ -449,10 +450,25 @@ export class Taint {
     if (acc.v instanceof Ref) this.#born.add(acc.v.id);
     return true;
   }
-  // `node` is what came out of the promise `from`.
+  // What is one of these, and nothing tells which. When all of them have the same sources, those are sure.
+  #oneOf(given) {
+    const nodes = [...new Set(given.filter(Boolean))];
+    const [first] = nodes;
+    if (nodes.length < 2) return first;
+    if (nodes.length > MOST_CHOICES) return unknown('one of many that wait');
+    const sources = nodes.map((node) => this.sources(node));
+    const isSure = sources.every((s) => same(s, sources[0]));
+    const isOne = nodes.every(({ v }) => v !== OTHER && isSame(v, first.v));
+    if (isOne && first.v instanceof Ref) return first; // One object, whoever has it
+    return {
+      ...made(isSure ? nodes : nodes.map((node) => maybe(node)), 'settled'),
+      ...(isOne ? { v: first.v } : { isOpen: true }),
+    };
+  }
+  // `node` is what came out of one of the promises `from`.
   #comesOut(node, from) {
     const { v } = node;
-    const found = from && this.#settledWith(from);
+    const found = this.#oneOf(from.map((one) => this.#settledWith(one)));
     if (!found || (v instanceof Ref && found.v instanceof Ref && v.id === found.v.id)) return;
     if (v === undefined && found.v === undefined) return;
     const isIt = found.op === 'made' || isSame(found.v, v);
@@ -464,17 +480,14 @@ export class Taint {
     } else this.#adopt(v, by);
   }
   // The node of what is in a promise, or one made of all that can be in it.
-  #settledWith(from) {
+  #settledWith(from, depth = 0) {
+    if (depth > MOST_CHOICES) return unknown('what a promise gave');
     const found = this.#promises.settled(from);
     if (!found || found.op) return found;
     if (found.maker) return made([found.maker], 'settled');
-    if (found.some)
-      return made(
-        found.some.map((one) => maybe(this.#settledWith(one) ?? CONSTANT)),
-        'settled',
-      );
+    if (found.some) return this.#oneOf(found.some.map((one) => this.#settledWith(one, depth + 1) ?? CONSTANT));
     if (!found.entries) return unknown('what a promise gave');
-    const entries = new Map([...found.entries].map(([n, one]) => [n, this.#settledWith(one) ?? CONSTANT]));
+    const entries = new Map([...found.entries].map(([n, one]) => [n, this.#settledWith(one, depth + 1) ?? CONSTANT]));
     return { ...made([...entries.values()], 'settled'), entries };
   }
   // `node` is what the list or text `of` holds at `at`.
@@ -1770,6 +1783,7 @@ const fixed = (from) => ({ op: 'fixed', args: [], v: OTHER, from });
 // The trace writes no symbols down, and a private name is one.
 const isSymbol = ({ v }) => typeof v === 'symbol' || v instanceof Ref;
 // Values that the trace does not tell where they were made, such as the bytes of getRandomValues().
+const MOST_CHOICES = 32; // Promises that can be the one that came out
 const isUnseen = (node) => node.op === 'made' && /^(bytes|settled)$/.test(node.name) && node.v === OTHER;
 const nameOf = (key) => (isSymbol(key) ? 'a symbol' : String(key.v));
 // A pattern in the code has its flags as bits. One that this computer does not know is not followed.
