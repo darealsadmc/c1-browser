@@ -1,5 +1,6 @@
 // A body in the forms somebody can read it in, and where in it the values stand that the page had read before.
 import { layoutOf, linesAsTheyAre } from './code-layout.js';
+import { isInside, step } from './field-way.js';
 import { findField, jsonLayout } from './json-text.js';
 import { explained } from './sources.js';
 import { addressesOf } from './repeated.js';
@@ -70,7 +71,7 @@ function told(value, events) {
 // Whether a way leads to this field of a form, or into it.
 function isIn(way, address) {
   const outside = way.split(WRAPPED)[0];
-  return outside === address || outside.startsWith(`${address}.`);
+  return outside === step(address) || isInside(outside, step(address));
 }
 // Marks for the view of code: several readings can have the same place.
 function marksIn(text, { tokens }, form, holds) {

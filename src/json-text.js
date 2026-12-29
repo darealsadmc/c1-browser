@@ -1,6 +1,7 @@
 // JSON to read: laid out one member a line, without changing a character of it, and with the way to every value. A text
 // that was cut in the middle is laid out as far as it goes.
 import { INDENT, linesAsTheyAre } from './code-layout.js';
+import { step } from './field-way.js';
 import { addressesOf } from './repeated.js';
 import { KIND } from './tokens.js';
 
@@ -213,16 +214,16 @@ export function findPath(text, tokens, path) {
   return placeOf(tokens, found);
 }
 
-// The same for a way as src/unwrap.js writes it, "data.d (base64).screen", in which a name can hold points itself.
+// The same for a way as src/unwrap.js writes it, "data.d (base64).screen", in which a name with a point stands in quotes.
 // What is inside something wrapped stands where its wrapping does.
 export function findField(text, tokens, field) {
   const outside = field.replace(/(^| )\([a-z0-9 ]+\).*$/i, '');
   const look = (value, rest) => {
     if (!rest) return { value };
     for (const m of membersOf(text, tokens, value)) {
-      const name = String(m.step);
+      const name = step(m.step);
       if (rest === name) return m;
-      const deeper = rest.startsWith(`${name}.`) && look(m.value, rest.slice(name.length + 1));
+      const deeper = /^(\.|\[")/.test(rest.slice(name.length)) && rest.startsWith(name) && look(m.value, rest.slice(name.length).replace(/^\./, ''));
       if (deeper) return deeper;
     }
     return undefined;

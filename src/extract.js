@@ -4,6 +4,7 @@ import { runInNewContext } from 'node:vm';
 import { reroll } from './reroll.js';
 import { bytesOf, sliceOf } from './source-slice.js';
 import { literal, writeSource } from './source-text.js';
+import { namedAs } from './field-way.js';
 import { placesOfFields } from './text-fields.js';
 
 const MOST_MS = 5000;
@@ -157,7 +158,7 @@ function usedInputs(lines, result) {
 // meant:
 // `others` counts them.
 function partOf(found, field) {
-  const place = placesOfFields(found.text).find((f) => f.name === field);
+  const place = namedAs(placesOfFields(found.text), field)[0];
   if (!place) throw new Error(`The text has no field ${field}`);
   const whole = found.text.slice(place.from, place.to);
   const texts = new Set([whole, unescaped(whole)]);

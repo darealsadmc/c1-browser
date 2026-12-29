@@ -1,5 +1,6 @@
 // The origin of one field of what a page sent, for people and agents: which readings are in it, which function read
 // each, and which function put the value there, with places in the script that is recorded.
+import { lastName } from './field-way.js';
 import { Places } from './places.js';
 
 const MOST_CALLERS = 3;
@@ -28,7 +29,7 @@ export class FieldOrigin {
       return { name: reading, how, calls, by: [...by.values()].slice(0, MOST_READERS) };
     });
     if (!put) return { put: null, readings };
-    const at = put.writes ? this.#writtenIn(put, name.split('.').at(-1)) : undefined;
+    const at = put.writes ? this.#writtenIn(put, lastName(name)) : undefined;
     const by = this.#placeOf(put, at);
     const callers = put.callers.slice(0, MOST_CALLERS).map((c) => this.#placeOf(c));
     return { put: { by, callers, isExact: at !== undefined }, readings };

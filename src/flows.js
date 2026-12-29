@@ -3,6 +3,7 @@
 // This compares values, it does not follow them through the code. The same value in both places is a strong hint, not a proof, so values
 // that turn up everywhere, such as 8 or "true", only count when the field has the name of what was read.
 import { digestIn, digests } from './digests.js';
+import { lastName } from './field-way.js';
 import { fieldsOf, headFieldsOf, spelled, uploadOf } from './sent.js';
 import { Beginnings, mayBeAddress, wasmFields } from './wasm-fields.js';
 import { packersOf } from './packers.js';
@@ -27,7 +28,7 @@ export const isTelling = text => !EMPTY.has(text) && (digits(text) ? digits(text
 // The beginning of a text is not the text: two pictures of one size begin alike.
 export const isSure = (text, how) => how !== BEGINNING && (!!how?.startsWith('as ') || (digits(text) ? digits(text) >= 8 : text.length >= 12));
 const sameName = (field, api) => {
-  const [a, b] = [letters(field.split('.').at(-1)), letters(api.split('.').at(-1))];
+  const [a, b] = [letters(lastName(field)), letters(api.split('.').at(-1))];
   return a.length > 3 && (b.includes(a) || a.includes(b));
 };
 
