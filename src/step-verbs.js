@@ -1,5 +1,6 @@
 // The verbs for moving through a recorded page: what it asked call by call, and standing at one of those calls in a replay.
 import { plainName, spokenName } from './answers.js';
+import { REFUSED } from './asker.js';
 import { leftOut } from './held-back.js';
 import { borrow, placeIn, placeOfMark, replayRun, Stepper, tapesOf } from './stepper.js';
 import { showAnswer } from './tape.js';
@@ -17,6 +18,7 @@ export function stepVerbs(store, { str, int, flag, alone, open, held, sessionOf,
   let stepper = null;
   let borrowed = null; // The store of a recording that is not saved, while it is replayed
   let tapes = [];
+  let whole; // Every site in the session that is replayed
   let timer;
   const page = int('Page or worker, by its number from calls');
   const seconds = int('How long to wait for it, default 20', 1, 600);
@@ -37,17 +39,22 @@ export function stepVerbs(store, { str, int, flag, alone, open, held, sessionOf,
       const [row] = store.all('SELECT data FROM events WHERE id=?', event);
       return { from: store, id: own, mark: JSON.parse(row.data).mark };
     }
-    const { session, files, itemOf } = open(recording);
+    const opened = open(recording);
     // A replay shows everything the page did, so it cannot leave a site out.
-    if (session.items.some((i) => i.veiled)) throw new Error('This recording holds sites the person has hidden from agents, so it cannot be replayed');
+    held.needsAll(opened, 'it cannot be replayed');
+    const { session, files, itemOf } = opened;
     const mark = event === undefined ? undefined : session.raws.get(itemOf(event).id)?.mark;
     const { store: from, id: own } = borrow(files);
     borrowed = from;
-    return { from, id: own, mark };
+    return { from, id: own, mark, place: held.placesIn(opened) };
   };
   const current = () => {
     clearTimeout(timer);
     if (!stepper) throw new Error('No replay is open; begin with go_to_call');
+    if (!held.mayTell(whole)) {
+      end().catch(() => {});
+      throw new Error(`${REFUSED}. The replay was closed`);
+    }
     timer = setTimeout(end, IDLE);
     timer.unref();
     return stepper;
@@ -128,6 +135,7 @@ export function stepVerbs(store, { str, int, flag, alone, open, held, sessionOf,
         try {
           const source = sourceOf({ id, recording, event });
           tapes = tapesOf(source.from, source.id);
+          whole = source.place ?? held.placesOf(source.id);
           if (event !== undefined && !source.mark) throw new Error(`Event ${event} is not a reading of an API`);
           const place = source.mark ? placeOfMark(source.from, source.id, tapes, source.mark) : placeIn(tapes, { page: n, api, call });
           stepper = new Stepper((o) => run(source.from, source.id, o));

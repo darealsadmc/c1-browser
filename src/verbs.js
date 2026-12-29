@@ -6,7 +6,7 @@ import { diff as compare, pick } from './diff.js';
 import { evidenceOf } from './evidence.js';
 import { live } from './live.js';
 import { channel } from './channel.js';
-import { answerFor, hiddenIn, readRights, redacts, seesContents } from './rights.js';
+import { answerFor, hiddenIn, isAsBefore, readRights, redacts, seesContents } from './rights.js';
 import { codeVerbs } from './code-verbs.js';
 import { controlVerbs } from './control-verbs.js';
 import { NameBook } from './name-book.js';
@@ -352,7 +352,8 @@ export function harness(store, { mask, typed = false, structure = false, anySite
   const answered = async (name, input = {}, step = () => {}, ask = () => undefined) => {
     const bare = isBare();
     const said = words => { const { result } = cleared(input, words, { name }); return bare && typeof result === 'string' ? withheld.words(result, input) : result; };
-    const tell = (done, total, words) => step(done, total, said(words));
+    const isStill = () => { try { return !typed || isAsBefore(profileOf(store)); } catch { return false; } };
+    const tell = (done, total, words) => { if (isStill()) step(done, total, said(words)); };
     let answer;
     try {
       answer = await answerOf(name, input, tell, ask);

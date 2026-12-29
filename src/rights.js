@@ -73,7 +73,7 @@ function read(profile) {
   return closed(`"${FILE}" in the profile of C1 ${what} (${error.code ?? 'it is damaged'}), ${AGAIN}`);
 }
 
-const answers = new AsyncLocalStorage(); // { profile, rights } of the answer that is being made
+const answers = new AsyncLocalStorage(); // { profile, rights, before } of the answer that is being made; `before` is how it began
 
 // What counts for the rest of an answer. A site that was hidden at any time of it stays hidden, and so do contents and
 // secrets. Where an agent may act is what the person says now: they can allow it while the agent waits.
@@ -101,12 +101,15 @@ export function hiddenIn(profile) {
   if (why) throw new Error(why);
   return hidden;
 }
+/** Whether nothing was hidden since this answer began. What is told on the way to it asks this too. */
+export const isAsBefore = (profile) =>
+  hiddenIn(profile).length === (answers.getStore()?.before.hidden ?? hiddenIn(profile)).length;
 /** Makes one answer for an agent: one list of hidden sites counts for all of it, or it is not given. */
 export async function answerFor(profile, run) {
   const rights = read(profile);
   if (rights.why) throw new Error(rights.why);
-  return answers.run({ profile, rights }, async () => {
-    const isSame = () => hiddenIn(profile).length === rights.hidden.length;
+  return answers.run({ profile, rights, before: rights }, async () => {
+    const isSame = () => isAsBefore(profile);
     try {
       const answer = await run();
       if (isSame()) return answer;
