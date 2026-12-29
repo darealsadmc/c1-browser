@@ -101,8 +101,8 @@ test(
   },
 );
 
-for (const [path, todo] of [['/answers'], ['/worker', 'the page of a service worker sends no result in the replay']])
-  test(`answers of ${path} are the same in the replay`, { skip, todo, timeout: 100000 }, async (t) => {
+for (const path of ['/answers', '/worker'])
+  test(`answers of ${path} are the same in the replay`, { skip, timeout: 100000 }, async (t) => {
     const { store, home, result, replay } = await site(t);
     const id = await capture(store, home + path, { headless: true });
     assert.ok(result(id), 'the page sent no result');
