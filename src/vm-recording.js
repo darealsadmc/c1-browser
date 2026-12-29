@@ -5,6 +5,7 @@ import { explain } from './explain.js';
 import { lift } from './lift.js';
 import { canRun, resultOf } from './run-script.js';
 import { sourceOf, traceOf } from './step-traces.js';
+import { callSitesText, doingLikeOne } from './call-sites.js';
 import { TracedVm, dispatchOf } from './traced-vm.js';
 
 const MOVED =
@@ -33,7 +34,12 @@ async function vmOf(records, { dispatcher, fetch, choices = new Map() }, again) 
   }
   const choice = await chooseVm(records, runScript, dispatchOf(records));
   const { chosen, others } = choice;
-  if (!chosen && others.length) throw noProgram(choice);
+  if (!chosen && others.length) {
+    const error = noProgram(choice);
+    const places = callSitesText(doingLikeOne(records));
+    if (places) error.message += `. ${places}`;
+    throw error;
+  }
   const reading = chosen && readingOf(choice);
   // The copy in the trace is of the program of the first place.
   const isOther = chosen?.number > 1 && chosen.dispatch.fetch;

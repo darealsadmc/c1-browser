@@ -15,6 +15,7 @@ export class Guests {
   #closures = new Map(); // Number of a function object -> { guest, maker }
   #made = new Map(); // Program and address -> Map name of the function's code -> name of the guest, or null
   #called = new Map(); // Program and address -> Map which call of the instruction -> [guests]
+  #viaObject = new Set(); // Program and address of instructions that called a function object, not the interpreter
   #touched = new Map(); // Number of an object -> runs that used what is in it
   #programs = new Map();
   // `others` are recordings with other input, lifted with `like: lifted`.
@@ -77,6 +78,7 @@ export class Guests {
       if (!run.parent) continue;
       const at = this.#at(this.#lifted.runs[run.parent.run], run.parent.step.pc);
       if (!this.#called.has(at)) this.#called.set(at, new Map());
+      if (run.parent.callee) this.#viaObject.add(at);
       const calls = this.#called.get(at);
       calls.set(run.parent.call, new Set([...(calls.get(run.parent.call) ?? []), this.of(run)]));
     }
@@ -102,14 +104,19 @@ export class Guests {
     const names = [...(this.#made.get(this.#at(run, pc)) ?? [])].filter(([, name]) => name);
     return names.length ? new Map(names) : null;
   }
-  // The calls of an instruction that ran the interpreter: Map which call -> { name, self }
+  // The calls of an instruction that ran the interpreter: Map which call -> { name, self, isDirect }. `isDirect`: it
+  // called the interpreter itself with an address, and no function that the program made.
   calledAt(run, pc) {
     const calls = this.#called.get(this.#at(run, pc));
     if (!calls) return null;
+    const isDirect = !this.#viaObject.has(this.#at(run, pc));
     return new Map(
       [...calls].map(([n, those]) => {
         const [guest, ...more] = those;
-        return [n, { name: more.length ? null : guest.name, self: [...those].some((g) => this.#usesThis(g)) }];
+        return [
+          n,
+          { name: more.length ? null : guest.name, self: [...those].some((g) => this.#usesThis(g)), isDirect },
+        ];
       }),
     );
   }
@@ -121,6 +128,9 @@ export class Guests {
       return this.inTime(run).some((s) => s.run === run.index && s.stretches.some((x) => [...x.reads].some(uses)));
     });
     return guest.usesThis;
+  }
+  isHandler(v) {
+    return v instanceof Ref && this.#lifted.isHandler(v);
   }
   root(run) {
     return run.parent ? this.root(this.#lifted.runs[run.parent.run]) : run;
@@ -221,18 +231,24 @@ export class Beginning {
       [...cells].every(([k, x]) => (k === 'length' ? x === run.values.length - 1 : Object.is(run.values[Number(k) + 1], x))); // prettier-ignore
     if (contents.some(({ cells }) => cells.size) && contents.every(isArguments)) return '[...arguments]';
     const keys = [...new Set(contents.flatMap(({ cells }) => [...cells.keys()]))].filter((k) => k !== 'length');
-    if (known[0].v.what !== 'Array') return keys.length ? null : '{}';
-    const list = [];
-    for (let n = 0; n < keys.length; n++) {
-      if (!keys.includes(`${n}`)) return null;
+    const entryAt = (key) => {
       const values = this.#starts.map(({ run }) => {
         const own = contents.find((c) => c.run === run)?.cells;
-        return own?.has(`${n}`) ? own.get(`${n}`) : UNKNOWN;
+        return own?.has(key) ? own.get(key) : UNKNOWN;
       });
-      const entry = this.find(values, `a${n}`);
-      if (entry === null) return null;
-      list.push(entry);
+      return this.find(values, /^\d+$/.test(key) ? `a${key}` : 'a');
+    };
+    if (known[0].v.what !== 'Array') {
+      // What the interpreter put into a new memory before the program began. Its handlers are not the program's:
+      // calls of a handler were followed.
+      const isOfVm = (key) => contents.every(({ cells }) => !cells.has(key) || this.#guests.isHandler(cells.get(key)));
+      const entries = keys
+        .filter((key) => !isOfVm(key))
+        .map((key) => [/^\d+$/.test(key) ? key : JSON.stringify(key), entryAt(key)]);
+      if (entries.some(([, entry]) => entry === null)) return null;
+      return entries.length ? `{ ${entries.map(([key, entry]) => `${key}: ${entry}`).join(', ')} }` : '{}';
     }
-    return `[${list.join(', ')}]`;
+    const list = keys.map((_, n) => (keys.includes(`${n}`) ? entryAt(`${n}`) : null));
+    return list.includes(null) ? null : `[${list.join(', ')}]`;
   }
 }

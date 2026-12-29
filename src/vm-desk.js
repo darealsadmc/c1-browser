@@ -202,11 +202,12 @@ export class VmDesk {
     return this.#view.value(slot, n, { after, limit: HISTORY });
   }
   origin({ slot, n }) {
-    const { ends, made, isCut } = this.#view.origin(slot, n);
+    const { ends, made: all, isCut } = this.#view.origin(slot, n);
+    const made = all.filter((m) => m.how === 'value');
     return {
       ends: ends.slice(0, USES),
       made: made.slice(0, USES),
-      all: { ends: ends.length, made: made.length },
+      all: { ends: ends.length, made: made.length, picked: all.length - made.length },
       isCut,
     };
   }

@@ -150,9 +150,19 @@ function compile(code) {
   }
 }
 
-export function tryProgram(made, globals, test, args, tries = MOST_TRIES) {
+// How a program is run, and how long it has computed. A test gives its own, so that the computer has no say in it.
+const MACHINE = {
+  run: (script) => script.runInThisContext({ timeout: PATIENCE }),
+  // Milliseconds of computing so far, which other work on the computer does not change.
+  computed() {
+    const { user, system } = process.cpuUsage();
+    return (user + system) / 1000;
+  },
+};
+
+export function tryProgram(made, globals, test, args, { machine = MACHINE, tries = MOST_TRIES } = {}) {
   const { seen, given, world, outcome, answer } = test;
-  const before = process.cpuUsage();
+  const before = machine.computed();
   const stop = (why) => {
     throw Object.assign(new Error(why), { isStop: true });
   };
@@ -166,17 +176,16 @@ export function tryProgram(made, globals, test, args, tries = MOST_TRIES) {
     const code = `((stopped, unexplained) => (${made.code})(...$run.mine))($run.stop, $run.stop)`;
     const compiled = compile(code);
     if (!compiled) return { verdict: 'unknown', why: 'the code is no valid JavaScript' };
-    const returned = compiled.runInThisContext({ timeout: PATIENCE });
+    const returned = machine.run(compiled);
     const said = outcome ? outcome() : returned;
     const right = answer(args);
     return isDeepStrictEqual(said, right)
       ? { verdict: 'right' }
       : { verdict: 'wrong', said: String(said), right: String(right) };
   } catch (error) {
-    const { user, system } = process.cpuUsage(before);
-    const hadItsTime = (user + system) / 1000 >= PATIENCE / 2;
+    const hadItsTime = machine.computed() - before >= PATIENCE / 2;
     if (error.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT' && !hadItsTime && tries > 1)
-      return tryProgram(made, globals, test, args, tries - 1);
+      return tryProgram(made, globals, test, args, { machine, tries: tries - 1 });
     // A fault, but one that everybody sees: no answer came out.
     return error.isStop ? { verdict: 'unknown', why: error.message } : { verdict: 'broken', said: String(error) };
   }
