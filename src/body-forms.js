@@ -10,16 +10,21 @@ const WHOLE = 2_000_000; // Bytes of a text that are shown
 const DUMPED = 65_536; // Bytes of anything else
 const PICTURE = 8_000_000;
 const WRAPPED = / ?\([a-z0-9 ]+\)/i;
+const at = (from, text) => (bytes) => [...text].every((letter, n) => bytes[from + n] === letter.charCodeAt(0));
+// A text or a sound can begin with the same letters, so more than those has to fit.
+const HEADERS_OF_BMP = [12, 40, 52, 56, 64, 108, 124]; // The size of its second header, at byte 14
+const isBmp = (bytes) =>
+  at(0, 'BM')(bytes) && HEADERS_OF_BMP.includes(bytes[14]) && bytes.subarray(15, 18).every((b) => b === 0);
 const PICTURES = [
-  ['image/png', [0x89, 0x50, 0x4e, 0x47]],
-  ['image/jpeg', [0xff, 0xd8, 0xff]],
-  ['image/gif', [0x47, 0x49, 0x46, 0x38]],
-  ['image/webp', [0x52, 0x49, 0x46, 0x46]],
-  ['image/bmp', [0x42, 0x4d]],
+  ['image/png', at(0, '\x89PNG\r\n\x1a\n')],
+  ['image/jpeg', at(0, '\xff\xd8\xff')],
+  ['image/gif', (bytes) => at(0, 'GIF87a')(bytes) || at(0, 'GIF89a')(bytes)],
+  ['image/webp', (bytes) => at(0, 'RIFF')(bytes) && at(8, 'WEBP')(bytes)],
+  ['image/bmp', isBmp],
 ];
 const NOTHING = { size: 0, starts: [], ends: [], kinds: [], spaces: [], mates: [], functions: [] };
 
-const pictureIn = (bytes) => PICTURES.find(([, begin]) => begin.every((b, n) => bytes[n] === b))?.[0];
+const pictureIn = (bytes) => PICTURES.find(([, test]) => test(bytes))?.[0];
 // The text of a body. Where it was cut may be the middle of a letter.
 function textIn(bytes) {
   try {
