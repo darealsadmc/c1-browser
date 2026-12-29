@@ -218,6 +218,7 @@ export const isCode = (v) => v instanceof Ref && /^(function|native|bound)$/.tes
 //   write(cell, node, object, key)           `cell` is null for a place that has no name
 //   put(frame, name, node)                   a variable of a function
 //   branch(node, answer, frame, instruction)
+//   folded(node, a, b)                       the constant that came out of a calculation with two others
 //   pick(node, frame, instruction)           a switch with a jump table
 //   asked(node)                              `key in object`
 //   call(node, frame                         a function whose code is not in the recording, or one that counts as
@@ -284,6 +285,10 @@ export class Shadow {
   }
   get frames() {
     return this.#frames;
+  }
+  /** The highest number an object had so far: they count up in the order V8 meets them. */
+  get newest() {
+    return this.#newest;
   }
   cut(keep = null) {
     this.#epoch = ++this.#epochs;
@@ -767,7 +772,10 @@ export class Shadow {
       return { op, args: [a, b], v };
     }
     const v = CALC[op](a.v, b.v);
-    return a.op === 'const' && b.op === 'const' ? constant(v) : { op, args: [a, b], v };
+    if (a.op !== 'const' || b.op !== 'const') return { op, args: [a, b], v };
+    const node = constant(v);
+    this.#eyes.folded?.(node, a, b);
+    return node;
   }
   // What `++` adds one to. A variable of the interpreter that held a number counts something; what lies in memory can
   // be a text the next time, which becomes a number first.

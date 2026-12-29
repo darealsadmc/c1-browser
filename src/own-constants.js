@@ -3,7 +3,7 @@
 //
 // A variable counts if it was written once with a value that is written in the code, and if V8 says that it is a
 // `const` or no second place of the code writes a global variable of that name. What a function was given does not
-// count, whoever wrote it down: the next call can give something else. An object counts if the script
+// count, whoever wrote it down, nor what depends on it, see src/given-values.js. An object counts if the script
 // reaches it by its name only: once it was handed to a function or put into another object after the last write into
 // it, it may be something that the VM works on.
 import { isFixed, Ref } from './shadow.js';
@@ -51,9 +51,12 @@ export class OwnConstants {
   #objects = new Times();
   #places = new Map(); // Variable -> times it was written with a plain value, or Infinity
   #changing = new Set(); // Variables that V8 did not read as a `const`
-  #given = new WeakSet(); // Values that a function was called with
+  #given; // See src/given-values.js
   #now = null;
   #shadow;
+  constructor(given) {
+    this.#given = given;
+  }
   watch(shadow) {
     this.#shadow = shadow;
     this.writers = writersOf(shadow.codes);
@@ -67,13 +70,13 @@ export class OwnConstants {
   write(node, { v: object }, { v: key }) {
     if (isScope(object)) {
       const place = `${object.id}.${key}`;
-      const isKnown = isFixed(node) && isPlain(node.v) && !this.#isGiven(node) && !this.#places.has(place);
+      const isKnown = isFixed(node) && isPlain(node.v) && !this.#given.has(node) && !this.#places.has(place);
       this.#places.set(place, isKnown ? 1 : Infinity);
       return;
     }
     // One calculated value, or one that was given, and it is no table of constants.
-    if (isObject(object) && typeof key === 'string' && isPlain(node.v) && (!isFixed(node) || this.#isGiven(node)))
-      this.#objects.never(object.id);
+    const isOpen = () => !isFixed(node) || this.#given.has(node) || this.#given.isChosen(object.id);
+    if (isObject(object) && typeof key === 'string' && isPlain(node.v) && isOpen()) this.#objects.never(object.id);
     else if (isObject(object)) this.#objects.wrote(object.id, this.#shadow.steps);
     this.#hand(node.v);
   }
@@ -84,14 +87,7 @@ export class OwnConstants {
     if (isObject(node.v) && !(key.op === 'const' && isScope(object))) this.#hand(node.v);
   }
   enter(passed) {
-    for (const node of passed) {
-      if (!node) continue;
-      this.#hand(node.v);
-      this.#given.add(node);
-    }
-  }
-  #isGiven(node) {
-    return this.#given.has(node) || node.args.some((a) => this.#isGiven(a));
+    for (const node of passed) if (node) this.#hand(node.v);
   }
   call({ args = [], name }) {
     if (!LOOKS.test(name)) for (const node of args) this.#hand(node?.v);

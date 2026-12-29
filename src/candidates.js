@@ -23,6 +23,7 @@ const WHY = {
   list: 'it goes through a list once and straight on, as flattened code does',
 };
 
+const SAME_EACH_TIME = 'it takes nothing from outside, gives the same each time';
 const TEXT =
   'it reads each list once, one piece after another, and most of the numbers do the same, as the letters of a text do';
 
@@ -37,15 +38,15 @@ export function workOf({ runs, steps, total }) {
 // Its first run began with nothing but the list it reads and values that its own code sets, such as `var bits = 0`, and
 // called nobody, so it gives the same for the same list. An input can be 0 or null as well.
 const isList = (value, program) => value === program || (value instanceof Ref && value.id === program);
-const takesNothing = ({ params }, { steps, runs: [{ asWritten, program }] }) =>
+const isWithoutInput = ({ params }, { steps, runs: [{ asWritten, program }] }) =>
   params.every(({ value, f }) => isList(value, program) || (!value && f?.[0] === 'var' && asWritten.has(f[1]))) &&
   steps.every((s) => s.stretches.every((x) => !x.calls.length));
 
 // A reader of data goes through its list from one end to the other as well.
-function askStraight(one, { hasOperands, isOneByOne, programs }, made) {
+function askStraight(one, { hasOperands, isOneByOne, programs }) {
   const { verdict: result, why } = one.tried;
   const straight = 'it read its list once from one end to the other';
-  if (takesNothing(made, one.lifted))
+  if (one.takesNothing)
     one.against.push(`${straight} and took nothing from outside, so it only unpacks what the list holds`);
   else if (result === 'stopped' && !hasOperands)
     one.against.push(`${straight}, no instruction took an operand, and ${why}`);
@@ -73,11 +74,12 @@ export async function judge(records, dispatch, runScript, known = {}) {
   if (WHY[verdict]) return { ...one, verdict, explained: known.explained, against: [WHY[verdict]] };
   const { explained = explain(lifted) } = known;
   const made = decompile(lifted, explained);
+  one.takesNothing = isWithoutInput(made, lifted);
   one.tried = await tryOnRecorded(made, lifted, lifted.runs[0], runScript);
   const { verdict: result, why } = one.tried;
   if (result === 'other' || result === 'nothing') one.against.push(why);
   if (result === 'stopped') one.doubts.push(`its result could not be checked: ${why}`);
-  if (!signs.back) askStraight(one, signs, made);
+  if (!signs.back) askStraight(one, signs);
   if (one.work < HALF) {
     const elsewhere = `${percent(1 - one.work)} of what the script did from then on happened outside of it`;
     // One that went back in its list is a program, but it can be a small part of a page.
@@ -123,6 +125,8 @@ export async function chooseVm(records, runScript, first = findDispatch(records)
 /**
  * How sure the reading is: { state, why, detail, candidates }.
  *   checked   its program gives the recorded result
+ *   fixed     the same, but nothing from outside went into it. That says little: a value that was worked into it by
+ *             mistake would look like this too
  *   open      that could not be tried, `why` says what for
  *   wrong     something speaks against it, and a person opened it all the same
  *   none      something speaks against every place
@@ -141,13 +145,12 @@ export function readingOf({ chosen, others }) {
   const candidates = all.sort((a, b) => a.number - b.number);
   if (!chosen)
     return { state: 'none', why: ['no place was found whose program gives what the script got'], candidates };
-  const { tried, against, doubts } = chosen;
-  const [state, why] = against.length
-    ? ['wrong', against]
-    : tried.verdict === 'same'
-      ? ['checked', [tried.why, ...doubts]]
-      : ['open', doubts];
-  return { state, why, detail: tried?.detail, candidates };
+  const { tried, against, doubts, takesNothing } = chosen;
+  const says = (state, why) => ({ state, why, detail: tried?.detail, candidates });
+  if (against.length) return says('wrong', against);
+  if (tried.verdict !== 'same') return says('open', doubts);
+  if (takesNothing) return says('fixed', [SAME_EACH_TIME, tried.why, ...doubts]);
+  return says('checked', [tried.why, ...doubts]);
 }
 
 const reasonOf = ({ against, doubts, tried }) =>

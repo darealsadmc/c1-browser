@@ -19,6 +19,10 @@ const PARTS = {
 // How sure it is that this is the program of the page, see readingOf in src/vm-desk.js.
 const STATES = {
   checked: ['Checked', 'With the recorded input the program gives the recorded result'],
+  fixed: [
+    'Takes nothing',
+    'It gives the recorded result, and nothing from outside goes into it, so it gives the same each time',
+  ],
   open: [
     'Not checked',
     'Its result was not compared with the recorded one. Another loop than the VM can look like this too',
@@ -311,7 +315,7 @@ function readingText({ state, why, detail }) {
   );
 }
 // Whether what was lifted may be shown as the program.
-const isShown = ({ state }) => state === 'checked' || state === 'open';
+const isShown = ({ state }) => ['checked', 'fixed', 'open'].includes(state);
 
 // ---- The whole view
 function stepBar(tracer) {

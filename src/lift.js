@@ -13,6 +13,7 @@
 import { programsOf } from './call-trace.js';
 import { decodersOf } from './decoders.js';
 import { num, sum, walk } from './formula.js';
+import { GivenValues } from './given-values.js';
 import { giveOneName } from './one-name.js';
 import { contentOf as contentsOf } from './same-code.js';
 import { isCode, isFixed, mayBeText, OTHER, Ref, Shadow, stepsOf } from './shadow.js';
@@ -417,14 +418,11 @@ function cut(records, dispatch, about, most) {
   let upcoming; // The same for a run that has not begun yet
   let total = 0; // Steps so far
   let leaving = null; // The function that a call led to, out of the VM
-  // Variables that hold what the code itself says, outside of any run: `var bits = 0`, and not what was given.
-  const asWritten = new Set();
-  // A number in a call stands in the code as well, but the next call can give another one.
-  const passedOn = new WeakSet();
-  const isGiven = (node) => passedOn.has(node) || node.args.some(isGiven);
-  const outside = (name, node) => {
-    asWritten[isFixed(node) && !isGiven(node) ? 'add' : 'delete'](name);
-  };
+  const outside = new Map(); // Variables that got a value outside of any run -> its node
+  const inputs = new GivenValues();
+  // Those that hold what the code itself says: `var bits = 0`, and not what was given.
+  const asWritten = () =>
+    new Set([...outside].filter(([, node]) => isFixed(node) && !inputs.has(node)).map(([name]) => name));
   // The position moves to another place in the list: this instruction called a function of the program, or left one.
   // A call leaves the address behind it in the place of the caller.
   const moveTo = (position) => {
@@ -760,7 +758,7 @@ function cut(records, dispatch, about, most) {
         written: new Set(),
         outputs: new Map(),
         pc: (moving && placeName(positionOf(key, moving) ?? key, names)) || counters[runs.length],
-        asWritten: new Set(asWritten),
+        asWritten: asWritten(),
         calls: [], // Where the position of each caller lies, for a program that calls itself
         position: null,
         homes: new Map(), // The same, also for an entry that is never another one
@@ -797,6 +795,8 @@ function cut(records, dispatch, about, most) {
   });
   Object.assign(shadowEyes, selections.eyes());
   const { at, branch, call, load, pick } = shadowEyes;
+  inputs.watch(shadow);
+  const isBefore = () => !run && !first;
   // Inside a function that the VM calls but that is no part of it, nothing belongs to the VM's instruction.
   const away = () => now?.[0].outside;
   shadowEyes.outside = ({ callee, receiver, args, name }, code) => {
@@ -821,13 +821,18 @@ function cut(records, dispatch, about, most) {
     if (stretch && !f.outside) stretch.conditions.push({ node: THREW, outcome: true, key: `${place(f, f.last)}!` });
   };
   shadowEyes.pick = (node, f, i) => {
+    if (isBefore()) inputs.pick(node, f, i);
     const was = step;
     pick(node, f, i);
     if (!stretch || step !== was || away()) return;
     const is = { op: '===', args: [node, { op: 'const', args: [], v: node.v }], v: true };
     stretch.conditions.push({ node: is, outcome: true, key: `${place(f, i)}=${node.v} ` });
   };
+  shadowEyes.folded = (node, a, b) => {
+    if (isBefore()) inputs.folded(node, a, b);
+  };
   shadowEyes.at = (n, f, i) => {
+    if (isBefore()) inputs.at(n, f, i);
     now = [f, i];
     at(n, f, i);
   };
@@ -835,6 +840,7 @@ function cut(records, dispatch, about, most) {
     if (first && object.v instanceof Ref) names.see(object.v, place(...now), run && !away() ? run.index : runs.length);
   };
   shadowEyes.load = (node, object, key) => {
+    if (isBefore()) inputs.load(node, object);
     if (object.v?.about === 'global' && node.v instanceof Ref && !globals.has(node.v.id)) globals.set(node.v.id, key.v);
     // What the VM leaves in its memory for whoever started it.
     if (!step && ended?.written.has(node.cell) && !ended.outputs.has(node.cell)) {
@@ -907,6 +913,7 @@ function cut(records, dispatch, about, most) {
     }
   };
   shadowEyes.branch = (node, outcome, f, i) => {
+    if (isBefore()) inputs.branch(node, outcome, f, i);
     const was = step;
     branch(node, outcome, f, i);
     if (stretch && step === was && !away()) stretch.conditions.push({ node, outcome, key: `${place(f, i)}` });
@@ -917,7 +924,10 @@ function cut(records, dispatch, about, most) {
   };
   shadowEyes.write = (cell, node, object, key) => {
     if (counters.length) counted(placeName({ op: 'cell', args: [object, key] }, names), node.v);
-    if (!run && !first && isScope(object.v)) outside(`${names.of(object.v)}.${key.v}`, node);
+    if (isBefore()) {
+      inputs.write(cell, node, object);
+      if (isScope(object.v)) outside.set(`${names.of(object.v)}.${key.v}`, node);
+    }
     if (!stretch || !cell) return;
     if (away()) {
       stretch.aside.push([cell, node.v]);
@@ -946,10 +956,13 @@ function cut(records, dispatch, about, most) {
     stretch.writes.set(cell, { node, target: [object, key], v: node.v, since: stretch.calls.length });
   };
   shadowEyes.enter = (f, caller, passed) => {
-    if (!run && !first) for (const node of passed) if (node) passedOn.add(node);
+    if (isBefore()) inputs.enter(f, caller, passed);
   };
   shadowEyes.put = (f, name, node) => {
-    if (!run && !first) outside(`f${f.code.number}.${name}`, node);
+    if (isBefore()) {
+      inputs.put(f, name);
+      outside.set(`f${f.code.number}.${name}`, node);
+    }
     if (counters.length) counted(`f${f.code.number}.${name}`, node.v);
     if (!stretch || node.v === OTHER || f.outside) return;
     stretch.writes.set(`f${f.code.number}.${name}`, { node, v: node.v, since: stretch.calls.length });
@@ -970,7 +983,8 @@ function cut(records, dispatch, about, most) {
     }
     shadow.cut((node) => node === opcodeNode); // Which instruction this is does not change while it runs.
   };
-  shadowEyes.leave = (frame) => {
+  shadowEyes.leave = (frame, caller) => {
+    if (isBefore()) inputs.leave(frame, caller);
     if (frame.started) frame.started.got = frame.acc.v;
     if (!step || frame.id !== run.frame) return;
     run.gave = frame.acc.v;
