@@ -18,6 +18,7 @@ import { num, sum, walk } from './formula.js';
 import { GivenValues, isStandardObject } from './given-values.js';
 import { lateCode, WINDOW } from './late-code.js';
 import { withLimit } from './limit.js';
+import { changerOf, movedBy } from './moved-handlers.js';
 import { giveOneName, nameOutputs } from './one-name.js';
 import { workOf } from './same-code.js';
 import { isCode, isFixed, mayBeText, OTHER, Ref, Shadow, stepsOf } from './shadow.js';
@@ -167,17 +168,6 @@ export class Selections {
     if (kind === 'compare') this.#claimed.add(node.serial);
     this.tell(kind, value, reads, ...this.#now, table);
   }
-}
-
-const LEAVES = /^(at|concat|entries|every|filter|find|findIndex|findLast|findLastIndex|flat|flatMap|forEach|includes|indexOf|join|keys|lastIndexOf|map|reduce|reduceRight|slice|some|toReversed|toSorted|toSpliced|toString|values|with|isArray|hasOwn|hasOwnProperty|getOwnPropertyNames)$/; // prettier-ignore
-// The name of a function of the language, or `delete`, that can change one of these lists without a write that shows
-// in the trace. What the script's own functions write is seen.
-function changerOf({ name, callee, args }, lists) {
-  if (!args.some((node) => node?.v instanceof Ref && lists.has(node.v.id))) return null;
-  if (name === 'delete') return name;
-  const target = /^(apply|call)$/.test(name) ? args[0]?.v : callee?.v;
-  const isKnown = target instanceof Ref && target.what === 'native';
-  return isKnown && !LEAVES.test(target.about) ? target.about : null;
 }
 
 // What is only a disguise for constants does not show in the formulas. `plain`: functions that decode texts are kept.
@@ -501,7 +491,7 @@ function cut(records, dispatch, about, most) {
   const [added, joined] = [new Set(), new Set()]; // Opcodes by what their sums of unproven parts gave
   let table = null; // The list that the last handler came from
   const tables = new Set(); // The numbers of all of them
-  const movedBy = new Set(); // Methods that changed one of them while the VM ran
+  const unfollowed = new Set(); // Methods that changed one of them while the VM ran, and nobody knows how
   let run = null;
   let step = null;
   let stretch = null;
@@ -1067,6 +1057,25 @@ function cut(records, dispatch, about, most) {
     const put = [slotOf(object, key), numberOf(contentOf(v)), was ? numberOf(contentOf(was)) : null];
     (step.puts ??= []).push(put);
   };
+  const movesHandlers = (node) => {
+    const name = changerOf(node, tables);
+    if (!name) return;
+    const [list, ...args] = node.args;
+    for (const arg of args) {
+      if (!isCode(arg.v)) asksFor(arg);
+      else if (arg.op === 'cell') asksFor(arg.args[1]);
+    }
+    if (first) return;
+    const cellOf = (n) => `${list.v.id}.${n}`;
+    const moved = movedBy(node, tables, (n) => placed.get(cellOf(n)), shadow.lengthOf(list?.v));
+    if (!moved) return void unfollowed.add(name);
+    const [before, after] = moved;
+    for (const n of Array(Math.max(before.length, after.length)).keys()) {
+      if (before[n] === after[n]) continue;
+      if (!after[n]) placed.delete(cellOf(n));
+      else putsHandler(cellOf(n), list, { v: n }, { v: after[n] });
+    }
+  };
   const contents = new Map(); // Which function -> its bytecode
   const contentOf = (v) => {
     if (!contents.has(v.about)) {
@@ -1193,7 +1202,7 @@ function cut(records, dispatch, about, most) {
   };
   shadowEyes.call = (node, f) => {
     if (stretch && !f.outside) literals.made(node, f);
-    if (step && !away()) movedBy.add(changerOf(node, tables));
+    if (step && !away()) movesHandlers(node);
     const was = step;
     call(node);
     if (step !== was) return picked(node, node.args[0]);
@@ -1261,7 +1270,7 @@ function cut(records, dispatch, about, most) {
     globals,
     // Whether a function is one of those that carry out the instructions.
     isHandler: (v) => handlers.wasPicked(v),
-    movedBy: [...movedBy].filter(Boolean),
+    unfollowed: [...unfollowed],
     listed,
     began,
     made,

@@ -127,8 +127,7 @@ for (const [name, one] of Object.entries(CASES)) {
   });
 }
 
-const todo = 'VM decompiler';
-test('a handler that a method replaces, where the input says which one', { skip, todo }, async (t) => {
+test('a handler that a method replaces, where the input says which one', { skip }, async (t) => {
   const [recorded, other] = [[2, 1], [3, 0]]; // prettier-ignore
   assert.notEqual(result(replacing(recorded)), result(replacing([2, 0])));
   const [records] = await traceOf(replacing(recorded));
@@ -144,7 +143,9 @@ test('a handler that a method replaces, where the input says which one', { skip,
   // The list of the handlers holds functions, and the program may only move them.
   const held = Array.from({ length: 9 }, () => () => {});
   const isHandlers = ({ value: v }) => v?.what === 'Array' && Number(v.about) === held.length;
-  const args = params.map((q) => (q.value?.what !== 'Array' ? q.value : isHandlers(q) ? [...held] : [...other]));
+  const isEntry = ({ f, value }) => f?.[0] === 'cell' && f[2][0] === 'num' && typeof value === 'number';
+  const plain = (q) => (isEntry(q) ? other[q.f[2][1]] : q.value); // The program can take the entries one by one
+  const args = params.map((q) => (q.value?.what !== 'Array' ? plain(q) : isHandlers(q) ? [...held] : [...other]));
   try {
     assert.equal(run(...args), result(replacing(other)), code);
   } catch (error) {

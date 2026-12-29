@@ -1266,6 +1266,10 @@ export class Shadow {
     if (name === 'splice' && v instanceof Ref)
       this.#lengths.set(id, before - Number(v.about) + Math.max(args.length - 2, 0));
   }
+  /** How long a list is now, if that is known. */
+  lengthOf(object) {
+    return this.#lengths.get(object?.id);
+  }
   #push(list, args, v) {
     const { id } = list.v;
     const length = typeof v === 'number' ? v - args.length : this.#lengths.get(id);
@@ -1312,10 +1316,13 @@ const LENGTH = constant('length');
 // a + 2 - 1 is a + 1: the top of a stack has to look the same however it was reached.
 const NUMERIC = new Set(['-', '*', '/', '%', '**', '|', '^', '&', '<<', '>>', '>>>', 'neg', 'not', 'number', 'i8', 'u8', 'i16', 'u16', 'i32', 'u32']); // prettier-ignore
 // Whether a value is a number whatever its inputs are, and not only this time.
-export function isNumeric({ op, args, v }) {
+export function isNumeric(node) {
+  // A sum that a loop made has thousands of levels, nearly all of them on its left side.
+  let sum = node;
+  for (; sum.op === '+'; [sum] = sum.args) if (typeof sum.v !== 'number' || !isNumeric(sum.args[1])) return false;
+  const { op, args, v } = sum;
   if (typeof v !== 'number') return false;
   if (op === 'const' || NUMERIC.has(op)) return true;
-  if (op === '+') return args.every(isNumeric);
   return op === 'cell' && args[1].v === 'length' && (args[0].v?.what === 'Array' || isText(args[0].v));
 }
 /** Whether a sum has a part from memory that nothing proves to be a number, so that it could join texts as well. */
