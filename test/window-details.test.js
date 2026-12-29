@@ -25,4 +25,14 @@ test('one window after another', { skip, timeout: 120_000 }, async (t) => {
         await c1.close();
       },
     );
+
+  await t.test('Search: marked rows with source text in them are copied as one line each', async () => {
+    const { c1, rows, mouse } = await at('Search');
+    const all = await rows();
+    await mouse.drag(all[1].at, all[3].at);
+    const copied = await ask(c1, 'copied');
+    assert.match(copied, /return a \+ 1;/, 'the text itself is in it');
+    assert.equal(copied.split('\n').length, 3);
+    await c1.close();
+  });
 });

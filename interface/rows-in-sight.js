@@ -96,6 +96,10 @@ const cutTo = (texts, { part, letter }) => [...texts.slice(0, part), texts[part]
 // A first cell that is cut keeps its place, so the letters of the end are taken off before.
 const cutFrom = (texts, { part, letter }) => [texts[part].slice(letter), ...texts.slice(part + 1)];
 
+// A row of a table is one line, whatever its cells hold. A line of code stays as it is.
+const lineOf = (cells, of = cells.length) =>
+  (of > 1 ? cells.map((c) => c.replace(/[\t\r\n]/g, ' ')) : cells).join('\t');
+
 function textOf(box, range) {
   const { textsOf } = lists.get(box);
   const start = pointIn(box, range.startContainer, range.startOffset, false);
@@ -115,7 +119,7 @@ function textOf(box, range) {
       const letter = isShort(box, start, texts) ? 0 : start.letter;
       cells = part < cells.length ? cutFrom(cells, { part, letter }) : [];
     }
-    lines.push(cells.join('\t'));
+    lines.push(lineOf(cells, texts.length));
   }
   // Three clicks mark a line up to the beginning of the next one.
   if (lines.length > 1 && lines.at(-1) === '') lines.pop();
@@ -130,7 +134,7 @@ export function markedText() {
   if (!box) return String(marked);
   if (isAll(box, marked)) {
     const { count, textsOf } = lists.get(box);
-    return Array.from({ length: count }, (_, n) => textsOf(n).join('\t')).join('\n');
+    return Array.from({ length: count }, (_, n) => lineOf(textsOf(n))).join('\n');
   }
   return textOf(box, marked.getRangeAt(0)) || String(marked);
 }
