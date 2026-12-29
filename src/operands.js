@@ -9,16 +9,25 @@ import { isPureName } from './shadow.js';
 const NO_OPERANDS = new Set(['cell', 'char', 'object', 'result', 'given', 'invoke', 'threw', 'new', 'fresh', 'global']);
 const FROM_PROGRAM = new Set(['op', 'next', 'to', 'pc', 'here', 'at', 'opcode', 'num']);
 
+// Interpreters that keep all they have in one list keep the key there as well, at an address that is always the same.
+const keyOf = (e) => (e.target ? JSON.stringify(['cell', ...e.target]) : e.place);
+const isFixedCell = (key) => /^\["cell",\["(var|object)","[^"]*"\],\["num",[^[\]]*\]\]$/.test(key);
+
 export class Operands {
-  // `shapes` are all ways of all opcodes.
-  constructor(shapes, lasting) {
-    const written = new Map(); // Variable -> the formulas it gets
+  // `shapes` are all ways of all opcodes. `varied`: places in memory that an instruction found by a calculated address.
+  constructor(shapes, lasting, varied = new Set()) {
+    const written = new Map(); // Variable, or place in memory with a fixed address -> the formulas it gets
+    const lost = new Set();
     for (const s of shapes) {
-      for (const e of s.effects) if (!e.target) written.set(e.place, [...(written.get(e.place) ?? []), e.f]);
+      for (const e of s.effects) {
+        const key = keyOf(e);
+        if (varied.has(e.place)) lost.add(key);
+        written.set(key, [...(written.get(key) ?? []), e.f]);
+      }
     }
     const changing = listsThatChange(shapes);
     this.fixed = (name) => !written.has(name) && !changing.has(name);
-    this.keys = new Set([...written.keys()].filter((name) => lasting.has(name)));
+    this.keys = new Set([...written.keys()].filter((name) => lasting.has(name) || (isFixedCell(name) && !lost.has(name))));
     for (let changed = true; changed;) {
       changed = false;
       for (const name of this.keys) {
@@ -30,10 +39,21 @@ export class Operands {
       }
     }
   }
+  // Whether an effect only moves the key on.
+  isKey(e) {
+    return this.keys.has(keyOf(e));
+  }
+  // The places of the key as formulas, by the names that `spell` gives to objects as well.
+  nameKeys(spell) {
+    const places = [...this.keys].map((key) => (key.startsWith('[') ? JSON.parse(key) : ['var', key])).map(spell);
+    for (const f of places) this.keys.add(f[0] === 'var' ? f[1] : JSON.stringify(f));
+    return places;
+  }
   // Whether a formula depends on nothing but the instruction and the key.
   is(f) {
     if (FROM_PROGRAM.has(f[0])) return true;
     if (f[0] === 'var') return this.keys.has(f[1]);
+    if (f[0] === 'cell' && this.keys.has(JSON.stringify(f))) return true;
     if (NO_OPERANDS.has(f[0])) return false;
     // A look into a list that never changes, such as "does a new key begin here".
     if (f[0] === 'call' && f[2]?.[0] === 'var') return this.fixed(f[2][1]) && f.slice(3).every((a) => this.is(a));
@@ -109,7 +129,7 @@ export function opcodeTable({ opcodes, operands }) {
       for (const w of list) {
         const conditions = w.conditions.filter(([f]) => !operands.is(f)).map(([f, answer]) => [named(f), answer]);
         const effects = w.effects
-          .filter((e) => e.target || !operands.keys.has(e.place))
+          .filter((e) => !operands.isKey(e))
           .map((e) => ({ ...e, target: e.target?.map(named) ?? null, f: named(e.f) }));
         const calls = w.calls.map((c) => ({ ...c, f: named(c.f) }));
         const ends = w.ends?.returns ? { returns: named(w.ends.returns) } : w.ends;

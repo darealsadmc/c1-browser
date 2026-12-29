@@ -29,7 +29,6 @@ export function instructionsOf(lifted, explained, runs, guests) {
   const versions = new Map();
   const written = new Set(starts.flatMap((s) => [...s.written]));
   const pointers = pointersOf(explained);
-  const wanted = new Map([...explained.opcodes].map(([opcode, o]) => [opcode, operandsOf(o, explained.operands)]));
   const visits = []; // One for each step: { node, way, step, id }
   const unexplained = new Set(); // Ids of the instructions that no formula explains
   const fixed = new Fixed(starts, written);
@@ -39,14 +38,17 @@ export function instructionsOf(lifted, explained, runs, guests) {
       new Map([...blocks].map(([at, ways]) => [at, ways.map((w) => fixed.way(w))])),
     ]),
   );
+  const keys = explained.operands.nameKeys((f) => fixed.formula(f));
+  const wanted = new Map([...blocksOf].map(([opcode, blocks]) => [opcode, operandsOf({ blocks }, explained.operands)]));
   const memories = new Map(starts.map((s) => [s.run.index, s.initial.copy()]));
   for (const step of lifted.steps) {
     const memory = memories.get(step.run);
     if (!memory) continue;
     memory.found(step.stretches[0].reads);
-    const known = new Map(step.stretches.flatMap((s) => [...s.known]));
+    const known = knownIn(step);
     const here = memory.at({ pc: step.pc, opcode: step.opcode, program: run.memory, known });
     const operands = new Map(wanted.get(step.kind).map((f) => [str(f), evaluate(f, here)]));
+    const key = new Map(keys.map((f) => [str(f), evaluate(f, here)])); // What the key was before this instruction
     const code = str([step.kind, ...[...operands.values()].map(String)]);
     if (!versions.has(step.pc)) versions.set(step.pc, []);
     const those = versions.get(step.pc);
@@ -68,6 +70,8 @@ export function instructionsOf(lifted, explained, runs, guests) {
       }
       const n = found.get(node);
       n.count++;
+      n.key ??= key;
+      if (n.key !== key) for (const [f, v] of key) if (n.key.get(f) !== v) n.key.set(f, UNKNOWN);
       for (const [place, v] of s.reads) {
         if (!place?.startsWith(`${run.program}.`)) continue;
         const { bytes } = found.get(id);
@@ -178,11 +182,19 @@ class Fixed {
     return false;
   }
 }
+// What the recording says about formulas of a step. In a loop one formula has a value for each round, so it has none here.
+function knownIn(step) {
+  const known = new Map();
+  for (const s of step.stretches)
+    for (const [f, v] of s.known) known.set(f, known.has(f) && known.get(f) !== v ? UNKNOWN : v);
+  return known;
+}
+
 // The formulas of the operands of an opcode.
 function operandsOf(opcode, operands) {
   const all = new Map();
   for (const w of [...opcode.blocks.values()].flat()) {
-    const effects = w.effects.filter((e) => e.target || !operands.keys.has(e.place));
+    const effects = w.effects.filter((e) => !operands.isKey(e));
     const formulas = [
       ...w.conditions.map(([f]) => f), w.next, w.ends?.returns, ...w.calls.map((c) => c.f),
       ...effects.flatMap((e) => [e.f, ...(e.target ?? [])]),
@@ -312,7 +324,7 @@ export function blockOf(n, { fixed, operands, functions, lists, tables, assumed,
     });
     const effects = [];
     for (const e of w.effects) {
-      if (!e.target && operands.keys.has(e.place)) continue;
+      if (operands.isKey(e)) continue;
       if (fixed.some((p) => same(p, placeOf(e)))) continue;
       if (functions && e.target && lists.has(str(e.target[0]))) continue;
       const to = e.target ? ['cell', ...e.target.map(fill)] : ['var', e.place];

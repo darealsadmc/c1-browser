@@ -13,6 +13,7 @@
 import { programsOf } from './call-trace.js';
 import { decodersOf } from './decoders.js';
 import { walk } from './formula.js';
+import { giveOneName } from './one-name.js';
 import { contentOf as contentsOf } from './same-code.js';
 import { isCode, OTHER, Ref, Shadow, stepsOf } from './shadow.js';
 import { States } from './vm-states.js';
@@ -238,6 +239,29 @@ class Names {
   }
 }
 
+// Which functions carry out instructions. A list of handlers can hold the registers of the program as well, and these
+// hold functions too, such as `text.charCodeAt`. A handler is one that was picked, or that was there before any
+// instruction wrote to its place. In a list that gets nothing but functions, all of them are handlers.
+class Handlers {
+  #all = new Set(); // Numbers of the functions
+  #written = new Set(); // Places that instructions wrote to
+  #mixed = new Set(); // Numbers of the lists that got anything else
+  add(v) {
+    this.#all.add(v.id);
+  }
+  found({ cell, v, args: [object] }) {
+    if (isCode(v) && v.what !== 'native' && object.v instanceof Ref && !this.#written.has(cell))
+      this.#all.add(v.id);
+  }
+  wrote(cell, v) {
+    this.#written.add(cell);
+    if (!isCode(v)) this.#mixed.add(Number(cell.split('.')[0]));
+  }
+  has(table, v) {
+    return isCode(v) && (this.#all.has(v.id) || !this.#mixed.has(table.id));
+  }
+}
+
 // One stretch between two cuts while it runs.
 class Stretch {
   path = [];
@@ -268,21 +292,23 @@ export function lift(
   const names = new Names(like?.names);
   const codes = like?.codes;
   const versions = new Map([...(like?.versions ?? [])].map(([opcode, list]) => [opcode, [...list]]));
-  const { runs } = cut(records, dispatch, { names, first: true, counters: [], codes, versions: new Map() }, most);
+  const handlers = new Handlers();
+  const looking = { names, first: true, counters: [], codes, versions: new Map(), handlers };
+  const { runs } = cut(records, dispatch, looking, most);
   names.settle();
   const votes = runs.map((r) => countOf(r.counters.map((node) => placeName(node, names))));
   const total = countOf([]);
   for (const [name, n] of votes.flatMap((v) => [...v])) total.set(name, (total.get(name) ?? 0) + n);
   // A short run says little, so among its own candidates the one that all runs prefer is taken.
   const counters = votes.map((v) => position ?? [...v.keys()].sort((a, b) => total.get(b) - total.get(a))[0]);
-  return cut(records, dispatch, { names, counters, codes, versions, formulas }, most);
+  return cut(records, dispatch, { names, counters, codes, versions, formulas, handlers }, most);
 }
 const countOf = (list) => {
   const counts = new Map();
   for (const x of list) if (x) counts.set(x, (counts.get(x) ?? 0) + 1);
   return counts;
 };
-function cut(records, dispatch, { names, first, counters, codes: like, versions, formulas = 0 }, most) {
+function cut(records, dispatch, { names, first, counters, codes: like, versions, formulas = 0, handlers }, most) {
   const steps = [];
   const states = first ? null : new States();
   const shared = new Map(); // Text of a formula -> the one that all steps with it use
@@ -329,7 +355,7 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions,
   const formula = (node, next, depth = 0) => {
     // A value that is used twice doubles its formula, so few steps can make one that fills the memory.
     size = depth ? size + 1 : 0;
-    if (depth > 60 || size > MOST_PARTS) return ['given', 'too long'];
+    if (depth > DEEPEST || size > MOST_PARTS) return ['given', 'too long'];
     if (node === opcodeNode) return ['opcode'];
     if (next && node === unitOf(next, pieces).address && node.op !== 'const' && !relative(node)) return ['to'];
     const of = (n) => formula(n, next, depth + 1);
@@ -657,6 +683,7 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions,
       !stretch.writes.has(node.cell)
     )
       stretch.reads.set(node.cell, node.v);
+    if (first && run) handlers.found(node);
     const was = step;
     load(node, object, key);
     if (step !== was) picked(node, object);
@@ -665,6 +692,7 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions,
   const picked = (node, object) => {
     handler = node.v;
     table = object.v;
+    handlers.add(node.v);
     run.handlers = table;
     if (!versions.has(step.opcode)) versions.set(step.opcode, []);
     const list = versions.get(step.opcode);
@@ -714,7 +742,8 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions,
       stretch.aside.push([cell, node.v]);
       return;
     }
-    if (table && object.v === table && isCode(node.v)) {
+    if (first && run) handlers.wrote(cell, node.v);
+    if (table && object.v === table && handlers.has(table, node.v)) {
       make(key, node);
       return;
     }
@@ -758,6 +787,7 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions,
   };
   shadow.run(stepsOf(records), most);
   finish(null);
+  giveOneName({ runs, steps });
   const variables = namesOfVariables(records, runs);
   const programs = programsOf(records); // Copies of what the interpreter read, the newest last
   states?.done();
@@ -794,7 +824,8 @@ function alwaysApart(a, b) {
   const [[x], [y]] = [parted(a), parted(b)];
   return (a[0] === 'num' && b[0] === 'num') || JSON.stringify(x) === JSON.stringify(y);
 }
-const MOST_PARTS = 3000;
+const MOST_PARTS = 12_000; // Of a formula: eight reads with a key that moves on at each need about 8,000
+const DEEPEST = 200;
 const FORMULAS = 200_000; // Steps that are explained. Each takes about a kilobyte
 const THREW = { op: 'threw', args: [], v: true };
 const ATOMS = new Set(['threw', 'to', 'var', 'cell', 'char', 'call', 'result', 'given', 'object', 'op', 'at']);

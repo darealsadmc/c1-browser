@@ -9,14 +9,15 @@ const MOST = 20000;
 class CannotUnroll extends Error {}
 
 // The ways of the instruction at one address without its loops, or null if a loop depends on more than the program.
+// `key`: text of the places of a key that moves on at each read -> what they held before the instruction.
 // `blocks`: beginning of a loop -> its ways. `lasting`: variables that outlive an instruction.
-export function unroll({ ways, pc, opcode, bytes }, blocks, lasting, tables) {
+export function unroll({ ways, pc, opcode, bytes, key }, blocks, lasting, tables) {
   if (!ways.some((w) => typeof w.ends === 'string')) return null;
   if (ways.some((w) => !w.proven)) return null;
   try {
     const out = [];
     for (const way of ways) {
-      const run = new Run({ pc, opcode, bytes, tables });
+      const run = new Run({ pc, opcode, bytes, key, tables });
       if (!run.goes(way, true)) continue;
       let now = way;
       run.does(now);
@@ -49,6 +50,10 @@ class Run {
     const v = this.at.bytes.get(address);
     return v === undefined ? null : num(v);
   }
+  #key(place) {
+    const v = this.at.key?.get(place);
+    return v === undefined || v === UNKNOWN ? null : num(v);
+  }
   #fill(f, calls = this.#calls.length) {
     const { pc, opcode } = this.at;
     return fold(
@@ -62,7 +67,7 @@ class Run {
           return op === 'here' ? num(this.here + a) : (this.#byte(this.here + a) ?? g);
         }
         if (op === 'result') return ['result', a + calls];
-        if (op === 'var') return this.#writes.get(str(g))?.f ?? g;
+        if (op === 'var') return this.#writes.get(str(g))?.f ?? this.#key(str(g)) ?? g;
         if (op !== 'cell') return g;
         return this.#read(['cell', fold(g[1]), fold(g[2])]);
       }),
@@ -72,6 +77,8 @@ class Run {
   #read(g) {
     const written = this.#writes.get(str(g));
     if (written) return written.f;
+    const key = this.#key(str(g));
+    if (key) return key;
     for (const { target } of this.#writes.values()) {
       if (!target) continue;
       const [object, key] = target;

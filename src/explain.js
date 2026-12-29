@@ -185,13 +185,13 @@ export function explain(lifted) {
   const explained = [...opcodes.values()].filter((o) => o.explained);
   dropGuards(opcodes);
   const all = [...opcodes.values()].flatMap((o) => [...o.blocks.values()].flat());
-  const operands = new Operands(all, state.lasting);
+  const operands = new Operands(all, state.lasting, variedPlaces(lifted));
   // "Where it goes next" has a name of its own only for the key. Everywhere else the formula for it says more.
   for (const w of all) {
     const spell = (f) => (w.next ? change(f, (g) => (g[0] === 'to' ? w.next : g)) : f);
     w.conditions = w.conditions.map(([f, answer]) => [operands.is(f) ? f : spell(f), answer]);
     w.effects = w.effects.map((e) =>
-      operands.keys.has(e.place) ? e : { ...e, target: e.target?.map(spell), f: spell(e.f) },
+      operands.isKey(e) ? e : { ...e, target: e.target?.map(spell), f: spell(e.f) },
     );
   }
   return {
@@ -206,6 +206,14 @@ export function explain(lifted) {
       stepsExplained: explained.reduce((n, o) => n + o.count, 0),
     },
   };
+}
+
+// Places in memory that an instruction wrote to at an address that it calculated.
+function variedPlaces({ steps }) {
+  const places = new Set();
+  for (const { stretches } of steps)
+    for (const { effects } of stretches) for (const e of effects) if (e.target && e.target[1][0] !== 'num') places.add(e.place);
+  return places;
 }
 
 // Whether a formula of a way leaves out where a value came from, so that it cannot be written as code.
