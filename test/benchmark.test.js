@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
-import { instead } from '../bench/benchmark/analyse.js';
+import { instead, scoreProgram } from '../bench/benchmark/analyse.js';
 import { CASES, caseNamed, QUICK } from '../bench/benchmark/cases.js';
 import { judge, statesFor } from '../bench/benchmark/compare.js';
-import { changesSince, wrongWithoutDoubt } from '../bench/benchmark/numbers.js';
+import { brokenPrograms, changesSince, wrongWithoutDoubt } from '../bench/benchmark/numbers.js';
 import { walk } from '../bench/benchmark/truth.js';
 import { firstBreak } from '../bench/benchmark/sizes.js';
 import { FORMS, sizedVm } from '../bench/benchmark/size-vm.js';
@@ -111,6 +111,25 @@ test('the quick check has every case it names, with numbers to hold it against, 
     'WORSE    own a failed: 0 -> 1',
     'WORSE    own a answers right: 4 -> 0',
   ]);
+});
+
+test('a program that fails is told from one that gives a wrong answer or stops', () => {
+  const same = (values) => values;
+  const about = { given: same, seen: [4], answer: ([n]) => n + 1 };
+  const score = (code) => {
+    const { examples, ...counts } = scoreProgram({ code, params: [], initial: new Map() }, null, about, [[4]]);
+    return counts;
+  };
+  const none = { right: 0, wrong: 0, broken: 0, unknown: 0 };
+  assert.deepEqual(score('function vm() { return 5; }'), { ...none, right: 1 });
+  assert.deepEqual(score('function vm() { return 6; }'), { ...none, wrong: 1 });
+  assert.deepEqual(score('function vm() { return r3; }'), { ...none, broken: 1 });
+  assert.deepEqual(score('function vm() { return null.x; }'), { ...none, broken: 1 });
+  assert.deepEqual(score("function vm() { stopped('never ran'); }"), { ...none, unknown: 1 });
+  assert.deepEqual(score('function vm() { return'), { ...none, unknown: 1 });
+
+  const now = { 'own a answers broken': 2, 'own a fresh on broken': 1, 'own a answers wrong': 4 };
+  assert.deepEqual(brokenPrograms({}, now), { total: 3, cases: [{ name: 'own a', count: 3, known: 0, ran: true }] });
 });
 
 test('wrong answers are counted over all cases, and new ones are told from known ones', () => {
