@@ -86,8 +86,10 @@ function follow(records, made, names, { frame: { code, nth, given }, loop, run }
   // What came in and no place of the program holds: whether it matters is asked of the script.
   given.slice(1).forEach((v, n) => isPlain(v) && take([n], v));
   for (const [path, value] of from.read()) if (isPlain(value)) take(path, value);
+  // An instruction can be a list of its own in the program.
   for (const [id, path, isList] of from.objects())
-    if (id !== run.program) objects.push({ path, id, isList, length: from.lengthOf(id), isHeld: names.has(id) });
+    if (id !== run.program && !from.isInside(path, run.program))
+      objects.push({ path, id, isList, length: from.lengthOf(id), isHeld: names.has(id) });
   if (unclear.length)
     return {
       why: `the program takes something that does not come straight from an argument`,

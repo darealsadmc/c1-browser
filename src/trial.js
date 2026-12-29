@@ -409,7 +409,6 @@ function addEntries(entry, contents, names) {
   const known = new Set(entry.inputs.map(({ path }) => JSON.stringify(path.map(String))));
   for (const [path, own] of contents) {
     const { id } = entry.objects.find((o) => JSON.stringify(o.path.map(String)) === JSON.stringify(path));
-    if (id === entry.program) continue;
     for (const [key, kind, text] of own) {
       const mine = [Number(path[0]), ...path.slice(1), key];
       if (known.has(JSON.stringify(mine.map(String)))) continue;
