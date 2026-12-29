@@ -101,6 +101,7 @@ const HELP = `c1 - web reverse-engineering harness
   repl                     interactive console: capture(url, 20), diff(a, b), replay(id)
   mcp                      serve the same verbs to a model over stdio
       --structure          only structure, counts and digests; every text, body and value is held back
+      --any-site           do not ask before it opens a new site after it has read text of a page
   connect                  give Claude Code and the Claude desktop app this server; disconnect takes it away again
 
   <recording> is "live" for the C1 browser that is open now, the number of a saved session, a name from "recordings", or a
@@ -151,7 +152,7 @@ try {
     process.exitCode = ok ? 0 : 1;
   } else if (verb === 'connect') console.log(connect({ data: o.data }));
   if (verb === 'disconnect') console.log(disconnect());
-  if (verb === 'mcp') await serveMcp(store, { structure: o.structure });
+  if (verb === 'mcp') await serveMcp(store, { structure: o.structure, anySite: o['any-site'] });
   const say = async (name, input) => { const result = await (o.plain ? call : harness(store, { typed: true }).call)(name, input); console.log(json(o.plain ? result : { about: RULE, result }, 2)); };
   const numbered = (n) => (n === undefined ? undefined : Number(n));
   // A number is a saved session or one of its events. Anything else names a recording, and then the event comes after it.

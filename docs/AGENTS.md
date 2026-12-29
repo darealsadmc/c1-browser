@@ -85,6 +85,24 @@ What it does **not** do:
 `test/secrets-everywhere.test.js` and `test/secrets-browser.test.js` call every verb there is on visits full of planted secrets. A new verb
 without arguments in `test/every-verb.js` fails them.
 
+## Agents that have read a page
+
+A page can hold text that is meant for the agent. Marks say whose words they are, but they cannot force a model. So the tools change what an
+agent may do once an answer has given it text of a page (`src/caution.js`): `go`, `watch`, `capture` and `blame` open a new site only after
+the person said yes. This holds on every level of rights, because an address alone can carry away what the agent knows.
+
+- No question is needed for a site that the agent opened before it had read anything, that the person opened (only for `go`) or has in
+  "Allowed sites", or for exactly the address of a page in the open browser or in the recording the agent is working with. The same page with
+  other parameters is a new address and asks.
+- The question comes from the client, in its own dialog (`elicitation/create` of MCP). A model cannot answer it. It shows the site and the
+  beginning of the address. A yes counts for this site until the server ends, a no as well, and closing the dialog is neither.
+- A client without such a dialog, and Claude Code without a person (`claude -p`), gets a refusal that says what the person can do.
+  `c1 mcp --any-site` turns the question off, for work that runs alone.
+- What an agent writes into the notebook is a suggestion until a test in a replay supports it or a person confirms it.
+
+What this does not hold back: what an agent types into a page or runs in it, on a site it may use, and links it follows there. A page that
+has already talked an agent into something can get it to write down there what it knows from elsewhere.
+
 ## Agents without contents
 
 On the level `structure` an agent gets events, causes, counts, sizes, places in code and names of browser APIs. Every text, body and value of

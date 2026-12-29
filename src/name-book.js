@@ -51,8 +51,8 @@ export class NameBook {
     const profile = profileOf(this.#store);
     return fs.existsSync(profile) ? profile : undefined;
   }
-  // Takes in what is new in the files of the profile, and writes the copy when it lacks something. Another store can use
-  // the same profile and write its own names there, so the copy is read as well.
+  // Takes in what is new in the files of the profile, and writes the copy when it lacks something. Another store can
+  // use the same profile and write its own names there, so the copy is read as well.
   #exchange() {
     const profile = this.#profile();
     if (!profile) return;

@@ -1,5 +1,6 @@
 import { fitted } from './arguments.js';
 import { blame } from './blame.js';
+import { allowedBefore, Caution } from './caution.js';
 import { capture as run } from './capture.js';
 import { diff as compare, pick } from './diff.js';
 import { evidenceOf } from './evidence.js';
@@ -48,7 +49,7 @@ const HIDES = 'What is marked <hidden is a cookie, stored value, token, password
 const SHOWN = 'off: the person turned redaction off';
 // `mask` is for tests. Otherwise the setting is read for every answer, so that a click in C1 counts from the next one on.
 // `structure`: an agent sees no contents, whatever the person allows in C1.
-export function harness(store, { mask, typed = false, structure = false } = {}) {
+export function harness(store, { mask, typed = false, structure = false, anySite = false } = {}) {
   const isBare = () => typed && (structure || !seesContents(readRights(profileOf(store))));
   const withheld = new Withheld(store.dir);
   const masks = () => mask ?? redacts(readRights(profileOf(store)));
@@ -281,23 +282,33 @@ export function harness(store, { mask, typed = false, structure = false } = {}) 
       return answer; // A capture has no recording, and other numbers are no session
     }
   };
-  const answerOf = async (name, given, step) => {
+  const caution = new Caution();
+  // The pages of the open browser and of the recording that was asked about last.
+  let asked = 'live';
+  const pagesNow = () => ['live', asked].flatMap(from => { try { return open(from).pages; } catch { return []; } });
+  const isFine = async (name, host, url) => {
+    if (allowedBefore(readRights(profileOf(store)), pagesNow)(host, url)) return true;
+    return name === 'go' && browser.wasOpened(host);
+  };
+  const answerOf = async (name, given, step, ask) => {
     if (!Object.hasOwn(verbs, name)) throw new Error(`Unknown verb ${name}`);
     const input = fitted(name, verbs[name], given);
     if (isBare()) askable(name, input);
+    if (typed && !anySite) await caution.before(name, input, { ask, isFine: (...site) => isFine(name, ...site) });
+    asked = recordingOf(input)?.toString() ?? asked;
     const answer = await verbs[name].run(input, step);
     const evidence = KNOWN.has(name) && evidenceOf(store, input);
     const told = typed ? withNames(input, render(answer, typed)) : render(answer, typed);
     return evidence && !Array.isArray(told) ? { ...told, evidence } : told;
   };
-  // `step(done, total, words)` is told how far a long task is.
-  const call = async (name, input = {}, step = () => {}) => {
+  // `step(done, total, words)` is told how far a long task is. `ask({ host, message })` asks the person, see caution.js.
+  const call = async (name, input = {}, step = () => {}, ask = () => undefined) => {
     const bare = isBare();
     const said = words => { const { result } = cleared(input, words); return bare && typeof result === 'string' ? withheld.words(result, input) : result; };
     const tell = (done, total, words) => step(done, total, said(words));
     let answer;
     try {
-      answer = await answerOf(name, input, tell);
+      answer = await answerOf(name, input, tell, ask);
     } catch (e) {
       if (!e.isOurs) e.message = said(e.message);
       throw e;
@@ -308,6 +319,7 @@ export function harness(store, { mask, typed = false, structure = false } = {}) 
     const { result: found, count } = cleared(input, answer, { isCode: CODE.has(name), isStored });
     const whole = bare || isBare() ? withheld.answer(found) : found; // The person may have changed it meanwhile
     // Only after the secrets are out: cut in two, one could not be recognised any more.
+    if (typed) caution.heard(name, whole);
     const result = !typed ? whole : whole?.panel ? { ...whole, told: shorter(name, whole.told) } : shorter(name, whole);
     if (!result || Array.isArray(result) || typeof result !== 'object' || result.picture) return result;
     const isShown = typed && mask === undefined && !masks();

@@ -6,6 +6,7 @@ export const OPTIONS = {
   against: { type: 'string' },
   all: { type: 'boolean' },
   answer: { type: 'string', multiple: true },
+  'any-site': { type: 'boolean' },
   arg: { type: 'string', multiple: true },
   as: { type: 'string' },
   at: { type: 'string' },
