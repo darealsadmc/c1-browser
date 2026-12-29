@@ -1,7 +1,7 @@
 // Marks on requests, calls and scripts: a colour and a short text that people and agents leave for each other. The
 // lines in which they come from the C1 page are those of name-lines.js; src/name-book.js brings them here.
 import { randomUUID } from 'node:crypto';
-import { NOBODY_KNOWN } from './hidden-places.js';
+import { NOBODY_KNOWN, ownPlace } from './hidden-places.js';
 import { isSameEvent } from './name-lines.js';
 
 const ROUNDED = 2; // Milliseconds between the times that two recordings of one event have
@@ -17,8 +17,11 @@ export class MarkBook {
   #store;
   #known; // { stamp, marks }
   #placed = new WeakMap(); // session -> { stamp, items, scripts }
-  constructor(store) {
+  #held;
+  /** `held` is the HeldBack of who asks. */
+  constructor(store, held) {
     this.#store = store;
+    this.#held = held;
   }
 
   get stamp() {
@@ -66,7 +69,7 @@ export class MarkBook {
    * then the mark keeps it. Nobody's when that session does not say it, undefined when no session has the event.
    */
   placeOf({ id, on }) {
-    const [{ place }] = this.#store.all('SELECT place FROM marks WHERE uid=?', id);
+    const place = this.#place(id);
     if (place) return JSON.parse(place);
     const written = on.mark ? `"mark":${JSON.stringify(on.mark)}` : JSON.stringify(on.name);
     const rows = this.#store.whole(() =>
@@ -80,8 +83,42 @@ export class MarkBook {
     return sites;
   }
 
+  /** Whether it was saved with its places, which a mark from the C1 page is not. */
+  isPlaced({ id }) {
+    return !!this.#place(id);
+  }
+  #place(id) {
+    return this.#store.all('SELECT place FROM marks WHERE uid=?', id)[0].place;
+  }
+  /**
+   * Whether a mark may be told. One on a script is on every script with this text, and says where somebody saw it: the
+   * place it was made in counts, or that address when the C1 page left it.
+   */
+  mayTell(mark) {
+    const { on, id, about } = mark;
+    return this.#held.mayTellMade(this.#place(id), () =>
+      on.script
+        ? this.#held.mayTell(ownPlace(about ?? '') ?? [NOBODY_KNOWN]) && this.#held.mayTellScript(on.script)
+        : this.#held.mayTell(() => this.placeOf(mark)),
+    );
+  }
+
+  /** The marks in an open recording that may be told, and how many more there are: { items, scripts, left }. */
+  in(opened, digestOf) {
+    const all = this.#all(opened, digestOf);
+    let left = 0;
+    const those = (map) =>
+      new Map(
+        [...map].flatMap(([thing, marks]) => {
+          const some = marks.filter((m) => this.mayTell(m));
+          left += marks.length - some.length;
+          return some.length ? [[thing, some]] : [];
+        }),
+      );
+    return { items: those(all.items), scripts: those(all.scripts), left };
+  }
   /** The marks in an open recording: { items: Map item -> marks, scripts: Map script -> marks }. */
-  in({ session }, digestOf) {
+  #all({ session }, digestOf) {
     const stamp = `${this.stamp} ${session.items.length} ${session.scripts.length}`;
     const kept = this.#placed.get(session);
     if (kept?.stamp === stamp) return kept;

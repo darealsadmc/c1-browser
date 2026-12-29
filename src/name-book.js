@@ -52,15 +52,19 @@ function copiedIn(text) {
 
 export class NameBook {
   #store;
-  #known; // { stamp, names }
+  #held;
+  #entries; // { stamp, names, checks }: all lines of the store
+  #known; // { key, names }: those that may be told
   #digests = new WeakMap(); // script -> digest of its text
   #read = new Map(); // file -> size and time when it was read
   #copied = 0; // Entries in the copy
   #placed = new WeakMap(); // session -> { stamp, functions }
   #same = new SameFunctions();
-  constructor(store) {
+  /** `held` is the HeldBack of who asks. */
+  constructor(store, held) {
     this.#store = store;
-    this.marks = new MarkBook(store);
+    this.#held = held;
+    this.marks = new MarkBook(store, held);
   }
 
   #profile() {
@@ -96,7 +100,7 @@ export class NameBook {
     const { names, checks } = this.#all();
     const marks = this.marks.all();
     const beside = `${file}.${process.pid}`;
-    const plain = names.map(({ number: _, code: _code, ...n }) => n);
+    const plain = names.map(({ number: _, code: _code, place: _place, ...n }) => n);
     fs.writeFileSync(beside, JSON.stringify({ names: plain, checks, marks }));
     try {
       fs.renameSync(beside, file);
@@ -106,11 +110,11 @@ export class NameBook {
     }
   }
   // Each field by its name: whatever else stands in a line must not get near the table.
-  #insertName({ id, kind, script, start, end, opcode, name, note, refs, by, person, created, text }) {
+  #insertName({ id, kind, script, start, end, opcode, name, note, refs, by, person, created, text }, place) {
     if (this.#store.all('SELECT 1 FROM names WHERE uid=?', id).length) return undefined;
     const isCode = typeof text === 'string' && text.length <= LONGEST;
     const code = isCode ? this.#store.put(Buffer.from(text)) : undefined;
-    const row = { uid: id, kind, script, start, stop: end, opcode, name, note, by, created, code };
+    const row = { uid: id, kind, script, start, stop: end, opcode, name, note, by, created, code, place };
     return this.#store.insert('names', { ...row, refs: JSON.stringify(refs), person: person ? 1 : 0 });
   }
   #insertCheck({ id, of, by, person, agrees, why, created }) {
@@ -138,10 +142,37 @@ export class NameBook {
     const [last] = this.#store.all('SELECT (SELECT max(id) FROM names) a, (SELECT max(id) FROM name_checks) b');
     return `${last.a} ${last.b}`;
   }
-  get known() {
+  // `here`: digests of scripts that may be told anyway, because they are in the recording an answer is about. A name from
+  // the C1 page does not say where it was given, so it is known by its script.
+  #mayTell({ place, script }, here) {
+    return this.#held.mayTellMade(place, () => here?.has(script) || this.#held.mayTellScript(script));
+  }
+  #knownWith(here) {
     const stamp = this.#stamp();
-    if (this.#known?.stamp !== stamp) this.#known = { stamp, names: new KnownNames(this.#all()) };
+    if (this.#entries?.stamp !== stamp) this.#entries = { stamp, ...this.#all() };
+    const { names, checks } = this.#entries;
+    const told = names.filter((n) => this.#mayTell(n, here));
+    const key = `${stamp} ${told.map((n) => n.number).join()}`;
+    if (this.#known?.key !== key) this.#known = { key, names: new KnownNames({ names: told, checks }) };
     return this.#known.names;
+  }
+  /** The names that may be told. One given on a hidden site plays no part in any answer, also not for the same code. */
+  get known() {
+    return this.#knownWith();
+  }
+  /** Whether any function has a name at all, told or not. */
+  get namesFunctions() {
+    this.#knownWith();
+    return this.#entries.names.some((n) => n.kind === 'function');
+  }
+  /** The same with those in scripts of an open recording that nobody saved. */
+  knownIn({ session }) {
+    return this.#knownWith(new Set(session.scripts.map((s) => this.digest(s))));
+  }
+  /** The other ones, only to count them. */
+  heldBack() {
+    this.#knownWith();
+    return this.#entries.names.filter((n) => !this.#mayTell(n));
   }
 
   // Later than all that is known: two entries of one millisecond would be sorted by their random ids.
@@ -153,9 +184,12 @@ export class NameBook {
     return new Date(time).toISOString();
   }
 
-  /** Keeps a name for a function or a handler, and gives its number. `text` is the code of a function. */
-  add({ thing, ...n }) {
-    const number = this.#insertName({ refs: [], ...thing, ...n, id: randomUUID(), created: this.#now() });
+  /**
+   * Keeps a name for a function or a handler, and gives its number. `text` is the code of a function, `place` is of
+   * what it was made, see HeldBack.madeFrom().
+   */
+  add({ thing, place, ...n }) {
+    const number = this.#insertName({ refs: [], ...thing, ...n, id: randomUUID(), created: this.#now() }, place);
     this.#exchange();
     return number;
   }
@@ -235,10 +269,12 @@ export class NameBook {
 
   /** The named functions of an open recording: [{ script, places, from, to, entry }]. */
   functions({ session }) {
-    const stamp = `${this.#stamp()} ${session.scripts.length}`;
+    const all = this.knownIn({ session })
+      .all()
+      .filter((n) => n.kind === 'function');
+    const stamp = `${session.scripts.length} ${this.#known.key}`;
     const kept = this.#placed.get(session);
     if (kept?.stamp === stamp) return kept.functions;
-    const all = this.known.all().filter((n) => n.kind === 'function');
     const functions = [];
     for (const script of all.length ? session.scripts : []) {
       const digest = this.digest(script);

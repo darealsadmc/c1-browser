@@ -22,11 +22,10 @@ const WHOLE = {
   'store.js': 'writes, and copies a session that may be shown as a whole',
   'import.js': 'saves a session',
   'live.js': 'saves a session',
-  'held-back.js': 'counts what is left out because no session has its script',
+  'held-back.js': 'asks whose a row is, and counts what is left out because no session has its script',
   'capture.js': 'saves a session',
   'event-numbers.js': 'pairs the numbers of a session with its recording, which leaves out by itself',
   'mark-book.js': 'asks whose a marked event is',
-  'note-verbs.js': 'asks whose a named event is',
   'search-verbs.js': 'makes the index, which leaves out whole recordings',
   'target-index.js': 'makes the index of digests, whose places are read with the rest left out',
   'verbs.js': 'counts rows, finds the session of an event, refuses a row by its place, and collects secrets to hide',
@@ -78,6 +77,61 @@ test('calls tells nothing of the pages of a hidden site, and says that it left t
   store.update('instances', id, { config: JSON.stringify({ ...JSON.parse(config), tape_places: undefined }) });
   assert.equal((await call('calls', { id })).left_out, 3, 'saved before the places were');
 }); // prettier-ignore
+
+// Who asks something else than "whose is this thing", and what. Everything else goes through isOut() with a place.
+const NAMES = {
+  'library-verbs.js': 'the address where a session began, which is all that the list says of it',
+  'verbs.js': 'the same, for the list of instances',
+  'target-verbs.js': 'the address where another session began, named beside a script that may be told',
+  'code-verbs.js': 'the address of the requests that kept code is for, when an earlier version saved no places',
+  'note-verbs.js': 'the site or project a notebook is about',
+};
+const LISTS = {
+  'hidden-places.js': 'isOut()',
+  'channel.js': 'where an agent may act, among the sites the person allowed; hidden ones go through isOut()',
+  'caution.js': 'the same, before an agent goes somewhere',
+  'parties.js': 'which tracker a host belongs to',
+};
+test('nobody else compares sites with the hidden ones', () => {
+  const those = (is) =>
+    fs
+      .readdirSync(SRC)
+      .filter((file) => file.endsWith('.js') && is(fs.readFileSync(path.join(SRC, file), 'utf8')))
+      .toSorted();
+  const compares = (text) => /import \{[^}]*\bcovers\b[^}]*\} from '\.\/sites\.js'/.test(text);
+  assert.deepEqual(those(compares), Object.keys(LISTS).toSorted());
+  assert.deepEqual(those((text) => text.includes('.mayName(')), Object.keys(NAMES).toSorted()); // prettier-ignore
+  const reads = (text) => /\bhidden(?:\(\))?\.(?:some|includes|find|filter)\(/.test(text);
+  assert.deepEqual(those(reads), [], 'a list of hidden sites searched by hand');
+});
+
+// What somebody made from sessions says from which places, and is only told when all of them may be.
+const MADE = {
+  'code-verbs.js': 'checked_code',
+  'mark-book.js': 'marks',
+  'name-book.js': 'names marks', // Of marks only when the last one was made
+  'note-verbs.js': 'notes',
+};
+test('what is made from sessions is written with its places, by one file each, which asks for them', () => {
+  const tables = Object.values(MADE).join(' ').replaceAll(' ', '|');
+  const uses = new RegExp(`(?:FROM (?:main\\.)?|(?:insert|update|row)\\(')(${tables})\\b`, 'g');
+  const found = {};
+  for (const file of fs.readdirSync(SRC).filter((name) => name.endsWith('.js') && name !== 'store.js')) {
+    const text = fs.readFileSync(path.join(SRC, file), 'utf8');
+    const names = new Set([...text.matchAll(uses)].map(([, table]) => table));
+    if (names.size) found[file] = [...names].toSorted().reverse().join(' ');
+    if (found[file]) assert.match(text, /mayTellMade\(/, file);
+  }
+  assert.deepEqual(found, MADE);
+});
+
+test('whether a recording holds anything hidden is asked in one place', () => {
+  const counts = /\.(?:some|every|find|filter)\([^\n]*\bveiled\b[^\n]*\)[^\n]*\n?[^\n]*throw/;
+  const files = fs.readdirSync(SRC).filter((file) => file.endsWith('.js'));
+  assert.deepEqual(files.filter((file) => counts.test(fs.readFileSync(path.join(SRC, file), 'utf8'))), []); // prettier-ignore
+  const asks = files.filter((file) => fs.readFileSync(path.join(SRC, file), 'utf8').includes('.needsAll('));
+  assert.deepEqual(asks, ['library-verbs.js', 'sessions.js', 'step-verbs.js']);
+});
 
 // A page of a shown site. A frame of which nobody knows whose it is runs code, reads and sends; the page has the same
 // script as the frame.
@@ -227,6 +281,23 @@ test('what is asked of all sessions says how many were left out, and names no si
   assert.ok((await call('seen_before', seen)).items.every((item) => item.known === 'new'));
   hide(dir, []);
   for (const answer of await all()) assert.equal(answer.sessions_left_out, undefined);
+});
+
+test('kept code is told by whose requests it was checked on, not by their address', async (t) => {
+  const { call, dir, save, file, store } = desk(t, { typed: true, mask: true });
+  const id = save([file('visit.c1rec', visit())]);
+  const { events } = await call('events', { id, kind: 'send' });
+  const { event } = events.find((e) => JSON.stringify(e).includes('cdn.example/x'));
+  const code = 'const decode = (x) => x.length; const check = () => true;';
+  const kept = await call('check_code', { recording: String(id), event, code, keep: 'length', by: 'ann' });
+  assert.equal(kept.saved, 1, JSON.stringify(kept));
+  assert.equal((await call('codes', {})).total, 1);
+  hide(dir, [HIDDEN]);
+  assert.equal((await call('codes', {})).total, 0);
+  await assert.rejects(call('codes', { id: 1 }), /No kept code/);
+  await assert.rejects(call('check_code', { kept: 1 }), /hidden from agents/);
+  store.db.exec('UPDATE checked_code SET place=NULL');
+  assert.equal((await call('codes', {})).total, 1, 'an earlier version only kept the address');
 });
 
 test('a shown visit answers from its rows while another site is hidden', async (t) => {

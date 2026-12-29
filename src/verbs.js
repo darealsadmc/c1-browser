@@ -137,7 +137,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
 
   const sessions = new Sessions(store, open, held);
   const traces = vmOpener(store, hidden, alone, sessions.resolve);
-  const book = new NameBook(store);
+  const book = new NameBook(store, held);
   const notes = noteVerbs(store, { str, int, flag, open, held, byModel: typed, alone, row, sessionOf: wholeSession });
   const steps = stepVerbs(store, { str, int, flag, alone, open, held, sessionOf: wholeSession, sessionWith });
   const verbs = {
@@ -275,7 +275,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
     ...payloadVerbs({ str, int, open, traces, book }),
     ...rebuildVerbs({ str, int, open, traces }),
     ...identityVerbs({ str, int, open }),
-    ...nameVerbs({ str, int, open, held, traces, book, byModel: typed, checkRefs: notes.checkRefs }),
+    ...nameVerbs({ str, int, open, held, traces, book, byModel: typed, checkRefs: notes.checkRefs, placesOf: notes.placesOf }),
     ...markVerbs({ str, int, open, held, book, byModel: typed }),
     ...targetVerbs(store, { str, int, open, held, book }),
     ...searchVerbs(store, { str, int, flag, open, held, secret }),
@@ -315,7 +315,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
   const withNames = (input, answer) => {
     const from = recordingOf(input);
     if (from === undefined) return answer;
-    const isNamed = book.known.all().some(n => n.kind === 'function');
+    const isNamed = book.namesFunctions;
     if (!isNamed && !book.marks.known().length) return answer;
     try {
       const opened = open(String(from));
