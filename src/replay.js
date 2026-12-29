@@ -116,11 +116,12 @@ export function leftNote(report) {
     return `the replay gave every recorded answer again, but the page's code started in another order, ${so}`;
   if (!report || report.same) return null;
   if (!report.able) return `the replay could not give back recorded answers (${report.why}), ${so}`;
-  const { handedBack, calls, real, left, exact } = report;
+  const { handedBack, calls, real, left, exact, notKept } = report;
   if (!real && !left) return `the replay left the recorded way, ${so}`;
   const old = exact ? '' : '; the recording is from an older browser and does not hold every answer';
+  const lost = notKept ? `; the recorder did not keep ${notKept} that came too fast or were too large` : '';
   const more = left ? `; ${left} recorded ones were not asked for` : '';
-  return `the replay left the recorded way: ${handedBack} of ${calls} answers came from the recording and ${real} from this browser${more}${old}, ${so}`;
+  return `the replay left the recorded way: ${handedBack} of ${calls} answers came from the recording and ${real} from this browser${lost}${more}${old}, ${so}`;
 }
 
 const times = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -138,6 +139,8 @@ export function tell(report) {
       ? `All ${times(report.calls, 'recorded answer')} were given again. ${UNRECORDED}`
       : `${report.handedBack} of ${times(report.calls, 'answer')} came from the recording, ${report.real} from this browser${report.left ? `; ${report.left} recorded ones were not asked for` : ''}.`,
   ];
+  if (report.notKept)
+    out.push(`The recorder did not keep ${times(report.notKept, 'answer')}, too many or too large at once.`);
   if (!report.exact) out.push('The recording is from an older browser and does not hold every answer.');
   const f = report.first;
   if (f) out.push(`First difference: ${f.api || 'a page'}, call ${(f.call ?? 0) + 1}${place(f.who)}: ${f.why}.`);

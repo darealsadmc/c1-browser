@@ -238,6 +238,17 @@ export function readTapes(bytes) {
 const RENAMED = 'URL.createObjectURL';
 const isRename = (d) => d.api === RENAMED || (d.type === SIMILAR_PAGE && d.url.startsWith('blob:'));
 
+/** The answers that came too many or too large at once for the recorder: [{ api, count, of }], the most first. */
+export function notKept(tapes) {
+  const found = new Map();
+  for (const [api, runs] of tapes.flatMap((t) => [...t.apis])) {
+    const lost = calls(runs.filter((r) => r.kind === ANSWER.notKept));
+    const old = found.get(api) ?? { api, count: 0, of: 0 };
+    found.set(api, { api, count: old.count + lost, of: old.of + calls(runs) });
+  }
+  return [...found.values()].filter((x) => x.count).sort((a, b) => b.count - a.count);
+}
+
 // How a replay went. `recorded` are the realms its tape was made from, `replay` the pieces of the replay's recording.
 // An older recording (`exact` is false) also has calls that no replay answers. What is left of those is not counted.
 export function compareReplay(recorded, replay, { exact = true } = {}) {
@@ -273,6 +284,7 @@ export function compareReplay(recorded, replay, { exact = true } = {}) {
     // An answer in another order is the recorded one, but the run was not the same.
     same: exact && !problem && (!!pages.length || silent) && !total.real && !total.left && !differences.length && !problems.length,
     ...total,
+    notKept: sum(notKept(recorded), (x) => x.count),
     renamed: sum(realms, (r) => calls((r.apis.get(RENAMED) ?? []).filter((run) => run.real))),
     pages,
     unused: unused.map((r) => ({ url: r.url, worker: r.worker })),
