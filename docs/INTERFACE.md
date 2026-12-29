@@ -16,6 +16,23 @@ the code that did it. There is nothing to switch on.
 
 There is no debugging connection and no Node. A second browser is only opened for a replay.
 
+## What every view must do
+
+These hold for every view, table and piece of code, also for one that is added later. A view gets them from the shared parts and does not
+write its own. The aim is one test for each rule that goes through all views, and fails for a view that is
+missing there. The last column says how far that is.
+
+| Rule | Shared part | Test |
+| --- | --- | --- |
+| Marked text stays that text while one scrolls and while a site is busy. Copying gives all marked rows, also those that are not drawn. Ctrl+A takes the list that was pressed last | `interface/rows-in-sight.js` | `test/interface-marking.test.js`: Network, Trace, Code |
+| A press arrives at the row that was under the pointer | `held` in `interface/app.js` | `test/interface-steady.test.js`: Network |
+| Going back leads to the same row at the same height | `interface/trail.js` | none for all views yet |
+| Everything can be reached with keys, and one sees where one is | none yet | none yet |
+| From 320 to 1,600 pixels, at 100, 125 and 150 percent, nothing is cut off without a way to read it | `interface/columns.js`, `interface/short-names.js` | none for all views yet |
+| Loading, nothing there, nothing fits the filter, and broken are four different things, and each says which one it is | `message` in `interface/app.js` | none for all views yet |
+| With 300,000 events a letter, a press or a step of the wheel is answered within 100 ms | none yet | none yet |
+| What a site wrote is only ever text | `el` in `interface/format.js` | `test/interface.test.js`: not all views |
+
 ## Views
 
 Dense tables, exact names, no explaining sentences: C1 is a tool for people who read bytecode. What needs a word has it as a tooltip.

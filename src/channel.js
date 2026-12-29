@@ -14,6 +14,7 @@ export function rightsOf(read) {
   return {
     opened: (host) => host && visited.add(host),
     wasOpened: (host) => visited.has(host),
+    isHiding: () => (read().hidden ?? []).length > 0,
     may(host, what) {
       const { level, sites, hidden, why } = read();
       if (why) throw new Error(why);

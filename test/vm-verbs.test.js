@@ -25,6 +25,7 @@ test('one command tells the opcodes, the program, the code and what was tested',
   const vm = (show, more) => call('vm', { recording, show, ...more });
 
   const summary = await vm();
+  assert.equal(summary.browser, 'none, the V8 test program');
   assert.equal(summary.opcodes, 13);
   assert.equal(summary.opcodes_explained, 13);
   assert.equal(summary.steps, summary.steps_explained);
@@ -64,7 +65,8 @@ test('one command tells the opcodes, the program, the code and what was tested',
   const trace = path.join(dir, 'a.c1rec');
   await promisify(execFile)(path.join(HOME, 'run.exe'), [path.join(HOME, 'snapshot_blob.bin'), recording, `--trace=${trace}`, '--steps'], { cwd: HOME }); // prettier-ignore
   const typed = [path.join(import.meta.dirname, '../src/cli.js'), 'vm', trace, 'summary', '--plain', '--data', path.join(dir, 'd')]; // prettier-ignore
-  assert.deepEqual(JSON.parse((await promisify(execFile)(process.execPath, typed)).stdout), summary);
+  const stored = JSON.parse((await promisify(execFile)(process.execPath, typed)).stdout);
+  assert.deepEqual(stored, { ...summary, browser: 'version not recorded' });
 });
 
 test('a script that threw before its VM ran is told by how little ran', { skip }, async (t) => {

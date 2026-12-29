@@ -41,7 +41,7 @@ export function controlVerbs({ str, int, flag }, open) {
       acts: false,
     },
     picture: {
-      ...act('A picture of a tab.', ['tab'], [], { tab, whole: flag('The whole page instead of the part in sight') }, async (c, o) => raw(await c.picture(o.tab, o))),
+      ...act('A picture of a tab.', ['tab'], [], { tab, whole: flag('The whole page instead of the part in sight. A page longer than its window gets another size for that, which it can notice (resize)') }, async (c, o) => raw(await c.picture(o.tab, o))),
       acts: false,
     },
     show_aim: {

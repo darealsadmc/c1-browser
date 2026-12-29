@@ -1,4 +1,5 @@
 // Two recordings side by side: what one page reads, asks for, stores and runs that the other does not. The same site on two days, or two sites.
+import { buildNote, sayBuild } from './build.js';
 import { callsOf } from './counts.js';
 import { md5 } from './digests.js';
 import { choosePages } from './pages-of.js';
@@ -75,6 +76,7 @@ function sideOf(opened, page) {
     scripts,
     about: {
       recording: opened.name,
+      browser: sayBuild(opened.build),
       sites: chosen.map((p) => fromPage('page', { url: p.url })).slice(0, 5),
       totals: {
         reads: sum(readings, (r) => r.count),
@@ -168,7 +170,9 @@ export function compareSites(first, second, { page_a: pageA, page_b: pageB, limi
   const digests = new Map([...b.scripts].map(([name, s]) => [s.digest, name]));
   const changed = [...a.scripts].filter(([name, s]) => b.scripts.has(name) && b.scripts.get(name).digest !== s.digest);
   const moved = [...a.scripts].filter(([name, s]) => !b.scripts.has(name) && digests.has(s.digest));
+  const other = buildNote(first.build ?? {}, second.build ?? {}, ['a', 'b']);
   return {
+    ...(other && { other_browser: other }),
     a: a.about,
     b: b.about,
     reads: {

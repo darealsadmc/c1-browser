@@ -8,10 +8,12 @@ import { howItEnded } from './endings.js';
 import { Ahead } from './ahead.js';
 import { EngineItems } from './engine.js';
 import { Flows } from './flows.js';
+import { markOf } from './leave-out.js';
 import { Peers } from './peers.js';
-import { HiddenPlaces, isOut, Owners, sitesOf } from './hidden-places.js';
+import { HiddenPlaces, isOut, NO_ASKER, Owners, sitesOf } from './hidden-places.js';
 import { HIDDEN, readdressed } from './sites.js';
 import { md5 } from './digests.js';
+import { Unasked } from './unasked.js';
 import { summary } from './visits.js';
 import { Wire } from './wire.js';
 
@@ -39,6 +41,8 @@ export class Session {
   pages = new Map(); // By frame number of the outermost frame
   stepBytes = 0; // Of the steps of V8 in the recording, which src/vm-desk.js reads
   visits = []; // Every document that was opened in a tab: { page, url, since, process }
+  finished = []; // Requests in the order in which their end was read
+  late = []; // Requests that were told only when their page was known, in that order
   ended = new Set(); // Page processes that are gone
   totals = []; // Calls of every API by the engine's counter, without who made them; see counts.js
   scripts = [];
@@ -66,6 +70,7 @@ export class Session {
   #byRequest = new Map();
   #byAnswer = new Map(); // By request of the network service and how often it was sent on, for cookies
   #gave = new Map(); // Request -> the cookies that came with it, until its page is known
+  #unasked = new Unasked();
   #askers = new Map();
   #forgotten = new Set(); // Keys of askers that had to make room
   #moves = [];
@@ -128,8 +133,10 @@ export class Session {
 
   /** Frames and workers that are left out while a site is hidden, because nothing says whose they are. */
   get unknownPlaces() { return this.#places.unknown; }
-  /** Events of a shown page that were left out, because its tab was at a hidden site when they were understood. */
-  justBefore = 0;
+  /** Requests and cookies that are left out while a site is hidden, because no record says which page they are of. */
+  get unasked() { return this.#unasked.left; }
+  /** Of a shown page, but left out, because its tab was at a hidden site when they were understood. */
+  justBefore = { events: 0, scripts: 0 };
   // The date of the newest record.
   get now() { return this.#at(this.#newest); }
   // The date of a moment on the recorder's clock, once a record has told it.
@@ -145,7 +152,7 @@ export class Session {
   #change(item, more) {
     if (item.veiled) return;
     Object.assign(item, more);
-    this.#changed.add(item);
+    if (!this.#unasked.isHeld(item)) this.#changed.add(item);
     this.#veil(item);
     const cookies = item.page !== undefined && this.#gave.get(item);
     if (!cookies) return;
@@ -161,7 +168,10 @@ export class Session {
     this.#told?.add(thing, sitesOf(url), this.#places.of(home), this.#told.pages.get(page) ?? []);
   }
   /** Whose an item or a script is, see hidden-places.js. Undefined when that was not asked for. */
-  placeOf(thing) { return this.#told?.of(thing); }
+  placeOf(thing) {
+    const place = this.#told?.of(thing);
+    return place && this.#unasked.has(thing) ? [...place, NO_ASKER] : place;
+  }
   /** Every site that hiding would change something for. */
   get sites() { return this.#told?.sites; }
   #veil(item, home) {
@@ -172,8 +182,30 @@ export class Session {
     if (item.veiled) return;
     const isOutItself = this.#isHidden(address) || this.#places.isOut(home);
     if (!isOutItself && !this.#veiled.has(item.page)) return;
-    if (!isOutItself && this.#homes.has(item) && !this.#places.isOut(this.#homes.get(item))) this.justBefore++;
+    if (!isOutItself && this.#homes.has(item) && !this.#places.isOut(this.#homes.get(item))) this.justBefore.events++;
     this.#hide(item);
+  }
+  // No record says who asked for it. `record` and `first` as in unasked.js.
+  #withhold(item, record, first) {
+    const isHeld = this.#hidden.length > 0 && !item.veiled;
+    this.#unasked.add(item, { isHeld, first, record });
+    if (!isHeld) return;
+    const { id, at, kind } = item;
+    this.#changed.delete(item);
+    this.#show(id, { id, at, kind, name: '', own: true, veiled: true, stack: [], why: [] });
+  }
+  #show(id, item) {
+    this.items[id - 1] = item;
+    this.#changed.add(item);
+  }
+  // `home`: the place of who asked for it.
+  #isAsked(item, home) {
+    for (const known of this.#unasked.take(item)) {
+      if (known.isHeld) this.#show(known.item.id, known.item);
+      if (known.isHeld) this.late.push(known.item);
+      this.#veil(known.item, home);
+      if (known.body) this.#keepBody(known.item.id, known.body);
+    }
   }
   #hide(item) {
     const { id, at, kind } = item;
@@ -232,8 +264,11 @@ export class Session {
       this.pages.set(top, { id: top, url: f.url, process, since: f.world && known ? known.since : this.#at(at) });
     }
     // The document of a frame is asked for before the frame can say anything.
-    const born = this.#lonely.findIndex(({ item, begun }) => plain(item.url) === plain(f.url) && at >= begun && at < begun + 30000);
-    if (born >= 0) this.#change(this.#lonely.splice(born, 1)[0].item, { page: top, own: undefined });
+    const born = this.#lonely.findIndex(({ hops, begun }) => plain(hops.at(-1).url) === plain(f.url) && at >= begun && at < begun + 30000);
+    if (born < 0) return;
+    const [{ hops }] = this.#lonely.splice(born, 1);
+    this.#isAsked(hops[0], f);
+    for (const hop of hops) this.#change(hop, { page: top, own: undefined });
   }
 
   #network(r) {
@@ -251,7 +286,7 @@ export class Session {
       });
       this.#sends.set(f.task, item);
       this.#remember(f.task, item, before);
-      if (before) this.#before.set(item, before);
+      if (before) this.#redirected(before, item, f.task);
       const same = this.#byRequest.get(f.request);
       if (same && same !== before && same.pid === item.pid) this.#sentBefore.set(item, same);
       if (f.request !== undefined) this.#byRequest.set(f.request, item);
@@ -278,6 +313,12 @@ export class Session {
     this.#byAnswer.set(`${task}:${hop}`, item);
     if (this.#byAnswer.size > KEPT_ANSWERS) this.#byAnswer.delete(this.#byAnswer.keys().next().value);
   }
+  #redirected(before, item, task) {
+    this.#before.set(item, before);
+    this.#lonely.find(({ hops }) => hops.at(-1) === before)?.hops.push(item);
+    if (this.#unasked.has(before)) this.#withhold(item, { task }, before);
+    else this.#veil(item, this.#homes.get(before));
+  }
   #hops = new WeakMap();
   #before = new WeakMap(); // Request -> the one that the server redirected to it
   #sentBefore = new WeakMap(); // Request -> the same one, which the browser had sent already
@@ -290,8 +331,9 @@ export class Session {
       kind: 'store', at: this.#at(i.time), page: r ? r.page : this.#pageOf(undefined, i.mark[0]), from: r?.url ?? url,
       by: unsure === 'writer' ? 'unknown' : 'server', name, domain, rules, size, removes, count, stored, refused, because, httpOnly, stack: [], why,
     });
-    if (this.#told) this.#told.add(item, sitesOf(url), r ? this.placeOf(r) : []);
+    if (this.#told) this.#told.add(item, sitesOf(url), (r && this.#told.of(r)) ?? []);
     if (r?.veiled || this.#isHidden(url)) this.#hide(item);
+    if (!r || this.#unasked.has(r)) this.#withhold(item, { cookie: markOf(i.mark, i.time) }, r);
     if (!r || r.page !== undefined) return;
     if (!this.#gave.has(r)) this.#gave.set(r, []);
     this.#gave.get(r).push(item);
@@ -313,15 +355,17 @@ export class Session {
       }
     }
     if (asker) { this.#asked(item, asker); return; }
-    if (this.#forgotten.has(key)) this.#change(item, { why: [{ gap: 'its script asked too long ago to be known here' }] });
+    this.#withhold(item, { task: f.task });
+    if (this.#forgotten.has(key) && !item.veiled) item.why = [{ gap: 'its script asked too long ago to be known here' }];
     if (f.process || socket) { item.page = this.#pageOf(undefined, f.process); item.wanted = socket ? plain(f.url) : undefined; return; }
     // The browser asks for documents, but also for itself: updates, lists, its start page.
     item.own = true;
-    this.#lonely.push({ item, begun: ms });
+    this.#lonely.push({ hops: [item], begun: ms });
     if (this.#lonely.length > 200) this.#lonely.shift();
   }
 
   #asked(item, i) {
+    this.#isAsked(item, i.home);
     this.#veil(item, i.home);
     const stack = i.stack.map(named);
     this.#change(item, {
@@ -348,6 +392,7 @@ export class Session {
     const item = this.#sends.get(task);
     this.#sends.delete(task);
     if (!item) return;
+    this.finished.push(item);
     this.#change(item, {
       done: true, took: Math.max(0, at - item.at), received: socket ? item.received : body.bytes.length,
       ...(error && { error: `net error ${error}` }), ...(socket && { closed: socket.closed, messages: socket.messages.length }),
@@ -356,14 +401,18 @@ export class Session {
     if (id !== undefined) setTimeout(() => this.#byRequest.delete(id), 60000).unref?.();
     const nothing = Buffer.alloc(0);
     const uploadOf = (hop) => (hop?.uploads === false ? nothing : upload.bytes);
-    this.#keepBody(item.id, { body: body.bytes, packed: body.packed, upload: uploadOf(hops.at(-1)), messages: socket?.messages });
+    this.#bodyOf(item, { body: body.bytes, packed: body.packed, upload: uploadOf(hops.at(-1)), messages: socket?.messages });
     let hop = item;
     for (let n = hops.length - 1; hop && n >= 0; n--) {
-      if (hop !== item) this.#keepBody(hop.id, { body: nothing, upload: uploadOf(hops[n]) });
+      if (hop !== item) this.#bodyOf(hop, { body: nothing, upload: uploadOf(hops[n]) });
       if (hops[n].uploads && !socket) this.#change(hop, { sent: upload.bytes.length });
       if (hops[n].uploads && !upload.whole) this.#change(hop, { sentCut: true });
       hop = this.#before.get(hop);
     }
+  }
+  #bodyOf(item, all) {
+    if (this.#unasked.isHeld(item)) this.#unasked.keep(item, all);
+    else this.#keepBody(item.id, all);
   }
   // The oldest bodies go first. The recording still has them.
   #keepBody(id, all) {
@@ -395,6 +444,7 @@ export class Session {
   #keepScript(s) {
     // It keeps its number.
     if (this.#hides(s)) {
+      if (s.home && !this.#isHidden(s.url) && !this.#places.isOut(s.home)) this.justBefore.scripts++;
       this.scripts.push({ id: this.scripts.length, url: '', kind: s.kind, at: this.#at(s.time), veiled: true });
       this.#owned(this.scripts.at(-1), { url: s.url, home: s.home, page: this.#pageOf(s.frame, s.mark[0]) });
       return this.scripts.length - 1;
@@ -541,16 +591,16 @@ export class Session {
 
   #request(i) {
     if (i.request === undefined) {
-      const lonely = this.#lonely.findIndex(l => plain(l.item.url) === plain(i.address) && Math.abs(l.begun - i.time) < MOVE_TIME);
+      const lonely = this.#lonely.findIndex(l => plain(l.hops[0].url) === plain(i.address) && Math.abs(l.begun - i.time) < MOVE_TIME);
       this.#workerPages.set(i.address, this.#pageOf(i.frame, i.mark[0]));
-      if (lonely >= 0) this.#asked(this.#lonely.splice(lonely, 1)[0].item, i);
+      if (lonely >= 0) this.#asked(this.#lonely.splice(lonely, 1)[0].hops[0], i);
       else if (this.#moves.push(i) > 200) this.#moves.shift();
       return;
     }
     const known = this.#byRequest.get(i.request);
     for (let item = known; item; item = this.#sentBefore.get(item)) this.#asked(item, i);
     if (known) { this.#keepAsker(i); return; }
-    const socket = /^(wss?:|webtransport )/.test(`${i.request?.startsWith?.('webtransport ') ? i.request : i.address}`) && this.items.slice(-500).find(x => x.wanted === plain(i.address) && (x.pid === i.mark[0] || x.method === 'WebTransport'));
+    const socket = /^(wss?:|webtransport )/.test(`${i.request?.startsWith?.('webtransport ') ? i.request : i.address}`) && this.#unasked.find(x => x.id > this.items.length - 500 && x.wanted === plain(i.address) && (x.pid === i.mark[0] || x.method === 'WebTransport'));
     if (socket) { this.#asked(socket, i); return; }
     this.#keepAsker(i);
   }

@@ -5,6 +5,7 @@ import { fromPage } from './untrusted.js';
 
 const SHOWN = 10;
 const NAMES = 8; // Of the readings of one kind
+const KEPT = 200; // Ends of earlier answers
 const hasFailed = (item) => !!item.error || item.status >= 400;
 const hostOf = (url) => (URL.canParse(url) ? new URL(url).host : '(no address)');
 const isTheirs = (item) => !item.own;
@@ -100,7 +101,17 @@ function rowsBy(items, key, row, limit) {
   return limited(all.slice(0, limit).map(row), limit, all.length);
 }
 
-// Where the last question ended: { count, at }, the number of events by then and the date.
+// How much of everything was read. A process that is slow to write tells of a moment that is already past, so what is
+// new cannot be found by its time.
+const LISTS = ['visits', 'scripts', 'finished', 'late'];
+const markOf = ({ session }) => ({
+  count: session.items.length,
+  at: session.now,
+  of: new WeakRef(session),
+  read: Object.fromEntries(LISTS.map((name) => [name, session[name].length])),
+});
+
+// Where the last question ended: a mark, or only { count, at }, the number of events by then and the date.
 function startOf(opened, since) {
   if (!since) return { count: 0, at: -Infinity };
   const item = opened.momentOf(since);
@@ -112,12 +123,20 @@ function newsSince(opened, start, { page, limit = SHOWN }) {
   const wanted = page === undefined ? undefined : opened.pages[page - 1]?.id;
   if (page !== undefined && !wanted) throw new Error(`This recording has ${opened.pages.length} pages`);
   const isWanted = (x) => isTheirs(x) && (!wanted || x.page === wanted);
-  const items = session.items.slice(start.count).filter(isWanted);
+  // A session that was read again, such as after a change of what is hidden, has other lists.
+  const isMarked = start.of?.deref() === session;
+  const newIn = (name, isLater) =>
+    (isMarked ? session[name].slice(start.read[name]) : session[name].filter(isLater)).filter(
+      (x) => !x.veiled && isWanted(x),
+    );
+  const isEarlier = (i) => i.id <= start.count;
+  const late = isMarked ? newIn('late').filter(isEarlier) : [];
+  const items = [...late, ...session.items.slice(start.count).filter(isWanted)];
   const of = (kind) => items.filter((i) => i.kind === kind);
-  const visits = session.visits.filter((v) => v.since > start.at && isWanted(v));
-  const code = session.scripts.filter((s) => s.at > start.at && isWanted(s));
-  const answered = (i) => i.kind === 'send' && i.done && i.at + i.took > start.at;
-  const later = session.items.slice(0, start.count).filter((i) => isWanted(i) && answered(i));
+  const visits = newIn('visits', (v) => v.since > start.at);
+  const code = newIn('scripts', (s) => s.at > start.at);
+  const ended = newIn('finished', (i) => i.at + i.took > start.at);
+  const later = ended.filter((i) => isEarlier(i) && !late.includes(i));
   const lists = {
     pages: limited(
       visits.map((v) => ({ page: pageNumber(opened, v.page), url: v.url, ms: Math.round(v.since - opened.started) })),
@@ -169,13 +188,18 @@ function newsSince(opened, start, { page, limit = SHOWN }) {
 
 export class News {
   #told = new Map(); // Where each recording was left, by its name and page
+  #ends = new Map(); // The same by the event an answer ended with, for who asks with `since`
 
   of(opened, { since, page, limit }) {
-    const key = `${opened.live?.name ?? opened.name} ${page ?? ''}`;
+    const name = opened.live?.name ?? opened.name;
+    const key = `${name} ${page ?? ''}`;
     const before = this.#told.get(key);
-    const start = since === undefined ? (before ?? startOf(opened)) : startOf(opened, since);
+    const start = since === undefined ? (before ?? startOf(opened)) : this.#since(opened, name, since);
     const news = newsSince(opened, start, { page, limit });
-    this.#told.set(key, { count: opened.session.items.length, at: opened.session.now });
+    const mark = markOf(opened);
+    this.#told.set(key, mark);
+    if (news.until) this.#ends.set(`${name} ${news.until}`, mark);
+    if (this.#ends.size > KEPT) this.#ends.delete(this.#ends.keys().next().value);
     return {
       ...heading(opened),
       ...news,
@@ -183,5 +207,10 @@ export class News {
       ...(news.until && { next: `since: ${news.until}` }),
       gaps: gapsOf(opened),
     };
+  }
+
+  #since(opened, name, since) {
+    const mark = this.#ends.get(`${name} ${since}`);
+    return mark?.of.deref() === opened.session ? mark : startOf(opened, since);
   }
 }

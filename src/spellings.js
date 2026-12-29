@@ -26,6 +26,7 @@ const next = (i) => i + 1;
 
 // A text with one character for each byte of its UTF-8. `begin(i)` and `end(i)` say where each stood in the original.
 class View {
+  isFirst = false; // The first reading with these letters: others differ from it only in what stands between them
   constructor(text, begin = same, end = next) {
     Object.assign(this, { text, begin, end });
   }
@@ -190,9 +191,17 @@ function backwards(view) {
   return new View(text, (i) => view.begin(last - i), (i) => view.end(last - i)); // prettier-ignore
 }
 
+const APART = /[^a-z\d]+/gi;
+const NOT_SMALL = /[^a-z\d]+/g;
+/** The letters and digits of a text in small letters: what is left of a value that somebody took to pieces. */
+export const joined = (text) => text.replace(NOT_SMALL, '');
+/** The same of a reading, with the places in the original. */
+export const joinedView = (view) => view.replaced(APART, () => '');
+
 /** Every reading of a text. `begin(i)` and `end(i)` give the place of its characters in the original. */
 export function* readings(original) {
   const root = View.of(original);
+  root.isFirst = true;
   yield root;
   yield backwards(root);
   // The bytes of a text that was read with one character for each
@@ -203,6 +212,7 @@ export function* readings(original) {
     for (const from of [replacements(view), segments(view)]) {
       for (const [next, goesOn] of from) {
         if (!next?.text) continue;
+        next.isFirst = goesOn;
         yield next;
         if (goesOn && deep > 1) rest.push([next, deep - 1]);
       }

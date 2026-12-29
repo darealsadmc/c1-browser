@@ -3,7 +3,8 @@
 // Whether a value is hidden depends on that value alone. Nothing else in a recording may ever make it readable: a page
 // chooses what it stores, sends and names. So there is no list of exceptions here, and there must not be one. The
 // name of the browser is the only thing taken out, because the browser says it and no page can change what it said.
-import { bytesOf, readings } from './spellings.js';
+import { bytesOf, joined, joinedView, readings } from './spellings.js';
+import { ValuesInPieces } from './values-in-pieces.js';
 import { leaves } from './unwrap.js';
 
 const BLOCK = 4; // Characters that are looked up at once
@@ -40,6 +41,7 @@ export class SecretValues {
   #blocks = new Map(); // four characters -> [secret, place] of every secret that holds them there
   #filter = new Uint8Array(FILTER);
   #browser = new Set(); // What the browser calls itself
+  #inPieces = new ValuesInPieces();
 
   /** The user agent and the like, from the browser's own answer. Many sites store it. */
   addBrowser(text) {
@@ -92,6 +94,7 @@ export class SecretValues {
 
   #index(value, run) {
     this.#spelled(foldOf(bytesOf(value)), run);
+    if (!this.#isBrowser(foldOf(bytesOf(value)))) this.#inPieces.add(joined(foldOf(bytesOf(value))), run, this.from);
     // escape() and texts of Windows write such a letter as one byte.
     if (/[\x80-\xff]/.test(value) && !/[^\0-\xff]/.test(value)) this.#spelled(foldOf(value), run);
   }
@@ -144,7 +147,16 @@ export class SecretValues {
 
   // Where the secrets stand in the original of a reading.
   *#places(view, about) {
-    for (const [begin, end] of this.#pieces(foldOf(view.text), about)) {
+    const text = foldOf(view.text);
+    yield* this.#originals(view, this.#pieces(text, about));
+    if (!view.isFirst || !this.#inPieces.mayHold(text)) return;
+    const inRow = joined(text);
+    if (inRow.length === text.length) return;
+    const found = this.#inPieces.find(inRow, about);
+    if (found.length) yield* this.#originals(joinedView(view), found);
+  }
+  *#originals(view, found) {
+    for (const [begin, end] of found) {
       const ends = [view.begin(begin), view.end(end - 1), view.begin(end - 1), view.end(begin)];
       yield [Math.min(...ends), Math.max(...ends)];
     }
