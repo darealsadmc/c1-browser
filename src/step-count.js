@@ -7,6 +7,7 @@
 // how many bytes it passed over. What the values of the steps were is not known behind a hole, so this can count and
 // nothing else.
 import { Unpacker } from './answers.js';
+import { endsEarly } from './call-trace.js';
 import { Buffer } from './platform.js';
 import { codesOf } from './shadow.js';
 
@@ -70,12 +71,15 @@ class Thread {
   #rest = Buffer.alloc(0);
   #waiting = [];
   #size = 0;
+  isCut = false; // It reached the length it may have, and what came later is missing
   #isLost = false;
 
   know(record) {
     for (const f of knownFunctions(record)) this.functions.set(f.number, f);
   }
-  take(bytes) {
+  take(record) {
+    const bytes = record.fields.value;
+    this.isCut ||= endsEarly([record]);
     this.#waiting.push(bytes);
     this.#size += bytes.length;
     if (this.#size > PIECE) this.#read(false);
@@ -170,8 +174,8 @@ class Thread {
 
 /**
  * `each(tell)` gives every record of a trace to `tell`, and is asked twice: the code of a function can stand behind
- * its first steps. Gives [{ thread, steps, holes, skipped, functions: [{ number, script, start, end, bytecodes,
- * steps, calls }] }], the thread with the most steps first. With holes the counts are at least.
+ * its first steps. Gives [{ thread, steps, holes, skipped, isCut, functions: [{ number, script, start, end, bytecodes,
+ * steps, calls }] }], the thread with the most steps first. With holes or when it is cut, the counts are at least.
  */
 export function countSteps(each) {
   const threads = new Map();
@@ -181,12 +185,12 @@ export function countSteps(each) {
     return threads.get(key);
   };
   each((record) => record.kind === 'FunctionCode' && of(record).know(record));
-  each((record) => record.kind === 'Steps' && of(record).take(record.fields.value));
+  each((record) => record.kind === 'Steps' && of(record).take(record));
   const counted = [...threads].map(([thread, read]) => {
     read.end();
     const ran = [...read.functions.values()].filter(({ calls }) => calls);
     const functions = ran.map(({ next, withContext, ...rest }) => rest).sort((a, b) => b.steps - a.steps);
-    return { thread, steps: read.steps, holes: read.holes, skipped: read.skipped, functions };
+    return { thread, steps: read.steps, holes: read.holes, skipped: read.skipped, isCut: read.isCut, functions };
   });
   return counted.sort((a, b) => b.steps - a.steps);
 }

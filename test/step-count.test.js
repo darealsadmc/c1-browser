@@ -38,6 +38,18 @@ test('without a hole it counts what the lifting reads', options, async () => {
   }
 });
 
+test('a trace that reached its length says so in the lifting and in the count', options, async () => {
+  for (const script of [CALLS, 'let h = 0; for (let i = 0; i < 9000; i++) h = h * 31 + i | 0; h;']) {
+    const whole = await traceOf(script);
+    const cut = await traceOf(script, undefined, 20_000);
+    assert.deepEqual(whole.notes, []);
+    assert.match(cut.notes.join(), /reached the length .* what ran later is missing/);
+    const [all, part] = [count(whole[0]), count(cut[0])];
+    assert.deepEqual([all.isCut, part.isCut], [false, true]);
+    assert.ok(part.steps > 0 && part.steps < all.steps);
+  }
+});
+
 test('a function with direct eval does not bring it out of step', options, async () => {
   const { code, seen } = programs.fnv1a;
   const [records] = await traceOf(behindEval(code, { seed: 5 }).source(seen));

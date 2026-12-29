@@ -32,10 +32,11 @@ function each(tell) {
   }
 }
 
-for (const { thread, steps, holes, skipped, functions } of countSteps(each)) {
+for (const { thread, steps, holes, skipped, isCut, functions } of countSteps(each)) {
   const share = (n) => `${((100 * n) / steps).toFixed(1)}%`.padStart(6);
   const lost = holes ? `, at least: ${holes} holes, ${skipped} bytes passed over` : '';
-  console.log(`thread ${thread}: ${steps} steps in ${functions.length} functions${lost}`);
+  const cut = isCut ? ', at least: the trace reached the length it may have' : '';
+  console.log(`thread ${thread}: ${steps} steps in ${functions.length} functions${lost}${cut}`);
   const byScript = new Map();
   for (const f of functions) byScript.set(f.script, (byScript.get(f.script) ?? 0) + f.steps);
   for (const [script, n] of [...byScript].sort((a, b) => b[1] - a[1]).slice(0, most)) {
