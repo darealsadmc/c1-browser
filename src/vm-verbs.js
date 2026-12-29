@@ -3,7 +3,7 @@
 import { printer } from './decompile.js';
 import { isExplained } from './explain.js';
 import { UNKNOWN } from './formula.js';
-import { opcodeTable } from './operands.js';
+import { byOpcode, opcodeTable } from './operands.js';
 import { isCode, Ref } from './shadow.js';
 import { fromPage } from './untrusted.js';
 import { vmOpener } from './vm-recording.js';
@@ -69,7 +69,7 @@ function placeNames({ names, initial }, program) {
 }
 // What steps of an opcode without a formula read and wrote, as it was.
 function examplesOf(vm, opcode, nameOf) {
-  const steps = vm.lifted.steps.filter((s) => s.opcode === opcode).slice(0, EXAMPLES);
+  const steps = vm.lifted.steps.filter((s) => s.kind === opcode).slice(0, EXAMPLES);
   // Not what belongs to every step: the handler that was picked, lists by themselves, scratch paper of the interpreter.
   const matters = ([place, v]) => {
     if (!place || isCode(v)) return false;
@@ -86,6 +86,20 @@ function examplesOf(vm, opcode, nameOf) {
     return `at ${s.pc}: read ${read || 'nothing'}; wrote ${wrote || 'nothing'}; -> ${s.next ?? 'the end'}`;
   });
 }
+
+// When and by what a handler was made while the VM ran: Map opcode -> the makings of that version of it.
+function makingsOf({ lifted }) {
+  const out = new Map();
+  for (const m of lifted.made) {
+    const next = lifted.steps.find((s) => s.opcode === m.opcode && s.at >= m.at);
+    if (!next) continue;
+    if (!out.has(next.kind)) out.set(next.kind, []);
+    out.get(next.kind).push(m);
+  }
+  return out;
+}
+const makingText = ({ at, by, during, text }) =>
+  `at V8 step ${at}, during opcode ${during.opcode} at ${during.pc}, by ${by.name || 'a function'} in script ${by.script}${text ? `: ${text.slice(0, 500)}` : ''}`; // prettier-ignore
 
 function pageOf(lines, { after = 0, limit = 200 }) {
   const end = after + limit;
@@ -150,8 +164,9 @@ const verbs = {
   opcodes(vm, { run, opcode, tested, after, limit = 100 }) {
     const made = vm.code(run);
     const text = printer(made.names);
+    const makings = makingsOf(vm);
     const nameOf = placeNames(made, vm.lifted.runs[run - 1].memory);
-    const all = opcodeTable(vm.explained).filter((o) => opcode === undefined || o.opcode === opcode);
+    const all = opcodeTable(vm.explained).filter((o) => opcode === undefined || Number.parseFloat(o.opcode) === opcode);
     if (!all.length) throw new Error('No such opcode ran');
     const { shown, more } = pageOf(all, { after, limit });
     return {
@@ -165,6 +180,7 @@ const verbs = {
         data: fromPage('script', {
           ways: o.ways.map((w) => wayText(w, text)),
           ...(!o.explained && { seen: examplesOf(vm, o.opcode, nameOf) }),
+          ...(makings.has(o.opcode) && { handler_made: makings.get(o.opcode).map(makingText) }),
         }),
       })),
       more,
@@ -197,7 +213,7 @@ const verbs = {
   },
   tests(vm, { tested }) {
     if (!tested) throw new Error('Give against: a trace of the same VM with other input, or a script that makes one');
-    const rows = [...tested.values()].sort((a, b) => a.opcode - b.opcode);
+    const rows = [...tested.values()].sort(byOpcode);
     const count = (of) => rows.filter((r) => r.verdict.startsWith(of)).length;
     return {
       passed: count('passed'),
@@ -214,7 +230,7 @@ export function vmVerbs(store, { str, int, hidden }) {
   return {
     vm: {
       about:
-        'The VM in a trace, a recording that holds every step of V8. summary: its dispatcher, runs and how much is explained. opcodes: what each one does, as formulas that predict every recorded step. listing: its program, instruction by instruction. code: the program as JavaScript; unexplained(opcode, address) stands for what has no formula. tests: the formulas tried on a second trace with other input (against). untested means that no step had new values.',
+        "The VM in a trace, a recording that holds every step of V8. summary: its dispatcher, runs and how much is explained. opcodes: what each one does, as formulas that predict every recorded step. listing: its program, instruction by instruction. code: the program as JavaScript; unexplained(opcode, address) stands for what has no formula. 9'1 is opcode 9 after its handler was replaced. tests: the formulas tried on a second trace with other input (against). untested means that no step had new values.",
       args: ['recording', 'show'],
       need: ['recording'],
       props: {

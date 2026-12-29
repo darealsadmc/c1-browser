@@ -19,6 +19,7 @@ const NAME = /^[\w$.:()# -]{1,80}$/, HEX = /^[0-9a-f]{64}$/, TIME = /^\d{4}-\d\d
 const API_NAME = /^(?!listener for )[\w$.:()# -]{1,80}$/;
 // Strings C1 or the browser wrote itself. A string under any other key, or one that does not fit here, counts as the page's.
 const OURS = {
+  opcode: /^\d+'\d+$/,
   verdict: /^(untested|passed \d+ cases?|refuted in \d+ steps|not explained|unseen|open|unexplained)(: it only|, \d+ steps)?[a-z ]*$/, columns: /^[a-z ]+$/, algorithm: /^[\w -]+(, [\w ]+)?$/, confidence: words('strong likely possible'),
   signs: /^(([<>^*+&%-]+ )?(0x[0-9a-f]+|\d+)|[-^]|charCodeAt|\d+ of \d+ entries read, all of them right)$/,
   view: words('site request compare aim'), act: words('click'), result: words('pass fail undecided'), state: words('suggestion stated supported refuted confirmed'), means: /^/, evidence: /^/, expect: words('changes same contains lacks'), level: /^(off|read|ask|act)$/, recipe: /^[a-z-]{3,20}$/, row: /^(reads|host|script)$/,

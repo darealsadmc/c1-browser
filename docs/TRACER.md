@@ -210,6 +210,13 @@ A program calls its own functions in one of two ways.
 Limits: a number that a function object keeps from where it was made is not found. A list that a function finds empty is taken for a new one if it
 was never seen before the call. A function that never ran is not in the code.
 
+### Handlers made while running
+
+Some interpreters build a handler with `eval` or `new Function` when it is needed first. Putting a function into the list that the dispatcher
+picks from is the interpreter's own work, so it is no effect of the instruction; `lifted.made` keeps when it happened, which code did it,
+during which instruction, and the text of the new function. If the handler of an opcode is replaced by one with other bytecode, it is another
+opcode from then on: `9'1` is opcode 9 after the first change.
+
 ### A VM inside a VM
 
 If the program of a VM is an interpreter itself, the decompiled code is that interpreter, and the summary says `is_a_vm_itself`. `src/peel.js`

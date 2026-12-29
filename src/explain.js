@@ -91,17 +91,21 @@ export class Memory {
 
 // What a formula says will be written: [[place, value, is it a cell]], or null if something in it cannot be worked
 // out.
-function writesOf(shape, at) {
+function writesOf(shape, at, inParts = false) {
   const out = [];
   for (const e of shape.effects) {
     const v = evaluate(e.f, at);
-    if (v === UNKNOWN) return null;
+    if (v === UNKNOWN && !inParts) return null;
     if (!e.target) {
       out.push([e.place, v, false]);
       continue;
     }
     const [object, key] = e.target.map((f) => evaluate(f, at));
-    if (object === UNKNOWN || key === UNKNOWN) return null;
+    if (object === UNKNOWN || key === UNKNOWN) {
+      if (!inParts) return null;
+      out.push([UNKNOWN, v, true]);
+      continue;
+    }
     out.push([cellOf(object, key), v, true]);
   }
   return out;
@@ -116,7 +120,7 @@ export function explain(lifted) {
   for (const step of lifted.steps) {
     for (const s of step.stretches) {
       const key = text([
-        step.opcode,
+        step.kind,
         s.at,
         s.conditions,
         s.effects.map((e) => [e.target ? e.target : e.place, e.f]),
@@ -130,7 +134,7 @@ export function explain(lifted) {
         shapes.set(
           key,
           (shape = {
-            opcode: step.opcode,
+            opcode: step.kind,
             at: s.at,
             path: s.path,
             conditions: s.conditions,
@@ -177,7 +181,7 @@ export function explain(lifted) {
     });
     if (best?.[1] !== 0 || isOpen(shape)) op.explained = false;
   }
-  for (const step of lifted.steps) opcodes.get(step.opcode).count++;
+  for (const step of lifted.steps) opcodes.get(step.kind).count++;
   const explained = [...opcodes.values()].filter((o) => o.explained);
   dropGuards(opcodes);
   const all = [...opcodes.values()].flatMap((o) => [...o.blocks.values()].flat());
@@ -218,10 +222,10 @@ export const endKey = (ends) => (ends && typeof ends === 'object' ? 'end' : ends
 function settle(lifted, state) {
   const ways = new Map();
   const wayOf = (step, s, split) => {
-    const key = text([step.opcode, s.at, s.path, endKey(s.ends), split]);
+    const key = text([step.kind, s.at, s.path, endKey(s.ends), split]);
     if (!ways.has(key))
       ways.set(key, {
-        opcode: step.opcode,
+        opcode: step.kind,
         at: s.at,
         path: s.path,
         split,
@@ -302,7 +306,7 @@ const isKept = (state, opcode) => (e) => e.target || state.has(opcode, e.place);
 // What a formula needs to know at one stretch, and what that stretch really wrote.
 export function momentOf(lifted, step, s, memory, state) {
   return {
-    real: new Map(s.effects.filter(isKept(state, step.opcode)).map((e) => [e.place, e.v])),
+    real: new Map(s.effects.filter(isKept(state, step.kind)).map((e) => [e.place, e.v])),
     at: memory.at({
       pc: step.pc,
       opcode: step.opcode,
@@ -315,7 +319,7 @@ export function momentOf(lifted, step, s, memory, state) {
   };
 }
 export function after(lifted, step, s, memory, state) {
-  for (const e of s.effects.filter(isKept(state, step.opcode))) memory.set(e.place, e.v, !!e.target);
+  for (const e of s.effects.filter(isKept(state, step.kind))) memory.set(e.place, e.v, !!e.target);
   for (const [cell, v] of s.aside) memory.set(cell, v, !cell.startsWith('c'));
   const { pc } = lifted.runs[step.run];
   if (pc) memory.variables.delete(pc);
@@ -337,12 +341,18 @@ export function predicts(shape, { at: before, real }, s, step) {
     if (v !== UNKNOWN && v !== step.next) return false;
   }
   if (shape.here && evaluate(shape.here, at) !== s.counter.to) return false;
-  const writes = writesOf(shape, at);
-  if (!writes) return null;
-  const said = new Map(writes);
-  if (said.size !== real.size) return false;
-  for (const [place, v] of said) if (!real.has(place) || !Object.is(real.get(place), v)) return false;
-  return true;
+  const writes = writesOf(shape, at, true);
+  const said = new Map(writes.filter(([place]) => place !== UNKNOWN));
+  const lost = writes.filter(([place]) => place === UNKNOWN).length; // Written to a place that is not known
+  if (said.size > real.size || said.size + lost < real.size) return false;
+  let isOpen = lost > 0;
+  for (const [place, v] of said) {
+    if (!real.has(place)) return false;
+    if (v === UNKNOWN) isOpen = true;
+    // What was written to an unknown place later may have been this one.
+    else if (!Object.is(real.get(place), v) && !lost) return false;
+  }
+  return isOpen ? null : true;
 }
 
 // "Go on while running" is asked in every step and belongs to the loop around the handlers, not to them.
@@ -377,7 +387,7 @@ export class Machine {
     this.opcodeAt = new Map();
     const written = new Set();
     for (const step of steps) {
-      if (!this.opcodeAt.has(step.pc)) this.opcodeAt.set(step.pc, step.opcode);
+      if (!this.opcodeAt.has(step.pc)) this.opcodeAt.set(step.pc, step);
       for (const s of step.stretches) {
         this.memory.found(
           [...s.reads].filter(([place]) => !written.has(place)),
@@ -390,14 +400,14 @@ export class Machine {
   // { returns, steps, pc } or { stopped: why, ... }
   run(most = 1e6) {
     for (let steps = 0; steps < most; steps++) {
-      const opcode = this.opcodeAt.get(this.pc);
+      const { opcode, kind } = this.opcodeAt.get(this.pc) ?? {};
       const stop = (stopped) => ({ stopped, steps, pc: this.pc });
       if (opcode === undefined) return stop('nothing ran at this address');
       let at = 'start';
       let here;
       for (;;) {
         const now = this.memory.at({ pc: this.pc, opcode, program: this.run_.memory, here });
-        const ways = this.opcodes.get(opcode).blocks.get(at) ?? [];
+        const ways = this.opcodes.get(kind).blocks.get(at) ?? [];
         const holds = (condition) => isMet(condition, now);
         const way = ways.find((w) => w.conditions.every(holds));
         if (!way) return stop(`opcode ${opcode} never went this way`);

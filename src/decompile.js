@@ -715,7 +715,7 @@ function listing(instructions, found, names) {
       id: b.id,
       pc: b.pc,
       at: n.at,
-      opcode: n.opcode,
+      opcode: n.kind,
       operands: n.operands,
       count: n.count,
       explained: !b.unexplained,

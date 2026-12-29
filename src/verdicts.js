@@ -26,7 +26,7 @@ const spell = (v) => (v instanceof Ref ? `<${v.what}>` : typeof v === 'string' ?
 
 // The way of the explanation that a stretch went, or why there is none.
 function wayFor(explained, step, s, at) {
-  const opcode = explained.opcodes.get(step.opcode);
+  const opcode = explained.opcodes.get(step.kind);
   if (!opcode) return { unseen: 'this opcode never ran before' };
   const ending = endKey(s.ends);
   const ways = (opcode.blocks.get(s.at) ?? []).filter((w) => w.path === s.path && w.ending === ending);
@@ -69,7 +69,7 @@ function* judge(explained, lifted) {
 // unseen, open, examples }: `cases` counts different inputs that were tested, `repeated` steps that said nothing new.
 export function test(explained, lifted, others) {
   const known = new Set();
-  const keyOf = (j) => `${j.step.opcode} ${j.case}`;
+  const keyOf = (j) => `${j.step.kind} ${j.case}`;
   for (const j of judge(explained, lifted)) known.add(keyOf(j));
   const all = new Map();
   const entry = (opcode) => {
@@ -80,7 +80,7 @@ export function test(explained, lifted, others) {
   for (const opcode of explained.opcodes.keys()) entry(opcode);
   for (const [n, other] of others.entries()) {
     for (const j of judge(explained, other)) {
-      const e = entry(j.step.opcode);
+      const e = entry(j.step.kind);
       if (j.verdict === 'passed') {
         if (known.has(keyOf(j))) e.repeated++;
         else e.cases++;

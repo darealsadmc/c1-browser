@@ -5,7 +5,7 @@
 // A function made inside this one is named by where it stands in the script, which moves with the text before it.
 const constantsOf = ({ constants, start }) =>
   constants.map((c) => (c && typeof c === 'object' && 'function' in c ? { function: c.function - start } : c));
-const contentOf = (code) =>
+export const contentOf = (code) =>
   JSON.stringify([code.params, code.end - code.start, [...code.at.values()], constantsOf(code)]);
 const bytecodeOf = (code) => JSON.stringify([code.params, [...code.at.values()]]);
 // Small numbers of the input stand in the bytecode itself. A short function could look like another one without them.

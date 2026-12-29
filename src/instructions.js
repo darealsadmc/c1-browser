@@ -46,8 +46,8 @@ export function instructionsOf(lifted, explained, runs, guests) {
     memory.found(step.stretches[0].reads);
     const known = new Map(step.stretches.flatMap((s) => [...s.known]));
     const here = memory.at({ pc: step.pc, opcode: step.opcode, program: run.memory, known });
-    const operands = new Map(wanted.get(step.opcode).map((f) => [str(f), evaluate(f, here)]));
-    const code = str([step.opcode, ...[...operands.values()].map(String)]);
+    const operands = new Map(wanted.get(step.kind).map((f) => [str(f), evaluate(f, here)]));
+    const code = str([step.kind, ...[...operands.values()].map(String)]);
     if (!versions.has(step.pc)) versions.set(step.pc, []);
     const those = versions.get(step.pc);
     if (!those.includes(code)) those.push(code);
@@ -60,8 +60,8 @@ export function instructionsOf(lifted, explained, runs, guests) {
       const node = s.at === 'start' ? id : `${id}@${s.at}`;
       if (!found.has(node)) {
         found.set(node, {
-          id: node, base: id, pc: step.pc, at: s.at, opcode: step.opcode, operands, count: 0,
-          ways: blocksOf.get(step.opcode).get(s.at), bytes: new Map(),
+          id: node, base: id, pc: step.pc, at: s.at, opcode: step.opcode, kind: step.kind, operands, count: 0,
+          ways: blocksOf.get(step.kind).get(s.at), bytes: new Map(),
           makes: guests.madeAt(run, step.pc), runs: guests.calledAt(run, step.pc),
           seen: new Set(), next: new Map(), pointers: new Map(pointers.map((p) => [p, new Set()])),
         }); // prettier-ignore
@@ -98,7 +98,7 @@ export function instructionsOf(lifted, explained, runs, guests) {
   }
   for (const [id, n] of [...found]) {
     if (n.at !== 'start' || n.unexplained) continue;
-    const blocks = blocksOf.get(n.opcode);
+    const blocks = blocksOf.get(n.kind);
     if (typeof run.memory === 'string') n.bytes = { get: (at) => run.memory.charCodeAt(at) };
     const ways = unroll(n, blocks, explained.state, fixed);
     if (!ways) continue;

@@ -11,6 +11,7 @@
 // ['here', n], ['at', n] the same as pc and op, but counted from where a loop inside the handler is now
 // ['threw'] whether an error was caught, or [operator, ...].
 import { walk } from './formula.js';
+import { contentOf as contentsOf } from './same-code.js';
 import { isCode, OTHER, Ref, Shadow, stepsOf } from './shadow.js';
 
 const isNumber = (v) => typeof v === 'number';
@@ -189,6 +190,7 @@ class Stretch {
   writes = new Map(); // Place -> { to: formula parts, node }
   meetings = []; // Reads of a list that was written before in this stretch: did they read what was written?
   calls = [];
+  makes = []; // Functions that were put into the list of handlers
   aside = []; // What functions of others wrote: [place, value]
   known = new Map(); // What functions gave whose result depends on nothing else, by their formula
   reads = new Map(); // What was in the places that were read
@@ -206,23 +208,26 @@ export function lift(records, { like, dispatch = like?.dispatch ?? findDispatch(
   if (!dispatch) return null;
   const names = new Names(like?.names);
   const codes = like?.codes;
-  const { runs } = cut(records, dispatch, { names, first: true, counters: [], codes }, most);
+  const versions = new Map([...(like?.versions ?? [])].map(([opcode, list]) => [opcode, [...list]]));
+  const { runs } = cut(records, dispatch, { names, first: true, counters: [], codes, versions: new Map() }, most);
   names.settle();
   const votes = runs.map((r) => countOf(r.counters.map((node) => placeName(node, names))));
   const total = countOf([]);
   for (const [name, n] of votes.flatMap((v) => [...v])) total.set(name, (total.get(name) ?? 0) + n);
   // A short run says little, so among its own candidates the one that all runs prefer is taken.
   const counters = votes.map((v) => [...v.keys()].sort((a, b) => total.get(b) - total.get(a))[0]);
-  return cut(records, dispatch, { names, counters, codes }, most);
+  return cut(records, dispatch, { names, counters, codes, versions }, most);
 }
 const countOf = (list) => {
   const counts = new Map();
   for (const x of list) if (x) counts.set(x, (counts.get(x) ?? 0) + 1);
   return counts;
 };
-function cut(records, dispatch, { names, first, counters, codes: like }, most) {
+function cut(records, dispatch, { names, first, counters, codes: like, versions }, most) {
   const steps = [];
   const runs = [];
+  const made = []; // Handlers that were made while the VM ran
+  let table = null; // The list that the last handler came from
   let run = null;
   let step = null;
   let stretch = null;
@@ -341,6 +346,7 @@ function cut(records, dispatch, { names, first, counters, codes: like }, most) {
   // ---- Cutting ----------------------------------------------------------------------------------------------------
   // --------------
   const close = (next, ends) => {
+    if (stretch.makes.length) withoutMaking();
     const taken = [];
     const dependsOnNext = (node) => next && contains(node, next);
     for (const { node, outcome, key } of stretch.conditions) {
@@ -385,6 +391,18 @@ function cut(records, dispatch, { names, first, counters, codes: like }, most) {
       known: stretch.known,
       aside: stretch.aside,
     });
+  };
+  // The call that made a handler goes with it, unless something else uses the function too.
+  const withoutMaking = () => {
+    // Registers of functions that are over by now hold it as well, and nobody reads those.
+    const own = `f${shadow.frames.find((f) => f.id === run.frame)?.code.number}.`;
+    for (const [name, { node }] of stretch.writes)
+      if (/^f\d/.test(name) && !name.startsWith(own) && stretch.makes.some((m) => contains(node, m))) stretch.writes.delete(name); // prettier-ignore
+    const writes = [...stretch.writes.values()];
+    const gone = new Set(stretch.makes.filter((node) => !writes.some((w) => contains(w.node, node))));
+    const left = (count) => stretch.calls.slice(0, count).filter((c) => !gone.has(c)).length;
+    for (const w of writes) w.since = left(w.since);
+    stretch.calls = stretch.calls.filter((c) => !gone.has(c));
   };
   const contains = (node, what, seen = new Set()) => {
     if (node === what) return true;
@@ -459,7 +477,7 @@ function cut(records, dispatch, { names, first, counters, codes: like }, most) {
       if (frames.length) frames[0].started = run;
     }
     if (first && run.counters.length < 1000) run.counters.push(base(key));
-    step = { run: run.index, read, pc: key.v, opcode: value.v, stretches: [], at: shadow.steps };
+    step = { run: run.index, read, pc: key.v, opcode: value.v, kind: value.v, stretches: [], at: shadow.steps };
     stretch = new Stretch('start');
     opcodeNode = value;
     // The numbers of this instruction stay known as what they are; everything else is now what was there before.
@@ -517,7 +535,7 @@ function cut(records, dispatch, { names, first, counters, codes: like }, most) {
     if (away()) {
       const was = step;
       load(node, object, key);
-      if (step !== was) handler = node.v;
+      if (step !== was) picked(node, object);
       return;
     }
     if (stretch && isMemory(object, key)) meet(object, key);
@@ -533,7 +551,40 @@ function cut(records, dispatch, { names, first, counters, codes: like }, most) {
       stretch.reads.set(node.cell, node.v);
     const was = step;
     load(node, object, key);
-    if (step !== was) handler = node.v;
+    if (step !== was) picked(node, object);
+  };
+  // The function that runs next. An opcode whose handler was replaced is an opcode of its own from then on.
+  const picked = (node, object) => {
+    handler = node.v;
+    table = object.v;
+    if (!versions.has(step.opcode)) versions.set(step.opcode, []);
+    const list = versions.get(step.opcode);
+    const content = contentOf(node.v);
+    if (!list.includes(content)) list.push(content);
+    const n = list.indexOf(content);
+    if (n) step.kind = `${step.opcode}'${n}`;
+  };
+  const contents = new Map(); // Which function -> its bytecode
+  const contentOf = (v) => {
+    if (!contents.has(v.about)) {
+      const code = [...shadow.codes.values()].find((c) => `${c.script}:${c.start}` === v.about);
+      contents.set(v.about, code ? contentsOf(code) : `${v.what} ${v.about}`);
+    }
+    return contents.get(v.about);
+  };
+  // A function that is put into the list of handlers belongs to the interpreter, not to what the instruction does.
+  const make = (key, node) => {
+    const [f, i] = now;
+    stretch.makes.push(node);
+    const texts = (node.args ?? []).map((a) => a.v).filter((v) => typeof v === 'string');
+    made.push({
+      opcode: key.v,
+      code: node.v.about,
+      text: texts.at(-1), // What new Function() or eval() was given
+      at: shadow.steps,
+      by: { code: f.code.number, name: f.code.name, script: f.code.script, offset: i.offset },
+      during: { step: steps.length, opcode: step.kind, pc: step.pc },
+    });
   };
   // Whether a read finds what this stretch wrote depends on operands that can differ in another step.
   const meet = (object, key) => {
@@ -552,6 +603,10 @@ function cut(records, dispatch, { names, first, counters, codes: like }, most) {
     if (!stretch || !cell) return;
     if (away()) {
       stretch.aside.push([cell, node.v]);
+      return;
+    }
+    if (table && object.v === table && isCode(node.v)) {
+      make(key, node);
       return;
     }
     if (isScope(object.v)) {
@@ -594,7 +649,7 @@ function cut(records, dispatch, { names, first, counters, codes: like }, most) {
   };
   shadow.run(stepsOf(records), most);
   finish(null);
-  return { dispatch, steps, runs, globals, codes: shadow.codes, names: names.given };
+  return { dispatch, steps, runs, globals, made, versions, codes: shadow.codes, names: names.given };
 }
 // Whether two keys are the same in every step, or in none: a number and another one, or places at a fixed distance.
 function alwaysApart(a, b) {

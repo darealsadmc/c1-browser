@@ -83,6 +83,10 @@ function chosenBy(way, all) {
     .map(([, { f, answers }]) => [f, ...answers]);
 }
 
+// 9 is an opcode, "9'1" the same number after its handler was replaced.
+export const byOpcode = (a, b) =>
+  Number.parseFloat(a.opcode) - Number.parseFloat(b.opcode) || String(a.opcode).localeCompare(String(b.opcode));
+
 // The opcodes as a person wants to see them: operands are called a, b, c, the key is gone, and ways that only differ
 // in how they decode
 // are one. Gives [{ opcode, count, explained, operands, ways: [{ at, count, conditions, effects, calls, next, ends,
@@ -138,5 +142,5 @@ export function opcodeTable({ opcodes, operands }) {
       ways: [...ways.values()],
     });
   }
-  return table.sort((a, b) => a.opcode - b.opcode);
+  return table.sort(byOpcode);
 }
