@@ -41,9 +41,9 @@ const KEPT = {
   RequestStart: [...PLACE, 'name', 'url', 'frame'],
   CookieWrite: [...PLACE, 'api', 'name', 'value', 'result'],
   CookieOutcome: ['name', 'result', 'reason', 'request', 'process', 'url'],
-  MessageSend: [...PLACE, 'edge', 'value', 'valueKind', 'type'],
-  MessageReceive: [...PLACE, 'edge', 'type'],
-  WasmCall: [...PLACE, 'type', 'name', 'value', 'valueKind', 'arguments', 'result'],
+  MessageSend: [...PLACE, 'edge', 'api', 'value', 'valueKind', 'type'],
+  MessageReceive: [...PLACE, 'edge', 'api', 'type'],
+  WasmCall: [...PLACE, 'type', 'module', 'api', 'name', 'value', 'valueKind', 'arguments', 'result'],
   NetworkRequest: [...NET, 'url', 'headers'],
   NetworkResponse: [...NET, 'headers'],
   NetworkData: [...NET, 'value'],
@@ -81,6 +81,7 @@ const withoutHash = (url) => String(url).split('#')[0];
 export class Sharer {
   #removed = new SecretValues();
   #pages = new Set();
+  #texts = new Map(); // A text that was taken out -> its number
   counts = { records: 0, kept: 0, values: 0, code: 0 };
   hosts = new Set();
   scripts = [];
@@ -139,13 +140,16 @@ export class Sharer {
 
   #value(value, { kind, fields }) {
     this.counts.values++;
-    // The bytes that were sent or got. Their number stays in the record that ends the request.
-    if (Buffer.isBuffer(value)) return Buffer.alloc(0);
+    // As many bytes as were sent or got, so that every size stays true.
+    if (Buffer.isBuffer(value)) return Buffer.alloc(value.length, '-');
     // The name of a cookie, as the page wrote it.
     if (kind === 'CookieWrite' && fields.api === 'document.cookie') {
       return `${this.#field('name', String(value).split('=')[0].trim(), {})}=${REMOVED}`;
     }
-    return REMOVED;
+    if (typeof value !== 'string' || value.length < TELLING) return REMOVED;
+    // The same long text gets the same number, so that one can see it again in another place.
+    if (!this.#texts.has(value)) this.#texts.set(value, this.#texts.size + 1);
+    return `<removed ${this.#texts.get(value)}>`;
   }
 
   #isClean(held) {
@@ -324,6 +328,7 @@ export function tellShared({ records, kept, values, bytes, hosts, scripts }) {
   const changed = stay.filter((script) => script.changed).length;
   return [
     `${kept} of ${records} records are kept, ${Math.ceil(bytes / 1024)} KB. ${values} values were taken out.`,
+    'What was sent and got is gone, so "follow" finds nothing in the copy; "events" and "why" work.',
     'Known secrets were looked for in every spelling and none is left. Texts nobody marked as secret can still stand',
     'in the code that is kept, and the names of the hosts say where you were. Read both before you give it away:',
     `  hosts: ${hosts.join(', ') || 'none'}`,
