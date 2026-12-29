@@ -146,7 +146,8 @@ export const WITH_BROWSER = {
   ],
   check_readable: (x) => [
     { script: `${x.id}:${x.script}`, calls: ['1 + 1'] },
-    { script: `${x.id}:${x.script}`, code: ';' },
+    // It begins alike and then stores something else, so the answer shows what the script stores.
+    { script: `${x.id}:${x.script}`, code: "localStorage.setItem('sid', 'x');" },
   ],
   try_script: (x) => [{ script: `${x.id}:${x.script}`, code: ';' }],
   go_to_call: (x) => [{ id: x.id, api: 'Screen.width' }],
