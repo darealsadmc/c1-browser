@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { decompile } from './decompile.js';
 import { explain } from './explain.js';
 import { findDispatch, lift } from './lift.js';
+import { mostReadText } from './most-read.js';
 import { scriptOf } from './peel.js';
 import { sourceOf, traceOf } from './step-traces.js';
 import { test } from './verdicts.js';
@@ -40,8 +41,11 @@ function ranText(records) {
   return `The trace has ${functions} function${functions === 1 ? '' : 's'} and ${bytes} bytes of steps`;
 }
 
+const nothingFound = (records) =>
+  `No place was found where a number read from memory picks the code that runs next. ${ranText(records)}. ${mostReadText(records)}`;
+
 // One VM of a trace: what was lifted, what explains it, and the code of each run.
-class TracedVm {
+export class TracedVm {
   #codes = new Map();
   #like = null;
   constructor(records, which, fetch, choices = new Map()) {
@@ -51,7 +55,7 @@ class TracedVm {
     const dispatch = chosen ? dispatcherOf(records, chosen[0]) : findDispatch(records, { which, fetch });
     if (!dispatch && fetch) throw new Error('No code is picked with what that bytecode reads');
     if (!dispatch && which > 1) throw new Error(`There is no dispatcher ${which}`);
-    if (!dispatch) throw new Error(`No place was found where a number read from memory picks the code that runs next. ${ranText(records)}`); // prettier-ignore
+    if (!dispatch) throw new Error(nothingFound(records));
     const [position] = [...choices].find(([, role]) => role === 'position') ?? [];
     this.lifted = lift(records, { dispatch, position });
     if (!this.lifted.steps.length) throw new Error('The dispatcher was found, but no instruction could be cut out');

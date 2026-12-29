@@ -36,6 +36,26 @@ const follow = (node, path) =>
     .split('.')
     .slice(1)
     .reduce((at, n) => at?.args[n], node);
+// A program can lie in pieces, such as `page(p >> 6)[p & 63]`: then the address is `p`, not the place in the piece. Gives
+// { program, address }, the number of the object and the node of the address. All pieces that come from one place, a
+// function or a list of lists, are one program.
+function unitOf({ args: [object, key] }, pieces) {
+  const id = object.v instanceof Ref ? object.v.id : object.v;
+  const whole = { program: id, address: key };
+  const isRest = (key.op === '&' || key.op === '%') && key.args[1].op === 'const' && isNumber(key.args[0].v);
+  if (!isRest) return whole;
+  const [address] = key.args;
+  const from = object.op === 'call' && object.pure ? object.callee : object.op === 'cell' ? object.args[0] : null;
+  const picks = object.op === 'call' ? object.args : object.args.slice(1);
+  if (!(from?.v instanceof Ref) || !picks.some((n) => n && isFrom(n, address))) return whole;
+  if (!pieces.has(from.v.id)) pieces.set(from.v.id, new Ref(PIECES + pieces.size, 'pieces', ''));
+  return { program: pieces.get(from.v.id).id, address, memory: pieces.get(from.v.id) };
+}
+const PIECES = 1e9; // Numbers of programs in pieces, behind those of all objects
+const isFrom = (node, address) => comesFrom(node, address) || comesFrom(node, base(address));
+const comesFrom = (node, what) =>
+  node === what || isSamePlace(node, what) || node.args.some((a) => comesFrom(a, what));
+const isSamePlace = (a, b) => (a.op === 'cell' && a.cell !== null && a.cell === b.cell) || (a.op === 'reg' && a.code === b.code && a.name === b.name); // prettier-ignore
 // The name of a variable of the interpreter, or null for anything else.
 const placeName = (node, names) => {
   if (node.op === 'reg') return `f${node.code}.${node.name}`;
@@ -95,10 +115,11 @@ class Selections {
   }
 }
 
-// What is only a disguise for constants does not show in the formulas.
-function settle(shadow, records) {
-  const { calls, definitions, lists, answers } = decodersOf(records);
-  Object.assign(shadow, { calls, definitions, lists, answers });
+// What is only a disguise for constants does not show in the formulas. `plain`: functions that decode texts are kept.
+function settle(shadow, records, plain) {
+  const { calls, definitions, lists, answers, own } = decodersOf(records);
+  Object.assign(shadow, { precise: true, own });
+  if (!plain) Object.assign(shadow, { calls, definitions, lists, answers });
 }
 
 // { site, kind, path, heads, count, opcodes } of a dispatcher, or null. `which`: 1 is the most used one. `others` are
@@ -150,7 +171,7 @@ export function findDispatch(records, { most = 3e6, which = 1, plain, fetch } = 
       shadow.cutRound();
     },
   });
-  if (!plain) settle(shadow, records);
+  settle(shadow, records, plain);
   shadow.run(stepsOf(records), most);
   const isTagged = (by) => fetch && by?.start === fetch.start && by.offset === fetch.offset;
   const found = [];
@@ -285,6 +306,7 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions,
   let upcoming; // The same for a run that has not begun yet
   let total = 0; // Steps so far
   let leaving = null; // The function that a call led to, out of the VM
+  const pieces = new Map(); // Where pieces of a program come from -> the program
   const waiting = []; // Runs that stand still because one of their instructions started the interpreter again
   const counted = (name, v) => {
     if (!isNumber(v)) return;
@@ -298,7 +320,7 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions,
   const globals = new Map(); // Number of an object -> its name, if the script found it by that name
   const shadowEyes = {};
   const shadow = new Shadow(records, shadowEyes, like);
-  if (!dispatch.plain) settle(shadow, records);
+  settle(shadow, records, dispatch.plain);
 
   // ---- Formulas
   // -----------------------------------------------------------------------------------------------------------------
@@ -309,7 +331,7 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions,
     size = depth ? size + 1 : 0;
     if (depth > 60 || size > MOST_PARTS) return ['given', 'too long'];
     if (node === opcodeNode) return ['opcode'];
-    if (next && node === next.args[1] && node.op !== 'const' && !relative(node)) return ['to'];
+    if (next && node === unitOf(next, pieces).address && node.op !== 'const' && !relative(node)) return ['to'];
     const of = (n) => formula(n, next, depth + 1);
     const { v } = node;
     switch (node.op) {
@@ -326,15 +348,16 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions,
           return variable(placeName(node, names), v);
         }
         if (relative(node)) return address(v, ['pc', 'here']);
-        const id = object.v instanceof Ref ? object.v.id : object.v;
-        if (id === run.program && isIndex(key.v)) {
+        const { program, address: from, memory } = unitOf(node, pieces);
+        if (program === run.program && isIndex(from.v)) {
+          const cell = memory ? `${program}.${from.v}` : node.cell;
           if (next && contains(node, next)) {
-            stretch.reads.set(node.cell, v);
-            return ['next', key.v - next.args[1].v];
+            stretch.reads.set(cell, v);
+            return ['next', from.v - unitOf(next, pieces).address.v];
           }
-          if (relative(key) || node === step.read) {
-            stretch.reads.set(node.cell, v);
-            return node === step.read ? ['op', 0] : address(key.v, ['op', 'at']);
+          if (relative(from) || node === step.read) {
+            stretch.reads.set(cell, v);
+            return node === step.read ? ['op', 0] : address(from.v, ['op', 'at']);
           }
         }
         if (node.from) return of(node.from);
@@ -449,7 +472,7 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions,
       v: node.v,
       callee: node.callee?.v,
     }));
-    const to = next ? intern(formula(next.args[1], null)) : null;
+    const to = next ? intern(formula(unitOf(next, pieces).address, null)) : null;
     if (ends?.returned) ends = { returns: intern(formula(ends.returned, null)) };
     step.stretches.push({
       at: stretch.at,
@@ -512,8 +535,7 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions,
     if (`${kind}:${place(f, i)}` !== dispatch.site) return;
     const read = follow(value, dispatch.path);
     if (read?.op !== 'cell' || !isMemory(...read.args)) return;
-    const [program, key] = read.args;
-    const id = program.v instanceof Ref ? program.v.id : program.v;
+    const { program: id, address: key, memory = read.args[0].v } = unitOf(read, pieces);
     // Behind a call that left the VM, the interpreter that runs now is another one.
     const from = step ? shadow.frames.findIndex((frame) => frame.id === run.frame) : -1;
     const entered = from < 0 ? -1 : shadow.frames.findIndex((frame, n) => n > from && frame.outside);
@@ -545,7 +567,7 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions,
         program: id,
         entry: key.v,
         frame: outer.id,
-        memory: program.v,
+        memory,
         things: new Map(),
         handlers: null, // The list that functions for opcodes came from
         written: new Set(),
@@ -563,8 +585,12 @@ function cut(records, dispatch, { names, first, counters, codes: like, versions,
     stretch = new Stretch('start');
     opcodeNode = value;
     // The numbers of this instruction stay known as what they are; everything else is now what was there before.
-    const own = (node) =>
-      node === value || node === read || (node.args.some(own) && node.args.every((a) => a.op === 'const' || own(a)));
+    // Each is asked only once: a value that is used twice in each of many calculations would be asked without an end.
+    const asked = new Map([[value, true], [read, true]]); // prettier-ignore
+    const own = (node) => {
+      if (!asked.has(node)) asked.set(node, node.args.some(own) && node.args.every((a) => a.op === 'const' || own(a)));
+      return asked.get(node);
+    };
     shadow.cut(own);
   });
   Object.assign(shadowEyes, selections.eyes());

@@ -6,8 +6,12 @@
 //
 // The numbers and texts of such a script often stand in one long list. It counts as a list of constants if nothing was
 // written into it after the first time it was read and every place that reads it names the position in the code.
+// A function that makes lists out of plain values in the same way, such as the pages of a program that is decoded piece
+// by piece, is left out as well, and what it gives is known by what it was asked for.
+//
 // Asking whether an object that the script found by its name has a certain property says nothing if nobody ever wrote
 // into that object: that is a disguise for true or false.
+import { OwnConstants } from './own-constants.js';
 import { isFixed, Ref, Shadow, stepsOf } from './shadow.js';
 
 const CALLS = 8; // Fewer calls say too little: any function that makes a text looks like this once
@@ -15,8 +19,10 @@ const DIFFERENT = 4; // Different texts it gave
 const REPEATED = 3; // Times the same was decoded with the same result
 const POSITIONS = 8; // Different positions of a list of constants that were read
 const READERS = 3; // Different functions that read it
+const PART = 0.1; // Of all steps, for a function that was called less often
 const MANY = 20_000; // Different calls of one function that are kept
 
+const isList = (v) => v instanceof Ref && /^(Array|typed)$/.test(v.what);
 const isPlain = (v) => ['string', 'number', 'boolean', 'undefined'].includes(typeof v) || v === null;
 const idOf = (code) => `${code.script}:${code.start}`;
 
@@ -24,7 +30,7 @@ const cache = new WeakMap(); // Records -> what was found in them
 
 // { numbers: Set of the functions, tables: Map "script:start" -> { name, script, start, end, isBusy, texts: Map
 //   arguments -> text }; one that is not busy is only taken for a decoder because it shares something with one that is,
-//   calls, definitions: what Shadow needs to leave them out,
+//   calls, definitions: what Shadow needs to leave them out, own: see src/own-constants.js,
 //   lists: Set of the lists of constants, answers: Map "object property" -> true or false }.
 export function decodersOf(records) {
   if (!cache.has(records)) cache.set(records, search(records));
@@ -37,6 +43,7 @@ function search(records) {
   const lists = new Map(); // Number of an array -> { values, readers }, or null if it is no list of constants
   const asked = new Map(); // Object -> Map property -> answer
   const none = { codes: new Set() };
+  const own = new OwnConstants();
   let stack = none;
   let ending = -1; // The record in which the last function ended, and how many did in it
   let gone = 0;
@@ -52,13 +59,18 @@ function search(records) {
     return stacks.get(key);
   };
   const eyes = {
+    at: (_, __, instruction) => own.at(instruction),
+    call: (node) => own.call(node),
     enter(frame, caller, passed) {
+      own.enter(passed);
       const { code } = frame;
       const above = caller?.stack ?? none;
       const f = functions.get(code.number) ?? {
         code,
         calls: 0,
+        steps: 0,
         texts: new Map(),
+        lists: new Set(), // Numbers of the lists it gave, if it gives lists
         times: new Map(),
         ranges: [],
         fits: true,
@@ -76,7 +88,7 @@ function search(records) {
         // What it was asked many times already is not followed again.
         const times = (f.times.get(frame.key) ?? 0) + 1;
         f.times.set(frame.key, times);
-        if (times > REPEATED) {
+        if (times > REPEATED && f.texts.has(frame.key)) {
           frame.text = f.texts.get(frame.key);
           return;
         }
@@ -95,7 +107,16 @@ function search(records) {
       const f = functions.get(frame.code.number);
       if (!f.fits) return;
       const text = frame.last?.name === 'Return' ? frame.acc.v : undefined;
-      if (typeof text !== 'string') {
+      const range = { from: frame.from, to: ending, gone, steps: shadow.steps - frame.began };
+      f.steps += range.steps;
+      if (isList(text) && !f.texts.size) {
+        // One that was there before belongs to somebody else.
+        f.fits = f.lists.has(text.id) || text.id > frame.newest;
+        f.lists.add(text.id);
+        f.ranges.push({ ...range, list: text });
+        return;
+      }
+      if (typeof text !== 'string' || f.lists.size) {
         f.fits = false;
         return;
       }
@@ -107,16 +128,19 @@ function search(records) {
         f.calls = 1;
       }
       if (f.texts.size < MANY) f.texts.set(frame.key, text);
-      if (frame.isFixed) f.ranges.push({ from: frame.from, to: ending, gone, text, steps: shadow.steps - frame.began });
+      if (frame.isFixed) f.ranges.push({ ...range, text });
     },
     touch: (object, key) => {
       if (object.v instanceof Ref) thingOf(object.v.what === 'scope' ? `${object.v.id}.${key.v}` : object.v.id).used.add(stack); // prettier-ignore
     },
     write: (cell, node, object, key) => {
+      own.write(node, object, key);
       if (lists.has(object.v?.id)) lists.set(object.v.id, null);
       if (object.v instanceof Ref) thingOf(object.v.what === 'scope' ? `${object.v.id}.${key.v}` : object.v.id).changed.add(stack); // prettier-ignore
     },
-    load(node, { v: list }, key) {
+    load(node, object, key) {
+      own.load(node, object, key);
+      const { v: list } = object;
       if (!(list instanceof Ref) || list.what !== 'Array' || lists.get(list.id) === null) return;
       if (!lists.has(list.id)) lists.set(list.id, { values: new Map(), readers: new Set() });
       const { values, readers } = lists.get(list.id);
@@ -135,12 +159,17 @@ function search(records) {
     head: () => shadow.cut(),
   };
   const shadow = new Shadow(records, eyes);
+  own.watch(shadow);
   shadow.run(stepsOf(records));
 
   // What one of them changes may only be used while one of them runs.
-  const able = new Set([...functions].filter(([, f]) => f.fits && f.texts.size).map(([number]) => number));
+  const able = new Set([...functions].filter(([, f]) => f.fits && (f.texts.size || f.lists.size)).map(([number]) => number));
   const inside = (s) => [...s.codes].some((c) => able.has(c));
-  const changed = [...things.values()].filter((t) => [...t.changed].some(inside));
+  // The lists that it gave are there for others, but only it may write into them.
+  const isAlone = (c) => (id) => [...(things.get(id)?.changed ?? [])].every((s) => s.codes.has(c));
+  for (const c of [...able]) if (![...functions.get(c).lists].every(isAlone(c))) able.delete(c);
+  const given = new Set([...able].flatMap((c) => [...functions.get(c).lists]));
+  const changed = [...things].filter(([id, t]) => !given.has(id) && [...t.changed].some(inside)).map(([, t]) => t);
   for (let before = Infinity; able.size < before;) {
     before = able.size;
     for (const t of changed) {
@@ -148,25 +177,30 @@ function search(records) {
       for (const s of t.changed) for (const c of s.codes) able.delete(c);
     }
   }
-  const isBusy = ({ calls, texts }) => calls >= CALLS && new Set(texts.values()).size >= DIFFERENT;
+  const isBusy = ({ calls, texts, lists }) =>
+    calls >= CALLS && (lists.size > 0 || new Set(texts.values()).size >= DIFFERENT);
   const numbers = new Set([...able].filter((n) => isBusy(functions.get(n))));
   // One that was called less often is taken for the same if it works with something that these change.
   const busy = (s) => [...s.codes].some((c) => numbers.has(c));
   const shared = changed.filter((t) => [...t.changed].some(busy)).flatMap((t) => [...t.used]);
-  for (const s of shared) for (const c of s.codes) if (able.has(c)) numbers.add(c);
+  // One around everything else is the program itself, not a part of the disguise.
+  const isPart = (c) => functions.get(c).steps < shadow.steps * PART;
+  for (const s of shared) for (const c of s.codes) if (able.has(c) && isPart(c)) numbers.add(c);
   const tables = new Map();
   for (const n of numbers) {
     const { code, texts } = functions.get(n);
+    if (!texts.size) continue;
     const { name, script, start, end } = code;
     tables.set(idOf(code), { name, script, start, end, texts, isBusy: isBusy(functions.get(n)) });
   }
-  const isList = (l) => l && l.values.size >= POSITIONS && l.readers.size >= READERS;
+  const isConstants = (l) => l && l.values.size >= POSITIONS && l.readers.size >= READERS;
   return {
     numbers,
     tables,
     calls: outermost([...numbers].flatMap((n) => functions.get(n).ranges)),
     definitions: shadow.defined,
-    lists: new Set([...lists].filter(([, l]) => isList(l)).map(([id]) => id)),
+    own: own.found,
+    lists: new Set([...lists].filter(([, l]) => isConstants(l)).map(([id]) => id)),
     answers: new Map(
       [...asked]
         .filter(([id]) => !things.get(id)?.changed.size)
