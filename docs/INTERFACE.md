@@ -87,7 +87,7 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   `cookie:sid`, `sent:$.event.type`, `got:$.ok`, `got-header:server`. What wraps a value is opened. Bodies over 4 MB are not.
   The right button on a value of an open JSON body makes the same column. The words work in the filter too: `sent:$.event.type` finds requests
   that have the field, `sent:$.event.type=move` those with that value. A value over 300 letters is cut, with
-  its length and digest behind it. The second recording of Diff does not know them.
+  its length and digest behind it.
   A name with a dot in it stands in quotes, here and wherever a field is named: `sent:$["a.b"]` is one name, `sent:$.a.b` is b in a
   (`src/field-way.js`).
 - `Follow` in Agents opens what the last question of an agent was about, an event or a line of a script (`interface/follow-agent.js`). It does
@@ -119,7 +119,9 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   Values, Caller, Time and General are the third group and open beside the two. Below 760 px of room the halves stand above each other.
 - A body (`interface/body-view.js`, data in `src/body-forms.js`) is read as JSON, tree, form, code, text, hex, picture or decoded, which is
   the body with base64, percent signs and texts inside texts opened. The worker lays it out for the width of the pane. The field finds
-  text, `/pattern/` and paths such as `$.context.userAgent`, and the line below says the path under the pointer.
+  text, `/pattern/` and paths such as `$.context.userAgent`, and the line below says the path under the pointer. Above it stand the
+  content type, the encoding and the SHA-256 (`interface/body-facts.js`): of what was sent as it was sent, of an answer after its
+  `content-encoding`, because the recorder keeps it unpacked. When a part is missing, it says that the digest is of a part.
 - `Bytes` in a body, or `Marked text to Bytes` in Ctrl+K, opens the tool of that name (`interface/bytes-view.js`, `src/byte-chain.js`). A
   chain is a line of text such as `base64 | inflate | json`, with the result of every step below it, and is kept under a name on this
   computer. Block ciphers are missing.
@@ -128,7 +130,7 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   accident. Headers and cookies have marks as well, message frames and parts of multipart bodies do not yet.
 - The chosen row comes into sight when it is chosen and when the room for the table changes, and is left alone while somebody scrolls.
 - `Ctrl+K` (`interface/palette.js`, names from `src/finder.js`) goes to a view, action, site, request, script, function, API, cookie or opcode by
-  any part of its name; without a word it lists the last places.
+  any part of its name; without a word it lists the last places. A function is found by the name somebody gave it and by the one in the file.
 - `[` and `]` go back and forward (`interface/trail.js`) through views, details and places in code, with filter, time and scroll place. In the VM view a
   jump, another part and another VM are places; steps one after another and a drag over the picture are not.
 - Fingerprint (`interface/fingerprint-view.js`, data in `src/surfaces.js`) has every question to the browser once, by surface: what it was
@@ -177,7 +179,8 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 - Diff (`src/run-diff.js`) compares two visits of this recording, or one of them with a kept recording or a file. Every thread is lined up by
   itself: first calls from the same line of code, then calls of the same name. `First value` goes to the first call that gave something
   else, `First path` to the first call that only one run made. Clocks, random numbers and the mouse differ in any two runs, so they are
-  only shown with `Clocks` and are never the first. What a recording lost looks like a call that was not made.
+  only shown with `Clocks` and are never the first. What a recording lost looks like a call that was not made. The filter leaves the rows
+  of which one side fits, by the fields inside of both recordings; the runs are lined up before that. The chosen time does not count here.
 - The cause of a request without a script (`src/asked-by.js`) is worked out when somebody opens it: the recorder has no stack for it, but
   the HTML, style sheet or `Link` header with its address is in the recording. If none has it, the gap stays.
 - `Goes to` (`src/probes.js`) names hosts, cookies, messages, modules and packing functions. A `?` marks a value that could be there by

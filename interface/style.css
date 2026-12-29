@@ -304,6 +304,9 @@ body:not(.below) .arrange::before { transform: rotate(-90deg); }
 .body-box > :not(.code-scroll) { margin: 2px 14px 10px; }
 .body-box .gutter { width: 52px; background: var(--card); border: 0; }
 .body-box .site { background: color-mix(in srgb, var(--kind) 16%, transparent); border-radius: 2px; }
+.body-facts { display: flex; flex: none; gap: 14px; padding: 0 14px 4px; overflow: hidden; font: var(--code); font-size: 11.5px; white-space: nowrap; }
+.body-facts > * { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; }
+.body-facts > .digest { flex: 0 1 auto; min-width: 0; max-width: none; }
 /* A mark takes the room that is left and never makes the text wider. */
 .body-box .code-scroll:not(.wide) .line { width: 100%; }
 .body-box .code-scroll:not(.wide) .text { flex: none; }
@@ -415,8 +418,9 @@ body:not(.below) .arrange::before { transform: rotate(-90deg); }
 .byte-result { flex: 1 0 160px; min-height: 0; margin: 0; overflow: auto; font: var(--code); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* A field of the requests as a column */
-.field-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; padding: 6px 0; }
-.field-form input { font: var(--code); }
+.field-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 4px; padding: 6px 0; }
+.field-form input { min-width: 0; font: var(--code); }
+#menu .field-form input { margin-left: 9px; }
 .field-form button:not(:nth-child(2)) { grid-column: 1 / -1; text-align: left; }
 
 /* Marks on rows. The colour is the only one on a row that a person chose. */

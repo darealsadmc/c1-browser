@@ -4,12 +4,13 @@ import { answerFacts } from './answer-facts.js';
 import { askedBy } from './asked-by.js';
 import { callGraph, executionTree, functionKey, isStep, stackGroups } from './execution.js';
 import { layoutOf } from './code-layout.js';
+import { bodyFacts } from './body-facts.js';
 import { bodyOf } from './body-forms.js';
 import { wholeUpload } from './whole-upload.js';
 import { marksOf, sameText } from './code-marks.js';
 import { fromFiles } from './files.js';
 import { Finder } from './finder.js';
-import { filterOf, insideOf } from './filter.js';
+import { filterOf } from './filter.js';
 import { endsOf } from './frames.js';
 import { setGiven } from './names.js';
 import { partyOf } from './parties.js';
@@ -18,6 +19,7 @@ import { unpackLater } from './platform.js';
 import { Places } from './places.js';
 import { Reader } from './reader.js';
 import { waysOut } from './probes.js';
+import { readInside } from './read-inside.js';
 import { Runs } from './runs.js';
 import { search, turns } from './search.js';
 import { uploadOf as openedUpload } from './sent.js';
@@ -189,7 +191,7 @@ const answers = {
     runs.stop();
   },
   loadRuns: ({ files, recording }) => runs.load({ files, recording }, done => postMessage({ searched: done })),
-  compareRuns: ({ a, b, isOther }) => runs.compare({ a, b, isOther }),
+  compareRuns: ({ a, b, isOther, query }) => runs.compare({ a, b, isOther, query }),
   runRow: ({ n }) => runs.detail(n),
   firstSites: ({ recording }) => firstSites(recording),
   why: async ({ id }) => {
@@ -265,7 +267,9 @@ const answers = {
     if (!bytes?.length) return { error: 'none' };
     const type = isSent ? '' : item.headers?.find(([k]) => k.toLowerCase() === 'content-type')?.[1];
     const holds = isSent && isMarked ? await session.readingsIn(id) : [];
-    return bodyOf(bytes, { as, wide, type, holds });
+    if (!factsOf.has(kept)) factsOf.set(kept, {});
+    const facts = (factsOf.get(kept)[half] ??= bodyFacts(item, isSent, isSent ? kept.upload : bytes, sha256));
+    return { ...bodyOf(bytes, { as, wide, type, holds }), facts: await facts };
   },
   upload: ({ id }) => wholeUpload(session, session.items[id - 1]),
   async body({ id }) {
@@ -281,16 +285,13 @@ const answers = {
     };
   },
 };
+const factsOf = new WeakMap(); // What is kept of a request -> { upload, body }: what stands above each
 let bound; // { id, bindings }
 function bindingsOf(id) {
   if (bound?.id !== id) bound = { id, bindings: new Bindings(session.scripts[id].source) };
   return bound.bindings;
 }
-// What the filter needs from inside of the requests, because it cannot wait itself.
-async function readInside(query) {
-  for (const name of insideOf(query))
-    for (const [id, value] of await fields.values(session.items, readField(name))) (session.items[id - 1].inside ??= {})[name] = value;
-}
+
 const readableOf = new Map(); // Script -> its readable form beside it
 let marked = []; // Numbers of the events that have a mark
 onmessage = async ({ data }) => {
@@ -319,7 +320,7 @@ onmessage = async ({ data }) => {
   }
   let answer;
   try {
-    if (data.query) await readInside(data.query);
+    if (data.query) await readInside(session, fields, data.query);
     answer = await answers[data.ask](data);
   } catch (e) {
     answer = { error: e.message };

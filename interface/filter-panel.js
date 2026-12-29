@@ -112,7 +112,12 @@ export class FilterPanel {
       ...kept,
     );
   }
+  // Whoever changes a row with keys stays on what they change.
   #draw() {
-    this.node.replaceChildren(...this.#rows.map((row, n) => this.#line(row, n)), this.#foot());
+    const at = document.activeElement;
+    const n = [...this.node.querySelectorAll('.filter-row')].findIndex((line) => line.contains(at));
+    const nth = n < 0 ? -1 : [...this.node.children[n].children].indexOf(at);
+    this.node.replaceChildren(...this.#rows.map((row, k) => this.#line(row, k)), this.#foot());
+    if (nth >= 0) this.node.querySelectorAll('.filter-row')[n]?.children[nth].focus();
   }
 }

@@ -75,6 +75,7 @@ export function columnMenu(app, table, columns, { x, y }) {
   const box = document.getElementById('menu');
   const room = app.room;
   const draw = () => {
+    columns = app.grids.get(table)?.every ?? columns; // A field that became a column meanwhile is one of them
     const shown = new Set(app.columns.shown(table, columns, room).map((c) => c.key));
     const line = (c) =>
       el('label', { title: c.about ?? '' },

@@ -262,7 +262,6 @@ export function compareRuns(itemsA, itemsB, sessionA, sessionB) {
     lanes.push(compareLane(name, a.get(name) ?? [], b.get(name) ?? []));
   const rows = lanes.flatMap((l) => l.rows).sort((x, y) => placeOf(x) - placeOf(y));
   for (const row of rows) if (isRestless(row)) row.restless = true;
-  const telling = rows.filter((r) => !r.restless && r.lane !== 'network' && r.lane !== 'browser');
   const count = (list, is) => list.filter((r) => r.is === is).length;
   return {
     lanes: lanes.map(({ rows: own, elsewhere: _, ...l }) => ({
@@ -273,6 +272,11 @@ export function compareRuns(itemsA, itemsB, sessionA, sessionB) {
     })),
     rows,
     elsewhere: lanes.flatMap((l) => l.elsewhere),
-    first: { value: telling.find((r) => r.is === 'changed'), path: telling.find((r) => r.is !== 'changed') },
+    first: firstOf(rows),
   };
+}
+/** Where two runs part, among these rows of their comparison. */
+export function firstOf(rows) {
+  const telling = rows.filter((r) => !r.restless && r.lane !== 'network' && r.lane !== 'browser');
+  return { value: telling.find((r) => r.is === 'changed'), path: telling.find((r) => r.is !== 'changed') };
 }
