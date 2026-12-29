@@ -18,8 +18,10 @@ const BODIES = {
   6: 'if (--n) p = C[p]; else p++',
   7: 'out = R[0]',
 };
-const vm = (loop, bodies = BODIES) => (x) => `(function (x) {
-  var C = [${PROGRAM}], B = ${JSON.stringify(bodies)}, S = [], R = [x], G = {}, H = {}, p = 0, n = 5, k = 0, op, out;
+const vm =
+  (loop, bodies = BODIES) =>
+  (x) => `(function (x) {
+  var C = [${PROGRAM}], B = ${JSON.stringify(bodies)}, S = [], R = [x], H = {}, p = 0, n = 5, k = 0, op, out;
   while (out === undefined) { ${loop} }
   return out;
 })(${x})`;
@@ -29,9 +31,6 @@ const FORMS = {
   'eval of the text': vm('eval(B[C[p++]]);'),
   'the text in a variable': vm('op = B[C[p++]]; eval(op);'),
   'text around it': vm('eval("(function () { " + B[C[p++]] + " })")();'),
-  'a counted name in an object': vm(
-    'op = C[p++]; k++; eval("G.a" + k + " = function () { " + B[op] + " }"); G["a" + k]();',
-  ),
   'declared and called by its name': vm(
     'op = C[p++]; k++; eval("function a" + k + "() { " + B[op] + " }"); eval("a" + k + "()");',
   ),

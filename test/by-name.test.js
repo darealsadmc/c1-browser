@@ -54,8 +54,8 @@ for (const [name, loop] of Object.entries(LOOPS)) {
   });
 }
 
-// Handlers that write everything into an object, and only read the variables of their VM by name. Without a write by name
-// in the whole script these reads were numbers from nowhere.
+// Handlers that write everything into an object, and only read the variables of their VM by name. Without a write by
+// name in the whole script these reads were numbers from nowhere.
 const READS = {
   1: 'M.r[C[M.p + 1]] = C[M.p + 2]; M.p = M.p + WIDTH;',
   2: 'M.r[C[M.p + 1]] = M.r[C[M.p + 1]] * WIDTH ^ M.r[C[M.p + 2]]; M.p = M.p + WIDTH;',
