@@ -2,7 +2,7 @@
 // gives what it wrote.
 import { endKey, isExplained, isMet } from './explain.js';
 import { evaluate, UNKNOWN } from './formula.js';
-import { Ref } from './shadow.js';
+import { OTHER, Ref } from './shadow.js';
 
 const isCell = (name) => /^\d/.test(name) || name.startsWith('global.');
 
@@ -84,14 +84,20 @@ export class Moments {
     const real = new Map(this.states.ownWrites(n).map(({ id, v }) => [this.states.places[id].key, v]));
     for (const way of this.explained.opcodes.get(kind)?.blocks.get('start') ?? []) {
       if (!isExplained(way) || typeof way.ends === 'string' || !way.conditions.every((c) => isMet(c, at))) continue;
+      const about = { ...at, results: [] };
       const effects = way.effects.map((e) => {
-        const [object, key] = (e.target ?? []).map((f) => evaluate(f, at));
+        const [object, key] = (e.target ?? []).map((f) => evaluate(f, about));
         const place = e.target ? `${object?.id}.${String(key)}` : e.place;
-        return { place, key: this.keyOf(place, run), target: e.target, f: e.f, v: evaluate(e.f, at) };
+        const where = this.keyOf(place, run);
+        // What a call gave was not kept for this step, but it is what stands where the result was put.
+        const isResult = e.f[0] === 'result' && real.has(where);
+        if (isResult) about.results[e.f[1]] = real.get(where);
+        return { place, key: where, target: e.target, f: e.f, v: evaluate(e.f, about) };
       });
       if (!effects.every((e) => real.has(e.key) && Object.is(real.get(e.key), e.v))) continue;
-      const { calls, conditions, next, ends } = way;
-      return [{ at, way, effects, calls, conditions, next, ends, reads: new Map() }];
+      const { conditions, next, ends } = way;
+      const calls = way.calls.map((c, k) => ({ ...c, v: k in about.results ? about.results[k] : OTHER }));
+      return [{ at: about, way, effects, calls, conditions, next, ends, reads: new Map() }];
     }
     return null;
   }
