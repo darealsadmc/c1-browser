@@ -73,3 +73,15 @@ By contributing you agree that your work is under the [Mozilla Public License 2.
 - The first line says what changed, in at most 72 characters: `Fix 5 s trace pause after a new page process`.
 - The body says why, what the cause was, and what is not covered.
 - Work goes to `stage`. `main` gets it after every test has passed on our own browser build.
+
+## Before a feature begins
+
+1. **What somebody does with it**, step by step, with mouse and keys, on a page that keeps working and on a recording of 300,000 events.
+2. **How it can be wrong.** For each way: what C1 then says, and the test that shows it. A guess is never shown as a fact.
+3. **Which shared part does the work.** A second list, menu, cache or parser is not written; the shared one is extended.
+4. **Which rules hold** ([what every view must do](docs/INTERFACE.md#what-every-view-must-do), [speed](docs/SPEED.md)). A rule that is missing
+   is written first, with its test.
+5. **When it is done.** The test of the rule, a test with a known answer, and one real recording somebody looked at.
+
+While a serious fault of an area is open, nothing new is begun there. A fault that a rule should have caught gets the rule and a test for
+every view, not only a repair in one place.
