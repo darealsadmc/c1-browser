@@ -42,6 +42,24 @@ test('small VMs are checked, and code that looks like one is not', { skip }, asy
   }
 });
 
+// Every instruction has four numbers, so most numbers do the same as another. The program has no loop.
+const MANY_NUMBERS = `(function (input) {
+  var code = [0, 1, 3, 11, 4, 5, 9, 1, 7, 8, 13, 6, 2, 12, 10, 14, 15, 2, 6, 5, 3, 19], a = input, at = 0;
+  while (true) {
+    var op = code[at++];
+    switch (op & 3) {
+      case 0: a = ((a * 31) | 0) + code[at++]; break;
+      case 1: a ^= a >>> 7; break;
+      case 2: a = (a + code[at++]) | 0; break;
+      case 3: if (op > 16) return a; a = ~a; break;
+    }
+  }
+})(987654)`;
+test('a VM with several numbers for one instruction is still a VM', { skip }, async () => {
+  const { reading } = await readingFrom(MANY_NUMBERS);
+  assert.equal(reading.state, 'checked', JSON.stringify(reading));
+});
+
 for (const [name, source] of Object.entries(decoys)) {
   test(`a loop beside the program is not taken for it: ${name}`, { skip }, async () => {
     const { reading } = await readingFrom(source(INPUT));

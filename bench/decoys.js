@@ -43,7 +43,30 @@ const pack = (text) => {
 const WORDS = 'xor 1779033703;mul 16777619;rol 13;add 3144134277;xor 1013904242;mul 2246822519;rol 7;add 2773480762';
 const program = Array.from({ length: 5 }, () => WORDS).join(';');
 
+// The usual way from a text to bytes. Each letter is a number that picks code, and the text looks like a program.
+const ENCODE = `
+function bytes(text) {
+  const out = [];
+  for (let i = 0; i < text.length; i++) {
+    let c = text.charCodeAt(i);
+    if (c >= 0xd800 && c < 0xdc00) c = 0x10000 + ((c - 0xd800) << 10) + (text.charCodeAt(++i) - 0xdc00);
+    if (c < 128) out.push(c);
+    else if (c < 2048) out.push((c >> 6) | 192, (c & 63) | 128);
+    else if (c < 65536) out.push((c >> 12) | 224, ((c >> 6) & 63) | 128, (c & 63) | 128);
+    else out.push((c >> 18) | 240, ((c >> 12) & 63) | 128, ((c >> 6) & 63) | 128, (c & 63) | 128);
+  }
+  return out;
+}`;
+const encoding = (texts, i) => `${ENCODE}
+let sum = 0;
+for (const text of ${JSON.stringify(texts)}) for (const b of bytes(text)) sum = (sum * 31 + b) | 0;
+sum + ${list(i)}.length`;
+
 export const decoys = {
+  encoder: (i) =>
+    encoding(['navigator', 'userAgent', 'plugins 12', '\u00e4 and \u00f6', 'width=1920', 'height=1080'], i),
+  emoji: (i) => encoding(['a \u{1f600} face', 'screen.width', '\u4e2d and \u{1f680}', 'timezone', 'language de'], i),
+
   // The loop unpacks the program, and the program is then run without any loop.
   unpacker: (i) => `${LINKED}${UNPACK}
 const text = unpack([${pack(program)}]);
