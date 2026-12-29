@@ -1,5 +1,8 @@
 // What a page asked the browser, by surface: each question once, what it was given, and which requests, cookies and
 // messages the answer went into. Pictures a canvas gave stand above, with the recorded calls before them.
+import { fileIn } from './body-forms.js';
+import { readDataAddress } from './data-address.js';
+import { drawPicture } from './file-view.js';
 import { KINDS, bytes, count, el, fnOf, plural, since, spot } from './format.js';
 import { grid } from './grid.js';
 import { viewBar } from './views.js';
@@ -30,15 +33,13 @@ const goals = (app, into) =>
   );
 
 async function draw(canvas, url) {
-  const [, type, data] = /^data:(image\/[\w+.-]+);base64,(.*)$/s.exec(url) ?? [];
-  if (!data) return;
+  const { bytes: data } = readDataAddress(url);
+  const file = fileIn(data);
   try {
-    const image = await createImageBitmap(new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], { type }));
-    canvas.width = image.width;
-    canvas.height = image.height;
-    canvas.getContext('2d').drawImage(image, 0, 0);
-  } catch {
-    canvas.replaceWith(el('p', { class: 'soft' }, 'Cut in the recording, or no picture'));
+    if (file?.kind !== 'image') throw new Error('no picture');
+    await drawPicture(canvas, data, file);
+  } catch (e) {
+    canvas.replaceWith(el('p', { class: 'soft' }, e.message));
   }
 }
 function card(app, picture) {

@@ -6,7 +6,7 @@ import { layerOf, said } from './layers.js';
 import { literal } from './source-text.js';
 import { itemLine } from './follow.js';
 import { by } from './overview.js';
-import { eventOf, requestOf, searchSender, sentBy, untilSent } from './payload-verbs.js';
+import { eventOf, requestOf, searchSender, sentBy } from './payload-verbs.js';
 import { findSent } from './payload.js';
 import { placesOfFields } from './text-fields.js';
 import { fromPage } from './untrusted.js';
@@ -167,9 +167,7 @@ export function extractVerbs({ str, int, open, traces }) {
           const handed = cutOut(records, is, { field, sent });
           return handed ? { handed } : findSent(records, is, { sent });
         };
-        const found = await searchSender(traces, recording, scripts, look, {
-          until: untilSent(opened, item, { part, sent }),
-        });
+        const found = await searchSender(traces, recording, scripts, look);
         const request = itemLine(opened, item);
         if (!found.handed) {
           return {

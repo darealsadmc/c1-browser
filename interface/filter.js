@@ -20,7 +20,7 @@ const FIELDS = {
   script: i => i.who?.script ?? i.who?.url ?? '', src: i => i.who?.url ?? '', host: i => (i.kind === 'send' ? host(i.url) : i.domain ?? ''), url: i => i.url ?? '', path: i => (i.kind === 'send' ? URL.parse(i.url)?.pathname ?? '' : ''),
   method: i => i.method ?? '', type: i => i.holds ?? i.type ?? '', cat: i => i.group ?? '', worker: i => i.worker ?? '', world: i => i.world ?? '', party: i => i.party ?? '', error: i => failure(i) ?? '', mark: i => i.marked ?? '',
 };
-const NUMBERS = { status: i => i.status, up: i => i.sent, down: i => i.received, took: i => i.took, ms: i => i.ms, n: i => i.count ?? 1, pid: i => i.pid, id: i => i.id, t: (i, start) => i.at - start };
+const NUMBERS = { status: i => i.status, up: i => i.sent, down: i => (i.received === undefined ? undefined : i.received + (i.missing ?? 0)), took: i => i.took, ms: i => i.ms, n: i => i.count ?? 1, pid: i => i.pid, id: i => i.id, t: (i, start) => i.at - start };
 export const NAMES = [...Object.keys(FIELDS), ...Object.keys(NUMBERS)];
 export const isNumber = name => Object.hasOwn(NUMBERS, name);
 

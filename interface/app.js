@@ -34,6 +34,7 @@ import { parseRules } from './rules.js';
 import { apis, breakpoints, network, overview, scripts, trace } from './views.js';
 import { forgetEvents, knowEvents } from './word-search.js';
 import { timeline } from './timeline-view.js';
+import { SmallPictures } from './small-pictures.js';
 import { stretchBar, stretchDiff } from './stretches.js';
 import { Course, opcodesByName, placeSaid, tracerView } from './tracer-view.js';
 import { BytesView } from './bytes-view.js';
@@ -398,6 +399,7 @@ const surfaced = new Latest(ask, ms => later(ms), 5000);
 const pins = new Sources(localStorage);
 const insides = new Latest(ask, ms => later(ms), 5000);
 const requestColumns = new RequestColumns(localStorage, new Latest(ask, ms => later(ms), 5000));
+app.smallPictures = new SmallPictures(ask);
 const filterPanel = new FilterPanel(query => {
   $('find').value = query;
   app.set({ query, picked: false });
@@ -493,6 +495,7 @@ function read(files, recording) {
   ended.forget();
   insides.forget();
   surfaced.forget();
+  app.smallPictures.forget();
   backed.forget();
   tracer.forget({ files: files && [...files], recording });
   provenance.forget();

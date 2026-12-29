@@ -10,6 +10,7 @@ const LANES = ['run', 'take', 'send', 'store', 'message'];
 
 const hostOf = (url) => (URL.canParse(url) ? new URL(url).host || url.slice(0, 60) : String(url).slice(0, 60));
 const top = (groups, weight) => [...groups].sort((a, b) => weight(b[1]) - weight(a[1])).slice(0, ROWS);
+const TOLD = 5; // Hosts and scripts in the answer for an agent
 const sum = (list, of) => list.reduce((n, i) => n + (of(i) ?? 0), 0);
 const scriptOf = (item) => item.who?.url || '(no address)';
 
@@ -47,38 +48,50 @@ export function sitePanel(opened, { page, row, name }) {
   const sends = by('send');
   const event = (list) => opened.eventOf(list[0]);
 
-  const reads = top(Map.groupBy(by('take'), (i) => i.group ?? 'Other'), (l) => l.length)
+  const groups = {
+    reads: Map.groupBy(by('take'), (i) => i.group ?? 'Other'),
+    hosts: Map.groupBy(sends, (i) => hostOf(i.url)),
+    scripts: Map.groupBy(items.filter((i) => i.who || i.kind === 'run'), scriptOf),
+  };
+  // How many there are of each, since only the first are listed
+  const total = Object.fromEntries(Object.entries(groups).map(([name, list]) => [name, list.size]));
+  const reads = top(groups.reads, (l) => l.length)
     .map(([group, list]) => ({ group, count: list.length, event: event(list) }));
-  const hosts = top(Map.groupBy(sends, (i) => hostOf(i.url)), (l) => sum(l, (i) => i.sent) + l.length)
+  const hosts = top(groups.hosts, (l) => sum(l, (i) => i.sent) + l.length)
     .map(([host, list]) => ({
       host: fromPage('request', { url: host }), count: list.length, event: event(list),
-      sent: sum(list, (i) => i.sent), received: sum(list, (i) => i.received), failed: list.filter((i) => i.error).length,
+      sent: sum(list, (i) => i.sent), received: sum(list, (i) => i.received),
+      failed: list.filter((i) => i.error).length,
     }));
-  const scripts = top(Map.groupBy(items.filter((i) => i.who || i.kind === 'run'), scriptOf), (l) => sum(l, (i) => i.ms) + l.length / 1e3)
+  const scripts = top(groups.scripts, (l) => sum(l, (i) => i.ms) + l.length / 1e3)
     .map(([url, list]) => ({
       script: fromPage('script', { url }), ms: Math.round(sum(list, (i) => i.ms)),
       reads: list.filter((i) => i.kind === 'take').length, event: event(list),
     }));
   const totals = {
-    events: items.length, reads: by('take').length, requests: sends.length, hosts: new Set(sends.map((i) => hostOf(i.url))).size,
+    events: items.length, reads: by('take').length, requests: sends.length, hosts: total.hosts,
     sent: sum(sends, (i) => i.sent), received: sum(sends, (i) => i.received), stores: by('store').length,
     ms: Math.round(sum(by('run'), (i) => i.ms)),
   };
   const where = { recording: opened.name, page: chosen.number, live: !!opened.live };
   const told = {
     ...where, note: 'The person sees this as a panel. overview, events and why give you the details',
-    site: fromPage('page', { url: chosen.url }), totals,
-    reads: reads.map(({ group, count, event: e }) => ({ group, count, event: e })), hosts: hosts.slice(0, 5), scripts: scripts.slice(0, 5),
+    site: fromPage('page', { url: chosen.url }), totals, total,
+    reads: reads.map(({ group, count, event: e }) => ({ group, count, event: e })), hosts: hosts.slice(0, TOLD), scripts: scripts.slice(0, TOLD),
   };
   const panel = {
     view: 'site', ...where, site: fromPage('page', { url: chosen.url }), seconds: Math.round((to - from) / 100) / 10 || 0, totals,
     pages: web.map((p) => ({ page: p.number, site: fromPage('page', { url: p.url }) })),
-    activity: items.length ? timeline(items, from, to) : [], reads, hosts, scripts,
-    ...(row && { row, name: fromPage('script', { name }), lines: lines(opened, items.filter((i) => OPENED[row](i, name)), from) }),
+    activity: items.length ? timeline(items, from, to) : [], total, reads, hosts, scripts,
+    ...(row && openedRow(opened, items, { row, name, from })),
   };
   return { panel, told };
 }
 
+function openedRow(opened, items, { row, name, from }) {
+  const list = items.filter((i) => OPENED[row](i, name));
+  return { row, name: fromPage('script', { name }), events: list.length, lines: lines(opened, list, from) };
+}
 function lines(opened, items, from) {
   return items.slice(-LINES).reverse().map((i) => ({
     event: opened.eventOf(i), seconds: Math.round((i.at - from) / 10) / 100,

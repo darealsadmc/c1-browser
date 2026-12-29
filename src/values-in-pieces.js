@@ -11,6 +11,8 @@ const hashAt = (text, i) =>
   (text.charCodeAt(i) + 31 * text.charCodeAt(i + 1) + 961 * text.charCodeAt(i + 2) + 29791 * text.charCodeAt(i + 3)) &
   (FILTER - 1);
 
+const isLetter = (code) => (code >= 97 && code <= 122) || (code >= 48 && code <= 57);
+
 export class ValuesInPieces {
   #runs = new Map(); // secret -> { least: characters in a row that give it away, from: where it came from }
   #blocks = new Map(); // two blocks, eight characters -> [[secret, place]]
@@ -59,6 +61,45 @@ export class ValuesInPieces {
       c = d;
     }
     return false;
+  }
+
+  /** The same for a text whose pieces were turned: the last one first, or each from its own end. In small letters. */
+  mayHoldTurned(text) {
+    return this.#runs.size > 0 && (this.#holds(text, true) || this.#holds(text, false));
+  }
+  // Walks from the end of the text to its begin, and through each piece forwards, for the last one first. For pieces
+  // that are turned themselves it is the other way round.
+  #holds(text, isLastFirst) {
+    const size = text.length;
+    const [step, first] = isLastFirst ? [-1, size - 1] : [1, 0];
+    let [a, b, c, known, count] = [0, 0, 0, 0, 0];
+    const last = this.#last;
+    for (let at = first; at >= 0 && at < size; at += step) {
+      if (!isLetter(text.charCodeAt(at))) continue;
+      let far = at; // The other end of this piece
+      while (far + step >= 0 && far + step < size && isLetter(text.charCodeAt(far + step))) far += step;
+      for (let i = far; ; i -= step) {
+        const d = text.charCodeAt(i);
+        last[count++ & 7] = d;
+        const hash = (a + 31 * b + 961 * c + 29791 * d) & (FILTER - 1);
+        known = (known << 1) | ((this.#filter[hash >> 5] >> (hash & 31)) & 1);
+        // With many secrets most blocks are known by accident, so the letters themselves have the last word.
+        if ((known & TWO) === TWO && this.#blocks.has(this.#lastEight(count))) return true;
+        a = b;
+        b = c;
+        c = d;
+        if (i === at) break;
+      }
+      at = far;
+    }
+    return false;
+  }
+
+  #last = new Uint16Array(2 * BLOCK); // The letters that were walked over last, in a ring
+  #lastEight(count) {
+    let out = '';
+    for (let n = count; n < count + 2 * BLOCK; n++) out += String.fromCharCode(this.#last[n & 7]);
+    return out;
   }
 
   /** [begin, end] of every piece. `about`: the recordings the text is about, if that is known. */

@@ -193,6 +193,31 @@ function backwards(view) {
 
 const APART = /[^a-z\d]+/gi;
 const NOT_SMALL = /[^a-z\d]+/g;
+
+// The pieces of a text, its rows of letters and digits, from the last to the first, or each from its own end.
+// `placeOf(i)`: where a character stood in the text that was turned.
+function turned(view, change) {
+  const pieces = view.text.split(APART);
+  if (pieces.length < 3) return undefined;
+  const text = change(pieces).join(' ');
+  let places;
+  const placeOf = (i) => {
+    if (!places) {
+      const own = [];
+      for (const { index, 0: piece } of view.text.matchAll(/[a-z\d]+|^(?![a-z\d])|(?<![a-z\d])$/gi))
+        own.push(Array.from(piece, (_, n) => index + n));
+      places = change(own).flatMap((list) => [...list, -1]); // -1 stands for what is between two pieces
+    }
+    return places[i];
+  };
+  return new View(text, (i) => view.begin(placeOf(i)), (i) => view.end(placeOf(i))); // prettier-ignore
+}
+const lastFirst = (pieces) => pieces.toReversed();
+const eachTurned = (pieces) =>
+  pieces.map((piece) => (typeof piece === 'string' ? Array.from(piece).reverse().join('') : piece.toReversed()));
+/** Readings in which only a value that somebody took to pieces can show: its pieces were turned as well. */
+export const turnedViews = (view) => [turned(view, lastFirst), turned(view, eachTurned)].filter(Boolean);
+
 /** The letters and digits of a text in small letters: what is left of a value that somebody took to pieces. */
 export const joined = (text) => text.replace(NOT_SMALL, '');
 /** The same of a reading, with the places in the original. */

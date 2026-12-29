@@ -35,7 +35,7 @@ test('a body says which forms it has', () => {
   assert.deepEqual(formsOf(bytes('GIF8 is a word')), ['Text', 'Hex']);
   for (const form of ['GIF89a=1&b=2', 'RIFF1234WEBP=1'])
     assert.deepEqual(formsOf(bytes(form)), ['Form', 'Text', 'Hex']);
-  assert.deepEqual(formsOf(Buffer.from('RIFF\x04\0\0\0WAVEfmt ', 'latin1')), ['Hex']);
+  assert.deepEqual(formsOf(Buffer.from('RIFF\x04\0\0\0WAVEfmt ', 'latin1')), ['Sound', 'Hex']);
   const bmp = Buffer.alloc(60);
   bmp.write('BM');
   bmp.writeUInt32LE(40, 14);

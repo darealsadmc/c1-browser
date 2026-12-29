@@ -4,9 +4,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import zlib from 'node:zlib';
 import { SecretValues } from '../src/secret-values.js';
+import { SecretSources } from '../src/secret-sources.js';
 import { Secrets } from '../src/secrets.js';
 import { desk } from './desk.js';
 import { leaksIn, planted, SECRETS } from './planted.js';
+import { Site } from './shop.js';
 
 const { cookie: COOKIE, stored: STORED, password: PASSWORD, set: SET } = SECRETS;
 const text = (value) => ({ value, kind: 'string' });
@@ -199,4 +201,46 @@ test('a list of pieces in an answer is hidden, and ordinary lists stay', () => {
   assert.deepEqual(hidden(ordinary), ordinary);
   const text = 'The page asks for fonts, canvas and screen. 1766000111, 335577, 119917; ck7 and Vq7Zr2 are names.';
   assert.equal(hidden(text), text);
+});
+
+test('what a cookie without a name holds is known, and names of cookies stay readable', (t) => {
+  const token = 'zz41hhqtr88wpl20vxk';
+  const inBase64 = b64(JSON.stringify({ f: 'lorem ipsum.', session: token }));
+  assert.match(inBase64, /=$/, 'the = at its end was taken for the one behind a name');
+  const reads = (site, at, cookie) => site.read(at(1), 'Document', 'get cookie', cookie);
+  const writes = (site, at, cookie) => site.read(at(1), 'Document', 'set cookie', undefined, { args: [text(cookie)] });
+  for (const does of [reads, writes])
+    for (const cookie of [inBase64, `f=lorem ipsum&session=${token}`]) {
+      const { file } = desk(t);
+      const site = new Site('https://shop.example/');
+      const at = site.script('https://shop.example/a.js', 'f()');
+      does(site, at, cookie);
+      site.read(at(1), 'Document', 'get cookie', 'visitor_name_flag=');
+      const values = new SecretValues();
+      new SecretSources(values, () => {}).read({ all: () => [] }, {}, [file('a.c1rec', site.end())]);
+      const hidden = (said) => values.hide(said, () => '');
+      assert.equal(hidden(`it is ${token}`), 'it is ', `${does.name} ${cookie}`);
+      assert.equal(hidden('session visitor_name_flag'), 'session visitor_name_flag');
+    }
+});
+
+test('a secret is hidden when its pieces were turned as well', () => {
+  const secret = 'q7Zk29vXw4LmT8bNcR3eYp6H';
+  const values = new SecretValues();
+  values.add(secret);
+  const back = (piece) => [...piece].reverse().join('');
+  for (let size = 1; size <= 12; size++)
+    for (const between of ['-', ', ', '\u200b', '","']) {
+      const pieces = secret.match(new RegExp(`.{1,${size}}`, 'g'));
+      const ways = { 'last first': pieces.toReversed(), 'each turned': pieces.map(back), 'both': pieces.map(back).reverse() }; // prettier-ignore
+      for (const [way, list] of Object.entries(ways)) {
+        const out = values.hide(`before ${list.join(between)} after`, () => '');
+        assert.equal(out, 'before  after', `${way}, ${size} letters, ${JSON.stringify(between)}`);
+      }
+    }
+  const ordinary = 'The page asks for fonts, canvas and screen. 1766000111, 335577; ck7 and Vq7Zr2 are names.';
+  assert.equal(
+    values.hide(ordinary, () => ''),
+    ordinary,
+  );
 });

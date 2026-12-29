@@ -1,6 +1,6 @@
 // What one site does: numbers, activity, and lists whose rows open.
 import { again, explain, shown, VIEWS } from './chat.js';
-import { bytes, count, el, millis, NAMES, shortFile, textOf, tile } from './parts.js';
+import { bytes, count, el, millis, more, NAMES, shortFile, textOf, tile } from './parts.js';
 function lane({ kind, counts }) {
   const most = Math.max(...counts, 1);
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -21,25 +21,28 @@ function lane({ kind, counts }) {
   return el('div', { class: 'lane' }, el('span', { class: 'soft' }, NAMES[kind]), svg);
 }
 
-function list(title, color, rows) {
+function list(title, color, rows, total) {
   const most = Math.max(...rows.map((r) => r.weight), 1);
   return el('section', {}, el('h2', {}, title), rows.length ? rows.map(({ name, label, value, weight, row }) => el('button', {
     class: 'row', type: 'button', title: name, 'aria-expanded': String(shown.row === row && textOf(shown.name) === name), onclick: () => again({ row, name }),
   }, el('span', { class: 'cut' }, label ?? name), el('span', { class: 'soft num' }, value),
-  el('i', { style: `width:${Math.max(1, weight / most * 60)}%;background:var(--${color})` }))) : el('p', { class: 'soft' }, 'none'));
+  el('i', { style: `width:${Math.max(1, weight / most * 60)}%;background:var(--${color})` }))) : el('p', { class: 'soft' }, 'none'), more(total, rows.length));
 }
 
 function opened() {
   if (!shown.lines) return undefined;
+  const { events, lines } = shown;
+  const isPart = events > lines.length;
   return el('section', { class: 'lines' },
-    el('header', {}, el('b', { class: 'cut' }, shortFile(textOf(shown.name))), el('button', { class: 'plain', type: 'button', onclick: () => again({}) }, 'Close')),
-    shown.lines.map(({ event, seconds, data, who }) => el('div', { class: 'line' }, el('span', { class: 'soft num' }, `${seconds} s`),
+    el('header', {}, el('b', { class: 'cut' }, shortFile(textOf(shown.name))),
+      isPart && el('span', { class: 'soft num' }, `last ${count(lines.length)} of ${count(events)}`), el('button', { class: 'plain', type: 'button', onclick: () => again({}) }, 'Close')),
+    lines.map(({ event, seconds, data, who }) => el('div', { class: 'line' }, el('span', { class: 'soft num' }, `${seconds} s`),
       el('div', { class: 'cut' }, el('code', { title: textOf(data.value) }, `${textOf(data.name)}${data.value ? ` = ${textOf(data.value)}` : ''}`), el('br'), el('span', { class: 'soft' }, textOf(who))),
       el('button', { class: 'plain', type: 'button', onclick: () => explain(event) }, 'Explain'))));
 }
 
 VIEWS.site = () => {
-  const { totals: t, pages, activity, reads, hosts, scripts, live, seconds } = shown;
+  const { totals: t, total, pages, activity, reads, hosts, scripts, live, seconds } = shown;
   return [
     el('header', {},
       pages.length > 1
@@ -49,9 +52,9 @@ VIEWS.site = () => {
     el('dl', { class: 'tiles' }, tile('api calls', count(t.reads)), tile('req', count(t.requests)), tile('hosts', count(t.hosts)), tile('up', bytes(t.sent)), tile('cookies', count(t.stores)), tile('cpu', millis(t.ms))),
     el('section', {}, el('h2', {}, `Activity, ${seconds} s`), activity.map(lane)),
     el('div', { class: 'lists' },
-      list('API surface', 'take', reads.map((r) => ({ name: r.group, value: count(r.count), weight: r.count, row: 'reads' }))),
-      list('Hosts by upload', 'send', hosts.map((h) => ({ name: textOf(h.host), value: h.sent ? `${bytes(h.sent)} up` : `${count(h.count)} req`, weight: h.sent, row: 'host' }))),
-      list('Scripts by CPU', 'run', scripts.map((s) => ({ name: textOf(s.script), label: shortFile(textOf(s.script)), value: millis(s.ms), weight: s.ms, row: 'script' })))),
+      list('API surface', 'take', reads.map((r) => ({ name: r.group, value: count(r.count), weight: r.count, row: 'reads' })), total.reads),
+      list('Hosts by upload', 'send', hosts.map((h) => ({ name: textOf(h.host), value: h.sent ? `${bytes(h.sent)} up` : `${count(h.count)} req`, weight: h.sent, row: 'host' })), total.hosts),
+      list('Scripts by CPU', 'run', scripts.map((s) => ({ name: textOf(s.script), label: shortFile(textOf(s.script)), value: millis(s.ms), weight: s.ms, row: 'script' })), total.scripts)),
     opened(),
   ];
 };
