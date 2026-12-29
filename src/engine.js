@@ -106,7 +106,7 @@ export class EngineItems {
     return first && !cause[1] ? [] : this.#causes.why(...cause);
   }
   // An item the way it is shown and saved: with what happened, who did it, and everything that led to it.
-  told({ frame, deeper, stack, time, cause, first, sender, raw, ...i }) {
+  told({ frame, home: _, deeper, stack, time, cause, first, sender, raw, ...i }) {
     const why = this.why({ cause, first, sender });
     // Everything one piece of the page's work did has the same number.
     if (cause) i.task = cause.join(':');
@@ -164,7 +164,7 @@ export class EngineItems {
     // Code put into the page by a separate world still belongs to that world, and so does what it makes.
     const maker = f.parentRealm && this.#realms.get(`${at}:${f.parentRealm}`), outside = maker ? `${worldName(maker)}, inside the page` : f.native ? 'the browser or an extension, running as the page' : this.#outside.get(`${at}:${f.stack?.[0]?.script}`);
     const stack = this.#named(at, f.stack), realm = this.#realms.get(`${at}:${r.realm}`) ?? {};
-    const where = { who: stack[0], stack, cause: [at, f.cause], frame: realm.frame, url: realm.url, time: r.time / 1e6, mark: [r.process, r.stream, r.sequence], ...(realm.url && !realm.frame && { worker: realm.url }), ...(realm.world !== undefined ? { world: worldName(realm) } : outside && { world: outside }) };
+    const where = { who: stack[0], stack, cause: [at, f.cause], frame: realm.frame, home: realm, url: realm.url, time: r.time / 1e6, mark: [r.process, r.stream, r.sequence], ...(realm.url && !realm.frame && { worker: realm.url }), ...(realm.world !== undefined ? { world: worldName(realm) } : outside && { world: outside }) };
     if (r.kind === 'RequestStart' && f.name === undefined) this.#causes.worker(f.url, at, f.cause, stack);
     if (r.kind === 'RequestStart') { out.set(`request:${f.name ?? r.sequence}:${at}`, { kind: 'request', request: f.name, address: f.url, target: f.frame, ...where }); return; }
     if (r.kind === 'PeerData') {
@@ -236,17 +236,17 @@ export class EngineItems {
     if (f.result === 0) this.#cookie(out, { ...item, stored: false, refused: true, because: 'this page may not use cookies' });
     else this.#undecided.push({ process: r.process, name: c.name, value: c.value, item, since: performance.now() });
   }
-  #count(out, { name, group }, { n, time, since, frame, url, worker, world, mark }) {
+  #count(out, { name, group }, { n, time, since, frame, home, url, worker, world, mark }) {
     const key = `count:${mark[0]}:${mark[1]}:${frame}:${url}:${world}:${name}:${time}`;
     const same = out.get(key);
     if (same) same.n += n;
-    else out.set(key, { kind: 'count', name, group, n, time, ...(since !== undefined && { since }), frame, url, mark, ...(worker && { worker }), ...(world && { world }) });
+    else out.set(key, { kind: 'count', name, group, n, time, ...(since !== undefined && { since }), frame, home, url, mark, ...(worker && { worker }), ...(world && { world }) });
   }
   // How often things were called since the thread said so last. `later` is for an event that came before: its line did the same again.
   #counts(out, r, at) {
     const f = r.fields, realm = this.#realms.get(`${at}:${r.realm}`) ?? {}, time = r.time / 1e6, since = (r.time - f.offset) / 1e6;
     const { calls, lines } = this.#last.counts(at, r.realm, f);
-    const where = { time, since, frame: realm.frame, url: realm.url, mark: [r.process, r.stream, r.sequence], ...(realm.url && !realm.frame && { worker: realm.url }), ...(realm.world !== undefined && { world: worldName(realm) }) };
+    const where = { time, since, frame: realm.frame, home: realm, url: realm.url, mark: [r.process, r.stream, r.sequence], ...(realm.url && !realm.frame && { worker: realm.url }), ...(realm.world !== undefined && { world: worldName(realm) }) };
     for (const { counted, n } of calls) this.#count(out, counted, { ...where, n });
     const called = calls.filter(isStored).reduce((sum, { n }) => sum + n, 0);
     this.#countByName(out, this.#byName.counted(at, r.realm, called), where);
@@ -259,7 +259,7 @@ export class EngineItems {
   // without what started it, and the time is the one when they were written down.
   #readByName(out, r, at) {
     const realm = this.#realms.get(`${at}:${r.realm}`) ?? {};
-    const place = { frame: realm.frame, url: realm.url, time: r.time / 1e6 };
+    const place = { frame: realm.frame, home: realm, url: realm.url, time: r.time / 1e6 };
     const isWorker = realm.url && !realm.frame;
     for (const { id, place: line, count, value, again } of this.#byName.answers(at, r.realm, r.fields.value, r.sequence)) {
       const mark = [r.process, r.stream, id];
@@ -315,6 +315,7 @@ export class EngineItems {
       this.#countByName(out, n, {
         time: r ? r.time / 1e6 : this.#newest,
         frame: realm.frame,
+        home: realm,
         url: realm.url,
         mark: [...at.split(':').map(Number), 0],
         ...(isWorker && { worker: realm.url }),

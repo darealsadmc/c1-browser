@@ -39,12 +39,17 @@ export const itemLine = (opened, item, more) =>
 
 // What a reader has to know before trusting that something is missing.
 export function gapsOf(opened) {
-  const { problems, dropped } = opened.session;
+  const { problems, dropped, unknownPlaces: left } = opened.session;
   const gaps = (opened.live?.gaps ?? []).map((detail) => ({ what: 'recording', detail }));
   gaps.push(...problems.slice(0, SHOWN).map((detail) => ({ what: 'recording', detail })));
   if (problems.length > SHOWN) gaps.push({ what: 'recording', detail: `${problems.length - SHOWN} more problems` });
   if (dropped.values) gaps.push({ what: 'memory', detail: `${dropped.values} old values had to make room` });
   if (dropped.bodies) gaps.push({ what: 'memory', detail: `${dropped.bodies} old request bodies had to make room` });
+  if (left)
+    gaps.push({
+      what: 'hidden',
+      detail: `${left} ${left === 1 ? 'frame or worker' : 'frames or workers'} of an unknown site left out`,
+    });
   return gaps;
 }
 export function heading(opened) {

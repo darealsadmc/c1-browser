@@ -33,8 +33,10 @@ The engine keeps the rights and writes down what an agent did. The tools (`src/`
   that needs another command adds it there. `Target.attachToTarget` needs `flatten: true`.
 
 What this does not hold back: a hidden site that is reached under another name (its IP address, a translation or proxy service), text of a
-hidden site that a person copied and an agent pastes, and what a site's own code does in its other tabs because of an agent, and in a
-recording a worker from a blob of a frame without an origin (`blob:null/...`) when nothing says which page started it.
+hidden site that a person copied and an agent pastes, and what a site's own code does in its other tabs because of an agent.
+In a recording the place counts in which something ran, not the address of its script: code from `eval`, `about:srcdoc` and blobs belong to
+the frame or worker they run in. One of which neither origin, address nor maker is known is left out while any site is hidden, and `gaps`
+counts it (`src/hidden-places.js`).
 
 ## Secrets of the person
 

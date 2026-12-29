@@ -68,7 +68,7 @@ export async function textsOf(opened) {
   for (const item of session.items) {
     const group = GROUP_OF[item.kind];
     if (!group || item.own) continue;
-    if (item.kind === 'send') out.site(item.url);
+    out.site(item.url);
     out.site(item.who?.url);
     const isPrivate = item.kind === 'store' || item.group === 'Storage';
     out.at({ group, event: opened.eventOf(item), ...(isPrivate && { isPrivate }) });
