@@ -161,6 +161,10 @@ What it does **not** do:
 - `picture` shows what is on the screen, and a secret can be on it.
 - The files in `data/` and in the profile are not changed. Whoever may read files on this computer can read them.
 
+- A tab behind another one, or in a window that is minimised or covered, may not draw. `picture` waits 4 seconds for it and then says so.
+  It never brings the tab to the front by itself, because the person may be working in that window.
+- `picture` with `whole` gives a page that is longer than its window another size for a moment, and the page gets a `resize` event. The
+  answer says so. A picture of what is in sight, and of a whole page that fits its window, is not noticed.
 `test/secrets-everywhere.test.js` and `test/secrets-browser.test.js` call every verb there is on visits full of planted secrets. A new verb
 without arguments in `test/every-verb.js` fails them.
 

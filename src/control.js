@@ -4,6 +4,8 @@
 // does not say so in navigator.webdriver: the user wants to see what a site does with an ordinary visitor.
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const WAIT = 15000; // For a page to load
+const RESIZED = 'The page can have noticed this picture: it is longer than its window, so it got another size for a moment, and a resize event';
+const DRAWS = 4000; // For a tab to draw itself. One in front takes less than half a second.
 const MOST = 400; // Lines of an outline
 const SHOWN = 200; // Characters of one line
 
@@ -282,7 +284,7 @@ export class Control {
     const { tab, url, title, send } = await this.#acting(number, 'show');
     const { quad } = await this.#middle(tab, send, element);
     const { cssVisualViewport: v } = await send('Page.getLayoutMetrics');
-    const { data } = await send('Page.captureScreenshot', { format: 'jpeg', quality: 70 });
+    const { data } = await this.#drawn(tab, send, { quality: 70 });
     const [xs, ys] = [quad.filter((_, i) => i % 2 === 0), quad.filter((_, i) => i % 2)];
     const [left, top] = [Math.min(...xs), Math.min(...ys)];
     return {
@@ -292,12 +294,34 @@ export class Control {
     };
   }
   async picture(number, { whole = false } = {}) {
-    const { send } = await this.#tab(number);
-    const { cssContentSize: size } = await send('Page.getLayoutMetrics');
+    const { tab, send } = await this.#tab(number);
+    const inSight = await this.#drawn(tab, send, { quality: 75 });
+    if (!whole) return { picture: inSight.data, mime: 'image/jpeg' };
+    const { cssContentSize: size, cssLayoutViewport: seen } = await send('Page.getLayoutMetrics');
+    if (size.height <= seen.clientHeight && size.width <= seen.clientWidth) return { picture: inSight.data, mime: 'image/jpeg' };
     // A model cannot read a picture that is longer than this, and it would be very large.
-    const clip = whole && { x: 0, y: 0, width: size.width, height: Math.min(size.height, 6000), scale: 1 };
-    const { data } = await send('Page.captureScreenshot', { format: 'jpeg', quality: 75, ...(clip && { clip, captureBeyondViewport: true }) });
-    return { picture: data, mime: 'image/jpeg' };
+    const clip = { x: 0, y: 0, width: size.width, height: Math.min(size.height, 6000), scale: 1 };
+    try {
+      const { data } = await this.#drawn(tab, send, { quality: 75, clip, captureBeyondViewport: true });
+      return { picture: data, mime: 'image/jpeg', note: RESIZED };
+    } catch (e) {
+      // The browser gave the page another size for the picture. Without a picture it gives the old one back only when
+      // this connection to the tab ends. The next question makes a new one.
+      const sessionId = tab.session;
+      if (sessionId) await this.#cdp.send('Target.detachFromTarget', { sessionId }).catch(() => {});
+      Object.assign(tab, { session: null, elements: [], dialog: null });
+      throw e;
+    }
+  }
+  // Chromium takes a picture when the tab draws the next time. One that nobody can see may not draw for minutes.
+  async #drawn(tab, send, how) {
+    // What was asked before still waits, and is as good: it shows the page as it is when it draws.
+    tab.drawing ??= send('Page.captureScreenshot', { format: 'jpeg', ...how }).finally(() => { tab.drawing = null; });
+    const drawing = tab.drawing;
+    drawing.catch(() => {}); // It can also fail when nobody waits for it any more.
+    const drawn = await Promise.race([drawing, sleep(DRAWS)]);
+    if (drawn) return drawn;
+    throw new Error(`Tab ${tab.number} drew nothing in ${DRAWS / 1000} seconds. That happens when it is behind another tab, or its window is minimised or covered. look reads it as it is. For a picture it has to be in front: move with how "front" does that, and the person sees it, so ask first when they work in that window`);
   }
   // Runs as if the page had it in its own script.
   async run(number, code) {
