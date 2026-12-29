@@ -22,7 +22,8 @@ export const isEntry = (f) => f[0] === 'cell' && f[2][0] === 'num' && (READ.has(
 
 export class Operands {
   // `shapes` are all ways of all opcodes. `varied`: places in memory that an instruction found by a calculated address.
-  constructor(shapes, lasting, varied = new Set()) {
+  // `steps`: all that ran, to see what was in a key each time.
+  constructor(shapes, lasting, varied = new Set(), steps = []) {
     const written = new Map(); // Variable, or place in memory with a fixed address -> the formulas it gets
     const lost = new Set();
     for (const s of shapes) {
@@ -39,6 +40,13 @@ export class Operands {
     this.keys = new Set(
       [...written.keys()].filter((name) => lasting.has(name) || (isFixedCell(name) && !lost.has(name))),
     );
+    this.#keepKeys(written, shapes);
+    const varying = keysThatVary(this.keys, steps);
+    for (const name of varying) this.keys.delete(name);
+    if (varying.size) this.#keepKeys(written, shapes);
+  }
+  // Drops what is no key, until nothing is left that depends on something else.
+  #keepKeys(written, shapes) {
     for (let changed = true; changed;) {
       changed = false;
       for (const name of this.keys) {
@@ -108,6 +116,25 @@ export class Operands {
     });
     yield* found;
   }
+}
+
+// The program is the same each time an address is reached, so its key is as well. What differs there from one round of
+// a loop to the next is a value that the program calculates, also when it does that with nothing but its own numbers.
+function keysThatVary(keys, steps) {
+  if (!keys.size) return new Set();
+  const runs = new Map(); // Run -> { now: key -> what it holds, before: address and key -> what it held there first }
+  const met = new Map([...keys].map((name) => [name, { same: 0, other: 0 }]));
+  for (const { run, pc, kind, stretches } of steps) {
+    if (!runs.has(run)) runs.set(run, { now: new Map(), before: new Map() });
+    const { now, before } = runs.get(run);
+    for (const [name, v] of now) {
+      const at = `${pc} ${kind} ${name}`;
+      if (!before.has(at)) before.set(at, v);
+      else met.get(name)[Object.is(before.get(at), v) ? 'same' : 'other']++;
+    }
+    for (const e of stretches.flatMap((s) => s.effects)) if (keys.has(keyOf(e))) now.set(keyOf(e), e.v);
+  }
+  return new Set([...keys].filter((name) => met.get(name).other > met.get(name).same));
 }
 
 const leavesInstructions = ({ effects, calls }) =>

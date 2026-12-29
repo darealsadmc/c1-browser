@@ -185,7 +185,7 @@ export function explain(lifted) {
   const explained = [...opcodes.values()].filter((o) => o.explained);
   dropGuards(opcodes);
   const all = [...opcodes.values()].flatMap((o) => [...o.blocks.values()].flat());
-  const operands = new Operands(all, state.lasting, variedPlaces(lifted));
+  const operands = new Operands(all, state.lasting, variedPlaces(lifted), lifted.steps);
   // "Where it goes next" has a name of its own only for the key. Everywhere else the formula for it says more.
   for (const w of all) {
     const spell = (f) => (w.next ? change(f, (g) => (g[0] === 'to' ? w.next : g)) : f);

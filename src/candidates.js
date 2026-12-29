@@ -22,7 +22,7 @@ const percent = (x) => `${Math.round(x * 100)}%`;
 
 const WHY = {
   parser: 'the numbers it reads pick no instructions that differ',
-  list: 'it goes through a list once and straight on, as flattened code does',
+  list: 'each number stands at one place of its list and always leads to the same next one, as in flattened code',
 };
 
 const SAME_EACH_TIME = 'it takes nothing from outside, gives the same each time';
