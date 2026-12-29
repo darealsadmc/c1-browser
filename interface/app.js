@@ -33,6 +33,7 @@ import { BytesView } from './bytes-view.js';
 import { Sources, sourcesOf } from './pins.js';
 import { sourceBar, sourceMenu } from './source-bar.js';
 import { FilterPanel } from './filter-panel.js';
+import { RequestColumns } from './request-columns.js';
 import { Names } from './given-names.js';
 import { Tracer } from './tracer.js';
 import { Trail } from './trail.js';
@@ -194,6 +195,7 @@ const app = {
   // One value of the VM at the step the view stands at, or what its call was given.
   get names() { return names; },
   get behind() { return backed.data; },
+  get requestColumns() { return requestColumns; },
   vmValue: (slot, n = tracer.now.n) => aside(`value ${slot}`, box => vmValueDetail(box, slot, { n, tracer, app, close: () => choose(null) })),
   site: (site, call) => aside(`site ${site?.at ?? call?.at}`, box => siteDetail(box, { site, call }, { app, choose, close: () => choose(null) })),
   // What marks in code are about, and how much there is by now.
@@ -325,6 +327,7 @@ const found = new Latest(ask, ms => later(ms), 5000);
 const ended = new Latest(ask, ms => later(ms), 5000);
 const surfaced = new Latest(ask, ms => later(ms), 5000);
 const pins = new Sources(localStorage);
+const requestColumns = new RequestColumns(localStorage, new Latest(ask, ms => later(ms), 5000));
 const filterPanel = new FilterPanel(query => {
   $('find').value = query;
   app.set({ query, picked: false });
@@ -864,6 +867,7 @@ function drawView() {
     ended.want({ ask: 'ends', page: only }, items.length);
     app.ends = ended.data?.ends;
   }
+  if (tab === 'Network') requestColumns.want(about(), items.length);
   if (tab === 'Overview') backed.want({ ask: 'behind', ...about() }, items.length);
   if (tab === 'Fingerprint') surfaced.want({ ask: 'surfaces', ...about() }, items.length);
   const { scrollTop, scrollHeight, clientHeight } = view;

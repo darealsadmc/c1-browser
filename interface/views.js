@@ -140,6 +140,7 @@ export function network(app, items) {
       { key: 'end', title: 'End t', width: '76px', num: true, soft: true, extra: true, value: i => (i.took === undefined ? null : i.at + i.took), text: i => (i.took === undefined ? '' : since(i.at + i.took, app.start)) },
       { key: 'mime', title: 'Content-Type', width: 'minmax(0, 160px)', soft: true, extra: true, value: i => headerOf(i, 'content-type') },
       { key: 'server', title: 'Server', width: 'minmax(0, 120px)', soft: true, extra: true, value: i => headerOf(i, 'server') },
+      ...app.requestColumns.columns(),
       { key: 'cached', title: 'Cache', width: '52px', soft: true, extra: true, value: i => (i.cached ? 'hit' : '') },
       ...WHERE,
     ],

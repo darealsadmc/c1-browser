@@ -1,0 +1,78 @@
+// The filter as rows writes the filter field and follows it, and a field of the requests becomes a column.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import test from 'node:test';
+import { serveInterface } from '../scripts/interface.js';
+import { skip, start, until } from './c1-page.js';
+import { Site } from './shop.js';
+import { folderOf } from './vm-loop.js';
+
+const HOME = 'https://shop.example/';
+const rowsOf = `[...document.querySelectorAll('#view .row')].map((r) => r.innerText.replace(/\\s+/g, ' ').trim())`;
+const change = (selector, value, event) => `(() => {
+  const node = document.querySelector(${JSON.stringify(selector)});
+  node.value = ${JSON.stringify(value)};
+  node.dispatchEvent(new Event('${event}', { bubbles: true }));
+})()`;
+
+async function open(t) {
+  const site = new Site();
+  site.request(null, HOME, { answer: '<title>x</title>', got: 'content-type: text/html\n' });
+  const at = site.script(`${HOME}a.js`, 'function a(){}');
+  for (const type of ['start', 'move', 'end']) site.request(at(1), `${HOME}event`, { method: 'POST', body: JSON.stringify({ event: { type } }) }); // prettier-ignore
+  site.request(at(1), 'https://b.example/2', { answer: 'x' });
+  const file = `${folderOf(t)}/a.c1rec`;
+  fs.writeFileSync(file, site.end());
+  const server = await serveInterface(file);
+  t.after(server.close);
+  const browser = await start(t, { args: ['--window-size=1400,900'] });
+  const c1 = await browser.open(`${server.url}#Network`);
+  await until('the requests', () => c1(rowsOf), (r) => r.length === 5); // prettier-ignore
+  return c1;
+}
+
+test('rows and the filter field are one filter, and a row can be off', { skip, timeout: 60000 }, async (t) => {
+  const c1 = await open(t);
+  const field = () => c1(`document.getElementById('find').value`);
+  const listed = (n) => until(`${n} requests`, () => c1(rowsOf), (r) => r.length === n); // prettier-ignore
+  await c1(change('#find', 'host:shop.example', 'input'));
+  await listed(4);
+  await c1(`document.getElementById('rowed').click()`);
+  assert.equal(await c1(`document.querySelector('.filter-row .value').value`), 'shop.example');
+
+  await c1(change('.filter-row .how', '-has', 'change'));
+  await listed(1);
+  assert.equal(await field(), '-host:shop.example');
+  await c1(`document.querySelector('.filter-row input').click()`);
+  await listed(5);
+  assert.equal(await field(), '');
+  // The field is written in: the row that is off stays, and the new word is a row too.
+  await c1(change('#find', 'method:POST', 'input'));
+  await listed(3);
+  assert.deepEqual(await c1(`[...document.querySelectorAll('.filter-row .value')].map((i) => i.value)`), ['shop.example', 'POST']); // prettier-ignore
+
+  await c1(`document.querySelector('.filter-foot .name').value = 'Posts'; document.querySelector('.filter-foot form').requestSubmit()`); // prettier-ignore
+  await c1(change('#find', '', 'input'));
+  await listed(5);
+  await c1(`[...document.querySelectorAll('.filter-foot .pin button')].find((b) => b.textContent === 'Posts').click()`);
+  await listed(3);
+  assert.equal(await field(), 'method:POST');
+});
+
+test('a field of the bodies is a column until it is taken away', { skip, timeout: 60000 }, async (t) => {
+  const c1 = await open(t);
+  const head = () => c1(`[...document.querySelectorAll('#view .head button')].map((b) => b.innerText.trim())`);
+  const menu = `document.querySelector('#view .head').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 200 }))`; // prettier-ignore
+  await c1(menu);
+  await c1(change('.field-form input', 'nothing', 'input'));
+  await c1(`document.querySelector('.field-form').requestSubmit()`);
+  assert.equal(await c1(`document.querySelector('.field-form input').getAttribute('aria-invalid')`), 'true');
+  await c1(change('.field-form input', 'sent:$.event.type', 'input'));
+  await c1(`document.querySelector('.field-form').requestSubmit()`);
+  const listed = await until('the values', () => c1(rowsOf), (r) => r.some((x) => /\bmove\b/.test(x))); // prettier-ignore
+  for (const type of ['start', 'move', 'end'])
+    assert.equal(listed.filter((r) => r.includes(` ${type}`)).length, 1, type);
+  assert.ok((await head()).includes('event.type'));
+  await c1(`[...document.querySelectorAll('.field-form button')].find((b) => b.textContent.startsWith('×')).click()`);
+  await until('the columns without it', head, (h) => !h.includes('event.type'));
+});
