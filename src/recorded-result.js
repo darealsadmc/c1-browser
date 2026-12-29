@@ -91,6 +91,19 @@ function lacksMethod(said, lifted, run) {
     .some((s) => s.stretches.some((x) => x.calls.some(isIt) || x.effects.some((e) => inFormula(e.f))));
 }
 
+// A result that the interpreter wrote without being seen looks as if it had been there from the beginning:
+// `function vm(v = 3582672807) { return v; }`. Then another value there comes out unchanged, and the program shows
+// nothing. One that did stand there from the beginning may be handed on.
+async function dependsOnMore(made, lifted, run, runScript) {
+  const isResult = ({ value }) => isPlain(value) && value !== undefined && Object.is(value, run.gave);
+  if (!lifted.unseen?.has(run.gave) || !made.params.some(isResult)) return true;
+  const other = typeof run.gave === 'number' ? run.gave + 1 : `${String(run.gave)}~`;
+  const params = made.params.map((p) => (isResult(p) ? { ...p, value: other } : p));
+  const { lines, call } = peeled({ ...made, params }, lifted.globals);
+  const again = `(() => { try { return Object.is(${call}, ${literal(other)}); } catch { return false; } })()`;
+  return (await runScript(`${lines.join('\n')}\n${inOneLine(`String(${again})`)}`)) !== 'true';
+}
+
 /** JavaScript that gives a text as one line of plain letters, which is all that the test program can print. */
 const inOneLine = (text) =>
   `JSON.stringify(${text}).replace(/[^ -~]/g, (c) => '\\\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))`;
@@ -128,6 +141,12 @@ ${inOneLine(`(() => {
   // One that gives nothing is run all the same: it may not throw where the script did not.
   if (text === 'ran same' && !expected)
     return { verdict: 'stopped', why: 'it gives nothing back, so only its calls could tell whether it is right' };
+  if (text === 'ran same' && !(await dependsOnMore(made, lifted, run, runScript)))
+    return {
+      verdict: 'stopped',
+      why: 'something wrote the result without being seen, so nothing shows that this program works it out',
+      detail: expected.text,
+    };
   if (text === 'ran same')
     return { verdict: 'same', why: 'run with the recorded input it gives the recorded result', detail: expected.text };
   const said = short(text.replace(/^\w+ /, ''));

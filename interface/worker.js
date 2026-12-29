@@ -4,6 +4,7 @@ import { askedBy } from './asked-by.js';
 import { callGraph, executionTree, functionKey, isStep, stackGroups } from './execution.js';
 import { layoutOf } from './code-layout.js';
 import { bodyOf } from './body-forms.js';
+import { wholeUpload } from './whole-upload.js';
 import { marksOf, sameText } from './code-marks.js';
 import { fromFiles } from './files.js';
 import { Finder } from './finder.js';
@@ -67,9 +68,10 @@ function tell({ state, items, more }) {
   told = news;
 }
 
-const text = bytes => {
+// isPart: the bytes can end in the middle of a letter.
+const text = (bytes, isPart = false) => {
   try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes, { stream: isPart });
   } catch {
     return null;
   }
@@ -77,7 +79,10 @@ const text = bytes => {
 const SHOWN = 200_000;
 const DUMPED = 16384; // Of what is not text
 const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
-const shown = bytes => ({ size: bytes.length, text: text(bytes.subarray(0, SHOWN)) ?? undefined, hex: hex(bytes.subarray(0, DUMPED)), cut: bytes.length > SHOWN });
+const shown = bytes => {
+  const read = text(bytes.subarray(0, SHOWN), bytes.length > SHOWN) ?? undefined;
+  return { size: bytes.length, text: read, hex: hex(bytes.subarray(0, DUMPED)), cut: bytes.length > (read === undefined ? DUMPED : SHOWN) };
+};
 
 // The events a view is about, with their stacks, which the page does not have.
 const WORLD = /\bworld:/;
@@ -115,7 +120,7 @@ async function sliceSource(o) {
     if (sent) uploads.set(id, sent.sha256);
   }
   const totals = o.query ? [] : session.totals.filter(t => !t.world && (o.page === undefined || t.page === o.page));
-  return { items, totals, least: session.least, uploads, site: session.pages.get(o.page)?.url, zero: items.reduce((n, i) => Math.min(n, i.at), Infinity) };
+  return { items, totals, least: session.least, untold: session.untold, uploads, site: session.pages.get(o.page)?.url, zero: items.reduce((n, i) => Math.min(n, i.at), Infinity) };
 }
 
 const answers = {
@@ -245,6 +250,7 @@ const answers = {
     const holds = isSent && isMarked ? await session.readingsIn(id) : [];
     return bodyOf(bytes, { as, wide, type, holds });
   },
+  upload: ({ id }) => wholeUpload(session, session.items[id - 1]),
   async body({ id }) {
     const { sentHeaders, headers } = session.items[id - 1];
     const kept = session.bodies.get(id);

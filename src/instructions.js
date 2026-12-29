@@ -14,12 +14,36 @@ export const placeOf = (e) => (e.target ? ['cell', ...e.target] : ['var', e.plac
 export function beginningOf(run, inTime) {
   const initial = new Memory(run.things);
   const written = new Set();
-  for (const s of inTime(run).flatMap((step) => step.stretches.map((x) => ({ ...x, own: step.run === run.index })))) {
+  const all = inTime(run).flatMap((step) => step.stretches.map((x) => ({ ...x, step, own: step.run === run.index })));
+  const asks = all.some((s) => s.own && s.conditions.some(([f, answer]) => answer && askedFor(f)));
+  const now = asks && new Memory(run.things);
+  for (const s of all) {
     // What is read before anything wrote it was there from the beginning.
     if (s.own) initial.found([...s.reads].filter(([place]) => !written.has(place)), { first: true }); // prettier-ignore
+    if (now) {
+      if (s.own) now.found(s.reads);
+      const at = now.at({ pc: s.step.pc, opcode: s.step.opcode, program: run.memory });
+      for (const place of s.own ? foundIn(s, at) : [])
+        if (!written.has(place) && !initial.cells.has(place)) initial.cells.set(place, undefined);
+      for (const e of s.effects) if (s.own || e.target) now.set(e.place, e.v, !!e.target);
+    }
     for (const e of s.effects) if (s.own || e.target) written.add(e.place);
   }
   return { run, initial, written };
+}
+// The object and the key of a question whether something is there, or null.
+function askedFor(f) {
+  if (f[0] === 'in') return [f[2], f[1]];
+  if (f[0] !== 'call') return null;
+  return { hasOwn: [f[3], f[4]], hasOwnProperty: [f[2], f[3]] }[f[1]] ?? null;
+}
+// Places that a stretch was told are there. Nobody has to have read them: a variable can be written first.
+function foundIn({ conditions }, at) {
+  return conditions.flatMap(([f, answer]) => {
+    const [object, key] = ((answer && askedFor(f)) || []).map((g) => g && evaluate(g, at));
+    const isPlace = object instanceof Ref && object.what === 'object' && ['string', 'number'].includes(typeof key);
+    return isPlace && !(key in {}) ? [`${object.id}.${key}`] : [];
+  });
 }
 // Goes through runs that began at one address and gives what each address held and did: Map id -> instruction. An
 // address gets one entry for each version, if its code was changed between two visits.
@@ -34,7 +58,7 @@ export function instructionsOf(lifted, explained, runs, guests) {
   const ways = new Numbers();
   const visits = []; // One for each step: { node, way, step, id }
   const unexplained = new Set(); // Ids of the instructions that no formula explains
-  const fixed = new Fixed(starts, written);
+  const fixed = new Fixed(starts, written, lifted.steps);
   const blocksOf = new Map(
     [...explained.opcodes].map(([opcode, { blocks }]) => [
       opcode,
@@ -131,7 +155,9 @@ export function instructionsOf(lifted, explained, runs, guests) {
 // Objects that are found the same way during the whole run, such as the registers in `this.registers`, get one name,
 // and conditions on tables that never change are recognised.
 class Fixed {
-  constructor(starts, written) {
+  #held = null; // Numbers of the objects that were in a place in memory, or that went to a call or came from one
+  constructor(starts, written, steps) {
+    this.steps = steps;
     [{ run: this.run, initial: this.initial }] = starts;
     this.starts = starts;
     this.written = written;
@@ -175,8 +201,13 @@ class Fixed {
     };
   }
   // Whether a formula stands for one thing during the whole run.
-  isSet([op, name]) {
-    return op === 'object' || (op === 'var' && !this.written.has(name));
+  isSet([op, a, key]) {
+    if (op === 'object') return true;
+    if (op === 'var') return !this.written.has(a);
+    // Such as the scope around a scope.
+    if (op !== 'cell' || key[0] !== 'num' || !this.isSet(a)) return false;
+    const holders = this.starts.map((start) => this.#value(a, start));
+    return holders.every((v) => v instanceof Ref && !this.written.has(`${v.id}.${key[1]}`));
   }
   // Whether two formulas stand for different objects during the whole run.
   isApart(f, g) {
@@ -184,6 +215,15 @@ class Fixed {
     return this.starts.every((start) => {
       const [a, b] = [this.#value(f, start), this.#value(g, start)];
       return a instanceof Ref && b instanceof Ref && a.id !== b.id;
+    });
+  }
+  // Whether only the interpreter has this object, such as its stack: then no value of the program can be it.
+  isKept(f) {
+    if (f[0] === 'cell' || !this.isSet(f)) return false;
+    this.#held ??= heldIn(this.steps);
+    return this.starts.every((start) => {
+      const v = this.#value(f, start);
+      return v instanceof Ref && !this.#held.has(v.id) && !this.#held.has(str(f));
     });
   }
   // Whether a formula, with the operands of an address filled in, reads only what nothing ever writes. That makes it
@@ -199,6 +239,22 @@ class Fixed {
     if (f[0] === 'call') return f.slice(2).every((a) => !Array.isArray(a) || this.isTable(a));
     return COMPARES.has(f[0]) && f.slice(1).every((a) => this.isTable(a));
   }
+}
+function heldIn(steps) {
+  const held = new Set();
+  const hold = (v) => v instanceof Ref && held.add(v.id);
+  for (const { stretches } of steps) {
+    for (const s of stretches) {
+      for (const [place, v] of s.reads) if (/^(\d|global)/.test(place ?? '')) hold(v);
+      for (const e of s.effects) if (e.target) hold(e.v);
+      for (const [, v] of s.aside) hold(v);
+      for (const { f, v } of s.calls) {
+        hold(v);
+        for (const given of f.slice(3)) held.add(str(given));
+      }
+    }
+  }
+  return held;
 }
 const pathsOf = (n) => (n.paths ??= new Map());
 class Numbers {

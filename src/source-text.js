@@ -312,6 +312,7 @@ class Writer {
     if (op === 'method') return `${this.#text(args[0], POSTFIX)}.${name}(${list(args.slice(1))})`;
     if (op === 'function') return `${name}(${list(args)})`;
     if (op === 'new') return `new ${name}(${list(args)})`;
+    if (op === 'encode') return `new TextEncoder().encode(${list(args)})`;
     if (op === 'spread') return `[...${this.#text(args[0], 1)}]`;
     if (op === 'String') return `String(${list(args)})`;
     if (op === 'imul') return `Math.imul(${list(args)})`;
@@ -378,7 +379,7 @@ const RESERVED = new Set(
   ),
 );
 
-function literal(v) {
+export function literal(v) {
   if (typeof v === 'string')
     return JSON.stringify(v).replace(/[\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16)}`);
   if (typeof v !== 'number') return typeof v === 'bigint' ? `${v}n` : String(v);
@@ -387,10 +388,11 @@ function literal(v) {
   return isRound ? `${v < 0 ? '-' : ''}0x${Math.abs(v).toString(16)}` : String(v);
 }
 // What stood in a list or an object before.
-function written({ first, order, isList, kind, entries = [], args }, textOf) {
+function written({ first, order, isList, kind, size = 0, entries = [], args }, textOf) {
   const keys = [...new Set([...(order ?? Object.keys(first)), ...entries])];
   const isRow = keys.every((k, n) => k === String(n));
-  if (kind) return `new ${KINDS[kind].name}(${keys.length ? `[${keys.map((k) => literal(first[k])).join(', ')}]` : 0})`;
+  if (kind)
+    return `new ${KINDS[kind].name}(${keys.length ? `[${keys.map((k) => literal(first[k])).join(', ')}]` : size})`;
   const value = (k) => {
     if (entries.includes(k)) return textOf(args[entries.indexOf(k)]);
     return first[k] !== null && typeof first[k] === 'object' ? JSON.stringify(first[k]) : literal(first[k]);

@@ -16,8 +16,8 @@ export function sliceSource(opened, page) {
   }
   const numbered = items.map((i) => ({ ...i, event: opened.eventOf(i) }));
   const totals = opened.session.totals.filter((t) => !t.world && ids.has(t.page));
-  const { least } = opened.session;
-  return { items: numbered, totals, least, site: chosen[0].url, uploads, zero: opened.started };
+  const { least, untold } = opened.session;
+  return { items: numbered, totals, least, untold, site: chosen[0].url, uploads, zero: opened.started };
 }
 
 // The rows of one question: a slice, or a difference when a second stretch or recording is named.

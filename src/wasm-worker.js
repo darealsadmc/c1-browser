@@ -11,7 +11,9 @@ const JOBS = {
   check: (m, { from = 0, count = Infinity, seconds, ...options }) => {
     const end = Date.now() + seconds * 1000;
     const all = m.functions.filter((f) => !f.import && f.index >= from).map((f) => f.index);
-    const total = { functions: {}, runs: 0, stopped: 0, cutOff: 0, nanBytes: 0, wrong: [], notRun: [], ways: 0 };
+    const total = { functions: {}, runs: 0, stopped: 0, cutOff: 0, nanBytes: 0, wrong: [], notRun: [] };
+    const reached = new Set(); // A function is also reached from those of other groups
+    let of = new Map();
     let done = 0;
     const GROUP = 20;
     while (done < Math.min(count, all.length) && (done === 0 || Date.now() < end)) {
@@ -21,10 +23,16 @@ const JOBS = {
       for (const key of ['runs', 'stopped', 'cutOff', 'nanBytes']) total[key] += counts[key];
       total.wrong.push(...wrong);
       total.notRun.push(...notRun);
-      total.ways += ways.reached;
+      for (const way of ways.reached) reached.add(way);
+      ({ of } = ways);
       done += only.size;
     }
-    return { ...total, looked: done, next: all[done] ?? null };
+    const ways = all.slice(0, done).flatMap((index) => {
+      const { from: first, to } = of.get(index) ?? { from: 0, to: 0 }; // Without one it has no readable form
+      const numbers = Array.from({ length: to - first }, (_, n) => first + n);
+      return to > first ? [{ index, all: numbers.length, reached: numbers.filter((n) => reached.has(n)).length }] : [];
+    });
+    return { ...total, ways, looked: done, next: all[done] ?? null };
   },
 };
 

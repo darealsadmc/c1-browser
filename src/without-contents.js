@@ -4,8 +4,8 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { coveredBy, isOwnLiteral } from './own-words.js';
 import { BROWSER } from './standard.js';
-import { KIND, tokenize } from './tokens.js';
 import { KEYS } from './untrusted.js';
 
 // What an agent can ask here, and with which arguments. Asking for a text would tell whether it is there, and reading
@@ -35,37 +35,6 @@ export function askable(name, input) {
   if (other) throw refuse(`cannot take ${other} here`);
 }
 
-// Pieces of C1's own sentences, from its source: the only free text that is passed on.
-const PIECE = 5; // Letters. "Event " is one.
-let phrases;
-const literals = new Set(); // whole ones, also single words
-function ownPhrases() {
-  if (phrases) return phrases;
-  phrases = new Map(); // The first letters -> pieces
-  const add = (text) => {
-    if (text.length < PIECE || !text.includes(' ')) return;
-    const key = text.slice(0, PIECE);
-    if (!phrases.has(key)) phrases.set(key, new Set());
-    phrases.get(key).add(text);
-  };
-  const folder = import.meta.dirname;
-  for (const file of fs.readdirSync(folder).filter((f) => f.endsWith('.js'))) {
-    const text = fs.readFileSync(path.join(folder, file), 'utf8');
-    const { size, starts, ends, kinds } = tokenize(text);
-    for (let n = 0; n < size; n++) {
-      if (kinds[n] !== KIND.string && kinds[n] !== KIND.template) continue;
-      const quotes = kinds[n] === KIND.string ? /^['"]|['"]$/g : /^`|`$/g;
-      const piece = text
-        .slice(starts[n], ends[n])
-        .replace(quotes, '')
-        .replace(/\\(['"`\\])/g, '$1');
-      if (kinds[n] === KIND.string) literals.add(piece);
-      add(piece);
-    }
-  }
-  return phrases;
-}
-
 // The names of API calls come from the browser's own interfaces. Only the window has names a page made as well. There
 // only these count: the ones the recorder watches (engine/api_calls.h) and those of standard.js.
 const ON_WINDOW = new Set([
@@ -86,23 +55,6 @@ const isApi = {
 };
 
 const LONG_ENOUGH = 8; // Letters. The digests of shorter texts could be collected like an alphabet.
-// The pieces of `own` that cover most of a text: [{ at, piece }]. A long one at the front could tear the next apart.
-function coveredBy(own, text) {
-  const best = new Uint32Array(text.length + 1);
-  const chosen = new Array(text.length);
-  for (let at = text.length - 1; at >= 0; at--) {
-    best[at] = best[at + 1];
-    for (const piece of own.get(text.slice(at, at + PIECE)) ?? []) {
-      if (!text.startsWith(piece, at) || piece.length + best[at + piece.length] <= best[at]) continue;
-      best[at] = piece.length + best[at + piece.length];
-      chosen[at] = piece;
-    }
-  }
-  const out = [];
-  for (let at = 0; at < text.length; at += chosen[at]?.length ?? 1) if (chosen[at]) out.push({ at, piece: chosen[at] });
-  return out;
-}
-
 const FULL = /^\d{4}-\d\d-\d\dT[\d:.]+Z$/;
 // Fields with words from a short list of C1's own, or in a form that has no room for a text.
 const FORMS = {
@@ -121,8 +73,9 @@ const FORMS = {
   error: /^net::ERR_[A-Z_]+$/,
   fetch: /^\d+\.\d+$/,
   opcode: /^\d+'\d+$/,
-  verdict: /^(untested|passed \d+ cases?|refuted in \d+ steps|not explained)$/,
+  verdict: /^(proven|refuted|tested|open|untested|passed \d+ cases?|refuted in \d+ steps|not explained)$/,
   recipe: /^[a-z-]{3,20}$/,
+  step: /^\d+(\.\d+)?$/,
   tool: /^[a-z_]{2,20}$/,
 };
 const wordsOf = (text) => new Set(text.split(' '));
@@ -141,7 +94,7 @@ const LISTED = {
   role: wordsOf('position program stack registers variables memory output pointer counter key handlers unknown object'),
   by: wordsOf('script server unknown'),
   is: wordsOf('changed gone added'),
-  part: wordsOf('body address'),
+  part: wordsOf('body address message'),
 };
 // What C1 calls the fields of something a page wrote, beside KEYS.
 const OWN_FIELDS = new Set([...KEYS, 'fn', 'refs', 'checks', 'earlier', 'does']);
@@ -169,7 +122,7 @@ export class Withheld {
 
   // A sentence of ours that quotes a page keeps our words and loses the quotation.
   #sentence(text, asked = new Set()) {
-    const pieces = coveredBy(ownPhrases(), text);
+    const pieces = coveredBy(text);
     const out = [];
     let begin = 0; // of what is not ours
     const hold = (end) => {
@@ -190,7 +143,7 @@ export class Withheld {
   #string(key, text) {
     if (Object.hasOwn(LISTED, key) && LISTED[key].has(text)) return text;
     if (FORMS[key]?.test(text)) return text;
-    if (WORD.has(key) && ownPhrases() && literals.has(text)) return text;
+    if (WORD.has(key) && isOwnLiteral(text)) return text;
     return this.#sentence(text);
   }
 

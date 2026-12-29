@@ -97,7 +97,7 @@ export function agents(app, now, { claude, did = [] } = {}) {
       el('p', { class: 'soft' }, LEVELS.find(([name]) => name === level)?.[2] ?? ''),
       app.refused && el('p', { class: 'bad', role: 'alert' }, app.refused)),
     redaction(app, now),
-    level === 'ask' && siteList(app, now, 'sites', { title: 'Allowed sites', verb: 'Allow' }),
+    level !== 'off' && siteList(app, now, 'sites', { title: 'Allowed sites', about: level === 'ask' ? undefined : 'opened without asking you, also after the agent has read a page', verb: 'Allow' }),
     level !== 'off' && siteList(app, now, 'hidden', { title: 'Hidden sites', about: 'left out of every answer to an agent', verb: 'Hide' }),
     connection(app, claude),
     deeds(app, did));

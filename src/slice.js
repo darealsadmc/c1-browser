@@ -16,7 +16,7 @@ const kindOf = (items, kind) => items.filter((i) => i.kind === kind);
 const group = (list, keyOf) => [...Map.groupBy(list, keyOf)];
 
 const CALLS =
-  'calls_are says how good this number of the engine is. at least: the page process ended or lost records before it was written, the recording is older than last numbers, or the stretch cuts a second in which it changed';
+  'calls_are says how good this number of the engine is. at least: the page process lost records or ended before it could write the last second of calls, the recording is older than last numbers, or the stretch cuts a second in which it changed';
 const SEEN = 'at least; calls whose caller is known, which are the first 2,000 of an API on a thread';
 const DIGEST = 'SHA-256 of each request body, as far as it was recorded';
 
@@ -27,24 +27,31 @@ export const VIEWS = {
     units: {
       calls: CALLS,
       calls_with_caller: SEEN,
-      values: 'different values given back',
-      call_sites: 'different lines that called it',
+      values: 'different values given back; absent when the calls were only counted',
+      call_sites: 'different lines that called it; absent when the calls were only counted',
     },
     page: [],
-    rows({ items, totals, open, least, end }) {
+    rows({ items, totals, open, least, untold, end }) {
       const counted = new Map(group(totals, (t) => t.name).map(([name, list]) => [name, sum(list, (t) => t.n)]));
-      const unsure = new Set(open.concat(totals.filter((t) => least?.has(t.pid))).map((t) => t.name));
-      return group(kindOf(items, 'take'), reading).map(([api, list]) => {
+      const isLeast = ({ pid, name }) =>
+        least?.has(pid) && (least.get(pid) !== 'ended' || !untold?.has(pid) || untold.get(pid).has(name));
+      const unsure = new Set(open.concat(totals.filter(isLeast)).map((t) => t.name));
+      const seenBy = Map.groupBy(kindOf(items, 'take'), reading);
+      const groups = new Map(open.concat(totals).map((t) => [t.name, t.group]));
+      return [...new Set([...seenBy.keys(), ...groups.keys()])].map((api) => {
+        const list = seenBy.get(api) ?? [];
         const seen = allCallsIn(list, end);
         const exact = counted.has(api) && !unsure.has(api) && seen <= counted.get(api);
         return {
           api,
-          category: list[0].group,
+          category: list[0]?.group ?? groups.get(api),
           calls: Math.max(seen, counted.get(api) ?? 0),
           calls_are: exact ? 'exact' : 'at least',
           calls_with_caller: seen,
-          values: new Set(list.map((i) => i.value)).size,
-          call_sites: new Set(list.map((i) => whereOf(i.who))).size,
+          ...(list.length && {
+            values: new Set(list.map((i) => i.value)).size,
+            call_sites: new Set(list.map((i) => whereOf(i.who))).size,
+          }),
         };
       });
     },
@@ -202,9 +209,8 @@ export const COMPARED = Object.keys(VIEWS).filter((v) => VIEWS[v].key);
 const keyOf = (view, row) => JSON.stringify(VIEWS[view].key.map((k) => row[k]));
 const drop = (row) => Object.fromEntries(Object.entries(row).filter(([, v]) => v !== undefined));
 
-// source: { items, totals, least: pid -> why, site, uploads: event -> digest, zero: the date of 0 ms }. `from` is
-// inside the
-// stretch and `to` is not.
+// source: { items, totals, least: pid -> why, untold: pid -> names, site, uploads: event -> digest, zero: the date of
+// 0 ms }. `from` is inside the stretch and `to` is not.
 export function slice(source, view, { from = 0, to = Infinity } = {}) {
   if (!Object.hasOwn(VIEWS, view))
     throw new Error(`There is no view "${view}". Views: ${Object.keys(VIEWS).join(', ')}`);

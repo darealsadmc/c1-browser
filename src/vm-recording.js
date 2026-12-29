@@ -1,9 +1,14 @@
 // Opens a recording that holds every step of V8 (engine/v8/steps.h) and lifts the VM in it.
 import fs from 'node:fs';
 import { chooseVm, judge, noProgram, readingOf } from './candidates.js';
+import { explain } from './explain.js';
+import { lift } from './lift.js';
 import { canRun, resultOf } from './run-script.js';
 import { sourceOf, traceOf } from './step-traces.js';
 import { TracedVm, dispatchOf } from './traced-vm.js';
+
+const MOVED =
+  'when the script ran again its VM stood at another place, so there is no copy of the program: instructions that never ran are missing'; // prettier-ignore
 
 // Traces twice: the second time with a copy of the program, once it is known which bytecode reads it. `trace` runs
 // the script and gives the records of its threads.
@@ -30,13 +35,23 @@ async function vmOf(records, { dispatcher, fetch, choices = new Map() }, again) 
   const { chosen, others } = choice;
   if (!chosen && others.length) throw noProgram(choice);
   const reading = chosen && readingOf(choice);
-  const { fetch: tag } = chosen?.dispatch ?? {};
   // The copy in the trace is of the program of the first place.
-  const isOther = chosen && chosen.number > 1 && tag;
-  const vm = isOther
-    ? new TracedVm(await again(tag), chosen.number, tag)
-    : new TracedVm(records, 1, undefined, undefined, chosen);
-  return Object.assign(vm, { reading });
+  const isOther = chosen?.number > 1 && chosen.dispatch.fetch;
+  const vm = (isOther && (await withItsProgram(chosen.dispatch, again))) || asTraced(records, chosen);
+  return Object.assign(vm, { reading, isWithoutCopy: isOther && vm.records === records });
+}
+
+const asTraced = (records, lifted) => new TracedVm(records, 1, undefined, undefined, lifted);
+
+// The same place in a trace with a copy of the program it reads, or null: a loader can put the VM somewhere else in the
+// source each time, and then no copy was made.
+async function withItsProgram({ site, fetch }, again) {
+  const records = await again(fetch);
+  const found = records && dispatchOf(records, { fetch });
+  const same = found && [found, ...found.others].find((d) => d.site === site);
+  if (!same) return null;
+  const lifted = lift(records, { dispatch: { ...same, plain: found.plain } });
+  return lifted.steps.length ? asTraced(records, { lifted, explained: explain(lifted) }) : null;
 }
 
 // Writes the recording with every step of a script, and the program of its VM, to a file: what the VM view of the C1
@@ -90,6 +105,7 @@ export function vmOpener(store, hidden = () => [], alone = (job) => job(), resol
         const isLast = n + 1 === layer;
         vm = await vmOf(found[0], { choices: isLast ? choices : undefined }, async (tag) => (await trace(tag))[0]);
       }
+      if (vm.isWithoutCopy) said.add(MOVED);
       last = { key, vm: Object.assign(vm, { threads, notes: [...said] }) };
     }
     return last.vm;

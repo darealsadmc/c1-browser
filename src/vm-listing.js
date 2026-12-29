@@ -177,7 +177,9 @@ export function opcodeRows(vm, run, other, opcode) {
   const says = printer(code.names);
   const makings = makingsOf(vm);
   const nameOf = placeNames(code, vm.lifted.runs[run - 1].memory);
-  const all = opcodeTable(vm.explained).filter((o) => opcode === undefined || Number.parseFloat(o.opcode) === opcode);
+  // 9 is also 9'1, the same number after its handler was replaced. A handler can have a name instead of a number.
+  const isAsked = (o) => o.opcode === opcode || String(o.opcode).replace(/'\d+$/, '') === String(opcode);
+  const all = opcodeTable(vm.explained).filter((o) => opcode === undefined || isAsked(o));
   const rows = Map.groupBy(listingRows(vm, run, other), (r) => r.opcode);
   const openIn = (o) => [...new Set((rows.get(String(o.opcode)) ?? []).flatMap((r) => r.open))];
   return all.map((o) => ({

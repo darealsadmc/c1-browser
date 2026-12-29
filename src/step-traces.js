@@ -7,11 +7,12 @@ import { promisify } from 'node:util';
 import { findRecording } from './opened.js';
 import { recordBytes } from './record-writer.js';
 import { readRecording, RecordingReader } from './recording.js';
+import { leftNote } from './replay.js';
 import { Threads } from './step-threads.js';
 import { traceRun } from './trace-run.js';
 
 const PIECE = 8 << 20;
-const HOOK = () => process.env.C1_HOOK ?? 'C:/src/c1/hook-test';
+const HOOK = () => process.env.C1_HOOK ?? 'C:/src/c1/hook-test-engine';
 const PATIENCE = 60_000;
 const LARGEST = 1 << 28; // Characters the test program may print
 const MEGABYTES = 200; // For each thread of a page. A step takes about 3 bytes
@@ -101,9 +102,8 @@ async function replayOf(store, { instance, script, hidden, keep }, fetch) {
   if (keep) fs.writeFileSync(keep, bytes);
   const threads = new Threads(hidden);
   recording.records.forEach((r) => threads.take(r));
-  const notes = [
-    ...(replay && !replay.same ? ['the replay left the recorded way, so this may not be what ran then'] : []),
-  ];
+  const left = leftNote(replay);
+  const notes = [...(left ? [left] : [])];
   const found = threads.sorted();
   found.notes.unshift(...notes);
   return found;

@@ -41,7 +41,15 @@ test('two sites under one public ending are not the same site', () => {
   assert.equal(partyOf('https://cdn.a.onrender.com/', 'https://a.onrender.com/'), 'first');
   assert.equal(partyOf('https://x.b.ck/', 'https://x.a.ck/'), 'third');
   assert.equal(partyOf('https://a.www.ck/', 'https://www.ck/'), 'first');
-  assert.equal(partyOf('http://127.0.0.1:2/', 'http://127.0.0.1:1/'), 'third');
+  assert.equal(partyOf('http://127.0.0.2/', 'http://127.0.0.1/'), 'third');
   for (const url of ['', undefined, 'data:text/plain,x', 'blob:https://a.example/1'])
     assert.equal(partyOf(url), undefined);
+});
+
+// The browser does not count the port when it says what one site is, for cookies too.
+test('the port of an address of numbers plays no part', () => {
+  assert.equal(partyOf('http://10.0.0.1:8080/x', 'http://10.0.0.1/'), 'first');
+  assert.equal(partyOf('http://10.0.0.1/x', 'http://10.0.0.1:81/'), 'first');
+  assert.equal(partyOf('http://[::1]:8080/x', 'http://[::1]/'), 'first');
+  assert.notEqual(partyOf('http://10.0.0.2/x', 'http://10.0.0.1/'), 'first');
 });

@@ -344,7 +344,7 @@ export function vmVerbs(store, { str, int, hidden, alone, traces: open = vmOpene
         ),
         as: str('What a value is, if values is wrong: SLOT=ROLE, several with commas, such as #17=stack,s0.4=position'),
         run: int('Which run of the VM, from 1. Default 1'),
-        opcode: int('Only this opcode', 0),
+        opcode: str('Only this opcode: its number, or the name of its handler'),
         dispatcher: int('Which dispatcher when there are several, from 1, the most used first. Default 1', 1, 100),
         fetch: str(
           'Where the VM reads its program, if the finder is wrong: START.OFFSET, the begin of the function in the script and the bytecode in it, as summary shows it',

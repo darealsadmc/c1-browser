@@ -5,7 +5,8 @@
 import { digestIn, digests } from './digests.js';
 import { fieldsOf, headFieldsOf, spelled, uploadOf } from './sent.js';
 import { Beginnings, mayBeAddress, wasmFields } from './wasm-fields.js';
-import { fromBase64, leaves, plainBase64, readable, textOf } from './unwrap.js';
+import { fromBase64, plainBase64 } from './byte-text.js';
+import { leaves, readable, textOf } from './unwrap.js';
 
 export const PACKING = 'Packing';
 const BEGINNING = 'its beginning';

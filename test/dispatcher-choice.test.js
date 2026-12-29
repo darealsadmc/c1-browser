@@ -2,7 +2,7 @@
 // the program: run on the recorded input, it gives what the script gave.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { chooseVm } from '../src/candidates.js';
+import { chooseVm, readingOf } from '../src/candidates.js';
 import { decompile } from '../src/decompile.js';
 import { resultOf } from '../src/run-script.js';
 import { run, skip } from './hook.js';
@@ -51,4 +51,61 @@ test('the program is shown, not the loop that decodes it', { skip }, async () =>
 test('a decoder that stops at a foreign letter is not taken for the program', { skip }, async () => {
   const { got, result } = await shown('if (c < 0) break;');
   assert.equal(got, result);
+});
+
+// ((input * 3) + input) and so on. The same program, called with a number and with values that count as nothing.
+const simple = (input) => `(function (input) {
+  var code = [0, 1, 3, 3, 1, 4, 2, 0, 2, 1, 2, 3, 0, 2, 1, 9, 2, 4], stack = [], at = 0;
+  while (true) {
+    switch (code[at++]) {
+      case 0: stack.push(input); break;
+      case 1: stack.push(code[at++]); break;
+      case 2: stack.push(stack.pop() + stack.pop()); break;
+      case 3: stack.push(stack.pop() * stack.pop()); break;
+      case 4: return stack.pop();
+    }
+  }
+})(${input})`;
+for (const input of ['5', '0', 'null', 'false']) {
+  test(`a VM that was given ${input} is a VM`, { skip }, async () => {
+    const { recording } = await run(simple(input), true, undefined, ['--steps']);
+    const reading = readingOf(await chooseVm(recording.records, resultOf));
+    assert.equal(reading.state, 'checked', reading.candidates[0]?.dropped);
+  });
+}
+
+// Four times (x + 7) * 3 + 5: each handler stands in an object with other things, and the number picks the object.
+const boxed = (take) => `(function (input) {
+  var code = [1, 7, 2, 1, 3, 3, 1, 5, 2, 0, 4], stack = [input], at = 0, rounds = 4, out;
+  var ops = [
+    { name: 'again', run: function () { if (--rounds) at = 0; } },
+    { name: 'number', run: function () { stack.push(code[at++]); } },
+    { name: 'add', run: function () { stack.push(stack.pop() + stack.pop()); } },
+    { name: 'multiply', run: function () { stack.push(stack.pop() * stack.pop()); } },
+    { name: 'end', run: function () { out = stack.pop(); at = -1; } },
+  ];
+  while (at >= 0) ${take};
+  return out;
+})(987654)`;
+for (const [how, take] of Object.entries({
+  'called on it': 'ops[code[at++]].run()',
+  'taken out before': '{ var op = ops[code[at++]], run = op.run; run(); }',
+})) {
+  test(`a handler in an object is found, ${how}`, { skip }, async () => {
+    const { recording } = await run(boxed(take), true, undefined, ['--steps']);
+    const reading = readingOf(await chooseVm(recording.records, resultOf));
+    assert.equal(reading.state, 'checked', JSON.stringify(reading));
+  });
+}
+
+test('a list of objects with one method is no VM', { skip }, async () => {
+  const source = `(function () {
+    class Point { constructor(x) { this.x = x; } add(d) { this.x += d; return this.x; } }
+    const all = [3, 1, 4, 1, 5, 9, 2, 6].map((x) => new Point(x)), order = [0, 3, 1, 2, 5, 4, 7, 6];
+    let sum = 0;
+    for (let k = 0; k < 6; k++) for (const n of order) sum += all[n].add(k);
+    return sum;
+  })()`;
+  const { recording } = await run(source, true, undefined, ['--steps']);
+  assert.equal(readingOf(await chooseVm(recording.records, resultOf)).state, 'none');
 });

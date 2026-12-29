@@ -5,8 +5,11 @@
 // Two rules work together: what stands under a telling name is hidden there, and a value known from any recording is
 // hidden wherever it turns up, however it is written.
 import { unpack } from './platform.js';
-import { isStore, SECRET_HEADER, SecretSources } from './secret-sources.js';
+import { isOwnAt } from './own-words.js';
+import { isStore, SECRET_HEADER, SecretSources, tagsOf } from './secret-sources.js';
 import { SecretValues } from './secret-values.js';
+import { FIELD_NAMES } from './field-names.js';
+import { isOrigin } from './untrusted.js';
 import { leavesNow } from './unwrap.js';
 
 const NAME = String.raw`[\w.$\-\[\]%]*(?:passw(?:or)?d|passphrase|passcode|pwd|cvv|cvc|card[_-]?num(?:ber)?)[\w\-\]%]*`;
@@ -47,13 +50,24 @@ export function learnNamed(values, text) {
   for (const { at, text: value } of leavesNow(text, unpack, Infinity)) if (KEYED.test(at)) values.addNamed(value);
 }
 
+const OWN = new Set(FIELD_NAMES);
+
 export class Secrets {
   #values = new SecretValues();
   #sources = new SecretSources(this.#values, (text) => learnNamed(this.#values, text));
 
-  /** Before an answer is hidden: collects what the recordings behind it hold. */
-  learn(store, input, live) {
+  #options = { isFree: isOwnAt };
+
+  /**
+   * Before an answer is hidden: collects what the recordings behind it hold. `names` are the recordings and files the
+   * answer is about, if that is known.
+   */
+  learn(store, input, live, names) {
     this.#sources.read(store, input, live);
+    this.#options = { isFree: isOwnAt, about: names && tagsOf(store, names, live) };
+  }
+  #hidden(text) {
+    return this.#values.hide(text, markOf, this.#options);
   }
 
   /**
@@ -113,11 +127,15 @@ export class Secrets {
   }
 
   #known(x) {
-    if (typeof x === 'string') return this.#values.hide(x, markOf);
-    if (typeof x === 'number') return this.#values.hide(String(x), markOf) === String(x) ? x : markOf(String(x).length);
+    if (typeof x === 'string') return this.#hidden(x);
+    if (typeof x === 'number') return this.#hidden(String(x)) === String(x) ? x : markOf(String(x).length);
     if (Array.isArray(x)) return this.#spelledOut(x) ? [markOf(x.length)] : x.map((v) => this.#known(v));
     if (!isMap(x)) return x;
-    return Object.fromEntries(Object.entries(x).map(([key, v]) => [this.#values.hide(key, markOf), this.#known(v)]));
+    // The mark that says who wrote a text stays, whatever a page stored: without it a model takes the text for ours.
+    const said = (key, v) => (key === 'source' && isOrigin(v) ? v : this.#known(v));
+    return Object.fromEntries(
+      Object.entries(x).map(([key, v]) => [OWN.has(key) ? key : this.#hidden(key), said(key, v)]),
+    );
   }
   // A text given as a list of its characters or of their codes.
   #spelledOut(list) {
@@ -125,6 +143,6 @@ export class Secrets {
     const isCodes = list.every((v) => Number.isInteger(v) && v >= 0 && v < 0x10000);
     if (!isCodes && !list.every((v) => typeof v === 'string' && v.length === 1)) return false;
     const text = isCodes ? list.map((v) => String.fromCharCode(v)).join('') : list.join('');
-    return this.#values.hide(text, markOf) !== text;
+    return this.#hidden(text) !== text;
   }
 }

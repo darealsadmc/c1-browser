@@ -89,3 +89,18 @@ test('steps go to the browser on every level that has a way in, and never hold u
   await assert.rejects((await open()).open('https://www.bank.example/'), /hidden www.bank.example/);
   assert.deepEqual(readRights('Z:/nowhere').hidden, []);
 });
+
+test('a question says what the agent looks at, also when it was cut', () => {
+  const look = (input) =>
+    deedOf('step', JSON.stringify({ tool: 'why', note: JSON.stringify(input).slice(1, 160) })).look;
+  assert.deepEqual(look({ recording: 'live', event: 12 }), { recording: 'live', event: 12 });
+  assert.deepEqual(look({ recording: 'live', script: 3, line: 4, column: 5 }), { recording: 'live', script: 3, line: 4, column: 5 }); // prettier-ignore
+  const long = { recording: 'live', event: 7, question: 'x'.repeat(200) };
+  assert.deepEqual(look(long), { recording: 'live', event: 7 });
+  assert.equal(look({ recording: 'live', about: '"event":5,"script":6' }), undefined, 'a text is no number');
+  // A number at the end that may go on is not known.
+  const cut = { recording: 'live', a: 'x'.repeat(118), event: 1234567890 };
+  assert.equal(JSON.stringify(cut).slice(1, 160).at(-1) >= '0', true);
+  assert.equal(look({ event: 5 }), undefined, 'nobody knows of which recording');
+  assert.equal(look({ recording: 'live' }), undefined);
+});

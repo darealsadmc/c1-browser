@@ -2,7 +2,8 @@
 // and gives bytes; what is a list or an object is given as JSON text. Runs in the C1 page as well.
 import { digests } from './digests.js';
 import { Buffer, unpackLater } from './platform.js';
-import { fromBase64, textOf } from './unwrap.js';
+import { fromBase64 } from './byte-text.js';
+import { textOf } from './unwrap.js';
 
 const STANDARD = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 const bytesOf = (text) => new TextEncoder().encode(text);

@@ -163,7 +163,8 @@ out of every answer. What an agent did and asked for stands in the recording as 
 - **What our server refuses** (`src/channel.js`): sites outside the list on `ask`. The browser does not check that itself yet, so another
   program of the same user that opens the pipe is not held by the list.
 - **Looking** uses the accessibility outline (`src/control.js`): no script runs in the page and text that nobody sees is left out.
-- **Acting** makes the tab say that it is automated (`navigator.webdriver`). Reading does not.
+- **`navigator.webdriver` is always false**, also in a tab that an agent acts in and in a browser without a window. It is Chromium's own
+  answer, given by how the browser is started, and no hook in the page. Clicks and typing are not made to look like a person's.
 - **C1's own tools** (`src/tool-verbs.js`): one word on the pipe, `C1.order`, takes the orders the C1 page gives, except changing rights.
 
 ## Pages must not talk to agents

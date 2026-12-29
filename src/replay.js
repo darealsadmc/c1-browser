@@ -85,6 +85,18 @@ export function judge(store, source, file) {
   return { able: true, exact: source.exact, ...report, order };
 }
 
+// For everything that is read out of a replay which did not go as the recording, in numbers only. Null when it did.
+export function leftNote(report) {
+  if (!report || report.same) return null;
+  const so = 'so this may not be what ran then';
+  if (!report.able) return `the replay could not give back recorded answers, ${so}`;
+  const { handedBack, calls, real, left, exact } = report;
+  if (!real && !left) return `the replay left the recorded way, ${so}`;
+  const old = exact ? '' : '; the recording is from an older browser and does not hold every answer';
+  const more = left ? `; ${left} recorded ones were not asked for` : '';
+  return `the replay left the recorded way: ${handedBack} of ${calls} answers came from the recording and ${real} from this browser${more}${old}, ${so}`;
+}
+
 const times = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 // What a page can read without the recording knowing of it, as far as somebody found it: docs/REPLAY.md, "What is not
 // recorded".

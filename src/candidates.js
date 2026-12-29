@@ -22,6 +22,9 @@ const WHY = {
   list: 'it goes through a list once and straight on, as flattened code does',
 };
 
+const TEXT =
+  'it reads each list once, one piece after another, and most of the numbers do the same, as the letters of a text do';
+
 /** The share of the steps of V8 that ran inside the runs, from the moment when the first of them began. */
 export function workOf({ runs, steps, total }) {
   const outer = runs.filter((r) => !r.parent);
@@ -30,9 +33,24 @@ export function workOf({ runs, steps, total }) {
   return inside / Math.max(1, total - outer[0].from);
 }
 
-// Its first run began with empty values and called nobody, so it gives the same each time.
-const takesNothing = ({ params }, { steps }) =>
-  params.every(({ value }) => !value) && steps.every((s) => s.stretches.every((x) => !x.calls.length));
+// Its first run began with nothing but values that its own code sets, such as `var bits = 0`, and called nobody, so it
+// gives the same each time. An input can be 0 or null as well.
+const takesNothing = ({ params }, { steps, runs: [{ asWritten }] }) =>
+  params.every(({ value, f }) => !value && f?.[0] === 'var' && asWritten.has(f[1])) &&
+  steps.every((s) => s.stretches.every((x) => !x.calls.length));
+
+// A reader of data goes through its list from the beginning to the end as well.
+function askStraight(one, { hasOperands, isOneByOne, programs }, made) {
+  const { verdict: result, why } = one.tried;
+  const straight = 'it read its list once from the beginning to the end';
+  if (takesNothing(made, one.lifted))
+    one.against.push(`${straight} and took nothing from outside, so it only unpacks what the list holds`);
+  else if (result === 'stopped' && !hasOperands)
+    one.against.push(`${straight}, no instruction took an operand, and ${why}`);
+  else if (result === 'stopped') one.doubts.push(straight);
+  if (isOneByOne && programs > 1)
+    one.doubts.push(`it read ${programs} lists, each from one piece to the next, so it may be a reader of texts`);
+}
 
 /**
  * Asks the questions of one place: { dispatch, lifted, explained, verdict, work, tried, against, doubts }. `against`
@@ -42,8 +60,14 @@ export async function judge(records, dispatch, runScript, known = {}) {
   const { lifted = lift(records, { dispatch }) } = known;
   const one = { dispatch, lifted, against: [], doubts: [], work: 0, tried: null };
   if (!lifted.steps.length) return { ...one, against: ['no instruction could be cut out'] };
-  const { verdict, back, hasOperands } = isVm(lifted);
+  // What was counted at this place and not cut out has become a part of the instruction before. The formula of that one
+  // is right for the recorded input, so its result says nothing.
+  const missing = dispatch.count - lifted.cut;
+  if (missing > 0) one.against.push(`${missing} of its ${dispatch.count} steps could not be told apart from the one before`); // prettier-ignore
+  const signs = isVm(lifted);
+  const { verdict, back, isText } = signs;
   one.work = workOf(lifted);
+  if (isText) return { ...one, verdict, explained: known.explained, against: [TEXT] };
   if (WHY[verdict]) return { ...one, verdict, explained: known.explained, against: [WHY[verdict]] };
   const { explained = explain(lifted) } = known;
   const made = decompile(lifted, explained);
@@ -51,15 +75,7 @@ export async function judge(records, dispatch, runScript, known = {}) {
   const { verdict: result, why } = one.tried;
   if (result === 'other' || result === 'nothing') one.against.push(why);
   if (result === 'stopped') one.doubts.push(`its result could not be checked: ${why}`);
-  // A reader of data goes through its list from the beginning to the end as well.
-  if (!back) {
-    const straight = 'it read its list once from the beginning to the end';
-    if (takesNothing(made, lifted))
-      one.against.push(`${straight} and took nothing from outside, so it only unpacks what the list holds`);
-    else if (result === 'stopped' && !hasOperands)
-      one.against.push(`${straight}, no instruction took an operand, and ${why}`);
-    else if (result === 'stopped') one.doubts.push(straight);
-  }
+  if (!signs.back) askStraight(one, signs, made);
   if (one.work < HALF) {
     const elsewhere = `${percent(1 - one.work)} of what the script did from then on happened outside of it`;
     // One that went back in its list is a program, but it can be a small part of a page.

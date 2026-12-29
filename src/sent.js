@@ -1,7 +1,8 @@
 // What a request, cookie or message holds, field by field, with everything that wraps it opened.
-import { Buffer, unpackLater } from './platform.js';
+import { Buffer } from './platform.js';
+import { plainBase64 } from './byte-text.js';
 import { cookiesSent } from './cookie-lines.js';
-import { leavesLater, plainBase64, textOf } from './unwrap.js';
+import { formFields, leavesLater, textOf, unpackedLater } from './unwrap.js';
 
 // What the browser writes into every request by itself. The page did not send its user agent there.
 const OF_BROWSER =
@@ -19,16 +20,14 @@ export function spelled(value) {
 export async function uploadOf(session, item) {
   const bytes = session.bodies.get(item.id)?.upload;
   if (!bytes?.length) return undefined;
-  // Sites pack bodies with CompressionStream.
-  const packed = bytes[0] === 0x1f && bytes[1] === 0x8b;
-  return packed ? ((await unpackLater('gzip', bytes)) ?? bytes) : bytes;
+  return unpackedLater(bytes); // Sites pack bodies with CompressionStream.
 }
 
 function addressOf(url) {
   if (!URL.canParse(url)) return [];
-  const { pathname, searchParams } = new URL(url);
+  const { pathname, search } = new URL(url);
   const parts = pathname.split('/').filter((part) => part.length > 4);
-  return [['address', Object.fromEntries(searchParams)], ...parts.map((part) => ['path', part])];
+  return [['address', formFields(search.slice(1))], ...parts.map((part) => ['path', part])];
 }
 
 async function piecesOf(session, item) {
@@ -38,11 +37,12 @@ async function piecesOf(session, item) {
     return [['', typeof value === 'object' ? spelled(value) : value]];
   }
   const body = await uploadOf(session, item);
-  const messages = (session.bodies.get(item.id)?.messages ?? []).filter((m) => m.sent);
+  const sent = (session.bodies.get(item.id)?.messages ?? []).filter((m) => m.sent);
+  const messages = await Promise.all(sent.map((m) => unpackedLater(m.bytes)));
   return [
     ...addressOf(item.url),
     ...(body ? [['body', textOf(body) ?? '']] : []),
-    ...messages.map((m) => ['message', textOf(m.bytes) ?? '']),
+    ...messages.map((bytes) => ['message', textOf(bytes) ?? '']),
   ];
 }
 

@@ -180,6 +180,7 @@ export class Taint {
   // Tells it what a value was made of that was passed where nobody could see it.
   explain = (node, from) => this.#by.set(node, made(from, 'element'));
   targetOf = (node) => this.#target(node);
+  titleOf = (node) => this.#title(this.#target(node));
 
   // --- What happens, in the order in which it happens ---
 

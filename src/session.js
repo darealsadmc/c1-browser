@@ -50,7 +50,7 @@ export class Session {
   #calls = new Map(); // Events of API calls by thread and number of their record
   #crashes = new Map(); // By page, until it is loaded again
   #flows = new Flows(this);
-  #engine = new EngineItems(s => this.#keepScript(s));
+  #engine = new EngineItems(s => this.#keepScript(s), undefined, (id) => this.scripts[id]);
   #wire = new Wire();
   #peers = new Peers();
   #peerItems = new Map();
@@ -85,6 +85,8 @@ export class Session {
   get problems() { return this.#ending ?? this.#engine.problems; }
   // Page processes whose numbers of calls are only least numbers: pid -> old, ended or lost. All others are exact.
   get least() { return this.#engine.least; }
+  // Of those that ended: pid -> names of the APIs that can have been called more often. The others are exact all the same.
+  get untold() { return this.#engine.untold; }
   nextPart() { this.#engine.nextPart(); }
 
   // Returns the items that are new or changed, oldest first.
