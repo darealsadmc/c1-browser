@@ -343,6 +343,12 @@ Every step keeps what the code does, or is not done: an object that something co
 constants and texts are worked out. Not covered: states of js-confuser's presets `medium` and `high` that stand for the order of blocks,
 lists that a function shuffles, names. A script that checks its own text is named, not repaired.
 
+**Built-in names.** `undefined`, `NaN` and `Infinity` are ordinary names, and a script can use them for its own variables. Such variables
+inside functions get another name before anything is worked out; where that is not possible (outside of functions, or when `eval` or `with`
+can see them) `void 0`, `0 / 0` and `1 / 0` stay as they are. A `var` outside of functions with the name of something the page has, such as
+`name` or `navigator`, is not looked through, because a browser keeps its own value. `test/deobfuscate-names.test.js` runs sixteen ways to
+shadow a name before and after. Still assumed: that nobody changed the methods of texts and lists, such as `String.prototype.split`.
+
 ## What works today
 
 `engine/v8/tracer.cc` is the hook. `scripts/build-v8-hook.js` builds it with a small program, `engine/v8/run.cc`, against the

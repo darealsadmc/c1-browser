@@ -27,13 +27,16 @@ export function unpack(text) {
 }
 
 function packed(text) {
-  const { ast, of, parents } = scopesOf(parse(text));
-  const constants = new Constants(of);
+  const scope = scopesOf(parse(text));
+  const { ast, of, parents, assigned } = scope;
+  const constants = new Constants(scope);
   for (const [node, parent] of parents) {
     if (!/^(Call|New)Expression$/.test(node.type) || !node.arguments.length) continue;
     const name = of.get(node.callee) === null ? node.callee.name : indirect(node.callee, of);
     const isAlone = parent.type === 'ExpressionStatement' && ast.body.includes(parent);
     if (name !== 'Function' && !(name === 'eval' && isAlone)) continue;
+    // The script made a function of its own with this name, or an object can have one.
+    if (assigned.has(name) || isWithin(node, parents)) continue;
     const texts = node.arguments.map((a) => constants.get(a)?.v);
     const code = texts.at(-1);
     if (!texts.every((t) => typeof t === 'string') || code.length < SHORTEST) continue;
@@ -52,6 +55,10 @@ const indirect = (callee, of) => {
   const last = callee.type === 'SequenceExpression' && callee.expressions.at(-1);
   return last && of.get(last) === null ? last.name : null;
 };
+function isWithin(node, parents) {
+  for (let x = parents.get(node); x; x = parents.get(x)) if (x.type === 'WithStatement') return true;
+  return false;
+}
 function isGlobal(node, parents) {
   for (let x = parents.get(node); x; x = parents.get(x)) if (/Function|Class/.test(x.type)) return false;
   return true;
