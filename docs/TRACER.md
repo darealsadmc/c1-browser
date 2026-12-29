@@ -640,7 +640,8 @@ recording with every step of V8. Until the browser writes one, a `.js` file is r
 - `--more-ways` (`more_ways` for an agent): the code has the ways of its recorded input only and stops elsewhere. The trial with other
   inputs knows some that go elsewhere, so the script runs once more with the recorded input and up to 16 of these, and all runs are lifted
   as one recording (`src/more-ways.js`). Run 1 stays the recorded one, and an answer says how many inputs were added. The wider program
-  has to give the recorded result and stand in the same trial, or it is not taken. It needs a script that the V8 test program can run.
+  has to give the recorded result and stand in the same trial, or it is not taken. In these runs only the input is changed: what counts
+  steps in a trial would stand in the program. It needs a script that the V8 test program can run.
 - An agent gets everything that is made of the page's code in marked fields, and nothing from a recording with a hidden site.
 
 ## Obfuscated code without a VM
