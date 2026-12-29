@@ -9,6 +9,7 @@ import { by, place, step } from './overview.js';
 import { both } from './untrusted.js';
 import { Wanted } from './wanted.js';
 import { inOrder, momentsOf, wayOf } from './ways.js';
+import { differentValues } from './whole-values.js';
 
 const SHOWN = 10;
 
@@ -73,11 +74,11 @@ const functionOf = ({ who }) => JSON.stringify([who?.url, who?.fn, who?.range ??
 
 function readerRow(opened, items) {
   const [one] = items;
-  const values = new Set(items.map((i) => i.value).filter((v) => v !== undefined));
+  const different = differentValues(opened.session, items);
   const rest = {
     readings: [...new Set(items.map((i) => i.name))],
     at_least: callsIn(items),
-    ...(values.size && { different_values: values.size }),
+    ...(different && { different_values: different }),
     event: opened.eventOf(one),
     ...(items.length > 1 && { last_event: opened.eventOf(items.at(-1)) }),
     page: pageNumber(opened, one.page),
