@@ -9,7 +9,7 @@ PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;
 CREATE TABLE IF NOT EXISTS instances(id INTEGER PRIMARY KEY, label TEXT, url TEXT, started TEXT, ended TEXT, browser TEXT, config TEXT, cookies TEXT);
 CREATE TABLE IF NOT EXISTS requests(id INTEGER PRIMARY KEY, instance INTEGER REFERENCES instances(id), target TEXT, url TEXT, method TEXT, type TEXT,
   req_headers TEXT, req_body TEXT, initiator TEXT, status INTEGER, resp_headers TEXT, resp_body TEXT, mime TEXT, error TEXT);
-CREATE TABLE IF NOT EXISTS scripts(id INTEGER PRIMARY KEY, instance INTEGER REFERENCES instances(id), target TEXT, url TEXT, kind TEXT, hash TEXT, stack TEXT, line INTEGER, col INTEGER, world TEXT, failed INTEGER);
+CREATE TABLE IF NOT EXISTS scripts(id INTEGER PRIMARY KEY, instance INTEGER REFERENCES instances(id), target TEXT, url TEXT, kind TEXT, hash TEXT, stack TEXT, line INTEGER, col INTEGER, world TEXT, failed INTEGER, maker INTEGER);
 CREATE TABLE IF NOT EXISTS frames(id INTEGER PRIMARY KEY, instance INTEGER REFERENCES instances(id), url TEXT, direction TEXT, opcode INTEGER, body TEXT);
 CREATE TABLE IF NOT EXISTS gaps(id INTEGER PRIMARY KEY, instance INTEGER REFERENCES instances(id), what TEXT, detail TEXT);
 CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, target TEXT, kind TEXT, text TEXT, refs TEXT, data TEXT, created TEXT, updated TEXT, state TEXT, tests TEXT);
@@ -45,7 +45,7 @@ export class Store {
     this.db.exec('PRAGMA busy_timeout = 10000'); // A model's server and a command can use the same store.
     patiently(() => this.db.exec(SCHEMA));
     // Stores of earlier versions lack these.
-    this.#columns('scripts', { line: 'INTEGER', col: 'INTEGER', world: 'TEXT', failed: 'INTEGER' });
+    this.#columns('scripts', { line: 'INTEGER', col: 'INTEGER', world: 'TEXT', failed: 'INTEGER', maker: 'INTEGER' });
     this.#columns('notes', { state: 'TEXT', tests: 'TEXT' });
     this.#columns('names', { uid: 'TEXT' });
     this.#columns('name_checks', { uid: 'TEXT', named: 'TEXT' });
@@ -57,7 +57,7 @@ export class Store {
       return Object.entries(wanted).filter(([c]) => !has.has(c));
     };
     if (!missing().length) return;
-    // Another program can add them at the same moment, so what is missing is asked again when nobody else can write.
+    // Another program can add the same ones right now, so it is asked again when nobody else can write.
     patiently(() => this.db.exec('BEGIN IMMEDIATE'));
     try {
       for (const [c, type] of missing()) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${c} ${type}`);
@@ -107,10 +107,12 @@ export class Store {
   copyInstance(id, to) {
     const { id: _, ...row } = this.instance(id);
     const instance = to.insert('instances', row);
+    const ids = new Map(); // Of the scripts, for the numbers of their makers
     for (const table of ['requests', 'scripts']) {
       for (const { id: _old, ...r } of this.all(`SELECT * FROM ${table} WHERE instance=? ORDER BY id`, id)) {
         for (const hash of [r.req_body, r.resp_body, r.hash]) if (hash) to.put(this.get(hash));
-        to.insert(table, { ...r, instance });
+        const copy = to.insert(table, { ...r, instance, ...(r.maker && { maker: ids.get(r.maker) }) });
+        if (table === 'scripts') ids.set(_old, copy);
       }
     }
     const { tape, order } = JSON.parse(row.config ?? '{}');
