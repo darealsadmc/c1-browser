@@ -1864,7 +1864,9 @@ function cut(records, dispatch, about, most) {
     if (first && !isLater) before.branch(node, f, i, runs.length > 0);
     const was = step;
     branch(node, outcome, f, i);
-    if (stretch && hasFormulas && step === was && !away()) stretch.conditions.push({ node, outcome, key: place(f, i) });
+    if (!stretch || !hasFormulas || step !== was || away()) return;
+    askedOfWritten(node);
+    stretch.conditions.push({ node, outcome, key: place(f, i) });
   };
   // Taking from an empty list leaves its length as it is. That is another way than taking what is there.
   shadowEyes.empty = (length) => {
@@ -1952,7 +1954,7 @@ function cut(records, dispatch, about, most) {
   // call came since, its place is not known.
   const lookedAt = (cell, object) => {
     const earlier = stretch.writes.get(cell);
-    const { calls, looks, asSteps, seen } = stretch;
+    const { calls, looks, seen } = stretch;
     const gets = ({ args }) => args.some((a) => a.v === object);
     const those = looks.filter(({ node }) => gets(node));
     if (!those.length || those.some(({ since }) => since !== calls.length)) {
@@ -1961,12 +1963,25 @@ function cut(records, dispatch, about, most) {
       return;
     }
     if (earlier && looks.indexOf(those.at(-1)) >= earlier.looks) seen.push([cell, { ...earlier, isSeen: true }]);
+    makeSteps(those);
+  };
+  const makeSteps = (those) => {
+    const { calls, looks, asSteps } = stretch;
     for (const { node } of those) asSteps.add(node);
     calls.push(...those.map(({ node }) => node));
     // How many calls were there before each write, now that these are gone from the list.
     const left = (count) => looks.slice(0, count).filter(({ node }) => !asSteps.has(node)).length;
     for (const w of stretch.writes.values()) w.looks = left(w.looks);
     stretch.looks = looks.filter(({ node }) => !asSteps.has(node));
+  };
+  // `o.m = x; if (o.hasOwnProperty('m')) …`: conditions are asked at the beginning of an instruction, so a call that
+  // looks at what was written before it has to be a step for that.
+  const askedOfWritten = (asked) => {
+    const { calls, looks, writes } = stretch;
+    if (!looks.length) return;
+    const written = new Set([...writes.values()].flatMap(({ target }) => (target ? [target[0].v] : [])));
+    const those = looks.filter(({ node }) => node.args.some((a) => written.has(a.v)) && contains(asked, node));
+    if (those.every(({ since }) => since === calls.length)) makeSteps(those);
   };
   // Whether the instruction itself took away what was there. What it finds behind that says nothing of the time before.
   const hasGone = ({ id }, key) => typeof key === 'number' && key >= stretch.shorter?.get(id)?.from;

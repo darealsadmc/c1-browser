@@ -39,6 +39,9 @@ const FORMS = {
     "const o = { k: h }; const n = o.hasOwnProperty('m'); o.m = h; h = h * 3 + n * 9 + o.hasOwnProperty('m') * 5 | 0;",
   'a list in a template text, written again behind it':
     'const l = [h, 3]; const t = `${l}`; l[1] = 777; l.push(4); h = h * 3 + t.length * 9 + `${l}`.length | 0;',
+  'a condition behind a write': "const o = { k: h }; o.m = h; h = h * 3 + (o.hasOwnProperty('m') ? 5 : 7) | 0;",
+  'a condition before and one behind a write':
+    "const o = { k: h }; const n = o.hasOwnProperty('m') ? 1 : 2; o.m = h; h = h * 3 + n * 9 + (o.hasOwnProperty('m') ? 5 : 7) | 0;",
   'a list that is only made shorter': "const l = [h, 3, 4]; l.length = 1; h = h * 3 + l.join('').length | 0;",
   'two lists, one is written':
     "const l = [h], m = [h, 1]; const t = l.join(''), u = m.join(''); m.push(3); h = h * 3 + t.length * 9 + u.length * 5 + m.join('').length | 0;",
