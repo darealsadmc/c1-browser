@@ -1814,8 +1814,8 @@ export class Shadow {
       if (pattern) pattern.isLost = true;
     }
   }
-  // What a regular expression finds in a program, from its `lastIndex` on: each piece letter by letter. Null if it is not
-  // known what it looks for or where it begins.
+  // What a regular expression finds in a program, from its `lastIndex` on: each piece letter by letter. Null if nobody
+  // knows what it looks for or where it begins.
   #found(name, expression, text, v) {
     const { id } = expression?.v ?? {};
     const pattern = this.#patterns.get(id);
@@ -1956,7 +1956,7 @@ export class Shadow {
     if (name === 'splice') return this.#newList(f, v, gave);
     return name === 'shift' ? (gave ?? constant(undefined)) : name === 'unshift' ? constant(gave) : list;
   }
-  // A list that such a function gave. Nobody else has it yet, so what is read from it in this stretch is what was taken.
+  // A list that such a function gave. Nobody else has it yet, so what this stretch reads from it is what was taken.
   #newList(f, v, entries) {
     const list = this.#listOf(f, v, entries, entries);
     const now = { epoch: this.#epoch, at: this.steps };
