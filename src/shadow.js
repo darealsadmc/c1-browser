@@ -451,6 +451,7 @@ export class Shadow {
   // For VMs: all ways to read a letter of a text become one, since a program can be kept in one, and every read says
   // how its own address was found.
   precise = false;
+  isInLiteral = false; // What is written now stands in a literal and was there when it was made
   remembered = null; // Lists that keep what was decoded from the program, see src/remembered.js
   own = null; // And what the script gives names to and never changes is a constant, see src/own-constants.js
   unseen = new Set(); // Values that stood in a place which held another one, and nobody was seen writing them
@@ -1443,11 +1444,13 @@ export class Shadow {
         );
         if (kind !== 'array' && v instanceof Ref) this.#named(v.id);
         const put = (after) => {
+          this.isInLiteral = true;
           for (const [key, value, by] of own) {
             if (by !== after) continue;
             if (value instanceof Inner) this.#keeps(v, key, value);
             else this.#store(node, constant(key), constant(value));
           }
+          this.isInLiteral = false;
         };
         if (!own) return node;
         put(undefined);

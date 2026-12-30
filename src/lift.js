@@ -370,7 +370,7 @@ function dispatchIn(records, { most = Infinity, which, plain, fetch, isKept, far
     ...selections.eyes(),
     isProgram: () => true, // Which one it is shows only at the end
     write: (cell, node, object, key) => {
-      if (!memories) finding.write(cell, object, key, node);
+      if (!memories && !shadow.isInLiteral) finding.write(cell, object, key, node);
       if (!memories?.lists.has(object.v?.id)) changed.set(cell, ++time);
     },
     head: (f, offset) => {
