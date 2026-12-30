@@ -1145,7 +1145,7 @@ function cut(records, dispatch, about, most) {
     }
     const effects = [];
     for (const [name, { node, target, v, since, isHandler, isUnnamed }] of stretch.writes) {
-      if (target) run.written.add(name);
+      if (target || run.scopes.get(name) === 'global') run.written.add(name);
       if (isPosition(name) && isNumber(v)) continue; // A frame that is over can be emptied
       if (target && isNote(target[0])) continue;
       if (target && isNumber(v) && (isOfFinder(target) || isPosition(placeName({ op: 'cell', args: target }, names))))
@@ -1518,6 +1518,12 @@ function cut(records, dispatch, about, most) {
       names.see(object.v, running, bytecode, isInside ? run.index : runs.length, isInside);
   };
   const leaves = (node, object, key) => {
+    // One that the program names itself is one of its variables, and it gives what is in it at the end.
+    if (object.v.about === 'global') {
+      const name = `${names.of(object.v)}.${key.v}`;
+      ended.outputs.set(name, ['var', name]);
+      return;
+    }
     // The length that somebody finds the last entry with, as `s[s.length - 1]` and pop() do, is nothing that was left
     // for them. One that was asked for something else as well stays.
     const list = `${object.v.id}.length`;
@@ -1543,7 +1549,9 @@ function cut(records, dispatch, about, most) {
     const isNamed = !isPage && LANGUAGE.has(key.v) && globals.get(object.v?.id) === 'globalThis' && !node.from;
     if ((isPage || isNamed) && node.v instanceof Ref && !globals.has(node.v.id)) globals.set(node.v.id, key.v);
     // What the VM leaves in its memory for whoever started it.
-    if (!step && ended?.written.has(node.cell)) leaves(node, object, key);
+    // A variable of the page comes back as what was calculated for it, so its place is asked for by its name.
+    const cell = () => (isPage ? `${names.of(object.v)}.${key.v}` : node.cell);
+    if (!step && ended?.written.has(cell())) leaves(node, object, key);
     if (away()) {
       const was = step;
       load(node, object, key);
@@ -1774,6 +1782,7 @@ function cut(records, dispatch, about, most) {
       changes?.shortened(object.v, node.v, was);
       if (stretch) shortens(object.v, node.v, was);
     }
+    if (run && object.v.about === 'global') shadow.results.add(cell);
     if (stretch && !cell && !away() && object.v instanceof Ref) return void putUnnamed(object, key, node);
     if (!stretch || !cell) return;
     if (away()) {

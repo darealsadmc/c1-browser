@@ -435,6 +435,7 @@ export class Shadow {
   remembered = null; // Lists that keep what was decoded from the program, see src/remembered.js
   own = null; // And what the script gives names to and never changes is a constant, see src/own-constants.js
   unseen = new Set(); // Values that stood in a place which held another one, and nobody was seen writing them
+  results = new Set(); // Variables of the page that a VM wrote while it ran: no constants, although it wrote them once
   answers = new Map(); // Questions with only one answer, "object property" -> true or false
 
   // `like`: functions of another recording of the same code, whose numbers these get.
@@ -1021,7 +1022,10 @@ export class Shadow {
   }
   #isOwn({ v: object }, { v: key }) {
     if (!this.own || !(object instanceof Ref)) return false;
-    if (object.what === 'scope') return this.own.places.has(`${object.id}.${key}`);
+    if (object.what === 'scope') {
+      const place = `${object.id}.${key}`;
+      return this.own.places.has(place) && !this.results.has(place);
+    }
     if (this.#worked.has(object.id)) return false;
     // Only by name: a number that is known now can be the address of the next instruction.
     return typeof key === 'string' && this.own.objects.get(object.id) < this.steps;

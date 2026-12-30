@@ -61,6 +61,11 @@ const CHECKED = {
     ${vm(PROGRAM, { args: 'most' }).replace('while (on)', 'while (on && most-- > 0)')}(2000); })(); answer`,
   'the interpreter runs in a try': `var input = 5; (function () { try {
     ${vm(PROGRAM, { args: 'most' }).replace('while (on)', 'while (on && most-- > 0)')}(2000); } catch (e) { answer = 0; } })(); answer`,
+  'the handler writes the result by its name': `var input = JSON.parse('5'), answer;
+    ${vm(PROGRAM, { get: 'input', set: 'answer = v' })}(); answer`,
+  'the same, and it reads by a name that is worked out': `var input = 5; ${vm(PROGRAM, { set: 'answer = v' })}(); answer`,
+  'the variable was never declared': `${vm(PROGRAM, { args: 'q', get: 'q', set: 'answer = v' })}(5); answer`,
+  'it is written by its name and given back': `${vm(PROGRAM, { args: 'q', get: 'q', set: 'answer = v', end: 'return answer;' })}(5)`,
   'an argument and a variable': `var input = 5;
     ${vm([READ, 0, READ, 2, MUL, ...MORE], { args: 'x', get: "name === 'other' ? x : globalThis[name]" })}(9); answer`,
 };
@@ -95,6 +100,9 @@ test('what the interpreter gets from elsewhere is one', { skip }, async () => {
 
 // Here a changed variable does not reach the program, or nothing tells what it does. That has to be said.
 const NOT_CHECKED = {
+  'the script calculates on with what was written by its name': `${vm(PROGRAM, { args: 'q', get: 'q', set: 'answer = v' })}(5); answer * 2 + 1`,
+  'two variables are written by their names': `var one = 0, two = 0;
+    ${vm(TWICE, { args: 'q', get: 'q', set: 'two = one; one = v' })}(5); one + two`,
   'the script makes the value itself before the loop': `var input = 5;
     ${vm(PROGRAM, { more: 'input = 7;' })}(); answer`,
   'the script makes the value itself, under the other name': `var input = 5;
@@ -105,9 +113,6 @@ const NOT_CHECKED = {
     more: 'let k = 7; try { if (input > 5) throw 1; k = 9; } catch (e) { k = 8; }',
     get: "name === 'other' ? k : globalThis[name]",
   })}(); answer`,
-  // Not found at all: a result that is written by its name is lost while the trace is lifted.
-  'the handler writes the result by its name': `var input = JSON.parse('5'), answer;
-    ${vm(PROGRAM, { get: 'input', set: 'answer = v' })}(); answer`,
   'the result goes to a variable of the script': `var input = 5, last = (function () { let out;
     ${vm(PROGRAM, { set: 'globalThis.seen = 1; out = v' })}(); return out; })(); last`,
 };
