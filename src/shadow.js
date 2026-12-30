@@ -1086,6 +1086,8 @@ export class Shadow {
       return this.own.places.has(place) && !this.results.has(place);
     }
     if (this.#worked.has(object.id)) return false;
+    // Each script writes into the page by the names of its variables.
+    if (object.id === this.#paged.page?.v.id) return false;
     // Only by name: a number that is known now can be the address of the next instruction.
     return typeof key === 'string' && this.own.objects.get(object.id) < this.steps;
   }
