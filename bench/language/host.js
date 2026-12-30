@@ -47,17 +47,36 @@ host([${[...program, END]}], ${JSON.stringify(given)});`;
   return { script, given };
 }
 
+const PATIENCE = 2000; // Milliseconds until a promise counts as one that never ends
+const LATE = Symbol('late');
+
+/** What a value is after all promise jobs: that of a promise, or { rejected }. Throws where a program had to stop. */
+export async function settled(value) {
+  if (!(value instanceof Promise)) return value;
+  let timer;
+  const late = new Promise((ok) => (timer = setTimeout(ok, PATIENCE, LATE)));
+  try {
+    const said = await Promise.race([value, late]);
+    return said === LATE ? { rejected: 'its promise never ended' } : said;
+  } catch (error) {
+    if (error?.isStop) throw error;
+    return { rejected: String(error) };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** What the operation gives for an input, without any VM. */
-export function answerOf({ code }, input) {
+export async function answerOf({ code }, input) {
   const names = NAMES.map((_, k) => JSON.stringify(at(input, k))).join(', ');
-  return vm.runInThisContext(`((x, y, z) => (${code}))(${names})`);
+  return settled(vm.runInThisContext(`((x, y, z) => (${code}))(${names})`));
 }
 
 /** Why an operation cannot show anything, or null. */
-export function faultOf(operation) {
+export async function faultOf(operation) {
   const [seen, , ...others] = operation.inputs;
   if (others.length < 2) return 'it needs a recorded input, a second one and two more';
-  const [first, ...rest] = [seen, ...others].map((input) => answerOf(operation, input));
+  const [first, ...rest] = await Promise.all([seen, ...others].map((input) => answerOf(operation, input)));
   if (rest.every((one) => isDeepStrictEqual(one, first))) return 'it gives the same for each input';
   // One that both recordings have in common looks like a constant of the program, and nobody could tell.
   const [one, other] = operation.inputs;

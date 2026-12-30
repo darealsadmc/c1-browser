@@ -11,6 +11,7 @@ import { NETWORK, networkRecorder } from './network.js';
 import { PageMessages } from './page-messages.js';
 import { isCritical, isRestart, isShort } from './request-heads.js';
 import { pageText } from './pagetext.js';
+import { RecordedWork } from './recorded-work.js';
 import { Wire } from './wire.js';
 import { hadShields, judge, keepTape, leftNote, readRun, replaySwitches, tapeOf, tell } from './replay.js';
 
@@ -24,7 +25,7 @@ const isFree = (cdp, sid) => cdp.send('Runtime.getProperties', { objectId: 'none
 // Records one page load as an instance. With `replay`, every request is answered from that instance instead of the network, and in our own
 // browser every answer an API gave as well (replay.js). How well that went is in the settings of the new instance, under `replay`.
 // `flags` are for V8, in a replay.
-// `recorded(file, { killed })` may read what the engine wrote; then a page is not done while that still grows. `readAfter(file)` is the same without
+// `recorded(file, { killed })` may read what the engine wrote; then a page is not done while more of it comes than idle turns. `readAfter(file)` is the same without
 // that, so the page takes no longer than otherwise.
 // `soonest`: a page that did nothing for so long is done already when every thread of it is free. After `idle` only its own thread has to be,
 // and that no longer than LONGEST_BUSY.
@@ -139,9 +140,11 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
       let written = 0;
       const grows = () => {
         const { size } = fs.statSync(record);
-        if (size !== written) lastActivity = Date.now();
+        const isMore = size !== written;
         written = size;
+        return isMore;
       };
+      const work = recorded && new RecordedWork(record);
       let asked = 0;
       let free = 0; // The last activity after which every thread answered
       let pagesFree = 0; // And the one after which those of pages and frames did
@@ -166,7 +169,9 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
       const isGone = nav.errorText && nav.errorText !== 'net::ERR_ABORTED';
       while (!isGone && Date.now() < end && !((loaded || nav.errorText) && !inflight.size && !pending.size && isQuiet())) {
         await sleep(50);
-        if (recorded || Date.now() < growsUntil) grows();
+        // Both are asked each time, because each counts from the last time.
+        const [isMore, isWork] = [grows(), !!work?.hasMore()];
+        if (isWork || (isMore && Date.now() < growsUntil)) lastActivity = Date.now();
       }
       if (!isGone && pagesFree !== lastActivity && Date.now() < end) gap('busy', 'the page was still busy when the capture ended, so what it did after that is missing');
       if (Date.now() >= end) gap('timeout', `page still active after ${timeout}ms (${inflight.size} requests open)`);

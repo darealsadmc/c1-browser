@@ -92,7 +92,7 @@ function empty(tracer) {
   return say(stage?.stage ?? 'Reading', el('p', {}, about), progress);
 }
 const threadPick = (tracer) =>
-  pick(String(tracer.now.thread), tracer.threads.map((t, k) => [String(k + 1), `thread ${t.name}  ${bytes(t.bytes)}`]), (v) => tracer.set({ thread: Number(v), dispatcher: 1, choices: {}, n: 0 }), { 'aria-label': 'Thread' }); // prettier-ignore
+  pick(String(tracer.now.thread), tracer.threads.map((t, k) => [String(k + 1), `thread ${t.name}  ${bytes(t.bytes)}`]), (v) => tracer.set({ thread: Number(v), dispatcher: 0, choices: {}, n: 0 }), { 'aria-label': 'Thread' }); // prettier-ignore
 
 // ---- Tables
 // What was not worked out. Where nothing is open the column would only take room.
