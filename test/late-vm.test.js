@@ -67,15 +67,22 @@ test(
 );
 
 // 300,000 rounds that all count as instructions do not fit into the memory of a test, the 36 behind them do.
+// Which place needs too much is said here and not left to the memory: both walk through the same trace, and what they
+// keep of it fits or not by chance.
 test('a place that needs too much does not keep the next one from being tried', { skip, timeout: 120000 }, async () => {
   const busy = `const kinds = [0, 1, 2, 1, 0, 2, 2, 1]; let n = 0;
-    for (let k = 0; k < 300000; k++) switch (kinds[k & 7]) { case 0: n++; break; case 1: n += 2; break; case 2: n ^= k; }\n`;
+    for (let k = 0; k < 20000; k++) switch (kinds[k & 7]) { case 0: n++; break; case 1: n += 2; break; case 2: n ^= k; }\n`;
   const [records] = await traceOf(busy + SCRIPT.split('\n').slice(1).join('\n'));
-  const { chosen, others } = await chooseVm(records, resultOf, undefined, { megabytes: 150 });
-  assert.match(
-    others[0].doubts[0],
-    /^Too much to follow, stopped at step \d+ of the trace, \d+ % of it: it needs more than/,
-  );
+  let lifts = 0;
+  const limits = {
+    get seconds() {
+      return lifts++ ? Infinity : 0;
+    },
+  };
+  const { chosen, others } = await chooseVm(records, resultOf, undefined, limits);
+  assert.equal(others[0].number, 1);
+  const [why] = [...others[0].against, ...others[0].doubts]; // Against it if not even one instruction was lifted
+  assert.match(why, /^Too much to follow, stopped at step \d+ of the trace, \d+ % of it: it takes more than 0 seconds/);
   assert.equal(chosen?.tried.verdict, 'same');
   assert.equal(chosen.number, 2);
 });
