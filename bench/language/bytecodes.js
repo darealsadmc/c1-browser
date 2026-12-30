@@ -239,3 +239,7 @@ export const BYTECODES = [
   ...modern,
   ...waiting,
 ];
+
+const MODULES = 'the V8 test program runs no module (#459)';
+/** Bytecodes that cannot have an example yet, with the reason. */
+export const WITHOUT_EXAMPLE = { LdaModuleVariable: MODULES, StaModuleVariable: MODULES };

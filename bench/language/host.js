@@ -2,8 +2,9 @@
 // else, so what fails in it is the operation. An operation is { of, code, inputs }: `code` is an expression with x, y
 // and z, `inputs` are lists of what these are. The first is recorded, the second is the other recording, and the rest
 // is what the decompiled program has to answer by itself.
-import vm from 'node:vm';
+import { Writable } from 'node:stream';
 import { isDeepStrictEqual } from 'node:util';
+import vm from 'node:vm';
 
 const [END, LOAD, OUT, FIRST] = [0, 1, 2, 3];
 const NAMES = ['x', 'y', 'z'];
@@ -66,6 +67,18 @@ export async function settled(value) {
   }
 }
 
+// The console itself stays, as it is what some examples are for.
+/** Runs something while the console writes to nowhere. Not for two at once: the second would give back the first's. */
+export async function quietly(run) {
+  const { _stdout, _stderr } = console;
+  console._stdout = console._stderr = new Writable({ write: (chunk, encoding, done) => done() });
+  try {
+    return await run();
+  } finally {
+    Object.assign(console, { _stdout, _stderr });
+  }
+}
+
 /** What the operation gives for an input, without any VM. */
 export async function answerOf({ code }, input) {
   const names = NAMES.map((_, k) => JSON.stringify(at(input, k))).join(', ');
@@ -76,7 +89,8 @@ export async function answerOf({ code }, input) {
 export async function faultOf(operation) {
   const [seen, , ...others] = operation.inputs;
   if (others.length < 2) return 'it needs a recorded input, a second one and two more';
-  const [first, ...rest] = await Promise.all([seen, ...others].map((input) => answerOf(operation, input)));
+  const answers = () => Promise.all([seen, ...others].map((input) => answerOf(operation, input)));
+  const [first, ...rest] = await quietly(answers);
   if (rest.every((one) => isDeepStrictEqual(one, first))) return 'it gives the same for each input';
   // One that both recordings have in common looks like a constant of the program, and nobody could tell.
   const [one, other] = operation.inputs;
